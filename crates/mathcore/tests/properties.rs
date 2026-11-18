@@ -1,0 +1,124 @@
+//! Property tests: random inputs, checking rules that must hold for every input.
+
+mod common;
+
+use mathcore::{BinOp, Expr, Func, Func2, compile, diff, free_vars, parse, simplify};
+use proptest::prelude::*;
+
+/// Single-letter variable names (not `e`, which reads as Euler's number).
+fn var_name() -> impl Strategy<Value = String> {
+    prop::sample::select(vec!["a", "b", "s", "t", "x", "y", "z"]).prop_map(String::from)
+}
+
+fn number() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        (-20i32..20).prop_map(f64::from),
+        (-1e6f64..1e6),
+        prop::sample::select(vec![0.5, 0.1, 1e-20, 1e20, 123456.789]),
+    ]
+}
+
+/// Random expression trees: every kind of node, nested a few levels deep.
+fn expr() -> impl Strategy<Value = Expr> {
+    let leaf = prop_oneof![number().prop_map(Expr::Num), var_name().prop_map(Expr::Var)];
+    leaf.prop_recursive(5, 48, 4, |inner| {
+        prop_oneof![
+            // "-3" reads back as the number -3, never as Neg(3), so never build that
+            inner.clone().prop_filter("Neg(Num)", |e| !matches!(e, Expr::Num(_))).prop_map(Expr::negate),
+            (
+                prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div, BinOp::Pow]),
+                inner.clone(),
+                inner.clone()
+            )
+                .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
+            (prop::sample::select(Func::ALL.to_vec()), inner.clone()).prop_map(|(f, a)| Expr::call(f, a)),
+            (prop::sample::select(Func2::ALL.to_vec()), inner.clone(), inner.clone())
+                .prop_map(|(f, a, b)| Expr::call2(f, a, b)),
+            (inner.clone(), prop::option::of(var_name())).prop_map(|(f, v)| Expr::Diff(Box::new(f), v)),
+            (inner.clone(), var_name(), inner.clone(), inner).prop_map(|(f, var, lo, hi)| Expr::Integrate {
+                f: Box::new(f),
+                var,
+                lo: Box::new(lo),
+                hi: Box::new(hi)
+            }),
+        ]
+    })
+}
+
+/// Polynomial-ish expressions in x and y that are smooth everywhere.
+fn smooth_expr() -> impl Strategy<Value = Expr> {
+    let leaf = prop_oneof![
+        (-5i32..5).prop_map(|n| Expr::Num(n.into())),
+        prop::sample::select(vec!["x", "y"]).prop_map(Expr::var),
+    ];
+    leaf.prop_recursive(4, 24, 2, |inner| {
+        prop_oneof![
+            inner.clone().prop_map(Expr::negate),
+            (prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul]), inner.clone(), inner.clone())
+                .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
+            (inner.clone(), 0u8..4).prop_map(|(a, n)| Expr::bin(BinOp::Pow, a, Expr::Num(n.into()))),
+            (prop::sample::select(vec![Func::Sin, Func::Cos, Func::Exp, Func::Atan]), inner)
+                .prop_map(|(f, a)| Expr::call(f, a)),
+        ]
+    })
+}
+
+proptest! {
+    /// Printing then parsing gives back the very same tree.
+    #[test]
+    fn printing_round_trips(e in expr()) {
+        let text = e.to_string();
+        prop_assert_eq!(parse(&text), Ok(e), "printed as {}", text);
+    }
+
+    /// Any text at all: parsing returns Ok or Err, and never panics.
+    #[test]
+    fn parse_never_panics(text in ".{0,40}") {
+        let _ = parse(&text);
+    }
+
+    /// Text made of the characters expressions use, so more of it actually parses;
+    /// whatever parses must also compile or fail cleanly, and evaluate without panicking.
+    #[test]
+    fn whatever_parses_evaluates_without_panicking(text in "[xyt0-9.+*/^()|, -]{1,24}|sin\\(x\\)[+*]diff\\([xy^2*]{1,6}\\)") {
+        if let Ok(e) = parse(&text) {
+            let names: Vec<String> = free_vars(&e).into_iter().collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            if let Ok(f) = compile(&e, &names) {
+                let _ = f.eval(&vec![0.7; names.len()]);
+            }
+        }
+    }
+
+    /// simplify never changes an expression's value (at a point where it's defined).
+    #[test]
+    fn simplify_keeps_the_value(e in smooth_expr(), x in -2.0f64..2.0, y in -2.0f64..2.0) {
+        let before = compile(&e, &["x", "y"]).unwrap().eval(&[x, y]);
+        let after = compile(&simplify(&e), &["x", "y"]).unwrap().eval(&[x, y]);
+        prop_assume!(before.is_finite() && before.abs() < 1e6);
+        prop_assert!((before - after).abs() <= 1e-9 * (1.0 + before.abs()), "{} → {}: {} vs {}", e, simplify(&e), before, after);
+    }
+
+    /// The symbolic derivative agrees with a finite difference.
+    #[test]
+    fn diff_matches_finite_differences(e in smooth_expr(), x in -1.5f64..1.5, y in -1.5f64..1.5) {
+        let f = compile(&e, &["x", "y"]).unwrap();
+        let dfdx = compile(&diff(&e, "x").unwrap(), &["x", "y"]).unwrap();
+        let h = 1e-5;
+        let numeric = (f.eval(&[x + h, y]) - f.eval(&[x - h, y])) / (2.0 * h);
+        let symbolic = dfdx.eval(&[x, y]);
+        prop_assume!(numeric.is_finite() && numeric.abs() < 1e4);
+        prop_assert!((numeric - symbolic).abs() <= 1e-4 * (1.0 + symbolic.abs()), "d/dx {} = {}: {} vs {}", e, diff(&e, "x").unwrap(), symbolic, numeric);
+    }
+
+    /// Mixed partials are equal (Clairaut), for smooth functions.
+    #[test]
+    fn mixed_partials_commute(e in smooth_expr(), x in -1.5f64..1.5, y in -1.5f64..1.5) {
+        let fxy = diff(&diff(&e, "x").unwrap(), "y").unwrap();
+        let fyx = diff(&diff(&e, "y").unwrap(), "x").unwrap();
+        let a = compile(&fxy, &["x", "y"]).unwrap().eval(&[x, y]);
+        let b = compile(&fyx, &["x", "y"]).unwrap().eval(&[x, y]);
+        prop_assume!(a.is_finite() && a.abs() < 1e6);
+        prop_assert!((a - b).abs() <= 1e-8 * (1.0 + a.abs()), "{}: {} vs {}", e, a, b);
+    }
+}
