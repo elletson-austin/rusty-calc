@@ -1,0 +1,154 @@
+//! Ported from test_readout.py.
+
+use document::{Color, Plane, Plot, PlotKind};
+use mathcore::parse_equation;
+use render::{ReadoutLine, plane_point, readout};
+
+const RED: Color = [1.0, 0.0, 0.0];
+const BLUE: Color = [0.0, 0.0, 1.0];
+
+fn graph(text: &str, color: Color) -> Plot {
+    Plot::graph(parse_equation(text).unwrap(), color)
+}
+
+fn contour(text: &str) -> Plot {
+    Plot::new(parse_equation(text).unwrap(), RED, PlotKind::Contour { interval: None }).unwrap()
+}
+
+fn texts(lines: &[ReadoutLine]) -> Vec<&str> {
+    lines.iter().map(|l| l.text.as_str()).collect()
+}
+
+fn line(text: &str, color: Color, marker: Option<(f64, f64)>) -> ReadoutLine {
+    ReadoutLine { text: text.to_string(), color: Some(color), marker }
+}
+
+// ---- pixel → plane --------------------------------------------------------------------
+
+#[test]
+fn plane_point_corners() {
+    let (size, h_range, v_range) = ((200.0, 100.0), (-10.0, 10.0), (0.0, 5.0));
+    assert_eq!(plane_point((0.0, 0.0), size, h_range, v_range), (-10.0, 5.0)); // top-left
+    assert_eq!(plane_point((200.0, 100.0), size, h_range, v_range), (10.0, 0.0)); // bottom-right
+    assert_eq!(plane_point((100.0, 50.0), size, h_range, v_range), (0.0, 2.5)); // center
+}
+
+// ---- the cursor line ------------------------------------------------------------------
+
+#[test]
+fn first_line_is_the_cursor_in_plane_axes() {
+    let lines = readout([], Plane::Xz, (1.5, -2.25), 0.01);
+    assert_eq!(lines, [ReadoutLine { text: "x = 1.50,  z = -2.25".into(), color: None, marker: None }]);
+}
+
+#[test]
+fn cursor_rounds_to_pixel_size() {
+    assert_eq!(readout([], Plane::Xy, (1.23456, 6.54321), 0.1)[0].text, "x = 1.2,  y = 6.5");
+    assert_eq!(readout([], Plane::Xy, (1234.5, -0.4), 5.0)[0].text, "x = 1234,  y = 0"); // no "-0"
+}
+
+#[test]
+fn yz_view_puts_z_first() {
+    assert_eq!(readout([], Plane::Yz, (1.0, 2.0), 1.0)[0].text, "z = 1,  y = 2");
+}
+
+// ---- curves ---------------------------------------------------------------------------
+
+#[test]
+fn curve_value_at_cursor() {
+    let plots = [graph("y = x^2", RED)];
+    let lines = readout(&plots, Plane::Xy, (1.5, 0.0), 0.01);
+    assert_eq!(lines[1], line("y = x^2:  y = 2.25", RED, Some((1.5, 2.25))));
+}
+
+#[test]
+fn curve_is_evaluated_at_the_shown_coordinate() {
+    // The cursor shows x = 1.5, so y must be 1.5^2, not 1.5003^2
+    let plots = [graph("y = x^2", RED)];
+    assert_eq!(readout(&plots, Plane::Xy, (1.5003, 0.0), 0.01)[1].text, "y = x^2:  y = 2.25");
+}
+
+#[test]
+fn sideways_curve_reads_along_vertical_axis() {
+    let plots = [graph("x = y^2", RED)];
+    let lines = readout(&plots, Plane::Xy, (0.0, 3.0), 1.0);
+    assert_eq!(lines[1].text, "x = y^2:  x = 9");
+    assert_eq!(lines[1].marker, Some((9.0, 3.0))); // (h, v): x is horizontal
+}
+
+#[test]
+fn constant_curve() {
+    let plots = [graph("y = 3", RED)];
+    let lines = readout(&plots, Plane::Xy, (7.0, 0.0), 1.0);
+    assert_eq!(lines[1].text, "y = 3:  y = 3");
+    assert_eq!(lines[1].marker, Some((7.0, 3.0)));
+}
+
+#[test]
+fn curve_not_in_plane_is_skipped() {
+    assert_eq!(readout(&[graph("z = x", RED)], Plane::Xy, (1.0, 1.0), 1.0).len(), 1);
+}
+
+#[test]
+fn undefined_value() {
+    let plots = [graph("y = sqrt(x)", RED), graph("y = 1/x", RED)];
+    let lines = readout(&plots, Plane::Xy, (-1.0, 0.0), 1.0);
+    assert_eq!(lines[1], line("y = sqrt(x):  undefined", RED, None));
+    let lines = readout(&[graph("y = 1/x", RED)], Plane::Xy, (0.0, 0.0), 1.0);
+    assert_eq!(lines[1].text, "y = 1/x:  undefined");
+}
+
+#[test]
+fn integral_curve() {
+    let plots = [graph("y = integrate(cos(t), t, 0, x)", RED)];
+    let lines = readout(&plots, Plane::Xy, (std::f64::consts::FRAC_PI_2, 0.0), 1e-6);
+    assert!(lines[1].text.ends_with("y = 1"), "{}", lines[1].text);
+}
+
+// ---- surfaces and contours ------------------------------------------------------------
+
+#[test]
+fn surface_value_at_cursor() {
+    let lines = readout(&[graph("z = x^2 + y^2", RED)], Plane::Xy, (1.0, 2.0), 1.0);
+    assert_eq!(lines[1], line("z = x^2 + y^2:  z = 5", RED, None));
+}
+
+#[test]
+fn surface_inputs_follow_axis_names_not_screen_order() {
+    // yz view: z is horizontal, y vertical. x = y - 10z must still get y and z right.
+    let lines = readout(&[graph("x = y - 10z", RED)], Plane::Yz, (1.0, 3.0), 1.0); // z = 1, y = 3
+    assert_eq!(lines[1].text, "x = y - 10z:  x = -7");
+}
+
+#[test]
+fn surface_in_other_plane_is_skipped() {
+    assert_eq!(readout(&[graph("z = x*y", RED)], Plane::Xz, (1.0, 1.0), 1.0).len(), 1);
+}
+
+#[test]
+fn surface_and_contour_of_same_equation_shown_once() {
+    let plots = [graph("z = x*y", BLUE), contour("z = x*y")];
+    let lines = readout(&plots, Plane::Xy, (2.0, 3.0), 1.0);
+    assert_eq!(lines[1..], [line("z = x*y:  z = 6", BLUE, None)]);
+}
+
+#[test]
+fn values_use_significant_digits() {
+    let lines = readout(&[graph("z = x/y", RED)], Plane::Xy, (1.0, 3.0), 1.0);
+    assert_eq!(lines[1].text, "z = x/y:  z = 0.33333");
+}
+
+#[test]
+fn order_follows_the_document() {
+    let plots = [graph("y = x", BLUE), graph("y = 2x", RED)];
+    let lines = readout(&plots, Plane::Xy, (1.0, 0.0), 1.0);
+    assert_eq!(texts(&lines[1..]), ["y = x:  y = 1", "y = 2x:  y = 2"]);
+}
+
+#[test]
+fn readout_is_deterministic() {
+    let plots = [graph("y = x^2", RED), graph("z = x*y", RED), graph("x = sin(z)", RED)];
+    for plane in Plane::ALL {
+        assert_eq!(readout(&plots, plane, (0.5, 0.25), 0.01), readout(&plots, plane, (0.5, 0.25), 0.01));
+    }
+}

@@ -1,0 +1,203 @@
+//! Cameras turn world coordinates into screen coordinates (view and projection matrices).
+//!
+//! `Camera3D` orbits around a center point, z up. `Camera2D` looks straight at one plane.
+//! Both are plain values: moving a camera returns a new one. The math is `f64` so deep 2D
+//! zooms stay precise; the GPU code converts the final matrix to `f32`.
+//!
+//! Matrices follow wgpu's conventions (right-handed, depth 0..1), so they differ from the
+//! Python version's OpenGL matrices in depth only: x and y on screen are the same.
+//! Pixel arguments are in egui points: x right, y down.
+
+use document::Plane;
+use glam::dcamera::rh::proj::directx;
+use glam::dcamera::rh::view::look_at_mat4;
+use glam::{DMat4, DVec3};
+
+use crate::meshes::Range;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Projection {
+    Perspective,
+    Orthographic,
+}
+
+/// Degrees turned per pixel dragged.
+pub const ORBIT_DEGREES_PER_PIXEL: f64 = 0.4;
+
+/// Orbits around `center` with z pointing up, like a calculus textbook.
+///
+/// `yaw` is the angle around the z-axis from +x toward +y; `pitch` is the angle above the
+/// xy-plane, both in degrees. The default looks from the first octant, so x points toward
+/// you, y to the right, and z up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Camera3D {
+    pub center: DVec3,
+    pub pitch: f64,
+    pub yaw: f64,
+    pub distance: f64,
+    /// Vertical field of view, in degrees.
+    pub fov: f64,
+    pub projection: Projection,
+}
+
+impl Default for Camera3D {
+    fn default() -> Self {
+        Camera3D {
+            center: DVec3::ZERO,
+            pitch: 25.0,
+            yaw: 30.0,
+            distance: 40.0,
+            fov: 60.0,
+            projection: Projection::Perspective,
+        }
+    }
+}
+
+impl Camera3D {
+    pub fn position(&self) -> DVec3 {
+        let (pitch, yaw) = (self.pitch.to_radians(), self.yaw.to_radians());
+        let offset = DVec3::new(pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin());
+        self.center + self.distance * offset
+    }
+
+    pub fn view_matrix(&self) -> DMat4 {
+        look_at_mat4(self.position(), self.center, DVec3::Z)
+    }
+
+    pub fn projection_matrix(&self, width: f64, height: f64) -> DMat4 {
+        let aspect = aspect(width, height);
+        match self.projection {
+            Projection::Perspective => directx::perspective(self.fov.to_radians(), aspect, 1.0, 500.0),
+            Projection::Orthographic => {
+                let half_h = self.distance / 2.0;
+                orthographic(-half_h * aspect, half_h * aspect, -half_h, half_h)
+            }
+        }
+    }
+
+    pub fn with_projection_toggled(&self) -> Camera3D {
+        let projection = match self.projection {
+            Projection::Perspective => Projection::Orthographic,
+            Projection::Orthographic => Projection::Perspective,
+        };
+        Camera3D { projection, ..*self }
+    }
+
+    /// A mouse drag rotates the scene: drag right spins it right, drag down tilts it toward you.
+    pub fn orbited(&self, dx_pixels: f64, dy_pixels: f64) -> Camera3D {
+        Camera3D {
+            yaw: (self.yaw - dx_pixels * ORBIT_DEGREES_PER_PIXEL).rem_euclid(360.0),
+            pitch: (self.pitch + dy_pixels * ORBIT_DEGREES_PER_PIXEL).clamp(-89.0, 89.0),
+            ..*self
+        }
+    }
+
+    /// Closer for `factor` < 1, farther for > 1.
+    pub fn zoomed(&self, factor: f64) -> Camera3D {
+        Camera3D { distance: (self.distance * factor).clamp(1.0, 500.0), ..*self }
+    }
+
+    /// Slide the center across the xy-plane, relative to the way the camera faces.
+    pub fn moved(&self, forward_amount: f64, right_amount: f64) -> Camera3D {
+        let mut forward = self.center - self.position();
+        forward.z = 0.0;
+        let forward = normalize(forward);
+        let right = normalize(forward.cross(DVec3::Z));
+        Camera3D { center: self.center + forward * forward_amount + right * right_amount, ..*self }
+    }
+}
+
+/// Looks straight at a plane, with its horizontal axis pointing right and vertical axis up.
+///
+/// For plane (h, v) the camera sits on the h × v side, so the view is right-handed:
+/// xy is seen from +z, xz from −y, yz from −x.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Camera2D {
+    pub plane: Plane,
+    pub center: DVec3,
+    /// Visible height, in world units.
+    pub distance: f64,
+}
+
+impl Camera2D {
+    pub fn new(plane: Plane) -> Camera2D {
+        Camera2D { plane, center: DVec3::ZERO, distance: 50.0 }
+    }
+
+    fn h_unit(&self) -> DVec3 {
+        unit(self.plane.axes().0.index())
+    }
+
+    fn v_unit(&self) -> DVec3 {
+        unit(self.plane.axes().1.index())
+    }
+
+    /// The center's (horizontal, vertical) coordinates.
+    fn center_hv(&self) -> (f64, f64) {
+        (self.center.dot(self.h_unit()), self.center.dot(self.v_unit()))
+    }
+
+    pub fn position(&self) -> DVec3 {
+        self.center + self.distance * self.h_unit().cross(self.v_unit())
+    }
+
+    pub fn view_matrix(&self) -> DMat4 {
+        look_at_mat4(self.position(), self.center, self.v_unit())
+    }
+
+    /// The (horizontal, vertical) world ranges shown at this viewport size.
+    pub fn visible_ranges(&self, width: f64, height: f64) -> (Range, Range) {
+        let (half_h, half_w) = (self.distance / 2.0, self.distance * aspect(width, height) / 2.0);
+        let (h, v) = self.center_hv();
+        ((h - half_w, h + half_w), (v - half_h, v + half_h))
+    }
+
+    /// Centered on the given world ranges (used when the user fixes both ranges).
+    pub fn fitted(&self, h_range: Range, v_range: Range) -> Camera2D {
+        let mut center = self.center;
+        center[self.plane.axes().0.index()] = (h_range.0 + h_range.1) / 2.0;
+        center[self.plane.axes().1.index()] = (v_range.0 + v_range.1) / 2.0;
+        Camera2D { center, distance: v_range.1 - v_range.0, ..*self }
+    }
+
+    /// Orthographic. With `ranges`, shows exactly those world ranges (which may stretch).
+    pub fn projection_matrix(&self, width: f64, height: f64, ranges: Option<(Range, Range)>) -> DMat4 {
+        let ((left, right), (bottom, top)) = ranges.unwrap_or_else(|| self.visible_ranges(width, height));
+        // The view matrix puts the center at the origin, so shift the world ranges by it.
+        let (ch, cv) = self.center_hv();
+        orthographic(left - ch, right - ch, bottom - cv, top - cv)
+    }
+
+    /// Drag the plane with the mouse (pixel y grows downward).
+    pub fn panned(&self, dx_pixels: f64, dy_pixels: f64, width: f64, height: f64) -> Camera2D {
+        if width <= 0.0 || height <= 0.0 {
+            return *self;
+        }
+        let units_per_pixel = self.distance / height;
+        let shift =
+            -dx_pixels * units_per_pixel * self.h_unit() + dy_pixels * units_per_pixel * self.v_unit();
+        Camera2D { center: self.center + shift, ..*self }
+    }
+
+    pub fn zoomed(&self, factor: f64) -> Camera2D {
+        Camera2D { distance: (self.distance * factor).clamp(1e-3, 1e5), ..*self }
+    }
+}
+
+fn aspect(width: f64, height: f64) -> f64 {
+    if height > 0.0 { width / height } else { 1.0 }
+}
+
+fn orthographic(left: f64, right: f64, bottom: f64, top: f64) -> DMat4 {
+    directx::orthographic(left, right, bottom, top, -1000.0, 1000.0)
+}
+
+fn normalize(v: DVec3) -> DVec3 {
+    if v.length() > 1e-6 { v.normalize() } else { v }
+}
+
+fn unit(index: usize) -> DVec3 {
+    let mut u = DVec3::ZERO;
+    u[index] = 1.0;
+    u
+}

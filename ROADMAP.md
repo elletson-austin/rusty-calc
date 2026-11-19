@@ -16,7 +16,7 @@ the UI reads the document every frame, so no change events are needed.
 |---|---|---|
 | P0 ✅ | Workspace + `mathcore` | `mathcore/`, its tests |
 | P1 ✅ | `document` crate: plots, view, document, pure actions, commands, undo | `scene.py`, `app/`, `test_app.py` |
-| P2 | `render` crate, pure half: meshes, readout, camera math | `render/meshes.py`, `readout.py`, `camera.py`, their tests |
+| P2 ✅ | `render` crate, pure half: meshes, readout, camera math | `render/meshes.py`, `readout.py`, `camera.py`, their tests |
 | P3 | eframe shell: command bar, output log, plot list, panels | `ui/` minus the viewport |
 | P4 | wgpu viewport: grid, curves, surfaces, contours, 3D + 2D cameras, labels | `renderer.py`, `viewport.py`, `overlay.py`, shaders |
 | P5 | Screenshot tests at 1x and 1.5x scaling | `test_ui.py` |
@@ -59,13 +59,24 @@ Not ported, on purpose: the Python roadmap's `Changes`/`diff_documents`. egui re
 the document every frame, so widgets don't need to be told what changed. The GPU cache
 (P4) compares each plot's value against what it last uploaded instead.
 
-## P2: Render, pure half (crate `render`)
+## P2: Render, pure half (crate `render`) ✅
 
-- `meshes`: plot + plane + visible range → vertex/index arrays (`bytemuck` types, ready to upload).
-- `readout`: document + cursor → hover text.
-- `camera`: view/projection matrices (`glam`).
+The crate has no GPU code at all and doesn't depend on wgpu, so purity is enforced by
+dependencies. The GPU half moves to the app crate in P4.
 
-Done when: `test_meshes.py` and `test_readout.py` are ported.
+- [x] `meshes`: `plot_mesh(&Plot, Region) -> Option<Mesh>`, where `Region` is `ThreeD` or
+      `Plane { plane, h_range, v_range }` and `Mesh` is `Lines(Vec<LineVertex>)` or
+      `Triangles(Vec<SurfaceVertex>)`. Vertices are `#[repr(C)]` + `bytemuck::Pod`, ready to
+      upload. `axes_mesh`, `grid_mesh` (with `GridLabels`). Python's `BUILDERS` table became an
+      exhaustive `match` on `PlotKind`: a kind without a builder doesn't compile.
+- [x] `readout`: plots + cursor → `Vec<ReadoutLine>`; `plane_point` for pixel → plane.
+- [x] `camera`: `Camera3D` and `Camera2D` as values (`orbited`, `zoomed`, `panned`, ... return a
+      new camera), `f64` math (`glam` `DVec3`/`DMat4`), wgpu clip space (depth 0..1).
+- [x] `test_meshes.py` and `test_readout.py` ported, plus camera tests (depth stays in 0..1,
+      z up, orbit/zoom limits).
+- [x] **Parity test** (`tests/parity.rs`): vertex counts for 13 plots and 3 grids match the
+      Python version exactly, so both make the same asymptote, undefined-point and contour
+      decisions.
 
 ## P3: The eframe shell (binary `rusty-calc`)
 
@@ -75,8 +86,12 @@ Done when: `test_meshes.py` and `test_readout.py` are ported.
 
 ## P4: The wgpu viewport
 
+- GPU code lives in the app crate (a `gpu` module), not in `render`: `render` stays free of
+  wgpu so its purity is enforced by dependencies.
 - Same pattern as `../mandelbrot-eframe-example`: eframe's wgpu device, an
   `egui_wgpu::CallbackTrait` that draws the scene into the viewport rectangle.
+- Cameras are held by the viewport for now (they're values, so this is one field each);
+  the Python roadmap's Step 3 decides whether they move into the document.
 - WGSL ports of the grid, curve and surface shaders (surfaces lit on both sides).
 - GPU buffers cached per `(id, signature)`; rebuilt only when the plot, plane or range changes.
 - 3D (z up, orbit, zoom, WASD, Tab for perspective/orthographic) and 2D xy/xz/yz (pan, zoom, ranges).
@@ -118,3 +133,7 @@ Done when: `test_meshes.py` and `test_readout.py` are ported.
   ≥ 0; Python stored any value.
 - **Actions take ids instead of plot objects**, so a stale id (a plot already removed) gives
   the error "That plot no longer exists." instead of a Python `ValueError`.
+- **Camera matrices use wgpu's depth range (0..1)** instead of OpenGL's (−1..1). Where things
+  land on screen (x, y) is unchanged.
+- **Cameras are values.** Python's `camera.orbit(dx, dy)` changed the camera; here
+  `camera.orbited(dx, dy)` returns a new one.

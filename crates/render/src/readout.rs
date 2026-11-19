@@ -1,0 +1,112 @@
+//! What's under the cursor in a 2D view, as lines of text. Pure: same arguments, same lines.
+//!
+//! meshes.rs turns plots into vertices; this turns plots plus a cursor point into the
+//! hover readout. The UI only draws what this returns.
+//!
+//! ```text
+//! x = 1.50,  y = 0.75              the cursor, rounded to what one pixel can show
+//! y = x^2:  y = 2.25               a curve, at the cursor's x (and a dot on the curve there)
+//! z = x^2 + y^2:  z = 2.8125       a surface or contour, at the cursor's (x, y)
+//! ```
+
+use document::{Color, Plane, Plot, PlotKind, format_g};
+use mathcore::Axis;
+
+use crate::meshes::{Range, curve_axis_in_plane};
+
+/// A point in a plane: (horizontal, vertical).
+pub type PlanePoint = (f64, f64);
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadoutLine {
+    pub text: String,
+    /// `None`: the normal text color.
+    pub color: Option<Color>,
+    /// A point on a curve to mark with a dot.
+    pub marker: Option<PlanePoint>,
+}
+
+/// Viewport pixel (x right, y down) → plane coordinates (h right, v up).
+pub fn plane_point(pixel: (f64, f64), size: (f64, f64), h_range: Range, v_range: Range) -> PlanePoint {
+    let ((px, py), (width, height)) = (pixel, size);
+    let h = h_range.0 + px / width * (h_range.1 - h_range.0);
+    let v = v_range.1 - py / height * (v_range.1 - v_range.0);
+    (h, v)
+}
+
+/// The readout at `point` in `plane`. `step` is the size of one pixel in world units.
+///
+/// The point is first rounded to the digits that `step` can resolve, and every value is
+/// computed at that rounded point, so the numbers shown always agree with each other.
+pub fn readout<'a>(
+    plots: impl IntoIterator<Item = &'a Plot>,
+    plane: Plane,
+    point: PlanePoint,
+    step: f64,
+) -> Vec<ReadoutLine> {
+    let (h_axis, v_axis, _) = plane.axes();
+    let decimals = (-step.log10() - 1e-9).ceil().max(0.0) as usize;
+    let (h, v) = (round_to(point.0, decimals), round_to(point.1, decimals));
+
+    let cursor = format!("{h_axis} = {},  {v_axis} = {}", fixed(h, decimals), fixed(v, decimals));
+    let mut lines = vec![ReadoutLine { text: cursor, color: None, marker: None }];
+    let mut shown: Vec<&str> = Vec::new();
+    for plot in plots {
+        if shown.contains(&plot.text()) {
+            continue; // a surface and its contour: once
+        }
+        if let Some(line) = plot_line(plot, plane, h, v) {
+            shown.push(plot.text());
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
+    let eq = plot.equation();
+    let (h_axis, v_axis, _) = plane.axes();
+    let at = |axis: Axis| if axis == h_axis { Some(h) } else { (axis == v_axis).then_some(v) };
+    let line = |value: f64, marker| {
+        Some(ReadoutLine { text: describe(plot, value), color: Some(plot.color()), marker })
+    };
+
+    match plot.kind() {
+        PlotKind::Curve => {
+            let input_axis = curve_axis_in_plane(eq, plane)?;
+            let input = at(input_axis).expect("curve_axis_in_plane returns an in-plane axis");
+            let args: &[f64] = if eq.inputs.is_empty() { &[] } else { &[input] };
+            let value = eq.eval(args);
+            let marker =
+                value.is_finite().then(|| if input_axis == h_axis { (input, value) } else { (value, input) });
+            line(value, marker)
+        }
+        PlotKind::Surface | PlotKind::Contour { .. } => {
+            let args = [at(eq.inputs[0])?, at(eq.inputs[1])?];
+            line(eq.eval(&args), None)
+        }
+    }
+}
+
+fn describe(plot: &Plot, value: f64) -> String {
+    if !value.is_finite() {
+        return format!("{}:  undefined", plot.text());
+    }
+    format!("{}:  {} = {}", plot.text(), plot.equation().output, significant(value))
+}
+
+/// `value` to a fixed number of decimals, with no "-0.00".
+fn fixed(value: f64, decimals: usize) -> String {
+    let text = format!("{value:.decimals$}");
+    if text.parse::<f64>() == Ok(0.0) { text.trim_start_matches('-').to_string() } else { text }
+}
+
+/// Five significant digits, without float noise (0.30000000000000004) or -0.
+fn significant(value: f64) -> String {
+    format_g(round_to(value, 10) + 0.0, 5)
+}
+
+/// Round to `decimals` places, as the decimal text shows it (like Python's `round`).
+fn round_to(value: f64, decimals: usize) -> f64 {
+    format!("{value:.decimals$}").parse().expect("a formatted f64 parses")
+}

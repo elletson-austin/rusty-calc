@@ -18,8 +18,10 @@ work through it in order and tick boxes as steps finish.
 ## Architecture (crates; dependencies only point down)
 
 ```
-rusty-calc  (binary)  eframe app: panels, command bar, viewport.        [planned]
-render                meshes + readout (pure), camera, wgpu renderer.   [planned]
+rusty-calc  (binary)  eframe app: panels, command bar, viewport, and   [planned]
+                      the GPU code (wgpu). The only crate allowed I/O.
+render                meshes, hover readout, camera matrices. Pure; no  [done]
+                      wgpu dependency (glam, bytemuck only).
 document              Document (one immutable value), pure actions,     [done]
                       commands (text → action), Session (undo, log).
 mathcore              Pure math: parse, diff, simplify, compile,        [done]
@@ -51,7 +53,7 @@ mathcore              Pure math: parse, diff, simplify, compile,        [done]
 - **The document is a value.** `Document`'s methods return a new document; plots are identified
   by `ObjectId`, never by position or by reference.
 - **No `unsafe`** (forbidden in the workspace lints).
-- **Tests first for math.** Any change to `mathcore` (and later `render`'s meshes) gets a
+- **Tests first for math.** Any change to `mathcore` or `render` gets a
   test. New invariants get a property test in `crates/mathcore/tests/properties.rs`.
 - **Same behavior as the Python version** unless ROADMAP.md lists the difference.
 - Edit files with the Edit/Write tools, not PowerShell string replacement (it corrupts UTF-8
