@@ -1,0 +1,50 @@
+x^2
+x^2
+y = (
+z = x*y
+contour x*y
+contour x*y every 5
+contour x*y every 0
+contour x*y every lots
+contour y = x^2
+remove x*y
+remove contour x*y
+remove y^3
+show diff(x^2*y, x)
+show integrate(t^2, t, 0, 3)
+show sin(pi/6)
+show diff(x*y)
+show 2 $ 3
+show 1/3
+show integrate(exp(-t^2), t, 0, 1)
+show x^0 + 0*y
+add lorenz
+add lorenz
+add sandwich
+remove lorenz
+remove lorenz
+view xy
+view xy
+view 2d yz
+view sideways
+view
+range x -5 5
+range z 1e-5 1234567
+range x 5 5
+range q 1 2
+range x five 5
+range auto
+view 3d
+range x 1 2
+plot
+plot y = x = 2
+plot x*y*z
+plot q = x
+x = y*z
+sin(x, 2)
+|x
+exp(2x)/x
+y = integrate(cos(t), t, 0, x)
+contour z = x^2 + y^2 every 2.5
+remove surface x = y*z
+clear

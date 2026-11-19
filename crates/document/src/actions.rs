@@ -1,0 +1,310 @@
+//! Every action the user can take. GUI buttons and typed commands both end up here.
+//!
+//! Each action is a pure function `(&Document, args) → Outcome`: the new document, the
+//! messages to show, and a value (such as the new plot's id). Nothing is changed in
+//! place; `Session` decides what to do with the outcome.
+
+use mathcore::{Axis, Equation, Expr, compile, expand_calculus, free_vars, parse, parse_equation, simplify};
+
+use crate::document::{Document, ObjectId, SceneObject};
+use crate::format::format_g;
+use crate::plot::{Color, LorenzAttractor, Plot, PlotKind, Simulation};
+use crate::view::ViewMode;
+
+pub const PALETTE: [Color; 6] = [
+    [0.36, 0.62, 0.98], // blue
+    [0.98, 0.45, 0.38], // red
+    [0.40, 0.85, 0.50], // green
+    [0.98, 0.78, 0.30], // yellow
+    [0.75, 0.50, 0.98], // purple
+    [0.30, 0.85, 0.85], // cyan
+];
+
+pub(crate) const RANGES_ONLY_IN_2D: &str = "Ranges only apply in 2D views. Switch with 'view xy' first.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Info,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Message {
+    pub level: Level,
+    pub text: String,
+}
+
+/// What an action did: the new document, its messages, and a result value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome<T = ()> {
+    pub doc: Document,
+    pub messages: Vec<Message>,
+    pub value: T,
+}
+
+impl<T> Outcome<T> {
+    /// The same outcome, without its value.
+    pub fn discard_value(self) -> Outcome {
+        Outcome { doc: self.doc, messages: self.messages, value: () }
+    }
+}
+
+/// A change, with an info message.
+fn done<T>(doc: Document, value: T, text: impl Into<String>) -> Outcome<T> {
+    Outcome { doc, messages: vec![Message { level: Level::Info, text: text.into() }], value }
+}
+
+/// No change, with an info message.
+fn note<T: Default>(doc: &Document, text: impl Into<String>) -> Outcome<T> {
+    done(doc.clone(), T::default(), text)
+}
+
+/// No change, with an error message.
+fn fail<T: Default>(doc: &Document, text: impl Into<String>) -> Outcome<T> {
+    Outcome {
+        doc: doc.clone(),
+        messages: vec![Message { level: Level::Error, text: text.into() }],
+        value: T::default(),
+    }
+}
+
+/// No change, no message.
+fn nothing<T>(doc: &Document, value: T) -> Outcome<T> {
+    Outcome { doc: doc.clone(), messages: vec![], value }
+}
+
+// ---- plots --------------------------------------------------------------------------
+
+/// Plot an equation the natural way: a curve (0–1 inputs) or a surface (2 inputs).
+pub fn add_plot(doc: &Document, text: &str) -> Outcome<Option<ObjectId>> {
+    add(doc, text, |eq, color| Ok(Plot::graph(eq, color)))
+}
+
+/// Plot the level curves of a 2-input equation, one every `interval` (`None` = automatic).
+///
+/// If that equation already has a contour, just change its interval.
+pub fn add_contour(doc: &Document, text: &str, interval: Option<f64>) -> Outcome<Option<ObjectId>> {
+    let existing =
+        doc.plots().find(|(_, p)| matches!(p.kind(), PlotKind::Contour { .. }) && p.text() == text.trim());
+    if let Some((id, _)) = existing {
+        return set_contour_interval(doc, id, interval);
+    }
+    add(doc, text, |eq, color| Plot::new(eq, color, PlotKind::Contour { interval }))
+}
+
+pub fn set_contour_interval(
+    doc: &Document,
+    id: ObjectId,
+    interval: Option<f64>,
+) -> Outcome<Option<ObjectId>> {
+    let Some(plot) = doc.plot(id) else {
+        return fail(doc, "That plot no longer exists.");
+    };
+    let PlotKind::Contour { interval: current } = plot.kind() else {
+        return fail(doc, format!("{} is a {}, not a contour.", plot.text(), plot.kind().name()));
+    };
+    if interval == current {
+        return nothing(doc, Some(id));
+    }
+    match plot.with_kind(PlotKind::Contour { interval }) {
+        Err(e) => fail(doc, e.to_string()),
+        Ok(new_plot) => {
+            let every = interval.map_or("auto".to_string(), |i| format_g(i, 6));
+            let message = format!("Contours of {}: every {every}", plot.text());
+            replace_plot(doc, id, new_plot, message)
+        }
+    }
+}
+
+fn add(
+    doc: &Document,
+    text: &str,
+    make: impl FnOnce(Equation, Color) -> mathcore::Result<Plot>,
+) -> Outcome<Option<ObjectId>> {
+    let plot = match parse_equation(text).and_then(|eq| make(eq, next_color(doc))) {
+        Ok(plot) => plot,
+        Err(e) => return fail(doc, format!("Can't plot '{}': {e}", text.trim())),
+    };
+    let kind = plot.kind().name();
+    if doc.plots().any(|(_, p)| p.kind().name() == kind && p.text() == plot.text()) {
+        return note(doc, format!("'{}' is already plotted as a {kind}.", plot.text()));
+    }
+    let message = format!("Plotted {} ({kind})", plot.text());
+    let (new_doc, id) = doc.add(SceneObject::Plot(plot));
+    done(new_doc, Some(id), message)
+}
+
+/// Change a plot's equation. The value is the plot's id, or `None` if the text is invalid.
+///
+/// A curve can become a surface and back (they're both "the graph"); a contour stays a contour.
+pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<ObjectId>> {
+    let Some(plot) = doc.plot(id) else {
+        return fail(doc, "That plot no longer exists.");
+    };
+    let new_plot = parse_equation(text).and_then(|eq| match plot.kind() {
+        PlotKind::Curve | PlotKind::Surface => Ok(Plot::graph(eq, plot.color()).with_domain(plot.domain())),
+        PlotKind::Contour { .. } => plot.with_equation(eq),
+    });
+    match new_plot {
+        Err(e) => fail(doc, format!("Can't plot '{}': {e}", text.trim())),
+        Ok(new_plot) => {
+            let message = format!("Changed {} → {}", plot.text(), new_plot.text());
+            replace_plot(doc, id, new_plot, message)
+        }
+    }
+}
+
+fn replace_plot(doc: &Document, id: ObjectId, plot: Plot, message: String) -> Outcome<Option<ObjectId>> {
+    match doc.replace(id, SceneObject::Plot(plot)) {
+        Some(new_doc) => done(new_doc, Some(id), message),
+        None => fail(doc, "That plot no longer exists."),
+    }
+}
+
+pub fn remove_plot(doc: &Document, id: ObjectId) -> Outcome {
+    match (doc.plot(id), doc.remove(id)) {
+        (Some(plot), Some(new_doc)) => {
+            let message = format!("Removed {} ({})", plot.text(), plot.kind().name());
+            done(new_doc, (), message)
+        }
+        _ => fail(doc, "That plot no longer exists."),
+    }
+}
+
+/// Remove the plot whose text is `text`. `kind` (a `PlotKind` name) picks one when the
+/// same equation is plotted more than one way.
+pub fn remove_plot_by_text(doc: &Document, text: &str, kind: Option<&str>) -> Outcome {
+    let text = text.trim();
+    let matches: Vec<(ObjectId, &Plot)> =
+        doc.plots().filter(|(_, p)| p.text() == text && kind.is_none_or(|k| p.kind().name() == k)).collect();
+    match matches[..] {
+        [] => fail(doc, format!("No {} '{text}'", kind.unwrap_or("plot"))),
+        [(id, _)] => remove_plot(doc, id),
+        _ => {
+            let options: Vec<String> =
+                matches.iter().map(|(_, p)| format!("'remove {} {}'", p.kind().name(), p.text())).collect();
+            fail(doc, format!("'{text}' is plotted more than one way. Use {}.", options.join(" or ")))
+        }
+    }
+}
+
+pub fn clear(doc: &Document) -> Outcome {
+    done(doc.cleared(), (), "Scene cleared.")
+}
+
+/// The first palette color no plot uses yet; once all are used, cycle through them.
+fn next_color(doc: &Document) -> Color {
+    let used: Vec<Color> = doc.plots().map(|(_, p)| p.color()).collect();
+    PALETTE.into_iter().find(|c| !used.contains(c)).unwrap_or(PALETTE[used.len() % PALETTE.len()])
+}
+
+// ---- math ---------------------------------------------------------------------------
+
+/// Work out the calculus in an expression. The value is the result text.
+///
+/// `show diff(x^2*y, x)` → `2*x*y`
+/// `show integrate(t^2, t, 0, 3)` → `9`  (no variables left, so it's evaluated)
+pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
+    let worked_out = parse(text).and_then(|e| expand_calculus(&e)).map(|e| simplify(&e));
+    let result = worked_out.and_then(|expr| {
+        if free_vars(&expr).is_empty() && !matches!(expr, Expr::Num(_)) {
+            Ok(format_g(compile(&expr, &[])?.eval(&[]), 10))
+        } else {
+            Ok(expr.to_string())
+        }
+    });
+    match result {
+        Err(e) => fail(doc, e.to_string()),
+        Ok(result) => {
+            let message = format!("{} = {result}", text.trim());
+            done(doc.clone(), Some(result), message)
+        }
+    }
+}
+
+// ---- simulations --------------------------------------------------------------------
+
+pub fn add_simulation(doc: &Document, sim: Simulation) -> Outcome {
+    match sim {
+        Simulation::Lorenz if doc.lorenz().is_some() => {
+            note(doc, format!("The {} is already running.", sim.label()))
+        }
+        Simulation::Lorenz => {
+            let (new_doc, _) = doc.add(SceneObject::Lorenz(LorenzAttractor::default()));
+            done(new_doc, (), format!("Added the {}.", sim.label()))
+        }
+    }
+}
+
+pub fn remove_simulation(doc: &Document, sim: Simulation) -> Outcome {
+    let found = match sim {
+        Simulation::Lorenz => doc.lorenz().map(|(id, _)| id),
+    };
+    match found.and_then(|id| doc.remove(id)) {
+        Some(new_doc) => done(new_doc, (), format!("Removed the {}.", sim.label())),
+        None => note(doc, format!("No {} in the scene.", sim.label())),
+    }
+}
+
+/// Change some of a simulation's parameters, by name: `[("rho", 20.0)]`.
+pub fn update_simulation(doc: &Document, sim: Simulation, params: &[(&str, f64)]) -> Outcome {
+    let Some((id, lorenz)) = (match sim {
+        Simulation::Lorenz => doc.lorenz(),
+    }) else {
+        return note(doc, format!("No {} in the scene.", sim.label()));
+    };
+    let mut unknown: Vec<&str> =
+        params.iter().map(|(name, _)| *name).filter(|name| !LorenzAttractor::PARAMS.contains(name)).collect();
+    if !unknown.is_empty() {
+        unknown.sort();
+        unknown.dedup();
+        return fail(doc, format!("Unknown parameter(s): {}", unknown.join(", ")));
+    }
+    let mut updated = *lorenz;
+    for (name, value) in params {
+        match updated.with_param(name, *value) {
+            Some(new) => updated = new,
+            None => {
+                return fail(doc, format!("{name} must be a whole number ≥ 0, not {}", format_g(*value, 6)));
+            }
+        }
+    }
+    match doc.replace(id, SceneObject::Lorenz(updated)) {
+        Some(new_doc) => done(new_doc, (), format!("Updated the {}.", sim.label())),
+        None => note(doc, format!("No {} in the scene.", sim.label())),
+    }
+}
+
+// ---- view ---------------------------------------------------------------------------
+
+pub fn set_view(doc: &Document, mode: ViewMode) -> Outcome {
+    if mode == doc.view().mode {
+        return nothing(doc, ());
+    }
+    let message = match mode {
+        ViewMode::ThreeD => "Switched to 3D view.".to_string(),
+        ViewMode::Plane(plane) => format!("Switched to 2D view ({} plane).", plane.name().to_uppercase()),
+    };
+    done(doc.with_view(doc.view().with_mode(mode)), (), message)
+}
+
+pub fn set_range(doc: &Document, axis: Axis, lo: f64, hi: f64) -> Outcome {
+    if !doc.view().is_2d() {
+        return fail(doc, RANGES_ONLY_IN_2D);
+    }
+    if !(lo.is_finite() && hi.is_finite()) {
+        return fail(doc, "Ranges must be finite numbers.");
+    }
+    if lo >= hi {
+        return fail(doc, "The minimum must be less than the maximum.");
+    }
+    let message = format!("Set {axis} range to [{}, {}].", format_g(lo, 6), format_g(hi, 6));
+    done(doc.with_view(doc.view().with_range(axis, lo, hi)), (), message)
+}
+
+pub fn auto_range(doc: &Document) -> Outcome {
+    if !doc.view().has_ranges() {
+        return nothing(doc, ());
+    }
+    done(doc.with_view(doc.view().without_ranges()), (), "Back to automatic ranges.")
+}

@@ -1,0 +1,276 @@
+//! The pure actions, called directly on documents (ported from test_app.py).
+
+use document::actions::{
+    add_contour, add_plot, add_simulation, auto_range, edit_plot, remove_plot, remove_simulation,
+    set_contour_interval, set_range, set_view, show, update_simulation,
+};
+use document::{Document, Level, ObjectId, Outcome, Plane, Plot, PlotKind, Simulation, ViewMode};
+use mathcore::{Axis, parse_equation};
+
+fn errors<T>(out: &Outcome<T>) -> Vec<&str> {
+    out.messages.iter().filter(|m| m.level == Level::Error).map(|m| m.text.as_str()).collect()
+}
+
+/// Add a plot that must succeed; the new document and the plot's id.
+fn plotted(doc: &Document, text: &str) -> (Document, ObjectId) {
+    let out = add_plot(doc, text);
+    (out.doc, out.value.unwrap_or_else(|| panic!("couldn't plot {text}")))
+}
+
+fn contoured(doc: &Document, text: &str) -> (Document, ObjectId) {
+    let out = add_contour(doc, text, None);
+    (out.doc, out.value.unwrap_or_else(|| panic!("couldn't contour {text}")))
+}
+
+fn kinds(doc: &Document) -> Vec<&'static str> {
+    doc.plots().map(|(_, p)| p.kind().name()).collect()
+}
+
+fn interval(doc: &Document, id: ObjectId) -> Option<f64> {
+    match doc.plot(id).unwrap().kind() {
+        PlotKind::Contour { interval } => interval,
+        other => panic!("not a contour: {other:?}"),
+    }
+}
+
+#[test]
+fn add_plot_picks_the_kind() {
+    let (doc, id) = plotted(&Document::default(), "z = x*y");
+    assert_eq!(doc.plots().map(|(i, _)| i).collect::<Vec<_>>(), [id]);
+    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Surface);
+    let (doc, id) = plotted(&doc, "x^2");
+    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Curve);
+}
+
+#[test]
+fn invalid_plot_reports_error_and_changes_nothing() {
+    let doc = Document::default();
+    let out = add_plot(&doc, "y = (");
+    assert_eq!(out.value, None);
+    assert_eq!(out.doc, doc);
+    assert!(errors(&out)[0].starts_with("Can't plot 'y = ('"));
+}
+
+#[test]
+fn duplicate_plot_is_ignored() {
+    let (doc, _) = plotted(&Document::default(), "x^2");
+    let out = add_plot(&doc, "x^2");
+    assert_eq!(out.doc, doc);
+    assert_eq!(out.messages[0].text, "'x^2' is already plotted as a curve.");
+}
+
+#[test]
+fn plots_get_different_colors() {
+    let (doc, a) = plotted(&Document::default(), "x");
+    let (doc, b) = plotted(&doc, "x^2");
+    assert_ne!(doc.plot(a).unwrap().color(), doc.plot(b).unwrap().color());
+}
+
+#[test]
+fn colors_cycle_once_the_palette_is_used_up() {
+    let mut doc = Document::default();
+    for i in 1..=7 {
+        doc = plotted(&doc, &format!("{i}x")).0;
+    }
+    let colors: Vec<_> = doc.plots().map(|(_, p)| p.color()).collect();
+    assert_eq!(colors[6], colors[0]); // 6 colors, then back to the first
+}
+
+#[test]
+fn edit_plot_replaces_it_and_keeps_id_position_and_color() {
+    let (doc, first) = plotted(&Document::default(), "x");
+    let (doc, id) = plotted(&doc, "x^2");
+    let out = edit_plot(&doc, id, "x^3");
+    assert_eq!(out.value, Some(id));
+    assert_eq!(out.messages[0].text, "Changed x^2 → x^3");
+    let order: Vec<_> = out.doc.plots().map(|(i, p)| (i, p.text().to_string())).collect();
+    assert_eq!(order, [(first, "x".to_string()), (id, "x^3".to_string())]);
+    assert_eq!(out.doc.plot(id).unwrap().color(), doc.plot(id).unwrap().color());
+}
+
+#[test]
+fn bad_edit_keeps_the_old_plot() {
+    let (doc, id) = plotted(&Document::default(), "x^2");
+    let out = edit_plot(&doc, id, "x^");
+    assert_eq!(out.value, None);
+    assert_eq!(out.doc, doc);
+}
+
+#[test]
+fn editing_a_curve_into_two_inputs_makes_a_surface() {
+    let (doc, id) = plotted(&Document::default(), "x^2");
+    let out = edit_plot(&doc, id, "x*y");
+    assert_eq!(out.doc.plot(id).unwrap().kind(), PlotKind::Surface);
+}
+
+#[test]
+fn add_contour_defaults_to_automatic_levels() {
+    let (doc, id) = contoured(&Document::default(), "z = x^2 + y^2");
+    assert_eq!(interval(&doc, id), None);
+}
+
+#[test]
+fn set_contour_interval_changes_only_the_interval() {
+    let (doc, id) = contoured(&Document::default(), "x*y");
+    let out = set_contour_interval(&doc, id, Some(5.0));
+    assert_eq!(out.messages[0].text, "Contours of x*y: every 5");
+    assert_eq!(interval(&out.doc, id), Some(5.0));
+    let out = set_contour_interval(&out.doc, id, None);
+    assert_eq!(out.messages[0].text, "Contours of x*y: every auto");
+    assert_eq!(interval(&out.doc, id), None);
+}
+
+#[test]
+fn setting_the_same_interval_does_nothing() {
+    let (doc, id) = contoured(&Document::default(), "x*y");
+    let out = set_contour_interval(&doc, id, None);
+    assert_eq!((out.doc, out.messages.len()), (doc, 0));
+}
+
+#[test]
+fn contour_interval_must_be_positive() {
+    for bad in [0.0, -1.0, f64::NAN] {
+        let (doc, id) = contoured(&Document::default(), "x*y");
+        let out = set_contour_interval(&doc, id, Some(bad));
+        assert_eq!(out.value, None);
+        assert!(errors(&out)[0].contains("positive"), "{bad}");
+        assert_eq!(interval(&out.doc, id), None);
+    }
+}
+
+#[test]
+fn contour_again_changes_the_interval() {
+    let (doc, _) = contoured(&Document::default(), "x*y");
+    let out = add_contour(&doc, "x*y", Some(2.0));
+    let intervals: Vec<_> = out.doc.plots().map(|(id, _)| interval(&out.doc, id)).collect();
+    assert_eq!(intervals, [Some(2.0)]);
+}
+
+#[test]
+fn contour_needs_two_inputs() {
+    let out = add_contour(&Document::default(), "y = x^2", None);
+    assert_eq!(out.value, None);
+    assert!(errors(&out)[0].contains("needs 2"));
+    assert_eq!(out.doc.plots().count(), 0);
+}
+
+#[test]
+fn same_equation_as_surface_and_contour() {
+    let (doc, _) = plotted(&Document::default(), "x*y");
+    let (doc, _) = contoured(&doc, "x*y");
+    assert_eq!(kinds(&doc), ["surface", "contour"]);
+    let out = add_contour(&doc, "x*y", None); // but not the same kind twice
+    assert_eq!(kinds(&out.doc), ["surface", "contour"]);
+}
+
+#[test]
+fn editing_a_contour_keeps_it_a_contour() {
+    let (doc, id) = contoured(&Document::default(), "x*y");
+    let doc = edit_plot(&doc, id, "x^2 - y^2").doc;
+    assert_eq!(kinds(&doc), ["contour"]);
+    let out = edit_plot(&doc, id, "x^2"); // 1 input: not a valid contour
+    assert_eq!(out.value, None);
+    assert_eq!(kinds(&out.doc), ["contour"]);
+}
+
+#[test]
+fn invalid_plot_cannot_be_constructed() {
+    let eq = parse_equation("x^2").unwrap();
+    let err = Plot::new(eq, [1.0, 1.0, 1.0], PlotKind::Surface).unwrap_err();
+    assert_eq!(err.message, "A surface needs 2 input variable(s); 'x^2' has 1");
+}
+
+#[test]
+fn remove_plot_by_id() {
+    let (doc, id) = plotted(&Document::default(), "x");
+    let out = remove_plot(&doc, id);
+    assert_eq!(out.messages[0].text, "Removed x (curve)");
+    assert_eq!(out.doc.plots().count(), 0);
+    // a stale id is an error message, not a crash
+    assert!(!errors(&remove_plot(&out.doc, id)).is_empty());
+}
+
+#[test]
+fn actions_leave_the_old_document_alone() {
+    let (doc, id) = plotted(&Document::default(), "x");
+    let before = doc.clone();
+    let _ = edit_plot(&doc, id, "x^2");
+    let _ = remove_plot(&doc, id);
+    let _ = set_view(&doc, ViewMode::Plane(Plane::Xy));
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn simulation_lifecycle() {
+    let doc = add_simulation(&Document::default(), Simulation::Lorenz).doc;
+    let out = add_simulation(&doc, Simulation::Lorenz);
+    assert_eq!(out.messages[0].text, "The Lorenz attractor is already running.");
+    assert_eq!(out.doc.entries().len(), 1);
+    let doc = update_simulation(&doc, Simulation::Lorenz, &[("rho", 20.0)]).doc;
+    assert_eq!(doc.lorenz().unwrap().1.rho, 20.0);
+    let doc = remove_simulation(&doc, Simulation::Lorenz).doc;
+    assert!(doc.entries().is_empty());
+}
+
+#[test]
+fn unknown_or_invalid_simulation_params() {
+    let doc = add_simulation(&Document::default(), Simulation::Lorenz).doc;
+    let out = update_simulation(&doc, Simulation::Lorenz, &[("warp", 9.0), ("rho", 1.0)]);
+    assert_eq!(errors(&out), ["Unknown parameter(s): warp"]);
+    assert_eq!(out.doc, doc);
+    let out = update_simulation(&doc, Simulation::Lorenz, &[("steps", 2.5)]);
+    assert_eq!(errors(&out), ["steps must be a whole number ≥ 0, not 2.5"]);
+}
+
+#[test]
+fn view_and_ranges() {
+    let doc = Document::default();
+    assert!(!errors(&set_range(&doc, Axis::X, -1.0, 1.0)).is_empty()); // ranges are 2D-only
+    let doc = set_view(&doc, ViewMode::Plane(Plane::Xy)).doc;
+    let doc = set_range(&doc, Axis::X, -1.0, 1.0).doc;
+    let doc = set_range(&doc, Axis::Y, 0.0, 5.0).doc;
+    assert_eq!(doc.view().fixed_ranges(), Some(((-1.0, 1.0), (0.0, 5.0))));
+    let doc = auto_range(&doc).doc;
+    assert_eq!(doc.view().fixed_ranges(), None);
+}
+
+#[test]
+fn bad_ranges_are_refused() {
+    let doc = set_view(&Document::default(), ViewMode::Plane(Plane::Xy)).doc;
+    for (lo, hi) in [(1.0, 1.0), (2.0, 1.0), (f64::NAN, 1.0), (0.0, f64::INFINITY)] {
+        let out = set_range(&doc, Axis::X, lo, hi);
+        assert_eq!(out.doc, doc, "[{lo}, {hi}]");
+        assert_eq!(errors(&out).len(), 1);
+    }
+}
+
+#[test]
+fn view_messages() {
+    let out = set_view(&Document::default(), ViewMode::Plane(Plane::Xz));
+    assert_eq!(out.doc.view().mode, ViewMode::Plane(Plane::Xz));
+    assert_eq!(out.messages[0].text, "Switched to 2D view (XZ plane).");
+    let again = set_view(&out.doc, ViewMode::Plane(Plane::Xz)); // already there: nothing
+    assert!(again.messages.is_empty());
+}
+
+#[test]
+fn show_works_out_calculus() {
+    let out = show(&Document::default(), "diff(x^2*y, x)");
+    assert_eq!(out.value.as_deref(), Some("2*x*y"));
+    assert_eq!(out.messages[0].text, "diff(x^2*y, x) = 2*x*y");
+}
+
+#[test]
+fn show_evaluates_when_no_variables_are_left() {
+    let doc = Document::default();
+    assert_eq!(show(&doc, "integrate(t^2, t, 0, 3)").value.as_deref(), Some("9"));
+    assert_eq!(show(&doc, "diff(x^3, x)").value.as_deref(), Some("3*x^2"));
+    assert_eq!(show(&doc, "sin(pi/6)").value.as_deref(), Some("0.5"));
+}
+
+#[test]
+fn show_reports_math_errors() {
+    let out = show(&Document::default(), "diff(x*y)");
+    assert_eq!(out.value, None);
+    assert!(errors(&out)[0].contains("needs a variable"));
+}

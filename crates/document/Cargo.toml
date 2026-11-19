@@ -1,0 +1,12 @@
+[package]
+name = "document"
+description = "What the user has made (plots, view, simulations) as one immutable value, the pure actions that change it, typed commands, and undo history. No UI."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mathcore = { path = "../mathcore" }
+
+[lints]
+workspace = true

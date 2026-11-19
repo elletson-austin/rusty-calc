@@ -20,8 +20,8 @@ work through it in order and tick boxes as steps finish.
 ```
 rusty-calc  (binary)  eframe app: panels, command bar, viewport.        [planned]
 render                meshes + readout (pure), camera, wgpu renderer.   [planned]
-document              Document (one immutable value), pure actions,     [planned]
-                      commands (text → action), undo history.
+document              Document (one immutable value), pure actions,     [done]
+                      commands (text → action), Session (undo, log).
 mathcore              Pure math: parse, diff, simplify, compile,        [done]
                       sample, contours. No dependencies.
 ```
@@ -31,6 +31,12 @@ mathcore              Pure math: parse, diff, simplify, compile,        [done]
 - **mathcore is pure.** Same input → same output. No state, no I/O, no UI or GPU types.
   Every input is an explicit parameter (`diff(expr, var)`, never guess the variable).
   Functions take `&Expr` and return new trees.
+- **Nothing that can't be replicated.** The same inputs always give the same outputs: no clock,
+  environment, files, stdin/stdout, threads, printing, or `HashMap`/`HashSet` (their order is
+  random per run; use `BTreeMap`/`BTreeSet`). Randomness is passed in as a seed. `clippy.toml`
+  bans these workspace-wide at deny level. Only the app binary may opt out, with its own
+  `clippy.toml` saying why. Clippy can't see inside dependencies, so a new dependency in a
+  core crate needs the same check by hand: ask before adding one.
 - **Bad user input is a `MathError`, never a panic.** Panics (`expect`, `assert!`,
   `unreachable!`) are only for bugs in our own code, with a message saying which invariant broke.
 - **Make bad states unrepresentable.** Prefer an enum variant over a string or a runtime
@@ -39,6 +45,11 @@ mathcore              Pure math: parse, diff, simplify, compile,        [done]
 - **Keep it easy to picture.** Plain owned data and `Clone`. No `Rc`/`RefCell`, no lifetimes
   on public structs, no trait objects or generics unless a second real use exists. If a
   design needs them, stop and ask.
+- **Actions are pure; `Session` is the only mutable state.** An action is
+  `fn(&Document, args) -> Outcome`. Buttons and typed commands both go through
+  `session.apply(|doc| actions::…)`: never put action logic in a widget or in `commands.rs`.
+- **The document is a value.** `Document`'s methods return a new document; plots are identified
+  by `ObjectId`, never by position or by reference.
 - **No `unsafe`** (forbidden in the workspace lints).
 - **Tests first for math.** Any change to `mathcore` (and later `render`'s meshes) gets a
   test. New invariants get a property test in `crates/mathcore/tests/properties.rs`.
@@ -52,3 +63,6 @@ mathcore              Pure math: parse, diff, simplify, compile,        [done]
   `Func::ALL` and `name()`. The compiler then points at the two other places to update:
   `derivative_of` in `calculus.rs` and `apply` in `compile.rs`. Add a finite-difference
   case to `derivatives_match_finite_differences`.
+- New command: a handler in `crates/document/src/commands.rs` that calls a pure action in
+  `actions.rs`; add it to `HELP`. If the Python version has it too, add its lines to
+  `tests/parity/commands.txt` and regenerate `python_log.txt` with `tests/parity/replay.py`.

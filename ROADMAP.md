@@ -15,7 +15,7 @@ the UI reads the document every frame, so no change events are needed.
 | Step | What | Ports from Python |
 |---|---|---|
 | P0 ✅ | Workspace + `mathcore` | `mathcore/`, its tests |
-| P1 | `document` crate: plots, view, document, pure actions, commands, undo | `scene.py`, `app/`, `test_app.py` |
+| P1 ✅ | `document` crate: plots, view, document, pure actions, commands, undo | `scene.py`, `app/`, `test_app.py` |
 | P2 | `render` crate, pure half: meshes, readout, camera math | `render/meshes.py`, `readout.py`, `camera.py`, their tests |
 | P3 | eframe shell: command bar, output log, plot list, panels | `ui/` minus the viewport |
 | P4 | wgpu viewport: grid, curves, surfaces, contours, 3D + 2D cameras, labels | `renderer.py`, `viewport.py`, `overlay.py`, shaders |
@@ -37,19 +37,27 @@ data, definitions and sliders, ODE systems), written in Rust.
       print/parse round trip, parse never panics, simplify keeps values, diff matches finite
       differences, mixed partials commute
 
-## P1: The document (crate `document`, no UI)
+## P1: The document (crate `document`, no UI) ✅
 
-- `Plot { equation, color, kind: PlotKind }` with `enum PlotKind { Curve, Surface, Contour { interval: Option<f64> } }`.
-  Building a plot checks its inputs (a surface needs 2), so an invalid plot can't exist.
-- `ViewState { mode: ViewMode, ranges }` with `enum ViewMode { ThreeD, Plane(Plane) }`.
-- `Document { entries: Vec<Entry>, view, next_id }`, `Entry { id: ObjectId, plot }`. Every
-  method returns a new document.
-- Pure actions `fn(&Document, args) -> Outcome { doc, messages, value }`, with the same
-  messages as `app/actions.py`.
-- `commands::run(&Document, text) -> Outcome`, the same commands and HELP text as `app/commands.py`.
-- `History` for undo/redo (max 200; no-op actions don't create a step).
+- [x] `Plot` (private fields; `Plot::new` checks the equation fits) with
+      `enum PlotKind { Curve, Surface, Contour { interval: Option<f64> } }`
+- [x] `ViewState { mode: ViewMode, ranges }` with `enum ViewMode { ThreeD, Plane(Plane) }`;
+      ranges can only be set through `with_range` (Python roadmap 1a)
+- [x] `Document { entries, view, next_id }`, `Entry { id: ObjectId, object: SceneObject }`;
+      every method returns a new document; ids are never reused (Python roadmap 1b, 1c)
+- [x] Pure actions `fn(&Document, args) -> Outcome { doc, messages, value }` (Python roadmap 1d)
+- [x] `commands::run(&Document, line) -> Outcome`, the same commands as `app/commands.py`
+- [x] `Session`: current document, undo/redo (max 200; no-op actions make no step), message
+      log; `undo`/`redo` commands (Python roadmap 1g)
+- [x] `test_app.py` ported (`tests/actions.rs`, `tests/commands.rs`), undo/redo tests in
+      `tests/session.rs`
+- [x] **Parity test** (`tests/parity.rs`): 49 commands run through both versions give the
+      same messages, line for line, except the differences listed below.
+      `tests/parity/replay.py` regenerates the Python side.
 
-Done when: `test_app.py` is ported, with undo/redo tests added.
+Not ported, on purpose: the Python roadmap's `Changes`/`diff_documents`. egui redraws from
+the document every frame, so widgets don't need to be told what changed. The GPU cache
+(P4) compares each plot's value against what it last uploaded instead.
 
 ## P2: Render, pure half (crate `render`)
 
@@ -88,7 +96,8 @@ Done when: `test_meshes.py` and `test_readout.py` are ported.
 ## Deliberate differences from the Python version
 
 - **Malformed `diff`/`integrate`/argument counts are parse errors** (`sin(x, 2)` fails at
-  parse time, not compile time), because each call is its own `Expr` variant.
+  parse time, not compile time), because each call is its own `Expr` variant. So their
+  messages end with the position: `sin() can't take 2 argument(s) (at position 0)`.
 - **`substitute` works out `diff(...)` first.** Python substituted into `diff(f, x)` naively,
   turning `diff(f, x)` with x = 3 into `diff(f(3), 3)`, which is meaningless. Nothing reached
   that path yet.
@@ -99,4 +108,13 @@ Done when: `test_meshes.py` and `test_readout.py` are ported.
 - **Evaluation is one point at a time** (`Compiled::eval(&[f64])`) instead of numpy arrays.
   Sampling loops over points; it's fast without vectorization, and can go parallel later.
 - **The Lorenz simulation isn't ported as GPU code.** Per the Python roadmap's Step 5 it
-  becomes a preset of general ODE systems in `mathcore`.
+  becomes a preset of general ODE systems in `mathcore`. Until then `add lorenz` and
+  `remove lorenz` still work: the document holds its parameters as plain data.
+- **Undo and redo** (`undo`/`redo` commands, plus a line in `help`): Python roadmap Step 1g,
+  which the Python version doesn't have yet.
+- **Ranges must be finite.** `range x -inf inf` is refused ("Ranges must be finite numbers.");
+  Python accepted it and broke the view.
+- **Simulation parameters are checked.** `steps`, `num_points` and `seed` need a whole number
+  ≥ 0; Python stored any value.
+- **Actions take ids instead of plot objects**, so a stale id (a plot already removed) gives
+  the error "That plot no longer exists." instead of a Python `ValueError`.

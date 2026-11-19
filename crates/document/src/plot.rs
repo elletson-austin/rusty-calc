@@ -1,0 +1,202 @@
+//! Scene objects: WHAT is on screen, as plain data. Nothing here knows how to draw.
+//!
+//! A `Plot`'s fields are private and every constructor checks that the equation fits the
+//! kind of plot, so an invalid plot (a surface with one input) can't exist. The same
+//! equation can be shown several ways at once (a surface and a contour).
+
+use mathcore::{Equation, MathError, Result};
+
+use crate::format::format_g;
+
+/// Red, green, blue, each 0..1.
+pub type Color = [f32; 3];
+
+/// Extent of each input in 3D (2D views use the visible range instead).
+pub const DEFAULT_DOMAIN: (f64, f64) = (-10.0, 10.0);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlotKind {
+    /// `y = x^2`, `x = y^2`, `z = sin(x)`, `y = 3`
+    Curve,
+    /// `z = f(x, y)` as a shaded surface (3D only).
+    Surface,
+    /// Level curves f(x, y) = c, at every multiple of `interval` (`None` = automatic).
+    /// In 3D each curve floats at its height c.
+    Contour { interval: Option<f64> },
+}
+
+impl PlotKind {
+    /// Every kind's name, as commands and the UI write it.
+    pub const NAMES: [&str; 3] = ["curve", "surface", "contour"];
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            PlotKind::Curve => "curve",
+            PlotKind::Surface => "surface",
+            PlotKind::Contour { .. } => "contour",
+        }
+    }
+
+    /// The numbers of input variables this kind of plot can show.
+    fn allowed_inputs(&self) -> &'static [usize] {
+        match self {
+            PlotKind::Curve => &[0, 1],
+            PlotKind::Surface | PlotKind::Contour { .. } => &[2],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plot {
+    equation: Equation,
+    color: Color,
+    domain: (f64, f64),
+    kind: PlotKind,
+}
+
+impl Plot {
+    /// A plot of `kind`, if the equation fits it.
+    pub fn new(equation: Equation, color: Color, kind: PlotKind) -> Result<Plot> {
+        let n = equation.inputs.len();
+        let allowed = kind.allowed_inputs();
+        if !allowed.contains(&n) {
+            let allowed: Vec<String> = allowed.iter().map(|i| i.to_string()).collect();
+            return Err(MathError::new(format!(
+                "A {} needs {} input variable(s); '{}' has {n}",
+                kind.name(),
+                allowed.join(" or "),
+                equation.text
+            )));
+        }
+        if let PlotKind::Contour { interval: Some(interval) } = kind
+            && (interval.is_nan() || interval <= 0.0)
+        {
+            return Err(MathError::new(format!(
+                "The contour interval must be positive, not {}",
+                format_g(interval, 6)
+            )));
+        }
+        Ok(Plot { equation, color, domain: DEFAULT_DOMAIN, kind })
+    }
+
+    /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
+    pub fn graph(equation: Equation, color: Color) -> Plot {
+        let kind = if equation.inputs.len() == 2 { PlotKind::Surface } else { PlotKind::Curve };
+        Plot::new(equation, color, kind).expect("an equation has at most 2 inputs, so its graph fits")
+    }
+
+    pub fn equation(&self) -> &Equation {
+        &self.equation
+    }
+
+    /// What the user typed.
+    pub fn text(&self) -> &str {
+        &self.equation.text
+    }
+
+    pub fn color(&self) -> Color {
+        self.color
+    }
+
+    pub fn domain(&self) -> (f64, f64) {
+        self.domain
+    }
+
+    pub fn kind(&self) -> PlotKind {
+        self.kind
+    }
+
+    /// The same plot with a different kind (e.g. a new contour interval), if it fits.
+    pub fn with_kind(&self, kind: PlotKind) -> Result<Plot> {
+        Ok(Plot { domain: self.domain, ..Plot::new(self.equation.clone(), self.color, kind)? })
+    }
+
+    /// The same kind of plot with a different equation, if it fits.
+    pub fn with_equation(&self, equation: Equation) -> Result<Plot> {
+        Ok(Plot { domain: self.domain, ..Plot::new(equation, self.color, self.kind)? })
+    }
+
+    pub fn with_domain(&self, domain: (f64, f64)) -> Plot {
+        Plot { domain, ..self.clone() }
+    }
+}
+
+// ---- simulations ------------------------------------------------------------------
+
+/// The kinds of simulation, as commands name them (`add lorenz`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Simulation {
+    Lorenz,
+}
+
+impl Simulation {
+    pub const ALL: [Simulation; 1] = [Simulation::Lorenz];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Simulation::Lorenz => "lorenz",
+        }
+    }
+
+    /// How messages refer to it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Simulation::Lorenz => "Lorenz attractor",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Simulation> {
+        Simulation::ALL.into_iter().find(|s| s.name() == name)
+    }
+}
+
+/// The Lorenz system dx/dt = σ(y − x), dy/dt = x(ρ − z) − y, dz/dt = xy − βz,
+/// run for many starting points at once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LorenzAttractor {
+    pub sigma: f64,
+    pub rho: f64,
+    pub beta: f64,
+    pub dt: f64,
+    /// Integration steps per frame.
+    pub steps: u32,
+    pub num_points: u32,
+    /// Starting points are random, but reproducible.
+    pub seed: u64,
+}
+
+impl Default for LorenzAttractor {
+    fn default() -> Self {
+        LorenzAttractor {
+            sigma: 10.0,
+            rho: 28.0,
+            beta: 8.0 / 3.0,
+            dt: 0.001,
+            steps: 5,
+            num_points: 100_000,
+            seed: 0,
+        }
+    }
+}
+
+impl LorenzAttractor {
+    pub const PARAMS: [&str; 7] = ["sigma", "rho", "beta", "dt", "steps", "num_points", "seed"];
+
+    /// A copy with one parameter changed. `None` if `name` isn't a parameter, or the
+    /// value doesn't fit it (the whole-number parameters need a whole number ≥ 0).
+    pub fn with_param(&self, name: &str, value: f64) -> Option<LorenzAttractor> {
+        let whole = |max: f64| (value.fract() == 0.0 && (0.0..=max).contains(&value)).then_some(value);
+        let mut new = *self;
+        match name {
+            "sigma" => new.sigma = value,
+            "rho" => new.rho = value,
+            "beta" => new.beta = value,
+            "dt" => new.dt = value,
+            "steps" => new.steps = whole(u32::MAX.into())? as u32,
+            "num_points" => new.num_points = whole(u32::MAX.into())? as u32,
+            "seed" => new.seed = whole(2f64.powi(53))? as u64,
+            _ => return None,
+        }
+        Some(new)
+    }
+}

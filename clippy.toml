@@ -1,0 +1,41 @@
+# Nothing that can't be replicated: the same inputs always give the same outputs.
+#
+# These bans apply to every crate in the workspace. A crate that must touch the outside
+# world (the app binary: files, the clock, the window) opts out with its own clippy.toml
+# saying why. Randomness is never read from the system: it's passed in as a seed.
+
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "the clock isn't an input: pass the time in as a parameter" },
+    { path = "std::time::SystemTime::now", reason = "the clock isn't an input: pass the time in as a parameter" },
+    { path = "std::env::var", reason = "environment variables aren't inputs: pass the value in" },
+    { path = "std::env::var_os", reason = "environment variables aren't inputs: pass the value in" },
+    { path = "std::env::vars", reason = "environment variables aren't inputs: pass the value in" },
+    { path = "std::env::args", reason = "command-line arguments belong to the app, not the core" },
+    { path = "std::env::current_dir", reason = "the working folder isn't an input: pass a path in" },
+    { path = "std::fs::read", reason = "no I/O: pass the contents in" },
+    { path = "std::fs::read_to_string", reason = "no I/O: pass the contents in" },
+    { path = "std::fs::write", reason = "no I/O: return the contents and let the app save them" },
+    { path = "std::io::stdin", reason = "no I/O: pass the text in" },
+    { path = "std::io::stdout", reason = "no side effects: return messages instead" },
+    { path = "std::io::stderr", reason = "no side effects: return messages instead" },
+    { path = "std::thread::spawn", reason = "threads finish in any order: keep the core single-threaded until a design says how results stay deterministic" },
+    { path = "std::thread::sleep", reason = "the core never waits" },
+    { path = "std::process::exit", reason = "the core returns errors; only the app decides to quit" },
+]
+
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is random on every run: use BTreeMap" },
+    { path = "std::collections::HashSet", reason = "iteration order is random on every run: use BTreeSet" },
+    { path = "std::hash::RandomState", reason = "randomly seeded on every run" },
+    { path = "std::time::Instant", reason = "the clock isn't an input: pass the time in as a parameter" },
+    { path = "std::time::SystemTime", reason = "the clock isn't an input: pass the time in as a parameter" },
+    { path = "std::fs::File", reason = "no I/O: pass the contents in" },
+]
+
+disallowed-macros = [
+    { path = "std::println", reason = "no side effects: return messages instead" },
+    { path = "std::print", reason = "no side effects: return messages instead" },
+    { path = "std::eprintln", reason = "no side effects: return messages instead" },
+    { path = "std::eprint", reason = "no side effects: return messages instead" },
+    { path = "std::dbg", reason = "no side effects: remove debugging output before committing" },
+]

@@ -4,7 +4,8 @@ A personal math workbench: plot curves and surfaces, take partial derivatives an
 and watch differential equations run. It's The Calcutorium (`../the-calcutorium`, Python),
 rewritten in Rust with eframe and wgpu.
 
-Status: the math core (`crates/mathcore`) is ported and tested. The app is next; see
+Status: the math core (`crates/mathcore`) and the document layer (`crates/document`: plots,
+view, actions, commands, undo) are ported and tested. Rendering and the app are next; see
 [ROADMAP.md](ROADMAP.md).
 
 ```

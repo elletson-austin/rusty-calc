@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/mathcore"]
+members = ["crates/mathcore", "crates/document"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,3 +12,7 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+# Determinism: the bans themselves are listed (with reasons) in clippy.toml.
+disallowed_methods = "deny"
+disallowed_types = "deny"
+disallowed_macros = "deny"
