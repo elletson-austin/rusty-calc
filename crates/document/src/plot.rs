@@ -14,6 +14,19 @@ pub type Color = [f32; 3];
 /// Extent of each input in 3D (2D views use the visible range instead).
 pub const DEFAULT_DOMAIN: (f64, f64) = (-10.0, 10.0);
 
+// How finely each kind of plot is sampled. The renderer draws with these; plots are
+// checked against them, so a plot that would take too long to draw is refused up front.
+
+/// Points per curve (each segment is also checked at its midpoint, so 2n − 1 evaluations).
+pub const CURVE_SAMPLES: usize = 500;
+/// Grid points along each side of a surface.
+pub const SURFACE_SAMPLES: usize = 100;
+/// Grid points along each side of the grid that contours are traced on.
+pub const CONTOUR_SAMPLES: usize = 120;
+/// The most evaluations drawing one plot may take: about a tenth of a second, and a 2D
+/// view redraws while you pan.
+pub const MAX_PLOT_COST: f64 = 20_000_000.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PlotKind {
     /// `y = x^2`, `x = y^2`, `z = sin(x)`, `y = 3`
@@ -34,6 +47,15 @@ impl PlotKind {
             PlotKind::Curve => "curve",
             PlotKind::Surface => "surface",
             PlotKind::Contour { .. } => "contour",
+        }
+    }
+
+    /// How many points drawing this kind of plot evaluates.
+    pub fn points(&self) -> usize {
+        match self {
+            PlotKind::Curve => 2 * CURVE_SAMPLES - 1,
+            PlotKind::Surface => SURFACE_SAMPLES * SURFACE_SAMPLES,
+            PlotKind::Contour { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
         }
     }
 
@@ -76,13 +98,24 @@ impl Plot {
                 format_g(interval, 6)
             )));
         }
+        let cost = equation.cost_per_point() * kind.points() as f64;
+        if cost > MAX_PLOT_COST {
+            return Err(MathError::new(format!(
+                "'{}' is too slow to draw as a {}: about {:.0} million evaluations (the limit is {:.0} million; each nested integral costs 64×). Use show for a single value.",
+                equation.text,
+                kind.name(),
+                cost / 1e6,
+                MAX_PLOT_COST / 1e6
+            )));
+        }
         Ok(Plot { equation, color, domain: DEFAULT_DOMAIN, kind })
     }
 
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
-    pub fn graph(equation: Equation, color: Color) -> Plot {
+    /// (An equation always fits its graph; this fails only if it's too slow to draw.)
+    pub fn graph(equation: Equation, color: Color) -> Result<Plot> {
         let kind = if equation.inputs.len() == 2 { PlotKind::Surface } else { PlotKind::Curve };
-        Plot::new(equation, color, kind).expect("an equation has at most 2 inputs, so its graph fits")
+        Plot::new(equation, color, kind)
     }
 
     pub fn equation(&self) -> &Equation {

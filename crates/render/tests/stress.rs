@@ -1,0 +1,249 @@
+//! Hostile inputs for everything between typing and the GPU: commands, meshes, the grid,
+//! the readout and the cameras. Nothing may crash or hang, and whatever reaches the GPU must
+//! be finite. Cases run on a 1 MB stack with a timeout (see mathcore's tests/stress.rs).
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "tests run cases on a small-stack thread with a timeout"
+)]
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use document::{Document, MAX_LOG, Plane, Plot, PlotKind, Session};
+use mathcore::parse_equation;
+use render::meshes::MAX_GRID_LINES;
+use render::{Camera2D, Camera3D, Mesh, Region, grid_mesh, plot_mesh, readout};
+
+fn on_small_stack<T: Send + 'static>(seconds: u64, work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || {
+            let _ = tx.send(work());
+        })
+        .expect("spawn a test thread");
+    rx.recv_timeout(Duration::from_secs(seconds)).expect("finished in time (no hang, no crash)")
+}
+
+fn assert_finite(mesh: &Mesh, what: &str) {
+    let finite = match mesh {
+        Mesh::Lines(v) => v.iter().all(|v| v.position.iter().all(|c| c.is_finite())),
+        Mesh::Triangles(v) => v.iter().all(|v| v.position.iter().chain(&v.normal).all(|c| c.is_finite())),
+    };
+    assert!(finite, "{what}: a vertex the GPU can't draw");
+}
+
+/// Every region a plot can be drawn in: 3D, and each plane at a few zooms.
+fn regions() -> Vec<Region> {
+    let mut regions = vec![Region::ThreeD];
+    for plane in Plane::ALL {
+        for (h, v) in
+            [((-10.0, 10.0), (-6.0, 6.0)), ((-1e6, 1e6), (0.0, 1e-3)), ((1e5, 1e5 + 1.0), (-1.0, 1.0))]
+        {
+            regions.push(Region::Plane { plane, h_range: h, v_range: v });
+        }
+    }
+    regions
+}
+
+/// Draw and read out every plot in the document, everywhere: what the viewport does.
+fn draw_everything(doc: &Document) {
+    for (_, plot) in doc.plots() {
+        for region in regions() {
+            if let Some(mesh) = plot_mesh(plot, region) {
+                assert_finite(&mesh, plot.text());
+            }
+        }
+    }
+    let plots: Vec<&Plot> = doc.plots().map(|(_, p)| p).collect();
+    for plane in Plane::ALL {
+        for (point, step) in [((0.5, 0.25), 0.01), ((1e300, -1e300), 1e290), ((0.0, 0.0), 1e-300)] {
+            let lines = readout(plots.iter().copied(), plane, point, step);
+            assert!(!lines.is_empty());
+        }
+    }
+}
+
+#[test]
+fn hostile_commands_never_crash_and_what_they_make_can_be_drawn() {
+    let long_sum = vec!["x"; 99].join("+");
+    let commands: Vec<String> = [
+        "",
+        "   ",
+        "\t",
+        "\0",
+        "plot",
+        "plot   ",
+        "remove",
+        "remove contour",
+        "remove lorenz",
+        "add",
+        "add lorenz lorenz",
+        "show",
+        "view",
+        "view 2d 3d",
+        "view XY",
+        "view ZY",
+        "range",
+        "range x",
+        "range x 1",
+        "range x 1 2 3",
+        "range x 0 1e-300",
+        "range x -1e308 1e308",
+        "range x 1e308 1.7e308",
+        "range x 5 5",
+        "range x nan 1",
+        "range x 1000000 1000000.0001",
+        "range auto",
+        "view 3d",
+        "y = θ",
+        "y = 😀",
+        "y = x²",
+        "Y = x",
+        "y = 1e400",
+        "show 1e400",
+        "show 1/0",
+        "show 0/0",
+        "show (-8)^(1/3)",
+        "y = 1e300*x",
+        "y = 1e38*x",
+        "z = 1e30*x*y",
+        "contour z = 1e300*x*y",
+        "y = exp(x^2)",
+        "y = tan(x)",
+        "y = 1/x",
+        "y = sqrt(-1)",
+        "z = 0",
+        "contour z = 5",
+        "contour z = x*y every 1e-300",
+        "contour z = x*y every 0",
+        "contour z = x*y every -1",
+        "contour z = x*y every nan",
+        "contour z = x*y every inf",
+        "contour x*y every 1e300",
+        "y = integrate(integrate(integrate(a*b*c*x, a, 0, 1), b, 0, 1), c, 0, 1)",
+        "z = integrate(integrate(s*t*x*y, s, 0, 1), t, 0, 1)",
+        "show integrate(integrate(integrate(integrate(a, a, 0, 1), b, 0, 1), c, 0, 1), d, 0, 1)",
+        "show diff(diff(diff(diff(diff(diff(diff(diff(diff(diff(x^x*sin(x)))))))))))",
+        &long_sum,
+        &"x+".repeat(5_000),
+        &"(".repeat(20_000),
+        "undo",
+        "undo",
+        "redo",
+        "redo",
+        "redo",
+        "clear",
+        "undo",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+
+    let mut session = Session::new();
+    for command in commands {
+        let doc = on_small_stack(30, move || {
+            session.run_command(&command);
+            draw_everything(session.doc());
+            session
+        });
+        session = doc;
+    }
+    assert!(session.log().len() <= MAX_LOG);
+}
+
+#[test]
+fn hundreds_of_plots_then_undo_them_all() {
+    on_small_stack(60, || {
+        let mut session = Session::new();
+        for i in 0..300 {
+            session.run_command(&format!("y = x + {i}"));
+        }
+        assert_eq!(session.doc().plots().count(), 300);
+        while session.can_undo() {
+            session.undo();
+        }
+        assert_eq!(session.doc().plots().count(), 300 - document::MAX_HISTORY);
+        assert!(session.log().len() <= MAX_LOG);
+    });
+}
+
+#[test]
+fn plots_too_slow_to_draw_are_refused_with_a_reason() {
+    let mut session = Session::new();
+    session.run_command("z = integrate(integrate(integrate(a*b*c*x*y, a, 0, 1), b, 0, 1), c, 0, 1)");
+    assert_eq!(session.doc().plots().count(), 0);
+    assert!(session.log().last().unwrap().text.contains("too slow to draw"));
+    // the same expression as a single value is fine
+    session.run_command("show integrate(integrate(integrate(a*b*c, a, 0, 1), b, 0, 1), c, 0, 1)");
+    assert!(
+        session.log().last().unwrap().text.ends_with("= 0.125"),
+        "{}",
+        session.log().last().unwrap().text
+    );
+}
+
+#[test]
+fn ranges_that_would_draw_garbage_are_refused() {
+    let mut session = Session::new();
+    session.run_command("view xy");
+    for (command, reason) in [
+        ("range x -1e308 1e308", "too wide"),
+        ("range x 1000000 1000000.0001", "too narrow"),
+        ("range x 0 1e-300", "too narrow"),
+        ("range x -1e300 1e300", "too wide"),
+    ] {
+        session.run_command(command);
+        assert!(session.log().last().unwrap().text.contains(reason), "{command}");
+    }
+    assert_eq!(session.doc().view().range_of(mathcore::Axis::X), None);
+    session.run_command("range x 0 0.001"); // narrow, but near 0: fine
+    assert!(session.doc().view().range_of(mathcore::Axis::X).is_some());
+}
+
+#[test]
+fn grids_stay_small_for_any_ranges() {
+    let ranges = [
+        ((-1e6, 1e6), (0.0, 1e-3)),
+        ((0.0, 1e-300), (0.0, 1e-300)),
+        ((-1e300, 1e300), (0.0, 1.0)),
+        ((1e15, 1e15 + 1.0), (-1.0, 1.0)),
+        ((-1e-9, 1e-9), (-1e9, 1e9)),
+        ((0.0, 1.0), (0.0, 1.0)),
+    ];
+    for (h, v) in ranges {
+        let (vertices, labels) = on_small_stack(5, move || grid_mesh(Plane::Xy, h, v, 5));
+        let most = 2 * 2 * (MAX_GRID_LINES + 3); // two axes, two vertices per line
+        assert!(vertices.len() <= most, "{h:?} × {v:?}: {} vertices", vertices.len());
+        assert!(vertices.iter().all(|v| v.position.iter().all(|c| c.is_finite())), "{h:?} × {v:?}");
+        assert!(labels.h.iter().chain(&labels.v).all(|x| x.is_finite()));
+    }
+}
+
+#[test]
+fn values_beyond_f32_are_left_out_not_sent_as_infinity() {
+    let plot = |text: &str| Plot::graph(parse_equation(text).unwrap(), [1.0; 3]).unwrap();
+    // 1e300*x is finite as f64 but not as f32: nothing of it can be drawn
+    assert_eq!(plot_mesh(&plot("y = 1e300*x"), Region::ThreeD), None);
+    // 1e37*x fits until |x| gets large: the part that fits is drawn
+    let Some(mesh) = plot_mesh(&plot("y = 1e37*x"), Region::ThreeD) else { panic!("partly drawable") };
+    assert_finite(&mesh, "1e37*x");
+    // of 1e300*x*y's levels only z = 0 (the axes, where x*y = 0) fits: the rest are left out
+    let contour =
+        Plot::new(parse_equation("z = 1e300*x*y").unwrap(), [1.0; 3], PlotKind::Contour { interval: None });
+    let Some(Mesh::Lines(vertices)) = plot_mesh(&contour.unwrap(), Region::ThreeD) else {
+        panic!("level 0 is drawn")
+    };
+    assert!(vertices.iter().all(|v| v.position[2] == 0.0 && v.position.iter().all(|c| c.is_finite())));
+}
+
+#[test]
+fn cameras_at_extremes_dont_panic() {
+    let flat =
+        Camera2D::new(Plane::Xy).fitted((0.0, 1e-300), (0.0, 1e-300)).zoomed(0.0).panned(1e9, -1e9, 1.0, 1.0);
+    let _ = (flat.view_matrix(), flat.projection_matrix(0.0, 0.0, None), flat.visible_ranges(1.0, 0.0));
+    let orbit = Camera3D::default().orbited(1e12, -1e12).zoomed(1e300).moved(1e300, -1e300);
+    let _ = (orbit.view_matrix(), orbit.projection_matrix(1.0, 0.0), orbit.position());
+    assert!((-89.0..=89.0).contains(&orbit.pitch) && (0.0..360.0).contains(&orbit.yaw));
+}

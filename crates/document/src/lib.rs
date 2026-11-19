@@ -20,6 +20,9 @@ mod view;
 pub use actions::{Level, Message, Outcome};
 pub use document::{Document, Entry, ObjectId, SceneObject};
 pub use format::format_g;
-pub use plot::{Color, DEFAULT_DOMAIN, LorenzAttractor, Plot, PlotKind, Simulation};
-pub use session::{MAX_HISTORY, Session};
+pub use plot::{
+    CONTOUR_SAMPLES, CURVE_SAMPLES, Color, DEFAULT_DOMAIN, LorenzAttractor, MAX_PLOT_COST, Plot, PlotKind,
+    SURFACE_SAMPLES, Simulation,
+};
+pub use session::{MAX_HISTORY, MAX_LOG, Session};
 pub use view::{Plane, ViewMode, ViewState};

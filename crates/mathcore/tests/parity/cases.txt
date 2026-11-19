@@ -1,0 +1,140 @@
+# Cases run through both versions; tests/parity.rs compares the results with python_results.txt.
+# One case per line, fields separated by ";":
+#   diff; f; var                  → the derivative, as text
+#   show; expr                    → simplify(expand_calculus(expr)), as text
+#   eval; expr; inputs; values    → the value at a point (inputs "-" = none)
+#   levels; lo,hi; interval|auto  → contour levels for values spanning lo..hi
+# After changing this file, regenerate python_results.txt with generate.py.
+
+diff; x^3; x
+diff; 5; x
+diff; x; x
+diff; x^2*y; x
+diff; x^2*y; y
+diff; sin(x); x
+diff; cos(x); x
+diff; tan(x); x
+diff; asin(x); x
+diff; acos(x); x
+diff; atan(x); x
+diff; sinh(x); x
+diff; cosh(x); x
+diff; tanh(x); x
+diff; asinh(x); x
+diff; acosh(x); x
+diff; atanh(x); x
+diff; sec(x); x
+diff; csc(x); x
+diff; cot(x); x
+diff; exp(x); x
+diff; log(x); x
+diff; ln(x); x
+diff; sqrt(x); x
+diff; cbrt(x); x
+diff; |x|; x
+diff; sign(x); x
+diff; floor(x); x
+diff; ceil(x); x
+diff; sin(x)*cos(x); x
+diff; x^x; x
+diff; 2^x; x
+diff; exp(2x)/x; x
+diff; ln(x^2 + 1); x
+diff; sin(x*y); y
+diff; x/(y*z); z
+diff; -x^2; x
+diff; (x + 1)^5; x
+diff; sqrt(1 - x^2); x
+diff; exp(-x^2/2); x
+diff; x^2*sin(y) + exp(x*y); y
+diff; integrate(t^2, t, 0, x); x
+diff; integrate(cos(t), t, x, x^2); x
+diff; integrate(t*y, t, 0, x); x
+diff; diff(x^4, x); x
+diff; diff(x^3*y^2, x); y
+diff; max(x, 1); x
+diff; max(y, 1); x
+diff; integrate(t*x, t, 0, 1); x
+show; diff(x^2*y, x)
+show; diff(x^3)
+show; diff(x*y)
+show; 0 + x*1
+show; x - x
+show; 2*3 + x^0
+show; x/x
+show; x*2
+show; 1/0
+show; (-1)^0.5
+show; 0^-1
+show; --x
+show; -(-3)
+show; x - -y
+show; x + -y
+show; -x*-y
+show; 2^10
+show; 10^400
+show; integrate(t^2, t, 0, x)
+show; diff(sin(x)^2, x)
+show; diff(diff(x^4, x), x)
+show; sin(x, 2)
+show; integrate(x)
+eval; x^2 + 1; x; 2
+eval; sqrt(x); x; -1
+eval; 1/x; x; 0
+eval; -1/x; x; 0
+eval; log(x); x; 0
+eval; ln(x); x; -1
+eval; atanh(x); x; 1
+eval; acosh(x); x; 0.5
+eval; asin(x); x; 2
+eval; sign(x); x; 0
+eval; sign(x); x; -3
+eval; cbrt(x); x; -8
+eval; x^(1/3); x; -8
+eval; 0^x; x; -1
+eval; max(x, 1); x; 0.5
+eval; min(x, y); x,y; 3,-2
+eval; floor(x) + ceil(x); x; 2.5
+eval; sec(x) + csc(x) + cot(x); x; 0.7
+eval; sinh(x)*cosh(x)/tanh(x); x; 1.3
+eval; asinh(x) + acosh(x + 2) + atan(x); x; 0.4
+eval; |x - 3|; x; 1
+eval; 2pi; -; -
+eval; e^2; -; -
+eval; x - y; x,y; 5,3
+eval; x - y; y,x; 5,3
+eval; integrate(t^2, t, 0, 3); -; -
+eval; integrate(exp(-t^2), t, 0, 1); -; -
+eval; integrate(sin(t)/t, t, 1, 10); -; -
+eval; integrate(cos(t), t, 0, x); x; 1.2
+eval; integrate(x*t, t, 0, 1); x; 4
+eval; integrate(integrate(s*t, s, 0, 2), t, 0, 1); -; -
+eval; integrate(integrate(t, t, 0, t), t, 0, 1); -; -
+eval; integrate(t^127, t, -1, 1); -; -
+eval; integrate(1/t, t, 1, e); -; -
+eval; integrate(sqrt(t), t, -1, 1); -; -
+eval; diff(x^2*y, y); x,y; 3,5
+eval; diff(x^3); x; 2
+eval; diff(diff(x^4, x), x); x; 1
+eval; diff(sin(x*y), x); x,y; 0.3,1.7
+eval; diff(integrate(t^2, t, 0, x), x); x; 1.5
+eval; x + q; x; 1
+eval; diff(x*y); x,y; 1,2
+eval; tan(x); x; 1.5707963267948966
+eval; exp(x); x; 800
+eval; x^y; x,y; -8,0.5
+eval; 3e2 + .5 + 1.5e-1; -; -
+levels; 0,37; auto
+levels; -2.5,7.2; 2
+levels; 0.1,0.45; 0.1
+levels; 0,20; 5
+levels; 3,23; 5
+levels; 0,1250; 1
+levels; 0,200; auto
+levels; -1000,1000; 4
+levels; -0.003,0.004; auto
+levels; 1e6,1005000; auto
+levels; 3,3; auto
+levels; -7.3,-0.2; 0.5
+levels; 0,1; 0.3
+levels; 0,10; 1e-6

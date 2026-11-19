@@ -66,6 +66,11 @@ impl Equation {
     pub fn eval(&self, args: &[f64]) -> f64 {
         self.compiled.eval(args)
     }
+
+    /// How many nodes one evaluation visits (see `Compiled::cost`).
+    pub fn cost_per_point(&self) -> f64 {
+        self.compiled.cost()
+    }
 }
 
 pub fn parse_equation(text: &str) -> Result<Equation> {

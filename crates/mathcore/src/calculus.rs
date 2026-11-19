@@ -1,7 +1,7 @@
 //! Symbolic calculus on expression trees. Every function here is pure.
 
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, Func, free_vars};
+use crate::expr::{BinOp, Expr, Func, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 
 // ---- tiny constructors, to keep the derivative table readable ----------------
 
@@ -62,7 +62,19 @@ fn derivative_of(func: Func, u: &Expr) -> Expr {
 
 /// ∂expr/∂var, simplified.
 pub fn diff(expr: &Expr, var: &str) -> Result<Expr> {
-    Ok(simplify(&derivative(&expand_calculus(expr)?, var)?))
+    let derivative = derivative(&expand_calculus(expr)?, var)?;
+    // Checked before simplify walks it: see MAX_DEPTH and MAX_SIZE.
+    if depth(&derivative) > MAX_DEPTH {
+        return Err(MathError::new(format!(
+            "The derivative is nested too deeply (more than {MAX_DEPTH} levels)"
+        )));
+    }
+    if size(&derivative) > MAX_SIZE {
+        return Err(MathError::new(format!(
+            "The derivative got too big (more than {MAX_SIZE} terms): try fewer nested diff()s"
+        )));
+    }
+    Ok(simplify(&derivative))
 }
 
 fn derivative(expr: &Expr, var: &str) -> Result<Expr> {

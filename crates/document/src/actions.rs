@@ -21,6 +21,9 @@ pub const PALETTE: [Color; 6] = [
 ];
 
 pub(crate) const RANGES_ONLY_IN_2D: &str = "Ranges only apply in 2D views. Switch with 'view xy' first.";
+/// The farthest a range may reach from 0. The GPU draws with 32-bit floats, which end at
+/// about 3e38; this leaves room for the camera math.
+pub const MAX_COORDINATE: f64 = 1e30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -77,7 +80,7 @@ fn nothing<T>(doc: &Document, value: T) -> Outcome<T> {
 
 /// Plot an equation the natural way: a curve (0–1 inputs) or a surface (2 inputs).
 pub fn add_plot(doc: &Document, text: &str) -> Outcome<Option<ObjectId>> {
-    add(doc, text, |eq, color| Ok(Plot::graph(eq, color)))
+    add(doc, text, Plot::graph)
 }
 
 /// Plot the level curves of a 2-input equation, one every `interval` (`None` = automatic).
@@ -142,7 +145,9 @@ pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<Obj
         return fail(doc, "That plot no longer exists.");
     };
     let new_plot = parse_equation(text).and_then(|eq| match plot.kind() {
-        PlotKind::Curve | PlotKind::Surface => Ok(Plot::graph(eq, plot.color()).with_domain(plot.domain())),
+        PlotKind::Curve | PlotKind::Surface => {
+            Plot::graph(eq, plot.color()).map(|p| p.with_domain(plot.domain()))
+        }
         PlotKind::Contour { .. } => plot.with_equation(eq),
     });
     match new_plot {
@@ -297,6 +302,21 @@ pub fn set_range(doc: &Document, axis: Axis, lo: f64, hi: f64) -> Outcome {
     }
     if lo >= hi {
         return fail(doc, "The minimum must be less than the maximum.");
+    }
+    if !(hi - lo).is_finite() || lo.abs().max(hi.abs()) > MAX_COORDINATE {
+        return fail(
+            doc,
+            format!("That range is too wide: keep it within ±{}.", format_g(MAX_COORDINATE, 3)),
+        );
+    }
+    // The GPU draws with 32-bit floats, about 7 significant digits: a narrower range than
+    // this, this far from 0, would draw as a blur.
+    let narrowest = 1e-6 * lo.abs().max(hi.abs()).max(1.0);
+    if hi - lo < narrowest {
+        return fail(
+            doc,
+            format!("That range is too narrow to draw: make it at least {} wide.", format_g(narrowest, 3)),
+        );
     }
     let message = format!("Set {axis} range to [{}, {}].", format_g(lo, 6), format_g(hi, 6));
     done(doc.with_view(doc.view().with_range(axis, lo, hi)), (), message)

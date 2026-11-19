@@ -66,6 +66,8 @@ pub struct Gpu {
     frame_bind_group: wgpu::BindGroup,
     target: Option<Target>,
     texture_id: Option<egui::TextureId>,
+    /// The largest texture side the device allows.
+    max_side: u32,
 }
 
 impl Gpu {
@@ -182,6 +184,7 @@ impl Gpu {
             frame_bind_group,
             target: None,
             texture_id: None,
+            max_side: device.limits().max_texture_dimension_2d,
             device,
         }
     }
@@ -209,7 +212,9 @@ impl Gpu {
     /// Draw `meshes` (in order) into the texture, sized `size` physical pixels, and return
     /// the texture's egui id.
     pub fn render(&mut self, size: [u32; 2], frame: &FrameUniforms, meshes: &[&GpuMesh]) -> egui::TextureId {
-        let size = [size[0].max(1), size[1].max(1)];
+        // Clamped to what the device allows: a bigger window then shows a slightly scaled image
+        // instead of failing.
+        let size = [size[0].clamp(1, self.max_side), size[1].clamp(1, self.max_side)];
         if self.target.as_ref().is_none_or(|t| t.size != size) {
             self.resize(size);
         }

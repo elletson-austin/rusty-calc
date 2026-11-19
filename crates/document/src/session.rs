@@ -15,6 +15,8 @@ use crate::document::Document;
 
 /// Undo steps kept; the oldest are dropped first.
 pub const MAX_HISTORY: usize = 200;
+/// Messages kept in the log; the oldest are dropped first.
+pub const MAX_LOG: usize = 1000;
 
 #[derive(Debug, Clone, Default)]
 pub struct Session {
@@ -62,6 +64,7 @@ impl Session {
             self.future.clear();
         }
         self.log.extend(messages);
+        self.trim_log();
         value
     }
 
@@ -100,5 +103,11 @@ impl Session {
     /// echo typed commands and to say hello).
     pub fn info(&mut self, text: &str) {
         self.log.push(Message { level: Level::Info, text: text.to_string() });
+        self.trim_log();
+    }
+
+    fn trim_log(&mut self) {
+        let excess = self.log.len().saturating_sub(MAX_LOG);
+        self.log.drain(..excess);
     }
 }

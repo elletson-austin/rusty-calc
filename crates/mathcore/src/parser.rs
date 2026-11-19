@@ -10,21 +10,31 @@
 //! ```
 
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, Func, Func2};
+use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, depth};
 use crate::tokenizer::{Tok, Token, tokenize};
 
-/// Deeper nesting than this is an error instead of a stack overflow.
-const MAX_DEPTH: usize = 200;
+const TOO_DEEP: &str = "Expression is nested too deeply";
+
+/// The longest text `parse` reads. Far beyond anything typed, and it keeps a pasted
+/// megabyte from freezing the app while it's tokenized.
+pub const MAX_LENGTH: usize = 10_000;
 
 pub fn parse(text: &str) -> Result<Expr> {
     if text.trim().is_empty() {
         return Err(MathError::at("Empty expression", 0));
+    }
+    if text.len() > MAX_LENGTH && text.chars().count() > MAX_LENGTH {
+        return Err(MathError::new(format!("Expression is too long (more than {MAX_LENGTH} characters)")));
     }
     let mut parser = Parser { tokens: tokenize(text)?, pos: 0, depth: 0 };
     let expr = parser.binary(0)?;
     let current = parser.current();
     if current.tok != Tok::Eof {
         return Err(MathError::at(format!("Unexpected '{}'", current.tok), current.pos));
+    }
+    // The parser counts as it builds, so this is a final check on a tree of bounded size.
+    if depth(&expr) > MAX_DEPTH {
+        return Err(MathError::new(format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)")));
     }
     Ok(expr)
 }
@@ -80,20 +90,37 @@ impl Parser {
 
     fn binary(&mut self, min_prec: u8) -> Result<Expr> {
         let mut left = self.unary()?;
+        // Each operator in a chain like x+x+x adds a level to the tree, and whatever is
+        // parsed next sits below all of them, so `depth` counts them too. (An error ends the
+        // whole parse, so it doesn't matter that `depth` isn't restored then.)
+        let mut chain = 0;
         while let Some(op) = binary_op(&self.current().tok)
             && op.precedence() >= min_prec
         {
+            chain += 1;
+            self.depth += 1;
+            if self.depth > MAX_DEPTH {
+                // stop now: even building (and later freeing) a deeper tree recurses too deep
+                return Err(MathError::at(
+                    format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)"),
+                    self.current().pos,
+                ));
+            }
             self.advance();
             let right = self.binary(op.precedence() + 1)?;
             left = Expr::bin(op, left, right);
         }
+        self.depth -= chain;
         Ok(left)
     }
 
     fn unary(&mut self) -> Result<Expr> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
-            return Err(MathError::at("Expression is nested too deeply", self.current().pos));
+            return Err(MathError::at(
+                format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)"),
+                self.current().pos,
+            ));
         }
         let result = match self.current().tok {
             Tok::Plus => {

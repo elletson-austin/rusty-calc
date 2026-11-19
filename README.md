@@ -8,7 +8,9 @@ Status: the math core (`crates/mathcore`), the document layer (`crates/document`
 view, actions, commands, undo) and the pure half of rendering (`crates/render`: meshes,
 readout, cameras) are ported and tested. The app runs: sidebar, command bar, output log, and
 the wgpu viewport drawing curves, surfaces and contours in 3D and 2D. Screenshot tests check the
-pixels at 1× and 1.5×. The parity check and switch-over from Python are next. See [ROADMAP.md](ROADMAP.md).
+pixels at 1× and 1.5×, and parity tests check messages, math, meshes and the hover readout
+against the Python version. What's left is using it for coursework before retiring the Python
+version. See [ROADMAP.md](ROADMAP.md).
 
 ```
 cargo run -p rusty-calc                      # run the app

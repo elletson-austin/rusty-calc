@@ -17,12 +17,13 @@ use mathcore::{Axis, Equation, Point, nice_spacing, sample_contours, sample_curv
 /// (lowest, highest) along one axis.
 pub type Range = (f64, f64);
 
-/// Points per curve (each segment is also checked at its midpoint).
-pub const CURVE_SAMPLES: usize = 500;
-/// Grid points along each side of a surface.
-pub const SURFACE_SAMPLES: usize = 100;
-/// Grid points along each side of the grid that contours are traced on.
-pub const CONTOUR_SAMPLES: usize = 120;
+// How finely plots are sampled. Defined by the document, which checks each plot's cost
+// against them when it's created.
+pub use document::{CONTOUR_SAMPLES, CURVE_SAMPLES, SURFACE_SAMPLES};
+
+/// The most grid lines across one axis. Lines are square by default (one spacing for both
+/// axes, from the shorter one); an axis that would need more than this gets its own spacing.
+pub const MAX_GRID_LINES: usize = 400;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -111,12 +112,19 @@ pub fn grid_mesh(
     major_every: i64,
 ) -> (Vec<GridVertex>, GridLabels) {
     let (h_axis, v_axis, _) = plane.axes();
-    let spacing = nice_spacing((h_range.1 - h_range.0).min(v_range.1 - v_range.0), 10);
+    let shared = nice_spacing((h_range.1 - h_range.0).min(v_range.1 - v_range.0), 10);
 
     // (value, is it major?) for every grid line across a range
     let line_values = |(lo, hi): Range| -> Vec<(f64, bool)> {
-        let (first, last) = ((lo / spacing).floor() as i64, (hi / spacing).ceil() as i64);
-        (first..=last).map(|k| (k as f64 * spacing, k.rem_euclid(major_every) == 0)).collect()
+        let too_many = (hi - lo) / shared > MAX_GRID_LINES as f64;
+        let spacing = if too_many { nice_spacing(hi - lo, 10) } else { shared };
+        let (first, last) = ((lo / spacing).floor(), (hi / spacing).ceil());
+        // bounded, in case k is so large that k + 1 == k in floating point
+        (0..=MAX_GRID_LINES + 2)
+            .map(|j| first + j as f64)
+            .take_while(|k| *k <= last)
+            .map(|k| (k * spacing, k.rem_euclid(major_every as f64) == 0.0))
+            .collect()
     };
     let (h_lines, v_lines) = (line_values(h_range), line_values(v_range));
 
@@ -125,11 +133,17 @@ pub fn grid_mesh(
     let mut add_lines = |lines: &[(f64, bool)], along: Axis, across: Axis, extent: Range| {
         for &(value, major) in lines {
             let color = if major { [0.7; 3] } else { [0.4; 3] };
-            for end in [extent.0, extent.1] {
+            let ends = [extent.0, extent.1].map(|end| {
                 let mut position = [0.0; 3];
-                position[along.index()] = end as f32;
-                position[across.index()] = value as f32;
-                vertices.push(GridVertex { position, color, is_major: if major { 1.0 } else { 0.0 } });
+                position[along.index()] = end;
+                position[across.index()] = value;
+                position
+            });
+            if ends.iter().all(fits_f32) {
+                for position in ends {
+                    let is_major = if major { 1.0 } else { 0.0 };
+                    vertices.push(GridVertex { position: to_f32(position), color, is_major });
+                }
             }
         }
     };
@@ -236,7 +250,7 @@ fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
             let (p1, p2) = (*grid.get(row, col), *grid.get(row, col + 1));
             let (p3, p4) = (*grid.get(row + 1, col), *grid.get(row + 1, col + 1));
             for triangle in [[p1, p3, p2], [p2, p3, p4]] {
-                if !triangle.iter().flatten().all(|c| c.is_finite()) {
+                if !triangle.iter().all(fits_f32) {
                     continue;
                 }
                 let normal = to_f32(face_normal(triangle));
@@ -290,12 +304,22 @@ fn contour_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Me
 
 // ---- helpers --------------------------------------------------------------------------
 
-/// A line mesh of vertex pairs, all one color. `None` if there are no vertices.
+/// A line mesh of vertex pairs, all one color, leaving out segments the GPU can't draw.
+/// `None` if nothing is left.
 fn lines(vertices: &[Point], color: Color) -> Option<Mesh> {
-    if vertices.is_empty() {
-        return None;
-    }
-    Some(Mesh::Lines(vertices.iter().map(|p| line_vertex(*p, color)).collect()))
+    let (pairs, _) = vertices.as_chunks::<2>();
+    let kept: Vec<LineVertex> = pairs
+        .iter()
+        .filter(|pair| pair.iter().all(fits_f32))
+        .flatten()
+        .map(|p| line_vertex(*p, color))
+        .collect();
+    (!kept.is_empty()).then_some(Mesh::Lines(kept))
+}
+
+/// Finite, and still finite as the f32 the GPU gets (1e300 isn't: it would become infinity).
+fn fits_f32(p: &Point) -> bool {
+    p.iter().all(|c| (*c as f32).is_finite())
 }
 
 fn line_vertex(position: Point, color: Color) -> LineVertex {

@@ -39,7 +39,7 @@ fn plot_meshes_match_the_python_version() {
         let eq = parse_equation(text).unwrap();
         let color = [1.0, 0.0, 0.0];
         let plot = match kind {
-            "graph" => Plot::graph(eq, color),
+            "graph" => Plot::graph(eq, color).unwrap(),
             _ => Plot::new(eq, color, PlotKind::Contour { interval: None }).unwrap(),
         };
         assert_eq!(vertex_count(&plot, region), python_count, "{kind} {text}");
@@ -60,6 +60,73 @@ fn grids_match_the_python_version() {
         for (actual, (count, first, last)) in [(&labels.h, h_labels), (&labels.v, v_labels)] {
             assert_eq!(actual.len(), count, "{plane:?}");
             assert!((actual[0] - first).abs() < 1e-9 && (actual[count - 1] - last).abs() < 1e-9, "{plane:?}");
+        }
+    }
+}
+
+/// The hover readout says the same as the Python version: the same rounding of the cursor,
+/// significant digits, "undefined", and dot positions. `parity/readout_python.txt` comes from
+/// `parity/readout_cases.py`, which uses the same plots and cases as this test.
+#[test]
+#[expect(clippy::approx_constant, reason = "a cursor just off -π, the same case as the Python side")]
+fn readout_matches_the_python_version() {
+    let color = [1.0, 0.0, 0.0];
+    let mut plots: Vec<Plot> = [
+        "y = x^2",
+        "x = y^2",
+        "y = 1/x",
+        "z = x/y",
+        "y = integrate(cos(t), t, 0, x)",
+        "x = y - 10z",
+        "y = 1000sin(x)",
+        "y = 3",
+    ]
+    .iter()
+    .map(|t| Plot::graph(parse_equation(t).unwrap(), color).unwrap())
+    .collect();
+    plots.push(
+        Plot::new(parse_equation("z = x^2 + y^2").unwrap(), color, PlotKind::Contour { interval: None })
+            .unwrap(),
+    );
+    let cases = [
+        (Plane::Xy, (1.23456, -0.5), 0.01),
+        (Plane::Xy, (0.0, 0.0), 1.0),
+        (Plane::Yz, (1.0, 3.0), 1.0),
+        (Plane::Xz, (2.5, -1.5), 0.001),
+        (Plane::Xy, (1234.5, -0.4), 5.0),
+        (Plane::Xy, (-3.14159, 2.0), 1e-5),
+        (Plane::Xy, (0.30000000000000004, 1e-7), 0.1),
+        (Plane::Yz, (-0.04, 7.777777), 0.003),
+    ];
+    let python: Vec<&str> = include_str!("parity/readout_python.txt").lines().collect();
+    assert_eq!(python.len(), cases.len());
+
+    for ((plane, point, step), python_line) in cases.into_iter().zip(python) {
+        let rust = render::readout(&plots, plane, point, step);
+        let entries: Vec<&str> = python_line.split(" | ").collect();
+        assert_eq!(rust.len(), entries.len(), "{python_line}");
+        for (line, entry) in rust.iter().zip(entries) {
+            // "text" or "text @(h, v)"
+            let (text, marker) = match entry.rsplit_once(" @(") {
+                Some((text, rest)) => {
+                    let (h, v) = rest.trim_end_matches(')').split_once(", ").expect("@(h, v)");
+                    (text, Some((h.parse::<f64>().unwrap(), v.parse::<f64>().unwrap())))
+                }
+                None => (entry, None),
+            };
+            assert_eq!(line.text, text);
+            match (line.marker, marker) {
+                (None, None) => {}
+                (Some((rh, rv)), Some((ph, pv))) => {
+                    let close = |a: f64, b: f64| (a - b).abs() <= 1e-12 + 1e-9 * b.abs();
+                    assert!(
+                        close(rh, ph) && close(rv, pv),
+                        "{}: dot at ({rh}, {rv}) vs ({ph}, {pv})",
+                        line.text
+                    );
+                }
+                (r, p) => panic!("{}: dot {r:?} vs {p:?}", line.text),
+            }
         }
     }
 }

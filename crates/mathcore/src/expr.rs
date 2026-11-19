@@ -207,6 +207,38 @@ impl Expr {
     }
 }
 
+// ---- limits -----------------------------------------------------------------------
+//
+// Every operation on a tree (printing, simplify, diff, compile, evaluate) recurses once per
+// level, and the app's main thread has a fixed stack. A tree deeper than this would crash
+// the app instead of giving an error, so parsing and diff refuse to build one.
+
+/// The deepest tree any operation builds: `x+x+…+x` with 100 terms is 100 levels deep. Every
+/// operation on a tree this deep fits in a 1 MB stack even in a debug build, with at least
+/// 1.5× to spare (tests/stress.rs checks); the app's main thread has 8 MB.
+pub const MAX_DEPTH: usize = 100;
+/// The most nodes a derivative may have: repeated `diff` of a product grows exponentially.
+pub const MAX_SIZE: usize = 20_000;
+
+/// Levels in the tree: 1 for `x`, 2 for `-x`, 3 for `x + y*z`.
+pub fn depth(expr: &Expr) -> usize {
+    1 + children(expr).iter().map(|c| depth(c)).max().unwrap_or(0)
+}
+
+/// Nodes in the tree: 1 for `x`, 5 for `x + y*z`.
+pub fn size(expr: &Expr) -> usize {
+    1 + children(expr).iter().map(|c| size(c)).sum::<usize>()
+}
+
+fn children(expr: &Expr) -> Vec<&Expr> {
+    match expr {
+        Expr::Num(_) | Expr::Var(_) => vec![],
+        Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => vec![f],
+        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => vec![a, b],
+        Expr::Integrate { f, lo, hi, .. } => vec![f, lo, hi],
+    }
+}
+
 /// Variables the expression's value depends on, sorted by name.
 ///
 /// Bound variables don't count: in `integrate(t^2, t, 0, x)`, `t` is bound and

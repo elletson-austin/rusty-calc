@@ -20,7 +20,7 @@ the UI reads the document every frame, so no change events are needed.
 | P3 ✅ | eframe shell: command bar, output log, plot list, panels | `ui/` minus the viewport |
 | P4 ✅ | wgpu viewport: grid, curves, surfaces, contours, 3D + 2D cameras, labels | `renderer.py`, `viewport.py`, `overlay.py`, shaders |
 | P5 ✅ | Screenshot tests at 1x and 1.5x scaling | `test_ui.py` |
-| P6 | Parity check against Python, then retire the Python version | — |
+| P6 | Parity check against Python ✅, then retire the Python version (your call) | — |
 
 After P6, development continues with the Python roadmap's Steps 2–5 (save/open, cameras as
 data, definitions and sliders, ODE systems), written in Rust.
@@ -150,9 +150,26 @@ They need a GPU, so `cargo test` skips them; run them with
 
 ## P6: Parity and switch-over
 
-- A script runs the same expressions through both versions and compares values
-  (derivatives, integrals, contour levels).
-- Use rusty-calc for a week of coursework; then freeze the Python version.
+Parity with the Python version is checked by tests in three crates. Each compares against output
+the Python version actually produced (saved next to the test, with the script that
+regenerates it), and each was shown to fail on a planted bug:
+
+| Test | Compares | Cases |
+|---|---|---|
+| `document/tests/parity.rs` | every message, for a script of typed commands | 49 commands |
+| `mathcore/tests/parity.rs` | derivatives and simplifications (text), evaluations including integrals and undefined points (to 1e-9), contour levels | 132 cases |
+| `render/tests/parity.rs` | mesh vertex counts (asymptote, undefined-point and contour decisions) and the hover readout (text and dot positions) | 13 plots, 3 grids, 8 cursor positions × 9 plots |
+
+Each lists its deliberate differences explicitly (see the bottom of this file).
+
+- [x] Parity tests for messages, math, meshes and the readout
+- [ ] Use rusty-calc for a week of coursework, and note anything that feels different
+- [ ] Freeze the Python version: a note at the top of its README pointing here, and no new
+      features there
+
+Then the Python roadmap continues here: Step 0 (guardrails) is already covered by clippy,
+rustfmt, property tests and the compiler's exhaustive matches; next is Step 2, save and open
+as `.calc` command scripts.
 
 ## Deliberate differences from the Python version
 
@@ -187,3 +204,24 @@ They need a GPU, so `cargo test` skips them; run them with
   3D view says it returns with ODE systems (Python roadmap Step 5).
 - **WASD moves the 3D camera while the pointer is over the view** (Python: while the view
   had keyboard focus), unless a text box has focus.
+- **Limits on what can be typed and plotted** (found by stress testing; each was a crash or
+  a hang in the Rust port, and most were in the Python version too). `tests/stress.rs` in
+  mathcore, render and app checks each one on a 1 MB stack with a timeout:
+
+  | Limit | Value | Without it |
+  |---|---|---|
+  | Expression depth (`MAX_DEPTH`) | 100 levels (a 100-term sum) | stack overflow: the app crashed at ~300 |
+  | Expression length (`MAX_LENGTH`) | 10 000 characters | a pasted megabyte froze the app |
+  | Derivative size (`MAX_SIZE`) | 20 000 nodes | 10 nested `diff()`s never finished |
+  | Evaluation cost (`MAX_COST`) | 50 M per point (3 nested integrals are fine, 4 aren't) | `show` of 4–5 nested integrals hung |
+  | Plot cost (`MAX_PLOT_COST`) | 20 M evaluations to draw | plotting a 3-deep integral froze the app |
+  | Contour levels | the loop is bounded | `every 1e-6` over huge values hung |
+  | Grid lines | 400 per axis (an axis gets its own spacing past that) | `range x -1e6 1e6` + `range y 0 0.001` ran out of memory |
+  | Range width | finite, within ±1e30, and wide enough for the GPU's 7 digits | infinite or blurry views |
+  | Numbers | larger than f64 (`1e400`) is a parse error | became `inf`, which prints as `i*n*f` |
+  | GPU vertices | points beyond f32 are left out | sent to the GPU as infinity |
+  | Viewport texture | clamped to the GPU's maximum size | a huge window failed to render |
+  | Output log | the last 1 000 messages | the UI slowed down over a long session |
+
+  The app's main thread also gets an 8 MB stack on Windows (default 1 MB), like Linux
+  and macOS, through `crates/app/build.rs`.

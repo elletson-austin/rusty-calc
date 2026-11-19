@@ -14,8 +14,9 @@ work through it in order and tick boxes as steps finish.
 - Stress the property tests: `PROPTEST_CASES=20000 cargo test --release --test properties`
 - Run the app: `cargo run -p rusty-calc`
 - GPU screenshot tests (render, check pixels at 1× and 1.5×, save PNGs to
-  `crates/app/tests/output/`): `cargo test -p rusty-calc --test screens -- --ignored`.
-  `cargo test` skips them (they need a GPU). Run them after any change to `render`, the
+  `crates/app/tests/output/`): `cargo test -p rusty-calc --test screens -- --ignored`
+  (about a minute: they run one at a time, because DX12 crashes when several tests create
+  GPU devices at once). `cargo test` skips them (they need a GPU). Run them after any change to `render`, the
   viewport or the UI, and look at the images: the UI tests check behavior, not layout (a
   layout bug once passed every test).
 
@@ -48,6 +49,10 @@ mathcore              Pure math: parse, diff, simplify, compile,        [done]
   bans these workspace-wide at deny level. Only the app binary may opt out, with its own
   `clippy.toml` saying why. Clippy can't see inside dependencies, so a new dependency in a
   core crate needs the same check by hand: ask before adding one.
+- **Everything that recurses or loops over user input is bounded.** Trees are at most
+  `MAX_DEPTH` deep (every operation must fit a 1 MB stack, even in a debug build), loops over
+  values have a fixed maximum count, and expensive work has a cost limit. Hostile inputs go in
+  `tests/stress.rs` (mathcore, render, app), which run on a 1 MB stack with a timeout.
 - **Bad user input is a `MathError`, never a panic.** Panics (`expect`, `assert!`,
   `unreachable!`) are only for bugs in our own code, with a message saying which invariant broke.
 - **Make bad states unrepresentable.** Prefer an enum variant over a string or a runtime
@@ -74,6 +79,9 @@ mathcore              Pure math: parse, diff, simplify, compile,        [done]
   `Func::ALL` and `name()`. The compiler then points at the two other places to update:
   `derivative_of` in `calculus.rs` and `apply` in `compile.rs`. Add a finite-difference
   case to `derivatives_match_finite_differences`.
+- Parity with the Python version: `tests/parity.rs` in document, mathcore and render. When
+  behavior changes on purpose, add the case to the test's `KNOWN_DIFFERENCES` and explain it in
+  ROADMAP.md; to add cases, edit the fixture and rerun the Python script next to it.
 - New command: a handler in `crates/document/src/commands.rs` that calls a pure action in
   `actions.rs`; add it to `HELP`. If the Python version has it too, add its lines to
   `tests/parity/commands.txt` and regenerate `python_log.txt` with `tests/parity/replay.py`.

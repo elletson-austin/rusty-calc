@@ -16,7 +16,11 @@
 use crate::calculus::expand_calculus;
 use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Expr, Func, Func2, free_vars};
-use crate::quadrature::GAUSS_LEGENDRE_64;
+use crate::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
+
+/// The most node evaluations one point may take. Each nested `integrate()` multiplies its
+/// integrand's cost by 64, so 4 nested integrals of anything reach this; 3 are fine.
+pub const MAX_COST: f64 = 50_000_000.0;
 
 /// A compiled expression: call `eval` with one value per input, in input order.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,7 +61,15 @@ pub fn compile(expr: &Expr, inputs: &[&str]) -> Result<Compiled> {
     let mut scope: Vec<String> = inputs.iter().map(|s| s.to_string()).collect();
     let mut slot_count = scope.len();
     let root = lower(&expr, &mut scope, &mut slot_count);
-    Ok(Compiled { inputs: scope, root, slot_count })
+    let compiled = Compiled { inputs: scope, root, slot_count };
+    if compiled.cost() > MAX_COST {
+        return Err(MathError::new(format!(
+            "This needs about {:.0} million evaluations per point (each nested integral costs 64× its inside); the limit is {:.0} million",
+            compiled.cost() / 1e6,
+            MAX_COST / 1e6
+        )));
+    }
+    Ok(compiled)
 }
 
 /// `scope[i]` is the variable in slot i. Integrals push their variable while lowering
@@ -90,6 +102,11 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Node {
 impl Compiled {
     pub fn inputs(&self) -> &[String] {
         &self.inputs
+    }
+
+    /// How many nodes one `eval` visits: a measure of how slow it is.
+    pub fn cost(&self) -> f64 {
+        node_cost(&self.root)
     }
 
     /// The value at one point. `args` holds one value per input, in input order.
@@ -178,5 +195,16 @@ fn apply(func: Func, u: f64) -> f64 {
         // f64::signum(0.0) is 1, but the sign of 0 is 0
         Func::Sign if u == 0.0 || u.is_nan() => u,
         Func::Sign => u.signum(),
+    }
+}
+
+fn node_cost(node: &Node) -> f64 {
+    match node {
+        Node::Const(_) | Node::Slot(_) => 1.0,
+        Node::Neg(a) | Node::Call(_, a) => 1.0 + node_cost(a),
+        Node::Bin(_, a, b) | Node::Call2(_, a, b) => 1.0 + node_cost(a) + node_cost(b),
+        Node::Integrate { f, lo, hi, .. } => {
+            1.0 + node_cost(lo) + node_cost(hi) + NODE_COUNT as f64 * node_cost(f)
+        }
     }
 }

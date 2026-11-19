@@ -261,3 +261,29 @@ fn tab_over_the_view_toggles_the_projection() {
     let Camera::ThreeD(camera) = camera(&harness) else { panic!("3D") };
     assert_eq!(camera.projection, Projection::Orthographic);
 }
+
+// ---- stress ----
+
+#[test]
+fn tiny_and_odd_window_sizes_dont_crash() {
+    for (width, height) in [(1.0, 1.0), (100.0, 80.0), (319.0, 200.0), (321.5, 99.5), (2000.0, 60.0)] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(width, height))
+            .build_ui_state(|ui, app: &mut CalcApp| app.show(ui), CalcApp::default());
+        harness.run();
+        harness.state_mut().session.run_command("view xy");
+        harness.state_mut().session.run_command("y = x^2");
+        harness.run();
+    }
+}
+
+#[test]
+fn a_flooded_log_stays_bounded() {
+    let mut harness = harness();
+    for _ in 0..(document::MAX_LOG + 500) {
+        harness.state_mut().session.run_command("show 1 + 1");
+    }
+    harness.run();
+    assert_eq!(harness.state().session.log().len(), document::MAX_LOG);
+    assert_eq!(harness.state().session.log().last().unwrap().text, "1 + 1 = 2");
+}

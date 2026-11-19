@@ -111,10 +111,16 @@ pub fn contour_levels(values: &[f64], interval: Option<f64>, max_levels: usize) 
     if !(interval > 0.0 && interval.is_finite()) {
         return vec![];
     }
-    let interval = interval * effective_multiplier(lo, hi, interval, max_levels) as f64;
+    let interval = interval * effective_multiplier(lo, hi, interval, max_levels);
 
-    let (first, last) = ((lo / interval).ceil() as i64, (hi / interval).floor() as i64);
-    (first..=last).map(|k| round_to_12_decimals(k as f64 * interval)).filter(|c| lo < *c && *c < hi).collect()
+    // At most max_levels multiples fit now, but loop a bounded number of times anyway: with
+    // values far from 0, k can be so large that k + 1 == k in floating point.
+    let first = (lo / interval).ceil();
+    (0..=max_levels + 1)
+        .map(|j| round_to_12_decimals((first + j as f64) * interval))
+        .take_while(|c| *c < hi)
+        .filter(|c| lo < *c)
+        .collect()
 }
 
 /// 0.30000000000000004 → 0.3, so levels print and compare as the round numbers they are.
@@ -124,9 +130,11 @@ fn round_to_12_decimals(x: f64) -> f64 {
 }
 
 /// How many intervals to skip per drawn level so at most `max_levels` fit in [lo, hi].
-pub fn effective_multiplier(lo: f64, hi: f64, interval: f64, max_levels: usize) -> usize {
-    let needed = ((hi - lo) / interval / max_levels as f64).ceil();
-    (needed as usize).max(1)
+///
+/// A float, not an integer: a tiny interval over a huge range needs a multiplier far
+/// beyond any integer type (1e-6 over 0..1e300 needs about 1e304).
+pub fn effective_multiplier(lo: f64, hi: f64, interval: f64, max_levels: usize) -> f64 {
+    ((hi - lo) / interval / max_levels as f64).ceil().max(1.0)
 }
 
 /// The level curves at one level.

@@ -18,6 +18,16 @@ use rusty_calc::app::Tab;
 use rusty_calc::viewport::Camera;
 
 const SCALES: [f32; 2] = [1.0, 1.5];
+
+/// One GPU test at a time. With wgpu's DirectX 12 backend (the default on Windows here),
+/// creating several devices at once crashes the test process with an access violation
+/// inside the driver; Vulkan doesn't. The app itself only ever creates one device.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Hold this for the whole test. (A failed test poisons the lock; the next one carries on.)
+fn gpu_turn() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 const BLUE: Color = [0.36, 0.62, 0.98]; // the first two palette colors
 const RED: Color = [0.98, 0.45, 0.38];
 
@@ -126,6 +136,7 @@ fn assert_all_plots_visible(harness: &Harness<'static, CalcApp>, shot: &Shot) {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn every_plot_is_drawn_in_2d() {
+    let _turn = gpu_turn();
     // In the Python version the last-drawn plot used to vanish (Qt corrupted its vertex array).
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
@@ -138,6 +149,7 @@ fn every_plot_is_drawn_in_2d() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_xy_view_is_not_mirrored() {
+    let _turn = gpu_turn();
     // y = x runs from bottom-left to top-right; nothing in the other two quadrants
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
@@ -158,6 +170,7 @@ fn the_xy_view_is_not_mirrored() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_xz_view_has_z_up_and_x_right() {
+    let _turn = gpu_turn();
     // The first Python camera drew xz and yz mirrored relative to their labels.
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
@@ -173,6 +186,7 @@ fn the_xz_view_has_z_up_and_x_right() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn hover_readout_draws_a_box_and_a_dot_on_the_curve() {
+    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["view xy", "y = x^2/4", "contour z = x^2 + y^2"]);
@@ -209,6 +223,7 @@ fn hover_readout_draws_a_box_and_a_dot_on_the_curve() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn contour_in_3d() {
+    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["contour z = x^2 + y^2"]);
@@ -220,6 +235,7 @@ fn contour_in_3d() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn surface_and_contour_together() {
+    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let empty = shot(&mut harness, "3d_empty", scale).spread();
@@ -233,6 +249,7 @@ fn surface_and_contour_together() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn ranges_then_back_to_3d() {
+    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(
@@ -248,6 +265,7 @@ fn ranges_then_back_to_3d() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn tour() {
+    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["z = sin(x)*cos(y)", "contour z = x^2 + y^2 every 25", "y = 2sin(x)", "y = ("]);
@@ -260,4 +278,28 @@ fn tour() {
             shot(&mut harness, name, scale);
         }
     }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn resizing_and_switching_views_with_many_plots() {
+    let _turn = gpu_turn();
+    let mut harness = gpu_harness(1.0);
+    for i in 0..40 {
+        harness.state_mut().session.run_command(&format!("y = sin(x + {i})*{}", 1 + i % 5));
+    }
+    for line in ["z = sin(x)*cos(y)", "contour z = x^2 - y^2 every 2", "y = 1e37*x", "z = 1e30*x*y"] {
+        harness.state_mut().session.run_command(line);
+    }
+    let sizes = [(1280.0, 800.0), (330.0, 120.0), (100.0, 80.0), (1.0, 1.0), (1600.0, 900.0), (777.7, 333.3)];
+    for (i, (width, height)) in sizes.into_iter().enumerate() {
+        harness.set_size(egui::vec2(width, height));
+        let view = ["view xy", "view 3d", "view xz", "view yz"][i % 4];
+        harness.state_mut().session.run_command(view);
+        harness.run();
+    }
+    harness.set_size(egui::vec2(1280.0, 800.0));
+    harness.state_mut().session.run_command("view xy");
+    let shot = shot(&mut harness, "stress_many_plots", 1.0);
+    assert!(shot.spread() > 5.0, "plots were drawn after all that");
 }

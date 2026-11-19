@@ -9,7 +9,7 @@ use render::{LineVertex, Mesh, Region, axes_mesh, grid_mesh, plot_mesh};
 const RED: Color = [1.0, 0.0, 0.0];
 
 fn graph(text: &str) -> Plot {
-    Plot::graph(parse_equation(text).unwrap(), RED)
+    Plot::graph(parse_equation(text).unwrap(), RED).unwrap()
 }
 
 fn contour(text: &str, interval: Option<f64>) -> Plot {

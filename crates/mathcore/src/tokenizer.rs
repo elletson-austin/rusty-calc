@@ -126,6 +126,10 @@ fn read_number(chars: &[char], start: usize, tokens: &mut Vec<Token>) -> Result<
     let text: String = chars[start..i].iter().collect();
     let value =
         text.parse::<f64>().map_err(|_| MathError::at(format!("Can't read the number '{text}'"), start))?;
+    if value.is_infinite() {
+        // 1e400 would become infinity, which prints as "inf" and reads back as i*n*f
+        return Err(MathError::at(format!("The number '{text}' is too large"), start));
+    }
     tokens.push(Token { tok: Tok::Number(value), pos: start });
     Ok(i)
 }

@@ -24,16 +24,16 @@ mod ticks;
 mod tokenizer;
 
 pub use calculus::{diff, expand_calculus, simplify, substitute};
-pub use compile::{Compiled, compile};
+pub use compile::{Compiled, MAX_COST, compile};
 pub use contours::{
     AUTO_LEVEL_COUNT, ContourLevel, MAX_LEVELS, Segment2, Segment3, contour_levels, effective_multiplier,
     marching_squares, sample_contours,
 };
 pub use equation::{Axis, Equation, parse_equation};
 pub use error::{MathError, Result};
-pub use expr::{BinOp, Expr, Func, Func2, format_number, free_vars};
+pub use expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, format_number, free_vars, size};
 pub use grid::{Grid, linspace};
-pub use parser::parse;
+pub use parser::{MAX_LENGTH, parse};
 pub use quadrature::{Rule, gauss_legendre};
 pub use sampling::{Point, sample_curve, sample_surface};
 pub use ticks::nice_spacing;

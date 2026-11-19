@@ -8,7 +8,7 @@ const RED: Color = [1.0, 0.0, 0.0];
 const BLUE: Color = [0.0, 0.0, 1.0];
 
 fn graph(text: &str, color: Color) -> Plot {
-    Plot::graph(parse_equation(text).unwrap(), color)
+    Plot::graph(parse_equation(text).unwrap(), color).unwrap()
 }
 
 fn contour(text: &str) -> Plot {
