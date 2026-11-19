@@ -65,6 +65,11 @@ impl Viewport {
         self.gpu.is_some()
     }
 
+    /// Where the viewport was drawn last frame, in points.
+    pub fn rect(&self) -> Option<Rect> {
+        self.rect
+    }
+
     /// Is the pointer over the viewport? (As of its last frame.)
     pub fn pointer_over(&self, ctx: &egui::Context) -> bool {
         match (self.rect, ctx.pointer_hover_pos()) {

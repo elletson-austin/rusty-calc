@@ -1,6 +1,10 @@
 //! The app driven like a user would: typing, clicking, keyboard shortcuts.
 //! egui_kittest runs the real UI code without a window or GPU.
 
+mod common;
+
+use common::type_command;
+
 use document::{Level, PlotKind, ViewMode};
 use eframe::egui::{self, Key, Modifiers, Role};
 use egui_kittest::Harness;
@@ -8,7 +12,6 @@ use egui_kittest::kittest::Queryable;
 use render::Projection;
 use rusty_calc::CalcApp;
 use rusty_calc::app::{Tab, WELCOME};
-use rusty_calc::command_bar::NAME as COMMAND;
 use rusty_calc::panels::NEW_PLOT_NAME;
 use rusty_calc::viewport::Camera;
 
@@ -16,16 +19,6 @@ fn harness() -> Harness<'static, CalcApp> {
     Harness::builder()
         .with_size(egui::vec2(1280.0, 800.0))
         .build_ui_state(|ui, app: &mut CalcApp| app.show(ui), CalcApp::default())
-}
-
-/// Type a line into the command bar and press Enter.
-fn type_command(harness: &mut Harness<'static, CalcApp>, line: &str) {
-    harness.get_by_label(COMMAND).click();
-    harness.run();
-    harness.get_by_label(COMMAND).type_text(line);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
 }
 
 fn plot_texts(harness: &Harness<'static, CalcApp>) -> Vec<String> {
@@ -190,57 +183,6 @@ fn undo_command() {
     type_command(&mut harness, "x^2");
     type_command(&mut harness, "undo");
     assert!(plot_texts(&harness).is_empty());
-}
-
-/// The real app (through eframe, with the GPU) at 1280×800.
-fn gpu_harness() -> Harness<'static, CalcApp> {
-    Harness::builder().with_size(egui::vec2(1280.0, 800.0)).wgpu().build_eframe(|cc| CalcApp::new(cc))
-}
-
-fn save(harness: &mut Harness<'static, CalcApp>, name: &str) {
-    harness.run();
-    let image = harness.render().expect("rendering needs a GPU");
-    let path = format!("{}/tests/output/{name}.png", env!("CARGO_MANIFEST_DIR"));
-    image.save(path).expect("tests/output is writable");
-}
-
-/// Render the window to `tests/output/*.png` to look at it: 3D and 2D views with plots,
-/// the hover readout, and each sidebar tab.
-/// Needs a GPU, so it only runs when asked: `cargo test -p rusty-calc --test ui -- --ignored`
-#[test]
-#[ignore = "renders with the GPU; run with --ignored"]
-fn render_window_screenshots() {
-    let mut harness = gpu_harness();
-    assert!(harness.state().viewport.has_gpu());
-    for line in ["z = sin(x)*cos(y)", "contour z = x^2 + y^2 every 25", "y = 2sin(x)", "y = ("] {
-        type_command(&mut harness, line);
-    }
-    save(&mut harness, "3d");
-
-    for line in ["view xy", "y = x^2/4", "tan(x)", "contour z = x*y every 4"] {
-        type_command(&mut harness, line);
-    }
-    harness.hover_at(egui::pos2(900.0, 300.0)); // over the view: the readout appears
-    save(&mut harness, "2d_xy");
-
-    for (tab, name) in [(Tab::Simulations, "tab_simulations"), (Tab::View, "tab_view")] {
-        harness.state_mut().tab = tab;
-        save(&mut harness, name);
-    }
-
-    // a 1.5× display (the second monitor), with fixed ranges
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1280.0, 800.0))
-        .with_pixels_per_point(1.5)
-        .wgpu()
-        .build_eframe(|cc| CalcApp::new(cc));
-    for line in
-        ["view xy", "range x -6 6", "range y -4 4", "y = x^2/4", "tan(x)", "contour z = x^2 + y^2 every 4"]
-    {
-        type_command(&mut harness, line);
-    }
-    harness.hover_at(egui::pos2(950.0, 250.0));
-    save(&mut harness, "2d_ranges_1.5x");
 }
 
 // ---- the viewport's controls (no GPU needed: input works without drawing) ----

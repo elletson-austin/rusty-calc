@@ -1,0 +1,263 @@
+//! The real app (through eframe, with the GPU): render it, then check the pixels.
+//! Ported from the Python version's test_ui.py, plus orientation checks.
+//!
+//! Every test runs at 1× and 1.5× display scaling (the two monitors), so pixel counts and
+//! positions are scaled, never fixed. Screenshots go to `tests/output/` to look at.
+//!
+//! These need a GPU, so they only run when asked:
+//!     cargo test -p rusty-calc --test screens -- --ignored
+
+mod common;
+
+use common::type_command;
+use document::Color;
+use eframe::egui;
+use egui_kittest::Harness;
+use rusty_calc::CalcApp;
+use rusty_calc::app::Tab;
+use rusty_calc::viewport::Camera;
+
+const SCALES: [f32; 2] = [1.0, 1.5];
+const BLUE: Color = [0.36, 0.62, 0.98]; // the first two palette colors
+const RED: Color = [0.98, 0.45, 0.38];
+
+fn gpu_harness(scale: f32) -> Harness<'static, CalcApp> {
+    let harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .with_pixels_per_point(scale)
+        .wgpu()
+        .build_eframe(|cc| CalcApp::new(cc));
+    assert!(harness.state().viewport.has_gpu(), "the harness should hand the app its GPU");
+    harness
+}
+
+fn run(harness: &mut Harness<'static, CalcApp>, lines: &[&str]) {
+    for line in lines {
+        type_command(harness, line);
+    }
+}
+
+/// The viewport's pixels from one render (physical pixels, RGB).
+struct Shot {
+    width: usize,
+    height: usize,
+    pixels: Vec<[u8; 3]>,
+    /// Physical pixels per point.
+    scale: f32,
+}
+
+/// Render the window, save it as `tests/output/<name>_<scale>x.png`, and cut out the viewport.
+fn shot(harness: &mut Harness<'static, CalcApp>, name: &str, scale: f32) -> Shot {
+    harness.run();
+    let image = harness.render().expect("rendering needs a GPU");
+    let path = format!("{}/tests/output/{name}_{scale}x.png", env!("CARGO_MANIFEST_DIR"));
+    image.save(path).expect("tests/output is writable");
+
+    let (image_width, _) = image.dimensions();
+    let raw = image.into_raw(); // RGBA, row by row
+    let rect = harness.state().viewport.rect().expect("the viewport was drawn");
+    let px = |points: f32| (points * scale).round() as usize;
+    let (x0, y0, x1, y1) = (px(rect.left()), px(rect.top()), px(rect.right()), px(rect.bottom()));
+    let mut pixels = Vec::with_capacity((x1 - x0) * (y1 - y0));
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = (y * image_width as usize + x) * 4;
+            pixels.push([raw[i], raw[i + 1], raw[i + 2]]);
+        }
+    }
+    Shot { width: x1 - x0, height: y1 - y0, pixels, scale }
+}
+
+impl Shot {
+    fn at(&self, x: usize, y: usize) -> [u8; 3] {
+        self.pixels[y * self.width + x]
+    }
+
+    /// Pixels within `tolerance` of `color`, inside the region given as fractions of the
+    /// viewport: (left, top, right, bottom), each 0..1.
+    fn count_in(&self, color: Color, region: (f32, f32, f32, f32)) -> usize {
+        let target = color.map(|c| (c * 255.0).round() as i32);
+        let (l, t, r, b) = region;
+        let xs = (l * self.width as f32) as usize..(r * self.width as f32) as usize;
+        let ys = (t * self.height as f32) as usize..(b * self.height as f32) as usize;
+        let mut count = 0;
+        for y in ys {
+            for x in xs.clone() {
+                let pixel = self.at(x, y);
+                if (0..3).all(|k| (i32::from(pixel[k]) - target[k]).abs() <= 25) {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    fn count(&self, color: Color) -> usize {
+        self.count_in(color, (0.0, 0.0, 1.0, 1.0))
+    }
+
+    /// A count that's "clearly visible" at this scale: line pixels grow with the scale.
+    fn visible(&self, points: f32) -> usize {
+        (points * self.scale * self.scale) as usize
+    }
+
+    /// Standard deviation of brightness: 0 for an empty, flat image.
+    fn spread(&self) -> f64 {
+        let brightness: Vec<f64> =
+            self.pixels.iter().map(|p| p.iter().map(|&c| f64::from(c)).sum::<f64>() / 3.0).collect();
+        let mean = brightness.iter().sum::<f64>() / brightness.len() as f64;
+        (brightness.iter().map(|b| (b - mean).powi(2)).sum::<f64>() / brightness.len() as f64).sqrt()
+    }
+}
+
+/// Every plot's color shows up on screen.
+fn assert_all_plots_visible(harness: &Harness<'static, CalcApp>, shot: &Shot) {
+    for (_, plot) in harness.state().session.doc().plots() {
+        let count = shot.count(plot.color());
+        assert!(
+            count > shot.visible(30.0),
+            "{} '{}' isn't on screen ({count} pixels)",
+            plot.kind().name(),
+            plot.text()
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn every_plot_is_drawn_in_2d() {
+    // In the Python version the last-drawn plot used to vanish (Qt corrupted its vertex array).
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "y = x", "y = -x/2", "y = 5.5", "y = x^2/4", "contour z = x^2 + y^2"]);
+        let shot = shot(&mut harness, "2d_xy", scale);
+        assert_all_plots_visible(&harness, &shot);
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_xy_view_is_not_mirrored() {
+    // y = x runs from bottom-left to top-right; nothing in the other two quadrants
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "y = x"]);
+        let shot = shot(&mut harness, "2d_xy_orientation", scale);
+        let (top_right, bottom_left) =
+            (shot.count_in(BLUE, (0.5, 0.0, 1.0, 0.5)), shot.count_in(BLUE, (0.0, 0.5, 0.5, 1.0)));
+        let (top_left, bottom_right) =
+            (shot.count_in(BLUE, (0.0, 0.0, 0.45, 0.45)), shot.count_in(BLUE, (0.55, 0.55, 1.0, 1.0)));
+        assert!(
+            top_right > shot.visible(100.0) && bottom_left > shot.visible(100.0),
+            "{top_right}, {bottom_left}"
+        );
+        assert_eq!((top_left, bottom_right), (0, 0));
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_xz_view_has_z_up_and_x_right() {
+    // The first Python camera drew xz and yz mirrored relative to their labels.
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xz", "z = 3x^2", "x = z^2/4"]);
+        let shot = shot(&mut harness, "2d_xz", scale);
+        assert_all_plots_visible(&harness, &shot);
+        // z = 3x^2 opens upward; x = z^2/4 opens to the right
+        assert!(shot.count_in(BLUE, (0.0, 0.0, 1.0, 0.5)) > 10 * shot.count_in(BLUE, (0.0, 0.52, 1.0, 1.0)));
+        assert!(shot.count_in(RED, (0.5, 0.0, 1.0, 1.0)) > 10 * shot.count_in(RED, (0.0, 0.0, 0.48, 1.0)));
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn hover_readout_draws_a_box_and_a_dot_on_the_curve() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "y = x^2/4", "contour z = x^2 + y^2"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        let Camera::Flat(camera) = harness.state().viewport.camera else { panic!("2D") };
+        let ((h0, h1), (v0, v1)) = camera.visible_ranges(f64::from(rect.width()), f64::from(rect.height()));
+
+        harness.hover_at(egui::pos2(rect.left() + 10.0, rect.bottom() + 20.0)); // off the view
+        let before = shot(&mut harness, "hover_off", scale);
+        // at x = 4, where the curve passes through (4, 4)
+        let x = rect.left() + ((4.0 - h0) / (h1 - h0)) as f32 * rect.width();
+        harness.hover_at(egui::pos2(x, rect.center().y));
+        let after = shot(&mut harness, "hover_readout", scale);
+
+        let changed = |(l, t, r, b): (usize, usize, usize, usize)| {
+            (t..b)
+                .flat_map(|y| (l..r).map(move |x| (x, y)))
+                .filter(|&(x, y)| before.at(x, y) != after.at(x, y))
+                .count()
+        };
+        let (w, h) = (after.width, after.height);
+        assert!(changed((w / 2, 0, w, h / 8)) > 0, "no readout box at the top right");
+
+        // Nothing else differs between the two shots, so pixels that changed around the
+        // dot's spot were changed by the dot.
+        let dot_x = ((4.0 - h0) / (h1 - h0) * w as f64).round() as usize;
+        let dot_y = ((v1 - 4.0) / (v1 - v0) * h as f64).round() as usize;
+        let r = (8.0 * scale).round() as usize;
+        let around = changed((dot_x - r, dot_y - r, dot_x + r, dot_y + r));
+        assert!(around > after.visible(20.0), "no dot on the curve at the cursor ({around} pixels changed)");
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn contour_in_3d() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["contour z = x^2 + y^2"]);
+        let shot = shot(&mut harness, "3d_contour", scale);
+        assert_all_plots_visible(&harness, &shot);
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn surface_and_contour_together() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let empty = shot(&mut harness, "3d_empty", scale).spread();
+        run(&mut harness, &["z = sin(x)*cos(y)*3", "contour z = sin(x)*cos(y)*3"]);
+        let shot = shot(&mut harness, "3d_surface_contour", scale);
+        // lit surfaces don't keep their exact color, so check that a lot more was drawn
+        assert!(shot.spread() > empty + 10.0, "spread {} vs empty {empty}", shot.spread());
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn ranges_then_back_to_3d() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(
+            &mut harness,
+            &["view xy", "range x 0 10", "range y -2 8", "y = sin(x)", "range auto", "view 3d"],
+        );
+        let shot = shot(&mut harness, "after_ranges", scale);
+        assert!(shot.count([1.0, 0.0, 0.0]) > shot.visible(30.0), "the red x axis is drawn in 3D");
+    }
+}
+
+/// Not a check: renders a tour of the app to look at (3D, 2D with the readout, each tab).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn tour() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["z = sin(x)*cos(y)", "contour z = x^2 + y^2 every 25", "y = 2sin(x)", "y = ("]);
+        shot(&mut harness, "tour_3d", scale);
+        run(&mut harness, &["view xy", "range x -6 6", "range y -4 4", "y = x^2/4", "tan(x)"]);
+        harness.hover_at(egui::pos2(950.0, 250.0));
+        shot(&mut harness, "tour_2d", scale);
+        for (tab, name) in [(Tab::Simulations, "tour_tab_simulations"), (Tab::View, "tour_tab_view")] {
+            harness.state_mut().tab = tab;
+            shot(&mut harness, name, scale);
+        }
+    }
+}

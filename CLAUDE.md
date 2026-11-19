@@ -13,11 +13,14 @@ work through it in order and tick boxes as steps finish.
 - One test file: `cargo test -p mathcore --test calculus`
 - Stress the property tests: `PROPTEST_CASES=20000 cargo test --release --test properties`
 - Run the app: `cargo run -p rusty-calc`
-- Render the window to `crates/app/tests/output/*.png` (needs a GPU):
-  `cargo test -p rusty-calc --test ui -- --ignored`. Do this after any UI change and look at
-  the images: the UI tests check behavior, not layout (a layout bug once passed every test).
+- GPU screenshot tests (render, check pixels at 1× and 1.5×, save PNGs to
+  `crates/app/tests/output/`): `cargo test -p rusty-calc --test screens -- --ignored`.
+  `cargo test` skips them (they need a GPU). Run them after any change to `render`, the
+  viewport or the UI, and look at the images: the UI tests check behavior, not layout (a
+  layout bug once passed every test).
 
-"Done" means all three are clean: `cargo fmt`, clippy with `-D warnings`, `cargo test`.
+"Done" means all three are clean: `cargo fmt`, clippy with `-D warnings`, `cargo test`, plus
+the screenshot tests when the change touches drawing or the UI.
 
 ## Architecture (crates; dependencies only point down)
 

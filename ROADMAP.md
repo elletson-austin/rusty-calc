@@ -19,7 +19,7 @@ the UI reads the document every frame, so no change events are needed.
 | P2 ✅ | `render` crate, pure half: meshes, readout, camera math | `render/meshes.py`, `readout.py`, `camera.py`, their tests |
 | P3 ✅ | eframe shell: command bar, output log, plot list, panels | `ui/` minus the viewport |
 | P4 ✅ | wgpu viewport: grid, curves, surfaces, contours, 3D + 2D cameras, labels | `renderer.py`, `viewport.py`, `overlay.py`, shaders |
-| P5 | Screenshot tests at 1x and 1.5x scaling | `test_ui.py` |
+| P5 ✅ | Screenshot tests at 1x and 1.5x scaling | `test_ui.py` |
 | P6 | Parity check against Python, then retire the Python version | — |
 
 After P6, development continues with the Python roadmap's Steps 2–5 (save/open, cameras as
@@ -129,11 +129,24 @@ wgpu, so its purity is enforced by dependencies.
 Also fixed on the way: the viewport only redraws when something happens (egui's model), not
 60 times a second like the Python version (a pain point listed in its DESIGN.md).
 
-## P5: Screenshot tests
+## P5: Screenshot tests ✅
 
-- Rendering already works offscreen (P3's `render_window_screenshot`); P5 adds pixel checks.
-- `egui_kittest` with its wgpu renderer: render a frame, check pixels, save PNGs to
-  `tests/output/`. Run at 1x and 1.5x `pixels_per_point`, so pixel checks scale.
+`crates/app/tests/screens.rs`: the real app through eframe with the GPU (egui_kittest's wgpu
+renderer hands the app its device), rendered and checked pixel by pixel. Every test runs at
+1× and 1.5× display scaling, with counts and positions scaled, never fixed. Screenshots go to
+`crates/app/tests/output/<name>_<scale>x.png`.
+
+- [x] Ported from test_ui.py: every plot drawn in 2D (the old vanishing-plot bug), the xz
+      view, the hover readout (box + dot on the curve, found by diffing before/after), a
+      contour in 3D, surface + contour together, ranges then back to 3D.
+- [x] New orientation checks: `y = x` lies only in the bottom-left and top-right quadrants;
+      in xz, `z = 3x^2` opens upward and `x = z^2/4` opens to the right.
+- [x] Each check was shown to fail on a planted bug: a mirrored 2D camera, darker lines,
+      and a missing hover dot.
+- [x] `tour`: not a check, renders 3D, 2D and each tab to look at.
+
+They need a GPU, so `cargo test` skips them; run them with
+`cargo test -p rusty-calc --test screens -- --ignored` (about 16 s).
 
 ## P6: Parity and switch-over
 
