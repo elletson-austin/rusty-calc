@@ -96,7 +96,9 @@ impl Session {
         }
     }
 
-    fn info(&mut self, text: &str) {
+    /// Add an info message to the log without changing the document (the UI uses this to
+    /// echo typed commands and to say hello).
+    pub fn info(&mut self, text: &str) {
         self.log.push(Message { level: Level::Info, text: text.to_string() });
     }
 }

@@ -6,10 +6,11 @@ rewritten in Rust with eframe and wgpu.
 
 Status: the math core (`crates/mathcore`), the document layer (`crates/document`: plots,
 view, actions, commands, undo) and the pure half of rendering (`crates/render`: meshes,
-readout, cameras) are ported and tested. The app and its GPU code are next; see
-[ROADMAP.md](ROADMAP.md).
+readout, cameras) are ported and tested. The app window runs, with the sidebar, command bar
+and output log; drawing plots (the wgpu viewport) is next. See [ROADMAP.md](ROADMAP.md).
 
 ```
+cargo run -p rusty-calc                      # run the app
 cargo test                                   # run the tests
 cargo clippy --all-targets -- -D warnings    # lint
 ```

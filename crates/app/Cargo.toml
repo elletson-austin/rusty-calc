@@ -1,0 +1,18 @@
+[package]
+name = "rusty-calc"
+description = "The app: an eframe window with panels, a command bar, an output log, and the viewport."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+document = { path = "../document" }
+eframe = "0.37"
+mathcore = { path = "../mathcore" }
+render = { path = "../render" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["wgpu", "snapshot"] }

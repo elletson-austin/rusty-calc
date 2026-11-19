@@ -3,3 +3,4 @@
 .DS_Store
 .idea/
 .vscode/
+/crates/app/tests/output/

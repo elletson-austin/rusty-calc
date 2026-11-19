@@ -17,7 +17,7 @@ the UI reads the document every frame, so no change events are needed.
 | P0 ✅ | Workspace + `mathcore` | `mathcore/`, its tests |
 | P1 ✅ | `document` crate: plots, view, document, pure actions, commands, undo | `scene.py`, `app/`, `test_app.py` |
 | P2 ✅ | `render` crate, pure half: meshes, readout, camera math | `render/meshes.py`, `readout.py`, `camera.py`, their tests |
-| P3 | eframe shell: command bar, output log, plot list, panels | `ui/` minus the viewport |
+| P3 ✅ | eframe shell: command bar, output log, plot list, panels | `ui/` minus the viewport |
 | P4 | wgpu viewport: grid, curves, surfaces, contours, 3D + 2D cameras, labels | `renderer.py`, `viewport.py`, `overlay.py`, shaders |
 | P5 | Screenshot tests at 1x and 1.5x scaling | `test_ui.py` |
 | P6 | Parity check against Python, then retire the Python version | — |
@@ -78,11 +78,25 @@ dependencies. The GPU half moves to the app crate in P4.
       Python version exactly, so both make the same asymptote, undefined-point and contour
       decisions.
 
-## P3: The eframe shell (binary `rusty-calc`)
+## P3: The eframe shell (crate `rusty-calc`, in `crates/app`) ✅
 
-- Command bar with history (↑/↓), output log, plot list (edit text, contour interval box,
-  remove), side panels. The viewport is a placeholder.
-- Every button calls the same action as the typed command (one path per action).
+- [x] Window layout like the Python version: sidebar (Plots / Simulations / View tabs above
+      the output log), viewport placeholder, command bar under it
+- [x] Command bar: Enter runs a line and keeps focus, ↑/↓ history (`History`, unit-tested),
+      typed lines echoed as `> line`
+- [x] Plot list: color dot, kind, editable equation (a bad edit puts the old text back), contour
+      interval box (0 = auto; one undo step per drag or typed value), remove button
+- [x] Simulations and View panels; every button calls the same pure action as the typed
+      command, through `session.apply`
+- [x] Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z undo and redo, except when a text box has focus (then
+      the text box undoes typing)
+- [x] Every input has an accessible name (kittest checks this automatically)
+- [x] UI tests (`crates/app/tests/ui.rs`, egui_kittest): typing, clicking, editing rows,
+      shortcuts, all without a window. `render_window_screenshot` renders each tab to
+      `crates/app/tests/output/` with the GPU (run with `--ignored`)
+
+The app crate still follows the workspace determinism bans: nothing in P3 needed the clock
+or files.
 
 ## P4: The wgpu viewport
 
@@ -99,6 +113,7 @@ dependencies. The GPU half moves to the app crate in P4.
 
 ## P5: Screenshot tests
 
+- Rendering already works offscreen (P3's `render_window_screenshot`); P5 adds pixel checks.
 - `egui_kittest` with its wgpu renderer: render a frame, check pixels, save PNGs to
   `tests/output/`. Run at 1x and 1.5x `pixels_per_point`, so pixel checks scale.
 
