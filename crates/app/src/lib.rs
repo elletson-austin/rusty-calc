@@ -6,7 +6,7 @@
 //! panels       Plots / Simulations / View tabs in the sidebar
 //! plot_list    one editable row per plot
 //! output_log   every message, errors in red
-//! viewport     where plots are drawn (a placeholder until P4)
+//! viewport     plots drawn with wgpu, camera controls, 2D labels and readout
 //! ```
 
 pub mod app;

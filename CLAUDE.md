@@ -13,7 +13,7 @@ work through it in order and tick boxes as steps finish.
 - One test file: `cargo test -p mathcore --test calculus`
 - Stress the property tests: `PROPTEST_CASES=20000 cargo test --release --test properties`
 - Run the app: `cargo run -p rusty-calc`
-- Render the window to `crates/app/tests/output/window_*.png` (needs a GPU):
+- Render the window to `crates/app/tests/output/*.png` (needs a GPU):
   `cargo test -p rusty-calc --test ui -- --ignored`. Do this after any UI change and look at
   the images: the UI tests check behavior, not layout (a layout bug once passed every test).
 
@@ -22,9 +22,10 @@ work through it in order and tick boxes as steps finish.
 ## Architecture (crates; dependencies only point down)
 
 ```
-rusty-calc  (binary)  eframe app: panels, command bar, output log      [P3 done;
-                      viewport + GPU code (wgpu) in P4]. The only crate
-                      that may opt out of the determinism bans.
+rusty-calc  (binary)  eframe app: panels, command bar, output log,    [done]
+                      and the viewport (viewport/gpu.rs is the only GPU
+                      code). The only crate that may opt out of the
+                      determinism bans (it hasn't needed to yet).
 render                meshes, hover readout, camera matrices. Pure; no  [done]
                       wgpu dependency (glam, bytemuck only).
 document              Document (one immutable value), pure actions,     [done]

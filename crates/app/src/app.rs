@@ -3,7 +3,7 @@
 //! ```text
 //! ┌──────────── sidebar ───────────┬──────────── viewport ────────────┐
 //! │ [Plots | Simulations | View]   │                                  │
-//! │                                │        (wgpu drawing, P4)        │
+//! │                                │        plots, drawn with wgpu    │
 //! │ output log                     │                                  │
 //! │                                ├──────────────────────────────────┤
 //! │                                │ command bar                      │
@@ -17,8 +17,9 @@ use document::Session;
 use eframe::egui;
 
 use crate::command_bar::CommandBar;
+use crate::output_log;
 use crate::panels::{PlotsPanel, SimulationsPanel, ViewPanel};
-use crate::{output_log, viewport};
+use crate::viewport::Viewport;
 
 pub const TITLE: &str = "The Calcutorium";
 pub const WELCOME: &str = "Welcome to The Calcutorium. Type 'help' in the bar below the view.";
@@ -39,10 +40,23 @@ pub struct CalcApp {
     plots: PlotsPanel,
     simulations: SimulationsPanel,
     view: ViewPanel,
+    pub viewport: Viewport,
 }
 
 impl Default for CalcApp {
+    /// An app without a GPU: everything works except drawing plots (for UI tests).
     fn default() -> Self {
+        CalcApp::with_viewport(Viewport::new(None))
+    }
+}
+
+impl CalcApp {
+    /// The real app, drawing with eframe's wgpu device.
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        CalcApp::with_viewport(Viewport::new(cc.wgpu_render_state.as_ref()))
+    }
+
+    fn with_viewport(viewport: Viewport) -> Self {
         let mut session = Session::new();
         session.info(WELCOME);
         CalcApp {
@@ -52,11 +66,10 @@ impl Default for CalcApp {
             plots: PlotsPanel::default(),
             simulations: SimulationsPanel::default(),
             view: ViewPanel::default(),
+            viewport,
         }
     }
-}
 
-impl CalcApp {
     /// Draw the whole window (and react to this frame's input).
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.handle_shortcuts(ui.ctx());
@@ -92,12 +105,20 @@ impl CalcApp {
             ui.add_space(4.0);
         });
 
-        egui::CentralPanel::default().show(ui, |ui| viewport::show(ui, self.session.doc()));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| self.viewport.show(ui, &mut self.session));
     }
 
     /// Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes, unless a text box has focus:
     /// then the text box gets them and undoes typing instead.
+    /// Tab over the viewport toggles perspective/orthographic (instead of moving focus).
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.viewport.pointer_over(ctx)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+        {
+            self.viewport.toggle_projection();
+        }
         if ctx.egui_wants_keyboard_input() {
             return;
         }

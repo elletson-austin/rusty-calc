@@ -18,7 +18,7 @@ the UI reads the document every frame, so no change events are needed.
 | P1 ✅ | `document` crate: plots, view, document, pure actions, commands, undo | `scene.py`, `app/`, `test_app.py` |
 | P2 ✅ | `render` crate, pure half: meshes, readout, camera math | `render/meshes.py`, `readout.py`, `camera.py`, their tests |
 | P3 ✅ | eframe shell: command bar, output log, plot list, panels | `ui/` minus the viewport |
-| P4 | wgpu viewport: grid, curves, surfaces, contours, 3D + 2D cameras, labels | `renderer.py`, `viewport.py`, `overlay.py`, shaders |
+| P4 ✅ | wgpu viewport: grid, curves, surfaces, contours, 3D + 2D cameras, labels | `renderer.py`, `viewport.py`, `overlay.py`, shaders |
 | P5 | Screenshot tests at 1x and 1.5x scaling | `test_ui.py` |
 | P6 | Parity check against Python, then retire the Python version | — |
 
@@ -98,18 +98,36 @@ dependencies. The GPU half moves to the app crate in P4.
 The app crate still follows the workspace determinism bans: nothing in P3 needed the clock
 or files.
 
-## P4: The wgpu viewport
+## P4: The wgpu viewport ✅
 
-- GPU code lives in the app crate (a `gpu` module), not in `render`: `render` stays free of
-  wgpu so its purity is enforced by dependencies.
-- Same pattern as `../mandelbrot-eframe-example`: eframe's wgpu device, an
-  `egui_wgpu::CallbackTrait` that draws the scene into the viewport rectangle.
-- Cameras are held by the viewport for now (they're values, so this is one field each);
-  the Python roadmap's Step 3 decides whether they move into the document.
-- WGSL ports of the grid, curve and surface shaders (surfaces lit on both sides).
-- GPU buffers cached per `(id, signature)`; rebuilt only when the plot, plane or range changes.
-- 3D (z up, orbit, zoom, WASD, Tab for perspective/orthographic) and 2D xy/xz/yz (pan, zoom, ranges).
-- Axis labels and the hover readout drawn with egui's painter (no GL state to fight).
+All in `crates/app/src/viewport/`. GPU code lives only in `gpu.rs`; `render` stays free of
+wgpu, so its purity is enforced by dependencies.
+
+- [x] **Offscreen drawing** (`gpu.rs`): the scene is drawn into the viewport's own texture
+      (4× MSAA color + depth) and egui shows it as an image, the pattern from
+      `../mandelbrot-eframe-example`. This doesn't depend on how eframe or the test harness
+      set up their render pass, and the UI tests' renders include the plots.
+- [x] **WGSL shaders** (`shaders.wgsl`) ported from the GLSL: lines, grid (major/minor
+      alpha), surfaces (two-sided Phong lighting).
+- [x] **Thick lines**: wgpu only draws 1-pixel lines, so each segment is a screen-space quad
+      (one instance per segment), 2 points wide, so 3 physical pixels at 1.5×.
+- [x] **Mesh cache** (`cache.rs`): GPU buffers per `Key` (axes, grid, plot id), rebuilt only
+      when the `Signature` (plot value + region) changes; meshes not drawn are freed.
+- [x] **Cameras** (`cameras.rs`, pure, unit-tested): `camera_for(view, current)` switches 3D ↔
+      2D carrying center and distance (as in Python), and fits fixed ranges. The viewport
+      holds the camera; the Python roadmap's Step 3 decides whether it moves into the document.
+- [x] **Controls**: 3D drag orbits, scroll zooms, WASD moves, Tab toggles perspective /
+      orthographic; 2D drag pans, scroll zooms; dragging or zooming a view with fixed ranges
+      runs `auto_range`. UI tests cover orbit, zoom, pan + auto_range, and Tab.
+- [x] **Overlay** (`overlay.rs`, egui painter): grid numbers, axis names, plot labels at the
+      end of each curve, and the hover readout with dots on the curves. No GL state to fight:
+      the Python version's `glBindVertexArray(0)` workaround has no equivalent here.
+- [x] Rendered and checked by eye: 3D (lit surface, depth-tested curve, axes), 2D xy with
+      contours, tan(x) asymptotes, the readout, and a 1.5× render with fixed ranges
+      (`render_window_screenshots`, run with `--ignored`).
+
+Also fixed on the way: the viewport only redraws when something happens (egui's model), not
+60 times a second like the Python version (a pain point listed in its DESIGN.md).
 
 ## P5: Screenshot tests
 
@@ -152,3 +170,7 @@ or files.
   land on screen (x, y) is unchanged.
 - **Cameras are values.** Python's `camera.orbit(dx, dy)` changed the camera; here
   `camera.orbited(dx, dy)` returns a new one.
+- **The Lorenz attractor isn't drawn.** `add lorenz` still adds it to the document, and the
+  3D view says it returns with ODE systems (Python roadmap Step 5).
+- **WASD moves the 3D camera while the pointer is over the view** (Python: while the view
+  had keyboard focus), unless a text box has focus.
