@@ -225,3 +225,9 @@ as `.calc` command scripts.
 
   The app's main thread also gets an 8 MB stack on Windows (default 1 MB), like Linux
   and macOS, through `crates/app/build.rs`.
+- **Coming back to 3D restores the 3D view you left** (angle, zoom, center, projection).
+  The Python version built a new 3D camera that kept the 2D zoom, so after `range x -5 5`
+  the 3D view started far too close; its roadmap's Step 3 lists that as a bug.
+- **Tab over the view toggles the projection without moving keyboard focus**, and clicking
+  or dragging the view takes focus away from text boxes, so WASD keeps working. (The first
+  Rust version let egui's Tab focus-switching put focus in a text box, which stopped WASD.)

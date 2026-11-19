@@ -287,3 +287,38 @@ fn a_flooded_log_stays_bounded() {
     assert_eq!(harness.state().session.log().len(), document::MAX_LOG);
     assert_eq!(harness.state().session.log().last().unwrap().text, "1 + 1 = 2");
 }
+
+#[test]
+fn tab_over_the_view_keeps_keyboard_focus_out_of_text_boxes() {
+    let mut harness = harness();
+    harness.hover_at(IN_VIEW);
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(
+        !harness.ctx.egui_wants_keyboard_input(),
+        "Tab moved focus into a widget: WASD would stop working"
+    );
+}
+
+#[test]
+fn clicking_the_view_takes_focus_from_the_command_bar() {
+    let mut harness = harness();
+    type_command(&mut harness, "x^2"); // the command bar keeps focus after Enter
+    assert!(harness.ctx.egui_wants_keyboard_input());
+    drag(&mut harness, egui::vec2(10.0, 0.0));
+    assert!(!harness.ctx.egui_wants_keyboard_input(), "WASD would type into the command bar");
+}
+
+#[test]
+fn coming_back_to_3d_restores_the_view_you_left() {
+    let mut harness = harness();
+    drag(&mut harness, egui::vec2(60.0, 20.0)); // orbit
+    scroll(&mut harness, 2.0); // zoom in
+    let Camera::ThreeD(left) = camera(&harness) else { panic!("3D") };
+    type_command(&mut harness, "view xy");
+    scroll(&mut harness, -5.0); // zoom way out in 2D
+    drag(&mut harness, egui::vec2(-80.0, 40.0)); // and pan
+    type_command(&mut harness, "view 3d");
+    assert_eq!(camera(&harness), Camera::ThreeD(left));
+}

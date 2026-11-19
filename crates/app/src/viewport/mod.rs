@@ -23,7 +23,7 @@ mod overlay;
 use document::{Session, actions};
 use eframe::egui::{self, Key, Rect, Sense};
 use eframe::egui_wgpu;
-use render::{Region, axes_mesh, grid_mesh, plane_point, plot_mesh, readout};
+use render::{Camera3D, Region, axes_mesh, grid_mesh, plane_point, plot_mesh, readout};
 
 use cache::{Built, Key as MeshKey, MeshCache, Signature};
 pub use cameras::{Camera, camera_for};
@@ -44,6 +44,8 @@ const LIGHT: [f32; 4] = [20.0, 10.0, 40.0, 1.0];
 
 pub struct Viewport {
     pub camera: Camera,
+    /// The 3D camera as it was last used, restored when coming back from a 2D view.
+    last_3d: Camera3D,
     /// `None` without a GPU (UI tests that don't render): then only text is shown.
     gpu: Option<Gpu>,
     cache: MeshCache,
@@ -55,6 +57,7 @@ impl Viewport {
     pub fn new(render_state: Option<&egui_wgpu::RenderState>) -> Viewport {
         Viewport {
             camera: Camera::default(),
+            last_3d: Camera3D::default(),
             gpu: render_state.map(Gpu::new),
             cache: MeshCache::default(),
             rect: None,
@@ -93,9 +96,13 @@ impl Viewport {
             return;
         }
 
-        self.camera = camera_for(session.doc().view(), self.camera);
+        self.camera = camera_for(session.doc().view(), self.camera, self.last_3d);
         self.handle_input(ui, &response, session, rect);
-        self.camera = camera_for(session.doc().view(), self.camera); // input may have changed the view
+        // input may have changed the view
+        self.camera = camera_for(session.doc().view(), self.camera, self.last_3d);
+        if let Camera::ThreeD(camera) = self.camera {
+            self.last_3d = camera;
+        }
 
         let doc = session.doc();
         let (width, height) = (f64::from(rect.width()), f64::from(rect.height()));
@@ -211,6 +218,11 @@ impl Viewport {
     }
 
     fn handle_input(&mut self, ui: &egui::Ui, response: &egui::Response, session: &mut Session, rect: Rect) {
+        // Clicking or dragging the view takes keyboard focus away from any text box, so
+        // WASD moves the camera again (in the Python version, the view took focus on click).
+        if response.clicked() || response.drag_started() {
+            ui.ctx().memory_mut(|m| m.stop_text_input());
+        }
         let delta = response.drag_delta();
         let dragged = response.dragged_by(egui::PointerButton::Primary) && delta != egui::Vec2::ZERO;
         let (dx, dy) = (f64::from(delta.x), f64::from(delta.y));

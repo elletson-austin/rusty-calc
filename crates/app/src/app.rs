@@ -118,6 +118,9 @@ impl CalcApp {
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
         {
             self.viewport.toggle_projection();
+            // egui already planned to move keyboard focus to the next widget on this Tab;
+            // cancel that, or focus lands in a text box and WASD stops moving the camera
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
         if ctx.egui_wants_keyboard_input() {
             return;
