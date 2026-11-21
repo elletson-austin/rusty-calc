@@ -31,7 +31,9 @@ rusty-calc  (binary)  eframe app: panels, command bar, output log,    [done]
                       code). File menu, save/open prompts. files.rs is
                       the only disk access: the one place that opts out
                       of the determinism bans, function by function.
-render                meshes, hover readout, camera matrices. Pure; no  [done]
+render                meshes + labels, hover readout, cameras (one per  [done]
+                      view mode), navigate (input → camera), frame
+                      (document + camera → draw items). Pure; no
                       wgpu dependency (glam, bytemuck only).
 document              Document (one immutable value), pure actions,     [done]
                       commands (text → action), Session (undo, log),

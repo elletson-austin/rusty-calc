@@ -14,9 +14,9 @@ use document::Color;
 use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use render::Camera;
 use rusty_calc::CalcApp;
 use rusty_calc::app::Tab;
-use rusty_calc::viewport::Camera;
 
 const SCALES: [f32; 2] = [1.0, 1.5];
 
@@ -192,7 +192,7 @@ fn hover_readout_draws_a_box_and_a_dot_on_the_curve() {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["view xy", "y = x^2/4", "contour z = x^2 + y^2"]);
         let rect = harness.state().viewport.rect().expect("drawn");
-        let Camera::Flat(camera) = harness.state().viewport.camera else { panic!("2D") };
+        let Camera::Flat(camera) = harness.state().viewport.camera() else { panic!("2D") };
         let ((h0, h1), (v0, v1)) = camera.visible_ranges(f64::from(rect.width()), f64::from(rect.height()));
 
         harness.hover_at(egui::pos2(rect.left() + 10.0, rect.bottom() + 20.0)); // off the view

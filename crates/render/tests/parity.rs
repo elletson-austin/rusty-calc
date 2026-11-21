@@ -7,14 +7,10 @@
 
 use document::{Plane, Plot, PlotKind};
 use mathcore::parse_equation;
-use render::{Mesh, Region, grid_mesh, plot_mesh};
+use render::{Place, Region, grid_mesh, plot_mesh};
 
 fn vertex_count(plot: &Plot, region: Region) -> usize {
-    match plot_mesh(plot, region) {
-        None => 0,
-        Some(Mesh::Lines(v)) => v.len(),
-        Some(Mesh::Triangles(v)) => v.len(),
-    }
+    plot_mesh(plot, region).map_or(0, |mesh| mesh.vertex_count())
 }
 
 #[test]
@@ -55,9 +51,14 @@ fn grids_match_the_python_version() {
         (Plane::Yz, (-1000.0, 2500.0), (-50.0, 50.0), 724, (71, -1000.0, 2500.0), (3, -50.0, 50.0)),
     ];
     for (plane, h, v, vertices, h_labels, v_labels) in cases {
-        let (mesh, labels) = grid_mesh(plane, h, v, 5);
-        assert_eq!(mesh.len(), vertices, "{plane:?}");
-        for (actual, (count, first, last)) in [(&labels.h, h_labels), (&labels.v, v_labels)] {
+        let mesh = grid_mesh(plane, h, v, 5);
+        assert_eq!(mesh.vertex_count(), vertices, "{plane:?}");
+        let (h_axis, v_axis, _) = plane.axes();
+        let values = |place, axis: mathcore::Axis| -> Vec<f64> {
+            mesh.labels.iter().filter(|l| l.place == place).map(|l| l.anchor[axis.index()]).collect()
+        };
+        let (h_values, v_values) = (values(Place::BottomEdge, h_axis), values(Place::LeftEdge, v_axis));
+        for (actual, (count, first, last)) in [(&h_values, h_labels), (&v_values, v_labels)] {
             assert_eq!(actual.len(), count, "{plane:?}");
             assert!((actual[0] - first).abs() < 1e-9 && (actual[count - 1] - last).abs() < 1e-9, "{plane:?}");
         }

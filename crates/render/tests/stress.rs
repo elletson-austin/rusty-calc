@@ -13,7 +13,7 @@ use std::time::Duration;
 use document::{Document, MAX_LOG, Plane, Plot, PlotKind, Session};
 use mathcore::parse_equation;
 use render::meshes::MAX_GRID_LINES;
-use render::{Camera2D, Camera3D, Mesh, Region, grid_mesh, plot_mesh, readout};
+use render::{Camera2D, Camera3D, Mesh, Region, Shape, grid_mesh, plot_mesh, readout};
 
 fn on_small_stack<T: Send + 'static>(seconds: u64, work: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = mpsc::channel();
@@ -27,10 +27,11 @@ fn on_small_stack<T: Send + 'static>(seconds: u64, work: impl FnOnce() -> T + Se
 }
 
 fn assert_finite(mesh: &Mesh, what: &str) {
-    let finite = match mesh {
-        Mesh::Lines(v) => v.iter().all(|v| v.position.iter().all(|c| c.is_finite())),
-        Mesh::Triangles(v) => v.iter().all(|v| v.position.iter().chain(&v.normal).all(|c| c.is_finite())),
-    };
+    let finite = match &mesh.shape {
+        Shape::Lines(v) => v.iter().all(|v| v.position.iter().all(|c| c.is_finite())),
+        Shape::Triangles(v) => v.iter().all(|v| v.position.iter().chain(&v.normal).all(|c| c.is_finite())),
+        Shape::Grid(v) => v.iter().all(|v| v.position.iter().all(|c| c.is_finite())),
+    } && mesh.labels.iter().all(|l| l.anchor.iter().all(|c| c.is_finite()));
     assert!(finite, "{what}: a vertex the GPU can't draw");
 }
 
@@ -213,11 +214,11 @@ fn grids_stay_small_for_any_ranges() {
         ((0.0, 1.0), (0.0, 1.0)),
     ];
     for (h, v) in ranges {
-        let (vertices, labels) = on_small_stack(5, move || grid_mesh(Plane::Xy, h, v, 5));
+        let mesh = on_small_stack(5, move || grid_mesh(Plane::Xy, h, v, 5));
         let most = 2 * 2 * (MAX_GRID_LINES + 3); // two axes, two vertices per line
-        assert!(vertices.len() <= most, "{h:?} × {v:?}: {} vertices", vertices.len());
-        assert!(vertices.iter().all(|v| v.position.iter().all(|c| c.is_finite())), "{h:?} × {v:?}");
-        assert!(labels.h.iter().chain(&labels.v).all(|x| x.is_finite()));
+        assert!(mesh.vertex_count() <= most, "{h:?} × {v:?}: {} vertices", mesh.vertex_count());
+        assert!(mesh.labels.len() <= most, "{h:?} × {v:?}: {} labels", mesh.labels.len());
+        assert_finite(&mesh, &format!("grid {h:?} × {v:?}"));
     }
 }
 
@@ -232,7 +233,8 @@ fn values_beyond_f32_are_left_out_not_sent_as_infinity() {
     // of 1e300*x*y's levels only z = 0 (the axes, where x*y = 0) fits: the rest are left out
     let contour =
         Plot::new(parse_equation("z = 1e300*x*y").unwrap(), [1.0; 3], PlotKind::Contour { interval: None });
-    let Some(Mesh::Lines(vertices)) = plot_mesh(&contour.unwrap(), Region::ThreeD) else {
+    let Some(Mesh { shape: Shape::Lines(vertices), .. }) = plot_mesh(&contour.unwrap(), Region::ThreeD)
+    else {
         panic!("level 0 is drawn")
     };
     assert!(vertices.iter().all(|v| v.position[2] == 0.0 && v.position.iter().all(|c| c.is_finite())));

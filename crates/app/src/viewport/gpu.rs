@@ -12,7 +12,7 @@
 use bytemuck::{Pod, Zeroable};
 use eframe::egui_wgpu::{self, wgpu};
 use eframe::{egui, egui_wgpu::wgpu::util::DeviceExt};
-use render::{GridVertex, LineVertex, Mesh, SurfaceVertex};
+use render::{GridVertex, LineVertex, Mesh, Shape, SurfaceVertex};
 
 const SAMPLES: u32 = 4;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm; // what egui shows
@@ -190,14 +190,11 @@ impl Gpu {
     }
 
     pub fn upload(&self, mesh: &Mesh) -> GpuMesh {
-        match mesh {
-            Mesh::Lines(vertices) => self.upload_vertices(vertices, GpuMeshKind::Lines),
-            Mesh::Triangles(vertices) => self.upload_vertices(vertices, GpuMeshKind::Triangles),
+        match &mesh.shape {
+            Shape::Lines(vertices) => self.upload_vertices(vertices, GpuMeshKind::Lines),
+            Shape::Triangles(vertices) => self.upload_vertices(vertices, GpuMeshKind::Triangles),
+            Shape::Grid(vertices) => self.upload_vertices(vertices, GpuMeshKind::Grid),
         }
-    }
-
-    pub fn upload_grid(&self, vertices: &[GridVertex]) -> GpuMesh {
-        self.upload_vertices(vertices, GpuMeshKind::Grid)
     }
 
     fn upload_vertices<V: Pod>(&self, vertices: &[V], kind: GpuMeshKind) -> GpuMesh {

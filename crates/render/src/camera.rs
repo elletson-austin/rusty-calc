@@ -8,7 +8,7 @@
 //! Python version's OpenGL matrices in depth only: x and y on screen are the same.
 //! Pixel arguments are in egui points: x right, y down.
 
-use document::Plane;
+use document::{Plane, ViewMode, ViewState};
 use glam::dcamera::rh::proj::directx;
 use glam::dcamera::rh::view::look_at_mat4;
 use glam::{DMat4, DVec3};
@@ -181,6 +181,95 @@ impl Camera2D {
 
     pub fn zoomed(&self, factor: f64) -> Camera2D {
         Camera2D { distance: (self.distance * factor).clamp(1e-3, 1e5), ..*self }
+    }
+
+    /// Zoomed so the world point under `pixel` (x right, y down, from the top left of a
+    /// `width` × `height` view) stays under it.
+    pub fn zoomed_at(&self, factor: f64, (x, y): (f64, f64), width: f64, height: f64) -> Camera2D {
+        let zoomed = self.zoomed(factor);
+        if width <= 0.0 || height <= 0.0 || !(x.is_finite() && y.is_finite()) {
+            return zoomed;
+        }
+        // The point at fraction (fx, fy) from the center sits fx·(visible width) from it.
+        // Keep that point fixed while the visible size scales by `shrink`.
+        let shrink = zoomed.distance / self.distance;
+        let (fx, fy) = (x / width - 0.5, 0.5 - y / height);
+        let (visible_w, visible_h) = (self.distance * aspect(width, height), self.distance);
+        let shift = (1.0 - shrink) * (fx * visible_w * self.h_unit() + fy * visible_h * self.v_unit());
+        Camera2D { center: self.center + shift, ..zoomed }
+    }
+}
+
+/// The viewport's camera: one kind per kind of view.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Camera {
+    ThreeD(Camera3D),
+    Flat(Camera2D),
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Camera::ThreeD(Camera3D::default())
+    }
+}
+
+/// One camera per view mode, so switching modes never converts one camera into another,
+/// and coming back to a view restores where you were in it.
+///
+/// Cameras are not in the document: they change every frame while dragging, which would
+/// flood the undo history and mark the file unsaved. The document's `view` and `range`s
+/// are what's saved; the camera is how you're looking at them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cameras {
+    pub three_d: Camera3D,
+    pub xy: Camera2D,
+    pub xz: Camera2D,
+    pub yz: Camera2D,
+}
+
+impl Default for Cameras {
+    fn default() -> Self {
+        Cameras {
+            three_d: Camera3D::default(),
+            xy: Camera2D::new(Plane::Xy),
+            xz: Camera2D::new(Plane::Xz),
+            yz: Camera2D::new(Plane::Yz),
+        }
+    }
+}
+
+impl Cameras {
+    /// The camera for `view`. With both in-plane ranges fixed, a 2D camera is fitted to
+    /// exactly those ranges.
+    pub fn for_view(&self, view: &ViewState) -> Camera {
+        let flat = match view.mode {
+            ViewMode::ThreeD => return Camera::ThreeD(self.three_d),
+            ViewMode::Plane(plane) => self.plane(plane),
+        };
+        match view.fixed_ranges() {
+            Some((h, v)) => Camera::Flat(flat.fitted(h, v)),
+            None => Camera::Flat(flat),
+        }
+    }
+
+    fn plane(&self, plane: Plane) -> Camera2D {
+        match plane {
+            Plane::Xy => self.xy,
+            Plane::Xz => self.xz,
+            Plane::Yz => self.yz,
+        }
+    }
+
+    /// These cameras with `camera` stored in its view's place.
+    pub fn with(&self, camera: Camera) -> Cameras {
+        match camera {
+            Camera::ThreeD(c) => Cameras { three_d: c, ..*self },
+            Camera::Flat(c) => match c.plane {
+                Plane::Xy => Cameras { xy: c, ..*self },
+                Plane::Xz => Cameras { xz: c, ..*self },
+                Plane::Yz => Cameras { yz: c, ..*self },
+            },
+        }
     }
 }
 

@@ -9,11 +9,11 @@ use document::{Level, PlotKind, ViewMode};
 use eframe::egui::{self, Key, Modifiers, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use render::Camera;
 use render::Projection;
 use rusty_calc::CalcApp;
 use rusty_calc::app::{Tab, WELCOME};
 use rusty_calc::panels::NEW_PLOT_NAME;
-use rusty_calc::viewport::Camera;
 
 fn harness() -> Harness<'static, CalcApp> {
     Harness::builder()
@@ -191,7 +191,7 @@ fn undo_command() {
 const IN_VIEW: egui::Pos2 = egui::pos2(800.0, 380.0);
 
 fn camera(harness: &Harness<'static, CalcApp>) -> Camera {
-    harness.state().viewport.camera
+    harness.state().viewport.camera()
 }
 
 fn drag(harness: &mut Harness<'static, CalcApp>, by: egui::Vec2) {
@@ -308,6 +308,51 @@ fn clicking_the_view_takes_focus_from_the_command_bar() {
     assert!(harness.ctx.egui_wants_keyboard_input());
     drag(&mut harness, egui::vec2(10.0, 0.0));
     assert!(!harness.ctx.egui_wants_keyboard_input(), "WASD would type into the command bar");
+}
+
+#[test]
+fn a_range_in_2d_doesnt_carry_into_3d() {
+    // Python roadmap Step 3b's regression test
+    let mut harness = harness();
+    for line in ["view xy", "range x -5 5", "view 3d"] {
+        type_command(&mut harness, line);
+    }
+    let Camera::ThreeD(camera) = camera(&harness) else { panic!("3D") };
+    assert_eq!(camera.distance, render::Camera3D::default().distance);
+}
+
+#[test]
+fn each_plane_keeps_its_own_camera() {
+    let mut harness = harness();
+    type_command(&mut harness, "view xy");
+    drag(&mut harness, egui::vec2(-80.0, 40.0));
+    let Camera::Flat(xy) = camera(&harness) else { panic!("2D") };
+    type_command(&mut harness, "view yz");
+    let Camera::Flat(yz) = camera(&harness) else { panic!("2D") };
+    assert_eq!(yz, render::Camera2D::new(document::Plane::Yz), "a fresh plane starts from its default");
+    scroll(&mut harness, -3.0);
+    type_command(&mut harness, "view xy");
+    assert_eq!(camera(&harness), Camera::Flat(xy));
+}
+
+#[test]
+fn scrolling_in_2d_zooms_toward_the_cursor() {
+    let mut harness = harness();
+    type_command(&mut harness, "view xy");
+    let rect = harness.state().viewport.rect().expect("drawn");
+    let under_cursor = |camera: Camera| {
+        let Camera::Flat(c) = camera else { panic!("2D") };
+        let size = (f64::from(rect.width()), f64::from(rect.height()));
+        let (h, v) = c.visible_ranges(size.0, size.1);
+        let pixel = IN_VIEW - rect.min;
+        render::plane_point((f64::from(pixel.x), f64::from(pixel.y)), size, h, v)
+    };
+    let before = under_cursor(camera(&harness));
+    scroll(&mut harness, 2.0);
+    let after = under_cursor(camera(&harness));
+    assert!((before.0 - after.0).abs() < 1e-3 && (before.1 - after.1).abs() < 1e-3, "{before:?} → {after:?}");
+    let Camera::Flat(c) = camera(&harness) else { panic!("2D") };
+    assert!(c.distance < 50.0, "zoomed in");
 }
 
 #[test]

@@ -2,19 +2,28 @@
 //! (this crate doesn't depend on wgpu), so it can all be tested without a window.
 //!
 //! ```text
-//! meshes   Plot + Region → vertices (curves, surfaces, contours), plus the axes and 2D grid
-//! readout  plots + cursor point → the hover text in 2D views
-//! camera   Camera3D / Camera2D values → view and projection matrices
+//! meshes      Plot + Region → vertices (curves, surfaces, contours) and their labels,
+//!             plus the axes and the 2D grid
+//! readout     plots + cursor point → the hover text in 2D views
+//! camera      Camera3D / Camera2D values → view and projection matrices; Cameras keeps
+//!             one per view mode
+//! navigation  camera + mouse and keys → the new camera
+//! frame       document + camera → what to draw this frame
 //! ```
 //!
-//! The GPU side (in the app, P4) uploads these vertices and matrices and draws them.
+//! The GPU side (in the app) uploads these vertices and matrices and draws them.
 
 pub mod camera;
+pub mod frame;
 pub mod meshes;
+pub mod navigation;
 pub mod readout;
 
-pub use camera::{Camera2D, Camera3D, Projection};
+pub use camera::{Camera, Camera2D, Camera3D, Cameras, Projection};
+pub use frame::{DrawItem, Frame, Key, Signature, frame};
 pub use meshes::{
-    GridLabels, GridVertex, LineVertex, Mesh, Range, Region, SurfaceVertex, axes_mesh, grid_mesh, plot_mesh,
+    GridVertex, Label, LineVertex, Mesh, Place, Range, Region, Shape, SurfaceVertex, axes_mesh, grid_mesh,
+    plot_mesh,
 };
+pub use navigation::{Input, Navigated, navigate};
 pub use readout::{PlanePoint, ReadoutLine, plane_point, readout};

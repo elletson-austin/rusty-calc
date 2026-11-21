@@ -4,7 +4,7 @@
 use document::{Color, Plane, Plot, PlotKind};
 use mathcore::parse_equation;
 use render::meshes::CURVE_SAMPLES;
-use render::{LineVertex, Mesh, Region, axes_mesh, grid_mesh, plot_mesh};
+use render::{Label, LineVertex, Mesh, Place, Region, Shape, axes_mesh, grid_mesh, plot_mesh};
 
 const RED: Color = [1.0, 0.0, 0.0];
 
@@ -22,7 +22,7 @@ fn plane(plane: Plane, h_range: (f64, f64), v_range: (f64, f64)) -> Region {
 
 fn lines(mesh: Option<Mesh>) -> Vec<LineVertex> {
     match mesh {
-        Some(Mesh::Lines(vertices)) => vertices,
+        Some(Mesh { shape: Shape::Lines(vertices), .. }) => vertices,
         other => panic!("expected lines, got {other:?}"),
     }
 }
@@ -33,21 +33,83 @@ fn close(a: f32, b: f32, tol: f32) -> bool {
 
 #[test]
 fn axes_are_colored_x_red_y_green_z_blue() {
-    let Mesh::Lines(vertices) = axes_mesh(10.0) else { panic!("axes are lines") };
+    let Shape::Lines(vertices) = axes_mesh(10.0).shape else { panic!("axes are lines") };
     assert_eq!(vertices.len(), 6);
     assert_eq!(vertices[1], LineVertex { position: [10.0, 0.0, 0.0], color: [1.0, 0.0, 0.0] });
     assert_eq!(vertices[5], LineVertex { position: [0.0, 0.0, 10.0], color: [0.0, 0.0, 1.0] });
 }
 
+/// The values of a grid's labels placed at `place`, read back from their anchors.
+fn label_values(labels: &[Label], place: Place, axis: usize) -> Vec<f64> {
+    labels.iter().filter(|l| l.place == place).map(|l| l.anchor[axis]).collect()
+}
+
 #[test]
 fn grid_labels_are_major_lines_only() {
-    let (_, labels) = grid_mesh(Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), 5);
-    assert_eq!(labels.h, [-10.0, 0.0, 10.0]); // spacing 2, major every 5th line
+    let grid = grid_mesh(Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), 5);
+    // spacing 2, major every 5th line
+    assert_eq!(label_values(&grid.labels, Place::BottomEdge, 0), [-10.0, 0.0, 10.0]);
+    assert_eq!(label_values(&grid.labels, Place::LeftEdge, 1), [-10.0, 0.0, 10.0]);
+    let texts: Vec<_> = grid.labels.iter().map(|l| l.text.as_str()).collect();
+    assert_eq!(texts, ["-10", "0", "10", "-10", "0", "10"]);
+}
+
+#[test]
+fn grid_labels_sit_on_the_bottom_and_left_edges() {
+    // xz: h is x (index 0), v is z (index 2)
+    let grid = grid_mesh(Plane::Xz, (3.0, 7.0), (-2.0, 2.0), 5);
+    assert!(!grid.labels.is_empty());
+    for label in &grid.labels {
+        assert_eq!(label.anchor[1], 0.0, "in the plane");
+        match label.place {
+            Place::BottomEdge => assert_eq!(label.anchor[2], -2.0, "{label:?}"),
+            Place::LeftEdge => assert_eq!(label.anchor[0], 3.0, "{label:?}"),
+            Place::AboveLeft => panic!("grid numbers go on the edges: {label:?}"),
+        }
+    }
+}
+
+#[test]
+fn grid_numbers_are_tidy() {
+    let grid = grid_mesh(Plane::Xy, (0.0, 1.0), (0.0, 1.0), 5);
+    let texts: Vec<_> =
+        grid.labels.iter().filter(|l| l.place == Place::BottomEdge).map(|l| &l.text).collect();
+    assert_eq!(texts, ["0", "0.5", "1"]); // not 0.30000000000000004-style noise
+}
+
+#[test]
+fn a_curve_in_2d_is_labelled_at_its_last_vertex() {
+    let mesh = plot_mesh(&graph("y = x^2/4"), plane(Plane::Xy, (-4.0, 4.0), (-1.0, 5.0))).unwrap();
+    let Shape::Lines(vertices) = &mesh.shape else { panic!("lines") };
+    let last = vertices.last().unwrap().position.map(f64::from);
+    assert_eq!(
+        mesh.labels,
+        [Label { text: "y = x^2/4".into(), anchor: last, color: RED, place: Place::AboveLeft }]
+    );
+}
+
+#[test]
+fn a_contour_in_2d_is_labelled_too() {
+    let mesh =
+        plot_mesh(&contour("z = x^2 + y^2", None), plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))).unwrap();
+    assert_eq!(mesh.labels.len(), 1);
+}
+
+#[test]
+fn nothing_is_labelled_in_3d() {
+    // as in the Python version: plot names appear only in 2D views
+    for plot in [graph("y = x^2"), graph("z = x*y"), contour("z = x^2 + y^2", None)] {
+        let mesh = plot_mesh(&plot, Region::ThreeD).unwrap();
+        assert!(mesh.labels.is_empty(), "{}", plot.text());
+    }
+    assert!(axes_mesh(10.0).labels.is_empty());
 }
 
 #[test]
 fn grid_lines_span_the_visible_range() {
-    let (vertices, _) = grid_mesh(Plane::Xz, (0.0, 4.0), (-1.0, 1.0), 5);
+    let Shape::Grid(vertices) = grid_mesh(Plane::Xz, (0.0, 4.0), (-1.0, 1.0), 5).shape else {
+        panic!("grid")
+    };
     // xz: horizontal axis x (index 0), vertical axis z (index 2); y stays 0
     assert!(vertices.iter().all(|v| v.position[1] == 0.0));
     assert!(vertices.iter().any(|v| v.position[0] == 4.0));
@@ -135,7 +197,8 @@ fn steep_but_continuous_curve_is_kept() {
 
 #[test]
 fn surface_mesh() {
-    let Some(Mesh::Triangles(vertices)) = plot_mesh(&graph("z = x*y"), Region::ThreeD) else {
+    let Some(Mesh { shape: Shape::Triangles(vertices), .. }) = plot_mesh(&graph("z = x*y"), Region::ThreeD)
+    else {
         panic!("a surface is triangles");
     };
     assert_eq!(vertices.len() % 3, 0);
@@ -148,7 +211,9 @@ fn surface_mesh() {
 
 #[test]
 fn surface_skips_undefined_triangles() {
-    let Some(Mesh::Triangles(vertices)) = plot_mesh(&graph("z = sqrt(x*y)"), Region::ThreeD) else {
+    let Some(Mesh { shape: Shape::Triangles(vertices), .. }) =
+        plot_mesh(&graph("z = sqrt(x*y)"), Region::ThreeD)
+    else {
         panic!("a surface is triangles");
     };
     assert!(vertices.iter().all(|v| v.position.iter().all(|c| c.is_finite())));

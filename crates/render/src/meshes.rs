@@ -9,9 +9,13 @@
 //! ```
 //!
 //! Vertices are `f32` because that's what the GPU draws; the math before them is `f64`.
+//!
+//! Text travels with its mesh as `Label`s anchored in world space: a grid brings its
+//! numbers, a curve in a 2D view brings its name at its last point. The overlay just
+//! draws whatever labels the meshes on screen carry.
 
 use bytemuck::{Pod, Zeroable};
-use document::{Color, Plane, Plot, PlotKind};
+use document::{Color, Plane, Plot, PlotKind, format_g};
 use mathcore::{Axis, Equation, Point, nice_spacing, sample_contours, sample_curve, sample_surface};
 
 /// (lowest, highest) along one axis.
@@ -49,13 +53,59 @@ pub struct GridVertex {
     pub is_major: f32,
 }
 
-/// What to draw for one plot. The variant says which shader draws it.
+/// Something to draw: its vertices, and the text that goes with it.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Mesh {
+pub struct Mesh {
+    pub shape: Shape,
+    pub labels: Vec<Label>,
+}
+
+/// The vertices of a mesh. The variant says which shader draws it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shape {
     /// Line segments: vertices 0–1, 2–3, ...
     Lines(Vec<LineVertex>),
     /// Triangles: vertices 0–1–2, 3–4–5, ...
     Triangles(Vec<SurfaceVertex>),
+    /// The 2D grid's line segments, major and minor.
+    Grid(Vec<GridVertex>),
+}
+
+/// Text placed relative to a point in the world.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Label {
+    pub text: String,
+    pub anchor: Point,
+    pub color: Color,
+    pub place: Place,
+}
+
+/// Where a label goes relative to where its anchor lands on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// Just above the anchor, ending at it (a plot's name at the end of its curve).
+    AboveLeft,
+    /// On the bottom edge of the view, below the anchor (numbers for vertical grid lines).
+    BottomEdge,
+    /// On the left edge of the view, beside the anchor (numbers for horizontal grid lines).
+    LeftEdge,
+}
+
+/// The color of grid numbers.
+pub const GRID_TEXT: Color = [200.0 / 255.0; 3];
+
+impl Mesh {
+    fn new(shape: Shape) -> Mesh {
+        Mesh { shape, labels: Vec::new() }
+    }
+
+    pub fn vertex_count(&self) -> usize {
+        match &self.shape {
+            Shape::Lines(v) => v.len(),
+            Shape::Triangles(v) => v.len(),
+            Shape::Grid(v) => v.len(),
+        }
+    }
 }
 
 /// Where a plot is being drawn.
@@ -69,13 +119,28 @@ pub enum Region {
 
 /// The mesh for any plot in `region`, or `None` if there's nothing to draw there.
 ///
+/// In a 2D view a line mesh carries the plot's text as a label at its last point (the
+/// Python version labels plots only in 2D).
+///
 /// Adding a `PlotKind` without a builder here won't compile.
 pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    match plot.kind() {
+    let mut mesh = match plot.kind() {
         PlotKind::Curve => curve_mesh(plot, region),
         PlotKind::Surface => surface_mesh(plot, region),
         PlotKind::Contour { interval } => contour_mesh(plot, interval, region),
+    }?;
+    if let (Region::Plane { .. }, Shape::Lines(vertices)) = (region, &mesh.shape)
+        && let Some(last) = vertices.last()
+    {
+        let label = Label {
+            text: plot.text().to_string(),
+            anchor: last.position.map(f64::from),
+            color: plot.color(),
+            place: Place::AboveLeft,
+        };
+        mesh.labels.push(label);
     }
+    Some(mesh)
 }
 
 // ---- axes and grid --------------------------------------------------------------------
@@ -92,25 +157,13 @@ pub fn axes_mesh(length: f64) -> Mesh {
             vertices.push(line_vertex(position, color));
         }
     }
-    Mesh::Lines(vertices)
-}
-
-/// The values of the labelled (major) grid lines.
-#[derive(Debug, Clone, PartialEq)]
-pub struct GridLabels {
-    /// Major vertical lines, labelled along the bottom.
-    pub h: Vec<f64>,
-    /// Major horizontal lines, labelled along the left.
-    pub v: Vec<f64>,
+    Mesh::new(Shape::Lines(vertices))
 }
 
 /// A grid covering the visible ranges of a 2D view, with every `major_every`-th line major.
-pub fn grid_mesh(
-    plane: Plane,
-    h_range: Range,
-    v_range: Range,
-    major_every: i64,
-) -> (Vec<GridVertex>, GridLabels) {
+/// Major lines are labelled with their value: vertical ones on the bottom edge,
+/// horizontal ones on the left edge.
+pub fn grid_mesh(plane: Plane, h_range: Range, v_range: Range, major_every: i64) -> Mesh {
     let (h_axis, v_axis, _) = plane.axes();
     let shared = nice_spacing((h_range.1 - h_range.0).min(v_range.1 - v_range.0), 10);
 
@@ -150,8 +203,24 @@ pub fn grid_mesh(
     add_lines(&v_lines, h_axis, v_axis, h_range); // horizontal lines
     add_lines(&h_lines, v_axis, h_axis, v_range); // vertical lines
 
-    let majors = |lines: &[(f64, bool)]| lines.iter().filter(|(_, major)| *major).map(|(v, _)| *v).collect();
-    (vertices, GridLabels { h: majors(&h_lines), v: majors(&v_lines) })
+    let mut labels = Vec::new();
+    for (lines, axis, place) in [(&h_lines, h_axis, Place::BottomEdge), (&v_lines, v_axis, Place::LeftEdge)] {
+        for &(value, _) in lines.iter().filter(|(_, major)| *major) {
+            // on the bottom-left corner's edges, moved along `axis` to the line
+            let mut anchor = [0.0; 3];
+            anchor[h_axis.index()] = h_range.0;
+            anchor[v_axis.index()] = v_range.0;
+            anchor[axis.index()] = value;
+            labels.push(Label { text: grid_number(value), anchor, color: GRID_TEXT, place });
+        }
+    }
+    Mesh { shape: Shape::Grid(vertices), labels }
+}
+
+/// A grid value as a short label: 0.30000000000000004 → "0.3", -0 → "0".
+pub fn grid_number(value: f64) -> String {
+    let tidy: f64 = format!("{value:.10}").parse().expect("a formatted f64 parses");
+    format_g(tidy + 0.0, 6)
 }
 
 // ---- curves ---------------------------------------------------------------------------
@@ -260,7 +329,7 @@ fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
             }
         }
     }
-    (!vertices.is_empty()).then_some(Mesh::Triangles(vertices))
+    (!vertices.is_empty()).then(|| Mesh::new(Shape::Triangles(vertices)))
 }
 
 /// The unit normal of a triangle (zero for a degenerate one).
@@ -314,7 +383,7 @@ fn lines(vertices: &[Point], color: Color) -> Option<Mesh> {
         .flatten()
         .map(|p| line_vertex(*p, color))
         .collect();
-    (!kept.is_empty()).then_some(Mesh::Lines(kept))
+    (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))
 }
 
 /// Finite, and still finite as the f32 the GPU gets (1e300 isn't: it would become infinity).

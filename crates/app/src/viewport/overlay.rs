@@ -1,11 +1,10 @@
-//! Text drawn over the 2D view with egui's painter: grid numbers, axis names, plot labels,
-//! and the hover readout. The readout's content comes from `render::readout` (pure); this
-//! only places and draws it.
+//! Text drawn over the view with egui's painter: the labels meshes carry (grid numbers,
+//! plot names), axis names, and the hover readout. What the text says and where it's
+//! anchored comes from `render` (pure); this only places and draws it.
 
-use document::{Color, Plane, format_g};
+use document::{Color, Plane};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
-use mathcore::Point;
-use render::{GridLabels, Range, ReadoutLine};
+use render::{Frame, Label, Place, Range, ReadoutLine};
 
 const TEXT: Color32 = Color32::from_rgb(200, 200, 200);
 
@@ -32,40 +31,38 @@ pub fn color32([r, g, b]: Color) -> Color32 {
     Color32::from_rgb(byte(r), byte(g), byte(b))
 }
 
-/// A grid value as a short label: 0.30000000000000004 → "0.3", -0 → "0".
-fn number(value: f64) -> String {
-    let tidy: f64 = format!("{value:.10}").parse().expect("a formatted f64 parses");
-    format_g(tidy + 0.0, 6)
+/// The labels that came with this frame's meshes, each placed by its `Place`. A label
+/// whose anchor is out of view (or behind the camera) isn't drawn.
+pub fn labels<'a>(
+    painter: &egui::Painter,
+    rect: Rect,
+    frame: &Frame,
+    labels: impl Iterator<Item = &'a Label>,
+) {
+    for label in labels {
+        let Some((x, y)) = frame.world_to_screen(label.anchor) else { continue };
+        let at = rect.min + egui::vec2(x as f32, y as f32);
+        let color = color32(label.color);
+        match label.place {
+            Place::BottomEdge if rect.x_range().contains(at.x) => {
+                let pos = Pos2::new(at.x, rect.bottom() - 11.0);
+                painter.text(pos, Align2::CENTER_CENTER, &label.text, FontId::proportional(12.0), color);
+            }
+            Place::LeftEdge if rect.y_range().contains(at.y) => {
+                let pos = Pos2::new(rect.left() + 4.0, at.y);
+                painter.text(pos, Align2::LEFT_CENTER, &label.text, FontId::proportional(12.0), color);
+            }
+            Place::AboveLeft if rect.expand(0.5).contains(at) => {
+                let pos = at + egui::vec2(0.0, -14.0);
+                painter.text(pos, Align2::RIGHT_CENTER, &label.text, FontId::proportional(13.0), color);
+            }
+            Place::BottomEdge | Place::LeftEdge | Place::AboveLeft => {} // out of view
+        }
+    }
 }
 
-/// Grid numbers along the bottom and left, and the axis names.
-pub fn grid_labels(painter: &egui::Painter, map: PlaneToScreen, plane: Plane, labels: &GridLabels) {
-    let rect = map.rect;
-    let small = FontId::proportional(12.0);
-    for &h in &labels.h {
-        let at = map.point(h, map.v_range.0);
-        if rect.x_range().contains(at.x) {
-            painter.text(
-                Pos2::new(at.x, rect.bottom() - 11.0),
-                Align2::CENTER_CENTER,
-                number(h),
-                small.clone(),
-                TEXT,
-            );
-        }
-    }
-    for &v in &labels.v {
-        let at = map.point(map.h_range.0, v);
-        if rect.y_range().contains(at.y) {
-            painter.text(
-                Pos2::new(rect.left() + 4.0, at.y),
-                Align2::LEFT_CENTER,
-                number(v),
-                small.clone(),
-                TEXT,
-            );
-        }
-    }
+/// The plane's axis names: the horizontal one at the bottom right, the vertical at the top left.
+pub fn axis_names(painter: &egui::Painter, rect: Rect, plane: Plane) {
     let (h_axis, v_axis, _) = plane.axes();
     let bold = FontId::proportional(15.0);
     painter.text(
@@ -76,25 +73,6 @@ pub fn grid_labels(painter: &egui::Painter, map: PlaneToScreen, plane: Plane, la
         TEXT,
     );
     painter.text(rect.left_top() + egui::vec2(48.0, 14.0), Align2::CENTER_CENTER, v_axis.name(), bold, TEXT);
-}
-
-/// Each plot's text next to the end of its curve, if that end is in view.
-pub fn plot_labels(
-    painter: &egui::Painter,
-    map: PlaneToScreen,
-    plane: Plane,
-    labels: &[(String, Color, Point)],
-) {
-    let (h_axis, v_axis, _) = plane.axes();
-    for (text, color, anchor) in labels {
-        let (h, v) = (anchor[h_axis.index()], anchor[v_axis.index()]);
-        let inside =
-            (map.h_range.0..=map.h_range.1).contains(&h) && (map.v_range.0..=map.v_range.1).contains(&v);
-        if inside {
-            let at = map.point(h, v) + egui::vec2(0.0, -14.0);
-            painter.text(at, Align2::RIGHT_CENTER, text, FontId::proportional(13.0), color32(*color));
-        }
-    }
 }
 
 /// A dot on each curve at the cursor, and the readout lines in a box at the top right.
