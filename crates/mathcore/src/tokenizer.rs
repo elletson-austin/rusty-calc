@@ -34,6 +34,8 @@ pub enum Tok {
     RParen,
     Comma,
     Pipe,
+    /// `!`, the factorial: `5!`
+    Bang,
     Eof,
 }
 
@@ -53,6 +55,7 @@ impl fmt::Display for Tok {
             Tok::RParen => f.write_str(")"),
             Tok::Comma => f.write_str(","),
             Tok::Pipe => f.write_str("|"),
+            Tok::Bang => f.write_str("!"),
             Tok::Eof => f.write_str("end of input"),
         }
     }
@@ -76,6 +79,7 @@ fn single_char(ch: char) -> Option<Tok> {
         ')' => Tok::RParen,
         ',' => Tok::Comma,
         '|' => Tok::Pipe,
+        '!' => Tok::Bang,
         _ => return None,
     })
 }
@@ -203,7 +207,7 @@ fn longest_known_name(word: &[char], (variables, functions): NameSets) -> Option
 ///
 /// Pipes are tracked by parity: an odd-numbered pipe opens `|…|`, an even one closes it.
 fn insert_implicit_multiply(tokens: Vec<Token>) -> Vec<Token> {
-    let can_end = |t: &Tok| matches!(t, Tok::Number(_) | Tok::Variable(_) | Tok::RParen);
+    let can_end = |t: &Tok| matches!(t, Tok::Number(_) | Tok::Variable(_) | Tok::RParen | Tok::Bang);
     let can_begin = |t: &Tok| {
         matches!(t, Tok::Number(_) | Tok::Variable(_) | Tok::Function(_) | Tok::UserFunction(_) | Tok::LParen)
     };

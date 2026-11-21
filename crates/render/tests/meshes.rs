@@ -343,3 +343,15 @@ fn undefined_parts_are_left_out() {
     assert!(vertices.iter().all(|v| v.position[0] >= 0.0));
     assert_eq!(plot_mesh(&parametric("(sqrt(-1), t)"), Region::ThreeD), None);
 }
+
+#[test]
+fn gamma_breaks_at_its_poles() {
+    // poles at 0, −1, −2, …: between them Γ flips sign, and no segment may join the two
+    let vertices = lines(plot_mesh(&graph("y = gamma(x)"), plane(Plane::Xy, (-4.5, 4.5), (-10.0, 10.0))));
+    for s in vertices.chunks(2) {
+        let (a, b) = (s[0].position, s[1].position);
+        let crosses_a_pole = a[0] <= 0.0 && (a[0].floor() - b[0].floor()).abs() >= 1.0;
+        assert!(!crosses_a_pole, "a segment crosses a pole: {s:?}");
+    }
+    assert!(vertices.len() > 2 * (CURVE_SAMPLES - 30), "most of the curve is drawn: {}", vertices.len());
+}

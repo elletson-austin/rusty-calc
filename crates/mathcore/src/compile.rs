@@ -17,10 +17,15 @@ use crate::calculus::expand_calculus;
 use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Expr, Func, Func2, free_vars};
 use crate::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
+use crate::special;
 
 /// The most node evaluations one point may take. Each nested `integrate()` multiplies its
 /// integrand's cost by 64, so 4 nested integrals of anything reach this; 3 are fine.
 pub const MAX_COST: f64 = 50_000_000.0;
+
+/// What one `polygamma` counts as, in nodes: its worst case (order 50 at negative x) takes
+/// about as long as 300 ordinary nodes. Measured; see the cost test in tests/special.rs.
+const POLYGAMMA_COST: f64 = 300.0;
 
 /// A compiled expression: call `eval` with one value per input, in input order.
 #[derive(Debug, Clone, PartialEq)]
@@ -151,6 +156,7 @@ fn eval_node(node: &Node, slots: &mut [f64]) -> f64 {
             match func {
                 Func2::Min => a.min(b),
                 Func2::Max => a.max(b),
+                Func2::Polygamma => special::polygamma(a, b),
             }
         }
         Node::Integrate { f, slot, lo, hi } => {
@@ -185,6 +191,15 @@ fn apply(func: Func, u: f64) -> f64 {
         Func::Sec => 1.0 / u.cos(),
         Func::Csc => 1.0 / u.sin(),
         Func::Cot => u.cos() / u.sin(),
+        Func::Asec => (1.0 / u).acos(),
+        Func::Acsc => (1.0 / u).asin(),
+        Func::Acot => std::f64::consts::FRAC_PI_2 - u.atan(),
+        Func::Sech => 1.0 / u.cosh(),
+        Func::Csch => 1.0 / u.sinh(),
+        Func::Coth => 1.0 / u.tanh(),
+        Func::Asech => (1.0 / u).acosh(),
+        Func::Acsch => (1.0 / u).asinh(),
+        Func::Acoth => (1.0 / u).atanh(),
         Func::Exp => u.exp(),
         Func::Log | Func::Ln => u.ln(),
         Func::Sqrt => u.sqrt(),
@@ -195,6 +210,10 @@ fn apply(func: Func, u: f64) -> f64 {
         // f64::signum(0.0) is 1, but the sign of 0 is 0
         Func::Sign if u == 0.0 || u.is_nan() => u,
         Func::Sign => u.signum(),
+        Func::Gamma => special::gamma(u),
+        Func::Lgamma => special::lgamma(u),
+        Func::Digamma => special::digamma(u),
+        Func::Factorial => special::gamma(u + 1.0),
     }
 }
 
@@ -202,7 +221,9 @@ fn node_cost(node: &Node) -> f64 {
     match node {
         Node::Const(_) | Node::Slot(_) => 1.0,
         Node::Neg(a) | Node::Call(_, a) => 1.0 + node_cost(a),
-        Node::Bin(_, a, b) | Node::Call2(_, a, b) => 1.0 + node_cost(a) + node_cost(b),
+        // polygamma of a high order at negative x builds a polynomial (up to ~2 500 steps)
+        Node::Call2(Func2::Polygamma, a, b) => POLYGAMMA_COST + node_cost(a) + node_cost(b),
+        Node::Bin(_, a, b) | Node::Call2(Func2::Min | Func2::Max, a, b) => 1.0 + node_cost(a) + node_cost(b),
         Node::Integrate { f, lo, hi, .. } => {
             1.0 + node_cost(lo) + node_cost(hi) + NODE_COUNT as f64 * node_cost(f)
         }

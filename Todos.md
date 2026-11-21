@@ -1,0 +1,48 @@
+# Todos
+
+The live todo list (moved here from the Python version, which is frozen). One task per
+session. ROADMAP.md has the plan and the "done when" for each step; the Python version's
+DESIGN.md still explains the vision and principles.
+
+## Architecture (in order; details in ROADMAP.md)
+- [x] Port to Rust (P0–P6), with parity tests against the Python version
+- [x] Step 2: Save and open as command scripts (`.calc` files)
+- [x] Step 3: Frame plan and cameras as data (fixes 2D→3D zoom carry-over)
+- [x] Step 4: Definitions, sliders, parametric curves
+- [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
+
+## Multivariable calculus (this semester)
+- [x] Contour / level curves of a surface: `contour z = x^2 + y^2`
+- [x] Contours at a set interval (`every 5`), settable per contour in the plot list
+- [x] Parametric curves with `t`: `(cos(t), sin(t), t/4)`
+- [ ] Contours: label each level with its value; show when the 50-line cap kicks in
+- [ ] 3D camera frames what's plotted; set a plot's domain (`contour z = x^2+y^2` is mostly off-screen now)
+- [ ] Gradient vector field: arrows of ∇f on a grid
+- [ ] Tangent plane to a surface at a point
+- [ ] Axis labels (x, y, z) and tick numbers in the 3D view
+- [ ] Color surfaces by height (colormap) instead of a single color
+
+## Next semester
+- [ ] General ODE systems (dx/dt = …), with Lorenz as a preset; slope fields, phase portraits
+- [ ] Linear algebra: vectors, matrices as transformations of the grid (ROADMAP Step 9)
+- [ ] Sequences and series: partial sums, convergence (ROADMAP Step 7a)
+
+## Math core (ROADMAP Steps 6–8)
+- [x] gamma, lgamma, digamma, polygamma
+- [x] `x!`
+- [x] The trig family: asec acsc acot, sech csch coth, asech acsch acoth
+- [ ] erf/erfc, beta
+- [ ] Bessel J
+- [ ] `sum(f, n, a, b)` and `product`: partial sums, convergence
+- [ ] `taylor(f, x, a, n)`: Taylor polynomials beside the function
+- [ ] `solve`: roots and intersections
+- [ ] `piecewise(cond, a, b)` and comparisons
+- [ ] Complex numbers, opt-in: `i`, complex `show`, a complex-plane view with domain
+      coloring, modulus surfaces in 3D. Real plots unchanged. Complex constants with an
+      explicitly chosen complex slider (two sliders: real part and imaginary part).
+
+## Polish
+- [x] 2D hover readout: cursor coordinates, curve values (with a dot), f(x, y) of surfaces/contours
+- [x] Save/load a scene to a file
+- [x] Undo and redo
+- [ ] Hide/show toggle per plot

@@ -1,9 +1,10 @@
 # rusty-calc
 
 The Calcutorium, rewritten in Rust (eframe + wgpu). A personal math workbench that grows with
-a math degree. The Python version in `../the-calcutorium` is the reference: its DESIGN.md
-explains the vision and principles, and they all carry over. **ROADMAP.md is the port plan**:
-work through it in order and tick boxes as steps finish.
+a math degree. The Python version in `../the-calcutorium` was frozen on 2026-11-21: this is
+the only version that changes now. Its DESIGN.md still explains the vision and principles, and
+they all carry over. **ROADMAP.md is the plan**: work through it in order and tick boxes as
+steps finish. **Todos.md** is the feature list.
 
 ## Commands
 
@@ -77,7 +78,10 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
 - **No `unsafe`** (forbidden in the workspace lints).
 - **Tests first for math.** Any change to `mathcore` or `render` gets a
   test. New invariants get a property test in `crates/mathcore/tests/properties.rs`.
-- **Same behavior as the Python version** unless ROADMAP.md lists the difference.
+- **The parity tests guard the behavior ported from Python.** New features don't need to
+  match anything, but changing something the parity tests cover (a message, a derivative, a
+  mesh decision) needs a `KNOWN_DIFFERENCES` entry and a line in ROADMAP.md's "Deliberate
+  differences", like before the freeze.
 - Edit files with the Edit/Write tools, not PowerShell string replacement (it corrupts UTF-8
   like `×` and `→`).
 
@@ -94,7 +98,6 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
   `Display` (printing it back) and `run_command` (calling a pure action in `actions.rs`);
   reading it in `parse` is up to you, and `command()` in `tests/parse.rs` checks the two agree,
   so add the variant there. Add it to `HELP` and `RESERVED_NAMES` (a test checks they match).
-  If the Python version has it too, add its lines to `tests/parity/commands.txt` and regenerate `python_log.txt` with `tests/parity/replay.py`.
 - New state in the document (a setting, a kind of object): it isn't saved unless a command
   can set it and `script::to_script` writes that command. Add the command to `command()` in
   `crates/document/tests/script.rs`, so the round-trip property test covers it.

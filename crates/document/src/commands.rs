@@ -46,8 +46,11 @@ pub const HELP: &str = "Commands:
   help                     this message
 
 Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
-  sin cos tan asin acos atan sinh cosh tanh sec csc cot exp ln log sqrt cbrt abs
-  floor ceil sign min max
+  sin cos tan sec csc cot, asin acos atan asec acsc acot (acot(0) = pi/2),
+  sinh cosh tanh sech csch coth, asinh acosh atanh asech acsch acoth,
+  exp ln log sqrt cbrt abs
+  floor ceil sign min max gamma lgamma digamma, x! (= gamma(x + 1), for any x)
+  polygamma(n, x)          n-th derivative of digamma (polygamma(1, x) is trigamma)
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
   integrate(f, t, a, b)    ∫ from a to b of f dt  (b can be x: an antiderivative)";
 

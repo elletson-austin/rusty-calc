@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, Func, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
+use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 
 // ---- tiny constructors, to keep the derivative table readable ----------------
 
@@ -53,12 +53,33 @@ fn derivative_of(func: Func, u: &Expr) -> Expr {
         Func::Sec => mul(call(Func::Sec, u()), call(Func::Tan, u())),
         Func::Csc => neg(mul(call(Func::Csc, u()), call(Func::Cot, u()))),
         Func::Cot => neg(pow(call(Func::Csc, u()), two())),
+        // asec′ = 1/(|u|√(u²−1)), acsc′ = −1/(|u|√(u²−1)), acot′ = −1/(1+u²)
+        Func::Asec => div(one(), mul(call(Func::Abs, u()), call(Func::Sqrt, sub(pow(u(), two()), one())))),
+        Func::Acsc => {
+            neg(div(one(), mul(call(Func::Abs, u()), call(Func::Sqrt, sub(pow(u(), two()), one())))))
+        }
+        Func::Acot => neg(div(one(), add(one(), pow(u(), two())))),
+        Func::Sech => neg(mul(call(Func::Sech, u()), call(Func::Tanh, u()))),
+        Func::Csch => neg(mul(call(Func::Csch, u()), call(Func::Coth, u()))),
+        Func::Coth => neg(pow(call(Func::Csch, u()), two())),
+        // asech′ = −1/(u√(1−u²)), acsch′ = −1/(|u|√(1+u²)), acoth′ = 1/(1−u²)
+        Func::Asech => neg(div(one(), mul(u(), call(Func::Sqrt, sub(one(), pow(u(), two())))))),
+        Func::Acsch => {
+            neg(div(one(), mul(call(Func::Abs, u()), call(Func::Sqrt, add(one(), pow(u(), two()))))))
+        }
+        Func::Acoth => div(one(), sub(one(), pow(u(), two()))),
         Func::Exp => call(Func::Exp, u()),
         Func::Log | Func::Ln => div(one(), u()),
         Func::Sqrt => div(one(), mul(two(), call(Func::Sqrt, u()))),
         Func::Cbrt => div(one(), mul(num(3.0), pow(call(Func::Cbrt, u()), two()))),
         Func::Abs => call(Func::Sign, u()),
         Func::Sign | Func::Floor | Func::Ceil => num(0.0),
+        // Γ′ = Γ·ψ, (ln|Γ|)′ = ψ, ψ′ = ψ⁽¹⁾
+        Func::Gamma => mul(call(Func::Gamma, u()), call(Func::Digamma, u())),
+        Func::Lgamma => call(Func::Digamma, u()),
+        Func::Digamma => Expr::call2(Func2::Polygamma, one(), u()),
+        // u! = Γ(u + 1), so (u!)′ = u!·ψ(u + 1)
+        Func::Factorial => mul(call(Func::Factorial, u()), call(Func::Digamma, add(u(), one()))),
     }
 }
 
@@ -107,7 +128,12 @@ fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
         ),
         // chain rule
         Expr::Call(func, u) => mul(derivative_of(*func, u), d(u)?),
-        Expr::Call2(func, _, _) => {
+        // ψ⁽ⁿ⁾′ = ψ⁽ⁿ⁺¹⁾, chain rule on x; the order n must not depend on var
+        Expr::Call2(Func2::Polygamma, n, x) if !free_vars(n).contains(var) => {
+            let next = Expr::call2(Func2::Polygamma, add(Expr::clone(n), num(1.0)), Expr::clone(x));
+            mul(next, d(x)?)
+        }
+        Expr::Call2(func @ (Func2::Min | Func2::Max | Func2::Polygamma), _, _) => {
             return Err(MathError::new(format!(
                 "Can't differentiate {}() with respect to {var}",
                 func.name()

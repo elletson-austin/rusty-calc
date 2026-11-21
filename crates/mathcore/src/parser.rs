@@ -174,13 +174,33 @@ impl Parser<'_> {
     }
 
     fn power(&mut self) -> Result<Expr> {
-        let base = self.primary()?;
+        let base = self.postfix()?;
         if self.current().tok == Tok::Caret {
             self.advance();
             let exponent = self.unary()?; // allows 2^-x, and makes 2^3^2 right-associative
             return Ok(Expr::bin(BinOp::Pow, base, exponent));
         }
         Ok(base)
+    }
+
+    /// A primary with an optional `!` after it: `5!`, `(x + 1)!`. At most one: `x!!` is
+    /// usually the double factorial, which this isn't, so it's refused.
+    fn postfix(&mut self) -> Result<Expr> {
+        let operand = self.primary()?;
+        if self.current().tok != Tok::Bang {
+            return Ok(operand);
+        }
+        let bang = self.advance();
+        if self.current().tok == Tok::Bang {
+            let message =
+                "x!! (the double factorial) isn't supported; for a factorial of a factorial, write (x!)!";
+            return Err(MathError::at(message, self.current().pos));
+        }
+        // the factorial is a level above its operand: counted like any other
+        if self.depth + 1 > MAX_DEPTH {
+            return Err(MathError::at(format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)"), bang.pos));
+        }
+        Ok(Expr::call(Func::Factorial, operand))
     }
 
     fn primary(&mut self) -> Result<Expr> {

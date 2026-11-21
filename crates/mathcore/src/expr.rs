@@ -70,6 +70,9 @@ impl BinOp {
 
 const NEG_PRECEDENCE: u8 = 3; // -x^2 is -(x^2), but -x*y is (-x)*y
 
+/// A postfix `!` binds tighter than anything: 2^3! is 2^(3!), -3! is -(3!).
+const POSTFIX_PRECEDENCE: u8 = 5;
+
 /// Built-in functions of one argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Func {
@@ -88,6 +91,16 @@ pub enum Func {
     Sec,
     Csc,
     Cot,
+    Asec,
+    Acsc,
+    /// The (0, π) convention: continuous, acot(0) = π/2 (Stewart's calculus).
+    Acot,
+    Sech,
+    Csch,
+    Coth,
+    Asech,
+    Acsch,
+    Acoth,
     Exp,
     Log,
     Ln,
@@ -97,10 +110,15 @@ pub enum Func {
     Floor,
     Ceil,
     Sign,
+    Gamma,
+    Lgamma,
+    Digamma,
+    /// `x!` = Γ(x + 1). Printed as a postfix `!`; `factorial(x)` reads the same.
+    Factorial,
 }
 
 impl Func {
-    pub const ALL: [Func; 24] = [
+    pub const ALL: [Func; 37] = [
         Func::Sin,
         Func::Cos,
         Func::Tan,
@@ -116,6 +134,15 @@ impl Func {
         Func::Sec,
         Func::Csc,
         Func::Cot,
+        Func::Asec,
+        Func::Acsc,
+        Func::Acot,
+        Func::Sech,
+        Func::Csch,
+        Func::Coth,
+        Func::Asech,
+        Func::Acsch,
+        Func::Acoth,
         Func::Exp,
         Func::Log,
         Func::Ln,
@@ -125,6 +152,10 @@ impl Func {
         Func::Floor,
         Func::Ceil,
         Func::Sign,
+        Func::Gamma,
+        Func::Lgamma,
+        Func::Digamma,
+        Func::Factorial,
     ];
 
     pub fn name(self) -> &'static str {
@@ -144,6 +175,15 @@ impl Func {
             Func::Sec => "sec",
             Func::Csc => "csc",
             Func::Cot => "cot",
+            Func::Asec => "asec",
+            Func::Acsc => "acsc",
+            Func::Acot => "acot",
+            Func::Sech => "sech",
+            Func::Csch => "csch",
+            Func::Coth => "coth",
+            Func::Asech => "asech",
+            Func::Acsch => "acsch",
+            Func::Acoth => "acoth",
             Func::Exp => "exp",
             Func::Log => "log",
             Func::Ln => "ln",
@@ -153,6 +193,10 @@ impl Func {
             Func::Floor => "floor",
             Func::Ceil => "ceil",
             Func::Sign => "sign",
+            Func::Gamma => "gamma",
+            Func::Lgamma => "lgamma",
+            Func::Digamma => "digamma",
+            Func::Factorial => "factorial",
         }
     }
 
@@ -166,15 +210,19 @@ impl Func {
 pub enum Func2 {
     Min,
     Max,
+    /// `polygamma(n, x)`: the n-th derivative of digamma. n is a whole number (0 to
+    /// `MAX_POLYGAMMA_ORDER`), and can't depend on the variable `diff` is taking.
+    Polygamma,
 }
 
 impl Func2 {
-    pub const ALL: [Func2; 2] = [Func2::Min, Func2::Max];
+    pub const ALL: [Func2; 3] = [Func2::Min, Func2::Max, Func2::Polygamma];
 
     pub fn name(self) -> &'static str {
         match self {
             Func2::Min => "min",
             Func2::Max => "max",
+            Func2::Polygamma => "polygamma",
         }
     }
 
@@ -308,6 +356,12 @@ fn to_text(expr: &Expr, parent_prec: u8) -> String {
             let text =
                 if prec == 1 { format!("{left} {symbol} {right}") } else { format!("{left}{symbol}{right}") };
             wrap(text, prec < parent_prec)
+        }
+        // `x!`, with parentheses around anything but a single term; `(x!)!`, since `x!!`
+        // would read as a double factorial
+        Expr::Call(Func::Factorial, arg) => {
+            let nested = matches!(**arg, Expr::Call(Func::Factorial, _));
+            format!("{}!", wrap(to_text(arg, POSTFIX_PRECEDENCE), nested))
         }
         Expr::Call(func, arg) => format!("{}({})", func.name(), to_text(arg, 0)),
         Expr::Call2(func, a, b) => format!("{}({}, {})", func.name(), to_text(a, 0), to_text(b, 0)),
