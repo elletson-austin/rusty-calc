@@ -24,6 +24,14 @@ the UI reads the document every frame, so no change events are needed.
 | 2 ✅ | Save and open as `.calc` command scripts (Python roadmap Step 2) | — |
 | 3 ✅ | Frame plan and cameras as data (Python roadmap Step 3) | — |
 | 4 ✅ | Definitions, sliders, parametric curves (Python roadmap Step 4) | — |
+| 5 | ODE systems in mathcore; Lorenz becomes a preset (Python roadmap Step 5) | — |
+| 6 | Special functions: gamma, digamma, erf, `x!`, beta, Bessel | — (Rust only) |
+| 7 | Analysis tools: `sum`/`product`, `taylor`, `solve`, `piecewise` | — (Rust only) |
+| 8 | Complex numbers, opt-in: a complex evaluator and a complex-plane view | — (Rust only) |
+| 9 | Vectors and matrices as values (its own design write-up first) | — (Rust only) |
+
+Steps 6–9 are planned below. Step 6 is small and self-contained, so it can go before Step 5
+if a course needs it sooner. Step 8's design has open questions to settle before it starts.
 
 After P6, development continues with the Python roadmap's Steps 2–5 (save/open, cameras as
 data, definitions and sliders, ODE systems), written in Rust.
@@ -386,6 +394,120 @@ shadowing). How it's landing here:
 
 The file format stays 1: a file without definitions reads the same as before. An older
 build opening a file with definitions reports each definition line as an error.
+
+## Step 5: ODE systems (Python roadmap Step 5)
+
+Planned in the Python ROADMAP.md (Step 5): general ODE systems in mathcore, simulations as
+scene objects, Lorenz as a preset, slope fields and phase portraits.
+
+## Step 6: Special functions
+
+Each follows "New one-argument math function" in CLAUDE.md (a `Func` variant, then
+`derivative_of` and `apply`), or a `Func2` for two arguments. mathcore has no dependencies,
+so each is written here (Lanczos for gamma, a rational approximation for erf), with
+accuracy checked against known values.
+
+- [ ] **6a. `gamma`, `lgamma`, `digamma`.** Γ′ = Γ·ψ, so digamma comes with it. Lanczos
+      approximation, with the reflection formula for x < ½. Poles at 0, −1, −2, … are
+      asymptotes, which curves already break at. Property: Γ(x+1) = x·Γ(x). Known values:
+      Γ(n) = (n−1)!, Γ(½) = √π.
+- [ ] **6b. `x!`** as a postfix operator meaning `gamma(x + 1)` (parser and printer;
+      the printing round-trip property covers it).
+- [ ] **6c. `erf`, `erfc`** (erf′ = 2/√π·e^(−x²)). **`beta(a, b)`** as a `Func2`.
+- [ ] **6d. `besselj(n, x)`** (vibrating drums in the ODE course), if a course asks for it.
+- Each is a deliberate difference from the Python version (it doesn't have them), unless P6
+  has frozen it by then.
+
+## Step 7: Analysis tools
+
+- [ ] **7a. `sum(f, n, a, b)` and `product(f, n, a, b)`** for the Analysis course (partial
+      sums, convergence). `Expr` variants with a bound variable, like `Integrate`: whole-number
+      bounds, a fixed maximum term count (a cost like `integrate`'s), `diff` goes inside
+      the sum. Plotting `y = sum(x^n/n!, n, 0, 10)` beside `e^x` shows convergence.
+- [ ] **7b. `taylor(f, x, a, n)`**: the degree-n Taylor polynomial of f about a, worked
+      out with `diff` while parsing (like a definition, so the compiler never sees it). Plot
+      it beside f; a slider on n shows the approximation improving.
+- [ ] **7c. `solve`**: roots of f(x) = 0 in a range (sign changes, then bisection and
+      Newton), and intersections of two curves. A command that prints the roots; later,
+      dots on the plot.
+- [ ] **7d. `piecewise(cond, a, b)`** and comparisons (`x < 0`), for analysis
+      counterexamples (|x|-like corners, jump discontinuities). Curves already break at
+      jumps; `diff` works piece by piece.
+
+## Step 8: Complex numbers (opt-in)
+
+**Goal:** complex values when you ask for them (`show`, a complex-plane view), and no change
+at all to the real plots: same speed, same results.
+
+### The design (decided 2026-11-21)
+
+- **Two evaluators, one compiler.** The compiled tree (`Node`) stays as it is. `eval_node`
+  becomes generic over a small `Scalar` trait implemented by `f64` and a new
+  `mathcore::Complex { re, im }`. Rust compiles a separate copy for each type
+  (monomorphization), so the real copy is the same code it is today: no added cost unless
+  complex is used. This is the "second real use" CLAUDE.md asks for before a generic.
+- **`Complex` is mathcore's own type** (about 200 lines: arithmetic, exp, ln, powers,
+  trig, sqrt, abs, arg, conj, re, im), not a dependency. Principal branches for ln, sqrt
+  and powers; the branch cuts show as seams in the pictures, which is worth seeing.
+- **`i` is the imaginary unit.** A new `Expr` variant (it can't be an `f64` `Num`), so
+  every `match` on `Expr` points at its few new cases. The real compiler refuses it with
+  a message pointing at the complex view, so `y = i*x` fails cleanly instead of drawing NaN.
+- **Functions that only make sense for reals** (floor, ceil, sign, min, max) give NaN
+  (undefined) for a non-real argument, the way `sqrt(-1)` is NaN in real plots now.
+- **`show` prints complex results:** `show (1+i)^2` → `2i`, `show e^(i*pi)` → `-1`.
+- **The complex-plane view:** a new view mode, Re horizontal and Im vertical, with the
+  2D grid and navigation it already has. A complex plot (`complex z^2 + 1`, a new plot
+  kind) is drawn there by **domain coloring**: each pixel's hue is arg f(z) and its
+  brightness |f(z)|, so zeros, poles and branch cuts stand out. In 3D the same plot is
+  the **modulus surface** |f(z)|, colored by arg.
+- **Speed of the picture:** a grid of about 256×256 complex evaluations per view, sent to
+  the GPU as a texture (a new `Shape::Image`), kept under a cost limit like
+  `MAX_PLOT_COST`, and re-made only when the view changes (the frame plan's signatures
+  already do that). If panning feels slow, compiling the expression to a WGSL shader
+  is the fast path (DESIGN.md: "start CPU, revisit if slow").
+
+### Decisions (2026-11-21)
+
+- **`i` is always the imaginary unit**, like `e`. It can't be a variable name any more
+  (`integrate(i^2, i, 0, x)` is refused): a deliberate difference from the Python version.
+- **A complex plot is typed `complex <expression in z>`**, like `contour`. Inside it `z` is
+  the complex variable; everywhere else `z` stays the 3D axis.
+- **The generic evaluator is approved** (the `Scalar` trait above), as CLAUDE.md requires
+  for a generic.
+- **Definitions can be complex** (`c = 1 + 2i`), and a slider can be complex, **by explicit
+  choice only**: a constant's slider is real unless you make it complex
+  (`slider c complex …`, or a toggle on its row). A complex slider is **two sliders**, one
+  for the real part and one for the imaginary part, each with its own range, step and
+  number box, like the real slider (decided 2026-11-21, instead of a 2D pad). A complex
+  constant is refused in real plots, and making a constant complex while a real plot uses
+  it is refused with nothing changed, naming the plot ("Can't make c complex: y = c*x would
+  stop working"), the same rule as every definition change in Step 4.
+- Later: images of grid lines under f (conformal maps), roots and poles as dots,
+  contour integrals.
+
+### Sub-steps
+
+- [ ] **8a. `Complex`** with its functions, tested against identities (properties:
+      exp(ln z) = z, |zw| = |z||w|, Euler's formula, Cauchy–Riemann by finite differences).
+- [ ] **8b. Generic evaluation** (`Scalar`, `eval_complex`), with a timing check that real
+      plots are no slower, and every existing test unchanged.
+- [ ] **8c. `i` in the parser**, refused by the real compiler; `show` prints complex values.
+- [ ] **8d. The complex-plane view and complex plots**: domain coloring, readout
+      (z, f(z), |f|, arg), save/load and the round-trip property.
+- [ ] **8e. The modulus surface in 3D.**
+- [ ] **8f. Complex definitions and complex sliders.** A complex constant inlines as its
+      value (a complex literal, still one node). `slider c complex <re lo> <re hi> <im lo>
+      <im hi>` gives c two sliders, Re and Im (each a `Slider`, -10 to 10 by default and
+      widened to the value, like 4d); `slider c lo hi` makes it real again (refused while
+      c's value isn't real). Dragging either slider is one undo step (the Step 4d
+      gesture), and changes only its own part. Saved as a `slider … complex` line;
+      added to the round-trip property.
+
+## Step 9: Vectors and matrices
+
+For linear algebra (DESIGN.md: vectors, matrices as transformations of the grid,
+eigenvectors). Values that aren't numbers touch the parser, the compiler and plots, so this
+starts with its own design write-up, like Step 8.
 
 ## Deliberate differences from the Python version
 
