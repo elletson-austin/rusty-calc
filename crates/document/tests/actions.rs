@@ -13,12 +13,12 @@ fn errors<T>(out: &Outcome<T>) -> Vec<&str> {
 
 /// Add a plot that must succeed; the new document and the plot's id.
 fn plotted(doc: &Document, text: &str) -> (Document, ObjectId) {
-    let out = add_plot(doc, text);
+    let out = add_plot(doc, text, None);
     (out.doc, out.value.unwrap_or_else(|| panic!("couldn't plot {text}")))
 }
 
 fn contoured(doc: &Document, text: &str) -> (Document, ObjectId) {
-    let out = add_contour(doc, text, None);
+    let out = add_contour(doc, text, None, None);
     (out.doc, out.value.unwrap_or_else(|| panic!("couldn't contour {text}")))
 }
 
@@ -45,7 +45,7 @@ fn add_plot_picks_the_kind() {
 #[test]
 fn invalid_plot_reports_error_and_changes_nothing() {
     let doc = Document::default();
-    let out = add_plot(&doc, "y = (");
+    let out = add_plot(&doc, "y = (", None);
     assert_eq!(out.value, None);
     assert_eq!(out.doc, doc);
     assert!(errors(&out)[0].starts_with("Can't plot 'y = ('"));
@@ -54,7 +54,7 @@ fn invalid_plot_reports_error_and_changes_nothing() {
 #[test]
 fn duplicate_plot_is_ignored() {
     let (doc, _) = plotted(&Document::default(), "x^2");
-    let out = add_plot(&doc, "x^2");
+    let out = add_plot(&doc, "x^2", None);
     assert_eq!(out.doc, doc);
     assert_eq!(out.messages[0].text, "'x^2' is already plotted as a curve.");
 }
@@ -141,14 +141,14 @@ fn contour_interval_must_be_positive() {
 #[test]
 fn contour_again_changes_the_interval() {
     let (doc, _) = contoured(&Document::default(), "x*y");
-    let out = add_contour(&doc, "x*y", Some(2.0));
+    let out = add_contour(&doc, "x*y", Some(2.0), None);
     let intervals: Vec<_> = out.doc.plots().map(|(id, _)| interval(&out.doc, id)).collect();
     assert_eq!(intervals, [Some(2.0)]);
 }
 
 #[test]
 fn contour_needs_two_inputs() {
-    let out = add_contour(&Document::default(), "y = x^2", None);
+    let out = add_contour(&Document::default(), "y = x^2", None, None);
     assert_eq!(out.value, None);
     assert!(errors(&out)[0].contains("needs 2"));
     assert_eq!(out.doc.plots().count(), 0);
@@ -159,7 +159,7 @@ fn same_equation_as_surface_and_contour() {
     let (doc, _) = plotted(&Document::default(), "x*y");
     let (doc, _) = contoured(&doc, "x*y");
     assert_eq!(kinds(&doc), ["surface", "contour"]);
-    let out = add_contour(&doc, "x*y", None); // but not the same kind twice
+    let out = add_contour(&doc, "x*y", None, None); // but not the same kind twice
     assert_eq!(kinds(&out.doc), ["surface", "contour"]);
 }
 

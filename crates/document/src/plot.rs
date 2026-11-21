@@ -9,7 +9,31 @@ use mathcore::{Equation, MathError, Result};
 use crate::format::format_g;
 
 /// Red, green, blue, each 0..1.
+///
+/// Files store colors as `#rrggbb` (8 bits per channel), so the palette and every color
+/// typed with `color #rrggbb` are exact multiples of 1/255: they survive a save and open.
 pub type Color = [f32; 3];
+
+/// A color from 0–255 channels: `rgb(0x5c, 0x9e, 0xfa)`.
+pub const fn rgb(r: u8, g: u8, b: u8) -> Color {
+    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
+}
+
+/// `#rrggbb`, each channel rounded to the nearest of 0–255.
+pub fn color_to_hex(color: Color) -> String {
+    let [r, g, b] = color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// `#rrggbb` (either case) → a color; `None` for anything else.
+pub fn color_from_hex(text: &str) -> Option<Color> {
+    let hex = text.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some(rgb(channel(0)?, channel(2)?, channel(4)?))
+}
 
 /// Extent of each input in 3D (2D views use the visible range instead).
 pub const DEFAULT_DOMAIN: (f64, f64) = (-10.0, 10.0);
@@ -214,6 +238,20 @@ impl Default for LorenzAttractor {
 
 impl LorenzAttractor {
     pub const PARAMS: [&str; 7] = ["sigma", "rho", "beta", "dt", "steps", "num_points", "seed"];
+
+    /// Every parameter with its value, in `PARAMS` order.
+    pub fn params(&self) -> [(&'static str, f64); 7] {
+        let values = [
+            self.sigma,
+            self.rho,
+            self.beta,
+            self.dt,
+            self.steps.into(),
+            self.num_points.into(),
+            self.seed as f64, // seeds are kept below 2^53, so this is exact
+        ];
+        std::array::from_fn(|i| (LorenzAttractor::PARAMS[i], values[i]))
+    }
 
     /// A copy with one parameter changed. `None` if `name` isn't a parameter, or the
     /// value doesn't fit it (the whole-number parameters need a whole number ≥ 0).

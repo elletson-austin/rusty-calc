@@ -28,12 +28,14 @@ the screenshot tests when the change touches drawing or the UI.
 ```
 rusty-calc  (binary)  eframe app: panels, command bar, output log,    [done]
                       and the viewport (viewport/gpu.rs is the only GPU
-                      code). The only crate that may opt out of the
-                      determinism bans (it hasn't needed to yet).
+                      code). File menu, save/open prompts. files.rs is
+                      the only disk access: the one place that opts out
+                      of the determinism bans, function by function.
 render                meshes, hover readout, camera matrices. Pure; no  [done]
                       wgpu dependency (glam, bytemuck only).
 document              Document (one immutable value), pure actions,     [done]
-                      commands (text → action), Session (undo, log).
+                      commands (text → action), Session (undo, log),
+                      script (Document ↔ .calc text; pure).
 mathcore              Pure math: parse, diff, simplify, compile,        [done]
                       sample, contours. No dependencies.
 ```
@@ -46,8 +48,9 @@ mathcore              Pure math: parse, diff, simplify, compile,        [done]
 - **Nothing that can't be replicated.** The same inputs always give the same outputs: no clock,
   environment, files, stdin/stdout, threads, printing, or `HashMap`/`HashSet` (their order is
   random per run; use `BTreeMap`/`BTreeSet`). Randomness is passed in as a seed. `clippy.toml`
-  bans these workspace-wide at deny level. Only the app binary may opt out, with its own
-  `clippy.toml` saying why. Clippy can't see inside dependencies, so a new dependency in a
+  bans these workspace-wide at deny level. Only the app may opt out: `#[allow(...)]` on the
+  single function that needs it, with a comment saying why (file I/O lives in
+  `crates/app/src/files.rs`). Clippy can't see inside dependencies, so a new dependency in a
   core crate needs the same check by hand: ask before adding one.
 - **Everything that recurses or loops over user input is bounded.** Trees are at most
   `MAX_DEPTH` deep (every operation must fit a 1 MB stack, even in a debug build), loops over
@@ -85,3 +88,6 @@ mathcore              Pure math: parse, diff, simplify, compile,        [done]
 - New command: a handler in `crates/document/src/commands.rs` that calls a pure action in
   `actions.rs`; add it to `HELP`. If the Python version has it too, add its lines to
   `tests/parity/commands.txt` and regenerate `python_log.txt` with `tests/parity/replay.py`.
+- New state in the document (a setting, a kind of object): it isn't saved unless a command
+  can set it and `script::to_script` writes that command. Add the command to `command()` in
+  `crates/document/tests/script.rs`, so the round-trip property test covers it.

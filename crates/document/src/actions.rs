@@ -8,16 +8,17 @@ use mathcore::{Axis, Equation, Expr, compile, expand_calculus, free_vars, parse,
 
 use crate::document::{Document, ObjectId, SceneObject};
 use crate::format::format_g;
-use crate::plot::{Color, LorenzAttractor, Plot, PlotKind, Simulation};
+use crate::plot::{Color, LorenzAttractor, Plot, PlotKind, Simulation, rgb};
 use crate::view::ViewMode;
 
+/// The Python version's palette, rounded to 8 bits per channel so files store it exactly.
 pub const PALETTE: [Color; 6] = [
-    [0.36, 0.62, 0.98], // blue
-    [0.98, 0.45, 0.38], // red
-    [0.40, 0.85, 0.50], // green
-    [0.98, 0.78, 0.30], // yellow
-    [0.75, 0.50, 0.98], // purple
-    [0.30, 0.85, 0.85], // cyan
+    rgb(0x5c, 0x9e, 0xfa), // blue
+    rgb(0xfa, 0x73, 0x61), // red
+    rgb(0x66, 0xd9, 0x80), // green
+    rgb(0xfa, 0xc7, 0x4d), // yellow
+    rgb(0xbf, 0x80, 0xfa), // purple
+    rgb(0x4d, 0xd9, 0xd9), // cyan
 ];
 
 pub(crate) const RANGES_ONLY_IN_2D: &str = "Ranges only apply in 2D views. Switch with 'view xy' first.";
@@ -79,20 +80,27 @@ fn nothing<T>(doc: &Document, value: T) -> Outcome<T> {
 // ---- plots --------------------------------------------------------------------------
 
 /// Plot an equation the natural way: a curve (0–1 inputs) or a surface (2 inputs).
-pub fn add_plot(doc: &Document, text: &str) -> Outcome<Option<ObjectId>> {
-    add(doc, text, Plot::graph)
+/// `color: None` takes the next palette color.
+pub fn add_plot(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
+    add(doc, text, color, Plot::graph)
 }
 
 /// Plot the level curves of a 2-input equation, one every `interval` (`None` = automatic).
+/// `color: None` takes the next palette color.
 ///
-/// If that equation already has a contour, just change its interval.
-pub fn add_contour(doc: &Document, text: &str, interval: Option<f64>) -> Outcome<Option<ObjectId>> {
+/// If that equation already has a contour, just change its interval (not its color).
+pub fn add_contour(
+    doc: &Document,
+    text: &str,
+    interval: Option<f64>,
+    color: Option<Color>,
+) -> Outcome<Option<ObjectId>> {
     let existing =
         doc.plots().find(|(_, p)| matches!(p.kind(), PlotKind::Contour { .. }) && p.text() == text.trim());
     if let Some((id, _)) = existing {
         return set_contour_interval(doc, id, interval);
     }
-    add(doc, text, |eq, color| Plot::new(eq, color, PlotKind::Contour { interval }))
+    add(doc, text, color, |eq, color| Plot::new(eq, color, PlotKind::Contour { interval }))
 }
 
 pub fn set_contour_interval(
@@ -122,9 +130,11 @@ pub fn set_contour_interval(
 fn add(
     doc: &Document,
     text: &str,
+    color: Option<Color>,
     make: impl FnOnce(Equation, Color) -> mathcore::Result<Plot>,
 ) -> Outcome<Option<ObjectId>> {
-    let plot = match parse_equation(text).and_then(|eq| make(eq, next_color(doc))) {
+    let color = color.unwrap_or_else(|| next_color(doc));
+    let plot = match parse_equation(text).and_then(|eq| make(eq, color)) {
         Ok(plot) => plot,
         Err(e) => return fail(doc, format!("Can't plot '{}': {e}", text.trim())),
     };
@@ -197,6 +207,11 @@ pub fn clear(doc: &Document) -> Outcome {
     done(doc.cleared(), (), "Scene cleared.")
 }
 
+/// Start over: no objects and the default view (`clear` keeps the view).
+pub fn new_document(doc: &Document) -> Outcome {
+    done(doc.blank(), (), "New scene.")
+}
+
 /// The first palette color no plot uses yet; once all are used, cycle through them.
 fn next_color(doc: &Document) -> Color {
     let used: Vec<Color> = doc.plots().map(|(_, p)| p.color()).collect();
@@ -264,6 +279,9 @@ pub fn update_simulation(doc: &Document, sim: Simulation, params: &[(&str, f64)]
         unknown.sort();
         unknown.dedup();
         return fail(doc, format!("Unknown parameter(s): {}", unknown.join(", ")));
+    }
+    if let Some((name, _)) = params.iter().find(|(_, value)| !value.is_finite()) {
+        return fail(doc, format!("{name} must be a finite number."));
     }
     let mut updated = *lorenz;
     for (name, value) in params {

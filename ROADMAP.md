@@ -21,6 +21,7 @@ the UI reads the document every frame, so no change events are needed.
 | P4 ✅ | wgpu viewport: grid, curves, surfaces, contours, 3D + 2D cameras, labels | `renderer.py`, `viewport.py`, `overlay.py`, shaders |
 | P5 ✅ | Screenshot tests at 1x and 1.5x scaling | `test_ui.py` |
 | P6 | Parity check against Python ✅, then retire the Python version (your call) | — |
+| 2 ✅ | Save and open as `.calc` command scripts (Python roadmap Step 2) | — |
 
 After P6, development continues with the Python roadmap's Steps 2–5 (save/open, cameras as
 data, definitions and sliders, ODE systems), written in Rust.
@@ -171,6 +172,80 @@ Then the Python roadmap continues here: Step 0 (guardrails) is already covered b
 rustfmt, property tests and the compiler's exhaustive matches; next is Step 2, save and open
 as `.calc` command scripts.
 
+## Step 2: Save and open as command scripts ✅
+
+The Python roadmap's Step 2, written in Rust (started before the coursework week was over:
+it doesn't depend on it, and makes that week easier). A `.calc` file is the commands that
+rebuild the document; opening one runs them through `commands::run`, the same code as the
+command bar. Format and decisions as in the Python roadmap; how it landed here:
+
+- [x] **2a. Command parsing.** `commands::run` was already pure (`(&Document, line) →
+      Outcome`), so no `DocCommand` type yet (planned for Step 4, see below). The commands
+      that do I/O are recognized
+      by `commands::file_command(line) → Option<Result<FileCommand, usage>>` and run by
+      the app. `undo`, `redo`, `new`, `open` and `save` inside a file are errors
+      ("'save' only works in the command bar.").
+- [x] **2b. `color #rrggbb`** (on `plot`, `contour` and bare equations; `every` before
+      `color`) and **`set lorenz <param> <value> …`** (`update_simulation`; it now also
+      refuses non-finite values). The palette is the Python one rounded to 8-bit channels
+      (`rgb(0x5c, 0x9e, 0xfa)`), so every color a file can hold is exact.
+- [x] **2c. `document::script`**: `to_script(&Document) → String` and
+      `load_script(&Document, text) → Outcome<bool>`, both pure. Loading starts from
+      `doc.blank()` (no objects, default view, same id counter, so ids stay unique across
+      opens), keeps going after a bad line (`line N: …`, at most 20 listed), keeps only error
+      messages, refuses a newer format or more than 10 000 lines without changing anything.
+      Numbers are written as the shortest text that reads back exactly (`{x}` or `{x:e}`).
+      Ranges kept while in 3D are written as `view xy`, the ranges, then `view 3d`.
+      Tests (`document/tests/script.rs`): the example file both ways, round trips for every
+      kind, color, interval, simulation parameter and view, line-numbered errors, the format
+      check, and a **property test**: random typed command sequences → save → open → same
+      document (`Document::same_content`, which ignores ids). Shown to fail on a planted
+      precision bug and a planted view-order bug.
+- [x] **2d. The app** (`crates/app/src/files.rs` is the only code that touches the disk;
+      it opts out of the I/O bans function by function): `save [path]`, `open <path>`,
+      `new`; a File menu with New (Ctrl+N), Open… (Ctrl+O), Save (Ctrl+S), Save As…
+      (Ctrl+Shift+S) using the native dialog (`rfd`), filter `Calcutorium scenes (*.calc)`.
+      A path without an extension gets `.calc`; quotes around a typed path are dropped.
+      Saves go to `<file>.saving` first, then replace the file in one step. Files over 1 MB
+      are refused. The window title is `name.calc — The Calcutorium`, with `*` while
+      `to_script(doc)` differs from what was last saved. New, Open and closing the window
+      with unsaved changes ask Save / Don't Save / Cancel (an egui modal, so it's tested).
+      Opening is one undo step. `rusty-calc file.calc` opens a file at startup.
+      UI tests: `crates/app/tests/files.rs`; the File menu and the prompt are in the `tour`
+      screenshots.
+- [x] **Review fixes** (found going over the decisions):
+  - **Undo restores the file.** `Session` tracks *scenes*: every undo step since a file was
+    opened (or `new`) belongs to one scene, and each scene has its file and its script as
+    last saved. Open and New start a scene (`start_scene`); Save names the current scene's
+    file (`mark_saved`); undo and redo carry the scene with the document. Before, opening
+    `hw3`, then Ctrl+Z, then Ctrl+S wrote the previous scene into `hw3.calc`. Unsaved
+    changes and the current file now live in `Session` (tested without a UI), not the app.
+  - **Opening warns about lines a save drops**: comments (not the header), `show`/`help`,
+    and lines with errors, once, with their line numbers. Keeping them through a save
+    (a notebook rather than a snapshot) is a possible later design.
+  - **Relative paths are relative to the current file's folder**, or Documents
+    (`dirs::document_dir`, which follows a OneDrive-redirected folder) when there's no
+    file. A path on the command line is relative to where the app started, as shells
+    expect. The dialogs open in the same folder.
+- [x] **2e. Docs**: README "Saving", HELP lists `color`, `set`, `save`, `open`, `new`.
+
+Not saved (as in the Python plan): the camera, plot domains (nothing sets them yet: when
+something does, it needs a command and a `to_script` line, and the round-trip property test
+must cover it), command history, running simulation state.
+
+**Rule from here on:** anything new in the document must be reachable by a command and
+written by `to_script`, or it isn't saved. The property test's command list
+(`document/tests/script.rs`, `command()`) gets every new command.
+
+Next in the Python roadmap: Step 3, the frame plan and cameras as data.
+
+**Planned for Step 4 (decided 2026-11-19): a `Command` type.** Split `commands::run` into
+`parse(line) → Result<Command, usage>` and running a `Command`, and make `to_script` build
+`Command` values and print them, with the printer beside the parser. Then a property test can
+check `parse(print(cmd)) == cmd` for every command, instead of relying on the document round
+trip alone. Deferred to Step 4 because that's when commands get richer (definitions,
+sliders), so the second representation pays for itself.
+
 ## Deliberate differences from the Python version
 
 - **Malformed `diff`/`integrate`/argument counts are parse errors** (`sin(x, 2)` fails at
@@ -228,6 +303,8 @@ as `.calc` command scripts.
 - **Coming back to 3D restores the 3D view you left** (angle, zoom, center, projection).
   The Python version built a new 3D camera that kept the 2D zoom, so after `range x -5 5`
   the 3D view started far too close; its roadmap's Step 3 lists that as a bug.
+- **Palette colors are rounded to 8 bits per channel** (blue is `#5c9efa`, which is
+  0.3608 rather than 0.36 red): invisible, and it makes saved colors exact.
 - **Tab over the view toggles the projection without moving keyboard focus**, and clicking
   or dragging the view takes focus away from text boxes, so WASD keeps working. (The first
   Rust version let egui's Tab focus-switching put focus in a text box, which stopped WASD.)

@@ -1,27 +1,32 @@
 //! Typed commands → actions. This file only translates text; the work happens in actions.rs.
 //!
 //! `undo` and `redo` aren't here: they change the history, not the document, so
-//! `Session::run_command` handles them.
+//! `Session::run_command` handles them. `new`, `open` and `save` read and write files, so
+//! the app runs them; this file only recognizes them (`file_command`).
 
 use mathcore::Axis;
 
 use crate::actions::{self, Outcome, RANGES_ONLY_IN_2D};
 use crate::document::Document;
-use crate::plot::{PlotKind, Simulation};
+use crate::plot::{Color, PlotKind, Simulation, color_from_hex};
 use crate::view::ViewMode;
 
 pub const HELP: &str = "Commands:
   plot <equation>          plot a curve or surface: plot z = sin(x)*cos(y)
   <equation>               anything that isn't a command is plotted: y = x^2
+  plot <eq> color #ff8800  ... in a color of your choice (contour too)
   contour <equation>       level curves f(x, y) = c: contour z = x^2 + y^2
   contour <eq> every 5     one level curve every 5 (every auto: let it choose)
   remove <equation>        remove a plot (or: remove contour <eq>, remove lorenz)
   clear                    remove everything
   show <expression>        work out calculus: show diff(x^2*y, x)
   add lorenz               start the Lorenz attractor
+  set lorenz rho 20        change its parameters (sigma rho beta dt steps num_points seed)
   view 3d | xy | xz | yz   switch views
   range <axis> <min> <max> fix an axis range in 2D (range auto to undo)
   undo, redo               undo or redo the last change
+  save [file], open <file> save to a .calc file (of these commands), or open one
+  new                      start over with an empty scene
   help                     this message
 
 Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
@@ -41,17 +46,51 @@ pub fn run(doc: &Document, line: &str) -> Outcome {
     match name.to_lowercase().as_str() {
         "help" => info(doc, HELP),
         "plot" if rest.is_empty() => error(doc, "Usage: plot <equation>"),
-        "plot" => actions::add_plot(doc, rest).discard_value(),
+        "plot" => plot(doc, rest),
         "contour" => contour(doc, rest),
         "remove" => remove(doc, rest),
         "clear" => actions::clear(doc),
         "show" if rest.is_empty() => error(doc, "Usage: show <expression>"),
         "show" => actions::show(doc, rest).discard_value(),
         "add" => add(doc, rest),
+        "set" => set(doc, rest),
         "view" => view(doc, rest),
         "range" => range(doc, rest),
-        _ => actions::add_plot(doc, line).discard_value(), // not a command: treat it as an equation
+        // reached from a file, or from a session without an app around it
+        name @ ("undo" | "redo" | "new" | "open" | "save") => {
+            error(doc, &format!("'{name}' only works in the command bar."))
+        }
+        _ => plot(doc, line), // not a command: treat it as an equation
     }
+}
+
+/// A command that reads or writes files. The app runs these; scripts can't.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileCommand {
+    /// `new`: start over with an empty document.
+    New,
+    /// `open <path>`
+    Open(String),
+    /// `save` (to the current file) or `save <path>`
+    Save(Option<String>),
+}
+
+/// `Some` if `line` is `new`, `open …` or `save …`: the command, or its usage message.
+/// Paths keep their case, and quotes around them are dropped (`open "my file.calc"`).
+pub fn file_command(line: &str) -> Option<Result<FileCommand, &'static str>> {
+    let line = line.trim();
+    let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let rest = rest.trim();
+    let path = rest.strip_prefix('"').and_then(|p| p.strip_suffix('"')).unwrap_or(rest).to_string();
+    Some(match (name.to_lowercase().as_str(), rest.is_empty()) {
+        ("new", true) => Ok(FileCommand::New),
+        ("new", false) => Err("Usage: new"),
+        ("open", true) => Err("Usage: open <path>"),
+        ("open", false) => Ok(FileCommand::Open(path)),
+        ("save", true) => Ok(FileCommand::Save(None)),
+        ("save", false) => Ok(FileCommand::Save(Some(path))),
+        _ => return None,
+    })
 }
 
 fn info(doc: &Document, text: &str) -> Outcome {
@@ -70,8 +109,31 @@ fn message(doc: &Document, level: actions::Level, text: &str) -> Outcome {
     }
 }
 
-/// `contour <equation> [every <interval|auto>]`
+/// `[plot] <equation> [color #rrggbb]`
+fn plot(doc: &Document, rest: &str) -> Outcome {
+    match split_color(rest) {
+        Ok((equation, color)) => actions::add_plot(doc, equation, color).discard_value(),
+        Err(message) => error(doc, &message),
+    }
+}
+
+/// Split a trailing `color #rrggbb` off a command: (the rest, the color if there was one).
+fn split_color(rest: &str) -> Result<(&str, Option<Color>), String> {
+    let Some((before, hex)) = rest.rsplit_once(" color ") else {
+        return Ok((rest, None));
+    };
+    match color_from_hex(hex.trim()) {
+        Some(color) => Ok((before, Some(color))),
+        None => Err(format!("'{}' isn't a color. Use #rrggbb, like color #5c9efa.", hex.trim())),
+    }
+}
+
+/// `contour <equation> [every <interval|auto>] [color #rrggbb]`
 fn contour(doc: &Document, rest: &str) -> Outcome {
+    let (rest, color) = match split_color(rest) {
+        Ok(split) => split,
+        Err(message) => return error(doc, &message),
+    };
     let (equation, interval_text) = rest.rsplit_once(" every ").unwrap_or((rest, "auto"));
     if equation.trim().is_empty() {
         return error(doc, "Usage: contour <equation> [every <number>]");
@@ -88,7 +150,31 @@ fn contour(doc: &Document, rest: &str) -> Outcome {
             }
         }
     };
-    actions::add_contour(doc, equation, interval).discard_value()
+    actions::add_contour(doc, equation, interval, color).discard_value()
+}
+
+/// `set lorenz <param> <value> [<param> <value> …]`
+fn set(doc: &Document, rest: &str) -> Outcome {
+    let usage = || error(doc, "Usage: set lorenz <param> <value> [<param> <value> …]");
+    let rest = rest.to_lowercase();
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let Some((name, pairs)) = words.split_first() else {
+        return usage();
+    };
+    let Some(sim) = Simulation::from_name(name) else {
+        return usage();
+    };
+    if pairs.is_empty() || !pairs.len().is_multiple_of(2) {
+        return usage();
+    }
+    let mut params = Vec::new();
+    for pair in pairs.chunks(2) {
+        match pair[1].parse::<f64>() {
+            Ok(value) => params.push((pair[0], value)),
+            Err(_) => return error(doc, &format!("'{}' isn't a number.", pair[1])),
+        }
+    }
+    actions::update_simulation(doc, sim, &params)
 }
 
 /// `remove [curve|surface|contour] <equation>` or `remove lorenz`

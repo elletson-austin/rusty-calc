@@ -13,6 +13,7 @@ use common::type_command;
 use document::Color;
 use eframe::egui;
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use rusty_calc::CalcApp;
 use rusty_calc::app::Tab;
 use rusty_calc::viewport::Camera;
@@ -28,8 +29,8 @@ static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn gpu_turn() -> std::sync::MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
-const BLUE: Color = [0.36, 0.62, 0.98]; // the first two palette colors
-const RED: Color = [0.98, 0.45, 0.38];
+const BLUE: Color = document::actions::PALETTE[0]; // the first two palette colors
+const RED: Color = document::actions::PALETTE[1];
 
 fn gpu_harness(scale: f32) -> Harness<'static, CalcApp> {
     let harness = Harness::builder()
@@ -277,6 +278,12 @@ fn tour() {
             harness.state_mut().tab = tab;
             shot(&mut harness, name, scale);
         }
+        harness.get_by_label("File").click();
+        shot(&mut harness, "tour_file_menu", scale);
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+        harness.state_mut().pending = Some(rusty_calc::app::Pending::New);
+        shot(&mut harness, "tour_unsaved_prompt", scale);
     }
 }
 

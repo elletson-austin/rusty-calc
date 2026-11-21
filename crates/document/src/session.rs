@@ -1,4 +1,5 @@
-//! The session: the current document, undo history, and the message log.
+//! The session: the current document, undo history, the message log, and which file each
+//! document belongs to.
 //!
 //! This is the one place that changes over time ("the imperative shell"). It runs a pure
 //! action on the current document, keeps the result, and records the messages:
@@ -8,24 +9,66 @@
 //!                            ├─ history.push(old doc); doc = outcome.doc
 //!                            └─ log.extend(outcome.messages)
 //! ```
+//!
+//! **Scenes and files.** A scene is what one file holds as you edit it: every undo step
+//! since you opened the file (or typed `new`, or started the app) belongs to the same
+//! scene. Opening a file or `new` starts a new scene; saving names the current scene's
+//! file. Each undo step remembers its scene, so undoing past an Open takes you back to
+//! the previous scene *and its file*: Ctrl+S can never write one scene into another's file.
+//! The session only records file paths; the app does the reading and writing.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use crate::actions::{Level, Message, Outcome};
 use crate::commands;
 use crate::document::Document;
+use crate::script::to_script;
 
 /// Undo steps kept; the oldest are dropped first.
 pub const MAX_HISTORY: usize = 200;
 /// Messages kept in the log; the oldest are dropped first.
 pub const MAX_LOG: usize = 1000;
 
-#[derive(Debug, Clone, Default)]
+/// Names a scene (see the module docs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct SceneId(u64);
+
+/// A scene's file, and its script as last saved or opened.
+#[derive(Debug, Clone)]
+struct Saved {
+    file: Option<PathBuf>,
+    script: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct Session {
     doc: Document,
-    /// Older documents, most recent last.
-    history: Vec<Document>,
-    /// Undone documents, most recently undone last.
-    future: Vec<Document>,
+    scene: SceneId,
+    /// Older documents with their scenes, most recent last.
+    history: Vec<(Document, SceneId)>,
+    /// Undone documents with their scenes, most recently undone last.
+    future: Vec<(Document, SceneId)>,
+    /// Every scene still reachable by undo or redo.
+    saved: BTreeMap<SceneId, Saved>,
+    next_scene: u64,
     log: Vec<Message>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        let doc = Document::default();
+        let saved = BTreeMap::from([(SceneId(0), Saved { file: None, script: to_script(&doc) })]);
+        Session {
+            doc,
+            scene: SceneId(0),
+            history: Vec::new(),
+            future: Vec::new(),
+            saved,
+            next_scene: 1,
+            log: Vec::new(),
+        }
+    }
 }
 
 impl Session {
@@ -48,7 +91,7 @@ impl Session {
     /// ```
     /// # use document::{Session, actions};
     /// let mut session = Session::new();
-    /// let id = session.apply(|doc| actions::add_plot(doc, "y = x^2"));
+    /// let id = session.apply(|doc| actions::add_plot(doc, "y = x^2", None));
     /// assert!(id.is_some());
     /// ```
     ///
@@ -56,16 +99,74 @@ impl Session {
     /// create an undo step.
     pub fn apply<T>(&mut self, action: impl FnOnce(&Document) -> Outcome<T>) -> T {
         let Outcome { doc, messages, value } = action(&self.doc);
+        self.commit(doc, self.scene);
+        self.log.extend(messages);
+        self.trim_log();
+        value
+    }
+
+    /// Like `apply`, but the result starts a new scene, belonging to `file`: for opening a
+    /// file (`Some(path)`) and `new` (`None`). One undo step goes back to the old scene.
+    pub fn start_scene<T>(
+        &mut self,
+        file: Option<PathBuf>,
+        action: impl FnOnce(&Document) -> Outcome<T>,
+    ) -> T {
+        let Outcome { doc, messages, value } = action(&self.doc);
+        let scene = SceneId(self.next_scene);
+        self.next_scene += 1;
+        self.saved.insert(scene, Saved { file, script: to_script(&doc) });
+        self.commit(doc, scene);
+        self.log.extend(messages);
+        self.trim_log();
+        value
+    }
+
+    /// Make `doc` (in `scene`) current. If the document changed, the old one becomes an
+    /// undo step; if only the scene changed (opening a file identical to what's on screen),
+    /// there's nothing to undo.
+    fn commit(&mut self, doc: Document, scene: SceneId) {
         if doc != self.doc {
-            self.history.push(std::mem::replace(&mut self.doc, doc));
+            let old_doc = std::mem::replace(&mut self.doc, doc);
+            self.history.push((old_doc, self.scene));
             if self.history.len() > MAX_HISTORY {
                 self.history.remove(0);
             }
             self.future.clear();
         }
-        self.log.extend(messages);
-        self.trim_log();
-        value
+        self.scene = scene;
+        self.forget_unreachable_scenes();
+    }
+
+    /// The file the current scene was opened from or last saved to.
+    pub fn file(&self) -> Option<&Path> {
+        self.current_saved().file.as_deref()
+    }
+
+    /// Whether saving would change the current scene's file: the document's script differs
+    /// from the one last saved or opened. (A new scene with nothing in it has none.)
+    pub fn has_unsaved_changes(&self) -> bool {
+        to_script(&self.doc) != self.current_saved().script
+    }
+
+    /// The document was just saved to `file`: it becomes the current scene's file (for
+    /// all of the scene's undo steps), and there are no unsaved changes.
+    pub fn mark_saved(&mut self, file: PathBuf) {
+        let script = to_script(&self.doc);
+        self.saved.insert(self.scene, Saved { file: Some(file), script });
+    }
+
+    fn current_saved(&self) -> &Saved {
+        self.saved.get(&self.scene).expect("the current scene is always in `saved`")
+    }
+
+    /// Drop the files of scenes no undo or redo step can reach any more (keeps `saved`
+    /// as bounded as the history).
+    fn forget_unreachable_scenes(&mut self) {
+        let reachable: BTreeSet<SceneId> = std::iter::once(self.scene)
+            .chain(self.history.iter().chain(&self.future).map(|(_, scene)| *scene))
+            .collect();
+        self.saved.retain(|scene, _| reachable.contains(scene));
     }
 
     /// Run one typed line: `undo`, `redo`, or any command from `commands::run`.
@@ -87,14 +188,22 @@ impl Session {
 
     pub fn undo(&mut self) {
         match self.history.pop() {
-            Some(previous) => self.future.push(std::mem::replace(&mut self.doc, previous)),
+            Some((doc, scene)) => {
+                let current =
+                    (std::mem::replace(&mut self.doc, doc), std::mem::replace(&mut self.scene, scene));
+                self.future.push(current);
+            }
             None => self.info("Nothing to undo."),
         }
     }
 
     pub fn redo(&mut self) {
         match self.future.pop() {
-            Some(next) => self.history.push(std::mem::replace(&mut self.doc, next)),
+            Some((doc, scene)) => {
+                let current =
+                    (std::mem::replace(&mut self.doc, doc), std::mem::replace(&mut self.scene, scene));
+                self.history.push(current);
+            }
             None => self.info("Nothing to redo."),
         }
     }
@@ -103,6 +212,13 @@ impl Session {
     /// echo typed commands and to say hello).
     pub fn info(&mut self, text: &str) {
         self.log.push(Message { level: Level::Info, text: text.to_string() });
+        self.trim_log();
+    }
+
+    /// Add an error message to the log without changing the document (the app uses this
+    /// when a file can't be read or written).
+    pub fn error(&mut self, text: &str) {
+        self.log.push(Message { level: Level::Error, text: text.to_string() });
         self.trim_log();
     }
 

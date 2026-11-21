@@ -1,8 +1,10 @@
 //! Everything the user has made, and every way to change it. No UI, no GPU.
 //!
 //! ```text
-//! Session      the current Document + undo history + message log   (the only mutable part)
+//! Session      the current Document + undo history + message log, and which file each
+//!              undo step belongs to                                 (the only mutable part)
 //!   commands   typed text → an action
+//!   script     Document ↔ the commands that build it (.calc files; the app does the I/O)
 //!   actions    pure functions: (&Document, args) → Outcome { doc, messages, value }
 //! Document     plots, simulations and the view, as one immutable value
 //!   Plot       an Equation + color + kind (curve, surface, contour)
@@ -14,15 +16,18 @@ pub mod commands;
 mod document;
 mod format;
 mod plot;
+pub mod script;
 mod session;
 mod view;
 
 pub use actions::{Level, Message, Outcome};
+pub use commands::FileCommand;
 pub use document::{Document, Entry, ObjectId, SceneObject};
 pub use format::format_g;
 pub use plot::{
     CONTOUR_SAMPLES, CURVE_SAMPLES, Color, DEFAULT_DOMAIN, LorenzAttractor, MAX_PLOT_COST, Plot, PlotKind,
-    SURFACE_SAMPLES, Simulation,
+    SURFACE_SAMPLES, Simulation, color_from_hex, color_to_hex, rgb,
 };
+pub use script::{load_script, to_script};
 pub use session::{MAX_HISTORY, MAX_LOG, Session};
 pub use view::{Plane, ViewMode, ViewState};

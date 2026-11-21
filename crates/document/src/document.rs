@@ -103,6 +103,19 @@ impl Document {
         self.with_entries(Vec::new())
     }
 
+    /// No objects and the default view, like a new document, but with this document's id
+    /// counter: ids stay unique across `new` and `open` in one session.
+    pub fn blank(&self) -> Document {
+        Document { next_id: self.next_id, ..Document::default() }
+    }
+
+    /// The same objects in the same order and the same view, whatever their ids: what a
+    /// file records.
+    pub fn same_content(&self, other: &Document) -> bool {
+        self.view == other.view
+            && self.entries.iter().map(|e| &e.object).eq(other.entries.iter().map(|e| &e.object))
+    }
+
     pub fn with_view(&self, view: ViewState) -> Document {
         Document { view, entries: self.entries.clone(), next_id: self.next_id }
     }

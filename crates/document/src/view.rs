@@ -87,6 +87,11 @@ impl ViewState {
         self.ranges.get(&axis).copied()
     }
 
+    /// Every manual range, ordered by axis (x, y, z).
+    pub fn ranges(&self) -> impl Iterator<Item = (Axis, (f64, f64))> {
+        self.ranges.iter().map(|(axis, range)| (*axis, *range))
+    }
+
     pub fn has_ranges(&self) -> bool {
         !self.ranges.is_empty()
     }

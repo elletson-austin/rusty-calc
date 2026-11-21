@@ -7,11 +7,13 @@ publish.workspace = true
 
 [dependencies]
 bytemuck = { version = "1.25.2", features = ["derive"] }
+dirs = "7.0.0"
 document = { path = "../document" }
 eframe = "0.37"
 glam = "0.34"
 mathcore = { path = "../mathcore" }
 render = { path = "../render" }
+rfd = "0.18.0"
 
 [lints]
 workspace = true

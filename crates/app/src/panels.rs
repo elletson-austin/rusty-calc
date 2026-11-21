@@ -67,8 +67,8 @@ impl PlotsPanel {
         let text = self.input.trim().to_string();
         if add && !text.is_empty() {
             let added = match self.kind {
-                AddKind::Graph => session.apply(|doc| actions::add_plot(doc, &text)),
-                AddKind::Contour => session.apply(|doc| actions::add_contour(doc, &text, None)),
+                AddKind::Graph => session.apply(|doc| actions::add_plot(doc, &text, None)),
+                AddKind::Contour => session.apply(|doc| actions::add_contour(doc, &text, None, None)),
             };
             if added.is_some() {
                 self.input.clear();

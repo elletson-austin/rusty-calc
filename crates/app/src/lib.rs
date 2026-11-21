@@ -1,7 +1,8 @@
 //! The app: an eframe window around a `document::Session`.
 //!
 //! ```text
-//! app          the window layout, keyboard shortcuts          (CalcApp)
+//! app          the window layout, keyboard shortcuts, File menu (CalcApp)
+//! files        reading and writing .calc files, file dialogs (the only disk access)
 //! command_bar  the input under the view, with ↑/↓ history
 //! panels       Plots / Simulations / View tabs in the sidebar
 //! plot_list    one editable row per plot
@@ -11,6 +12,7 @@
 
 pub mod app;
 pub mod command_bar;
+pub mod files;
 mod layout;
 pub mod output_log;
 pub mod panels;
