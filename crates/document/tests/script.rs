@@ -292,9 +292,13 @@ fn equation() -> impl Strategy<Value = String> {
             "y = {a}",
             "z = integrate(t*{a}, t, 0, x)",
         ]),
-        -5i32..5,
+        prop_oneof![
+            (-5i32..5).prop_map(|a| a.to_string()),
+            // defined names (see `command`): the plot fails while they aren't defined
+            prop::sample::select(vec!["k".to_string(), "m(2)".to_string(), "rho".to_string()]),
+        ],
     )
-        .prop_map(|(template, a)| template.replace("{a}", &a.to_string()))
+        .prop_map(|(template, a)| template.replace("{a}", &a))
 }
 
 fn command() -> impl Strategy<Value = String> {
@@ -320,6 +324,11 @@ fn command() -> impl Strategy<Value = String> {
         (prop::sample::select(vec!["x", "y", "z"]), number(), number())
             .prop_map(|(axis, lo, hi)| format!("range {axis} {lo} {hi}")),
         Just("range auto".to_string()),
+        // definitions, which plots above use
+        number().prop_map(|k| format!("k = {k}")),
+        (number(), prop::sample::select(vec!["k", "1"])).prop_map(|(c, k)| format!("m(s) = s*{k} + {c}")),
+        number().prop_map(|r| format!("rho = {r} + k")),
+        prop::sample::select(vec!["k", "m", "rho"]).prop_map(|name| format!("remove {name}")),
     ]
 }
 

@@ -38,7 +38,8 @@ render                meshes + labels, hover readout, cameras (one per  [done]
 document              Document (one immutable value), pure actions,     [done]
                       commands (text → action), Session (undo, log),
                       script (Document ↔ .calc text; pure).
-mathcore              Pure math: parse, diff, simplify, compile,        [done]
+mathcore              Pure math: parse, definitions (inlined while      [done]
+                      parsing), diff, simplify, compile,
                       sample, contours. No dependencies.
 ```
 

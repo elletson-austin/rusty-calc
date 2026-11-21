@@ -10,9 +10,10 @@
 use std::fmt;
 
 use crate::compile::{Compiled, compile};
+use crate::definitions::Definitions;
 use crate::error::{MathError, Result};
 use crate::expr::{Expr, free_vars};
-use crate::parser::parse;
+use crate::parser::parse_with;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Axis {
@@ -73,7 +74,14 @@ impl Equation {
     }
 }
 
+/// Parses a plot equation with only the built-in names.
 pub fn parse_equation(text: &str) -> Result<Equation> {
+    parse_equation_with(text, &Definitions::default())
+}
+
+/// Parses a plot equation, inlining `defs` (see `parse_with`). `text` stays what was typed;
+/// `expr` is written out, with only axes left.
+pub fn parse_equation_with(text: &str, defs: &Definitions) -> Result<Equation> {
     let text = text.trim();
     if text.matches('=').count() > 1 {
         return Err(MathError::new("An equation can have at most one '='"));
@@ -82,7 +90,7 @@ pub fn parse_equation(text: &str) -> Result<Equation> {
         Some((lhs, rhs)) => (Some(lhs.trim()).filter(|s| !s.is_empty()), rhs),
         None => (None, text),
     };
-    let expr = parse(rhs)?;
+    let expr = parse_with(rhs, defs)?;
 
     let vars = free_vars(&expr);
     let bad: Vec<&str> = vars.iter().map(String::as_str).filter(|v| Axis::from_name(v).is_none()).collect();

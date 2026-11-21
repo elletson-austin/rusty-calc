@@ -4,9 +4,12 @@
 //! messages to show, and a value (such as the new plot's id). Nothing is changed in
 //! place; `Session` decides what to do with the outcome.
 
-use mathcore::{Axis, Equation, Expr, compile, expand_calculus, free_vars, parse, parse_equation, simplify};
+use mathcore::{
+    Axis, Definition, Equation, Expr, compile, expand_calculus, free_vars, parse_definition,
+    parse_equation_with, parse_with, simplify,
+};
 
-use crate::document::{Document, ObjectId, SceneObject};
+use crate::document::{Document, ObjectId, Rejected, SceneObject};
 use crate::format::format_g;
 use crate::plot::{Color, LorenzAttractor, Plot, PlotKind, Simulation, rgb};
 use crate::view::ViewMode;
@@ -134,7 +137,7 @@ fn add(
     make: impl FnOnce(Equation, Color) -> mathcore::Result<Plot>,
 ) -> Outcome<Option<ObjectId>> {
     let color = color.unwrap_or_else(|| next_color(doc));
-    let plot = match parse_equation(text).and_then(|eq| make(eq, color)) {
+    let plot = match parse_equation_with(text, doc.resolved()).and_then(|eq| make(eq, color)) {
         Ok(plot) => plot,
         Err(e) => return fail(doc, format!("Can't plot '{}': {e}", text.trim())),
     };
@@ -154,13 +157,7 @@ pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<Obj
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
     };
-    let new_plot = parse_equation(text).and_then(|eq| match plot.kind() {
-        PlotKind::Curve | PlotKind::Surface => {
-            Plot::graph(eq, plot.color()).map(|p| p.with_domain(plot.domain()))
-        }
-        PlotKind::Contour { .. } => plot.with_equation(eq),
-    });
-    match new_plot {
+    match plot.with_text(text, doc.resolved()) {
         Err(e) => fail(doc, format!("Can't plot '{}': {e}", text.trim())),
         Ok(new_plot) => {
             let message = format!("Changed {} → {}", plot.text(), new_plot.text());
@@ -218,6 +215,110 @@ fn next_color(doc: &Document) -> Color {
     PALETTE.into_iter().find(|c| !used.contains(c)).unwrap_or(PALETTE[used.len() % PALETTE.len()])
 }
 
+// ---- definitions --------------------------------------------------------------------
+
+/// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
+/// must mean one thing. (A test checks every command in `HELP` is here.)
+pub const RESERVED_NAMES: [&str; 25] = [
+    "help", "plot", "contour", "remove", "clear", "show", "add", "set", "view", "range", "undo", "redo",
+    "save", "open", "new", "slider", "every", "color", "auto", "step", "lorenz", "curve", "surface", "for",
+    "from",
+];
+
+/// Define a constant (`a = 2`) or a function (`f(x) = x^2 + a`). Defining a name that
+/// exists changes it. Every plot that uses it changes too; if any would stop working,
+/// nothing changes. The value is the definition's id.
+pub fn define(doc: &Document, text: &str) -> Outcome<Option<ObjectId>> {
+    let definition = match checked_definition(text) {
+        Ok(definition) => definition,
+        Err(message) => return fail(doc, message),
+    };
+    if let Some((id, _)) = doc.definition_named(definition.name()) {
+        return change_definition(doc, id, definition);
+    }
+    match doc.add_definition(definition.clone()) {
+        Ok((new_doc, id)) => done(new_doc, Some(id), format!("Defined {definition}")),
+        Err(rejected) => fail(doc, refusal(&format!("define {}", definition.name()), rejected)),
+    }
+}
+
+/// Change the definition `id` to `text` (which may rename it).
+pub fn edit_definition(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<ObjectId>> {
+    if doc.definition(id).is_none() {
+        return fail(doc, "That definition no longer exists.");
+    }
+    match checked_definition(text) {
+        Ok(definition) => change_definition(doc, id, definition),
+        Err(message) => fail(doc, message),
+    }
+}
+
+fn change_definition(doc: &Document, id: ObjectId, definition: Definition) -> Outcome<Option<ObjectId>> {
+    let Some(old) = doc.definition(id) else {
+        return fail(doc, "That definition no longer exists.");
+    };
+    if *old == definition {
+        return nothing(doc, Some(id));
+    }
+    if let Some((other, _)) = doc.definition_named(definition.name())
+        && other != id
+    {
+        return fail(doc, format!("{} is already defined.", definition.name()));
+    }
+    match doc.replace_definition(id, definition.clone()) {
+        Ok(Some(new_doc)) => done(new_doc, Some(id), format!("Changed {old} → {definition}")),
+        Ok(None) => fail(doc, "That definition no longer exists."),
+        Err(rejected) => fail(doc, refusal(&format!("change {}", old.name()), rejected)),
+    }
+}
+
+/// Remove the definition `id`, unless something uses it.
+pub fn remove_definition(doc: &Document, id: ObjectId) -> Outcome {
+    let Some(definition) = doc.definition(id) else {
+        return fail(doc, "That definition no longer exists.");
+    };
+    let name = definition.name();
+    match doc.remove_definition(id) {
+        Ok(Some(new_doc)) => done(new_doc, (), format!("Removed {definition}")),
+        Ok(None) => fail(doc, "That definition no longer exists."),
+        Err(Rejected::Plots(broken)) => {
+            let users: Vec<String> = broken.into_iter().map(|(label, _)| label).collect();
+            fail(doc, format!("Can't remove {name}: used by {}", users.join(", ")))
+        }
+        Err(Rejected::Definitions(e)) => {
+            let all: Vec<Definition> = doc.definitions().iter().map(|e| e.definition.clone()).collect();
+            let users: Vec<&str> =
+                all.iter().filter(|d| d.references(&all).contains(name)).map(Definition::name).collect();
+            if users.is_empty() {
+                fail(doc, format!("Can't remove {name}: {e}"))
+            } else {
+                fail(doc, format!("Can't remove {name}: used by {}", users.join(", ")))
+            }
+        }
+    }
+}
+
+/// `text` as a definition, with a name commands don't use; or the error message.
+fn checked_definition(text: &str) -> Result<Definition, String> {
+    let definition = parse_definition(text).map_err(|e| format!("Can't define '{}': {e}", text.trim()))?;
+    if RESERVED_NAMES.contains(&definition.name()) {
+        return Err(format!("'{}' is a command word, so it can't be defined.", definition.name()));
+    }
+    Ok(definition)
+}
+
+/// "Can't define b: In b: …" or "Can't change a: y = a*x would stop working (…)".
+fn refusal(what: &str, rejected: Rejected) -> String {
+    match rejected {
+        Rejected::Definitions(e) => format!("Can't {what}: {e}"),
+        Rejected::Plots(broken) => {
+            let labels: Vec<&str> = broken.iter().map(|(label, _)| label.as_str()).collect();
+            let why = broken.first().map(|(_, e)| e.to_string()).unwrap_or_default();
+            format!("Can't {what}: {} would stop working ({why})", labels.join(", "))
+        }
+    }
+}
+
 // ---- math ---------------------------------------------------------------------------
 
 /// Work out the calculus in an expression. The value is the result text.
@@ -225,7 +326,7 @@ fn next_color(doc: &Document) -> Color {
 /// `show diff(x^2*y, x)` → `2*x*y`
 /// `show integrate(t^2, t, 0, 3)` → `9`  (no variables left, so it's evaluated)
 pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
-    let worked_out = parse(text).and_then(|e| expand_calculus(&e)).map(|e| simplify(&e));
+    let worked_out = parse_with(text, doc.resolved()).and_then(|e| expand_calculus(&e)).map(|e| simplify(&e));
     let result = worked_out.and_then(|expr| {
         if free_vars(&expr).is_empty() && !matches!(expr, Expr::Num(_)) {
             Ok(format_g(compile(&expr, &[])?.eval(&[]), 10))

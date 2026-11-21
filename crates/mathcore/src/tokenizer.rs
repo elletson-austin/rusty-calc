@@ -1,5 +1,6 @@
 //! Text → tokens.  `"2xsin(y)"` → `2 * x * sin ( y )`
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::error::{MathError, Result};
@@ -18,8 +19,12 @@ pub fn function_names() -> impl Iterator<Item = &'static str> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
     Number(f64),
-    Variable(char),
+    /// A variable: one letter, or a defined name (a constant, or a function's parameter).
+    Variable(String),
+    /// A built-in function.
     Function(&'static str),
+    /// A function the user defined.
+    UserFunction(String),
     Plus,
     Minus,
     Star,
@@ -38,6 +43,7 @@ impl fmt::Display for Tok {
             Tok::Number(value) => f.write_str(&format_number(*value)),
             Tok::Variable(name) => write!(f, "{name}"),
             Tok::Function(name) => f.write_str(name),
+            Tok::UserFunction(name) => f.write_str(name),
             Tok::Plus => f.write_str("+"),
             Tok::Minus => f.write_str("-"),
             Tok::Star => f.write_str("*"),
@@ -74,7 +80,21 @@ fn single_char(ch: char) -> Option<Tok> {
     })
 }
 
+/// Tokens of `text`, with only the built-in names known.
 pub fn tokenize(text: &str) -> Result<Vec<Token>> {
+    tokenize_with(text, &BTreeSet::new(), &BTreeSet::new())
+}
+
+/// Tokens of `text`. A run of letters is split into names by longest match, built-in and
+/// defined alike: with `rho` defined, `rho` is one name and `rhox` is `rho*x`.
+///
+/// `variables` are names read as variables (defined constants, a function's parameters);
+/// `functions` are defined functions.
+pub fn tokenize_with(
+    text: &str,
+    variables: &BTreeSet<String>,
+    functions: &BTreeSet<String>,
+) -> Result<Vec<Token>> {
     let chars: Vec<char> = text.chars().collect();
     let mut tokens = Vec::new();
     let mut i = 0;
@@ -86,7 +106,7 @@ pub fn tokenize(text: &str) -> Result<Vec<Token>> {
         } else if ch.is_ascii_digit() || (ch == '.' && next.is_some_and(|c| c.is_ascii_digit())) {
             i = read_number(&chars, i, &mut tokens)?;
         } else if ch.is_alphabetic() {
-            i = read_word(&chars, i, &mut tokens);
+            i = read_word(&chars, i, (variables, functions), &mut tokens);
         } else if ch == '*' && next == Some('*') {
             tokens.push(Token { tok: Tok::Caret, pos: i });
             i += 2;
@@ -100,6 +120,9 @@ pub fn tokenize(text: &str) -> Result<Vec<Token>> {
     tokens.push(Token { tok: Tok::Eof, pos: chars.len() });
     Ok(insert_implicit_multiply(tokens))
 }
+
+/// Defined variable names and defined function names.
+type NameSets<'a> = (&'a BTreeSet<String>, &'a BTreeSet<String>);
 
 /// Numbers: `3`, `3.14`, `.5`, `3e2`, `3.14e-2`. Returns the index after the number.
 fn read_number(chars: &[char], start: usize, tokens: &mut Vec<Token>) -> Result<usize> {
@@ -137,7 +160,7 @@ fn read_number(chars: &[char], start: usize, tokens: &mut Vec<Token>) -> Result<
 /// A run of letters is split into known names and single-letter variables.
 ///
 /// `"xsin"` → x, sin      `"pix"` → pi, x      `"xy"` → x, y
-fn read_word(chars: &[char], start: usize, tokens: &mut Vec<Token>) -> usize {
+fn read_word(chars: &[char], start: usize, names: NameSets, tokens: &mut Vec<Token>) -> usize {
     let mut end = start;
     while chars.get(end).is_some_and(|c| c.is_alphabetic()) {
         end += 1;
@@ -145,13 +168,13 @@ fn read_word(chars: &[char], start: usize, tokens: &mut Vec<Token>) -> usize {
 
     let mut i = start;
     while i < end {
-        match longest_known_name(&chars[i..end]) {
-            Some((name, tok)) => {
+        match longest_known_name(&chars[i..end], names) {
+            Some((length, tok)) => {
                 tokens.push(Token { tok, pos: i });
-                i += name.chars().count();
+                i += length;
             }
             None => {
-                tokens.push(Token { tok: Tok::Variable(chars[i]), pos: i });
+                tokens.push(Token { tok: Tok::Variable(chars[i].to_string()), pos: i });
                 i += 1;
             }
         }
@@ -159,18 +182,21 @@ fn read_word(chars: &[char], start: usize, tokens: &mut Vec<Token>) -> usize {
     end
 }
 
-/// The longest function or constant name that `word` starts with, and its token.
-/// Longest wins, so "asinh" beats "asin" and "exp" beats "e".
-fn longest_known_name(word: &[char]) -> Option<(&'static str, Tok)> {
-    let functions = function_names().map(|name| (name, Tok::Function(name)));
-    let constants = CONSTANTS.into_iter().map(|(name, value)| (name, Tok::Number(value)));
-    functions
-        .chain(constants)
-        .filter(|(name, _)| {
-            let name: Vec<char> = name.chars().collect();
-            word.starts_with(&name)
-        })
-        .max_by_key(|(name, _)| name.len())
+/// The longest known name that `word` starts with: its length in characters, and its
+/// token. Longest wins, so "asinh" beats "asin" and "exp" beats "e".
+fn longest_known_name(word: &[char], (variables, functions): NameSets) -> Option<(usize, Tok)> {
+    let starts = |name: &str| {
+        let name: Vec<char> = name.chars().collect();
+        word.starts_with(&name).then_some(name.len())
+    };
+    let builtins = function_names().filter_map(|name| Some((starts(name)?, Tok::Function(name))));
+    let builtin_constants =
+        CONSTANTS.into_iter().filter_map(|(name, value)| Some((starts(name)?, Tok::Number(value))));
+    let defined = variables.iter().filter_map(|name| Some((starts(name)?, Tok::Variable(name.clone()))));
+    let user_functions =
+        functions.iter().filter_map(|name| Some((starts(name)?, Tok::UserFunction(name.clone()))));
+    // Defined names never equal a built-in one, so the longest is unique.
+    builtins.chain(builtin_constants).chain(defined).chain(user_functions).max_by_key(|(length, _)| *length)
 }
 
 /// Insert `*` wherever one expression ends and the next begins: `2x`, `x(…)`, `)(`, `|x||y|`.
@@ -178,7 +204,9 @@ fn longest_known_name(word: &[char]) -> Option<(&'static str, Tok)> {
 /// Pipes are tracked by parity: an odd-numbered pipe opens `|…|`, an even one closes it.
 fn insert_implicit_multiply(tokens: Vec<Token>) -> Vec<Token> {
     let can_end = |t: &Tok| matches!(t, Tok::Number(_) | Tok::Variable(_) | Tok::RParen);
-    let can_begin = |t: &Tok| matches!(t, Tok::Number(_) | Tok::Variable(_) | Tok::Function(_) | Tok::LParen);
+    let can_begin = |t: &Tok| {
+        matches!(t, Tok::Number(_) | Tok::Variable(_) | Tok::Function(_) | Tok::UserFunction(_) | Tok::LParen)
+    };
 
     let mut result: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut pipes_seen = 0;

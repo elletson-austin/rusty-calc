@@ -9,9 +9,12 @@
 //! ^          right-associative: 2^3^2 = 2^(3^2)
 //! ```
 
+use std::collections::BTreeSet;
+
+use crate::definitions::Definitions;
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, depth};
-use crate::tokenizer::{Tok, Token, tokenize};
+use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, size};
+use crate::tokenizer::{Tok, Token, tokenize_with};
 
 const TOO_DEEP: &str = "Expression is nested too deeply";
 
@@ -19,14 +22,29 @@ const TOO_DEEP: &str = "Expression is nested too deeply";
 /// megabyte from freezing the app while it's tokenized.
 pub const MAX_LENGTH: usize = 10_000;
 
+/// Parses `text` with only the built-in names.
 pub fn parse(text: &str) -> Result<Expr> {
+    parse_in(text, &Definitions::default(), &BTreeSet::new())
+}
+
+/// Parses `text`, inlining `defs`: a constant becomes its value, a call to a defined function
+/// becomes its body with the arguments put in.
+pub fn parse_with(text: &str, defs: &Definitions) -> Result<Expr> {
+    parse_in(text, defs, &BTreeSet::new())
+}
+
+/// Like `parse_with`, with `params` also read as (possibly multi-letter) variable names.
+pub(crate) fn parse_in(text: &str, defs: &Definitions, params: &BTreeSet<String>) -> Result<Expr> {
     if text.trim().is_empty() {
         return Err(MathError::at("Empty expression", 0));
     }
     if text.len() > MAX_LENGTH && text.chars().count() > MAX_LENGTH {
         return Err(MathError::new(format!("Expression is too long (more than {MAX_LENGTH} characters)")));
     }
-    let mut parser = Parser { tokens: tokenize(text)?, pos: 0, depth: 0 };
+    let mut variables = defs.constant_names().clone();
+    variables.extend(params.iter().cloned());
+    let tokens = tokenize_with(text, &variables, defs.function_names())?;
+    let mut parser = Parser { tokens, pos: 0, depth: 0, defs, inlined: 0 };
     let expr = parser.binary(0)?;
     let current = parser.current();
     if current.tok != Tok::Eof {
@@ -39,10 +57,14 @@ pub fn parse(text: &str) -> Result<Expr> {
     Ok(expr)
 }
 
-struct Parser {
+struct Parser<'a> {
     tokens: Vec<Token>,
     pos: usize,
     depth: usize,
+    defs: &'a Definitions,
+    /// Nodes added by writing out calls to defined functions, so far. Bounded by `MAX_SIZE`:
+    /// each call is checked on its own, and this stops many calls adding up.
+    inlined: usize,
 }
 
 fn binary_op(tok: &Tok) -> Option<BinOp> {
@@ -62,7 +84,7 @@ fn describe(tok: &Tok) -> String {
     }
 }
 
-impl Parser {
+impl Parser<'_> {
     fn current(&self) -> &Token {
         // the tokenizer always ends with Eof, and nothing advances past it
         &self.tokens[self.pos]
@@ -86,6 +108,17 @@ impl Parser {
         }
         self.advance();
         Ok(())
+    }
+
+    /// `a, b, c)`: comma-separated arguments and the closing parenthesis.
+    fn arguments(&mut self) -> Result<Vec<Expr>> {
+        let mut args = vec![self.binary(0)?];
+        while self.current().tok == Tok::Comma {
+            self.advance();
+            args.push(self.binary(0)?);
+        }
+        self.eat(Tok::RParen)?;
+        Ok(args)
     }
 
     fn binary(&mut self, min_prec: u8) -> Result<Expr> {
@@ -154,16 +187,26 @@ impl Parser {
         let token = self.advance();
         match token.tok {
             Tok::Number(value) => Ok(Expr::Num(value)),
-            Tok::Variable(name) => Ok(Expr::Var(name.to_string())),
+            Tok::Variable(name) => Ok(match self.defs.value(&name) {
+                Some(value) => Expr::Num(value),
+                None => Expr::Var(name),
+            }),
             Tok::Function(name) => {
                 self.eat(Tok::LParen)?;
-                let mut args = vec![self.binary(0)?];
-                while self.current().tok == Tok::Comma {
-                    self.advance();
-                    args.push(self.binary(0)?);
-                }
-                self.eat(Tok::RParen)?;
+                let args = self.arguments()?;
                 build_call(name, args, token.pos)
+            }
+            Tok::UserFunction(name) => {
+                self.eat(Tok::LParen)?;
+                let args = self.arguments()?;
+                let result = self.defs.call(&name, args, token.pos)?;
+                self.inlined = self.inlined.saturating_add(size(&result));
+                if self.inlined > MAX_SIZE {
+                    let message =
+                        format!("Too much to write out: the calls add up to more than {MAX_SIZE} nodes");
+                    return Err(MathError::at(message, token.pos));
+                }
+                Ok(result)
             }
             Tok::LParen => {
                 let inner = self.binary(0)?;

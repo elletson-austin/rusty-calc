@@ -3,6 +3,10 @@
 //! Every method takes `&self` and returns a new `Document`, so an old document is never
 //! changed. That's what makes undo simple: keep the old ones.
 
+use std::collections::BTreeMap;
+
+use mathcore::{Definition, Definitions, MathError};
+
 use crate::plot::{LorenzAttractor, Plot};
 use crate::view::ViewState;
 
@@ -24,17 +28,43 @@ pub struct Entry {
     pub object: SceneObject,
 }
 
+/// A definition and its id (ids are shared with objects, so they never collide).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DefinitionEntry {
+    pub id: ObjectId,
+    pub definition: Definition,
+}
+
+/// Why a change to the definitions was refused (nothing changed).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Rejected {
+    /// The definitions themselves don't work out (a cycle, a bad body, ...).
+    Definitions(MathError),
+    /// These plots would stop working: each one's label, and why.
+    Plots(Vec<(String, MathError)>),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
     /// In display order.
     entries: Vec<Entry>,
+    /// In the order they were typed.
+    definitions: Vec<DefinitionEntry>,
+    /// `definitions`, worked out. Always in step with them: only `with_definitions` sets either.
+    resolved: Definitions,
     view: ViewState,
     next_id: u64,
 }
 
 impl Default for Document {
     fn default() -> Self {
-        Document { entries: Vec::new(), view: ViewState::default(), next_id: 1 }
+        Document {
+            entries: Vec::new(),
+            definitions: Vec::new(),
+            resolved: Definitions::default(),
+            view: ViewState::default(),
+            next_id: 1,
+        }
     }
 }
 
@@ -98,30 +128,121 @@ impl Document {
         Some(self.with_entries(entries))
     }
 
-    /// The same view, with no objects. Ids still aren't reused afterwards.
+    /// The same view, with no objects and no definitions. Ids still aren't reused afterwards.
     pub fn cleared(&self) -> Document {
-        self.with_entries(Vec::new())
+        Document {
+            definitions: Vec::new(),
+            resolved: Definitions::default(),
+            ..self.with_entries(Vec::new())
+        }
     }
 
-    /// No objects and the default view, like a new document, but with this document's id
-    /// counter: ids stay unique across `new` and `open` in one session.
+    /// No objects or definitions and the default view, like a new document, but with this
+    /// document's id counter: ids stay unique across `new` and `open` in one session.
     pub fn blank(&self) -> Document {
         Document { next_id: self.next_id, ..Document::default() }
     }
 
-    /// The same objects in the same order and the same view, whatever their ids: what a
-    /// file records.
+    /// The same objects in the same order, the same definitions (in any order) and the same
+    /// view, whatever their ids: what a file records.
     pub fn same_content(&self, other: &Document) -> bool {
+        let by_name = |doc: &Document| -> BTreeMap<String, Definition> {
+            doc.definitions.iter().map(|e| (e.definition.name().to_string(), e.definition.clone())).collect()
+        };
         self.view == other.view
             && self.entries.iter().map(|e| &e.object).eq(other.entries.iter().map(|e| &e.object))
+            && by_name(self) == by_name(other)
     }
 
     pub fn with_view(&self, view: ViewState) -> Document {
-        Document { view, entries: self.entries.clone(), next_id: self.next_id }
+        Document { view, ..self.clone() }
     }
 
-    /// This document's view and id counter, with `entries`.
+    /// This document's definitions, view and id counter, with `entries`.
     fn with_entries(&self, entries: Vec<Entry>) -> Document {
-        Document { entries, view: self.view.clone(), next_id: self.next_id }
+        Document {
+            entries,
+            definitions: self.definitions.clone(),
+            resolved: self.resolved.clone(),
+            view: self.view.clone(),
+            next_id: self.next_id,
+        }
+    }
+
+    // ---- definitions ------------------------------------------------------------------
+
+    /// In the order they were typed.
+    pub fn definitions(&self) -> &[DefinitionEntry] {
+        &self.definitions
+    }
+
+    /// The definitions, worked out: what equations are read against.
+    pub fn resolved(&self) -> &Definitions {
+        &self.resolved
+    }
+
+    pub fn definition(&self, id: ObjectId) -> Option<&Definition> {
+        self.definitions.iter().find(|e| e.id == id).map(|e| &e.definition)
+    }
+
+    pub fn definition_named(&self, name: &str) -> Option<(ObjectId, &Definition)> {
+        self.definitions.iter().find(|e| e.definition.name() == name).map(|e| (e.id, &e.definition))
+    }
+
+    /// A new document with `definition` added at the end, and its id.
+    pub fn add_definition(&self, definition: Definition) -> Result<(Document, ObjectId), Rejected> {
+        let id = ObjectId(self.next_id);
+        let mut definitions = self.definitions.clone();
+        definitions.push(DefinitionEntry { id, definition });
+        let doc = self.with_definitions(definitions)?;
+        Ok((Document { next_id: self.next_id + 1, ..doc }, id))
+    }
+
+    /// A new document with the definition `id` replaced, keeping its id and position.
+    /// `Ok(None)` if there's no such definition.
+    pub fn replace_definition(
+        &self,
+        id: ObjectId,
+        definition: Definition,
+    ) -> Result<Option<Document>, Rejected> {
+        let Some(index) = self.definitions.iter().position(|e| e.id == id) else { return Ok(None) };
+        let mut definitions = self.definitions.clone();
+        definitions[index] = DefinitionEntry { id, definition };
+        self.with_definitions(definitions).map(Some)
+    }
+
+    /// A new document without the definition `id`. `Ok(None)` if there's no such definition.
+    pub fn remove_definition(&self, id: ObjectId) -> Result<Option<Document>, Rejected> {
+        let Some(index) = self.definitions.iter().position(|e| e.id == id) else { return Ok(None) };
+        let mut definitions = self.definitions.clone();
+        definitions.remove(index);
+        self.with_definitions(definitions).map(Some)
+    }
+
+    /// This document with `definitions`, and every plot read again from its typed text
+    /// against them, so changing `a` changes every plot that uses it. Refused if the
+    /// definitions don't work out, or if any plot would stop working.
+    fn with_definitions(&self, definitions: Vec<DefinitionEntry>) -> Result<Document, Rejected> {
+        let list: Vec<Definition> = definitions.iter().map(|e| e.definition.clone()).collect();
+        let resolved = Definitions::new(&list).map_err(Rejected::Definitions)?;
+        let mut entries = Vec::with_capacity(self.entries.len());
+        let mut broken = Vec::new();
+        for entry in &self.entries {
+            let object = match &entry.object {
+                SceneObject::Plot(plot) => match plot.with_text(plot.text(), &resolved) {
+                    Ok(plot) => SceneObject::Plot(plot),
+                    Err(e) => {
+                        broken.push((plot.label(), e));
+                        continue;
+                    }
+                },
+                SceneObject::Lorenz(lorenz) => SceneObject::Lorenz(*lorenz),
+            };
+            entries.push(Entry { id: entry.id, object });
+        }
+        if !broken.is_empty() {
+            return Err(Rejected::Plots(broken));
+        }
+        Ok(Document { entries, definitions, resolved, view: self.view.clone(), next_id: self.next_id })
     }
 }

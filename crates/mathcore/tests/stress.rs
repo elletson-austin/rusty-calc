@@ -183,3 +183,86 @@ fn equations_from_odd_text() {
         });
     }
 }
+
+// ---- definitions (Python roadmap Step 4) ----
+
+fn resolve(texts: Vec<String>) -> Result<mathcore::Definitions, String> {
+    let list: Vec<mathcore::Definition> = texts
+        .iter()
+        .map(|t| mathcore::parse_definition(t))
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    mathcore::Definitions::new(&list).map_err(|e| e.to_string())
+}
+
+/// 0 → "qa", 1 → "qb", ..., 26 → "qab": distinct letters-only names.
+fn name(mut n: usize) -> String {
+    let mut name = String::from("q");
+    loop {
+        name.push(char::from(b'a' + (n % 26) as u8));
+        n /= 26;
+        if n == 0 {
+            return name;
+        }
+    }
+}
+
+#[test]
+fn long_chains_of_definitions_resolve() {
+    let count = mathcore::MAX_DEFINITIONS;
+    // each constant uses the one before: the dependency walk goes `count` deep
+    let constants: Vec<String> = (0..count)
+        .map(|i| if i == 0 { "qa = 1".into() } else { format!("{} = {} + 1", name(i), name(i - 1)) })
+        .collect();
+    let defs = on_small_stack(10, move || resolve(constants)).expect("a chain resolves");
+    assert_eq!(defs.value(&name(count - 1)), Some(count as f64));
+    // and the same chain as one cycle is refused, naming it
+    let cycle: Vec<String> =
+        (0..count).map(|i| format!("{} = {} + 1", name(i), name((i + 1) % count))).collect();
+    let message = on_small_stack(10, move || resolve(cycle)).expect_err("a cycle");
+    assert!(message.starts_with("Circular definition: qa → qb → "), "{message}");
+}
+
+#[test]
+fn functions_that_double_at_every_level_are_refused() {
+    // f1(x) = f0(x) + f0(x), ...: written out, f30 would have 2^30 nodes
+    let mut texts = vec!["qa(x) = x + x".to_string()];
+    for i in 1..30 {
+        texts.push(format!("{}(x) = {}(x) + {}(x)", name(i), name(i - 1), name(i - 1)));
+    }
+    let message = on_small_stack(10, move || resolve(texts)).expect_err("too large");
+    assert!(message.contains("too large") || message.contains("add up"), "{message}");
+}
+
+#[test]
+fn nested_calls_too_deep_are_refused() {
+    // f(x) = sin(x); 200 calls deep is more than MAX_DEPTH levels written out
+    let calls = format!("{}x{}", "qa(".repeat(200), ")".repeat(200));
+    let result = on_small_stack(10, move || {
+        let defs = resolve(vec!["qa(x) = sin(x)".into()])?;
+        mathcore::parse_with(&calls, &defs).map(|_| ()).map_err(|e| e.to_string())
+    });
+    assert!(result.is_err());
+}
+
+#[test]
+fn hostile_definition_text_never_panics() {
+    let texts = [
+        "a = ",
+        "= 2",
+        "(((( = 1",
+        "f(((x))) = x",
+        "f(x,,y) = x",
+        "f(x) = )",
+        "a = |||",
+        "f(x)(y) = 2",
+        "a = 1e400",
+        "a = integrate(t, t, 0, 1e300)",
+        "f(x) = f",
+        "a = a",
+    ];
+    for text in texts {
+        let text = text.to_string();
+        let _ = on_small_stack(5, move || resolve(vec![text]));
+    }
+}

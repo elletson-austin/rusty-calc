@@ -14,10 +14,11 @@ use crate::view::ViewMode;
 pub const HELP: &str = "Commands:
   plot <equation>          plot a curve or surface: plot z = sin(x)*cos(y)
   <equation>               anything that isn't a command is plotted: y = x^2
+  a = 2, f(x) = x^2 + a    define a constant or a function; use them in plots: y = f(x) - a
   plot <eq> color #ff8800  ... in a color of your choice (contour too)
   contour <equation>       level curves f(x, y) = c: contour z = x^2 + y^2
   contour <eq> every 5     one level curve every 5 (every auto: let it choose)
-  remove <equation>        remove a plot (or: remove contour <eq>, remove lorenz)
+  remove <equation>        remove a plot or definition (or: remove contour <eq>, remove lorenz)
   clear                    remove everything
   show <expression>        work out calculus: show diff(x^2*y, x)
   add lorenz               start the Lorenz attractor
@@ -35,7 +36,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
   integrate(f, t, a, b)    ∫ from a to b of f dt  (b can be x: an antiderivative)";
 
-/// Run one typed line against `doc`. Anything that isn't a command is plotted.
+/// Run one typed line against `doc`. A line like `a = 2` or `f(x) = …` defines; anything
+/// else that isn't a command is plotted.
 pub fn run(doc: &Document, line: &str) -> Outcome {
     let line = line.trim();
     if line.is_empty() {
@@ -60,7 +62,8 @@ pub fn run(doc: &Document, line: &str) -> Outcome {
         name @ ("undo" | "redo" | "new" | "open" | "save") => {
             error(doc, &format!("'{name}' only works in the command bar."))
         }
-        _ => plot(doc, line), // not a command: treat it as an equation
+        _ if mathcore::is_definition(line) => actions::define(doc, line).discard_value(),
+        _ => plot(doc, line), // not a command or a definition: treat it as an equation
     }
 }
 
@@ -179,6 +182,9 @@ fn set(doc: &Document, rest: &str) -> Outcome {
 
 /// `remove [curve|surface|contour] <equation>` or `remove lorenz`
 fn remove(doc: &Document, rest: &str) -> Outcome {
+    if let Some((id, _)) = doc.definition_named(rest) {
+        return actions::remove_definition(doc, id);
+    }
     if let Some(sim) = Simulation::from_name(&rest.to_lowercase()) {
         return actions::remove_simulation(doc, sim);
     }

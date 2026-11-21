@@ -2,8 +2,10 @@
 //!
 //! ```text
 //! # The Calcutorium, format 1
-//! plot z = sin(x)*cos(y) color #5c9efa
-//! contour z = sin(x)*cos(y) every 0.5 color #fa7361
+//! a = 2
+//! f(x, y) = sin(x)*cos(a*y)
+//! plot z = f(x, y) color #5c9efa
+//! contour z = f(x, y) every 0.5 color #fa7361
 //! add lorenz
 //! set lorenz rho 20
 //! view xy
@@ -35,9 +37,14 @@ pub const MAX_LINES: usize = 10_000;
 /// Errors listed one by one when opening; past this, the rest are counted.
 pub const MAX_ERRORS: usize = 20;
 
-/// The script that rebuilds `doc`: its objects in order, then the view.
+/// The script that rebuilds `doc`: its definitions (each after the ones it uses, so every
+/// line loads), its objects in order, then the view.
 pub fn to_script(doc: &Document) -> String {
     let mut lines = vec![format!("{HEADER_PREFIX}{FORMAT}")];
+    for name in doc.resolved().order() {
+        let (_, definition) = doc.definition_named(name).expect("every resolved name is a definition");
+        lines.push(definition.to_string());
+    }
     for entry in doc.entries() {
         match &entry.object {
             SceneObject::Plot(plot) => lines.push(plot_line(plot)),

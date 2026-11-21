@@ -13,6 +13,7 @@
 mod calculus;
 mod compile;
 mod contours;
+mod definitions;
 mod equation;
 mod error;
 mod expr;
@@ -23,18 +24,21 @@ mod sampling;
 mod ticks;
 mod tokenizer;
 
-pub use calculus::{diff, expand_calculus, simplify, substitute};
+pub use calculus::{diff, expand_calculus, simplify, substitute, substitute_all};
 pub use compile::{Compiled, MAX_COST, compile};
 pub use contours::{
     AUTO_LEVEL_COUNT, ContourLevel, MAX_LEVELS, Segment2, Segment3, contour_levels, effective_multiplier,
     marching_squares, sample_contours,
 };
-pub use equation::{Axis, Equation, parse_equation};
+pub use definitions::{
+    Definition, Definitions, MAX_DEFINITIONS, VARIABLE_NAMES, is_definition, parse_definition,
+};
+pub use equation::{Axis, Equation, parse_equation, parse_equation_with};
 pub use error::{MathError, Result};
 pub use expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, format_number, free_vars, size};
 pub use grid::{Grid, linspace};
-pub use parser::{MAX_LENGTH, parse};
+pub use parser::{MAX_LENGTH, parse, parse_with};
 pub use quadrature::{Rule, gauss_legendre};
 pub use sampling::{Point, sample_curve, sample_surface};
 pub use ticks::nice_spacing;
-pub use tokenizer::{CONSTANTS, Tok, Token, function_names, tokenize};
+pub use tokenizer::{CONSTANTS, Tok, Token, function_names, tokenize, tokenize_with};

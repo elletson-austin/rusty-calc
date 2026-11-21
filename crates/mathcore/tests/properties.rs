@@ -2,7 +2,10 @@
 
 mod common;
 
-use mathcore::{BinOp, Expr, Func, Func2, compile, diff, free_vars, parse, simplify};
+use mathcore::{
+    BinOp, Definition, Definitions, Expr, Func, Func2, compile, diff, free_vars, parse, parse_definition,
+    parse_with, simplify,
+};
 use proptest::prelude::*;
 
 /// Single-letter variable names (not `e`, which reads as Euler's number).
@@ -109,6 +112,22 @@ proptest! {
         let symbolic = dfdx.eval(&[x, y]);
         prop_assume!(numeric.is_finite() && numeric.abs() < 1e4);
         prop_assert!((numeric - symbolic).abs() <= 1e-4 * (1.0 + symbolic.abs()), "d/dx {} = {}: {} vs {}", e, diff(&e, "x").unwrap(), symbolic, numeric);
+    }
+
+    /// With `f(x, y) = e` and constants `a`, `b` defined, `f(a, b)` is e at (a, b):
+    /// inlining constants and calls (Python roadmap Step 4b) never changes a value.
+    #[test]
+    fn definitions_inline_to_the_same_value(e in smooth_expr(), a in -2.0f64..2.0, b in -2.0f64..2.0) {
+        let list = [format!("f(x, y) = {e}"), format!("a = {a:?}"), format!("b = {b:?}")];
+        let list: Vec<Definition> = list.iter().map(|t| parse_definition(t).unwrap()).collect();
+        let defs = Definitions::new(&list).unwrap();
+        let direct = compile(&e, &["x", "y"]).unwrap();
+        for (call, at) in [("f(a, b)", [a, b]), ("f(b, a)", [b, a])] {
+            let expected = direct.eval(&at);
+            let inlined = compile(&parse_with(call, &defs).unwrap(), &[]).unwrap().eval(&[]);
+            prop_assume!(expected.is_finite());
+            prop_assert!((expected - inlined).abs() <= 1e-12 * (1.0 + expected.abs()), "{} with {}: {} vs {}", call, e, inlined, expected);
+        }
     }
 
     /// Mixed partials are equal (Clairaut), for smooth functions.

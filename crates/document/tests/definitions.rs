@@ -1,0 +1,201 @@
+//! Definitions in the document (Python roadmap Step 4c): typing them, plots that use them,
+//! changing and removing them, and refusing changes that would break something.
+
+use document::actions::{self, RESERVED_NAMES};
+use document::commands::{self, HELP};
+use document::{Document, Level, Outcome, Plot, Session};
+
+fn run(lines: &[&str]) -> Document {
+    lines.iter().fold(Document::default(), |doc, line| {
+        let outcome = commands::run(&doc, line);
+        let errors = errors(&outcome);
+        assert!(errors.is_empty(), "{line}: {errors:?}");
+        outcome.doc
+    })
+}
+
+fn errors<T>(outcome: &Outcome<T>) -> Vec<String> {
+    outcome.messages.iter().filter(|m| m.level == Level::Error).map(|m| m.text.clone()).collect()
+}
+
+fn texts<T>(outcome: &Outcome<T>) -> Vec<String> {
+    outcome.messages.iter().map(|m| m.text.clone()).collect()
+}
+
+/// The only plot's value at `args`.
+fn value(doc: &Document, args: &[f64]) -> f64 {
+    let plots: Vec<&Plot> = doc.plots().map(|(_, p)| p).collect();
+    let [plot] = plots[..] else { panic!("one plot, not {}", plots.len()) };
+    plot.equation().eval(args)
+}
+
+/// Run `line` and expect it to be refused, leaving the document as it was.
+fn refused(doc: &Document, line: &str) -> String {
+    let outcome = commands::run(doc, line);
+    assert_eq!(&outcome.doc, doc, "{line} changed the document");
+    let errors = errors(&outcome);
+    assert_eq!(errors.len(), 1, "{line}: {:?}", texts(&outcome));
+    errors[0].clone()
+}
+
+#[test]
+fn typing_a_definition_defines_it() {
+    let outcome = commands::run(&Document::default(), "a = 2");
+    assert_eq!(texts(&outcome), ["Defined a = 2"]);
+    assert_eq!(outcome.doc.resolved().value("a"), Some(2.0));
+    assert_eq!(outcome.doc.plots().count(), 0, "a definition draws nothing");
+    let function = commands::run(&outcome.doc, "f(x)=x^2 + a");
+    assert_eq!(texts(&function), ["Defined f(x) = x^2 + a"]);
+}
+
+#[test]
+fn plots_use_definitions_and_follow_their_changes() {
+    let doc = run(&["a = 2", "y = a*x"]);
+    assert_eq!(value(&doc, &[3.0]), 6.0);
+    let changed = commands::run(&doc, "a = 5");
+    assert_eq!(texts(&changed), ["Changed a = 2 → a = 5"]);
+    assert_eq!(value(&changed.doc, &[3.0]), 15.0);
+    assert_eq!(changed.doc.plots().next().unwrap().1.text(), "y = a*x", "the text stays as typed");
+}
+
+#[test]
+fn a_function_draws_only_when_plotted() {
+    let doc = run(&["f(x) = x^2 + 1", "y = f(x)"]);
+    assert_eq!(value(&doc, &[2.0]), 5.0);
+}
+
+#[test]
+fn show_works_through_definitions() {
+    // Python roadmap Step 4's done-when check
+    let doc = run(&["f(x, y) = x^2*y"]);
+    let outcome = actions::show(&doc, "diff(f(x, y), x)");
+    assert_eq!(texts(&outcome), ["diff(f(x, y), x) = 2*x*y"]);
+    let doc = run(&["a = 3"]);
+    assert_eq!(texts(&actions::show(&doc, "a^2")), ["a^2 = 9"]);
+}
+
+#[test]
+fn redefining_with_the_same_text_changes_nothing() {
+    let doc = run(&["a = 2"]);
+    let outcome = commands::run(&doc, "a = 2");
+    assert_eq!(outcome.doc, doc);
+    assert!(outcome.messages.is_empty());
+}
+
+#[test]
+fn removing_a_definition_something_uses_is_refused_naming_the_users() {
+    let doc = run(&["a = 2", "y = a*x", "contour z = a*x*y"]);
+    assert_eq!(refused(&doc, "remove a"), "Can't remove a: used by y = a*x, contour z = a*x*y");
+    let doc = run(&["a = 2", "b = 3*a", "c = a + 1"]);
+    assert_eq!(refused(&doc, "remove a"), "Can't remove a: used by b, c");
+}
+
+#[test]
+fn removing_an_unused_definition() {
+    let doc = run(&["a = 2", "b = 3"]);
+    let outcome = commands::run(&doc, "remove a");
+    assert_eq!(texts(&outcome), ["Removed a = 2"]);
+    assert!(outcome.doc.definition_named("a").is_none());
+    assert!(outcome.doc.definition_named("b").is_some());
+}
+
+#[test]
+fn a_change_that_would_break_a_plot_is_refused() {
+    // a contour needs 2 inputs: f(x) = 1 would leave contour z = f(x)*y with one
+    let doc = run(&["f(x) = x", "contour z = f(x)*y"]);
+    let message = refused(&doc, "f(x) = 1");
+    assert!(message.starts_with("Can't change f: contour z = f(x)*y would stop working ("), "{message}");
+    // a renamed function no longer exists for the plot
+    let doc = run(&["g(x) = x^2", "y = g(x)"]);
+    let (id, _) = doc.definition_named("g").unwrap();
+    let outcome = actions::edit_definition(&doc, id, "h(x) = x^2");
+    assert_eq!(outcome.doc, doc);
+    assert!(errors(&outcome)[0].starts_with("Can't change g: y = g(x) would stop working"));
+}
+
+#[test]
+fn cycles_and_bad_bodies_are_refused() {
+    let doc = run(&["a = 1", "b = 2*a"]);
+    assert_eq!(refused(&doc, "a = b + 1"), "Can't change a: Circular definition: a → b → a");
+    assert!(
+        refused(&doc, "c = x + 1").starts_with("Can't define c: In c: a constant can't use variables (x)")
+    );
+    assert!(
+        refused(&doc, "c = q + 1").starts_with("Can't define c: In c: a constant can't use variables (q)")
+    );
+}
+
+#[test]
+fn names_commands_use_cant_be_defined() {
+    for name in ["every", "color", "auto", "slider", "lorenz", "contour"] {
+        let outcome = actions::define(&Document::default(), &format!("{name} = 2"));
+        assert_eq!(errors(&outcome), [format!("'{name}' is a command word, so it can't be defined.")]);
+    }
+    assert!(errors(&actions::define(&Document::default(), "x = 2"))[0].contains("is a variable"));
+    assert!(errors(&actions::define(&Document::default(), "sin = 2"))[0].contains("built-in"));
+}
+
+#[test]
+fn every_command_in_help_is_a_reserved_name() {
+    // each help line starts with its command word; it must never be a definition's name
+    let commands: Vec<&str> = HELP
+        .lines()
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.trim_start().split(|c: char| !c.is_ascii_alphabetic()).next())
+        // "<equation> ..." starts with no word; "a = 2, f(x) = ..." is the definition example
+        .filter(|word| !word.is_empty() && *word != "a")
+        .collect();
+    assert!(commands.len() > 10, "{commands:?}");
+    for word in commands {
+        assert!(RESERVED_NAMES.contains(&word), "'{word}' is a command but could be defined");
+    }
+}
+
+#[test]
+fn renaming_onto_another_definition_is_refused() {
+    let doc = run(&["a = 1", "b = 2"]);
+    let (id, _) = doc.definition_named("b").unwrap();
+    let outcome = actions::edit_definition(&doc, id, "a = 2");
+    assert_eq!(errors(&outcome), ["a is already defined."]);
+}
+
+#[test]
+fn clear_and_new_remove_definitions() {
+    let doc = run(&["a = 2", "y = a*x"]);
+    let cleared = commands::run(&doc, "clear").doc;
+    assert!(cleared.definitions().is_empty());
+    assert!(cleared.resolved().is_empty());
+    // plots typed after a clear can't use the old definitions
+    assert!(!errors(&commands::run(&cleared, "y = a*x")).is_empty());
+}
+
+#[test]
+fn ids_are_shared_with_objects_and_never_reused() {
+    let doc = run(&["a = 2", "y = x", "b = 3"]);
+    let mut ids: Vec<_> = doc.definitions().iter().map(|e| e.id).collect();
+    ids.extend(doc.plots().map(|(id, _)| id));
+    let count = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), count);
+}
+
+#[test]
+fn undo_restores_a_definition_and_the_plots_that_use_it() {
+    let mut session = Session::default();
+    for line in ["a = 2", "y = a*x", "a = 7"] {
+        session.run_command(line);
+    }
+    assert_eq!(value(session.doc(), &[1.0]), 7.0);
+    session.run_command("undo");
+    assert_eq!(value(session.doc(), &[1.0]), 2.0);
+    assert_eq!(session.doc().resolved().value("a"), Some(2.0));
+}
+
+#[test]
+fn removing_a_plot_by_text_still_works_when_names_are_defined() {
+    let doc = run(&["a = 2", "y = a*x"]);
+    let outcome = commands::run(&doc, "remove y = a*x");
+    assert_eq!(outcome.doc.plots().count(), 0, "{:?}", texts(&outcome));
+}

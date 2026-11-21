@@ -23,6 +23,7 @@ the UI reads the document every frame, so no change events are needed.
 | P6 | Parity check against Python ✅, then retire the Python version (your call) | — |
 | 2 ✅ | Save and open as `.calc` command scripts (Python roadmap Step 2) | — |
 | 3 ✅ | Frame plan and cameras as data (Python roadmap Step 3) | — |
+| 4 | Definitions, sliders, parametric curves (Python roadmap Step 4): 4a–4c done | — |
 
 After P6, development continues with the Python roadmap's Steps 2–5 (save/open, cameras as
 data, definitions and sliders, ODE systems), written in Rust.
@@ -279,15 +280,62 @@ Done-when checks: `grep -rn "GridLabels\|anchor" crates/app` finds nothing; no c
 method mutates; `navigate` and `frame` are tested; the regression test passes; zoom
 follows the cursor in 2D; the app doesn't repaint while idle (since P4).
 
-Next in the Python roadmap: Step 4, definitions and variables beyond x, y, z (with the
-`Command` type below).
+## Step 4: Definitions and variables beyond x, y, z (in progress)
 
-**Planned for Step 4 (decided 2026-11-19): a `Command` type.** Split `commands::run` into
-`parse(line) → Result<Command, usage>` and running a `Command`, and make `to_script` build
-`Command` values and print them, with the printer beside the parser. Then a property test can
-check `parse(print(cmd)) == cmd` for every command, instead of relying on the document round
-trip alone. Deferred to Step 4 because that's when commands get richer (definitions,
-sliders), so the second representation pays for itself.
+The Python roadmap's Step 4: `a = 2`, `f(x) = x^2 + a`, sliders, and parametric curves.
+Rules as in the Python plan (names, "`f(x) = …` only defines", atomic changes, no
+shadowing). How it's landing here:
+
+- [x] **4a. The tokenizer and parser take names.** `Tok::Variable(String)` and
+      `Tok::UserFunction(String)`; `tokenize_with(text, variables, functions)` matches
+      defined names by the same longest-match rule as `sin` and `pi` (`rhox` is `rho*x`
+      with `rho` defined). `parse` and `tokenize` are unchanged without names.
+- [x] **4b. `mathcore::definitions`.** `parse_definition` (shape and names only),
+      `Definitions::new(&[Definition])` (resolves in any order; duplicates, a parameter that's
+      also a defined name, cycles with their path, and bad bodies are errors naming the
+      definition), `parse_with` / `parse_equation_with`.
+      - **Inlined while parsing,** not by an `Expr` variant: the compiler, `diff` and
+        contours never see a definition, and no `match` on `Expr` changed.
+      - **A constant inlines as its value** (`k = 2*pi` → `6.283…`), always one node.
+      - **A call inlines its body** with all arguments substituted at once
+        (`substitute_all`: `f(y, x)` with `f(x, y) = x - y` is `y - x`), renaming an
+        integral's variable that an argument would capture. Each call's size is checked
+        *before* it's built (and calls in one expression add up to at most `MAX_SIZE`),
+        and the result must fit `MAX_DEPTH`, so nested calls can't blow up.
+      - **A definition can only use names that are defined** (in any order): `b = 2*a`
+        with no `a` is refused. The Python plan's "order doesn't matter" holds for the
+        document's list; `to_script` writes dependency order, so files always load.
+      - At most `MAX_DEFINITIONS` (200), since every name is tried at every letter.
+      - Tests: `mathcore/tests/definitions.rs` (23), a property (`f(a, b)` with random
+        `f`, `a`, `b` equals evaluating directly, arguments swapped too), and stress
+        cases (a 200-long chain, a 200-long cycle, functions that double at every level,
+        calls nested 200 deep).
+- [x] **4c. Definitions in the document.** `Document` holds `definitions` (ids shared
+      with objects) and the resolved `Definitions`, set together by one private
+      `with_definitions`, which also re-reads every plot from its typed text
+      (`Plot::with_text`). A change that doesn't resolve, or that would break a plot, is
+      refused with nothing changed: "Can't remove a: used by y = a*x, contour z = a*x*y",
+      "Can't change f: contour z = f(x)*y would stop working (…)". Actions `define` (an
+      existing name is changed in place), `edit_definition`, `remove_definition`; typed
+      `a = 2` / `f(x) = …` define, `remove a` removes. `show` and plots read against the
+      definitions. `clear` and `new` remove definitions too. Command words
+      (`RESERVED_NAMES`: every command in `HELP`, checked by a test, plus `every`, `color`,
+      `auto`, `slider`, `lorenz`, kind names, …) can't be defined.
+      Tests: `document/tests/definitions.rs` (16), including undo.
+- [ ] **4d. Definitions panel, sliders, the `slider` command**, slider drags coalescing
+      into one undo step.
+- [~] **4e. Save/load.** Definitions are saved, first, each after the ones it uses (the
+      round-trip property test now defines, redefines and removes constants and functions
+      and plots with them; shown to fail on a planted typed-order bug). Sliders: with 4d.
+- [ ] **4f. Parametric curves** `(cos(t), sin(t), t/4) [for t from 0 to 2*pi]`.
+- [ ] **The `Command` type** (decided 2026-11-19): split `commands::run` into
+      `parse(line) → Result<Command, usage>` and running a `Command`, and make `to_script`
+      build `Command` values and print them, with the printer beside the parser. Then a
+      property test can check `parse(print(cmd)) == cmd` for every command, instead of
+      relying on the document round trip alone. To do with 4d, when `slider` arrives.
+
+The file format stays 1: a file without definitions reads the same as before. An older
+build opening a file with definitions reports each definition line as an error.
 
 ## Deliberate differences from the Python version
 

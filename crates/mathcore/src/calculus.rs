@@ -1,5 +1,7 @@
 //! Symbolic calculus on expression trees. Every function here is pure.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Expr, Func, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 
@@ -188,6 +190,77 @@ pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
             hi: Box::new(sub_in(hi)?),
         },
     })
+}
+
+/// Replace every free occurrence of each name in `values` with its value, all at once:
+/// with x → y and y → x, `x - y` becomes `y - x`.
+///
+/// An integral's bound variable is renamed when a value would be captured by it: with
+/// x → t, `integrate(x*t, t, 0, 1)` becomes `integrate(t*u, u, 0, 1)`, not `∫ t*t dt`.
+pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Expr> {
+    let sub_in = |e: &Expr| substitute_all(e, values);
+    Ok(match expr {
+        Expr::Num(_) => expr.clone(),
+        Expr::Var(name) => values.get(name).cloned().unwrap_or_else(|| expr.clone()),
+        Expr::Neg(f) => neg(sub_in(f)?),
+        Expr::Bin(op, f, g) => Expr::bin(*op, sub_in(f)?, sub_in(g)?),
+        Expr::Call(func, f) => call(*func, sub_in(f)?),
+        Expr::Call2(func, f, g) => Expr::call2(*func, sub_in(f)?, sub_in(g)?),
+        Expr::Diff(_, _) if free_vars(expr).iter().all(|v| !values.contains_key(v)) => expr.clone(),
+        Expr::Diff(_, _) => sub_in(&expand_calculus(expr)?)?,
+        Expr::Integrate { f, var: t, lo, hi } => {
+            let mut inner = values.clone();
+            inner.remove(t); // t is bound inside the integrand: an outer t is a different variable
+            let used = free_vars(f);
+            let captured =
+                inner.iter().any(|(name, value)| used.contains(name) && free_vars(value).contains(t));
+            let (f, t) = if captured {
+                let mut taken = used;
+                bound_vars(f, &mut taken);
+                for value in inner.values() {
+                    taken.extend(free_vars(value));
+                }
+                let fresh = fresh_name(&taken)?;
+                let renamed = substitute(f, t, &Expr::var(&fresh))?;
+                (renamed, fresh)
+            } else {
+                (Expr::clone(f), t.clone())
+            };
+            Expr::Integrate {
+                f: Box::new(substitute_all(&f, &inner)?),
+                var: t,
+                lo: Box::new(sub_in(lo)?),
+                hi: Box::new(sub_in(hi)?),
+            }
+        }
+    })
+}
+
+/// Adds the variables bound by integrals anywhere in `expr`.
+fn bound_vars(expr: &Expr, names: &mut BTreeSet<String>) {
+    match expr {
+        Expr::Num(_) | Expr::Var(_) => {}
+        Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => bound_vars(f, names),
+        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => {
+            bound_vars(a, names);
+            bound_vars(b, names);
+        }
+        Expr::Integrate { f, var, lo, hi } => {
+            names.insert(var.clone());
+            for part in [f, lo, hi] {
+                bound_vars(part, names);
+            }
+        }
+    }
+}
+
+/// A one-letter variable name not in `taken` (and not `e`, which reads as the constant).
+fn fresh_name(taken: &BTreeSet<String>) -> Result<String> {
+    "uvwsrqponmlkjihgfdcbaUVWSRQPONMLKJIHGFDCBA"
+        .chars()
+        .map(String::from)
+        .find(|name| !taken.contains(name))
+        .ok_or_else(|| MathError::new("Too many variables to rename an integral's variable"))
 }
 
 // ---- simplification ------------------------------------------------------------

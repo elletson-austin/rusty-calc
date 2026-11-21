@@ -22,7 +22,7 @@ mod view;
 
 pub use actions::{Level, Message, Outcome};
 pub use commands::FileCommand;
-pub use document::{Document, Entry, ObjectId, SceneObject};
+pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, SceneObject};
 pub use format::format_g;
 pub use plot::{
     CONTOUR_SAMPLES, CURVE_SAMPLES, Color, DEFAULT_DOMAIN, LorenzAttractor, MAX_PLOT_COST, Plot, PlotKind,

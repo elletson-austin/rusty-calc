@@ -4,7 +4,7 @@
 //! kind of plot, so an invalid plot (a surface with one input) can't exist. The same
 //! equation can be shown several ways at once (a surface and a contour).
 
-use mathcore::{Equation, MathError, Result};
+use mathcore::{Definitions, Equation, MathError, Result, parse_equation_with};
 
 use crate::format::format_g;
 
@@ -175,6 +175,28 @@ impl Plot {
 
     pub fn with_domain(&self, domain: (f64, f64)) -> Plot {
         Plot { domain, ..self.clone() }
+    }
+
+    /// This plot with the equation `text`, read against `defs`, keeping color and domain.
+    /// A curve can become a surface and back (both are "the graph"); a contour stays a
+    /// contour, so it fails if the equation stops having 2 inputs.
+    pub fn with_text(&self, text: &str, defs: &Definitions) -> Result<Plot> {
+        let equation = parse_equation_with(text, defs)?;
+        match self.kind {
+            PlotKind::Curve | PlotKind::Surface => {
+                Plot::graph(equation, self.color).map(|p| p.with_domain(self.domain))
+            }
+            PlotKind::Contour { .. } => self.with_equation(equation),
+        }
+    }
+
+    /// How commands and messages name this plot: `y = x^2`, or `contour z = x*y` for a
+    /// contour (whose text could also be a surface).
+    pub fn label(&self) -> String {
+        match self.kind {
+            PlotKind::Curve | PlotKind::Surface => self.text().to_string(),
+            PlotKind::Contour { .. } => format!("contour {}", self.text()),
+        }
     }
 }
 
