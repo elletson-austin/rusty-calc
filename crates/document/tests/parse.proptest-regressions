@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc cddccd1dff64386e78432186ede7fa0094035d2819ac39514e03d309864af5e1 # shrinks to cmd = Contour { equation: "y = x^2", interval: Some(854187.7100314432), color: None }

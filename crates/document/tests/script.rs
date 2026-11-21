@@ -291,6 +291,9 @@ fn equation() -> impl Strategy<Value = String> {
             "x^2 + {a}*y^2",
             "y = {a}",
             "z = integrate(t*{a}, t, 0, x)",
+            "(cos(t), {a}*sin(t))",
+            "(t, t^2, {a}*t) for t from -1 to 2",
+            "(cos(t), sin(t)) for t from 0 to {a}",
         ]),
         prop_oneof![
             (-5i32..5).prop_map(|a| a.to_string()),
@@ -329,6 +332,10 @@ fn command() -> impl Strategy<Value = String> {
         (number(), prop::sample::select(vec!["k", "1"])).prop_map(|(c, k)| format!("m(s) = s*{k} + {c}")),
         number().prop_map(|r| format!("rho = {r} + k")),
         prop::sample::select(vec!["k", "m", "rho"]).prop_map(|name| format!("remove {name}")),
+        (number(), number(), prop::option::of(number())).prop_map(|(lo, hi, step)| format!(
+            "slider k {lo} {hi}{}",
+            step.map(|s| format!(" step {s}")).unwrap_or_default()
+        )),
     ]
 }
 

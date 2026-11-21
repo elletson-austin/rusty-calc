@@ -25,6 +25,7 @@ use document::{FileCommand, Session, actions, commands, load_script, to_script};
 use eframe::egui;
 
 use crate::command_bar::CommandBar;
+use crate::definitions_panel::DefinitionsPanel;
 use crate::files;
 use crate::output_log;
 use crate::panels::{PlotsPanel, SimulationsPanel, ViewPanel};
@@ -42,6 +43,7 @@ pub const CANCEL: &str = "Cancel";
 pub enum Tab {
     #[default]
     Plots,
+    Definitions,
     Simulations,
     View,
 }
@@ -91,6 +93,7 @@ pub struct CalcApp {
     pub tab: Tab,
     command_bar: CommandBar,
     plots: PlotsPanel,
+    definitions: DefinitionsPanel,
     simulations: SimulationsPanel,
     view: ViewPanel,
     pub viewport: Viewport,
@@ -123,6 +126,7 @@ impl CalcApp {
             tab: Tab::default(),
             command_bar: CommandBar::default(),
             plots: PlotsPanel::default(),
+            definitions: DefinitionsPanel::default(),
             simulations: SimulationsPanel::default(),
             view: ViewPanel::default(),
             viewport,
@@ -156,6 +160,7 @@ impl CalcApp {
         egui::Panel::left("sidebar").exact_size(SIDEBAR_WIDTH).resizable(false).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, Tab::Plots, "Plots");
+                ui.selectable_value(&mut self.tab, Tab::Definitions, "Definitions");
                 ui.selectable_value(&mut self.tab, Tab::Simulations, "Simulations");
                 ui.selectable_value(&mut self.tab, Tab::View, "View");
             });
@@ -167,6 +172,7 @@ impl CalcApp {
                 ui.set_min_height(tab_height);
                 match self.tab {
                     Tab::Plots => self.plots.show(ui, &mut self.session),
+                    Tab::Definitions => self.definitions.show(ui, &mut self.session),
                     Tab::Simulations => self.simulations.show(ui, &mut self.session),
                     Tab::View => self.view.show(ui, &mut self.session),
                 }

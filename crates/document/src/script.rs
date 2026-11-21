@@ -24,10 +24,10 @@
 use std::collections::BTreeSet;
 
 use crate::actions::{Level, Message, Outcome};
-use crate::commands;
+use crate::commands::{self, Command};
 use crate::document::{Document, SceneObject};
-use crate::plot::{LorenzAttractor, Plot, PlotKind, color_to_hex};
-use crate::view::{Plane, ViewState};
+use crate::plot::{LorenzAttractor, Plot, PlotKind, Simulation};
+use crate::view::{Plane, ViewMode, ViewState};
 
 /// The format this version writes, and the newest it can read.
 pub const FORMAT: u32 = 1;
@@ -37,73 +37,75 @@ pub const MAX_LINES: usize = 10_000;
 /// Errors listed one by one when opening; past this, the rest are counted.
 pub const MAX_ERRORS: usize = 20;
 
-/// The script that rebuilds `doc`: its definitions (each after the ones it uses, so every
-/// line loads), its objects in order, then the view.
+/// The script that rebuilds `doc`: the header, then `script_commands`, one per line.
 pub fn to_script(doc: &Document) -> String {
     let mut lines = vec![format!("{HEADER_PREFIX}{FORMAT}")];
-    for name in doc.resolved().order() {
-        let (_, definition) = doc.definition_named(name).expect("every resolved name is a definition");
-        lines.push(definition.to_string());
-    }
-    for entry in doc.entries() {
-        match &entry.object {
-            SceneObject::Plot(plot) => lines.push(plot_line(plot)),
-            SceneObject::Lorenz(lorenz) => {
-                lines.push("add lorenz".to_string());
-                lines.extend(lorenz_line(lorenz));
-            }
-        }
-    }
-    lines.extend(view_lines(doc.view()));
+    lines.extend(script_commands(doc).iter().map(Command::to_string));
     lines.join("\n") + "\n"
 }
 
-fn plot_line(plot: &Plot) -> String {
-    let color = color_to_hex(plot.color());
-    match plot.kind() {
-        PlotKind::Curve | PlotKind::Surface => format!("plot {} color {color}", plot.text()),
-        PlotKind::Contour { interval: None } => format!("contour {} color {color}", plot.text()),
-        PlotKind::Contour { interval: Some(interval) } => {
-            format!("contour {} every {} color {color}", plot.text(), number(interval))
+/// The commands that rebuild `doc`: its definitions (each after the ones it uses, so every
+/// line loads), slider ranges, its objects in order, then the view.
+pub fn script_commands(doc: &Document) -> Vec<Command> {
+    let mut commands = Vec::new();
+    for name in doc.resolved().order() {
+        let (_, definition) = doc.definition_named(name).expect("every resolved name is a definition");
+        commands.push(Command::Define(definition.clone()));
+    }
+    for entry in doc.definitions() {
+        if let Some(range) = entry.slider_range {
+            let name = entry.definition.name().to_string();
+            commands.push(Command::Slider { name, lo: range.lo(), hi: range.hi(), step: Some(range.step()) });
         }
+    }
+    for entry in doc.entries() {
+        match &entry.object {
+            SceneObject::Plot(plot) => commands.push(plot_command(plot)),
+            SceneObject::Lorenz(lorenz) => {
+                commands.push(Command::Add(Simulation::Lorenz));
+                commands.extend(lorenz_command(lorenz));
+            }
+        }
+    }
+    commands.extend(view_commands(doc.view()));
+    commands
+}
+
+fn plot_command(plot: &Plot) -> Command {
+    let (equation, color) = (plot.text().to_string(), Some(plot.color()));
+    match plot.kind() {
+        PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => Command::Plot { equation, color },
+        PlotKind::Contour { interval } => Command::Contour { equation, interval, color },
     }
 }
 
 /// `set lorenz …` with the parameters that differ from the defaults, if any do.
-fn lorenz_line(lorenz: &LorenzAttractor) -> Option<String> {
+fn lorenz_command(lorenz: &LorenzAttractor) -> Option<Command> {
     let defaults = LorenzAttractor::default().params();
-    let changed: Vec<String> = lorenz
+    let params: Vec<(String, f64)> = lorenz
         .params()
         .into_iter()
         .zip(defaults)
         .filter(|((_, value), (_, default))| value != default)
-        .map(|((name, value), _)| format!("{name} {}", number(value)))
+        .map(|((name, value), _)| (name.to_string(), value))
         .collect();
-    (!changed.is_empty()).then(|| format!("set lorenz {}", changed.join(" ")))
+    (!params.is_empty()).then_some(Command::Set { sim: Simulation::Lorenz, params })
 }
 
-/// `view …`, plus a `range` line per manual range. Ranges can only be set in a 2D view, so
+/// `view …`, plus a `range` per manual range. Ranges can only be set in a 2D view, so
 /// ranges kept while in 3D are written from the xy view, then the view switches back.
-fn view_lines(view: &ViewState) -> Vec<String> {
-    let mut lines = Vec::new();
+fn view_commands(view: &ViewState) -> Vec<Command> {
+    let mut commands = Vec::new();
     if view.has_ranges() {
-        lines.push(format!("view {}", view.plane().unwrap_or(Plane::Xy).name()));
+        commands.push(Command::View(ViewMode::Plane(view.plane().unwrap_or(Plane::Xy))));
         for (axis, (lo, hi)) in view.ranges() {
-            lines.push(format!("range {axis} {} {}", number(lo), number(hi)));
+            commands.push(Command::Range { axis, lo, hi });
         }
     }
     if !(view.has_ranges() && view.is_2d()) {
-        lines.push(format!("view {}", view.mode.name()));
+        commands.push(Command::View(view.mode));
     }
-    lines
-}
-
-/// The shortest text that reads back as exactly `x`: `5`, `0.25`, `1e-7`, `1.5e30`.
-fn number(x: f64) -> String {
-    // Rust prints the shortest digits that round-trip, in either notation
-    let plain = format!("{x}");
-    let scientific = format!("{x:e}");
-    if scientific.len() < plain.len() { scientific } else { plain }
+    commands
 }
 
 /// Replace `doc` with what the script `text` builds, from a blank document.

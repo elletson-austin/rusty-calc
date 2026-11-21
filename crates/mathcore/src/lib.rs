@@ -4,6 +4,7 @@
 //! text ──parse──▶ Expr ──diff/simplify──▶ Expr ──compile──▶ Compiled (eval at a point)
 //! text ──parse_equation──▶ Equation ──sample_curve/sample_surface──▶ points
 //!                                    ──sample_contours──▶ level-curve segments
+//! text ──parse_parametric_with──▶ Parametric ──sample_parametric──▶ points
 //! ```
 //!
 //! Rules (see CLAUDE.md): same input → same output; nothing is mutated; every input
@@ -18,6 +19,7 @@ mod equation;
 mod error;
 mod expr;
 mod grid;
+mod parametric;
 mod parser;
 mod quadrature;
 mod sampling;
@@ -37,8 +39,9 @@ pub use equation::{Axis, Equation, parse_equation, parse_equation_with};
 pub use error::{MathError, Result};
 pub use expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, format_number, free_vars, size};
 pub use grid::{Grid, linspace};
+pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametric_with};
 pub use parser::{MAX_LENGTH, parse, parse_with};
 pub use quadrature::{Rule, gauss_legendre};
-pub use sampling::{Point, sample_curve, sample_surface};
+pub use sampling::{Point, sample_curve, sample_parametric, sample_surface};
 pub use ticks::nice_spacing;
 pub use tokenizer::{CONSTANTS, Tok, Token, function_names, tokenize, tokenize_with};

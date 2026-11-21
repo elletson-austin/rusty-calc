@@ -6,6 +6,7 @@
 use crate::equation::{Axis, Equation};
 use crate::error::{MathError, Result};
 use crate::grid::{Grid, linspace};
+use crate::parametric::Parametric;
 
 /// A point as (x, y, z).
 pub type Point = [f64; 3];
@@ -35,6 +36,11 @@ pub fn sample_curve(eq: &Equation, domain: (f64, f64), n: usize, along: Option<A
             place(&[(input_axis, t), (eq.output, value)])
         })
         .collect())
+}
+
+/// Sample a parametric curve at `n` values of t, evenly across its range.
+pub fn sample_parametric(curve: &Parametric, n: usize) -> Vec<Point> {
+    linspace(curve.t_range.0, curve.t_range.1, n).into_iter().map(|t| curve.point(t)).collect()
 }
 
 /// Sample a 2-input equation on an n×n grid.

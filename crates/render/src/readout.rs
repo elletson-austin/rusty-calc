@@ -64,11 +64,13 @@ pub fn readout<'a>(
 }
 
 fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
-    let eq = plot.equation();
+    // A parametric curve has no single value at the cursor (a circle has two at most x),
+    // so it has no line.
+    let eq = plot.equation()?;
     let (h_axis, v_axis, _) = plane.axes();
     let at = |axis: Axis| if axis == h_axis { Some(h) } else { (axis == v_axis).then_some(v) };
     let line = |value: f64, marker| {
-        Some(ReadoutLine { text: describe(plot, value), color: Some(plot.color()), marker })
+        Some(ReadoutLine { text: describe(plot, eq.output, value), color: Some(plot.color()), marker })
     };
 
     match plot.kind() {
@@ -85,14 +87,15 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
             let args = [at(eq.inputs[0])?, at(eq.inputs[1])?];
             line(eq.eval(&args), None)
         }
+        PlotKind::Parametric => None,
     }
 }
 
-fn describe(plot: &Plot, value: f64) -> String {
+fn describe(plot: &Plot, output: Axis, value: f64) -> String {
     if !value.is_finite() {
         return format!("{}:  undefined", plot.text());
     }
-    format!("{}:  {} = {}", plot.text(), plot.equation().output, significant(value))
+    format!("{}:  {output} = {}", plot.text(), significant(value))
 }
 
 /// `value` to a fixed number of decimals, with no "-0.00".

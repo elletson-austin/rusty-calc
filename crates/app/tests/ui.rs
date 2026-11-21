@@ -48,6 +48,19 @@ fn typed_equation_is_plotted_and_echoed() {
 }
 
 #[test]
+fn typed_list_is_a_parametric_curve() {
+    let mut harness = harness();
+    type_command(&mut harness, "(cos(t), sin(t), t/4)");
+    assert_eq!(
+        log_texts(&harness)[1..],
+        ["> (cos(t), sin(t), t/4)", "Plotted (cos(t), sin(t), t/4) (parametric)"]
+    );
+    let row = harness.get_by_role_and_label(Role::TextInput, "Equation");
+    assert_eq!(row.value().as_deref(), Some("(cos(t), sin(t), t/4)"));
+    harness.get_by_label("parametric"); // its kind, on the row
+}
+
+#[test]
 fn command_bar_keeps_focus_and_clears_after_enter() {
     let mut harness = harness();
     type_command(&mut harness, "x^2");
@@ -366,4 +379,77 @@ fn coming_back_to_3d_restores_the_view_you_left() {
     drag(&mut harness, egui::vec2(-80.0, 40.0)); // and pan
     type_command(&mut harness, "view 3d");
     assert_eq!(camera(&harness), Camera::ThreeD(left));
+}
+
+// ---- the Definitions tab (Python roadmap Step 4d) ----
+
+fn definition_text(harness: &Harness<'static, CalcApp>, name: &str) -> Option<String> {
+    harness.state().session.doc().definition_named(name).map(|(_, d)| d.to_string())
+}
+
+fn open_definitions(harness: &mut Harness<'static, CalcApp>) {
+    harness.state_mut().tab = Tab::Definitions;
+    harness.run();
+}
+
+#[test]
+fn defining_from_the_definitions_tab() {
+    let mut harness = harness();
+    open_definitions(&mut harness);
+    harness.get_by_label(rusty_calc::definitions_panel::NEW_DEFINITION_NAME).click();
+    harness.run();
+    harness.get_by_label(rusty_calc::definitions_panel::NEW_DEFINITION_NAME).type_text("k = 3");
+    harness.run();
+    harness.get_by_label("Define").click();
+    harness.run();
+    assert_eq!(definition_text(&harness, "k").as_deref(), Some("k = 3"));
+    // a constant set to a number gets a slider
+    let _ = harness.get_by_label("Slider k");
+}
+
+#[test]
+fn dragging_a_slider_moves_the_plot_and_is_one_undo_step() {
+    // Python roadmap Step 4's done-when check: a = 2, y = a*x, drag a's slider, undo
+    let mut harness = harness();
+    type_command(&mut harness, "a = 2");
+    type_command(&mut harness, "y = a*x");
+    open_definitions(&mut harness);
+    let logged = harness.state().session.log().len();
+    let rail = harness.get_by_label("Slider a").rect();
+    let (start, end) =
+        (rail.left_center() + egui::vec2(20.0, 0.0), rail.left_center() + egui::vec2(90.0, 0.0));
+    harness.drag_at(start);
+    harness.run();
+    for step in 1..=6 {
+        harness.hover_at(start + (end - start) * (step as f32 / 6.0));
+        harness.run();
+    }
+    harness.drop_at(end);
+    harness.run();
+
+    let after = definition_text(&harness, "a").expect("a is still defined");
+    assert_ne!(after, "a = 2", "the drag moved the slider");
+    let a_value: f64 = after.trim_start_matches("a = ").parse().unwrap();
+    assert!((2.0..=10.0).contains(&a_value), "dragging stays within the slider's range: {after}");
+    let plot = harness.state().session.doc().plots().next().unwrap().1.clone();
+    let a: f64 = after.trim_start_matches("a = ").parse().unwrap();
+    assert_eq!(plot.equation().expect("an equation plot").eval(&[1.0]), a, "the plot follows the slider");
+    let new: Vec<String> = log_texts(&harness)[logged..].to_vec();
+    assert_eq!(new, std::slice::from_ref(&after), "one message for the whole drag");
+
+    // (the command bar still has focus from typing, so Ctrl+Z would undo its text instead)
+    harness.state_mut().session.undo();
+    harness.run();
+    assert_eq!(definition_text(&harness, "a").as_deref(), Some("a = 2"), "one undo undoes the whole drag");
+    assert_eq!(plot_texts(&harness), ["y = a*x"]);
+}
+
+#[test]
+fn removing_a_definition_from_its_row() {
+    let mut harness = harness();
+    type_command(&mut harness, "b = 1");
+    open_definitions(&mut harness);
+    harness.get_by_label("Remove b").click();
+    harness.run();
+    assert_eq!(definition_text(&harness, "b"), None);
 }

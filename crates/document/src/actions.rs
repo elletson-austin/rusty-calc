@@ -5,12 +5,12 @@
 //! place; `Session` decides what to do with the outcome.
 
 use mathcore::{
-    Axis, Definition, Equation, Expr, compile, expand_calculus, free_vars, parse_definition,
-    parse_equation_with, parse_with, simplify,
+    Axis, Definition, Expr, compile, expand_calculus, free_vars, parse_definition, parse_equation_with,
+    parse_with, simplify,
 };
 
-use crate::document::{Document, ObjectId, Rejected, SceneObject};
-use crate::format::format_g;
+use crate::document::{Document, ObjectId, Rejected, SceneObject, Slider};
+use crate::format::{format_g, tidy};
 use crate::plot::{Color, LorenzAttractor, Plot, PlotKind, Simulation, rgb};
 use crate::view::ViewMode;
 
@@ -82,10 +82,11 @@ fn nothing<T>(doc: &Document, value: T) -> Outcome<T> {
 
 // ---- plots --------------------------------------------------------------------------
 
-/// Plot an equation the natural way: a curve (0–1 inputs) or a surface (2 inputs).
+/// Plot an equation the natural way: a curve (0–1 inputs) or a surface (2 inputs), or a
+/// parametric curve typed as a list, `(cos(t), sin(t))`.
 /// `color: None` takes the next palette color.
 pub fn add_plot(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
-    add(doc, text, color, Plot::graph)
+    add(doc, text, color, |color| Plot::from_text(text, doc.resolved(), color))
 }
 
 /// Plot the level curves of a 2-input equation, one every `interval` (`None` = automatic).
@@ -103,7 +104,9 @@ pub fn add_contour(
     if let Some((id, _)) = existing {
         return set_contour_interval(doc, id, interval);
     }
-    add(doc, text, color, |eq, color| Plot::new(eq, color, PlotKind::Contour { interval }))
+    add(doc, text, color, |color| {
+        Plot::new(parse_equation_with(text, doc.resolved())?, color, PlotKind::Contour { interval })
+    })
 }
 
 pub fn set_contour_interval(
@@ -134,10 +137,10 @@ fn add(
     doc: &Document,
     text: &str,
     color: Option<Color>,
-    make: impl FnOnce(Equation, Color) -> mathcore::Result<Plot>,
+    make: impl FnOnce(Color) -> mathcore::Result<Plot>,
 ) -> Outcome<Option<ObjectId>> {
     let color = color.unwrap_or_else(|| next_color(doc));
-    let plot = match parse_equation_with(text, doc.resolved()).and_then(|eq| make(eq, color)) {
+    let plot = match make(color) {
         Ok(plot) => plot,
         Err(e) => return fail(doc, format!("Can't plot '{}': {e}", text.trim())),
     };
@@ -218,21 +221,50 @@ fn next_color(doc: &Document) -> Color {
 // ---- definitions --------------------------------------------------------------------
 
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
-/// must mean one thing. (A test checks every command in `HELP` is here.)
-pub const RESERVED_NAMES: [&str; 25] = [
-    "help", "plot", "contour", "remove", "clear", "show", "add", "set", "view", "range", "undo", "redo",
-    "save", "open", "new", "slider", "every", "color", "auto", "step", "lorenz", "curve", "surface", "for",
+/// must mean one thing, and so must `for t from 0 to k`. (A test checks every command in
+/// `HELP` is here, and every kind name.)
+pub const RESERVED_NAMES: [&str; 27] = [
+    "help",
+    "plot",
+    "contour",
+    "remove",
+    "clear",
+    "show",
+    "add",
+    "set",
+    "view",
+    "range",
+    "undo",
+    "redo",
+    "save",
+    "open",
+    "new",
+    "slider",
+    "every",
+    "color",
+    "auto",
+    "step",
+    "lorenz",
+    "curve",
+    "surface",
+    "parametric",
+    "for",
     "from",
+    "to",
 ];
 
 /// Define a constant (`a = 2`) or a function (`f(x) = x^2 + a`). Defining a name that
 /// exists changes it. Every plot that uses it changes too; if any would stop working,
 /// nothing changes. The value is the definition's id.
 pub fn define(doc: &Document, text: &str) -> Outcome<Option<ObjectId>> {
-    let definition = match checked_definition(text) {
-        Ok(definition) => definition,
-        Err(message) => return fail(doc, message),
-    };
+    match checked_definition(text) {
+        Ok(definition) => define_parsed(doc, definition),
+        Err(message) => fail(doc, message),
+    }
+}
+
+/// `define`, for a definition already read (and checked) by `commands::parse`.
+pub fn define_parsed(doc: &Document, definition: Definition) -> Outcome<Option<ObjectId>> {
     if let Some((id, _)) = doc.definition_named(definition.name()) {
         return change_definition(doc, id, definition);
     }
@@ -298,8 +330,71 @@ pub fn remove_definition(doc: &Document, id: ObjectId) -> Outcome {
     }
 }
 
+/// Set the slider range of the constant `name`: `slider a 0 5 step 0.1` (`step: None`: 100
+/// steps). Only a constant that's a plain number has a slider.
+pub fn set_slider(doc: &Document, name: &str, lo: f64, hi: f64, step: Option<f64>) -> Outcome {
+    let Some((id, definition)) = doc.definition_named(name) else {
+        return fail(doc, format!("Nothing is named {name}. Define it first: {name} = 1"));
+    };
+    if definition.number().is_none() {
+        return fail(
+            doc,
+            format!("Only a constant set to a number has a slider, and {definition} isn't one."),
+        );
+    }
+    let range = match Slider::new(lo, hi, step) {
+        Ok(range) => range,
+        Err(message) => return fail(doc, message),
+    };
+    if doc.definitions().iter().any(|e| e.id == id && e.slider_range == Some(range)) {
+        return nothing(doc, ());
+    }
+    match doc.with_slider_range(id, range) {
+        Some(new_doc) => {
+            let message = format!(
+                "Slider {name}: {} to {}, step {}",
+                format_g(range.lo(), 6),
+                format_g(range.hi(), 6),
+                format_g(range.step(), 6)
+            );
+            done(new_doc, (), message)
+        }
+        None => fail(doc, "That definition no longer exists."),
+    }
+}
+
+/// Move the slider of constant `id` to `value`: the constant becomes that number (tidied:
+/// 0.30000000000000004 is written 0.3), and every plot that uses it follows.
+pub fn slide(doc: &Document, id: ObjectId, value: f64) -> Outcome {
+    let Some(definition) = doc.definition(id) else {
+        return fail(doc, "That definition no longer exists.");
+    };
+    if definition.number().is_none() {
+        return fail(doc, format!("{} has no slider.", definition.name()));
+    }
+    if !value.is_finite() || value.abs() > MAX_COORDINATE {
+        return fail(
+            doc,
+            format!("{} must be a number within ±{}.", definition.name(), format_g(MAX_COORDINATE, 3)),
+        );
+    }
+    let text = format!("{} = {}", definition.name(), tidy(value));
+    let new = match parse_definition(&text) {
+        Ok(new) => new,
+        Err(e) => return fail(doc, e.to_string()),
+    };
+    if new == *definition {
+        return nothing(doc, ());
+    }
+    match doc.replace_definition(id, new) {
+        Ok(Some(new_doc)) => done(new_doc, (), text),
+        Ok(None) => fail(doc, "That definition no longer exists."),
+        Err(rejected) => fail(doc, refusal(&format!("change {}", definition.name()), rejected)),
+    }
+}
+
 /// `text` as a definition, with a name commands don't use; or the error message.
-fn checked_definition(text: &str) -> Result<Definition, String> {
+pub(crate) fn checked_definition(text: &str) -> Result<Definition, String> {
     let definition = parse_definition(text).map_err(|e| format!("Can't define '{}': {e}", text.trim()))?;
     if RESERVED_NAMES.contains(&definition.name()) {
         return Err(format!("'{}' is a command word, so it can't be defined.", definition.name()));

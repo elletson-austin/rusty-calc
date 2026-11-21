@@ -187,3 +187,81 @@ fn opening_a_file_identical_to_the_screen_makes_no_undo_step() {
     assert!(!session.can_undo());
     assert_eq!(session.file(), Some(Path::new("empty.calc")));
 }
+
+// ---- gestures: a slider drag is one undo step ----
+
+fn slide_through(session: &mut Session, gesture: document::Gesture, values: &[f64]) {
+    let (id, _) = session.doc().definition_named("a").expect("a is defined");
+    for value in values {
+        session.apply_in(gesture, |doc| document::actions::slide(doc, id, *value));
+    }
+}
+
+fn a(session: &Session) -> String {
+    session.doc().definition_named("a").unwrap().1.to_string()
+}
+
+#[test]
+fn a_drag_is_one_undo_step_with_one_message() {
+    let mut session = Session::new();
+    session.run_command("a = 2");
+    let logged = session.log().len();
+    let drag = session.begin_gesture();
+    slide_through(&mut session, drag, &[2.5, 3.0, 3.5, 4.0]);
+    assert_eq!(a(&session), "a = 4");
+    let new: Vec<&str> = session.log()[logged..].iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(new, ["a = 4"], "each step's message replaces the last");
+    session.undo();
+    assert_eq!(a(&session), "a = 2", "one undo goes back to before the drag");
+    session.redo();
+    assert_eq!(a(&session), "a = 4");
+}
+
+#[test]
+fn two_drags_are_two_undo_steps() {
+    let mut session = Session::new();
+    session.run_command("a = 2");
+    let first = session.begin_gesture();
+    slide_through(&mut session, first, &[3.0, 4.0]);
+    let second = session.begin_gesture();
+    slide_through(&mut session, second, &[5.0, 6.0]);
+    session.undo();
+    assert_eq!(a(&session), "a = 4");
+    session.undo();
+    assert_eq!(a(&session), "a = 2");
+}
+
+#[test]
+fn anything_else_ends_a_drag() {
+    let mut session = Session::new();
+    session.run_command("a = 2");
+    let drag = session.begin_gesture();
+    slide_through(&mut session, drag, &[3.0]);
+    session.run_command("y = a*x");
+    slide_through(&mut session, drag, &[4.0]); // same gesture, but something came between
+    session.undo();
+    assert_eq!(a(&session), "a = 3");
+    assert_eq!(session.doc().plots().count(), 1, "the plot stays: it was its own step");
+}
+
+#[test]
+fn dragging_back_to_the_start_leaves_nothing_to_undo() {
+    let mut session = Session::new();
+    session.run_command("a = 2");
+    let steps = session.can_undo();
+    let drag = session.begin_gesture();
+    slide_through(&mut session, drag, &[3.0, 2.0]);
+    session.undo();
+    assert_eq!(session.doc().definitions().len(), 0, "the undo went past the drag to the definition");
+    assert!(steps);
+}
+
+#[test]
+fn a_drag_that_starts_with_no_change_still_gets_its_step() {
+    let mut session = Session::new();
+    session.run_command("a = 2");
+    let drag = session.begin_gesture();
+    slide_through(&mut session, drag, &[2.0, 3.0]); // the first step changes nothing
+    session.undo();
+    assert_eq!(a(&session), "a = 2");
+}

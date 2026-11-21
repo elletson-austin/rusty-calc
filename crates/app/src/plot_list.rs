@@ -44,7 +44,7 @@ impl PlotList {
         for (id, plot) in doc.plots() {
             let interval = match plot.kind() {
                 PlotKind::Contour { interval } => Some(interval.unwrap_or(0.0)),
-                PlotKind::Curve | PlotKind::Surface => None,
+                PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => None,
             };
             let row = self.rows.entry(id).or_insert_with(|| RowEdit {
                 text: plot.text().to_string(),

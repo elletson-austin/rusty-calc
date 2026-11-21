@@ -80,6 +80,14 @@ proptest! {
         let _ = parse(&text);
     }
 
+    /// Text shaped like a parametric curve: reading it and sampling it never panic.
+    #[test]
+    fn parametric_never_panics(text in "\\([xyt0-9.+*/^()|, -]{0,24}\\)( for t from [t0-9.+*/^() -]{0,6} to [t0-9.+*/^() -]{0,6})?") {
+        if let Ok(curve) = mathcore::parse_parametric_with(&text, &Definitions::default()) {
+            let _ = mathcore::sample_parametric(&curve, 9);
+        }
+    }
+
     /// Text made of the characters expressions use, so more of it actually parses;
     /// whatever parses must also compile or fail cleanly, and evaluate without panicking.
     #[test]

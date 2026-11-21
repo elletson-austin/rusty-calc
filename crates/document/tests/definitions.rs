@@ -26,7 +26,7 @@ fn texts<T>(outcome: &Outcome<T>) -> Vec<String> {
 fn value(doc: &Document, args: &[f64]) -> f64 {
     let plots: Vec<&Plot> = doc.plots().map(|(_, p)| p).collect();
     let [plot] = plots[..] else { panic!("one plot, not {}", plots.len()) };
-    plot.equation().eval(args)
+    plot.equation().expect("an equation plot").eval(args)
 }
 
 /// Run `line` and expect it to be refused, leaving the document as it was.
@@ -150,6 +150,9 @@ fn every_command_in_help_is_a_reserved_name() {
     for word in commands {
         assert!(RESERVED_NAMES.contains(&word), "'{word}' is a command but could be defined");
     }
+    for kind in document::PlotKind::NAMES {
+        assert!(RESERVED_NAMES.contains(&kind), "'{kind}' is a kind of plot but could be defined");
+    }
 }
 
 #[test]
@@ -198,4 +201,70 @@ fn removing_a_plot_by_text_still_works_when_names_are_defined() {
     let doc = run(&["a = 2", "y = a*x"]);
     let outcome = commands::run(&doc, "remove y = a*x");
     assert_eq!(outcome.doc.plots().count(), 0, "{:?}", texts(&outcome));
+}
+
+// ---- sliders (Python roadmap Step 4d) ----
+
+fn slider_of(doc: &Document, name: &str) -> Option<document::Slider> {
+    let (id, _) = doc.definition_named(name)?;
+    doc.definitions().iter().find(|e| e.id == id)?.slider()
+}
+
+#[test]
+fn a_constant_set_to_a_number_has_a_default_slider() {
+    let doc = run(&["a = 2", "b = 25", "k = 2*pi", "f(x) = x"]);
+    let a = slider_of(&doc, "a").unwrap();
+    assert_eq!((a.lo(), a.hi(), a.step()), (-10.0, 10.0, 0.2));
+    let b = slider_of(&doc, "b").unwrap();
+    assert_eq!((b.lo(), b.hi()), (-10.0, 25.0), "widened to include the value");
+    assert_eq!(slider_of(&doc, "k"), None, "an expression has no slider");
+    assert_eq!(slider_of(&doc, "f"), None, "a function has no slider");
+}
+
+#[test]
+fn the_slider_command_sets_the_range() {
+    let doc = run(&["a = 2"]);
+    let outcome = commands::run(&doc, "slider a 0 5 step 0.1");
+    assert_eq!(texts(&outcome), ["Slider a: 0 to 5, step 0.1"]);
+    let a = slider_of(&outcome.doc, "a").unwrap();
+    assert_eq!((a.lo(), a.hi(), a.step()), (0.0, 5.0, 0.1));
+    let a = slider_of(&commands::run(&doc, "slider a 0 5").doc, "a").unwrap();
+    assert_eq!(a.step(), 0.05, "100 steps by default");
+}
+
+#[test]
+fn bad_slider_commands_are_refused() {
+    let doc = run(&["a = 2", "k = 2*pi"]);
+    assert_eq!(refused(&doc, "slider b 0 1"), "Nothing is named b. Define it first: b = 1");
+    assert!(refused(&doc, "slider k 0 1").starts_with("Only a constant set to a number has a slider"));
+    assert_eq!(refused(&doc, "slider a 5 0"), "The minimum must be less than the maximum.");
+    assert!(refused(&doc, "slider a 0 1 step 2").starts_with("The step must be"));
+    assert!(refused(&doc, "slider a 0 1 step 0").starts_with("The step must be"));
+    assert!(refused(&doc, "slider a 0 inf").starts_with("A slider's range must be finite"));
+}
+
+#[test]
+fn sliding_sets_the_constant_and_moves_the_plots() {
+    // Python roadmap Step 4's done-when check (the document half; the drag is in the app tests)
+    let doc = run(&["a = 2", "y = a*x"]);
+    let (id, _) = doc.definition_named("a").unwrap();
+    let outcome = actions::slide(&doc, id, 0.1 + 0.2);
+    assert_eq!(texts(&outcome), ["a = 0.3"], "tidied: not 0.30000000000000004");
+    assert_eq!(outcome.doc.definition(id).unwrap().to_string(), "a = 0.3");
+    assert_eq!(value(&outcome.doc, &[10.0]), 3.0);
+    assert!(!errors(&actions::slide(&doc, id, f64::NAN)).is_empty());
+    let unchanged = actions::slide(&doc, id, 2.0);
+    assert!(unchanged.messages.is_empty() && unchanged.doc == doc);
+}
+
+#[test]
+fn a_slider_range_stays_while_the_constant_is_a_number() {
+    let doc = run(&["a = 2", "slider a 0 5"]);
+    let renumbered = commands::run(&doc, "a = 3").doc;
+    assert_eq!(slider_of(&renumbered, "a").unwrap().hi(), 5.0);
+    // an expression has no slider; back to a number, it starts from the default again
+    let expression = commands::run(&renumbered, "a = 2*pi").doc;
+    assert_eq!(slider_of(&expression, "a"), None);
+    let back = commands::run(&expression, "a = 1").doc;
+    assert_eq!(slider_of(&back, "a").unwrap().hi(), 10.0);
 }

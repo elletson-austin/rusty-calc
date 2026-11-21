@@ -36,11 +36,13 @@ render                meshes + labels, hover readout, cameras (one per  [done]
                       (document + camera → draw items). Pure; no
                       wgpu dependency (glam, bytemuck only).
 document              Document (one immutable value), pure actions,     [done]
-                      commands (text → action), Session (undo, log),
+                      commands (text → Command → action, and back),
+                      Session (undo, gestures, log),
                       script (Document ↔ .calc text; pure).
 mathcore              Pure math: parse, definitions (inlined while      [done]
                       parsing), diff, simplify, compile,
-                      sample, contours. No dependencies.
+                      sample, contours, parametric curves.
+                      No dependencies.
 ```
 
 ## Rules
@@ -88,9 +90,11 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
 - Parity with the Python version: `tests/parity.rs` in document, mathcore and render. When
   behavior changes on purpose, add the case to the test's `KNOWN_DIFFERENCES` and explain it in
   ROADMAP.md; to add cases, edit the fixture and rerun the Python script next to it.
-- New command: a handler in `crates/document/src/commands.rs` that calls a pure action in
-  `actions.rs`; add it to `HELP`. If the Python version has it too, add its lines to
-  `tests/parity/commands.txt` and regenerate `python_log.txt` with `tests/parity/replay.py`.
+- New command: a `Command` variant in `crates/document/src/commands.rs`. The compiler points at
+  `Display` (printing it back) and `run_command` (calling a pure action in `actions.rs`);
+  reading it in `parse` is up to you, and `command()` in `tests/parse.rs` checks the two agree,
+  so add the variant there. Add it to `HELP` and `RESERVED_NAMES` (a test checks they match).
+  If the Python version has it too, add its lines to `tests/parity/commands.txt` and regenerate `python_log.txt` with `tests/parity/replay.py`.
 - New state in the document (a setting, a kind of object): it isn't saved unless a command
   can set it and `script::to_script` writes that command. Add the command to `command()` in
   `crates/document/tests/script.rs`, so the round-trip property test covers it.

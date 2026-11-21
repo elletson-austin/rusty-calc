@@ -233,6 +233,26 @@ fn contour_in_3d() {
     }
 }
 
+/// The Python plan's Step 4 check: a helix in 3D, and a circle in xy (where the helix,
+/// which isn't flat, doesn't show).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn parametric_helix_and_circle() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["(cos(t), sin(t), t/4) for t from 0 to 6*pi"]);
+        let shot_3d = shot(&mut harness, "3d_parametric_helix", scale);
+        assert_all_plots_visible(&harness, &shot_3d);
+
+        run(&mut harness, &["(3cos(t), 2sin(t))", "view xy", "range x -5 5", "range y -4 4"]);
+        let shot_xy = shot(&mut harness, "2d_parametric_ellipse", scale);
+        // the helix took the first palette color, the ellipse the second
+        assert!(shot_xy.count(RED) > shot_xy.visible(100.0), "the ellipse is drawn in xy");
+        assert_eq!(shot_xy.count(BLUE), 0, "the helix isn't flat, so it's 3D only");
+    }
+}
+
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn surface_and_contour_together() {
@@ -269,12 +289,27 @@ fn tour() {
     let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
-        run(&mut harness, &["z = sin(x)*cos(y)", "contour z = x^2 + y^2 every 25", "y = 2sin(x)", "y = ("]);
+        run(
+            &mut harness,
+            &[
+                "z = sin(x)*cos(y)",
+                "contour z = x^2 + y^2 every 25",
+                "y = 2sin(x)",
+                "(8cos(t), 8sin(t), t/2) for t from 0 to 6*pi",
+                "y = (",
+            ],
+        );
         shot(&mut harness, "tour_3d", scale);
         run(&mut harness, &["view xy", "range x -6 6", "range y -4 4", "y = x^2/4", "tan(x)"]);
         harness.hover_at(egui::pos2(950.0, 250.0));
         shot(&mut harness, "tour_2d", scale);
-        for (tab, name) in [(Tab::Simulations, "tour_tab_simulations"), (Tab::View, "tour_tab_view")] {
+        run(&mut harness, &["a = 1.5", "slider a 0 3", "k = 2*pi", "f(x) = a*sin(k*x/4)", "y = f(x)"]);
+        let tabs = [
+            (Tab::Definitions, "tour_tab_definitions"),
+            (Tab::Simulations, "tour_tab_simulations"),
+            (Tab::View, "tour_tab_view"),
+        ];
+        for (tab, name) in tabs {
             harness.state_mut().tab = tab;
             shot(&mut harness, name, scale);
         }

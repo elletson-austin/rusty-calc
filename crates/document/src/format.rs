@@ -25,6 +25,22 @@ pub fn format_g(x: f64, significant: usize) -> String {
     }
 }
 
+/// The shortest text that reads back as exactly `x`: `5`, `0.25`, `1e-7`, `1.5e30`. What files
+/// and printed commands use, so every number survives a save and open.
+pub fn shortest(x: f64) -> String {
+    // Rust prints the shortest digits that round-trip, in either notation
+    let plain = format!("{x}");
+    let scientific = format!("{x:e}");
+    if scientific.len() < plain.len() { scientific } else { plain }
+}
+
+/// `x` rounded to 12 significant digits, then as `shortest`: a slider at 0.1 + 0.2 shows and
+/// saves `0.3`, not `0.30000000000000004`.
+pub fn tidy(x: f64) -> String {
+    let rounded: f64 = format!("{x:.11e}").parse().expect("a formatted f64 parses");
+    shortest(rounded + 0.0)
+}
+
 fn trim_zeros(text: &str) -> String {
     if text.contains('.') {
         text.trim_end_matches('0').trim_end_matches('.').to_string()

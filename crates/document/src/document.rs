@@ -33,6 +33,63 @@ pub struct Entry {
 pub struct DefinitionEntry {
     pub id: ObjectId,
     pub definition: Definition,
+    /// The slider's range, if set with the `slider` command. Only a constant that's a plain
+    /// number has a slider (see `slider`); without a range set, it gets `Slider::around`.
+    pub slider_range: Option<Slider>,
+}
+
+impl DefinitionEntry {
+    /// The slider for this definition: `None` unless it's a constant that's a plain number.
+    pub fn slider(&self) -> Option<Slider> {
+        let value = self.definition.number()?;
+        Some(self.slider_range.unwrap_or_else(|| Slider::around(value)))
+    }
+}
+
+/// A slider's range and step. Always `lo < hi` and `0 < step ≤ hi - lo`, all finite.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slider {
+    lo: f64,
+    hi: f64,
+    step: f64,
+}
+
+impl Slider {
+    /// `step: None` gives 100 steps across the range. The error says what's wrong.
+    pub fn new(lo: f64, hi: f64, step: Option<f64>) -> Result<Slider, String> {
+        if !(lo.is_finite() && hi.is_finite()) {
+            return Err("A slider's range must be finite numbers.".to_string());
+        }
+        if lo >= hi {
+            return Err("The minimum must be less than the maximum.".to_string());
+        }
+        if !(hi - lo).is_finite() {
+            return Err("That range is too wide.".to_string());
+        }
+        let step = step.unwrap_or((hi - lo) / 100.0);
+        if !(step > 0.0 && step.is_finite() && step <= hi - lo) {
+            return Err("The step must be more than 0 and at most the width of the range.".to_string());
+        }
+        Ok(Slider { lo, hi, step })
+    }
+
+    /// The default: -10 to 10, widened to include `value`, in 100 steps.
+    pub fn around(value: f64) -> Slider {
+        let (lo, hi) = (value.min(-10.0), value.max(10.0));
+        Slider { lo, hi, step: (hi - lo) / 100.0 }
+    }
+
+    pub fn lo(&self) -> f64 {
+        self.lo
+    }
+
+    pub fn hi(&self) -> f64 {
+        self.hi
+    }
+
+    pub fn step(&self) -> f64 {
+        self.step
+    }
 }
 
 /// Why a change to the definitions was refused (nothing changed).
@@ -143,11 +200,14 @@ impl Document {
         Document { next_id: self.next_id, ..Document::default() }
     }
 
-    /// The same objects in the same order, the same definitions (in any order) and the same
+    /// The same objects in the same order, the same definitions and sliders (in any order) and the same
     /// view, whatever their ids: what a file records.
     pub fn same_content(&self, other: &Document) -> bool {
-        let by_name = |doc: &Document| -> BTreeMap<String, Definition> {
-            doc.definitions.iter().map(|e| (e.definition.name().to_string(), e.definition.clone())).collect()
+        let by_name = |doc: &Document| -> BTreeMap<String, (Definition, Option<Slider>)> {
+            let entries = doc.definitions.iter();
+            entries
+                .map(|e| (e.definition.name().to_string(), (e.definition.clone(), e.slider_range)))
+                .collect()
         };
         self.view == other.view
             && self.entries.iter().map(|e| &e.object).eq(other.entries.iter().map(|e| &e.object))
@@ -193,7 +253,7 @@ impl Document {
     pub fn add_definition(&self, definition: Definition) -> Result<(Document, ObjectId), Rejected> {
         let id = ObjectId(self.next_id);
         let mut definitions = self.definitions.clone();
-        definitions.push(DefinitionEntry { id, definition });
+        definitions.push(DefinitionEntry { id, definition, slider_range: None });
         let doc = self.with_definitions(definitions)?;
         Ok((Document { next_id: self.next_id + 1, ..doc }, id))
     }
@@ -207,8 +267,20 @@ impl Document {
     ) -> Result<Option<Document>, Rejected> {
         let Some(index) = self.definitions.iter().position(|e| e.id == id) else { return Ok(None) };
         let mut definitions = self.definitions.clone();
-        definitions[index] = DefinitionEntry { id, definition };
+        // a slider's range stays while the definition is still a plain number
+        let slider_range = definition.number().and(definitions[index].slider_range);
+        definitions[index] = DefinitionEntry { id, definition, slider_range };
         self.with_definitions(definitions).map(Some)
+    }
+
+    /// A new document with the slider range of definition `id` set. `None` if there's no such
+    /// definition, or it has no slider (it isn't a plain number).
+    pub fn with_slider_range(&self, id: ObjectId, range: Slider) -> Option<Document> {
+        let index = self.definitions.iter().position(|e| e.id == id)?;
+        self.definitions[index].definition.number()?;
+        let mut definitions = self.definitions.clone();
+        definitions[index].slider_range = Some(range);
+        Some(Document { definitions, ..self.clone() })
     }
 
     /// A new document without the definition `id`. `Ok(None)` if there's no such definition.

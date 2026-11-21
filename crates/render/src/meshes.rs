@@ -16,7 +16,9 @@
 
 use bytemuck::{Pod, Zeroable};
 use document::{Color, Plane, Plot, PlotKind, format_g};
-use mathcore::{Axis, Equation, Point, nice_spacing, sample_contours, sample_curve, sample_surface};
+use mathcore::{
+    Axis, Equation, Point, nice_spacing, sample_contours, sample_curve, sample_parametric, sample_surface,
+};
 
 /// (lowest, highest) along one axis.
 pub type Range = (f64, f64);
@@ -128,6 +130,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Curve => curve_mesh(plot, region),
         PlotKind::Surface => surface_mesh(plot, region),
         PlotKind::Contour { interval } => contour_mesh(plot, interval, region),
+        PlotKind::Parametric => parametric_mesh(plot, region),
     }?;
     if let (Region::Plane { .. }, Shape::Lines(vertices)) = (region, &mesh.shape)
         && let Some(last) = vertices.last()
@@ -226,7 +229,7 @@ pub fn grid_number(value: f64) -> String {
 // ---- curves ---------------------------------------------------------------------------
 
 fn curve_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    let eq = plot.equation();
+    let eq = plot.equation().expect("a Plot with PlotKind::Curve has an equation");
     let (input_axis, domain, out_span) = match region {
         Region::ThreeD => {
             let input = eq.inputs.first().copied().unwrap_or_else(|| first_axis_except(eq.output));
@@ -245,9 +248,9 @@ fn curve_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     // Sample twice as finely: even samples are segment endpoints, odd ones their midpoints.
     let fine = sample_curve(eq, domain, 2 * CURVE_SAMPLES - 1, Some(input_axis))
         .expect("a curve has at most one input, and input_axis is that input");
-    let points: Vec<Point> = fine.iter().step_by(2).copied().collect();
-    let midpoints: Vec<Point> = fine.iter().skip(1).step_by(2).copied().collect();
-    lines(&curve_segments(&points, &midpoints, eq.output.index(), out_span), plot.color())
+    let mut spans = [f64::INFINITY; 3]; // only the output can jump
+    spans[eq.output.index()] = out_span;
+    lines(&curve_segments(&fine, spans), plot.color())
 }
 
 /// The in-plane axis a curve runs along, or `None` if the curve isn't in this plane.
@@ -277,28 +280,56 @@ fn span((lo, hi): Range) -> f64 {
     hi - lo
 }
 
-/// Consecutive point pairs as line segments, skipping undefined points and asymptotes.
+/// Line segments through finely sampled points: even samples are segment endpoints, odd
+/// ones their midpoints. Skips undefined points and asymptotes.
 ///
-/// Asymptote test, applied only to segments with a big jump: a steep but continuous
+/// Asymptote test, applied to each coordinate that makes a big jump (more than 5% of its
+/// `spans` entry; give `INFINITY` for coordinates that can't jump): a steep but continuous
 /// piece goes steadily one way, so the value halfway along lies between the endpoint
 /// values. Across an asymptote like tan(x) at π/2 the midpoint either shoots outside
 /// them or the curve reverses direction (up to +∞, then back from −∞).
-fn curve_segments(points: &[Point], midpoints: &[Point], out: usize, out_span: f64) -> Vec<Point> {
+fn curve_segments(fine: &[Point], spans: [f64; 3]) -> Vec<Point> {
     let mut vertices = Vec::new();
-    for (pair, mid) in points.windows(2).zip(midpoints) {
-        let (a, b) = (pair[0], pair[1]);
+    for window in fine.windows(3).step_by(2) {
+        let [a, mid, b] = [window[0], window[1], window[2]];
         if !a.iter().chain(&b).all(|c| c.is_finite()) {
             continue;
         }
-        let (fa, fb, fm) = (a[out], b[out], mid[out]);
-        let big_jump = (fb - fa).abs() > 0.05 * out_span;
-        let monotone = (fm - fa) * (fb - fm) >= 0.0; // also false when fm is NaN
-        if big_jump && !monotone {
-            continue;
+        let breaks = (0..3).any(|i| {
+            let (fa, fb, fm) = (a[i], b[i], mid[i]);
+            let big_jump = (fb - fa).abs() > 0.05 * spans[i];
+            let monotone = (fm - fa) * (fb - fm) >= 0.0; // also false when fm is NaN
+            big_jump && !monotone
+        });
+        if !breaks {
+            vertices.extend([a, b]);
         }
-        vertices.extend([a, b]);
     }
     vertices
+}
+
+// ---- parametric curves ----------------------------------------------------------------
+
+/// A parametric curve over its own t range, in 3D, and in a 2D view whose plane it lies
+/// flat in (`(cos(t), sin(t))` in xy). It doesn't depend on the visible range.
+///
+/// A jump counts as big against the curve's own extent along that axis, not the view:
+/// the samples beside an asymptote are the curve's most extreme ones, so crossing it
+/// jumps most of the extent, while a smooth curve turning between two samples doesn't.
+fn parametric_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let curve = plot.parametric_curve().expect("a Plot with PlotKind::Parametric has a curve");
+    if let Region::Plane { plane, .. } = region
+        && !curve.is_flat_along(plane.axes().2)
+    {
+        return None;
+    }
+    let fine = sample_parametric(curve, 2 * CURVE_SAMPLES - 1);
+    let spans: [f64; 3] = std::array::from_fn(|i| {
+        let finite = fine.iter().map(|p| p[i]).filter(|c| c.is_finite());
+        let (lo, hi) = finite.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), c| (lo.min(c), hi.max(c)));
+        hi - lo // NaN when nothing's finite; then nothing is drawn anyway
+    });
+    lines(&curve_segments(&fine, spans), plot.color())
 }
 
 // ---- surfaces -------------------------------------------------------------------------
@@ -308,7 +339,8 @@ fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         return None; // a surface has no flat picture; use a contour for that
     }
     let n = SURFACE_SAMPLES;
-    let grid = sample_surface(plot.equation(), plot.domain(), plot.domain(), n)
+    let eq = plot.equation().expect("a Plot with PlotKind::Surface has an equation");
+    let grid = sample_surface(eq, plot.domain(), plot.domain(), n)
         .expect("a Plot with PlotKind::Surface has 2 inputs");
     let color = plot.color();
 
@@ -346,7 +378,7 @@ fn face_normal([a, b, c]: [Point; 3]) -> Point {
 /// Level curves. In 3D each one floats at its height c; in the 2D plane of the equation's
 /// inputs (xy for z = f(x, y)) they're drawn flat, like a topographic map.
 fn contour_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Mesh> {
-    let eq = plot.equation();
+    let eq = plot.equation().expect("a Plot with PlotKind::Contour has an equation");
     let ranges = match region {
         Region::ThreeD => (plot.domain(), plot.domain()),
         Region::Plane { plane, h_range, v_range } => {

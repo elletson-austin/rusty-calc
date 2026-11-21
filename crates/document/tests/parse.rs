@@ -1,0 +1,175 @@
+//! The `Command` type: `commands::parse` reads a line, `Display` prints it back, and the two
+//! agree for every command (the round-trip property below).
+
+use document::commands::{Command, ParseError, Removal, parse};
+use document::{Simulation, ViewMode, color_from_hex};
+use mathcore::{Axis, parse_definition};
+use proptest::prelude::*;
+
+fn parsed(line: &str) -> Command {
+    parse(line).unwrap_or_else(|e| panic!("parse({line:?}): {e:?}"))
+}
+
+fn message(line: &str) -> String {
+    match parse(line) {
+        Err(ParseError::Message(message)) => message,
+        other => panic!("parse({line:?}) should fail with a message, got {other:?}"),
+    }
+}
+
+#[test]
+fn lines_read_as_commands() {
+    let red = color_from_hex("#ff0000");
+    assert_eq!(parsed("y = x^2"), Command::Plot { equation: "y = x^2".into(), color: None });
+    assert_eq!(parsed("PLOT  y = x  color #ff0000"), Command::Plot { equation: "y = x".into(), color: red });
+    let helix = "(cos(t), sin(t), t/4) for t from 0 to 4*pi";
+    assert_eq!(parsed(helix), Command::Plot { equation: helix.into(), color: None });
+    let plot = Command::Plot { equation: helix.into(), color: red };
+    assert_eq!(parsed(&plot.to_string()), plot);
+    assert_eq!(
+        parsed("contour z = x*y every 2.5 color #ff0000"),
+        Command::Contour { equation: "z = x*y".into(), interval: Some(2.5), color: red }
+    );
+    assert_eq!(
+        parsed("contour z = x*y every auto"),
+        Command::Contour { equation: "z = x*y".into(), interval: None, color: None }
+    );
+    assert_eq!(parsed("f(x) = x^2"), Command::Define(parse_definition("f(x) = x^2").unwrap()));
+    assert_eq!(
+        parsed("slider a 0 5 step 0.1"),
+        Command::Slider { name: "a".into(), lo: 0.0, hi: 5.0, step: Some(0.1) }
+    );
+    assert_eq!(
+        parsed("slider rho -1 1"),
+        Command::Slider { name: "rho".into(), lo: -1.0, hi: 1.0, step: None }
+    );
+    assert_eq!(parsed("remove a"), Command::Remove(Removal::Named("a".into())));
+    assert_eq!(
+        parsed("remove contour z = x*y"),
+        Command::Remove(Removal::Plot { kind: "contour", equation: "z = x*y".into() })
+    );
+    assert_eq!(parsed("remove Lorenz"), Command::Remove(Removal::Simulation(Simulation::Lorenz)));
+    assert_eq!(parsed("view 2d"), Command::View(ViewMode::Plane(document::Plane::Xy)));
+    assert_eq!(parsed("range y -1 1"), Command::Range { axis: Axis::Y, lo: -1.0, hi: 1.0 });
+    assert_eq!(parsed("range AUTO"), Command::AutoRange);
+    assert_eq!(
+        parsed("set lorenz RHO 20 dt 0.01"),
+        Command::Set { sim: Simulation::Lorenz, params: vec![("rho".into(), 20.0), ("dt".into(), 0.01)] }
+    );
+}
+
+#[test]
+fn bad_lines_say_why() {
+    assert_eq!(message("plot"), "Usage: plot <equation>");
+    assert_eq!(message("slider a 0"), "Usage: slider <name> <min> <max> [step <size>]");
+    assert_eq!(message("slider a 0 x"), "'x' isn't a number.");
+    assert_eq!(message("slider a 0 5 by 2"), "Usage: slider <name> <min> <max> [step <size>]");
+    assert_eq!(message("y = x color red"), "'red' isn't a color. Use #rrggbb, like color #5c9efa.");
+    assert_eq!(message("save x.calc"), "'save' only works in the command bar.");
+    assert!(message("every = 2").contains("command word"));
+    // which axis is wrong depends on the view, so `run` words it
+    assert_eq!(parse("range q 1 2"), Err(ParseError::UnknownAxis("q".into())));
+}
+
+#[test]
+fn printed_commands_look_like_typed_ones() {
+    for line in [
+        "plot y = x^2 color #ff8800",
+        "contour z = x*y every 0.5",
+        "f(x, y) = x*y",
+        "slider a 0 5 step 0.1",
+        "remove surface z = x*y",
+        "set lorenz rho 20 seed 3",
+        "view xz",
+        "range x -1e-7 1e30",
+        "range auto",
+    ] {
+        assert_eq!(parsed(line).to_string(), line);
+    }
+}
+
+// ---- parse(print(cmd)) == cmd, for every kind of command ----
+
+fn number() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        (-20i32..20).prop_map(f64::from),
+        -1e6f64..1e6,
+        any::<f64>().prop_filter("finite", |x| x.is_finite()),
+        prop::sample::select(vec![0.1, 1e-7, 1e-300, 1e300, 2.0 / 3.0, -0.0]),
+    ]
+}
+
+fn equation() -> impl Strategy<Value = String> {
+    prop::sample::select(vec![
+        "y = x^2",
+        "z = sin(x)*cos(y)",
+        "x = y*z",
+        "tan(x)",
+        "z = f(x, y) - a",
+        "x^2 + rho*y",
+    ])
+    .prop_map(String::from)
+}
+
+fn color() -> impl Strategy<Value = Option<document::Color>> {
+    prop::option::of(any::<[u8; 3]>().prop_map(|[r, g, b]| document::rgb(r, g, b)))
+}
+
+fn name() -> impl Strategy<Value = String> {
+    prop::sample::select(vec!["a", "k", "rho", "Phi", "f", "g"]).prop_map(String::from)
+}
+
+fn definition() -> impl Strategy<Value = mathcore::Definition> {
+    prop_oneof![
+        (name(), number()).prop_map(|(n, v)| format!("{n} = {}", document::shortest(v))),
+        (name(), equation()).prop_map(|(n, body)| format!("{n}(x, y) = {}", body.replace(" = ", " + "))),
+        name().prop_map(|n| format!("{n}(s) = s^2 + 2*pi")),
+    ]
+    .prop_map(|text| parse_definition(&text).unwrap())
+}
+
+fn command() -> impl Strategy<Value = Command> {
+    let removal = prop_oneof![
+        prop_oneof![name(), equation()].prop_map(Removal::Named),
+        (prop::sample::select(vec!["curve", "surface", "contour"]), equation())
+            .prop_map(|(kind, equation)| Removal::Plot { kind, equation }),
+        Just(Removal::Simulation(Simulation::Lorenz)),
+    ];
+    let params = prop::collection::vec(
+        (prop::sample::select(vec!["sigma", "rho", "dt", "steps"]).prop_map(String::from), number()),
+        1..4,
+    );
+    let views = prop::sample::select(vec![
+        ViewMode::ThreeD,
+        ViewMode::Plane(document::Plane::Xy),
+        ViewMode::Plane(document::Plane::Xz),
+        ViewMode::Plane(document::Plane::Yz),
+    ]);
+    prop_oneof![
+        Just(Command::Help),
+        Just(Command::Clear),
+        Just(Command::AutoRange),
+        Just(Command::Add(Simulation::Lorenz)),
+        (equation(), color()).prop_map(|(equation, color)| Command::Plot { equation, color }),
+        (equation(), prop::option::of(number()), color())
+            .prop_map(|(equation, interval, color)| Command::Contour { equation, interval, color }),
+        definition().prop_map(Command::Define),
+        (name(), number(), number(), prop::option::of(number()))
+            .prop_map(|(name, lo, hi, step)| Command::Slider { name, lo, hi, step }),
+        removal.prop_map(Command::Remove),
+        prop::sample::select(vec!["diff(x^2*y, x)", "integrate(t, t, 0, 1)", "a^2"])
+            .prop_map(|text| Command::Show(text.to_string())),
+        params.prop_map(|params| Command::Set { sim: Simulation::Lorenz, params }),
+        views.prop_map(Command::View),
+        (prop::sample::select(Axis::ALL.to_vec()), number(), number())
+            .prop_map(|(axis, lo, hi)| Command::Range { axis, lo, hi }),
+    ]
+}
+
+proptest! {
+    #[test]
+    fn every_command_reads_back_as_printed(cmd in command()) {
+        let line = cmd.to_string();
+        prop_assert_eq!(parse(&line), Ok(cmd), "printed as {:?}", line);
+    }
+}

@@ -1,0 +1,130 @@
+//! Parametric curves in the document (Python roadmap Step 4f): typing them, editing them,
+//! definitions they use, removing them, and saving them.
+
+use document::actions;
+use document::commands;
+use document::script::{load_script, to_script};
+use document::{Document, Level, ObjectId, Outcome, Plot, PlotKind};
+
+fn run(lines: &[&str]) -> Document {
+    lines.iter().fold(Document::default(), |doc, line| {
+        let outcome = commands::run(&doc, line);
+        let errors = errors(&outcome);
+        assert!(errors.is_empty(), "{line}: {errors:?}");
+        outcome.doc
+    })
+}
+
+fn errors<T>(outcome: &Outcome<T>) -> Vec<String> {
+    outcome.messages.iter().filter(|m| m.level == Level::Error).map(|m| m.text.clone()).collect()
+}
+
+fn texts<T>(outcome: &Outcome<T>) -> Vec<String> {
+    outcome.messages.iter().map(|m| m.text.clone()).collect()
+}
+
+fn only_plot(doc: &Document) -> (ObjectId, &Plot) {
+    let plots: Vec<(ObjectId, &Plot)> = doc.plots().collect();
+    let [plot] = plots[..] else { panic!("one plot, not {}", plots.len()) };
+    plot
+}
+
+#[test]
+fn typing_a_list_plots_a_parametric_curve() {
+    let outcome = commands::run(&Document::default(), "(cos(t), sin(t), t/4)");
+    assert_eq!(texts(&outcome), ["Plotted (cos(t), sin(t), t/4) (parametric)"]);
+    let (_, plot) = only_plot(&outcome.doc);
+    assert_eq!(plot.kind(), PlotKind::Parametric);
+    assert_eq!(plot.equation(), None);
+    let curve = plot.parametric_curve().unwrap();
+    assert_eq!(curve.components.len(), 3);
+    assert_eq!(plot.label(), "(cos(t), sin(t), t/4)");
+
+    let doc = run(&["plot (t, t^2) for t from -1 to 1 color #ff0000"]);
+    let (_, plot) = only_plot(&doc);
+    assert_eq!(plot.parametric_curve().unwrap().t_range, (-1.0, 1.0));
+    assert_eq!(plot.color(), document::rgb(0xff, 0, 0));
+}
+
+#[test]
+fn bad_curves_are_refused() {
+    let outcome = commands::run(&Document::default(), "(x, t)");
+    assert_eq!(
+        errors(&outcome),
+        ["Can't plot '(x, t)': A parametric curve's only variable is t; the x component uses x"]
+    );
+    assert_eq!(outcome.doc, Document::default());
+    let outcome = commands::run(&Document::default(), "contour (cos(t), sin(t))");
+    assert_eq!(errors(&outcome).len(), 1, "a contour needs an equation");
+}
+
+#[test]
+fn the_same_curve_twice_is_a_note() {
+    let doc = run(&["(cos(t), sin(t))"]);
+    let outcome = commands::run(&doc, "(cos(t), sin(t))");
+    assert_eq!(texts(&outcome), ["'(cos(t), sin(t))' is already plotted as a parametric."]);
+    assert_eq!(outcome.doc, doc);
+}
+
+#[test]
+fn editing_turns_curves_and_parametric_curves_into_each_other() {
+    let doc = run(&["y = x^2"]);
+    let (id, _) = only_plot(&doc);
+    let doc = actions::edit_plot(&doc, id, "(t, t^2)").doc;
+    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Parametric);
+    let doc = actions::edit_plot(&doc, id, "z = x*y").doc;
+    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Surface);
+}
+
+#[test]
+fn definitions_change_the_curve_and_cant_break_it() {
+    let doc = run(&["r = 2", "k = 3", "(r*cos(t), r*sin(t)) for t from 0 to k"]);
+    let point = |doc: &Document| only_plot(doc).1.parametric_curve().unwrap().point(0.0);
+    assert_eq!(point(&doc), [2.0, 0.0, 0.0]);
+
+    let doc = commands::run(&doc, "r = 5").doc;
+    assert_eq!(point(&doc), [5.0, 0.0, 0.0], "the curve follows r");
+    let doc = commands::run(&doc, "k = 4").doc;
+    assert_eq!(only_plot(&doc).1.parametric_curve().unwrap().t_range, (0.0, 4.0), "and its range follows k");
+
+    let outcome = commands::run(&doc, "remove r");
+    assert_eq!(outcome.doc, doc);
+    assert!(
+        errors(&outcome)[0].starts_with("Can't remove r: used by (r*cos(t), r*sin(t))"),
+        "{:?}",
+        texts(&outcome)
+    );
+    let outcome = commands::run(&doc, "k = -1");
+    assert!(errors(&outcome)[0].contains("smaller number to a larger one"), "{:?}", texts(&outcome));
+}
+
+#[test]
+fn t_cant_be_defined_and_to_is_reserved() {
+    let doc = Document::default();
+    assert_eq!(
+        errors(&commands::run(&doc, "t = 2")),
+        ["Can't define 't = 2': 't' is a variable, so it can't be defined"]
+    );
+    assert_eq!(errors(&commands::run(&doc, "to = 2")), ["'to' is a command word, so it can't be defined."]);
+}
+
+#[test]
+fn removing_by_text_or_kind() {
+    let doc = run(&["(cos(t), sin(t))"]);
+    let outcome = commands::run(&doc, "remove (cos(t), sin(t))");
+    assert_eq!(texts(&outcome), ["Removed (cos(t), sin(t)) (parametric)"]);
+    assert_eq!(outcome.doc.plots().count(), 0);
+    assert_eq!(commands::run(&doc, "remove parametric (cos(t), sin(t))").doc.plots().count(), 0);
+}
+
+#[test]
+fn saved_and_opened() {
+    let doc = run(&["k = 3", "(cos(t), sin(t), t/4) for t from 0 to k*pi", "(t, t)"]);
+    let script = to_script(&doc);
+    assert!(script.contains("plot (cos(t), sin(t), t/4) for t from 0 to k*pi color #"), "{script}");
+    let loaded = load_script(&Document::default(), &script);
+    assert!(errors(&loaded).is_empty(), "{:?}", texts(&loaded));
+    assert_eq!(to_script(&loaded.doc), script);
+    let kinds: Vec<PlotKind> = loaded.doc.plots().map(|(_, p)| p.kind()).collect();
+    assert_eq!(kinds, [PlotKind::Parametric, PlotKind::Parametric]);
+}

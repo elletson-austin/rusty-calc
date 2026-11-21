@@ -30,6 +30,21 @@ pub const MAX_HISTORY: usize = 200;
 /// Messages kept in the log; the oldest are dropped first.
 pub const MAX_LOG: usize = 1000;
 
+/// One continuous change, like dragging a slider: every step of it is one undo step, and
+/// its messages replace each other in the log. Get one from `Session::begin_gesture`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gesture(u64);
+
+/// The gesture the last change belonged to.
+#[derive(Debug, Clone, Copy)]
+struct Ongoing {
+    gesture: Gesture,
+    /// Whether the gesture has made an undo step yet.
+    stepped: bool,
+    /// Messages its last change logged (at the end of the log).
+    logged: usize,
+}
+
 /// Names a scene (see the module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct SceneId(u64);
@@ -53,6 +68,9 @@ pub struct Session {
     saved: BTreeMap<SceneId, Saved>,
     next_scene: u64,
     log: Vec<Message>,
+    next_gesture: u64,
+    /// Set while the latest changes belong to one gesture; anything else ends it.
+    ongoing: Option<Ongoing>,
 }
 
 impl Default for Session {
@@ -67,6 +85,8 @@ impl Default for Session {
             saved,
             next_scene: 1,
             log: Vec::new(),
+            next_gesture: 0,
+            ongoing: None,
         }
     }
 }
@@ -99,6 +119,7 @@ impl Session {
     /// create an undo step.
     pub fn apply<T>(&mut self, action: impl FnOnce(&Document) -> Outcome<T>) -> T {
         let Outcome { doc, messages, value } = action(&self.doc);
+        self.ongoing = None;
         self.commit(doc, self.scene);
         self.log.extend(messages);
         self.trim_log();
@@ -112,6 +133,7 @@ impl Session {
         file: Option<PathBuf>,
         action: impl FnOnce(&Document) -> Outcome<T>,
     ) -> T {
+        self.ongoing = None;
         let Outcome { doc, messages, value } = action(&self.doc);
         let scene = SceneId(self.next_scene);
         self.next_scene += 1;
@@ -122,11 +144,49 @@ impl Session {
         value
     }
 
+    /// A new gesture, for `apply_in`.
+    pub fn begin_gesture(&mut self) -> Gesture {
+        self.next_gesture += 1;
+        Gesture(self.next_gesture)
+    }
+
+    /// Like `apply`, as one step of `gesture`: all of a gesture's changes are one undo step
+    /// (back to before it began), and each step's messages replace the last step's. Any
+    /// other change, undo, redo or message ends the gesture.
+    pub fn apply_in<T>(&mut self, gesture: Gesture, action: impl FnOnce(&Document) -> Outcome<T>) -> T {
+        let Outcome { doc, messages, value } = action(&self.doc);
+        let stepped = match self.ongoing {
+            // later steps of a gesture that has its undo step: change the document in place
+            Some(ongoing) if ongoing.gesture == gesture && ongoing.stepped => {
+                self.log.truncate(self.log.len().saturating_sub(ongoing.logged));
+                self.future.clear();
+                self.doc = doc;
+                let (before, scene) = self.history.last().expect("a gesture that stepped has an undo step");
+                if *before == self.doc && *scene == self.scene {
+                    self.history.pop(); // dragged back to where it began: nothing to undo
+                    false
+                } else {
+                    true
+                }
+            }
+            Some(ongoing) if ongoing.gesture == gesture => {
+                self.log.truncate(self.log.len().saturating_sub(ongoing.logged));
+                self.commit(doc, self.scene)
+            }
+            _ => self.commit(doc, self.scene),
+        };
+        self.ongoing = Some(Ongoing { gesture, stepped, logged: messages.len() });
+        self.log.extend(messages);
+        self.trim_log();
+        value
+    }
+
     /// Make `doc` (in `scene`) current. If the document changed, the old one becomes an
     /// undo step; if only the scene changed (opening a file identical to what's on screen),
-    /// there's nothing to undo.
-    fn commit(&mut self, doc: Document, scene: SceneId) {
-        if doc != self.doc {
+    /// there's nothing to undo. Returns whether it made an undo step.
+    fn commit(&mut self, doc: Document, scene: SceneId) -> bool {
+        let changed = doc != self.doc;
+        if changed {
             let old_doc = std::mem::replace(&mut self.doc, doc);
             self.history.push((old_doc, self.scene));
             if self.history.len() > MAX_HISTORY {
@@ -136,6 +196,7 @@ impl Session {
         }
         self.scene = scene;
         self.forget_unreachable_scenes();
+        changed
     }
 
     /// The file the current scene was opened from or last saved to.
@@ -187,6 +248,7 @@ impl Session {
     }
 
     pub fn undo(&mut self) {
+        self.ongoing = None;
         match self.history.pop() {
             Some((doc, scene)) => {
                 let current =
@@ -198,6 +260,7 @@ impl Session {
     }
 
     pub fn redo(&mut self) {
+        self.ongoing = None;
         match self.future.pop() {
             Some((doc, scene)) => {
                 let current =
@@ -211,6 +274,7 @@ impl Session {
     /// Add an info message to the log without changing the document (the UI uses this to
     /// echo typed commands and to say hello).
     pub fn info(&mut self, text: &str) {
+        self.ongoing = None;
         self.log.push(Message { level: Level::Info, text: text.to_string() });
         self.trim_log();
     }
@@ -218,6 +282,7 @@ impl Session {
     /// Add an error message to the log without changing the document (the app uses this
     /// when a file can't be read or written).
     pub fn error(&mut self, text: &str) {
+        self.ongoing = None;
         self.log.push(Message { level: Level::Error, text: text.to_string() });
         self.trim_log();
     }

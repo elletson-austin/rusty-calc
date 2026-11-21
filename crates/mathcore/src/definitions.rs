@@ -63,6 +63,13 @@ impl Definition {
         !self.params.is_empty()
     }
 
+    /// The value of a constant whose body is a plain number (`a = 2.5`): one that can have a
+    /// slider. `None` for a function, or a body like `2*pi`.
+    pub fn number(&self) -> Option<f64> {
+        let value: f64 = self.body.trim().parse().ok()?;
+        (self.params.is_empty() && value.is_finite()).then_some(value)
+    }
+
     /// The names in `defined` this definition's body refers to.
     pub fn references(&self, defined: &[Definition]) -> BTreeSet<String> {
         let (variables, functions) = name_sets(defined, &self.params);

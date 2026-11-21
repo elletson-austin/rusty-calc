@@ -273,3 +273,73 @@ fn meshes_are_deterministic() {
     let surface = graph("z = sin(x)*cos(y)");
     assert_eq!(plot_mesh(&surface, Region::ThreeD), plot_mesh(&surface, Region::ThreeD));
 }
+
+// ---- parametric curves ----------------------------------------------------------------
+
+fn parametric(text: &str) -> Plot {
+    let curve = mathcore::parse_parametric_with(text, &mathcore::Definitions::default()).unwrap();
+    Plot::parametric(curve, RED).unwrap()
+}
+
+#[test]
+fn a_helix_in_3d() {
+    let vertices = lines(plot_mesh(&parametric("(cos(t), sin(t), t/4)"), Region::ThreeD));
+    assert_eq!(vertices.len(), 2 * (CURVE_SAMPLES - 1), "one unbroken line");
+    assert_eq!(vertices[0].position, [1.0, 0.0, 0.0]);
+    let last = vertices.last().unwrap().position;
+    assert!(
+        close(last[0], 1.0, 1e-6)
+            && close(last[1], 0.0, 1e-6)
+            && close(last[2], std::f32::consts::FRAC_PI_2, 1e-6)
+    );
+    for v in &vertices {
+        let [x, y, _] = v.position;
+        assert!(close(x * x + y * y, 1.0, 1e-5), "on the unit cylinder: {v:?}");
+    }
+}
+
+#[test]
+fn a_flat_curve_shows_in_its_plane_only() {
+    let circle = parametric("(cos(t), sin(t))");
+    let xy = plot_mesh(&circle, plane(Plane::Xy, (-0.5, 0.5), (-0.5, 0.5))).unwrap();
+    assert_eq!(xy.vertex_count(), 2 * (CURVE_SAMPLES - 1), "the whole curve, not just what's visible");
+    assert_eq!(xy.labels.len(), 1, "labelled in 2D");
+    assert_eq!(xy.labels[0].text, "(cos(t), sin(t))");
+    assert_eq!(plot_mesh(&circle, plane(Plane::Xz, (-1.0, 1.0), (-1.0, 1.0))), None);
+
+    let in_xz = parametric("(cos(t), 0, sin(t))");
+    assert!(plot_mesh(&in_xz, plane(Plane::Xz, (-1.0, 1.0), (-1.0, 1.0))).is_some());
+    assert_eq!(plot_mesh(&in_xz, plane(Plane::Xy, (-1.0, 1.0), (-1.0, 1.0))), None);
+
+    let helix = parametric("(cos(t), sin(t), t/4)");
+    for p in [Plane::Xy, Plane::Xz, Plane::Yz] {
+        assert_eq!(plot_mesh(&helix, plane(p, (-1.0, 1.0), (-1.0, 1.0))), None, "3D only");
+    }
+}
+
+#[test]
+fn parametric_curves_break_at_asymptotes() {
+    // tan(t) has asymptotes at π/2 and 3π/2
+    let vertices = lines(plot_mesh(&parametric("(t, tan(t))"), Region::ThreeD));
+    // steep pieces beside an asymptote stay (they're the curve), but none jumps across it
+    for s in vertices.chunks(2) {
+        let (a, b) = (s[0].position[1], s[1].position[1]);
+        assert!(!(a > 10.0 && b < -10.0), "a segment crosses an asymptote: {s:?}");
+    }
+    assert!(vertices.len() >= 2 * (CURVE_SAMPLES - 4), "only those segments are left out");
+}
+
+#[test]
+fn a_coarse_spiral_stays_unbroken() {
+    // 16 turns in 500 samples: big segments, turning at every extreme, but no asymptotes
+    let vertices =
+        lines(plot_mesh(&parametric("(t*cos(t), t*sin(t)) for t from 0 to 32*pi"), Region::ThreeD));
+    assert_eq!(vertices.len(), 2 * (CURVE_SAMPLES - 1));
+}
+
+#[test]
+fn undefined_parts_are_left_out() {
+    let vertices = lines(plot_mesh(&parametric("(t, sqrt(t)) for t from -1 to 1"), Region::ThreeD));
+    assert!(vertices.iter().all(|v| v.position[0] >= 0.0));
+    assert_eq!(plot_mesh(&parametric("(sqrt(-1), t)"), Region::ThreeD), None);
+}

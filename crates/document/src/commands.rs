@@ -1,20 +1,35 @@
-//! Typed commands → actions. This file only translates text; the work happens in actions.rs.
+//! Typed commands: text → `Command` → action. This file only translates; the work happens
+//! in actions.rs.
+//!
+//! ```text
+//! line ──parse──▶ Command ──run──▶ action(&doc, …) → Outcome
+//!                 Command ──Display──▶ line          (what saved files are made of)
+//! ```
+//!
+//! The printer sits beside the parser, so `parse(&cmd.to_string()) == Ok(cmd)` for every
+//! command (a property test checks it), and `script::to_script` builds `Command`s.
 //!
 //! `undo` and `redo` aren't here: they change the history, not the document, so
 //! `Session::run_command` handles them. `new`, `open` and `save` read and write files, so
 //! the app runs them; this file only recognizes them (`file_command`).
 
-use mathcore::Axis;
+use std::fmt;
+
+use mathcore::{Axis, Definition, is_definition};
 
 use crate::actions::{self, Outcome, RANGES_ONLY_IN_2D};
 use crate::document::Document;
-use crate::plot::{Color, PlotKind, Simulation, color_from_hex};
+use crate::format::shortest;
+use crate::plot::{Color, PlotKind, Simulation, color_from_hex, color_to_hex};
 use crate::view::ViewMode;
 
 pub const HELP: &str = "Commands:
   plot <equation>          plot a curve or surface: plot z = sin(x)*cos(y)
   <equation>               anything that isn't a command is plotted: y = x^2
+  (cos(t), sin(t), t/4)    a parametric curve (2 or 3 parts), t from 0 to 2*pi;
+    ... for t from 0 to 4*pi   or over another range
   a = 2, f(x) = x^2 + a    define a constant or a function; use them in plots: y = f(x) - a
+  slider a 0 5 [step 0.1]  set the range of a constant's slider (Definitions tab)
   plot <eq> color #ff8800  ... in a color of your choice (contour too)
   contour <equation>       level curves f(x, y) = c: contour z = x^2 + y^2
   contour <eq> every 5     one level curve every 5 (every auto: let it choose)
@@ -36,34 +51,189 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
   integrate(f, t, a, b)    ∫ from a to b of f dt  (b can be x: an antiderivative)";
 
+/// One typed line, read. Text that's math (an equation, an expression) stays text: the
+/// actions read it against the document's definitions.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    Help,
+    /// `plot <equation> [color #rrggbb]`, or an equation on its own.
+    Plot {
+        equation: String,
+        color: Option<Color>,
+    },
+    /// `contour <equation> [every <interval>] [color #rrggbb]`; `interval: None` is `auto`.
+    Contour {
+        equation: String,
+        interval: Option<f64>,
+        color: Option<Color>,
+    },
+    /// `a = 2` or `f(x) = x^2`.
+    Define(Definition),
+    /// `slider <name> <min> <max> [step <size>]`
+    Slider {
+        name: String,
+        lo: f64,
+        hi: f64,
+        step: Option<f64>,
+    },
+    Remove(Removal),
+    Clear,
+    /// `show <expression>`
+    Show(String),
+    /// `add lorenz`
+    Add(Simulation),
+    /// `set lorenz <param> <value> …`, names lowercased (unknown ones are refused when run).
+    Set {
+        sim: Simulation,
+        params: Vec<(String, f64)>,
+    },
+    View(ViewMode),
+    Range {
+        axis: Axis,
+        lo: f64,
+        hi: f64,
+    },
+    /// `range auto`
+    AutoRange,
+}
+
+/// What `remove` removes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Removal {
+    /// `remove <text>`: the definition with that name, or else the plot with that text.
+    Named(String),
+    /// `remove curve|surface|contour|parametric <text>`
+    Plot { kind: &'static str, equation: String },
+    /// `remove lorenz`
+    Simulation(Simulation),
+}
+
+/// Why a line isn't a command.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParseError {
+    /// The message to show.
+    Message(String),
+    /// `range q 1 2`: which message depends on the view (in 3D, ranges don't apply at all),
+    /// so `run` decides.
+    UnknownAxis(String),
+}
+
 /// Run one typed line against `doc`. A line like `a = 2` or `f(x) = …` defines; anything
 /// else that isn't a command is plotted.
 pub fn run(doc: &Document, line: &str) -> Outcome {
-    let line = line.trim();
-    if line.is_empty() {
+    if line.trim().is_empty() {
         return Outcome { doc: doc.clone(), messages: vec![], value: () };
     }
+    match parse(line) {
+        Ok(command) => run_command(doc, command),
+        Err(ParseError::Message(message)) => error(doc, &message),
+        // same order of checks as set_range: "2D only" comes before "which axis"
+        Err(ParseError::UnknownAxis(_)) if !doc.view().is_2d() => error(doc, RANGES_ONLY_IN_2D),
+        Err(ParseError::UnknownAxis(axis)) => error(doc, &format!("Unknown axis '{axis}'. Use x, y, or z.")),
+    }
+}
+
+/// Run a command already read.
+pub fn run_command(doc: &Document, command: Command) -> Outcome {
+    match command {
+        Command::Help => info(doc, HELP),
+        Command::Plot { equation, color } => actions::add_plot(doc, &equation, color).discard_value(),
+        Command::Contour { equation, interval, color } => {
+            actions::add_contour(doc, &equation, interval, color).discard_value()
+        }
+        Command::Define(definition) => actions::define_parsed(doc, definition).discard_value(),
+        Command::Slider { name, lo, hi, step } => actions::set_slider(doc, &name, lo, hi, step),
+        Command::Remove(Removal::Named(text)) => match doc.definition_named(&text) {
+            Some((id, _)) => actions::remove_definition(doc, id),
+            None => actions::remove_plot_by_text(doc, &text, None),
+        },
+        Command::Remove(Removal::Plot { kind, equation }) => {
+            actions::remove_plot_by_text(doc, &equation, Some(kind))
+        }
+        Command::Remove(Removal::Simulation(sim)) => actions::remove_simulation(doc, sim),
+        Command::Clear => actions::clear(doc),
+        Command::Show(text) => actions::show(doc, &text).discard_value(),
+        Command::Add(sim) => actions::add_simulation(doc, sim),
+        Command::Set { sim, params } => {
+            let params: Vec<(&str, f64)> =
+                params.iter().map(|(name, value)| (name.as_str(), *value)).collect();
+            actions::update_simulation(doc, sim, &params)
+        }
+        Command::View(mode) => actions::set_view(doc, mode),
+        Command::Range { axis, lo, hi } => actions::set_range(doc, axis, lo, hi),
+        Command::AutoRange => actions::auto_range(doc),
+    }
+}
+
+/// Read one line. Command names are any case; equations and names keep theirs.
+pub fn parse(line: &str) -> Result<Command, ParseError> {
+    let line = line.trim();
     let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
+    let usage = |text: &str| Err(ParseError::Message(text.to_string()));
     match name.to_lowercase().as_str() {
-        "help" => info(doc, HELP),
-        "plot" if rest.is_empty() => error(doc, "Usage: plot <equation>"),
-        "plot" => plot(doc, rest),
-        "contour" => contour(doc, rest),
-        "remove" => remove(doc, rest),
-        "clear" => actions::clear(doc),
-        "show" if rest.is_empty() => error(doc, "Usage: show <expression>"),
-        "show" => actions::show(doc, rest).discard_value(),
-        "add" => add(doc, rest),
-        "set" => set(doc, rest),
-        "view" => view(doc, rest),
-        "range" => range(doc, rest),
+        "" => usage("Type a command or an equation (try: help)"),
+        "help" => Ok(Command::Help),
+        "plot" if rest.is_empty() => usage("Usage: plot <equation>"),
+        "plot" => parse_plot(rest),
+        "contour" => parse_contour(rest),
+        "slider" => parse_slider(rest),
+        "remove" => parse_remove(rest),
+        "clear" => Ok(Command::Clear),
+        "show" if rest.is_empty() => usage("Usage: show <expression>"),
+        "show" => Ok(Command::Show(rest.to_string())),
+        "add" => parse_add(rest),
+        "set" => parse_set(rest),
+        "view" => parse_view(rest),
+        "range" => parse_range(rest),
         // reached from a file, or from a session without an app around it
         name @ ("undo" | "redo" | "new" | "open" | "save") => {
-            error(doc, &format!("'{name}' only works in the command bar."))
+            usage(&format!("'{name}' only works in the command bar."))
         }
-        _ if mathcore::is_definition(line) => actions::define(doc, line).discard_value(),
-        _ => plot(doc, line), // not a command or a definition: treat it as an equation
+        _ if is_definition(line) => {
+            actions::checked_definition(line).map(Command::Define).map_err(ParseError::Message)
+        }
+        _ => parse_plot(line), // not a command or a definition: an equation
+    }
+}
+
+/// The line that reads back as this command.
+impl fmt::Display for Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let color =
+            |color: &Option<Color>| color.map(|c| format!(" color {}", color_to_hex(c))).unwrap_or_default();
+        match self {
+            Command::Help => f.write_str("help"),
+            Command::Plot { equation, color: c } => write!(f, "plot {equation}{}", color(c)),
+            Command::Contour { equation, interval, color: c } => {
+                let every = interval.map(|i| format!(" every {}", shortest(i))).unwrap_or_default();
+                write!(f, "contour {equation}{every}{}", color(c))
+            }
+            Command::Define(definition) => write!(f, "{definition}"),
+            Command::Slider { name, lo, hi, step } => {
+                write!(f, "slider {name} {} {}", shortest(*lo), shortest(*hi))?;
+                match step {
+                    Some(step) => write!(f, " step {}", shortest(*step)),
+                    None => Ok(()),
+                }
+            }
+            Command::Remove(Removal::Named(text)) => write!(f, "remove {text}"),
+            Command::Remove(Removal::Plot { kind, equation }) => write!(f, "remove {kind} {equation}"),
+            Command::Remove(Removal::Simulation(sim)) => write!(f, "remove {}", sim.name()),
+            Command::Clear => f.write_str("clear"),
+            Command::Show(text) => write!(f, "show {text}"),
+            Command::Add(sim) => write!(f, "add {}", sim.name()),
+            Command::Set { sim, params } => {
+                write!(f, "set {}", sim.name())?;
+                for (name, value) in params {
+                    write!(f, " {name} {}", shortest(*value))?;
+                }
+                Ok(())
+            }
+            Command::View(mode) => write!(f, "view {}", mode.name()),
+            Command::Range { axis, lo, hi } => write!(f, "range {axis} {} {}", shortest(*lo), shortest(*hi)),
+            Command::AutoRange => f.write_str("range auto"),
+        }
     }
 }
 
@@ -112,34 +282,33 @@ fn message(doc: &Document, level: actions::Level, text: &str) -> Outcome {
     }
 }
 
-/// `[plot] <equation> [color #rrggbb]`
-fn plot(doc: &Document, rest: &str) -> Outcome {
-    match split_color(rest) {
-        Ok((equation, color)) => actions::add_plot(doc, equation, color).discard_value(),
-        Err(message) => error(doc, &message),
-    }
+fn message_err<T>(text: impl Into<String>) -> Result<T, ParseError> {
+    Err(ParseError::Message(text.into()))
+}
+
+/// `<equation> [color #rrggbb]`
+fn parse_plot(rest: &str) -> Result<Command, ParseError> {
+    let (equation, color) = split_color(rest)?;
+    Ok(Command::Plot { equation: equation.trim().to_string(), color })
 }
 
 /// Split a trailing `color #rrggbb` off a command: (the rest, the color if there was one).
-fn split_color(rest: &str) -> Result<(&str, Option<Color>), String> {
+fn split_color(rest: &str) -> Result<(&str, Option<Color>), ParseError> {
     let Some((before, hex)) = rest.rsplit_once(" color ") else {
         return Ok((rest, None));
     };
     match color_from_hex(hex.trim()) {
         Some(color) => Ok((before, Some(color))),
-        None => Err(format!("'{}' isn't a color. Use #rrggbb, like color #5c9efa.", hex.trim())),
+        None => message_err(format!("'{}' isn't a color. Use #rrggbb, like color #5c9efa.", hex.trim())),
     }
 }
 
 /// `contour <equation> [every <interval|auto>] [color #rrggbb]`
-fn contour(doc: &Document, rest: &str) -> Outcome {
-    let (rest, color) = match split_color(rest) {
-        Ok(split) => split,
-        Err(message) => return error(doc, &message),
-    };
+fn parse_contour(rest: &str) -> Result<Command, ParseError> {
+    let (rest, color) = split_color(rest)?;
     let (equation, interval_text) = rest.rsplit_once(" every ").unwrap_or((rest, "auto"));
     if equation.trim().is_empty() {
-        return error(doc, "Usage: contour <equation> [every <number>]");
+        return message_err("Usage: contour <equation> [every <number>]");
     }
     let interval_text = interval_text.trim();
     let interval = if interval_text.eq_ignore_ascii_case("auto") {
@@ -148,17 +317,36 @@ fn contour(doc: &Document, rest: &str) -> Outcome {
         match interval_text.parse::<f64>() {
             Ok(value) => Some(value),
             Err(_) => {
-                let usage = format!("'{interval_text}' isn't a number. Usage: contour <equation> every 5");
-                return error(doc, &usage);
+                return message_err(format!(
+                    "'{interval_text}' isn't a number. Usage: contour <equation> every 5"
+                ));
             }
         }
     };
-    actions::add_contour(doc, equation, interval, color).discard_value()
+    Ok(Command::Contour { equation: equation.trim().to_string(), interval, color })
+}
+
+/// `slider <name> <min> <max> [step <size>]`
+fn parse_slider(rest: &str) -> Result<Command, ParseError> {
+    let usage = || message_err("Usage: slider <name> <min> <max> [step <size>]");
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let (name, numbers, step) = match words[..] {
+        [name, lo, hi] => (name, [lo, hi], None),
+        [name, lo, hi, step_word, step] if step_word.eq_ignore_ascii_case("step") => {
+            (name, [lo, hi], Some(step))
+        }
+        _ => return usage(),
+    };
+    let number = |text: &str| {
+        text.parse::<f64>().map_err(|_| ParseError::Message(format!("'{text}' isn't a number.")))
+    };
+    let step = step.map(number).transpose()?;
+    Ok(Command::Slider { name: name.to_string(), lo: number(numbers[0])?, hi: number(numbers[1])?, step })
 }
 
 /// `set lorenz <param> <value> [<param> <value> …]`
-fn set(doc: &Document, rest: &str) -> Outcome {
-    let usage = || error(doc, "Usage: set lorenz <param> <value> [<param> <value> …]");
+fn parse_set(rest: &str) -> Result<Command, ParseError> {
+    let usage = || message_err("Usage: set lorenz <param> <value> [<param> <value> …]");
     let rest = rest.to_lowercase();
     let words: Vec<&str> = rest.split_whitespace().collect();
     let Some((name, pairs)) = words.split_first() else {
@@ -173,47 +361,44 @@ fn set(doc: &Document, rest: &str) -> Outcome {
     let mut params = Vec::new();
     for pair in pairs.chunks(2) {
         match pair[1].parse::<f64>() {
-            Ok(value) => params.push((pair[0], value)),
-            Err(_) => return error(doc, &format!("'{}' isn't a number.", pair[1])),
+            Ok(value) => params.push((pair[0].to_string(), value)),
+            Err(_) => return message_err(format!("'{}' isn't a number.", pair[1])),
         }
     }
-    actions::update_simulation(doc, sim, &params)
+    Ok(Command::Set { sim, params })
 }
 
-/// `remove [curve|surface|contour] <equation>` or `remove lorenz`
-fn remove(doc: &Document, rest: &str) -> Outcome {
-    if let Some((id, _)) = doc.definition_named(rest) {
-        return actions::remove_definition(doc, id);
-    }
+/// `remove [curve|surface|contour] <equation>`, `remove <name>` or `remove lorenz`
+fn parse_remove(rest: &str) -> Result<Command, ParseError> {
     if let Some(sim) = Simulation::from_name(&rest.to_lowercase()) {
-        return actions::remove_simulation(doc, sim);
+        return Ok(Command::Remove(Removal::Simulation(sim)));
     }
     let (first, after) = rest.split_once(' ').unwrap_or((rest, ""));
     let first = first.to_lowercase();
     if let Some(kind) = PlotKind::NAMES.iter().find(|k| **k == first)
         && !after.trim().is_empty()
     {
-        actions::remove_plot_by_text(doc, after, Some(kind))
+        Ok(Command::Remove(Removal::Plot { kind, equation: after.trim().to_string() }))
     } else if !rest.is_empty() {
-        actions::remove_plot_by_text(doc, rest, None)
+        Ok(Command::Remove(Removal::Named(rest.to_string())))
     } else {
-        error(doc, "Usage: remove [curve|surface|contour] <equation>   or   remove lorenz")
+        message_err("Usage: remove [curve|surface|contour] <equation>   or   remove lorenz")
     }
 }
 
 /// `add lorenz`
-fn add(doc: &Document, rest: &str) -> Outcome {
+fn parse_add(rest: &str) -> Result<Command, ParseError> {
     match Simulation::from_name(&rest.to_lowercase()) {
-        Some(sim) => actions::add_simulation(doc, sim),
+        Some(sim) => Ok(Command::Add(sim)),
         None => {
             let names: Vec<&str> = Simulation::ALL.iter().map(|s| s.name()).collect();
-            error(doc, &format!("Usage: add {}   (to plot, use: plot <equation>)", names.join(" | ")))
+            message_err(format!("Usage: add {}   (to plot, use: plot <equation>)", names.join(" | ")))
         }
     }
 }
 
 /// `view 3d | xy | xz | yz` (`view 2d xy` works too; `view 2d` alone means xy)
-fn view(doc: &Document, rest: &str) -> Outcome {
+fn parse_view(rest: &str) -> Result<Command, ParseError> {
     let rest = rest.to_lowercase();
     let mut words: Vec<&str> = rest.split_whitespace().collect();
     if words.first() == Some(&"2d") {
@@ -224,30 +409,29 @@ fn view(doc: &Document, rest: &str) -> Outcome {
     }
     match words[..] {
         [word] => match ViewMode::from_name(word) {
-            Some(mode) => actions::set_view(doc, mode),
-            None => error(doc, &format!("Unknown view '{word}'. Use 3d, xy, xz, or yz.")),
+            Some(mode) => Ok(Command::View(mode)),
+            None => message_err(format!("Unknown view '{word}'. Use 3d, xy, xz, or yz.")),
         },
-        _ => error(doc, "Usage: view 3d | xy | xz | yz"),
+        _ => message_err("Usage: view 3d | xy | xz | yz"),
     }
 }
 
 /// `range <axis> <min> <max>` or `range auto`
-fn range(doc: &Document, rest: &str) -> Outcome {
+fn parse_range(rest: &str) -> Result<Command, ParseError> {
     let rest = rest.to_lowercase();
     let words: Vec<&str> = rest.split_whitespace().collect();
     if words == ["auto"] {
-        return actions::auto_range(doc);
+        return Ok(Command::AutoRange);
     }
+    let usage = || message_err("Usage: range <x|y|z> <min> <max>   or   range auto");
     let [axis, lo, hi] = words[..] else {
-        return error(doc, "Usage: range <x|y|z> <min> <max>   or   range auto");
+        return usage();
     };
     let (Ok(lo), Ok(hi)) = (lo.parse::<f64>(), hi.parse::<f64>()) else {
-        return error(doc, "Usage: range <x|y|z> <min> <max>   or   range auto");
+        return usage();
     };
     match Axis::from_name(axis) {
-        Some(axis) => actions::set_range(doc, axis, lo, hi),
-        // same order of checks as set_range: "2D only" comes before "which axis"
-        None if !doc.view().is_2d() => error(doc, RANGES_ONLY_IN_2D),
-        None => error(doc, &format!("Unknown axis '{axis}'. Use x, y, or z.")),
+        Some(axis) => Ok(Command::Range { axis, lo, hi }),
+        None => Err(ParseError::UnknownAxis(axis.to_string())),
     }
 }

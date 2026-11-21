@@ -4,7 +4,10 @@
 //! kind of plot, so an invalid plot (a surface with one input) can't exist. The same
 //! equation can be shown several ways at once (a surface and a contour).
 
-use mathcore::{Definitions, Equation, MathError, Result, parse_equation_with};
+use mathcore::{
+    Definitions, Equation, MathError, Parametric, Result, is_parametric, parse_equation_with,
+    parse_parametric_with,
+};
 
 use crate::format::format_g;
 
@@ -60,41 +63,56 @@ pub enum PlotKind {
     /// Level curves f(x, y) = c, at every multiple of `interval` (`None` = automatic).
     /// In 3D each curve floats at its height c.
     Contour { interval: Option<f64> },
+    /// `(cos(t), sin(t), t/4) for t from 0 to 2*pi`: a point for each t. Drawn in 3D, and
+    /// in a 2D plane when it lies flat in it.
+    Parametric,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 3] = ["curve", "surface", "contour"];
+    pub const NAMES: [&str; 4] = ["curve", "surface", "contour", "parametric"];
 
     pub fn name(&self) -> &'static str {
         match self {
             PlotKind::Curve => "curve",
             PlotKind::Surface => "surface",
             PlotKind::Contour { .. } => "contour",
+            PlotKind::Parametric => "parametric",
         }
     }
 
     /// How many points drawing this kind of plot evaluates.
     pub fn points(&self) -> usize {
         match self {
-            PlotKind::Curve => 2 * CURVE_SAMPLES - 1,
+            PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
             PlotKind::Surface => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
         }
     }
 
-    /// The numbers of input variables this kind of plot can show.
+    /// The numbers of input variables this kind of plot can show (none for a parametric
+    /// curve: it isn't drawn from an equation).
     fn allowed_inputs(&self) -> &'static [usize] {
         match self {
             PlotKind::Curve => &[0, 1],
             PlotKind::Surface | PlotKind::Contour { .. } => &[2],
+            PlotKind::Parametric => &[],
         }
     }
 }
 
+/// What a plot draws: an equation (curves, surfaces, contours) or a parametric curve.
+/// `Plot`'s constructors pair `Parametric` with `PlotKind::Parametric` and `Equation`
+/// with every other kind.
+#[derive(Debug, Clone, PartialEq)]
+enum Source {
+    Equation(Equation),
+    Parametric(Parametric),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plot {
-    equation: Equation,
+    source: Source,
     color: Color,
     domain: (f64, f64),
     kind: PlotKind,
@@ -105,6 +123,12 @@ impl Plot {
     pub fn new(equation: Equation, color: Color, kind: PlotKind) -> Result<Plot> {
         let n = equation.inputs.len();
         let allowed = kind.allowed_inputs();
+        if kind == PlotKind::Parametric {
+            return Err(MathError::new(format!(
+                "A parametric curve is a list like (cos(t), sin(t)), not the equation '{}'",
+                equation.text
+            )));
+        }
         if !allowed.contains(&n) {
             let allowed: Vec<String> = allowed.iter().map(|i| i.to_string()).collect();
             return Err(MathError::new(format!(
@@ -122,17 +146,15 @@ impl Plot {
                 format_g(interval, 6)
             )));
         }
-        let cost = equation.cost_per_point() * kind.points() as f64;
-        if cost > MAX_PLOT_COST {
-            return Err(MathError::new(format!(
-                "'{}' is too slow to draw as a {}: about {:.0} million evaluations (the limit is {:.0} million; each nested integral costs 64×). Use show for a single value.",
-                equation.text,
-                kind.name(),
-                cost / 1e6,
-                MAX_PLOT_COST / 1e6
-            )));
-        }
-        Ok(Plot { equation, color, domain: DEFAULT_DOMAIN, kind })
+        check_cost(&equation.text, kind, equation.cost_per_point())?;
+        Ok(Plot { source: Source::Equation(equation), color, domain: DEFAULT_DOMAIN, kind })
+    }
+
+    /// A parametric curve, if it isn't too slow to draw.
+    pub fn parametric(curve: Parametric, color: Color) -> Result<Plot> {
+        let kind = PlotKind::Parametric;
+        check_cost(&curve.text, kind, curve.cost_per_point())?;
+        Ok(Plot { source: Source::Parametric(curve), color, domain: DEFAULT_DOMAIN, kind })
     }
 
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
@@ -142,13 +164,38 @@ impl Plot {
         Plot::new(equation, color, kind)
     }
 
-    pub fn equation(&self) -> &Equation {
-        &self.equation
+    /// What typing `text` plots, read against `defs`: a parametric curve for a list like
+    /// `(cos(t), sin(t))`, otherwise the graph of the equation.
+    pub fn from_text(text: &str, defs: &Definitions, color: Color) -> Result<Plot> {
+        if is_parametric(text) {
+            Plot::parametric(parse_parametric_with(text, defs)?, color)
+        } else {
+            Plot::graph(parse_equation_with(text, defs)?, color)
+        }
+    }
+
+    /// The equation, for every kind but `Parametric`.
+    pub fn equation(&self) -> Option<&Equation> {
+        match &self.source {
+            Source::Equation(equation) => Some(equation),
+            Source::Parametric(_) => None,
+        }
+    }
+
+    /// The curve, for `PlotKind::Parametric`.
+    pub fn parametric_curve(&self) -> Option<&Parametric> {
+        match &self.source {
+            Source::Equation(_) => None,
+            Source::Parametric(curve) => Some(curve),
+        }
     }
 
     /// What the user typed.
     pub fn text(&self) -> &str {
-        &self.equation.text
+        match &self.source {
+            Source::Equation(equation) => &equation.text,
+            Source::Parametric(curve) => &curve.text,
+        }
     }
 
     pub fn color(&self) -> Color {
@@ -165,39 +212,62 @@ impl Plot {
 
     /// The same plot with a different kind (e.g. a new contour interval), if it fits.
     pub fn with_kind(&self, kind: PlotKind) -> Result<Plot> {
-        Ok(Plot { domain: self.domain, ..Plot::new(self.equation.clone(), self.color, kind)? })
-    }
-
-    /// The same kind of plot with a different equation, if it fits.
-    pub fn with_equation(&self, equation: Equation) -> Result<Plot> {
-        Ok(Plot { domain: self.domain, ..Plot::new(equation, self.color, self.kind)? })
+        let plot = match &self.source {
+            Source::Equation(equation) => Plot::new(equation.clone(), self.color, kind)?,
+            Source::Parametric(curve) if kind == PlotKind::Parametric => {
+                Plot::parametric(curve.clone(), self.color)?
+            }
+            Source::Parametric(curve) => {
+                return Err(MathError::new(format!(
+                    "'{}' is a parametric curve; it can't be drawn as a {}",
+                    curve.text,
+                    kind.name()
+                )));
+            }
+        };
+        Ok(plot.with_domain(self.domain))
     }
 
     pub fn with_domain(&self, domain: (f64, f64)) -> Plot {
         Plot { domain, ..self.clone() }
     }
 
-    /// This plot with the equation `text`, read against `defs`, keeping color and domain.
-    /// A curve can become a surface and back (both are "the graph"); a contour stays a
-    /// contour, so it fails if the equation stops having 2 inputs.
+    /// This plot with the text `text`, read against `defs`, keeping color and domain.
+    /// Curves, surfaces and parametric curves turn into each other (each is just what
+    /// typing the text plots); a contour stays a contour, so it fails if the equation
+    /// stops having 2 inputs.
     pub fn with_text(&self, text: &str, defs: &Definitions) -> Result<Plot> {
-        let equation = parse_equation_with(text, defs)?;
-        match self.kind {
-            PlotKind::Curve | PlotKind::Surface => {
-                Plot::graph(equation, self.color).map(|p| p.with_domain(self.domain))
+        let plot = match self.kind {
+            PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => {
+                Plot::from_text(text, defs, self.color)?
             }
-            PlotKind::Contour { .. } => self.with_equation(equation),
-        }
+            PlotKind::Contour { .. } => Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?,
+        };
+        Ok(plot.with_domain(self.domain))
     }
 
     /// How commands and messages name this plot: `y = x^2`, or `contour z = x*y` for a
     /// contour (whose text could also be a surface).
     pub fn label(&self) -> String {
         match self.kind {
-            PlotKind::Curve | PlotKind::Surface => self.text().to_string(),
+            PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => self.text().to_string(),
             PlotKind::Contour { .. } => format!("contour {}", self.text()),
         }
     }
+}
+
+/// Refuses a plot that would take more than `MAX_PLOT_COST` evaluations to draw.
+fn check_cost(text: &str, kind: PlotKind, cost_per_point: f64) -> Result<()> {
+    let cost = cost_per_point * kind.points() as f64;
+    if cost > MAX_PLOT_COST {
+        return Err(MathError::new(format!(
+            "'{text}' is too slow to draw as a {}: about {:.0} million evaluations (the limit is {:.0} million; each nested integral costs 64×). Use show for a single value.",
+            kind.name(),
+            cost / 1e6,
+            MAX_PLOT_COST / 1e6
+        )));
+    }
+    Ok(())
 }
 
 // ---- simulations ------------------------------------------------------------------

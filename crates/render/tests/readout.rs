@@ -152,3 +152,12 @@ fn readout_is_deterministic() {
         assert_eq!(readout(&plots, plane, (0.5, 0.25), 0.01), readout(&plots, plane, (0.5, 0.25), 0.01));
     }
 }
+
+#[test]
+fn parametric_curves_have_no_line() {
+    let circle =
+        mathcore::parse_parametric_with("(cos(t), sin(t))", &mathcore::Definitions::default()).unwrap();
+    let circle = Plot::parametric(circle, RED).unwrap();
+    let lines = readout([&circle, &graph("y = x", BLUE)], Plane::Xy, (0.5, 0.5), 0.01);
+    assert_eq!(texts(&lines), ["x = 0.50,  y = 0.50", "y = x:  y = 0.5"]);
+}

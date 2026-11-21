@@ -22,12 +22,12 @@ mod view;
 
 pub use actions::{Level, Message, Outcome};
 pub use commands::FileCommand;
-pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, SceneObject};
-pub use format::format_g;
+pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, SceneObject, Slider};
+pub use format::{format_g, shortest, tidy};
 pub use plot::{
     CONTOUR_SAMPLES, CURVE_SAMPLES, Color, DEFAULT_DOMAIN, LorenzAttractor, MAX_PLOT_COST, Plot, PlotKind,
     SURFACE_SAMPLES, Simulation, color_from_hex, color_to_hex, rgb,
 };
-pub use script::{load_script, to_script};
-pub use session::{MAX_HISTORY, MAX_LOG, Session};
+pub use script::{load_script, script_commands, to_script};
+pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};
 pub use view::{Plane, ViewMode, ViewState};
