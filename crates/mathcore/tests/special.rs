@@ -253,3 +253,12 @@ fn nested_factorials_count_toward_the_depth_limit() {
     let err = mathcore::parse(&nested(150)).unwrap_err().to_string();
     assert!(err.contains("nested too deeply"), "{err}");
 }
+
+#[test]
+fn subnormal_x_is_a_pole_not_nan() {
+    // cot(πx) overflows to ∞ there; the polynomial must still give ±∞, not 0·∞ = NaN
+    for n in [1.0, 2.0, 7.0, 50.0] {
+        let (above, below) = (polygamma(n, 5e-324), polygamma(n, -5e-324));
+        assert!(above.is_infinite() && below.is_infinite(), "order {n}: {above}, {below}");
+    }
+}

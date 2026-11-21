@@ -184,7 +184,10 @@ fn cot_derivative_poly(n: i32, x: f64) -> f64 {
         }
         coeffs = next;
     }
-    coeffs[..n as usize + 2].iter().rev().fold(0.0, |acc, a| acc * c + a) // Horner's rule
+    // Horner's rule, starting from the leading coefficient: starting from 0 would give
+    // 0·∞ = NaN when c overflows (x within ~1e-308 of 0)
+    let (leading, rest) = coeffs[..n as usize + 2].split_last().expect("at least two coefficients");
+    rest.iter().rev().fold(*leading, |acc, a| acc * c + a)
 }
 
 /// sin(πx), exact in its argument: x − round(x) has no rounding error, while π·x for

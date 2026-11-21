@@ -145,7 +145,8 @@ fn parse_range(rest: &str, defs: &Definitions) -> Result<(f64, f64)> {
         return Err(MathError::new(RANGE_USAGE));
     };
     let (lo, hi) = (&bounds[..to], &bounds[to + 1..]);
-    if lo.is_empty() || hi.is_empty() {
+    // a second "to" would read as t·o
+    if lo.is_empty() || hi.is_empty() || hi.iter().any(|w| is(w, "to")) {
         return Err(MathError::new(RANGE_USAGE));
     }
     let (lo, hi) = (bound(&lo.join(" "), defs)?, bound(&hi.join(" "), defs)?);

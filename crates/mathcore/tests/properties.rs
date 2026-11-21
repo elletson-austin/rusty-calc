@@ -115,10 +115,18 @@ proptest! {
     fn diff_matches_finite_differences(e in smooth_expr(), x in -1.5f64..1.5, y in -1.5f64..1.5) {
         let f = compile(&e, &["x", "y"]).unwrap();
         let dfdx = compile(&diff(&e, "x").unwrap(), &["x", "y"]).unwrap();
-        let h = 1e-5;
-        let numeric = (f.eval(&[x + h, y]) - f.eval(&[x - h, y])) / (2.0 * h);
+        let slope = |h: f64| (f.eval(&[x + h, y]) - f.eval(&[x - h, y])) / (2.0 * h);
+        let (numeric, coarser) = (slope(1e-5), slope(2e-5));
         let symbolic = dfdx.eval(&[x, y]);
         prop_assume!(numeric.is_finite() && numeric.abs() < 1e4);
+        // Only where the finite difference can be trusted:
+        // - f is small enough that rounding it doesn't swamp the step. Rounding costs
+        //   |f|·1e-16, amplified by 1/h (x + exp(27) has slope 1 but differences to 0, at
+        //   every step size, so the next check can't see it);
+        // - two step sizes agree, so f doesn't change faster than the step resolves
+        //   (sin(exp(9 + x)) near 0 is off by 0.1%).
+        prop_assume!(f.eval(&[x, y]).abs() < 1e6);
+        prop_assume!((numeric - coarser).abs() <= 1e-6 * (1.0 + numeric.abs()));
         prop_assert!((numeric - symbolic).abs() <= 1e-4 * (1.0 + symbolic.abs()), "d/dx {} = {}: {} vs {}", e, diff(&e, "x").unwrap(), symbolic, numeric);
     }
 

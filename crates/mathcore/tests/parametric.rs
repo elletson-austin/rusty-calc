@@ -112,3 +112,9 @@ fn bad_curves() {
         assert!(err.contains(message), "{bad}: {err}");
     }
 }
+
+#[test]
+fn a_second_to_is_a_usage_error() {
+    let err = error("(t, t) for t from 0 to 1 to 2");
+    assert!(err.contains("for t from 0 to 2*pi"), "{err}");
+}

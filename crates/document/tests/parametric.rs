@@ -128,3 +128,22 @@ fn saved_and_opened() {
     let kinds: Vec<PlotKind> = loaded.doc.plots().map(|(_, p)| p.kind()).collect();
     assert_eq!(kinds, [PlotKind::Parametric, PlotKind::Parametric]);
 }
+
+#[test]
+fn dragging_a_slider_through_values_the_range_refuses() {
+    // k is the end of t's range: k ≤ 0 is refused mid-drag, and the drag carries on after
+    let mut session = document::Session::new();
+    session.run_command("k = 3");
+    session.run_command("(cos(t), sin(t)) for t from 0 to k");
+    let (id, _) = session.doc().definition_named("k").unwrap();
+    let end = |s: &document::Session| only_plot(s.doc()).1.parametric_curve().unwrap().t_range.1;
+
+    let drag = session.begin_gesture();
+    for value in [2.0, 0.5, -1.0, 0.0, 1.5] {
+        session.apply_in(drag, |doc| actions::slide(doc, id, value));
+        let expected = if value > 0.0 { value } else { 0.5 }; // refused: stays where it was
+        assert_eq!(end(&session), expected, "after sliding to {value}");
+    }
+    session.undo();
+    assert_eq!(end(&session), 3.0, "one undo restores the start of the drag");
+}
