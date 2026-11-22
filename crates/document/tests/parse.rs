@@ -148,6 +148,11 @@ fn command() -> impl Strategy<Value = Command> {
     prop_oneof![
         Just(Command::Help),
         Just(Command::Clear),
+        (equation(), any::<bool>(), color()).prop_map(|(equation, normed, color)| Command::Gradient {
+            equation,
+            normed,
+            color
+        }),
         (any::<bool>(), prop::option::of(prop::sample::select(PlotKind::NAMES.to_vec())), equation())
             .prop_map(|(hidden, kind, text)| Command::Hide { hidden, kind, text }),
         Just(Command::AutoRange),

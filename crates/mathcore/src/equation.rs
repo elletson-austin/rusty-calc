@@ -9,6 +9,7 @@
 
 use std::fmt;
 
+use crate::calculus::diff;
 use crate::compile::{Compiled, compile};
 use crate::definitions::Definitions;
 use crate::error::{MathError, Result};
@@ -71,6 +72,13 @@ impl Equation {
     /// How many nodes one evaluation visits (see `Compiled::cost`).
     pub fn cost_per_point(&self) -> f64 {
         self.compiled.cost()
+    }
+
+    /// ∇ of the right-hand side: one compiled partial derivative per input, in `inputs`
+    /// order, each a function of all the inputs. Fails where `diff` can (`min`, `max`).
+    pub fn gradient(&self) -> Result<Vec<Compiled>> {
+        let names: Vec<&str> = self.inputs.iter().map(|a| a.name()).collect();
+        names.iter().map(|var| compile(&diff(&self.expr, var)?, &names)).collect()
     }
 }
 

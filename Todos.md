@@ -9,6 +9,10 @@ DESIGN.md still explains the vision and principles.
 - [x] Step 2: Save and open as command scripts (`.calc` files)
 - [x] Step 3: Frame plan and cameras as data (fixes 2D→3D zoom carry-over)
 - [x] Step 4: Definitions, sliders, parametric curves
+- [ ] **Revision R: operations vs plotting.** Operations (gradient, tangent plane, …) apply to
+      a function and give a typed result (a function, vector field, point or number); plotting
+      shows a result by its type (a function as a graph or contours, a vector field as
+      arrows). Functions are defined once. Details to discuss before implementing.
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
 
 ## Multivariable calculus (this semester)
@@ -18,7 +22,7 @@ DESIGN.md still explains the vision and principles.
 - [ ] Contours: label each level with its value; show when the 50-line cap kicks in
 - [x] 3D camera frames what's plotted: a clipping box (`range` in 3D), contours picked inside it
 - [ ] Set one plot's domain (e.g. a region for a double integral), beyond the box's
-- [ ] Gradient vector field: arrows of ∇f on a grid
+- [x] Gradient vector field: arrows of ∇f on a grid (`gradient z = f`, `normed` for all one length)
 - [x] Tangent plane to a surface at a point: `tangent z = f at (a, b)`, and `tangent(f, a[, b])`
 - [x] Tangent line to a curve: `tangent y = x^2 at 1`
 - [x] Drag a tangent's point (along the surface in 3D, along the curve in 2D)

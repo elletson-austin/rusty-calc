@@ -79,3 +79,17 @@ fn sampling_is_deterministic() {
         sample_curve(&eq, (0.0, 1.0), 500, None).unwrap()
     );
 }
+
+#[test]
+fn the_gradient_of_an_equation() {
+    let eq = parse_equation("z = x^2*y + 3y").unwrap();
+    let grad = eq.gradient().unwrap();
+    assert_eq!(grad.len(), 2);
+    // ∇ = (2xy, x² + 3) at (2, 5)
+    assert_eq!(grad[0].eval(&[2.0, 5.0]), 20.0);
+    assert_eq!(grad[1].eval(&[2.0, 5.0]), 7.0);
+    // in the equation's own inputs: x = g(y, z) has ∇ = (∂/∂y, ∂/∂z)
+    let grad = parse_equation("x = y*z^2").unwrap().gradient().unwrap();
+    assert_eq!((grad[0].eval(&[3.0, 2.0]), grad[1].eval(&[3.0, 2.0])), (4.0, 12.0));
+    assert!(parse_equation("z = min(x, y)").unwrap().gradient().is_err(), "diff can't take min");
+}

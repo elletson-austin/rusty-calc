@@ -214,6 +214,46 @@ fn finish_move(doc: &Document, moved: Result<Document, String>, message: String)
     }
 }
 
+/// Plot the gradient field of a 2-input equation: arrows of ∇f, scaled to |∇f|, or all one
+/// length when `normed`. If that equation already has a gradient field, just set `normed`.
+pub fn add_gradient(
+    doc: &Document,
+    text: &str,
+    normed: bool,
+    color: Option<Color>,
+) -> Outcome<Option<ObjectId>> {
+    let target = meaning(text);
+    let existing = doc
+        .plots()
+        .find(|(_, p)| matches!(p.kind(), PlotKind::Gradient { .. }) && meaning(p.text()) == target);
+    if let Some((id, _)) = existing {
+        return set_gradient_normed(doc, id, normed);
+    }
+    add(doc, text, color, |color| {
+        Plot::new(parse_equation_with(text, doc.resolved())?, color, PlotKind::Gradient { normed })
+    })
+}
+
+/// Switch a gradient field's arrows between scaled to |∇f| and all one length.
+pub fn set_gradient_normed(doc: &Document, id: ObjectId, normed: bool) -> Outcome<Option<ObjectId>> {
+    let Some(plot) = doc.plot(id) else {
+        return fail(doc, "That plot no longer exists.");
+    };
+    let PlotKind::Gradient { normed: current } = plot.kind() else {
+        return fail(doc, format!("{} is a {}, not a gradient field.", plot.text(), plot.kind().name()));
+    };
+    if normed == current {
+        return nothing(doc, Some(id));
+    }
+    match plot.with_kind(PlotKind::Gradient { normed }) {
+        Err(e) => fail(doc, e.to_string()),
+        Ok(new_plot) => {
+            let how = if normed { "all one length" } else { "scaled to |∇f|" };
+            replace_plot(doc, id, new_plot, format!("Gradient of {}: arrows {how}", plot.text()))
+        }
+    }
+}
+
 pub fn set_contour_interval(
     doc: &Document,
     id: ObjectId,
@@ -381,12 +421,14 @@ fn next_color(doc: &Document) -> Color {
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 32] = [
+pub const RESERVED_NAMES: [&str; 34] = [
     "help",
     "plot",
     "contour",
     "tangent",
     "point",
+    "gradient",
+    "normed",
     "at",
     "remove",
     "hide",

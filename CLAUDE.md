@@ -87,6 +87,12 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
 
 ## Adding things
 
+- **Operations and plotting are separate** (ROADMAP "Revision R", decided 2026-11-21): an
+  operation (gradient, tangent plane, Hessian, …) applies to a function and gives a typed
+  result (a function, vector field, point or number); plotting shows a result by its type
+  (a function as a graph or contours, a vector field as arrows). Functions are defined once.
+  Until R is implemented, don't add more standalone derived plot kinds (`hessdet` waits).
+
 - New one-argument math function: a `Func` variant in `expr.rs`, plus its entry in
   `Func::ALL` and `name()`. The compiler then points at the two other places to update:
   `derivative_of` in `calculus.rs` and `apply` in `compile.rs`. Add a finite-difference

@@ -161,3 +161,16 @@ fn parametric_curves_have_no_line() {
     let lines = readout([&circle, &graph("y = x", BLUE)], Plane::Xy, (0.5, 0.5), 0.01);
     assert_eq!(texts(&lines), ["x = 0.50,  y = 0.50", "y = x:  y = 0.5"]);
 }
+
+#[test]
+fn a_gradient_field_reads_out_its_gradient() {
+    let grad =
+        Plot::new(parse_equation("z = x^2*y").unwrap(), BLUE, PlotKind::Gradient { normed: false }).unwrap();
+    let surface = graph("z = x^2*y", RED);
+    let lines = readout([&surface, &grad], Plane::Xy, (2.0, 3.0), 0.01);
+    // ∇ = (2xy, x²) = (12, 4) at (2, 3); the surface's own value too (the same text, not skipped)
+    assert_eq!(
+        texts(&lines),
+        ["x = 2.00,  y = 3.00", "z = x^2*y:  z = 12", "gradient z = x^2*y:  ∇ = (12, 4)"]
+    );
+}

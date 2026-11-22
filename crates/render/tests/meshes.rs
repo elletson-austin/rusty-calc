@@ -512,3 +512,66 @@ fn a_tangent_line_crosses_the_view_where_its_curve_shows() {
     let vertices = lines(plot_mesh(&line, Region::ThreeD(DEFAULT_BOUNDS)));
     assert_eq!((vertices[0].position[0], vertices[1].position[0]), (-10.0, 10.0));
 }
+
+// ---- gradient fields ----
+
+fn gradient(text: &str, normed: bool) -> Plot {
+    Plot::new(parse_equation(text).unwrap(), RED, PlotKind::Gradient { normed }).unwrap()
+}
+
+/// Each arrow's shaft: (tail, tip), as (x, y) pairs (the shaft, then 2 head strokes).
+fn shafts(vertices: &[LineVertex]) -> Vec<([f32; 2], [f32; 2])> {
+    vertices
+        .chunks(6)
+        .map(|arrow| {
+            ([arrow[0].position[0], arrow[0].position[1]], [arrow[1].position[0], arrow[1].position[1]])
+        })
+        .collect()
+}
+
+#[test]
+fn gradient_arrows_point_uphill_across_the_contours() {
+    // ∇(x² + y²) = (2x, 2y): every arrow points straight away from the origin
+    let region = plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0));
+    let Some(Mesh { shape: Shape::Lines(vertices), labels }) =
+        plot_mesh(&gradient("z = x^2 + y^2", false), region)
+    else {
+        panic!("arrows")
+    };
+    assert!(labels.is_empty(), "a field of arrows isn't named at an end");
+    let arrows = shafts(&vertices);
+    // one per grid cell, but none at the middle cell's center: the origin, where ∇f = 0
+    assert_eq!(arrows.len(), 15 * 15 - 1);
+    for ([tx, ty], [hx, hy]) in &arrows {
+        let (dx, dy) = (hx - tx, hy - ty);
+        let cross = tx * dy - ty * dx; // parallel to (x, y) …
+        let dot = tx * dx + ty * dy; // … and away from the origin
+        assert!(cross.abs() < 1e-4 && dot > 0.0, "({tx}, {ty}) → ({dx}, {dy})");
+    }
+    // scaled: the steepest (the corners) is 0.9 of a grid space (6/15) long, the rest shorter
+    let lengths: Vec<f32> = arrows.iter().map(|(t, h)| (h[0] - t[0]).hypot(h[1] - t[1])).collect();
+    let longest = lengths.iter().copied().fold(0.0, f32::max);
+    assert!((longest - 0.9 * 6.0 / 15.0).abs() < 1e-5, "{longest}");
+    assert!(lengths.iter().any(|l| *l < longest / 5.0), "near the bottom, short arrows");
+}
+
+#[test]
+fn normed_arrows_are_all_one_length() {
+    let region = plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0));
+    let vertices = lines(plot_mesh(&gradient("z = x^2 + y^2", true), region));
+    for (t, h) in shafts(&vertices) {
+        let length = (h[0] - t[0]).hypot(h[1] - t[1]);
+        assert!((length - 0.8 * 6.0 / 15.0).abs() < 1e-5, "{length}");
+    }
+}
+
+#[test]
+fn gradient_arrows_lie_on_the_box_floor_in_3d_and_only_in_their_plane() {
+    let vertices = lines(plot_mesh(&gradient("z = x*y", false), Region::ThreeD(DEFAULT_BOUNDS)));
+    assert!(vertices.iter().all(|v| v.position[2] == -10.0), "on the floor");
+    assert_eq!(plot_mesh(&gradient("z = x*y", false), plane(Plane::Xz, (-1.0, 1.0), (-1.0, 1.0))), None);
+    // where ∇f is undefined, no arrow: sqrt(x) has none for x < 0
+    let vertices =
+        lines(plot_mesh(&gradient("z = sqrt(x) + y", false), plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))));
+    assert!(vertices.iter().all(|v| v.position[0] >= 0.0));
+}

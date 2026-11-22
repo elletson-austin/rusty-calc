@@ -247,3 +247,28 @@ fn hidden_plots_are_saved_hidden() {
     let loaded = document::load_script(&document::Document::default(), &script);
     assert_eq!(&loaded.doc, session.doc());
 }
+
+// ---- gradient fields ----
+
+#[test]
+fn gradient_fields() {
+    let mut session = run(&["gradient z = x^2 + y^2"]);
+    assert_eq!(kinds(&session), [PlotKind::Gradient { normed: false }]);
+    assert_eq!(last_message(&session), "Plotted z = x^2 + y^2 (gradient)");
+    // asking again with normed switches its arrows, rather than adding another
+    session.run_command("gradient z=x^2+y^2 normed");
+    assert_eq!(kinds(&session), [PlotKind::Gradient { normed: true }]);
+    assert_eq!(last_message(&session), "Gradient of z = x^2 + y^2: arrows all one length");
+    // saved with it
+    let script = document::to_script(session.doc());
+    assert!(script.contains("gradient z = x^2 + y^2 normed color #5c9efa"), "{script}");
+    let loaded = document::load_script(&document::Document::default(), &script);
+    assert_eq!(&loaded.doc, session.doc());
+}
+
+#[test]
+fn bad_gradient_fields() {
+    assert_eq!(last_error(&run(&["gradient"])), "Usage: gradient <equation> [normed]");
+    assert!(last_error(&run(&["gradient y = x^2"])).contains("needs 2 input variable(s)"));
+    assert!(last_error(&run(&["gradient z = min(x, y)"])).contains("Can't draw the gradient of"));
+}

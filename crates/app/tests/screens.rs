@@ -495,3 +495,29 @@ fn points_tangent_lines_and_hidden_plots_in_2d() {
         assert_eq!(shot.count(hidden_color), 0, "the hidden plot");
     }
 }
+
+/// The textbook picture: level curves, and the gradient crossing them.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn gradient_arrows_cross_the_contours() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(
+            &mut harness,
+            &[
+                "contour z = x^2 + y^2 every 2",
+                "gradient z = x^2 + y^2",
+                "view xy",
+                "range x -4 4",
+                "range y -3 3",
+            ],
+        );
+        let flat = shot(&mut harness, "2d_gradient_field", scale);
+        assert!(flat.count(RED) > flat.visible(400.0), "the arrows: {}", flat.count(RED));
+        // and the 3D picture: on the box's floor, normed
+        run(&mut harness, &["gradient z = x^2 + y^2 normed", "view 3d"]);
+        let shot3 = shot(&mut harness, "3d_gradient_field_normed", scale);
+        assert!(shot3.count(RED) > shot3.visible(400.0), "the arrows in 3D: {}", shot3.count(RED));
+    }
+}

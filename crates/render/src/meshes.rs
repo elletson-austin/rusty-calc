@@ -26,7 +26,7 @@ pub type Range = (f64, f64);
 
 // How finely plots are sampled. Defined by the document, which checks each plot's cost
 // against them when it's created.
-pub use document::{CONTOUR_SAMPLES, CURVE_SAMPLES, SURFACE_SAMPLES, TANGENT_SAMPLES};
+pub use document::{CONTOUR_SAMPLES, CURVE_SAMPLES, GRADIENT_SAMPLES, SURFACE_SAMPLES, TANGENT_SAMPLES};
 
 /// The most grid lines across one axis. Lines are square by default (one spacing for both
 /// axes, from the shorter one); an axis that would need more than this gets its own spacing.
@@ -144,8 +144,10 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Parametric => parametric_mesh(plot, region),
         PlotKind::Tangent => tangent_mesh(plot, region),
         PlotKind::Point => point_mesh(plot, region),
+        PlotKind::Gradient { normed } => gradient_mesh(plot, normed, region),
     }?;
     if let (Region::Plane { .. }, Shape::Lines(vertices)) = (region, &mesh.shape)
+        && !matches!(plot.kind(), PlotKind::Gradient { .. }) // a field of arrows has no "end" to name
         && let Some(last) = vertices.last()
     {
         let label = Label {
@@ -402,6 +404,74 @@ fn triangles(grid: &Grid<Point>, n: usize, color: Color) -> Option<Vec<SurfaceVe
         }
     }
     (!vertices.is_empty()).then_some(vertices)
+}
+
+// ---- gradient fields ------------------------------------------------------------------
+
+/// How long arrows are, in grid spaces: the steepest one when scaled, every one when normed.
+pub const GRADIENT_LONGEST: f64 = 0.9;
+pub const GRADIENT_NORMED: f64 = 0.8;
+/// An arrowhead's two strokes: this fraction of the arrow long, this many degrees off it.
+const HEAD_LENGTH: f64 = 0.3;
+const HEAD_ANGLE: f64 = 25.0;
+
+/// Arrows of ∇f = (∂f/∂u, ∂f/∂v) on a `GRADIENT_SAMPLES`² grid over the inputs u, v: each
+/// arrow's tail at the center of its cell, pointing uphill. Scaled to |∇f| (the steepest
+/// `GRADIENT_LONGEST` of a grid space long), or all `GRADIENT_NORMED` long when `normed`.
+/// Where ∇f is undefined or zero, no arrow.
+///
+/// In the 2D view of the inputs (xy for z = f(x, y)) they're flat, across what's visible;
+/// in 3D they lie on the box's floor below the output axis, across the box.
+fn gradient_mesh(plot: &Plot, normed: bool, region: Region) -> Option<Mesh> {
+    let eq = plot.equation().expect("a Plot with PlotKind::Gradient has an equation");
+    let [a, b] = eq.inputs[..] else { unreachable!("a Plot with PlotKind::Gradient has 2 inputs") };
+    let (ranges, height) = match region {
+        Region::ThreeD(bounds) => ((bounds[a.index()], bounds[b.index()]), bounds[eq.output.index()].0),
+        Region::Plane { plane, h_range, v_range } => {
+            let (h_axis, v_axis, _) = plane.axes();
+            let visible =
+                |axis: Axis| if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) };
+            ((visible(a)?, visible(b)?), 0.0)
+        }
+    };
+    let gradient = eq.gradient().ok()?;
+    let n = GRADIENT_SAMPLES;
+    let (du, dv) = (span(ranges.0) / n as f64, span(ranges.1) / n as f64);
+    let tails: Vec<(f64, f64)> = (0..n * n)
+        .map(|i| (ranges.0.0 + du * ((i % n) as f64 + 0.5), ranges.1.0 + dv * ((i / n) as f64 + 0.5)))
+        .collect();
+    let slopes: Vec<(f64, f64)> =
+        tails.iter().map(|&(u, v)| (gradient[0].eval(&[u, v]), gradient[1].eval(&[u, v]))).collect();
+    let steepest =
+        slopes.iter().map(|&(gu, gv)| gu.hypot(gv)).filter(|m| m.is_finite()).fold(0.0f64, f64::max);
+    let spacing = du.min(dv);
+
+    let place = |u: f64, v: f64| {
+        let mut p = [0.0; 3];
+        p[a.index()] = u;
+        p[b.index()] = v;
+        p[eq.output.index()] = height;
+        p
+    };
+    let mut vertices = Vec::new();
+    for (&(u, v), &(gu, gv)) in tails.iter().zip(&slopes) {
+        let magnitude = gu.hypot(gv);
+        if !(magnitude.is_finite() && magnitude > 0.0 && steepest > 0.0) {
+            continue;
+        }
+        let length = if normed { GRADIENT_NORMED } else { GRADIENT_LONGEST * magnitude / steepest } * spacing;
+        let (dir_u, dir_v) = (gu / magnitude, gv / magnitude);
+        let tip = (u + dir_u * length, v + dir_v * length);
+        vertices.extend([place(u, v), place(tip.0, tip.1)]);
+        for side in [-1.0f64, 1.0] {
+            let (sin, cos) = (side * HEAD_ANGLE).to_radians().sin_cos();
+            // the arrow's direction turned back by 180° ± the head angle
+            let (back_u, back_v) = (-(dir_u * cos - dir_v * sin), -(dir_u * sin + dir_v * cos));
+            let head = HEAD_LENGTH * length;
+            vertices.extend([place(tip.0, tip.1), place(tip.0 + back_u * head, tip.1 + back_v * head)]);
+        }
+    }
+    lines(&vertices, plot.color())
 }
 
 // ---- points ---------------------------------------------------------------------------

@@ -84,6 +84,7 @@ fn plot_command(plot: &Plot) -> Command {
             Command::Plot { equation, color }
         }
         PlotKind::Contour { interval } => Command::Contour { equation, interval, color },
+        PlotKind::Gradient { normed } => Command::Gradient { equation, normed, color },
         PlotKind::Tangent => Command::Tangent { text: equation, color },
     }
 }

@@ -29,7 +29,8 @@ the UI reads the document every frame, so no change events are needed.
 | 7 | Analysis tools: `sum`/`product`, `taylor`, `solve`, `piecewise` | — (Rust only) |
 | 8 | Complex numbers, opt-in: a complex evaluator and a complex-plane view | — (Rust only) |
 | 9 | Vectors and matrices as values (its own design write-up first) | — (Rust only) |
-| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, then gradient fields, `hessdet` | — (Rust only) |
+| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, gradient fields ✅, then `hessdet` | — (Rust only) |
+| **R** | **Major design revision: operations on functions give typed results (a function, vector field, point, number); plotting shows a result by its type** (decided 2026-11-21; implementation details to discuss first) | — (Rust only) |
 
 Steps 6–9 are planned below. Step 6 is small and self-contained, so it can go before Step 5
 if a course needs it sooner. Step 8's design has open questions to settle before it starts.
@@ -496,6 +497,119 @@ build opening a file with definitions reports each definition line as an error.
         toggle; one shown to fail without the feature), and a GPU test (dots drawn where the
         points land, a hidden plot not drawn at all).
 
+- [x] **M4. Gradient fields** (2026-11-21; the user's choices: arrows scaled to |∇f| with a
+      `normed` option for all one length, and on the box's floor in 3D).
+      - `gradient z = x^2 + y^2 [normed]`: `PlotKind::Gradient { normed }`, any 2-input
+        equation `diff` can differentiate (`Equation::gradient()`, one compiled partial per
+        input; `min`/`max` are refused). Typing it again for the same equation switches
+        `normed` instead of adding another, like `contour … every`.
+      - Drawn on a 15×15 grid (`GRADIENT_SAMPLES`), each arrow's tail at its cell's center,
+        pointing uphill: scaled so the steepest is 0.9 of a grid space, or all 0.8 when
+        normed, with a two-stroke head; none where ∇f is undefined or zero. Flat in the 2D
+        view of the inputs (across what's visible, redrawn when panned), on the box's floor
+        below the output axis in 3D. No name label at an "end".
+      - The 2D readout shows `gradient z = …:  ∇ = (12, 4)` at the cursor (keyed on the
+        label, so a surface of the same equation still shows its value). The row has a
+        "normed" checkbox; the Plots tab's menu has "gradient".
+      - Tests: `Equation::gradient`, the command (switching, saving, refusals, both command
+        properties), arrows parallel to (x, y) and pointing outward for x² + y² (so across
+        its circular contours), lengths scaled and normed, the floor in 3D, undefined
+        points, the readout, the checkbox, and a GPU test (contours with their gradient in
+        2D, normed in 3D).
+
+## Revision R: operations on functions, and plotting their results (major design revision)
+
+Decided 2026-11-21, after M2–M4, and sharpened the same day. Implementation is to be
+discussed before it starts; this section records the model and what it changes.
+
+### The model: two separate things
+
+**1. Operations do math.** An operation is applied to a function (and sometimes a point) and
+gives a result *of some type*. In the user's words: a gradient is something applied to a
+function that results in some type of behavior, whether it's another function that can be
+plotted, or a slope field, or a point, or a number.
+
+```text
+operation                    result               (its type)
+∇f                           a vector field       (shown as arrows; a slope field)
+tangent plane of f at P      a function           (a linear one)
+∂f/∂x, det(Hessian of f)     a function
+critical points of f         points
+f(P), ∇f(P), D_u f(P)        a number, a vector, a number
+```
+
+**2. Plotting shows a result**, in a way that depends on the result's *type*, not on which
+operation made it. A function can be plotted; so can a vector field, a point.
+
+```text
+result type      ways to plot it                           options
+function         graph (curve or surface), contour          contour's interval
+vector field     arrows (later: slope field, streamlines)   scaled | normed;
+                                                            on the box floor | on the graph
+point            a dot (draggable, if it can move)
+number, vector   a value (in the list, the readout)
+```
+
+So the distinction is: **"what is it" (an operation's result) is separate from "how is it
+shown" (a plot of that result)**.
+
+- A **contour is a way of plotting a function**, like its graph. It isn't an operation.
+- A **tangent plane is an operation** (f, at a point) whose result is a function, which is
+  plotted (a patch of its graph, with a dot at the point).
+- A **gradient is an operation** whose result is a vector field, plotted as arrows. M4's
+  `normed` and "on the floor" are options of *plotting a vector field*, so any vector field
+  gets them, not just ∇f. The same result can also feed further operations without being
+  plotted: ∇f at P is a vector, ∇f · u a directional derivative.
+- **Functions are defined once.** An operation refers to f; nothing holds its own copy of
+  the equation text, as `contour z = …`, `tangent z = … at (1, 2)` and `gradient z = …` do
+  now. Change f (its text, or a slider it uses) and every result and plot built from it
+  follows.
+- **The plot list shows the structure:** a function, the operations applied to it, and how
+  each result is plotted.
+
+### Why
+
+- It's how the math is thought of: ∇f, a tangent plane and level curves aren't objects on
+  their own; each is something done to f, and means nothing without it.
+- Today they drift apart: editing a surface's row leaves its contour, gradient and tangent
+  plane on the old equation, since each kept its own copy.
+- It makes the next ones (Hessian determinant / the second derivative test, directional
+  derivatives, normal vectors, the ODE step's slope fields) the same kind of thing, instead
+  of one more standalone plot kind each: an operation giving a typed result, plotted by its
+  type. A slope field is then a vector field plotted as arrows, whatever made it.
+- It lines up with Step 9 (vectors and matrices as values): a vector field and ∇f(P) are
+  the first vector-valued results.
+
+### What carries over
+
+The drawing code (M1's box, M2's tangent patches and dots, M4's arrows and `normed`), picking
+and dragging (M3), hiding, definitions and the dependency checks ("Can't remove a: used by
+…", refusing changes that would break a plot), and `meaning` all stay. What changes is where
+a plot's function comes from: a reference, not its own text.
+
+### Open questions (for the implementation discussion)
+
+- What a plot is applied to: a defined function by name (`gradient f`), a surface picked from
+  its row (a menu: add contour / gradient / tangent plane), or both (the row's surface then
+  gets a name).
+- Points: named objects of their own (`P = (1, 2)`), so `tangent f at P` and later plots
+  (normal at P, directional derivative at P) share one draggable point, or part of the
+  tangent plane as now.
+- The result types to start with (function, vector field, point, number; vectors wait for
+  Step 9?), and how a result is written and named (`g = ∇f`? `gradient f`?).
+- Plotting a vector field: scaled or normed (both exist), on the floor or on the graph, and
+  how they're chosen (an option on the plot, like `normed`).
+- Removing a function that has plots: refuse (like definitions), or take its plots with it,
+  after asking.
+- Files: how scripts write it (`f(x, y) = …` then `contour f every 5`?), and whether files
+  written with `contour z = …` keep opening (they should: read as a function with no name).
+- Curves too: a tangent line is the same idea for y = f(x).
+
+### Before more plot kinds
+
+`hessdet` (the rest of the M pass) and later derived plots should wait for this revision,
+so they're built as plots applied to f from the start.
+
 ## Step 5: ODE systems (Python roadmap Step 5)
 
 Planned in the Python ROADMAP.md (Step 5): general ODE systems in mathcore, simulations as
@@ -693,7 +807,7 @@ cover.
   there's at most one plot per meaning and kind. Parity: with `z = x*y` and `contour x*y`
   plotted, `remove x*y` now asks which (Python removed the contour, the one with that text).
 - **New function names change how words split** (Step 6): `gamma`, `lgamma`, `digamma`,
-  `polygamma`, `factorial`, `tangent` (and the reserved `at`, `point`, `hide`, `unhide`), and the trig family's `asec acsc acot sech csch coth asech
+  `polygamma`, `factorial`, `tangent` (and the reserved `at`, `point`, `hide`, `unhide`, `gradient`, `normed`), and the trig family's `asec acsc acot sech csch coth asech
   acsch acoth`. A file defining `gamma = 2` no longer opens cleanly, and `acot(x)` with a
   constant `a` defined is now arccot, where Python read it as `a*cot(x)` (as `asin` already
   worked in both).

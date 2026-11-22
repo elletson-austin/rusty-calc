@@ -25,8 +25,8 @@ pub use commands::FileCommand;
 pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, SceneObject, Slider};
 pub use format::{format_g, shortest, tidy};
 pub use plot::{
-    CONTOUR_SAMPLES, CURVE_SAMPLES, Color, LorenzAttractor, MAX_PLOT_COST, Plot, PlotKind, SURFACE_SAMPLES,
-    Simulation, TANGENT_SAMPLES, color_from_hex, color_to_hex, rgb,
+    CONTOUR_SAMPLES, CURVE_SAMPLES, Color, GRADIENT_SAMPLES, LorenzAttractor, MAX_PLOT_COST, Plot, PlotKind,
+    SURFACE_SAMPLES, Simulation, TANGENT_SAMPLES, color_from_hex, color_to_hex, rgb,
 };
 pub use script::{load_script, script_commands, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};

@@ -674,3 +674,20 @@ fn dragging_a_tangent_lines_dot_along_its_curve_in_2d() {
     assert!((u + 2.0).abs() < 0.1, "moved to x = {u}");
     assert!(plot.text().starts_with("y = x^2/4 at "), "{}", plot.text());
 }
+
+#[test]
+fn the_normed_checkbox_switches_a_gradient_field() {
+    let mut harness = harness();
+    type_command(&mut harness, "gradient z = x^2 + y^2");
+    let normed = |harness: &Harness<'static, CalcApp>| {
+        let (_, plot) = harness.state().session.doc().plots().next().unwrap();
+        matches!(plot.kind(), PlotKind::Gradient { normed: true })
+    };
+    assert!(!normed(&harness));
+    harness.get_by_label("normed").click();
+    harness.run();
+    assert!(normed(&harness));
+    harness.get_by_label("normed").click();
+    harness.run();
+    assert!(!normed(&harness));
+}

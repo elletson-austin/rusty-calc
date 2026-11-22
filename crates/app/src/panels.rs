@@ -18,6 +18,7 @@ pub enum AddKind {
     Contour,
     /// The text is `<surface> at (a, b)`.
     Tangent,
+    Gradient,
 }
 
 impl AddKind {
@@ -26,13 +27,14 @@ impl AddKind {
             AddKind::Graph => "graph",
             AddKind::Contour => "contour",
             AddKind::Tangent => "tangent",
+            AddKind::Gradient => "gradient",
         }
     }
 
     /// The example shown in the empty box.
     fn hint(self) -> &'static str {
         match self {
-            AddKind::Graph | AddKind::Contour => PLOT_HINT,
+            AddKind::Graph | AddKind::Contour | AddKind::Gradient => PLOT_HINT,
             AddKind::Tangent => "e.g. z = x^2 + y^2 at (1, 2)",
         }
     }
@@ -59,7 +61,7 @@ impl PlotsPanel {
                 .width(70.0)
                 .selected_text(self.kind.name())
                 .show_ui(ui, |ui| {
-                    for kind in [AddKind::Graph, AddKind::Contour, AddKind::Tangent] {
+                    for kind in [AddKind::Graph, AddKind::Contour, AddKind::Tangent, AddKind::Gradient] {
                         ui.selectable_value(&mut self.kind, kind, kind.name());
                     }
                 })
@@ -82,6 +84,7 @@ impl PlotsPanel {
                 AddKind::Graph => session.apply(|doc| actions::add_plot(doc, &text, None)),
                 AddKind::Contour => session.apply(|doc| actions::add_contour(doc, &text, None, None)),
                 AddKind::Tangent => session.apply(|doc| actions::add_tangent(doc, &text, None)),
+                AddKind::Gradient => session.apply(|doc| actions::add_gradient(doc, &text, false, None)),
             };
             if added.is_some() {
                 self.input.clear();

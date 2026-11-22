@@ -50,13 +50,23 @@ pub fn readout<'a>(
 
     let cursor = format!("{h_axis} = {},  {v_axis} = {}", fixed(h, decimals), fixed(v, decimals));
     let mut lines = vec![ReadoutLine { text: cursor, color: None, marker: None }];
-    let mut shown: Vec<&str> = Vec::new();
+    let mut shown: Vec<String> = Vec::new();
     for plot in plots {
-        if shown.contains(&plot.text()) {
-            continue; // a surface and its contour: once
+        // a surface and its contour show the same value: once (a gradient shows another)
+        let key = match plot.kind() {
+            PlotKind::Gradient { .. } => plot.label(),
+            PlotKind::Curve
+            | PlotKind::Surface
+            | PlotKind::Contour { .. }
+            | PlotKind::Parametric
+            | PlotKind::Point
+            | PlotKind::Tangent => plot.text().to_string(),
+        };
+        if shown.contains(&key) {
+            continue;
         }
         if let Some(line) = plot_line(plot, plane, h, v) {
-            shown.push(plot.text());
+            shown.push(key);
             lines.push(line);
         }
     }
@@ -86,6 +96,17 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
         PlotKind::Surface | PlotKind::Contour { .. } => {
             let args = [at(eq.inputs[0])?, at(eq.inputs[1])?];
             line(eq.eval(&args), None)
+        }
+        PlotKind::Gradient { .. } => {
+            let args = [at(eq.inputs[0])?, at(eq.inputs[1])?];
+            let gradient = eq.gradient().ok()?;
+            let (gu, gv) = (gradient[0].eval(&args), gradient[1].eval(&args));
+            let text = if gu.is_finite() && gv.is_finite() {
+                format!("{}:  ∇ = ({}, {})", plot.label(), significant(gu), significant(gv))
+            } else {
+                format!("{}:  undefined", plot.label())
+            };
+            Some(ReadoutLine { text, color: Some(plot.color()), marker: None })
         }
         PlotKind::Parametric | PlotKind::Point | PlotKind::Tangent => None,
     }

@@ -33,6 +33,7 @@ pub const HELP: &str = "Commands:
   plot <eq> color #ff8800  ... in a color of your choice (contour too)
   contour <equation>       level curves f(x, y) = c: contour z = x^2 + y^2
   contour <eq> every 5     one level curve every 5 (every auto: let it choose)
+  gradient <equation>      arrows of ∇f: gradient z = x^2 + y^2 (add normed: all one length)
   tangent <surface> at (a, b)
     ... its tangent plane there: tangent z = x^2 + y^2 at (1, 2)
   remove <equation>        remove a plot or definition (or: remove contour <eq>, remove lorenz)
@@ -79,6 +80,12 @@ pub enum Command {
     /// `tangent <surface> at (a, b) [color #rrggbb]`; `text` is everything before the color.
     Tangent {
         text: String,
+        color: Option<Color>,
+    },
+    /// `gradient <equation> [normed] [color #rrggbb]`: arrows of ∇f, all one length if `normed`.
+    Gradient {
+        equation: String,
+        normed: bool,
         color: Option<Color>,
     },
     /// `a = 2` or `f(x) = x^2`.
@@ -152,6 +159,9 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
     match command {
         Command::Help => info(doc, HELP),
         Command::Plot { equation, color } => actions::add_plot(doc, &equation, color).discard_value(),
+        Command::Gradient { equation, normed, color } => {
+            actions::add_gradient(doc, &equation, normed, color).discard_value()
+        }
         Command::Contour { equation, interval, color } => {
             actions::add_contour(doc, &equation, interval, color).discard_value()
         }
@@ -193,6 +203,7 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         "plot" if rest.is_empty() => usage("Usage: plot <equation>"),
         "plot" => parse_plot(rest),
         "contour" => parse_contour(rest),
+        "gradient" => parse_gradient(rest),
         "tangent" if rest.is_empty() => usage("Usage: tangent <surface> at (a, b)"),
         "tangent" => {
             let (text, color) = split_color(rest)?;
@@ -228,6 +239,9 @@ impl fmt::Display for Command {
         match self {
             Command::Help => f.write_str("help"),
             Command::Plot { equation, color: c } => write!(f, "plot {equation}{}", color(c)),
+            Command::Gradient { equation, normed, color: c } => {
+                write!(f, "gradient {equation}{}{}", if *normed { " normed" } else { "" }, color(c))
+            }
             Command::Contour { equation, interval, color: c } => {
                 let every = interval.map(|i| format!(" every {}", shortest(i))).unwrap_or_default();
                 write!(f, "contour {equation}{every}{}", color(c))
@@ -482,4 +496,18 @@ fn parse_hide(rest: &str, hidden: bool) -> Result<Command, ParseError> {
         }
         _ => Ok(Command::Hide { hidden, kind: None, text: rest.to_string() }),
     }
+}
+
+/// `gradient <equation> [normed] [color #rrggbb]`
+fn parse_gradient(rest: &str) -> Result<Command, ParseError> {
+    let (rest, color) = split_color(rest)?;
+    let rest = rest.trim();
+    let (equation, normed) = match rest.rsplit_once(' ') {
+        Some((before, word)) if word.eq_ignore_ascii_case("normed") => (before.trim(), true),
+        _ => (rest, false),
+    };
+    if equation.is_empty() {
+        return message_err("Usage: gradient <equation> [normed]");
+    }
+    Ok(Command::Gradient { equation: equation.to_string(), normed, color })
 }

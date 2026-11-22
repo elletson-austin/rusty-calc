@@ -50,6 +50,8 @@ pub const CONTOUR_SAMPLES: usize = 120;
 /// Grid points along each side of a tangent plane's patch (flat, so few are needed; enough
 /// that the box cuts it cleanly).
 pub const TANGENT_SAMPLES: usize = 10;
+/// Arrows along each side of a gradient field's grid.
+pub const GRADIENT_SAMPLES: usize = 15;
 /// The most evaluations drawing one plot may take: about a tenth of a second, and a 2D
 /// view redraws while you pan.
 pub const MAX_PLOT_COST: f64 = 20_000_000.0;
@@ -72,11 +74,16 @@ pub enum PlotKind {
     /// `tangent z = x^2 + y^2 at (1, 2)`: a patch of the tangent plane around the point, and
     /// a dot there (3D only).
     Tangent,
+    /// `gradient z = x^2 + y^2`: arrows of ∇f = (∂f/∂x, ∂f/∂y) on a grid, in the 2D view
+    /// of the inputs and on the 3D box's floor. Scaled to |∇f| (the longest one grid space
+    /// long), or all the same length when `normed`.
+    Gradient { normed: bool },
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 6] = ["curve", "surface", "contour", "parametric", "tangent", "point"];
+    pub const NAMES: [&str; 7] =
+        ["curve", "surface", "contour", "parametric", "tangent", "point", "gradient"];
 
     pub fn name(&self) -> &'static str {
         match self {
@@ -86,6 +93,7 @@ impl PlotKind {
             PlotKind::Parametric => "parametric",
             PlotKind::Point => "point",
             PlotKind::Tangent => "tangent",
+            PlotKind::Gradient { .. } => "gradient",
         }
     }
 
@@ -97,6 +105,7 @@ impl PlotKind {
             PlotKind::Surface => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
             PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
+            PlotKind::Gradient { .. } => GRADIENT_SAMPLES * GRADIENT_SAMPLES,
         }
     }
 
@@ -105,7 +114,7 @@ impl PlotKind {
     fn allowed_inputs(&self) -> &'static [usize] {
         match self {
             PlotKind::Curve => &[0, 1],
-            PlotKind::Surface | PlotKind::Contour { .. } => &[2],
+            PlotKind::Surface | PlotKind::Contour { .. } | PlotKind::Gradient { .. } => &[2],
             PlotKind::Parametric | PlotKind::Point | PlotKind::Tangent => &[],
         }
     }
@@ -162,6 +171,11 @@ impl Plot {
                 "The contour interval must be positive, not {}",
                 format_g(interval, 6)
             )));
+        }
+        if let PlotKind::Gradient { .. } = kind
+            && let Err(e) = equation.gradient()
+        {
+            return Err(MathError::new(format!("Can't draw the gradient of '{}': {e}", equation.text)));
         }
         check_cost(&equation.text, kind, equation.cost_per_point())?;
         Ok(Plot { source: Source::Equation(equation), color, kind })
@@ -299,7 +313,9 @@ impl Plot {
             PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric | PlotKind::Point => {
                 Plot::from_text(text, defs, self.color)?
             }
-            PlotKind::Contour { .. } => Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?,
+            PlotKind::Contour { .. } | PlotKind::Gradient { .. } => {
+                Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?
+            }
             PlotKind::Tangent => Plot::tangent(parse_tangent_with(text, defs)?, self.color)?,
         };
         Ok(plot)
@@ -313,6 +329,7 @@ impl Plot {
                 self.text().to_string()
             }
             PlotKind::Contour { .. } => format!("contour {}", self.text()),
+            PlotKind::Gradient { .. } => format!("gradient {}", self.text()),
             PlotKind::Tangent => format!("tangent {}", self.text()),
         }
     }
