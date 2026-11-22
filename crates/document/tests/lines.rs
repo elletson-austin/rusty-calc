@@ -256,3 +256,48 @@ fn pushing_many_lines_at_once_reads_them_like_one_by_one() {
     assert_eq!(at_once, one_by_one);
     assert_eq!(new_ids, ids);
 }
+
+// ---- the editor's keys: split, join, paste (E3) --------------------------------------------
+
+#[test]
+fn enter_splits_a_line_at_the_cursor() {
+    use document::actions::split_line;
+    let (d, ids) = doc(&["z = x*y", "    contour 5"]);
+    let out = split_line(&d, ids[1], 7);
+    assert!(out.messages.is_empty());
+    assert_eq!(texts(&out.doc), ["z = x*y", "    contour", "     5"], "the new line keeps the indent");
+    assert_eq!(
+        texts(&split_line(&d, ids[0], 7).doc),
+        ["z = x*y", "", "    contour 5"],
+        "at the end: an empty line"
+    );
+    assert_eq!(texts(&split_line(&d, ids[0], 99).doc)[1], "", "past the end is the end");
+    // the cursor counts characters, not bytes
+    let (d, ids) = doc(&["y = x → 1"]);
+    assert_eq!(texts(&split_line(&d, ids[0], 7).doc), ["y = x →", " 1"]);
+}
+
+#[test]
+fn backspace_at_the_start_joins_a_line_onto_the_one_above() {
+    use document::actions::join_with_previous;
+    let (d, ids) = doc(&["z = x*y", "plot y = x", "    contour"]);
+    let out = join_with_previous(&d, ids[1]);
+    assert_eq!(out.value, Some((ids[0], 7)), "the cursor goes where the lines met");
+    assert_eq!(texts(&out.doc), ["z = x*yplot y = x", "    contour"], "only that line goes, not its block");
+    assert_eq!(join_with_previous(&d, ids[0]).value, None, "the first line has nothing above");
+}
+
+#[test]
+fn pasting_several_lines_makes_lines() {
+    use document::actions::paste;
+    let (d, ids) = doc(&["plot y = x", "a = 2"]);
+    // pasted into the middle of line 1: what was after the cursor ends up after the paste
+    let out = paste(&d, ids[0], 5, "z = x*y\r\n    contour 5\n\tplot");
+    assert_eq!(texts(&out.doc), ["plot z = x*y", "    contour 5", "    ploty = x", "a = 2"]);
+    let (caret_line, column) = out.value.unwrap();
+    assert_eq!(out.doc.line(caret_line).unwrap().text, "ploty = x");
+    assert_eq!(column, 4, "the cursor is at the end of what was pasted");
+    // one line pasted: just text
+    let out = paste(&d, ids[1], 0, "b");
+    assert_eq!(texts(&out.doc)[1], "ba = 2");
+}

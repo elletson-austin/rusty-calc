@@ -304,15 +304,15 @@ fn tour() {
         harness.hover_at(egui::pos2(950.0, 250.0));
         shot(&mut harness, "tour_2d", scale);
         run(&mut harness, &["a = 1.5", "slider a 0 3", "k = 2*pi", "f(x) = a*sin(k*x/4)", "y = f(x)"]);
-        let tabs = [
-            (Tab::Definitions, "tour_tab_definitions"),
-            (Tab::Simulations, "tour_tab_simulations"),
-            (Tab::View, "tour_tab_view"),
-        ];
-        for (tab, name) in tabs {
-            harness.state_mut().tab = tab;
-            shot(&mut harness, name, scale);
-        }
+        harness.state_mut().tab = Tab::View;
+        shot(&mut harness, "tour_tab_view", scale);
+        harness.state_mut().tab = Tab::Editor;
+        // the editor with every kind of mark: a hidden line, a warning, an error, sliders
+        let file = "a = 2\nz = x^2 + a*y^2\n    plot color #5c9efa hidden\n    contour 5 color #fa7361\n    \
+                    contour z = x*y color #66d980\n# a note\nz = f(x, q)\ntangent z = x*y at (1, 2) color #fac74d\n\
+                    lorenz rho 20\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        shot(&mut harness, "tour_editor", scale);
         // the View tab in 3D: the same boxes set the 3D box
         run(&mut harness, &["view 3d", "range z -2 6"]);
         shot(&mut harness, "tour_tab_view_3d", scale);

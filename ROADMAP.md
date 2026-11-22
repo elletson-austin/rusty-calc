@@ -7,11 +7,10 @@ finish. Todos.md is the feature list; this file says how and in what order.
 
 ## Start here (as of 2026-11-22)
 
-**Next: Revision R, stage R1, step E3: the editor UI**, on the `Editor` branch. R1a, E1
-(the document as lines) and E2 (files as lines) are done; the editor redesign was decided
-2026-11-22 (see "The editor" under Revision R, and "R1 plan", "E1 design", "E2 design").
-E3 starts with its own short design write-up for the user (the editor's open points are
-listed under "The editor": the output log's place, pasting, undo of typing). R is
+**Next: merge `Editor` into `main` (decided: after E3), then Revision R, stage R1, step E4:
+subplots from the editor** (the row's "+"). R1a, E1 (the document as lines), E2 (files as
+lines) and E3 (the editor UI) are done; see "The editor" under Revision R, and "R1 plan",
+"E1 design", "E2 design", "E3 design". E4 starts with its own short design write-up. R is
 the user's design: keep their distinction between *operations* (giving a typed result, a
 shape (n, m)) and *plotting* (showing a result by its shape).
 
@@ -758,8 +757,8 @@ Decisions (each from a short list with a recommended option):
   coordinates); the command bar and the add bar append a line; commands that don't make
   anything (`show`, `view`, `undo`, `save`) work as now.
 
-Open, for the editor's design: where the output log goes, pasting several lines at once
-(split into lines?), selecting across lines (not at first), how undo groups typing.
+The open points (the output log's place, pasting several lines, selecting across lines,
+how undo groups typing) were settled in the E3 design.
 
 Still waiting (not R1): named points (R2; a tangent keeps its point inline for now),
 typed results and how they're named (R3, with Step 9), vector-field plotting options
@@ -1103,9 +1102,124 @@ the same lines (ids aside) and `to_script` unchanged, the first time it's exact 
 3. **The header stays `format 1`** (the user: nobody else uses the files, so don't fret).
 4. **No special loading for older files** (the user: "it'll be fine dead"): see above.
 
-- [ ] **E3. The editor UI**: a column of one-line text boxes with a gutter (line number, the
-      dot, ⚠ with its message), the keys above, the add bar; the Interactive panel; the GPU
-      cache keeping hidden meshes. UI tests and GPU screenshots.
+- [x] **E3. The editor UI** (2026-11-22, on the `Editor` branch; the design is below). How
+      it landed:
+      - **Document actions for the keys** (pure, in `actions.rs`, tested in
+        `document/tests/lines.rs`): `split_line` (Enter: the rest of the line becomes a new
+        line with the same indent), `join_with_previous` (Backspace at the start: only that
+        line goes, so its block then belongs to the line above, as in a text editor),
+        `paste` (several lines become lines, indented like a file's: one shared
+        `indent_of`, which the file loader now uses too), on `Document::splice` and
+        `delete_line`.
+      - **`app/src/editor_keys.rs`**: `edit_for(key, lines, caret) → Option<Edit>`, pure, 5
+        unit tests. One refinement of the design: Backspace at the start of an *indented*
+        line outdents it first (as code editors do); at the start of an unindented one it
+        joins.
+      - **`app/src/editor.rs`**: rows read from a snapshot of the document each frame; the
+        gutter (number, dot: click hides, right click picks a color, as one undo step per
+        pick; a painted ⚠, since egui's fonts have no ⚠ glyph and the tests caught the
+        crash); the text box filled from the document every frame (typing applies live, as
+        a gesture per line: one undo step); messages under the line: the error (red), the
+        warning (yellow), a tangent's plane (grey). The editor's keys are taken before the
+        text box sees them; a paste of several lines too. The empty slot after the last
+        line becomes a line at its first character. Ctrl+Z / Ctrl+Y are the document's
+        while the editor has focus.
+      - **`app/src/interactive.rs`**: the sliders (from the old Definitions tab) and the
+        Lorenz settings (from the old Simulations tab), each drag one undo step; the
+        panel shows only when there's something to slide.
+      - **The layout**: tabs Editor and View; the sidebar resizable (380 points to begin
+        with, 240–900); the bottom panel is the command bar with the log under it, as tall
+        as the bar until its top edge is dragged up. Gone: `plot_list.rs`,
+        `definitions_panel.rs`, the Plots and Simulations panels, `layout.rs`, the add bar.
+      - **The GPU cache** keeps the meshes of hidden plots (`MeshCache::end(keep)`).
+      - Tests: the UI tests for the old panels became editor tests (typing in the empty
+        line, Enter + Tab writing a formula and its drawing lines, Backspace removing an
+        empty line, a live edit as one undo step (shown to fail with a new undo step per
+        keystroke), errors under lines, a command showing up in its line, pasting, the
+        dot, sliders, the Lorenz settings rewriting their line, the log hidden until the
+        bar is pulled up); the tour has an editor screenshot (`tour_editor`) with every
+        kind of mark. All tests, clippy and the 15 GPU screenshot tests pass; the images
+        were looked at.
+      - Known: a line longer than the sidebar is cut off at its edge (the sidebar widens,
+        and the text box scrolls while you're in it).
+
+#### E3 design (written 2026-11-22, for the user's review)
+
+**The idea in one line:** the sidebar becomes the editor (the document's lines, one row
+each) with the Interactive panel under it; the Plots, Definitions and Simulations tabs go,
+since everything they showed is now a line or an interactive control.
+
+```text
+┌ [Editor] [View] ───────────────────────┐
+│  1 ● a = 2                             │  (no add bar: type in the empty last line)
+│  2   z = x^2 + a*y^2                   │  a formula row: no dot
+│  3 ○     plot                          │  indented: drawn with padding, not spaces
+│  4 ●     contour 5                     │
+│  5 ⚠ z = f(x, q)                       │
+│        uses q, which isn't defined     │  (decision 2)
+│  6 ● lorenz rho 20                     │
+│  7                                     │  the empty last line: type to add one
+├ Interactive ───────────────────────────┤
+│ a  ──────●─────────  2      [0 to 3]   │  a slider per numeric constant
+│ lorenz  rho ──●── 20  sigma ─●─ 10 …   │  the simulation's settings
+└────────────────────────────────────────┘
+```
+
+**The parts (crate `rusty-calc`; the pure parts tested without a window):**
+
+- **`editor.rs`**, replacing `plot_list.rs` and `definitions_panel.rs`. One row per line:
+  - the gutter: the line number; the dot for a line that draws (click: hide/show; right
+    click: a color picker), ⚠ for an error, a yellow mark for a warning; nothing for
+    definitions, formula rows, comments, blanks.
+  - the line's text box, indented by padding (the indent is the line's, not spaces in
+    its text).
+  - after the last line, an empty slot to type into; typing in it adds a line.
+  - Like today's rows, a row keeps only what's being typed, and the text it last read
+    from the document, so changes made elsewhere (a command, undo, a drag) show up.
+- **Keys** (a pure `editor_keys` function: key + line + cursor → an edit, unit-tested):
+  Enter splits the line at the cursor into a new line below with the same indent;
+  Backspace at the start of a line joins it onto the one above (an empty line is just
+  removed); Delete at the end joins the next one on; Tab / Shift+Tab indent and outdent;
+  ↑/↓ move to the line above/below. **Paste** of several lines inserts them as lines
+  (their indentation read like a file's). Selecting across lines: not at first.
+- **Undo** (`Session`): Ctrl+Z / Ctrl+Y are always the document's undo, also while typing
+  in a line, and **editing one line is one undo step**: a gesture from the first keystroke
+  until the line loses focus, Enter, or another change (the slider's gesture, reused).
+  egui's own per-box undo is off in the editor, so there's only one undo.
+- **`interactive.rs`**: today's Definitions-tab sliders (dragging is one gesture, as now)
+  and the Simulations tab's settings, for the Lorenz line (they rewrite its line). Shown
+  under the editor; hidden when there's nothing interactive.
+- **No add bar** (the user): new lines are typed in the empty last line (or with Enter).
+  The plot-kind menu goes with it: the word is typed (`contour z = …`), and E4's "+" covers
+  adding a way to draw a row.
+- **The View tab** stays as it is.
+- **The GPU cache keeps hidden plots' meshes** (today it frees what isn't drawn), so
+  showing one again is instant; meshes of removed lines are still freed.
+- **The sidebar is growable** (the user): its edge drags to make it wider, 380 points by
+  default, since lines are longer than the old rows.
+- **The command bar stays under the viewport**, as now, and **the output log is under the
+  command bar, minimized by default** (the user): the bottom panel normally shows just the
+  bar; pulling its top edge up (dragging the panel taller) reveals the log beneath the bar,
+  scrolled to the newest message. Its height is remembered while the app runs.
+
+**Tests:** `editor_keys` unit tests (every key at the start, middle and end of a line, at the
+first and last line, indent limits); UI tests (kittest): typing a line plots it, Enter /
+Backspace / Tab, paste, the dot hides and recolors, ⚠ and its message show, one undo per
+line edited, a command's change shows up in the line, sliders as today, typing in the
+empty last line; and GPU screenshots of the editor (errors, warnings, hidden lines, the
+Interactive panel) at 1× and 1.5×, looked at.
+
+**Decisions** (the user's, 2026-11-22):
+
+1. **No add bar; the sidebar is growable; the command bar stays under the viewport, with the
+   log minimized under it**, opened by pulling the bar up (the user's answers).
+2. **An error's message shows in small text under its line**, always (as recommended;
+   chosen over a tooltip on the ⚠). A warning's the same, in yellow.
+3. **Typing takes effect as you type**, every keystroke (as recommended; chosen over "on
+   Enter or leaving the line").
+4. **The Interactive panel is under the editor**, in the same tab, hidden when there's
+   nothing interactive (as recommended; chosen over a tab of its own).
+
 - [ ] **E4. Subplots from the editor**: the row's "+" (inserts an indented line), sliders
       and drags rewriting lines.
 - [ ] Then M5 (`hessdet`) as the first new subplot style.

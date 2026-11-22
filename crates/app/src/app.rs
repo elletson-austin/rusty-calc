@@ -2,17 +2,18 @@
 //!
 //! ```text
 //! ┌ File ──────────────────────────┬──────────────────────────────────┐
-//! ├──────────── sidebar ───────────┼──────────── viewport ────────────┤
-//! │ [Plots | Simulations | View]   │                                  │
-//! │                                │        plots, drawn with wgpu    │
-//! │ output log                     │                                  │
-//! │                                ├──────────────────────────────────┤
+//! ├──── sidebar (drag to widen) ───┼──────────── viewport ────────────┤
+//! │ [Editor | View]                │                                  │
+//! │  1 ● a = 2                     │        plots, drawn with wgpu    │
+//! │  2   z = x^2 + a*y^2           │                                  │
+//! │ Interactive: sliders, lorenz   ├──── (drag up to see the log) ────┤
 //! │                                │ command bar                      │
+//! │                                │ output log                       │
 //! └────────────────────────────────┴──────────────────────────────────┘
 //! ```
 //!
 //! Every frame redraws from `session.doc()`, so nothing can fall out of sync. Widgets
-//! only remember what the user is typing; everything else lives in the session.
+//! only remember what the user is doing right now; everything else lives in the session.
 //!
 //! Files: the session knows which file each document belongs to (and so does undo); the
 //! app reads and writes them. Anything that would throw away unsaved changes (New, Open,
@@ -25,15 +26,17 @@ use document::{FileCommand, Session, actions, commands, load_script, to_script};
 use eframe::egui;
 
 use crate::command_bar::CommandBar;
-use crate::definitions_panel::DefinitionsPanel;
+use crate::editor::Editor;
 use crate::files;
+use crate::interactive::{self, Interactive};
 use crate::output_log;
-use crate::panels::{PlotsPanel, SimulationsPanel, ViewPanel};
+use crate::panels::ViewPanel;
 use crate::viewport::Viewport;
 
 pub const TITLE: &str = "The Calcutorium";
 pub const WELCOME: &str = "Welcome to The Calcutorium. Type 'help' in the bar below the view.";
-pub const SIDEBAR_WIDTH: f32 = 320.0;
+/// The sidebar's width to begin with; its edge drags.
+pub const SIDEBAR_WIDTH: f32 = 380.0;
 /// The unsaved-changes prompt's buttons.
 pub const SAVE: &str = "Save";
 pub const DISCARD: &str = "Don't Save";
@@ -42,9 +45,7 @@ pub const CANCEL: &str = "Cancel";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
     #[default]
-    Plots,
-    Definitions,
-    Simulations,
+    Editor,
     View,
 }
 
@@ -92,9 +93,8 @@ pub struct CalcApp {
     pub session: Session,
     pub tab: Tab,
     command_bar: CommandBar,
-    plots: PlotsPanel,
-    definitions: DefinitionsPanel,
-    simulations: SimulationsPanel,
+    editor: Editor,
+    interactive: Interactive,
     view: ViewPanel,
     pub viewport: Viewport,
     /// Waiting for an answer to "Save changes?" before doing this.
@@ -125,9 +125,8 @@ impl CalcApp {
             session,
             tab: Tab::default(),
             command_bar: CommandBar::default(),
-            plots: PlotsPanel::default(),
-            definitions: DefinitionsPanel::default(),
-            simulations: SimulationsPanel::default(),
+            editor: Editor::default(),
+            interactive: Interactive::default(),
             view: ViewPanel::default(),
             viewport,
             pending: None,
@@ -157,37 +156,39 @@ impl CalcApp {
             });
         });
 
-        egui::Panel::left("sidebar").exact_size(SIDEBAR_WIDTH).resizable(false).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Plots, "Plots");
-                ui.selectable_value(&mut self.tab, Tab::Definitions, "Definitions");
-                ui.selectable_value(&mut self.tab, Tab::Simulations, "Simulations");
-                ui.selectable_value(&mut self.tab, Tab::View, "View");
-            });
-            ui.separator();
-
-            // tabs on the top 3/5, the log below
-            let tab_height = (ui.available_height() * 0.6).max(100.0);
-            ui.allocate_ui(egui::vec2(ui.available_width(), tab_height), |ui| {
-                ui.set_min_height(tab_height);
+        egui::Panel::left("sidebar")
+            .default_size(SIDEBAR_WIDTH)
+            .size_range(240.0..=900.0)
+            .resizable(true)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.tab, Tab::Editor, "Editor");
+                    ui.selectable_value(&mut self.tab, Tab::View, "View");
+                });
+                ui.separator();
                 match self.tab {
-                    Tab::Plots => self.plots.show(ui, &mut self.session),
-                    Tab::Definitions => self.definitions.show(ui, &mut self.session),
-                    Tab::Simulations => self.simulations.show(ui, &mut self.session),
+                    Tab::Editor => self.show_editor(ui),
                     Tab::View => self.view.show(ui, &mut self.session),
                 }
             });
-            ui.separator();
-            output_log::show(ui, self.session.log());
-        });
 
-        egui::Panel::bottom("command bar").show(ui, |ui| {
-            ui.add_space(4.0);
-            if let Some(line) = self.command_bar.show(ui) {
-                self.run_line(&ctx, &line);
-            }
-            ui.add_space(4.0);
-        });
+        // the command bar, and the log under it: the panel is just the bar's height until its
+        // top edge is dragged up, which shows the log
+        let bar_height = ui.spacing().interact_size.y + 8.0 + ui.spacing().item_spacing.y;
+        egui::Panel::bottom("command bar")
+            .default_size(bar_height)
+            .min_size(bar_height)
+            .resizable(true)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                if let Some(line) = self.command_bar.show(ui) {
+                    self.run_line(&ctx, &line);
+                }
+                ui.add_space(4.0);
+                if ui.available_height() > 0.0 {
+                    output_log::show(ui, self.session.log());
+                }
+            });
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -195,6 +196,26 @@ impl CalcApp {
 
         self.show_unsaved_prompt(&ctx);
         self.update_title(&ctx);
+    }
+
+    /// The Editor tab: the lines, scrolling, and the Interactive panel under them while
+    /// there's something to slide.
+    fn show_editor(&mut self, ui: &mut egui::Ui) {
+        let controls = interactive::has_controls(&self.session);
+        let editor_height = if controls { ui.available_height() * 0.65 } else { ui.available_height() };
+        egui::ScrollArea::vertical()
+            .id_salt("editor")
+            .max_height(editor_height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| self.editor.show(ui, &mut self.session));
+        if controls {
+            ui.separator();
+            ui.label(egui::RichText::new("Interactive").strong());
+            egui::ScrollArea::vertical()
+                .id_salt("interactive")
+                .auto_shrink([false, true])
+                .show(ui, |ui| self.interactive.show(ui, &mut self.session));
+        }
     }
 
     /// A line from the command bar. File commands run here (they do I/O); everything else
@@ -391,8 +412,9 @@ impl CalcApp {
     }
 
     /// Ctrl+N/O/S and Ctrl+Shift+S work everywhere, and return the File menu entry to run.
-    /// Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes, unless a text box has focus:
-    /// then the text box gets them and undoes typing instead.
+    /// Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes the document, also while typing in
+    /// the editor (its lines are the document); in another text box (the command bar, the
+    /// View tab's fields) the text box gets them and undoes typing instead.
     /// Tab over the viewport toggles perspective/orthographic (instead of moving focus).
     fn handle_shortcuts(&mut self, ctx: &egui::Context) -> Option<FileAction> {
         if self.pending.is_some() {
@@ -414,7 +436,7 @@ impl CalcApp {
             // cancel that, or focus lands in a text box and WASD stops moving the camera
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
-        if ctx.egui_wants_keyboard_input() {
+        if ctx.egui_wants_keyboard_input() && !self.editor.has_focus() {
             return None;
         }
         let shortcut = |modifiers, key| egui::KeyboardShortcut::new(modifiers, key);

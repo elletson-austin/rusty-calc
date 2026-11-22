@@ -226,7 +226,10 @@ impl Viewport {
         for item in &plan.items {
             cache.prepare(gpu, item);
         }
-        cache.end();
+        // a hidden plot keeps its mesh, so showing it again is instant
+        let plots: std::collections::BTreeSet<render::Key> =
+            doc.plots().map(|(id, _)| render::Key::Plot(id)).collect();
+        cache.end(&plots);
 
         let ppp = ui.ctx().pixels_per_point();
         let size = [(rect.width() * ppp).round() as u32, (rect.height() * ppp).round() as u32];

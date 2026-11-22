@@ -27,9 +27,11 @@ the screenshot tests when the change touches drawing or the UI.
 ## Architecture (crates; dependencies only point down)
 
 ```
-rusty-calc  (binary)  eframe app: panels, command bar, output log,    [done]
-                      and the viewport (viewport/gpu.rs is the only GPU
-                      code). File menu, save/open prompts. files.rs is
+rusty-calc  (binary)  eframe app: the editor (one row per line; its   [done]
+                      keys in editor_keys.rs, pure), the Interactive
+                      panel, the View tab, command bar with the log
+                      under it, and the viewport (viewport/gpu.rs is the
+                      only GPU code). File menu, save/open prompts. files.rs is
                       the only disk access: the one place that opts out
                       of the determinism bans, function by function.
 render                meshes + labels (inside the 3D box), hover        [done]

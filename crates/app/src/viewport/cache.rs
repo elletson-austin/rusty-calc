@@ -1,8 +1,8 @@
 //! GPU meshes, kept between frames and rebuilt only when what they show changes.
 //!
 //! Each frame the viewport prepares every `DrawItem` of the frame plan. A mesh is rebuilt
-//! when its item's `Signature` changes (the plot was edited, or a 2D view panned); meshes
-//! not prepared in a frame are dropped.
+//! when its item's `Signature` changes (the plot was edited, or a 2D view panned). Meshes
+//! not prepared in a frame are dropped, except those of hidden plots (see `end`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,9 +45,11 @@ impl MeshCache {
         self.entries.insert(item.key, Entry { signature: item.signature.clone(), mesh, labels });
     }
 
-    /// End a frame: free the GPU memory of meshes that weren't prepared.
-    pub fn end(&mut self) {
-        self.entries.retain(|key, _| self.used.contains(key));
+    /// End a frame: free the GPU memory of meshes that weren't prepared and aren't in
+    /// `keep` (the plots that still exist: a hidden plot keeps its mesh, so showing it
+    /// again is instant, unless the view changed meanwhile).
+    pub fn end(&mut self, keep: &BTreeSet<Key>) {
+        self.entries.retain(|key, _| self.used.contains(key) || keep.contains(key));
     }
 
     pub fn entry(&self, key: Key) -> Option<&Entry> {

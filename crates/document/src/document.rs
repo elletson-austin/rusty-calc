@@ -199,6 +199,36 @@ impl Document {
         Some(self.with_entries(entries))
     }
 
+    /// A new document without line `id` only (its block, if it has one, stays: those lines
+    /// then belong to the row above, as in a text editor). `None` if there's no such line.
+    pub fn delete_line(&self, id: ObjectId) -> Option<Document> {
+        let index = self.index_of(id)?;
+        let mut entries = self.entries.clone();
+        entries.remove(index);
+        Some(self.with_entries(entries))
+    }
+
+    /// A new document with line `id` replaced by `lines` (at least one): the first keeps
+    /// `id`, the rest get new ids, which are returned with it. `None` if there's no such line.
+    pub fn splice(&self, id: ObjectId, lines: Vec<Line>) -> Option<(Document, Vec<ObjectId>)> {
+        let index = self.index_of(id)?;
+        assert!(!lines.is_empty(), "a line is replaced by at least one line");
+        let ids: Vec<ObjectId> = std::iter::once(id)
+            .chain((0..lines.len() as u64 - 1).map(|i| ObjectId(self.next_id + i)))
+            .collect();
+        let mut entries = self.entries.clone();
+        let new = ids.iter().zip(lines).map(|(&id, line)| Entry { id, line });
+        entries.splice(index..=index, new);
+        let next_id = self.next_id + ids.len() as u64 - 1;
+        Some((Document { next_id, ..self.with_entries(entries) }, ids))
+    }
+
+    /// The line just above line `id`.
+    pub fn line_above(&self, id: ObjectId) -> Option<ObjectId> {
+        let index = self.index_of(id)?;
+        Some(self.entries.get(index.checked_sub(1)?)?.id)
+    }
+
     /// The lines indented under row `id` (its block), in order.
     pub fn block(&self, id: ObjectId) -> Vec<ObjectId> {
         let Some(index) = self.index_of(id) else { return Vec::new() };

@@ -24,7 +24,7 @@
 //! Both functions are pure: the app reads and writes the file. Not saved: the camera and
 //! the command history. The file records what you made, not where you were looking.
 
-use crate::actions::{Level, Message, Outcome, PALETTE};
+use crate::actions::{Level, Message, Outcome, PALETTE, indent_of};
 use crate::commands::{self, Command};
 use crate::document::Document;
 use crate::plot::{Color, color_from_hex, color_to_hex};
@@ -43,7 +43,7 @@ pub const MAX_LINES: usize = 10_000;
 pub const MAX_ERRORS: usize = 20;
 /// Line numbers listed in "N lines have errors: …"; past this, `…`.
 const MAX_LISTED: usize = 10;
-/// Spaces per indent level, written and read (a tab counts as one level).
+/// Spaces per indent level, written (read by `actions::indent_of`: a tab counts as one level).
 const INDENT: usize = 4;
 
 /// The file for `doc`: the header, every line, then the settings.
@@ -199,11 +199,7 @@ pub fn load_script(doc: &Document, text: &str) -> Outcome<bool> {
 /// order), and the rest, its text. A comment's words all stay in its text. `palette` gives
 /// the color of a line written without one.
 fn line_from(file_line: &str, palette: impl FnOnce() -> Color) -> Line {
-    let body = file_line.trim_start_matches([' ', '\t']);
-    let leading = &file_line[..file_line.len() - body.len()];
-    let width: usize = leading.chars().map(|c| if c == '\t' { INDENT } else { 1 }).sum();
-    let indent = u8::try_from(width.div_ceil(INDENT)).unwrap_or(u8::MAX);
-
+    let (indent, body) = indent_of(file_line);
     let mut text = body;
     let (mut color, mut hidden) = (None, false);
     if !text.starts_with('#') {

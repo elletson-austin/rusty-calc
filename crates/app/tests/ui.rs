@@ -13,7 +13,7 @@ use render::Camera;
 use render::Projection;
 use rusty_calc::CalcApp;
 use rusty_calc::app::{Tab, WELCOME};
-use rusty_calc::panels::NEW_PLOT_NAME;
+use rusty_calc::editor::{SLOT_NAME, line_name};
 
 fn harness() -> Harness<'static, CalcApp> {
     Harness::builder()
@@ -29,12 +29,37 @@ fn log_texts(harness: &Harness<'static, CalcApp>) -> Vec<String> {
     harness.state().session.log().iter().map(|m| m.text.clone()).collect()
 }
 
+/// The editor's lines, as the file writes them (4 spaces per indent).
+fn lines(harness: &Harness<'static, CalcApp>) -> Vec<String> {
+    let doc = harness.state().session.doc();
+    doc.entries().iter().map(|e| format!("{}{}", "    ".repeat(e.line.indent.into()), e.line.text)).collect()
+}
+
+/// What line `number`'s text box shows.
+fn line_box(harness: &Harness<'static, CalcApp>, number: usize) -> Option<String> {
+    harness.get_by_role_and_label(Role::TextInput, &line_name(number)).value()
+}
+
+/// Click into the empty line after the last one and type `text`.
+fn type_new_line(harness: &mut Harness<'static, CalcApp>, text: &str) {
+    harness.get_by_label(SLOT_NAME).click();
+    harness.run();
+    harness.get_by_label(SLOT_NAME).type_text(text);
+    harness.run();
+    harness.run(); // the cursor moves into the new line
+}
+
+fn press(harness: &mut Harness<'static, CalcApp>, key: Key) {
+    harness.key_press(key);
+    harness.run();
+    harness.run();
+}
+
 #[test]
 fn starts_with_a_welcome() {
     let mut harness = harness();
     harness.run();
     assert_eq!(log_texts(&harness), [WELCOME]);
-    harness.get_by_label(WELCOME); // and it's on screen
 }
 
 #[test]
@@ -43,8 +68,7 @@ fn typed_equation_is_plotted_and_echoed() {
     type_command(&mut harness, "z = x*y");
     assert_eq!(plot_texts(&harness), ["z = x*y"]);
     assert_eq!(log_texts(&harness)[1..], ["> z = x*y", "Plotted z = x*y (surface)"]);
-    let row = harness.get_by_role_and_label(Role::TextInput, "Equation");
-    assert_eq!(row.value().as_deref(), Some("z = x*y")); // its row in the plot list
+    assert_eq!(line_box(&harness, 1).as_deref(), Some("plot z = x*y"), "its line in the editor");
 }
 
 #[test]
@@ -55,9 +79,120 @@ fn typed_list_is_a_parametric_curve() {
         log_texts(&harness)[1..],
         ["> (cos(t), sin(t), t/4)", "Plotted (cos(t), sin(t), t/4) (parametric)"]
     );
-    let row = harness.get_by_role_and_label(Role::TextInput, "Equation");
-    assert_eq!(row.value().as_deref(), Some("(cos(t), sin(t), t/4)"));
-    harness.get_by_label("parametric"); // its kind, on the row
+    assert_eq!(line_box(&harness, 1).as_deref(), Some("plot (cos(t), sin(t), t/4)"));
+}
+
+// ---- the log, under the command bar ----
+
+#[test]
+fn the_log_is_hidden_until_the_bar_is_pulled_up() {
+    let mut harness = harness();
+    harness.run();
+    assert!(harness.query_by_label(WELCOME).is_none(), "minimized under the command bar");
+    let bar = harness.get_by_label(rusty_calc::command_bar::NAME).rect();
+    let edge = egui::pos2(bar.center().x, bar.top() - 4.0);
+    harness.drag_at(edge);
+    harness.run();
+    for step in 1..=5 {
+        harness.hover_at(edge - egui::vec2(0.0, 40.0 * step as f32));
+        harness.run();
+    }
+    harness.drop_at(edge - egui::vec2(0.0, 200.0));
+    harness.run();
+    harness.get_by_label(WELCOME); // on screen now, under the bar
+    assert!(harness.get_by_label(WELCOME).rect().top() > bar.top() - 200.0);
+}
+
+// ---- the editor ----
+
+#[test]
+fn typing_in_the_empty_line_adds_a_line_and_plots_it() {
+    let mut harness = harness();
+    type_new_line(&mut harness, "plot y = sin(x)");
+    assert_eq!(lines(&harness), ["plot y = sin(x)"]);
+    assert_eq!(plot_texts(&harness), ["y = sin(x)"]);
+    harness.get_by_label("Hide plot y = sin(x)"); // its dot
+}
+
+#[test]
+fn enter_and_tab_write_a_formula_and_the_lines_that_draw_it() {
+    let mut harness = harness();
+    type_new_line(&mut harness, "z = x*y");
+    assert!(plot_texts(&harness).is_empty(), "a formula alone draws nothing");
+    press(&mut harness, Key::Enter);
+    press(&mut harness, Key::Tab);
+    harness.get_by_label(&line_name(2)).type_text("plot");
+    harness.run();
+    press(&mut harness, Key::Enter); // the new line keeps the indent
+    harness.get_by_label(&line_name(3)).type_text("contour 5");
+    harness.run();
+    assert_eq!(lines(&harness), ["z = x*y", "    plot", "    contour 5"]);
+    let kinds: Vec<PlotKind> = harness.state().session.doc().plots().map(|(_, p)| p.kind()).collect();
+    assert_eq!(kinds, [PlotKind::Surface, PlotKind::Contour { interval: Some(5.0) }]);
+}
+
+#[test]
+fn backspace_on_an_empty_line_removes_it() {
+    let mut harness = harness();
+    type_new_line(&mut harness, "plot y = x");
+    press(&mut harness, Key::Enter);
+    assert_eq!(lines(&harness), ["plot y = x", ""]);
+    press(&mut harness, Key::Backspace);
+    assert_eq!(lines(&harness), ["plot y = x"]);
+}
+
+#[test]
+fn editing_a_line_changes_the_plot_as_you_type_and_is_one_undo_step() {
+    let mut harness = harness();
+    type_command(&mut harness, "x^2");
+    let id = harness.state().session.doc().plots().next().unwrap().0;
+    harness.get_by_label(&line_name(1)).click();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.get_by_label(&line_name(1)).type_text("plot x*");
+    harness.run();
+    assert!(harness.state().session.doc().plot(id).is_none(), "half typed: an error, drawing nothing");
+    harness.get_by_label(&line_name(1)).type_text("y");
+    harness.run();
+    let doc = harness.state().session.doc();
+    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Surface, "same line, now a surface");
+    // Ctrl+Z in the editor is the document's undo, and the whole edit is one step
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(lines(&harness), ["plot x^2"]);
+}
+
+#[test]
+fn a_line_with_an_error_shows_it_under_the_line() {
+    let mut harness = harness();
+    type_new_line(&mut harness, "z = f(x, q)");
+    let doc = harness.state().session.doc();
+    let id = doc.entries()[0].id;
+    let document::reading::Item::Error(message) = &doc.reading_of(id).unwrap().item else {
+        panic!("an error")
+    };
+    let message = message.clone();
+    // under the line, and on the ⚠ (its tooltip)
+    assert!(harness.get_all_by_label(&message).count() >= 2);
+}
+
+#[test]
+fn a_command_shows_up_in_its_line() {
+    let mut harness = harness();
+    type_command(&mut harness, "contour x*y");
+    type_command(&mut harness, "contour x*y every 5");
+    assert_eq!(line_box(&harness, 1).as_deref(), Some("contour x*y every 5"));
+}
+
+#[test]
+fn pasting_several_lines_adds_them() {
+    let mut harness = harness();
+    harness.get_by_label(SLOT_NAME).click();
+    harness.run();
+    harness.event(egui::Event::Paste("z = x*y\n    plot\n    contour 2".to_string()));
+    harness.run();
+    harness.run();
+    assert_eq!(lines(&harness), ["z = x*y", "    plot", "    contour 2"]);
 }
 
 #[test]
@@ -81,74 +216,11 @@ fn up_arrow_recalls_the_last_command() {
 }
 
 #[test]
-fn errors_show_in_the_log() {
+fn errors_go_to_the_log() {
     let mut harness = harness();
     type_command(&mut harness, "y = (");
     let last = harness.state().session.log().last().unwrap();
     assert_eq!(last.level, Level::Error);
-    harness.get_by_label(&last.text.clone());
-}
-
-#[test]
-fn add_button_plots_from_the_panel() {
-    let mut harness = harness();
-    harness.get_by_label(NEW_PLOT_NAME).click();
-    harness.run();
-    harness.get_by_label(NEW_PLOT_NAME).type_text("y = sin(x)");
-    harness.run();
-    harness.get_by_label("Add").click();
-    harness.run();
-    assert_eq!(plot_texts(&harness), ["y = sin(x)"]);
-}
-
-#[test]
-fn remove_button_removes_the_plot() {
-    let mut harness = harness();
-    type_command(&mut harness, "x^2");
-    harness.get_by_label("Remove x^2").click();
-    harness.run();
-    assert!(plot_texts(&harness).is_empty());
-}
-
-#[test]
-fn editing_a_row_changes_the_plot() {
-    let mut harness = harness();
-    type_command(&mut harness, "x^2");
-    let id = harness.state().session.doc().plots().next().unwrap().0;
-    harness.get_by_role_and_label(Role::TextInput, "Equation").click();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.get_by_role_and_label(Role::TextInput, "Equation").type_text("x*y");
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
-    let doc = harness.state().session.doc();
-    assert_eq!(doc.plot(id).unwrap().text(), "x*y");
-    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Surface); // same id, now a surface
-}
-
-#[test]
-fn a_bad_edit_puts_the_old_text_back() {
-    let mut harness = harness();
-    type_command(&mut harness, "x^2");
-    harness.get_by_role_and_label(Role::TextInput, "Equation").click();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.get_by_role_and_label(Role::TextInput, "Equation").type_text("x^");
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
-    assert_eq!(plot_texts(&harness), ["x^2"]);
-    let row = harness.get_by_role_and_label(Role::TextInput, "Equation");
-    assert_eq!(row.value().as_deref(), Some("x^2")); // the row shows the plot's real text again
-}
-
-#[test]
-fn a_command_updates_the_row() {
-    let mut harness = harness();
-    type_command(&mut harness, "contour x*y");
-    type_command(&mut harness, "contour x*y every 5");
-    harness.get_by_value("5"); // the interval box follows the document
 }
 
 #[test]
@@ -381,30 +453,19 @@ fn coming_back_to_3d_restores_the_view_you_left() {
     assert_eq!(camera(&harness), Camera::ThreeD(left));
 }
 
-// ---- the Definitions tab (Python roadmap Step 4d) ----
+// ---- the Interactive panel: sliders (Python roadmap Step 4d) ----
 
 fn definition_text(harness: &Harness<'static, CalcApp>, name: &str) -> Option<String> {
     harness.state().session.doc().definition_named(name).map(|(_, d)| d.to_string())
 }
 
-fn open_definitions(harness: &mut Harness<'static, CalcApp>) {
-    harness.state_mut().tab = Tab::Definitions;
-    harness.run();
-}
-
 #[test]
-fn defining_from_the_definitions_tab() {
+fn a_constant_typed_in_the_editor_gets_a_slider() {
     let mut harness = harness();
-    open_definitions(&mut harness);
-    harness.get_by_label(rusty_calc::definitions_panel::NEW_DEFINITION_NAME).click();
-    harness.run();
-    harness.get_by_label(rusty_calc::definitions_panel::NEW_DEFINITION_NAME).type_text("k = 3");
-    harness.run();
-    harness.get_by_label("Define").click();
-    harness.run();
+    assert!(harness.query_by_label("Interactive").is_none(), "nothing to slide yet");
+    type_new_line(&mut harness, "k = 3");
     assert_eq!(definition_text(&harness, "k").as_deref(), Some("k = 3"));
-    // a constant set to a number gets a slider
-    let _ = harness.get_by_label("Slider k");
+    harness.get_by_label("Slider k");
 }
 
 #[test]
@@ -413,7 +474,6 @@ fn dragging_a_slider_moves_the_plot_and_is_one_undo_step() {
     let mut harness = harness();
     type_command(&mut harness, "a = 2");
     type_command(&mut harness, "y = a*x");
-    open_definitions(&mut harness);
     let logged = harness.state().session.log().len();
     let rail = harness.get_by_label("Slider a").rect();
     let (start, end) =
@@ -445,13 +505,16 @@ fn dragging_a_slider_moves_the_plot_and_is_one_undo_step() {
 }
 
 #[test]
-fn removing_a_definition_from_its_row() {
+fn the_lorenz_settings_rewrite_its_line() {
     let mut harness = harness();
-    type_command(&mut harness, "b = 1");
-    open_definitions(&mut harness);
-    harness.get_by_label("Remove b").click();
+    type_command(&mut harness, "add lorenz");
+    harness.get_by_label("lorenz rho").click();
     harness.run();
-    assert_eq!(definition_text(&harness, "b"), None);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.get_by_label("lorenz rho").type_text("20");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(lines(&harness), ["lorenz rho 20"]);
 }
 
 // ---- the View tab's range boxes follow the view: the 3D box in 3D ----
@@ -519,25 +582,7 @@ fn in_2d_the_fields_set_the_view_ranges() {
 fn a_tangent_row_shows_its_plane() {
     let mut harness = harness();
     type_command(&mut harness, "tangent z = x^2 + y^2 at (1, 2)");
-    harness.get_by_label("z = 5 + 2*(x - 1) + 4*(y - 2)"); // under its row
-    harness.get_by_label("tangent"); // its kind
-}
-
-#[test]
-fn the_panel_adds_a_tangent_plane() {
-    let mut harness = harness();
-    harness.get_by_label("Plot kind").click(); // open the menu
-    harness.run();
-    harness.get_by_label("tangent").click();
-    harness.run();
-    harness.get_by_label(NEW_PLOT_NAME).click();
-    harness.run();
-    harness.get_by_label(NEW_PLOT_NAME).type_text("z = x*y at (1, 2)");
-    harness.run();
-    harness.get_by_label("Add").click();
-    harness.run();
-    assert_eq!(plot_texts(&harness), ["z = x*y at (1, 2)"]);
-    harness.get_by_label("z = 2 + 2*(x - 1) + (y - 2)");
+    harness.get_by_label("z = 5 + 2*(x - 1) + 4*(y - 2)"); // under its line
 }
 
 // ---- dragging handles in the view ----
@@ -605,12 +650,12 @@ fn dragging_away_from_a_dot_still_orbits() {
 fn clicking_a_rows_dot_hides_and_shows_the_plot() {
     let mut harness = harness();
     type_command(&mut harness, "y = x^2");
-    harness.get_by_label("Hide y = x^2").click();
+    harness.get_by_label("Hide plot y = x^2").click();
     harness.run();
     let doc = harness.state().session.doc();
     let (id, _) = doc.plots().next().unwrap();
     assert!(doc.is_hidden(id));
-    harness.get_by_label("Show y = x^2").click(); // the same dot, now a ring
+    harness.get_by_label("Show plot y = x^2").click(); // the same dot, now a ring
     harness.run();
     assert!(!harness.state().session.doc().is_hidden(id));
 }
@@ -676,18 +721,17 @@ fn dragging_a_tangent_lines_dot_along_its_curve_in_2d() {
 }
 
 #[test]
-fn the_normed_checkbox_switches_a_gradient_field() {
+fn a_hidden_plot_still_counts_as_drawn_by_its_line() {
+    // hiding is the line's state: the line still reads, so lines under it still work
     let mut harness = harness();
-    type_command(&mut harness, "gradient z = x^2 + y^2");
-    let normed = |harness: &Harness<'static, CalcApp>| {
-        let (_, plot) = harness.state().session.doc().plots().next().unwrap();
-        matches!(plot.kind(), PlotKind::Gradient { normed: true })
-    };
-    assert!(!normed(&harness));
-    harness.get_by_label("normed").click();
+    type_new_line(&mut harness, "z = x*y");
+    press(&mut harness, Key::Enter);
+    press(&mut harness, Key::Tab);
+    harness.get_by_label(&line_name(2)).type_text("plot");
     harness.run();
-    assert!(normed(&harness));
-    harness.get_by_label("normed").click();
+    harness.get_by_label("Hide plot").click();
     harness.run();
-    assert!(!normed(&harness));
+    let doc = harness.state().session.doc();
+    assert_eq!(doc.plots().count(), 1);
+    assert_eq!(doc.visible_plots().count(), 0);
 }
