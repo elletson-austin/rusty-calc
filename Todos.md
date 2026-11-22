@@ -5,8 +5,8 @@ session. ROADMAP.md has the plan and the "done when" for each step; its **"Start
 section says what's next. The Python version's DESIGN.md still explains the vision and
 principles.
 
-**Next: merge the `Editor` branch into `main`, then Revision R, stage R1, step E4 (subplots from
-the editor: the row's "+").** R1a, E1, E2, E3 done 2026-11-22; see ROADMAP.md "R1 plan".
+**Next: `hessdet` (M5), the first new subplot style in a row's "+" menu.** Stage R1 (the
+editor, E1–E4) done 2026-11-22; see ROADMAP.md "R1 plan".
 
 ## Architecture (in order; details in ROADMAP.md)
 - [x] Port to Rust (P0–P6), with parity tests against the Python version
@@ -17,7 +17,7 @@ the editor: the row's "+").** R1a, E1, E2, E3 done 2026-11-22; see ROADMAP.md "R
       a function and give a typed result (a function, vector field, point or number); plotting
       shows a result by its type (a function as a graph or contours, a vector field as
       arrows). Functions are defined once. In stages:
-  - [ ] R1: one function, many plots (**next**: merge, then E4; R1a, E1–E3 done)
+  - [x] R1: one function, many plots (the editor: R1a, E1–E4)
   - [ ] R2: named points
   - [ ] R3: typed results (with Step 9)
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)

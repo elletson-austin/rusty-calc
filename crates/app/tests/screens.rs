@@ -313,6 +313,14 @@ fn tour() {
                     lorenz rho 20\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         shot(&mut harness, "tour_editor", scale);
+        // a row's "+" menu: line 2 already has its plot, so the menu offers the rest
+        harness.get_by_label(&rusty_calc::editor::line_name(2)).click();
+        harness.run();
+        harness.get_by_label(&rusty_calc::editor::plus_name(2)).click();
+        harness.run();
+        shot(&mut harness, "tour_editor_plus", scale);
+        harness.key_press(egui::Key::Escape);
+        harness.run();
         // the View tab in 3D: the same boxes set the 3D box
         run(&mut harness, &["view 3d", "range z -2 6"]);
         shot(&mut harness, "tour_tab_view_3d", scale);

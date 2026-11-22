@@ -7,10 +7,12 @@ finish. Todos.md is the feature list; this file says how and in what order.
 
 ## Start here (as of 2026-11-22)
 
-**Next: merge `Editor` into `main` (decided: after E3), then Revision R, stage R1, step E4:
-subplots from the editor** (the row's "+"). R1a, E1 (the document as lines), E2 (files as
-lines) and E3 (the editor UI) are done; see "The editor" under Revision R, and "R1 plan",
-"E1 design", "E2 design", "E3 design". E4 starts with its own short design write-up. R is
+**Next: M5, `hessdet`, as the first new subplot style** (a way to draw a formula row, in its
+"+" menu; it starts with its own short design write-up). **Stage R1 is done**: R1a, E1 (the
+document as lines), E2 (files as lines), E3 (the editor UI) and E4 (the row's "+"); the
+`Editor` branch was merged into `main` after E3 (2026-11-22), and work is on `main` again.
+See "The editor" under Revision R, and "R1 plan" with the E1–E3 designs. The optional
+`plot f` shortcut stays for later. R is
 the user's design: keep their distinction between *operations* (giving a typed result, a
 shape (n, m)) and *plotting* (showing a result by its shape).
 
@@ -27,8 +29,8 @@ Also open, in no fixed order, when R1 isn't the thing to do:
 How sessions have gone: the user is asked about design choices that change what they'll
 see (a short question with a recommended option), then the work is test-first, verified
 (fmt, clippy, all tests, GPU screenshots when drawing changes, and looking at the images),
-and recorded here before it's committed. Commits only when asked. Until 2026-11-22 they
-went straight to `main`; the editor redesign (E1–E4) is on the `Editor` branch.
+and recorded here before it's committed. Commits only when asked, on `main` (E1–E3 were on
+an `Editor` branch, merged into `main` on 2026-11-22).
 
 ## History of the port
 
@@ -1220,8 +1222,34 @@ Interactive panel) at 1× and 1.5×, looked at.
 4. **The Interactive panel is under the editor**, in the same tab, hidden when there's
    nothing interactive (as recommended; chosen over a tab of its own).
 
-- [ ] **E4. Subplots from the editor**: the row's "+" (inserts an indented line), sliders
-      and drags rewriting lines.
+- [x] **E4. Subplots from the editor** (2026-11-22, on `main`). Sliders and drags already
+      rewrote lines (E1), so E4 is the row's "+". The user's choices: **the "+" shows on
+      hover or while the cursor is in the row** (chosen over always), and **a tangent
+      starts at the origin with its point selected**, so typing replaces it (chosen over an
+      empty point showing ⚠). How it landed:
+      - **`actions::Subplot`** (plot, contour, gradient, tangent), **`subplot_choices(doc,
+        row)`** and **`add_subplot(doc, row, way)`**, pure. Whether a way fits is decided
+        by the reader itself: its line is tried at the end of the row's block and fits if
+        it reads as a plot with no warning, so the rules stay in `reading.rs` (a surface
+        gets all four, a curve plot and tangent, a parametric curve or point plot only; a
+        shorthand row's own way warns, so it isn't offered). One rule of its own: `plot`
+        isn't offered when a `plot` line is already under the row. A tangent tries
+        `at (0, 0)`, `at 0`, then `at (1, 1)`, `at 1` (for `ln(x)`). Only working formula
+        rows at indent 0 have choices. Adding is quiet, like the other line actions.
+      - **The editor**: a formula row's text box leaves room for the "+" at its right; the
+        menu (`egui::Popup::menu`) works out the choices only while it's open. The new
+        line gets the cursor, with a tangent's point selected (`point_of`); the editor's
+        "where the cursor goes next" now carries a selection (`Focus`). The "+" is painted
+        over its spot with `ui.interact`, not laid out as a `Button`: the button came out
+        wider than its spot, the sidebar grew to fit the row, and the next frame's row
+        filled the new width, so the sidebar crept over the view while the "+" showed (the
+        user found it; `hovering_a_row_with_a_plus_doesnt_widen_the_sidebar` pins it, and
+        failed before the fix). The first E4 screenshot already showed the wider sidebar:
+        compare the sidebar's edge with `tour_editor`'s when looking at these images.
+      - Tests: `document/tests/subplots.rs` (11; the "plot already below" rule shown to
+        fail with it removed), three UI tests (the "+" on focus and on hover, the menu, the sidebar not drifting, the
+        tangent's point typed over), and a tour screenshot with the menu open
+        (`tour_editor_plus`), looked at, at 1× and 1.5×.
 - [ ] Then M5 (`hessdet`) as the first new subplot style.
 
 ### Stages (decided 2026-11-21)
@@ -1231,7 +1259,8 @@ them: typing a formula stays a shortcut (`contour z = x^2 + y^2` keeps working, 
 nobody named), and the result types are a short list driven by the courses, not a general
 computer algebra system.
 
-- [ ] **R1. One function, many plots.** Plots refer to a function (by name, `contour f`,
+- [x] **R1. One function, many plots** (done 2026-11-22 as the editor, E1–E4: see "R1 plan").
+      Plots refer to a function (by name, `contour f`,
       `gradient f`, `tangent f at (1, 2)`, or by picking its row) instead of holding their
       own copy of the formula. A typed formula is an unnamed function. Contour becomes a
       way of plotting a function (like its graph), not an operation. The plot list shows a

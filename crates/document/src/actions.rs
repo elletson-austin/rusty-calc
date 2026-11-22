@@ -652,6 +652,88 @@ pub fn set_color(doc: &Document, id: ObjectId, color: Color) -> Outcome {
     quietly(doc.with_line(id, line).expect("the line exists"), ())
 }
 
+// ---- subplots (E4: the row's "+") -------------------------------------------------------
+
+/// A way to draw a formula row, as its "+" menu offers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subplot {
+    Plot,
+    Contour,
+    Gradient,
+    Tangent,
+}
+
+impl Subplot {
+    pub const ALL: [Subplot; 4] = [Subplot::Plot, Subplot::Contour, Subplot::Gradient, Subplot::Tangent];
+
+    /// The menu's word for it, which is also how its line starts.
+    pub fn name(self) -> &'static str {
+        match self {
+            Subplot::Plot => "plot",
+            Subplot::Contour => "contour",
+            Subplot::Gradient => "gradient",
+            Subplot::Tangent => "tangent",
+        }
+    }
+
+    /// The lines that would draw a row this way, tried in order: a tangent starts at the
+    /// origin, or at 1 where the origin doesn't work (`ln(x)`); a plane's point has two
+    /// coordinates, a line's one.
+    fn candidates(self) -> &'static [&'static str] {
+        match self {
+            Subplot::Plot => &["plot"],
+            Subplot::Contour => &["contour"],
+            Subplot::Gradient => &["gradient"],
+            Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
+        }
+    }
+}
+
+/// The ways row `row` can be drawn that it isn't drawn already: what its "+" menu lists.
+/// Empty for anything but a formula row that reads without an error (a definition,
+/// comment, simulation, indented line, …). Whether a way fits is decided by the reader
+/// itself: the line is tried at the end of the row's block, and fits if it reads as a
+/// plot with no warning. So these rules live in one place, `reading.rs`.
+pub fn subplot_choices(doc: &Document, row: ObjectId) -> Vec<Subplot> {
+    Subplot::ALL.into_iter().filter(|&way| subplot_line(doc, row, way).is_some()).collect()
+}
+
+/// Draw row `row` another way (`way`): an indented line at the end of its block, with the
+/// next palette color. Quiet, like the editor's other line actions. The value is the new
+/// line's id, or `None` (and no change) if the row can't be drawn that way.
+pub fn add_subplot(doc: &Document, row: ObjectId, way: Subplot) -> Outcome<Option<ObjectId>> {
+    match subplot_line(doc, row, way) {
+        Some((new_doc, id)) => quietly(new_doc, Some(id)),
+        None => quietly(doc.clone(), None),
+    }
+}
+
+/// The document with row `row` drawn `way`, and the new line's id: the first of the way's
+/// candidate lines that reads as a plot with no warning. `None` if none does, if the row
+/// isn't a working formula row, or for `plot` when a `plot` line is already under it.
+fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document, ObjectId)> {
+    let line = doc.line(row)?;
+    let is_formula_row =
+        line.indent == 0 && matches!(doc.reading_of(row)?.item, Item::Function(_) | Item::Plot(_));
+    if !is_formula_row {
+        return None;
+    }
+    let block = doc.block(row);
+    let plotted_below = block.iter().any(|&id| {
+        doc.line(id).is_some_and(|l| matches!(shape_of(l), Shape::Indented { style: Style::Plot, own: None }))
+    });
+    if way == Subplot::Plot && plotted_below {
+        return None;
+    }
+    let last = block.last().copied().unwrap_or(row);
+    let index = doc.entries().iter().position(|e| e.id == last)? + 1;
+    way.candidates().iter().find_map(|text| {
+        let (new_doc, id) = doc.insert_line(index, Line::new(1, *text, next_color(doc)));
+        let reading = new_doc.reading_of(id)?;
+        (matches!(reading.item, Item::Plot(_)) && reading.warning.is_none()).then_some((new_doc, id))
+    })
+}
+
 // ---- definitions --------------------------------------------------------------------
 
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`

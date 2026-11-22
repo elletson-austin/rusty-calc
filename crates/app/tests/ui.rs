@@ -13,7 +13,7 @@ use render::Camera;
 use render::Projection;
 use rusty_calc::CalcApp;
 use rusty_calc::app::{Tab, WELCOME};
-use rusty_calc::editor::{SLOT_NAME, line_name};
+use rusty_calc::editor::{SLOT_NAME, line_name, plus_name};
 
 fn harness() -> Harness<'static, CalcApp> {
     Harness::builder()
@@ -160,6 +160,69 @@ fn editing_a_line_changes_the_plot_as_you_type_and_is_one_undo_step() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     harness.run();
     assert_eq!(lines(&harness), ["plot x^2"]);
+}
+
+#[test]
+fn a_rows_plus_shows_on_hover_and_adds_a_way_to_draw_it() {
+    let mut harness = harness();
+    type_new_line(&mut harness, "a = 2");
+    press(&mut harness, Key::Enter);
+    harness.get_by_label(&line_name(2)).type_text("z = x^2 + a*y^2");
+    harness.run();
+    // the cursor is in line 2: its "+" shows, and only a formula row has one
+    assert!(harness.query_by_label(&plus_name(1)).is_none(), "a definition has no +");
+    harness.get_by_label(&plus_name(2)).click();
+    harness.run();
+    let menu: Vec<String> = ["plot", "contour", "gradient", "tangent"]
+        .into_iter()
+        .filter(|way| harness.query_by_label(way).is_some())
+        .map(String::from)
+        .collect();
+    assert_eq!(menu, ["plot", "contour", "gradient", "tangent"]);
+    harness.get_by_label("tangent").click();
+    harness.run();
+    harness.run(); // the cursor moves into the new line
+    assert_eq!(lines(&harness), ["a = 2", "z = x^2 + a*y^2", "    tangent at (0, 0)"]);
+    // the point is selected: typing replaces it
+    harness.get_by_label(&line_name(3)).type_text("1, 2");
+    harness.run();
+    assert_eq!(lines(&harness)[2], "    tangent at (1, 2)");
+    assert_eq!(plot_texts(&harness), ["z = x^2 + a*y^2 at (1, 2)"]);
+}
+
+#[test]
+fn the_plus_hides_when_the_row_has_neither_mouse_nor_cursor() {
+    let mut harness = harness();
+    type_command(&mut harness, "y = x^2"); // the command bar keeps the keyboard
+    harness.hover_at(egui::pos2(900.0, 400.0)); // over the viewport
+    harness.run();
+    assert!(harness.query_by_label(&plus_name(1)).is_none());
+    let row = harness.get_by_label(&line_name(1)).rect();
+    harness.hover_at(row.center());
+    harness.run();
+    harness.get_by_label(&plus_name(1)).click();
+    harness.run();
+    // a shorthand row already plots itself: only its tangent is left
+    assert!(harness.query_by_label("plot").is_none());
+    harness.get_by_label("tangent").click();
+    harness.run();
+    assert_eq!(lines(&harness), ["plot y = x^2", "    tangent at 0"]);
+}
+
+#[test]
+fn hovering_a_row_with_a_plus_doesnt_widen_the_sidebar() {
+    let mut harness = harness();
+    type_command(&mut harness, "z = x*y");
+    let edge = || harness.get_by_label(rusty_calc::command_bar::NAME).rect().left();
+    let before = edge();
+    let row = harness.get_by_label(&line_name(1)).rect();
+    for _ in 0..20 {
+        harness.hover_at(row.center());
+        harness.run();
+    }
+    harness.get_by_label(&plus_name(1)); // shown
+    let after = harness.get_by_label(rusty_calc::command_bar::NAME).rect().left();
+    assert_eq!(after, before, "the sidebar's edge stays put while the + shows");
 }
 
 #[test]

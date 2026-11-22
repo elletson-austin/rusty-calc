@@ -19,6 +19,7 @@
 //! Keys that act on lines (Enter, Backspace at the start, Tab, ↑/↓, …) are decided by the
 //! pure `editor_keys::edit_for`, before the line's text box sees them.
 
+use document::actions::Subplot;
 use document::reading::Item;
 use document::{Color, Gesture, ObjectId, Session, actions};
 use eframe::egui;
@@ -39,6 +40,7 @@ const WARNING: egui::Color32 = egui::Color32::from_rgb(0xF0, 0xC0, 0x40);
 const INDENT_WIDTH: f32 = 18.0;
 const NUMBER_WIDTH: f32 = 26.0;
 const GUTTER_WIDTH: f32 = 16.0;
+const PLUS_WIDTH: f32 = 18.0;
 
 #[derive(Debug, Default)]
 pub struct Editor {
@@ -48,18 +50,34 @@ pub struct Editor {
     typing: Option<(ObjectId, Gesture)>,
     /// The line whose color is being picked, and its gesture.
     coloring: Option<(ObjectId, Gesture)>,
-    /// Where the cursor goes when the rows are next drawn: a line (`None`: the slot) and a
-    /// column.
-    focus_next: Option<(Option<ObjectId>, usize)>,
+    /// Where the cursor goes when the rows are next drawn.
+    focus_next: Option<Focus>,
     /// Whether one of the editor's text boxes had the keyboard last frame (so Ctrl+Z is
     /// the document's undo, not the text box's).
     has_focus: bool,
+}
+
+/// Where the cursor goes: a line (`None`: the slot), with the characters `from..to`
+/// selected (a plain cursor when they're equal).
+#[derive(Debug, Clone, Copy)]
+struct Focus {
+    line: Option<ObjectId>,
+    from: usize,
+    to: usize,
+}
+
+impl Focus {
+    fn at(line: Option<ObjectId>, column: usize) -> Focus {
+        Focus { line, from: column, to: column }
+    }
 }
 
 /// One row, as read from the document.
 struct Row {
     id: ObjectId,
     indent: u8,
+    /// A formula row (a working `z = …` or `plot …` at indent 0): it has a "+".
+    drawable: bool,
     text: String,
     mark: Mark,
     warning: Option<String>,
@@ -84,6 +102,8 @@ enum Todo {
     AddLine(String),
     ToggleHidden(ObjectId, bool),
     SetColor(ObjectId, Color),
+    /// A pick from a row's "+" menu.
+    AddSubplot(ObjectId, Subplot),
 }
 
 impl Editor {
@@ -107,13 +127,24 @@ impl Editor {
                 todo.extend(keys(ui, id, &shapes, index, row.id));
             }
             let mut text = row.text.clone();
-            ui.horizontal(|ui| {
+            let line = ui.horizontal(|ui| {
                 let number = egui::RichText::new((index + 1).to_string()).monospace().weak();
                 ui.add_sized([NUMBER_WIDTH, 18.0], egui::Label::new(number));
                 gutter(ui, row, &mut todo);
                 ui.add_space(INDENT_WIDTH * f32::from(row.indent));
-                ui.add(line_box(&mut text, id)).accessible_name(line_name(index + 1));
+                if !row.drawable {
+                    ui.add(line_box(&mut text, id)).accessible_name(line_name(index + 1));
+                    return None;
+                }
+                // the text box leaves room at the right for the "+"
+                let width = (ui.available_width() - PLUS_WIDTH - ui.spacing().item_spacing.x).max(0.0);
+                ui.add(line_box(&mut text, id).desired_width(width)).accessible_name(line_name(index + 1));
+                Some(ui.allocate_exact_size(egui::vec2(PLUS_WIDTH, 18.0), egui::Sense::hover()).0)
             });
+            if let Some(spot) = line.inner {
+                let focused = ui.ctx().memory(|m| m.has_focus(id));
+                plus(ui, spot, line.response.rect, focused, row.id, index + 1, session, &mut todo);
+            }
             if text != row.text {
                 todo.push(Todo::SetText(row.id, text));
             }
@@ -163,12 +194,15 @@ impl Editor {
     /// If the cursor was sent to this text box (`line`; `None`: the slot), put it there.
     fn take_focus(&mut self, ctx: &egui::Context, line: Option<ObjectId>, id: egui::Id) -> bool {
         match self.focus_next {
-            Some((target, column)) if target == line => {
+            Some(Focus { line: target, from, to }) if target == line => {
                 self.focus_next = None;
                 ctx.memory_mut(|m| m.request_focus(id));
                 let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
-                let cursor = egui::text::CCursor::new(column);
-                state.cursor.set_char_range(Some(egui::text::CCursorRange::one(cursor)));
+                let range = egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(from),
+                    egui::text::CCursor::new(to),
+                );
+                state.cursor.set_char_range(Some(range));
                 state.store(ctx, id);
                 true
             }
@@ -192,7 +226,7 @@ impl Editor {
                 let count = session.doc().entries().len();
                 let id = session.apply_in(gesture, |doc| actions::insert_line(doc, count, 0, &text));
                 self.typing = Some((id, gesture));
-                self.focus_next = Some((Some(id), text.chars().count()));
+                self.focus_next = Some(Focus::at(Some(id), text.chars().count()));
             }
             Todo::Key(edit) => {
                 self.typing = None;
@@ -200,7 +234,7 @@ impl Editor {
                     Edit::Split { line, column } => {
                         let Some(id) = line_at(line) else { return };
                         if let Some(new) = session.apply(|doc| actions::split_line(doc, id, column)) {
-                            self.focus_next = Some((Some(new), 0));
+                            self.focus_next = Some(Focus::at(Some(new), 0));
                         }
                     }
                     Edit::JoinWithPrevious { line } => {
@@ -208,20 +242,22 @@ impl Editor {
                         if let Some((above, column)) =
                             session.apply(|doc| actions::join_with_previous(doc, id))
                         {
-                            self.focus_next = Some((Some(above), column));
+                            self.focus_next = Some(Focus::at(Some(above), column));
                         }
                     }
                     Edit::SetIndent { line, indent } => {
                         let Some(id) = line_at(line) else { return };
                         session.apply(|doc| actions::set_indent(doc, id, indent));
                     }
-                    Edit::MoveTo(Caret { line, column }) => self.focus_next = Some((line_at(line), column)),
+                    Edit::MoveTo(Caret { line, column }) => {
+                        self.focus_next = Some(Focus::at(line_at(line), column))
+                    }
                 }
             }
             Todo::Paste(id, column, text) => {
                 self.typing = None;
                 if let Some(caret) = session.apply(|doc| actions::paste(doc, id, column, &text)) {
-                    self.focus_next = Some((Some(caret.0), caret.1));
+                    self.focus_next = Some(Focus::at(Some(caret.0), caret.1));
                 }
             }
             Todo::PasteNew(text) => {
@@ -232,7 +268,7 @@ impl Editor {
                     actions::paste(&added.doc, added.value, 0, &text)
                 });
                 if let Some((line, column)) = caret {
-                    self.focus_next = Some((Some(line), column));
+                    self.focus_next = Some(Focus::at(Some(line), column));
                 }
             }
             Todo::ToggleHidden(id, hidden) => session.apply(|doc| actions::set_hidden(doc, id, hidden)),
@@ -243,6 +279,14 @@ impl Editor {
                 };
                 self.coloring = Some((id, gesture));
                 session.apply_in(gesture, |doc| actions::set_color(doc, id, color));
+            }
+            Todo::AddSubplot(row, way) => {
+                self.typing = None;
+                let Some(new) = session.apply(|doc| actions::add_subplot(doc, row, way)) else { return };
+                let text = session.doc().line(new).map_or(String::new(), |l| l.text.clone());
+                let end = text.chars().count();
+                let (from, to) = point_of(&text).unwrap_or((end, end));
+                self.focus_next = Some(Focus { line: Some(new), from, to });
             }
         }
     }
@@ -268,9 +312,11 @@ fn rows(session: &Session) -> Vec<Row> {
                 | Item::Function(_)
                 | Item::Simulation(_) => (Mark::None, None),
             };
+            let drawable = line.indent == 0 && matches!(reading.item, Item::Function(_) | Item::Plot(_));
             Row {
                 id: entry.id,
                 indent: line.indent,
+                drawable,
                 text: line.text.clone(),
                 mark,
                 warning: reading.warning.clone(),
@@ -286,6 +332,21 @@ fn row_error(row: &Row) -> Option<String> {
     match &row.mark {
         Mark::Error(message) if !row.text.trim().is_empty() => Some(message.clone()),
         _ => None,
+    }
+}
+
+/// Where a tangent line's point is, in characters, so it can be selected for typing over:
+/// `tangent at (0, 0)` → the `0, 0` inside the parentheses, `tangent at 0` → the `0`.
+/// `None` for a line with no ` at `.
+pub fn point_of(text: &str) -> Option<(usize, usize)> {
+    let at = text.find(" at ")? + " at ".len();
+    let point = &text[at..];
+    let start = text[..at].chars().count();
+    let length = point.chars().count();
+    if point.starts_with('(') && point.ends_with(')') && length >= 2 {
+        Some((start + 1, start + length - 1))
+    } else {
+        Some((start, start + length))
     }
 }
 
@@ -347,6 +408,64 @@ fn gutter(ui: &mut egui::Ui, row: &Row, todo: &mut Vec<Todo>) {
             });
         }
     }
+}
+
+/// A formula row's "+" (at `spot`, in the row `row_rect`): shown while the mouse is over
+/// the row, the cursor is in it, or its menu is open. The menu lists the ways the row can
+/// be drawn that it isn't drawn already (`subplot_choices`, worked out only while it's
+/// open); picking one adds it as an indented line.
+#[allow(clippy::too_many_arguments)] // plain inputs of one row's widget
+fn plus(
+    ui: &mut egui::Ui,
+    spot: egui::Rect,
+    row_rect: egui::Rect,
+    focused: bool,
+    row: ObjectId,
+    number: usize,
+    session: &Session,
+    todo: &mut Vec<Todo>,
+) {
+    let menu_id = egui::Id::unique(("subplot menu", row));
+    let open = egui::Popup::is_id_open(ui.ctx(), menu_id);
+    if !(open || focused || ui.rect_contains_pointer(row_rect)) {
+        return;
+    }
+    // Painted over the spot the row kept for it, without laying out a widget: a button's own
+    // size can come out wider than the spot, which made the row wider than the sidebar, so
+    // the sidebar grew to fit it, every frame (the sidebar drifted over the view).
+    let button = ui
+        .interact(spot, egui::Id::unique(("subplot plus", row)), egui::Sense::click())
+        .on_hover_text("Draw this formula another way")
+        .accessible_name(plus_name(number));
+    let visuals = ui.style().interact_selectable(&button, open);
+    let square = egui::Rect::from_center_size(spot.center(), egui::vec2(16.0, 16.0));
+    ui.painter().rect(square, 3.0, visuals.weak_bg_fill, visuals.bg_stroke, egui::StrokeKind::Inside);
+    ui.painter().text(
+        square.center(),
+        egui::Align2::CENTER_CENTER,
+        "+",
+        egui::FontId::monospace(13.0),
+        visuals.text_color(),
+    );
+    if button.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    egui::Popup::menu(&button).id(menu_id).show(|ui| {
+        let choices = actions::subplot_choices(session.doc(), row);
+        if choices.is_empty() {
+            ui.label(egui::RichText::new("already drawn every way it can be").weak());
+        }
+        for way in choices {
+            if ui.button(way.name()).clicked() {
+                todo.push(Todo::AddSubplot(row, way));
+            }
+        }
+    });
+}
+
+/// A row's "+" button's name for screen readers (and tests): `Draw line 3`.
+pub fn plus_name(number: usize) -> String {
+    format!("Draw line {number}")
 }
 
 /// ⚠, painted: egui's built-in fonts don't have the character.
