@@ -116,7 +116,7 @@ pub fn parse_equation_with(text: &str, defs: &Definitions) -> Result<Equation> {
     Ok(Equation { text: text.to_string(), output, inputs, expr, compiled })
 }
 
-fn infer_output(inputs: &[Axis]) -> Axis {
+pub(crate) fn infer_output(inputs: &[Axis]) -> Axis {
     match inputs {
         [a, b] => Axis::ALL.into_iter().find(|axis| axis != a && axis != b).expect("3 axes, 2 used"),
         [Axis::Y] => Axis::X,

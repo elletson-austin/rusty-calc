@@ -99,7 +99,7 @@ pub fn parse_parametric_with(text: &str, defs: &Definitions) -> Result<Parametri
 
 /// `(a, b, c) rest` → (["a", "b", "c"], "rest"), splitting only at commas outside
 /// any inner parentheses. `None` if `text` doesn't start with a closed `(`.
-fn split_tuple(text: &str) -> Option<(Vec<&str>, &str)> {
+pub(crate) fn split_tuple(text: &str) -> Option<(Vec<&str>, &str)> {
     let text = text.trim();
     if !text.starts_with('(') {
         return None;
@@ -129,8 +129,20 @@ fn split_tuple(text: &str) -> Option<(Vec<&str>, &str)> {
 
 /// `""` (the default range) or `for t from <a> to <b>`.
 fn parse_range(rest: &str, defs: &Definitions) -> Result<(f64, f64)> {
-    if rest.is_empty() {
+    let Some((lo, hi)) = range_texts(rest)? else {
         return Ok(DEFAULT_T_RANGE);
+    };
+    let (lo, hi) = (bound(&lo, defs)?, bound(&hi, defs)?);
+    if lo >= hi {
+        return Err(MathError::new("t has to go from a smaller number to a larger one"));
+    }
+    Ok((lo, hi))
+}
+
+/// `""` → `None` (the default range); `for t from <a> to <b>` → the texts of a and b.
+pub(crate) fn range_texts(rest: &str) -> Result<Option<(String, String)>> {
+    if rest.is_empty() {
+        return Ok(None);
     }
     let words: Vec<&str> = rest.split_whitespace().collect();
     let (head, bounds) = words.split_at_checked(3).ok_or_else(|| MathError::new(RANGE_USAGE))?;
@@ -149,11 +161,7 @@ fn parse_range(rest: &str, defs: &Definitions) -> Result<(f64, f64)> {
     if lo.is_empty() || hi.is_empty() || hi.iter().any(|w| is(w, "to")) {
         return Err(MathError::new(RANGE_USAGE));
     }
-    let (lo, hi) = (bound(&lo.join(" "), defs)?, bound(&hi.join(" "), defs)?);
-    if lo >= hi {
-        return Err(MathError::new("t has to go from a smaller number to a larger one"));
-    }
-    Ok((lo, hi))
+    Ok(Some((lo.join(" "), hi.join(" "))))
 }
 
 /// One end of t's range: an expression with no variables, worked out to a finite number.

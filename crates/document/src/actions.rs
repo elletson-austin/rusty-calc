@@ -5,8 +5,8 @@
 //! place; `Session` decides what to do with the outcome.
 
 use mathcore::{
-    Axis, Definition, Expr, compile, expand_calculus, free_vars, parse_definition, parse_equation_with,
-    parse_with, simplify,
+    Axis, Definition, Expr, compile, expand_calculus, free_vars, meaning, parse_definition,
+    parse_equation_with, parse_with, simplify,
 };
 
 use crate::document::{Document, ObjectId, Rejected, SceneObject, Slider};
@@ -99,8 +99,10 @@ pub fn add_contour(
     interval: Option<f64>,
     color: Option<Color>,
 ) -> Outcome<Option<ObjectId>> {
-    let existing =
-        doc.plots().find(|(_, p)| matches!(p.kind(), PlotKind::Contour { .. }) && p.text() == text.trim());
+    let target = meaning(text);
+    let existing = doc
+        .plots()
+        .find(|(_, p)| matches!(p.kind(), PlotKind::Contour { .. }) && meaning(p.text()) == target);
     if let Some((id, _)) = existing {
         return set_contour_interval(doc, id, interval);
     }
@@ -145,8 +147,9 @@ fn add(
         Err(e) => return fail(doc, format!("Can't plot '{}': {e}", text.trim())),
     };
     let kind = plot.kind().name();
-    if doc.plots().any(|(_, p)| p.kind().name() == kind && p.text() == plot.text()) {
-        return note(doc, format!("'{}' is already plotted as a {kind}.", plot.text()));
+    if let Some(same) = already_plotted(doc, &plot, None) {
+        // named as it's listed, which may be written differently
+        return note(doc, format!("'{}' is already plotted as a {kind}.", same.text()));
     }
     let message = format!("Plotted {} ({kind})", plot.text());
     let (new_doc, id) = doc.add(SceneObject::Plot(plot));
@@ -163,10 +166,26 @@ pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<Obj
     match plot.with_text(text, doc.resolved()) {
         Err(e) => fail(doc, format!("Can't plot '{}': {e}", text.trim())),
         Ok(new_plot) => {
+            if let Some(same) = already_plotted(doc, &new_plot, Some(id)) {
+                let kind = new_plot.kind().name();
+                return fail(doc, format!("'{}' is already plotted as a {kind}.", same.text()));
+            }
             let message = format!("Changed {} → {}", plot.text(), new_plot.text());
             replace_plot(doc, id, new_plot, message)
         }
     }
+}
+
+/// The plot that already shows `plot` (the same kind, and the same meaning however it's
+/// written: see `mathcore::meaning`), other than `except`. There's at most one: adding and
+/// editing both refuse a second.
+fn already_plotted<'a>(doc: &'a Document, plot: &Plot, except: Option<ObjectId>) -> Option<&'a Plot> {
+    let target = meaning(plot.text());
+    doc.plots()
+        .find(|(id, p)| {
+            Some(*id) != except && p.kind().name() == plot.kind().name() && meaning(p.text()) == target
+        })
+        .map(|(_, p)| p)
 }
 
 fn replace_plot(doc: &Document, id: ObjectId, plot: Plot, message: String) -> Outcome<Option<ObjectId>> {
@@ -186,18 +205,22 @@ pub fn remove_plot(doc: &Document, id: ObjectId) -> Outcome {
     }
 }
 
-/// Remove the plot whose text is `text`. `kind` (a `PlotKind` name) picks one when the
-/// same equation is plotted more than one way.
+/// Remove the plot that `text` means, however it was written (`remove y = x^2` removes
+/// `y=x^2`; see `mathcore::meaning`). `kind` (a `PlotKind` name) picks one when the same
+/// equation is plotted more than one way (there's at most one of each kind).
 pub fn remove_plot_by_text(doc: &Document, text: &str, kind: Option<&str>) -> Outcome {
     let text = text.trim();
-    let matches: Vec<(ObjectId, &Plot)> =
-        doc.plots().filter(|(_, p)| p.text() == text && kind.is_none_or(|k| p.kind().name() == k)).collect();
+    let target = meaning(text);
+    let matches: Vec<(ObjectId, &Plot)> = doc
+        .plots()
+        .filter(|(_, p)| meaning(p.text()) == target && kind.is_none_or(|k| p.kind().name() == k))
+        .collect();
     match matches[..] {
         [] => fail(doc, format!("No {} '{text}'", kind.unwrap_or("plot"))),
         [(id, _)] => remove_plot(doc, id),
         _ => {
             let options: Vec<String> =
-                matches.iter().map(|(_, p)| format!("'remove {} {}'", p.kind().name(), p.text())).collect();
+                matches.iter().map(|(_, p)| format!("'remove {} {text}'", p.kind().name())).collect();
             fail(doc, format!("'{text}' is plotted more than one way. Use {}.", options.join(" or ")))
         }
     }

@@ -45,4 +45,5 @@ DESIGN.md still explains the vision and principles.
 - [x] 2D hover readout: cursor coordinates, curve values (with a dot), f(x, y) of surfaces/contours
 - [x] Save/load a scene to a file
 - [x] Undo and redo
+- [x] `remove`, "already plotted" and contour updates match plots by meaning, not exact text
 - [ ] Hide/show toggle per plot

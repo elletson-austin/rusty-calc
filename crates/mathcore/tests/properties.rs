@@ -80,6 +80,16 @@ proptest! {
         let _ = parse(&text);
     }
 
+    /// An expression means the same plot however it's spaced or parenthesized.
+    #[test]
+    fn meaning_ignores_how_its_written(e in expr()) {
+        let text = e.to_string();
+        let m = mathcore::meaning(&format!("y = {text}"));
+        prop_assert_eq!(&mathcore::meaning(&format!("y={}", text.replace(' ', ""))), &m);
+        prop_assert_eq!(&mathcore::meaning(&format!("  y = ({text})  ")), &m);
+        prop_assert!(!matches!(m, mathcore::Meaning::Text(_)), "{} reads, so it isn't compared as text", text);
+    }
+
     /// Text shaped like a parametric curve: reading it and sampling it never panic.
     #[test]
     fn parametric_never_panics(text in "\\([xyt0-9.+*/^()|, -]{0,24}\\)( for t from [t0-9.+*/^() -]{0,6} to [t0-9.+*/^() -]{0,6})?") {

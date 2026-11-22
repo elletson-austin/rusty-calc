@@ -579,6 +579,15 @@ cover.
   `camera.orbited(dx, dy)` returns a new one.
 - **The Lorenz attractor isn't drawn.** `add lorenz` still adds it to the document, and the
   3D view says it returns with ODE systems (Python roadmap Step 5).
+- **Plots are matched by meaning, not exact text** (2026-11-21). `mathcore::meaning` reads a
+  plot's text without the definitions: spacing, parentheses, implicit multiplication, number
+  formatting, an inferred `y =` and a parametric curve's default range don't matter
+  (`y=x^2`, `y = x^2` and `x^2` are one plot); different expressions with equal values
+  (`x + 1`, `1 + x`) and defined names (`a*x` vs `2x` while `a = 2`) stay different. It
+  decides what `remove` removes, what's "already plotted", and which contour
+  `contour … every 5` changes. Editing a row into a copy of another plot is refused too, so
+  there's at most one plot per meaning and kind. Parity: with `z = x*y` and `contour x*y`
+  plotted, `remove x*y` now asks which (Python removed the contour, the one with that text).
 - **New function names change how words split** (Step 6): `gamma`, `lgamma`, `digamma`,
   `polygamma`, `factorial`, and the trig family's `asec acsc acot sech csch coth asech
   acsch acoth`. A file defining `gamma = 2` no longer opens cleanly, and `acot(x)` with a

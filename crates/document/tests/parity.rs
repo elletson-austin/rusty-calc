@@ -7,12 +7,20 @@
 use document::{Level, Session};
 
 /// (Python's line, Rust's line). Each one is explained in ROADMAP.md.
-const KNOWN_DIFFERENCES: [(&str, &str); 1] = [
+const KNOWN_DIFFERENCES: [(&str, &str); 3] = [
     // wrong argument counts are parse errors, so they say where
     (
         "error: Can't plot 'sin(x, 2)': sin() can't take 2 argument(s)",
         "error: Can't plot 'sin(x, 2)': sin() can't take 2 argument(s) (at position 0)",
     ),
+    // plots are matched by meaning: with `z = x*y` and `contour x*y` both plotted,
+    // `remove x*y` means either, so it asks (Python matched the text, so only the contour)…
+    (
+        "info: Removed x*y (contour)",
+        "error: 'x*y' is plotted more than one way. Use 'remove surface x*y' or 'remove contour x*y'.",
+    ),
+    // …and the next line, `remove contour x*y`, removes it, rather than finding it gone
+    ("error: No contour 'x*y'", "info: Removed x*y (contour)"),
 ];
 
 #[test]
