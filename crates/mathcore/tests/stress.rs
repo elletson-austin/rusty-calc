@@ -235,6 +235,28 @@ fn functions_that_double_at_every_level_are_refused() {
 }
 
 #[test]
+fn the_deepest_function_bodies_graph_and_evaluate() {
+    // graph_of (Revision R1a) clones and compiles a body that's as deep as parsing allows
+    let mut graphed = 0;
+    let all = shapes().len();
+    for (label, make) in shapes() {
+        let body = deepest_accepted(make);
+        let result = on_small_stack(60, move || {
+            let defs = resolve(vec![format!("qa(x, y) = {body}")])?;
+            let graph = mathcore::graph_of("qa", &defs).map_err(|e| e.to_string())?;
+            let _ = graph.eval(&[0.7, 0.3]);
+            Ok::<_, String>(graph.text)
+        });
+        // a body may be refused (too costly), but never crash or hang
+        if let Ok(text) = result {
+            assert_eq!(text, "z = qa(x, y)", "{label}");
+            graphed += 1;
+        }
+    }
+    assert!(graphed * 2 >= all, "only {graphed} of {all} deepest bodies graphed");
+}
+
+#[test]
 fn nested_calls_too_deep_are_refused() {
     // f(x) = sin(x); 200 calls deep is more than MAX_DEPTH levels written out
     let calls = format!("{}x{}", "qa(".repeat(200), ")".repeat(200));

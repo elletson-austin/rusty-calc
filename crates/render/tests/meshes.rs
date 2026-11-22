@@ -137,6 +137,19 @@ fn curve_in_2d_uses_visible_range() {
 }
 
 #[test]
+fn a_function_called_with_a_number_is_drawn_in_2d() {
+    // f(a, c) = a - c; y = f(x, 2) is the line y = x - 2, drawn in the xy view
+    let def = mathcore::parse_definition("f(a, c) = a - c").unwrap();
+    let defs = mathcore::Definitions::new(&[def]).unwrap();
+    let plot = Plot::graph(mathcore::parse_equation_with("y = f(x, 2)", &defs).unwrap(), RED).unwrap();
+    let vertices = lines(plot_mesh(&plot, plane(Plane::Xy, (-5.0, 5.0), (-10.0, 10.0))));
+    assert!(!vertices.is_empty());
+    for v in &vertices {
+        assert!(close(v.position[1], v.position[0] - 2.0, 1e-4), "{:?} is on y = x - 2", v.position);
+    }
+}
+
+#[test]
 fn curve_not_in_plane_is_hidden() {
     let small = ((-1.0, 1.0), (-1.0, 1.0));
     assert_eq!(plot_mesh(&graph("z = x"), plane(Plane::Xy, small.0, small.1)), None);

@@ -3,8 +3,8 @@
 mod common;
 
 use mathcore::{
-    BinOp, Definition, Definitions, Expr, Func, Func2, compile, diff, free_vars, parse, parse_definition,
-    parse_with, simplify,
+    BinOp, Definition, Definitions, Expr, Func, Func2, compile, diff, free_vars, graph_of, parse,
+    parse_definition, parse_with, simplify,
 };
 use proptest::prelude::*;
 
@@ -153,6 +153,20 @@ proptest! {
             let inlined = compile(&parse_with(call, &defs).unwrap(), &[]).unwrap().eval(&[]);
             prop_assume!(expected.is_finite());
             prop_assert!((expected - inlined).abs() <= 1e-12 * (1.0 + expected.abs()), "{} with {}: {} vs {}", call, e, inlined, expected);
+        }
+    }
+
+    /// The graph of `f(x, y) = e` (or `f(y, x) = e`) evaluates like e itself, at every
+    /// point: plotting a function by name (Revision R1a) draws the same thing as typing it.
+    #[test]
+    fn a_functions_graph_is_the_function(e in smooth_expr(), x in -2.0f64..2.0, y in -2.0f64..2.0) {
+        let direct = compile(&e, &["x", "y"]).unwrap().eval(&[x, y]);
+        prop_assume!(direct.is_finite());
+        for params in ["x, y", "y, x"] {
+            let def = parse_definition(&format!("f({params}) = {e}")).unwrap();
+            let graph = graph_of("f", &Definitions::new(&[def]).unwrap()).unwrap();
+            let value = graph.eval(&[x, y]);
+            prop_assert!((value - direct).abs() <= 1e-12 * (1.0 + direct.abs()), "f({}) = {}: {} vs {}", params, e, value, direct);
         }
     }
 

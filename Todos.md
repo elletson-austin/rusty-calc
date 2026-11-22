@@ -5,8 +5,8 @@ session. ROADMAP.md has the plan and the "done when" for each step; its **"Start
 section says what's next. The Python version's DESIGN.md still explains the vision and
 principles.
 
-**Next: Revision R, stage R1** — starting with the implementation discussion (the open
-questions under Revision R in ROADMAP.md), before any code.
+**Next: Revision R, stage R1, step E1 (the document as lines).** R1a is done; the editor
+redesign was decided 2026-11-22 (ROADMAP.md: "R1 decisions", "The editor", "R1 plan").
 
 ## Architecture (in order; details in ROADMAP.md)
 - [x] Port to Rust (P0–P6), with parity tests against the Python version
@@ -17,7 +17,7 @@ questions under Revision R in ROADMAP.md), before any code.
       a function and give a typed result (a function, vector field, point or number); plotting
       shows a result by its type (a function as a graph or contours, a vector field as
       arrows). Functions are defined once. In stages:
-  - [ ] R1: one function, many plots (**next**; discuss the open questions first)
+  - [ ] R1: one function, many plots (**next**: E1, the editor; R1a done)
   - [ ] R2: named points
   - [ ] R3: typed results (with Step 9)
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)

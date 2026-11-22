@@ -38,7 +38,7 @@ pub use contours::{
 pub use definitions::{
     Definition, Definitions, MAX_DEFINITIONS, VARIABLE_NAMES, is_definition, parse_definition,
 };
-pub use equation::{Axis, Equation, parse_equation, parse_equation_with};
+pub use equation::{Axis, Equation, graph_of, parse_equation, parse_equation_with};
 pub use error::{MathError, Result};
 pub use expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, format_number, free_vars, size};
 pub use grid::{Grid, linspace};

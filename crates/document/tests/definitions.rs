@@ -64,6 +64,58 @@ fn a_function_draws_only_when_plotted() {
     assert_eq!(value(&doc, &[2.0]), 5.0);
 }
 
+/// A function's parameters can have any names: the call says which axis goes in for each.
+/// `f(a, b) = a - b` plotted on different axes, and every plot follows a change to `f`.
+#[test]
+fn a_function_is_plotted_along_whatever_axes_the_call_gives() {
+    use mathcore::Axis::{X, Y, Z};
+    // each evaluated at (5, 2): its first input is 5, its second 2
+    let at = [5.0, 2.0];
+    let cases: [(&str, mathcore::Axis, [mathcore::Axis; 2], f64); 4] = [
+        ("z = f(x, y)", Z, [X, Y], 3.0),  // a = x, b = y
+        ("z = f(y, x)", Z, [X, Y], -3.0), // a = y, b = x
+        ("y = f(x, z)", Y, [X, Z], 3.0),  // a = x, b = z
+        ("x = f(z, y)", X, [Y, Z], -3.0), // a = z, b = y (inputs in y, z order)
+    ];
+    for (line, output, inputs, expected) in cases {
+        let doc = run(&["f(a, b) = a - b", line]);
+        let plots: Vec<&Plot> = doc.plots().map(|(_, p)| p).collect();
+        let eq = plots[0].equation().expect("an equation plot");
+        assert_eq!((eq.output, eq.inputs.as_slice()), (output, inputs.as_slice()), "{line}");
+        assert_eq!(eq.eval(&at), expected, "{line}");
+        // change f: the plot follows (a + b is the same either way round)
+        let changed = run(&["f(a, b) = a - b", line, "f(a, b) = a + b"]);
+        assert_eq!(value(&changed, &at), 7.0, "{line} after changing f");
+    }
+}
+
+/// A call's arguments don't have to be bare axes: a constant, a number or more math works,
+/// and the plot's shape comes from the axes left in it. Everything it uses is followed.
+#[test]
+fn a_function_called_with_constants_and_numbers_plots_by_the_axes_left() {
+    use mathcore::Axis::{X, Y, Z};
+    // b is a constant, so z = f(x, b)*y has inputs x and y: a surface
+    let doc = run(&["f(a, c) = a - c", "b = 1", "z = f(x, b)*y"]);
+    let plots: Vec<&Plot> = doc.plots().map(|(_, p)| p).collect();
+    assert_eq!(plots[0].kind(), document::PlotKind::Surface);
+    let eq = plots[0].equation().unwrap();
+    assert_eq!((eq.output, eq.inputs.as_slice()), (Z, [X, Y].as_slice()));
+    assert_eq!(value(&doc, &[5.0, 2.0]), (5.0 - 1.0) * 2.0);
+    // the surface follows b's slider and f's text
+    let slid = run(&["f(a, c) = a - c", "b = 1", "z = f(x, b)*y", "b = 3"]);
+    assert_eq!(value(&slid, &[5.0, 2.0]), (5.0 - 3.0) * 2.0);
+    let changed = run(&["f(a, c) = a - c", "b = 1", "z = f(x, b)*y", "f(a, c) = a + c"]);
+    assert_eq!(value(&changed, &[5.0, 2.0]), (5.0 + 1.0) * 2.0);
+
+    // a number for one argument: a curve (render's meshes test draws it in the xy view)
+    let doc = run(&["f(a, c) = a - c", "y = f(x, 2)", "view xy"]);
+    let plots: Vec<&Plot> = doc.plots().map(|(_, p)| p).collect();
+    assert_eq!(plots[0].kind(), document::PlotKind::Curve);
+    let eq = plots[0].equation().unwrap();
+    assert_eq!((eq.output, eq.inputs.as_slice()), (Y, [X].as_slice()));
+    assert_eq!(value(&doc, &[5.0]), 3.0);
+}
+
 #[test]
 fn show_works_through_definitions() {
     // Python roadmap Step 4's done-when check

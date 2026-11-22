@@ -124,6 +124,48 @@ pub fn parse_equation_with(text: &str, defs: &Definitions) -> Result<Equation> {
     Ok(Equation { text: text.to_string(), output, inputs, expr, compiled })
 }
 
+/// The graph of the defined function `name`, to plot it by name (`contour f`).
+///
+/// Its parameters are its inputs, so they must be axis names: `f(x, y)` is z = f(x, y),
+/// `f(y, z)` is x = f(y, z), and one parameter follows the typed rule (`f(x)` is y = f(x),
+/// `f(y)` is x = f(y)). A parameter the body doesn't use is still an input: `f(x, y) = x`
+/// is a surface flat in y. Inputs are in x, y, z order whatever order the parameters are
+/// in, as in every `Equation`.
+///
+/// `text` is `z = f(x, y)`, for labels. It isn't read back: typing it could give a
+/// different equation (`z = f(x, y)` with `f(x, y) = x` types as the curve z = x), so a plot
+/// of `f` is rebuilt with `graph_of`, never from its text.
+pub fn graph_of(name: &str, defs: &Definitions) -> Result<Equation> {
+    let Some((params, body)) = defs.function(name) else {
+        return Err(MathError::new(if defs.value(name).is_some() {
+            format!("{name} is a constant, not a function")
+        } else {
+            format!("There's no function named {name}")
+        }));
+    };
+    let bad: Vec<&str> = params.iter().map(String::as_str).filter(|p| Axis::from_name(p).is_none()).collect();
+    if !bad.is_empty() {
+        let verb = if bad.len() == 1 { "isn't" } else { "aren't" };
+        return Err(MathError::new(format!(
+            "To plot {name}, its parameters must be axes (x, y, z), like {name}(x, y); {} {verb}",
+            bad.join(", ")
+        )));
+    }
+    if params.len() > 2 {
+        return Err(MathError::new(format!(
+            "{name} has {} inputs; a graph can have at most 2",
+            params.len()
+        )));
+    }
+    let mut inputs: Vec<Axis> = params.iter().filter_map(|p| Axis::from_name(p)).collect();
+    inputs.sort();
+    let output = infer_output(&inputs);
+    let names: Vec<&str> = inputs.iter().map(|a| a.name()).collect();
+    let compiled = compile(body, &names)?;
+    let text = format!("{output} = {name}({})", params.join(", "));
+    Ok(Equation { text, output, inputs, expr: body.clone(), compiled })
+}
+
 pub(crate) fn infer_output(inputs: &[Axis]) -> Axis {
     match inputs {
         [a, b] => Axis::ALL.into_iter().find(|axis| axis != a && axis != b).expect("3 axes, 2 used"),

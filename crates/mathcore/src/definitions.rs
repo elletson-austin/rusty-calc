@@ -264,6 +264,15 @@ impl Definitions {
         }
     }
 
+    /// A function's parameters and its body, with every definition it uses written out
+    /// (so only the parameters, and bound variables, are left in it).
+    pub(crate) fn function(&self, name: &str) -> Option<(&[String], &Expr)> {
+        match self.resolved.get(name)? {
+            Resolved::Function { params, body } => Some((params, body)),
+            Resolved::Constant(_) => None,
+        }
+    }
+
     pub(crate) fn constant_names(&self) -> &BTreeSet<String> {
         &self.constants
     }

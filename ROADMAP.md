@@ -7,11 +7,13 @@ finish. Todos.md is the feature list; this file says how and in what order.
 
 ## Start here (as of 2026-11-22)
 
-**Next: Revision R, stage R1 ("one function, many plots").** Begin with the implementation
-discussion, not code: the user wants to settle the open questions listed under Revision R
-first (what a plot is applied to, named points, how scripts write it, removing a function
-that has plots). R is the user's design: keep their distinction between *operations*
-(giving a typed result, a shape (n, m)) and *plotting* (showing a result by its shape).
+**Next: Revision R, stage R1, step E1: the document as lines** (R1a is done; the editor
+redesign was decided 2026-11-22, see "The editor" under Revision R). The E1 design is
+written and its decisions made (see "E1 design" in the R1 plan): code starts test-first
+with mathcore's `Definitions::resolve_each`, then `document/src/reading.rs`. The implementation
+discussion happened on 2026-11-22: see "R1 decisions" and "R1 plan" under Revision R. R is
+the user's design: keep their distinction between *operations* (giving a typed result, a
+shape (n, m)) and *plotting* (showing a result by its shape).
 
 Waiting on R1: `hessdet` (M5) and any other derived plot (CLAUDE.md says so too).
 
@@ -648,23 +650,285 @@ and dragging (M3), hiding, definitions and the dependency checks ("Can't remove 
 …", refusing changes that would break a plot), and `meaning` all stay. What changes is where
 a plot's function comes from: a reference, not its own text.
 
-### Open questions (for the implementation discussion)
+### R1 decisions (the implementation discussion, 2026-11-22)
 
-- What a plot is applied to: a defined function by name (`gradient f`), a surface picked from
-  its row (a menu: add contour / gradient / tangent plane), or both (the row's surface then
-  gets a name).
-- Points: named objects of their own (`P = (1, 2)`), so `tangent f at P` and later plots
-  (normal at P, directional derivative at P) share one draggable point, or part of the
-  tangent plane as now.
-- The result types to start with (function, vector field, point, number; vectors wait for
-  Step 9?), and how a result is written and named (`g = ∇f`? `gradient f`?).
-- Plotting a vector field: scaled or normed (both exist), on the floor or on the graph, and
-  how they're chosen (an option on the plot, like `normed`).
-- Removing a function that has plots: refuse (like definitions), or take its plots with it,
-  after asking.
-- Files: how scripts write it (`f(x, y) = …` then `contour f every 5`?), and whether files
-  written with `contour z = …` keep opening (they should: read as a function with no name).
-- Curves too: a tangent line is the same idea for y = f(x).
+The user's choices (a first round of questions, then revised the same day after their
+examples; the revision is what's below):
+
+- **Any formula can have subplots, named or not.** A row's formula (`z = f(x, y) + g(x, y)`,
+  `z = x^2 + y^2`) is a function; its *subplots* (graph, contour, gradient, tangent) all
+  plot that function, so editing the formula, or a definition or slider it uses, moves them
+  all. No name is needed: subplots are added with the row's "+" menu. (This replaced a
+  first choice, "a second plot needs a name first".)
+- **Typing a formula always makes an independent row.** `contour z = x^2 + y^2` typed in
+  the command bar is a new row with its own copy of the formula (a group with one
+  subplot), even if the same formula is already plotted: edit one and the other stays put.
+  Every plot that exists today is such a row, so old behavior and files are unchanged.
+  `z = f(x, y)` typed with `f` defined is independent too; it follows `f`'s edits through
+  the call, and removing `f` is refused while it uses it, as today.
+- **Files write subplots as indented lines** under their row (chosen over `+` lines and
+  over braces):
+
+  ```text
+  z = f(x, y) + g(x, y)
+      contour every 5
+      tangent at (1, 2)
+      gradient normed
+  ```
+
+  Indenting is also how a hand-written file makes a plot a subplot: `contour z = f(x, y)`
+  indented under `z = f(x, y)` belongs to that row instead of standing alone (the user's
+  example). An indented line that writes a formula is allowed but marked with a warning
+  (settled in the E1 design, decision 4); `to_script` writes the short form.
+- **Removing a row takes its subplots**, as one undo step, and the log lists what went
+  (chosen over refusing and over a confirm dialog). Removing a definition a formula uses is
+  still refused ("Can't remove f: used by …").
+- **The Plots tab is a grouped tree.** Each row: its editable formula, a "+" menu (graph /
+  contour / gradient / tangent), ×; its subplots indented under it, each with its own hide
+  toggle, options (contour interval, `normed`, the tangent's point) and ×. A row with a
+  single subplot is drawn the same way (formula, then the one subplot).
+- **Later, optional: `plot f` / `contour f`** as a shortcut for a row `z = f(x, y)` with
+  that subplot, when `f`'s parameters are axis names (first round's "by name only" choice;
+  R1a's `graph_of` is ready for it). Not needed to link plots any more, so not in R1.
+
+- **Typed calls keep working, with any arguments** (the user, 2026-11-22). With
+  `f(a, b) = a - b`, `z = f(x, y)`, `z = f(y, x)`, `y = f(x, z)` (the call says which axis
+  goes in for each parameter, whatever they're named), `z = f(x, b)*y` with `b` defined (a
+  surface: the axes left in it decide the shape), and `y = f(x, 2)` (a curve, drawn in the
+  xy view) all plot, and follow changes to `f` and to `b`. This already worked (calls are
+  written out while parsing, and plots re-read when a definition changes); tests now pin
+  it: `document/tests/definitions.rs` (`a_function_is_plotted_along_whatever_axes_the_call_gives`,
+  `a_function_called_with_constants_and_numbers_plots_by_the_axes_left`) and
+  `render/tests/meshes.rs` (`a_function_called_with_a_number_is_drawn_in_2d`).
+
+### The editor (decided 2026-11-22)
+
+The user's redesign of the sidebar, to make subplots and actions on functions natural: the
+Plots tab becomes **an editor, like writing a program**: lines with line numbers, holding
+the definitions, plots (with their subplots indented under them) and simulations. A
+separate **Interactive** space holds the live controls (sliders, simulation parameters).
+Both the command bar at the bottom and the add-a-plot bar at the top of the editor stay.
+
+```text
+┌ Plots (editor) ───────────────────────┐
+│ [ add a plot…                       ] │
+│  1 ● a = 2                            │
+│  2 ● f(x, y) = x^2 + a*y^2            │
+│  3 ○ z = f(x, y)                      │  ← hidden: still defined, mesh kept
+│  4 ●     contour every 5              │  ← indent 1: a subplot of line 3
+│  5 ●     tangent at (1, 2)            │
+│  6   # notes for problem 3            │  ← a comment
+│  7 ⚠ z = f(x, q)    unknown variable q│
+│  8 ● add lorenz                       │
+├ Interactive ──────────────────────────┤
+│ a  ──●──────────  2                   │
+│ lorenz rho ────●──  28                │
+└───────────────────────────────────────┘
+ > command bar
+```
+
+Decisions (each from a short list with a recommended option):
+
+- **The editor is a list of lines** (chosen over one multi-line text buffer). Each line is a
+  document entry: an id, its text, an indent level, a color and a hidden flag. It types
+  like a code editor: Enter makes a line, Backspace at the start joins two, Tab /
+  Shift+Tab indents and outdents (making a line a subplot or not), ↑/↓ move between lines.
+  The scene is a pure function of the lines (`lines → scene`), the same idea as today's
+  "the UI reads the document every frame".
+- **Color and hidden are states of the line, shown in the gutter, not written in the
+  text.** The dot shows the color; click hides, right-click picks a color. They follow the
+  line by its id when lines move, so colors never shift. **Hidden is not a comment** (the
+  user's point): a hidden line stays fully alive. Its function is still defined, its
+  subplots and anything built on it still work, and its mesh stays cached on the GPU so
+  unhiding is instant (today's cache frees what isn't drawn; it will keep hidden plots).
+  A `#` comment is only a comment.
+- **Files are loaded and saved, never live** (the user's worry, answered): Open reads a
+  `.calc` file into the editor once; editing changes only the copy in memory; Save writes
+  it. Unsaved-changes prompts stay. The file is the same lines as text, with `color #…`
+  and hiding written the way they are now, comments and indentation kept; opening reads
+  the styles back into the gutter, so the editor shows only the math.
+- **The editor holds the math**: definitions, plots, subplots, simulations. The view,
+  ranges and 3D box stay in the View tab (so orbiting or zooming never edits the program);
+  files still save them.
+- **A bad line is marked and draws nothing** (chosen over keeping its last good plot): ⚠ in
+  the gutter with its message, every other line keeps working, so the scene always matches
+  the text.
+- Sliders and dragging rewrite one line's text (dragging already rewrites typed
+  coordinates); the command bar and the add bar append a line; commands that don't make
+  anything (`show`, `view`, `undo`, `save`) work as now.
+
+Open, for the editor's design: where the output log goes, pasting several lines at once
+(split into lines?), selecting across lines (not at first), how undo groups typing.
+
+Still waiting (not R1): named points (R2; a tangent keeps its point inline for now),
+typed results and how they're named (R3, with Step 9), vector-field plotting options
+beyond M4's (they stay as they are).
+
+### R1 plan
+
+- [x] **R1a. A named function as a graph** (mathcore, 2026-11-22). `graph_of(name, &defs)`
+      in `equation.rs`, beside `parse_equation_with` (both make an `Equation`), using a
+      crate-private `Definitions::function(name)` (parameters + written-out body).
+      - **The parameters are the inputs**, matched to axes by name, sorted into x, y, z
+        order like every `Equation`; the output is the axis left over (`infer_output`, the
+        typed rule). A parameter the body ignores is still an input: `f(x, y) = x` is a
+        surface flat in y, not the curve z = x.
+      - Refusals: "There's no function named q", "a is a constant, not a function", "To
+        plot f, its parameters must be axes (x, y, z), like f(x, y); a, b aren't", "f has 3
+        inputs; a graph can have at most 2".
+      - `text` is `z = f(x, y)`, a label only: typing it back can give a different equation
+        (see the bullet above), so `plot f` must rebuild with `graph_of`, never from text.
+      - Tests: `mathcore/tests/graph.rs` (6), a property (the graph of `f(x, y) = e` and of
+        `f(y, x) = e` evaluates like e; shown to fail with the input sort removed), and a
+        stress case (the deepest accepted bodies, graphed on a 1 MB stack).
+  (R1a was planned for `plot f`; with the revised decisions it waits for that optional
+  shortcut, and costs nothing meanwhile.)
+With the editor decided, the rest of R1 *is* the editor: indentation in the editor makes
+subplots. (The earlier R1b–R1d, "rows with subplots", then files, then a tree widget, are
+replaced by these.) Each step starts with its own short design write-up for the user.
+
+- [ ] **E1. The document as lines** (document crate). `Line { id, indent, text, color,
+      hidden }`; reading the lines is pure: each line becomes a definition, a plot row, a
+      subplot (of the nearest less-indented row above), a simulation, a comment, a blank,
+      or an error with its message; definitions resolve across all lines, as now. Actions
+      edit lines (set text, insert, remove, indent, hide, color); commands that make
+      something append a line. Write the types up for the user before coding: this is the
+      core change.
+
+#### E1 design (written 2026-11-22, for the user's review)
+
+**The idea in one line:** the document stores *lines* (what the user wrote, plus each
+line's style), and everything else (definitions, plots, errors) is *read* from them by one
+pure function, kept beside them and recomputed whenever they change.
+
+```text
+Document
+├── lines: Vec<Line>          what the user wrote: the source of truth
+├── reading: Reading          read from lines; only `with_lines` sets either, so they agree
+├── view: ViewState           unchanged (the View tab)
+└── next_id: u64              unchanged: ids are never reused
+
+Line                          one row of the editor
+├── id: ObjectId              stable for the line's life: edits, moves, hiding keep it
+├── indent: u8                0 = a row, 1 = a subplot of the row above
+├── text: String              exactly as typed: "contour every 5", "a = 2", "# notes"
+├── color: Color              shown as the gutter dot; given from the palette when made
+├── hidden: bool              not drawn, read out or dragged; still defined, mesh kept
+└── slider: Option<Slider>    a numeric constant's slider range (the `slider` command)
+
+Reading                       what the lines mean, one entry per line, in the same order
+├── resolved: Definitions     every definition line that works, resolved as now
+└── lines: Vec<LineReading>
+
+LineReading
+├── item: Item                what the line is
+└── warning: Option<String>   drawn anyway, but marked (a yellow mark, not ⚠): see decision 4
+
+enum Item                     what one line is
+├── Blank
+├── Comment                   "# …"
+├── Definition(Definition)    "a = 2", "f(x, y) = …"
+├── Plot(Plot)                a row ("z = x^2", "contour z = … every 5", "tangent z = … at (1, 2)",
+│                             "(cos(t), sin(t))") or a subplot ("contour every 5", "tangent at (1, 2)",
+│                             "graph"): either way, one Plot exactly like today's
+├── Simulation(LorenzAttractor)   "lorenz" or "lorenz rho 20"
+└── Error(String)             what's wrong, for the ⚠ in the gutter
+```
+
+**Reading the lines** (`read(&[Line]) -> Reading`, pure, in `document/src/reading.rs`):
+
+1. Each line is classified by its text (and indent): blank, comment, definition, plot row,
+   subplot, simulation. A view command (`view xy`, `range …`) in a line is an Error ("view
+   settings go in the View tab"): the editor holds the math.
+2. Definitions resolve across all lines, in any order, as now, **except that a bad one no
+   longer stops the rest**: it becomes an Error on its own line, and so does a line that
+   uses it ("uses a, which has an error on line 3"). A duplicate name is an Error on the
+   later line ("a is already defined on line 2"); a cycle marks each line in it. This needs
+   one new mathcore function, `Definitions::resolve_each` (resolve what works, report each
+   failure by index), test-first.
+3. Plot rows are read against those definitions: the `Plot` types and parsers that exist
+   (equation, contour, tangent, gradient, parametric, point).
+4. A subplot (indent 1) takes its row's formula and its own style: `contour [every n]`,
+   `tangent at (a, b)`, `gradient [normed]`, `graph`. Its `Plot` is built exactly as typing
+   `contour <row's formula> every n` builds one today. An indented line that writes a
+   formula of its own is drawn with a warning (decision 4). Errors: no row above ("an indented
+   line belongs under a plot"), a row with an error ("its plot on line 3 has an error"), a
+   row that's a definition, simulation or parametric curve (not in R1), indent 2 or more.
+5. Bounded like everything else: at most `MAX_LINES` lines (the script limit, 10 000).
+
+**What stays the same, on purpose:**
+
+- **`Plot`, `PlotKind`, meshes, render, picking, the viewport**: a plotted line is still
+  one `Plot` with an `ObjectId`. `doc.plots()` and `doc.visible_plots()` keep their
+  signatures (now: the lines whose item is a `Plot`), so render and the viewport don't
+  change in E1. Dragging a point rewrites the text of the line that owns it (row or
+  subplot), as `move_coordinates` already does.
+- **The command bar's commands and messages.** `Command`, `parse` and the messages stay;
+  the actions behind them are rewritten to change lines: `add_plot` appends a line,
+  `edit_plot` sets a line's text, `define` changes the line that defines that name or
+  appends one, `slide` rewrites `a = 2` to `a = 2.5`, `remove a` removes that line. The
+  parity test should pass unchanged; anything that can't is listed in
+  `KNOWN_DIFFERENCES` and below.
+- **Session, undo and gestures.** The document is still one value. Typing in one line will
+  be one gesture (E3), like dragging a slider: one undo step per line edited, not per key.
+
+**What's new** (pure actions on lines, `fn(&Document, …) -> Outcome`, for the editor):
+`set_line_text(id, text)`, `insert_line(after, text, indent) -> id`, `remove_line(id)`
+(takes its subplots, the lines under it with more indent), `set_indent(id, indent)`,
+`set_color(id, color)`, `set_hidden(id, hidden)` (it exists; it now works on any plotted
+line).
+
+**What goes away:** `Entry`, `SceneObject`, `DefinitionEntry` (their fields move into
+`Line`; the slider range is a line's), and the document's `add`/`replace`/`remove`/
+`*_definition` methods (replaced by line edits plus `with_lines`). Simulations become a
+line: `lorenz` or `lorenz rho 20` (old files' `add lorenz` + `set lorenz rho 20` load into
+one line).
+
+**Decisions** (the user's, 2026-11-22; 1–3 as recommended):
+
+1. **Edits in the editor are never refused; commands keep refusing.** Typing a line that
+   breaks another (deleting `a = 2` while `y = a*x` uses it) just marks the other line ⚠,
+   as in a program you're editing. Commands from the bar keep today's refusals and
+   messages ("Can't remove a: used by y = a*x", "already plotted"), which keeps the parity
+   test meaningful. (Chosen over refusing everywhere and over never refusing.)
+2. **Duplicates are allowed in the editor** (two identical lines are two independent
+   rows: the "typed formulas are independent" decision); the command bar keeps saying
+   "already plotted", and `contour <same formula> every 2` from the bar still changes that
+   contour's interval.
+3. **One line per simulation**: `lorenz rho 20`, its parameters edited in the Interactive
+   panel (which rewrites the line). (Chosen over indented settings lines.)
+4. **The subplot words**: `graph`, `contour [every n]`, `tangent at (a, b)`,
+   `gradient [normed]`. **An indented line that writes a formula is allowed, with a
+   warning** (the user's answer, chosen over "short form only" and "an error"):
+   - the same formula as its row (by `meaning`): drawn as the row's subplot, warning
+     "repeats line 3's formula; `contour every 5` says the same";
+   - a different formula: drawn from its own formula, warning "plots its own formula,
+     not line 3's, so it won't follow edits to line 3".
+   The app writes the short form. This replaces the "different formula is an error"
+   reading in the R1 decisions.
+
+**Tests first:** `mathcore` `resolve_each` (bad, duplicate and circular definitions,
+dependents of a bad one); `document/tests/reading.rs` (each kind of line, subplots and
+their errors, definitions in any order, a bad line not stopping the rest, hidden lines
+still defining); the line actions (insert, remove with subplots, indent, color, hidden,
+ids kept across edits); the existing suites unchanged (actions, commands, definitions,
+script, session, parity), plus a property: random line edits never panic, and the reading
+always has one item per line.
+
+**Size and order:** document crate mostly (`document.rs`, `actions.rs`, a new
+`reading.rs`; `script.rs` keeps the current file format until E2), one mathcore function,
+and small app changes where it names `Entry`/`SceneObject`. The app's look doesn't change
+until E3.
+
+- [ ] **E2. Files.** Lines ↔ `.calc` text: indentation, comments, `color`, hiding. Old files
+      open unchanged; an indented line with its own formula loads with its warning (E1
+      decision 4). The round-trip property covers indent, comments, hiding.
+- [ ] **E3. The editor UI**: a column of one-line text boxes with a gutter (line number, the
+      dot, ⚠ with its message), the keys above, the add bar; the Interactive panel; the GPU
+      cache keeping hidden meshes. UI tests and GPU screenshots.
+- [ ] **E4. Subplots from the editor**: the row's "+" (inserts an indented line), sliders
+      and drags rewriting lines.
+- [ ] Then M5 (`hessdet`) as the first new subplot style.
 
 ### Stages (decided 2026-11-21)
 
