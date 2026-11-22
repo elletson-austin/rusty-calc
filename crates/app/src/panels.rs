@@ -16,6 +16,8 @@ pub enum AddKind {
     #[default]
     Graph,
     Contour,
+    /// The text is `<surface> at (a, b)`.
+    Tangent,
 }
 
 impl AddKind {
@@ -23,6 +25,15 @@ impl AddKind {
         match self {
             AddKind::Graph => "graph",
             AddKind::Contour => "contour",
+            AddKind::Tangent => "tangent",
+        }
+    }
+
+    /// The example shown in the empty box.
+    fn hint(self) -> &'static str {
+        match self {
+            AddKind::Graph | AddKind::Contour => PLOT_HINT,
+            AddKind::Tangent => "e.g. z = x^2 + y^2 at (1, 2)",
         }
     }
 }
@@ -48,16 +59,17 @@ impl PlotsPanel {
                 .width(70.0)
                 .selected_text(self.kind.name())
                 .show_ui(ui, |ui| {
-                    for kind in [AddKind::Graph, AddKind::Contour] {
+                    for kind in [AddKind::Graph, AddKind::Contour, AddKind::Tangent] {
                         ui.selectable_value(&mut self.kind, kind, kind.name());
                     }
                 })
                 .response
-                .on_hover_text("graph: a curve or surface, whichever fits the equation");
+                .on_hover_text("graph: a curve or surface, whichever fits the equation")
+                .accessible_name("Plot kind");
             let input = ui
                 .add(
                     egui::TextEdit::singleline(&mut self.input)
-                        .hint_text(PLOT_HINT)
+                        .hint_text(self.kind.hint())
                         .desired_width(f32::INFINITY),
                 )
                 .accessible_name(NEW_PLOT_NAME);
@@ -69,6 +81,7 @@ impl PlotsPanel {
             let added = match self.kind {
                 AddKind::Graph => session.apply(|doc| actions::add_plot(doc, &text, None)),
                 AddKind::Contour => session.apply(|doc| actions::add_contour(doc, &text, None, None)),
+                AddKind::Tangent => session.apply(|doc| actions::add_tangent(doc, &text, None)),
             };
             if added.is_some() {
                 self.input.clear();

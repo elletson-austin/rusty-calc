@@ -5,8 +5,8 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    Definitions, Equation, MathError, Parametric, Result, is_parametric, parse_equation_with,
-    parse_parametric_with,
+    Definitions, Equation, MathError, Parametric, Result, Tangent, is_parametric, parse_equation_with,
+    parse_parametric_with, parse_tangent_with,
 };
 
 use crate::format::format_g;
@@ -47,6 +47,9 @@ pub const CURVE_SAMPLES: usize = 500;
 pub const SURFACE_SAMPLES: usize = 100;
 /// Grid points along each side of the grid that contours are traced on.
 pub const CONTOUR_SAMPLES: usize = 120;
+/// Grid points along each side of a tangent plane's patch (flat, so few are needed; enough
+/// that the box cuts it cleanly).
+pub const TANGENT_SAMPLES: usize = 10;
 /// The most evaluations drawing one plot may take: about a tenth of a second, and a 2D
 /// view redraws while you pan.
 pub const MAX_PLOT_COST: f64 = 20_000_000.0;
@@ -63,11 +66,14 @@ pub enum PlotKind {
     /// `(cos(t), sin(t), t/4) for t from 0 to 2*pi`: a point for each t. Drawn in 3D, and
     /// in a 2D plane when it lies flat in it.
     Parametric,
+    /// `tangent z = x^2 + y^2 at (1, 2)`: a patch of the tangent plane around the point, and
+    /// a dot there (3D only).
+    Tangent,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 4] = ["curve", "surface", "contour", "parametric"];
+    pub const NAMES: [&str; 5] = ["curve", "surface", "contour", "parametric", "tangent"];
 
     pub fn name(&self) -> &'static str {
         match self {
@@ -75,6 +81,7 @@ impl PlotKind {
             PlotKind::Surface => "surface",
             PlotKind::Contour { .. } => "contour",
             PlotKind::Parametric => "parametric",
+            PlotKind::Tangent => "tangent",
         }
     }
 
@@ -84,27 +91,30 @@ impl PlotKind {
             PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
             PlotKind::Surface => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
+            PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
         }
     }
 
     /// The numbers of input variables this kind of plot can show (none for a parametric
-    /// curve: it isn't drawn from an equation).
+    /// curve or a tangent plane: neither is made by `Plot::new`).
     fn allowed_inputs(&self) -> &'static [usize] {
         match self {
             PlotKind::Curve => &[0, 1],
             PlotKind::Surface | PlotKind::Contour { .. } => &[2],
-            PlotKind::Parametric => &[],
+            PlotKind::Parametric | PlotKind::Tangent => &[],
         }
     }
 }
 
-/// What a plot draws: an equation (curves, surfaces, contours) or a parametric curve.
-/// `Plot`'s constructors pair `Parametric` with `PlotKind::Parametric` and `Equation`
-/// with every other kind.
+/// What a plot draws: an equation (curves, surfaces, contours), a parametric curve, or a
+/// tangent plane. `Plot`'s constructors pair `Parametric` and `Tangent` with their own
+/// kinds and `Equation` with every other kind.
 #[derive(Debug, Clone, PartialEq)]
 enum Source {
     Equation(Equation),
     Parametric(Parametric),
+    /// Boxed: two equations make it much bigger than the others, and every Plot is this size.
+    Tangent(Box<Tangent>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -122,6 +132,12 @@ impl Plot {
         if kind == PlotKind::Parametric {
             return Err(MathError::new(format!(
                 "A parametric curve is a list like (cos(t), sin(t)), not the equation '{}'",
+                equation.text
+            )));
+        }
+        if kind == PlotKind::Tangent {
+            return Err(MathError::new(format!(
+                "A tangent plane needs a point: tangent {} at (1, 2)",
                 equation.text
             )));
         }
@@ -153,6 +169,13 @@ impl Plot {
         Ok(Plot { source: Source::Parametric(curve), color, kind })
     }
 
+    /// A tangent plane.
+    pub fn tangent(tangent: Tangent, color: Color) -> Result<Plot> {
+        let kind = PlotKind::Tangent;
+        check_cost(&tangent.text, kind, tangent.plane.cost_per_point())?;
+        Ok(Plot { source: Source::Tangent(Box::new(tangent)), color, kind })
+    }
+
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
     /// (An equation always fits its graph; this fails only if it's too slow to draw.)
     pub fn graph(equation: Equation, color: Color) -> Result<Plot> {
@@ -170,18 +193,26 @@ impl Plot {
         }
     }
 
-    /// The equation, for every kind but `Parametric`.
+    /// The equation, for every kind but `Parametric` and `Tangent`.
     pub fn equation(&self) -> Option<&Equation> {
         match &self.source {
             Source::Equation(equation) => Some(equation),
-            Source::Parametric(_) => None,
+            Source::Parametric(_) | Source::Tangent(_) => None,
+        }
+    }
+
+    /// The tangent plane, for `PlotKind::Tangent`.
+    pub fn tangent_plane(&self) -> Option<&Tangent> {
+        match &self.source {
+            Source::Tangent(tangent) => Some(tangent),
+            Source::Equation(_) | Source::Parametric(_) => None,
         }
     }
 
     /// The curve, for `PlotKind::Parametric`.
     pub fn parametric_curve(&self) -> Option<&Parametric> {
         match &self.source {
-            Source::Equation(_) => None,
+            Source::Equation(_) | Source::Tangent(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
     }
@@ -191,6 +222,7 @@ impl Plot {
         match &self.source {
             Source::Equation(equation) => &equation.text,
             Source::Parametric(curve) => &curve.text,
+            Source::Tangent(tangent) => &tangent.text,
         }
     }
 
@@ -216,6 +248,16 @@ impl Plot {
                     kind.name()
                 )));
             }
+            Source::Tangent(tangent) if kind == PlotKind::Tangent => {
+                Plot::tangent(Tangent::clone(tangent), self.color)?
+            }
+            Source::Tangent(tangent) => {
+                return Err(MathError::new(format!(
+                    "'{}' is a tangent plane; it can't be drawn as a {}",
+                    tangent.text,
+                    kind.name()
+                )));
+            }
         };
         Ok(plot)
     }
@@ -223,13 +265,14 @@ impl Plot {
     /// This plot with the text `text`, read against `defs`, keeping its color.
     /// Curves, surfaces and parametric curves turn into each other (each is just what
     /// typing the text plots); a contour stays a contour, so it fails if the equation
-    /// stops having 2 inputs.
+    /// stops having 2 inputs, and a tangent plane stays one (`<surface> at (a, b)`).
     pub fn with_text(&self, text: &str, defs: &Definitions) -> Result<Plot> {
         let plot = match self.kind {
             PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => {
                 Plot::from_text(text, defs, self.color)?
             }
             PlotKind::Contour { .. } => Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?,
+            PlotKind::Tangent => Plot::tangent(parse_tangent_with(text, defs)?, self.color)?,
         };
         Ok(plot)
     }
@@ -240,6 +283,7 @@ impl Plot {
         match self.kind {
             PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => self.text().to_string(),
             PlotKind::Contour { .. } => format!("contour {}", self.text()),
+            PlotKind::Tangent => format!("tangent {}", self.text()),
         }
     }
 }

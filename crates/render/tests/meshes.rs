@@ -66,7 +66,7 @@ fn grid_labels_sit_on_the_bottom_and_left_edges() {
         match label.place {
             Place::BottomEdge => assert_eq!(label.anchor[2], -2.0, "{label:?}"),
             Place::LeftEdge => assert_eq!(label.anchor[0], 3.0, "{label:?}"),
-            Place::AboveLeft => panic!("grid numbers go on the edges: {label:?}"),
+            Place::AboveLeft | Place::Dot => panic!("grid numbers go on the edges: {label:?}"),
         }
     }
 }
@@ -436,4 +436,46 @@ fn axes_span_the_box_and_its_edges_are_outlined() {
         let on_wall = |i: usize| p[i] == bounds[i].0 as f32 || p[i] == bounds[i].1 as f32;
         assert!(on_wall(0) && on_wall(1) && on_wall(2), "each corner is on three walls: {p:?}");
     }
+}
+
+// ---- tangent planes --------------------------------------------------------------------
+
+fn tangent(text: &str) -> Plot {
+    let t = mathcore::parse_tangent_with(text, &mathcore::Definitions::default()).unwrap();
+    Plot::tangent(t, RED).unwrap()
+}
+
+#[test]
+fn a_tangent_plane_is_a_patch_of_the_plane_with_a_dot() {
+    let Some(Mesh { shape: Shape::Triangles(vertices), labels }) =
+        plot_mesh(&tangent("z = x^2 + y^2 at (1, 2)"), Region::ThreeD(DEFAULT_BOUNDS))
+    else {
+        panic!("a patch")
+    };
+    // every vertex is on z = 5 + 2(x - 1) + 4(y - 2)
+    for v in &vertices {
+        let [x, y, z] = v.position.map(f64::from);
+        assert!((z - (5.0 + 2.0 * (x - 1.0) + 4.0 * (y - 2.0))).abs() < 1e-4, "{v:?}");
+    }
+    // centered on the point, 40% of the box wide (8 of 20)
+    let xs = vertices.iter().map(|v| v.position[0]);
+    let (lo, hi) = (xs.clone().fold(f32::INFINITY, f32::min), xs.fold(f32::NEG_INFINITY, f32::max));
+    assert_eq!((lo, hi), (-3.0, 5.0));
+    // the dot at the point of contact
+    assert_eq!(labels.len(), 1);
+    assert_eq!((labels[0].anchor, labels[0].place), ([1.0, 2.0, 5.0], Place::Dot));
+}
+
+#[test]
+fn the_dot_is_left_out_when_the_point_is_outside_the_box() {
+    // z = 5 at (1, 2), above a box whose lid is at z = 4
+    let low = Region::ThreeD([(-10.0, 10.0), (-10.0, 10.0), (-10.0, 4.0)]);
+    let mesh = plot_mesh(&tangent("z = x^2 + y^2 at (1, 2)"), low).unwrap();
+    assert!(mesh.labels.is_empty());
+}
+
+#[test]
+fn a_tangent_plane_has_no_flat_picture() {
+    let flat = plane(Plane::Xy, (-5.0, 5.0), (-5.0, 5.0));
+    assert_eq!(plot_mesh(&tangent("z = x^2 + y^2 at (1, 2)"), flat), None);
 }

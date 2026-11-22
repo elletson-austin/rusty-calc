@@ -153,6 +153,10 @@ fn command() -> impl Strategy<Value = Command> {
         (equation(), color()).prop_map(|(equation, color)| Command::Plot { equation, color }),
         (equation(), prop::option::of(number()), color())
             .prop_map(|(equation, interval, color)| Command::Contour { equation, interval, color }),
+        (equation(), -9i32..9, color()).prop_map(|(surface, a, color)| Command::Tangent {
+            text: format!("{surface} at ({a}, 2)"),
+            color
+        }),
         definition().prop_map(Command::Define),
         (name(), number(), number(), prop::option::of(number()))
             .prop_map(|(name, lo, hi, step)| Command::Slider { name, lo, hi, step }),

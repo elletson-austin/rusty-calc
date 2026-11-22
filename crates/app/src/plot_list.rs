@@ -44,7 +44,7 @@ impl PlotList {
         for (id, plot) in doc.plots() {
             let interval = match plot.kind() {
                 PlotKind::Contour { interval } => Some(interval.unwrap_or(0.0)),
-                PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => None,
+                PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric | PlotKind::Tangent => None,
             };
             let row = self.rows.entry(id).or_insert_with(|| RowEdit {
                 text: plot.text().to_string(),
@@ -87,6 +87,14 @@ impl PlotList {
                 }
             });
 
+            if let Some(tangent) = plot.tangent_plane() {
+                // the plane's equation under the row, worked out
+                ui.horizontal(|ui| {
+                    ui.add_space(67.0); // line up under the equation box
+                    let text = egui::RichText::new(&tangent.plane.text).small().weak();
+                    ui.add(egui::Label::new(text).truncate()).on_hover_text(&tangent.plane.text);
+                });
+            }
             if let Some(current) = interval {
                 ui.horizontal(|ui| {
                     ui.add_space(67.0); // line up under the equation box

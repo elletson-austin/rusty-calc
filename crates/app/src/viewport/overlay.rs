@@ -56,7 +56,10 @@ pub fn labels<'a>(
                 let pos = at + egui::vec2(0.0, -14.0);
                 painter.text(pos, Align2::RIGHT_CENTER, &label.text, FontId::proportional(13.0), color);
             }
-            Place::BottomEdge | Place::LeftEdge | Place::AboveLeft => {} // out of view
+            Place::Dot if rect.contains(at) => {
+                painter.circle(at, 5.0, color, egui::Stroke::new(1.5, Color32::from_gray(20)));
+            }
+            Place::BottomEdge | Place::LeftEdge | Place::AboveLeft | Place::Dot => {} // out of view
         }
     }
 }

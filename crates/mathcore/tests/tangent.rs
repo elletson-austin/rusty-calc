@@ -1,0 +1,114 @@
+//! Tangent lines and planes: `linearize`, the `tangent(f, a[, b])` function, and
+//! `parse_tangent_with` for the `tangent <surface> at (a, b)` plot.
+
+mod common;
+
+use common::{assert_close, p};
+use mathcore::{
+    Axis, Definitions, compile, linearize, parse, parse_definition, parse_tangent_with, parse_with,
+};
+use proptest::prelude::*;
+
+fn defs(texts: &[&str]) -> Definitions {
+    let list: Vec<_> = texts.iter().map(|t| parse_definition(t).unwrap()).collect();
+    Definitions::new(&list).unwrap()
+}
+
+#[test]
+fn linearize_prints_like_a_textbook() {
+    let plane = linearize(&p("x^2 + y^2"), &["x", "y"], &[1.0, 2.0]).unwrap();
+    assert_eq!(plane.to_string(), "5 + 2*(x - 1) + 4*(y - 2)");
+    // negative slopes subtract, negative points add, slopes of 0 and points at 0 drop out
+    let plane = linearize(&p("x^2 - y^3"), &["x", "y"], &[-1.0, 0.0]).unwrap();
+    assert_eq!(plane.to_string(), "1 - 2*(x + 1)");
+    let line = linearize(&p("x^2"), &["x"], &[0.0]).unwrap();
+    assert_eq!(line.to_string(), "0");
+    let line = linearize(&p("3x + 2"), &["x"], &[0.0]).unwrap();
+    assert_eq!(line.to_string(), "2 + 3*x");
+    // a slope of 1 is just the shift
+    let plane = linearize(&p("(x^2 + y^2)/8"), &["x", "y"], &[4.0, -2.0]).unwrap();
+    assert_eq!(plane.to_string(), "2.5 + (x - 4) - 0.5*(y + 2)");
+    assert_eq!(linearize(&p("x - x^2"), &["x"], &[1.0]).unwrap().to_string(), "-(x - 1)");
+}
+
+#[test]
+fn linearize_refuses_points_where_it_has_no_tangent() {
+    let err = linearize(&p("sqrt(x)"), &["x"], &[-1.0]).unwrap_err().to_string();
+    assert!(err.contains("isn't defined at x = -1"), "{err}");
+    let err = linearize(&p("sqrt(x^2 + y^2)"), &["x", "y"], &[0.0, 0.0]).unwrap_err().to_string();
+    assert!(err.contains("isn't differentiable at (0, 0)"), "{err}");
+}
+
+#[test]
+fn the_tangent_function() {
+    assert_eq!(p("tangent(x^2 + y^2, 1, 2)").to_string(), "5 + 2*(x - 1) + 4*(y - 2)");
+    assert_eq!(p("tangent(x^3, 2)").to_string(), "8 + 12*(x - 2)");
+    // the point can be any number-valued expression, or defined constants
+    let line = p("tangent(sin(x), pi/2)");
+    assert_close(compile(&line, &["x"]).unwrap().eval(&[0.3]), 1.0, 0.0, 1e-15); // flat at the top
+    let d = defs(&["a = 1", "b = 2"]);
+    assert_eq!(parse_with("tangent(x^2 + y^2, a, b)", &d).unwrap().to_string(), "5 + 2*(x - 1) + 4*(y - 2)");
+    // it's an ordinary expression from then on
+    assert_eq!(p("2*tangent(x^2, 1)").to_string(), "2*(1 + 2*(x - 1))");
+}
+
+#[test]
+fn bad_tangent_calls() {
+    for (bad, message) in [
+        ("tangent(x^2)", "tangent(f, a) or tangent(f, a, b)"),
+        ("tangent(x^2, 1, 2, 3)", "tangent(f, a) or tangent(f, a, b)"),
+        ("tangent(x^2 + y, 1)", "tangent(f, a) is a line in x: f can't use y"),
+        ("tangent(x*y*z, 1, 2)", "tangent(f, a, b) is a plane in x and y: f can't use z"),
+        ("tangent(x^2, t)", "the point has to be numbers"),
+        ("tangent(x^2, 1/0)", "the point has to be finite"),
+        ("tangent(1/x, 0)", "isn't defined at x = 0"),
+    ] {
+        let err = parse(bad).unwrap_err().to_string();
+        assert!(err.contains(message), "{bad}: {err}");
+    }
+}
+
+#[test]
+fn a_tangent_plane_plot() {
+    let t = parse_tangent_with("z = x^2 + y^2 at (1, 2)", &Definitions::default()).unwrap();
+    assert_eq!(t.point, [1.0, 2.0]);
+    assert_eq!(t.height, 5.0);
+    assert_eq!(t.plane.text, "z = 5 + 2*(x - 1) + 4*(y - 2)");
+    assert_eq!(t.surface.inputs, [Axis::X, Axis::Y]);
+    // other surfaces: x = g(y, z) is linearized in y and z
+    let t = parse_tangent_with("x = y*z at (2, 3)", &Definitions::default()).unwrap();
+    assert_eq!(t.plane.text, "x = 6 + 3*(y - 2) + 2*(z - 3)");
+    // the point can use definitions (and so be slid around)
+    let t = parse_tangent_with("z = x*y at (a, 2a)", &defs(&["a = 1.5"])).unwrap();
+    assert_eq!(t.point, [1.5, 3.0]);
+}
+
+#[test]
+fn bad_tangent_plots() {
+    for (bad, message) in [
+        ("z = x^2 + y^2", "tangent z = x^2 + y^2 at (1, 2)"),
+        ("z = x^2 + y^2 at 1", "tangent z = x^2 + y^2 at (1, 2)"),
+        ("z = x^2 + y^2 at (1, 2, 3)", "2 numbers"),
+        ("y = x^2 at (1, 2)", "needs a surface"),
+        ("z = x^2 + y^2 at (x, 2)", "the point has to be numbers"),
+        ("z = sqrt(x^2 + y^2) at (0, 0)", "isn't differentiable at (0, 0)"),
+    ] {
+        let err = parse_tangent_with(bad, &Definitions::default()).unwrap_err().to_string();
+        assert!(err.contains(message), "{bad}: {err}");
+    }
+}
+
+proptest! {
+    /// The tangent plane touches the surface at the point, with the same slopes there
+    /// (for a smooth surface, at a point where it's defined).
+    #[test]
+    fn the_plane_touches_with_the_same_slopes(a in -2.0f64..2.0, b in -2.0f64..2.0, k in 1usize..5) {
+        let surface = ["sin(x)*cos(y)", "x^2*y - y^3", "exp(x/3)*atan(y)", "x*y + 2x - y", "ln(2 + x^2 + y^2)"][k - 1];
+        let f = compile(&p(surface), &["x", "y"]).unwrap();
+        let plane = compile(&linearize(&p(surface), &["x", "y"], &[a, b]).unwrap(), &["x", "y"]).unwrap();
+        assert_close(plane.eval(&[a, b]), f.eval(&[a, b]), 1e-12, 1e-12);
+        // near the point, the gap is second order: about h² (a wrong slope would make it ~h)
+        let gap = |h: f64| (f.eval(&[a + h, b + h]) - plane.eval(&[a + h, b + h])).abs();
+        prop_assert!(gap(1e-3) <= 1e-4, "{surface} at ({a}, {b}): {}", gap(1e-3));
+    }
+}

@@ -145,6 +145,16 @@ fn hostile_commands_never_crash_and_what_they_make_can_be_drawn() {
         "show diff(diff(diff(x!)))",
         &format!("y = {}x{}", "(".repeat(150), ")!".repeat(150)),
         &format!("y = {}x{}", "(".repeat(5_000), ")!".repeat(5_000)),
+        // tangent lines and planes
+        "tangent z = x^2 + y^2 at (1e300, 1)",
+        "tangent z = x^2 + y^2 at (1e154, 1e154)",
+        "tangent z = y/x at (0, 1)",
+        "tangent z = x*y at (1, 2) at (3, 4)",
+        "tangent z = x*y at ()",
+        "tangent z = integrate(integrate(s*t*x*y, s, 0, 1), t, 0, 1) at (1, 1)",
+        "y = tangent(tangent(x^2, 1)^2, 2)",
+        "show tangent(x^x, 1e-300)",
+        &format!("y = {}x{}", "tangent(".repeat(150), ", 1)".repeat(150)),
         // parametric curves
         "(cos(t), sin(t), t/4)",
         "(t, tan(t)) for t from -1e300 to 1e300",

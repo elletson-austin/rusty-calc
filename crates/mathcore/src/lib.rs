@@ -25,6 +25,7 @@ mod parser;
 mod quadrature;
 mod sampling;
 mod special;
+mod tangent;
 mod ticks;
 mod tokenizer;
 
@@ -47,5 +48,6 @@ pub use parser::{MAX_LENGTH, parse, parse_with};
 pub use quadrature::{Rule, gauss_legendre};
 pub use sampling::{Point, sample_curve, sample_parametric, sample_surface};
 pub use special::{MAX_POLYGAMMA_ORDER, digamma, gamma, lgamma, polygamma};
+pub use tangent::{Tangent, linearize, parse_tangent_with};
 pub use ticks::nice_spacing;
 pub use tokenizer::{CONSTANTS, Tok, Token, function_names, tokenize, tokenize_with};

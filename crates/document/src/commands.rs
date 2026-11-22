@@ -33,6 +33,8 @@ pub const HELP: &str = "Commands:
   plot <eq> color #ff8800  ... in a color of your choice (contour too)
   contour <equation>       level curves f(x, y) = c: contour z = x^2 + y^2
   contour <eq> every 5     one level curve every 5 (every auto: let it choose)
+  tangent <surface> at (a, b)
+    ... its tangent plane there: tangent z = x^2 + y^2 at (1, 2)
   remove <equation>        remove a plot or definition (or: remove contour <eq>, remove lorenz)
   clear                    remove everything
   show <expression>        work out calculus: show diff(x^2*y, x)
@@ -52,6 +54,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
   exp ln log sqrt cbrt abs
   floor ceil sign min max gamma lgamma digamma, x! (= gamma(x + 1), for any x)
   polygamma(n, x)          n-th derivative of digamma (polygamma(1, x) is trigamma)
+  tangent(f, a[, b])       f's tangent line at x = a, or plane at (a, b), as an expression
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
   integrate(f, t, a, b)    ∫ from a to b of f dt  (b can be x: an antiderivative)";
 
@@ -69,6 +72,11 @@ pub enum Command {
     Contour {
         equation: String,
         interval: Option<f64>,
+        color: Option<Color>,
+    },
+    /// `tangent <surface> at (a, b) [color #rrggbb]`; `text` is everything before the color.
+    Tangent {
+        text: String,
         color: Option<Color>,
     },
     /// `a = 2` or `f(x) = x^2`.
@@ -139,6 +147,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Contour { equation, interval, color } => {
             actions::add_contour(doc, &equation, interval, color).discard_value()
         }
+        Command::Tangent { text, color } => actions::add_tangent(doc, &text, color).discard_value(),
         Command::Define(definition) => actions::define_parsed(doc, definition).discard_value(),
         Command::Slider { name, lo, hi, step } => actions::set_slider(doc, &name, lo, hi, step),
         Command::Remove(Removal::Named(text)) => match doc.definition_named(&text) {
@@ -175,6 +184,11 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         "plot" if rest.is_empty() => usage("Usage: plot <equation>"),
         "plot" => parse_plot(rest),
         "contour" => parse_contour(rest),
+        "tangent" if rest.is_empty() => usage("Usage: tangent <surface> at (a, b)"),
+        "tangent" => {
+            let (text, color) = split_color(rest)?;
+            Ok(Command::Tangent { text: text.trim().to_string(), color })
+        }
         "slider" => parse_slider(rest),
         "remove" => parse_remove(rest),
         "clear" => Ok(Command::Clear),
@@ -207,6 +221,7 @@ impl fmt::Display for Command {
                 let every = interval.map(|i| format!(" every {}", shortest(i))).unwrap_or_default();
                 write!(f, "contour {equation}{every}{}", color(c))
             }
+            Command::Tangent { text, color: c } => write!(f, "tangent {text}{}", color(c)),
             Command::Define(definition) => write!(f, "{definition}"),
             Command::Slider { name, lo, hi, step } => {
                 write!(f, "slider {name} {} {}", shortest(*lo), shortest(*hi))?;

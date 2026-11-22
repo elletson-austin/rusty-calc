@@ -76,6 +76,7 @@ fn plot_command(plot: &Plot) -> Command {
     match plot.kind() {
         PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => Command::Plot { equation, color },
         PlotKind::Contour { interval } => Command::Contour { equation, interval, color },
+        PlotKind::Tangent => Command::Tangent { text: equation, color },
     }
 }
 

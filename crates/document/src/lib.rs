@@ -26,7 +26,7 @@ pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, SceneOb
 pub use format::{format_g, shortest, tidy};
 pub use plot::{
     CONTOUR_SAMPLES, CURVE_SAMPLES, Color, LorenzAttractor, MAX_PLOT_COST, Plot, PlotKind, SURFACE_SAMPLES,
-    Simulation, color_from_hex, color_to_hex, rgb,
+    Simulation, TANGENT_SAMPLES, color_from_hex, color_to_hex, rgb,
 };
 pub use script::{load_script, script_commands, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};

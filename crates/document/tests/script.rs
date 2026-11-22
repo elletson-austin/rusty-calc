@@ -323,6 +323,9 @@ fn command() -> impl Strategy<Value = String> {
             color.unwrap_or_default()
         )),
         equation().prop_map(|eq| format!("remove {eq}")),
+        // tangent planes: the surfaces among the equations; k is defined below
+        (equation(), prop::sample::select(vec!["1, 2", "k, 1", "-2, k*2"]))
+            .prop_map(|(surface, point)| format!("tangent {surface} at ({point})")),
         Just("clear".to_string()),
         Just("add lorenz".to_string()),
         Just("remove lorenz".to_string()),

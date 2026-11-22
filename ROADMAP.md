@@ -29,7 +29,7 @@ the UI reads the document every frame, so no change events are needed.
 | 7 | Analysis tools: `sum`/`product`, `taylor`, `solve`, `piecewise` | — (Rust only) |
 | 8 | Complex numbers, opt-in: a complex evaluator and a complex-plane view | — (Rust only) |
 | 9 | Vectors and matrices as values (its own design write-up first) | — (Rust only) |
-| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, then tangent planes, gradient fields, `hessdet` | — (Rust only) |
+| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, then gradient fields, `hessdet` | — (Rust only) |
 
 Steps 6–9 are planned below. Step 6 is small and self-contained, so it can go before Step 5
 if a course needs it sooner. Step 8's design has open questions to settle before it starts.
@@ -433,6 +433,31 @@ build opening a file with definitions reports each definition line as an error.
         drawn above the box's highest corner though the bowl rises to z = 200, and after
         `range z 0 200` all 8 corners are on screen; the steep contours show.
 
+- [x] **M2. Tangent planes** (2026-11-21), both ways (the user's choice):
+      - **`mathcore::tangent`**: `linearize(f, vars, point)` gives f(p) + Σ ∂f/∂vᵢ(p)(vᵢ − pᵢ)
+        with the coefficients as numbers, written like a textbook: zero slopes drop out, a
+        slope of 1 is just `(x - 4)`, negatives subtract, a negative point adds
+        (`1 - 2*(x + 1)`). It refuses points where there's no tangent: undefined, or a slope
+        that isn't finite (`sqrt(x^2 + y^2)` at the origin).
+      - **The function** `tangent(f, a)` (the line in x) and `tangent(f, a, b)` (the plane
+        in x, y), written out while parsing like a defined function: the compiler and
+        `diff` never see it. `show tangent(x^2 + y^2, 1, 2)` → `5 + 2*(x - 1) + 4*(y - 2)`.
+        The point must be numbers or defined constants.
+      - **The plot** `tangent z = x^2 + y^2 at (1, 2)`: `PlotKind::Tangent`, its `Tangent`
+        boxed in `Plot` (two equations made every Plot 448 bytes). Any surface works
+        (`x = y*z at (2, 3)` is in y and z). In 3D: a 10×10 patch of the plane, 40% of the
+        box across, centered on the point, and a dot (`Place::Dot`) at the point of contact
+        while it's in the box. Its plot-list row shows the plane's equation; the Plots tab's
+        menu has "tangent", and the menu button now has an accessible name ("Plot kind").
+      - The point can use constants, so a slider moves it; dragging through a point with no
+        tangent (a cone's tip) skips it, like a range that refuses.
+      - Tests: `mathcore/tests/tangent.rs` (printing, refusals, the function, plots, and a
+        property: the plane touches 5 surfaces at random points with second-order contact),
+        `document/tests/tangent.rs` (commands, sliders, `show`, edit, remove, save), both
+        command properties (parse/print, save/open), render meshes (patch on the plane,
+        the dot, outside the box, nothing in 2D), UI tests (the row's equation, the menu),
+        a GPU test (the dot drawn where the point lands), stress cases.
+
 ## Step 5: ODE systems (Python roadmap Step 5)
 
 Planned in the Python ROADMAP.md (Step 5): general ODE systems in mathcore, simulations as
@@ -630,7 +655,7 @@ cover.
   there's at most one plot per meaning and kind. Parity: with `z = x*y` and `contour x*y`
   plotted, `remove x*y` now asks which (Python removed the contour, the one with that text).
 - **New function names change how words split** (Step 6): `gamma`, `lgamma`, `digamma`,
-  `polygamma`, `factorial`, and the trig family's `asec acsc acot sech csch coth asech
+  `polygamma`, `factorial`, `tangent` (and the reserved `at`), and the trig family's `asec acsc acot sech csch coth asech
   acsch acoth`. A file defining `gamma = 2` no longer opens cleanly, and `acot(x)` with a
   constant `a` defined is now arccot, where Python read it as `a*cot(x)` (as `asin` already
   worked in both).

@@ -6,7 +6,7 @@
 
 use mathcore::{
     Axis, Definition, Expr, compile, expand_calculus, free_vars, meaning, parse_definition,
-    parse_equation_with, parse_with, simplify,
+    parse_equation_with, parse_tangent_with, parse_with, simplify,
 };
 
 use crate::document::{Document, ObjectId, Rejected, SceneObject, Slider};
@@ -108,6 +108,13 @@ pub fn add_contour(
     add(doc, text, color, |color| {
         Plot::new(parse_equation_with(text, doc.resolved())?, color, PlotKind::Contour { interval })
     })
+}
+
+/// Plot the tangent plane to a surface at a point: `text` is `z = x^2 + y^2 at (1, 2)`.
+/// The point may use defined constants, so a slider moves it. `color: None` takes the next
+/// palette color.
+pub fn add_tangent(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
+    add(doc, text, color, |color| Plot::tangent(parse_tangent_with(text, doc.resolved())?, color))
 }
 
 pub fn set_contour_interval(
@@ -243,12 +250,14 @@ fn next_color(doc: &Document) -> Color {
 // ---- definitions --------------------------------------------------------------------
 
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
-/// must mean one thing, and so must `for t from 0 to k`. (A test checks every command in
+/// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 27] = [
+pub const RESERVED_NAMES: [&str; 29] = [
     "help",
     "plot",
     "contour",
+    "tangent",
+    "at",
     "remove",
     "clear",
     "show",

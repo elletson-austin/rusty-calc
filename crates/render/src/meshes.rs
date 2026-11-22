@@ -17,8 +17,8 @@
 use bytemuck::{Pod, Zeroable};
 use document::{Color, DEFAULT_RANGE, Plane, Plot, PlotKind, format_g};
 use mathcore::{
-    ANY_VALUE, Axis, Equation, Point, nice_spacing, sample_contours, sample_curve, sample_parametric,
-    sample_surface,
+    ANY_VALUE, Axis, Equation, Grid, Point, linspace, nice_spacing, sample_contours, sample_curve,
+    sample_parametric, sample_surface,
 };
 
 /// (lowest, highest) along one axis.
@@ -26,7 +26,7 @@ pub type Range = (f64, f64);
 
 // How finely plots are sampled. Defined by the document, which checks each plot's cost
 // against them when it's created.
-pub use document::{CONTOUR_SAMPLES, CURVE_SAMPLES, SURFACE_SAMPLES};
+pub use document::{CONTOUR_SAMPLES, CURVE_SAMPLES, SURFACE_SAMPLES, TANGENT_SAMPLES};
 
 /// The most grid lines across one axis. Lines are square by default (one spacing for both
 /// axes, from the shorter one); an axis that would need more than this gets its own spacing.
@@ -92,6 +92,9 @@ pub enum Place {
     BottomEdge,
     /// On the left edge of the view, beside the anchor (numbers for horizontal grid lines).
     LeftEdge,
+    /// A filled dot exactly at the anchor (a tangent plane's point of contact); the label's
+    /// text isn't shown.
+    Dot,
 }
 
 /// The color of grid numbers.
@@ -139,6 +142,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Surface => surface_mesh(plot, region),
         PlotKind::Contour { interval } => contour_mesh(plot, interval, region),
         PlotKind::Parametric => parametric_mesh(plot, region),
+        PlotKind::Tangent => tangent_mesh(plot, region),
     }?;
     if let (Region::Plane { .. }, Shape::Lines(vertices)) = (region, &mesh.shape)
         && let Some(last) = vertices.last()
@@ -373,8 +377,12 @@ fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let [a, b] = eq.inputs[..] else { unreachable!("a Plot with PlotKind::Surface has 2 inputs") };
     let grid = sample_surface(eq, bounds[a.index()], bounds[b.index()], n)
         .expect("a Plot with PlotKind::Surface has 2 inputs");
-    let color = plot.color();
+    triangles(&grid, n, plot.color()).map(|vertices| Mesh::new(Shape::Triangles(vertices)))
+}
 
+/// An n×n grid of points as lit triangles, two per cell, leaving out any the GPU can't
+/// draw. `None` if none are left.
+fn triangles(grid: &Grid<Point>, n: usize, color: Color) -> Option<Vec<SurfaceVertex>> {
     let mut vertices = Vec::new();
     for row in 0..n - 1 {
         for col in 0..n - 1 {
@@ -392,7 +400,39 @@ fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
             }
         }
     }
-    (!vertices.is_empty()).then(|| Mesh::new(Shape::Triangles(vertices)))
+    (!vertices.is_empty()).then_some(vertices)
+}
+
+// ---- tangent planes -------------------------------------------------------------------
+
+/// How much of the box a tangent plane's patch spans: this fraction of its narrower input
+/// side, centered on the point.
+pub const TANGENT_PATCH: f64 = 0.4;
+
+/// A patch of the tangent plane around its point, and a dot at the point (if it's inside
+/// the box). 3D only: like a surface, it has no flat picture.
+fn tangent_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let Region::ThreeD(bounds) = region else {
+        return None;
+    };
+    let tangent = plot.tangent_plane().expect("a Plot with PlotKind::Tangent has a tangent plane");
+    let [a, b] = tangent.surface.inputs[..] else { unreachable!("a tangent plane's surface has 2 inputs") };
+    let half = TANGENT_PATCH / 2.0 * span(bounds[a.index()]).min(span(bounds[b.index()]));
+    let (us, vs) = (
+        linspace(tangent.point[0] - half, tangent.point[0] + half, TANGENT_SAMPLES),
+        linspace(tangent.point[1] - half, tangent.point[1] + half, TANGENT_SAMPLES),
+    );
+    let grid = Grid::from_fn(TANGENT_SAMPLES, TANGENT_SAMPLES, |row, col| tangent.plane_at(us[col], vs[row]));
+    let vertices = triangles(&grid, TANGENT_SAMPLES, plot.color())?;
+
+    let contact = tangent.contact();
+    let inside = (0..3).all(|i| (bounds[i].0..=bounds[i].1).contains(&contact[i]));
+    let labels = if inside && fits_f32(&contact) {
+        vec![Label { text: String::new(), anchor: contact, color: plot.color(), place: Place::Dot }]
+    } else {
+        vec![]
+    };
+    Some(Mesh { shape: Shape::Triangles(vertices), labels })
 }
 
 /// The unit normal of a triangle (zero for a degenerate one).

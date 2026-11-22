@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use crate::definitions::Definitions;
 use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, size};
+use crate::tangent::tangent_call;
 use crate::tokenizer::{Tok, Token, tokenize_with};
 
 const TOO_DEEP: &str = "Expression is nested too deeply";
@@ -257,6 +258,11 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
                 _ => Err(usage),
             },
         };
+    }
+    if name == "tangent" {
+        // written out now, like a defined function: the compiler and diff never see it
+        let (f, point) = args.split_first().expect("arguments() reads at least one");
+        return tangent_call(f, point).map_err(|e| MathError::at(e.message, pos));
     }
     if name == "integrate" {
         return match <[Expr; 4]>::try_from(args) {

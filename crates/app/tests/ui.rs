@@ -514,3 +514,28 @@ fn in_2d_the_fields_set_the_view_ranges() {
     assert_eq!(view.range_of(mathcore::Axis::X), Some((-2.0, 3.0)));
     assert_eq!(view.bounds()[0], (-10.0, 10.0), "the box is untouched");
 }
+
+#[test]
+fn a_tangent_row_shows_its_plane() {
+    let mut harness = harness();
+    type_command(&mut harness, "tangent z = x^2 + y^2 at (1, 2)");
+    harness.get_by_label("z = 5 + 2*(x - 1) + 4*(y - 2)"); // under its row
+    harness.get_by_label("tangent"); // its kind
+}
+
+#[test]
+fn the_panel_adds_a_tangent_plane() {
+    let mut harness = harness();
+    harness.get_by_label("Plot kind").click(); // open the menu
+    harness.run();
+    harness.get_by_label("tangent").click();
+    harness.run();
+    harness.get_by_label(NEW_PLOT_NAME).click();
+    harness.run();
+    harness.get_by_label(NEW_PLOT_NAME).type_text("z = x*y at (1, 2)");
+    harness.run();
+    harness.get_by_label("Add").click();
+    harness.run();
+    assert_eq!(plot_texts(&harness), ["z = x*y at (1, 2)"]);
+    harness.get_by_label("z = 2 + 2*(x - 1) + (y - 2)");
+}

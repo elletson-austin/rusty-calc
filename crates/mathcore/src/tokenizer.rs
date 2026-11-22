@@ -9,7 +9,7 @@ use crate::expr::{Func, Func2, format_number};
 pub const CONSTANTS: [(&str, f64); 2] = [("pi", std::f64::consts::PI), ("e", std::f64::consts::E)];
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions.
-const CALCULUS: [&str; 2] = ["diff", "integrate"];
+const CALCULUS: [&str; 3] = ["diff", "integrate", "tangent"];
 
 /// Every name the tokenizer reads as a function. Every other letter is a variable.
 pub fn function_names() -> impl Iterator<Item = &'static str> {

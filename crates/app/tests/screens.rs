@@ -416,3 +416,36 @@ fn contours_of_a_steep_surface_show_in_3d() {
         assert!(shot.count(BLUE) > shot.visible(300.0), "rings in view: {}", shot.count(BLUE));
     }
 }
+
+/// The Python plan's multivariable picture: a surface, its tangent plane at a point, and a
+/// dot where they touch.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_tangent_plane_touches_its_surface() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        // at (2, 4) the plane faces the default camera (at (4, -2) it's seen almost edge-on)
+        run(&mut harness, &["z = (x^2 + y^2)/8", "tangent z = (x^2 + y^2)/8 at (2, 4)"]);
+        let shot = shot(&mut harness, "3d_tangent_plane", scale);
+        // the plane is lit, so its shade varies: count reddish pixels, not one exact color
+        let reddish = shot
+            .pixels
+            .iter()
+            .filter(|[r, g, b]| *r > g.saturating_add(40) && *r > b.saturating_add(40))
+            .count();
+        assert!(reddish > shot.visible(1000.0), "the plane: {reddish} reddish pixels");
+        // the dot, drawn where the point lands on screen
+        let state = harness.state();
+        let rect = state.viewport.rect().expect("drawn");
+        let plan = render::frame(
+            state.session.doc(),
+            state.viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let (x, y) = plan.world_to_screen([2.0, 4.0, 2.5]).expect("in front of the camera");
+        let at = |p: f64| (p * f64::from(scale)).round() as usize;
+        assert_eq!(shot.at(at(x), at(y)), [0xfa, 0x73, 0x61], "the dot, in the plane's color");
+    }
+}

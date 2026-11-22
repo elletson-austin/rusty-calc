@@ -19,7 +19,7 @@ DESIGN.md still explains the vision and principles.
 - [x] 3D camera frames what's plotted: a clipping box (`range` in 3D), contours picked inside it
 - [ ] Set one plot's domain (e.g. a region for a double integral), beyond the box's
 - [ ] Gradient vector field: arrows of ∇f on a grid
-- [ ] Tangent plane to a surface at a point
+- [x] Tangent plane to a surface at a point: `tangent z = f at (a, b)`, and `tangent(f, a[, b])`
 - [ ] Axis labels (x, y, z) and tick numbers in the 3D view
 - [ ] Color surfaces by height (colormap) instead of a single color
 

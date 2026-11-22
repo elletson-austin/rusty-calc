@@ -87,7 +87,7 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
             let args = [at(eq.inputs[0])?, at(eq.inputs[1])?];
             line(eq.eval(&args), None)
         }
-        PlotKind::Parametric => None,
+        PlotKind::Parametric | PlotKind::Tangent => None,
     }
 }
 
