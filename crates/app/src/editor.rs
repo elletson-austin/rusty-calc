@@ -81,7 +81,7 @@ struct Row {
     text: String,
     mark: Mark,
     warning: Option<String>,
-    /// A small note under the line: a tangent's plane, worked out.
+    /// A small note under the line: a tangent's plane, or a hessdet's D, worked out.
     note: Option<String>,
 }
 
@@ -303,7 +303,9 @@ fn rows(session: &Session) -> Vec<Row> {
             let (mark, note) = match &reading.item {
                 Item::Plot(plot) => (
                     Mark::Dot { color: line.color, hidden: line.hidden },
-                    plot.tangent_plane().map(|t| t.plane.text.clone()),
+                    plot.tangent_plane()
+                        .map(|t| t.plane.text.clone())
+                        .or_else(|| plot.hessdet_of().map(|h| format!("D = {}", h.d.expr))),
                 ),
                 Item::Error(message) => (Mark::Error(message.clone()), None),
                 Item::Blank

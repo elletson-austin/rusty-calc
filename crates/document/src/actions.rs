@@ -6,7 +6,7 @@
 
 use mathcore::{
     Axis, Definition, Expr, compile, expand_calculus, free_vars, meaning, parse_definition,
-    parse_equation_with, parse_tangent_with, parse_with, simplify, split_tangent_text,
+    parse_equation_with, parse_hessdet_with, parse_tangent_with, parse_with, simplify, split_tangent_text,
 };
 
 use crate::commands::Command;
@@ -111,6 +111,28 @@ pub fn add_contour(
     let line = Command::Contour { equation: text.trim().to_string(), interval, color: None }.to_string();
     add(doc, text, color, line, |color| {
         Plot::new(parse_equation_with(text, doc.resolved())?, color, PlotKind::Contour { interval })
+    })
+}
+
+/// Plot a surface's Hessian determinant D (the second derivative test) as level curves,
+/// one every `interval` (`None`: automatic), D = 0 bold. `color: None` takes the next
+/// palette color. If that surface already has a hessdet, just change its interval.
+pub fn add_hessdet(
+    doc: &Document,
+    text: &str,
+    interval: Option<f64>,
+    color: Option<Color>,
+) -> Outcome<Option<ObjectId>> {
+    let target = meaning(text);
+    let existing = doc
+        .plots()
+        .find(|(_, p)| matches!(p.kind(), PlotKind::Hessdet { .. }) && meaning(p.text()) == target);
+    if let Some((id, _)) = existing {
+        return set_contour_interval(doc, id, interval);
+    }
+    let line = Command::Hessdet { equation: text.trim().to_string(), interval, color: None }.to_string();
+    add(doc, text, color, line, |color| {
+        Plot::hessdet(parse_hessdet_with(text, doc.resolved())?, color, interval)
     })
 }
 
@@ -327,25 +349,28 @@ pub fn set_contour_interval(
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
     };
-    let PlotKind::Contour { interval: current } = plot.kind() else {
-        return fail(doc, format!("{} is a {}, not a contour.", plot.text(), plot.kind().name()));
+    // a hessdet's level curves have an interval too
+    let (current, new_kind, what) = match plot.kind() {
+        PlotKind::Contour { interval: current } => (current, PlotKind::Contour { interval }, "Contours"),
+        PlotKind::Hessdet { interval: current } => (current, PlotKind::Hessdet { interval }, "Hessdet"),
+        other => return fail(doc, format!("{} is a {}, not a contour.", plot.text(), other.name())),
     };
     if interval == current {
         return nothing(doc, Some(id));
     }
     // checked first, so the message is the one the plot itself gives ("must be positive")
-    if let Err(e) = plot.with_kind(PlotKind::Contour { interval }) {
+    if let Err(e) = plot.with_kind(new_kind) {
         return fail(doc, e.to_string());
     }
     let changed = restyle(doc, id, |style| {
-        if let Style::Contour { interval: i } = style {
+        if let Style::Contour { interval: i } | Style::Hessdet { interval: i } = style {
             *i = interval;
         }
     });
     match changed.map(|changed| still_drawn(changed, id)) {
         Some(Ok(new_doc)) => {
             let every = interval.map_or("auto".to_string(), |i| format_g(i, 6));
-            done(new_doc, Some(id), format!("Contours of {}: every {every}", plot.text()))
+            done(new_doc, Some(id), format!("{what} of {}: every {every}", plot.text()))
         }
         Some(Err(message)) => fail(doc, message),
         None => fail(doc, "That plot no longer exists."),
@@ -661,10 +686,12 @@ pub enum Subplot {
     Contour,
     Gradient,
     Tangent,
+    Hessdet,
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 4] = [Subplot::Plot, Subplot::Contour, Subplot::Gradient, Subplot::Tangent];
+    pub const ALL: [Subplot; 5] =
+        [Subplot::Plot, Subplot::Contour, Subplot::Gradient, Subplot::Tangent, Subplot::Hessdet];
 
     /// The menu's word for it, which is also how its line starts.
     pub fn name(self) -> &'static str {
@@ -673,6 +700,7 @@ impl Subplot {
             Subplot::Contour => "contour",
             Subplot::Gradient => "gradient",
             Subplot::Tangent => "tangent",
+            Subplot::Hessdet => "hessdet",
         }
     }
 
@@ -684,6 +712,7 @@ impl Subplot {
             Subplot::Plot => &["plot"],
             Subplot::Contour => &["contour"],
             Subplot::Gradient => &["gradient"],
+            Subplot::Hessdet => &["hessdet"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }
@@ -739,7 +768,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 35] = [
+pub const RESERVED_NAMES: [&str; 36] = [
     "help",
     "plot",
     "contour",
@@ -775,6 +804,7 @@ pub const RESERVED_NAMES: [&str; 35] = [
     "for",
     "from",
     "to",
+    "hessdet",
 ];
 
 /// Define a constant (`a = 2`) or a function (`f(x) = x^2 + a`). Defining a name that

@@ -54,7 +54,7 @@ pub fn readout<'a>(
     for plot in plots {
         // a surface and its contour show the same value: once (a gradient shows another)
         let key = match plot.kind() {
-            PlotKind::Gradient { .. } => plot.label(),
+            PlotKind::Gradient { .. } | PlotKind::Hessdet { .. } => plot.label(),
             PlotKind::Curve
             | PlotKind::Surface
             | PlotKind::Contour { .. }
@@ -74,11 +74,23 @@ pub fn readout<'a>(
 }
 
 fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
+    let (h_axis, v_axis, _) = plane.axes();
+    let at = |axis: Axis| if axis == h_axis { Some(h) } else { (axis == v_axis).then_some(v) };
+    if let Some(hessdet) = plot.hessdet_of() {
+        // D, and what the second derivative test would say of a critical point here
+        let args = [at(hessdet.d.inputs[0])?, at(hessdet.d.inputs[1])?];
+        let d = hessdet.d.eval(&args);
+        let text = match hessdet.verdict(&args) {
+            Some(verdict) if d.is_finite() => {
+                format!("{}:  D = {},  {verdict}", plot.label(), significant(d))
+            }
+            _ => format!("{}:  undefined", plot.label()),
+        };
+        return Some(ReadoutLine { text, color: Some(plot.color()), marker: None });
+    }
     // A parametric curve has no single value at the cursor (a circle has two at most x),
     // so it has no line.
     let eq = plot.equation()?;
-    let (h_axis, v_axis, _) = plane.axes();
-    let at = |axis: Axis| if axis == h_axis { Some(h) } else { (axis == v_axis).then_some(v) };
     let line = |value: f64, marker| {
         Some(ReadoutLine { text: describe(plot, eq.output, value), color: Some(plot.color()), marker })
     };
@@ -108,7 +120,7 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
             };
             Some(ReadoutLine { text, color: Some(plot.color()), marker: None })
         }
-        PlotKind::Parametric | PlotKind::Point | PlotKind::Tangent => None,
+        PlotKind::Parametric | PlotKind::Point | PlotKind::Tangent | PlotKind::Hessdet { .. } => None,
     }
 }
 

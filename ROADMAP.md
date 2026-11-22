@@ -7,24 +7,23 @@ finish. Todos.md is the feature list; this file says how and in what order.
 
 ## Start here (as of 2026-11-22)
 
-**Next: M5, `hessdet`, as the first new subplot style** (a way to draw a formula row, in its
-"+" menu; it starts with its own short design write-up). **Stage R1 is done**: R1a, E1 (the
-document as lines), E2 (files as lines), E3 (the editor UI) and E4 (the row's "+"); the
-`Editor` branch was merged into `main` after E3 (2026-11-22), and work is on `main` again.
-See "The editor" under Revision R, and "R1 plan" with the E1–E3 designs. The optional
-`plot f` shortcut stays for later. R is
-the user's design: keep their distinction between *operations* (giving a typed result, a
-shape (n, m)) and *plotting* (showing a result by its shape).
+**No single next step: the user picks from the list below.** Done 2026-11-22: stage R1 (the
+editor: R1a, E1–E4; the `Editor` branch merged into `main`, work is on `main` again) and
+M5, `hessdet` (the second derivative test). See "The editor" and "R1 plan" under Revision
+R, and "M5 design". The optional `plot f` shortcut stays for later. R is the user's design:
+keep their distinction between *operations* (giving a typed result, a shape (n, m)) and
+*plotting* (showing a result by its shape).
 
-Waiting on R1: `hessdet` (M5) and any other derived plot (CLAUDE.md says so too).
-
-Also open, in no fixed order, when R1 isn't the thing to do:
+Open, in no fixed order:
 
 - Step 5, ODE systems: before the ODE course starts (U6: slope fields are M4's arrows).
 - Step 6c–d: `erf`/`erfc`, `beta`; Bessel J if a course asks.
 - The rest of the multivariable todos: contour level labels, 3D axis labels and ticks, a
   height colormap, one plot's own domain (Todos.md).
-- Track C, the homemade CAS, whenever it's fun.
+- Track C, the homemade CAS, whenever it's fun. Its first item (canonical forms: collecting
+  terms) would make printed results readable: hessdet's D and `show diff(…)` print as the
+  light simplifier leaves them.
+- Critical points (where ∇f = 0, classified by `hessdet`'s verdict) need `solve` (Step 7).
 
 How sessions have gone: the user is asked about design choices that change what they'll
 see (a short question with a recommended option), then the work is test-first, verified
@@ -61,7 +60,7 @@ the UI reads the document every frame, so no change events are needed.
 | 7 | Analysis tools: `sum`/`product`, `taylor`, `solve`, `piecewise` | — (Rust only) |
 | 8 | Complex numbers, opt-in: a complex evaluator and a complex-plane view | — (Rust only) |
 | 9 | Vectors and matrices as values (its own design write-up first) | — (Rust only) |
-| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, gradient fields ✅; `hessdet` waits for R1 | — (Rust only) |
+| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, gradient fields ✅, `hessdet` ✅ | — (Rust only) |
 | **R** | **Major design revision: operations on functions give typed results; plotting shows a result by its type.** A type is a shape (n, m): a map ℝⁿ → ℝᵐ. In stages: R1 one function, many plots (next); R2 named points; R3 typed results (with Step 9) | — (Rust only) |
 | C | A homemade CAS, alongside everything else: canonical forms, polynomials, basic symbolic integration, solving | — (Rust only) |
 | U | Unifying ideas to weigh when their steps are designed: the Jacobian as the one derivative, dual numbers, implicit = contours, graphs as parametric surfaces, evaluation as composition, ODEs as vector fields, interval arithmetic | — (Rust only) |
@@ -551,10 +550,128 @@ as written here keep working as shortcuts (R's guardrail), and their drawing car
         its circular contours), lengths scaled and normed, the floor in 3D, undefined
         points, the readout, the checkbox, and a GPU test (contours with their gradient in
         2D, normed in 3D).
-- [ ] **M5. The second derivative test: `hessdet`**, det of the Hessian, f_xx·f_yy − f_xy²,
-      plotted beside f's contours so saddles and extrema show. **Waits for R1**, so it's
-      built as an operation applied to f (a function, (2, 1)), not another standalone plot
-      kind. U1: it's det(J(∇f)).
+- [x] **M5. The second derivative test: `hessdet`** (2026-11-22), det of the Hessian,
+      f_xx·f_yy − f_xy², plotted beside f's contours so saddles and extrema show. Built
+      after R1, as an operation applied to f. U1: it's det(J(∇f)). The design is below
+      ("M5 design"); how it landed:
+      - **mathcore**: `hessian_det(f, a, b)` in `calculus.rs` (three `diff`s, simplified;
+        `a == b` refused, the result bounded by `MAX_DEPTH`/`MAX_SIZE`); the parser writes
+        `hessdet(f, x, y)` out with it (a calculus word, like `tangent`); `hessdet.rs`:
+        `Hessdet { text, surface, d, f_aa }` from `parse_hessdet_with` (D is an `Equation`
+        over the surface's two inputs, made by the crate-private `equation_over`, so a
+        constant D still has them) and `verdict(point) → Verdict` (saddle / min / max if
+        critical, test fails).
+      - **document**: `PlotKind::Hessdet { interval }` with `Source::Hessdet` (boxed, as a
+        tangent's); `Plot::hessdet`; the `hessdet <surface> [every n]` command (typed again,
+        it changes the interval, like `contour`; `set_contour_interval` sets either); the
+        indented line `hessdet [every n]` (`Style::Hessdet`); `Subplot::Hessdet` in the
+        "+" menu (the reader decides: surfaces only); `hessdet` reserved and in `HELP`.
+      - **render**: `hessdet_mesh`: D's levels flat in the 2D view, on the box's floor in 3D
+        with every level (not just those within the box's height); D = 0 at `BOLD` (2.5)
+        line widths. `LineVertex` got a `width` (the line shader reads it; the grid's stay
+        1). The 2D label is `hessdet z = …`. The readout: `hessdet z = …:  D = -4,  saddle
+        if critical` (or `undefined`).
+      - **The editor** shows D under the line in grey, as a tangent shows its plane.
+      - **Not as designed:** D prints as the light simplifier leaves it, so `show
+        hessdet(x^3 - 3x*y^2, x, y)` gives nested products like `-(3*(2*x))*…`, not the
+        `-36*x^2 - 36*y^2` the design showed; the values are right. Collecting terms is
+        Track C's first item ("canonical forms"). And an `every n` chosen for a small 2D
+        window can be dense on the 3D box's floor, which is larger (at most 50 levels).
+      - Tests: `mathcore/tests/hessdet.rs` (9, with a property: D matches a
+        finite-difference Hessian of random smooth f; shown to fail with D's sign flipped),
+        a stress case (the deepest shapes in x and y, on a 1 MB stack),
+        `document/tests/hessdet.rs` (8), the command property and the save/open `PIECES`,
+        render meshes (the bold line is D = 0, on the floor in 3D, a constant D draws
+        nothing) and the readout's verdicts, and a GPU test (`hessdet_beside_the_contours`:
+        the monkey saddle in 2D, a bold zero line, the floor in 3D), looked at.
+
+#### M5 design (written 2026-11-22, for the user's review)
+
+**The idea in one line:** `hessdet(f, x, y)` is an *operation* (it gives a function, shape
+(2, 1)), written out while parsing like `tangent(…)`; and an indented `hessdet` line, from
+a row's "+", applies it to the row's formula and plots the result as contours with the
+D = 0 curve bold.
+
+**The user's choices** (2026-11-22, each from a short list):
+
+1. **Both forms**: the function, usable in any formula, and the indented line from the "+"
+   (which follows the row's edits with no name needed, like `tangent at` and `gradient`).
+2. **An indented `hessdet` draws D's contours, with D = 0 bold** (chosen over shading by
+   sign and over a surface): D = 0 is the border between where a critical point would be a
+   saddle (D < 0) and where it would be a max or min (D > 0).
+3. **The variables are written in the call**: `hessdet(f, x, y)`; `hessdet(f)` alone is an
+   error (chosen over "always x and y").
+
+```text
+ 1   z = x^3 - 3x*y^2           a monkey saddle
+ 2 ●     contour
+ 3 ●     hessdet                 D = -36x² - 36y², its contours, D = 0 bold
+ 4   z = hessdet(x^2 - y^2, x, y)
+ 5 ●     plot                    the plane z = -4
+> show hessdet(x^3 - 3x*y^2, x, y)
+-36*x^2 - 36*y^2
+```
+
+**The parts:**
+
+- **mathcore `hessian_det(f, a, b) → Result<Expr>`** (in `calculus.rs`, beside `diff`):
+  f_aa·f_bb − f_ab², from `diff` twice, simplified. Pure, both variables explicit; refuses
+  `a == b` ("hessdet needs two different variables"), and anything `diff` refuses
+  (`min`, `max`). The parser writes `hessdet(f, x, y)` out with it while parsing, as it does
+  `tangent(f, a, b)`, so the compiler, `diff` and the plots never see a call: `diff` of a
+  `hessdet(…)` just works. Wrong arguments: "hessdet() is written hessdet(f, x, y)". The
+  result is bounded like every tree (`MAX_DEPTH`); a deep f that would overflow is a
+  `MathError`.
+- **`hessdet` joins `RESERVED_NAMES`**, so it can't be defined as a name.
+- **The indented line `hessdet` (or `hessdet every 5`)**: a new `Style::Hessdet { interval }`
+  in `reading.rs`. It applies `hessian_det` to the row's formula, **in the row's two
+  inputs** (a row says them: `z = …` has inputs x and y, `x = y*z` has y and z), so nothing
+  is guessed, and plots D as a contour. Only a surface row (two inputs) can have one, so
+  the "+" offers it only there (`Subplot::Hessdet`; the reader decides, as for the others).
+  A curve's or a parametric row's `hessdet` is ⚠ "hessdet needs a surface (two inputs)".
+  The shorthand row `hessdet z = … [every n]` works too, like `contour z = …`.
+- **Its own plot kind, like a tangent** (changed while building, the user's choice: a
+  first version made the bold zero a contour option, but the plot also has to sit on the
+  floor and keep f for the readout's verdict): `PlotKind::Hessdet { interval }`, holding a
+  mathcore `Hessdet { text, surface: f, d: D }` (`Source::Hessdet`, boxed), as
+  `PlotKind::Tangent` holds a `Tangent`. Drawn as D's contours; level 0 is always one of
+  the levels when D changes sign (levels are multiples of the interval). R3 can fold it
+  into the shapes later.
+- **Drawing a wider line**: lines are drawn as quads with one `line_width` for the whole
+  frame (`shaders.wgsl`); `LineVertex` gets a `width` (a multiple of it: 1, or 2.5 for
+  the bold zero). The only GPU change.
+- **Where D's contours go** (proposed, see the open points): in the 2D view of the inputs,
+  flat, like a contour; in 3D, **on the 3D box's floor**, like the gradient's arrows, since
+  D's values aren't heights on f's graph (a contour floating at height c would put D = 40
+  far above the bowl it's about).
+- **The readout** (2D hover) shows `hessdet of z = …:  D = -3.2`, and what it says there:
+  "saddle if critical" (D < 0), "min if critical" (D > 0, f_aa > 0), "max if critical"
+  (D > 0, f_aa < 0), "test fails" (D = 0).
+- **The label** is `hessdet z = x^3 - 3x*y^2` (the row's formula), not D's long expression;
+  D's expression is shown under the line in grey, as a tangent shows its plane.
+
+**Tests:** mathcore `hessian_det` (the classic cases: x² + y² → 4, x² − y² → −4, the monkey
+saddle, xy → −1; `a == b` refused; `min` refused), a property (D matches a
+finite-difference Hessian at random points for random smooth f), stress (the deepest f
+accepted, on a 1 MB stack); parsing `hessdet(…)` (written out, `diff` of it, bad
+arguments, the reserved name); reading (the indented line follows the row's edits and a
+slider, refused under a curve, `every`), the "+" offering it only for surfaces; render (D's
+contours flat in 2D and on the floor in 3D, the zero level bold, the readout's verdicts);
+saving (the line round-trips: `PIECES`); a GPU screenshot (the monkey saddle's contours
+with its hessdet), looked at against the editor shot.
+
+**The review (the user, 2026-11-22): the recommended option on every open point**: D's
+contours on the box's floor in 3D; the readout's verdicts, yes; critical points wait for
+`solve`; and the indented line takes its row's inputs (no `in x, y` to write).
+
+**Open points, as they were put to the user:**
+
+- **3D placement**: D's contours on the box's floor (proposed), or not drawn in 3D at all
+  (only in the 2D view, where the second derivative test is usually read)?
+- **The readout's verdicts** ("saddle if critical", …): wanted, or just D's value?
+- **Critical points themselves** (where ∇f = 0, classified by D) need `solve` (Step 7), so
+  they wait; this step shows *regions*, not points. Later, a `critical` line could put a
+  labelled dot at each one.
 
 ## Revision R: operations on functions, and plotting their results (major design revision)
 

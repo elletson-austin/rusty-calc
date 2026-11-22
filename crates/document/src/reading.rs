@@ -21,7 +21,7 @@
 
 use mathcore::{
     Definition, Definitions, MathError, Problem, is_definition, is_parametric, meaning, parse_equation_with,
-    parse_tangent_with, split_tangent_text,
+    parse_hessdet_with, parse_tangent_with, split_tangent_text,
 };
 
 use crate::actions::checked_definition;
@@ -115,6 +115,10 @@ pub(crate) enum Style {
     Gradient {
         normed: bool,
     },
+    /// The Hessian determinant's level curves.
+    Hessdet {
+        interval: Option<f64>,
+    },
 }
 
 impl Style {
@@ -127,6 +131,8 @@ impl Style {
             Style::Tangent { at } => format!("tangent at {at}"),
             Style::Gradient { normed: false } => "gradient".to_string(),
             Style::Gradient { normed: true } => "gradient normed".to_string(),
+            Style::Hessdet { interval: None } => "hessdet".to_string(),
+            Style::Hessdet { interval: Some(i) } => format!("hessdet every {}", shortest(*i)),
         }
     }
 }
@@ -145,6 +151,7 @@ fn draw(formula: &str, style: &Style, defs: &Definitions, color: Color) -> Resul
         Style::Gradient { normed } => {
             Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Gradient { normed: *normed })
         }
+        Style::Hessdet { interval } => Plot::hessdet(parse_hessdet_with(formula, defs)?, color, *interval),
     }
 }
 
@@ -176,8 +183,7 @@ const BAR_COMMANDS: [&str; 16] = [
     "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str =
-    "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed]";
+const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n]";
 
 /// Reads every line (see the module comment). Always one `LineReading` per line.
 pub fn read(lines: &[Line]) -> Reading {
@@ -375,6 +381,9 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         }
         Style::Tangent { at } => format!("tangent {formula} at {at}"),
         Style::Gradient { normed } => format!("gradient {formula}{}", if *normed { " normed" } else { "" }),
+        Style::Hessdet { interval } => {
+            Command::Hessdet { equation: formula.to_string(), interval: *interval, color: None }.to_string()
+        }
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -431,7 +440,7 @@ pub(crate) fn shape_of(line: &Line) -> Shape {
         return indented_shape(&word, rest);
     }
     match word.as_str() {
-        "plot" | "contour" | "tangent" | "gradient" => row_shape(text),
+        "plot" | "contour" | "tangent" | "gradient" | "hessdet" => row_shape(text),
         "lorenz" => simulation_shape(rest),
         "add" if rest.eq_ignore_ascii_case("lorenz") => Shape::Error(
             "a simulation is one line: lorenz (with any settings, like lorenz rho 20)".to_string(),
@@ -458,11 +467,14 @@ fn row_shape(text: &str) -> Shape {
         Ok(Command::Gradient { equation, normed, .. }) => {
             Shape::Row { formula: equation, style: Style::Gradient { normed } }
         }
+        Ok(Command::Hessdet { equation, interval, .. }) => {
+            Shape::Row { formula: equation, style: Style::Hessdet { interval } }
+        }
         Ok(Command::Tangent { text, .. }) => match tangent_parts(&text) {
             Some((formula, at)) => Shape::Row { formula, style: Style::Tangent { at } },
             None => Shape::Error("Usage: tangent <surface> at (a, b)".to_string()),
         },
-        Ok(_) => unreachable!("plot, contour, tangent and gradient lines read as those commands"),
+        Ok(_) => unreachable!("plot, contour, tangent, gradient and hessdet lines read as those commands"),
         Err(commands::ParseError::Message(message)) => Shape::Error(message),
     }
 }
@@ -504,6 +516,10 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Shape::Indented { style: Style::Gradient { normed: true }, own: None }
         }
         "gradient" => with_own(format!("gradient {rest}")),
+        "hessdet" => match contour_interval(rest) {
+            Some(interval) => Shape::Indented { style: Style::Hessdet { interval }, own: None },
+            None => with_own(format!("hessdet {rest}")),
+        },
         _ => usage(),
     }
 }

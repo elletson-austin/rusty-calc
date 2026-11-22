@@ -174,3 +174,28 @@ fn a_gradient_field_reads_out_its_gradient() {
         ["x = 2.00,  y = 3.00", "z = x^2*y:  z = 12", "gradient z = x^2*y:  ∇ = (12, 4)"]
     );
 }
+
+// ---- hessdet (M5) ----
+
+fn hessdet(text: &str) -> Plot {
+    let h = mathcore::parse_hessdet_with(text, &mathcore::Definitions::default()).unwrap();
+    Plot::hessdet(h, [1.0, 0.0, 0.0], None).unwrap()
+}
+
+#[test]
+fn a_hessdet_reads_out_d_and_the_tests_verdict() {
+    let at = |plot: &Plot, h: f64, v: f64| readout([plot], Plane::Xy, (h, v), 0.01)[1].text.clone();
+    let saddle = hessdet("z = x^2 - y^2");
+    assert_eq!(at(&saddle, 1.0, 1.0), "hessdet z = x^2 - y^2:  D = -4,  saddle if critical");
+    let bowl = hessdet("z = x^2 + y^2");
+    assert_eq!(at(&bowl, 0.0, 0.0), "hessdet z = x^2 + y^2:  D = 4,  min if critical");
+    let cap = hessdet("z = -x^2 - y^2");
+    assert_eq!(at(&cap, 0.0, 0.0), "hessdet z = -x^2 - y^2:  D = 4,  max if critical");
+    let monkey = hessdet("z = x^3 - 3x*y^2");
+    assert_eq!(at(&monkey, 0.0, 0.0), "hessdet z = x^3 - 3x*y^2:  D = 0,  test fails");
+    let root = hessdet("z = sqrt(x) + y^2");
+    assert_eq!(at(&root, -1.0, 0.0), "hessdet z = sqrt(x) + y^2:  undefined");
+    // beside its own surface, both show (a hessdet isn't the surface's value)
+    let surface = graph("z = x^2 - y^2", [0.0, 1.0, 0.0]);
+    assert_eq!(readout([&surface, &saddle], Plane::Xy, (1.0, 1.0), 0.01).len(), 3);
+}

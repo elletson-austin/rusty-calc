@@ -37,8 +37,8 @@ fn close(a: f32, b: f32, tol: f32) -> bool {
 fn axes_are_colored_x_red_y_green_z_blue() {
     let Shape::Lines(vertices) = axes_mesh(DEFAULT_BOUNDS).shape else { panic!("axes are lines") };
     assert_eq!(vertices.len(), 6 + 24, "3 axes, then the box's 12 edges");
-    assert_eq!(vertices[1], LineVertex { position: [10.0, 0.0, 0.0], color: [1.0, 0.0, 0.0] });
-    assert_eq!(vertices[5], LineVertex { position: [0.0, 0.0, 10.0], color: [0.0, 0.0, 1.0] });
+    assert_eq!(vertices[1], LineVertex { position: [10.0, 0.0, 0.0], color: [1.0, 0.0, 0.0], width: 1.0 });
+    assert_eq!(vertices[5], LineVertex { position: [0.0, 0.0, 10.0], color: [0.0, 0.0, 1.0], width: 1.0 });
 }
 
 /// The values of a grid's labels placed at `place`, read back from their anchors.
@@ -587,4 +587,50 @@ fn gradient_arrows_lie_on_the_box_floor_in_3d_and_only_in_their_plane() {
     let vertices =
         lines(plot_mesh(&gradient("z = sqrt(x) + y", false), plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))));
     assert!(vertices.iter().all(|v| v.position[0] >= 0.0));
+}
+
+// ---- hessdet (M5) ----
+
+fn hessdet(text: &str, interval: Option<f64>) -> Plot {
+    let h = mathcore::parse_hessdet_with(text, &mathcore::Definitions::default()).unwrap();
+    Plot::hessdet(h, RED, interval).unwrap()
+}
+
+#[test]
+fn a_hessdet_is_ds_level_curves_with_the_zero_bold() {
+    // z = x³ - 3x (+ y²): D = 6x·2 - 0 = 12x, so its levels are vertical lines x = c/12,
+    // and D = 0 is the y axis: bold, every other level not
+    let region = plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0));
+    let Some(Mesh { shape: Shape::Lines(vertices), labels }) =
+        plot_mesh(&hessdet("z = x^3 - 3x + y^2", Some(6.0)), region)
+    else {
+        panic!("lines")
+    };
+    assert!(vertices.iter().all(|v| v.position[2] == 0.0), "flat in the plane");
+    let bold: Vec<&LineVertex> = vertices.iter().filter(|v| v.width == render::BOLD).collect();
+    assert!(!bold.is_empty(), "D = 0 is drawn");
+    assert!(bold.iter().all(|v| v.position[0].abs() < 1e-3), "the bold line is x = 0");
+    for v in vertices.iter().filter(|v| v.width == 1.0) {
+        // the others are at D = ±6, ±12, …: x = ±0.5, ±1, …
+        let level = 12.0 * v.position[0];
+        assert!((level / 6.0 - (level / 6.0).round()).abs() < 1e-3 && level.abs() > 1.0, "{level}");
+    }
+    assert!(vertices.iter().all(|v| v.width == 1.0 || v.width == render::BOLD));
+    assert_eq!(labels.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["hessdet z = x^3 - 3x + y^2"]);
+}
+
+#[test]
+fn a_hessdet_lies_on_the_box_floor_in_3d_whatever_ds_values() {
+    // D = -36x² - 36y² goes far below the box's height: drawn anyway, on the floor
+    let vertices = lines(plot_mesh(&hessdet("z = x^3 - 3x*y^2", None), Region::ThreeD(DEFAULT_BOUNDS)));
+    assert!(vertices.iter().all(|v| v.position[2] == -10.0), "on the floor");
+    assert!(vertices.iter().any(|v| v.position[0].hypot(v.position[1]) > 5.0), "levels far below -10 too");
+    // only in the plane of its inputs
+    assert_eq!(plot_mesh(&hessdet("z = x*y + x^3", None), plane(Plane::Xz, (-1.0, 1.0), (-1.0, 1.0))), None);
+}
+
+#[test]
+fn a_constant_hessdet_draws_nothing() {
+    // D = 4 everywhere: no level curves
+    assert_eq!(plot_mesh(&hessdet("z = x^2 + y^2", None), plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0))), None);
 }

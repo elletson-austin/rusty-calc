@@ -100,9 +100,10 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
   operation (gradient, tangent plane, Hessian, …) applies to a function and gives a typed
   result (a function, vector field, point or number); plotting shows a result by its type
   (a function as a graph or contours, a vector field as arrows). Functions are defined once.
-  Stage R1 is done: a new way to draw a function (`hessdet` next) is a subplot style, an
-  indented line under a formula row, offered by the row's "+" (`actions::Subplot`), not a
-  standalone plot kind.
+  Stage R1 is done: a new way to draw a function is a subplot style, an indented line
+  under a formula row, offered by the row's "+" (`actions::Subplot`); `hessdet` (M5) is
+  the model: an operation in mathcore, written out while parsing as a function
+  (`hessdet(f, x, y)`), plus a plot kind holding its own data, like a tangent.
 
 - New one-argument math function: a `Func` variant in `expr.rs`, plus its entry in
   `Func::ALL` and `name()`. The compiler then points at the two other places to update:

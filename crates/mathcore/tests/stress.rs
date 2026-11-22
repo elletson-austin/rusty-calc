@@ -87,6 +87,37 @@ fn the_deepest_accepted_expressions_work_everywhere() {
 }
 
 #[test]
+fn the_hessian_determinant_of_the_deepest_expressions_is_bounded() {
+    // each shape rewritten in x and y (x*y in place of x), as deep as it parses; then
+    // hessdet of it, the function and the plot: three diffs deep, then D drawn
+    for (name, make) in shapes() {
+        let n = (1..=4 * MAX_DEPTH)
+            .take_while(|n| parse(&make(*n).replace('x', "(x*y)")).is_ok())
+            .last()
+            .expect("small ones parse");
+        let text = make(n).replace('x', "(x*y)");
+        let call = format!("hessdet({text}, x, y)");
+        let plot = format!("z = {text}");
+        let result = on_small_stack(60, move || {
+            let d = mathcore::hessian_det(&parse(&text).map_err(|e| e.message)?, "x", "y")
+                .map_err(|e| e.message)?;
+            compile(&d, &["x", "y"]).map_err(|e| e.message)?.eval(&[0.7, 0.3]);
+            let _ = parse(&call);
+            let h = mathcore::parse_hessdet_with(&plot, &mathcore::Definitions::default())
+                .map_err(|e| e.message)?;
+            let _ = (h.d.eval(&[0.7, 0.3]), h.verdict(&[0.7, 0.3]));
+            Ok::<(), String>(())
+        });
+        if let Err(message) = result {
+            assert!(
+                message.contains("too deeply") || message.contains("too big") || message.contains("too long"),
+                "{name}: {message}"
+            );
+        }
+    }
+}
+
+#[test]
 fn far_too_deep_expressions_are_errors_not_crashes() {
     for (name, make) in shapes() {
         for n in [MAX_DEPTH + 1, 1_000, 100_000] {

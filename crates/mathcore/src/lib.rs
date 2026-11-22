@@ -19,6 +19,7 @@ mod equation;
 mod error;
 mod expr;
 mod grid;
+mod hessdet;
 mod meaning;
 mod parametric;
 mod parser;
@@ -29,7 +30,7 @@ mod tangent;
 mod ticks;
 mod tokenizer;
 
-pub use calculus::{diff, expand_calculus, simplify, substitute, substitute_all};
+pub use calculus::{diff, expand_calculus, hessian_det, simplify, substitute, substitute_all};
 pub use compile::{Compiled, MAX_COST, compile};
 pub use contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, ContourLevel, MAX_LEVELS, Segment2, Segment3, contour_levels,
@@ -42,6 +43,7 @@ pub use equation::{Axis, Equation, graph_of, parse_equation, parse_equation_with
 pub use error::{MathError, Result};
 pub use expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, format_number, free_vars, size};
 pub use grid::{Grid, linspace};
+pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
 pub use meaning::{Meaning, meaning};
 pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametric_with, split_tuple};
 pub use parser::{MAX_LENGTH, parse, parse_with};

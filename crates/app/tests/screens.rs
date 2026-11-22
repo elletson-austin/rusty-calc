@@ -504,6 +504,36 @@ fn points_tangent_lines_and_hidden_plots_in_2d() {
     }
 }
 
+/// The second derivative test's picture: a surface's contours, and its D's level curves
+/// with D = 0 bold.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn hessdet_beside_the_contours() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        // the monkey saddle (blue contours) and its hessdet (red): D = -36x² - 36y² ≤ 0,
+        // touching 0 only at the origin; then a saddle-and-bowl surface whose D = 0 is a line
+        run(
+            &mut harness,
+            &[
+                "contour z = x^3 - 3x*y^2",
+                "hessdet z = x^3 - 3x*y^2 every 40",
+                "view xy",
+                "range x -3 3",
+                "range y -2 2",
+            ],
+        );
+        let flat = shot(&mut harness, "2d_hessdet", scale);
+        assert!(flat.count(RED) > flat.visible(400.0), "D's level curves: {}", flat.count(RED));
+        run(&mut harness, &["hessdet z = x^3 - 3x + y^2 every 6"]);
+        shot(&mut harness, "2d_hessdet_zero_line", scale);
+        run(&mut harness, &["view 3d"]);
+        let shot3 = shot(&mut harness, "3d_hessdet", scale);
+        assert!(shot3.count(RED) > shot3.visible(400.0), "on the box's floor in 3D: {}", shot3.count(RED));
+    }
+}
+
 /// The textbook picture: level curves, and the gradient crossing them.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]

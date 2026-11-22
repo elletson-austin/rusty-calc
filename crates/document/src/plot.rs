@@ -5,8 +5,8 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    Definitions, Equation, MathError, Parametric, Result, Tangent, is_parametric, parse_equation_with,
-    parse_parametric_with, parse_tangent_with,
+    Definitions, Equation, Hessdet, MathError, Parametric, Result, Tangent, is_parametric,
+    parse_equation_with, parse_hessdet_with, parse_parametric_with, parse_tangent_with,
 };
 
 use crate::format::format_g;
@@ -78,12 +78,16 @@ pub enum PlotKind {
     /// of the inputs and on the 3D box's floor. Scaled to |∇f| (the longest one grid space
     /// long), or all the same length when `normed`.
     Gradient { normed: bool },
+    /// `hessdet z = x^3 - 3x*y^2`: the second derivative test's D = f_xx·f_yy − f_xy², as
+    /// level curves at every multiple of `interval` (`None` = automatic), D = 0 bold. In
+    /// the 2D view of the inputs, and on the 3D box's floor (D isn't a height on f's graph).
+    Hessdet { interval: Option<f64> },
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 7] =
-        ["curve", "surface", "contour", "parametric", "tangent", "point", "gradient"];
+    pub const NAMES: [&str; 8] =
+        ["curve", "surface", "contour", "parametric", "tangent", "point", "gradient", "hessdet"];
 
     pub fn name(&self) -> &'static str {
         match self {
@@ -94,6 +98,7 @@ impl PlotKind {
             PlotKind::Point => "point",
             PlotKind::Tangent => "tangent",
             PlotKind::Gradient { .. } => "gradient",
+            PlotKind::Hessdet { .. } => "hessdet",
         }
     }
 
@@ -103,19 +108,19 @@ impl PlotKind {
             PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
             PlotKind::Point => 1,
             PlotKind::Surface => SURFACE_SAMPLES * SURFACE_SAMPLES,
-            PlotKind::Contour { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
+            PlotKind::Contour { .. } | PlotKind::Hessdet { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
             PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
             PlotKind::Gradient { .. } => GRADIENT_SAMPLES * GRADIENT_SAMPLES,
         }
     }
 
     /// The numbers of input variables this kind of plot can show (none for a parametric
-    /// curve or a tangent plane: neither is made by `Plot::new`).
+    /// curve, a tangent plane or a hessdet: none is made by `Plot::new`).
     fn allowed_inputs(&self) -> &'static [usize] {
         match self {
             PlotKind::Curve => &[0, 1],
             PlotKind::Surface | PlotKind::Contour { .. } | PlotKind::Gradient { .. } => &[2],
-            PlotKind::Parametric | PlotKind::Point | PlotKind::Tangent => &[],
+            PlotKind::Parametric | PlotKind::Point | PlotKind::Tangent | PlotKind::Hessdet { .. } => &[],
         }
     }
 }
@@ -129,6 +134,8 @@ enum Source {
     Parametric(Parametric),
     /// Boxed: two equations make it much bigger than the others, and every Plot is this size.
     Tangent(Box<Tangent>),
+    /// Boxed, like a tangent: the surface and its D.
+    Hessdet(Box<Hessdet>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -155,6 +162,12 @@ impl Plot {
                 equation.text
             )));
         }
+        if let PlotKind::Hessdet { .. } = kind {
+            return Err(MathError::new(format!(
+                "A hessdet is made from its surface: hessdet {}",
+                equation.text
+            )));
+        }
         if !allowed.contains(&n) {
             let allowed: Vec<String> = allowed.iter().map(|i| i.to_string()).collect();
             return Err(MathError::new(format!(
@@ -164,13 +177,8 @@ impl Plot {
                 equation.text
             )));
         }
-        if let PlotKind::Contour { interval: Some(interval) } = kind
-            && (interval.is_nan() || interval <= 0.0)
-        {
-            return Err(MathError::new(format!(
-                "The contour interval must be positive, not {}",
-                format_g(interval, 6)
-            )));
+        if let PlotKind::Contour { interval } = kind {
+            check_interval(interval)?;
         }
         if let PlotKind::Gradient { .. } = kind
             && let Err(e) = equation.gradient()
@@ -211,6 +219,14 @@ impl Plot {
         Ok(Plot { source: Source::Tangent(Box::new(tangent)), color, kind })
     }
 
+    /// A surface's Hessian determinant, as contours every `interval` (`None`: automatic).
+    pub fn hessdet(hessdet: Hessdet, color: Color, interval: Option<f64>) -> Result<Plot> {
+        let kind = PlotKind::Hessdet { interval };
+        check_interval(interval)?;
+        check_cost(&hessdet.text, kind, hessdet.d.cost_per_point())?;
+        Ok(Plot { source: Source::Hessdet(Box::new(hessdet)), color, kind })
+    }
+
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
     /// (An equation always fits its graph; this fails only if it's too slow to draw.)
     pub fn graph(equation: Equation, color: Color) -> Result<Plot> {
@@ -238,7 +254,15 @@ impl Plot {
     pub fn equation(&self) -> Option<&Equation> {
         match &self.source {
             Source::Equation(equation) => Some(equation),
-            Source::Parametric(_) | Source::Tangent(_) => None,
+            Source::Parametric(_) | Source::Tangent(_) | Source::Hessdet(_) => None,
+        }
+    }
+
+    /// The surface and its Hessian determinant, for `PlotKind::Hessdet`.
+    pub fn hessdet_of(&self) -> Option<&Hessdet> {
+        match &self.source {
+            Source::Hessdet(hessdet) => Some(hessdet),
+            Source::Equation(_) | Source::Parametric(_) | Source::Tangent(_) => None,
         }
     }
 
@@ -246,14 +270,14 @@ impl Plot {
     pub fn tangent_plane(&self) -> Option<&Tangent> {
         match &self.source {
             Source::Tangent(tangent) => Some(tangent),
-            Source::Equation(_) | Source::Parametric(_) => None,
+            Source::Equation(_) | Source::Parametric(_) | Source::Hessdet(_) => None,
         }
     }
 
     /// The curve, for `PlotKind::Parametric`.
     pub fn parametric_curve(&self) -> Option<&Parametric> {
         match &self.source {
-            Source::Equation(_) | Source::Tangent(_) => None,
+            Source::Equation(_) | Source::Tangent(_) | Source::Hessdet(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
     }
@@ -264,6 +288,7 @@ impl Plot {
             Source::Equation(equation) => &equation.text,
             Source::Parametric(curve) => &curve.text,
             Source::Tangent(tangent) => &tangent.text,
+            Source::Hessdet(hessdet) => &hessdet.text,
         }
     }
 
@@ -300,6 +325,18 @@ impl Plot {
                     kind.name()
                 )));
             }
+            Source::Hessdet(hessdet) => match kind {
+                PlotKind::Hessdet { interval } => {
+                    Plot::hessdet(Hessdet::clone(hessdet), self.color, interval)?
+                }
+                _ => {
+                    return Err(MathError::new(format!(
+                        "'{}' is a hessdet; it can't be drawn as a {}",
+                        hessdet.text,
+                        kind.name()
+                    )));
+                }
+            },
         };
         Ok(plot)
     }
@@ -317,6 +354,9 @@ impl Plot {
                 Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?
             }
             PlotKind::Tangent => Plot::tangent(parse_tangent_with(text, defs)?, self.color)?,
+            PlotKind::Hessdet { interval } => {
+                Plot::hessdet(parse_hessdet_with(text, defs)?, self.color, interval)?
+            }
         };
         Ok(plot)
     }
@@ -331,7 +371,19 @@ impl Plot {
             PlotKind::Contour { .. } => format!("contour {}", self.text()),
             PlotKind::Gradient { .. } => format!("gradient {}", self.text()),
             PlotKind::Tangent => format!("tangent {}", self.text()),
+            PlotKind::Hessdet { .. } => format!("hessdet {}", self.text()),
         }
+    }
+}
+
+/// Refuses a contour interval that isn't positive (`None`, automatic, is fine).
+fn check_interval(interval: Option<f64>) -> Result<()> {
+    match interval {
+        Some(interval) if interval.is_nan() || interval <= 0.0 => Err(MathError::new(format!(
+            "The contour interval must be positive, not {}",
+            format_g(interval, 6)
+        ))),
+        _ => Ok(()),
     }
 }
 

@@ -36,6 +36,8 @@ pub const HELP: &str = "Commands:
   gradient <equation>      arrows of ∇f: gradient z = x^2 + y^2 (add normed: all one length)
   tangent <surface> at (a, b)
     ... its tangent plane there: tangent z = x^2 + y^2 at (1, 2)
+  hessdet <surface>        the second derivative test: D = f_xx*f_yy - f_xy^2
+    ... as level curves, D = 0 bold (D < 0: saddles; D > 0: max or min)
   remove <equation>        remove a plot or definition (or: remove contour <eq>, remove lorenz)
   hide <plot>, unhide <plot>
     ... stop drawing a plot (it stays in the list), or draw it again
@@ -58,6 +60,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
   floor ceil sign min max gamma lgamma digamma, x! (= gamma(x + 1), for any x)
   polygamma(n, x)          n-th derivative of digamma (polygamma(1, x) is trigamma)
   tangent(f, a[, b])       f's tangent line at x = a, or plane at (a, b), as an expression
+  hessdet(f, x, y)         f_xx*f_yy - f_xy^2 in x and y, as an expression
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
   integrate(f, t, a, b)    ∫ from a to b of f dt  (b can be x: an antiderivative)";
 
@@ -86,6 +89,13 @@ pub enum Command {
     Gradient {
         equation: String,
         normed: bool,
+        color: Option<Color>,
+    },
+    /// `hessdet <surface> [every <interval>] [color #rrggbb]`: the second derivative test's
+    /// D = f_xx·f_yy − f_xy² as level curves, D = 0 bold; `interval: None` is `auto`.
+    Hessdet {
+        equation: String,
+        interval: Option<f64>,
         color: Option<Color>,
     },
     /// `a = 2` or `f(x) = x^2`.
@@ -166,6 +176,9 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
             actions::add_contour(doc, &equation, interval, color).discard_value()
         }
         Command::Tangent { text, color } => actions::add_tangent(doc, &text, color).discard_value(),
+        Command::Hessdet { equation, interval, color } => {
+            actions::add_hessdet(doc, &equation, interval, color).discard_value()
+        }
         Command::Define(definition) => actions::define_parsed(doc, definition).discard_value(),
         Command::Slider { name, lo, hi, step } => actions::set_slider(doc, &name, lo, hi, step),
         Command::Remove(Removal::Named(text)) => match doc.definition_named(&text) {
@@ -204,6 +217,7 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         "plot" => parse_plot(rest),
         "contour" => parse_contour(rest),
         "gradient" => parse_gradient(rest),
+        "hessdet" => parse_hessdet(rest),
         "tangent" if rest.is_empty() => usage("Usage: tangent <surface> at (a, b)"),
         "tangent" => {
             let (text, color) = split_color(rest)?;
@@ -247,6 +261,10 @@ impl fmt::Display for Command {
                 write!(f, "contour {equation}{every}{}", color(c))
             }
             Command::Tangent { text, color: c } => write!(f, "tangent {text}{}", color(c)),
+            Command::Hessdet { equation, interval, color: c } => {
+                let every = interval.map(|i| format!(" every {}", shortest(i))).unwrap_or_default();
+                write!(f, "hessdet {equation}{every}{}", color(c))
+            }
             Command::Define(definition) => write!(f, "{definition}"),
             Command::Slider { name, lo, hi, step } => {
                 write!(f, "slider {name} {} {}", shortest(*lo), shortest(*hi))?;
@@ -350,10 +368,25 @@ fn split_color(rest: &str) -> Result<(&str, Option<Color>), ParseError> {
 
 /// `contour <equation> [every <interval|auto>] [color #rrggbb]`
 fn parse_contour(rest: &str) -> Result<Command, ParseError> {
+    let (equation, interval, color) = parse_levels("contour", rest)?;
+    Ok(Command::Contour { equation, interval, color })
+}
+
+/// `hessdet <surface> [every <interval|auto>] [color #rrggbb]`
+fn parse_hessdet(rest: &str) -> Result<Command, ParseError> {
+    let (equation, interval, color) = parse_levels("hessdet", rest)?;
+    Ok(Command::Hessdet { equation, interval, color })
+}
+
+/// What `contour` and `hessdet` share, `<equation> [every <interval|auto>] [color #rrggbb]`:
+/// the equation, the interval (`None`: auto) and the color.
+type Levels = (String, Option<f64>, Option<Color>);
+
+fn parse_levels(word: &str, rest: &str) -> Result<Levels, ParseError> {
     let (rest, color) = split_color(rest)?;
     let (equation, interval_text) = rest.rsplit_once(" every ").unwrap_or((rest, "auto"));
     if equation.trim().is_empty() {
-        return message_err("Usage: contour <equation> [every <number>]");
+        return message_err(format!("Usage: {word} <equation> [every <number>]"));
     }
     let interval_text = interval_text.trim();
     let interval = if interval_text.eq_ignore_ascii_case("auto") {
@@ -363,12 +396,12 @@ fn parse_contour(rest: &str) -> Result<Command, ParseError> {
             Ok(value) => Some(value),
             Err(_) => {
                 return message_err(format!(
-                    "'{interval_text}' isn't a number. Usage: contour <equation> every 5"
+                    "'{interval_text}' isn't a number. Usage: {word} <equation> every 5"
                 ));
             }
         }
     };
-    Ok(Command::Contour { equation: equation.trim().to_string(), interval, color })
+    Ok((equation.trim().to_string(), interval, color))
 }
 
 /// `slider <name> <min> <max> [step <size>]`

@@ -267,6 +267,17 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         let (f, point) = args.split_first().expect("arguments() reads at least one");
         return tangent_call(f, point).map_err(|e| MathError::at(e.message, pos));
     }
+    if name == "hessdet" {
+        // written out now, like tangent(): the variables are always written in the call
+        return match <[Expr; 3]>::try_from(args) {
+            Ok([f, Expr::Var(a), Expr::Var(b)]) => {
+                crate::calculus::hessian_det(&f, &a, &b).map_err(|e| MathError::at(e.message, pos))
+            }
+            _ => {
+                Err(MathError::at("hessdet() is written hessdet(f, x, y): f_xx·f_yy − f_xy² in x and y", pos))
+            }
+        };
+    }
     if name == "integrate" {
         return match <[Expr; 4]>::try_from(args) {
             Ok([f, Expr::Var(var), lo, hi]) => {

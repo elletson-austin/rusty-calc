@@ -189,8 +189,8 @@ fn blank_lines_and_comments_dont_end_a_block() {
 #[test]
 fn an_indented_line_says_how_to_draw() {
     let r = read_texts(&["z = x*y", "    z = x", "    shade"]);
-    let expected =
-        "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed]";
+    let expected = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), \
+                    gradient [normed], hessdet [every n]";
     assert_eq!(error(&r, 1), expected);
     assert_eq!(error(&r, 2), expected);
 }

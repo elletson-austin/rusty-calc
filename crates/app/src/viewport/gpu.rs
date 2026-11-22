@@ -145,8 +145,9 @@ impl Gpu {
         };
 
         // Lines and the grid are drawn per segment: one instance reads two vertices.
-        let line_attributes =
-            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x3];
+        let line_attributes = wgpu::vertex_attr_array![
+            0 => Float32x3, 1 => Float32x3, 2 => Float32, 3 => Float32x3, 4 => Float32x3, 5 => Float32
+        ];
         let line_layout = wgpu::VertexBufferLayout {
             array_stride: 2 * std::mem::size_of::<LineVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,

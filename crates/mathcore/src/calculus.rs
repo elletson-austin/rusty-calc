@@ -100,6 +100,24 @@ pub fn diff(expr: &Expr, var: &str) -> Result<Expr> {
     Ok(simplify(&derivative))
 }
 
+/// The Hessian determinant of `f` in `a` and `b`: f_aa·f_bb − f_ab², simplified (the
+/// second derivative test's D). Both variables are given, never guessed; other variables
+/// are constants. Fails for `a == b`, and where `diff` does (`min`, `max`, too deep).
+pub fn hessian_det(f: &Expr, a: &str, b: &str) -> Result<Expr> {
+    if a == b {
+        return Err(MathError::new(format!("hessdet needs two different variables, not {a} twice")));
+    }
+    let (fa, fb) = (diff(f, a)?, diff(f, b)?);
+    let (faa, fbb, fab) = (diff(&fa, a)?, diff(&fb, b)?, diff(&fa, b)?);
+    let mul = |l: Expr, r: Expr| Expr::Bin(BinOp::Mul, Box::new(l), Box::new(r));
+    let square = Expr::Bin(BinOp::Pow, Box::new(fab), Box::new(Expr::Num(2.0)));
+    let d = Expr::Bin(BinOp::Sub, Box::new(mul(faa, fbb)), Box::new(square));
+    if depth(&d) > MAX_DEPTH || size(&d) > MAX_SIZE {
+        return Err(MathError::new("The Hessian determinant got too big to work with"));
+    }
+    Ok(simplify(&d))
+}
+
 fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
     // Anything that doesn't depend on var is a constant.
     if !free_vars(expr).contains(var) {

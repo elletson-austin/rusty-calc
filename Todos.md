@@ -5,8 +5,8 @@ session. ROADMAP.md has the plan and the "done when" for each step; its **"Start
 section says what's next. The Python version's DESIGN.md still explains the vision and
 principles.
 
-**Next: `hessdet` (M5), the first new subplot style in a row's "+" menu.** Stage R1 (the
-editor, E1–E4) done 2026-11-22; see ROADMAP.md "R1 plan".
+**Next: the user's pick** (ROADMAP.md "Start here" lists the options). Stage R1 (the editor,
+E1–E4) and `hessdet` (M5) done 2026-11-22.
 
 ## Architecture (in order; details in ROADMAP.md)
 - [x] Port to Rust (P0–P6), with parity tests against the Python version
@@ -30,7 +30,8 @@ editor, E1–E4) done 2026-11-22; see ROADMAP.md "R1 plan".
 - [x] 3D camera frames what's plotted: a clipping box (`range` in 3D), contours picked inside it
 - [ ] Set one plot's domain (e.g. a region for a double integral), beyond the box's
 - [x] Gradient vector field: arrows of ∇f on a grid (`gradient z = f`, `normed` for all one length)
-- [ ] The second derivative test: `hessdet` (det of the Hessian) beside the contours; waits for R1
+- [x] The second derivative test: `hessdet` (D's level curves, D = 0 bold; `hessdet(f, x, y)`)
+- [ ] Critical points of a surface, classified by the second derivative test (needs `solve`)
 - [x] Tangent plane to a surface at a point: `tangent z = f at (a, b)`, and `tangent(f, a[, b])`
 - [x] Tangent line to a curve: `tangent y = x^2 at 1`
 - [x] Drag a tangent's point (along the surface in 3D, along the curve in 2D)

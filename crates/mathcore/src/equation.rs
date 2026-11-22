@@ -82,6 +82,15 @@ impl Equation {
     }
 }
 
+/// An equation from its parts, with the inputs given rather than read from `expr` (which
+/// may use fewer of them, or none: a Hessian determinant can be a constant). `expr` may use
+/// only those inputs.
+pub(crate) fn equation_over(text: String, output: Axis, inputs: Vec<Axis>, expr: Expr) -> Result<Equation> {
+    let names: Vec<&str> = inputs.iter().map(|a| a.name()).collect();
+    let compiled = compile(&expr, &names)?;
+    Ok(Equation { text, output, inputs, expr, compiled })
+}
+
 /// Parses a plot equation with only the built-in names.
 pub fn parse_equation(text: &str) -> Result<Equation> {
     parse_equation_with(text, &Definitions::default())

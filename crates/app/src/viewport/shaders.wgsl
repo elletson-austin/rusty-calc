@@ -31,7 +31,7 @@ struct Corner {
     end: f32,          // 0 at the segment's start, 1 at its end
 };
 
-fn segment_corner(p0: vec3<f32>, p1: vec3<f32>, vertex: u32) -> Corner {
+fn segment_corner(p0: vec3<f32>, p1: vec3<f32>, vertex: u32, width: f32) -> Corner {
     // (which end, which side) for the six corners of the two triangles
     var ends = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);
     var sides = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
@@ -50,7 +50,7 @@ fn segment_corner(p0: vec3<f32>, p1: vec3<f32>, vertex: u32) -> Corner {
         direction = vec2<f32>(1.0, 0.0);
     }
     let normal = normalize(vec2<f32>(-direction.y, direction.x));
-    let offset = normal * side * frame.line_width * 0.5 / (frame.viewport * 0.5);
+    let offset = normal * side * frame.line_width * width * 0.5 / (frame.viewport * 0.5);
 
     let clip = mix(clip0, clip1, end);
     return Corner(vec4<f32>(clip.xy + offset * clip.w, clip.zw), end);
@@ -65,10 +65,11 @@ struct LineOut {
 @vertex
 fn vs_line(
     @builtin(vertex_index) vertex: u32,
-    @location(0) p0: vec3<f32>, @location(1) c0: vec3<f32>,
-    @location(2) p1: vec3<f32>, @location(3) c1: vec3<f32>,
+    @location(0) p0: vec3<f32>, @location(1) c0: vec3<f32>, @location(2) w0: f32,
+    @location(3) p1: vec3<f32>, @location(4) c1: vec3<f32>, @location(5) w1: f32,
 ) -> LineOut {
-    let corner = segment_corner(p0, p1, vertex);
+    // a segment's width is its start's (both ends have the same one)
+    let corner = segment_corner(p0, p1, vertex, w0);
     return LineOut(corner.position, mix(c0, c1, corner.end), mix(p0, p1, corner.end));
 }
 
@@ -94,7 +95,7 @@ fn vs_grid(
     @location(0) p0: vec3<f32>, @location(1) c0: vec3<f32>, @location(2) major0: f32,
     @location(3) p1: vec3<f32>, @location(4) c1: vec3<f32>,
 ) -> GridOut {
-    let corner = segment_corner(p0, p1, vertex);
+    let corner = segment_corner(p0, p1, vertex, 1.0);
     return GridOut(corner.position, mix(c0, c1, corner.end), major0);
 }
 

@@ -37,7 +37,12 @@ pub const MAX_GRID_LINES: usize = 400;
 pub struct LineVertex {
     pub position: [f32; 3],
     pub color: [f32; 3],
+    /// How wide the line is, in line widths: 1, or `BOLD` (both ends of a segment the same).
+    pub width: f32,
 }
+
+/// The width of a bold line (a hessdet's D = 0), in line widths.
+pub const BOLD: f32 = 2.5;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -145,13 +150,20 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Tangent => tangent_mesh(plot, region),
         PlotKind::Point => point_mesh(plot, region),
         PlotKind::Gradient { normed } => gradient_mesh(plot, normed, region),
+        PlotKind::Hessdet { interval } => hessdet_mesh(plot, interval, region),
     }?;
     if let (Region::Plane { .. }, Shape::Lines(vertices)) = (region, &mesh.shape)
         && !matches!(plot.kind(), PlotKind::Gradient { .. }) // a field of arrows has no "end" to name
         && let Some(last) = vertices.last()
     {
+        // a hessdet's curves are D's, not its surface's: say so
+        let text = if matches!(plot.kind(), PlotKind::Hessdet { .. }) {
+            plot.label()
+        } else {
+            plot.text().to_string()
+        };
         let label = Label {
-            text: plot.text().to_string(),
+            text,
             anchor: last.position.map(f64::from),
             color: plot.color(),
             place: Place::AboveLeft,
@@ -590,6 +602,40 @@ fn contour_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Me
     lines(&vertices, plot.color())
 }
 
+/// A hessdet: D's level curves, D = 0 bold (where saddles give way to maxima and minima).
+/// Flat in the 2D view of the surface's inputs, like a contour; in 3D on the box's floor,
+/// like gradient arrows, since D's values aren't heights on the surface (every level shows,
+/// not just those within the box's height).
+fn hessdet_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Mesh> {
+    let d = &plot.hessdet_of().expect("a Plot with PlotKind::Hessdet has a hessdet").d;
+    let [a, b] = d.inputs[..] else { unreachable!("a hessdet's D has its surface's 2 inputs") };
+    let (ranges, height) = match region {
+        Region::ThreeD(bounds) => ((bounds[a.index()], bounds[b.index()]), bounds[d.output.index()].0),
+        Region::Plane { plane, h_range, v_range } => {
+            let (h_axis, v_axis, _) = plane.axes();
+            let visible =
+                |axis: Axis| if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) };
+            ((visible(a)?, visible(b)?), 0.0)
+        }
+    };
+    let levels = sample_contours(d, ranges.0, ranges.1, interval, ANY_VALUE, CONTOUR_SAMPLES)
+        .expect("a hessdet's D has 2 inputs");
+    let mut kept = Vec::new();
+    for level in &levels {
+        let width = if level.level == 0.0 { BOLD } else { 1.0 };
+        for segment in &level.segments {
+            let ends = segment.map(|mut p| {
+                p[d.output.index()] = height; // on the floor, or flat in the plane
+                p
+            });
+            if ends.iter().all(fits_f32) {
+                kept.extend(ends.map(|p| LineVertex { width, ..line_vertex(p, plot.color()) }));
+            }
+        }
+    }
+    (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))
+}
+
 // ---- helpers --------------------------------------------------------------------------
 
 /// A line mesh of vertex pairs, all one color, leaving out segments the GPU can't draw.
@@ -611,7 +657,7 @@ fn fits_f32(p: &Point) -> bool {
 }
 
 fn line_vertex(position: Point, color: Color) -> LineVertex {
-    LineVertex { position: to_f32(position), color }
+    LineVertex { position: to_f32(position), color, width: 1.0 }
 }
 
 fn to_f32(p: Point) -> [f32; 3] {
