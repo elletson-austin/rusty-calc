@@ -1,8 +1,12 @@
 # Todos
 
 The live todo list (moved here from the Python version, which is frozen). One task per
-session. ROADMAP.md has the plan and the "done when" for each step; the Python version's
-DESIGN.md still explains the vision and principles.
+session. ROADMAP.md has the plan and the "done when" for each step; its **"Start here"**
+section says what's next. The Python version's DESIGN.md still explains the vision and
+principles.
+
+**Next: Revision R, stage R1** — starting with the implementation discussion (the open
+questions under Revision R in ROADMAP.md), before any code.
 
 ## Architecture (in order; details in ROADMAP.md)
 - [x] Port to Rust (P0–P6), with parity tests against the Python version
@@ -13,7 +17,7 @@ DESIGN.md still explains the vision and principles.
       a function and give a typed result (a function, vector field, point or number); plotting
       shows a result by its type (a function as a graph or contours, a vector field as
       arrows). Functions are defined once. In stages:
-  - [ ] R1: one function, many plots (next, before `hessdet`)
+  - [ ] R1: one function, many plots (**next**; discuss the open questions first)
   - [ ] R2: named points
   - [ ] R3: typed results (with Step 9)
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
@@ -26,6 +30,7 @@ DESIGN.md still explains the vision and principles.
 - [x] 3D camera frames what's plotted: a clipping box (`range` in 3D), contours picked inside it
 - [ ] Set one plot's domain (e.g. a region for a double integral), beyond the box's
 - [x] Gradient vector field: arrows of ∇f on a grid (`gradient z = f`, `normed` for all one length)
+- [ ] The second derivative test: `hessdet` (det of the Hessian) beside the contours; waits for R1
 - [x] Tangent plane to a surface at a point: `tangent z = f at (a, b)`, and `tangent(f, a[, b])`
 - [x] Tangent line to a curve: `tangent y = x^2 at 1`
 - [x] Drag a tangent's point (along the surface in 3D, along the curve in 2D)

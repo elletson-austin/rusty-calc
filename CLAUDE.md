@@ -32,17 +32,22 @@ rusty-calc  (binary)  eframe app: panels, command bar, output log,    [done]
                       code). File menu, save/open prompts. files.rs is
                       the only disk access: the one place that opts out
                       of the determinism bans, function by function.
-render                meshes + labels, hover readout, cameras (one per  [done]
-                      view mode), navigate (input → camera), frame
-                      (document + camera → draw items). Pure; no
-                      wgpu dependency (glam, bytemuck only).
-document              Document (one immutable value), pure actions,     [done]
+render                meshes + labels (inside the 3D box), hover        [done]
+                      readout, cameras (one per view mode, framed on
+                      the box), navigate (input → camera), frame
+                      (document + camera → draw items), picking
+                      (cursor → ray, dot, where a drag goes). Pure;
+                      no wgpu dependency (glam, bytemuck only).
+document              Document (one immutable value; entries can be     [done]
+                      hidden), pure actions (incl. moving points),
                       commands (text → Command → action, and back),
                       Session (undo, gestures, log),
                       script (Document ↔ .calc text; pure).
 mathcore              Pure math: parse, definitions (inlined while      [done]
-                      parsing), diff, simplify, compile,
-                      sample, contours, parametric curves.
+                      parsing), diff, simplify, compile, sample,
+                      contours, parametric curves and points, special
+                      functions, tangents (linearize), meaning (when
+                      two plot texts are the same plot).
                       No dependencies.
 ```
 

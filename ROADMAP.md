@@ -1,12 +1,40 @@
-# Port roadmap
+# Roadmap
 
-The plan for bringing The Calcutorium (`../the-calcutorium`, ~4,200 lines of Python) to Rust.
-Steps go in order; each ends with every test passing and clippy clean. Tick boxes as they finish.
+The plan for The Calcutorium in Rust. It began as the port of the Python version
+(`../the-calcutorium`, frozen on 2026-11-21; P0–P6 below); since then it's this project's
+own plan. Each step ends with every test passing and clippy clean. Tick boxes as they
+finish. Todos.md is the feature list; this file says how and in what order.
 
-**"Compatible" means:** the same expression language, commands and behavior, so a `.calc`
-script (Python roadmap Step 2) works in both versions. Differences are listed at the bottom.
+## Start here (as of 2026-11-22)
 
-The Python roadmap's Step 1 design (one immutable `Document`, pure actions, undo) is built
+**Next: Revision R, stage R1 ("one function, many plots").** Begin with the implementation
+discussion, not code: the user wants to settle the open questions listed under Revision R
+first (what a plot is applied to, named points, how scripts write it, removing a function
+that has plots). R is the user's design: keep their distinction between *operations*
+(giving a typed result, a shape (n, m)) and *plotting* (showing a result by its shape).
+
+Waiting on R1: `hessdet` (M5) and any other derived plot (CLAUDE.md says so too).
+
+Also open, in no fixed order, when R1 isn't the thing to do:
+
+- Step 5, ODE systems: before the ODE course starts (U6: slope fields are M4's arrows).
+- Step 6c–d: `erf`/`erfc`, `beta`; Bessel J if a course asks.
+- The rest of the multivariable todos: contour level labels, 3D axis labels and ticks, a
+  height colormap, one plot's own domain (Todos.md).
+- Track C, the homemade CAS, whenever it's fun.
+
+How sessions have gone: the user is asked about design choices that change what they'll
+see (a short question with a recommended option), then the work is test-first, verified
+(fmt, clippy, all tests, GPU screenshots when drawing changes, and looking at the images),
+and recorded here before it's committed. Commits only when asked, straight to `main`.
+
+## History of the port
+
+**"Compatible" meant:** the same expression language, commands and behavior, so a `.calc`
+script works in both versions. Differences are listed at the bottom; since the freeze, only
+changes to behavior the parity tests cover are added there.
+
+The Python roadmap's Step 1 design (one immutable `Document`, pure actions, undo) was built
 in directly instead of porting the event-based `Scene` first. It suits egui's model well:
 the UI reads the document every frame, so no change events are needed.
 
@@ -25,20 +53,17 @@ the UI reads the document every frame, so no change events are needed.
 | 3 ✅ | Frame plan and cameras as data (Python roadmap Step 3) | — |
 | 4 ✅ | Definitions, sliders, parametric curves (Python roadmap Step 4) | — |
 | 5 | ODE systems in mathcore; Lorenz becomes a preset (Python roadmap Step 5) | — |
-| 6 | Special functions: gamma, digamma, erf, `x!`, beta, Bessel | — (Rust only) |
+| 6 | Special functions: gamma family ✅, `x!` ✅, the trig family ✅; erf, beta, Bessel open | — (Rust only) |
 | 7 | Analysis tools: `sum`/`product`, `taylor`, `solve`, `piecewise` | — (Rust only) |
 | 8 | Complex numbers, opt-in: a complex evaluator and a complex-plane view | — (Rust only) |
 | 9 | Vectors and matrices as values (its own design write-up first) | — (Rust only) |
-| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, gradient fields ✅, then `hessdet` | — (Rust only) |
+| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, gradient fields ✅; `hessdet` waits for R1 | — (Rust only) |
 | **R** | **Major design revision: operations on functions give typed results; plotting shows a result by its type.** A type is a shape (n, m): a map ℝⁿ → ℝᵐ. In stages: R1 one function, many plots (next); R2 named points; R3 typed results (with Step 9) | — (Rust only) |
 | C | A homemade CAS, alongside everything else: canonical forms, polynomials, basic symbolic integration, solving | — (Rust only) |
 | U | Unifying ideas to weigh when their steps are designed: the Jacobian as the one derivative, dual numbers, implicit = contours, graphs as parametric surfaces, evaluation as composition, ODEs as vector fields, interval arithmetic | — (Rust only) |
 
-Steps 6–9 are planned below. Step 6 is small and self-contained, so it can go before Step 5
-if a course needs it sooner. Step 8's design has open questions to settle before it starts.
-
-After P6, development continues with the Python roadmap's Steps 2–5 (save/open, cameras as
-data, definitions and sliders, ODE systems), written in Rust.
+The steps aren't strictly in table order any more: see "Start here" above. Step 8's design
+is settled (its section); Step 9 starts with its own design write-up, which includes R3.
 
 ## P0: Workspace and math core ✅
 
@@ -403,6 +428,10 @@ build opening a file with definitions reports each definition line as an error.
 
 ## Multivariable-calculus pass (Todos.md, while the course runs)
 
+M2–M4 were built before Revision R: `tangent z = … at …` and `gradient z = …` each hold their
+own copy of the formula. R1 reworks them as operations applied to a function; the commands
+as written here keep working as shortcuts (R's guardrail), and their drawing carries over.
+
 - [x] **M1. The 3D box** (2026-11-21). The 3D view used to look at a fixed region, so
       `z = x^2 + y^2` shot off the top and its contours floated out of sight. Chosen over
       "squash z to fit" and "zoom out until it fits": a clipping box, like Desmos 3D and
@@ -518,6 +547,10 @@ build opening a file with definitions reports each definition line as an error.
         its circular contours), lengths scaled and normed, the floor in 3D, undefined
         points, the readout, the checkbox, and a GPU test (contours with their gradient in
         2D, normed in 3D).
+- [ ] **M5. The second derivative test: `hessdet`**, det of the Hessian, f_xx·f_yy − f_xy²,
+      plotted beside f's contours so saddles and extrema show. **Waits for R1**, so it's
+      built as an operation applied to f (a function, (2, 1)), not another standalone plot
+      kind. U1: it's det(J(∇f)).
 
 ## Revision R: operations on functions, and plotting their results (major design revision)
 
