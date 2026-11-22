@@ -28,7 +28,8 @@ Also open, in no fixed order, when R1 isn't the thing to do:
 How sessions have gone: the user is asked about design choices that change what they'll
 see (a short question with a recommended option), then the work is test-first, verified
 (fmt, clippy, all tests, GPU screenshots when drawing changes, and looking at the images),
-and recorded here before it's committed. Commits only when asked, straight to `main`.
+and recorded here before it's committed. Commits only when asked. Until 2026-11-22 they
+went straight to `main`; the editor redesign (E1–E4) is on the `Editor` branch.
 
 ## History of the port
 
@@ -714,9 +715,9 @@ Both the command bar at the bottom and the add-a-plot bar at the top of the edit
 │ [ add a plot…                       ] │
 │  1 ● a = 2                            │
 │  2 ● f(x, y) = x^2 + a*y^2            │
-│  3 ○ z = f(x, y)                      │  ← hidden: still defined, mesh kept
-│  4 ●     contour every 5              │  ← indent 1: a subplot of line 3
-│  5 ●     tangent at (1, 2)            │
+│  3   z = f(x, y)                      │  ← a function: draws nothing itself
+│  4 ○     plot                         │  ← hidden: still defined, mesh kept
+│  5 ●     contour every 5              │  ← indent 1: a subplot of line 3
 │  6   # notes for problem 3            │  ← a comment
 │  7 ⚠ z = f(x, q)    unknown variable q│
 │  8 ● add lorenz                       │
@@ -828,9 +829,11 @@ enum Item                     what one line is
 ├── Blank
 ├── Comment                   "# …"
 ├── Definition(Definition)    "a = 2", "f(x, y) = …"
-├── Plot(Plot)                a row ("z = x^2", "contour z = … every 5", "tangent z = … at (1, 2)",
-│                             "(cos(t), sin(t))") or a subplot ("contour every 5", "tangent at (1, 2)",
-│                             "graph"): either way, one Plot exactly like today's
+├── Function(Source)          a bare formula row: "z = x^2", "(cos(t), sin(t))", "(1, 2)";
+│                             draws nothing itself (decision 5)
+├── Plot(Plot)                a drawing line: a shorthand row ("plot z = x^2", "contour z = … every 5",
+│                             "tangent z = … at (1, 2)") or an indented one ("plot", "contour 5",
+│                             "tangent at (1, 2)"): either way, one Plot exactly like today's
 ├── Simulation(LorenzAttractor)   "lorenz" or "lorenz rho 20"
 └── Error(String)             what's wrong, for the ⚠ in the gutter
 ```
@@ -848,8 +851,8 @@ enum Item                     what one line is
    failure by index), test-first.
 3. Plot rows are read against those definitions: the `Plot` types and parsers that exist
    (equation, contour, tangent, gradient, parametric, point).
-4. A subplot (indent 1) takes its row's formula and its own style: `contour [every n]`,
-   `tangent at (a, b)`, `gradient [normed]`, `graph`. Its `Plot` is built exactly as typing
+4. A subplot (indent 1) takes its row's formula and its own style: `plot`,
+   `contour [every] n` / `contour`, `tangent at (a, b)`, `gradient [normed]`. Its `Plot` is built exactly as typing
    `contour <row's formula> every n` builds one today. An indented line that writes a
    formula of its own is drawn with a warning (decision 4). Errors: no row above ("an indented
    line belongs under a plot"), a row with an error ("its plot on line 3 has an error"), a
@@ -897,8 +900,8 @@ one line).
    contour's interval.
 3. **One line per simulation**: `lorenz rho 20`, its parameters edited in the Interactive
    panel (which rewrites the line). (Chosen over indented settings lines.)
-4. **The subplot words**: `graph`, `contour [every n]`, `tangent at (a, b)`,
-   `gradient [normed]`. **An indented line that writes a formula is allowed, with a
+4. **The subplot words**: `plot`, `contour [every] n` (`contour 5` and `contour every 5`
+   are the same; files write `every`), `tangent at (a, b)`, `gradient [normed]`. **An indented line that writes a formula is allowed, with a
    warning** (the user's answer, chosen over "short form only" and "an error"):
    - the same formula as its row (by `meaning`): drawn as the row's subplot, warning
      "repeats line 3's formula; `contour every 5` says the same";
@@ -906,6 +909,38 @@ one line).
      not line 3's, so it won't follow edits to line 3".
    The app writes the short form. This replaces the "different formula is an error"
    reading in the R1 decisions.
+5. **Drawing is explicit** (the user's design, given when asked about hiding). A bare
+   formula row (`z = x^2`) is a function and draws nothing; its indented lines draw it:
+
+   ```text
+   z = x^2                ← a function
+       plot               ← the surface
+       contour 5          ← contours every 5
+       tangent at (1, 2)
+   plot z = x^2           ← also accepted: a row that draws itself (the shorthand)
+       contour 5
+       plot               ← warning: "line 6 already plots it"
+   ```
+
+   - The shorthand rows are today's typed forms (`plot z = …`, `contour z = … every 5`,
+     `tangent z = … at (1, 2)`, `gradient z = …`), so old files open unchanged.
+   - An indented line that draws exactly what its row's shorthand already draws (same kind
+     and options) gets a warning; a different one (`contour 2` under
+     `contour z = … every 5`) is a second plot, no warning.
+   - **The command bar keeps plotting**: typing `z = x^2` there appends `plot z = x^2`, with
+     the message as now ("Plotted …"), so the parity test holds.
+   - Parametric curves and points follow the same rule: `(cos(t), sin(t))` is a function;
+     `plot` under it, or `plot (cos(t), sin(t))`, draws it.
+   - **Hiding is per drawing line**, so every gutter dot is exactly one thing on screen; a
+     function row has no dot. (This answers "does hiding a row hide its subplots".)
+6. **A new subplot gets the next palette color** (chosen over the row's color), like a
+   newly typed plot.
+7. **Opening a file keeps a bad line as a ⚠ line** (chosen over dropping it, as opening
+   does today), so it can be fixed in place and saving writes it back. This is E2's;
+   until E2, opening works as now.
+8. **The `Editor` branch** isn't what keeps mathcore pure (its lack of dependencies, the
+   clippy bans and the property tests do, on any branch); it keeps `main` a working
+   calculator while E1–E3 rebuild the document and sidebar. Merge after E3.
 
 **Tests first:** `mathcore` `resolve_each` (bad, duplicate and circular definitions,
 dependents of a bad one); `document/tests/reading.rs` (each kind of line, subplots and
