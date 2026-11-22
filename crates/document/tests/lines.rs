@@ -1,0 +1,258 @@
+//! The document as lines (Revision R, E1): the editor's line actions, and what the command
+//! bar's and the plot list's actions do to lines with indented subplots.
+
+use document::actions::{
+    self, edit_plot, insert_line, move_point, move_tangent_point, remove_line, remove_plot, set_color,
+    set_contour_interval, set_indent, set_line_text,
+};
+use document::reading::Item;
+use document::{Document, Level, ObjectId, Outcome, PlotKind, commands, rgb};
+
+/// A document made of these lines (4 leading spaces = indented), and their ids.
+fn doc(texts: &[&str]) -> (Document, Vec<ObjectId>) {
+    texts.iter().fold((Document::default(), Vec::new()), |(doc, mut ids), text| {
+        let trimmed = text.trim_start_matches(' ');
+        let indent = ((text.len() - trimmed.len()) / 4) as u8;
+        let out = insert_line(&doc, usize::MAX, indent, trimmed);
+        ids.push(out.value);
+        (out.doc, ids)
+    })
+}
+
+fn texts(doc: &Document) -> Vec<String> {
+    doc.entries().iter().map(|e| format!("{}{}", "    ".repeat(e.line.indent.into()), e.line.text)).collect()
+}
+
+fn errors<T>(outcome: &Outcome<T>) -> Vec<String> {
+    outcome.messages.iter().filter(|m| m.level == Level::Error).map(|m| m.text.clone()).collect()
+}
+
+fn messages<T>(outcome: &Outcome<T>) -> Vec<String> {
+    outcome.messages.iter().map(|m| m.text.clone()).collect()
+}
+
+// ---- the editor's line actions ------------------------------------------------------------
+
+#[test]
+fn typing_is_never_refused_and_says_nothing() {
+    let (d, ids) = doc(&["a = 2", "plot y = a*x"]);
+    // deleting a's text breaks line 2: the edit still happens, line 2 shows the error
+    let out = set_line_text(&d, ids[0], "");
+    assert!(out.messages.is_empty());
+    assert!(matches!(out.doc.reading_of(ids[1]).unwrap().item, Item::Error(_)));
+    // and typing it back fixes it
+    let fixed = set_line_text(&out.doc, ids[0], "a = 2");
+    assert!(matches!(fixed.doc.reading_of(ids[1]).unwrap().item, Item::Plot(_)));
+}
+
+#[test]
+fn ids_stay_with_their_lines() {
+    let (d, ids) = doc(&["z = x*y", "    contour 5"]);
+    let inserted = insert_line(&d, 0, 0, "a = 1");
+    let d = inserted.doc;
+    assert_eq!(texts(&d), ["a = 1", "z = x*y", "    contour 5"]);
+    assert_eq!(d.line(ids[1]).unwrap().text, "contour 5", "the id still names the same line");
+    assert!(!ids.contains(&inserted.value));
+    let edited = set_line_text(&d, ids[0], "z = x - y").doc;
+    assert_eq!(edited.plot(ids[1]).unwrap().text(), "z = x - y", "the contour follows its row");
+}
+
+#[test]
+fn removing_a_row_takes_its_block() {
+    let (d, ids) = doc(&["z = x*y", "    plot", "    # level curves", "    contour", "plot y = x"]);
+    let out = remove_line(&d, ids[0]);
+    assert_eq!(texts(&out.doc), ["plot y = x"], "an indented comment is part of the block too");
+    // removing an indented line takes only that line
+    let out = remove_line(&d, ids[3]);
+    assert_eq!(texts(&out.doc).len(), 4);
+}
+
+#[test]
+fn indenting_makes_a_line_a_subplot() {
+    let (d, ids) = doc(&["z = x*y", "contour"]);
+    assert!(matches!(d.reading_of(ids[1]).unwrap().item, Item::Error(_)), "unindented, it's a typo");
+    let d = set_indent(&d, ids[1], 1).doc;
+    assert_eq!(d.plot(ids[1]).unwrap().kind(), PlotKind::Contour { interval: None });
+    assert_eq!(set_indent(&d, ids[1], 5).doc.line(ids[1]).unwrap().indent, 1, "at most once");
+}
+
+#[test]
+fn a_lines_color_is_its_plots() {
+    let (d, ids) = doc(&["plot y = x"]);
+    let d = set_color(&d, ids[0], rgb(1, 2, 3)).doc;
+    assert_eq!(d.plot(ids[0]).unwrap().color(), rgb(1, 2, 3));
+}
+
+#[test]
+fn hiding_a_line_keeps_it_working() {
+    let (d, ids) = doc(&["z = x*y", "    plot", "    contour"]);
+    let d = actions::set_hidden(&d, ids[1], true).doc;
+    let shown: Vec<ObjectId> = d.visible_plots().map(|(id, _)| id).collect();
+    assert_eq!(shown, [ids[2]], "only the surface is hidden");
+    assert!(d.plot(ids[1]).is_some(), "still read: it can be shown again as it was");
+}
+
+// ---- the command bar writes lines ---------------------------------------------------------
+
+#[test]
+fn commands_append_shorthand_lines() {
+    let lines = [
+        "a = 2",
+        "y = a*x",
+        "contour z = x*y every 2",
+        "tangent z = x*y at (1, 2)",
+        "gradient z = x*y",
+        "add lorenz",
+        "set lorenz rho 20",
+    ];
+    let d = lines.iter().fold(Document::default(), |d, line| commands::run(&d, line).doc);
+    assert_eq!(
+        texts(&d),
+        [
+            "a = 2",
+            "plot y = a*x",
+            "contour z = x*y every 2",
+            "tangent z = x*y at (1, 2)",
+            "gradient z = x*y",
+            "lorenz rho 20"
+        ]
+    );
+}
+
+#[test]
+fn the_command_bar_still_refuses_what_would_break() {
+    let (d, _) = doc(&["a = 2", "plot y = a*x"]);
+    let out = commands::run(&d, "remove a");
+    assert_eq!(errors(&out), ["Can't remove a: used by y = a*x"]);
+    assert_eq!(out.doc, d);
+}
+
+#[test]
+fn the_command_bar_isnt_blocked_by_a_broken_line() {
+    // line 1 is mid-edit; defining b from the bar still works
+    let (d, _) = doc(&["a = 1/"]);
+    let out = commands::run(&d, "b = 3");
+    assert_eq!(errors(&out), Vec::<String>::new());
+    assert!(out.doc.definition_named("b").is_some());
+}
+
+// ---- actions on indented lines -------------------------------------------------------------
+
+#[test]
+fn changing_a_contours_interval_rewrites_its_line() {
+    let (d, ids) = doc(&["z = x*y", "    contour 5", "contour z = x - y"]);
+    let d = set_contour_interval(&d, ids[1], Some(2.0)).doc;
+    let d = set_contour_interval(&d, ids[2], Some(3.0)).doc;
+    assert_eq!(texts(&d), ["z = x*y", "    contour every 2", "contour z = x - y every 3"]);
+}
+
+#[test]
+fn dragging_an_indented_tangent_moves_its_own_line() {
+    let (d, ids) = doc(&["z = x^2 + y^2", "    plot", "    tangent at (1, 2)"]);
+    let out = move_tangent_point(&d, ids[2], &[3.0, -1.0]);
+    assert_eq!(errors(&out), Vec::<String>::new());
+    assert_eq!(texts(&out.doc), ["z = x^2 + y^2", "    plot", "    tangent at (3, -1)"]);
+}
+
+#[test]
+fn dragging_a_plotted_point_moves_its_row() {
+    let (d, ids) = doc(&["(1, 2)", "    plot"]);
+    let out = move_point(&d, ids[1], [4.0, 5.0, 0.0]);
+    assert_eq!(errors(&out), Vec::<String>::new());
+    assert_eq!(texts(&out.doc), ["(4, 5)", "    plot"]);
+}
+
+#[test]
+fn editing_an_indented_plot_edits_its_row_so_the_block_follows() {
+    let (d, ids) = doc(&["z = x*y", "    plot", "    contour"]);
+    let out = edit_plot(&d, ids[1], "z = x + y");
+    assert_eq!(messages(&out), ["Changed z = x*y → z = x + y"]);
+    assert_eq!(texts(&out.doc), ["z = x + y", "    plot", "    contour"]);
+    assert_eq!(out.doc.plot(ids[2]).unwrap().text(), "z = x + y");
+    // a bad formula is refused, naming what's wrong with it
+    let out = edit_plot(&d, ids[1], "z = x +");
+    assert_eq!(errors(&out).len(), 1);
+    assert_eq!(out.doc, d);
+}
+
+#[test]
+fn removing_a_shorthand_row_says_what_went_with_it() {
+    let (d, ids) = doc(&["plot z = x*y", "    contour 5"]);
+    let out = remove_plot(&d, ids[0]);
+    assert_eq!(messages(&out), ["Removed z = x*y (surface), with contour z = x*y"]);
+    assert!(out.doc.entries().is_empty());
+}
+
+// ---- any edits at all ---------------------------------------------------------------------
+
+use proptest::prelude::*;
+
+const PIECES: [&str; 14] = [
+    "",
+    "# note",
+    "a = 2",
+    "a = 1/",
+    "z = x*y + a",
+    "(a, 1)",
+    "plot",
+    "contour 5",
+    "tangent at (1, 2)",
+    "plot y = a*x",
+    "contour z = x*y every 2",
+    "lorenz rho 20",
+    "view xy",
+    "z = x +",
+];
+
+#[derive(Debug, Clone)]
+enum Edit {
+    Insert(usize, u8, usize),
+    SetText(usize, usize),
+    Remove(usize),
+    Indent(usize, u8),
+}
+
+fn edit() -> impl Strategy<Value = Edit> {
+    prop_oneof![
+        (0usize..8, 0u8..3, 0..PIECES.len()).prop_map(|(at, indent, p)| Edit::Insert(at, indent, p)),
+        (0usize..8, 0..PIECES.len()).prop_map(|(line, p)| Edit::SetText(line, p)),
+        (0usize..8).prop_map(Edit::Remove),
+        (0usize..8, 0u8..3).prop_map(|(line, indent)| Edit::Indent(line, indent)),
+    ]
+}
+
+proptest! {
+    /// Whatever the edits, nothing panics, every line has exactly one reading, and ids are
+    /// never repeated.
+    #[test]
+    fn any_edits_keep_lines_and_readings_one_to_one(edits in prop::collection::vec(edit(), 0..16)) {
+        let mut d = Document::default();
+        for edit in edits {
+            let id_at = |d: &Document, i: usize| d.entries().get(i).map(|e| e.id);
+            d = match edit {
+                Edit::Insert(at, indent, p) => insert_line(&d, at, indent, PIECES[p]).doc,
+                Edit::SetText(i, p) => match id_at(&d, i) { Some(id) => set_line_text(&d, id, PIECES[p]).doc, None => d },
+                Edit::Remove(i) => match id_at(&d, i) { Some(id) => remove_line(&d, id).doc, None => d },
+                Edit::Indent(i, indent) => match id_at(&d, i) { Some(id) => set_indent(&d, id, indent).doc, None => d },
+            };
+            for entry in d.entries() {
+                prop_assert!(d.reading_of(entry.id).is_some());
+            }
+            let mut ids: Vec<ObjectId> = d.entries().iter().map(|e| e.id).collect();
+            ids.sort();
+            ids.dedup();
+            prop_assert_eq!(ids.len(), d.entries().len());
+        }
+    }
+}
+
+#[test]
+fn pushing_many_lines_at_once_reads_them_like_one_by_one() {
+    use document::reading::Line;
+    let texts = ["a = 2", "z = x*y + a", "    contour 5"];
+    let (one_by_one, ids) = doc(&texts);
+    let lines: Vec<Line> = one_by_one.entries().iter().map(|e| e.line.clone()).collect();
+    let (at_once, new_ids) = Document::default().push_lines(lines);
+    assert_eq!(at_once, one_by_one);
+    assert_eq!(new_ids, ids);
+}

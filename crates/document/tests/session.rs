@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use document::actions::{add_plot, edit_plot, new_document};
-use document::{Document, Level, MAX_HISTORY, SceneObject, Session, load_script, to_script};
+use document::reading::Line;
+use document::{Document, Level, MAX_HISTORY, Session, load_script, rgb, to_script};
 
 fn texts(session: &Session) -> Vec<String> {
     session.doc().plots().map(|(_, p)| p.text().to_string()).collect()
@@ -90,12 +91,13 @@ fn history_is_capped() {
 
 #[test]
 fn ids_are_never_reused() {
-    let (doc, a) = Document::default().add(SceneObject::Lorenz(Default::default()));
-    let doc = doc.remove(a).unwrap();
-    let (_, b) = doc.add(SceneObject::Lorenz(Default::default()));
+    let line = || Line::new(0, "lorenz", rgb(0, 0, 0));
+    let (doc, a) = Document::default().push_line(line());
+    let doc = doc.remove_line(a).unwrap();
+    let (_, b) = doc.push_line(line());
     assert_ne!(a, b);
-    let (cleared, _) = Document::default().add(SceneObject::Lorenz(Default::default()));
-    let (_, c) = cleared.cleared().add(SceneObject::Lorenz(Default::default()));
+    let (cleared, _) = Document::default().push_line(line());
+    let (_, c) = cleared.cleared().push_line(line());
     assert_ne!(c, a);
 }
 

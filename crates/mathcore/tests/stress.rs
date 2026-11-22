@@ -224,6 +224,30 @@ fn long_chains_of_definitions_resolve() {
 }
 
 #[test]
+fn resolve_each_handles_the_longest_chains_and_cycles() {
+    let count = mathcore::MAX_DEFINITIONS;
+    let parse = |texts: Vec<String>| -> Vec<mathcore::Definition> {
+        texts.iter().map(|t| mathcore::parse_definition(t).unwrap()).collect()
+    };
+    // a chain whose first link is broken: every other link uses a broken one
+    let chain: Vec<String> = (0..count)
+        .map(|i| if i == 0 { "qa = 1/".into() } else { format!("{} = {} + 1", name(i), name(i - 1)) })
+        .collect();
+    let defs = parse(chain);
+    let problems = on_small_stack(10, move || mathcore::Definitions::resolve_each(&defs).1);
+    assert!(problems.iter().all(Option::is_some));
+    // one cycle through every definition: each is reported, with the whole cycle
+    let cycle: Vec<String> =
+        (0..count).map(|i| format!("{} = {} + 1", name(i), name((i + 1) % count))).collect();
+    let defs = parse(cycle);
+    let problems = on_small_stack(10, move || mathcore::Definitions::resolve_each(&defs).1);
+    for problem in &problems {
+        let Some(mathcore::Problem::Circular(path)) = problem else { panic!("{problem:?}") };
+        assert_eq!(path.len(), count + 1);
+    }
+}
+
+#[test]
 fn functions_that_double_at_every_level_are_refused() {
     // f1(x) = f0(x) + f0(x), ...: written out, f30 would have 2^30 nodes
     let mut texts = vec!["qa(x) = x + x".to_string()];

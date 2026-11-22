@@ -16,13 +16,14 @@ pub mod commands;
 mod document;
 mod format;
 mod plot;
+pub mod reading;
 pub mod script;
 mod session;
 mod view;
 
 pub use actions::{Level, Message, Outcome};
 pub use commands::FileCommand;
-pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, SceneObject, Slider};
+pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, Slider};
 pub use format::{format_g, shortest, tidy};
 pub use plot::{
     CONTOUR_SAMPLES, CURVE_SAMPLES, Color, GRADIENT_SAMPLES, LorenzAttractor, MAX_PLOT_COST, Plot, PlotKind,

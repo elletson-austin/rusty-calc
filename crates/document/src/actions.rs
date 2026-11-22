@@ -9,9 +9,11 @@ use mathcore::{
     parse_equation_with, parse_tangent_with, parse_with, simplify, split_tangent_text,
 };
 
-use crate::document::{Document, ObjectId, Rejected, SceneObject, Slider};
+use crate::commands::Command;
+use crate::document::{Document, ObjectId, Rejected, Slider};
 use crate::format::{format_g, tidy};
 use crate::plot::{Color, LorenzAttractor, Plot, PlotKind, Simulation, rgb};
+use crate::reading::{Item, Line, Shape, Style, lorenz_text, shape_of, text_of};
 use crate::view::ViewMode;
 
 /// The Python version's palette, rounded to 8 bits per channel so files store it exactly.
@@ -85,7 +87,8 @@ fn nothing<T>(doc: &Document, value: T) -> Outcome<T> {
 /// parametric curve typed as a list, `(cos(t), sin(t))`.
 /// `color: None` takes the next palette color.
 pub fn add_plot(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
-    add(doc, text, color, |color| Plot::from_text(text, doc.resolved(), color))
+    let line = format!("plot {}", text.trim());
+    add(doc, text, color, line, |color| Plot::from_text(text, doc.resolved(), color))
 }
 
 /// Plot the level curves of a 2-input equation, one every `interval` (`None` = automatic).
@@ -105,7 +108,8 @@ pub fn add_contour(
     if let Some((id, _)) = existing {
         return set_contour_interval(doc, id, interval);
     }
-    add(doc, text, color, |color| {
+    let line = Command::Contour { equation: text.trim().to_string(), interval, color: None }.to_string();
+    add(doc, text, color, line, |color| {
         Plot::new(parse_equation_with(text, doc.resolved())?, color, PlotKind::Contour { interval })
     })
 }
@@ -114,7 +118,60 @@ pub fn add_contour(
 /// The point may use defined constants, so a slider moves it. `color: None` takes the next
 /// palette color.
 pub fn add_tangent(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
-    add(doc, text, color, |color| Plot::tangent(parse_tangent_with(text, doc.resolved())?, color))
+    let line = format!("tangent {}", text.trim());
+    add(doc, text, color, line, |color| Plot::tangent(parse_tangent_with(text, doc.resolved())?, color))
+}
+
+/// The line that holds plot `id`'s formula, and how it reads: the plot's own line for a
+/// shorthand row (`plot z = x^2`) or an indented line with a formula of its own; the row
+/// above it for an indented `plot`, `contour 5`, `tangent at (1, 2)`, … Editing or dragging
+/// the formula changes that line, so every line that draws it follows.
+fn formula_line(doc: &Document, id: ObjectId) -> Option<(ObjectId, Shape)> {
+    match shape_of(doc.line(id)?) {
+        shape @ (Shape::Row { .. } | Shape::Indented { own: Some(_), .. }) => Some((id, shape)),
+        Shape::Indented { own: None, .. } => {
+            let row = doc.row_of(id)?;
+            Some((row, shape_of(doc.line(row)?)))
+        }
+        _ => None,
+    }
+}
+
+/// `shape` with its formula replaced by `formula`.
+fn with_formula(shape: Shape, formula: &str) -> Shape {
+    let formula = formula.trim().to_string();
+    match shape {
+        Shape::Function(_) => Shape::Function(formula),
+        Shape::Row { style, .. } => Shape::Row { formula, style },
+        Shape::Indented { style, .. } => Shape::Indented { style, own: Some(formula) },
+        other => other,
+    }
+}
+
+/// Plot `id`'s formula changed to `formula`, written in the line that holds it.
+fn set_formula(doc: &Document, id: ObjectId, formula: &str) -> Option<Document> {
+    let (owner, shape) = formula_line(doc, id)?;
+    doc.with_line_text(owner, &text_of(&with_formula(shape, formula))?)
+}
+
+/// Plot line `id` with how it draws changed by `change` (a contour's interval, a gradient's
+/// `normed`, a tangent's point), the rest of the line as it was.
+fn restyle(doc: &Document, id: ObjectId, change: impl FnOnce(&mut Style)) -> Option<Document> {
+    let mut shape = shape_of(doc.line(id)?);
+    match &mut shape {
+        Shape::Row { style, .. } | Shape::Indented { style, .. } => change(style),
+        _ => return None,
+    }
+    doc.with_line_text(id, &text_of(&shape)?)
+}
+
+/// `changed`, if plot line `id` still draws there; otherwise its error.
+fn still_drawn(changed: Document, id: ObjectId) -> Result<Document, String> {
+    match changed.reading_of(id).map(|r| &r.item) {
+        Some(Item::Plot(_)) => Ok(changed),
+        Some(Item::Error(message)) => Err(message.clone()),
+        _ => Err("That plot no longer exists.".to_string()),
+    }
 }
 
 /// Move a tangent plane's point to `point` (in its surface's input axes): what dragging its
@@ -126,8 +183,7 @@ pub fn move_tangent_point(doc: &Document, id: ObjectId, point: &[f64]) -> Outcom
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
     };
-    let (Some(tangent), Some((surface, coords))) = (plot.tangent_plane(), split_tangent_text(plot.text()))
-    else {
+    let (Some(tangent), Some((_, coords))) = (plot.tangent_plane(), split_tangent_text(plot.text())) else {
         return fail(doc, format!("{} isn't a tangent.", plot.label()));
     };
     let axes = &tangent.surface.inputs;
@@ -136,11 +192,18 @@ pub fn move_tangent_point(doc: &Document, id: ObjectId, point: &[f64]) -> Outcom
     }
     // a line's point is written `at 1`, a plane's `at (1, 2)`: keep the shape it was typed in
     let in_parentheses = plot.text().trim_end().ends_with(')');
-    let rewrite = |coords: &[String]| match (coords, in_parentheses) {
-        ([one], false) => format!("{surface} at {one}"),
-        _ => format!("{surface} at ({})", coords.join(", ")),
+    let apply = |doc: &Document, coords: &[String]| {
+        let at = match (coords, in_parentheses) {
+            ([one], false) => one.clone(),
+            _ => format!("({})", coords.join(", ")),
+        };
+        restyle(doc, id, |style| {
+            if let Style::Tangent { at: point } = style {
+                *point = at;
+            }
+        })
     };
-    let moved = move_coordinates(doc, &coords, point, axes, rewrite, id);
+    let moved = move_coordinates(doc, &coords, point, axes, apply, id);
     let shown: Vec<String> = point.iter().map(|c| tidy(*c)).collect();
     finish_move(doc, moved, format!("Moved the point of {} to ({})", plot.label(), shown.join(", ")))
 }
@@ -158,22 +221,22 @@ pub fn move_point(doc: &Document, id: ObjectId, position: [f64; 3]) -> Outcome {
     let parts: Vec<&str> = parts.iter().map(|p| p.trim()).collect();
     let n = parts.len(); // 2 or 3: it parsed as a point
     let axes = &Axis::ALL[..n];
-    let moved =
-        move_coordinates(doc, &parts, &position[..n], axes, |coords| format!("({})", coords.join(", ")), id);
+    let apply = |doc: &Document, coords: &[String]| set_formula(doc, id, &format!("({})", coords.join(", ")));
+    let moved = move_coordinates(doc, &parts, &position[..n], axes, apply, id);
     let shown: Vec<String> = position[..n].iter().map(|c| tidy(*c)).collect();
     finish_move(doc, moved, format!("Moved {} to ({})", plot.label(), shown.join(", ")))
 }
 
 /// Move the coordinates written as `texts` (one per axis in `axes`) to `values`, in plot
-/// `id`, whose text `rewrite` builds from the coordinates' texts. A coordinate written as a
-/// number is rewritten; one written as a constant with a value slides it; anything else
-/// can't be moved. The document after, or why not.
+/// `id`; `apply` writes the coordinates' new texts into the document. A coordinate written
+/// as a number is rewritten; one written as a constant with a value slides it; anything
+/// else can't be moved. The document after, or why not.
 fn move_coordinates(
     doc: &Document,
     texts: &[&str],
     values: &[f64],
     axes: &[Axis],
-    rewrite: impl Fn(&[String]) -> String,
+    apply: impl Fn(&Document, &[String]) -> Option<Document>,
     id: ObjectId,
 ) -> Result<Document, String> {
     let mut new_doc = doc.clone();
@@ -193,13 +256,8 @@ fn move_coordinates(
             ));
         }
     }
-    let text = rewrite(&new_texts);
-    if new_doc.plot(id).is_some_and(|p| p.text() != text) {
-        let edited = edit_plot(&new_doc, id, &text);
-        first_error(&edited).map_or(Ok(()), Err)?;
-        new_doc = edited.doc;
-    }
-    Ok(new_doc)
+    let moved = apply(&new_doc, &new_texts).ok_or("That plot no longer exists.")?;
+    still_drawn(moved, id)
 }
 
 fn first_error<T>(outcome: &Outcome<T>) -> Option<String> {
@@ -229,7 +287,8 @@ pub fn add_gradient(
     if let Some((id, _)) = existing {
         return set_gradient_normed(doc, id, normed);
     }
-    add(doc, text, color, |color| {
+    let line = format!("gradient {}{}", text.trim(), if normed { " normed" } else { "" });
+    add(doc, text, color, line, |color| {
         Plot::new(parse_equation_with(text, doc.resolved())?, color, PlotKind::Gradient { normed })
     })
 }
@@ -245,12 +304,18 @@ pub fn set_gradient_normed(doc: &Document, id: ObjectId, normed: bool) -> Outcom
     if normed == current {
         return nothing(doc, Some(id));
     }
-    match plot.with_kind(PlotKind::Gradient { normed }) {
-        Err(e) => fail(doc, e.to_string()),
-        Ok(new_plot) => {
-            let how = if normed { "all one length" } else { "scaled to |∇f|" };
-            replace_plot(doc, id, new_plot, format!("Gradient of {}: arrows {how}", plot.text()))
+    let changed = restyle(doc, id, |style| {
+        if let Style::Gradient { normed: n } = style {
+            *n = normed;
         }
+    });
+    match changed.map(|changed| still_drawn(changed, id)) {
+        Some(Ok(new_doc)) => {
+            let how = if normed { "all one length" } else { "scaled to |∇f|" };
+            done(new_doc, Some(id), format!("Gradient of {}: arrows {how}", plot.text()))
+        }
+        Some(Err(message)) => fail(doc, message),
+        None => fail(doc, "That plot no longer exists."),
     }
 }
 
@@ -268,20 +333,32 @@ pub fn set_contour_interval(
     if interval == current {
         return nothing(doc, Some(id));
     }
-    match plot.with_kind(PlotKind::Contour { interval }) {
-        Err(e) => fail(doc, e.to_string()),
-        Ok(new_plot) => {
-            let every = interval.map_or("auto".to_string(), |i| format_g(i, 6));
-            let message = format!("Contours of {}: every {every}", plot.text());
-            replace_plot(doc, id, new_plot, message)
+    // checked first, so the message is the one the plot itself gives ("must be positive")
+    if let Err(e) = plot.with_kind(PlotKind::Contour { interval }) {
+        return fail(doc, e.to_string());
+    }
+    let changed = restyle(doc, id, |style| {
+        if let Style::Contour { interval: i } = style {
+            *i = interval;
         }
+    });
+    match changed.map(|changed| still_drawn(changed, id)) {
+        Some(Ok(new_doc)) => {
+            let every = interval.map_or("auto".to_string(), |i| format_g(i, 6));
+            done(new_doc, Some(id), format!("Contours of {}: every {every}", plot.text()))
+        }
+        Some(Err(message)) => fail(doc, message),
+        None => fail(doc, "That plot no longer exists."),
     }
 }
 
+/// Add the plot `make` builds (with `text`, as typed, for messages) as the line `line`, at
+/// the end. Refused (the command bar's rule) if it doesn't work or is already plotted.
 fn add(
     doc: &Document,
     text: &str,
     color: Option<Color>,
+    line: String,
     make: impl FnOnce(Color) -> mathcore::Result<Plot>,
 ) -> Outcome<Option<ObjectId>> {
     let color = color.unwrap_or_else(|| next_color(doc));
@@ -295,28 +372,66 @@ fn add(
         return note(doc, format!("'{}' is already plotted as a {kind}.", same.text()));
     }
     let message = format!("Plotted {} ({kind})", plot.text());
-    let (new_doc, id) = doc.add(SceneObject::Plot(plot));
-    done(new_doc, Some(id), message)
+    let (new_doc, id) = doc.push_line(Line::new(0, line, color));
+    match still_drawn(new_doc, id) {
+        Ok(new_doc) => done(new_doc, Some(id), message),
+        Err(e) => fail(doc, format!("Can't plot '{}': {e}", text.trim())),
+    }
 }
 
-/// Change a plot's equation. The value is the plot's id, or `None` if the text is invalid.
+/// Change a plot's equation (`text`, as the plot list shows it: a tangent's includes its
+/// point, `z = x^2 at (1, 2)`). The value is the plot's id, or `None` if the text is invalid.
 ///
-/// A curve can become a surface and back (they're both "the graph"); a contour stays a contour.
+/// The formula is changed where it's written: the plot's own line, or the row above an
+/// indented line, so everything that draws that row follows. A curve can become a surface
+/// and back (they're both "the graph"); a contour stays a contour.
 pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<ObjectId>> {
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
     };
-    match plot.with_text(text, doc.resolved()) {
-        Err(e) => fail(doc, format!("Can't plot '{}': {e}", text.trim())),
-        Ok(new_plot) => {
-            if let Some(same) = already_plotted(doc, &new_plot, Some(id)) {
-                let kind = new_plot.kind().name();
-                return fail(doc, format!("'{}' is already plotted as a {kind}.", same.text()));
-            }
-            let message = format!("Changed {} → {}", plot.text(), new_plot.text());
-            replace_plot(doc, id, new_plot, message)
-        }
+    let refuse = |why: String| fail(doc, format!("Can't plot '{}': {why}", text.trim()));
+    let changed = if plot.kind() == PlotKind::Tangent {
+        let Some((formula, at)) = split_tangent_text(text) else {
+            // the message parsing gives for a tangent written wrong
+            let why = parse_tangent_with(text, doc.resolved()).err().map(|e| e.to_string());
+            return refuse(why.unwrap_or_default());
+        };
+        let at = match at[..] {
+            [one] if !text.trim_end().ends_with(')') => one.to_string(),
+            _ => format!("({})", at.join(", ")),
+        };
+        set_formula(doc, id, formula).and_then(|d| {
+            restyle(&d, id, |style| {
+                if let Style::Tangent { at: point } = style {
+                    *point = at;
+                }
+            })
+        })
+    } else {
+        set_formula(doc, id, text)
+    };
+    let Some(changed) = changed else {
+        return fail(doc, "That plot no longer exists.");
+    };
+    // the line that holds the formula reports its own error first
+    let owner_error = formula_line(doc, id).and_then(|(owner, _)| match &changed.reading_of(owner)?.item {
+        Item::Error(message) => Some(message.clone()),
+        _ => None,
+    });
+    if let Some(message) = owner_error {
+        return refuse(message);
     }
+    let new_doc = match still_drawn(changed, id) {
+        Ok(new_doc) => new_doc,
+        Err(message) => return refuse(message),
+    };
+    let new_plot = new_doc.plot(id).expect("still drawn");
+    if let Some(same) = already_plotted(doc, new_plot, Some(id)) {
+        let kind = new_plot.kind().name();
+        return fail(doc, format!("'{}' is already plotted as a {kind}.", same.text()));
+    }
+    let message = format!("Changed {} → {}", plot.text(), new_plot.text());
+    done(new_doc, Some(id), message)
 }
 
 /// The plot that already shows `plot` (the same kind, and the same meaning however it's
@@ -331,17 +446,17 @@ fn already_plotted<'a>(doc: &'a Document, plot: &Plot, except: Option<ObjectId>)
         .map(|(_, p)| p)
 }
 
-fn replace_plot(doc: &Document, id: ObjectId, plot: Plot, message: String) -> Outcome<Option<ObjectId>> {
-    match doc.replace(id, SceneObject::Plot(plot)) {
-        Some(new_doc) => done(new_doc, Some(id), message),
-        None => fail(doc, "That plot no longer exists."),
-    }
-}
-
+/// Remove plot `id`'s line. A row takes the lines indented under it, and the message says
+/// which.
 pub fn remove_plot(doc: &Document, id: ObjectId) -> Outcome {
-    match (doc.plot(id), doc.remove(id)) {
+    match (doc.plot(id), doc.remove_line(id)) {
         (Some(plot), Some(new_doc)) => {
-            let message = format!("Removed {} ({})", plot.text(), plot.kind().name());
+            let mut message = format!("Removed {} ({})", plot.text(), plot.kind().name());
+            let with: Vec<String> =
+                doc.block(id).iter().filter_map(|&b| doc.plot(b)).map(Plot::label).collect();
+            if !with.is_empty() {
+                message.push_str(&format!(", with {}", with.join(", ")));
+            }
             done(new_doc, (), message)
         }
         _ => fail(doc, "That plot no longer exists."),
@@ -416,6 +531,58 @@ fn next_color(doc: &Document) -> Color {
     PALETTE.into_iter().find(|c| !used.contains(c)).unwrap_or(PALETTE[used.len() % PALETTE.len()])
 }
 
+// ---- lines (the editor) -------------------------------------------------------------
+//
+// Typing in the editor is never refused (the E1 design): a line that stops working shows
+// its error in the gutter instead. These change the document and say nothing in the log.
+
+/// A change with no message.
+fn quietly<T>(doc: Document, value: T) -> Outcome<T> {
+    Outcome { doc, messages: vec![], value }
+}
+
+/// Set line `id`'s text, as typed.
+pub fn set_line_text(doc: &Document, id: ObjectId, text: &str) -> Outcome {
+    match doc.with_line_text(id, text) {
+        Some(new_doc) => quietly(new_doc, ()),
+        None => fail(doc, "That line no longer exists."),
+    }
+}
+
+/// Insert a line at `index` (past the end: at the end), indented `indent` levels (at most
+/// 1), with the next palette color. The value is its id.
+pub fn insert_line(doc: &Document, index: usize, indent: u8, text: &str) -> Outcome<ObjectId> {
+    let line = Line::new(indent.min(1), text, next_color(doc));
+    let (new_doc, id) = doc.insert_line(index, line);
+    quietly(new_doc, id)
+}
+
+/// Remove line `id`. A row takes the lines indented under it.
+pub fn remove_line(doc: &Document, id: ObjectId) -> Outcome {
+    match doc.remove_line(id) {
+        Some(new_doc) => quietly(new_doc, ()),
+        None => fail(doc, "That line no longer exists."),
+    }
+}
+
+/// Indent line `id` (Tab: 1) or outdent it (Shift+Tab: 0). A line is indented at most once.
+pub fn set_indent(doc: &Document, id: ObjectId, indent: u8) -> Outcome {
+    let Some(line) = doc.line(id) else {
+        return fail(doc, "That line no longer exists.");
+    };
+    let line = Line { indent: indent.min(1), ..line.clone() };
+    quietly(doc.with_line(id, line).expect("the line exists"), ())
+}
+
+/// Set line `id`'s color (the gutter dot, and its plot's).
+pub fn set_color(doc: &Document, id: ObjectId, color: Color) -> Outcome {
+    let Some(line) = doc.line(id) else {
+        return fail(doc, "That line no longer exists.");
+    };
+    let line = Line { color, ..line.clone() };
+    quietly(doc.with_line(id, line).expect("the line exists"), ())
+}
+
 // ---- definitions --------------------------------------------------------------------
 
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
@@ -473,7 +640,8 @@ pub fn define_parsed(doc: &Document, definition: Definition) -> Outcome<Option<O
     if let Some((id, _)) = doc.definition_named(definition.name()) {
         return change_definition(doc, id, definition);
     }
-    match doc.add_definition(definition.clone()) {
+    let line = Line::new(0, definition.to_string(), next_color(doc));
+    match doc.add_definition(definition.clone(), line) {
         Ok((new_doc, id)) => done(new_doc, Some(id), format!("Defined {definition}")),
         Err(rejected) => fail(doc, refusal(&format!("define {}", definition.name()), rejected)),
     }
@@ -651,7 +819,7 @@ pub fn add_simulation(doc: &Document, sim: Simulation) -> Outcome {
             note(doc, format!("The {} is already running.", sim.label()))
         }
         Simulation::Lorenz => {
-            let (new_doc, _) = doc.add(SceneObject::Lorenz(LorenzAttractor::default()));
+            let (new_doc, _) = doc.push_line(Line::new(0, "lorenz", next_color(doc)));
             done(new_doc, (), format!("Added the {}.", sim.label()))
         }
     }
@@ -661,7 +829,7 @@ pub fn remove_simulation(doc: &Document, sim: Simulation) -> Outcome {
     let found = match sim {
         Simulation::Lorenz => doc.lorenz().map(|(id, _)| id),
     };
-    match found.and_then(|id| doc.remove(id)) {
+    match found.and_then(|id| doc.remove_line(id)) {
         Some(new_doc) => done(new_doc, (), format!("Removed the {}.", sim.label())),
         None => note(doc, format!("No {} in the scene.", sim.label())),
     }
@@ -693,7 +861,7 @@ pub fn update_simulation(doc: &Document, sim: Simulation, params: &[(&str, f64)]
             }
         }
     }
-    match doc.replace(id, SceneObject::Lorenz(updated)) {
+    match doc.with_line_text(id, &lorenz_text(&updated)) {
         Some(new_doc) => done(new_doc, (), format!("Updated the {}.", sim.label())),
         None => note(doc, format!("No {} in the scene.", sim.label())),
     }

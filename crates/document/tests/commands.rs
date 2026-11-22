@@ -1,6 +1,6 @@
 //! Typed commands, through a Session (ported from test_app.py).
 
-use document::{Level, Plane, PlotKind, SceneObject, Session, ViewMode};
+use document::{Level, Plane, PlotKind, Session, ViewMode};
 use mathcore::Axis;
 
 fn run(lines: &[&str]) -> Session {
@@ -116,7 +116,7 @@ fn range_works_in_3d() {
 #[test]
 fn simulation_commands() {
     let mut session = run(&["add lorenz"]);
-    assert!(matches!(session.doc().entries()[0].object, SceneObject::Lorenz(_)));
+    assert!(session.doc().lorenz().is_some());
     session.run_command("remove lorenz");
     assert!(session.doc().entries().is_empty());
     session.run_command("add sandwich");

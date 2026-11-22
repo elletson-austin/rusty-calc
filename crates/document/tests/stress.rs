@@ -1,0 +1,94 @@
+//! Hostile documents (the editor's lines, E1): reading and editing must answer quickly and
+//! never crash. Each case runs on a 1 MB stack (the app's main thread without the margin
+//! its build script asks for) with a timeout.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "tests run cases on a small-stack thread with a timeout"
+)]
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use document::reading::{Item, Line, MAX_LINES, read};
+use document::{Document, actions};
+
+/// Run `work` on a 1 MB stack; fail if it takes more than `seconds`.
+fn on_small_stack<T: Send + 'static>(seconds: u64, work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || {
+            let _ = tx.send(work());
+        })
+        .expect("spawn a test thread");
+    rx.recv_timeout(Duration::from_secs(seconds)).expect("finished in time (no hang, no crash)")
+}
+
+const RED: [f32; 3] = [1.0, 0.0, 0.0];
+
+#[test]
+fn the_most_lines_in_one_block_read_and_remove_quickly() {
+    // one formula with every other line indented under it: finding each line's row is one
+    // pass, not a search back from every line
+    let mut lines = vec![Line::new(0, "z = x*y", RED)];
+    lines.extend((1..MAX_LINES).map(|i| Line::new(1, if i % 2 == 0 { "plot" } else { "contour 5" }, RED)));
+    let readings = on_small_stack(60, move || read(&lines));
+    assert_eq!(readings.lines().len(), MAX_LINES);
+    assert!(readings.lines().iter().skip(1).all(|r| matches!(r.item, Item::Plot(_))));
+}
+
+#[test]
+fn past_the_limit_is_an_error_not_a_hang() {
+    let lines: Vec<Line> =
+        (0..MAX_LINES + 5).map(|i| Line::new(0, format!("a{} = 1", "b".repeat(i % 3)), RED)).collect();
+    let readings = on_small_stack(60, move || read(&lines));
+    assert!(matches!(&readings.lines()[MAX_LINES].item, Item::Error(m) if m.contains("at most")));
+}
+
+#[test]
+fn hostile_line_text_never_panics() {
+    let texts = [
+        "    ",
+        "#",
+        "plot",
+        "contour",
+        "tangent",
+        "tangent at",
+        "tangent at (",
+        "gradient normed normed",
+        "lorenz lorenz lorenz",
+        "lorenz rho 1e400",
+        "lorenz steps -1",
+        "plot plot plot",
+        "z = = x",
+        "contour every",
+        "contour every every 5",
+        "f(x) = f(x)",
+        "(((((",
+        "))))",
+        "= =",
+        "plot (1, 2, 3, 4)",
+        "tangent z = x at (1, 2, 3)",
+        "a = ",
+        "every = 1",
+        "x = x",
+    ];
+    on_small_stack(30, move || {
+        for indent in 0..3 {
+            let lines: Vec<Line> = texts.iter().map(|t| Line::new(indent, *t, RED)).collect();
+            assert_eq!(read(&lines).lines().len(), texts.len());
+        }
+    });
+}
+
+#[test]
+fn removing_a_row_with_a_huge_block_is_quick() {
+    // built in one step: 2 000 single edits would each re-read every line
+    let mut lines = vec![Line::new(0, "z = x*y", RED)];
+    lines.extend((0..2_000).map(|_| Line::new(1, "contour", RED)));
+    let doc = on_small_stack(60, move || Document::default().push_lines(lines).0);
+    let row = doc.entries()[0].id;
+    let removed = on_small_stack(30, move || actions::remove_line(&doc, row).doc);
+    assert!(removed.entries().is_empty());
+}

@@ -1,37 +1,36 @@
 //! The document: everything the user has made, as one immutable value.
 //!
-//! Every method takes `&self` and returns a new `Document`, so an old document is never
-//! changed. That's what makes undo simple: keep the old ones.
+//! It holds the editor's *lines* (what the user wrote, each with its style and an id), and
+//! their *reading* (what they mean: definitions, plots, errors), which is recomputed by the
+//! pure `reading::read` whenever the lines change. Only `with_entries` sets either, so they
+//! always agree. Every method takes `&self` and returns a new `Document`, so an old document
+//! is never changed. That's what makes undo simple: keep the old ones.
+//!
+//! The object-level methods (`plots`, `lorenz`, `definitions`, …) are views of the reading,
+//! so code that draws or lists things doesn't need to know about lines.
 
 use std::collections::BTreeMap;
 
 use mathcore::{Definition, Definitions, MathError};
 
 use crate::plot::{LorenzAttractor, Plot};
+use crate::reading::{Item, Line, LineReading, Reading, block_of, read};
 use crate::view::ViewState;
 
-/// Names one object in a document. Ids are never reused, even after a remove.
+/// Names one line of a document. Ids are never reused, even after a remove.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ObjectId(u64);
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum SceneObject {
-    Plot(Plot),
-    Lorenz(LorenzAttractor),
-}
-
-/// An object and its id. The id lives beside the object, not inside it: a `Plot`
-/// describes math, and the id is the document's bookkeeping.
+/// A line and its id. The id lives beside the line, not inside it: a `Line` is what the
+/// user wrote, and the id is the document's bookkeeping. Edits, hiding and moves keep it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub id: ObjectId,
-    pub object: SceneObject,
-    /// Hidden objects stay in the document (and the plot list) but aren't drawn, read out,
-    /// or dragged. Like the id, it's bookkeeping, not math: editing a plot keeps it.
-    pub hidden: bool,
+    pub line: Line,
 }
 
-/// A definition and its id (ids are shared with objects, so they never collide).
+/// A definition line that works, its id, and its slider range (a view of the document,
+/// for listing definitions).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DefinitionEntry {
     pub id: ObjectId,
@@ -95,80 +94,159 @@ impl Slider {
     }
 }
 
-/// Why a change to the definitions was refused (nothing changed).
+/// Why a change from the command bar was refused (nothing changed). Typing in the editor is
+/// never refused: a line that stops working just shows its error.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Rejected {
     /// The definitions themselves don't work out (a cycle, a bad body, ...).
     Definitions(MathError),
-    /// These plots would stop working: each one's label, and why.
-    Plots(Vec<(String, MathError)>),
+    /// These lines would stop working: each one's label, and why.
+    Plots(Vec<(String, String)>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
-    /// In display order.
+    /// The editor's lines, in order.
     entries: Vec<Entry>,
-    /// In the order they were typed.
-    definitions: Vec<DefinitionEntry>,
-    /// `definitions`, worked out. Always in step with them: only `with_definitions` sets either.
-    resolved: Definitions,
+    /// What `entries` mean. Always in step with them: only `with_entries` sets either.
+    reading: Reading,
     view: ViewState,
     next_id: u64,
 }
 
 impl Default for Document {
     fn default() -> Self {
-        Document {
-            entries: Vec::new(),
-            definitions: Vec::new(),
-            resolved: Definitions::default(),
-            view: ViewState::default(),
-            next_id: 1,
-        }
+        Document { entries: Vec::new(), reading: Reading::default(), view: ViewState::default(), next_id: 1 }
     }
 }
 
 impl Document {
+    // ---- lines --------------------------------------------------------------------------
+
+    /// Every line with its id, in order.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
+
+    pub fn line(&self, id: ObjectId) -> Option<&Line> {
+        self.entries.iter().find(|e| e.id == id).map(|e| &e.line)
+    }
+
+    /// What line `id` means.
+    pub fn reading_of(&self, id: ObjectId) -> Option<&LineReading> {
+        let index = self.index_of(id)?;
+        Some(&self.reading.lines()[index])
+    }
+
+    fn index_of(&self, id: ObjectId) -> Option<usize> {
+        self.entries.iter().position(|e| e.id == id)
+    }
+
+    /// A new document with `line` added at the end, and its id.
+    pub fn push_line(&self, line: Line) -> (Document, ObjectId) {
+        let id = ObjectId(self.next_id);
+        let mut entries = self.entries.clone();
+        entries.push(Entry { id, line });
+        (Document { next_id: self.next_id + 1, ..self.with_entries(entries) }, id)
+    }
+
+    /// A new document with `lines` added at the end, read once (not once per line, as
+    /// pushing them one by one would be), and their ids.
+    pub fn push_lines(&self, lines: Vec<Line>) -> (Document, Vec<ObjectId>) {
+        let ids: Vec<ObjectId> = (0..lines.len() as u64).map(|i| ObjectId(self.next_id + i)).collect();
+        let mut entries = self.entries.clone();
+        entries.extend(ids.iter().zip(lines).map(|(&id, line)| Entry { id, line }));
+        let next_id = self.next_id + ids.len() as u64;
+        (Document { next_id, ..self.with_entries(entries) }, ids)
+    }
+
+    /// A new document with `line` inserted at `index` (clamped to the end), and its id.
+    pub fn insert_line(&self, index: usize, line: Line) -> (Document, ObjectId) {
+        let id = ObjectId(self.next_id);
+        let mut entries = self.entries.clone();
+        entries.insert(index.min(entries.len()), Entry { id, line });
+        (Document { next_id: self.next_id + 1, ..self.with_entries(entries) }, id)
+    }
+
+    /// A new document with line `id` replaced (its id and position kept). `None` if there's
+    /// no such line.
+    pub fn with_line(&self, id: ObjectId, line: Line) -> Option<Document> {
+        let index = self.index_of(id)?;
+        let mut entries = self.entries.clone();
+        entries[index].line = line;
+        Some(self.with_entries(entries))
+    }
+
+    /// A new document with line `id`'s text set, its style kept.
+    pub fn with_line_text(&self, id: ObjectId, text: &str) -> Option<Document> {
+        let line = Line { text: text.to_string(), ..self.line(id)?.clone() };
+        self.with_line(id, line)
+    }
+
+    /// A new document without line `id`, and without the lines indented under it (a row
+    /// takes its block with it). `None` if there's no such line.
+    pub fn remove_line(&self, id: ObjectId) -> Option<Document> {
+        let index = self.index_of(id)?;
+        let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
+        let block = if lines[index].indent == 0 { block_of(&lines, index) } else { Vec::new() };
+        let entries = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != index && !block.contains(i))
+            .map(|(_, e)| e.clone())
+            .collect();
+        Some(self.with_entries(entries))
+    }
+
+    /// The lines indented under row `id` (its block), in order.
+    pub fn block(&self, id: ObjectId) -> Vec<ObjectId> {
+        let Some(index) = self.index_of(id) else { return Vec::new() };
+        let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
+        block_of(&lines, index).into_iter().map(|i| self.entries[i].id).collect()
+    }
+
+    /// The row an indented line `id` belongs to.
+    pub fn row_of(&self, id: ObjectId) -> Option<ObjectId> {
+        let index = self.index_of(id)?;
+        let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
+        crate::reading::row_of(&lines, index).map(|i| self.entries[i].id)
+    }
+
+    /// This document's view and id counter, with `entries` and their reading.
+    fn with_entries(&self, entries: Vec<Entry>) -> Document {
+        let lines: Vec<Line> = entries.iter().map(|e| e.line.clone()).collect();
+        Document { reading: read(&lines), entries, view: self.view.clone(), next_id: self.next_id }
+    }
+
+    // ---- what the lines mean ------------------------------------------------------------
 
     pub fn view(&self) -> &ViewState {
         &self.view
     }
 
-    pub fn get(&self, id: ObjectId) -> Option<&SceneObject> {
-        self.entries.iter().find(|e| e.id == id).map(|e| &e.object)
+    pub fn with_view(&self, view: ViewState) -> Document {
+        Document { view, ..self.clone() }
+    }
+
+    /// Each line with its id and what it means, in order.
+    fn items(&self) -> impl Iterator<Item = (&Entry, &Item)> {
+        self.entries.iter().zip(self.reading.lines()).map(|(e, r)| (e, &r.item))
     }
 
     pub fn plot(&self, id: ObjectId) -> Option<&Plot> {
-        match self.get(id)? {
-            SceneObject::Plot(plot) => Some(plot),
-            SceneObject::Lorenz(_) => None,
+        match &self.reading_of(id)?.item {
+            Item::Plot(plot) => Some(plot),
+            _ => None,
         }
     }
 
-    /// Every plot with its id, in display order.
+    /// Every plot (a line that draws) with its line's id, in order.
     pub fn plots(&self) -> impl Iterator<Item = (ObjectId, &Plot)> {
-        self.entries.iter().filter_map(|e| match &e.object {
-            SceneObject::Plot(plot) => Some((e.id, plot)),
-            SceneObject::Lorenz(_) => None,
+        self.items().filter_map(|(e, item)| match item {
+            Item::Plot(plot) => Some((e.id, plot)),
+            _ => None,
         })
-    }
-
-    pub fn lorenz(&self) -> Option<(ObjectId, &LorenzAttractor)> {
-        self.entries.iter().find_map(|e| match &e.object {
-            SceneObject::Lorenz(sim) => Some((e.id, sim)),
-            SceneObject::Plot(_) => None,
-        })
-    }
-
-    /// A new document with `object` added at the end, and the new object's id.
-    pub fn add(&self, object: SceneObject) -> (Document, ObjectId) {
-        let id = ObjectId(self.next_id);
-        let mut entries = self.entries.clone();
-        entries.push(Entry { id, object, hidden: false });
-        (Document { next_id: self.next_id + 1, ..self.with_entries(entries) }, id)
     }
 
     /// Every plot that's drawn (not hidden), in order.
@@ -177,164 +255,164 @@ impl Document {
     }
 
     pub fn is_hidden(&self, id: ObjectId) -> bool {
-        self.entries.iter().any(|e| e.id == id && e.hidden)
+        self.line(id).is_some_and(|line| line.hidden)
     }
 
-    /// A new document with object `id` hidden or shown. `None` if there's no such object.
+    /// A new document with line `id` hidden or shown. `None` if there's no such line.
     pub fn with_hidden(&self, id: ObjectId, hidden: bool) -> Option<Document> {
-        let index = self.entries.iter().position(|e| e.id == id)?;
-        let mut entries = self.entries.clone();
-        entries[index].hidden = hidden;
-        Some(self.with_entries(entries))
+        let line = Line { hidden, ..self.line(id)?.clone() };
+        self.with_line(id, line)
     }
 
-    /// A new document with the object `id` replaced, keeping its id and position.
-    /// `None` if there's no such object.
-    pub fn replace(&self, id: ObjectId, object: SceneObject) -> Option<Document> {
-        let index = self.entries.iter().position(|e| e.id == id)?;
-        let mut entries = self.entries.clone();
-        entries[index] = Entry { id, object, hidden: entries[index].hidden }; // an edit keeps it hidden or shown
-        Some(self.with_entries(entries))
+    pub fn lorenz(&self) -> Option<(ObjectId, &LorenzAttractor)> {
+        self.items().find_map(|(e, item)| match item {
+            Item::Simulation(sim) => Some((e.id, sim)),
+            _ => None,
+        })
     }
 
-    /// A new document without the object `id`. `None` if there's no such object.
-    pub fn remove(&self, id: ObjectId) -> Option<Document> {
-        let index = self.entries.iter().position(|e| e.id == id)?;
-        let mut entries = self.entries.clone();
-        entries.remove(index);
-        Some(self.with_entries(entries))
-    }
-
-    /// The same view, with no objects and no definitions. Ids still aren't reused afterwards.
+    /// No lines, the same view. Ids still aren't reused afterwards.
     pub fn cleared(&self) -> Document {
-        Document {
-            definitions: Vec::new(),
-            resolved: Definitions::default(),
-            ..self.with_entries(Vec::new())
-        }
+        self.with_entries(Vec::new())
     }
 
-    /// No objects or definitions and the default view, like a new document, but with this
-    /// document's id counter: ids stay unique across `new` and `open` in one session.
+    /// No lines and the default view, like a new document, but with this document's id
+    /// counter: ids stay unique across `new` and `open` in one session.
     pub fn blank(&self) -> Document {
         Document { next_id: self.next_id, ..Document::default() }
     }
 
-    /// The same objects in the same order, the same definitions and sliders (in any order) and the same
-    /// view, whatever their ids: what a file records.
+    /// The same plots and simulations in the same order (and hidden alike), the same
+    /// definitions and sliders (in any order) and the same view, whatever their ids: what a
+    /// file records.
     pub fn same_content(&self, other: &Document) -> bool {
         let by_name = |doc: &Document| -> BTreeMap<String, (Definition, Option<Slider>)> {
-            let entries = doc.definitions.iter();
-            entries
-                .map(|e| (e.definition.name().to_string(), (e.definition.clone(), e.slider_range)))
+            let entries = doc.definitions().into_iter();
+            entries.map(|e| (e.definition.name().to_string(), (e.definition, e.slider_range))).collect()
+        };
+        let shown = |doc: &Document| -> Vec<(Item, bool)> {
+            doc.items()
+                .filter(|(_, item)| matches!(item, Item::Plot(_) | Item::Simulation(_)))
+                .map(|(e, item)| (item.clone(), e.line.hidden))
                 .collect()
         };
-        self.view == other.view
-            && self.entries.iter().map(|e| &e.object).eq(other.entries.iter().map(|e| &e.object))
-            && by_name(self) == by_name(other)
+        self.view == other.view && shown(self) == shown(other) && by_name(self) == by_name(other)
     }
 
-    pub fn with_view(&self, view: ViewState) -> Document {
-        Document { view, ..self.clone() }
+    // ---- definitions --------------------------------------------------------------------
+
+    /// Every definition line that works, in order.
+    pub fn definitions(&self) -> Vec<DefinitionEntry> {
+        self.items()
+            .filter_map(|(e, item)| match item {
+                Item::Definition(definition) => Some(DefinitionEntry {
+                    id: e.id,
+                    definition: definition.clone(),
+                    slider_range: e.line.slider,
+                }),
+                _ => None,
+            })
+            .collect()
     }
 
-    /// This document's definitions, view and id counter, with `entries`.
-    fn with_entries(&self, entries: Vec<Entry>) -> Document {
-        Document {
-            entries,
-            definitions: self.definitions.clone(),
-            resolved: self.resolved.clone(),
-            view: self.view.clone(),
-            next_id: self.next_id,
-        }
-    }
-
-    // ---- definitions ------------------------------------------------------------------
-
-    /// In the order they were typed.
-    pub fn definitions(&self) -> &[DefinitionEntry] {
-        &self.definitions
-    }
-
-    /// The definitions, worked out: what equations are read against.
+    /// The definitions, worked out: what formulas are read against.
     pub fn resolved(&self) -> &Definitions {
-        &self.resolved
+        self.reading.resolved()
     }
 
     pub fn definition(&self, id: ObjectId) -> Option<&Definition> {
-        self.definitions.iter().find(|e| e.id == id).map(|e| &e.definition)
+        match &self.reading_of(id)?.item {
+            Item::Definition(definition) => Some(definition),
+            _ => None,
+        }
     }
 
     pub fn definition_named(&self, name: &str) -> Option<(ObjectId, &Definition)> {
-        self.definitions.iter().find(|e| e.definition.name() == name).map(|e| (e.id, &e.definition))
+        self.items().find_map(|(e, item)| match item {
+            Item::Definition(definition) if definition.name() == name => Some((e.id, definition)),
+            _ => None,
+        })
     }
 
-    /// A new document with `definition` added at the end, and its id.
-    pub fn add_definition(&self, definition: Definition) -> Result<(Document, ObjectId), Rejected> {
-        let id = ObjectId(self.next_id);
-        let mut definitions = self.definitions.clone();
-        definitions.push(DefinitionEntry { id, definition, slider_range: None });
-        let doc = self.with_definitions(definitions)?;
-        Ok((Document { next_id: self.next_id + 1, ..doc }, id))
+    /// A new document with `definition` added as a line at the end, and its id. Refused (the
+    /// command bar's rule) if the definitions wouldn't work out.
+    pub fn add_definition(
+        &self,
+        definition: Definition,
+        line: Line,
+    ) -> Result<(Document, ObjectId), Rejected> {
+        let mut list = self.working_definitions();
+        list.push(definition);
+        Definitions::new(&list).map_err(Rejected::Definitions)?;
+        let (doc, id) = self.push_line(line);
+        self.unless_broken(doc).map(|doc| (doc, id))
     }
 
-    /// A new document with the definition `id` replaced, keeping its id and position.
-    /// `Ok(None)` if there's no such definition.
+    /// A new document with definition line `id` changed to `definition` (its id, position
+    /// and style kept; a slider's range stays while it's still a plain number). `Ok(None)` if
+    /// there's no such definition. Refused if the definitions wouldn't work out, or if a
+    /// line that works would stop working.
     pub fn replace_definition(
         &self,
         id: ObjectId,
         definition: Definition,
     ) -> Result<Option<Document>, Rejected> {
-        let Some(index) = self.definitions.iter().position(|e| e.id == id) else { return Ok(None) };
-        let mut definitions = self.definitions.clone();
-        // a slider's range stays while the definition is still a plain number
-        let slider_range = definition.number().and(definitions[index].slider_range);
-        definitions[index] = DefinitionEntry { id, definition, slider_range };
-        self.with_definitions(definitions).map(Some)
+        let (Some(old), Some(line)) = (self.definition(id), self.line(id)) else { return Ok(None) };
+        let list: Vec<Definition> = self
+            .working_definitions()
+            .into_iter()
+            .map(|d| if d.name() == old.name() { definition.clone() } else { d })
+            .collect();
+        Definitions::new(&list).map_err(Rejected::Definitions)?;
+        let slider = definition.number().and(line.slider);
+        let new_line = Line { text: definition.to_string(), slider, ..line.clone() };
+        let doc = self.with_line(id, new_line).expect("the line exists");
+        self.unless_broken(doc).map(Some)
     }
 
     /// A new document with the slider range of definition `id` set. `None` if there's no such
     /// definition, or it has no slider (it isn't a plain number).
     pub fn with_slider_range(&self, id: ObjectId, range: Slider) -> Option<Document> {
-        let index = self.definitions.iter().position(|e| e.id == id)?;
-        self.definitions[index].definition.number()?;
-        let mut definitions = self.definitions.clone();
-        definitions[index].slider_range = Some(range);
-        Some(Document { definitions, ..self.clone() })
+        self.definition(id)?.number()?;
+        let line = Line { slider: Some(range), ..self.line(id)?.clone() };
+        self.with_line(id, line)
     }
 
-    /// A new document without the definition `id`. `Ok(None)` if there's no such definition.
+    /// A new document without definition line `id`. `Ok(None)` if there's no such
+    /// definition. Refused if the other definitions wouldn't work out, or a line that works
+    /// would stop working.
     pub fn remove_definition(&self, id: ObjectId) -> Result<Option<Document>, Rejected> {
-        let Some(index) = self.definitions.iter().position(|e| e.id == id) else { return Ok(None) };
-        let mut definitions = self.definitions.clone();
-        definitions.remove(index);
-        self.with_definitions(definitions).map(Some)
+        let Some(old) = self.definition(id) else { return Ok(None) };
+        let list: Vec<Definition> =
+            self.working_definitions().into_iter().filter(|d| d.name() != old.name()).collect();
+        Definitions::new(&list).map_err(Rejected::Definitions)?;
+        let doc = self.remove_line(id).expect("the line exists");
+        self.unless_broken(doc).map(Some)
     }
 
-    /// This document with `definitions`, and every plot read again from its typed text
-    /// against them, so changing `a` changes every plot that uses it. Refused if the
-    /// definitions don't work out, or if any plot would stop working.
-    fn with_definitions(&self, definitions: Vec<DefinitionEntry>) -> Result<Document, Rejected> {
-        let list: Vec<Definition> = definitions.iter().map(|e| e.definition.clone()).collect();
-        let resolved = Definitions::new(&list).map_err(Rejected::Definitions)?;
-        let mut entries = Vec::with_capacity(self.entries.len());
-        let mut broken = Vec::new();
-        for entry in &self.entries {
-            let object = match &entry.object {
-                SceneObject::Plot(plot) => match plot.with_text(plot.text(), &resolved) {
-                    Ok(plot) => SceneObject::Plot(plot),
-                    Err(e) => {
-                        broken.push((plot.label(), e));
-                        continue;
-                    }
-                },
-                SceneObject::Lorenz(lorenz) => SceneObject::Lorenz(*lorenz),
-            };
-            entries.push(Entry { id: entry.id, object, hidden: entry.hidden });
-        }
-        if !broken.is_empty() {
-            return Err(Rejected::Plots(broken));
-        }
-        Ok(Document { entries, definitions, resolved, view: self.view.clone(), next_id: self.next_id })
+    /// The definitions that work now (the command bar checks a change against these, so a
+    /// broken line someone is still typing doesn't block it).
+    fn working_definitions(&self) -> Vec<Definition> {
+        self.definitions().into_iter().map(|e| e.definition).collect()
+    }
+
+    /// `changed`, unless a line that works here (a plot, a formula row or a definition)
+    /// doesn't there: then the lines that would break, each with its error.
+    fn unless_broken(&self, changed: Document) -> Result<Document, Rejected> {
+        let broken: Vec<(String, String)> = self
+            .items()
+            .filter_map(|(e, before)| {
+                let label = match before {
+                    Item::Plot(plot) => plot.label(),
+                    Item::Function(text) => text.clone(),
+                    _ => return None,
+                };
+                match &changed.reading_of(e.id)?.item {
+                    Item::Error(message) => Some((label, message.clone())),
+                    _ => None,
+                }
+            })
+            .collect();
+        if broken.is_empty() { Ok(changed) } else { Err(Rejected::Plots(broken)) }
     }
 }

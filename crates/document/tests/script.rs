@@ -3,8 +3,8 @@
 use document::commands::{self, FileCommand, file_command};
 use document::script::{MAX_ERRORS, MAX_LINES};
 use document::{
-    Document, Level, LorenzAttractor, Outcome, Plane, PlotKind, SceneObject, ViewMode, color_from_hex,
-    color_to_hex, load_script, rgb, to_script,
+    Document, Level, LorenzAttractor, Outcome, Plane, Plot, PlotKind, ViewMode, color_from_hex, color_to_hex,
+    load_script, rgb, to_script,
 };
 use mathcore::Axis;
 use proptest::prelude::*;
@@ -55,10 +55,9 @@ fn the_example_file_loads() {
     let out = load(EXAMPLE);
     assert_eq!(errors(&out), Vec::<&str>::new());
     let doc = out.doc;
-    let objects: Vec<&SceneObject> = doc.entries().iter().map(|e| &e.object).collect();
-    let [SceneObject::Plot(surface), SceneObject::Plot(contour), SceneObject::Lorenz(lorenz)] = objects[..]
-    else {
-        panic!("expected a surface, a contour and the Lorenz attractor: {objects:#?}");
+    let plots: Vec<&Plot> = doc.plots().map(|(_, p)| p).collect();
+    let ([surface, contour], Some((_, lorenz))) = (&plots[..], doc.lorenz()) else {
+        panic!("expected a surface, a contour and the Lorenz attractor: {:#?}", doc.entries());
     };
     assert_eq!((surface.text(), surface.kind()), ("z = sin(x)*cos(y)", PlotKind::Surface));
     assert_eq!(surface.color(), rgb(0x5c, 0x9e, 0xfa));

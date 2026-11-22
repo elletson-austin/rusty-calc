@@ -173,13 +173,50 @@ enum Resolved {
     Function { params: Vec<String>, body: Expr },
 }
 
+/// What's wrong with one definition, from `Definitions::resolve_each`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Problem {
+    /// The name was already defined, by the definition at index `first`.
+    Duplicate { name: String, first: usize },
+    /// This parameter is also a defined name (no shadowing).
+    ParameterIsDefined(String),
+    /// Part of a cycle, written from this definition round to it again: `a → b → a`.
+    Circular(Vec<String>),
+    /// Uses the definitions at these indices, which have problems of their own.
+    UsesBroken(Vec<usize>),
+    /// The body doesn't work out.
+    Invalid(MathError),
+    /// Past `MAX_DEFINITIONS`.
+    TooMany,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Problem::Duplicate { name, .. } => write!(f, "{name} is already defined"),
+            Problem::ParameterIsDefined(param) => {
+                write!(f, "{param} can't be both a definition and a parameter")
+            }
+            Problem::Circular(path) => write!(f, "Circular definition: {}", path.join(" → ")),
+            Problem::UsesBroken(_) => write!(f, "uses a definition that has an error"),
+            Problem::Invalid(e) => write!(f, "{e}"),
+            Problem::TooMany => write!(f, "At most {MAX_DEFINITIONS} definitions"),
+        }
+    }
+}
+
 /// A set of definitions, resolved and ready to inline. Empty by default.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Definitions {
     resolved: BTreeMap<String, Resolved>,
+    /// Constant names, resolved or broken (so a broken one still reads as a name).
     constants: BTreeSet<String>,
+    /// Function names, resolved or broken.
     functions: BTreeSet<String>,
-    /// Every name, each after the names it uses.
+    /// Names whose definition has a problem (only from `resolve_each`): reading one is an
+    /// error saying so, rather than "unknown variable".
+    broken: BTreeSet<String>,
+    /// Every resolved name, each after the names it uses.
     order: Vec<String>,
 }
 
@@ -222,6 +259,129 @@ impl Definitions {
         }
         resolved.order = order;
         Ok(resolved)
+    }
+
+    /// Resolves every definition that works out, in any order, and says what's wrong with
+    /// each one that doesn't (one entry per definition, by index): a bad body, a name
+    /// already defined earlier in the list, a parameter that's a defined name, a cycle
+    /// (every definition in it), past `MAX_DEFINITIONS`, or using one of those. Unlike `new`,
+    /// a problem never stops the rest: what an editor full of lines needs.
+    ///
+    /// A broken name is still read as a name: `2k` with a broken `k` is the error "uses k,
+    /// which has an error", not an unknown variable (see `broken_names_in`).
+    pub fn resolve_each(defs: &[Definition]) -> (Definitions, Vec<Option<Problem>>) {
+        let mut problems: Vec<Option<Problem>> = vec![None; defs.len()];
+        for problem in problems.iter_mut().skip(MAX_DEFINITIONS) {
+            *problem = Some(Problem::TooMany);
+        }
+        let considered = &defs[..defs.len().min(MAX_DEFINITIONS)];
+
+        // the first definition of each name is the one that counts
+        let mut first: BTreeMap<&str, usize> = BTreeMap::new();
+        for (i, def) in considered.iter().enumerate() {
+            match first.get(def.name.as_str()) {
+                Some(&earlier) => {
+                    problems[i] = Some(Problem::Duplicate { name: def.name.clone(), first: earlier });
+                }
+                None => {
+                    first.insert(&def.name, i);
+                }
+            }
+        }
+        let kept: Vec<Definition> = first.values().map(|&i| considered[i].clone()).collect();
+        for &i in first.values() {
+            if let Some(param) = considered[i].params.iter().find(|p| first.contains_key(p.as_str())) {
+                problems[i] = Some(Problem::ParameterIsDefined(param.clone()));
+            }
+        }
+
+        // what each one uses, by index
+        let uses: BTreeMap<usize, BTreeSet<usize>> = first
+            .values()
+            .map(|&i| {
+                let names = considered[i].references(&kept);
+                (i, names.iter().filter_map(|n| first.get(n.as_str()).copied()).collect())
+            })
+            .collect();
+
+        // cycles, through definitions that have no problem so far (found first, then marked,
+        // so marking one doesn't hide the cycle from the others in it)
+        let cycles: Vec<(usize, Vec<String>)> = first
+            .values()
+            .filter(|&&i| problems[i].is_none())
+            .filter_map(|&i| {
+                let path = cycle_through(i, &uses, &problems)?;
+                Some((i, path.iter().map(|&j| considered[j].name.clone()).collect()))
+            })
+            .collect();
+        for (i, path) in cycles {
+            problems[i] = Some(Problem::Circular(path));
+        }
+
+        // the rest, each after what it uses (there are no cycles left among them)
+        let good: BTreeMap<&str, BTreeSet<String>> = first
+            .iter()
+            .filter(|&(_, &i)| problems[i].is_none())
+            .map(|(&name, &i)| (name, considered[i].references(&kept)))
+            .collect();
+        let order = dependency_order(&good).expect("the cycles were taken out");
+        let mut resolved = Definitions::default();
+        for name in &order {
+            let i = first[name.as_str()];
+            let broken: Vec<usize> = uses[&i].iter().copied().filter(|&j| problems[j].is_some()).collect();
+            if !broken.is_empty() {
+                problems[i] = Some(Problem::UsesBroken(broken));
+                continue;
+            }
+            match resolved.resolve(&considered[i]) {
+                Ok(value) => {
+                    match value {
+                        Resolved::Constant(_) => resolved.constants.insert(name.clone()),
+                        Resolved::Function { .. } => resolved.functions.insert(name.clone()),
+                    };
+                    resolved.resolved.insert(name.clone(), value);
+                    resolved.order.push(name.clone());
+                }
+                Err(e) => problems[i] = Some(Problem::Invalid(e)),
+            }
+        }
+
+        // broken names still read as names
+        for (&name, &i) in &first {
+            if problems[i].is_some() {
+                let names = if considered[i].is_function() {
+                    &mut resolved.functions
+                } else {
+                    &mut resolved.constants
+                };
+                names.insert(name.to_string());
+                resolved.broken.insert(name.to_string());
+            }
+        }
+        (resolved, problems)
+    }
+
+    /// The broken names (see `resolve_each`) that `text` uses, in name order: an expression
+    /// or an equation (each side of an `=` is read on its own). Parts that don't read are
+    /// skipped, so a typo elsewhere doesn't hide a broken name.
+    pub fn broken_names_in(&self, text: &str) -> Vec<String> {
+        let mut names = BTreeSet::new();
+        for part in text.split('=') {
+            let Ok(tokens) = tokenize_with(part, &self.constants, &self.functions) else { continue };
+            for token in tokens {
+                if let Tok::Variable(name) | Tok::UserFunction(name) = token.tok
+                    && self.broken.contains(&name)
+                {
+                    names.insert(name);
+                }
+            }
+        }
+        names.into_iter().collect()
+    }
+
+    /// Is `name` defined, but broken (see `resolve_each`)?
+    pub fn is_broken(&self, name: &str) -> bool {
+        self.broken.contains(name)
     }
 
     /// `def` worked out against the definitions resolved so far.
@@ -319,6 +479,40 @@ fn occurrences(expr: &Expr, name: &str) -> usize {
             occurrences(f, name) + occurrences(lo, name) + occurrences(hi, name)
         }
     }
+}
+
+/// A way from definition `start` round to itself, through definitions with no problem
+/// (`[start, …, start]`), if there is one. Breadth first, so it's a shortest one, and by
+/// index, so it's always the same one. At most `MAX_DEFINITIONS` nodes are visited.
+fn cycle_through(
+    start: usize,
+    uses: &BTreeMap<usize, BTreeSet<usize>>,
+    problems: &[Option<Problem>],
+) -> Option<Vec<usize>> {
+    let mut came_from: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut queue = std::collections::VecDeque::from([start]);
+    while let Some(at) = queue.pop_front() {
+        for &next in uses.get(&at).into_iter().flatten() {
+            if problems[next].is_some() {
+                continue;
+            }
+            if next == start {
+                let mut path = vec![start, at];
+                let mut node = at;
+                while node != start {
+                    node = came_from[&node];
+                    path.push(node);
+                }
+                path.reverse(); // start, …, at, start (path was start, at, …, start)
+                return Some(path);
+            }
+            if let std::collections::btree_map::Entry::Vacant(slot) = came_from.entry(next) {
+                slot.insert(at);
+                queue.push_back(next);
+            }
+        }
+    }
+    None
 }
 
 /// The names a body reads as variables (constants and `params`) and as functions.

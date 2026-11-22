@@ -1,0 +1,543 @@
+//! The editor's lines, and what they mean (Revision R, E1; ROADMAP "E1 design").
+//!
+//! ```text
+//! [Line] (what the user wrote, plus each line's style)
+//!    ──read──▶ Reading { resolved definitions, one LineReading per line }
+//! ```
+//!
+//! `read` is pure and reads every line at once: definitions resolve across all of them,
+//! in any order, and an indented line draws the formula of the row above it. A line that
+//! doesn't work out becomes an `Item::Error` with its message and never stops the others.
+//!
+//! ```text
+//! a = 2                    Definition
+//! z = x^2 + a*y^2          Function: a formula, drawing nothing itself
+//!     plot                 Plot (the surface of line 2)
+//!     contour 5            Plot (its contours, every 5)
+//! plot y = sin(x)          Plot: a row that draws itself (the shorthand)
+//! lorenz rho 20            Simulation
+//! # notes                  Comment
+//! ```
+
+use mathcore::{
+    Definition, Definitions, MathError, Problem, is_definition, is_parametric, meaning, parse_equation_with,
+    parse_tangent_with, split_tangent_text,
+};
+
+use crate::actions::checked_definition;
+use crate::commands::{self, Command};
+use crate::document::Slider;
+use crate::format::shortest;
+use crate::plot::{Color, LorenzAttractor, Plot, PlotKind};
+
+/// The most lines a document holds (the same limit as a file's).
+pub const MAX_LINES: usize = crate::script::MAX_LINES;
+
+/// One line of the editor: what the user wrote, and its style. The document keeps each
+/// line's id beside it (`Entry`), as bookkeeping.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// 0 for a row, 1 for a line that draws the row above it.
+    pub indent: u8,
+    /// Exactly as typed, without the indentation.
+    pub text: String,
+    /// The gutter dot's color, and its plot's.
+    pub color: Color,
+    /// A hidden plot isn't drawn, read out or dragged; it's still read like any line.
+    pub hidden: bool,
+    /// A numeric constant's slider range, if one was set (`slider a 0 5`).
+    pub slider: Option<Slider>,
+}
+
+impl Line {
+    pub fn new(indent: u8, text: impl Into<String>, color: Color) -> Line {
+        Line { indent, text: text.into(), color, hidden: false, slider: None }
+    }
+}
+
+/// What one line is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Blank,
+    /// `# …`
+    Comment,
+    /// `a = 2`, `f(x, y) = …`
+    Definition(Definition),
+    /// A formula on a row of its own (`z = x^2`, `(cos(t), sin(t))`): it draws nothing
+    /// itself; the lines indented under it draw it. Holds the formula as typed.
+    Function(String),
+    /// A line that draws: a shorthand row (`plot z = x^2`, `contour z = … every 5`) or an
+    /// indented line (`plot`, `contour 5`, `tangent at (1, 2)`).
+    Plot(Plot),
+    /// `lorenz`, `lorenz rho 20`
+    Simulation(LorenzAttractor),
+    /// What's wrong with the line, for the ⚠ in the gutter. It draws nothing.
+    Error(String),
+}
+
+/// What one line means, and a warning to show beside it (the line still works).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LineReading {
+    pub item: Item,
+    pub warning: Option<String>,
+}
+
+/// What all the lines mean: one `LineReading` per line, in order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Reading {
+    resolved: Definitions,
+    lines: Vec<LineReading>,
+}
+
+impl Reading {
+    /// Every definition that works out, resolved: what formulas are read against.
+    pub fn resolved(&self) -> &Definitions {
+        &self.resolved
+    }
+
+    /// One per line, in the same order as the lines.
+    pub fn lines(&self) -> &[LineReading] {
+        &self.lines
+    }
+}
+
+/// How a line draws a formula: the part of a plot line that isn't the formula.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Style {
+    Plot,
+    Contour {
+        interval: Option<f64>,
+    },
+    /// The point, as typed after `at`: `(1, 2)` or `1`.
+    Tangent {
+        at: String,
+    },
+    Gradient {
+        normed: bool,
+    },
+}
+
+impl Style {
+    /// The indented line that draws a row's formula this way: `contour every 5`.
+    fn short_form(&self) -> String {
+        match self {
+            Style::Plot => "plot".to_string(),
+            Style::Contour { interval: None } => "contour".to_string(),
+            Style::Contour { interval: Some(i) } => format!("contour every {}", shortest(*i)),
+            Style::Tangent { at } => format!("tangent at {at}"),
+            Style::Gradient { normed: false } => "gradient".to_string(),
+            Style::Gradient { normed: true } => "gradient normed".to_string(),
+        }
+    }
+}
+
+/// The plot of `formula` drawn in `style`: exactly the plot typing the long form makes
+/// (`contour <formula> every 5`, `tangent <formula> at (1, 2)`).
+fn draw(formula: &str, style: &Style, defs: &Definitions, color: Color) -> Result<Plot, MathError> {
+    match style {
+        Style::Plot => Plot::from_text(formula, defs, color),
+        Style::Contour { interval } => {
+            Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Contour { interval: *interval })
+        }
+        Style::Tangent { at } => {
+            Plot::tangent(parse_tangent_with(&format!("{formula} at {at}"), defs)?, color)
+        }
+        Style::Gradient { normed } => {
+            Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Gradient { normed: *normed })
+        }
+    }
+}
+
+/// What a line looks like before anything is resolved.
+pub(crate) enum Shape {
+    Blank,
+    Comment,
+    Definition(Definition),
+    /// A shorthand row: its formula and how it draws it.
+    Row {
+        formula: String,
+        style: Style,
+    },
+    /// A bare formula on a row.
+    Function(String),
+    /// An indented drawing line: how it draws, and a formula if it writes its own.
+    Indented {
+        style: Style,
+        own: Option<String>,
+    },
+    Simulation(LorenzAttractor),
+    Error(String),
+}
+
+/// Command words that act on the document or the view: typed in the command bar, never
+/// written as a line.
+const BAR_COMMANDS: [&str; 16] = [
+    "help", "slider", "remove", "hide", "unhide", "clear", "show", "add", "set", "view", "range", "undo",
+    "redo", "new", "open", "save",
+];
+
+const INDENTED_USAGE: &str =
+    "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed]";
+
+/// Reads every line (see the module comment). Always one `LineReading` per line.
+pub fn read(lines: &[Line]) -> Reading {
+    let rows = rows(lines);
+    let shapes: Vec<Shape> =
+        lines
+            .iter()
+            .enumerate()
+            .map(|(i, line)| {
+                if i < MAX_LINES {
+                    shape_of(line)
+                } else {
+                    Shape::Error(format!("at most {MAX_LINES} lines"))
+                }
+            })
+            .collect();
+
+    // definitions first: every other line is read against them
+    let definition_lines: Vec<usize> = shapes
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| matches!(s, Shape::Definition(_)))
+        .map(|(i, _)| i)
+        .collect();
+    let definitions: Vec<Definition> = definition_lines
+        .iter()
+        .map(|&i| match &shapes[i] {
+            Shape::Definition(d) => d.clone(),
+            _ => unreachable!("only definition lines were picked"),
+        })
+        .collect();
+    let (resolved, problems) = Definitions::resolve_each(&definitions);
+    let line_of = |name: &str| -> usize {
+        let index = definitions.iter().position(|d| d.name() == name).expect("a broken name is defined");
+        definition_lines[index] + 1
+    };
+    // an error, saying which definition is to blame when it's a broken one
+    let explain = |e: MathError, text: &str| -> String {
+        match resolved.broken_names_in(text).first() {
+            Some(name) => format!("uses {name}, which has an error on line {}", line_of(name)),
+            None => e.to_string(),
+        }
+    };
+
+    let mut readings: Vec<LineReading> = Vec::with_capacity(lines.len());
+    let mut lorenz_line: Option<usize> = None;
+    for (i, (line, shape)) in lines.iter().zip(&shapes).enumerate() {
+        let (item, warning) = match shape {
+            Shape::Blank => (Item::Blank, None),
+            Shape::Comment => (Item::Comment, None),
+            Shape::Error(message) => (Item::Error(message.clone()), None),
+            Shape::Definition(definition) => {
+                let index = definition_lines.iter().position(|&d| d == i).expect("a definition line");
+                let item = match &problems[index] {
+                    None => Item::Definition(definition.clone()),
+                    Some(problem) => Item::Error(describe(problem, &definitions, &definition_lines)),
+                };
+                (item, None)
+            }
+            Shape::Function(formula) => {
+                // checked by drawing it, without keeping the plot
+                let item = match Plot::from_text(formula, &resolved, line.color) {
+                    Ok(_) => Item::Function(formula.clone()),
+                    Err(e) => Item::Error(explain(e, formula)),
+                };
+                (item, None)
+            }
+            Shape::Row { formula, style } => {
+                let item = match draw(formula, style, &resolved, line.color) {
+                    Ok(plot) => Item::Plot(plot),
+                    Err(e) => Item::Error(explain(e, formula)),
+                };
+                (item, None)
+            }
+            Shape::Indented { style, own } => read_indented(
+                rows[i],
+                style,
+                own.as_deref(),
+                &shapes,
+                &readings,
+                &resolved,
+                line.color,
+                &explain,
+            ),
+            Shape::Simulation(lorenz) => match lorenz_line {
+                Some(first) => {
+                    (Item::Error(format!("there's already a Lorenz attractor on line {}", first + 1)), None)
+                }
+                None => {
+                    lorenz_line = Some(i);
+                    (Item::Simulation(*lorenz), None)
+                }
+            },
+        };
+        readings.push(LineReading { item, warning });
+    }
+    Reading { resolved, lines: readings }
+}
+
+/// An indented line `i`: it draws the formula of the row above it (`row`), or its own
+/// formula with a warning.
+#[allow(clippy::too_many_arguments)] // all plain inputs of one step of `read`
+fn read_indented(
+    row: Option<usize>,
+    style: &Style,
+    own: Option<&str>,
+    shapes: &[Shape],
+    readings: &[LineReading],
+    defs: &Definitions,
+    color: Color,
+    explain: &dyn Fn(MathError, &str) -> String,
+) -> (Item, Option<String>) {
+    let error = |message: String| (Item::Error(message), None);
+    let Some(row) = row else {
+        return error("an indented line belongs under a formula".to_string());
+    };
+    let n = row + 1;
+    if matches!(readings[row].item, Item::Error(_)) {
+        return error(format!("line {n} has an error"));
+    }
+    let (row_formula, row_style) = match &shapes[row] {
+        Shape::Function(formula) => (formula.as_str(), None),
+        Shape::Row { formula, style } => (formula.as_str(), Some(style)),
+        Shape::Definition(_) => {
+            return error(format!("an indented line belongs under a formula (line {n} is a definition)"));
+        }
+        Shape::Simulation(_) => {
+            return error(format!("an indented line belongs under a formula (line {n} is a simulation)"));
+        }
+        Shape::Blank | Shape::Comment | Shape::Indented { .. } | Shape::Error(_) => {
+            unreachable!("the row is none of these, or has an error")
+        }
+    };
+
+    let (formula, warning) = match own {
+        None => {
+            let warning = (row_style == Some(style)).then(|| format!("line {n} already draws this"));
+            (row_formula, warning)
+        }
+        Some(own) if meaning(own) == meaning(row_formula) => {
+            (row_formula, Some(format!("repeats line {n}'s formula; `{}` says the same", style.short_form())))
+        }
+        Some(own) => (
+            own,
+            Some(format!("plots its own formula, not line {n}'s, so it won't follow edits to line {n}")),
+        ),
+    };
+    if is_parametric(formula) && *style != Style::Plot {
+        return error(format!("line {n} is a curve or a point: it can only be plotted (plot)"));
+    }
+    match draw(formula, style, defs, color) {
+        Ok(plot) => (Item::Plot(plot), warning),
+        Err(e) => error(explain(e, formula)),
+    }
+}
+
+/// For each line, the row it would belong to if indented: the nearest line above it that
+/// isn't indented, blank or a comment (so blank lines and comments don't end a block).
+/// `None` if there's none. The one rule for "which row", shared by reading and removing;
+/// one pass, so a long block costs no more than its length.
+pub(crate) fn rows(lines: &[Line]) -> Vec<Option<usize>> {
+    let mut last_row = None;
+    let mut rows = Vec::with_capacity(lines.len());
+    for (i, line) in lines.iter().enumerate() {
+        rows.push(last_row);
+        let text = line.text.trim();
+        if line.indent == 0 && !text.is_empty() && !text.starts_with('#') {
+            last_row = Some(i);
+        }
+    }
+    rows
+}
+
+/// The row an indented line `i` belongs to (see `rows`).
+pub(crate) fn row_of(lines: &[Line], i: usize) -> Option<usize> {
+    rows(lines)[i]
+}
+
+/// The lines that belong to row `i`: the indented lines after it whose row it is.
+pub(crate) fn block_of(lines: &[Line], i: usize) -> Vec<usize> {
+    let rows = rows(lines);
+    (i + 1..lines.len()).filter(|&j| lines[j].indent > 0 && rows[j] == Some(i)).collect()
+}
+
+/// The text of a drawing line or formula row, written back from its shape: what actions
+/// use to change one part of a line (a contour's interval, a tangent's point, the formula)
+/// and keep the rest as the reader reads it. `None` for any other kind of line.
+pub(crate) fn text_of(shape: &Shape) -> Option<String> {
+    let row = |formula: &str, style: &Style| match style {
+        Style::Plot => format!("plot {formula}"),
+        Style::Contour { interval } => {
+            let command =
+                Command::Contour { equation: formula.to_string(), interval: *interval, color: None };
+            command.to_string()
+        }
+        Style::Tangent { at } => format!("tangent {formula} at {at}"),
+        Style::Gradient { normed } => format!("gradient {formula}{}", if *normed { " normed" } else { "" }),
+    };
+    match shape {
+        Shape::Function(formula) => Some(formula.clone()),
+        Shape::Row { formula, style } => Some(row(formula, style)),
+        Shape::Indented { style, own: None } => Some(style.short_form()),
+        Shape::Indented { style, own: Some(formula) } => Some(row(formula, style)),
+        Shape::Blank | Shape::Comment | Shape::Definition(_) | Shape::Simulation(_) | Shape::Error(_) => None,
+    }
+}
+
+/// The line for a Lorenz attractor: `lorenz`, then each setting that isn't the default.
+pub(crate) fn lorenz_text(lorenz: &LorenzAttractor) -> String {
+    let defaults = LorenzAttractor::default().params();
+    let mut text = "lorenz".to_string();
+    for ((name, value), (_, default)) in lorenz.params().into_iter().zip(defaults) {
+        if value != default {
+            text.push_str(&format!(" {name} {}", shortest(value)));
+        }
+    }
+    text
+}
+
+/// A definition's problem, with line numbers where it points at another line.
+fn describe(problem: &Problem, definitions: &[Definition], lines: &[usize]) -> String {
+    match problem {
+        Problem::Duplicate { name, first } => {
+            format!("{name} is already defined on line {}", lines[*first] + 1)
+        }
+        Problem::UsesBroken(indices) => {
+            let first = indices[0];
+            format!("uses {}, which has an error on line {}", definitions[first].name(), lines[first] + 1)
+        }
+        Problem::ParameterIsDefined(_) | Problem::Circular(_) | Problem::Invalid(_) | Problem::TooMany => {
+            problem.to_string()
+        }
+    }
+}
+
+/// What a line looks like from its text and indent alone.
+pub(crate) fn shape_of(line: &Line) -> Shape {
+    let text = line.text.trim();
+    if text.is_empty() {
+        return Shape::Blank;
+    }
+    if text.starts_with('#') {
+        return Shape::Comment;
+    }
+    if line.indent >= 2 {
+        return Shape::Error("a line can be indented only once, under a formula".to_string());
+    }
+    let (word, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    let (word, rest) = (word.to_lowercase(), rest.trim());
+    if line.indent == 1 {
+        return indented_shape(&word, rest);
+    }
+    match word.as_str() {
+        "plot" | "contour" | "tangent" | "gradient" => row_shape(text),
+        "lorenz" => simulation_shape(rest),
+        "add" if rest.eq_ignore_ascii_case("lorenz") => Shape::Error(
+            "a simulation is one line: lorenz (with any settings, like lorenz rho 20)".to_string(),
+        ),
+        w if BAR_COMMANDS.contains(&w) => {
+            Shape::Error(format!("'{w}' is a command: type it in the command bar"))
+        }
+        _ if is_definition(text) => match checked_definition(text) {
+            Ok(definition) => Shape::Definition(definition),
+            Err(message) => Shape::Error(message),
+        },
+        _ => Shape::Function(text.to_string()),
+    }
+}
+
+/// A shorthand row (`plot …`, `contour … every 5`, `tangent … at …`, `gradient … normed`),
+/// read by the command bar's parser, so it reads exactly as typing it does.
+fn row_shape(text: &str) -> Shape {
+    match commands::parse(text) {
+        Ok(Command::Plot { equation, .. }) => Shape::Row { formula: equation, style: Style::Plot },
+        Ok(Command::Contour { equation, interval, .. }) => {
+            Shape::Row { formula: equation, style: Style::Contour { interval } }
+        }
+        Ok(Command::Gradient { equation, normed, .. }) => {
+            Shape::Row { formula: equation, style: Style::Gradient { normed } }
+        }
+        Ok(Command::Tangent { text, .. }) => match tangent_parts(&text) {
+            Some((formula, at)) => Shape::Row { formula, style: Style::Tangent { at } },
+            None => Shape::Error("Usage: tangent <surface> at (a, b)".to_string()),
+        },
+        Ok(_) => unreachable!("plot, contour, tangent and gradient lines read as those commands"),
+        Err(commands::ParseError::Message(message)) => Shape::Error(message),
+    }
+}
+
+/// `z = x^2 at (1, 2)` → (`z = x^2`, `(1, 2)`).
+fn tangent_parts(text: &str) -> Option<(String, String)> {
+    split_tangent_text(text)?;
+    let (formula, at) = text.trim().rsplit_once(" at ")?;
+    Some((formula.trim().to_string(), at.trim().to_string()))
+}
+
+/// An indented line: `plot`, `contour [every] n`, `tangent at (a, b)`, `gradient [normed]`,
+/// or one of those with a formula of its own (`contour z = x*y every 5`).
+fn indented_shape(word: &str, rest: &str) -> Shape {
+    let usage = || Shape::Error(INDENTED_USAGE.to_string());
+    // with a formula of its own: read like the shorthand row it would be
+    let with_own = |text: String| match row_shape(&text) {
+        Shape::Row { formula, style } => Shape::Indented { style, own: Some(formula) },
+        other => other,
+    };
+    match word {
+        "plot" if rest.is_empty() => Shape::Indented { style: Style::Plot, own: None },
+        "plot" => with_own(format!("plot {rest}")),
+        "contour" => match contour_interval(rest) {
+            Some(interval) => Shape::Indented { style: Style::Contour { interval }, own: None },
+            None => with_own(format!("contour {rest}")),
+        },
+        "tangent" => match rest.strip_prefix("at") {
+            Some(at) if at.starts_with([' ', '(']) && !at.trim().is_empty() => {
+                Shape::Indented { style: Style::Tangent { at: at.trim().to_string() }, own: None }
+            }
+            _ if rest.is_empty() => Shape::Error("Usage: tangent at (a, b)".to_string()),
+            _ => with_own(format!("tangent {rest}")),
+        },
+        "gradient" if rest.is_empty() => {
+            Shape::Indented { style: Style::Gradient { normed: false }, own: None }
+        }
+        "gradient" if rest.eq_ignore_ascii_case("normed") => {
+            Shape::Indented { style: Style::Gradient { normed: true }, own: None }
+        }
+        "gradient" => with_own(format!("gradient {rest}")),
+        _ => usage(),
+    }
+}
+
+/// `""`, `auto`, `5`, `every 5`, `every auto` → the interval (`None` = automatic); `None`
+/// if `rest` is something else (a formula).
+fn contour_interval(rest: &str) -> Option<Option<f64>> {
+    let rest = rest.strip_prefix("every").map(str::trim).unwrap_or(rest);
+    if rest.is_empty() || rest.eq_ignore_ascii_case("auto") {
+        return Some(None);
+    }
+    rest.parse::<f64>().ok().map(Some)
+}
+
+/// `lorenz` and its settings: `rho 20 sigma 10`.
+fn simulation_shape(rest: &str) -> Shape {
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    if !words.len().is_multiple_of(2) {
+        return Shape::Error("lorenz settings come in pairs: lorenz rho 20 sigma 10".to_string());
+    }
+    let mut lorenz = LorenzAttractor::default();
+    for pair in words.chunks(2) {
+        let name = pair[0].to_lowercase();
+        if !LorenzAttractor::PARAMS.contains(&name.as_str()) {
+            let names = LorenzAttractor::PARAMS.join(", ");
+            return Shape::Error(format!("lorenz has no setting '{}' (it has {names})", pair[0]));
+        }
+        let Ok(value) = pair[1].parse::<f64>() else {
+            return Shape::Error(format!("'{}' isn't a number for {name}", pair[1]));
+        };
+        match lorenz.with_param(&name, value).filter(|_| value.is_finite()) {
+            Some(changed) => lorenz = changed,
+            None => return Shape::Error(format!("{} doesn't fit {name}", pair[1])),
+        }
+    }
+    Shape::Simulation(lorenz)
+}

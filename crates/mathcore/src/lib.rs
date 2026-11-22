@@ -36,7 +36,7 @@ pub use contours::{
     contour_levels_within, effective_multiplier, marching_squares, sample_contours,
 };
 pub use definitions::{
-    Definition, Definitions, MAX_DEFINITIONS, VARIABLE_NAMES, is_definition, parse_definition,
+    Definition, Definitions, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
 pub use equation::{Axis, Equation, graph_of, parse_equation, parse_equation_with};
 pub use error::{MathError, Result};

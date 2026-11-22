@@ -7,11 +7,10 @@ finish. Todos.md is the feature list; this file says how and in what order.
 
 ## Start here (as of 2026-11-22)
 
-**Next: Revision R, stage R1, step E1: the document as lines** (R1a is done; the editor
-redesign was decided 2026-11-22, see "The editor" under Revision R). The E1 design is
-written and its decisions made (see "E1 design" in the R1 plan): code starts test-first
-with mathcore's `Definitions::resolve_each`, then `document/src/reading.rs`. The implementation
-discussion happened on 2026-11-22: see "R1 decisions" and "R1 plan" under Revision R. R is
+**Next: Revision R, stage R1, step E2: files as lines**, on the `Editor` branch. R1a and
+E1 (the document as lines) are done; the editor redesign was decided 2026-11-22 (see "The
+editor" under Revision R, and "R1 decisions", "R1 plan" and "E1 design"). E2 starts with
+its own short design write-up for the user (the open points are listed with it). R is
 the user's design: keep their distinction between *operations* (giving a typed result, a
 shape (n, m)) and *plotting* (showing a result by its shape).
 
@@ -788,13 +787,53 @@ With the editor decided, the rest of R1 *is* the editor: indentation in the edit
 subplots. (The earlier R1b–R1d, "rows with subplots", then files, then a tree widget, are
 replaced by these.) Each step starts with its own short design write-up for the user.
 
-- [ ] **E1. The document as lines** (document crate). `Line { id, indent, text, color,
-      hidden }`; reading the lines is pure: each line becomes a definition, a plot row, a
-      subplot (of the nearest less-indented row above), a simulation, a comment, a blank,
-      or an error with its message; definitions resolve across all lines, as now. Actions
-      edit lines (set text, insert, remove, indent, hide, color); commands that make
-      something append a line. Write the types up for the user before coding: this is the
-      core change.
+- [x] **E1. The document as lines** (2026-11-22, on the `Editor` branch; the design is
+      below). How it landed:
+      - **mathcore `Definitions::resolve_each`** (`Definitions::new` is unchanged, and still
+        gives the command bar its messages): every definition that works resolves; each
+        other one gets a `Problem` (duplicate, parameter that's defined, cycle with its
+        path, bad body, uses a broken one, too many). A broken name still reads as a name:
+        `2k` with a broken `k` is "uses k, which has an error", and `broken_names_in` finds
+        them in a line. Tests: `mathcore/tests/resolve_each.rs` (10), a property (random
+        lists with cycles, duplicates and bad bodies: every definition accounted for, and
+        agreement with `new` when nothing's wrong), stress (200-long chain from a broken
+        root, a 200-long cycle).
+      - **`document/src/reading.rs`**: `Line { indent, text, color, hidden, slider }` (the
+        id stays beside it in `Entry`, as before), `read(&[Line]) → Reading`, `Item`,
+        `LineReading { item, warning }`, as designed. The shorthand rows are read by
+        `commands::parse`, so a row reads exactly as typing it does. One forward pass finds
+        every indented line's row (`rows`), shared by reading and removing. Indented
+        comments belong to the block (removing the row takes them).
+      - **`Document`** holds `entries: Vec<Entry { id, line }>` and the reading, set
+        together by `with_entries` only. Its object-level methods (`plots`,
+        `visible_plots`, `plot`, `lorenz`, `definitions` (now a `Vec` of views),
+        `definition_named`, `resolved`, …) read the reading, so **render, picking, the
+        viewport and the app didn't change**. `SceneObject` is gone; `add_definition`,
+        `replace_definition`, `remove_definition` check the command bar's rules: the
+        working definitions through `Definitions::new` (a line still being typed doesn't
+        block a command), and `unless_broken` (no working line may stop working).
+      - **Actions write lines**: the command bar appends the shorthand (`plot y = x^2`,
+        `contour … every 2`, `lorenz rho 20`); a contour's interval, a gradient's `normed`
+        and a tangent's point rewrite their own line; editing or dragging a formula
+        rewrites the line that holds it (the row above an indented `plot`, so the block
+        follows); removing a row takes its block ("Removed z = x*y (surface), with contour
+        z = x*y"). New for the editor, quiet and never refused: `set_line_text`,
+        `insert_line`, `remove_line`, `set_indent` (at most 1), `set_color`;
+        `Document::push_lines` adds many lines with one read (for E2's loading and E3's
+        paste).
+      - **Every message is unchanged**: all the existing document tests, parity included,
+        pass untouched apart from three that named `SceneObject`.
+      - **Until E2, saving is as before**: each plot is written as the command that makes
+        it on its own (an indented `contour 5` saves as `contour <formula> every 5`), and
+        formula rows, comments and lines with errors aren't saved.
+      - Speed: reading 100 lines takes under 1 ms, 1 000 about 6 ms, 10 000 about 75 ms
+        (release). Fine for typing; if it ever isn't, a line's reading can be kept while its
+        text and the definitions don't change.
+      - Tests: `document/tests/reading.rs` (22 + a property: any lines read one to one),
+        `document/tests/lines.rs` (15 + a property: random edits keep lines, readings and
+        unique ids in step), `document/tests/stress.rs` (new: 10 000 lines in one block,
+        past the limit, hostile line texts at every indent, removing a 2 000-line block).
+        All tests, clippy and the 15 GPU screenshot tests pass; the images look as before.
 
 #### E1 design (written 2026-11-22, for the user's review)
 

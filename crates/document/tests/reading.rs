@@ -1,0 +1,335 @@
+//! Reading the editor's lines (Revision R, E1): what each line means, read from all of them
+//! at once by the pure `read`. See ROADMAP "E1 design".
+
+use document::reading::{Item, Line, LineReading, read};
+use document::{Color, PlotKind, rgb};
+
+const RED: Color = [1.0, 0.0, 0.0];
+
+/// Lines from texts: each 4 leading spaces is one indent level.
+fn lines(texts: &[&str]) -> Vec<Line> {
+    texts
+        .iter()
+        .map(|t| {
+            let trimmed = t.trim_start_matches(' ');
+            let indent = ((t.len() - trimmed.len()) / 4) as u8;
+            Line::new(indent, trimmed, RED)
+        })
+        .collect()
+}
+
+fn read_texts(texts: &[&str]) -> Vec<LineReading> {
+    read(&lines(texts)).lines().to_vec()
+}
+
+/// The kind of plot line `i` draws, or a panic saying what it is instead.
+fn kind(readings: &[LineReading], i: usize) -> PlotKind {
+    match &readings[i].item {
+        Item::Plot(plot) => plot.kind(),
+        other => panic!("line {} is {other:?}, not a plot", i + 1),
+    }
+}
+
+fn plot_text(readings: &[LineReading], i: usize) -> String {
+    match &readings[i].item {
+        Item::Plot(plot) => plot.text().to_string(),
+        other => panic!("line {} is {other:?}, not a plot", i + 1),
+    }
+}
+
+fn error(readings: &[LineReading], i: usize) -> String {
+    match &readings[i].item {
+        Item::Error(message) => message.clone(),
+        other => panic!("line {} is {other:?}, not an error", i + 1),
+    }
+}
+
+fn warning(readings: &[LineReading], i: usize) -> String {
+    readings[i].warning.clone().unwrap_or_else(|| panic!("line {} has no warning", i + 1))
+}
+
+// ---- what each line is ----------------------------------------------------------------
+
+#[test]
+fn each_kind_of_line() {
+    let r = read_texts(&["", "# notes", "a = 2", "z = x^2 + y^2", "plot y = x", "lorenz rho 20"]);
+    assert_eq!(r.len(), 6, "one reading per line");
+    assert!(matches!(r[0].item, Item::Blank));
+    assert!(matches!(r[1].item, Item::Comment));
+    assert!(matches!(&r[2].item, Item::Definition(d) if d.name() == "a"));
+    assert!(matches!(&r[3].item, Item::Function(text) if text == "z = x^2 + y^2"));
+    assert_eq!(kind(&r, 4), PlotKind::Curve);
+    let Item::Simulation(lorenz) = &r[5].item else { panic!("{:?}", r[5].item) };
+    assert_eq!(lorenz.rho, 20.0);
+    assert!(r.iter().all(|line| line.warning.is_none()));
+}
+
+#[test]
+fn a_bare_formula_draws_nothing_and_its_indented_lines_draw_it() {
+    let r = read_texts(&[
+        "z = x^2 + y^2",
+        "    plot",
+        "    contour 5",
+        "    contour every 2",
+        "    contour",
+        "    tangent at (1, 2)",
+        "    gradient normed",
+        "    gradient",
+    ]);
+    assert!(matches!(r[0].item, Item::Function(_)));
+    assert_eq!(kind(&r, 1), PlotKind::Surface);
+    assert_eq!(kind(&r, 2), PlotKind::Contour { interval: Some(5.0) });
+    assert_eq!(kind(&r, 3), PlotKind::Contour { interval: Some(2.0) });
+    assert_eq!(kind(&r, 4), PlotKind::Contour { interval: None });
+    assert_eq!(kind(&r, 5), PlotKind::Tangent);
+    assert_eq!(kind(&r, 6), PlotKind::Gradient { normed: true });
+    assert_eq!(kind(&r, 7), PlotKind::Gradient { normed: false });
+    // each is exactly the plot typing its long form makes
+    assert_eq!(plot_text(&r, 2), "z = x^2 + y^2");
+    assert_eq!(plot_text(&r, 5), "z = x^2 + y^2 at (1, 2)");
+    assert!(r.iter().all(|line| line.warning.is_none()));
+}
+
+#[test]
+fn the_shorthand_rows_draw_themselves() {
+    let r = read_texts(&[
+        "plot z = x^2",
+        "contour z = x*y every 5",
+        "tangent z = x^2 + y^2 at (1, 2)",
+        "gradient z = x^2 + y^2 normed",
+        "plot (cos(t), sin(t))",
+        "plot (1, 2)",
+    ]);
+    assert_eq!(kind(&r, 0), PlotKind::Curve); // z = x^2 has one input: a curve in xz
+    assert_eq!(kind(&r, 1), PlotKind::Contour { interval: Some(5.0) });
+    assert_eq!(kind(&r, 2), PlotKind::Tangent);
+    assert_eq!(kind(&r, 3), PlotKind::Gradient { normed: true });
+    assert_eq!(kind(&r, 4), PlotKind::Parametric);
+    assert_eq!(kind(&r, 5), PlotKind::Point);
+}
+
+#[test]
+fn a_plot_takes_its_lines_color() {
+    let mut list = lines(&["z = x*y", "    contour"]);
+    list[1].color = rgb(0x12, 0x34, 0x56);
+    let r = read(&list).lines().to_vec();
+    let Item::Plot(plot) = &r[1].item else { panic!() };
+    assert_eq!(plot.color(), rgb(0x12, 0x34, 0x56));
+}
+
+// ---- subplots of shorthand rows ----------------------------------------------------------
+
+#[test]
+fn indented_lines_under_a_shorthand_row_use_its_formula() {
+    let r = read_texts(&[
+        "plot z = x^2 + y^2",
+        "    contour 5",
+        "tangent z = x*y at (3, 4)",
+        "    tangent at (1, 2)",
+        "    plot",
+    ]);
+    assert_eq!(plot_text(&r, 1), "z = x^2 + y^2");
+    assert_eq!(plot_text(&r, 3), "z = x*y at (1, 2)", "the surface, not the row's tangent text");
+    assert_eq!(kind(&r, 4), PlotKind::Surface);
+    assert!(r.iter().all(|line| line.warning.is_none()));
+}
+
+#[test]
+fn drawing_what_the_row_already_draws_is_a_warning() {
+    let r = read_texts(&[
+        "plot z = x^2 + y^2",
+        "    plot",
+        "contour z = x*y every 5",
+        "    contour 2",
+        "    contour 5",
+    ]);
+    assert_eq!(kind(&r, 1), PlotKind::Surface, "still drawn");
+    assert_eq!(warning(&r, 1), "line 1 already draws this");
+    assert_eq!(r[3].warning, None, "a different contour is a second plot");
+    assert_eq!(warning(&r, 4), "line 3 already draws this");
+}
+
+// ---- an indented line with its own formula ------------------------------------------------
+
+#[test]
+fn repeating_the_rows_formula_is_a_warning() {
+    // the same formula, written differently: matched by meaning
+    let r = read_texts(&["z = x^2 + y^2", "    contour z = x^2+y^2 every 5"]);
+    assert_eq!(kind(&r, 1), PlotKind::Contour { interval: Some(5.0) });
+    assert_eq!(warning(&r, 1), "repeats line 1's formula; `contour every 5` says the same");
+}
+
+#[test]
+fn a_different_formula_is_drawn_with_a_warning() {
+    let r = read_texts(&["z = x^2 + y^2", "    contour z = x*y", "    plot z = x - y"]);
+    assert_eq!(plot_text(&r, 1), "z = x*y");
+    assert_eq!(warning(&r, 1), "plots its own formula, not line 1's, so it won't follow edits to line 1");
+    assert_eq!(plot_text(&r, 2), "z = x - y");
+    assert!(r[2].warning.is_some());
+}
+
+// ---- errors -------------------------------------------------------------------------------
+
+#[test]
+fn an_indented_line_needs_a_plot_above_it() {
+    let r =
+        read_texts(&["    plot", "a = 2", "    contour", "z = x +", "    plot", "z = x*y", "        plot"]);
+    assert_eq!(error(&r, 0), "an indented line belongs under a formula");
+    assert_eq!(error(&r, 2), "an indented line belongs under a formula (line 2 is a definition)");
+    assert_eq!(error(&r, 4), "line 4 has an error");
+    assert_eq!(error(&r, 6), "a line can be indented only once, under a formula");
+}
+
+#[test]
+fn blank_lines_and_comments_dont_end_a_block() {
+    let r = read_texts(&["z = x*y", "", "# level curves:", "    contour"]);
+    assert_eq!(plot_text(&r, 3), "z = x*y");
+}
+
+#[test]
+fn an_indented_line_says_how_to_draw() {
+    let r = read_texts(&["z = x*y", "    z = x", "    shade"]);
+    let expected =
+        "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed]";
+    assert_eq!(error(&r, 1), expected);
+    assert_eq!(error(&r, 2), expected);
+}
+
+#[test]
+fn a_parametric_curve_or_point_can_only_be_plotted() {
+    let r = read_texts(&["(cos(t), sin(t))", "    plot", "    contour", "(1, 2)", "    plot"]);
+    assert!(matches!(r[0].item, Item::Function(_)));
+    assert_eq!(kind(&r, 1), PlotKind::Parametric);
+    assert_eq!(error(&r, 2), "line 1 is a curve or a point: it can only be plotted (plot)");
+    assert_eq!(kind(&r, 4), PlotKind::Point);
+}
+
+#[test]
+fn a_bad_line_doesnt_stop_the_others() {
+    let r = read_texts(&["plot y = x", "z = x^2 +", "plot y = 2*x", "contour y = x"]);
+    assert_eq!(kind(&r, 0), PlotKind::Curve);
+    assert!(matches!(r[1].item, Item::Error(_)));
+    assert_eq!(kind(&r, 2), PlotKind::Curve);
+    assert!(error(&r, 3).contains("needs 2 input"), "{}", error(&r, 3));
+}
+
+#[test]
+fn commands_belong_in_the_command_bar() {
+    let r = read_texts(&["view xy", "range x 0 1", "remove a", "add lorenz", "show 1 + 1"]);
+    assert_eq!(error(&r, 0), "'view' is a command: type it in the command bar");
+    assert_eq!(error(&r, 1), "'range' is a command: type it in the command bar");
+    assert_eq!(error(&r, 2), "'remove' is a command: type it in the command bar");
+    assert_eq!(error(&r, 3), "a simulation is one line: lorenz (with any settings, like lorenz rho 20)");
+    assert_eq!(error(&r, 4), "'show' is a command: type it in the command bar");
+}
+
+// ---- definitions --------------------------------------------------------------------------
+
+#[test]
+fn definitions_work_in_any_order() {
+    let r = read_texts(&["plot y = a*x + f(x)", "f(x) = b*x", "b = a + 1", "a = 2"]);
+    assert_eq!(kind(&r, 0), PlotKind::Curve);
+    let Item::Plot(plot) = &r[0].item else { panic!() };
+    assert_eq!(plot.equation().unwrap().eval(&[1.0]), 2.0 + 3.0);
+}
+
+#[test]
+fn a_broken_definition_is_named_where_its_used() {
+    let r = read_texts(&["a = 1/", "plot y = a*x", "b = a + 1", "z = x*b", "    contour"]);
+    assert!(matches!(r[0].item, Item::Error(_)));
+    assert_eq!(error(&r, 1), "uses a, which has an error on line 1");
+    assert_eq!(error(&r, 2), "uses a, which has an error on line 1");
+    assert_eq!(error(&r, 3), "uses b, which has an error on line 3");
+    assert_eq!(error(&r, 4), "line 4 has an error");
+}
+
+#[test]
+fn duplicate_and_circular_definitions() {
+    let r = read_texts(&["a = 1", "a = 2", "p = q", "q = p", "plot y = a*x"]);
+    assert_eq!(error(&r, 1), "a is already defined on line 1");
+    assert_eq!(error(&r, 2), "Circular definition: p → q → p");
+    assert_eq!(error(&r, 3), "Circular definition: q → p → q");
+    let Item::Plot(plot) = &r[4].item else { panic!("{:?}", r[4].item) };
+    assert_eq!(plot.equation().unwrap().eval(&[3.0]), 3.0, "the first a counts");
+}
+
+#[test]
+fn a_definition_with_a_command_word_is_an_error() {
+    let r = read_texts(&["every = 2"]);
+    assert_eq!(error(&r, 0), "'every' is a command word, so it can't be defined.");
+}
+
+// ---- simulations --------------------------------------------------------------------------
+
+#[test]
+fn a_simulation_line_and_its_settings() {
+    let r = read_texts(&["lorenz", "lorenz rho", "lorenz spin 2", "lorenz rho x"]);
+    assert!(matches!(r[0].item, Item::Simulation(_)));
+    assert_eq!(error(&r, 1), "lorenz settings come in pairs: lorenz rho 20 sigma 10");
+    assert_eq!(
+        error(&r, 2),
+        "lorenz has no setting 'spin' (it has sigma, rho, beta, dt, steps, num_points, seed)"
+    );
+    assert_eq!(error(&r, 3), "'x' isn't a number for rho");
+}
+
+#[test]
+fn only_one_lorenz() {
+    let r = read_texts(&["lorenz", "lorenz rho 20"]);
+    assert_eq!(error(&r, 1), "there's already a Lorenz attractor on line 1");
+}
+
+// ---- any lines at all ---------------------------------------------------------------------
+
+use proptest::prelude::*;
+
+/// Pieces of lines, good and bad, that refer to each other.
+const PIECES: [&str; 24] = [
+    "",
+    "# note",
+    "a = 2",
+    "a = 1/",
+    "b = a + 1",
+    "f(x, y) = x*y + b",
+    "f(x) = x",
+    "z = x^2 + y^2",
+    "z = f(x, y)",
+    "y = a*x",
+    "(cos(t), sin(t))",
+    "(a, 1)",
+    "plot",
+    "contour 5",
+    "contour every 0",
+    "tangent at (1, 2)",
+    "gradient normed",
+    "plot z = x*y",
+    "contour z = x*y every 2",
+    "tangent y = x^2 at 1",
+    "lorenz rho 20",
+    "view xy",
+    "z = x +",
+    "shade",
+];
+
+proptest! {
+    /// Whatever the lines, reading them never panics and gives one reading per line; a
+    /// plot always has its line's color.
+    #[test]
+    fn any_lines_read_one_to_one(picks in prop::collection::vec((0usize..PIECES.len(), 0u8..3), 0..12)) {
+        let list: Vec<Line> = picks.iter().map(|&(p, indent)| Line::new(indent, PIECES[p], RED)).collect();
+        let reading = read(&list);
+        prop_assert_eq!(reading.lines().len(), list.len());
+        for line in reading.lines() {
+            if let Item::Plot(plot) = &line.item {
+                prop_assert_eq!(plot.color(), RED);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_indented_twice_doesnt_take_over_the_block() {
+    let r = read_texts(&["z = x*y", "        plot", "    contour"]);
+    assert!(matches!(r[1].item, Item::Error(_)));
+    assert_eq!(plot_text(&r, 2), "z = x*y", "the contour still belongs to line 1");
+}

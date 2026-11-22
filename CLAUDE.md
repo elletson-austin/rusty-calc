@@ -38,8 +38,10 @@ render                meshes + labels (inside the 3D box), hover        [done]
                       (document + camera → draw items), picking
                       (cursor → ray, dot, where a drag goes). Pure;
                       no wgpu dependency (glam, bytemuck only).
-document              Document (one immutable value; entries can be     [done]
-                      hidden), pure actions (incl. moving points),
+document              Document (one immutable value: the editor's       [done]
+                      lines, and their reading: reading.rs turns lines
+                      into definitions, plots and errors, purely),
+                      pure actions (incl. moving points),
                       commands (text → Command → action, and back),
                       Session (undo, gestures, log),
                       script (Document ↔ .calc text; pure).

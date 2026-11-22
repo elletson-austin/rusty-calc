@@ -25,8 +25,9 @@ use std::collections::BTreeSet;
 
 use crate::actions::{Level, Message, Outcome};
 use crate::commands::{self, Command};
-use crate::document::{Document, SceneObject};
+use crate::document::Document;
 use crate::plot::{LorenzAttractor, Plot, PlotKind, Simulation};
+use crate::reading::Item;
 use crate::view::{Plane, ViewMode, ViewState};
 
 /// The format this version writes, and the newest it can read.
@@ -58,19 +59,23 @@ pub fn script_commands(doc: &Document) -> Vec<Command> {
             commands.push(Command::Slider { name, lo: range.lo(), hi: range.hi(), step: Some(range.step()) });
         }
     }
+    // Until E2 saves the lines themselves, each plot is written as the command that makes
+    // it on its own (an indented `contour 5` becomes `contour <its row's formula> every 5`),
+    // and formula rows, comments and lines with errors aren't saved.
     for entry in doc.entries() {
-        match &entry.object {
-            SceneObject::Plot(plot) => {
+        match doc.reading_of(entry.id).map(|r| &r.item) {
+            Some(Item::Plot(plot)) => {
                 commands.push(plot_command(plot));
-                if entry.hidden {
+                if entry.line.hidden {
                     let kind = Some(plot.kind().name()); // always named: a curve and its contour can share text
                     commands.push(Command::Hide { hidden: true, kind, text: plot.text().to_string() });
                 }
             }
-            SceneObject::Lorenz(lorenz) => {
+            Some(Item::Simulation(lorenz)) => {
                 commands.push(Command::Add(Simulation::Lorenz));
                 commands.extend(lorenz_command(lorenz));
             }
+            _ => {}
         }
     }
     commands.extend(view_commands(doc.view()));

@@ -3,7 +3,7 @@
 mod common;
 
 use mathcore::{
-    BinOp, Definition, Definitions, Expr, Func, Func2, compile, diff, free_vars, graph_of, parse,
+    BinOp, Definition, Definitions, Expr, Func, Func2, Problem, compile, diff, free_vars, graph_of, parse,
     parse_definition, parse_with, simplify,
 };
 use proptest::prelude::*;
@@ -167,6 +167,39 @@ proptest! {
             let graph = graph_of("f", &Definitions::new(&[def]).unwrap()).unwrap();
             let value = graph.eval(&[x, y]);
             prop_assert!((value - direct).abs() <= 1e-12 * (1.0 + direct.abs()), "f({}) = {}: {} vs {}", params, e, value, direct);
+        }
+    }
+
+    /// Random lists of definitions (names used before, after, twice, in cycles, with bad
+    /// bodies): `resolve_each` gives one entry per definition, each without a problem is
+    /// resolved, and with no problems at all it agrees with `Definitions::new`.
+    #[test]
+    fn resolve_each_accounts_for_every_definition(
+        list in prop::collection::vec((0usize..5, prop::collection::vec(0usize..8, 0..3), any::<bool>()), 0..8)
+    ) {
+        let names = ["qa", "qb", "qc", "qd", "qe"];
+        let texts: Vec<String> = list
+            .iter()
+            .map(|(name, uses, bad)| {
+                // what it uses: other names (5, 6, 7 are numbers), and a broken body sometimes
+                let terms: Vec<String> = uses.iter().map(|&u| names.get(u).map_or(u.to_string(), |n| n.to_string())).collect();
+                let body = if terms.is_empty() { "1".to_string() } else { terms.join(" + ") };
+                format!("{} = {}{}", names[*name], body, if *bad { " +" } else { "" })
+            })
+            .collect();
+        let defs: Vec<Definition> = texts.iter().map(|t| parse_definition(t).unwrap()).collect();
+        let (resolved, problems) = Definitions::resolve_each(&defs);
+        prop_assert_eq!(problems.len(), defs.len());
+        for (def, problem) in defs.iter().zip(&problems) {
+            if matches!(problem, Some(Problem::Duplicate { .. })) {
+                continue; // the name stands for its first definition
+            }
+            prop_assert_eq!(problem.is_none(), resolved.value(def.name()).is_some(), "{:?}: {:?}", texts, problem);
+        }
+        if problems.iter().all(Option::is_none) {
+            prop_assert_eq!(Some(resolved), Definitions::new(&defs).ok());
+        } else {
+            prop_assert!(Definitions::new(&defs).is_err(), "{:?}", texts);
         }
     }
 

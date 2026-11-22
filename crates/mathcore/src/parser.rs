@@ -208,6 +208,9 @@ impl Parser<'_> {
         let token = self.advance();
         match token.tok {
             Tok::Number(value) => Ok(Expr::Num(value)),
+            Tok::Variable(name) | Tok::UserFunction(name) if self.defs.is_broken(&name) => {
+                Err(MathError::at(format!("uses {name}, which has an error"), token.pos))
+            }
             Tok::Variable(name) => Ok(match self.defs.value(&name) {
                 Some(value) => Expr::Num(value),
                 None => Expr::Var(name),
