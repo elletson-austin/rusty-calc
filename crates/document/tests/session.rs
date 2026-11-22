@@ -134,9 +134,9 @@ fn opening_sets_the_file_and_saving_clears_unsaved_changes() {
 fn undoing_an_open_goes_back_to_the_previous_file() {
     // the bug this prevents: open hw3, undo, Ctrl+S wrote the old scene into hw3
     let mut session = Session::new();
-    open(&mut session, "hw2.calc", "y = x\n");
+    open(&mut session, "hw2.calc", "plot y = x\n");
     session.run_command("x^2");
-    open(&mut session, "hw3.calc", "z = x*y\n");
+    open(&mut session, "hw3.calc", "plot z = x*y\n");
     session.undo();
     assert_eq!(texts(&session), ["y = x", "x^2"]);
     assert_eq!(session.file(), Some(Path::new("hw2.calc")));

@@ -7,7 +7,7 @@
 //! ```
 //!
 //! The printer sits beside the parser, so `parse(&cmd.to_string()) == Ok(cmd)` for every
-//! command (a property test checks it), and `script::to_script` builds `Command`s.
+//! command (a property test checks it), and `script::to_script` writes settings with it.
 //!
 //! `undo` and `redo` aren't here: they change the history, not the document, so
 //! `Session::run_command` handles them. `new`, `open` and `save` read and write files, so

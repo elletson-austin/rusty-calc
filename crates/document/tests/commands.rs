@@ -243,7 +243,7 @@ fn editing_a_hidden_plot_keeps_it_hidden() {
 fn hidden_plots_are_saved_hidden() {
     let session = run(&["y = x^2", "contour x*y", "hide contour x*y"]);
     let script = document::to_script(session.doc());
-    assert!(script.contains("contour x*y color #fa7361\nhide contour x*y\n"), "{script}");
+    assert!(script.contains("\ncontour x*y color #fa7361 hidden\n"), "{script}");
     let loaded = document::load_script(&document::Document::default(), &script);
     assert_eq!(&loaded.doc, session.doc());
 }

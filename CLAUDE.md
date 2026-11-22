@@ -111,6 +111,10 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
   `Display` (printing it back) and `run_command` (calling a pure action in `actions.rs`);
   reading it in `parse` is up to you, and `command()` in `tests/parse.rs` checks the two agree,
   so add the variant there. Add it to `HELP` and `RESERVED_NAMES` (a test checks they match).
-- New state in the document (a setting, a kind of object): it isn't saved unless a command
-  can set it and `script::to_script` writes that command. Add the command to `command()` in
-  `crates/document/tests/script.rs`, so the round-trip property test covers it.
+- New state in the document: a file is the editor's lines (written as they are, plus a
+  line's style as trailing words) and then a settings section of commands (sliders, the
+  view). A new kind of line is saved by its text already; new style on a line needs a
+  trailing word in `script::to_script` and `line_from`; a new setting needs a command that
+  `to_script` writes after the settings marker and `load_script` accepts there. Cover it in
+  the round-trip properties in `crates/document/tests/script.rs` (`command()` for typed
+  commands, `PIECES` for editor lines).

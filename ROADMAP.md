@@ -7,10 +7,11 @@ finish. Todos.md is the feature list; this file says how and in what order.
 
 ## Start here (as of 2026-11-22)
 
-**Next: Revision R, stage R1, step E2: files as lines**, on the `Editor` branch. R1a and
-E1 (the document as lines) are done; the editor redesign was decided 2026-11-22 (see "The
-editor" under Revision R, and "R1 decisions", "R1 plan" and "E1 design"). E2 starts with
-its own short design write-up for the user (the open points are listed with it). R is
+**Next: Revision R, stage R1, step E3: the editor UI**, on the `Editor` branch. R1a, E1
+(the document as lines) and E2 (files as lines) are done; the editor redesign was decided
+2026-11-22 (see "The editor" under Revision R, and "R1 plan", "E1 design", "E2 design").
+E3 starts with its own short design write-up for the user (the editor's open points are
+listed under "The editor": the output log's place, pasting, undo of typing). R is
 the user's design: keep their distinction between *operations* (giving a typed result, a
 shape (n, m)) and *plotting* (showing a result by its shape).
 
@@ -994,9 +995,114 @@ always has one item per line.
 and small app changes where it names `Entry`/`SceneObject`. The app's look doesn't change
 until E3.
 
-- [ ] **E2. Files.** Lines ↔ `.calc` text: indentation, comments, `color`, hiding. Old files
-      open unchanged; an indented line with its own formula loads with its warning (E1
-      decision 4). The round-trip property covers indent, comments, hiding.
+- [x] **E2. Files** (2026-11-22, on the `Editor` branch; the design is below). How it
+      landed, in `document/src/script.rs`:
+      - `to_script` writes the header, every line (4 spaces per indent level, the text as
+        it is, then ` color #rrggbb` and ` hidden` on a line that *draws*: decided by how
+        it's written (`Shape::Row`/`Indented`), so a line with an error keeps its style),
+        then `# ---- settings ----`, `slider` lines and the view.
+      - `load_script` splits at the last marker, turns everything before it into lines in
+        one read (`push_lines`; a line written without a color takes the palette's next),
+        runs only `view`, `range` (and `range auto`) and `slider` after it (anything else:
+        "line N: only view, range and slider settings go after the settings line"), and
+        reports the lines with errors by their number in the file ("2 lines have errors:
+        1, 3."). Indent: leading whitespace, a level per 4 spaces rounded up, a tab is 4.
+        The style comes off the end in either order; comments keep every word.
+      - `hidden` is a reserved name. `script_commands`, the `Lost` warning and its kinds
+        are gone.
+      - "Unsaved changes" is exact now (it compares file texts): a comment counts.
+      - Tests: `document/tests/script.rs` rewritten (29: the example both ways, every kind
+        of line, style rules, indentation, the marker, settings errors, bad lines kept, and
+        two round-trip properties, typed commands and editor edits, now *exact*: the same
+        lines and the same file; the edits one was shown to fail when ` hidden` wasn't
+        written), stress (a 10 000-line file, hostile suffixes), and the tests that wrote
+        old-style files (`y = x` meaning a plot) now write `plot y = x`. The app test about
+        the old warning became "a hand-written file keeps its comments and bad lines".
+      - README's "Saving" describes the new files.
+
+#### E2 design (written 2026-11-22; decisions made the same day, at the end)
+
+**The idea in one line:** a file *is* the editor's lines, written out as text, then a
+marked section of the settings that aren't lines (the view, slider ranges). Saving writes
+every line exactly as it stands (comments, blank lines and lines with errors included);
+opening reads them back.
+
+```text
+# The Calcutorium, format 1
+a = 2
+z = x^2 + a*y^2
+    plot color #5c9efa
+    contour 5 color #fa7361 hidden
+# problem 3: the tangent at (1, 2)
+    tangent at (1, 2) color #66d980
+plot y = sin(x) color #fac74d
+z = f(x, q)
+lorenz rho 20
+# ---- settings ----
+slider a 0 5 step 0.1
+view xy
+range x -5 5
+```
+
+**Writing** (`to_script`, pure):
+
+1. The header, then every line in order: 4 spaces per indent level, then its text exactly
+   as typed, then its style (below). Blank lines and comments as they are. A line with an
+   error is written as it is, so nothing typed is ever lost (decision 7 of E1).
+2. **A line's style is a suffix after its text**: ` color #rrggbb` on every line that
+   draws (as format 1 already writes), and ` hidden` on a hidden one. Not on definitions,
+   formula rows, comments or simulations, which have no dot.
+3. **Then the settings section**: the marker line `# ---- settings ----`, a `slider` line
+   per constant with a range set (by name; names are unique), then the view (`view …`,
+   `range …`), written as today. Always written, even when empty of settings but the view.
+
+**Opening** (`load_script`, pure):
+
+1. The **last** line that is exactly the marker starts the settings section (so an
+   earlier comment with the same text is just a comment). Every line before it is a line of
+   the editor, in order; every line after it is a setting: `view`, `range` or `slider`,
+   run as the command, anything else reported as an error with its line number and
+   skipped. A file with no marker is all lines. (A settings line typed *in the editor*
+   stays an error, as now: the editor holds only the math.)
+2. A line's indent is its leading whitespace: none is 0, anything else is
+   1 per 4 spaces, rounded up (a tab counts as 4), so a hand-written 2-space indent works.
+3. The style suffix is taken off the end of a line (` hidden`, ` color #rrggbb`, in either
+   order) into the line's style; the editor shows the rest. `hidden` becomes a reserved
+   word so a formula can't end in it by accident. Comments are never touched.
+4. Nothing is refused line by line: a bad line opens as a ⚠ line. The log says how many
+   lines have errors ("3 lines have errors: 4, 9, 12"), instead of today's "won't be kept"
+   warning, which goes away.
+5. Whole-file refusals stay: a newer format, more than `MAX_LINES` lines.
+6. Loading builds the lines first and reads them once (`Document::push_lines`).
+
+**Files saved before E2** aren't specially supported (the user: the format is two days old
+and only they have used it). They still open, with this loader: their plot and definition
+lines (with `color #…`) work as they are; their `view`/`range`/`slider` lines (no marker)
+and `add lorenz` / `set lorenz …` / `hide …` lines open as ⚠ lines to fix or delete by hand.
+The header stays `format 1`.
+
+**What becomes simpler:** "unsaved changes" already means "the file text would differ"
+(`Session::has_unsaved_changes`), so it's now exact, comments and blank lines included. The
+`Lost` warning and its kinds go away. `script_commands` goes away (the file is no longer a
+list of commands); `Command` stays for the command bar.
+
+**Tests first:** the example above both ways; every kind of line round-trips exactly
+(text, indent, color, hidden, slider, view); bad lines survive a save; indentation rules
+(tabs, 2 spaces, 8 spaces = indent 2 = ⚠); suffix rules (either order, comments untouched,
+`hidden` reserved); the settings marker (last one wins, junk after it reported, no
+marker = all lines); a newer format refused. **The round-trip property gets stronger:** random line edits → save → open →
+the same lines (ids aside) and `to_script` unchanged, the first time it's exact rather than
+"the same content". Stress: a 10 000-line file, hostile suffixes.
+
+**Decisions** (the user's, 2026-11-22):
+
+1. **Settings go in a marked section** at the end (chosen over "settings lines anywhere"):
+   the marker is `# ---- settings ----`, the last one counts.
+2. **The style suffix is trailing words**, ` color #rrggbb` and ` hidden` (as recommended;
+   chosen over a bracket).
+3. **The header stays `format 1`** (the user: nobody else uses the files, so don't fret).
+4. **No special loading for older files** (the user: "it'll be fine dead"): see above.
+
 - [ ] **E3. The editor UI**: a column of one-line text boxes with a gutter (line number, the
       dot, ⚠ with its message), the keys above, the add bar; the Interactive panel; the GPU
       cache keeping hidden meshes. UI tests and GPU screenshots.

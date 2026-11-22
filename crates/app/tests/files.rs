@@ -144,7 +144,7 @@ fn new_with_unsaved_changes_asks_first() {
 fn save_in_the_prompt_saves_then_goes_ahead() {
     let path = temp_file("prompt_save.calc");
     let other = temp_file("prompt_other.calc");
-    write(&other, "y = x\n");
+    write(&other, "plot y = x\n");
     let mut harness = harness();
     type_command(&mut harness, &format!("save {}", path.display()));
     type_command(&mut harness, "x^2");
@@ -160,7 +160,7 @@ fn save_in_the_prompt_saves_then_goes_ahead() {
 #[test]
 fn opening_is_one_undo_step() {
     let path = temp_file("undo_open.calc");
-    write(&path, "y = x\nx^2\nview xy\n");
+    write(&path, "plot y = x\nplot x^2\n# ---- settings ----\nview xy\n");
     let mut harness = harness();
     type_command(&mut harness, "x^3");
     type_command(&mut harness, &format!("save {}", temp_file("undo_open_before.calc").display()));
@@ -173,13 +173,14 @@ fn opening_is_one_undo_step() {
 #[test]
 fn bad_lines_are_reported_after_opened() {
     let path = temp_file("bad_lines.calc");
-    write(&path, "y = (\nx^2\n");
+    write(&path, "plot y = (\nplot x^2\n# ---- settings ----\nview nowhere\n");
     let mut harness = harness();
     type_command(&mut harness, &format!("open {}", path.display()));
     let log: Vec<String> = harness.state().session.log().iter().map(|m| m.text.clone()).collect();
     let opened = log.iter().position(|m| m.starts_with("Opened")).expect("an Opened message");
-    assert!(log[opened + 1].starts_with("line 1: Can't plot 'y = ('"), "{log:?}");
-    assert_eq!(plot_texts(&harness), ["x^2"]);
+    assert_eq!(log[opened + 1], "line 4: Unknown view 'nowhere'. Use 3d, xy, xz, or yz.", "{log:?}");
+    assert_eq!(log[opened + 2], "1 line has an error: 1.", "{log:?}");
+    assert_eq!(plot_texts(&harness), ["x^2"], "the bad line is kept, but draws nothing");
 }
 
 #[test]
@@ -231,18 +232,14 @@ fn relative_paths_are_next_to_the_current_file() {
 }
 
 #[test]
-fn opening_a_hand_written_file_warns_before_its_comments_are_lost() {
+fn a_hand_written_file_keeps_its_comments_and_bad_lines() {
     let path = temp_file("hand_written.calc");
-    write(&path, "# problem 3b\nz = x*y\nshow diff(x*y, x)\n");
+    let text = "# problem 3b\nz = x*y\n    contour every 2 color #5c9efa\nshow diff(x*y, x)\n";
+    write(&path, text);
     let mut harness = harness();
     type_command(&mut harness, &format!("open {}", path.display()));
-    assert_eq!(
-        last_message(&harness),
-        (
-            Level::Info,
-            "Saving rewrites this file from the scene, so its comments and show and help lines won't be kept \
-             (lines 1, 3)."
-                .to_string()
-        )
-    );
+    assert_eq!(last_message(&harness), (Level::Info, "1 line has an error: 4.".to_string()));
+    type_command(&mut harness, "save");
+    let saved = read(&path);
+    assert!(saved.contains(text), "every line is written back as it was:\n{saved}");
 }

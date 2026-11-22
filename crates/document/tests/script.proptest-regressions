@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 7be3e25e41bea4b4769a4ff9b36ae60e50d7547dab8b5959a16cfe2931a178ff # shrinks to lines = ["m(s) = s*1 + 0", "k = 0", "m(s) = s*k + 0"]
+cc 7573893ac142e54b3f62d3de56687904bf1ea6ebe14ea400ec70eab168872269 # shrinks to edits = [(10, 0, true, [0, 0, 0])]

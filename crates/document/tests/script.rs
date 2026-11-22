@@ -1,10 +1,13 @@
-//! Saving and opening: `to_script` and `load_script`.
+//! Saving and opening (Revision R, E2): a file is the editor's lines, then a settings section.
+//! See ROADMAP "E2 design".
 
+use document::actions::{insert_line, set_color, set_line_text};
 use document::commands::{self, FileCommand, file_command};
-use document::script::{MAX_ERRORS, MAX_LINES};
+use document::reading::Item;
+use document::script::{MAX_ERRORS, MAX_LINES, SETTINGS_MARKER};
 use document::{
-    Document, Level, LorenzAttractor, Outcome, Plane, Plot, PlotKind, ViewMode, color_from_hex, color_to_hex,
-    load_script, rgb, to_script,
+    Document, Level, LorenzAttractor, Outcome, Plane, PlotKind, ViewMode, actions, color_from_hex,
+    color_to_hex, load_script, rgb, to_script,
 };
 use mathcore::Axis;
 use proptest::prelude::*;
@@ -18,182 +21,334 @@ fn build(lines: &[&str]) -> Document {
     })
 }
 
+/// A document of editor lines (4 leading spaces = indented), typed as in the editor.
+fn lines(texts: &[&str]) -> Document {
+    texts.iter().fold(Document::default(), |doc, text| {
+        let trimmed = text.trim_start_matches(' ');
+        let indent = ((text.len() - trimmed.len()) / 4) as u8;
+        insert_line(&doc, usize::MAX, indent, trimmed).doc
+    })
+}
+
 fn errors<T>(out: &Outcome<T>) -> Vec<&str> {
     out.messages.iter().filter(|m| m.level == Level::Error).map(|m| m.text.as_str()).collect()
+}
+
+fn infos<T>(out: &Outcome<T>) -> Vec<&str> {
+    out.messages.iter().filter(|m| m.level == Level::Info).map(|m| m.text.as_str()).collect()
 }
 
 fn load(text: &str) -> Outcome<bool> {
     load_script(&Document::default(), text)
 }
 
-/// Save, then open: the same document (ids aside), without errors.
+/// The lines as the file holds them: indent, text, and the style of lines that draw.
+fn saved_lines(doc: &Document) -> Vec<String> {
+    to_script(doc).lines().map(str::to_string).collect()
+}
+
+/// Save, then open: the same lines and view, without errors, and saving again writes the
+/// very same file.
 fn assert_round_trip(doc: &Document) {
     let script = to_script(doc);
     let out = load(&script);
     assert_eq!(errors(&out), Vec::<&str>::new(), "loading:\n{script}");
     assert!(out.value);
-    assert!(
-        out.doc.same_content(doc),
-        "loading changed the document. Script:\n{script}\n{:#?}\n{doc:#?}",
-        out.doc
-    );
     assert_eq!(to_script(&out.doc), script, "saving again changed the file");
+    let texts = |d: &Document| -> Vec<(u8, String)> {
+        d.entries().iter().map(|e| (e.line.indent, e.line.text.clone())).collect()
+    };
+    assert_eq!(texts(&out.doc), texts(doc), "the lines changed. Script:\n{script}");
+    assert!(out.doc.same_content(doc), "loading changed the document. Script:\n{script}");
 }
 
 const EXAMPLE: &str = "# The Calcutorium, format 1
-plot z = sin(x)*cos(y) color #5c9efa
-contour z = sin(x)*cos(y) every 0.5 color #fa7361
-add lorenz
-set lorenz rho 20
+a = 2
+z = x^2 + a*y^2
+    plot color #5c9efa
+    contour 5 color #fa7361 hidden
+# problem 3: the tangent at (1, 2)
+    tangent at (1, 2) color #66d980
+plot y = sin(x) color #fac74d
+
+z = f(x, q)
+lorenz rho 20
+# ---- settings ----
+slider a 0 5 step 0.1
 view xy
 range x -5 5
 range y -2.5 2.5
 ";
 
+// ---- the example, both ways ------------------------------------------------------------
+
 #[test]
-fn the_example_file_loads() {
+fn the_example_file_opens() {
     let out = load(EXAMPLE);
     assert_eq!(errors(&out), Vec::<&str>::new());
     let doc = out.doc;
-    let plots: Vec<&Plot> = doc.plots().map(|(_, p)| p).collect();
-    let ([surface, contour], Some((_, lorenz))) = (&plots[..], doc.lorenz()) else {
-        panic!("expected a surface, a contour and the Lorenz attractor: {:#?}", doc.entries());
-    };
-    assert_eq!((surface.text(), surface.kind()), ("z = sin(x)*cos(y)", PlotKind::Surface));
-    assert_eq!(surface.color(), rgb(0x5c, 0x9e, 0xfa));
-    assert_eq!(contour.kind(), PlotKind::Contour { interval: Some(0.5) });
-    assert_eq!(contour.color(), rgb(0xfa, 0x73, 0x61));
-    assert_eq!(*lorenz, LorenzAttractor { rho: 20.0, ..LorenzAttractor::default() });
+    let texts: Vec<(u8, &str)> =
+        doc.entries().iter().map(|e| (e.line.indent, e.line.text.as_str())).collect();
+    assert_eq!(
+        texts,
+        [
+            (0, "a = 2"),
+            (0, "z = x^2 + a*y^2"),
+            (1, "plot"),
+            (1, "contour 5"),
+            (0, "# problem 3: the tangent at (1, 2)"),
+            (1, "tangent at (1, 2)"),
+            (0, "plot y = sin(x)"),
+            (0, ""),
+            (0, "z = f(x, q)"),
+            (0, "lorenz rho 20"),
+        ],
+        "the style and the settings aren't lines"
+    );
+    let e = doc.entries();
+    assert_eq!(e[2].line.color, rgb(0x5c, 0x9e, 0xfa));
+    assert!(e[3].line.hidden && !e[2].line.hidden);
+    assert_eq!(doc.plot(e[3].id).unwrap().kind(), PlotKind::Contour { interval: Some(5.0) });
+    assert!(
+        matches!(doc.reading_of(e[8].id).unwrap().item, Item::Error(_)),
+        "a bad line opens as a bad line"
+    );
+    assert_eq!(*doc.lorenz().unwrap().1, LorenzAttractor { rho: 20.0, ..LorenzAttractor::default() });
+    let slider = doc.definitions()[0].slider().unwrap();
+    assert_eq!((slider.lo(), slider.hi(), slider.step()), (0.0, 5.0, 0.1));
     assert_eq!(doc.view().mode, ViewMode::Plane(Plane::Xy));
     assert_eq!(doc.view().range_of(Axis::X), Some((-5.0, 5.0)));
     assert_eq!(doc.view().range_of(Axis::Y), Some((-2.5, 2.5)));
 }
 
 #[test]
-fn saving_writes_the_example_file() {
+fn saving_writes_the_example_file_back_exactly() {
     assert_eq!(to_script(&load(EXAMPLE).doc), EXAMPLE);
 }
 
 #[test]
-fn an_empty_document_is_just_the_header_and_view() {
-    assert_eq!(to_script(&Document::default()), "# The Calcutorium, format 1\nview 3d\n");
+fn an_empty_document_is_the_header_and_the_view() {
+    assert_eq!(
+        to_script(&Document::default()),
+        format!("# The Calcutorium, format 1\n{SETTINGS_MARKER}\nview 3d\n")
+    );
 }
 
 #[test]
-fn round_trips() {
-    for lines in [
+fn the_line_with_an_error_says_so_on_opening() {
+    let out = load("plot y = (\nplot y = x\nz = f(x, q)\n");
+    assert_eq!(errors(&out), Vec::<&str>::new(), "a bad line isn't refused");
+    assert_eq!(infos(&out), ["2 lines have errors: 1, 3."]);
+    let out = load("# The Calcutorium, format 1\nplot y = (\n");
+    assert_eq!(infos(&out), ["1 line has an error: 2."], "numbered as in the file, header included");
+}
+
+// ---- writing ---------------------------------------------------------------------------
+
+#[test]
+fn every_kind_of_line_round_trips() {
+    for texts in [
         &[][..],
-        &["y = x^2", "x = y^2", "z = 3", "y = 3"],
+        &[
+            "a = 2",
+            "f(x, y) = x*y + a",
+            "z = f(x, y)",
+            "    plot",
+            "    contour every 0.5",
+            "    tangent at (1, a)",
+        ],
+        &["# notes", "", "    # an indented comment", "    ", "plot y = x^2", "contour z = x*y every 2"],
+        &["(cos(t), sin(t)) for t from 0 to 2*pi", "    plot", "(1, 2)", "    plot"],
+        &["gradient z = x*y normed", "tangent y = x^2 at 1", "lorenz sigma 1.5 steps 7"],
+        &["plot y = (", "    contour z = x*y", "view xy", "a = 1/", "        plot"], // errors, kept
+        &["plot y = x  ", "  trailing and leading spaces in the text"],
+    ] {
+        assert_round_trip(&lines(texts));
+    }
+}
+
+#[test]
+fn colors_and_hidden_are_written_on_lines_that_draw() {
+    let d = lines(&["a = 2", "z = x*y", "    plot", "plot y = a*x", "# note"]);
+    let ids: Vec<_> = d.entries().iter().map(|e| e.id).collect();
+    let d = set_color(&d, ids[2], rgb(0x12, 0x34, 0x56)).doc;
+    let d = actions::set_hidden(&d, ids[3], true).doc;
+    let saved = saved_lines(&d);
+    assert_eq!(saved[1], "a = 2", "a definition has no dot");
+    assert_eq!(saved[2], "z = x*y", "a formula row has no dot");
+    assert_eq!(saved[3], "    plot color #123456");
+    assert!(saved[4].starts_with("plot y = a*x color #") && saved[4].ends_with(" hidden"), "{}", saved[4]);
+    assert_eq!(saved[5], "# note");
+    assert_round_trip(&d);
+}
+
+#[test]
+fn a_hidden_plot_whose_line_has_an_error_keeps_its_style() {
+    let d = lines(&["a = 2", "plot y = a*x"]);
+    let ids: Vec<_> = d.entries().iter().map(|e| e.id).collect();
+    let d = actions::set_hidden(&d, ids[1], true).doc;
+    let d = set_line_text(&d, ids[0], "").doc; // now line 2 has an error
+    let reopened = load(&to_script(&d)).doc;
+    assert!(reopened.entries()[1].line.hidden);
+    assert_round_trip(&d);
+}
+
+#[test]
+fn the_settings_are_sliders_then_the_view() {
+    let d = build(&["k = 2", "slider k 0 5", "range z 0 200", "view xy", "range x -5 5", "view 3d"]);
+    let script = to_script(&d);
+    assert!(
+        script.ends_with(&format!(
+            "{SETTINGS_MARKER}\nslider k 0 5 step 0.05\nview 3d\nrange z 0 200\nview xy\nrange x -5 5\nview 3d\n"
+        )),
+        "{script}"
+    );
+    assert_round_trip(&d);
+}
+
+#[test]
+fn typed_commands_round_trip() {
+    for typed in [
+        &["y = x^2", "x = y^2", "z = 3", "y = 3"][..],
         &["plot z = x*y color #000000", "contour z = x*y", "contour x^2 + y^2 every 0.1 color #FFFFFF"],
         &["contour z = x*y every 1e-7", "contour x*y*2 every 123456789.125"],
         &["show diff(x^2, x)", "y = integrate(t^2, t, 0, x)"],
-        &["add lorenz"],
         &[
             "add lorenz",
             "set lorenz sigma 1.5 beta 0.1 dt 0.0001 steps 7 num_points 12 seed 9007199254740992",
         ],
         &["x^2", "add lorenz", "x^3", "remove x^2"],
-        &["view xz"],
         &["view yz", "range z -1e30 1e30", "range y 0.1 0.30000000000000004"],
         &["view xy", "range x -5 5", "view 3d"], // ranges kept while in 3D
         &["view xy", "range x -5 5", "view xz"], // a range for an axis not in this plane
-        &["x^2", "clear"],
+        &["x^2", "hide x^2", "clear"],
+        &["y = x color #123456", "x^2"],
     ] {
-        assert_round_trip(&build(lines));
+        assert_round_trip(&build(typed));
     }
     for mode in ["3d", "xy", "xz", "yz"] {
         assert_round_trip(&build(&[&format!("view {mode}")]));
     }
 }
 
+// ---- opening ---------------------------------------------------------------------------
+
 #[test]
-fn colors_are_kept_exactly() {
-    let doc = build(&["y = x color #123456", "x^2"]);
-    let colors: Vec<String> = doc.plots().map(|(_, p)| color_to_hex(p.color())).collect();
-    assert_eq!(colors, ["#123456", "#5c9efa"]); // a typed color doesn't use up a palette color
-    assert_round_trip(&doc);
+fn indentation_is_leading_whitespace() {
+    let out = load("z = x*y\n  contour\n\tplot\n        plot\n");
+    let indents: Vec<u8> = out.doc.entries().iter().map(|e| e.line.indent).collect();
+    assert_eq!(indents, [0, 1, 1, 2], "2 spaces and a tab are one level; 8 spaces are two");
+    let e = out.doc.entries();
+    assert!(out.doc.plot(e[1].id).is_some() && out.doc.plot(e[2].id).is_some());
+    assert!(matches!(out.doc.reading_of(e[3].id).unwrap().item, Item::Error(_)));
 }
 
 #[test]
-fn the_box_and_2d_ranges_are_each_written_from_their_view() {
-    let script = to_script(&build(&["range z 0 200"]));
-    assert!(script.ends_with("view 3d\nrange z 0 200\n"), "{script}");
-    let doc = build(&["range z 0 200", "view xy", "range x -5 5", "view 3d"]);
-    let script = to_script(&doc);
-    assert!(script.ends_with("view 3d\nrange z 0 200\nview xy\nrange x -5 5\nview 3d\n"), "{script}");
-    assert_round_trip(&doc);
+fn the_style_comes_off_the_end_in_either_order() {
+    let out =
+        load("plot y = x hidden color #ff8800\nplot y = 2x color #00FF00 hidden\nplot y = 3x color red\n");
+    let e = out.doc.entries();
+    assert_eq!(
+        (e[0].line.text.as_str(), e[0].line.hidden, color_to_hex(e[0].line.color)),
+        ("plot y = x", true, "#ff8800".into())
+    );
+    assert_eq!(
+        (e[1].line.text.as_str(), e[1].line.hidden, color_to_hex(e[1].line.color)),
+        ("plot y = 2x", true, "#00ff00".into())
+    );
+    assert_eq!(e[2].line.text, "plot y = 3x color red", "not a color: left in the text, where it's an error");
 }
 
 #[test]
-fn only_changed_lorenz_parameters_are_written() {
-    assert!(!to_script(&build(&["add lorenz"])).contains("set"));
-    assert!(to_script(&build(&["add lorenz", "set lorenz steps 9"])).contains("\nset lorenz steps 9\n"));
+fn comments_keep_their_words() {
+    let out = load("# hidden color #123456\n");
+    assert_eq!(out.doc.entries()[0].line.text, "# hidden color #123456");
 }
 
 #[test]
-fn loading_starts_from_a_blank_document_and_keeps_ids_unique() {
-    let doc = build(&["x^2", "x^3", "view xy", "range x 0 1"]);
-    let out = load_script(&doc, "y = x\n");
-    assert_eq!(out.doc.plots().count(), 1);
-    assert_eq!(out.doc.view().mode, ViewMode::ThreeD); // the old view is gone too
-    let old_ids: Vec<_> = doc.plots().map(|(id, _)| id).collect();
-    assert!(out.doc.plots().all(|(id, _)| !old_ids.contains(&id)));
+fn hidden_is_a_reserved_word() {
+    let out = commands::run(&Document::default(), "hidden = 2");
+    assert_eq!(errors(&out), ["'hidden' is a command word, so it can't be defined."]);
 }
 
 #[test]
-fn bad_lines_are_reported_with_their_line_and_the_rest_still_load() {
-    let out = load("# a comment\n\nplot y = (\n  x^2  \nview nowhere\nset lorenz rho 1\n");
-    let errors = errors(&out);
-    assert_eq!(errors.len(), 2, "{errors:?}");
-    assert!(errors[0].starts_with("line 3: Can't plot 'y = ('"), "{}", errors[0]);
-    assert_eq!(errors[1], "line 5: Unknown view 'nowhere'. Use 3d, xy, xz, or yz.");
-    assert_eq!(out.doc.plots().map(|(_, p)| p.text()).collect::<Vec<_>>(), ["x^2"]);
-    assert!(out.value);
+fn lines_without_a_color_get_palette_colors() {
+    let out = load("plot y = x\nplot y = 2x\n");
+    let colors: Vec<String> = out.doc.entries().iter().map(|e| color_to_hex(e.line.color)).collect();
+    assert_eq!(colors, ["#5c9efa", "#fa7361"]);
 }
 
 #[test]
-fn plotted_messages_are_not_repeated_when_loading() {
-    assert!(load("x^2\nview xy\n").messages.is_empty());
-}
-
-#[test]
-fn a_header_is_optional_and_windows_line_endings_work() {
-    let out = load("\u{feff}y = x\r\nview xz\r\n");
-    assert_eq!(errors(&out), Vec::<&str>::new());
-    assert_eq!(out.doc.plots().count(), 1);
+fn the_last_settings_marker_counts() {
+    let text = format!("{SETTINGS_MARKER}\nplot y = x\n{SETTINGS_MARKER}\nview xz\n");
+    let out = load(&text);
+    let texts: Vec<&str> = out.doc.entries().iter().map(|e| e.line.text.as_str()).collect();
+    assert_eq!(texts, [SETTINGS_MARKER, "plot y = x"], "an earlier marker is just a comment");
     assert_eq!(out.doc.view().mode, ViewMode::Plane(Plane::Xz));
 }
 
 #[test]
-fn a_newer_format_refuses_to_load() {
+fn only_settings_go_in_the_settings_section() {
+    let out =
+        load(&format!("{SETTINGS_MARKER}\n\n# a note\nplot y = x\nview nowhere\nslider q 0 1\nrange auto\n"));
+    assert_eq!(
+        errors(&out),
+        [
+            "line 4: only view, range and slider settings go after the settings line",
+            "line 5: Unknown view 'nowhere'. Use 3d, xy, xz, or yz.",
+            "line 6: Nothing is named q. Define it first: q = 1",
+        ]
+    );
+    assert!(out.doc.entries().is_empty());
+}
+
+#[test]
+fn a_file_without_a_marker_is_all_lines() {
+    // files saved before E2: their settings open as lines with errors, to fix by hand
+    let out = load("plot y = x color #5c9efa\nview xy\nadd lorenz\n");
+    assert_eq!(out.doc.entries().len(), 3);
+    assert_eq!(infos(&out), ["2 lines have errors: 2, 3."]);
+}
+
+#[test]
+fn opening_starts_from_a_blank_document_and_keeps_ids_unique() {
+    let doc = build(&["x^2", "x^3", "view xy", "range x 0 1"]);
+    let out = load_script(&doc, "plot y = x\n");
+    assert_eq!(out.doc.plots().count(), 1);
+    assert_eq!(out.doc.view().mode, ViewMode::ThreeD, "the old view is gone too");
+    let old_ids: Vec<_> = doc.entries().iter().map(|e| e.id).collect();
+    assert!(out.doc.entries().iter().all(|e| !old_ids.contains(&e.id)));
+}
+
+#[test]
+fn a_header_is_optional_and_windows_line_endings_work() {
+    let out = load("\u{feff}plot y = x\r\n    contour\r\n# ---- settings ----\r\nview xz\r\n");
+    assert_eq!(errors(&out), Vec::<&str>::new());
+    assert_eq!(out.doc.entries()[1].line.text, "contour");
+    assert_eq!(out.doc.view().mode, ViewMode::Plane(Plane::Xz));
+}
+
+#[test]
+fn a_newer_format_refuses_to_open() {
     let doc = build(&["x^2"]);
-    let out = load_script(&doc, "# The Calcutorium, format 2\ny = x\n");
+    let out = load_script(&doc, "# The Calcutorium, format 2\nplot y = x\n");
     assert_eq!(errors(&out), ["This file was saved by a newer version (format 2)."]);
     assert!(!out.value);
     assert_eq!(out.doc, doc);
 }
 
 #[test]
-fn file_and_history_commands_cant_run_from_a_file() {
-    let out = load("save x.calc\nopen y.calc\nnew\nundo\nredo\n");
-    assert_eq!(
-        errors(&out),
-        [
-            "line 1: 'save' only works in the command bar.",
-            "line 2: 'open' only works in the command bar.",
-            "line 3: 'new' only works in the command bar.",
-            "line 4: 'undo' only works in the command bar.",
-            "line 5: 'redo' only works in the command bar.",
-        ]
-    );
-}
-
-#[test]
-fn errors_are_capped() {
-    let out = load(&"y = (\n".repeat(50));
+fn settings_errors_are_capped() {
+    let out = load(&format!("{SETTINGS_MARKER}\n{}", "view nowhere\n".repeat(50)));
     let errors = errors(&out);
     assert_eq!(errors.len(), MAX_ERRORS + 1);
     assert_eq!(errors[MAX_ERRORS], format!("… and {} more errors.", 50 - MAX_ERRORS));
+}
+
+#[test]
+fn many_lines_with_errors_are_counted() {
+    let out = load(&"plot y = (\n".repeat(15));
+    assert_eq!(infos(&out), ["15 lines have errors: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, …"]);
 }
 
 #[test]
@@ -273,7 +428,7 @@ fn file_commands_are_recognized() {
     assert_eq!(file_command("saved = 3"), None);
 }
 
-// ---- property test: any document typing can make survives a save and open -----------
+// ---- properties: anything typed, or edited in the editor, survives a save and open --------
 
 fn number() -> impl Strategy<Value = f64> {
     prop_oneof![
@@ -349,56 +504,48 @@ fn command() -> impl Strategy<Value = String> {
     ]
 }
 
+/// Pieces of editor lines, good and bad, that refer to each other.
+const PIECES: [&str; 16] = [
+    "",
+    "# note",
+    "a = 2",
+    "a = 1/",
+    "z = x*y + a",
+    "(a, 1)",
+    "plot",
+    "contour 5",
+    "tangent at (1, 2)",
+    "plot y = a*x",
+    "contour z = x*y every 2",
+    "lorenz rho 20",
+    "view xy",
+    "z = x +",
+    "f(x) = x^2",
+    "plot y = f(x)",
+];
+
 proptest! {
     #[test]
-    fn any_typed_document_round_trips(lines in prop::collection::vec(command(), 0..25)) {
+    fn any_typed_document_round_trips(typed in prop::collection::vec(command(), 0..25)) {
         // some commands fail (a range in 3D, a duplicate plot): that's fine, the document
         // is whatever typing them made
-        let doc = lines.iter().fold(Document::default(), |doc, line| commands::run(&doc, line).doc);
+        let doc = typed.iter().fold(Document::default(), |doc, line| commands::run(&doc, line).doc);
         assert_round_trip(&doc);
     }
-}
 
-// ---- lines that saving won't write back -----------------------------------------------
-
-fn infos(out: &Outcome<bool>) -> Vec<&str> {
-    out.messages.iter().filter(|m| m.level == Level::Info).map(|m| m.text.as_str()).collect()
-}
-
-#[test]
-fn opening_warns_about_lines_saving_will_drop() {
-    let out = load("# The Calcutorium, format 1\n# problem 3b\nx^2\nshow diff(x^2, x)\ny = (\nHELP\n");
-    assert_eq!(
-        infos(&out),
-        [
-            "Saving rewrites this file from the scene, so its comments, show and help lines and lines with errors \
-             won't be kept (lines 2, 4, 5, 6)."
-        ]
-    );
-    assert_eq!(errors(&out).len(), 1); // the warning comes after the line errors
-    assert_eq!(out.messages.last().unwrap().level, Level::Info);
-}
-
-#[test]
-fn the_warning_names_only_the_kinds_present() {
-    let out = load("# just a note\nx^2\n");
-    assert_eq!(
-        infos(&out),
-        ["Saving rewrites this file from the scene, so its comments won't be kept (line 1)."]
-    );
-}
-
-#[test]
-fn a_file_saving_writes_back_unchanged_has_no_warning() {
-    assert!(infos(&load(EXAMPLE)).is_empty()); // its header isn't a lost comment
-}
-
-#[test]
-fn many_lost_lines_are_counted() {
-    let out = load(&"# note\n".repeat(15));
-    assert!(
-        infos(&out)[0].ends_with("(lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, … 15 lines in all)."),
-        "{:?}",
-        infos(&out)
-    );
+    #[test]
+    fn any_edited_document_round_trips(
+        edits in prop::collection::vec((0..PIECES.len(), 0u8..3, any::<bool>(), any::<[u8; 3]>()), 0..14)
+    ) {
+        let mut doc = Document::default();
+        for (piece, indent, hidden, [r, g, b]) in edits {
+            let out = insert_line(&doc, usize::MAX, indent, PIECES[piece]);
+            let id = out.value;
+            doc = set_color(&out.doc, id, rgb(r, g, b)).doc;
+            if hidden && doc.plot(id).is_some() {
+                doc = actions::set_hidden(&doc, id, true).doc;
+            }
+        }
+        assert_round_trip(&doc);
+    }
 }

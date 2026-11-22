@@ -28,27 +28,32 @@ diff(x^2*y, x)                   → 2*x*y
 
 ## Saving
 
-A saved scene is a text file of the same commands you'd type, so it's easy to read, edit
-by hand, and keep in git next to your homework. **File → Save** (Ctrl+S) or `save hw3`
-writes `hw3.calc`; **File → Open…** (Ctrl+O) or `open hw3` reads one back, and opening can
-be undone. Anything that would throw away unsaved changes asks first.
+A saved scene is a text file of the lines you wrote, so it's easy to read, edit by hand,
+and keep in git next to your homework. **File → Save** (Ctrl+S) or `save hw3` writes
+`hw3.calc`; **File → Open…** (Ctrl+O) or `open hw3` reads one back, and opening can be
+undone. Anything that would throw away unsaved changes asks first.
 
 ```
 # The Calcutorium, format 1
-plot z = sin(x)*cos(y) color #5c9efa
-contour z = sin(x)*cos(y) every 0.5 color #fa7361
-add lorenz
-set lorenz rho 20
+a = 2
+z = x^2 + a*y^2
+    plot color #5c9efa
+    contour 5 color #fa7361 hidden
+# problem 3: the tangent at (1, 2)
+    tangent at (1, 2) color #66d980
+lorenz rho 20
+# ---- settings ----
+slider a 0 5 step 0.1
 view xy
 range x -5 5
-range y -2.5 2.5
 ```
 
-Blank lines and `#` comments are ignored. A bad line is reported with its line number and
-the rest still load. The file holds what you made (plots, colors, contour spacing,
-simulation settings, the view and its ranges), not where the camera was. Saving rewrites
-the file from the scene, so comments and `show` lines in a hand-written file aren't kept:
-opening such a file says which lines those are.
+Every line is written back exactly as it was: comments, blank lines, indentation (4
+spaces per level) and lines with errors too. A line that draws ends with its color, and
+`hidden` if it's hidden. Opening keeps a bad line (it draws nothing until it's fixed) and
+says which lines have errors. After the last `# ---- settings ----` line come the slider
+ranges and the view; anything else there is reported and skipped. The file holds what you
+made, not where the camera was.
 
 `save hw4` puts `hw4.calc` next to the file you have open (or in Documents if none is).
 Undo goes back across an Open or New, and the window title and Save follow it back to the

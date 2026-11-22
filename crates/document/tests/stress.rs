@@ -92,3 +92,52 @@ fn removing_a_row_with_a_huge_block_is_quick() {
     let removed = on_small_stack(30, move || actions::remove_line(&doc, row).doc);
     assert!(removed.entries().is_empty());
 }
+
+// ---- files (E2) ----------------------------------------------------------------------------
+
+#[test]
+fn the_longest_file_opens_and_saves_quickly() {
+    use document::{load_script, to_script};
+    let mut text = String::from("z = x*y\n");
+    for i in 1..MAX_LINES - 3 {
+        text.push_str(if i % 2 == 0 {
+            "    plot color #5c9efa\n"
+        } else {
+            "    contour 5 color #fa7361 hidden\n"
+        });
+    }
+    text.push_str("# ---- settings ----\nview xy\n");
+    let (lines, script) = on_small_stack(60, move || {
+        let out = load_script(&Document::default(), &text);
+        (out.doc.entries().len(), to_script(&out.doc))
+    });
+    assert_eq!(lines, MAX_LINES - 3);
+    assert!(script.ends_with("# ---- settings ----\nview xy\n"));
+}
+
+#[test]
+fn hostile_style_suffixes_never_panic() {
+    use document::load_script;
+    let lines = [
+        " hidden",
+        "hidden",
+        "plot y = x hidden hidden hidden",
+        "plot y = x color",
+        "plot y = x color #",
+        "plot y = x color #12345",
+        "plot y = x color #1234567 hidden",
+        "plot y = x color #é23456",
+        "plot y = x  color #123456  hidden",
+        "\t\t\t\tplot",
+        "                                        plot",
+        "color #123456",
+        "# ---- settings ----",
+        "# ---- settings ----",
+        "range",
+        "slider",
+        "view",
+    ];
+    let text = lines.join("\n");
+    let out = on_small_stack(30, move || load_script(&Document::default(), &text));
+    assert!(out.value);
+}
