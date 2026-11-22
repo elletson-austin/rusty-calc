@@ -117,68 +117,91 @@ fn number(expr: &Expr) -> Result<f64> {
     Ok(value)
 }
 
-const USAGE: &str = "A tangent plane is written: tangent z = x^2 + y^2 at (1, 2)";
+const USAGE: &str = "A tangent is written: tangent z = x^2 + y^2 at (1, 2), or tangent y = x^2 at 1";
 
-/// A tangent plane to a surface, for the `tangent <surface> at (a, b)` plot.
+/// A tangent to a graph at a point, for the `tangent <graph> at <point>` plot: the tangent
+/// line to a curve (`y = x^2 at 1`) or the tangent plane to a surface (`z = x^2 + y^2 at
+/// (1, 2)`). Everything indexed by input has one entry per input of the graph: 1 or 2.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tangent {
     /// What the user typed after `tangent`: `z = x^2 + y^2 at (1, 2)`.
     pub text: String,
-    /// The surface, `z = x^2 + y^2`.
+    /// The graph: a curve (one input) or a surface (two), `z = x^2 + y^2`.
     pub surface: Equation,
-    /// Where it touches, in the surface's input axes (x and y for z = f(x, y)).
-    pub point: [f64; 2],
-    /// The surface's value there: the point is (point, height) on the surface.
+    /// Where it touches, in the graph's input axes (x and y for z = f(x, y)).
+    pub point: Vec<f64>,
+    /// The graph's value there: the point of contact is (point, height).
     pub height: f64,
-    /// The surface's slopes there, along its two input axes.
-    pub slopes: [f64; 2],
-    /// The plane, as an equation in the same axes: `z = 5 + 2*(x - 1) + 4*(y - 2)`.
+    /// The graph's slopes there, along each input axis.
+    pub slopes: Vec<f64>,
+    /// The tangent line or plane, as an equation in the same axes:
+    /// `z = 5 + 2*(x - 1) + 4*(y - 2)`, `y = 1 + 2*(x - 1)`.
     pub plane: Equation,
 }
 
 impl Tangent {
-    /// The plane at (u, v), in the surface's input axes, as a point in 3D.
-    pub fn plane_at(&self, u: f64, v: f64) -> [f64; 3] {
-        let [a, b] = self.surface.inputs[..] else { unreachable!("a Tangent's surface has 2 inputs") };
+    /// The tangent at `inputs` (one per input of the graph), as a point in 3D.
+    pub fn at(&self, inputs: &[f64]) -> [f64; 3] {
         let mut p = [0.0; 3];
-        p[a.index()] = u;
-        p[b.index()] = v;
-        p[self.surface.output.index()] =
-            self.height + self.slopes[0] * (u - self.point[0]) + self.slopes[1] * (v - self.point[1]);
+        let mut value = self.height;
+        for (((axis, &input), &slope), &touch) in
+            self.surface.inputs.iter().zip(inputs).zip(&self.slopes).zip(&self.point)
+        {
+            p[axis.index()] = input;
+            value += slope * (input - touch);
+        }
+        p[self.surface.output.index()] = value;
         p
     }
 
     /// The point of contact in 3D: (x, y, z).
     pub fn contact(&self) -> [f64; 3] {
-        self.plane_at(self.point[0], self.point[1])
+        self.at(&self.point)
     }
 }
 
-/// Reads `<surface> at (a, b)`, against `defs` (the point may use defined constants).
+/// `<graph> at (a, b)` or `<graph> at a` → the graph's text and the point's coordinates'
+/// texts, as typed (`"a"`, `"2*b"`, `"1.5"`). `None` if it isn't written that way; how many
+/// coordinates there should be is `parse_tangent_with`'s to check.
+pub fn split_tangent_text(text: &str) -> Option<(&str, Vec<&str>)> {
+    let (surface, point) = text.trim().rsplit_once(" at ")?;
+    let point = point.trim();
+    let parts = if point.starts_with('(') {
+        let Some((parts, "")) = split_tuple(point) else { return None };
+        parts.into_iter().map(str::trim).collect()
+    } else {
+        vec![point]
+    };
+    (!parts.iter().any(|p| p.is_empty())).then(|| (surface.trim(), parts))
+}
+
+/// Reads `<graph> at <point>`, against `defs` (the point may use defined constants): a
+/// curve's tangent line at `a` (or `(a)`), or a surface's tangent plane at `(a, b)`.
 pub fn parse_tangent_with(text: &str, defs: &Definitions) -> Result<Tangent> {
     let text = text.trim();
-    let Some((surface_text, point_text)) = text.rsplit_once(" at ") else {
+    let Some((surface_text, coords)) = split_tangent_text(text) else {
         return Err(MathError::new(USAGE));
     };
     let surface = parse_equation_with(surface_text, defs)?;
-    let [a, b] = surface.inputs[..] else {
+    let inputs = &surface.inputs;
+    if inputs.is_empty() {
         return Err(MathError::new(format!(
-            "A tangent plane needs a surface (2 input variables); '{}' has {}. For a tangent line, plot y = tangent(f, a).",
-            surface.text,
-            surface.inputs.len()
+            "'{}' has no input variable, so it has no tangent to draw at a point",
+            surface.text
         )));
-    };
-    let Some((parts, "")) = split_tuple(point_text) else {
-        return Err(MathError::new(USAGE));
-    };
-    let [pa, pb] = parts[..] else {
-        return Err(MathError::new(format!("The point is 2 numbers, ({a}, {b}); this has {}", parts.len())));
-    };
-    let point = [number(&parse_with(pa, defs)?)?, number(&parse_with(pb, defs)?)?];
-    let names = [a.name(), b.name()];
+    }
+    if coords.len() != inputs.len() {
+        let names: Vec<&str> = inputs.iter().map(|a| a.name()).collect();
+        let (count, written) = match names[..] {
+            [one] => ("1 number".to_string(), format!("{one} = a")),
+            _ => (format!("{} numbers", names.len()), format!("({})", names.join(", "))),
+        };
+        return Err(MathError::new(format!("The point is {count}, {written}; this has {}", coords.len())));
+    }
+    let point = coords.iter().map(|c| number(&parse_with(c, defs)?)).collect::<Result<Vec<f64>>>()?;
+    let names: Vec<&str> = inputs.iter().map(|a| a.name()).collect();
     let (height, slopes) = value_and_slopes(&surface.expr, &names, &point)?;
     let plane_expr = linear_expr(height, &names, &point, &slopes);
     let plane = parse_equation_with(&format!("{} = {plane_expr}", surface.output), &Definitions::default())?;
-    let slopes = [slopes[0], slopes[1]];
     Ok(Tangent { text: text.to_string(), surface, point, height, slopes, plane })
 }

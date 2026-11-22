@@ -32,10 +32,19 @@ pub struct Parametric {
     /// x(t), y(t), and z(t) if there are three.
     pub components: Vec<Expr>,
     pub t_range: (f64, f64),
+    /// Whether a range was written (`for t from …`).
+    ranged: bool,
     compiled: Vec<Compiled>,
 }
 
 impl Parametric {
+    /// A list with no `t` in it and no range is a point, not a curve: `(1, 2, 3)`, `(a, b)`
+    /// (z = 0 when there are two). Its coordinates, if so.
+    pub fn fixed_point(&self) -> Option<[f64; 3]> {
+        let uses_t = self.components.iter().any(|c| free_vars(c).contains("t"));
+        (!uses_t && !self.ranged).then(|| self.point(0.0))
+    }
+
     /// The point at `t` (z = 0 for a two-component curve). NaN where it's undefined.
     pub fn point(&self, t: f64) -> Point {
         let mut point = [0.0; 3];
@@ -94,12 +103,13 @@ pub fn parse_parametric_with(text: &str, defs: &Definitions) -> Result<Parametri
     }
 
     let t_range = parse_range(rest, defs)?;
-    Ok(Parametric { text: text.to_string(), components, t_range, compiled })
+    let ranged = !rest.is_empty();
+    Ok(Parametric { text: text.to_string(), components, t_range, ranged, compiled })
 }
 
 /// `(a, b, c) rest` → (["a", "b", "c"], "rest"), splitting only at commas outside
 /// any inner parentheses. `None` if `text` doesn't start with a closed `(`.
-pub(crate) fn split_tuple(text: &str) -> Option<(Vec<&str>, &str)> {
+pub fn split_tuple(text: &str) -> Option<(Vec<&str>, &str)> {
     let text = text.trim();
     if !text.starts_with('(') {
         return None;

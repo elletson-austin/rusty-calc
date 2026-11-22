@@ -20,6 +20,9 @@ DESIGN.md still explains the vision and principles.
 - [ ] Set one plot's domain (e.g. a region for a double integral), beyond the box's
 - [ ] Gradient vector field: arrows of ∇f on a grid
 - [x] Tangent plane to a surface at a point: `tangent z = f at (a, b)`, and `tangent(f, a[, b])`
+- [x] Tangent line to a curve: `tangent y = x^2 at 1`
+- [x] Drag a tangent's point (along the surface in 3D, along the curve in 2D)
+- [x] Points: `(1, 2, 3)`, `(a, b)`; drag them (2D, and level in 3D with the wheel for height)
 - [ ] Axis labels (x, y, z) and tick numbers in the 3D view
 - [ ] Color surfaces by height (colormap) instead of a single color
 
@@ -47,4 +50,4 @@ DESIGN.md still explains the vision and principles.
 - [x] Save/load a scene to a file
 - [x] Undo and redo
 - [x] `remove`, "already plotted" and contour updates match plots by meaning, not exact text
-- [ ] Hide/show toggle per plot
+- [x] Hide/show toggle per plot (click the row's color dot; `hide`, `unhide`)

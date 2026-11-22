@@ -80,8 +80,8 @@ pub struct Frame {
 
 /// What to draw for `doc` through `camera`, in a view of `width` × `height` points.
 ///
-/// In 3D: the axes, then every plot. In 2D: the grid over the visible ranges (the fixed
-/// ranges, if both are set), then every plot. A plot with nothing to show in this region
+/// In 3D: the axes, then every plot that isn't hidden. In 2D: the grid over the visible ranges (the fixed
+/// ranges, if both are set), then every plot that isn't hidden. A plot with nothing to show in this region
 /// (a surface in 2D) is still listed: its build gives `None`.
 pub fn frame(doc: &Document, camera: Camera, width: f64, height: f64) -> Frame {
     let (view, projection, eye, region) = match camera {
@@ -104,7 +104,7 @@ pub fn frame(doc: &Document, camera: Camera, width: f64, height: f64) -> Frame {
             DrawItem { key: Key::Grid, signature: Signature::Grid { plane, h_range, v_range } }
         }
     };
-    let plots = doc.plots().map(|(id, plot)| DrawItem {
+    let plots = doc.visible_plots().map(|(id, plot)| DrawItem {
         key: Key::Plot(id),
         signature: Signature::Plot { plot: Box::new(plot.clone()), region },
     });

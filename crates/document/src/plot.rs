@@ -66,6 +66,9 @@ pub enum PlotKind {
     /// `(cos(t), sin(t), t/4) for t from 0 to 2*pi`: a point for each t. Drawn in 3D, and
     /// in a 2D plane when it lies flat in it.
     Parametric,
+    /// `(1, 2, 3)` or `(a, b)` (z = 0): a list with no t in it is a point, drawn as a dot in
+    /// 3D, and in a 2D view only if it lies in that plane. It can be dragged.
+    Point,
     /// `tangent z = x^2 + y^2 at (1, 2)`: a patch of the tangent plane around the point, and
     /// a dot there (3D only).
     Tangent,
@@ -73,7 +76,7 @@ pub enum PlotKind {
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 5] = ["curve", "surface", "contour", "parametric", "tangent"];
+    pub const NAMES: [&str; 6] = ["curve", "surface", "contour", "parametric", "tangent", "point"];
 
     pub fn name(&self) -> &'static str {
         match self {
@@ -81,6 +84,7 @@ impl PlotKind {
             PlotKind::Surface => "surface",
             PlotKind::Contour { .. } => "contour",
             PlotKind::Parametric => "parametric",
+            PlotKind::Point => "point",
             PlotKind::Tangent => "tangent",
         }
     }
@@ -89,6 +93,7 @@ impl PlotKind {
     pub fn points(&self) -> usize {
         match self {
             PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
+            PlotKind::Point => 1,
             PlotKind::Surface => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
             PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
@@ -101,7 +106,7 @@ impl PlotKind {
         match self {
             PlotKind::Curve => &[0, 1],
             PlotKind::Surface | PlotKind::Contour { .. } => &[2],
-            PlotKind::Parametric | PlotKind::Tangent => &[],
+            PlotKind::Parametric | PlotKind::Point | PlotKind::Tangent => &[],
         }
     }
 }
@@ -163,6 +168,22 @@ impl Plot {
     }
 
     /// A parametric curve, if it isn't too slow to draw.
+    /// A point: a list with no t in it.
+    pub fn point(list: Parametric, color: Color) -> Result<Plot> {
+        if list.fixed_point().is_none() {
+            return Err(MathError::new(format!("'{}' depends on t: it's a curve, not a point", list.text)));
+        }
+        Ok(Plot { source: Source::Parametric(list), color, kind: PlotKind::Point })
+    }
+
+    /// Where a point is, for `PlotKind::Point` (z = 0 for a point typed as (x, y)).
+    pub fn position(&self) -> Option<[f64; 3]> {
+        match (&self.source, self.kind) {
+            (Source::Parametric(list), PlotKind::Point) => list.fixed_point(),
+            _ => None,
+        }
+    }
+
     pub fn parametric(curve: Parametric, color: Color) -> Result<Plot> {
         let kind = PlotKind::Parametric;
         check_cost(&curve.text, kind, curve.cost_per_point())?;
@@ -184,10 +205,16 @@ impl Plot {
     }
 
     /// What typing `text` plots, read against `defs`: a parametric curve for a list like
-    /// `(cos(t), sin(t))`, otherwise the graph of the equation.
+    /// `(cos(t), sin(t))`, a point for a list with no t (`(1, 2, 3)`), otherwise the graph
+    /// of the equation.
     pub fn from_text(text: &str, defs: &Definitions, color: Color) -> Result<Plot> {
         if is_parametric(text) {
-            Plot::parametric(parse_parametric_with(text, defs)?, color)
+            let list = parse_parametric_with(text, defs)?;
+            if list.fixed_point().is_some() {
+                Plot::point(list, color)
+            } else {
+                Plot::parametric(list, color)
+            }
         } else {
             Plot::graph(parse_equation_with(text, defs)?, color)
         }
@@ -241,6 +268,7 @@ impl Plot {
             Source::Parametric(curve) if kind == PlotKind::Parametric => {
                 Plot::parametric(curve.clone(), self.color)?
             }
+            Source::Parametric(list) if kind == PlotKind::Point => Plot::point(list.clone(), self.color)?,
             Source::Parametric(curve) => {
                 return Err(MathError::new(format!(
                     "'{}' is a parametric curve; it can't be drawn as a {}",
@@ -268,7 +296,7 @@ impl Plot {
     /// stops having 2 inputs, and a tangent plane stays one (`<surface> at (a, b)`).
     pub fn with_text(&self, text: &str, defs: &Definitions) -> Result<Plot> {
         let plot = match self.kind {
-            PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => {
+            PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric | PlotKind::Point => {
                 Plot::from_text(text, defs, self.color)?
             }
             PlotKind::Contour { .. } => Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?,
@@ -281,7 +309,9 @@ impl Plot {
     /// contour (whose text could also be a surface).
     pub fn label(&self) -> String {
         match self.kind {
-            PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => self.text().to_string(),
+            PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric | PlotKind::Point => {
+                self.text().to_string()
+            }
             PlotKind::Contour { .. } => format!("contour {}", self.text()),
             PlotKind::Tangent => format!("tangent {}", self.text()),
         }

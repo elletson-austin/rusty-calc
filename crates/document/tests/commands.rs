@@ -198,3 +198,52 @@ fn editing_a_row_into_a_copy_is_refused() {
     let outcome = document::actions::edit_plot(doc, second, "y=x^2");
     assert_eq!(outcome.doc.plot(second).unwrap().text(), "y=x^2");
 }
+
+// ---- hiding plots ----
+
+fn hidden(session: &Session) -> Vec<bool> {
+    session.doc().plots().map(|(id, _)| session.doc().is_hidden(id)).collect()
+}
+
+#[test]
+fn hide_and_unhide() {
+    let mut session = run(&["y = x^2", "z = x*y", "hide y=x^2"]);
+    assert_eq!(hidden(&session), [true, false], "matched by meaning");
+    assert_eq!(last_message(&session), "Hid y = x^2");
+    assert_eq!(session.doc().visible_plots().count(), 1);
+    session.run_command("unhide y = x^2");
+    assert_eq!(hidden(&session), [false, false]);
+    assert_eq!(last_message(&session), "Showed y = x^2");
+    session.run_command("undo");
+    assert_eq!(hidden(&session), [true, false], "hiding is an undo step");
+}
+
+#[test]
+fn hide_picks_a_kind_like_remove() {
+    let mut session = run(&["x*y", "contour x*y", "hide x*y"]);
+    assert_eq!(
+        last_error(&session),
+        "'x*y' is plotted more than one way. Use 'hide surface x*y' or 'hide contour x*y'."
+    );
+    session.run_command("hide contour x*y");
+    assert_eq!(hidden(&session), [false, true]);
+    assert_eq!(last_error(&run(&["hide y = x^3"])), "No plot 'y = x^3'");
+    assert_eq!(last_error(&run(&["hide"])), "Usage: hide [curve|surface|contour|parametric|tangent] <plot>");
+}
+
+#[test]
+fn editing_a_hidden_plot_keeps_it_hidden() {
+    let session = run(&["y = x^2", "hide y = x^2"]);
+    let (id, _) = session.doc().plots().next().unwrap();
+    let doc = document::actions::edit_plot(session.doc(), id, "y = x^3").doc;
+    assert!(doc.is_hidden(id));
+}
+
+#[test]
+fn hidden_plots_are_saved_hidden() {
+    let session = run(&["y = x^2", "contour x*y", "hide contour x*y"]);
+    let script = document::to_script(session.doc());
+    assert!(script.contains("contour x*y color #fa7361\nhide contour x*y\n"), "{script}");
+    let loaded = document::load_script(&document::Document::default(), &script);
+    assert_eq!(&loaded.doc, session.doc());
+}

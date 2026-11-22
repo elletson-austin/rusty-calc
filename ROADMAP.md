@@ -29,7 +29,7 @@ the UI reads the document every frame, so no change events are needed.
 | 7 | Analysis tools: `sum`/`product`, `taylor`, `solve`, `piecewise` | — (Rust only) |
 | 8 | Complex numbers, opt-in: a complex evaluator and a complex-plane view | — (Rust only) |
 | 9 | Vectors and matrices as values (its own design write-up first) | — (Rust only) |
-| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, then gradient fields, `hessdet` | — (Rust only) |
+| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, then gradient fields, `hessdet` | — (Rust only) |
 
 Steps 6–9 are planned below. Step 6 is small and self-contained, so it can go before Step 5
 if a course needs it sooner. Step 8's design has open questions to settle before it starts.
@@ -458,6 +458,44 @@ build opening a file with definitions reports each definition line as an error.
         the dot, outside the box, nothing in 2D), UI tests (the row's equation, the menu),
         a GPU test (the dot drawn where the point lands), stress cases.
 
+- [x] **M3. Dragging, points, tangent lines, hiding** (2026-11-21; the user's design: points
+      show where they lie, 3D drags slide level with the wheel for height, curves get
+      tangent lines now, and plots get an explicit hide/show toggle).
+      - **Picking is pure** (`render::picking`): `ray_at` (the line of sight under the
+        cursor, both projections), `dot_at` (the plot whose dot is under it, within 8
+        points, only where the dot is drawn), `drag_to` (what a drag to the cursor does: a
+        `Move`), `dragged_point` (a ray meeting a surface: step through the box, then
+        bisect; else the level plane through the point), `along_curve` (the curve's point
+        nearest the cursor on screen: sample, then golden-section), `lifted` (the wheel),
+        `round_for_view` (about a thousandth of the box or view). Every loop is bounded.
+      - **The viewport holds one handle at a time**: a press on a dot (where the button
+        went down: egui starts a drag only after a few pixels, which a UI test caught)
+        grabs it for the drag, as one undo step (the slider's gesture); the camera stays
+        put, the cursor is a hand, and in 3D the wheel lifts a held point instead of
+        zooming.
+      - **Moving rewrites what was typed** (`move_coordinates`, shared): a coordinate
+        written as a number gets the new number, one written as a defined constant slides
+        it (its slider follows), anything else (`2*a`) refuses with a message. Refused
+        moves (a cone's tip) are skipped mid-drag.
+      - **Points**: a list with no `t` and no range is `PlotKind::Point` (the same list,
+        `Parametric::fixed_point`): a dot in 3D inside the box, and in a 2D view only if it
+        lies in that plane (`point_shown`), so `(1, 2)` shows in xy. `move_point`; a point
+        typed with two coordinates stays in the xy plane.
+      - **Tangent lines**: `Tangent` now holds 1 or 2 inputs; `tangent y = x^2 at 1` (or
+        `at (1)`) draws the line across the box in 3D and across the view where its curve
+        shows, with its dot. A line's point keeps the way it was written when moved.
+      - **Hiding**: `Entry::hidden` (bookkeeping like the id: an edit keeps it),
+        `visible_plots()`, `hide`/`unhide` commands matched like `remove`, saved as a
+        `hide <kind> <text>` line after the plot. Hidden plots aren't drawn, read out or
+        grabbed. The row's color dot is the toggle: filled when drawn, a ring when hidden.
+      - Tests: mathcore (fixed points, tangent lines, splitting), document (points,
+        moving with numbers/constants/expressions, hiding, both command properties), render
+        (rays through points in both projections, dots, surface hits, the level fallback,
+        lines along curves, point visibility, meshes), UI tests (dragging a tangent plane's
+        dot, a point in xy, lifting with the wheel, a tangent line along its curve, the dot
+        toggle; one shown to fail without the feature), and a GPU test (dots drawn where the
+        points land, a hidden plot not drawn at all).
+
 ## Step 5: ODE systems (Python roadmap Step 5)
 
 Planned in the Python ROADMAP.md (Step 5): general ODE systems in mathcore, simulations as
@@ -655,7 +693,7 @@ cover.
   there's at most one plot per meaning and kind. Parity: with `z = x*y` and `contour x*y`
   plotted, `remove x*y` now asks which (Python removed the contour, the one with that text).
 - **New function names change how words split** (Step 6): `gamma`, `lgamma`, `digamma`,
-  `polygamma`, `factorial`, `tangent` (and the reserved `at`), and the trig family's `asec acsc acot sech csch coth asech
+  `polygamma`, `factorial`, `tangent` (and the reserved `at`, `point`, `hide`, `unhide`), and the trig family's `asec acsc acot sech csch coth asech
   acsch acoth`. A file defining `gamma = 2` no longer opens cleanly, and `acot(x)` with a
   constant `a` defined is now arccot, where Python read it as `a*cot(x)` (as `asin` already
   worked in both).

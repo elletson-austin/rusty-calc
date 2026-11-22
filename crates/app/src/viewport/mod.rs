@@ -24,9 +24,10 @@ mod cache;
 mod gpu;
 mod overlay;
 
-use document::{Session, actions};
+use document::{Gesture, ObjectId, Session, actions};
 use eframe::egui::{self, Key, Rect, Sense};
 use eframe::egui_wgpu;
+use render::picking::{self, Move};
 use render::{Bounds, Camera, Cameras, Input, Region, frame, navigate, plane_point, readout};
 
 use cache::MeshCache;
@@ -49,6 +50,9 @@ pub struct Viewport {
     /// `None` without a GPU (UI tests that don't render): then only text is shown.
     gpu: Option<Gpu>,
     cache: MeshCache,
+    /// The handle being dragged (a tangent plane's dot), and the gesture that makes the
+    /// drag one undo step.
+    held: Option<(ObjectId, Gesture)>,
     /// Where the viewport was last frame, to know whether the pointer is over it.
     rect: Option<Rect>,
 }
@@ -61,7 +65,83 @@ impl Viewport {
             framed: render::DEFAULT_BOUNDS, // what the default camera frames
             gpu: render_state.map(Gpu::new),
             cache: MeshCache::default(),
+            held: None,
             rect: None,
+        }
+    }
+
+    /// Dragging a handle (a tangent plane's dot) instead of the camera. A press on one holds
+    /// it until the button is let go: the plot follows the cursor, the whole drag is one
+    /// undo step, and the camera stays put meanwhile. Hovering over one shows a hand.
+    fn drag_handles(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        rect: Rect,
+        session: &mut Session,
+        input: &mut Input,
+    ) {
+        let (width, height) = (f64::from(rect.width()), f64::from(rect.height()));
+        let to_view = |pos: egui::Pos2| (f64::from(pos.x - rect.left()), f64::from(pos.y - rect.top()));
+        let pointer = response.interact_pointer_pos().or(response.hover_pos()).map(to_view);
+
+        // a drag starts once the pointer has moved a little, so look where it was pressed
+        let pressed_at = ui.input(|i| i.pointer.press_origin()).map(to_view);
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(at) = pressed_at
+        {
+            let plan = frame(session.doc(), self.camera, width, height);
+            if let Some(id) = picking::dot_at(session.doc(), &plan, at) {
+                self.held = Some((id, session.begin_gesture()));
+            }
+        }
+        match self.held {
+            Some((id, gesture)) => {
+                input.drag = (0.0, 0.0); // the camera stays put
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                if let Some(at) = pointer {
+                    let plan = frame(session.doc(), self.camera, width, height);
+                    let plot = session.doc().plot(id);
+                    let tangent_point = plot.and_then(|p| p.tangent_plane()).map(|t| t.point.clone());
+                    let position = plot.and_then(|p| p.position());
+                    // only when it actually moved, so holding still doesn't fill the log
+                    match picking::drag_to(session.doc(), &plan, id, at) {
+                        Some(Move::TangentPoint(point)) if tangent_point.as_deref() != Some(&point[..]) => {
+                            session.apply_in(gesture, |doc| actions::move_tangent_point(doc, id, &point));
+                        }
+                        Some(Move::TangentLine(u)) if tangent_point.as_deref() != Some(&[u][..]) => {
+                            session.apply_in(gesture, |doc| actions::move_tangent_point(doc, id, &[u]));
+                        }
+                        Some(Move::Point(moved)) if position != Some(moved) => {
+                            session.apply_in(gesture, |doc| actions::move_point(doc, id, moved));
+                        }
+                        Some(Move::TangentPoint(_) | Move::TangentLine(_) | Move::Point(_)) | None => {} // didn't move
+                    }
+                }
+                // in 3D, the scroll wheel raises or lowers a held point (instead of zooming)
+                let held_point = session.doc().plot(id).and_then(|p| p.position());
+                if let (Some(p), Region::ThreeD(bounds), true) =
+                    (held_point, frame(session.doc(), self.camera, width, height).region, input.scroll != 0.0)
+                {
+                    let lifted = picking::lifted(p, input.scroll, bounds);
+                    if lifted != p {
+                        session.apply_in(gesture, |doc| actions::move_point(doc, id, lifted));
+                    }
+                    input.scroll = 0.0;
+                }
+                if !response.dragged() {
+                    self.held = None; // let go
+                }
+            }
+            None => {
+                let hovering = pointer.is_some_and(|at| {
+                    let plan = frame(session.doc(), self.camera, width, height);
+                    picking::dot_at(session.doc(), &plan, at).is_some()
+                });
+                if hovering {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                }
+            }
         }
     }
 
@@ -114,7 +194,8 @@ impl Viewport {
             self.cameras = self.cameras.with(Camera::ThreeD(self.cameras.three_d.framed(bounds)));
             self.framed = bounds;
         }
-        let input = collect_input(ui, &response, rect);
+        let mut input = collect_input(ui, &response, rect);
+        self.drag_handles(ui, &response, rect, session, &mut input);
         let navigated = navigate(self.cameras.for_view(session.doc().view()), &input, width, height);
         if navigated.took_control && session.doc().view().has_ranges() {
             session.apply(actions::auto_range); // the user took control of the 2D view
@@ -181,7 +262,7 @@ impl Viewport {
                         v_range,
                     );
                     let step = ((h_range.1 - h_range.0) / width).min((v_range.1 - v_range.0) / height);
-                    let lines = readout(doc.plots().map(|(_, p)| p), plane, point, step);
+                    let lines = readout(doc.visible_plots().map(|(_, p)| p), plane, point, step);
                     overlay::readout(&painter, PlaneToScreen { rect, h_range, v_range }, &lines);
                 }
             }

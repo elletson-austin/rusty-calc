@@ -33,6 +33,7 @@ enum RowAction {
     Edit(ObjectId, String),
     SetInterval(ObjectId, Option<f64>),
     Remove(ObjectId),
+    SetHidden(ObjectId, bool),
 }
 
 impl PlotList {
@@ -44,7 +45,11 @@ impl PlotList {
         for (id, plot) in doc.plots() {
             let interval = match plot.kind() {
                 PlotKind::Contour { interval } => Some(interval.unwrap_or(0.0)),
-                PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric | PlotKind::Tangent => None,
+                PlotKind::Curve
+                | PlotKind::Surface
+                | PlotKind::Parametric
+                | PlotKind::Point
+                | PlotKind::Tangent => None,
             };
             let row = self.rows.entry(id).or_insert_with(|| RowEdit {
                 text: plot.text().to_string(),
@@ -54,9 +59,25 @@ impl PlotList {
             });
 
             ui.horizontal(|ui| {
-                let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                // the color dot is the hide/show toggle: filled while drawn, a ring while hidden
+                let hidden = doc.is_hidden(id);
+                let (dot, toggle) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::click());
                 let [r, g, b] = plot.color().map(|c| (c * 255.0).round() as u8);
-                ui.painter().circle_filled(dot.center(), 5.0, egui::Color32::from_rgb(r, g, b));
+                let color = egui::Color32::from_rgb(r, g, b);
+                if hidden {
+                    ui.painter().circle_stroke(dot.center(), 4.5, egui::Stroke::new(1.5, color));
+                } else {
+                    ui.painter().circle_filled(dot.center(), 5.0, color);
+                }
+                let (verb, tip) =
+                    if hidden { ("Show", "Hidden: click to draw it") } else { ("Hide", "Click to hide") };
+                let toggle = toggle.on_hover_text(tip).accessible_name(format!("{verb} {}", plot.text()));
+                if toggle.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if toggle.clicked() {
+                    todo.push(RowAction::SetHidden(id, !hidden));
+                }
                 ui.add_sized(
                     [52.0, 18.0],
                     egui::Label::new(egui::RichText::new(plot.kind().name()).small().weak()),
@@ -138,6 +159,7 @@ impl PlotList {
                     session.apply(|doc| actions::set_contour_interval(doc, id, interval));
                 }
                 RowAction::Remove(id) => session.apply(|doc| actions::remove_plot(doc, id)),
+                RowAction::SetHidden(id, hidden) => session.apply(|doc| actions::set_hidden(doc, id, hidden)),
             }
         }
     }

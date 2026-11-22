@@ -26,6 +26,9 @@ pub enum SceneObject {
 pub struct Entry {
     pub id: ObjectId,
     pub object: SceneObject,
+    /// Hidden objects stay in the document (and the plot list) but aren't drawn, read out,
+    /// or dragged. Like the id, it's bookkeeping, not math: editing a plot keeps it.
+    pub hidden: bool,
 }
 
 /// A definition and its id (ids are shared with objects, so they never collide).
@@ -164,8 +167,25 @@ impl Document {
     pub fn add(&self, object: SceneObject) -> (Document, ObjectId) {
         let id = ObjectId(self.next_id);
         let mut entries = self.entries.clone();
-        entries.push(Entry { id, object });
+        entries.push(Entry { id, object, hidden: false });
         (Document { next_id: self.next_id + 1, ..self.with_entries(entries) }, id)
+    }
+
+    /// Every plot that's drawn (not hidden), in order.
+    pub fn visible_plots(&self) -> impl Iterator<Item = (ObjectId, &Plot)> {
+        self.plots().filter(|(id, _)| !self.is_hidden(*id))
+    }
+
+    pub fn is_hidden(&self, id: ObjectId) -> bool {
+        self.entries.iter().any(|e| e.id == id && e.hidden)
+    }
+
+    /// A new document with object `id` hidden or shown. `None` if there's no such object.
+    pub fn with_hidden(&self, id: ObjectId, hidden: bool) -> Option<Document> {
+        let index = self.entries.iter().position(|e| e.id == id)?;
+        let mut entries = self.entries.clone();
+        entries[index].hidden = hidden;
+        Some(self.with_entries(entries))
     }
 
     /// A new document with the object `id` replaced, keeping its id and position.
@@ -173,7 +193,7 @@ impl Document {
     pub fn replace(&self, id: ObjectId, object: SceneObject) -> Option<Document> {
         let index = self.entries.iter().position(|e| e.id == id)?;
         let mut entries = self.entries.clone();
-        entries[index] = Entry { id, object };
+        entries[index] = Entry { id, object, hidden: entries[index].hidden }; // an edit keeps it hidden or shown
         Some(self.with_entries(entries))
     }
 
@@ -310,7 +330,7 @@ impl Document {
                 },
                 SceneObject::Lorenz(lorenz) => SceneObject::Lorenz(*lorenz),
             };
-            entries.push(Entry { id: entry.id, object });
+            entries.push(Entry { id: entry.id, object, hidden: entry.hidden });
         }
         if !broken.is_empty() {
             return Err(Rejected::Plots(broken));

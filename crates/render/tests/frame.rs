@@ -117,3 +117,11 @@ fn the_light_is_above_the_box() {
     let tall = light_for([(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)]);
     assert!(tall.z > 200.0, "{tall}");
 }
+
+#[test]
+fn hidden_plots_are_left_out() {
+    let doc = doc(&["y = x^2", "z = x*y", "hide z = x*y"]);
+    let keys: Vec<Key> = plan(&doc).items.iter().map(|i| i.key).collect();
+    let (shown, _) = doc.plots().next().unwrap();
+    assert_eq!(keys, [Key::Axes, Key::Plot(shown)]);
+}

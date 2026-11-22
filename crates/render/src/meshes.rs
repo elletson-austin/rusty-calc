@@ -143,6 +143,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Contour { interval } => contour_mesh(plot, interval, region),
         PlotKind::Parametric => parametric_mesh(plot, region),
         PlotKind::Tangent => tangent_mesh(plot, region),
+        PlotKind::Point => point_mesh(plot, region),
     }?;
     if let (Region::Plane { .. }, Shape::Lines(vertices)) = (region, &mesh.shape)
         && let Some(last) = vertices.last()
@@ -403,36 +404,77 @@ fn triangles(grid: &Grid<Point>, n: usize, color: Color) -> Option<Vec<SurfaceVe
     (!vertices.is_empty()).then_some(vertices)
 }
 
+// ---- points ---------------------------------------------------------------------------
+
+/// Whether a point is drawn in `region`: in 3D while it's inside the box; in a 2D view only
+/// if it lies in that plane (its out-of-plane coordinate is 0), so `(1, 2)` shows in xy.
+pub fn point_shown(p: Point, region: Region) -> bool {
+    if !p.iter().all(|c| c.is_finite()) || !fits_f32(&p) {
+        return false;
+    }
+    match region {
+        Region::ThreeD(bounds) => (0..3).all(|i| (bounds[i].0..=bounds[i].1).contains(&p[i])),
+        Region::Plane { plane, .. } => p[plane.axes().2.index()] == 0.0,
+    }
+}
+
+/// A point: a dot where it is, and no vertices.
+fn point_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let p = plot.position().expect("a Plot with PlotKind::Point has a position");
+    point_shown(p, region).then(|| Mesh {
+        shape: Shape::Lines(Vec::new()),
+        labels: vec![Label { text: String::new(), anchor: p, color: plot.color(), place: Place::Dot }],
+    })
+}
+
 // ---- tangent planes -------------------------------------------------------------------
 
 /// How much of the box a tangent plane's patch spans: this fraction of its narrower input
 /// side, centered on the point.
 pub const TANGENT_PATCH: f64 = 0.4;
 
-/// A patch of the tangent plane around its point, and a dot at the point (if it's inside
-/// the box). 3D only: like a surface, it has no flat picture.
+/// A tangent and a dot at its point of contact (where that point is drawn: see
+/// `point_shown`).
+///
+/// - A tangent plane: a patch of it around the point, 3D only (like a surface, it has no
+///   flat picture).
+/// - A tangent line: the line across the box in 3D, and across the view in a 2D plane
+///   where its curve shows (`curve_axis_in_plane`).
 fn tangent_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    let Region::ThreeD(bounds) = region else {
-        return None;
+    let tangent = plot.tangent_plane().expect("a Plot with PlotKind::Tangent has a tangent");
+    let shape = match (&tangent.surface.inputs[..], region) {
+        (&[a, b], Region::ThreeD(bounds)) => {
+            let half = TANGENT_PATCH / 2.0 * span(bounds[a.index()]).min(span(bounds[b.index()]));
+            let (us, vs) = (
+                linspace(tangent.point[0] - half, tangent.point[0] + half, TANGENT_SAMPLES),
+                linspace(tangent.point[1] - half, tangent.point[1] + half, TANGENT_SAMPLES),
+            );
+            let grid =
+                Grid::from_fn(TANGENT_SAMPLES, TANGENT_SAMPLES, |row, col| tangent.at(&[us[col], vs[row]]));
+            Shape::Triangles(triangles(&grid, TANGENT_SAMPLES, plot.color())?)
+        }
+        (&[_, _], Region::Plane { .. }) => return None,
+        (&[a], region) => {
+            let (lo, hi) = match region {
+                Region::ThreeD(bounds) => bounds[a.index()],
+                Region::Plane { plane, h_range, v_range } => {
+                    if curve_axis_in_plane(&tangent.surface, plane) != Some(a) {
+                        return None; // its curve isn't drawn in this plane
+                    }
+                    if a == plane.axes().0 { h_range } else { v_range }
+                }
+            };
+            lines(&[tangent.at(&[lo]), tangent.at(&[hi])], plot.color())?.shape
+        }
+        _ => unreachable!("a tangent's graph has 1 or 2 inputs"),
     };
-    let tangent = plot.tangent_plane().expect("a Plot with PlotKind::Tangent has a tangent plane");
-    let [a, b] = tangent.surface.inputs[..] else { unreachable!("a tangent plane's surface has 2 inputs") };
-    let half = TANGENT_PATCH / 2.0 * span(bounds[a.index()]).min(span(bounds[b.index()]));
-    let (us, vs) = (
-        linspace(tangent.point[0] - half, tangent.point[0] + half, TANGENT_SAMPLES),
-        linspace(tangent.point[1] - half, tangent.point[1] + half, TANGENT_SAMPLES),
-    );
-    let grid = Grid::from_fn(TANGENT_SAMPLES, TANGENT_SAMPLES, |row, col| tangent.plane_at(us[col], vs[row]));
-    let vertices = triangles(&grid, TANGENT_SAMPLES, plot.color())?;
-
     let contact = tangent.contact();
-    let inside = (0..3).all(|i| (bounds[i].0..=bounds[i].1).contains(&contact[i]));
-    let labels = if inside && fits_f32(&contact) {
+    let labels = if point_shown(contact, region) {
         vec![Label { text: String::new(), anchor: contact, color: plot.color(), place: Place::Dot }]
     } else {
         vec![]
     };
-    Some(Mesh { shape: Shape::Triangles(vertices), labels })
+    Some(Mesh { shape, labels })
 }
 
 /// The unit normal of a triangle (zero for a degenerate one).

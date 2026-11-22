@@ -48,7 +48,7 @@ fn bad_tangents_are_refused() {
     for (line, message) in [
         ("tangent", "Usage: tangent <surface> at (a, b)"),
         ("tangent z = x^2 + y^2", "tangent z = x^2 + y^2 at (1, 2)"),
-        ("tangent y = x^2 at (1, 2)", "needs a surface"),
+        ("tangent y = x^2 at (1, 2)", "The point is 1 number, x = a"),
         ("tangent z = sqrt(x^2 + y^2) at (0, 0)", "isn't differentiable at (0, 0)"),
     ] {
         let outcome = commands::run(&Document::default(), line);
@@ -74,7 +74,7 @@ fn the_point_follows_definitions_and_cant_be_slid_to_a_kink() {
     for value in [0.5, 0.0, -0.5] {
         session.apply_in(drag, |doc| document::actions::slide(doc, id, value));
     }
-    let point = only_plot(session.doc()).1.tangent_plane().unwrap().point;
+    let point = only_plot(session.doc()).1.tangent_plane().unwrap().point.clone();
     assert_eq!(point, [-0.5, 0.0], "past the tip, it carries on");
     session.undo();
     assert_eq!(only_plot(session.doc()).1.tangent_plane().unwrap().point, [1.0, 0.0], "one undo step");
@@ -105,4 +105,93 @@ fn editing_removing_and_saving() {
 
     let removed = commands::run(&doc, "remove tangent z = x*y at (2,3)");
     assert_eq!(texts(&removed), ["Removed z = x*y at (2, 3) (tangent)"]);
+}
+
+// ---- dragging the point ----
+
+#[test]
+fn moving_the_point_rewrites_numbers() {
+    let doc = run(&["tangent z = x^2 + y^2 at (1, 2)"]);
+    let (id, _) = only_plot(&doc);
+    let outcome = document::actions::move_tangent_point(&doc, id, &[3.0, -0.5]);
+    assert!(errors(&outcome).is_empty(), "{:?}", texts(&outcome));
+    assert_eq!(only_plot(&outcome.doc).1.text(), "z = x^2 + y^2 at (3, -0.5)");
+    assert_eq!(plane_text(&outcome.doc), "z = 9.25 + 6*(x - 3) - (y + 0.5)");
+}
+
+#[test]
+fn moving_the_point_slides_its_constants() {
+    // `a` and `b` stay in the text, and their sliders move
+    let doc = run(&["a = 1", "b = 2", "tangent z = x^2 + y^2 at (a, b)"]);
+    let (id, _) = doc.plots().next().unwrap();
+    let doc = document::actions::move_tangent_point(&doc, id, &[3.0, 4.0]).doc;
+    assert_eq!(doc.plot(id).unwrap().text(), "z = x^2 + y^2 at (a, b)");
+    assert_eq!(doc.definition_named("a").unwrap().1.number(), Some(3.0));
+    assert_eq!(doc.definition_named("b").unwrap().1.number(), Some(4.0));
+    assert_eq!(doc.plot(id).unwrap().tangent_plane().unwrap().point, [3.0, 4.0]);
+    // a mix of the two
+    let doc = run(&["a = 1", "tangent z = x*y at (a, 5)"]);
+    let (id, _) = doc.plots().next().unwrap();
+    let doc = document::actions::move_tangent_point(&doc, id, &[2.0, 6.0]).doc;
+    assert_eq!(doc.plot(id).unwrap().text(), "z = x*y at (a, 6)");
+    assert_eq!(doc.definition_named("a").unwrap().1.number(), Some(2.0));
+}
+
+#[test]
+fn a_point_written_as_an_expression_cant_be_dragged() {
+    let doc = run(&["a = 1", "tangent z = x*y at (2*a, 1)"]);
+    let (id, _) = doc.plots().next().unwrap();
+    let outcome = document::actions::move_tangent_point(&doc, id, &[3.0, 1.0]);
+    assert_eq!(outcome.doc, doc);
+    assert_eq!(
+        errors(&outcome),
+        ["Can't drag this point: its x is '2*a'. Write a number or a constant there to drag it."]
+    );
+}
+
+#[test]
+fn dragging_where_there_is_no_tangent_is_refused() {
+    let doc = run(&["tangent z = sqrt(x^2 + y^2) + 1 at (1, 0)"]);
+    let (id, _) = only_plot(&doc);
+    let outcome = document::actions::move_tangent_point(&doc, id, &[0.0, 0.0]);
+    assert_eq!(outcome.doc, doc, "the cone's tip has no tangent plane");
+    assert_eq!(errors(&outcome).len(), 1);
+}
+
+#[test]
+fn a_drag_is_one_undo_step() {
+    let mut session = Session::new();
+    session.run_command("tangent z = x^2 + y^2 at (1, 2)");
+    let (id, _) = only_plot(session.doc());
+    let drag = session.begin_gesture();
+    for p in [[1.5, 2.0], [2.0, 1.0], [2.5, 0.5]] {
+        session.apply_in(drag, |doc| document::actions::move_tangent_point(doc, id, &p));
+    }
+    assert_eq!(only_plot(session.doc()).1.tangent_plane().unwrap().point, [2.5, 0.5]);
+    session.undo();
+    assert_eq!(only_plot(session.doc()).1.tangent_plane().unwrap().point, [1.0, 2.0]);
+}
+
+// ---- tangent lines ----
+
+#[test]
+fn a_tangent_line_on_a_curve() {
+    let outcome = commands::run(&Document::default(), "tangent y = x^2 at 1");
+    assert_eq!(texts(&outcome), ["Plotted y = x^2 at 1 (tangent)"]);
+    assert_eq!(plane_text(&outcome.doc), "y = 1 + 2*(x - 1)");
+    // moving it keeps the way the point was written: `at 3`, or `at (3)`
+    let (id, _) = only_plot(&outcome.doc);
+    let moved = document::actions::move_tangent_point(&outcome.doc, id, &[3.0]).doc;
+    assert_eq!(only_plot(&moved).1.text(), "y = x^2 at 3");
+    assert_eq!(plane_text(&moved), "y = 9 + 6*(x - 3)");
+    let doc = run(&["tangent y = x^2 at (1)"]);
+    let (id, _) = only_plot(&doc);
+    let moved = document::actions::move_tangent_point(&doc, id, &[-2.0]).doc;
+    assert_eq!(only_plot(&moved).1.text(), "y = x^2 at (-2)");
+    // and with a constant, its slider moves
+    let doc = run(&["a = 1", "tangent y = sin(x) at a"]);
+    let (id, _) = doc.plots().next().unwrap();
+    let doc = document::actions::move_tangent_point(&doc, id, &[0.0]).doc;
+    assert_eq!(doc.definition_named("a").unwrap().1.number(), Some(0.0));
+    assert_eq!(doc.plot(id).unwrap().tangent_plane().unwrap().plane.text, "y = x");
 }

@@ -39,7 +39,8 @@ impl MeshCache {
         }
         let (mesh, labels) = match item.signature.build() {
             None => (None, Vec::new()),
-            Some(mesh) => (Some(gpu.upload(&mesh)), mesh.labels),
+            // a mesh can be only labels (a point's dot): nothing to upload then
+            Some(mesh) => ((mesh.vertex_count() > 0).then(|| gpu.upload(&mesh)), mesh.labels),
         };
         self.entries.insert(item.key, Entry { signature: item.signature.clone(), mesh, labels });
     }

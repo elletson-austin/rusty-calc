@@ -449,3 +449,49 @@ fn a_tangent_plane_touches_its_surface() {
         assert_eq!(shot.at(at(x), at(y)), [0xfa, 0x73, 0x61], "the dot, in the plane's color");
     }
 }
+
+/// Points, a tangent line on its curve, and a hidden plot, in the xy view.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn points_tangent_lines_and_hidden_plots_in_2d() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(
+            &mut harness,
+            &[
+                "y = x^2/4",
+                "tangent y = x^2/4 at 2",
+                "(-3, 2)",
+                "y = -x",
+                "hide y = -x",
+                "view xy",
+                "range x -6 6",
+                "range y -4 4",
+            ],
+        );
+        let shot = shot(&mut harness, "2d_points_tangent_hidden", scale);
+        let state = harness.state();
+        let rect = state.viewport.rect().expect("drawn");
+        let plan = render::frame(
+            state.session.doc(),
+            state.viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let pixel = |p: [f64; 3]| {
+            let (x, y) = plan.world_to_screen(p).expect("in view");
+            shot.at((x * f64::from(scale)).round() as usize, (y * f64::from(scale)).round() as usize)
+        };
+        // the tangent's dot on the curve, and the point, in their plots' colors
+        let color_of = |i: usize| {
+            let c = harness.state().session.doc().plots().nth(i).unwrap().1.color();
+            c.map(|v| (v * 255.0).round() as u8)
+        };
+        assert_eq!(pixel([2.0, 1.0, 0.0]), color_of(1), "the tangent's dot");
+        assert_eq!(pixel([-3.0, 2.0, 0.0]), color_of(2), "the point");
+        // the hidden line y = -x isn't drawn: no pixel of its color along it
+        let hidden_color = harness.state().session.doc().plots().nth(3).unwrap().1.color();
+        assert_eq!(shot.count(hidden_color), 0, "the hidden plot");
+    }
+}

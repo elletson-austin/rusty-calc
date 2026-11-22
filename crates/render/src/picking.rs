@@ -1,0 +1,260 @@
+//! Picking in the 3D view: what's under the cursor. Pure, like the rest of `render`.
+//!
+//! ```text
+//! ray_at(frame, cursor)               the line of sight under the cursor
+//! dot_at(doc, frame, cursor)          the tangent plane whose dot is under it, if any
+//! dragged_point(tangent, ray, box)    where its point goes: on its surface under the
+//!                                     cursor, or else level with where it is
+//! round_for_view(value, span)         rounded to what one pixel shows
+//! ```
+
+use document::{Document, ObjectId};
+use glam::{DVec3, DVec4};
+use mathcore::Tangent;
+
+use crate::meshes::curve_axis_in_plane;
+
+use crate::frame::Frame;
+use crate::meshes::{Bounds, Region, point_shown};
+use crate::readout::plane_point;
+
+/// How near (in points) the pointer must be to a dot to grab it.
+pub const DOT_GRAB_RADIUS: f64 = 8.0;
+
+/// Steps along the ray when looking for the surface (then bisection finds it exactly).
+const SURFACE_STEPS: usize = 400;
+/// Halvings when narrowing in on the surface: far below any pixel.
+const BISECTIONS: usize = 60;
+
+/// A ray: where it starts (on the near plane), and its direction (not normalized).
+pub type Ray = (DVec3, DVec3);
+
+/// The line of sight under `screen` (points from the view's top left), from the near
+/// plane away from the camera. Works for both projections.
+pub fn ray_at(frame: &Frame, screen: (f64, f64)) -> Option<Ray> {
+    let (width, height) = frame.size;
+    let (x, y) = (2.0 * screen.0 / width - 1.0, 1.0 - 2.0 * screen.1 / height);
+    let inverse = frame.view_proj.inverse();
+    let unproject = |depth: f64| {
+        let p = inverse * DVec4::new(x, y, depth, 1.0);
+        (p.w.abs() > 1e-300).then(|| p.truncate() / p.w)
+    };
+    let (near, far) = (unproject(0.0)?, unproject(1.0)?);
+    let direction = far - near;
+    (near.is_finite() && direction.is_finite() && direction.length() > 0.0).then_some((near, direction))
+}
+
+/// The plot whose dot is under `screen`: the nearest within `DOT_GRAB_RADIUS`, among dots
+/// that are drawn here. Those are a point's dot (see `point_shown`), and a tangent plane's
+/// point of contact in 3D, inside the box.
+pub fn dot_at(doc: &Document, frame: &Frame, screen: (f64, f64)) -> Option<ObjectId> {
+    doc.visible_plots()
+        .filter_map(|(id, plot)| {
+            let dot = handle_position(plot, frame.region)?;
+            let (x, y) = frame.world_to_screen(dot)?;
+            let distance = (x - screen.0).hypot(y - screen.1);
+            (distance <= DOT_GRAB_RADIUS).then_some((id, distance))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+}
+
+/// Where a plot's draggable dot is drawn in `region`, if it has one there.
+fn handle_position(plot: &document::Plot, region: Region) -> Option<[f64; 3]> {
+    if let Some(p) = plot.position() {
+        return point_shown(p, region).then_some(p);
+    }
+    let tangent = plot.tangent_plane()?;
+    let contact = tangent.contact();
+    match (&tangent.surface.inputs[..], region) {
+        // a tangent plane: in 3D only
+        (&[_, _], Region::ThreeD(_)) => point_shown(contact, region).then_some(contact),
+        (&[_, _], Region::Plane { .. }) => None,
+        // a tangent line: wherever its curve is drawn
+        (&[a], Region::Plane { plane, .. }) => {
+            let curve_here = curve_axis_in_plane(&tangent.surface, plane) == Some(a);
+            (curve_here && point_shown(contact, region)).then_some(contact)
+        }
+        (&[_], Region::ThreeD(_)) => point_shown(contact, region).then_some(contact),
+        _ => unreachable!("a tangent's graph has 1 or 2 inputs"),
+    }
+}
+
+/// Where a tangent plane's point goes when its dot is dragged under `ray`, in its surface's
+/// input axes: where the ray first meets the surface inside the box; or, if it doesn't,
+/// where it meets the level plane through the point (so the dot can still be dragged
+/// across empty space); kept inside the box. `None` if neither works (the ray looks away).
+pub fn dragged_point(tangent: &Tangent, ray: Ray, bounds: Bounds) -> Option<[f64; 2]> {
+    let [a, b] = tangent.surface.inputs[..] else { unreachable!("a tangent plane's surface has 2 inputs") };
+    let (ai, bi, out) = (a.index(), b.index(), tangent.surface.output.index());
+    let (origin, direction) = ray;
+    let at = |t: f64| origin + direction * t;
+    // how far above the surface the ray is at t (NaN where the surface is undefined)
+    let above = |t: f64| {
+        let p = at(t);
+        p[out] - tangent.surface.eval(&[p[ai], p[bi]])
+    };
+    let clamp = |p: DVec3| [p[ai].clamp(bounds[ai].0, bounds[ai].1), p[bi].clamp(bounds[bi].0, bounds[bi].1)];
+
+    if let Some((t0, t1)) = clip_to_box(ray, bounds) {
+        let step = (t1 - t0) / SURFACE_STEPS as f64;
+        let mut previous = (t0, above(t0));
+        for i in 1..=SURFACE_STEPS {
+            let t = t0 + step * i as f64;
+            let here = above(t);
+            if previous.1.is_finite() && here.is_finite() && (previous.1 <= 0.0) != (here <= 0.0) {
+                let (mut lo, mut hi) = (previous.0, t);
+                for _ in 0..BISECTIONS {
+                    let mid = (lo + hi) / 2.0;
+                    if (above(mid) <= 0.0) == (previous.1 <= 0.0) { lo = mid } else { hi = mid }
+                }
+                return Some(clamp(at((lo + hi) / 2.0)));
+            }
+            previous = (t, here);
+        }
+    }
+    // the level plane through the point: out = height
+    if direction[out].abs() < 1e-12 {
+        return None;
+    }
+    let t = (tangent.height - origin[out]) / direction[out];
+    (t > 0.0 && t.is_finite()).then(|| clamp(at(t)))
+}
+
+/// The part of the ray inside the box, as (t at entry, t at exit), if it passes through.
+fn clip_to_box((origin, direction): Ray, bounds: Bounds) -> Option<(f64, f64)> {
+    let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
+    for i in 0..3 {
+        let (lo, hi) = bounds[i];
+        if direction[i].abs() < 1e-300 {
+            if !(lo..=hi).contains(&origin[i]) {
+                return None;
+            }
+            continue;
+        }
+        let (ta, tb) = ((lo - origin[i]) / direction[i], (hi - origin[i]) / direction[i]);
+        t0 = t0.max(ta.min(tb));
+        t1 = t1.min(ta.max(tb));
+    }
+    (t0 < t1 && t1.is_finite()).then_some((t0, t1))
+}
+
+/// What dragging a handle to the cursor does to its plot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Move {
+    /// A tangent plane's point, in its surface's input axes.
+    TangentPoint([f64; 2]),
+    /// A tangent line's point, along its curve's input axis.
+    TangentLine(f64),
+    /// A point's new position.
+    Point([f64; 3]),
+}
+
+/// Where dragging plot `id`'s handle to `screen` moves it, rounded to what a pixel shows.
+/// `None` if `id` has no handle here, or the cursor gives no answer.
+///
+/// - A tangent plane's point follows its surface under the cursor (3D).
+/// - A point in a 2D view goes under the cursor: its two in-plane coordinates change.
+/// - A point in 3D slides on the level plane through it: x and y change, z stays (the
+///   viewport moves z with the scroll wheel; see `lifted`).
+pub fn drag_to(doc: &Document, frame: &Frame, id: ObjectId, screen: (f64, f64)) -> Option<Move> {
+    let plot = doc.plot(id)?;
+    if let Some(p) = plot.position() {
+        return match frame.region {
+            Region::Plane { plane, h_range, v_range } => {
+                let (h, v) = plane_point(screen, frame.size, h_range, v_range);
+                let (h_axis, v_axis, _) = plane.axes();
+                let mut moved = p;
+                moved[h_axis.index()] = round_for_view(h, h_range.1 - h_range.0);
+                moved[v_axis.index()] = round_for_view(v, v_range.1 - v_range.0);
+                Some(Move::Point(moved))
+            }
+            Region::ThreeD(bounds) => {
+                let (origin, direction) = ray_at(frame, screen)?;
+                if direction.z.abs() < 1e-12 {
+                    return None; // looking level: the plane is edge-on
+                }
+                let t = (p[2] - origin.z) / direction.z;
+                let hit = origin + direction * t;
+                if !(t > 0.0 && hit.is_finite()) {
+                    return None;
+                }
+                let along = |i: usize, value: f64| {
+                    let (lo, hi) = bounds[i];
+                    round_for_view(value.clamp(lo, hi), hi - lo)
+                };
+                Some(Move::Point([along(0, hit.x), along(1, hit.y), p[2]]))
+            }
+        };
+    }
+    let tangent = plot.tangent_plane()?;
+    if let [a] = tangent.surface.inputs[..] {
+        return along_curve(tangent, a, frame, screen).map(Move::TangentLine);
+    }
+    let Region::ThreeD(bounds) = frame.region else {
+        return None;
+    };
+    let [u, v] = dragged_point(tangent, ray_at(frame, screen)?, bounds)?;
+    let [a, b] = tangent.surface.inputs[..] else { unreachable!("a tangent plane's surface has 2 inputs") };
+    let span = |axis: mathcore::Axis| bounds[axis.index()].1 - bounds[axis.index()].0;
+    Some(Move::TangentPoint([round_for_view(u, span(a)), round_for_view(v, span(b))]))
+}
+
+/// Samples along a curve when looking for the point nearest the cursor, then the best two
+/// are narrowed down to well below a pixel.
+const CURVE_PICK_SAMPLES: usize = 400;
+const CURVE_PICK_REFINES: usize = 40;
+
+/// Where a tangent line's point goes when dragged to `screen`: the input (along `axis`)
+/// whose point on the curve lands nearest the cursor on screen, over the part of the curve
+/// that's drawn (the box in 3D, the visible range in 2D). Rounded to what a pixel shows.
+fn along_curve(tangent: &Tangent, axis: mathcore::Axis, frame: &Frame, screen: (f64, f64)) -> Option<f64> {
+    let (lo, hi) = match frame.region {
+        Region::ThreeD(bounds) => bounds[axis.index()],
+        Region::Plane { plane, h_range, v_range } => {
+            if curve_axis_in_plane(&tangent.surface, plane) != Some(axis) {
+                return None;
+            }
+            if axis == plane.axes().0 { h_range } else { v_range }
+        }
+    };
+    let curve = &tangent.surface;
+    let distance = |u: f64| {
+        let mut p = [0.0; 3];
+        p[axis.index()] = u;
+        p[curve.output.index()] = curve.eval(&[u]);
+        frame.world_to_screen(p).map_or(f64::INFINITY, |(x, y)| (x - screen.0).hypot(y - screen.1))
+    };
+    let step = (hi - lo) / CURVE_PICK_SAMPLES as f64;
+    let (best, best_distance) = (0..=CURVE_PICK_SAMPLES)
+        .map(|i| lo + step * i as f64)
+        .map(|u| (u, distance(u)))
+        .filter(|(_, d)| d.is_finite())
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    // golden-section search between the best sample's neighbours
+    let (mut a, mut b) = ((best - step).max(lo), (best + step).min(hi));
+    let ratio = (5f64.sqrt() - 1.0) / 2.0;
+    for _ in 0..CURVE_PICK_REFINES {
+        let (c, d) = (b - ratio * (b - a), a + ratio * (b - a));
+        if distance(c) < distance(d) { b = d } else { a = c }
+    }
+    let refined = (a + b) / 2.0;
+    let u = if distance(refined) <= best_distance { refined } else { best };
+    Some(round_for_view(u, hi - lo))
+}
+
+/// A held point in 3D raised by `notches` of the scroll wheel (negative lowers it): a
+/// fiftieth of the box's height per notch, kept inside the box, rounded like a drag.
+pub fn lifted(p: [f64; 3], notches: f64, bounds: Bounds) -> [f64; 3] {
+    let (lo, hi) = bounds[2];
+    let z = (p[2] + notches * (hi - lo) / 50.0).clamp(lo, hi);
+    [p[0], p[1], round_for_view(z, hi - lo)]
+}
+
+/// `value` rounded to what a pixel resolves in a box `span` wide (about a thousandth of
+/// it), so a dragged point reads `(1.23, 4.5)` rather than `(1.2283746..., ...)`.
+pub fn round_for_view(value: f64, span: f64) -> f64 {
+    let decimals = (-(span / 1000.0).log10()).ceil().clamp(0.0, 15.0) as usize;
+    let rounded: f64 = format!("{value:.decimals$}").parse().unwrap_or(value);
+    rounded + 0.0 // no -0
+}

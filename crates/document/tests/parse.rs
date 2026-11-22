@@ -2,7 +2,7 @@
 //! agree for every command (the round-trip property below).
 
 use document::commands::{Command, ParseError, Removal, parse};
-use document::{Simulation, ViewMode, color_from_hex};
+use document::{PlotKind, Simulation, ViewMode, color_from_hex};
 use mathcore::{Axis, parse_definition};
 use proptest::prelude::*;
 
@@ -148,6 +148,8 @@ fn command() -> impl Strategy<Value = Command> {
     prop_oneof![
         Just(Command::Help),
         Just(Command::Clear),
+        (any::<bool>(), prop::option::of(prop::sample::select(PlotKind::NAMES.to_vec())), equation())
+            .prop_map(|(hidden, kind, text)| Command::Hide { hidden, kind, text }),
         Just(Command::AutoRange),
         Just(Command::Add(Simulation::Lorenz)),
         (equation(), color()).prop_map(|(equation, color)| Command::Plot { equation, color }),

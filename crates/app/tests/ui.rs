@@ -539,3 +539,138 @@ fn the_panel_adds_a_tangent_plane() {
     assert_eq!(plot_texts(&harness), ["z = x*y at (1, 2)"]);
     harness.get_by_label("z = 2 + 2*(x - 1) + (y - 2)");
 }
+
+// ---- dragging handles in the view ----
+
+/// Where `point` is drawn, in window points.
+fn on_screen(harness: &Harness<'static, CalcApp>, point: [f64; 3]) -> egui::Pos2 {
+    let state = harness.state();
+    let rect = state.viewport.rect().expect("drawn");
+    let plan = render::frame(
+        state.session.doc(),
+        camera(harness),
+        f64::from(rect.width()),
+        f64::from(rect.height()),
+    );
+    let (x, y) = plan.world_to_screen(point).expect("in front of the camera");
+    rect.min + egui::vec2(x as f32, y as f32)
+}
+
+/// Press at `from`, move to `to` in steps, let go.
+fn drag_from(harness: &mut Harness<'static, CalcApp>, from: egui::Pos2, to: egui::Pos2) {
+    harness.drag_at(from);
+    harness.run();
+    for step in 1..=5 {
+        harness.hover_at(from + (to - from) * (step as f32 / 5.0));
+        harness.run();
+    }
+    harness.drop_at(to);
+    harness.run();
+}
+
+#[test]
+fn dragging_a_tangent_dot_moves_the_point_along_the_surface() {
+    let mut harness = harness();
+    type_command(&mut harness, "tangent z = (x^2 + y^2)/8 at (1, 1)");
+    let before = camera(&harness);
+    let dot = on_screen(&harness, [1.0, 1.0, 0.25]);
+    let target = on_screen(&harness, [2.0, 4.0, 2.5]);
+    drag_from(&mut harness, dot, target);
+
+    let doc = harness.state().session.doc();
+    let tangent = doc.plots().next().unwrap().1.tangent_plane().unwrap();
+    let [u, v] = tangent.point[..] else { panic!("a plane's point") };
+    assert!((u - 2.0).abs() < 0.05 && (v - 4.0).abs() < 0.05, "moved to ({u}, {v})");
+    assert_eq!(camera(&harness), before, "the camera didn't orbit");
+    // one undo step back to where it started
+    type_command(&mut harness, "undo");
+    let point =
+        harness.state().session.doc().plots().next().unwrap().1.tangent_plane().unwrap().point.clone();
+    assert_eq!(point, [1.0, 1.0]);
+}
+
+#[test]
+fn dragging_away_from_a_dot_still_orbits() {
+    let mut harness = harness();
+    type_command(&mut harness, "tangent z = (x^2 + y^2)/8 at (1, 1)");
+    let before = camera(&harness);
+    drag(&mut harness, egui::vec2(60.0, 0.0)); // from the view's middle-left, nowhere near the dot
+    assert_ne!(camera(&harness), before);
+    let point =
+        harness.state().session.doc().plots().next().unwrap().1.tangent_plane().unwrap().point.clone();
+    assert_eq!(point, [1.0, 1.0]);
+}
+
+#[test]
+fn clicking_a_rows_dot_hides_and_shows_the_plot() {
+    let mut harness = harness();
+    type_command(&mut harness, "y = x^2");
+    harness.get_by_label("Hide y = x^2").click();
+    harness.run();
+    let doc = harness.state().session.doc();
+    let (id, _) = doc.plots().next().unwrap();
+    assert!(doc.is_hidden(id));
+    harness.get_by_label("Show y = x^2").click(); // the same dot, now a ring
+    harness.run();
+    assert!(!harness.state().session.doc().is_hidden(id));
+}
+
+fn position(harness: &Harness<'static, CalcApp>) -> [f64; 3] {
+    harness.state().session.doc().plots().next().unwrap().1.position().expect("a point")
+}
+
+#[test]
+fn dragging_a_point_in_the_xy_view() {
+    let mut harness = harness();
+    type_command(&mut harness, "(1, 2)");
+    type_command(&mut harness, "view xy");
+    let from = on_screen(&harness, [1.0, 2.0, 0.0]);
+    let to = on_screen(&harness, [-3.0, 4.0, 0.0]);
+    drag_from(&mut harness, from, to);
+    let [x, y, z] = position(&harness);
+    assert!((x + 3.0).abs() < 0.2 && (y - 4.0).abs() < 0.2 && z == 0.0, "({x}, {y}, {z})");
+    assert!(harness.state().session.doc().plots().next().unwrap().1.text().starts_with('('), "still a point");
+}
+
+#[test]
+fn holding_a_point_in_3d_and_scrolling_raises_it() {
+    let mut harness = harness();
+    type_command(&mut harness, "(1, 2, 3)");
+    let before = camera(&harness);
+    let at = on_screen(&harness, [1.0, 2.0, 3.0]);
+    harness.drag_at(at);
+    harness.run();
+    harness.hover_at(at + egui::vec2(1.0, 0.0)); // still holding it
+    harness.run();
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, 2.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    harness.drop_at(at + egui::vec2(1.0, 0.0));
+    harness.run();
+    let [_, _, z] = position(&harness);
+    assert!(z > 3.0, "raised to {z}");
+    let Camera::ThreeD(after) = camera(&harness) else { panic!("3D") };
+    let Camera::ThreeD(before) = before else { panic!("3D") };
+    assert_eq!(after.distance, before.distance, "the wheel didn't zoom");
+    type_command(&mut harness, "undo");
+    assert_eq!(position(&harness), [1.0, 2.0, 3.0], "the drag and the lift are one undo step");
+}
+
+#[test]
+fn dragging_a_tangent_lines_dot_along_its_curve_in_2d() {
+    let mut harness = harness();
+    type_command(&mut harness, "tangent y = x^2/4 at 1");
+    type_command(&mut harness, "view xy");
+    let from = on_screen(&harness, [1.0, 0.25, 0.0]);
+    let to = on_screen(&harness, [-2.0, 1.0, 0.0]);
+    drag_from(&mut harness, from, to);
+    let plot = harness.state().session.doc().plots().next().unwrap().1;
+    let u = plot.tangent_plane().unwrap().point[0];
+    assert!((u + 2.0).abs() < 0.1, "moved to x = {u}");
+    assert!(plot.text().starts_with("y = x^2/4 at "), "{}", plot.text());
+}

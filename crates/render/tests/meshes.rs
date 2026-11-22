@@ -479,3 +479,36 @@ fn a_tangent_plane_has_no_flat_picture() {
     let flat = plane(Plane::Xy, (-5.0, 5.0), (-5.0, 5.0));
     assert_eq!(plot_mesh(&tangent("z = x^2 + y^2 at (1, 2)"), flat), None);
 }
+
+#[test]
+fn a_point_is_a_dot_and_nothing_else() {
+    let list = mathcore::parse_parametric_with("(1, 2, 3)", &mathcore::Definitions::default()).unwrap();
+    let point = Plot::point(list, RED).unwrap();
+    let Some(Mesh { shape: Shape::Lines(vertices), labels }) =
+        plot_mesh(&point, Region::ThreeD(DEFAULT_BOUNDS))
+    else {
+        panic!("a dot")
+    };
+    assert!(vertices.is_empty());
+    assert_eq!((labels[0].anchor, labels[0].place), ([1.0, 2.0, 3.0], Place::Dot));
+    assert_eq!(plot_mesh(&point, plane(Plane::Xy, (-5.0, 5.0), (-5.0, 5.0))), None, "it doesn't lie in xy");
+}
+
+#[test]
+fn a_tangent_line_crosses_the_view_where_its_curve_shows() {
+    let line = tangent("y = x^2 at 1");
+    // in xy: across the visible x range, on y = 1 + 2(x - 1), with the dot at (1, 1)
+    let Some(Mesh { shape: Shape::Lines(vertices), labels }) =
+        plot_mesh(&line, plane(Plane::Xy, (-4.0, 6.0), (-5.0, 5.0)))
+    else {
+        panic!("a line")
+    };
+    let ends: Vec<[f32; 3]> = vertices.iter().map(|v| v.position).collect();
+    assert_eq!(ends, [[-4.0, -9.0, 0.0], [6.0, 11.0, 0.0]]);
+    assert!(labels.iter().any(|l| l.place == Place::Dot && l.anchor == [1.0, 1.0, 0.0]));
+    // not in xz, where y = x^2 isn't drawn
+    assert_eq!(plot_mesh(&line, plane(Plane::Xz, (-4.0, 6.0), (-5.0, 5.0))), None);
+    // in 3D, across the box
+    let vertices = lines(plot_mesh(&line, Region::ThreeD(DEFAULT_BOUNDS)));
+    assert_eq!((vertices[0].position[0], vertices[1].position[0]), (-10.0, 10.0));
+}

@@ -60,7 +60,13 @@ pub fn script_commands(doc: &Document) -> Vec<Command> {
     }
     for entry in doc.entries() {
         match &entry.object {
-            SceneObject::Plot(plot) => commands.push(plot_command(plot)),
+            SceneObject::Plot(plot) => {
+                commands.push(plot_command(plot));
+                if entry.hidden {
+                    let kind = Some(plot.kind().name()); // always named: a curve and its contour can share text
+                    commands.push(Command::Hide { hidden: true, kind, text: plot.text().to_string() });
+                }
+            }
             SceneObject::Lorenz(lorenz) => {
                 commands.push(Command::Add(Simulation::Lorenz));
                 commands.extend(lorenz_command(lorenz));
@@ -74,7 +80,9 @@ pub fn script_commands(doc: &Document) -> Vec<Command> {
 fn plot_command(plot: &Plot) -> Command {
     let (equation, color) = (plot.text().to_string(), Some(plot.color()));
     match plot.kind() {
-        PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric => Command::Plot { equation, color },
+        PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric | PlotKind::Point => {
+            Command::Plot { equation, color }
+        }
         PlotKind::Contour { interval } => Command::Contour { equation, interval, color },
         PlotKind::Tangent => Command::Tangent { text: equation, color },
     }

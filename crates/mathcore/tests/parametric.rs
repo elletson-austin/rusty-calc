@@ -118,3 +118,13 @@ fn a_second_to_is_a_usage_error() {
     let err = error("(t, t) for t from 0 to 1 to 2");
     assert!(err.contains("for t from 0 to 2*pi"), "{err}");
 }
+
+#[test]
+fn a_list_without_t_is_a_point() {
+    assert_eq!(curve("(1, 2, 3)").fixed_point(), Some([1.0, 2.0, 3.0]));
+    assert_eq!(curve("(1, 2)").fixed_point(), Some([1.0, 2.0, 0.0]), "z = 0");
+    let with_a = parse_parametric_with("(a, 2a)", &defs(&["a = 1.5"])).unwrap();
+    assert_eq!(with_a.fixed_point(), Some([1.5, 3.0, 0.0]));
+    assert_eq!(curve("(cos(t), sin(t))").fixed_point(), None, "a curve");
+    assert_eq!(curve("(1, 2) for t from 0 to 1").fixed_point(), None, "a range makes it a curve, as written");
+}

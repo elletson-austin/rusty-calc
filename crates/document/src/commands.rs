@@ -36,6 +36,8 @@ pub const HELP: &str = "Commands:
   tangent <surface> at (a, b)
     ... its tangent plane there: tangent z = x^2 + y^2 at (1, 2)
   remove <equation>        remove a plot or definition (or: remove contour <eq>, remove lorenz)
+  hide <plot>, unhide <plot>
+    ... stop drawing a plot (it stays in the list), or draw it again
   clear                    remove everything
   show <expression>        work out calculus: show diff(x^2*y, x)
   add lorenz               start the Lorenz attractor
@@ -89,6 +91,12 @@ pub enum Command {
         step: Option<f64>,
     },
     Remove(Removal),
+    /// `hide [kind] <plot>` (`hidden: true`) or `unhide [kind] <plot>`.
+    Hide {
+        hidden: bool,
+        kind: Option<&'static str>,
+        text: String,
+    },
     Clear,
     /// `show <expression>`
     Show(String),
@@ -158,6 +166,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
             actions::remove_plot_by_text(doc, &equation, Some(kind))
         }
         Command::Remove(Removal::Simulation(sim)) => actions::remove_simulation(doc, sim),
+        Command::Hide { hidden, kind, text } => actions::set_hidden_by_text(doc, &text, kind, hidden),
         Command::Clear => actions::clear(doc),
         Command::Show(text) => actions::show(doc, &text).discard_value(),
         Command::Add(sim) => actions::add_simulation(doc, sim),
@@ -191,6 +200,8 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         }
         "slider" => parse_slider(rest),
         "remove" => parse_remove(rest),
+        "hide" => parse_hide(rest, true),
+        "unhide" => parse_hide(rest, false),
         "clear" => Ok(Command::Clear),
         "show" if rest.is_empty() => usage("Usage: show <expression>"),
         "show" => Ok(Command::Show(rest.to_string())),
@@ -233,6 +244,13 @@ impl fmt::Display for Command {
             Command::Remove(Removal::Named(text)) => write!(f, "remove {text}"),
             Command::Remove(Removal::Plot { kind, equation }) => write!(f, "remove {kind} {equation}"),
             Command::Remove(Removal::Simulation(sim)) => write!(f, "remove {}", sim.name()),
+            Command::Hide { hidden, kind, text } => {
+                let verb = if *hidden { "hide" } else { "unhide" };
+                match kind {
+                    Some(kind) => write!(f, "{verb} {kind} {text}"),
+                    None => write!(f, "{verb} {text}"),
+                }
+            }
             Command::Clear => f.write_str("clear"),
             Command::Show(text) => write!(f, "show {text}"),
             Command::Add(sim) => write!(f, "add {}", sim.name()),
@@ -446,5 +464,22 @@ fn parse_range(rest: &str) -> Result<Command, ParseError> {
     match Axis::from_name(axis) {
         Some(axis) => Ok(Command::Range { axis, lo, hi }),
         None => message_err(format!("Unknown axis '{axis}'. Use x, y, or z.")),
+    }
+}
+
+/// `hide [curve|surface|contour|parametric|tangent] <plot>`, or `unhide …`.
+fn parse_hide(rest: &str, hidden: bool) -> Result<Command, ParseError> {
+    let rest = rest.trim();
+    if rest.is_empty() {
+        let verb = if hidden { "hide" } else { "unhide" };
+        return message_err(format!("Usage: {verb} [curve|surface|contour|parametric|tangent] <plot>"));
+    }
+    let (first, after) = rest.split_once(' ').unwrap_or((rest, ""));
+    let first = first.to_lowercase();
+    match PlotKind::NAMES.iter().find(|k| **k == first) {
+        Some(kind) if !after.trim().is_empty() => {
+            Ok(Command::Hide { hidden, kind: Some(kind), text: after.trim().to_string() })
+        }
+        _ => Ok(Command::Hide { hidden, kind: None, text: rest.to_string() }),
     }
 }

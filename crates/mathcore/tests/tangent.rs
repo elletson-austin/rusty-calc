@@ -87,9 +87,9 @@ fn a_tangent_plane_plot() {
 fn bad_tangent_plots() {
     for (bad, message) in [
         ("z = x^2 + y^2", "tangent z = x^2 + y^2 at (1, 2)"),
-        ("z = x^2 + y^2 at 1", "tangent z = x^2 + y^2 at (1, 2)"),
+        ("z = x^2 + y^2 at 1", "is 2 numbers"),
         ("z = x^2 + y^2 at (1, 2, 3)", "2 numbers"),
-        ("y = x^2 at (1, 2)", "needs a surface"),
+        ("y = 3 at (1, 2)", "has no input"),
         ("z = x^2 + y^2 at (x, 2)", "the point has to be numbers"),
         ("z = sqrt(x^2 + y^2) at (0, 0)", "isn't differentiable at (0, 0)"),
     ] {
@@ -110,5 +110,49 @@ proptest! {
         // near the point, the gap is second order: about h² (a wrong slope would make it ~h)
         let gap = |h: f64| (f.eval(&[a + h, b + h]) - plane.eval(&[a + h, b + h])).abs();
         prop_assert!(gap(1e-3) <= 1e-4, "{surface} at ({a}, {b}): {}", gap(1e-3));
+    }
+}
+
+#[test]
+fn splitting_a_tangent_plot_text() {
+    use mathcore::split_tangent_text;
+    assert_eq!(split_tangent_text("z = x^2 + y^2 at (1, 2)"), Some(("z = x^2 + y^2", vec!["1", "2"])));
+    assert_eq!(split_tangent_text("z = f(x, y) at ( a , 2*b )"), Some(("z = f(x, y)", vec!["a", "2*b"])));
+    assert_eq!(split_tangent_text("z = x*y at (max(1, 2), 3)"), Some(("z = x*y", vec!["max(1, 2)", "3"])));
+    // any number of coordinates splits; parse_tangent_with checks there are as many as inputs
+    assert_eq!(split_tangent_text("z = x*y at 1"), Some(("z = x*y", vec!["1"])));
+    for bad in ["z = x*y", "z = x*y at (1, 2) extra", "z = x*y at (1"] {
+        assert_eq!(split_tangent_text(bad), None, "{bad}");
+    }
+}
+
+// ---- tangent lines (a curve's tangent, as a plot) ----
+
+#[test]
+fn a_tangent_line_plot() {
+    let t = parse_tangent_with("y = x^2 at 1", &Definitions::default()).unwrap();
+    assert_eq!(t.point, [1.0]);
+    assert_eq!(t.height, 1.0);
+    assert_eq!(t.plane.text, "y = 1 + 2*(x - 1)");
+    assert_eq!(t.contact(), [1.0, 1.0, 0.0]);
+    assert_eq!(t.at(&[3.0]), [3.0, 5.0, 0.0]);
+    // in parentheses too, any curve, and with constants
+    let t = parse_tangent_with("x = y^3 at (2)", &Definitions::default()).unwrap();
+    assert_eq!(t.plane.text, "x = 8 + 12*(y - 2)");
+    let t = parse_tangent_with("z = sin(x) at a", &defs(&["a = 0"])).unwrap();
+    assert_eq!(t.plane.text, "z = x");
+    assert_eq!(mathcore::split_tangent_text("y = x^2 at 1"), Some(("y = x^2", vec!["1"])));
+}
+
+#[test]
+fn bad_tangent_lines() {
+    for (bad, message) in [
+        ("y = x^2 at (1, 2)", "is 1 number"),
+        ("z = x*y at 1", "is 2 numbers"),
+        ("y = 3 at 1", "has no input"),
+        ("y = sqrt(x) at 0", "isn't differentiable at x = 0"),
+    ] {
+        let err = parse_tangent_with(bad, &Definitions::default()).unwrap_err().to_string();
+        assert!(err.contains(message), "{bad}: {err}");
     }
 }

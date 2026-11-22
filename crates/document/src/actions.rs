@@ -6,7 +6,7 @@
 
 use mathcore::{
     Axis, Definition, Expr, compile, expand_calculus, free_vars, meaning, parse_definition,
-    parse_equation_with, parse_tangent_with, parse_with, simplify,
+    parse_equation_with, parse_tangent_with, parse_with, simplify, split_tangent_text,
 };
 
 use crate::document::{Document, ObjectId, Rejected, SceneObject, Slider};
@@ -117,6 +117,103 @@ pub fn add_tangent(doc: &Document, text: &str, color: Option<Color>) -> Outcome<
     add(doc, text, color, |color| Plot::tangent(parse_tangent_with(text, doc.resolved())?, color))
 }
 
+/// Move a tangent plane's point to `point` (in its surface's input axes): what dragging its
+/// dot does. Each coordinate written as a number is rewritten; one written as a constant
+/// with a value (`a`) slides that constant, so the link stays and its slider follows.
+/// A coordinate written any other way (`2*a`) can't be dragged. Refused, with nothing
+/// changed, where the surface has no tangent plane.
+pub fn move_tangent_point(doc: &Document, id: ObjectId, point: &[f64]) -> Outcome {
+    let Some(plot) = doc.plot(id) else {
+        return fail(doc, "That plot no longer exists.");
+    };
+    let (Some(tangent), Some((surface, coords))) = (plot.tangent_plane(), split_tangent_text(plot.text()))
+    else {
+        return fail(doc, format!("{} isn't a tangent.", plot.label()));
+    };
+    let axes = &tangent.surface.inputs;
+    if point.len() != axes.len() || coords.len() != axes.len() {
+        return fail(doc, format!("{} has {} coordinate(s), not {}.", plot.label(), axes.len(), point.len()));
+    }
+    // a line's point is written `at 1`, a plane's `at (1, 2)`: keep the shape it was typed in
+    let in_parentheses = plot.text().trim_end().ends_with(')');
+    let rewrite = |coords: &[String]| match (coords, in_parentheses) {
+        ([one], false) => format!("{surface} at {one}"),
+        _ => format!("{surface} at ({})", coords.join(", ")),
+    };
+    let moved = move_coordinates(doc, &coords, point, axes, rewrite, id);
+    let shown: Vec<String> = point.iter().map(|c| tidy(*c)).collect();
+    finish_move(doc, moved, format!("Moved the point of {} to ({})", plot.label(), shown.join(", ")))
+}
+
+/// Move a point (`(1, 2, 3)`, or `(a, b)` in the xy plane) to `position`: what dragging it
+/// does. Coordinates are rewritten or slid like `move_tangent_point`'s. A point typed with
+/// two coordinates stays in the xy plane: its z is ignored.
+pub fn move_point(doc: &Document, id: ObjectId, position: [f64; 3]) -> Outcome {
+    let Some(plot) = doc.plot(id) else {
+        return fail(doc, "That plot no longer exists.");
+    };
+    let (Some(_), Some((parts, ""))) = (plot.position(), mathcore::split_tuple(plot.text())) else {
+        return fail(doc, format!("{} isn't a point.", plot.label()));
+    };
+    let parts: Vec<&str> = parts.iter().map(|p| p.trim()).collect();
+    let n = parts.len(); // 2 or 3: it parsed as a point
+    let axes = &Axis::ALL[..n];
+    let moved =
+        move_coordinates(doc, &parts, &position[..n], axes, |coords| format!("({})", coords.join(", ")), id);
+    let shown: Vec<String> = position[..n].iter().map(|c| tidy(*c)).collect();
+    finish_move(doc, moved, format!("Moved {} to ({})", plot.label(), shown.join(", ")))
+}
+
+/// Move the coordinates written as `texts` (one per axis in `axes`) to `values`, in plot
+/// `id`, whose text `rewrite` builds from the coordinates' texts. A coordinate written as a
+/// number is rewritten; one written as a constant with a value slides it; anything else
+/// can't be moved. The document after, or why not.
+fn move_coordinates(
+    doc: &Document,
+    texts: &[&str],
+    values: &[f64],
+    axes: &[Axis],
+    rewrite: impl Fn(&[String]) -> String,
+    id: ObjectId,
+) -> Result<Document, String> {
+    let mut new_doc = doc.clone();
+    let mut new_texts: Vec<String> = texts.iter().map(|t| t.to_string()).collect();
+    for (i, text) in texts.iter().enumerate() {
+        let constant = doc.definition_named(text).filter(|(_, d)| d.number().is_some());
+        if let Some((definition, _)) = constant {
+            let slid = slide(&new_doc, definition, values[i]);
+            first_error(&slid).map_or(Ok(()), Err)?;
+            new_doc = slid.doc;
+        } else if text.parse::<f64>().is_ok() {
+            new_texts[i] = tidy(values[i]);
+        } else {
+            return Err(format!(
+                "Can't drag this point: its {} is '{text}'. Write a number or a constant there to drag it.",
+                axes[i]
+            ));
+        }
+    }
+    let text = rewrite(&new_texts);
+    if new_doc.plot(id).is_some_and(|p| p.text() != text) {
+        let edited = edit_plot(&new_doc, id, &text);
+        first_error(&edited).map_or(Ok(()), Err)?;
+        new_doc = edited.doc;
+    }
+    Ok(new_doc)
+}
+
+fn first_error<T>(outcome: &Outcome<T>) -> Option<String> {
+    outcome.messages.iter().find(|m| m.level == Level::Error).map(|m| m.text.clone())
+}
+
+/// The outcome of a move: the moved document and `message`, or the reason, nothing changed.
+fn finish_move(doc: &Document, moved: Result<Document, String>, message: String) -> Outcome {
+    match moved {
+        Ok(new_doc) => done(new_doc, (), message),
+        Err(reason) => fail(doc, reason),
+    }
+}
+
 pub fn set_contour_interval(
     doc: &Document,
     id: ObjectId,
@@ -215,6 +312,15 @@ pub fn remove_plot(doc: &Document, id: ObjectId) -> Outcome {
 /// `y=x^2`; see `mathcore::meaning`). `kind` (a `PlotKind` name) picks one when the same
 /// equation is plotted more than one way (there's at most one of each kind).
 pub fn remove_plot_by_text(doc: &Document, text: &str, kind: Option<&str>) -> Outcome {
+    match plot_by_text(doc, text, kind, "remove") {
+        Ok(id) => remove_plot(doc, id),
+        Err(message) => fail(doc, message),
+    }
+}
+
+/// The plot that `text` means (and of `kind`, if given), for a command named `verb`; or why
+/// there isn't one: none, or more than one, with the commands that would pick each.
+fn plot_by_text(doc: &Document, text: &str, kind: Option<&str>, verb: &str) -> Result<ObjectId, String> {
     let text = text.trim();
     let target = meaning(text);
     let matches: Vec<(ObjectId, &Plot)> = doc
@@ -222,13 +328,36 @@ pub fn remove_plot_by_text(doc: &Document, text: &str, kind: Option<&str>) -> Ou
         .filter(|(_, p)| meaning(p.text()) == target && kind.is_none_or(|k| p.kind().name() == k))
         .collect();
     match matches[..] {
-        [] => fail(doc, format!("No {} '{text}'", kind.unwrap_or("plot"))),
-        [(id, _)] => remove_plot(doc, id),
+        [] => Err(format!("No {} '{text}'", kind.unwrap_or("plot"))),
+        [(id, _)] => Ok(id),
         _ => {
             let options: Vec<String> =
-                matches.iter().map(|(_, p)| format!("'remove {} {text}'", p.kind().name())).collect();
-            fail(doc, format!("'{text}' is plotted more than one way. Use {}.", options.join(" or ")))
+                matches.iter().map(|(_, p)| format!("'{verb} {} {text}'", p.kind().name())).collect();
+            Err(format!("'{text}' is plotted more than one way. Use {}.", options.join(" or ")))
         }
+    }
+}
+
+/// Hide a plot (it stays listed, but isn't drawn, read out or dragged) or show it again.
+pub fn set_hidden(doc: &Document, id: ObjectId, hidden: bool) -> Outcome {
+    let Some(plot) = doc.plot(id) else {
+        return fail(doc, "That plot no longer exists.");
+    };
+    if doc.is_hidden(id) == hidden {
+        return nothing(doc, ());
+    }
+    let message = format!("{} {}", if hidden { "Hid" } else { "Showed" }, plot.label());
+    match doc.with_hidden(id, hidden) {
+        Some(new_doc) => done(new_doc, (), message),
+        None => fail(doc, "That plot no longer exists."),
+    }
+}
+
+/// `hide <plot>` or `unhide <plot>`, matched like `remove`.
+pub fn set_hidden_by_text(doc: &Document, text: &str, kind: Option<&str>, hidden: bool) -> Outcome {
+    match plot_by_text(doc, text, kind, if hidden { "hide" } else { "unhide" }) {
+        Ok(id) => set_hidden(doc, id, hidden),
+        Err(message) => fail(doc, message),
     }
 }
 
@@ -252,13 +381,16 @@ fn next_color(doc: &Document) -> Color {
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 29] = [
+pub const RESERVED_NAMES: [&str; 32] = [
     "help",
     "plot",
     "contour",
     "tangent",
+    "point",
     "at",
     "remove",
+    "hide",
+    "unhide",
     "clear",
     "show",
     "add",
