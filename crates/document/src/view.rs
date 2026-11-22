@@ -64,11 +64,21 @@ impl ViewMode {
     }
 }
 
+/// The 3D box's extent along an axis with no range set.
+pub const DEFAULT_RANGE: (f64, f64) = (-10.0, 10.0);
+
+/// Which view is showing, and the manual ranges. The 2D views and the 3D box keep separate
+/// ranges: zooming a 2D view in on a detail doesn't shrink the 3D box (the Python plan's
+/// Step 3 regression), and the box's height doesn't fix a 2D view. `range` sets the ones of
+/// the view it's typed in.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ViewState {
     pub mode: ViewMode,
-    /// Manual ranges, used by 2D views. Private so every range goes through `with_range`.
+    /// The 2D views' fixed ranges, one per axis at most (shared by the three planes).
+    /// Private so every range goes through `with_range`.
     ranges: BTreeMap<Axis, (f64, f64)>,
+    /// The 3D box's walls, where set (see `bounds`).
+    box_ranges: BTreeMap<Axis, (f64, f64)>,
 }
 
 impl ViewState {
@@ -83,17 +93,29 @@ impl ViewState {
         self.plane().is_some()
     }
 
+    /// A 2D range: how much of `axis` the 2D views show, if fixed.
     pub fn range_of(&self, axis: Axis) -> Option<(f64, f64)> {
         self.ranges.get(&axis).copied()
     }
 
-    /// Every manual range, ordered by axis (x, y, z).
+    /// Every 2D range, ordered by axis (x, y, z).
     pub fn ranges(&self) -> impl Iterator<Item = (Axis, (f64, f64))> {
         self.ranges.iter().map(|(axis, range)| (*axis, *range))
     }
 
+    /// Every wall of the 3D box that's been set, ordered by axis.
+    pub fn box_ranges(&self) -> impl Iterator<Item = (Axis, (f64, f64))> {
+        self.box_ranges.iter().map(|(axis, range)| (*axis, *range))
+    }
+
+    /// Whether the current view has manual ranges (the 2D ones in 2D, the box's in 3D).
     pub fn has_ranges(&self) -> bool {
-        !self.ranges.is_empty()
+        !self.current().is_empty()
+    }
+
+    /// The ranges `range` and `range auto` change in the current view.
+    fn current(&self) -> &BTreeMap<Axis, (f64, f64)> {
+        if self.is_2d() { &self.ranges } else { &self.box_ranges }
     }
 
     /// (horizontal range, vertical range) if both in-plane axes have manual ranges.
@@ -106,13 +128,26 @@ impl ViewState {
         ViewState { mode, ..self.clone() }
     }
 
+    /// This view with `axis`'s range set: a 2D range in a 2D view, a wall of the box in 3D.
     pub fn with_range(&self, axis: Axis, lo: f64, hi: f64) -> ViewState {
-        let mut ranges = self.ranges.clone();
+        let mut new = self.clone();
+        let ranges = if self.is_2d() { &mut new.ranges } else { &mut new.box_ranges };
         ranges.insert(axis, (lo, hi));
-        ViewState { ranges, ..self.clone() }
+        new
     }
 
+    /// This view with the current view's ranges cleared (the 2D ones in 2D, the box's in
+    /// 3D); the others stay.
     pub fn without_ranges(&self) -> ViewState {
-        ViewState { mode: self.mode, ranges: BTreeMap::new() }
+        let mut new = self.clone();
+        let ranges = if self.is_2d() { &mut new.ranges } else { &mut new.box_ranges };
+        ranges.clear();
+        new
+    }
+
+    /// The 3D view's box: each axis's wall, or `DEFAULT_RANGE` where none is set, in x, y,
+    /// z order. 3D plots are drawn inside it and cut off at its walls.
+    pub fn bounds(&self) -> [(f64, f64); 3] {
+        Axis::ALL.map(|axis| self.box_ranges.get(&axis).copied().unwrap_or(DEFAULT_RANGE))
     }
 }

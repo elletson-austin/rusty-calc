@@ -2,8 +2,8 @@ mod common;
 
 use common::assert_close;
 use mathcore::{
-    Grid, MAX_LEVELS, Segment2, contour_levels, linspace, marching_squares, nice_spacing, parse_equation,
-    sample_contours,
+    ANY_VALUE, Grid, MAX_LEVELS, Segment2, contour_levels, contour_levels_within, linspace, marching_squares,
+    nice_spacing, parse_equation, sample_contours,
 };
 
 /// f on an n×n grid over [-3, 3]², with rows following v and columns following u.
@@ -114,7 +114,7 @@ fn levels_ignore_nan_constants_and_bad_intervals() {
 #[test]
 fn sample_contours_lifts_lines_to_their_level() {
     let eq = parse_equation("z = x^2 + y^2").unwrap();
-    let lines = sample_contours(&eq, (-3.0, 3.0), (-3.0, 3.0), Some(3.0), 120).unwrap();
+    let lines = sample_contours(&eq, (-3.0, 3.0), (-3.0, 3.0), Some(3.0), ANY_VALUE, 120).unwrap();
     let levels: Vec<f64> = lines.iter().map(|l| l.level).collect();
     assert_eq!(levels, [3.0, 6.0, 9.0, 12.0, 15.0]); // values 0..18
     for line in &lines {
@@ -130,7 +130,7 @@ fn sample_contours_lifts_lines_to_their_level() {
 #[test]
 fn sample_contours_uses_the_equation_axes() {
     let eq = parse_equation("x = y*z").unwrap(); // inputs (y, z), output x; values −4..4
-    let lines = sample_contours(&eq, (-2.0, 2.0), (-2.0, 2.0), Some(1.0), 120).unwrap();
+    let lines = sample_contours(&eq, (-2.0, 2.0), (-2.0, 2.0), Some(1.0), ANY_VALUE, 120).unwrap();
     let one = lines.iter().find(|l| l.level == 1.0).unwrap();
     for [x, y, z] in one.segments.iter().flatten() {
         assert_eq!(*x, 1.0); // x = c
@@ -141,5 +141,32 @@ fn sample_contours_uses_the_equation_axes() {
 #[test]
 fn sample_contours_needs_two_inputs() {
     let eq = parse_equation("y = x^2").unwrap();
-    assert!(sample_contours(&eq, (-1.0, 1.0), (-1.0, 1.0), None, 10).is_err());
+    assert!(sample_contours(&eq, (-1.0, 1.0), (-1.0, 1.0), None, ANY_VALUE, 10).is_err());
+}
+
+#[test]
+fn levels_can_be_kept_within_a_range() {
+    // the 3D box shows z from -10 to 10 of values 0..200: pick ~10 levels from what shows
+    let values = [0.0, 200.0];
+    assert_eq!(
+        contour_levels_within(&values, (-10.0, 10.0), None, MAX_LEVELS),
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+    );
+    // an interval is kept, and only levels inside the range are listed
+    assert_eq!(contour_levels_within(&values, (-10.0, 10.0), Some(5.0), MAX_LEVELS), [5.0]);
+    // a range outside the values has none
+    assert!(contour_levels_within(&values, (300.0, 400.0), None, MAX_LEVELS).is_empty());
+    // ANY_VALUE is no limit at all
+    assert_eq!(
+        contour_levels_within(&values, ANY_VALUE, Some(50.0), MAX_LEVELS),
+        contour_levels(&values, Some(50.0), MAX_LEVELS)
+    );
+}
+
+#[test]
+fn sample_contours_within_a_range() {
+    let eq = parse_equation("z = x^2 + y^2").unwrap();
+    let lines = sample_contours(&eq, (-10.0, 10.0), (-10.0, 10.0), None, (-10.0, 10.0), 120).unwrap();
+    let levels: Vec<f64> = lines.iter().map(|l| l.level).collect();
+    assert_eq!(levels, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]);
 }

@@ -116,9 +116,13 @@ fn colors_are_kept_exactly() {
 }
 
 #[test]
-fn ranges_kept_in_3d_are_written_from_a_2d_view() {
-    let script = to_script(&build(&["view xy", "range x -5 5", "view 3d"]));
-    assert!(script.ends_with("view xy\nrange x -5 5\nview 3d\n"), "{script}");
+fn the_box_and_2d_ranges_are_each_written_from_their_view() {
+    let script = to_script(&build(&["range z 0 200"]));
+    assert!(script.ends_with("view 3d\nrange z 0 200\n"), "{script}");
+    let doc = build(&["range z 0 200", "view xy", "range x -5 5", "view 3d"]);
+    let script = to_script(&doc);
+    assert!(script.ends_with("view 3d\nrange z 0 200\nview xy\nrange x -5 5\nview 3d\n"), "{script}");
+    assert_round_trip(&doc);
 }
 
 #[test]

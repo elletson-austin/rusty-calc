@@ -31,8 +31,8 @@ mod tokenizer;
 pub use calculus::{diff, expand_calculus, simplify, substitute, substitute_all};
 pub use compile::{Compiled, MAX_COST, compile};
 pub use contours::{
-    AUTO_LEVEL_COUNT, ContourLevel, MAX_LEVELS, Segment2, Segment3, contour_levels, effective_multiplier,
-    marching_squares, sample_contours,
+    ANY_VALUE, AUTO_LEVEL_COUNT, ContourLevel, MAX_LEVELS, Segment2, Segment3, contour_levels,
+    contour_levels_within, effective_multiplier, marching_squares, sample_contours,
 };
 pub use definitions::{
     Definition, Definitions, MAX_DEFINITIONS, VARIABLE_NAMES, is_definition, parse_definition,

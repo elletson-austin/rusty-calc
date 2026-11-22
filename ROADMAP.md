@@ -29,6 +29,7 @@ the UI reads the document every frame, so no change events are needed.
 | 7 | Analysis tools: `sum`/`product`, `taylor`, `solve`, `piecewise` | — (Rust only) |
 | 8 | Complex numbers, opt-in: a complex evaluator and a complex-plane view | — (Rust only) |
 | 9 | Vectors and matrices as values (its own design write-up first) | — (Rust only) |
+| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, then tangent planes, gradient fields, `hessdet` | — (Rust only) |
 
 Steps 6–9 are planned below. Step 6 is small and self-contained, so it can go before Step 5
 if a course needs it sooner. Step 8's design has open questions to settle before it starts.
@@ -241,9 +242,9 @@ command bar. Format and decisions as in the Python roadmap; how it landed here:
     expect. The dialogs open in the same folder.
 - [x] **2e. Docs**: README "Saving", HELP lists `color`, `set`, `save`, `open`, `new`.
 
-Not saved (as in the Python plan): the camera, plot domains (nothing sets them yet: when
-something does, it needs a command and a `to_script` line, and the round-trip property test
-must cover it), command history, running simulation state.
+Not saved (as in the Python plan): the camera, command history, running simulation state.
+(Per-plot domains were never settable and were removed in M1; the 3D box, which `range`
+sets in 3D, is saved.)
 
 **Rule from here on:** anything new in the document must be reachable by a command and
 written by `to_script`, or it isn't saved. The property test's command list
@@ -396,6 +397,41 @@ shadowing). How it's landing here:
 
 The file format stays 1: a file without definitions reads the same as before. An older
 build opening a file with definitions reports each definition line as an error.
+
+## Multivariable-calculus pass (Todos.md, while the course runs)
+
+- [x] **M1. The 3D box** (2026-11-21). The 3D view used to look at a fixed region, so
+      `z = x^2 + y^2` shot off the top and its contours floated out of sight. Chosen over
+      "squash z to fit" and "zoom out until it fits": a clipping box, like Desmos 3D and
+      GeoGebra, true proportions.
+      - **The box** is `ViewState::bounds()`: each axis's wall, or −10..10. `range` typed in
+        3D sets a wall, and `range auto` there clears them. The 2D views keep their own
+        ranges, apart from the box (zooming xy in on a detail doesn't shrink the box: the
+        Python plan's Step 3 regression test, which caught a first design that shared
+        them). Saved as `view 3d` + `range` lines, then the 2D ranges from a 2D view.
+      - **Meshes** are sampled across the box (`Region::ThreeD(bounds)`; the unused
+        per-plot `domain` is gone), and 3D contour levels are picked inside its height
+        (`contour_levels_within`), so `contour z = x^2 + y^2` shows levels 1..9.
+      - **Clipping happens on the GPU:** `clip_lo`/`clip_hi` uniforms, and the line and
+        surface fragment shaders discard what's outside (with 1e-4 of slack, so the box's
+        own edges, which lie on its walls, aren't half cut away). `render` stays wgpu-free.
+      - **The frame:** the axes run wall to wall, and the box's 12 edges are drawn in grey.
+      - **The View tab** follows the view, like `range`: in 3D its group is "3D box" (the
+        walls, kept in step when they change elsewhere, unless an edit is in progress;
+        Reset Box), in 2D "Range (2D)" as before. UI tests: setting a wall from the tab,
+        the fields following a typed `range` and its undo (shown to fail without the
+        syncing), and 2D fields leaving the box alone. In the `tour` screenshots.
+      - **The camera:** `Camera3D::framed(bounds)` aims at the box's center from the same
+        angle, far enough back that it fits any view at least 3:4 wide, in either
+        projection. The viewport re-frames only when the box changes, so orbiting and
+        zooming stay yours. Near/far planes, the orthographic depth, the zoom limits and
+        WASD speed all scale with the distance, so a box 0.002 wide and one 10⁴⁰ wide both
+        work. The light sits above the box, scaled to it (`frame::light_for`).
+      - Tests: levels within a range (mathcore), the box and 2D ranges kept apart, saving
+        them (document), meshes over the box, the outline, framing for 5 boxes × 2
+        projections × 2 aspects, light, WASD speed (render), and two GPU tests: nothing is
+        drawn above the box's highest corner though the bowl rises to z = 200, and after
+        `range z 0 200` all 8 corners are on screen; the steep contours show.
 
 ## Step 5: ODE systems (Python roadmap Step 5)
 
@@ -579,6 +615,11 @@ cover.
   `camera.orbited(dx, dy)` returns a new one.
 - **The Lorenz attractor isn't drawn.** `add lorenz` still adds it to the document, and the
   3D view says it returns with ODE systems (Python roadmap Step 5).
+- **`range` works in 3D** (M1): it sets a wall of the 3D box, which plots are cut off at.
+  Python refused it there ("Ranges only apply in 2D views"). In the parity script, `range x
+  1 2` typed in 3D now sets the box. 3D contours pick their levels inside the box's height,
+  so `contour z = x^2 + y^2` shows levels 1..9 where Python drew 20..180 out of view (the
+  render parity case uses a box tall enough to hold Python's levels, and matches).
 - **Plots are matched by meaning, not exact text** (2026-11-21). `mathcore::meaning` reads a
   plot's text without the definitions: spacing, parentheses, implicit multiplication, number
   formatting, an inferred `y =` and a parametric curve's default range don't matter

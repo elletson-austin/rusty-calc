@@ -140,15 +140,23 @@ impl SimulationsPanel {
 
 // ---- View -----------------------------------------------------------------------------
 
-/// The manual range boxes, per axis: (min, max).
+/// The range boxes, per axis: (min, max). They follow the view, like the `range` command:
+/// in 3D they set the box's walls, in 2D the view's ranges.
 #[derive(Debug, Clone)]
 pub struct ViewPanel {
+    /// What's typed in the 2D boxes.
     ranges: [(f64, f64); 3],
+    /// What's typed in the 3D boxes: the box's walls, unless edited since they last changed.
+    box_fields: [(f64, f64); 3],
+    /// The walls `box_fields` were last set from, to notice when they change elsewhere (a
+    /// typed `range`, undo, opening a file) without overwriting an edit in progress.
+    synced_box: [(f64, f64); 3],
 }
 
 impl Default for ViewPanel {
     fn default() -> Self {
-        ViewPanel { ranges: [(-10.0, 10.0); 3] }
+        let default = [document::DEFAULT_RANGE; 3];
+        ViewPanel { ranges: [(-10.0, 10.0); 3], box_fields: default, synced_box: default }
     }
 }
 
@@ -181,26 +189,42 @@ impl ViewPanel {
             }
         });
 
+        let view = session.doc().view();
+        let in_3d = !view.is_2d();
+        let bounds = view.bounds();
+        if bounds != self.synced_box {
+            (self.box_fields, self.synced_box) = (bounds, bounds);
+        }
+        // 2D boxes stay within what a view can be zoomed to; the box goes as far as `range`
+        let (title, fields, limit, reset) = if in_3d {
+            ("3D box", &mut self.box_fields, 1e30, "Reset Box")
+        } else {
+            ("Range (2D)", &mut self.ranges, 1e4, "Auto Range")
+        };
+
         ui.add_space(8.0);
         ui.group(|ui| {
             ui.set_min_width(ui.available_width()); // full sidebar width, like the other groups
-            ui.strong("Range (2D)");
+            ui.strong(title);
+            if in_3d {
+                ui.label(egui::RichText::new("Plots are cut off at its walls.").small().weak());
+            }
             egui::Grid::new("ranges").num_columns(4).spacing([6.0, 4.0]).show(ui, |ui| {
-                for (axis, (lo, hi)) in Axis::ALL.into_iter().zip(&mut self.ranges) {
+                for (axis, (lo, hi)) in Axis::ALL.into_iter().zip(fields.iter_mut()) {
                     ui.label(axis.name().to_uppercase());
                     let name = axis.name().to_uppercase();
-                    ui.add(egui::DragValue::new(lo).range(-1e4..=1e4).speed(0.1))
+                    ui.add(egui::DragValue::new(lo).range(-limit..=limit).speed(0.1))
                         .accessible_name(format!("{name} min"));
-                    ui.add(egui::DragValue::new(hi).range(-1e4..=1e4).speed(0.1))
+                    ui.add(egui::DragValue::new(hi).range(-limit..=limit).speed(0.1))
                         .accessible_name(format!("{name} max"));
-                    if ui.button("Set").clicked() {
+                    if ui.button("Set").accessible_name(format!("Set {name}")).clicked() {
                         let (lo, hi) = (*lo, *hi);
                         session.apply(|doc| actions::set_range(doc, axis, lo, hi));
                     }
                     ui.end_row();
                 }
             });
-            if ui.button("Auto Range").clicked() {
+            if ui.button(reset).clicked() {
                 session.apply(actions::auto_range);
             }
         });

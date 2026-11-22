@@ -102,8 +102,23 @@ pub const AUTO_LEVEL_COUNT: usize = 10;
 /// shown are always multiples of the interval asked for. An interval that isn't a
 /// positive number has no levels.
 pub fn contour_levels(values: &[f64], interval: Option<f64>, max_levels: usize) -> Vec<f64> {
+    contour_levels_within(values, ANY_VALUE, interval, max_levels)
+}
+
+/// No limit, for `contour_levels_within` and `sample_contours`.
+pub const ANY_VALUE: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
+
+/// Like `contour_levels`, for only the values within `within`: the levels, automatic or
+/// not, are the ones inside the part of the range that shows (the 3D box's height).
+pub fn contour_levels_within(
+    values: &[f64],
+    within: (f64, f64),
+    interval: Option<f64>,
+    max_levels: usize,
+) -> Vec<f64> {
     let finite = values.iter().copied().filter(|v| v.is_finite());
     let (lo, hi) = finite.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    let (lo, hi) = (lo.max(within.0), hi.min(within.1));
     if lo > hi || hi - lo < 1e-12 {
         return vec![]; // no values, or a constant: its "level set" is the whole plane
     }
@@ -146,13 +161,15 @@ pub struct ContourLevel {
 
 /// Level curves of a 2-input equation, as 3D segments with the output axis set to the level.
 ///
-/// One entry per multiple of `interval` within the values seen in this range (see
-/// `contour_levels`). `range1` is for `eq.inputs[0]`, `range2` for `eq.inputs[1]`.
+/// One entry per multiple of `interval` within the values seen in this range, and within
+/// `within` (see `contour_levels_within`; `ANY_VALUE` for no limit). `range1` is for
+/// `eq.inputs[0]`, `range2` for `eq.inputs[1]`.
 pub fn sample_contours(
     eq: &Equation,
     range1: (f64, f64),
     range2: (f64, f64),
     interval: Option<f64>,
+    within: (f64, f64),
     n: usize,
 ) -> Result<Vec<ContourLevel>> {
     let [a, b] = eq.inputs[..] else {
@@ -168,7 +185,7 @@ pub fn sample_contours(
         point[eq.output.index()] = level;
         point
     };
-    Ok(contour_levels(values.values(), interval, MAX_LEVELS)
+    Ok(contour_levels_within(values.values(), within, interval, MAX_LEVELS)
         .into_iter()
         .map(|level| ContourLevel {
             level,

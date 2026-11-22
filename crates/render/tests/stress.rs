@@ -13,7 +13,7 @@ use std::time::Duration;
 use document::{Document, MAX_LOG, Plane, Plot, PlotKind, Session};
 use mathcore::parse_equation;
 use render::meshes::MAX_GRID_LINES;
-use render::{Camera2D, Camera3D, Mesh, Region, Shape, grid_mesh, plot_mesh, readout};
+use render::{Camera2D, Camera3D, DEFAULT_BOUNDS, Mesh, Region, Shape, grid_mesh, plot_mesh, readout};
 
 fn on_small_stack<T: Send + 'static>(seconds: u64, work: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = mpsc::channel();
@@ -37,7 +37,7 @@ fn assert_finite(mesh: &Mesh, what: &str) {
 
 /// Every region a plot can be drawn in: 3D, and each plane at a few zooms.
 fn regions() -> Vec<Region> {
-    let mut regions = vec![Region::ThreeD];
+    let mut regions = vec![Region::ThreeD(DEFAULT_BOUNDS)];
     for plane in Plane::ALL {
         for (h, v) in
             [((-10.0, 10.0), (-6.0, 6.0)), ((-1e6, 1e6), (0.0, 1e-3)), ((1e5, 1e5 + 1.0), (-1.0, 1.0))]
@@ -252,18 +252,22 @@ fn grids_stay_small_for_any_ranges() {
 fn values_beyond_f32_are_left_out_not_sent_as_infinity() {
     let plot = |text: &str| Plot::graph(parse_equation(text).unwrap(), [1.0; 3]).unwrap();
     // 1e300*x is finite as f64 but not as f32: nothing of it can be drawn
-    assert_eq!(plot_mesh(&plot("y = 1e300*x"), Region::ThreeD), None);
+    assert_eq!(plot_mesh(&plot("y = 1e300*x"), Region::ThreeD(DEFAULT_BOUNDS)), None);
     // 1e37*x fits until |x| gets large: the part that fits is drawn
-    let Some(mesh) = plot_mesh(&plot("y = 1e37*x"), Region::ThreeD) else { panic!("partly drawable") };
+    let Some(mesh) = plot_mesh(&plot("y = 1e37*x"), Region::ThreeD(DEFAULT_BOUNDS)) else {
+        panic!("partly drawable")
+    };
     assert_finite(&mesh, "1e37*x");
-    // of 1e300*x*y's levels only z = 0 (the axes, where x*y = 0) fits: the rest are left out
+    // 1e300*x*y spans ±1e302, but its levels are picked inside the box's height (±10): every
+    // vertex is finite and within the walls
     let contour =
         Plot::new(parse_equation("z = 1e300*x*y").unwrap(), [1.0; 3], PlotKind::Contour { interval: None });
-    let Some(Mesh { shape: Shape::Lines(vertices), .. }) = plot_mesh(&contour.unwrap(), Region::ThreeD)
+    let Some(Mesh { shape: Shape::Lines(vertices), .. }) =
+        plot_mesh(&contour.unwrap(), Region::ThreeD(DEFAULT_BOUNDS))
     else {
-        panic!("level 0 is drawn")
+        panic!("levels inside the box are drawn")
     };
-    assert!(vertices.iter().all(|v| v.position[2] == 0.0 && v.position.iter().all(|c| c.is_finite())));
+    assert!(vertices.iter().all(|v| v.position[2].abs() < 10.0 && v.position.iter().all(|c| c.is_finite())));
 }
 
 #[test]

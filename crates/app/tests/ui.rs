@@ -247,7 +247,7 @@ fn scrolling_up_zooms_in() {
     let mut harness = harness();
     scroll(&mut harness, 1.0);
     let Camera::ThreeD(camera) = camera(&harness) else { panic!("3D") };
-    assert!(camera.distance < 40.0, "distance {}", camera.distance);
+    assert!(camera.distance < render::Camera3D::default().distance, "distance {}", camera.distance);
 }
 
 #[test]
@@ -452,4 +452,65 @@ fn removing_a_definition_from_its_row() {
     harness.get_by_label("Remove b").click();
     harness.run();
     assert_eq!(definition_text(&harness, "b"), None);
+}
+
+// ---- the View tab's range boxes follow the view: the 3D box in 3D ----
+
+/// Type `value` into the number box named `name` (a DragValue edits as text once clicked).
+fn enter_number(harness: &mut Harness<'static, CalcApp>, name: &str, value: &str) {
+    harness.get_by_label(name).click();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.get_by_label(name).type_text(value);
+    harness.key_press(Key::Enter);
+    harness.run();
+}
+
+#[test]
+fn the_view_tab_sets_the_3d_box_in_3d() {
+    let mut harness = harness();
+    harness.state_mut().tab = Tab::View;
+    harness.run();
+    harness.get_by_label("3D box");
+    enter_number(&mut harness, "Z min", "0");
+    enter_number(&mut harness, "Z max", "200");
+    harness.get_by_label("Set Z").click();
+    harness.run();
+    let view = harness.state().session.doc().view().clone();
+    assert_eq!(view.bounds()[2], (0.0, 200.0), "{:?}", log_texts(&harness));
+    assert_eq!(view.range_of(mathcore::Axis::Z), None, "the box's, not a 2D range");
+    harness.get_by_label("Reset Box").click();
+    harness.run();
+    assert_eq!(harness.state().session.doc().view().bounds()[2], (-10.0, 10.0));
+}
+
+#[test]
+fn the_box_fields_show_the_walls_however_they_were_set() {
+    let mut harness = harness();
+    harness.state_mut().tab = Tab::View;
+    let z_max = |harness: &Harness<'static, CalcApp>| {
+        use egui_kittest::kittest::NodeT;
+        harness.get_by_label("Z max").accesskit_node().numeric_value()
+    };
+    type_command(&mut harness, "range z 0 200");
+    assert_eq!(z_max(&harness), Some(200.0));
+    type_command(&mut harness, "undo");
+    assert_eq!(z_max(&harness), Some(10.0), "back to the default box");
+}
+
+#[test]
+fn in_2d_the_fields_set_the_view_ranges() {
+    let mut harness = harness();
+    type_command(&mut harness, "view xy");
+    harness.state_mut().tab = Tab::View;
+    harness.run();
+    harness.get_by_label("Range (2D)");
+    assert!(harness.query_by_label("3D box").is_none());
+    enter_number(&mut harness, "X min", "-2");
+    enter_number(&mut harness, "X max", "3");
+    harness.get_by_label("Set X").click();
+    harness.run();
+    let view = harness.state().session.doc().view().clone();
+    assert_eq!(view.range_of(mathcore::Axis::X), Some((-2.0, 3.0)));
+    assert_eq!(view.bounds()[0], (-10.0, 10.0), "the box is untouched");
 }

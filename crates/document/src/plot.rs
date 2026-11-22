@@ -38,9 +38,6 @@ pub fn color_from_hex(text: &str) -> Option<Color> {
     Some(rgb(channel(0)?, channel(2)?, channel(4)?))
 }
 
-/// Extent of each input in 3D (2D views use the visible range instead).
-pub const DEFAULT_DOMAIN: (f64, f64) = (-10.0, 10.0);
-
 // How finely each kind of plot is sampled. The renderer draws with these; plots are
 // checked against them, so a plot that would take too long to draw is refused up front.
 
@@ -114,7 +111,6 @@ enum Source {
 pub struct Plot {
     source: Source,
     color: Color,
-    domain: (f64, f64),
     kind: PlotKind,
 }
 
@@ -147,14 +143,14 @@ impl Plot {
             )));
         }
         check_cost(&equation.text, kind, equation.cost_per_point())?;
-        Ok(Plot { source: Source::Equation(equation), color, domain: DEFAULT_DOMAIN, kind })
+        Ok(Plot { source: Source::Equation(equation), color, kind })
     }
 
     /// A parametric curve, if it isn't too slow to draw.
     pub fn parametric(curve: Parametric, color: Color) -> Result<Plot> {
         let kind = PlotKind::Parametric;
         check_cost(&curve.text, kind, curve.cost_per_point())?;
-        Ok(Plot { source: Source::Parametric(curve), color, domain: DEFAULT_DOMAIN, kind })
+        Ok(Plot { source: Source::Parametric(curve), color, kind })
     }
 
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
@@ -202,10 +198,6 @@ impl Plot {
         self.color
     }
 
-    pub fn domain(&self) -> (f64, f64) {
-        self.domain
-    }
-
     pub fn kind(&self) -> PlotKind {
         self.kind
     }
@@ -225,14 +217,10 @@ impl Plot {
                 )));
             }
         };
-        Ok(plot.with_domain(self.domain))
+        Ok(plot)
     }
 
-    pub fn with_domain(&self, domain: (f64, f64)) -> Plot {
-        Plot { domain, ..self.clone() }
-    }
-
-    /// This plot with the text `text`, read against `defs`, keeping color and domain.
+    /// This plot with the text `text`, read against `defs`, keeping its color.
     /// Curves, surfaces and parametric curves turn into each other (each is just what
     /// typing the text plots); a contour stays a contour, so it fails if the equation
     /// stops having 2 inputs.
@@ -243,7 +231,7 @@ impl Plot {
             }
             PlotKind::Contour { .. } => Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?,
         };
-        Ok(plot.with_domain(self.domain))
+        Ok(plot)
     }
 
     /// How commands and messages name this plot: `y = x^2`, or `contour z = x*y` for a

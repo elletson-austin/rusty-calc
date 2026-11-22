@@ -68,7 +68,7 @@ fn bad_lines_say_why() {
     assert_eq!(message("save x.calc"), "'save' only works in the command bar.");
     assert!(message("every = 2").contains("command word"));
     // which axis is wrong depends on the view, so `run` words it
-    assert_eq!(parse("range q 1 2"), Err(ParseError::UnknownAxis("q".into())));
+    assert_eq!(parse("range q 1 2"), Err(ParseError::Message("Unknown axis 'q'. Use x, y, or z.".into())));
 }
 
 #[test]

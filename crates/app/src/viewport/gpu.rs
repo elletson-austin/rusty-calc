@@ -31,6 +31,10 @@ pub struct FrameUniforms {
     /// Line width, in physical pixels.
     pub line_width: f32,
     pub grid_alpha: f32,
+    /// The 3D box's lowest and highest corners (w unused): lines and surfaces are cut off
+    /// outside it. In 2D, as far as an f32 goes, so nothing is.
+    pub clip_lo: [f32; 4],
+    pub clip_hi: [f32; 4],
 }
 
 /// A mesh living on the GPU, and which pipeline draws it.

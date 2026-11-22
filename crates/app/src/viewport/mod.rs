@@ -27,7 +27,7 @@ mod overlay;
 use document::{Session, actions};
 use eframe::egui::{self, Key, Rect, Sense};
 use eframe::egui_wgpu;
-use render::{Camera, Cameras, Input, Region, frame, navigate, plane_point, readout};
+use render::{Bounds, Camera, Cameras, Input, Region, frame, navigate, plane_point, readout};
 
 use cache::MeshCache;
 use gpu::{FrameUniforms, Gpu};
@@ -37,14 +37,15 @@ use overlay::PlaneToScreen;
 const SCROLL_PER_NOTCH: f64 = 50.0;
 /// Line width in points (so 3 physical pixels on a 1.5× display).
 const LINE_WIDTH: f32 = 2.0;
-/// Above the scene (z up), a little to the side.
-const LIGHT: [f32; 4] = [20.0, 10.0, 40.0, 1.0];
 
 pub struct Viewport {
     /// One camera per view mode: switching views picks another, never converts one.
     cameras: Cameras,
     /// The camera used last frame.
     camera: Camera,
+    /// The 3D box the 3D camera was last framed on: when the document's box changes
+    /// (a `range` command, undo, opening a file), the camera frames the new one.
+    framed: Bounds,
     /// `None` without a GPU (UI tests that don't render): then only text is shown.
     gpu: Option<Gpu>,
     cache: MeshCache,
@@ -57,6 +58,7 @@ impl Viewport {
         Viewport {
             cameras: Cameras::default(),
             camera: Camera::default(),
+            framed: render::DEFAULT_BOUNDS, // what the default camera frames
             gpu: render_state.map(Gpu::new),
             cache: MeshCache::default(),
             rect: None,
@@ -107,10 +109,15 @@ impl Viewport {
         if response.clicked() || response.drag_started() {
             ui.ctx().memory_mut(|m| m.stop_text_input());
         }
+        let bounds = session.doc().view().bounds();
+        if bounds != self.framed {
+            self.cameras = self.cameras.with(Camera::ThreeD(self.cameras.three_d.framed(bounds)));
+            self.framed = bounds;
+        }
         let input = collect_input(ui, &response, rect);
         let navigated = navigate(self.cameras.for_view(session.doc().view()), &input, width, height);
         if navigated.took_control && session.doc().view().has_ranges() {
-            session.apply(actions::auto_range); // the user took control of the view
+            session.apply(actions::auto_range); // the user took control of the 2D view
         }
         self.cameras = self.cameras.with(navigated.camera);
         self.camera = self.cameras.for_view(session.doc().view());
@@ -142,13 +149,16 @@ impl Viewport {
 
         let ppp = ui.ctx().pixels_per_point();
         let size = [(rect.width() * ppp).round() as u32, (rect.height() * ppp).round() as u32];
+        let (clip_lo, clip_hi) = clip(plan.region);
         let uniforms = FrameUniforms {
             view_proj: plan.view_proj.as_mat4().to_cols_array_2d(),
             eye: plan.eye.as_vec3().extend(1.0).to_array(),
-            light: LIGHT,
+            light: plan.light.as_vec3().extend(1.0).to_array(),
             viewport: [size[0] as f32, size[1] as f32],
             line_width: LINE_WIDTH * ppp,
             grid_alpha: 1.0,
+            clip_lo,
+            clip_hi,
         };
         let entries: Vec<_> = plan.items.iter().filter_map(|item| cache.entry(item.key)).collect();
         let meshes: Vec<_> = entries.iter().filter_map(|e| e.mesh.as_ref()).collect();
@@ -175,7 +185,7 @@ impl Viewport {
                     overlay::readout(&painter, PlaneToScreen { rect, h_range, v_range }, &lines);
                 }
             }
-            Region::ThreeD => {
+            Region::ThreeD(_) => {
                 if doc.lorenz().is_some() {
                     painter.text(
                         rect.left_bottom() + egui::vec2(10.0, -10.0),
@@ -216,5 +226,18 @@ fn collect_input(ui: &egui::Ui, response: &egui::Response, rect: Rect) -> Input 
         forward: axis(Key::W, Key::S),
         right: axis(Key::D, Key::A),
         seconds: f64::from(ui.input(|i| i.stable_dt)),
+    }
+}
+
+/// The box the shaders cut off at: the 3D box, or nothing in 2D.
+fn clip(region: Region) -> ([f32; 4], [f32; 4]) {
+    match region {
+        Region::ThreeD(bounds) => {
+            let corner = |pick: fn((f64, f64)) -> f64| {
+                [pick(bounds[0]) as f32, pick(bounds[1]) as f32, pick(bounds[2]) as f32, 0.0]
+            };
+            (corner(|(lo, _)| lo), corner(|(_, hi)| hi))
+        }
+        Region::Plane { .. } => ([-f32::MAX, -f32::MAX, -f32::MAX, 0.0], [f32::MAX, f32::MAX, f32::MAX, 0.0]),
     }
 }

@@ -106,13 +106,18 @@ fn scrolling_in_3d_zooms_toward_the_center() {
 #[test]
 fn wasd_moves_the_center_at_a_steady_speed() {
     let before = Camera3D::default();
+    let speed = MOVE_SPEED * before.distance; // world units per second, at this distance
     let input = Input { forward: 1.0, seconds: 0.05, ..Input::default() };
     let after = three_d(moved(Camera::ThreeD(before), input).camera);
-    assert!(((after.center - before.center).length() - 0.05 * MOVE_SPEED).abs() < 1e-9);
+    assert!(((after.center - before.center).length() - 0.05 * speed).abs() < 1e-9);
     assert_eq!(after.center.z, 0.0, "WASD slides across the xy-plane");
     // a stalled frame moves at most MAX_STEP_SECONDS' worth
     let stalled = three_d(moved(Camera::ThreeD(before), Input { seconds: 3.0, ..input }).camera);
-    assert!(((stalled.center - before.center).length() - MAX_STEP_SECONDS * MOVE_SPEED).abs() < 1e-9);
+    assert!(((stalled.center - before.center).length() - MAX_STEP_SECONDS * speed).abs() < 1e-9);
+    // ten times farther away (a ten times bigger box), ten times faster
+    let far = Camera3D { distance: before.distance * 10.0, ..before };
+    let far_after = three_d(moved(Camera::ThreeD(far), input).camera);
+    assert!(((far_after.center - far.center).length() - 0.5 * speed).abs() < 1e-9);
     // D and A: opposite ways, both square to forward
     let side = |right| {
         let input = Input { right, seconds: 0.05, ..Input::default() };

@@ -107,8 +107,10 @@ fn range_command() {
 }
 
 #[test]
-fn range_in_3d_says_so_before_checking_the_axis() {
-    assert!(last_error(&run(&["range q 1 2"])).starts_with("Ranges only apply in 2D views"));
+fn range_works_in_3d() {
+    let session = run(&["range z 0 200"]);
+    assert_eq!(session.doc().view().bounds()[2], (0.0, 200.0));
+    assert_eq!(last_error(&run(&["range q 1 2"])), "Unknown axis 'q'. Use x, y, or z.");
 }
 
 #[test]

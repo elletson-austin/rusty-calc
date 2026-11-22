@@ -1,8 +1,9 @@
 //! `frame`: what goes on screen for a document and a camera.
 
 use document::{Document, Plane, commands};
-use render::frame::AXES_LENGTH;
-use render::{Camera, Camera2D, Camera3D, Cameras, Key, Place, Region, Shape, Signature, frame};
+use render::{
+    Camera, Camera2D, Camera3D, Cameras, DEFAULT_BOUNDS, Key, Place, Region, Shape, Signature, frame,
+};
 
 const SIZE: (f64, f64) = (800.0, 500.0);
 
@@ -27,14 +28,14 @@ fn plan(doc: &Document) -> render::Frame {
 fn in_3d_the_axes_then_every_plot() {
     let doc = doc(&["y = x^2", "z = x*y"]);
     let plan = plan(&doc);
-    assert_eq!(plan.region, Region::ThreeD);
+    assert_eq!(plan.region, Region::ThreeD(DEFAULT_BOUNDS));
     let keys: Vec<Key> = plan.items.iter().map(|i| i.key).collect();
     let ids: Vec<Key> = doc.plots().map(|(id, _)| Key::Plot(id)).collect();
     assert_eq!(keys, [vec![Key::Axes], ids].concat());
-    assert_eq!(plan.items[0].signature, Signature::Axes);
+    assert_eq!(plan.items[0].signature, Signature::Axes { bounds: DEFAULT_BOUNDS });
     let axes = plan.items[0].signature.build().unwrap();
     let Shape::Lines(vertices) = &axes.shape else { panic!("axes are lines") };
-    assert_eq!(vertices[1].position, [AXES_LENGTH as f32, 0.0, 0.0]);
+    assert_eq!(vertices[1].position, [10.0, 0.0, 0.0], "the x axis reaches the default box's wall");
     assert!(axes.labels.is_empty());
 }
 
@@ -102,4 +103,17 @@ fn grid_labels_land_on_their_lines() {
         assert!((x - expected).abs() < 1e-6, "{}: x {x}, expected {expected}", label.text);
         assert!((y - SIZE.1).abs() < 1e-6, "on the bottom edge: y {y}");
     }
+}
+
+#[test]
+fn the_light_is_above_the_box() {
+    use render::frame::light_for;
+    assert_eq!(
+        light_for(DEFAULT_BOUNDS),
+        glam::DVec3::new(20.0, 10.0, 40.0),
+        "as before, for the default box"
+    );
+    // a box 10 times taller, centered at z = 100: higher up and farther out
+    let tall = light_for([(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)]);
+    assert!(tall.z > 200.0, "{tall}");
 }

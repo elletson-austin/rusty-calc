@@ -8,7 +8,7 @@
 //! Python version's OpenGL matrices in depth only: x and y on screen are the same.
 //! Pixel arguments are in egui points: x right, y down.
 
-use document::{Plane, ViewMode, ViewState};
+use document::{DEFAULT_RANGE, Plane, ViewMode, ViewState};
 use glam::dcamera::rh::proj::directx;
 use glam::dcamera::rh::view::look_at_mat4;
 use glam::{DMat4, DVec3};
@@ -41,17 +41,28 @@ pub struct Camera3D {
 }
 
 impl Default for Camera3D {
+    /// The default angle, framing the default box.
     fn default() -> Self {
-        Camera3D {
+        let camera = Camera3D {
             center: DVec3::ZERO,
             pitch: 25.0,
             yaw: 30.0,
             distance: 40.0,
             fov: 60.0,
             projection: Projection::Perspective,
-        }
+        };
+        camera.framed([DEFAULT_RANGE; 3])
     }
 }
+
+/// The narrowest view a framed box still fits in: 3 wide by 4 tall.
+pub const FRAME_MIN_ASPECT: f64 = 0.75;
+/// A little room around a framed box.
+const FRAME_MARGIN: f64 = 1.02;
+/// The closest and farthest a camera can be: zooming stops there. Wide enough for any box
+/// `range` allows (each wall within ±1e30, each range at least a little wide).
+pub const MIN_DISTANCE: f64 = 1e-9;
+pub const MAX_DISTANCE: f64 = 1e32;
 
 impl Camera3D {
     pub fn position(&self) -> DVec3 {
@@ -67,10 +78,17 @@ impl Camera3D {
     pub fn projection_matrix(&self, width: f64, height: f64) -> DMat4 {
         let aspect = aspect(width, height);
         match self.projection {
-            Projection::Perspective => directx::perspective(self.fov.to_radians(), aspect, 1.0, 500.0),
+            // depth limits scale with the distance, so a tiny box and a huge one both fit
+            Projection::Perspective => directx::perspective(
+                self.fov.to_radians(),
+                aspect,
+                self.distance / 100.0,
+                self.distance * 10.0,
+            ),
             Projection::Orthographic => {
                 let half_h = self.distance / 2.0;
-                orthographic(-half_h * aspect, half_h * aspect, -half_h, half_h)
+                let depth = self.distance * 10.0;
+                directx::orthographic(-half_h * aspect, half_h * aspect, -half_h, half_h, -depth, depth)
             }
         }
     }
@@ -94,7 +112,25 @@ impl Camera3D {
 
     /// Closer for `factor` < 1, farther for > 1.
     pub fn zoomed(&self, factor: f64) -> Camera3D {
-        Camera3D { distance: (self.distance * factor).clamp(1.0, 500.0), ..*self }
+        Camera3D { distance: (self.distance * factor).clamp(MIN_DISTANCE, MAX_DISTANCE), ..*self }
+    }
+
+    /// This camera moved to show all of `bounds` (the 3D box), from the same angle: aimed at
+    /// the box's center, and back far enough that the box's bounding sphere fits any view
+    /// at least `FRAME_MIN_ASPECT` wide, in either projection (so Tab keeps it in view).
+    pub fn framed(&self, bounds: [Range; 3]) -> Camera3D {
+        let mid = |(lo, hi): Range| (lo + hi) / 2.0;
+        let span = |(lo, hi): Range| hi - lo;
+        let center = DVec3::new(mid(bounds[0]), mid(bounds[1]), mid(bounds[2]));
+        let radius = DVec3::new(span(bounds[0]), span(bounds[1]), span(bounds[2])).length() / 2.0;
+        // perspective: the sphere fits the narrower of the two view angles
+        let half_v = self.fov.to_radians() / 2.0;
+        let half_h = (half_v.tan() * FRAME_MIN_ASPECT).atan();
+        let perspective = radius / half_v.min(half_h).sin();
+        // orthographic: the view is `distance` tall, and FRAME_MIN_ASPECT times that wide
+        let orthographic = 2.0 * radius / FRAME_MIN_ASPECT.min(1.0);
+        let distance = (FRAME_MARGIN * perspective.max(orthographic)).clamp(MIN_DISTANCE, MAX_DISTANCE);
+        Camera3D { center, distance, ..*self }
     }
 
     /// Slide the center across the xy-plane, relative to the way the camera faces.

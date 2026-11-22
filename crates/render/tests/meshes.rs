@@ -4,7 +4,9 @@
 use document::{Color, Plane, Plot, PlotKind};
 use mathcore::parse_equation;
 use render::meshes::CURVE_SAMPLES;
-use render::{Label, LineVertex, Mesh, Place, Region, Shape, axes_mesh, grid_mesh, plot_mesh};
+use render::{
+    DEFAULT_BOUNDS, Label, LineVertex, Mesh, Place, Region, Shape, axes_mesh, grid_mesh, plot_mesh,
+};
 
 const RED: Color = [1.0, 0.0, 0.0];
 
@@ -33,8 +35,8 @@ fn close(a: f32, b: f32, tol: f32) -> bool {
 
 #[test]
 fn axes_are_colored_x_red_y_green_z_blue() {
-    let Shape::Lines(vertices) = axes_mesh(10.0).shape else { panic!("axes are lines") };
-    assert_eq!(vertices.len(), 6);
+    let Shape::Lines(vertices) = axes_mesh(DEFAULT_BOUNDS).shape else { panic!("axes are lines") };
+    assert_eq!(vertices.len(), 6 + 24, "3 axes, then the box's 12 edges");
     assert_eq!(vertices[1], LineVertex { position: [10.0, 0.0, 0.0], color: [1.0, 0.0, 0.0] });
     assert_eq!(vertices[5], LineVertex { position: [0.0, 0.0, 10.0], color: [0.0, 0.0, 1.0] });
 }
@@ -99,10 +101,10 @@ fn a_contour_in_2d_is_labelled_too() {
 fn nothing_is_labelled_in_3d() {
     // as in the Python version: plot names appear only in 2D views
     for plot in [graph("y = x^2"), graph("z = x*y"), contour("z = x^2 + y^2", None)] {
-        let mesh = plot_mesh(&plot, Region::ThreeD).unwrap();
+        let mesh = plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)).unwrap();
         assert!(mesh.labels.is_empty(), "{}", plot.text());
     }
-    assert!(axes_mesh(10.0).labels.is_empty());
+    assert!(axes_mesh(DEFAULT_BOUNDS).labels.is_empty());
 }
 
 #[test]
@@ -119,7 +121,7 @@ fn grid_lines_span_the_visible_range() {
 
 #[test]
 fn curve_vertex_layout() {
-    let vertices = lines(plot_mesh(&graph("y = 2x"), Region::ThreeD));
+    let vertices = lines(plot_mesh(&graph("y = 2x"), Region::ThreeD(DEFAULT_BOUNDS)));
     for v in &vertices {
         assert!(close(v.position[1], 2.0 * v.position[0], 1e-4), "{v:?}");
         assert_eq!(v.color, RED);
@@ -162,7 +164,7 @@ fn constant_lies_along_the_plane() {
 
 #[test]
 fn undefined_points_break_the_curve() {
-    let vertices = lines(plot_mesh(&graph("sqrt(x)"), Region::ThreeD));
+    let vertices = lines(plot_mesh(&graph("sqrt(x)"), Region::ThreeD(DEFAULT_BOUNDS)));
     assert!(vertices.iter().all(|v| v.position[0] >= 0.0));
 }
 
@@ -197,7 +199,8 @@ fn steep_but_continuous_curve_is_kept() {
 
 #[test]
 fn surface_mesh() {
-    let Some(Mesh { shape: Shape::Triangles(vertices), .. }) = plot_mesh(&graph("z = x*y"), Region::ThreeD)
+    let Some(Mesh { shape: Shape::Triangles(vertices), .. }) =
+        plot_mesh(&graph("z = x*y"), Region::ThreeD(DEFAULT_BOUNDS))
     else {
         panic!("a surface is triangles");
     };
@@ -212,7 +215,7 @@ fn surface_mesh() {
 #[test]
 fn surface_skips_undefined_triangles() {
     let Some(Mesh { shape: Shape::Triangles(vertices), .. }) =
-        plot_mesh(&graph("z = sqrt(x*y)"), Region::ThreeD)
+        plot_mesh(&graph("z = sqrt(x*y)"), Region::ThreeD(DEFAULT_BOUNDS))
     else {
         panic!("a surface is triangles");
     };
@@ -226,7 +229,9 @@ fn surfaces_are_hidden_in_2d() {
 
 #[test]
 fn contour_in_3d_floats_at_each_level() {
-    let vertices = lines(plot_mesh(&contour("z = x^2 + y^2", Some(25.0)), Region::ThreeD)); // values 0..200 over ±10
+    // values 0..200 over ±10, in a box tall enough to show them all
+    let tall = Region::ThreeD([(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)]);
+    let vertices = lines(plot_mesh(&contour("z = x^2 + y^2", Some(25.0)), tall));
     let mut levels: Vec<f32> = vertices.iter().map(|v| v.position[2]).collect();
     levels.sort_by(f32::total_cmp);
     levels.dedup();
@@ -261,7 +266,7 @@ fn contour_is_hidden_in_other_planes() {
 
 #[test]
 fn contour_auto_levels() {
-    let vertices = lines(plot_mesh(&contour("z = x^2 + y^2", None), Region::ThreeD));
+    let vertices = lines(plot_mesh(&contour("z = x^2 + y^2", None), Region::ThreeD(DEFAULT_BOUNDS)));
     let mut levels: Vec<f32> = vertices.iter().map(|v| v.position[2]).collect();
     levels.sort_by(f32::total_cmp);
     levels.dedup();
@@ -271,7 +276,10 @@ fn contour_auto_levels() {
 #[test]
 fn meshes_are_deterministic() {
     let surface = graph("z = sin(x)*cos(y)");
-    assert_eq!(plot_mesh(&surface, Region::ThreeD), plot_mesh(&surface, Region::ThreeD));
+    assert_eq!(
+        plot_mesh(&surface, Region::ThreeD(DEFAULT_BOUNDS)),
+        plot_mesh(&surface, Region::ThreeD(DEFAULT_BOUNDS))
+    );
 }
 
 // ---- parametric curves ----------------------------------------------------------------
@@ -283,7 +291,7 @@ fn parametric(text: &str) -> Plot {
 
 #[test]
 fn a_helix_in_3d() {
-    let vertices = lines(plot_mesh(&parametric("(cos(t), sin(t), t/4)"), Region::ThreeD));
+    let vertices = lines(plot_mesh(&parametric("(cos(t), sin(t), t/4)"), Region::ThreeD(DEFAULT_BOUNDS)));
     assert_eq!(vertices.len(), 2 * (CURVE_SAMPLES - 1), "one unbroken line");
     assert_eq!(vertices[0].position, [1.0, 0.0, 0.0]);
     let last = vertices.last().unwrap().position;
@@ -320,7 +328,7 @@ fn a_flat_curve_shows_in_its_plane_only() {
 #[test]
 fn parametric_curves_break_at_asymptotes() {
     // tan(t) has asymptotes at π/2 and 3π/2
-    let vertices = lines(plot_mesh(&parametric("(t, tan(t))"), Region::ThreeD));
+    let vertices = lines(plot_mesh(&parametric("(t, tan(t))"), Region::ThreeD(DEFAULT_BOUNDS)));
     // steep pieces beside an asymptote stay (they're the curve), but none jumps across it
     for s in vertices.chunks(2) {
         let (a, b) = (s[0].position[1], s[1].position[1]);
@@ -332,16 +340,19 @@ fn parametric_curves_break_at_asymptotes() {
 #[test]
 fn a_coarse_spiral_stays_unbroken() {
     // 16 turns in 500 samples: big segments, turning at every extreme, but no asymptotes
-    let vertices =
-        lines(plot_mesh(&parametric("(t*cos(t), t*sin(t)) for t from 0 to 32*pi"), Region::ThreeD));
+    let vertices = lines(plot_mesh(
+        &parametric("(t*cos(t), t*sin(t)) for t from 0 to 32*pi"),
+        Region::ThreeD(DEFAULT_BOUNDS),
+    ));
     assert_eq!(vertices.len(), 2 * (CURVE_SAMPLES - 1));
 }
 
 #[test]
 fn undefined_parts_are_left_out() {
-    let vertices = lines(plot_mesh(&parametric("(t, sqrt(t)) for t from -1 to 1"), Region::ThreeD));
+    let vertices =
+        lines(plot_mesh(&parametric("(t, sqrt(t)) for t from -1 to 1"), Region::ThreeD(DEFAULT_BOUNDS)));
     assert!(vertices.iter().all(|v| v.position[0] >= 0.0));
-    assert_eq!(plot_mesh(&parametric("(sqrt(-1), t)"), Region::ThreeD), None);
+    assert_eq!(plot_mesh(&parametric("(sqrt(-1), t)"), Region::ThreeD(DEFAULT_BOUNDS)), None);
 }
 
 #[test]
@@ -354,4 +365,75 @@ fn gamma_breaks_at_its_poles() {
         assert!(!crosses_a_pole, "a segment crosses a pole: {s:?}");
     }
     assert!(vertices.len() > 2 * (CURVE_SAMPLES - 30), "most of the curve is drawn: {}", vertices.len());
+}
+
+// ---- the 3D box ------------------------------------------------------------------------
+
+fn box_region(bounds: [(f64, f64); 3]) -> Region {
+    Region::ThreeD(bounds)
+}
+
+#[test]
+fn surfaces_are_sampled_over_the_box() {
+    let region = box_region([(0.0, 2.0), (-1.0, 1.0), (-10.0, 10.0)]);
+    let Some(Mesh { shape: Shape::Triangles(vertices), .. }) = plot_mesh(&graph("z = x*y"), region) else {
+        panic!("a surface");
+    };
+    let xs = vertices.iter().map(|v| v.position[0]);
+    let ys = vertices.iter().map(|v| v.position[1]);
+    assert_eq!(xs.clone().fold(f32::INFINITY, f32::min), 0.0);
+    assert_eq!(xs.fold(f32::NEG_INFINITY, f32::max), 2.0);
+    assert_eq!(ys.clone().fold(f32::INFINITY, f32::min), -1.0);
+    assert_eq!(ys.fold(f32::NEG_INFINITY, f32::max), 1.0);
+    // x = y*z has inputs y and z: it spans those axes' walls
+    let Some(Mesh { shape: Shape::Triangles(vertices), .. }) =
+        plot_mesh(&graph("x = y*z"), box_region([(-1.0, 1.0), (0.0, 3.0), (5.0, 6.0)]))
+    else {
+        panic!("a surface");
+    };
+    assert!(
+        vertices.iter().all(|v| (0.0..=3.0).contains(&v.position[1]) && (5.0..=6.0).contains(&v.position[2]))
+    );
+}
+
+#[test]
+fn curves_run_across_the_box() {
+    let vertices =
+        lines(plot_mesh(&graph("y = x^2"), box_region([(-3.0, 1.0), (-10.0, 10.0), (-10.0, 10.0)])));
+    assert_eq!(vertices.first().unwrap().position[0], -3.0);
+    assert_eq!(vertices.last().unwrap().position[0], 1.0);
+    // y = 3 has no input: it runs along x, the first other axis
+    let vertices = lines(plot_mesh(&graph("y = 3"), box_region([(4.0, 8.0), (-10.0, 10.0), (-10.0, 10.0)])));
+    assert_eq!((vertices.first().unwrap().position[0], vertices.last().unwrap().position[0]), (4.0, 8.0));
+}
+
+#[test]
+fn contour_levels_are_picked_inside_the_box_height() {
+    // values 0..200 over ±10, but the box shows z from -10 to 10: ~10 levels in there
+    let region = box_region([(-10.0, 10.0), (-10.0, 10.0), (-10.0, 10.0)]);
+    let vertices = lines(plot_mesh(&contour("z = x^2 + y^2", None), region));
+    let mut heights: Vec<f32> = vertices.iter().map(|v| v.position[2]).collect();
+    heights.sort_by(f32::total_cmp);
+    heights.dedup();
+    assert_eq!(heights, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]);
+    // a taller box spreads them out
+    let tall = box_region([(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)]);
+    let vertices = lines(plot_mesh(&contour("z = x^2 + y^2", None), tall));
+    assert!(vertices.iter().any(|v| v.position[2] > 100.0));
+}
+
+#[test]
+fn axes_span_the_box_and_its_edges_are_outlined() {
+    let bounds = [(-2.0, 4.0), (-10.0, 10.0), (0.0, 200.0)];
+    let Shape::Lines(vertices) = axes_mesh(bounds).shape else { panic!("axes are lines") };
+    let (axes, edges) = vertices.split_at(6);
+    assert_eq!(axes[0].position, [-2.0, 0.0, 0.0]);
+    assert_eq!(axes[1].position, [4.0, 0.0, 0.0]);
+    assert_eq!(axes[5].position, [0.0, 0.0, 200.0]);
+    assert_eq!(edges.len(), 2 * 12, "the box's 12 edges");
+    for v in edges {
+        let p = v.position;
+        let on_wall = |i: usize| p[i] == bounds[i].0 as f32 || p[i] == bounds[i].1 as f32;
+        assert!(on_wall(0) && on_wall(1) && on_wall(2), "each corner is on three walls: {p:?}");
+    }
 }

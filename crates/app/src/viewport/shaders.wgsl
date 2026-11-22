@@ -8,9 +8,18 @@ struct Frame {
     viewport: vec2<f32>,   // target size, in physical pixels
     line_width: f32,       // in physical pixels
     grid_alpha: f32,
+    clip_lo: vec4<f32>,    // the 3D box (w unused): nothing outside it is drawn
+    clip_hi: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
+
+// Whether a point is outside the 3D box. A sliver of slack, so the box's own edges (which lie
+// exactly on its walls) aren't half cut away by rounding.
+fn outside_box(world: vec3<f32>) -> bool {
+    let slack = (frame.clip_hi.xyz - frame.clip_lo.xyz) * 1e-4;
+    return any(world < frame.clip_lo.xyz - slack) || any(world > frame.clip_hi.xyz + slack);
+}
 
 // ---- thick lines ------------------------------------------------------------------------
 // GPUs only draw 1-pixel lines, so each segment is drawn as a quad: one instance per
@@ -50,6 +59,7 @@ fn segment_corner(p0: vec3<f32>, p1: vec3<f32>, vertex: u32) -> Corner {
 struct LineOut {
     @builtin(position) position: vec4<f32>,
     @location(0) color: vec3<f32>,
+    @location(1) world: vec3<f32>,
 };
 
 @vertex
@@ -59,11 +69,14 @@ fn vs_line(
     @location(2) p1: vec3<f32>, @location(3) c1: vec3<f32>,
 ) -> LineOut {
     let corner = segment_corner(p0, p1, vertex);
-    return LineOut(corner.position, mix(c0, c1, corner.end));
+    return LineOut(corner.position, mix(c0, c1, corner.end), mix(p0, p1, corner.end));
 }
 
 @fragment
 fn fs_line(in: LineOut) -> @location(0) vec4<f32> {
+    if (outside_box(in.world)) {
+        discard;
+    }
     return vec4<f32>(in.color, 1.0);
 }
 
@@ -119,6 +132,9 @@ fn vs_surface(
 
 @fragment
 fn fs_surface(in: SurfaceOut) -> @location(0) vec4<f32> {
+    if (outside_box(in.world)) {
+        discard;
+    }
     let view_dir = normalize(frame.eye.xyz - in.world);
     var normal = normalize(in.normal);
     // Two-sided lighting: a surface has no "outside", so light whichever side we see.

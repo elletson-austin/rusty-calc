@@ -313,6 +313,9 @@ fn tour() {
             harness.state_mut().tab = tab;
             shot(&mut harness, name, scale);
         }
+        // the View tab in 3D: the same boxes set the 3D box
+        run(&mut harness, &["view 3d", "range z -2 6"]);
+        shot(&mut harness, "tour_tab_view_3d", scale);
         harness.get_by_label("File").click();
         shot(&mut harness, "tour_file_menu", scale);
         harness.key_press(egui::Key::Escape);
@@ -344,4 +347,72 @@ fn resizing_and_switching_views_with_many_plots() {
     harness.state_mut().session.run_command("view xy");
     let shot = shot(&mut harness, "stress_many_plots", 1.0);
     assert!(shot.spread() > 5.0, "plots were drawn after all that");
+}
+
+// ---- the 3D box ----------------------------------------------------------------------
+
+/// The box's 8 corners on screen, in physical pixels from the viewport's top left.
+fn box_corners_on_screen(harness: &Harness<'static, CalcApp>, scale: f32) -> Vec<(f64, f64)> {
+    let state = harness.state();
+    let rect = state.viewport.rect().expect("drawn");
+    let doc = state.session.doc();
+    let plan = render::frame(doc, state.viewport.camera(), f64::from(rect.width()), f64::from(rect.height()));
+    let bounds = doc.view().bounds();
+    (0..8usize)
+        .map(|corner| {
+            let pick = |axis: usize| if corner >> axis & 1 == 0 { bounds[axis].0 } else { bounds[axis].1 };
+            let (x, y) = plan.world_to_screen([pick(0), pick(1), pick(2)]).expect("in front of the camera");
+            (x * f64::from(scale), y * f64::from(scale))
+        })
+        .collect()
+}
+
+/// Pixels in rows `0..rows` that aren't the background.
+fn drawn_above(shot: &Shot, rows: usize) -> usize {
+    let background = 26; // 0.1 × 255
+    (0..rows.min(shot.height))
+        .flat_map(|y| (0..shot.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| shot.at(x, y).iter().any(|&c| (i32::from(c) - background).abs() > 30))
+        .count()
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_3d_box_cuts_plots_off_at_its_walls() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        // the bowl rises to z = 200, far above the default box's lid at z = 10
+        run(&mut harness, &["z = x^2 + y^2"]);
+        let shot_cut = shot(&mut harness, "3d_box_cuts_off", scale);
+        assert!(shot_cut.spread() > 1.0, "something is drawn");
+        let top = box_corners_on_screen(&harness, scale).iter().map(|c| c.1).fold(f64::INFINITY, f64::min);
+        let rows = (top - 2.0 * f64::from(scale)).max(0.0) as usize;
+        assert!(rows > 20, "the box's top corner is well below the top of the view: {top}");
+        assert_eq!(drawn_above(&shot_cut, rows), 0, "nothing above the box's highest corner");
+
+        // a taller box shows the whole bowl, and the camera frames it
+        run(&mut harness, &["range z 0 200"]);
+        let _ = shot(&mut harness, "3d_box_tall", scale);
+        let size = harness.state().viewport.rect().expect("drawn").size() * scale;
+        for (x, y) in box_corners_on_screen(&harness, scale) {
+            assert!(
+                (0.0..=f64::from(size.x)).contains(&x) && (0.0..=f64::from(size.y)).contains(&y),
+                "corner at {x}, {y}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn contours_of_a_steep_surface_show_in_3d() {
+    // the todo's example: the levels used to float up to z = 180, out of view
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["contour z = x^2 + y^2"]);
+        let shot = shot(&mut harness, "3d_contour_steep", scale);
+        assert!(shot.count(BLUE) > shot.visible(300.0), "rings in view: {}", shot.count(BLUE));
+    }
 }

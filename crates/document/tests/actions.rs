@@ -223,9 +223,19 @@ fn unknown_or_invalid_simulation_params() {
 }
 
 #[test]
+fn ranges_in_3d_set_the_box() {
+    let doc = Document::default();
+    assert_eq!(doc.view().bounds(), [(-10.0, 10.0); 3], "the default box");
+    let out = set_range(&doc, Axis::Z, 0.0, 200.0);
+    assert_eq!(errors(&out), Vec::<&str>::new());
+    assert_eq!(out.doc.view().bounds(), [(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)]);
+    assert_eq!(out.doc.view().mode, ViewMode::ThreeD, "still 3D");
+    assert_eq!(auto_range(&out.doc).doc.view().bounds(), [(-10.0, 10.0); 3]);
+}
+
+#[test]
 fn view_and_ranges() {
     let doc = Document::default();
-    assert!(!errors(&set_range(&doc, Axis::X, -1.0, 1.0)).is_empty()); // ranges are 2D-only
     let doc = set_view(&doc, ViewMode::Plane(Plane::Xy)).doc;
     let doc = set_range(&doc, Axis::X, -1.0, 1.0).doc;
     let doc = set_range(&doc, Axis::Y, 0.0, 5.0).doc;
@@ -273,4 +283,18 @@ fn show_reports_math_errors() {
     let out = show(&Document::default(), "diff(x*y)");
     assert_eq!(out.value, None);
     assert!(errors(&out)[0].contains("needs a variable"));
+}
+
+#[test]
+fn the_box_and_2d_ranges_are_separate() {
+    // zooming a 2D view in on a detail doesn't shrink the 3D box, and the other way round
+    let doc = set_range(&Document::default(), Axis::Z, 0.0, 200.0).doc;
+    let doc = set_view(&doc, ViewMode::Plane(Plane::Xy)).doc;
+    let doc = set_range(&doc, Axis::X, -1.0, 1.0).doc;
+    assert_eq!(doc.view().bounds(), [(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)], "x is a 2D range");
+    assert_eq!(doc.view().range_of(Axis::Z), None, "z is the box's");
+    // `range auto` clears the ranges of the view it's typed in
+    let doc = auto_range(&doc).doc;
+    assert_eq!(doc.view().range_of(Axis::X), None);
+    assert_eq!(doc.view().bounds()[2], (0.0, 200.0), "the box keeps its walls");
 }

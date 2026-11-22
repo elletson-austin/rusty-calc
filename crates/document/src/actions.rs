@@ -24,7 +24,6 @@ pub const PALETTE: [Color; 6] = [
     rgb(0x4d, 0xd9, 0xd9), // cyan
 ];
 
-pub(crate) const RANGES_ONLY_IN_2D: &str = "Ranges only apply in 2D views. Switch with 'view xy' first.";
 /// The farthest a range may reach from 0. The GPU draws with 32-bit floats, which end at
 /// about 3e38; this leaves room for the camera math.
 pub const MAX_COORDINATE: f64 = 1e30;
@@ -530,10 +529,9 @@ pub fn set_view(doc: &Document, mode: ViewMode) -> Outcome {
     done(doc.with_view(doc.view().with_mode(mode)), (), message)
 }
 
+/// Fix `axis`'s range in the current view: in 2D, what part of the plane shows; in 3D, the
+/// box's walls along that axis. The two are kept apart (see `ViewState`).
 pub fn set_range(doc: &Document, axis: Axis, lo: f64, hi: f64) -> Outcome {
-    if !doc.view().is_2d() {
-        return fail(doc, RANGES_ONLY_IN_2D);
-    }
     if !(lo.is_finite() && hi.is_finite()) {
         return fail(doc, "Ranges must be finite numbers.");
     }

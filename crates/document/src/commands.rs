@@ -17,7 +17,7 @@ use std::fmt;
 
 use mathcore::{Axis, Definition, is_definition};
 
-use crate::actions::{self, Outcome, RANGES_ONLY_IN_2D};
+use crate::actions::{self, Outcome};
 use crate::document::Document;
 use crate::format::shortest;
 use crate::plot::{Color, PlotKind, Simulation, color_from_hex, color_to_hex};
@@ -39,7 +39,8 @@ pub const HELP: &str = "Commands:
   add lorenz               start the Lorenz attractor
   set lorenz rho 20        change its parameters (sigma rho beta dt steps num_points seed)
   view 3d | xy | xz | yz   switch views
-  range <axis> <min> <max> fix an axis range in 2D (range auto to undo)
+  range <axis> <min> <max> set an axis range: what a 2D view shows, or the 3D box
+                           (plots are cut off at its walls; range auto to undo)
   undo, redo               undo or redo the last change
   save [file], open <file> save to a .calc file (of these commands), or open one
   new                      start over with an empty scene
@@ -116,9 +117,6 @@ pub enum Removal {
 pub enum ParseError {
     /// The message to show.
     Message(String),
-    /// `range q 1 2`: which message depends on the view (in 3D, ranges don't apply at all),
-    /// so `run` decides.
-    UnknownAxis(String),
 }
 
 /// Run one typed line against `doc`. A line like `a = 2` or `f(x) = …` defines; anything
@@ -130,9 +128,6 @@ pub fn run(doc: &Document, line: &str) -> Outcome {
     match parse(line) {
         Ok(command) => run_command(doc, command),
         Err(ParseError::Message(message)) => error(doc, &message),
-        // same order of checks as set_range: "2D only" comes before "which axis"
-        Err(ParseError::UnknownAxis(_)) if !doc.view().is_2d() => error(doc, RANGES_ONLY_IN_2D),
-        Err(ParseError::UnknownAxis(axis)) => error(doc, &format!("Unknown axis '{axis}'. Use x, y, or z.")),
     }
 }
 
@@ -435,6 +430,6 @@ fn parse_range(rest: &str) -> Result<Command, ParseError> {
     };
     match Axis::from_name(axis) {
         Some(axis) => Ok(Command::Range { axis, lo, hi }),
-        None => Err(ParseError::UnknownAxis(axis.to_string())),
+        None => message_err(format!("Unknown axis '{axis}'. Use x, y, or z.")),
     }
 }

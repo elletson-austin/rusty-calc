@@ -16,7 +16,8 @@ DESIGN.md still explains the vision and principles.
 - [x] Contours at a set interval (`every 5`), settable per contour in the plot list
 - [x] Parametric curves with `t`: `(cos(t), sin(t), t/4)`
 - [ ] Contours: label each level with its value; show when the 50-line cap kicks in
-- [ ] 3D camera frames what's plotted; set a plot's domain (`contour z = x^2+y^2` is mostly off-screen now)
+- [x] 3D camera frames what's plotted: a clipping box (`range` in 3D), contours picked inside it
+- [ ] Set one plot's domain (e.g. a region for a double integral), beyond the box's
 - [ ] Gradient vector field: arrows of ∇f on a grid
 - [ ] Tangent plane to a surface at a point
 - [ ] Axis labels (x, y, z) and tick numbers in the 3D view

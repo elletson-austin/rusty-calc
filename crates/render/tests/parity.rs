@@ -7,7 +7,7 @@
 
 use document::{Plane, Plot, PlotKind};
 use mathcore::parse_equation;
-use render::{Place, Region, grid_mesh, plot_mesh};
+use render::{DEFAULT_BOUNDS, Place, Region, grid_mesh, plot_mesh};
 
 fn vertex_count(plot: &Plot, region: Region) -> usize {
     plot_mesh(plot, region).map_or(0, |mesh| mesh.vertex_count())
@@ -17,17 +17,19 @@ fn vertex_count(plot: &Plot, region: Region) -> usize {
 fn plot_meshes_match_the_python_version() {
     let in_plane = |plane, h, v| Region::Plane { plane, h_range: h, v_range: v };
     let cases = [
-        ("graph", "y = x^2", Region::ThreeD, 998),
+        ("graph", "y = x^2", Region::ThreeD(DEFAULT_BOUNDS), 998),
         ("graph", "tan(x)", in_plane(Plane::Xy, (-30.0, 30.0), (-25.0, 25.0)), 958),
         ("graph", "1/x", in_plane(Plane::Xy, (-10.0, 10.0), (-10.0, 10.0)), 996),
-        ("graph", "sqrt(x)", Region::ThreeD, 498),
+        ("graph", "sqrt(x)", Region::ThreeD(DEFAULT_BOUNDS), 498),
         ("graph", "y = 1/sin(x)", in_plane(Plane::Xy, (-20.0, 20.0), (-5.0, 5.0)), 972),
         ("graph", "x = y^2", in_plane(Plane::Xy, (-5.0, 5.0), (-2.0, 2.0)), 998),
-        ("graph", "z = sin(x)*cos(y)", Region::ThreeD, 58806),
-        ("graph", "z = sqrt(x*y)", Region::ThreeD, 28812),
-        ("graph", "z = log(x^2 - y^2)", Region::ThreeD, 28017),
-        ("contour", "z = x^2 + y^2", Region::ThreeD, 4752),
-        ("contour", "z = sin(x)*cos(y)", Region::ThreeD, 18734),
+        ("graph", "z = sin(x)*cos(y)", Region::ThreeD(DEFAULT_BOUNDS), 58806),
+        ("graph", "z = sqrt(x*y)", Region::ThreeD(DEFAULT_BOUNDS), 28812),
+        ("graph", "z = log(x^2 - y^2)", Region::ThreeD(DEFAULT_BOUNDS), 28017),
+        // Python picked levels from all the values (0..200); a box that tall picks the same
+        // ones (the default box, z within ±10, picks levels 1..9 instead)
+        ("contour", "z = x^2 + y^2", Region::ThreeD([(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)]), 4752),
+        ("contour", "z = sin(x)*cos(y)", Region::ThreeD(DEFAULT_BOUNDS), 18734),
         ("contour", "z = x*y", in_plane(Plane::Xy, (-3.0, 3.0), (-2.0, 2.0)), 2836),
         ("contour", "x = y*z", in_plane(Plane::Yz, (-4.0, 4.0), (-3.0, 3.0)), 2836),
     ];

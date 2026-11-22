@@ -15,9 +15,10 @@
 //! draws whatever labels the meshes on screen carry.
 
 use bytemuck::{Pod, Zeroable};
-use document::{Color, Plane, Plot, PlotKind, format_g};
+use document::{Color, DEFAULT_RANGE, Plane, Plot, PlotKind, format_g};
 use mathcore::{
-    Axis, Equation, Point, nice_spacing, sample_contours, sample_curve, sample_parametric, sample_surface,
+    ANY_VALUE, Axis, Equation, Point, nice_spacing, sample_contours, sample_curve, sample_parametric,
+    sample_surface,
 };
 
 /// (lowest, highest) along one axis.
@@ -110,11 +111,18 @@ impl Mesh {
     }
 }
 
+/// The 3D box: (lowest, highest) along x, y and z. 3D plots are sampled across it and cut
+/// off at its walls (the GPU discards whatever lands outside).
+pub type Bounds = [Range; 3];
+
+/// The box when no range is set: -10 to 10 along each axis.
+pub const DEFAULT_BOUNDS: Bounds = [DEFAULT_RANGE; 3];
+
 /// Where a plot is being drawn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Region {
-    /// The 3D view: each plot uses its own domain.
-    ThreeD,
+    /// The 3D view, inside this box.
+    ThreeD(Bounds),
     /// A 2D view of `plane`, showing these ranges of its horizontal and vertical axes.
     Plane { plane: Plane, h_range: Range, v_range: Range },
 }
@@ -148,18 +156,40 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 
 // ---- axes and grid --------------------------------------------------------------------
 
-/// Three colored axis lines through the origin: x red, y green, z blue.
-pub fn axes_mesh(length: f64) -> Mesh {
-    let mut vertices = Vec::with_capacity(6);
+/// The color of the 3D box's edges.
+pub const BOX_EDGES: Color = [0.35; 3];
+
+/// The 3D view's frame: three colored axis lines through the origin, wall to wall (x red,
+/// y green, z blue), then the box's 12 edges in grey, so it shows where plots are cut off.
+/// An axis line that misses the box (the origin is outside it) is cut off entirely.
+pub fn axes_mesh(bounds: Bounds) -> Mesh {
+    let mut segments: Vec<(Point, Point, Color)> = Vec::with_capacity(3 + 12);
     for axis in Axis::ALL {
         let mut color = [0.0; 3];
         color[axis.index()] = 1.0;
-        for sign in [-1.0, 1.0] {
-            let mut position = [0.0; 3];
-            position[axis.index()] = sign * length;
-            vertices.push(line_vertex(position, color));
+        let (lo, hi) = bounds[axis.index()];
+        let (mut a, mut b) = ([0.0; 3], [0.0; 3]);
+        (a[axis.index()], b[axis.index()]) = (lo, hi);
+        segments.push((a, b, color));
+    }
+    // each edge runs along one axis, at one of the two walls of each of the other two
+    for axis in 0..3 {
+        let (other1, other2) = ((axis + 1) % 3, (axis + 2) % 3);
+        for wall1 in [bounds[other1].0, bounds[other1].1] {
+            for wall2 in [bounds[other2].0, bounds[other2].1] {
+                let (mut a, mut b) = ([0.0; 3], [0.0; 3]);
+                (a[axis], b[axis]) = bounds[axis];
+                (a[other1], b[other1]) = (wall1, wall1);
+                (a[other2], b[other2]) = (wall2, wall2);
+                segments.push((a, b, BOX_EDGES));
+            }
         }
     }
+    let vertices = segments
+        .into_iter()
+        .filter(|(a, b, _)| fits_f32(a) && fits_f32(b))
+        .flat_map(|(a, b, color)| [line_vertex(a, color), line_vertex(b, color)])
+        .collect();
     Mesh::new(Shape::Lines(vertices))
 }
 
@@ -231,9 +261,9 @@ pub fn grid_number(value: f64) -> String {
 fn curve_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let eq = plot.equation().expect("a Plot with PlotKind::Curve has an equation");
     let (input_axis, domain, out_span) = match region {
-        Region::ThreeD => {
+        Region::ThreeD(bounds) => {
             let input = eq.inputs.first().copied().unwrap_or_else(|| first_axis_except(eq.output));
-            (input, plot.domain(), span(plot.domain()))
+            (input, bounds[input.index()], span(bounds[eq.output.index()]))
         }
         Region::Plane { plane, h_range, v_range } => {
             let input = curve_axis_in_plane(eq, plane)?;
@@ -335,12 +365,13 @@ fn parametric_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 // ---- surfaces -------------------------------------------------------------------------
 
 fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    if region != Region::ThreeD {
+    let Region::ThreeD(bounds) = region else {
         return None; // a surface has no flat picture; use a contour for that
-    }
+    };
     let n = SURFACE_SAMPLES;
     let eq = plot.equation().expect("a Plot with PlotKind::Surface has an equation");
-    let grid = sample_surface(eq, plot.domain(), plot.domain(), n)
+    let [a, b] = eq.inputs[..] else { unreachable!("a Plot with PlotKind::Surface has 2 inputs") };
+    let grid = sample_surface(eq, bounds[a.index()], bounds[b.index()], n)
         .expect("a Plot with PlotKind::Surface has 2 inputs");
     let color = plot.color();
 
@@ -379,20 +410,24 @@ fn face_normal([a, b, c]: [Point; 3]) -> Point {
 /// inputs (xy for z = f(x, y)) they're drawn flat, like a topographic map.
 fn contour_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Mesh> {
     let eq = plot.equation().expect("a Plot with PlotKind::Contour has an equation");
-    let ranges = match region {
-        Region::ThreeD => (plot.domain(), plot.domain()),
+    // the inputs' ranges, and the values whose levels can show
+    let (ranges, within) = match region {
+        Region::ThreeD(bounds) => match eq.inputs[..] {
+            [a, b] => ((bounds[a.index()], bounds[b.index()]), bounds[eq.output.index()]),
+            _ => return None,
+        },
         Region::Plane { plane, h_range, v_range } => {
             let (h_axis, v_axis, _) = plane.axes();
             let visible =
                 |axis: Axis| if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) };
             match eq.inputs[..] {
-                [a, b] => (visible(a)?, visible(b)?),
+                [a, b] => ((visible(a)?, visible(b)?), ANY_VALUE),
                 _ => return None,
             }
         }
     };
 
-    let levels = sample_contours(eq, ranges.0, ranges.1, interval, CONTOUR_SAMPLES)
+    let levels = sample_contours(eq, ranges.0, ranges.1, interval, within, CONTOUR_SAMPLES)
         .expect("a Plot with PlotKind::Contour has 2 inputs");
     let mut vertices: Vec<Point> = levels.iter().flat_map(|l| l.segments.iter().flatten().copied()).collect();
     if let Region::Plane { .. } = region {

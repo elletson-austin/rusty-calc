@@ -94,15 +94,24 @@ fn lorenz_command(lorenz: &LorenzAttractor) -> Option<Command> {
 
 /// `view …`, plus a `range` per manual range. Ranges can only be set in a 2D view, so
 /// ranges kept while in 3D are written from the xy view, then the view switches back.
+/// The view, with its ranges. `range` sets the ranges of the view it's typed in, so the
+/// box's walls are written from 3D and the 2D ranges from a 2D view, then the view is set.
 fn view_commands(view: &ViewState) -> Vec<Command> {
     let mut commands = Vec::new();
-    if view.has_ranges() {
-        commands.push(Command::View(ViewMode::Plane(view.plane().unwrap_or(Plane::Xy))));
-        for (axis, (lo, hi)) in view.ranges() {
-            commands.push(Command::Range { axis, lo, hi });
-        }
+    let range = |(axis, (lo, hi))| Command::Range { axis, lo, hi };
+    if view.box_ranges().next().is_some() {
+        commands.push(Command::View(ViewMode::ThreeD));
+        commands.extend(view.box_ranges().map(range));
     }
-    if !(view.has_ranges() && view.is_2d()) {
+    if view.ranges().next().is_some() {
+        commands.push(Command::View(ViewMode::Plane(view.plane().unwrap_or(Plane::Xy))));
+        commands.extend(view.ranges().map(range));
+    }
+    let last_view = commands.iter().rev().find_map(|c| match c {
+        Command::View(mode) => Some(*mode),
+        _ => None,
+    });
+    if last_view != Some(view.mode) {
         commands.push(Command::View(view.mode));
     }
     commands

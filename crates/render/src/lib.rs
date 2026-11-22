@@ -22,8 +22,8 @@ pub mod readout;
 pub use camera::{Camera, Camera2D, Camera3D, Cameras, Projection};
 pub use frame::{DrawItem, Frame, Key, Signature, frame};
 pub use meshes::{
-    GridVertex, Label, LineVertex, Mesh, Place, Range, Region, Shape, SurfaceVertex, axes_mesh, grid_mesh,
-    plot_mesh,
+    BOX_EDGES, Bounds, DEFAULT_BOUNDS, GridVertex, Label, LineVertex, Mesh, Place, Range, Region, Shape,
+    SurfaceVertex, axes_mesh, grid_mesh, plot_mesh,
 };
 pub use navigation::{Input, Navigated, navigate};
 pub use readout::{PlanePoint, ReadoutLine, plane_point, readout};

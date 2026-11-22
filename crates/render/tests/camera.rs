@@ -115,6 +115,47 @@ fn camera_3d_toggle_projection_and_zoom() {
     let camera = Camera3D::default();
     assert_eq!(camera.with_projection_toggled().projection, Projection::Orthographic);
     assert_eq!(camera.with_projection_toggled().with_projection_toggled(), camera);
-    assert_eq!(camera.zoomed(0.5).distance, 20.0);
-    assert_eq!(camera.zoomed(1e-6).distance, 1.0);
+    assert_eq!(camera.zoomed(0.5).distance, camera.distance * 0.5);
+    assert_eq!(camera.zoomed(1e-30).distance, render::camera::MIN_DISTANCE, "zooming in stops");
+    assert_eq!(camera.zoomed(1e60).distance, render::camera::MAX_DISTANCE, "zooming out stops");
+}
+
+// ---- framing the 3D box ----------------------------------------------------------------
+
+/// Every corner of `bounds` lands inside the view (NDC within -1..1, depth within 0..1).
+fn shows_the_whole_box(camera: &Camera3D, bounds: [(f64, f64); 3], width: f64, height: f64) -> bool {
+    let (view, projection) = (camera.view_matrix(), camera.projection_matrix(width, height));
+    (0..8).all(|corner: usize| {
+        let pick = |axis: usize| if corner >> axis & 1 == 0 { bounds[axis].0 } else { bounds[axis].1 };
+        let (x, y, z) = screen(view, projection, DVec3::new(pick(0), pick(1), pick(2)));
+        x.abs() <= 1.0 && y.abs() <= 1.0 && (0.0..=1.0).contains(&z)
+    })
+}
+
+#[test]
+fn framing_shows_the_whole_box_from_the_same_angle() {
+    let start = Camera3D { yaw: 70.0, pitch: 40.0, ..Camera3D::default() };
+    for bounds in [
+        [(-10.0, 10.0); 3],
+        [(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)],
+        [(-1e-3, 1e-3); 3],
+        [(1e6, 1e6 + 10.0), (-5.0, 5.0), (-1e4, 1e4)],
+        [(-1e20, 1e20); 3],
+    ] {
+        for projection in [Projection::Perspective, Projection::Orthographic] {
+            let framed = Camera3D { projection, ..start }.framed(bounds);
+            assert_eq!((framed.yaw, framed.pitch, framed.projection), (70.0, 40.0, projection), "only moves");
+            for (w, h) in [(800.0, 600.0), (600.0, 800.0)] {
+                assert!(shows_the_whole_box(&framed, bounds, w, h), "{bounds:?} {projection:?} {w}x{h}");
+            }
+            // and it isn't needlessly far: zoomed in by half, a corner leaves the view
+            assert!(!shows_the_whole_box(&framed.zoomed(0.5), bounds, 800.0, 600.0), "{bounds:?}");
+        }
+    }
+}
+
+#[test]
+fn the_default_box_is_framed_from_the_start() {
+    let bounds = [(-10.0, 10.0); 3];
+    assert_eq!(Camera3D::default().framed(bounds), Camera3D::default());
 }

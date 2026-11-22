@@ -10,8 +10,9 @@ use crate::camera::Camera;
 
 /// One scroll notch zooms by this factor.
 pub const ZOOM_STEP: f64 = 1.1;
-/// WASD speed in 3D, world units per second.
-pub const MOVE_SPEED: f64 = 20.0;
+/// WASD speed in 3D, as a fraction of the camera's distance per second: the same feel in
+/// a box 0.002 wide or 2 000 wide (at the default framing, about 24 units a second).
+pub const MOVE_SPEED: f64 = 0.5;
 /// A slow frame moves WASD at most this far in time, so a stall doesn't fling the camera.
 pub const MAX_STEP_SECONDS: f64 = 0.1;
 
@@ -60,7 +61,7 @@ pub fn navigate(camera: Camera, input: &Input, width: f64, height: f64) -> Navig
             let (forward, right) =
                 (finite(input.forward).clamp(-1.0, 1.0), finite(input.right).clamp(-1.0, 1.0));
             if forward != 0.0 || right != 0.0 {
-                let step = finite(input.seconds).clamp(0.0, MAX_STEP_SECONDS) * MOVE_SPEED;
+                let step = finite(input.seconds).clamp(0.0, MAX_STEP_SECONDS) * MOVE_SPEED * c.distance;
                 c = c.moved(forward * step, right * step);
             }
             Navigated { camera: Camera::ThreeD(c), took_control: false }
