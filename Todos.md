@@ -12,7 +12,10 @@ DESIGN.md still explains the vision and principles.
 - [ ] **Revision R: operations vs plotting.** Operations (gradient, tangent plane, …) apply to
       a function and give a typed result (a function, vector field, point or number); plotting
       shows a result by its type (a function as a graph or contours, a vector field as
-      arrows). Functions are defined once. Details to discuss before implementing.
+      arrows). Functions are defined once. In stages:
+  - [ ] R1: one function, many plots (next, before `hessdet`)
+  - [ ] R2: named points
+  - [ ] R3: typed results (with Step 9)
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
 
 ## Multivariable calculus (this semester)
@@ -55,3 +58,9 @@ DESIGN.md still explains the vision and principles.
 - [x] Undo and redo
 - [x] `remove`, "already plotted" and contour updates match plots by meaning, not exact text
 - [x] Hide/show toggle per plot (click the row's color dot; `hide`, `unhide`)
+
+## Homemade CAS (ROADMAP Track C; whenever it's fun)
+- [ ] Canonical forms: flatten, order and collect terms (so `x + 1` and `1 + x` match)
+- [ ] Polynomials: expand, factor the easy cases
+- [ ] Symbolic integration of basic forms, with the numeric integral as the fallback
+- [ ] Solving linear and quadratic equations symbolically

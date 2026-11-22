@@ -30,7 +30,9 @@ the UI reads the document every frame, so no change events are needed.
 | 8 | Complex numbers, opt-in: a complex evaluator and a complex-plane view | — (Rust only) |
 | 9 | Vectors and matrices as values (its own design write-up first) | — (Rust only) |
 | M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, gradient fields ✅, then `hessdet` | — (Rust only) |
-| **R** | **Major design revision: operations on functions give typed results (a function, vector field, point, number); plotting shows a result by its type** (decided 2026-11-21; implementation details to discuss first) | — (Rust only) |
+| **R** | **Major design revision: operations on functions give typed results; plotting shows a result by its type.** A type is a shape (n, m): a map ℝⁿ → ℝᵐ. In stages: R1 one function, many plots (next); R2 named points; R3 typed results (with Step 9) | — (Rust only) |
+| C | A homemade CAS, alongside everything else: canonical forms, polynomials, basic symbolic integration, solving | — (Rust only) |
+| U | Unifying ideas to weigh when their steps are designed: the Jacobian as the one derivative, dual numbers, implicit = contours, graphs as parametric surfaces, evaluation as composition, ODEs as vector fields, interval arithmetic | — (Rust only) |
 
 Steps 6–9 are planned below. Step 6 is small and self-contained, so it can go before Step 5
 if a course needs it sooner. Step 8's design has open questions to settle before it starts.
@@ -553,6 +555,32 @@ number, vector   a value (in the list, the readout)
 So the distinction is: **"what is it" (an operation's result) is separate from "how is it
 shown" (a plot of that result)**.
 
+### The type is a shape: every value is a map ℝⁿ → ℝᵐ (decided 2026-11-21)
+
+Rather than a zoo of types, a value is a map from n inputs to m output components, and its
+type is just the pair (n, m). One structure holds any of them: the input names and the
+component expressions (what `Equation` and `Parametric` already are, merged).
+
+```text
+(n, m)    what it is            plotted as (by default; other styles where they fit)
+(0, 1)    a number              a value
+(0, 2|3)  a point               a dot
+(1, 1)    a curve y = f(x)      a graph
+(1, 3)    a parametric curve    a space curve
+(2, 1)    a surface z = f(x,y)  a graph, or contours
+(2, 2)    a vector field        arrows (scaled | normed; floor | on the graph)
+(2, 3)    a parametric surface  a surface (spheres and tori for free)
+```
+
+- **Operations are rules on shapes:** ∇ takes (n, 1) to (n, n); evaluating at a point takes
+  (n, m) to (0, m); a tangent at P keeps (n, 1); divergence takes (n, n) to (n, 1); curl
+  keeps (3, 3); the Jacobian gives an m×n matrix (with Step 9). A type error is a shape
+  mismatch: "∇ needs one output; this has 2".
+- **Plotting dispatches on the shape** and a chosen style, which is where M4's `normed`
+  and "on the floor" live (for every (2, 2) value, not just ∇f).
+- **The limit:** shapes don't tell apart things that look the same (a point and a vector are
+  both (0, 2)). A small tag can be added if that ever matters.
+
 - A **contour is a way of plotting a function**, like its graph. It isn't an operation.
 - A **tangent plane is an operation** (f, at a point) whose result is a function, which is
   plotted (a patch of its graph, with a dot at the point).
@@ -605,15 +633,103 @@ a plot's function comes from: a reference, not its own text.
   written with `contour z = …` keep opening (they should: read as a function with no name).
 - Curves too: a tangent line is the same idea for y = f(x).
 
+### Stages (decided 2026-11-21)
+
+Each stage is useful by itself, and the next one builds on it. The guardrails for all of
+them: typing a formula stays a shortcut (`contour z = x^2 + y^2` keeps working, as a function
+nobody named), and the result types are a short list driven by the courses, not a general
+computer algebra system.
+
+- [ ] **R1. One function, many plots.** Plots refer to a function (by name, `contour f`,
+      `gradient f`, `tangent f at (1, 2)`, or by picking its row) instead of holding their
+      own copy of the formula. A typed formula is an unnamed function. Contour becomes a
+      way of plotting a function (like its graph), not an operation. The plot list shows a
+      function with what's built on it beneath it. Fixes the drifting copies, and mostly
+      reuses what exists: definitions, dependency checks, re-reading plots when a
+      definition changes. Most of the value, least risk: the next step, before `hessdet`.
+- [ ] **R2. Named points.** `P = (1, 2)`: a point of its own, shared by everything "at P"
+      (tangent plane, later normals and directional derivatives), dragged once to move
+      them all. Builds on M3's points and dragging.
+- [ ] **R3. Typed results, as shapes.** Values are maps ℝⁿ → ℝᵐ (see "The type is a shape"):
+      `g = ∇f` is (2, 2), ∇f(P) is (0, 2), f(P) and D_u f(P) are (0, 1), critical points are
+      (0, 2|3). Plotting picks how to show a value by its shape (a (2, 2) as arrows, with
+      M4's scaled / normed and floor / on-the-graph options). Vector values are Step 9's
+      design, so R3 is done as part of Step 9 rather than as its own project. Ideas to weigh
+      then: U1 (the Jacobian as the one derivative), U3 (implicit equations as contours),
+      U4 (graphs as parametric surfaces), U5 (evaluation as composition).
+
 ### Before more plot kinds
 
-`hessdet` (the rest of the M pass) and later derived plots should wait for this revision,
-so they're built as plots applied to f from the start.
+`hessdet` (the rest of the M pass) and later derived plots should wait for R1, so they're
+built as plots applied to f from the start.
+
+## Track C: a homemade CAS (alongside everything else)
+
+mathcore already has a small computer algebra system's core: an expression tree, symbolic
+`diff`, `simplify`, `substitute`, user functions inlined while parsing, `linearize`. This track
+grows it for the fun of it: pick up an item whenever it's interesting. Nothing else waits on
+it, and none of it is required to be complete ("haphazard" is fine), but each item still
+follows the rules (tests first, properties, bounded loops).
+
+Easy wins first, roughly:
+
+- [ ] **C1. Canonical forms.** Flatten sums and products (a + (b + c) is one sum of three),
+      order the terms, collect like terms (x + x → 2x, x·x → x²). Simplification gets
+      stronger, and `meaning` starts treating `x + 1` and `1 + x` as the same plot.
+- [ ] **C2. Polynomials.** Expand ((x + 1)² → x² + 2x + 1), and factor the easy cases
+      (common factors, quadratics).
+- [ ] **C3. Symbolic integration of basic forms** (polynomials, powers, exp, sin, cos, by
+      substitution where it's obvious), falling back to the numeric integral that exists.
+- [ ] **C4. Solving.** Linear and quadratic equations symbolically; `solve` (Step 7c) keeps
+      the numeric root finding for the rest.
+
+The hard parts real CASes spend years on (one "simplest form", general integration, general
+solving) are out of scope. Reading, when wanted: *Structure and Interpretation of Computer
+Programs* §2.3.2 (a symbolic differentiator about mathcore's size); Joel Cohen, *Computer
+Algebra and Symbolic Computation* (building one from scratch); the `egg` paper on e-graphs
+(rewriting without getting stuck on rule order).
+
+## Unifying ideas (to build on; recorded 2026-11-21)
+
+Each is the same kind of move as "a type is a shape (n, m)": find the one thing several
+features secretly are, and build that once. None is scheduled on its own; each says which
+step it belongs to, to be weighed when that step is designed.
+
+- **U1. The Jacobian is the one derivative** (for R3, with Step 9's matrices). For a map
+  ℝⁿ → ℝᵐ, J is the m×n matrix of partials, and its size *is* the shape. Most of
+  multivariable calculus is J plus a little linear algebra: ∇f is J of a one-output map
+  (transposed); the tangent line or plane is f(p) + J(p)(x − p) (what `linearize` does);
+  the directional derivative is J·u; divergence is J's trace; curl comes from J − Jᵀ; the
+  Hessian is J of ∇f, so `hessdet` is det(J(∇f)). Five operations become one, plus matrix
+  arithmetic.
+- **U2. Dual numbers: exact derivatives for free** (for Step 8's generic evaluator). Evaluate
+  with a + bε, where ε² = 0: f(x + ε) = f(x) + f′(x)ε, so one evaluation gives the value and
+  the exact derivative, with no symbolic `diff` and no growing expressions. The same
+  `Scalar` trait as Step 8's complex numbers, implemented by f64, `Complex` and `Dual`.
+  Gradient fields and Jacobians get faster, and can't fail where `diff` does (`min`, `max`).
+- **U3. Implicit equations are contours** (for R1/R3, and Step 7). `x^2 + y^2 = 1` is the
+  level-0 contour of x² + y² − 1, so implicit curves come from the marching squares that
+  exist. In 3D, an implicit surface (x² + y² + z² = 1) is the same one dimension up
+  (marching cubes): an isosurface of a (3, 1) map.
+- **U4. A graph is a parametric surface** (for R3, and rendering). z = f(x, y) is the map
+  (x, y) → (x, y, f(x, y)), so graphs (2, 1) and parametric surfaces (2, 3) can share one
+  surface renderer, and curves (1, 1) and (1, 3) one curve renderer.
+- **U5. Evaluating at a point is composition** (for R2/R3). A point is a map with no inputs,
+  (0, n), so f(P) is f after P. One operation, composition (with its shapes checked:
+  n outputs into n inputs), covers evaluation, substitution and chains like f(g(t)).
+- **U6. An ODE is a vector field** (for Step 5). y′ = F(x, y) is the field (1, F(x, y)), shape
+  (2, 2), so a slope field is "plot a vector field as arrows" (M4, normed), and a system
+  x′ = F(x) is a vector field whose solution curves are its flow.
+- **U7. Interval arithmetic: honest bounds** (for Step 7's `solve`, U3's implicit plots, and
+  curve breaking). Evaluate f over an interval to get guaranteed bounds on its values there:
+  "can this cell contain a zero?" (reliable implicit plots and root finding), "is there an
+  asymptote here?" (curve breaking that a sampled midpoint can't fool).
 
 ## Step 5: ODE systems (Python roadmap Step 5)
 
 Planned in the Python ROADMAP.md (Step 5): general ODE systems in mathcore, simulations as
-scene objects, Lorenz as a preset, slope fields and phase portraits.
+scene objects, Lorenz as a preset, slope fields and phase portraits. See U6: a slope field is
+a vector field plotted as arrows (M4).
 
 ## Step 6: Special functions
 
@@ -677,7 +793,7 @@ accuracy checked against known values.
       it beside f; a slider on n shows the approximation improving.
 - [ ] **7c. `solve`**: roots of f(x) = 0 in a range (sign changes, then bisection and
       Newton), and intersections of two curves. A command that prints the roots; later,
-      dots on the plot.
+      dots on the plot. See U7: interval arithmetic makes "no root in here" a guarantee.
 - [ ] **7d. `piecewise(cond, a, b)`** and comparisons (`x < 0`), for analysis
       counterexamples (|x|-like corners, jump discontinuities). Curves already break at
       jumps; `diff` works piece by piece.
@@ -693,7 +809,8 @@ at all to the real plots: same speed, same results.
   becomes generic over a small `Scalar` trait implemented by `f64` and a new
   `mathcore::Complex { re, im }`. Rust compiles a separate copy for each type
   (monomorphization), so the real copy is the same code it is today: no added cost unless
-  complex is used. This is the "second real use" CLAUDE.md asks for before a generic.
+  complex is used. This is the "second real use" CLAUDE.md asks for before a generic. A
+  third: dual numbers (U2), exact derivatives from the same evaluator.
 - **`Complex` is mathcore's own type** (about 200 lines: arithmetic, exp, ln, powers,
   trig, sqrt, abs, arg, conj, re, im), not a dependency. Principal branches for ln, sqrt
   and powers; the branch cuts show as seams in the pictures, which is worth seeing.
@@ -755,7 +872,8 @@ at all to the real plots: same speed, same results.
 
 For linear algebra (DESIGN.md: vectors, matrices as transformations of the grid,
 eigenvectors). Values that aren't numbers touch the parser, the compiler and plots, so this
-starts with its own design write-up, like Step 8.
+starts with its own design write-up, like Step 8. It includes Revision R's stage R3 (typed
+results: vector fields, vectors and points as values, plotted by their type).
 
 ## Deliberate differences from the Python version
 
