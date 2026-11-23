@@ -148,17 +148,6 @@ fn min_and_max_have_no_derivative() {
 }
 
 #[test]
-fn simplify_examples() {
-    let s = |text: &str| simplify(&p(text)).to_string();
-    assert_eq!(s("0 + x*1"), "x");
-    assert_eq!(s("x - x"), "0");
-    assert_eq!(s("2*3 + x^0"), "7");
-    assert_eq!(s("x/x"), "x/x"); // keeps the hole at x = 0
-    assert_eq!(s("x*2"), "2*x");
-    assert_eq!(s("1/0"), "1/0"); // undefined stays unfolded
-}
-
-#[test]
 fn substitute_respects_bound_variables() {
     let f = p("integrate(t*x, t, 0, t)");
     let replaced = substitute(&f, "t", &p("5")).unwrap();

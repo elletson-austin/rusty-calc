@@ -124,8 +124,12 @@ impl Number {
             BinOp::Div if q.is_zero() => return None,
             BinOp::Div => p.checked_div(q),
             BinOp::Pow => {
-                let k = i32::try_from(q.to_integer()?).ok()?;
-                return p.pow(k).map(Number::Exact);
+                let k = q.to_integer()?;
+                let power = match i32::try_from(k) {
+                    Ok(k) => p.pow(k),
+                    Err(_) => unit_power(p, k),
+                };
+                return power.map(Number::Exact);
             }
         };
         match exact {
@@ -138,6 +142,20 @@ impl Number {
     /// would.
     pub(crate) fn prints_as_fraction(self) -> bool {
         matches!(self, Number::Exact(q) if decimal(q).is_none())
+    }
+}
+
+/// p^k for a power too big to work out in general, when the answer doesn't grow: 0, 1
+/// and −1 to any power (1^8589934592 is 1, so it prints as 1 and reads back as itself).
+fn unit_power(p: Rational, k: i128) -> Option<Rational> {
+    if p == Rational::ONE {
+        Some(Rational::ONE)
+    } else if p == -Rational::ONE {
+        Some(if k % 2 == 0 { Rational::ONE } else { -Rational::ONE })
+    } else if p == Rational::ZERO && k > 0 {
+        Some(Rational::ZERO)
+    } else {
+        None
     }
 }
 

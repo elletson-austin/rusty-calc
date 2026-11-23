@@ -23,11 +23,13 @@
 //! 1 (`2y(x + 1)`, never `y(2x + 2)`), so `(1 − x)²` and `(x − 1)²` meet.
 //!
 //! Building it never grows the expression, and never removes a hole by itself deciding: it
-//! does what algebra says, so `x/x` is 1. Recording that x ≠ 0 there is C1d's guards.
+//! does what algebra says, so `x/x` is 1. Recording that x ≠ 0 there is `simplify`'s job
+//! (simplify.rs): `of_noting` lists the pieces that must be defined (`Piece`), and the
+//! ones the result lost become its guards.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::expr::{BinOp, Constant, Expr, Func, Func2, MAX_DEPTH, children};
 use crate::number::Number;
@@ -100,16 +102,39 @@ impl PartialOrd for Product {
     }
 }
 
+/// A part of an expression that must be defined for the whole to be (C1d's guards): a
+/// denominator, which must not be 0 (one per factor: x·y ≠ 0 is x ≠ 0 and y ≠ 0), or a
+/// call or power that's only defined for some arguments (ln, sqrt, tan, x^(1/3)). Each is
+/// in canonical form, so the same piece written two ways is one piece.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Piece {
+    NonZero(Canon),
+    Defined(Canon),
+}
+
 impl Canon {
     /// The canonical form of `expr`. `None` when a number in it can't be worked out: an
     /// approximate coefficient past f64's range, or a power past i64's.
     pub fn of(expr: &Expr) -> Option<Canon> {
+        Canon::walk(expr, &mut None)
+    }
+
+    /// The canonical form of `expr`, adding to `pieces` every piece of it that must be
+    /// defined (see `Piece`).
+    pub(crate) fn of_noting(expr: &Expr, pieces: &mut BTreeSet<Piece>) -> Option<Canon> {
+        Canon::walk(expr, &mut Some(pieces))
+    }
+
+    fn walk(expr: &Expr, pieces: &mut Option<&mut BTreeSet<Piece>>) -> Option<Canon> {
         // Only the recursion happens in this frame, which stays small; the work is in
-        // `combine`. (Written in one match, the frame was 7 KB in a debug build: a tree
-        // MAX_DEPTH deep overflowed the 1 MB stack tests/stress.rs runs on.)
+        // `note` and `combine`. (Written in one match, the frame was 7 KB in a debug build:
+        // a tree MAX_DEPTH deep overflowed the 1 MB stack tests/stress.rs runs on.)
         let mut parts = Vec::new();
         for child in children(expr) {
-            parts.push(Canon::of(child)?);
+            parts.push(Canon::walk(child, pieces)?);
+        }
+        if let Some(pieces) = pieces {
+            note(expr, &parts, pieces);
         }
         combine(expr, parts)
     }
@@ -130,22 +155,26 @@ impl Canon {
     /// Prints every atom first (the recursion, in a small frame, as in `of`), then puts
     /// the sum together.
     fn build(&self) -> Option<Built> {
-        let mut atoms = Vec::new();
-        for product in self.terms.keys() {
+        let mut terms = Vec::new();
+        for (product, &c) in &self.terms {
+            let cleared = clearing(c, product);
             let mut printed = Vec::new();
             for atom in product.0.keys() {
-                printed.push(atom.build()?);
+                printed.push(match (&cleared, atom) {
+                    (Some((_, group)), Atom::Group(_)) => group.build()?,
+                    _ => atom.build()?,
+                });
             }
-            atoms.push(printed);
+            terms.push((cleared.map_or(c, |(sign, _)| sign), printed));
         }
-        self.sum_of(atoms)
+        self.sum_of(terms)
     }
 
-    /// The sum, from each term's atoms printed.
+    /// The sum, from each term's coefficient as printed and its atoms printed.
     #[inline(never)]
-    fn sum_of(&self, atoms: Vec<Vec<Built>>) -> Option<Built> {
+    fn sum_of(&self, terms: Vec<(Number, Vec<Built>)>) -> Option<Built> {
         let mut sum: Option<Built> = None;
-        for ((product, &c), printed) in self.terms.iter().zip(atoms) {
+        for (product, (c, printed)) in self.terms.keys().zip(terms) {
             sum = Some(match sum {
                 None => term(c, product, printed, true)?,
                 Some(acc) => join(sign_op(c), acc, term(c, product, printed, false)?)?,
@@ -167,7 +196,7 @@ impl Canon {
 fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
     let mut parts = parts.into_iter();
     let mut next = || Box::new(parts.next().expect("a canonical form for each child"));
-    Some(match expr {
+    settle(match expr {
         Expr::Num(n) => number(*n),
         Expr::Const(c) => atom(Atom::Const(*c)),
         Expr::Var(name) => atom(Atom::Var(name.clone())),
@@ -189,6 +218,92 @@ fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
             atom(Atom::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() })
         }
     })
+}
+
+/// Adds the pieces of one node that must be defined, from its children's canonical forms.
+#[inline(never)]
+fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>) {
+    let alone = |a: Atom| Piece::Defined(atom(a));
+    let child = |i: usize| Box::new(parts[i].clone());
+    match expr {
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) | Expr::Neg(_) | Expr::Diff(..) => {}
+        Expr::Bin(BinOp::Add | BinOp::Sub | BinOp::Mul, ..) => {}
+        Expr::Bin(BinOp::Div, ..) => nonzero(&parts[1], pieces),
+        Expr::Bin(BinOp::Pow, ..) => match whole_power(&parts[1]) {
+            Some(k) if k < 0 => nonzero(&parts[0], pieces),
+            Some(_) => {}
+            None => {
+                if let Some(p) = power(&parts[0], &parts[1]) {
+                    pieces.insert(Piece::Defined(p));
+                }
+            }
+        },
+        Expr::Call(f, _) if f.is_total() => {}
+        Expr::Call(f, _) => {
+            pieces.insert(alone(Atom::Call(*f, child(0))));
+        }
+        Expr::Call2(Func2::Min | Func2::Max, ..) => {}
+        Expr::Call2(f @ Func2::Polygamma, ..) => {
+            pieces.insert(alone(Atom::Call2(*f, child(0), child(1))));
+        }
+        Expr::Integrate { var, .. } => {
+            pieces.insert(alone(Atom::Integrate {
+                f: child(0),
+                var: var.clone(),
+                lo: child(1),
+                hi: child(2),
+            }));
+        }
+    }
+}
+
+/// Notes that `s` must not be 0: each of its factors (a sum that is one factor is noted
+/// as itself, with its leading coefficient taken out, since that doesn't change where it's
+/// 0). A number is noted too; `simplify` drops the ones that aren't 0.
+fn nonzero(s: &Canon, pieces: &mut BTreeSet<Piece>) {
+    let (c, product) = as_factor(s);
+    if product.0.is_empty() {
+        pieces.insert(Piece::NonZero(number(c)));
+    }
+    for a in product.0.into_keys() {
+        pieces.insert(Piece::NonZero(match a {
+            Atom::Group(sum) => *sum,
+            a => atom(a),
+        }));
+    }
+}
+
+/// Adds what `pieces` imply: ln(u) defined means u > 0, and u^(−1/2) defined means
+/// u ≠ 0, so both say u ≠ 0. (Used on a result's pieces: `diff(x^x)` keeps ln(x), so the
+/// x/x it cancelled lost nothing.)
+pub(crate) fn add_implied(pieces: &mut BTreeSet<Piece>) {
+    let mut implied = BTreeSet::new();
+    for piece in pieces.iter() {
+        let Piece::Defined(c) = piece else { continue };
+        match lone_atom(c) {
+            Some(Atom::Call(Func::Ln | Func::Log, u)) => nonzero(u, &mut implied),
+            Some(Atom::Pow(base, exponent)) if exponent.as_number().is_some_and(Number::is_negative) => {
+                nonzero(base, &mut implied)
+            }
+            _ => {}
+        }
+    }
+    pieces.append(&mut implied);
+}
+
+/// The atom `c` is, when it's one atom alone (coefficient 1, power 1).
+fn lone_atom(c: &Canon) -> Option<&Atom> {
+    let (product, coefficient) = c.terms.iter().next()?;
+    let mut atoms = product.0.iter();
+    match (c.terms.len(), is_zero(c.constant), coefficient.is_int(1), atoms.next(), atoms.next()) {
+        (1, true, true, Some((a, 1)), None) => Some(a),
+        _ => None,
+    }
+}
+
+/// The exponent as a whole number, if it is one (and fits an i64).
+fn whole_power(exponent: &Canon) -> Option<i64> {
+    exponent.as_number().and_then(Number::exact_integer).and_then(|k| i64::try_from(k).ok())
 }
 
 fn is_zero(n: Number) -> bool {
@@ -259,8 +374,7 @@ fn power(base: &Canon, exponent: &Canon) -> Option<Canon> {
     {
         return Some(number(value));
     }
-    let whole = exponent.as_number().and_then(Number::exact_integer).and_then(|k| i64::try_from(k).ok());
-    let Some(k) = whole else {
+    let Some(k) = whole_power(exponent) else {
         return Some(atom(Atom::Pow(Box::new(base.clone()), Box::new(exponent.clone()))));
     };
     if k == 0 {
@@ -323,7 +437,49 @@ fn as_factor(s: &Canon) -> (Number, Product) {
     };
     // an exact lead of 1, a positive approximate one, or dividing overflowed: as it is
     let (c, group) = normalized.unwrap_or_else(|| (Number::int(1), s.clone()));
+    // dividing can leave a part to multiply out (−2·(pi + approx(0)) − 2, over −2, has
+    // 1·(pi + approx(0)) in it): then it's a different sum, seen as a factor afresh
+    if let Some(settled) = settle(group.clone())
+        && settled != group
+        && let (k, product) = as_factor(&settled)
+        && let Some(coefficient) = Number::fold(BinOp::Mul, c, k)
+    {
+        return (coefficient, product);
+    }
     (c, Product(BTreeMap::from([(Atom::Group(Box::new(group)), 1)])))
+}
+
+/// `s` with every term that is a lone group, whose coefficient now multiplies in exactly
+/// (see `distribute`), multiplied out. `from_term` does that as it builds a term, but
+/// adding (3·G − 2·G is 1·G) and dividing can make one later; left in, it would print as a
+/// plain sum and read back as a different canonical form.
+fn settle(mut s: Canon) -> Option<Canon> {
+    let ready: Vec<(Product, Canon)> = s
+        .terms
+        .iter()
+        .filter_map(|(product, &c)| {
+            lone_group(product).and_then(|g| distribute(c, g)).map(|d| (product.clone(), d))
+        })
+        .collect();
+    if ready.is_empty() {
+        return Some(s);
+    }
+    for (product, distributed) in ready {
+        s.terms.remove(&product);
+        s = add(s, &distributed)?;
+    }
+    // what was multiplied out can meet a term and make another (bounded: each round
+    // takes a level of groups away)
+    settle(s)
+}
+
+/// The group a product is, when it's one group to the power 1.
+fn lone_group(product: &Product) -> Option<&Canon> {
+    let mut atoms = product.0.iter();
+    match (atoms.next(), atoms.next()) {
+        (Some((Atom::Group(g), 1)), None) => Some(g),
+        _ => None,
+    }
 }
 
 /// s/q, keeping exact numbers exact (`None` if one overflows).
@@ -401,6 +557,31 @@ fn distribute(c: Number, sum: &Canon) -> Option<Canon> {
 }
 
 // ---- printing ---------------------------------------------------------------
+
+/// When a term's coefficient clears the fractions in its group, the coefficient goes
+/// back inside for printing: 2·(x − 1/2)/y prints as (2x − 1)/y. Gives the sign left
+/// outside and the group multiplied out. Reading it back takes the lead out again, so it's
+/// the same canonical form. Only for one group to the power 1, all exact, with a fraction
+/// in it that the coefficient clears; otherwise `None` (2y(x + 1) stays as it is).
+#[inline(never)]
+fn clearing(c: Number, product: &Product) -> Option<(Number, Canon)> {
+    let Number::Exact(q) = c else { return None };
+    let size = if c.is_negative() { -c } else { c };
+    let mut groups = product.0.iter().filter(|(atom, _)| matches!(atom, Atom::Group(_)));
+    let (Some((Atom::Group(sum), 1)), None) = (groups.next(), groups.next()) else { return None };
+    let all_whole = |s: &Canon| {
+        s.terms.values().chain([&s.constant]).all(|n| matches!(n, Number::Exact(r) if r.denom() == 1))
+    };
+    if q.denom() != 1 || all_whole(sum) {
+        return None;
+    }
+    let cleared = distribute(size, sum)?;
+    if !all_whole(&cleared) {
+        return None;
+    }
+    let sign = if c.is_negative() { Number::int(-1) } else { Number::int(1) };
+    Some((sign, cleared))
+}
 
 /// An expression and its depth, so building one deeper than `MAX_DEPTH` stops early
 /// (measuring afterwards would recurse through the too-deep tree).

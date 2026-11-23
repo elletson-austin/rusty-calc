@@ -1030,12 +1030,16 @@ fn refusal(what: &str, rejected: Rejected) -> String {
 /// `show diff(x^2*y, x)` → `2*x*y`
 /// `show integrate(t^2, t, 0, 3)` → `9`  (no variables left, so it's evaluated)
 pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
-    let worked_out = parse_with(text, doc.resolved()).and_then(|e| expand_calculus(&e)).map(|e| simplify(&e));
+    let worked_out = parse_with(text, doc.resolved()).and_then(|e| expand_calculus(&e));
     let result = worked_out.and_then(|expr| {
-        if free_vars(&expr).is_empty() && !matches!(expr, Expr::Num(_)) {
+        let simplified = simplify(&expr);
+        if free_vars(&simplified.expr).is_empty() && !matches!(simplified.expr, Expr::Num(_)) {
+            // a value: from the expression as worked out, which is undefined wherever a
+            // guard would fail
             Ok(format_g(compile(&expr, &[])?.eval(&[]), 10))
         } else {
-            Ok(expr.to_string())
+            // with its guards: `show diff(x^2/x)` → `1 {x ≠ 0}`
+            Ok(simplified.to_string())
         }
     });
     match result {

@@ -9,9 +9,35 @@
 use mathcore::{MAX_LEVELS, compile, contour_levels, diff, expand_calculus, parse, simplify};
 
 /// (case, what Rust answers instead). Each one is explained in ROADMAP.md.
-const KNOWN_DIFFERENCES: [(&str, &str); 1] = [
+const KNOWN_DIFFERENCES: [(&str, &str); 25] = [
     // wrong argument counts are parse errors in Rust, so show() can't print them back
     ("show; sin(x, 2)", "error"),
+    // simplifying through the canonical form (Track C, C1d): terms collected and in a fixed
+    // order, holes kept as guards; `known_differences_mean_the_same` checks each value
+    ("diff; asin(x); x", "1/sqrt(-x^2 + 1)"),
+    ("diff; acos(x); x", "-1/sqrt(-x^2 + 1)"),
+    ("diff; atan(x); x", "1/(x^2 + 1)"),
+    ("diff; tanh(x); x", "-tanh(x)^2 + 1"),
+    ("diff; atanh(x); x", "-1/(x^2 - 1)"),
+    ("diff; sec(x); x", "tan(x)*sec(x)"),
+    ("diff; csc(x); x", "-csc(x)*cot(x)"),
+    ("diff; sin(x)*cos(x); x", "-sin(x)^2 + cos(x)^2"),
+    ("diff; x^x; x", "x^x*(ln(x) + 1)"),
+    ("diff; 2^x; x", "ln(2)*2^x"),
+    ("diff; exp(2x)/x; x", "(2*x*exp(2*x) - exp(2*x))/x^2"),
+    ("diff; ln(x^2 + 1); x", "2*x/(x^2 + 1)"),
+    ("diff; sin(x*y); y", "x*cos(x*y)"),
+    ("diff; x/(y*z); z", "-x/(y*z^2)"),
+    ("diff; -x^2; x", "-2*x"),
+    ("diff; sqrt(1 - x^2); x", "-x/sqrt(-x^2 + 1)"),
+    ("diff; exp(-x^2/2); x", "-x*exp(-x^2/2)"),
+    ("diff; x^2*sin(y) + exp(x*y); y", "x^2*cos(y) + x*exp(x*y)"),
+    ("diff; integrate(cos(t), t, x, x^2); x", "2*x*cos(x^2) - cos(x)"),
+    ("diff; diff(x^4, x); x", "12*x^2"),
+    ("diff; diff(x^3*y^2, x); y", "6*x^2*y"),
+    ("show; x/x", "1 {x ≠ 0}"),
+    ("show; 0^-1", "1/0"),
+    ("show; diff(diff(x^4, x), x)", "12*x^2"),
 ];
 
 fn rust_answer(fields: &[&str]) -> String {
@@ -80,4 +106,42 @@ fn math_matches_the_python_version() {
         cases.len(),
         mismatches.join("\n")
     );
+}
+
+/// Each text that changed on purpose means the same as Python's (the oracle): equal at
+/// every point of a grid where both are numbers. A result's guards are left off: they're
+/// conditions, not part of the value (`1 {x ≠ 0}` against `x/x`).
+#[test]
+fn known_differences_mean_the_same() {
+    let cases =
+        include_str!("parity/cases.txt").lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#'));
+    let python: Vec<&str> = include_str!("parity/python_results.txt").lines().collect();
+    let python_for = |case: &str| cases.clone().position(|c| c == case).map(|i| python[i]);
+    let grid = [-0.7, 0.3, 1.3, 2.1];
+    for (case, rust) in KNOWN_DIFFERENCES {
+        let expected = python_for(case).unwrap_or_else(|| panic!("{case} is a case in cases.txt"));
+        if !(case.starts_with("diff;") || case.starts_with("show;")) || rust == "error" || expected == "error"
+        {
+            continue;
+        }
+        let rust_value = rust.split(" {").next().expect("split gives a first part");
+        let (a, b) = (parse(rust_value).unwrap(), parse(expected).unwrap());
+        let names: Vec<String> = mathcore::free_vars(&a).union(&mathcore::free_vars(&b)).cloned().collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (f, g) = (compile(&a, &names).unwrap(), compile(&b, &names).unwrap());
+        let mut compared = 0;
+        for i in 0..grid.len().pow(names.len() as u32) {
+            let point: Vec<f64> =
+                (0..names.len()).map(|k| grid[i / grid.len().pow(k as u32) % grid.len()]).collect();
+            let (x, y) = (f.eval(&point), g.eval(&point));
+            if x.is_finite() && y.is_finite() {
+                assert!(
+                    (x - y).abs() <= 1e-9 * (1.0 + y.abs()),
+                    "{case}: {rust} is {x}, {expected} is {y} at {point:?}"
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 0 || case == "show; 0^-1", "{case}: never a number on the grid");
+    }
 }

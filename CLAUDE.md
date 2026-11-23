@@ -48,14 +48,17 @@ document              Document (one immutable value: the editor's       [done]
                       Session (undo, gestures, log),
                       script (Document ↔ .calc text; pure).
 mathcore              Pure math: parse, definitions (inlined while      [done]
-                      parsing), diff, simplify, compile, sample,
+                      parsing), diff, compile, sample,
                       contours, parametric curves and points, special
                       functions, tangents (linearize), meaning (when
                       two plot texts are the same plot), numbers
                       (Number: exact Rational or approximate f64;
                       pi and e are Expr::Const symbols; Track C),
                       canonical forms (Canon: like terms collected,
-                      kept in print order).
+                      kept in print order), simplify (into Canon and
+                      back; what cancelled becomes guards, x ≠ 0;
+                      diff keeps holes by giving the unsimplified
+                      tree when guards exist).
                       No dependencies.
 ```
 

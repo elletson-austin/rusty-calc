@@ -21,13 +21,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::calculus::{simplify, substitute_all};
+use crate::calculus::substitute_all;
 use crate::compile::compile;
 use crate::equation::Axis;
 use crate::error::{MathError, Result};
 use crate::expr::{Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 use crate::number::Number;
 use crate::parser::parse_in;
+use crate::simplify::simplify;
 use crate::tokenizer::{Tok, function_names, tokenize_with};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
@@ -401,7 +402,7 @@ impl Definitions {
         if def.params.is_empty() {
             // exact when its arithmetic is (`a = 1/3`, `a = 0.1 + 0.2`); otherwise the
             // approximate value (`a = sqrt(2)`, `a = 2*pi`)
-            let value = match simplify(&body) {
+            let value = match simplify(&body).expr {
                 Expr::Num(n) => n,
                 _ => Number::Approx(compile(&body, &[])?.eval(&[])),
             };

@@ -11,7 +11,7 @@ fn approx(x: f64) -> Expr {
 }
 
 fn simplified(text: &str) -> Expr {
-    simplify(&parse(text).unwrap())
+    simplify(&parse(text).unwrap()).expr
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn pi_and_e_are_symbols() {
     assert_eq!(compile(&parse("pi").unwrap(), &[]).unwrap().eval(&[]), std::f64::consts::PI);
     assert_eq!(compile(&parse("e").unwrap(), &[]).unwrap().eval(&[]), std::f64::consts::E);
     assert_eq!(diff(&parse("sin(pi*x)").unwrap(), "x").unwrap().to_string(), "pi*cos(pi*x)");
-    assert_eq!(diff(&parse("e^x").unwrap(), "x").unwrap().to_string(), "e^x*ln(e)");
+    assert_eq!(diff(&parse("e^x").unwrap(), "x").unwrap().to_string(), "ln(e)*e^x");
     assert_eq!(simplified("pi - pi"), Expr::int(0)); // equal trees cancel already
 }
 
@@ -114,10 +114,14 @@ fn exact_arithmetic_folds_exactly() {
     assert_eq!(simplified("0^0"), Expr::int(1));
     // a power that doesn't fit stays as written: it's still exact
     assert_eq!(simplified("2^1000").to_string(), "2^1000");
+    // unless it never grows: 0, 1 and -1 to any power
+    assert_eq!(simplified("1^8589934592"), Expr::int(1));
+    assert_eq!(simplified("(-1)^8589934593"), Expr::int(-1));
+    assert_eq!(simplified("0^8589934592"), Expr::int(0));
     // a non-whole power of an exact number isn't a fraction: it stays
     assert_eq!(simplified("2^0.5").to_string(), "2^0.5");
     assert_eq!(simplified("1/0").to_string(), "1/0");
-    assert_eq!(simplified("0^-1").to_string(), "0^(-1)");
+    assert_eq!(simplified("0^-1").to_string(), "1/0"); // the canonical form prints it as a division
 }
 
 #[test]

@@ -25,11 +25,42 @@ fn spacing_parentheses_and_the_inferred_side_dont_matter() {
 }
 
 #[test]
+fn the_same_canonical_form_is_the_same_plot() {
+    for (a, b) in [
+        ("y = x + 1", "y = 1 + x"),
+        ("y = 2x + x", "y = 3x"),
+        ("y = x*x", "y = x^2"),
+        ("z = x*y*x", "z = y*x^2"),
+        ("y = 0.1x + 0.2x", "y = 0.3x"),
+        ("y = 1/x + 1/x", "y = 2/x"), // nothing cancelled: no guard
+        ("y = 2(x + 1)", "y = 2x + 2"),
+        ("y = sin(x + x)", "y = sin(2x)"),
+        ("y = 1/2 x", "y = 0.5x"),
+        ("x*y - y*x + x", "z = x"), // the output is inferred from the text as written
+        ("y = x/x", "y = x^2/x^2"), // both 1 {x ≠ 0}: the same, holes and all
+    ] {
+        assert!(same(a, b), "{a} and {b} should be the same plot");
+    }
+}
+
+#[test]
+fn what_cancelled_keeps_plots_apart() {
+    for (a, b) in [
+        ("y = x/x", "y = 1"),           // a hole at 0
+        ("y = x^2/x", "y = x"),         // the same hole
+        ("y = ln(x) - ln(x)", "y = 0"), // defined only for x > 0
+    ] {
+        assert!(!same(a, b), "{a} and {b} should be different plots");
+    }
+}
+
+#[test]
 fn different_expressions_are_different_plots() {
     for (a, b) in [
-        ("y = x + 1", "y = 1 + x"), // equal values, written differently
-        ("y = a*x", "y = 2x"),      // the same only while a = 2
-        ("y = x^2", "x = x^2"),     // a different output... (and an invalid one)
+        ("y = a*x", "y = 2x"),                 // the same only while a = 2
+        ("y = 0.1x", "y = approx(0.1)*x"),     // exact and approximate numbers differ
+        ("y = (x + 1)^2", "y = x^2 + 2x + 1"), // equal, but the canonical form doesn't expand (C2)
+        ("y = x^2", "x = x^2"),                // a different output... (and an invalid one)
         ("y = x^2", "z = x^2"),
         ("x^2", "y^2"),
         ("y = x", "y = x^2"),
@@ -58,6 +89,8 @@ fn parametric_curves() {
         ("(cos(t), sin(t)) for t from 0 to 2pi", "(cos(t), sin(t)) FOR t FROM 0 TO 2*pi"),
         ("(t, t) for t from -1 to 1", "(t,t) for  t  from  -1  to  1"),
         ("(t, t) for t from 0 to k", "(t, t) for t from 0 to k"),
+        ("(t + 1, t*t)", "(1 + t, t^2)"),
+        ("(t, t) for t from 0 to k + k", "(t, t) for t from 0 to 2k"),
     ] {
         assert!(same(a, b), "{a} and {b} should be the same plot");
     }

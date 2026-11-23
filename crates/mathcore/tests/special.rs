@@ -127,7 +127,7 @@ fn derivatives() {
     assert_eq!(d("lgamma(x)"), "digamma(x)");
     assert_eq!(d("digamma(x)"), "polygamma(1, x)");
     assert_eq!(d("polygamma(2, x)"), "polygamma(3, x)");
-    assert_eq!(d("polygamma(2, x^2)"), "polygamma(3, x^2)*(2*x)");
+    assert_eq!(d("polygamma(2, x^2)"), "2*x*polygamma(3, x^2)");
     // the second derivative works out all the way: Γ″ = Γ(ψ² + ψ′)
     let second = compile(&diff(&p("diff(gamma(x), x)"), "x").unwrap(), &["x"]).unwrap();
     let x = 2.5;
@@ -240,7 +240,7 @@ fn double_factorial_is_refused() {
 #[test]
 fn factorial_derivative() {
     let d = diff(&p("x!"), "x").unwrap();
-    assert_eq!(d.to_string(), "x!*digamma(x + 1)");
+    assert_eq!(d.to_string(), "digamma(x + 1)*x!");
     let f = compile(&d, &["x"]).unwrap();
     assert_close(f.eval(&[2.0]), 2.0 * (1.5 - EULER_GAMMA), TOL, 0.0); // 2!·ψ(3)
 }

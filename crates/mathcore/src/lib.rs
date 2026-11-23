@@ -29,12 +29,13 @@ mod quadrature;
 mod rational;
 mod restrict;
 mod sampling;
+mod simplify;
 mod special;
 mod tangent;
 mod ticks;
 mod tokenizer;
 
-pub use calculus::{diff, expand_calculus, hessian_det, simplify, substitute, substitute_all};
+pub use calculus::{diff, expand_calculus, hessian_det, substitute, substitute_all};
 pub use canon::Canon;
 pub use compile::{Compiled, MAX_COST, compile};
 pub use contours::{
@@ -62,6 +63,7 @@ pub use restrict::{
     split_restrictions,
 };
 pub use sampling::{Point, sample_curve, sample_parametric, sample_surface};
+pub use simplify::{Guard, Simplified, simplify};
 pub use special::{MAX_POLYGAMMA_ORDER, digamma, gamma, lgamma, polygamma};
 pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
 pub use ticks::nice_spacing;

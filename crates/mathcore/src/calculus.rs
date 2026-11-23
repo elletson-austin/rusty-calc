@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 use crate::number::Number;
+use crate::simplify::simplify_keeping_holes;
 
 // ---- tiny constructors, to keep the derivative table readable ----------------
 
@@ -84,7 +85,8 @@ fn derivative_of(func: Func, u: &Expr) -> Expr {
     }
 }
 
-/// ∂expr/∂var, simplified.
+/// ∂expr/∂var, simplified (as it was differentiated where simplifying would fill a hole:
+/// `simplify_keeping_holes`).
 pub fn diff(expr: &Expr, var: &str) -> Result<Expr> {
     let derivative = derivative(&expand_calculus(expr)?, var)?;
     // Checked before simplify walks it: see MAX_DEPTH and MAX_SIZE.
@@ -98,7 +100,7 @@ pub fn diff(expr: &Expr, var: &str) -> Result<Expr> {
             "The derivative got too big (more than {MAX_SIZE} terms): try fewer nested diff()s"
         )));
     }
-    Ok(simplify(&derivative))
+    Ok(simplify_keeping_holes(derivative))
 }
 
 /// The Hessian determinant of `f` in `a` and `b`: f_aa·f_bb − f_ab², simplified (the
@@ -116,7 +118,7 @@ pub fn hessian_det(f: &Expr, a: &str, b: &str) -> Result<Expr> {
     if depth(&d) > MAX_DEPTH || size(&d) > MAX_SIZE {
         return Err(MathError::new("The Hessian determinant got too big to work with"));
     }
-    Ok(simplify(&d))
+    Ok(simplify_keeping_holes(d))
 }
 
 fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
@@ -136,9 +138,18 @@ fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
         Expr::Bin(BinOp::Div, f, g) => {
             div(sub(mul(d(f)?, Expr::clone(g)), mul(Expr::clone(f), d(g)?)), pow(Expr::clone(g), num(2)))
         }
-        // power rule: n f^(n-1) f'
+        // f^0 is 1 everywhere, so its derivative is 0 everywhere: the power rule's
+        // 0·f^(−1)·f′ would be undefined where f = 0
+        Expr::Bin(BinOp::Pow, _, g) if matches!(&**g, Expr::Num(n) if n.is_int(0)) => num(0),
+        // power rule: n f^(n-1) f', with n − 1 worked out when n is a number (f^(1 − 1)
+        // differentiated again would be 0·f^(1 − 1 − 1)·f′: a hole where f = 0)
         Expr::Bin(BinOp::Pow, f, g) if !free_vars(g).contains(var) => {
-            mul(mul(Expr::clone(g), pow(Expr::clone(f), sub(Expr::clone(g), num(1)))), d(f)?)
+            let lower = match &**g {
+                Expr::Num(n) => Number::fold(BinOp::Sub, *n, Number::int(1)).map(Expr::Num),
+                _ => None,
+            };
+            let lower = lower.unwrap_or_else(|| sub(Expr::clone(g), num(1)));
+            mul(mul(Expr::clone(g), pow(Expr::clone(f), lower)), d(f)?)
         }
         // general: (f^g)' = f^g (g' ln f + g f'/f)
         Expr::Bin(BinOp::Pow, f, g) => mul(
@@ -306,73 +317,4 @@ fn fresh_name(taken: &BTreeSet<String>) -> Result<String> {
         .map(String::from)
         .find(|name| !taken.contains(name))
         .ok_or_else(|| MathError::new("Too many variables to rename an integral's variable"))
-}
-
-// ---- simplification ------------------------------------------------------------
-
-/// Light algebraic cleanup: constant folding and identities like x*1 = x.
-pub fn simplify(expr: &Expr) -> Expr {
-    match expr {
-        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => expr.clone(),
-        Expr::Neg(f) => match simplify(f) {
-            Expr::Num(value) => Expr::Num(-value),
-            Expr::Neg(inner) => *inner,
-            other => neg(other),
-        },
-        Expr::Bin(op, a, b) => simplify_bin(*op, simplify(a), simplify(b)),
-        Expr::Call(func, f) => call(*func, simplify(f)),
-        Expr::Call2(func, f, g) => Expr::call2(*func, simplify(f), simplify(g)),
-        Expr::Diff(f, var) => Expr::Diff(Box::new(simplify(f)), var.clone()),
-        Expr::Integrate { f, var, lo, hi } => Expr::Integrate {
-            f: Box::new(simplify(f)),
-            var: var.clone(),
-            lo: Box::new(simplify(lo)),
-            hi: Box::new(simplify(hi)),
-        },
-    }
-}
-
-/// Exactly the whole number `value` (an approximate number never is: only an exact 0
-/// vanishes from a sum, and only an exact 1 from a product).
-fn is_num(expr: &Expr, value: i64) -> bool {
-    matches!(expr, Expr::Num(n) if n.is_int(value))
-}
-
-/// `a op b`, where a and b are already simplified.
-fn simplify_bin(op: BinOp, a: Expr, b: Expr) -> Expr {
-    if let (Expr::Num(x), Expr::Num(y)) = (&a, &b)
-        && let Some(value) = Number::fold(op, *x, *y)
-    {
-        return Expr::Num(value);
-    }
-
-    use BinOp::{Add, Div, Mul, Pow, Sub};
-    match (op, a, b) {
-        (Add, a, b) if is_num(&a, 0) => b,
-        (Add, a, b) if is_num(&b, 0) => a,
-        (Add, a, Expr::Neg(inner)) => simplify(&sub(a, *inner)),
-        (Sub, a, b) if is_num(&b, 0) => a,
-        (Sub, a, b) if is_num(&a, 0) => simplify(&neg(b)),
-        (Sub, a, Expr::Neg(inner)) => simplify(&add(a, *inner)),
-        (Mul, a, b) if is_num(&a, 0) || is_num(&b, 0) => num(0),
-        (Mul, a, b) if is_num(&a, 1) => b,
-        (Mul, a, b) if is_num(&b, 1) => a,
-        (Mul, a, b) if is_num(&a, -1) => simplify(&neg(b)),
-        (Mul, a, b) if is_num(&b, -1) => simplify(&neg(a)),
-        (Mul, Expr::Neg(x), Expr::Neg(y)) => simplify(&mul(*x, *y)),
-        (Mul, Expr::Neg(x), b) => simplify(&neg(mul(*x, b))),
-        (Mul, a, Expr::Neg(y)) => simplify(&neg(mul(a, *y))),
-        // constants first: 2*x, pi*cos(x)
-        (Mul, a, b @ (Expr::Num(_) | Expr::Const(_))) if !matches!(a, Expr::Num(_) | Expr::Const(_)) => {
-            mul(b, a)
-        }
-        (Div, a, _) if is_num(&a, 0) => num(0),
-        (Div, a, b) if is_num(&b, 1) => a,
-        (Pow, _, b) if is_num(&b, 0) => num(1),
-        (Pow, a, b) if is_num(&b, 1) => a,
-        (Pow, a, _) if is_num(&a, 1) => num(1),
-        (Sub, a, b) if a == b => num(0),
-        // Note: no x/x → 1. That would silently remove the hole at x = 0.
-        (op, a, b) => Expr::bin(op, a, b),
-    }
 }

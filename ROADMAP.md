@@ -5,7 +5,7 @@ The plan for The Calcutorium in Rust. It began as the port of the Python version
 own plan. Each step ends with every test passing and clippy clean. Tick boxes as they
 finish. Todos.md is the feature list; this file says how and in what order.
 
-## Start here (as of 2026-11-22)
+## Start here (as of 2026-11-23)
 
 **Next: the user picks from "Open" below.** The multivariable polish M6 is done (M6a colour
 by height, M6b contour level labels, M6c 3D ticks, M6d a plot restricted to a region with
@@ -24,7 +24,9 @@ Open, in no fixed order:
   simplify freely with guards, exact numbers everywhere (typed decimals exact, `approx(…)`
   for approximate), start with C1 ("C1 design" under Track C). **C1a (`Rational`), C1b
   (`Number` in `Expr`, pi and e as symbols) done 2026-11-22, C1c (the canonical form
-  `Canon`) done 2026-11-23; next is C1d**, `simplify` through `Canon` with guards.
+  `Canon`), C1d (`simplify` through `Canon`, guards printed `1 {x ≠ 0}`) and C1e
+  (`meaning` by canonical form) done 2026-11-23: C1 is complete.** Next in Track C is C2,
+  polynomials (expanding and the easy factoring), which needs its own short design first.
 - Critical points (where ∇f = 0, classified by `hessdet`'s verdict) need `solve` (Step 7).
 
 How sessions have gone: the user is asked about design choices that change what they'll
@@ -1604,7 +1606,7 @@ is checked the same way. It is a *test* and a *check*, never a definition of equ
 
 Items, in order:
 
-- [ ] **C1. Exact numbers and canonical forms** (design below). `Number` (exact or
+- [x] **C1. Exact numbers and canonical forms** (design below; done 2026-11-23). `Number` (exact or
       approximate) in `Expr`, `approx(…)`; then flatten sums and products, collect like
       terms (x + x → 2x, x·x → x²), a fixed term order, guards.
       `simplify` becomes "into the canonical form and back"; `meaning` starts treating
@@ -1820,9 +1822,75 @@ overflow i128.
       associative), `canon_cancels_exactly`; 200 000 cases each. Four planted bugs were
       each caught. Stress: the deepest shapes (and e − e for each, comparing the deepest
       atoms), 5 000-term sums and products, overflowing coefficients and powers.
-- [ ] C1d `simplify` through `Canon`, with guards; `diff`/`hessdet` results carry their
-      guards to `compile`; parity entries.
-- [ ] C1e `meaning` by canonical form.
+- [x] C1d `simplify` through `Canon`, with guards (done 2026-11-23). `simplify.rs`:
+      `simplify(&Expr) -> Simplified { expr, guards: Vec<Guard> }`, exported with
+      `Guard` (`NonZero(Expr)`, `Defined(Expr)`); the old rule-by-rule simplify is gone.
+      What building it settled:
+      - **Guards** are the pieces of the input that must be defined, minus the result's:
+        `Canon::of_noting` lists them while building (`canon::Piece`): each denominator's
+        factors must be ≠ 0 (x·y ≠ 0 is x ≠ 0 and y ≠ 0; 2x + 2 ≠ 0 is x + 1 ≠ 0), and a
+        call that's only partly defined (`Func::is_total` says which), a power that isn't
+        whole, `polygamma` and `integrate` must be defined. Pieces with no variables that
+        hold are dropped (`sqrt(2) - sqrt(2)` is `0`); a defined guard is dropped when a
+        nonzero one says it; what the result's pieces imply counts as kept (ln(u) means
+        u ≠ 0, so `diff(x^x)` is `x^x*(ln(x) + 1)` with no guard).
+      - **Printing** (the user's choice, 2026-11-23): Desmos braces after the result,
+        `1 {x ≠ 0}{y ≠ 0}`; a defined guard as the comparison it means where there's a
+        simple one (`{x > 0}` for ln, `{x ≥ 0}` for sqrt and x^(1/3), `{-1 ≤ x ≤ 1}`
+        for asin), otherwise `{tan(x) defined}`. The UI font has ≠, ≤ and ≥.
+      - **Holes in plots** (the user's choice: guards beside the tree, not a new `Expr`
+        node): `diff` and `hessian_det` give the simplified tree when it has no guards,
+        and otherwise the tree as differentiated, which has every hole on its own
+        (`simplify_keeping_holes`). So `compile`, `substitute` and a `hessdet(…)` worked
+        out while parsing need no guards, and none can be dropped on the way; `show`
+        simplifies again and finds the same guards. `Hessdet::d_shown` is D's text for
+        the editor's note.
+      - **The derivative table** had to stop inventing holes the old simplify hid by
+        folding 0·anything to 0: d/dx f^0 is 0 (the power rule's 0·f^(−1)·f′ is undefined
+        where f = 0), and the power rule writes n − 1 worked out (f^(1 − 1) differentiated
+        again gave 0·0^(−1)). Found by `diff_matches_finite_differences` and
+        `mixed_partials_commute`.
+      - **Fixed in C1c's canonical form**, found by the new idempotence property: a sum
+        could keep a term 1·(group) after adding (3G − 2G) or dividing out a lead; it
+        printed as a plain sum and read back as a different form. `settle` multiplies such
+        terms out, for each node's result and each group as it's made. And `1^8589934592`
+        (an exponent past i32) now folds to 1, as do 0 and −1 to any power
+        (`pi^((-8)^11)` didn't read back as itself).
+      - **Printing:** a coefficient that clears the fractions in its group goes back
+        inside: `(2*x*exp(2*x) - exp(2*x))/x^2`, not `2*(x*exp(2*x) - exp(2*x)/2)/x^2`.
+        `show tangent(f, a, b)` now prints collected (`2*x + 4*y - 5`); tangent rows keep
+        their point-slope text.
+      Tests: `tests/simplify.rs` (8 examples), `show_prints_guards` (document); properties
+      `simplify_keeps_holes` and `guards_hold_where_the_input_is_defined` (at points
+      where holes are: 0, ±1, …; a generator with sqrt, ln, asin, acosh) and
+      `simplify_is_idempotent`; 200 000 cases each, fresh seeds, several runs. Three
+      planted bugs (denominators not noted, nothing subtracted, every call noted as ≠ 0)
+      each caught; the third only after the guard properties got partial functions.
+      `simplify_keeps_the_value` and `diff_matches_finite_differences` now skip points
+      where a part is past 10^4 (sin of e^18 turns last-bit rounding into the 9th digit).
+      Stress: nested divisions, x/x/x/…, ln(ln(…)), approximate groups in groups.
+      Parity: see "Deliberate differences". Screenshots unchanged apart from the D text.
+- [x] C1e `meaning` by canonical form (done 2026-11-23). `Meaning::Equation` and
+      `Meaning::Parametric` hold `Simplified` (the canonical form and its guards) in place
+      of the parsed tree; a range end with names is simplified too, one without stays an
+      approximate number. What building it settled:
+      - **The output is inferred from the text as written**, not the simplified one, so
+        `x*y - y*x + x` is still a `z =` plot (simplified, it would read as `y = x`).
+      - **Equal guards are the same plot:** `x/x` and `x^2/x^2` are both `1 {x ≠ 0}`;
+        `x/x` and `1` stay apart, as do `ln(x) - ln(x)` and `0`.
+      - **What it doesn't reach stays apart:** `(x + 1)^2` and `x^2 + 2x + 1` (no
+        expanding until C2), and exact `0.1x` and `approx(0.1)*x`.
+      - Seen in the app: `remove`, "already plotted", `contour … every 5`, refusing an
+        edit into a copy, and the editor's "repeats line n's formula" warning all follow,
+        since they all go through `meaning`: with `y = x + 1` plotted, `plot 1 + x` says
+        it's already plotted.
+      Tests: `tests/meaning.rs` (two new examples tests; `x + 1` vs `1 + x` moved from
+      "different" to "the same"); `remove_by_meaning` (document) likewise, its "different"
+      case is now `x/x` vs `1`; properties `meaning_is_the_simplified_form` (the printed
+      result is the same plot exactly when there are no guards) and `meaning_ignores_order`,
+      200 000 cases, fresh seeds three times; a planted bug (guards dropped) was caught.
+      Stress: `meaning` on every deepest shape. Parity tests unchanged; screenshots
+      unaffected (nothing drawn changes).
 
 The hard parts real CASes spend years on (one "simplest form", general integration, general
 solving) are out of scope. Reading, when wanted: *Structure and Interpretation of Computer
@@ -2059,8 +2127,9 @@ cover.
 - **Plots are matched by meaning, not exact text** (2026-11-21). `mathcore::meaning` reads a
   plot's text without the definitions: spacing, parentheses, implicit multiplication, number
   formatting, an inferred `y =` and a parametric curve's default range don't matter
-  (`y=x^2`, `y = x^2` and `x^2` are one plot); different expressions with equal values
-  (`x + 1`, `1 + x`) and defined names (`a*x` vs `2x` while `a = 2`) stay different. It
+  (`y=x^2`, `y = x^2` and `x^2` are one plot); since C1e (2026-11-23) neither does the
+  canonical form's order and collecting (`x + 1` and `1 + x`, `x*x` and `x^2`), but what
+  cancelled does (`x/x` and `1` differ), as do defined names (`a*x` vs `2x` while `a = 2`). It
   decides what `remove` removes, what's "already plotted", and which contour
   `contour … every 5` changes. Editing a row into a copy of another plot is refused too, so
   there's at most one plot per meaning and kind. Parity: with `z = x*y` and `contour x*y`
@@ -2100,6 +2169,12 @@ cover.
   not `3.141592653589793*cos(…)`) and become numbers only when compiled. `approx(…)`
   marks a number approximate. A literal too small to be a fraction (`1e-400`) is
   approximate rather than an error. (Document parity: one `KNOWN_DIFFERENCES` entry.)
+- **Simplifying goes through the canonical form, with guards** (Track C, C1d,
+  2026-11-23): derivatives and `show` collect like terms and print in a fixed order
+  (`2*x*cos(x^2) - cos(x)`, not `cos(x^2)*(2*x) - cos(x)`; `12*x^2`, not `4*(3*x^2)`),
+  and what cancels is kept as guards (`show x/x` is `1 {x ≠ 0}`, where Python printed
+  `x/x`). Mathcore parity: 23 `KNOWN_DIFFERENCES` entries, each checked equal to
+  Python's answer on a grid of points (`known_differences_mean_the_same`).
 - **Every view keeps its own camera** (Python roadmap Step 3b): coming back to 3D, or to
   a plane, restores the view you left there (angle, zoom, center, projection), and a
   plane you haven't visited starts from its default. The Python version converted one

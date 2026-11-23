@@ -135,6 +135,17 @@ fn show_command() {
     assert!(!session.can_undo()); // show changes nothing
 }
 
+/// What simplifying cancelled is printed after the result, in Desmos's braces (C1d).
+#[test]
+fn show_prints_guards() {
+    let session = run(&["show diff(x^2/x, x)", "show (x*y)/(x*y)", "show ln(x) - ln(x)"]);
+    let shown: Vec<&str> = session.log().iter().map(|entry| entry.text.as_str()).collect();
+    assert_eq!(
+        shown,
+        ["diff(x^2/x, x) = 1 {x ≠ 0}", "(x*y)/(x*y) = 1 {x ≠ 0}{y ≠ 0}", "ln(x) - ln(x) = 0 {x > 0}"]
+    );
+}
+
 #[test]
 fn help_lists_commands() {
     let session = run(&["help"]);
@@ -156,6 +167,7 @@ fn remove_by_meaning() {
         ("z = x*y", "remove xy"),
         ("(cos(t),sin(t))", "remove (cos(t), sin(t)) for t from 0 to 2*pi"),
         ("y = 5!", "remove y = factorial(5)"),
+        ("y = x + 1", "remove y = 1 + x"), // the same canonical form
     ] {
         let session = run(&[plotted, removed]);
         assert_eq!(texts(&session), Vec::<String>::new(), "{plotted}, then {removed}");
@@ -165,8 +177,8 @@ fn remove_by_meaning() {
             last_message(&session)
         );
     }
-    let session = run(&["y = x + 1", "remove y = 1 + x"]);
-    assert_eq!(last_error(&session), "No plot 'y = 1 + x'", "equal values, different expressions");
+    let session = run(&["y = x/x", "remove y = 1"]);
+    assert_eq!(last_error(&session), "No plot 'y = 1'", "x/x has a hole at 0: a different plot");
 }
 
 #[test]
@@ -174,6 +186,9 @@ fn the_same_plot_written_differently_is_already_plotted() {
     let session = run(&["y=x^2", "y = x^2", "plot x^2 color #ff0000"]);
     assert_eq!(texts(&session), ["y=x^2"]);
     assert_eq!(last_message(&session), "'y=x^2' is already plotted as a curve.", "named as it's listed");
+    let session = run(&["y = x + 1", "plot 1 + x"]);
+    assert_eq!(texts(&session), ["y = x + 1"], "the same canonical form");
+    assert_eq!(last_message(&session), "'y = x + 1' is already plotted as a curve.");
 }
 
 #[test]

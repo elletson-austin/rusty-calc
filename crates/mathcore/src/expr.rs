@@ -163,6 +163,50 @@ impl Func {
         Func::Factorial,
     ];
 
+    /// Defined for every real number (so cancelling it can't lose a hole: sin(x) − sin(x)
+    /// needs no guard, ln(x) − ln(x) does).
+    pub fn is_total(self) -> bool {
+        match self {
+            Func::Sin
+            | Func::Cos
+            | Func::Atan
+            | Func::Acot
+            | Func::Sinh
+            | Func::Cosh
+            | Func::Tanh
+            | Func::Asinh
+            | Func::Sech
+            | Func::Exp
+            | Func::Cbrt
+            | Func::Abs
+            | Func::Floor
+            | Func::Ceil
+            | Func::Sign => true,
+            Func::Tan
+            | Func::Asin
+            | Func::Acos
+            | Func::Acosh
+            | Func::Atanh
+            | Func::Sec
+            | Func::Csc
+            | Func::Cot
+            | Func::Asec
+            | Func::Acsc
+            | Func::Csch
+            | Func::Coth
+            | Func::Asech
+            | Func::Acsch
+            | Func::Acoth
+            | Func::Log
+            | Func::Ln
+            | Func::Sqrt
+            | Func::Gamma
+            | Func::Lgamma
+            | Func::Digamma
+            | Func::Factorial => false,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Func::Sin => "sin",

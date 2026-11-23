@@ -70,8 +70,8 @@ fn longer_names_win_over_shorter_ones() {
 fn derivatives() {
     let d = |text: &str| diff(&p(text), "x").unwrap().to_string();
     assert_eq!(d("coth(x)"), "-csch(x)^2");
-    assert_eq!(d("sech(x)"), "-(sech(x)*tanh(x))");
-    assert_eq!(d("acot(x)"), "-(1/(1 + x^2))");
+    assert_eq!(d("sech(x)"), "-tanh(x)*sech(x)");
+    assert_eq!(d("acot(x)"), "-1/(x^2 + 1)");
 }
 
 /// a number at least `gap` away from [lo, hi], on either side

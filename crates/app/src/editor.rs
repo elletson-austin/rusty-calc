@@ -311,7 +311,7 @@ fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
                     Mark::Dot { color: line.color, hidden: line.hidden },
                     plot.tangent_plane()
                         .map(|t| t.plane.text.clone())
-                        .or_else(|| plot.hessdet_of().map(|h| format!("D = {}", h.d.expr))),
+                        .or_else(|| plot.hessdet_of().map(|h| format!("D = {}", h.d_shown))),
                 ),
                 Item::Error(message) => (Mark::Error(message.clone()), None),
                 Item::Blank

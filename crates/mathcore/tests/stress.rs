@@ -35,6 +35,7 @@ fn everything(text: &str) -> Result<(), String> {
     let vars: Vec<String> = free_vars(&e).into_iter().collect();
     let names: Vec<&str> = vars.iter().map(String::as_str).collect();
     let _ = (e.to_string(), simplify(&e), depth(&e), size(&e));
+    let _ = (mathcore::meaning(&format!("y = {text}")), mathcore::meaning(&format!("({text}, t)")));
     let _ = substitute(&e, "x", &mathcore::Expr::int(2));
     let f = compile(&e, &names).map_err(|e| e.to_string())?;
     let _ = f.eval(&vec![0.7; names.len()]);
@@ -71,7 +72,28 @@ fn shapes() -> Vec<Shape> {
             let chain = vec!["x"; 20].join("+");
             format!("{}x{}", format!("{chain}+(").repeat(n), ")".repeat(n))
         }),
+        // a denominator, and a piece that must be defined, at every level (C1d's guards)
+        ("1/(1/(…))", |n| format!("{}x{}", "1/(".repeat(n), ")".repeat(n))),
+        ("x/x/x/…", |n| vec!["x"; n].join("/")),
+        ("ln(ln(…))", |n| format!("{}x{}", "ln(".repeat(n), ")".repeat(n))),
     ]
+}
+
+#[test]
+fn simplifying_the_deepest_expressions_keeps_guards() {
+    for (name, make) in shapes() {
+        let text = deepest_accepted(make);
+        let shown = on_small_stack(20, move || {
+            let e = parse(&text).unwrap();
+            let s = simplify(&mathcore::Expr::bin(mathcore::BinOp::Sub, e.clone(), e));
+            (s.to_string().len(), s.guards.len(), s.expr)
+        });
+        assert!(shown.0 > 0, "{name}");
+        if name == "1/(1/(…))" || name == "ln(ln(…))" {
+            assert_eq!(shown.2, mathcore::Expr::int(0), "{name}");
+            assert!(shown.1 > 0, "{name}: what cancelled is kept as guards");
+        }
+    }
 }
 
 #[test]
@@ -453,4 +475,21 @@ fn hostile_restrictions_are_errors_not_crashes() {
         });
         let _ = result; // refused or worked out: either is fine, crashing or hanging isn't
     }
+}
+
+/// Groups inside groups with approximate numbers, which can't be multiplied out: settling
+/// them (canon.rs `settle`) recurses once per level. (Not in `shapes`: approximate
+/// coefficients cancel to approx(0), not to an exact 0.)
+#[test]
+fn the_deepest_approximate_groups_simplify() {
+    let text =
+        deepest_accepted(|n| format!("{}x{}", "approx(0.5)*(x + approx(0.5)*(".repeat(n), "))".repeat(n)));
+    let same = on_small_stack(20, move || {
+        let e = parse(&text).unwrap();
+        let once = simplify(&e);
+        let twice = simplify(&once.expr);
+        let _ = (everything(&text), simplify(&mathcore::Expr::bin(mathcore::BinOp::Sub, e.clone(), e)));
+        once == twice
+    });
+    assert!(same, "simplifying again changes nothing");
 }

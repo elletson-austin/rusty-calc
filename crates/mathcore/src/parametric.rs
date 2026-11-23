@@ -63,7 +63,7 @@ impl Parametric {
     /// two-component curve) or works out to the number 0. Such a curve lies flat in the
     /// plane of the other two axes.
     pub fn is_flat_along(&self, axis: Axis) -> bool {
-        self.components.get(axis.index()).is_none_or(|c| crate::calculus::simplify(c) == Expr::int(0))
+        self.components.get(axis.index()).is_none_or(|c| crate::simplify::simplify(c).expr == Expr::int(0))
     }
 }
 

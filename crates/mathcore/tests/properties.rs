@@ -3,8 +3,8 @@
 mod common;
 
 use mathcore::{
-    BinOp, Canon, Constant, Definition, Definitions, Expr, Func, Func2, Number, Problem, Rational, compile,
-    diff, free_vars, graph_of, parse, parse_definition, parse_with, simplify,
+    BinOp, Canon, Constant, Definition, Definitions, Expr, Func, Func2, Guard, Number, Problem, Rational,
+    compile, diff, free_vars, graph_of, parse, parse_definition, parse_with, simplify,
 };
 use proptest::prelude::*;
 
@@ -126,12 +126,16 @@ proptest! {
         }
     }
 
-    /// simplify never changes an expression's value (at a point where it's defined).
+    /// simplify never changes an expression's value (at a point where it's defined, and
+    /// where no part is huge: (e^6)^3 and e^18 differ in the last bit, and sin(e^18) turns
+    /// that into the 9th digit).
     #[test]
     fn simplify_keeps_the_value(e in smooth_expr(), x in -2.0f64..2.0, y in -2.0f64..2.0) {
         let before = compile(&e, &["x", "y"]).unwrap().eval(&[x, y]);
-        let after = compile(&simplify(&e), &["x", "y"]).unwrap().eval(&[x, y]);
-        prop_assume!(before.is_finite() && before.abs() < 1e6);
+        let after = compile(&simplify(&e).expr, &["x", "y"]).unwrap().eval(&[x, y]);
+        if !no_part_is_huge(&e, x, y) {
+            return Ok(());
+        }
         prop_assert!((before - after).abs() <= 1e-9 * (1.0 + before.abs()), "{} → {}: {} vs {}", e, simplify(&e), before, after);
     }
 
@@ -151,6 +155,10 @@ proptest! {
         // - two step sizes agree, so f doesn't change faster than the step resolves
         //   (sin(exp(9 + x)) near 0 is off by 0.1%).
         prop_assume!(f.eval(&[x, y]).abs() < 1e6);
+        // - no part of f is huge: sin(x + e^20) rounds x + e^20 to the nearest 6e-8
+        if !no_part_is_huge(&e, x, y) {
+            return Ok(());
+        }
         prop_assume!((numeric - coarser).abs() <= 1e-6 * (1.0 + numeric.abs()));
         prop_assert!((numeric - symbolic).abs() <= 1e-4 * (1.0 + symbolic.abs()), "d/dx {} = {}: {} vs {}", e, diff(&e, "x").unwrap(), symbolic, numeric);
     }
@@ -478,8 +486,20 @@ proptest! {
     #[test]
     fn simplify_keeps_exact_numbers_exact(e in smooth_expr()) {
         let s = simplify(&e);
-        prop_assert!(!has_approximate(&s), "{} → {}", e, s);
+        prop_assert!(!has_approximate(&s.expr), "{} → {}", e, s);
     }
+}
+
+/// Whether every part of `e` at (x, y) is a number below 10^4 in size.
+fn no_part_is_huge(e: &Expr, x: f64, y: f64) -> bool {
+    let value = compile(e, &["x", "y"]).unwrap().eval(&[x, y]);
+    value.abs() < 1e4
+        && match e {
+            Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => true,
+            Expr::Neg(a) | Expr::Call(_, a) => no_part_is_huge(a, x, y),
+            Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => no_part_is_huge(a, x, y) && no_part_is_huge(b, x, y),
+            Expr::Diff(..) | Expr::Integrate { .. } => true, // not generated here
+        }
 }
 
 fn has_approximate(e: &Expr) -> bool {
@@ -506,6 +526,18 @@ fn small_exact() -> impl Strategy<Value = Number> {
 /// functions), so the canonical form has like terms and factors to collect, groups, and
 /// quotients. `approximate` lets some numbers be approximate.
 fn algebraic_expr(approximate: bool) -> impl Strategy<Value = Expr> {
+    // functions whose error stays small for any argument: atan flattens out, exp
+    // overflows (then skipped); sin(10^15) or ln(a rounding error) would be noise
+    expr_with(approximate, vec![Func::Atan, Func::Exp])
+}
+
+/// Like `algebraic_expr`, plus functions defined only for some arguments, for the guard
+/// properties, which compare where things are defined, not values.
+fn partial_expr(approximate: bool) -> impl Strategy<Value = Expr> {
+    expr_with(approximate, vec![Func::Atan, Func::Exp, Func::Sqrt, Func::Ln, Func::Asin, Func::Acosh])
+}
+
+fn expr_with(approximate: bool, funcs: Vec<Func>) -> impl Strategy<Value = Expr> {
     let numbers = if approximate {
         prop_oneof![4 => small_exact(), 1 => (-4.0f64..4.0).prop_map(Number::Approx)].boxed()
     } else {
@@ -516,7 +548,7 @@ fn algebraic_expr(approximate: bool) -> impl Strategy<Value = Expr> {
         Just(Expr::Const(Constant::Pi)),
         prop::sample::select(vec!["x", "y"]).prop_map(Expr::var),
     ];
-    leaf.prop_recursive(5, 32, 2, |inner| {
+    leaf.prop_recursive(5, 32, 2, move |inner| {
         prop_oneof![
             // "-3" reads as the number -3, never as Neg(3)
             inner.clone().prop_map(|e| match e {
@@ -535,9 +567,7 @@ fn algebraic_expr(approximate: bool) -> impl Strategy<Value = Expr> {
                 a,
                 Expr::Num(Number::Exact(Rational::new(1, d).unwrap()))
             )),
-            // functions whose error stays small for any argument: atan flattens out, exp
-            // overflows (then skipped); sin(10^15) or ln(a rounding error) would be noise
-            (prop::sample::select(vec![Func::Atan, Func::Exp]), inner).prop_map(|(f, a)| Expr::call(f, a)),
+            (prop::sample::select(funcs.clone()), inner).prop_map(|(f, a)| Expr::call(f, a)),
         ]
     })
 }
@@ -607,5 +637,99 @@ proptest! {
     fn canon_cancels_exactly(a in algebraic_expr(false)) {
         let zero = canonical(&Expr::bin(BinOp::Sub, a.clone(), a.clone())).map(|c| c.to_expr());
         prop_assert_eq!(zero, Some(Some(Expr::int(0))), "{} - {}", a, a);
+    }
+}
+
+// ---- simplifying with guards (Track C, C1d) ----
+
+/// Points where holes are likely (x/x at 0, 1/(x − 1) at 1): random reals almost never
+/// land on one.
+fn hole_point() -> impl Strategy<Value = f64> {
+    prop::sample::select(vec![0.0, 1.0, -1.0, 2.0, -2.0, 0.5, 3.0])
+}
+
+fn guard_holds(guard: &Guard, x: f64, y: f64) -> bool {
+    let value = |e: &Expr| compile(e, &["x", "y"]).unwrap().eval(&[x, y]);
+    match guard {
+        Guard::NonZero(e) => {
+            let v = value(e);
+            v.is_finite() && v != 0.0
+        }
+        Guard::Defined(e) => value(e).is_finite(),
+    }
+}
+
+/// Whether some part of `e` at (x, y) is infinite only because a number got too big
+/// (exp(1000), a huge product): overflow, not a hole, which no guard is about.
+fn overflows(e: &Expr, x: f64, y: f64) -> bool {
+    let value = |e: &Expr| compile(e, &["x", "y"]).unwrap().eval(&[x, y]);
+    let finite = |e: &Expr| value(e).is_finite();
+    let here = match e {
+        Expr::Bin(BinOp::Add | BinOp::Sub | BinOp::Mul, a, b) => finite(a) && finite(b),
+        Expr::Bin(BinOp::Pow, a, b) => finite(a) && finite(b) && value(a) != 0.0,
+        Expr::Call(Func::Exp, a) | Expr::Neg(a) => finite(a),
+        _ => false,
+    } && value(e).is_infinite();
+    here || match e {
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => false,
+        Expr::Neg(a) | Expr::Call(_, a) => overflows(a, x, y),
+        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => overflows(a, x, y) || overflows(b, x, y),
+        Expr::Diff(..) | Expr::Integrate { .. } => false, // not generated here
+    }
+}
+
+proptest! {
+    /// Holes stay holes: where the input is undefined, the simplified result is too, or
+    /// one of its guards fails there.
+    #[test]
+    fn simplify_keeps_holes(e in partial_expr(true), x in hole_point(), y in hole_point()) {
+        if overflows(&e, x, y) {
+            return Ok(());
+        }
+        if defined_at(&e, x, y) {
+            return Ok(());
+        }
+        let s = simplify(&e);
+        let guarded = s.guards.iter().all(|g| guard_holds(g, x, y));
+        prop_assert!(!guarded || !defined_at(&s.expr, x, y), "{} → {} is defined at ({}, {})", e, s, x, y);
+    }
+
+    /// Guards only say what the input already needed: wherever it's defined, they hold.
+    #[test]
+    fn guards_hold_where_the_input_is_defined(e in partial_expr(false), x in hole_point(), y in hole_point()) {
+        if !defined_at(&e, x, y) {
+            return Ok(());
+        }
+        let s = simplify(&e);
+        for guard in &s.guards {
+            prop_assert!(guard_holds(guard, x, y), "{} → {}: {:?} fails at ({}, {})", e, s, guard, x, y);
+        }
+    }
+
+    /// The simplified result is the canonical form's printing: simplifying again changes
+    /// nothing, and finds no new guards.
+    #[test]
+    fn simplify_is_idempotent(e in partial_expr(true)) {
+        let once = simplify(&e);
+        let twice = simplify(&once.expr);
+        prop_assert_eq!(&twice.expr, &once.expr, "{}", e);
+        prop_assert!(twice.guards.is_empty(), "{} → {} → {}", e, once, twice);
+    }
+
+    /// A plot means its simplified form and guards: the printed result is the same plot
+    /// exactly when nothing was lost (x + x and 2x are; x/x and 1 aren't).
+    #[test]
+    fn meaning_is_the_simplified_form(e in partial_expr(true)) {
+        let s = simplify(&e);
+        let same = mathcore::meaning(&format!("y = {e}")) == mathcore::meaning(&format!("y = {}", s.expr));
+        prop_assert_eq!(same, s.guards.is_empty(), "{} → {}", e, s);
+    }
+
+    /// The order of a sum's or product's parts doesn't change the plot.
+    #[test]
+    fn meaning_ignores_order(a in partial_expr(true), b in partial_expr(true)) {
+        let m = |text: String| mathcore::meaning(&format!("z = {text}"));
+        prop_assert_eq!(m(format!("({a}) + ({b})")), m(format!("({b}) + ({a})")));
+        prop_assert_eq!(m(format!("({a})*({b})")), m(format!("({b})*({a})")));
     }
 }

@@ -83,7 +83,8 @@ fn the_point_follows_definitions_and_cant_be_slid_to_a_kink() {
 #[test]
 fn the_function_through_show() {
     let outcome = commands::run(&Document::default(), "show tangent(x^2 + y^2, 1, 2)");
-    assert_eq!(texts(&outcome), ["tangent(x^2 + y^2, 1, 2) = 5 + 2*(x - 1) + 4*(y - 2)"]);
+    // simplified like any result: terms collected (the tangent row itself keeps point-slope form)
+    assert_eq!(texts(&outcome), ["tangent(x^2 + y^2, 1, 2) = 2*x + 4*y - 5"]);
     let doc = run(&["y = tangent(sin(x), 0)"]);
     assert_eq!(only_plot(&doc).1.kind(), PlotKind::Curve, "a tangent line is an ordinary curve");
 }

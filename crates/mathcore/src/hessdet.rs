@@ -18,6 +18,7 @@ use crate::compile::{Compiled, compile};
 use crate::definitions::Definitions;
 use crate::equation::{Equation, equation_over, parse_equation_with};
 use crate::error::{MathError, Result};
+use crate::simplify::simplify;
 
 /// A surface and its Hessian determinant, for the `hessdet <surface>` plot.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,8 +27,11 @@ pub struct Hessdet {
     pub text: String,
     /// The surface, z = f(x, y) (or over any two axes).
     pub surface: Equation,
-    /// D, over the surface's two inputs, with the surface's output axis.
+    /// D, over the surface's two inputs, with the surface's output axis. Its `expr` keeps
+    /// every hole (see `simplify_keeping_holes`), so it isn't always the tidiest text.
     pub d: Equation,
+    /// D simplified, with its guards: the text to show (`-36*x^2 - 36*y^2`).
+    pub d_shown: String,
     /// ∂²f/∂a², a the first input: tells a minimum from a maximum where D > 0.
     f_aa: Compiled,
 }
@@ -89,8 +93,9 @@ pub fn parse_hessdet_with(text: &str, defs: &Definitions) -> Result<Hessdet> {
         )));
     };
     let d_expr = hessian_det(&surface.expr, a.name(), b.name())?;
-    let d = equation_over(format!("{} = {d_expr}", surface.output), surface.output, vec![a, b], d_expr)?;
+    let d_shown = simplify(&d_expr).to_string();
+    let d = equation_over(format!("{} = {d_shown}", surface.output), surface.output, vec![a, b], d_expr)?;
     let names = [a.name(), b.name()];
     let f_aa = compile(&diff(&diff(&surface.expr, a.name())?, a.name())?, &names)?;
-    Ok(Hessdet { text: text.to_string(), surface, d, f_aa })
+    Ok(Hessdet { text: text.to_string(), surface, d, d_shown, f_aa })
 }
