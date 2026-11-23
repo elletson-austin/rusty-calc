@@ -199,3 +199,14 @@ fn a_hessdet_reads_out_d_and_the_tests_verdict() {
     let surface = graph("z = x^2 - y^2", [0.0, 1.0, 0.0]);
     assert_eq!(readout([&surface, &saddle], Plane::Xy, (1.0, 1.0), 0.01).len(), 3);
 }
+
+#[test]
+fn a_restricted_plot_reads_out_only_inside_its_region() {
+    let mut doc = document::Document::default();
+    for (indent, text) in [(0, "y = x^2"), (1, "plot {0 <= x <= 2}")] {
+        doc = document::actions::insert_line(&doc, usize::MAX, indent, text).doc;
+    }
+    let plot = doc.plot(doc.entries()[1].id).unwrap().clone();
+    assert_eq!(readout([&plot], Plane::Xy, (1.0, 0.0), 0.01).len(), 2, "inside: the cursor, and y");
+    assert_eq!(readout([&plot], Plane::Xy, (3.0, 0.0), 0.01).len(), 1, "outside: just the cursor");
+}

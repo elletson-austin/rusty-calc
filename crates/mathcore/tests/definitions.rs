@@ -7,8 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::{assert_close, p};
 use mathcore::{
-    Definition, Definitions, Expr, MAX_DEFINITIONS, Tok, compile, diff, is_definition, parse_definition,
-    parse_equation, parse_equation_with, parse_with, simplify, substitute_all, tokenize_with,
+    Definition, Definitions, Expr, MAX_DEFINITIONS, Number, Tok, compile, diff, is_definition,
+    parse_definition, parse_equation, parse_equation_with, parse_with, simplify, substitute_all,
+    tokenize_with,
 };
 
 fn def(text: &str) -> Definition {
@@ -109,8 +110,9 @@ fn existing_parses_are_unchanged_without_definitions() {
 #[test]
 fn constants_become_their_value() {
     let d = defs(&["a = 2", "k = 2*pi"]);
-    assert_eq!(d.value("a"), Some(2.0));
-    assert_eq!(d.value("k"), Some(2.0 * std::f64::consts::PI));
+    assert_eq!(d.value("a"), Some(Number::int(2)));
+    // pi is a symbol, so 2*pi has no exact value: it's approximate
+    assert_eq!(d.value("k"), Some(Number::Approx(2.0 * std::f64::consts::PI)));
     assert_eq!(written_out("a*x", &d), "2*x");
     let eq = parse_equation_with("y = a*x", &d).unwrap();
     assert_eq!((eq.text.as_str(), eq.eval(&[3.0])), ("y = a*x", 6.0));
@@ -127,7 +129,7 @@ fn functions_nest_and_use_constants() {
 fn order_doesnt_matter() {
     let forward = defs(&["a = 3", "b = 2*a", "f(x) = b*x"]);
     let backward = defs(&["f(x) = b*x", "b = 2*a", "a = 3"]);
-    assert_eq!(forward.value("b"), Some(6.0));
+    assert_eq!(forward.value("b"), Some(Number::int(6)));
     assert_eq!(written_out("f(x)", &forward), written_out("f(x)", &backward));
     // each name comes after the names it uses
     assert_eq!(backward.order(), ["a", "b", "f"]);
@@ -174,7 +176,7 @@ fn an_integral_variable_isnt_captured() {
     let value = compile(&expr, &["t"]).unwrap().eval(&[2.0]);
     assert_close(value, 2.0 * 0.5, 1e-12, 1e-12); // ∫₀¹ 2u du = 1
     // the bound variable itself isn't substituted
-    let values = BTreeMap::from([("t".to_string(), Expr::Num(5.0))]);
+    let values = BTreeMap::from([("t".to_string(), Expr::int(5))]);
     let kept = substitute_all(&p("integrate(t, t, 0, t)"), &values).unwrap();
     assert_eq!(kept.to_string(), "integrate(t, t, 0, 5)");
 }

@@ -1,10 +1,11 @@
 //! Helpers shared by the test files.
 #![allow(dead_code)] // each test file uses a different subset
 
-use mathcore::{BinOp, Expr};
+use mathcore::{BinOp, Expr, Number};
 
+/// The number as it would be typed: `num(0.15)` is exactly 15/100, as `parse("0.15")` gives.
 pub fn num(value: f64) -> Expr {
-    Expr::Num(value)
+    Expr::Num(Number::from_f64(value))
 }
 
 pub fn var(name: &str) -> Expr {

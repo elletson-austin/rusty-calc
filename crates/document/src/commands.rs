@@ -15,7 +15,7 @@
 
 use std::fmt;
 
-use mathcore::{Axis, Definition, is_definition};
+use mathcore::{Axis, Definition, is_definition, split_restrictions};
 
 use crate::actions::{self, Outcome};
 use crate::document::Document;
@@ -32,6 +32,7 @@ pub const HELP: &str = "Commands:
   slider a 0 5 [step 0.1]  set the range of a constant's slider (Definitions tab)
   plot <eq> color #ff8800  ... in a color of your choice (contour too)
   plot <surface> colormap  ... coloured by height: blue at the box's bottom, yellow at its top
+  plot <eq> {0 <= x <= 2}  ... only over a region; several {...} mean and: {x^2 + y^2 <= 1}{y >= 0}
   contour <equation>       level curves f(x, y) = c: contour z = x^2 + y^2
   contour <eq> every 5     one level curve every 5 (every auto: let it choose)
   gradient <equation>      arrows of ∇f: gradient z = x^2 + y^2 (add normed: all one length)
@@ -100,6 +101,13 @@ pub enum Command {
         equation: String,
         interval: Option<f64>,
         color: Option<Color>,
+    },
+    /// A drawing command with a restriction at its end, Desmos-style:
+    /// `plot y = x^2 {0 <= x <= 2}`, `contour z = x*y every 5 {y >= 0}`. `region` is the
+    /// `{…}` groups as typed.
+    Restricted {
+        command: Box<Command>,
+        region: String,
     },
     /// `a = 2` or `f(x) = x^2`.
     Define(Definition),
@@ -171,6 +179,9 @@ pub fn run(doc: &Document, line: &str) -> Outcome {
 pub fn run_command(doc: &Document, command: Command) -> Outcome {
     match command {
         Command::Help => info(doc, HELP),
+        Command::Restricted { command, region } => {
+            actions::add_restricted(doc, &command, &region).discard_value()
+        }
         Command::Plot { equation, colormap: false, color } => {
             actions::add_plot(doc, &equation, color).discard_value()
         }
@@ -215,6 +226,22 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
 /// Read one line. Command names are any case; equations and names keep theirs.
 pub fn parse(line: &str) -> Result<Command, ParseError> {
     let line = line.trim();
+    // a restriction (Desmos-style `{…}` at the end) on a drawing command
+    if let (rest, Some(region)) = split_restrictions(line) {
+        let command = parse(rest)?;
+        return match command {
+            Command::Plot { .. }
+            | Command::Contour { .. }
+            | Command::Gradient { .. }
+            | Command::Hessdet { .. }
+            | Command::Tangent { .. } => {
+                Ok(Command::Restricted { command: Box::new(command), region: region.to_string() })
+            }
+            _ => Err(ParseError::Message(
+                "a restriction goes at the end of a plot: plot y = x^2 {0 <= x <= 2}".to_string(),
+            )),
+        };
+    }
     let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
     let usage = |text: &str| Err(ParseError::Message(text.to_string()));
@@ -260,6 +287,7 @@ impl fmt::Display for Command {
             |color: &Option<Color>| color.map(|c| format!(" color {}", color_to_hex(c))).unwrap_or_default();
         match self {
             Command::Help => f.write_str("help"),
+            Command::Restricted { command, region } => write!(f, "{command} {region}"),
             Command::Plot { equation, colormap, color: c } => {
                 write!(f, "plot {equation}{}{}", if *colormap { " colormap" } else { "" }, color(c))
             }

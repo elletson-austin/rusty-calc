@@ -55,7 +55,7 @@ impl MeshCache {
             .iter()
             .filter(|(key, _)| self.used.contains(key))
             .filter_map(|(key, entry)| match (key, &entry.note) {
-                (Key::Plot(id), Some(note)) => Some((*id, note.clone())),
+                (Key::Plot(id) | Key::Integral(id), Some(note)) => Some((*id, note.clone())),
                 _ => None,
             })
             .collect()

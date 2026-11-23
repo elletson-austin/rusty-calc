@@ -15,6 +15,7 @@
 
 pub mod camera;
 pub mod frame;
+mod integral;
 pub mod meshes;
 pub mod navigation;
 pub mod picking;
@@ -24,10 +25,11 @@ pub use camera::{Camera, Camera2D, Camera3D, Cameras, Projection};
 pub use frame::{
     DrawItem, Frame, Key, SampleWindow, Signature, WINDOW_MARGIN, frame, frame_with_window, sample_window,
 };
+pub use integral::integral_note;
 pub use meshes::{
     BOLD, BOX_EDGES, Bounds, DEFAULT_BOUNDS, GRID_TEXT, GridVertex, Label, LineVertex, Mesh, NearWalls,
-    Place, Range, Region, Shape, SurfaceVertex, axes_mesh, grid_mesh, height_color, near_walls, plot_mesh,
-    point_shown,
+    Place, Range, Region, Shape, SurfaceVertex, axes_mesh, grid_mesh, height_color, near_walls, outline_mesh,
+    plot_mesh, point_shown,
 };
 pub use navigation::{Input, Navigated, navigate};
 pub use readout::{PlanePoint, ReadoutLine, plane_point, readout};

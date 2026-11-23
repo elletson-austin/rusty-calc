@@ -4,11 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
+use crate::number::Number;
 
 // ---- tiny constructors, to keep the derivative table readable ----------------
 
-fn num(value: f64) -> Expr {
-    Expr::Num(value)
+fn num(value: i64) -> Expr {
+    Expr::int(value)
 }
 fn add(a: Expr, b: Expr) -> Expr {
     Expr::bin(BinOp::Add, a, b)
@@ -35,8 +36,8 @@ fn neg(a: Expr) -> Expr {
 /// d/du f(u) for each built-in function f. Adding a `Func` without a row here won't compile.
 fn derivative_of(func: Func, u: &Expr) -> Expr {
     let u = || u.clone();
-    let one = || num(1.0);
-    let two = || num(2.0);
+    let one = || num(1);
+    let two = || num(2);
     match func {
         Func::Sin => call(Func::Cos, u()),
         Func::Cos => neg(call(Func::Sin, u())),
@@ -71,9 +72,9 @@ fn derivative_of(func: Func, u: &Expr) -> Expr {
         Func::Exp => call(Func::Exp, u()),
         Func::Log | Func::Ln => div(one(), u()),
         Func::Sqrt => div(one(), mul(two(), call(Func::Sqrt, u()))),
-        Func::Cbrt => div(one(), mul(num(3.0), pow(call(Func::Cbrt, u()), two()))),
+        Func::Cbrt => div(one(), mul(num(3), pow(call(Func::Cbrt, u()), two()))),
         Func::Abs => call(Func::Sign, u()),
-        Func::Sign | Func::Floor | Func::Ceil => num(0.0),
+        Func::Sign | Func::Floor | Func::Ceil => num(0),
         // Γ′ = Γ·ψ, (ln|Γ|)′ = ψ, ψ′ = ψ⁽¹⁾
         Func::Gamma => mul(call(Func::Gamma, u()), call(Func::Digamma, u())),
         Func::Lgamma => call(Func::Digamma, u()),
@@ -110,7 +111,7 @@ pub fn hessian_det(f: &Expr, a: &str, b: &str) -> Result<Expr> {
     let (fa, fb) = (diff(f, a)?, diff(f, b)?);
     let (faa, fbb, fab) = (diff(&fa, a)?, diff(&fb, b)?, diff(&fa, b)?);
     let mul = |l: Expr, r: Expr| Expr::Bin(BinOp::Mul, Box::new(l), Box::new(r));
-    let square = Expr::Bin(BinOp::Pow, Box::new(fab), Box::new(Expr::Num(2.0)));
+    let square = Expr::Bin(BinOp::Pow, Box::new(fab), Box::new(Expr::int(2)));
     let d = Expr::Bin(BinOp::Sub, Box::new(mul(faa, fbb)), Box::new(square));
     if depth(&d) > MAX_DEPTH || size(&d) > MAX_SIZE {
         return Err(MathError::new("The Hessian determinant got too big to work with"));
@@ -121,23 +122,23 @@ pub fn hessian_det(f: &Expr, a: &str, b: &str) -> Result<Expr> {
 fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
     // Anything that doesn't depend on var is a constant.
     if !free_vars(expr).contains(var) {
-        return Ok(num(0.0));
+        return Ok(num(0));
     }
     let d = |e: &Expr| derivative(e, var);
     Ok(match expr {
-        Expr::Num(_) => num(0.0),
-        Expr::Var(_) => num(1.0), // it must be var itself, or free_vars would have caught it
+        Expr::Num(_) | Expr::Const(_) => num(0),
+        Expr::Var(_) => num(1), // it must be var itself, or free_vars would have caught it
         Expr::Neg(f) => neg(d(f)?),
         Expr::Bin(op @ (BinOp::Add | BinOp::Sub), f, g) => Expr::bin(*op, d(f)?, d(g)?),
         // product rule
         Expr::Bin(BinOp::Mul, f, g) => add(mul(d(f)?, Expr::clone(g)), mul(Expr::clone(f), d(g)?)),
         // quotient rule
         Expr::Bin(BinOp::Div, f, g) => {
-            div(sub(mul(d(f)?, Expr::clone(g)), mul(Expr::clone(f), d(g)?)), pow(Expr::clone(g), num(2.0)))
+            div(sub(mul(d(f)?, Expr::clone(g)), mul(Expr::clone(f), d(g)?)), pow(Expr::clone(g), num(2)))
         }
         // power rule: n f^(n-1) f'
         Expr::Bin(BinOp::Pow, f, g) if !free_vars(g).contains(var) => {
-            mul(mul(Expr::clone(g), pow(Expr::clone(f), sub(Expr::clone(g), num(1.0)))), d(f)?)
+            mul(mul(Expr::clone(g), pow(Expr::clone(f), sub(Expr::clone(g), num(1)))), d(f)?)
         }
         // general: (f^g)' = f^g (g' ln f + g f'/f)
         Expr::Bin(BinOp::Pow, f, g) => mul(
@@ -148,7 +149,7 @@ fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
         Expr::Call(func, u) => mul(derivative_of(*func, u), d(u)?),
         // ψ⁽ⁿ⁾′ = ψ⁽ⁿ⁺¹⁾, chain rule on x; the order n must not depend on var
         Expr::Call2(Func2::Polygamma, n, x) if !free_vars(n).contains(var) => {
-            let next = Expr::call2(Func2::Polygamma, add(Expr::clone(n), num(1.0)), Expr::clone(x));
+            let next = Expr::call2(Func2::Polygamma, add(Expr::clone(n), num(1)), Expr::clone(x));
             mul(next, d(x)?)
         }
         Expr::Call2(func @ (Func2::Min | Func2::Max | Func2::Polygamma), _, _) => {
@@ -179,7 +180,7 @@ fn diff_integral(f: &Expr, t: &str, a: &Expr, b: &Expr, var: &str) -> Result<Exp
 /// `integrate(...)` is left in place: it's evaluated numerically when compiled.
 pub fn expand_calculus(expr: &Expr) -> Result<Expr> {
     Ok(match expr {
-        Expr::Num(_) | Expr::Var(_) => expr.clone(),
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => expr.clone(),
         Expr::Neg(f) => neg(expand_calculus(f)?),
         Expr::Bin(op, f, g) => Expr::bin(*op, expand_calculus(f)?, expand_calculus(g)?),
         Expr::Call(func, f) => call(*func, expand_calculus(f)?),
@@ -217,7 +218,7 @@ pub fn expand_calculus(expr: &Expr) -> Result<Expr> {
 pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
     let sub_in = |e: &Expr| substitute(e, var, value);
     Ok(match expr {
-        Expr::Num(_) => expr.clone(),
+        Expr::Num(_) | Expr::Const(_) => expr.clone(),
         Expr::Var(name) if name == var => value.clone(),
         Expr::Var(_) => expr.clone(),
         Expr::Neg(f) => neg(sub_in(f)?),
@@ -244,7 +245,7 @@ pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
 pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Expr> {
     let sub_in = |e: &Expr| substitute_all(e, values);
     Ok(match expr {
-        Expr::Num(_) => expr.clone(),
+        Expr::Num(_) | Expr::Const(_) => expr.clone(),
         Expr::Var(name) => values.get(name).cloned().unwrap_or_else(|| expr.clone()),
         Expr::Neg(f) => neg(sub_in(f)?),
         Expr::Bin(op, f, g) => Expr::bin(*op, sub_in(f)?, sub_in(g)?),
@@ -283,7 +284,7 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
 /// Adds the variables bound by integrals anywhere in `expr`.
 fn bound_vars(expr: &Expr, names: &mut BTreeSet<String>) {
     match expr {
-        Expr::Num(_) | Expr::Var(_) => {}
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => {}
         Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => bound_vars(f, names),
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => {
             bound_vars(a, names);
@@ -312,9 +313,9 @@ fn fresh_name(taken: &BTreeSet<String>) -> Result<String> {
 /// Light algebraic cleanup: constant folding and identities like x*1 = x.
 pub fn simplify(expr: &Expr) -> Expr {
     match expr {
-        Expr::Num(_) | Expr::Var(_) => expr.clone(),
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => expr.clone(),
         Expr::Neg(f) => match simplify(f) {
-            Expr::Num(value) => num(-value),
+            Expr::Num(value) => Expr::Num(-value),
             Expr::Neg(inner) => *inner,
             other => neg(other),
         },
@@ -331,56 +332,46 @@ pub fn simplify(expr: &Expr) -> Expr {
     }
 }
 
-/// `a op b` for two numbers, unless the result is undefined or overflows.
-fn fold(op: BinOp, a: f64, b: f64) -> Option<f64> {
-    match op {
-        BinOp::Add => Some(a + b),
-        BinOp::Sub => Some(a - b),
-        BinOp::Mul => Some(a * b),
-        BinOp::Div => (b != 0.0).then(|| a / b),
-        BinOp::Pow => {
-            let undefined = (a < 0.0 && b.fract() != 0.0) || (a == 0.0 && b < 0.0);
-            let value = a.powf(b);
-            (!undefined && value.is_finite()).then_some(value)
-        }
-    }
-}
-
-fn is_num(expr: &Expr, value: f64) -> bool {
-    matches!(expr, Expr::Num(v) if *v == value)
+/// Exactly the whole number `value` (an approximate number never is: only an exact 0
+/// vanishes from a sum, and only an exact 1 from a product).
+fn is_num(expr: &Expr, value: i64) -> bool {
+    matches!(expr, Expr::Num(n) if n.is_int(value))
 }
 
 /// `a op b`, where a and b are already simplified.
 fn simplify_bin(op: BinOp, a: Expr, b: Expr) -> Expr {
     if let (Expr::Num(x), Expr::Num(y)) = (&a, &b)
-        && let Some(value) = fold(op, *x, *y)
+        && let Some(value) = Number::fold(op, *x, *y)
     {
-        return num(value);
+        return Expr::Num(value);
     }
 
     use BinOp::{Add, Div, Mul, Pow, Sub};
     match (op, a, b) {
-        (Add, a, b) if is_num(&a, 0.0) => b,
-        (Add, a, b) if is_num(&b, 0.0) => a,
+        (Add, a, b) if is_num(&a, 0) => b,
+        (Add, a, b) if is_num(&b, 0) => a,
         (Add, a, Expr::Neg(inner)) => simplify(&sub(a, *inner)),
-        (Sub, a, b) if is_num(&b, 0.0) => a,
-        (Sub, a, b) if is_num(&a, 0.0) => simplify(&neg(b)),
+        (Sub, a, b) if is_num(&b, 0) => a,
+        (Sub, a, b) if is_num(&a, 0) => simplify(&neg(b)),
         (Sub, a, Expr::Neg(inner)) => simplify(&add(a, *inner)),
-        (Mul, a, b) if is_num(&a, 0.0) || is_num(&b, 0.0) => num(0.0),
-        (Mul, a, b) if is_num(&a, 1.0) => b,
-        (Mul, a, b) if is_num(&b, 1.0) => a,
-        (Mul, a, b) if is_num(&a, -1.0) => simplify(&neg(b)),
-        (Mul, a, b) if is_num(&b, -1.0) => simplify(&neg(a)),
+        (Mul, a, b) if is_num(&a, 0) || is_num(&b, 0) => num(0),
+        (Mul, a, b) if is_num(&a, 1) => b,
+        (Mul, a, b) if is_num(&b, 1) => a,
+        (Mul, a, b) if is_num(&a, -1) => simplify(&neg(b)),
+        (Mul, a, b) if is_num(&b, -1) => simplify(&neg(a)),
         (Mul, Expr::Neg(x), Expr::Neg(y)) => simplify(&mul(*x, *y)),
         (Mul, Expr::Neg(x), b) => simplify(&neg(mul(*x, b))),
         (Mul, a, Expr::Neg(y)) => simplify(&neg(mul(a, *y))),
-        (Mul, a, b @ Expr::Num(_)) if !matches!(a, Expr::Num(_)) => mul(b, a), // constants first: 2*x
-        (Div, a, _) if is_num(&a, 0.0) => num(0.0),
-        (Div, a, b) if is_num(&b, 1.0) => a,
-        (Pow, _, b) if is_num(&b, 0.0) => num(1.0),
-        (Pow, a, b) if is_num(&b, 1.0) => a,
-        (Pow, a, _) if is_num(&a, 1.0) => num(1.0),
-        (Sub, a, b) if a == b => num(0.0),
+        // constants first: 2*x, pi*cos(x)
+        (Mul, a, b @ (Expr::Num(_) | Expr::Const(_))) if !matches!(a, Expr::Num(_) | Expr::Const(_)) => {
+            mul(b, a)
+        }
+        (Div, a, _) if is_num(&a, 0) => num(0),
+        (Div, a, b) if is_num(&b, 1) => a,
+        (Pow, _, b) if is_num(&b, 0) => num(1),
+        (Pow, a, b) if is_num(&b, 1) => a,
+        (Pow, a, _) if is_num(&a, 1) => num(1),
+        (Sub, a, b) if a == b => num(0),
         // Note: no x/x → 1. That would silently remove the hole at x = 0.
         (op, a, b) => Expr::bin(op, a, b),
     }

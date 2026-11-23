@@ -51,7 +51,11 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
                       parsing), diff, simplify, compile, sample,
                       contours, parametric curves and points, special
                       functions, tangents (linearize), meaning (when
-                      two plot texts are the same plot).
+                      two plot texts are the same plot), numbers
+                      (Number: exact Rational or approximate f64;
+                      pi and e are Expr::Const symbols; Track C),
+                      canonical forms (Canon: like terms collected,
+                      kept in print order).
                       No dependencies.
 ```
 

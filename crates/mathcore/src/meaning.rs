@@ -13,6 +13,7 @@
 use crate::compile::compile;
 use crate::equation::{Axis, infer_output};
 use crate::expr::{Expr, free_vars};
+use crate::number::Number;
 use crate::parametric::{DEFAULT_T_RANGE, is_parametric, range_texts, split_tuple};
 use crate::parser::parse;
 
@@ -57,7 +58,7 @@ fn parametric_meaning(text: &str) -> Option<Meaning> {
     let (parts, rest) = split_tuple(text)?;
     let components = parts.iter().map(|part| parse(part).ok()).collect::<Option<Vec<Expr>>>()?;
     let range = match range_texts(rest).ok()? {
-        None => (Expr::Num(DEFAULT_T_RANGE.0), Expr::Num(DEFAULT_T_RANGE.1)),
+        None => (Expr::Num(Number::Approx(DEFAULT_T_RANGE.0)), Expr::Num(Number::Approx(DEFAULT_T_RANGE.1))),
         Some((lo, hi)) => (bound(&lo)?, bound(&hi)?),
     };
     Some(Meaning::Parametric { components, range })
@@ -69,5 +70,6 @@ fn bound(text: &str) -> Option<Expr> {
     if !free_vars(&expr).is_empty() {
         return Some(expr);
     }
-    Some(Expr::Num(compile(&expr, &[]).ok()?.eval(&[])))
+    // approximate, so ends written differently (2pi, 6.283185307179586) compare equal
+    Some(Expr::Num(Number::Approx(compile(&expr, &[]).ok()?.eval(&[]))))
 }

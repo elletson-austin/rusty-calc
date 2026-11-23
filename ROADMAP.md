@@ -7,8 +7,9 @@ finish. Todos.md is the feature list; this file says how and in what order.
 
 ## Start here (as of 2026-11-22)
 
-**Next: M6d, one plot's own domain** (its own design first: "M6: polish" under the multivariable
-pass; M6a colour by height, M6b contour level labels and M6c 3D ticks are done). Done 2026-11-22: stage R1 (the
+**Next: the user picks from "Open" below.** The multivariable polish M6 is done (M6a colour
+by height, M6b contour level labels, M6c 3D ticks, M6d a plot restricted to a region with
+its ∫/∫∫: "M6: polish" under the multivariable pass). Done 2026-11-22: stage R1 (the
 editor: R1a, E1–E4; the `Editor` branch merged into `main`, work is on `main` again) and
 M5, `hessdet` (the second derivative test). See "The editor" and "R1 plan" under Revision
 R, and "M5 design". The optional `plot f` shortcut stays for later. R is the user's design:
@@ -19,11 +20,11 @@ Open, in no fixed order:
 
 - Step 5, ODE systems: before the ODE course starts (U6: slope fields are M4's arrows).
 - Step 6c–d: `erf`/`erfc`, `beta`; Bessel J if a course asks.
-- The rest of the multivariable todos: contour level labels, 3D axis labels and ticks, a
-  height colormap, one plot's own domain (Todos.md).
-- Track C, the homemade CAS, whenever it's fun. Its first item (canonical forms: collecting
-  terms) would make printed results readable: hessdet's D and `show diff(…)` print as the
-  light simplifier leaves them.
+- Track C, the homemade CAS. **Discussed and decided 2026-11-22** ("Track C decisions"):
+  simplify freely with guards, exact numbers everywhere (typed decimals exact, `approx(…)`
+  for approximate), start with C1 ("C1 design" under Track C). **C1a (`Rational`), C1b
+  (`Number` in `Expr`, pi and e as symbols) done 2026-11-22, C1c (the canonical form
+  `Canon`) done 2026-11-23; next is C1d**, `simplify` through `Canon` with guards.
 - Critical points (where ∇f = 0, classified by `hessdet`'s verdict) need `solve` (Step 7).
 
 How sessions have gone: the user is asked about design choices that change what they'll
@@ -61,7 +62,7 @@ the UI reads the document every frame, so no change events are needed.
 | 7 | Analysis tools: `sum`/`product`, `taylor`, `solve`, `piecewise` | — (Rust only) |
 | 8 | Complex numbers, opt-in: a complex evaluator and a complex-plane view | — (Rust only) |
 | 9 | Vectors and matrices as values (its own design write-up first) | — (Rust only) |
-| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, gradient fields ✅, `hessdet` ✅ | — (Rust only) |
+| M | Multivariable-calculus pass, from Todos.md: 3D framing ✅, tangent planes ✅, dragging + points + hiding ✅, gradient fields ✅, `hessdet` ✅, polish M6a–d ✅ | — (Rust only) |
 | **R** | **Major design revision: operations on functions give typed results; plotting shows a result by its type.** A type is a shape (n, m): a map ℝⁿ → ℝᵐ. In stages: R1 one function, many plots (next); R2 named points; R3 typed results (with Step 9) | — (Rust only) |
 | C | A homemade CAS, alongside everything else: canonical forms, polynomials, basic symbolic integration, solving | — (Rust only) |
 | U | Unifying ideas to weigh when their steps are designed: the Jacobian as the one derivative, dual numbers, implicit = contours, graphs as parametric surfaces, evaluation as composition, ODEs as vector fields, interval arithmetic | — (Rust only) |
@@ -756,7 +757,86 @@ recommended option every time): **M6a** colour by height, **M6b** contour level 
         with the old formatting), a frame test that orbiting 180° flips the walls and 5°
         doesn't), and a GPU test (`the_3d_box_has_ticks_on_the_walls_facing_the_camera`:
         front and behind), looked at.
-- [ ] **M6d. One plot's own domain** (a region for a double integral): its own design first.
+- [x] **M6d. One plot's own region** (2026-11-22; design below). How it landed:
+      `mathcore::restrict` (`split_restrictions`, `parse_restrictions` → `Restriction`,
+      compiled to m = max g); `Plot` carries a `Restriction` (reading.rs splits the `{…}`
+      off a drawing line or shorthand row; refusals for formula rows, constants, tangents,
+      parametric curves, unknown variables and `=`); render `region_test` + `restricted`
+      (segments cut, triangles clipped along m = 0, arrows kept by their tail),
+      `outline_mesh` (m's zero contour, floor in 3D, flat in 2D), `integral::integral_note`
+      (`Key::Integral`, shown through the note path). Tests: `mathcore/tests/restrict.rs`
+      (with the inside-iff-every-comparison property), stress cases,
+      `document/tests/regions.rs`, render meshes/frame/readout/integral (the textbook
+      values below, a triangle exact at its corners), and a GPU test
+      (`plots_restricted_to_regions`), looked at: the clean half-disk edge, the outline,
+      `∫∫ = 0` and `∫ = 5.333` (egui's font has ∫). Known cost: a surface's ∫∫ takes about
+      75 ms in a debug build, so dragging a slider that moves a restricted surface stutters;
+      worth moving off the frame (or coarsening while dragging) if it bothers.
+
+#### M6d design (written and decided 2026-11-22; built as written)
+
+**The idea in one line:** a drawing line can end with Desmos-style restrictions in braces,
+`plot {x^2 + y^2 <= 1}{x >= 0}`; the plot is drawn only over that region, its outline is
+drawn too, and the integral over it shows under the line.
+
+```text
+ 1   y = x^2
+ 2 ●     plot {0 <= x <= 2}                      the curve's piece
+           ∫ = 2.6667
+ 3   z = x*y
+ 4 ●     plot {0 <= x <= 1}{x^2 <= y <= x}       the surface over R, R's outline on the floor
+           ∫∫ = 0.041667
+ 5 ●     contour every 0.5 {y >= 0}              contours only where y >= 0
+           ∫∫ = 0 (inside the box)               (y >= 0 is unbounded: the box's part)
+> plot z = x*y {x^2 + y^2 <= 1}                  a shorthand row takes them too
+```
+
+**The user's choices** (2026-11-22): regions by **any inequalities** (chosen over
+rectangles only, and over rectangles plus curved bounds); **written on the drawing line**
+(each drawing of a row can have its own region); **in Desmos's syntax** (the user: "I am a
+fan of the desmos syntax for defining intervals"): braces after the rest of the line,
+each `{…}` one condition, several meaning "and", chains allowed (`{0 <= x <= 1}`);
+**every drawing of a function** can be restricted (curves, surfaces, contours, gradient
+arrows, hessdet; not tangents, which have a point, nor parametric curves, which have a t
+range); the plot shows **its piece and the region's outline**; **the integral's value is
+shown** under the line, and for a region reaching the box's walls it's **the part inside
+the box, marked "(inside the box)"**.
+
+**The parts:**
+
+- **mathcore `restrict.rs`**: `parse_restrictions(text, defs) → Restriction`: the `{…}`
+  groups at the end of a text; each is a chain of `<`, `<=`, `>`, `>=` (`=` refused: "a
+  restriction compares with <, <=, > or >="); `<` and `<=` mean the same when drawn. Each
+  comparison becomes g(inputs) ≤ 0 (`a <= b` is a − b ≤ 0), and the region is m ≤ 0 with
+  **m = max of the g's** (one function whose zero contour is the outline: U3, implicit =
+  contours). Defined constants are allowed (a slider moves the region); other variables
+  are refused. Bounded like every tree; at most 8 groups.
+- **The plot keeps its restriction** (`Plot` gets a `Restriction`, empty by default), so
+  every kind that draws a function can use it, and editing the row moves the piece.
+- **document**: a drawing line or shorthand row may end with `{…}` groups; they're split
+  off before the rest is read, so `contour every 5 {y >= 0}` and `contour z = x*y every 5
+  {y >= 0}` both work. Saved as written. `Subplot` choices are unchanged (a region is
+  typed).
+- **render, the piece**: a surface's triangles are clipped where m crosses 0 (m is
+  linear across each triangle for this), so the edge is clean, not jagged; a curve's
+  segments are cut at the crossing; contour, hessdet and arrow segments likewise (an arrow
+  is kept if its tail is inside).
+- **render, the outline**: the zero contour of m over the plot's inputs, in the plot's
+  colour: on the box's floor in 3D (like gradient arrows) and flat in the 2D view; for a
+  curve, short ticks at the ends of its piece.
+- **The integral** (pure, render): a curve's ∫ f dx over the piece, by Gauss–Legendre
+  between the crossings (found by sampling m, then bisection); a surface's ∫∫ f dA over
+  the region inside the box, on a fine grid whose cells cut by the outline count the part
+  inside (m linear in a cell), about 5 significant digits. Worked out when the plot's mesh
+  is, and shown grey under the line (the M6b note path); "(inside the box)" when the
+  region touches a wall. Not for contours, arrows or hessdet (their note would be the same
+  ∫∫ of f; only `plot` lines show it). If egui's font lacks ∫, the note says "integral".
+
+**Steps**, each tested and looked at: **M6d-1** mathcore restrictions (parse, m, a property:
+a point is inside iff every comparison holds); **M6d-2** the lines and the plot carry them;
+**M6d-3** pieces and outlines; **M6d-4** the integrals (tests against known values: ∫∫ over
+the unit disk of 1 is π, of x² + y² is π/2; ∫₀² x² dx = 8/3; the type I region above gives
+1/24).
 
 ## Revision R: operations on functions, and plotting their results (major design revision)
 
@@ -1493,17 +1573,256 @@ grows it for the fun of it: pick up an item whenever it's interesting. Nothing e
 it, and none of it is required to be complete ("haphazard" is fine), but each item still
 follows the rules (tests first, properties, bounded loops).
 
-Easy wins first, roughly:
+### Track C decisions (the CAS discussion, 2026-11-22; the user accepted all three)
 
-- [ ] **C1. Canonical forms.** Flatten sums and products (a + (b + c) is one sum of three),
-      order the terms, collect like terms (x + x → 2x, x·x → x²). Simplification gets
-      stronger, and `meaning` starts treating `x + 1` and `1 + x` as the same plot.
-- [ ] **C2. Polynomials.** Expand ((x + 1)² → x² + 2x + 1), and factor the easy cases
-      (common factors, quadratics).
-- [ ] **C3. Symbolic integration of basic forms** (polynomials, powers, exp, sin, cos, by
-      substitution where it's obvious), falling back to the numeric integral that exists.
-- [ ] **C4. Solving.** Linear and quadratic equations symbolically; `solve` (Step 7c) keeps
-      the numeric root finding for the rest.
+1. **Domain policy: simplify freely, but remember what was cancelled.** The canonical form
+   cancels like a textbook (x/x → 1), and the result carries **guards**: the pieces of the
+   input that disappeared and must still be defined (x ≠ 0). Printed results say
+   "for x ≠ 0"; a computed result that gets plotted (a derivative, hessdet's D) keeps its
+   holes because the compiled function is NaN wherever a guard fails. This replaces the
+   current rule-by-rule care ("no x/x → 1"), which three existing rules already break:
+   `0·(1/x) → 0`, `(1/x)^0 → 1` and `(1/x) − (1/x) → 0` each lose the hole at x = 0.
+2. **Exact numbers everywhere** (revised the same day, after comparing with Mathematica,
+   Maple, SymPy and Maxima, which all split numbers into exact and approximate):
+   `Expr::Num` holds a `Number`, either exact (a rational) or approximate (an f64), and
+   exact combined with approximate gives approximate. Rationals only inside the CAS were
+   rejected: integers past 2⁵³ (C2's expanded coefficients) would round on the way out,
+   and numeric results (integrals, roots) would pass for exact. **Typed decimals are
+   exact** (the user's choice: 0.5 means one half, as in Desmos; Mathematica and SymPy
+   read 0.1 as approximate instead), and **`approx(…)` marks something approximate**
+   (chosen over a `~0.1` prefix: it works on any expression, `approx(1/3)`).
+3. **Start with C1 and the random-point oracle.** Readable printing (hessdet's D,
+   `show diff(…)`) comes immediately, and every later item builds on the canonical form.
+
+**The random-point oracle** (the tests' judge for every CAS item). Whether an expression is
+zero can't be decided in general (Richardson's theorem), but evaluating it at random points
+is overwhelming evidence: a nonzero polynomial of degree d vanishes at a random point with
+probability at most d/|S| (Schwartz–Zippel). So every rewrite is tested by comparing values
+at seeded random points, and an answer that should be zero (`diff(F) − f` for an integral)
+is checked the same way. It is a *test* and a *check*, never a definition of equality:
+`x/x` and `1` agree at every random point, yet are different plots.
+
+Items, in order:
+
+- [ ] **C1. Exact numbers and canonical forms** (design below). `Number` (exact or
+      approximate) in `Expr`, `approx(…)`; then flatten sums and products, collect like
+      terms (x + x → 2x, x·x → x²), a fixed term order, guards.
+      `simplify` becomes "into the canonical form and back"; `meaning` starts treating
+      `x + 1` and `1 + x` as the same plot.
+- [ ] **C2. Polynomials.** A sparse polynomial type (monomial → rational). Expand
+      ((x + 1)² → x² + 2x + 1); factor the easy cases: content and primitive part, rational
+      roots (rational root theorem), the quadratic formula on what's left; square-free
+      factorization by gcd(p, p′) (polynomial Euclid); partial fractions (for C3).
+- [ ] **C3. Symbolic integration of basic forms**, as Moses's SIN did: linearity and a table;
+      derivative-divides (automatic u-substitution: for a subexpression u, if f/u′ has no x
+      outside u, integrate in u); integration by parts for polynomial × exp/sin/cos/ln
+      (tabular); partial fractions for rational functions. Every answer is checked by
+      differentiating it (the oracle); otherwise the numeric integral that exists is used.
+- [ ] **C4. Solving.** Degree ≤ 2 polynomials by formula; one occurrence of the unknown by
+      undoing the outermost operation step by step; linear systems by Gaussian elimination
+      (with Step 9's matrices). `solve` (Step 7c) keeps numeric root finding for the rest.
+- [ ] **C5. Trig identities by polynomial reduction.** Replace sin u, cos u by s, c and
+      reduce modulo s² + c² − 1 (a first taste of Gröbner bases), or go through Euler's
+      formula and back.
+- [ ] **Later, if ever: e-graphs** (the `egg` paper). Greedy rewriting can get stuck: the
+      best answer sometimes needs a step that first makes the expression bigger
+      (x(y+1) − xy needs distributing before it collapses to x). An e-graph keeps every
+      form shown equal at once (an e-class is a set of equal expressions; children point
+      at classes, so forms are shared, not copied), applies every rule everywhere until
+      nothing new appears, then picks the smallest. Rule order stops mattering. The
+      canonical form gets most of the benefit far more cheaply, so this waits.
+
+#### C1 design (written 2026-11-22, for the user's review)
+
+**The idea in one line:** numbers in `Expr` become exact unless marked approximate; then
+`Expr` stays what you type and what gets printed, and a new pure module `canon.rs` turns an
+`Expr` into a `Canon`, a form where most simplification happens just by building it, and
+back. `simplify(e)` becomes `to_expr(canon(e))`, plus guards.
+
+**Numbers:**
+
+- **`Rational`** (new, `rational.rs`): an `i128` numerator and a positive denominator,
+  always in lowest terms, so equal numbers are equal values (`derive(PartialEq, Eq, Ord)`
+  works). Arithmetic returns `Option`: `None` on overflow. Only `rational.rs` knows what's
+  inside, so bignums later (our own, or a dependency, asked first) change that one file.
+- **`Number`** (new): `enum Number { Exact(Rational), Approx(f64) }`, and
+  `Expr::Num(Number)`. Exact combined with approximate gives approximate. An exact
+  operation that overflows `i128` gives approximate, so a result is never silently wrong,
+  only marked approximate. A power that would overflow (2^1000) stays unfolded instead:
+  as written, it's still exact. Division by zero stays unfolded (undefined), as now.
+- **Where numbers come from:**
+  - typed literals are read **straight from their digits** into an exact rational (`0.1`
+    is 1/10; `0.1234567890123456789` keeps all its digits). A literal too large or too
+    small for `i128` (`1e300`) is approximate, so it still works as it does today;
+  - **`approx(e)`** makes every number in `e` approximate and folds what's constant:
+    `approx(1/3)` is the approximate 0.333…, `approx(x/3)` is x · approx(0.333…). It
+    reads like any function, but isn't a `Func`: it's applied while parsing, like a
+    user function, so the tree holds only `Number`s;
+  - slider values and dragged coordinates are exact: the decimal they're displayed as
+    (an f64 turns into the rational of its shortest decimal, which Rust's printing gives);
+  - numeric results (a numeric integral, a root from `solve`, later) are approximate.
+- **Printing:** an exact rational whose denominator has only 2s and 5s prints as a decimal
+  (0.5, 2.5); any other as p/q (1/3). An approximate number prints as
+  `approx(<shortest decimal>)`, which reads back as the same f64. (Editor lines keep the
+  user's text; this printing is for results: `show`, derivatives, hessdet's D.)
+- **Plotting** is unchanged in speed: `compile` turns each number into an f64 once.
+- **Equality:** exact 1/10 and approx(0.1) are different numbers, so `y = 0.1x` and
+  `y = approx(0.1)*x` are different plots. An approximate coefficient that comes out near
+  zero stays (only an exact 0 vanishes), as in Mathematica.
+
+**The canonical form:**
+
+- **`Canon`** (plain owned data, `BTreeMap`s, an `Ord` on everything):
+  - a **sum** is a `Number` constant plus a map term → nonzero `Number` coefficient
+    (3x + 2y − x + 5 is {5; x ↦ 2, y ↦ 2});
+  - a **product** is a map base → nonzero integer exponent (x·y·x⁻¹ is {y ↦ 1}), with its
+    coefficient kept by the sum it sits in;
+  - **no subtraction or division inside**: a − b is a + (−1)·b, a/b is a·b⁻¹;
+  - **opaque atoms**: a variable, a function call with its argument canonicalized
+    (`sin(x + x)` is `sin(2x)`), `diff`, `integrate`, and a power whose exponent isn't an
+    exact integer (`x^(1/3)`, `x^y`).
+  Like terms meet because equal terms are equal map keys: x − x is gone, x·x is x².
+- **Only integer exponents combine** (x²·x⁻¹ → x; (x²)³ → x⁶). Non-integer powers stay
+  opaque in C1, since combining them changes where things are defined for negative
+  bases (x^(1/3)·x^(2/3) is NaN for x < 0 but x isn't), and (x²)^(1/2) is |x|, not x.
+- **Guards**, the domain policy: `Simplified { expr: Expr, guards: Vec<Guard> }`, where
+  `Guard::NonZero(e)` comes from a denominator that cancelled away and `Guard::Defined(e)`
+  from any other piece that disappeared (ln(x) − ln(x) → 0 keeps "ln(x) defined").
+  The rule is one comparison: the denominators and opaque calls of the input, minus those
+  of the output. Guards print as "for x ≠ 0"; for a computed result that is drawn,
+  `compile` gets the guards and returns NaN wherever one fails.
+- **Printing order:** variables alphabetically, higher degree first, the constant last
+  (x² + 2x + 1, not 1 + 2x + x²); a negative coefficient prints as subtraction; x·y⁻¹
+  prints as x/y.
+- **`meaning` compares (canonical form, guards)**: `x + 1` and `1 + x` become the same plot,
+  `x/x` and `1` stay different. `meaning.rs`'s doc comment changes to say so.
+
+**Bounded:** canonicalizing recurses on the tree (already ≤ `MAX_DEPTH`) and only merges
+maps; it never expands (C2's job), so its result is never bigger than its input plus the
+guards. Stress cases: the deepest sums and products, 5 000-term sums, coefficients that
+overflow i128.
+
+**Tests first** (mathcore):
+- `Rational`: field laws and lowest terms as properties; overflow gives `None`.
+- `Number`: exact stays exact, anything touching approximate is approximate; overflow
+  turns approximate; parsing and printing round-trip (exact and approximate, as a
+  property); `0.1 + 0.2` folds to exactly 0.3; `1e300` still reads and plots.
+- canon: idempotence (canon of the printed result is the same canon); order independence
+  (permuting a sum or product's terms gives the same canon); x − x, x·x, x/x (with a guard),
+  0.1x + 0.2x − 0.3x → 0 exactly.
+- The oracle, in both directions: `simplify_keeps_the_value` stays, and a new property says
+  holes stay holes (where the input is NaN, the guarded result is too).
+- **Parity:** printed derivatives and `show` results change text (better order, collected
+  terms). Each changed case goes in `KNOWN_DIFFERENCES`, is checked by the oracle, and gets
+  a line in "Deliberate differences": one entry for the whole change, not one per case.
+
+**Plan:**
+- [x] C1a `Rational`, with its properties (done 2026-11-22). `rational.rs`, exported as
+      `mathcore::Rational`; nothing uses it yet. As designed, plus what building it
+      settled: arithmetic is `checked_add`/`checked_sub`/`checked_mul`/`checked_div`
+      (Rust's name for "None on overflow"; clippy refuses `add` returning `Option`), and
+      `None` can also mean a *step* overflowed though the answer would fit (the steps
+      cancel common factors first, so this is rare). Ordering is by value without
+      cross-multiplying (compares continued fractions: Euclid's steps, bounded).
+      `from_decimal` reads the tokenizer's literal forms digit for digit; `from_f64` reads
+      the f64's shortest decimal; `to_f64` is the nearest float (exact division when both
+      parts are below 2^53, otherwise a 40-digit decimal through Rust's correctly rounded
+      parse); `to_decimal` gives terminating decimals only (denominators of 2s and 5s).
+      Tests: `tests/rational.rs` (15 examples), 10 properties in `properties.rs` (field
+      laws, order by value, nearest float checked exactly against the neighbouring floats'
+      exact values, round trips; 20 000 cases each), a stress case (100 000-digit literals,
+      the worst-case Euclid comparison). Shown to fail on two planted bugs (a wrong step in
+      the comparison; `to_f64` without its final digit).
+- [x] C1b `Number` in `Expr` (done 2026-11-22). `number.rs` (`Number`, `fold`, printing);
+      `Expr::Num(Number)`, `Expr::int(n)`; the tokenizer reads literals with
+      `Number::literal`; `compile` takes `to_f64()`; today's `simplify` folds with
+      `Number::fold` (identities like x + 0 only for an *exact* 0 or 1). What building it
+      settled, beyond the design above:
+      - **pi and e are symbols** (the user's choice, 2026-11-22, over approximate
+        numbers): a new variant `Expr::Const(Constant)`, printed by name, exact,
+        compiled to its f64. `diff(sin(pi*x))` prints `pi*cos(pi*x)`; constants count
+        as numbers for "constants first" (`pi*cos(…)`). `show` of an expression with no
+        variables still prints its value (`show 2*pi` → 6.283185307), unless it is a
+        single number (`show 1/3` → `1/3`).
+      - **An exact integer over an exact integer reads as one number** (`1/3`, `6/3` is 2,
+        `-1/3`), as in Mathematica and SymPy, and as `-3` already reads as the number −3:
+        that's what lets the fraction 1/3 print as `1/3` and read back as itself. Only an
+        integer over an integer, grouped by precedence: `2^1/3`, `x/3`, `0.5/2`, `1/0`
+        stay divisions. A consequence: `y = 0.5x` and `y = 1/2 x` are now the same plot.
+      - **Printing:** an exact negative number or fraction gets parentheses where unary
+        minus would (`x^(-1/3)`, `x/(1/3)`); terminating decimals use scientific notation
+        from 10^16 up and below 10^-5 (`1e20`, `1.5e-20`), like f64's printing; an
+        approximate number prints as `approx(…)` and never needs parentheses.
+      - **`approx(e)`** is worked out while parsing (in `CALCULUS`, so it's a reserved
+        name): every number and constant approximate, each node whose parts are all
+        numbers worked out (bottom up, once per node). `approx(x/3)` is `x/approx(3)`
+        (the design said x·approx(0.333…); dividing is as accurate and keeps the tree).
+      - **A defined constant** is exact when `simplify` gives it a single number
+        (`a = 1/3`, `a = 0.1 + 0.2`), otherwise approximate (`a = sqrt(2)`, `a = 2*pi`).
+        `Definitions::value` returns a `Number`.
+      - **A tangent's numbers** (evaluated f64s and the point) go in as the decimals they
+        print as (`Number::from_f64`), not as approximate, so tangent text reads exactly as
+        before (`z = 2 + 2*(x - 1) + (y - 2)`). Strictly they're numeric results: marking
+        them approximate is a later choice if C1's canonical forms make it matter.
+      - `meaning`'s worked-out range ends are approximate (so `2pi` and
+        `6.283185307179586` still match). A literal like `1e-400` is approximate 0.
+      - `Rational` made `Expr` larger (two i128s, 16-byte aligned), which pushed
+        `document`'s `Item::Plot` past clippy's enum-size limit: it's `Box<Plot>` now.
+      Tests: `tests/number.rs` (9 examples); properties: the generator makes exact
+      integers, decimals and fractions, approximate numbers and constants (and, like
+      Neg(Num), never an integer over an integer); new: folding agrees with f64 and
+      approximate in means approximate out, literals read as their value (exact exactly
+      when they fit), `approx` keeps the value and leaves nothing exact, `simplify` keeps
+      exact numbers exact; 20 000 cases each. A planted printing bug (fractions not
+      wrapped under `*`) is caught by `printing_numbers` and, at 20 000 cases, by
+      `printing_round_trips`. Document parity: one entry (`show 1/3`); mathcore's
+      132 parity cases are unchanged. Screenshots unchanged.
+- [x] C1c `Canon` (done 2026-11-23). `canon.rs`: `Canon::of(&Expr) -> Option<Canon>` and
+      `to_expr() -> Option<Expr>`, exported as `mathcore::Canon`; nothing else uses it
+      yet (C1d does). As designed, plus what building it settled:
+      - **Shape:** a `Canon` is a sum (constant + `BTreeMap<Product, Number>`); a
+        `Product` is `BTreeMap<Atom, i64>`. Atoms: a number whose power doesn't work out
+        (`2^1000`, `0^-1`: holes stay written), `pi`/`e`, variables, calls, non-integer
+        powers, `diff`/`integrate`, and a **group** (a sum used as a factor). `Number`
+        got a total order (exact by value, then approximate; −0 = 0) to be a key.
+      - **Order is the print order:** `Product`'s `Ord` compares the first atom where two
+        products differ, higher power first, so the map is already `x^2 + 2*x + 1`;
+        the constant prints last (`1/x + 1`, `-x + 1`), as in textbooks rather than
+        Mathematica's 1 + 2x + x². Factors: numbers, constants, variables, the rest.
+      - **Groups and distributing:** nothing is multiplied out, but a number times a
+        lone sum is (`2(x + 1)` is `2x + 2`, so `x + 1 − (x + 1)` cancels), and a group's
+        leading coefficient is taken out (`y(2x + 2)` is `2y(x + 1)`, so `(1 − x)²` and
+        `(x − 1)²` meet). Both only when exactly undoable: an exact number times exact
+        coefficients with no overflow, or a sign. Otherwise the number stays outside
+        (`approx(0.5)*(x + 1)`, `3*(x + approx(0.1))`, `1e20*(x + 1e20)`), and a group
+        with an approximate lead is only sign-normalized. Found by the read-back
+        property: floats don't undo (3·0.1/3 ≠ 0.1), and the form must be a fixed point.
+      - **Printing details** found the same way: a negative power of 0 is always `0^-1`
+        (`1/0^2` reads back as `1/0`); with a number atom in a term, each denominator
+        divides on its own (`-1/0/pi`, `0.5/0`), since `1/(0*pi)` reads back as `1/0`.
+      - **`None`** from `of` only when an approximate number leaves f64's range or a power
+        leaves i64's; from `to_expr` when the result would be deeper than `MAX_DEPTH`
+        (5 000 terms). Depth is counted while building, never measured afterwards.
+      - **Stack:** the first version took 7 KB per level in a debug build (`of`) and
+        12.7 KB (printing), so the deepest trees overflowed 1 MB. Now the recursion is
+        in small frames and the work in non-recursive helpers (`combine`, `sum_of`,
+        `Atom::assemble`): 0.66 KB and 1.7 KB per level.
+      - **Fixed in C1b's code, found by the new properties:** a decimal over a power of 10
+        past i128 (1/2^40 is 5^40/10^40) now reads, by cancelling 2s and 5s first; and an
+        exact number prints as a decimal only when that reads back exactly (1/2^126 has 89
+        digits: it prints as a fraction).
+      Tests: `tests/canon.rs` (12 examples); properties (`algebraic_expr`: + − × ÷,
+      integer and 1/n powers, atan, exp, exact and approximate numbers): the oracle
+      `canon_keeps_the_value` (at points where every part of the input is finite: atan(1/0)
+      is a finite ±π/2 at a hole; sin and ln left out, since sin(10^15) and ln(rounding
+      error) are noise in f64), `canon_reads_back_as_itself` (every kind of node),
+      `canon_ignores_order`, `canon_ignores_grouping` (exact only: float addition isn't
+      associative), `canon_cancels_exactly`; 200 000 cases each. Four planted bugs were
+      each caught. Stress: the deepest shapes (and e − e for each, comparing the deepest
+      atoms), 5 000-term sums and products, overflowing coefficients and powers.
+- [ ] C1d `simplify` through `Canon`, with guards; `diff`/`hessdet` results carry their
+      guards to `compile`; parity entries.
+- [ ] C1e `meaning` by canonical form.
 
 The hard parts real CASes spend years on (one "simplest form", general integration, general
 solving) are out of scope. Reading, when wanted: *Structure and Interpretation of Computer
@@ -1774,6 +2093,13 @@ cover.
 
   The app's main thread also gets an 8 MB stack on Windows (default 1 MB), like Linux
   and macOS, through `crates/app/build.rs`.
+- **Numbers are exact, and pi and e are symbols** (Track C, C1b, 2026-11-22): typed
+  decimals are exact fractions, an integer over an integer is one number, and arithmetic
+  on exact numbers stays exact, so `show 1/3` prints `1/3` (Python: 0.3333333333333333)
+  and `0.1 + 0.2 - 0.3` is exactly 0. `pi` and `e` print as their names (`pi*cos(pi*x)`,
+  not `3.141592653589793*cos(…)`) and become numbers only when compiled. `approx(…)`
+  marks a number approximate. A literal too small to be a fraction (`1e-400`) is
+  approximate rather than an error. (Document parity: one `KNOWN_DIFFERENCES` entry.)
 - **Every view keeps its own camera** (Python roadmap Step 3b): coming back to 3D, or to
   a plane, restores the view you left there (angle, zoom, center, projection), and a
   plane you haven't visited starts from its default. The Python version converted one

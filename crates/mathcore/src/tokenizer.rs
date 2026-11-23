@@ -4,12 +4,12 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::error::{MathError, Result};
-use crate::expr::{Func, Func2, format_number};
+use crate::expr::{Constant, Func, Func2};
+use crate::number::Number;
 
-pub const CONSTANTS: [(&str, f64); 2] = [("pi", std::f64::consts::PI), ("e", std::f64::consts::E)];
-
-/// Names that aren't in `Func` or `Func2` but are still written like functions.
-const CALCULUS: [&str; 4] = ["diff", "integrate", "tangent", "hessdet"];
+/// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
+/// worked out while parsing.
+const CALCULUS: [&str; 5] = ["diff", "integrate", "tangent", "hessdet", "approx"];
 
 /// Every name the tokenizer reads as a function. Every other letter is a variable.
 pub fn function_names() -> impl Iterator<Item = &'static str> {
@@ -18,7 +18,9 @@ pub fn function_names() -> impl Iterator<Item = &'static str> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
-    Number(f64),
+    Number(Number),
+    /// `pi` or `e`.
+    Constant(Constant),
     /// A variable: one letter, or a defined name (a constant, or a function's parameter).
     Variable(String),
     /// A built-in function.
@@ -42,7 +44,8 @@ pub enum Tok {
 impl fmt::Display for Tok {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Tok::Number(value) => f.write_str(&format_number(*value)),
+            Tok::Number(value) => write!(f, "{value}"),
+            Tok::Constant(c) => f.write_str(c.name()),
             Tok::Variable(name) => write!(f, "{name}"),
             Tok::Function(name) => f.write_str(name),
             Tok::UserFunction(name) => f.write_str(name),
@@ -151,12 +154,14 @@ fn read_number(chars: &[char], start: usize, tokens: &mut Vec<Token>) -> Result<
         }
     }
     let text: String = chars[start..i].iter().collect();
-    let value =
-        text.parse::<f64>().map_err(|_| MathError::at(format!("Can't read the number '{text}'"), start))?;
-    if value.is_infinite() {
+    let Some(value) = Number::literal(&text) else {
         // 1e400 would become infinity, which prints as "inf" and reads back as i*n*f
-        return Err(MathError::at(format!("The number '{text}' is too large"), start));
-    }
+        let message = match text.parse::<f64>() {
+            Ok(_) => format!("The number '{text}' is too large"),
+            Err(_) => format!("Can't read the number '{text}'"),
+        };
+        return Err(MathError::at(message, start));
+    };
     tokens.push(Token { tok: Tok::Number(value), pos: start });
     Ok(i)
 }
@@ -195,7 +200,7 @@ fn longest_known_name(word: &[char], (variables, functions): NameSets) -> Option
     };
     let builtins = function_names().filter_map(|name| Some((starts(name)?, Tok::Function(name))));
     let builtin_constants =
-        CONSTANTS.into_iter().filter_map(|(name, value)| Some((starts(name)?, Tok::Number(value))));
+        Constant::ALL.into_iter().filter_map(|c| Some((starts(c.name())?, Tok::Constant(c))));
     let defined = variables.iter().filter_map(|name| Some((starts(name)?, Tok::Variable(name.clone()))));
     let user_functions =
         functions.iter().filter_map(|name| Some((starts(name)?, Tok::UserFunction(name.clone()))));
@@ -207,9 +212,18 @@ fn longest_known_name(word: &[char], (variables, functions): NameSets) -> Option
 ///
 /// Pipes are tracked by parity: an odd-numbered pipe opens `|…|`, an even one closes it.
 fn insert_implicit_multiply(tokens: Vec<Token>) -> Vec<Token> {
-    let can_end = |t: &Tok| matches!(t, Tok::Number(_) | Tok::Variable(_) | Tok::RParen | Tok::Bang);
+    let can_end =
+        |t: &Tok| matches!(t, Tok::Number(_) | Tok::Constant(_) | Tok::Variable(_) | Tok::RParen | Tok::Bang);
     let can_begin = |t: &Tok| {
-        matches!(t, Tok::Number(_) | Tok::Variable(_) | Tok::Function(_) | Tok::UserFunction(_) | Tok::LParen)
+        matches!(
+            t,
+            Tok::Number(_)
+                | Tok::Constant(_)
+                | Tok::Variable(_)
+                | Tok::Function(_)
+                | Tok::UserFunction(_)
+                | Tok::LParen
+        )
     };
 
     let mut result: Vec<Token> = Vec::with_capacity(tokens.len());

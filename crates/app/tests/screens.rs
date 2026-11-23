@@ -555,6 +555,31 @@ fn the_3d_box_has_ticks_on_the_walls_facing_the_camera() {
     }
 }
 
+/// Plots restricted to regions (Desmos-style `{…}`): a surface over a half disk with the
+/// region's outline on the floor, and in 2D a piece of a curve and contours over y >= 0.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn plots_restricted_to_regions() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["plot z = (x^2 - y^2)/5 {x^2 + y^2 <= 36}{y >= 0}"]);
+        let solid = shot(&mut harness, "3d_region", scale);
+        assert!(solid.count(BLUE) > solid.visible(400.0), "the outline on the floor: {}", solid.count(BLUE));
+        run(
+            &mut harness,
+            &[
+                "remove z = (x^2 - y^2)/5",
+                "y = x^2/4 {0 <= x <= 4}",
+                "contour z = x^2 + y^2 every 4 {y >= 0}",
+                "view xy",
+            ],
+        );
+        let flat = shot(&mut harness, "2d_region", scale);
+        assert!(flat.count(BLUE) > flat.visible(100.0));
+    }
+}
+
 /// A surface coloured by height: blue low, yellow high, beside a one-colour one.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]

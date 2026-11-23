@@ -3,8 +3,8 @@
 mod common;
 
 use mathcore::{
-    BinOp, Definition, Definitions, Expr, Func, Func2, Problem, compile, diff, free_vars, graph_of, parse,
-    parse_definition, parse_with, simplify,
+    BinOp, Canon, Constant, Definition, Definitions, Expr, Func, Func2, Number, Problem, Rational, compile,
+    diff, free_vars, graph_of, parse, parse_definition, parse_with, simplify,
 };
 use proptest::prelude::*;
 
@@ -13,17 +13,31 @@ fn var_name() -> impl Strategy<Value = String> {
     prop::sample::select(vec!["a", "b", "s", "t", "x", "y", "z"]).prop_map(String::from)
 }
 
-fn number() -> impl Strategy<Value = f64> {
+/// Exact whole numbers, decimals and fractions, and approximate numbers.
+fn number() -> impl Strategy<Value = Number> {
     prop_oneof![
-        (-20i32..20).prop_map(f64::from),
-        (-1e6f64..1e6),
-        prop::sample::select(vec![0.5, 0.1, 1e-20, 1e20, 123456.789]),
+        (-20i64..20).prop_map(Number::int),
+        (-1e6f64..1e6).prop_map(Number::from_f64),
+        prop::sample::select(vec![0.5, 0.1, 1e-20, 1e20, 123456.789]).prop_map(Number::from_f64),
+        (-50i128..50, 1i128..50).prop_map(|(n, d)| Number::Exact(Rational::new(n, d).unwrap())),
+        (-1e6f64..1e6).prop_map(Number::Approx),
+        prop::sample::select(vec![0.1, 1e300, 1.0 / 3.0, -2.0]).prop_map(Number::Approx),
     ]
+}
+
+/// An exact integer over an exact integer (not 0) reads back as one number, `1/3`.
+fn is_integer_fraction(op: BinOp, a: &Expr, b: &Expr) -> bool {
+    let integer = |e: &Expr| matches!(e, Expr::Num(n) if n.exact_integer().is_some());
+    op == BinOp::Div && integer(a) && integer(b) && !matches!(b, Expr::Num(n) if n.is_int(0))
 }
 
 /// Random expression trees: every kind of node, nested a few levels deep.
 fn expr() -> impl Strategy<Value = Expr> {
-    let leaf = prop_oneof![number().prop_map(Expr::Num), var_name().prop_map(Expr::Var)];
+    let leaf = prop_oneof![
+        number().prop_map(Expr::Num),
+        prop::sample::select(Constant::ALL.to_vec()).prop_map(Expr::Const),
+        var_name().prop_map(Expr::Var)
+    ];
     leaf.prop_recursive(5, 48, 4, |inner| {
         prop_oneof![
             // "-3" reads back as the number -3, never as Neg(3), so never build that
@@ -33,6 +47,7 @@ fn expr() -> impl Strategy<Value = Expr> {
                 inner.clone(),
                 inner.clone()
             )
+                .prop_filter("an integer over an integer", |(op, a, b)| !is_integer_fraction(*op, a, b))
                 .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
             (prop::sample::select(Func::ALL.to_vec()), inner.clone()).prop_map(|(f, a)| Expr::call(f, a)),
             (prop::sample::select(Func2::ALL.to_vec()), inner.clone(), inner.clone())
@@ -51,7 +66,7 @@ fn expr() -> impl Strategy<Value = Expr> {
 /// Polynomial-ish expressions in x and y that are smooth everywhere.
 fn smooth_expr() -> impl Strategy<Value = Expr> {
     let leaf = prop_oneof![
-        (-5i32..5).prop_map(|n| Expr::Num(n.into())),
+        (-5i64..5).prop_map(Expr::int),
         prop::sample::select(vec!["x", "y"]).prop_map(Expr::var),
     ];
     leaf.prop_recursive(4, 24, 2, |inner| {
@@ -59,7 +74,7 @@ fn smooth_expr() -> impl Strategy<Value = Expr> {
             inner.clone().prop_map(Expr::negate),
             (prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul]), inner.clone(), inner.clone())
                 .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
-            (inner.clone(), 0u8..4).prop_map(|(a, n)| Expr::bin(BinOp::Pow, a, Expr::Num(n.into()))),
+            (inner.clone(), 0i64..4).prop_map(|(a, n)| Expr::bin(BinOp::Pow, a, Expr::int(n))),
             (prop::sample::select(vec![Func::Sin, Func::Cos, Func::Exp, Func::Atan]), inner)
                 .prop_map(|(f, a)| Expr::call(f, a)),
         ]
@@ -212,5 +227,385 @@ proptest! {
         let b = compile(&fyx, &["x", "y"]).unwrap().eval(&[x, y]);
         prop_assume!(a.is_finite() && a.abs() < 1e6);
         prop_assert!((a - b).abs() <= 1e-8 * (1.0 + a.abs()), "{}: {} vs {}", e, a, b);
+    }
+}
+
+// ---- exact fractions (Track C, C1a) ----
+
+/// Small parts, medium parts (where two can be cross-multiplied in i128) and parts anywhere
+/// in i128's range (where overflow happens).
+fn rational() -> impl Strategy<Value = Rational> {
+    let small = (-1000i128..1000, 1i128..1000);
+    let medium = (-(1i128 << 60)..(1i128 << 60), 1i128..(1i128 << 60));
+    let large = ((i128::MIN + 1)..=i128::MAX, 1i128..=i128::MAX);
+    prop_oneof![small, medium, large].prop_map(|(n, d)| Rational::new(n, d).unwrap())
+}
+
+/// Parts small enough that cross-multiplying two of them fits in i128.
+fn small_rational() -> impl Strategy<Value = Rational> {
+    (-(1i128 << 60)..(1i128 << 60), 1i128..(1i128 << 60)).prop_map(|(n, d)| Rational::new(n, d).unwrap())
+}
+
+fn gcd(a: i128, b: i128) -> u128 {
+    let (mut a, mut b) = (a.unsigned_abs(), b.unsigned_abs());
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+/// The exact value of a float, m·2^e, when it fits.
+fn exact(x: f64) -> Option<Rational> {
+    let bits = x.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = (bits & ((1 << 52) - 1)) as i128;
+    let (m, e) = if biased == 0 { (fraction, -1074) } else { (fraction | (1 << 52), biased - 1075) };
+    let m = if x.is_sign_negative() { -m } else { m };
+    match e {
+        e if (0..=70).contains(&e) => Rational::integer(m << e),
+        e if (-126..0).contains(&e) => Rational::new(m, 1i128 << -e),
+        _ => None,
+    }
+}
+
+fn abs(q: Rational) -> Rational {
+    if q.signum() < 0 { -q } else { q }
+}
+
+proptest! {
+    /// Every fraction is in lowest terms, with a positive denominator, never i128::MIN, and
+    /// the value it was made from.
+    #[test]
+    fn rationals_are_in_lowest_terms(n in i128::MIN..=i128::MAX, d in i128::MIN..=i128::MAX) {
+        match Rational::new(n, d) {
+            Some(q) => {
+                prop_assert!(q.denom() > 0);
+                prop_assert_eq!(gcd(q.numer(), q.denom()), 1);
+                prop_assert!(q.numer() != i128::MIN);
+                prop_assert_eq!(n.signum() * d.signum(), q.numer().signum());
+                if let (Some(l), Some(r)) = (n.checked_mul(q.denom()), q.numer().checked_mul(d)) {
+                    prop_assert_eq!(l, r);
+                }
+            }
+            // reducing only shrinks the parts, so only a 2^127 can fail to fit
+            None => prop_assert!(d == 0 || n == i128::MIN || d == i128::MIN, "{}/{} should be a fraction", n, d),
+        }
+    }
+
+    /// Arithmetic never panics: it answers, or gives None on overflow.
+    #[test]
+    fn rational_arithmetic_never_panics(a in rational(), b in rational(), k in -300i32..300) {
+        let _ = (a.checked_add(b), a.checked_sub(b), a.checked_mul(b), a.checked_div(b), a.recip(), a.pow(k), -a, a.cmp(&b));
+        let _ = (a.to_f64(), a.to_decimal(), a.to_string(), a.to_integer());
+    }
+
+    /// The field laws, wherever the results fit.
+    #[test]
+    fn rationals_follow_the_field_laws(a in rational(), b in rational(), c in rational()) {
+        if let (Some(ab), Some(ba)) = (a.checked_add(b), b.checked_add(a)) { prop_assert_eq!(ab, ba); }
+        if let (Some(ab), Some(ba)) = (a.checked_mul(b), b.checked_mul(a)) { prop_assert_eq!(ab, ba); }
+        if let (Some(l), Some(r)) = (a.checked_add(b).and_then(|ab| ab.checked_add(c)), b.checked_add(c).and_then(|bc| a.checked_add(bc))) {
+            prop_assert_eq!(l, r);
+        }
+        if let (Some(l), Some(r)) = (a.checked_mul(b).and_then(|ab| ab.checked_mul(c)), b.checked_mul(c).and_then(|bc| a.checked_mul(bc))) {
+            prop_assert_eq!(l, r);
+        }
+        if let (Some(l), Some(r)) =
+            (b.checked_add(c).and_then(|bc| a.checked_mul(bc)), a.checked_mul(b).zip(a.checked_mul(c)).and_then(|(ab, ac)| ab.checked_add(ac)))
+        {
+            prop_assert_eq!(l, r);
+        }
+        prop_assert_eq!(a.checked_add(-a), Some(Rational::ZERO));
+        prop_assert_eq!(a.checked_sub(a), Some(Rational::ZERO));
+        prop_assert_eq!(a.checked_add(Rational::ZERO), Some(a));
+        prop_assert_eq!(a.checked_mul(Rational::ONE), Some(a));
+        if !a.is_zero() {
+            prop_assert_eq!(a.checked_mul(a.recip().unwrap()), Some(Rational::ONE));
+            prop_assert_eq!(a.checked_div(a), Some(Rational::ONE));
+        }
+        if let Some(diff) = a.checked_sub(b) { prop_assert_eq!(diff.checked_add(b), Some(a)); }
+        if let Some(quot) = a.checked_div(b) { prop_assert_eq!(quot.checked_mul(b), Some(a)); }
+    }
+
+    /// With medium parts nothing overflows, and the answers match cross-multiplication.
+    #[test]
+    fn small_rational_arithmetic_matches_cross_multiplying(a in small_rational(), b in small_rational()) {
+        let (p, q, r, s) = (a.numer(), a.denom(), b.numer(), b.denom());
+        prop_assert_eq!(a.checked_mul(b), Rational::new(p * r, q * s));
+        prop_assert_eq!(a.checked_add(b), Rational::new(p * s + r * q, q * s));
+        prop_assert_eq!(a.cmp(&b), (p * s).cmp(&(r * q)));
+    }
+
+    /// Ordering is by value: a < b exactly when b − a is positive.
+    #[test]
+    fn rational_order_is_by_value(a in rational(), b in rational()) {
+        if let Some(diff) = b.checked_sub(a) {
+            prop_assert_eq!(a.cmp(&b), Rational::ZERO.cmp(&diff));
+        }
+        prop_assert_eq!(a.cmp(&b), b.cmp(&a).reverse());
+        prop_assert_eq!(a == b, a.cmp(&b) == std::cmp::Ordering::Equal);
+        // and agrees with the floats when they're far enough apart to tell
+        let (x, y) = (a.to_f64(), b.to_f64());
+        if (x - y).abs() > 1e-9 * (x.abs() + y.abs()) {
+            prop_assert_eq!(a.cmp(&b), x.partial_cmp(&y).unwrap());
+        }
+    }
+
+    /// Integer powers agree with repeated multiplication.
+    #[test]
+    fn rational_powers_are_repeated_products(a in small_rational(), k in -6i32..6) {
+        let mut product = Some(Rational::ONE);
+        for _ in 0..k.unsigned_abs() {
+            product = product.and_then(|p| p.checked_mul(a));
+        }
+        let expected = if k < 0 { product.and_then(Rational::recip) } else { product };
+        prop_assert_eq!(a.pow(k), expected);
+    }
+
+    /// An f64 turns into the decimal it prints as, which turns back into the same f64.
+    #[test]
+    fn floats_round_trip_through_rationals(x in prop_oneof![-1e30f64..1e30, -1.0f64..1.0, -1e-15f64..1e-15]) {
+        let q = Rational::from_f64(x);
+        prop_assert!(q.is_some(), "{} should fit", x);
+        prop_assert_eq!(q.unwrap().to_f64(), x);
+    }
+
+    /// to_f64 is the nearest float: the fraction is no closer to either neighbouring float
+    /// (compared exactly, using the floats' exact values).
+    #[test]
+    fn to_f64_is_the_nearest_float(a in rational()) {
+        let x = a.to_f64();
+        if let (Some(lo), Some(mid), Some(hi)) = (exact(x.next_down()), exact(x), exact(x.next_up())) {
+            let gaps = (a.checked_sub(lo).map(abs), a.checked_sub(mid).map(abs), a.checked_sub(hi).map(abs));
+            if let (Some(l), Some(m), Some(h)) = gaps {
+                prop_assert!(m <= l && m <= h, "{} → {} isn't the nearest float", a, x);
+            }
+        }
+    }
+
+    /// Decimal text reads back as the same fraction.
+    #[test]
+    fn decimals_round_trip(a in rational()) {
+        if let Some(text) = a.to_decimal() {
+            let unsigned = text.strip_prefix('-').unwrap_or(&text);
+            let read = Rational::from_decimal(unsigned).map(|q| if text.starts_with('-') { -q } else { q });
+            prop_assert_eq!(read, Some(a), "{}", text);
+        }
+    }
+
+    /// Text from_decimal reads is the value f64 parsing rounds: to_f64 of it is that f64.
+    #[test]
+    fn decimal_reading_agrees_with_f64(text in "[0-9]{1,20}(\\.[0-9]{0,20})?([eE][+-]?[0-9]{1,2})?") {
+        let float: f64 = text.parse().unwrap();
+        if let Some(q) = Rational::from_decimal(&text) {
+            prop_assert_eq!(q.to_f64(), float, "{}", text);
+        }
+    }
+}
+
+// ---- exact and approximate numbers in expressions (Track C, C1b) ----
+
+/// Every number in the tree approximate, and no constants left.
+fn all_approximate(e: &Expr) -> bool {
+    match e {
+        Expr::Num(n) => !n.is_exact(),
+        Expr::Const(_) => false,
+        Expr::Var(_) => true,
+        Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => all_approximate(f),
+        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => all_approximate(a) && all_approximate(b),
+        Expr::Integrate { f, lo, hi, .. } => all_approximate(f) && all_approximate(lo) && all_approximate(hi),
+    }
+}
+
+proptest! {
+    /// Folding two numbers agrees with f64 arithmetic on their values, and is exact
+    /// exactly when both are (or approximate after an exact overflow).
+    #[test]
+    fn number_folding_agrees_with_f64(
+        a in number(),
+        b in number(),
+        op in prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div, BinOp::Pow]),
+    ) {
+        if let Some(folded) = Number::fold(op, a, b) {
+            let (x, y) = (a.to_f64(), b.to_f64());
+            let float = match op {
+                BinOp::Add => x + y,
+                BinOp::Sub => x - y,
+                BinOp::Mul => x * y,
+                BinOp::Div => x / y,
+                BinOp::Pow => x.powf(y),
+            };
+            let value = folded.to_f64();
+            prop_assert!(value.is_finite());
+            // exact arithmetic is closer to the truth than f64's, so they agree up to f64's
+            // rounding, relative to the sizes involved (cancellation loses digits in f64)
+            let scale = x.abs().max(y.abs()).max(float.abs()).max(1e-300);
+            let tolerance = if op == BinOp::Pow { 1e-9 * float.abs().max(1.0) } else { 1e-12 * scale };
+            prop_assert!((value - float).abs() <= tolerance, "{:?} {:?} {:?} = {:?}, f64 says {}", a, op, b, folded, float);
+            if !a.is_exact() || !b.is_exact() {
+                prop_assert!(!folded.is_exact(), "approximate in, so approximate out");
+            }
+        }
+    }
+
+    /// A typed number reads as exactly the f64 its text rounds to, and exactly (as a
+    /// fraction) when it fits.
+    #[test]
+    fn literals_read_as_their_value(text in "[0-9]{1,20}(\\.[0-9]{0,20})?([eE][+-]?[0-9]{1,2})?") {
+        let float: f64 = text.parse().unwrap();
+        match parse(&text) {
+            Ok(Expr::Num(n)) => {
+                prop_assert_eq!(n.to_f64(), float, "{}", text);
+                prop_assert_eq!(n.is_exact(), Rational::from_decimal(&text).is_some(), "{}", text);
+            }
+            other => prop_assert!(false, "{} read as {:?}", text, other),
+        }
+    }
+
+    /// approx(e) leaves nothing exact, and has e's value.
+    #[test]
+    fn approx_keeps_the_value(e in smooth_expr(), x in -2.0f64..2.0, y in -2.0f64..2.0) {
+        let approximated = parse(&format!("approx({e})")).unwrap();
+        prop_assert!(all_approximate(&approximated), "approx({}) = {}", e, approximated);
+        let before = compile(&e, &["x", "y"]).unwrap().eval(&[x, y]);
+        let after = compile(&approximated, &["x", "y"]).unwrap().eval(&[x, y]);
+        prop_assume!(before.is_finite() && before.abs() < 1e6);
+        prop_assert!((before - after).abs() <= 1e-9 * (1.0 + before.abs()), "{} vs {}", before, after);
+    }
+
+    /// Simplifying keeps exact numbers exact: an expression with only exact numbers and
+    /// constants never gets an approximate one, unless exact arithmetic overflowed.
+    #[test]
+    fn simplify_keeps_exact_numbers_exact(e in smooth_expr()) {
+        let s = simplify(&e);
+        prop_assert!(!has_approximate(&s), "{} → {}", e, s);
+    }
+}
+
+fn has_approximate(e: &Expr) -> bool {
+    match e {
+        Expr::Num(n) => !n.is_exact(),
+        Expr::Const(_) | Expr::Var(_) => false,
+        Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => has_approximate(f),
+        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => has_approximate(a) || has_approximate(b),
+        Expr::Integrate { f, lo, hi, .. } => has_approximate(f) || has_approximate(lo) || has_approximate(hi),
+    }
+}
+
+// ---- the canonical form (Track C, C1c) ----
+
+/// Small exact numbers: integers and fractions, so sums and products never overflow i128.
+fn small_exact() -> impl Strategy<Value = Number> {
+    prop_oneof![
+        (-6i64..6).prop_map(Number::int),
+        (-6i128..6, 1i128..6).prop_map(|(n, d)| Number::Exact(Rational::new(n, d).unwrap())),
+    ]
+}
+
+/// Expressions in x and y built from + − × ÷ and whole-number powers (plus a few
+/// functions), so the canonical form has like terms and factors to collect, groups, and
+/// quotients. `approximate` lets some numbers be approximate.
+fn algebraic_expr(approximate: bool) -> impl Strategy<Value = Expr> {
+    let numbers = if approximate {
+        prop_oneof![4 => small_exact(), 1 => (-4.0f64..4.0).prop_map(Number::Approx)].boxed()
+    } else {
+        small_exact().boxed()
+    };
+    let leaf = prop_oneof![
+        numbers.prop_map(Expr::Num),
+        Just(Expr::Const(Constant::Pi)),
+        prop::sample::select(vec!["x", "y"]).prop_map(Expr::var),
+    ];
+    leaf.prop_recursive(5, 32, 2, |inner| {
+        prop_oneof![
+            // "-3" reads as the number -3, never as Neg(3)
+            inner.clone().prop_map(|e| match e {
+                Expr::Num(n) => Expr::Num(-n),
+                e => Expr::negate(e),
+            }),
+            (
+                prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div]),
+                inner.clone(),
+                inner.clone()
+            )
+                .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
+            (inner.clone(), -3i64..4).prop_map(|(a, n)| Expr::bin(BinOp::Pow, a, Expr::int(n))),
+            (inner.clone(), prop::sample::select(vec![1i128, 2, 3])).prop_map(|(a, d)| Expr::bin(
+                BinOp::Pow,
+                a,
+                Expr::Num(Number::Exact(Rational::new(1, d).unwrap()))
+            )),
+            // functions whose error stays small for any argument: atan flattens out, exp
+            // overflows (then skipped); sin(10^15) or ln(a rounding error) would be noise
+            (prop::sample::select(vec![Func::Atan, Func::Exp]), inner).prop_map(|(f, a)| Expr::call(f, a)),
+        ]
+    })
+}
+
+fn canonical(e: &Expr) -> Option<Canon> {
+    Canon::of(e)
+}
+
+/// Whether every part of `e` has a finite value at (x, y): defined there. The final value
+/// alone can hide a hole: atan(1/0) is atan(∞), a finite π/2 (or −π/2 for 1/−0).
+fn defined_at(e: &Expr, x: f64, y: f64) -> bool {
+    let finite = compile(e, &["x", "y"]).unwrap().eval(&[x, y]).is_finite();
+    finite
+        && match e {
+            Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => true,
+            Expr::Neg(a) | Expr::Call(_, a) => defined_at(a, x, y),
+            Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => defined_at(a, x, y) && defined_at(b, x, y),
+            Expr::Diff(..) | Expr::Integrate { .. } => true, // not generated here
+        }
+}
+
+proptest! {
+    /// The oracle: the canonical form has the input's value, wherever the input is defined
+    /// (it may fill a hole: x/x is 1, and recording x ≠ 0 is C1d's guards).
+    #[test]
+    fn canon_keeps_the_value(e in algebraic_expr(true), x in -2.0f64..2.0, y in -2.0f64..2.0) {
+        let Some(c) = canonical(&e) else { return Ok(()) };
+        let Some(after) = c.to_expr() else { return Ok(()) };
+        let before = compile(&e, &["x", "y"]).unwrap().eval(&[x, y]);
+        let value = compile(&after, &["x", "y"]).unwrap().eval(&[x, y]);
+        if !(defined_at(&e, x, y) && before.abs() < 1e6) {
+            return Ok(()); // undefined there (1/0, a negative to the 1/2): nothing to compare
+        }
+        prop_assert!((before - value).abs() <= 1e-9 * (1.0 + before.abs()), "{} → {}: {} vs {}", e, after, before, value);
+    }
+
+    /// Printing the canonical form and reading it back gives the same canonical form: the
+    /// form is idempotent, and its printing is faithful. Every kind of node.
+    #[test]
+    fn canon_reads_back_as_itself(e in expr()) {
+        let Some(c) = canonical(&e) else { return Ok(()) };
+        let printed = c.to_expr().expect("small trees print").to_string();
+        let again = parse(&printed).map_err(|err| TestCaseError::fail(format!("{e} printed as {printed}: {err}")))?;
+        prop_assert_eq!(canonical(&again), Some(c), "{} printed as {}", e, printed);
+    }
+
+    /// Sums and products don't care about order: a + b is b + a, and grouping doesn't
+    /// matter when the numbers are exact (approximate addition isn't associative).
+    #[test]
+    fn canon_ignores_order(a in algebraic_expr(true), b in algebraic_expr(true)) {
+        let both = |op, a: &Expr, b: &Expr| canonical(&Expr::bin(op, a.clone(), b.clone()));
+        prop_assert_eq!(both(BinOp::Add, &a, &b), both(BinOp::Add, &b, &a), "{} + {}", a, b);
+        prop_assert_eq!(both(BinOp::Mul, &a, &b), both(BinOp::Mul, &b, &a), "{} * {}", a, b);
+    }
+
+    #[test]
+    fn canon_ignores_grouping(a in algebraic_expr(false), b in algebraic_expr(false), c in algebraic_expr(false)) {
+        for op in [BinOp::Add, BinOp::Mul] {
+            let left = Expr::bin(op, Expr::bin(op, a.clone(), b.clone()), c.clone());
+            let right = Expr::bin(op, a.clone(), Expr::bin(op, b.clone(), c.clone()));
+            prop_assert_eq!(canonical(&left), canonical(&right), "{} vs {}", left, right);
+        }
+    }
+
+    /// Anything exact minus itself is exactly 0.
+    #[test]
+    fn canon_cancels_exactly(a in algebraic_expr(false)) {
+        let zero = canonical(&Expr::bin(BinOp::Sub, a.clone(), a.clone())).map(|c| c.to_expr());
+        prop_assert_eq!(zero, Some(Some(Expr::int(0))), "{} - {}", a, a);
     }
 }

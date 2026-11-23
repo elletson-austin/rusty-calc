@@ -1,0 +1,145 @@
+//! Exact and approximate numbers in expressions (Track C, C1b): the examples.
+
+use mathcore::{BinOp, Constant, Expr, Number, Rational, compile, diff, free_vars, parse, simplify};
+
+fn exact(num: i128, den: i128) -> Expr {
+    Expr::Num(Number::Exact(Rational::new(num, den).unwrap()))
+}
+
+fn approx(x: f64) -> Expr {
+    Expr::Num(Number::Approx(x))
+}
+
+fn simplified(text: &str) -> Expr {
+    simplify(&parse(text).unwrap())
+}
+
+#[test]
+fn typed_decimals_are_exact() {
+    assert_eq!(parse("0.1"), Ok(exact(1, 10)));
+    assert_eq!(parse("2.50"), Ok(exact(5, 2)));
+    assert_eq!(parse("-0.75"), Ok(exact(-3, 4)));
+    assert_eq!(parse("1e20"), Ok(exact(100_000_000_000_000_000_000, 1)));
+    assert_eq!(parse("1e-20"), Ok(exact(1, 100_000_000_000_000_000_000)));
+}
+
+#[test]
+fn literals_too_big_or_small_to_be_exact_are_approximate() {
+    assert_eq!(parse("1e300"), Ok(approx(1e300)));
+    assert_eq!(parse("1e-400"), Ok(approx(0.0)));
+    assert!(parse("1e400").unwrap_err().message.contains("too large"));
+}
+
+#[test]
+fn an_integer_over_an_integer_reads_as_one_number() {
+    assert_eq!(parse("1/3"), Ok(exact(1, 3)));
+    assert_eq!(parse("6/3"), Ok(Expr::int(2)));
+    assert_eq!(parse("-1/3"), Ok(exact(-1, 3)));
+    assert_eq!(parse("-(1/3)"), Ok(exact(-1, 3)));
+    assert_eq!(parse("1/-3"), Ok(exact(-1, 3)));
+    // but only an integer over an integer, as the precedence groups them
+    assert_eq!(parse("1/0"), Ok(Expr::bin(BinOp::Div, Expr::int(1), Expr::int(0))));
+    assert_eq!(parse("x/3"), Ok(Expr::bin(BinOp::Div, Expr::var("x"), Expr::int(3))));
+    assert_eq!(parse("0.5/2"), Ok(Expr::bin(BinOp::Div, exact(1, 2), Expr::int(2))));
+    assert_eq!(
+        parse("2^1/3"),
+        Ok(Expr::bin(BinOp::Div, Expr::bin(BinOp::Pow, Expr::int(2), Expr::int(1)), Expr::int(3)))
+    );
+    assert_eq!(parse("1/3/2"), Ok(Expr::bin(BinOp::Div, exact(1, 3), Expr::int(2))));
+}
+
+#[test]
+fn approx_marks_numbers_approximate() {
+    assert_eq!(parse("approx(0.1)"), Ok(approx(0.1)));
+    assert_eq!(parse("approx(1/3)"), Ok(approx(1.0 / 3.0)));
+    assert_eq!(parse("approx(sqrt(2))"), Ok(approx(std::f64::consts::SQRT_2)));
+    assert_eq!(parse("approx(pi)"), Ok(approx(std::f64::consts::PI)));
+    assert_eq!(parse("approx(2 + 3)"), Ok(approx(5.0)));
+    assert_eq!(parse("approx(x/3)"), Ok(Expr::bin(BinOp::Div, Expr::var("x"), approx(3.0))));
+    assert_eq!(parse("approx(x)"), Ok(Expr::var("x")));
+    assert_eq!(parse("approx(approx(0.5))"), Ok(approx(0.5)));
+    assert!(parse("approx(1, 2)").is_err());
+    assert!(parse("approx(1/0)").is_ok()); // undefined stays as it is: 1/approx(0)
+}
+
+#[test]
+fn pi_and_e_are_symbols() {
+    assert_eq!(parse("pi"), Ok(Expr::Const(Constant::Pi)));
+    assert_eq!(parse("e"), Ok(Expr::Const(Constant::E)));
+    assert_eq!(parse("2pi").unwrap().to_string(), "2*pi");
+    assert!(free_vars(&parse("pi*e").unwrap()).is_empty());
+    assert_eq!(compile(&parse("pi").unwrap(), &[]).unwrap().eval(&[]), std::f64::consts::PI);
+    assert_eq!(compile(&parse("e").unwrap(), &[]).unwrap().eval(&[]), std::f64::consts::E);
+    assert_eq!(diff(&parse("sin(pi*x)").unwrap(), "x").unwrap().to_string(), "pi*cos(pi*x)");
+    assert_eq!(diff(&parse("e^x").unwrap(), "x").unwrap().to_string(), "e^x*ln(e)");
+    assert_eq!(simplified("pi - pi"), Expr::int(0)); // equal trees cancel already
+}
+
+#[test]
+fn printing_numbers() {
+    let printed = |text: &str| parse(text).unwrap().to_string();
+    assert_eq!(printed("0.5"), "0.5");
+    assert_eq!(printed("1/3"), "1/3");
+    assert_eq!(printed("-1/3"), "-1/3");
+    assert_eq!(printed("x/(1/3)"), "x/(1/3)");
+    assert_eq!(printed("(1/3)^x"), "(1/3)^x");
+    assert_eq!(printed("x^(1/3)"), "x^(1/3)");
+    assert_eq!(printed("x^(-1/3)"), "x^(-1/3)");
+    assert_eq!(printed("1/3*x"), "1/3*x");
+    assert_eq!(printed("x*(1/3)"), "x*(1/3)");
+    assert_eq!(printed("1e20"), "1e20");
+    assert_eq!(printed("1.5e-20"), "1.5e-20");
+    assert_eq!(printed("123456.789"), "123456.789");
+    assert_eq!(printed("1000000000000000"), "1000000000000000");
+    assert_eq!(printed("approx(0.1)"), "approx(0.1)");
+    assert_eq!(printed("approx(-2)"), "approx(-2)");
+    assert_eq!(printed("1e300"), "approx(1e300)");
+    // a decimal only when it reads back: 1/2^126 has 89 digits, too many for i128
+    let tiny = Number::Exact(Rational::new(1, 1 << 126).unwrap());
+    assert_eq!(tiny.to_string(), "1/85070591730234615865843651857942052864");
+    assert_eq!(parse(&tiny.to_string()), Ok(Expr::Num(tiny)));
+    assert_eq!(parse(&format!("x^({tiny})")).unwrap().to_string(), format!("x^({tiny})"));
+    assert_eq!(
+        Number::Exact(Rational::new(1, 1 << 40).unwrap()).to_string(),
+        "9.094947017729282379150390625e-13"
+    );
+}
+
+#[test]
+fn exact_arithmetic_folds_exactly() {
+    assert_eq!(simplified("0.1 + 0.2 - 0.3"), Expr::int(0));
+    assert_eq!(simplified("1/3 + 1/6"), exact(1, 2));
+    assert_eq!(simplified("2^-1"), exact(1, 2));
+    assert_eq!(simplified("(2/3)^2"), exact(4, 9));
+    assert_eq!(simplified("0^0"), Expr::int(1));
+    // a power that doesn't fit stays as written: it's still exact
+    assert_eq!(simplified("2^1000").to_string(), "2^1000");
+    // a non-whole power of an exact number isn't a fraction: it stays
+    assert_eq!(simplified("2^0.5").to_string(), "2^0.5");
+    assert_eq!(simplified("1/0").to_string(), "1/0");
+    assert_eq!(simplified("0^-1").to_string(), "0^(-1)");
+}
+
+#[test]
+fn approximate_is_catching_and_overflow_turns_approximate() {
+    assert_eq!(simplified("approx(0.1) + 0.2"), approx(0.1 + 0.2));
+    assert_eq!(simplified("approx(2)^0.5"), approx(std::f64::consts::SQRT_2));
+    assert_eq!(simplified("100000000000000000000*100000000000000000000"), approx(1e40));
+    // only an exact zero vanishes
+    assert_eq!(simplified("0*x"), Expr::int(0));
+    assert_eq!(simplified("approx(0)*x").to_string(), "approx(0)*x");
+}
+
+#[test]
+fn number_fold_rules() {
+    let int = Number::int;
+    assert_eq!(Number::fold(BinOp::Div, int(1), int(0)), None);
+    assert_eq!(Number::fold(BinOp::Pow, int(0), int(-1)), None);
+    assert_eq!(Number::fold(BinOp::Pow, int(-8), Number::Exact(Rational::new(1, 3).unwrap())), None);
+    assert_eq!(Number::fold(BinOp::Pow, Number::Approx(-8.0), Number::Approx(0.5)), None);
+    assert_eq!(Number::fold(BinOp::Div, Number::Approx(1.0), int(0)), None);
+    assert_eq!(Number::fold(BinOp::Add, int(2), int(3)), Some(int(5)));
+    assert!(int(3).is_exact() && !Number::Approx(3.0).is_exact());
+    assert_eq!(Number::from_f64(0.1), Number::Exact(Rational::new(1, 10).unwrap()));
+    assert_eq!(Number::from_f64(1e300), Number::Approx(1e300));
+}

@@ -12,7 +12,7 @@
 use document::{Color, Plane, Plot, PlotKind, format_g};
 use mathcore::Axis;
 
-use crate::meshes::{Range, curve_axis_in_plane};
+use crate::meshes::{Range, curve_axis_in_plane, region_test};
 
 /// A point in a plane: (horizontal, vertical).
 pub type PlanePoint = (f64, f64);
@@ -63,6 +63,12 @@ pub fn readout<'a>(
             | PlotKind::Tangent => plot.text().to_string(),
         };
         if shown.contains(&key) {
+            continue;
+        }
+        // a restricted plot isn't there outside its region
+        let mut point = [0.0; 3];
+        (point[h_axis.index()], point[v_axis.index()]) = (h, v);
+        if region_test(plot).is_some_and(|m| m(point) > 0.0) {
             continue;
         }
         if let Some(line) = plot_line(plot, plane, h, v) {

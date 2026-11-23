@@ -35,7 +35,7 @@ fn everything(text: &str) -> Result<(), String> {
     let vars: Vec<String> = free_vars(&e).into_iter().collect();
     let names: Vec<&str> = vars.iter().map(String::as_str).collect();
     let _ = (e.to_string(), simplify(&e), depth(&e), size(&e));
-    let _ = substitute(&e, "x", &mathcore::Expr::Num(2.0));
+    let _ = substitute(&e, "x", &mathcore::Expr::int(2));
     let f = compile(&e, &names).map_err(|e| e.to_string())?;
     let _ = f.eval(&vec![0.7; names.len()]);
     let d = diff(&e, "x").map_err(|e| e.to_string())?;
@@ -180,11 +180,98 @@ fn nested_integrals_have_a_cost_limit() {
 fn numbers_at_the_edges_of_f64() {
     assert!(parse("1e400").unwrap_err().message.contains("too large"));
     assert!(parse("x^1e309").unwrap_err().message.contains("too large"));
-    assert_eq!(parse("1e-400").unwrap(), mathcore::Expr::Num(0.0));
-    assert_eq!(parse("1.7e308").unwrap(), mathcore::Expr::Num(1.7e308));
+    // too small to be a fraction: approximate, and as an f64 it underflows to 0
+    assert_eq!(parse("1e-400").unwrap(), mathcore::Expr::Num(mathcore::Number::Approx(0.0)));
+    assert_eq!(parse("1.7e308").unwrap(), mathcore::Expr::Num(mathcore::Number::Approx(1.7e308)));
     // values that overflow while evaluating are fine: they're ±inf, then not drawn
     let f = compile(&parse("1e300*x^2").unwrap(), &["x"]).unwrap();
     assert_eq!(f.eval(&[1e10]), f64::INFINITY);
+}
+
+#[test]
+fn canonical_forms_of_the_deepest_expressions() {
+    for (name, make) in shapes() {
+        let text = deepest_accepted(make);
+        let printed = on_small_stack(10, move || {
+            let e = parse(&text).unwrap();
+            // e − e compares the deepest atoms with each other, all the way down
+            let zero = mathcore::Canon::of(&mathcore::Expr::bin(mathcore::BinOp::Sub, e.clone(), e.clone()));
+            assert_eq!(zero.and_then(|c| c.to_expr()), Some(mathcore::Expr::int(0)), "{text}");
+            let c = mathcore::Canon::of(&e)?;
+            let e = c.to_expr()?;
+            Some((e.to_string(), mathcore::Canon::of(&e) == Some(c)))
+        });
+        if let Some((text, same)) = printed {
+            assert!(same, "{name}: {text} doesn't read back as itself");
+        }
+    }
+}
+
+/// a₁ + a₂ + … as a balanced tree, so thousands of terms are only a few levels deep.
+fn balanced(op: mathcore::BinOp, mut parts: Vec<mathcore::Expr>) -> mathcore::Expr {
+    while parts.len() > 1 {
+        let mut pairs = Vec::new();
+        let mut rest = parts.into_iter();
+        while let Some(a) = rest.next() {
+            pairs.push(match rest.next() {
+                Some(b) => mathcore::Expr::bin(op, a, b),
+                None => a,
+            });
+        }
+        parts = pairs;
+    }
+    parts.pop().expect("at least one part")
+}
+
+#[test]
+fn canonical_forms_of_wide_expressions_and_huge_numbers() {
+    use mathcore::{BinOp, Canon, Expr};
+    on_small_stack(10, || {
+        // 5000 different terms: canonical, but too many to print as one chain
+        let powers: Vec<Expr> =
+            (0..5000).map(|k| Expr::bin(BinOp::Pow, Expr::var("x"), Expr::int(k))).collect();
+        let sum = Canon::of(&balanced(BinOp::Add, powers.clone())).expect("a canonical form");
+        assert_eq!(sum.to_expr(), None);
+        // the same terms, cancelled in a different order, and multiplied together
+        let negated: Vec<Expr> = powers.iter().rev().map(|p| Expr::negate(p.clone())).collect();
+        let zero = Canon::of(&balanced(BinOp::Add, [powers.clone(), negated].concat())).unwrap();
+        assert_eq!(zero.to_expr(), Some(Expr::int(0)));
+        let product = Canon::of(&balanced(BinOp::Mul, powers)).unwrap();
+        assert_eq!(product.to_expr().unwrap().to_string(), "x^12497500");
+        // coefficients past i128 turn approximate; powers past i64 can't be canonical
+        let big = vec![parse("100000000000000000000000000000000000000*x").unwrap(); 64];
+        let c = Canon::of(&balanced(BinOp::Add, big)).unwrap();
+        assert!(c.to_expr().unwrap().to_string().starts_with("approx(6.4e39)"));
+        assert_eq!(Canon::of(&parse("(x^4611686018427387904)^4").unwrap()), None);
+        assert!(Canon::of(&parse("x^100000000000000000000000000000").unwrap()).is_some());
+        assert_eq!(Canon::of(&parse("approx(1e300)*x*approx(1e300)").unwrap()), None);
+    });
+}
+
+#[test]
+fn exact_fractions_answer_quickly_for_any_size() {
+    use mathcore::Rational;
+    on_small_stack(5, || {
+        // a literal far too long to fit, and one whose zeros make it fit
+        let digits = "9".repeat(100_000);
+        assert_eq!(Rational::from_decimal(&digits), None);
+        let tenth = format!("0.1{}", "0".repeat(100_000));
+        assert_eq!(Rational::from_decimal(&tenth), Rational::new(1, 10));
+        assert_eq!(Rational::from_decimal("1e9223372036854775807"), None);
+        assert_eq!(Rational::from_decimal("1e-9223372036854775808"), None);
+        // the slowest paths: the longest comparisons (neighbouring Fibonacci ratios, the
+        // worst case for Euclid), long decimals, and huge powers
+        let (mut a, mut b) = (1i128, 1i128);
+        while let Some(c) = a.checked_add(b) {
+            (a, b) = (b, c);
+        }
+        let (p, q) = (Rational::new(b, a).unwrap(), Rational::new(a, b - a).unwrap());
+        let _ = (p.cmp(&q), p.to_f64(), q.to_f64(), p.to_decimal());
+        let tiny = Rational::new(1, 1i128 << 126).unwrap();
+        assert!(tiny.to_decimal().is_some_and(|text| text.len() == 128));
+        assert_eq!(Rational::integer(3).unwrap().pow(i32::MAX), None);
+        assert_eq!(Rational::integer(1).unwrap().pow(i32::MIN), Some(Rational::ONE));
+    });
 }
 
 #[test]
@@ -246,7 +333,7 @@ fn long_chains_of_definitions_resolve() {
         .map(|i| if i == 0 { "qa = 1".into() } else { format!("{} = {} + 1", name(i), name(i - 1)) })
         .collect();
     let defs = on_small_stack(10, move || resolve(constants)).expect("a chain resolves");
-    assert_eq!(defs.value(&name(count - 1)), Some(count as f64));
+    assert_eq!(defs.value(&name(count - 1)), Some(mathcore::Number::int(count as i64)));
     // and the same chain as one cycle is refused, naming it
     let cycle: Vec<String> =
         (0..count).map(|i| format!("{} = {} + 1", name(i), name((i + 1) % count))).collect();
@@ -341,5 +428,29 @@ fn hostile_definition_text_never_panics() {
     for text in texts {
         let text = text.to_string();
         let _ = on_small_stack(5, move || resolve(vec![text]));
+    }
+}
+
+#[test]
+fn hostile_restrictions_are_errors_not_crashes() {
+    let deepest = deepest_accepted(|n| format!("{}x{}", "sin(".repeat(n), ")".repeat(n)));
+    let texts = vec![
+        format!("{{{deepest} <= 1}}"), // the deepest side: one more level for a − b
+        format!("{{0 <= {deepest} <= 1}}"),
+        "{x > 0}".repeat(10_000),
+        format!("{{{}}}", "x < ".repeat(10_000) + "1"), // a 10 000-long chain
+        "{".repeat(100_000),
+        "}".repeat(100_000),
+        "{<<<<>>>>==}".to_string(),
+        "{x <= 1}{".to_string(),
+    ];
+    for text in texts {
+        let result = on_small_stack(30, move || {
+            match mathcore::parse_restrictions(&text, &mathcore::Definitions::default()) {
+                Ok(r) => r.compile(&["x"]).map(|c| c.m(&[0.5])).map(|_| ()).map_err(|e| e.message),
+                Err(e) => Err(e.message),
+            }
+        });
+        let _ = result; // refused or worked out: either is fine, crashing or hanging isn't
     }
 }

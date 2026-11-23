@@ -7,7 +7,9 @@
 use document::{Level, Session};
 
 /// (Python's line, Rust's line). Each one is explained in ROADMAP.md.
-const KNOWN_DIFFERENCES: [(&str, &str); 4] = [
+const KNOWN_DIFFERENCES: [(&str, &str); 5] = [
+    // numbers are exact (Track C, C1b): 1/3 is the fraction, not a decimal
+    ("info: 1/3 = 0.3333333333333333", "info: 1/3 = 1/3"),
     // wrong argument counts are parse errors, so they say where
     (
         "error: Can't plot 'sin(x, 2)': sin() can't take 2 argument(s)",

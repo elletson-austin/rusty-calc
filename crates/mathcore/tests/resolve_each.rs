@@ -2,7 +2,7 @@
 //! what's wrong with each one that doesn't, by its index. A bad definition never stops the
 //! rest, which is what an editor full of lines needs (`Definitions::new` stops at the first).
 
-use mathcore::{Definition, Definitions, MAX_DEFINITIONS, Problem, parse_definition, parse_with};
+use mathcore::{Definition, Definitions, MAX_DEFINITIONS, Number, Problem, parse_definition, parse_with};
 
 fn list(texts: &[&str]) -> Vec<Definition> {
     texts.iter().map(|t| parse_definition(t).unwrap_or_else(|e| panic!("{t}: {e}"))).collect()
@@ -25,7 +25,7 @@ fn a_bad_body_is_reported_and_the_rest_resolve() {
     let (defs, problems) = resolve(&["a = 2", "b = 1/", "c = a + 1"]);
     assert!(matches!(&problems[1], Some(Problem::Invalid(_))), "{problems:?}");
     assert_eq!((&problems[0], &problems[2]), (&None, &None));
-    assert_eq!((defs.value("a"), defs.value("c")), (Some(2.0), Some(3.0)));
+    assert_eq!((defs.value("a"), defs.value("c")), (Some(Number::int(2)), Some(Number::int(3))));
     assert_eq!(defs.value("b"), None);
 }
 
@@ -35,14 +35,14 @@ fn using_a_broken_definition_is_reported_down_the_chain() {
     assert_eq!(problems[1], Some(Problem::UsesBroken(vec![0])));
     assert_eq!(problems[2], Some(Problem::UsesBroken(vec![1])));
     assert_eq!(problems[3], None);
-    assert_eq!(defs.value("w"), Some(5.0));
+    assert_eq!(defs.value("w"), Some(Number::int(5)));
 }
 
 #[test]
 fn a_duplicate_name_is_the_later_ones_problem() {
     let (defs, problems) = resolve(&["a = 1", "a = 2", "b = a"]);
     assert_eq!(problems, [None, Some(Problem::Duplicate { name: "a".into(), first: 0 }), None]);
-    assert_eq!((defs.value("a"), defs.value("b")), (Some(1.0), Some(1.0)));
+    assert_eq!((defs.value("a"), defs.value("b")), (Some(Number::int(1)), Some(Number::int(1))));
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn every_definition_in_a_cycle_is_reported_and_what_uses_them() {
     }
     assert_eq!(problems[2], None);
     assert_eq!(problems[3], Some(Problem::UsesBroken(vec![0])));
-    assert_eq!(defs.value("c"), Some(1.0));
+    assert_eq!(defs.value("c"), Some(Number::int(1)));
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn past_the_limit_is_too_many() {
     let (defs, problems) = resolve(&texts);
     assert!(problems[..MAX_DEFINITIONS].iter().all(Option::is_none));
     assert_eq!(problems[MAX_DEFINITIONS], Some(Problem::TooMany));
-    assert_eq!(defs.value(&letters(0)), Some(1.0));
+    assert_eq!(defs.value(&letters(0)), Some(Number::int(1)));
 }
 
 #[test]

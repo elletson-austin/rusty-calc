@@ -856,3 +856,72 @@ fn ticks_are_tidy_and_few_for_any_box() {
         }
     }
 }
+
+// ---- regions: the piece inside, and the outline (M6d-3) ----
+
+/// `text` read as the editor reads line 2 of `[row, drawing]`: the plot it draws.
+fn drawn(row: &str, drawing: &str) -> Plot {
+    let mut doc = document::Document::default();
+    for (indent, text) in [(0, row), (1, drawing)] {
+        doc = document::actions::insert_line(&doc, usize::MAX, indent, text).doc;
+    }
+    let id = doc.entries()[1].id;
+    doc.plot(id).unwrap_or_else(|| panic!("{:?}", doc.reading_of(id))).clone()
+}
+
+#[test]
+fn a_restricted_curve_is_cut_exactly_at_the_region() {
+    let plot = drawn("y = x^2", "plot {0 <= x <= 2}");
+    let vertices = lines(plot_mesh(&plot, plane(Plane::Xy, (-4.0, 4.0), (-1.0, 16.0))));
+    let xs: Vec<f32> = vertices.iter().map(|v| v.position[0]).collect();
+    let (lo, hi) = xs.iter().fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+    assert!(lo.abs() < 1e-4 && (hi - 2.0).abs() < 1e-4, "from 0 to 2: {lo}..{hi}");
+}
+
+#[test]
+fn a_restricted_surface_has_a_clean_edge() {
+    let plot = drawn("z = x*y", "plot {x^2 + y^2 <= 1}");
+    let vertices = triangles_of(plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)));
+    let r = |v: &render::SurfaceVertex| v.position[0].hypot(v.position[1]);
+    assert!(vertices.iter().all(|v| r(v) <= 1.0 + 1e-3), "inside the disk");
+    assert!(
+        vertices.iter().filter(|v| r(v) > 0.999).count() > 20,
+        "triangles cut on the circle, not stepped"
+    );
+    assert_eq!(vertices.len() % 3, 0);
+}
+
+#[test]
+fn a_restriction_can_use_the_output() {
+    let plot = drawn("z = x*y", "plot {z >= 0}");
+    let vertices = triangles_of(plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)));
+    assert!(vertices.iter().all(|v| v.position[2] >= -1e-3), "above the floor z = 0 only");
+}
+
+#[test]
+fn restricted_contours_and_arrows_stay_inside() {
+    let region = plane(Plane::Xy, (-4.0, 4.0), (-4.0, 4.0));
+    let mesh = plot_mesh(&drawn("z = x^2 + y^2", "contour every 2 {y >= 0}"), region).unwrap();
+    let Shape::Lines(vertices) = &mesh.shape else { panic!() };
+    assert!(vertices.iter().all(|v| v.position[1] >= -1e-4));
+    assert!(mesh.labels.iter().all(|l| l.anchor[1] >= 0.0), "labels too");
+    // arrows whole, each kept by where its tail is
+    let arrows = lines(plot_mesh(&drawn("z = x^2 + y^2", "gradient {x > 0}"), region));
+    assert_eq!(arrows.len() % 6, 0, "whole arrows");
+    assert!(arrows.chunks(6).all(|a| a[0].position[0] >= 0.0), "x > 0 is drawn closed, as x >= 0");
+    assert!(!arrows.is_empty());
+}
+
+#[test]
+fn the_outline_is_the_regions_edge_on_the_floor() {
+    let plot = drawn("z = x*y", "plot {x^2 + y^2 <= 1}");
+    let outline = lines(render::outline_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)));
+    assert!(outline.iter().all(|v| v.position[2] == -10.0), "on the floor");
+    assert!(outline.iter().all(|v| (v.position[0].hypot(v.position[1]) - 1.0).abs() < 0.05), "on the circle");
+    assert!(outline.iter().all(|v| v.color == plot.color()));
+    // flat in 2D; none for an unrestricted plot or a curve
+    let flat = lines(render::outline_mesh(&plot, plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0))));
+    assert!(flat.iter().all(|v| v.position[2] == 0.0));
+    assert_eq!(render::outline_mesh(&drawn("z = x*y", "plot"), Region::ThreeD(DEFAULT_BOUNDS)), None);
+    assert_eq!(render::outline_mesh(&drawn("y = x^2", "plot {x > 0}"), Region::ThreeD(DEFAULT_BOUNDS)), None);
+}

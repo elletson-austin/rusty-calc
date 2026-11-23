@@ -8,3 +8,5 @@ cc ba4c97dd2a4726540520091531a82222ee7f2bc5496b4a74d0fda6f33e2218fc # shrinks to
 cc 9098a887c579f2d9dce0d7deeed3d95633e9cf3c2d534f4325b0402dab838881 # shrinks to e = Bin(Mul, Bin(Add, Neg(Var("x")), Num(0.0)), Neg(Var("y"))), x = 0.0, y = 0.0
 cc 28c5a1f279bb3ec10dfb9dfc2cd06cc2d6bbb1397d1f2910ac7a2a90a0861727 # shrinks to e = Bin(Add, Bin(Add, Var("x"), Num(0.0)), Call(Exp, Bin(Pow, Num(3.0), Num(3.0)))), x = 0.0, y = 0.0
 cc f658bbb723e34bbf75f0080d0e92ffbd38b685d3da9b83e0ada18dcfea7afab7 # shrinks to e = Call(Sin, Call(Exp, Bin(Add, Bin(Pow, Num(3.0), Num(2.0)), Bin(Add, Num(0.0), Var("x"))))), x = 0.0, y = 0.0
+cc a807ffb3646379ac7e7df8943bab4f325189129322e1c6570336466dc9974c89 # shrinks to a = Rational { num: 1, den: 2 }, b = Rational { num: 1, den: 3 }
+cc 7e65bc05397b92f786d711e7f0335f55d42eec2b3466fcd5600fe920d161e9e8 # shrinks to a = Rational { num: -735784382664393197, den: 63492739975395367 }

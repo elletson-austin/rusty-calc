@@ -5,7 +5,7 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    Definitions, Equation, Hessdet, MathError, Parametric, Result, Tangent, is_parametric,
+    Definitions, Equation, Hessdet, MathError, Parametric, Restriction, Result, Tangent, is_parametric,
     parse_equation_with, parse_hessdet_with, parse_parametric_with, parse_tangent_with,
 };
 
@@ -144,6 +144,8 @@ pub struct Plot {
     source: Source,
     color: Color,
     kind: PlotKind,
+    /// Where it's drawn (`{0 <= x <= 1}{y > 0}`); empty: everywhere.
+    restriction: Restriction,
 }
 
 impl Plot {
@@ -187,7 +189,7 @@ impl Plot {
             return Err(MathError::new(format!("Can't draw the gradient of '{}': {e}", equation.text)));
         }
         check_cost(&equation.text, kind, equation.cost_per_point())?;
-        Ok(Plot { source: Source::Equation(equation), color, kind })
+        Ok(Plot { source: Source::Equation(equation), color, kind, restriction: Restriction::default() })
     }
 
     /// A parametric curve, if it isn't too slow to draw.
@@ -196,7 +198,12 @@ impl Plot {
         if list.fixed_point().is_none() {
             return Err(MathError::new(format!("'{}' depends on t: it's a curve, not a point", list.text)));
         }
-        Ok(Plot { source: Source::Parametric(list), color, kind: PlotKind::Point })
+        Ok(Plot {
+            source: Source::Parametric(list),
+            color,
+            kind: PlotKind::Point,
+            restriction: Restriction::default(),
+        })
     }
 
     /// Where a point is, for `PlotKind::Point` (z = 0 for a point typed as (x, y)).
@@ -210,14 +217,19 @@ impl Plot {
     pub fn parametric(curve: Parametric, color: Color) -> Result<Plot> {
         let kind = PlotKind::Parametric;
         check_cost(&curve.text, kind, curve.cost_per_point())?;
-        Ok(Plot { source: Source::Parametric(curve), color, kind })
+        Ok(Plot { source: Source::Parametric(curve), color, kind, restriction: Restriction::default() })
     }
 
     /// A tangent plane.
     pub fn tangent(tangent: Tangent, color: Color) -> Result<Plot> {
         let kind = PlotKind::Tangent;
         check_cost(&tangent.text, kind, tangent.plane.cost_per_point())?;
-        Ok(Plot { source: Source::Tangent(Box::new(tangent)), color, kind })
+        Ok(Plot {
+            source: Source::Tangent(Box::new(tangent)),
+            color,
+            kind,
+            restriction: Restriction::default(),
+        })
     }
 
     /// A surface's Hessian determinant, as contours every `interval` (`None`: automatic).
@@ -225,7 +237,12 @@ impl Plot {
         let kind = PlotKind::Hessdet { interval };
         check_interval(interval)?;
         check_cost(&hessdet.text, kind, hessdet.d.cost_per_point())?;
-        Ok(Plot { source: Source::Hessdet(Box::new(hessdet)), color, kind })
+        Ok(Plot {
+            source: Source::Hessdet(Box::new(hessdet)),
+            color,
+            kind,
+            restriction: Restriction::default(),
+        })
     }
 
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
@@ -258,6 +275,41 @@ impl Plot {
             Source::Equation(equation) => Some(equation),
             Source::Parametric(_) | Source::Tangent(_) | Source::Hessdet(_) => None,
         }
+    }
+
+    /// Where it's drawn (empty: everywhere).
+    pub fn restriction(&self) -> &Restriction {
+        &self.restriction
+    }
+
+    /// The variables a restriction of this plot may use, in the order its points are given
+    /// to `CompiledRestriction::m`: the inputs, then the output (`{z >= 0}` keeps the part of
+    /// a surface above the floor). `None` for kinds that can't be restricted.
+    pub fn restriction_vars(&self) -> Option<Vec<&'static str>> {
+        let graph = match &self.source {
+            Source::Equation(equation) => equation,
+            Source::Hessdet(hessdet) => &hessdet.surface,
+            Source::Parametric(_) | Source::Tangent(_) => return None,
+        };
+        let mut vars: Vec<&'static str> = graph.inputs.iter().map(|a| a.name()).collect();
+        vars.push(graph.output.name());
+        Some(vars)
+    }
+
+    /// This plot drawn only over `restriction` (Desmos-style `{…}`). A tangent (which has
+    /// its point), a parametric curve (its t range) and a point can't be restricted, and a
+    /// restriction may use only the plot's own variables.
+    pub fn with_restriction(&self, restriction: Restriction) -> Result<Plot> {
+        let Some(vars) = self.restriction_vars() else {
+            let why = match self.kind {
+                PlotKind::Tangent => "a tangent has its point",
+                PlotKind::Parametric => "a parametric curve has its t range (for t from a to b)",
+                _ => "a point is one point",
+            };
+            return Err(MathError::new(format!("{why}; it can't be restricted")));
+        };
+        restriction.compile(&vars)?;
+        Ok(Plot { restriction, ..self.clone() })
     }
 
     /// The surface and its Hessian determinant, for `PlotKind::Hessdet`.

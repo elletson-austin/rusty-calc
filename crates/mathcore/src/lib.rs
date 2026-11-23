@@ -12,6 +12,7 @@
 //! `MathError`, never a panic.
 
 mod calculus;
+mod canon;
 mod compile;
 mod contours;
 mod definitions;
@@ -21,9 +22,12 @@ mod expr;
 mod grid;
 mod hessdet;
 mod meaning;
+mod number;
 mod parametric;
 mod parser;
 mod quadrature;
+mod rational;
+mod restrict;
 mod sampling;
 mod special;
 mod tangent;
@@ -31,6 +35,7 @@ mod ticks;
 mod tokenizer;
 
 pub use calculus::{diff, expand_calculus, hessian_det, simplify, substitute, substitute_all};
+pub use canon::Canon;
 pub use compile::{Compiled, MAX_COST, compile};
 pub use contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, ContourLevel, MAX_LEVELS, Segment2, Segment3, contour_levels,
@@ -41,15 +46,23 @@ pub use definitions::{
 };
 pub use equation::{Axis, Equation, graph_of, parse_equation, parse_equation_with};
 pub use error::{MathError, Result};
-pub use expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, format_number, free_vars, size};
+pub use expr::{
+    BinOp, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, format_number, free_vars, size,
+};
 pub use grid::{Grid, linspace};
 pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
 pub use meaning::{Meaning, meaning};
+pub use number::Number;
 pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametric_with, split_tuple};
 pub use parser::{MAX_LENGTH, parse, parse_with};
 pub use quadrature::{Rule, gauss_legendre};
+pub use rational::Rational;
+pub use restrict::{
+    CompiledRestriction, MAX_COMPARISONS, MAX_RESTRICTIONS, Restriction, parse_restrictions,
+    split_restrictions,
+};
 pub use sampling::{Point, sample_curve, sample_parametric, sample_surface};
 pub use special::{MAX_POLYGAMMA_ORDER, digamma, gamma, lgamma, polygamma};
 pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
 pub use ticks::nice_spacing;
-pub use tokenizer::{CONSTANTS, Tok, Token, function_names, tokenize, tokenize_with};
+pub use tokenizer::{Tok, Token, function_names, tokenize, tokenize_with};

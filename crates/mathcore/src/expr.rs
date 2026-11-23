@@ -17,9 +17,14 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use crate::number::Number;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
-    Num(f64),
+    /// A number, exact (`0.1`, `1/3`) or approximate (`approx(0.1)`): see `Number`.
+    Num(Number),
+    /// A named constant, `pi` or `e`: exact, and a number only when compiled.
+    Const(Constant),
     Var(String),
     Neg(Box<Expr>),
     Bin(BinOp, Box<Expr>, Box<Expr>),
@@ -38,7 +43,7 @@ pub enum Expr {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BinOp {
     Add,
     Sub,
@@ -74,7 +79,7 @@ const NEG_PRECEDENCE: u8 = 3; // -x^2 is -(x^2), but -x*y is (-x)*y
 const POSTFIX_PRECEDENCE: u8 = 5;
 
 /// Built-in functions of one argument.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Func {
     Sin,
     Cos,
@@ -206,7 +211,7 @@ impl Func {
 }
 
 /// Built-in functions of two arguments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Func2 {
     Min,
     Max,
@@ -231,9 +236,41 @@ impl Func2 {
     }
 }
 
+/// The named constants. Irrational, so no `Number` holds them exactly: they stay symbols
+/// (as in Mathematica and SymPy) until `compile` turns them into f64s.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Constant {
+    Pi,
+    E,
+}
+
+impl Constant {
+    pub const ALL: [Constant; 2] = [Constant::Pi, Constant::E];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Constant::Pi => "pi",
+            Constant::E => "e",
+        }
+    }
+
+    /// The nearest f64.
+    pub fn value(self) -> f64 {
+        match self {
+            Constant::Pi => std::f64::consts::PI,
+            Constant::E => std::f64::consts::E,
+        }
+    }
+}
+
 // ---- constructors, so building trees reads like the math --------------------
 
 impl Expr {
+    /// An exact whole number.
+    pub fn int(n: i64) -> Expr {
+        Expr::Num(Number::int(n))
+    }
+
     pub fn var(name: &str) -> Expr {
         Expr::Var(name.to_string())
     }
@@ -278,9 +315,9 @@ pub fn size(expr: &Expr) -> usize {
     1 + children(expr).iter().map(|c| size(c)).sum::<usize>()
 }
 
-fn children(expr: &Expr) -> Vec<&Expr> {
+pub(crate) fn children(expr: &Expr) -> Vec<&Expr> {
     match expr {
-        Expr::Num(_) | Expr::Var(_) => vec![],
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => vec![],
         Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => vec![f],
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => vec![a, b],
         Expr::Integrate { f, lo, hi, .. } => vec![f, lo, hi],
@@ -299,7 +336,7 @@ pub fn free_vars(expr: &Expr) -> BTreeSet<String> {
 
 fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
     match expr {
-        Expr::Num(_) => {}
+        Expr::Num(_) | Expr::Const(_) => {}
         Expr::Var(name) => {
             vars.insert(name.clone());
         }
@@ -339,8 +376,14 @@ pub fn format_number(value: f64) -> String {
 fn to_text(expr: &Expr, parent_prec: u8) -> String {
     let wrap = |text: String, needs_parens: bool| if needs_parens { format!("({text})") } else { text };
     match expr {
-        // a negative literal behaves like unary minus
-        Expr::Num(value) => wrap(format_number(*value), *value < 0.0 && parent_prec >= NEG_PRECEDENCE),
+        // an exact negative number reads like unary minus, and a fraction like a division:
+        // both need parentheses wherever something tighter than `*` holds them (`x^(-1)`,
+        // `x/(1/3)`); `approx(…)` never does
+        Expr::Num(n) => {
+            let loose = n.is_exact() && (n.is_negative() || n.prints_as_fraction());
+            wrap(n.to_string(), loose && parent_prec >= NEG_PRECEDENCE)
+        }
+        Expr::Const(c) => c.name().to_string(),
         Expr::Var(name) => name.clone(),
         Expr::Neg(operand) => {
             wrap(format!("-{}", to_text(operand, NEG_PRECEDENCE)), parent_prec >= NEG_PRECEDENCE)

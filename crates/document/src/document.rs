@@ -274,7 +274,7 @@ impl Document {
     /// Every plot (a line that draws) with its line's id, in order.
     pub fn plots(&self) -> impl Iterator<Item = (ObjectId, &Plot)> {
         self.items().filter_map(|(e, item)| match item {
-            Item::Plot(plot) => Some((e.id, plot)),
+            Item::Plot(plot) => Some((e.id, plot.as_ref())),
             _ => None,
         })
     }

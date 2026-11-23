@@ -21,13 +21,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::calculus::substitute_all;
+use crate::calculus::{simplify, substitute_all};
 use crate::compile::compile;
 use crate::equation::Axis;
 use crate::error::{MathError, Result};
-use crate::expr::{Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
+use crate::expr::{Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
+use crate::number::Number;
 use crate::parser::parse_in;
-use crate::tokenizer::{CONSTANTS, Tok, function_names, tokenize_with};
+use crate::tokenizer::{Tok, function_names, tokenize_with};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
 /// so this keeps tokenizing fast.
@@ -158,7 +159,7 @@ fn check_name(name: &str) -> Result<()> {
     if !name.chars().all(|c| c.is_ascii_alphabetic()) {
         return Err(MathError::new(format!("Names are letters only, not '{name}'")));
     }
-    let builtin = function_names().chain(CONSTANTS.map(|(n, _)| n)).any(|n| n == name);
+    let builtin = function_names().chain(Constant::ALL.map(Constant::name)).any(|n| n == name);
     if builtin {
         return Err(MathError::new(format!("'{name}' is a built-in name")));
     }
@@ -169,7 +170,7 @@ fn check_name(name: &str) -> Result<()> {
 /// definition it uses already inlined.
 #[derive(Debug, Clone, PartialEq)]
 enum Resolved {
-    Constant(f64),
+    Constant(Number),
     Function { params: Vec<String>, body: Expr },
 }
 
@@ -398,9 +399,15 @@ impl Definitions {
             }));
         }
         if def.params.is_empty() {
-            let value = compile(&body, &[])?.eval(&[]);
-            if !value.is_finite() {
-                return Err(MathError::new(format!("{} isn't a number (it works out to {value})", def.body)));
+            // exact when its arithmetic is (`a = 1/3`, `a = 0.1 + 0.2`); otherwise the
+            // approximate value (`a = sqrt(2)`, `a = 2*pi`)
+            let value = match simplify(&body) {
+                Expr::Num(n) => n,
+                _ => Number::Approx(compile(&body, &[])?.eval(&[])),
+            };
+            if !value.to_f64().is_finite() {
+                let shown = value.to_f64();
+                return Err(MathError::new(format!("{} isn't a number (it works out to {shown})", def.body)));
             }
             return Ok(Resolved::Constant(value));
         }
@@ -417,7 +424,7 @@ impl Definitions {
     }
 
     /// A constant's value.
-    pub fn value(&self, name: &str) -> Option<f64> {
+    pub fn value(&self, name: &str) -> Option<Number> {
         match self.resolved.get(name)? {
             Resolved::Constant(value) => Some(*value),
             Resolved::Function { .. } => None,
@@ -471,7 +478,7 @@ impl Definitions {
 /// substituting it copies).
 fn occurrences(expr: &Expr, name: &str) -> usize {
     match expr {
-        Expr::Num(_) => 0,
+        Expr::Num(_) | Expr::Const(_) => 0,
         Expr::Var(v) => usize::from(v == name),
         Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => occurrences(f, name),
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => occurrences(a, name) + occurrences(b, name),

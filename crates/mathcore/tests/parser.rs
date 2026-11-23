@@ -49,7 +49,7 @@ fn implicit_multiplication() {
         ("(x)(y)", "x*y"),
         ("x sin(y)", "x*sin(y)"),
         ("xsin(y)", "x*sin(y)"),
-        ("2pi", "2*3.141592653589793"),
+        ("2pi", "2*pi"),
         ("2|x|", "2*abs(x)"),
         ("|x||y|", "abs(x)*abs(y)"),
     ] {
@@ -72,7 +72,7 @@ fn numbers() {
 
 #[test]
 fn e_without_exponent_digits_is_eulers_number() {
-    assert_eq!(p("3e"), bin(Mul, num(3.0), num(std::f64::consts::E)));
+    assert_eq!(p("3e"), bin(Mul, num(3.0), Expr::Const(mathcore::Constant::E)));
 }
 
 #[test]

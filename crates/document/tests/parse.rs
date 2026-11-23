@@ -160,6 +160,11 @@ fn command() -> impl Strategy<Value = Command> {
             .prop_map(|(hidden, kind, text)| Command::Hide { hidden, kind, text }),
         Just(Command::AutoRange),
         Just(Command::Add(Simulation::Lorenz)),
+        (equation(), prop::sample::select(vec!["{0 <= x <= 2}", "{x^2 + y^2 <= 1}{y > 0}", "{z >= a}"]))
+            .prop_map(|(equation, region)| Command::Restricted {
+                command: Box::new(Command::Plot { equation, colormap: false, color: None }),
+                region: region.to_string(),
+            }),
         (equation(), any::<bool>(), color()).prop_map(|(equation, colormap, color)| Command::Plot {
             equation,
             colormap,

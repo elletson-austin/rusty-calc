@@ -1,0 +1,214 @@
+//! The numbers in expressions: exact or approximate (ROADMAP Track C, C1b).
+//!
+//! An exact number is a fraction (`Rational`): typed decimals are exact (`0.1` is 1/10), and
+//! so is arithmetic on exact numbers. An approximate number is an f64: what `approx(…)`
+//! makes, a literal too large or small to be a fraction (`1e300`), and an exact result
+//! that overflowed. Anything combined with an approximate number is approximate, as in
+//! Mathematica, Maple, SymPy and Maxima. Plotting doesn't care: `compile` turns every
+//! number into an f64 once.
+
+use std::cmp::Ordering;
+use std::fmt;
+
+use crate::expr::{BinOp, format_number};
+use crate::rational::Rational;
+
+/// Equality and order are total, so canonical forms can use numbers in map keys: exact
+/// numbers by value, then approximate ones by value (0 and -0 are equal). An exact 1/10 and
+/// approx(0.1) are different numbers.
+#[derive(Debug, Clone, Copy)]
+pub enum Number {
+    Exact(Rational),
+    /// Always finite.
+    Approx(f64),
+}
+
+impl Ord for Number {
+    fn cmp(&self, other: &Number) -> Ordering {
+        match (self, other) {
+            (Number::Exact(p), Number::Exact(q)) => p.cmp(q),
+            // adding 0.0 turns -0 into 0
+            (Number::Approx(x), Number::Approx(y)) => (x + 0.0).total_cmp(&(y + 0.0)),
+            (Number::Exact(_), Number::Approx(_)) => Ordering::Less,
+            (Number::Approx(_), Number::Exact(_)) => Ordering::Greater,
+        }
+    }
+}
+
+impl PartialOrd for Number {
+    fn partial_cmp(&self, other: &Number) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Number {
+    fn eq(&self, other: &Number) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Number {}
+
+impl Number {
+    /// An exact whole number.
+    pub fn int(n: i64) -> Number {
+        Number::Exact(Rational::integer(i128::from(n)).expect("every i64 fits in an i128 above i128::MIN"))
+    }
+
+    /// A number literal as the tokenizer reads it (`3`, `0.1`, `.5`, `3e2`): exact, digit
+    /// for digit, unless it's too large or small to be a fraction (then approximate).
+    /// `None` when even an f64 can't hold it (`1e400`).
+    pub fn literal(text: &str) -> Option<Number> {
+        if let Some(exact) = Rational::from_decimal(text) {
+            return Some(Number::Exact(exact));
+        }
+        let value: f64 = text.parse().ok()?;
+        value.is_finite().then_some(Number::Approx(value))
+    }
+
+    /// An f64 from outside the CAS (a slider's value, a point's coordinate): exact as the
+    /// decimal it prints as, or approximate when that decimal doesn't fit (or it isn't
+    /// finite, which callers check first).
+    pub fn from_f64(x: f64) -> Number {
+        Rational::from_f64(x).map_or(Number::Approx(x), Number::Exact)
+    }
+
+    pub fn to_f64(self) -> f64 {
+        match self {
+            Number::Exact(q) => q.to_f64(),
+            Number::Approx(x) => x,
+        }
+    }
+
+    pub fn is_exact(self) -> bool {
+        matches!(self, Number::Exact(_))
+    }
+
+    /// The same value, marked approximate.
+    pub fn approximate(self) -> Number {
+        Number::Approx(self.to_f64())
+    }
+
+    /// Exactly the whole number `n` (an approximate number never is).
+    pub fn is_int(self, n: i64) -> bool {
+        matches!(self, Number::Exact(q) if q.to_integer() == Some(i128::from(n)))
+    }
+
+    /// The whole number this is, if it's exact and whole.
+    pub fn exact_integer(self) -> Option<i128> {
+        match self {
+            Number::Exact(q) => q.to_integer(),
+            Number::Approx(_) => None,
+        }
+    }
+
+    pub fn is_negative(self) -> bool {
+        match self {
+            Number::Exact(q) => q.signum() < 0,
+            Number::Approx(x) => x < 0.0,
+        }
+    }
+
+    /// `a op b` worked out, or `None` when it stays written out: undefined (dividing by
+    /// zero, 0 to a negative power, a negative number to a fractional power), an exact
+    /// power that isn't a fraction (2^0.5) or doesn't fit (2^1000, still exact as
+    /// written). Other exact results that overflow turn approximate.
+    pub fn fold(op: BinOp, a: Number, b: Number) -> Option<Number> {
+        let (Number::Exact(p), Number::Exact(q)) = (a, b) else {
+            return fold_f64(op, a.to_f64(), b.to_f64()).map(Number::Approx);
+        };
+        let exact = match op {
+            BinOp::Add => p.checked_add(q),
+            BinOp::Sub => p.checked_sub(q),
+            BinOp::Mul => p.checked_mul(q),
+            BinOp::Div if q.is_zero() => return None,
+            BinOp::Div => p.checked_div(q),
+            BinOp::Pow => {
+                let k = i32::try_from(q.to_integer()?).ok()?;
+                return p.pow(k).map(Number::Exact);
+            }
+        };
+        match exact {
+            Some(r) => Some(Number::Exact(r)),
+            None => fold_f64(op, p.to_f64(), q.to_f64()).map(Number::Approx),
+        }
+    }
+
+    /// Whether this prints with a `/` (`1/3`), so it needs parentheses where a division
+    /// would.
+    pub(crate) fn prints_as_fraction(self) -> bool {
+        matches!(self, Number::Exact(q) if decimal(q).is_none())
+    }
+}
+
+/// f64 arithmetic, `None` where the result is undefined or not finite.
+fn fold_f64(op: BinOp, a: f64, b: f64) -> Option<f64> {
+    let value = match op {
+        BinOp::Add => a + b,
+        BinOp::Sub => a - b,
+        BinOp::Mul => a * b,
+        BinOp::Div if b == 0.0 => return None,
+        BinOp::Div => a / b,
+        BinOp::Pow if (a < 0.0 && b.fract() != 0.0) || (a == 0.0 && b < 0.0) => return None,
+        BinOp::Pow => a.powf(b),
+    };
+    value.is_finite().then_some(value)
+}
+
+impl std::ops::Neg for Number {
+    type Output = Number;
+
+    fn neg(self) -> Number {
+        match self {
+            Number::Exact(q) => Number::Exact(-q),
+            Number::Approx(x) => Number::Approx(-x),
+        }
+    }
+}
+
+impl fmt::Display for Number {
+    /// Text `parse` reads back as the same number. Exact: a decimal when it is one (`0.5`,
+    /// `1e20`, `1.5e-20`), otherwise a fraction (`1/3`). Approximate: `approx(0.1)`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Number::Exact(q) => match decimal(*q) {
+                Some(text) => f.write_str(&text),
+                None => write!(f, "{q}"),
+            },
+            Number::Approx(x) => write!(f, "approx({})", format_number(*x)),
+        }
+    }
+}
+
+/// A terminating decimal as written out (`-0.00000015`), in scientific notation when the
+/// value is at least 10^16 or below 10^-5, like f64's own printing (`-1.5e-7`).
+fn shortest_form(decimal: &str) -> String {
+    let (sign, unsigned) = match decimal.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", decimal),
+    };
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    let digits = format!("{whole}{fraction}");
+    let Some(first) = digits.find(|c| c != '0') else { return decimal.to_string() };
+    // the value is 0.d₁d₂… × 10^(whole.len()), so its first digit is at 10^exponent
+    let exponent = whole.len() as i64 - first as i64 - 1;
+    if (-5..16).contains(&exponent) {
+        return decimal.to_string();
+    }
+    let significant = digits[first..].trim_end_matches('0');
+    let mantissa = match significant.split_at(1) {
+        (lead, "") => lead.to_string(),
+        (lead, rest) => format!("{lead}.{rest}"),
+    };
+    format!("{sign}{mantissa}e{exponent}")
+}
+
+/// The decimal an exact number prints as, when it has one that reads back as exactly that
+/// number: a terminating decimal with at most 38 significant digits (1/2^40 is
+/// 9.094947017729282379150390625e-13, but 1/2^126's 89 digits wouldn't fit an i128).
+fn decimal(q: Rational) -> Option<String> {
+    let text = shortest_form(&q.to_decimal()?);
+    let read = Rational::from_decimal(text.strip_prefix('-').unwrap_or(&text))?;
+    let read = if text.starts_with('-') { -read } else { read };
+    (read == q).then_some(text)
+}

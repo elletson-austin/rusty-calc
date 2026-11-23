@@ -13,7 +13,7 @@ use crate::commands::Command;
 use crate::document::{Document, ObjectId, Rejected, Slider};
 use crate::format::{format_g, tidy};
 use crate::plot::{Color, LorenzAttractor, Plot, PlotKind, Simulation, rgb};
-use crate::reading::{Item, Line, Shape, Style, lorenz_text, shape_of, text_of};
+use crate::reading::{Item, Line, Shape, Style, lorenz_text, region_of, shape_of, text_of};
 use crate::view::ViewMode;
 
 /// The Python version's palette, rounded to 8 bits per channel so files store it exactly.
@@ -145,6 +145,39 @@ pub fn add_hessdet(
     })
 }
 
+/// A drawing command with a restriction (`plot y = x^2 {0 <= x <= 2}`): its line is added at
+/// the end, as typed (without its colour, which goes in the gutter), and kept only if it
+/// reads as a plot. Refused with the line's error otherwise.
+pub fn add_restricted(doc: &Document, command: &Command, region: &str) -> Outcome<Option<ObjectId>> {
+    let (bare, color) = match command.clone() {
+        Command::Plot { equation, colormap, color } => {
+            (Command::Plot { equation, colormap, color: None }, color)
+        }
+        Command::Contour { equation, interval, color } => {
+            (Command::Contour { equation, interval, color: None }, color)
+        }
+        Command::Gradient { equation, normed, color } => {
+            (Command::Gradient { equation, normed, color: None }, color)
+        }
+        Command::Hessdet { equation, interval, color } => {
+            (Command::Hessdet { equation, interval, color: None }, color)
+        }
+        Command::Tangent { text, color } => (Command::Tangent { text, color: None }, color),
+        other => return fail(doc, format!("'{other}' can't be restricted.")),
+    };
+    let line = format!("{bare} {region}");
+    let color = color.unwrap_or_else(|| next_color(doc));
+    let (new_doc, id) = doc.push_line(Line::new(0, line.clone(), color));
+    match new_doc.reading_of(id).map(|r| &r.item) {
+        Some(Item::Plot(plot)) => {
+            let message = format!("Plotted {} {region} ({})", plot.text(), plot.kind().name());
+            done(new_doc, Some(id), message)
+        }
+        Some(Item::Error(message)) => fail(doc, format!("Can't plot '{line}': {message}")),
+        _ => fail(doc, format!("Can't plot '{line}'.")),
+    }
+}
+
 /// Plot the tangent plane to a surface at a point: `text` is `z = x^2 + y^2 at (1, 2)`.
 /// The point may use defined constants, so a slider moves it. `color: None` takes the next
 /// palette color.
@@ -182,7 +215,17 @@ fn with_formula(shape: Shape, formula: &str) -> Shape {
 /// Plot `id`'s formula changed to `formula`, written in the line that holds it.
 fn set_formula(doc: &Document, id: ObjectId, formula: &str) -> Option<Document> {
     let (owner, shape) = formula_line(doc, id)?;
-    doc.with_line_text(owner, &text_of(&with_formula(shape, formula))?)
+    rewrite(doc, owner, &with_formula(shape, formula))
+}
+
+/// Line `id` written from `shape`, keeping the restriction at its end (`{…}`), which the
+/// shape doesn't hold.
+fn rewrite(doc: &Document, id: ObjectId, shape: &Shape) -> Option<Document> {
+    let mut text = text_of(shape)?;
+    if let Some(region) = region_of(doc.line(id)?) {
+        text = format!("{text} {region}");
+    }
+    doc.with_line_text(id, &text)
 }
 
 /// Plot line `id` with how it draws changed by `change` (a contour's interval, a gradient's
@@ -193,7 +236,7 @@ fn restyle(doc: &Document, id: ObjectId, change: impl FnOnce(&mut Style)) -> Opt
         Shape::Row { style, .. } | Shape::Indented { style, .. } => change(style),
         _ => return None,
     }
-    doc.with_line_text(id, &text_of(&shape)?)
+    rewrite(doc, id, &shape)
 }
 
 /// `changed`, if plot line `id` still draws there; otherwise its error.

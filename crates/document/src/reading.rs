@@ -21,7 +21,7 @@
 
 use mathcore::{
     Definition, Definitions, MathError, Problem, is_definition, is_parametric, meaning, parse_equation_with,
-    parse_hessdet_with, parse_tangent_with, split_tangent_text,
+    parse_hessdet_with, parse_restrictions, parse_tangent_with, split_restrictions, split_tangent_text,
 };
 
 use crate::actions::checked_definition;
@@ -68,7 +68,8 @@ pub enum Item {
     Function(String),
     /// A line that draws: a shorthand row (`plot z = x^2`, `contour z = … every 5`) or an
     /// indented line (`plot`, `contour 5`, `tangent at (1, 2)`).
-    Plot(Plot),
+    /// Boxed: a plot holds several expressions, far bigger than the other items.
+    Plot(Box<Plot>),
     /// `lorenz`, `lorenz rho 20`
     Simulation(LorenzAttractor),
     /// What's wrong with the line, for the ⚠ in the gutter. It draws nothing.
@@ -273,7 +274,7 @@ pub fn read(lines: &[Line]) -> Reading {
             }
             Shape::Row { formula, style } => {
                 let item = match draw(formula, style, &resolved, line.color) {
-                    Ok(plot) => Item::Plot(plot),
+                    Ok(plot) => Item::Plot(Box::new(plot)),
                     Err(e) => Item::Error(explain(e, formula)),
                 };
                 (item, None)
@@ -297,6 +298,16 @@ pub fn read(lines: &[Line]) -> Reading {
                     (Item::Simulation(*lorenz), None)
                 }
             },
+        };
+        // a drawing line's restriction (`{…}` at its end), read against the definitions
+        let (item, warning) = match (item, region_of(line)) {
+            (Item::Plot(plot), Some(region)) => {
+                match parse_restrictions(region, &resolved).and_then(|r| plot.with_restriction(r)) {
+                    Ok(plot) => (Item::Plot(Box::new(plot)), warning),
+                    Err(e) => (Item::Error(explain(e, region)), None),
+                }
+            }
+            (item, _) => (item, warning),
         };
         readings.push(LineReading { item, warning });
     }
@@ -355,7 +366,7 @@ fn read_indented(
         return error(format!("line {n} is a curve or a point: it can only be plotted (plot)"));
     }
     match draw(formula, style, defs, color) {
-        Ok(plot) => (Item::Plot(plot), warning),
+        Ok(plot) => (Item::Plot(Box::new(plot)), warning),
         Err(e) => error(explain(e, formula)),
     }
 }
@@ -456,9 +467,39 @@ pub(crate) fn shape_of(line: &Line) -> Shape {
     if line.indent >= 2 {
         return Shape::Error("a line can be indented only once, under a formula".to_string());
     }
+    // a restriction (`{…}` at the end) is read apart (`region_of`), and only a drawing line
+    // takes one
+    let (text, region) = split_restrictions(text);
+    let shape = shape_of_text(text, line.indent);
+    match (&shape, region) {
+        (_, None) | (Shape::Row { .. } | Shape::Indented { .. } | Shape::Error(_), Some(_)) => shape,
+        (Shape::Function(formula), Some(region)) => Shape::Error(format!(
+            "a restriction goes on the line that draws: plot {formula} {region}, or under it: plot {region}"
+        )),
+        (Shape::Blank | Shape::Comment | Shape::Definition(_) | Shape::Simulation(_), Some(region)) => {
+            Shape::Error(format!("a restriction goes at the end of a drawing line: plot {region}"))
+        }
+    }
+}
+
+/// The restriction at the end of a line (`{0 <= x <= 1}{y > 0}`), if it has one; comments
+/// and blank lines have none.
+pub(crate) fn region_of(line: &Line) -> Option<&str> {
+    let text = line.text.trim();
+    if text.starts_with('#') {
+        return None;
+    }
+    split_restrictions(text).1
+}
+
+/// What a line looks like from its text (without its restriction) and indent.
+fn shape_of_text(text: &str, indent: u8) -> Shape {
+    if text.is_empty() {
+        return Shape::Blank;
+    }
     let (word, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
     let (word, rest) = (word.to_lowercase(), rest.trim());
-    if line.indent == 1 {
+    if indent == 1 {
         return indented_shape(&word, rest);
     }
     match word.as_str() {

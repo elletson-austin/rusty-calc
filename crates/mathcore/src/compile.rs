@@ -82,7 +82,8 @@ pub fn compile(expr: &Expr, inputs: &[&str]) -> Result<Compiled> {
 fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Node {
     let mut go = |e: &Expr, scope: &mut Vec<String>| Box::new(lower(e, scope, slot_count));
     match expr {
-        Expr::Num(value) => Node::Const(*value),
+        Expr::Num(value) => Node::Const(value.to_f64()),
+        Expr::Const(c) => Node::Const(c.value()),
         Expr::Var(name) => {
             let slot = scope.iter().rposition(|v| v == name);
             Node::Slot(slot.expect("compile() checked every free variable is an input"))

@@ -11,9 +11,11 @@
 
 use std::collections::BTreeSet;
 
+use crate::compile::compile;
 use crate::definitions::Definitions;
 use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, size};
+use crate::number::Number;
 use crate::tangent::tangent_call;
 use crate::tokenizer::{Tok, Token, tokenize_with};
 
@@ -142,7 +144,7 @@ impl Parser<'_> {
             }
             self.advance();
             let right = self.binary(op.precedence() + 1)?;
-            left = Expr::bin(op, left, right);
+            left = fraction(op, left, right);
         }
         self.depth -= chain;
         Ok(left)
@@ -208,6 +210,7 @@ impl Parser<'_> {
         let token = self.advance();
         match token.tok {
             Tok::Number(value) => Ok(Expr::Num(value)),
+            Tok::Constant(c) => Ok(Expr::Const(c)),
             Tok::Variable(name) | Tok::UserFunction(name) if self.defs.is_broken(&name) => {
                 Err(MathError::at(format!("uses {name}, which has an error"), token.pos))
             }
@@ -249,8 +252,63 @@ impl Parser<'_> {
 }
 
 /// `name(args)` → the right kind of node, checking the number and kind of arguments.
+/// `left op right`, except that an exact integer over an exact integer (not 0) is one
+/// number: `1/3` reads as the fraction 1/3, as in Mathematica and SymPy, just as `-3` reads
+/// as the number −3. So the fraction prints as `1/3` and reads back as itself.
+fn fraction(op: BinOp, left: Expr, right: Expr) -> Expr {
+    if op == BinOp::Div
+        && let (Expr::Num(a), Expr::Num(b)) = (&left, &right)
+        && a.exact_integer().is_some()
+        && b.exact_integer().is_some_and(|b| b != 0)
+        && let Some(quotient) = Number::fold(BinOp::Div, *a, *b)
+    {
+        return Expr::Num(quotient);
+    }
+    Expr::bin(op, left, right)
+}
+
+/// `approx(e)`: every number and constant in `e` approximate, and each piece with no
+/// variables worked out to one approximate number (`approx(1/3)` is 0.333…, `approx(x/3)`
+/// is x/approx(3)). Works bottom up, so each node is worked out once.
+fn approximate(expr: &Expr) -> Expr {
+    let approx = |e: &Expr| Box::new(approximate(e));
+    let node = match expr {
+        Expr::Num(n) => return Expr::Num(n.approximate()),
+        Expr::Const(c) => return Expr::Num(Number::Approx(c.value())),
+        Expr::Var(_) => return expr.clone(),
+        Expr::Neg(f) => Expr::Neg(approx(f)),
+        Expr::Bin(op, a, b) => Expr::Bin(*op, approx(a), approx(b)),
+        Expr::Call(func, a) => Expr::Call(*func, approx(a)),
+        Expr::Call2(func, a, b) => Expr::Call2(*func, approx(a), approx(b)),
+        Expr::Diff(f, var) => return Expr::Diff(approx(f), var.clone()),
+        Expr::Integrate { f, var, lo, hi } => {
+            return Expr::Integrate { f: approx(f), var: var.clone(), lo: approx(lo), hi: approx(hi) };
+        }
+    };
+    let all_numbers = match &node {
+        Expr::Neg(a) | Expr::Call(_, a) => matches!(**a, Expr::Num(_)),
+        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => matches!((&**a, &**b), (Expr::Num(_), Expr::Num(_))),
+        _ => false,
+    };
+    if all_numbers
+        && let Ok(f) = compile(&node, &[])
+        && let value = f.eval(&[])
+        && value.is_finite()
+    {
+        return Expr::Num(Number::Approx(value));
+    }
+    node
+}
+
 fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
     let wrong_count = |count: usize| MathError::at(format!("{name}() can't take {count} argument(s)"), pos);
+
+    if name == "approx" {
+        return match <[Expr; 1]>::try_from(args) {
+            Ok([e]) => Ok(approximate(&e)),
+            Err(args) => Err(wrong_count(args.len())),
+        };
+    }
 
     if name == "diff" {
         let usage = MathError::at("diff() is written diff(f) or diff(f, x)", pos);

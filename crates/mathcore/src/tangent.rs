@@ -18,6 +18,7 @@ use crate::definitions::Definitions;
 use crate::equation::{Equation, parse_equation_with};
 use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Expr, format_number, free_vars};
+use crate::number::Number;
 use crate::parametric::split_tuple;
 use crate::parser::parse_with;
 
@@ -51,9 +52,13 @@ fn value_and_slopes(f: &Expr, vars: &[&str], point: &[f64]) -> Result<(f64, Vec<
     Ok((value, slopes))
 }
 
-/// value + Σ slopeᵢ·(varᵢ − pointᵢ), written the way `linearize` describes.
+/// value + Σ slopeᵢ·(varᵢ − pointᵢ), written the way `linearize` describes. Its numbers are
+/// f64s (worked out numerically, or a dragged point), written as the decimals they print as
+/// (`Number::from_f64`), so the tangent reads as it always has.
 fn linear_expr(value: f64, vars: &[&str], point: &[f64], slopes: &[f64]) -> Expr {
-    let mut result = Expr::Num(value);
+    let number = |x: f64| Expr::Num(Number::from_f64(x));
+    // None while there's no term yet (a value of 0 isn't written)
+    let mut result = (value != 0.0).then(|| number(value));
     for ((var, &p), &slope) in vars.iter().zip(point).zip(slopes) {
         if slope == 0.0 {
             continue;
@@ -62,21 +67,21 @@ fn linear_expr(value: f64, vars: &[&str], point: &[f64], slopes: &[f64]) -> Expr
         let shift = if p == 0.0 {
             Expr::var(var)
         } else if p < 0.0 {
-            Expr::bin(BinOp::Add, Expr::var(var), Expr::Num(-p))
+            Expr::bin(BinOp::Add, Expr::var(var), number(-p))
         } else {
-            Expr::bin(BinOp::Sub, Expr::var(var), Expr::Num(p))
+            Expr::bin(BinOp::Sub, Expr::var(var), number(p))
         };
         let (op, slope) = if slope < 0.0 { (BinOp::Sub, -slope) } else { (BinOp::Add, slope) };
         // a slope of 1 is just the shift: `(x - 4)`, not `1*(x - 4)`
-        let term = if slope == 1.0 { shift } else { Expr::bin(BinOp::Mul, Expr::Num(slope), shift) };
-        result = match (result, op) {
+        let term = if slope == 1.0 { shift } else { Expr::bin(BinOp::Mul, number(slope), shift) };
+        result = Some(match (result, op) {
             // no constant term: just the term, or its negative
-            (Expr::Num(0.0), BinOp::Add) => term,
-            (Expr::Num(0.0), BinOp::Sub) => Expr::negate(term),
-            (r, op) => Expr::bin(op, r, term),
-        };
+            (None, BinOp::Add) => term,
+            (None, _) => Expr::negate(term),
+            (Some(r), op) => Expr::bin(op, r, term),
+        });
     }
-    result
+    result.unwrap_or(Expr::int(0))
 }
 
 /// `x = -1`, or `(0, 0)`.

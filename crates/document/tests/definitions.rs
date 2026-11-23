@@ -4,6 +4,7 @@
 use document::actions::{self, RESERVED_NAMES};
 use document::commands::{self, HELP};
 use document::{Document, Level, Outcome, Plot, Session};
+use mathcore::Number;
 
 fn run(lines: &[&str]) -> Document {
     lines.iter().fold(Document::default(), |doc, line| {
@@ -42,7 +43,7 @@ fn refused(doc: &Document, line: &str) -> String {
 fn typing_a_definition_defines_it() {
     let outcome = commands::run(&Document::default(), "a = 2");
     assert_eq!(texts(&outcome), ["Defined a = 2"]);
-    assert_eq!(outcome.doc.resolved().value("a"), Some(2.0));
+    assert_eq!(outcome.doc.resolved().value("a"), Some(Number::int(2)));
     assert_eq!(outcome.doc.plots().count(), 0, "a definition draws nothing");
     let function = commands::run(&outcome.doc, "f(x)=x^2 + a");
     assert_eq!(texts(&function), ["Defined f(x) = x^2 + a"]);
@@ -245,7 +246,7 @@ fn undo_restores_a_definition_and_the_plots_that_use_it() {
     assert_eq!(value(session.doc(), &[1.0]), 7.0);
     session.run_command("undo");
     assert_eq!(value(session.doc(), &[1.0]), 2.0);
-    assert_eq!(session.doc().resolved().value("a"), Some(2.0));
+    assert_eq!(session.doc().resolved().value("a"), Some(Number::int(2)));
 }
 
 #[test]

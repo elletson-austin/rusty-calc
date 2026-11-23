@@ -8,7 +8,10 @@ use glam::{DMat4, DVec3};
 use mathcore::Point;
 
 use crate::camera::Camera;
-use crate::meshes::{Bounds, Mesh, NearWalls, Range, Region, axes_mesh, grid_mesh, near_walls, plot_mesh};
+use crate::integral::integral_note;
+use crate::meshes::{
+    Bounds, Mesh, NearWalls, Range, Region, Shape, axes_mesh, grid_mesh, near_walls, outline_mesh, plot_mesh,
+};
 
 /// Every 5th grid line is major (brighter, and labelled).
 pub const MAJOR_EVERY: i64 = 5;
@@ -19,6 +22,10 @@ pub enum Key {
     Axes,
     Grid,
     Plot(ObjectId),
+    /// A restricted plot's region's outline (drawn after the plot).
+    Outline(ObjectId),
+    /// A restricted graph's integral over its region: no drawing, only a note.
+    Integral(ObjectId),
 }
 
 /// Everything a mesh depends on: same signature, same mesh. The cache rebuilds a mesh
@@ -41,6 +48,16 @@ pub enum Signature {
         plot: Box<Plot>,
         region: Region,
     }, // boxed: a plot is much bigger than the other variants
+    /// The integral of a restricted curve or surface over its region, inside the box.
+    Integral {
+        plot: Box<Plot>,
+        bounds: Bounds,
+    },
+    /// The outline of a restricted plot's region.
+    Outline {
+        plot: Box<Plot>,
+        region: Region,
+    },
 }
 
 impl Signature {
@@ -53,6 +70,12 @@ impl Signature {
                 (mesh.vertex_count() > 0).then_some(mesh)
             }
             Signature::Plot { plot, region } => plot_mesh(plot, *region),
+            Signature::Outline { plot, region } => outline_mesh(plot, *region),
+            Signature::Integral { plot, bounds } => integral_note(plot, *bounds).map(|note| Mesh {
+                shape: Shape::Lines(Vec::new()),
+                labels: Vec::new(),
+                note: Some(note),
+            }),
         }
     }
 }
@@ -171,14 +194,31 @@ pub fn frame_with_window(
         Region::ThreeD(_) => None,
         Region::Plane { plane, h_range, v_range } => Some(sample_window(previous, plane, h_range, v_range)),
     };
-    let plots = doc.visible_plots().map(|(id, plot)| {
+    let plots = doc.visible_plots().flat_map(|(id, plot)| {
         let region = match (plot.kind(), window) {
             (PlotKind::Contour { .. } | PlotKind::Hessdet { .. }, Some(w)) => {
                 Region::Plane { plane: w.plane, h_range: w.h_range, v_range: w.v_range }
             }
             _ => region,
         };
-        DrawItem { key: Key::Plot(id), signature: Signature::Plot { plot: Box::new(plot.clone()), region } }
+        let item = DrawItem {
+            key: Key::Plot(id),
+            signature: Signature::Plot { plot: Box::new(plot.clone()), region },
+        };
+        // a restricted plot of two inputs brings its region's outline (decided without
+        // building it: that's the cache's job), and a restricted curve or surface its integral
+        let restricted = !plot.restriction().is_empty();
+        let two_inputs = plot.restriction_vars().is_some_and(|vars| vars.len() == 3);
+        let outline = (restricted && two_inputs).then(|| DrawItem {
+            key: Key::Outline(id),
+            signature: Signature::Outline { plot: Box::new(plot.clone()), region },
+        });
+        let integral = (restricted && matches!(plot.kind(), PlotKind::Curve | PlotKind::Surface { .. }))
+            .then(|| DrawItem {
+                key: Key::Integral(id),
+                signature: Signature::Integral { plot: Box::new(plot.clone()), bounds: doc.view().bounds() },
+            });
+        std::iter::once(item).chain(outline).chain(integral)
     });
     let items = std::iter::once(background).chain(plots).collect();
     let light = match region {

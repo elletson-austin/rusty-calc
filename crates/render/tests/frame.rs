@@ -205,3 +205,14 @@ fn orbiting_to_the_far_side_moves_the_ticks_to_the_walls_facing_it() {
     // a small orbit keeps them: the axes aren't rebuilt for it
     assert_eq!(near(camera.orbited(pixels(5.0), 0.0)), front);
 }
+
+#[test]
+fn a_restricted_surface_brings_its_outline() {
+    let d = doc(&["z = x*y", "plot z = x*y {x^2 + y^2 <= 1}"]);
+    let keys: Vec<Key> = plan(&d).items.iter().map(|i| i.key).collect();
+    let ids: Vec<_> = d.plots().map(|(id, _)| id).collect();
+    assert_eq!(
+        keys,
+        [Key::Axes, Key::Plot(ids[0]), Key::Plot(ids[1]), Key::Outline(ids[1]), Key::Integral(ids[1])]
+    );
+}
