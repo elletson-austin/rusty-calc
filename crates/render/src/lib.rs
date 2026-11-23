@@ -25,8 +25,9 @@ pub use frame::{
     DrawItem, Frame, Key, SampleWindow, Signature, WINDOW_MARGIN, frame, frame_with_window, sample_window,
 };
 pub use meshes::{
-    BOLD, BOX_EDGES, Bounds, DEFAULT_BOUNDS, GridVertex, Label, LineVertex, Mesh, Place, Range, Region,
-    Shape, SurfaceVertex, axes_mesh, grid_mesh, height_color, plot_mesh, point_shown,
+    BOLD, BOX_EDGES, Bounds, DEFAULT_BOUNDS, GRID_TEXT, GridVertex, Label, LineVertex, Mesh, NearWalls,
+    Place, Range, Region, Shape, SurfaceVertex, axes_mesh, grid_mesh, height_color, near_walls, plot_mesh,
+    point_shown,
 };
 pub use navigation::{Input, Navigated, navigate};
 pub use readout::{PlanePoint, ReadoutLine, plane_point, readout};

@@ -69,7 +69,19 @@ pub fn labels<'a>(
                 painter.rect_filled(patch, 3.0, BACKGROUND);
                 painter.galley(patch.center() - galley.size() / 2.0, galley, color);
             }
-            Place::BottomEdge | Place::LeftEdge | Place::AboveLeft | Place::Dot | Place::OnLine => {} // out of view
+            Place::Center if rect.contains(at) => {
+                painter.text(at, Align2::CENTER_CENTER, &label.text, FontId::proportional(12.0), color);
+            }
+            Place::Name if rect.contains(at) => {
+                painter.text(at, Align2::CENTER_CENTER, &label.text, FontId::proportional(15.0), color);
+            }
+            Place::BottomEdge
+            | Place::LeftEdge
+            | Place::AboveLeft
+            | Place::Dot
+            | Place::OnLine
+            | Place::Center
+            | Place::Name => {} // out of view
         }
     }
 }

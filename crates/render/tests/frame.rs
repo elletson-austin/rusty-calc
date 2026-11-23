@@ -32,11 +32,14 @@ fn in_3d_the_axes_then_every_plot() {
     let keys: Vec<Key> = plan.items.iter().map(|i| i.key).collect();
     let ids: Vec<Key> = doc.plots().map(|(id, _)| Key::Plot(id)).collect();
     assert_eq!(keys, [vec![Key::Axes], ids].concat());
-    assert_eq!(plan.items[0].signature, Signature::Axes { bounds: DEFAULT_BOUNDS });
+    assert!(matches!(plan.items[0].signature, Signature::Axes { bounds: DEFAULT_BOUNDS, .. }));
     let axes = plan.items[0].signature.build().unwrap();
     let Shape::Lines(vertices) = &axes.shape else { panic!("axes are lines") };
     assert_eq!(vertices[1].position, [10.0, 0.0, 0.0], "the x axis reaches the default box's wall");
-    assert!(axes.labels.is_empty());
+    // named, and ticked on the walls facing the default camera (+x, +y)
+    assert!(axes.labels.iter().any(|l| l.text == "z"));
+    let Signature::Axes { near, .. } = plan.items[0].signature else { panic!() };
+    assert_eq!(near, render::NearWalls { x_high: true, y_high: true });
 }
 
 #[test]
@@ -185,4 +188,20 @@ fn frame_alone_and_3d_need_no_window() {
     let d = doc(&["contour z = x^2 + y^2", "view xy"]);
     assert!(plan(&d).window.is_some(), "frame() makes a fresh one");
     assert_eq!(plan(&doc(&["contour z = x^2 + y^2"])).window, None, "none in 3D");
+}
+
+#[test]
+fn orbiting_to_the_far_side_moves_the_ticks_to_the_walls_facing_it() {
+    let d = doc(&["z = x*y"]);
+    let Camera::ThreeD(camera) = Cameras::default().for_view(d.view()) else { panic!("3D") };
+    let near = |c: Camera3D| match frame(&d, Camera::ThreeD(c), SIZE.0, SIZE.1).items[0].signature {
+        Signature::Axes { near, .. } => near,
+        _ => panic!("the axes first"),
+    };
+    let front = near(camera);
+    let pixels = |degrees: f64| degrees / render::camera::ORBIT_DEGREES_PER_PIXEL;
+    let behind = near(camera.orbited(pixels(180.0), 0.0));
+    assert_eq!((behind.x_high, behind.y_high), (!front.x_high, !front.y_high));
+    // a small orbit keeps them: the axes aren't rebuilt for it
+    assert_eq!(near(camera.orbited(pixels(5.0), 0.0)), front);
 }

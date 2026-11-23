@@ -7,8 +7,8 @@ finish. Todos.md is the feature list; this file says how and in what order.
 
 ## Start here (as of 2026-11-22)
 
-**Next: M6c, 3D axis labels and ticks** (then M6d: "M6: polish" under the multivariable
-pass; M6a, colour by height, and M6b, contour level labels, are done). Done 2026-11-22: stage R1 (the
+**Next: M6d, one plot's own domain** (its own design first: "M6: polish" under the multivariable
+pass; M6a colour by height, M6b contour level labels and M6c 3D ticks are done). Done 2026-11-22: stage R1 (the
 editor: R1a, E1–E4; the `Editor` branch merged into `main`, work is on `main` again) and
 M5, `hessdet` (the second derivative test). See "The editor" and "R1 plan" under Revision
 R, and "M5 design". The optional `plot f` shortcut stays for later. R is the user's design:
@@ -736,9 +736,26 @@ recommended option every time): **M6a** colour by height, **M6b** contour level 
         apart; none in 3D; hessdet's "0"; the note for a widened interval, none for auto),
         and a GPU test (`contour_levels_are_labelled`: the picture, and the editor's note
         for line 2 but not line 1), looked at.
-- [ ] **M6c. 3D axis labels and ticks**: x, y, z at the axes' ends, and about 5 tick numbers
-      with small tick marks along the box's edges nearest the viewer (one bottom edge per
-      horizontal axis, one vertical edge for z), so they don't hide behind plots.
+- [x] **M6c. 3D axis labels and ticks** (2026-11-22): x, y, z at the axes' ends, and about 5
+      tick numbers with small tick marks along the box's edges nearest the viewer (one
+      bottom edge per horizontal axis, one vertical edge for z), so they don't hide behind
+      plots. How it landed:
+      - render: `near_walls(bounds, eye) → NearWalls { x_high, y_high }` (the walls on the
+        eye's side of the box's middle), part of `Signature::Axes`, so orbiting rebuilds
+        the axes only when a wall flips. `axes_mesh(bounds, near)`: x ticks along the
+        bottom edge on the near y wall, y along the bottom edge on the near x wall, z up
+        the side edge at the near x wall and the far y wall (a side of the picture, not
+        its front). Tick marks 2.5% of the box out, numbers 8% out (`Place::Center`,
+        grey); names 6% past each + end (`Place::Name`, 15 pt, the axis colour lightened
+        to read on the dark background).
+      - `ticks(range)`: `nice_spacing` multiples (at most 12), each written with enough
+        significant digits to tell neighbours apart. A test caught the first version
+        writing every z tick of a box at 1 000 000 as "1e+06".
+      - Tests: render (the near walls, ticks on the right edges and moving with the
+        camera, names at the ends, tidy and distinct ticks for odd boxes (shown to fail
+        with the old formatting), a frame test that orbiting 180° flips the walls and 5°
+        doesn't), and a GPU test (`the_3d_box_has_ticks_on_the_walls_facing_the_camera`:
+        front and behind), looked at.
 - [ ] **M6d. One plot's own domain** (a region for a double integral): its own design first.
 
 ## Revision R: operations on functions, and plotting their results (major design revision)

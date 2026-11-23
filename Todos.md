@@ -5,7 +5,7 @@ session. ROADMAP.md has the plan and the "done when" for each step; its **"Start
 section says what's next. The Python version's DESIGN.md still explains the vision and
 principles.
 
-**Next: 3D axis labels and ticks (M6c), then one plot's domain (M6d).** Stage R1 (the editor,
+**Next: one plot's own domain (M6d), starting with its design.** Stage R1 (the editor,
 E1–E4) and `hessdet` (M5) done 2026-11-22.
 
 ## Architecture (in order; details in ROADMAP.md)
@@ -36,7 +36,7 @@ E1–E4) and `hessdet` (M5) done 2026-11-22.
 - [x] Tangent line to a curve: `tangent y = x^2 at 1`
 - [x] Drag a tangent's point (along the surface in 3D, along the curve in 2D)
 - [x] Points: `(1, 2, 3)`, `(a, b)`; drag them (2D, and level in 3D with the wheel for height)
-- [ ] Axis labels (x, y, z) and tick numbers in the 3D view
+- [x] Axis labels (x, y, z) and tick numbers in the 3D view (on the edges facing the camera)
 - [x] Color surfaces by height: `plot colormap` (a viridis-like ramp over the box's height)
 
 ## Next semester

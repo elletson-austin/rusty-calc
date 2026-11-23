@@ -524,6 +524,37 @@ fn contour_levels_are_labelled() {
     }
 }
 
+/// The 3D box's axis names and tick numbers, from the front and from behind: the numbers
+/// follow the walls facing the camera.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_3d_box_has_ticks_on_the_walls_facing_the_camera() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["z = x*y/10", "range z -5 5"]);
+        let front = shot(&mut harness, "3d_ticks_front", scale);
+        assert!(
+            front.count(render::GRID_TEXT) > front.visible(20.0),
+            "tick numbers: {}",
+            front.count(render::GRID_TEXT)
+        );
+        // orbit half way round: drag across the view, 180° worth of points
+        let points = (180.0 / render::camera::ORBIT_DEGREES_PER_PIXEL) as f32;
+        let start = egui::pos2(830.0, 650.0);
+        harness.drag_at(start);
+        harness.run();
+        for step in 1..=10 {
+            harness.hover_at(start + egui::vec2(-points * step as f32 / 10.0, 0.0));
+            harness.run();
+        }
+        harness.drop_at(start + egui::vec2(-points, 0.0));
+        harness.run();
+        let behind = shot(&mut harness, "3d_ticks_behind", scale);
+        assert!(behind.count(render::GRID_TEXT) > behind.visible(20.0));
+    }
+}
+
 /// A surface coloured by height: blue low, yellow high, beside a one-colour one.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]

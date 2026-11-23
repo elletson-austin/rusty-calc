@@ -9,6 +9,8 @@ use render::{
 };
 
 const RED: Color = [1.0, 0.0, 0.0];
+/// The walls nearest a camera in front of the box, at +x, +y (as the default camera is).
+const FRONT: render::NearWalls = render::NearWalls { x_high: true, y_high: true };
 
 fn graph(text: &str) -> Plot {
     Plot::graph(parse_equation(text).unwrap(), RED).unwrap()
@@ -35,8 +37,8 @@ fn close(a: f32, b: f32, tol: f32) -> bool {
 
 #[test]
 fn axes_are_colored_x_red_y_green_z_blue() {
-    let Shape::Lines(vertices) = axes_mesh(DEFAULT_BOUNDS).shape else { panic!("axes are lines") };
-    assert_eq!(vertices.len(), 6 + 24, "3 axes, then the box's 12 edges");
+    let Shape::Lines(vertices) = axes_mesh(DEFAULT_BOUNDS, FRONT).shape else { panic!("axes are lines") };
+    assert_eq!(vertices[..30].len(), 6 + 24, "3 axes, then the box's 12 edges (then tick marks)");
     assert_eq!(vertices[1], LineVertex { position: [10.0, 0.0, 0.0], color: [1.0, 0.0, 0.0], width: 1.0 });
     assert_eq!(vertices[5], LineVertex { position: [0.0, 0.0, 10.0], color: [0.0, 0.0, 1.0], width: 1.0 });
 }
@@ -66,7 +68,7 @@ fn grid_labels_sit_on_the_bottom_and_left_edges() {
         match label.place {
             Place::BottomEdge => assert_eq!(label.anchor[2], -2.0, "{label:?}"),
             Place::LeftEdge => assert_eq!(label.anchor[0], 3.0, "{label:?}"),
-            Place::AboveLeft | Place::Dot | Place::OnLine => {
+            Place::AboveLeft | Place::Dot | Place::OnLine | Place::Center | Place::Name => {
                 panic!("grid numbers go on the edges: {label:?}")
             }
         }
@@ -107,7 +109,7 @@ fn nothing_is_labelled_in_3d() {
         let mesh = plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)).unwrap();
         assert!(mesh.labels.is_empty(), "{}", plot.text());
     }
-    assert!(axes_mesh(DEFAULT_BOUNDS).labels.is_empty());
+    // (the 3D axes have their names and tick numbers: see the axis tick tests)
 }
 
 #[test]
@@ -441,8 +443,8 @@ fn contour_levels_are_picked_inside_the_box_height() {
 #[test]
 fn axes_span_the_box_and_its_edges_are_outlined() {
     let bounds = [(-2.0, 4.0), (-10.0, 10.0), (0.0, 200.0)];
-    let Shape::Lines(vertices) = axes_mesh(bounds).shape else { panic!("axes are lines") };
-    let (axes, edges) = vertices.split_at(6);
+    let Shape::Lines(vertices) = axes_mesh(bounds, FRONT).shape else { panic!("axes are lines") };
+    let (axes, edges) = vertices[..30].split_at(6);
     assert_eq!(axes[0].position, [-2.0, 0.0, 0.0]);
     assert_eq!(axes[1].position, [4.0, 0.0, 0.0]);
     assert_eq!(axes[5].position, [0.0, 0.0, 200.0]);
@@ -758,4 +760,99 @@ fn a_widened_interval_is_noted() {
     );
     let mesh = plot_mesh(&hessdet("z = x^3 - 3x*y^2", Some(0.5)), region).unwrap();
     assert!(mesh.note.is_some(), "a hessdet's levels too");
+}
+
+// ---- 3D axis names and ticks (M6c) ----
+
+#[test]
+fn the_near_walls_are_the_ones_on_the_eyes_side() {
+    let near = |eye| render::near_walls(DEFAULT_BOUNDS, eye);
+    assert_eq!(near([30.0, 20.0, 15.0]), render::NearWalls { x_high: true, y_high: true });
+    assert_eq!(near([-30.0, 20.0, 15.0]), render::NearWalls { x_high: false, y_high: true });
+    assert_eq!(near([5.0, -40.0, -3.0]), render::NearWalls { x_high: true, y_high: false });
+    // measured from the box's middle, not the origin
+    let off = [(10.0, 30.0), (-10.0, 10.0), (-10.0, 10.0)];
+    assert!(!render::near_walls(off, [15.0, 0.0, 0.0]).x_high, "x = 15 is below the middle, 20");
+}
+
+fn ticks(mesh: &Mesh) -> Vec<&Label> {
+    mesh.labels.iter().filter(|l| l.place == Place::Center && l.color == render::GRID_TEXT).collect()
+}
+
+#[test]
+fn tick_numbers_run_along_the_near_bottom_edges_and_a_side_edge() {
+    let mesh = axes_mesh(DEFAULT_BOUNDS, FRONT);
+    let ticks = ticks(&mesh);
+    // x ticks: along x, by the near (+y) wall, below the floor
+    let along = |axis: usize| -> Vec<&&Label> {
+        ticks.iter().filter(|l| (0..3).filter(|&i| i != axis).all(|i| l.anchor[i].abs() > 10.0)).collect()
+    };
+    let xs = along(0);
+    let values: Vec<&str> = xs.iter().map(|l| l.text.as_str()).collect();
+    assert_eq!(values, ["-10", "-5", "0", "5", "10"]);
+    for l in &xs {
+        assert_eq!(l.anchor[0], l.text.parse::<f64>().unwrap(), "at its value");
+        assert!(l.anchor[1] > 10.0 && l.anchor[2] < -10.0, "outside the near bottom edge: {l:?}");
+    }
+    let ys = along(1);
+    assert_eq!(ys.len(), 5);
+    assert!(ys.iter().all(|l| l.anchor[0] > 10.0 && l.anchor[2] < -10.0), "by the near (+x) wall, below");
+    // z: up the side edge at the near x wall and the far y wall
+    let zs = along(2);
+    assert_eq!(zs.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["-10", "-5", "0", "5", "10"]);
+    assert!(zs.iter().all(|l| l.anchor[0] > 10.0 && l.anchor[1] < -10.0), "{zs:?}");
+}
+
+#[test]
+fn the_ticks_move_to_whichever_walls_face_the_camera() {
+    let behind = axes_mesh(DEFAULT_BOUNDS, render::NearWalls { x_high: false, y_high: false });
+    let xs: Vec<&Label> = ticks(&behind).into_iter().filter(|l| l.anchor[0].abs() <= 10.0).collect();
+    assert!(!xs.is_empty() && xs.iter().all(|l| l.anchor[1] < -10.0), "the x ticks by the -y wall now");
+}
+
+#[test]
+fn the_axes_are_named_at_their_ends_in_their_colours() {
+    let mesh = axes_mesh(DEFAULT_BOUNDS, FRONT);
+    let names: Vec<(&str, Color, Point3)> = mesh
+        .labels
+        .iter()
+        .filter(|l| l.place == Place::Name)
+        .map(|l| (l.text.as_str(), l.color, l.anchor))
+        .collect();
+    assert_eq!(names.len(), 3);
+    assert_eq!((names[0].0, names[0].1), ("x", [1.0, 0.6, 0.6]), "red, lightened to read on the dark");
+    assert!(names[0].2[0] > 10.0 && names[0].2[1] == 0.0, "beyond the +x end: {:?}", names[0].2);
+    assert_eq!((names[1].0, names[2].0), ("y", "z"));
+    assert!(names[2].2[2] > 10.0);
+}
+
+type Point3 = [f64; 3];
+
+#[test]
+fn ticks_are_tidy_and_few_for_any_box() {
+    for bounds in [
+        [(-2.0, 4.0), (-10.0, 10.0), (0.0, 200.0)],
+        [(0.1, 0.3), (-1e-3, 1e-3), (1e6, 1e6 + 7.0)],
+        [(-1e30, 1e30), (-1.0, 1.0), (-1.0, 1.0)],
+    ] {
+        let mesh = axes_mesh(bounds, FRONT);
+        let ticks = ticks(&mesh);
+        assert!(!ticks.is_empty() && ticks.len() <= 3 * 12, "{bounds:?}: {}", ticks.len());
+        assert!(ticks.iter().all(|l| l.text.len() <= 8), "{ticks:?}");
+        // on each axis, neighbours read differently (the z ticks of a box at 1e6 aren't all
+        // "1e+06"); a tick's axis is the one its anchor is inside the box along
+        for axis in 0..3 {
+            let inside = |l: &&&Label| {
+                (0..3).all(|i| {
+                    let within = bounds[i].0 <= l.anchor[i] && l.anchor[i] <= bounds[i].1;
+                    within == (i == axis)
+                })
+            };
+            let mut texts: Vec<&str> = ticks.iter().filter(inside).map(|l| l.text.as_str()).collect();
+            let count = texts.len();
+            texts.sort_unstable();
+            texts.dedup();
+            assert_eq!(texts.len(), count, "{bounds:?}, axis {axis}: {texts:?}");
+        }
+    }
 }

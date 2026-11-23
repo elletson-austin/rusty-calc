@@ -8,7 +8,7 @@ use glam::{DMat4, DVec3};
 use mathcore::Point;
 
 use crate::camera::Camera;
-use crate::meshes::{Bounds, Mesh, Range, Region, axes_mesh, grid_mesh, plot_mesh};
+use crate::meshes::{Bounds, Mesh, NearWalls, Range, Region, axes_mesh, grid_mesh, near_walls, plot_mesh};
 
 /// Every 5th grid line is major (brighter, and labelled).
 pub const MAJOR_EVERY: i64 = 5;
@@ -27,6 +27,9 @@ pub enum Key {
 pub enum Signature {
     /// The 3D axes and the box's edges.
     Axes {
+        /// Which walls face the camera: where the tick numbers go. Part of the signature,
+        /// so orbiting rebuilds the axes only when it flips.
+        near: NearWalls,
         bounds: Bounds,
     },
     Grid {
@@ -44,7 +47,7 @@ impl Signature {
     /// The mesh this signature describes, or `None` if there's nothing to draw.
     pub fn build(&self) -> Option<Mesh> {
         match self {
-            Signature::Axes { bounds } => Some(axes_mesh(*bounds)),
+            Signature::Axes { bounds, near } => Some(axes_mesh(*bounds, *near)),
             Signature::Grid { plane, h_range, v_range } => {
                 let mesh = grid_mesh(*plane, *h_range, *v_range, MAJOR_EVERY);
                 (mesh.vertex_count() > 0).then_some(mesh)
@@ -156,7 +159,10 @@ pub fn frame_with_window(
         }
     };
     let background = match region {
-        Region::ThreeD(bounds) => DrawItem { key: Key::Axes, signature: Signature::Axes { bounds } },
+        Region::ThreeD(bounds) => {
+            let near = near_walls(bounds, eye.to_array());
+            DrawItem { key: Key::Axes, signature: Signature::Axes { bounds, near } }
+        }
         Region::Plane { plane, h_range, v_range } => {
             DrawItem { key: Key::Grid, signature: Signature::Grid { plane, h_range, v_range } }
         }

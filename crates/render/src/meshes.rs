@@ -106,6 +106,10 @@ pub enum Place {
     /// Centred on the anchor, over a patch of the background, so the line it sits on
     /// breaks around it (a contour level's value, as on a map).
     OnLine,
+    /// Centred on the anchor (the 3D box's tick numbers).
+    Center,
+    /// Centred on the anchor, larger (the 3D axes' names).
+    Name,
 }
 
 /// The color of grid numbers.
@@ -184,11 +188,37 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 /// The color of the 3D box's edges.
 pub const BOX_EDGES: Color = [0.35; 3];
 
+/// Which of the box's walls face the camera, along x and along y: where the tick numbers go,
+/// so they're in front of the plots, not behind them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NearWalls {
+    /// The +x wall (`true`) or the -x wall.
+    pub x_high: bool,
+    /// The +y wall (`true`) or the -y wall.
+    pub y_high: bool,
+}
+
+/// The walls on the eye's side of the box's middle.
+pub fn near_walls(bounds: Bounds, eye: Point) -> NearWalls {
+    let middle = |(lo, hi): Range| (lo + hi) / 2.0;
+    NearWalls { x_high: eye[0] >= middle(bounds[0]), y_high: eye[1] >= middle(bounds[1]) }
+}
+
+/// The most ticks along one edge (a guard: `nice_spacing` gives about 5).
+const MAX_TICKS: usize = 12;
+
 /// The 3D view's frame: three colored axis lines through the origin, wall to wall (x red,
-/// y green, z blue), then the box's 12 edges in grey, so it shows where plots are cut off.
-/// An axis line that misses the box (the origin is outside it) is cut off entirely.
-pub fn axes_mesh(bounds: Bounds) -> Mesh {
-    let mut segments: Vec<(Point, Point, Color)> = Vec::with_capacity(3 + 12);
+/// y green, z blue), then the box's 12 edges in grey, so it shows where plots are cut off,
+/// then tick marks. An axis line that misses the box (the origin is outside it) is cut off
+/// entirely.
+///
+/// Labels: each axis's name past its + end, in its colour; and about 5 tick numbers per
+/// axis (in grey, at `nice_spacing` multiples) just outside the box's edges nearest the
+/// camera (`near`): x along the bottom edge on the near y wall, y along the bottom edge on
+/// the near x wall, z up the side edge on the near x wall and the far y wall (a side of the
+/// picture, not its front, so the numbers don't cover the plot).
+pub fn axes_mesh(bounds: Bounds, near: NearWalls) -> Mesh {
+    let mut segments: Vec<(Point, Point, Color)> = Vec::with_capacity(3 + 12 + 3 * MAX_TICKS);
     for axis in Axis::ALL {
         let mut color = [0.0; 3];
         color[axis.index()] = 1.0;
@@ -210,12 +240,74 @@ pub fn axes_mesh(bounds: Bounds) -> Mesh {
             }
         }
     }
+
+    let mut labels = Vec::new();
+    let wall = |axis: usize, high: bool| if high { bounds[axis].1 } else { bounds[axis].0 };
+    // a step outward from the box along `axis`, toward wall `high`: a fraction of its span
+    let out = |axis: usize, high: bool, fraction: f64| {
+        let step = span(bounds[axis]) * fraction;
+        if high { step } else { -step }
+    };
+    // (the axis the edge runs along, and the two walls it lies on: (axis, high wall?))
+    let edges = [
+        (0, [(1, near.y_high), (2, false)]),
+        (1, [(0, near.x_high), (2, false)]),
+        (2, [(0, near.x_high), (1, !near.y_high)]),
+    ];
+    for (axis, walls) in edges {
+        for (value, text) in ticks(bounds[axis]) {
+            let (mut on_edge, mut mark_end, mut anchor) = ([0.0; 3], [0.0; 3], [0.0; 3]);
+            for p in [&mut on_edge, &mut mark_end, &mut anchor] {
+                p[axis] = value;
+            }
+            for (other, high) in walls {
+                on_edge[other] = wall(other, high);
+                mark_end[other] = wall(other, high) + out(other, high, 0.025);
+                anchor[other] = wall(other, high) + out(other, high, 0.08);
+            }
+            segments.push((on_edge, mark_end, BOX_EDGES));
+            labels.push(Label { text, anchor, color: GRID_TEXT, place: Place::Center });
+        }
+    }
+    for axis in Axis::ALL {
+        let i = axis.index();
+        // the axis's colour, lightened so the name reads on the dark background
+        let mut color = [0.6; 3];
+        color[i] = 1.0;
+        let mut anchor = [0.0; 3];
+        anchor[i] = bounds[i].1 + span(bounds[i]) * 0.06;
+        labels.push(Label { text: axis.name().to_string(), anchor, color, place: Place::Name });
+    }
+    labels.retain(|l| fits_f32(&l.anchor));
+
     let vertices = segments
         .into_iter()
         .filter(|(a, b, _)| fits_f32(a) && fits_f32(b))
         .flat_map(|(a, b, color)| [line_vertex(a, color), line_vertex(b, color)])
         .collect();
-    Mesh::new(Shape::Lines(vertices))
+    Mesh { shape: Shape::Lines(vertices), labels, note: None }
+}
+
+/// About 5 tidy values across `range` (multiples of `nice_spacing`), at most `MAX_TICKS`,
+/// each with its text: as many significant digits as it takes to tell neighbours apart
+/// (on a box from 1000000 to 1000007, `1000003`, not `1e+06`).
+fn ticks((lo, hi): Range) -> Vec<(f64, String)> {
+    let spacing = nice_spacing(hi - lo, 5);
+    if !(spacing > 0.0 && spacing.is_finite()) {
+        return Vec::new();
+    }
+    let first = (lo / spacing - 1e-9).ceil();
+    let biggest = lo.abs().max(hi.abs());
+    let digits = (biggest.log10().floor() - spacing.log10().floor() + 1.0).clamp(1.0, 15.0) as usize;
+    (0..MAX_TICKS)
+        .map(|j| (first + j as f64) * spacing)
+        .take_while(|v| *v <= hi + spacing * 1e-9)
+        .map(|v| {
+            // tidied first, so 0.30000000000000004 reads 0.3
+            let tidy = (v / spacing).round() * spacing;
+            (v, format_g(tidy + 0.0, digits.max(1)))
+        })
+        .collect()
 }
 
 /// A grid covering the visible ranges of a 2D view, with every `major_every`-th line major.
