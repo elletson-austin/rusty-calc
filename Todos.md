@@ -5,7 +5,7 @@ session. ROADMAP.md has the plan and the "done when" for each step; its **"Start
 section says what's next. The Python version's DESIGN.md still explains the vision and
 principles.
 
-**Next: the user's pick** (ROADMAP.md "Start here" lists the options). Stage R1 (the editor,
+**Next: 3D axis labels and ticks (M6c), then one plot's domain (M6d).** Stage R1 (the editor,
 E1–E4) and `hessdet` (M5) done 2026-11-22.
 
 ## Architecture (in order; details in ROADMAP.md)
@@ -26,7 +26,7 @@ E1–E4) and `hessdet` (M5) done 2026-11-22.
 - [x] Contour / level curves of a surface: `contour z = x^2 + y^2`
 - [x] Contours at a set interval (`every 5`), settable per contour in the plot list
 - [x] Parametric curves with `t`: `(cos(t), sin(t), t/4)`
-- [ ] Contours: label each level with its value; show when the 50-line cap kicks in
+- [x] Contours: label each level with its value (2D); say when the 50-line cap kicks in
 - [x] 3D camera frames what's plotted: a clipping box (`range` in 3D), contours picked inside it
 - [ ] Set one plot's domain (e.g. a region for a double integral), beyond the box's
 - [x] Gradient vector field: arrows of ∇f on a grid (`gradient z = f`, `normed` for all one length)
@@ -37,7 +37,7 @@ E1–E4) and `hessdet` (M5) done 2026-11-22.
 - [x] Drag a tangent's point (along the surface in 3D, along the curve in 2D)
 - [x] Points: `(1, 2, 3)`, `(a, b)`; drag them (2D, and level in 3D with the wheel for height)
 - [ ] Axis labels (x, y, z) and tick numbers in the 3D view
-- [ ] Color surfaces by height (colormap) instead of a single color
+- [x] Color surfaces by height: `plot colormap` (a viridis-like ramp over the box's height)
 
 ## Next semester
 - [ ] General ODE systems (dx/dt = …), with Lorenz as a preset; slope fields, phase portraits

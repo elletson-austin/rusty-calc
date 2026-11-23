@@ -7,7 +7,8 @@ finish. Todos.md is the feature list; this file says how and in what order.
 
 ## Start here (as of 2026-11-22)
 
-**No single next step: the user picks from the list below.** Done 2026-11-22: stage R1 (the
+**Next: M6c, 3D axis labels and ticks** (then M6d: "M6: polish" under the multivariable
+pass; M6a, colour by height, and M6b, contour level labels, are done). Done 2026-11-22: stage R1 (the
 editor: R1a, E1–E4; the `Editor` branch merged into `main`, work is on `main` again) and
 M5, `hessdet` (the second derivative test). See "The editor" and "R1 plan" under Revision
 R, and "M5 design". The optional `plot f` shortcut stays for later. R is the user's design:
@@ -672,6 +673,73 @@ contours on the box's floor in 3D; the readout's verdicts, yes; critical points 
 - **Critical points themselves** (where ∇f = 0, classified by D) need `solve` (Step 7), so
   they wait; this step shows *regions*, not points. Later, a `critical` line could put a
   labelled dot at each one.
+
+### M6: polish (started 2026-11-22)
+
+The rest of the multivariable todos, in the user's order (each from a short list, the
+recommended option every time): **M6a** colour by height, **M6b** contour level labels,
+**M6c** 3D axis labels and ticks, **M6d** one plot's own domain. Critical points wait for
+`solve` (Step 7).
+
+- [x] **M6a. Colour by height** (2026-11-22): a `colormap` word on a surface's plot line
+      (`plot colormap` indented, `plot z = … colormap` as a row), off by default so surfaces
+      stay one colour. One perceptual ramp, viridis-like: dark blue at the bottom of the
+      box's height, yellow at the top; lit as now. Only surfaces: on a curve it's an error.
+      How it landed:
+      - `PlotKind::Surface { colormap }` (only a surface can carry it), `Style::Plot {
+        colormap }`, `Command::Plot { colormap, .. }` (`plot <eq> [colormap] [color …]`),
+        `actions::add_colormap`; the rule lives in `reading::draw` ("colormap colours a
+        surface by height; 'y = x^2' is a curve"). `colormap` is reserved and in `HELP`.
+      - render: `height_color(t)` (five viridis stops, brighter all the way up, clamped),
+        and `triangles` takes a `Paint` (one colour, or by height along an axis over the
+        box's range), so the tangent patch is unchanged. The gutter dot keeps the line's
+        colour.
+      - Tests: `document/tests/colormap.rs` (5), the command property with `colormap`,
+        render (the ramp's ends and rising brightness; every vertex of `z = x + 0y` coloured
+        by its height), and a GPU test (`a_surface_coloured_by_height`: yellowish and
+        bluish pixels), looked at.
+- [x] **M6b. Contour level labels** (2026-11-22): in the 2D view, each level's value written
+      once on its curve, at a spot on screen and not crowded, in the plot's colour (as maps
+      do); not in 3D (the ticks show heights there). When the 50-level cap widens the
+      interval, a grey note under the line says so ("every 5 is too fine here: drawn every
+      20 (at most 50 levels)"; no arrow: egui's fonts have no →, which a GPU test caught as
+      a crash). How it landed:
+      - render `level_labels`: for each level, the segment midpoint nearest the view's
+        middle, at least an eighth of the view from labels placed so far and 6% in from the
+        edges; none if there's no room. At most 400 candidates a level, so it's bounded.
+        `Place::OnLine` (the overlay draws the number over a patch of the background, so
+        the line breaks around it). Contours and hessdets both (D = 0 shows "0").
+      - The note: `Mesh::note` (`widened`: the levels drawn are over 1.5× further apart than
+        asked). The mesh cache keeps each plot's note; `Viewport::notes()` hands them to
+        `Editor::show`, which shows them grey under the line (from the last frame drawn).
+      - Known gaps: labels of two different plots can land on each other (each plot places
+        its own; avoiding that needs a pass over the whole frame), and parallel straight
+        levels get their labels in a row through the view's middle.
+      - **Panning got slow** (the user noticed): measured in the app, panning a 2D view
+        with two contours took ~130 ms a frame in a debug build (~12 ms in release); the
+        labels were ~10% of it, the rest was re-sampling every contour on every panned
+        frame, as before M6b. **The fix (the user's choice, over faster debug builds or
+        running `--release`): a sampling window.** `frame::sample_window(previous, view)`
+        is the view with a margin (`WINDOW_MARGIN`, 1.5×), kept while the view stays
+        inside it and isn't more than 2× smaller; `frame_with_window` samples contours and
+        hessdets over it (everything else over the view), and `Frame::window` hands it back
+        for the viewport to keep, as it keeps the camera. Their signatures don't change
+        while panning inside, so the cache reuses their meshes. After: ~5.5 ms a frame in
+        debug over a 600 px pan (two rebuilds of ~150 ms as it crossed the window's edge),
+        ~0.65 ms in release (the slowest frame 12 ms). Contours get ~80 samples across the
+        view instead of 120; they look the same. Labels are placed within the window's
+        middle 60% (the view it was made around, 5% in), a twelfth of the window apart.
+        Tests: `render/tests/frame.rs` (a new window, kept while inside, replaced when out,
+        zoomed out or in a lot, or on another plane; panning keeps contour and hessdet
+        signatures but not a curve's; none in 3D).
+      - Tests: render (labels on their own curves, each level once, inside, an eighth
+        apart; none in 3D; hessdet's "0"; the note for a widened interval, none for auto),
+        and a GPU test (`contour_levels_are_labelled`: the picture, and the editor's note
+        for line 2 but not line 1), looked at.
+- [ ] **M6c. 3D axis labels and ticks**: x, y, z at the axes' ends, and about 5 tick numbers
+      with small tick marks along the box's edges nearest the viewer (one bottom edge per
+      horizontal axis, one vertical edge for z), so they don't hide behind plots.
+- [ ] **M6d. One plot's own domain** (a region for a double integral): its own design first.
 
 ## Revision R: operations on functions, and plotting their results (major design revision)
 

@@ -104,7 +104,10 @@ impl Reading {
 /// How a line draws a formula: the part of a plot line that isn't the formula.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Style {
-    Plot,
+    /// Its graph; a surface coloured by height when `colormap`.
+    Plot {
+        colormap: bool,
+    },
     Contour {
         interval: Option<f64>,
     },
@@ -125,7 +128,8 @@ impl Style {
     /// The indented line that draws a row's formula this way: `contour every 5`.
     fn short_form(&self) -> String {
         match self {
-            Style::Plot => "plot".to_string(),
+            Style::Plot { colormap: false } => "plot".to_string(),
+            Style::Plot { colormap: true } => "plot colormap".to_string(),
             Style::Contour { interval: None } => "contour".to_string(),
             Style::Contour { interval: Some(i) } => format!("contour every {}", shortest(*i)),
             Style::Tangent { at } => format!("tangent at {at}"),
@@ -139,9 +143,25 @@ impl Style {
 
 /// The plot of `formula` drawn in `style`: exactly the plot typing the long form makes
 /// (`contour <formula> every 5`, `tangent <formula> at (1, 2)`).
-fn draw(formula: &str, style: &Style, defs: &Definitions, color: Color) -> Result<Plot, MathError> {
+pub(crate) fn draw(
+    formula: &str,
+    style: &Style,
+    defs: &Definitions,
+    color: Color,
+) -> Result<Plot, MathError> {
     match style {
-        Style::Plot => Plot::from_text(formula, defs, color),
+        Style::Plot { colormap: false } => Plot::from_text(formula, defs, color),
+        Style::Plot { colormap: true } => {
+            let plot = Plot::from_text(formula, defs, color)?;
+            match plot.kind() {
+                PlotKind::Surface { .. } => plot.with_kind(PlotKind::Surface { colormap: true }),
+                other => Err(MathError::new(format!(
+                    "colormap colours a surface by height; '{}' is a {}",
+                    plot.text(),
+                    other.name()
+                ))),
+            }
+        }
         Style::Contour { interval } => {
             Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Contour { interval: *interval })
         }
@@ -331,7 +351,7 @@ fn read_indented(
             Some(format!("plots its own formula, not line {n}'s, so it won't follow edits to line {n}")),
         ),
     };
-    if is_parametric(formula) && *style != Style::Plot {
+    if is_parametric(formula) && !matches!(style, Style::Plot { .. }) {
         return error(format!("line {n} is a curve or a point: it can only be plotted (plot)"));
     }
     match draw(formula, style, defs, color) {
@@ -373,7 +393,9 @@ pub(crate) fn block_of(lines: &[Line], i: usize) -> Vec<usize> {
 /// and keep the rest as the reader reads it. `None` for any other kind of line.
 pub(crate) fn text_of(shape: &Shape) -> Option<String> {
     let row = |formula: &str, style: &Style| match style {
-        Style::Plot => format!("plot {formula}"),
+        Style::Plot { colormap } => {
+            Command::Plot { equation: formula.to_string(), colormap: *colormap, color: None }.to_string()
+        }
         Style::Contour { interval } => {
             let command =
                 Command::Contour { equation: formula.to_string(), interval: *interval, color: None };
@@ -460,7 +482,9 @@ pub(crate) fn shape_of(line: &Line) -> Shape {
 /// read by the command bar's parser, so it reads exactly as typing it does.
 fn row_shape(text: &str) -> Shape {
     match commands::parse(text) {
-        Ok(Command::Plot { equation, .. }) => Shape::Row { formula: equation, style: Style::Plot },
+        Ok(Command::Plot { equation, colormap, .. }) => {
+            Shape::Row { formula: equation, style: Style::Plot { colormap } }
+        }
         Ok(Command::Contour { equation, interval, .. }) => {
             Shape::Row { formula: equation, style: Style::Contour { interval } }
         }
@@ -496,7 +520,10 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
         other => other,
     };
     match word {
-        "plot" if rest.is_empty() => Shape::Indented { style: Style::Plot, own: None },
+        "plot" if rest.is_empty() => Shape::Indented { style: Style::Plot { colormap: false }, own: None },
+        "plot" if rest.eq_ignore_ascii_case("colormap") => {
+            Shape::Indented { style: Style::Plot { colormap: true }, own: None }
+        }
         "plot" => with_own(format!("plot {rest}")),
         "contour" => match contour_interval(rest) {
             Some(interval) => Shape::Indented { style: Style::Contour { interval }, own: None },

@@ -19,6 +19,8 @@
 //! Keys that act on lines (Enter, Backspace at the start, Tab, ↑/↓, …) are decided by the
 //! pure `editor_keys::edit_for`, before the line's text box sees them.
 
+use std::collections::BTreeMap;
+
 use document::actions::Subplot;
 use document::reading::Item;
 use document::{Color, Gesture, ObjectId, Session, actions};
@@ -83,6 +85,8 @@ struct Row {
     warning: Option<String>,
     /// A small note under the line: a tangent's plane, or a hessdet's D, worked out.
     note: Option<String>,
+    /// What the view said about how it drew the line's plot: a widened contour interval.
+    drawn: Option<String>,
 }
 
 /// What the gutter shows.
@@ -112,8 +116,9 @@ impl Editor {
         self.has_focus
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session) {
-        let rows = rows(session);
+    /// `notes`: what the viewport said about how each plot was drawn (see `Viewport::notes`).
+    pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session, notes: &BTreeMap<ObjectId, String>) {
+        let rows = rows(session, notes);
         let shapes: Vec<LineShape> =
             rows.iter().map(|r| LineShape { indent: r.indent, chars: r.text.chars().count() }).collect();
         let mut todo = Vec::new();
@@ -152,6 +157,7 @@ impl Editor {
                 row_error(row).map(|e| (e, ERROR)),
                 row.warning.clone().map(|w| (w, WARNING)),
                 row.note.clone().map(|n| (n, ui.visuals().weak_text_color())),
+                row.drawn.clone().map(|n| (n, ui.visuals().weak_text_color())),
             ];
             for (message, color) in under.into_iter().flatten() {
                 ui.horizontal(|ui| {
@@ -293,7 +299,7 @@ impl Editor {
 }
 
 /// The rows, read from the document.
-fn rows(session: &Session) -> Vec<Row> {
+fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
     let doc = session.doc();
     doc.entries()
         .iter()
@@ -323,6 +329,7 @@ fn rows(session: &Session) -> Vec<Row> {
                 mark,
                 warning: reading.warning.clone(),
                 note,
+                drawn: notes.get(&entry.id).cloned(),
             }
         })
         .collect()

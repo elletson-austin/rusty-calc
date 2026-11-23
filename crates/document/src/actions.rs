@@ -91,6 +91,15 @@ pub fn add_plot(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Opt
     add(doc, text, color, line, |color| Plot::from_text(text, doc.resolved(), color))
 }
 
+/// Plot a surface coloured by height (`plot <surface> colormap`). Refused for anything but a
+/// surface. `color: None` takes the next palette color (its dot's).
+pub fn add_colormap(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
+    let line = Command::Plot { equation: text.trim().to_string(), colormap: true, color: None }.to_string();
+    add(doc, text, color, line, |color| {
+        crate::reading::draw(text, &Style::Plot { colormap: true }, doc.resolved(), color)
+    })
+}
+
 /// Plot the level curves of a 2-input equation, one every `interval` (`None` = automatic).
 /// `color: None` takes the next palette color.
 ///
@@ -749,7 +758,8 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
     }
     let block = doc.block(row);
     let plotted_below = block.iter().any(|&id| {
-        doc.line(id).is_some_and(|l| matches!(shape_of(l), Shape::Indented { style: Style::Plot, own: None }))
+        doc.line(id)
+            .is_some_and(|l| matches!(shape_of(l), Shape::Indented { style: Style::Plot { .. }, own: None }))
     });
     if way == Subplot::Plot && plotted_below {
         return None;
@@ -768,7 +778,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 36] = [
+pub const RESERVED_NAMES: [&str; 37] = [
     "help",
     "plot",
     "contour",
@@ -805,6 +815,7 @@ pub const RESERVED_NAMES: [&str; 36] = [
     "from",
     "to",
     "hessdet",
+    "colormap",
 ];
 
 /// Define a constant (`a = 2`) or a function (`f(x) = x^2 + a`). Defining a name that

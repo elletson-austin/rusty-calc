@@ -77,7 +77,7 @@ fn remove_needs_a_kind_when_ambiguous() {
         "'x*y' is plotted more than one way. Use 'remove surface x*y' or 'remove contour x*y'."
     );
     session.run_command("remove contour x*y");
-    assert_eq!(kinds(&session), [PlotKind::Surface]);
+    assert_eq!(kinds(&session), [PlotKind::Surface { colormap: false }]);
 }
 
 #[test]

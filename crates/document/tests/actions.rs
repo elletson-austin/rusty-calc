@@ -37,7 +37,7 @@ fn interval(doc: &Document, id: ObjectId) -> Option<f64> {
 fn add_plot_picks_the_kind() {
     let (doc, id) = plotted(&Document::default(), "z = x*y");
     assert_eq!(doc.plots().map(|(i, _)| i).collect::<Vec<_>>(), [id]);
-    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Surface);
+    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Surface { colormap: false });
     let (doc, id) = plotted(&doc, "x^2");
     assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Curve);
 }
@@ -100,7 +100,7 @@ fn bad_edit_keeps_the_old_plot() {
 fn editing_a_curve_into_two_inputs_makes_a_surface() {
     let (doc, id) = plotted(&Document::default(), "x^2");
     let out = edit_plot(&doc, id, "x*y");
-    assert_eq!(out.doc.plot(id).unwrap().kind(), PlotKind::Surface);
+    assert_eq!(out.doc.plot(id).unwrap().kind(), PlotKind::Surface { colormap: false });
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn editing_a_contour_keeps_it_a_contour() {
 #[test]
 fn invalid_plot_cannot_be_constructed() {
     let eq = parse_equation("x^2").unwrap();
-    let err = Plot::new(eq, [1.0, 1.0, 1.0], PlotKind::Surface).unwrap_err();
+    let err = Plot::new(eq, [1.0, 1.0, 1.0], PlotKind::Surface { colormap: false }).unwrap_err();
     assert_eq!(err.message, "A surface needs 2 input variable(s); 'x^2' has 1");
 }
 

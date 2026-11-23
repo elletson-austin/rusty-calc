@@ -56,7 +56,7 @@ pub fn readout<'a>(
         let key = match plot.kind() {
             PlotKind::Gradient { .. } | PlotKind::Hessdet { .. } => plot.label(),
             PlotKind::Curve
-            | PlotKind::Surface
+            | PlotKind::Surface { .. }
             | PlotKind::Contour { .. }
             | PlotKind::Parametric
             | PlotKind::Point
@@ -105,7 +105,7 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
                 value.is_finite().then(|| if input_axis == h_axis { (input, value) } else { (value, input) });
             line(value, marker)
         }
-        PlotKind::Surface | PlotKind::Contour { .. } => {
+        PlotKind::Surface { .. } | PlotKind::Contour { .. } => {
             let args = [at(eq.inputs[0])?, at(eq.inputs[1])?];
             line(eq.eval(&args), None)
         }

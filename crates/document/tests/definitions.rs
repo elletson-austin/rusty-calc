@@ -97,7 +97,7 @@ fn a_function_called_with_constants_and_numbers_plots_by_the_axes_left() {
     // b is a constant, so z = f(x, b)*y has inputs x and y: a surface
     let doc = run(&["f(a, c) = a - c", "b = 1", "z = f(x, b)*y"]);
     let plots: Vec<&Plot> = doc.plots().map(|(_, p)| p).collect();
-    assert_eq!(plots[0].kind(), document::PlotKind::Surface);
+    assert_eq!(plots[0].kind(), document::PlotKind::Surface { colormap: false });
     let eq = plots[0].equation().unwrap();
     assert_eq!((eq.output, eq.inputs.as_slice()), (Z, [X, Y].as_slice()));
     assert_eq!(value(&doc, &[5.0, 2.0]), (5.0 - 1.0) * 2.0);

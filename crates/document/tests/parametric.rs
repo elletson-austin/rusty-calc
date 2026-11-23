@@ -73,7 +73,7 @@ fn editing_turns_curves_and_parametric_curves_into_each_other() {
     let doc = actions::edit_plot(&doc, id, "(t, t^2)").doc;
     assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Parametric);
     let doc = actions::edit_plot(&doc, id, "z = x*y").doc;
-    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Surface);
+    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Surface { colormap: false });
 }
 
 #[test]

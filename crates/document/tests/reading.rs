@@ -77,7 +77,7 @@ fn a_bare_formula_draws_nothing_and_its_indented_lines_draw_it() {
         "    gradient",
     ]);
     assert!(matches!(r[0].item, Item::Function(_)));
-    assert_eq!(kind(&r, 1), PlotKind::Surface);
+    assert_eq!(kind(&r, 1), PlotKind::Surface { colormap: false });
     assert_eq!(kind(&r, 2), PlotKind::Contour { interval: Some(5.0) });
     assert_eq!(kind(&r, 3), PlotKind::Contour { interval: Some(2.0) });
     assert_eq!(kind(&r, 4), PlotKind::Contour { interval: None });
@@ -130,7 +130,7 @@ fn indented_lines_under_a_shorthand_row_use_its_formula() {
     ]);
     assert_eq!(plot_text(&r, 1), "z = x^2 + y^2");
     assert_eq!(plot_text(&r, 3), "z = x*y at (1, 2)", "the surface, not the row's tangent text");
-    assert_eq!(kind(&r, 4), PlotKind::Surface);
+    assert_eq!(kind(&r, 4), PlotKind::Surface { colormap: false });
     assert!(r.iter().all(|line| line.warning.is_none()));
 }
 
@@ -143,7 +143,7 @@ fn drawing_what_the_row_already_draws_is_a_warning() {
         "    contour 2",
         "    contour 5",
     ]);
-    assert_eq!(kind(&r, 1), PlotKind::Surface, "still drawn");
+    assert_eq!(kind(&r, 1), PlotKind::Surface { colormap: false }, "still drawn");
     assert_eq!(warning(&r, 1), "line 1 already draws this");
     assert_eq!(r[3].warning, None, "a different contour is a second plot");
     assert_eq!(warning(&r, 4), "line 3 already draws this");

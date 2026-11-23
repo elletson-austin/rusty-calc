@@ -66,7 +66,9 @@ fn grid_labels_sit_on_the_bottom_and_left_edges() {
         match label.place {
             Place::BottomEdge => assert_eq!(label.anchor[2], -2.0, "{label:?}"),
             Place::LeftEdge => assert_eq!(label.anchor[0], 3.0, "{label:?}"),
-            Place::AboveLeft | Place::Dot => panic!("grid numbers go on the edges: {label:?}"),
+            Place::AboveLeft | Place::Dot | Place::OnLine => {
+                panic!("grid numbers go on the edges: {label:?}")
+            }
         }
     }
 }
@@ -94,7 +96,8 @@ fn a_curve_in_2d_is_labelled_at_its_last_vertex() {
 fn a_contour_in_2d_is_labelled_too() {
     let mesh =
         plot_mesh(&contour("z = x^2 + y^2", None), plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))).unwrap();
-    assert_eq!(mesh.labels.len(), 1);
+    // its name at an end (and each level's value on its curve: see the level label tests)
+    assert_eq!(mesh.labels.iter().filter(|l| l.place == Place::AboveLeft).count(), 1);
 }
 
 #[test]
@@ -460,7 +463,7 @@ fn tangent(text: &str) -> Plot {
 
 #[test]
 fn a_tangent_plane_is_a_patch_of_the_plane_with_a_dot() {
-    let Some(Mesh { shape: Shape::Triangles(vertices), labels }) =
+    let Some(Mesh { shape: Shape::Triangles(vertices), labels, .. }) =
         plot_mesh(&tangent("z = x^2 + y^2 at (1, 2)"), Region::ThreeD(DEFAULT_BOUNDS))
     else {
         panic!("a patch")
@@ -497,7 +500,7 @@ fn a_tangent_plane_has_no_flat_picture() {
 fn a_point_is_a_dot_and_nothing_else() {
     let list = mathcore::parse_parametric_with("(1, 2, 3)", &mathcore::Definitions::default()).unwrap();
     let point = Plot::point(list, RED).unwrap();
-    let Some(Mesh { shape: Shape::Lines(vertices), labels }) =
+    let Some(Mesh { shape: Shape::Lines(vertices), labels, .. }) =
         plot_mesh(&point, Region::ThreeD(DEFAULT_BOUNDS))
     else {
         panic!("a dot")
@@ -511,7 +514,7 @@ fn a_point_is_a_dot_and_nothing_else() {
 fn a_tangent_line_crosses_the_view_where_its_curve_shows() {
     let line = tangent("y = x^2 at 1");
     // in xy: across the visible x range, on y = 1 + 2(x - 1), with the dot at (1, 1)
-    let Some(Mesh { shape: Shape::Lines(vertices), labels }) =
+    let Some(Mesh { shape: Shape::Lines(vertices), labels, .. }) =
         plot_mesh(&line, plane(Plane::Xy, (-4.0, 6.0), (-5.0, 5.0)))
     else {
         panic!("a line")
@@ -546,7 +549,7 @@ fn shafts(vertices: &[LineVertex]) -> Vec<([f32; 2], [f32; 2])> {
 fn gradient_arrows_point_uphill_across_the_contours() {
     // ∇(x² + y²) = (2x, 2y): every arrow points straight away from the origin
     let region = plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0));
-    let Some(Mesh { shape: Shape::Lines(vertices), labels }) =
+    let Some(Mesh { shape: Shape::Lines(vertices), labels, .. }) =
         plot_mesh(&gradient("z = x^2 + y^2", false), region)
     else {
         panic!("arrows")
@@ -601,7 +604,7 @@ fn a_hessdet_is_ds_level_curves_with_the_zero_bold() {
     // z = x³ - 3x (+ y²): D = 6x·2 - 0 = 12x, so its levels are vertical lines x = c/12,
     // and D = 0 is the y axis: bold, every other level not
     let region = plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0));
-    let Some(Mesh { shape: Shape::Lines(vertices), labels }) =
+    let Some(Mesh { shape: Shape::Lines(vertices), labels, .. }) =
         plot_mesh(&hessdet("z = x^3 - 3x + y^2", Some(6.0)), region)
     else {
         panic!("lines")
@@ -616,7 +619,9 @@ fn a_hessdet_is_ds_level_curves_with_the_zero_bold() {
         assert!((level / 6.0 - (level / 6.0).round()).abs() < 1e-3 && level.abs() > 1.0, "{level}");
     }
     assert!(vertices.iter().all(|v| v.width == 1.0 || v.width == render::BOLD));
-    assert_eq!(labels.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["hessdet z = x^3 - 3x + y^2"]);
+    let names: Vec<&str> =
+        labels.iter().filter(|l| l.place == Place::AboveLeft).map(|l| l.text.as_str()).collect();
+    assert_eq!(names, ["hessdet z = x^3 - 3x + y^2"]);
 }
 
 #[test]
@@ -633,4 +638,124 @@ fn a_hessdet_lies_on_the_box_floor_in_3d_whatever_ds_values() {
 fn a_constant_hessdet_draws_nothing() {
     // D = 4 everywhere: no level curves
     assert_eq!(plot_mesh(&hessdet("z = x^2 + y^2", None), plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0))), None);
+}
+
+// ---- colour by height (M6a) ----
+
+fn triangles_of(mesh: Option<Mesh>) -> Vec<render::SurfaceVertex> {
+    match mesh {
+        Some(Mesh { shape: Shape::Triangles(vertices), .. }) => vertices,
+        other => panic!("expected triangles, got {other:?}"),
+    }
+}
+
+/// Perceived brightness (Rec. 709 luma).
+fn luma([r, g, b]: Color) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+#[test]
+fn the_ramp_runs_from_dark_blue_to_yellow_and_gets_brighter() {
+    let [r, g, b] = render::height_color(0.0);
+    assert!(b > r && b > g && luma([r, g, b]) < 0.2, "dark blue at the bottom: {:?}", [r, g, b]);
+    let [r, g, b] = render::height_color(1.0);
+    assert!(r > 0.9 && g > 0.8 && b < 0.3, "yellow at the top: {:?}", [r, g, b]);
+    // brighter all the way up, so height reads even in grey
+    let lumas: Vec<f32> = (0..=100).map(|i| luma(render::height_color(i as f64 / 100.0))).collect();
+    assert!(lumas.windows(2).all(|w| w[1] > w[0]), "{lumas:?}");
+    // outside 0..1 (a surface beyond the box's walls, clipped anyway) and NaN: the ends
+    assert_eq!(render::height_color(-3.0), render::height_color(0.0));
+    assert_eq!(render::height_color(7.0), render::height_color(1.0));
+    assert_eq!(render::height_color(f64::NAN), render::height_color(0.0));
+}
+
+#[test]
+fn a_colormapped_surface_is_coloured_by_height_in_the_box() {
+    // z = x (+ 0y, to make it a surface) across the default box: its height runs -10..10,
+    // the box's own height
+    let eq = parse_equation("z = x + 0*y").unwrap();
+    let plot = Plot::new(eq.clone(), RED, PlotKind::Surface { colormap: true }).unwrap();
+    let vertices = triangles_of(plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)));
+    for v in &vertices {
+        let t = (f64::from(v.position[2]) + 10.0) / 20.0;
+        let expected = render::height_color(t);
+        assert!(v.color.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-5), "{v:?}");
+    }
+    // the plain surface is all one colour
+    let plain = Plot::new(eq, RED, PlotKind::Surface { colormap: false }).unwrap();
+    assert!(triangles_of(plot_mesh(&plain, Region::ThreeD(DEFAULT_BOUNDS))).iter().all(|v| v.color == RED));
+}
+
+// ---- contour level labels (M6b) ----
+
+fn level_labels(mesh: &Mesh) -> Vec<&Label> {
+    mesh.labels.iter().filter(|l| l.place == Place::OnLine).collect()
+}
+
+#[test]
+fn contour_levels_are_labelled_on_their_curves_in_2d() {
+    let region = plane(Plane::Xy, (-4.0, 4.0), (-4.0, 4.0));
+    let mesh = plot_mesh(&contour("z = x^2 + y^2", Some(2.0)), region).unwrap();
+    let labels = level_labels(&mesh);
+    assert!(labels.len() >= 3, "{labels:?}");
+    let mut seen = Vec::new();
+    for label in &labels {
+        let level: f64 = label.text.parse().unwrap();
+        assert!(level > 0.0 && level % 2.0 == 0.0, "a level's value: {}", label.text);
+        assert!(!seen.contains(&level), "each level once");
+        seen.push(level);
+        let [x, y, z] = label.anchor;
+        assert!(((x * x + y * y) - level).abs() < 0.1 * level, "on its curve: {label:?}");
+        assert!(x.abs() < 3.7 && y.abs() < 3.7 && z == 0.0, "inside the view, flat: {label:?}");
+        assert_eq!(label.color, RED);
+    }
+    // not crowded: every two are well apart (a twelfth of the region: about an eighth of the
+    // view, which is two thirds of the sampling window)
+    for (i, a) in labels.iter().enumerate() {
+        for b in &labels[i + 1..] {
+            let d = (a.anchor[0] - b.anchor[0]).hypot(a.anchor[1] - b.anchor[1]);
+            assert!(d >= 8.0 / 12.0, "{a:?} and {b:?} are {d} apart");
+        }
+    }
+    assert_eq!(mesh.note, None);
+}
+
+#[test]
+fn contour_levels_arent_labelled_in_3d() {
+    let mesh = plot_mesh(&contour("z = x^2 + y^2", Some(2.0)), Region::ThreeD(DEFAULT_BOUNDS)).unwrap();
+    assert!(level_labels(&mesh).is_empty());
+}
+
+#[test]
+fn a_hessdets_levels_are_labelled_too_zero_included() {
+    // D = 12x: vertical lines x = level/12
+    let mesh =
+        plot_mesh(&hessdet("z = x^3 - 3x + y^2", Some(12.0)), plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0)))
+            .unwrap();
+    let texts: Vec<&str> = level_labels(&mesh).iter().map(|l| l.text.as_str()).collect();
+    assert!(texts.contains(&"0"), "{texts:?}");
+    for label in level_labels(&mesh) {
+        let level: f64 = label.text.parse().unwrap();
+        assert!((label.anchor[0] * 12.0 - level).abs() < 0.2, "{label:?}");
+    }
+}
+
+#[test]
+fn a_widened_interval_is_noted() {
+    let region = plane(Plane::Xy, (-4.0, 4.0), (-4.0, 4.0));
+    // 0..32 every 0.01 would be 3200 levels: widened to stay within 50
+    let mesh = plot_mesh(&contour("z = x^2 + y^2", Some(0.01)), region).unwrap();
+    let note = mesh.note.expect("a note");
+    assert!(
+        note.starts_with("every 0.01 is too fine here: drawn every ")
+            && note.ends_with(" (at most 50 levels)"),
+        "{note}"
+    );
+    assert_eq!(
+        plot_mesh(&contour("z = x^2 + y^2", None), region).unwrap().note,
+        None,
+        "auto is never widened"
+    );
+    let mesh = plot_mesh(&hessdet("z = x^3 - 3x*y^2", Some(0.5)), region).unwrap();
+    assert!(mesh.note.is_some(), "a hessdet's levels too");
 }

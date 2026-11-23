@@ -7,6 +7,8 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
 use render::{Frame, Label, Place, Range, ReadoutLine};
 
 const TEXT: Color32 = Color32::from_rgb(200, 200, 200);
+/// The view's background (gpu.rs's clear colour, 0.1 grey), behind numbers on lines.
+const BACKGROUND: Color32 = Color32::from_gray(26);
 
 /// Maps plane coordinates (h right, v up) to screen points inside `rect`.
 #[derive(Debug, Clone, Copy)]
@@ -59,7 +61,15 @@ pub fn labels<'a>(
             Place::Dot if rect.contains(at) => {
                 painter.circle(at, 5.0, color, egui::Stroke::new(1.5, Color32::from_gray(20)));
             }
-            Place::BottomEdge | Place::LeftEdge | Place::AboveLeft | Place::Dot => {} // out of view
+            Place::OnLine if rect.contains(at) => {
+                // the number over a patch of the background, so the line breaks around it
+                let font = FontId::proportional(12.0);
+                let galley = painter.layout_no_wrap(label.text.clone(), font, color);
+                let patch = Rect::from_center_size(at, galley.size() + egui::vec2(6.0, 2.0));
+                painter.rect_filled(patch, 3.0, BACKGROUND);
+                painter.galley(patch.center() - galley.size() / 2.0, galley, color);
+            }
+            Place::BottomEdge | Place::LeftEdge | Place::AboveLeft | Place::Dot | Place::OnLine => {} // out of view
         }
     }
 }

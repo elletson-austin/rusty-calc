@@ -60,8 +60,9 @@ pub const MAX_PLOT_COST: f64 = 20_000_000.0;
 pub enum PlotKind {
     /// `y = x^2`, `x = y^2`, `z = sin(x)`, `y = 3`
     Curve,
-    /// `z = f(x, y)` as a shaded surface (3D only).
-    Surface,
+    /// `z = f(x, y)` as a shaded surface (3D only), in its colour, or coloured by height
+    /// (blue at the bottom of the box to yellow at the top) when `colormap`.
+    Surface { colormap: bool },
     /// Level curves f(x, y) = c, at every multiple of `interval` (`None` = automatic).
     /// In 3D each curve floats at its height c.
     Contour { interval: Option<f64> },
@@ -92,7 +93,7 @@ impl PlotKind {
     pub fn name(&self) -> &'static str {
         match self {
             PlotKind::Curve => "curve",
-            PlotKind::Surface => "surface",
+            PlotKind::Surface { .. } => "surface",
             PlotKind::Contour { .. } => "contour",
             PlotKind::Parametric => "parametric",
             PlotKind::Point => "point",
@@ -107,7 +108,7 @@ impl PlotKind {
         match self {
             PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
             PlotKind::Point => 1,
-            PlotKind::Surface => SURFACE_SAMPLES * SURFACE_SAMPLES,
+            PlotKind::Surface { .. } => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } | PlotKind::Hessdet { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
             PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
             PlotKind::Gradient { .. } => GRADIENT_SAMPLES * GRADIENT_SAMPLES,
@@ -119,7 +120,7 @@ impl PlotKind {
     fn allowed_inputs(&self) -> &'static [usize] {
         match self {
             PlotKind::Curve => &[0, 1],
-            PlotKind::Surface | PlotKind::Contour { .. } | PlotKind::Gradient { .. } => &[2],
+            PlotKind::Surface { .. } | PlotKind::Contour { .. } | PlotKind::Gradient { .. } => &[2],
             PlotKind::Parametric | PlotKind::Point | PlotKind::Tangent | PlotKind::Hessdet { .. } => &[],
         }
     }
@@ -230,7 +231,8 @@ impl Plot {
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
     /// (An equation always fits its graph; this fails only if it's too slow to draw.)
     pub fn graph(equation: Equation, color: Color) -> Result<Plot> {
-        let kind = if equation.inputs.len() == 2 { PlotKind::Surface } else { PlotKind::Curve };
+        let kind =
+            if equation.inputs.len() == 2 { PlotKind::Surface { colormap: false } } else { PlotKind::Curve };
         Plot::new(equation, color, kind)
     }
 
@@ -347,7 +349,7 @@ impl Plot {
     /// stops having 2 inputs, and a tangent plane stays one (`<surface> at (a, b)`).
     pub fn with_text(&self, text: &str, defs: &Definitions) -> Result<Plot> {
         let plot = match self.kind {
-            PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric | PlotKind::Point => {
+            PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
                 Plot::from_text(text, defs, self.color)?
             }
             PlotKind::Contour { .. } | PlotKind::Gradient { .. } => {
@@ -365,7 +367,7 @@ impl Plot {
     /// contour (whose text could also be a surface).
     pub fn label(&self) -> String {
         match self.kind {
-            PlotKind::Curve | PlotKind::Surface | PlotKind::Parametric | PlotKind::Point => {
+            PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
                 self.text().to_string()
             }
             PlotKind::Contour { .. } => format!("contour {}", self.text()),

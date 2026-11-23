@@ -504,6 +504,45 @@ fn points_tangent_lines_and_hidden_plots_in_2d() {
     }
 }
 
+/// Contour levels labelled on their curves in 2D, and a too-fine interval noted in the
+/// editor under its line.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn contour_levels_are_labelled() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["contour z = x^2 + y^2 every 2", "view xy", "range x -4 4", "range y -3 3"]);
+        shot(&mut harness, "2d_contour_labels", scale);
+        // a second contour every 0.01 over 0..25: widened, and the editor says so
+        run(&mut harness, &["contour z = x*y every 0.01"]);
+        harness.run();
+        harness.get_by_label_contains("every 0.01 is too fine here: drawn every "); // the note under line 2 …
+        harness.get_by_label_contains(" (at most 50 levels)"); // … all of it
+        assert!(harness.query_by_label_contains("every 2 is too fine").is_none(), "line 1 isn't widened");
+        shot(&mut harness, "2d_contour_labels_capped", scale);
+    }
+}
+
+/// A surface coloured by height: blue low, yellow high, beside a one-colour one.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_surface_coloured_by_height() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["plot z = (x^2 - y^2)/10 colormap"]);
+        let shot = shot(&mut harness, "3d_colormap", scale);
+        // lighting shades the colours, so count hues: yellowish (high) and bluish (low)
+        let hue = |test: fn([u8; 3]) -> bool| shot.pixels.iter().filter(|p| test(**p)).count();
+        let yellowish = hue(|[r, g, b]| r > 140 && g > 120 && i32::from(b) < i32::from(g) - 60);
+        let bluish =
+            hue(|[r, g, b]| b > 70 && i32::from(b) > i32::from(r) + 30 && i32::from(b) > i32::from(g));
+        assert!(yellowish > shot.visible(400.0), "the high corners: {yellowish}");
+        assert!(bluish > shot.visible(400.0), "the low corners: {bluish}");
+    }
+}
+
 /// The second derivative test's picture: a surface's contours, and its D's level curves
 /// with D = 0 bold.
 #[test]

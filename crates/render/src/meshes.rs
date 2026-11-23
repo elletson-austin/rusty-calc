@@ -17,8 +17,8 @@
 use bytemuck::{Pod, Zeroable};
 use document::{Color, DEFAULT_RANGE, Plane, Plot, PlotKind, format_g};
 use mathcore::{
-    ANY_VALUE, Axis, Equation, Grid, Point, linspace, nice_spacing, sample_contours, sample_curve,
-    sample_parametric, sample_surface,
+    ANY_VALUE, Axis, ContourLevel, Equation, Grid, MAX_LEVELS, Point, linspace, nice_spacing,
+    sample_contours, sample_curve, sample_parametric, sample_surface,
 };
 
 /// (lowest, highest) along one axis.
@@ -66,6 +66,9 @@ pub struct GridVertex {
 pub struct Mesh {
     pub shape: Shape,
     pub labels: Vec<Label>,
+    /// Something to say about how it was drawn, shown under its line in the editor: a
+    /// contour whose interval was widened to stay within `MAX_LEVELS`.
+    pub note: Option<String>,
 }
 
 /// The vertices of a mesh. The variant says which shader draws it.
@@ -100,6 +103,9 @@ pub enum Place {
     /// A filled dot exactly at the anchor (a tangent plane's point of contact); the label's
     /// text isn't shown.
     Dot,
+    /// Centred on the anchor, over a patch of the background, so the line it sits on
+    /// breaks around it (a contour level's value, as on a map).
+    OnLine,
 }
 
 /// The color of grid numbers.
@@ -107,7 +113,7 @@ pub const GRID_TEXT: Color = [200.0 / 255.0; 3];
 
 impl Mesh {
     fn new(shape: Shape) -> Mesh {
-        Mesh { shape, labels: Vec::new() }
+        Mesh { shape, labels: Vec::new(), note: None }
     }
 
     pub fn vertex_count(&self) -> usize {
@@ -144,7 +150,7 @@ pub enum Region {
 pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let mut mesh = match plot.kind() {
         PlotKind::Curve => curve_mesh(plot, region),
-        PlotKind::Surface => surface_mesh(plot, region),
+        PlotKind::Surface { .. } => surface_mesh(plot, region),
         PlotKind::Contour { interval } => contour_mesh(plot, interval, region),
         PlotKind::Parametric => parametric_mesh(plot, region),
         PlotKind::Tangent => tangent_mesh(plot, region),
@@ -266,7 +272,7 @@ pub fn grid_mesh(plane: Plane, h_range: Range, v_range: Range, major_every: i64)
             labels.push(Label { text: grid_number(value), anchor, color: GRID_TEXT, place });
         }
     }
-    Mesh { shape: Shape::Grid(vertices), labels }
+    Mesh { shape: Shape::Grid(vertices), labels, note: None }
 }
 
 /// A grid value as a short label: 0.30000000000000004 → "0.3", -0 → "0".
@@ -392,12 +398,56 @@ fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let [a, b] = eq.inputs[..] else { unreachable!("a Plot with PlotKind::Surface has 2 inputs") };
     let grid = sample_surface(eq, bounds[a.index()], bounds[b.index()], n)
         .expect("a Plot with PlotKind::Surface has 2 inputs");
-    triangles(&grid, n, plot.color()).map(|vertices| Mesh::new(Shape::Triangles(vertices)))
+    let paint = match plot.kind() {
+        PlotKind::Surface { colormap: true } => {
+            Paint::Height { axis: eq.output.index(), range: bounds[eq.output.index()] }
+        }
+        _ => Paint::Plain(plot.color()),
+    };
+    triangles(&grid, n, paint).map(|vertices| Mesh::new(Shape::Triangles(vertices)))
 }
 
-/// An n×n grid of points as lit triangles, two per cell, leaving out any the GPU can't
-/// draw. `None` if none are left.
-fn triangles(grid: &Grid<Point>, n: usize, color: Color) -> Option<Vec<SurfaceVertex>> {
+/// How a surface's vertices are coloured.
+#[derive(Debug, Clone, Copy)]
+enum Paint {
+    /// All one colour.
+    Plain(Color),
+    /// By height along `axis` (its coordinate index), from the ramp's bottom at `range.0` to
+    /// its top at `range.1` (`height_color`).
+    Height { axis: usize, range: Range },
+}
+
+impl Paint {
+    fn at(self, point: Point) -> Color {
+        match self {
+            Paint::Plain(color) => color,
+            Paint::Height { axis, range: (lo, hi) } => height_color((point[axis] - lo) / (hi - lo)),
+        }
+    }
+}
+
+/// The colour-by-height ramp at `t` (0 at the bottom of the box, 1 at its top): dark blue
+/// through teal and green to yellow, brighter all the way up (viridis, simplified to five
+/// stops). Outside 0..1, and NaN, it's the nearest end.
+pub fn height_color(t: f64) -> Color {
+    const STOPS: [Color; 5] = [
+        [0.267, 0.005, 0.329],
+        [0.229, 0.322, 0.546],
+        [0.128, 0.567, 0.551],
+        [0.369, 0.789, 0.383],
+        [0.993, 0.906, 0.144],
+    ];
+    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) } as f32;
+    let scaled = t * (STOPS.len() - 1) as f32;
+    let i = (scaled.floor() as usize).min(STOPS.len() - 2);
+    let f = scaled - i as f32;
+    let (a, b) = (STOPS[i], STOPS[i + 1]);
+    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]
+}
+
+/// An n×n grid of points as lit triangles, two per cell, coloured by `paint`, leaving out
+/// any the GPU can't draw. `None` if none are left.
+fn triangles(grid: &Grid<Point>, n: usize, paint: Paint) -> Option<Vec<SurfaceVertex>> {
     let mut vertices = Vec::new();
     for row in 0..n - 1 {
         for col in 0..n - 1 {
@@ -410,7 +460,11 @@ fn triangles(grid: &Grid<Point>, n: usize, color: Color) -> Option<Vec<SurfaceVe
                 }
                 let normal = to_f32(face_normal(triangle));
                 for corner in triangle {
-                    vertices.push(SurfaceVertex { position: to_f32(corner), normal, color });
+                    vertices.push(SurfaceVertex {
+                        position: to_f32(corner),
+                        normal,
+                        color: paint.at(corner),
+                    });
                 }
             }
         }
@@ -506,6 +560,7 @@ fn point_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     point_shown(p, region).then(|| Mesh {
         shape: Shape::Lines(Vec::new()),
         labels: vec![Label { text: String::new(), anchor: p, color: plot.color(), place: Place::Dot }],
+        note: None,
     })
 }
 
@@ -533,7 +588,7 @@ fn tangent_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
             );
             let grid =
                 Grid::from_fn(TANGENT_SAMPLES, TANGENT_SAMPLES, |row, col| tangent.at(&[us[col], vs[row]]));
-            Shape::Triangles(triangles(&grid, TANGENT_SAMPLES, plot.color())?)
+            Shape::Triangles(triangles(&grid, TANGENT_SAMPLES, Paint::Plain(plot.color()))?)
         }
         (&[_, _], Region::Plane { .. }) => return None,
         (&[a], region) => {
@@ -556,7 +611,7 @@ fn tangent_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     } else {
         vec![]
     };
-    Some(Mesh { shape, labels })
+    Some(Mesh { shape, labels, note: None })
 }
 
 /// The unit normal of a triangle (zero for a degenerate one).
@@ -599,7 +654,70 @@ fn contour_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Me
             vertex[eq.output.index()] = 0.0; // flatten into the plane
         }
     }
-    lines(&vertices, plot.color())
+    let mut mesh = lines(&vertices, plot.color())?;
+    mesh.labels = level_labels(&levels, region, eq.output.index(), plot.color());
+    mesh.note = widened(interval, &levels);
+    Some(mesh)
+}
+
+/// Each level's value, written once on its curve, in a 2D view (in 3D the heights show
+/// on the box): at the point of the curve nearest the region's middle that's at least a
+/// twelfth of the region from every label placed so far, in its middle 60%. (The region
+/// is the sampling window, `frame::SampleWindow`, 1.5 views wide.) A level with no
+/// such point is left unlabelled, so labels never crowd. Levels are placed in order, and
+/// at most `LABEL_CANDIDATES` points of each are tried, so the work is bounded.
+fn level_labels(levels: &[ContourLevel], region: Region, output: usize, color: Color) -> Vec<Label> {
+    const LABEL_CANDIDATES: usize = 400;
+    let Region::Plane { plane, h_range, v_range } = region else { return Vec::new() };
+    let (h_axis, v_axis, _) = plane.axes();
+    let (h, v) = (h_axis.index(), v_axis.index());
+    // the region is the sampling window, 1.5 views wide: a twelfth of it is about an eighth
+    // of the view
+    let gap = span(h_range).min(span(v_range)) / 12.0;
+    let inside = |p: &Point| {
+        // inside the window's middle 1/1.5 (the view it was made around): 5% of the view in
+        let within = |x: f64, (lo, hi): Range| x > lo + 0.2 * (hi - lo) && x < hi - 0.2 * (hi - lo);
+        within(p[h], h_range) && within(p[v], v_range)
+    };
+    let middle = ((h_range.0 + h_range.1) / 2.0, (v_range.0 + v_range.1) / 2.0);
+    let distance = |p: &Point, (a, b): (f64, f64)| (p[h] - a).hypot(p[v] - b);
+
+    let mut placed: Vec<Label> = Vec::new();
+    for level in levels {
+        let step = level.segments.len().div_ceil(LABEL_CANDIDATES).max(1);
+        let spot = level
+            .segments
+            .iter()
+            .step_by(step)
+            .map(|[p, q]| {
+                let mut m = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0, (p[2] + q[2]) / 2.0];
+                m[output] = 0.0; // flat in the plane, like the curve
+                m
+            })
+            .filter(|m| inside(m) && fits_f32(m))
+            .filter(|m| placed.iter().all(|l| distance(m, (l.anchor[h], l.anchor[v])) >= gap))
+            .min_by(|a, b| distance(a, middle).total_cmp(&distance(b, middle)));
+        if let Some(anchor) = spot {
+            placed.push(Label { text: format_g(level.level + 0.0, 5), anchor, color, place: Place::OnLine });
+        }
+    }
+    placed
+}
+
+/// When the levels drawn are further apart than `interval` asked (the levels were capped at
+/// `MAX_LEVELS`), a note saying so: "every 0.01 is too fine here: drawn every 1 (at most 50 levels)". (No arrows: egui's
+/// fonts have no →.).
+fn widened(interval: Option<f64>, levels: &[ContourLevel]) -> Option<String> {
+    let asked = interval?;
+    let [first, second, ..] = levels else { return None };
+    let drawn = second.level - first.level;
+    (drawn > asked * 1.5).then(|| {
+        format!(
+            "every {} is too fine here: drawn every {} (at most {MAX_LEVELS} levels)",
+            format_g(asked, 6),
+            format_g(drawn, 6)
+        )
+    })
 }
 
 /// A hessdet: D's level curves, D = 0 bold (where saddles give way to maxima and minima).
@@ -633,7 +751,10 @@ fn hessdet_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Me
             }
         }
     }
-    (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))
+    let mut mesh = (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))?;
+    mesh.labels = level_labels(&levels, region, d.output.index(), plot.color());
+    mesh.note = widened(interval, &levels);
+    Some(mesh)
 }
 
 // ---- helpers --------------------------------------------------------------------------

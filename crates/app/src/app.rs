@@ -203,11 +203,12 @@ impl CalcApp {
     fn show_editor(&mut self, ui: &mut egui::Ui) {
         let controls = interactive::has_controls(&self.session);
         let editor_height = if controls { ui.available_height() * 0.65 } else { ui.available_height() };
+        let notes = self.viewport.notes();
         egui::ScrollArea::vertical()
             .id_salt("editor")
             .max_height(editor_height)
             .auto_shrink([false, true])
-            .show(ui, |ui| self.editor.show(ui, &mut self.session));
+            .show(ui, |ui| self.editor.show(ui, &mut self.session, &notes));
         if controls {
             ui.separator();
             ui.label(egui::RichText::new("Interactive").strong());

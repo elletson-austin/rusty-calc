@@ -20,11 +20,14 @@ fn message(line: &str) -> String {
 #[test]
 fn lines_read_as_commands() {
     let red = color_from_hex("#ff0000");
-    assert_eq!(parsed("y = x^2"), Command::Plot { equation: "y = x^2".into(), color: None });
-    assert_eq!(parsed("PLOT  y = x  color #ff0000"), Command::Plot { equation: "y = x".into(), color: red });
+    assert_eq!(parsed("y = x^2"), Command::Plot { equation: "y = x^2".into(), colormap: false, color: None });
+    assert_eq!(
+        parsed("PLOT  y = x  color #ff0000"),
+        Command::Plot { equation: "y = x".into(), colormap: false, color: red }
+    );
     let helix = "(cos(t), sin(t), t/4) for t from 0 to 4*pi";
-    assert_eq!(parsed(helix), Command::Plot { equation: helix.into(), color: None });
-    let plot = Command::Plot { equation: helix.into(), color: red };
+    assert_eq!(parsed(helix), Command::Plot { equation: helix.into(), colormap: false, color: None });
+    let plot = Command::Plot { equation: helix.into(), colormap: false, color: red };
     assert_eq!(parsed(&plot.to_string()), plot);
     assert_eq!(
         parsed("contour z = x*y every 2.5 color #ff0000"),
@@ -157,7 +160,11 @@ fn command() -> impl Strategy<Value = Command> {
             .prop_map(|(hidden, kind, text)| Command::Hide { hidden, kind, text }),
         Just(Command::AutoRange),
         Just(Command::Add(Simulation::Lorenz)),
-        (equation(), color()).prop_map(|(equation, color)| Command::Plot { equation, color }),
+        (equation(), any::<bool>(), color()).prop_map(|(equation, colormap, color)| Command::Plot {
+            equation,
+            colormap,
+            color
+        }),
         (equation(), prop::option::of(number()), color())
             .prop_map(|(equation, interval, color)| Command::Contour { equation, interval, color }),
         (equation(), prop::option::of(number()), color())

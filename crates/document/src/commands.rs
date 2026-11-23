@@ -31,6 +31,7 @@ pub const HELP: &str = "Commands:
   a = 2, f(x) = x^2 + a    define a constant or a function; use them in plots: y = f(x) - a
   slider a 0 5 [step 0.1]  set the range of a constant's slider (Definitions tab)
   plot <eq> color #ff8800  ... in a color of your choice (contour too)
+  plot <surface> colormap  ... coloured by height: blue at the box's bottom, yellow at its top
   contour <equation>       level curves f(x, y) = c: contour z = x^2 + y^2
   contour <eq> every 5     one level curve every 5 (every auto: let it choose)
   gradient <equation>      arrows of ∇f: gradient z = x^2 + y^2 (add normed: all one length)
@@ -69,9 +70,11 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Help,
-    /// `plot <equation> [color #rrggbb]`, or an equation on its own.
+    /// `plot <equation> [colormap] [color #rrggbb]`, or an equation on its own. `colormap`
+    /// colours a surface by height.
     Plot {
         equation: String,
+        colormap: bool,
         color: Option<Color>,
     },
     /// `contour <equation> [every <interval>] [color #rrggbb]`; `interval: None` is `auto`.
@@ -168,7 +171,12 @@ pub fn run(doc: &Document, line: &str) -> Outcome {
 pub fn run_command(doc: &Document, command: Command) -> Outcome {
     match command {
         Command::Help => info(doc, HELP),
-        Command::Plot { equation, color } => actions::add_plot(doc, &equation, color).discard_value(),
+        Command::Plot { equation, colormap: false, color } => {
+            actions::add_plot(doc, &equation, color).discard_value()
+        }
+        Command::Plot { equation, colormap: true, color } => {
+            actions::add_colormap(doc, &equation, color).discard_value()
+        }
         Command::Gradient { equation, normed, color } => {
             actions::add_gradient(doc, &equation, normed, color).discard_value()
         }
@@ -252,7 +260,9 @@ impl fmt::Display for Command {
             |color: &Option<Color>| color.map(|c| format!(" color {}", color_to_hex(c))).unwrap_or_default();
         match self {
             Command::Help => f.write_str("help"),
-            Command::Plot { equation, color: c } => write!(f, "plot {equation}{}", color(c)),
+            Command::Plot { equation, colormap, color: c } => {
+                write!(f, "plot {equation}{}{}", if *colormap { " colormap" } else { "" }, color(c))
+            }
             Command::Gradient { equation, normed, color: c } => {
                 write!(f, "gradient {equation}{}{}", if *normed { " normed" } else { "" }, color(c))
             }
@@ -349,10 +359,15 @@ fn message_err<T>(text: impl Into<String>) -> Result<T, ParseError> {
     Err(ParseError::Message(text.into()))
 }
 
-/// `<equation> [color #rrggbb]`
+/// `<equation> [colormap] [color #rrggbb]`
 fn parse_plot(rest: &str) -> Result<Command, ParseError> {
     let (equation, color) = split_color(rest)?;
-    Ok(Command::Plot { equation: equation.trim().to_string(), color })
+    let equation = equation.trim();
+    let (equation, colormap) = match equation.rsplit_once(char::is_whitespace) {
+        Some((before, word)) if word.eq_ignore_ascii_case("colormap") => (before.trim(), true),
+        _ => (equation, false),
+    };
+    Ok(Command::Plot { equation: equation.to_string(), colormap, color })
 }
 
 /// Split a trailing `color #rrggbb` off a command: (the rest, the color if there was one).

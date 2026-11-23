@@ -128,7 +128,7 @@ fn enter_and_tab_write_a_formula_and_the_lines_that_draw_it() {
     harness.run();
     assert_eq!(lines(&harness), ["z = x*y", "    plot", "    contour 5"]);
     let kinds: Vec<PlotKind> = harness.state().session.doc().plots().map(|(_, p)| p.kind()).collect();
-    assert_eq!(kinds, [PlotKind::Surface, PlotKind::Contour { interval: Some(5.0) }]);
+    assert_eq!(kinds, [PlotKind::Surface { colormap: false }, PlotKind::Contour { interval: Some(5.0) }]);
 }
 
 #[test]
@@ -155,7 +155,11 @@ fn editing_a_line_changes_the_plot_as_you_type_and_is_one_undo_step() {
     harness.get_by_label(&line_name(1)).type_text("y");
     harness.run();
     let doc = harness.state().session.doc();
-    assert_eq!(doc.plot(id).unwrap().kind(), PlotKind::Surface, "same line, now a surface");
+    assert_eq!(
+        doc.plot(id).unwrap().kind(),
+        PlotKind::Surface { colormap: false },
+        "same line, now a surface"
+    );
     // Ctrl+Z in the editor is the document's undo, and the whole edit is one step
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     harness.run();

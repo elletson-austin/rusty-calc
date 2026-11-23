@@ -125,3 +125,64 @@ fn hidden_plots_are_left_out() {
     let (shown, _) = doc.plots().next().unwrap();
     assert_eq!(keys, [Key::Axes, Key::Plot(shown)]);
 }
+
+// ---- the sampling window: contours aren't re-sampled while a 2D view pans (M6b) ----
+
+fn flat(doc: &Document) -> Camera2D {
+    match Cameras::default().for_view(doc.view()) {
+        Camera::Flat(c) => c,
+        Camera::ThreeD(_) => panic!("a 2D view"),
+    }
+}
+
+/// The signature of the plot drawn `n`th (after the grid).
+fn signature(plan: &render::Frame, n: usize) -> Signature {
+    plan.items[n + 1].signature.clone()
+}
+
+#[test]
+fn a_new_window_is_the_view_with_a_margin() {
+    let view = ((-4.0, 4.0), (-2.0, 3.0));
+    let w = render::sample_window(None, Plane::Xy, view.0, view.1);
+    assert_eq!((w.plane, w.h_range, w.v_range), (Plane::Xy, (-6.0, 6.0), (-3.25, 4.25)));
+}
+
+#[test]
+fn the_window_is_kept_while_the_view_stays_inside_it() {
+    let w = render::sample_window(None, Plane::Xy, (-4.0, 4.0), (-2.0, 2.0));
+    // panned a little, and zoomed in a little: the same window
+    assert_eq!(render::sample_window(Some(w), Plane::Xy, (-3.0, 5.0), (-1.5, 2.5)), w);
+    assert_eq!(render::sample_window(Some(w), Plane::Xy, (-3.5, 3.5), (-1.8, 1.8)), w);
+    // out of it, zoomed out, zoomed in a lot, or another plane: a new one
+    let out = render::sample_window(Some(w), Plane::Xy, (0.0, 8.0), (-2.0, 2.0));
+    assert_eq!(out.h_range, (-2.0, 10.0));
+    assert_ne!(render::sample_window(Some(w), Plane::Xy, (-7.0, 7.0), (-2.0, 2.0)), w);
+    assert_ne!(render::sample_window(Some(w), Plane::Xy, (-1.0, 1.0), (-0.5, 0.5)), w);
+    assert_ne!(render::sample_window(Some(w), Plane::Xz, (-4.0, 4.0), (-2.0, 2.0)).plane, Plane::Xy);
+}
+
+#[test]
+fn panning_inside_the_window_keeps_contours_but_redraws_curves() {
+    let d = doc(&["contour z = x^2 + y^2", "hessdet z = x^3 - 3x*y^2", "y = x^2", "view xy"]);
+    let camera = flat(&d);
+    let first = render::frame_with_window(&d, Camera::Flat(camera), SIZE.0, SIZE.1, None);
+    let window = first.window.expect("a 2D view has a window");
+    let panned = camera.panned(30.0, 10.0, SIZE.0, SIZE.1);
+    let second = render::frame_with_window(&d, Camera::Flat(panned), SIZE.0, SIZE.1, Some(window));
+    assert_eq!(second.window, Some(window));
+    assert_eq!(signature(&second, 0), signature(&first, 0), "the contour's mesh is reused");
+    assert_eq!(signature(&second, 1), signature(&first, 1), "so is the hessdet's");
+    assert_ne!(signature(&second, 2), signature(&first, 2), "a curve is still drawn over the view");
+    // the contour is sampled over the window, not just the view
+    let Signature::Plot { region: Region::Plane { h_range, .. }, .. } = signature(&second, 0) else {
+        panic!()
+    };
+    assert_eq!(h_range, window.h_range);
+}
+
+#[test]
+fn frame_alone_and_3d_need_no_window() {
+    let d = doc(&["contour z = x^2 + y^2", "view xy"]);
+    assert!(plan(&d).window.is_some(), "frame() makes a fresh one");
+    assert_eq!(plan(&doc(&["contour z = x^2 + y^2"])).window, None, "none in 3D");
+}

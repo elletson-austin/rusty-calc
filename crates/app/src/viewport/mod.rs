@@ -24,11 +24,16 @@ mod cache;
 mod gpu;
 mod overlay;
 
+use std::collections::BTreeMap;
+
 use document::{Gesture, ObjectId, Session, actions};
 use eframe::egui::{self, Key, Rect, Sense};
 use eframe::egui_wgpu;
 use render::picking::{self, Move};
-use render::{Bounds, Camera, Cameras, Input, Region, frame, navigate, plane_point, readout};
+use render::{
+    Bounds, Camera, Cameras, Input, Region, SampleWindow, frame, frame_with_window, navigate, plane_point,
+    readout,
+};
 
 use cache::MeshCache;
 use gpu::{FrameUniforms, Gpu};
@@ -50,6 +55,9 @@ pub struct Viewport {
     /// `None` without a GPU (UI tests that don't render): then only text is shown.
     gpu: Option<Gpu>,
     cache: MeshCache,
+    /// The part of the 2D plane contours were last sampled over (`render::sample_window`):
+    /// kept while the view stays inside it, so panning doesn't re-sample them.
+    window: Option<SampleWindow>,
     /// The handle being dragged (a tangent plane's dot), and the gesture that makes the
     /// drag one undo step.
     held: Option<(ObjectId, Gesture)>,
@@ -65,6 +73,7 @@ impl Viewport {
             framed: render::DEFAULT_BOUNDS, // what the default camera frames
             gpu: render_state.map(Gpu::new),
             cache: MeshCache::default(),
+            window: None,
             held: None,
             rect: None,
         }
@@ -145,6 +154,12 @@ impl Viewport {
         }
     }
 
+    /// What the meshes drawn last frame say about how they were drawn, by plot (a contour's
+    /// widened interval), for the editor to show under each plot's line. Empty without a GPU.
+    pub fn notes(&self) -> BTreeMap<ObjectId, String> {
+        self.cache.notes()
+    }
+
     /// The camera used last frame.
     pub fn camera(&self) -> Camera {
         self.camera
@@ -207,7 +222,8 @@ impl Viewport {
         }
 
         let doc = session.doc();
-        let plan = frame(doc, self.camera, width, height);
+        let plan = frame_with_window(doc, self.camera, width, height, self.window);
+        self.window = plan.window;
 
         let Some(gpu) = &mut self.gpu else {
             ui.painter().text(

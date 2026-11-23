@@ -3,7 +3,7 @@
 //! The viewport executes the plan: it builds (or reuses from its GPU cache) the mesh for
 //! each `DrawItem`, draws them in order, and draws the labels those meshes carry.
 
-use document::{Document, ObjectId, Plane, Plot};
+use document::{Document, ObjectId, Plane, Plot, PlotKind};
 use glam::{DMat4, DVec3};
 use mathcore::Point;
 
@@ -76,6 +76,49 @@ pub struct Frame {
     pub items: Vec<DrawItem>,
     /// The view's size in points.
     pub size: (f64, f64),
+    /// In 2D, the part of the plane contours were sampled over: the viewport keeps it and
+    /// hands it back next frame (`frame_with_window`). `None` in 3D.
+    pub window: Option<SampleWindow>,
+}
+
+/// The part of a 2D plane that contours (and hessdets) are sampled over: the view with a
+/// margin, kept from frame to frame while the view stays inside it, so panning doesn't
+/// re-sample them every frame (that was most of the time a 2D frame took).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SampleWindow {
+    pub plane: Plane,
+    pub h_range: Range,
+    pub v_range: Range,
+}
+
+/// A new window is this many times the view's size, centred on it.
+pub const WINDOW_MARGIN: f64 = 1.5;
+
+/// The window for a view of `plane` showing `h_range` × `v_range`: `previous`, while it's of
+/// the same plane, holds the view, and isn't more than twice the view's size along either
+/// axis (zoomed in a lot, it would sample too coarsely); otherwise a new one.
+pub fn sample_window(
+    previous: Option<SampleWindow>,
+    plane: Plane,
+    h_range: Range,
+    v_range: Range,
+) -> SampleWindow {
+    let span = |(lo, hi): Range| hi - lo;
+    let holds = |window: Range, view: Range| {
+        window.0 <= view.0 && view.1 <= window.1 && span(view) >= span(window) / 2.0
+    };
+    if let Some(w) = previous
+        && w.plane == plane
+        && holds(w.h_range, h_range)
+        && holds(w.v_range, v_range)
+    {
+        return w;
+    }
+    let widen = |(lo, hi): Range| {
+        let (mid, half) = ((lo + hi) / 2.0, (hi - lo) / 2.0 * WINDOW_MARGIN);
+        (mid - half, mid + half)
+    };
+    SampleWindow { plane, h_range: widen(h_range), v_range: widen(v_range) }
 }
 
 /// What to draw for `doc` through `camera`, in a view of `width` × `height` points.
@@ -84,6 +127,20 @@ pub struct Frame {
 /// ranges, if both are set), then every plot that isn't hidden. A plot with nothing to show in this region
 /// (a surface in 2D) is still listed: its build gives `None`.
 pub fn frame(doc: &Document, camera: Camera, width: f64, height: f64) -> Frame {
+    frame_with_window(doc, camera, width, height, None)
+}
+
+/// `frame`, keeping last frame's sampling window when it still holds the view (see
+/// `sample_window`): what the viewport draws with, so contours aren't re-sampled on every
+/// panned frame. Contours and hessdets are sampled over the window; everything else over
+/// the view.
+pub fn frame_with_window(
+    doc: &Document,
+    camera: Camera,
+    width: f64,
+    height: f64,
+    previous: Option<SampleWindow>,
+) -> Frame {
     let (view, projection, eye, region) = match camera {
         Camera::ThreeD(c) => (
             c.view_matrix(),
@@ -104,16 +161,25 @@ pub fn frame(doc: &Document, camera: Camera, width: f64, height: f64) -> Frame {
             DrawItem { key: Key::Grid, signature: Signature::Grid { plane, h_range, v_range } }
         }
     };
-    let plots = doc.visible_plots().map(|(id, plot)| DrawItem {
-        key: Key::Plot(id),
-        signature: Signature::Plot { plot: Box::new(plot.clone()), region },
+    let window = match region {
+        Region::ThreeD(_) => None,
+        Region::Plane { plane, h_range, v_range } => Some(sample_window(previous, plane, h_range, v_range)),
+    };
+    let plots = doc.visible_plots().map(|(id, plot)| {
+        let region = match (plot.kind(), window) {
+            (PlotKind::Contour { .. } | PlotKind::Hessdet { .. }, Some(w)) => {
+                Region::Plane { plane: w.plane, h_range: w.h_range, v_range: w.v_range }
+            }
+            _ => region,
+        };
+        DrawItem { key: Key::Plot(id), signature: Signature::Plot { plot: Box::new(plot.clone()), region } }
     });
     let items = std::iter::once(background).chain(plots).collect();
     let light = match region {
         Region::ThreeD(bounds) => light_for(bounds),
         Region::Plane { .. } => eye, // nothing in 2D is lit
     };
-    Frame { view_proj: projection * view, eye, light, region, items, size: (width, height) }
+    Frame { view_proj: projection * view, eye, light, region, items, size: (width, height), window }
 }
 
 /// Where the light goes for the 3D box: above it and a little to the side, at (20, 10, 40)
