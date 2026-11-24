@@ -37,6 +37,7 @@ fn everything(text: &str) -> Result<(), String> {
     let _ = (e.to_string(), simplify(&e), depth(&e), size(&e));
     let _ = (mathcore::meaning(&format!("y = {text}")), mathcore::meaning(&format!("({text}, t)")));
     let _ = substitute(&e, "x", &mathcore::Expr::int(2));
+    let _ = (mathcore::expand(&e), mathcore::factor(&e));
     let f = compile(&e, &names).map_err(|e| e.to_string())?;
     let _ = f.eval(&vec![0.7; names.len()]);
     let d = diff(&e, "x").map_err(|e| e.to_string())?;
@@ -601,5 +602,58 @@ fn growing_coefficients_end_in_overflow_not_a_wrong_answer() {
         let _ = (edge.gcd(&other), edge.square_free(), edge.div_rem(&other), edge.primitive());
         let _ =
             (edge.checked_mul(&edge), edge.derivative(), edge.eval(Rational::integer(i128::MAX).unwrap()));
+    });
+}
+
+// ---- factoring (Track C, C2c) ----
+
+/// Factoring at the limits: the highest degree, constant terms with thousands of divisors,
+/// coefficients near i128's edge. Each answers quickly, and what it answers is right.
+#[test]
+fn factoring_is_bounded() {
+    on_small_stack(30, || {
+        let top = Poly::MAX_DEGREE;
+        // x^1000 − 1: square-free, roots ±1, the rest (degree 998) stays
+        let f = power_plus(top, -1).factor().unwrap();
+        assert_eq!(f.factors.len(), 3);
+        // x^1000: one root, a thousand times
+        assert_eq!(power_plus(top, 0).factor().unwrap().factors, vec![(whole([0, 1]), top as u32)]);
+        // 963761198400 has 6720 divisors: lead and constant both, no rational root, so the
+        // candidates run out the work limit, never the clock
+        let many = 963_761_198_400i128;
+        let mut coeffs = vec![1; top + 1];
+        (coeffs[0], coeffs[top]) = (many, many);
+        let f = whole(coeffs.clone()).factor().unwrap();
+        assert!(f.factors.iter().all(|(g, _)| g.degree().is_some()));
+        coeffs.truncate(6);
+        (coeffs[0], coeffs[5]) = (many, many);
+        let _ = whole(coeffs).factor().unwrap();
+        // constant terms past 10^12 and at i128's edge
+        let _ = whole([i128::MAX, 0, 1]).factor().unwrap();
+        let _ = whole([i128::MAX, i128::MAX - 1, 1]).factor();
+        let _ = whole([-(10i128.pow(30)) * 7, 10i128.pow(30), -7, 1]).factor().unwrap();
+        // through text: the highest degree, and expanding past the limit leaves it as written
+        let factor = |text: &str| mathcore::factor(&parse(text).unwrap()).map(|e| e.to_string());
+        // (x − 1)(x + 1) and a 500-term factor: too long to print, so refused
+        assert!(factor("x^1000 - 1").unwrap_err().message.contains("write out"));
+        // (x - 1)(x + 1) and the rest (its cyclotomic factors need more than rational roots)
+        assert_eq!(factor("x^100 - 1").unwrap().matches('(').count(), 3);
+        assert_eq!(factor("(x + 1)^1000 - 1").unwrap(), "(x + 1)^1000 - 1");
+        assert!(factor("(x + y)^60").is_ok());
+        // a number past f64 is kept as written, no variable to factor in
+        assert_eq!(factor("x^2 - approx(1e300)^2").unwrap(), "-approx(1e300)^2 + x^2");
+        assert_eq!(factor("x^2 - 2^1000").unwrap(), "-2^1000 + x^2");
+    });
+}
+
+/// Denominators inside denominators, as deep as the parser allows: factoring recurses
+/// through them, on the small stack.
+#[test]
+fn factoring_the_deepest_fractions() {
+    on_small_stack(30, || {
+        let text = deepest_accepted(|n| format!("{}x{}", "1/(1 + ".repeat(n), ")".repeat(n)));
+        let _ = mathcore::factor(&parse(&text).unwrap());
+        let text = deepest_accepted(|n| format!("{}x{}", "(x^2 - 1)*(".repeat(n), ")".repeat(n)));
+        let _ = mathcore::factor(&parse(&text).unwrap());
     });
 }

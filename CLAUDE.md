@@ -61,7 +61,10 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
                       diff keeps holes by giving the unsimplified
                       tree when guards exist), polynomials (Poly:
                       one atom, exact coefficients, dense; div_rem,
-                      gcd, square-free; None on overflow).
+                      gcd, square-free; None on overflow), factor
+                      (over the rationals: common factor, rational
+                      roots, homogeneous in two atoms; worked out
+                      while parsing, like expand).
                       No dependencies.
 ```
 

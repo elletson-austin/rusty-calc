@@ -653,16 +653,24 @@ impl Canon {
     /// The canonical form with every product of sums multiplied out (see `expand`).
     pub(crate) fn expanded(&self) -> std::result::Result<Canon, TooBig> {
         let mut work = MAX_WORK;
-        self.expanded_within(&mut work)
+        self.expanded_within(Depth::Everywhere, &mut work)
     }
 
-    fn expanded_within(&self, work: &mut usize) -> std::result::Result<Canon, TooBig> {
+    /// Like `expanded`, but only the sums this is made of are multiplied out: what's inside
+    /// any other atom stays as it is (`x*(x + 1) + sin((x + 1)^2)` is x² + x + sin((x + 1)²)).
+    /// What `factor` reads a polynomial from (C2c).
+    pub(crate) fn expanded_on_top(&self) -> std::result::Result<Canon, TooBig> {
+        let mut work = MAX_WORK;
+        self.expanded_within(Depth::OnTop, &mut work)
+    }
+
+    fn expanded_within(&self, depth: Depth, work: &mut usize) -> std::result::Result<Canon, TooBig> {
         // the recursion only, in a small frame (as `walk`); the work is in `multiply_out`
         let mut terms = Vec::new();
         for (product, &c) in &self.terms {
             let mut factors = Vec::new();
             for (atom, &k) in &product.0 {
-                factors.push((atom.expanded(k, work)?, k));
+                factors.push((atom.expanded(k, depth, work)?, k));
             }
             terms.push((c, factors));
         }
@@ -670,17 +678,26 @@ impl Canon {
     }
 }
 
+/// How far expanding reaches: everywhere (`expand`), or only into the sums an expression is
+/// made of (`factor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Depth {
+    Everywhere,
+    OnTop,
+}
+
 impl Atom {
     /// What this atom becomes in an expansion, before its power: a group (its power
     /// positive) expanded, to be multiplied out; anything else with what's inside it
-    /// expanded. A group in a denominator is kept as written.
-    fn expanded(&self, k: i64, work: &mut usize) -> std::result::Result<Factor, TooBig> {
-        if matches!(self, Atom::Group(_)) && k < 0 {
+    /// expanded (unless only the top is). A group in a denominator is kept as written.
+    fn expanded(&self, k: i64, depth: Depth, work: &mut usize) -> std::result::Result<Factor, TooBig> {
+        let group = matches!(self, Atom::Group(_));
+        if (group && k < 0) || (!group && depth == Depth::OnTop) {
             return Ok(Factor::Kept(atom(self.clone())));
         }
         let mut parts = Vec::new();
         for inner in self.inside() {
-            parts.push(inner.expanded_within(work)?);
+            parts.push(inner.expanded_within(depth, work)?);
         }
         self.rebuilt(parts)
     }
@@ -870,6 +887,64 @@ impl Canon {
 /// (a polynomial in 2^1000 means nothing; a lone group never stays one, see `settle`).
 fn polynomial_atom(x: &Canon) -> Option<&Atom> {
     lone_atom(x).filter(|a| !matches!(a, Atom::Num(_) | Atom::Group(_)))
+}
+
+// ---- factoring's view of a canonical form (C2c) -----------------------------
+
+/// One term as `factor` sees it: its coefficient, and its factors with their powers. Each
+/// factor is a canonical form: an atom alone (`x`, `sin(x)`), or for a group the sum inside
+/// it (lead 1), which `Canon::product` turns back into the group.
+pub(crate) type TermView = (Number, Vec<(Canon, i64)>);
+
+impl Canon {
+    /// The terms in print order, the number last as a term with no factors (left out when it
+    /// is 0). A number alone is one term with no factors, 0 included.
+    pub(crate) fn term_views(&self) -> Vec<TermView> {
+        let mut views: Vec<TermView> = self
+            .terms
+            .iter()
+            .map(|(product, &c)| {
+                let factors = product
+                    .0
+                    .iter()
+                    .map(|(a, &k)| match a {
+                        Atom::Group(sum) => ((**sum).clone(), k),
+                        a => (atom(a.clone()), k),
+                    })
+                    .collect();
+                (c, factors)
+            })
+            .collect();
+        if views.is_empty() || !is_zero(self.constant) {
+            views.push((self.constant, Vec::new()));
+        }
+        views
+    }
+
+    /// c times each factor to its power, as a canonical form (`None` if a number
+    /// overflows). Equal factors meet, and opposite powers cancel, as in any product.
+    pub(crate) fn product(c: Number, factors: &[(Canon, i64)]) -> Option<Canon> {
+        let mut product = number(c);
+        for (f, k) in factors {
+            product = multiply(&product, &power(f, &number(Number::int(*k)))?)?;
+        }
+        settle(product)
+    }
+
+    /// Whether a polynomial can be read in this: one atom alone, not a number kept as written
+    /// (2^1000, an approximate number past f64).
+    pub(crate) fn is_polynomial_atom(&self) -> bool {
+        polynomial_atom(self).is_some()
+    }
+
+    /// The sum of `parts`, as a canonical form (`None` if a number overflows).
+    pub(crate) fn sum(parts: &[Canon]) -> Option<Canon> {
+        let mut sum = number(Number::int(0));
+        for part in parts {
+            sum = add(sum, part)?;
+        }
+        settle(sum)
+    }
 }
 
 // ---- printing ---------------------------------------------------------------

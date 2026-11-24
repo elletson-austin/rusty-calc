@@ -30,7 +30,9 @@ Open, in no fixed order:
   C2a–C2e in order. **C2a (`expand`, the two printing changes to `Canon`, and `meaning`
   by expanded form) done 2026-11-23** ("C2a as built" has what differs from the design);
   **C2b (`Poly`: arithmetic, `div_rem`, content, gcd, square-free) done 2026-11-23**
-  ("C2b as built"); next is C2c, `factor`.
+  ("C2b as built"); **C2c (`factor`) done 2026-11-23** ("C2c as built", with two things
+  found for the user: holes lost through `Canon::of`, and decision 6 vs `factor` in `show`);
+  next is C2d.
 - Critical points (where ∇f = 0, classified by `hessdet`'s verdict) need `solve` (Step 7).
 
 How sessions have gone: the user is asked about design choices that change what they'll
@@ -2038,7 +2040,8 @@ coefficients: a `MathError` ("factor needs exact numbers").
       groups print with whole coefficients). **Done 2026-11-23**; see "C2a as built" below.
 - [x] C2b `Poly`: arithmetic, `div_rem`, content, gcd, square-free. **Done 2026-11-23**;
       see "C2b as built" below.
-- [ ] C2c `factor`: common factor, rational roots, quadratics, homogeneous two-variable.
+- [x] C2c `factor`: common factor, rational roots, quadratics, homogeneous two-variable.
+      **Done 2026-11-23**; see "C2c as built" below.
 - [ ] C2d `simplify` cancels gcds and keeps the expanded form when strictly smaller.
       (`meaning` by expanded form was done early, in C2a.)
 - [ ] C2e `apart` and the exact linear solver.
@@ -2120,6 +2123,65 @@ code, or a test found something:
   expansion is right; the test's allowance (`magnitude`) only looked at the top level. It
   now follows lost digits through `atan` (one to one) and `exp` (a factor 1 + δ), the two
   functions `algebraic_expr` uses. Clean at 200 000 cases.
+
+**C2c as built** (2026-11-23). `factor.rs`, `factor(f)` worked out while parsing like
+`expand`, and `Poly::factor` → `PolyFactors { content, factors: Vec<(Poly, u32)> }`. As
+designed, except:
+
+- **A sign on one factor alone stays a sum** (the user's choice, 2026-11-23, over making
+  Canon keep `-(x - 1)`): `factor(1 - x)` shows `-x + 1`, `factor(2 - x^2)` shows
+  `-x^2 + 2`. With anything else in the product, the sign goes out front as decision 9
+  says: `-(x - 1)*(x + 1)`, `-2*(x - 1)`, `-(x - 1)^2`. Canon is unchanged.
+- **Factors print in Canon's order**, not by degree: `(x^2 + 1)*(x - 1)*(x + 1)`,
+  `(x^2 - x*y + y^2)*(x + y)`, `sin((x + 1)^2)*(x + 1)`.
+- **Only the top is expanded** before factoring (`Canon::expanded_on_top`): what's inside
+  an atom is left alone, so `factor(sin(x^2 - 1))` is itself and
+  `factor(sin((x + 1)^2)*x + sin((x + 1)^2))` keeps `sin((x + 1)^2)` whole.
+- **Over one denominator, term by term:** each term is multiplied by the common
+  denominator *before* anything is multiplied out, so 1/(x + 1) meets its own (x + 1)
+  and cancels (done the other way, the x + 1 was spread into terms and never met).
+  `1/(x + 1) + 1/(x - 1)` is `2*x/((x - 1)*(x + 1))`.
+- **Nothing cancels between numerator and denominator:** when a factor is both above and
+  below, the two halves print apart (`(x - 1)*(x + 1)/(x + 1)^2`); otherwise one product.
+  `show` then simplifies: `x - 1 {x + 1 ≠ 0}`.
+- **The rational-root search has a work limit** besides the divisor bound: 100 000 units,
+  one per candidate looked at and deg + 1 per candidate evaluated, plus a cheap test first
+  (q − p divides p(1), q + p divides p(−1)). A lead and constant with 6 720 divisors each
+  at degree 1 000 finish in a fraction of a second.
+- **When the square-free parts overflow** (a gcd with p′ multiplies big coefficients),
+  the roots are looked for in p itself, each divided out as often as it goes:
+  (x − 3)(x² + 10^30) still finds x − 3.
+- **A number kept as written (2^1000, approx(1e300)^2) is no variable:** factoring only
+  reads a polynomial in real atoms, so `x^2 - 2^1000` stays.
+- **Too long to print is an error**, like `expand`: `factor(x^1000 - 1)` gives
+  (x − 1)(x + 1) and a 500-term factor.
+- **Bridge in canon.rs:** `term_views` (each term as coefficient + (factor, power), a group
+  given as the sum inside), `Canon::product`, `Canon::sum`, `is_polynomial_atom`,
+  `expanded_on_top`. `Atom` stays private.
+- **Tests:** `tests/factor.rs` (examples), seven properties (Poly factors multiply back
+  and are primitive and distinct; planted roots found with multiplicity; wide coefficients
+  never wrong; the value kept; expand(factor(p)) == expand(p) exactly; idempotent;
+  planted linear forms in x and y come back linear), stress (degree 1 000, thousands of
+  divisors, i128's edge, the deepest fractions; `everything` now runs expand and factor
+  on every hostile shape). Five planted bugs (multiplicity off by one, the p(1) test with
+  q + p, homogeneous powers swapped, no clearing of denominators, lowest powers ignoring
+  terms without the atom): each caught by the examples and, separately, by the
+  properties. The examples caught a real one of these (the last) on the first run.
+
+**Found while building C2c, not fixed (for the user):**
+
+- **Holes Canon cancels are lost by `factor` and `expand`.** Both read their input
+  through `Canon::of`, which makes x/x 1 without a guard (C1d's guards come from
+  `simplify`, not `Canon::of`). So `y = expand(x^2/x)` or `y = factor(x^2/x)` plots x
+  with no hole at 0, though `y = x^2/x` has one; and `factor(factor(f))` cancels the two
+  halves that `factor(f)` kept apart. Pre-existing in `expand` (C2a). Fix options: keep
+  the input unchanged when guards would appear (as `diff` does), or multiply the lost
+  factors back in as `p/p`.
+- **C2d's decision 6 would undo `factor` in `show`:** `simplify` keeping the expanded
+  form when strictly smaller turns `(x - 1)*(x + 1)` (7 nodes) back into `x^2 - 1`
+  (5 nodes), so `show factor(x^2 - 1)` would print `x^2 - 1`. Decide before C2d: e.g.
+  `show` prints an explicit `factor`/`expand` as given, or decision 6 only applies when
+  no factoring was asked for.
 
 **Decisions** (2026-11-23; the user took the recommendation on each):
 

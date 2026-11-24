@@ -318,6 +318,14 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         };
     }
 
+    if name == "factor" {
+        // worked out now, like expand()
+        return match <[Expr; 1]>::try_from(args) {
+            Ok([e]) => crate::factor::factor(&e).map_err(|e| MathError::at(e.message, pos)),
+            Err(args) => Err(wrong_count(args.len())),
+        };
+    }
+
     if name == "diff" {
         let usage = MathError::at("diff() is written diff(f) or diff(f, x)", pos);
         return match <[Expr; 1]>::try_from(args) {

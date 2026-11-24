@@ -3,8 +3,8 @@
 mod common;
 
 use mathcore::{
-    BinOp, Canon, Constant, Definition, Definitions, Expr, Func, Func2, Guard, Number, Poly, Problem,
-    Rational, compile, diff, free_vars, graph_of, parse, parse_definition, parse_with, simplify,
+    BinOp, Canon, Constant, Definition, Definitions, Expr, Func, Func2, Guard, Number, Poly, PolyFactors,
+    Problem, Rational, compile, diff, free_vars, graph_of, parse, parse_definition, parse_with, simplify,
 };
 use proptest::prelude::*;
 
@@ -1053,5 +1053,135 @@ proptest! {
             }
             prop_assert!(product.is_none_or(|p| p == a), "{:?}: {:?}", a, sf);
         }
+    }
+}
+
+// ---- factoring (Track C, C2c) ----
+
+/// content · ∏ fᵢ^kᵢ (`None` on overflow).
+fn multiply_back(f: &PolyFactors) -> Option<Poly> {
+    let mut product = Poly::constant(f.content);
+    for (g, k) in &f.factors {
+        for _ in 0..*k {
+            product = product.checked_mul(g)?;
+        }
+    }
+    Some(product)
+}
+
+/// A product of planted linear forms in x and y, c · ∏ (a·x + b·y)^k, multiplied out, and the
+/// forms' count: what the homogeneous step must split back into linear factors.
+fn planted_forms() -> impl Strategy<Value = Expr> {
+    let form = (1i64..4, -4i64..5, 1u32..3);
+    (prop::collection::vec(form, 1..4), prop_oneof![Just(1i64), -5i64..6])
+        .prop_filter("a nonzero content", |(_, c)| *c != 0)
+        .prop_map(|(forms, c)| {
+            let mut text = format!("{c}");
+            for (a, b, k) in forms {
+                text += &format!("*({a}*x + ({b})*y)^{k}");
+            }
+            mathcore::expand(&parse(&text).unwrap()).unwrap()
+        })
+}
+
+/// Whether every sum in `e` is of degree at most 1 in x and y: no power of a variable and
+/// no product of two variables inside a sum.
+fn sums_are_linear(e: &Expr, in_sum: bool) -> bool {
+    let has_var = |e: &Expr| !free_vars(e).is_empty();
+    match e {
+        Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => sums_are_linear(a, true) && sums_are_linear(b, true),
+        Expr::Bin(BinOp::Pow, a, _) if in_sum => !has_var(a),
+        Expr::Bin(BinOp::Mul, a, b) if in_sum => {
+            !(has_var(a) && has_var(b)) && sums_are_linear(a, true) && sums_are_linear(b, true)
+        }
+        Expr::Bin(_, a, b) => sums_are_linear(a, false) && sums_are_linear(b, false),
+        Expr::Neg(a) => sums_are_linear(a, in_sum),
+        _ => true,
+    }
+}
+
+proptest! {
+    /// The factors multiply back to p exactly; each is primitive, of degree at least 1, and
+    /// different from the others; a factor of degree 2 or more has no planted root.
+    #[test]
+    fn poly_factors_multiply_back((p, roots) in planted_poly(), q in small_poly()) {
+        for p in [p.clone(), p.checked_mul(&q).unwrap()] {
+            let f = p.factor().unwrap();
+            prop_assert_eq!(multiply_back(&f), Some(p.clone()), "{:?}", f);
+            for (i, (g, k)) in f.factors.iter().enumerate() {
+                prop_assert!(*k >= 1 && g.degree().is_some_and(|d| d >= 1), "{:?}", f);
+                prop_assert_eq!(&g.primitive().unwrap().1, g, "primitive");
+                prop_assert!(f.factors[..i].iter().all(|(h, _)| h != g), "twice: {:?}", f);
+                if g.degree() >= Some(2) {
+                    for (root, _) in &roots {
+                        prop_assert!(!g.eval(*root).unwrap().is_zero(), "{} is a root of {:?}", root, g);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every planted root is found as a linear factor, with its multiplicity.
+    #[test]
+    fn poly_factor_finds_planted_roots((p, roots) in planted_poly()) {
+        let f = p.factor().unwrap();
+        for (root, k) in roots {
+            let found = f.factors.iter().find(|(g, _)| g.degree() == Some(1) && g.eval(root).unwrap().is_zero());
+            prop_assert_eq!(found.map(|(_, j)| *j as usize), Some(k), "{} (×{}) in {:?}", root, k, f);
+        }
+    }
+
+    /// With coefficients anywhere in i128's range, factoring answers, and what it answers
+    /// multiplies back to p wherever that can be worked out.
+    #[test]
+    fn poly_factor_overflow_is_never_wrong(a in wide_poly()) {
+        if let Some(f) = a.factor()
+            && let Some(back) = multiply_back(&f)
+        {
+            prop_assert_eq!(back, a.clone(), "{:?}", f);
+        }
+    }
+
+    /// The oracle: factoring keeps the value, wherever the input is defined.
+    #[test]
+    fn factor_keeps_the_value(e in algebraic_expr(false), x in -2.0f64..2.0, y in -2.0f64..2.0) {
+        let Ok(after) = mathcore::factor(&e) else { return Ok(()) };
+        if !(defined_at(&e, x, y) && no_part_is_huge(&e, x, y)) {
+            return Ok(());
+        }
+        let before = compile(&e, &["x", "y"]).unwrap().eval(&[x, y]);
+        let value = compile(&after, &["x", "y"]).unwrap().eval(&[x, y]);
+        let size = magnitude(&e, x, y).max(mathcore::expand(&e).map_or(0.0, |x2| magnitude(&x2, x, y)));
+        prop_assert!((before - value).abs() <= 1e-9 * (1.0 + before.abs()) + 1e-12 * size,
+            "{} → {}: {} vs {}", e, after, before, value);
+    }
+
+    /// Stronger than the oracle, for polynomials: multiplying the factors out gives exactly
+    /// the input multiplied out.
+    #[test]
+    fn factoring_then_expanding_is_expanding(e in poly_expr()) {
+        let Ok(f) = mathcore::factor(&e) else { return Ok(()) };
+        if let (Some(a), Some(b)) = (expanded(&f), expanded(&e)) {
+            prop_assert_eq!(a, b, "{} → {}", e, f);
+        }
+    }
+
+    /// Factoring twice is factoring once, and what's printed reads back as itself.
+    #[test]
+    fn factor_is_idempotent(e in poly_expr()) {
+        let Ok(once) = mathcore::factor(&e) else { return Ok(()) };
+        let twice = mathcore::factor(&once).expect("a factoring factors again");
+        prop_assert_eq!(&twice, &once, "{}", e);
+        let again = parse(&once.to_string()).unwrap();
+        prop_assert_eq!(Canon::of(&again), Canon::of(&once), "{} printed as {}", e, once);
+    }
+
+    /// Planted linear factors of a polynomial in x and y come back as linear factors (the
+    /// homogeneous step), and multiply back to the input.
+    #[test]
+    fn planted_linear_forms_are_found(e in planted_forms()) {
+        let f = mathcore::factor(&e).unwrap();
+        prop_assert!(sums_are_linear(&f, false), "{} → {}", e, f);
+        prop_assert_eq!(expanded(&f), expanded(&e), "{} → {}", e, f);
     }
 }

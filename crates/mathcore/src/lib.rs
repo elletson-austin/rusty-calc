@@ -19,6 +19,7 @@ mod definitions;
 mod equation;
 mod error;
 mod expr;
+mod factor;
 mod grid;
 mod hessdet;
 mod meaning;
@@ -51,6 +52,7 @@ pub use error::{MathError, Result};
 pub use expr::{
     BinOp, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, format_number, free_vars, size,
 };
+pub use factor::{PolyFactors, factor};
 pub use grid::{Grid, linspace};
 pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
 pub use meaning::{Meaning, meaning};
