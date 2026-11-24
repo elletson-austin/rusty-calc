@@ -8,7 +8,7 @@
 
 use mathcore::{MAX_LEVELS, compile, contour_levels, diff, expand_calculus, parse, simplify};
 
-/// (case, what Rust answers instead). Each one is explained in ROADMAP.md.
+/// (case, what Rust answers instead). Each one is explained in docs/python-differences.md.
 const KNOWN_DIFFERENCES: [(&str, &str); 25] = [
     // wrong argument counts are parse errors in Rust, so show() can't print them back
     ("show; sin(x, 2)", "error"),

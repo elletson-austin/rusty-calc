@@ -1,5 +1,5 @@
 //! Reading the editor's lines (Revision R, E1): what each line means, read from all of them
-//! at once by the pure `read`. See ROADMAP "E1 design".
+//! at once by the pure `read`. See docs/design/editor.md, "E1 design".
 
 use document::reading::{Item, Line, LineReading, read};
 use document::{Color, PlotKind, rgb};

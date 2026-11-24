@@ -1,4 +1,4 @@
-//! Exact fractions: the exact numbers of the CAS (ROADMAP Track C, C1a).
+//! Exact fractions: the exact numbers of the CAS (docs/design/cas/c1-canon.md, C1a).
 //!
 //! A `Rational` is a numerator and a positive denominator in lowest terms, so each value has
 //! exactly one representation and `==` is equality of values. Both parts are `i128`, and

@@ -1,4 +1,4 @@
-//! Simplifying (ROADMAP Track C, C1d): into the canonical form and back, remembering what
+//! Simplifying (docs/design/cas/c1-canon.md, C1d): into the canonical form and back, remembering what
 //! disappeared.
 //!
 //! ```text

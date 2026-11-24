@@ -1,4 +1,4 @@
-//! Factoring over the rationals (ROADMAP Track C, C2c). `factor` is worked out while
+//! Factoring over the rationals (docs/design/cas/c2-polynomials.md, C2c). `factor` is worked out while
 //! parsing, like `expand`:
 //!
 //! ```text

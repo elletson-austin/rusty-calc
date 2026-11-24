@@ -1,4 +1,4 @@
-//! Exact linear systems (ROADMAP Track C, C2e): A·u = b over the rationals, by Gaussian
+//! Exact linear systems (docs/design/cas/c2-polynomials.md, C2e): A·u = b over the rationals, by Gaussian
 //! elimination. What `apart` matches its unknown numerators with, and ready for Step 9's
 //! matrices.
 //!

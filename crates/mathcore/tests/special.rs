@@ -1,5 +1,6 @@
-//! Special functions (ROADMAP Step 6a): gamma, lgamma, digamma, polygamma. Known values to
-//! about 1e-13, the identities they satisfy, and their use in expressions and `diff`.
+//! Special functions (docs/design/special-functions.md, 6a): gamma, lgamma, digamma,
+//! polygamma. Known values to about 1e-13, the identities they satisfy, and their use in
+//! expressions and `diff`.
 
 mod common;
 

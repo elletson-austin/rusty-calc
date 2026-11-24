@@ -1,4 +1,4 @@
-//! The numbers in expressions: exact or approximate (ROADMAP Track C, C1b).
+//! The numbers in expressions: exact or approximate (docs/design/cas/c1-canon.md, C1b).
 //!
 //! An exact number is a fraction (`Rational`): typed decimals are exact (`0.1` is 1/10), and
 //! so is arithmetic on exact numbers. An approximate number is an f64: what `approx(…)`

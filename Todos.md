@@ -1,14 +1,10 @@
 # Todos
 
-The live todo list (moved here from the Python version, which is frozen). One task per
-session. ROADMAP.md has the plan and the "done when" for each step; its **"Start here"**
-section says what's next. The Python version's DESIGN.md still explains the vision and
-principles.
+The feature checklist (moved here from the Python version, which is frozen). One task per
+session. What's next is ROADMAP.md's **"Start here"**; each feature's design is in
+`docs/design/`. The Python version's DESIGN.md still explains the vision and principles.
 
-**Next: the user's pick from ROADMAP "Start here" (open items).** Stage R1 (the editor,
-E1–E4), `hessdet` (M5) and the M6 polish (M6a–d, ending with regions) done 2026-11-22.
-
-## Architecture (in order; details in ROADMAP.md)
+## Architecture (in order; details in docs/design/)
 - [x] Port to Rust (P0–P6), with parity tests against the Python version
 - [x] Step 2: Save and open as command scripts (`.calc` files)
 - [x] Step 3: Frame plan and cameras as data (fixes 2D→3D zoom carry-over)
@@ -45,7 +41,7 @@ E1–E4), `hessdet` (M5) and the M6 polish (M6a–d, ending with regions) done 2
 - [ ] Linear algebra: vectors, matrices as transformations of the grid (ROADMAP Step 9)
 - [ ] Sequences and series: partial sums, convergence (ROADMAP Step 7a)
 
-## Math core (ROADMAP Steps 6–8)
+## Math core (docs/design/special-functions.md, complex.md; ROADMAP Step 7)
 - [x] gamma, lgamma, digamma, polygamma
 - [x] `x!`
 - [x] The trig family: asec acsc acot, sech csch coth, asech acsch acoth
@@ -66,7 +62,7 @@ E1–E4), `hessdet` (M5) and the M6 polish (M6a–d, ending with regions) done 2
 - [x] `remove`, "already plotted" and contour updates match plots by meaning, not exact text
 - [x] Hide/show toggle per plot (click the row's color dot; `hide`, `unhide`)
 
-## Homemade CAS (ROADMAP Track C; whenever it's fun)
+## Homemade CAS (docs/design/cas/; whenever it's fun)
 - [ ] Canonical forms: flatten, order and collect terms (so `x + 1` and `1 + x` match), exact
       rational coefficients, guards that keep cancelled holes ("for x ≠ 0"). The form
       itself is built (C1c, 2026-11-23); `simplify` and plot matching don't use it yet

@@ -708,7 +708,7 @@ fn poly_expr() -> impl Strategy<Value = Expr> {
 /// The canonical form of `expand(e)`, or `None` when it's too big to expand.
 /// `None` too when a number in it is past i128 (approximate, or a power kept as written):
 /// there the canonical form itself isn't consistent yet, as a·a turns approximate while a^2
-/// stays a power (ROADMAP "C2a" notes it).
+/// stays a power (docs/design/cas/c2-polynomials.md, "C2a as built", notes it).
 fn expanded(e: &Expr) -> Option<Canon> {
     let x = mathcore::expand(e).ok()?;
     if has_huge_number(&x) {

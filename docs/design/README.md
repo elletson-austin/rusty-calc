@@ -1,0 +1,26 @@
+# Designs
+
+One file per topic: the design as written, the decisions (the user's choices marked), and
+"as built" notes saying what differs and what was found. Each file starts with a header:
+status, front (the letter in ROADMAP.md's "Fronts"), the crates it touches, and dates.
+Files are named by topic; step ids (C2c, E3, M6d) are inside them.
+
+| File | What | Front | Status |
+|---|---|---|---|
+| [the-model.md](the-model.md) | Revision R: operations vs plotting; a type is a shape (n, m); stages R1–R3 | R | decided; R1 built |
+| [editor.md](editor.md) | R1's decisions, the editor, R1 plan, E1 and E3 designs | R | built |
+| [file-format.md](file-format.md) | Step 2's command scripts (superseded) and E2: a file is the editor's lines | R | built |
+| [frames-cameras.md](frames-cameras.md) | Step 3: frame plan and cameras as data | — | built |
+| [definitions.md](definitions.md) | Step 4: definitions, sliders, parametric curves | — | built |
+| [multivariable.md](multivariable.md) | M1–M6: 3D box, tangents, dragging, gradients, `hessdet`, polish, regions | M | built |
+| [special-functions.md](special-functions.md) | Step 6: gamma family, `x!`, trig family; erf, beta, Bessel open | F | partly built |
+| [complex.md](complex.md) | Step 8: complex numbers, opt-in | S | decided, revisit after C1 |
+| [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests | O | O1 built |
+| [cas/decisions.md](cas/decisions.md) | Track C: what it is, its three decisions, reading | C | decided |
+| [cas/c1-canon.md](cas/c1-canon.md) | C1: `Rational`, `Number` in `Expr`, `Canon`, `simplify` with guards, `meaning` | C | built |
+| [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |
+| [cas/domain.md](cas/domain.md) | C2c′: the domain in the tree, `Expr::Guarded` | C | built |
+
+Elsewhere in `docs/`: [history.md](../history.md) (the port, P0–P6, the old "Start
+here"), [ideas.md](../ideas.md) (unifying ideas U1–U7), [python-differences.md](../python-differences.md)
+(what the parity tests' `KNOWN_DIFFERENCES` mean).

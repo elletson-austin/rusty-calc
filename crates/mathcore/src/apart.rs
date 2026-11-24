@@ -1,4 +1,4 @@
-//! Partial fractions (ROADMAP Track C, C2e): `apart(f)`, worked out while parsing like
+//! Partial fractions (docs/design/cas/c2-polynomials.md, C2e): `apart(f)`, worked out while parsing like
 //! `factor`.
 //!
 //! ```text

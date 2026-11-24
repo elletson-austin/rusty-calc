@@ -694,8 +694,8 @@ fn partial_fractions_are_bounded() {
         // 30 distinct linear factors: a 30 × 30 system (the result is too long to print)
         let roots: Vec<String> = (1..=30).map(|k| format!("(x - {k})")).collect();
         let _ = apart(&format!("1/({})", roots.join("*")));
-        // 12 of them works; 15 already pass i128 in the elimination ("too big", ROADMAP
-        // "C2e as built")
+        // 12 of them works; 15 already pass i128 in the elimination ("too big",
+        // docs/design/cas/c2-polynomials.md, "C2e as built")
         let roots: Vec<String> = (1..=12).map(|k| format!("(x - {k})")).collect();
         assert!(apart(&format!("1/({})", roots.join("*"))).is_ok());
         // a repeated factor to the 30th power

@@ -6,7 +6,7 @@
 
 use document::{Level, Session};
 
-/// (Python's line, Rust's line). Each one is explained in ROADMAP.md.
+/// (Python's line, Rust's line). Each one is explained in docs/python-differences.md.
 const KNOWN_DIFFERENCES: [(&str, &str); 5] = [
     // numbers are exact (Track C, C1b): 1/3 is the fraction, not a decimal
     ("info: 1/3 = 0.3333333333333333", "info: 1/3 = 1/3"),

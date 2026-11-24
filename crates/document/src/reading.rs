@@ -1,4 +1,4 @@
-//! The editor's lines, and what they mean (Revision R, E1; ROADMAP "E1 design").
+//! The editor's lines, and what they mean (Revision R, E1; docs/design/editor.md, "E1 design").
 //!
 //! ```text
 //! [Line] (what the user wrote, plus each line's style)

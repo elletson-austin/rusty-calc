@@ -2,7 +2,7 @@
 //! the same plot, written differently.
 //!
 //! Two texts mean the same when they simplify to the same canonical form with the same
-//! guards (ROADMAP Track C, C1e): spacing, parentheses, implicit multiplication, how a
+//! guards (docs/design/cas/c1-canon.md, C1e): spacing, parentheses, implicit multiplication, how a
 //! number is written, the order of terms and factors, like terms (`x + x` is `2x`) and an
 //! inferred `y =` don't matter. What cancelled does: `x/x` is `1 {x ≠ 0}`, a different plot
 //! from `1`, since it has a hole at 0. The simplified forms are compared expanded (C2

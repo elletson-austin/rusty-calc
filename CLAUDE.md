@@ -3,8 +3,15 @@
 The Calcutorium, rewritten in Rust (eframe + wgpu). A personal math workbench that grows with
 a math degree. The Python version in `../the-calcutorium` was frozen on 2026-11-21: this is
 the only version that changes now. Its DESIGN.md still explains the vision and principles, and
-they all carry over. **ROADMAP.md is the plan**: work through it in order and tick boxes as
-steps finish. **Todos.md** is the feature list.
+they all carry over. **ROADMAP.md is the map**: its "Start here" says what's next, and it has
+one entry per front (status, next, the crates it touches). It only says what's current.
+Designs, decisions and "as built" notes live in **`docs/design/`**, one file per topic
+(indexed in `docs/design/README.md`); read the design file of the area you're working in.
+History is `docs/history.md`. **Todos.md** is the feature checklist.
+
+When a step finishes, record it in its design file (an "as built" note: what differs from
+the design, and what was found) and change its line in ROADMAP.md to done. A new design is
+a new file in `docs/design/` with the same header as the others, plus a line in its README.
 
 ## Commands
 
@@ -110,14 +117,14 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
   test. New invariants get a property test in `crates/mathcore/tests/properties.rs`.
 - **The parity tests guard the behavior ported from Python.** New features don't need to
   match anything, but changing something the parity tests cover (a message, a derivative, a
-  mesh decision) needs a `KNOWN_DIFFERENCES` entry and a line in ROADMAP.md's "Deliberate
-  differences", like before the freeze.
+  mesh decision) needs a `KNOWN_DIFFERENCES` entry and a line in
+  `docs/python-differences.md`, like before the freeze.
 - Edit files with the Edit/Write tools, not PowerShell string replacement (it corrupts UTF-8
   like `×` and `→`).
 
 ## Adding things
 
-- **Operations and plotting are separate** (ROADMAP "Revision R", decided 2026-11-21): an
+- **Operations and plotting are separate** (`docs/design/the-model.md`, decided 2026-11-21): an
   operation (gradient, tangent plane, Hessian, …) applies to a function and gives a typed
   result (a function, vector field, point or number); plotting shows a result by its type
   (a function as a graph or contours, a vector field as arrows). Functions are defined once.
@@ -132,7 +139,7 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
   case to `derivatives_match_finite_differences`.
 - Parity with the Python version: `tests/parity.rs` in document, mathcore and render. When
   behavior changes on purpose, add the case to the test's `KNOWN_DIFFERENCES` and explain it in
-  ROADMAP.md; to add cases, edit the fixture and rerun the Python script next to it.
+  `docs/python-differences.md`; to add cases, edit the fixture and rerun the Python script next to it.
 - New command: a `Command` variant in `crates/document/src/commands.rs`. The compiler points at
   `Display` (printing it back) and `run_command` (calling a pure action in `actions.rs`);
   reading it in `parse` is up to you, and `command()` in `tests/parse.rs` checks the two agree,

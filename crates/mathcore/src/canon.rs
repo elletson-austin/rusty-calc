@@ -1,4 +1,4 @@
-//! The canonical form (ROADMAP Track C, C1c): one way of writing each expression, so that
+//! The canonical form (docs/design/cas/c1-canon.md, C1c): one way of writing each expression, so that
 //! simplifying mostly happens just by building it.
 //!
 //! A `Canon` is a **sum**: a number plus terms, each a coefficient times a **product**; a

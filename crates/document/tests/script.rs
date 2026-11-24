@@ -1,5 +1,5 @@
 //! Saving and opening (Revision R, E2): a file is the editor's lines, then a settings section.
-//! See ROADMAP "E2 design".
+//! See docs/design/file-format.md, "E2 design".
 
 use document::actions::{insert_line, set_color, set_line_text};
 use document::commands::{self, FileCommand, file_command};

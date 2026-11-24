@@ -1,4 +1,4 @@
-//! Polynomials in one variable with exact coefficients (ROADMAP Track C, C2b): the type the
+//! Polynomials in one variable with exact coefficients (docs/design/cas/c2-polynomials.md, C2b): the type the
 //! algorithms that *divide* polynomials work in (gcd and square-free parts here; rational
 //! roots, factoring and partial fractions in C2c–C2e). Adding and multiplying out happen in
 //! `Canon`, which is already a many-variable polynomial; a `Poly` is the dense view of one in

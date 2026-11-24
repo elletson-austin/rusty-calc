@@ -113,7 +113,7 @@ fn common_polynomial_factors_cancel_with_a_guard() {
     // nothing in common: as before
     assert_eq!(s("(x^2 + 1)/(x - 1)"), "(x^2 + 1)/(x - 1)");
     assert_eq!(s("(x + 1)/(y + 1)"), "(x + 1)/(y + 1)");
-    // two atoms: the homogeneous case isn't built (ROADMAP "C2d as built")
+    // two atoms: the homogeneous case isn't built (docs/design/cas/c2-polynomials.md, "C2d as built")
     assert_eq!(s("(x^2 - y^2)/(x - y)"), "(x^2 - y^2)/(x - y)");
 }
 
