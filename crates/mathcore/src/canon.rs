@@ -828,6 +828,50 @@ fn add_term(sum: &mut Canon, product: Product, c: Number) -> Option<()> {
     Some(())
 }
 
+// ---- polynomials in one atom (C2b) ------------------------------------------
+
+impl Canon {
+    /// This as a polynomial in `x`, as (power, coefficient) pairs, each power once: when `x`
+    /// is one atom alone (a variable, `pi`, `sin(x)`: C2 decision 8) and every term is an
+    /// exact number times a whole, non-negative power of it. `None` otherwise (another
+    /// atom, x⁻¹, an approximate coefficient). `Poly::of` is the public face of this.
+    pub(crate) fn coefficients_in(&self, x: &Canon) -> Option<Vec<(u64, Rational)>> {
+        let x = polynomial_atom(x)?;
+        let Number::Exact(c0) = self.constant else { return None };
+        let mut coefficients = vec![(0, c0)];
+        for (product, &c) in &self.terms {
+            let Number::Exact(c) = c else { return None };
+            let mut atoms = product.0.iter();
+            match (atoms.next(), atoms.next()) {
+                (Some((a, &k)), None) if a == x && k > 0 => coefficients.push((k.unsigned_abs(), c)),
+                _ => return None,
+            }
+        }
+        Some(coefficients)
+    }
+
+    /// The sum of cₖ·xᵏ, `coefficients` lowest power first (the way back from
+    /// `coefficients_in`). `None` when `x` isn't one atom alone.
+    pub(crate) fn from_coefficients(x: &Canon, coefficients: &[Rational]) -> Option<Canon> {
+        let x = polynomial_atom(x)?;
+        let mut terms = BTreeMap::new();
+        for (k, &c) in coefficients.iter().enumerate().skip(1) {
+            if !c.is_zero() {
+                let product = Product(BTreeMap::from([(x.clone(), i64::try_from(k).ok()?)]));
+                terms.insert(product, Number::Exact(c));
+            }
+        }
+        let constant = Number::Exact(coefficients.first().copied().unwrap_or(Rational::ZERO));
+        Some(Canon { terms, constant })
+    }
+}
+
+/// The atom `x` is, when a polynomial can be read in it: one atom alone, and not a number
+/// (a polynomial in 2^1000 means nothing; a lone group never stays one, see `settle`).
+fn polynomial_atom(x: &Canon) -> Option<&Atom> {
+    lone_atom(x).filter(|a| !matches!(a, Atom::Num(_) | Atom::Group(_)))
+}
+
 // ---- printing ---------------------------------------------------------------
 
 /// The most a term's number, and the product of what its groups are multiplied by, may be

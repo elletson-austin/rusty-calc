@@ -12,8 +12,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use mathcore::{
-    MAX_DEPTH, MAX_LEVELS, compile, contour_levels, depth, diff, free_vars, parse, parse_equation, simplify,
-    size, substitute,
+    Canon, MAX_DEPTH, MAX_LEVELS, Poly, Rational, compile, contour_levels, depth, diff, free_vars, parse,
+    parse_equation, simplify, size, substitute,
 };
 
 /// Run `work` on a 1 MB stack; fail if it takes more than `seconds`.
@@ -536,4 +536,70 @@ fn the_deepest_approximate_groups_simplify() {
         once == twice
     });
     assert!(same, "simplifying again changes nothing");
+}
+
+// ---- polynomials (Track C, C2b) ----
+
+fn whole(coeffs: impl IntoIterator<Item = i128>) -> Poly {
+    Poly::new(coeffs.into_iter().map(|c| Rational::integer(c).unwrap()).collect()).unwrap()
+}
+
+/// x^n + c.
+fn power_plus(n: usize, c: i128) -> Poly {
+    let mut coeffs = vec![0; n + 1];
+    coeffs[0] = c;
+    coeffs[n] = 1;
+    whole(coeffs)
+}
+
+/// Polynomials at the degree limit: multiplying, dividing, gcds and square-free parts all
+/// finish quickly, and are right.
+#[test]
+fn polynomials_of_the_highest_degree() {
+    on_small_stack(20, || {
+        let top = Poly::MAX_DEGREE;
+        // the most work one multiplication or division can be: half the degree each
+        let half: Poly = whole((0..=top as i128 / 2).map(|k| k % 5 + 1));
+        let square = half.checked_mul(&half).expect("small coefficients fit");
+        assert_eq!(square.degree(), Some(top));
+        assert_eq!(square.div_rem(&half), Some((half.clone(), Poly::zero())));
+        // dense all-ones: gcd(1 + x + ⋯ + x^1000, 1 + ⋯ + x^999) is 1
+        let ones = |n: usize| whole(vec![1; n + 1]);
+        assert_eq!(ones(top).gcd(&ones(top - 1)), Some(whole([1])));
+        // x^1000 − 1 and x^999 − 1 share only x − 1
+        assert_eq!(power_plus(top, -1).gcd(&power_plus(top - 1, -1)), Some(whole([-1, 1])));
+        // x^1000: one root of multiplicity 1000, so a thousand rounds of Yun
+        let sf = power_plus(top, 0).square_free().unwrap();
+        assert_eq!(sf.parts.len(), top);
+        assert_eq!(sf.parts[top - 1], whole([0, 1]));
+        // the polynomial in x^1000 that reads out of text
+        let c = Canon::of(&parse("x^1000 - 3*x^500 + 1").unwrap()).unwrap();
+        let x = Canon::of(&parse("x").unwrap()).unwrap();
+        assert_eq!(Poly::of(&c, &x).and_then(|p| p.degree()), Some(top));
+        assert_eq!(Poly::of(&Canon::of(&parse("x^1001").unwrap()).unwrap(), &x), None);
+    });
+}
+
+/// Euclid's algorithm where the degree drops by one each round and the coefficients grow
+/// (Fibonacci polynomials, F₍ₙ₊₁₎ = x·Fₙ + Fₙ₋₁): it ends in an answer or `None`, fast.
+#[test]
+fn growing_coefficients_end_in_overflow_not_a_wrong_answer() {
+    on_small_stack(20, || {
+        let x = whole([0, 1]);
+        let (mut a, mut b) = (whole([1]), x.clone());
+        let mut tried = 0;
+        while let Some(next) = b.checked_mul(&x).and_then(|bx| bx.checked_add(&a)) {
+            (a, b) = (b, next);
+            // consecutive Fibonacci polynomials have no common factor
+            assert!(b.gcd(&a).is_none_or(|g| g == whole([1])), "gcd(F{}, F{})", tried + 2, tried + 1);
+            tried += 1;
+        }
+        assert!(tried > 50, "the coefficients fit for a while ({tried})");
+        // and with coefficients at i128's edge, every operation answers or says no
+        let edge = whole([i128::MAX, i128::MAX - 1, 1]);
+        let other = whole([i128::MAX - 2, 1]);
+        let _ = (edge.gcd(&other), edge.square_free(), edge.div_rem(&other), edge.primitive());
+        let _ =
+            (edge.checked_mul(&edge), edge.derivative(), edge.eval(Rational::integer(i128::MAX).unwrap()));
+    });
 }

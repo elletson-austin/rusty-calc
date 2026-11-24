@@ -25,6 +25,7 @@ mod meaning;
 mod number;
 mod parametric;
 mod parser;
+mod poly;
 mod quadrature;
 mod rational;
 mod restrict;
@@ -56,6 +57,7 @@ pub use meaning::{Meaning, meaning};
 pub use number::Number;
 pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametric_with, split_tuple};
 pub use parser::{MAX_LENGTH, parse, parse_with};
+pub use poly::{Poly, SquareFree};
 pub use quadrature::{Rule, gauss_legendre};
 pub use rational::Rational;
 pub use restrict::{

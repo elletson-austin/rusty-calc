@@ -59,7 +59,9 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
                       bounded by terms and work), simplify (into Canon and
                       back; what cancelled becomes guards, x ≠ 0;
                       diff keeps holes by giving the unsimplified
-                      tree when guards exist).
+                      tree when guards exist), polynomials (Poly:
+                      one atom, exact coefficients, dense; div_rem,
+                      gcd, square-free; None on overflow).
                       No dependencies.
 ```
 

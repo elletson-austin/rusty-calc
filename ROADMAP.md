@@ -29,7 +29,8 @@ Open, in no fixed order:
   polynomials: **"C2 design" under Track C is written and decided (2026-11-23)**; build
   C2a–C2e in order. **C2a (`expand`, the two printing changes to `Canon`, and `meaning`
   by expanded form) done 2026-11-23** ("C2a as built" has what differs from the design);
-  next is C2b, `Poly`.
+  **C2b (`Poly`: arithmetic, `div_rem`, content, gcd, square-free) done 2026-11-23**
+  ("C2b as built"); next is C2c, `factor`.
 - Critical points (where ∇f = 0, classified by `hessdet`'s verdict) need `solve` (Step 7).
 
 How sessions have gone: the user is asked about design choices that change what they'll
@@ -2035,7 +2036,8 @@ coefficients: a `MathError` ("factor needs exact numbers").
 
 - [x] C2a `expand`, and the two printing changes to `Canon` (a number times one sum stays;
       groups print with whole coefficients). **Done 2026-11-23**; see "C2a as built" below.
-- [ ] C2b `Poly`: arithmetic, `div_rem`, content, gcd, square-free.
+- [x] C2b `Poly`: arithmetic, `div_rem`, content, gcd, square-free. **Done 2026-11-23**;
+      see "C2b as built" below.
 - [ ] C2c `factor`: common factor, rational roots, quadratics, homogeneous two-variable.
 - [ ] C2d `simplify` cancels gcds and keeps the expanded form when strictly smaller.
       (`meaning` by expanded form was done early, in C2a.)
@@ -2086,6 +2088,38 @@ code, or a test found something:
 - **For C2c:** with the ±1 rule, `factor(1 - x)` built through `Canon` prints `-x + 1`
   (−1 times a group distributes); `factor` will need its own result printing for a lone
   negated factor if it should show `-(x - 1)`.
+
+**C2b as built** (2026-11-23). `poly.rs`, as designed, except:
+
+- **The variable is a canonical atom, not a name** (C2 decision 8 came after the design):
+  `Poly::of(&canon, &x)` and `to_canon(&x)` take x as a `Canon` that is one atom alone
+  (`x`, `pi`, `sin(x)`), and `None` otherwise. `Atom` stays private to `canon.rs`, which
+  gets the small bridge (`coefficients_in`, `from_coefficients`); `Poly` itself only knows
+  coefficient lists. C2c will need "the one atom that appears" from `Canon`: not built yet.
+- **Every way of making a `Poly` keeps the degree at most 1 000**, not only `of`: `new`
+  refuses past it and `checked_mul` returns `None` (so the limit is an invariant of the type).
+- **Public API:** `Poly::{new, zero, constant, of, to_canon, coeffs, degree, lead, is_zero,
+  checked_add, checked_sub, checked_mul, checked_scale, div_rem, derivative, eval,
+  primitive, gcd, square_free}`, `Neg`, `Poly::MAX_DEGREE`, and `SquareFree { content,
+  parts }` (p = content · s₁ · s₂² ⋯; a multiplicity no root has is the part 1; the last
+  part is never 1). Public, not crate-private, so the tests in `tests/` can reach it, as
+  `Canon` is.
+- **Content** is gcd(numerators)/lcm(denominators), sign of the lead: no numerator is
+  multiplied up, so only the lcm can overflow.
+- **Tests:** `tests/poly.rs` (examples), eight properties in `properties.rs` (values,
+  `div_rem`, primitive parts, gcd with a planted common factor, square-free parts multiply
+  back and are square-free and coprime, planted multiplicities are found, round trip
+  through `Canon`, wide coefficients give `None` never a wrong answer), clean at 200 000
+  cases. Stress: degree-1 000 products, divisions, gcds and a thousand-round Yun, and
+  Fibonacci polynomials (Euclid with growing coefficients) until they overflow: 0.6 s in a
+  debug build. Six planted bugs (one each in `div_rem`, `derivative`, `primitive`, `gcd`,
+  Yun, `to_canon`): every one caught by the examples and by the properties.
+- **Found on the way (a C2a test, not the code):** fresh seeds failed
+  `expand_keeps_the_value` on `atan(((pi − approx(3.8158))^3)^3)`: expanding inside the
+  atan gives terms near 4·10^5 that cancel to −0.03, so floats lose about 9 digits. The
+  expansion is right; the test's allowance (`magnitude`) only looked at the top level. It
+  now follows lost digits through `atan` (one to one) and `exp` (a factor 1 + δ), the two
+  functions `algebraic_expr` uses. Clean at 200 000 cases.
 
 **Decisions** (2026-11-23; the user took the recommendation on each):
 

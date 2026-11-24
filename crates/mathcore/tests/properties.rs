@@ -3,8 +3,8 @@
 mod common;
 
 use mathcore::{
-    BinOp, Canon, Constant, Definition, Definitions, Expr, Func, Func2, Guard, Number, Problem, Rational,
-    compile, diff, free_vars, graph_of, parse, parse_definition, parse_with, simplify,
+    BinOp, Canon, Constant, Definition, Definitions, Expr, Func, Func2, Guard, Number, Poly, Problem,
+    Rational, compile, diff, free_vars, graph_of, parse, parse_definition, parse_with, simplify,
 };
 use proptest::prelude::*;
 
@@ -755,9 +755,14 @@ proptest! {
 /// The biggest size of a term of the sum `e` at (x, y): how big the parts that cancelled
 /// were.
 fn magnitude(e: &Expr, x: f64, y: f64) -> f64 {
+    let value = || compile(e, &["x", "y"]).unwrap().eval(&[x, y]).abs();
     match e {
         Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => magnitude(a, x, y).max(magnitude(b, x, y)),
-        _ => compile(e, &["x", "y"]).unwrap().eval(&[x, y]).abs(),
+        // digits lost inside a call carry through it: atan' ≤ 1, so at most one to one; an
+        // error δ in exp's argument makes the value off by a factor 1 + δ
+        Expr::Call(Func::Atan, a) => value().max(magnitude(a, x, y)),
+        Expr::Call(Func::Exp, a) => value() * magnitude(a, x, y).max(1.0),
+        _ => value(),
     }
 }
 
@@ -868,5 +873,185 @@ proptest! {
         let m = |text: String| mathcore::meaning(&format!("z = {text}"));
         prop_assert_eq!(m(format!("({a}) + ({b})")), m(format!("({b}) + ({a})")));
         prop_assert_eq!(m(format!("({a})*({b})")), m(format!("({b})*({a})")));
+    }
+}
+
+// ---- polynomials in one variable (Track C, C2b) ----
+
+/// Small fractions, for coefficients whose products stay far from i128's edge.
+fn coefficient() -> impl Strategy<Value = Rational> {
+    prop_oneof![
+        3 => (-9i128..10).prop_map(|n| Rational::integer(n).unwrap()),
+        1 => (-9i128..10, 1i128..6).prop_map(|(n, d)| Rational::new(n, d).unwrap()),
+    ]
+}
+
+/// Polynomials of degree up to 6 with small coefficients (zero included).
+fn small_poly() -> impl Strategy<Value = Poly> {
+    prop::collection::vec(coefficient(), 0..8).prop_map(|c| Poly::new(c).unwrap())
+}
+
+/// Polynomials with coefficients anywhere in i128's range: where overflow happens.
+fn wide_poly() -> impl Strategy<Value = Poly> {
+    prop::collection::vec(prop_oneof![coefficient(), rational()], 0..6).prop_map(|c| Poly::new(c).unwrap())
+}
+
+/// A polynomial with planted roots: c · ∏ (a·x − b)^k, times an irreducible quadratic
+/// x² + bx + c (b² < 4c) or not, with the planted roots b/a and their multiplicities
+/// (a root planted twice has the multiplicities added).
+fn planted_poly() -> impl Strategy<Value = (Poly, Vec<(Rational, usize)>)> {
+    let linear = (1i128..4, -5i128..6, 1usize..4);
+    let quadratic = prop::option::of((-2i128..3, 2i128..5));
+    (prop::collection::vec(linear, 1..4), quadratic, prop_oneof![Just(1i128), -6i128..7])
+        .prop_filter("a nonzero content", |(_, _, c)| *c != 0)
+        .prop_map(|(factors, quadratic, c)| {
+            let int = |n: i128| Rational::integer(n).unwrap();
+            let mut p = Poly::constant(int(c));
+            let mut roots: Vec<(Rational, usize)> = Vec::new();
+            for (a, b, k) in factors {
+                let root = Rational::new(b, a).unwrap();
+                for _ in 0..k {
+                    p = p.checked_mul(&Poly::new(vec![int(-b), int(a)]).unwrap()).unwrap();
+                }
+                match roots.iter_mut().find(|(r, _)| *r == root) {
+                    Some((_, m)) => *m += k,
+                    None => roots.push((root, k)),
+                }
+            }
+            if let Some((b, c)) = quadratic {
+                p = p.checked_mul(&Poly::new(vec![int(c), int(b), int(1)]).unwrap()).unwrap();
+            }
+            (p, roots)
+        })
+}
+
+/// Whether `d` divides `p` exactly (true when that can't be worked out: nothing to check).
+fn divides(d: &Poly, p: &Poly) -> bool {
+    p.div_rem(d).is_none_or(|(_, r)| r.is_zero())
+}
+
+fn has_degree_0(p: &Poly) -> bool {
+    p.degree() == Some(0)
+}
+
+proptest! {
+    /// Adding, multiplying and differentiating agree with the values, at any point.
+    #[test]
+    fn poly_arithmetic_matches_values(a in small_poly(), b in small_poly(), t in coefficient()) {
+        let (at, bt) = (a.eval(t).unwrap(), b.eval(t).unwrap());
+        prop_assert_eq!(a.checked_add(&b).unwrap().eval(t).unwrap(), at.checked_add(bt).unwrap());
+        prop_assert_eq!(a.checked_sub(&b).unwrap().eval(t).unwrap(), at.checked_sub(bt).unwrap());
+        prop_assert_eq!(a.checked_mul(&b).unwrap().eval(t).unwrap(), at.checked_mul(bt).unwrap());
+        prop_assert_eq!((-a.clone()).eval(t).unwrap(), -at);
+        // the product rule, exactly
+        let (da, db) = (a.derivative().unwrap(), b.derivative().unwrap());
+        let rule = da.checked_mul(&b).unwrap().checked_add(&a.checked_mul(&db).unwrap()).unwrap();
+        prop_assert_eq!(a.checked_mul(&b).unwrap().derivative().unwrap(), rule);
+    }
+
+    /// Division: a = b·q + r, with r zero or of lower degree than b.
+    #[test]
+    fn div_rem_divides(a in small_poly(), b in small_poly()) {
+        let Some((q, r)) = a.div_rem(&b) else {
+            prop_assert!(b.is_zero(), "only dividing by 0 fails with small coefficients");
+            return Ok(());
+        };
+        prop_assert_eq!(b.checked_mul(&q).unwrap().checked_add(&r).unwrap(), a.clone());
+        prop_assert!(r.is_zero() || r.degree() < b.degree(), "{:?} rem {:?} = {:?}", a, b, r);
+    }
+
+    /// p = content · primitive part, and the primitive part has whole coprime coefficients
+    /// and a positive lead.
+    #[test]
+    fn primitive_parts_are_primitive(p in small_poly()) {
+        let (c, q) = p.primitive().unwrap();
+        prop_assert_eq!(q.checked_scale(c).unwrap(), p.clone());
+        if !p.is_zero() {
+            prop_assert!(q.coeffs().iter().all(|c| c.is_integer()), "{:?}", q);
+            prop_assert_eq!(q.coeffs().iter().fold(0, |g, c| gcd(g as i128, c.numer())), 1);
+            prop_assert!(q.lead().unwrap().signum() > 0);
+        }
+    }
+
+    /// The gcd divides both, is primitive, and is a multiple of any common factor planted.
+    #[test]
+    fn gcd_is_the_greatest_common_divisor(a in small_poly(), b in small_poly(), r in small_poly()) {
+        let (ar, br) = (a.checked_mul(&r).unwrap(), b.checked_mul(&r).unwrap());
+        let Some(g) = ar.gcd(&br) else { return Ok(()) }; // overflow: nothing to check
+        prop_assert!(divides(&g, &ar) && divides(&g, &br), "gcd({:?}, {:?}) = {:?}", ar, br, g);
+        prop_assert_eq!(&g.primitive().unwrap().1, &g, "primitive");
+        if !ar.is_zero() || !br.is_zero() {
+            prop_assert!(divides(&r, &g), "{:?} divides both, but not their gcd {:?}", r, g);
+        }
+        prop_assert_eq!(br.gcd(&ar), Some(g), "symmetric");
+    }
+
+    /// Square-free parts multiply back to p exactly, have no repeated roots, and share none.
+    #[test]
+    fn square_free_parts_multiply_back((p, _) in planted_poly(), q in small_poly()) {
+        for p in [p.clone(), p.checked_mul(&q).unwrap()] {
+            let Some(sf) = p.square_free() else { continue };
+            let mut product = Poly::constant(sf.content);
+            for (i, s) in sf.parts.iter().enumerate() {
+                for _ in 0..=i {
+                    product = product.checked_mul(s).unwrap();
+                }
+                let ds = s.derivative().unwrap();
+                prop_assert!(s.gcd(&ds).is_none_or(|g| has_degree_0(&g)), "{:?} has a repeated root", s);
+                for t in &sf.parts[..i] {
+                    prop_assert!(s.gcd(t).is_none_or(|g| has_degree_0(&g)), "{:?} and {:?} share a root", s, t);
+                }
+                prop_assert_eq!(&s.primitive().unwrap().1, s, "primitive");
+            }
+            prop_assert_eq!(product, p.clone());
+            prop_assert!(sf.parts.last().is_none_or(|s| !has_degree_0(s)), "the last part isn't 1");
+        }
+    }
+
+    /// Every planted root is in the square-free part of its multiplicity, and only there.
+    #[test]
+    fn square_free_finds_planted_multiplicities((p, roots) in planted_poly()) {
+        let sf = p.square_free().unwrap();
+        for (root, k) in roots {
+            for (i, s) in sf.parts.iter().enumerate() {
+                let is_root = s.eval(root).unwrap().is_zero();
+                prop_assert_eq!(is_root, i + 1 == k, "{} (×{}) in part {} of {:?}: {:?}", root, k, i + 1, p, sf);
+            }
+        }
+    }
+
+    /// A polynomial written as a canonical form reads back as itself, and prints as text
+    /// that reads back as the same canonical form.
+    #[test]
+    fn polys_round_trip_through_canon(p in small_poly(), x in prop::sample::select(vec!["x", "t", "sin(x)", "pi"])) {
+        let x = Canon::of(&parse(x).unwrap()).unwrap();
+        let c = p.to_canon(&x).unwrap();
+        prop_assert_eq!(Poly::of(&c, &x), Some(p.clone()));
+        let printed = c.to_expr().unwrap();
+        prop_assert_eq!(Canon::of(&printed), Some(c), "{}", printed);
+    }
+
+    /// With coefficients anywhere in i128's range, nothing panics, and whatever is worked
+    /// out is right where it can be checked.
+    #[test]
+    fn poly_overflow_is_none_never_wrong(a in wide_poly(), b in wide_poly(), t in rational()) {
+        let _ = (a.checked_add(&b), a.checked_mul(&b), a.derivative(), a.eval(t), a.primitive());
+        if let Some((q, r)) = a.div_rem(&b)
+            && let Some(back) = b.checked_mul(&q).and_then(|bq| bq.checked_add(&r))
+        {
+            prop_assert_eq!(back, a.clone());
+        }
+        if let Some(g) = a.gcd(&b) {
+            prop_assert!(divides(&g, &a) && divides(&g, &b));
+        }
+        if let Some(sf) = a.square_free() {
+            let mut product = Some(Poly::constant(sf.content));
+            for (i, s) in sf.parts.iter().enumerate() {
+                for _ in 0..=i {
+                    product = product.and_then(|p| p.checked_mul(s));
+                }
+            }
+            prop_assert!(product.is_none_or(|p| p == a), "{:?}: {:?}", a, sf);
+        }
     }
 }
