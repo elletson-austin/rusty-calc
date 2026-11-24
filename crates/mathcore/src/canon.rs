@@ -47,9 +47,12 @@ pub struct Canon {
     constant: Number,
 }
 
-/// Atoms with their whole-number powers, never 0. Ordered the way terms print: the first
-/// atom where two products differ decides, and the higher power comes first (x² before x
-/// before 1 before x⁻¹; x before y).
+/// Atoms with their whole-number powers, never 0. Ordered the way terms print, in textbook
+/// order (C2e, the user's choice): terms with no denominator first, by their atoms (the
+/// first atom where two differ decides, the higher power first: x² before x before 1; x
+/// before y); then terms with one, by the denominator's atoms in order, a lower power of
+/// the same one first (1/x before 1/x² before 1/(x + 1)); a shared denominator by the
+/// numerator, as before.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Product(BTreeMap<Atom, i64>);
 
@@ -78,24 +81,73 @@ enum Atom {
 
 impl Ord for Product {
     fn cmp(&self, other: &Product) -> Ordering {
-        // walk both in atom order; a missing atom has power 0
-        let (mut a, mut b) = (self.0.iter().peekable(), other.0.iter().peekable());
-        loop {
-            let (i, j) = match (a.peek(), b.peek()) {
-                (None, None) => return Ordering::Equal,
-                (Some(&(_, &i)), None) => (i, 0),
-                (None, Some(&(_, &j))) => (0, j),
-                (Some(&(x, &i)), Some(&(y, &j))) => match x.cmp(y) {
-                    Ordering::Equal => (i, j),
-                    Ordering::Less => (i, 0),
-                    Ordering::Greater => (0, j),
-                },
-            };
+        // a term with no denominator before one with
+        let below = |p: &Product| p.0.values().any(|&k| k < 0);
+        match (below(self), below(other)) {
+            (false, true) => return Ordering::Less,
+            (true, false) => return Ordering::Greater,
+            (false, false) => return walk(self, other, false),
+            (true, true) => {}
+        }
+        walk(self, other, true)
+    }
+}
+
+/// `a` against `b`, walking both in atom order once (a missing atom has power 0; atoms
+/// hold whole canonical forms, so comparing them twice would double the work at every
+/// level of nesting). Without `denominators`: the first atom where the powers differ
+/// decides, the higher power first. With: the first atom where the denominators differ
+/// decides, the one where it's present first, else the lower power first; if none does,
+/// the numerators decide as without.
+fn walk(a: &Product, b: &Product, denominators: bool) -> Ordering {
+    let below = |k: i64| if k < 0 { -k } else { 0 };
+    let mut numerators = Ordering::Equal;
+    let (mut xs, mut ys) = (a.0.iter().peekable(), b.0.iter().peekable());
+    loop {
+        // walk both in atom order, the atom each is at, or past its end
+        let (i, j) = match (xs.peek(), ys.peek()) {
+            (None, None) => return numerators,
+            (Some(&(_, &i)), None) => {
+                xs.next();
+                (i, 0)
+            }
+            (None, Some(&(_, &j))) => {
+                ys.next();
+                (0, j)
+            }
+            (Some(&(x, &i)), Some(&(y, &j))) => match x.cmp(y) {
+                Ordering::Equal => {
+                    xs.next();
+                    ys.next();
+                    (i, j)
+                }
+                Ordering::Less => {
+                    xs.next();
+                    (i, 0)
+                }
+                Ordering::Greater => {
+                    ys.next();
+                    (0, j)
+                }
+            },
+        };
+        if !denominators {
             if i != j {
                 return j.cmp(&i); // the higher power first
             }
-            a.next();
-            b.next();
+            continue;
+        }
+        let (bi, bj) = (below(i), below(j));
+        if bi != bj {
+            return match (bi, bj) {
+                (0, _) => Ordering::Greater,
+                (_, 0) => Ordering::Less,
+                _ => bi.cmp(&bj),
+            };
+        }
+        let (ai, aj) = (i.max(0), j.max(0));
+        if numerators == Ordering::Equal && ai != aj {
+            numerators = aj.cmp(&ai);
         }
     }
 }

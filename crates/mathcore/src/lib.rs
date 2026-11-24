@@ -11,6 +11,7 @@
 //! is a parameter (`diff(expr, var)` never guesses the variable); bad user input is a
 //! `MathError`, never a panic.
 
+mod apart;
 mod calculus;
 mod canon;
 mod compile;
@@ -22,6 +23,7 @@ mod expr;
 mod factor;
 mod grid;
 mod hessdet;
+mod linear;
 mod meaning;
 mod number;
 mod parametric;
@@ -37,6 +39,7 @@ mod tangent;
 mod ticks;
 mod tokenizer;
 
+pub use apart::{MAX_APART_DEGREE, apart};
 pub use calculus::{diff, expand_calculus, hessian_det, substitute, substitute_all};
 pub use canon::{Canon, expand};
 pub use compile::{Compiled, MAX_COST, compile};
@@ -56,6 +59,7 @@ pub use expr::{
 pub use factor::{PolyFactors, factor};
 pub use grid::{Grid, linspace};
 pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
+pub use linear::{MAX_UNKNOWNS, solve_linear};
 pub use meaning::{Meaning, meaning};
 pub use number::Number;
 pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametric_with, split_tuple};

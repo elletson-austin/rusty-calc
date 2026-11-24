@@ -172,6 +172,18 @@ fn factored_sum(s: &Canon, views: &[TermView]) -> Result<Factored> {
     Ok(result)
 }
 
+/// `c` as one fraction: its numerator and denominator, both multiplied out on top (`x + 1/x`
+/// is (x² + 1, x)). The denominator is the lowest common one of the terms. `None` when that
+/// is too big to multiply out. What `apart` reads a fraction with (C2e).
+pub(crate) fn over_one_denominator(c: &Canon) -> Option<(Canon, Canon)> {
+    let views = c.term_views();
+    let denominators: Vec<(Canon, i64)> =
+        lowest_powers(&views).into_iter().filter(|&(_, k)| k < 0).map(|(f, k)| (f, -k)).collect();
+    let numerator = cleared(&views, &denominators)?;
+    let denominator = Canon::product(Number::int(1), &denominators)?.expanded_on_top().ok()?;
+    Some((numerator, denominator))
+}
+
 /// The sum of the terms times the common denominator, multiplied out on top. Term by term,
 /// so that a denominator meets its own factor and cancels in the product
 /// (1/(x + 1) · (x + 1)(x − 1) is x − 1), before anything is multiplied out (which would

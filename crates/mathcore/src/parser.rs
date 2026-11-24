@@ -391,6 +391,19 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         };
     }
 
+    if name == "apart" {
+        // worked out now, like factor(); the variable as diff takes it
+        let usage = MathError::at("apart() is written apart(f) or apart(f, x)", pos);
+        let result = match <[Expr; 1]>::try_from(args) {
+            Ok([f]) => crate::apart::apart(&f, None),
+            Err(args) => match <[Expr; 2]>::try_from(args) {
+                Ok([f, Expr::Var(var)]) => crate::apart::apart(&f, Some(&var)),
+                _ => return Err(usage),
+            },
+        };
+        return result.map_err(|e| MathError::at(e.message, pos));
+    }
+
     if name == "factor" {
         // worked out now, like expand()
         return match <[Expr; 1]>::try_from(args) {

@@ -682,3 +682,37 @@ fn cancelling_is_bounded() {
         }
     });
 }
+
+// ---- partial fractions and the linear solver (Track C, C2e) ----
+
+/// `apart` at its degree limit and past it, and the solver at its size limit: an answer or
+/// a `MathError`, quickly, on the small stack.
+#[test]
+fn partial_fractions_are_bounded() {
+    on_small_stack(30, || {
+        let apart = |text: &str| mathcore::apart(&parse(text).unwrap(), Some("x"));
+        // 30 distinct linear factors: a 30 × 30 system (the result is too long to print)
+        let roots: Vec<String> = (1..=30).map(|k| format!("(x - {k})")).collect();
+        let _ = apart(&format!("1/({})", roots.join("*")));
+        // 12 of them works; 15 already pass i128 in the elimination ("too big", ROADMAP
+        // "C2e as built")
+        let roots: Vec<String> = (1..=12).map(|k| format!("(x - {k})")).collect();
+        assert!(apart(&format!("1/({})", roots.join("*"))).is_ok());
+        // a repeated factor to the 30th power
+        assert!(apart("1/(x + 1)^30").is_ok());
+        // past the limit, refused
+        assert!(apart("1/(x^31 + 1)").unwrap_err().message.contains("up to 30"));
+        // coefficients at i128's edge: an answer or an error, never a crash
+        let _ = apart("1/((x - 170141183460469231731687303715884105727)*(x + 1))");
+        let _ = apart("(x^20 + 1)/((x - 1)^10*(x + 1)^10)");
+        // the largest system: a dense 64 × 64 with small numbers
+        let n = mathcore::MAX_UNKNOWNS;
+        let int = |k: i128| Rational::integer(k).unwrap();
+        let rows: Vec<Vec<Rational>> = (0..n)
+            .map(|i| {
+                (0..n).map(|j| int(if i == j { 200 } else { ((i * 7 + j * 3) % 5) as i128 - 2 })).collect()
+            })
+            .collect();
+        let _ = mathcore::solve_linear(&rows, &vec![int(1); n]);
+    });
+}

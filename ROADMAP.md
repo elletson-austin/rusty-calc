@@ -36,7 +36,11 @@ Open, in no fixed order:
   2026-11-24** ("C2c′ as built", which also records a stack margin found thin). **C2d
   (`simplify` cancels common polynomial factors, keeps the smaller form; `show` keeps a
   `factor`/`expand` as asked) done 2026-11-24** ("C2d as built": `Poly::gcd` overflows
-  early, a finding for the user). **Next is C2e, `apart`** and the exact linear solver.
+  early, a finding for the user). **C2e (`apart`, partial fractions, and the exact linear
+  solver) done 2026-11-24** ("C2e as built": Canon now prints fractions in textbook order,
+  the user's choice; the solver overflows with ~15 distinct roots, a finding). **C2 is
+  complete.** Next in Track C is C3, symbolic integration (no design yet: discuss first);
+  three limits are open for the user (stack margin C2c′, gcd C2d, solver C2e).
 - Critical points (where ∇f = 0, classified by `hessdet`'s verdict) need `solve` (Step 7).
 
 How sessions have gone: the user is asked about design choices that change what they'll
@@ -1621,7 +1625,7 @@ Items, in order:
       terms (x + x → 2x, x·x → x²), a fixed term order, guards.
       `simplify` becomes "into the canonical form and back"; `meaning` starts treating
       `x + 1` and `1 + x` as the same plot.
-- [ ] **C2. Polynomials** (design below, decided 2026-11-23). Expand in `Canon`
+- [x] **C2. Polynomials** (design below, decided 2026-11-23; done 2026-11-24). Expand in `Canon`
       ((x + 1)² → x² + 2x + 1); a dense one-variable `Poly` with exact coefficients; factor
       the easy cases over the rationals: content and primitive part, rational roots
       (rational root theorem); square-free factorization by gcd(p, p′) (polynomial
@@ -2054,7 +2058,8 @@ coefficients: a `MathError` ("factor needs exact numbers").
       except when `show`'s line is a `factor`/`expand` (decision 12).
       (`meaning` by expanded form was done early, in C2a.) **Done 2026-11-24**; see
       "C2d as built" below.
-- [ ] C2e `apart` and the exact linear solver.
+- [x] C2e `apart` and the exact linear solver. **Done 2026-11-24**; see "C2e as built" below.
+      **C2 is complete.**
 
 **C2a as built** (2026-11-23). As designed, except where the design was wrong about the
 code, or a test found something:
@@ -2419,6 +2424,39 @@ More decisions, the same day (made in a menu; the user took every recommendation
   bugs (nothing cancels, the bottom not divided, ties expanded): all caught by the
   examples, the first two by the planted-factor property. Clean at 200 000 cases.
 
+
+**C2e as built** (2026-11-24). `apart.rs` and `linear.rs`, as designed, except:
+
+- **Canon prints in textbook order** (the user's choice, 2026-11-24, asked when `apart`'s
+  first results came out `-1/(2*(x + 1)) + 1/(2*(x - 1))`): terms with no denominator
+  first, as before; then terms with one, by the denominator's atoms in order, a lower
+  power of the same one first; a shared denominator by the numerator. So
+  `apart(1/(x^2*(x + 1)))` is `-1/x + 1/x^2 + 1/(x + 1)`. `Product::cmp` decides "has a
+  denominator" first and then walks the atoms **once** (a first version walked twice,
+  once per part, which doubles at every level of nesting: the deepest stress trees timed
+  out). No other test, parity fixture or screenshot changed.
+- **`apart(f)` / `apart(f, x)`** is worked out while parsing like `factor`; any other
+  variable is refused ("would be a parameter"); `show apart(…)` keeps its form (decision
+  12 extended). What Canon cancelled reading the input stays a condition (C2c′):
+  `apart(x/(x*(x - 1)))` is `1/(x - 1) {x ≠ 0}`. Reading the fraction reuses factor's
+  `over_one_denominator`.
+- **The solver** is Gauss–Jordan over `Rational` (`solve_linear`, at most `MAX_UNKNOWNS`
+  = 64 unknowns): `None` when singular or on overflow, never a wrong answer.
+- **Found, not fixed: the system overflows early.** 15 distinct linear factors already
+  pass i128 in the elimination (q/(x − k) has coefficients near 15!), so `apart` says
+  "the numbers got too big", though the design's limit is degree 30. Repeated factors
+  ((x + 1)^30) are fine. The cover-up rule (A = r(a)/q′(a) for a simple root a) would
+  avoid it for distinct roots; the design chose one method for every case, so it's for
+  the user to decide (with `Poly::gcd`'s early overflow, C2d: both are i128 limits).
+- **Tests:** `tests/apart.rs`, `tests/linear.rs`, `show_keeps_the_form_asked_for`;
+  properties `partial_fractions_add_back_up` (planted denominators: each part times q
+  written as its factors, multiplied out, adds back to p exactly; strict: no error
+  allowed) and `linear_systems_give_back_a_planted_solution` (any solution solves; a
+  diagonally dominant system, also with its rows reversed so swaps are needed, must give
+  the planted one); stress `partial_fractions_are_bounded`. Four planted bugs (no row
+  swaps, a quadratic's numerator swapped, powers off by one, no elimination above the
+  pivot): all caught by the examples and the properties (the first only after the
+  reversed rows and the strict property were added). Clean at 200 000 cases.
 
 After C2c (2026-11-23, in a menu; the user took the recommendation on each):
 

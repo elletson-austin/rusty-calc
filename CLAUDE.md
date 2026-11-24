@@ -70,7 +70,9 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
                       gcd, square-free; None on overflow), factor
                       (over the rationals: common factor, rational
                       roots, homogeneous in two atoms; worked out
-                      while parsing, like expand).
+                      while parsing, like expand), apart (partial
+                      fractions by an exact linear system: linear.rs,
+                      solve_linear, Gauss–Jordan over Rational).
                       No dependencies.
 ```
 

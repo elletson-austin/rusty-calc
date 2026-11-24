@@ -5,7 +5,7 @@ mod common;
 use mathcore::{
     BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Number, Poly, PolyFactors,
     Problem, Rational, Rel, compile, diff, free_vars, graph_of, parse, parse_definition, parse_with,
-    simplify, simplify_keeping_form,
+    simplify, simplify_keeping_form, solve_linear,
 };
 use proptest::prelude::*;
 
@@ -1363,5 +1363,105 @@ proptest! {
         let size = magnitude(&e, x, y).max(magnitude(&after, x, y));
         prop_assert!((before - value).abs() <= 1e-9 * (1.0 + before.abs()) + 1e-12 * size,
             "{} → {}: {} vs {}", e, after, before, value);
+    }
+}
+
+// ---- partial fractions and the linear solver (Track C, C2e) ----
+
+/// A denominator made of planted factors: c · ∏ (a·x − b)^k, times an irreducible quadratic
+/// x² + bx + c (b² < 4c) or not; as the expanded polynomial, and as the product of its
+/// factors written out (where Canon meets each factor as one group).
+fn planted_denominator() -> impl Strategy<Value = (Poly, Expr)> {
+    let linear = (1i128..4, -4i128..5, 1u32..3);
+    let quadratic = prop::option::of((-2i128..3, 2i128..5));
+    (prop::collection::vec(linear, 1..4), quadratic, prop_oneof![Just(1i128), -4i128..5])
+        .prop_filter("a nonzero content", |(_, _, c)| *c != 0)
+        .prop_map(|(factors, quadratic, c)| {
+            let int = |n: i128| Rational::integer(n).unwrap();
+            let mut q = Poly::constant(int(c));
+            let mut written = Expr::int(c as i64);
+            let mut times = |f: Poly, k: u32, written: &mut Expr| {
+                for _ in 0..k {
+                    q = q.checked_mul(&f).unwrap();
+                }
+                let f = poly_in_x(&f).unwrap();
+                *written =
+                    Expr::bin(BinOp::Mul, written.clone(), Expr::bin(BinOp::Pow, f, Expr::int(i64::from(k))));
+            };
+            for (a, b, k) in factors {
+                times(Poly::new(vec![int(-b), int(a)]).unwrap(), k, &mut written);
+            }
+            if let Some((b, c)) = quadratic {
+                times(Poly::new(vec![int(c), int(b), int(1)]).unwrap(), 1, &mut written);
+            }
+            (q, written)
+        })
+}
+
+proptest! {
+    /// Exact, stronger than the oracle: the parts add back up to the input. Multiplied by
+    /// q (written as its factors, so each part's denominator cancels) and multiplied out,
+    /// they give back p exactly.
+    #[test]
+    fn partial_fractions_add_back_up((q, factors) in planted_denominator(), p in small_poly()) {
+        let (Some(top), Some(bottom)) = (poly_in_x(&p), poly_in_x(&q)) else { return Ok(()) };
+        let f = Expr::bin(BinOp::Div, top.clone(), bottom);
+        let parts = match mathcore::apart(&f, Some("x")) {
+            Ok(parts) => parts,
+            Err(e) => return Err(TestCaseError::fail(format!("apart({f}): {e}"))),
+        };
+        // part by part, so each denominator meets its factor in the product before anything is
+        // multiplied out (the whole sum times q would spread q into terms that can't meet it)
+        let mut back = Expr::int(0);
+        for part in terms_of(&parts) {
+            let times_q = mathcore::expand(&Expr::bin(BinOp::Mul, part, factors.clone())).unwrap();
+            back = Expr::bin(BinOp::Add, back, times_q);
+        }
+        prop_assert_eq!(expanded(&back), expanded(&top), "apart({}) = {}; times {}", f, parts, factors);
+    }
+
+    /// A planted solution comes back: for a random A and u, solving A·v = A·u gives v = u
+    /// when A is invertible, and whatever it gives solves the system.
+    #[test]
+    fn linear_systems_give_back_a_planted_solution(
+        a in prop::collection::vec(prop::collection::vec(coefficient(), 4), 4),
+        u in prop::collection::vec(coefficient(), 4),
+        n in 0usize..5,
+    ) {
+        let a: Vec<Vec<Rational>> = a.into_iter().take(n).map(|row| row.into_iter().take(n).collect()).collect();
+        let u: Vec<Rational> = u.into_iter().take(n).collect();
+        let times = |v: &[Rational]| -> Vec<Rational> {
+            a.iter().map(|row| row.iter().zip(v).fold(Rational::ZERO, |s, (&x, &y)| s.checked_add(x.checked_mul(y).unwrap()).unwrap())).collect()
+        };
+        let b = times(&u);
+        if let Some(v) = solve_linear(&a, &b) {
+            prop_assert_eq!(times(&v), b.clone(), "solves the system");
+            prop_assert_eq!(v, u.clone(), "an invertible A has one solution");
+        }
+        // made strictly diagonally dominant, A is invertible: it must solve
+        let mut d = a.clone();
+        for (i, row) in d.iter_mut().enumerate() {
+            let size = row.iter().fold(Rational::ONE, |s, x| s.checked_add(if x.signum() < 0 { -*x } else { *x }).unwrap());
+            row[i] = row[i].checked_add(size).unwrap();
+        }
+        let db: Vec<Rational> = d.iter().map(|row| row.iter().zip(&u).fold(Rational::ZERO, |s, (&x, &y)| s.checked_add(x.checked_mul(y).unwrap()).unwrap())).collect();
+        prop_assert_eq!(solve_linear(&d, &db), Some(u.clone()), "{:?}", d);
+        // the same equations in reverse order: still invertible, but row swaps needed
+        let (rd, rdb): (Vec<Vec<Rational>>, Vec<Rational>) = (d.iter().rev().cloned().collect(), db.iter().rev().copied().collect());
+        prop_assert_eq!(solve_linear(&rd, &rdb), Some(u.clone()), "{:?}", rd);
+    }
+}
+
+/// The terms of a printed sum, each with its sign (`a - b` is `a` and `-b`).
+fn terms_of(e: &Expr) -> Vec<Expr> {
+    match e {
+        Expr::Guarded(value, _) => terms_of(value), // the value's terms (the guard is checked elsewhere)
+        Expr::Bin(BinOp::Add, a, b) => [terms_of(a), terms_of(b)].concat(),
+        Expr::Bin(BinOp::Sub, a, b) => {
+            let mut all = terms_of(a);
+            all.extend(terms_of(b).into_iter().map(Expr::negate));
+            all
+        }
+        other => vec![other.clone()],
     }
 }

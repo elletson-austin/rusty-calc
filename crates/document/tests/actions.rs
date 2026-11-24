@@ -287,6 +287,7 @@ fn show_keeps_the_form_asked_for() {
     assert_eq!(shown("factor(x^2 - 1)"), "(x - 1)*(x + 1)");
     assert_eq!(shown("  factor(2*x^3 - 2*x) "), "2*x*(x - 1)*(x + 1)");
     assert_eq!(shown("expand((x + 1)^2)"), "x^2 + 2*x + 1");
+    assert_eq!(shown("apart(1/(x^2 - 1))"), "1/(2*(x - 1)) - 1/(2*(x + 1))");
     // anything else: the smaller form (C2 decision 6)
     assert_eq!(shown("(x - 1)*(x + 1)"), "x^2 - 1");
     assert_eq!(shown("factor(x^2 - 1) + 1"), "x^2");

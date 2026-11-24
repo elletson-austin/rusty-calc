@@ -1054,11 +1054,12 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
     }
 }
 
-/// Whether `text` is one call to `factor` or `expand`, as a whole: `factor(x^2 - 1)`, but not
+/// Whether `text` is one call to `factor`, `expand` or `apart`, as a whole: `factor(x^2 - 1)`, but not
 /// `factor(x) + 1` or `factor(x)*expand(y)`.
 fn asks_for_a_form(text: &str) -> bool {
     let text = text.trim();
-    let Some(inside) = ["factor(", "expand("].iter().find_map(|name| text.strip_prefix(name)) else {
+    let Some(inside) = ["factor(", "expand(", "apart("].iter().find_map(|name| text.strip_prefix(name))
+    else {
         return false;
     };
     // the parenthesis after the name closes at the very end
