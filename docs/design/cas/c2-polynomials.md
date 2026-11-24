@@ -425,3 +425,17 @@ Not caused by O4a: the same seed fails on 733eada, the commit before it. Proptes
 `cc 9e00b2644b30dd6f98e5fdfaf6efd396fed56f7c685fee3b517e29e3c9679f68` (kept out of
 `properties.proptest-regressions` until the fix, so `cargo test` stays green; the fix adds
 it back). The user chose to commit O4a first, then fix this as its own step.
+
+**Fixed (2026-11-24).** The cause was C2a's `sharing` (printing a group with whole
+coefficients). In pi·(pi² − ½·(pi + approx(0))) the inner group stays a term, since ½
+can't go into an approximate number exactly (`distribute`). Sharing doubles the outer
+group to print it with whole coefficients, which makes that term −1·(pi + approx(0)); and
+reading spreads out a sign times a group (`settle`), so the printed text read back as a
+different canonical form. It slipped past `whole_multiplier`'s "approximate coefficients
+print as they are" because the outer group's own coefficients (1, −½) are exact; the
+approximate number sits one group down. The fix: sharing scales a group only when the
+scaled group is already settled (reading it back changes nothing); otherwise it prints as
+it is: `pi*(pi^2 - (pi + approx(0))/2)`, stable when simplified again. Exact groups share
+as before. Test: `simplifying_twice_changes_nothing_with_an_approximate_zero` in
+`tests/simplify.rs` (fails without the fix), and the seed is back in
+`properties.proptest-regressions`.

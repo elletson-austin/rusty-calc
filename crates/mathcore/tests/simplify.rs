@@ -133,3 +133,15 @@ fn a_cancelled_hole_is_still_a_hole_when_drawn() {
     assert!(f.eval(&[1.0]).is_nan(), "{d}");
     assert_eq!(f.eval(&[2.0]), 5.0);
 }
+
+/// Simplifying a simplified result changes nothing, also with an approximate zero kept as a
+/// term (found by the 200 000-case property run, 2026-11-24; docs/design/cas/c2-polynomials.md,
+/// "Found after C2").
+#[test]
+fn simplifying_twice_changes_nothing_with_an_approximate_zero() {
+    for text in ["((pi + approx(0))/(-2) + pi^2)*pi", "pi*(pi^2 - pi/2 + approx(0))"] {
+        let once = simplify(&parse(text).unwrap());
+        let twice = simplify(&once.expr);
+        assert_eq!(twice.expr, once.expr, "{text} → {once} → {twice}");
+    }
+}

@@ -1034,7 +1034,11 @@ const SHARE_LIMIT: i64 = 1_000_000_000_000;
 /// front (here 1) and, for each atom in order, the group multiplied by its whole
 /// multiplier, or `None` to print the atom as it is. Reading it back takes each lead out
 /// again, so it's the same canonical form. An approximate number, groups with approximate
-/// coefficients, and numbers past `SHARE_LIMIT` print as they are.
+/// coefficients, and numbers past `SHARE_LIMIT` print as they are. So does a group that
+/// multiplying would leave unsettled: in pi² − ½·(pi + approx(0)), the inner group stays
+/// a term because ½ can't go into an approximate number exactly, but doubling makes it
+/// −1·(pi + approx(0)), which reading spreads out (`settle`), giving a different canonical
+/// form (found 2026-11-24 by `simplify_is_idempotent`).
 #[inline(never)]
 fn sharing(c: Number, product: &Product) -> (Number, Vec<Option<Canon>>) {
     let mut shared = vec![None; product.0.len()];
@@ -1050,6 +1054,9 @@ fn sharing(c: Number, product: &Product) -> (Number, Vec<Option<Canon>>) {
         let Some(power) = i32::try_from(k.unsigned_abs()).ok().and_then(|k| m.pow(k)) else { continue };
         let Some(next) = total.checked_mul(power.numer()).filter(|&t| t <= limit) else { continue };
         let Some(whole) = distribute(Number::Exact(m), group) else { continue };
+        if settle(whole.clone()).as_ref() != Some(&whole) {
+            continue; // reading it back would spread a term out: print the group as it is
+        }
         let Some(rest) = (if k > 0 { left.checked_div(power) } else { left.checked_mul(power) }) else {
             continue;
         };
