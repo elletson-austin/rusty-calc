@@ -7,17 +7,21 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-24)
 
-**Next: Track O, O2** (split `mathcore` into `lang`, `cas` and `numeric`; one mechanical
-step, no behavior change). O1, this docs structure, is done. Then O3 (design "what is a
-value?" before Steps 5 and 9), O4, O5. Fronts other than O wait for the user's pick.
+**Next: Track O, O4** (a design record for numbers), then O5 (tiered tests). Done
+2026-11-24: O1, this docs structure; O3, what a value is (`docs/design/values.md`: a design
+only, built with Steps 5, 8, 9 and R3, which should be designed in its terms). O2
+(splitting `mathcore`) was postponed: the parser works out operations while reading, so
+the split needs a parser redesign first ("O2 discussion" in
+`docs/design/organization.md`). Fronts other than O wait for the user's pick.
 
 ## Fronts
 
 Each front: what's done, what's next, the crates it touches, and where its details are.
 
 **O: Organization and foundations** → `docs/design/organization.md`
-- Done: O1 (docs as a map, 2026-11-24). Next: O2 split mathcore; O3 design values before
-  Steps 5 and 9; O4 a design record for numbers; O5 tiered tests.
+- Done: O1 (docs as a map) and O3 (what a value is, `values.md`), both 2026-11-24. Next:
+  O4 a design record for numbers; O5 tiered tests. Postponed: O2 split mathcore (needs the
+  parser split into reading and working out first).
 - Touches: the docs, the Cargo workspace, tests.
 
 **C: The homemade CAS** (for fun; nothing waits on it) → `docs/design/cas/`
@@ -32,7 +36,8 @@ Each front: what's done, what's next, the crates it touches, and where its detai
 
 **R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`
 - Done: R1, one function, many plots: the editor (`editor.md`, `file-format.md`).
-- Next: R2 named points; R3 typed results, designed with Step 9 (O3 first).
+- Next: R3 typed results, designed with Step 9 (O3 first). R2 named points folds into
+  O3's named values (`values.md`, decision 9): a point is a named ℝ⁰ → ℝ² value.
 - Later, optional: the `plot f` / `contour f` shortcut (`editor.md`, R1 decisions).
 - Touches: every crate.
 
@@ -44,7 +49,7 @@ Each front: what's done, what's next, the crates it touches, and where its detai
 
 **S: Course steps** (deadline: next semester's linear algebra, ODE and analysis courses)
 - Step 5 ODE systems, Step 7 analysis tools, Step 9 vectors and matrices: below.
-  Step 8 complex numbers: `docs/design/complex.md` (decided before C1: revisit).
+  Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
 - Touches: every crate.
 
 **F: Special functions** → `docs/design/special-functions.md`
@@ -52,7 +57,8 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   6d Bessel J if a course asks. Leaf functions in mathcore: safe filler between big steps.
 
 **U: UI polish**
-- The `plot f` shortcut (front R); a restricted surface's ∫∫ takes ~75 ms in a debug
+- Bundle a math font as egui's fallback, so ℝ, →, ∇, ⚠ show (`values.md`, decision 15;
+  needed before types appear in messages). The `plot f` shortcut (front R); a restricted surface's ∫∫ takes ~75 ms in a debug
   build, so slider drags stutter (`multivariable.md`, M6d).
 
 **Ideas to weigh when their steps are designed:** `docs/ideas.md` (U1–U7: the Jacobian as

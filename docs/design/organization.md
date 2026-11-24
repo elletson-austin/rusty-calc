@@ -22,7 +22,8 @@ how the project is organized. Five items, in the user's order:
   grid, contours, quadrature, special, …). Crates `lang` ← `cas`, `lang` ← `numeric` make
   each front's territory visible and let the compiler enforce "the CAS never touches
   floats". One mechanical step, no behavior change; best done while it's ~7,500 lines.
-- [ ] **O3: design "what is a value?" before Steps 5 and 9.** Vectors, matrices, complex
+  **Postponed (2026-11-24): not mechanical after all.** See "O2 discussion" below.
+- [x] **O3: design "what is a value?" before Steps 5 and 9.** Vectors, matrices, complex
   numbers and ODE systems all ask whether a result is a scalar `Expr` or a value with a
   shape (n, m) (Revision R). Write the R3 / Step 9 design first, even if it's built later;
   Step 5's ODE systems (vector fields, shape (n, n)) are then designed in its vocabulary.
@@ -48,3 +49,40 @@ reordered, not reworded: the old "Start here" went to the top of `docs/history.m
 C2 material that sat after the C2c′ design (decisions 1–12, C2d and C2e as built) moved into
 `cas/c2-polynomials.md`, leaving `cas/domain.md` as C2c′ alone. Code comments, CLAUDE.md and
 Todos.md now point at the docs files instead of ROADMAP sections.
+
+**O2 discussion** (2026-11-24). Mapping `mathcore`'s module dependencies showed the split
+isn't mechanical:
+
+- **The parser sits at the top, not the bottom.** `parser.rs` works out operations while
+  reading: `expand` (canon), `factor`, `apart`, `tangent`, `hessdet` (calculus), user
+  functions inlined from `Definitions`, and `approx(…)` folding constants through
+  `compile`. Crates can't form a cycle, so a `lang` crate under `cas` and `numeric` can't
+  hold this parser.
+- **The CAS evaluates in floats in two places:** `simplify::always_holds` decides a guard
+  with no variables (`{sqrt(2) defined}`) by compiling it and evaluating in f64, and
+  `meaning` uses `compile`.
+- `canon` ↔ `simplify` and `expr` ↔ `number` call each other: fine, as long as each pair
+  stays in one crate.
+
+How others do it: Mathematica parses `Expand[(x+1)^2]` into a tree with an `Expand` head
+and a separate evaluation works it out; Lean's parser reads syntax and a separate
+elaboration pass resolves names; SymPy works things out while building expressions (like
+ours now, and known for being hard to reason about).
+
+The layering proposed: `lang` (expr, number, rational, tokenizer, the parser reading syntax
+only, error) ← `numeric` (compile, quadrature, special, grid, sampling, contours, ticks) ←
+`cas` (canon, simplify, calculus, poly, factor, apart, linear) ← `mathcore` (the pass that
+works out operations, definitions, equation, parametric, tangent, hessdet, restrict,
+meaning; it re-exports everything, so `document` and `render` keep their imports). The top
+pass is Revision R's operations given one home. O2 would become O2a (split the parser into
+reading and working out, inside today's crate, same behavior) and O2b (the move into crates).
+
+**The user's answers** (2026-11-24, in a menu):
+1. **O2 is postponed**; O3 comes next. The split stays wanted, with this layering as the
+   starting point when it's picked up.
+2. **How an unworked operation is held** between reading and working out (a separate
+   `Syntax` tree, or an `Expr::Apply` variant the pass removes) is **decided in the O2a
+   design**, with code sketches of both.
+3. **The CAS's floats are fixed inside O2**, not accepted: `always_holds` and `meaning`
+   become exact first, so the compiler enforces "the CAS never touches floats" from the
+   day the crates exist (`cas` would not depend on `numeric`).

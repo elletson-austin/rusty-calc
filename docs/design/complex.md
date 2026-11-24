@@ -1,9 +1,9 @@
 # Complex numbers (opt-in)
 
-Status: decided 2026-11-21, not built; needs a second look against C1's exact Number · Front: S · Touches: mathcore, render, app
-Dates: decided 2026-11-21
+Status: decided 2026-11-21, revised 2026-11-24 by O3 (see the end), not built · Front: S · Touches: mathcore, render, app
+Dates: decided 2026-11-21; second look 2026-11-24 (`values.md`, decisions 4, 8, 16–18)
 
-Step 8. Written before Track C made numbers exact (Number = Exact | Approx): revisit before building. Moved from ROADMAP.md word for word.
+Step 8. Written before Track C made numbers exact (Number = Exact | Approx) and before O3; read "O3 revisions" at the end first. Moved from ROADMAP.md word for word.
 
 ## Step 8: Complex numbers (opt-in)
 
@@ -74,3 +74,21 @@ at all to the real plots: same speed, same results.
       c's value isn't real). Dragging either slider is one undo step (the Step 4d
       gesture), and changes only its own part. Saved as a `slider … complex` line;
       added to the round-trip property.
+
+### O3 revisions (2026-11-24; `values.md` decisions 4, 8, 16–18)
+
+Where this file and O3 disagree, O3 wins:
+
+- **`i` is `Expr::Const(I)`**, like `pi`, not a new `Expr` variant; Canon has i² = −1.
+  `Number` is unchanged: exact complex numbers are a + b·i with rational a, b; the
+  evaluator's `Complex { re, im }` is the approximate pair.
+- **"The real compiler refuses `i`"** becomes a ⚠ from the value's type: `y = i*x` is
+  ℝ → ℂ, and a graph needs ℝ → ℝ.
+- **Fields are never declared** (decision 8): a value is over ℝ unless `i` survives Canon,
+  a definition's value is complex, or it's a complex plot. The `complex <expression in z>`
+  keyword stays (decision 16).
+- **Sliders follow the value** (decision 17): `c = 1 + 2i` gets the Re/Im pair without
+  being told; `slider c complex …` is dropped. Making c complex while a real plot uses it
+  is allowed, and that plot shows ⚠ (the editor never refuses a line).
+- **Styles for maps that cross fields** (decision 18): ℝ → ℂ as a curve in the complex
+  plane, ℂ → ℝ as a surface over it (this file's modulus surface).
