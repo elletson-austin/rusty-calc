@@ -27,10 +27,10 @@ how the project is organized. Five items, in the user's order:
   numbers and ODE systems all ask whether a result is a scalar `Expr` or a value with a
   shape (n, m) (Revision R). Write the R3 / Step 9 design first, even if it's built later;
   Step 5's ODE systems (vector fields, shape (n, n)) are then designed in its vocabulary.
-- [ ] **O4: a design record for numbers.** Whether i128 stays or bigints come later only
+- [x] **O4: a design record for numbers.** Whether i128 stays or bigints come later only
   matters if it stays swappable: `Rational`'s internals private behind its `checked_*`
   API. Write that down, with the three open i128 limits (stack margin C2c′, gcd C2d,
-  solver C2e).
+  solver C2e). **Decided 2026-11-24: `numbers.md`** (O4a–O4c to build).
 - [ ] **O5: tiered tests.** Fast tier on every change (target under a minute); the 200k
   property runs and stress tests when a step finishes.
 

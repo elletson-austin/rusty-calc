@@ -104,6 +104,10 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
 - **Make bad states unrepresentable.** Prefer an enum variant over a string or a runtime
   check (`Expr::Integrate { var: String, .. }`, not a call with an arbitrary 2nd argument).
   Match exhaustively on our own enums: no `_ =>` arm that would hide a newly added variant.
+- **One home per helper.** Before writing a helper (a gcd, a bound, a conversion), search
+  for an existing one; if it's private where it lives, make it shared there instead of
+  copying it. Integer arithmetic lives in one place, fraction arithmetic in `Rational`
+  (`docs/design/numbers.md`: four copies of gcd had grown, one per CAS step).
 - **Keep it easy to picture.** Plain owned data and `Clone`. No `Rc`/`RefCell`, no lifetimes
   on public structs, no trait objects or generics unless a second real use exists. If a
   design needs them, stop and ask.

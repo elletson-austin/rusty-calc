@@ -15,8 +15,9 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [multivariable.md](multivariable.md) | M1–M6: 3D box, tangents, dragging, gradients, `hessdet`, polish, regions | M | built |
 | [special-functions.md](special-functions.md) | Step 6: gamma family, `x!`, trig family; erf, beta, Bessel open | F | partly built |
 | [complex.md](complex.md) | Step 8: complex numbers, opt-in | S | decided, revised by O3 |
+| [numbers.md](numbers.md) | O4: exact integers and fractions; one `Integer` type, better gcd and elimination, bigints later | O, C | decided; O4a–c to build |
 | [values.md](values.md) | O3: what a value is: a space → a space (field^shape each side); complex in `Expr`, shapes above; naming, styles, type errors | O | decided |
-| [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests | O | O1, O3 done; O2 postponed |
+| [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests | O | O1, O3, O4 decided; O2 postponed |
 | [cas/decisions.md](cas/decisions.md) | Track C: what it is, its three decisions, reading | C | decided |
 | [cas/c1-canon.md](cas/c1-canon.md) | C1: `Rational`, `Number` in `Expr`, `Canon`, `simplify` with guards, `meaning` | C | built |
 | [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |

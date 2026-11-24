@@ -7,9 +7,11 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-24)
 
-**Next: Track O, O4** (a design record for numbers), then O5 (tiered tests). Done
+**Next: Track O, O4a** (one `Integer` type: one home for exact integer arithmetic, the
+four gcd copies merged; `docs/design/numbers.md`), then O5 (tiered tests). Done
 2026-11-24: O1, this docs structure; O3, what a value is (`docs/design/values.md`: a design
-only, built with Steps 5, 8, 9 and R3, which should be designed in its terms). O2
+only, built with Steps 5, 8, 9 and R3, which should be designed in its terms); O4's
+decisions (`numbers.md`: better algorithms first, bigints low priority). O2
 (splitting `mathcore`) was postponed: the parser works out operations while reading, so
 the split needs a parser redesign first ("O2 discussion" in
 `docs/design/organization.md`). Fronts other than O wait for the user's pick.
@@ -19,9 +21,10 @@ the split needs a parser redesign first ("O2 discussion" in
 Each front: what's done, what's next, the crates it touches, and where its details are.
 
 **O: Organization and foundations** → `docs/design/organization.md`
-- Done: O1 (docs as a map) and O3 (what a value is, `values.md`), both 2026-11-24. Next:
-  O4 a design record for numbers; O5 tiered tests. Postponed: O2 split mathcore (needs the
-  parser split into reading and working out first).
+- Done: O1 (docs as a map), O3 (what a value is, `values.md`) and O4's decisions
+  (`numbers.md`), all 2026-11-24. Next: O4a one `Integer` type; O5 tiered tests.
+  Postponed: O2 split mathcore (needs the parser split into reading and working out
+  first; it also takes the parser's stack margin).
 - Touches: the docs, the Cargo workspace, tests.
 
 **C: The homemade CAS** (for fun; nothing waits on it) → `docs/design/cas/`
@@ -29,9 +32,9 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   `Poly`, factor, cancelling, `apart` (`c2-polynomials.md`); C2c′ the domain in the tree
   (`domain.md`). Decisions every step builds on: `decisions.md`.
 - Next: C3, symbolic integration (no design yet: discuss first).
-- Open for the user: three i128 limits: the stack margin (`domain.md`, C2c′ as built),
-  `Poly::gcd` overflowing near degree 8 (C2d as built), the solver past ~15 distinct roots
-  (C2e as built). O4 collects them.
+- Planned by O4 (`numbers.md`), after O4a: O4b `Poly::gcd` by the primitive remainder
+  sequence (overflows near degree 8 now), O4c fraction-free `solve_linear` (fails near 15
+  distinct roots now). The parser's stack margin moved to O2.
 - Touches: mathcore only.
 
 **R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`
