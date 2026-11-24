@@ -61,6 +61,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
   exp ln log sqrt cbrt abs
   floor ceil sign min max gamma lgamma digamma, x! (= gamma(x + 1), for any x)
   polygamma(n, x)          n-th derivative of digamma (polygamma(1, x) is trigamma)
+  erf erfc, beta(a, b)     error function, 1 - erf; gamma(a)*gamma(b)/gamma(a + b)
+  besselJ(n, x)            Bessel function J_n, for whole n (drum modes: zeros of J_n)
   tangent(f, a[, b])       f's tangent line at x = a, or plane at (a, b), as an expression
   hessdet(f, x, y)         f_xx*f_yy - f_xy^2 in x and y, as an expression
   expand(f)                f multiplied out: expand((x + 1)^2) is x^2 + 2*x + 1

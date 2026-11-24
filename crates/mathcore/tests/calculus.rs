@@ -101,6 +101,17 @@ fn derivatives_match_finite_differences() {
         "lgamma(x^2)",
         "digamma(x)",
         "polygamma(2, 3x)",
+        "erf(x)",
+        "erfc(x^2)",
+        "erf(2x - 3)",
+        "beta(x, 2)",
+        "beta(2.5, x)",
+        "beta(x, x)",
+        "beta(x - 1.5, 0.5)",
+        "besselJ(0, x)",
+        "besselJ(3, 2x)",
+        "besselJ(-2, x^2)",
+        "besselJ(30, 40x)",
     ] {
         numeric_check(f, "x", &[("x", 0.7)]);
     }

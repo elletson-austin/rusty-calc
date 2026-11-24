@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, children, depth, free_vars, size};
+use crate::expr::{
+    BinOp, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, children, depth, free_vars, size,
+};
 use crate::number::Number;
 use crate::simplify::simplify_keeping_holes;
 
@@ -32,6 +34,11 @@ fn call(func: Func, arg: Expr) -> Expr {
 }
 fn neg(a: Expr) -> Expr {
     Expr::negate(a)
+}
+
+/// 2/√π·e^(−u²), the derivative of erf.
+fn gaussian(u: Expr) -> Expr {
+    div(mul(num(2), call(Func::Exp, neg(pow(u, num(2))))), call(Func::Sqrt, Expr::Const(Constant::Pi)))
 }
 
 /// d/du f(u) for each built-in function f. Adding a `Func` without a row here won't compile.
@@ -82,6 +89,9 @@ fn derivative_of(func: Func, u: &Expr) -> Expr {
         Func::Digamma => Expr::call2(Func2::Polygamma, one(), u()),
         // u! = Γ(u + 1), so (u!)′ = u!·ψ(u + 1)
         Func::Factorial => mul(call(Func::Factorial, u()), call(Func::Digamma, add(u(), one()))),
+        // erf′ = 2/√π·e^(−u²), and erfc = 1 − erf
+        Func::Erf => gaussian(u()),
+        Func::Erfc => neg(gaussian(u())),
     }
 }
 
@@ -168,16 +178,59 @@ fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
             let next = Expr::call2(Func2::Polygamma, add(Expr::clone(n), num(1)), Expr::clone(x));
             mul(next, d(x)?)
         }
+        // `return`, not `?`: in a debug build each `?` here adds a Result to every level of
+        // this recursion, and one more overflowed the 1 MB stack in tests/stress.rs
+        Expr::Call2(Func2::Beta, a, b) => return diff_beta(expr, a, b, var),
+        Expr::Call2(Func2::BesselJ, n, x) => return diff_bessel_j(n, x, var),
         Expr::Call2(func @ (Func2::Min | Func2::Max | Func2::Polygamma), _, _) => {
-            return Err(MathError::new(format!(
-                "Can't differentiate {}() with respect to {var}",
-                func.name()
-            )));
+            return Err(cant_differentiate(*func, var));
         }
         Expr::Diff(_, _) => d(&expand_calculus(expr)?)?,
         Expr::Integrate { f, var: t, lo, hi } => diff_integral(f, t, lo, hi, var)?,
         Expr::Guarded(..) => unreachable!("handled above"),
     })
+}
+
+/// d/dvar B(a, b), where `beta` is the call itself: ∂B/∂a = B·(ψ(a) − ψ(a + b)), and the
+/// same in b. Only an argument that depends on var gets a term: (ψ(a) − ψ(a + b))·0 would
+/// leave a needless {digamma(a) defined}. Its own function, not an arm of `derivative`, so
+/// its locals don't widen every level of that recursion (the 1 MB stack in tests/stress.rs).
+fn diff_beta(beta: &Expr, a: &Expr, b: &Expr, var: &str) -> Result<Expr> {
+    let psi_sum = || call(Func::Digamma, add(a.clone(), b.clone()));
+    let mut terms = Vec::new();
+    for arg in [a, b] {
+        if free_vars(arg).contains(var) {
+            terms.push(mul(sub(call(Func::Digamma, arg.clone()), psi_sum()), derivative(arg, var)?));
+        }
+    }
+    let chain = terms.into_iter().reduce(add).expect("beta depends on var, so one argument does");
+    Ok(mul(beta.clone(), chain))
+}
+
+fn cant_differentiate(func: Func2, var: &str) -> MathError {
+    MathError::new(format!("Can't differentiate {}() with respect to {var}", func.name()))
+}
+
+/// d/dvar Jₙ(x) = (J₍ₙ₋₁₎(x) − J₍ₙ₊₁₎(x))/2 · x′, and J₀′ = −J₁ (the textbook form, since
+/// J₋₁ = −J₁). The order n must not depend on var. Its own function, like `diff_beta`.
+fn diff_bessel_j(n: &Expr, x: &Expr, var: &str) -> Result<Expr> {
+    if free_vars(n).contains(var) {
+        return Err(cant_differentiate(Func2::BesselJ, var));
+    }
+    let j = |order: Expr| Expr::call2(Func2::BesselJ, order, x.clone());
+    // n ± 1, worked out when n is a number: besselJ(3, x), not besselJ(2 + 1, x)
+    let shifted = |op: BinOp| {
+        match n {
+            Expr::Num(value) => Number::fold(op, *value, Number::int(1)).map(Expr::Num),
+            _ => None,
+        }
+        .unwrap_or_else(|| Expr::bin(op, n.clone(), num(1)))
+    };
+    let outer = match n {
+        Expr::Num(value) if value.is_int(0) => neg(j(num(1))),
+        _ => div(sub(j(shifted(BinOp::Sub)), j(shifted(BinOp::Add))), num(2)),
+    };
+    Ok(mul(outer, derivative(x, var)?))
 }
 
 /// Fundamental theorem of calculus: d/dx ∫_a^b f(t) dt = f(b) b' − f(a) a'.

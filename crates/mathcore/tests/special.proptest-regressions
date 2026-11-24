@@ -5,3 +5,8 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc ce9306f3129c1d4e517b82d934037c4a79a727e9d46a5ee29626ff86712fcce2 # shrinks to n = 7, x = -7025.054058911547
+cc 955b6c940e3759490fcb2cfbbea9a755522611db633956290ec061bd063d8b18 # shrinks to a = 5.071837457157066, b = 2.1685544780956403
+cc 75dd8f5c13eaeeab8bf3c8b68a7cf317f0c453c8724a27d68f22ae3471f5cafc # shrinks to x = -0.183615598671808
+cc b9e0e0eebf61887a3a2a86f9897dcce0f369ce8a18254c72fe2fedb8c024d324 # shrinks to x = -1.6734198924020571
+cc eb4334b67187fe6f1c80d7da6925af3dc7416df6cfc7920fc249442f9202a309 # shrinks to (a, b) = (111.99363680181436, -17.520755883113267)
+cc 5a04ffd29c72f354f9515fbdf96556944ccb130010389c9837393a7a7aab32dd # shrinks to n = 56, x = 56.27400275390235

@@ -27,6 +27,11 @@ pub const MAX_COST: f64 = 50_000_000.0;
 /// about as long as 300 ordinary nodes. Measured; see the cost test in tests/special.rs.
 const POLYGAMMA_COST: f64 = 300.0;
 
+/// What one `besselJ` counts as, in nodes: its worst case (order 1000 with x below it, ~1 400
+/// steps of backward recurrence) takes 53× as long as `sin` in a debug build, measured
+/// 2026-11-24 (polygamma's worst case, 300×). Order 3 is 2–3×.
+const BESSEL_COST: f64 = 60.0;
+
 /// A compiled expression: call `eval` with one value per input, in input order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Compiled {
@@ -182,6 +187,8 @@ fn eval_node(node: &Node, slots: &mut [f64]) -> f64 {
                 Func2::Min => a.min(b),
                 Func2::Max => a.max(b),
                 Func2::Polygamma => special::polygamma(a, b),
+                Func2::Beta => special::beta(a, b),
+                Func2::BesselJ => special::bessel_j(a, b),
             }
         }
         Node::Integrate { f, slot, lo, hi } => {
@@ -262,6 +269,8 @@ fn apply(func: Func, u: f64) -> f64 {
         Func::Lgamma => special::lgamma(u),
         Func::Digamma => special::digamma(u),
         Func::Factorial => special::gamma(u + 1.0),
+        Func::Erf => special::erf(u),
+        Func::Erfc => special::erfc(u),
     }
 }
 
@@ -271,7 +280,10 @@ fn node_cost(node: &Node) -> f64 {
         Node::Neg(a) | Node::Call(_, a) => 1.0 + node_cost(a),
         // polygamma of a high order at negative x builds a polynomial (up to ~2 500 steps)
         Node::Call2(Func2::Polygamma, a, b) => POLYGAMMA_COST + node_cost(a) + node_cost(b),
-        Node::Bin(_, a, b) | Node::Call2(Func2::Min | Func2::Max, a, b) => 1.0 + node_cost(a) + node_cost(b),
+        Node::Call2(Func2::BesselJ, a, b) => BESSEL_COST + node_cost(a) + node_cost(b),
+        Node::Bin(_, a, b) | Node::Call2(Func2::Min | Func2::Max | Func2::Beta, a, b) => {
+            1.0 + node_cost(a) + node_cost(b)
+        }
         Node::Integrate { f, lo, hi, .. } => {
             1.0 + node_cost(lo) + node_cost(hi) + NODE_COUNT as f64 * node_cost(f)
         }

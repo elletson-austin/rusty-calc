@@ -45,8 +45,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] gamma, lgamma, digamma, polygamma
 - [x] `x!`
 - [x] The trig family: asec acsc acot, sech csch coth, asech acsch acoth
-- [ ] erf/erfc, beta
-- [ ] Bessel J
+- [x] erf/erfc, beta
+- [x] Bessel J (`besselJ(n, x)`, whole n)
 - [ ] `sum(f, n, a, b)` and `product`: partial sums, convergence
 - [ ] `taylor(f, x, a, n)`: Taylor polynomials beside the function
 - [ ] `solve`: roots and intersections

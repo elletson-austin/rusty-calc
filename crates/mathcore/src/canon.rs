@@ -304,7 +304,7 @@ fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>) {
             pieces.insert(alone(Atom::Call(*f, child(0))));
         }
         Expr::Call2(Func2::Min | Func2::Max, ..) => {}
-        Expr::Call2(f @ Func2::Polygamma, ..) => {
+        Expr::Call2(f @ (Func2::Polygamma | Func2::Beta | Func2::BesselJ), ..) => {
             pieces.insert(alone(Atom::Call2(*f, child(0), child(1))));
         }
         Expr::Integrate { var, .. } => {

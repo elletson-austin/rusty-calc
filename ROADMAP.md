@@ -14,7 +14,9 @@ algorithms first, bigints low priority) and O4a (one `Integer` type in
 `mathcore/src/exact/`, the four gcd copies merged; "O4a as built"). O2
 (splitting `mathcore`) was postponed: the parser works out operations while reading, so
 the split needs a parser redesign first ("O2 discussion" in
-`docs/design/organization.md`). Fronts other than O wait for the user's pick.
+`docs/design/organization.md`). Also done 2026-11-24: F 6c and 6d, `erf`, `erfc`, `beta`
+and `besselJ`, which finish Step 6 (`special-functions.md`). Fronts other than O wait for
+the user's pick.
 
 ## Fronts
 
@@ -56,8 +58,11 @@ Each front: what's done, what's next, the crates it touches, and where its detai
 - Touches: every crate.
 
 **F: Special functions** → `docs/design/special-functions.md`
-- Done: 6a gamma family, 6b `x!`, 6e the trig family. Next: 6c `erf`/`erfc`, `beta`;
-  6d Bessel J if a course asks. Leaf functions in mathcore: safe filler between big steps.
+- Done: all of Step 6. 6a gamma family, 6b `x!`, 6e the trig family, 6c `erf`/`erfc`
+  and `beta` (Γ extension), 6d `besselJ(n, x)` for whole n (Desmos spelling), the last
+  two on 2026-11-24. Later, if a course asks: `besselY`, `besselI`, `besselK` in the same
+  style. Leaf functions in mathcore: safe filler between big steps. Watch: `derivative`'s
+  1 MB stack margin is thin (6c's "Found"): a new arm there should not add a `?`.
 
 **U: UI polish**
 - Bundle a math font as egui's fallback, so ℝ, →, ∇, ⚠ show (`values.md`, decision 15;

@@ -73,7 +73,9 @@ pub use restrict::{
 };
 pub use sampling::{Point, sample_curve, sample_parametric, sample_surface};
 pub use simplify::{Simplified, simplify, simplify_keeping_form};
-pub use special::{MAX_POLYGAMMA_ORDER, digamma, gamma, lgamma, polygamma};
+pub use special::{
+    MAX_BESSEL_ORDER, MAX_POLYGAMMA_ORDER, bessel_j, beta, digamma, erf, erfc, gamma, lgamma, polygamma,
+};
 pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
 pub use ticks::nice_spacing;
 pub use tokenizer::{Tok, Token, function_names, tokenize, tokenize_with};

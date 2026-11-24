@@ -195,10 +195,12 @@ pub enum Func {
     Digamma,
     /// `x!` = Γ(x + 1). Printed as a postfix `!`; `factorial(x)` reads the same.
     Factorial,
+    Erf,
+    Erfc,
 }
 
 impl Func {
-    pub const ALL: [Func; 37] = [
+    pub const ALL: [Func; 39] = [
         Func::Sin,
         Func::Cos,
         Func::Tan,
@@ -236,6 +238,8 @@ impl Func {
         Func::Lgamma,
         Func::Digamma,
         Func::Factorial,
+        Func::Erf,
+        Func::Erfc,
     ];
 
     /// Defined for every real number (so cancelling it can't lose a hole: sin(x) − sin(x)
@@ -256,7 +260,9 @@ impl Func {
             | Func::Abs
             | Func::Floor
             | Func::Ceil
-            | Func::Sign => true,
+            | Func::Sign
+            | Func::Erf
+            | Func::Erfc => true,
             Func::Tan
             | Func::Asin
             | Func::Acos
@@ -321,6 +327,8 @@ impl Func {
             Func::Lgamma => "lgamma",
             Func::Digamma => "digamma",
             Func::Factorial => "factorial",
+            Func::Erf => "erf",
+            Func::Erfc => "erfc",
         }
     }
 
@@ -337,16 +345,24 @@ pub enum Func2 {
     /// `polygamma(n, x)`: the n-th derivative of digamma. n is a whole number (0 to
     /// `MAX_POLYGAMMA_ORDER`), and can't depend on the variable `diff` is taking.
     Polygamma,
+    /// `beta(a, b)` = Γ(a)Γ(b)/Γ(a + b), for any a and b (6c).
+    Beta,
+    /// `besselJ(n, x)`: the Bessel function Jₙ (6d). n is a whole number (up to
+    /// `MAX_BESSEL_ORDER` either way), and can't depend on the variable `diff` is taking.
+    /// Spelled as Desmos does, the one capital letter among the names.
+    BesselJ,
 }
 
 impl Func2 {
-    pub const ALL: [Func2; 3] = [Func2::Min, Func2::Max, Func2::Polygamma];
+    pub const ALL: [Func2; 5] = [Func2::Min, Func2::Max, Func2::Polygamma, Func2::Beta, Func2::BesselJ];
 
     pub fn name(self) -> &'static str {
         match self {
             Func2::Min => "min",
             Func2::Max => "max",
             Func2::Polygamma => "polygamma",
+            Func2::Beta => "beta",
+            Func2::BesselJ => "besselJ",
         }
     }
 

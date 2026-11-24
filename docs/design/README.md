@@ -13,7 +13,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [frames-cameras.md](frames-cameras.md) | Step 3: frame plan and cameras as data | — | built |
 | [definitions.md](definitions.md) | Step 4: definitions, sliders, parametric curves | — | built |
 | [multivariable.md](multivariable.md) | M1–M6: 3D box, tangents, dragging, gradients, `hessdet`, polish, regions | M | built |
-| [special-functions.md](special-functions.md) | Step 6: gamma family, `x!`, trig family; erf, beta, Bessel open | F | partly built |
+| [special-functions.md](special-functions.md) | Step 6: gamma family, `x!`, trig family, erf and beta, Bessel J | F | built |
 | [complex.md](complex.md) | Step 8: complex numbers, opt-in | S | decided, revised by O3 |
 | [numbers.md](numbers.md) | O4: exact integers and fractions; one `Integer` type, better gcd and elimination, bigints later | O, C | decided; O4a built, O4b–c to build |
 | [values.md](values.md) | O3: what a value is: a space → a space (field^shape each side); complex in `Expr`, shapes above; naming, styles, type errors | O | decided |
