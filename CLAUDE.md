@@ -144,6 +144,14 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
   `Func::ALL` and `name()`. The compiler then points at the two other places to update:
   `derivative_of` in `calculus.rs` and `apply` in `compile.rs`. Add a finite-difference
   case to `derivatives_match_finite_differences`.
+- New two-argument math function: a `Func2` variant (in `Func2::ALL` and `name()`); the
+  compiler points at `derivative`, `canon.rs` (an atom unless it's defined everywhere),
+  and the evaluator and `node_cost` in `compile.rs` (measure it against `sin` in a debug
+  build; give it its own cost if it's far slower, like `POLYGAMMA_COST`). Its derivative
+  goes in its own function, reached as `return diff_…(…)`, never with a `?`: in a debug
+  build every `?` in `derivative`'s match widens each level of the recursion, and one more
+  overflowed the 1 MB stack test (`diff_beta`, `diff_bessel_j`; special-functions.md, 6c).
+  Add it to the function list in `HELP` (`document/src/commands.rs`).
 - Parity with the Python version: `tests/parity.rs` in document, mathcore and render. When
   behavior changes on purpose, add the case to the test's `KNOWN_DIFFERENCES` and explain it in
   `docs/python-differences.md`; to add cases, edit the fixture and rerun the Python script next to it.

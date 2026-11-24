@@ -56,10 +56,11 @@ cover.
   there's at most one plot per meaning and kind. Parity: with `z = x*y` and `contour x*y`
   plotted, `remove x*y` now asks which (Python removed the contour, the one with that text).
 - **New function names change how words split** (Step 6): `gamma`, `lgamma`, `digamma`,
-  `polygamma`, `factorial`, `tangent` (and the reserved `at`, `point`, `hide`, `unhide`, `gradient`, `normed`), and the trig family's `asec acsc acot sech csch coth asech
-  acsch acoth`. A file defining `gamma = 2` no longer opens cleanly, and `acot(x)` with a
+  `polygamma`, `factorial`, `tangent` (and the reserved `at`, `point`, `hide`, `unhide`, `gradient`, `normed`), the trig family's `asec acsc acot sech csch coth asech
+  acsch acoth`, and (6c, 6d, 2026-11-24) `erf`, `erfc`, `beta` and `besselJ`. A file
+  defining `gamma = 2` or `beta = 2` no longer opens cleanly, and `acot(x)` with a
   constant `a` defined is now arccot, where Python read it as `a*cot(x)` (as `asin` already
-  worked in both).
+  worked in both); likewise `erf(x)` is the error function, where Python split the word into letters.
 - **WASD moves the 3D camera while the pointer is over the view** (Python: while the view
   had keyboard focus), unless a text box has focus.
 - **Limits on what can be typed and plotted** (found by stress testing; each was a crash or

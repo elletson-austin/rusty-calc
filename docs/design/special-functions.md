@@ -1,7 +1,7 @@
 # Special functions
 
-Status: built (6a–6e) · Front: F · Touches: mathcore (special.rs, expr.rs, calculus.rs, compile.rs)
-Dates: Step 6
+Status: built (6a–6e) · Front: F · Touches: mathcore (special.rs, expr.rs, calculus.rs, compile.rs, canon.rs); the help text (document/src/commands.rs)
+Dates: Step 6; 6c and 6d 2026-11-24
 
 Moved from ROADMAP.md word for word.
 
