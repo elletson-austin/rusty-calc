@@ -229,6 +229,50 @@ fn canonical_forms_of_the_deepest_expressions() {
     }
 }
 
+#[test]
+fn expanding_the_deepest_expressions() {
+    for (name, make) in shapes() {
+        let text = deepest_accepted(make);
+        let wrapped = format!("({text} + 1)^2");
+        on_small_stack(20, move || {
+            for text in [text, wrapped] {
+                let Ok(e) = parse(&text) else { continue }; // wrapped, it can be too deep
+                if let Ok(x) = mathcore::expand(&e) {
+                    assert_eq!(mathcore::expand(&x).as_ref(), Ok(&x), "{name}: expanding twice");
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn expanding_is_bounded() {
+    let expand = |text: &str| mathcore::expand(&parse(text).unwrap()).map_err(|e| e.message);
+    on_small_stack(20, move || {
+        // refused before multiplying: too many terms, or too much work to get there
+        assert!(expand("(x + 1)^100000").unwrap_err().contains("more than 5000 terms"));
+        assert!(expand("(x + 1)^100000000000000000000").unwrap_err().contains("more than 5000 terms"));
+        assert!(expand("(x + 1)^1000").unwrap_err().contains("more than 20000 multiplications"));
+        assert!(expand("(x + y + z)^100").is_err());
+        // the work is counted across the whole expansion
+        assert!(expand("(x + 1)^100 + (y + 1)^100 + (z + 1)^100").unwrap_err().contains("multiplications"));
+        // each level squares the size
+        assert!(expand("((((x + 1)^9 + y)^9 + z)^9 + 1)^9").is_err());
+        // worked out, but more terms than a formula can be written with
+        assert!(expand("(x + 1)^120").unwrap_err().contains("write out"));
+        // the most that can be written: one factor at a time
+        assert!(expand("(x + 1)^97").is_ok());
+        // coefficients past i128 turn approximate; past f64 they can't be worked out (an
+        // exact 10^200 is kept as a power, so the answer is exact: 10^400 + …)
+        assert!(expand("(x + 10^30)^2").unwrap().to_string().contains("approx(1"));
+        assert!(expand("(x + 10^200)^2").unwrap().to_string().starts_with("10^400 + 2*10^200*x"));
+        assert!(expand("(x + approx(1e200))^2").unwrap_err().contains("too big to work out"));
+        // many different groups multiplied together
+        let product: Vec<String> = (1..=60).map(|k| format!("(x + {k})")).collect();
+        assert!(expand(&product.join("*")).is_ok());
+    });
+}
+
 /// a₁ + a₂ + … as a balanced tree, so thousands of terms are only a few levels deep.
 fn balanced(op: mathcore::BinOp, mut parts: Vec<mathcore::Expr>) -> mathcore::Expr {
     while parts.len() > 1 {

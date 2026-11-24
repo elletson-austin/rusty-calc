@@ -310,6 +310,14 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         };
     }
 
+    if name == "expand" {
+        // worked out now, like approx(): what follows sees only the expanded form
+        return match <[Expr; 1]>::try_from(args) {
+            Ok([e]) => crate::canon::expand(&e).map_err(|e| MathError::at(e.message, pos)),
+            Err(args) => Err(wrong_count(args.len())),
+        };
+    }
+
     if name == "diff" {
         let usage = MathError::at("diff() is written diff(f) or diff(f, x)", pos);
         return match <[Expr; 1]>::try_from(args) {

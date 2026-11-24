@@ -17,10 +17,13 @@
 //! power whose exponent isn't an exact whole number (`x^(1/3)`, `x^y`: combining those
 //! changes where things are defined), and a sum used as a factor (`x(x + 1)`).
 //!
-//! Nothing is multiplied out (that's C2's polynomials): `x(x + 1)` stays a product, and
-//! `(x + 1)²` a power. Only a number times a sum is distributed (`2(x + 1)` is `2x + 2`), so
-//! that `x + 1 − (x + 1)` cancels; and a sum used as a factor has a leading coefficient of
-//! 1 (`2y(x + 1)`, never `y(2x + 2)`), so `(1 − x)²` and `(x − 1)²` meet.
+//! Nothing is multiplied out (that's `expand`, C2a, at the end of this file): `x(x + 1)`
+//! stays a product, and `(x + 1)²` a power. A number times a sum is distributed inside a
+//! bigger sum, so that `x + 1 − (x + 1)` cancels; as the whole expression it stays a
+//! product (`2(x + 1)`, C2 decision 5; see `stays_a_product`). A sum used as a factor has
+//! a leading coefficient of 1 (`2y(x + 1)`, never `y(2x + 2)`), so `(1 − x)²` and
+//! `(x − 1)²` meet; it prints with whole coefficients, the number shared out
+//! (6·(x − 1/2)·(x + 1/3) prints as `(2*x - 1)*(3*x + 1)`: see `sharing`).
 //!
 //! Building it never grows the expression, and never removes a hole by itself deciding: it
 //! does what algebra says, so `x/x` is 1. Recording that x ≠ 0 there is `simplify`'s job
@@ -31,6 +34,7 @@ use std::cmp::Ordering;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Constant, Expr, Func, Func2, MAX_DEPTH, children};
 use crate::number::Number;
 use crate::rational::Rational;
@@ -157,15 +161,15 @@ impl Canon {
     fn build(&self) -> Option<Built> {
         let mut terms = Vec::new();
         for (product, &c) in &self.terms {
-            let cleared = clearing(c, product);
+            let (left, shared) = sharing(c, product);
             let mut printed = Vec::new();
-            for atom in product.0.keys() {
-                printed.push(match (&cleared, atom) {
-                    (Some((_, group)), Atom::Group(_)) => group.build()?,
-                    _ => atom.build()?,
+            for (atom, group) in product.0.keys().zip(&shared) {
+                printed.push(match group {
+                    Some(group) => group.build()?,
+                    None => atom.build()?,
                 });
             }
-            terms.push((cleared.map_or(c, |(sign, _)| sign), printed));
+            terms.push((left, printed));
         }
         self.sum_of(terms)
     }
@@ -449,16 +453,22 @@ fn as_factor(s: &Canon) -> (Number, Product) {
     (c, Product(BTreeMap::from([(Atom::Group(Box::new(group)), 1)])))
 }
 
-/// `s` with every term that is a lone group, whose coefficient now multiplies in exactly
-/// (see `distribute`), multiplied out. `from_term` does that as it builds a term, but
-/// adding (3·G − 2·G is 1·G) and dividing can make one later; left in, it would print as a
-/// plain sum and read back as a different canonical form.
+/// `s` with every term that is a lone group multiplied out, when its coefficient multiplies
+/// in exactly (see `distribute`) and the group is part of a bigger sum or has no number to
+/// take out (see `stays_a_product`). `from_term` does that as it builds a term, but adding
+/// (3·G − 2·G is 1·G, G + 1) and dividing can make one later; left in, it would print as
+/// a plain sum and read back as a different canonical form.
 fn settle(mut s: Canon) -> Option<Canon> {
+    let alone = s.terms.len() == 1 && is_zero(s.constant);
     let ready: Vec<(Product, Canon)> = s
         .terms
         .iter()
         .filter_map(|(product, &c)| {
-            lone_group(product).and_then(|g| distribute(c, g)).map(|d| (product.clone(), d))
+            let g = lone_group(product)?;
+            if alone && stays_a_product(c, g) {
+                return None;
+            }
+            distribute(c, g).map(|d| (product.clone(), d))
         })
         .collect();
     if ready.is_empty() {
@@ -497,8 +507,9 @@ fn divide(s: &Canon, q: Rational) -> Option<Canon> {
 }
 
 /// A coefficient times a product, as a sum: a number power that now works out joins the
-/// coefficient (2^1000·2^-999 is 2), and a lone group is distributed (2·(x + 1) is 2x + 2)
-/// when that can be undone exactly (see `distribute`).
+/// coefficient (2^1000·2^-999 is 2), and a lone group is distributed when it has no number
+/// to take out (`(2x + 1)·1` is 2x + 1, but 2·(x + 1) stays: see `stays_a_product`) and
+/// that can be undone exactly (see `distribute`).
 fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
     let numbers: Vec<(Number, i64)> = factors
         .iter()
@@ -526,11 +537,49 @@ fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
     }
     if factors.len() == 1
         && let Some((Atom::Group(sum), 1)) = factors.iter().next()
+        && !stays_a_product(c, sum)
         && let Some(distributed) = distribute(c, sum)
     {
         return Some(distributed);
     }
     Some(Canon { terms: BTreeMap::from([(Product(factors), c)]), constant: Number::int(0) })
+}
+
+/// Whether c·(group), as a whole expression, stays a product (C2 decision 5): when it has a
+/// number to take out, so 2·(x + 1) stays and `factor` can show its content. Not a sign
+/// (−(x + 1) is −x − 1), nor what only clears the group's fractions: 2·(x + 1/2) is 2x + 1,
+/// a sum with whole coefficients and nothing in common (see `whole_multiplier`). Inside a
+/// bigger sum, a group is always multiplied out (`settle`), so x + 1 − (x + 1) cancels.
+fn stays_a_product(c: Number, group: &Canon) -> bool {
+    if c.is_int(1) || c.is_int(-1) {
+        return false; // the sum itself (pi − 1/2 has 1/2 in common, but it's written as a sum)
+    }
+    let left = match (c, whole_multiplier(group)) {
+        (Number::Exact(q), Some(m)) => q.checked_div(m).map(Number::Exact),
+        _ => Some(c),
+    };
+    !left.is_some_and(|n| n.is_int(1) || n.is_int(-1))
+}
+
+/// The smallest whole number m making every coefficient of `group` (lead 1) whole: the
+/// lcm of their denominators, so m·group has whole coefficients with nothing in common
+/// (the lead is m; every prime of m is all of some denominator's, which the numerator over
+/// it doesn't share). `None` when a coefficient is approximate or the lcm overflows.
+fn whole_multiplier(group: &Canon) -> Option<Rational> {
+    let mut m: i128 = 1;
+    for n in group.terms.values().chain([&group.constant]) {
+        let Number::Exact(q) = n else { return None };
+        let d = q.denom();
+        m = (m / gcd(m, d)).checked_mul(d)?;
+    }
+    Rational::integer(m)
+}
+
+fn gcd(mut a: i128, mut b: i128) -> i128 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a.abs()
 }
 
 /// c·(sum) multiplied out, when taking c back out (as `as_factor` does when the sum is used
@@ -556,31 +605,263 @@ fn distribute(c: Number, sum: &Canon) -> Option<Canon> {
     Some(Canon { terms, constant })
 }
 
+// ---- expanding (C2a) --------------------------------------------------------
+
+/// The most terms expanding may give, checked before each multiplication of two sums (the
+/// product of their sizes), so a huge expansion is refused at once, never a long wait.
+pub(crate) const MAX_TERMS: usize = 5_000;
+/// The most pairs of terms one expansion multiplies, all multiplications together. A
+/// formula holds about 100 terms (`MAX_DEPTH`), and the costliest way to get there,
+/// (x + 1)^99 one factor at a time, takes about 10 000; so does a product of two 100-term
+/// sums. `meaning` expands every plot it compares, so this keeps a hostile one to a
+/// fraction of a second in a debug build.
+const MAX_WORK: usize = 20_000;
+
+/// Why something couldn't be expanded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TooBig {
+    /// More than `MAX_TERMS` terms.
+    Terms,
+    /// More than `MAX_WORK` pairs of terms to multiply.
+    Work,
+    /// A coefficient past what even an approximate number holds.
+    Number,
+}
+
+/// `expr` with every product of sums multiplied out (C2a): `(x + 1)^2` is x² + 2x + 1, and
+/// `(x + 1)^2/x` is x + 2 + 1/x (a denominator is a factor like any other: C2 decision 7).
+/// A sum raised to a negative power, a denominator, stays as written (`1/(x + 1)^2`), and
+/// so does everything inside it; everywhere else expanding reaches inside calls and powers
+/// too (`sin((x + 1)^2)` is sin(x² + 2x + 1)). Coefficients stay exact; one past i128
+/// turns approximate and prints as `approx(…)`, so it can't pass for exact.
+pub fn expand(expr: &Expr) -> Result<Expr> {
+    let canon =
+        Canon::of(expr).ok_or_else(|| MathError::new("expand: a number in it can't be worked out"))?;
+    let expanded = canon.expanded().map_err(|why| match why {
+        TooBig::Terms => MathError::new(format!("expanding gives more than {MAX_TERMS} terms")),
+        TooBig::Work => {
+            MathError::new(format!("expanding takes more than {MAX_WORK} multiplications of terms"))
+        }
+        TooBig::Number => MathError::new("expanding gives a number too big to work out"),
+    })?;
+    expanded.to_expr().ok_or_else(|| {
+        MathError::new(format!("expanding gives too many terms to write out (more than {MAX_DEPTH})"))
+    })
+}
+
+impl Canon {
+    /// The canonical form with every product of sums multiplied out (see `expand`).
+    pub(crate) fn expanded(&self) -> std::result::Result<Canon, TooBig> {
+        let mut work = MAX_WORK;
+        self.expanded_within(&mut work)
+    }
+
+    fn expanded_within(&self, work: &mut usize) -> std::result::Result<Canon, TooBig> {
+        // the recursion only, in a small frame (as `walk`); the work is in `multiply_out`
+        let mut terms = Vec::new();
+        for (product, &c) in &self.terms {
+            let mut factors = Vec::new();
+            for (atom, &k) in &product.0 {
+                factors.push((atom.expanded(k, work)?, k));
+            }
+            terms.push((c, factors));
+        }
+        multiply_out(self.constant, terms, work)
+    }
+}
+
+impl Atom {
+    /// What this atom becomes in an expansion, before its power: a group (its power
+    /// positive) expanded, to be multiplied out; anything else with what's inside it
+    /// expanded. A group in a denominator is kept as written.
+    fn expanded(&self, k: i64, work: &mut usize) -> std::result::Result<Factor, TooBig> {
+        if matches!(self, Atom::Group(_)) && k < 0 {
+            return Ok(Factor::Kept(atom(self.clone())));
+        }
+        let mut parts = Vec::new();
+        for inner in self.inside() {
+            parts.push(inner.expanded_within(work)?);
+        }
+        self.rebuilt(parts)
+    }
+
+    /// The atom again from its insides expanded (in `inside`'s order).
+    #[inline(never)]
+    fn rebuilt(&self, parts: Vec<Canon>) -> std::result::Result<Factor, TooBig> {
+        let mut parts = parts.into_iter();
+        let mut next = || Box::new(parts.next().expect("an expanded form for each canonical form inside"));
+        Ok(Factor::Kept(match self {
+            Atom::Num(_) | Atom::Const(_) | Atom::Var(_) => atom(self.clone()),
+            Atom::Group(_) => return Ok(Factor::Sum(*next())),
+            Atom::Call(f, _) => atom(Atom::Call(*f, next())),
+            Atom::Call2(f, ..) => atom(Atom::Call2(*f, next(), next())),
+            Atom::Pow(..) => {
+                let (base, exponent) = (next(), next());
+                // a whole power past i64 of a sum (an atom only because it's too big to
+                // combine) would be that many terms: not left silently unexpanded
+                let whole = exponent.as_number().and_then(Number::exact_integer).is_some_and(|k| k > 0);
+                if whole && term_count(&base) > 1 {
+                    return Err(TooBig::Terms);
+                }
+                // expanding the inside can make it a number: 2^((x + 1)^2 − x^2 − 2x) is 2
+                power(&base, &exponent).ok_or(TooBig::Number)?
+            }
+            Atom::Diff(_, var) => atom(Atom::Diff(next(), var.clone())),
+            Atom::Integrate { var, .. } => {
+                atom(Atom::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() })
+            }
+        }))
+    }
+}
+
+/// One factor of a term being expanded.
+enum Factor {
+    /// An expanded sum, multiplied out once per power.
+    Sum(Canon),
+    /// Anything else, raised to its power as a whole.
+    Kept(Canon),
+}
+
+/// The sum of the terms, each a coefficient times its factors to their powers, multiplied
+/// out; plus `constant`.
+#[inline(never)]
+fn multiply_out(
+    constant: Number,
+    terms: Vec<(Number, Vec<(Factor, i64)>)>,
+    work: &mut usize,
+) -> std::result::Result<Canon, TooBig> {
+    let mut sum = number(constant);
+    for (c, factors) in terms {
+        let mut product = number(c);
+        for (factor, k) in factors {
+            match factor {
+                Factor::Kept(f) => {
+                    let f = power(&f, &number(Number::int(k))).ok_or(TooBig::Number)?;
+                    product = times(&product, &f, work)?;
+                }
+                Factor::Sum(s) => {
+                    // a sum has at least two terms, so a power past the limit is too many
+                    if k.unsigned_abs() > MAX_TERMS as u64 {
+                        return Err(TooBig::Terms);
+                    }
+                    for _ in 0..k {
+                        product = times(&product, &s, work)?;
+                    }
+                }
+            }
+        }
+        sum = add(sum, &product).ok_or(TooBig::Number)?;
+        if term_count(&sum) > MAX_TERMS {
+            return Err(TooBig::Terms);
+        }
+    }
+    settle(sum).ok_or(TooBig::Number)
+}
+
+/// The terms of a sum, the number among them if it isn't 0.
+fn term_count(s: &Canon) -> usize {
+    s.terms.len() + usize::from(!is_zero(s.constant))
+}
+
+/// a·b with both multiplied out, term by term: refused when that's more pairs of terms
+/// than `MAX_TERMS`, or than what's left of the work.
+fn times(a: &Canon, b: &Canon, work: &mut usize) -> std::result::Result<Canon, TooBig> {
+    let pairs = term_count(a).saturating_mul(term_count(b));
+    if pairs > MAX_TERMS {
+        return Err(TooBig::Terms);
+    }
+    if pairs > *work {
+        return Err(TooBig::Work);
+    }
+    *work -= pairs;
+    let mut sum = number(Number::int(0));
+    for (pa, ca) in pieces(a) {
+        for (pb, cb) in pieces(b) {
+            let c = Number::fold(BinOp::Mul, ca, cb).ok_or(TooBig::Number)?;
+            let mut factors = pa.0.clone();
+            for (atom, &k) in &pb.0 {
+                add_power(&mut factors, atom.clone(), k).ok_or(TooBig::Number)?;
+            }
+            if factors.keys().any(|atom| matches!(atom, Atom::Num(_))) {
+                // a number power that may now work out (2^1000·2^-999 is 2): the slow way
+                let term = from_term(c, factors).ok_or(TooBig::Number)?;
+                sum = add(sum, &term).ok_or(TooBig::Number)?;
+            } else {
+                add_term(&mut sum, Product(factors), c).ok_or(TooBig::Number)?;
+            }
+        }
+    }
+    Ok(sum)
+}
+
+/// The terms of a sum with their coefficients, the number as the empty product (when it
+/// isn't 0).
+fn pieces(s: &Canon) -> Vec<(&Product, Number)> {
+    static ONE: Product = Product(BTreeMap::new());
+    let mut pieces: Vec<(&Product, Number)> = s.terms.iter().map(|(p, &c)| (p, c)).collect();
+    if !is_zero(s.constant) {
+        pieces.push((&ONE, s.constant));
+    }
+    pieces
+}
+
+/// Adds c·product to `sum` in place (no copies, unlike `add`): what `times` does a million
+/// times. An exact 0 coefficient is removed.
+fn add_term(sum: &mut Canon, product: Product, c: Number) -> Option<()> {
+    if product.0.is_empty() {
+        sum.constant = Number::fold(BinOp::Add, sum.constant, c)?;
+        return Some(());
+    }
+    match sum.terms.entry(product) {
+        Entry::Vacant(slot) => {
+            slot.insert(c);
+        }
+        Entry::Occupied(mut slot) => {
+            let total = Number::fold(BinOp::Add, *slot.get(), c)?;
+            if is_zero(total) {
+                slot.remove();
+            } else {
+                slot.insert(total);
+            }
+        }
+    }
+    Some(())
+}
+
 // ---- printing ---------------------------------------------------------------
 
-/// When a term's coefficient clears the fractions in its group, the coefficient goes
-/// back inside for printing: 2·(x − 1/2)/y prints as (2x − 1)/y. Gives the sign left
-/// outside and the group multiplied out. Reading it back takes the lead out again, so it's
-/// the same canonical form. Only for one group to the power 1, all exact, with a fraction
-/// in it that the coefficient clears; otherwise `None` (2y(x + 1) stays as it is).
+/// The most a term's number, and the product of what its groups are multiplied by, may be
+/// for `sharing`: so reading the printed term back multiplies numbers no bigger than
+/// 10^24, never near i128's edge, and gives exactly the same coefficient.
+const SHARE_LIMIT: i128 = 1_000_000_000_000;
+
+/// How a term prints its groups (C2a): each with whole coefficients, sharing out the term's
+/// number. Canonically (2x − 1)(3x + 1) is 6·(x − 1/2)·(x + 1/3); it prints as
+/// (2x − 1)(3x + 1), and 1/(2·(x + 1/2)) as 1/(2x + 1). Gives the number left to print in
+/// front (here 1) and, for each atom in order, the group multiplied by its whole
+/// multiplier, or `None` to print the atom as it is. Reading it back takes each lead out
+/// again, so it's the same canonical form. An approximate number, groups with approximate
+/// coefficients, and numbers past `SHARE_LIMIT` print as they are.
 #[inline(never)]
-fn clearing(c: Number, product: &Product) -> Option<(Number, Canon)> {
-    let Number::Exact(q) = c else { return None };
-    let size = if c.is_negative() { -c } else { c };
-    let mut groups = product.0.iter().filter(|(atom, _)| matches!(atom, Atom::Group(_)));
-    let (Some((Atom::Group(sum), 1)), None) = (groups.next(), groups.next()) else { return None };
-    let all_whole = |s: &Canon| {
-        s.terms.values().chain([&s.constant]).all(|n| matches!(n, Number::Exact(r) if r.denom() == 1))
-    };
-    if q.denom() != 1 || all_whole(sum) {
-        return None;
+fn sharing(c: Number, product: &Product) -> (Number, Vec<Option<Canon>>) {
+    let mut shared = vec![None; product.0.len()];
+    let Number::Exact(q) = c else { return (c, shared) };
+    if q.numer().unsigned_abs() > SHARE_LIMIT as u128 || q.denom() > SHARE_LIMIT {
+        return (c, shared);
     }
-    let cleared = distribute(size, sum)?;
-    if !all_whole(&cleared) {
-        return None;
+    let (mut left, mut total) = (q, 1i128);
+    for ((atom, &k), slot) in product.0.iter().zip(&mut shared) {
+        let Atom::Group(group) = atom else { continue };
+        let Some(m) = whole_multiplier(group).filter(|&m| m != Rational::ONE) else { continue };
+        let Some(power) = i32::try_from(k.unsigned_abs()).ok().and_then(|k| m.pow(k)) else { continue };
+        let Some(next) = total.checked_mul(power.numer()).filter(|&t| t <= SHARE_LIMIT) else { continue };
+        let Some(whole) = distribute(Number::Exact(m), group) else { continue };
+        let Some(rest) = (if k > 0 { left.checked_div(power) } else { left.checked_mul(power) }) else {
+            continue;
+        };
+        (left, total, *slot) = (rest, next, Some(whole));
     }
-    let sign = if c.is_negative() { Number::int(-1) } else { Number::int(1) };
-    Some((sign, cleared))
+    (Number::Exact(left), shared)
 }
 
 /// An expression and its depth, so building one deeper than `MAX_DEPTH` stops early

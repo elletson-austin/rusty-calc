@@ -36,7 +36,7 @@ mod ticks;
 mod tokenizer;
 
 pub use calculus::{diff, expand_calculus, hessian_det, substitute, substitute_all};
-pub use canon::Canon;
+pub use canon::{Canon, expand};
 pub use compile::{Compiled, MAX_COST, compile};
 pub use contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, ContourLevel, MAX_LEVELS, Segment2, Segment3, contour_levels,

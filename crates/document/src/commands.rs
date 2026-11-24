@@ -63,6 +63,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
   polygamma(n, x)          n-th derivative of digamma (polygamma(1, x) is trigamma)
   tangent(f, a[, b])       f's tangent line at x = a, or plane at (a, b), as an expression
   hessdet(f, x, y)         f_xx*f_yy - f_xy^2 in x and y, as an expression
+  expand(f)                f multiplied out: expand((x + 1)^2) is x^2 + 2*x + 1
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
   integrate(f, t, a, b)    ∫ from a to b of f dt  (b can be x: an antiderivative)";
 

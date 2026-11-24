@@ -87,7 +87,6 @@ fn order_does_not_matter() {
     same("a*b*c", "c*(b*a)");
     same("x - y", "-(y - x)");
     same("x/y", "x*y^-1");
-    same("2*x + 2", "2*(x + 1)");
     same("(x + 1)*y", "y*(1 + x)");
     same("y*(2*x + 2)", "2*y*(x + 1)");
     same("(1 - x)^2", "(x - 1)^2");
@@ -96,14 +95,60 @@ fn order_does_not_matter() {
 
 #[test]
 fn nothing_is_expanded() {
-    // multiplying out is C2's job (polynomials): x(x + 1) stays a product
+    // multiplying out is `expand`'s job (C2a): x(x + 1) stays a product
     assert_eq!(canonical("x*(x + 1)"), "x*(x + 1)");
     assert_eq!(canonical("(x + 1)*(x + 1)"), "(x + 1)^2");
     assert_eq!(canonical("x*(x + 1) - (x + 1)*x"), "0");
     different("(x + 1)^2", "x^2 + 2*x + 1");
-    // but a number times a sum is distributed, so x + 1 - (x + 1) cancels
-    assert_eq!(canonical("2*(x + 1)"), "2*x + 2");
+}
+
+#[test]
+fn a_number_times_one_sum_stays_a_product() {
+    // as the whole expression (C2 decision 5), so `factor` can show a common number
+    assert_eq!(canonical("2*(x + 1)"), "2*(x + 1)");
+    assert_eq!(canonical("(4*x + 4)/2"), "2*(x + 1)");
+    assert_eq!(canonical("-3*(x - y)"), "-3*(x - y)");
+    different("2*x + 2", "2*(x + 1)");
+    // a sum written out stays a sum, and so does one with nothing to take out
+    assert_eq!(canonical("2*x + 2"), "2*x + 2");
+    assert_eq!(canonical("(2*x + 1)*1"), "2*x + 1");
+    assert_eq!(canonical("(2*x + 2)/2"), "x + 1");
+    // a sum to the power 1, or times 1, is the sum, even with fractions in common
+    same("(x + 1/2)^1", "x + 1/2");
+    same("(x - 1/3)*1", "x - 1/3");
+    same("-(x - 1/3)*1", "1/3 - x");
+    // a sign alone is no number to take out
+    assert_eq!(canonical("-1*(x + 1)"), "-x - 1");
+    assert_eq!(canonical("-(x + 1)"), "-x - 1");
+    // inside a bigger sum it's multiplied out, so things still cancel
     assert_eq!(canonical("x + 1 - (x + 1)"), "0");
+    assert_eq!(canonical("2*(x + 1) - 2*x"), "2");
+    assert_eq!(canonical("2*(x + 1) + 1"), "2*x + 3");
+    assert_eq!(canonical("2*(x + 1) + 3*(x + 1)"), "5*(x + 1)");
+    assert_eq!(canonical("3*(x + 1) - 2*(x + 1)"), "x + 1");
+    // still the same as the same product written another way
+    same("2*(x + 1)", "(x + 1)*2");
+    same("2*(x + 1)", "(2*x + 2)*1");
+    same("y*(2*x + 2)", "2*y*(x + 1)");
+}
+
+#[test]
+fn groups_print_with_whole_coefficients() {
+    // canonically 6·(x − 1/2)·(x + 1/3): the 6 is shared out among the groups
+    assert_eq!(canonical("(2*x - 1)*(3*x + 1)"), "(2*x - 1)*(3*x + 1)");
+    assert_eq!(canonical("(2*x - 1)^2"), "(2*x - 1)^2");
+    assert_eq!(canonical("3*(2*x + 1)^2"), "3*(2*x + 1)^2");
+    assert_eq!(canonical("y*(2*x - 1)*(3*x + 1)"), "y*(2*x - 1)*(3*x + 1)");
+    // what's left of the number stays in front
+    assert_eq!(canonical("(x + 1/2)/2"), "(2*x + 1)/4");
+    // (groups in canonical order: x + 1/3 before x + 1/2)
+    assert_eq!(canonical("(x + 1/2)*(x + 1/3)"), "(3*x + 1)*(2*x + 1)/6");
+    // and in denominators
+    assert_eq!(canonical("1/(2*x + 1)"), "1/(2*x + 1)");
+    assert_eq!(canonical("(3*x + 1)/(2*x + 1)^2"), "(3*x + 1)/(2*x + 1)^2");
+    assert_eq!(canonical("x/(x/2 + 1/3)"), "6*x/(3*x + 2)");
+    // approximate groups are printed as they are
+    assert_eq!(canonical("y*(x + approx(0.5))"), "y*(x + approx(0.5))");
 }
 
 #[test]
@@ -179,6 +224,12 @@ fn canonical_forms_read_back_as_themselves() {
         "1/0 + 2^1000",
         "(x^(1/2))^3",
         "-(x + 1)^2",
+        "2*(x + 1)",
+        "-2*(x - 1/3)",
+        "(2*x + 1)/4",
+        "(2*x - 1)*(3*x + 1)/(2*y + 1)",
+        "3*(2*x + 1)^2/(5*y - 2)^3",
+        "100000000000000000000*(x + 1/3)",
     ] {
         let printed = canonical(text);
         assert_eq!(canonical(&printed), printed, "{text}");

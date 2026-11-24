@@ -628,7 +628,23 @@ proptest! {
         for op in [BinOp::Add, BinOp::Mul] {
             let left = Expr::bin(op, Expr::bin(op, a.clone(), b.clone()), c.clone());
             let right = Expr::bin(op, a.clone(), Expr::bin(op, b.clone(), c.clone()));
-            prop_assert_eq!(canonical(&left), canonical(&right), "{} vs {}", left, right);
+            let (l, r) = (canonical(&left), canonical(&right));
+            if l == r {
+                continue;
+            }
+            // the one exception (C2a, accepted): a sum that cancels back down to a number
+            // times one sum, 2(x + 1) + y − y, is 2x + 2 grouped one way and 2·(x + 1) the
+            // other. Then the two must be equal expanded, and differ by no more than that.
+            let expanded = |c: &Option<Canon>| c.as_ref().and_then(|c| mathcore::expand(&c.to_expr()?).ok());
+            if let (Some(el), Some(er)) = (expanded(&l), expanded(&r)) {
+                prop_assert_eq!(Canon::of(&el), Canon::of(&er), "{} vs {}", left, right);
+                let lone = |c: &Option<Canon>| c.as_ref().and_then(Canon::to_expr).is_some_and(|e| {
+                    matches!(e, Expr::Bin(BinOp::Mul | BinOp::Div, ..) | Expr::Neg(_))
+                });
+                prop_assert!(lone(&l) || lone(&r), "{} vs {}: {:?} vs {:?}", left, right, l, r);
+            } else {
+                prop_assert_eq!(l, r, "{} vs {}", left, right);
+            }
         }
     }
 
@@ -637,6 +653,127 @@ proptest! {
     fn canon_cancels_exactly(a in algebraic_expr(false)) {
         let zero = canonical(&Expr::bin(BinOp::Sub, a.clone(), a.clone())).map(|c| c.to_expr());
         prop_assert_eq!(zero, Some(Some(Expr::int(0))), "{} - {}", a, a);
+    }
+}
+
+// ---- expanding (Track C, C2a) ----
+
+/// Polynomials in x and y with small exact coefficients, made with + − × and small whole
+/// powers, nested: no denominators, which `expand` leaves as written.
+fn poly_expr() -> impl Strategy<Value = Expr> {
+    let leaf = prop_oneof![
+        small_exact().prop_map(Expr::Num),
+        prop::sample::select(vec!["x", "y"]).prop_map(Expr::var),
+    ];
+    leaf.prop_recursive(4, 16, 2, |inner| {
+        prop_oneof![
+            (prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul]), inner.clone(), inner.clone())
+                .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
+            (inner, 0i64..4).prop_map(|(a, n)| Expr::bin(BinOp::Pow, a, Expr::int(n))),
+        ]
+    })
+}
+
+/// The canonical form of `expand(e)`, or `None` when it's too big to expand.
+/// `None` too when a number in it is past i128 (approximate, or a power kept as written):
+/// there the canonical form itself isn't consistent yet, as a·a turns approximate while a^2
+/// stays a power (ROADMAP "C2a" notes it).
+fn expanded(e: &Expr) -> Option<Canon> {
+    let x = mathcore::expand(e).ok()?;
+    if has_huge_number(&x) {
+        return None;
+    }
+    Some(Canon::of(&x).expect("an expansion has a canonical form"))
+}
+
+fn has_huge_number(e: &Expr) -> bool {
+    match e {
+        Expr::Num(n) => !n.is_exact(),
+        Expr::Bin(BinOp::Pow, a, _) if matches!(**a, Expr::Num(_)) => true,
+        Expr::Const(_) | Expr::Var(_) => false,
+        Expr::Neg(a) | Expr::Call(_, a) | Expr::Diff(a, _) => has_huge_number(a),
+        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => has_huge_number(a) || has_huge_number(b),
+        Expr::Integrate { f, lo, hi, .. } => has_huge_number(f) || has_huge_number(lo) || has_huge_number(hi),
+    }
+}
+
+proptest! {
+    /// The oracle: expanding keeps the value, wherever the input is defined.
+    #[test]
+    fn expand_keeps_the_value(e in algebraic_expr(true), x in -2.0f64..2.0, y in -2.0f64..2.0) {
+        let Ok(after) = mathcore::expand(&e) else { return Ok(()) };
+        let before = compile(&e, &["x", "y"]).unwrap().eval(&[x, y]);
+        let value = compile(&after, &["x", "y"]).unwrap().eval(&[x, y]);
+        if !(defined_at(&e, x, y) && no_part_is_huge(&e, x, y)) {
+            return Ok(());
+        }
+        // multiplying out loses digits when big terms cancel: compare to the terms' size
+        prop_assert!((before - value).abs() <= 1e-9 * (1.0 + before.abs()) + 1e-12 * magnitude(&after, x, y),
+            "{} → {}: {} vs {}", e, after, before, value);
+    }
+
+    /// Expanding twice is expanding once, and what's printed reads back as itself.
+    #[test]
+    fn expand_is_idempotent(e in algebraic_expr(true)) {
+        let Ok(once) = mathcore::expand(&e) else { return Ok(()) };
+        let twice = mathcore::expand(&once).expect("an expansion expands again");
+        prop_assert_eq!(&twice, &once, "{}", e);
+        let again = parse(&once.to_string()).unwrap();
+        prop_assert_eq!(Canon::of(&again), Canon::of(&once), "{} printed as {}", e, once);
+    }
+
+    /// Stronger than the oracle, for polynomials: expanding decides equality exactly, so
+    /// algebra's identities hold as equal canonical forms, not just at sample points.
+    #[test]
+    fn expand_follows_the_algebra(a in poly_expr(), b in poly_expr(), c in poly_expr()) {
+        let ex = |text: String| expanded(&parse(&text).unwrap());
+        // distributing
+        let (left, right) = (ex(format!("({a})*(({b}) + ({c}))")), ex(format!("({a})*({b}) + ({a})*({c})")));
+        if let (Some(l), Some(r)) = (left, right) {
+            prop_assert_eq!(l, r, "a = {}, b = {}, c = {}", a, b, c);
+        }
+        // the square of a sum
+        let (left, right) = (ex(format!("(({a}) + ({b}))^2")), ex(format!("({a})^2 + 2*({a})*({b}) + ({b})^2")));
+        if let (Some(l), Some(r)) = (left, right) {
+            prop_assert_eq!(l, r, "a = {}, b = {}", a, b);
+        }
+        // a difference of squares
+        let (left, right) = (ex(format!("(({a}) - ({b}))*(({a}) + ({b}))")), ex(format!("({a})^2 - ({b})^2")));
+        if let (Some(l), Some(r)) = (left, right) {
+            prop_assert_eq!(l, r, "a = {}, b = {}", a, b);
+        }
+    }
+
+    /// An expanded polynomial has no sum left inside a product.
+    #[test]
+    fn an_expanded_polynomial_is_a_plain_sum(e in poly_expr()) {
+        let Ok(x) = mathcore::expand(&e) else { return Ok(()) };
+        prop_assert!(!has_product_of_sum(&x), "{} → {}", e, x);
+    }
+}
+
+/// The biggest size of a term of the sum `e` at (x, y): how big the parts that cancelled
+/// were.
+fn magnitude(e: &Expr, x: f64, y: f64) -> f64 {
+    match e {
+        Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => magnitude(a, x, y).max(magnitude(b, x, y)),
+        _ => compile(e, &["x", "y"]).unwrap().eval(&[x, y]).abs(),
+    }
+}
+
+/// Whether a sum appears as a factor or a power's base somewhere in `e`.
+fn has_product_of_sum(e: &Expr) -> bool {
+    let sum = |e: &Expr| matches!(e, Expr::Bin(BinOp::Add | BinOp::Sub, ..));
+    match e {
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => false,
+        Expr::Bin(BinOp::Mul | BinOp::Div | BinOp::Pow, a, b) => {
+            sum(a) || sum(b) || has_product_of_sum(a) || has_product_of_sum(b)
+        }
+        Expr::Neg(a) | Expr::Call(_, a) | Expr::Diff(a, _) => sum(a) || has_product_of_sum(a),
+        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => has_product_of_sum(a) || has_product_of_sum(b),
+        Expr::Integrate { f, lo, hi, .. } => {
+            has_product_of_sum(f) || has_product_of_sum(lo) || has_product_of_sum(hi)
+        }
     }
 }
 

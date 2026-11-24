@@ -55,7 +55,8 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
                       (Number: exact Rational or approximate f64;
                       pi and e are Expr::Const symbols; Track C),
                       canonical forms (Canon: like terms collected,
-                      kept in print order), simplify (into Canon and
+                      kept in print order; expand multiplies out,
+                      bounded by terms and work), simplify (into Canon and
                       back; what cancelled becomes guards, x ≠ 0;
                       diff keeps holes by giving the unsimplified
                       tree when guards exist).

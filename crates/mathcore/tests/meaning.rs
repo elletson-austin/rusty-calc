@@ -38,6 +38,11 @@ fn the_same_canonical_form_is_the_same_plot() {
         ("y = 1/2 x", "y = 0.5x"),
         ("x*y - y*x + x", "z = x"), // the output is inferred from the text as written
         ("y = x/x", "y = x^2/x^2"), // both 1 {x ≠ 0}: the same, holes and all
+        // compared expanded (C2 decision 3)
+        ("y = (x + 1)^2", "y = x^2 + 2x + 1"),
+        ("y = sin(2(x + 1))", "y = sin(2x + 2)"),
+        ("z = (x - y)*(x + y)", "z = x^2 - y^2"),
+        ("y = (x + 1)^2/x", "y = x + 2 + 1/x"),
     ] {
         assert!(same(a, b), "{a} and {b} should be the same plot");
     }
@@ -57,10 +62,11 @@ fn what_cancelled_keeps_plots_apart() {
 #[test]
 fn different_expressions_are_different_plots() {
     for (a, b) in [
-        ("y = a*x", "y = 2x"),                 // the same only while a = 2
-        ("y = 0.1x", "y = approx(0.1)*x"),     // exact and approximate numbers differ
-        ("y = (x + 1)^2", "y = x^2 + 2x + 1"), // equal, but the canonical form doesn't expand (C2)
-        ("y = x^2", "x = x^2"),                // a different output... (and an invalid one)
+        ("y = a*x", "y = 2x"),                       // the same only while a = 2
+        ("y = 0.1x", "y = approx(0.1)*x"),           // exact and approximate numbers differ
+        ("y = 1/(x + 1)^2", "y = 1/(x^2 + 2x + 1)"), // denominators aren't expanded
+        ("y = (x + 1)^2/(x + 1)", "y = x + 1"),      // ...and holes still count
+        ("y = x^2", "x = x^2"),                      // a different output... (and an invalid one)
         ("y = x^2", "z = x^2"),
         ("x^2", "y^2"),
         ("y = x", "y = x^2"),
