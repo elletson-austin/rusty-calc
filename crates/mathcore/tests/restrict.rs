@@ -62,9 +62,18 @@ fn constants_and_the_output_can_be_used() {
 #[test]
 fn bad_restrictions_say_how_to_write_one() {
     let err = |text: &str| parse_restrictions(text, &none()).unwrap_err().to_string();
-    assert_eq!(err("{x = 1}"), "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}");
-    assert_eq!(err("{x}"), "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}");
-    assert_eq!(err("{}"), "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}");
+    assert_eq!(
+        err("{x = 1}"),
+        "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}, or rules out points: {x ≠ 0}"
+    );
+    assert_eq!(
+        err("{x}"),
+        "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}, or rules out points: {x ≠ 0}"
+    );
+    assert_eq!(
+        err("{}"),
+        "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}, or rules out points: {x ≠ 0}"
+    );
     assert_eq!(err("{x > 0"), "a restriction is written in braces: {x > 0}");
     assert_eq!(err("{x > 0} y {y > 0}"), "a restriction is written in braces: {x > 0}");
     assert!(parse_restrictions("{x > }", &none()).is_err(), "a bad side is the parser's error");
@@ -110,4 +119,40 @@ fn a_chain_has_at_most_32_comparisons() {
     assert_eq!(parse_restrictions(&long, &none()).unwrap_err().to_string(), "at most 32 comparisons");
     let ok = format!("{{{}1}}", "x < ".repeat(32));
     assert_eq!(parse_restrictions(&ok, &none()).unwrap().conditions().len(), 32);
+}
+
+// ---- one language with a formula's conditions (C2c′) ----
+
+#[test]
+fn only_trailing_braces_outside_parentheses_are_split_off() {
+    assert_eq!(split_restrictions("y = sin(x {x ≠ 0})"), ("y = sin(x {x ≠ 0})", None));
+    assert_eq!(split_restrictions("y = sin(x {x ≠ 0}) {x > 0}"), ("y = sin(x {x ≠ 0})", Some("{x > 0}")));
+    assert_eq!(split_restrictions("y = x {x ≠ 0}"), ("y = x", Some("{x ≠ 0}")));
+    // groups with something after them weren't at the end
+    assert_eq!(split_restrictions("{x > 0} y"), ("{x > 0} y", None));
+    // an unclosed one is still split off, to be told how to write it
+    assert_eq!(split_restrictions("y = x {x > 0"), ("y = x", Some("{x > 0")));
+}
+
+#[test]
+fn holes_rule_out_points_but_make_no_region() {
+    let r = parse_restrictions("{x ≠ 0}", &none()).unwrap();
+    assert!(!r.is_empty() && !r.has_region());
+    assert_eq!(r.holes().len(), 1);
+    let c = r.compile(&["x"]).unwrap();
+    assert!(c.contains(&[1.0]) && !c.contains(&[0.0]));
+    // with a region: inside it and not ruled out
+    let r = parse_restrictions("{-1 ≤ x ≤ 1}{x != 0}{ln(x + 2) defined}", &none()).unwrap();
+    assert!(r.has_region());
+    assert_eq!(r.holes().len(), 2);
+    let c = r.compile(&["x"]).unwrap();
+    assert!(c.contains(&[0.5]) && !c.contains(&[0.0]) && !c.contains(&[2.0]));
+    assert_eq!(r.uses(), ["x"]);
+}
+
+#[test]
+fn unicode_comparisons_read_like_ascii_ones() {
+    let a = parse_restrictions("{0 ≤ x ≤ 1}", &none()).unwrap();
+    let b = parse_restrictions("{0 <= x <= 1}", &none()).unwrap();
+    assert_eq!(a.conditions(), b.conditions());
 }

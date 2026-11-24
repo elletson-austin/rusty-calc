@@ -78,18 +78,20 @@ fn only_drawings_of_functions_can_be_restricted() {
         "    plot {q > 0}",
         "    plot {x = 1}",
     ]);
-    assert_eq!(
-        error_of(&d, ids[0]),
-        "a restriction goes on the line that draws: plot z = x*y {x > 0}, or under it: plot {x > 0}"
-    );
-    assert_eq!(error_of(&d, ids[1]), "a restriction goes at the end of a drawing line: plot {x > 0}");
+    // on a formula or a definition, braces are the formula's own conditions (C2c′): a
+    // function with a domain, and a constant that uses x
+    assert!(matches!(&d.reading_of(ids[0]).unwrap().item, Item::Function(f) if f == "z = x*y {x > 0}"));
+    assert_eq!(error_of(&d, ids[1]), "a constant can't use variables (x); a function can: a(x) = ...");
     assert_eq!(error_of(&d, ids[3]), "a tangent has its point; it can't be restricted");
     assert_eq!(
         error_of(&d, ids[5]),
         "a parametric curve has its t range (for t from a to b); it can't be restricted"
     );
     assert_eq!(error_of(&d, ids[7]), "the restriction uses q, which this plot doesn't have");
-    assert_eq!(error_of(&d, ids[8]), "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}");
+    assert_eq!(
+        error_of(&d, ids[8]),
+        "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}, or rules out points: {x ≠ 0}"
+    );
 }
 
 #[test]
@@ -128,4 +130,18 @@ fn the_command_bar_takes_a_restriction_too() {
         assert_eq!(out.messages[0].level, Level::Error, "{bad}");
         assert!(out.doc.entries().is_empty(), "{bad}");
     }
+}
+
+/// One language for braces (C2c′): on a drawing line `≠` rules out points without making
+/// a region; on a definition the braces are its domain.
+#[test]
+fn holes_on_drawing_lines_and_domains_on_definitions() {
+    let (d, ids) = doc(&["plot y = x {x ≠ 0}", "f(x) = x^2/x {x > 1}", "plot y = f(x)"]);
+    let plot = d.plot(ids[0]).unwrap_or_else(|| panic!("{:?}", d.reading_of(ids[0])));
+    assert!(!plot.restriction().is_empty() && !plot.restriction().has_region());
+    assert!(inside(&d, ids[0], &[1.0, 1.0]) && !inside(&d, ids[0], &[0.0, 0.0]));
+    // f carries its domain into the plot that uses it
+    let f = d.plot(ids[2]).unwrap_or_else(|| panic!("{:?}", d.reading_of(ids[2])));
+    let eq = f.equation().unwrap();
+    assert!(eq.eval(&[0.5]).is_nan() && eq.eval(&[2.0]) == 2.0, "{}", eq.expr);
 }

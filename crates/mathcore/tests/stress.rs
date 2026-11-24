@@ -657,3 +657,28 @@ fn factoring_the_deepest_fractions() {
         let _ = mathcore::factor(&parse(&text).unwrap());
     });
 }
+
+// ---- cancelling common factors (Track C, C2d) ----
+
+/// Cancelling at the degree limit, and where Euclid's coefficients pass i128: an answer
+/// (cancelled or as it was), quickly, on the small stack.
+#[test]
+fn cancelling_is_bounded() {
+    on_small_stack(30, || {
+        let s = |text: &str| simplify(&parse(text).unwrap()).to_string();
+        // x^100 − 1 over x^50 − 1: the gcd is x^50 − 1, the quotient x^50 + 1
+        assert!(s("(x^100 - 1)/(x^50 - 1)").starts_with("x^50 + 1 {"));
+        // at the degree limit it cancels too, but x^500 − 1's guard has a 250-term factor,
+        // too long to print: then the input stays as it is, rather than lose its hole
+        assert_eq!(s("(x^1000 - 1)/(x^500 - 1)"), "(x^1000 - 1)/(x^500 - 1)");
+        // dense, with growing coefficients: whatever comes out, it comes out
+        let dense = (0..=40).map(|k| format!("{}*x^{k}", k % 7 + 1)).collect::<Vec<_>>().join(" + ");
+        let _ = s(&format!("({dense})/({dense} + 1)"));
+        let _ = s(&format!("({dense})^2/(({dense})*(x + 1))"));
+        // a hundred terms, each a fraction to cancel
+        let many = (1..=100).map(|k| format!("(x^2 - {k}^2)/(x - {k})")).collect::<Vec<_>>().join(" + ");
+        if let Ok(e) = parse(&many) {
+            let _ = simplify(&e);
+        }
+    });
+}

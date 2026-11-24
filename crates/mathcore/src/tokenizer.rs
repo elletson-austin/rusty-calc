@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::error::{MathError, Result};
-use crate::expr::{Constant, Func, Func2};
+use crate::expr::{Constant, Func, Func2, Rel};
 use crate::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
@@ -38,6 +38,15 @@ pub enum Tok {
     Pipe,
     /// `!`, the factorial: `5!`
     Bang,
+    /// `{` and `}`, around a condition: `x {x ≠ 0}` (C2c′).
+    LBrace,
+    RBrace,
+    /// A comparison in a condition: `<`, `<=` or `≤`, `>`, `>=` or `≥`.
+    Rel(Rel),
+    /// `!=` or `≠`.
+    NotEq,
+    /// The word `defined`, in a condition: `{tan(x) defined}`.
+    Defined,
     Eof,
 }
 
@@ -59,6 +68,11 @@ impl fmt::Display for Tok {
             Tok::Comma => f.write_str(","),
             Tok::Pipe => f.write_str("|"),
             Tok::Bang => f.write_str("!"),
+            Tok::LBrace => f.write_str("{"),
+            Tok::RBrace => f.write_str("}"),
+            Tok::Rel(rel) => f.write_str(rel.symbol()),
+            Tok::NotEq => f.write_str("≠"),
+            Tok::Defined => f.write_str("defined"),
             Tok::Eof => f.write_str("end of input"),
         }
     }
@@ -83,6 +97,23 @@ fn single_char(ch: char) -> Option<Tok> {
         ',' => Tok::Comma,
         '|' => Tok::Pipe,
         '!' => Tok::Bang,
+        '{' => Tok::LBrace,
+        '}' => Tok::RBrace,
+        '<' => Tok::Rel(Rel::Less),
+        '>' => Tok::Rel(Rel::Greater),
+        '≤' => Tok::Rel(Rel::LessEq),
+        '≥' => Tok::Rel(Rel::GreaterEq),
+        '≠' => Tok::NotEq,
+        _ => return None,
+    })
+}
+
+/// The comparisons written with two characters: `<=`, `>=`, `!=`.
+fn two_chars(ch: char, next: Option<char>) -> Option<Tok> {
+    Some(match (ch, next?) {
+        ('<', '=') => Tok::Rel(Rel::LessEq),
+        ('>', '=') => Tok::Rel(Rel::GreaterEq),
+        ('!', '=') => Tok::NotEq,
         _ => return None,
     })
 }
@@ -116,6 +147,9 @@ pub fn tokenize_with(
             i = read_word(&chars, i, (variables, functions), &mut tokens);
         } else if ch == '*' && next == Some('*') {
             tokens.push(Token { tok: Tok::Caret, pos: i });
+            i += 2;
+        } else if let Some(tok) = two_chars(ch, next) {
+            tokens.push(Token { tok, pos: i });
             i += 2;
         } else if let Some(tok) = single_char(ch) {
             tokens.push(Token { tok, pos: i });
@@ -204,8 +238,14 @@ fn longest_known_name(word: &[char], (variables, functions): NameSets) -> Option
     let defined = variables.iter().filter_map(|name| Some((starts(name)?, Tok::Variable(name.clone()))));
     let user_functions =
         functions.iter().filter_map(|name| Some((starts(name)?, Tok::UserFunction(name.clone()))));
+    let keyword = starts("defined").map(|length| (length, Tok::Defined));
     // Defined names never equal a built-in one, so the longest is unique.
-    builtins.chain(builtin_constants).chain(defined).chain(user_functions).max_by_key(|(length, _)| *length)
+    builtins
+        .chain(builtin_constants)
+        .chain(defined)
+        .chain(user_functions)
+        .chain(keyword)
+        .max_by_key(|(length, _)| *length)
 }
 
 /// Insert `*` wherever one expression ends and the next begins: `2x`, `x(…)`, `)(`, `|x||y|`.

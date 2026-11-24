@@ -58,8 +58,14 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
                       kept in print order; expand multiplies out,
                       bounded by terms and work), simplify (into Canon and
                       back; what cancelled becomes guards, x ≠ 0;
-                      diff keeps holes by giving the unsimplified
-                      tree when guards exist), polynomials (Poly:
+                      common polynomial factors cancel by gcd; the
+                      expanded form when strictly smaller),
+                      the domain in the tree (Expr::Guarded: a value
+                      and its Conditions, `x {x ≠ 0}`, lifted to the
+                      top when parsed; compiles to NaN where one
+                      fails; expand, factor and diff return what
+                      cancelled as conditions; the same braces as a
+                      drawing line's restriction), polynomials (Poly:
                       one atom, exact coefficients, dense; div_rem,
                       gcd, square-free; None on overflow), factor
                       (over the rationals: common factor, rational

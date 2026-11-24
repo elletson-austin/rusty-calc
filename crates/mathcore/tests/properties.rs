@@ -3,8 +3,9 @@
 mod common;
 
 use mathcore::{
-    BinOp, Canon, Constant, Definition, Definitions, Expr, Func, Func2, Guard, Number, Poly, PolyFactors,
-    Problem, Rational, compile, diff, free_vars, graph_of, parse, parse_definition, parse_with, simplify,
+    BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Number, Poly, PolyFactors,
+    Problem, Rational, Rel, compile, diff, free_vars, graph_of, parse, parse_definition, parse_with,
+    simplify, simplify_keeping_form,
 };
 use proptest::prelude::*;
 
@@ -31,8 +32,36 @@ fn is_integer_fraction(op: BinOp, a: &Expr, b: &Expr) -> bool {
     op == BinOp::Div && integer(a) && integer(b) && !matches!(b, Expr::Num(n) if n.is_int(0))
 }
 
-/// Random expression trees: every kind of node, nested a few levels deep.
+/// Random expression trees: every kind of node, nested a few levels deep; some with
+/// conditions, at the top, where they always are once read (C2c′).
 fn expr() -> impl Strategy<Value = Expr> {
+    let conditions = prop::collection::vec(condition(unguarded_expr()), 1..3);
+    prop_oneof![
+        4 => unguarded_expr(),
+        1 => (unguarded_expr(), conditions).prop_map(|(e, cs)| Expr::guarded(e, cs)),
+    ]
+}
+
+/// A condition on expressions from `side`, of any kind.
+fn condition(side: impl Strategy<Value = Expr> + Clone) -> impl Strategy<Value = Condition> {
+    let rel = prop::sample::select(vec![Rel::Less, Rel::LessEq, Rel::Greater, Rel::GreaterEq]);
+    prop_oneof![
+        side.clone().prop_map(Condition::NonZero),
+        side.clone().prop_map(Condition::Defined),
+        (side.clone(), prop::collection::vec((rel, side), 1..3)).prop_map(|(first, rest)| {
+            let mut sides = vec![first];
+            let mut ops = Vec::new();
+            for (op, s) in rest {
+                ops.push(op);
+                sides.push(s);
+            }
+            Condition::Compare { sides, ops }
+        }),
+    ]
+}
+
+/// Random expression trees with no conditions: every other kind of node.
+fn unguarded_expr() -> impl Strategy<Value = Expr> + Clone {
     let leaf = prop_oneof![
         number().prop_map(Expr::Num),
         prop::sample::select(Constant::ALL.to_vec()).prop_map(Expr::Const),
@@ -422,6 +451,7 @@ fn all_approximate(e: &Expr) -> bool {
         Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => all_approximate(f),
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => all_approximate(a) && all_approximate(b),
         Expr::Integrate { f, lo, hi, .. } => all_approximate(f) && all_approximate(lo) && all_approximate(hi),
+        Expr::Guarded(v, _) => all_approximate(v),
     }
 }
 
@@ -498,7 +528,7 @@ fn no_part_is_huge(e: &Expr, x: f64, y: f64) -> bool {
             Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => true,
             Expr::Neg(a) | Expr::Call(_, a) => no_part_is_huge(a, x, y),
             Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => no_part_is_huge(a, x, y) && no_part_is_huge(b, x, y),
-            Expr::Diff(..) | Expr::Integrate { .. } => true, // not generated here
+            Expr::Diff(..) | Expr::Integrate { .. } | Expr::Guarded(..) => true, // not generated here
         }
 }
 
@@ -509,6 +539,7 @@ fn has_approximate(e: &Expr) -> bool {
         Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => has_approximate(f),
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => has_approximate(a) || has_approximate(b),
         Expr::Integrate { f, lo, hi, .. } => has_approximate(f) || has_approximate(lo) || has_approximate(hi),
+        Expr::Guarded(v, _) => has_approximate(v),
     }
 }
 
@@ -585,7 +616,7 @@ fn defined_at(e: &Expr, x: f64, y: f64) -> bool {
             Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => true,
             Expr::Neg(a) | Expr::Call(_, a) => defined_at(a, x, y),
             Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => defined_at(a, x, y) && defined_at(b, x, y),
-            Expr::Diff(..) | Expr::Integrate { .. } => true, // not generated here
+            Expr::Diff(..) | Expr::Integrate { .. } | Expr::Guarded(..) => true, // not generated here
         }
 }
 
@@ -694,6 +725,7 @@ fn has_huge_number(e: &Expr) -> bool {
         Expr::Neg(a) | Expr::Call(_, a) | Expr::Diff(a, _) => has_huge_number(a),
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => has_huge_number(a) || has_huge_number(b),
         Expr::Integrate { f, lo, hi, .. } => has_huge_number(f) || has_huge_number(lo) || has_huge_number(hi),
+        Expr::Guarded(v, _) => has_huge_number(v),
     }
 }
 
@@ -762,6 +794,13 @@ fn magnitude(e: &Expr, x: f64, y: f64) -> f64 {
         // error δ in exp's argument makes the value off by a factor 1 + δ
         Expr::Call(Func::Atan, a) => value().max(magnitude(a, x, y)),
         Expr::Call(Func::Exp, a) => value() * magnitude(a, x, y).max(1.0),
+        // through a power a^p: an error δ in a moves a^p by about |p|·|a|^(p−1)·δ, which
+        // a fractional power of a base near 0 makes large
+        Expr::Bin(BinOp::Pow, a, p) if matches!(**p, Expr::Num(_)) => {
+            let (base, p) = (value_at(a, x, y).abs(), value_at(p, x, y));
+            let spread = p.abs() * base.powf(p - 1.0) * magnitude(a, x, y);
+            if spread.is_finite() { value().max(spread) } else { value() }
+        }
         _ => value(),
     }
 }
@@ -779,6 +818,7 @@ fn has_product_of_sum(e: &Expr) -> bool {
         Expr::Integrate { f, lo, hi, .. } => {
             has_product_of_sum(f) || has_product_of_sum(lo) || has_product_of_sum(hi)
         }
+        Expr::Guarded(v, _) => has_product_of_sum(v),
     }
 }
 
@@ -790,14 +830,23 @@ fn hole_point() -> impl Strategy<Value = f64> {
     prop::sample::select(vec![0.0, 1.0, -1.0, 2.0, -2.0, 0.5, 3.0])
 }
 
-fn guard_holds(guard: &Guard, x: f64, y: f64) -> bool {
+fn guard_holds(guard: &Condition, x: f64, y: f64) -> bool {
     let value = |e: &Expr| compile(e, &["x", "y"]).unwrap().eval(&[x, y]);
     match guard {
-        Guard::NonZero(e) => {
+        Condition::NonZero(e) => {
             let v = value(e);
             v.is_finite() && v != 0.0
         }
-        Guard::Defined(e) => value(e).is_finite(),
+        Condition::Defined(e) => value(e).is_finite(),
+        Condition::Compare { sides, ops } => sides.windows(2).zip(ops).all(|(pair, op)| {
+            let (a, b) = (value(&pair[0]), value(&pair[1]));
+            match op {
+                Rel::Less => a < b,
+                Rel::LessEq => a <= b,
+                Rel::Greater => a > b,
+                Rel::GreaterEq => a >= b,
+            }
+        }),
     }
 }
 
@@ -816,7 +865,7 @@ fn overflows(e: &Expr, x: f64, y: f64) -> bool {
         Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => false,
         Expr::Neg(a) | Expr::Call(_, a) => overflows(a, x, y),
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => overflows(a, x, y) || overflows(b, x, y),
-        Expr::Diff(..) | Expr::Integrate { .. } => false, // not generated here
+        Expr::Diff(..) | Expr::Integrate { .. } | Expr::Guarded(..) => false, // not generated here
     }
 }
 
@@ -1183,5 +1232,136 @@ proptest! {
         let f = mathcore::factor(&e).unwrap();
         prop_assert!(sums_are_linear(&f, false), "{} → {}", e, f);
         prop_assert_eq!(expanded(&f), expanded(&e), "{} → {}", e, f);
+    }
+}
+
+// ---- the domain in the tree (Track C, C2c′) ----
+
+/// Like `partial_expr`, with conditions anywhere inside (as parsing never leaves them,
+/// before lifting).
+fn nested_guarded() -> impl Strategy<Value = Expr> {
+    let side = || partial_expr(false).boxed();
+    side().prop_recursive(2, 24, 2, move |inner| {
+        prop_oneof![
+            (inner.clone(), condition(side())).prop_map(|(e, c)| Expr::Guarded(Box::new(e), vec![c])),
+            (prop::sample::select(vec![BinOp::Add, BinOp::Mul, BinOp::Div]), inner.clone(), inner)
+                .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
+        ]
+    })
+}
+
+fn value_at(e: &Expr, x: f64, y: f64) -> f64 {
+    compile(e, &["x", "y"]).unwrap().eval(&[x, y])
+}
+
+proptest! {
+    /// Moving conditions to the top never fills a hole, and where the result has a value
+    /// it's the same value: the domain of a whole is where every part is defined. (Lifting
+    /// can make a hole where there was none: NaN^0 is 1 in floats, but x^0 {x ≠ 0} has no
+    /// value at 0.)
+    #[test]
+    fn lifting_keeps_the_value(e in nested_guarded(), x in hole_point(), y in hole_point()) {
+        let lifted = mathcore::lift_guards(&e);
+        let (before, after) = (value_at(&e, x, y), value_at(&lifted, x, y));
+        if before.is_nan() {
+            prop_assert!(after.is_nan(), "{} → {}: {} vs {}", e, lifted, before, after);
+        }
+        if !after.is_nan() {
+            prop_assert!(same(before, after), "{} → {}: {} vs {}", e, lifted, before, after);
+        }
+    }
+
+    /// `expand` and `factor` keep the input's holes (C2 decision 11): where the input has
+    /// no value at a point, neither has the result.
+    #[test]
+    fn expand_and_factor_keep_holes(e in partial_expr(false), x in hole_point(), y in hole_point()) {
+        let before = value_at(&e, x, y);
+        if before.is_finite() || overflows(&e, x, y) {
+            return Ok(());
+        }
+        for (name, result) in [("expand", mathcore::expand(&e)), ("factor", mathcore::factor(&e))] {
+            let Ok(result) = result else { continue };
+            // judged by every part, as `simplify_keeps_holes` is: ln(0) is −∞ in floats, so
+            // −1/ln(x) at 0 comes out 0, but ln(0) has no value
+            prop_assert!(!defined_at(&result, x, y), "{}({}) = {} fills the hole at ({}, {})", name, e, result, x, y);
+        }
+    }
+}
+
+/// The same number: both NaN, equal (infinities included), or within rounding.
+fn same(a: f64, b: f64) -> bool {
+    (a.is_nan() && b.is_nan()) || a == b || (a - b).abs() <= 1e-12 * (1.0 + a.abs())
+}
+
+proptest! {
+    /// Factoring a fraction of polynomials adds no conditions of its own: its numerator and
+    /// denominator are kept apart, so the only ones are what Canon cancelled reading the
+    /// input, which `simplify` records too. (Another would mean a piece was compared as
+    /// written, not in lowest terms.)
+    #[test]
+    fn factoring_a_fraction_adds_no_conditions(a in poly_expr(), b in poly_expr()) {
+        let e = Expr::bin(BinOp::Div, a, b);
+        let Ok(f) = mathcore::factor(&e) else { return Ok(()) };
+        let Expr::Guarded(_, conditions) = &f else { return Ok(()) };
+        // what simplify records, or what expanding finds (factor expands; simplify doesn't yet)
+        let mut guards = simplify(&e).guards;
+        if let Ok(Expr::Guarded(_, more)) = mathcore::expand(&e) {
+            guards.extend(more);
+        }
+        prop_assert!(conditions.iter().all(|c| guards.contains(c)), "factor({}) = {}, simplified {:?}", e, f, guards);
+    }
+}
+
+// ---- cancelling and the smaller form (Track C, C2d) ----
+
+/// A polynomial in x as an expression (`None` for 0).
+fn poly_in_x(p: &Poly) -> Option<Expr> {
+    let x = Canon::of(&Expr::var("x")).unwrap();
+    (!p.is_zero()).then(|| p.to_canon(&x).unwrap().to_expr().unwrap())
+}
+
+proptest! {
+    /// A planted common factor cancels exactly: a·r/(b·r) simplifies to what a/b does (the
+    /// same canonical form, multiplied out), whatever r is.
+    #[test]
+    fn a_planted_common_factor_cancels(a in small_poly(), b in small_poly(), r in small_poly()) {
+        // r multiplied into both, so only the gcd can find it (as separate factors, Canon
+        // cancels equal ones by itself)
+        let (Some(ar_p), Some(br_p)) = (a.checked_mul(&r), b.checked_mul(&r)) else { return Ok(()) };
+        // past what the gcd can work out in i128 (Euclid's coefficients grow), nothing
+        // cancels, by design (C2b): nothing to check
+        if ar_p.gcd(&br_p).is_none() || a.gcd(&b).is_none() {
+            return Ok(());
+        }
+        let (Some(ar), Some(br)) = (poly_in_x(&ar_p), poly_in_x(&br_p)) else { return Ok(()) };
+        let (Some(a), Some(b)) = (poly_in_x(&a), poly_in_x(&b)) else { return Ok(()) };
+        let planted = Expr::bin(BinOp::Div, ar, br);
+        let plain = Expr::bin(BinOp::Div, a, b);
+        let (s1, s2) = (simplify(&planted).expr, simplify(&plain).expr);
+        prop_assert_eq!(expanded(&s1), expanded(&s2), "{} → {}, but {} → {}", planted, s1, plain, s2);
+    }
+
+    /// Simplifying never gives something bigger than the canonical form as it is.
+    #[test]
+    fn the_smaller_form_is_never_bigger(e in partial_expr(true)) {
+        let (small, kept) = (simplify(&e).expr, simplify_keeping_form(&e).expr);
+        prop_assert!(mathcore::size(&small) <= mathcore::size(&kept), "{}: {} vs {}", e, small, kept);
+    }
+}
+
+proptest! {
+    /// The oracle for `simplify` with division (cancelling can't change a value): where the
+    /// input is defined, the simplified result has the same value. Multiplying out loses
+    /// digits, so the allowance follows the terms' size.
+    #[test]
+    fn simplify_keeps_the_value_of_fractions(e in algebraic_expr(true), x in -2.0f64..2.0, y in -2.0f64..2.0) {
+        if !(defined_at(&e, x, y) && no_part_is_huge(&e, x, y)) {
+            return Ok(());
+        }
+        let after = simplify(&e).expr;
+        let (before, value) = (value_at(&e, x, y), value_at(&after, x, y));
+        let size = magnitude(&e, x, y).max(magnitude(&after, x, y));
+        prop_assert!((before - value).abs() <= 1e-9 * (1.0 + before.abs()) + 1e-12 * size,
+            "{} → {}: {} vs {}", e, after, before, value);
     }
 }

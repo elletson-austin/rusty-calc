@@ -40,9 +40,33 @@ use crate::rational::Rational;
 pub fn factor(expr: &Expr) -> Result<Expr> {
     let canon =
         Canon::of(expr).ok_or_else(|| MathError::new("factor: a number in it can't be worked out"))?;
-    factored(&canon)?.to_expr().ok_or_else(|| {
-        MathError::new(format!("factoring gives too much to write out (deeper than {MAX_DEPTH})"))
-    })
+    let too_long =
+        || MathError::new(format!("factoring gives too much to write out (deeper than {MAX_DEPTH})"));
+    let result = factored(&canon)?.to_expr().ok_or_else(too_long)?;
+    // what Canon cancelled stays a hole: factor(x^3/x - x) is x*(x - 1) {x ≠ 0} (C2c′)
+    let result = crate::simplify::keeping_domain(expr, result);
+    if depth(&result) > MAX_DEPTH {
+        return Err(too_long());
+    }
+    Ok(result)
+}
+
+/// The different irreducible factors of `c` (each an atom alone or a primitive sum, no
+/// numbers): where c is 0 is where one of them is. A number is itself (0 stays 0). `None`
+/// when `c` can't be factored (an approximate coefficient). What `simplify` compares
+/// nonzero pieces by (C2c′).
+pub(crate) fn factors_of(c: &Canon) -> Option<Vec<Canon>> {
+    let found = factored(c).ok()?;
+    let mut factors: Vec<Canon> = Vec::new();
+    for (f, _) in found.factors {
+        if !factors.contains(&f) {
+            factors.push(f);
+        }
+    }
+    if factors.is_empty() {
+        factors.push(c.clone());
+    }
+    Some(factors)
 }
 
 /// A product being built: c times each factor to its power. Every factor is an atom alone

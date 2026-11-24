@@ -10,124 +10,296 @@
 //! The canonical form cancels like a textbook does, so it can fill a hole (x/x is 1, but
 //! x/x isn't defined at 0). The **guards** say what the input needed that the result no
 //! longer does: every piece of the input that must be defined (a denominator, a call like
-//! ln or sqrt: `canon::Piece`), minus those still in the result. They're printed after
-//! the result in Desmos's braces.
+//! ln or sqrt, a condition already written in braces: `canon::Piece`), minus those still in
+//! the result. Each is a `Condition`, printed after the result in Desmos's braces; the same
+//! conditions a guarded expression carries (C2c′), so a printed result reads back as itself.
 //!
 //! A drawn result keeps its holes without needing the guards: `simplify_keeping_holes`
 //! (what `diff` gives) is the simplified tree only when nothing was lost, and otherwise the
 //! tree as it was, which is undefined in the same places on its own.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::canon::{Canon, Piece, add_implied};
 use crate::compile::compile;
-use crate::expr::{BinOp, Expr, Func, free_vars};
+use crate::expr::{BinOp, Condition, Expr, Func, Rel, free_vars, size};
+use crate::number::Number;
+use crate::poly::Poly;
 
 /// An expression simplified, and what it must still satisfy to mean the same as before.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Simplified {
     pub expr: Expr,
-    /// In order: the nonzero ones, then the defined ones, each in canonical order.
-    pub guards: Vec<Guard>,
+    /// In order: the nonzero ones, then the defined ones, then those written in braces,
+    /// each in canonical order.
+    pub guards: Vec<Condition>,
 }
 
-/// A condition that disappeared while simplifying.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Guard {
-    /// A denominator (or one factor of it) that cancelled away: it must not be 0.
-    NonZero(Expr),
-    /// A call or power, defined only for some arguments, that disappeared: ln(x), x^(1/3).
-    Defined(Expr),
+impl Simplified {
+    /// As one expression: the result with its guards (`x {x ≠ 0}`), which reads back as
+    /// the same `Simplified`.
+    pub fn to_expr(&self) -> Expr {
+        Expr::guarded(self.expr.clone(), self.guards.clone())
+    }
 }
 
 /// `expr` in canonical form, with its guards. Unchanged, with no guards, when it has no
 /// canonical form (a number past what can be worked out) or that would print too deep.
+/// Common polynomial factors cancel (`(x^2 - 1)/(x - 1)` is `x + 1 {x - 1 ≠ 0}`), and the
+/// expanded form is taken when it's strictly smaller (`x*(y + 1) - x*y` is `x`): C2d.
 pub fn simplify(expr: &Expr) -> Simplified {
-    simplified(expr).unwrap_or_else(|| Simplified { expr: expr.clone(), guards: Vec::new() })
+    simplified(expr, Form::Smallest).unwrap_or_else(|| Simplified { expr: expr.clone(), guards: Vec::new() })
 }
 
-/// The simplified tree when simplifying loses nothing; otherwise `expr` as it is, so a
-/// plot of it keeps every hole (`show` simplifies it again and prints the guards).
+/// Like `simplify`, but never swapping in the expanded form: what `show` gives a line that
+/// asks for a form itself, `factor(…)` or `expand(…)` (C2 decision 12).
+pub fn simplify_keeping_form(expr: &Expr) -> Simplified {
+    simplified(expr, Form::AsItIs).unwrap_or_else(|| Simplified { expr: expr.clone(), guards: Vec::new() })
+}
+
+/// Whether simplifying may swap in the expanded form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// The expanded form when it has fewer nodes (C2 decision 6).
+    Smallest,
+    AsItIs,
+}
+
+/// The simplified tree with its guards in it (`1 {x ≠ 0}`, C2c′), so a plot of it keeps
+/// every hole; `expr` as it is if that would be too deep.
 pub(crate) fn simplify_keeping_holes(expr: Expr) -> Expr {
-    let s = simplify(&expr);
-    if s.guards.is_empty() { s.expr } else { expr }
+    let simplified = simplify(&expr).to_expr();
+    if crate::expr::depth(&simplified) > crate::expr::MAX_DEPTH { expr } else { simplified }
 }
 
-fn simplified(expr: &Expr) -> Option<Simplified> {
+fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
     let mut before = BTreeSet::new();
-    let result = Canon::of_noting(expr, &mut before)?.to_expr()?;
-    let mut after = BTreeSet::new();
-    Canon::of_noting(&result, &mut after)?;
-    add_implied(&mut after);
-    // a nonzero guard already says it's defined
-    let nonzero = |c: &Canon| {
-        let piece = Piece::NonZero(c.clone());
-        before.contains(&piece) || after.contains(&piece)
-    };
-    let mut guards = Vec::new();
-    for piece in before.difference(&after) {
-        let guard = match piece {
-            Piece::NonZero(c) => Guard::NonZero(c.to_expr()?),
-            Piece::Defined(c) if nonzero(c) => continue,
-            Piece::Defined(c) => Guard::Defined(c.to_expr()?),
-        };
-        if !always_holds(&guard) {
-            guards.push(guard);
-        }
+    let canon = Canon::of_noting(expr, &mut before)?;
+    let canon = cancelled(&canon).unwrap_or(canon);
+    let mut result = canon.to_expr()?;
+    if form == Form::Smallest
+        && let Ok(expanded) = canon.expanded()
+        && let Some(expanded) = expanded.to_expr()
+        && size(&expanded) < size(&result)
+    {
+        result = expanded;
     }
+    let guards = lost(&before, &result)?;
     Some(Simplified { expr: result, guards })
 }
 
-/// A guard with no variables that holds (sqrt(2) is defined, 2 ≠ 0): no condition at all.
-fn always_holds(guard: &Guard) -> bool {
-    let (Guard::NonZero(e) | Guard::Defined(e)) = guard;
-    if !free_vars(e).is_empty() {
-        return false;
+// ---- cancelling common factors (C2d) ----------------------------------------
+
+/// `c` with the common polynomial factors of each term's numerator and denominator
+/// divided out: in each term, the factors above and below the bar that are polynomials in
+/// the same one atom are multiplied out, and their gcd (`Poly::gcd`) divides both. Only the
+/// common part goes; the rest keeps its written form (`(x^3 - x)/(x^2 - 2x + 1)` is
+/// `(x^2 + x)/(x - 1)`). `None` when nothing cancels (or a number overflows). Bounded by
+/// `Poly`'s degree limit and expanding's work limit; past them, nothing cancels.
+fn cancelled(c: &Canon) -> Option<Canon> {
+    let mut changed = false;
+    let mut terms = Vec::new();
+    for (coefficient, factors) in c.term_views() {
+        let term = match cancelled_term(&factors) {
+            Some(factors) => {
+                changed = true;
+                Canon::product(coefficient, &factors)?
+            }
+            None => Canon::product(coefficient, &factors)?,
+        };
+        terms.push(term);
     }
-    let Ok(value) = compile(e, &[]).map(|f| f.eval(&[])) else { return false };
-    match guard {
-        Guard::NonZero(_) => value.is_finite() && value != 0.0,
-        Guard::Defined(_) => value.is_finite(),
+    if !changed {
+        return None;
+    }
+    Canon::sum(&terms)
+}
+
+/// One term's factors with each atom's common part cancelled, or `None` if none does.
+fn cancelled_term(factors: &[(Canon, i64)]) -> Option<Vec<(Canon, i64)>> {
+    // each factor that is a polynomial in one atom, by that atom
+    let mut by_atom: BTreeMap<Canon, Vec<usize>> = BTreeMap::new();
+    for (i, (f, _)) in factors.iter().enumerate() {
+        if let Some(atom) = the_atom(f) {
+            by_atom.entry(atom).or_default().push(i);
+        }
+    }
+    let mut kept: Vec<Option<(Canon, i64)>> = factors.iter().cloned().map(Some).collect();
+    let mut added = Vec::new();
+    for (atom, indices) in by_atom {
+        let side = |up: bool| -> Vec<(Canon, i64)> {
+            indices
+                .iter()
+                .map(|&i| factors[i].clone())
+                .filter(|(_, k)| (*k > 0) == up)
+                .map(|(f, k)| (f, k.abs()))
+                .collect()
+        };
+        let (ups, downs) = (side(true), side(false));
+        if ups.is_empty() || downs.is_empty() {
+            continue;
+        }
+        let poly = |fs: &[(Canon, i64)]| {
+            let c = Canon::product(Number::int(1), fs)?.expanded_on_top().ok()?;
+            Poly::of(&c, &atom)
+        };
+        let (Some(top), Some(bottom)) = (poly(&ups), poly(&downs)) else { continue };
+        let Some(g) = top.gcd(&bottom).filter(|g| g.degree().is_some_and(|d| d > 0)) else { continue };
+        let (Some((top, _)), Some((bottom, _))) = (top.div_rem(&g), bottom.div_rem(&g)) else { continue };
+        let (Some(top), Some(bottom)) = (top.to_canon(&atom), bottom.to_canon(&atom)) else { continue };
+        for &i in &indices {
+            kept[i] = None;
+        }
+        added.push((top, 1));
+        added.push((bottom, -1));
+    }
+    if added.is_empty() {
+        return None;
+    }
+    Some(kept.into_iter().flatten().chain(added).collect())
+}
+
+/// The one atom `f` is a polynomial in: `f` itself when it's an atom alone, or the one
+/// atom of a sum that is a polynomial in it. `None` otherwise.
+fn the_atom(f: &Canon) -> Option<Canon> {
+    if f.is_polynomial_atom() {
+        return Some(f.clone());
+    }
+    let views = f.term_views();
+    let atoms: BTreeSet<&Canon> = views.iter().flat_map(|(_, fs)| fs.iter().map(|(a, _)| a)).collect();
+    let mut atoms = atoms.into_iter();
+    let (Some(atom), None) = (atoms.next(), atoms.next()) else { return None };
+    (atom.is_polynomial_atom() && Poly::of(f, atom).is_some()).then(|| atom.clone())
+}
+
+/// `result`, worked out from `input`, with the conditions `input` needed that `result` no
+/// longer does (C2c′): what `expand` and `factor` give, so a hole Canon filled stays a hole.
+/// `result` as it is when that can't be worked out.
+pub(crate) fn keeping_domain(input: &Expr, result: Expr) -> Expr {
+    let mut before = BTreeSet::new();
+    match Canon::of_noting(input, &mut before).and_then(|_| lost(&before, &result)) {
+        Some(conditions) => Expr::guarded(result, conditions),
+        None => result,
     }
 }
 
-/// `{x ≠ 0}`; a defined piece as the comparison it means where there's a simple one
-/// (`{x > 0}` for ln(x)), otherwise `{tan(x) defined}`.
-impl fmt::Display for Guard {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let e = match self {
-            Guard::NonZero(e) => return write!(f, "{{{e} ≠ 0}}"),
-            Guard::Defined(e) => e,
-        };
-        match e {
-            Expr::Call(Func::Ln | Func::Log, u) => write!(f, "{{{u} > 0}}"),
-            Expr::Call(Func::Sqrt, u) => write!(f, "{{{u} ≥ 0}}"),
-            Expr::Call(Func::Asin | Func::Acos, u) => write!(f, "{{-1 ≤ {u} ≤ 1}}"),
-            Expr::Call(Func::Acosh, u) => write!(f, "{{{u} ≥ 1}}"),
-            Expr::Call(Func::Atanh, u) => write!(f, "{{-1 < {u} < 1}}"),
-            // an exact power that isn't whole (those are never guards): a negative base
-            // has no real power, and 0 has none below 0
-            Expr::Bin(BinOp::Pow, base, power) => match &**power {
-                Expr::Num(n) if n.is_exact() && n.is_negative() => write!(f, "{{{base} > 0}}"),
-                Expr::Num(n) if n.is_exact() => write!(f, "{{{base} ≥ 0}}"),
-                _ => write!(f, "{{{e} defined}}"),
-            },
-            _ => write!(f, "{{{e} defined}}"),
+/// The pieces in `before` that `result` doesn't need, as conditions.
+fn lost(before: &BTreeSet<Piece>, result: &Expr) -> Option<Vec<Condition>> {
+    let mut after = BTreeSet::new();
+    Canon::of_noting(result, &mut after)?;
+    add_implied(&mut after);
+    // a nonzero piece already says it's defined: such a defined piece is dropped first
+    let (before, after) = (normalized(before, [before, &after]), normalized(&after, [before, &after]));
+    // a result with no value anywhere (1/0) needs no condition that says so again
+    let nowhere = after.iter().any(|p| condition_of(p).is_some_and(|c| fails_everywhere(&c)));
+    let mut guards = Vec::new();
+    for piece in before.difference(&after) {
+        let guard = condition_of(piece)?;
+        let redundant = always_holds(&guard) || (nowhere && fails_everywhere(&guard));
+        if !redundant && !guards.contains(&guard) {
+            guards.push(guard);
         }
     }
+    Some(guards)
+}
+
+/// A piece as the condition it means (`None` if it doesn't print).
+fn condition_of(piece: &Piece) -> Option<Condition> {
+    Some(match piece {
+        Piece::NonZero(c) => Condition::NonZero(c.to_expr()?),
+        Piece::Defined(c) => defined(c.to_expr()?),
+        Piece::Holds(sides, ops) => Condition::Compare {
+            sides: sides.iter().map(Canon::to_expr).collect::<Option<Vec<Expr>>>()?,
+            ops: ops.clone(),
+        },
+    })
+}
+
+/// A condition with no variables that fails (0 ≠ 0): nothing anywhere meets it.
+fn fails_everywhere(c: &Condition) -> bool {
+    c.exprs().iter().all(|e| free_vars(e).is_empty()) && !always_holds(c)
+}
+
+/// Pieces written so that the same condition written two ways is one piece (C2c′): a
+/// nonzero piece split into its irreducible factors (x² + 2x + 1 ≠ 0 is x + 1 ≠ 0, and
+/// x² − 1 ≠ 0 is x − 1 ≠ 0 and x + 1 ≠ 0), anything else multiplied out (the piece
+/// ((x + 1)²)^(1/2) is (x² + 2x + 1)^(1/2)). So a result that was expanded or factored keeps
+/// the pieces it still has, and the guards print in lowest terms.
+fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2]) -> BTreeSet<Piece> {
+    let said_nonzero = |c: &Canon| both.iter().any(|set| set.contains(&Piece::NonZero(c.clone())));
+    let expanded = |c: &Canon| c.expanded().unwrap_or_else(|_| c.clone());
+    let mut all = BTreeSet::new();
+    for piece in pieces {
+        match piece {
+            Piece::NonZero(c) => match crate::factor::factors_of(c) {
+                Some(factors) => all.extend(factors.into_iter().map(Piece::NonZero)),
+                None => {
+                    all.insert(Piece::NonZero(expanded(c)));
+                }
+            },
+            // a piece with a simple comparison (ln(u): u > 0) is that comparison, so it
+            // meets the same condition written in braces
+            Piece::Defined(c) if said_nonzero(c) => {}
+            Piece::Defined(c) => {
+                let c = expanded(c);
+                let comparison = c.to_expr().and_then(|e| match defined(e) {
+                    Condition::Compare { sides, ops } => {
+                        let sides = sides.iter().map(Canon::of).collect::<Option<Vec<Canon>>>()?;
+                        Some(Piece::Holds(sides.iter().map(expanded).collect(), ops))
+                    }
+                    Condition::NonZero(_) | Condition::Defined(_) => None,
+                });
+                all.insert(comparison.unwrap_or(Piece::Defined(c)));
+            }
+            Piece::Holds(sides, ops) => {
+                all.insert(Piece::Holds(sides.iter().map(expanded).collect(), ops.clone()));
+            }
+        }
+    }
+    all
+}
+
+/// Where `e` (a call or power defined only for some arguments) is defined: the comparison
+/// it means where there's a simple one (`{x > 0}` for ln(x)), otherwise `{e defined}`.
+fn defined(e: Expr) -> Condition {
+    let compare = |sides: Vec<Expr>, ops: Vec<Rel>| Condition::Compare { sides, ops };
+    let (zero, one, minus_one) = (Expr::int(0), Expr::int(1), Expr::int(-1));
+    match &e {
+        Expr::Call(Func::Ln | Func::Log, u) => compare(vec![(**u).clone(), zero], vec![Rel::Greater]),
+        Expr::Call(Func::Sqrt, u) => compare(vec![(**u).clone(), zero], vec![Rel::GreaterEq]),
+        Expr::Call(Func::Asin | Func::Acos, u) => {
+            compare(vec![minus_one, (**u).clone(), one], vec![Rel::LessEq, Rel::LessEq])
+        }
+        Expr::Call(Func::Acosh, u) => compare(vec![(**u).clone(), one], vec![Rel::GreaterEq]),
+        Expr::Call(Func::Atanh, u) => {
+            compare(vec![minus_one, (**u).clone(), one], vec![Rel::Less, Rel::Less])
+        }
+        // an exact power that isn't whole (those are never guards): a negative base has no
+        // real power, and 0 has none below 0
+        Expr::Bin(BinOp::Pow, base, power) => match &**power {
+            Expr::Num(n) if n.is_exact() && n.is_negative() => {
+                compare(vec![(**base).clone(), zero], vec![Rel::Greater])
+            }
+            Expr::Num(n) if n.is_exact() => compare(vec![(**base).clone(), zero], vec![Rel::GreaterEq]),
+            _ => Condition::Defined(e),
+        },
+        _ => Condition::Defined(e),
+    }
+}
+
+/// A guard with no variables that holds (sqrt(2) is defined, 2 ≠ 0, 1 < 2): no condition.
+fn always_holds(guard: &Condition) -> bool {
+    if guard.exprs().iter().any(|e| !free_vars(e).is_empty()) {
+        return false;
+    }
+    let test = Expr::Guarded(Box::new(Expr::int(1)), vec![guard.clone()]);
+    compile(&test, &[]).is_ok_and(|f| f.eval(&[]) == 1.0)
 }
 
 /// The result, then its guards: `1 {x ≠ 0}{y ≠ 0}`.
 impl fmt::Display for Simplified {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.expr)?;
-        if !self.guards.is_empty() {
-            write!(f, " ")?;
-        }
-        for guard in &self.guards {
-            write!(f, "{guard}")?;
-        }
-        Ok(())
+        write!(f, "{}", self.to_expr())
     }
 }

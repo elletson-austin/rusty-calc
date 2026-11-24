@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
+use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, children, depth, free_vars, size};
 use crate::number::Number;
 use crate::simplify::simplify_keeping_holes;
 
@@ -122,6 +122,11 @@ pub fn hessian_det(f: &Expr, a: &str, b: &str) -> Result<Expr> {
 }
 
 fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
+    // a derivative is defined at most where the function is: d/dx (f {g}) = f′ {g}, the
+    // conditions kept even when f doesn't depend on x (d/dx (1 {y ≠ 0}) is 0 {y ≠ 0})
+    if let Expr::Guarded(f, conditions) = expr {
+        return Ok(Expr::guarded(derivative(f, var)?, conditions.clone()));
+    }
     // Anything that doesn't depend on var is a constant.
     if !free_vars(expr).contains(var) {
         return Ok(num(0));
@@ -171,6 +176,7 @@ fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
         }
         Expr::Diff(_, _) => d(&expand_calculus(expr)?)?,
         Expr::Integrate { f, var: t, lo, hi } => diff_integral(f, t, lo, hi, var)?,
+        Expr::Guarded(..) => unreachable!("handled above"),
     })
 }
 
@@ -219,7 +225,15 @@ pub fn expand_calculus(expr: &Expr) -> Result<Expr> {
             lo: Box::new(expand_calculus(lo)?),
             hi: Box::new(expand_calculus(hi)?),
         },
+        Expr::Guarded(..) => each_child(expr, expand_calculus)?,
     })
+}
+
+/// The same node with `f` applied to each child (for a guarded node: its value and every
+/// expression in its conditions).
+fn each_child(expr: &Expr, mut f: impl FnMut(&Expr) -> Result<Expr>) -> Result<Expr> {
+    let parts = children(expr).into_iter().map(&mut f).collect::<Result<Vec<Expr>>>()?;
+    Ok(expr.with_children(parts))
 }
 
 /// Replace every free occurrence of `var` with `value`.
@@ -245,6 +259,7 @@ pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
             lo: Box::new(sub_in(lo)?),
             hi: Box::new(sub_in(hi)?),
         },
+        Expr::Guarded(..) => each_child(expr, sub_in)?,
     })
 }
 
@@ -289,6 +304,7 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
                 hi: Box::new(sub_in(hi)?),
             }
         }
+        Expr::Guarded(..) => each_child(expr, sub_in)?,
     })
 }
 
@@ -304,6 +320,11 @@ fn bound_vars(expr: &Expr, names: &mut BTreeSet<String>) {
         Expr::Integrate { f, var, lo, hi } => {
             names.insert(var.clone());
             for part in [f, lo, hi] {
+                bound_vars(part, names);
+            }
+        }
+        Expr::Guarded(..) => {
+            for part in children(expr) {
                 bound_vars(part, names);
             }
         }

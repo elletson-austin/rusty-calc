@@ -54,7 +54,8 @@ fn denominators_stay_as_written() {
     // a fraction splits into terms, the denominator a factor like any other
     assert_eq!(expanded("(x + 1)^2/x"), "x + 1/x + 2");
     assert_eq!(expanded("(x + 1)/(x + 2)"), "x/(x + 2) + 1/(x + 2)");
-    assert_eq!(expanded("(x + 1)^2/(x + 1)"), "x + 1");
+    // what cancelled stays a hole (C2c′)
+    assert_eq!(expanded("(x + 1)^2/(x + 1)"), "x + 1 {x + 1 ≠ 0}");
 }
 
 #[test]

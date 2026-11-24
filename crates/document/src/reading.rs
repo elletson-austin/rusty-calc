@@ -468,15 +468,14 @@ pub(crate) fn shape_of(line: &Line) -> Shape {
         return Shape::Error("a line can be indented only once, under a formula".to_string());
     }
     // a restriction (`{…}` at the end) is read apart (`region_of`), and only a drawing line
-    // takes one
-    let (text, region) = split_restrictions(text);
-    let shape = shape_of_text(text, line.indent);
+    // takes one; on a formula or a definition, the braces are its own conditions, part of
+    // the formula (`f(x) = x^2/x {x ≠ 0}`: C2c′, one language for both)
+    let (bare, region) = split_restrictions(text);
+    let shape = shape_of_text(bare, line.indent);
     match (&shape, region) {
         (_, None) | (Shape::Row { .. } | Shape::Indented { .. } | Shape::Error(_), Some(_)) => shape,
-        (Shape::Function(formula), Some(region)) => Shape::Error(format!(
-            "a restriction goes on the line that draws: plot {formula} {region}, or under it: plot {region}"
-        )),
-        (Shape::Blank | Shape::Comment | Shape::Definition(_) | Shape::Simulation(_), Some(region)) => {
+        (Shape::Function(_) | Shape::Definition(_), Some(_)) => shape_of_text(text, line.indent),
+        (Shape::Blank | Shape::Comment | Shape::Simulation(_), Some(region)) => {
             Shape::Error(format!("a restriction goes at the end of a drawing line: plot {region}"))
         }
     }

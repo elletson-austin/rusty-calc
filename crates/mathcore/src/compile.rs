@@ -15,7 +15,7 @@
 
 use crate::calculus::expand_calculus;
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, Func, Func2, free_vars};
+use crate::expr::{BinOp, Condition, Expr, Func, Func2, Rel, free_vars};
 use crate::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
 use crate::special;
 
@@ -52,6 +52,16 @@ enum Node {
         lo: Box<Node>,
         hi: Box<Node>,
     },
+    /// The value where every check passes, NaN elsewhere (C2c′).
+    Guarded(Box<Node>, Vec<Check>),
+}
+
+/// A `Condition`, compiled.
+#[derive(Debug, Clone, PartialEq)]
+enum Check {
+    NonZero(Node),
+    Defined(Node),
+    Compare(Vec<Node>, Vec<Rel>),
 }
 
 /// Compile `expr` into a function of `inputs`, in that order.
@@ -101,6 +111,20 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Node {
             scope.pop();
             *slot_count = (*slot_count).max(slot + 1);
             Node::Integrate { f, slot, lo, hi }
+        }
+        Expr::Guarded(value, conditions) => {
+            let value = go(value, scope);
+            let checks = conditions
+                .iter()
+                .map(|c| match c {
+                    Condition::NonZero(e) => Check::NonZero(*go(e, scope)),
+                    Condition::Defined(e) => Check::Defined(*go(e, scope)),
+                    Condition::Compare { sides, ops } => {
+                        Check::Compare(sides.iter().map(|e| *go(e, scope)).collect(), ops.clone())
+                    }
+                })
+                .collect();
+            Node::Guarded(value, checks)
         }
     }
 }
@@ -172,6 +196,29 @@ fn eval_node(node: &Node, slots: &mut [f64]) -> f64 {
             }
             sum * half
         }
+        Node::Guarded(value, checks) => {
+            if checks.iter().all(|check| passes(check, slots)) {
+                eval_node(value, slots)
+            } else {
+                f64::NAN
+            }
+        }
+    }
+}
+
+/// Whether a condition holds at the point: a number not 0, a number at all, or every
+/// comparison of the chain (NaN fails them all).
+fn passes(check: &Check, slots: &mut [f64]) -> bool {
+    match check {
+        Check::NonZero(e) => {
+            let v = eval_node(e, slots);
+            v.is_finite() && v != 0.0
+        }
+        Check::Defined(e) => eval_node(e, slots).is_finite(),
+        Check::Compare(sides, ops) => {
+            let values: Vec<f64> = sides.iter().map(|e| eval_node(e, slots)).collect();
+            values.windows(2).zip(ops).all(|(pair, op)| op.holds(pair[0], pair[1]))
+        }
     }
 }
 
@@ -227,6 +274,13 @@ fn node_cost(node: &Node) -> f64 {
         Node::Bin(_, a, b) | Node::Call2(Func2::Min | Func2::Max, a, b) => 1.0 + node_cost(a) + node_cost(b),
         Node::Integrate { f, lo, hi, .. } => {
             1.0 + node_cost(lo) + node_cost(hi) + NODE_COUNT as f64 * node_cost(f)
+        }
+        Node::Guarded(value, checks) => {
+            let check_cost = |check: &Check| match check {
+                Check::NonZero(e) | Check::Defined(e) => node_cost(e),
+                Check::Compare(sides, _) => sides.iter().map(node_cost).sum(),
+            };
+            1.0 + node_cost(value) + checks.iter().map(check_cost).sum::<f64>()
         }
     }
 }

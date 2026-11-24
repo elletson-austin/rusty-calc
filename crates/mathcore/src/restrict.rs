@@ -11,13 +11,18 @@
 //! One function m for the whole region means its outline is m's zero contour, and a
 //! point is inside exactly when every comparison holds (a property test checks it). `<`
 //! and `<=` mean the same here: a drawing can't tell them apart.
+//!
+//! The braces are the same language as a formula's conditions (C2c′, C2 decision 11): a
+//! group with `≠` or `defined` (`{x ≠ 0}`, `{tan(x) defined}`) rules out points, a *hole*:
+//! m is +∞ where one fails, so it's outside, but holes make no region of their own (no
+//! outline, no ∫: `has_region`). `≤` and `≥` read as `<=` and `>=`.
 
 use std::collections::BTreeSet;
 
 use crate::compile::{Compiled, compile};
 use crate::definitions::Definitions;
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, MAX_DEPTH, depth, free_vars};
+use crate::expr::{BinOp, Condition, Expr, MAX_DEPTH, depth, free_vars};
 use crate::parser::parse_with;
 
 /// The most `{…}` groups one line can have.
@@ -25,7 +30,8 @@ pub const MAX_RESTRICTIONS: usize = 8;
 /// The most comparisons in all of them (a chain `a < b < c` is two).
 pub const MAX_COMPARISONS: usize = 32;
 
-const USAGE: &str = "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}";
+const USAGE: &str =
+    "a restriction compares with <, <=, > or >=, like {0 <= x <= 1}, or rules out points: {x ≠ 0}";
 const BRACES: &str = "a restriction is written in braces: {x > 0}";
 
 /// A region, as the comparisons that make it: each one g ≤ 0. Empty: everywhere.
@@ -35,12 +41,16 @@ pub struct Restriction {
     text: String,
     /// Each comparison as g, meaning g ≤ 0.
     conditions: Vec<Expr>,
+    /// The groups that rule out points (`{x ≠ 0}`): outside wherever one fails.
+    holes: Vec<Condition>,
 }
 
 /// A restriction ready to evaluate over some variables.
 #[derive(Debug, Clone)]
 pub struct CompiledRestriction {
     parts: Vec<Compiled>,
+    /// One expression for all the holes: 0 where every one holds, NaN elsewhere.
+    holes: Option<Compiled>,
 }
 
 impl Restriction {
@@ -54,14 +64,32 @@ impl Restriction {
         &self.conditions
     }
 
+    /// The groups that rule out points (`{x ≠ 0}`).
+    pub fn holes(&self) -> &[Condition] {
+        &self.holes
+    }
+
+    /// No restriction at all.
     pub fn is_empty(&self) -> bool {
-        self.conditions.is_empty()
+        self.conditions.is_empty() && self.holes.is_empty()
+    }
+
+    /// Whether it has comparisons, so a region with an outline and an integral (holes
+    /// alone rule out points, which bound nothing).
+    pub fn has_region(&self) -> bool {
+        !self.conditions.is_empty()
     }
 
     /// The variables it uses, in order.
     pub fn uses(&self) -> Vec<String> {
-        let names: BTreeSet<String> = self.conditions.iter().flat_map(free_vars).collect();
+        let mut names: BTreeSet<String> = self.conditions.iter().flat_map(free_vars).collect();
+        names.extend(self.holes_expr().iter().flat_map(free_vars));
         names.into_iter().collect()
+    }
+
+    /// 0 under every hole condition (`None` without any).
+    fn holes_expr(&self) -> Option<Expr> {
+        (!self.holes.is_empty()).then(|| Expr::Guarded(Box::new(Expr::int(0)), self.holes.clone()))
     }
 
     /// Ready to evaluate at points given in `vars` order (a plot's inputs, and its output
@@ -73,7 +101,8 @@ impl Restriction {
             )));
         }
         let parts = self.conditions.iter().map(|g| compile(g, vars)).collect::<Result<Vec<_>>>()?;
-        Ok(CompiledRestriction { parts })
+        let holes = self.holes_expr().map(|e| compile(&e, vars)).transpose()?;
+        Ok(CompiledRestriction { parts, holes })
     }
 }
 
@@ -82,6 +111,9 @@ impl CompiledRestriction {
     /// g isn't a number the point is outside (+∞); with no comparisons, everywhere is
     /// inside (−∞).
     pub fn m(&self, point: &[f64]) -> f64 {
+        if self.holes.as_ref().is_some_and(|h| h.eval(point).is_nan()) {
+            return f64::INFINITY; // a ruled-out point
+        }
         self.parts
             .iter()
             .map(|g| g.eval(point))
@@ -106,9 +138,29 @@ impl CompiledRestriction {
 }
 
 /// `text` without the `{…}` groups at its end, and those groups (`None` if it has none).
-/// Braces mean nothing else in the language, so they start at its first `{`.
+/// Only groups outside any parentheses, with nothing after them, count: a condition inside
+/// a formula (`sin(x {x ≠ 0})`) is the formula's. An unclosed `{` at the end counts too,
+/// so `parse_restrictions` can say how to write one.
 pub fn split_restrictions(text: &str) -> (&str, Option<&str>) {
-    match text.find('{') {
+    let (mut parens, mut braces) = (0usize, 0usize);
+    let mut start: Option<usize> = None;
+    for (i, ch) in text.char_indices() {
+        match ch {
+            '(' => parens += 1,
+            ')' => parens = parens.saturating_sub(1),
+            '{' if parens == 0 => {
+                if braces == 0 && start.is_none() {
+                    start = Some(i);
+                }
+                braces += 1;
+            }
+            '}' if parens == 0 => braces = braces.saturating_sub(1),
+            // anything outside the groups after them: they weren't at the end
+            c if parens == 0 && braces == 0 && !c.is_whitespace() => start = None,
+            _ => {}
+        }
+    }
+    match start {
         Some(i) => (text[..i].trim_end(), Some(text[i..].trim())),
         None => (text, None),
     }
@@ -129,9 +181,14 @@ pub fn parse_restrictions(text: &str, defs: &Definitions) -> Result<Restriction>
             return Err(MathError::new(format!("at most {MAX_RESTRICTIONS} restrictions")));
         }
     }
-    let mut conditions = Vec::new();
+    let (mut conditions, mut holes) = (Vec::new(), Vec::new());
     for group in groups {
-        let (sides, ops) = chain(group)?;
+        if group.contains('≠') || group.contains("!=") || group.trim_end().ends_with("defined") {
+            holes.push(hole(group, defs)?);
+            continue;
+        }
+        let group = group.replace('≤', "<=").replace('≥', ">=");
+        let (sides, ops) = chain(&group)?;
         let sides = sides.iter().map(|s| parse_with(s, defs)).collect::<Result<Vec<Expr>>>()?;
         for (pair, less) in sides.windows(2).zip(ops) {
             let (a, b) = (pair[0].clone(), pair[1].clone());
@@ -148,7 +205,16 @@ pub fn parse_restrictions(text: &str, defs: &Definitions) -> Result<Restriction>
             }
         }
     }
-    Ok(Restriction { text: text.to_string(), conditions })
+    Ok(Restriction { text: text.to_string(), conditions, holes })
+}
+
+/// A group that rules out points, `{x ≠ 0}` or `{tan(x) defined}`, read the way a
+/// formula's condition is (the formula parser reads `0 {…}`).
+fn hole(group: &str, defs: &Definitions) -> Result<Condition> {
+    match parse_with(&format!("0 {{{group}}}"), defs)? {
+        Expr::Guarded(_, mut conditions) if conditions.len() == 1 => Ok(conditions.remove(0)),
+        _ => Err(MathError::new(USAGE)),
+    }
 }
 
 fn sub(a: Expr, b: Expr) -> Expr {

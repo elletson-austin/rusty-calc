@@ -278,6 +278,23 @@ fn show_evaluates_when_no_variables_are_left() {
     assert_eq!(show(&doc, "sin(pi/6)").value.as_deref(), Some("0.5"));
 }
 
+/// `show` prints what it's asked for (C2 decision 12): a whole `factor(…)` or `expand(…)`
+/// keeps its form, though `simplify` would otherwise take the smaller one.
+#[test]
+fn show_keeps_the_form_asked_for() {
+    let doc = Document::default();
+    let shown = |text: &str| show(&doc, text).value.unwrap();
+    assert_eq!(shown("factor(x^2 - 1)"), "(x - 1)*(x + 1)");
+    assert_eq!(shown("  factor(2*x^3 - 2*x) "), "2*x*(x - 1)*(x + 1)");
+    assert_eq!(shown("expand((x + 1)^2)"), "x^2 + 2*x + 1");
+    // anything else: the smaller form (C2 decision 6)
+    assert_eq!(shown("(x - 1)*(x + 1)"), "x^2 - 1");
+    assert_eq!(shown("factor(x^2 - 1) + 1"), "x^2");
+    assert_eq!(shown("factor(x^2 - 1)*expand(y)"), "x^2*y - y");
+    // and what cancelled is a guard either way
+    assert_eq!(shown("factor(x^3/x - x)"), "x*(x - 1) {x ≠ 0}");
+}
+
 #[test]
 fn show_reports_math_errors() {
     let out = show(&Document::default(), "diff(x*y)");

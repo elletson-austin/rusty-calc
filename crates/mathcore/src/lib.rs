@@ -50,7 +50,8 @@ pub use definitions::{
 pub use equation::{Axis, Equation, graph_of, parse_equation, parse_equation_with};
 pub use error::{MathError, Result};
 pub use expr::{
-    BinOp, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, format_number, free_vars, size,
+    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, depth, format_number, free_vars,
+    lift_guards, size,
 };
 pub use factor::{PolyFactors, factor};
 pub use grid::{Grid, linspace};
@@ -67,7 +68,7 @@ pub use restrict::{
     split_restrictions,
 };
 pub use sampling::{Point, sample_curve, sample_parametric, sample_surface};
-pub use simplify::{Guard, Simplified, simplify};
+pub use simplify::{Simplified, simplify, simplify_keeping_form};
 pub use special::{MAX_POLYGAMMA_ORDER, digamma, gamma, lgamma, polygamma};
 pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
 pub use ticks::nice_spacing;

@@ -41,6 +41,81 @@ pub enum Expr {
         lo: Box<Expr>,
         hi: Box<Expr>,
     },
+    /// An expression and the conditions it holds under: `x {x ≠ 0}`, the value x except at
+    /// 0, where it has none (C2c′). The list is never empty. After `lift_guards` it's only
+    /// at the top of a tree (or at the top of an integral's body, when a condition uses the
+    /// integration variable): the domain of a whole is where every part is defined.
+    Guarded(Box<Expr>, Vec<Condition>),
+}
+
+/// A condition on where an expression has a value (C2c′), as it's written in braces after
+/// it. The same language as a drawing line's restrictions (M6d).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Condition {
+    /// `{e ≠ 0}`: a denominator that cancelled away.
+    NonZero(Expr),
+    /// `{0 < x}`, `{-1 ≤ x ≤ 1}`: a chain of comparisons, `ops[i]` between `sides[i]` and
+    /// `sides[i + 1]`. At least two sides, one more than the ops.
+    Compare { sides: Vec<Expr>, ops: Vec<Rel> },
+    /// `{tan(x) defined}`: a piece with no simpler condition to say where it's defined.
+    Defined(Expr),
+}
+
+/// A comparison in a `Condition::Compare` chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Rel {
+    Less,
+    LessEq,
+    Greater,
+    GreaterEq,
+}
+
+impl Rel {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Rel::Less => "<",
+            Rel::LessEq => "≤",
+            Rel::Greater => ">",
+            Rel::GreaterEq => "≥",
+        }
+    }
+
+    /// Whether `a rel b` holds (false when either is NaN).
+    pub fn holds(self, a: f64, b: f64) -> bool {
+        match self {
+            Rel::Less => a < b,
+            Rel::LessEq => a <= b,
+            Rel::Greater => a > b,
+            Rel::GreaterEq => a >= b,
+        }
+    }
+}
+
+impl Condition {
+    /// The expressions in it, in order.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            Condition::NonZero(e) | Condition::Defined(e) => vec![e],
+            Condition::Compare { sides, .. } => sides.iter().collect(),
+        }
+    }
+
+    /// The same condition with each expression replaced by `f` of it (`exprs`' order).
+    pub fn map(&self, mut f: impl FnMut(&Expr) -> Expr) -> Condition {
+        match self {
+            Condition::NonZero(e) => Condition::NonZero(f(e)),
+            Condition::Defined(e) => Condition::Defined(f(e)),
+            Condition::Compare { sides, ops } => {
+                Condition::Compare { sides: sides.iter().map(f).collect(), ops: ops.clone() }
+            }
+        }
+    }
+
+    /// The same, from new expressions in `exprs`' order (as many as it has).
+    pub fn rebuilt(&self, mut exprs: impl Iterator<Item = Expr>) -> Condition {
+        let mut next = || exprs.next().expect("an expression for each one in the condition");
+        self.map(|_| next())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -334,6 +409,106 @@ impl Expr {
     pub fn call2(func: Func2, a: Expr, b: Expr) -> Expr {
         Expr::Call2(func, Box::new(a), Box::new(b))
     }
+
+    /// `value` under `conditions`: itself when there are none; a guarded value gets them
+    /// added to its own (each once).
+    pub fn guarded(value: Expr, conditions: Vec<Condition>) -> Expr {
+        if conditions.is_empty() {
+            return value;
+        }
+        let (value, mut all) = match value {
+            Expr::Guarded(value, own) => (*value, own),
+            value => (value, Vec::new()),
+        };
+        for c in conditions {
+            if !all.contains(&c) {
+                all.push(c);
+            }
+        }
+        Expr::Guarded(Box::new(value), all)
+    }
+
+    /// The same kind of node with new children (in `children`'s order).
+    pub(crate) fn with_children(&self, parts: Vec<Expr>) -> Expr {
+        let mut parts = parts.into_iter();
+        if let Expr::Guarded(_, conditions) = self {
+            let value = parts.next().expect("a guarded node has a value");
+            let conditions = conditions.iter().map(|c| c.rebuilt(&mut parts)).collect();
+            return Expr::Guarded(Box::new(value), conditions);
+        }
+        let mut next = || Box::new(parts.next().expect("a new child for each child"));
+        match self {
+            Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => self.clone(),
+            Expr::Neg(_) => Expr::Neg(next()),
+            Expr::Bin(op, ..) => Expr::Bin(*op, next(), next()),
+            Expr::Call(f, _) => Expr::Call(*f, next()),
+            Expr::Call2(f, ..) => Expr::Call2(*f, next(), next()),
+            Expr::Diff(_, var) => Expr::Diff(next(), var.clone()),
+            Expr::Integrate { var, .. } => {
+                Expr::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() }
+            }
+            Expr::Guarded(..) => unreachable!("handled above"),
+        }
+    }
+}
+
+// ---- guards at the top (C2c′) ---------------------------------------------------
+
+/// `expr` with every condition inside it moved to the top, each once: `(x {x ≠ 0}) + 1` is
+/// `x + 1 {x ≠ 0}` (the domain of a whole is where every part is defined). A condition on
+/// an integral's body that uses the integration variable stays on the body: it says where
+/// the integrand is defined, not where the integral is.
+pub fn lift_guards(expr: &Expr) -> Expr {
+    let mut conditions = Vec::new();
+    let value = lifted(expr, &mut conditions);
+    Expr::guarded(value, conditions)
+}
+
+/// The recursion only, in a small frame; the work is in `assemble_lifted`.
+fn lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
+    if let Expr::Integrate { .. } = expr {
+        return integral_lifted(expr, out);
+    }
+    let mut parts = Vec::new();
+    for child in children(expr) {
+        parts.push(lifted(child, out));
+    }
+    assemble_lifted(expr, parts, out)
+}
+
+#[inline(never)]
+fn assemble_lifted(expr: &Expr, parts: Vec<Expr>, out: &mut Vec<Condition>) -> Expr {
+    let Expr::Guarded(_, conditions) = expr else { return expr.with_children(parts) };
+    let mut parts = parts.into_iter();
+    let value = parts.next().expect("a guarded node has a value");
+    for c in conditions {
+        let c = c.rebuilt(&mut parts);
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    value
+}
+
+#[inline(never)]
+fn integral_lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
+    let Expr::Integrate { f, var, lo, hi } = expr else { unreachable!("called on an integral") };
+    let mut inner = Vec::new();
+    let body = lifted(f, &mut inner);
+    let (kept, up): (Vec<Condition>, Vec<Condition>) =
+        inner.into_iter().partition(|c| c.exprs().iter().any(|e| free_vars(e).contains(var)));
+    for c in up {
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    let (lo, hi) = (lifted(lo, out), lifted(hi, out));
+    Expr::Integrate {
+        f: Box::new(Expr::guarded(body, kept)),
+        var: var.clone(),
+        lo: Box::new(lo),
+        hi: Box::new(hi),
+    }
 }
 
 // ---- limits -----------------------------------------------------------------------
@@ -343,8 +518,10 @@ impl Expr {
 // the app instead of giving an error, so parsing and diff refuse to build one.
 
 /// The deepest tree any operation builds: `x+x+…+x` with 100 terms is 100 levels deep. Every
-/// operation on a tree this deep fits in a 1 MB stack even in a debug build, with at least
-/// 1.5× to spare (tests/stress.rs checks); the app's main thread has 8 MB.
+/// operation on a tree this deep fits in a 1 MB stack even in a debug build (tests/stress.rs
+/// checks); the app's main thread has 8 MB. The tightest is parsing the deepest
+/// `sin(sin(…))`, about 900 KB in a debug build (measured 2026-11-24; ROADMAP "C2c′ as
+/// built" has it), so a new frame on the parser's path per level needs care.
 pub const MAX_DEPTH: usize = 100;
 /// The most nodes a derivative may have: repeated `diff` of a product grows exponentially.
 pub const MAX_SIZE: usize = 20_000;
@@ -365,6 +542,11 @@ pub(crate) fn children(expr: &Expr) -> Vec<&Expr> {
         Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => vec![f],
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => vec![a, b],
         Expr::Integrate { f, lo, hi, .. } => vec![f, lo, hi],
+        Expr::Guarded(value, conditions) => {
+            let mut all = vec![&**value];
+            all.extend(conditions.iter().flat_map(Condition::exprs));
+            all
+        }
     }
 }
 
@@ -395,6 +577,12 @@ fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
             vars.extend(inner);
             collect_free_vars(lo, vars);
             collect_free_vars(hi, vars);
+        }
+        // the conditions count: x^0 {x ≠ 0} depends on x (it has no value at 0)
+        Expr::Guarded(..) => {
+            for child in children(expr) {
+                collect_free_vars(child, vars);
+            }
         }
     }
 }
@@ -456,6 +644,34 @@ fn to_text(expr: &Expr, parent_prec: u8) -> String {
         Expr::Diff(f, Some(var)) => format!("diff({}, {var})", to_text(f, 0)),
         Expr::Integrate { f, var, lo, hi } => {
             format!("integrate({}, {var}, {}, {})", to_text(f, 0), to_text(lo, 0), to_text(hi, 0))
+        }
+        // braces bind loosest: anywhere but at the top (or in an argument) it's in parentheses
+        Expr::Guarded(value, conditions) => {
+            wrap(guarded_text(to_text(value, 0), conditions), parent_prec > 0)
+        }
+    }
+}
+
+/// `value {…}{…}`. Out of `to_text`'s frame, which every level of a tree takes.
+#[inline(never)]
+fn guarded_text(value: String, conditions: &[Condition]) -> String {
+    let braces: String = conditions.iter().map(Condition::to_string).collect();
+    format!("{value} {braces}")
+}
+
+/// `{x ≠ 0}`, `{-1 ≤ x ≤ 1}`, `{tan(x) defined}`.
+impl fmt::Display for Condition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Condition::NonZero(e) => write!(f, "{{{e} ≠ 0}}"),
+            Condition::Defined(e) => write!(f, "{{{e} defined}}"),
+            Condition::Compare { sides, ops } => {
+                write!(f, "{{{}", sides[0])?;
+                for (op, side) in ops.iter().zip(&sides[1..]) {
+                    write!(f, " {} {side}", op.symbol())?;
+                }
+                write!(f, "}}")
+            }
         }
     }
 }

@@ -31,7 +31,7 @@ const CURVE_SAMPLES: usize = 4000;
 /// `∫∫ = 0.04167 (inside the box)`),
 /// or `None` for a plot that isn't a restricted curve or surface.
 pub fn integral_note(plot: &Plot, bounds: Bounds) -> Option<String> {
-    if plot.restriction().is_empty() {
+    if !plot.restriction().has_region() {
         return None;
     }
     let eq = plot.equation()?;

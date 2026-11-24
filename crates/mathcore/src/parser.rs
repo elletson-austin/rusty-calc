@@ -14,12 +14,19 @@ use std::collections::BTreeSet;
 use crate::compile::compile;
 use crate::definitions::Definitions;
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, size};
+use crate::expr::{BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, lift_guards, size};
 use crate::number::Number;
 use crate::tangent::tangent_call;
 use crate::tokenizer::{Tok, Token, tokenize_with};
 
 const TOO_DEEP: &str = "Expression is nested too deeply";
+
+const CONDITION_USAGE: &str =
+    "a condition in braces compares with <, ≤, >, ≥ or ≠, or says defined: {x ≠ 0}, {0 < x ≤ 1}";
+/// The most conditions one expression may have written after it.
+const MAX_CONDITIONS: usize = 32;
+/// The most comparisons in one chain (`a < b < c` is two).
+const MAX_CHAIN: usize = 8;
 
 /// The longest text `parse` reads. Far beyond anything typed, and it keeps a pasted
 /// megabyte from freezing the app while it's tokenized.
@@ -48,7 +55,7 @@ pub(crate) fn parse_in(text: &str, defs: &Definitions, params: &BTreeSet<String>
     variables.extend(params.iter().cloned());
     let tokens = tokenize_with(text, &variables, defs.function_names())?;
     let mut parser = Parser { tokens, pos: 0, depth: 0, defs, inlined: 0 };
-    let expr = parser.binary(0)?;
+    let expr = parser.expression()?;
     let current = parser.current();
     if current.tok != Tok::Eof {
         return Err(MathError::at(format!("Unexpected '{}'", current.tok), current.pos));
@@ -57,7 +64,8 @@ pub(crate) fn parse_in(text: &str, defs: &Definitions, params: &BTreeSet<String>
     if depth(&expr) > MAX_DEPTH {
         return Err(MathError::new(format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)")));
     }
-    Ok(expr)
+    // conditions written (or worked out) anywhere go to the top, where they print once
+    Ok(lift_guards(&expr))
 }
 
 struct Parser<'a> {
@@ -113,12 +121,73 @@ impl Parser<'_> {
         Ok(())
     }
 
+    /// A whole expression: a sum, then any conditions in braces (`x {x ≠ 0}{y > 0}`).
+    fn expression(&mut self) -> Result<Expr> {
+        // every level of nesting passes through here: the frame stays small, and the
+        // conditions are read in their own (`with_conditions`)
+        let value = self.binary(0)?;
+        if self.current().tok != Tok::LBrace {
+            return Ok(value);
+        }
+        self.with_conditions(value)
+    }
+
+    /// `value` and the `{…}` groups after it.
+    #[inline(never)]
+    fn with_conditions(&mut self, value: Expr) -> Result<Expr> {
+        let mut conditions = Vec::new();
+        while self.current().tok == Tok::LBrace {
+            let brace = self.advance();
+            if conditions.len() >= MAX_CONDITIONS {
+                return Err(MathError::at(format!("at most {MAX_CONDITIONS} conditions"), brace.pos));
+            }
+            conditions.push(self.condition()?);
+            self.eat(Tok::RBrace)?;
+        }
+        Ok(Expr::guarded(value, conditions))
+    }
+
+    /// The inside of `{…}`: `a ≠ b`, `e defined`, or a chain like `-1 ≤ x < 1`.
+    #[inline(never)]
+    fn condition(&mut self) -> Result<Condition> {
+        let first = self.binary(0)?;
+        let current = self.current().clone();
+        match current.tok {
+            Tok::NotEq => {
+                self.advance();
+                let other = self.binary(0)?;
+                let zero = matches!(&other, Expr::Num(n) if n.is_int(0));
+                Ok(Condition::NonZero(if zero { first } else { Expr::bin(BinOp::Sub, first, other) }))
+            }
+            Tok::Defined => {
+                self.advance();
+                Ok(Condition::Defined(first))
+            }
+            Tok::Rel(_) => {
+                let (mut sides, mut ops) = (vec![first], Vec::new());
+                while let Tok::Rel(rel) = self.current().tok {
+                    let at = self.advance();
+                    if ops.len() >= MAX_CHAIN {
+                        return Err(MathError::at(
+                            format!("at most {MAX_CHAIN} comparisons in a row"),
+                            at.pos,
+                        ));
+                    }
+                    ops.push(rel);
+                    sides.push(self.binary(0)?);
+                }
+                Ok(Condition::Compare { sides, ops })
+            }
+            _ => Err(MathError::at(CONDITION_USAGE, current.pos)),
+        }
+    }
+
     /// `a, b, c)`: comma-separated arguments and the closing parenthesis.
     fn arguments(&mut self) -> Result<Vec<Expr>> {
-        let mut args = vec![self.binary(0)?];
+        let mut args = vec![self.expression()?];
         while self.current().tok == Tok::Comma {
             self.advance();
-            args.push(self.binary(0)?);
+            args.push(self.expression()?);
         }
         self.eat(Tok::RParen)?;
         Ok(args)
@@ -137,10 +206,7 @@ impl Parser<'_> {
             self.depth += 1;
             if self.depth > MAX_DEPTH {
                 // stop now: even building (and later freeing) a deeper tree recurses too deep
-                return Err(MathError::at(
-                    format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)"),
-                    self.current().pos,
-                ));
+                return Err(too_deep(self.current().pos));
             }
             self.advance();
             let right = self.binary(op.precedence() + 1)?;
@@ -153,10 +219,7 @@ impl Parser<'_> {
     fn unary(&mut self) -> Result<Expr> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
-            return Err(MathError::at(
-                format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)"),
-                self.current().pos,
-            ));
+            return Err(too_deep(self.current().pos));
         }
         let result = match self.current().tok {
             Tok::Plus => {
@@ -201,9 +264,22 @@ impl Parser<'_> {
         }
         // the factorial is a level above its operand: counted like any other
         if self.depth + 1 > MAX_DEPTH {
-            return Err(MathError::at(format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)"), bang.pos));
+            return Err(too_deep(bang.pos));
         }
         Ok(Expr::call(Func::Factorial, operand))
+    }
+
+    /// A call to a defined function, written out. Out of `primary`'s frame, which every
+    /// level of nesting takes.
+    #[inline(never)]
+    fn write_out(&mut self, name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
+        let result = self.defs.call(name, args, pos)?;
+        self.inlined = self.inlined.saturating_add(size(&result));
+        if self.inlined > MAX_SIZE {
+            let message = format!("Too much to write out: the calls add up to more than {MAX_SIZE} nodes");
+            return Err(MathError::at(message, pos));
+        }
+        Ok(result)
     }
 
     fn primary(&mut self) -> Result<Expr> {
@@ -226,23 +302,16 @@ impl Parser<'_> {
             Tok::UserFunction(name) => {
                 self.eat(Tok::LParen)?;
                 let args = self.arguments()?;
-                let result = self.defs.call(&name, args, token.pos)?;
-                self.inlined = self.inlined.saturating_add(size(&result));
-                if self.inlined > MAX_SIZE {
-                    let message =
-                        format!("Too much to write out: the calls add up to more than {MAX_SIZE} nodes");
-                    return Err(MathError::at(message, token.pos));
-                }
-                Ok(result)
+                self.write_out(&name, args, token.pos)
             }
             Tok::LParen => {
-                let inner = self.binary(0)?;
+                let inner = self.expression()?;
                 self.eat(Tok::RParen)?;
                 Ok(inner)
             }
             Tok::Pipe => {
                 // |expr| is abs(expr)
-                let inner = self.binary(0)?;
+                let inner = self.expression()?;
                 self.eat(Tok::Pipe)?;
                 Ok(Expr::call(Func::Abs, inner))
             }
@@ -284,6 +353,9 @@ fn approximate(expr: &Expr) -> Expr {
         Expr::Integrate { f, var, lo, hi } => {
             return Expr::Integrate { f: approx(f), var: var.clone(), lo: approx(lo), hi: approx(hi) };
         }
+        Expr::Guarded(..) => {
+            return expr.with_children(crate::expr::children(expr).into_iter().map(approximate).collect());
+        }
     };
     let all_numbers = match &node {
         Expr::Neg(a) | Expr::Call(_, a) => matches!(**a, Expr::Num(_)),
@@ -300,6 +372,7 @@ fn approximate(expr: &Expr) -> Expr {
     node
 }
 
+#[inline(never)] // out of `primary`'s frame, which every level of nesting takes
 fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
     let wrong_count = |count: usize| MathError::at(format!("{name}() can't take {count} argument(s)"), pos);
 
@@ -375,4 +448,12 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         };
     }
     Err(MathError::at(format!("Unknown function {name}()"), pos))
+}
+
+/// "nested too deeply", at `pos`. Out of line and cold: the recursive frames that check
+/// the depth stay small without the formatting in them.
+#[cold]
+#[inline(never)]
+fn too_deep(pos: usize) -> MathError {
+    MathError::at(format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)"), pos)
 }

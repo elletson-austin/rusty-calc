@@ -207,7 +207,7 @@ pub fn frame_with_window(
         };
         // a restricted plot of two inputs brings its region's outline (decided without
         // building it: that's the cache's job), and a restricted curve or surface its integral
-        let restricted = !plot.restriction().is_empty();
+        let restricted = plot.restriction().has_region(); // holes alone ({x ≠ 0}) bound nothing
         let two_inputs = plot.restriction_vars().is_some_and(|vars| vars.len() == 3);
         let outline = (restricted && two_inputs).then(|| DrawItem {
             key: Key::Outline(id),

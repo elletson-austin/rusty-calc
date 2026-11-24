@@ -1,6 +1,6 @@
 //! Simplifying through the canonical form, with guards (Track C, C1d): the examples.
 
-use mathcore::{Guard, compile, diff, parse, simplify};
+use mathcore::{Condition, Rel, compile, diff, parse, simplify};
 
 /// The simplified text with its guards, as `show` prints it.
 fn s(text: &str) -> String {
@@ -73,7 +73,13 @@ fn guards_are_expressions() {
     assert_eq!(simplified.expr.to_string(), "0");
     assert_eq!(
         simplified.guards,
-        vec![Guard::NonZero(parse("x").unwrap()), Guard::Defined(parse("ln(x)").unwrap())]
+        vec![
+            Condition::NonZero(parse("x").unwrap()),
+            Condition::Compare {
+                sides: vec![parse("x").unwrap(), parse("0").unwrap()],
+                ops: vec![Rel::Greater]
+            }
+        ]
     );
 }
 
@@ -88,4 +94,42 @@ fn derivatives_keep_their_holes() {
     assert_eq!(simplify(&d).to_string(), "1 {x ≠ 0}");
     // nothing cancelled: the simplified derivative
     assert_eq!(diff(&parse("x^3 + 1/x").unwrap(), "x").unwrap().to_string(), "3*x^2 - 1/x^2");
+}
+
+// ---- cancelling common factors, and the smaller of two forms (C2d) ----
+
+#[test]
+fn common_polynomial_factors_cancel_with_a_guard() {
+    assert_eq!(s("(x^2 - 1)/(x - 1)"), "x + 1 {x - 1 ≠ 0}");
+    assert_eq!(s("(x^2 + x)/x"), "x + 1 {x ≠ 0}");
+    assert_eq!(s("(x^2 - 1)/(x^2 + 2*x + 1)"), "(x - 1)/(x + 1)");
+    assert_eq!(s("(x^4 - 1)/(x^2 - 1)"), "x^2 + 1 {x - 1 ≠ 0}{x + 1 ≠ 0}");
+    assert_eq!(s("(x^3 + 1)/(x + 1)"), "x^2 - x + 1 {x + 1 ≠ 0}");
+    // only the common part: what's left keeps its written form
+    assert_eq!(s("(x^3 - x)/(x^2 - 2*x + 1)"), "(x^2 + x)/(x - 1)");
+    // in any one atom, and term by term in a sum
+    assert_eq!(s("(sin(y)^2 - 1)/(sin(y) - 1)"), "sin(y) + 1 {sin(y) - 1 ≠ 0}");
+    assert_eq!(s("(x^2 - 1)/(x - 1) + 1"), "x + 2 {x - 1 ≠ 0}");
+    // nothing in common: as before
+    assert_eq!(s("(x^2 + 1)/(x - 1)"), "(x^2 + 1)/(x - 1)");
+    assert_eq!(s("(x + 1)/(y + 1)"), "(x + 1)/(y + 1)");
+    // two atoms: the homogeneous case isn't built (ROADMAP "C2d as built")
+    assert_eq!(s("(x^2 - y^2)/(x - y)"), "(x^2 - y^2)/(x - y)");
+}
+
+#[test]
+fn the_expanded_form_is_kept_only_when_smaller() {
+    assert_eq!(s("x*(y + 1) - x*y"), "x");
+    assert_eq!(s("(x + 1)^2 - x^2"), "2*x + 1");
+    assert_eq!(s("(x + 1)^2"), "(x + 1)^2");
+    assert_eq!(s("(x - 1)*(x + 1)"), "x^2 - 1");
+    assert_eq!(s("x*(x + 1)"), "x*(x + 1)");
+}
+
+#[test]
+fn a_cancelled_hole_is_still_a_hole_when_drawn() {
+    let d = diff(&parse("(x^3 - x)/(x - 1)").unwrap(), "x").unwrap();
+    let f = compile(&d, &["x"]).unwrap();
+    assert!(f.eval(&[1.0]).is_nan(), "{d}");
+    assert_eq!(f.eval(&[2.0]), 5.0);
 }

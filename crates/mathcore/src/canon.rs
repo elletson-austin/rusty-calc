@@ -35,7 +35,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Constant, Expr, Func, Func2, MAX_DEPTH, children};
+use crate::expr::{BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, Rel, children};
 use crate::number::Number;
 use crate::rational::Rational;
 
@@ -114,6 +114,8 @@ impl PartialOrd for Product {
 pub(crate) enum Piece {
     NonZero(Canon),
     Defined(Canon),
+    /// A chain of comparisons that must hold: a guard's `{0 < x ≤ 1}` (C2c′).
+    Holds(Vec<Canon>, Vec<Rel>),
 }
 
 impl Canon {
@@ -221,6 +223,9 @@ fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
         Expr::Integrate { var, .. } => {
             atom(Atom::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() })
         }
+        // the value; its conditions are pieces that must hold (`note`), which is how
+        // `simplify` gives them back as guards
+        Expr::Guarded(..) => *next(),
     })
 }
 
@@ -257,6 +262,24 @@ fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>) {
                 lo: child(1),
                 hi: child(2),
             }));
+        }
+        Expr::Guarded(_, conditions) => {
+            // parts[0] is the value; then each condition's expressions, in order
+            let mut at = 1;
+            for c in conditions {
+                let n = c.exprs().len();
+                let mine = &parts[at..at + n];
+                at += n;
+                match c {
+                    Condition::NonZero(_) => nonzero(&mine[0], pieces),
+                    Condition::Defined(_) => {
+                        pieces.insert(Piece::Defined(mine[0].clone()));
+                    }
+                    Condition::Compare { ops, .. } => {
+                        pieces.insert(Piece::Holds(mine.to_vec(), ops.clone()));
+                    }
+                }
+            }
         }
     }
 }
@@ -644,9 +667,15 @@ pub fn expand(expr: &Expr) -> Result<Expr> {
         }
         TooBig::Number => MathError::new("expanding gives a number too big to work out"),
     })?;
-    expanded.to_expr().ok_or_else(|| {
-        MathError::new(format!("expanding gives too many terms to write out (more than {MAX_DEPTH})"))
-    })
+    let too_long =
+        || MathError::new(format!("expanding gives too many terms to write out (more than {MAX_DEPTH})"));
+    let result = expanded.to_expr().ok_or_else(too_long)?;
+    // what Canon cancelled stays a hole: expand(x^2/x) is x {x ≠ 0} (C2c′)
+    let result = crate::simplify::keeping_domain(expr, result);
+    if crate::expr::depth(&result) > MAX_DEPTH {
+        return Err(too_long());
+    }
+    Ok(result)
 }
 
 impl Canon {
