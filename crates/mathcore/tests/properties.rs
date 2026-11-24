@@ -3,9 +3,9 @@
 mod common;
 
 use mathcore::{
-    BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Number, Poly, PolyFactors,
-    Problem, Rational, Rel, compile, diff, free_vars, graph_of, parse, parse_definition, parse_with,
-    simplify, simplify_keeping_form, solve_linear,
+    BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, Number, Poly,
+    PolyFactors, Problem, Rational, Rel, compile, diff, free_vars, graph_of, parse, parse_definition,
+    parse_with, simplify, simplify_keeping_form, solve_linear,
 };
 use proptest::prelude::*;
 
@@ -283,12 +283,37 @@ fn small_rational() -> impl Strategy<Value = Rational> {
     (-(1i128 << 60)..(1i128 << 60), 1i128..(1i128 << 60)).prop_map(|(n, d)| Rational::new(n, d).unwrap())
 }
 
+/// An independent gcd, the oracle `Integer::gcd` is checked against (on purpose not the
+/// library's own).
 fn gcd(a: i128, b: i128) -> u128 {
     let (mut a, mut b) = (a.unsigned_abs(), b.unsigned_abs());
     while b != 0 {
         (a, b) = (b, a % b);
     }
     a
+}
+
+/// The numerator and denominator as plain numbers.
+fn parts(q: Rational) -> (i128, i128) {
+    (q.numer().to_i128().unwrap(), q.denom().to_i128().unwrap())
+}
+
+/// Any Integer: every i128 but the lowest.
+fn integer() -> impl Strategy<Value = Integer> {
+    (i128::MIN + 1..=i128::MAX).prop_map(|n| Integer::new(n).unwrap())
+}
+
+/// Pairs of Integers that share a factor and whose product fits, half the time; any two
+/// otherwise. Two random i128s almost never share a factor and their product almost always
+/// overflows, so without these a wrong gcd or lcm would pass (a planted lcm without the
+/// gcd did, 2026-11-24).
+fn integer_pair() -> impl Strategy<Value = (Integer, Integer)> {
+    let part = || -(1i128 << 40)..(1i128 << 40);
+    prop_oneof![
+        (integer(), integer()),
+        (part(), part(), part())
+            .prop_map(|(g, m, n)| (Integer::new(g * m).unwrap(), Integer::new(g * n).unwrap())),
+    ]
 }
 
 /// The exact value of a float, m·2^e, when it fits.
@@ -316,17 +341,54 @@ proptest! {
     fn rationals_are_in_lowest_terms(n in i128::MIN..=i128::MAX, d in i128::MIN..=i128::MAX) {
         match Rational::new(n, d) {
             Some(q) => {
-                prop_assert!(q.denom() > 0);
-                prop_assert_eq!(gcd(q.numer(), q.denom()), 1);
-                prop_assert!(q.numer() != i128::MIN);
-                prop_assert_eq!(n.signum() * d.signum(), q.numer().signum());
-                if let (Some(l), Some(r)) = (n.checked_mul(q.denom()), q.numer().checked_mul(d)) {
+                let (num, den) = parts(q);
+                prop_assert!(den > 0);
+                prop_assert_eq!(gcd(num, den), 1);
+                prop_assert!(num != i128::MIN);
+                prop_assert_eq!(n.signum() * d.signum(), num.signum());
+                if let (Some(l), Some(r)) = (n.checked_mul(den), num.checked_mul(d)) {
                     prop_assert_eq!(l, r);
                 }
             }
             // reducing only shrinks the parts, so only a 2^127 can fail to fit
             None => prop_assert!(d == 0 || n == i128::MIN || d == i128::MIN, "{}/{} should be a fraction", n, d),
         }
+    }
+
+    /// Integer's gcd is the greatest common divisor of the magnitudes (checked against an
+    /// independent one), and its lcm the least common multiple, wherever it fits.
+    #[test]
+    fn integer_gcd_and_lcm_are_right((a, b) in integer_pair()) {
+        let (x, y) = (a.to_i128().unwrap(), b.to_i128().unwrap());
+        let g = a.gcd(b);
+        prop_assert_eq!(g.to_i128().unwrap() as u128, gcd(x, y));
+        prop_assert_eq!(b.gcd(a), g, "symmetric");
+        prop_assert!(g.signum() >= 0);
+        match a.checked_lcm(b) {
+            Some(l) if a.is_zero() || b.is_zero() => prop_assert!(l.is_zero()),
+            Some(l) => {
+                // lcm · gcd = |a · b|, checked as lcm / |b| · gcd = |a| to stay in range
+                let (quotient, remainder) = l.checked_div_rem(b.abs()).unwrap();
+                prop_assert!(remainder.is_zero(), "{} is a multiple of {}", l, b);
+                prop_assert_eq!(quotient.checked_mul(g), Some(a.abs()));
+            }
+            // only past i128: |a|/g · |b| doesn't fit
+            None => prop_assert!(((x.unsigned_abs() / gcd(x, y)) as i128).checked_mul(y.abs()).is_none()),
+        }
+    }
+
+    /// Integer arithmetic matches i128's wherever the result is an Integer, and is None
+    /// exactly where it isn't (overflow, or i128::MIN).
+    #[test]
+    fn integer_arithmetic_matches_i128((a, b) in integer_pair()) {
+        let (x, y) = (a.to_i128().unwrap(), b.to_i128().unwrap());
+        let fits = |r: Option<i128>| r.filter(|&r| r != i128::MIN);
+        prop_assert_eq!(a.checked_add(b).and_then(Integer::to_i128), fits(x.checked_add(y)));
+        prop_assert_eq!(a.checked_sub(b).and_then(Integer::to_i128), fits(x.checked_sub(y)));
+        prop_assert_eq!(a.checked_mul(b).and_then(Integer::to_i128), fits(x.checked_mul(y)));
+        prop_assert_eq!(a.checked_rem(b).and_then(Integer::to_i128), x.checked_rem(y));
+        prop_assert_eq!(a.cmp(&b), x.cmp(&y));
+        prop_assert_eq!((-a).to_i128(), Some(-x));
     }
 
     /// Arithmetic never panics: it answers, or gives None on overflow.
@@ -367,7 +429,7 @@ proptest! {
     /// With medium parts nothing overflows, and the answers match cross-multiplication.
     #[test]
     fn small_rational_arithmetic_matches_cross_multiplying(a in small_rational(), b in small_rational()) {
-        let (p, q, r, s) = (a.numer(), a.denom(), b.numer(), b.denom());
+        let ((p, q), (r, s)) = (parts(a), parts(b));
         prop_assert_eq!(a.checked_mul(b), Rational::new(p * r, q * s));
         prop_assert_eq!(a.checked_add(b), Rational::new(p * s + r * q, q * s));
         prop_assert_eq!(a.cmp(&b), (p * s).cmp(&(r * q)));
@@ -1017,7 +1079,7 @@ proptest! {
         prop_assert_eq!(q.checked_scale(c).unwrap(), p.clone());
         if !p.is_zero() {
             prop_assert!(q.coeffs().iter().all(|c| c.is_integer()), "{:?}", q);
-            prop_assert_eq!(q.coeffs().iter().fold(0, |g, c| gcd(g as i128, c.numer())), 1);
+            prop_assert_eq!(q.coeffs().iter().fold(0, |g, c| gcd(g as i128, c.numer().to_i128().unwrap())), 1);
             prop_assert!(q.lead().unwrap().signum() > 0);
         }
     }

@@ -60,7 +60,9 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
                       functions, tangents (linearize), meaning (when
                       two plot texts are the same plot), numbers
                       (Number: exact Rational or approximate f64;
-                      pi and e are Expr::Const symbols; Track C),
+                      pi and e are Expr::Const symbols; Track C;
+                      exact/ holds Integer and Rational, the only
+                      code that knows they're i128 inside),
                       canonical forms (Canon: like terms collected,
                       kept in print order; expand multiplies out,
                       bounded by terms and work), simplify (into Canon and
@@ -106,8 +108,9 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
   Match exhaustively on our own enums: no `_ =>` arm that would hide a newly added variant.
 - **One home per helper.** Before writing a helper (a gcd, a bound, a conversion), search
   for an existing one; if it's private where it lives, make it shared there instead of
-  copying it. Integer arithmetic lives in one place, fraction arithmetic in `Rational`
-  (`docs/design/numbers.md`: four copies of gcd had grown, one per CAS step).
+  copying it. Integer arithmetic lives in `Integer`, fraction arithmetic in `Rational`
+  (both in `mathcore/src/exact/`; `docs/design/numbers.md`: four copies of gcd had grown,
+  one per CAS step). Outside `exact/`, no code does arithmetic on i128 parts.
 - **Keep it easy to picture.** Plain owned data and `Clone`. No `Rc`/`RefCell`, no lifetimes
   on public structs, no trait objects or generics unless a second real use exists. If a
   design needs them, stop and ask.

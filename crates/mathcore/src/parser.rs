@@ -328,7 +328,7 @@ fn fraction(op: BinOp, left: Expr, right: Expr) -> Expr {
     if op == BinOp::Div
         && let (Expr::Num(a), Expr::Num(b)) = (&left, &right)
         && a.exact_integer().is_some()
-        && b.exact_integer().is_some_and(|b| b != 0)
+        && b.exact_integer().is_some_and(|b| !b.is_zero())
         && let Some(quotient) = Number::fold(BinOp::Div, *a, *b)
     {
         return Expr::Num(quotient);

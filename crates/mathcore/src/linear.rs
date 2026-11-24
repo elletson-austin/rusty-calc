@@ -11,7 +11,7 @@
 //! solution (singular) or a number overflows, never a wrong answer. Bounded: at most
 //! `MAX_UNKNOWNS` unknowns, so at most that many cubed steps.
 
-use crate::rational::Rational;
+use crate::exact::Rational;
 
 /// The most unknowns a system may have.
 pub const MAX_UNKNOWNS: usize = 64;

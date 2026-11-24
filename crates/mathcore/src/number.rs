@@ -10,8 +10,8 @@
 use std::cmp::Ordering;
 use std::fmt;
 
+use crate::exact::{Integer, Rational};
 use crate::expr::{BinOp, format_number};
-use crate::rational::Rational;
 
 /// Equality and order are total, so canonical forms can use numbers in map keys: exact
 /// numbers by value, then approximate ones by value (0 and -0 are equal). An exact 1/10 and
@@ -52,7 +52,7 @@ impl Eq for Number {}
 impl Number {
     /// An exact whole number.
     pub fn int(n: i64) -> Number {
-        Number::Exact(Rational::integer(i128::from(n)).expect("every i64 fits in an i128 above i128::MIN"))
+        Number::Exact(Rational::from(Integer::from(n)))
     }
 
     /// A number literal as the tokenizer reads it (`3`, `0.1`, `.5`, `3e2`): exact, digit
@@ -91,11 +91,11 @@ impl Number {
 
     /// Exactly the whole number `n` (an approximate number never is).
     pub fn is_int(self, n: i64) -> bool {
-        matches!(self, Number::Exact(q) if q.to_integer() == Some(i128::from(n)))
+        matches!(self, Number::Exact(q) if q.to_integer() == Some(Integer::from(n)))
     }
 
     /// The whole number this is, if it's exact and whole.
-    pub fn exact_integer(self) -> Option<i128> {
+    pub fn exact_integer(self) -> Option<Integer> {
         match self {
             Number::Exact(q) => q.to_integer(),
             Number::Approx(_) => None,
@@ -125,9 +125,9 @@ impl Number {
             BinOp::Div => p.checked_div(q),
             BinOp::Pow => {
                 let k = q.to_integer()?;
-                let power = match i32::try_from(k) {
-                    Ok(k) => p.pow(k),
-                    Err(_) => unit_power(p, k),
+                let power = match k.to_i64().and_then(|k| i32::try_from(k).ok()) {
+                    Some(k) => p.pow(k),
+                    None => unit_power(p, k),
                 };
                 return power.map(Number::Exact);
             }
@@ -147,12 +147,12 @@ impl Number {
 
 /// p^k for a power too big to work out in general, when the answer doesn't grow: 0, 1
 /// and −1 to any power (1^8589934592 is 1, so it prints as 1 and reads back as itself).
-fn unit_power(p: Rational, k: i128) -> Option<Rational> {
+fn unit_power(p: Rational, k: Integer) -> Option<Rational> {
     if p == Rational::ONE {
         Some(Rational::ONE)
     } else if p == -Rational::ONE {
-        Some(if k % 2 == 0 { Rational::ONE } else { -Rational::ONE })
-    } else if p == Rational::ZERO && k > 0 {
+        Some(if k.is_even() { Rational::ONE } else { -Rational::ONE })
+    } else if p == Rational::ZERO && k.signum() > 0 {
         Some(Rational::ZERO)
     } else {
         None

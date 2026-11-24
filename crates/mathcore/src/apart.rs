@@ -25,12 +25,12 @@ use std::collections::BTreeSet;
 
 use crate::canon::Canon;
 use crate::error::{MathError, Result};
+use crate::exact::Rational;
 use crate::expr::{Expr, MAX_DEPTH, depth, free_vars};
 use crate::factor::over_one_denominator;
 use crate::linear::solve_linear;
 use crate::number::Number;
 use crate::poly::Poly;
-use crate::rational::Rational;
 
 /// The highest degree of a denominator `apart` splits.
 pub const MAX_APART_DEGREE: usize = 30;

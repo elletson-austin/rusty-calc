@@ -35,9 +35,9 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{MathError, Result};
+use crate::exact::{Integer, Rational};
 use crate::expr::{BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, Rel, children};
 use crate::number::Number;
-use crate::rational::Rational;
 
 /// An expression in canonical form: a number plus terms (product ↦ coefficient). An exact 0
 /// coefficient never appears (an approximate one can: only an exact 0 vanishes).
@@ -382,7 +382,7 @@ fn lone_atom(c: &Canon) -> Option<&Atom> {
 
 /// The exponent as a whole number, if it is one (and fits an i64).
 fn whole_power(exponent: &Canon) -> Option<i64> {
-    exponent.as_number().and_then(Number::exact_integer).and_then(|k| i64::try_from(k).ok())
+    exponent.as_number().and_then(Number::exact_integer).and_then(Integer::to_i64)
 }
 
 fn is_zero(n: Number) -> bool {
@@ -641,20 +641,12 @@ fn stays_a_product(c: Number, group: &Canon) -> bool {
 /// (the lead is m; every prime of m is all of some denominator's, which the numerator over
 /// it doesn't share). `None` when a coefficient is approximate or the lcm overflows.
 fn whole_multiplier(group: &Canon) -> Option<Rational> {
-    let mut m: i128 = 1;
+    let mut m = Integer::ONE;
     for n in group.terms.values().chain([&group.constant]) {
         let Number::Exact(q) = n else { return None };
-        let d = q.denom();
-        m = (m / gcd(m, d)).checked_mul(d)?;
+        m = m.checked_lcm(q.denom())?;
     }
-    Rational::integer(m)
-}
-
-fn gcd(mut a: i128, mut b: i128) -> i128 {
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a.abs()
+    Some(Rational::from(m))
 }
 
 /// c·(sum) multiplied out, when taking c back out (as `as_factor` does when the sum is used
@@ -797,7 +789,8 @@ impl Atom {
                 let (base, exponent) = (next(), next());
                 // a whole power past i64 of a sum (an atom only because it's too big to
                 // combine) would be that many terms: not left silently unexpanded
-                let whole = exponent.as_number().and_then(Number::exact_integer).is_some_and(|k| k > 0);
+                let whole =
+                    exponent.as_number().and_then(Number::exact_integer).is_some_and(|k| k.signum() > 0);
                 if whole && term_count(&base) > 1 {
                     return Err(TooBig::Terms);
                 }
@@ -1033,7 +1026,7 @@ impl Canon {
 /// The most a term's number, and the product of what its groups are multiplied by, may be
 /// for `sharing`: so reading the printed term back multiplies numbers no bigger than
 /// 10^24, never near i128's edge, and gives exactly the same coefficient.
-const SHARE_LIMIT: i128 = 1_000_000_000_000;
+const SHARE_LIMIT: i64 = 1_000_000_000_000;
 
 /// How a term prints its groups (C2a): each with whole coefficients, sharing out the term's
 /// number. Canonically (2x − 1)(3x + 1) is 6·(x − 1/2)·(x + 1/3); it prints as
@@ -1046,15 +1039,16 @@ const SHARE_LIMIT: i128 = 1_000_000_000_000;
 fn sharing(c: Number, product: &Product) -> (Number, Vec<Option<Canon>>) {
     let mut shared = vec![None; product.0.len()];
     let Number::Exact(q) = c else { return (c, shared) };
-    if q.numer().unsigned_abs() > SHARE_LIMIT as u128 || q.denom() > SHARE_LIMIT {
+    let limit = Integer::from(SHARE_LIMIT);
+    if q.numer().abs() > limit || q.denom() > limit {
         return (c, shared);
     }
-    let (mut left, mut total) = (q, 1i128);
+    let (mut left, mut total) = (q, Integer::ONE);
     for ((atom, &k), slot) in product.0.iter().zip(&mut shared) {
         let Atom::Group(group) = atom else { continue };
         let Some(m) = whole_multiplier(group).filter(|&m| m != Rational::ONE) else { continue };
         let Some(power) = i32::try_from(k.unsigned_abs()).ok().and_then(|k| m.pow(k)) else { continue };
-        let Some(next) = total.checked_mul(power.numer()).filter(|&t| t <= SHARE_LIMIT) else { continue };
+        let Some(next) = total.checked_mul(power.numer()).filter(|&t| t <= limit) else { continue };
         let Some(whole) = distribute(Number::Exact(m), group) else { continue };
         let Some(rest) = (if k > 0 { left.checked_div(power) } else { left.checked_mul(power) }) else {
             continue;
@@ -1098,8 +1092,7 @@ fn sign_op(c: Number) -> BinOp {
 /// One term, c times the product (its atoms already printed): its size, or with its sign
 /// when `signed` (the first term of a sum, where there's no subtraction to carry it).
 fn term(c: Number, product: &Product, printed: Vec<Built>, signed: bool) -> Option<Built> {
-    let whole =
-        |n: i128| Expr::Num(Number::Exact(Rational::integer(n).expect("a numerator is never i128::MIN")));
+    let whole = |n: Integer| Expr::Num(Number::Exact(Rational::from(n)));
     let size = if c.is_negative() { -c } else { c };
     // the denominators go under one bar (x/(2*y), not 1/2*x/y), unless a number atom is
     // there too: 0 would swallow the rest, as 1/(2*0) and 1/(0*y) read back as 1/0. Then

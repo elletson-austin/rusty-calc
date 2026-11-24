@@ -1,6 +1,6 @@
 # Numbers: exact integers and fractions (O4)
 
-Status: decided (O4a–O4c to build) · Front: O, then C · Touches: mathcore (rational.rs, number.rs, canon.rs, poly.rs, factor.rs, linear.rs)
+Status: decided; O4a built 2026-11-24, O4b–O4c to build · Front: O, then C · Touches: mathcore (rational.rs, number.rs, canon.rs, poly.rs, factor.rs, linear.rs)
 Dates: decided 2026-11-24
 
 The design record for exact numbers: what exists, where its limits come from, and the plan.
@@ -51,7 +51,7 @@ never pass for exact. Both stay.
 
 ## Plan
 
-- [ ] **O4a. One home for exact integers.** A new `Integer` type in mathcore (i128 inside,
+- [x] **O4a. One home for exact integers.** A new `Integer` type in mathcore (i128 inside,
       private), with what callers need: checked arithmetic, `gcd`, `lcm`, `abs`,
       comparisons, divisors for the rational-root search. `Rational`'s parts become
       `Integer`; the four gcd copies and the two content loops are deleted in favor of
@@ -70,7 +70,46 @@ never pass for exact. Both stay.
 O4b and O4c are Track C work (their notes go in `cas/c2-polynomials.md` as built); O4a
 comes first, since both build on `Integer`.
 
-## The rule (for CLAUDE.md, with O4a)
+## O4a as built (2026-11-24)
+
+As planned, except:
+
+- **A folder, `mathcore/src/exact/`**, holds `integer.rs` (new) and `rational.rs` (moved
+  in). `Integer`'s i128 field is `pub(super)`: visible to `Rational`, whose overflow-safe
+  algorithms (comparing by continued fractions, digits without multiplying) work on the
+  parts directly, and to nothing else. So the promise is "a move to bigints changes
+  `exact/`", two files, not one. `exact/mod.rs` says so, with the one exception: both
+  types are `Copy`, which a big integer wouldn't be; dropping `Copy` would be part of that
+  move, the compiler pointing at each place that relies on it.
+- **One Euclid loop in the crate:** `gcd_u128` in `integer.rs`, used by `Integer::gcd`
+  and by `Rational`. The copies in `rational.rs`, `canon.rs`, `poly.rs` and `factor.rs`
+  are gone; `Rational::content` replaces the two content loops (`Poly::primitive`,
+  factor's common factor), and `Integer::checked_lcm` replaces canon's lcm loop.
+- **The API:** `Integer::new(i128)` (None only for i128::MIN), `From<i64>`, `to_i128` /
+  `to_i64` ("if it fits"), `is_zero`, `is_even`, `signum`, `abs`, `checked_add` / `sub` /
+  `mul` / `div_rem` / `rem`, `gcd`, `checked_lcm`, `Neg`, `Ord`, `Display`. `Rational`
+  gains `of(Integer, Integer)`, `From<Integer>` and `content`; `numer()`, `denom()`,
+  `to_integer()` and `Number::exact_integer()` now give `Integer`. Building a `Rational`
+  from machine integers (`Rational::new(i128, i128)`, `integer(i128)`) stays: a
+  conversion *in* is fine with bigints too.
+- **Callers:** `canon`, `factor`, `number`, `parser` and `poly` use `Integer`; the only
+  i128 left outside `exact/` is in comments and in those conversions in.
+  `factor`'s `TRIAL_LIMIT` and canon's `SHARE_LIMIT` became i64 constants.
+- **Tests:** `tests/integer.rs` (8 examples: construction, exact-or-nothing arithmetic,
+  division, gcd, lcm, sign, the Rational bridge, content); properties
+  `integer_gcd_and_lcm_are_right` (against the tests' own independent gcd) and
+  `integer_arithmetic_matches_i128`. **A planted lcm without the gcd passed the first
+  version of the properties** (only the examples caught it): two random i128s almost
+  never share a factor and their product almost always overflows. The generator
+  `integer_pair` now makes half its pairs share a factor with a product that fits; then
+  the planted lcm and a planted gcd (capped at 1) were each caught by the properties.
+  The old tests changed only to read parts through `to_i128()`. No behavior change: every
+  existing test passes unchanged in what it checks.
+- **The 200 000-case run** passed every property but one, `simplify_is_idempotent`,
+  which also fails on the commit before O4a: a `simplify` bug with an approximate zero,
+  recorded in `cas/c2-polynomials.md` ("Found after C2") and fixed as its own step.
+
+## The rule (in CLAUDE.md since O4's decisions)
 
 **One home per helper.** Before writing a helper (a gcd, a bound, a conversion), search for
 an existing one; if it's private where it lives, make it shared there rather than copying

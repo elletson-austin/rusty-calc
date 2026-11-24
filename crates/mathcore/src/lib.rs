@@ -19,6 +19,7 @@ mod contours;
 mod definitions;
 mod equation;
 mod error;
+mod exact;
 mod expr;
 mod factor;
 mod grid;
@@ -30,7 +31,6 @@ mod parametric;
 mod parser;
 mod poly;
 mod quadrature;
-mod rational;
 mod restrict;
 mod sampling;
 mod simplify;
@@ -52,6 +52,7 @@ pub use definitions::{
 };
 pub use equation::{Axis, Equation, graph_of, parse_equation, parse_equation_with};
 pub use error::{MathError, Result};
+pub use exact::{Integer, Rational};
 pub use expr::{
     BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, depth, format_number, free_vars,
     lift_guards, size,
@@ -66,7 +67,6 @@ pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametri
 pub use parser::{MAX_LENGTH, parse, parse_with};
 pub use poly::{Poly, SquareFree};
 pub use quadrature::{Rule, gauss_legendre};
-pub use rational::Rational;
 pub use restrict::{
     CompiledRestriction, MAX_COMPARISONS, MAX_RESTRICTIONS, Restriction, parse_restrictions,
     split_restrictions,

@@ -18,7 +18,7 @@
 //! gcd per degree.
 
 use crate::canon::Canon;
-use crate::rational::Rational;
+use crate::exact::Rational;
 
 /// A polynomial with exact coefficients, lowest power first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,12 +180,7 @@ impl Poly {
     /// denominators being in lowest terms.
     pub fn primitive(&self) -> Option<(Rational, Poly)> {
         let Some(lead) = self.lead() else { return Some((Rational::ZERO, Poly::zero())) };
-        let (mut g, mut l) = (0i128, 1i128);
-        for c in &self.coeffs {
-            g = gcd(g, c.numer());
-            l = (l / gcd(l, c.denom())).checked_mul(c.denom())?;
-        }
-        let magnitude = Rational::new(g, l)?; // g > 0: the lead isn't 0
+        let magnitude = Rational::content(&self.coeffs)?; // > 0: the lead isn't 0
         let content = if lead.signum() < 0 { -magnitude } else { magnitude };
         let mut part = Vec::with_capacity(self.coeffs.len());
         for &c in &self.coeffs {
@@ -255,14 +250,4 @@ impl std::ops::Neg for Poly {
     fn neg(self) -> Poly {
         Poly { coeffs: self.coeffs.into_iter().map(|c| -c).collect() }
     }
-}
-
-/// The gcd of the magnitudes, as an i128 (it divides a magnitude below 2^127, so it fits;
-/// gcd(0, 0) is 0).
-fn gcd(a: i128, b: i128) -> i128 {
-    let (mut a, mut b) = (a.unsigned_abs(), b.unsigned_abs());
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a as i128
 }

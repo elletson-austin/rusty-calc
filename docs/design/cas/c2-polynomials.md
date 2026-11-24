@@ -416,3 +416,12 @@ After C2c (2026-11-23, in a menu; the user took the recommendation on each):
     them, decision 6 (keep the expanded form when smaller) is skipped, so
     `show factor(x^2 - 1)` stays `(x - 1)*(x + 1)`. Guards are still found. Elsewhere
     decision 6 applies as decided (`show x*(y + 1) - x*y` is `x`). Goes in C2d.
+
+**Found after C2 (2026-11-24, by O4a's 200 000-case property run): `simplify` isn't
+idempotent with an approximate zero.** `simplify_is_idempotent` fails on
+`((pi + approx(0))/(-2) + pi^2)*pi`: simplifying once gives
+`pi*(pi^2 - pi/2 + approx(0))`, simplifying that gives `pi*(2*pi^2 - (pi + approx(0)))/2`.
+Not caused by O4a: the same seed fails on 733eada, the commit before it. Proptest's seed:
+`cc 9e00b2644b30dd6f98e5fdfaf6efd396fed56f7c685fee3b517e29e3c9679f68` (kept out of
+`properties.proptest-regressions` until the fix, so `cargo test` stays green; the fix adds
+it back). The user chose to commit O4a first, then fix this as its own step.

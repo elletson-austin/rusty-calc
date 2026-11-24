@@ -1,7 +1,7 @@
 //! Exact fractions (Track C, C1a): the examples. The laws they follow for every input are
 //! property tests in properties.rs.
 
-use mathcore::Rational;
+use mathcore::{Integer, Rational};
 use std::cmp::Ordering;
 
 fn r(num: i128, den: i128) -> Rational {
@@ -12,13 +12,18 @@ fn int(n: i128) -> Rational {
     Rational::integer(n).unwrap()
 }
 
+/// The numerator and denominator as plain numbers.
+fn parts(q: Rational) -> (i128, i128) {
+    (q.numer().to_i128().unwrap(), q.denom().to_i128().unwrap())
+}
+
 #[test]
 fn fractions_are_kept_in_lowest_terms_with_a_positive_denominator() {
     assert_eq!(r(2, 4), r(1, 2));
-    assert_eq!((r(2, 4).numer(), r(2, 4).denom()), (1, 2));
-    assert_eq!((r(1, -2).numer(), r(1, -2).denom()), (-1, 2));
-    assert_eq!((r(-3, -6).numer(), r(-3, -6).denom()), (1, 2));
-    assert_eq!((r(0, -5).numer(), r(0, -5).denom()), (0, 1));
+    assert_eq!(parts(r(2, 4)), (1, 2));
+    assert_eq!(parts(r(1, -2)), (-1, 2));
+    assert_eq!(parts(r(-3, -6)), (1, 2));
+    assert_eq!(parts(r(0, -5)), (0, 1));
     assert_eq!(r(6, 3), int(2));
 }
 
@@ -87,7 +92,7 @@ fn overflow_gives_nothing_instead_of_a_wrong_answer() {
 fn whole_numbers() {
     assert!(int(7).is_integer());
     assert!(!r(7, 2).is_integer());
-    assert_eq!(int(-7).to_integer(), Some(-7));
+    assert_eq!(int(-7).to_integer().and_then(Integer::to_i128), Some(-7));
     assert_eq!(r(7, 2).to_integer(), None);
     assert!(Rational::ZERO.is_zero());
     assert_eq!((r(-1, 3).signum(), Rational::ZERO.signum(), r(1, 3).signum()), (-1, 0, 1));

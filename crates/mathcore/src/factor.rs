@@ -29,10 +29,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::canon::{Canon, TermView};
 use crate::error::{MathError, Result};
+use crate::exact::{Integer, Rational};
 use crate::expr::{BinOp, Expr, MAX_DEPTH, depth};
 use crate::number::Number;
 use crate::poly::Poly;
-use crate::rational::Rational;
 
 /// `expr` factored over the rationals (see the module's notes). A `MathError` when a
 /// coefficient is approximate (factoring needs exact numbers) or the result is too big to
@@ -105,7 +105,7 @@ impl Factored {
             *total = total.checked_add(k.checked_abs()?)?;
         }
         downs.retain(|_, k| *k != 0);
-        let whole = |n: i128| Some(Number::Exact(Rational::integer(n)?));
+        let whole = |n: Integer| Some(Number::Exact(Rational::from(n)));
         if !ups.keys().any(|f| downs.contains_key(f)) {
             let mut all: Vec<(Canon, i64)> = ups.into_iter().collect();
             all.extend(downs.into_iter().map(|(f, k)| (f, -k)));
@@ -240,7 +240,7 @@ fn polynomial(n: &Canon) -> Factored {
 /// Steps 2–4 (see `polynomial`); `None` if a number overflows.
 fn common_factor(views: &[TermView], coefficients: &[Rational]) -> Option<Factored> {
     // the first term printed positive (decision 9): the content takes the sign
-    let size = content(coefficients).unwrap_or(Rational::ONE);
+    let size = Rational::content(coefficients).unwrap_or(Rational::ONE);
     let content = if coefficients[0].signum() < 0 { -size } else { size };
     let lows = lowest_powers(views);
     let mut rest = Vec::new();
@@ -258,17 +258,6 @@ fn common_factor(views: &[TermView], coefficients: &[Rational]) -> Option<Factor
     let mut factors: Vec<(Canon, i64)> = lows.into_iter().filter(|&(_, k)| k != 0).collect();
     factors.extend(parts);
     Some(Factored { c: content.checked_mul(c)?, factors })
-}
-
-/// The content of the coefficients: gcd of the numerators over lcm of the denominators,
-/// positive. `None` when the lcm overflows.
-fn content(coefficients: &[Rational]) -> Option<Rational> {
-    let (mut g, mut l) = (0i128, 1i128);
-    for c in coefficients {
-        g = gcd(g, c.numer());
-        l = (l / gcd(l, c.denom())).checked_mul(c.denom())?;
-    }
-    Rational::new(g, l)
 }
 
 /// A sum with nothing in common factored, steps 3 and 4: a number and the factors.
@@ -361,7 +350,7 @@ pub struct PolyFactors {
 /// rest stays unfactored.
 const MAX_ROOT_WORK: usize = 100_000;
 /// Divisors are found by trial division up to this.
-const TRIAL_LIMIT: i128 = 1_000_000;
+const TRIAL_LIMIT: i64 = 1_000_000;
 
 impl Poly {
     /// This factored over the rationals (see `PolyFactors`): square-free parts, then each
@@ -403,7 +392,6 @@ impl Poly {
 /// The linear factors (q·x − p) of `part` (primitive) for its rational roots p/q, each with
 /// how many times it divides, and what's left.
 fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
-    let int = |n: i128| Rational::integer(n).expect("a numerator is never i128::MIN");
     let mut rest = part.clone();
     let mut found = Vec::new();
     let low = |p: &Poly| p.degree().is_none_or(|d| d <= 1);
@@ -431,7 +419,7 @@ fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
                     break 'search;
                 }
                 *work -= 1;
-                if gcd(p, q) != 1 || !ends.allow(p, q) {
+                if p.gcd(q) != Integer::ONE || !ends.allow(p, q) {
                     continue;
                 }
                 let cost = rest.coeffs().len();
@@ -439,12 +427,12 @@ fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
                     break 'search;
                 }
                 *work -= cost;
-                let root = Rational::new(p, q).expect("q > 0");
+                let root = Rational::of(p, q).expect("q > 0");
                 if rest.eval(root) != Some(Rational::ZERO) {
                     continue;
                 }
                 // divides out as many times as it goes (once, in a square-free part)
-                let linear = Poly::new(vec![int(-p), int(q)]).expect("degree 1");
+                let linear = Poly::new(vec![Rational::from(-p), Rational::from(q)]).expect("degree 1");
                 let mut times = 0;
                 while rest.degree().is_some_and(|d| d >= 1)
                     && let Some((quotient, remainder)) = rest.div_rem(&linear)
@@ -467,13 +455,13 @@ fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
 /// quick test before evaluating: if p/q is a root, p(x) = (q·x − p)·t(x) with t whole
 /// (Gauss's lemma), so q − p divides p(1) and q + p divides p(−1).
 struct Ends {
-    at_one: Option<i128>,
-    at_minus_one: Option<i128>,
+    at_one: Option<Integer>,
+    at_minus_one: Option<Integer>,
 }
 
 impl Ends {
     fn of(p: &Poly) -> Ends {
-        let (mut at_one, mut at_minus_one) = (Some(0i128), Some(0i128));
+        let (mut at_one, mut at_minus_one) = (Some(Integer::ZERO), Some(Integer::ZERO));
         for (k, c) in p.coeffs().iter().enumerate() {
             let c = c.numer();
             at_one = at_one.and_then(|v| v.checked_add(c));
@@ -484,9 +472,9 @@ impl Ends {
     }
 
     /// Whether p/q may be a root.
-    fn allow(&self, p: i128, q: i128) -> bool {
-        let divides = |d: Option<i128>, v: Option<i128>| match (d, v) {
-            (Some(d), Some(v)) if d != 0 => v.checked_rem(d).is_none_or(|r| r == 0),
+    fn allow(&self, p: Integer, q: Integer) -> bool {
+        let divides = |d: Option<Integer>, v: Option<Integer>| match (d, v) {
+            (Some(d), Some(v)) if !d.is_zero() => v.checked_rem(d).is_none_or(Integer::is_zero),
             _ => true, // 0 (the root ±1 itself) or an overflow: no test
         };
         divides(q.checked_sub(p), self.at_one) && divides(q.checked_add(p), self.at_minus_one)
@@ -495,29 +483,23 @@ impl Ends {
 
 /// The positive divisors of n ≠ 0, smallest first: all of them for |n| up to
 /// `TRIAL_LIMIT`², and only those up to `TRIAL_LIMIT` past it.
-fn divisors(n: i128) -> Vec<i128> {
+fn divisors(n: Integer) -> Vec<Integer> {
     let n = n.abs();
-    let complete = n <= TRIAL_LIMIT * TRIAL_LIMIT;
+    let limit = Integer::from(TRIAL_LIMIT);
+    let square = |d: Integer| d.checked_mul(d).expect("at most TRIAL_LIMIT², which fits");
+    let complete = n <= square(limit);
     let (mut small, mut large) = (Vec::new(), Vec::new());
-    let mut d = 1i128;
-    while d <= TRIAL_LIMIT && d * d <= n {
-        if n % d == 0 {
+    let mut d = Integer::ONE;
+    while d <= limit && square(d) <= n {
+        let (quotient, remainder) = n.checked_div_rem(d).expect("d is at least 1");
+        if remainder.is_zero() {
             small.push(d);
-            if complete && d * d != n {
-                large.push(n / d);
+            if complete && square(d) != n {
+                large.push(quotient);
             }
         }
-        d += 1;
+        d = d.checked_add(Integer::ONE).expect("at most TRIAL_LIMIT + 1");
     }
     small.extend(large.into_iter().rev());
     small
-}
-
-/// The gcd of the magnitudes (gcd(0, 0) is 0). Never i128::MIN here: numerators aren't.
-fn gcd(a: i128, b: i128) -> i128 {
-    let (mut a, mut b) = (a.abs(), b.abs());
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a
 }
