@@ -16,6 +16,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [special-functions.md](special-functions.md) | Step 6: gamma family, `x!`, trig family, erf and beta, Bessel J | F | built |
 | [complex.md](complex.md) | Step 8: complex numbers, opt-in | S | decided, revised by O3 |
 | [numbers.md](numbers.md) | O4: exact integers and fractions; one `Integer` type, better gcd and elimination, bigints later | O, C | built (O4a–O4c) |
+| [derivatives.md](derivatives.md) | D1 dual numbers (derivatives at points, one direction per pass); D2 the Jacobian as the one derivative | D | D1 built; D2 a design |
 | [values.md](values.md) | O3: what a value is: a space → a space (field^shape each side); complex in `Expr`, shapes above; naming, styles, type errors | O | decided |
 | [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests, mathcore's concerns in folders | O | O1–O6 done |
 | [cas/decisions.md](cas/decisions.md) | Track C: what it is, its three decisions, reading | C | decided |

@@ -192,6 +192,23 @@ proptest! {
         prop_assert!((numeric - symbolic).abs() <= 1e-4 * (1.0 + symbolic.abs()), "d/dx {} = {}: {} vs {}", e, diff(&e, "x").unwrap(), symbolic, numeric);
     }
 
+    /// Dual numbers and `diff` agree (D1, derivatives.md): along any direction u, the dual
+    /// pass gives ∂f/∂x·u₁ + ∂f/∂y·u₂ with `diff`'s partials, and the value as `eval` does.
+    /// Two independent paths through the chain rule, each the other's oracle.
+    #[test]
+    fn dual_numbers_agree_with_diff(
+        e in smooth_expr(), x in -1.5f64..1.5, y in -1.5f64..1.5, u in -2.0f64..2.0, v in -2.0f64..2.0,
+    ) {
+        let f = compile(&e, &["x", "y"]).unwrap();
+        let partial = |var: &str| compile(&diff(&e, var).unwrap(), &["x", "y"]).unwrap().eval(&[x, y]);
+        let symbolic = partial("x") * u + partial("y") * v;
+        let (value, dual) = f.eval_jvp(&[x, y], &[u, v]);
+        prop_assert_eq!(value.to_bits(), f.eval(&[x, y]).to_bits(), "{}: the value part is eval's", e);
+        prop_assume!(symbolic.is_finite() && symbolic.abs() < 1e12);
+        // the same calculus, rounded in a different order
+        prop_assert!((dual - symbolic).abs() <= 1e-9 * (1.0 + symbolic.abs()), "{}: dual {} vs diff {}", e, dual, symbolic);
+    }
+
     /// With `f(x, y) = e` and constants `a`, `b` defined, `f(a, b)` is e at (a, b):
     /// inlining constants and calls (Python roadmap Step 4b) never changes a value.
     #[test]

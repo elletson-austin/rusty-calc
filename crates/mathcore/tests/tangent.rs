@@ -40,6 +40,19 @@ fn linearize_refuses_points_where_it_has_no_tangent() {
 }
 
 #[test]
+fn a_kink_has_no_tangent() {
+    // derivatives.md, decision 5: once a flat line y = 0 at |x|'s kink
+    let err = linearize(&p("abs(x)"), &["x"], &[0.0]).unwrap_err().to_string();
+    assert!(err.contains("isn't differentiable at x = 0"), "{err}");
+    let err = linearize(&p("abs(x) + y"), &["x", "y"], &[0.0, 1.0]).unwrap_err().to_string();
+    assert!(err.contains("isn't differentiable at (0, 1)"), "{err}");
+    // away from the kink, as before
+    assert_eq!(linearize(&p("abs(x)"), &["x"], &[1.0]).unwrap().to_string(), "1 + (x - 1)");
+    // the cost, accepted: x|x| has slope 0 at 0, but the product rule meets |x|'s kink
+    assert!(linearize(&p("x*abs(x)"), &["x"], &[0.0]).is_err());
+}
+
+#[test]
 fn the_tangent_function() {
     assert_eq!(p("tangent(x^2 + y^2, 1, 2)").to_string(), "5 + 2*(x - 1) + 4*(y - 2)");
     assert_eq!(p("tangent(x^3, 2)").to_string(), "8 + 12*(x - 2)");

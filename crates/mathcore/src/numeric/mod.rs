@@ -8,6 +8,7 @@
 
 pub(crate) mod compile;
 pub(crate) mod contours;
+pub(crate) mod dual;
 pub(crate) mod grid;
 pub(crate) mod quadrature;
 pub(crate) mod special;

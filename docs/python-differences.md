@@ -97,6 +97,11 @@ cover.
   and what cancels is kept as guards (`show x/x` is `1 {x ≠ 0}`, where Python printed
   `x/x`). Mathcore parity: 23 `KNOWN_DIFFERENCES` entries, each checked equal to
   Python's answer on a grid of points (`known_differences_mean_the_same`).
+- **No derivative at a kink** (front D, `derivatives.md`, decision 5, 2026-11-25):
+  `diff(|x|)` is `sign(x) {x ≠ 0}` and `diff(sign(x))` is `0 {x ≠ 0}` (Python: `sign(x)`
+  and `0`, so sign(0) = 0 made |x|′(0) = 0). The tangent of |x| at 0 is refused ("isn't
+  differentiable at x = 0") instead of drawn flat. Mathcore parity: two more
+  `KNOWN_DIFFERENCES` entries, equal to Python's answers wherever x ≠ 0.
 - **Every view keeps its own camera** (Python roadmap Step 3b): coming back to 3D, or to
   a plane, restores the view you left there (angle, zoom, center, projection), and a
   plane you haven't visited starts from its default. The Python version converted one

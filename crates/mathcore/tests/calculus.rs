@@ -35,6 +35,19 @@ fn partial_derivatives_use_the_variable_you_give() {
 }
 
 #[test]
+fn no_derivative_at_a_kink() {
+    // derivatives.md, decision 5: the derivative has no value where the function has a kink
+    assert_eq!(d("abs(x)", "x"), "sign(x) {x ≠ 0}");
+    assert_eq!(d("sign(x)", "x"), "0 {x ≠ 0}");
+    assert_eq!(d("abs(sin(x))", "x"), "cos(x)*sign(sin(x)) {sin(x) ≠ 0}");
+    let slope = compile(&diff(&p("abs(x)"), "x").unwrap(), &["x"]).unwrap();
+    assert!(slope.eval(&[0.0]).is_nan());
+    assert_eq!((slope.eval(&[-2.0]), slope.eval(&[3.0])), (-1.0, 1.0));
+    // a kink in another variable: only x's derivative is undefined there
+    assert_eq!(d("abs(x) + y", "y"), "1");
+}
+
+#[test]
 fn mixed_partials_are_equal() {
     let f = p("sin(x*y) + x^3*y^2");
     let fxy = compile(&diff(&diff(&f, "x").unwrap(), "y").unwrap(), &["x", "y"]).unwrap();

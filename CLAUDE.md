@@ -169,10 +169,13 @@ mathcore              Pure math, the heart of the program: where the  [done]
 - New one-argument math function: a `Func` variant in `lang/expr.rs`, plus its entry in
   `Func::ALL` and `name()`. The compiler then points at the two other places to update:
   `derivative_of` in `cas/calculus.rs` and `apply` in `numeric/compile.rs`. Add a finite-difference
-  case to `derivatives_match_finite_differences`.
+  case to `derivatives_match_finite_differences`. Dual numbers (`numeric/dual.rs`) take its
+  derivative from `derivative_of` by themselves: the rule has one home (derivatives.md, D1).
 - New two-argument math function: a `Func2` variant (in `Func2::ALL` and `name()`); the
   compiler points at `derivative`, `cas/canon.rs` (an atom unless it's defined everywhere),
-  and the evaluator and `node_cost` in `numeric/compile.rs` (measure it against `sin` in a debug
+  the evaluator's `apply2`, `node_cost` (both `numeric/compile.rs`) and `by_diff` and
+  `apply2` in `numeric/dual.rs` (its dual rule: `diff`'s partials, or written there if
+  `diff` refuses it, like `min`) (measure it against `sin` in a debug
   build; give it its own cost if it's far slower, like `POLYGAMMA_COST`). Its derivative
   goes in its own function, reached as `return diff_…(…)`, never with a `?`: in a debug
   build every `?` in `derivative`'s match widens each level of the recursion, and one more

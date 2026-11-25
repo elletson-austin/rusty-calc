@@ -45,6 +45,8 @@ fn everything(text: &str) -> Result<(), String> {
     let _ = (mathcore::expand(&e), mathcore::factor(&e));
     let f = compile(&e, &names).map_err(|e| e.to_string())?;
     let _ = f.eval(&vec![0.7; names.len()]);
+    // dual numbers (D1): the same evaluator with bigger numbers in every frame
+    let _ = f.eval_jvp(&vec![0.7; names.len()], &vec![1.0; names.len()]);
     let d = diff(&e, "x").map_err(|e| e.to_string())?;
     let _ = (d.to_string(), simplify(&d));
     compile(&d, &names).map_err(|e| e.to_string())?.eval(&vec![0.7; names.len()]);

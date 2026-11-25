@@ -12,7 +12,6 @@
 //! (`5 + 2*(x - 1) + 4*(y - 2)`) and costs three terms to evaluate. The point has to be
 //! numbers (or defined constants), so the result doesn't depend on where it's evaluated.
 
-use crate::cas::calculus::diff;
 use crate::definitions::Definitions;
 use crate::equation::{Equation, parse_equation_with};
 use crate::lang::error::{MathError, Result};
@@ -33,21 +32,19 @@ pub fn linearize(f: &Expr, vars: &[&str], point: &[f64]) -> Result<Expr> {
     Ok(linear_expr(value, vars, point, &slopes))
 }
 
-/// f(p) and each ∂f/∂vᵢ(p), as numbers; an error where f has no tangent there.
+/// f(p) and each ∂f/∂vᵢ(p), as numbers, by dual numbers (D1, docs/design/derivatives.md):
+/// one pass per variable, no derivative formula built. An error where f has no tangent.
 fn value_and_slopes(f: &Expr, vars: &[&str], point: &[f64]) -> Result<(f64, Vec<f64>)> {
     assert_eq!(vars.len(), point.len(), "one coordinate per variable");
     let at = describe_point(vars, point);
-    let value = compile(f, vars)?.eval(point);
+    let compiled = compile(f, vars)?;
+    let value = compiled.eval(point);
     if !value.is_finite() {
         return Err(MathError::new(format!("{f} isn't defined at {at}")));
     }
-    let mut slopes = Vec::with_capacity(vars.len());
-    for var in vars {
-        let slope = compile(&diff(f, var)?, vars)?.eval(point);
-        if !slope.is_finite() {
-            return Err(MathError::new(format!("{f} isn't differentiable at {at}")));
-        }
-        slopes.push(slope);
+    let slopes = compiled.gradient_at(point);
+    if slopes.iter().any(|slope| !slope.is_finite()) {
+        return Err(MathError::new(format!("{f} isn't differentiable at {at}")));
     }
     Ok((value, slopes))
 }

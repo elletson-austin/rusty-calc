@@ -285,5 +285,11 @@ fn gradient_fields() {
 fn bad_gradient_fields() {
     assert_eq!(last_error(&run(&["gradient"])), "Usage: gradient <equation> [normed]");
     assert!(last_error(&run(&["gradient y = x^2"])).contains("needs 2 input variable(s)"));
-    assert!(last_error(&run(&["gradient z = min(x, y)"])).contains("Can't draw the gradient of"));
+}
+
+#[test]
+fn a_gradient_diff_cannot_take_is_drawn() {
+    // dual numbers (D1) differentiate min where diff refuses: once "Can't draw the gradient"
+    let session = run(&["gradient z = min(x, y)"]);
+    assert_eq!(kinds(&session), [PlotKind::Gradient { normed: false }]);
 }

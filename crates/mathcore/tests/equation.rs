@@ -82,14 +82,15 @@ fn sampling_is_deterministic() {
 
 #[test]
 fn the_gradient_of_an_equation() {
+    // ∇ = (2xy, x² + 3) at (2, 5), by dual numbers (D1)
     let eq = parse_equation("z = x^2*y + 3y").unwrap();
-    let grad = eq.gradient().unwrap();
-    assert_eq!(grad.len(), 2);
-    // ∇ = (2xy, x² + 3) at (2, 5)
-    assert_eq!(grad[0].eval(&[2.0, 5.0]), 20.0);
-    assert_eq!(grad[1].eval(&[2.0, 5.0]), 7.0);
+    assert_eq!(eq.gradient_at(&[2.0, 5.0]), [20.0, 7.0]);
     // in the equation's own inputs: x = g(y, z) has ∇ = (∂/∂y, ∂/∂z)
-    let grad = parse_equation("x = y*z^2").unwrap().gradient().unwrap();
-    assert_eq!((grad[0].eval(&[3.0, 2.0]), grad[1].eval(&[3.0, 2.0])), (4.0, 12.0));
-    assert!(parse_equation("z = min(x, y)").unwrap().gradient().is_err(), "diff can't take min");
+    assert_eq!(parse_equation("x = y*z^2").unwrap().gradient_at(&[3.0, 2.0]), [4.0, 12.0]);
+    // where diff refuses (min), duals still answer: the side min picks
+    let eq = parse_equation("z = min(x, y)").unwrap();
+    assert_eq!(eq.gradient_at(&[1.0, 2.0]), [1.0, 0.0]);
+    // no gradient at a kink: |x| at x = 0 has no ∂/∂x, but ∂/∂y is there
+    let grad = parse_equation("z = abs(x) + y").unwrap().gradient_at(&[0.0, 2.0]);
+    assert!(grad[0].is_nan() && grad[1] == 1.0, "{grad:?}");
 }

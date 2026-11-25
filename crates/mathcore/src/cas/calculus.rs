@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::cas::simplify::simplify_keeping_holes;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
-    BinOp, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, children, depth, free_vars, size,
+    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, children, depth, free_vars, size,
 };
 use crate::lang::number::Number;
 
@@ -81,8 +81,13 @@ fn derivative_of(func: Func, u: &Expr) -> Expr {
         Func::Log | Func::Ln => div(one(), u()),
         Func::Sqrt => div(one(), mul(two(), call(Func::Sqrt, u()))),
         Func::Cbrt => div(one(), mul(num(3), pow(call(Func::Cbrt, u()), two()))),
-        Func::Abs => call(Func::Sign, u()),
-        Func::Sign | Func::Floor | Func::Ceil => num(0),
+        // no derivative at a kink (derivatives.md, decision 5): |u|′ = sign(u) and sign′ = 0,
+        // except at u = 0, where neither has one
+        Func::Abs => Expr::guarded(call(Func::Sign, u()), vec![Condition::NonZero(u())]),
+        Func::Sign => Expr::guarded(num(0), vec![Condition::NonZero(u())]),
+        // 0 except at a jump (a whole number), which no condition says yet: duals give NaN
+        // there (numeric/dual.rs)
+        Func::Floor | Func::Ceil => num(0),
         // Γ′ = Γ·ψ, (ln|Γ|)′ = ψ, ψ′ = ψ⁽¹⁾
         Func::Gamma => mul(call(Func::Gamma, u()), call(Func::Digamma, u())),
         Func::Lgamma => call(Func::Digamma, u()),

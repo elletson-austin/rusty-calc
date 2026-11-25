@@ -117,8 +117,9 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
         }
         PlotKind::Gradient { .. } => {
             let args = [at(eq.inputs[0])?, at(eq.inputs[1])?];
-            let gradient = eq.gradient().ok()?;
-            let (gu, gv) = (gradient[0].eval(&args), gradient[1].eval(&args));
+            let [gu, gv] = eq.gradient_at(&args)[..] else {
+                unreachable!("a Plot with PlotKind::Gradient has 2 inputs")
+            };
             let text = if gu.is_finite() && gv.is_finite() {
                 format!("{}:  ∇ = ({}, {})", plot.label(), significant(gu), significant(gv))
             } else {

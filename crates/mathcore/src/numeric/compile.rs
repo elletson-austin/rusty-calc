@@ -16,6 +16,9 @@
 use crate::cas::calculus::expand_calculus;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, free_vars};
+use std::ops::{Add, Div, Mul, Neg, Sub};
+
+use crate::numeric::dual::Dual;
 use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
 use crate::numeric::special;
 
@@ -31,6 +34,11 @@ const POLYGAMMA_COST: f64 = 300.0;
 /// steps of backward recurrence) takes 53× as long as `sin` in a debug build, measured
 /// 2026-11-24 (polygamma's worst case, 300×). Order 3 is 2–3×.
 const BESSEL_COST: f64 = 60.0;
+
+/// What one `eval_jvp` costs, in `eval`s: measured 2026-11-25 in a debug build, 2× for
+/// arithmetic, 3–4× with functions (each one also evaluates its compiled derivative), 6.3×
+/// for an integral; rounded up.
+pub const DUAL_COST: f64 = 8.0;
 
 /// A compiled expression: call `eval` with one value per input, in input order.
 #[derive(Debug, Clone, PartialEq)]
@@ -159,12 +167,90 @@ impl Compiled {
         slots[..args.len()].copy_from_slice(args);
         eval_node(&self.root, &mut slots)
     }
+
+    /// The value at `args` and the derivative there in `direction`: (f(p), J(p)·u), by dual
+    /// numbers (D1, docs/design/derivatives.md), exact to float precision. A direction of
+    /// one 1 and the rest 0 gives that input's partial derivative. The derivative is NaN
+    /// where there is none (a kink, a jump), or ±∞ where it's infinite (√x at 0).
+    ///
+    /// Panics if `args` or `direction` has the wrong length: a bug in the caller.
+    pub fn eval_jvp(&self, args: &[f64], direction: &[f64]) -> (f64, f64) {
+        assert_eq!(
+            args.len(),
+            self.inputs.len(),
+            "expected {} argument(s) {:?}",
+            self.inputs.len(),
+            self.inputs
+        );
+        assert_eq!(direction.len(), args.len(), "one direction component per input");
+        let mut slots = vec![Dual::constant(0.0); self.slot_count];
+        for (slot, (&x, &u)) in slots.iter_mut().zip(args.iter().zip(direction)) {
+            *slot = Dual::seeded(x, u);
+        }
+        let result = eval_node(&self.root, &mut slots);
+        (result.re, result.du)
+    }
+
+    /// Every partial derivative at `args`, in input order: one `eval_jvp` per input, each
+    /// along that input's axis (∇f at a point, or the row of J(p) for this output).
+    pub fn gradient_at(&self, args: &[f64]) -> Vec<f64> {
+        let n = self.inputs.len();
+        (0..n)
+            .map(|i| {
+                let axis: Vec<f64> = (0..n).map(|k| if k == i { 1.0 } else { 0.0 }).collect();
+                self.eval_jvp(args, &axis).1
+            })
+            .collect()
+    }
+}
+
+/// What the evaluator computes with: `f64` for values, `Dual` for a value and a derivative
+/// (D1). One evaluator, compiled once per type, so the f64 copy is the evaluator as it
+/// always was; Step 8's `Complex` is the next (complex.md approved this generic).
+pub(crate) trait Scalar:
+    Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self> + Neg<Output = Self>
+{
+    fn constant(x: f64) -> Self;
+    /// No value at all: NaN, and with dual numbers no derivative either.
+    fn undefined() -> Self;
+    /// The plain number: what conditions are checked on.
+    fn value(self) -> f64;
+    fn pow(self, exponent: Self) -> Self;
+    fn apply(func: Func, u: Self) -> Self;
+    /// Never called with a NaN value (the evaluator answers NaN first).
+    fn apply2(func: Func2, a: Self, b: Self) -> Self;
+}
+
+impl Scalar for f64 {
+    fn constant(x: f64) -> f64 {
+        x
+    }
+
+    fn undefined() -> f64 {
+        f64::NAN
+    }
+
+    fn value(self) -> f64 {
+        self
+    }
+
+    fn pow(self, exponent: f64) -> f64 {
+        self.powf(exponent)
+    }
+
+    fn apply(func: Func, u: f64) -> f64 {
+        apply(func, u)
+    }
+
+    fn apply2(func: Func2, a: f64, b: f64) -> f64 {
+        apply2(func, a, b)
+    }
 }
 
 /// `slots` is scratch space: integrals write their variable into their own slot.
-fn eval_node(node: &Node, slots: &mut [f64]) -> f64 {
+fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
     match node {
-        Node::Const(value) => *value,
+        Node::Const(value) => S::constant(*value),
         Node::Slot(i) => slots[*i],
         Node::Neg(a) => -eval_node(a, slots),
         Node::Bin(op, a, b) => {
@@ -174,62 +260,76 @@ fn eval_node(node: &Node, slots: &mut [f64]) -> f64 {
                 BinOp::Sub => a - b,
                 BinOp::Mul => a * b,
                 BinOp::Div => a / b,
-                BinOp::Pow => a.powf(b),
+                BinOp::Pow => a.pow(b),
             }
         }
-        Node::Call(func, a) => apply(*func, eval_node(a, slots)),
+        Node::Call(func, a) => S::apply(*func, eval_node(a, slots)),
         Node::Call2(func, a, b) => {
             let (a, b) = (eval_node(a, slots), eval_node(b, slots));
-            if a.is_nan() || b.is_nan() {
-                return f64::NAN; // like numpy's minimum/maximum, unlike f64::min
+            if a.value().is_nan() || b.value().is_nan() {
+                return S::undefined(); // like numpy's minimum/maximum, unlike f64::min
             }
-            match func {
-                Func2::Min => a.min(b),
-                Func2::Max => a.max(b),
-                Func2::Polygamma => special::polygamma(a, b),
-                Func2::Beta => special::beta(a, b),
-                Func2::BesselJ => special::bessel_j(a, b),
-            }
+            S::apply2(*func, a, b)
         }
-        Node::Integrate { f, slot, lo, hi } => {
-            // map [-1, 1] onto [lo, hi]: t = mid + half·x
-            let (lo, hi) = (eval_node(lo, slots), eval_node(hi, slots));
-            let (half, mid) = ((hi - lo) / 2.0, (hi + lo) / 2.0);
-            let rule = &*GAUSS_LEGENDRE_64;
-            let mut sum = 0.0;
-            for (x, w) in rule.nodes.iter().zip(&rule.weights) {
-                slots[*slot] = mid + half * x;
-                sum += w * eval_node(f, slots);
-            }
-            sum * half
-        }
+        Node::Integrate { f, slot, lo, hi } => integrate(f, *slot, lo, hi, slots),
         Node::Guarded(value, checks) => {
             if checks.iter().all(|check| passes(check, slots)) {
                 eval_node(value, slots)
             } else {
-                f64::NAN
+                S::undefined()
             }
         }
     }
 }
 
+/// ∫ from lo to hi of f, by the 64-node Gauss–Legendre rule. With dual numbers the bounds
+/// and the integrand carry their derivatives through the sum, so Leibniz's rule and
+/// differentiating under the integral sign come out by themselves. Out of `eval_node`'s
+/// frame, which every level of nesting takes.
+#[inline(never)]
+fn integrate<S: Scalar>(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [S]) -> S {
+    // map [-1, 1] onto [lo, hi]: t = mid + half·x
+    let (lo, hi) = (eval_node(lo, slots), eval_node(hi, slots));
+    let two = S::constant(2.0);
+    let (half, mid) = ((hi - lo) / two, (hi + lo) / two);
+    let rule = &*GAUSS_LEGENDRE_64;
+    let mut sum = S::constant(0.0);
+    for (x, w) in rule.nodes.iter().zip(&rule.weights) {
+        slots[slot] = mid + half * S::constant(*x);
+        sum = sum + S::constant(*w) * eval_node(f, slots);
+    }
+    sum * half
+}
+
 /// Whether a condition holds at the point: a number not 0, a number at all, or every
-/// comparison of the chain (NaN fails them all).
-fn passes(check: &Check, slots: &mut [f64]) -> bool {
+/// comparison of the chain (NaN fails them all). Checked on the plain numbers.
+fn passes<S: Scalar>(check: &Check, slots: &mut [S]) -> bool {
     match check {
         Check::NonZero(e) => {
-            let v = eval_node(e, slots);
+            let v = eval_node(e, slots).value();
             v.is_finite() && v != 0.0
         }
-        Check::Defined(e) => eval_node(e, slots).is_finite(),
+        Check::Defined(e) => eval_node(e, slots).value().is_finite(),
         Check::Compare(sides, ops) => {
-            let values: Vec<f64> = sides.iter().map(|e| eval_node(e, slots)).collect();
+            let values: Vec<f64> = sides.iter().map(|e| eval_node(e, slots).value()).collect();
             values.windows(2).zip(ops).all(|(pair, op)| op.holds(pair[0], pair[1]))
         }
     }
 }
 
-fn apply(func: Func, u: f64) -> f64 {
+/// A two-argument function of plain numbers (neither NaN).
+pub(crate) fn apply2(func: Func2, a: f64, b: f64) -> f64 {
+    match func {
+        Func2::Min => a.min(b),
+        Func2::Max => a.max(b),
+        Func2::Polygamma => special::polygamma(a, b),
+        Func2::Beta => special::beta(a, b),
+        Func2::BesselJ => special::bessel_j(a, b),
+    }
+}
+
+/// A one-argument function of a plain number.
+pub(crate) fn apply(func: Func, u: f64) -> f64 {
     match func {
         Func::Sin => u.sin(),
         Func::Cos => u.cos(),

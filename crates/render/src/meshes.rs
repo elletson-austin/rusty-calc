@@ -595,14 +595,19 @@ fn gradient_mesh(plot: &Plot, normed: bool, region: Region) -> Option<Mesh> {
             ((visible(a)?, visible(b)?), 0.0)
         }
     };
-    let gradient = eq.gradient().ok()?;
     let n = GRADIENT_SAMPLES;
     let (du, dv) = (span(ranges.0) / n as f64, span(ranges.1) / n as f64);
     let tails: Vec<(f64, f64)> = (0..n * n)
         .map(|i| (ranges.0.0 + du * ((i % n) as f64 + 0.5), ranges.1.0 + dv * ((i / n) as f64 + 0.5)))
         .collect();
-    let slopes: Vec<(f64, f64)> =
-        tails.iter().map(|&(u, v)| (gradient[0].eval(&[u, v]), gradient[1].eval(&[u, v]))).collect();
+    // by dual numbers (D1): no derivative formula is built
+    let slopes: Vec<(f64, f64)> = tails
+        .iter()
+        .map(|&(u, v)| match eq.gradient_at(&[u, v])[..] {
+            [gu, gv] => (gu, gv),
+            _ => unreachable!("a Plot with PlotKind::Gradient has 2 inputs"),
+        })
+        .collect();
     let steepest =
         slopes.iter().map(|&(gu, gv)| gu.hypot(gv)).filter(|m| m.is_finite()).fold(0.0f64, f64::max);
     let spacing = du.min(dv);

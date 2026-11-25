@@ -5,8 +5,8 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    Definitions, Equation, Hessdet, MathError, Parametric, Restriction, Result, Tangent, is_parametric,
-    parse_equation_with, parse_hessdet_with, parse_parametric_with, parse_tangent_with,
+    DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, Restriction, Result, Tangent,
+    is_parametric, parse_equation_with, parse_hessdet_with, parse_parametric_with, parse_tangent_with,
 };
 
 use crate::format::format_g;
@@ -103,7 +103,8 @@ impl PlotKind {
         }
     }
 
-    /// How many points drawing this kind of plot evaluates.
+    /// How many evaluations drawing this kind of plot takes: one per point, a gradient's
+    /// dual-number passes counted at `DUAL_COST` each.
     pub fn points(&self) -> usize {
         match self {
             PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
@@ -111,7 +112,8 @@ impl PlotKind {
             PlotKind::Surface { .. } => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } | PlotKind::Hessdet { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
             PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
-            PlotKind::Gradient { .. } => GRADIENT_SAMPLES * GRADIENT_SAMPLES,
+            // two dual-number passes per arrow (D1), each worth DUAL_COST evaluations
+            PlotKind::Gradient { .. } => 2 * DUAL_COST as usize * GRADIENT_SAMPLES * GRADIENT_SAMPLES,
         }
     }
 
@@ -182,11 +184,6 @@ impl Plot {
         }
         if let PlotKind::Contour { interval } = kind {
             check_interval(interval)?;
-        }
-        if let PlotKind::Gradient { .. } = kind
-            && let Err(e) = equation.gradient()
-        {
-            return Err(MathError::new(format!("Can't draw the gradient of '{}': {e}", equation.text)));
         }
         check_cost(&equation.text, kind, equation.cost_per_point())?;
         Ok(Plot { source: Source::Equation(equation), color, kind, restriction: Restriction::default() })

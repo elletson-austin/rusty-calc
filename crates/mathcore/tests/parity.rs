@@ -9,7 +9,7 @@
 use mathcore::{MAX_LEVELS, compile, contour_levels, diff, expand_calculus, parse, simplify};
 
 /// (case, what Rust answers instead). Each one is explained in docs/python-differences.md.
-const KNOWN_DIFFERENCES: [(&str, &str); 25] = [
+const KNOWN_DIFFERENCES: [(&str, &str); 27] = [
     // wrong argument counts are parse errors in Rust, so show() can't print them back
     ("show; sin(x, 2)", "error"),
     // simplifying through the canonical form (Track C, C1d): terms collected and in a fixed
@@ -38,6 +38,9 @@ const KNOWN_DIFFERENCES: [(&str, &str); 25] = [
     ("show; x/x", "1 {x ≠ 0}"),
     ("show; 0^-1", "1/0"),
     ("show; diff(diff(x^4, x), x)", "12*x^2"),
+    // no derivative at a kink (derivatives.md, decision 5): |x| and sign(x) have none at 0
+    ("diff; |x|; x", "sign(x) {x ≠ 0}"),
+    ("diff; sign(x); x", "0 {x ≠ 0}"),
 ];
 
 fn rust_answer(fields: &[&str]) -> String {

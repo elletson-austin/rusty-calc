@@ -9,7 +9,6 @@
 
 use std::fmt;
 
-use crate::cas::calculus::diff;
 use crate::definitions::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
@@ -74,11 +73,11 @@ impl Equation {
         self.compiled.cost()
     }
 
-    /// ∇ of the right-hand side: one compiled partial derivative per input, in `inputs`
-    /// order, each a function of all the inputs. Fails where `diff` can (`min`, `max`).
-    pub fn gradient(&self) -> Result<Vec<Compiled>> {
-        let names: Vec<&str> = self.inputs.iter().map(|a| a.name()).collect();
-        names.iter().map(|var| compile(&diff(&self.expr, var)?, &names)).collect()
+    /// ∇ of the right-hand side at `args` (one value per input): each partial derivative,
+    /// in `inputs` order, by dual numbers (D1, docs/design/derivatives.md), one pass per
+    /// input. A partial is NaN where there is none (a kink), ±∞ where it's infinite.
+    pub fn gradient_at(&self, args: &[f64]) -> Vec<f64> {
+        self.compiled.gradient_at(args)
     }
 }
 

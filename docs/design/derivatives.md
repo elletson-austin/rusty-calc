@@ -1,0 +1,135 @@
+# Derivatives: the Jacobian as the one derivative, and dual numbers
+
+Status: D1 (dual numbers) built; D2 (the Jacobian) a design only · Front: D · Touches: mathcore (numeric/compile.rs, numeric/dual.rs, cas/calculus.rs, equation.rs, tangent.rs), render (gradient arrows, readout)
+Dates: decided 2026-11-24/25
+
+From the unifying ideas U1 and U2 (`../ideas.md`), taken up at the user's request.
+
+## Today (before D1)
+
+Every derivative goes the same way: symbolic `diff` builds a new formula, `compile` turns
+it into an evaluator, and the evaluator gives a number. Three places need only the number
+at a point and still build the formula: the gradient arrows (`Equation::gradient`, used by
+render's arrows and readout), tangent slopes (`linearize`), and `hessdet`'s f_xx. A formula
+can grow (the product rule doubles terms), and `diff` refuses `min` and `max`.
+
+At kinks the derivative was a convention, not undefined: `diff(abs(x))` is `sign(x)`, and
+sign(0) = 0, so `tangent` of |x| at 0 drew the flat line y = 0, though |x| has no tangent
+there; `floor` and `ceil` got flat tangents at their jumps.
+
+## Decisions (2026-11-24/25, the user's, in menus)
+
+1. **U1, the Jacobian, is a design only for now** (D2 below), built with Step 9's matrices
+   and R3. Weighed: building `jacobian(F, vars)` inside mathcore now, with gradient,
+   tangents and hessdet rebuilt on it; or making J a value now (pulling Step 9 forward).
+2. **U2, dual numbers, give derivatives' values at points; symbolic `diff` stays for
+   formulas.** Gradient arrows and tangent slopes evaluate the original formula with dual
+   inputs instead of building ∂f/∂x first. `show diff(x^2)` still prints `2*x`. Rejected:
+   replacing `diff` (the CAS would lose derivatives); both paths chosen per use (two
+   answers that could disagree).
+3. **One direction per pass:** `Dual { re, du }`. A pass seeded with u gives f(p) and
+   J(p)·u, the directional derivative; n passes give J's n columns. Rejected: a dual with
+   all n partials at once (fewer passes, but an array or a Vec per node; n ≤ 3 here).
+4. **The dual rules come from `diff`: one home for the calculus.** For each function,
+   f′(u) is the symbolic derivative `diff(f(u), u)`, compiled once and evaluated for the
+   dual part: apply(f, a + bε) = f(a) + f′(a)·b ε. A new function gets its rule in
+   `cas/calculus.rs` only, and duals follow. Rejected: hand-written numeric rules in the
+   dual code, kept equal to `diff` by a test (two homes of the same calculus).
+5. **At a kink or jump there is no derivative, in both paths.** `diff(abs(x))` becomes
+   `sign(x) {x ≠ 0}` and `diff(sign(x))` `0 {x ≠ 0}` (C2c′'s guards), so the derivative has
+   no value at 0, and a tangent there is refused ("isn't differentiable"), as at the tip of
+   sqrt(x² + y²). Duals give NaN there; at a jump of `floor` or `ceil` too (their formula
+   stays 0: "x is not a whole number" has no condition yet); and for `min`/`max` where
+   both sides are equal. Rejected: today's conventional values (abs′(0) = 0, floor′ = 0,
+   a min/max taking one side, as JAX does), which draw a flat tangent at a kink.
+
+## D1: dual numbers (being built)
+
+```text
+numeric/dual.rs     Dual { re, du }: + − × ÷, powers; each function by its compiled f′
+numeric/compile.rs  the evaluator, generic over a Scalar: f64 (as today) and Dual
+                    Compiled::eval_jvp(point, direction) → (f(p), J(p)·u)
+```
+
+- **The generic evaluator** is the one `complex.md` approved (a `Scalar` trait, one copy of
+  the evaluator per type, the f64 copy unchanged), with dual numbers as its second real use
+  and Step 8's `Complex` its third.
+- **A direction that doesn't move an input doesn't change it:** when a dual's du is 0, the
+  result's du is 0, even if f′ has no value there. Otherwise ∂/∂y of |x| + y at x = 0 would
+  be NaN·0 = NaN.
+- **Powers:** a^b with only a moving is b·a^(b−1)·a′ (so (−2)^3 works); with b moving,
+  a^b·(b′·ln a + b·a′/a).
+- **`min` and `max`** take the derivative of the side they pick; at a tie, the common
+  derivative if both sides' are equal, NaN otherwise. `diff` still refuses them, so these
+  are the one rule written in the dual code; duals succeed where `diff` fails, as U2 said.
+- **`polygamma`, `beta` and `besselJ`** use `diff`'s partials in each argument; where
+  `diff` refuses (polygamma or besselJ in the order), a moving order gives NaN.
+- **Integrals** work through the quadrature unchanged: the bounds and the integrand carry
+  their du, so differentiating under the integral sign and Leibniz's rule fall out.
+- **Conditions** (C2c′'s guards) are checked on the value part.
+- **Uses:** `Equation::gradient` (render's arrows and hover readout) and `linearize`'s
+  slopes. `hessdet` keeps `diff`: its D is shown as a formula.
+- **Tests:** the dual derivative equals the compiled `diff` at random points (each path the
+  other's oracle); kinks, ties, integrals with a parameter, directional derivatives; the
+  deepest expressions on the 1 MB stack.
+
+## D2: the Jacobian as the one derivative (design; built with Step 9)
+
+For F: ℝⁿ → ℝᵐ, J is the m×n matrix of partials, and its size is the shape (`values.md`:
+J of a field ℝ² → ℝ² is ℝ² → ℝ^(2×2)). The operations it unifies:
+
+| operation | in terms of J |
+|---|---|
+| ∇f (f: ℝⁿ → ℝ) | J(f)ᵀ |
+| directional derivative D_u f | J·u (one dual pass, D1) |
+| tangent line or plane at p | f(p) + J(p)(x − p) (`linearize`) |
+| divergence | trace J |
+| curl (2D) | J₂₁ − J₁₂; (3D) from J − Jᵀ |
+| Hessian | J(∇f) |
+| `hessdet` | det J(∇f) |
+| change of variables | det J |
+
+- **Formulas:** `jacobian(fs, vars)` in `cas/calculus.rs`, an m×n grid of `diff`s; shown
+  when the user asks for the matrix.
+- **Numbers at a point:** n dual passes, one per input (D1), each giving a column.
+- **As a value:** `J = jacobian(F)` names an ℝⁿ → ℝ^(m×n) value, drawn by its type
+  (`values.md`, decisions 9 and 12); a shape error ("jacobian needs a map ℝⁿ → ℝᵐ") is a ⚠
+  on its line. Notation is Step 9's.
+- **Second derivatives numerically** (the Hessian at a point without formulas) would need
+  duals of duals; not planned until something needs them.
+
+## D1 as built (2026-11-25)
+
+- **`numeric/dual.rs`:** `Dual { re, du, moves }`, and the table of each function's
+  compiled derivative from `diff` (built once on first use, like the quadrature rule).
+  **`numeric/compile.rs`:** the evaluator generic over `Scalar` (f64 and Dual; `f64`'s
+  copy is the code as it was), `Compiled::eval_jvp(point, direction)` and
+  `Compiled::gradient_at(point)` (one pass per input; the one home of "each input's axis
+  in turn"). `Equation::gradient()`, which compiled a `diff` per input and could fail, is
+  now `Equation::gradient_at(point)`, which can't.
+- **Differs from the design: `moves`.** The design said a du of 0 changes nothing. Built that
+  way, the tip of a cone, √(x² + y²) at the origin, got a flat tangent plane: x² + y²
+  moves at rate 0 there, and dropping √'s infinite rate × 0 gave 0. A du of 0 means either
+  "nothing here moves" or "it moves, at rate 0 here", so each dual carries `moves` (does
+  it depend on an input that moves in this direction at all); only the first drops a
+  rate. Otherwise IEEE does the rest: ∞·0 is NaN, no tangent. Found by the document tests
+  of the cone (`dragging_where_there_is_no_tangent_is_refused`), now also in
+  `tests/dual.rs`.
+- **Where a condition fails** the result is NaN in both parts (`Scalar::undefined`), not a
+  NaN constant with derivative 0.
+- **Kinks (decision 5):** `diff(abs(x))` is `sign(x) {x ≠ 0}`, `diff(sign(x))` `0 {x ≠ 0}`
+  (two parity `KNOWN_DIFFERENCES`, python-differences.md). The cost, accepted: the chain
+  rule is pointwise, so x·|x| at 0 has no tangent here either (it has one, slope 0: the x
+  cancels |x|'s kink), in both paths. Never a wrong picture, sometimes a missing one, as
+  with the guards.
+- **Gradient of `min`/`max`:** drawn now (the plot check "Can't draw the gradient of" is
+  gone: duals differentiate where `diff` refuses).
+- **Cost:** a dual pass costs 2× a plain `eval` for arithmetic, 3–4× with functions, 6.3×
+  for an integral (debug, measured): `DUAL_COST = 8`, and a gradient plot counts two passes
+  per arrow at that cost against `MAX_PLOT_COST`.
+- **Tests:** `tests/dual.rs` (values and derivatives, partial and directional, the rules
+  equal to compiled `diff`, kinks, jumps, rate-0 moving, min/max, integrals with x in the
+  bound and the integrand, conditions); the property `dual_numbers_agree_with_diff`
+  (a planted product-rule bug fails it); the stress tests run `eval_jvp` on the deepest
+  expressions on the 1 MB stack. Full tier 917 (904 + 13), 20k properties, screenshots
+  (the gradient fields look as before).

@@ -5,9 +5,12 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-11-24)
+## Start here (as of 2026-11-25)
 
-**Next: the user's pick of front.** Track O is done. Done 2026-11-24: O6, `mathcore`'s
+**Next: the user's pick of front.** Done 2026-11-25: D1, dual numbers (front D,
+`derivatives.md`, "D1 as built": derivatives at points from the evaluator, `diff` kept for
+formulas and as the one home of the rules, no derivative at a kink; D2, the Jacobian, is a
+design for Step 9). Track O is done. Done 2026-11-24: O6, `mathcore`'s
 concerns in folders (`exact/`, `lang/`, `cas/`, `numeric/`, the top), one crate: the math
 stays in `mathcore`, the heart of the program, and `tests/layers.rs` keeps each folder
 using only the ones below it (organization.md, "O6, corrected" and "O6 as built"); the
@@ -81,6 +84,14 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   two on 2026-11-24. Later, if a course asks: `besselY`, `besselI`, `besselK` in the same
   style. Leaf functions in mathcore: safe filler between big steps. Watch: `derivative`'s
   1 MB stack margin is thin (6c's "Found"): a new arm there should not add a `?`.
+
+**D: Derivatives** (U1 and U2 from `docs/ideas.md`) → `docs/design/derivatives.md`
+- Done 2026-11-25: D1, dual numbers: derivatives' values at points (gradient arrows,
+  tangent slopes) from the evaluator, one direction per pass (`eval_jvp`, `gradient_at`);
+  `diff` stays for formulas and is where every rule lives; no derivative at a kink, in
+  both paths; gradients of `min`/`max` now draw ("D1 as built").
+- Later: D2, the Jacobian as the one derivative (a design; built with Step 9 and R3).
+- Touches: mathcore (numeric/, cas/calculus.rs), render (arrows, readout).
 
 **U: UI polish**
 - Bundle a math font as egui's fallback, so ℝ, →, ∇, ⚠ show (`values.md`, decision 15;
