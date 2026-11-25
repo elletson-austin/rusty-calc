@@ -7,32 +7,19 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-25)
 
-**Next: the user's pick of front.** Done 2026-11-25: C3, symbolic integration, now front I
-(`cas/c3-integration.md`, "C3 as built": `integrate(f, x)` by SIN's methods, ~96% of random
-integrands that have an elementary antiderivative; exact definite integrals where f and the
-answer are defined everywhere).
-Also done 2026-11-25: D1, dual numbers (front D,
-`derivatives.md`, "D1 as built": derivatives at points from the evaluator, `diff` kept for
-formulas and as the one home of the rules, no derivative at a kink; D2, the Jacobian, is a
-design for Step 9). Track O is done. Done 2026-11-24: O6, `mathcore`'s
-concerns in folders (`exact/`, `lang/`, `cas/`, `numeric/`, the top), one crate: the math
-stays in `mathcore`, the heart of the program, and `tests/layers.rs` keeps each folder
-using only the ones below it (organization.md, "O6, corrected" and "O6 as built"); the
-parser's stack margin (the deepest
-parse took ~833 KB of the 1 MB stack, now ~320 KB, and a stress test holds it to half;
-"O2: the reader's stack margin, as built"); the CAS's floats made exact (guards with no variables decided
-exactly or kept, which fixed `sin(pi)/sin(pi)` simplifying to `1`; `meaning`'s range ends
-exact; organization.md, "O2: the CAS's floats"); O2a, parsing split into reading (`parser.rs` → `Syntax`) and working out
-(`work_out.rs` → `Expr`), the same behavior except that a mistake in writing is found
-first (organization.md, "O2a as built"). Also done 2026-11-24: O4b and O4c, the polynomial gcd and the linear solver worked out modulo
-primes (`cas/c2-polynomials.md`, "O4b and O4c as built"); O5, tiered tests (`cargo test` is now the fast tier; the full tier is in
-CLAUDE.md, "Commands"; organization.md, "O5 as built"); O1, this docs
-structure; O3, what a value is (`docs/design/values.md`: a design only, built with Steps 5,
-8, 9 and R3, which should be designed in its terms); O4's decisions (`numbers.md`: better
-algorithms first, bigints low priority) and O4a (one `Integer` type in
-`mathcore/src/exact/`, the four gcd copies merged; "O4a as built"). Also done 2026-11-24: F 6c and 6d, `erf`, `erfc`, `beta`
-and `besselJ`, which finish Step 6 (`special-functions.md`). Fronts other than O wait for
-the user's pick.
+**Next: the user's pick of front.** Most recent: I1, antiderivatives and exact definite
+integrals (2026-11-25, front I). What each front offers next (details under "Fronts"):
+
+- **I, integration:** trig powers, a quadratic to a power, a `steps` command.
+- **C, the CAS:** C4, solving.
+- **S, course steps** (before next semester): Step 5 ODE systems, Step 7 (`solve`, series,
+  Taylor), Step 9 vectors and matrices, which builds D2 (the Jacobian) and R3.
+- **D, derivatives:** D2 waits for Step 9.
+- **R, the model:** R3 typed results, with Step 9.
+- **U, polish:** a bundled math font (needed before types show in messages).
+
+Track O is done. How the project got here, including earlier versions of this section:
+`docs/history.md`.
 
 ## Fronts
 
@@ -115,8 +102,8 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   needed before types appear in messages). The `plot f` shortcut (front R); a restricted surface's ∫∫ takes ~75 ms in a debug
   build, so slider drags stutter (`multivariable.md`, M6d).
 
-**Ideas to weigh when their steps are designed:** `docs/ideas.md` (U1–U7: the Jacobian as
-the one derivative, dual numbers, implicit = contours, …).
+**Ideas to weigh when their steps are designed:** `docs/ideas.md` (U3–U7: implicit =
+contours, graphs as parametric surfaces, …; U1 and U2 were taken up as front D).
 
 ## Collisions
 

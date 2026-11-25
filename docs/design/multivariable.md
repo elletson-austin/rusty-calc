@@ -111,7 +111,8 @@ as written here keep working as shortcuts (R's guardrail), and their drawing car
       `normed` option for all one length, and on the box's floor in 3D).
       - `gradient z = x^2 + y^2 [normed]`: `PlotKind::Gradient { normed }`, any 2-input
         equation `diff` can differentiate (`Equation::gradient()`, one compiled partial per
-        input; `min`/`max` are refused). Typing it again for the same equation switches
+        input; `min`/`max` are refused; since D1, 2026-11-25, `Equation::gradient_at` by
+        dual numbers, which takes `min`/`max` too: derivatives.md). Typing it again for the same equation switches
         `normed` instead of adding another, like `contour … every`.
       - Drawn on a 15×15 grid (`GRADIENT_SAMPLES`), each arrow's tail at its cell's center,
         pointing uphill: scaled so the steepest is 0.9 of a grid space, or all 0.8 when

@@ -10,7 +10,9 @@ Designs, decisions and "as built" notes live in **`docs/design/`**, one file per
 History is `docs/history.md`. **Todos.md** is the feature checklist.
 
 When a step finishes, record it in its design file (an "as built" note: what differs from
-the design, and what was found) and change its line in ROADMAP.md to done. A new design is
+the design, and what was found) and change its line in ROADMAP.md to done. Keep
+ROADMAP.md's "Start here" short: what's next on each front and only the most recent step;
+it grew back into a changelog twice, and the old versions are in `docs/history.md`. A new design is
 a new file in `docs/design/` with the same header as the others, plus a line in its README.
 
 ## Commands
@@ -73,7 +75,9 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       approx/tangent/hessdet worked out), diff,
                       compile, sample,
                       contours, parametric curves and points, special
-                      functions, tangents (linearize), meaning (when
+                      functions, derivatives at points by dual
+                      numbers (numeric/dual.rs, eval_jvp; the rules
+                      from diff), tangents (linearize), meaning (when
                       two plot texts are the same plot), numbers
                       (Number: exact Rational or approximate f64;
                       pi and e are Expr::Const symbols; Track C;

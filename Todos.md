@@ -63,11 +63,29 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Hide/show toggle per plot (click the row's color dot; `hide`, `unhide`)
 
 ## Homemade CAS (docs/design/cas/; whenever it's fun)
-- [ ] Canonical forms: flatten, order and collect terms (so `x + 1` and `1 + x` match), exact
-      rational coefficients, guards that keep cancelled holes ("for x ≠ 0"). The form
-      itself is built (C1c, 2026-11-23); `simplify` and plot matching don't use it yet
-- [ ] Polynomials: expand, factor the easy cases, square-free factoring, partial fractions
-- [ ] Symbolic integration of basic forms (u-substitution, by parts, partial fractions),
-      checked by differentiating, with the numeric integral as the fallback
-- [ ] Solving linear and quadratic equations symbolically; linear systems
-- [ ] Trig identities (sin² + cos² = 1) by polynomial reduction
+- [x] Canonical forms: flatten, order and collect terms (so `x + 1` and `1 + x` match), exact
+      rational coefficients, guards that keep cancelled holes ("for x ≠ 0"); `simplify` and
+      plot matching use them (C1)
+- [x] Polynomials: expand, factor the easy cases, square-free factoring, partial fractions
+      (C2: `expand`, `factor`, `apart`)
+- [x] Guards with no variables decided exactly, never in floats (O2: `sin(pi)/sin(pi)` keeps
+      its hole)
+- [ ] Solving linear and quadratic equations symbolically; linear systems (C4)
+- [ ] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
+- [ ] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0)
+
+## Integration (front I, docs/design/cas/c3-integration.md)
+- [x] Antiderivatives: `integrate(f, x)`, `integrate(f)` (the table, u-substitution, by
+      parts, partial fractions; ln|x|, no + C), checked by differentiating in the tests
+- [x] Exact definite integrals where f and the answer are defined everywhere
+      (`integrate(x^2, x, 0, 1)` is `1/3`), numeric otherwise
+- [ ] Trig powers: sinᵐ·cosⁿ, tan² (odd powers by substitution, even by half-angle)
+- [ ] A quadratic to a power: 1/(1 + x²)², by the reduction formula
+- [ ] Show the steps: a `steps` command (the integrator already records them)
+- [ ] Exact ∫₁² 1/x = ln 2: f undefined only outside [a, b], with the interval bounds above
+
+## Derivatives (front D, docs/design/derivatives.md)
+- [x] Dual numbers: derivatives' values at points from the evaluator (gradient arrows,
+      tangent slopes); gradients of `min`/`max` draw
+- [x] No derivative at a kink: `diff(abs(x))` is `sign(x) {x ≠ 0}`, no tangent at |x|'s corner
+- [ ] The Jacobian as the one derivative: `jacobian(F)`, ∇, div, curl, the Hessian (with Step 9)

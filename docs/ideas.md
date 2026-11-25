@@ -1,7 +1,12 @@
 # Unifying ideas
 
-Status: ideas, to weigh when their steps are designed · Front: U · Touches: —
-Dates: recorded 2026-11-21
+Status: ideas, to weigh when their steps are designed; U1 and U2 taken up · Front: U · Touches: —
+Dates: recorded 2026-11-21; U1, U2 taken up 2026-11-25
+
+Taken up so far (2026-11-25, front D, `design/derivatives.md`): **U2 is built** as D1, dual
+numbers for derivatives at points (one direction per pass; the rules come from `diff`);
+**U1 is a design**, D2, to build with Step 9's matrices. U7's interval bounds are a later
+Track C item (deciding guards, and exact ∫₁² 1/x).
 
 Moved from ROADMAP.md word for word.
 
