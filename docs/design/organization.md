@@ -1,6 +1,6 @@
 # Track O: organization and foundations
 
-Status: O1, O3, O4, O5 done; O2a built, rest of O2 open · Front: O · Touches: docs, Cargo workspace, tests
+Status: O1, O3, O4, O5 done; O2a and the CAS floats built, rest of O2 open · Front: O · Touches: docs, Cargo workspace, tests
 Dates: recorded 2026-11-24; O1, O5 and O2a built 2026-11-24
 
 Moved from ROADMAP.md word for word; "O1 as built" added after.
@@ -144,3 +144,38 @@ text ──read (parser.rs)──▶ Syntax (syntax.rs) ──work_out (work_out
 
 Left in O2: the CAS's floats (`simplify::always_holds`, `meaning`'s range ends) made exact
 (answer 3 above), the reader's stack margin, then O2b, the move into crates.
+
+**O2: the CAS's floats** (2026-11-24). The user asked why rationals can't do it; the
+answer split the two uses. Measured first: deciding a guard in f64 was not only unwanted
+but wrong. f64 says sin(π) ≈ 1.2e-16 and tan(π/2) ≈ 1.6e16, so `sin(pi)/sin(pi)`
+simplified to `1` and `tan(pi/2) - tan(pi/2)` to `0`, both dropping a guard that fails.
+The user's choice, in a menu: **(c), exact now, intervals later.** Guards are decided
+exactly, a guard that can't be is kept (never wrong, only wordy), and deciding more with
+intervals with rational ends is a later Track C item (as SymPy raises precision until a
+sign is sure).
+
+**As built** (2026-11-24):
+- `simplify::decided` answers holds, fails or can't tell. One with two answers wasn't
+  enough: `fails_everywhere` was "no variables and not `always_holds`", so a guard it
+  couldn't decide would have counted as failing.
+- It decides by `Canon::exact_sign`: an exact number, or one term that is an exact number
+  times powers of π and e (both positive), so `pi/pi` is still `1` and `{-pi ≥ 0}` fails.
+  A comparison `a < b` goes by the sign of a − b. `(pi - 3)/(pi - 3)` is now
+  `1 {pi - 3 ≠ 0}`: true, kept until intervals.
+- `meaning`'s range ends are simplified like any expression: `2pi`, `2*pi` and `pi + pi`
+  are the same end; `6.283185307179586`, a fraction near 2π, is another (a change from
+  C1, noted there). The default range became text, `DEFAULT_T_RANGE = ("0", "2*pi")`,
+  read like a typed range by `parametric` and compared exactly by `meaning`: one home.
+- `Rel::admits(Ordering)` decides a comparison for f64 (`Rel::holds`) and exact numbers alike.
+- The property `dropped_guards_hold` checks in f64, away from 0, that a dropped guard
+  holds; a planted wrong sign was caught. It can't catch a guard dropped that is exactly
+  0 but undecided (sin(π)): f64 can't see that either, so the example tests in
+  `tests/simplify.rs` hold that half.
+- **The rule, made precise:** the CAS never evaluates through `numeric` (no `compile`), so
+  `cas` won't depend on it. It still carries the approximate numbers the user wrote
+  (`approx(…)`, `Number::Approx`, part of `lang`) and folds them: canon looks at their sign
+  and whether one is 0. With this, `canon`, `simplify`, `calculus`, `poly`, `factor`,
+  `apart`, `linear` and `modular` use nothing from `compile`, `quadrature`, `special`,
+  `grid`, `sampling`, `contours` or `ticks`. (`meaning` sits above, in `mathcore`.)
+
+Left in O2: the reader's stack margin, then O2b.

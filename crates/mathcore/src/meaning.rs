@@ -16,10 +16,8 @@
 //! several arguments, `f(x, 2)`) is compared as its text without spaces.
 
 use crate::canon::expand;
-use crate::compile::compile;
 use crate::equation::{Axis, infer_output};
 use crate::expr::{Expr, free_vars};
-use crate::number::Number;
 use crate::parametric::{DEFAULT_T_RANGE, is_parametric, range_texts, split_tuple};
 use crate::simplify::{Simplified, simplify};
 use crate::work_out::parse;
@@ -29,9 +27,8 @@ pub enum Meaning {
     /// `out = expr` simplified, with the output worked out from the text as written when it
     /// isn't written (`x^2` is `y = x^2`; `x*y - y*x` is still a `z =`).
     Equation { output: Axis, expr: Simplified },
-    /// The components simplified, and t's range. An end with no names in it is worked out
-    /// to a number, so `2*pi` and `2pi` are the same, and leaving the range out means 0 to
-    /// 2π; an end with names is simplified.
+    /// The components simplified, and t's range, each end simplified exactly: `2*pi` and
+    /// `2pi` are the same, and leaving the range out means 0 to `2*pi`.
     Parametric { components: Vec<Simplified>, range: (Simplified, Simplified) },
     /// A text that doesn't read without the definitions: its characters, minus spaces.
     Text(String),
@@ -67,24 +64,16 @@ fn parametric_meaning(text: &str) -> Option<Meaning> {
     let (parts, rest) = split_tuple(text)?;
     let components = parts.iter().map(|part| Some(meant(&parse(part).ok()?))).collect::<Option<Vec<_>>>()?;
     let range = match range_texts(rest).ok()? {
-        None => (approximate(DEFAULT_T_RANGE.0), approximate(DEFAULT_T_RANGE.1)),
+        None => (bound(DEFAULT_T_RANGE.0)?, bound(DEFAULT_T_RANGE.1)?),
         Some((lo, hi)) => (bound(&lo)?, bound(&hi)?),
     };
     Some(Meaning::Parametric { components, range })
 }
 
-/// One end of t's range: a number if it has no names in it, otherwise the expression.
+/// One end of t's range, simplified like any expression: exactly, so `2pi`, `2*pi` and
+/// `pi + pi` are the same end, and `6.283185307179586` (a fraction near 2π) is another (O2).
 fn bound(text: &str) -> Option<Simplified> {
-    let expr = parse(text).ok()?;
-    if !free_vars(&expr).is_empty() {
-        return Some(meant(&expr));
-    }
-    // approximate, so ends written differently (2pi, 6.283185307179586) compare equal
-    Some(approximate(compile(&expr, &[]).ok()?.eval(&[])))
-}
-
-fn approximate(x: f64) -> Simplified {
-    Simplified { expr: Expr::Num(Number::Approx(x)), guards: Vec::new() }
+    Some(meant(&parse(text).ok()?))
 }
 
 /// `expr` simplified, with its guards, and the result expanded (when it can be written

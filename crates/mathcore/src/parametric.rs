@@ -9,8 +9,6 @@
 //! The parameter is always `t`, which can't be defined, so no definition can shadow it.
 //! The bounds are expressions with no variables (`2*pi`, or a defined constant).
 
-use std::f64::consts::TAU;
-
 use crate::compile::{Compiled, compile};
 use crate::definitions::Definitions;
 use crate::equation::Axis;
@@ -20,8 +18,9 @@ use crate::sampling::Point;
 use crate::work_out::parse_with;
 
 /// t's range when none is given. Most coursework curves (circles, helices, cycloids)
-/// repeat every 2π.
-pub const DEFAULT_T_RANGE: (f64, f64) = (0.0, TAU);
+/// repeat every 2π. Written as text, the one home of the default: it's read like a range
+/// that was typed, and `meaning` compares it exactly.
+pub const DEFAULT_T_RANGE: (&str, &str) = ("0", "2*pi");
 
 const RANGE_USAGE: &str = "Write the range as: for t from 0 to 2*pi";
 
@@ -139,10 +138,10 @@ pub fn split_tuple(text: &str) -> Option<(Vec<&str>, &str)> {
 
 /// `""` (the default range) or `for t from <a> to <b>`.
 fn parse_range(rest: &str, defs: &Definitions) -> Result<(f64, f64)> {
-    let Some((lo, hi)) = range_texts(rest)? else {
-        return Ok(DEFAULT_T_RANGE);
+    let (lo, hi) = match range_texts(rest)? {
+        Some((lo, hi)) => (bound(&lo, defs)?, bound(&hi, defs)?),
+        None => (bound(DEFAULT_T_RANGE.0, defs)?, bound(DEFAULT_T_RANGE.1, defs)?),
     };
-    let (lo, hi) = (bound(&lo, defs)?, bound(&hi, defs)?);
     if lo >= hi {
         return Err(MathError::new("t has to go from a smaller number to a larger one"));
     }

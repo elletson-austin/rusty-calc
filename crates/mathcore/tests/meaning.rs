@@ -97,6 +97,8 @@ fn parametric_curves() {
         ("(t, t) for t from 0 to k", "(t, t) for t from 0 to k"),
         ("(t + 1, t*t)", "(1 + t, t^2)"),
         ("(t, t) for t from 0 to k + k", "(t, t) for t from 0 to 2k"),
+        ("(cos(t), sin(t)) for t from 0 to 2pi", "(cos(t), sin(t)) for t from 0 to pi + pi"),
+        ("(t, t) for t from 1/2 to 1", "(t, t) for t from 0.5 to 1"),
     ] {
         assert!(same(a, b), "{a} and {b} should be the same plot");
     }
@@ -104,6 +106,8 @@ fn parametric_curves() {
         ("(cos(t), sin(t))", "(sin(t), cos(t))"),
         ("(cos(t), sin(t))", "(cos(t), sin(t), 0)"),
         ("(cos(t), sin(t))", "(cos(t), sin(t)) for t from 0 to pi"),
+        // ends are compared exactly (O2): this decimal is a fraction near 2π, not 2π
+        ("(cos(t), sin(t))", "(cos(t), sin(t)) for t from 0 to 6.283185307179586"),
         ("(t, t) for t from 0 to k", "(t, t) for t from 0 to 3"),
         ("(cos(t), sin(t))", "y = cos(t)"),
     ] {

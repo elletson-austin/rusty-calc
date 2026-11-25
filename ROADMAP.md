@@ -7,9 +7,10 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-24)
 
-**Next: the rest of O2**, splitting `mathcore`: the CAS's floats made exact
-(`always_holds`, `meaning`'s range ends), the reader's stack margin, then O2b (the crates).
-Done 2026-11-24: O2a, parsing split into reading (`parser.rs` → `Syntax`) and working out
+**Next: the rest of O2**, splitting `mathcore`: the reader's stack margin, then O2b (the
+crates). Done 2026-11-24: the CAS's floats made exact (guards with no variables decided
+exactly or kept, which fixed `sin(pi)/sin(pi)` simplifying to `1`; `meaning`'s range ends
+exact; organization.md, "O2: the CAS's floats"); O2a, parsing split into reading (`parser.rs` → `Syntax`) and working out
 (`work_out.rs` → `Expr`), the same behavior except that a mistake in writing is found
 first (organization.md, "O2a as built"). Also done 2026-11-24: O4b and O4c, the polynomial gcd and the linear solver worked out modulo
 primes (`cas/c2-polynomials.md`, "O4b and O4c as built"); O5, tiered tests (`cargo test` is now the fast tier; the full tier is in
@@ -29,10 +30,10 @@ Each front: what's done, what's next, the crates it touches, and where its detai
 - Done: O1 (docs as a map), O3 (what a value is, `values.md`), O4's decisions and O4a
   (one `Integer` type; `numbers.md`), O5 (tiered tests: stress tests behind the
   `slow-tests` feature), O2a (parsing split into reading and working out, a `Syntax`
-  tree; "O2a as built"), all 2026-11-24.
-- Next, the rest of O2 (split mathcore; layering in "O2 discussion"): the CAS's floats
-  made exact (`simplify::always_holds`, `meaning`'s range ends), the reader's stack margin
-  (~833 KB of 1 MB in debug, all in reading), then O2b, the move into crates.
+  tree; "O2a as built"), the CAS's floats made exact ("O2: the CAS's floats"), all
+  2026-11-24.
+- Next, the rest of O2 (split mathcore; layering in "O2 discussion"): the reader's stack
+  margin (~833 KB of 1 MB in debug, all in reading), then O2b, the move into crates.
 - Touches: the docs, the Cargo workspace, tests.
 
 **C: The homemade CAS** (for fun; nothing waits on it) → `docs/design/cas/`
@@ -40,6 +41,9 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   `Poly`, factor, cancelling, `apart` (`c2-polynomials.md`); C2c′ the domain in the tree
   (`domain.md`). Decisions every step builds on: `decisions.md`.
 - Next: C3, symbolic integration (no design yet: discuss first).
+- Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
+  π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
+  choice; organization.md, "O2: the CAS's floats").
 - Done 2026-11-24, planned by O4 (`numbers.md`): O4b `Poly::gcd` and O4c `solve_linear`
   modulo primes (`modular.rs`), so the gcd no longer overflows near degree 8 and `apart`
   splits 20 distinct roots (15 overflowed). Not Bareiss, which can't reach that on i128; see

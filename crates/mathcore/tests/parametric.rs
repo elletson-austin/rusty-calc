@@ -7,8 +7,7 @@ use std::f64::consts::{PI, TAU};
 use common::{assert_close, assert_points_close};
 use mathcore::Axis::{X, Y, Z};
 use mathcore::{
-    DEFAULT_T_RANGE, Definitions, Parametric, is_parametric, parse_definition, parse_parametric_with,
-    sample_parametric,
+    Definitions, Parametric, is_parametric, parse_definition, parse_parametric_with, sample_parametric,
 };
 
 fn curve(text: &str) -> Parametric {
@@ -38,7 +37,7 @@ fn what_counts_as_parametric() {
 fn a_helix() {
     let helix = curve("(cos(t), sin(t), t/4)");
     assert_eq!(helix.components.len(), 3);
-    assert_eq!(helix.t_range, DEFAULT_T_RANGE);
+    assert_eq!(helix.t_range, (0.0, std::f64::consts::TAU));
     assert_points_close(&[helix.point(PI / 2.0)], &[[0.0, 1.0, PI / 8.0]], 1e-12);
 }
 

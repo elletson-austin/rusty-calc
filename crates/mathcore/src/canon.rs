@@ -210,6 +210,35 @@ impl Canon {
         self.terms.is_empty().then_some(self.constant)
     }
 
+    /// Whether this is below, at or above 0, when that's known exactly (O2): an exact
+    /// number, or one term that is an exact number times powers of π and e, which are
+    /// positive (`2π`, `-1/e²`). `None` for anything else, even when it has a sign
+    /// (π − 3, sin(1)): deciding those needs bounds, a later step.
+    pub(crate) fn exact_sign(&self) -> Option<Ordering> {
+        let sign = |n: Number| match n {
+            Number::Exact(r) => Some(r.signum().cmp(&0)),
+            Number::Approx(_) => None,
+        };
+        if self.terms.is_empty() {
+            return sign(self.constant);
+        }
+        let [(product, &coefficient)] = self.terms.iter().collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        let positive = |a: &Atom| match a {
+            Atom::Const(Constant::Pi | Constant::E) => true,
+            Atom::Num(_)
+            | Atom::Var(_)
+            | Atom::Call(..)
+            | Atom::Call2(..)
+            | Atom::Pow(..)
+            | Atom::Group(_)
+            | Atom::Diff(..)
+            | Atom::Integrate { .. } => false,
+        };
+        (is_zero(self.constant) && product.0.keys().all(positive)).then(|| sign(coefficient))?
+    }
+
     /// Prints every atom first (the recursion, in a small frame, as in `of`), then puts
     /// the sum together.
     fn build(&self) -> Option<Built> {

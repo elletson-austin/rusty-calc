@@ -59,6 +59,23 @@ fn guards_that_always_hold_are_dropped() {
     assert_eq!(s("sqrt(2) - sqrt(2)"), "0");
     assert_eq!(s("2/2"), "1");
     assert_eq!(s("pi/pi"), "1");
+    // decided exactly: π and e are positive, so a number times their powers has a sign
+    assert_eq!(s("(2pi)/(2pi)"), "1");
+    assert_eq!(s("e^2/e^2"), "1");
+    assert_eq!(s("ln(pi) - ln(pi)"), "0");
+    assert_eq!(s("asin(1/2) - asin(1/2)"), "0");
+}
+
+#[test]
+fn guards_with_no_variables_are_decided_exactly_or_kept() {
+    // f64 says sin(π) ≈ 1.2e-16 and tan(π/2) ≈ 1.6e16, and once dropped these guards (O2)
+    assert_eq!(s("sin(pi)/sin(pi)"), "1 {sin(pi) ≠ 0}");
+    assert_eq!(s("tan(pi/2) - tan(pi/2)"), "0 {tan(pi/2) defined}");
+    // true, but not known without bounds on π: kept, which is never wrong
+    assert_eq!(s("(pi - 3)/(pi - 3)"), "1 {pi - 3 ≠ 0}");
+    // ones that fail are kept: there's no value anywhere
+    assert_eq!(s("sqrt(-pi) - sqrt(-pi)"), "0 {-pi ≥ 0}");
+    assert_eq!(s("asin(2) - asin(2)"), "0 {-1 ≤ 2 ≤ 1}");
 }
 
 #[test]

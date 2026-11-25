@@ -14,6 +14,7 @@
 //! a name, never an arbitrary expression. A `match` over `Expr` that forgets a
 //! variant doesn't compile.
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -82,11 +83,17 @@ impl Rel {
 
     /// Whether `a rel b` holds (false when either is NaN).
     pub fn holds(self, a: f64, b: f64) -> bool {
+        a.partial_cmp(&b).is_some_and(|ordering| self.admits(ordering))
+    }
+
+    /// Whether two values ordered by `ordering` (the first against the second) meet this.
+    /// The one place a comparison is decided, for f64 (`holds`) and exact numbers alike.
+    pub fn admits(self, ordering: Ordering) -> bool {
         match self {
-            Rel::Less => a < b,
-            Rel::LessEq => a <= b,
-            Rel::Greater => a > b,
-            Rel::GreaterEq => a >= b,
+            Rel::Less => ordering.is_lt(),
+            Rel::LessEq => ordering.is_le(),
+            Rel::Greater => ordering.is_gt(),
+            Rel::GreaterEq => ordering.is_ge(),
         }
     }
 }

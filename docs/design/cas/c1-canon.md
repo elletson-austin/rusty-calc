@@ -139,6 +139,8 @@ overflow i128.
         them approximate is a later choice if C1's canonical forms make it matter.
       - `meaning`'s worked-out range ends are approximate (so `2pi` and
         `6.283185307179586` still match). A literal like `1e-400` is approximate 0.
+        (Changed by O2, 2026-11-24: the ends are simplified exactly, so those two no
+        longer match; organization.md, "O2: the CAS's floats, as built".)
       - `Rational` made `Expr` larger (two i128s, 16-byte aligned), which pushed
         `document`'s `Item::Plot` past clippy's enum-size limit: it's `Box<Plot>` now.
       Tests: `tests/number.rs` (9 examples); properties: the generator makes exact

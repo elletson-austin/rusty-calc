@@ -22,7 +22,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::canon::{Canon, Piece, add_implied};
-use crate::compile::compile;
 use crate::expr::{BinOp, Condition, Expr, Func, Rel, free_vars, size};
 use crate::number::Number;
 use crate::poly::Poly;
@@ -218,7 +217,7 @@ fn condition_of(piece: &Piece) -> Option<Condition> {
 
 /// A condition with no variables that fails (0 ≠ 0): nothing anywhere meets it.
 fn fails_everywhere(c: &Condition) -> bool {
-    c.exprs().iter().all(|e| free_vars(e).is_empty()) && !always_holds(c)
+    decided(c) == Some(false)
 }
 
 /// Pieces written so that the same condition written two ways is one piece (C2c′): a
@@ -290,11 +289,34 @@ fn defined(e: Expr) -> Condition {
 
 /// A guard with no variables that holds (sqrt(2) is defined, 2 ≠ 0, 1 < 2): no condition.
 fn always_holds(guard: &Condition) -> bool {
+    decided(guard) == Some(true)
+}
+
+/// Whether a guard with no variables holds (`Some(true)`) or fails (`Some(false)`), worked
+/// out exactly, by the sign Canon knows (`Canon::exact_sign`: exact numbers and terms like
+/// 2π); `a < b` is decided by the sign of a − b. `None` when it has variables, or a sign
+/// that isn't known exactly (sin(1) ≠ 0, π − 3 > 0): such a guard is kept, which is never
+/// wrong, only wordy. Not decided in floats (O2): f64 says sin(π) ≠ 0, and
+/// `sin(pi)/sin(pi)` lost its guard. Deciding more by intervals with rational ends is a
+/// later Track C step.
+fn decided(guard: &Condition) -> Option<bool> {
     if guard.exprs().iter().any(|e| !free_vars(e).is_empty()) {
-        return false;
+        return None;
     }
-    let test = Expr::Guarded(Box::new(Expr::int(1)), vec![guard.clone()]);
-    compile(&test, &[]).is_ok_and(|f| f.eval(&[]) == 1.0)
+    let sign = |e: &Expr| Canon::of(e)?.exact_sign();
+    match guard {
+        Condition::NonZero(e) => Some(sign(e)?.is_ne()),
+        Condition::Compare { sides, ops } => {
+            let mut all = true;
+            for (pair, op) in sides.windows(2).zip(ops) {
+                let difference = Expr::bin(BinOp::Sub, pair[0].clone(), pair[1].clone());
+                all &= op.admits(sign(&difference)?);
+            }
+            Some(all)
+        }
+        // a number is defined; anything else here is a call kept as it is (tan(π/2))
+        Condition::Defined(e) => sign(e).map(|_| true),
+    }
 }
 
 /// The result, then its guards: `1 {x ≠ 0}{y ≠ 0}`.

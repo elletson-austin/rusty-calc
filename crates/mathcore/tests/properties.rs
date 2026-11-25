@@ -1571,3 +1571,46 @@ fn terms_of(e: &Expr) -> Vec<Expr> {
         other => vec![other.clone()],
     }
 }
+
+// ---- guards with no variables, decided exactly (O2) ----
+
+/// Numbers with no variables: small exact numbers, π and e, combined by + − × ÷ and small
+/// whole powers. Some have a sign Canon knows exactly (2π, −1/e²), most don't (π − 3).
+fn constant_expr() -> impl Strategy<Value = Expr> {
+    let leaf = prop_oneof![
+        2 => small_exact().prop_map(Expr::Num),
+        1 => Just(Expr::Const(Constant::Pi)),
+        1 => Just(Expr::Const(Constant::E)),
+    ];
+    leaf.prop_recursive(3, 12, 2, |inner| {
+        prop_oneof![
+            (
+                prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div]),
+                inner.clone(),
+                inner.clone()
+            )
+                .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
+            (inner, -3i64..4).prop_map(|(a, k)| Expr::bin(BinOp::Pow, a, Expr::int(k))),
+        ]
+    })
+}
+
+proptest! {
+    /// A guard with no variables is dropped only when it holds: `c/c` loses `{c ≠ 0}` only
+    /// when c isn't 0, and `sqrt(c) − sqrt(c)` loses `{c ≥ 0}` only when c ≥ 0. Checked in
+    /// f64, away from 0, where f64 can't be wrong about the sign.
+    #[test]
+    fn dropped_guards_hold(c in constant_expr()) {
+        let Ok(value) = compile(&c, &[]).map(|f| f.eval(&[])) else { return Ok(()) };
+        prop_assume!(value.is_finite() && (value == 0.0 || value.abs() > 1e-9));
+        let quotient = simplify(&Expr::bin(BinOp::Div, c.clone(), c.clone())).to_expr();
+        if quotient == Expr::int(1) {
+            prop_assert!(value != 0.0, "{c}/{c} lost its guard, but {c} is {value}");
+        }
+        let root = Expr::call(Func::Sqrt, c.clone());
+        let difference = simplify(&Expr::bin(BinOp::Sub, root.clone(), root)).to_expr();
+        if difference == Expr::int(0) {
+            prop_assert!(value >= 0.0, "sqrt({c}) − sqrt({c}) lost its guard, but {c} is {value}");
+        }
+    }
+}
