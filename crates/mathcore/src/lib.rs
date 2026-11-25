@@ -73,8 +73,8 @@ pub use numeric::special::{
 };
 pub use numeric::ticks::nice_spacing;
 pub use ode::{
-    DEFAULT_RANGE, DEFAULT_STEP, MAX_STATE, OdeSystem, Solution, VIEW_STEPS, is_ode, parse_ode_with,
-    parse_solution_with,
+    DEFAULT_RANGE, DEFAULT_STEP, MAX_STATE, OdeSystem, PlaneField, Solution, VIEW_STEPS, is_ode,
+    parse_ode_with, parse_solution_with, plane_field,
 };
 pub use solve::solve_with;
 

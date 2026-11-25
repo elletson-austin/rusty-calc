@@ -1,6 +1,6 @@
 # Step 5: ODE systems
 
-Status: decided; 5a–5b built · Front: S · Touches: mathcore (ode.rs, numeric/ode.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, animation)
+Status: decided; 5a–5c built · Front: S · Touches: mathcore (ode.rs, numeric/ode.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, animation)
 Dates: discussed and decided 2026-11-25
 
 Differential equations written as text, stepped by pure functions in mathcore, and drawn as
@@ -102,7 +102,7 @@ that's too slow.
 - [x] **5b. Solution curves**. **Done 2026-11-25**; see "5b as built" below. the editor
       reads system lines and `from` lines; curves in 2D and 3D; `method`, `step`, `for t
       from a to b`.
-- [ ] **5c. Slope fields and arrows.**
+- [x] **5c. Slope fields and arrows.** **Done 2026-11-25**; see "5c as built" below.
 - [ ] **5d. Second-order equations** and the `phase` style.
 - [ ] **5e. Particles and Lorenz**: the stepping of many states per frame in the app,
       the Lorenz panel drawn as a flow; a performance check with thousands of particles.
@@ -190,3 +190,54 @@ spanning the view), and the screenshot `ode_solutions_from_their_points` (RK4's 
 Euler's outward spiral, y′ = x − y from (0, 3) with its minimum at (ln 4, ln 4) as the
 exact y = x − 1 + 4e^(−x) has it; a helix in 3D, absent in xz). Full tier: 965 workspace
 tests, 72 properties at 20,000 cases.
+
+## 5c as built (2026-11-25)
+
+`arrows [normed]` and `slopes` are indented lines under a system, like `from`. mathcore's
+`plane_field(&system)` gives a `PlaneField`, the field F(x, y) on the xy plane: (1, f) for
+one equation y′ = f(x, y), (f, g) for a 2-variable system. Only systems whose field is one
+picture in the plane have one, so every `PlaneField` can be drawn. document has two kinds,
+`PlotKind::Arrows { normed }` and `PlotKind::Slopes`, on one `Source::Field`. render's
+`field_mesh` draws them on a `FIELD_SAMPLES`² (20²) grid of cell centers.
+
+**Differs from the design / found:**
+
+- **A system row alone still draws nothing**, so the design's "default for" column is
+  dropped. The editor's decision 5 (a bare formula row draws nothing; its indented lines
+  draw it) holds for systems as for every formula, and the row's "+" menu offers what
+  fits: `from`, `arrows`, `slopes` for a system in the plane, only `from` otherwise.
+  `from` is tried as `from (0, 1)`, then `from (0, 1, 0)` (y(0) = 1, y′(0) = 0 for second
+  order).
+- **Arrows and slopes both work for both kinds of system**: F is (1, f) for one equation,
+  so its arrows point rightward along the slopes; a system's slopes are its direction
+  field (directions without heads or lengths).
+- **What has no field in the plane is refused**, with a message saying why: 3 variables;
+  second order (y″'s field over (y, y′) also depends on x; the phase plane is 5d); a
+  system that uses t (its field changes with time, so arrows at one t would mislead).
+  One equation may use x, which is a coordinate there.
+- **Where it's drawn**: in the xy view, and at z = 0 in 3D, where the solutions lie (not
+  on the box's floor like a gradient's arrows: a field and its solutions belong together).
+- **Slopes are one length in grid spaces**: each segment is `SLOPE_LENGTH` (0.7)
+  grid spaces long measured in grid cells, so a steep segment isn't shorter when x's range
+  is wider than y's; its direction is F's exactly. Where F is zero (an equilibrium) or not
+  finite, nothing is drawn there.
+- **Arrow drawing has one home**: `arrows(tails, vectors, normed, spacing, place)` and
+  `cell_centers(n, ranges)` in render's meshes.rs, used by the gradient (M4) and by ODE
+  fields. The gradient's picture is unchanged.
+- **The hover readout** shows the field at the cursor in xy: `y' = -1` for one equation,
+  `(x', y') = (3, -2)` for a system, once per system however many fields it draws.
+- **Not yet**: a field can't be restricted (`slopes {x > 0}` says so); fields aren't
+  labelled at an end in 2D, like a gradient's arrows. `arrows` and `slopes` are reserved
+  names (kind names).
+
+**Tests:** mathcore `tests/ode.rs` (a system's field is its rates; one equation's is
+(1, f); what has no field in the plane; cost), document `reading.rs` (each line; each
+refusal, a restriction among them), `subplots.rs` (the "+" menu per kind of system, and
+the `from` it adds), the script round trip's `PIECES`, render `meshes.rs` (a rotation's
+arrows perpendicular and counterclockwise; slopes centered, of slope x − y, one length in
+grid spaces; z = 0 in 3D, none in xz, none where f is undefined), `readout.rs`, render
+stress (every ODE line at every hostile range; a too-slow field refused), and the
+screenshot `slope_fields_and_arrows` (y′ = x − y's slopes with the solutions from (0, 3)
+and (0, −1), the latter the straight line y = x − 1; a damped oscillator's arrows and its
+clockwise spiral, in xy and 3D). Full tier: 977 workspace tests, 72 properties at 20,000
+cases.

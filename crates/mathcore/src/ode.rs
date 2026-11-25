@@ -172,6 +172,69 @@ pub fn parse_ode_with(text: &str, defs: &Definitions) -> Result<OdeSystem> {
     })
 }
 
+// ---- fields in the plane: `arrows` and `slopes` lines (Step 5c) ----------------------
+
+/// A system's field on the xy plane, F(x, y) (Step 5c, docs/design/odes.md): what `arrows`
+/// and `slopes` draw. Only systems whose field is one picture in the plane have one (see
+/// `plane_field`), so a `PlaneField` is always drawable.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaneField {
+    system: OdeSystem,
+}
+
+impl PlaneField {
+    pub fn system(&self) -> &OdeSystem {
+        &self.system
+    }
+
+    /// F at (x, y): (1, f(x, y)) for one equation y′ = f, (f, g) at t = 0 for a system
+    /// (which doesn't use t). Not finite where the rates aren't defined.
+    pub fn at(&self, x: f64, y: f64) -> (f64, f64) {
+        let mut args = [0.0; 3];
+        if self.system.independent() == "x" {
+            let mut slope = [0.0];
+            self.system.compiled.eval(x, &[y], &mut args[..2], &mut slope);
+            (1.0, slope[0])
+        } else {
+            let mut rates = [0.0; 2];
+            self.system.compiled.eval(0.0, &[x, y], &mut args, &mut rates);
+            (rates[0], rates[1])
+        }
+    }
+
+    /// How many nodes one evaluation of F visits.
+    pub fn cost(&self) -> f64 {
+        self.system.cost()
+    }
+}
+
+/// The field of `system` in the plane: one first-order equation y′ = f(x, y) (its field
+/// is (1, f), a course's slope field), or a system of two variables that doesn't use t
+/// (F = (f, g)). Refused: three variables, second order (its (y, y′) field also depends
+/// on x; the phase plane is 5d's), and a system that uses t (its field changes with time).
+pub fn plane_field(system: &OdeSystem) -> Result<PlaneField> {
+    let n = system.dimension();
+    if system.independent() == "x" {
+        if n > 1 {
+            return Err(MathError::new(
+                "a second-order equation's field also depends on x, so it isn't one picture in the plane",
+            ));
+        }
+    } else {
+        if n != 2 {
+            return Err(MathError::new(format!(
+                "arrows and slopes draw a field in the plane: a system of 2 variables; this has {n}"
+            )));
+        }
+        if system.rates.iter().any(|rate| free_vars(rate).contains("t")) {
+            return Err(MathError::new(
+                "this system uses t, so its field changes with time: draw its solutions with from (a, b)",
+            ));
+        }
+    }
+    Ok(PlaneField { system: system.clone() })
+}
+
 // ---- solutions: `from` lines (Step 5b) ----------------------------------------------
 
 /// The step size h when none is given.

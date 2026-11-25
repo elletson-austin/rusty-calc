@@ -963,3 +963,65 @@ fn one_equations_solution_spans_the_view() {
     let mesh = plot_mesh(&growth, plane(Plane::Xy, (-3.0, 2.0), (-1.0, 8.0))).unwrap();
     assert_eq!(mesh.labels[0].text, "y' = y");
 }
+
+// ---- ODE fields (Step 5c) ----
+
+fn field(system: &str, kind: PlotKind) -> Plot {
+    let defs = mathcore::Definitions::default();
+    let field = mathcore::plane_field(&mathcore::parse_ode_with(system, &defs).unwrap()).unwrap();
+    Plot::field(field, RED, kind).unwrap()
+}
+
+#[test]
+fn a_systems_arrows_go_around_the_center() {
+    // x' = -y, y' = x: F is (x, y) turned a quarter left, so every arrow is perpendicular
+    // to its tail's position and turns counterclockwise; none at the equilibrium
+    let region = plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0));
+    let Some(Mesh { shape: Shape::Lines(vertices), labels, .. }) =
+        plot_mesh(&field("x' = -y, y' = x", PlotKind::Arrows { normed: false }), region)
+    else {
+        panic!("arrows")
+    };
+    assert!(labels.is_empty(), "a field isn't named at an end");
+    let arrows = shafts(&vertices);
+    assert_eq!(arrows.len(), 20 * 20, "cell centers miss the origin on an even grid");
+    for ([tx, ty], [hx, hy]) in &arrows {
+        let (dx, dy) = (hx - tx, hy - ty);
+        assert!((tx * dx + ty * dy).abs() < 1e-4, "perpendicular at ({tx}, {ty})");
+        assert!(tx * dy - ty * dx > 0.0, "counterclockwise at ({tx}, {ty})");
+    }
+}
+
+#[test]
+fn slopes_are_one_length_along_the_slope() {
+    // y' = x - y: each segment centered on its grid point, of slope x - y there
+    let region = plane(Plane::Xy, (-4.0, 4.0), (-2.0, 2.0));
+    let vertices = lines(plot_mesh(&field("y' = x - y", PlotKind::Slopes), region));
+    assert_eq!(vertices.len(), 2 * 20 * 20);
+    let (du, dv) = (8.0 / 20.0, 4.0 / 20.0);
+    for pair in vertices.chunks(2) {
+        let ([ax, ay, az], [bx, by, _]) = (pair[0].position, pair[1].position);
+        let (x, y) = ((ax + bx) / 2.0, (ay + by) / 2.0);
+        let slope = (by - ay) / (bx - ax);
+        assert!(close(slope, x - y, 1e-3), "slope {slope} at ({x}, {y})");
+        assert_eq!(az, 0.0);
+        // the same length in grid spaces, whatever each axis's range
+        let cells = ((bx - ax) / du).hypot((by - ay) / dv);
+        assert!(close(cells, 0.7, 1e-4), "{cells}");
+    }
+}
+
+#[test]
+fn a_field_is_drawn_in_xy_and_at_z_0_in_3d() {
+    let slopes = field("x' = y, y' = -x", PlotKind::Slopes);
+    let vertices = lines(plot_mesh(&slopes, Region::ThreeD(DEFAULT_BOUNDS)));
+    assert!(vertices.iter().all(|v| v.position[2] == 0.0), "where its solutions are");
+    assert_eq!(plot_mesh(&slopes, plane(Plane::Xz, (-1.0, 1.0), (-1.0, 1.0))), None);
+    // where the slope isn't defined, no segment: sqrt(x) for x < 0 (the nearest centers
+    // to the left are at x = -0.15, whose segments would reach past -0.2)
+    let vertices = lines(plot_mesh(
+        &field("y' = sqrt(x)", PlotKind::Slopes),
+        plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0)),
+    ));
+    assert!(vertices.iter().all(|v| v.position[0] > -0.2), "none where sqrt(x) is undefined");
+}

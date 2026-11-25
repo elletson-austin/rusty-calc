@@ -505,7 +505,7 @@ fn command() -> impl Strategy<Value = String> {
 }
 
 /// Pieces of editor lines, good and bad, that refer to each other.
-const PIECES: [&str; 23] = [
+const PIECES: [&str; 25] = [
     "",
     "# note",
     "a = 2",
@@ -529,6 +529,8 @@ const PIECES: [&str; 23] = [
     "x' = y, y' = -a*x",
     "from (1, 0) for t from 0 to 5 method euler step 0.1",
     "y'' = -y",
+    "arrows normed",
+    "slopes",
 ];
 
 proptest! {

@@ -236,3 +236,55 @@ fn what_a_from_line_refuses() {
     assert!(solution_refused("y' = y", "(0, 1) for t from 0 to 1").contains("variable is x"));
     assert!(solution_refused("x' = y, y' = -x", "(a, 0)").contains("numbers"));
 }
+
+// ---- fields in the plane: `arrows` and `slopes` lines (5c) --------------------------
+
+fn field(system: &str) -> mathcore::PlaneField {
+    mathcore::plane_field(&ode(system)).unwrap_or_else(|e| panic!("{system}: {e}"))
+}
+
+fn field_refused(system: &str) -> String {
+    mathcore::plane_field(&ode(system)).expect_err(system).to_string()
+}
+
+#[test]
+fn a_systems_field_is_its_rates() {
+    // the oscillator: F(x, y) = (y, −x)
+    let f = field("x' = y, y' = -x");
+    assert_eq!(f.at(1.0, 2.0), (2.0, -1.0));
+    assert_eq!(f.at(0.0, 0.0), (0.0, 0.0), "an equilibrium");
+    // state names other than x and y are drawn on the axes in order, like solutions
+    assert_eq!(field("u' = 2*v, v' = u").at(3.0, 5.0), (10.0, 3.0));
+}
+
+#[test]
+fn one_equations_field_is_one_and_its_slope() {
+    // y' = f(x, y) is the field (1, f): a course's slope field
+    let f = field("y' = x - y");
+    assert_eq!(f.at(3.0, 1.0), (1.0, 2.0));
+    assert_eq!(f.at(0.0, 0.0), (1.0, 0.0));
+    // where f isn't defined, the slope isn't finite: the drawing leaves it out
+    assert!(!field("y' = 1/x").at(0.0, 1.0).1.is_finite());
+}
+
+#[test]
+fn only_fields_in_the_plane_are_drawn() {
+    assert!(
+        field_refused("x' = y, y' = -x, z' = 1").contains("3"),
+        "{}",
+        field_refused("x' = y, y' = -x, z' = 1")
+    );
+    // y'' = … has state (y, y'), but its field also depends on x: the phase plane is 5d's
+    assert!(field_refused("y'' = -y").contains("second"), "{}", field_refused("y'' = -y"));
+    // a field that changes with t would show only one moment of it
+    let t = field_refused("x' = y, y' = -x + sin(t)");
+    assert!(t.contains("t"), "{t}");
+    // y' = f(x, y) may use x: x is a coordinate there, not time
+    assert_eq!(field("y' = x").at(2.0, 0.0), (1.0, 2.0));
+}
+
+#[test]
+fn a_fields_cost_is_its_systems() {
+    let s = ode("x' = y, y' = -x");
+    assert_eq!(mathcore::plane_field(&s).unwrap().cost(), s.cost());
+}

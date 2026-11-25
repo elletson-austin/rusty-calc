@@ -5,9 +5,9 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, Restriction, Result, Solution, Tangent,
-    VIEW_STEPS, is_parametric, parse_equation_with, parse_hessdet_with, parse_ode_with,
-    parse_parametric_with, parse_solution_with, parse_tangent_with,
+    DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField, Restriction, Result,
+    Solution, Tangent, VIEW_STEPS, is_parametric, parse_equation_with, parse_hessdet_with, parse_ode_with,
+    parse_parametric_with, parse_solution_with, parse_tangent_with, plane_field,
 };
 
 use crate::format::format_g;
@@ -53,6 +53,9 @@ pub const CONTOUR_SAMPLES: usize = 120;
 pub const TANGENT_SAMPLES: usize = 10;
 /// Arrows along each side of a gradient field's grid.
 pub const GRADIENT_SAMPLES: usize = 15;
+/// Arrows or slopes along each side of an ODE's field (Step 5c): denser than a gradient's,
+/// as slope fields in courses are.
+pub const FIELD_SAMPLES: usize = 20;
 /// The most evaluations drawing one plot may take: about a tenth of a second, and a 2D
 /// view redraws while you pan.
 pub const MAX_PLOT_COST: f64 = 20_000_000.0;
@@ -88,12 +91,30 @@ pub enum PlotKind {
     /// (Step 5b, docs/design/odes.md). In the xy view for one equation or two variables;
     /// in 3D always.
     Solution,
+    /// `arrows` under `x' = y, y' = -x`: the system's field F(x, y) as arrows on a grid
+    /// (Step 5c), scaled to |F| (the longest one grid space long), or all the same length
+    /// when `normed`. In the xy view, and at z = 0 in 3D, where its solutions lie.
+    Arrows { normed: bool },
+    /// `slopes` under `y' = x - y`: the field's direction as short segments of one length
+    /// on a grid (Step 5c): a course's slope field, or a system's direction field.
+    Slopes,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 9] =
-        ["curve", "surface", "contour", "parametric", "tangent", "point", "gradient", "hessdet", "solution"];
+    pub const NAMES: [&str; 11] = [
+        "curve",
+        "surface",
+        "contour",
+        "parametric",
+        "tangent",
+        "point",
+        "gradient",
+        "hessdet",
+        "solution",
+        "arrows",
+        "slopes",
+    ];
 
     pub fn name(&self) -> &'static str {
         match self {
@@ -106,6 +127,8 @@ impl PlotKind {
             PlotKind::Gradient { .. } => "gradient",
             PlotKind::Hessdet { .. } => "hessdet",
             PlotKind::Solution => "solution",
+            PlotKind::Arrows { .. } => "arrows",
+            PlotKind::Slopes => "slopes",
         }
     }
 
@@ -123,6 +146,7 @@ impl PlotKind {
             // one equation across the view at most; `Plot::solution` checks each solution's
             // own steps times its method's stages
             PlotKind::Solution => 2 * VIEW_STEPS,
+            PlotKind::Arrows { .. } | PlotKind::Slopes => FIELD_SAMPLES * FIELD_SAMPLES,
         }
     }
 
@@ -136,7 +160,9 @@ impl PlotKind {
             | PlotKind::Point
             | PlotKind::Tangent
             | PlotKind::Hessdet { .. }
-            | PlotKind::Solution => &[],
+            | PlotKind::Solution
+            | PlotKind::Arrows { .. }
+            | PlotKind::Slopes => &[],
         }
     }
 }
@@ -154,6 +180,8 @@ enum Source {
     Hessdet(Box<Hessdet>),
     /// Boxed: the system and where its solution starts.
     Solution(Box<Solution>),
+    /// Boxed: the system, whose field lies in the plane.
+    Field(Box<PlaneField>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -282,7 +310,37 @@ impl Plot {
     pub fn solution_of(&self) -> Option<&Solution> {
         match &self.source {
             Source::Solution(solution) => Some(solution),
-            Source::Equation(_) | Source::Parametric(_) | Source::Tangent(_) | Source::Hessdet(_) => None,
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Field(_) => None,
+        }
+    }
+
+    /// An ODE's field in the plane drawn as `kind`, `Arrows` or `Slopes` (Step 5c), if it
+    /// isn't too slow to draw.
+    pub fn field(field: PlaneField, color: Color, kind: PlotKind) -> Result<Plot> {
+        if !matches!(kind, PlotKind::Arrows { .. } | PlotKind::Slopes) {
+            return Err(MathError::new(format!(
+                "'{}' is a differential equation's field; it can't be drawn as a {}",
+                field.system().text,
+                kind.name()
+            )));
+        }
+        check_cost(&field.system().text, kind, field.cost())?;
+        Ok(Plot { source: Source::Field(Box::new(field)), color, kind, restriction: Restriction::default() })
+    }
+
+    /// The field, for `PlotKind::Arrows` and `PlotKind::Slopes`.
+    pub fn field_of(&self) -> Option<&PlaneField> {
+        match &self.source {
+            Source::Field(field) => Some(field),
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Solution(_) => None,
         }
     }
 
@@ -314,7 +372,11 @@ impl Plot {
     pub fn equation(&self) -> Option<&Equation> {
         match &self.source {
             Source::Equation(equation) => Some(equation),
-            Source::Parametric(_) | Source::Tangent(_) | Source::Hessdet(_) | Source::Solution(_) => None,
+            Source::Parametric(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Solution(_)
+            | Source::Field(_) => None,
         }
     }
 
@@ -330,7 +392,9 @@ impl Plot {
         let graph = match &self.source {
             Source::Equation(equation) => equation,
             Source::Hessdet(hessdet) => &hessdet.surface,
-            Source::Parametric(_) | Source::Tangent(_) | Source::Solution(_) => return None,
+            Source::Parametric(_) | Source::Tangent(_) | Source::Solution(_) | Source::Field(_) => {
+                return None;
+            }
         };
         let mut vars: Vec<&'static str> = graph.inputs.iter().map(|a| a.name()).collect();
         vars.push(graph.output.name());
@@ -346,6 +410,7 @@ impl Plot {
                 PlotKind::Tangent => "a tangent has its point",
                 PlotKind::Parametric => "a parametric curve has its t range (for t from a to b)",
                 PlotKind::Solution => "a solution has its range (for t from a to b)",
+                PlotKind::Arrows { .. } | PlotKind::Slopes => "a field fills the view",
                 _ => "a point is one point",
             };
             return Err(MathError::new(format!("{why}; it can't be restricted")));
@@ -358,7 +423,11 @@ impl Plot {
     pub fn hessdet_of(&self) -> Option<&Hessdet> {
         match &self.source {
             Source::Hessdet(hessdet) => Some(hessdet),
-            Source::Equation(_) | Source::Parametric(_) | Source::Tangent(_) | Source::Solution(_) => None,
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::Tangent(_)
+            | Source::Solution(_)
+            | Source::Field(_) => None,
         }
     }
 
@@ -366,14 +435,22 @@ impl Plot {
     pub fn tangent_plane(&self) -> Option<&Tangent> {
         match &self.source {
             Source::Tangent(tangent) => Some(tangent),
-            Source::Equation(_) | Source::Parametric(_) | Source::Hessdet(_) | Source::Solution(_) => None,
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::Hessdet(_)
+            | Source::Solution(_)
+            | Source::Field(_) => None,
         }
     }
 
     /// The curve, for `PlotKind::Parametric`.
     pub fn parametric_curve(&self) -> Option<&Parametric> {
         match &self.source {
-            Source::Equation(_) | Source::Tangent(_) | Source::Hessdet(_) | Source::Solution(_) => None,
+            Source::Equation(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Solution(_)
+            | Source::Field(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
     }
@@ -387,6 +464,7 @@ impl Plot {
             Source::Hessdet(hessdet) => &hessdet.text,
             // its system's: the formula row it draws
             Source::Solution(solution) => &solution.system().text,
+            Source::Field(field) => &field.system().text,
         }
     }
 
@@ -445,6 +523,8 @@ impl Plot {
                     kind.name()
                 )));
             }
+            // `Plot::field` refuses kinds other than arrows and slopes
+            Source::Field(field) => Plot::field(PlaneField::clone(field), self.color, kind)?,
         };
         Ok(plot)
     }
@@ -471,6 +551,9 @@ impl Plot {
                 let system = parse_ode_with(text, defs)?;
                 Plot::solution(parse_solution_with(&system, from, defs)?, self.color)?
             }
+            PlotKind::Arrows { .. } | PlotKind::Slopes => {
+                Plot::field(plane_field(&parse_ode_with(text, defs)?)?, self.color, self.kind)?
+            }
         };
         Ok(plot)
     }
@@ -490,6 +573,10 @@ impl Plot {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
                 format!("{} from {from}", self.text())
             }
+            // as the system's block writes them: the row, then the indented line's word
+            PlotKind::Arrows { normed: false } => format!("{} arrows", self.text()),
+            PlotKind::Arrows { normed: true } => format!("{} arrows normed", self.text()),
+            PlotKind::Slopes => format!("{} slopes", self.text()),
         }
     }
 }

@@ -740,11 +740,23 @@ pub enum Subplot {
     Gradient,
     Tangent,
     Hessdet,
+    /// A differential equation's solution from a point (Step 5).
+    From,
+    Arrows,
+    Slopes,
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 5] =
-        [Subplot::Plot, Subplot::Contour, Subplot::Gradient, Subplot::Tangent, Subplot::Hessdet];
+    pub const ALL: [Subplot; 8] = [
+        Subplot::Plot,
+        Subplot::Contour,
+        Subplot::Gradient,
+        Subplot::Tangent,
+        Subplot::Hessdet,
+        Subplot::From,
+        Subplot::Arrows,
+        Subplot::Slopes,
+    ];
 
     /// The menu's word for it, which is also how its line starts.
     pub fn name(self) -> &'static str {
@@ -754,6 +766,9 @@ impl Subplot {
             Subplot::Gradient => "gradient",
             Subplot::Tangent => "tangent",
             Subplot::Hessdet => "hessdet",
+            Subplot::From => "from",
+            Subplot::Arrows => "arrows",
+            Subplot::Slopes => "slopes",
         }
     }
 
@@ -766,6 +781,11 @@ impl Subplot {
             Subplot::Contour => &["contour"],
             Subplot::Gradient => &["gradient"],
             Subplot::Hessdet => &["hessdet"],
+            // y(0) = 1 for one equation, (0, 1) for a system; y(0) = 1, y'(0) = 0 for
+            // second order; a 3-variable system starts at (0, 1, 0) too
+            Subplot::From => &["from (0, 1)", "from (0, 1, 0)"],
+            Subplot::Arrows => &["arrows"],
+            Subplot::Slopes => &["slopes"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }
@@ -822,7 +842,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 39] = [
+pub const RESERVED_NAMES: [&str; 41] = [
     "help",
     "plot",
     "contour",
@@ -862,6 +882,8 @@ pub const RESERVED_NAMES: [&str; 39] = [
     "hessdet",
     "colormap",
     "solution",
+    "arrows",
+    "slopes",
 ];
 
 /// Define a constant (`a = 2`) or a function (`f(x) = x^2 + a`). Defining a name that

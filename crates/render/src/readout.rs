@@ -10,7 +10,7 @@
 //! ```
 
 use document::{Color, Plane, Plot, PlotKind, format_g};
-use mathcore::Axis;
+use mathcore::{Axis, PlaneField};
 
 use crate::meshes::{Range, curve_axis_in_plane, region_test};
 
@@ -60,7 +60,10 @@ pub fn readout<'a>(
             | PlotKind::Contour { .. }
             | PlotKind::Parametric
             | PlotKind::Point
-            | PlotKind::Tangent => plot.text().to_string(),
+            | PlotKind::Tangent
+            // arrows and slopes of one system show the same field
+            | PlotKind::Arrows { .. }
+            | PlotKind::Slopes => plot.text().to_string(),
         };
         if shown.contains(&key) {
             continue;
@@ -93,6 +96,9 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
             _ => format!("{}:  undefined", plot.label()),
         };
         return Some(ReadoutLine { text, color: Some(plot.color()), marker: None });
+    }
+    if let Some(field) = plot.field_of() {
+        return field_line(plot, field, plane, h, v);
     }
     // A parametric curve has no single value at the cursor (a circle has two at most x),
     // so it has no line.
@@ -131,8 +137,29 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
         | PlotKind::Point
         | PlotKind::Tangent
         | PlotKind::Hessdet { .. }
-        | PlotKind::Solution => None,
+        | PlotKind::Solution
+        | PlotKind::Arrows { .. }
+        | PlotKind::Slopes => None,
     }
+}
+
+/// An ODE's field at the cursor (Step 5c), in the xy view where it's drawn: y' for one
+/// equation (the slope there), each state variable's rate for a system.
+fn field_line(plot: &Plot, field: &PlaneField, plane: Plane, x: f64, y: f64) -> Option<ReadoutLine> {
+    if !matches!(plane, Plane::Xy) {
+        return None;
+    }
+    let (fx, fy) = field.at(x, y);
+    let system = field.system();
+    let text = if !(fx.is_finite() && fy.is_finite()) {
+        format!("{}:  undefined", plot.text())
+    } else if system.independent() == "x" {
+        format!("{}:  y' = {}", plot.text(), significant(fy))
+    } else {
+        let s = system.state();
+        format!("{}:  ({}', {}') = ({}, {})", plot.text(), s[0], s[1], significant(fx), significant(fy))
+    };
+    Some(ReadoutLine { text, color: Some(plot.color()), marker: None })
 }
 
 fn describe(plot: &Plot, output: Axis, value: f64) -> String {

@@ -26,7 +26,9 @@ pub type Range = (f64, f64);
 
 // How finely plots are sampled. Defined by the document, which checks each plot's cost
 // against them when it's created.
-pub use document::{CONTOUR_SAMPLES, CURVE_SAMPLES, GRADIENT_SAMPLES, SURFACE_SAMPLES, TANGENT_SAMPLES};
+pub use document::{
+    CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, GRADIENT_SAMPLES, SURFACE_SAMPLES, TANGENT_SAMPLES,
+};
 
 /// The most grid lines across one axis. Lines are square by default (one spacing for both
 /// axes, from the shorter one); an axis that would need more than this gets its own spacing.
@@ -162,12 +164,14 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Gradient { normed } => gradient_mesh(plot, normed, region),
         PlotKind::Hessdet { interval } => hessdet_mesh(plot, interval, region),
         PlotKind::Solution => solution_mesh(plot, region),
+        PlotKind::Arrows { .. } | PlotKind::Slopes => field_mesh(plot, region),
     }?;
     if let Some(m) = region_test(plot) {
         mesh = restricted(mesh, &m, matches!(plot.kind(), PlotKind::Gradient { .. }))?;
     }
     if let (Region::Plane { .. }, Shape::Lines(vertices)) = (region, &mesh.shape)
-        && !matches!(plot.kind(), PlotKind::Gradient { .. }) // a field of arrows has no "end" to name
+        // a field (arrows, slopes) has no "end" to name
+        && !matches!(plot.kind(), PlotKind::Gradient { .. } | PlotKind::Arrows { .. } | PlotKind::Slopes)
         && let Some(last) = vertices.last()
     {
         // a hessdet's curves are D's, not its surface's: say so
@@ -588,7 +592,7 @@ fn triangles(grid: &Grid<Point>, n: usize, paint: Paint) -> Option<Vec<SurfaceVe
     (!vertices.is_empty()).then_some(vertices)
 }
 
-// ---- gradient fields ------------------------------------------------------------------
+// ---- vector fields: gradients, and ODEs' arrows and slopes ------------------------------
 
 /// How long arrows are, in grid spaces: the steepest one when scaled, every one when normed.
 pub const GRADIENT_LONGEST: f64 = 0.9;
@@ -596,6 +600,50 @@ pub const GRADIENT_NORMED: f64 = 0.8;
 /// An arrowhead's two strokes: this fraction of the arrow long, this many degrees off it.
 const HEAD_LENGTH: f64 = 0.3;
 const HEAD_ANGLE: f64 = 25.0;
+/// How long a slope field's segments are, in grid spaces (Step 5c).
+pub const SLOPE_LENGTH: f64 = 0.7;
+
+/// The centers of an n×n grid of cells over `ranges` (u, then v), row by row.
+fn cell_centers(n: usize, ranges: (Range, Range)) -> Vec<(f64, f64)> {
+    let (du, dv) = (span(ranges.0) / n as f64, span(ranges.1) / n as f64);
+    (0..n * n)
+        .map(|i| (ranges.0.0 + du * ((i % n) as f64 + 0.5), ranges.1.0 + dv * ((i / n) as f64 + 0.5)))
+        .collect()
+}
+
+/// Arrows of `vectors`, each from its tail in `tails` (in (u, v), placed in space by
+/// `place`): scaled to their length (the longest `GRADIENT_LONGEST` of `spacing`), or all
+/// `GRADIENT_NORMED` of it when `normed`. A vector that is zero or not finite has no arrow.
+/// The one home of arrow drawing: gradients (M4) and ODE fields (5c).
+fn arrows(
+    tails: &[(f64, f64)],
+    vectors: &[(f64, f64)],
+    normed: bool,
+    spacing: f64,
+    place: impl Fn(f64, f64) -> Point,
+) -> Vec<Point> {
+    let longest =
+        vectors.iter().map(|&(gu, gv)| gu.hypot(gv)).filter(|m| m.is_finite()).fold(0.0f64, f64::max);
+    let mut vertices = Vec::new();
+    for (&(u, v), &(gu, gv)) in tails.iter().zip(vectors) {
+        let magnitude = gu.hypot(gv);
+        if !(magnitude.is_finite() && magnitude > 0.0 && longest > 0.0) {
+            continue;
+        }
+        let length = if normed { GRADIENT_NORMED } else { GRADIENT_LONGEST * magnitude / longest } * spacing;
+        let (dir_u, dir_v) = (gu / magnitude, gv / magnitude);
+        let tip = (u + dir_u * length, v + dir_v * length);
+        vertices.extend([place(u, v), place(tip.0, tip.1)]);
+        for side in [-1.0f64, 1.0] {
+            let (sin, cos) = (side * HEAD_ANGLE).to_radians().sin_cos();
+            // the arrow's direction turned back by 180° ± the head angle
+            let (back_u, back_v) = (-(dir_u * cos - dir_v * sin), -(dir_u * sin + dir_v * cos));
+            let head = HEAD_LENGTH * length;
+            vertices.extend([place(tip.0, tip.1), place(tip.0 + back_u * head, tip.1 + back_v * head)]);
+        }
+    }
+    vertices
+}
 
 /// Arrows of ∇f = (∂f/∂u, ∂f/∂v) on a `GRADIENT_SAMPLES`² grid over the inputs u, v: each
 /// arrow's tail at the center of its cell, pointing uphill. Scaled to |∇f| (the steepest
@@ -617,10 +665,7 @@ fn gradient_mesh(plot: &Plot, normed: bool, region: Region) -> Option<Mesh> {
         }
     };
     let n = GRADIENT_SAMPLES;
-    let (du, dv) = (span(ranges.0) / n as f64, span(ranges.1) / n as f64);
-    let tails: Vec<(f64, f64)> = (0..n * n)
-        .map(|i| (ranges.0.0 + du * ((i % n) as f64 + 0.5), ranges.1.0 + dv * ((i / n) as f64 + 0.5)))
-        .collect();
+    let tails = cell_centers(n, ranges);
     // by dual numbers (D1): no derivative formula is built
     let slopes: Vec<(f64, f64)> = tails
         .iter()
@@ -629,10 +674,7 @@ fn gradient_mesh(plot: &Plot, normed: bool, region: Region) -> Option<Mesh> {
             _ => unreachable!("a Plot with PlotKind::Gradient has 2 inputs"),
         })
         .collect();
-    let steepest =
-        slopes.iter().map(|&(gu, gv)| gu.hypot(gv)).filter(|m| m.is_finite()).fold(0.0f64, f64::max);
-    let spacing = du.min(dv);
-
+    let spacing = (span(ranges.0) / n as f64).min(span(ranges.1) / n as f64);
     let place = |u: f64, v: f64| {
         let mut p = [0.0; 3];
         p[a.index()] = u;
@@ -640,24 +682,46 @@ fn gradient_mesh(plot: &Plot, normed: bool, region: Region) -> Option<Mesh> {
         p[eq.output.index()] = height;
         p
     };
-    let mut vertices = Vec::new();
-    for (&(u, v), &(gu, gv)) in tails.iter().zip(&slopes) {
-        let magnitude = gu.hypot(gv);
-        if !(magnitude.is_finite() && magnitude > 0.0 && steepest > 0.0) {
-            continue;
+    lines(&arrows(&tails, &slopes, normed, spacing, place), plot.color())
+}
+
+/// An ODE's field F(x, y) in the plane (Step 5c, docs/design/odes.md) on a
+/// `FIELD_SAMPLES`² grid: as arrows (like a gradient's), or as `Slopes`, segments of
+/// F's direction centered on each grid point, all `SLOPE_LENGTH` grid spaces long. Where
+/// its solutions are: in the xy view, and at z = 0 in 3D across the box. Where F is zero
+/// (an equilibrium) or undefined, nothing.
+fn field_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let field = plot.field_of().expect("a Plot with PlotKind::Arrows or Slopes has a field");
+    let ranges = match region {
+        Region::ThreeD(bounds) => (bounds[0], bounds[1]),
+        Region::Plane { plane: Plane::Xy, h_range, v_range } => (h_range, v_range),
+        Region::Plane { .. } => return None,
+    };
+    let n = FIELD_SAMPLES;
+    let centers = cell_centers(n, ranges);
+    let vectors: Vec<(f64, f64)> = centers.iter().map(|&(x, y)| field.at(x, y)).collect();
+    let place = |x: f64, y: f64| [x, y, 0.0];
+    let (du, dv) = (span(ranges.0) / n as f64, span(ranges.1) / n as f64);
+    let vertices = match plot.kind() {
+        PlotKind::Arrows { normed } => arrows(&centers, &vectors, normed, du.min(dv), place),
+        PlotKind::Slopes => {
+            let mut vertices = Vec::with_capacity(2 * centers.len());
+            for (&(x, y), &(fx, fy)) in centers.iter().zip(&vectors) {
+                // the direction in grid spaces, so every segment is as long on screen
+                // whatever each axis's range (the direction itself doesn't change)
+                let (cu, cv) = (fx / du, fy / dv);
+                let length = cu.hypot(cv);
+                if !(length.is_finite() && length > 0.0) {
+                    continue;
+                }
+                let half = SLOPE_LENGTH / 2.0 / length;
+                let (hx, hy) = (cu * half * du, cv * half * dv);
+                vertices.extend([place(x - hx, y - hy), place(x + hx, y + hy)]);
+            }
+            vertices
         }
-        let length = if normed { GRADIENT_NORMED } else { GRADIENT_LONGEST * magnitude / steepest } * spacing;
-        let (dir_u, dir_v) = (gu / magnitude, gv / magnitude);
-        let tip = (u + dir_u * length, v + dir_v * length);
-        vertices.extend([place(u, v), place(tip.0, tip.1)]);
-        for side in [-1.0f64, 1.0] {
-            let (sin, cos) = (side * HEAD_ANGLE).to_radians().sin_cos();
-            // the arrow's direction turned back by 180° ± the head angle
-            let (back_u, back_v) = (-(dir_u * cos - dir_v * sin), -(dir_u * sin + dir_v * cos));
-            let head = HEAD_LENGTH * length;
-            vertices.extend([place(tip.0, tip.1), place(tip.0 + back_u * head, tip.1 + back_v * head)]);
-        }
-    }
+        other => unreachable!("field_mesh draws arrows and slopes, not a {}", other.name()),
+    };
     lines(&vertices, plot.color())
 }
 

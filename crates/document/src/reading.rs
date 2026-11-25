@@ -22,7 +22,7 @@
 use mathcore::{
     Definition, Definitions, MathError, Problem, is_definition, is_ode, is_parametric, meaning,
     parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_solution_with,
-    parse_tangent_with, split_restrictions, split_tangent_text,
+    parse_tangent_with, plane_field, split_restrictions, split_tangent_text,
 };
 
 use crate::actions::checked_definition;
@@ -128,6 +128,12 @@ pub(crate) enum Style {
     Solution {
         from: String,
     },
+    /// An ODE's field as arrows (Step 5c).
+    Arrows {
+        normed: bool,
+    },
+    /// An ODE's field as slopes (Step 5c).
+    Slopes,
 }
 
 impl Style {
@@ -144,6 +150,9 @@ impl Style {
             Style::Hessdet { interval: None } => "hessdet".to_string(),
             Style::Hessdet { interval: Some(i) } => format!("hessdet every {}", shortest(*i)),
             Style::Solution { from } => format!("from {from}"),
+            Style::Arrows { normed: false } => "arrows".to_string(),
+            Style::Arrows { normed: true } => "arrows normed".to_string(),
+            Style::Slopes => "slopes".to_string(),
         }
     }
 }
@@ -183,6 +192,12 @@ pub(crate) fn draw(
             let system = parse_ode_with(formula, defs)?;
             Plot::solution(parse_solution_with(&system, from, defs)?, color)
         }
+        Style::Arrows { normed } => Plot::field(
+            plane_field(&parse_ode_with(formula, defs)?)?,
+            color,
+            PlotKind::Arrows { normed: *normed },
+        ),
+        Style::Slopes => Plot::field(plane_field(&parse_ode_with(formula, defs)?)?, color, PlotKind::Slopes),
     }
 }
 
@@ -214,7 +229,7 @@ const BAR_COMMANDS: [&str; 16] = [
     "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], from (a, b)";
+const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], from (a, b), arrows [normed], slopes";
 
 /// Reads every line (see the module comment). Always one `LineReading` per line.
 pub fn read(lines: &[Line]) -> Reading {
@@ -380,12 +395,17 @@ fn read_indented(
     if is_parametric(formula) && !matches!(style, Style::Plot { .. }) {
         return error(format!("line {n} is a curve or a point: it can only be plotted (plot)"));
     }
-    match (is_ode(formula), matches!(style, Style::Solution { .. })) {
+    let ode_style = matches!(style, Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes);
+    match (is_ode(formula), ode_style) {
         (true, false) => {
-            return error(format!("line {n} is a differential equation: draw it with from (a, b)"));
+            return error(format!(
+                "line {n} is a differential equation: draw it with from (a, b), arrows or slopes"
+            ));
         }
         (false, true) => {
-            return error(format!("from draws a differential equation's solution; line {n} isn't one"));
+            let word = style.short_form();
+            let word = word.split_whitespace().next().unwrap_or_default();
+            return error(format!("{word} draws a differential equation; line {n} isn't one"));
         }
         (true, true) | (false, false) => {}
     }
@@ -441,8 +461,8 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         Style::Hessdet { interval } => {
             Command::Hessdet { equation: formula.to_string(), interval: *interval, color: None }.to_string()
         }
-        // never a row of its own: a `from` line is only ever indented under its system
-        Style::Solution { from } => format!("from {from}"),
+        // never a row of its own: these lines are only ever indented under their system
+        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes => style.short_form(),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -619,6 +639,13 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Shape::Error("Usage: from (a, b), where the solution starts".to_string())
         }
         "from" => Shape::Indented { style: Style::Solution { from: rest.to_string() }, own: None },
+        "arrows" if rest.is_empty() => Shape::Indented { style: Style::Arrows { normed: false }, own: None },
+        "arrows" if rest.eq_ignore_ascii_case("normed") => {
+            Shape::Indented { style: Style::Arrows { normed: true }, own: None }
+        }
+        "arrows" => Shape::Error("Usage: arrows [normed], under a differential equation".to_string()),
+        "slopes" if rest.is_empty() => Shape::Indented { style: Style::Slopes, own: None },
+        "slopes" => Shape::Error("Usage: slopes, under a differential equation".to_string()),
         _ => usage(),
     }
 }

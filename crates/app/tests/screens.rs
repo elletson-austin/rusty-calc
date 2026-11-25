@@ -683,3 +683,29 @@ fn ode_solutions_from_their_points() {
         assert_eq!(side.count(helix.color()), 0, "a 3-variable solution is 3D only");
     }
 }
+
+/// Step 5c: fields. A slope field with a solution through it (the course picture), then a
+/// damped oscillator's arrows with its spiral, in xy and at z = 0 in 3D.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn slope_fields_and_arrows() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "y' = x - y\n    slopes\n    from (0, 3)\n    from (0, -1)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -5 5", "range y -4 4"]);
+        let slopes = shot(&mut harness, "2d_ode_slope_field", scale);
+        assert_all_plots_visible(&harness, &slopes);
+
+        let file = "x' = y, y' = -x - 0.3*y\n    arrows normed\n    from (3, 0) for t from 0 to 30\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        // a new scene starts in 3D
+        run(&mut harness, &["view xy", "range x -5 5", "range y -4 4"]);
+        let arrows = shot(&mut harness, "2d_ode_arrows", scale);
+        assert_all_plots_visible(&harness, &arrows);
+        run(&mut harness, &["view 3d"]);
+        let shot3 = shot(&mut harness, "3d_ode_arrows", scale);
+        assert_all_plots_visible(&harness, &shot3);
+    }
+}

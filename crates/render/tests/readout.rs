@@ -210,3 +210,26 @@ fn a_restricted_plot_reads_out_only_inside_its_region() {
     assert_eq!(readout([&plot], Plane::Xy, (1.0, 0.0), 0.01).len(), 2, "inside: the cursor, and y");
     assert_eq!(readout([&plot], Plane::Xy, (3.0, 0.0), 0.01).len(), 1, "outside: just the cursor");
 }
+
+// ---- ODE fields (Step 5c) ----
+
+fn field(system: &str, kind: PlotKind) -> Plot {
+    let defs = mathcore::Definitions::default();
+    let field = mathcore::plane_field(&mathcore::parse_ode_with(system, &defs).unwrap()).unwrap();
+    Plot::field(field, BLUE, kind).unwrap()
+}
+
+#[test]
+fn a_field_reads_out_its_rates_once() {
+    let arrows = field("x' = y, y' = -x", PlotKind::Arrows { normed: false });
+    let slopes = field("x' = y, y' = -x", PlotKind::Slopes);
+    let lines = readout([&arrows, &slopes], Plane::Xy, (2.0, 3.0), 0.01);
+    assert_eq!(texts(&lines), ["x = 2.00,  y = 3.00", "x' = y, y' = -x:  (x', y') = (3, -2)"]);
+    // one equation: its slope there
+    let lines = readout([&field("y' = x - y", PlotKind::Slopes)], Plane::Xy, (2.0, 3.0), 0.01);
+    assert_eq!(texts(&lines)[1], "y' = x - y:  y' = -1");
+    let lines = readout([&field("y' = 1/x", PlotKind::Slopes)], Plane::Xy, (0.0, 3.0), 0.01);
+    assert_eq!(texts(&lines)[1], "y' = 1/x:  undefined");
+    // only in xy, where it's drawn
+    assert_eq!(readout([&slopes], Plane::Xz, (2.0, 3.0), 0.01).len(), 1);
+}

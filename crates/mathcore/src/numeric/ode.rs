@@ -76,7 +76,7 @@ impl Rates {
     }
 
     /// f(t, s) into `out`. `args` is scratch space of length n + 1.
-    fn eval(&self, t: f64, s: &[f64], args: &mut [f64], out: &mut [f64]) {
+    pub(crate) fn eval(&self, t: f64, s: &[f64], args: &mut [f64], out: &mut [f64]) {
         args[0] = t;
         args[1..].copy_from_slice(s);
         for (rate, value) in self.rates.iter().zip(out.iter_mut()) {

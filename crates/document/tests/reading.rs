@@ -190,7 +190,7 @@ fn blank_lines_and_comments_dont_end_a_block() {
 fn an_indented_line_says_how_to_draw() {
     let r = read_texts(&["z = x*y", "    z = x", "    shade"]);
     let expected = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), \
-                    gradient [normed], hessdet [every n], from (a, b)";
+                    gradient [normed], hessdet [every n], from (a, b), arrows [normed], slopes";
     assert_eq!(error(&r, 1), expected);
     assert_eq!(error(&r, 2), expected);
 }
@@ -380,4 +380,44 @@ fn systems_use_definitions() {
     // a system's state can't be a defined name
     let r = read_texts(&["u = 2", "u' = v, v' = -u", "    from (1, 0)"]);
     assert!(error(&r, 1).contains("defined"), "{}", error(&r, 1));
+}
+
+#[test]
+fn a_systems_field_is_drawn_by_arrows_and_slopes() {
+    // Step 5c
+    let r = read_texts(&[
+        "x' = y, y' = -x",
+        "    arrows",
+        "    arrows normed",
+        "    slopes",
+        "y' = x - y",
+        "    slopes",
+    ]);
+    assert_eq!(kind(&r, 1), PlotKind::Arrows { normed: false });
+    assert_eq!(kind(&r, 2), PlotKind::Arrows { normed: true });
+    assert_eq!(kind(&r, 3), PlotKind::Slopes);
+    assert_eq!(kind(&r, 5), PlotKind::Slopes);
+    assert_eq!(plot_text(&r, 3), "x' = y, y' = -x");
+    let Item::Plot(plot) = &r[2].item else { panic!("line 3 draws") };
+    assert_eq!(plot.label(), "x' = y, y' = -x arrows normed");
+}
+
+#[test]
+fn fields_say_whats_wrong() {
+    let r = read_texts(&[
+        "x' = y, y' = -x + t",
+        "    arrows",
+        "y'' = -y",
+        "    slopes",
+        "z = x*y",
+        "    arrows",
+        "x' = y, y' = -x",
+        "    arrows long",
+        "    slopes {x > 0}",
+    ]);
+    assert!(error(&r, 1).contains("changes with time"), "{}", error(&r, 1));
+    assert!(error(&r, 3).contains("second-order"), "{}", error(&r, 3));
+    assert_eq!(error(&r, 5), "arrows draws a differential equation; line 5 isn't one");
+    assert!(error(&r, 7).contains("Usage: arrows [normed]"), "{}", error(&r, 7));
+    assert!(error(&r, 8).contains("can't be restricted"), "{}", error(&r, 8));
 }
