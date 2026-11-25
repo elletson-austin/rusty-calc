@@ -14,11 +14,13 @@
 //! that means (for `factor`: that part stays unfactored).
 //!
 //! Bounded: the degree is at most `Poly::MAX_DEGREE` (every way of making a `Poly` refuses
-//! past it), Euclid's algorithm takes at most one step per degree, and Yun's at most one
+//! past it), Euclid's algorithm (modulo a prime, for the gcd) takes at most one step per
+//! degree, the gcd at most `modular::MAX_PRIMES` primes, and Yun's algorithm at most one
 //! gcd per degree.
 
 use crate::canon::Canon;
 use crate::exact::Rational;
+use crate::modular::{self, Crt};
 
 /// A polynomial with exact coefficients, lowest power first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,20 +192,97 @@ impl Poly {
     }
 
     /// The greatest common divisor, primitive (whole coprime coefficients, positive lead):
-    /// gcd(0, 0) is 0, and polynomials with no common factor have gcd 1. Euclid's
-    /// algorithm, making each remainder primitive so the numbers stay small. `None` on
-    /// overflow.
+    /// gcd(0, 0) is 0, and polynomials with no common factor have gcd 1. Worked out modulo
+    /// primes (`gcd_by_primes`), so the numbers on the way stay the size of the answer.
+    /// `None` when the answer or the check of it doesn't fit.
     pub fn gcd(&self, other: &Poly) -> Option<Poly> {
-        let (mut a, mut b) = (self.primitive()?.1, other.primitive()?.1);
-        // each round lowers b's degree (or ends), so it ends within MAX_DEGREE + 2 rounds
-        for _ in 0..Poly::MAX_DEGREE + 2 {
-            if b.is_zero() {
-                return Some(a);
-            }
-            let (_, rem) = a.div_rem(&b)?;
-            (a, b) = (b, rem.primitive()?.1);
+        let (a, b) = (self.primitive()?.1, other.primitive()?.1);
+        match (a.degree(), b.degree()) {
+            (None, _) => Some(b),
+            (_, None) => Some(a),
+            (Some(0), _) | (_, Some(0)) => Some(Poly::constant(Rational::ONE)),
+            _ => a.gcd_by_primes(&b),
         }
-        unreachable!("Euclid's algorithm lowers the degree every round")
+    }
+
+    /// The gcd of two primitive polynomials of degree at least 1, by Brown's modular
+    /// algorithm (how Maple, Mathematica and FLINT do it; docs/design/numbers.md, O4b):
+    ///
+    /// 1. Modulo a prime p that divides neither lead, take the gcd by Euclid's algorithm
+    ///    (exact there, and nothing grows), made monic. Its degree is at least the true
+    ///    gcd's, since the true gcd still divides both modulo p.
+    /// 2. Scale it to have lead γ = gcd(the leads): the true gcd times γ/(its lead) has
+    ///    whole coefficients and lead γ, so this is that polynomial modulo p, whatever p.
+    /// 3. Rebuild the coefficients from several primes (Chinese remainders), keeping the
+    ///    primes of the lowest degree seen (a higher one is unlucky: the inputs share more
+    ///    modulo that p than over the rationals). Degree 0 anywhere: the gcd is 1.
+    /// 4. After each prime, the primitive part of what's rebuilt is a candidate; it's the
+    ///    gcd when it divides both. (It has the lowest degree seen, which is at least the
+    ///    true gcd's; a common divisor of that degree is the gcd.)
+    ///
+    /// `None` when `MAX_PRIMES` primes don't give a candidate that divides both: its
+    /// coefficients or the check overflow.
+    fn gcd_by_primes(&self, other: &Poly) -> Option<Poly> {
+        let leads = [self.lead()?.numer(), other.lead()?.numer()];
+        let gamma = leads[0].gcd(leads[1]);
+        // the lowest degree seen, and the gcd's coefficients rebuilt from its primes
+        let mut lowest: Option<(usize, Crt)> = None;
+        for p in modular::primes().take(modular::MAX_PRIMES) {
+            if leads.iter().any(|&lead| modular::residue(lead, p) == 0) {
+                continue; // the degree drops modulo p: no use
+            }
+            let mut g = gcd_mod(self.residues(p), other.residues(p), p);
+            let degree = g.len() - 1;
+            if degree == 0 {
+                return Some(Poly::constant(Rational::ONE));
+            }
+            let scale = modular::residue(gamma, p); // not 0: γ divides a lead p doesn't
+            for c in &mut g {
+                *c = modular::mul_mod(*c, scale, p);
+            }
+            match lowest.as_mut() {
+                Some((d, _)) if degree > *d => continue, // unlucky
+                Some((d, crt)) if degree == *d => crt.add(&g, p)?,
+                _ => lowest = Some((degree, Crt::new(&g, p))),
+            }
+            let (_, crt) = lowest.as_ref().expect("set above");
+            let rebuilt = Poly::new(crt.symmetric().into_iter().map(Rational::from).collect())?;
+            let candidate = rebuilt.primitive()?.1;
+            // a check that overflows isn't a no: the next prime may give the same candidate
+            if candidate.divides(self) == Some(true) && candidate.divides(other) == Some(true) {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+
+    /// The coefficients modulo a prime p, lowest power first; they must be whole.
+    fn residues(&self, p: u64) -> Vec<u64> {
+        let whole = |c: &Rational| c.to_integer().expect("only whole coefficients are reduced modulo p");
+        self.coeffs.iter().map(|c| modular::residue(whole(c), p)).collect()
+    }
+
+    /// Whether self (primitive, not 0) divides `p` (whole coefficients) exactly: long
+    /// division, stopping at the first quotient coefficient that isn't whole (by Gauss's
+    /// lemma a primitive factor of a whole polynomial leaves a whole quotient). `None`
+    /// on overflow.
+    fn divides(&self, p: &Poly) -> Option<bool> {
+        let (db, lead) = (self.degree()?, self.lead()?);
+        let Some(dp) = p.degree() else { return Some(true) };
+        if dp < db {
+            return Some(false);
+        }
+        let mut rem = p.coeffs.clone();
+        for i in (0..=dp - db).rev() {
+            let q = rem[i + db].checked_div(lead)?;
+            if !q.is_integer() {
+                return Some(false);
+            }
+            for (j, &b) in self.coeffs.iter().enumerate() {
+                rem[i + j] = rem[i + j].checked_sub(q.checked_mul(b)?)?;
+            }
+        }
+        Some(rem[..db].iter().all(|c| c.is_zero()))
     }
 
     /// The square-free factoring p = c · s₁ · s₂² · s₃³ ⋯ (see `SquareFree`), by Yun's
@@ -241,6 +320,40 @@ impl Poly {
         assert!(r.is_zero(), "Yun's algorithm only divides by a factor");
         Some(q)
     }
+}
+
+/// The monic gcd of two polynomials modulo a prime p (coefficients in 0..p, lowest power
+/// first, trailing zeros allowed), by Euclid's algorithm; the zero polynomial when both
+/// are 0. Nothing grows: every number is below p.
+fn gcd_mod(mut a: Vec<u64>, mut b: Vec<u64>, p: u64) -> Vec<u64> {
+    let trim = |v: &mut Vec<u64>| {
+        while v.last() == Some(&0) {
+            v.pop();
+        }
+    };
+    trim(&mut a);
+    trim(&mut b);
+    // each round lowers b's degree (or ends), so it ends within MAX_DEGREE + 2 rounds
+    for _ in 0..Poly::MAX_DEGREE + 2 {
+        let Some(&lead) = b.last() else {
+            // monic: divided by its lead
+            let inverse = a.last().map_or(1, |&l| modular::inv_mod(l, p));
+            return a.into_iter().map(|c| modular::mul_mod(c, inverse, p)).collect();
+        };
+        // a mod b, by long division, highest power first
+        let (inverse, db) = (modular::inv_mod(lead, p), b.len() - 1);
+        while a.len() > db {
+            let top = a.len() - 1;
+            let q = modular::mul_mod(a[top], inverse, p);
+            for (j, &c) in b.iter().enumerate() {
+                let at = top - db + j;
+                a[at] = modular::sub_mod(a[at], modular::mul_mod(q, c, p), p);
+            }
+            trim(&mut a); // a's top is 0 now, so this lowers its degree
+        }
+        (a, b) = (b, a);
+    }
+    unreachable!("Euclid's algorithm lowers the degree every round")
 }
 
 impl std::ops::Neg for Poly {

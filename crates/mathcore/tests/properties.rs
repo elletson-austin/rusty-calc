@@ -1041,6 +1041,18 @@ fn divides(d: &Poly, p: &Poly) -> bool {
     p.div_rem(d).is_none_or(|(_, r)| r.is_zero())
 }
 
+/// An independent gcd, the oracle `Poly::gcd` is checked against: Euclid's algorithm over
+/// the fractions, each remainder made primitive (how `Poly::gcd` worked before O4b).
+/// `None` on overflow.
+fn euclid_gcd(a: &Poly, b: &Poly) -> Option<Poly> {
+    let (mut a, mut b) = (a.primitive()?.1, b.primitive()?.1);
+    while !b.is_zero() {
+        let (_, rem) = a.div_rem(&b)?;
+        (a, b) = (b, rem.primitive()?.1);
+    }
+    Some(a)
+}
+
 fn has_degree_0(p: &Poly) -> bool {
     p.degree() == Some(0)
 }
@@ -1088,13 +1100,25 @@ proptest! {
     #[test]
     fn gcd_is_the_greatest_common_divisor(a in small_poly(), b in small_poly(), r in small_poly()) {
         let (ar, br) = (a.checked_mul(&r).unwrap(), b.checked_mul(&r).unwrap());
-        let Some(g) = ar.gcd(&br) else { return Ok(()) }; // overflow: nothing to check
+        // small inputs always have an answer (O4b: modulo primes, nothing grows on the way)
+        let g = ar.gcd(&br).unwrap_or_else(|| panic!("gcd({:?}, {:?}) gave up", ar, br));
         prop_assert!(divides(&g, &ar) && divides(&g, &br), "gcd({:?}, {:?}) = {:?}", ar, br, g);
         prop_assert_eq!(&g.primitive().unwrap().1, &g, "primitive");
         if !ar.is_zero() || !br.is_zero() {
             prop_assert!(divides(&r, &g), "{:?} divides both, but not their gcd {:?}", r, g);
         }
         prop_assert_eq!(br.gcd(&ar), Some(g), "symmetric");
+    }
+
+    /// The gcd is what Euclid's algorithm over the fractions gives (the oracle: the way it
+    /// was worked out before O4b), wherever that fits, also for wider inputs.
+    #[test]
+    fn gcd_agrees_with_euclid(a in small_poly(), b in small_poly(), r in small_poly(), w in wide_poly()) {
+        for (x, y) in [(a.checked_mul(&r).unwrap(), b.checked_mul(&r).unwrap()), (w.clone(), a.clone()), (w.clone(), r.clone())] {
+            if let Some(expected) = euclid_gcd(&x, &y) {
+                prop_assert_eq!(x.gcd(&y), Some(expected), "gcd({:?}, {:?})", x, y);
+            }
+        }
     }
 
     /// Square-free parts multiply back to p exactly, have no repeated roots, and share none.
@@ -1390,11 +1414,7 @@ proptest! {
         // r multiplied into both, so only the gcd can find it (as separate factors, Canon
         // cancels equal ones by itself)
         let (Some(ar_p), Some(br_p)) = (a.checked_mul(&r), b.checked_mul(&r)) else { return Ok(()) };
-        // past what the gcd can work out in i128 (Euclid's coefficients grow), nothing
-        // cancels, by design (C2b): nothing to check
-        if ar_p.gcd(&br_p).is_none() || a.gcd(&b).is_none() {
-            return Ok(());
-        }
+        // (before O4b this skipped inputs whose gcd overflowed; small ones never do now)
         let (Some(ar), Some(br)) = (poly_in_x(&ar_p), poly_in_x(&br_p)) else { return Ok(()) };
         let (Some(a), Some(b)) = (poly_in_x(&a), poly_in_x(&b)) else { return Ok(()) };
         let planted = Expr::bin(BinOp::Div, ar, br);
@@ -1511,6 +1531,30 @@ proptest! {
         // the same equations in reverse order: still invertible, but row swaps needed
         let (rd, rdb): (Vec<Vec<Rational>>, Vec<Rational>) = (d.iter().rev().cloned().collect(), db.iter().rev().copied().collect());
         prop_assert_eq!(solve_linear(&rd, &rdb), Some(u.clone()), "{:?}", rd);
+    }
+
+    /// `apart`'s system for r/((x − a₁)⋯(x − aₙ)) with many distinct roots, where the
+    /// numbers on the way overflowed before O4c: the solution is the cover-up rule's,
+    /// Aₖ = r(aₖ)/∏_{j≠k}(aₖ − aⱼ).
+    #[test]
+    fn many_distinct_roots_solve_by_the_cover_up_rule(
+        roots in prop::sample::subsequence((-10i128..=10).collect::<Vec<_>>(), 12..=17),
+        numerator in prop::collection::vec(coefficient(), 0..6),
+    ) {
+        let int = |n: i128| Rational::integer(n).unwrap();
+        let linear = |a: i128| Poly::new(vec![int(-a), int(1)]).unwrap();
+        let without = |k: usize| roots.iter().enumerate().filter(|&(j, _)| j != k)
+            .fold(Poly::constant(int(1)), |q, (_, &a)| q.checked_mul(&linear(a)).unwrap());
+        let r = Poly::new(numerator).unwrap();
+        let n = roots.len();
+        let columns: Vec<Poly> = (0..n).map(without).collect();
+        let at = |p: &Poly, i: usize| p.coeffs().get(i).copied().unwrap_or(Rational::ZERO);
+        let rows: Vec<Vec<Rational>> = (0..n).map(|i| columns.iter().map(|c| at(c, i)).collect()).collect();
+        let rhs: Vec<Rational> = (0..n).map(|i| at(&r, i)).collect();
+        let expected: Vec<Rational> = (0..n)
+            .map(|k| r.eval(int(roots[k])).unwrap().checked_div(columns[k].eval(int(roots[k])).unwrap()).unwrap())
+            .collect();
+        prop_assert_eq!(solve_linear(&rows, &rhs), Some(expected), "roots {:?}, numerator {:?}", roots, r);
     }
 }
 

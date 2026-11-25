@@ -38,6 +38,66 @@ fn too_many_unknowns_or_too_big_is_none() {
     let identity: Vec<Vec<Rational>> =
         (0..n).map(|i| (0..n).map(|j| q(i128::from(i == j), 1)).collect()).collect();
     assert_eq!(solve_linear(&identity, &vec![q(1, 1); n]), None);
+    // an answer past i128: u = big², v = big
     let big = i128::MAX / 2;
-    assert_eq!(solve_linear(&ints(&[&[1, big], &[big, 1]]), &[q(big, 1), q(1, 1)]), None);
+    assert_eq!(solve_linear(&ints(&[&[1, -big], &[0, 1]]), &[q(0, 1), q(big, 1)]), None);
+}
+
+#[test]
+fn huge_entries_with_a_small_answer_are_solved() {
+    // O4c: eliminating over fractions overflowed here (1 − big² is past i128), but the
+    // answer is small: solving modulo primes only ever holds numbers the answer's size
+    let big = i128::MAX / 2;
+    assert_eq!(
+        solve_linear(&ints(&[&[1, big], &[big, 1]]), &[q(big, 1), q(1, 1)]),
+        Some(vec![q(0, 1), q(1, 1)])
+    );
+}
+
+#[test]
+fn an_unlucky_prime_never_makes_a_solution_wrong() {
+    // singular modulo the first prime used (2³¹ − 1), not over the rationals
+    let first = 2_147_483_647;
+    assert_eq!(
+        solve_linear(&ints(&[&[first, 0], &[0, 1]]), &[q(1, 1), q(1, 1)]),
+        Some(vec![q(1, first), q(1, 1)])
+    );
+    // equations with fractions in them: each is made whole first
+    let rows = vec![vec![q(1, 2), q(1, 3)], vec![q(1, 4), q(-1, 5)]];
+    assert_eq!(solve_linear(&rows, &[q(1, 1), q(0, 1)]), Some(vec![q(12, 11), q(15, 11)]));
+}
+
+/// The system `apart` sets up for 1/((x − 1)(x − 2)⋯(x − n)): column k holds the
+/// coefficients of the product without (x − k), lowest power first; the right-hand side is
+/// 1 = the numerator. Its solution is Aₖ = 1/∏_{j≠k}(k − j) (the cover-up rule).
+fn distinct_roots_system(n: i128) -> (Vec<Vec<Rational>>, Vec<Rational>, Vec<Rational>) {
+    let product_without = |k: i128| -> Vec<i128> {
+        let mut c = vec![1i128];
+        for j in (1..=n).filter(|&j| j != k) {
+            // times (x − j)
+            let mut next = vec![0i128; c.len() + 1];
+            for (i, &a) in c.iter().enumerate() {
+                next[i] -= a * j;
+                next[i + 1] += a;
+            }
+            c = next;
+        }
+        c
+    };
+    let columns: Vec<Vec<i128>> = (1..=n).map(product_without).collect();
+    let rows = (0..n as usize).map(|i| columns.iter().map(|c| q(c[i], 1)).collect()).collect();
+    let mut rhs = vec![q(0, 1); n as usize];
+    rhs[0] = q(1, 1);
+    let answer = (1..=n).map(|k| q(1, (1..=n).filter(|&j| j != k).map(|j| k - j).product())).collect();
+    (rows, rhs, answer)
+}
+
+#[test]
+fn twenty_distinct_roots_partial_fraction_system() {
+    // O4c's target: eliminating over fractions passed i128 near 15 roots (the entries
+    // grow like 15!); the answer's denominators are at most 19!, and that's all it holds
+    for n in [5, 12, 15, 20] {
+        let (rows, rhs, answer) = distinct_roots_system(n);
+        assert_eq!(solve_linear(&rows, &rhs), Some(answer), "{n} roots");
+    }
 }

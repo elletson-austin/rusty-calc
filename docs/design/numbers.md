@@ -1,6 +1,6 @@
 # Numbers: exact integers and fractions (O4)
 
-Status: decided; O4a built 2026-11-24, O4b–O4c to build · Front: O, then C · Touches: mathcore (rational.rs, number.rs, canon.rs, poly.rs, factor.rs, linear.rs)
+Status: built (O4a–O4c, 2026-11-24) · Front: O, then C · Touches: mathcore (rational.rs, number.rs, canon.rs, poly.rs, factor.rs, linear.rs, modular.rs)
 Dates: decided 2026-11-24
 
 The design record for exact numbers: what exists, where its limits come from, and the plan.
@@ -59,13 +59,17 @@ never pass for exact. Both stay.
       i128. No behavior change: every test passes unchanged, and a property pins `gcd`
       against the old results. After it, moving to bigints changes `Integer`'s file only.
       A rule goes into CLAUDE.md so it doesn't happen again (below).
-- [ ] **O4b. `Poly::gcd` by the primitive remainder sequence** (or subresultant; the
+- [x] **O4b. `Poly::gcd` by the primitive remainder sequence** (or subresultant; the
       choice in its own design, with how other CASes do it): coefficients kept whole and
       divided by their content at each step, so they stay near the size of the answer.
       A test that degree-8 (and higher) gcds that overflow today come out exact.
-- [ ] **O4c. `solve_linear` fraction-free (Bareiss elimination):** every intermediate entry
+      **Built 2026-11-24 modulo primes instead** (Brown's algorithm), as C2d's note had
+      suggested: see "O4b and O4c as built" in `cas/c2-polynomials.md`.
+- [x] **O4c. `solve_linear` fraction-free (Bareiss elimination):** every intermediate entry
       is a determinant of the input, so it stays small and exact. A test that 15+ distinct
-      roots in `apart` work.
+      roots in `apart` work. **Built 2026-11-24 modulo primes instead**: Bareiss's last
+      pivot is the determinant, about 10⁶⁵ for 15 distinct roots, so it can't pass this
+      test on i128 (same section).
 
 O4b and O4c are Track C work (their notes go in `cas/c2-polynomials.md` as built); O4a
 comes first, since both build on `Integer`.

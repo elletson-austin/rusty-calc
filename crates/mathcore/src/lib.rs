@@ -26,6 +26,7 @@ mod grid;
 mod hessdet;
 mod linear;
 mod meaning;
+mod modular;
 mod number;
 mod parametric;
 mod parser;

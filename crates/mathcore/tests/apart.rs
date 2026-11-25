@@ -74,3 +74,18 @@ fn holes_stay() {
     // x/x cancelled while reading: the hole is a condition (C2c′)
     assert_eq!(split("x/(x*(x - 1))"), "1/(x - 1) {x ≠ 0}");
 }
+
+#[test]
+fn many_distinct_linear_factors() {
+    // O4c (docs/design/numbers.md): 15 distinct roots used to say "the numbers got too
+    // big" (the elimination over fractions passed i128); the solver works modulo primes now
+    for n in [15, 20] {
+        let roots: Vec<String> = (1..=n).map(|k| format!("(x - {k})")).collect();
+        let parts = split(&format!("1/({})", roots.join("*")));
+        // the cover-up rule: the part over x − k is 1/∏_{j≠k}(k − j); for k = n that's
+        // 1/(n − 1)!, first in textbook order (19! prints in e-notation, so check 15's)
+        let last: i128 = (1..n).product();
+        assert!(n != 15 || parts.starts_with(&format!("1/({last}*(x - {n}))")), "{n} roots: {parts}");
+        assert_eq!(parts.matches("/(").count(), n as usize, "{n} roots: one part each: {parts}");
+    }
+}

@@ -581,8 +581,9 @@ fn polynomials_of_the_highest_degree() {
     });
 }
 
-/// Euclid's algorithm where the degree drops by one each round and the coefficients grow
-/// (Fibonacci polynomials, F₍ₙ₊₁₎ = x·Fₙ + Fₙ₋₁): it ends in an answer or `None`, fast.
+/// Fibonacci polynomials (F₍ₙ₊₁₎ = x·Fₙ + Fₙ₋₁), where Euclid's algorithm over the
+/// fractions loses one degree per round while the coefficients grow; it overflowed before
+/// O4b. Modulo a prime nothing grows, so every gcd answers, fast.
 #[test]
 fn growing_coefficients_end_in_overflow_not_a_wrong_answer() {
     on_small_stack(20, || {
@@ -592,7 +593,7 @@ fn growing_coefficients_end_in_overflow_not_a_wrong_answer() {
         while let Some(next) = b.checked_mul(&x).and_then(|bx| bx.checked_add(&a)) {
             (a, b) = (b, next);
             // consecutive Fibonacci polynomials have no common factor
-            assert!(b.gcd(&a).is_none_or(|g| g == whole([1])), "gcd(F{}, F{})", tried + 2, tried + 1);
+            assert_eq!(b.gcd(&a), Some(whole([1])), "gcd(F{}, F{})", tried + 2, tried + 1);
             tried += 1;
         }
         assert!(tried > 50, "the coefficients fit for a while ({tried})");
@@ -694,9 +695,9 @@ fn partial_fractions_are_bounded() {
         // 30 distinct linear factors: a 30 × 30 system (the result is too long to print)
         let roots: Vec<String> = (1..=30).map(|k| format!("(x - {k})")).collect();
         let _ = apart(&format!("1/({})", roots.join("*")));
-        // 12 of them works; 15 already pass i128 in the elimination ("too big",
-        // docs/design/cas/c2-polynomials.md, "C2e as built")
-        let roots: Vec<String> = (1..=12).map(|k| format!("(x - {k})")).collect();
+        // 20 of them works (15 passed i128 in the elimination over fractions before O4c,
+        // docs/design/numbers.md)
+        let roots: Vec<String> = (1..=20).map(|k| format!("(x - {k})")).collect();
         assert!(apart(&format!("1/({})", roots.join("*"))).is_ok());
         // a repeated factor to the 30th power
         assert!(apart("1/(x + 1)^30").is_ok());

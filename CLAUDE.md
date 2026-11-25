@@ -81,12 +81,16 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
                       cancelled as conditions; the same braces as a
                       drawing line's restriction), polynomials (Poly:
                       one atom, exact coefficients, dense; div_rem,
-                      gcd, square-free; None on overflow), factor
-                      (over the rationals: common factor, rational
-                      roots, homogeneous in two atoms; worked out
-                      while parsing, like expand), apart (partial
-                      fractions by an exact linear system: linear.rs,
-                      solve_linear, Gauss–Jordan over Rational).
+                      gcd modulo primes, square-free; None on
+                      overflow), factor (over the rationals: common
+                      factor, rational roots, homogeneous in two
+                      atoms; worked out while parsing, like expand),
+                      apart (partial fractions by an exact linear
+                      system: linear.rs, solve_linear, modulo primes
+                      first, then Gauss–Jordan over Rational),
+                      modular.rs (primes, residues, Chinese
+                      remainders, rational reconstruction: the
+                      numbers on the way stay the answer's size).
                       No dependencies.
 ```
 

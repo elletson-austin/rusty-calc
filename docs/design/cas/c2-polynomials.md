@@ -1,9 +1,9 @@
 # C2: polynomials
 
-Status: built (C2a–C2e) · Front: C · Touches: mathcore (canon.rs, poly.rs, factor.rs, simplify.rs, apart.rs, linear.rs)
-Dates: designed 2026-11-23, built 2026-11-23 to 2026-11-24
+Status: built (C2a–C2e; O4b, O4c) · Front: C · Touches: mathcore (canon.rs, poly.rs, factor.rs, simplify.rs, apart.rs, linear.rs, modular.rs)
+Dates: designed 2026-11-23, built 2026-11-23 to 2026-11-24; O4b, O4c 2026-11-24
 
-The C2 design and plan with C2a–C2c as built, then (moved here from where they sat after C2c′) decisions 1–12, C2d and C2e as built. C2c′, the domain in the tree, is in domain.md. Open: Poly::gcd overflows around degree 8 (C2d as built); the solver overflows with about 15 distinct roots (C2e as built). Moved from ROADMAP.md word for word.
+The C2 design and plan with C2a–C2c as built, then (moved here from where they sat after C2c′) decisions 1–12, C2d and C2e as built. C2c′, the domain in the tree, is in domain.md. Poly::gcd overflowing around degree 8 (C2d as built) and the solver overflowing with about 15 distinct roots (C2e as built) were fixed by O4b and O4c (at the end). Moved from ROADMAP.md word for word.
 
 #### C2 design (written 2026-11-23; the user took every recommendation the same day)
 
@@ -439,3 +439,69 @@ it is: `pi*(pi^2 - (pi + approx(0))/2)`, stable when simplified again. Exact gro
 as before. Test: `simplifying_twice_changes_nothing_with_an_approximate_zero` in
 `tests/simplify.rs` (fails without the fix), and the seed is back in
 `properties.proptest-regressions`.
+
+**O4b and O4c as built** (2026-11-24; planned in `numbers.md`). They fix the two limits
+found in C2d and C2e, both by **working modulo primes**: a new `modular.rs` (primes below
+2³¹ by Miller–Rabin with bases 2, 7, 61, exact below 4.7·10⁹; residues; Chinese
+remainders into an `Integer`; rational reconstruction by Wang's algorithm). Modulo a
+prime every number is below p, so nothing grows on the way; the answer is rebuilt from a
+few primes and **checked exactly against the input**, so an unlucky prime can make an
+answer slower or `None`, never wrong. `modular.rs` only uses `Integer`'s methods, so a
+move to bigints still changes `exact/` alone (and the four-prime ceiling rises with it).
+
+Two places where the plan was changed, without asking (the user asked for a step with
+no decisions for them; both are recorded here to be undone if wanted):
+
+- **O4b: modulo primes, not the primitive remainder sequence.** `Poly::gcd` already made
+  each remainder primitive (that is the primitive PRS, except that the remainder was taken
+  over fractions); the overflow happens inside each division. Pseudo-remainders (PRS or
+  subresultant) multiply by lc^(δ+1) before dividing, roughly squaring the numbers on
+  the way, which on i128 moves the limit only a little. Brown's modular algorithm is what
+  Maple, Mathematica and FLINT use, and C2d's note named it: the numbers on the way are
+  the answer's size. How it works is in `Poly::gcd_by_primes`'s comment (the leads' gcd γ
+  fixes the scaling; the lowest degree seen wins, a higher one is an unlucky prime; each
+  candidate is checked by dividing). **Euclid over fractions is gone, not kept as a
+  fallback**: every caller (`simplify`'s cancelling, `square_free`) divides by the gcd
+  right after, so when the check's division overflows the caller would too; and with one
+  algorithm a bug shows in the tests instead of hiding behind the other.
+- **O4c: modulo primes, not Bareiss.** Bareiss keeps every entry whole, but each is a
+  minor of the matrix and the last pivot is the determinant. `apart`'s system for distinct
+  roots a₁…aₙ has determinant ±∏(aᵢ − aⱼ), about 10⁶⁵ for the roots 1…15 (∏ k! for
+  k ≤ 14), so Bareiss can't pass O4c's own test on i128. The answer is small (Aₖ =
+  1/∏(aₖ − aⱼ), denominators near 14!), so `solve_linear` now solves modulo primes,
+  rebuilds each unknown as a fraction (|a|, b ≤ √(m/2), so about 2⁶² with four primes), and
+  keeps it if it solves the system exactly. **Gauss–Jordan over fractions stays as the
+  fallback**: modulo a prime a system can only *look* singular (after 2 singular primes it
+  falls through), and Gauss–Jordan can still answer with fractions past 2⁶². FLINT
+  (`fmpq_mat_solve`) and Maple solve exact systems this way for the same reason.
+
+Found while building:
+
+- **One prime gives a wrong-looking candidate**: reconstruction from a single prime
+  returns *some* small fraction with the right residue (−8578/27591 for
+  −987654321/1000000007), which is why every candidate is checked (a unit test in
+  `modular.rs` says so).
+- **19! prints as `1.21645100408832e17`**: exact, but in e-notation (C1's printing of big
+  integers), so `apart`'s 20-root parts read that way.
+
+Results: gcds of degree-14 cofactors with a planted factor come out exact (degree 8 had
+overflowed 4 times in 10); `apart(1/((x − 1)⋯(x − 20)))` splits (15 had overflowed);
+`solve_linear([[1, b], [b, 1]], [b, 1])` for b = i128::MAX/2 gives (0, 1) where it gave
+`None`; the Fibonacci-polynomial stress test now requires every gcd to answer.
+Timings unchanged (the stress tests take 20 s as before). Clean at 200 000 cases (270 s, release).
+
+**Tests:** `tests/poly.rs` (`gcds_past_euclids_reach_come_out_exact`,
+`an_unlucky_prime_never_makes_a_gcd_wrong`: x − 1 and x − 1 − (2³¹ − 1) are equal modulo
+the first prime), `tests/linear.rs` (`huge_entries_with_a_small_answer_are_solved`,
+`an_unlucky_prime_never_makes_a_solution_wrong`, `twenty_distinct_roots_partial_fraction_system`;
+`too_many_unknowns_or_too_big_is_none` now uses an answer past i128, since its old system
+has the answer (0, 1)), `tests/apart.rs` (`many_distinct_linear_factors`), unit tests in
+`modular.rs` (Miller–Rabin against trial division, Chinese remainders, reconstruction).
+Properties: `gcd_is_the_greatest_common_divisor` and `a_planted_common_factor_cancels`
+no longer skip a gcd that gives up (small inputs must answer); new `gcd_agrees_with_euclid`
+(the old algorithm, kept in the tests as the oracle, also on wide inputs) and
+`many_distinct_roots_solve_by_the_cover_up_rule` (12–17 distinct roots in −10…10).
+**Planted bugs:** no check of the solution, the modular solver off, no lead scaling in
+the gcd: each caught by several tests. No check of the gcd: caught only by the
+unlucky-prime example (random small inputs never meet an unlucky prime). Dropping the
+"degree 0 means 1" shortcut is caught by nothing, rightly: it only saves time.

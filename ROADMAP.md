@@ -8,7 +8,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 ## Start here (as of 2026-11-24)
 
 **Next: the user's pick of front** (Track O has only the postponed O2 left). Done
-2026-11-24: O5, tiered tests (`cargo test` is now the fast tier; the full tier is in
+2026-11-24: O4b and O4c, the polynomial gcd and the linear solver worked out modulo
+primes (`cas/c2-polynomials.md`, "O4b and O4c as built"); O5, tiered tests (`cargo test` is now the fast tier; the full tier is in
 CLAUDE.md, "Commands"; organization.md, "O5 as built"); O1, this docs
 structure; O3, what a value is (`docs/design/values.md`: a design only, built with Steps 5,
 8, 9 and R3, which should be designed in its terms); O4's decisions (`numbers.md`: better
@@ -37,9 +38,10 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   `Poly`, factor, cancelling, `apart` (`c2-polynomials.md`); C2c′ the domain in the tree
   (`domain.md`). Decisions every step builds on: `decisions.md`.
 - Next: C3, symbolic integration (no design yet: discuss first).
-- Planned by O4 (`numbers.md`), on O4a's `Integer`: O4b `Poly::gcd` by the primitive remainder
-  sequence (overflows near degree 8 now), O4c fraction-free `solve_linear` (fails near 15
-  distinct roots now). The parser's stack margin moved to O2.
+- Done 2026-11-24, planned by O4 (`numbers.md`): O4b `Poly::gcd` and O4c `solve_linear`
+  modulo primes (`modular.rs`), so the gcd no longer overflows near degree 8 and `apart`
+  splits 20 distinct roots (15 overflowed). Not Bareiss, which can't reach that on i128; see
+  "O4b and O4c as built" in `c2-polynomials.md`. The parser's stack margin moved to O2.
 - Touches: mathcore only.
 
 **R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`

@@ -188,6 +188,64 @@ fn greatest_common_divisor() {
     assert_eq!(p(&[1, 3, 3, 1]).gcd(&p(&[-1, -1, 1, 1])), Some(p(&[1, 2, 1])));
 }
 
+/// Small numbers from a fixed seed, −9..=9 (a linear congruential generator: the tests
+/// stay the same run to run).
+fn small_numbers(seed: u64) -> impl FnMut() -> i128 {
+    let mut s = seed;
+    move || {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((s >> 33) % 19) as i128 - 9
+    }
+}
+
+/// A polynomial of exactly this degree with small coefficients from `next`.
+fn random_poly(degree: usize, next: &mut impl FnMut() -> i128) -> Poly {
+    let mut c: Vec<i128> = (0..=degree).map(|_| next()).collect();
+    if c[degree] == 0 {
+        c[degree] = 1;
+    }
+    p(&c)
+}
+
+#[test]
+fn gcds_past_euclids_reach_come_out_exact() {
+    // O4b (docs/design/numbers.md): Euclid over fractions overflowed i128 on these (degree
+    // 7 cofactors once in 200, degree 8 in 4 of 10); the gcd works modulo primes now.
+    let g = p(&[1, 1, 1]); // x² + x + 1
+    let u = p(&[7, 9, -5, -6, -2, -6, -7, 8]);
+    let v = p(&[7, -3, -2, 5, -4, 2, -9, -7]);
+    let (a, b) = (u.checked_mul(&g).unwrap(), v.checked_mul(&g).unwrap());
+    assert_eq!(a.gcd(&b), Some(g.clone()), "degree 7 cofactors");
+    // cofactors up to degree 14, a planted factor of degree 3: always found exactly
+    let planted = p(&[-1, 0, 2, 3]);
+    let mut next = small_numbers(12345);
+    for degree in 8..=14 {
+        for _ in 0..10 {
+            let (u, v) = (random_poly(degree, &mut next), random_poly(degree, &mut next));
+            let (a, b) = (u.checked_mul(&planted).unwrap(), v.checked_mul(&planted).unwrap());
+            let found = a.gcd(&b).unwrap_or_else(|| panic!("gcd of degree {} cofactors gave up", degree));
+            // the cofactors themselves may share a factor, so the gcd is a multiple of the planted one
+            assert_eq!(found, u.gcd(&v).unwrap().checked_mul(&planted).unwrap().primitive().unwrap().1);
+        }
+    }
+}
+
+#[test]
+fn an_unlucky_prime_never_makes_a_gcd_wrong() {
+    // The first prime used is 2³¹ − 1. Modulo it, x − 1 and x − 1 − (2³¹ − 1) are the
+    // same polynomial, so the gcd there has degree 1; the true gcd is 1.
+    let first = 2_147_483_647;
+    assert_eq!(p(&[-1, 1]).gcd(&p(&[-1 - first, 1])), Some(p(&[1])));
+    // a lead the prime divides (the degree drops there): that prime is skipped
+    let a = p(&[1, first]).checked_mul(&p(&[2, 1])).unwrap(); // (2³¹ − 1)x + 1, times x + 2
+    let b = p(&[2, 1]).checked_mul(&p(&[-3, 1])).unwrap(); // (x + 2)(x − 3)
+    assert_eq!(a.gcd(&b), Some(p(&[2, 1])));
+    // common factors whose coefficients need more than one prime to rebuild
+    let big = p(&[-3_000_000_000_007, 1_000_000_000_001]);
+    let (a, b) = (big.checked_mul(&p(&[1, 1])).unwrap(), big.checked_mul(&p(&[-1, 1])).unwrap());
+    assert_eq!(a.gcd(&b), Some(big));
+}
+
 #[test]
 fn square_free_parts() {
     let sf = |content: i128, parts: &[&[i128]]| SquareFree {
