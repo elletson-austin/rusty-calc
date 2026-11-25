@@ -3,7 +3,7 @@
 Status: built · Front: C · Touches: mathcore (expr.rs, parser.rs, compile.rs, calculus.rs, canon.rs, simplify.rs), document (reading.rs)
 Dates: designed 2026-11-23, built 2026-11-24
 
-Expr::Guarded and Condition: one brace language for guards and M6d regions. Open: the stack margin (the deepest parse needs ~900 KB of 1 MB; see as built). Moved from ROADMAP.md word for word.
+Expr::Guarded and Condition: one brace language for guards and M6d regions. Open: the stack margin (the deepest parse needs ~900 KB of 1 MB; see as built), since fixed by O2 (~320 KB; organization.md). Moved from ROADMAP.md word for word.
 
 #### C2c′ design: the domain in the tree (written 2026-11-23, for the user's review)
 

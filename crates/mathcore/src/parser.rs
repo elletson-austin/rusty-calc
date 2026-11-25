@@ -104,15 +104,15 @@ impl Parser {
         // every level of nesting passes through here: the frame stays small, and the
         // conditions are read in their own (`with_conditions`)
         let value = self.binary(0)?;
-        if self.current().tok != Tok::LBrace {
-            return Ok(value);
-        }
         self.with_conditions(value)
     }
 
-    /// `value` and the `{…}` groups after it.
+    /// `value` and the `{…}` groups after it, if there are any.
     #[inline(never)]
     fn with_conditions(&mut self, value: Syntax) -> Result<Syntax> {
+        if self.current().tok != Tok::LBrace {
+            return Ok(value);
+        }
         let mut conditions = Vec::new();
         while self.current().tok == Tok::LBrace {
             let brace = self.advance();
@@ -159,74 +159,105 @@ impl Parser {
         }
     }
 
-    /// `a, b, c)`: comma-separated arguments and the closing parenthesis.
-    fn arguments(&mut self) -> Result<Vec<Syntax>> {
-        let mut args = vec![self.expression()?];
-        while self.current().tok == Tok::Comma {
-            self.advance();
-            args.push(self.expression()?);
-        }
-        self.eat(Tok::RParen)?;
-        Ok(args)
-    }
+    // The functions below are the path every level of nesting takes: `expression` →
+    // `binary` → `operand` → `primary` → `expression`. In a debug build each frame holds
+    // every local and temporary of its function, so they hold only what the recursion
+    // needs: one call that recurses, then a tail call (`chain`, `after_primary`,
+    // `with_conditions`) that runs after it returns. Other work is in out-of-line helpers
+    // that return before it recurses. (O2: seven frames and 8.7 KB per level, which left
+    // the deepest parse ~833 KB of the 1 MB stack, became four and ~3.2 KB: ~320 KB.
+    // tests/stress.rs parses the deepest of each shape on half the stack.)
 
     fn binary(&mut self, min_prec: u8) -> Result<Syntax> {
-        let mut left = self.unary()?;
+        let left = self.operand()?;
+        self.chain(left, min_prec)
+    }
+
+    /// `left` and the operators after it that bind at least as tightly as `min_prec`, each
+    /// with its right side. Out of `binary`'s frame, which every level of nesting takes;
+    /// this one only operator chains do.
+    #[inline(never)]
+    fn chain(&mut self, mut left: Syntax, min_prec: u8) -> Result<Syntax> {
         // Each operator in a chain like x+x+x adds a level to the tree, and whatever is
         // parsed next sits below all of them, so `depth` counts them too. (An error ends the
         // whole parse, so it doesn't matter that `depth` isn't restored then.)
         let mut chain = 0;
-        while let Some(op) = binary_op(&self.current().tok)
-            && op.precedence() >= min_prec
-        {
+        while let Some(op) = self.operator(min_prec)? {
             chain += 1;
-            self.depth += 1;
-            if self.depth > MAX_DEPTH {
-                // stop now: even building (and later freeing) a deeper tree recurses too deep
-                return Err(too_deep(self.current().pos));
-            }
-            self.advance();
             let right = self.binary(op.precedence() + 1)?;
-            left = Syntax::Bin(op, Box::new(left), Box::new(right));
+            left = Syntax::bin(op, left, right);
         }
         self.depth -= chain;
         Ok(left)
     }
 
-    fn unary(&mut self) -> Result<Syntax> {
+    /// The binary operator next, if it binds at least as tightly as `min_prec`: read, and
+    /// counted as a level.
+    #[inline(never)]
+    fn operator(&mut self, min_prec: u8) -> Result<Option<BinOp>> {
+        let Some(op) = binary_op(&self.current().tok).filter(|op| op.precedence() >= min_prec) else {
+            return Ok(None);
+        };
         self.depth += 1;
         if self.depth > MAX_DEPTH {
+            // stop now: even building (and later freeing) a deeper tree recurses too deep
             return Err(too_deep(self.current().pos));
         }
-        let result = match self.current().tok {
-            Tok::Plus => {
-                self.advance();
-                self.unary()
-            }
-            Tok::Minus => {
-                self.advance();
-                self.unary().map(|operand| Syntax::Neg(Box::new(operand)))
-            }
-            _ => self.power(),
-        };
-        self.depth -= 1;
-        result
+        self.advance();
+        Ok(Some(op))
     }
 
-    fn power(&mut self) -> Result<Syntax> {
-        let base = self.postfix()?;
-        if self.current().tok == Tok::Caret {
+    /// Signs, a primary, an optional `!`, and an optional `^` with its exponent: unary minus
+    /// is looser than `^` (-x^2 is -(x^2)) and `^` is right-associative (2^3^2 = 2^(3^2));
+    /// the exponent is an operand, so 2^-x works.
+    fn operand(&mut self) -> Result<Syntax> {
+        let (levels, negations) = self.signs()?;
+        let base = self.primary()?;
+        self.after_primary(base, levels, negations)
+    }
+
+    /// The rest of an operand after its primary: `!`, `^` and its exponent, the signs.
+    /// Out of `operand`'s frame, which every level of nesting takes; this one only
+    /// exponents do.
+    #[inline(never)]
+    fn after_primary(&mut self, base: Syntax, levels: usize, negations: usize) -> Result<Syntax> {
+        let base = self.factorial(base)?;
+        let value = if self.current().tok == Tok::Caret { self.power(base)? } else { base };
+        self.depth -= levels;
+        Ok(negated(value, negations))
+    }
+
+    /// `base ^ exponent`, after the `^`.
+    fn power(&mut self, base: Syntax) -> Result<Syntax> {
+        self.advance();
+        let exponent = self.operand()?;
+        Ok(Syntax::Bin(BinOp::Pow, Box::new(base), Box::new(exponent)))
+    }
+
+    /// The `+` and `-` signs in front of an operand, read. Each is a level, and so is the
+    /// operand: the levels counted, and how many signs are `-`.
+    #[inline(never)]
+    fn signs(&mut self) -> Result<(usize, usize)> {
+        let (mut levels, mut negations) = (0, 0);
+        loop {
+            levels += 1;
+            self.depth += 1;
+            if self.depth > MAX_DEPTH {
+                return Err(too_deep(self.current().pos));
+            }
+            match self.current().tok {
+                Tok::Plus => {}
+                Tok::Minus => negations += 1,
+                _ => return Ok((levels, negations)),
+            }
             self.advance();
-            let exponent = self.unary()?; // allows 2^-x, and makes 2^3^2 right-associative
-            return Ok(Syntax::Bin(BinOp::Pow, Box::new(base), Box::new(exponent)));
         }
-        Ok(base)
     }
 
-    /// A primary with an optional `!` after it: `5!`, `(x + 1)!`. At most one: `x!!` is
+    /// `operand` with an optional `!` after it: `5!`, `(x + 1)!`. At most one: `x!!` is
     /// usually the double factorial, which this isn't, so it's refused.
-    fn postfix(&mut self) -> Result<Syntax> {
-        let operand = self.primary()?;
+    #[inline(never)]
+    fn factorial(&mut self, operand: Syntax) -> Result<Syntax> {
         if self.current().tok != Tok::Bang {
             return Ok(operand);
         }
@@ -243,36 +274,96 @@ impl Parser {
         Ok(Syntax::Factorial(Box::new(operand)))
     }
 
+    /// A number or a name, or something with expressions inside: a call's arguments,
+    /// `(…)` or `|…|`.
     fn primary(&mut self) -> Result<Syntax> {
+        let opening = match self.opening()? {
+            Opened::Leaf(leaf) => return Ok(leaf),
+            Opened::Inside(opening) => opening,
+        };
+        let mut inside = vec![self.expression()?];
+        while self.more_arguments(&opening) {
+            inside.push(self.expression()?);
+        }
+        self.close(opening, inside)
+    }
+
+    /// The next token read as a leaf, or as the opening of something with expressions
+    /// inside (a call's `(` is read too).
+    #[inline(never)]
+    fn opening(&mut self) -> Result<Opened> {
         let token = self.advance();
-        match token.tok {
-            Tok::Number(value) => Ok(Syntax::Num(value)),
-            Tok::Constant(c) => Ok(Syntax::Const(c)),
-            Tok::Variable(name) => Ok(Syntax::Name { name, pos: token.pos }),
-            Tok::Function(name) => {
-                self.eat(Tok::LParen)?;
-                let args = self.arguments()?;
-                Ok(Syntax::Call { name: name.to_string(), args, pos: token.pos })
-            }
-            Tok::UserFunction(name) => {
-                self.eat(Tok::LParen)?;
-                let args = self.arguments()?;
-                Ok(Syntax::UserCall { name, args, pos: token.pos })
-            }
-            Tok::LParen => {
-                let inner = self.expression()?;
+        let opening = match token.tok {
+            Tok::Number(value) => return Ok(Opened::Leaf(Syntax::Num(value))),
+            Tok::Constant(c) => return Ok(Opened::Leaf(Syntax::Const(c))),
+            Tok::Variable(name) => return Ok(Opened::Leaf(Syntax::Name { name, pos: token.pos })),
+            Tok::Function(name) => Opening::Call { name: name.to_string(), user: false, pos: token.pos },
+            Tok::UserFunction(name) => Opening::Call { name, user: true, pos: token.pos },
+            Tok::LParen => Opening::Parenthesis,
+            Tok::Pipe => Opening::Abs,
+            other => return Err(MathError::at(format!("Unexpected {}", describe(&other)), token.pos)),
+        };
+        if let Opening::Call { .. } = opening {
+            self.eat(Tok::LParen)?;
+        }
+        Ok(Opened::Inside(opening))
+    }
+
+    /// Whether a comma comes next in a call's arguments (read if so).
+    #[inline(never)]
+    fn more_arguments(&mut self, opening: &Opening) -> bool {
+        let more = matches!(opening, Opening::Call { .. }) && self.current().tok == Tok::Comma;
+        if more {
+            self.advance();
+        }
+        more
+    }
+
+    /// The closing `)` or `|`, read, and what was inside put together.
+    #[inline(never)]
+    fn close(&mut self, opening: Opening, mut inside: Vec<Syntax>) -> Result<Syntax> {
+        match opening {
+            Opening::Call { name, user, pos } => {
                 self.eat(Tok::RParen)?;
-                Ok(inner)
+                Ok(if user {
+                    Syntax::UserCall { name, args: inside, pos }
+                } else {
+                    Syntax::Call { name, args: inside, pos }
+                })
             }
-            Tok::Pipe => {
+            Opening::Parenthesis => {
+                self.eat(Tok::RParen)?;
+                Ok(inside.pop().expect("one expression inside parentheses"))
+            }
+            Opening::Abs => {
                 // |expr| is abs(expr)
-                let inner = self.expression()?;
                 self.eat(Tok::Pipe)?;
-                Ok(Syntax::Abs(Box::new(inner)))
+                Ok(Syntax::Abs(Box::new(inside.pop().expect("one expression inside |…|"))))
             }
-            other => Err(MathError::at(format!("Unexpected {}", describe(&other)), token.pos)),
         }
     }
+}
+
+/// What `opening` read: a whole leaf, or the start of something with expressions inside.
+enum Opened {
+    Leaf(Syntax),
+    Inside(Opening),
+}
+
+/// Something with expressions inside, opened: a call (its `(` read), `(` or `|`.
+enum Opening {
+    Call { name: String, user: bool, pos: usize },
+    Parenthesis,
+    Abs,
+}
+
+/// `value` under `count` minus signs.
+#[inline(never)]
+fn negated(mut value: Syntax, count: usize) -> Syntax {
+    for _ in 0..count {
+        value = Syntax::Neg(Box::new(value));
+    }
+    value
 }
 
 /// "nested too deeply", at `pos`. Out of line and cold: the recursive frames that check

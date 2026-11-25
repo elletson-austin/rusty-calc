@@ -51,3 +51,12 @@ pub enum SyntaxCondition {
     /// `{-1 ≤ x < 1}`: `ops[i]` between `sides[i]` and `sides[i + 1]`.
     Compare { sides: Vec<Syntax>, ops: Vec<Rel> },
 }
+
+impl Syntax {
+    /// `left op right`. Out of line: the parser's recursive frames, where it's built, stay
+    /// small without the boxing in them.
+    #[inline(never)]
+    pub fn bin(op: BinOp, left: Syntax, right: Syntax) -> Syntax {
+        Syntax::Bin(op, Box::new(left), Box::new(right))
+    }
+}

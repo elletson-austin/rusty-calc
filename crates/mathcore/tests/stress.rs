@@ -18,9 +18,14 @@ use mathcore::{
 
 /// Run `work` on a 1 MB stack; fail if it takes more than `seconds`.
 fn on_small_stack<T: Send + 'static>(seconds: u64, work: impl FnOnce() -> T + Send + 'static) -> T {
+    on_stack(1 << 20, seconds, work)
+}
+
+/// Run `work` on a stack of `bytes`; fail if it takes more than `seconds`.
+fn on_stack<T: Send + 'static>(bytes: usize, seconds: u64, work: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
-        .stack_size(1 << 20)
+        .stack_size(bytes)
         .spawn(move || {
             let _ = tx.send(work());
         })
@@ -94,6 +99,17 @@ fn simplifying_the_deepest_expressions_keeps_guards() {
             assert_eq!(shown.2, mathcore::Expr::int(0), "{name}");
             assert!(shown.1 > 0, "{name}: what cancelled is kept as guards");
         }
+    }
+}
+
+#[test]
+fn parsing_the_deepest_expressions_fits_half_the_stack() {
+    // the margin MAX_DEPTH promises (O2: the deepest sin(…) took ~833 KB of 1 MB before
+    // the reader and work_out kept their recursive frames small, ~320 KB after)
+    for (name, make) in shapes() {
+        let text = deepest_accepted(make);
+        let parsed = on_stack(1 << 19, 20, move || parse(&text).is_ok());
+        assert!(parsed, "{name}");
     }
 }
 

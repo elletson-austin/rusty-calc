@@ -55,34 +55,35 @@ struct WorkOut<'a> {
 }
 
 impl WorkOut<'_> {
-    /// Every level of nesting passes through here: the frame stays small, with calls and
-    /// conditions worked out in their own frames.
+    /// Every level of nesting passes through here and `all`: their frames hold only what
+    /// the recursion needs (in a debug build a frame holds every temporary of its
+    /// function), and the work is in out-of-line functions that return before it recurses.
     fn expr(&mut self, syntax: &Syntax) -> Result<Expr> {
-        Ok(match syntax {
-            Syntax::Num(n) => Expr::Num(*n),
-            Syntax::Const(c) => Expr::Const(*c),
-            Syntax::Name { name, pos } => self.name(name, *pos)?,
-            Syntax::Neg(operand) => match self.expr(operand)? {
-                Expr::Num(value) => Expr::Num(-value), // "-3" is the number -3
-                other => Expr::negate(other),
-            },
+        match syntax {
+            Syntax::Num(n) => Ok(Expr::Num(*n)),
+            Syntax::Const(c) => Ok(Expr::Const(*c)),
+            Syntax::Name { name, pos } => self.name(name, *pos),
+            Syntax::Neg(operand) => self.expr(operand).map(negated),
             Syntax::Bin(op, left, right) => {
                 let left = self.expr(left)?;
-                fraction(*op, left, self.expr(right)?)
+                self.expr(right).map(|right| fraction(*op, left, right))
             }
-            Syntax::Call { name, args, pos } => {
-                let args = self.all(args)?;
-                build_call(name, args, *pos)?
-            }
-            Syntax::UserCall { name, args, pos } => self.write_out(name, args, *pos)?,
-            Syntax::Factorial(operand) => Expr::call(Func::Factorial, self.expr(operand)?),
-            Syntax::Abs(operand) => Expr::call(Func::Abs, self.expr(operand)?),
-            Syntax::Guarded(value, conditions) => self.guarded(value, conditions)?,
-        })
+            Syntax::Call { name, args, pos } => self.all(args).and_then(|args| build_call(name, args, *pos)),
+            Syntax::UserCall { name, args, pos } => self.write_out(name, args, *pos),
+            Syntax::Factorial(operand) => self.expr(operand).map(|e| Expr::call(Func::Factorial, e)),
+            Syntax::Abs(operand) => self.expr(operand).map(|e| Expr::call(Func::Abs, e)),
+            Syntax::Guarded(value, conditions) => self.guarded(value, conditions),
+        }
     }
 
+    /// Each of `syntax` worked out. A loop, not `collect`: in a debug build collecting into
+    /// a `Result` adds several frames to every level of nesting.
     fn all(&mut self, syntax: &[Syntax]) -> Result<Vec<Expr>> {
-        syntax.iter().map(|s| self.expr(s)).collect()
+        let mut all = Vec::with_capacity(syntax.len());
+        for s in syntax {
+            all.push(self.expr(s)?);
+        }
+        Ok(all)
     }
 
     /// A name: a defined constant's value, or a variable.
@@ -134,6 +135,15 @@ impl WorkOut<'_> {
                 Condition::Compare { sides: self.all(sides)?, ops: ops.clone() }
             }
         })
+    }
+}
+
+/// `-operand`, except that a negated number is a number: "-3" is the number −3.
+#[inline(never)]
+fn negated(operand: Expr) -> Expr {
+    match operand {
+        Expr::Num(value) => Expr::Num(-value),
+        other => Expr::negate(other),
     }
 }
 
