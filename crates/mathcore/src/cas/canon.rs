@@ -225,6 +225,9 @@ impl Canon {
         let [(product, &coefficient)] = self.terms.iter().collect::<Vec<_>>()[..] else {
             return None;
         };
+        if let Some(sign) = quadratic_irrational_sign(self.constant, product, coefficient) {
+            return Some(sign);
+        }
         let known_positive = |c: &Canon| c.exact_sign() == Some(Ordering::Greater);
         let positive = |a: &Atom| match a {
             Atom::Const(Constant::Pi | Constant::E) => true,
@@ -333,6 +336,55 @@ fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
     }
 }
 
+/// √q for an exact q > 0, in the one form a square root of a fraction has here (C4): a
+/// fraction times √m, m whole with its square part taken out (`Integer::square_part`) and
+/// the denominator cleared, as SymPy writes them: √8 = 2√2, √4 = 2, √(1/2) = √2/2.
+/// `None` for anything else (√x, √π and √(−1) stay atoms; √0 is `exact_value`'s).
+fn radical(arg: &Canon) -> Option<Canon> {
+    let Number::Exact(q) = arg.as_number()? else { return None };
+    if q.signum() <= 0 {
+        return None;
+    }
+    // √(a/b) = √(a·b)/b
+    let (k, m) = q.numer().checked_mul(q.denom())?.square_part()?;
+    let coefficient = Rational::of(k, q.denom())?;
+    if m == Integer::ONE {
+        return Some(number(Number::Exact(coefficient)));
+    }
+    let root = Atom::Call(Func::Sqrt, Box::new(number(Number::Exact(Rational::from(m)))));
+    from_term(Number::Exact(coefficient), BTreeMap::from([(root, 1)]))
+}
+
+/// The sign of a + b·√m (a ≠ 0 and b exact, m from `radical`), exactly: what a root from
+/// the quadratic formula needs to be checked against a condition (C4). With a and b of one
+/// sign, that sign; otherwise the larger of a² and b²·m decides (they're never equal: √m is
+/// irrational). `None` for any other shape, or on overflow.
+fn quadratic_irrational_sign(a: Number, product: &Product, b: Number) -> Option<Ordering> {
+    let (Number::Exact(a), Number::Exact(b)) = (a, b) else { return None };
+    let [(root, 1)] = product.0.iter().map(|(atom, &k)| (atom, k)).collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    let m = radical_base(root)?;
+    let (sa, sb) = (a.signum(), b.signum());
+    if sa == 0 || sa == sb {
+        return Some(sb.cmp(&0));
+    }
+    let a_squared = a.checked_mul(a)?;
+    let b_squared_m = b.checked_mul(b)?.checked_mul(m)?;
+    Some(if a_squared > b_squared_m { sa.cmp(&0) } else { sb.cmp(&0) })
+}
+
+/// The whole number m ≥ 2 when `a` is √m (made by `radical`, so m has no square part).
+fn radical_base(a: &Atom) -> Option<Rational> {
+    match a {
+        Atom::Call(Func::Sqrt, arg) => match arg.as_number()? {
+            Number::Exact(m) if m.is_integer() && m.signum() > 0 && m != Rational::ONE => Some(m),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
     let mut parts = parts.into_iter();
     let mut next = || Box::new(parts.next().expect("a canonical form for each child"));
@@ -355,6 +407,10 @@ fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
             let arg = next();
             match exact_value(*f, &arg) {
                 Some(value) => number(value),
+                None if *f == Func::Sqrt => match radical(&arg) {
+                    Some(root) => root,
+                    None => atom(Atom::Call(*f, arg)),
+                },
                 None => atom(Atom::Call(*f, arg)),
             }
         }
@@ -674,6 +730,25 @@ fn divide(s: &Canon, q: Rational) -> Option<Canon> {
 /// to take out (`(2x + 1)·1` is 2x + 1, but 2·(x + 1) stays: see `stays_a_product`) and
 /// that can be undone exactly (see `distribute`).
 fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
+    // (√m)^k = m^⌊k/2⌋ · √m^(k mod 2): √2·√2 is 2, 1/√2 is √2/2 (C4)
+    let radicals: Vec<(Atom, Rational, i64)> = factors
+        .iter()
+        .filter(|&(_, &k)| k != 1)
+        .filter_map(|(a, &k)| radical_base(a).map(|m| (a.clone(), m, k)))
+        .collect();
+    for (root, m, k) in radicals {
+        let whole = i32::try_from(k.div_euclid(2)).ok();
+        if let Some(value) =
+            whole.and_then(|q| m.pow(q)).and_then(|v| Number::fold(BinOp::Mul, c, Number::Exact(v)))
+        {
+            c = value;
+            if k.rem_euclid(2) == 0 {
+                factors.remove(&root);
+            } else {
+                factors.insert(root, 1);
+            }
+        }
+    }
     let numbers: Vec<(Number, i64)> = factors
         .iter()
         .filter_map(|(atom, &k)| match atom {

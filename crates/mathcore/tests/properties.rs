@@ -5,7 +5,7 @@ mod common;
 use mathcore::{
     BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, Number, Poly,
     PolyFactors, Problem, Rational, Rel, compile, diff, free_vars, graph_of, parse, parse_definition,
-    parse_with, simplify, simplify_keeping_form, solve_linear,
+    parse_with, simplify, simplify_keeping_form, solve_equation, solve_linear,
 };
 use proptest::prelude::*;
 
@@ -1682,4 +1682,80 @@ proptest! {
 fn integrals(e: &Expr) -> usize {
     let here = usize::from(matches!(e, Expr::Integrate { .. }));
     here + mathcore::children(e).into_iter().map(integrals).sum::<usize>()
+}
+
+// ---- solving (C4) ----------------------------------------------------------------
+
+/// A polynomial with planted roots (see `planted_poly`) times, maybe, a quadratic
+/// x² + bx + c with real roots (b² ≥ 4c): rational ones when b² − 4c is a square, two
+/// irrational ones otherwise. Also how many non-real roots there are: 2 when
+/// `planted_poly` planted its irreducible quadratic, found from the degree.
+fn solvable_poly() -> impl Strategy<Value = (Poly, Vec<Rational>, Option<(i128, i128)>, usize)> {
+    let real_quadratic = (-6i128..7, -9i128..10).prop_filter("real roots", |(b, c)| b * b >= 4 * c);
+    (planted_poly(), prop::option::of(real_quadratic)).prop_map(|((p, roots), quadratic)| {
+        let linear: usize = roots.iter().map(|(_, k)| k).sum();
+        let non_real = p.degree().unwrap() - linear; // 0, or 2 for the irreducible quadratic
+        let p = match quadratic {
+            Some((b, c)) => {
+                let int = |n: i128| Rational::integer(n).unwrap();
+                p.checked_mul(&Poly::new(vec![int(c), int(b), int(1)]).unwrap()).unwrap()
+            }
+            None => p,
+        };
+        (p, roots.into_iter().map(|(r, _)| r).collect(), quadratic, non_real)
+    })
+}
+
+proptest! {
+    /// `solve` finds every planted root and nothing else: each root it gives is exact (it
+    /// makes the polynomial exactly 0), they're in order, none repeats, and the count of
+    /// real and non-real roots matches what was planted.
+    #[test]
+    fn solve_finds_planted_roots((p, planted, quadratic, non_real) in solvable_poly()) {
+        let x = Canon::of(&Expr::var("x")).unwrap();
+        let Some(f) = p.to_canon(&x).and_then(|c| c.to_expr()) else { return Ok(()) };
+        let found = solve_equation(&f, &Expr::int(0), "x").unwrap();
+        prop_assert!(found.unsolved.is_empty(), "{f}: {found}");
+        for root in &found.roots {
+            let at = mathcore::substitute(&f, "x", root).unwrap();
+            prop_assert_eq!(simplify(&mathcore::expand(&at).unwrap()).expr, Expr::int(0), "{}: {} isn't a root", f, root);
+        }
+        let values: Vec<f64> = found.roots.iter().map(|r| compile(r, &[]).unwrap().eval(&[])).collect();
+        prop_assert!(values.windows(2).all(|w| w[0] < w[1]), "{f}: {found} isn't in order");
+        // the rational roots planted, the extra quadratic's when they're rational, and
+        // how many irrational ones it adds
+        let int = |n: i128| Rational::integer(n).unwrap();
+        let mut real = planted.clone();
+        let mut irrational = 0;
+        if let Some((b, c)) = quadratic {
+            match Integer::new(b * b - 4 * c).unwrap().sqrt_exact() {
+                Some(k) => {
+                    for k in [-Rational::from(k), Rational::from(k)] {
+                        real.push(int(-b).checked_add(k).unwrap().checked_div(int(2)).unwrap());
+                    }
+                }
+                None => irrational = 2,
+            }
+        }
+        real.sort();
+        real.dedup();
+        for r in &real {
+            prop_assert!(found.roots.contains(&Expr::Num(Number::Exact(*r))), "{f}: {r} missing from {found}");
+        }
+        prop_assert_eq!(found.roots.len(), real.len() + irrational, "{}: {}", f, found);
+        prop_assert_eq!(found.non_real, non_real, "{}: {}", f, found);
+    }
+
+
+    /// √q for an exact q ≥ 0 squares back to q, however it's written.
+    #[test]
+    fn square_roots_square_back(q in coefficient()) {
+        let q = if q.signum() < 0 { -q } else { q };
+        let root = Expr::call(Func::Sqrt, Expr::Num(Number::Exact(q)));
+        let squared = Expr::bin(BinOp::Mul, root.clone(), root.clone());
+        prop_assert_eq!(simplify(&squared).expr, Expr::Num(Number::Exact(q)));
+        let cubed = Expr::bin(BinOp::Pow, root.clone(), Expr::int(3));
+        let expected = Expr::bin(BinOp::Mul, Expr::Num(Number::Exact(q)), root);
+        prop_assert_eq!(simplify(&cubed).expr, simplify(&expected).expr);
+    }
 }

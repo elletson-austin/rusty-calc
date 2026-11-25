@@ -110,7 +110,11 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       methods, table, u-substitution, parts,
                       partial fractions; exact definite integrals
                       where f and the answer are defined everywhere;
-                      worked out while parsing).
+                      worked out while parsing), solve.rs (C4: exact
+                      roots, a command's printed answer, not an Expr;
+                      polynomials factored first, rational roots and
+                      quadratic factors by Kronecker, then the
+                      formula; Canon makes √q exact, √8 = 2√2).
                       No dependencies.
 ```
 

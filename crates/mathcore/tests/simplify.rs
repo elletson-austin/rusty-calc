@@ -162,3 +162,23 @@ fn simplifying_twice_changes_nothing_with_an_approximate_zero() {
         assert_eq!(twice.expr, once.expr, "{text} → {once} → {twice}");
     }
 }
+
+#[test]
+fn square_roots_of_fractions_are_exact() {
+    // C4: the roots the quadratic formula gives, in one form each (as SymPy writes them)
+    assert_eq!(s("sqrt(4)"), "2");
+    assert_eq!(s("sqrt(8)"), "2*sqrt(2)");
+    assert_eq!(s("sqrt(1/2)"), "sqrt(2)/2");
+    assert_eq!(s("1/sqrt(2)"), "sqrt(2)/2");
+    assert_eq!(s("sqrt(2)^2"), "2");
+    assert_eq!(s("sqrt(2)*sqrt(8)"), "4");
+    assert_eq!(s("sqrt(2)^3"), "2*sqrt(2)");
+    assert_eq!(s("sqrt(12)/4"), "sqrt(3)/2");
+    // different radicals stay apart; a variable's root is untouched (√x² is |x|)
+    assert_eq!(s("sqrt(2)*sqrt(3)"), "sqrt(2)*sqrt(3)");
+    assert_eq!(s("sqrt(x)^2"), "sqrt(x)^2");
+    // the sign of a + b√m is known exactly, so these guards are decided
+    assert_eq!(s("(1 - sqrt(2))/(1 - sqrt(2))"), "1");
+    assert_eq!(s("ln(3 - 2*sqrt(2)) - ln(3 - 2*sqrt(2))"), "0");
+    assert_eq!(s("ln(2*sqrt(2) - 3) - ln(2*sqrt(2) - 3)"), "0 {2*sqrt(2) - 3 > 0}");
+}

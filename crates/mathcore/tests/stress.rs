@@ -651,9 +651,10 @@ fn growing_coefficients_end_in_overflow_not_a_wrong_answer() {
 fn factoring_is_bounded() {
     on_small_stack(30, || {
         let top = Poly::MAX_DEGREE;
-        // x^1000 − 1: square-free, roots ±1, the rest (degree 998) stays
+        // x^1000 − 1: square-free, roots ±1, x² + 1 (Kronecker, C4: 4 divides 1000), the
+        // rest (degree 996) stays
         let f = power_plus(top, -1).factor().unwrap();
-        assert_eq!(f.factors.len(), 3);
+        assert_eq!(f.factors.len(), 4);
         // x^1000: one root, a thousand times
         assert_eq!(power_plus(top, 0).factor().unwrap().factors, vec![(whole([0, 1]), top as u32)]);
         // 963761198400 has 6720 divisors: lead and constant both, no rational root, so the
@@ -674,8 +675,9 @@ fn factoring_is_bounded() {
         let factor = |text: &str| mathcore::factor(&parse(text).unwrap()).map(|e| e.to_string());
         // (x − 1)(x + 1) and a 500-term factor: too long to print, so refused
         assert!(factor("x^1000 - 1").unwrap_err().message.contains("write out"));
-        // (x - 1)(x + 1) and the rest (its cyclotomic factors need more than rational roots)
-        assert_eq!(factor("x^100 - 1").unwrap().matches('(').count(), 3);
+        // (x - 1)(x + 1)(x^2 + 1) and the rest (its larger cyclotomic factors need more
+        // than rational roots and quadratics)
+        assert_eq!(factor("x^100 - 1").unwrap().matches('(').count(), 4);
         assert_eq!(factor("(x + 1)^1000 - 1").unwrap(), "(x + 1)^1000 - 1");
         assert!(factor("(x + y)^60").is_ok());
         // a number past f64 is kept as written, no variable to factor in
@@ -769,5 +771,26 @@ fn integrating_what_has_no_antiderivative_stops_quickly() {
             mathcore::antiderivative(&parse(&text).unwrap(), "x").unwrap_err().message
         });
         assert!(message.contains("no antiderivative found"), "{message}");
+    }
+}
+
+#[test]
+fn solving_is_bounded() {
+    // C4: the deepest expressions of each shape, a degree past what's worth factoring, a
+    // discriminant with a huge prime in it, and a quartic Kronecker's search can't split
+    let mut cases: Vec<String> =
+        shapes().into_iter().map(|(_, make)| format!("solve({} = 1, x)", deepest_accepted(make))).collect();
+    cases.push("solve(x^900 - 2x + 1 = 0, x)".to_string());
+    cases.push("solve(x^2 - 2*170141183460469231731687303715884105727, x)".to_string());
+    cases.push("solve(x^2 - 1000000007*x + 3, x)".to_string());
+    cases.push("solve(x^4 + 997*x^3 + 991*x^2 + 983*x + 977, x)".to_string());
+    cases.push("solve((x + 1)^60 - 3, x)".to_string());
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(20, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        // an answer or an error, never a crash or a hang
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
 }

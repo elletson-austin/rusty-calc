@@ -53,8 +53,16 @@ fn what_stays_unfactored() {
     // irreducible over the rationals
     assert_eq!(factored("x^2 + 1"), "x^2 + 1");
     assert_eq!(factored("x^3 + x + 1"), "x^3 + x + 1");
-    // reducible, but only into quadratics: not found (Kronecker or Hensel, later if ever)
-    assert_eq!(factored("x^4 + 4"), "x^4 + 4");
+    // (x³ + x + 1)(x³ − x + 1), only into cubics: not found (Hensel, later if ever)
+    assert_eq!(factored("x^6 + 2x^3 - x^2 + 1"), "x^6 + 2*x^3 - x^2 + 1");
+}
+
+#[test]
+fn quadratic_factors_are_found() {
+    // Kronecker's method (C4), for what has no rational root
+    assert_eq!(factored("x^4 + 4"), "(x^2 - 2*x + 2)*(x^2 + 2*x + 2)");
+    assert_eq!(factored("x^4 + 3x^3 - 3x^2 + 6x - 10"), "(x^2 + 2)*(x^2 + 3*x - 5)");
+    assert_eq!(factored("(x - 1)*(x^4 + 4)"), "(x^2 - 2*x + 2)*(x^2 + 2*x + 2)*(x - 1)");
     // nothing to do
     assert_eq!(factored("x"), "x");
     assert_eq!(factored("7"), "7");

@@ -45,6 +45,7 @@ pub const HELP: &str = "Commands:
     ... stop drawing a plot (it stays in the list), or draw it again
   clear                    remove everything
   show <expression>        work out calculus: show diff(x^2*y, x)
+  solve(x^2 = 2, x)        exact roots: x = -sqrt(2) or x = sqrt(2) (factored first)
   add lorenz               start the Lorenz attractor
   set lorenz rho 20        change its parameters (sigma rho beta dt steps num_points seed)
   view 3d | xy | xz | yz   switch views
@@ -134,6 +135,8 @@ pub enum Command {
     Clear,
     /// `show <expression>`
     Show(String),
+    /// `solve(<equation>, <unknown>)`, the whole call as typed (C4): prints the roots.
+    Solve(String),
     /// `add lorenz`
     Add(Simulation),
     /// `set lorenz <param> <value> …`, names lowercased (unknown ones are refused when run).
@@ -217,6 +220,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Hide { hidden, kind, text } => actions::set_hidden_by_text(doc, &text, kind, hidden),
         Command::Clear => actions::clear(doc),
         Command::Show(text) => actions::show(doc, &text).discard_value(),
+        Command::Solve(text) => actions::solve(doc, &text).discard_value(),
         Command::Add(sim) => actions::add_simulation(doc, sim),
         Command::Set { sim, params } => {
             let params: Vec<(&str, f64)> =
@@ -247,6 +251,10 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
                 "a restriction goes at the end of a plot: plot y = x^2 {0 <= x <= 2}".to_string(),
             )),
         };
+    }
+    // `solve(x^2 = 2, x)` has an `=`, but it's no definition (C4)
+    if line.get(..6).is_some_and(|start| start.eq_ignore_ascii_case("solve(")) {
+        return Ok(Command::Solve(format!("solve{}", &line[5..])));
     }
     let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
@@ -329,6 +337,7 @@ impl fmt::Display for Command {
             }
             Command::Clear => f.write_str("clear"),
             Command::Show(text) => write!(f, "show {text}"),
+            Command::Solve(text) => f.write_str(text),
             Command::Add(sim) => write!(f, "add {}", sim.name()),
             Command::Set { sim, params } => {
                 write!(f, "set {}", sim.name())?;

@@ -183,6 +183,15 @@ pub(crate) fn keeping_domain(input: &Expr, result: Expr) -> Expr {
     }
 }
 
+/// Where `expr` is defined, as conditions: every piece it needs (a denominator ≠ 0, ln's
+/// argument > 0, a guard it carries), as `simplify` would print them. `x^2/x` → `{x ≠ 0}`.
+/// What a solution must satisfy (C4). `None` when `expr` has no canonical form.
+pub(crate) fn domain(expr: &Expr) -> Option<Vec<Condition>> {
+    let mut pieces = BTreeSet::new();
+    Canon::of_noting(expr, &mut pieces)?;
+    lost(&pieces, &Expr::int(0)) // a number needs nothing, so every piece is lost
+}
+
 /// The pieces in `before` that `result` doesn't need, as conditions.
 fn lost(before: &BTreeSet<Piece>, result: &Expr) -> Option<Vec<Condition>> {
     let mut after = BTreeSet::new();
@@ -299,7 +308,7 @@ fn always_holds(guard: &Condition) -> bool {
 /// wrong, only wordy. Not decided in floats (O2): f64 says sin(π) ≠ 0, and
 /// `sin(pi)/sin(pi)` lost its guard. Deciding more by intervals with rational ends is a
 /// later Track C step.
-fn decided(guard: &Condition) -> Option<bool> {
+pub(crate) fn decided(guard: &Condition) -> Option<bool> {
     if guard.exprs().iter().any(|e| !free_vars(e).is_empty()) {
         return None;
     }

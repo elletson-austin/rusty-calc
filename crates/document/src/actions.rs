@@ -7,7 +7,7 @@
 use mathcore::{
     Axis, Definition, Expr, compile, expand_calculus, free_vars, meaning, parse_definition,
     parse_equation_with, parse_hessdet_with, parse_tangent_with, parse_with, simplify, simplify_keeping_form,
-    split_tangent_text,
+    solve_with, split_tangent_text,
 };
 
 use crate::commands::Command;
@@ -822,7 +822,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 37] = [
+pub const RESERVED_NAMES: [&str; 38] = [
     "help",
     "plot",
     "contour",
@@ -836,6 +836,7 @@ pub const RESERVED_NAMES: [&str; 37] = [
     "unhide",
     "clear",
     "show",
+    "solve",
     "add",
     "set",
     "view",
@@ -1050,6 +1051,20 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Ok(result) => {
             let message = format!("{} = {result}", text.trim());
             done(doc.clone(), Some(result), message)
+        }
+    }
+}
+
+/// Solve an equation exactly (C4): `text` is the whole call, `solve(x^2 = 2, x)`. The
+/// value is the answer as printed, `x = -sqrt(2) or x = sqrt(2)`; nothing in the document
+/// changes (C4 decision 2: a printed answer).
+pub fn solve(doc: &Document, text: &str) -> Outcome<Option<String>> {
+    match solve_with(text, doc.resolved()) {
+        Err(e) => fail(doc, e.to_string()),
+        Ok(solutions) => {
+            let answer = solutions.to_string();
+            let message = format!("{}: {answer}", text.trim());
+            done(doc.clone(), Some(answer), message)
         }
     }
 }

@@ -87,7 +87,9 @@ y = expand((x - 2)^4)           plots the expanded quartic
    the rationals, and **stays** (decision 1: `factor` works over the rationals only).
 4. Degree ≥ 3 with no rational root stays as it is: `x^3 + x + 1`; also `x^4 + 4` stays,
    though it is (x² + 2x + 2)(x² − 2x + 2) (finding quadratic factors of a quartic is
-   Kronecker's method or Hensel lifting: later, if ever).
+   Kronecker's method or Hensel lifting: later, if ever). *Changed by C4a (2026-11-25):
+   quadratic factors are found by Kronecker's method, so `x^4 + 4` splits; cubics and up
+   still aren't (`c4-solving.md`, "C4a as built").*
 5. **Two variables, homogeneous** (every term the same total degree, like x² − y²,
    x³ + y³, x² + 2xy + y²): set y = 1, factor in x, put y back into each factor. Cheap and
    covers the textbook cases. Other many-variable polynomials (x² + xy + x + y =

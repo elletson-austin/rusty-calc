@@ -70,7 +70,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       (C2: `expand`, `factor`, `apart`)
 - [x] Guards with no variables decided exactly, never in floats (O2: `sin(pi)/sin(pi)` keeps
       its hole)
-- [ ] Solving linear and quadratic equations symbolically; linear systems (C4)
+- [ ] Solving linear and quadratic equations symbolically; linear systems (C4). C4a done:
+      `solve(x^2 = 2, x)`, polynomials over ℝ; next ℂ roots, families in n ∈ ℤ, systems
 - [ ] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
 - [ ] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0)
 

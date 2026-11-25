@@ -2,7 +2,7 @@
 
 use document::actions::{
     add_contour, add_plot, add_simulation, auto_range, edit_plot, remove_plot, remove_simulation,
-    set_contour_interval, set_range, set_view, show, update_simulation,
+    set_contour_interval, set_range, set_view, show, solve, update_simulation,
 };
 use document::{Document, Level, ObjectId, Outcome, Plane, Plot, PlotKind, Simulation, ViewMode};
 use mathcore::{Axis, parse_equation};
@@ -315,4 +315,26 @@ fn the_box_and_2d_ranges_are_separate() {
     let doc = auto_range(&doc).doc;
     assert_eq!(doc.view().range_of(Axis::X), None);
     assert_eq!(doc.view().bounds()[2], (0.0, 200.0), "the box keeps its walls");
+}
+
+#[test]
+fn solve_prints_the_roots() {
+    // C4: a printed answer; the document doesn't change
+    let doc = Document::default();
+    let out = solve(&doc, "solve(x^2 = 2, x)");
+    assert_eq!(out.value.as_deref(), Some("x = -sqrt(2) or x = sqrt(2)"));
+    assert_eq!(out.messages[0].text, "solve(x^2 = 2, x): x = -sqrt(2) or x = sqrt(2)");
+    assert_eq!(out.doc, doc);
+    assert!(!errors(&solve(&doc, "solve(sin(x) = 1/2, x)")).is_empty());
+}
+
+#[test]
+fn solve_is_a_command_with_definitions() {
+    let doc = document::commands::run(&Document::default(), "f(t) = t^2 - 3t + 2").doc;
+    let out = document::commands::run(&doc, "solve(f(x) = 0, x)");
+    assert_eq!(out.messages[0].text, "solve(f(x) = 0, x): x = 1 or x = 2");
+    assert_eq!(out.doc, doc, "solving defines nothing");
+    // any case, like every command word
+    let out = document::commands::run(&doc, "Solve(x - 1, x)");
+    assert_eq!(out.messages[0].level, Level::Info, "{:?}", out.messages);
 }

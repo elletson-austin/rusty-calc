@@ -7,11 +7,11 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-25)
 
-**Next: the user's pick of front.** Most recent: I1, antiderivatives and exact definite
-integrals (2026-11-25, front I). What each front offers next (details under "Fronts"):
+**Next: the user's pick of front.** Most recent: C4a, `solve(x^2 = 2, x)` for polynomials
+over ℝ (2026-11-25, front C). What each front offers next (details under "Fronts"):
 
 - **I, integration:** trig powers, a quadratic to a power, a `steps` command.
-- **C, the CAS:** C4, solving.
+- **C, the CAS:** C4b `i` and ℂ roots, then C4c ℤ (`{n ∈ ℤ}`), C4d, C4e.
 - **S, course steps** (before next semester): Step 5 ODE systems, Step 7 (`solve`, series,
   Taylor), Step 9 vectors and matrices, which builds D2 (the Jacobian) and R3.
 - **D, derivatives:** D2 waits for Step 9.
@@ -42,7 +42,10 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   `Poly`, factor, cancelling, `apart` (`c2-polynomials.md`); C2c′ the domain in the tree
   (`domain.md`). Decisions every step builds on: `decisions.md`.
 - Done 2026-11-25: C3, symbolic integration, now its own front: **I** below.
-- Next, when wanted: C4, solving.
+- Now: C4, solving (`c4-solving.md`, decided 2026-11-25). Done 2026-11-25: C4a, polynomials
+  over ℝ (factor first, then the formula; Canon's exact √q; quadratic factors by
+  Kronecker). Next: C4b `i` and ℂ roots, C4c ℤ in the CAS (`{n ∈ ℤ}`), C4d one occurrence
+  undone, C4e linear systems.
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -109,8 +112,10 @@ contours, graphs as parametric surfaces, …; U1 and U2 were taken up as front D
 
 Parallel in planning, serial in shared changes: **only one front at a time changes `Expr`,
 `Number` or the file format.** Known collisions:
-- **`solve`**: Track C's exact solving vs Step 7c's numeric roots; critical points (M) need
-  it. Decide who owns it before either builds it.
+- **`solve`**: settled 2026-11-25 (C4 decision 1): Track C owns it, exact first; Step 7c
+  adds numeric roots inside the same `solve`. Critical points (M) need it.
+- **`i` and ℤ in `Expr`**: C4b and C4c add `Constant::I` and the `{n ∈ ℤ}` guard, the
+  `Expr` part of Step 8; front C holds `Expr` while they're built.
 - **Complex vs exact numbers**: Step 8's design predates C1's `Number = Exact | Approx`.
 - **Values with a shape**: Steps 5, 8 and 9 and R3 all ask whether a result is a scalar
   `Expr` or a value of shape (n, m): O3.

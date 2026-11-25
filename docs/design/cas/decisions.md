@@ -60,9 +60,10 @@ Items, in order:
       outside u, integrate in u); integration by parts for polynomial × exp/sin/cos/ln
       (tabular); partial fractions for rational functions. Every answer is checked by
       differentiating it (the oracle); otherwise the numeric integral that exists is used.
-- [ ] **C4. Solving.** Degree ≤ 2 polynomials by formula; one occurrence of the unknown by
-      undoing the outermost operation step by step; linear systems by Gaussian elimination
-      (with Step 9's matrices). `solve` (Step 7c) keeps numeric root finding for the rest.
+- [ ] **C4. Solving** (decided 2026-11-25: `c4-solving.md`). One `solve`, exact first, a
+      printed answer: polynomials by factoring and formulas, ℂ roots noted, families in
+      n ∈ ℤ for periodic equations, one occurrence undone step by step, linear systems now.
+      Step 7c adds numeric roots inside the same `solve` later.
 - [ ] **C5. Trig identities by polynomial reduction.** Replace sin u, cos u by s, c and
       reduce modulo s² + c² − 1 (a first taste of Gröbner bases), or go through Euler's
       formula and back.

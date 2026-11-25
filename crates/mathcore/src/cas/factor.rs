@@ -337,8 +337,9 @@ fn homogeneous(views: &[TermView], x: &Canon, y: &Canon) -> Option<(Rational, Ve
 
 /// A factoring over the rationals: p = content · f₁^k₁ · f₂^k₂ ⋯, each fᵢ primitive (whole
 /// coprime coefficients, positive lead) of degree at least 1, no two the same. A factor of
-/// degree 2 or more has no rational root, but may still split (x⁴ + 4 is
-/// (x² + 2x + 2)(x² − 2x + 2): finding that is Kronecker's or Hensel's, not built).
+/// degree 2 or more has no rational root; quadratic factors are split off too (x⁴ + 4 is
+/// (x² + 2x + 2)(x² − 2x + 2), C4), so one of degree 4 or more has no factor of degree
+/// ≤ 2, but may still split into cubics and up (finding those is Hensel's, not built).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolyFactors {
     pub content: Rational,
@@ -381,6 +382,9 @@ impl Poly {
             for (f, j) in linear {
                 factors.push((f, k.checked_mul(j).expect("multiplicities are at most MAX_DEGREE")));
             }
+            // a square-free part: each quadratic factor divides it once
+            let (quadratics, rest) = split_off_quadratics(&rest, &mut work);
+            factors.extend(quadratics.into_iter().map(|q| (q, k)));
             if rest.degree().is_some_and(|d| d > 0) {
                 factors.push((rest, k));
             }
@@ -449,6 +453,79 @@ fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
         }
     }
     (found, rest)
+}
+
+/// The quadratic factors of `rest` (primitive, no rational root, degree 4 or more), each
+/// primitive with a positive lead, and what's left; Kronecker's method (C4: so any
+/// polynomial whose factors have degree ≤ 2 solves exactly). A factor q = ax² + bx + c
+/// with whole coefficients (Gauss's lemma) has q(0) | p(0), q(1) | p(1), q(−1) | p(−1),
+/// and those three values give q back: c = q(0), b = (q(1) − q(−1))/2,
+/// a = (q(1) + q(−1))/2 − c. So each choice of divisors (with signs) is one candidate, kept
+/// if it divides. None of the three values is 0 (no rational root). Bounded by `work`,
+/// shared with the root search: one unit per candidate, plus deg + 1 per division tried.
+fn split_off_quadratics(rest: &Poly, work: &mut usize) -> (Vec<Poly>, Poly) {
+    let mut rest = rest.clone();
+    let mut found = Vec::new();
+    'search: while rest.degree().is_some_and(|d| d >= 4) {
+        let whole = |v: Option<Rational>| v.and_then(Rational::to_integer);
+        let (Some(at_0), Some(at_1), Some(at_minus_1)) = (
+            whole(rest.eval(Rational::ZERO)),
+            whole(rest.eval(Rational::ONE)),
+            whole(rest.eval(-Rational::ONE)),
+        ) else {
+            break;
+        };
+        let lead = rest.lead().expect("degree at least 4").numer();
+        let signed = |n: Integer| -> Vec<Integer> { divisors(n).into_iter().flat_map(|d| [d, -d]).collect() };
+        let (zeros, ones, minus_ones) = (divisors(at_0), signed(at_1), signed(at_minus_1));
+        for &c in &zeros {
+            for &u in &ones {
+                for &v in &minus_ones {
+                    if *work == 0 {
+                        break 'search;
+                    }
+                    *work -= 1;
+                    let Some(q) = quadratic_through(c, u, v).filter(|q| {
+                        q.lead().is_some_and(|a| lead.checked_rem(a.numer()).is_some_and(|r| r.is_zero()))
+                    }) else {
+                        continue;
+                    };
+                    let cost = rest.coeffs().len();
+                    if *work < cost {
+                        break 'search;
+                    }
+                    *work -= cost;
+                    if let Some((quotient, remainder)) = rest.div_rem(&q)
+                        && remainder.is_zero()
+                    {
+                        rest = quotient;
+                        found.push(q);
+                        continue 'search; // the values change with rest
+                    }
+                }
+            }
+        }
+        break; // no quadratic factor
+    }
+    (found, rest)
+}
+
+/// The primitive quadratic (positive lead) with q(0) = c, q(1) = u, q(−1) = v, when its
+/// coefficients are whole and it has degree 2.
+fn quadratic_through(c: Integer, u: Integer, v: Integer) -> Option<Poly> {
+    let (sum, difference) = (u.checked_add(v)?, u.checked_sub(v)?);
+    if !sum.is_even() || !difference.is_even() {
+        return None;
+    }
+    let half = |n: Integer| n.checked_div_rem(Integer::from(2)).map(|(q, _)| q);
+    let a = half(sum)?.checked_sub(c)?;
+    let b = half(difference)?;
+    if a.is_zero() {
+        return None;
+    }
+    let q = Poly::new(vec![Rational::from(c), Rational::from(b), Rational::from(a)])?;
+    let (_, q) = q.primitive()?;
+    Some(q)
 }
 
 /// The values at 1 and −1 of a polynomial with whole coefficients (`None` on overflow), a

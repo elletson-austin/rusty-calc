@@ -37,6 +37,7 @@ mod meaning;
 mod parametric;
 mod restrict;
 mod sampling;
+mod solve;
 mod tangent;
 mod work_out;
 
@@ -48,6 +49,7 @@ pub use cas::integrate::{Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, 
 pub use cas::linear::{MAX_UNKNOWNS, solve_linear};
 pub use cas::poly::{Poly, SquareFree};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
+pub use cas::solve::{Solutions, solve_equation};
 pub use exact::{Integer, Rational};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{
@@ -68,6 +70,7 @@ pub use numeric::special::{
     MAX_BESSEL_ORDER, MAX_POLYGAMMA_ORDER, bessel_j, beta, digamma, erf, erfc, gamma, lgamma, polygamma,
 };
 pub use numeric::ticks::nice_spacing;
+pub use solve::solve_with;
 
 pub use definitions::{
     Definition, Definitions, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,

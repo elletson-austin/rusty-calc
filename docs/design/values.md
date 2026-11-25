@@ -187,6 +187,15 @@ unchanged; **"the real compiler refuses `i`"** becomes a ⚠ from the type (deci
   mismatch is a type error on its line ("∇ needs one output; this has 2").
 - Notation (`[[1, 2], [3, 4]]` or otherwise) is Step 9's choice; O3 decides the model.
 
+### Number sets (2026-11-25, from C4)
+
+19. **"Field" becomes "number set": ℤ ⊂ ℝ ⊂ ℂ.** C4's periodic answers (sin(x) = 1/2 gives
+    x = π/6 + 2πn) are ℤ → ℝ values, and the user asked the CAS to take every set into
+    account. ℤ isn't a field (no division), so a side of a type is a *number set* raised to a
+    shape. ℤ lives in `Expr` like ℂ (decision 2), as a guard `{n ∈ ℤ}` that can be typed and
+    reads back (`cas/c4-solving.md`, decision 5). Decision 8 still holds: everything is over
+    ℝ unless something says otherwise, and `{n ∈ ℤ}` is one more thing that says so.
+
 ## Open
 
 None. O3 was declared decided on 2026-11-24 (the user had no further questions). It is built

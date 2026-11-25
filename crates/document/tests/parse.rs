@@ -184,6 +184,8 @@ fn command() -> impl Strategy<Value = Command> {
         removal.prop_map(Command::Remove),
         prop::sample::select(vec!["diff(x^2*y, x)", "integrate(t, t, 0, 1)", "a^2"])
             .prop_map(|text| Command::Show(text.to_string())),
+        prop::sample::select(vec!["solve(x^2 = 2, x)", "solve(x^3 - 2x, x)", "solve(a*t + 1 = 0, t)"])
+            .prop_map(|text| Command::Solve(text.to_string())),
         params.prop_map(|params| Command::Set { sim: Simulation::Lorenz, params }),
         views.prop_map(Command::View),
         (prop::sample::select(Axis::ALL.to_vec()), number(), number())

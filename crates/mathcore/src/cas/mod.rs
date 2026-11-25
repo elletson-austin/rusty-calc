@@ -16,3 +16,4 @@ pub(crate) mod linear;
 pub(crate) mod modular;
 pub(crate) mod poly;
 pub(crate) mod simplify;
+pub(crate) mod solve;

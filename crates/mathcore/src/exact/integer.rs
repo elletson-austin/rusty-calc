@@ -119,7 +119,35 @@ impl Integer {
         }
         (lo * lo == n).then(|| Integer(i128::try_from(lo).expect("a root below 2^64 fits")))
     }
+
+    /// n = k²·m for n > 0, the square part k taken out as far as trial division finds:
+    /// (k, m). √8 = 2√2 is (2, 2). The squares of primes up to `SQUARE_PART_LIMIT` all come
+    /// out, and so does what's left if it's a square; a larger prime squared times
+    /// something else (only in huge n) stays in m, which is still k²·m = n, just not the
+    /// simplest. Bounded by the limit. `None` for n ≤ 0.
+    pub fn square_part(self) -> Option<(Integer, Integer)> {
+        if self.0 <= 0 {
+            return None;
+        }
+        let (mut k, mut m) = (1i128, self.0);
+        let mut d = 2i128;
+        while d <= SQUARE_PART_LIMIT && d * d <= m {
+            while m % (d * d) == 0 {
+                m /= d * d;
+                k *= d; // k² divides n, so k fits
+            }
+            d += 1;
+        }
+        if let Some(root) = Integer(m).sqrt_exact() {
+            k *= root.0;
+            m = 1;
+        }
+        Some((Integer(k), Integer(m)))
+    }
 }
+
+/// How far `Integer::square_part` tries divisors.
+pub const SQUARE_PART_LIMIT: i128 = 1_000_000;
 
 impl From<i64> for Integer {
     fn from(n: i64) -> Integer {
