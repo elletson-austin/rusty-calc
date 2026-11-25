@@ -173,9 +173,10 @@ fn min_and_max_have_no_derivative() {
 
 #[test]
 fn substitute_respects_bound_variables() {
-    let f = p("integrate(t*x, t, 0, t)");
+    // √t isn't defined everywhere, so this stays an integral when read (C3, decision 5)
+    let f = p("integrate(sqrt(t)*x, t, 0, t)");
     let replaced = substitute(&f, "t", &p("5")).unwrap();
-    assert_eq!(replaced, p("integrate(t*x, t, 0, 5)"));
+    assert_eq!(replaced, p("integrate(sqrt(t)*x, t, 0, 5)"));
 }
 
 #[test]

@@ -91,9 +91,9 @@ fn calculus_calls_have_their_own_nodes() {
     assert_eq!(p("diff(x^2)"), Expr::Diff(Box::new(p("x^2")), None));
     assert_eq!(p("diff(x*y, y)"), Expr::Diff(Box::new(p("x*y")), Some("y".into())));
     assert_eq!(
-        p("integrate(t^2, t, 0, x)"),
+        p("integrate(sqrt(t), t, 0, x)"), // √t: not defined everywhere, so not worked out (C3)
         Expr::Integrate {
-            f: Box::new(p("t^2")),
+            f: Box::new(p("sqrt(t)")),
             var: "t".into(),
             lo: Box::new(num(0.0)),
             hi: Box::new(var("x")),
@@ -154,7 +154,9 @@ fn printing_matches_the_python_version() {
     assert_eq!(p("-x^2").to_string(), "-x^2");
     assert_eq!(p("(-x)^2").to_string(), "(-x)^2");
     assert_eq!(p("2*(-3)").to_string(), "2*(-3)");
-    assert_eq!(p("integrate(t^2,t,0,x)").to_string(), "integrate(t^2, t, 0, x)");
+    assert_eq!(p("integrate(sqrt(t),t,0,x)").to_string(), "integrate(sqrt(t), t, 0, x)");
+    // exact where f and the answer are defined everywhere (C3; Python printed the integral)
+    assert_eq!(p("integrate(t^2,t,0,x)").to_string(), "x^3/3");
 }
 
 #[test]

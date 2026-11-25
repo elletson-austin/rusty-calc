@@ -220,7 +220,8 @@ fn hundreds_of_plots_then_undo_them_all() {
 #[test]
 fn plots_too_slow_to_draw_are_refused_with_a_reason() {
     let mut session = Session::new();
-    session.run_command("z = integrate(integrate(integrate(a*b*c*x*y, a, 0, 1), b, 0, 1), c, 0, 1)");
+    // √a: not defined everywhere, so these stay numeric (C3; a*b*c*x*y would be exact, x*y/8)
+    session.run_command("z = integrate(integrate(integrate(sqrt(a)*b*c*x*y, a, 0, 1), b, 0, 1), c, 0, 1)");
     assert_eq!(session.doc().plots().count(), 0);
     assert!(session.log().last().unwrap().text.contains("too slow to draw"));
     // the same expression as a single value is fine

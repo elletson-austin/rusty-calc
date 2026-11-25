@@ -96,6 +96,9 @@ fn integration_variable_can_shadow_an_input() {
 }
 
 #[test]
-fn integrate_requires_explicit_variable_and_bounds() {
-    assert!(mathcore::parse("integrate(x)").unwrap_err().message.contains("integrate"));
+fn integrate_needs_its_variable_when_it_has_several() {
+    // integrate(x) is the antiderivative x²/2 now (C3), as diff(x) is 1
+    assert!(mathcore::parse("integrate(x*y)").unwrap_err().message.contains("write integrate(f, x)"));
+    assert!(mathcore::parse("integrate(x, 1)").unwrap_err().message.contains("integrate(f, x)"));
+    assert!(mathcore::parse("integrate(x, t, 0)").unwrap_err().message.contains("integrate(f, t, a, b)"));
 }

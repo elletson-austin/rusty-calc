@@ -82,11 +82,15 @@ fn unguarded_expr() -> impl Strategy<Value = Expr> + Clone {
             (prop::sample::select(Func2::ALL.to_vec()), inner.clone(), inner.clone())
                 .prop_map(|(f, a, b)| Expr::call2(f, a, b)),
             (inner.clone(), prop::option::of(var_name())).prop_map(|(f, v)| Expr::Diff(Box::new(f), v)),
-            (inner.clone(), var_name(), inner.clone(), inner).prop_map(|(f, var, lo, hi)| Expr::Integrate {
-                f: Box::new(f),
-                var,
-                lo: Box::new(lo),
-                hi: Box::new(hi)
+            // what reading `integrate(f, t, a, b)` gives: exact where it can be (C3), else
+            // the integral, worked out numerically when compiled
+            (inner.clone(), var_name(), inner.clone(), inner).prop_map(|(f, var, lo, hi)| {
+                mathcore::definite(&f, &var, &lo, &hi).unwrap_or(Expr::Integrate {
+                    f: Box::new(f),
+                    var,
+                    lo: Box::new(lo),
+                    hi: Box::new(hi),
+                })
             }),
         ]
     })
@@ -190,6 +194,43 @@ proptest! {
         }
         prop_assume!((numeric - coarser).abs() <= 1e-6 * (1.0 + numeric.abs()));
         prop_assert!((numeric - symbolic).abs() <= 1e-4 * (1.0 + symbolic.abs()), "d/dx {} = {}: {} vs {}", e, diff(&e, "x").unwrap(), symbolic, numeric);
+    }
+
+    /// Antiderivatives are right (C3, decision 7: checked here, not at run time): for an
+    /// integrand that has one (f = ∂F/∂x of a random F), whatever `antiderivative` finds
+    /// differentiates back to f (Track C's oracle, at a random point).
+    #[test]
+    fn antiderivatives_differentiate_back(big_f in smooth_expr(), x in -1.5f64..1.5, y in -1.5f64..1.5) {
+        let f = diff(&big_f, "x").unwrap();
+        let Ok(found) = mathcore::antiderivative(&f, "x") else { return Ok(()) };
+        let back = diff(&found.result, "x").unwrap();
+        let expected = compile(&f, &["x", "y"]).unwrap().eval(&[x, y]);
+        let got = compile(&back, &["x", "y"]).unwrap().eval(&[x, y]);
+        prop_assume!(expected.is_finite() && expected.abs() < 1e8);
+        prop_assert!((got - expected).abs() <= 1e-8 * (1.0 + expected.abs()), "∫ {} = {}: its derivative is {} at ({}, {}), not {}", f, found.result, got, x, y, expected);
+    }
+
+    /// An exact definite integral (C3, decision 5) equals the numeric one. The interval is
+    /// cut in 8, the 64-node rule on each: one rule on the whole was off by 3e-8 for a
+    /// steep atan(e⁴x), where the exact answer agreed with a 40-piece sum to 1e-15.
+    #[test]
+    fn exact_definite_integrals_match_numeric(f in smooth_expr(), lo in -1.0f64..1.0, width in 0.0f64..1.0, y in -1.5f64..1.5) {
+        // a huge part (sin(e^24)) is ill-conditioned: rounded two ways, it differs in the 6th digit
+        if !no_part_is_huge(&f, lo, y) {
+            return Ok(());
+        }
+        let at = |s: f64| Expr::Num(Number::from_f64(lo + width * s));
+        let Some(exact) = mathcore::definite(&f, "x", &at(0.0), &at(1.0)) else { return Ok(()) };
+        let piece = |k: u32| Expr::Integrate {
+            f: Box::new(f.clone()),
+            var: "x".into(),
+            lo: Box::new(at(f64::from(k) / 8.0)),
+            hi: Box::new(at(f64::from(k + 1) / 8.0)),
+        };
+        let numeric = (0..8).map(piece).reduce(|a, b| Expr::bin(BinOp::Add, a, b)).expect("8 pieces");
+        let (a, b) = (compile(&exact, &["y"]).unwrap().eval(&[y]), compile(&numeric, &["y"]).unwrap().eval(&[y]));
+        prop_assume!(b.is_finite() && b.abs() < 1e6);
+        prop_assert!((a - b).abs() <= 1e-8 * (1.0 + b.abs()), "∫ {} dx: exact {} = {} vs numeric {}", f, exact, a, b);
     }
 
     /// Dual numbers and `diff` agree (D1, derivatives.md): along any direction u, the dual
@@ -721,6 +762,11 @@ proptest! {
         let Some(c) = canonical(&e) else { return Ok(()) };
         let printed = c.to_expr().expect("small trees print").to_string();
         let again = parse(&printed).map_err(|err| TestCaseError::fail(format!("{e} printed as {printed}: {err}")))?;
+        // reading works out an integral it can (C3): when canonicalizing made one exact (its
+        // integrand 0/0 became 0), the reading is that integral's value, not the node
+        if integrals(&again) < integrals(&c.to_expr().expect("small trees print")) {
+            return Ok(());
+        }
         prop_assert_eq!(canonical(&again), Some(c), "{} printed as {}", e, printed);
     }
 
@@ -1630,4 +1676,10 @@ proptest! {
             prop_assert!(value >= 0.0, "sqrt({c}) − sqrt({c}) lost its guard, but {c} is {value}");
         }
     }
+}
+
+/// How many `integrate(…)` nodes `e` has.
+fn integrals(e: &Expr) -> usize {
+    let here = usize::from(matches!(e, Expr::Integrate { .. }));
+    here + mathcore::children(e).into_iter().map(integrals).sum::<usize>()
 }

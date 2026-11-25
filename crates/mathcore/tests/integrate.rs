@@ -1,0 +1,141 @@
+//! Antiderivatives (C3, docs/design/cas/c3-integration.md): a Calc II table, exact definite
+//! integrals, and what isn't found. Random integrands are in properties.rs.
+
+mod common;
+
+use common::{assert_close, p};
+use mathcore::{Expr, Step, antiderivative, compile, diff, free_vars};
+
+/// ∫ f dx, printed. Also checks that its derivative is f at a few points (the oracle).
+fn integral(text: &str) -> String {
+    let f = p(text);
+    let found = antiderivative(&f, "x").unwrap_or_else(|e| panic!("∫ {text}: {e}"));
+    let derivative = diff(&found.result, "x").unwrap();
+    let names: Vec<String> = free_vars(&f).union(&free_vars(&derivative)).cloned().collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (f_at, d_at) = (compile(&f, &names).unwrap(), compile(&derivative, &names).unwrap());
+    let mut compared = 0;
+    for x in [0.37, 0.61, 1.7] {
+        let point: Vec<f64> = names.iter().map(|n| if *n == "x" { x } else { 1.3 }).collect();
+        let expected = f_at.eval(&point);
+        if expected.is_finite() {
+            assert_close(d_at.eval(&point), expected, 1e-12, 1e-12);
+            compared += 1;
+        }
+    }
+    assert!(compared > 0, "∫ {text}: never compared");
+    found.result.to_string()
+}
+
+#[test]
+fn powers_and_the_table() {
+    assert_eq!(integral("x^2"), "x^3/3");
+    assert_eq!(integral("3x^2 + 2x + 1"), "x^3 + x^2 + x");
+    assert_eq!(integral("x^-2"), "-1/x");
+    assert_eq!(integral("sqrt(x)"), "2*x^1.5/3");
+    assert_eq!(integral("(2x + 1)^3"), "(2*x + 1)^4/8");
+    assert_eq!(integral("e^(2x + 1)"), "e^(2*x + 1)/2");
+    assert_eq!(integral("2^x"), "2^x/ln(2)");
+    assert_eq!(integral("cos(2x)"), "sin(2*x)/2");
+    assert_eq!(integral("sec(x)^2"), "tan(x)");
+    assert_eq!(integral("sinh(x)"), "cosh(x)");
+    // other variables are constants
+    assert_eq!(integral("a*x^2"), "a*x^3/3");
+}
+
+#[test]
+fn over_the_reals_without_a_constant() {
+    // decision 2: ln|x|, valid on both sides of 0, and no + C
+    assert_eq!(integral("1/x"), "ln(abs(x))");
+    assert_eq!(integral("tan(x)"), "-ln(abs(cos(x)))");
+    assert_eq!(integral("2x"), "x^2");
+}
+
+#[test]
+fn u_substitution() {
+    assert_eq!(integral("2x*cos(x^2)"), "sin(x^2)");
+    assert_eq!(integral("x*e^(x^2)"), "e^x^2/2");
+    assert_eq!(integral("sin(x)^2*cos(x)"), "sin(x)^3/3");
+    assert_eq!(integral("ln(x)/x"), "ln(x)^2/2");
+    assert_eq!(integral("e^x/(1 + e^x)"), "ln(abs(e^x + 1))");
+    assert_eq!(integral("1/(x*ln(x))"), "ln(abs(ln(x)))");
+    assert_eq!(integral("sin(a*x)"), "-cos(a*x)/a");
+}
+
+#[test]
+fn by_parts() {
+    assert_eq!(integral("x*e^x"), "x*e^x - e^x");
+    assert_eq!(integral("x^2*e^x"), "x^2*e^x - 2*x*e^x + 2*e^x");
+    assert_eq!(integral("x*sin(x)"), "-x*cos(x) + sin(x)");
+    assert_eq!(integral("ln(x)"), "x*ln(x) - x");
+    assert_eq!(integral("atan(x)"), "x*atan(x) - ln(abs(x^2 + 1))/2");
+    assert_eq!(integral("asin(x)"), "x*asin(x) + sqrt(-x^2 + 1)");
+}
+
+#[test]
+fn rational_functions() {
+    assert_eq!(integral("1/(x^2 + 1)"), "atan(x)");
+    assert_eq!(integral("1/(x^2 + 2x + 5)"), "atan((x + 1)/2)/2");
+    assert_eq!(integral("x/(x^2 + 1)"), "ln(abs(x^2 + 1))/2");
+    assert_eq!(integral("1/(x^2 - 1)"), "ln(abs((x - 1)/(x + 1)))/2");
+    assert_eq!(integral("1/(x*(x + 1)^2)"), "ln(abs(x)) - ln(abs(x + 1)) + 1/(x + 1)");
+    assert_eq!(integral("(x + 3)/(x^3 + x)"), "atan(x) - 3*ln(abs(x^2 + 1))/2 + 3*ln(abs(x))");
+    // a quadratic that doesn't factor over the fractions but has real roots
+    let _ = integral("1/(x^2 - 2)");
+    assert_eq!(integral("1/sqrt(1 - x^2)"), "asin(x)");
+}
+
+#[test]
+fn guards_are_kept() {
+    // C2c′: what cancelled in the integrand is still a hole in its antiderivative
+    assert_eq!(antiderivative(&p("x/x"), "x").unwrap().result.to_string(), "x {x ≠ 0}");
+}
+
+#[test]
+fn steps_are_recorded() {
+    // decision 4: each method says what it did (shown later)
+    let steps = antiderivative(&p("x*e^x"), "x").unwrap().steps;
+    assert!(matches!(&steps[0], Step::Parts { u, .. } if u.to_string() == "x"), "{steps:?}");
+    let steps = antiderivative(&p("2x*cos(x^2)"), "x").unwrap().steps;
+    assert!(
+        steps.iter().any(|s| matches!(s, Step::Substitution { u } if u.to_string() == "x^2")),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn not_found_says_so() {
+    // decision 3: these methods can't tell "none exists" from "not found", and say which
+    for text in ["e^(x^2)", "sin(x)/x", "sin(x)^2", "1/(1 + x^2)^2"] {
+        let message = antiderivative(&p(text), "x").unwrap_err().message;
+        assert!(message.contains("no antiderivative found"), "{text}: {message}");
+        assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
+    }
+}
+
+#[test]
+fn integrate_in_a_formula() {
+    // decision 1: worked out when read, so it can be shown, plotted and defined
+    assert_eq!(p("integrate(x*e^x, x)").to_string(), "x*e^x - e^x");
+    assert_eq!(p("integrate(cos(t))").to_string(), "sin(t)");
+    let err = mathcore::parse("integrate(e^(x^2), x)").unwrap_err();
+    assert!(err.message.contains("no antiderivative found"), "{}", err.message);
+}
+
+#[test]
+fn definite_integrals_are_exact_where_f_is_defined_everywhere() {
+    // decision 5
+    assert_eq!(p("integrate(x^2, x, 0, 1)").to_string(), "1/3");
+    assert_eq!(p("integrate(cos(t), t, 0, x)").to_string(), "sin(x)");
+    assert_eq!(p("integrate(t*x, t, 0, 1)").to_string(), "x/2");
+    // f undefined somewhere (1/t at 0): numeric, though ln 2 is right here
+    assert!(matches!(p("integrate(1/t, t, 1, 2)"), Expr::Integrate { .. }));
+    // ∫₋₁¹ 1/x² diverges: F(1) − F(−1) = −2 would be wrong
+    assert!(matches!(p("integrate(1/x^2, x, -1, 1)"), Expr::Integrate { .. }));
+    // f is, but the answer isn't: (1 − cos x)/x has a hole at 0 the integral doesn't
+    assert!(matches!(p("integrate(sin(x*t), t, 0, 1)"), Expr::Integrate { .. }));
+    // no antiderivative: numeric, as always
+    let gaussian = p("integrate(e^(-t^2), t, 0, 1)");
+    assert!(matches!(gaussian, Expr::Integrate { .. }));
+    assert_close(compile(&gaussian, &[]).unwrap().eval(&[]), 0.746_824_132_812_427, 1e-12, 0.0);
+}

@@ -178,7 +178,8 @@ fn function_arguments_are_canonical_too() {
     assert_eq!(canonical("(x + x)!"), "(2*x)!");
     assert_eq!(canonical("min(y + y, x)"), "min(2*y, x)");
     assert_eq!(canonical("diff(x*x, x)"), "diff(x^2, x)");
-    assert_eq!(canonical("integrate(t + t, t, 0, x + x)"), "integrate(2*t, t, 0, 2*x)");
+    // an integrand not defined everywhere stays an integral (C3, decision 5)
+    assert_eq!(canonical("integrate(sqrt(t + t), t, 0, x + x)"), "integrate(sqrt(2*t), t, 0, 2*x)");
 }
 
 #[test]

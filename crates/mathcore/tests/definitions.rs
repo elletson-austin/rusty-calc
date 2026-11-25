@@ -168,17 +168,18 @@ fn arguments_go_in_all_at_once() {
 
 #[test]
 fn an_integral_variable_isnt_captured() {
-    // f(t) would otherwise become ∫ t*t dt
-    let d = defs(&["f(x) = integrate(x*t, t, 0, 1)"]);
+    // f(t) would otherwise become ∫ t·√t dt (√t isn't defined everywhere, so these stay
+    // integrals when read: C3, decision 5)
+    let d = defs(&["f(x) = integrate(x*sqrt(t), t, 0, 1)"]);
     let expr = parse_with("f(t)", &d).unwrap();
     let Expr::Integrate { var, .. } = &expr else { panic!("an integral: {expr}") };
     assert_ne!(var, "t");
     let value = compile(&expr, &["t"]).unwrap().eval(&[2.0]);
-    assert_close(value, 2.0 * 0.5, 1e-12, 1e-12); // ∫₀¹ 2u du = 1
+    assert_close(value, 2.0 * 2.0 / 3.0, 1e-5, 0.0); // ∫₀¹ 2√u du = 4/3 (numerically: √ is steep at 0)
     // the bound variable itself isn't substituted
     let values = BTreeMap::from([("t".to_string(), Expr::int(5))]);
-    let kept = substitute_all(&p("integrate(t, t, 0, t)"), &values).unwrap();
-    assert_eq!(kept.to_string(), "integrate(t, t, 0, 5)");
+    let kept = substitute_all(&p("integrate(sqrt(t), t, 0, t)"), &values).unwrap();
+    assert_eq!(kept.to_string(), "integrate(sqrt(t), t, 0, 5)");
 }
 
 #[test]

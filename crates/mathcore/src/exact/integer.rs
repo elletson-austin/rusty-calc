@@ -98,6 +98,27 @@ impl Integer {
         // divide first, so only the result can overflow
         (self.abs().0 / self.gcd(other).0).checked_mul(other.abs().0).and_then(Integer::new)
     }
+
+    /// The whole square root, if this is a perfect square (0, 1, 4, 9, …); `None` for a
+    /// negative number or one that isn't a square. Bisection on whole numbers: exact, and at
+    /// most 64 steps, since a root of a magnitude below 2^127 is below 2^64.
+    pub fn sqrt_exact(self) -> Option<Integer> {
+        if self.0 < 0 {
+            return None;
+        }
+        let n = self.0.unsigned_abs();
+        let (mut lo, mut hi) = (0u128, 1u128 << 64);
+        // the largest r with r² ≤ n is in [lo, hi)
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
+            if mid.checked_mul(mid).is_some_and(|square| square <= n) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        (lo * lo == n).then(|| Integer(i128::try_from(lo).expect("a root below 2^64 fits")))
+    }
 }
 
 impl From<i64> for Integer {

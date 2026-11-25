@@ -97,6 +97,13 @@ cover.
   and what cancels is kept as guards (`show x/x` is `1 {x ≠ 0}`, where Python printed
   `x/x`). Mathcore parity: 23 `KNOWN_DIFFERENCES` entries, each checked equal to
   Python's answer on a grid of points (`known_differences_mean_the_same`).
+- **Antiderivatives, and exact definite integrals** (Track C, C3, `cas/c3-integration.md`,
+  2026-11-25): `integrate(f, x)` and `integrate(f)` are antiderivatives (Python: an
+  error), and `integrate(f, t, a, b)` is exact where f and the answer are defined
+  everywhere: `integrate(cos(t), t, 0, x)` is `sin(x)`. So the readout of that plot at
+  x = 1234 is 0.60193, where Python's 64-point numeric integral over [0, 1234] gave 48.21
+  (sin 1234 = 0.60193). Mathcore parity: one `KNOWN_DIFFERENCES` entry
+  (`show integrate(x)`); render's readout parity: one.
 - **No derivative at a kink** (front D, `derivatives.md`, decision 5, 2026-11-25):
   `diff(|x|)` is `sign(x) {x ≠ 0}` and `diff(sign(x))` is `0 {x ≠ 0}` (Python: `sign(x)`
   and `0`, so sign(0) = 0 made |x|′(0) = 0). The tangent of |x| at 0 is refused ("isn't

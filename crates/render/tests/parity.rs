@@ -104,9 +104,19 @@ fn readout_matches_the_python_version() {
     let python: Vec<&str> = include_str!("parity/readout_python.txt").lines().collect();
     assert_eq!(python.len(), cases.len());
 
+    // Where Rust means to differ (docs/python-differences.md): Python's entry, then Rust's.
+    // ∫₀ˣ cos t dt is exact now (C3), sin(x): at x = 1234 the 64-point numeric integral
+    // over [0, 1234] gave 48.21, but sin(1234) = 0.60193 (the `1000sin(x)` plot says 601.93)
+    const KNOWN_DIFFERENCES: [(&str, &str); 1] = [(
+        "y = integrate(cos(t), t, 0, x):  y = 48.21 @(1234.0, 48.209640869460785)",
+        "y = integrate(cos(t), t, 0, x):  y = 0.60193 @(1234.0, 0.6019276547624974)",
+    )];
     for ((plane, point, step), python_line) in cases.into_iter().zip(python) {
         let rust = render::readout(&plots, plane, point, step);
-        let entries: Vec<&str> = python_line.split(" | ").collect();
+        let entries: Vec<&str> = python_line
+            .split(" | ")
+            .map(|entry| KNOWN_DIFFERENCES.iter().find(|(p, _)| *p == entry).map_or(entry, |(_, r)| r))
+            .collect();
         assert_eq!(rust.len(), entries.len(), "{python_line}");
         for (line, entry) in rust.iter().zip(entries) {
             // "text" or "text @(h, v)"

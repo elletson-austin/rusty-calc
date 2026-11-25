@@ -225,13 +225,18 @@ impl Canon {
         let [(product, &coefficient)] = self.terms.iter().collect::<Vec<_>>()[..] else {
             return None;
         };
+        let known_positive = |c: &Canon| c.exact_sign() == Some(Ordering::Greater);
         let positive = |a: &Atom| match a {
             Atom::Const(Constant::Pi | Constant::E) => true,
+            // √u > 0 and b^u > 0 for u, b > 0 known; e^u > 0 for any number u: so √3 ≠ 0
+            // (what partial fractions over x² − x + 1 leave as a guard)
+            Atom::Call(Func::Sqrt, u) => known_positive(u),
+            Atom::Call(Func::Exp, u) => u.exact_sign().is_some(),
+            Atom::Pow(base, exponent) => known_positive(base) && exponent.exact_sign().is_some(),
             Atom::Num(_)
             | Atom::Var(_)
             | Atom::Call(..)
             | Atom::Call2(..)
-            | Atom::Pow(..)
             | Atom::Group(_)
             | Atom::Diff(..)
             | Atom::Integrate { .. } => false,
@@ -280,6 +285,54 @@ impl Canon {
 
 /// The canonical form of one node, from its children's (in `children`'s order).
 #[inline(never)]
+/// f(arg) as an exact number, where it's one by an identity: f(0) for the functions that
+/// are 0 or 1 there (what F(b) − F(a) leaves when a bound is 0: sin(0), cos(0), e⁰), and
+/// ln(1) = 0, ln(e) = 1 (log is the natural log here too: d/dx eˣ once printed ln(e)·eˣ).
+/// Every one is defined there, so no condition is lost. `None` for everything else.
+fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
+    let is = |n: i64| arg.as_number().is_some_and(|value| value.is_exact() && value.is_int(n));
+    let zero = Number::int(0);
+    let one = Number::int(1);
+    match f {
+        Func::Ln | Func::Log if is(1) => Some(zero),
+        Func::Ln | Func::Log => (*arg == atom(Atom::Const(Constant::E))).then_some(one),
+        Func::Sin
+        | Func::Tan
+        | Func::Asin
+        | Func::Atan
+        | Func::Sinh
+        | Func::Tanh
+        | Func::Asinh
+        | Func::Atanh
+        | Func::Sqrt
+        | Func::Cbrt
+        | Func::Abs
+        | Func::Sign
+        | Func::Floor
+        | Func::Ceil
+        | Func::Erf => is(0).then_some(zero),
+        Func::Cos | Func::Cosh | Func::Exp | Func::Sec | Func::Sech | Func::Erfc | Func::Factorial => {
+            is(0).then_some(one)
+        }
+        // no identity used here (some have values elsewhere: acos(1) = 0, Γ(1) = 1)
+        Func::Acos
+        | Func::Acosh
+        | Func::Csc
+        | Func::Cot
+        | Func::Asec
+        | Func::Acsc
+        | Func::Acot
+        | Func::Csch
+        | Func::Coth
+        | Func::Asech
+        | Func::Acsch
+        | Func::Acoth
+        | Func::Gamma
+        | Func::Lgamma
+        | Func::Digamma => None,
+    }
+}
+
 fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
     let mut parts = parts.into_iter();
     let mut next = || Box::new(parts.next().expect("a canonical form for each child"));
@@ -298,7 +351,13 @@ fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
                 BinOp::Pow => power(&a, &b)?,
             }
         }
-        Expr::Call(f, _) => atom(Atom::Call(*f, next())),
+        Expr::Call(f, _) => {
+            let arg = next();
+            match exact_value(*f, &arg) {
+                Some(value) => number(value),
+                None => atom(Atom::Call(*f, arg)),
+            }
+        }
         Expr::Call2(f, ..) => atom(Atom::Call2(*f, next(), next())),
         Expr::Diff(_, var) => atom(Atom::Diff(next(), var.clone())),
         Expr::Integrate { var, .. } => {

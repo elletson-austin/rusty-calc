@@ -44,14 +44,15 @@ pub use cas::apart::{MAX_APART_DEGREE, apart};
 pub use cas::calculus::{diff, expand_calculus, hessian_det, substitute, substitute_all};
 pub use cas::canon::{Canon, expand};
 pub use cas::factor::{PolyFactors, factor};
+pub use cas::integrate::{Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, definite};
 pub use cas::linear::{MAX_UNKNOWNS, solve_linear};
 pub use cas::poly::{Poly, SquareFree};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use exact::{Integer, Rational};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{
-    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, depth, format_number, free_vars,
-    lift_guards, size,
+    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, children, depth, format_number,
+    free_vars, lift_guards, size,
 };
 pub use lang::number::Number;
 pub use lang::parser::MAX_LENGTH;

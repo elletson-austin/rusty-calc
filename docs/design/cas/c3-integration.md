@@ -1,6 +1,6 @@
 # C3: symbolic integration
 
-Status: decided (design), not built · Front: C · Touches: mathcore (cas/integrate.rs, work_out.rs, cas/apart.rs), document (help text)
+Status: built (I1) · Front: I (from Track C's C3, its own front since 2026-11-25) · Touches: mathcore (cas/integrate.rs, work_out.rs, cas/apart.rs), document (help text)
 Dates: discussed and decided 2026-11-25
 
 Track C's third item (`decisions.md`): antiderivatives of basic forms, as Moses's SIN did.
@@ -85,3 +85,55 @@ work_out.rs        integrate(f, x) → antiderivative; integrate(f, t, a, b) →
   gives back the integrand, on random integrands made by differentiating random functions
   (so an answer is known to exist), with the share found measured; definite integrals
   equal to the numeric ones where both exist.
+
+## C3 as built (2026-11-25)
+
+- **`cas/integrate.rs`:** `antiderivative(f, x) → Integrated { result, steps }` and
+  `definite(f, t, lo, hi) → Option<Expr>`. The integrand is simplified, then split by
+  Canon's terms (linearity, constants out); each term's factors that depend on x go
+  through the methods in order: the table (one factor, a linear argument), `quadratic`
+  ((Bx + C)/Q by completing the square: atan, ln, or a power for D = 0), `inverse_sqrt`
+  (1/√(c + ax²): asin, asinh), `polynomial`, **`expanded`** (a sum as a factor, multiplied
+  out: not in the design; found missing by measuring, below), `partial_fractions` (`apart`,
+  then each fraction), `substitution` (derivative-divides over subexpressions, the calls
+  themselves included: u = ln x in ln(x)/x), `parts` (tabular for a polynomial times eˣ, aˣ,
+  sin, cos, sinh, cosh; u = ln, atan, asin, acos, atanh with dv = P dx). Steps are kept only
+  for methods that succeed. Bounded: depth `MAX_INTEGRATE_DEPTH` = 6, a budget of 400
+  attempts, 24 substitution candidates.
+- **`integrate(…)` in `work_out`:** 1, 2 or 4 arguments; the definite form is `definite`
+  or else the numeric `Expr::Integrate` as before.
+- **Differs from the design: "defined everywhere" is about variables.** Canon notes every
+  piece that must be defined, `2 ≠ 0` in x/2 included; a piece with no variable is the
+  same at every point, so only pieces with a variable count. And the answer must be
+  defined everywhere too, not only f: ∫₀¹ sin(x·t) dt is (1 − cos x)/x, which has a hole at
+  x = 0 the integral doesn't (it's 0 there), so it stays numeric.
+- **Found along the way, fixed in the canonical form:** ln(e) wasn't 1 (since C1 made e a
+  symbol, `diff(e^x)` printed `ln(e)*e^x`), and functions of 0 weren't worked out (F(b) −
+  F(a) left `-sin(0) + sin(x)`): `exact_value` in canon.rs now gives f(0) for the functions
+  that are 0 or 1 there, ln(1) and ln(e). `Canon::exact_sign` knows √r > 0 for r > 0, eᶜ > 0
+  and b^c > 0 for b > 0, so partial fractions over x² − x + 1 no longer leave
+  `{sqrt(3) ≠ 0}`. `Integer::sqrt_exact` and `Rational::sqrt_exact` (in `exact/`, their
+  home) give √(9/4) = 3/2 when completing the square.
+- **Exact is sometimes more right than numeric:** the readout parity case at x = 1234 had
+  ∫₀ˣ cos t dt = 48.21 from the 64-node rule; exact, it's sin(1234) = 0.60193. And a single
+  64-node rule over a steep atan(e⁴x) was off by 3e-8 (the property now compares with the
+  interval in 8 pieces; the exact answer agreed with 40 pieces to 1e-15).
+- **How much it finds:** on random integrands made by differentiating random functions
+  (x, y, small integers, + − ×, powers, sin, cos, exp, atan), 95–98% get an antiderivative
+  (three seeds), none wrong. Not found: what needs u = x² where only x⁴ appears
+  (2x/(x⁴ + 1)), trig powers (sin²x, tan²x: a later step), a quadratic to a power above 1
+  (1/(1 + x²)²), and what has no elementary antiderivative (e^(x²), sin(x)/x).
+- **Not textbook-shaped, but right:** ∫ 1/(3x − 2) prints `ln(abs(x - 2/3))/3` (Canon makes
+  a sum's lead coefficient 1, so the 3 is outside: it differs from ln|3x − 2|/3 by a
+  constant), and ∫ 1/(x² − 2) has `sqrt(8)` where 2√2 would read better.
+- **Tests that needed an integral to stay numeric** (substituting into one, variable
+  capture, the nested-integral cost limit, the too-slow plot) now use √ in the integrand,
+  which isn't defined everywhere. The property generators make what reading makes (exact
+  where `definite` is). Parity: three mathcore `KNOWN_DIFFERENCES`, one in render's
+  readout (python-differences.md).
+- **Tests:** `tests/integrate.rs` (a Calc II table, each answer differentiated back;
+  ln|x| and no + C; guards; steps; not found; in a formula; exact and numeric definite
+  integrals); properties `antiderivatives_differentiate_back` (a planted sign error in the
+  table fails it) and `exact_definite_integrals_match_numeric`; stress: every deepest
+  expression integrated on the 1 MB stack, and integrands with no antiderivative stop
+  quickly. Full tier 931, 20k properties, screenshots.

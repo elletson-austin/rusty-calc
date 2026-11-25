@@ -199,6 +199,49 @@ fn approximate(expr: &Expr) -> Expr {
     node
 }
 
+/// `integrate(…)` (C3, docs/design/cas/c3-integration.md), worked out now like `factor`:
+/// `integrate(f, x)` and `integrate(f)` (f's one variable, as `diff(f)`) are the
+/// antiderivative; `integrate(f, t, a, b)` is exact where that's sure to be right, else the
+/// numeric integral it always was.
+fn integrate_call(args: Vec<Expr>, pos: usize) -> Result<Expr> {
+    let usage = "integrate() is written integrate(f, x) for an antiderivative, or integrate(f, t, a, b): ∫ from a to b of f dt";
+    let antiderivative = |f: &Expr, x: &str| {
+        crate::cas::integrate::antiderivative(f, x)
+            .map(|found| found.result)
+            .map_err(|e| MathError::at(e.message, pos))
+    };
+    match &args[..] {
+        [f, lo_hi @ ..] if lo_hi.len() == 3 => {
+            let [Expr::Var(t), lo, hi] = lo_hi else { return Err(MathError::at(usage, pos)) };
+            Ok(crate::cas::integrate::definite(f, t, lo, hi).unwrap_or_else(|| Expr::Integrate {
+                f: Box::new(f.clone()),
+                var: t.clone(),
+                lo: Box::new(lo.clone()),
+                hi: Box::new(hi.clone()),
+            }))
+        }
+        [f, Expr::Var(x)] => antiderivative(f, x),
+        [f] => {
+            let vars = crate::lang::expr::free_vars(f);
+            match vars.first() {
+                Some(only) if vars.len() == 1 => antiderivative(f, only),
+                _ => Err(MathError::at(
+                    format!(
+                        "integrate(f) needs one variable, and {f} has {}: write integrate(f, x)",
+                        if vars.is_empty() {
+                            "none".to_string()
+                        } else {
+                            vars.into_iter().collect::<Vec<_>>().join(", ")
+                        }
+                    ),
+                    pos,
+                )),
+            }
+        }
+        _ => Err(MathError::at(usage, pos)),
+    }
+}
+
 /// `name(args)` → the right kind of node, checking the number and kind of arguments, and
 /// working out the operations that give a new expression.
 #[inline(never)] // out of `expr`'s frame, which every level of nesting takes
@@ -268,14 +311,7 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         };
     }
     if name == "integrate" {
-        return match <[Expr; 4]>::try_from(args) {
-            Ok([f, Expr::Var(var), lo, hi]) => {
-                Ok(Expr::Integrate { f: Box::new(f), var, lo: Box::new(lo), hi: Box::new(hi) })
-            }
-            _ => {
-                Err(MathError::at("integrate() is written integrate(f, t, a, b): ∫ from a to b of f dt", pos))
-            }
-        };
+        return integrate_call(args, pos);
     }
     if let Some(func) = Func2::from_name(name) {
         return match <[Expr; 2]>::try_from(args) {

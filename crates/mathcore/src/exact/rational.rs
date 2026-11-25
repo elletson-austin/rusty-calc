@@ -149,6 +149,12 @@ impl Rational {
         Rational::new(base.num.0.checked_pow(k)?, base.den.0.checked_pow(k)?)
     }
 
+    /// The square root, if it's a fraction (9/4 → 3/2; in lowest terms, both parts must be
+    /// squares); `None` for a negative number or an irrational root (2 → √2).
+    pub fn sqrt_exact(self) -> Option<Rational> {
+        Rational::of(self.num.sqrt_exact()?, self.den.sqrt_exact()?)
+    }
+
     /// Reads a number literal as the tokenizer accepts it (`3`, `3.14`, `.5`, `3.`, `3e2`,
     /// `3.14e-2`), digit for digit: `0.1` is exactly 1/10. No sign and no spaces. `None`
     /// for text that isn't such a literal, or whose value doesn't fit (`1e300`).

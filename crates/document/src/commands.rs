@@ -69,7 +69,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
   factor(f)                f factored over the fractions: factor(x^2 - 1) is (x - 1)*(x + 1)
   apart(f), apart(f, x)    partial fractions: apart(1/(x^2 - 1)) is 1/(2*(x - 1)) - 1/(2*(x + 1))
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
-  integrate(f, t, a, b)    ∫ from a to b of f dt  (b can be x: an antiderivative)";
+  integrate(f, x)          an antiderivative ∫ f dx (integrate(f) if f has one variable)
+  integrate(f, t, a, b)    ∫ from a to b of f dt, exact when it can be";
 
 /// One typed line, read. Text that's math (an equation, an expression) stays text: the
 /// actions read it against the document's definitions.

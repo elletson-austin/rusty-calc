@@ -503,7 +503,7 @@ fn bound_vars(expr: &Expr, names: &mut BTreeSet<String>) {
 }
 
 /// A one-letter variable name not in `taken` (and not `e`, which reads as the constant).
-fn fresh_name(taken: &BTreeSet<String>) -> Result<String> {
+pub(crate) fn fresh_name(taken: &BTreeSet<String>) -> Result<String> {
     "uvwsrqponmlkjihgfdcbaUVWSRQPONMLKJIHGFDCBA"
         .chars()
         .map(String::from)

@@ -47,6 +47,8 @@ fn everything(text: &str) -> Result<(), String> {
     let _ = f.eval(&vec![0.7; names.len()]);
     // dual numbers (D1): the same evaluator with bigger numbers in every frame
     let _ = f.eval_jvp(&vec![0.7; names.len()], &vec![1.0; names.len()]);
+    // antiderivatives (C3): bounded in depth and in work, found or not
+    let _ = mathcore::antiderivative(&e, "x");
     let d = diff(&e, "x").map_err(|e| e.to_string())?;
     let _ = (d.to_string(), simplify(&d));
     compile(&d, &names).map_err(|e| e.to_string())?.eval(&vec![0.7; names.len()]);
@@ -215,16 +217,17 @@ fn repeated_derivatives_stop_before_they_explode() {
 
 #[test]
 fn nested_integrals_have_a_cost_limit() {
+    // √: not defined everywhere, so these stay numeric when read (C3; x + a would be exact)
     let nest = |levels: usize| {
         let mut text = "x".to_string();
         for v in ["a", "b", "c", "d", "f"].iter().take(levels) {
-            text = format!("integrate({text} + {v}, {v}, 0, 1)");
+            text = format!("integrate({text} + sqrt({v}), {v}, 0, 1)");
         }
         text
     };
-    // three deep: fine (262 144 evaluations per point)
+    // three deep: fine (262 144 evaluations per point); each ∫₀¹ √v dv adds 2/3
     let value = on_small_stack(60, move || compile(&parse(&nest(3)).unwrap(), &["x"]).unwrap().eval(&[1.0]));
-    assert!((value - 2.5).abs() < 1e-9, "{value}");
+    assert!((value - 3.0).abs() < 1e-5, "{value}");
     // four and five deep: refused, quickly
     for levels in [4, 5] {
         let message =
@@ -750,4 +753,21 @@ fn partial_fractions_are_bounded() {
             .collect();
         let _ = mathcore::solve_linear(&rows, &vec![int(1); n]);
     });
+}
+
+#[test]
+fn integrating_what_has_no_antiderivative_stops_quickly() {
+    // every method tried, every candidate u, nested u-substitutions and parts: the depth
+    // limit and the work budget end it (C3)
+    for text in [
+        "e^(x^2)*sin(x)/x + x^x",
+        "sin(sin(sin(x)))*cos(cos(x))^3*ln(x + sin(x))",
+        "1/(x^7 + x^3 + 1) + atan(x)^5*e^(sin(x))",
+    ] {
+        let text = text.to_string();
+        let message = on_small_stack(20, move || {
+            mathcore::antiderivative(&parse(&text).unwrap(), "x").unwrap_err().message
+        });
+        assert!(message.contains("no antiderivative found"), "{message}");
+    }
 }

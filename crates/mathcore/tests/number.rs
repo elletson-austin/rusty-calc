@@ -71,7 +71,9 @@ fn pi_and_e_are_symbols() {
     assert_eq!(compile(&parse("pi").unwrap(), &[]).unwrap().eval(&[]), std::f64::consts::PI);
     assert_eq!(compile(&parse("e").unwrap(), &[]).unwrap().eval(&[]), std::f64::consts::E);
     assert_eq!(diff(&parse("sin(pi*x)").unwrap(), "x").unwrap().to_string(), "pi*cos(pi*x)");
-    assert_eq!(diff(&parse("e^x").unwrap(), "x").unwrap().to_string(), "ln(e)*e^x");
+    // ln(e) is exactly 1 (C3: what ∫ eˣ/(1 + eˣ) left behind); once `ln(e)*e^x`
+    assert_eq!(diff(&parse("e^x").unwrap(), "x").unwrap().to_string(), "e^x");
+    assert_eq!(simplified("ln(e)"), Expr::int(1));
     assert_eq!(simplified("pi - pi"), Expr::int(0)); // equal trees cancel already
 }
 

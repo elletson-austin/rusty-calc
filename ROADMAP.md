@@ -7,8 +7,11 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-25)
 
-**Next: C3, symbolic integration** (decided 2026-11-25, `cas/c3-integration.md`; build when
-the user says). Done 2026-11-25: D1, dual numbers (front D,
+**Next: the user's pick of front.** Done 2026-11-25: C3, symbolic integration, now front I
+(`cas/c3-integration.md`, "C3 as built": `integrate(f, x)` by SIN's methods, ~96% of random
+integrands that have an elementary antiderivative; exact definite integrals where f and the
+answer are defined everywhere).
+Also done 2026-11-25: D1, dual numbers (front D,
 `derivatives.md`, "D1 as built": derivatives at points from the evaluator, `diff` kept for
 formulas and as the one home of the rules, no derivative at a kink; D2, the Jacobian, is a
 design for Step 9). Track O is done. Done 2026-11-24: O6, `mathcore`'s
@@ -51,8 +54,8 @@ Each front: what's done, what's next, the crates it touches, and where its detai
 - Done: C1 exact numbers and the canonical form (`c1-canon.md`); C2 polynomials: expand,
   `Poly`, factor, cancelling, `apart` (`c2-polynomials.md`); C2c′ the domain in the tree
   (`domain.md`). Decisions every step builds on: `decisions.md`.
-- Next: C3, symbolic integration: decided 2026-11-25, not built (`c3-integration.md`:
-  `integrate(f, x)`, exact definite integrals where f is defined everywhere, SIN's core).
+- Done 2026-11-25: C3, symbolic integration, now its own front: **I** below.
+- Next, when wanted: C4, solving.
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -87,6 +90,17 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   two on 2026-11-24. Later, if a course asks: `besselY`, `besselI`, `besselK` in the same
   style. Leaf functions in mathcore: safe filler between big steps. Watch: `derivative`'s
   1 MB stack margin is thin (6c's "Found"): a new arm there should not add a `?`.
+
+**I: Integration** (from Track C's C3, made its own front 2026-11-25) → `docs/design/cas/c3-integration.md`
+- Done 2026-11-25: I1 (C3), antiderivatives: `integrate(f, x)` by SIN's methods (table,
+  u-substitution, parts, partial fractions; ~96% of random integrands with an elementary
+  antiderivative), exact definite integrals where f and the answer are defined everywhere,
+  steps recorded ("C3 as built").
+- Next, when wanted: trig powers (sinᵐ·cosⁿ, tan²); a quadratic to a power (1/(1 + x²)², by
+  the reduction formula); a `steps` command showing the recorded steps (decision 4);
+  exact definite integrals where f is undefined only outside [a, b] (∫₁² 1/x = ln 2), with
+  Track C's interval bounds.
+- Touches: mathcore (cas/integrate.rs, work_out.rs, cas/canon.rs).
 
 **D: Derivatives** (U1 and U2 from `docs/ideas.md`) → `docs/design/derivatives.md`
 - Done 2026-11-25: D1, dual numbers: derivatives' values at points (gradient arrows,

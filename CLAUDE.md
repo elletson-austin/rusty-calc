@@ -101,7 +101,12 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       first, then Gauss–Jordan over Rational),
                       modular.rs (primes, residues, Chinese
                       remainders, rational reconstruction: the
-                      numbers on the way stay the answer's size).
+                      numbers on the way stay the answer's size),
+                      integrate.rs (C3: antiderivatives by SIN's
+                      methods, table, u-substitution, parts,
+                      partial fractions; exact definite integrals
+                      where f and the answer are defined everywhere;
+                      worked out while parsing).
                       No dependencies.
 ```
 
@@ -171,6 +176,8 @@ mathcore              Pure math, the heart of the program: where the  [done]
   `derivative_of` in `cas/calculus.rs` and `apply` in `numeric/compile.rs`. Add a finite-difference
   case to `derivatives_match_finite_differences`. Dual numbers (`numeric/dual.rs`) take its
   derivative from `derivative_of` by themselves: the rule has one home (derivatives.md, D1).
+  The compiler also points at `exact_value` in `cas/canon.rs` (its value at 0, if exact);
+  if it has a textbook antiderivative, add it to `call_table` in `cas/integrate.rs` (C3).
 - New two-argument math function: a `Func2` variant (in `Func2::ALL` and `name()`); the
   compiler points at `derivative`, `cas/canon.rs` (an atom unless it's defined everywhere),
   the evaluator's `apply2`, `node_cost` (both `numeric/compile.rs`) and `by_diff` and

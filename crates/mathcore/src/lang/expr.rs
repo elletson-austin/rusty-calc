@@ -560,7 +560,7 @@ pub fn size(expr: &Expr) -> usize {
     1 + children(expr).iter().map(|c| size(c)).sum::<usize>()
 }
 
-pub(crate) fn children(expr: &Expr) -> Vec<&Expr> {
+pub fn children(expr: &Expr) -> Vec<&Expr> {
     match expr {
         Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => vec![],
         Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => vec![f],
