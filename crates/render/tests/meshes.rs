@@ -925,3 +925,41 @@ fn the_outline_is_the_regions_edge_on_the_floor() {
     assert_eq!(render::outline_mesh(&drawn("z = x*y", "plot"), Region::ThreeD(DEFAULT_BOUNDS)), None);
     assert_eq!(render::outline_mesh(&drawn("y = x^2", "plot {x > 0}"), Region::ThreeD(DEFAULT_BOUNDS)), None);
 }
+
+/// The solution of `system` from the `from` line's text (Step 5b).
+fn solution(system: &str, from: &str) -> Plot {
+    let defs = mathcore::Definitions::default();
+    let system = mathcore::parse_ode_with(system, &defs).unwrap();
+    Plot::solution(mathcore::parse_solution_with(&system, from, &defs).unwrap(), RED).unwrap()
+}
+
+#[test]
+fn a_solution_is_drawn_step_to_step() {
+    // the oscillator from (1, 0): 1000 steps on the unit circle, in 3D and in xy only
+    let circle = solution("x' = y, y' = -x", "(1, 0)");
+    let vertices = lines(plot_mesh(&circle, Region::ThreeD(DEFAULT_BOUNDS)));
+    assert_eq!(vertices.len(), 2 * 1000);
+    assert!(vertices.iter().all(|v| close(v.position[0].hypot(v.position[1]), 1.0, 1e-5)));
+    assert!(plot_mesh(&circle, plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0))).is_some());
+    assert_eq!(plot_mesh(&circle, plane(Plane::Xz, (-2.0, 2.0), (-2.0, 2.0))), None);
+    // a 3-variable system: 3D only
+    let helix = solution("x' = -y, y' = x, z' = 1", "(1, 0, 0)");
+    assert_eq!(plot_mesh(&helix, plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0))), None);
+    assert!(plot_mesh(&helix, Region::ThreeD(DEFAULT_BOUNDS)).is_some());
+}
+
+#[test]
+fn one_equations_solution_spans_the_view() {
+    let growth = solution("y' = y", "(0, 1)");
+    let vertices = lines(plot_mesh(&growth, plane(Plane::Xy, (-3.0, 2.0), (-1.0, 8.0))));
+    let xs: Vec<f32> = vertices.iter().map(|v| v.position[0]).collect();
+    assert!(
+        close(xs[0], -3.0, 1e-4) && close(*xs.last().unwrap(), 2.0, 1e-4),
+        "{} … {}",
+        xs[0],
+        xs.last().unwrap()
+    );
+    // its label, in 2D, is its system (the row it draws)
+    let mesh = plot_mesh(&growth, plane(Plane::Xy, (-3.0, 2.0), (-1.0, 8.0))).unwrap();
+    assert_eq!(mesh.labels[0].text, "y' = y");
+}

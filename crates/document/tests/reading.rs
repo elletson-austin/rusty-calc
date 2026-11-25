@@ -190,7 +190,7 @@ fn blank_lines_and_comments_dont_end_a_block() {
 fn an_indented_line_says_how_to_draw() {
     let r = read_texts(&["z = x*y", "    z = x", "    shade"]);
     let expected = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), \
-                    gradient [normed], hessdet [every n]";
+                    gradient [normed], hessdet [every n], from (a, b)";
     assert_eq!(error(&r, 1), expected);
     assert_eq!(error(&r, 2), expected);
 }
@@ -332,4 +332,52 @@ fn a_line_indented_twice_doesnt_take_over_the_block() {
     let r = read_texts(&["z = x*y", "        plot", "    contour"]);
     assert!(matches!(r[1].item, Item::Error(_)));
     assert_eq!(plot_text(&r, 2), "z = x*y", "the contour still belongs to line 1");
+}
+
+#[test]
+fn a_system_is_drawn_by_its_from_lines() {
+    // Step 5b: a system row draws nothing; each `from` line under it is a solution
+    let r = read_texts(&[
+        "x' = y, y' = -x",
+        "    from (1, 0)",
+        "    from (0, 2) for t from 0 to 5 method euler step 0.1",
+        "y' = x - y",
+        "    from (0, 1)",
+        "y'' = -y",
+        "    from (0, 0, 1)",
+    ]);
+    assert!(matches!(r[0].item, Item::Function(_)), "{:?}", r[0].item);
+    for i in [1, 2, 4, 6] {
+        assert_eq!(kind(&r, i), PlotKind::Solution, "line {}", i + 1);
+    }
+    assert_eq!(plot_text(&r, 1), "x' = y, y' = -x");
+    let Item::Plot(plot) = &r[2].item else { panic!("line 3 draws") };
+    assert_eq!(plot.label(), "x' = y, y' = -x from (0, 2) for t from 0 to 5 method euler step 0.1");
+}
+
+#[test]
+fn systems_and_from_lines_say_whats_wrong() {
+    let r = read_texts(&[
+        "x' = y, y' = q",
+        "x' = y, y' = -x",
+        "    plot",
+        "    from (1, 2, 3)",
+        "    from",
+        "z = x*y",
+        "    from (1, 2)",
+    ]);
+    assert!(error(&r, 0).contains("q"), "{}", error(&r, 0));
+    assert!(error(&r, 2).contains("differential equation"), "{}", error(&r, 2));
+    assert!(error(&r, 3).contains("2 numbers"), "{}", error(&r, 3));
+    assert!(error(&r, 4).contains("from (a, b)"), "{}", error(&r, 4));
+    assert!(error(&r, 6).contains("isn't one"), "{}", error(&r, 6));
+}
+
+#[test]
+fn systems_use_definitions() {
+    let r = read_texts(&["k = 2", "x' = y, y' = -k*x", "    from (1, 0)"]);
+    assert_eq!(kind(&r, 2), PlotKind::Solution);
+    // a system's state can't be a defined name
+    let r = read_texts(&["u = 2", "u' = v, v' = -u", "    from (1, 0)"]);
+    assert!(error(&r, 1).contains("defined"), "{}", error(&r, 1));
 }

@@ -794,3 +794,26 @@ fn solving_is_bounded() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
 }
+
+#[test]
+fn stepping_odes_is_bounded() {
+    // Step 5a: the deepest right sides, the most steps, and a blow-up, on the small stack
+    for (_, make) in shapes() {
+        let rhs = deepest_accepted(make).replace('x', "y");
+        let answer = on_small_stack(20, move || {
+            let system = mathcore::parse_ode_with(&format!("y' = {rhs}"), &mathcore::Definitions::default())?;
+            system.trajectory(mathcore::Method::Rk4, 0.0, &[0.5], 1.0, 1000).map(|p| p.len())
+        });
+        let _ = answer; // a curve or an error, never a crash or a hang
+    }
+    let points = on_small_stack(20, || {
+        let system = mathcore::parse_ode_with("x' = y, y' = -x", &mathcore::Definitions::default()).unwrap();
+        system.trajectory(mathcore::Method::Rk4, 0.0, &[1.0, 0.0], 1000.0, mathcore::MAX_STEPS).unwrap().len()
+    });
+    assert_eq!(points, mathcore::MAX_STEPS + 1);
+    let ended = on_small_stack(20, || {
+        let system = mathcore::parse_ode_with("y' = exp(y)", &mathcore::Definitions::default()).unwrap();
+        system.trajectory(mathcore::Method::Euler, 0.0, &[0.0], 100.0, 10_000).unwrap().len()
+    });
+    assert!(ended < 10_001);
+}

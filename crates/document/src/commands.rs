@@ -15,7 +15,7 @@
 
 use std::fmt;
 
-use mathcore::{Axis, Definition, is_definition, split_restrictions};
+use mathcore::{Axis, Definition, is_definition, is_ode, split_restrictions};
 
 use crate::actions::{self, Outcome};
 use crate::document::Document;
@@ -286,6 +286,9 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         // reached from a file, or from a session without an app around it
         name @ ("undo" | "redo" | "new" | "open" | "save") => {
             usage(&format!("'{name}' only works in the command bar."))
+        }
+        _ if is_ode(line) => {
+            usage("a differential equation goes in the editor, with lines under it that draw it: from (1, 0)")
         }
         _ if is_definition(line) => {
             actions::checked_definition(line).map(Command::Define).map_err(ParseError::Message)

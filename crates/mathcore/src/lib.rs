@@ -34,6 +34,7 @@ mod definitions;
 mod equation;
 mod hessdet;
 mod meaning;
+mod ode;
 mod parametric;
 mod restrict;
 mod sampling;
@@ -65,11 +66,16 @@ pub use numeric::contours::{
     effective_multiplier, marching_squares,
 };
 pub use numeric::grid::{Grid, linspace};
+pub use numeric::ode::{MAX_STEPS, Method, Rates};
 pub use numeric::quadrature::{Rule, gauss_legendre};
 pub use numeric::special::{
     MAX_BESSEL_ORDER, MAX_POLYGAMMA_ORDER, bessel_j, beta, digamma, erf, erfc, gamma, lgamma, polygamma,
 };
 pub use numeric::ticks::nice_spacing;
+pub use ode::{
+    DEFAULT_RANGE, DEFAULT_STEP, MAX_STATE, OdeSystem, Solution, VIEW_STEPS, is_ode, parse_ode_with,
+    parse_solution_with,
+};
 pub use solve::solve_with;
 
 pub use definitions::{

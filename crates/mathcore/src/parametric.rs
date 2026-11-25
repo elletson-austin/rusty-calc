@@ -22,8 +22,6 @@ use crate::work_out::parse_with;
 /// that was typed, and `meaning` compares it exactly.
 pub const DEFAULT_T_RANGE: (&str, &str) = ("0", "2*pi");
 
-const RANGE_USAGE: &str = "Write the range as: for t from 0 to 2*pi";
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parametric {
     /// What the user typed.
@@ -152,41 +150,56 @@ fn parse_range(rest: &str, defs: &Definitions) -> Result<(f64, f64)> {
 
 /// `""` → `None` (the default range); `for t from <a> to <b>` → the texts of a and b.
 pub(crate) fn range_texts(rest: &str) -> Result<Option<(String, String)>> {
+    range_texts_in(rest, "t", "A parametric curve's")
+}
+
+/// `for <var> from <a> to <b>` → the texts of a and b (`None` for `""`), where `var` is
+/// the only variable allowed; `whose` starts the message when another is written ("A
+/// parametric curve's variable is t, not 's'"). Shared with ODE solutions (Step 5b).
+pub(crate) fn range_texts_in(rest: &str, var: &str, whose: &str) -> Result<Option<(String, String)>> {
     if rest.is_empty() {
         return Ok(None);
     }
+    let usage = || MathError::new(format!("Write the range as: for {var} from 0 to 2*pi"));
     let words: Vec<&str> = rest.split_whitespace().collect();
-    let (head, bounds) = words.split_at_checked(3).ok_or_else(|| MathError::new(RANGE_USAGE))?;
+    let (head, bounds) = words.split_at_checked(3).ok_or_else(usage)?;
     let is = |word: &str, expected: &str| word.eq_ignore_ascii_case(expected);
     if !(is(head[0], "for") && is(head[2], "from")) {
-        return Err(MathError::new(RANGE_USAGE));
+        return Err(usage());
     }
-    if head[1] != "t" {
-        return Err(MathError::new(format!("A parametric curve's variable is t, not '{}'", head[1])));
+    if head[1] != var {
+        return Err(MathError::new(format!("{whose} variable is {var}, not '{}'", head[1])));
     }
     let Some(to) = bounds.iter().position(|w| is(w, "to")) else {
-        return Err(MathError::new(RANGE_USAGE));
+        return Err(usage());
     };
     let (lo, hi) = (&bounds[..to], &bounds[to + 1..]);
     // a second "to" would read as t·o
     if lo.is_empty() || hi.is_empty() || hi.iter().any(|w| is(w, "to")) {
-        return Err(MathError::new(RANGE_USAGE));
+        return Err(usage());
     }
     Ok(Some((lo.join(" "), hi.join(" "))))
 }
 
 /// One end of t's range: an expression with no variables, worked out to a finite number.
 fn bound(text: &str, defs: &Definitions) -> Result<f64> {
-    let in_range = |e: MathError| MathError::new(format!("In t's range: {e}"));
+    number_in(text, defs, "t's range")
+}
+
+/// A number written as an expression with no variables (`2*pi`, a defined constant),
+/// worked out to a finite number; `what` names it in messages ("t's range has to be
+/// numbers"). Shared with ODE solutions' starting points and steps (Step 5b).
+pub(crate) fn number_in(text: &str, defs: &Definitions, what: &str) -> Result<f64> {
+    let in_range = |e: MathError| MathError::new(format!("In {what}: {e}"));
     let expr = parse_with(text, defs).map_err(in_range)?;
     let vars = free_vars(&expr);
     if !vars.is_empty() {
         let vars: Vec<String> = vars.into_iter().collect();
-        return Err(MathError::new(format!("t's range has to be numbers, not {}", vars.join(", "))));
+        return Err(MathError::new(format!("{what} has to be numbers, not {}", vars.join(", "))));
     }
     let value = compile(&expr, &[]).map_err(in_range)?.eval(&[]);
     if !value.is_finite() {
-        return Err(MathError::new(format!("t's range has to be finite numbers, not '{text}'")));
+        return Err(MathError::new(format!("{what} has to be finite numbers, not '{text}'")));
     }
     Ok(value)
 }

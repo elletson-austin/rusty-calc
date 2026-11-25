@@ -201,13 +201,19 @@ fn read_number(chars: &[char], start: usize, tokens: &mut Vec<Token>) -> Result<
     Ok(i)
 }
 
-/// A run of letters is split into known names and single-letter variables.
+/// A run of letters is split into known names and single-letter variables. A single-letter
+/// variable at the end of the run takes the primes after it: `y'` and `y''` are variables
+/// (an ODE's state, Step 5: docs/design/odes.md).
 ///
-/// `"xsin"` → x, sin      `"pix"` → pi, x      `"xy"` → x, y
+/// `"xsin"` → x, sin      `"pix"` → pi, x      `"xy"` → x, y      `"xy'"` → x, y'
 fn read_word(chars: &[char], start: usize, names: NameSets, tokens: &mut Vec<Token>) -> usize {
     let mut end = start;
     while chars.get(end).is_some_and(|c| c.is_alphabetic()) {
         end += 1;
+    }
+    let mut primes = 0;
+    while chars.get(end + primes) == Some(&'\'') {
+        primes += 1;
     }
 
     let mut i = start;
@@ -216,6 +222,11 @@ fn read_word(chars: &[char], start: usize, names: NameSets, tokens: &mut Vec<Tok
             Some((length, tok)) => {
                 tokens.push(Token { tok, pos: i });
                 i += length;
+            }
+            None if i + 1 == end && primes > 0 => {
+                let name = format!("{}{}", chars[i], "'".repeat(primes));
+                tokens.push(Token { tok: Tok::Variable(name), pos: i });
+                return end + primes;
             }
             None => {
                 tokens.push(Token { tok: Tok::Variable(chars[i].to_string()), pos: i });

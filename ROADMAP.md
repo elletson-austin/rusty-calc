@@ -7,12 +7,12 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-25)
 
-**Next: the user's pick of front.** Most recent: C4a, `solve(x^2 = 2, x)` for polynomials
-over ℝ (2026-11-25, front C). What each front offers next (details under "Fronts"):
+**Next: the user's pick of front.** Most recent: Step 5b, ODE solution curves drawn by
+`from` lines under a system (2026-11-25, front S). What each front offers next (details under "Fronts"):
 
 - **I, integration:** trig powers, a quadratic to a power, a `steps` command.
 - **C, the CAS:** C4b `i` and ℂ roots, then C4c ℤ (`{n ∈ ℤ}`), C4d, C4e.
-- **S, course steps** (before next semester): Step 5 ODE systems, Step 7 (`solve`, series,
+- **S, course steps** (before next semester): Step 5 ODE systems (5a–5b built; next 5c slope fields and arrows), Step 7 (`solve`, series,
   Taylor), Step 9 vectors and matrices, which builds D2 (the Jacobian) and R3.
 - **D, derivatives:** D2 waits for Step 9.
 - **R, the model:** R3 typed results, with Step 9.
@@ -70,7 +70,14 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   (Step 7c).
 
 **S: Course steps** (deadline: next semester's linear algebra, ODE and analysis courses)
-- Step 5 ODE systems, Step 7 analysis tools, Step 9 vectors and matrices: below.
+- Step 5 ODE systems → `docs/design/odes.md` (decided 2026-11-25, being built): prime
+  notation lines (`x' = y, y' = -x`) drawn by indented `from (1, 0)`, `arrows`, `slopes`;
+  RK4 (Euler on request); second order; later particles, and the Lorenz demo with its own
+  panel. Done 2026-11-25: 5a, systems and stepping in mathcore (`parse_ode_with`,
+  Euler/RK2/RK4, many states at once); 5b, solution curves (`from (1, 0) [for t from a
+  to b] [method euler] [step h]` under a system, in 2D and 3D). Next: 5c slope fields and
+  arrows.
+- Step 7 analysis tools, Step 9 vectors and matrices: below.
   Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
 - Touches: every crate.
 
@@ -133,12 +140,6 @@ here changes to done. A new design gets a new file in `docs/design/`, with the h
 others have (status, front, crates, dates), and a line in `docs/design/README.md`.
 
 ## Steps not yet designed
-
-### Step 5: ODE systems (Python roadmap Step 5)
-
-Planned in the Python ROADMAP.md (Step 5): general ODE systems in mathcore, simulations as
-scene objects, Lorenz as a preset, slope fields and phase portraits. See U6: a slope field is
-a vector field plotted as arrows (M4).
 
 ### Step 7: Analysis tools
 

@@ -654,3 +654,32 @@ fn gradient_arrows_cross_the_contours() {
         assert!(shot3.count(RED) > shot3.visible(400.0), "the arrows in 3D: {}", shot3.count(RED));
     }
 }
+
+/// Step 5b: ODE solutions from their `from` lines. Systems go in the editor, so the scene
+/// is loaded as a file. In xy: the oscillator's circles (RK4 and Euler's outward spiral)
+/// and one equation's solution across the view; then a 3-variable system in 3D.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn ode_solutions_from_their_points() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "x' = y, y' = -x\n    from (1, 0)\n    from (0, 2) for t from 0 to 20 method euler step 0.1\n\
+                    y' = x - y\n    from (0, 3)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -5 5", "range y -4 4"]);
+        let flat = shot(&mut harness, "2d_ode_solutions", scale);
+        assert_eq!(harness.state().session.doc().plots().count(), 3, "three from lines, three solutions");
+        assert_all_plots_visible(&harness, &flat);
+
+        let file = "x' = -y, y' = x, z' = 0.3\n    from (4, 0, -4) for t from 0 to 25\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view 3d"]);
+        let shot3 = shot(&mut harness, "3d_ode_helix", scale);
+        assert_all_plots_visible(&harness, &shot3);
+        run(&mut harness, &["view xz"]);
+        let side = shot(&mut harness, "2d_ode_helix_xz", scale);
+        let (_, helix) = harness.state().session.doc().plots().next().expect("the helix");
+        assert_eq!(side.count(helix.color()), 0, "a 3-variable solution is 3D only");
+    }
+}

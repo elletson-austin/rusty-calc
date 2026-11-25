@@ -5,8 +5,9 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, Restriction, Result, Tangent,
-    is_parametric, parse_equation_with, parse_hessdet_with, parse_parametric_with, parse_tangent_with,
+    DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, Restriction, Result, Solution, Tangent,
+    VIEW_STEPS, is_parametric, parse_equation_with, parse_hessdet_with, parse_ode_with,
+    parse_parametric_with, parse_solution_with, parse_tangent_with,
 };
 
 use crate::format::format_g;
@@ -83,12 +84,16 @@ pub enum PlotKind {
     /// level curves at every multiple of `interval` (`None` = automatic), D = 0 bold. In
     /// the 2D view of the inputs, and on the 3D box's floor (D isn't a height on f's graph).
     Hessdet { interval: Option<f64> },
+    /// `from (1, 0)` under `x' = y, y' = -x`: the solution of an ODE from a point, stepped
+    /// (Step 5b, docs/design/odes.md). In the xy view for one equation or two variables;
+    /// in 3D always.
+    Solution,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 8] =
-        ["curve", "surface", "contour", "parametric", "tangent", "point", "gradient", "hessdet"];
+    pub const NAMES: [&str; 9] =
+        ["curve", "surface", "contour", "parametric", "tangent", "point", "gradient", "hessdet", "solution"];
 
     pub fn name(&self) -> &'static str {
         match self {
@@ -100,6 +105,7 @@ impl PlotKind {
             PlotKind::Tangent => "tangent",
             PlotKind::Gradient { .. } => "gradient",
             PlotKind::Hessdet { .. } => "hessdet",
+            PlotKind::Solution => "solution",
         }
     }
 
@@ -114,6 +120,9 @@ impl PlotKind {
             PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
             // two dual-number passes per arrow (D1), each worth DUAL_COST evaluations
             PlotKind::Gradient { .. } => 2 * DUAL_COST as usize * GRADIENT_SAMPLES * GRADIENT_SAMPLES,
+            // one equation across the view at most; `Plot::solution` checks each solution's
+            // own steps times its method's stages
+            PlotKind::Solution => 2 * VIEW_STEPS,
         }
     }
 
@@ -123,7 +132,11 @@ impl PlotKind {
         match self {
             PlotKind::Curve => &[0, 1],
             PlotKind::Surface { .. } | PlotKind::Contour { .. } | PlotKind::Gradient { .. } => &[2],
-            PlotKind::Parametric | PlotKind::Point | PlotKind::Tangent | PlotKind::Hessdet { .. } => &[],
+            PlotKind::Parametric
+            | PlotKind::Point
+            | PlotKind::Tangent
+            | PlotKind::Hessdet { .. }
+            | PlotKind::Solution => &[],
         }
     }
 }
@@ -139,6 +152,8 @@ enum Source {
     Tangent(Box<Tangent>),
     /// Boxed, like a tangent: the surface and its D.
     Hessdet(Box<Hessdet>),
+    /// Boxed: the system and where its solution starts.
+    Solution(Box<Solution>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -242,6 +257,35 @@ impl Plot {
         })
     }
 
+    /// An ODE's solution from a point (Step 5b), if it isn't too slow to draw: its most
+    /// steps, times its method's stages, times one evaluation of the rates.
+    pub fn solution(solution: Solution, color: Color) -> Result<Plot> {
+        let kind = PlotKind::Solution;
+        let evaluations = solution.max_steps() as f64 * solution.method().stages() as f64;
+        let cost = evaluations * solution.system().cost();
+        if cost > MAX_PLOT_COST {
+            return Err(MathError::new(format!(
+                "this solution is too slow to draw: about {:.0} million evaluations (the limit is {:.0} million). Try a larger step or a shorter range.",
+                cost / 1e6,
+                MAX_PLOT_COST / 1e6
+            )));
+        }
+        Ok(Plot {
+            source: Source::Solution(Box::new(solution)),
+            color,
+            kind,
+            restriction: Restriction::default(),
+        })
+    }
+
+    /// The solution, for `PlotKind::Solution`.
+    pub fn solution_of(&self) -> Option<&Solution> {
+        match &self.source {
+            Source::Solution(solution) => Some(solution),
+            Source::Equation(_) | Source::Parametric(_) | Source::Tangent(_) | Source::Hessdet(_) => None,
+        }
+    }
+
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
     /// (An equation always fits its graph; this fails only if it's too slow to draw.)
     pub fn graph(equation: Equation, color: Color) -> Result<Plot> {
@@ -270,7 +314,7 @@ impl Plot {
     pub fn equation(&self) -> Option<&Equation> {
         match &self.source {
             Source::Equation(equation) => Some(equation),
-            Source::Parametric(_) | Source::Tangent(_) | Source::Hessdet(_) => None,
+            Source::Parametric(_) | Source::Tangent(_) | Source::Hessdet(_) | Source::Solution(_) => None,
         }
     }
 
@@ -286,7 +330,7 @@ impl Plot {
         let graph = match &self.source {
             Source::Equation(equation) => equation,
             Source::Hessdet(hessdet) => &hessdet.surface,
-            Source::Parametric(_) | Source::Tangent(_) => return None,
+            Source::Parametric(_) | Source::Tangent(_) | Source::Solution(_) => return None,
         };
         let mut vars: Vec<&'static str> = graph.inputs.iter().map(|a| a.name()).collect();
         vars.push(graph.output.name());
@@ -301,6 +345,7 @@ impl Plot {
             let why = match self.kind {
                 PlotKind::Tangent => "a tangent has its point",
                 PlotKind::Parametric => "a parametric curve has its t range (for t from a to b)",
+                PlotKind::Solution => "a solution has its range (for t from a to b)",
                 _ => "a point is one point",
             };
             return Err(MathError::new(format!("{why}; it can't be restricted")));
@@ -313,7 +358,7 @@ impl Plot {
     pub fn hessdet_of(&self) -> Option<&Hessdet> {
         match &self.source {
             Source::Hessdet(hessdet) => Some(hessdet),
-            Source::Equation(_) | Source::Parametric(_) | Source::Tangent(_) => None,
+            Source::Equation(_) | Source::Parametric(_) | Source::Tangent(_) | Source::Solution(_) => None,
         }
     }
 
@@ -321,14 +366,14 @@ impl Plot {
     pub fn tangent_plane(&self) -> Option<&Tangent> {
         match &self.source {
             Source::Tangent(tangent) => Some(tangent),
-            Source::Equation(_) | Source::Parametric(_) | Source::Hessdet(_) => None,
+            Source::Equation(_) | Source::Parametric(_) | Source::Hessdet(_) | Source::Solution(_) => None,
         }
     }
 
     /// The curve, for `PlotKind::Parametric`.
     pub fn parametric_curve(&self) -> Option<&Parametric> {
         match &self.source {
-            Source::Equation(_) | Source::Tangent(_) | Source::Hessdet(_) => None,
+            Source::Equation(_) | Source::Tangent(_) | Source::Hessdet(_) | Source::Solution(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
     }
@@ -340,6 +385,8 @@ impl Plot {
             Source::Parametric(curve) => &curve.text,
             Source::Tangent(tangent) => &tangent.text,
             Source::Hessdet(hessdet) => &hessdet.text,
+            // its system's: the formula row it draws
+            Source::Solution(solution) => &solution.system().text,
         }
     }
 
@@ -388,6 +435,16 @@ impl Plot {
                     )));
                 }
             },
+            Source::Solution(solution) if kind == PlotKind::Solution => {
+                Plot::solution(Solution::clone(solution), self.color)?
+            }
+            Source::Solution(solution) => {
+                return Err(MathError::new(format!(
+                    "'{}' is a differential equation; it can't be drawn as a {}",
+                    solution.system().text,
+                    kind.name()
+                )));
+            }
         };
         Ok(plot)
     }
@@ -408,6 +465,12 @@ impl Plot {
             PlotKind::Hessdet { interval } => {
                 Plot::hessdet(parse_hessdet_with(text, defs)?, self.color, interval)?
             }
+            // a new system, from the same point
+            PlotKind::Solution => {
+                let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
+                let system = parse_ode_with(text, defs)?;
+                Plot::solution(parse_solution_with(&system, from, defs)?, self.color)?
+            }
         };
         Ok(plot)
     }
@@ -423,6 +486,10 @@ impl Plot {
             PlotKind::Gradient { .. } => format!("gradient {}", self.text()),
             PlotKind::Tangent => format!("tangent {}", self.text()),
             PlotKind::Hessdet { .. } => format!("hessdet {}", self.text()),
+            PlotKind::Solution => {
+                let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
+                format!("{} from {from}", self.text())
+            }
         }
     }
 }

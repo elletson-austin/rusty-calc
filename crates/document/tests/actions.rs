@@ -338,3 +338,9 @@ fn solve_is_a_command_with_definitions() {
     let out = document::commands::run(&doc, "Solve(x - 1, x)");
     assert_eq!(out.messages[0].level, Level::Info, "{:?}", out.messages);
 }
+
+#[test]
+fn a_system_typed_in_the_command_bar_points_at_the_editor() {
+    let out = document::commands::run(&Document::default(), "x' = y, y' = -x");
+    assert!(errors(&out).iter().any(|e| e.contains("editor")), "{:?}", out.messages);
+}

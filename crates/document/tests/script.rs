@@ -505,7 +505,7 @@ fn command() -> impl Strategy<Value = String> {
 }
 
 /// Pieces of editor lines, good and bad, that refer to each other.
-const PIECES: [&str; 20] = [
+const PIECES: [&str; 23] = [
     "",
     "# note",
     "a = 2",
@@ -526,6 +526,9 @@ const PIECES: [&str; 20] = [
     "hessdet z = x^3 - x*y^2",
     "plot {0 <= x <= 1}{y > a}",
     "contour z = x*y every 2 {x^2 + y^2 <= 4}",
+    "x' = y, y' = -a*x",
+    "from (1, 0) for t from 0 to 5 method euler step 0.1",
+    "y'' = -y",
 ];
 
 proptest! {

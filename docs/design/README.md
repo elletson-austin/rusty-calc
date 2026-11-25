@@ -14,6 +14,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [definitions.md](definitions.md) | Step 4: definitions, sliders, parametric curves | — | built |
 | [multivariable.md](multivariable.md) | M1–M6: 3D box, tangents, dragging, gradients, `hessdet`, polish, regions | M | built |
 | [special-functions.md](special-functions.md) | Step 6: gamma family, `x!`, trig family, erf and beta, Bessel J | F | built |
+| [odes.md](odes.md) | Step 5: ODE systems in prime notation, RK4 (Euler on request), solution curves, slopes, arrows, second order; particles and the Lorenz demo | S | decided; 5a–5b built |
 | [complex.md](complex.md) | Step 8: complex numbers, opt-in | S | decided, revised by O3 |
 | [numbers.md](numbers.md) | O4: exact integers and fractions; one `Integer` type, better gcd and elimination, bigints later | O, C | built (O4a–O4c) |
 | [derivatives.md](derivatives.md) | D1 dual numbers (derivatives at points, one direction per pass); D2 the Jacobian as the one derivative | D | D1 built; D2 a design |

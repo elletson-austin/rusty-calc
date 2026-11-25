@@ -165,3 +165,16 @@ fn a_mistake_in_writing_is_found_before_anything_is_worked_out() {
     let error = parse("hessdet(x) +").unwrap_err();
     assert_eq!(error.message, "Unexpected end of input");
 }
+
+#[test]
+fn primes_make_a_variable() {
+    // Step 5: y' and y'' are an ODE's state variables
+    assert_eq!(mathcore::parse("y'").unwrap(), mathcore::Expr::var("y'"));
+    assert_eq!(mathcore::parse("y''").unwrap(), mathcore::Expr::var("y''"));
+    assert_eq!(mathcore::parse("xy'").unwrap().to_string(), "x*y'");
+    assert_eq!(mathcore::parse("-y - 0.5*y'").unwrap().to_string(), "-y - 0.5*y'");
+    // only a variable takes primes
+    assert!(mathcore::parse("pi'").is_err());
+    assert!(mathcore::parse("sin'(x)").is_err());
+    assert!(mathcore::parse("'").is_err());
+}

@@ -1,0 +1,344 @@
+//! ODE systems in prime notation (Step 5a, docs/design/odes.md, decision 1), read into an
+//! `OdeSystem`: its state, its independent variable and its rates, compiled for stepping
+//! (`numeric/ode.rs`).
+//!
+//! ```text
+//! x' = y, y' = -x          state (x, y), in t         rates (y, −x)
+//! y' = x - y               state (y), in x            a course's y′ = f(x, y)
+//! y'' = -y - 0.5*y'        state (y, y′), in x        rates (y′, −y − 0.5·y′)
+//! ```
+//!
+//! An equation of order k gives k state variables, the name and its derivatives below the
+//! k-th (`y'` is a variable to the tokenizer). At most 3 in all: they're drawn on the axes.
+
+use crate::definitions::Definitions;
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{Expr, free_vars};
+use crate::numeric::compile::compile;
+use crate::numeric::ode::{MAX_STEPS, Method, Rates};
+use crate::parametric::{number_in, range_texts_in, split_tuple};
+use crate::work_out::parse_with;
+
+/// The most state variables a system has.
+pub const MAX_STATE: usize = 3;
+
+/// A system s′ = f(t, s), read from prime notation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OdeSystem {
+    /// As typed.
+    pub text: String,
+    state: Vec<String>,
+    independent: String,
+    rates: Vec<Expr>,
+    compiled: Rates,
+}
+
+impl OdeSystem {
+    /// The state variables, in order: each equation's name and its lower derivatives.
+    pub fn state(&self) -> &[String] {
+        &self.state
+    }
+
+    /// `t` for a system, `x` for one equation in y.
+    pub fn independent(&self) -> &str {
+        &self.independent
+    }
+
+    /// The rate of each state variable, with definitions inlined.
+    pub fn rates(&self) -> &[Expr] {
+        &self.rates
+    }
+
+    pub fn dimension(&self) -> usize {
+        self.state.len()
+    }
+
+    /// How many nodes one evaluation of every rate visits.
+    pub fn cost(&self) -> f64 {
+        self.compiled.cost()
+    }
+
+    /// The solution from `start` at `t0` to `t1` in `steps` steps (see `Rates::trajectory`).
+    pub fn trajectory(
+        &self,
+        method: Method,
+        t0: f64,
+        start: &[f64],
+        t1: f64,
+        steps: usize,
+    ) -> Result<Vec<(f64, Vec<f64>)>> {
+        self.compiled.trajectory(method, t0, start, t1, steps)
+    }
+
+    /// One step of `dt` for many states at once (see `Rates::step_all`).
+    pub fn step_all(&self, method: Method, t: f64, states: &mut [f64], dt: f64) {
+        self.compiled.step_all(method, t, states, dt);
+    }
+}
+
+/// Whether `text` is written as an ODE: its first equation's left side is a letter with
+/// primes (`x' = …`, `y'' = …`). Checked before a line is read as a definition, which
+/// `x' = y` would otherwise look like.
+pub fn is_ode(text: &str) -> bool {
+    let first = text.split(',').next().unwrap_or("");
+    first.split_once('=').is_some_and(|(lhs, _)| derivative_name(lhs.trim()).is_some())
+}
+
+/// `y''` → ("y", 2); `None` unless it's one letter and at least one prime.
+fn derivative_name(lhs: &str) -> Option<(char, usize)> {
+    let mut chars = lhs.chars();
+    let letter = chars.next().filter(|c| c.is_alphabetic())?;
+    let rest = chars.as_str();
+    (!rest.is_empty() && rest.chars().all(|c| c == '\'')).then_some((letter, rest.len()))
+}
+
+/// The variable for the j-th derivative of `name` (`y`, `y'`, `y''`).
+fn nth(name: char, j: usize) -> String {
+    format!("{name}{}", "'".repeat(j))
+}
+
+/// Reads `x' = f, y' = g[, z' = h]`, inlining `defs`.
+pub fn parse_ode_with(text: &str, defs: &Definitions) -> Result<OdeSystem> {
+    let text = text.trim();
+    // the equations, split at the commas outside parentheses
+    let tuple = format!("({text})");
+    let (parts, _) = split_tuple(&tuple).ok_or_else(|| MathError::new("unbalanced parentheses"))?;
+    let mut equations: Vec<(char, usize, &str)> = Vec::new();
+    for part in parts {
+        let usage = || MathError::new(format!("each equation is written x' = …, not '{}'", part.trim()));
+        let (lhs, rhs) = part.split_once('=').ok_or_else(usage)?;
+        if rhs.contains('=') {
+            return Err(usage());
+        }
+        let (name, order) = derivative_name(lhs.trim()).ok_or_else(usage)?;
+        if equations.iter().any(|&(n, ..)| n == name) {
+            return Err(MathError::new(format!("{name}' is given twice")));
+        }
+        equations.push((name, order, rhs));
+    }
+    let size: usize = equations.iter().map(|&(_, order, _)| order).sum();
+    if size > MAX_STATE {
+        return Err(MathError::new(format!(
+            "a system has at most {MAX_STATE} state variables (they're drawn on the axes); this has {size}"
+        )));
+    }
+    let independent = match equations.as_slice() {
+        [('y', ..)] => "x",
+        [_] => {
+            return Err(MathError::new(
+                "one equation is written in y, as y' = f(x, y); a system has two or three",
+            ));
+        }
+        _ => "t",
+    };
+    let mut state = Vec::new();
+    for &(name, order, _) in &equations {
+        if name.to_string() == independent {
+            return Err(MathError::new(format!(
+                "{independent} is the independent variable here, so {name}' can't be given"
+            )));
+        }
+        if defs.order().iter().any(|d| *d == name.to_string()) {
+            return Err(MathError::new(format!("{name} is defined, so it can't be a state variable")));
+        }
+        state.extend((0..order).map(|j| nth(name, j)));
+    }
+    let mut rates = Vec::new();
+    for &(name, order, rhs) in &equations {
+        rates.extend((1..order).map(|j| Expr::var(&nth(name, j))));
+        let rate = parse_with(rhs, defs)?;
+        let unknown: Vec<String> =
+            free_vars(&rate).into_iter().filter(|v| v != independent && !state.contains(v)).collect();
+        if !unknown.is_empty() {
+            let known: Vec<&str> =
+                std::iter::once(independent).chain(state.iter().map(String::as_str)).collect();
+            return Err(MathError::new(format!(
+                "unknown variable(s) {} in {}': this system uses {}",
+                unknown.join(", "),
+                nth(name, order),
+                known.join(", ")
+            )));
+        }
+        rates.push(rate);
+    }
+    let inputs: Vec<&str> = std::iter::once(independent).chain(state.iter().map(String::as_str)).collect();
+    let compiled = rates.iter().map(|r| compile(r, &inputs)).collect::<Result<Vec<_>>>()?;
+    Ok(OdeSystem {
+        text: text.to_string(),
+        state,
+        independent: independent.to_string(),
+        rates,
+        compiled: Rates::new(compiled),
+    })
+}
+
+// ---- solutions: `from` lines (Step 5b) ----------------------------------------------
+
+/// The step size h when none is given.
+pub const DEFAULT_STEP: f64 = 0.01;
+/// A system's t range when none is given.
+pub const DEFAULT_RANGE: (f64, f64) = (0.0, 10.0);
+/// The most steps one equation takes each way across the view, without a range of its own:
+/// zoomed far out, the curve stops there (at h = 0.01, 200 units from its start).
+pub const VIEW_STEPS: usize = 20_000;
+
+/// One solution of a system, from an indented line `from (…) [for t from a to b]
+/// [method euler|rk2|rk4] [step h]` (docs/design/odes.md, the drawing styles):
+///
+/// - a **system** (in t) starts at the point, its state at t = a, and goes to t = b
+///   (0 to 10 unless given; b < a goes backwards);
+/// - **one equation** (in x) starts at (x0, y0[, y0′]) and goes both ways from x0 to the
+///   ends of its range: the view's x range unless `for x from a to b` is given.
+///
+/// h is the step size (0.01 unless given), the h of "Euler with h = 0.1": the same however
+/// the view moves. Each stretch takes ⌈length/h⌉ equal steps, so it ends exactly at its end.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Solution {
+    /// The `from` line's text after `from`.
+    pub text: String,
+    system: OdeSystem,
+    /// The independent variable's value at the start.
+    at: f64,
+    start: Vec<f64>,
+    range: Option<(f64, f64)>,
+    method: Method,
+    step: f64,
+}
+
+impl Solution {
+    pub fn system(&self) -> &OdeSystem {
+        &self.system
+    }
+
+    pub fn method(&self) -> Method {
+        self.method
+    }
+
+    /// The step size h.
+    pub fn step(&self) -> f64 {
+        self.step
+    }
+
+    /// Whether its range is the view's: one equation with no `for x from …`.
+    pub fn follows_the_view(&self) -> bool {
+        self.range.is_none() && self.system.independent() == "x"
+    }
+
+    /// How many steps drawing it takes at most, for a cost check: the most a view-wide
+    /// stretch can take is `VIEW_STEPS` each way.
+    pub fn max_steps(&self) -> usize {
+        match self.range {
+            Some((a, b)) => steps_for(self.at, a, self.step) + steps_for(self.at, b, self.step),
+            None if self.follows_the_view() => 2 * VIEW_STEPS,
+            None => unreachable!("a system always has a range"),
+        }
+    }
+
+    /// The points of the curve, ending early where the solution blows up. A system's state
+    /// is the point ((x, y) at z = 0 for two variables); one equation's is (x, y(x), 0).
+    /// `view` is the x range shown, for one equation without a range of its own.
+    pub fn points(&self, view: (f64, f64)) -> Vec<[f64; 3]> {
+        let as_point = |(t, s): &(f64, Vec<f64>)| -> [f64; 3] {
+            if self.system.independent() == "x" {
+                [*t, s[0], 0.0]
+            } else {
+                [s[0], s[1], s.get(2).copied().unwrap_or(0.0)]
+            }
+        };
+        let stretch = |to: f64| -> Vec<(f64, Vec<f64>)> {
+            let steps = steps_for(self.at, to, self.step).min(if self.follows_the_view() {
+                VIEW_STEPS
+            } else {
+                MAX_STEPS
+            });
+            if steps == 0 {
+                return vec![(self.at, self.start.clone())];
+            }
+            // checked when read: the start fits, the steps are within the limits
+            self.system.trajectory(self.method, self.at, &self.start, to, steps).unwrap_or_default()
+        };
+        if self.system.independent() == "x" {
+            let (lo, hi) = self.range.unwrap_or(view);
+            let mut back: Vec<[f64; 3]> = stretch(lo.min(self.at)).iter().map(as_point).collect();
+            back.reverse();
+            let ahead = stretch(hi.max(self.at));
+            back.extend(ahead.iter().skip(1).map(as_point));
+            back
+        } else {
+            let (_, b) = self.range.expect("a system always has a range");
+            stretch(b).iter().map(as_point).collect()
+        }
+    }
+}
+
+/// ⌈|to − from|/h⌉: the steps from one end to the other (0 when they're the same).
+fn steps_for(from: f64, to: f64, h: f64) -> usize {
+    let n = ((to - from).abs() / h).ceil();
+    if n >= MAX_STEPS as f64 { MAX_STEPS + 1 } else { n as usize }
+}
+
+/// Reads a `from` line's text after `from`, for `system`, inlining `defs`.
+pub fn parse_solution_with(system: &OdeSystem, text: &str, defs: &Definitions) -> Result<Solution> {
+    let text = text.trim();
+    let one_equation = system.independent() == "x";
+    let shape = if one_equation {
+        let derivatives: Vec<String> = system.state().iter().skip(1).map(|s| format!("{s}0")).collect();
+        let tail = derivatives.iter().map(|d| format!(", {d}")).collect::<String>();
+        format!("(x0, y0{tail})")
+    } else {
+        let names: Vec<String> = system.state().iter().map(|s| format!("{s}0")).collect();
+        format!("({})", names.join(", "))
+    };
+    let usage = || MathError::new(format!("a solution starts at a point: from {shape}"));
+    let (parts, rest) = split_tuple(text).ok_or_else(usage)?;
+    let wanted = system.dimension() + usize::from(one_equation);
+    if parts.len() != wanted {
+        return Err(MathError::new(format!("this starting point has {wanted} numbers: from {shape}")));
+    }
+    let numbers =
+        parts.iter().map(|p| number_in(p, defs, "a starting point")).collect::<Result<Vec<f64>>>()?;
+
+    // the options, in any order: method m, step h; what's left is the range
+    let (mut method, mut step, mut range_words) = (Method::Rk4, DEFAULT_STEP, Vec::new());
+    let mut words = rest.split_whitespace();
+    while let Some(word) = words.next() {
+        if word.eq_ignore_ascii_case("method") {
+            let name = words.next().unwrap_or("");
+            method = Method::from_name(name).ok_or_else(|| {
+                let all: Vec<&str> = Method::ALL.iter().map(|m| m.name()).collect();
+                MathError::new(format!("the methods are {}, not '{name}'", all.join(", ")))
+            })?;
+        } else if word.eq_ignore_ascii_case("step") {
+            step = number_in(words.next().unwrap_or(""), defs, "the step")?;
+            if step <= 0.0 {
+                return Err(MathError::new("the step has to be more than 0"));
+            }
+        } else {
+            range_words.push(word);
+        }
+    }
+    let var = system.independent();
+    let whose = if one_equation { "One equation's" } else { "A system's" };
+    let range = match range_texts_in(&range_words.join(" "), var, whose)? {
+        Some((lo, hi)) => {
+            let what = format!("{var}'s range");
+            Some((number_in(&lo, defs, &what)?, number_in(&hi, defs, &what)?))
+        }
+        None if one_equation => None,
+        None => Some(DEFAULT_RANGE),
+    };
+    let (at, start) = if one_equation {
+        (numbers[0], numbers[1..].to_vec())
+    } else {
+        (range.expect("a system has a range").0, numbers)
+    };
+    // a range of its own is checked here; the view's is capped at MAX_STEPS when drawn
+    if let Some((a, b)) = range
+        && (steps_for(at, a, step) > MAX_STEPS || steps_for(at, b, step) > MAX_STEPS)
+    {
+        return Err(MathError::new(format!(
+            "that's more than {MAX_STEPS} steps: a larger step, or a shorter range"
+        )));
+    }
+    Ok(Solution { text: text.to_string(), system: system.clone(), at, start, range, method, step })
+}

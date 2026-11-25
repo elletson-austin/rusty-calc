@@ -161,6 +161,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Point => point_mesh(plot, region),
         PlotKind::Gradient { normed } => gradient_mesh(plot, normed, region),
         PlotKind::Hessdet { interval } => hessdet_mesh(plot, interval, region),
+        PlotKind::Solution => solution_mesh(plot, region),
     }?;
     if let Some(m) = region_test(plot) {
         mesh = restricted(mesh, &m, matches!(plot.kind(), PlotKind::Gradient { .. }))?;
@@ -480,6 +481,26 @@ fn parametric_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         hi - lo // NaN when nothing's finite; then nothing is drawn anyway
     });
     lines(&curve_segments(&fine, spans), plot.color())
+}
+
+// ---- ODE solutions --------------------------------------------------------------------
+
+/// An ODE's solution from its point (Step 5b, docs/design/odes.md), joined step to step:
+/// in 3D, and in the xy view when it lies flat there (one equation, whose points are
+/// (x, y(x)), or a system of two variables). One equation without a range of its own runs
+/// across the x range shown. A blow-up ends it where the steps stopped being finite.
+fn solution_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let solution = plot.solution_of().expect("a Plot with PlotKind::Solution has a solution");
+    let system = solution.system();
+    let flat = system.independent() == "x" || system.dimension() == 2;
+    let x_range = match region {
+        Region::ThreeD(bounds) => bounds[0],
+        Region::Plane { plane: Plane::Xy, h_range, .. } if flat => h_range,
+        Region::Plane { .. } => return None,
+    };
+    let points = solution.points(x_range);
+    let segments: Vec<Point> = points.windows(2).flat_map(|w| [w[0], w[1]]).collect();
+    lines(&segments, plot.color())
 }
 
 // ---- surfaces -------------------------------------------------------------------------

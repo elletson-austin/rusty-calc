@@ -1,0 +1,238 @@
+//! ODE systems (Step 5a, docs/design/odes.md): reading prime notation, and stepping by
+//! Euler, RK2 (Heun) and RK4, one state or many at once.
+
+mod common;
+
+use common::assert_close;
+use mathcore::{Definitions, Method, OdeSystem, is_ode, parse_definition, parse_ode_with};
+
+fn ode(text: &str) -> OdeSystem {
+    parse_ode_with(text, &Definitions::default()).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+fn refused(text: &str) -> String {
+    parse_ode_with(text, &Definitions::default()).expect_err(text).to_string()
+}
+
+/// The last point of the trajectory from `start` at `t0` to `t1` in `steps` steps.
+fn end(system: &OdeSystem, method: Method, t0: f64, start: &[f64], t1: f64, steps: usize) -> Vec<f64> {
+    let points = system.trajectory(method, t0, start, t1, steps).unwrap();
+    assert_eq!(points.len(), steps + 1, "every step is finite here");
+    points.last().unwrap().1.clone()
+}
+
+#[test]
+fn reading_prime_notation() {
+    let s = ode("x' = y, y' = -x");
+    assert_eq!(s.state(), ["x", "y"]);
+    assert_eq!(s.independent(), "t");
+    // one equation in y is in x, as in a course's y' = f(x, y)
+    let s = ode("y' = x - y");
+    assert_eq!(s.state(), ["y"]);
+    assert_eq!(s.independent(), "x");
+    // higher order: the state is y and its derivatives below the highest
+    let s = ode("y'' = -y - 0.5*y'");
+    assert_eq!(s.state(), ["y", "y'"]);
+    assert_eq!(s.independent(), "x");
+    let s = ode("x' = sin(t)*y, y' = -x, z' = x*y");
+    assert_eq!(s.state(), ["x", "y", "z"]);
+    // what's a system and what isn't
+    assert!(is_ode("x' = y, y' = -x"));
+    assert!(is_ode("  y'' = -y"));
+    assert!(!is_ode("y = x^2"));
+    assert!(!is_ode("a = 2"));
+    assert!(!is_ode("f(x) = x^2"));
+}
+
+#[test]
+fn what_isnt_a_system() {
+    assert!(refused("x' = -x").contains("y'"), "{}", refused("x' = -x"));
+    assert!(
+        refused("x' = y, y' = z, z' = w, w' = x").contains("3"),
+        "{}",
+        refused("x' = y, y' = z, z' = w, w' = x")
+    );
+    assert!(refused("x'' = -x, y'' = -y").contains("3"), "{}", refused("x'' = -x, y'' = -y"));
+    assert!(refused("x' = y, x' = 2").contains("twice"), "{}", refused("x' = y, x' = 2"));
+    assert!(refused("x' = y, y' = a").contains("a"), "{}", refused("x' = y, y' = a"));
+    assert!(refused("y'' = y''").contains("y''"), "{}", refused("y'' = y''"));
+    assert!(refused("t' = 1, y' = t").contains("t"), "{}", refused("t' = 1, y' = t"));
+    assert!(refused("x' = y, y'").contains("="), "{}", refused("x' = y, y'"));
+}
+
+#[test]
+fn definitions_inline() {
+    let defs = Definitions::new(&[
+        parse_definition("sigma = 10").unwrap(),
+        parse_definition("rho = 28").unwrap(),
+        parse_definition("b = 8/3").unwrap(),
+    ])
+    .unwrap();
+    let lorenz = parse_ode_with("x' = sigma*(y - x), y' = x*(rho - z) - y, z' = x*y - b*z", &defs).unwrap();
+    // the rates at (1, 1, 1): (0, 26, 1 − 8/3), so one Euler step of 0.01 is by hand
+    let next = end(&lorenz, Method::Euler, 0.0, &[1.0, 1.0, 1.0], 0.01, 1);
+    assert_close(next[0], 1.0, 0.0, 1e-15);
+    assert_close(next[1], 1.26, 0.0, 1e-15);
+    assert_close(next[2], 1.0 - 0.01 * 5.0 / 3.0, 0.0, 1e-15);
+}
+
+#[test]
+fn exponential_decay() {
+    let s = ode("y' = -y");
+    let y = end(&s, Method::Rk4, 0.0, &[1.0], 1.0, 100);
+    assert_close(y[0], (-1.0f64).exp(), 0.0, 1e-9);
+    // backwards: from x = 0 to x = −1
+    let y = end(&s, Method::Rk4, 0.0, &[1.0], -1.0, 100);
+    assert_close(y[0], 1.0f64.exp(), 0.0, 1e-8);
+}
+
+#[test]
+fn each_method_has_its_order() {
+    // halving the step divides the error by 2^order: Euler 1, RK2 2, RK4 4
+    let s = ode("y' = y*cos(x)");
+    let exact = 1.0f64.sin().exp();
+    for (method, order) in [(Method::Euler, 1), (Method::Rk2, 2), (Method::Rk4, 4)] {
+        let error = |steps: usize| (end(&s, method, 0.0, &[1.0], 1.0, steps)[0] - exact).abs();
+        let ratio = error(40) / error(80);
+        let expected = f64::from(2u32.pow(order));
+        assert!(
+            (ratio / expected - 1.0).abs() < 0.15,
+            "{method:?}: ratio {ratio}, expected about {expected}"
+        );
+    }
+}
+
+#[test]
+fn the_oscillator_keeps_its_energy() {
+    let s = ode("x' = y, y' = -x");
+    let steps = 10 * 628; // ten periods, dt ≈ 0.01
+    let p = end(&s, Method::Rk4, 0.0, &[1.0, 0.0], 20.0 * std::f64::consts::PI, steps);
+    assert_close(p[0] * p[0] + p[1] * p[1], 1.0, 0.0, 1e-6);
+    // second order, the same oscillator: y'' = −y
+    let s = ode("y'' = -y");
+    let p = end(&s, Method::Rk4, 0.0, &[1.0, 0.0], std::f64::consts::PI, 1000);
+    assert_close(p[0], -1.0, 0.0, 1e-9);
+    assert_close(p[1], 0.0, 0.0, 1e-9);
+}
+
+#[test]
+fn many_states_step_like_one() {
+    let s = ode("x' = y - x*x, y' = -x + sin(t)");
+    let starts = [[0.5, -1.0], [2.0, 0.25], [-1.0, 3.0]];
+    let mut states: Vec<f64> = starts.iter().flatten().copied().collect();
+    let mut t = 0.0;
+    for _ in 0..50 {
+        s.step_all(Method::Rk4, t, &mut states, 0.02);
+        t += 0.02;
+    }
+    for (k, start) in starts.iter().enumerate() {
+        let alone = end(&s, Method::Rk4, 0.0, start, 1.0, 50);
+        assert_close(states[2 * k], alone[0], 0.0, 1e-12);
+        assert_close(states[2 * k + 1], alone[1], 0.0, 1e-12);
+    }
+}
+
+#[test]
+fn a_blow_up_ends_the_curve() {
+    // y' = y² from y(0) = 1 is 1/(1 − x): infinite at x = 1. The steps overflow a few past
+    // it (numerically there's no sharp edge), and the curve ends there.
+    let s = ode("y' = y^2");
+    let points = s.trajectory(Method::Rk4, 0.0, &[1.0], 2.0, 2000).unwrap();
+    assert!(points.len() < 2001, "it stops");
+    let (x, y) = points.last().unwrap();
+    assert!(*x < 1.05 && y[0].is_finite() && y[0] > 1e3, "last point ({x}, {y:?})");
+    // a bad start or step count is an error, not a panic
+    assert!(s.trajectory(Method::Rk4, 0.0, &[1.0, 2.0], 1.0, 10).is_err());
+    assert!(s.trajectory(Method::Rk4, 0.0, &[1.0], 1.0, 0).is_err());
+    assert!(s.trajectory(Method::Rk4, 0.0, &[1.0], 1.0, usize::MAX).is_err());
+}
+
+#[test]
+fn methods_by_name() {
+    assert_eq!(Method::from_name("euler"), Some(Method::Euler));
+    assert_eq!(Method::from_name("RK2"), Some(Method::Rk2));
+    assert_eq!(Method::from_name("rk4"), Some(Method::Rk4));
+    assert_eq!(Method::from_name("rk45"), None);
+    for m in Method::ALL {
+        assert_eq!(Method::from_name(m.name()), Some(m));
+    }
+}
+
+// ---- solutions: `from` lines (5b) -------------------------------------------------
+
+fn solution(system: &str, from: &str) -> mathcore::Solution {
+    let defs = Definitions::default();
+    mathcore::parse_solution_with(&ode(system), from, &defs)
+        .unwrap_or_else(|e| panic!("{system} / from {from}: {e}"))
+}
+
+fn solution_refused(system: &str, from: &str) -> String {
+    mathcore::parse_solution_with(&ode(system), from, &Definitions::default()).expect_err(from).to_string()
+}
+
+#[test]
+fn a_system_starts_at_its_point() {
+    // the oscillator from (1, 0): the unit circle, t from 0 to 10 by default, step 0.01
+    let s = solution("x' = y, y' = -x", "(1, 0)");
+    let points = s.points((-10.0, 10.0));
+    assert_eq!(points.len(), 1001);
+    assert_eq!(points[0], [1.0, 0.0, 0.0]);
+    for p in &points {
+        assert_close(p[0] * p[0] + p[1] * p[1], 1.0, 0.0, 1e-8);
+        assert_eq!(p[2], 0.0, "two state variables lie in the xy plane");
+    }
+    // its own range, method and step, in any order
+    let s = solution("x' = y, y' = -x", "(1, 0) for t from 0 to pi step 0.1 method euler");
+    let points = s.points((-10.0, 10.0));
+    assert_eq!(points.len(), 33); // ⌈π/0.1⌉ = 32 steps of π/32, and the start
+    assert_eq!(s.method(), Method::Euler);
+    let last = points.last().unwrap();
+    assert!(last[0] < -1.0, "Euler spirals out: {last:?}");
+    // three state variables: in 3D
+    let s = solution("x' = -y, y' = x, z' = 1", "(1, 0, 0) for t from 0 to 1");
+    assert_close(s.points((-10.0, 10.0)).last().unwrap()[2], 1.0, 0.0, 1e-12);
+}
+
+#[test]
+fn one_equation_crosses_the_view() {
+    // y' = y from (0, 1) is e^x, both ways from x = 0 to the view's edges
+    let s = solution("y' = y", "(0, 1)");
+    let points = s.points((-2.0, 3.0));
+    assert_close(points.first().unwrap()[0], -2.0, 0.0, 1e-9);
+    assert_close(points.last().unwrap()[0], 3.0, 0.0, 1e-9);
+    for p in &points {
+        assert_close(p[1], p[0].exp(), 1e-8, 0.0);
+    }
+    assert!(points.windows(2).all(|w| w[0][0] < w[1][0]), "in order along x");
+    // a range of its own instead of the view's
+    let s = solution("y' = y", "(0, 1) for x from -1 to 1");
+    let points = s.points((-100.0, 100.0));
+    assert_close(points.first().unwrap()[0], -1.0, 0.0, 1e-9);
+    assert_close(points.last().unwrap()[0], 1.0, 0.0, 1e-9);
+    // second order: (x0, y0, y0'); y'' = -y from (0, 0, 1) is sin(x)
+    let s = solution("y'' = -y", "(0, 0, 1)");
+    for p in s.points((-3.0, 3.0)) {
+        assert_close(p[1], p[0].sin(), 0.0, 1e-8);
+    }
+}
+
+#[test]
+fn what_a_from_line_refuses() {
+    assert!(
+        solution_refused("x' = y, y' = -x", "(1, 0, 0)").contains("2"),
+        "{}",
+        solution_refused("x' = y, y' = -x", "(1, 0, 0)")
+    );
+    assert!(solution_refused("y' = y", "(1)").contains("(x0, y0)"), "{}", solution_refused("y' = y", "(1)"));
+    assert!(
+        solution_refused("x' = y, y' = -x", "1, 0").contains("("),
+        "{}",
+        solution_refused("x' = y, y' = -x", "1, 0")
+    );
+    assert!(solution_refused("x' = y, y' = -x", "(1, 0) method rk45").contains("euler"));
+    assert!(solution_refused("x' = y, y' = -x", "(1, 0) step 0").contains("step"));
+    assert!(solution_refused("x' = y, y' = -x", "(1, 0) step 1e-9").contains("steps"));
+    assert!(solution_refused("x' = y, y' = -x", "(1, 0) for x from 0 to 1").contains("variable is t"));
+    assert!(solution_refused("y' = y", "(0, 1) for t from 0 to 1").contains("variable is x"));
+    assert!(solution_refused("x' = y, y' = -x", "(a, 0)").contains("numbers"));
+}

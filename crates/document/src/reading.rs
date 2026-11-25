@@ -20,8 +20,9 @@
 //! ```
 
 use mathcore::{
-    Definition, Definitions, MathError, Problem, is_definition, is_parametric, meaning, parse_equation_with,
-    parse_hessdet_with, parse_restrictions, parse_tangent_with, split_restrictions, split_tangent_text,
+    Definition, Definitions, MathError, Problem, is_definition, is_ode, is_parametric, meaning,
+    parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_solution_with,
+    parse_tangent_with, split_restrictions, split_tangent_text,
 };
 
 use crate::actions::checked_definition;
@@ -123,6 +124,10 @@ pub(crate) enum Style {
     Hessdet {
         interval: Option<f64>,
     },
+    /// An ODE's solution: the `from` line's text after `from` (`(1, 0) for t from 0 to 5`).
+    Solution {
+        from: String,
+    },
 }
 
 impl Style {
@@ -138,6 +143,7 @@ impl Style {
             Style::Gradient { normed: true } => "gradient normed".to_string(),
             Style::Hessdet { interval: None } => "hessdet".to_string(),
             Style::Hessdet { interval: Some(i) } => format!("hessdet every {}", shortest(*i)),
+            Style::Solution { from } => format!("from {from}"),
         }
     }
 }
@@ -173,6 +179,10 @@ pub(crate) fn draw(
             Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Gradient { normed: *normed })
         }
         Style::Hessdet { interval } => Plot::hessdet(parse_hessdet_with(formula, defs)?, color, *interval),
+        Style::Solution { from } => {
+            let system = parse_ode_with(formula, defs)?;
+            Plot::solution(parse_solution_with(&system, from, defs)?, color)
+        }
     }
 }
 
@@ -204,7 +214,7 @@ const BAR_COMMANDS: [&str; 16] = [
     "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n]";
+const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], from (a, b)";
 
 /// Reads every line (see the module comment). Always one `LineReading` per line.
 pub fn read(lines: &[Line]) -> Reading {
@@ -265,9 +275,14 @@ pub fn read(lines: &[Line]) -> Reading {
                 (item, None)
             }
             Shape::Function(formula) => {
-                // checked by drawing it, without keeping the plot
-                let item = match Plot::from_text(formula, &resolved, line.color) {
-                    Ok(_) => Item::Function(formula.clone()),
+                // checked by drawing it (or reading the system), without keeping the plot
+                let checked = if is_ode(formula) {
+                    parse_ode_with(formula, &resolved).map(|_| ())
+                } else {
+                    Plot::from_text(formula, &resolved, line.color).map(|_| ())
+                };
+                let item = match checked {
+                    Ok(()) => Item::Function(formula.clone()),
                     Err(e) => Item::Error(explain(e, formula)),
                 };
                 (item, None)
@@ -365,6 +380,15 @@ fn read_indented(
     if is_parametric(formula) && !matches!(style, Style::Plot { .. }) {
         return error(format!("line {n} is a curve or a point: it can only be plotted (plot)"));
     }
+    match (is_ode(formula), matches!(style, Style::Solution { .. })) {
+        (true, false) => {
+            return error(format!("line {n} is a differential equation: draw it with from (a, b)"));
+        }
+        (false, true) => {
+            return error(format!("from draws a differential equation's solution; line {n} isn't one"));
+        }
+        (true, true) | (false, false) => {}
+    }
     match draw(formula, style, defs, color) {
         Ok(plot) => (Item::Plot(Box::new(plot)), warning),
         Err(e) => error(explain(e, formula)),
@@ -417,6 +441,8 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         Style::Hessdet { interval } => {
             Command::Hessdet { equation: formula.to_string(), interval: *interval, color: None }.to_string()
         }
+        // never a row of its own: a `from` line is only ever indented under its system
+        Style::Solution { from } => format!("from {from}"),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -510,6 +536,8 @@ fn shape_of_text(text: &str, indent: u8) -> Shape {
         w if BAR_COMMANDS.contains(&w) => {
             Shape::Error(format!("'{w}' is a command: type it in the command bar"))
         }
+        // `x' = y, …` has an `=` and a name on its left, but it's a system (Step 5)
+        _ if is_ode(text) => Shape::Function(text.to_string()),
         _ if is_definition(text) => match checked_definition(text) {
             Ok(definition) => Shape::Definition(definition),
             Err(message) => Shape::Error(message),
@@ -587,6 +615,10 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Some(interval) => Shape::Indented { style: Style::Hessdet { interval }, own: None },
             None => with_own(format!("hessdet {rest}")),
         },
+        "from" if rest.is_empty() => {
+            Shape::Error("Usage: from (a, b), where the solution starts".to_string())
+        }
+        "from" => Shape::Indented { style: Style::Solution { from: rest.to_string() }, own: None },
         _ => usage(),
     }
 }
