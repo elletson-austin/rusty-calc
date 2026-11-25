@@ -136,64 +136,146 @@ pub fn hessian_det(f: &Expr, a: &str, b: &str) -> Result<Expr> {
     Ok(simplify_keeping_holes(d))
 }
 
+// `derivative` and the rules below are the path every level of the recursion takes. In a
+// debug build a frame holds every local and temporary of its function, whichever arm runs,
+// so `derivative` only dispatches, and each rule is its own small function: it recurses
+// into `derivative` directly (no closure: that was a second frame per level) and builds its
+// result in out-of-line helpers. (One `match` doing everything took ~9 KB per level, and
+// `hessdet` of the deepest sin(…) needed ~920 KB of the 1 MB stack; derivatives.md.)
+
 fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
-    // a derivative is defined at most where the function is: d/dx (f {g}) = f′ {g}, the
-    // conditions kept even when f doesn't depend on x (d/dx (1 {y ≠ 0}) is 0 {y ≠ 0})
-    if let Expr::Guarded(f, conditions) = expr {
-        return Ok(Expr::guarded(derivative(f, var)?, conditions.clone()));
+    match expr {
+        // a derivative is defined at most where the function is: d/dx (f {g}) = f′ {g}, the
+        // conditions kept even when f doesn't depend on x (d/dx (1 {y ≠ 0}) is 0 {y ≠ 0})
+        Expr::Guarded(f, conditions) => guarded_rule(f, conditions, var),
+        // anything that doesn't depend on var is a constant
+        _ if !depends_on(expr, var) => Ok(num(0)),
+        Expr::Num(_) | Expr::Const(_) => Ok(num(0)),
+        Expr::Var(_) => Ok(num(1)), // it must be var itself, or depends_on would have said no
+        Expr::Neg(f) => derivative(f, var).map(neg),
+        Expr::Bin(op @ (BinOp::Add | BinOp::Sub), f, g) => sum_rule(*op, f, g, var),
+        Expr::Bin(BinOp::Mul, f, g) => product_rule(f, g, var),
+        Expr::Bin(BinOp::Div, f, g) => quotient_rule(f, g, var),
+        Expr::Bin(BinOp::Pow, f, g) => power_rule(expr, f, g, var),
+        Expr::Call(func, u) => chain_rule(*func, u, var),
+        Expr::Call2(func, a, b) => two_argument_rule(expr, *func, a, b, var),
+        Expr::Diff(_, _) => diff_of_diff(expr, var),
+        Expr::Integrate { f, var: t, lo, hi } => diff_integral(f, t, lo, hi, var),
     }
-    // Anything that doesn't depend on var is a constant.
-    if !free_vars(expr).contains(var) {
+}
+
+/// Whether `expr` changes with `var`. Out of line: `free_vars` builds a set.
+#[inline(never)]
+fn depends_on(expr: &Expr, var: &str) -> bool {
+    free_vars(expr).contains(var)
+}
+
+#[inline(never)]
+fn guarded_rule(f: &Expr, conditions: &[Condition], var: &str) -> Result<Expr> {
+    let df = derivative(f, var)?;
+    Ok(Expr::guarded(df, conditions.to_vec()))
+}
+
+/// (f ± g)′ = f′ ± g′
+#[inline(never)]
+fn sum_rule(op: BinOp, f: &Expr, g: &Expr, var: &str) -> Result<Expr> {
+    let df = derivative(f, var)?;
+    let dg = derivative(g, var)?;
+    Ok(Expr::bin(op, df, dg))
+}
+
+/// (fg)′ = f′g + fg′
+#[inline(never)]
+fn product_rule(f: &Expr, g: &Expr, var: &str) -> Result<Expr> {
+    let df = derivative(f, var)?;
+    let dg = derivative(g, var)?;
+    Ok(product(f, g, df, dg))
+}
+
+#[inline(never)]
+fn product(f: &Expr, g: &Expr, df: Expr, dg: Expr) -> Expr {
+    add(mul(df, g.clone()), mul(f.clone(), dg))
+}
+
+/// (f/g)′ = (f′g − fg′)/g²
+#[inline(never)]
+fn quotient_rule(f: &Expr, g: &Expr, var: &str) -> Result<Expr> {
+    let df = derivative(f, var)?;
+    let dg = derivative(g, var)?;
+    Ok(quotient(f, g, df, dg))
+}
+
+#[inline(never)]
+fn quotient(f: &Expr, g: &Expr, df: Expr, dg: Expr) -> Expr {
+    div(sub(mul(df, g.clone()), mul(f.clone(), dg)), pow(g.clone(), num(2)))
+}
+
+/// Powers: f^0 is 1 everywhere, so its derivative is 0 everywhere (the power rule's
+/// 0·f^(−1)·f′ would be undefined where f = 0); n f^(n−1) f′ when the exponent doesn't
+/// depend on var; otherwise (f^g)′ = f^g (g′ ln f + g f′/f).
+#[inline(never)]
+fn power_rule(expr: &Expr, f: &Expr, g: &Expr, var: &str) -> Result<Expr> {
+    if matches!(g, Expr::Num(n) if n.is_int(0)) {
         return Ok(num(0));
     }
-    let d = |e: &Expr| derivative(e, var);
-    Ok(match expr {
-        Expr::Num(_) | Expr::Const(_) => num(0),
-        Expr::Var(_) => num(1), // it must be var itself, or free_vars would have caught it
-        Expr::Neg(f) => neg(d(f)?),
-        Expr::Bin(op @ (BinOp::Add | BinOp::Sub), f, g) => Expr::bin(*op, d(f)?, d(g)?),
-        // product rule
-        Expr::Bin(BinOp::Mul, f, g) => add(mul(d(f)?, Expr::clone(g)), mul(Expr::clone(f), d(g)?)),
-        // quotient rule
-        Expr::Bin(BinOp::Div, f, g) => {
-            div(sub(mul(d(f)?, Expr::clone(g)), mul(Expr::clone(f), d(g)?)), pow(Expr::clone(g), num(2)))
-        }
-        // f^0 is 1 everywhere, so its derivative is 0 everywhere: the power rule's
-        // 0·f^(−1)·f′ would be undefined where f = 0
-        Expr::Bin(BinOp::Pow, _, g) if matches!(&**g, Expr::Num(n) if n.is_int(0)) => num(0),
-        // power rule: n f^(n-1) f', with n − 1 worked out when n is a number (f^(1 − 1)
-        // differentiated again would be 0·f^(1 − 1 − 1)·f′: a hole where f = 0)
-        Expr::Bin(BinOp::Pow, f, g) if !free_vars(g).contains(var) => {
-            let lower = match &**g {
-                Expr::Num(n) => Number::fold(BinOp::Sub, *n, Number::int(1)).map(Expr::Num),
-                _ => None,
-            };
-            let lower = lower.unwrap_or_else(|| sub(Expr::clone(g), num(1)));
-            mul(mul(Expr::clone(g), pow(Expr::clone(f), lower)), d(f)?)
-        }
-        // general: (f^g)' = f^g (g' ln f + g f'/f)
-        Expr::Bin(BinOp::Pow, f, g) => mul(
-            expr.clone(),
-            add(mul(d(g)?, call(Func::Ln, Expr::clone(f))), mul(Expr::clone(g), div(d(f)?, Expr::clone(f)))),
-        ),
-        // chain rule
-        Expr::Call(func, u) => mul(derivative_of(*func, u), d(u)?),
+    if !depends_on(g, var) {
+        let df = derivative(f, var)?;
+        return Ok(power(f, g, df));
+    }
+    // g′ first, as the formula reads (and as errors were always found)
+    let dg = derivative(g, var)?;
+    let df = derivative(f, var)?;
+    Ok(general_power(expr, f, g, df, dg))
+}
+
+/// n f^(n−1) f′, with n − 1 worked out when n is a number (f^(1 − 1) differentiated again
+/// would be 0·f^(1 − 1 − 1)·f′: a hole where f = 0).
+#[inline(never)]
+fn power(f: &Expr, g: &Expr, df: Expr) -> Expr {
+    let lower = match g {
+        Expr::Num(n) => Number::fold(BinOp::Sub, *n, Number::int(1)).map(Expr::Num),
+        _ => None,
+    };
+    let lower = lower.unwrap_or_else(|| sub(g.clone(), num(1)));
+    mul(mul(g.clone(), pow(f.clone(), lower)), df)
+}
+
+#[inline(never)]
+fn general_power(expr: &Expr, f: &Expr, g: &Expr, df: Expr, dg: Expr) -> Expr {
+    mul(expr.clone(), add(mul(dg, call(Func::Ln, f.clone())), mul(g.clone(), div(df, f.clone()))))
+}
+
+/// f(u)′ = f′(u)·u′
+#[inline(never)]
+fn chain_rule(func: Func, u: &Expr, var: &str) -> Result<Expr> {
+    let du = derivative(u, var)?;
+    Ok(chained(func, u, du))
+}
+
+#[inline(never)]
+fn chained(func: Func, u: &Expr, du: Expr) -> Expr {
+    mul(derivative_of(func, u), du)
+}
+
+#[inline(never)]
+fn two_argument_rule(expr: &Expr, func: Func2, a: &Expr, b: &Expr, var: &str) -> Result<Expr> {
+    match func {
         // ψ⁽ⁿ⁾′ = ψ⁽ⁿ⁺¹⁾, chain rule on x; the order n must not depend on var
-        Expr::Call2(Func2::Polygamma, n, x) if !free_vars(n).contains(var) => {
-            let next = Expr::call2(Func2::Polygamma, add(Expr::clone(n), num(1)), Expr::clone(x));
-            mul(next, d(x)?)
+        Func2::Polygamma if !depends_on(a, var) => {
+            let dx = derivative(b, var)?;
+            Ok(mul(Expr::call2(Func2::Polygamma, add(a.clone(), num(1)), b.clone()), dx))
         }
-        // `return`, not `?`: in a debug build each `?` here adds a Result to every level of
-        // this recursion, and one more overflowed the 1 MB stack in tests/stress.rs
-        Expr::Call2(Func2::Beta, a, b) => return diff_beta(expr, a, b, var),
-        Expr::Call2(Func2::BesselJ, n, x) => return diff_bessel_j(n, x, var),
-        Expr::Call2(func @ (Func2::Min | Func2::Max | Func2::Polygamma), _, _) => {
-            return Err(cant_differentiate(*func, var));
-        }
-        Expr::Diff(_, _) => d(&expand_calculus(expr)?)?,
-        Expr::Integrate { f, var: t, lo, hi } => diff_integral(f, t, lo, hi, var)?,
-        Expr::Guarded(..) => unreachable!("handled above"),
-    })
+        Func2::Beta => diff_beta(expr, a, b, var),
+        Func2::BesselJ => diff_bessel_j(a, b, var),
+        Func2::Min | Func2::Max | Func2::Polygamma => Err(cant_differentiate(func, var)),
+    }
+}
+
+/// d/dvar of a `diff(…)` inside: worked out first, then differentiated.
+#[inline(never)]
+fn diff_of_diff(expr: &Expr, var: &str) -> Result<Expr> {
+    let inner = expand_calculus(expr)?;
+    derivative(&inner, var)
 }
 
 /// d/dvar B(a, b), where `beta` is the call itself: ∂B/∂a = B·(ψ(a) − ψ(a + b)), and the
@@ -253,38 +335,69 @@ fn diff_integral(f: &Expr, t: &str, a: &Expr, b: &Expr, var: &str) -> Result<Exp
 /// Replace every `diff(f, x)` in the tree with the actual derivative.
 ///
 /// `integrate(...)` is left in place: it's evaluated numerically when compiled.
+///
+/// Every level of the tree passes through here, so it only dispatches, as `derivative`
+/// does (its one `match` with a `?` in each arm was the deepest frame left once
+/// `derivative` was split up).
 pub fn expand_calculus(expr: &Expr) -> Result<Expr> {
-    Ok(match expr {
-        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => expr.clone(),
-        Expr::Neg(f) => neg(expand_calculus(f)?),
-        Expr::Bin(op, f, g) => Expr::bin(*op, expand_calculus(f)?, expand_calculus(g)?),
-        Expr::Call(func, f) => call(*func, expand_calculus(f)?),
-        Expr::Call2(func, f, g) => Expr::call2(*func, expand_calculus(f)?, expand_calculus(g)?),
-        Expr::Diff(f, Some(x)) => diff(f, x)?,
-        Expr::Diff(f, None) => {
-            let vars = free_vars(f);
-            match vars.first() {
-                Some(only) if vars.len() == 1 => diff(f, only)?,
-                _ => {
-                    let names = if vars.is_empty() {
-                        "none".to_string()
-                    } else {
-                        vars.into_iter().collect::<Vec<_>>().join(", ")
-                    };
-                    return Err(MathError::new(format!(
-                        "diff() needs a variable when the expression has variables {names}: write diff(f, x)"
-                    )));
-                }
-            }
+    match expr {
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => Ok(expr.clone()),
+        Expr::Neg(f) => expand_calculus(f).map(neg),
+        Expr::Bin(op, f, g) => expand_bin(*op, f, g),
+        Expr::Call(func, f) => expand_call(*func, f),
+        Expr::Call2(func, f, g) => expand_call2(*func, f, g),
+        Expr::Diff(f, Some(x)) => diff(f, x),
+        Expr::Diff(f, None) => diff_in_its_variable(f),
+        Expr::Integrate { f, var, lo, hi } => expand_integral(f, var, lo, hi),
+        Expr::Guarded(..) => each_child(expr, expand_calculus),
+    }
+}
+
+#[inline(never)]
+fn expand_bin(op: BinOp, f: &Expr, g: &Expr) -> Result<Expr> {
+    let f = expand_calculus(f)?;
+    let g = expand_calculus(g)?;
+    Ok(Expr::bin(op, f, g))
+}
+
+#[inline(never)]
+fn expand_call(func: Func, f: &Expr) -> Result<Expr> {
+    let f = expand_calculus(f)?;
+    Ok(call(func, f))
+}
+
+#[inline(never)]
+fn expand_call2(func: Func2, f: &Expr, g: &Expr) -> Result<Expr> {
+    let f = expand_calculus(f)?;
+    let g = expand_calculus(g)?;
+    Ok(Expr::call2(func, f, g))
+}
+
+#[inline(never)]
+fn expand_integral(f: &Expr, var: &str, lo: &Expr, hi: &Expr) -> Result<Expr> {
+    let f = expand_calculus(f)?;
+    let lo = expand_calculus(lo)?;
+    let hi = expand_calculus(hi)?;
+    Ok(Expr::Integrate { f: Box::new(f), var: var.to_string(), lo: Box::new(lo), hi: Box::new(hi) })
+}
+
+/// `diff(f)` with no variable written: f's one variable, or an error naming them.
+#[inline(never)]
+fn diff_in_its_variable(f: &Expr) -> Result<Expr> {
+    let vars = free_vars(f);
+    match vars.first() {
+        Some(only) if vars.len() == 1 => diff(f, only),
+        _ => {
+            let names = if vars.is_empty() {
+                "none".to_string()
+            } else {
+                vars.into_iter().collect::<Vec<_>>().join(", ")
+            };
+            Err(MathError::new(format!(
+                "diff() needs a variable when the expression has variables {names}: write diff(f, x)"
+            )))
         }
-        Expr::Integrate { f, var, lo, hi } => Expr::Integrate {
-            f: Box::new(expand_calculus(f)?),
-            var: var.clone(),
-            lo: Box::new(expand_calculus(lo)?),
-            hi: Box::new(expand_calculus(hi)?),
-        },
-        Expr::Guarded(..) => each_child(expr, expand_calculus)?,
-    })
+    }
 }
 
 /// The same node with `f` applied to each child (for a guarded node: its value and every

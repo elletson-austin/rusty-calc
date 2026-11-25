@@ -116,6 +116,22 @@ fn parsing_the_deepest_expressions_fits_half_the_stack() {
 }
 
 #[test]
+fn the_hessian_determinant_of_the_deepest_expressions_fits_half_the_stack() {
+    // the margin MAX_DEPTH promises for the tightest operation: three diffs deep. The
+    // deepest sin(…) took ~897 KB of 1 MB until `derivative` and `expand_calculus` kept
+    // their recursive frames small (derivatives.md), ~450 KB after.
+    for (name, make) in shapes() {
+        let n = (1..=4 * MAX_DEPTH).take_while(|n| parse(&make(*n).replace('x', "(x*y)")).is_ok()).last();
+        let text = make(n.expect("small ones parse")).replace('x', "(x*y)");
+        let finished = on_stack(1 << 19, 60, move || {
+            let _ = mathcore::parse_hessdet_with(&format!("z = {text}"), &mathcore::Definitions::default());
+            true
+        });
+        assert!(finished, "{name}");
+    }
+}
+
+#[test]
 fn the_deepest_accepted_expressions_work_everywhere() {
     for (name, make) in shapes() {
         let text = deepest_accepted(make);

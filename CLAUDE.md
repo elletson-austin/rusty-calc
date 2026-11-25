@@ -177,9 +177,12 @@ mathcore              Pure math, the heart of the program: where the  [done]
   `apply2` in `numeric/dual.rs` (its dual rule: `diff`'s partials, or written there if
   `diff` refuses it, like `min`) (measure it against `sin` in a debug
   build; give it its own cost if it's far slower, like `POLYGAMMA_COST`). Its derivative
-  goes in its own function, reached as `return diff_…(…)`, never with a `?`: in a debug
-  build every `?` in `derivative`'s match widens each level of the recursion, and one more
-  overflowed the 1 MB stack test (`diff_beta`, `diff_bessel_j`; special-functions.md, 6c).
+  goes in its own function, reached from `two_argument_rule` (`diff_beta`,
+  `diff_bessel_j`). `derivative` itself only dispatches: in a debug build a frame holds
+  every temporary of its function, and one `match` doing everything once took ~9 KB per
+  level, ~900 KB of the 1 MB stack for `hessdet` (derivatives.md, "derivative's stack").
+  Keep new work out of the recursive frames; `tests/stress.rs` holds `hessdet` and parsing
+  of the deepest expressions to half the stack.
   Add it to the function list in `HELP` (`document/src/commands.rs`).
 - Parity with the Python version: `tests/parity.rs` in document, mathcore and render. When
   behavior changes on purpose, add the case to the test's `KNOWN_DIFFERENCES` and explain it in

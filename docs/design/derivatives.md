@@ -133,3 +133,23 @@ J of a field ℝ² → ℝ² is ℝ² → ℝ^(2×2)). The operations it unifies
   (a planted product-rule bug fails it); the stress tests run `eval_jvp` on the deepest
   expressions on the 1 MB stack. Full tier 917 (904 + 13), 20k properties, screenshots
   (the gradient fields look as before).
+
+## derivative's stack (2026-11-25)
+
+The tightest operation was `hessdet` of the deepest `sin(…(x*y)…)`: ~897 KB of the 1 MB
+stack in a debug build (measured on real small stacks, one process per size). Probing the
+stack pointer in every function of `cas/`, `lang/` and `numeric/` (temporary code) found it:
+
+- **`derivative`**: one `match` with every rule and a `?` in each arm, plus the `d`
+  closure as a second frame per level: ~9 KB per level, ~920 KB deep. Now `derivative`
+  only dispatches, and each rule is its own function (`sum_rule`, `product_rule`,
+  `quotient_rule`, `power_rule`, `chain_rule`, `two_argument_rule`, `guarded_rule`) that
+  recurses into `derivative` directly and builds its result in an out-of-line helper:
+  ~192 KB deep. The rules are unchanged (all tests as before; when the exponent depends
+  on var, g′ is still found before f′, so errors come in the same order).
+- **`expand_calculus`** (working out each `diff(…)` before differentiating or compiling)
+  was the same shape and became the deepest (~495 KB with probes); split the same way.
+- Now the deepest is `Canon::walk` (~380 KB with probes in). `hessdet` of the deepest
+  `sin(…)` needs **~450 KB** (was ~897), and twice as fast in a debug build (7 s, was
+  14.5 s). A stress test, `the_hessian_determinant_of_the_deepest_expressions_fits_half_the_stack`,
+  runs it for every shape on 512 KB; the old code overflows it.

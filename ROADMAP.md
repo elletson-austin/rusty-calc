@@ -41,9 +41,9 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   tree; "O2a as built"), the CAS's floats made exact ("O2: the CAS's floats"), the
   parser's stack margin (~833 KB → ~320 KB; "O2: the reader's stack margin"): O2; O6,
   `mathcore`'s concerns in folders, one crate ("O6 as built"). All 2026-11-24.
-- Open: the tightest stack is now `hessdet` of the deepest `sin(…)`, ~897 KB of 1 MB, in
-  calculus.rs's `derivative`; the reader's rule (one recursive call per frame, the rest
-  out of line) would apply there.
+- Done 2026-11-25: `hessdet`'s stack margin: the deepest `sin(…)` took ~897 KB of the 1 MB
+  stack, now ~450 KB (`derivative` and `expand_calculus` keep their recursive frames
+  small; a stress test holds it to half; derivatives.md, "derivative's stack").
 - Touches: the docs, the Cargo workspace, tests.
 
 **C: The homemade CAS** (for fun; nothing waits on it) → `docs/design/cas/`

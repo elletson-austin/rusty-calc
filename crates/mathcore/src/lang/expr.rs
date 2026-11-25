@@ -543,9 +543,9 @@ fn integral_lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
 /// The deepest tree any operation builds: `x+x+…+x` with 100 terms is 100 levels deep. Every
 /// operation on a tree this deep fits in a 1 MB stack even in a debug build (tests/stress.rs
 /// checks); the app's main thread has 8 MB. Parsing the deepest of any shape takes about
-/// 320 KB in a debug build, and must fit 512 KB (O2, 2026-11-24; it was ~833 KB). The
-/// tightest is now `hessdet` of the deepest `sin(sin(…))`, about 900 KB, in `derivative`
-/// (calculus.rs), so a new frame on its path per level needs care.
+/// 320 KB in a debug build, and must fit 512 KB (O2, 2026-11-24; it was ~833 KB). So must
+/// `hessdet`, three derivatives deep: ~450 KB for the deepest `sin(sin(…))` (2026-11-25; it
+/// was ~900 KB, in `derivative`). A new frame on a recursive path per level needs care.
 pub const MAX_DEPTH: usize = 100;
 /// The most nodes a derivative may have: repeated `diff` of a product grows exponentially.
 pub const MAX_SIZE: usize = 20_000;
