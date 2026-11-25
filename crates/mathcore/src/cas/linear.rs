@@ -22,8 +22,8 @@
 //! `MAX_UNKNOWNS` unknowns, so each elimination takes at most that many cubed steps, and
 //! at most `modular::MAX_PRIMES` of them modulo primes.
 
+use crate::cas::modular::{self, Crt};
 use crate::exact::{Integer, Rational};
-use crate::modular::{self, Crt};
 
 /// The most unknowns a system may have.
 pub const MAX_UNKNOWNS: usize = 64;

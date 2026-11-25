@@ -12,13 +12,13 @@
 //! (`5 + 2*(x - 1) + 4*(y - 2)`) and costs three terms to evaluate. The point has to be
 //! numbers (or defined constants), so the result doesn't depend on where it's evaluated.
 
-use crate::calculus::diff;
-use crate::compile::compile;
+use crate::cas::calculus::diff;
 use crate::definitions::Definitions;
 use crate::equation::{Equation, parse_equation_with};
-use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Expr, format_number, free_vars};
-use crate::number::Number;
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{BinOp, Expr, format_number, free_vars};
+use crate::lang::number::Number;
+use crate::numeric::compile::compile;
 use crate::parametric::split_tuple;
 use crate::work_out::parse_with;
 

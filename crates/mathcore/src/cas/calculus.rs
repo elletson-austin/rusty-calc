@@ -2,12 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::error::{MathError, Result};
-use crate::expr::{
+use crate::cas::simplify::simplify_keeping_holes;
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{
     BinOp, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, children, depth, free_vars, size,
 };
-use crate::number::Number;
-use crate::simplify::simplify_keeping_holes;
+use crate::lang::number::Number;
 
 // ---- tiny constructors, to keep the derivative table readable ----------------
 

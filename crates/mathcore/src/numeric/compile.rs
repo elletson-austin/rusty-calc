@@ -13,11 +13,11 @@
 //! Evaluation is pure, and undefined points (log(-1), 1/0, ...) come out as NaN or ±∞
 //! instead of errors, like numpy did.
 
-use crate::calculus::expand_calculus;
-use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Condition, Expr, Func, Func2, Rel, free_vars};
-use crate::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
-use crate::special;
+use crate::cas::calculus::expand_calculus;
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, free_vars};
+use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
+use crate::numeric::special;
 
 /// The most node evaluations one point may take. Each nested `integrate()` multiplies its
 /// integrand's cost by 64, so 4 nested integrals of anything reach this; 3 are fine.

@@ -34,10 +34,10 @@ use std::cmp::Ordering;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::error::{MathError, Result};
 use crate::exact::{Integer, Rational};
-use crate::expr::{BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, Rel, children};
-use crate::number::Number;
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, Rel, children};
+use crate::lang::number::Number;
 
 /// An expression in canonical form: a number plus terms (product ↦ coefficient). An exact 0
 /// coefficient never appears (an approximate one can: only an exact 0 vanishes).
@@ -744,8 +744,8 @@ pub fn expand(expr: &Expr) -> Result<Expr> {
         || MathError::new(format!("expanding gives too many terms to write out (more than {MAX_DEPTH})"));
     let result = expanded.to_expr().ok_or_else(too_long)?;
     // what Canon cancelled stays a hole: expand(x^2/x) is x {x ≠ 0} (C2c′)
-    let result = crate::simplify::keeping_domain(expr, result);
-    if crate::expr::depth(&result) > MAX_DEPTH {
+    let result = crate::cas::simplify::keeping_domain(expr, result);
+    if crate::lang::expr::depth(&result) > MAX_DEPTH {
         return Err(too_long());
     }
     Ok(result)

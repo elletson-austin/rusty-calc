@@ -12,10 +12,10 @@
 
 use std::collections::BTreeSet;
 
-use crate::error::{MathError, Result};
-use crate::expr::{BinOp, MAX_DEPTH};
-use crate::syntax::{Syntax, SyntaxCondition};
-use crate::tokenizer::{Tok, Token, tokenize_with};
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{BinOp, MAX_DEPTH};
+use crate::lang::syntax::{Syntax, SyntaxCondition};
+use crate::lang::tokenizer::{Tok, Token, tokenize_with};
 
 pub(crate) const TOO_DEEP: &str = "Expression is nested too deeply";
 

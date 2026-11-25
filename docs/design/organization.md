@@ -1,6 +1,6 @@
 # Track O: organization and foundations
 
-Status: O1–O5 done; O6 (the crate structure) in discussion · Front: O · Touches: docs, Cargo workspace, tests
+Status: O1–O6 done · Front: O · Touches: docs, Cargo workspace, tests
 Dates: recorded 2026-11-24; O1, O5 and O2a built 2026-11-24
 
 Moved from ROADMAP.md word for word; "O1 as built" added after.
@@ -35,9 +35,11 @@ how the project is organized. Five items, in the user's order:
   solver C2e). **Decided 2026-11-24: `numbers.md`** (O4a–O4c to build).
 - [x] **O5: tiered tests.** Fast tier on every change (target under a minute); the 200k
   property runs and stress tests when a step finishes.
-- [ ] **O6: the crate structure** (added 2026-11-24, at the user's request, from O2b). Which
+- [x] **O6: the crate structure** (added 2026-11-24, at the user's request, from O2b). Which
   crates `mathcore` becomes, which way they depend, and what's in each: discussed first
-  ("O6 discussion" below), then built. O2's groundwork made it possible.
+  ("O6 discussion" below), then built. O2's groundwork made it possible. **Done
+  2026-11-24, not as crates:** the math stays in `mathcore`, its concerns in folders
+  ("O6, corrected" below).
 
 How the fronts run together: parallel in planning, serial in shared changes. Only one front
 at a time changes `Expr`, `Number` or the file format. Known collisions: `solve` (Track C's
@@ -243,7 +245,8 @@ syntax at the bottom; SymPy is one package of subpackages (`core`, `polys`, `sim
 `integrals`), boundaries by convention only; Lean 4 is one package, `Lean.Parser` /
 `Lean.Elab` / `Lean.Meta` as module trees.
 
-**The user's answers** (2026-11-24, in a menu):
+**The user's answers** (2026-11-24, in a menu; **superseded** by "O6, corrected" below: the
+menu asked only how to split `mathcore`, never whether):
 1. **`lang` ← `cas` ← `numeric`**, as the code runs today: numeric turns exact math into
    numbers and works out `diff(…)` first; `cas` can't see `numeric`, so "the CAS never
    evaluates numerically" is enforced. Rejected: `cas` and `numeric` as siblings, which
@@ -276,3 +279,41 @@ Still to settle when it's built (no decision needed unless the user wants one): 
 test file moves to the crate of what it tests; `properties.rs`, `parity.rs` and
 `stress.rs` stay in `mathcore`, since they run everything end to end; the determinism
 lints and `slow-tests` feature apply to every new crate.
+
+**O6, corrected** (2026-11-24). The five crates were built in the working tree and then
+set aside (in a git stash, not committed): the user stopped it. In their words, "the
+parser and all symbolic work goes inside of the mathcore. it is where the math happens"
+and "the mathcore is the heart of the program, it is where the math the user needs to be
+done gets done. the CAS and numeric work are just pieces to do that." The split had come
+from O2's wording (written in the planning discussion), carried forward as if decided;
+the menu above offered only ways to split, with no "keep it in mathcore". What the user
+wants: the math stays in `mathcore`, one crate, with its concerns separated inside it
+("keep them in math core but just separate the concerns"), grouped by how tangled they
+are with each other.
+
+**O6 as built** (2026-11-24). `mathcore/src` in folders, one crate:
+
+```text
+(top)     work_out, definitions, equation, parametric, restrict, tangent, hessdet,
+          meaning, sampling: what the user asks for, using the pieces below
+numeric/  compile, quadrature, special, grid, ticks, contours (the levels)
+cas/      canon, simplify, factor, poly, apart, linear, modular, calculus
+lang/     error, number, expr, tokenizer, syntax, parser
+exact/    Integer, Rational
+```
+
+- Each folder uses only itself and the ones below it: `lang` uses `exact`; `cas` uses
+  `exact` and `lang` (never `numeric`: O2); `numeric` uses `lang` and `cas`; nothing below
+  the top uses the top. Inside one crate the compiler can't hold that, so
+  `tests/layers.rs` does, by reading each folder's `crate::…` paths (a planted
+  `crate::numeric` in a CAS file fails it).
+- Each folder's `mod.rs` says what the concern is; its modules are `pub(crate)`, so
+  every `pub(crate)` item still reaches wherever it did, and nothing became `pub`. Paths
+  read `crate::cas::canon::Canon`. `lib.rs` re-exports the same names as before, so
+  `document`, `render`, the app and every test are unchanged.
+- From answer 4, kept: `sample_contours` (with `ContourLevel` and `Segment3`) moved to
+  `sampling.rs`, since it takes an `Equation`; `numeric/contours.rs` keeps the pure
+  levels and marching squares, so `numeric/` doesn't reach up.
+- Tests: the full tier passes 904, the 902 of before plus the two in `layers.rs` (a
+  baseline counted in a git worktree had looked like 852: there one app test that saves
+  files fails and cargo stopped early; `--no-fail-fast` gave 901 + 1).

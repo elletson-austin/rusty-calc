@@ -6,8 +6,8 @@
 //! operations like `expand(…)`, giving an `Expr`. So an `Expr` never holds an operation
 //! that hasn't been worked out, and reading needs nothing but the names to tokenize by.
 
-use crate::expr::{BinOp, Constant, Rel};
-use crate::number::Number;
+use crate::lang::expr::{BinOp, Constant, Rel};
+use crate::lang::number::Number;
 
 /// An expression as written. `pos` is where the name starts in the text, for errors.
 #[derive(Debug, Clone, PartialEq)]

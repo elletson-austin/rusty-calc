@@ -9,11 +9,11 @@
 
 use std::fmt;
 
-use crate::calculus::diff;
-use crate::compile::{Compiled, compile};
+use crate::cas::calculus::diff;
 use crate::definitions::Definitions;
-use crate::error::{MathError, Result};
-use crate::expr::{Expr, free_vars};
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{Expr, free_vars};
+use crate::numeric::compile::{Compiled, compile};
 use crate::work_out::parse_with;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

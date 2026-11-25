@@ -27,12 +27,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::canon::{Canon, TermView};
-use crate::error::{MathError, Result};
+use crate::cas::canon::{Canon, TermView};
+use crate::cas::poly::Poly;
 use crate::exact::{Integer, Rational};
-use crate::expr::{BinOp, Expr, MAX_DEPTH, depth};
-use crate::number::Number;
-use crate::poly::Poly;
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{BinOp, Expr, MAX_DEPTH, depth};
+use crate::lang::number::Number;
 
 /// `expr` factored over the rationals (see the module's notes). A `MathError` when a
 /// coefficient is approximate (factoring needs exact numbers) or the result is too big to
@@ -44,7 +44,7 @@ pub fn factor(expr: &Expr) -> Result<Expr> {
         || MathError::new(format!("factoring gives too much to write out (deeper than {MAX_DEPTH})"));
     let result = factored(&canon)?.to_expr().ok_or_else(too_long)?;
     // what Canon cancelled stays a hole: factor(x^3/x - x) is x*(x - 1) {x ≠ 0} (C2c′)
-    let result = crate::simplify::keeping_domain(expr, result);
+    let result = crate::cas::simplify::keeping_domain(expr, result);
     if depth(&result) > MAX_DEPTH {
         return Err(too_long());
     }

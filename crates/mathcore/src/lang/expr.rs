@@ -18,7 +18,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt;
 
-use crate::number::Number;
+use crate::lang::number::Number;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {

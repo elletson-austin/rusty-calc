@@ -21,14 +21,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::calculus::substitute_all;
-use crate::compile::compile;
+use crate::cas::calculus::substitute_all;
+use crate::cas::simplify::simplify;
 use crate::equation::Axis;
-use crate::error::{MathError, Result};
-use crate::expr::{Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
-use crate::number::Number;
-use crate::simplify::simplify;
-use crate::tokenizer::{Tok, function_names, tokenize_with};
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
+use crate::lang::number::Number;
+use crate::lang::tokenizer::{Tok, function_names, tokenize_with};
+use crate::numeric::compile::compile;
 use crate::work_out::parse_in;
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
@@ -486,7 +486,9 @@ fn occurrences(expr: &Expr, name: &str) -> usize {
         Expr::Integrate { f, lo, hi, .. } => {
             occurrences(f, name) + occurrences(lo, name) + occurrences(hi, name)
         }
-        Expr::Guarded(..) => crate::expr::children(expr).into_iter().map(|e| occurrences(e, name)).sum(),
+        Expr::Guarded(..) => {
+            crate::lang::expr::children(expr).into_iter().map(|e| occurrences(e, name)).sum()
+        }
     }
 }
 

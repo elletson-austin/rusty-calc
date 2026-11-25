@@ -13,13 +13,13 @@
 
 use std::collections::BTreeSet;
 
-use crate::compile::compile;
 use crate::definitions::Definitions;
-use crate::error::{MathError, Result};
-use crate::expr::{BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, lift_guards, size};
-use crate::number::Number;
-use crate::parser::{TOO_DEEP, read};
-use crate::syntax::{Syntax, SyntaxCondition};
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, lift_guards, size};
+use crate::lang::number::Number;
+use crate::lang::parser::{TOO_DEEP, read};
+use crate::lang::syntax::{Syntax, SyntaxCondition};
+use crate::numeric::compile::compile;
 use crate::tangent::tangent_call;
 
 /// Parses `text` with only the built-in names.
@@ -180,7 +180,8 @@ fn approximate(expr: &Expr) -> Expr {
             return Expr::Integrate { f: approx(f), var: var.clone(), lo: approx(lo), hi: approx(hi) };
         }
         Expr::Guarded(..) => {
-            return expr.with_children(crate::expr::children(expr).into_iter().map(approximate).collect());
+            return expr
+                .with_children(crate::lang::expr::children(expr).into_iter().map(approximate).collect());
         }
     };
     let all_numbers = match &node {
@@ -214,7 +215,7 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
     if name == "expand" {
         // worked out now, like approx(): what follows sees only the expanded form
         return match <[Expr; 1]>::try_from(args) {
-            Ok([e]) => crate::canon::expand(&e).map_err(|e| MathError::at(e.message, pos)),
+            Ok([e]) => crate::cas::canon::expand(&e).map_err(|e| MathError::at(e.message, pos)),
             Err(args) => Err(wrong_count(args.len())),
         };
     }
@@ -223,9 +224,9 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         // worked out now, like factor(); the variable as diff takes it
         let usage = MathError::at("apart() is written apart(f) or apart(f, x)", pos);
         let result = match <[Expr; 1]>::try_from(args) {
-            Ok([f]) => crate::apart::apart(&f, None),
+            Ok([f]) => crate::cas::apart::apart(&f, None),
             Err(args) => match <[Expr; 2]>::try_from(args) {
-                Ok([f, Expr::Var(var)]) => crate::apart::apart(&f, Some(&var)),
+                Ok([f, Expr::Var(var)]) => crate::cas::apart::apart(&f, Some(&var)),
                 _ => return Err(usage),
             },
         };
@@ -235,7 +236,7 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
     if name == "factor" {
         // worked out now, like expand()
         return match <[Expr; 1]>::try_from(args) {
-            Ok([e]) => crate::factor::factor(&e).map_err(|e| MathError::at(e.message, pos)),
+            Ok([e]) => crate::cas::factor::factor(&e).map_err(|e| MathError::at(e.message, pos)),
             Err(args) => Err(wrong_count(args.len())),
         };
     }
@@ -259,7 +260,7 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         // written out now, like tangent(): the variables are always written in the call
         return match <[Expr; 3]>::try_from(args) {
             Ok([f, Expr::Var(a), Expr::Var(b)]) => {
-                crate::calculus::hessian_det(&f, &a, &b).map_err(|e| MathError::at(e.message, pos))
+                crate::cas::calculus::hessian_det(&f, &a, &b).map_err(|e| MathError::at(e.message, pos))
             }
             _ => {
                 Err(MathError::at("hessdet() is written hessdet(f, x, y): f_xx·f_yy − f_xy² in x and y", pos))

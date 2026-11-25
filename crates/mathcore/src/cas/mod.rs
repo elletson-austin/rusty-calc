@@ -1,0 +1,17 @@
+//! The homemade CAS (Track C, docs/design/cas/): canonical forms (`Canon`), `simplify` with
+//! the guards of what cancelled, polynomials (`Poly`), `factor`, partial fractions
+//! (`apart`), exact linear systems (`linear`, with `modular`), and derivatives
+//! (`calculus`).
+//!
+//! One of mathcore's concerns (docs/design/organization.md, O6): exact work, using only
+//! `exact` and `lang`. It never evaluates numerically (nothing from `numeric`; O2), though
+//! it carries the approximate numbers the user wrote (`Number::Approx`).
+
+pub(crate) mod apart;
+pub(crate) mod calculus;
+pub(crate) mod canon;
+pub(crate) mod factor;
+pub(crate) mod linear;
+pub(crate) mod modular;
+pub(crate) mod poly;
+pub(crate) mod simplify;

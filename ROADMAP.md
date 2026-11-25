@@ -7,9 +7,11 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-24)
 
-**Next: O6, the crate structure** (a new step, from O2b): which crates `mathcore`
-becomes, discussed first (organization.md, "O6 discussion"). O2 is done: its groundwork
-made the split possible. Done 2026-11-24: the parser's stack margin (the deepest
+**Next: the user's pick of front.** Track O is done. Done 2026-11-24: O6, `mathcore`'s
+concerns in folders (`exact/`, `lang/`, `cas/`, `numeric/`, the top), one crate: the math
+stays in `mathcore`, the heart of the program, and `tests/layers.rs` keeps each folder
+using only the ones below it (organization.md, "O6, corrected" and "O6 as built"); the
+parser's stack margin (the deepest
 parse took ~833 KB of the 1 MB stack, now ~320 KB, and a stress test holds it to half;
 "O2: the reader's stack margin, as built"); the CAS's floats made exact (guards with no variables decided
 exactly or kept, which fixed `sin(pi)/sin(pi)` simplifying to `1`; `meaning`'s range ends
@@ -34,9 +36,8 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   (one `Integer` type; `numbers.md`), O5 (tiered tests: stress tests behind the
   `slow-tests` feature), O2a (parsing split into reading and working out, a `Syntax`
   tree; "O2a as built"), the CAS's floats made exact ("O2: the CAS's floats"), the
-  parser's stack margin (~833 KB → ~320 KB; "O2: the reader's stack margin"): O2, the
-  groundwork for splitting `mathcore`. All 2026-11-24.
-- Next: O6, the crate structure (in discussion; "O6 discussion").
+  parser's stack margin (~833 KB → ~320 KB; "O2: the reader's stack margin"): O2; O6,
+  `mathcore`'s concerns in folders, one crate ("O6 as built"). All 2026-11-24.
 - Open: the tightest stack is now `hessdet` of the deepest `sin(…)`, ~897 KB of 1 MB, in
   calculus.rs's `derivative`; the reader's rule (one recursive call per frame, the rest
   out of line) would apply there.

@@ -23,14 +23,14 @@
 
 use std::collections::BTreeSet;
 
-use crate::canon::Canon;
-use crate::error::{MathError, Result};
+use crate::cas::canon::Canon;
+use crate::cas::factor::over_one_denominator;
+use crate::cas::linear::solve_linear;
+use crate::cas::poly::Poly;
 use crate::exact::Rational;
-use crate::expr::{Expr, MAX_DEPTH, depth, free_vars};
-use crate::factor::over_one_denominator;
-use crate::linear::solve_linear;
-use crate::number::Number;
-use crate::poly::Poly;
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{Expr, MAX_DEPTH, depth, free_vars};
+use crate::lang::number::Number;
 
 /// The highest degree of a denominator `apart` splits.
 pub const MAX_APART_DEGREE: usize = 30;
@@ -58,7 +58,7 @@ pub fn apart(expr: &Expr, var: Option<&str>) -> Result<Expr> {
     let too_big = || MathError::new("apart: the numbers got too big");
     let too_long = || MathError::new(format!("apart gives too much to write out (deeper than {MAX_DEPTH})"));
     let result = Canon::sum(&parts).ok_or_else(too_big)?.to_expr().ok_or_else(too_long)?;
-    let result = crate::simplify::keeping_domain(expr, result);
+    let result = crate::cas::simplify::keeping_domain(expr, result);
     if depth(&result) > MAX_DEPTH {
         return Err(too_long());
     }

@@ -18,9 +18,9 @@
 //! degree, the gcd at most `modular::MAX_PRIMES` primes, and Yun's algorithm at most one
 //! gcd per degree.
 
-use crate::canon::Canon;
+use crate::cas::canon::Canon;
+use crate::cas::modular::{self, Crt};
 use crate::exact::Rational;
-use crate::modular::{self, Crt};
 
 /// A polynomial with exact coefficients, lowest power first.
 #[derive(Debug, Clone, PartialEq, Eq)]

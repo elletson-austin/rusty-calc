@@ -1,0 +1,12 @@
+//! The language: numbers (`Number`, exact or approximate), expression trees (`Expr`), errors,
+//! tokens, and reading text into what was written (`Syntax`, by `parser`). What a `Syntax`
+//! means (names looked up, operations worked out) is decided by `work_out`, at the top.
+//!
+//! One of mathcore's concerns (docs/design/organization.md, O6): it uses only `exact`.
+
+pub(crate) mod error;
+pub(crate) mod expr;
+pub(crate) mod number;
+pub(crate) mod parser;
+pub(crate) mod syntax;
+pub(crate) mod tokenizer;

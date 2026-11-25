@@ -9,11 +9,11 @@
 //! The parameter is always `t`, which can't be defined, so no definition can shadow it.
 //! The bounds are expressions with no variables (`2*pi`, or a defined constant).
 
-use crate::compile::{Compiled, compile};
 use crate::definitions::Definitions;
 use crate::equation::Axis;
-use crate::error::{MathError, Result};
-use crate::expr::{Expr, free_vars};
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{Expr, free_vars};
+use crate::numeric::compile::{Compiled, compile};
 use crate::sampling::Point;
 use crate::work_out::parse_with;
 
@@ -62,7 +62,9 @@ impl Parametric {
     /// two-component curve) or works out to the number 0. Such a curve lies flat in the
     /// plane of the other two axes.
     pub fn is_flat_along(&self, axis: Axis) -> bool {
-        self.components.get(axis.index()).is_none_or(|c| crate::simplify::simplify(c).expr == Expr::int(0))
+        self.components
+            .get(axis.index())
+            .is_none_or(|c| crate::cas::simplify::simplify(c).expr == Expr::int(0))
     }
 }
 

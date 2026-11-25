@@ -11,7 +11,7 @@ use std::cmp::Ordering;
 use std::fmt;
 
 use crate::exact::{Integer, Rational};
-use crate::expr::{BinOp, format_number};
+use crate::lang::expr::{BinOp, format_number};
 
 /// Equality and order are total, so canonical forms can use numbers in map keys: exact
 /// numbers by value, then approximate ones by value (0 and -0 are equal). An exact 1/10 and

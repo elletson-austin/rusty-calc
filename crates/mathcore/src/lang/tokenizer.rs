@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use crate::error::{MathError, Result};
-use crate::expr::{Constant, Func, Func2, Rel};
-use crate::number::Number;
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{Constant, Func, Func2, Rel};
+use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
 /// worked out while parsing.

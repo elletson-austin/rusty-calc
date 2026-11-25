@@ -2,18 +2,14 @@
 //!
 //! - `marching_squares`: grid of values → line segments where the grid crosses one level
 //! - `contour_levels`: values + interval → the levels c = k·interval inside their range
-//! - `sample_contours`: Equation → 3D line segments for each level (the output axis = c)
+//!
+//! `sample_contours` (sampling.rs, at the top) uses both for an equation.
 
-use crate::equation::Equation;
-use crate::error::{MathError, Result};
-use crate::grid::{Grid, linspace};
-use crate::sampling::Point;
-use crate::ticks::nice_spacing;
+use crate::numeric::grid::Grid;
+use crate::numeric::ticks::nice_spacing;
 
 /// A line segment in the (u, v) plane: two endpoints.
 pub type Segment2 = [[f64; 2]; 2];
-/// A line segment in 3D: two (x, y, z) endpoints.
-pub type Segment3 = [Point; 2];
 
 // Each grid cell has corners a (u0,v0), b (u1,v0), c (u1,v1), d (u0,v1) and edges
 //   0: a–b (bottom)   1: b–c (right)   2: d–c (top)   3: a–d (left)
@@ -150,49 +146,4 @@ fn round_to_12_decimals(x: f64) -> f64 {
 /// beyond any integer type (1e-6 over 0..1e300 needs about 1e304).
 pub fn effective_multiplier(lo: f64, hi: f64, interval: f64, max_levels: usize) -> f64 {
     ((hi - lo) / interval / max_levels as f64).ceil().max(1.0)
-}
-
-/// The level curves at one level.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ContourLevel {
-    pub level: f64,
-    pub segments: Vec<Segment3>,
-}
-
-/// Level curves of a 2-input equation, as 3D segments with the output axis set to the level.
-///
-/// One entry per multiple of `interval` within the values seen in this range, and within
-/// `within` (see `contour_levels_within`; `ANY_VALUE` for no limit). `range1` is for
-/// `eq.inputs[0]`, `range2` for `eq.inputs[1]`.
-pub fn sample_contours(
-    eq: &Equation,
-    range1: (f64, f64),
-    range2: (f64, f64),
-    interval: Option<f64>,
-    within: (f64, f64),
-    n: usize,
-) -> Result<Vec<ContourLevel>> {
-    let [a, b] = eq.inputs[..] else {
-        return Err(MathError::new(format!("'{}' needs 2 inputs to have level curves", eq.text)));
-    };
-    let (u, v) = (linspace(range1.0, range1.1, n), linspace(range2.0, range2.1, n));
-    let values = Grid::from_fn(n, n, |row, col| eq.eval(&[u[col], v[row]]));
-
-    let lift = |[p, q]: [f64; 2], level: f64| {
-        let mut point = [0.0; 3];
-        point[a.index()] = p;
-        point[b.index()] = q;
-        point[eq.output.index()] = level;
-        point
-    };
-    Ok(contour_levels_within(values.values(), within, interval, MAX_LEVELS)
-        .into_iter()
-        .map(|level| ContourLevel {
-            level,
-            segments: marching_squares(&values, &u, &v, level)
-                .into_iter()
-                .map(|[p, q]| [lift(p, level), lift(q, level)])
-                .collect(),
-        })
-        .collect())
 }

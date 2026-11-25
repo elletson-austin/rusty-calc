@@ -21,10 +21,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::canon::{Canon, Piece, add_implied};
-use crate::expr::{BinOp, Condition, Expr, Func, Rel, free_vars, size};
-use crate::number::Number;
-use crate::poly::Poly;
+use crate::cas::canon::{Canon, Piece, add_implied};
+use crate::cas::poly::Poly;
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, free_vars, size};
+use crate::lang::number::Number;
 
 /// An expression simplified, and what it must still satisfy to mean the same as before.
 #[derive(Debug, Clone, PartialEq)]
@@ -69,7 +69,7 @@ enum Form {
 /// every hole; `expr` as it is if that would be too deep.
 pub(crate) fn simplify_keeping_holes(expr: Expr) -> Expr {
     let simplified = simplify(&expr).to_expr();
-    if crate::expr::depth(&simplified) > crate::expr::MAX_DEPTH { expr } else { simplified }
+    if crate::lang::expr::depth(&simplified) > crate::lang::expr::MAX_DEPTH { expr } else { simplified }
 }
 
 fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
@@ -231,7 +231,7 @@ fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2]) -> BTreeSet
     let mut all = BTreeSet::new();
     for piece in pieces {
         match piece {
-            Piece::NonZero(c) => match crate::factor::factors_of(c) {
+            Piece::NonZero(c) => match crate::cas::factor::factors_of(c) {
                 Some(factors) => all.extend(factors.into_iter().map(Piece::NonZero)),
                 None => {
                     all.insert(Piece::NonZero(expanded(c)));

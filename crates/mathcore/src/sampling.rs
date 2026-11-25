@@ -1,11 +1,12 @@
-//! Equation → points in 3D space. Pure: same arguments, same points.
+//! Equation → points in 3D space, and its level curves. Pure: same arguments, same points.
 //!
 //! Points that are undefined (sqrt(-1), 1/0) come back as NaN, so callers can
 //! decide how to break the curve or surface there.
 
 use crate::equation::{Axis, Equation};
-use crate::error::{MathError, Result};
-use crate::grid::{Grid, linspace};
+use crate::lang::error::{MathError, Result};
+use crate::numeric::contours::{MAX_LEVELS, contour_levels_within, marching_squares};
+use crate::numeric::grid::{Grid, linspace};
 use crate::parametric::Parametric;
 
 /// A point as (x, y, z).
@@ -69,4 +70,52 @@ fn place(coords: &[(Axis, f64)]) -> Point {
         point[axis.index()] = *value;
     }
     point
+}
+
+/// A line segment in 3D: two (x, y, z) endpoints.
+pub type Segment3 = [Point; 2];
+
+/// The level curves at one level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContourLevel {
+    pub level: f64,
+    pub segments: Vec<Segment3>,
+}
+
+/// Level curves of a 2-input equation, as 3D segments with the output axis set to the level.
+///
+/// One entry per multiple of `interval` within the values seen in this range, and within
+/// `within` (see `contour_levels_within`; `ANY_VALUE` for no limit). `range1` is for
+/// `eq.inputs[0]`, `range2` for `eq.inputs[1]`.
+pub fn sample_contours(
+    eq: &Equation,
+    range1: (f64, f64),
+    range2: (f64, f64),
+    interval: Option<f64>,
+    within: (f64, f64),
+    n: usize,
+) -> Result<Vec<ContourLevel>> {
+    let [a, b] = eq.inputs[..] else {
+        return Err(MathError::new(format!("'{}' needs 2 inputs to have level curves", eq.text)));
+    };
+    let (u, v) = (linspace(range1.0, range1.1, n), linspace(range2.0, range2.1, n));
+    let values = Grid::from_fn(n, n, |row, col| eq.eval(&[u[col], v[row]]));
+
+    let lift = |[p, q]: [f64; 2], level: f64| {
+        let mut point = [0.0; 3];
+        point[a.index()] = p;
+        point[b.index()] = q;
+        point[eq.output.index()] = level;
+        point
+    };
+    Ok(contour_levels_within(values.values(), within, interval, MAX_LEVELS)
+        .into_iter()
+        .map(|level| ContourLevel {
+            level,
+            segments: marching_squares(&values, &u, &v, level)
+                .into_iter()
+                .map(|[p, q]| [lift(p, level), lift(q, level)])
+                .collect(),
+        })
+        .collect())
 }

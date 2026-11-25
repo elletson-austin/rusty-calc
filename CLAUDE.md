@@ -59,7 +59,14 @@ document              Document (one immutable value: the editor's       [done]
                       commands (text → Command → action, and back),
                       Session (undo, gestures, log),
                       script (Document ↔ .calc text; pure).
-mathcore              Pure math: parse in two passes (parser.rs reads [done]
+mathcore              Pure math, the heart of the program: where the  [done]
+                      math the user needs gets done. One crate, its
+                      concerns in folders (organization.md, O6), each
+                      using only those below it (tests/layers.rs):
+                      the top (work_out, definitions, equation,
+                      parametric, restrict, tangent, hessdet, meaning,
+                      sampling) ← numeric/ ← cas/ ← lang/ ← exact/.
+                      Parse in two passes (lang/parser.rs reads
                       text into Syntax, what was written;
                       work_out.rs gives it its meaning, an Expr:
                       definitions inlined, expand/factor/apart/
@@ -125,6 +132,11 @@ mathcore              Pure math: parse in two passes (parser.rs reads [done]
   copying it. Integer arithmetic lives in `Integer`, fraction arithmetic in `Rational`
   (both in `mathcore/src/exact/`; `docs/design/numbers.md`: four copies of gcd had grown,
   one per CAS step). Outside `exact/`, no code does arithmetic on i128 parts.
+- **The math stays in mathcore; its concerns stay separate.** The parser and all symbolic
+  work belong in `mathcore`, not in crates of their own (the user's call, O6). Inside it,
+  a module goes in the folder of its concern, and a folder uses only itself and those
+  below it: `exact/` ← `lang/` ← `cas/` ← `numeric/` ← the top. The CAS never uses
+  `numeric/`. `tests/layers.rs` checks this.
 - **Keep it easy to picture.** Plain owned data and `Clone`. No `Rc`/`RefCell`, no lifetimes
   on public structs, no trait objects or generics unless a second real use exists. If a
   design needs them, stop and ask.
@@ -154,13 +166,13 @@ mathcore              Pure math: parse in two passes (parser.rs reads [done]
   the model: an operation in mathcore, written out while parsing as a function
   (`hessdet(f, x, y)`), plus a plot kind holding its own data, like a tangent.
 
-- New one-argument math function: a `Func` variant in `expr.rs`, plus its entry in
+- New one-argument math function: a `Func` variant in `lang/expr.rs`, plus its entry in
   `Func::ALL` and `name()`. The compiler then points at the two other places to update:
-  `derivative_of` in `calculus.rs` and `apply` in `compile.rs`. Add a finite-difference
+  `derivative_of` in `cas/calculus.rs` and `apply` in `numeric/compile.rs`. Add a finite-difference
   case to `derivatives_match_finite_differences`.
 - New two-argument math function: a `Func2` variant (in `Func2::ALL` and `name()`); the
-  compiler points at `derivative`, `canon.rs` (an atom unless it's defined everywhere),
-  and the evaluator and `node_cost` in `compile.rs` (measure it against `sin` in a debug
+  compiler points at `derivative`, `cas/canon.rs` (an atom unless it's defined everywhere),
+  and the evaluator and `node_cost` in `numeric/compile.rs` (measure it against `sin` in a debug
   build; give it its own cost if it's far slower, like `POLYGAMMA_COST`). Its derivative
   goes in its own function, reached as `return diff_…(…)`, never with a `?`: in a debug
   build every `?` in `derivative`'s match widens each level of the recursion, and one more
