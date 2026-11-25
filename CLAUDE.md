@@ -15,11 +15,14 @@ a new file in `docs/design/` with the same header as the others, plus a line in 
 
 ## Commands
 
-- Run all tests: `cargo test`
-- Lint (must be clean): `cargo clippy --all-targets -- -D warnings`
+- Fast test tier, on every change (~15 s warm): `cargo test`. It skips the stress tests.
+- Full test tier, when a step finishes (~2 min): `cargo test --workspace --all-features`
+  (adds every `tests/stress.rs`; debug on purpose, since the 1 MB stack limit is about
+  debug builds), then `PROPTEST_CASES=20000 cargo test --release --test properties`.
+- Lint (must be clean): `cargo clippy --all-targets --all-features -- -D warnings`
+  (`--all-features` so the stress files are linted too)
 - Format: `cargo fmt`
 - One test file: `cargo test -p mathcore --test calculus`
-- Stress the property tests: `PROPTEST_CASES=20000 cargo test --release --test properties`
 - Run the app: `cargo run -p rusty-calc`
 - GPU screenshot tests (render, check pixels at 1× and 1.5×, save PNGs to
   `crates/app/tests/output/`): `cargo test -p rusty-calc --test screens -- --ignored`
@@ -29,7 +32,9 @@ a new file in `docs/design/` with the same header as the others, plus a line in 
   layout bug once passed every test).
 
 "Done" means all three are clean: `cargo fmt`, clippy with `-D warnings`, `cargo test`, plus
-the screenshot tests when the change touches drawing or the UI.
+the screenshot tests when the change touches drawing or the UI. When a step finishes, the
+full test tier too. A new stress test goes in its crate's `tests/stress.rs`, which only the
+full tier runs (organization.md, "O5 as built").
 
 ## Architecture (crates; dependencies only point down)
 
@@ -100,7 +105,8 @@ mathcore              Pure math: parse, definitions (inlined while      [done]
 - **Everything that recurses or loops over user input is bounded.** Trees are at most
   `MAX_DEPTH` deep (every operation must fit a 1 MB stack, even in a debug build), loops over
   values have a fixed maximum count, and expensive work has a cost limit. Hostile inputs go in
-  `tests/stress.rs` (mathcore, render, app), which run on a 1 MB stack with a timeout.
+  `tests/stress.rs` (mathcore, document, render; full tier only), which run on a 1 MB
+  stack with a timeout.
 - **Bad user input is a `MathError`, never a panic.** Panics (`expect`, `assert!`,
   `unreachable!`) are only for bugs in our own code, with a message saying which invariant broke.
 - **Make bad states unrepresentable.** Prefer an enum variant over a string or a runtime

@@ -7,7 +7,9 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-24)
 
-**Next: Track O, O5** (tiered tests; discuss first). Done 2026-11-24: O1, this docs
+**Next: the user's pick of front** (Track O has only the postponed O2 left). Done
+2026-11-24: O5, tiered tests (`cargo test` is now the fast tier; the full tier is in
+CLAUDE.md, "Commands"; organization.md, "O5 as built"); O1, this docs
 structure; O3, what a value is (`docs/design/values.md`: a design only, built with Steps 5,
 8, 9 and R3, which should be designed in its terms); O4's decisions (`numbers.md`: better
 algorithms first, bigints low priority) and O4a (one `Integer` type in
@@ -24,7 +26,8 @@ Each front: what's done, what's next, the crates it touches, and where its detai
 
 **O: Organization and foundations** → `docs/design/organization.md`
 - Done: O1 (docs as a map), O3 (what a value is, `values.md`), O4's decisions and O4a
-  (one `Integer` type; `numbers.md`), all 2026-11-24. Next: O5 tiered tests.
+  (one `Integer` type; `numbers.md`), O5 (tiered tests: stress tests behind the
+  `slow-tests` feature), all 2026-11-24.
   Postponed: O2 split mathcore (needs the parser split into reading and working out
   first; it also takes the parser's stack margin).
 - Touches: the docs, the Cargo workspace, tests.
@@ -86,7 +89,7 @@ Parallel in planning, serial in shared changes: **only one front at a time chang
 
 How sessions have gone: the user is asked about design choices that change what they'll
 see (a short question with a recommended option), then the work is test-first, verified
-(fmt, clippy, all tests, GPU screenshots when drawing changes, and looking at the images),
+(fmt, clippy, the fast test tier and the full one when a step finishes, GPU screenshots when drawing changes, and looking at the images),
 and recorded in its design file before it's committed. Commits only when asked, on `main`
 (E1–E3 were on an `Editor` branch, merged into `main` on 2026-11-22).
 

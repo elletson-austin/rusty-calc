@@ -12,3 +12,12 @@ proptest = "1"
 
 [lints]
 workspace = true
+
+# The full test tier (O5, docs/design/organization.md): `cargo test` skips the stress tests;
+# `cargo test --workspace --all-features` runs them.
+[features]
+slow-tests = []
+
+[[test]]
+name = "stress"
+required-features = ["slow-tests"]

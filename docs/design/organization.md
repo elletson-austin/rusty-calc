@@ -1,7 +1,7 @@
 # Track O: organization and foundations
 
-Status: O1 built; O2–O5 open · Front: O · Touches: docs, Cargo workspace, tests
-Dates: recorded 2026-11-24; O1 built 2026-11-24
+Status: O1, O3, O4, O5 done; O2 postponed · Front: O · Touches: docs, Cargo workspace, tests
+Dates: recorded 2026-11-24; O1 built 2026-11-24; O5 built 2026-11-24
 
 Moved from ROADMAP.md word for word; "O1 as built" added after.
 
@@ -31,7 +31,7 @@ how the project is organized. Five items, in the user's order:
   matters if it stays swappable: `Rational`'s internals private behind its `checked_*`
   API. Write that down, with the three open i128 limits (stack margin C2c′, gcd C2d,
   solver C2e). **Decided 2026-11-24: `numbers.md`** (O4a–O4c to build).
-- [ ] **O5: tiered tests.** Fast tier on every change (target under a minute); the 200k
+- [x] **O5: tiered tests.** Fast tier on every change (target under a minute); the 200k
   property runs and stress tests when a step finishes.
 
 How the fronts run together: parallel in planning, serial in shared changes. Only one front
@@ -86,3 +86,24 @@ reading and working out, inside today's crate, same behavior) and O2b (the move 
 3. **The CAS's floats are fixed inside O2**, not accepted: `always_holds` and `meaning`
    become exact first, so the compiler enforces "the CAS never touches floats" from the
    day the crates exist (`cas` would not depend on `numeric`).
+
+**O5 as built** (2026-11-24). Measured first (debug, warm, 20 cores): `cargo test` took
+~57 s, and three stress tests set the wall time: mathcore's deepest expressions (27 s),
+render's hostile commands (24 s), mathcore's deepest `hessdet` (16 s). Every other binary
+finished in under a second, apart from the property tests at 256 cases (8 s). The user's
+choices, in a menu:
+1. **The tiers are files, not attributes.** Each crate's `tests/stress.rs` (mathcore,
+   document, render) is a `[[test]]` with `required-features = ["slow-tests"]`, so
+   `cargo test` doesn't build it, and no test code moved. `#[ignore]` stays for the GPU
+   tests only. Rejected: a feature-gated `#[ignore]` on each test (noisy, and the tier
+   isn't visible in the file layout) and cargo-nextest (an external tool, tiers in filters).
+2. **Every stress test is in the full tier**, not only the slow ones: one rule, nothing to
+   re-time. The cost: a stack-margin regression shows up when a step finishes, not on
+   every change.
+3. **The full tier's property runs are 20k cases** (release, ~1 min), as CLAUDE.md already
+   had it. The "200k" in the O5 line above was a slip.
+
+Result: the fast tier, `cargo test`, takes ~15 s warm. The full tier is
+`cargo test --workspace --all-features` (~70 s, in debug because the 1 MB stack limit is
+about debug builds), then `PROPTEST_CASES=20000 cargo test --release --test properties`
+(~60 s). Clippy gets `--all-features` so the stress files are still linted.
