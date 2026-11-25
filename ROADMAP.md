@@ -7,17 +7,17 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-24)
 
-**Next: the user's pick of front** (Track O has only the postponed O2 left). Done
-2026-11-24: O4b and O4c, the polynomial gcd and the linear solver worked out modulo
+**Next: the rest of O2**, splitting `mathcore`: the CAS's floats made exact
+(`always_holds`, `meaning`'s range ends), the reader's stack margin, then O2b (the crates).
+Done 2026-11-24: O2a, parsing split into reading (`parser.rs` → `Syntax`) and working out
+(`work_out.rs` → `Expr`), the same behavior except that a mistake in writing is found
+first (organization.md, "O2a as built"). Also done 2026-11-24: O4b and O4c, the polynomial gcd and the linear solver worked out modulo
 primes (`cas/c2-polynomials.md`, "O4b and O4c as built"); O5, tiered tests (`cargo test` is now the fast tier; the full tier is in
 CLAUDE.md, "Commands"; organization.md, "O5 as built"); O1, this docs
 structure; O3, what a value is (`docs/design/values.md`: a design only, built with Steps 5,
 8, 9 and R3, which should be designed in its terms); O4's decisions (`numbers.md`: better
 algorithms first, bigints low priority) and O4a (one `Integer` type in
-`mathcore/src/exact/`, the four gcd copies merged; "O4a as built"). O2
-(splitting `mathcore`) was postponed: the parser works out operations while reading, so
-the split needs a parser redesign first ("O2 discussion" in
-`docs/design/organization.md`). Also done 2026-11-24: F 6c and 6d, `erf`, `erfc`, `beta`
+`mathcore/src/exact/`, the four gcd copies merged; "O4a as built"). Also done 2026-11-24: F 6c and 6d, `erf`, `erfc`, `beta`
 and `besselJ`, which finish Step 6 (`special-functions.md`). Fronts other than O wait for
 the user's pick.
 
@@ -28,9 +28,11 @@ Each front: what's done, what's next, the crates it touches, and where its detai
 **O: Organization and foundations** → `docs/design/organization.md`
 - Done: O1 (docs as a map), O3 (what a value is, `values.md`), O4's decisions and O4a
   (one `Integer` type; `numbers.md`), O5 (tiered tests: stress tests behind the
-  `slow-tests` feature), all 2026-11-24.
-  Postponed: O2 split mathcore (needs the parser split into reading and working out
-  first; it also takes the parser's stack margin).
+  `slow-tests` feature), O2a (parsing split into reading and working out, a `Syntax`
+  tree; "O2a as built"), all 2026-11-24.
+- Next, the rest of O2 (split mathcore; layering in "O2 discussion"): the CAS's floats
+  made exact (`simplify::always_holds`, `meaning`'s range ends), the reader's stack margin
+  (~833 KB of 1 MB in debug, all in reading), then O2b, the move into crates.
 - Touches: the docs, the Cargo workspace, tests.
 
 **C: The homemade CAS** (for fun; nothing waits on it) → `docs/design/cas/`

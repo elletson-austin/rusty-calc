@@ -16,8 +16,8 @@ use crate::definitions::Definitions;
 use crate::equation::Axis;
 use crate::error::{MathError, Result};
 use crate::expr::{Expr, free_vars};
-use crate::parser::parse_with;
 use crate::sampling::Point;
+use crate::work_out::parse_with;
 
 /// t's range when none is given. Most coursework curves (circles, helices, cycloids)
 /// repeat every 2π.

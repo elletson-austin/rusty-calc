@@ -14,7 +14,7 @@ use crate::compile::{Compiled, compile};
 use crate::definitions::Definitions;
 use crate::error::{MathError, Result};
 use crate::expr::{Expr, free_vars};
-use crate::parser::parse_with;
+use crate::work_out::parse_with;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Axis {

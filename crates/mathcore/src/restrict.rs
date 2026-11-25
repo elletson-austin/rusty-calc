@@ -23,7 +23,7 @@ use crate::compile::{Compiled, compile};
 use crate::definitions::Definitions;
 use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Condition, Expr, MAX_DEPTH, depth, free_vars};
-use crate::parser::parse_with;
+use crate::work_out::parse_with;
 
 /// The most `{…}` groups one line can have.
 pub const MAX_RESTRICTIONS: usize = 8;

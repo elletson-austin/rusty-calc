@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! text ──parse──▶ Expr ──diff/simplify──▶ Expr ──compile──▶ Compiled (eval at a point)
+//!      (parse = read ──▶ Syntax, what was written ──work_out──▶ Expr, what it means)
 //! text ──parse_equation──▶ Equation ──sample_curve/sample_surface──▶ points
 //!                                    ──sample_contours──▶ level-curve segments
 //! text ──parse_parametric_with──▶ Parametric ──sample_parametric──▶ points
@@ -36,9 +37,11 @@ mod restrict;
 mod sampling;
 mod simplify;
 mod special;
+mod syntax;
 mod tangent;
 mod ticks;
 mod tokenizer;
+mod work_out;
 
 pub use apart::{MAX_APART_DEGREE, apart};
 pub use calculus::{diff, expand_calculus, hessian_det, substitute, substitute_all};
@@ -65,7 +68,7 @@ pub use linear::{MAX_UNKNOWNS, solve_linear};
 pub use meaning::{Meaning, meaning};
 pub use number::Number;
 pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametric_with, split_tuple};
-pub use parser::{MAX_LENGTH, parse, parse_with};
+pub use parser::MAX_LENGTH;
 pub use poly::{Poly, SquareFree};
 pub use quadrature::{Rule, gauss_legendre};
 pub use restrict::{
@@ -80,3 +83,4 @@ pub use special::{
 pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
 pub use ticks::nice_spacing;
 pub use tokenizer::{Tok, Token, function_names, tokenize, tokenize_with};
+pub use work_out::{parse, parse_with};

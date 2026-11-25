@@ -1,0 +1,323 @@
+//! What was written (`Syntax`) → what it means (`Expr`): the second half of parsing (O2a,
+//! docs/design/organization.md).
+//!
+//! ```text
+//! text ──read──▶ Syntax ──work_out (Definitions)──▶ Expr
+//! ```
+//!
+//! Working out looks names up in the definitions (a constant becomes its value), writes
+//! out calls to defined functions, and works out the operations that give a new expression
+//! at once: `expand`, `factor`, `apart`, `approx`, `tangent`, `hessdet`. It goes bottom up,
+//! in the order the text was read, so it does what the parser did when it worked these out
+//! while reading. `diff` and `integrate` stay in the tree (`Expr::Diff`, `Expr::Integrate`).
+
+use std::collections::BTreeSet;
+
+use crate::compile::compile;
+use crate::definitions::Definitions;
+use crate::error::{MathError, Result};
+use crate::expr::{BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, lift_guards, size};
+use crate::number::Number;
+use crate::parser::{TOO_DEEP, read};
+use crate::syntax::{Syntax, SyntaxCondition};
+use crate::tangent::tangent_call;
+
+/// Parses `text` with only the built-in names.
+pub fn parse(text: &str) -> Result<Expr> {
+    parse_in(text, &Definitions::default(), &BTreeSet::new())
+}
+
+/// Parses `text`, inlining `defs`: a constant becomes its value, a call to a defined function
+/// becomes its body with the arguments put in.
+pub fn parse_with(text: &str, defs: &Definitions) -> Result<Expr> {
+    parse_in(text, defs, &BTreeSet::new())
+}
+
+/// Like `parse_with`, with `params` also read as (possibly multi-letter) variable names.
+pub(crate) fn parse_in(text: &str, defs: &Definitions, params: &BTreeSet<String>) -> Result<Expr> {
+    let mut variables = defs.constant_names().clone();
+    variables.extend(params.iter().cloned());
+    let syntax = read(text, &variables, defs.function_names())?;
+    let expr = WorkOut { defs, inlined: 0 }.expr(&syntax)?;
+    // The reader counts as it builds, so this is a final check on a tree of bounded size.
+    if depth(&expr) > MAX_DEPTH {
+        return Err(MathError::new(format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)")));
+    }
+    // conditions written (or worked out) anywhere go to the top, where they print once
+    Ok(lift_guards(&expr))
+}
+
+struct WorkOut<'a> {
+    defs: &'a Definitions,
+    /// Nodes added by writing out calls to defined functions, so far. Bounded by `MAX_SIZE`:
+    /// each call is checked on its own, and this stops many calls adding up.
+    inlined: usize,
+}
+
+impl WorkOut<'_> {
+    /// Every level of nesting passes through here: the frame stays small, with calls and
+    /// conditions worked out in their own frames.
+    fn expr(&mut self, syntax: &Syntax) -> Result<Expr> {
+        Ok(match syntax {
+            Syntax::Num(n) => Expr::Num(*n),
+            Syntax::Const(c) => Expr::Const(*c),
+            Syntax::Name { name, pos } => self.name(name, *pos)?,
+            Syntax::Neg(operand) => match self.expr(operand)? {
+                Expr::Num(value) => Expr::Num(-value), // "-3" is the number -3
+                other => Expr::negate(other),
+            },
+            Syntax::Bin(op, left, right) => {
+                let left = self.expr(left)?;
+                fraction(*op, left, self.expr(right)?)
+            }
+            Syntax::Call { name, args, pos } => {
+                let args = self.all(args)?;
+                build_call(name, args, *pos)?
+            }
+            Syntax::UserCall { name, args, pos } => self.write_out(name, args, *pos)?,
+            Syntax::Factorial(operand) => Expr::call(Func::Factorial, self.expr(operand)?),
+            Syntax::Abs(operand) => Expr::call(Func::Abs, self.expr(operand)?),
+            Syntax::Guarded(value, conditions) => self.guarded(value, conditions)?,
+        })
+    }
+
+    fn all(&mut self, syntax: &[Syntax]) -> Result<Vec<Expr>> {
+        syntax.iter().map(|s| self.expr(s)).collect()
+    }
+
+    /// A name: a defined constant's value, or a variable.
+    #[inline(never)]
+    fn name(&self, name: &str, pos: usize) -> Result<Expr> {
+        if self.defs.is_broken(name) {
+            return Err(MathError::at(format!("uses {name}, which has an error"), pos));
+        }
+        Ok(match self.defs.value(name) {
+            Some(value) => Expr::Num(value),
+            None => Expr::Var(name.to_string()),
+        })
+    }
+
+    /// A call to a defined function, written out.
+    #[inline(never)]
+    fn write_out(&mut self, name: &str, args: &[Syntax], pos: usize) -> Result<Expr> {
+        if self.defs.is_broken(name) {
+            return Err(MathError::at(format!("uses {name}, which has an error"), pos));
+        }
+        let args = self.all(args)?;
+        let result = self.defs.call(name, args, pos)?;
+        self.inlined = self.inlined.saturating_add(size(&result));
+        if self.inlined > MAX_SIZE {
+            let message = format!("Too much to write out: the calls add up to more than {MAX_SIZE} nodes");
+            return Err(MathError::at(message, pos));
+        }
+        Ok(result)
+    }
+
+    /// `value` and the conditions in braces after it.
+    #[inline(never)]
+    fn guarded(&mut self, value: &Syntax, conditions: &[SyntaxCondition]) -> Result<Expr> {
+        let value = self.expr(value)?;
+        let conditions = conditions.iter().map(|c| self.condition(c)).collect::<Result<Vec<_>>>()?;
+        Ok(Expr::guarded(value, conditions))
+    }
+
+    fn condition(&mut self, condition: &SyntaxCondition) -> Result<Condition> {
+        Ok(match condition {
+            SyntaxCondition::NotEqual(first, other) => {
+                let first = self.expr(first)?;
+                let other = self.expr(other)?;
+                let zero = matches!(&other, Expr::Num(n) if n.is_int(0));
+                Condition::NonZero(if zero { first } else { Expr::bin(BinOp::Sub, first, other) })
+            }
+            SyntaxCondition::Defined(e) => Condition::Defined(self.expr(e)?),
+            SyntaxCondition::Compare { sides, ops } => {
+                Condition::Compare { sides: self.all(sides)?, ops: ops.clone() }
+            }
+        })
+    }
+}
+
+/// `left op right`, except that an exact integer over an exact integer (not 0) is one
+/// number: `1/3` reads as the fraction 1/3, as in Mathematica and SymPy, just as `-3` reads
+/// as the number −3. So the fraction prints as `1/3` and reads back as itself.
+fn fraction(op: BinOp, left: Expr, right: Expr) -> Expr {
+    if op == BinOp::Div
+        && let (Expr::Num(a), Expr::Num(b)) = (&left, &right)
+        && a.exact_integer().is_some()
+        && b.exact_integer().is_some_and(|b| !b.is_zero())
+        && let Some(quotient) = Number::fold(BinOp::Div, *a, *b)
+    {
+        return Expr::Num(quotient);
+    }
+    Expr::bin(op, left, right)
+}
+
+/// `approx(e)`: every number and constant in `e` approximate, and each piece with no
+/// variables worked out to one approximate number (`approx(1/3)` is 0.333…, `approx(x/3)`
+/// is x/approx(3)). Works bottom up, so each node is worked out once.
+fn approximate(expr: &Expr) -> Expr {
+    let approx = |e: &Expr| Box::new(approximate(e));
+    let node = match expr {
+        Expr::Num(n) => return Expr::Num(n.approximate()),
+        Expr::Const(c) => return Expr::Num(Number::Approx(c.value())),
+        Expr::Var(_) => return expr.clone(),
+        Expr::Neg(f) => Expr::Neg(approx(f)),
+        Expr::Bin(op, a, b) => Expr::Bin(*op, approx(a), approx(b)),
+        Expr::Call(func, a) => Expr::Call(*func, approx(a)),
+        Expr::Call2(func, a, b) => Expr::Call2(*func, approx(a), approx(b)),
+        Expr::Diff(f, var) => return Expr::Diff(approx(f), var.clone()),
+        Expr::Integrate { f, var, lo, hi } => {
+            return Expr::Integrate { f: approx(f), var: var.clone(), lo: approx(lo), hi: approx(hi) };
+        }
+        Expr::Guarded(..) => {
+            return expr.with_children(crate::expr::children(expr).into_iter().map(approximate).collect());
+        }
+    };
+    let all_numbers = match &node {
+        Expr::Neg(a) | Expr::Call(_, a) => matches!(**a, Expr::Num(_)),
+        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => matches!((&**a, &**b), (Expr::Num(_), Expr::Num(_))),
+        _ => false,
+    };
+    if all_numbers
+        && let Ok(f) = compile(&node, &[])
+        && let value = f.eval(&[])
+        && value.is_finite()
+    {
+        return Expr::Num(Number::Approx(value));
+    }
+    node
+}
+
+/// `name(args)` → the right kind of node, checking the number and kind of arguments, and
+/// working out the operations that give a new expression.
+#[inline(never)] // out of `expr`'s frame, which every level of nesting takes
+fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
+    let wrong_count = |count: usize| MathError::at(format!("{name}() can't take {count} argument(s)"), pos);
+
+    if name == "approx" {
+        return match <[Expr; 1]>::try_from(args) {
+            Ok([e]) => Ok(approximate(&e)),
+            Err(args) => Err(wrong_count(args.len())),
+        };
+    }
+
+    if name == "expand" {
+        // worked out now, like approx(): what follows sees only the expanded form
+        return match <[Expr; 1]>::try_from(args) {
+            Ok([e]) => crate::canon::expand(&e).map_err(|e| MathError::at(e.message, pos)),
+            Err(args) => Err(wrong_count(args.len())),
+        };
+    }
+
+    if name == "apart" {
+        // worked out now, like factor(); the variable as diff takes it
+        let usage = MathError::at("apart() is written apart(f) or apart(f, x)", pos);
+        let result = match <[Expr; 1]>::try_from(args) {
+            Ok([f]) => crate::apart::apart(&f, None),
+            Err(args) => match <[Expr; 2]>::try_from(args) {
+                Ok([f, Expr::Var(var)]) => crate::apart::apart(&f, Some(&var)),
+                _ => return Err(usage),
+            },
+        };
+        return result.map_err(|e| MathError::at(e.message, pos));
+    }
+
+    if name == "factor" {
+        // worked out now, like expand()
+        return match <[Expr; 1]>::try_from(args) {
+            Ok([e]) => crate::factor::factor(&e).map_err(|e| MathError::at(e.message, pos)),
+            Err(args) => Err(wrong_count(args.len())),
+        };
+    }
+
+    if name == "diff" {
+        let usage = MathError::at("diff() is written diff(f) or diff(f, x)", pos);
+        return match <[Expr; 1]>::try_from(args) {
+            Ok([f]) => Ok(Expr::Diff(Box::new(f), None)),
+            Err(args) => match <[Expr; 2]>::try_from(args) {
+                Ok([f, Expr::Var(var)]) => Ok(Expr::Diff(Box::new(f), Some(var))),
+                _ => Err(usage),
+            },
+        };
+    }
+    if name == "tangent" {
+        // written out now, like a defined function: the compiler and diff never see it
+        let (f, point) = args.split_first().expect("the reader reads at least one argument");
+        return tangent_call(f, point).map_err(|e| MathError::at(e.message, pos));
+    }
+    if name == "hessdet" {
+        // written out now, like tangent(): the variables are always written in the call
+        return match <[Expr; 3]>::try_from(args) {
+            Ok([f, Expr::Var(a), Expr::Var(b)]) => {
+                crate::calculus::hessian_det(&f, &a, &b).map_err(|e| MathError::at(e.message, pos))
+            }
+            _ => {
+                Err(MathError::at("hessdet() is written hessdet(f, x, y): f_xx·f_yy − f_xy² in x and y", pos))
+            }
+        };
+    }
+    if name == "integrate" {
+        return match <[Expr; 4]>::try_from(args) {
+            Ok([f, Expr::Var(var), lo, hi]) => {
+                Ok(Expr::Integrate { f: Box::new(f), var, lo: Box::new(lo), hi: Box::new(hi) })
+            }
+            _ => {
+                Err(MathError::at("integrate() is written integrate(f, t, a, b): ∫ from a to b of f dt", pos))
+            }
+        };
+    }
+    if let Some(func) = Func2::from_name(name) {
+        return match <[Expr; 2]>::try_from(args) {
+            Ok([a, b]) => Ok(Expr::call2(func, a, b)),
+            Err(args) => Err(wrong_count(args.len())),
+        };
+    }
+    if let Some(func) = Func::from_name(name) {
+        return match <[Expr; 1]>::try_from(args) {
+            Ok([arg]) => Ok(Expr::call(func, arg)),
+            Err(args) => Err(wrong_count(args.len())),
+        };
+    }
+    Err(MathError::at(format!("Unknown function {name}()"), pos))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    fn names(list: &[&str]) -> BTreeSet<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn reading_leaves_operations_as_they_were_written() {
+        let read = read("expand((x + 1)^2)", &BTreeSet::new(), &BTreeSet::new()).unwrap();
+        let Syntax::Call { name, args, pos } = read else { panic!("expected a call, got {read:?}") };
+        assert_eq!((name.as_str(), args.len(), pos), ("expand", 1, 0));
+    }
+
+    #[test]
+    fn reading_leaves_names_to_be_looked_up() {
+        // `ab` is one name when it's defined, and nothing is put in for it yet
+        let read = read("ab + f(2)", &names(&["ab"]), &names(&["f"])).unwrap();
+        let Syntax::Bin(BinOp::Add, left, right) = read else { panic!("expected a sum, got {read:?}") };
+        assert_eq!(*left, Syntax::Name { name: "ab".into(), pos: 0 });
+        assert!(matches!(*right, Syntax::UserCall { ref name, .. } if name == "f"));
+    }
+
+    #[test]
+    fn working_out_folds_numbers_as_the_parser_did() {
+        // -3 and 1/3 are numbers, also when a constant's value makes them so
+        let defs = Definitions::default();
+        let expr = |text: &str| {
+            WorkOut { defs: &defs, inlined: 0 }
+                .expr(&read(text, &BTreeSet::new(), &BTreeSet::new()).unwrap())
+                .unwrap()
+        };
+        assert_eq!(expr("-3"), Expr::int(-3));
+        assert!(matches!(expr("1/3"), Expr::Num(_)));
+        assert!(matches!(expr("-approx(2)"), Expr::Num(Number::Approx(v)) if v == -2.0));
+    }
+}

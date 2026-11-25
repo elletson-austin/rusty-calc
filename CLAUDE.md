@@ -59,8 +59,12 @@ document              Document (one immutable value: the editor's       [done]
                       commands (text → Command → action, and back),
                       Session (undo, gestures, log),
                       script (Document ↔ .calc text; pure).
-mathcore              Pure math: parse, definitions (inlined while      [done]
-                      parsing), diff, compile, sample,
+mathcore              Pure math: parse in two passes (parser.rs reads [done]
+                      text into Syntax, what was written;
+                      work_out.rs gives it its meaning, an Expr:
+                      definitions inlined, expand/factor/apart/
+                      approx/tangent/hessdet worked out), diff,
+                      compile, sample,
                       contours, parametric curves and points, special
                       functions, tangents (linearize), meaning (when
                       two plot texts are the same plot), numbers

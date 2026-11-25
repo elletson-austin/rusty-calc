@@ -1,7 +1,7 @@
 # Track O: organization and foundations
 
-Status: O1, O3, O4, O5 done; O2 postponed · Front: O · Touches: docs, Cargo workspace, tests
-Dates: recorded 2026-11-24; O1 built 2026-11-24; O5 built 2026-11-24
+Status: O1, O3, O4, O5 done; O2a built, rest of O2 open · Front: O · Touches: docs, Cargo workspace, tests
+Dates: recorded 2026-11-24; O1, O5 and O2a built 2026-11-24
 
 Moved from ROADMAP.md word for word; "O1 as built" added after.
 
@@ -107,3 +107,40 @@ Result: the fast tier, `cargo test`, takes ~15 s warm. The full tier is
 `cargo test --workspace --all-features` (~70 s, in debug because the 1 MB stack limit is
 about debug builds), then `PROPTEST_CASES=20000 cargo test --release --test properties`
 (~60 s). Clippy gets `--all-features` so the stress files are still linted.
+
+**O2a decided** (2026-11-24, in a menu, with code sketches of both): **a separate `Syntax`
+tree**, not an `Expr::Apply` variant. `Expr` then never holds an operation that hasn't
+been worked out, and the compiler enforces it; with `Apply`, every exhaustive match (canon,
+compile, simplify, calculus, printing) would need an arm that should never be reached. The
+cost accepted: a second tree, nine variants close to `Expr`'s.
+
+**O2a as built** (2026-11-24). Parsing is two passes, inside today's crate:
+
+```text
+text ──read (parser.rs)──▶ Syntax (syntax.rs) ──work_out (work_out.rs, Definitions)──▶ Expr
+```
+
+- `parser.rs` reads only: it needs the defined names to tokenize by (`ab` is one name when
+  it's defined), not `Definitions`. It keeps the depth counting, the limits on conditions
+  and chains, and the `x!!` refusal. `Syntax` has `Name` (variable, parameter or defined
+  constant: decided later), `Call` (a built-in name), `UserCall`, `Factorial`, `Abs` and
+  `Guarded` with `SyntaxCondition`s as written (`NotEqual(a, b)`, not yet `a − b`).
+- `work_out.rs` holds `parse`, `parse_with` and `parse_in` (read, then work out) and
+  everything the parser used to do along the way: names looked up (and refused when
+  broken), defined functions written out (with the running `inlined` bound), `build_call`
+  (`expand`, `factor`, `apart`, `approx`, `tangent`, `hessdet`; `diff` and `integrate` still
+  become `Expr::Diff` and `Expr::Integrate`), and the folds `-3` and `1/3`. It works bottom
+  up in reading order, so it does what the parser did: a constant whose value makes `-a`
+  or `1/a` a number still folds.
+- **The one change in behavior:** a mistake in writing is now found before anything is
+  worked out. `hessdet(x) +` says "Unexpected end of input", not hessdet's usage message
+  (a test in `tests/parser.rs`). No other test changed; the full tier and 20k property
+  cases pass.
+- **Stack, measured** (debug, deepest accepted `sin(…)`, 98 levels, one process per size):
+  parsing needs ~833 KB of the 1 MB stack, `meaning` the same, and **reading alone needs
+  all of it**. Working out is lighter than reading. So the margin (C2c′'s "found, not
+  fixed") belongs to the reader's frames, ~8.5 KB per level across its eight functions per
+  nesting level. That's now a syntax-only change, still open.
+
+Left in O2: the CAS's floats (`simplify::always_holds`, `meaning`'s range ends) made exact
+(answer 3 above), the reader's stack margin, then O2b, the move into crates.

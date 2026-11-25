@@ -20,7 +20,7 @@ use crate::error::{MathError, Result};
 use crate::expr::{BinOp, Expr, format_number, free_vars};
 use crate::number::Number;
 use crate::parametric::split_tuple;
-use crate::parser::parse_with;
+use crate::work_out::parse_with;
 
 /// `f` linearized at `point` in `vars`: f(p) + Σ ∂f/∂vᵢ(p)·(vᵢ − pᵢ), the tangent line (one
 /// variable) or plane (two). Terms with a slope of 0 drop out, a negative slope subtracts,

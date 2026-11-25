@@ -27,9 +27,9 @@ use crate::equation::Axis;
 use crate::error::{MathError, Result};
 use crate::expr::{Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 use crate::number::Number;
-use crate::parser::parse_in;
 use crate::simplify::simplify;
 use crate::tokenizer::{Tok, function_names, tokenize_with};
+use crate::work_out::parse_in;
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
 /// so this keeps tokenizing fast.

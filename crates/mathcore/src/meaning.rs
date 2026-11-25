@@ -21,8 +21,8 @@ use crate::equation::{Axis, infer_output};
 use crate::expr::{Expr, free_vars};
 use crate::number::Number;
 use crate::parametric::{DEFAULT_T_RANGE, is_parametric, range_texts, split_tuple};
-use crate::parser::parse;
 use crate::simplify::{Simplified, simplify};
+use crate::work_out::parse;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Meaning {

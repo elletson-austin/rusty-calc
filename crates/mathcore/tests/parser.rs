@@ -156,3 +156,10 @@ fn printing_matches_the_python_version() {
     assert_eq!(p("2*(-3)").to_string(), "2*(-3)");
     assert_eq!(p("integrate(t^2,t,0,x)").to_string(), "integrate(t^2, t, 0, x)");
 }
+
+#[test]
+fn a_mistake_in_writing_is_found_before_anything_is_worked_out() {
+    // reading comes first (O2a): hessdet's wrong arguments aren't reached
+    let error = parse("hessdet(x) +").unwrap_err();
+    assert_eq!(error.message, "Unexpected end of input");
+}
