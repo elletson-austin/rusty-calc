@@ -22,6 +22,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [cas/decisions.md](cas/decisions.md) | Track C: what it is, its three decisions, reading | C | decided |
 | [cas/c1-canon.md](cas/c1-canon.md) | C1: `Rational`, `Number` in `Expr`, `Canon`, `simplify` with guards, `meaning` | C | built |
 | [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |
+| [cas/c3-integration.md](cas/c3-integration.md) | C3: antiderivatives (`integrate(f, x)`), exact definite integrals where f is defined everywhere, SIN's methods | C | decided |
 | [cas/domain.md](cas/domain.md) | C2c′: the domain in the tree, `Expr::Guarded` | C | built |
 
 Elsewhere in `docs/`: [history.md](../history.md) (the port, P0–P6, the old "Start

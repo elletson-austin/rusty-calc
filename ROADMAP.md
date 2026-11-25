@@ -7,7 +7,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-25)
 
-**Next: the user's pick of front.** Done 2026-11-25: D1, dual numbers (front D,
+**Next: C3, symbolic integration** (decided 2026-11-25, `cas/c3-integration.md`; build when
+the user says). Done 2026-11-25: D1, dual numbers (front D,
 `derivatives.md`, "D1 as built": derivatives at points from the evaluator, `diff` kept for
 formulas and as the one home of the rules, no derivative at a kink; D2, the Jacobian, is a
 design for Step 9). Track O is done. Done 2026-11-24: O6, `mathcore`'s
@@ -50,10 +51,12 @@ Each front: what's done, what's next, the crates it touches, and where its detai
 - Done: C1 exact numbers and the canonical form (`c1-canon.md`); C2 polynomials: expand,
   `Poly`, factor, cancelling, `apart` (`c2-polynomials.md`); C2c′ the domain in the tree
   (`domain.md`). Decisions every step builds on: `decisions.md`.
-- Next: C3, symbolic integration (no design yet: discuss first).
+- Next: C3, symbolic integration: decided 2026-11-25, not built (`c3-integration.md`:
+  `integrate(f, x)`, exact definite integrals where f is defined everywhere, SIN's core).
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
-  choice; organization.md, "O2: the CAS's floats").
+  choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
+  integral be exact where f is undefined only outside [a, b] (∫₁² 1/x = ln 2; C3 decision 5).
 - Done 2026-11-24, planned by O4 (`numbers.md`): O4b `Poly::gcd` and O4c `solve_linear`
   modulo primes (`modular.rs`), so the gcd no longer overflows near degree 8 and `apart`
   splits 20 distinct roots (15 overflowed). Not Bareiss, which can't reach that on i128; see

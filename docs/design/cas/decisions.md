@@ -55,7 +55,7 @@ Items, in order:
       (rational root theorem); square-free factorization by gcd(p, p′) (polynomial
       Euclid); `simplify` cancels common factors; `meaning` compares expanded forms;
       partial fractions `apart` (for C3).
-- [ ] **C3. Symbolic integration of basic forms**, as Moses's SIN did: linearity and a table;
+- [ ] **C3. Symbolic integration of basic forms** (decided 2026-11-25: `c3-integration.md`), as Moses's SIN did: linearity and a table;
       derivative-divides (automatic u-substitution: for a subexpression u, if f/u′ has no x
       outside u, integrate in u); integration by parts for polynomial × exp/sin/cos/ln
       (tabular); partial fractions for rational functions. Every answer is checked by
