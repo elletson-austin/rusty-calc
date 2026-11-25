@@ -7,8 +7,11 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-24)
 
-**Next: the rest of O2**, splitting `mathcore`: the reader's stack margin, then O2b (the
-crates). Done 2026-11-24: the CAS's floats made exact (guards with no variables decided
+**Next: O6, the crate structure** (a new step, from O2b): which crates `mathcore`
+becomes, discussed first (organization.md, "O6 discussion"). O2 is done: its groundwork
+made the split possible. Done 2026-11-24: the parser's stack margin (the deepest
+parse took ~833 KB of the 1 MB stack, now ~320 KB, and a stress test holds it to half;
+"O2: the reader's stack margin, as built"); the CAS's floats made exact (guards with no variables decided
 exactly or kept, which fixed `sin(pi)/sin(pi)` simplifying to `1`; `meaning`'s range ends
 exact; organization.md, "O2: the CAS's floats"); O2a, parsing split into reading (`parser.rs` → `Syntax`) and working out
 (`work_out.rs` → `Expr`), the same behavior except that a mistake in writing is found
@@ -30,10 +33,13 @@ Each front: what's done, what's next, the crates it touches, and where its detai
 - Done: O1 (docs as a map), O3 (what a value is, `values.md`), O4's decisions and O4a
   (one `Integer` type; `numbers.md`), O5 (tiered tests: stress tests behind the
   `slow-tests` feature), O2a (parsing split into reading and working out, a `Syntax`
-  tree; "O2a as built"), the CAS's floats made exact ("O2: the CAS's floats"), all
-  2026-11-24.
-- Next, the rest of O2 (split mathcore; layering in "O2 discussion"): the reader's stack
-  margin (~833 KB of 1 MB in debug, all in reading), then O2b, the move into crates.
+  tree; "O2a as built"), the CAS's floats made exact ("O2: the CAS's floats"), the
+  parser's stack margin (~833 KB → ~320 KB; "O2: the reader's stack margin"): O2, the
+  groundwork for splitting `mathcore`. All 2026-11-24.
+- Next: O6, the crate structure (in discussion; "O6 discussion").
+- Open: the tightest stack is now `hessdet` of the deepest `sin(…)`, ~897 KB of 1 MB, in
+  calculus.rs's `derivative`; the reader's rule (one recursive call per frame, the rest
+  out of line) would apply there.
 - Touches: the docs, the Cargo workspace, tests.
 
 **C: The homemade CAS** (for fun; nothing waits on it) → `docs/design/cas/`

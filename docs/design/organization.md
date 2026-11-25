@@ -1,6 +1,6 @@
 # Track O: organization and foundations
 
-Status: O1, O3, O4, O5 done; O2a and the CAS floats built, rest of O2 open · Front: O · Touches: docs, Cargo workspace, tests
+Status: O1–O5 done; O6 (the crate structure) in discussion · Front: O · Touches: docs, Cargo workspace, tests
 Dates: recorded 2026-11-24; O1, O5 and O2a built 2026-11-24
 
 Moved from ROADMAP.md word for word; "O1 as built" added after.
@@ -23,6 +23,8 @@ how the project is organized. Five items, in the user's order:
   each front's territory visible and let the compiler enforce "the CAS never touches
   floats". One mechanical step, no behavior change; best done while it's ~7,500 lines.
   **Postponed (2026-11-24): not mechanical after all.** See "O2 discussion" below.
+  **Done 2026-11-24 as the groundwork:** O2a (reading and working out split), the CAS's
+  floats made exact, the parser's stack margin. The move into crates became O6.
 - [x] **O3: design "what is a value?" before Steps 5 and 9.** Vectors, matrices, complex
   numbers and ODE systems all ask whether a result is a scalar `Expr` or a value with a
   shape (n, m) (Revision R). Write the R3 / Step 9 design first, even if it's built later;
@@ -33,6 +35,9 @@ how the project is organized. Five items, in the user's order:
   solver C2e). **Decided 2026-11-24: `numbers.md`** (O4a–O4c to build).
 - [x] **O5: tiered tests.** Fast tier on every change (target under a minute); the 200k
   property runs and stress tests when a step finishes.
+- [ ] **O6: the crate structure** (added 2026-11-24, at the user's request, from O2b). Which
+  crates `mathcore` becomes, which way they depend, and what's in each: discussed first
+  ("O6 discussion" below), then built. O2's groundwork made it possible.
 
 How the fronts run together: parallel in planning, serial in shared changes. Only one front
 at a time changes `Expr`, `Number` or the file format. Known collisions: `solve` (Track C's
@@ -179,3 +184,95 @@ sign is sure).
   `grid`, `sampling`, `contours` or `ticks`. (`meaning` sits above, in `mathcore`.)
 
 Left in O2: the reader's stack margin, then O2b.
+
+**O2: the reader's stack margin, as built** (2026-11-24). Measured by probing the stack
+pointer in each function (temporary code), and on real small stacks one process per size
+(Windows rounds a thread's stack to 64 KB, so those numbers are coarse):
+- Before: reading the deepest `sin(…)` (98 levels) took seven frames per level, 8.7 KB
+  (`postfix` alone 3.1 KB), ~833 KB in all. Once reading was lean, working out was the
+  deepest (619 KB): `WorkOut::all` collected into a `Result<Vec<_>>`, which in a debug
+  build adds several generic frames to every level.
+- The rule that worked: in a debug build a frame holds every local and temporary of its
+  function, whatever branch runs, and every `?` adds some. So each recursive function
+  keeps one call that recurses, then a tail call that runs after it returns (`binary` →
+  `chain`, `operand` → `after_primary`, `expression` → `with_conditions`); everything
+  else is in out-of-line helpers that return before it recurses (`signs`, `factorial`,
+  `opening`, `close`, `operator`). `unary`, `power` and `postfix` became `operand`, which
+  counts signs in a loop instead of recursing, with the same depth counting and error
+  positions; `arguments` folded into `primary`. `WorkOut::all` is a loop.
+- After: four frames per level, ~3.2 KB; reading takes ~311 KB, working out ~184 KB.
+  Every deepest shape parses in ≤ ~320 KB (was up to ~833 KB). `meaning` of the deepest
+  `sin(…)` or `x^x^…` takes ~450 KB, now in simplify, not the parser.
+- A new stress test, `parsing_the_deepest_expressions_fits_half_the_stack`, parses the
+  deepest of every shape on 512 KB; the old parser overflows it.
+- **Found, not fixed:** the tightest operation is now `hessdet` of the deepest
+  `sin(…(x*y)…)`, ~897 KB of 1 MB, in calculus.rs's `derivative` (known since F 6c). The
+  same rule would apply there.
+
+O2 is done with this; the move into crates is O6.
+
+## O6: the crate structure
+
+**O6 discussion** (2026-11-24, opened at the user's request after O2's groundwork). The
+module dependencies mapped again, after O2:
+
+- **The language is a clean bottom.** `error`, `exact/`, `number`, `expr`, `tokenizer`,
+  `syntax`, `parser` (~1,800 lines) use nothing else. `expr` ↔ `number` call each other
+  (one crate).
+- **The CAS no longer uses numeric code.** `canon`, `simplify`, `factor`, `poly`, `apart`,
+  `linear`, `modular`, `calculus` (~3,400 lines) use only the language and each other
+  (`canon` ↔ `simplify` ↔ `factor` ↔ `poly` call around: one crate).
+- **But numeric code uses the CAS:** `compile` calls `calculus::expand_calculus`, working
+  out `diff(…)` before compiling it. So the old sketch (`lang` ← `numeric` ← `cas`) runs
+  the wrong way: today it's `lang` ← `cas` ← `numeric`.
+- **`sampling` and `contours` aren't numeric leaves:** they take an `Equation` or a
+  `Parametric`, which live at the top (`equation.rs`, `parametric.rs`). Only
+  `marching_squares` and the contour levels are pure numbers.
+- **The numeric leaves:** `quadrature`, `special`, `grid`, `ticks` use nothing; `compile`
+  uses them (and `calculus`).
+- **The top** (~2,500 lines): `work_out`, `definitions`, `equation`, `parametric`,
+  `restrict`, `tangent`, `hessdet`, `meaning`, `sampling`, `contours`.
+- **Crossing cost:** about six `pub(crate)` items would cross a crate line and become
+  `pub` (`expr::children`, `with_children`, `parser::read`, `TOO_DEEP`,
+  `simplify_keeping_holes`, …). `document`, `render` and the app import only through
+  `mathcore`'s re-exports, so a top crate named `mathcore` keeps them unchanged.
+
+How others do it: rustc and rust-analyzer split by stage into many small crates
+(`rustc_lexer`, `rustc_parse`, `rustc_ast`, …; `syntax`, `parser`, `hir`, `ide`), the
+syntax at the bottom; SymPy is one package of subpackages (`core`, `polys`, `simplify`,
+`integrals`), boundaries by convention only; Lean 4 is one package, `Lean.Parser` /
+`Lean.Elab` / `Lean.Meta` as module trees.
+
+**The user's answers** (2026-11-24, in a menu):
+1. **`lang` ← `cas` ← `numeric`**, as the code runs today: numeric turns exact math into
+   numbers and works out `diff(…)` first; `cas` can't see `numeric`, so "the CAS never
+   evaluates numerically" is enforced. Rejected: `cas` and `numeric` as siblings, which
+   would give `compile` an `Expr::Diff` arm that should never run (the objection that
+   ruled out `Expr::Apply` in O2a).
+2. **Five crates: `exact` on its own**, under `lang`. `Integer` and `Rational` (the only
+   code that knows they're i128 inside) get a crate boundary, so "outside `exact`, no code
+   does arithmetic on i128 parts" holds by the compiler, not only by module privacy.
+3. **Everything else imports through `mathcore`**, which re-exports as now: `document`,
+   `render` and the app don't change. Direct dependencies can come later if they help.
+4. **`sampling` and `contours` split:** `Grid`, `linspace`, `marching_squares` and the
+   contour levels go to `numeric`; `sample_curve`, `sample_surface`, `sample_parametric`
+   and `sample_contours` stay at the top, next to `Equation` and `Parametric`.
+
+The structure decided:
+
+```text
+mathcore  work_out, definitions, equation, parametric, restrict, tangent, hessdet,
+   │      meaning, sampling (sample_*), sample_contours; re-exports every crate below
+numeric   compile, quadrature, special, grid, ticks, contours (marching_squares, levels)
+   │
+cas       canon, simplify, factor, poly, apart, linear, modular, calculus
+   │
+lang      error, number, expr, tokenizer, syntax, parser
+   │
+exact     Integer, Rational
+```
+
+Still to settle when it's built (no decision needed unless the user wants one): each
+test file moves to the crate of what it tests; `properties.rs`, `parity.rs` and
+`stress.rs` stay in `mathcore`, since they run everything end to end; the determinism
+lints and `slow-tests` feature apply to every new crate.
