@@ -150,32 +150,51 @@ fn fs_surface(in: SurfaceOut) -> @location(0) vec4<f32> {
     return vec4<f32>((ambient + diffuse + specular) * in.color, 1.0);
 }
 
-// ---- particles (Step 5e2) ---------------------------------------------------------------
+// ---- particles (Steps 5e2, 5e3) ----------------------------------------------------------
 // A flow's particles, read straight from the buffer the compute pass steps (flow.wgsl):
 // one instance per particle, six vertices (two triangles) making a square of `look.size`
-// pixels, the same size however far away.
+// pixels, the same size however far away. With `speed`, slow particles are dim and fast
+// ones bright; with `trails`, each one's last positions are drawn behind it, fading.
 
 struct Look {
     color: vec4<f32>,  // w unused
     size: f32,         // in physical pixels
+    speed: u32,        // 1: colored by speed (the state's w)
+    trail: u32,        // positions per trail; 0: none
+    head: u32,         // the newest trail slot
+    scale: f32,        // a typical speed: the box's size per unit of time
 };
 
 @group(1) @binding(0) var<storage, read> particles: array<vec4<f32>>;
 @group(1) @binding(1) var<uniform> look: Look;
+@group(1) @binding(2) var<storage, read> trail_points: array<vec4<f32>>;
+
+const BACKGROUND_RGB = vec3<f32>(0.1, 0.1, 0.1); // gpu.rs's BACKGROUND
 
 struct ParticleOut {
     @builtin(position) position: vec4<f32>,
     @location(0) world: vec3<f32>,
+    @location(1) speed: f32,
 };
 
 @vertex
 fn vs_particle(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32) -> ParticleOut {
     var xs = array<f32, 6>(-1.0, 1.0, 1.0, -1.0, 1.0, -1.0);
     var ys = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
-    let world = particles[index].xyz;
-    let clip = frame.view_proj * vec4<f32>(world, 1.0);
+    let state = particles[index];
+    let clip = frame.view_proj * vec4<f32>(state.xyz, 1.0);
     let offset = vec2<f32>(xs[vertex], ys[vertex]) * look.size * 0.5 / (frame.viewport * 0.5);
-    return ParticleOut(vec4<f32>(clip.xy + offset * clip.w, clip.zw), world);
+    return ParticleOut(vec4<f32>(clip.xy + offset * clip.w, clip.zw), state.xyz, state.w);
+}
+
+// The line's color, or with `speed` from dim (slow) to bright (fast), on a log scale
+// around the typical speed.
+fn particle_color(speed: f32) -> vec3<f32> {
+    if (look.speed == 0u) {
+        return look.color.xyz;
+    }
+    let f = clamp(log2(max(speed, 1e-20) / look.scale) / 8.0 + 0.5, 0.0, 1.0);
+    return mix(look.color.xyz * 0.35, mix(look.color.xyz, vec3<f32>(1.0), 0.75), f);
 }
 
 @fragment
@@ -183,5 +202,36 @@ fn fs_particle(in: ParticleOut) -> @location(0) vec4<f32> {
     if (outside_box(in.world)) {
         discard;
     }
-    return vec4<f32>(look.color.xyz, 1.0);
+    return vec4<f32>(particle_color(in.speed), 1.0);
+}
+
+struct TrailOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) age: f32,      // 0 at the particle, 1 at the trail's end
+    @location(2) drawn: f32,    // 0 for a segment of no length (a trail just started)
+};
+
+// One instance per segment: particle index / (trail − 1), segment index % (trail − 1),
+// from the position `j` frames old to the one before it.
+@vertex
+fn vs_trail(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> TrailOut {
+    let segments = look.trail - 1u;
+    let particle = instance / segments;
+    let j = instance % segments;
+    let first = particle * look.trail;
+    let a = trail_points[first + (look.head + look.trail - j) % look.trail].xyz;
+    let b = trail_points[first + (look.head + look.trail - j - 1u) % look.trail].xyz;
+    let corner = segment_corner(a, b, vertex, 0.5);
+    let age = (f32(j) + corner.end) / f32(segments);
+    let drawn = select(0.0, 1.0, distance(a, b) > 0.0);
+    return TrailOut(corner.position, mix(a, b, corner.end), age, drawn);
+}
+
+@fragment
+fn fs_trail(in: TrailOut) -> @location(0) vec4<f32> {
+    if (in.drawn < 0.5 || outside_box(in.world)) {
+        discard;
+    }
+    return vec4<f32>(mix(look.color.xyz, BACKGROUND_RGB, 0.25 + 0.75 * in.age), 1.0);
 }

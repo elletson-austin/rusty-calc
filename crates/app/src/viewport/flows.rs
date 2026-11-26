@@ -1,21 +1,21 @@
-//! The flows of particles the viewport runs (Step 5e2, docs/design/odes.md; the GPU side is
-//! front G's G2): the CPU side of them. Time is the one thing that changes by itself, so it
-//! lives here, not in the document (decision 4).
+//! The flows of particles the viewport runs (Steps 5e2 and 5e3, docs/design/odes.md; the GPU
+//! side is front G's G2): the CPU side of them. Time is the one thing that changes by
+//! itself, so it lives here, not in the document (decision 4).
 //!
-//! Each frame, in 3D, `render::flow::flows` says which flows the document has; this keeps
-//! one `Running` per flow, keyed by its line's id, and follows the changes:
+//! Each frame `render::flow::flows` says which flows the document has where the view is;
+//! this keeps one `Running` per flow, keyed by its line's id, and follows the changes:
 //!
 //! ```text
-//! a new flow, new seeds, or Restart   → starting points from mathcore's seed_points,
-//!                                        the particles back at them, the time back to 0
-//! a new system text, the same seeds   → new rates on the GPU, particles where they are
-//! a flow that's gone                  → dropped, with its GPU buffers
+//! a new flow, new seeds (count, seed,   → starting points from mathcore's seed_points,
+//!   box), a new trail length, Restart     the particles back at them, the time back to 0
+//! new rates, the same seeds             → new rates on the GPU, particles where they are
+//! a flow that's gone                    → dropped, with its GPU buffers
 //! ```
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use document::ObjectId;
-use mathcore::{Definitions, parse_ode_with, seed_points};
+use mathcore::seed_points;
 use render::flow::{Flow, Seeds};
 
 use crate::viewport::gpu::{FlowFrame, Gpu, GpuFlow, Look, StepParams, method_index};
@@ -27,17 +27,14 @@ const PARTICLE_SIZE: f32 = 1.5;
 struct Running {
     /// What it was last frame: compared with this frame's to see what changed.
     flow: Flow,
-    /// Why it can't run (a function the GPU doesn't have, a cloud refused); then `gpu` is
-    /// `None`.
+    /// Why it can't run (its starting cloud was refused); then `gpu` is `None`. A system the
+    /// GPU can't step is an error on its line already (mathcore's `particle_flow`).
     problem: Option<String>,
     gpu: Option<GpuFlow>,
     /// The time of the next frame's first step.
     t: f64,
-}
-
-/// The rates of `system` as WGSL for the GPU.
-fn rates(system: &str) -> Result<String, String> {
-    parse_ode_with(system, &Definitions::default()).and_then(|s| s.wgsl_rates()).map_err(|e| e.to_string())
+    /// Frames stepped: the newest trail slot is this modulo the trail's length.
+    frames: u64,
 }
 
 /// Where the particles start, as the GPU takes them: (x, y, z, 1), padded with zeros.
@@ -54,23 +51,22 @@ fn starts(seeds: &Seeds) -> Result<Vec<[f32; 4]>, String> {
 }
 
 /// `flow` from its starting points, at time 0. `reuse` is the flow's GPU buffers from
-/// before, refilled when the count is the same.
+/// before, refilled when their sizes are the same.
 fn launch(gpu: &Gpu, flow: &Flow, reuse: Option<GpuFlow>) -> Running {
-    let prepared = rates(&flow.system).and_then(|rates| Ok((rates, starts(&flow.seeds)?)));
-    let (gpu_flow, problem) = match prepared {
-        Ok((rates, starts)) => {
+    let (gpu_flow, problem) = match starts(&flow.seeds) {
+        Ok(starts) => {
             let gpu_flow = match reuse {
                 Some(mut old) => {
-                    gpu.set_rates(&mut old, &rates);
-                    gpu.restart(old, &starts)
+                    gpu.set_rates(&mut old, &flow.rates);
+                    gpu.restart(old, &starts, flow.trails)
                 }
-                None => gpu.flow(&rates, &starts),
+                None => gpu.flow(&flow.rates, &starts, flow.trails),
             };
             (Some(gpu_flow), None)
         }
         Err(problem) => (None, Some(problem)),
     };
-    Running { flow: flow.clone(), problem, gpu: gpu_flow, t: 0.0 }
+    Running { flow: flow.clone(), problem, gpu: gpu_flow, t: 0.0, frames: 0 }
 }
 
 /// The box's corners as flow.wgsl takes them.
@@ -79,6 +75,12 @@ fn corners(bounds: render::Bounds) -> ([f32; 4], [f32; 4]) {
         [pick(bounds[0]) as f32, pick(bounds[1]) as f32, pick(bounds[2]) as f32, 0.0]
     };
     (corner(|(lo, _)| lo), corner(|(_, hi)| hi))
+}
+
+/// A typical speed for `speed`'s colors: the box's diagonal per unit of time, over 10.
+fn typical_speed(bounds: render::Bounds) -> f32 {
+    let diagonal = bounds.iter().map(|(lo, hi)| (hi - lo).powi(2)).sum::<f64>().sqrt();
+    (diagonal / 10.0).max(1e-9) as f32
 }
 
 #[derive(Default)]
@@ -111,7 +113,7 @@ impl Flows {
         self.running.iter().any(|(id, r)| r.gpu.is_some() && !self.paused.contains(id))
     }
 
-    /// Why flows can't run: a function the GPU doesn't have, or a cloud refused.
+    /// Why flows can't run: a starting cloud refused.
     pub fn problems(&self) -> Vec<String> {
         self.running.values().filter_map(|r| r.problem.clone()).collect()
     }
@@ -125,22 +127,17 @@ impl Flows {
         for flow in flows {
             let restart = self.restarts.remove(&flow.id);
             let running = match self.running.remove(&flow.id) {
-                // the same seeds, and running: only the system can have changed
-                Some(mut old) if old.flow.seeds == flow.seeds && !restart && old.gpu.is_some() => {
-                    if old.flow.system != flow.system {
-                        match (rates(&flow.system), old.gpu.as_mut()) {
-                            (Ok(rates), Some(gpu_flow)) => gpu.set_rates(gpu_flow, &rates),
-                            (Ok(_), None) => unreachable!("matched only a running flow"),
-                            (Err(problem), _) => {
-                                old.gpu = None;
-                                old.problem = Some(problem);
-                            }
-                        }
+                // the same particles: only the rates or how they look can have changed
+                Some(mut old)
+                    if old.flow.seeds == flow.seeds && old.flow.trails == flow.trails && !restart =>
+                {
+                    if let Some(gpu_flow) = old.gpu.as_mut()
+                        && old.flow.rates != flow.rates
+                    {
+                        gpu.set_rates(gpu_flow, &flow.rates);
                     }
                     Running { flow: flow.clone(), ..old }
                 }
-                // a problem stays until the system or the seeds change
-                Some(old) if old.flow == *flow && !restart && old.problem.is_some() => old,
                 old => launch(gpu, flow, old.and_then(|o| o.gpu)),
             };
             self.running.insert(flow.id, running);
@@ -148,30 +145,43 @@ impl Flows {
     }
 
     /// This frame's flows for the GPU: each stepped unless paused, its time moved on.
-    pub fn frame(&mut self, bounds: render::Bounds, pixels_per_point: f32) -> Vec<FlowFrame<'_>> {
-        let (lo, hi) = corners(bounds);
+    pub fn frame(&mut self, pixels_per_point: f32) -> Vec<FlowFrame<'_>> {
         let paused = &self.paused;
         self.running
             .iter_mut()
             .filter_map(|(id, running)| {
                 let gpu = running.gpu.as_ref()?;
+                let flow = &running.flow;
+                let (lo, hi) = corners(flow.within);
+                // a trail of k positions: this frame writes the slot after the newest
+                let trail = u64::from(flow.trails.max(1));
                 let step = (!paused.contains(id)).then(|| {
+                    running.frames += 1;
                     let step = StepParams {
                         lo,
                         hi,
                         t: running.t as f32,
-                        dt: running.flow.dt as f32,
-                        steps: running.flow.steps,
+                        dt: flow.dt as f32,
+                        steps: flow.steps,
                         count: 0, // the GPU code fills it in
-                        method: method_index(running.flow.method),
-                        _pad: [0; 3],
+                        method: method_index(flow.method),
+                        head: (running.frames % trail) as u32,
+                        trail: 0, // the GPU code fills it in
+                        speed: u32::from(flow.speed),
                     };
-                    running.t += running.flow.dt * f64::from(running.flow.steps);
+                    running.t += flow.dt * f64::from(flow.steps);
                     step
                 });
-                let [r, g, b] = running.flow.color;
-                let look =
-                    Look { color: [r, g, b, 1.0], size: PARTICLE_SIZE * pixels_per_point, _pad: [0.0; 3] };
+                let [r, g, b] = flow.color;
+                let look = Look {
+                    color: [r, g, b, 1.0],
+                    size: PARTICLE_SIZE * pixels_per_point,
+                    speed: u32::from(flow.speed),
+                    trail: 0, // the GPU code fills it in
+                    head: (running.frames % trail) as u32,
+                    scale: typical_speed(flow.within),
+                    _pad: [0.0; 3],
+                };
                 Some(FlowFrame { flow: gpu, step, look })
             })
             .collect()

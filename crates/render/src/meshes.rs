@@ -165,6 +165,8 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Hessdet { interval } => hessdet_mesh(plot, interval, region),
         PlotKind::Solution => solution_mesh(plot, region),
         PlotKind::Arrows { .. } | PlotKind::Slopes => field_mesh(plot, region),
+        // no mesh: the viewport steps and draws them on the GPU (flow.rs)
+        PlotKind::Particles => None,
     }?;
     if let Some(m) = region_test(plot) {
         mesh = restricted(mesh, &m, matches!(plot.kind(), PlotKind::Gradient { .. }))?;

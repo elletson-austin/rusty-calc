@@ -190,7 +190,7 @@ fn blank_lines_and_comments_dont_end_a_block() {
 fn an_indented_line_says_how_to_draw() {
     let r = read_texts(&["z = x*y", "    z = x", "    shade"]);
     let expected = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), \
-                    gradient [normed], hessdet [every n], from (a, b), arrows [normed] [phase], slopes [phase]";
+                    gradient [normed], hessdet [every n], from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails]";
     assert_eq!(error(&r, 1), expected);
     assert_eq!(error(&r, 2), expected);
 }
@@ -461,4 +461,81 @@ fn phase_says_whats_wrong() {
     assert!(error(&r, 4).contains("uses x"), "{}", error(&r, 4));
     assert!(error(&r, 6).contains("arrows phase"), "{}", error(&r, 6));
     assert!(error(&r, 7).contains("Usage: slopes [phase]"), "{}", error(&r, 7));
+}
+
+// ---- particles (Step 5e3) ---------------------------------------------------------------
+
+fn particles_of(readings: &[LineReading], i: usize) -> document::Particles {
+    match &readings[i].item {
+        Item::Plot(plot) => {
+            plot.particles_of().unwrap_or_else(|| panic!("line {} isn't particles", i + 1)).clone()
+        }
+        other => panic!("line {} is {other:?}, not a plot", i + 1),
+    }
+}
+
+#[test]
+fn particles_flow_under_any_system() {
+    let r = read_texts(&[
+        "x' = y, y' = -x",
+        "    particles",
+        "    particles 20000 speed trails",
+        "    particles TRAILS 32 method euler step 0.02 seed 3",
+        "x' = y, y' = z, z' = -x",
+        "    particles 500",
+        "y' = x - y",
+        "    particles speed",
+        "y'' = -sin(y)",
+        "    particles phase",
+        "a = 2",
+        "x' = a*y, y' = -x + t",
+        "    particles",
+    ]);
+    for i in [1, 2, 3, 5, 7, 9, 12] {
+        assert_eq!(kind(&r, i), PlotKind::Particles, "line {}", i + 1);
+    }
+    let plain = particles_of(&r, 1);
+    assert_eq!(plain.options, document::ParticleOptions::default());
+    assert_eq!((plain.options.count, plain.options.trails), (10_000, 0));
+    assert_eq!(plain.options.method, mathcore::Method::Rk4);
+    let looks = particles_of(&r, 2).options;
+    assert_eq!((looks.count, looks.speed, looks.trails), (20_000, true, 16));
+    let moves = particles_of(&r, 3).options;
+    assert_eq!((moves.trails, moves.method, moves.step, moves.seed), (32, mathcore::Method::Euler, 0.02, 3));
+    assert_eq!(particles_of(&r, 5).flow.dimension(), 3);
+    assert!(particles_of(&r, 9).flow.is_phase());
+    let Item::Plot(plot) = &r[2].item else { panic!() };
+    assert_eq!(plot.label(), "x' = y, y' = -x particles 20000 speed trails");
+}
+
+#[test]
+fn particles_say_whats_wrong() {
+    let r = read_texts(&[
+        "x' = y, y' = -x",
+        "    particles 2000000",
+        "    particles trails 1",
+        "    particles trails 65",
+        "    particles 1000000 trails 16",
+        "    particles speed speed",
+        "    particles step 0",
+        "    particles method leapfrog",
+        "    particles {x > 0}",
+        "y'' = -y",
+        "    particles",
+        "y' = gamma(y)",
+        "    particles",
+        "z = x*y",
+        "    particles",
+    ]);
+    assert!(error(&r, 1).contains("1000000"), "{}", error(&r, 1));
+    assert!(error(&r, 2).contains("2 to 64"), "{}", error(&r, 2));
+    assert!(error(&r, 3).contains("2 to 64"), "{}", error(&r, 3));
+    assert!(error(&r, 4).contains("trail positions"), "{}", error(&r, 4));
+    assert!(error(&r, 5).contains("Usage: particles"), "{}", error(&r, 5));
+    assert!(error(&r, 6).contains("step"), "{}", error(&r, 6));
+    assert!(error(&r, 7).contains("leapfrog"), "{}", error(&r, 7));
+    assert!(error(&r, 8).contains("can't be restricted"), "{}", error(&r, 8));
+    assert!(error(&r, 10).contains("particles phase"), "{}", error(&r, 10));
+    assert!(error(&r, 12).contains("gamma"), "{}", error(&r, 12));
+    assert_eq!(error(&r, 14), "particles draws a differential equation; line 14 isn't one");
 }

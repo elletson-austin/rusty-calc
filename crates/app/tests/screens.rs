@@ -775,3 +775,65 @@ fn lorenz_particles_on_the_gpu() {
         assert_eq!(harness.state().session.doc().view().bounds(), render::DEFAULT_BOUNDS, "the box stays");
     }
 }
+
+/// Play or pause every `particles` line's flow (see `toggle_lorenz`).
+fn toggle_particles(harness: &mut Harness<'static, CalcApp>) {
+    let ids: Vec<_> = harness
+        .state()
+        .session
+        .doc()
+        .plots()
+        .filter(|(_, plot)| plot.kind() == document::PlotKind::Particles)
+        .map(|(id, _)| id)
+        .collect();
+    for id in ids {
+        harness.state_mut().viewport.flows_mut().toggle_pause(id);
+    }
+}
+
+/// Step `frames` frames with the particles playing, then pause them again.
+fn play(harness: &mut Harness<'static, CalcApp>, frames: usize) {
+    toggle_particles(harness);
+    for _ in 0..frames {
+        harness.step();
+    }
+    toggle_particles(harness);
+}
+
+/// Step 5e3: particles under any system. A damped oscillator's particles in the xy view
+/// (plain, then colored by speed with trails), and a 3-variable system's in 3D.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn particles_under_any_system() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "x' = y, y' = -x - 0.3*y\n    particles 3000 step 0.05\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        toggle_particles(&mut harness); // paused while the view is set
+        run(&mut harness, &["view xy", "range x -4 4", "range y -3 3"]);
+        play(&mut harness, 20);
+        let doc = harness.state().session.doc();
+        let (_, plot) = doc.plots().next().unwrap();
+        let color = plot.color();
+        let plain = shot(&mut harness, "2d_particles", scale);
+        assert!(plain.count(color) > plain.visible(300.0), "{}", plain.count(color));
+
+        let id = harness.state().session.doc().entries()[1].id;
+        harness
+            .state_mut()
+            .session
+            .apply(|doc| document::actions::set_line_text(doc, id, "particles 3000 step 0.05 speed trails"));
+        play(&mut harness, 20);
+        let looks = shot(&mut harness, "2d_particles_speed_trails", scale);
+        assert_ne!(looks.pixels, plain.pixels, "speed and trails change how they look");
+
+        let file = "x' = y, y' = z, z' = -x - 0.5*y - z\n    particles 5000 speed trails 24 step 0.05\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        toggle_particles(&mut harness);
+        run(&mut harness, &["view 3d"]);
+        play(&mut harness, 20);
+        let deep = shot(&mut harness, "3d_particles", scale);
+        assert!(deep.spread() > 1.0);
+    }
+}

@@ -744,10 +744,12 @@ pub enum Subplot {
     From,
     Arrows,
     Slopes,
+    /// Its particles, moving (Step 5e3).
+    Particles,
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 8] = [
+    pub const ALL: [Subplot; 9] = [
         Subplot::Plot,
         Subplot::Contour,
         Subplot::Gradient,
@@ -756,6 +758,7 @@ impl Subplot {
         Subplot::From,
         Subplot::Arrows,
         Subplot::Slopes,
+        Subplot::Particles,
     ];
 
     /// The menu's word for it, which is also how its line starts.
@@ -769,6 +772,7 @@ impl Subplot {
             Subplot::From => "from",
             Subplot::Arrows => "arrows",
             Subplot::Slopes => "slopes",
+            Subplot::Particles => "particles",
         }
     }
 
@@ -787,6 +791,7 @@ impl Subplot {
             // a second-order equation's field is in its phase plane (5d)
             Subplot::Arrows => &["arrows", "arrows phase"],
             Subplot::Slopes => &["slopes", "slopes phase"],
+            Subplot::Particles => &["particles", "particles phase"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }
@@ -843,7 +848,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 41] = [
+pub const RESERVED_NAMES: [&str; 42] = [
     "help",
     "plot",
     "contour",
@@ -885,6 +890,7 @@ pub const RESERVED_NAMES: [&str; 41] = [
     "solution",
     "arrows",
     "slopes",
+    "particles",
 ];
 
 /// Define a constant (`a = 2`) or a function (`f(x) = x^2 + a`). Defining a name that

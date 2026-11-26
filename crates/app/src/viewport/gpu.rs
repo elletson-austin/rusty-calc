@@ -55,7 +55,12 @@ pub struct StepParams {
     pub count: u32,
     /// 0 Euler, 1 RK2, 2 RK4 (see `method_index`).
     pub method: u32,
-    pub _pad: [u32; 3],
+    /// The trail slot this frame writes (5e3).
+    pub head: u32,
+    /// Positions per trail; 0: none (filled in by the GPU code from the flow).
+    pub trail: u32,
+    /// 1: write each particle's speed in its w, for `speed`.
+    pub speed: u32,
 }
 
 /// The number flow.wgsl's `switch` takes for each method.
@@ -74,6 +79,14 @@ pub struct Look {
     pub color: [f32; 4],
     /// Each particle's side, in physical pixels.
     pub size: f32,
+    /// 1: colored by speed (5e3).
+    pub speed: u32,
+    /// Positions per trail; 0: none (filled in by the GPU code from the flow).
+    pub trail: u32,
+    /// The newest trail slot.
+    pub head: u32,
+    /// A typical speed, which colors as the middle: the box's size per unit of time.
+    pub scale: f32,
     pub _pad: [f32; 3],
 }
 
@@ -85,8 +98,12 @@ const WORKGROUP: u32 = 256;
 /// built from its rates.
 pub struct GpuFlow {
     count: u32,
+    /// Positions per trail; 0: none.
+    trail: u32,
     states: wgpu::Buffer,
     starts: wgpu::Buffer,
+    /// `trail` positions per particle, a ring (5e3); one unused position without trails.
+    trails: wgpu::Buffer,
     params: wgpu::Buffer,
     look: wgpu::Buffer,
     pipeline: wgpu::ComputePipeline,
@@ -132,6 +149,8 @@ pub struct Gpu {
     surface: wgpu::RenderPipeline,
     /// Flows (5e2): drawing particles, and the layouts their buffers are bound with.
     particle: wgpu::RenderPipeline,
+    /// Trails behind particles (5e3).
+    trail: wgpu::RenderPipeline,
     particle_layout: wgpu::BindGroupLayout,
     flow_layout: wgpu::BindGroupLayout,
     flow_pipeline_layout: wgpu::PipelineLayout,
@@ -266,6 +285,7 @@ impl Gpu {
             entries: &[
                 entry(0, wgpu::ShaderStages::VERTEX, storage(true)),
                 entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT, uniform),
+                entry(2, wgpu::ShaderStages::VERTEX, storage(true)),
             ],
         });
         let particle_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -273,43 +293,49 @@ impl Gpu {
             bind_group_layouts: &[Some(&frame_layout), Some(&particle_layout)],
             immediate_size: 0,
         });
-        let particle = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("particles"),
-            layout: Some(&particle_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_particle"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_particle"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: COLOR_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        // particles and their trails: no vertex buffers, everything read from storage
+        let from_storage = |label, vs, fs| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&particle_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: COLOR_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let particle = from_storage("particles", "vs_particle", "fs_particle");
+        let trail = from_storage("trails", "vs_trail", "fs_trail");
         let flow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("flow"),
             entries: &[
                 entry(0, wgpu::ShaderStages::COMPUTE, uniform),
                 entry(1, wgpu::ShaderStages::COMPUTE, storage(false)),
                 entry(2, wgpu::ShaderStages::COMPUTE, storage(true)),
+                entry(3, wgpu::ShaderStages::COMPUTE, storage(false)),
             ],
         });
         let flow_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -325,6 +351,7 @@ impl Gpu {
             grid,
             surface,
             particle,
+            trail,
             particle_layout,
             flow_layout,
             flow_pipeline_layout,
@@ -355,11 +382,12 @@ impl Gpu {
     }
 
     /// A flow's particles at `starts` (each (x, y, z, 1)), stepped by `rates`: mathcore's
-    /// WGSL (`OdeSystem::wgsl_rates`), which flow.wgsl is pasted after. The text is valid
-    /// WGSL (naga checks every kind of text mathcore writes: tests/wgsl.rs).
-    pub fn flow(&self, rates: &str, starts: &[[f32; 4]]) -> GpuFlow {
+    /// WGSL (`ParticleFlow::wgsl_rates`), which flow.wgsl is pasted after. The text is valid
+    /// WGSL (naga checks every kind of text mathcore writes: tests/wgsl.rs). `trail`
+    /// positions per particle are kept for its trail (0: none).
+    pub fn flow(&self, rates: &str, starts: &[[f32; 4]], trail: u32) -> GpuFlow {
         let pipeline = self.flow_pipeline(rates);
-        self.flow_with(pipeline, starts)
+        self.flow_with(pipeline, starts, trail)
     }
 
     /// New rates for a flow, its particles left where they are (a change that keeps the
@@ -368,15 +396,18 @@ impl Gpu {
         flow.pipeline = self.flow_pipeline(rates);
     }
 
-    /// The flow's particles back at new starting points.
-    pub fn restart(&self, flow: GpuFlow, starts: &[[f32; 4]]) -> GpuFlow {
-        if starts.len() as u32 == flow.count && !starts.is_empty() {
+    /// The flow's particles back at new starting points, each trail collapsed to its start.
+    pub fn restart(&self, flow: GpuFlow, starts: &[[f32; 4]], trail: u32) -> GpuFlow {
+        if starts.len() as u32 == flow.count && trail == flow.trail && !starts.is_empty() {
             let bytes = bytemuck::cast_slice(starts);
             self.queue.write_buffer(&flow.states, 0, bytes);
             self.queue.write_buffer(&flow.starts, 0, bytes);
+            if trail > 0 {
+                self.queue.write_buffer(&flow.trails, 0, bytemuck::cast_slice(&trail_ring(starts, trail)));
+            }
             return flow;
         }
-        self.flow_with(flow.pipeline, starts)
+        self.flow_with(flow.pipeline, starts, trail)
     }
 
     fn flow_pipeline(&self, rates: &str) -> wgpu::ComputePipeline {
@@ -395,21 +426,21 @@ impl Gpu {
         })
     }
 
-    fn flow_with(&self, pipeline: wgpu::ComputePipeline, starts: &[[f32; 4]]) -> GpuFlow {
-        // a buffer can't be empty: no particles still has room for one, unused
-        let contents: &[[f32; 4]] = if starts.is_empty() { &[[0.0; 4]] } else { starts };
-        let buffer = |label, usage| {
+    fn flow_with(&self, pipeline: wgpu::ComputePipeline, starts: &[[f32; 4]], trail: u32) -> GpuFlow {
+        // a buffer can't be empty: no particles (or no trails) still has room for one, unused
+        let unused: &[[f32; 4]] = &[[0.0; 4]];
+        let buffer = |label, contents: &[[f32; 4]], usage| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
-                contents: bytemuck::cast_slice(contents),
+                contents: bytemuck::cast_slice(if contents.is_empty() { unused } else { contents }),
                 usage,
             })
         };
-        let states = buffer(
-            "flow states",
-            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-        );
-        let starts_buffer = buffer("flow starts", wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+        let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let states = buffer("flow states", starts, storage | wgpu::BufferUsages::COPY_SRC);
+        let starts_buffer = buffer("flow starts", starts, storage);
+        let ring = if trail > 0 { trail_ring(starts, trail) } else { Vec::new() };
+        let trails = buffer("flow trails", &ring, storage | wgpu::BufferUsages::COPY_SRC);
         let uniform = |label, size: usize| {
             self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -427,6 +458,7 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: states.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: starts_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: trails.as_entire_binding() },
             ],
         });
         let draw_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -435,12 +467,15 @@ impl Gpu {
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: states.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: look.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: trails.as_entire_binding() },
             ],
         });
         GpuFlow {
             count: starts.len() as u32,
+            trail,
             states,
             starts: starts_buffer,
+            trails,
             params,
             look,
             pipeline,
@@ -455,7 +490,7 @@ impl Gpu {
         if flow.count == 0 {
             return;
         }
-        let step = StepParams { count: flow.count, ..step };
+        let step = StepParams { count: flow.count, trail: flow.trail, ..step };
         self.queue.write_buffer(&flow.params, 0, bytemuck::bytes_of(&step));
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(&flow.pipeline);
@@ -473,7 +508,18 @@ impl Gpu {
 
     /// The particles' states, read back from the GPU (waits for it): for the tests.
     pub fn read_states(&self, flow: &GpuFlow) -> Vec<[f32; 4]> {
-        let size = flow.states.size();
+        self.read_back(&flow.states, flow.count as usize)
+    }
+
+    /// Every particle's trail, one after another (`trail` positions each), read back: for
+    /// the tests.
+    pub fn read_trails(&self, flow: &GpuFlow) -> Vec<[f32; 4]> {
+        self.read_back(&flow.trails, (flow.count * flow.trail) as usize)
+    }
+
+    /// The first `count` positions of `buffer` (waits for the GPU).
+    fn read_back(&self, buffer: &wgpu::Buffer, count: usize) -> Vec<[f32; 4]> {
+        let size = buffer.size();
         let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("flow read back"),
             size,
@@ -481,13 +527,13 @@ impl Gpu {
             mapped_at_creation: false,
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        encoder.copy_buffer_to_buffer(&flow.states, 0, &staging, 0, size);
+        encoder.copy_buffer_to_buffer(buffer, 0, &staging, 0, size);
         self.queue.submit([encoder.finish()]);
         staging.map_async(wgpu::MapMode::Read, .., |result| result.expect("the read-back buffer maps"));
         self.device.poll(wgpu::PollType::wait_indefinitely()).expect("the GPU finishes");
         let view = staging.get_mapped_range(..).expect("mapped above");
-        let states: Vec<[f32; 4]> = bytemuck::cast_slice(&view).to_vec();
-        states.into_iter().take(flow.count as usize).collect()
+        let positions: Vec<[f32; 4]> = bytemuck::cast_slice(&view).to_vec();
+        positions.into_iter().take(count).collect()
     }
 
     /// Draw `meshes` (in order), then each flow's particles (stepped first where asked),
@@ -510,7 +556,8 @@ impl Gpu {
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         for flow in flows {
-            self.queue.write_buffer(&flow.flow.look, 0, bytemuck::bytes_of(&flow.look));
+            let look = Look { trail: flow.flow.trail, ..flow.look };
+            self.queue.write_buffer(&flow.flow.look, 0, bytemuck::bytes_of(&look));
             if let Some(step) = flow.step {
                 self.encode_step(&mut encoder, flow.flow, step);
             }
@@ -553,6 +600,12 @@ impl Gpu {
                         pass.draw(0..mesh.vertex_count, 0..1);
                     }
                 }
+            }
+            // trails first, so their particles are drawn on top
+            pass.set_pipeline(&self.trail);
+            for flow in flows.iter().filter(|f| f.flow.count > 0 && f.flow.trail > 1) {
+                pass.set_bind_group(1, &flow.flow.draw_group, &[]);
+                pass.draw(0..6, 0..flow.flow.count * (flow.flow.trail - 1)); // a quad per segment
             }
             pass.set_pipeline(&self.particle);
             for flow in flows.iter().filter(|f| f.flow.count > 0) {
@@ -604,4 +657,10 @@ impl Gpu {
         });
         self.target = Some(target);
     }
+}
+
+/// Each particle's trail at its start: `trail` copies of each starting point, one particle
+/// after another (no segment has any length until it moves).
+fn trail_ring(starts: &[[f32; 4]], trail: u32) -> Vec<[f32; 4]> {
+    starts.iter().flat_map(|s| std::iter::repeat_n(*s, trail as usize)).collect()
 }

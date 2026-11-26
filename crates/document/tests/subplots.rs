@@ -122,15 +122,17 @@ fn a_differential_equation_is_drawn_from_a_point_or_as_its_field() {
     // Step 5c: a system in the plane offers its solution and its field, and nothing else
     let (d, ids) =
         doc(&["x' = y, y' = -x", "y' = x - y", "y'' = -y", "x' = y, y' = -x + t", "x' = y, y' = z, z' = -x"]);
-    use Subplot::{Arrows, From, Slopes};
-    assert_eq!(subplot_choices(&d, ids[0]), [From, Arrows, Slopes]);
-    assert_eq!(subplot_choices(&d, ids[1]), [From, Arrows, Slopes]);
+    use Subplot::{Arrows, From, Particles, Slopes};
+    assert_eq!(subplot_choices(&d, ids[0]), [From, Arrows, Slopes, Particles]);
+    assert_eq!(subplot_choices(&d, ids[1]), [From, Arrows, Slopes, Particles]);
     // a second-order equation's field is in its phase plane (5d)
-    assert_eq!(subplot_choices(&d, ids[2]), [From, Arrows, Slopes]);
+    assert_eq!(subplot_choices(&d, ids[2]), [From, Arrows, Slopes, Particles]);
+    assert_eq!(texts(&add_subplot(&d, ids[2], Particles).doc)[3], "    particles phase");
     assert_eq!(texts(&add_subplot(&d, ids[2], Arrows).doc)[3], "    arrows phase");
     // no field in the plane: only solutions, from a point of the right size
-    assert_eq!(subplot_choices(&d, ids[3]), [From]);
-    assert_eq!(subplot_choices(&d, ids[4]), [From]);
+    // a system that uses t, or of three variables: no field, but particles (5e3)
+    assert_eq!(subplot_choices(&d, ids[3]), [From, Particles]);
+    assert_eq!(subplot_choices(&d, ids[4]), [From, Particles]);
     let out = add_subplot(&d, ids[2], From);
     assert_eq!(texts(&out.doc)[3], "    from (0, 1, 0)", "y(0) = 1, y'(0) = 0");
     let out = add_subplot(&d, ids[1], Slopes);

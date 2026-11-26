@@ -36,7 +36,18 @@ fn ode(text: &str) -> OdeSystem {
 const EVERYWHERE: ([f32; 4], [f32; 4]) = ([-1e30, -1e30, -1e30, 0.0], [1e30, 1e30, 1e30, 0.0]);
 
 fn params(method: Method, dt: f32, steps: u32, (lo, hi): ([f32; 4], [f32; 4])) -> StepParams {
-    StepParams { lo, hi, t: 0.0, dt, steps, count: 0, method: method_index(method), _pad: [0; 3] }
+    StepParams {
+        lo,
+        hi,
+        t: 0.0,
+        dt,
+        steps,
+        count: 0,
+        method: method_index(method),
+        head: 0,
+        trail: 0,
+        speed: 0,
+    }
 }
 
 /// `starts` stepped by `system` on the GPU, `frames × steps` steps of dt, and on the CPU by
@@ -54,7 +65,8 @@ fn gpu_against_cpu(
     let gpu_starts: Vec<[f32; 4]> =
         starts.iter().map(|s| [s[0] as f32, s[1] as f32, s[2] as f32, 1.0]).collect();
     let rates = system.wgsl_rates().unwrap();
-    let gpu = step_on_gpu(state, &rates, &gpu_starts, params(method, dt as f32, steps, EVERYWHERE), frames);
+    let gpu =
+        step_on_gpu(state, &rates, &gpu_starts, params(method, dt as f32, steps, EVERYWHERE), frames, 0).0;
 
     let mut cpu: Vec<f64> = starts.iter().flat_map(|s| s[..n].to_vec()).collect();
     for k in 0..frames * steps as usize {
@@ -114,12 +126,50 @@ fn a_particle_leaving_the_box_starts_again() {
     let starts = [[0.0, 0.5, 0.0, 1.0], [0.9, 0.0, 0.0, 1.0]];
     let unit = ([-1.0, -1.0, -1.0, 0.0], [1.0, 1.0, 1.0, 0.0]);
     // 5 steps of 0.1: the first moves to 0.5; the second passes 1 and is back at 0.9
-    let moved = step_on_gpu(&state, &rates, &starts, params(Method::Euler, 0.1, 5, unit), 1);
+    let moved = step_on_gpu(&state, &rates, &starts, params(Method::Euler, 0.1, 5, unit), 1, 0).0;
     assert!((moved[0][0] - 0.5).abs() < 1e-5, "{moved:?}");
     assert_eq!(moved[1][0], 0.9, "{moved:?}");
     // a state that stops being finite starts again too: y' = y² from 1 blows up at t = 1
     let rates = ode("x' = 0, y' = y^2").wgsl_rates().unwrap();
-    let blown =
-        step_on_gpu(&state, &rates, &[[0.0, 1.0, 0.0, 1.0]], params(Method::Rk4, 0.01, 200, EVERYWHERE), 1);
+    let blown = step_on_gpu(
+        &state,
+        &rates,
+        &[[0.0, 1.0, 0.0, 1.0]],
+        params(Method::Rk4, 0.01, 200, EVERYWHERE),
+        1,
+        0,
+    )
+    .0;
     assert_eq!(blown[0][1], 1.0, "{blown:?}");
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn speed_and_trails() {
+    // Step 5e3: with `speed`, a particle's w is its speed; `trails` keep its last positions
+    let _turn = gpu_turn();
+    let (_harness, state) = render_state();
+    let rates = ode("x' = y, y' = -x").wgsl_rates().unwrap();
+    let starts = [[3.0, 0.0, 0.0, 1.0], [0.0, 0.5, 0.0, 1.0]];
+    let step = StepParams { speed: 1, ..params(Method::Rk4, 0.01, 10, EVERYWHERE) };
+    let (states, _) = step_on_gpu(&state, &rates, &starts, step, 3, 0);
+    // on a circle of radius r the speed is r
+    assert!((states[0][3] - 3.0).abs() < 1e-3, "{states:?}");
+    assert!((states[1][3] - 0.5).abs() < 1e-3, "{states:?}");
+
+    // x' = 1 from 0, a step of 0.1 a frame, a trail of 4: after 3 frames the ring holds the
+    // start (slot 0) and each frame's position in the slot after it
+    let rates = ode("x' = 1, y' = 0").wgsl_rates().unwrap();
+    let wide = ([-10.0, -10.0, -10.0, 0.0], [10.0, 10.0, 10.0, 0.0]);
+    let (_, trails) =
+        step_on_gpu(&state, &rates, &[[0.0, 0.0, 0.0, 1.0]], params(Method::Euler, 0.1, 1, wide), 3, 4);
+    let xs: Vec<f32> = trails.iter().map(|p| p[0]).collect();
+    for (got, want) in xs.iter().zip([0.0, 0.1, 0.2, 0.3]) {
+        assert!((got - want).abs() < 1e-6, "{xs:?}");
+    }
+    // a particle that starts again collapses its whole trail to its start
+    let narrow = ([-1.0, -1.0, -1.0, 0.0], [0.15, 1.0, 1.0, 0.0]);
+    let (_, trails) =
+        step_on_gpu(&state, &rates, &[[0.0, 0.0, 0.0, 1.0]], params(Method::Euler, 0.1, 1, narrow), 3, 4);
+    assert!(trails.iter().all(|p| p[0] == 0.0 || (p[0] - 0.1).abs() < 1e-6), "{trails:?}");
 }

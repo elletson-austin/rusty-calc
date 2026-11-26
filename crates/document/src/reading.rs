@@ -29,7 +29,7 @@ use crate::actions::checked_definition;
 use crate::commands::{self, Command};
 use crate::document::Slider;
 use crate::format::shortest;
-use crate::plot::{Color, LorenzAttractor, Plot, PlotKind};
+use crate::plot::{Color, LorenzAttractor, ParticleOptions, Plot, PlotKind};
 
 /// The most lines a document holds (the same limit as a file's).
 pub const MAX_LINES: usize = crate::script::MAX_LINES;
@@ -138,6 +138,8 @@ pub(crate) enum Style {
     Slopes {
         phase: bool,
     },
+    /// An ODE's particles, moving (Step 5e3).
+    Particles(ParticleOptions),
 }
 
 impl Style {
@@ -162,6 +164,7 @@ impl Style {
                 )
             }
             Style::Slopes { phase } => format!("slopes{}", if *phase { " phase" } else { "" }),
+            Style::Particles(options) => format!("particles{}", options.words()),
         }
     }
 }
@@ -209,6 +212,7 @@ pub(crate) fn draw(
         Style::Slopes { phase } => {
             Plot::field(plane_field(&parse_ode_with(formula, defs)?, *phase)?, color, PlotKind::Slopes)
         }
+        Style::Particles(options) => Plot::particles(&parse_ode_with(formula, defs)?, *options, color),
     }
 }
 
@@ -240,7 +244,7 @@ const BAR_COMMANDS: [&str; 16] = [
     "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], from (a, b), arrows [normed] [phase], slopes [phase]";
+const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails]";
 
 /// Reads every line (see the module comment). Always one `LineReading` per line.
 pub fn read(lines: &[Line]) -> Reading {
@@ -406,11 +410,14 @@ fn read_indented(
     if is_parametric(formula) && !matches!(style, Style::Plot { .. }) {
         return error(format!("line {n} is a curve or a point: it can only be plotted (plot)"));
     }
-    let ode_style = matches!(style, Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. });
+    let ode_style = matches!(
+        style,
+        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_)
+    );
     match (is_ode(formula), ode_style) {
         (true, false) => {
             return error(format!(
-                "line {n} is a differential equation: draw it with from (a, b), arrows or slopes"
+                "line {n} is a differential equation: draw it with from (a, b), arrows, slopes or particles"
             ));
         }
         (false, true) => {
@@ -473,7 +480,9 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
             Command::Hessdet { equation: formula.to_string(), interval: *interval, color: None }.to_string()
         }
         // never a row of its own: these lines are only ever indented under their system
-        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } => style.short_form(),
+        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_) => {
+            style.short_form()
+        }
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -662,6 +671,10 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
                 Shape::Indented { style: Style::Slopes { phase: words.contains(&"phase") }, own: None }
             }
             None => Shape::Error("Usage: slopes [phase], under a differential equation".to_string()),
+        },
+        "particles" => match ParticleOptions::read(rest) {
+            Ok(options) => Shape::Indented { style: Style::Particles(options), own: None },
+            Err(message) => Shape::Error(message),
         },
         _ => usage(),
     }

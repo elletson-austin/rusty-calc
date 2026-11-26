@@ -1,4 +1,4 @@
-// Stepping a flow's particles (Step 5e2; front G's G2, docs/design/gpu-compute.md).
+// Stepping a flow's particles (Steps 5e2 and 5e3; front G's G2, docs/design/gpu-compute.md).
 // mathcore writes `fn rates(t, s) -> vec3<f32>` and its rc_ helpers (numeric/wgsl.rs);
 // they're pasted in front of this text, which steps every particle `steps` times a frame.
 //
@@ -6,7 +6,8 @@
 // to one changes the other, and the GPU tests compare them (tests/flows.rs).
 //
 // A particle is only stepped inside the box (the user's, 2026-11-25): one that leaves it, or
-// stops being finite, goes back to where it started and waits for the next frame.
+// stops being finite, goes back to where it started and waits for the next frame. Its speed
+// goes in its w (for `speed`), and its trail keeps its last `trail` positions (`trails`).
 
 struct Params {
     lo: vec4<f32>,      // the box (w unused)
@@ -16,11 +17,15 @@ struct Params {
     steps: u32,         // steps this frame
     count: u32,         // particles
     method: u32,        // 0 Euler, 1 RK2 (Heun's), 2 RK4: mathcore's Method
+    head: u32,          // the trail slot this frame writes
+    trail: u32,         // positions per trail; 0: no trails
+    speed: u32,         // 1: write each particle's speed in its w
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read_write> states: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read> starts: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read_write> trails: array<vec4<f32>>;
 
 // One step of dt from (t, s): Rates::step in numeric/ode.rs.
 fn step(t: f32, s: vec3<f32>, dt: f32) -> vec3<f32> {
@@ -56,12 +61,29 @@ fn step_particles(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     var s = states[i].xyz;
+    var restarted = false;
     for (var k = 0u; k < params.steps; k++) {
         s = step(params.t + f32(k) * params.dt, s, params.dt);
         if (!inside(s)) {
             s = starts[i].xyz;
+            restarted = true;
             break;
         }
     }
-    states[i] = vec4<f32>(s, 1.0);
+    var speed = 1.0;
+    if (params.speed != 0u) {
+        speed = length(rates(params.t + f32(params.steps) * params.dt, s));
+    }
+    states[i] = vec4<f32>(s, speed);
+    if (params.trail > 0u) {
+        let first = i * params.trail;
+        if (restarted) {
+            // the whole trail collapses to the start, so no segment jumps across the box
+            for (var k = 0u; k < params.trail; k++) {
+                trails[first + k] = vec4<f32>(s, 1.0);
+            }
+        } else {
+            trails[first + params.head] = vec4<f32>(s, 1.0);
+        }
+    }
 }

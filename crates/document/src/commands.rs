@@ -288,7 +288,7 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             usage(&format!("'{name}' only works in the command bar."))
         }
         _ if is_ode(line) => usage(
-            "a differential equation goes in the editor, with lines under it that draw it: from (1, 0), arrows, slopes",
+            "a differential equation goes in the editor, with lines under it that draw it: from (1, 0), arrows, slopes, particles",
         ),
         _ if is_definition(line) => {
             actions::checked_definition(line).map(Command::Define).map_err(ParseError::Message)

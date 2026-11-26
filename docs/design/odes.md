@@ -1,6 +1,6 @@
 # Step 5: ODE systems
 
-Status: decided; 5a–5d, 5e1 and 5e2 built · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
+Status: decided; 5a–5d, 5e1–5e3 built · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
 Dates: discussed and decided 2026-11-25; 5e (particles on the GPU) decided 2026-11-25
 
 Differential equations written as text, stepped by pure functions in mathcore, and drawn as
@@ -228,7 +228,7 @@ That's fine for a picture of the flow; `from` curves stay f64 on the CPU.
         2026-11-25**; see "5e1 as built" below.
   - [x] **5e2.** **Done 2026-11-25**; see "5e2 as built" below. The `lorenz` line drawn: the GPU flow, live and restart, play/pause/restart
         in its panel (the viewport's "isn't drawn yet" message goes).
-  - [ ] **5e3.** The `particles` line under any system, with `speed` and `trails` (and on
+  - [x] **5e3.** **Done 2026-11-25**; see "5e3 as built" below. The `particles` line under any system, with `speed` and `trails` (and on
         `lorenz`); the row's "+" menu offers `particles`.
   - [ ] **5e4.** Performance at 100,000 and 1,000,000 in debug; the per-frame budget set
         from it.
@@ -568,3 +568,79 @@ line), and the screenshot `lorenz_particles_on_the_gpu` (the attractor in a box 
 it; particles in both halves of the view; the default box filled by particles starting
 again, the note, the range unchanged). Full tier: 1010 workspace tests, 72 properties at
 20,000 cases; the 24 screenshot tests and 3 GPU flow tests pass.
+
+## 5e3 as built (2026-11-25)
+
+`particles [n] [speed] [trails [k]] [method euler|rk2|rk4] [step h] [seed s] [phase]` is an
+indented line under a system, like `from`, `arrows` and `slopes`; the row's "+" menu
+offers it (`particles`, then `particles phase`).
+
+```text
+x' = y, y' = -x - 0.3*y
+    particles 3000 speed trails       spirals in, dim where slow, with fading trails
+x' = y, y' = z, z' = -x - 0.5*y - z
+    particles 5000 trails 24          in the 3D box
+```
+
+```text
+mathcore ode.rs       ParticleFlow, particle_flow(&system, phase): what a particle is, and
+                      its WGSL, written when the line is read
+document plot.rs      ParticleOptions (read, words), Particles, PlotKind::Particles
+render flow.rs        Space (the 3D box, or a 2D view's sampling window); Flow carries
+                      the WGSL, its box (within), speed and trails
+app flow.wgsl         a particle's speed in its w; the trail ring
+app shaders.wgsl      speed's colors; vs_trail/fs_trail, a quad per trail segment
+```
+
+**Differs from the design / found:**
+
+- **What a particle is** (mathcore's `FlowOf`): a system's state, 2 or 3 numbers, stepped
+  in t; one equation y′ = f(x, y) as (x, y) moving by (1, f), so each particle has its own
+  x (`wgsl_slope_rates`, the rates' slots named `s.x`, `s.y` instead of `t`, `s.x`); a
+  second-order equation's (y, y′) with `phase`. Unlike `arrows` and `slopes`, **a system
+  that uses t flows**: every particle shares the time, so its picture at each moment is
+  right. Refused: second order without `phase` ("particles phase"), a phase plane that
+  uses x, order 3, and rates the GPU can't run.
+- **The WGSL is written when the line is read**, so "particles can't use gamma" is an
+  error on the line, and a system that uses definitions (`a = 2`) works: the flow carries
+  the document's WGSL. 5e2's viewport read the Lorenz text again without definitions;
+  that's gone.
+- **`step h` is the time a frame moves**, one step of that size per frame (0.01 unless
+  given). There's no steps-per-frame word.
+- **Where they run**: a 3-variable flow in 3D only; a flow in the plane in the xy view and
+  at z = 0 in 3D (where its solutions lie); never in xz or yz. In 3D the box is the 3D box
+  (z kept within (−1, 1) for one in the plane); in the xy view it's the window contours
+  are sampled over (`SampleWindow`: wider than the view, kept while panning stays inside
+  it), so a small pan doesn't start the flow again; a bigger one does, since the box is
+  part of the seeds. Particles start uniformly in the box.
+- **`speed`**: the compute pass writes each particle's speed |rates| in its w (one more
+  evaluation per frame, only with `speed`); the particle is drawn from dim (35% of its
+  color) to bright (toward white), on a log scale around a typical speed, the box's
+  diagonal over 10 per unit of time.
+- **`trails`**: a ring of k positions per particle (16 unless given; 2 to 64); the frame's
+  slot is the frame count modulo k, kept by the viewport. A particle that starts again
+  fills its whole ring with its start, so no segment jumps across the box. Drawn as thin
+  quads (half the line width), fading to the background with age, before the particles.
+- **Bounds**: n ≤ 1,000,000; n × k ≤ 4,000,000 positions (64 MB; the design's 16,000,000
+  would pass wgpu's 128 MB default for one storage buffer).
+- **What restarts a flow** now includes a new trail length (the ring is a buffer of that
+  size). New rates keep the particles, as in 5e2.
+- **`particles` is a reserved name** (a kind name); `speed`, `trails` and `phase` are
+  words of the line only.
+- **The `lorenz` line doesn't take `speed` and `trails`**: it becomes a preset (decision
+  9, 5e5) whose `particles` line will.
+
+**Tests:** mathcore `tests/flow.rs` (a system flows by its own rates, t included; one
+equation's WGSL moves x itself; the phase plane; what a flow refuses), document
+`reading.rs` (each option, defaults, the label; each refusal: too many, a trail too short
+or long, too many trail positions, a word twice, step 0, an unknown method, a restriction,
+second order without phase, gamma, under a non-ODE), `subplots.rs` (the "+" menu offers
+particles, also for a system with t or three variables; `particles phase` for second
+order), the script round trip's `PIECES`, render `tests/flow.rs` (a particles line is a
+flow with the document's WGSL, a = 2 inlined; its box in 3D and in the xy view; where each
+kind runs; hidden isn't run), app GPU `tests/flows.rs` (`speed_and_trails`: w is the speed
+on circles of radius 3 and 0.5; the ring fills in order; starting again collapses it),
+`tests/wgsl.rs` (the new template and shaders pass naga), and the screenshot
+`particles_under_any_system` (plain particles in xy in the line's color; with speed and
+trails, a different picture; a 3-variable flow in 3D). Full tier: 1018 workspace tests, 72
+properties at 20,000 cases; 25 screenshot tests, 4 GPU flow tests.

@@ -17,7 +17,7 @@ use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::compile;
 use crate::numeric::ode::{MAX_STEPS, Method, Rates};
 use crate::numeric::random::Random;
-use crate::numeric::wgsl::wgsl_rates;
+use crate::numeric::wgsl::{wgsl_rates, wgsl_slope_rates};
 use crate::parametric::{number_in, range_texts_in, split_tuple};
 use crate::work_out::parse_with;
 
@@ -360,6 +360,96 @@ pub fn plane_field(system: &OdeSystem, phase: bool) -> Result<PlaneField> {
         }
     };
     Ok(PlaneField { system: system.clone(), of })
+}
+
+// ---- flows of particles: `particles` lines (Step 5e3) ----------------------------------
+
+/// What a `particles` line moves (Step 5e3, docs/design/odes.md, decision 7): a system's
+/// particles, and the WGSL the GPU steps them by (written once, when the line is read, so
+/// a function the GPU doesn't have is an error on the line).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParticleFlow {
+    system: OdeSystem,
+    of: FlowOf,
+    wgsl: String,
+}
+
+/// What a particle is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FlowOf {
+    /// A system's state, 2 or 3 numbers, stepped in t (which every particle shares, so a
+    /// system may use t).
+    System,
+    /// One equation y′ = f(x, y): (x, y), moving by (1, f), so each particle has its own x.
+    Slopes,
+    /// A second-order equation's phase plane (5d): (y, y′).
+    Phase,
+}
+
+impl ParticleFlow {
+    pub fn system(&self) -> &OdeSystem {
+        &self.system
+    }
+
+    /// How many coordinates a particle has: 2 in the plane, 3 for a system of three.
+    pub fn dimension(&self) -> usize {
+        match self.of {
+            FlowOf::Slopes | FlowOf::Phase => 2,
+            FlowOf::System => self.system.dimension(),
+        }
+    }
+
+    pub fn is_phase(&self) -> bool {
+        self.of == FlowOf::Phase
+    }
+
+    /// `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>` and its helpers (`numeric/wgsl.rs`):
+    /// s a particle, padded with zeros.
+    pub fn wgsl_rates(&self) -> String {
+        self.wgsl.clone()
+    }
+
+    /// How many nodes one evaluation of the rates visits.
+    pub fn cost(&self) -> f64 {
+        self.system.cost()
+    }
+}
+
+/// The flow of `system`'s particles, in its phase plane when `phase`. Refused, saying why:
+/// second order without `phase` (a graph y(x) doesn't flow), a phase plane that uses x,
+/// `phase` on anything but second order, an equation of order 3, or rates the GPU can't
+/// run (gamma, an integral, …).
+pub fn particle_flow(system: &OdeSystem, phase: bool) -> Result<ParticleFlow> {
+    let n = system.dimension();
+    let one_equation = system.independent() == "x";
+    let of = match (one_equation, n, phase) {
+        (true, 2, true) => {
+            if system.rates.iter().any(|rate| free_vars(rate).contains("x")) {
+                return Err(MathError::new(
+                    "this equation uses x, so its phase plane changes with x: particles can't flow in it",
+                ));
+            }
+            FlowOf::Phase
+        }
+        (_, _, true) => return Err(MathError::new(PHASE_USAGE)),
+        (true, 1, false) => FlowOf::Slopes,
+        (true, 2, false) => {
+            return Err(MathError::new(
+                "a second-order equation's particles flow in its phase plane, (y, y') on the axes: particles phase",
+            ));
+        }
+        (true, _, false) => {
+            return Err(MathError::new(format!(
+                "an equation of order {n} has no flow to draw: draw its solutions with from"
+            )));
+        }
+        (false, _, false) => FlowOf::System,
+    };
+    let wgsl = match of {
+        FlowOf::Slopes => wgsl_slope_rates(&system.compiled)?,
+        FlowOf::System | FlowOf::Phase => wgsl_rates(&system.compiled)?,
+    };
+    Ok(ParticleFlow { system: system.clone(), of, wgsl })
 }
 
 /// What `phase` is for, when it's used on something else.

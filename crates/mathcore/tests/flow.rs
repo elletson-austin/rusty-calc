@@ -216,3 +216,56 @@ fn what_a_cloud_refuses() {
     }
     assert_eq!(seed_points(0, 0, &normal(1.0, unit)).unwrap(), Vec::<f64>::new());
 }
+
+// ---- particle flows: what a `particles` line moves (Step 5e3) ---------------------------
+
+use mathcore::particle_flow;
+
+#[test]
+fn a_system_flows_by_its_own_rates() {
+    // two or three variables; t is fine, since every particle shares the time
+    for (text, dimension) in
+        [("x' = y, y' = -x", 2), ("x' = y, y' = -x + sin(t)", 2), ("x' = y, y' = z, z' = -x", 3)]
+    {
+        let system = ode(text);
+        let flow = particle_flow(&system, false).unwrap_or_else(|e| panic!("{text}: {e}"));
+        assert_eq!(flow.dimension(), dimension, "{text}");
+        assert!(!flow.is_phase());
+        assert_eq!(flow.wgsl_rates(), system.wgsl_rates().unwrap(), "{text}");
+    }
+}
+
+#[test]
+fn one_equation_flows_in_the_plane_with_x_moving() {
+    // y' = f(x, y): each particle is (x, y), with x' = 1 and y' = f
+    let flow = particle_flow(&ode("y' = x - y"), false).unwrap();
+    assert_eq!(flow.dimension(), 2);
+    let text = flow.wgsl_rates();
+    let rates = &text[text.find("fn rates(").unwrap()..];
+    assert!(rates.contains("s.x - s.y"), "x is the particle's own: {rates}");
+    assert!(rates.contains("return vec3<f32>(1.0f, v0, 0.0f);"), "{rates}");
+    assert!(!rates.contains(" t "), "{rates}");
+}
+
+#[test]
+fn a_second_order_equation_flows_in_its_phase_plane() {
+    let flow = particle_flow(&ode("y'' = -sin(y) - 0.2*y'"), true).unwrap();
+    assert!(flow.is_phase());
+    assert_eq!(flow.dimension(), 2);
+    assert_eq!(flow.wgsl_rates(), ode("y'' = -sin(y) - 0.2*y'").wgsl_rates().unwrap());
+}
+
+#[test]
+fn what_a_particle_flow_refuses() {
+    for (text, phase, says) in [
+        ("y'' = -y", false, "particles phase"),
+        ("y'' = -y + x", true, "uses x"),
+        ("y''' = -y", false, "order 3"),
+        ("y' = -y", true, "phase draws"),
+        ("x' = y, y' = -x", true, "phase draws"),
+        ("y' = gamma(y)", false, "gamma"),
+    ] {
+        let error = particle_flow(&ode(text), phase).expect_err(text).to_string();
+        assert!(error.contains(says), "{text}: {error}");
+    }
+}

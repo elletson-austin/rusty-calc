@@ -27,8 +27,8 @@ pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, Slider}
 pub use format::{format_g, shortest, tidy};
 pub use plot::{
     CONTOUR_SAMPLES, CURVE_SAMPLES, Color, FIELD_SAMPLES, GRADIENT_SAMPLES, LorenzAttractor, MAX_FLOW_STEPS,
-    MAX_PLOT_COST, Plot, PlotKind, SURFACE_SAMPLES, Simulation, TANGENT_SAMPLES, color_from_hex,
-    color_to_hex, rgb,
+    MAX_PLOT_COST, MAX_TRAIL, MAX_TRAIL_POSITIONS, ParticleOptions, Particles, Plot, PlotKind,
+    SURFACE_SAMPLES, Simulation, TANGENT_SAMPLES, color_from_hex, color_to_hex, rgb,
 };
 pub use script::{load_script, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};

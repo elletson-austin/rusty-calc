@@ -80,26 +80,43 @@ fn rc_pow(a: f32, b: f32) -> f32 {
 pub(crate) fn wgsl_rates(rates: &Rates) -> Result<String> {
     let compiled = rates.compiled();
     assert!(compiled.len() <= 3, "a system has at most 3 state variables, not {}", compiled.len());
-    let mut w = Writer { body: String::new(), lets: 0 };
+    let mut w = Writer { body: String::new(), lets: 0, slots: &["t", "s.x", "s.y", "s.z"] };
     let mut outputs = Vec::with_capacity(3);
     for rate in compiled {
         outputs.push(w.node(rate.root())?);
     }
-    outputs.resize(3, "0.0f".to_string());
-    let mut text = String::from(HELPERS);
-    text.push_str("fn rates(t: f32, s: vec3<f32>) -> vec3<f32> {\n");
-    text.push_str(&w.body);
-    let _ = writeln!(text, "    return vec3<f32>({});\n}}", outputs.join(", "));
-    Ok(text)
+    Ok(w.module(outputs))
 }
 
-/// The function's body so far, and how many `let`s it has.
+/// One equation y′ = f(x, y) as a flow in the plane (Step 5e3): each particle is (x, y),
+/// moving by (1, f), so x is the particle's own (`s.x`), not the shared time. Its rates
+/// have inputs (x, y).
+pub(crate) fn wgsl_slope_rates(rates: &Rates) -> Result<String> {
+    let compiled = rates.compiled();
+    assert_eq!(compiled.len(), 1, "one equation has one rate");
+    let mut w = Writer { body: String::new(), lets: 0, slots: &["s.x", "s.y"] };
+    let slope = w.node(compiled[0].root())?;
+    Ok(w.module(vec!["1.0f".to_string(), slope]))
+}
+
+/// The function's body so far, how many `let`s it has, and what each input slot is.
 struct Writer {
     body: String,
     lets: usize,
+    slots: &'static [&'static str],
 }
 
 impl Writer {
+    /// The whole text: the helpers, then `rates` returning `outputs`, padded with zeros.
+    fn module(self, mut outputs: Vec<String>) -> String {
+        outputs.resize(3, "0.0f".to_string());
+        let mut text = String::from(HELPERS);
+        text.push_str("fn rates(t: f32, s: vec3<f32>) -> vec3<f32> {\n");
+        text.push_str(&self.body);
+        let _ = writeln!(text, "    return vec3<f32>({});\n}}", outputs.join(", "));
+        text
+    }
+
     /// A new `let` holding `value`; its name.
     fn bind(&mut self, value: &str) -> Result<String> {
         if self.lets >= MAX_WGSL_NODES {
@@ -117,9 +134,10 @@ impl Writer {
     fn node(&mut self, node: &Node) -> Result<String> {
         match node {
             Node::Const(value) => Ok(literal(*value)),
-            Node::Slot(0) => Ok("t".to_string()),
-            Node::Slot(i @ 1..=3) => Ok(format!("s.{}", ["x", "y", "z"][i - 1])),
-            Node::Slot(i) => unreachable!("rates have inputs t and at most 3 state variables, not slot {i}"),
+            Node::Slot(i) => match self.slots.get(*i) {
+                Some(name) => Ok((*name).to_string()),
+                None => unreachable!("rates have at most {} inputs, not slot {i}", self.slots.len()),
+            },
             Node::Neg(a) => {
                 let a = self.node(a)?;
                 self.bind(&format!("-{a}"))
