@@ -81,6 +81,26 @@ fn the_longest_rate_is_valid_wgsl() {
 }
 
 #[test]
+fn the_stepping_template_with_rates_is_valid_wgsl() {
+    // what the GPU compiles for a flow (5e2): mathcore's rates, then the app's flow.wgsl
+    let template = include_str!("../src/viewport/flow.wgsl");
+    for system in [
+        "x' = y, y' = -x",
+        "y' = x - y",
+        "y'' = -sin(y)",
+        &document::LorenzAttractor::default().system_text(),
+    ] {
+        let rates = parse_ode_with(system, &Definitions::default()).unwrap().wgsl_rates().unwrap();
+        let text = format!("{rates}\n{template}");
+        if let Err(error) = validate(&text) {
+            panic!("{system}: naga refused the stepping module:\n{error}");
+        }
+    }
+    // and the viewport's own shaders, particles among them
+    validate(include_str!("../src/viewport/shaders.wgsl")).unwrap();
+}
+
+#[test]
 fn naga_refuses_what_it_should() {
     // the check can fail: a literal too big for f32 (what `rc_inf()` stands in for), and an
     // unknown name

@@ -5,9 +5,9 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField, Restriction, Result,
-    Solution, Tangent, VIEW_STEPS, is_parametric, parse_equation_with, parse_hessdet_with, parse_ode_with,
-    parse_parametric_with, parse_solution_with, parse_tangent_with, plane_field,
+    DUAL_COST, Definitions, Equation, Hessdet, MAX_PARTICLES, MathError, Parametric, PlaneField, Restriction,
+    Result, Solution, Tangent, VIEW_STEPS, is_parametric, parse_equation_with, parse_hessdet_with,
+    parse_ode_with, parse_parametric_with, parse_solution_with, parse_tangent_with, plane_field,
 };
 
 use crate::format::format_g;
@@ -644,6 +644,10 @@ impl Simulation {
     }
 }
 
+/// The most steps a flow takes per frame. Provisional: front G's G3 sets the real budget
+/// from measurements (docs/design/gpu-compute.md).
+pub const MAX_FLOW_STEPS: u32 = 1000;
+
 /// The Lorenz system dx/dt = σ(y − x), dy/dt = x(ρ − z) − y, dz/dt = xy − βz,
 /// run for many starting points at once.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -690,21 +694,58 @@ impl LorenzAttractor {
         std::array::from_fn(|i| (LorenzAttractor::PARAMS[i], values[i]))
     }
 
+    /// The system in prime notation, its parameters as numbers: stepped by the same code
+    /// as every typed system (Step 5e, decision 4), read by `mathcore::parse_ode_with`.
+    pub fn system_text(&self) -> String {
+        let number = |x: f64| if x < 0.0 { format!("({x})") } else { format!("{x}") };
+        format!(
+            "x' = {sigma}*(y - x), y' = x*({rho} - z) - y, z' = x*y - {beta}*z",
+            sigma = number(self.sigma),
+            rho = number(self.rho),
+            beta = number(self.beta),
+        )
+    }
+
     /// A copy with one parameter changed. `None` if `name` isn't a parameter, or the
-    /// value doesn't fit it (the whole-number parameters need a whole number ≥ 0).
+    /// value doesn't fit it (`steps` is a whole number from 0 to `MAX_FLOW_STEPS`,
+    /// `num_points` from 0 to `MAX_PARTICLES`, `seed` below 2^53).
     pub fn with_param(&self, name: &str, value: f64) -> Option<LorenzAttractor> {
-        let whole = |max: f64| (value.fract() == 0.0 && (0.0..=max).contains(&value)).then_some(value);
+        let whole = || {
+            let max = LorenzAttractor::largest(name).expect("only whole-number parameters ask");
+            (value.fract() == 0.0 && (0.0..=max).contains(&value)).then_some(value)
+        };
         let mut new = *self;
         match name {
             "sigma" => new.sigma = value,
             "rho" => new.rho = value,
             "beta" => new.beta = value,
             "dt" => new.dt = value,
-            "steps" => new.steps = whole(u32::MAX.into())? as u32,
-            "num_points" => new.num_points = whole(u32::MAX.into())? as u32,
-            "seed" => new.seed = whole(2f64.powi(53))? as u64,
+            "steps" => new.steps = whole()? as u32,
+            "num_points" => new.num_points = whole()? as u32,
+            "seed" => new.seed = whole()? as u64,
             _ => return None,
         }
         Some(new)
+    }
+
+    /// About where the attractor reaches: x and y within ±w, z from 0 to h, rounded up to
+    /// tens (w = |ρ| + 2, h = 2|ρ| + 4: ±30 and 0..60 at ρ = 28): what the note under the
+    /// 3D view suggests (render's `lorenz_note`). Checked against solutions in render's
+    /// tests/flow.rs.
+    pub fn reach(&self) -> [(f64, f64); 3] {
+        let tens = |x: f64| (x / 10.0).ceil() * 10.0;
+        let (w, h) = (tens(self.rho.abs() + 2.0), tens(2.0 * self.rho.abs() + 4.0));
+        [(-w, w), (-w, w), (0.0, h)]
+    }
+
+    /// The largest value of a whole-number parameter (they start at 0); `None` for the
+    /// others, which take any number.
+    pub fn largest(name: &str) -> Option<f64> {
+        match name {
+            "steps" => Some(MAX_FLOW_STEPS.into()),
+            "num_points" => Some(MAX_PARTICLES as f64),
+            "seed" => Some(2f64.powi(53)), // seeds stay exact as f64
+            _ => None,
+        }
     }
 }

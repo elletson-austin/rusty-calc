@@ -7,17 +7,19 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-25)
 
-**Next: the user's pick of front.** Most recent: Step 5e1, a system's rates as WGSL for
-the GPU, and a seeded generator for particles' starting clouds (2026-11-25, front S; the
-WGSL is G1). What each front offers next, alphabetically (details under "Fronts"):
+**Next: the user's pick of front.** Most recent: Step 5e2, the `lorenz` demo drawn: its
+particles stepped by RK4 on the GPU, only inside the 3D box, with a note saying how to fit
+the box (2026-11-25, front S; the compute pipeline is G2). What each front offers next,
+alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4b `i` and ℂ roots, then C4c ℤ (`{n ∈ ℤ}`), C4d, C4e.
 - **D, derivatives:** D2 waits for Step 9.
-- **G, GPU compute:** G2 the compute pipeline, with Step 5e2.
+- **G, GPU compute:** G3 a GPU budget, measured, with Step 5e4.
 - **I, integration:** trig powers, a quadratic to a power, a `steps` command.
 - **R, the model:** R3 typed results, with Step 9.
-- **S, course steps** (before next semester): Step 5 ODE systems (5a–5d and 5e1 built;
-  next 5e2, the Lorenz demo on the GPU), Step 7 (`solve`, series, Taylor), Step 9 vectors
+- **S, course steps** (before next semester): Step 5 ODE systems (5a–5d, 5e1 and 5e2
+  built; next 5e3, a `particles` line under any system, then 5e5, Lorenz as a preset),
+  Step 7 (`solve`, series, Taylor), Step 9 vectors
   and matrices, which builds D2 (the Jacobian) and R3.
 - **U, polish:** a bundled math font (needed before types show in messages).
 
@@ -69,8 +71,10 @@ details are.
   rules: mathcore writes WGSL text, never GPU types; every GPU computation has a CPU
   reference and a test comparing them; naga checks every text; f32, with helpers where
   WGSL is undefined.
-- Done 2026-11-25: G1, a system's rates as WGSL (`OdeSystem::wgsl_rates`, built as 5e1).
-- Next: G2, the compute pipeline (with 5e2); G3, a GPU budget measured (with 5e4).
+- Done 2026-11-25: G1, a system's rates as WGSL (`OdeSystem::wgsl_rates`, built as 5e1);
+  G2, the compute pipeline (`GpuFlow`, flow.wgsl; the GPU's stepping tested against
+  `step_all`; built with 5e2).
+- Next: G3, a GPU budget measured (with 5e4).
 - Later, candidates to measure first: surfaces and contours sampled on the GPU, M6d's
   restricted ∫∫.
 - Touches: mathcore (numeric/wgsl.rs), app (viewport/gpu.rs), the app's tests (naga).
@@ -124,7 +128,11 @@ details are.
   a `particles [n] [speed] [trails]` line under any system; the Lorenz panel is one flow),
   in parts 5e1–5e4, the GPU side of them front G's. Done 2026-11-25: 5e1, the rates as
   WGSL (`OdeSystem::wgsl_rates`, checked by naga; G1), the seeded generator (`Random`)
-  and `seed_points`. Next: 5e2, the `lorenz` line drawn by the GPU flow (with G2).
+  and `seed_points`; 5e2, the `lorenz` line drawn by the GPU flow (G2): RK4, stepped only
+  inside the 3D box (the user's: the range never changes by itself, a note says how to
+  fit it), Play/Pause and Restart. Next: 5e3, `particles [n] [speed] [trails]` under any
+  system; then 5e5, Lorenz as a preset script (decision 9: sliders, the system, its
+  particles and the box, replacing the special `lorenz` line).
 - Step 7 analysis tools, Step 9 vectors and matrices: below.
   Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
 - Touches: every crate.
@@ -133,7 +141,8 @@ details are.
 - Bundle a math font as egui's fallback, so ℝ, →, ∇, ⚠ show (`values.md`, decision 15;
   needed before types appear in messages). The `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
-  M6d; front G may take it).
+  M6d; front G may take it). The 3D box's tick labels at 60 read `6e+01` (seen in 5e2's
+  screenshots).
 
 **Ideas to weigh when their steps are designed:** `docs/ideas.md` (U3–U7: implicit =
 contours, graphs as parametric surfaces, …; U1 and U2 were taken up as front D).

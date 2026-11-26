@@ -215,7 +215,7 @@ impl CalcApp {
             egui::ScrollArea::vertical()
                 .id_salt("interactive")
                 .auto_shrink([false, true])
-                .show(ui, |ui| self.interactive.show(ui, &mut self.session));
+                .show(ui, |ui| self.interactive.show(ui, &mut self.session, self.viewport.flows_mut()));
         }
     }
 

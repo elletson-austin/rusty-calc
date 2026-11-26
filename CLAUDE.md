@@ -32,6 +32,11 @@ a new file in `docs/design/` with the same header as the others, plus a line in 
   GPU devices at once). `cargo test` skips them (they need a GPU). Run them after any change to `render`, the
   viewport or the UI, and look at the images: the UI tests check behavior, not layout (a
   layout bug once passed every test).
+- GPU compute tests (front G: the GPU's stepping against mathcore's `step_all`):
+  `cargo test -p rusty-calc --test flows -- --ignored`. Run them after any change to
+  `viewport/flow.wgsl`, `numeric/ode.rs`'s methods or `numeric/wgsl.rs`. A running flow
+  repaints every frame, so a GPU UI test pauses it before `Harness::run` (screens.rs,
+  `toggle_lorenz`).
 
 "Done" means all three are clean: `cargo fmt`, clippy with `-D warnings`, `cargo test`, plus
 the screenshot tests when the change touches drawing or the UI. When a step finishes, the
@@ -52,8 +57,10 @@ render                meshes + labels (inside the 3D box), hover        [done]
                       readout, cameras (one per view mode, framed on
                       the box), navigate (input → camera), frame
                       (document + camera → draw items), picking
-                      (cursor → ray, dot, where a drag goes). Pure;
-                      no wgpu dependency (glam, bytemuck only).
+                      (cursor → ray, dot, where a drag goes), flow
+                      (document → the flows of particles the app
+                      steps on the GPU). Pure; no wgpu dependency
+                      (glam, bytemuck only).
 document              Document (one immutable value: the editor's       [done]
                       lines, and their reading: reading.rs turns lines
                       into definitions, plots and errors, purely),

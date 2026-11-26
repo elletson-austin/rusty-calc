@@ -9,11 +9,13 @@
 //!             one per view mode
 //! navigation  camera + mouse and keys → the new camera
 //! frame       document + camera → what to draw this frame
+//! flow        document → the flows of particles the viewport steps on the GPU (5e)
 //! ```
 //!
 //! The GPU side (in the app) uploads these vertices and matrices and draws them.
 
 pub mod camera;
+pub mod flow;
 pub mod frame;
 mod integral;
 pub mod meshes;

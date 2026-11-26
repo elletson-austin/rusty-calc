@@ -403,7 +403,7 @@ fn set_command() {
         ("set lorenz rho inf", "rho must be a finite number."),
         ("set lorenz rho nan", "rho must be a finite number."),
         ("set lorenz mass 1", "Unknown parameter(s): mass"),
-        ("set lorenz steps 1.5", "steps must be a whole number ≥ 0, not 1.5"),
+        ("set lorenz steps 1.5", "steps must be a whole number from 0 to 1000, not 1.5"),
     ] {
         assert_eq!(errors(&commands::run(&doc, line)), [error], "{line}");
     }

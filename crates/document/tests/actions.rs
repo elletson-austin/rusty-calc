@@ -219,7 +219,30 @@ fn unknown_or_invalid_simulation_params() {
     assert_eq!(errors(&out), ["Unknown parameter(s): warp"]);
     assert_eq!(out.doc, doc);
     let out = update_simulation(&doc, Simulation::Lorenz, &[("steps", 2.5)]);
-    assert_eq!(errors(&out), ["steps must be a whole number ≥ 0, not 2.5"]);
+    assert_eq!(errors(&out), ["steps must be a whole number from 0 to 1000, not 2.5"]);
+    // a flow's particles and steps are bounded (Step 5e2)
+    let out = update_simulation(&doc, Simulation::Lorenz, &[("num_points", 1_000_001.0)]);
+    assert_eq!(errors(&out), ["num_points must be a whole number from 0 to 1000000, not 1000001"]);
+    let out = update_simulation(&doc, Simulation::Lorenz, &[("num_points", 1_000_000.0), ("steps", 1000.0)]);
+    assert!(errors(&out).is_empty());
+}
+
+#[test]
+fn the_lorenz_system_is_a_typed_system() {
+    // Step 5e (decision 4): Lorenz is stepped by the same code as every typed system
+    let lorenz = document::LorenzAttractor::default().with_param("rho", -2.5).unwrap();
+    let text = lorenz.system_text();
+    assert_eq!(text, "x' = 10*(y - x), y' = x*((-2.5) - z) - y, z' = x*y - 2.6666666666666665*z");
+    let system = mathcore::parse_ode_with(&text, &mathcore::Definitions::default()).unwrap();
+    assert_eq!(system.state(), ["x", "y", "z"]);
+    // its first Euler step from (1, 1, 1) with dt = 0.01, by hand
+    let mut state = [1.0, 1.0, 1.0];
+    system.step_all(mathcore::Method::Euler, 0.0, &mut state, 0.01);
+    let beta = 8.0 / 3.0;
+    let expected = [1.0, 1.0 + 0.01 * (1.0 * (-2.5 - 1.0) - 1.0), 1.0 + 0.01 * (1.0 - beta)];
+    for (got, want) in state.iter().zip(expected) {
+        assert!((got - want).abs() < 1e-12, "{state:?}");
+    }
 }
 
 #[test]

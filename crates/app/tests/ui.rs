@@ -584,6 +584,26 @@ fn the_lorenz_settings_rewrite_its_line() {
     assert_eq!(lines(&harness), ["lorenz rho 20"]);
 }
 
+#[test]
+fn the_lorenz_particles_play_pause_and_restart_without_changing_the_line() {
+    // Step 5e2: time isn't in the document, so these change no line and add no undo step
+    let mut harness = harness();
+    type_command(&mut harness, "add lorenz");
+    let id = harness.state().session.doc().lorenz().unwrap().0;
+    let before = harness.state().session.doc().clone();
+    assert!(!harness.state().viewport.flows().is_paused(id));
+    harness.get_by_label("Pause").click();
+    harness.run();
+    assert!(harness.state().viewport.flows().is_paused(id));
+    harness.get_by_label("Play").click();
+    harness.run();
+    assert!(!harness.state().viewport.flows().is_paused(id));
+    harness.get_by_label("Restart").click();
+    harness.run();
+    assert_eq!(*harness.state().session.doc(), before);
+    assert_eq!(lines(&harness), ["lorenz"]);
+}
+
 // ---- the View tab's range boxes follow the view: the 3D box in 3D ----
 
 /// Type `value` into the number box named `name` (a DragValue edits as text once clicked).

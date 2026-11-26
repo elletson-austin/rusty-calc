@@ -1,6 +1,6 @@
 # Step 5: ODE systems
 
-Status: decided; 5a–5d and 5e1 built · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
+Status: decided; 5a–5d, 5e1 and 5e2 built · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
 Dates: discussed and decided 2026-11-25; 5e (particles on the GPU) decided 2026-11-25
 
 Differential equations written as text, stepped by pure functions in mathcore, and drawn as
@@ -44,7 +44,7 @@ indented style lines (`tangent at …`, `hessdet`).
    `rk2`) on a drawing line uses that method instead, to see a method's error beside RK4,
    as ODE courses teach. Weighed: adaptive RK45 (SciPy's `solve_ivp`, MATLAB's `ode45`),
    RK4 only.
-4. **Lorenz stays a demo with its own panel.** In the user's words: "it's more of a
+4. **Lorenz stays a demo with its own panel** (revised by decision 9: it becomes a preset). In the user's words: "it's more of a
    demonstration, so give it its own panel. It is to show other people how it isn't
    Desmos." So the `lorenz` line and its panel stay (Python's "Lorenz becomes a preset"
    is dropped). What changes: it's drawn, by the particle flow, with its equations stepped
@@ -73,6 +73,34 @@ indented style lines (`tangent at …`, `hessdet`).
 8. **How particles look is up to each line, with three options** (the user: "I want these
    as options for plotting, all of them"): plain dots by default, `speed` colors them by
    speed, `trails` draws each one's last positions fading behind it. They combine.
+
+9. **Lorenz becomes a preset** (2026-11-25, the user's, after 5e2 was built; revises
+   decision 4). In their words: "I want to mark lorenz as a preset script. It doesn't act
+   as one command its a few." Chosen in a menu:
+   - **What it writes:** ordinary lines, constants with sliders, the system, and its
+     particles, then the settings that show it:
+
+     ```text
+     sigma = 10
+     rho = 28
+     b = 8/3                    (b: `beta` is a built-in function)
+     x' = sigma*(y - x), y' = x*(rho - z) - y, z' = x*y - b*z
+         particles 100000
+     then: view 3d, range x -30 30, range y -30 30, range z 0 60
+     ```
+
+     The Interactive panel's ordinary sliders are its controls; its own panel goes.
+     Weighed: the numbers written into the system, no sliders.
+   - **It replaces the special line:** `LorenzAttractor`, the `lorenz` line kind, its panel
+     and `add lorenz` go; typing `lorenz` (or `preset lorenz`) runs the preset. An old
+     file's `lorenz rho 20` line opens as the preset's lines with ρ = 20. Weighed: keeping
+     both.
+   - **Order:** 5e3 (the `particles` line) first, then the preset (5e5), since it writes a
+     `particles` line. 5e2's GPU flow carries over: a preset's flow is a typed system's.
+   - **The box:** before the preset was chosen, the user asked for the box to fit Lorenz by
+     itself; that was built and taken out again, since the preset's `range` commands now
+     do it, once, when it runs. The range still never changes by itself afterwards.
+   Python's roadmap had "Lorenz becomes a preset"; decision 4 had dropped it.
 
 ## The design (to refine when building)
 
@@ -198,12 +226,15 @@ That's fine for a picture of the flow; `from` curves stay f64 on the CPU.
 - [ ] **5e. Particles and Lorenz** (decisions 6–8; "5e, particles" above), in four parts:
   - [x] **5e1.** mathcore: `wgsl_rates`, the seeded generator and `seed_points`. **Done
         2026-11-25**; see "5e1 as built" below.
-  - [ ] **5e2.** The `lorenz` line drawn: the GPU flow, live and restart, play/pause/restart
+  - [x] **5e2.** **Done 2026-11-25**; see "5e2 as built" below. The `lorenz` line drawn: the GPU flow, live and restart, play/pause/restart
         in its panel (the viewport's "isn't drawn yet" message goes).
   - [ ] **5e3.** The `particles` line under any system, with `speed` and `trails` (and on
         `lorenz`); the row's "+" menu offers `particles`.
   - [ ] **5e4.** Performance at 100,000 and 1,000,000 in debug; the per-frame budget set
         from it.
+  - [ ] **5e5.** The Lorenz preset (decision 9): `lorenz` writes sliders, the system and a
+        `particles` line, and fits the box; `LorenzAttractor` and its panel go; old files'
+        `lorenz …` lines open as the preset's.
 - Later: draggable starting points; exact solutions of linear equations with constant
   coefficients (Track C: the characteristic polynomial's roots, by C4's `solve`).
 
@@ -461,3 +492,79 @@ the largest cloud). App `tests/wgsl.rs` (naga validates every function, the syst
 cases above, the longest rate; refuses planted bad text). naga 30.0.2 in the app's
 dev-dependencies (approved 2026-11-25). Full tier: 1002 workspace tests, 72 properties at
 20,000 cases.
+
+## 5e2 as built (2026-11-25)
+
+The `lorenz` line is drawn: its particles (100,000 by default) stepped by RK4 on the GPU,
+`steps` steps of `dt` a frame (5 of 0.001), drawn as squares of 1.5 points in the line's
+color. Its system is `LorenzAttractor::system_text()` (`x' = 10*(y - x), …`), read by
+`parse_ode_with` and written as WGSL like any typed system (decision 4: one home for the
+rates). The GPU side is front G's G2 (`gpu-compute.md`).
+
+```text
+render/flow.rs        document → Flow { system, method, dt, steps, color, seeds } (pure)
+app viewport/flows.rs which flows run; restart, new rates, play/pause (the CPU side)
+app viewport/gpu.rs   GpuFlow: states, starts, the compute pipeline; render steps, draws
+app viewport/flow.wgsl the stepping template: Euler, RK2, RK4, the box
+```
+
+**The box (the user's, 2026-11-25, in their words):** "particles are cut off, there is a
+note to the user to change the dimensions of the box. the range doesn't change
+automatically. particles are only simulated inside of the box (this might be changed
+later)." Weighed in a menu: Lorenz scaled into the box (recommended), true coordinates not
+cut off, `add lorenz` setting the range. So:
+
+- **Particles sit at their true (x, y, z)**, cut off at the box like every plot.
+- **Only particles inside the box are stepped.** One that leaves it, or stops being finite,
+  goes back to its own starting point (5e1's open question, settled: kept in a second
+  buffer; no random numbers on the GPU), and moves again next frame.
+- **They start inside the box**: `Cloud` now carries its box (`Normal { sigma, within }`,
+  `Uniform(within)`). A normal point outside it is drawn again, up to 32 times, then
+  placed uniformly in it, so a box far from the origin still fills. The box is part of a
+  flow's seeds: a new `range` starts it again.
+- **A note** under the 3D view while the box cuts the attractor off: "The box cuts the
+  Lorenz attractor off: particles that leave it start again. To see it all: range x -30
+  30, range y -30 30, range z 0 60". `lorenz_reach` estimates the reach from ρ (x and y
+  within ±(|ρ| + 2), z from 0 to 2|ρ| + 4, rounded up to tens); a test checks it holds the
+  solutions at ρ = 10, 28, 50 and 100. The range never changes by itself.
+
+**Differs from the design / found:**
+
+- **What restarts a flow** (decision 6's design, as Python split it): σ, ρ, β change the
+  system's text, so new rates are compiled and the particles stay where they are
+  (dragging ρ morphs the cloud); dt and steps only change the frame's parameters; the
+  count, the seed, the box and the panel's Restart start it again at time 0. A hidden line
+  drops its flow (and its GPU buffers); showing it again starts it again. In a 2D view
+  flows wait: not stepped, not drawn, kept.
+- **One compute pass a frame**, each particle looping `steps` times inside it (not a pass
+  per step), stopping early when it starts again.
+- **Play/Pause and Restart** are buttons under the Lorenz settings. They change no line and
+  add no undo step: time isn't in the document (decision 4).
+- **Bounds:** `num_points` from 0 to `MAX_PARTICLES` (1,000,000; it was u32::MAX), `steps`
+  from 0 to `MAX_FLOW_STEPS` (1000, provisional until G3 measures). The message says the
+  range: "num_points must be a whole number from 0 to 1000000, not 1000001" (it was "≥ 0",
+  and printed the value to 6 digits, so 1000001 showed as 1e+06).
+- **A running flow repaints every frame**, so the test harness's `run()` never settles
+  while one plays. GPU tests pause it (`toggle_lorenz` in screens.rs) before typing a
+  command or taking a shot, and step frames with `Harness::step` while it plays; the tour
+  test, which has a `lorenz` line, pauses it too.
+- **Superseded later the same day:** the `lorenz` line and its panel become a preset
+  (decision 9, 5e5); the GPU flow stays.
+- **Not yet:** how fast it is (5e4/G3: 100,000 and 1,000,000 particles in a debug build,
+  and compiling new rates on each tick of a ρ drag); `speed` and `trails` (5e3).
+- **Seen in the screenshots** (not this step's): the 3D box's tick labels at 60 read
+  `6e+01`; front U.
+
+**Tests:** render `tests/flow.rs` (the `lorenz` line is a flow, RK4, the line's color, the
+cloud in the box; hidden isn't; what restarts and what doesn't; the reach holds the
+solutions; the note), document (`system_text` read by mathcore, its first Euler step by
+hand; the bounds and their messages), mathcore `tests/flow.rs` (a normal cloud stays in
+its box; a far box fills), app GPU `tests/flows.rs` (each method on the GPU against
+`step_all`, 1000 oscillators within 1e-4; t on a right side; one equation, padded; Lorenz
+for 500 RK4 steps within 1e-3; a particle leaving the box, and one blowing up, start
+again; a planted RK4 weight fails two of them), `tests/wgsl.rs` (the template with rates
+and the viewport's shaders pass naga), `tests/ui.rs` (Play/Pause and Restart change no
+line), and the screenshot `lorenz_particles_on_the_gpu` (the attractor in a box that holds
+it; particles in both halves of the view; the default box filled by particles starting
+again, the note, the range unchanged). Full tier: 1010 workspace tests, 72 properties at
+20,000 cases; the 24 screenshot tests and 3 GPU flow tests pass.

@@ -312,6 +312,7 @@ fn tour() {
                     contour z = x*y color #66d980\n# a note\nz = f(x, q)\ntangent z = x*y at (1, 2) color #fac74d\n\
                     lorenz rho 20\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        toggle_lorenz(&mut harness); // its particles would keep the window repainting in 3D
         shot(&mut harness, "tour_editor", scale);
         // a row's "+" menu: line 2 already has its plot, so the menu offers the rest
         harness.get_by_label(&rusty_calc::editor::line_name(2)).click();
@@ -725,5 +726,52 @@ fn a_pendulums_phase_plane() {
         let flat = shot(&mut harness, "2d_ode_phase_pendulum", scale);
         assert_eq!(harness.state().session.doc().plots().count(), 4);
         assert_all_plots_visible(&harness, &flat);
+    }
+}
+
+/// Play or pause the `lorenz` line's particles. A running flow repaints every frame, so a
+/// test pauses it before anything that waits for the window to settle (typing a command,
+/// taking a shot), and steps frames with `Harness::step` while it plays.
+fn toggle_lorenz(harness: &mut Harness<'static, CalcApp>) {
+    let id = harness.state().session.doc().lorenz().expect("a lorenz line").0;
+    harness.state_mut().viewport.flows_mut().toggle_pause(id);
+}
+
+/// Step 5e2: the Lorenz demo's particles, stepped on the GPU. In a box that holds it, the
+/// cloud settles onto the attractor's two lobes; in the default box, particles that leave
+/// start again (a note says how to fit the box; nothing changes the range by itself).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn lorenz_particles_on_the_gpu() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        // big steps, so a few frames reach the attractor (t = 0.5 a frame)
+        let file = "lorenz dt 0.005 steps 100 num_points 20000\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        toggle_lorenz(&mut harness); // paused while the box is set
+        run(&mut harness, &["view 3d", "range x -30 30", "range y -30 30", "range z 0 60"]);
+        toggle_lorenz(&mut harness);
+        for _ in 0..12 {
+            harness.step();
+        }
+        toggle_lorenz(&mut harness);
+        let doc = harness.state().session.doc();
+        let color = doc.line(doc.lorenz().unwrap().0).unwrap().color;
+        let fitted = shot(&mut harness, "3d_lorenz_particles", scale);
+        let left = fitted.count_in(color, (0.0, 0.0, 0.5, 1.0));
+        let right = fitted.count_in(color, (0.5, 0.0, 1.0, 1.0));
+        assert!(left > fitted.visible(400.0) && right > fitted.visible(400.0), "two lobes: {left}, {right}");
+
+        // the default box: particles leave it and start again, inside it
+        run(&mut harness, &["range auto"]);
+        toggle_lorenz(&mut harness);
+        for _ in 0..4 {
+            harness.step();
+        }
+        toggle_lorenz(&mut harness);
+        let cut = shot(&mut harness, "3d_lorenz_cut_off", scale);
+        assert!(cut.count(color) > cut.visible(100.0), "{}", cut.count(color));
+        assert_eq!(harness.state().session.doc().view().bounds(), render::DEFAULT_BOUNDS, "the box stays");
     }
 }

@@ -1,11 +1,14 @@
 //! The Interactive panel (E3), under the editor: a slider for each constant that's a plain
-//! number (`a = 2`), and the Lorenz attractor's settings while there's a `lorenz` line.
+//! number (`a = 2`), and the Lorenz attractor's settings while there's a `lorenz` line,
+//! with Play/Pause and Restart for its particles (5e2), which change no line.
 //! Both change lines: a slider rewrites `a = 2` as `a = 2.5`, a setting rewrites `lorenz …`.
 //!
 //! A drag is one gesture (`Session::apply_in`): the plots follow while you drag, and the
 //! whole drag is one undo step with one message in the log.
 
 use document::{Gesture, ObjectId, Session, Simulation, actions};
+
+use crate::viewport::Flows;
 use eframe::egui;
 
 /// Which control the pointer is held on.
@@ -36,7 +39,9 @@ pub fn has_controls(session: &Session) -> bool {
 }
 
 impl Interactive {
-    pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session) {
+    /// `flows` is the viewport's: play, pause and restart change only how the particles
+    /// move, never the document (time isn't saved).
+    pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session, flows: &mut Flows) {
         let mut todo = Vec::new();
         let doc = session.doc();
 
@@ -60,8 +65,17 @@ impl Interactive {
             });
         }
 
-        if let Some((_, lorenz)) = doc.lorenz() {
+        if let Some((id, lorenz)) = doc.lorenz() {
             ui.label(egui::RichText::new("Lorenz attractor").strong());
+            ui.horizontal(|ui| {
+                let play = if flows.is_paused(id) { "Play" } else { "Pause" };
+                if ui.button(play).clicked() {
+                    flows.toggle_pause(id);
+                }
+                if ui.button("Restart").on_hover_text("Back to the starting points").clicked() {
+                    flows.restart(id);
+                }
+            });
             egui::Grid::new("lorenz settings").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                 let settings: [(&'static str, f64, f64, usize); 5] = [
                     ("sigma", lorenz.sigma, 0.1, 2),

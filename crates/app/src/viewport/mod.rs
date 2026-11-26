@@ -16,13 +16,18 @@
 //!
 //! ```text
 //! cache    GPU meshes, rebuilt only when their draw item's signature changes
-//! gpu      the only GPU code: pipelines, the offscreen texture, drawing
+//! flows    flows of particles (5e2): which run, when they restart, play and pause
+//! gpu      the only GPU code: pipelines, the offscreen texture, drawing, stepping flows
 //! overlay  the meshes' labels, axis names, the hover readout           (egui painter)
 //! ```
 
 mod cache;
+mod flows;
 mod gpu;
 mod overlay;
+
+pub use flows::Flows;
+pub use gpu::{StepParams, method_index};
 
 use std::collections::BTreeMap;
 
@@ -63,6 +68,8 @@ pub struct Viewport {
     held: Option<(ObjectId, Gesture)>,
     /// Where the viewport was last frame, to know whether the pointer is over it.
     rect: Option<Rect>,
+    /// The flows of particles, stepped on the GPU in 3D (5e2).
+    flows: Flows,
 }
 
 impl Viewport {
@@ -76,6 +83,7 @@ impl Viewport {
             window: None,
             held: None,
             rect: None,
+            flows: Flows::default(),
         }
     }
 
@@ -163,6 +171,16 @@ impl Viewport {
     /// The camera used last frame.
     pub fn camera(&self) -> Camera {
         self.camera
+    }
+
+    /// The flows of particles, and whether each is paused.
+    pub fn flows(&self) -> &Flows {
+        &self.flows
+    }
+
+    /// Play, pause and restart for each flow (the Interactive panel's buttons).
+    pub fn flows_mut(&mut self) -> &mut Flows {
+        &mut self.flows
     }
 
     pub fn has_gpu(&self) -> bool {
@@ -262,7 +280,19 @@ impl Viewport {
         };
         let entries: Vec<_> = plan.items.iter().filter_map(|item| cache.entry(item.key)).collect();
         let meshes: Vec<_> = entries.iter().filter_map(|e| e.mesh.as_ref()).collect();
-        let texture = gpu.render(size, &uniforms, &meshes);
+        // flows of particles live in the 3D box; in a 2D view they wait, as they were
+        let flow_frames = match plan.region {
+            Region::ThreeD(bounds) => {
+                self.flows.sync(gpu, &render::flow::flows(doc, bounds));
+                if self.flows.moving() {
+                    ui.ctx().request_repaint(); // time moves by itself
+                }
+                self.flows.frame(bounds, ppp)
+            }
+            Region::Plane { .. } => Vec::new(),
+        };
+        let texture = gpu.render(size, &uniforms, &meshes, &flow_frames);
+        drop(flow_frames);
         let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         ui.painter().image(texture, rect, uv, egui::Color32::WHITE);
 
@@ -285,12 +315,19 @@ impl Viewport {
                     overlay::readout(&painter, PlaneToScreen { rect, h_range, v_range }, &lines);
                 }
             }
-            Region::ThreeD(_) => {
-                if doc.lorenz().is_some() {
+            Region::ThreeD(bounds) => {
+                // the box never grows by itself (the user's, 2026-11-25): say how to fit it
+                let mut notes = self.flows.problems();
+                if let Some((id, lorenz)) = doc.lorenz()
+                    && !doc.is_hidden(id)
+                {
+                    notes.extend(render::flow::lorenz_note(lorenz, bounds));
+                }
+                if !notes.is_empty() {
                     painter.text(
                         rect.left_bottom() + egui::vec2(10.0, -10.0),
                         egui::Align2::LEFT_BOTTOM,
-                        "The Lorenz attractor isn't drawn yet: it returns with ODE systems (Python roadmap Step 5).",
+                        notes.join("\n"),
                         egui::FontId::proportional(13.0),
                         ui.visuals().weak_text_color(),
                     );
@@ -298,6 +335,26 @@ impl Viewport {
             }
         }
     }
+}
+
+/// Particles at `starts` stepped `frames` times by `rates` (mathcore's WGSL) on the GPU, and
+/// read back: for the GPU tests (tests/flows.rs), which compare the GPU's stepping with
+/// mathcore's (gpu-compute.md, rule 2). `step.t` is the first frame's time; each frame
+/// moves it on by `steps × dt`.
+pub fn step_on_gpu(
+    render_state: &egui_wgpu::RenderState,
+    rates: &str,
+    starts: &[[f32; 4]],
+    step: StepParams,
+    frames: usize,
+) -> Vec<[f32; 4]> {
+    let gpu = Gpu::new(render_state);
+    let flow = gpu.flow(rates, starts);
+    for frame in 0..frames {
+        let t = step.t + frame as f32 * step.dt * step.steps as f32;
+        gpu.step_now(&flow, StepParams { t, ..step });
+    }
+    gpu.read_states(&flow)
 }
 
 /// What the mouse and keys did over the view since the last frame. The only egui-specific

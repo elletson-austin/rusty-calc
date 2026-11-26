@@ -91,55 +91,67 @@ impl OdeSystem {
 /// The most particles one flow has.
 pub const MAX_PARTICLES: usize = 1_000_000;
 
-/// The cloud a flow's particles start from.
+/// How many times a normal cloud draws a point before settling for a uniform one.
+const MAX_DRAWS: usize = 32;
+
+/// The cloud a flow's particles start from, always inside a box (one range (lo, hi) per
+/// coordinate): particles are only stepped inside the box (the user's, 2026-11-25), so a
+/// start outside it would never move.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cloud {
-    /// Each coordinate normal about 0 with spread `sigma` (Python's Lorenz cloud: σ = 8).
-    Normal { dimension: usize, sigma: f64 },
-    /// Uniform in a box, one range (lo, hi) per coordinate: a typed system's, in its view.
+    /// Normal about the origin with spread `sigma` (Python's Lorenz cloud: σ = 8), inside
+    /// `within`: a point outside it is drawn again, up to `MAX_DRAWS` times, then placed
+    /// uniformly in it instead (so a box far from the origin still fills).
+    Normal { sigma: f64, within: Vec<(f64, f64)> },
+    /// Uniform in the box: a typed system's, in its view.
     Uniform(Vec<(f64, f64)>),
 }
 
 impl Cloud {
-    fn dimension(&self) -> usize {
+    fn within(&self) -> &[(f64, f64)] {
         match self {
-            Cloud::Normal { dimension, .. } => *dimension,
-            Cloud::Uniform(ranges) => ranges.len(),
+            Cloud::Normal { within, .. } | Cloud::Uniform(within) => within,
         }
     }
 }
 
 /// `count` points from `cloud`, the same for the same seed, laid out one after another (as
-/// `step_all` takes states). Refused: more than `MAX_PARTICLES`, a dimension outside 1 to
-/// `MAX_STATE`, a spread that isn't a finite number ≥ 0, a range that isn't finite or runs
-/// backwards.
+/// `step_all` takes states), each inside the cloud's box. Refused: more than
+/// `MAX_PARTICLES`, a dimension outside 1 to `MAX_STATE`, a spread that isn't a finite
+/// number ≥ 0, a range that isn't finite or runs backwards.
 pub fn seed_points(seed: u64, count: usize, cloud: &Cloud) -> Result<Vec<f64>> {
     if count > MAX_PARTICLES {
         return Err(MathError::new(format!("at most {MAX_PARTICLES} particles")));
     }
-    let n = cloud.dimension();
+    let within = cloud.within();
+    let n = within.len();
     if !(1..=MAX_STATE).contains(&n) {
         return Err(MathError::new(format!("particles have 1 to {MAX_STATE} coordinates, not {n}")));
     }
+    if let Some((lo, hi)) = within.iter().find(|(lo, hi)| !(lo.is_finite() && hi.is_finite() && lo <= hi)) {
+        return Err(MathError::new(format!("a cloud's range runs from low to high, not {lo} to {hi}")));
+    }
     let mut random = Random::new(seed);
+    let uniform = |random: &mut Random| -> Vec<f64> {
+        within.iter().map(|(lo, hi)| lo + (hi - lo) * random.uniform()).collect()
+    };
+    let inside = |p: &[f64]| p.iter().zip(within).all(|(v, (lo, hi))| lo <= v && v <= hi);
     let mut points = Vec::with_capacity(count * n);
     match cloud {
         Cloud::Normal { sigma, .. } => {
             if !(sigma.is_finite() && *sigma >= 0.0) {
                 return Err(MathError::new(format!("a cloud's spread is a number ≥ 0, not {sigma}")));
             }
-            points.extend((0..count * n).map(|_| sigma * random.normal()));
-        }
-        Cloud::Uniform(ranges) => {
-            if let Some((lo, hi)) =
-                ranges.iter().find(|(lo, hi)| !(lo.is_finite() && hi.is_finite() && lo <= hi))
-            {
-                return Err(MathError::new(format!(
-                    "a cloud's range runs from low to high, not {lo} to {hi}"
-                )));
-            }
             for _ in 0..count {
-                points.extend(ranges.iter().map(|(lo, hi)| lo + (hi - lo) * random.uniform()));
+                let drawn = (0..MAX_DRAWS)
+                    .map(|_| (0..n).map(|_| sigma * random.normal()).collect::<Vec<f64>>())
+                    .find(|p| inside(p));
+                points.extend(drawn.unwrap_or_else(|| uniform(&mut random)));
+            }
+        }
+        Cloud::Uniform(_) => {
+            for _ in 0..count {
+                points.extend(uniform(&mut random));
             }
         }
     }

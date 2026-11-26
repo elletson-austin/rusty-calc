@@ -157,14 +157,29 @@ fn uniform_and_normal_samples() {
 
 #[test]
 fn a_seed_gives_the_same_cloud() {
-    let lorenz = Cloud::Normal { dimension: 3, sigma: 8.0 };
+    // Python's Lorenz cloud: normal about the origin, spread 8; a box it nearly all fits in
+    let lorenz = Cloud::Normal { sigma: 8.0, within: vec![(-100.0, 100.0); 3] };
     let a = seed_points(5, 1000, &lorenz).unwrap();
     assert_eq!(a.len(), 3000);
     assert_eq!(a, seed_points(5, 1000, &lorenz).unwrap());
     assert_ne!(a, seed_points(6, 1000, &lorenz).unwrap());
-    // Python's Lorenz cloud: normal about the origin, spread 8
     let spread = (a.iter().map(|v| v * v).sum::<f64>() / a.len() as f64).sqrt();
     assert!((spread - 8.0).abs() < 0.5, "{spread}");
+}
+
+#[test]
+fn a_normal_cloud_stays_in_its_box() {
+    // the default 3D box is −10..10: points beyond it are drawn again
+    let cloud = Cloud::Normal { sigma: 8.0, within: vec![(-10.0, 10.0); 3] };
+    let points = seed_points(2, 5000, &cloud).unwrap();
+    assert!(points.iter().all(|v| (-10.0..=10.0).contains(v)));
+    let spread = (points.iter().map(|v| v * v).sum::<f64>() / points.len() as f64).sqrt();
+    assert!(spread > 4.0 && spread < 8.0, "still about the origin, cut at the walls: {spread}");
+    // a box the normal cloud almost never reaches fills uniformly instead
+    let far = Cloud::Normal { sigma: 1.0, within: vec![(100.0, 101.0), (0.0, 1.0)] };
+    let points = seed_points(3, 1000, &far).unwrap();
+    let (pairs, _) = points.as_chunks::<2>();
+    assert!(pairs.iter().all(|[x, y]| (100.0..=101.0).contains(x) && (0.0..=1.0).contains(y)));
 }
 
 #[test]
@@ -182,12 +197,15 @@ fn a_uniform_cloud_fills_its_box() {
 
 #[test]
 fn what_a_cloud_refuses() {
+    let normal = |sigma: f64, within: Vec<(f64, f64)>| Cloud::Normal { sigma, within };
+    let unit = vec![(0.0, 1.0); 3];
     for (count, cloud, says) in [
-        (MAX_PARTICLES + 1, Cloud::Normal { dimension: 3, sigma: 8.0 }, "particles"),
-        (10, Cloud::Normal { dimension: 0, sigma: 8.0 }, "1 to 3"),
-        (10, Cloud::Normal { dimension: 4, sigma: 8.0 }, "1 to 3"),
-        (10, Cloud::Normal { dimension: 2, sigma: -1.0 }, "spread"),
-        (10, Cloud::Normal { dimension: 2, sigma: f64::NAN }, "spread"),
+        (MAX_PARTICLES + 1, normal(8.0, unit.clone()), "particles"),
+        (10, normal(8.0, vec![]), "1 to 3"),
+        (10, normal(8.0, vec![(0.0, 1.0); 4]), "1 to 3"),
+        (10, normal(-1.0, unit.clone()), "spread"),
+        (10, normal(f64::NAN, unit.clone()), "spread"),
+        (10, normal(8.0, vec![(1.0, 0.0)]), "range"),
         (10, Cloud::Uniform(vec![]), "1 to 3"),
         (10, Cloud::Uniform(vec![(0.0, 1.0); 4]), "1 to 3"),
         (10, Cloud::Uniform(vec![(1.0, 0.0)]), "range"),
@@ -196,5 +214,5 @@ fn what_a_cloud_refuses() {
         let error = seed_points(0, count, &cloud).expect_err(says).to_string();
         assert!(error.contains(says), "{cloud:?}: {error}");
     }
-    assert_eq!(seed_points(0, 0, &Cloud::Normal { dimension: 2, sigma: 1.0 }).unwrap(), Vec::<f64>::new());
+    assert_eq!(seed_points(0, 0, &normal(1.0, unit)).unwrap(), Vec::<f64>::new());
 }

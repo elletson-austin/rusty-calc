@@ -1,6 +1,6 @@
 # GPU compute
 
-Status: front opened 2026-11-25; G1 built (as Step 5e1) · Front: G · Touches: mathcore (numeric/wgsl.rs: text only), app (viewport/gpu.rs, the only GPU code; flows), tests (naga in the app's)
+Status: front opened 2026-11-25; G1 and G2 built (with Steps 5e1 and 5e2) · Front: G · Touches: mathcore (numeric/wgsl.rs: text only), app (viewport/gpu.rs, the only GPU code; flows), tests (naga in the app's)
 Dates: front opened 2026-11-25 (the user's call)
 
 The GPU as a calculator, not only a screen: work the GPU computes and hands back to be
@@ -33,7 +33,7 @@ features built on it stay on their own fronts (5e's particles are front S, in `o
 
 - [x] **G1. Rates as WGSL** (built as Step 5e1, 2026-11-25; `odes.md`, "5e1 as built"):
       `OdeSystem::wgsl_rates()`, the `rc_` helpers, naga's check in the app's tests.
-- [ ] **G2. The compute pipeline** (with Step 5e2): a flow's buffers (states, starting
+- [x] **G2. The compute pipeline** (built with Step 5e2, 2026-11-25; `odes.md`, "5e2 as built"): a flow's buffers (states, starting
       points), the stepping template (Euler, RK2, RK4) with the rates pasted in, a pass
       per step, rebuilt when the rates' text changes; the GPU-against-`step_all` tests.
 - [ ] **G3. A GPU budget** (with Step 5e4): frame times at 100,000 and 1,000,000 particles
@@ -49,3 +49,20 @@ first, as 5e was:
   (`multivariable.md`, M6d; front U).
 - Shared subexpressions in the WGSL text, if a long rate is slow (5e1 writes one `let` per
   node).
+
+## G2 as built (2026-11-25, with Step 5e2)
+
+The details are in `odes.md`, "5e2 as built". For this front:
+
+- `GpuFlow` (viewport/gpu.rs): three buffers per flow: the states (stepped in place, and
+  drawn straight from it, so nothing is copied back to the CPU), the starting points, the
+  frame's parameters; and a compute pipeline compiled from mathcore's rates followed by
+  `flow.wgsl`. New rates rebuild only the pipeline; a restart with the same count rewrites
+  the buffers, any other rebuilds them.
+- One compute pass a frame per flow, before the render pass, in the same submission; 256
+  particles a workgroup (1,000,000 particles is 3,907 workgroups, under the 65,535 limit).
+- Rule 2 holds: `tests/flows.rs` steps on the GPU and compares with `step_all`, through
+  `viewport::step_on_gpu` (a hook that creates a flow, steps it and reads it back), with
+  the app's own device from the test harness.
+- Shader compile errors would panic in wgpu; none can come from mathcore's text (naga
+  checks every kind it writes, now with the template after it), so no error scope yet.

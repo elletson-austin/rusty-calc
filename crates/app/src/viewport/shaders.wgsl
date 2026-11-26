@@ -1,5 +1,5 @@
-// The viewport's three pipelines: lines (curves, contours, axes), the 2D grid, and surfaces.
-// Ported from the Python version's GLSL (basic_3d, grid, surface).
+// The viewport's pipelines: lines (curves, contours, axes), the 2D grid, surfaces (ported
+// from the Python version's GLSL: basic_3d, grid, surface), and particles (Step 5e2).
 
 struct Frame {
     view_proj: mat4x4<f32>,
@@ -148,4 +148,40 @@ fn fs_surface(in: SurfaceOut) -> @location(0) vec4<f32> {
     let diffuse = max(dot(normal, light_dir), 0.0);
     let specular = 0.4 * pow(max(dot(view_dir, reflect(-light_dir, normal)), 0.0), 32.0);
     return vec4<f32>((ambient + diffuse + specular) * in.color, 1.0);
+}
+
+// ---- particles (Step 5e2) ---------------------------------------------------------------
+// A flow's particles, read straight from the buffer the compute pass steps (flow.wgsl):
+// one instance per particle, six vertices (two triangles) making a square of `look.size`
+// pixels, the same size however far away.
+
+struct Look {
+    color: vec4<f32>,  // w unused
+    size: f32,         // in physical pixels
+};
+
+@group(1) @binding(0) var<storage, read> particles: array<vec4<f32>>;
+@group(1) @binding(1) var<uniform> look: Look;
+
+struct ParticleOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) world: vec3<f32>,
+};
+
+@vertex
+fn vs_particle(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32) -> ParticleOut {
+    var xs = array<f32, 6>(-1.0, 1.0, 1.0, -1.0, 1.0, -1.0);
+    var ys = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
+    let world = particles[index].xyz;
+    let clip = frame.view_proj * vec4<f32>(world, 1.0);
+    let offset = vec2<f32>(xs[vertex], ys[vertex]) * look.size * 0.5 / (frame.viewport * 0.5);
+    return ParticleOut(vec4<f32>(clip.xy + offset * clip.w, clip.zw), world);
+}
+
+@fragment
+fn fs_particle(in: ParticleOut) -> @location(0) vec4<f32> {
+    if (outside_box(in.world)) {
+        discard;
+    }
+    return vec4<f32>(look.color.xyz, 1.0);
 }

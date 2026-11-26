@@ -842,7 +842,7 @@ fn writing_wgsl_is_bounded() {
     assert!(lets <= mathcore::MAX_WGSL_NODES);
     // the largest cloud
     let numbers = on_small_stack(20, || {
-        let cloud = mathcore::Cloud::Normal { dimension: 3, sigma: 8.0 };
+        let cloud = mathcore::Cloud::Normal { sigma: 8.0, within: vec![(-10.0, 10.0); 3] };
         mathcore::seed_points(0, mathcore::MAX_PARTICLES, &cloud).unwrap().len()
     });
     assert_eq!(numbers, 3 * mathcore::MAX_PARTICLES);

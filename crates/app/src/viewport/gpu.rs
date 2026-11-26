@@ -7,6 +7,8 @@
 //! ```text
 //! Gpu::upload(mesh)        vertices → a GPU buffer           (once per mesh change)
 //! Gpu::render(frame, ...)  matrices + buffers → the texture  (every frame)
+//! Gpu::flow(rates, starts) a flow's particles and compute pipeline (5e2); render steps
+//!                          and draws them each frame
 //! ```
 
 use bytemuck::{Pod, Zeroable};
@@ -35,6 +37,68 @@ pub struct FrameUniforms {
     /// outside it. In 2D, as far as an f32 goes, so nothing is.
     pub clip_lo: [f32; 4],
     pub clip_hi: [f32; 4],
+}
+
+/// One frame of stepping a flow (Step 5e2). Layout matches `struct Params` in flow.wgsl.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct StepParams {
+    /// The box's lowest and highest corners (w unused): particles are stepped inside it.
+    pub lo: [f32; 4],
+    pub hi: [f32; 4],
+    /// The time at the frame's first step.
+    pub t: f32,
+    pub dt: f32,
+    /// Steps this frame.
+    pub steps: u32,
+    /// Particles (filled in by the GPU code from the flow).
+    pub count: u32,
+    /// 0 Euler, 1 RK2, 2 RK4 (see `method_index`).
+    pub method: u32,
+    pub _pad: [u32; 3],
+}
+
+/// The number flow.wgsl's `switch` takes for each method.
+pub fn method_index(method: mathcore::Method) -> u32 {
+    match method {
+        mathcore::Method::Euler => 0,
+        mathcore::Method::Rk2 => 1,
+        mathcore::Method::Rk4 => 2,
+    }
+}
+
+/// How a flow's particles look. Layout matches `struct Look` in shaders.wgsl.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct Look {
+    pub color: [f32; 4],
+    /// Each particle's side, in physical pixels.
+    pub size: f32,
+    pub _pad: [f32; 3],
+}
+
+/// Particles in one compute workgroup: `@workgroup_size` in flow.wgsl.
+const WORKGROUP: u32 = 256;
+
+/// A flow's particles living on the GPU (Step 5e2): their states (stepped in place each
+/// frame and drawn from the same buffer), where each started, and the compute pipeline
+/// built from its rates.
+pub struct GpuFlow {
+    count: u32,
+    states: wgpu::Buffer,
+    starts: wgpu::Buffer,
+    params: wgpu::Buffer,
+    look: wgpu::Buffer,
+    pipeline: wgpu::ComputePipeline,
+    step_group: wgpu::BindGroup,
+    draw_group: wgpu::BindGroup,
+}
+
+/// One frame of a flow: whether it steps (and how), and how it looks.
+pub struct FlowFrame<'a> {
+    pub flow: &'a GpuFlow,
+    pub step: Option<StepParams>,
+    pub look: Look,
 }
 
 /// A mesh living on the GPU, and which pipeline draws it.
@@ -66,6 +130,11 @@ pub struct Gpu {
     line: wgpu::RenderPipeline,
     grid: wgpu::RenderPipeline,
     surface: wgpu::RenderPipeline,
+    /// Flows (5e2): drawing particles, and the layouts their buffers are bound with.
+    particle: wgpu::RenderPipeline,
+    particle_layout: wgpu::BindGroupLayout,
+    flow_layout: wgpu::BindGroupLayout,
+    flow_pipeline_layout: wgpu::PipelineLayout,
     frame_buffer: wgpu::Buffer,
     frame_bind_group: wgpu::BindGroup,
     target: Option<Target>,
@@ -179,12 +248,86 @@ impl Gpu {
         );
         let surface = pipeline("surfaces", "vs_surface", "fs_surface", surface_layout, None, true);
 
+        // ---- flows (5e2): particles drawn from a storage buffer, stepped by compute ----
+        let entry =
+            |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
+        let storage = |read_only| wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let uniform = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let particle_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("particles"),
+            entries: &[
+                entry(0, wgpu::ShaderStages::VERTEX, storage(true)),
+                entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT, uniform),
+            ],
+        });
+        let particle_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("particles"),
+            bind_group_layouts: &[Some(&frame_layout), Some(&particle_layout)],
+            immediate_size: 0,
+        });
+        let particle = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("particles"),
+            layout: Some(&particle_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_particle"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_particle"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: COLOR_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let flow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("flow"),
+            entries: &[
+                entry(0, wgpu::ShaderStages::COMPUTE, uniform),
+                entry(1, wgpu::ShaderStages::COMPUTE, storage(false)),
+                entry(2, wgpu::ShaderStages::COMPUTE, storage(true)),
+            ],
+        });
+        let flow_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("flow"),
+            bind_group_layouts: &[Some(&flow_layout)],
+            immediate_size: 0,
+        });
+
         Gpu {
             queue: render_state.queue.clone(),
             egui_renderer: render_state.renderer.clone(),
             line,
             grid,
             surface,
+            particle,
+            particle_layout,
+            flow_layout,
+            flow_pipeline_layout,
             frame_buffer,
             frame_bind_group,
             target: None,
@@ -211,9 +354,151 @@ impl Gpu {
         GpuMesh { buffer, kind, vertex_count: vertices.len() as u32 }
     }
 
-    /// Draw `meshes` (in order) into the texture, sized `size` physical pixels, and return
-    /// the texture's egui id.
-    pub fn render(&mut self, size: [u32; 2], frame: &FrameUniforms, meshes: &[&GpuMesh]) -> egui::TextureId {
+    /// A flow's particles at `starts` (each (x, y, z, 1)), stepped by `rates`: mathcore's
+    /// WGSL (`OdeSystem::wgsl_rates`), which flow.wgsl is pasted after. The text is valid
+    /// WGSL (naga checks every kind of text mathcore writes: tests/wgsl.rs).
+    pub fn flow(&self, rates: &str, starts: &[[f32; 4]]) -> GpuFlow {
+        let pipeline = self.flow_pipeline(rates);
+        self.flow_with(pipeline, starts)
+    }
+
+    /// New rates for a flow, its particles left where they are (a change that keeps the
+    /// system's shape: dragging ρ morphs the attractor).
+    pub fn set_rates(&self, flow: &mut GpuFlow, rates: &str) {
+        flow.pipeline = self.flow_pipeline(rates);
+    }
+
+    /// The flow's particles back at new starting points.
+    pub fn restart(&self, flow: GpuFlow, starts: &[[f32; 4]]) -> GpuFlow {
+        if starts.len() as u32 == flow.count && !starts.is_empty() {
+            let bytes = bytemuck::cast_slice(starts);
+            self.queue.write_buffer(&flow.states, 0, bytes);
+            self.queue.write_buffer(&flow.starts, 0, bytes);
+            return flow;
+        }
+        self.flow_with(flow.pipeline, starts)
+    }
+
+    fn flow_pipeline(&self, rates: &str) -> wgpu::ComputePipeline {
+        let source = format!("{rates}\n{}", include_str!("flow.wgsl"));
+        let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("flow"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("flow"),
+            layout: Some(&self.flow_pipeline_layout),
+            module: &module,
+            entry_point: Some("step_particles"),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    }
+
+    fn flow_with(&self, pipeline: wgpu::ComputePipeline, starts: &[[f32; 4]]) -> GpuFlow {
+        // a buffer can't be empty: no particles still has room for one, unused
+        let contents: &[[f32; 4]] = if starts.is_empty() { &[[0.0; 4]] } else { starts };
+        let buffer = |label, usage| {
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents: bytemuck::cast_slice(contents),
+                usage,
+            })
+        };
+        let states = buffer(
+            "flow states",
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        );
+        let starts_buffer = buffer("flow starts", wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+        let uniform = |label, size: usize| {
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let params = uniform("flow params", std::mem::size_of::<StepParams>());
+        let look = uniform("flow look", std::mem::size_of::<Look>());
+        let step_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("flow"),
+            layout: &self.flow_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: states.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: starts_buffer.as_entire_binding() },
+            ],
+        });
+        let draw_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("particles"),
+            layout: &self.particle_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: states.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: look.as_entire_binding() },
+            ],
+        });
+        GpuFlow {
+            count: starts.len() as u32,
+            states,
+            starts: starts_buffer,
+            params,
+            look,
+            pipeline,
+            step_group,
+            draw_group,
+        }
+    }
+
+    /// Record one frame of stepping `flow` (its params written first: queue writes land
+    /// before the commands submitted after them).
+    fn encode_step(&self, encoder: &mut wgpu::CommandEncoder, flow: &GpuFlow, step: StepParams) {
+        if flow.count == 0 {
+            return;
+        }
+        let step = StepParams { count: flow.count, ..step };
+        self.queue.write_buffer(&flow.params, 0, bytemuck::bytes_of(&step));
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&flow.pipeline);
+        pass.set_bind_group(0, &flow.step_group, &[]);
+        pass.dispatch_workgroups(flow.count.div_ceil(WORKGROUP), 1, 1);
+    }
+
+    /// Step `flow` once now, outside a frame: for the GPU tests (tests/flows.rs), which
+    /// compare it with mathcore's stepping.
+    pub fn step_now(&self, flow: &GpuFlow, step: StepParams) {
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.encode_step(&mut encoder, flow, step);
+        self.queue.submit([encoder.finish()]);
+    }
+
+    /// The particles' states, read back from the GPU (waits for it): for the tests.
+    pub fn read_states(&self, flow: &GpuFlow) -> Vec<[f32; 4]> {
+        let size = flow.states.size();
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("flow read back"),
+            size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&flow.states, 0, &staging, 0, size);
+        self.queue.submit([encoder.finish()]);
+        staging.map_async(wgpu::MapMode::Read, .., |result| result.expect("the read-back buffer maps"));
+        self.device.poll(wgpu::PollType::wait_indefinitely()).expect("the GPU finishes");
+        let view = staging.get_mapped_range(..).expect("mapped above");
+        let states: Vec<[f32; 4]> = bytemuck::cast_slice(&view).to_vec();
+        states.into_iter().take(flow.count as usize).collect()
+    }
+
+    /// Draw `meshes` (in order), then each flow's particles (stepped first where asked),
+    /// into the texture, sized `size` physical pixels, and return the texture's egui id.
+    pub fn render(
+        &mut self,
+        size: [u32; 2],
+        frame: &FrameUniforms,
+        meshes: &[&GpuMesh],
+        flows: &[FlowFrame],
+    ) -> egui::TextureId {
         // Clamped to what the device allows: a bigger window then shows a slightly scaled image
         // instead of failing.
         let size = [size[0].clamp(1, self.max_side), size[1].clamp(1, self.max_side)];
@@ -224,6 +509,12 @@ impl Gpu {
         self.queue.write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(frame));
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        for flow in flows {
+            self.queue.write_buffer(&flow.flow.look, 0, bytemuck::bytes_of(&flow.look));
+            if let Some(step) = flow.step {
+                self.encode_step(&mut encoder, flow.flow, step);
+            }
+        }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport"),
@@ -262,6 +553,11 @@ impl Gpu {
                         pass.draw(0..mesh.vertex_count, 0..1);
                     }
                 }
+            }
+            pass.set_pipeline(&self.particle);
+            for flow in flows.iter().filter(|f| f.flow.count > 0) {
+                pass.set_bind_group(1, &flow.flow.draw_group, &[]);
+                pass.draw(0..6, 0..flow.flow.count); // six corners per particle
             }
         }
         self.queue.submit([encoder.finish()]);

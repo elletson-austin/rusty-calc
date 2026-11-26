@@ -1164,7 +1164,14 @@ pub fn update_simulation(doc: &Document, sim: Simulation, params: &[(&str, f64)]
         match updated.with_param(name, *value) {
             Some(new) => updated = new,
             None => {
-                return fail(doc, format!("{name} must be a whole number ≥ 0, not {}", format_g(*value, 6)));
+                let largest = LorenzAttractor::largest(name).map_or(String::new(), |max| format_g(max, 16));
+                return fail(
+                    doc,
+                    format!(
+                        "{name} must be a whole number from 0 to {largest}, not {}",
+                        format_g(*value, 16)
+                    ),
+                );
             }
         }
     }
