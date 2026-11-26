@@ -1,6 +1,6 @@
 # GPU compute
 
-Status: front opened 2026-11-25; G1 and G2 built (with Steps 5e1 and 5e2) · Front: G · Touches: mathcore (numeric/wgsl.rs: text only), app (viewport/gpu.rs, the only GPU code; flows), tests (naga in the app's)
+Status: front opened 2026-11-25; G1–G3 built (with Steps 5e1, 5e2, 5e4); G4 planned · Front: G · Touches: mathcore (numeric/wgsl.rs: text only), app (viewport/gpu.rs, the only GPU code; flows), tests (naga in the app's)
 Dates: front opened 2026-11-25 (the user's call)
 
 The GPU as a calculator, not only a screen: work the GPU computes and hands back to be
@@ -36,7 +36,7 @@ features built on it stay on their own fronts (5e's particles are front S, in `o
 - [x] **G2. The compute pipeline** (built with Step 5e2, 2026-11-25; `odes.md`, "5e2 as built"): a flow's buffers (states, starting
       points), the stepping template (Euler, RK2, RK4) with the rates pasted in, a pass
       per step, rebuilt when the rates' text changes; the GPU-against-`step_all` tests.
-- [ ] **G3. A GPU budget** (with Step 5e4): frame times at 100,000 and 1,000,000 particles
+- [x] **G3. A GPU budget** (with Step 5e4, 2026-11-26; "G3 as built" below): frame times at 100,000 and 1,000,000 particles
       in a debug build; the per-frame work limit set from them.
 
 ## Candidates, not decided
@@ -66,3 +66,18 @@ The details are in `odes.md`, "5e2 as built". For this front:
   the app's own device from the test harness.
 - Shader compile errors would panic in wgpu; none can come from mathcore's text (naga
   checks every kind it writes, now with the template after it), so no error scope yet.
+
+## G3 as built (2026-11-26, with Step 5e4)
+
+The budget, measured (`odes.md`, "5e4 as built"; `crates/app/tests/perf.rs`): stepping is
+cheap at every bound (1,000,000 particles: under 3 ms a step even with the longest rates);
+drawing is what costs (1,000,000: 2 ms on the RTX 5070, 21 ms on the Intel GPU), and
+compiling a shader grows much faster than its text (5–8 s at 9,556 lets). No per-frame
+work limit was added; the counts bound it. The user kept `MAX_WGSL_NODES` at 10,000.
+
+- [ ] **G4. Constants as uniforms**: a slider's constant read from a buffer the shader
+      binds, not inlined into the WGSL, so dragging a slider never recompiles (today
+      8 ms a tick for Lorenz, seconds for long rates). mathcore's writer would take the
+      names to leave as inputs; the viewport writes their values each frame.
+- Found: egui_kittest renders on a software rasterizer by default; measurements use
+  eframe's own setup to get the GPU the app gets.

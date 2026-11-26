@@ -5,21 +5,20 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-11-25)
+## Start here (as of 2026-11-26)
 
-**Next: the user's pick of front.** Most recent: Step 5e5, Lorenz as a preset: `lorenz` in
-the command bar writes its constants (sliders), system and particles, and fits the 3D box
-(2026-11-25, front S). What each front offers next, alphabetically (details under
-"Fronts"):
+**Next: the user's pick of front.** Most recent: Step 5e4, flows measured on the RTX 5070
+and the Intel GPU (stepping cheap, drawing what costs, long shaders slow to compile); Step
+5 is done (2026-11-26, front S; G3). What each front offers next, alphabetically (details
+under "Fronts"):
 
 - **C, the CAS:** C4b `i` and ℂ roots, then C4c ℤ (`{n ∈ ℤ}`), C4d, C4e.
 - **D, derivatives:** D2 waits for Step 9.
-- **G, GPU compute:** G3 a GPU budget, measured, with Step 5e4.
+- **G, GPU compute:** G4 constants as uniforms (slider drags stop recompiling).
 - **I, integration:** trig powers, a quadratic to a power, a `steps` command.
 - **R, the model:** R3 typed results, with Step 9.
-- **S, course steps** (before next semester): Step 5 ODE systems (all built but 5e4,
-  performance), Step 7 (`solve`, series, Taylor), Step 9 vectors and matrices, which
-  builds D2 (the Jacobian) and R3.
+- **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
+  vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
 - **U, polish:** a bundled math font (needed before types show in messages).
 
 Track O is done. How the project got here, including earlier versions of this section:
@@ -73,7 +72,9 @@ details are.
 - Done 2026-11-25: G1, a system's rates as WGSL (`OdeSystem::wgsl_rates`, built as 5e1);
   G2, the compute pipeline (`GpuFlow`, flow.wgsl; the GPU's stepping tested against
   `step_all`; built with 5e2).
-- Next: G3, a GPU budget measured (with 5e4).
+- Done 2026-11-26: G3, the budget measured (with 5e4): stepping cheap at every bound,
+  drawing what costs, shaders slow to compile when long; no per-frame limit needed.
+- Next: G4, constants as uniforms, so a slider drag doesn't recompile the shader.
 - Later, candidates to measure first: surfaces and contours sampled on the GPU, M6d's
   restricted ∫∫.
 - Touches: mathcore (numeric/wgsl.rs), app (viewport/gpu.rs), the app's tests (naga).
@@ -115,7 +116,7 @@ details are.
 - Touches: every crate.
 
 **S: Course steps** (deadline: next semester's linear algebra, ODE and analysis courses)
-- Step 5 ODE systems → `docs/design/odes.md` (decided 2026-11-25, being built): prime
+- Step 5 ODE systems → `docs/design/odes.md` (done 2026-11-26): prime
   notation lines (`x' = y, y' = -x`) drawn by indented `from (1, 0)`, `arrows`, `slopes`;
   RK4 (Euler on request); second order; later particles, and the Lorenz demo with its own
   panel. Done 2026-11-25: 5a, systems and stepping in mathcore (`parse_ode_with`,
@@ -133,7 +134,7 @@ details are.
   system (t allowed; one equation and `phase` in the plane), in 3D and the xy view; 5e5,
   Lorenz as a preset (decision 9: `lorenz` writes sliders, the system, its particles,
   and fits the box; the special `lorenz` line and its panel are gone; old files convert).
-  Next: 5e4, performance (with G3).
+  5e4 (2026-11-26), performance measured on both GPUs (G3); the limits stay.
 - Step 7 analysis tools, Step 9 vectors and matrices: below.
   Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
 - Touches: every crate.

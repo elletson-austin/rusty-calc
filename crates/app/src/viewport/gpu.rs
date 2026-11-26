@@ -516,6 +516,11 @@ impl Gpu {
         self.queue.submit([encoder.finish()]);
     }
 
+    /// Wait until the GPU has done everything submitted: for measuring (tests/perf.rs).
+    pub fn wait_idle(&self) {
+        self.device.poll(wgpu::PollType::wait_indefinitely()).expect("the GPU finishes");
+    }
+
     /// The particles' states, read back from the GPU (waits for it): for the tests.
     pub fn read_states(&self, flow: &GpuFlow) -> Vec<[f32; 4]> {
         self.read_back(&flow.states, flow.count as usize)

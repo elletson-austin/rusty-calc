@@ -36,7 +36,10 @@ a new file in `docs/design/` with the same header as the others, plus a line in 
   `cargo test -p rusty-calc --test flows -- --ignored`. Run them after any change to
   `viewport/flow.wgsl`, `numeric/ode.rs`'s methods or `numeric/wgsl.rs`. A running flow
   repaints every frame, so a GPU UI test pauses it before `Harness::run` (screens.rs,
-  `toggle_particles`, `play`).
+  `toggle_particles`, `play`). Those tests, like the screenshot tests, run on a software
+  rasterizer (egui_kittest's default); timings come from
+  `cargo test -p rusty-calc --test perf -- --ignored --nocapture --test-threads=1`, which
+  asks for the GPU the app gets (`WGPU_POWER_PREF=low` for the integrated one).
 
 "Done" means all three are clean: `cargo fmt`, clippy with `-D warnings`, `cargo test`, plus
 the screenshot tests when the change touches drawing or the UI. When a step finishes, the

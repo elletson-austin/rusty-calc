@@ -1,6 +1,6 @@
 # Step 5: ODE systems
 
-Status: decided; 5a–5d, 5e1–5e3 and 5e5 built · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
+Status: built (5a–5e5) · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
 Dates: discussed and decided 2026-11-25; 5e (particles on the GPU) decided 2026-11-25
 
 Differential equations written as text, stepped by pure functions in mathcore, and drawn as
@@ -230,7 +230,7 @@ That's fine for a picture of the flow; `from` curves stay f64 on the CPU.
         in its panel (the viewport's "isn't drawn yet" message goes).
   - [x] **5e3.** **Done 2026-11-25**; see "5e3 as built" below. The `particles` line under any system, with `speed` and `trails` (and on
         `lorenz`); the row's "+" menu offers `particles`.
-  - [ ] **5e4.** Performance at 100,000 and 1,000,000 in debug; the per-frame budget set
+  - [x] **5e4.** **Done 2026-11-26**; see "5e4 as built" below. Performance at 100,000 and 1,000,000 in debug; the per-frame budget set
         from it.
   - [x] **5e5.** **Done 2026-11-25**; see "5e5 as built" below. The Lorenz preset (decision 9): `lorenz` writes sliders, the system and a
         `particles` line, and fits the box; `LorenzAttractor` and its panel go; old files'
@@ -719,3 +719,55 @@ GPU. Weighed: handing out only starts that survive their first frame (a CPU pass
 restart, stale after a slider drag). Tests: `a_start_the_flow_leaves_at_once_doesnt_hold
 _a_particle_still` and the updated `a_particle_leaving_the_box_starts_again` (both fail with
 the old rule, tried).
+
+## 5e4 as built (2026-11-26)
+
+Measured, in a debug build (the user's), by `crates/app/tests/perf.rs` (ignored; prints
+tables; `--nocapture`). On the laptop's NVIDIA RTX 5070 (what the app gets: eframe asks
+for high performance) and its Intel integrated GPU (`WGPU_POWER_PREF=low`).
+
+| what (ms) | RTX 5070 | Intel |
+|---|---|---|
+| step Lorenz, RK4, 100,000 particles, 1 step | 0.23 | 0.74 |
+| step 1,000,000, 5 steps | 0.41 | 1.52 |
+| step 1,000,000, 50 steps | 0.66 | 4.0 |
+| draw 100,000 (1350 × 1160 px, 4× MSAA) | 0.65 | 3.3 |
+| draw 1,000,000 | 2.0 | 20.6 |
+| step + draw 100,000 with speed and trails of 16 | 4.1 | 42 |
+| step + draw 1,000,000 with speed and trails of 4 | 7.5 | 63 |
+| a new shader, Lorenz (a slider tick) | 8.1 | 7.4 |
+| a new shader, the longest rates (9,556 lets) | 4,900 | 5,600 |
+| a whole app frame (CPU side, 1280 × 800) | 3.5 | |
+| `seed_points`, 1,000,000 uniform (CPU, each restart) | 241 | |
+
+Rates of growing length (g nested 1–6 deep): **stepping hardly cares** (9,556 lets step
+1,000,000 particles in 2.9 ms; the GPU's compiler shares the repeated pieces), but
+**compiling grows much faster than the text**: about 0.1 s at 600 lets, 0.7–1 s at 2,400,
+5–8 s at 9,556 (each with ~80–150 ms of fixed setup).
+
+**Decided from these (the user's, 2026-11-26, in a menu):**
+
+- **The limits stay**: `MAX_PARTICLES` 1,000,000, `MAX_TRAIL_POSITIONS` 4,000,000,
+  `MAX_WGSL_NODES` 10,000. The defaults (10,000 particles; the Lorenz preset's 100,000) are
+  smooth on both GPUs; 1,000,000 is about 50 fps drawing on the Intel one. The user kept
+  10,000 lets, knowing the longest rates freeze the app for 5–8 s when typed, and on every
+  slider tick (weighed: 1,000 lets, compiles under ~0.4 s; 2,500).
+- **No per-frame work limit is needed**: a frame's stepping is at most a few ms at every
+  bound (one step a frame since 5e5); drawing is what costs, and it's bounded by the counts.
+- **Slider drags recompile the shader** (8 ms a tick for Lorenz, much more for long
+  rates): fixed later by **G4, constants as uniforms** (front G), not here.
+
+**Found:**
+
+- **egui_kittest renders on a software rasterizer by default** (Windows' "Microsoft Basic
+  Render Driver"): it prefers CPU adapters so snapshots match everywhere. So every
+  screenshot test so far ran on the CPU, which is fine for checking pictures; but the
+  first measurements (drawing 100,000 particles: 36 ms; 1,000,000: 312 ms) were the CPU
+  drawing. `perf.rs` builds its harness with eframe's own setup instead
+  (`WgpuSetupCreateNew::without_display_handle`, high performance).
+- A first version waited for the GPU by reading every particle back, 16 MB at 1,000,000,
+  which hid the stepping's cost; `FlowBench::wait` now only polls.
+- The particle shader's corner arrays became arithmetic (tried while the CPU was drawing;
+  no difference there, kept as it reads as well).
+
+**Hooks:** `viewport::FlowBench` (a flow to step, draw, wait on and re-rate), `Gpu::wait_idle`.

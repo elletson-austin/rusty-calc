@@ -27,7 +27,7 @@ mod gpu;
 mod overlay;
 
 pub use flows::Flows;
-pub use gpu::{StepParams, method_index, shift_of};
+pub use gpu::{Look, StepParams, method_index, shift_of};
 
 use std::collections::BTreeMap;
 
@@ -41,7 +41,7 @@ use render::{
 };
 
 use cache::MeshCache;
-use gpu::{FrameUniforms, Gpu};
+use gpu::{FrameUniforms, Gpu, GpuFlow};
 use overlay::PlaneToScreen;
 
 /// Scroll distance (in points) that counts as one notch.
@@ -353,6 +353,67 @@ pub fn step_on_gpu(
         gpu.step_now(&flow, StepParams { t, head, shift: shift_of(frame as u64 + 1), ..step });
     }
     (gpu.read_states(&flow), gpu.read_trails(&flow))
+}
+
+/// A flow on the GPU for measuring it (5e4, front G's G3: tests/perf.rs keeps the clock;
+/// nothing here reads one).
+pub struct FlowBench {
+    gpu: Gpu,
+    flow: GpuFlow,
+}
+
+impl FlowBench {
+    pub fn new(
+        render_state: &egui_wgpu::RenderState,
+        rates: &str,
+        starts: &[[f32; 4]],
+        trail: u32,
+    ) -> FlowBench {
+        let gpu = Gpu::new(render_state);
+        let flow = gpu.flow(rates, starts, trail);
+        FlowBench { gpu, flow }
+    }
+
+    /// Submit one frame of stepping.
+    pub fn step(&self, step: StepParams) {
+        self.gpu.step_now(&self.flow, step);
+    }
+
+    /// Wait until the GPU has done everything submitted.
+    pub fn wait(&self) {
+        self.gpu.wait_idle();
+    }
+
+    /// Draw one frame of the particles (stepped first when `step` is given) into a texture of
+    /// `size` physical pixels, the box filling the view, 4× multisampled like the app's, and
+    /// wait for it.
+    pub fn draw(&mut self, size: [u32; 2], step: Option<StepParams>, look: Look) {
+        // the box (x −30..30, y −30..30, z 0..60) scaled onto clip space, looking down z
+        let view_proj = [
+            [1.0 / 30.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0 / 30.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0 / 60.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let uniforms = FrameUniforms {
+            view_proj,
+            eye: [0.0, 0.0, -100.0, 1.0],
+            light: [0.0, 0.0, -100.0, 1.0],
+            viewport: [size[0] as f32, size[1] as f32],
+            line_width: LINE_WIDTH,
+            grid_alpha: 1.0,
+            clip_lo: [-f32::MAX, -f32::MAX, -f32::MAX, 0.0],
+            clip_hi: [f32::MAX, f32::MAX, f32::MAX, 0.0],
+        };
+        let frames = [gpu::FlowFrame { flow: &self.flow, step, look }];
+        let _ = self.gpu.render(size, &uniforms, &[], &frames);
+        self.gpu.wait_idle();
+    }
+
+    /// New rates, compiled into a new pipeline: what a slider tick costs (`Flows::sync`).
+    pub fn set_rates(&mut self, rates: &str) {
+        self.gpu.set_rates(&mut self.flow, rates);
+    }
 }
 
 /// What the mouse and keys did over the view since the last frame. The only egui-specific

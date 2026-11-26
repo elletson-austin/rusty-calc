@@ -179,11 +179,16 @@ struct ParticleOut {
 
 @vertex
 fn vs_particle(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32) -> ParticleOut {
-    var xs = array<f32, 6>(-1.0, 1.0, 1.0, -1.0, 1.0, -1.0);
-    var ys = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
+    // the square's corners, (−1, −1) (1, −1) (1, 1) (−1, −1) (1, 1) (−1, 1), worked out
+    // rather than read from a local array: an indexed local array is slow on some GPUs
+    // (measured in 5e4: tests/perf.rs)
+    let corner = vec2<f32>(
+        select(-1.0, 1.0, vertex == 1u || vertex == 2u || vertex == 4u),
+        select(-1.0, 1.0, vertex == 2u || vertex == 4u || vertex == 5u),
+    );
     let state = particles[index];
     let clip = frame.view_proj * vec4<f32>(state.xyz, 1.0);
-    let offset = vec2<f32>(xs[vertex], ys[vertex]) * look.size * 0.5 / (frame.viewport * 0.5);
+    let offset = corner * look.size * 0.5 / (frame.viewport * 0.5);
     return ParticleOut(vec4<f32>(clip.xy + offset * clip.w, clip.zw), state.xyz, state.w);
 }
 
