@@ -709,3 +709,21 @@ fn slope_fields_and_arrows() {
         assert_all_plots_visible(&harness, &shot3);
     }
 }
+
+/// Step 5d: the pendulum y'' = -sin(y) in its phase plane (y across, y' up): its field,
+/// a swing that rocks back and forth (a closed curve) and one that goes over the top.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_pendulums_phase_plane() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "y'' = -sin(y)\n    slopes phase\n    from (0, 2, 0) phase\n    from (0, -pi, 2.2) phase\n\
+                    \x20   from (0, 1, 0)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -4 4", "range y -3 3"]);
+        let flat = shot(&mut harness, "2d_ode_phase_pendulum", scale);
+        assert_eq!(harness.state().session.doc().plots().count(), 4);
+        assert_all_plots_visible(&harness, &flat);
+    }
+}

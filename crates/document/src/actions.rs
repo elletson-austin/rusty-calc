@@ -784,8 +784,9 @@ impl Subplot {
             // y(0) = 1 for one equation, (0, 1) for a system; y(0) = 1, y'(0) = 0 for
             // second order; a 3-variable system starts at (0, 1, 0) too
             Subplot::From => &["from (0, 1)", "from (0, 1, 0)"],
-            Subplot::Arrows => &["arrows"],
-            Subplot::Slopes => &["slopes"],
+            // a second-order equation's field is in its phase plane (5d)
+            Subplot::Arrows => &["arrows", "arrows phase"],
+            Subplot::Slopes => &["slopes", "slopes phase"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }

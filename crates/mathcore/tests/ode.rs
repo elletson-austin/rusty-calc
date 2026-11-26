@@ -240,11 +240,11 @@ fn what_a_from_line_refuses() {
 // ---- fields in the plane: `arrows` and `slopes` lines (5c) --------------------------
 
 fn field(system: &str) -> mathcore::PlaneField {
-    mathcore::plane_field(&ode(system)).unwrap_or_else(|e| panic!("{system}: {e}"))
+    mathcore::plane_field(&ode(system), false).unwrap_or_else(|e| panic!("{system}: {e}"))
 }
 
 fn field_refused(system: &str) -> String {
-    mathcore::plane_field(&ode(system)).expect_err(system).to_string()
+    mathcore::plane_field(&ode(system), false).expect_err(system).to_string()
 }
 
 #[test]
@@ -286,5 +286,55 @@ fn only_fields_in_the_plane_are_drawn() {
 #[test]
 fn a_fields_cost_is_its_systems() {
     let s = ode("x' = y, y' = -x");
-    assert_eq!(mathcore::plane_field(&s).unwrap().cost(), s.cost());
+    assert_eq!(mathcore::plane_field(&s, false).unwrap().cost(), s.cost());
+}
+
+// ---- the phase plane: `phase` on a line (5d) ----------------------------------------
+
+fn phase_field(system: &str) -> Result<mathcore::PlaneField, String> {
+    mathcore::plane_field(&ode(system), true).map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_phase_solution_is_drawn_as_y_and_y_prime() {
+    // y'' = -y from y(0) = 2, y'(0) = 0: y = 2cos(x), y' = -2sin(x), the circle of radius 2
+    let s = solution("y'' = -y", "(0, 2, 0) phase");
+    assert!(s.is_phase());
+    let points = s.points((-100.0, 100.0));
+    assert_eq!(points[0], [2.0, 0.0, 0.0]);
+    for p in &points {
+        assert_close(p[0].hypot(p[1]), 2.0, 0.0, 1e-8);
+    }
+    // its own range doesn't follow the view: x from x0 to x0 + 10 unless given
+    assert_eq!(points.len(), 1001);
+    let s = solution("y'' = -y", "(0, 2, 0) for x from 0 to pi phase step 0.1");
+    let last = *s.points((-1.0, 1.0)).last().unwrap();
+    assert_close(last[0], -2.0, 0.0, 1e-4); // y(π) = -2
+    // without phase, the same line is the graph y(x)
+    let s = solution("y'' = -y", "(0, 2, 0)");
+    assert!(!s.is_phase());
+}
+
+#[test]
+fn phase_is_for_second_order_equations() {
+    assert!(solution_refused("y' = y", "(0, 1) phase").contains("second-order"));
+    assert!(solution_refused("x' = y, y' = -x", "(1, 0) phase").contains("second-order"));
+    assert!(solution_refused("y'' = -y", "(0, 1, 0) phase phase").contains("once"));
+}
+
+#[test]
+fn a_phase_field_is_y_prime_and_y_double_prime() {
+    // y'' = -y - 0.5y': F(y, y') = (y', -y - 0.5y')
+    let f = phase_field("y'' = -y - 0.5*y'").unwrap();
+    assert!(f.is_phase());
+    assert_eq!(f.at(2.0, 1.0), (1.0, -2.5));
+    // the pendulum
+    assert_close(phase_field("y'' = -sin(y)").unwrap().at(1.0, 0.0).1, -1f64.sin(), 0.0, 1e-15);
+    // a field that changes with x has no one picture
+    assert!(phase_field("y'' = -y + cos(x)").unwrap_err().contains("uses x"));
+    // only second order
+    assert!(phase_field("y' = x - y").unwrap_err().contains("second-order"));
+    assert!(phase_field("x' = y, y' = -x").unwrap_err().contains("second-order"));
+    // without phase, a second-order equation's field points at phase
+    assert!(field_refused("y'' = -y").contains("phase"), "{}", field_refused("y'' = -y"));
 }

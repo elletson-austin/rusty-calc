@@ -39,8 +39,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 ## Next semester
 - [x] ODE systems in prime notation (`x' = y, y' = -x`), RK4 with Euler/RK2 on request;
       solution curves (`from (1, 0)`), slope fields and arrows (`slopes`, `arrows [normed]`)
-      (Step 5a–5c, docs/design/odes.md)
-- [ ] Second-order phase portraits (`phase`, 5d); particles and the Lorenz demo drawn (5e)
+      (Step 5a–5c, docs/design/odes.md); second-order phase planes (`… phase`, 5d)
+- [ ] Particles and the Lorenz demo drawn (5e)
 - [ ] Linear algebra: vectors, matrices as transformations of the grid (ROADMAP Step 9)
 - [ ] Sequences and series: partial sums, convergence (ROADMAP Step 7a)
 

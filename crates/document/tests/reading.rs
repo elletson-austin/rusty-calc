@@ -190,7 +190,7 @@ fn blank_lines_and_comments_dont_end_a_block() {
 fn an_indented_line_says_how_to_draw() {
     let r = read_texts(&["z = x*y", "    z = x", "    shade"]);
     let expected = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), \
-                    gradient [normed], hessdet [every n], from (a, b), arrows [normed], slopes";
+                    gradient [normed], hessdet [every n], from (a, b), arrows [normed] [phase], slopes [phase]";
     assert_eq!(error(&r, 1), expected);
     assert_eq!(error(&r, 2), expected);
 }
@@ -420,4 +420,45 @@ fn fields_say_whats_wrong() {
     assert_eq!(error(&r, 5), "arrows draws a differential equation; line 5 isn't one");
     assert!(error(&r, 7).contains("Usage: arrows [normed]"), "{}", error(&r, 7));
     assert!(error(&r, 8).contains("can't be restricted"), "{}", error(&r, 8));
+}
+
+#[test]
+fn phase_draws_a_second_order_equation_in_its_phase_plane() {
+    // Step 5d: `phase` at the end of a from, arrows or slopes line
+    let r = read_texts(&[
+        "y'' = -y - 0.5*y'",
+        "    from (0, 2, 0)",
+        "    from (0, 2, 0) phase",
+        "    arrows normed phase",
+        "    slopes PHASE",
+        "    arrows phase normed",
+    ]);
+    for (i, line) in r.iter().enumerate().skip(1) {
+        assert!(matches!(line.item, Item::Plot(_)), "line {}: {:?}", i + 1, line.item);
+    }
+    let Item::Plot(plot) = &r[2].item else { panic!() };
+    assert!(plot.solution_of().unwrap().is_phase());
+    assert_eq!(plot.label(), "y'' = -y - 0.5*y' from (0, 2, 0) phase");
+    let Item::Plot(plot) = &r[3].item else { panic!() };
+    assert_eq!(plot.label(), "y'' = -y - 0.5*y' arrows normed phase");
+    assert_eq!(kind(&r, 4), PlotKind::Slopes);
+}
+
+#[test]
+fn phase_says_whats_wrong() {
+    let r = read_texts(&[
+        "x' = y, y' = -x",
+        "    arrows phase",
+        "    from (1, 0) phase",
+        "y'' = -y + cos(x)",
+        "    slopes phase",
+        "y'' = -y",
+        "    arrows",
+        "    slopes phase phase",
+    ]);
+    assert!(error(&r, 1).contains("second-order"), "{}", error(&r, 1));
+    assert!(error(&r, 2).contains("second-order"), "{}", error(&r, 2));
+    assert!(error(&r, 4).contains("uses x"), "{}", error(&r, 4));
+    assert!(error(&r, 6).contains("arrows phase"), "{}", error(&r, 6));
+    assert!(error(&r, 7).contains("Usage: slopes [phase]"), "{}", error(&r, 7));
 }

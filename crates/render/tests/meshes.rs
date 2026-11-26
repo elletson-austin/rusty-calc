@@ -967,8 +967,13 @@ fn one_equations_solution_spans_the_view() {
 // ---- ODE fields (Step 5c) ----
 
 fn field(system: &str, kind: PlotKind) -> Plot {
+    field_in(system, kind, false)
+}
+
+/// The field of `system` drawn as `kind`, in its phase plane when `phase` (5d).
+fn field_in(system: &str, kind: PlotKind, phase: bool) -> Plot {
     let defs = mathcore::Definitions::default();
-    let field = mathcore::plane_field(&mathcore::parse_ode_with(system, &defs).unwrap()).unwrap();
+    let field = mathcore::plane_field(&mathcore::parse_ode_with(system, &defs).unwrap(), phase).unwrap();
     Plot::field(field, RED, kind).unwrap()
 }
 
@@ -1024,4 +1029,21 @@ fn a_field_is_drawn_in_xy_and_at_z_0_in_3d() {
         plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0)),
     ));
     assert!(vertices.iter().all(|v| v.position[0] > -0.2), "none where sqrt(x) is undefined");
+}
+
+#[test]
+fn a_phase_plane_shows_y_and_y_prime() {
+    // Step 5d: y'' = -y from y(0) = 2, y'(0) = 0 is the circle of radius 2 in (y, y')
+    let circle = solution("y'' = -y", "(0, 2, 0) phase");
+    let xy = plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0));
+    let vertices = lines(plot_mesh(&circle, xy));
+    assert!(vertices.iter().all(|v| close(v.position[0].hypot(v.position[1]), 2.0, 1e-4)));
+    // its field (y', -y) turns clockwise around the center, perpendicular to (y, y')
+    let arrows =
+        shafts(&lines(plot_mesh(&field_in("y'' = -y", PlotKind::Arrows { normed: false }, true), xy)));
+    assert_eq!(arrows.len(), 20 * 20);
+    for ([tx, ty], [hx, hy]) in &arrows {
+        let (dx, dy) = (hx - tx, hy - ty);
+        assert!((tx * dx + ty * dy).abs() < 1e-4 && tx * dy - ty * dx < 0.0, "at ({tx}, {ty})");
+    }
 }

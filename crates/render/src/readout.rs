@@ -144,7 +144,8 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
 }
 
 /// An ODE's field at the cursor (Step 5c), in the xy view where it's drawn: y' for one
-/// equation (the slope there), each state variable's rate for a system.
+/// equation (the slope there), each state variable's rate for a system, and (y', y'') in a
+/// phase plane (5d).
 fn field_line(plot: &Plot, field: &PlaneField, plane: Plane, x: f64, y: f64) -> Option<ReadoutLine> {
     if !matches!(plane, Plane::Xy) {
         return None;
@@ -153,7 +154,7 @@ fn field_line(plot: &Plot, field: &PlaneField, plane: Plane, x: f64, y: f64) -> 
     let system = field.system();
     let text = if !(fx.is_finite() && fy.is_finite()) {
         format!("{}:  undefined", plot.text())
-    } else if system.independent() == "x" {
+    } else if system.independent() == "x" && !field.is_phase() {
         format!("{}:  y' = {}", plot.text(), significant(fy))
     } else {
         let s = system.state();

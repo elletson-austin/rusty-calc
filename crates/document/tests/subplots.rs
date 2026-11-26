@@ -125,8 +125,10 @@ fn a_differential_equation_is_drawn_from_a_point_or_as_its_field() {
     use Subplot::{Arrows, From, Slopes};
     assert_eq!(subplot_choices(&d, ids[0]), [From, Arrows, Slopes]);
     assert_eq!(subplot_choices(&d, ids[1]), [From, Arrows, Slopes]);
+    // a second-order equation's field is in its phase plane (5d)
+    assert_eq!(subplot_choices(&d, ids[2]), [From, Arrows, Slopes]);
+    assert_eq!(texts(&add_subplot(&d, ids[2], Arrows).doc)[3], "    arrows phase");
     // no field in the plane: only solutions, from a point of the right size
-    assert_eq!(subplot_choices(&d, ids[2]), [From]);
     assert_eq!(subplot_choices(&d, ids[3]), [From]);
     assert_eq!(subplot_choices(&d, ids[4]), [From]);
     let out = add_subplot(&d, ids[2], From);

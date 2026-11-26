@@ -7,12 +7,12 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-25)
 
-**Next: the user's pick of front.** Most recent: Step 5c, ODE slope fields and arrows
-(`slopes`, `arrows [normed]` under a system; 2026-11-25, front S). What each front offers next (details under "Fronts"):
+**Next: the user's pick of front.** Most recent: Step 5d, the phase plane of second-order
+equations (`from (0, 2, 0) phase`, `arrows phase`, `slopes phase`; 2026-11-25, front S). What each front offers next (details under "Fronts"):
 
 - **I, integration:** trig powers, a quadratic to a power, a `steps` command.
 - **C, the CAS:** C4b `i` and ℂ roots, then C4c ℤ (`{n ∈ ℤ}`), C4d, C4e.
-- **S, course steps** (before next semester): Step 5 ODE systems (5a–5c built; next 5d second order and `phase`), Step 7 (`solve`, series,
+- **S, course steps** (before next semester): Step 5 ODE systems (5a–5d built; next 5e particles and the Lorenz demo), Step 7 (`solve`, series,
   Taylor), Step 9 vectors and matrices, which builds D2 (the Jacobian) and R3.
 - **D, derivatives:** D2 waits for Step 9.
 - **R, the model:** R3 typed results, with Step 9.
@@ -76,8 +76,9 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   panel. Done 2026-11-25: 5a, systems and stepping in mathcore (`parse_ode_with`,
   Euler/RK2/RK4, many states at once); 5b, solution curves (`from (1, 0) [for t from a
   to b] [method euler] [step h]` under a system, in 2D and 3D); 5c, the field in the
-  plane as `slopes` and `arrows [normed]` (and the row's "+" menu offers them). Next: 5d
-  second-order equations and the `phase` style.
+  plane as `slopes` and `arrows [normed]` (and the row's "+" menu offers them); 5d, the
+  phase plane, `phase` at the end of a `from`, `arrows` or `slopes` line (decision 5).
+  Next: 5e, particles stepped per frame in the app and the Lorenz panel drawn by them.
 - Step 7 analysis tools, Step 9 vectors and matrices: below.
   Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
 - Touches: every crate.

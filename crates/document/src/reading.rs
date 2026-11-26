@@ -131,9 +131,13 @@ pub(crate) enum Style {
     /// An ODE's field as arrows (Step 5c).
     Arrows {
         normed: bool,
+        /// In the phase plane (5d).
+        phase: bool,
     },
     /// An ODE's field as slopes (Step 5c).
-    Slopes,
+    Slopes {
+        phase: bool,
+    },
 }
 
 impl Style {
@@ -150,9 +154,14 @@ impl Style {
             Style::Hessdet { interval: None } => "hessdet".to_string(),
             Style::Hessdet { interval: Some(i) } => format!("hessdet every {}", shortest(*i)),
             Style::Solution { from } => format!("from {from}"),
-            Style::Arrows { normed: false } => "arrows".to_string(),
-            Style::Arrows { normed: true } => "arrows normed".to_string(),
-            Style::Slopes => "slopes".to_string(),
+            Style::Arrows { normed, phase } => {
+                format!(
+                    "arrows{}{}",
+                    if *normed { " normed" } else { "" },
+                    if *phase { " phase" } else { "" }
+                )
+            }
+            Style::Slopes { phase } => format!("slopes{}", if *phase { " phase" } else { "" }),
         }
     }
 }
@@ -192,12 +201,14 @@ pub(crate) fn draw(
             let system = parse_ode_with(formula, defs)?;
             Plot::solution(parse_solution_with(&system, from, defs)?, color)
         }
-        Style::Arrows { normed } => Plot::field(
-            plane_field(&parse_ode_with(formula, defs)?)?,
+        Style::Arrows { normed, phase } => Plot::field(
+            plane_field(&parse_ode_with(formula, defs)?, *phase)?,
             color,
             PlotKind::Arrows { normed: *normed },
         ),
-        Style::Slopes => Plot::field(plane_field(&parse_ode_with(formula, defs)?)?, color, PlotKind::Slopes),
+        Style::Slopes { phase } => {
+            Plot::field(plane_field(&parse_ode_with(formula, defs)?, *phase)?, color, PlotKind::Slopes)
+        }
     }
 }
 
@@ -229,7 +240,7 @@ const BAR_COMMANDS: [&str; 16] = [
     "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], from (a, b), arrows [normed], slopes";
+const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], from (a, b), arrows [normed] [phase], slopes [phase]";
 
 /// Reads every line (see the module comment). Always one `LineReading` per line.
 pub fn read(lines: &[Line]) -> Reading {
@@ -395,7 +406,7 @@ fn read_indented(
     if is_parametric(formula) && !matches!(style, Style::Plot { .. }) {
         return error(format!("line {n} is a curve or a point: it can only be plotted (plot)"));
     }
-    let ode_style = matches!(style, Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes);
+    let ode_style = matches!(style, Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. });
     match (is_ode(formula), ode_style) {
         (true, false) => {
             return error(format!(
@@ -462,7 +473,7 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
             Command::Hessdet { equation: formula.to_string(), interval: *interval, color: None }.to_string()
         }
         // never a row of its own: these lines are only ever indented under their system
-        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes => style.short_form(),
+        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } => style.short_form(),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -639,15 +650,35 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Shape::Error("Usage: from (a, b), where the solution starts".to_string())
         }
         "from" => Shape::Indented { style: Style::Solution { from: rest.to_string() }, own: None },
-        "arrows" if rest.is_empty() => Shape::Indented { style: Style::Arrows { normed: false }, own: None },
-        "arrows" if rest.eq_ignore_ascii_case("normed") => {
-            Shape::Indented { style: Style::Arrows { normed: true }, own: None }
-        }
-        "arrows" => Shape::Error("Usage: arrows [normed], under a differential equation".to_string()),
-        "slopes" if rest.is_empty() => Shape::Indented { style: Style::Slopes, own: None },
-        "slopes" => Shape::Error("Usage: slopes, under a differential equation".to_string()),
+        "arrows" => match field_words(rest, &["normed", "phase"]) {
+            Some(words) => Shape::Indented {
+                style: Style::Arrows { normed: words.contains(&"normed"), phase: words.contains(&"phase") },
+                own: None,
+            },
+            None => Shape::Error("Usage: arrows [normed] [phase], under a differential equation".to_string()),
+        },
+        "slopes" => match field_words(rest, &["phase"]) {
+            Some(words) => {
+                Shape::Indented { style: Style::Slopes { phase: words.contains(&"phase") }, own: None }
+            }
+            None => Shape::Error("Usage: slopes [phase], under a differential equation".to_string()),
+        },
         _ => usage(),
     }
+}
+
+/// The option words after `arrows` or `slopes` (`normed phase`), each one of `allowed` and
+/// written at most once, in any order and case; `None` for anything else.
+fn field_words(rest: &str, allowed: &[&'static str]) -> Option<Vec<&'static str>> {
+    let mut words: Vec<&'static str> = Vec::new();
+    for word in rest.split_whitespace() {
+        let option = allowed.iter().find(|a| word.eq_ignore_ascii_case(a))?;
+        if words.contains(option) {
+            return None;
+        }
+        words.push(option);
+    }
+    Some(words)
 }
 
 /// `""`, `auto`, `5`, `every 5`, `every auto` → the interval (`None` = automatic); `None`

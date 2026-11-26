@@ -214,8 +214,13 @@ fn a_restricted_plot_reads_out_only_inside_its_region() {
 // ---- ODE fields (Step 5c) ----
 
 fn field(system: &str, kind: PlotKind) -> Plot {
+    field_in(system, kind, false)
+}
+
+/// The field of `system` drawn as `kind`, in its phase plane when `phase` (5d).
+fn field_in(system: &str, kind: PlotKind, phase: bool) -> Plot {
     let defs = mathcore::Definitions::default();
-    let field = mathcore::plane_field(&mathcore::parse_ode_with(system, &defs).unwrap()).unwrap();
+    let field = mathcore::plane_field(&mathcore::parse_ode_with(system, &defs).unwrap(), phase).unwrap();
     Plot::field(field, BLUE, kind).unwrap()
 }
 
@@ -232,4 +237,11 @@ fn a_field_reads_out_its_rates_once() {
     assert_eq!(texts(&lines)[1], "y' = 1/x:  undefined");
     // only in xy, where it's drawn
     assert_eq!(readout([&slopes], Plane::Xz, (2.0, 3.0), 0.01).len(), 1);
+}
+
+#[test]
+fn a_phase_field_reads_out_y_prime_and_y_double_prime() {
+    let phase = field_in("y'' = -y - 0.5*y'", PlotKind::Slopes, true);
+    let lines = readout([&phase], Plane::Xy, (2.0, 1.0), 0.01);
+    assert_eq!(texts(&lines)[1], "y'' = -y - 0.5*y':  (y', y'') = (1, -2.5)");
 }

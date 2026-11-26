@@ -332,6 +332,11 @@ impl Plot {
         Ok(Plot { source: Source::Field(Box::new(field)), color, kind, restriction: Restriction::default() })
     }
 
+    /// " phase" for a field in a phase plane (5d), as its line ends; "" otherwise.
+    fn phase_word(&self) -> &'static str {
+        if self.field_of().is_some_and(PlaneField::is_phase) { " phase" } else { "" }
+    }
+
     /// The field, for `PlotKind::Arrows` and `PlotKind::Slopes`.
     pub fn field_of(&self) -> Option<&PlaneField> {
         match &self.source {
@@ -552,7 +557,9 @@ impl Plot {
                 Plot::solution(parse_solution_with(&system, from, defs)?, self.color)?
             }
             PlotKind::Arrows { .. } | PlotKind::Slopes => {
-                Plot::field(plane_field(&parse_ode_with(text, defs)?)?, self.color, self.kind)?
+                let phase =
+                    self.field_of().expect("a Plot with PlotKind::Arrows or Slopes has a field").is_phase();
+                Plot::field(plane_field(&parse_ode_with(text, defs)?, phase)?, self.color, self.kind)?
             }
         };
         Ok(plot)
@@ -573,10 +580,12 @@ impl Plot {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
                 format!("{} from {from}", self.text())
             }
-            // as the system's block writes them: the row, then the indented line's word
-            PlotKind::Arrows { normed: false } => format!("{} arrows", self.text()),
-            PlotKind::Arrows { normed: true } => format!("{} arrows normed", self.text()),
-            PlotKind::Slopes => format!("{} slopes", self.text()),
+            // as the system's block writes them: the row, then the indented line
+            PlotKind::Arrows { normed } => {
+                let normed = if normed { " normed" } else { "" };
+                format!("{} arrows{normed}{}", self.text(), self.phase_word())
+            }
+            PlotKind::Slopes => format!("{} slopes{}", self.text(), self.phase_word()),
         }
     }
 }

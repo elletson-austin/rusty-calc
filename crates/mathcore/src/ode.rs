@@ -180,6 +180,18 @@ pub fn parse_ode_with(text: &str, defs: &Definitions) -> Result<OdeSystem> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlaneField {
     system: OdeSystem,
+    of: FieldOf,
+}
+
+/// Which field in the plane: what (x, y) on screen stand for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FieldOf {
+    /// One first-order equation: (x, y), F = (1, f).
+    Slopes,
+    /// A system of two variables: its state, F = (f, g).
+    System,
+    /// A second-order equation's phase plane (5d): (y, y′), F = (y′, y″).
+    Phase,
 }
 
 impl PlaneField {
@@ -187,18 +199,28 @@ impl PlaneField {
         &self.system
     }
 
-    /// F at (x, y): (1, f(x, y)) for one equation y′ = f, (f, g) at t = 0 for a system
-    /// (which doesn't use t). Not finite where the rates aren't defined.
-    pub fn at(&self, x: f64, y: f64) -> (f64, f64) {
+    /// Whether it's a second-order equation's phase plane, (y, y′) on the axes.
+    pub fn is_phase(&self) -> bool {
+        self.of == FieldOf::Phase
+    }
+
+    /// F at the point (u, v) on screen: (1, f(u, v)) for one equation y′ = f; the rates
+    /// at the state (u, v) for a system (at t = 0, which it doesn't use) and for a phase
+    /// plane (y′ and y″ at y = u, y′ = v; x isn't used). Not finite where the rates aren't
+    /// defined.
+    pub fn at(&self, u: f64, v: f64) -> (f64, f64) {
         let mut args = [0.0; 3];
-        if self.system.independent() == "x" {
-            let mut slope = [0.0];
-            self.system.compiled.eval(x, &[y], &mut args[..2], &mut slope);
-            (1.0, slope[0])
-        } else {
-            let mut rates = [0.0; 2];
-            self.system.compiled.eval(0.0, &[x, y], &mut args, &mut rates);
-            (rates[0], rates[1])
+        match self.of {
+            FieldOf::Slopes => {
+                let mut slope = [0.0];
+                self.system.compiled.eval(u, &[v], &mut args[..2], &mut slope);
+                (1.0, slope[0])
+            }
+            FieldOf::System | FieldOf::Phase => {
+                let mut rates = [0.0; 2];
+                self.system.compiled.eval(0.0, &[u, v], &mut args, &mut rates);
+                (rates[0], rates[1])
+            }
         }
     }
 
@@ -208,32 +230,58 @@ impl PlaneField {
     }
 }
 
-/// The field of `system` in the plane: one first-order equation y′ = f(x, y) (its field
-/// is (1, f), a course's slope field), or a system of two variables that doesn't use t
-/// (F = (f, g)). Refused: three variables, second order (its (y, y′) field also depends
-/// on x; the phase plane is 5d's), and a system that uses t (its field changes with time).
-pub fn plane_field(system: &OdeSystem) -> Result<PlaneField> {
+/// The field of `system` in the plane, or in its phase plane when `phase` (5d).
+///
+/// Without `phase`: one first-order equation y′ = f(x, y) (its field is (1, f), a course's
+/// slope field), or a system of two variables that doesn't use t (F = (f, g)). With it: a
+/// second-order equation y″ = f(y, y′) that doesn't use x, F = (y′, f). Refused, saying
+/// why: three variables, second order without `phase`, a system that uses t or a phase
+/// plane that uses x (their fields change as they go), and `phase` on anything but second
+/// order.
+pub fn plane_field(system: &OdeSystem, phase: bool) -> Result<PlaneField> {
     let n = system.dimension();
-    if system.independent() == "x" {
-        if n > 1 {
+    let one_equation = system.independent() == "x";
+    let uses = |var: &str| system.rates.iter().any(|rate| free_vars(rate).contains(var));
+    let of = match (one_equation, n, phase) {
+        (true, 2, true) => {
+            if uses("x") {
+                return Err(MathError::new(
+                    "this equation uses x, so its phase field changes with x: draw its solutions with from (x0, y0, y0') phase",
+                ));
+            }
+            FieldOf::Phase
+        }
+        (_, _, true) => return Err(MathError::new(PHASE_USAGE)),
+        (true, 1, false) => FieldOf::Slopes,
+        (true, 2, false) => {
             return Err(MathError::new(
-                "a second-order equation's field also depends on x, so it isn't one picture in the plane",
+                "a second-order equation's field is in its phase plane, (y, y') on the axes: arrows phase, slopes phase",
             ));
         }
-    } else {
-        if n != 2 {
+        (true, _, false) => {
+            return Err(MathError::new(format!(
+                "an equation of order {n} has no field in the plane: draw its solutions with from"
+            )));
+        }
+        (false, 2, false) => {
+            if uses("t") {
+                return Err(MathError::new(
+                    "this system uses t, so its field changes with time: draw its solutions with from (a, b)",
+                ));
+            }
+            FieldOf::System
+        }
+        (false, _, false) => {
             return Err(MathError::new(format!(
                 "arrows and slopes draw a field in the plane: a system of 2 variables; this has {n}"
             )));
         }
-        if system.rates.iter().any(|rate| free_vars(rate).contains("t")) {
-            return Err(MathError::new(
-                "this system uses t, so its field changes with time: draw its solutions with from (a, b)",
-            ));
-        }
-    }
-    Ok(PlaneField { system: system.clone() })
+    };
+    Ok(PlaneField { system: system.clone(), of })
 }
+
+/// What `phase` is for, when it's used on something else.
+const PHASE_USAGE: &str = "phase draws a second-order equation y'' = … in its (y, y') plane";
 
 // ---- solutions: `from` lines (Step 5b) ----------------------------------------------
 
@@ -246,12 +294,15 @@ pub const DEFAULT_RANGE: (f64, f64) = (0.0, 10.0);
 pub const VIEW_STEPS: usize = 20_000;
 
 /// One solution of a system, from an indented line `from (…) [for t from a to b]
-/// [method euler|rk2|rk4] [step h]` (docs/design/odes.md, the drawing styles):
+/// [method euler|rk2|rk4] [step h] [phase]` (docs/design/odes.md, the drawing styles):
 ///
 /// - a **system** (in t) starts at the point, its state at t = a, and goes to t = b
 ///   (0 to 10 unless given; b < a goes backwards);
 /// - **one equation** (in x) starts at (x0, y0[, y0′]) and goes both ways from x0 to the
 ///   ends of its range: the view's x range unless `for x from a to b` is given.
+/// - with **`phase`** (a second-order equation, 5d), the same solution is drawn as (y, y')
+///   in its phase plane, x from x0 to x0 + 10 unless `for x from a to b` is given (the
+///   view's x range means nothing there: the screen's x axis is y).
 ///
 /// h is the step size (0.01 unless given), the h of "Euler with h = 0.1": the same however
 /// the view moves. Each stretch takes ⌈length/h⌉ equal steps, so it ends exactly at its end.
@@ -266,6 +317,8 @@ pub struct Solution {
     range: Option<(f64, f64)>,
     method: Method,
     step: f64,
+    /// Drawn in the phase plane, (y, y'): only for a second-order equation.
+    phase: bool,
 }
 
 impl Solution {
@@ -280,6 +333,11 @@ impl Solution {
     /// The step size h.
     pub fn step(&self) -> f64 {
         self.step
+    }
+
+    /// Whether it's drawn in the phase plane (5d), as (y, y').
+    pub fn is_phase(&self) -> bool {
+        self.phase
     }
 
     /// Whether its range is the view's: one equation with no `for x from …`.
@@ -298,11 +356,14 @@ impl Solution {
     }
 
     /// The points of the curve, ending early where the solution blows up. A system's state
-    /// is the point ((x, y) at z = 0 for two variables); one equation's is (x, y(x), 0).
+    /// is the point ((x, y) at z = 0 for two variables); one equation's is (x, y(x), 0), or
+    /// (y, y', 0) in the phase plane.
     /// `view` is the x range shown, for one equation without a range of its own.
     pub fn points(&self, view: (f64, f64)) -> Vec<[f64; 3]> {
         let as_point = |(t, s): &(f64, Vec<f64>)| -> [f64; 3] {
-            if self.system.independent() == "x" {
+            if self.phase {
+                [s[0], s[1], 0.0]
+            } else if self.system.independent() == "x" {
                 [*t, s[0], 0.0]
             } else {
                 [s[0], s[1], s.get(2).copied().unwrap_or(0.0)]
@@ -361,8 +422,8 @@ pub fn parse_solution_with(system: &OdeSystem, text: &str, defs: &Definitions) -
     let numbers =
         parts.iter().map(|p| number_in(p, defs, "a starting point")).collect::<Result<Vec<f64>>>()?;
 
-    // the options, in any order: method m, step h; what's left is the range
-    let (mut method, mut step, mut range_words) = (Method::Rk4, DEFAULT_STEP, Vec::new());
+    // the options, in any order: method m, step h, phase; what's left is the range
+    let (mut method, mut step, mut phase, mut range_words) = (Method::Rk4, DEFAULT_STEP, false, Vec::new());
     let mut words = rest.split_whitespace();
     while let Some(word) = words.next() {
         if word.eq_ignore_ascii_case("method") {
@@ -376,9 +437,17 @@ pub fn parse_solution_with(system: &OdeSystem, text: &str, defs: &Definitions) -
             if step <= 0.0 {
                 return Err(MathError::new("the step has to be more than 0"));
             }
+        } else if word.eq_ignore_ascii_case("phase") {
+            if phase {
+                return Err(MathError::new("phase is written once"));
+            }
+            phase = true;
         } else {
             range_words.push(word);
         }
+    }
+    if phase && !(one_equation && system.dimension() == 2) {
+        return Err(MathError::new(PHASE_USAGE));
     }
     let var = system.independent();
     let whose = if one_equation { "One equation's" } else { "A system's" };
@@ -387,6 +456,8 @@ pub fn parse_solution_with(system: &OdeSystem, text: &str, defs: &Definitions) -
             let what = format!("{var}'s range");
             Some((number_in(&lo, defs, &what)?, number_in(&hi, defs, &what)?))
         }
+        // the phase plane's x axis is y, so x's range can't be the view's
+        None if phase => Some((numbers[0], numbers[0] + (DEFAULT_RANGE.1 - DEFAULT_RANGE.0))),
         None if one_equation => None,
         None => Some(DEFAULT_RANGE),
     };
@@ -403,5 +474,5 @@ pub fn parse_solution_with(system: &OdeSystem, text: &str, defs: &Definitions) -
             "that's more than {MAX_STEPS} steps: a larger step, or a shorter range"
         )));
     }
-    Ok(Solution { text: text.to_string(), system: system.clone(), at, start, range, method, step })
+    Ok(Solution { text: text.to_string(), system: system.clone(), at, start, range, method, step, phase })
 }

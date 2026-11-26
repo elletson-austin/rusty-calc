@@ -1,6 +1,6 @@
 # Step 5: ODE systems
 
-Status: decided; 5a–5c built · Front: S · Touches: mathcore (ode.rs, numeric/ode.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, animation)
+Status: decided; 5a–5d built · Front: S · Touches: mathcore (ode.rs, numeric/ode.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, animation)
 Dates: discussed and decided 2026-11-25
 
 Differential equations written as text, stepped by pure functions in mathcore, and drawn as
@@ -50,6 +50,13 @@ indented style lines (`tangent at …`, `hessdet`).
    is dropped). What changes: it's drawn, by the particle flow, with its equations stepped
    by the same mathcore code as every typed system (one home for the stepping), not
    hardcoded in shaders as Python had it.
+5. **`phase` is a word on each line** (2026-11-25, the user's, in a menu, building 5d):
+   `from (0, 2, 0) phase`, `arrows phase`, `slopes phase` draw that line in a second-order
+   equation's (y, y′) plane; each line says where it draws and no line changes another.
+   Weighed: one `phase` line switching its whole block (the first time an indented line
+   would change others), a ready-made portrait (`phase` alone: arrows and a spread of
+   solutions, curves not chosen), and not building it (`y' = v, v' = -y` is already a
+   phase plane).
 
 ## The design (to refine when building)
 
@@ -80,7 +87,7 @@ a value stops being finite (a blow-up like y' = y² ends the curve there).
 | `from (x0, y0[, z0])` `[for t from a to b]` `[method euler\|rk2\|rk4]` `[steps n]` | the solution through that point at t = 0 (both directions when a < 0), a curve in 2D or 3D | — |
 | `arrows [normed]` | the field as arrows on a grid of the view (M4's) | a 2-variable system |
 | `slopes` | short segments of slope f(x, y) on a grid | one equation y' = f(x, y) |
-| `phase` | for y'' = …: curves in the (y, y′) plane | — |
+| `… phase` (5d, decision 5) | for y'' = …: a `from`, `arrows` or `slopes` line drawn in the (y, y′) plane | — |
 
 For one equation, `from (x0, y0)` draws the solution across the view's x range, both ways
 from x0. Starting points are draggable later (M3's dots).
@@ -103,7 +110,7 @@ that's too slow.
       reads system lines and `from` lines; curves in 2D and 3D; `method`, `step`, `for t
       from a to b`.
 - [x] **5c. Slope fields and arrows.** **Done 2026-11-25**; see "5c as built" below.
-- [ ] **5d. Second-order equations** and the `phase` style.
+- [x] **5d. Second-order equations** and the `phase` style. **Done 2026-11-25**; see "5d as built" below.
 - [ ] **5e. Particles and Lorenz**: the stepping of many states per frame in the app,
       the Lorenz panel drawn as a flow; a performance check with thousands of particles.
 - Later: draggable starting points; exact solutions of linear equations with constant
@@ -241,3 +248,55 @@ screenshot `slope_fields_and_arrows` (y′ = x − y's slopes with the solutions
 and (0, −1), the latter the straight line y = x − 1; a damped oscillator's arrows and its
 clockwise spiral, in xy and 3D). Full tier: 977 workspace tests, 72 properties at 20,000
 cases.
+
+## 5d as built (2026-11-25)
+
+Second-order equations were already read (5a) and drawn as graphs y(x) by `from (x0, y0,
+y0')` (5b). 5d adds the phase plane, by decision 5: the word `phase` at the end of a line.
+
+```text
+y'' = -sin(y)
+    slopes phase              the field (y′, y″) over (y, y′)
+    from (0, 2, 0) phase      the solution as (y, y′): a closed swing
+    from (0, 1, 0)            the same kind of line without phase: the graph y(x)
+```
+
+mathcore: `Solution` has a `phase` flag (`is_phase()`), read as one more option word
+beside `method` and `step`; its points are (y, y′, 0). `plane_field(&system, phase)` gives
+a `PlaneField` whose private `FieldOf` says which field it is (slopes (1, f), a system's
+(f, g), or a phase plane's (y′, y″)). document: `Style::Arrows { normed, phase }` and
+`Style::Slopes { phase }` (`field_words` reads the options in any order and case, each
+once); the plot kinds are unchanged, since the field carries the phase. The row's "+" menu
+tries `arrows`, then `arrows phase` (and the same for slopes), so a second-order row offers
+them too.
+
+**Differs from the design / found:**
+
+- **A phase solution's range isn't the view's.** One equation's `from` runs across the
+  view's x range, but in a phase plane the screen's x axis is y, so x runs from x0 to
+  x0 + 10 unless `for x from a to b` is given (both ways from x0 then, as for a graph).
+- **A phase field needs an equation that doesn't use x** (y″ = f(y, y′)): otherwise the
+  field changes along the solution, the same rule as a system that uses t. Its solutions
+  still draw with `from … phase`.
+- **`phase` is refused on anything but second order** (one first-order equation, a
+  system, third order), with a message saying what it's for; a second-order `arrows`
+  without `phase` says to write `arrows phase`.
+- **The axes keep their names.** In a phase plane the view's x axis shows y and its y axis
+  shows y′, but the axes are still labelled x and y; the readout says `(y', y'') = (1,
+  -2.5)`. A graph y(x) and a phase curve can share one view (they're different pictures on
+  the same axes): each line says which it is. Naming the axes by what's drawn would need
+  the view to know, which is R3's (typed results).
+- **`phase` isn't a reserved name**: the lines that take it read it as a word, never as
+  part of an expression, and it has no command-bar form (`normed` is reserved for the
+  command bar's `gradient … normed`). So `phase = 2` can be defined and used.
+
+**Tests:** mathcore `tests/ode.rs` (a phase solution is the circle of radius 2 for y″ = −y;
+its own range; refusals; the phase field (y′, y″) for the damped oscillator and the
+pendulum; a field that uses x; second-order `arrows` points at `phase`), document
+`reading.rs` (each line, options in any order and case, labels; each refusal),
+`subplots.rs` (a second-order row offers `arrows phase`), the script round trip's
+`PIECES`, render `meshes.rs` (the circle in (y, y′); the phase field turning clockwise),
+`readout.rs` (`(y', y'')`), render stress (phase lines at every hostile range), and the
+screenshot `a_pendulums_phase_plane` (a closed swing to y = ±2 with y′ = ±1.68; one over
+the top from (−π, 2.2) with y′ peaking at 2.97, as energy says; and a graph y(x) beside
+them). Full tier: 984 workspace tests, 72 properties at 20,000 cases.

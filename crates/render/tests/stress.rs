@@ -304,18 +304,19 @@ fn cameras_at_extremes_dont_panic() {
 
 #[test]
 fn odes_draw_everywhere_and_slow_fields_are_refused() {
-    // Step 5b–5c: solutions and fields at every hostile range, on the small stack
+    // Step 5b–5d: solutions and fields at every hostile range, on the small stack
     let file = "x' = y, y' = -x\n    from (1, 0)\n    arrows\n    arrows normed\n    slopes\n\
                 y' = 1/x + exp(y)\n    from (1, 0)\n    slopes\n    arrows\n\
                 x' = 1e300*y, y' = -1e300*x\n    arrows\n    slopes\n    from (1e300, 0) step 1e-3\n\
                 y'' = -y\n    from (0, 1, 0)\n\
+                y'' = -sin(y) - 1e300*y'\n    from (0, 2, 0) phase\n    arrows normed phase\n    slopes phase\n\
                 x' = y, y' = z, z' = -x\n    from (1, 0, 0)\n";
     let doc = on_small_stack(30, move || {
         let doc = document::load_script(&Document::default(), file).doc;
         draw_everything(&doc);
         doc
     });
-    assert!(doc.plots().count() >= 12, "{} plots", doc.plots().count());
+    assert!(doc.plots().count() >= 15, "{} plots", doc.plots().count());
     // a field whose rates are too slow to evaluate on its grid
     let slow = "integrate(integrate(integrate(sqrt(a)*b*c*x*y, a, 0, 1), b, 0, 1), c, 0, 1)";
     let file = format!("x' = {slow}, y' = 1\n    arrows\n");
