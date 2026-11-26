@@ -61,6 +61,16 @@ pub struct StepParams {
     pub trail: u32,
     /// 1: write each particle's speed in its w, for `speed`.
     pub speed: u32,
+    /// Which other particle's start one that leaves takes (flow.wgsl's `other_start`): a
+    /// different one each frame.
+    pub shift: u32,
+    pub _pad: [u32; 3],
+}
+
+/// `StepParams::shift` for frame `frame`: a large odd stride, so consecutive frames send a
+/// particle that leaves to starts far apart.
+pub fn shift_of(frame: u64) -> u32 {
+    (frame.wrapping_mul(7919) % u64::from(u32::MAX)) as u32
 }
 
 /// The number flow.wgsl's `switch` takes for each method.

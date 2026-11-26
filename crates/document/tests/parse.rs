@@ -2,7 +2,7 @@
 //! agree for every command (the round-trip property below).
 
 use document::commands::{Command, ParseError, Removal, parse};
-use document::{PlotKind, Simulation, ViewMode, color_from_hex};
+use document::{PlotKind, Preset, ViewMode, color_from_hex};
 use mathcore::{Axis, parse_definition};
 use proptest::prelude::*;
 
@@ -51,14 +51,12 @@ fn lines_read_as_commands() {
         parsed("remove contour z = x*y"),
         Command::Remove(Removal::Plot { kind: "contour", equation: "z = x*y".into() })
     );
-    assert_eq!(parsed("remove Lorenz"), Command::Remove(Removal::Simulation(Simulation::Lorenz)));
+    assert_eq!(parsed("remove Lorenz"), Command::Remove(Removal::Preset(Preset::Lorenz)));
+    assert_eq!(parsed("preset lorenz"), Command::Add(Preset::Lorenz));
+    assert_eq!(parsed("add Lorenz"), Command::Add(Preset::Lorenz));
     assert_eq!(parsed("view 2d"), Command::View(ViewMode::Plane(document::Plane::Xy)));
     assert_eq!(parsed("range y -1 1"), Command::Range { axis: Axis::Y, lo: -1.0, hi: 1.0 });
     assert_eq!(parsed("range AUTO"), Command::AutoRange);
-    assert_eq!(
-        parsed("set lorenz RHO 20 dt 0.01"),
-        Command::Set { sim: Simulation::Lorenz, params: vec![("rho".into(), 20.0), ("dt".into(), 0.01)] }
-    );
 }
 
 #[test]
@@ -82,7 +80,8 @@ fn printed_commands_look_like_typed_ones() {
         "f(x, y) = x*y",
         "slider a 0 5 step 0.1",
         "remove surface z = x*y",
-        "set lorenz rho 20 seed 3",
+        "lorenz",
+        "remove lorenz",
         "view xz",
         "range x -1e-7 1e30",
         "range auto",
@@ -136,12 +135,8 @@ fn command() -> impl Strategy<Value = Command> {
         prop_oneof![name(), equation()].prop_map(Removal::Named),
         (prop::sample::select(vec!["curve", "surface", "contour"]), equation())
             .prop_map(|(kind, equation)| Removal::Plot { kind, equation }),
-        Just(Removal::Simulation(Simulation::Lorenz)),
+        Just(Removal::Preset(Preset::Lorenz)),
     ];
-    let params = prop::collection::vec(
-        (prop::sample::select(vec!["sigma", "rho", "dt", "steps"]).prop_map(String::from), number()),
-        1..4,
-    );
     let views = prop::sample::select(vec![
         ViewMode::ThreeD,
         ViewMode::Plane(document::Plane::Xy),
@@ -159,7 +154,7 @@ fn command() -> impl Strategy<Value = Command> {
         (any::<bool>(), prop::option::of(prop::sample::select(PlotKind::NAMES.to_vec())), equation())
             .prop_map(|(hidden, kind, text)| Command::Hide { hidden, kind, text }),
         Just(Command::AutoRange),
-        Just(Command::Add(Simulation::Lorenz)),
+        Just(Command::Add(Preset::Lorenz)),
         (equation(), prop::sample::select(vec!["{0 <= x <= 2}", "{x^2 + y^2 <= 1}{y > 0}", "{z >= a}"]))
             .prop_map(|(equation, region)| Command::Restricted {
                 command: Box::new(Command::Plot { equation, colormap: false, color: None }),
@@ -186,7 +181,6 @@ fn command() -> impl Strategy<Value = Command> {
             .prop_map(|text| Command::Show(text.to_string())),
         prop::sample::select(vec!["solve(x^2 = 2, x)", "solve(x^3 - 2x, x)", "solve(a*t + 1 = 0, t)"])
             .prop_map(|text| Command::Solve(text.to_string())),
-        params.prop_map(|params| Command::Set { sim: Simulation::Lorenz, params }),
         views.prop_map(Command::View),
         (prop::sample::select(Axis::ALL.to_vec()), number(), number())
             .prop_map(|(axis, lo, hi)| Command::Range { axis, lo, hi }),

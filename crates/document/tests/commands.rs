@@ -114,13 +114,20 @@ fn range_works_in_3d() {
 }
 
 #[test]
-fn simulation_commands() {
-    let mut session = run(&["add lorenz"]);
-    assert!(session.doc().lorenz().is_some());
-    session.run_command("remove lorenz");
-    assert!(session.doc().entries().is_empty());
-    session.run_command("add sandwich");
+fn preset_commands() {
+    // Step 5e5: lorenz, preset lorenz and add lorenz all write the preset's lines
+    for typed in ["lorenz", "preset lorenz", "add lorenz", "Preset Lorenz"] {
+        let mut session = run(&[typed]);
+        assert_eq!(session.doc().entries().len(), 5, "{typed}");
+        session.run_command("remove lorenz");
+        assert!(session.doc().entries().is_empty(), "{typed}");
+    }
+    let mut session = run(&["add sandwich"]);
     assert_eq!(last_error(&session), "Usage: add lorenz   (to plot, use: plot <equation>)");
+    session.run_command("set lorenz rho 20");
+    assert!(last_error(&session).contains("constants sigma, rho and b"), "{}", last_error(&session));
+    session.run_command("preset waves");
+    assert_eq!(last_error(&session), "Usage: preset lorenz");
 }
 
 #[test]

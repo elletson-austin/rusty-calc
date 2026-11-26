@@ -7,18 +7,19 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-25)
 
-**Next: the user's pick of front.** Most recent: Step 5e3, `particles [n] [speed] [trails
-[k]]` under any system, in 3D and the xy view, stepped on the GPU (2026-11-25, front S).
-What each front offers next, alphabetically (details under "Fronts"):
+**Next: the user's pick of front.** Most recent: Step 5e5, Lorenz as a preset: `lorenz` in
+the command bar writes its constants (sliders), system and particles, and fits the 3D box
+(2026-11-25, front S). What each front offers next, alphabetically (details under
+"Fronts"):
 
 - **C, the CAS:** C4b `i` and ℂ roots, then C4c ℤ (`{n ∈ ℤ}`), C4d, C4e.
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** G3 a GPU budget, measured, with Step 5e4.
 - **I, integration:** trig powers, a quadratic to a power, a `steps` command.
 - **R, the model:** R3 typed results, with Step 9.
-- **S, course steps** (before next semester): Step 5 ODE systems (5a–5d, 5e1–5e3 built;
-  next 5e5, Lorenz as a preset, and 5e4, performance), Step 7 (`solve`, series, Taylor), Step 9 vectors
-  and matrices, which builds D2 (the Jacobian) and R3.
+- **S, course steps** (before next semester): Step 5 ODE systems (all built but 5e4,
+  performance), Step 7 (`solve`, series, Taylor), Step 9 vectors and matrices, which
+  builds D2 (the Jacobian) and R3.
 - **U, polish:** a bundled math font (needed before types show in messages).
 
 Track O is done. How the project got here, including earlier versions of this section:
@@ -129,9 +130,10 @@ details are.
   and `seed_points`; 5e2, the `lorenz` line drawn by the GPU flow (G2): RK4, stepped only
   inside the 3D box (the user's: the range never changes by itself, a note says how to
   fit it), Play/Pause and Restart; 5e3, `particles [n] [speed] [trails [k]]` under any
-  system (t allowed; one equation and `phase` in the plane), in 3D and the xy view. Next:
-  5e5, Lorenz as a preset script (decision 9: sliders, the system, its particles and the
-  box, replacing the special `lorenz` line); 5e4, performance (with G3).
+  system (t allowed; one equation and `phase` in the plane), in 3D and the xy view; 5e5,
+  Lorenz as a preset (decision 9: `lorenz` writes sliders, the system, its particles,
+  and fits the box; the special `lorenz` line and its panel are gone; old files convert).
+  Next: 5e4, performance (with G3).
 - Step 7 analysis tools, Step 9 vectors and matrices: below.
   Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
 - Touches: every crate.

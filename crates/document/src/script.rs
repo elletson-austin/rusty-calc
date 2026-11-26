@@ -9,7 +9,8 @@
 //!     contour 5 color #fa7361 hidden
 //! # problem 3
 //! z = f(x, q)
-//! lorenz rho 20
+//! x' = y, y' = -x
+//!     particles 2000 speed
 //! # ---- settings ----
 //! slider a 0 5 step 0.1
 //! view xy
@@ -20,6 +21,8 @@
 //!   Comments, blank lines and lines with errors too, so nothing typed is lost.
 //! - A line that draws ends with its style: ` color #rrggbb`, and ` hidden` if it's hidden.
 //! - After the last settings marker come slider ranges and the view, as commands.
+//! - A `lorenz …` line (from before Step 5e5, when Lorenz became a preset) opens as the
+//!   preset's lines, with its settings; the view is the file's.
 //!
 //! Both functions are pure: the app reads and writes the file. Not saved: the camera and
 //! the command history. The file records what you made, not where you were looking.
@@ -28,6 +31,7 @@ use crate::actions::{Level, Message, Outcome, PALETTE, indent_of};
 use crate::commands::{self, Command};
 use crate::document::Document;
 use crate::plot::{Color, color_from_hex, color_to_hex};
+use crate::presets::LorenzSettings;
 use crate::reading::{Item, Line, Shape, shape_of};
 use crate::view::{Plane, ViewMode, ViewState};
 
@@ -141,12 +145,22 @@ pub fn load_script(doc: &Document, text: &str) -> Outcome<bool> {
     };
 
     // a line written without a color takes the palette's next one
+    // A `lorenz …` line from before the preset (5e5) opens as the preset's lines, with its
+    // settings (`lorenz rho 20` → rho = 20); each line remembers its number in the file.
     let mut palette = PALETTE.iter().copied().cycle();
-    let editor_lines: Vec<Line> = lines
-        .iter()
-        .map(|(_, text)| line_from(text, || palette.next().expect("the palette cycles")))
-        .collect();
+    let mut numbered_lines: Vec<(usize, Line)> = Vec::with_capacity(lines.len());
+    for &(number, text) in lines {
+        let line = line_from(text, || palette.next().expect("the palette cycles"));
+        match LorenzSettings::from_old_line(&line.text).filter(|_| line.indent == 0) {
+            Some(settings) => {
+                numbered_lines.extend(settings.lines(line.color).into_iter().map(|l| (number, l)));
+            }
+            None => numbered_lines.push((number, line)),
+        }
+    }
+    let editor_lines = numbered_lines.iter().map(|(_, line)| line.clone()).collect();
     let (mut current, ids) = doc.blank().push_lines(editor_lines);
+    let lines = &numbered_lines;
 
     let mut errors = Vec::new();
     for &(number, setting) in settings {

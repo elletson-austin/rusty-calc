@@ -6,8 +6,8 @@ use document::commands::{self, FileCommand, file_command};
 use document::reading::Item;
 use document::script::{MAX_ERRORS, MAX_LINES, SETTINGS_MARKER};
 use document::{
-    Document, Level, LorenzAttractor, Outcome, Plane, PlotKind, ViewMode, actions, color_from_hex,
-    color_to_hex, load_script, rgb, to_script,
+    Document, Level, Outcome, Plane, PlotKind, ViewMode, actions, color_from_hex, color_to_hex, load_script,
+    rgb, to_script,
 };
 use mathcore::Axis;
 use proptest::prelude::*;
@@ -72,7 +72,6 @@ z = x^2 + a*y^2
 plot y = sin(x) color #fac74d
 
 z = f(x, q)
-lorenz rho 20
 # ---- settings ----
 slider a 0 5 step 0.1
 view xy
@@ -101,7 +100,6 @@ fn the_example_file_opens() {
             (0, "plot y = sin(x)"),
             (0, ""),
             (0, "z = f(x, q)"),
-            (0, "lorenz rho 20"),
         ],
         "the style and the settings aren't lines"
     );
@@ -113,7 +111,6 @@ fn the_example_file_opens() {
         matches!(doc.reading_of(e[8].id).unwrap().item, Item::Error(_)),
         "a bad line opens as a bad line"
     );
-    assert_eq!(*doc.lorenz().unwrap().1, LorenzAttractor { rho: 20.0, ..LorenzAttractor::default() });
     let slider = doc.definitions()[0].slider().unwrap();
     assert_eq!((slider.lo(), slider.hi(), slider.step()), (0.0, 5.0, 0.1));
     assert_eq!(doc.view().mode, ViewMode::Plane(Plane::Xy));
@@ -159,7 +156,7 @@ fn every_kind_of_line_round_trips() {
         ],
         &["# notes", "", "    # an indented comment", "    ", "plot y = x^2", "contour z = x*y every 2"],
         &["(cos(t), sin(t)) for t from 0 to 2*pi", "    plot", "(1, 2)", "    plot"],
-        &["gradient z = x*y normed", "tangent y = x^2 at 1", "lorenz sigma 1.5 steps 7"],
+        &["gradient z = x*y normed", "tangent y = x^2 at 1"],
         &["plot y = (", "    contour z = x*y", "view xy", "a = 1/", "        plot"], // errors, kept
         &["plot y = x  ", "  trailing and leading spaces in the text"],
     ] {
@@ -213,10 +210,7 @@ fn typed_commands_round_trip() {
         &["plot z = x*y color #000000", "contour z = x*y", "contour x^2 + y^2 every 0.1 color #FFFFFF"],
         &["contour z = x*y every 1e-7", "contour x*y*2 every 123456789.125"],
         &["show diff(x^2, x)", "y = integrate(t^2, t, 0, x)"],
-        &[
-            "add lorenz",
-            "set lorenz sigma 1.5 beta 0.1 dt 0.0001 steps 7 num_points 12 seed 9007199254740992",
-        ],
+        &["add lorenz"],
         &["x^2", "add lorenz", "x^3", "remove x^2"],
         &["view yz", "range z -1e30 1e30", "range y 0.1 0.30000000000000004"],
         &["view xy", "range x -5 5", "view 3d"], // ranges kept while in 3D
@@ -389,27 +383,6 @@ fn hex_colors() {
 }
 
 #[test]
-fn set_command() {
-    let doc = build(&["add lorenz", "SET Lorenz rho 20 sigma 5"]);
-    let (_, lorenz) = doc.lorenz().unwrap();
-    assert_eq!((lorenz.rho, lorenz.sigma), (20.0, 5.0));
-    let usage = "Usage: set lorenz <param> <value> [<param> <value> …]";
-    for (line, error) in [
-        ("set", usage),
-        ("set lorenz", usage),
-        ("set lorenz rho", usage),
-        ("set pendulum rho 1", usage),
-        ("set lorenz rho twenty", "'twenty' isn't a number."),
-        ("set lorenz rho inf", "rho must be a finite number."),
-        ("set lorenz rho nan", "rho must be a finite number."),
-        ("set lorenz mass 1", "Unknown parameter(s): mass"),
-        ("set lorenz steps 1.5", "steps must be a whole number from 0 to 1000, not 1.5"),
-    ] {
-        assert_eq!(errors(&commands::run(&doc, line)), [error], "{line}");
-    }
-}
-
-#[test]
 fn file_commands_are_recognized() {
     assert_eq!(file_command("new"), Some(Ok(FileCommand::New)));
     assert_eq!(file_command("New"), Some(Ok(FileCommand::New)));
@@ -465,10 +438,6 @@ fn equation() -> impl Strategy<Value = String> {
 fn command() -> impl Strategy<Value = String> {
     let color =
         prop::option::of(any::<[u8; 3]>().prop_map(|[r, g, b]| format!(" color #{r:02x}{g:02x}{b:02x}")));
-    let lorenz = (
-        prop::sample::select(LorenzAttractor::PARAMS.to_vec()),
-        prop_oneof![number(), (0u32..100).prop_map(f64::from)],
-    );
     prop_oneof![
         (equation(), color.clone()).prop_map(|(eq, color)| format!("plot {eq}{}", color.unwrap_or_default())),
         (equation(), prop::option::of(number()), color).prop_map(|(eq, every, color)| format!(
@@ -487,7 +456,6 @@ fn command() -> impl Strategy<Value = String> {
         equation().prop_map(|eq| format!("unhide {eq}")),
         Just("add lorenz".to_string()),
         Just("remove lorenz".to_string()),
-        lorenz.prop_map(|(name, value)| format!("set lorenz {name} {value}")),
         prop::sample::select(vec!["3d", "xy", "xz", "yz"]).prop_map(|v| format!("view {v}")),
         (prop::sample::select(vec!["x", "y", "z"]), number(), number())
             .prop_map(|(axis, lo, hi)| format!("range {axis} {lo} {hi}")),
@@ -505,7 +473,7 @@ fn command() -> impl Strategy<Value = String> {
 }
 
 /// Pieces of editor lines, good and bad, that refer to each other.
-const PIECES: [&str; 29] = [
+const PIECES: [&str; 28] = [
     "",
     "# note",
     "a = 2",
@@ -517,7 +485,6 @@ const PIECES: [&str; 29] = [
     "tangent at (1, 2)",
     "plot y = a*x",
     "contour z = x*y every 2",
-    "lorenz rho 20",
     "view xy",
     "z = x +",
     "f(x) = x^2",
@@ -561,4 +528,35 @@ proptest! {
         }
         assert_round_trip(&doc);
     }
+}
+
+#[test]
+fn an_old_lorenz_line_opens_as_the_preset() {
+    // before Step 5e5 Lorenz was one line with its settings; now it's a preset's lines
+    let out = load(
+        "lorenz rho 20 beta 2.5 dt 0.002 steps 4 num_points 2000 seed 3\nz = x*y\n# ---- settings ----\nview xy\n",
+    );
+    assert_eq!(errors(&out), Vec::<&str>::new());
+    let texts: Vec<String> = out
+        .doc
+        .entries()
+        .iter()
+        .map(|e| format!("{}{}", "    ".repeat(e.line.indent.into()), e.line.text))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "sigma = 10",
+            "rho = 20",
+            "b = 2.5",
+            document::LORENZ_SYSTEM,
+            "    particles 2000 step 0.008 seed 3",
+            "z = x*y",
+        ]
+    );
+    // its view is the file's, not the preset's
+    assert_eq!(out.doc.view().mode, ViewMode::Plane(Plane::Xy));
+    // and an indented `lorenz` stays a line with an error
+    let out = load("z = x*y\n    lorenz\n");
+    assert_eq!(out.doc.entries().len(), 2);
 }

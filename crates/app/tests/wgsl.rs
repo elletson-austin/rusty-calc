@@ -88,7 +88,7 @@ fn the_stepping_template_with_rates_is_valid_wgsl() {
         "x' = y, y' = -x",
         "y' = x - y",
         "y'' = -sin(y)",
-        &document::LorenzAttractor::default().system_text(),
+        "x' = 10*(y - x), y' = x*(28 - z) - y, z' = x*y - 2.667*z", // Lorenz
     ] {
         let rates = parse_ode_with(system, &Definitions::default()).unwrap().wgsl_rates().unwrap();
         let text = format!("{rates}\n{template}");

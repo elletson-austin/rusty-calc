@@ -6,7 +6,8 @@
 //!   commands   typed text → an action
 //!   script     Document ↔ the commands that build it (.calc files; the app does the I/O)
 //!   actions    pure functions: (&Document, args) → Outcome { doc, messages, value }
-//! Document     plots, simulations and the view, as one immutable value
+//! Document     the lines, their plots and the view, as one immutable value
+//!   presets    a few lines and settings written at once (lorenz)
 //!   Plot       an Equation + color + kind (curve, surface, contour)
 //!   ViewState  3D or a 2D plane, plus manual axis ranges
 //! ```
@@ -16,6 +17,7 @@ pub mod commands;
 mod document;
 mod format;
 mod plot;
+pub mod presets;
 pub mod reading;
 pub mod script;
 mod session;
@@ -26,10 +28,11 @@ pub use commands::FileCommand;
 pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, Slider};
 pub use format::{format_g, shortest, tidy};
 pub use plot::{
-    CONTOUR_SAMPLES, CURVE_SAMPLES, Color, FIELD_SAMPLES, GRADIENT_SAMPLES, LorenzAttractor, MAX_FLOW_STEPS,
-    MAX_PLOT_COST, MAX_TRAIL, MAX_TRAIL_POSITIONS, ParticleOptions, Particles, Plot, PlotKind,
-    SURFACE_SAMPLES, Simulation, TANGENT_SAMPLES, color_from_hex, color_to_hex, rgb,
+    CONTOUR_SAMPLES, CURVE_SAMPLES, Color, FIELD_SAMPLES, GRADIENT_SAMPLES, MAX_PLOT_COST, MAX_TRAIL,
+    MAX_TRAIL_POSITIONS, ParticleOptions, Particles, Plot, PlotKind, SURFACE_SAMPLES, TANGENT_SAMPLES,
+    color_from_hex, color_to_hex, rgb,
 };
+pub use presets::{LORENZ_SYSTEM, LorenzSettings, Preset};
 pub use script::{load_script, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};
 pub use view::{DEFAULT_RANGE, Plane, ViewMode, ViewState};

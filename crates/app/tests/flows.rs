@@ -47,6 +47,8 @@ fn params(method: Method, dt: f32, steps: u32, (lo, hi): ([f32; 4], [f32; 4])) -
         head: 0,
         trail: 0,
         speed: 0,
+        shift: 0,
+        _pad: [0; 3],
     }
 }
 
@@ -109,7 +111,7 @@ fn every_method_steps_as_mathcore_does() {
 fn lorenz_steps_as_mathcore_does_until_chaos_parts_them() {
     let _turn = gpu_turn();
     let (_harness, state) = render_state();
-    let lorenz = ode(&document::LorenzAttractor::default().system_text());
+    let lorenz = ode("x' = 10*(y - x), y' = x*(28 - z) - y, z' = x*y - 2.667*z");
     let starts: Vec<[f64; 3]> = (0..512).map(|i| [1.0 + i as f64 * 0.01, 1.0, 20.0]).collect();
     // 0.5 time units (500 RK4 steps of 0.001): f32 and f64 agree closely this early...
     let worst = gpu_against_cpu(&state, &lorenz, Method::Rk4, &starts, 0.001, 5, 100);
@@ -125,10 +127,11 @@ fn a_particle_leaving_the_box_starts_again() {
     let rates = ode("x' = 1, y' = 0").wgsl_rates().unwrap();
     let starts = [[0.0, 0.5, 0.0, 1.0], [0.9, 0.0, 0.0, 1.0]];
     let unit = ([-1.0, -1.0, -1.0, 0.0], [1.0, 1.0, 1.0, 0.0]);
-    // 5 steps of 0.1: the first moves to 0.5; the second passes 1 and is back at 0.9
+    // 5 steps of 0.1: the first moves to 0.5; the second passes 1 and starts again at
+    // another particle's start (the only other one: the first's, (0, 0.5))
     let moved = step_on_gpu(&state, &rates, &starts, params(Method::Euler, 0.1, 5, unit), 1, 0).0;
     assert!((moved[0][0] - 0.5).abs() < 1e-5, "{moved:?}");
-    assert_eq!(moved[1][0], 0.9, "{moved:?}");
+    assert_eq!((moved[1][0], moved[1][1]), (0.0, 0.5), "{moved:?}");
     // a state that stops being finite starts again too: y' = y² from 1 blows up at t = 1
     let rates = ode("x' = 0, y' = y^2").wgsl_rates().unwrap();
     let blown = step_on_gpu(
@@ -172,4 +175,25 @@ fn speed_and_trails() {
     let (_, trails) =
         step_on_gpu(&state, &rates, &[[0.0, 0.0, 0.0, 1.0]], params(Method::Euler, 0.1, 1, narrow), 3, 4);
     assert!(trails.iter().all(|p| p[0] == 0.0 || (p[0] - 0.1).abs() < 1e-6), "{trails:?}");
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_start_the_flow_leaves_at_once_doesnt_hold_a_particle_still() {
+    // Particle 3 starts at x = 0.95 in a box to 1, with x' = 1 and a frame of 0.1: from its
+    // own start it leaves within every frame. Back at its own start each time, it sat still
+    // (2.7% of the Lorenz preset's particles did); now it takes another start, a different
+    // one each frame, and moves.
+    let _turn = gpu_turn();
+    let (_harness, state) = render_state();
+    let rates = ode("x' = 1, y' = 0").wgsl_rates().unwrap();
+    let starts = [[0.0, 0.0, 0.0, 1.0], [0.2, 0.1, 0.0, 1.0], [0.95, 0.2, 0.0, 1.0]];
+    let unit = ([-1.0, -1.0, -1.0, 0.0], [1.0, 1.0, 1.0, 0.0]);
+    let mut seen = Vec::new();
+    for frames in 1..=4 {
+        let states = step_on_gpu(&state, &rates, &starts, params(Method::Euler, 0.1, 1, unit), frames, 0).0;
+        seen.push((states[2][0], states[2][1]));
+    }
+    assert!(seen.iter().all(|&(x, _)| x != 0.95), "never back at its own start: {seen:?}");
+    assert!(seen.windows(2).any(|w| w[0] != w[1]), "it moves: {seen:?}");
 }

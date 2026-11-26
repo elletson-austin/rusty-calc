@@ -6,14 +6,14 @@
 //! always agree. Every method takes `&self` and returns a new `Document`, so an old document
 //! is never changed. That's what makes undo simple: keep the old ones.
 //!
-//! The object-level methods (`plots`, `lorenz`, `definitions`, …) are views of the reading,
+//! The object-level methods (`plots`, `definitions`, …) are views of the reading,
 //! so code that draws or lists things doesn't need to know about lines.
 
 use std::collections::BTreeMap;
 
 use mathcore::{Definition, Definitions, MathError};
 
-use crate::plot::{LorenzAttractor, Plot};
+use crate::plot::Plot;
 use crate::reading::{Item, Line, LineReading, Reading, block_of, read};
 use crate::view::ViewState;
 
@@ -294,13 +294,6 @@ impl Document {
         self.with_line(id, line)
     }
 
-    pub fn lorenz(&self) -> Option<(ObjectId, &LorenzAttractor)> {
-        self.items().find_map(|(e, item)| match item {
-            Item::Simulation(sim) => Some((e.id, sim)),
-            _ => None,
-        })
-    }
-
     /// No lines, the same view. Ids still aren't reused afterwards.
     pub fn cleared(&self) -> Document {
         self.with_entries(Vec::new())
@@ -312,7 +305,7 @@ impl Document {
         Document { next_id: self.next_id, ..Document::default() }
     }
 
-    /// The same plots and simulations in the same order (and hidden alike), the same
+    /// The same plots in the same order (and hidden alike), the same
     /// definitions and sliders (in any order) and the same view, whatever their ids: what a
     /// file records.
     pub fn same_content(&self, other: &Document) -> bool {
@@ -322,7 +315,7 @@ impl Document {
         };
         let shown = |doc: &Document| -> Vec<(Item, bool)> {
             doc.items()
-                .filter(|(_, item)| matches!(item, Item::Plot(_) | Item::Simulation(_)))
+                .filter(|(_, item)| matches!(item, Item::Plot(_)))
                 .map(|(e, item)| (item.clone(), e.line.hidden))
                 .collect()
         };

@@ -59,8 +59,8 @@ fn each_kind_of_line() {
     assert!(matches!(&r[2].item, Item::Definition(d) if d.name() == "a"));
     assert!(matches!(&r[3].item, Item::Function(text) if text == "z = x^2 + y^2"));
     assert_eq!(kind(&r, 4), PlotKind::Curve);
-    let Item::Simulation(lorenz) = &r[5].item else { panic!("{:?}", r[5].item) };
-    assert_eq!(lorenz.rho, 20.0);
+    // Lorenz is a preset now (5e5): typed in the command bar
+    assert!(error(&r, 5).contains("command bar"), "{}", error(&r, 5));
     assert!(r.iter().all(|line| line.warning.is_none()));
 }
 
@@ -219,7 +219,7 @@ fn commands_belong_in_the_command_bar() {
     assert_eq!(error(&r, 0), "'view' is a command: type it in the command bar");
     assert_eq!(error(&r, 1), "'range' is a command: type it in the command bar");
     assert_eq!(error(&r, 2), "'remove' is a command: type it in the command bar");
-    assert_eq!(error(&r, 3), "a simulation is one line: lorenz (with any settings, like lorenz rho 20)");
+    assert_eq!(error(&r, 3), document::reading::PRESET_HINT);
     assert_eq!(error(&r, 4), "'show' is a command: type it in the command bar");
 }
 
@@ -259,24 +259,15 @@ fn a_definition_with_a_command_word_is_an_error() {
     assert_eq!(error(&r, 0), "'every' is a command word, so it can't be defined.");
 }
 
-// ---- simulations --------------------------------------------------------------------------
+// ---- presets ------------------------------------------------------------------------------
 
 #[test]
-fn a_simulation_line_and_its_settings() {
-    let r = read_texts(&["lorenz", "lorenz rho", "lorenz spin 2", "lorenz rho x"]);
-    assert!(matches!(r[0].item, Item::Simulation(_)));
-    assert_eq!(error(&r, 1), "lorenz settings come in pairs: lorenz rho 20 sigma 10");
-    assert_eq!(
-        error(&r, 2),
-        "lorenz has no setting 'spin' (it has sigma, rho, beta, dt, steps, num_points, seed)"
-    );
-    assert_eq!(error(&r, 3), "'x' isn't a number for rho");
-}
-
-#[test]
-fn only_one_lorenz() {
-    let r = read_texts(&["lorenz", "lorenz rho 20"]);
-    assert_eq!(error(&r, 1), "there's already a Lorenz attractor on line 1");
+fn a_preset_is_typed_in_the_command_bar() {
+    // Step 5e5: lorenz writes lines; as a line itself it says where it goes
+    let r = read_texts(&["lorenz", "lorenz rho 20", "preset lorenz"]);
+    for i in 0..3 {
+        assert_eq!(error(&r, i), document::reading::PRESET_HINT);
+    }
 }
 
 // ---- any lines at all ---------------------------------------------------------------------

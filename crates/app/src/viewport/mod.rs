@@ -27,7 +27,7 @@ mod gpu;
 mod overlay;
 
 pub use flows::Flows;
-pub use gpu::{StepParams, method_index};
+pub use gpu::{StepParams, method_index, shift_of};
 
 use std::collections::BTreeMap;
 
@@ -315,24 +315,18 @@ impl Viewport {
                     overlay::readout(&painter, PlaneToScreen { rect, h_range, v_range }, &lines);
                 }
             }
-            Region::ThreeD(bounds) => {
-                // the box never grows by itself (the user's, 2026-11-25): say how to fit it
-                let mut notes = self.flows.problems();
-                if let Some((id, lorenz)) = doc.lorenz()
-                    && !doc.is_hidden(id)
-                {
-                    notes.extend(render::flow::lorenz_note(lorenz, bounds));
-                }
-                if !notes.is_empty() {
-                    painter.text(
-                        rect.left_bottom() + egui::vec2(10.0, -10.0),
-                        egui::Align2::LEFT_BOTTOM,
-                        notes.join("\n"),
-                        egui::FontId::proportional(13.0),
-                        ui.visuals().weak_text_color(),
-                    );
-                }
-            }
+            Region::ThreeD(_) => {}
+        }
+        // why a flow can't run (its starting cloud refused), in any view
+        let problems = self.flows.problems();
+        if !problems.is_empty() {
+            painter.text(
+                rect.left_bottom() + egui::vec2(10.0, -10.0),
+                egui::Align2::LEFT_BOTTOM,
+                problems.join("\n"),
+                egui::FontId::proportional(13.0),
+                ui.visuals().weak_text_color(),
+            );
         }
     }
 }
@@ -340,7 +334,8 @@ impl Viewport {
 /// Particles at `starts` stepped `frames` times by `rates` (mathcore's WGSL) on the GPU, and
 /// read back: for the GPU tests (tests/flows.rs), which compare the GPU's stepping with
 /// mathcore's (gpu-compute.md, rule 2). `step.t` is the first frame's time; each frame
-/// moves it on by `steps × dt`, and writes the next trail slot (as `Flows` does). Returns
+/// moves it on by `steps × dt`, writes the next trail slot and shifts which start a
+/// particle that leaves takes (as `Flows` does). Returns
 /// the states, then the trails (`trail` positions per particle; none for 0).
 pub fn step_on_gpu(
     render_state: &egui_wgpu::RenderState,
@@ -355,7 +350,7 @@ pub fn step_on_gpu(
     for frame in 0..frames {
         let t = step.t + frame as f32 * step.dt * step.steps as f32;
         let head = ((frame + 1) % trail.max(1) as usize) as u32;
-        gpu.step_now(&flow, StepParams { t, head, ..step });
+        gpu.step_now(&flow, StepParams { t, head, shift: shift_of(frame as u64 + 1), ..step });
     }
     (gpu.read_states(&flow), gpu.read_trails(&flow))
 }

@@ -6,7 +6,7 @@
 // to one changes the other, and the GPU tests compare them (tests/flows.rs).
 //
 // A particle is only stepped inside the box (the user's, 2026-11-25): one that leaves it, or
-// stops being finite, goes back to where it started and waits for the next frame. Its speed
+// stops being finite, starts again at another particle's start (`other_start`). Its speed
 // goes in its w (for `speed`), and its trail keeps its last `trail` positions (`trails`).
 
 struct Params {
@@ -20,6 +20,7 @@ struct Params {
     head: u32,          // the trail slot this frame writes
     trail: u32,         // positions per trail; 0: no trails
     speed: u32,         // 1: write each particle's speed in its w
+    shift: u32,         // which other start a particle that leaves takes: new each frame
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -54,6 +55,17 @@ fn inside(s: vec3<f32>) -> bool {
         && all(s >= params.lo.xyz) && all(s <= params.hi.xyz);
 }
 
+// Where a particle that left starts again: another particle's start, a different one each
+// frame (`shift`), so a start the flow leaves at once (near the walls, where it's fast) is
+// only visited for a frame. Going back to its own start, such a particle left again every
+// frame and sat still (2.7% of the Lorenz preset's). With one particle, its own.
+fn other_start(i: u32) -> u32 {
+    if (params.count < 2u) {
+        return i;
+    }
+    return (i + 1u + params.shift % (params.count - 1u)) % params.count;
+}
+
 @compute @workgroup_size(256)
 fn step_particles(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -65,7 +77,7 @@ fn step_particles(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var k = 0u; k < params.steps; k++) {
         s = step(params.t + f32(k) * params.dt, s, params.dt);
         if (!inside(s)) {
-            s = starts[i].xyz;
+            s = starts[other_start(i)].xyz;
             restarted = true;
             break;
         }

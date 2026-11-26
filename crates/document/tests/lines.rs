@@ -103,7 +103,6 @@ fn commands_append_shorthand_lines() {
         "tangent z = x*y at (1, 2)",
         "gradient z = x*y",
         "add lorenz",
-        "set lorenz rho 20",
     ];
     let d = lines.iter().fold(Document::default(), |d, line| commands::run(&d, line).doc);
     assert_eq!(
@@ -114,7 +113,12 @@ fn commands_append_shorthand_lines() {
             "contour z = x*y every 2",
             "tangent z = x*y at (1, 2)",
             "gradient z = x*y",
-            "lorenz rho 20"
+            // the Lorenz preset (5e5): its lines
+            "sigma = 10",
+            "rho = 28",
+            "b = 2.667",
+            "x' = sigma*(y - x), y' = x*(rho - z) - y, z' = x*y - b*z",
+            "    particles 100000 step 0.005",
         ]
     );
 }

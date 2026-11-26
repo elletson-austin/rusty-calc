@@ -1,12 +1,12 @@
 //! The Interactive panel (E3), under the editor: a slider for each constant that's a plain
-//! number (`a = 2`), and the Lorenz attractor's settings while there's a `lorenz` line,
-//! with Play/Pause and Restart for its particles (5e2), which change no line.
-//! Both change lines: a slider rewrites `a = 2` as `a = 2.5`, a setting rewrites `lorenz …`.
+//! number (`a = 2`), which rewrites its line (`a = 2.5`), and Play/Pause and Restart for
+//! each `particles` line's flow (5e3, 5e5), which change no line (time isn't saved). The
+//! Lorenz preset's controls are these: its constants' sliders and its particles' buttons.
 //!
 //! A drag is one gesture (`Session::apply_in`): the plots follow while you drag, and the
 //! whole drag is one undo step with one message in the log.
 
-use document::{Gesture, ObjectId, Session, Simulation, actions};
+use document::{Gesture, ObjectId, PlotKind, Session, actions};
 
 use crate::viewport::Flows;
 use eframe::egui;
@@ -15,7 +15,6 @@ use eframe::egui;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Control {
     Slider(ObjectId),
-    Lorenz(&'static str),
 }
 
 #[derive(Debug, Default)]
@@ -35,7 +34,8 @@ enum Todo {
 /// Is there anything to show? (The panel is hidden when there isn't.)
 pub fn has_controls(session: &Session) -> bool {
     let doc = session.doc();
-    doc.lorenz().is_some() || doc.definitions().iter().any(|e| e.slider().is_some())
+    doc.definitions().iter().any(|e| e.slider().is_some())
+        || doc.plots().any(|(_, plot)| plot.kind() == PlotKind::Particles)
 }
 
 impl Interactive {
@@ -65,8 +65,15 @@ impl Interactive {
             });
         }
 
-        if let Some((id, lorenz)) = doc.lorenz() {
-            ui.label(egui::RichText::new("Lorenz attractor").strong());
+        let particles: Vec<(ObjectId, String)> = doc
+            .visible_plots()
+            .filter(|(_, plot)| plot.kind() == PlotKind::Particles)
+            .map(|(id, plot)| (id, plot.text().to_string()))
+            .collect();
+        if !particles.is_empty() {
+            ui.label(egui::RichText::new("Particles").strong());
+        }
+        for (id, system) in particles {
             ui.horizontal(|ui| {
                 let play = if flows.is_paused(id) { "Play" } else { "Pause" };
                 if ui.button(play).clicked() {
@@ -75,24 +82,7 @@ impl Interactive {
                 if ui.button("Restart").on_hover_text("Back to the starting points").clicked() {
                     flows.restart(id);
                 }
-            });
-            egui::Grid::new("lorenz settings").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-                let settings: [(&'static str, f64, f64, usize); 5] = [
-                    ("sigma", lorenz.sigma, 0.1, 2),
-                    ("rho", lorenz.rho, 0.1, 2),
-                    ("beta", lorenz.beta, 0.01, 2),
-                    ("dt", lorenz.dt, 0.0001, 4),
-                    ("steps", f64::from(lorenz.steps), 1.0, 0),
-                ];
-                for (name, current, speed, decimals) in settings {
-                    ui.label(name);
-                    let mut value = current;
-                    let response = ui
-                        .add(egui::DragValue::new(&mut value).speed(speed).fixed_decimals(decimals))
-                        .accessible_name(format!("lorenz {name}"));
-                    self.track(&response, Control::Lorenz(name), value, current, &mut todo);
-                    ui.end_row();
-                }
+                ui.add(egui::Label::new(egui::RichText::new(system).monospace().weak()).truncate());
             });
         }
 
@@ -103,10 +93,6 @@ impl Interactive {
                 Todo::Set(control, value, held) => {
                     let action = |doc: &document::Document| match control {
                         Control::Slider(id) => actions::slide(doc, id, value),
-                        Control::Lorenz(name) => {
-                            let value = if name == "steps" { value.round().max(0.0) } else { value };
-                            actions::update_simulation(doc, Simulation::Lorenz, &[(name, value)])
-                        }
                     };
                     match self.dragging {
                         Some((dragging, gesture)) if held && dragging == control => {

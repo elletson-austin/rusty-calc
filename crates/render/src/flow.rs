@@ -1,4 +1,4 @@
-//! Flows of particles (Steps 5e2 and 5e3, docs/design/odes.md; the GPU side is front G's,
+//! Flows of particles (Steps 5e2, 5e3 and 5e5, docs/design/odes.md; the GPU side is front G's,
 //! docs/design/gpu-compute.md): what the viewport needs to run each flow, read from the
 //! document. Pure: the viewport keeps the particles and steps them on the GPU.
 //!
@@ -15,14 +15,11 @@
 //! in the xy view it's the window contours are sampled over (wider than the view, kept
 //! while panning stays inside it), so panning a little doesn't start the flow again.
 
-use document::{Color, Document, LorenzAttractor, ObjectId, Plane, PlotKind};
-use mathcore::{Cloud, Definitions, Method, parse_ode_with};
+use document::{Color, Document, ObjectId, Plane, PlotKind};
+use mathcore::{Cloud, Method};
 
 use crate::frame::SampleWindow;
 use crate::meshes::Bounds;
-
-/// Python's Lorenz cloud: normal about the origin with this spread.
-pub const LORENZ_SPREAD: f64 = 8.0;
 
 /// A flow in the plane keeps z at 0; its box lets z be anything near it.
 const FLAT: (f64, f64) = (-1.0, 1.0);
@@ -66,43 +63,11 @@ pub enum Space {
     Plane(SampleWindow),
 }
 
-impl Flow {
-    /// The Lorenz demo's flow (decision 4): its panel's settings, stepped by RK4 like every
-    /// typed system's particles, starting from Python's cloud inside the box.
-    pub fn lorenz(id: ObjectId, lorenz: &LorenzAttractor, color: Color, bounds: Bounds) -> Flow {
-        let rates = parse_ode_with(&lorenz.system_text(), &Definitions::default())
-            .and_then(|system| system.wgsl_rates())
-            .expect("the Lorenz system reads, and uses nothing the GPU lacks");
-        Flow {
-            id,
-            rates,
-            method: Method::Rk4,
-            dt: lorenz.dt,
-            steps: lorenz.steps,
-            color,
-            speed: false,
-            trails: 0,
-            within: bounds,
-            seeds: Seeds {
-                seed: lorenz.seed,
-                count: lorenz.num_points as usize,
-                cloud: Cloud::Normal { sigma: LORENZ_SPREAD, within: bounds.to_vec() },
-            },
-        }
-    }
-}
-
-/// Every flow the document has that's shown in `space`: the `lorenz` line in 3D, and each
+/// Every flow the document has that's shown in `space`: each
 /// `particles` line (Step 5e3), a flow of 3 variables in 3D only, one in the plane in 3D
 /// (at z = 0, where its solutions lie) and in the xy view.
 pub fn flows(doc: &Document, space: Space) -> Vec<Flow> {
     let mut flows = Vec::new();
-    if let (Some((id, lorenz)), Space::ThreeD(bounds)) = (doc.lorenz(), space)
-        && !doc.is_hidden(id)
-        && let Some(line) = doc.line(id)
-    {
-        flows.push(Flow::lorenz(id, lorenz, line.color, bounds));
-    }
     for (id, plot) in doc.visible_plots() {
         let (PlotKind::Particles, Some(particles)) = (plot.kind(), plot.particles_of()) else { continue };
         let dimension = particles.flow.dimension();
@@ -131,21 +96,4 @@ pub fn flows(doc: &Document, space: Space) -> Vec<Flow> {
         });
     }
     flows
-}
-
-/// The note under the 3D view when the box cuts the Lorenz attractor off: particles that
-/// leave the box start again, and the range commands that would show all of it. The range
-/// never changes by itself (5e2; the Lorenz preset to come sets it once: odes.md,
-/// decision 4 revised). `None` when the box holds it (`LorenzAttractor::reach`).
-pub fn lorenz_note(lorenz: &LorenzAttractor, bounds: Bounds) -> Option<String> {
-    let reach = lorenz.reach();
-    let holds = bounds.iter().zip(&reach).all(|((lo, hi), (r_lo, r_hi))| lo <= r_lo && r_hi <= hi);
-    if holds {
-        return None;
-    }
-    let [(x0, x1), (y0, y1), (z0, z1)] = reach;
-    Some(format!(
-        "The box cuts the Lorenz attractor off: particles that leave it start again. To see it all: \
-         range x {x0} {x1}, range y {y0} {y1}, range z {z0} {z1}"
-    ))
 }

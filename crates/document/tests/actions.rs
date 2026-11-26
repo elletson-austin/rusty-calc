@@ -1,10 +1,10 @@
 //! The pure actions, called directly on documents (ported from test_app.py).
 
 use document::actions::{
-    add_contour, add_plot, add_simulation, auto_range, edit_plot, remove_plot, remove_simulation,
-    set_contour_interval, set_range, set_view, show, solve, update_simulation,
+    add_contour, add_plot, add_preset, auto_range, edit_plot, remove_plot, remove_preset,
+    set_contour_interval, set_range, set_view, show, solve,
 };
-use document::{Document, Level, ObjectId, Outcome, Plane, Plot, PlotKind, Simulation, ViewMode};
+use document::{Document, Level, ObjectId, Outcome, Plane, Plot, PlotKind, Preset, ViewMode};
 use mathcore::{Axis, parse_equation};
 
 fn errors<T>(out: &Outcome<T>) -> Vec<&str> {
@@ -200,46 +200,84 @@ fn actions_leave_the_old_document_alone() {
     assert_eq!(doc, before);
 }
 
-#[test]
-fn simulation_lifecycle() {
-    let doc = add_simulation(&Document::default(), Simulation::Lorenz).doc;
-    let out = add_simulation(&doc, Simulation::Lorenz);
-    assert_eq!(out.messages[0].text, "The Lorenz attractor is already running.");
-    assert_eq!(out.doc.entries().len(), 1);
-    let doc = update_simulation(&doc, Simulation::Lorenz, &[("rho", 20.0)]).doc;
-    assert_eq!(doc.lorenz().unwrap().1.rho, 20.0);
-    let doc = remove_simulation(&doc, Simulation::Lorenz).doc;
-    assert!(doc.entries().is_empty());
+// ---- the Lorenz preset (Step 5e5, decision 9) -------------------------------------------
+
+/// Each line as the file holds it: indent, then text.
+fn texts(doc: &Document) -> Vec<String> {
+    doc.entries().iter().map(|e| format!("{}{}", "    ".repeat(e.line.indent.into()), e.line.text)).collect()
 }
 
 #[test]
-fn unknown_or_invalid_simulation_params() {
-    let doc = add_simulation(&Document::default(), Simulation::Lorenz).doc;
-    let out = update_simulation(&doc, Simulation::Lorenz, &[("warp", 9.0), ("rho", 1.0)]);
-    assert_eq!(errors(&out), ["Unknown parameter(s): warp"]);
+fn the_lorenz_preset_writes_its_lines_and_fits_the_box() {
+    let (doc, _) = plotted(&set_view(&Document::default(), ViewMode::Plane(Plane::Xy)).doc, "y = x");
+    let out = add_preset(&doc, Preset::Lorenz);
+    assert_eq!(out.messages[0].text, "Added the Lorenz attractor.");
+    assert_eq!(
+        texts(&out.doc),
+        [
+            "plot y = x",
+            "sigma = 10",
+            "rho = 28",
+            "b = 2.667",
+            "x' = sigma*(y - x), y' = x*(rho - z) - y, z' = x*y - b*z",
+            "    particles 100000 step 0.005",
+        ]
+    );
+    // the constants have sliders; the system's particles read
+    let sliders: Vec<String> = out
+        .doc
+        .definitions()
+        .iter()
+        .filter(|d| d.slider_range.is_some())
+        .map(|d| d.definition.name().to_string())
+        .collect();
+    assert_eq!(sliders, ["sigma", "rho", "b"]);
+    let (_, particles) =
+        out.doc.plots().find(|(_, p)| p.kind() == PlotKind::Particles).expect("its particles");
+    assert_eq!(particles.particles_of().unwrap().options.count, 100_000);
+    // the 3D view, with the box fitted to the attractor
+    assert_eq!(out.doc.view().mode, ViewMode::ThreeD);
+    assert_eq!(out.doc.view().bounds(), [(-30.0, 30.0), (-30.0, 30.0), (0.0, 60.0)]);
+}
+
+#[test]
+fn the_lorenz_preset_once_and_out_again() {
+    let doc = add_preset(&Document::default(), Preset::Lorenz).doc;
+    let again = add_preset(&doc, Preset::Lorenz);
+    assert_eq!(again.messages[0].text, "The Lorenz attractor is already running.");
+    assert_eq!(again.doc, doc);
+    // removing it takes its lines, not others, and leaves the view
+    let (doc, _) = plotted(&doc, "z = x*y");
+    let out = remove_preset(&doc, Preset::Lorenz);
+    assert_eq!(out.messages[0].text, "Removed the Lorenz attractor.");
+    assert_eq!(texts(&out.doc), ["plot z = x*y"]);
+    assert_eq!(out.doc.view(), doc.view());
+    assert_eq!(remove_preset(&out.doc, Preset::Lorenz).messages[0].text, "No Lorenz attractor in the scene.");
+}
+
+#[test]
+fn the_lorenz_preset_wont_redefine_a_name() {
+    let doc = document::actions::define(&Document::default(), "rho = 3").doc;
+    let out = add_preset(&doc, Preset::Lorenz);
+    assert_eq!(
+        errors(&out),
+        ["The Lorenz attractor defines sigma, rho, b; rho already defined. Rename or remove it first."]
+    );
     assert_eq!(out.doc, doc);
-    let out = update_simulation(&doc, Simulation::Lorenz, &[("steps", 2.5)]);
-    assert_eq!(errors(&out), ["steps must be a whole number from 0 to 1000, not 2.5"]);
-    // a flow's particles and steps are bounded (Step 5e2)
-    let out = update_simulation(&doc, Simulation::Lorenz, &[("num_points", 1_000_001.0)]);
-    assert_eq!(errors(&out), ["num_points must be a whole number from 0 to 1000000, not 1000001"]);
-    let out = update_simulation(&doc, Simulation::Lorenz, &[("num_points", 1_000_000.0), ("steps", 1000.0)]);
-    assert!(errors(&out).is_empty());
 }
 
 #[test]
 fn the_lorenz_system_is_a_typed_system() {
     // Step 5e (decision 4): Lorenz is stepped by the same code as every typed system
-    let lorenz = document::LorenzAttractor::default().with_param("rho", -2.5).unwrap();
-    let text = lorenz.system_text();
-    assert_eq!(text, "x' = 10*(y - x), y' = x*((-2.5) - z) - y, z' = x*y - 2.6666666666666665*z");
-    let system = mathcore::parse_ode_with(&text, &mathcore::Definitions::default()).unwrap();
+    let doc = add_preset(&Document::default(), Preset::Lorenz).doc;
+    let (_, plot) = doc.plots().next().unwrap();
+    let system = plot.particles_of().unwrap().flow.system();
     assert_eq!(system.state(), ["x", "y", "z"]);
-    // its first Euler step from (1, 1, 1) with dt = 0.01, by hand
+    // its first Euler step from (1, 1, 1) with dt = 0.01, by hand, at ρ = 28
     let mut state = [1.0, 1.0, 1.0];
     system.step_all(mathcore::Method::Euler, 0.0, &mut state, 0.01);
-    let beta = 8.0 / 3.0;
-    let expected = [1.0, 1.0 + 0.01 * (1.0 * (-2.5 - 1.0) - 1.0), 1.0 + 0.01 * (1.0 - beta)];
+    let beta = 2.667;
+    let expected = [1.0, 1.0 + 0.01 * (1.0 * (28.0 - 1.0) - 1.0), 1.0 + 0.01 * (1.0 - beta)];
     for (got, want) in state.iter().zip(expected) {
         assert!((got - want).abs() < 1e-12, "{state:?}");
     }

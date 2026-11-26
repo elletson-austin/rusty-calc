@@ -20,7 +20,8 @@ use mathcore::{Axis, Definition, is_definition, is_ode, split_restrictions};
 use crate::actions::{self, Outcome};
 use crate::document::Document;
 use crate::format::shortest;
-use crate::plot::{Color, PlotKind, Simulation, color_from_hex, color_to_hex};
+use crate::plot::{Color, PlotKind, color_from_hex, color_to_hex};
+use crate::presets::Preset;
 use crate::view::ViewMode;
 
 pub const HELP: &str = "Commands:
@@ -46,8 +47,8 @@ pub const HELP: &str = "Commands:
   clear                    remove everything
   show <expression>        work out calculus: show diff(x^2*y, x)
   solve(x^2 = 2, x)        exact roots: x = -sqrt(2) or x = sqrt(2) (factored first)
-  add lorenz               start the Lorenz attractor
-  set lorenz rho 20        change its parameters (sigma rho beta dt steps num_points seed)
+  lorenz                   the Lorenz attractor (or: preset lorenz, add lorenz): writes
+    ... its constants with sliders, its system and particles, and fits the 3D box
   view 3d | xy | xz | yz   switch views
   range <axis> <min> <max> set an axis range: what a 2D view shows, or the 3D box
                            (plots are cut off at its walls; range auto to undo)
@@ -137,13 +138,8 @@ pub enum Command {
     Show(String),
     /// `solve(<equation>, <unknown>)`, the whole call as typed (C4): prints the roots.
     Solve(String),
-    /// `add lorenz`
-    Add(Simulation),
-    /// `set lorenz <param> <value> …`, names lowercased (unknown ones are refused when run).
-    Set {
-        sim: Simulation,
-        params: Vec<(String, f64)>,
-    },
+    /// `lorenz`, `preset lorenz` or `add lorenz`: write a preset's lines (5e5)
+    Add(Preset),
     View(ViewMode),
     Range {
         axis: Axis,
@@ -162,7 +158,7 @@ pub enum Removal {
     /// `remove curve|surface|contour|parametric <text>`
     Plot { kind: &'static str, equation: String },
     /// `remove lorenz`
-    Simulation(Simulation),
+    Preset(Preset),
 }
 
 /// Why a line isn't a command.
@@ -216,17 +212,12 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Remove(Removal::Plot { kind, equation }) => {
             actions::remove_plot_by_text(doc, &equation, Some(kind))
         }
-        Command::Remove(Removal::Simulation(sim)) => actions::remove_simulation(doc, sim),
+        Command::Remove(Removal::Preset(preset)) => actions::remove_preset(doc, preset),
         Command::Hide { hidden, kind, text } => actions::set_hidden_by_text(doc, &text, kind, hidden),
         Command::Clear => actions::clear(doc),
         Command::Show(text) => actions::show(doc, &text).discard_value(),
         Command::Solve(text) => actions::solve(doc, &text).discard_value(),
-        Command::Add(sim) => actions::add_simulation(doc, sim),
-        Command::Set { sim, params } => {
-            let params: Vec<(&str, f64)> =
-                params.iter().map(|(name, value)| (name.as_str(), *value)).collect();
-            actions::update_simulation(doc, sim, &params)
-        }
+        Command::Add(preset) => actions::add_preset(doc, preset),
         Command::View(mode) => actions::set_view(doc, mode),
         Command::Range { axis, lo, hi } => actions::set_range(doc, axis, lo, hi),
         Command::AutoRange => actions::auto_range(doc),
@@ -280,7 +271,15 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         "show" if rest.is_empty() => usage("Usage: show <expression>"),
         "show" => Ok(Command::Show(rest.to_string())),
         "add" => parse_add(rest),
-        "set" => parse_set(rest),
+        // the Lorenz demo's settings were `set lorenz rho 20`; it's a preset now (5e5)
+        "set" if rest.to_lowercase().starts_with("lorenz") => usage(
+            "the Lorenz attractor's settings are its lines now: its constants sigma, rho and b (with sliders), and its particles line",
+        ),
+        "lorenz" if rest.is_empty() => Ok(Command::Add(Preset::Lorenz)),
+        "preset" => match Preset::from_name(rest) {
+            Some(preset) => Ok(Command::Add(preset)),
+            None => usage("Usage: preset lorenz"),
+        },
         "view" => parse_view(rest),
         "range" => parse_range(rest),
         // reached from a file, or from a session without an app around it
@@ -330,7 +329,7 @@ impl fmt::Display for Command {
             }
             Command::Remove(Removal::Named(text)) => write!(f, "remove {text}"),
             Command::Remove(Removal::Plot { kind, equation }) => write!(f, "remove {kind} {equation}"),
-            Command::Remove(Removal::Simulation(sim)) => write!(f, "remove {}", sim.name()),
+            Command::Remove(Removal::Preset(preset)) => write!(f, "remove {}", preset.name()),
             Command::Hide { hidden, kind, text } => {
                 let verb = if *hidden { "hide" } else { "unhide" };
                 match kind {
@@ -341,14 +340,7 @@ impl fmt::Display for Command {
             Command::Clear => f.write_str("clear"),
             Command::Show(text) => write!(f, "show {text}"),
             Command::Solve(text) => f.write_str(text),
-            Command::Add(sim) => write!(f, "add {}", sim.name()),
-            Command::Set { sim, params } => {
-                write!(f, "set {}", sim.name())?;
-                for (name, value) in params {
-                    write!(f, " {name} {}", shortest(*value))?;
-                }
-                Ok(())
-            }
+            Command::Add(preset) => f.write_str(preset.name()),
             Command::View(mode) => write!(f, "view {}", mode.name()),
             Command::Range { axis, lo, hi } => write!(f, "range {axis} {} {}", shortest(*lo), shortest(*hi)),
             Command::AutoRange => f.write_str("range auto"),
@@ -483,34 +475,10 @@ fn parse_slider(rest: &str) -> Result<Command, ParseError> {
     Ok(Command::Slider { name: name.to_string(), lo: number(numbers[0])?, hi: number(numbers[1])?, step })
 }
 
-/// `set lorenz <param> <value> [<param> <value> …]`
-fn parse_set(rest: &str) -> Result<Command, ParseError> {
-    let usage = || message_err("Usage: set lorenz <param> <value> [<param> <value> …]");
-    let rest = rest.to_lowercase();
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    let Some((name, pairs)) = words.split_first() else {
-        return usage();
-    };
-    let Some(sim) = Simulation::from_name(name) else {
-        return usage();
-    };
-    if pairs.is_empty() || !pairs.len().is_multiple_of(2) {
-        return usage();
-    }
-    let mut params = Vec::new();
-    for pair in pairs.chunks(2) {
-        match pair[1].parse::<f64>() {
-            Ok(value) => params.push((pair[0].to_string(), value)),
-            Err(_) => return message_err(format!("'{}' isn't a number.", pair[1])),
-        }
-    }
-    Ok(Command::Set { sim, params })
-}
-
 /// `remove [curve|surface|contour] <equation>`, `remove <name>` or `remove lorenz`
 fn parse_remove(rest: &str) -> Result<Command, ParseError> {
-    if let Some(sim) = Simulation::from_name(&rest.to_lowercase()) {
-        return Ok(Command::Remove(Removal::Simulation(sim)));
+    if let Some(preset) = Preset::from_name(rest) {
+        return Ok(Command::Remove(Removal::Preset(preset)));
     }
     let (first, after) = rest.split_once(' ').unwrap_or((rest, ""));
     let first = first.to_lowercase();
@@ -527,10 +495,10 @@ fn parse_remove(rest: &str) -> Result<Command, ParseError> {
 
 /// `add lorenz`
 fn parse_add(rest: &str) -> Result<Command, ParseError> {
-    match Simulation::from_name(&rest.to_lowercase()) {
-        Some(sim) => Ok(Command::Add(sim)),
+    match Preset::from_name(rest) {
+        Some(preset) => Ok(Command::Add(preset)),
         None => {
-            let names: Vec<&str> = Simulation::ALL.iter().map(|s| s.name()).collect();
+            let names: Vec<&str> = Preset::ALL.iter().map(|p| p.name()).collect();
             message_err(format!("Usage: add {}   (to plot, use: plot <equation>)", names.join(" | ")))
         }
     }

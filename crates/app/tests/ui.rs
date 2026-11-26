@@ -572,24 +572,31 @@ fn dragging_a_slider_moves_the_plot_and_is_one_undo_step() {
 }
 
 #[test]
-fn the_lorenz_settings_rewrite_its_line() {
+fn the_lorenz_preset_writes_lines_with_sliders() {
+    // Step 5e5: its controls are its constants' sliders
     let mut harness = harness();
-    type_command(&mut harness, "add lorenz");
-    harness.get_by_label("lorenz rho").click();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.get_by_label("lorenz rho").type_text("20");
-    harness.key_press(Key::Enter);
-    harness.run();
-    assert_eq!(lines(&harness), ["lorenz rho 20"]);
+    type_command(&mut harness, "lorenz");
+    assert_eq!(lines(&harness).len(), 5);
+    for name in ["sigma", "rho", "b"] {
+        let _ = harness.get_by_label(&format!("Slider {name}"));
+    }
+    // undo takes all of it at once
+    type_command(&mut harness, "undo");
+    assert!(lines(&harness).is_empty());
 }
 
 #[test]
-fn the_lorenz_particles_play_pause_and_restart_without_changing_the_line() {
-    // Step 5e2: time isn't in the document, so these change no line and add no undo step
+fn particles_play_pause_and_restart_without_changing_a_line() {
+    // Steps 5e2, 5e5: time isn't in the document, so these change no line and add no undo step
     let mut harness = harness();
-    type_command(&mut harness, "add lorenz");
-    let id = harness.state().session.doc().lorenz().unwrap().0;
+    type_command(&mut harness, "lorenz");
+    let (id, _) = harness
+        .state()
+        .session
+        .doc()
+        .plots()
+        .find(|(_, plot)| plot.kind() == document::PlotKind::Particles)
+        .expect("the preset's particles");
     let before = harness.state().session.doc().clone();
     assert!(!harness.state().viewport.flows().is_paused(id));
     harness.get_by_label("Pause").click();
@@ -601,7 +608,7 @@ fn the_lorenz_particles_play_pause_and_restart_without_changing_the_line() {
     harness.get_by_label("Restart").click();
     harness.run();
     assert_eq!(*harness.state().session.doc(), before);
-    assert_eq!(lines(&harness), ["lorenz"]);
+    assert_eq!(lines(&harness).len(), 5);
 }
 
 // ---- the View tab's range boxes follow the view: the 3D box in 3D ----

@@ -15,7 +15,7 @@
 //!     plot                 Plot (the surface of line 2)
 //!     contour 5            Plot (its contours, every 5)
 //! plot y = sin(x)          Plot: a row that draws itself (the shorthand)
-//! lorenz rho 20            Simulation
+//! lorenz                   Error: a preset, typed in the command bar (5e5)
 //! # notes                  Comment
 //! ```
 
@@ -29,7 +29,7 @@ use crate::actions::checked_definition;
 use crate::commands::{self, Command};
 use crate::document::Slider;
 use crate::format::shortest;
-use crate::plot::{Color, LorenzAttractor, ParticleOptions, Plot, PlotKind};
+use crate::plot::{Color, ParticleOptions, Plot, PlotKind};
 
 /// The most lines a document holds (the same limit as a file's).
 pub const MAX_LINES: usize = crate::script::MAX_LINES;
@@ -71,8 +71,6 @@ pub enum Item {
     /// indented line (`plot`, `contour 5`, `tangent at (1, 2)`).
     /// Boxed: a plot holds several expressions, far bigger than the other items.
     Plot(Box<Plot>),
-    /// `lorenz`, `lorenz rho 20`
-    Simulation(LorenzAttractor),
     /// What's wrong with the line, for the ⚠ in the gutter. It draws nothing.
     Error(String),
 }
@@ -233,7 +231,6 @@ pub(crate) enum Shape {
         style: Style,
         own: Option<String>,
     },
-    Simulation(LorenzAttractor),
     Error(String),
 }
 
@@ -245,6 +242,9 @@ const BAR_COMMANDS: [&str; 16] = [
 ];
 
 const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails]";
+
+/// What a `lorenz` line in the editor says: the preset is a command (Step 5e5).
+pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";
 
 /// Reads every line (see the module comment). Always one `LineReading` per line.
 pub fn read(lines: &[Line]) -> Reading {
@@ -290,7 +290,6 @@ pub fn read(lines: &[Line]) -> Reading {
     };
 
     let mut readings: Vec<LineReading> = Vec::with_capacity(lines.len());
-    let mut lorenz_line: Option<usize> = None;
     for (i, (line, shape)) in lines.iter().zip(&shapes).enumerate() {
         let (item, warning) = match shape {
             Shape::Blank => (Item::Blank, None),
@@ -334,15 +333,6 @@ pub fn read(lines: &[Line]) -> Reading {
                 line.color,
                 &explain,
             ),
-            Shape::Simulation(lorenz) => match lorenz_line {
-                Some(first) => {
-                    (Item::Error(format!("there's already a Lorenz attractor on line {}", first + 1)), None)
-                }
-                None => {
-                    lorenz_line = Some(i);
-                    (Item::Simulation(*lorenz), None)
-                }
-            },
         };
         // a drawing line's restriction (`{…}` at its end), read against the definitions
         let (item, warning) = match (item, region_of(line)) {
@@ -385,9 +375,6 @@ fn read_indented(
         Shape::Row { formula, style } => (formula.as_str(), Some(style)),
         Shape::Definition(_) => {
             return error(format!("an indented line belongs under a formula (line {n} is a definition)"));
-        }
-        Shape::Simulation(_) => {
-            return error(format!("an indented line belongs under a formula (line {n} is a simulation)"));
         }
         Shape::Blank | Shape::Comment | Shape::Indented { .. } | Shape::Error(_) => {
             unreachable!("the row is none of these, or has an error")
@@ -489,20 +476,8 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         Shape::Row { formula, style } => Some(row(formula, style)),
         Shape::Indented { style, own: None } => Some(style.short_form()),
         Shape::Indented { style, own: Some(formula) } => Some(row(formula, style)),
-        Shape::Blank | Shape::Comment | Shape::Definition(_) | Shape::Simulation(_) | Shape::Error(_) => None,
+        Shape::Blank | Shape::Comment | Shape::Definition(_) | Shape::Error(_) => None,
     }
-}
-
-/// The line for a Lorenz attractor: `lorenz`, then each setting that isn't the default.
-pub(crate) fn lorenz_text(lorenz: &LorenzAttractor) -> String {
-    let defaults = LorenzAttractor::default().params();
-    let mut text = "lorenz".to_string();
-    for ((name, value), (_, default)) in lorenz.params().into_iter().zip(defaults) {
-        if value != default {
-            text.push_str(&format!(" {name} {}", shortest(value)));
-        }
-    }
-    text
 }
 
 /// A definition's problem, with line numbers where it points at another line.
@@ -541,7 +516,7 @@ pub(crate) fn shape_of(line: &Line) -> Shape {
     match (&shape, region) {
         (_, None) | (Shape::Row { .. } | Shape::Indented { .. } | Shape::Error(_), Some(_)) => shape,
         (Shape::Function(_) | Shape::Definition(_), Some(_)) => shape_of_text(text, line.indent),
-        (Shape::Blank | Shape::Comment | Shape::Simulation(_), Some(region)) => {
+        (Shape::Blank | Shape::Comment, Some(region)) => {
             Shape::Error(format!("a restriction goes at the end of a drawing line: plot {region}"))
         }
     }
@@ -569,10 +544,9 @@ fn shape_of_text(text: &str, indent: u8) -> Shape {
     }
     match word.as_str() {
         "plot" | "contour" | "tangent" | "gradient" | "hessdet" => row_shape(text),
-        "lorenz" => simulation_shape(rest),
-        "add" if rest.eq_ignore_ascii_case("lorenz") => Shape::Error(
-            "a simulation is one line: lorenz (with any settings, like lorenz rho 20)".to_string(),
-        ),
+        // a preset writes several lines: run it from the command bar (5e5, decision 9)
+        "lorenz" | "preset" => Shape::Error(PRESET_HINT.to_string()),
+        "add" if rest.eq_ignore_ascii_case("lorenz") => Shape::Error(PRESET_HINT.to_string()),
         w if BAR_COMMANDS.contains(&w) => {
             Shape::Error(format!("'{w}' is a command: type it in the command bar"))
         }
@@ -702,28 +676,4 @@ fn contour_interval(rest: &str) -> Option<Option<f64>> {
         return Some(None);
     }
     rest.parse::<f64>().ok().map(Some)
-}
-
-/// `lorenz` and its settings: `rho 20 sigma 10`.
-fn simulation_shape(rest: &str) -> Shape {
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    if !words.len().is_multiple_of(2) {
-        return Shape::Error("lorenz settings come in pairs: lorenz rho 20 sigma 10".to_string());
-    }
-    let mut lorenz = LorenzAttractor::default();
-    for pair in words.chunks(2) {
-        let name = pair[0].to_lowercase();
-        if !LorenzAttractor::PARAMS.contains(&name.as_str()) {
-            let names = LorenzAttractor::PARAMS.join(", ");
-            return Shape::Error(format!("lorenz has no setting '{}' (it has {names})", pair[0]));
-        }
-        let Ok(value) = pair[1].parse::<f64>() else {
-            return Shape::Error(format!("'{}' isn't a number for {name}", pair[1]));
-        };
-        match lorenz.with_param(&name, value).filter(|_| value.is_finite()) {
-            Some(changed) => lorenz = changed,
-            None => return Shape::Error(format!("{} doesn't fit {name}", pair[1])),
-        }
-    }
-    Shape::Simulation(lorenz)
 }

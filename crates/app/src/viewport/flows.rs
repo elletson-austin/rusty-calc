@@ -18,7 +18,7 @@ use document::ObjectId;
 use mathcore::seed_points;
 use render::flow::{Flow, Seeds};
 
-use crate::viewport::gpu::{FlowFrame, Gpu, GpuFlow, Look, StepParams, method_index};
+use crate::viewport::gpu::{FlowFrame, Gpu, GpuFlow, Look, StepParams, method_index, shift_of};
 
 /// Each particle's side, in points.
 const PARTICLE_SIZE: f32 = 1.5;
@@ -168,6 +168,8 @@ impl Flows {
                         head: (running.frames % trail) as u32,
                         trail: 0, // the GPU code fills it in
                         speed: u32::from(flow.speed),
+                        shift: shift_of(running.frames),
+                        _pad: [0; 3],
                     };
                     running.t += flow.dt * f64::from(flow.steps);
                     step

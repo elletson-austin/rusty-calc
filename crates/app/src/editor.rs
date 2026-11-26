@@ -314,11 +314,7 @@ fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
                         .or_else(|| plot.hessdet_of().map(|h| format!("D = {}", h.d_shown))),
                 ),
                 Item::Error(message) => (Mark::Error(message.clone()), None),
-                Item::Blank
-                | Item::Comment
-                | Item::Definition(_)
-                | Item::Function(_)
-                | Item::Simulation(_) => (Mark::None, None),
+                Item::Blank | Item::Comment | Item::Definition(_) | Item::Function(_) => (Mark::None, None),
             };
             let drawable = line.indent == 0 && matches!(reading.item, Item::Function(_) | Item::Plot(_));
             Row {

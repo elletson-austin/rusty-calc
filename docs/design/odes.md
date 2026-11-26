@@ -1,6 +1,6 @@
 # Step 5: ODE systems
 
-Status: decided; 5a–5d, 5e1–5e3 built · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
+Status: decided; 5a–5d, 5e1–5e3 and 5e5 built · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
 Dates: discussed and decided 2026-11-25; 5e (particles on the GPU) decided 2026-11-25
 
 Differential equations written as text, stepped by pure functions in mathcore, and drawn as
@@ -232,7 +232,7 @@ That's fine for a picture of the flow; `from` curves stay f64 on the CPU.
         `lorenz`); the row's "+" menu offers `particles`.
   - [ ] **5e4.** Performance at 100,000 and 1,000,000 in debug; the per-frame budget set
         from it.
-  - [ ] **5e5.** The Lorenz preset (decision 9): `lorenz` writes sliders, the system and a
+  - [x] **5e5.** **Done 2026-11-25**; see "5e5 as built" below. The Lorenz preset (decision 9): `lorenz` writes sliders, the system and a
         `particles` line, and fits the box; `LorenzAttractor` and its panel go; old files'
         `lorenz …` lines open as the preset's.
 - Later: draggable starting points; exact solutions of linear equations with constant
@@ -644,3 +644,78 @@ on circles of radius 3 and 0.5; the ring fills in order; starting again collapse
 `particles_under_any_system` (plain particles in xy in the line's color; with speed and
 trails, a different picture; a 3-variable flow in 3D). Full tier: 1018 workspace tests, 72
 properties at 20,000 cases; 25 screenshot tests, 4 GPU flow tests.
+
+## 5e5 as built (2026-11-25)
+
+Lorenz is a preset (decision 9): `lorenz` (or `preset lorenz`, or `add lorenz`) in the
+command bar writes ordinary lines and settings, in one undo step:
+
+```text
+sigma = 10                                                 sliders 0..30
+rho = 28                                                           0..100
+b = 2.667                                                          0..10
+x' = sigma*(y - x), y' = x*(rho - z) - y, z' = x*y - b*z
+    particles 100000 step 0.005
+then: view 3d, range x -30 30, range y -30 30, range z 0 60
+```
+
+`document/src/presets.rs`: `Preset` (`lorenz`), `LorenzSettings` (its numbers, `lines`,
+`reach`, `from_old_line`), `LORENZ_SYSTEM`. Actions `add_preset` and `remove_preset`. Gone:
+`LorenzAttractor`, `Simulation`, `MAX_FLOW_STEPS`, the `lorenz` line kind
+(`Item::Simulation`), `Document::lorenz`, `set lorenz …`, the Lorenz settings panel, the
+Lorenz flow and its note (render), and 5e2's `steps per frame` (a preset's particles take
+one step a frame, like every `particles` line).
+
+**Differs from the design / found:**
+
+- **`b = 2.667`, not `8/3`**: only a constant set to a plain number has a slider (`8/3`
+  is an expression), and a slider drag rewrites the value as a decimal anyway. Numbers are
+  written as plain decimals (`step 0.005`, not `5e-3`): lines a person reads.
+- **Its controls**: the Interactive panel's sliders for σ, ρ and b, and a new **Particles**
+  section: Play/Pause and Restart for every `particles` line (5e2's buttons were the Lorenz
+  panel's; now any flow has them). Dragging ρ changes the rates and keeps the particles.
+- **Where its particles start**: uniformly in the box, like any `particles` line, not
+  Python's normal cloud (`Cloud::Normal` stays in mathcore, unused by the app for now).
+- **Already there**: the preset is found by its system row's text; running it again says
+  "The Lorenz attractor is already running." If `sigma`, `rho` or `b` is defined (and the
+  preset isn't there), it refuses and names them. `remove lorenz` removes the row with its
+  indented lines and the three constants, and leaves the view.
+- **Messages match Python's**: "Added the Lorenz attractor.", "already running",
+  "Removed …", "No Lorenz attractor in the scene." So the parity test needed no new
+  `KNOWN_DIFFERENCES`.
+- **In the editor a `lorenz` line is an error** saying to type it in the command bar: the
+  editor applies each keystroke (`set_line_text` in a gesture), so expanding it as typed
+  would fire halfway through `lorenz rho 20`. Expanding on Enter could come later.
+- **Old files**: a `lorenz rho 20 …` line opens as the preset's lines with its settings
+  (σ, ρ, β → b, dt × steps → step, num_points, seed); the view stays the file's.
+- **The box**: the preset fits it once (`LorenzSettings::reach`); nothing changes it
+  afterwards. A box set smaller later cuts the attractor off, with no note now (5e2's note
+  was the `lorenz` line's).
+- **Found on the way**: a find-and-replace of `b = 8/3` across the crates also changed an
+  unrelated mathcore test (`definitions_inline`, Lorenz typed by hand); restored.
+
+**Tests:** document `tests/actions.rs` (the preset's lines, sliders, particles, 3D view and
+box; once, out again, other lines kept; refuses a defined name; its system steps as by
+hand), `commands.rs` (`lorenz`, `preset lorenz`, `add lorenz` in any case; `set lorenz`
+and `preset waves` say what to do), `parse.rs` (the commands and their printing),
+`reading.rs` (a `lorenz` line points to the command bar), `script.rs` (an old `lorenz`
+line opens as the preset with its settings; `add lorenz` round trips), `lines.rs`, the
+parity test unchanged; render `tests/flow.rs` (the preset's particles are a flow; a ρ
+slider keeps the seeds; the reach holds solutions at ρ = 10 to 100); app `tests/ui.rs`
+(sliders for σ, ρ, b; one undo; the particle buttons change no line), and the screenshot
+`the_lorenz_preset_on_the_gpu` (the box fitted, two lobes). Full tier: 1016 workspace
+tests, 72 properties at 20,000 cases; 25 screenshot tests, 4 GPU flow tests.
+
+**After 5e5, the same day: no particle sits still.** The user saw some of the Lorenz
+preset's particles not moving. They were particles whose start the flow leaves within one
+frame (near the floor, the ceiling and the walls, where it's fast): back at their own start
+each time (5e2's rule), they left again every frame and were drawn there, frozen. Measured
+on the CPU with the preset's numbers and 100,000 starts uniform in the box: 2,716 (2.7%)
+at `step 0.005`, 7.2% at `step 0.05`. Fixed (the user's pick of two): a particle that
+leaves starts again at **another particle's start**, a different one each frame
+(flow.wgsl's `other_start`: index i + 1 + shift mod (n − 1), the shift `frame × 7919`), so
+a bad start holds a particle for one frame at most. Deterministic, no randomness on the
+GPU. Weighed: handing out only starts that survive their first frame (a CPU pass per
+restart, stale after a slider drag). Tests: `a_start_the_flow_leaves_at_once_doesnt_hold
+_a_particle_still` and the updated `a_particle_leaving_the_box_starts_again` (both fail with
+the old rule, tried).

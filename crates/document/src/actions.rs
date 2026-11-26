@@ -13,8 +13,9 @@ use mathcore::{
 use crate::commands::Command;
 use crate::document::{Document, ObjectId, Rejected, Slider};
 use crate::format::{format_g, tidy};
-use crate::plot::{Color, LorenzAttractor, Plot, PlotKind, Simulation, rgb};
-use crate::reading::{Item, Line, Shape, Style, lorenz_text, region_of, shape_of, text_of};
+use crate::plot::{Color, Plot, PlotKind, rgb};
+use crate::presets::{LORENZ_NAMES, LORENZ_SYSTEM, LorenzSettings, Preset};
+use crate::reading::{Item, Line, Shape, Style, region_of, shape_of, text_of};
 use crate::view::ViewMode;
 
 /// The Python version's palette, rounded to 8 bits per channel so files store it exactly.
@@ -848,7 +849,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 42] = [
+pub const RESERVED_NAMES: [&str; 43] = [
     "help",
     "plot",
     "contour",
@@ -879,6 +880,7 @@ pub const RESERVED_NAMES: [&str; 42] = [
     "hidden",
     "step",
     "lorenz",
+    "preset",
     "curve",
     "surface",
     "parametric",
@@ -1124,67 +1126,67 @@ fn asks_for_a_form(text: &str) -> bool {
     false
 }
 
-// ---- simulations --------------------------------------------------------------------
+// ---- presets (Step 5e5) -----------------------------------------------------------------
 
-pub fn add_simulation(doc: &Document, sim: Simulation) -> Outcome {
-    match sim {
-        Simulation::Lorenz if doc.lorenz().is_some() => {
-            note(doc, format!("The {} is already running.", sim.label()))
-        }
-        Simulation::Lorenz => {
-            let (new_doc, _) = doc.push_line(Line::new(0, "lorenz", next_color(doc)));
-            done(new_doc, (), format!("Added the {}.", sim.label()))
-        }
+/// Write a preset's lines and settings (decision 9): for Lorenz, its constants with
+/// sliders, its system and its particles, then the 3D view with the box fitted to it, in
+/// one undo step. Already there (its system's row): says so. Refused if one of its
+/// constants' names is defined already.
+pub fn add_preset(doc: &Document, preset: Preset) -> Outcome {
+    match preset {
+        Preset::Lorenz => add_lorenz(doc, LorenzSettings::default()),
     }
 }
 
-pub fn remove_simulation(doc: &Document, sim: Simulation) -> Outcome {
-    let found = match sim {
-        Simulation::Lorenz => doc.lorenz().map(|(id, _)| id),
-    };
-    match found.and_then(|id| doc.remove_line(id)) {
-        Some(new_doc) => done(new_doc, (), format!("Removed the {}.", sim.label())),
-        None => note(doc, format!("No {} in the scene.", sim.label())),
+fn add_lorenz(doc: &Document, settings: LorenzSettings) -> Outcome {
+    let label = Preset::Lorenz.label();
+    if lorenz_row(doc).is_some() {
+        return note(doc, format!("The {label} is already running."));
     }
+    let taken: Vec<String> = doc
+        .definitions()
+        .iter()
+        .map(|entry| entry.definition.name().to_string())
+        .filter(|name| LORENZ_NAMES.contains(&name.as_str()))
+        .collect();
+    if !taken.is_empty() {
+        return fail(
+            doc,
+            format!(
+                "The {label} defines {}; {} already defined. Rename or remove {} first.",
+                LORENZ_NAMES.join(", "),
+                taken.join(" and "),
+                if taken.len() == 1 { "it" } else { "them" }
+            ),
+        );
+    }
+    let (with_lines, _) = doc.push_lines(settings.lines(next_color(doc)));
+    let mut view = with_lines.view().with_mode(ViewMode::ThreeD);
+    for (axis, (lo, hi)) in Axis::ALL.into_iter().zip(settings.reach()) {
+        view = view.with_range(axis, lo, hi);
+    }
+    done(with_lines.with_view(view), (), format!("Added the {label}."))
 }
 
-/// Change some of a simulation's parameters, by name: `[("rho", 20.0)]`.
-pub fn update_simulation(doc: &Document, sim: Simulation, params: &[(&str, f64)]) -> Outcome {
-    let Some((id, lorenz)) = (match sim {
-        Simulation::Lorenz => doc.lorenz(),
-    }) else {
-        return note(doc, format!("No {} in the scene.", sim.label()));
+/// The Lorenz preset's system row, by its text.
+fn lorenz_row(doc: &Document) -> Option<ObjectId> {
+    doc.entries().iter().find(|e| e.line.indent == 0 && e.line.text.trim() == LORENZ_SYSTEM).map(|e| e.id)
+}
+
+/// Remove a preset's lines: for Lorenz, its system row with the lines under it, and its
+/// constants. The view stays as it is.
+pub fn remove_preset(doc: &Document, preset: Preset) -> Outcome {
+    let label = preset.label();
+    let Some(row) = lorenz_row(doc) else {
+        return note(doc, format!("No {label} in the scene."));
     };
-    let mut unknown: Vec<&str> =
-        params.iter().map(|(name, _)| *name).filter(|name| !LorenzAttractor::PARAMS.contains(name)).collect();
-    if !unknown.is_empty() {
-        unknown.sort();
-        unknown.dedup();
-        return fail(doc, format!("Unknown parameter(s): {}", unknown.join(", ")));
-    }
-    if let Some((name, _)) = params.iter().find(|(_, value)| !value.is_finite()) {
-        return fail(doc, format!("{name} must be a finite number."));
-    }
-    let mut updated = *lorenz;
-    for (name, value) in params {
-        match updated.with_param(name, *value) {
-            Some(new) => updated = new,
-            None => {
-                let largest = LorenzAttractor::largest(name).map_or(String::new(), |max| format_g(max, 16));
-                return fail(
-                    doc,
-                    format!(
-                        "{name} must be a whole number from 0 to {largest}, not {}",
-                        format_g(*value, 16)
-                    ),
-                );
-            }
+    let mut new_doc = doc.remove_line(row).expect("the row was just found");
+    for entry in new_doc.definitions() {
+        if LORENZ_NAMES.contains(&entry.definition.name()) {
+            new_doc = new_doc.remove_line(entry.id).expect("a definition's line exists");
         }
     }
-    match doc.with_line_text(id, &lorenz_text(&updated)) {
-        Some(new_doc) => done(new_doc, (), format!("Updated the {}.", sim.label())),
-        None => note(doc, format!("No {} in the scene.", sim.label())),
-    }
+    done(new_doc, (), format!("Removed the {label}."))
 }
 
 // ---- view ---------------------------------------------------------------------------
