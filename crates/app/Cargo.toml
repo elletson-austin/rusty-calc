@@ -20,3 +20,5 @@ workspace = true
 
 [dev-dependencies]
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
+# The WGSL validator wgpu already uses (same version): checks the shaders mathcore writes.
+naga = { version = "30.0.2", features = ["wgsl-in"] }

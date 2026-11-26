@@ -817,3 +817,33 @@ fn stepping_odes_is_bounded() {
     });
     assert!(ended < 10_001);
 }
+
+#[test]
+fn writing_wgsl_is_bounded() {
+    // Step 5e1: the deepest rates and the longest, written as WGSL on the small stack
+    for (_, make) in shapes() {
+        let rhs = deepest_accepted(make).replace('x', "y");
+        let answer = on_small_stack(20, move || {
+            let system = mathcore::parse_ode_with(&format!("y' = {rhs}"), &mathcore::Definitions::default())?;
+            system.wgsl_rates().map(|text| text.len())
+        });
+        let _ = answer; // a text or an error, never a crash or a hang
+    }
+    let lets = on_small_stack(20, || {
+        let defs = mathcore::Definitions::new(&[mathcore::parse_definition(
+            "g(u) = sin(u) * cos(u) + tan(u) * exp(u)",
+        )
+        .unwrap()])
+        .unwrap();
+        let deep = (0..6).fold("y".to_string(), |inner, _| format!("g({inner})"));
+        let system = mathcore::parse_ode_with(&format!("y' = {deep}"), &defs).unwrap();
+        system.wgsl_rates().unwrap().matches("let v").count()
+    });
+    assert!(lets <= mathcore::MAX_WGSL_NODES);
+    // the largest cloud
+    let numbers = on_small_stack(20, || {
+        let cloud = mathcore::Cloud::Normal { dimension: 3, sigma: 8.0 };
+        mathcore::seed_points(0, mathcore::MAX_PARTICLES, &cloud).unwrap().len()
+    });
+    assert_eq!(numbers, 3 * mathcore::MAX_PARTICLES);
+}

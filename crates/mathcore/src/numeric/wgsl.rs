@@ -1,0 +1,281 @@
+//! A system's rates as WGSL text (Step 5e1, docs/design/odes.md, decision 6), for the GPU
+//! to step particles with. Text only: no GPU types here, and mathcore stays pure.
+//!
+//! ```text
+//! x' = y, y' = -x
+//!
+//! fn rates(t: f32, s: vec3<f32>) -> vec3<f32> {
+//!     let v0 = -s.x;
+//!     return vec3<f32>(s.y, v0, 0.0f);
+//! }
+//! ```
+//!
+//! It writes the compiled tree (`compile.rs`'s `Node`: `diff` worked out, definitions
+//! inlined, variables as slots), one `let` per node. Slot 0 is the independent variable
+//! (`t`, whatever its name), slots 1–3 the state (`s.x`, `s.y`, `s.z`); a state of fewer
+//! than 3 numbers is padded with zeros. Every text starts with the helpers below, so it is a
+//! whole WGSL module the app pastes its stepping template after.
+//!
+//! **Where the GPU differs from the evaluator.** It computes in f32. WGSL leaves log(−1),
+//! sqrt(−1), asin(2) and pow of a negative base undefined, and a compiler may assume NaN
+//! never happens; so those go through helpers answering NaN outside their domain, and NaN
+//! and infinity are tested on the bits, which no compiler folds away. A NaN or infinite
+//! literal is refused by WGSL, so those come from helpers that read a variable.
+
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{BinOp, Func, Func2, Rel};
+use crate::numeric::compile::{Check, Node};
+use crate::numeric::ode::Rates;
+use std::fmt::Write;
+
+/// The most `let`s one text has: past this, the rates are too long for a shader.
+pub const MAX_WGSL_NODES: usize = 10_000;
+
+/// The helpers every text starts with. `rc_` for The Calcutorium, so they don't collide
+/// with the app's template.
+const HELPERS: &str = "\
+fn rc_nan() -> f32 { var bits = 0x7fc00000u; return bitcast<f32>(bits); }
+fn rc_inf() -> f32 { var bits = 0x7f800000u; return bitcast<f32>(bits); }
+fn rc_isnan(x: f32) -> bool { return (bitcast<u32>(x) & 0x7fffffffu) > 0x7f800000u; }
+fn rc_finite(x: f32) -> bool { return (bitcast<u32>(x) & 0x7f800000u) != 0x7f800000u; }
+fn rc_ordered(a: f32, b: f32) -> bool { return !rc_isnan(a) && !rc_isnan(b); }
+fn rc_log(x: f32) -> f32 {
+    if (x < 0.0f) { return rc_nan(); }
+    if (x == 0.0f) { return -rc_inf(); }
+    return log(x);
+}
+fn rc_sqrt(x: f32) -> f32 { if (x < 0.0f) { return rc_nan(); } return sqrt(x); }
+fn rc_asin(x: f32) -> f32 { if (abs(x) > 1.0f) { return rc_nan(); } return asin(x); }
+fn rc_acos(x: f32) -> f32 { if (abs(x) > 1.0f) { return rc_nan(); } return acos(x); }
+fn rc_acosh(x: f32) -> f32 { if (x < 1.0f) { return rc_nan(); } return acosh(x); }
+fn rc_atanh(x: f32) -> f32 {
+    if (abs(x) > 1.0f) { return rc_nan(); }
+    if (abs(x) == 1.0f) { return sign(x) * rc_inf(); }
+    return atanh(x);
+}
+fn rc_cbrt(x: f32) -> f32 {
+    if (x == 0.0f || !rc_finite(x)) { return x; }
+    return sign(x) * exp2(log2(abs(x)) / 3.0f);
+}
+fn rc_min(a: f32, b: f32) -> f32 { if (!rc_ordered(a, b)) { return rc_nan(); } return min(a, b); }
+fn rc_max(a: f32, b: f32) -> f32 { if (!rc_ordered(a, b)) { return rc_nan(); } return max(a, b); }
+fn rc_pow(a: f32, b: f32) -> f32 {
+    if (b == 0.0f) { return 1.0f; }
+    if (!rc_ordered(a, b)) { return rc_nan(); }
+    let m = abs(a);
+    var r: f32;
+    if (m == 0.0f) { r = select(rc_inf(), 0.0f, b > 0.0f); } else { r = exp2(b * log2(m)); }
+    if (a < 0.0f) {
+        if (b != floor(b)) { return rc_nan(); }
+        if (b * 0.5f != floor(b * 0.5f)) { r = -r; }
+    }
+    return r;
+}
+
+";
+
+/// `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>`, after the helpers. Refused: a function
+/// the GPU doesn't have (gamma, erf, besselJ, …), an integral, or rates longer than
+/// `MAX_WGSL_NODES`.
+pub(crate) fn wgsl_rates(rates: &Rates) -> Result<String> {
+    let compiled = rates.compiled();
+    assert!(compiled.len() <= 3, "a system has at most 3 state variables, not {}", compiled.len());
+    let mut w = Writer { body: String::new(), lets: 0 };
+    let mut outputs = Vec::with_capacity(3);
+    for rate in compiled {
+        outputs.push(w.node(rate.root())?);
+    }
+    outputs.resize(3, "0.0f".to_string());
+    let mut text = String::from(HELPERS);
+    text.push_str("fn rates(t: f32, s: vec3<f32>) -> vec3<f32> {\n");
+    text.push_str(&w.body);
+    let _ = writeln!(text, "    return vec3<f32>({});\n}}", outputs.join(", "));
+    Ok(text)
+}
+
+/// The function's body so far, and how many `let`s it has.
+struct Writer {
+    body: String,
+    lets: usize,
+}
+
+impl Writer {
+    /// A new `let` holding `value`; its name.
+    fn bind(&mut self, value: &str) -> Result<String> {
+        if self.lets >= MAX_WGSL_NODES {
+            return Err(MathError::new(format!(
+                "these rates are too long to run on the GPU (more than {MAX_WGSL_NODES} steps)"
+            )));
+        }
+        let name = format!("v{}", self.lets);
+        self.lets += 1;
+        let _ = writeln!(self.body, "    let {name} = {value};");
+        Ok(name)
+    }
+
+    /// The node as an operand: a literal, an input, or the `let` holding it.
+    fn node(&mut self, node: &Node) -> Result<String> {
+        match node {
+            Node::Const(value) => Ok(literal(*value)),
+            Node::Slot(0) => Ok("t".to_string()),
+            Node::Slot(i @ 1..=3) => Ok(format!("s.{}", ["x", "y", "z"][i - 1])),
+            Node::Slot(i) => unreachable!("rates have inputs t and at most 3 state variables, not slot {i}"),
+            Node::Neg(a) => {
+                let a = self.node(a)?;
+                self.bind(&format!("-{a}"))
+            }
+            Node::Bin(BinOp::Pow, a, b) => self.power(a, b),
+            Node::Bin(op, a, b) => {
+                let (a, b) = (self.node(a)?, self.node(b)?);
+                let symbol = match op {
+                    BinOp::Add => "+",
+                    BinOp::Sub => "-",
+                    BinOp::Mul => "*",
+                    BinOp::Div => "/",
+                    BinOp::Pow => unreachable!("powers are written by power()"),
+                };
+                self.bind(&format!("{a} {symbol} {b}"))
+            }
+            Node::Call(func, a) => {
+                let call = call(*func)?;
+                let a = self.node(a)?;
+                self.bind(&call.replace('#', &a))
+            }
+            Node::Call2(func, a, b) => {
+                let name = match func {
+                    Func2::Min => "rc_min",
+                    Func2::Max => "rc_max",
+                    Func2::Polygamma | Func2::Beta | Func2::BesselJ => return Err(not_on_gpu(func.name())),
+                };
+                let (a, b) = (self.node(a)?, self.node(b)?);
+                self.bind(&format!("{name}({a}, {b})"))
+            }
+            Node::Integrate { .. } => Err(not_on_gpu("integrate")),
+            Node::Guarded(value, checks) => {
+                let value = self.node(value)?;
+                let mut tests = Vec::with_capacity(checks.len());
+                for check in checks {
+                    tests.push(self.check(check)?);
+                }
+                self.bind(&format!("select(rc_nan(), {value}, {})", tests.join(" && ")))
+            }
+        }
+    }
+
+    /// a^b. A whole exponent from −4 to 4 multiplies (exact, and fine below 0, where the
+    /// GPU's pow is undefined); any other goes through `rc_pow`.
+    fn power(&mut self, a: &Node, b: &Node) -> Result<String> {
+        let whole = match b {
+            Node::Const(k) if k.fract() == 0.0 && k.abs() <= 4.0 => Some(*k as i32),
+            _ => None,
+        };
+        let a = self.node(a)?;
+        match whole {
+            Some(0) => Ok("1.0f".to_string()), // like powf: x⁰ = 1 for every x
+            Some(1) => Ok(a),
+            Some(k) => {
+                let product = vec![a.as_str(); k.unsigned_abs() as usize].join(" * ");
+                if k > 0 { self.bind(&product) } else { self.bind(&format!("1.0f / ({product})")) }
+            }
+            None => {
+                let b = self.node(b)?;
+                self.bind(&format!("rc_pow({a}, {b})"))
+            }
+        }
+    }
+
+    /// A condition as a WGSL boolean (NaN fails every one, as in the evaluator).
+    fn check(&mut self, check: &Check) -> Result<String> {
+        match check {
+            Check::NonZero(e) => {
+                let e = self.node(e)?;
+                Ok(format!("(rc_finite({e}) && {e} != 0.0f)"))
+            }
+            Check::Defined(e) => {
+                let e = self.node(e)?;
+                Ok(format!("rc_finite({e})"))
+            }
+            Check::Compare(sides, ops) => {
+                let mut values = Vec::with_capacity(sides.len());
+                for side in sides {
+                    values.push(self.node(side)?);
+                }
+                let tests: Vec<String> = values
+                    .windows(2)
+                    .zip(ops)
+                    .map(|(pair, op)| {
+                        let symbol = match op {
+                            Rel::Less => "<",
+                            Rel::LessEq => "<=",
+                            Rel::Greater => ">",
+                            Rel::GreaterEq => ">=",
+                        };
+                        format!("(rc_ordered({a}, {b}) && {a} {symbol} {b})", a = pair[0], b = pair[1])
+                    })
+                    .collect();
+                Ok(tests.join(" && "))
+            }
+        }
+    }
+}
+
+/// A one-argument function as WGSL, with `#` standing for its argument.
+fn call(func: Func) -> Result<&'static str> {
+    Ok(match func {
+        Func::Sin => "sin(#)",
+        Func::Cos => "cos(#)",
+        Func::Tan => "tan(#)",
+        Func::Asin => "rc_asin(#)",
+        Func::Acos => "rc_acos(#)",
+        Func::Atan => "atan(#)",
+        Func::Sinh => "sinh(#)",
+        Func::Cosh => "cosh(#)",
+        Func::Tanh => "tanh(#)",
+        Func::Asinh => "asinh(#)",
+        Func::Acosh => "rc_acosh(#)",
+        Func::Atanh => "rc_atanh(#)",
+        Func::Sec => "1.0f / cos(#)",
+        Func::Csc => "1.0f / sin(#)",
+        Func::Cot => "cos(#) / sin(#)",
+        Func::Asec => "rc_acos(1.0f / #)",
+        Func::Acsc => "rc_asin(1.0f / #)",
+        Func::Acot => "1.5707964f - atan(#)",
+        Func::Sech => "1.0f / cosh(#)",
+        Func::Csch => "1.0f / sinh(#)",
+        Func::Coth => "1.0f / tanh(#)",
+        Func::Asech => "rc_acosh(1.0f / #)",
+        Func::Acsch => "asinh(1.0f / #)",
+        Func::Acoth => "rc_atanh(1.0f / #)",
+        Func::Exp => "exp(#)",
+        Func::Log | Func::Ln => "rc_log(#)",
+        Func::Sqrt => "rc_sqrt(#)",
+        Func::Cbrt => "rc_cbrt(#)",
+        Func::Abs => "abs(#)",
+        Func::Floor => "floor(#)",
+        Func::Ceil => "ceil(#)",
+        Func::Sign => "sign(#)",
+        Func::Gamma | Func::Lgamma | Func::Digamma | Func::Factorial | Func::Erf | Func::Erfc => {
+            return Err(not_on_gpu(func.name()));
+        }
+    })
+}
+
+fn not_on_gpu(name: &str) -> MathError {
+    MathError::new(format!(
+        "particles can't use {name}: the GPU doesn't have it (curves, arrows and slopes can)"
+    ))
+}
+
+/// An f32 literal (`0.25f`, `(-2.0f)`), or a helper's value where f32 has no literal for it.
+fn literal(value: f64) -> String {
+    let single = value as f32;
+    if single.is_nan() {
+        "rc_nan()".to_string()
+    } else if single.is_infinite() {
+        if single > 0.0 { "rc_inf()".to_string() } else { "(-rc_inf())".to_string() }
+    } else if single.is_sign_negative() {
+        format!("({single:?}f)")
+    } else {
+        format!("{single:?}f")
+    }
+}

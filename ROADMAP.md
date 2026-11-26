@@ -7,15 +7,18 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-25)
 
-**Next: the user's pick of front.** Most recent: Step 5d, the phase plane of second-order
-equations (`from (0, 2, 0) phase`, `arrows phase`, `slopes phase`; 2026-11-25, front S). What each front offers next (details under "Fronts"):
+**Next: the user's pick of front.** Most recent: Step 5e1, a system's rates as WGSL for
+the GPU, and a seeded generator for particles' starting clouds (2026-11-25, front S; the
+WGSL is G1). What each front offers next, alphabetically (details under "Fronts"):
 
-- **I, integration:** trig powers, a quadratic to a power, a `steps` command.
 - **C, the CAS:** C4b `i` and ℂ roots, then C4c ℤ (`{n ∈ ℤ}`), C4d, C4e.
-- **S, course steps** (before next semester): Step 5 ODE systems (5a–5d built; next 5e particles and the Lorenz demo), Step 7 (`solve`, series,
-  Taylor), Step 9 vectors and matrices, which builds D2 (the Jacobian) and R3.
 - **D, derivatives:** D2 waits for Step 9.
+- **G, GPU compute:** G2 the compute pipeline, with Step 5e2.
+- **I, integration:** trig powers, a quadratic to a power, a `steps` command.
 - **R, the model:** R3 typed results, with Step 9.
+- **S, course steps** (before next semester): Step 5 ODE systems (5a–5d and 5e1 built;
+  next 5e2, the Lorenz demo on the GPU), Step 7 (`solve`, series, Taylor), Step 9 vectors
+  and matrices, which builds D2 (the Jacobian) and R3.
 - **U, polish:** a bundled math font (needed before types show in messages).
 
 Track O is done. How the project got here, including earlier versions of this section:
@@ -23,19 +26,8 @@ Track O is done. How the project got here, including earlier versions of this se
 
 ## Fronts
 
-Each front: what's done, what's next, the crates it touches, and where its details are.
-
-**O: Organization and foundations** → `docs/design/organization.md`
-- Done: O1 (docs as a map), O3 (what a value is, `values.md`), O4's decisions and O4a
-  (one `Integer` type; `numbers.md`), O5 (tiered tests: stress tests behind the
-  `slow-tests` feature), O2a (parsing split into reading and working out, a `Syntax`
-  tree; "O2a as built"), the CAS's floats made exact ("O2: the CAS's floats"), the
-  parser's stack margin (~833 KB → ~320 KB; "O2: the reader's stack margin"): O2; O6,
-  `mathcore`'s concerns in folders, one crate ("O6 as built"). All 2026-11-24.
-- Done 2026-11-25: `hessdet`'s stack margin: the deepest `sin(…)` took ~897 KB of the 1 MB
-  stack, now ~450 KB (`derivative` and `expand_calculus` keep their recursive frames
-  small; a stress test holds it to half; derivatives.md, "derivative's stack").
-- Touches: the docs, the Cargo workspace, tests.
+Each front, alphabetically: what's done, what's next, the crates it touches, and where its
+details are.
 
 **C: The homemade CAS** (for fun; nothing waits on it) → `docs/design/cas/`
 - Done: C1 exact numbers and the canonical form (`c1-canon.md`); C2 polynomials: expand,
@@ -56,32 +48,13 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   "O4b and O4c as built" in `c2-polynomials.md`. The parser's stack margin moved to O2.
 - Touches: mathcore only.
 
-**R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`
-- Done: R1, one function, many plots: the editor (`editor.md`, `file-format.md`).
-- Next: R3 typed results, designed with Step 9 (O3 first). R2 named points folds into
-  O3's named values (`values.md`, decision 9): a point is a named ℝ⁰ → ℝ² value.
-- Later, optional: the `plot f` / `contour f` shortcut (`editor.md`, R1 decisions).
-- Touches: every crate.
-
-**M: The multivariable pass** → `docs/design/multivariable.md`
-- Done: M1–M6 (the 3D box, tangents, dragging and points, gradient fields, `hessdet`,
-  polish and regions).
-- Open: critical points (where ∇f = 0, classified by `hessdet`'s verdict) need `solve`
-  (Step 7c).
-
-**S: Course steps** (deadline: next semester's linear algebra, ODE and analysis courses)
-- Step 5 ODE systems → `docs/design/odes.md` (decided 2026-11-25, being built): prime
-  notation lines (`x' = y, y' = -x`) drawn by indented `from (1, 0)`, `arrows`, `slopes`;
-  RK4 (Euler on request); second order; later particles, and the Lorenz demo with its own
-  panel. Done 2026-11-25: 5a, systems and stepping in mathcore (`parse_ode_with`,
-  Euler/RK2/RK4, many states at once); 5b, solution curves (`from (1, 0) [for t from a
-  to b] [method euler] [step h]` under a system, in 2D and 3D); 5c, the field in the
-  plane as `slopes` and `arrows [normed]` (and the row's "+" menu offers them); 5d, the
-  phase plane, `phase` at the end of a `from`, `arrows` or `slopes` line (decision 5).
-  Next: 5e, particles stepped per frame in the app and the Lorenz panel drawn by them.
-- Step 7 analysis tools, Step 9 vectors and matrices: below.
-  Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
-- Touches: every crate.
+**D: Derivatives** (U1 and U2 from `docs/ideas.md`) → `docs/design/derivatives.md`
+- Done 2026-11-25: D1, dual numbers: derivatives' values at points (gradient arrows,
+  tangent slopes) from the evaluator, one direction per pass (`eval_jvp`, `gradient_at`);
+  `diff` stays for formulas and is where every rule lives; no derivative at a kink, in
+  both paths; gradients of `min`/`max` now draw ("D1 as built").
+- Later: D2, the Jacobian as the one derivative (a design; built with Step 9 and R3).
+- Touches: mathcore (numeric/, cas/calculus.rs), render (arrows, readout).
 
 **F: Special functions** → `docs/design/special-functions.md`
 - Done: all of Step 6. 6a gamma family, 6b `x!`, 6e the trig family, 6c `erf`/`erfc`
@@ -89,6 +62,18 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   two on 2026-11-24. Later, if a course asks: `besselY`, `besselI`, `besselK` in the same
   style. Leaf functions in mathcore: safe filler between big steps. Watch: `derivative`'s
   1 MB stack margin is thin (6c's "Found"): a new arm there should not add a `?`.
+
+**G: GPU compute** (opened 2026-11-25) → `docs/design/gpu-compute.md`
+- What the GPU computes and hands back, not only draws; what every GPU computation shares.
+  The features built on it stay on their own fronts (Step 5e's particles are S's). Its
+  rules: mathcore writes WGSL text, never GPU types; every GPU computation has a CPU
+  reference and a test comparing them; naga checks every text; f32, with helpers where
+  WGSL is undefined.
+- Done 2026-11-25: G1, a system's rates as WGSL (`OdeSystem::wgsl_rates`, built as 5e1).
+- Next: G2, the compute pipeline (with 5e2); G3, a GPU budget measured (with 5e4).
+- Later, candidates to measure first: surfaces and contours sampled on the GPU, M6d's
+  restricted ∫∫.
+- Touches: mathcore (numeric/wgsl.rs), app (viewport/gpu.rs), the app's tests (naga).
 
 **I: Integration** (from Track C's C3, made its own front 2026-11-25) → `docs/design/cas/c3-integration.md`
 - Done 2026-11-25: I1 (C3), antiderivatives: `integrate(f, x)` by SIN's methods (table,
@@ -101,18 +86,54 @@ Each front: what's done, what's next, the crates it touches, and where its detai
   Track C's interval bounds.
 - Touches: mathcore (cas/integrate.rs, work_out.rs, cas/canon.rs).
 
-**D: Derivatives** (U1 and U2 from `docs/ideas.md`) → `docs/design/derivatives.md`
-- Done 2026-11-25: D1, dual numbers: derivatives' values at points (gradient arrows,
-  tangent slopes) from the evaluator, one direction per pass (`eval_jvp`, `gradient_at`);
-  `diff` stays for formulas and is where every rule lives; no derivative at a kink, in
-  both paths; gradients of `min`/`max` now draw ("D1 as built").
-- Later: D2, the Jacobian as the one derivative (a design; built with Step 9 and R3).
-- Touches: mathcore (numeric/, cas/calculus.rs), render (arrows, readout).
+**M: The multivariable pass** → `docs/design/multivariable.md`
+- Done: M1–M6 (the 3D box, tangents, dragging and points, gradient fields, `hessdet`,
+  polish and regions).
+- Open: critical points (where ∇f = 0, classified by `hessdet`'s verdict) need `solve`
+  (Step 7c).
+
+**O: Organization and foundations** → `docs/design/organization.md`
+- Done: O1 (docs as a map), O3 (what a value is, `values.md`), O4's decisions and O4a
+  (one `Integer` type; `numbers.md`), O5 (tiered tests: stress tests behind the
+  `slow-tests` feature), O2a (parsing split into reading and working out, a `Syntax`
+  tree; "O2a as built"), the CAS's floats made exact ("O2: the CAS's floats"), the
+  parser's stack margin (~833 KB → ~320 KB; "O2: the reader's stack margin"): O2; O6,
+  `mathcore`'s concerns in folders, one crate ("O6 as built"). All 2026-11-24.
+- Done 2026-11-25: `hessdet`'s stack margin: the deepest `sin(…)` took ~897 KB of the 1 MB
+  stack, now ~450 KB (`derivative` and `expand_calculus` keep their recursive frames
+  small; a stress test holds it to half; derivatives.md, "derivative's stack").
+- Touches: the docs, the Cargo workspace, tests.
+
+**R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`
+- Done: R1, one function, many plots: the editor (`editor.md`, `file-format.md`).
+- Next: R3 typed results, designed with Step 9 (O3 first). R2 named points folds into
+  O3's named values (`values.md`, decision 9): a point is a named ℝ⁰ → ℝ² value.
+- Later, optional: the `plot f` / `contour f` shortcut (`editor.md`, R1 decisions).
+- Touches: every crate.
+
+**S: Course steps** (deadline: next semester's linear algebra, ODE and analysis courses)
+- Step 5 ODE systems → `docs/design/odes.md` (decided 2026-11-25, being built): prime
+  notation lines (`x' = y, y' = -x`) drawn by indented `from (1, 0)`, `arrows`, `slopes`;
+  RK4 (Euler on request); second order; later particles, and the Lorenz demo with its own
+  panel. Done 2026-11-25: 5a, systems and stepping in mathcore (`parse_ode_with`,
+  Euler/RK2/RK4, many states at once); 5b, solution curves (`from (1, 0) [for t from a
+  to b] [method euler] [step h]` under a system, in 2D and 3D); 5c, the field in the
+  plane as `slopes` and `arrows [normed]` (and the row's "+" menu offers them); 5d, the
+  phase plane, `phase` at the end of a `from`, `arrows` or `slopes` line (decision 5).
+  Next: 5e, particles on the GPU (decided 2026-11-25: mathcore writes the rates as WGSL;
+  a `particles [n] [speed] [trails]` line under any system; the Lorenz panel is one flow),
+  in parts 5e1–5e4, the GPU side of them front G's. Done 2026-11-25: 5e1, the rates as
+  WGSL (`OdeSystem::wgsl_rates`, checked by naga; G1), the seeded generator (`Random`)
+  and `seed_points`. Next: 5e2, the `lorenz` line drawn by the GPU flow (with G2).
+- Step 7 analysis tools, Step 9 vectors and matrices: below.
+  Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
+- Touches: every crate.
 
 **U: UI polish**
 - Bundle a math font as egui's fallback, so ℝ, →, ∇, ⚠ show (`values.md`, decision 15;
-  needed before types appear in messages). The `plot f` shortcut (front R); a restricted surface's ∫∫ takes ~75 ms in a debug
-  build, so slider drags stutter (`multivariable.md`, M6d).
+  needed before types appear in messages). The `plot f` shortcut (front R); a restricted
+  surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
+  M6d; front G may take it).
 
 **Ideas to weigh when their steps are designed:** `docs/ideas.md` (U3–U7: implicit =
 contours, graphs as parametric surfaces, …; U1 and U2 were taken up as front D).
@@ -128,6 +149,10 @@ Parallel in planning, serial in shared changes: **only one front at a time chang
 - **Complex vs exact numbers**: Step 8's design predates C1's `Number = Exact | Approx`.
 - **Values with a shape**: Steps 5, 8 and 9 and R3 all ask whether a result is a scalar
   `Expr` or a value of shape (n, m): O3.
+- **The RK formulas have two homes** (5e decision 6): `numeric/ode.rs` (S) and the WGSL
+  stepping template (G). A change to a method changes both, and G's tests compare them.
+- **A new `Func` or `Node` kind reaches the GPU**: `numeric/wgsl.rs` matches exhaustively,
+  so the compiler points there; it is written for the GPU or refused (G1).
 
 ## How sessions go
 

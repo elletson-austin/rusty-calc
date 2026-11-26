@@ -1,7 +1,7 @@
 # Step 5: ODE systems
 
-Status: decided; 5a–5d built · Front: S · Touches: mathcore (ode.rs, numeric/ode.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, animation)
-Dates: discussed and decided 2026-11-25
+Status: decided; 5a–5d and 5e1 built · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
+Dates: discussed and decided 2026-11-25; 5e (particles on the GPU) decided 2026-11-25
 
 Differential equations written as text, stepped by pure functions in mathcore, and drawn as
 solution curves, slope fields and arrows; later, thousands of particles. From the Python
@@ -57,6 +57,22 @@ indented style lines (`tangent at …`, `hessdet`).
    would change others), a ready-made portrait (`phase` alone: arrows and a spread of
    solutions, curves not chosen), and not building it (`y' = v, v' = -y` is already a
    phase plane).
+6. **Particles step on the GPU** (2026-11-25, the user's, in a menu, designing 5e).
+   Measured first: `step_all` on the Lorenz system, 5 RK4 steps (one frame), took 75 ms
+   for 10,000 particles and 930 ms for 100,000 in a debug build (390 ms in release),
+   against 16 ms for a frame at 60 fps. So mathcore writes the system's rates as WGSL
+   text (pure, from the `Expr`), and a compute shader steps them, 100,000+ like Python.
+   This revises decision 4's "one home for the stepping": the Euler/RK2/RK4 formulas now
+   have a second home, in WGSL, kept in step with `numeric/ode.rs` by tests that compare
+   the two. Weighed: a batched CPU evaluator (~10× faster, one home, ~10–20k particles in
+   debug), and plain `step_all` with ~1–2k particles.
+7. **Any system flows, not only Lorenz.** An indented `particles` line under a 2- or
+   3-variable system (or one equation, or second order in `phase`) seeds particles and lets
+   them move with time. The Lorenz panel is one such flow, with its own settings
+   (decision 4 holds: its line and panel stay). Weighed: Lorenz only, for now.
+8. **How particles look is up to each line, with three options** (the user: "I want these
+   as options for plotting, all of them"): plain dots by default, `speed` colors them by
+   speed, `trails` draws each one's last positions fading behind it. They combine.
 
 ## The design (to refine when building)
 
@@ -93,12 +109,80 @@ For one equation, `from (x0, y0)` draws the solution across the view's x range, 
 from x0. Starting points are draggable later (M3's dots).
 
 **Lorenz** (decision 4): the `lorenz` line and its panel stay; the panel's parameters feed
-the Lorenz system, stepped by `numeric/ode.rs`, drawn as particles moving in the 3D box.
-Time is the one thing that changes by itself, so it lives in the app (the viewport holds
-each flow's particle states and steps them per frame); the document stays a value, and a
-flow restarts from its seed when its settings change. CPU first; measure with thousands of
-particles in a debug build (the user runs debug), and move stepping to the GPU only if
-that's too slow.
+the Lorenz system, drawn as particles moving in the 3D box. Time is the one thing that
+changes by itself, so it lives in the app (the viewport holds each flow's particle states
+and steps them per frame); the document stays a value. The stepping is on the GPU
+(decision 6); "CPU first, measure" was done while designing 5e and settled that.
+
+## 5e, particles (decided 2026-11-25; the rest of this section to refine when building)
+
+**The line** (decisions 7 and 8), under a system like `from`:
+
+```text
+x' = y, y' = -x - 0.3*y
+    particles 20000 speed trails
+    arrows
+
+lorenz rho 20 speed
+```
+
+`particles [n] [speed] [trails [k]] [method …] [step h] [seed s]`, the options in any order
+and case, each once (as `field_words` reads them). n is 10,000 unless given; `trails` keeps
+k = 16 positions unless given; `step h` is the time each frame moves (0.01); `method` is
+RK4 unless given. For a second-order equation, `particles … phase` flows in the (y, y′)
+plane; without `phase` it's refused (a graph y(x) doesn't flow). The `lorenz` line takes
+`speed` and `trails` the same way, and its panel gets two checkboxes for them.
+
+**mathcore** (pure, text only, no GPU types):
+- `numeric/wgsl.rs`: `wgsl_rates(&Rates) -> Result<String>`, a WGSL function computing
+  the rates from (t, state) in f32. A function WGSL doesn't have (gamma, erf, besselJ, …)
+  is refused with a message naming it (no GPU flow for that system; its curves and fields
+  still draw). A guard (`Expr::Guarded`) becomes a `select` giving NaN, as `compile` does.
+- `numeric/random.rs`: a seeded generator (SplitMix64) and normal samples (Box–Muller),
+  the one home for randomness: the seed is passed in, as the determinism rule says.
+  `seed_points(seed, n, kind)` gives the starting cloud: Lorenz's is Python's (normal,
+  σ = 8, about the origin); a typed system's is uniform over the box it's drawn in.
+- `OdeSystem::flow_shader()` puts these together for the app.
+
+**app** (the only GPU code, `viewport/gpu.rs` and a new `viewport/flows.rs` for the CPU
+side of it): one flow per `particles` line and per `lorenz` line, keyed by its `ObjectId`.
+The WGSL template (Euler, RK2 as Heun's, RK4) is a `.wgsl` file in the app, with the
+generated rates pasted in; the pipeline is rebuilt when the rates' text changes. Each
+frame runs the compute pass `steps` times, then draws points (and, with `trails`, a ring
+buffer of k positions per particle, drawn as fading line strips).
+- **Live or restart** (Python's split): a change to the system's numbers that keeps its
+  shape (Lorenz's σ, ρ, β, dt, steps; a typed system's constants) rebuilds the rates and
+  keeps the particles where they are, so dragging ρ morphs the attractor. A change to the
+  count, the seed, the state variables or the view's box (for a typed system's seeding)
+  restarts from the seed.
+- **Lost particles**: one whose state stops being finite, or leaves 4× its box, is
+  reseeded (from the same generator, the next draw), so the count holds.
+- **Play, pause, restart**: buttons in the Interactive panel per flow; time doesn't go in
+  the file.
+- **Bounds**: n ≤ `MAX_PARTICLES` (1,000,000), k ≤ 64, n × k ≤ 16M positions, and per frame
+  n × steps × stages × the rates' cost ≤ a GPU budget (measured in 5e4). Refused when read,
+  with a message.
+
+**Precision**: the GPU steps in f32 (WGSL has no f64 on every adapter), so a flow drifts
+from a `from` curve of the same start after long times; chaos (Lorenz) shows it soonest.
+That's fine for a picture of the flow; `from` curves stay f64 on the CPU.
+
+**Tests:**
+- mathcore: the WGSL text for small systems (a fixed expected text); each refused
+  function; the seeded generator's first values for a seed (fixed); the normal samples'
+  mean and spread; every WGSL text the generator writes passes `naga`'s validator, a
+  property test over random expressions (naga is a dev-dependency of the app, where it
+  comes with wgpu, so this test lives in the app's tests: mathcore stays dependency-free).
+  The user approved the dependency on 2026-11-25: `naga = "30.0.2"` (`wgsl-in`) in the
+  app's dev-dependencies, the version wgpu already locks, so no second copy is built.
+- app, GPU (ignored like the screenshots): the oscillator's particles, 1000 RK4 steps on
+  the GPU against `step_all` (f32 tolerance); Lorenz's first steps likewise; Euler's and
+  RK2's too (the second home checked against the first, decision 6).
+- document: reading the `particles` line, its options and refusals, `PIECES`.
+- screenshots: Lorenz at ρ = 28 (the two lobes), a damped spiral's particles with
+  `speed`, the same with `trails`; at 1× and 1.5×.
+- Performance: frame time with 100,000 Lorenz particles in a debug build (the user's), and
+  with 1,000,000; recorded here.
 
 ## Sub-steps
 
@@ -111,8 +195,15 @@ that's too slow.
       from a to b`.
 - [x] **5c. Slope fields and arrows.** **Done 2026-11-25**; see "5c as built" below.
 - [x] **5d. Second-order equations** and the `phase` style. **Done 2026-11-25**; see "5d as built" below.
-- [ ] **5e. Particles and Lorenz**: the stepping of many states per frame in the app,
-      the Lorenz panel drawn as a flow; a performance check with thousands of particles.
+- [ ] **5e. Particles and Lorenz** (decisions 6–8; "5e, particles" above), in four parts:
+  - [x] **5e1.** mathcore: `wgsl_rates`, the seeded generator and `seed_points`. **Done
+        2026-11-25**; see "5e1 as built" below.
+  - [ ] **5e2.** The `lorenz` line drawn: the GPU flow, live and restart, play/pause/restart
+        in its panel (the viewport's "isn't drawn yet" message goes).
+  - [ ] **5e3.** The `particles` line under any system, with `speed` and `trails` (and on
+        `lorenz`); the row's "+" menu offers `particles`.
+  - [ ] **5e4.** Performance at 100,000 and 1,000,000 in debug; the per-frame budget set
+        from it.
 - Later: draggable starting points; exact solutions of linear equations with constant
   coefficients (Track C: the characteristic polynomial's roots, by C4's `solve`).
 
@@ -300,3 +391,73 @@ pendulum; a field that uses x; second-order `arrows` points at `phase`), documen
 screenshot `a_pendulums_phase_plane` (a closed swing to y = ±2 with y′ = ±1.68; one over
 the top from (−π, 2.2) with y′ peaking at 2.97, as energy says; and a graph y(x) beside
 them). Full tier: 984 workspace tests, 72 properties at 20,000 cases.
+
+## 5e1 as built (2026-11-25)
+
+mathcore only; nothing draws yet. `numeric/wgsl.rs`: `wgsl_rates(&Rates)`, reached as
+`OdeSystem::wgsl_rates()`, and `MAX_WGSL_NODES` (10,000). `numeric/random.rs`: `Random`
+(SplitMix64: `next_u64`, `uniform` in [0, 1), `normal` by Box–Muller). `ode.rs` (top):
+`Cloud` (`Normal { dimension, sigma }`, `Uniform(ranges)`), `seed_points(seed, count,
+&cloud)`, `MAX_PARTICLES` (1,000,000).
+
+```text
+y' = x - y                      fn rates(t: f32, s: vec3<f32>) -> vec3<f32> {
+                                    let v0 = t - s.x;
+                                    return vec3<f32>(v0, 0.0f, 0.0f);
+                                }
+```
+
+**Differs from the design / found:**
+
+- **One interface for every system**: `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>`, t the
+  independent variable (x for one equation), the state padded with zeros, so the app's
+  stepping template is one text for 1, 2 or 3 variables. The design's `flow_shader()` is
+  `wgsl_rates()`: the seeds are uploaded from the CPU, not part of the shader.
+- **It writes the compiled tree**, not the `Expr`: `compile.rs`'s `Node` became
+  `pub(crate)` (and `Compiled::root`, `Rates::compiled`), so `diff`s are worked out and
+  definitions inlined once, by the same code the evaluator uses. One `let` per node; no
+  common subexpressions are shared yet (`sin(s.x)` can appear twice), which can come if
+  5e4 finds the GPU slow.
+- **Where WGSL differs from f64, helpers make it agree**: log, sqrt, asin, acos, acosh,
+  atanh and cbrt answer NaN (or ±∞) outside their domain, as `apply` does, where WGSL
+  leaves them undefined; min and max answer NaN for a NaN; a guard is a `select` giving
+  NaN. NaN and infinity are tested on the bits (`rc_isnan`, `rc_finite`), since a GPU
+  compiler may assume floats are never NaN and fold an `x != x` away.
+- **Powers**: a whole exponent from −4 to 4 multiplies (`y^2` is `s.x * s.x`), exact and
+  defined below 0; any other goes through `rc_pow`, which handles a negative base (NaN
+  for a fractional exponent, the sign for an odd whole one), since WGSL's `pow` is
+  undefined there.
+- **Literals**: f32, written as Rust prints them shortest (`0.25f`, `3.1415927f`); a
+  constant beyond f32's range is `rc_inf()`, since naga refuses `1e41f`. NaN and ∞ come
+  from helpers that read a `var`, so no backend sees a NaN constant expression (naga itself
+  accepts one, tested; others may not).
+- **Refused** with a message naming the function ("particles can't use gamma: the GPU
+  doesn't have it (curves, arrows and slopes can)"): gamma, lgamma, digamma, factorial,
+  erf, erfc, polygamma, beta, besselJ, and an integral that stays one.
+- **How long a text can be**: the longest rate there is comes from definitions written
+  out (MAX_SIZE, 20,000 nodes): `g(u) = sin(u)·cos(u) + tan(u)·exp(u)` six deep is 9,555
+  lets, under `MAX_WGSL_NODES`; two such rates are refused as too long. naga accepts the
+  9,555-let text.
+- **`seed_points` lives at the top** (`ode.rs`), beside `MAX_STATE`, which bounds its
+  dimension; the generator it draws from is `numeric/random.rs`, the one home for random
+  numbers (there was none: only a test's LCG in `tests/poly.rs`).
+- **The naga check covers every function, not random expressions**: the design's property
+  test over random trees would need proptest in the app; instead every `Func` and `Func2`
+  is written and validated (the refused ones listed exactly), with systems of 1–3
+  variables, second order, t, every power case, every guard, ±∞ constants and the longest
+  rate. A planted text (`1e41f`, an unknown function) shows the check can fail.
+- **Open for 5e2: reseeding a lost particle.** "From the same generator, the next draw"
+  needs random numbers on the GPU (a second home for them) or reading the particles back.
+  The plan: each particle goes back to its own starting point, kept in a second buffer:
+  deterministic, no randomness on the GPU.
+
+**Tests:** mathcore `tests/flow.rs` (the rotation's text exactly; slots t then s.x–s.z
+and padding; literals and ∞; powers; each domain helper; guards; each refusal; the
+longest rate fits and two don't; SplitMix64's published first outputs for seed 0;
+uniform and normal samples' mean and spread; a seed's cloud repeats and another seed's
+differs, Lorenz's spread is 8; a uniform cloud fills its box; each refusal of a cloud),
+stress (`writing_wgsl_is_bounded`: the deepest rates on the 1 MB stack, the longest rate,
+the largest cloud). App `tests/wgsl.rs` (naga validates every function, the systems and
+cases above, the longest rate; refuses planted bad text). naga 30.0.2 in the app's
+dev-dependencies (approved 2026-11-25). Full tier: 1002 workspace tests, 72 properties at
+20,000 cases.

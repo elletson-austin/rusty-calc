@@ -1,0 +1,51 @@
+# GPU compute
+
+Status: front opened 2026-11-25; G1 built (as Step 5e1) · Front: G · Touches: mathcore (numeric/wgsl.rs: text only), app (viewport/gpu.rs, the only GPU code; flows), tests (naga in the app's)
+Dates: front opened 2026-11-25 (the user's call)
+
+The GPU as a calculator, not only a screen: work the GPU computes and hands back to be
+drawn (particles stepped per frame, first), as opposed to the drawing the viewport has
+always done. Step 5e (`odes.md`, decision 6) brought it: the CPU couldn't step 100,000
+particles a frame (930 ms in a debug build), so mathcore writes the rates as WGSL and a
+compute shader steps them. This front holds what every GPU computation shares; the
+features built on it stay on their own fronts (5e's particles are front S, in `odes.md`).
+
+## Rules (from 5e's decisions; they hold for every GPU computation)
+
+1. **mathcore writes text, never GPU types.** What a shader computes comes from mathcore
+   as WGSL (pure: an `Expr` or a compiled tree in, a `String` out). mathcore keeps no
+   dependencies and no wgpu; the app is still the only GPU code.
+2. **Every GPU computation has a CPU reference, and a test comparing them.** The GPU is a
+   second home for math that already has one in mathcore (the RK formulas: `numeric/ode.rs`
+   and the WGSL template), so a GPU test (ignored, like the screenshots) runs both and
+   compares them within f32's precision. A change to one home changes the other.
+3. **Every text mathcore writes is valid WGSL**, checked by naga (the validator wgpu runs)
+   in the app's tests, over every function and kind of node.
+4. **The GPU computes in f32, and agrees with the evaluator where it can.** Where WGSL
+   leaves a value undefined (log(−1), pow of a negative base), helpers make it NaN, as
+   the evaluator has it; NaN and ∞ are tested on the bits. What the GPU can't compute
+   (gamma, erf, besselJ, integrals) is refused with a message naming it, and the CPU
+   pictures of the same thing still draw.
+5. **Bounded like everything else**: the text's length (`MAX_WGSL_NODES`), the particle
+   count (`MAX_PARTICLES`), and the work per frame (a GPU budget, measured: 5e4).
+
+## Steps
+
+- [x] **G1. Rates as WGSL** (built as Step 5e1, 2026-11-25; `odes.md`, "5e1 as built"):
+      `OdeSystem::wgsl_rates()`, the `rc_` helpers, naga's check in the app's tests.
+- [ ] **G2. The compute pipeline** (with Step 5e2): a flow's buffers (states, starting
+      points), the stepping template (Euler, RK2, RK4) with the rates pasted in, a pass
+      per step, rebuilt when the rates' text changes; the GPU-against-`step_all` tests.
+- [ ] **G3. A GPU budget** (with Step 5e4): frame times at 100,000 and 1,000,000 particles
+      in a debug build; the per-frame work limit set from them.
+
+## Candidates, not decided
+
+Other work that could move to the GPU once G2 exists, each to be weighed by measuring
+first, as 5e was:
+
+- Sampling surfaces and contours (`sampling.rs`) when a slider drags.
+- A restricted surface's ∫∫, ~75 ms in a debug build, which makes slider drags stutter
+  (`multivariable.md`, M6d; front U).
+- Shared subexpressions in the WGSL text, if a long rate is slow (5e1 writes one `let` per
+  node).

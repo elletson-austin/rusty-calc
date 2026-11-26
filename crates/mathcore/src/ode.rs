@@ -16,6 +16,8 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::compile;
 use crate::numeric::ode::{MAX_STEPS, Method, Rates};
+use crate::numeric::random::Random;
+use crate::numeric::wgsl::wgsl_rates;
 use crate::parametric::{number_in, range_texts_in, split_tuple};
 use crate::work_out::parse_with;
 
@@ -74,6 +76,74 @@ impl OdeSystem {
     pub fn step_all(&self, method: Method, t: f64, states: &mut [f64], dt: f64) {
         self.compiled.step_all(method, t, states, dt);
     }
+
+    /// The rates as WGSL, for the GPU to step particles with (Step 5e, decision 6):
+    /// `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>` after its helpers, t the independent
+    /// variable and s the state, padded with zeros (see `numeric/wgsl.rs`). Refused: a
+    /// function the GPU doesn't have, an integral, or rates too long for a shader.
+    pub fn wgsl_rates(&self) -> Result<String> {
+        wgsl_rates(&self.compiled)
+    }
+}
+
+// ---- where particles start (Step 5e) ---------------------------------------------------
+
+/// The most particles one flow has.
+pub const MAX_PARTICLES: usize = 1_000_000;
+
+/// The cloud a flow's particles start from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cloud {
+    /// Each coordinate normal about 0 with spread `sigma` (Python's Lorenz cloud: σ = 8).
+    Normal { dimension: usize, sigma: f64 },
+    /// Uniform in a box, one range (lo, hi) per coordinate: a typed system's, in its view.
+    Uniform(Vec<(f64, f64)>),
+}
+
+impl Cloud {
+    fn dimension(&self) -> usize {
+        match self {
+            Cloud::Normal { dimension, .. } => *dimension,
+            Cloud::Uniform(ranges) => ranges.len(),
+        }
+    }
+}
+
+/// `count` points from `cloud`, the same for the same seed, laid out one after another (as
+/// `step_all` takes states). Refused: more than `MAX_PARTICLES`, a dimension outside 1 to
+/// `MAX_STATE`, a spread that isn't a finite number ≥ 0, a range that isn't finite or runs
+/// backwards.
+pub fn seed_points(seed: u64, count: usize, cloud: &Cloud) -> Result<Vec<f64>> {
+    if count > MAX_PARTICLES {
+        return Err(MathError::new(format!("at most {MAX_PARTICLES} particles")));
+    }
+    let n = cloud.dimension();
+    if !(1..=MAX_STATE).contains(&n) {
+        return Err(MathError::new(format!("particles have 1 to {MAX_STATE} coordinates, not {n}")));
+    }
+    let mut random = Random::new(seed);
+    let mut points = Vec::with_capacity(count * n);
+    match cloud {
+        Cloud::Normal { sigma, .. } => {
+            if !(sigma.is_finite() && *sigma >= 0.0) {
+                return Err(MathError::new(format!("a cloud's spread is a number ≥ 0, not {sigma}")));
+            }
+            points.extend((0..count * n).map(|_| sigma * random.normal()));
+        }
+        Cloud::Uniform(ranges) => {
+            if let Some((lo, hi)) =
+                ranges.iter().find(|(lo, hi)| !(lo.is_finite() && hi.is_finite() && lo <= hi))
+            {
+                return Err(MathError::new(format!(
+                    "a cloud's range runs from low to high, not {lo} to {hi}"
+                )));
+            }
+            for _ in 0..count {
+                points.extend(ranges.iter().map(|(lo, hi)| lo + (hi - lo) * random.uniform()));
+            }
+        }
+    }
+    Ok(points)
 }
 
 /// Whether `text` is written as an ODE: its first equation's left side is a letter with

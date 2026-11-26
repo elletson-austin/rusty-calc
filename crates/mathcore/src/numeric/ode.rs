@@ -65,6 +65,11 @@ impl Rates {
         Rates { rates }
     }
 
+    /// The compiled rates, sᵢ′ in order.
+    pub(crate) fn compiled(&self) -> &[Compiled] {
+        &self.rates
+    }
+
     /// How many numbers a state has.
     pub fn dimension(&self) -> usize {
         self.rates.len()

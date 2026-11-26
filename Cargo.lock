@@ -3140,6 +3140,7 @@ dependencies = [
  "egui_kittest",
  "glam",
  "mathcore",
+ "naga",
  "render",
  "rfd",
 ]

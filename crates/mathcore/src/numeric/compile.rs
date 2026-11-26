@@ -49,9 +49,10 @@ pub struct Compiled {
     slot_count: usize,
 }
 
-/// Like `Expr`, but variables are slot numbers and there's no `diff` left.
+/// Like `Expr`, but variables are slot numbers and there's no `diff` left. Read by the
+/// evaluators here and by `wgsl.rs`, which writes it out for the GPU.
 #[derive(Debug, Clone, PartialEq)]
-enum Node {
+pub(crate) enum Node {
     Const(f64),
     Slot(usize),
     Neg(Box<Node>),
@@ -71,7 +72,7 @@ enum Node {
 
 /// A `Condition`, compiled.
 #[derive(Debug, Clone, PartialEq)]
-enum Check {
+pub(crate) enum Check {
     NonZero(Node),
     Defined(Node),
     Compare(Vec<Node>, Vec<Rel>),
@@ -145,6 +146,11 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Node {
 impl Compiled {
     pub fn inputs(&self) -> &[String] {
         &self.inputs
+    }
+
+    /// The tree, with variables as slots (inputs first, in order).
+    pub(crate) fn root(&self) -> &Node {
+        &self.root
     }
 
     /// How many nodes one `eval` visits: a measure of how slow it is.
