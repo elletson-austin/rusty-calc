@@ -12,8 +12,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use mathcore::{
-    Canon, MAX_DEPTH, MAX_LEVELS, Poly, Rational, compile, contour_levels, depth, diff, free_vars, parse,
-    parse_equation, simplify, size, substitute,
+    Canon, Integer, MAX_BITS, MAX_DEPTH, MAX_LEVELS, Poly, Rational, compile, contour_levels, depth, diff,
+    free_vars, parse, parse_equation, simplify, size, substitute,
 };
 
 /// Run `work` on a 1 MB stack; fail if it takes more than `seconds`.
@@ -238,11 +238,13 @@ fn nested_integrals_have_a_cost_limit() {
 
 #[test]
 fn numbers_at_the_edges_of_f64() {
-    assert!(parse("1e400").unwrap_err().message.contains("too large"));
-    assert!(parse("x^1e309").unwrap_err().message.contains("too large"));
+    // exact up to MAX_BITS (I3a); past it, an f64, and past that too large
+    assert!(matches!(parse("1e400"), Ok(mathcore::Expr::Num(mathcore::Number::Exact(_)))));
+    assert!(parse("1e10000").unwrap_err().message.contains("too large"));
+    assert!(parse("x^1e10000").unwrap_err().message.contains("too large"));
     // too small to be a fraction: approximate, and as an f64 it underflows to 0
-    assert_eq!(parse("1e-400").unwrap(), mathcore::Expr::Num(mathcore::Number::Approx(0.0)));
-    assert_eq!(parse("1.7e308").unwrap(), mathcore::Expr::Num(mathcore::Number::Approx(1.7e308)));
+    assert_eq!(parse("1e-10000").unwrap(), mathcore::Expr::Num(mathcore::Number::Approx(0.0)));
+    assert_eq!(compile(&parse("1.7e308").unwrap(), &[]).unwrap().eval(&[]), 1.7e308);
     // values that overflow while evaluating are fine: they're ±inf, then not drawn
     let f = compile(&parse("1e300*x^2").unwrap(), &["x"]).unwrap();
     assert_eq!(f.eval(&[1e10]), f64::INFINITY);
@@ -300,10 +302,11 @@ fn expanding_is_bounded() {
         assert!(expand("(x + 1)^120").unwrap_err().contains("write out"));
         // the most that can be written: one factor at a time
         assert!(expand("(x + 1)^97").is_ok());
-        // coefficients past i128 turn approximate; past f64 they can't be worked out (an
-        // exact 10^200 is kept as a power, so the answer is exact: 10^400 + …)
-        assert!(expand("(x + 10^30)^2").unwrap().to_string().contains("approx(1"));
-        assert!(expand("(x + 10^200)^2").unwrap().to_string().starts_with("10^400 + 2*10^200*x"));
+        // coefficients past i128 are exact (I3a); past MAX_BITS, or an approximate one past
+        // f64, they can't be worked out
+        assert_eq!(expand("(x + 10^30)^2").unwrap().to_string(), "x^2 + 2e30*x + 1e60");
+        assert_eq!(expand("(x + 10^200)^2").unwrap().to_string(), "x^2 + 2e200*x + 1e400");
+        assert!(expand("(x + 10^6000)^2").unwrap_err().contains("too big to work out"));
         assert!(expand("(x + approx(1e200))^2").unwrap_err().contains("too big to work out"));
         // many different groups multiplied together
         let product: Vec<String> = (1..=60).map(|k| format!("(x + {k})")).collect();
@@ -342,10 +345,10 @@ fn canonical_forms_of_wide_expressions_and_huge_numbers() {
         assert_eq!(zero.to_expr(), Some(Expr::int(0)));
         let product = Canon::of(&balanced(BinOp::Mul, powers)).unwrap();
         assert_eq!(product.to_expr().unwrap().to_string(), "x^12497500");
-        // coefficients past i128 turn approximate; powers past i64 can't be canonical
+        // coefficients past i128 stay exact (I3a); powers past i64 can't be canonical
         let big = vec![parse("100000000000000000000000000000000000000*x").unwrap(); 64];
         let c = Canon::of(&balanced(BinOp::Add, big)).unwrap();
-        assert!(c.to_expr().unwrap().to_string().starts_with("approx(6.4e39)"));
+        assert_eq!(c.to_expr().unwrap().to_string(), "6.4e39*x");
         assert_eq!(Canon::of(&parse("(x^4611686018427387904)^4").unwrap()), None);
         assert!(Canon::of(&parse("x^100000000000000000000000000000").unwrap()).is_some());
         assert_eq!(Canon::of(&parse("approx(1e300)*x*approx(1e300)").unwrap()), None);
@@ -373,8 +376,74 @@ fn exact_fractions_answer_quickly_for_any_size() {
         let _ = (p.cmp(&q), p.to_f64(), q.to_f64(), p.to_decimal());
         let tiny = Rational::new(1, 1i128 << 126).unwrap();
         assert!(tiny.to_decimal().is_some_and(|text| text.len() == 128));
-        assert_eq!(Rational::integer(3).unwrap().pow(i32::MAX), None);
-        assert_eq!(Rational::integer(1).unwrap().pow(i32::MIN), Some(Rational::ONE));
+        assert_eq!(Rational::integer(3).pow(i32::MAX), None);
+        assert_eq!(Rational::integer(1).pow(i32::MIN), Some(Rational::ONE));
+    });
+}
+
+/// Numbers at `MAX_BITS` (I3a): the slowest arithmetic there is, each step under a second
+/// or so in a debug build, and what would pass the bound refused before it's worked out.
+#[test]
+fn numbers_at_the_bound_answer_quickly() {
+    on_small_stack(60, || {
+        let two = Rational::integer(2);
+        let top = two.pow(MAX_BITS as i32 - 1).unwrap(); // MAX_BITS bits
+        let below = top.checked_sub(&Rational::ONE).unwrap();
+        // the largest products and quotients
+        assert_eq!(top.checked_mul(&top), None);
+        let half = two.pow(MAX_BITS as i32 / 2 - 1).unwrap();
+        assert!(half.checked_mul(&half.checked_add(&Rational::ONE).unwrap()).is_some());
+        let q = below.checked_div(&half.checked_add(&Rational::ONE).unwrap()).unwrap();
+        // comparing and printing fractions of MAX_BITS-bit parts
+        let _ = (q.cmp(&top), q.to_f64(), q.to_string().len(), below.to_string().len());
+        // the worst case for Euclid's gcd: neighbouring Fibonacci numbers near the bound
+        let (mut a, mut b) = (Integer::ONE, Integer::ONE);
+        while let Some(c) = a.checked_add(&b) {
+            (a, b) = (b, c);
+        }
+        assert_eq!(a.gcd(&b), Integer::ONE);
+        let _ = Rational::of(b.clone(), a.clone()).unwrap().cmp(&Rational::of(a.clone(), b.clone()).unwrap());
+        // roots and square parts of the largest numbers
+        let square = half.checked_mul(&half).unwrap();
+        assert_eq!(square.sqrt_exact(), Some(half.clone()));
+        assert!(b.square_part().is_some());
+        // decimals: the longest that read, and fractions whose decimal would be huge
+        let longest = "9".repeat(9_864);
+        assert!(Rational::from_decimal(&longest).is_some());
+        assert!(top.recip().unwrap().to_decimal().is_some());
+        // powers refused before they're worked out, however big
+        assert_eq!(Rational::integer(9).pow(i32::MAX), None);
+        assert_eq!(Integer::from(3i64).checked_pow(u32::MAX), None);
+    });
+}
+
+/// The same at the level of expressions: literals, powers and products near the bound,
+/// read, worked out, printed and drawn.
+#[test]
+fn huge_exact_numbers_in_formulas() {
+    for text in [
+        "9^9^9",
+        "2^32767*x",
+        "2^32767 + 2^32767",
+        "(2^20000)^2",
+        "1/2^32767",
+        "10^9000*10^9000",
+        "2^1000*x + 1",
+        "x^2 + 2^16000*x + 2^32000",
+        "factor(x^2 + 2^16000*x + 2^32000)",
+        "expand((x + 2^8000)^4)",
+        "sqrt(2^30001)",
+    ] {
+        on_small_stack(30, move || {
+            let _ = everything(text);
+            let _ = parse(text).map(|e| e.to_string());
+        });
+    }
+    let digits = "7".repeat(9_000);
+    on_small_stack(30, move || {
+        let e = parse(&digits).unwrap();
+        assert_eq!(parse(&e.to_string()), Ok(e.clone()), "a 9000-digit number reads back");
+        let _ = everything(&format!("{digits}*x^2 + x"));
     });
 }
 
@@ -579,7 +648,7 @@ fn the_deepest_approximate_groups_simplify() {
 // ---- polynomials (Track C, C2b) ----
 
 fn whole(coeffs: impl IntoIterator<Item = i128>) -> Poly {
-    Poly::new(coeffs.into_iter().map(|c| Rational::integer(c).unwrap()).collect()).unwrap()
+    Poly::new(coeffs.into_iter().map(Rational::integer).collect()).unwrap()
 }
 
 /// x^n + c.
@@ -638,8 +707,7 @@ fn growing_coefficients_end_in_overflow_not_a_wrong_answer() {
         let edge = whole([i128::MAX, i128::MAX - 1, 1]);
         let other = whole([i128::MAX - 2, 1]);
         let _ = (edge.gcd(&other), edge.square_free(), edge.div_rem(&other), edge.primitive());
-        let _ =
-            (edge.checked_mul(&edge), edge.derivative(), edge.eval(Rational::integer(i128::MAX).unwrap()));
+        let _ = (edge.checked_mul(&edge), edge.derivative(), edge.eval(&Rational::integer(i128::MAX)));
     });
 }
 
@@ -682,7 +750,10 @@ fn factoring_is_bounded() {
         assert!(factor("(x + y)^60").is_ok());
         // a number past f64 is kept as written, no variable to factor in
         assert_eq!(factor("x^2 - approx(1e300)^2").unwrap(), "-approx(1e300)^2 + x^2");
-        assert_eq!(factor("x^2 - 2^1000").unwrap(), "-2^1000 + x^2");
+        assert_eq!(factor("x^2 - 2^100000").unwrap(), "-2^100000 + x^2");
+        // 2^1000 is a number now (I3a): x² minus its 302 digits, unfactored (its square
+        // root's divisors are past the trial division's reach)
+        assert!(factor("x^2 - 2^1000").unwrap().starts_with("x^2 - 10715086071862673"));
     });
 }
 
@@ -747,7 +818,7 @@ fn partial_fractions_are_bounded() {
         let _ = apart("(x^20 + 1)/((x - 1)^10*(x + 1)^10)");
         // the largest system: a dense 64 × 64 with small numbers
         let n = mathcore::MAX_UNKNOWNS;
-        let int = |k: i128| Rational::integer(k).unwrap();
+        let int = |k: i128| Rational::integer(k);
         let rows: Vec<Vec<Rational>> = (0..n)
             .map(|i| {
                 (0..n).map(|j| int(if i == j { 200 } else { ((i * 7 + j * 3) % 5) as i128 - 2 })).collect()

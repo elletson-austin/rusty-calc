@@ -73,15 +73,17 @@ fn approximate_coefficients_multiply_like_any_number() {
 }
 
 #[test]
-fn a_coefficient_past_i128_turns_approximate_and_says_so() {
-    // 10^40 doesn't fit an i128 (about 1.7·10^38): that coefficient, and only that one,
-    // is approximate, and it prints as approx(…) so it can't pass for exact
+fn a_coefficient_past_i128_is_exact_and_past_the_bound_is_refused() {
+    // 10^40 didn't fit an i128 (about 1.7·10^38), so it was approx(1e40); since I3a it's
+    // exact, up to MAX_BITS
     let printed = expanded("(x + 10^20)^2");
-    assert_eq!(printed, "x^2 + 2e20*x + approx(1e40)");
+    assert_eq!(printed, "x^2 + 2e20*x + 1e40");
     // and it reads back as the same form
     let again = parse(&printed).unwrap();
     assert_eq!(Canon::of(&again), Canon::of(&expand(&p("(x + 10^20)^2")).unwrap()));
     assert_eq!(expand(&again).unwrap().to_string(), printed);
+    // 10^12000 is past MAX_BITS, and so past any f64: no number holds it, so it's refused
+    assert!(refused("(x + 10^6000)^2").contains("too big"), "{}", refused("(x + 10^6000)^2"));
 }
 
 #[test]

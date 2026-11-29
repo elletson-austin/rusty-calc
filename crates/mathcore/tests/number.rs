@@ -14,6 +14,14 @@ fn simplified(text: &str) -> Expr {
     simplify(&parse(text).unwrap()).expr
 }
 
+/// `text` worked out to one number.
+fn simplified_number(text: &str) -> Number {
+    match simplified(text) {
+        Expr::Num(n) => n,
+        other => panic!("{text} isn't one number: {other}"),
+    }
+}
+
 #[test]
 fn typed_decimals_are_exact() {
     assert_eq!(parse("0.1"), Ok(exact(1, 10)));
@@ -24,10 +32,14 @@ fn typed_decimals_are_exact() {
 }
 
 #[test]
-fn literals_too_big_or_small_to_be_exact_are_approximate() {
-    assert_eq!(parse("1e300"), Ok(approx(1e300)));
-    assert_eq!(parse("1e-400"), Ok(approx(0.0)));
-    assert!(parse("1e400").unwrap_err().message.contains("too large"));
+fn literals_past_the_bound_are_approximate() {
+    // exact up to MAX_BITS (I3a): 10^300 and 10^-400 are exact, 10^10000 isn't
+    assert_eq!(parse("1e300").map(|e| e.to_string()).as_deref(), Ok("1e300"));
+    assert!(matches!(parse("1e300"), Ok(Expr::Num(Number::Exact(_)))));
+    assert!(matches!(parse("1e-400"), Ok(Expr::Num(Number::Exact(_)))));
+    assert!(matches!(parse("1e400"), Ok(Expr::Num(Number::Exact(_)))));
+    assert_eq!(parse("1e-10000"), Ok(approx(0.0)));
+    assert!(parse("1e10000").unwrap_err().message.contains("too large"));
 }
 
 #[test]
@@ -95,11 +107,11 @@ fn printing_numbers() {
     assert_eq!(printed("1000000000000000"), "1000000000000000");
     assert_eq!(printed("approx(0.1)"), "approx(0.1)");
     assert_eq!(printed("approx(-2)"), "approx(-2)");
-    assert_eq!(printed("1e300"), "approx(1e300)");
-    // a decimal only when it reads back: 1/2^126 has 89 digits, too many for i128
+    assert_eq!(printed("1e300"), "1e300"); // exact since I3a
+    // a decimal only with at most 38 significant digits: 1/2^126 has 89
     let tiny = Number::Exact(Rational::new(1, 1 << 126).unwrap());
     assert_eq!(tiny.to_string(), "1/85070591730234615865843651857942052864");
-    assert_eq!(parse(&tiny.to_string()), Ok(Expr::Num(tiny)));
+    assert_eq!(parse(&tiny.to_string()), Ok(Expr::Num(tiny.clone())));
     assert_eq!(parse(&format!("x^({tiny})")).unwrap().to_string(), format!("x^({tiny})"));
     assert_eq!(
         Number::Exact(Rational::new(1, 1 << 40).unwrap()).to_string(),
@@ -114,8 +126,15 @@ fn exact_arithmetic_folds_exactly() {
     assert_eq!(simplified("2^-1"), exact(1, 2));
     assert_eq!(simplified("(2/3)^2"), exact(4, 9));
     assert_eq!(simplified("0^0"), Expr::int(1));
-    // a power that doesn't fit stays as written: it's still exact
-    assert_eq!(simplified("2^1000").to_string(), "2^1000");
+    // exact powers work out up to MAX_BITS (I3a); past it, one stays as written, still exact
+    assert_eq!(simplified("2^100").to_string(), "1.267650600228229401496703205376e30");
+    let two_to_1000 = simplified("2^1000").to_string();
+    assert!(
+        two_to_1000.starts_with("10715086071862673209484250490600018105614") && two_to_1000.len() == 302,
+        "{two_to_1000}"
+    );
+    assert_eq!(simplified(&two_to_1000), simplified("2^1000"), "and it reads back");
+    assert_eq!(simplified("2^100000").to_string(), "2^100000");
     // unless it never grows: 0, 1 and -1 to any power
     assert_eq!(simplified("1^8589934592"), Expr::int(1));
     assert_eq!(simplified("(-1)^8589934593"), Expr::int(-1));
@@ -127,10 +146,12 @@ fn exact_arithmetic_folds_exactly() {
 }
 
 #[test]
-fn approximate_is_catching_and_overflow_turns_approximate() {
+fn approximate_is_catching() {
     assert_eq!(simplified("approx(0.1) + 0.2"), approx(0.1 + 0.2));
     assert_eq!(simplified("approx(2)^0.5"), approx(std::f64::consts::SQRT_2));
-    assert_eq!(simplified("100000000000000000000*100000000000000000000"), approx(1e40));
+    assert_eq!(simplified("100000000000000000000*100000000000000000000").to_string(), "1e40"); // exact
+    // past the bound is past f64 too (2^1024): no number holds it, so it stays a product
+    assert!(matches!(simplified("10^9000*10^9000"), Expr::Bin(BinOp::Mul, ..)));
     // only an exact zero vanishes
     assert_eq!(simplified("0*x"), Expr::int(0));
     assert_eq!(simplified("approx(0)*x").to_string(), "approx(0)*x");
@@ -139,13 +160,17 @@ fn approximate_is_catching_and_overflow_turns_approximate() {
 #[test]
 fn number_fold_rules() {
     let int = Number::int;
-    assert_eq!(Number::fold(BinOp::Div, int(1), int(0)), None);
-    assert_eq!(Number::fold(BinOp::Pow, int(0), int(-1)), None);
-    assert_eq!(Number::fold(BinOp::Pow, int(-8), Number::Exact(Rational::new(1, 3).unwrap())), None);
-    assert_eq!(Number::fold(BinOp::Pow, Number::Approx(-8.0), Number::Approx(0.5)), None);
-    assert_eq!(Number::fold(BinOp::Div, Number::Approx(1.0), int(0)), None);
-    assert_eq!(Number::fold(BinOp::Add, int(2), int(3)), Some(int(5)));
+    assert_eq!(Number::fold(BinOp::Div, &int(1), &int(0)), None);
+    assert_eq!(Number::fold(BinOp::Pow, &int(0), &int(-1)), None);
+    assert_eq!(Number::fold(BinOp::Pow, &int(-8), &Number::Exact(Rational::new(1, 3).unwrap())), None);
+    assert_eq!(Number::fold(BinOp::Pow, &Number::Approx(-8.0), &Number::Approx(0.5)), None);
+    assert_eq!(Number::fold(BinOp::Div, &Number::Approx(1.0), &int(0)), None);
+    assert_eq!(Number::fold(BinOp::Add, &int(2), &int(3)), Some(int(5)));
+    // an exact number past f64's range has no approximate value
+    assert_eq!(Number::fold(BinOp::Mul, &int(2).approximate().unwrap(), &simplified_number("2^2000")), None);
+    assert_eq!(simplified_number("2^2000").approximate(), None);
     assert!(int(3).is_exact() && !Number::Approx(3.0).is_exact());
     assert_eq!(Number::from_f64(0.1), Number::Exact(Rational::new(1, 10).unwrap()));
-    assert_eq!(Number::from_f64(1e300), Number::Approx(1e300));
+    assert_eq!(Number::from_f64(1e300).to_string(), "1e300");
+    assert!(Number::from_f64(1e300).is_exact());
 }

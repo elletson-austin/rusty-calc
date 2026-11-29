@@ -1,64 +1,148 @@
-//! Exact whole numbers (O4a, docs/design/numbers.md): the one home for integer arithmetic.
-//! The examples; the laws for every input are property tests in properties.rs.
+//! Exact whole numbers (O4a, docs/design/numbers.md; big since I3a,
+//! docs/design/cas/i3-risch.md): the one home for integer arithmetic. The examples; the
+//! laws for every input are property tests in properties.rs.
 
-use mathcore::{Integer, Rational};
+use mathcore::{Integer, MAX_BITS, Rational};
 
 fn n(value: i64) -> Integer {
     Integer::from(value)
 }
 
+fn big(value: i128) -> Integer {
+    Integer::from(value)
+}
+
+/// 2^k.
+fn two_to(k: u32) -> Integer {
+    n(2).checked_pow(k).unwrap()
+}
+
+/// The number written in decimal.
+fn decimal(digits: &str) -> Integer {
+    match digits.strip_prefix('-') {
+        Some(rest) => -Integer::from_decimal(rest).unwrap(),
+        None => Integer::from_decimal(digits).unwrap(),
+    }
+}
+
+/// An Integer is as small as the i128 it replaced, and a Rational and a Number no bigger
+/// than before I3a: every `Expr::Num` holds one, and the stress tests count stack bytes.
 #[test]
-fn every_i128_but_the_lowest_is_an_integer() {
-    assert_eq!(Integer::new(i128::MIN), None);
-    assert_eq!(Integer::new(i128::MAX).and_then(Integer::to_i128), Some(i128::MAX));
-    assert_eq!(Integer::new(-i128::MAX).and_then(Integer::to_i128), Some(-i128::MAX));
+fn numbers_stay_small() {
+    assert_eq!(std::mem::size_of::<Integer>(), 16);
+    assert_eq!(std::mem::size_of::<Rational>(), 32);
+    assert!(std::mem::size_of::<mathcore::Number>() <= 48);
+}
+
+#[test]
+fn every_i128_is_an_integer() {
+    for v in [i128::MIN, i128::MIN + 1, -i128::MAX, -1, 0, 1, i128::MAX, i128::from(i64::MIN) - 1] {
+        assert_eq!(big(v).to_i128(), Some(v), "{v}");
+    }
     assert_eq!(n(-7).to_i128(), Some(-7));
     assert_eq!(n(-7).to_i64(), Some(-7));
-    assert_eq!(Integer::new(i128::MAX).unwrap().to_i64(), None);
+    assert_eq!(n(i64::MIN).to_i64(), Some(i64::MIN));
+    assert_eq!(big(i128::MAX).to_i64(), None);
+    assert_eq!(two_to(127).to_i128(), None);
+    assert_eq!((-two_to(127)).to_i128(), Some(i128::MIN));
 }
 
 #[test]
 fn arithmetic_is_exact_or_nothing() {
-    assert_eq!(n(2).checked_add(n(3)), Some(n(5)));
-    assert_eq!(n(2).checked_sub(n(3)), Some(n(-1)));
-    assert_eq!(n(-4).checked_mul(n(3)), Some(n(-12)));
-    let max = Integer::new(i128::MAX).unwrap();
-    assert_eq!(max.checked_add(n(1)), None);
-    assert_eq!(max.checked_mul(n(2)), None);
-    // −MAX − 1 is i128::MIN, which is never an Integer
-    assert_eq!((-max).checked_sub(n(1)), None);
-    assert_eq!(max.checked_sub(max), Some(Integer::ZERO));
+    assert_eq!(n(2).checked_add(&n(3)), Some(n(5)));
+    assert_eq!(n(2).checked_sub(&n(3)), Some(n(-1)));
+    assert_eq!(n(-4).checked_mul(&n(3)), Some(n(-12)));
+    // past i64 and i128, where an i128 would have overflowed
+    let max = big(i128::MAX);
+    assert_eq!(max.checked_add(&n(1)), Some(two_to(127)));
+    assert_eq!(max.checked_mul(&n(2)), two_to(128).checked_sub(&n(2)));
+    assert_eq!((-&max).checked_sub(&n(1)), Some(big(i128::MIN)));
+    assert_eq!(max.checked_sub(&max), Some(Integer::ZERO));
+    assert_eq!(n(i64::MAX).checked_add(&n(1)), Some(big(1 << 63)));
+    assert_eq!(n(i64::MIN).checked_mul(&n(-1)), Some(big(1 << 63)));
+    let a = decimal("123456789012345678901234567890");
+    let b = decimal("-987654321098765432109876543210");
+    assert_eq!(
+        a.checked_mul(&b),
+        Some(decimal("-121932631137021795226185032733622923332237463801111263526900"))
+    );
+    assert_eq!(a.checked_add(&b), Some(decimal("-864197532086419753208641975320")));
+    // past the bound: nothing
+    let top = two_to(MAX_BITS as u32 - 1);
+    assert_eq!(top.bits(), MAX_BITS);
+    assert_eq!(top.checked_add(&top), None);
+    assert_eq!(top.checked_mul(&n(2)), None);
+    assert_eq!(top.checked_mul(&n(-1)), Some(-&top));
+    assert_eq!(n(2).checked_pow(MAX_BITS as u32), None);
 }
 
 #[test]
 fn division_truncates_and_dividing_by_zero_is_nothing() {
-    assert_eq!(n(7).checked_div_rem(n(2)), Some((n(3), n(1))));
-    assert_eq!(n(-7).checked_div_rem(n(2)), Some((n(-3), n(-1))));
-    assert_eq!(n(7).checked_div_rem(Integer::ZERO), None);
-    assert_eq!(n(7).checked_rem(n(-2)), Some(n(1)));
-    assert_eq!(n(7).checked_rem(Integer::ZERO), None);
+    assert_eq!(n(7).checked_div_rem(&n(2)), Some((n(3), n(1))));
+    assert_eq!(n(-7).checked_div_rem(&n(2)), Some((n(-3), n(-1))));
+    assert_eq!(n(7).checked_div_rem(&Integer::ZERO), None);
+    assert_eq!(n(7).checked_rem(&n(-2)), Some(n(1)));
+    assert_eq!(n(7).checked_rem(&Integer::ZERO), None);
+    assert_eq!(n(i64::MIN).checked_div_rem(&n(-1)), Some((big(1 << 63), n(0))));
+    // big by big (Knuth's algorithm D), and big by small
+    let a = decimal("121932631137021795226185032733622923332237463801111263526901");
+    let b = decimal("987654321098765432109876543210");
+    assert_eq!(a.checked_div_rem(&b), Some((decimal("123456789012345678901234567890"), n(1))));
+    assert_eq!((-&a).checked_div_rem(&b), Some((decimal("-123456789012345678901234567890"), n(-1))));
+    // a remainder by a small number takes its own path (no quotient): the same answer
+    let p = n(1_000_000_007);
+    assert_eq!(a.checked_rem(&p), a.checked_div_rem(&p).map(|(_, r)| r));
+    assert_eq!(two_to(200).checked_div_rem(&two_to(100)), Some((two_to(100), n(0))));
+    assert_eq!(two_to(64).checked_rem(&n(3)), Some(n(1)));
+    assert_eq!((-two_to(64)).checked_rem(&n(3)), Some(n(-1)));
 }
 
 #[test]
 fn gcd_is_of_the_magnitudes() {
-    assert_eq!(n(12).gcd(n(18)), n(6));
-    assert_eq!(n(-12).gcd(n(18)), n(6));
-    assert_eq!(n(12).gcd(n(-18)), n(6));
-    assert_eq!(n(0).gcd(n(-5)), n(5));
-    assert_eq!(n(0).gcd(n(0)), n(0));
-    assert_eq!(n(17).gcd(n(5)), n(1));
-    let max = Integer::new(i128::MAX).unwrap();
-    assert_eq!(max.gcd(-max), max);
+    assert_eq!(n(12).gcd(&n(18)), n(6));
+    assert_eq!(n(-12).gcd(&n(18)), n(6));
+    assert_eq!(n(12).gcd(&n(-18)), n(6));
+    assert_eq!(n(0).gcd(&n(-5)), n(5));
+    assert_eq!(n(0).gcd(&n(0)), n(0));
+    assert_eq!(n(17).gcd(&n(5)), n(1));
+    let max = big(i128::MAX);
+    assert_eq!(max.gcd(&-&max), max);
+    // past i128: gcd(2^300·3, 2^200·9) = 2^200·3
+    let a = two_to(300).checked_mul(&n(3)).unwrap();
+    let b = two_to(200).checked_mul(&n(9)).unwrap();
+    assert_eq!(a.gcd(&b), two_to(200).checked_mul(&n(3)).unwrap());
+    assert_eq!(a.gcd(&Integer::ZERO), a);
 }
 
 #[test]
-fn lcm_is_of_the_magnitudes_and_can_overflow() {
-    assert_eq!(n(4).checked_lcm(n(6)), Some(n(12)));
-    assert_eq!(n(-4).checked_lcm(n(6)), Some(n(12)));
-    assert_eq!(n(0).checked_lcm(n(6)), Some(n(0)));
-    let big = Integer::new(1 << 100).unwrap();
-    assert_eq!(big.checked_lcm(n(3)), Some(big.checked_mul(n(3)).unwrap()));
-    assert_eq!(big.checked_lcm(Integer::new((1 << 100) + 1).unwrap()), None);
+fn lcm_is_of_the_magnitudes() {
+    assert_eq!(n(4).checked_lcm(&n(6)), Some(n(12)));
+    assert_eq!(n(-4).checked_lcm(&n(6)), Some(n(12)));
+    assert_eq!(n(0).checked_lcm(&n(6)), Some(n(0)));
+    let b = big(1 << 100);
+    assert_eq!(b.checked_lcm(&n(3)), b.checked_mul(&n(3)));
+    // coprime, so the product: past i128 now
+    let next = big((1 << 100) + 1);
+    assert_eq!(b.checked_lcm(&next), b.checked_mul(&next));
+    let top = two_to(MAX_BITS as u32 - 1);
+    assert_eq!(top.checked_lcm(&n(3)), None);
+}
+
+#[test]
+fn square_roots_and_square_parts() {
+    assert_eq!(n(49).sqrt_exact(), Some(n(7)));
+    assert_eq!(n(50).sqrt_exact(), None);
+    assert_eq!(n(-4).sqrt_exact(), None);
+    assert_eq!(n(0).sqrt_exact(), Some(n(0)));
+    let root = decimal("123456789012345678901234567890");
+    assert_eq!(root.checked_mul(&root).unwrap().sqrt_exact(), Some(root.clone()));
+    assert_eq!(root.checked_mul(&root).unwrap().checked_add(&n(1)).unwrap().sqrt_exact(), None);
+    assert_eq!(n(8).square_part(), Some((n(2), n(2))));
+    assert_eq!(n(72).square_part(), Some((n(6), n(2))));
+    assert_eq!(n(0).square_part(), None);
+    // 2^101·3 = (2^50)²·6
+    let n_big = two_to(101).checked_mul(&n(3)).unwrap();
+    assert_eq!(n_big.square_part(), Some((two_to(50), n(6))));
 }
 
 #[test]
@@ -68,14 +152,32 @@ fn sign_magnitude_and_parity() {
     assert_eq!((n(-5).signum(), n(0).signum(), n(5).signum()), (-1, 0, 1));
     assert!(n(0).is_zero() && !n(1).is_zero());
     assert!(n(-4).is_even() && !n(-3).is_even());
+    assert!(two_to(100).is_even() && !two_to(100).checked_add(&n(1)).unwrap().is_even());
     assert!(n(-3) < n(2));
+    assert!(-two_to(100) < n(i64::MIN) && n(i64::MAX) < two_to(100));
+    assert!(two_to(100) < two_to(101) && -two_to(101) < -two_to(100));
     assert_eq!(n(-42).to_string(), "-42");
+    assert_eq!((-two_to(64)).to_string(), "-18446744073709551616");
+    assert_eq!(two_to(127).to_string(), "170141183460469231731687303715884105728");
+    assert_eq!((n(0).bits(), n(5).bits(), n(-5).bits(), two_to(64).bits()), (0, 3, 3, 65));
+}
+
+#[test]
+fn reading_decimal_digits() {
+    assert_eq!(Integer::from_decimal("0"), Some(n(0)));
+    assert_eq!(Integer::from_decimal("000123"), Some(n(123)));
+    assert_eq!(Integer::from_decimal("18446744073709551616"), Some(two_to(64)));
+    for bad in ["", "-1", "1.5", "1e3", " 1", "x"] {
+        assert_eq!(Integer::from_decimal(bad), None, "{bad:?}");
+    }
+    assert_eq!(Integer::from_decimal(&"9".repeat(9_864)).map(|v| v.bits()), Some(MAX_BITS));
+    assert_eq!(Integer::from_decimal(&"9".repeat(9_866)), None);
 }
 
 #[test]
 fn fractions_are_built_from_and_give_integers() {
     let r = Rational::of(n(4), n(-6)).unwrap();
-    assert_eq!((r.numer(), r.denom()), (n(-2), n(3)));
+    assert_eq!((r.numer(), r.denom()), (&n(-2), &n(3)));
     assert_eq!(Rational::of(n(1), Integer::ZERO), None);
     assert_eq!(Rational::from(n(-7)).to_integer(), Some(n(-7)));
     assert_eq!(r.to_integer(), None);
@@ -89,7 +191,8 @@ fn content_is_the_gcd_of_numerators_over_the_lcm_of_denominators() {
     assert_eq!(Rational::content(&[r(-6, 1), r(9, 1)]), Some(r(3, 1)));
     assert_eq!(Rational::content(&[Rational::ZERO, Rational::ZERO]), Some(Rational::ZERO));
     assert_eq!(Rational::content(&[]), Some(Rational::ZERO));
-    // the lcm of the denominators past i128
+    // the lcm of the denominators past i128 is fine now
     let p = 1i128 << 100;
-    assert_eq!(Rational::content(&[r(1, p), r(1, p + 1)]), None);
+    let lcm = big(p).checked_mul(&big(p + 1)).unwrap();
+    assert_eq!(Rational::content(&[r(1, p), r(1, p + 1)]), Rational::of(n(1), lcm));
 }

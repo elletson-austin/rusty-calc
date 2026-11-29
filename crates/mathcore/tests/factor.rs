@@ -145,13 +145,13 @@ fn the_result_reads_back_as_itself() {
 // ---- Poly::factor ------------------------------------------------------------
 
 fn poly(coeffs: &[i128]) -> Poly {
-    Poly::new(coeffs.iter().map(|&c| Rational::integer(c).unwrap()).collect()).unwrap()
+    Poly::new(coeffs.iter().map(|&c| Rational::integer(c)).collect()).unwrap()
 }
 
 #[test]
 fn poly_factor_gives_content_and_primitive_factors() {
     let f = poly(&[-2, 0, 2]).factor().unwrap(); // 2x² − 2
-    assert_eq!(f.content, Rational::integer(2).unwrap());
+    assert_eq!(f.content, Rational::integer(2));
     assert_eq!(f.factors, vec![(poly(&[-1, 1]), 1), (poly(&[1, 1]), 1)]);
     let f = poly(&[1, -4, 4]).factor().unwrap(); // (2x − 1)²
     assert_eq!(f.factors, vec![(poly(&[-1, 2]), 2)]);

@@ -3,10 +3,11 @@
 //! document. Pure: the viewport keeps the particles and steps them on the GPU.
 //!
 //! ```text
-//! document, space → flows → Flow { rates, method, dt, steps, color, speed, trails,
-//!                                  within, seeds }
-//!                           the viewport restarts a flow when its seeds change, and
-//!                           rebuilds its shader when its rates' text does
+//! document, space → flows → Flow { rates, constants, method, dt, steps, color, speed,
+//!                                  trails, within, seeds }
+//!                           the viewport restarts a flow when its seeds change, rebuilds
+//!                           its shader when its rates' text does, and writes its constants
+//!                           when they change (a slider's drag: the text stays, G4)
 //! ```
 //!
 //! Particles are only stepped inside their box (the user's, 2026-11-25): one that leaves
@@ -31,6 +32,9 @@ pub struct Flow {
     pub id: ObjectId,
     /// mathcore's WGSL for its rates (`ParticleFlow::wgsl_rates`).
     pub rates: String,
+    /// The values its rates read as constants (`ParticleFlow::constants`, G4): a slider's
+    /// drag changes these, not `rates`.
+    pub constants: Vec<f64>,
     pub method: Method,
     /// The time one step moves.
     pub dt: f64,
@@ -81,6 +85,7 @@ pub fn flows(doc: &Document, space: Space) -> Vec<Flow> {
         flows.push(Flow {
             id,
             rates: particles.flow.wgsl_rates(),
+            constants: particles.flow.constants().to_vec(),
             method: options.method,
             dt: options.step,
             steps: 1,

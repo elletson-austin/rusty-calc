@@ -12,9 +12,13 @@
 //!
 //! It writes the compiled tree (`compile.rs`'s `Node`: `diff` worked out, definitions
 //! inlined, variables as slots), one `let` per node. Slot 0 is the independent variable
-//! (`t`, whatever its name), slots 1–3 the state (`s.x`, `s.y`, `s.z`); a state of fewer
-//! than 3 numbers is padded with zeros. Every text starts with the helpers below, so it is a
-//! whole WGSL module the app pastes its stepping template after.
+//! (`t`, whatever its name), then the state (`s.x`, `s.y`, `s.z`); a state of fewer than 3
+//! numbers is padded with zeros. After them come the defined constants, if the rates were
+//! read with constants as names (G4, docs/design/gpu-compute.md): constant i is
+//! `rc_constants[i]`, an `array<f32>` the app's template declares and binds, so a slider's
+//! new value is a write to a buffer, not a new text to compile. Every text starts with the
+//! helpers below, so with that declaration it is a whole WGSL module the app pastes its
+//! stepping template after.
 //!
 //! **Where the GPU differs from the evaluator.** It computes in f32. WGSL leaves log(−1),
 //! sqrt(−1), asin(2) and pow of a negative base undefined, and a compiler may assume NaN
@@ -24,8 +28,7 @@
 
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Func, Func2, Rel};
-use crate::numeric::compile::{Check, Node};
-use crate::numeric::ode::Rates;
+use crate::numeric::compile::{Check, Compiled, Node};
 use std::fmt::Write;
 
 /// The most `let`s one text has: past this, the rates are too long for a shader.
@@ -74,15 +77,16 @@ fn rc_pow(a: f32, b: f32) -> f32 {
 
 ";
 
-/// `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>`, after the helpers. Refused: a function
-/// the GPU doesn't have (gamma, erf, besselJ, …), an integral, or rates longer than
-/// `MAX_WGSL_NODES`.
-pub(crate) fn wgsl_rates(rates: &Rates) -> Result<String> {
-    let compiled = rates.compiled();
-    assert!(compiled.len() <= 3, "a system has at most 3 state variables, not {}", compiled.len());
-    let mut w = Writer { body: String::new(), lets: 0, slots: &["t", "s.x", "s.y", "s.z"] };
+/// `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>`, after the helpers. The rates' inputs are
+/// (t, the state, then `constants` constants), the constants read as `rc_constants[i]`.
+/// Refused: a function the GPU doesn't have (gamma, erf, besselJ, …), an integral, or rates
+/// longer than `MAX_WGSL_NODES`.
+pub(crate) fn wgsl_rates(rates: &[Compiled], constants: usize) -> Result<String> {
+    assert!((1..=3).contains(&rates.len()), "a system has 1 to 3 state variables, not {}", rates.len());
+    let state = ["s.x", "s.y", "s.z"][..rates.len()].iter().map(|s| s.to_string());
+    let mut w = Writer::new(std::iter::once("t".to_string()).chain(state), constants);
     let mut outputs = Vec::with_capacity(3);
-    for rate in compiled {
+    for rate in rates {
         outputs.push(w.node(rate.root())?);
     }
     Ok(w.module(outputs))
@@ -90,12 +94,11 @@ pub(crate) fn wgsl_rates(rates: &Rates) -> Result<String> {
 
 /// One equation y′ = f(x, y) as a flow in the plane (Step 5e3): each particle is (x, y),
 /// moving by (1, f), so x is the particle's own (`s.x`), not the shared time. Its rates
-/// have inputs (x, y).
-pub(crate) fn wgsl_slope_rates(rates: &Rates) -> Result<String> {
-    let compiled = rates.compiled();
-    assert_eq!(compiled.len(), 1, "one equation has one rate");
-    let mut w = Writer { body: String::new(), lets: 0, slots: &["s.x", "s.y"] };
-    let slope = w.node(compiled[0].root())?;
+/// have inputs (x, y, then `constants` constants).
+pub(crate) fn wgsl_slope_rates(rates: &[Compiled], constants: usize) -> Result<String> {
+    assert_eq!(rates.len(), 1, "one equation has one rate");
+    let mut w = Writer::new(["s.x".to_string(), "s.y".to_string()].into_iter(), constants);
+    let slope = w.node(rates[0].root())?;
     Ok(w.module(vec!["1.0f".to_string(), slope]))
 }
 
@@ -103,7 +106,15 @@ pub(crate) fn wgsl_slope_rates(rates: &Rates) -> Result<String> {
 struct Writer {
     body: String,
     lets: usize,
-    slots: &'static [&'static str],
+    slots: Vec<String>,
+}
+
+impl Writer {
+    /// A writer whose slots are `inputs`, then `constants` reads of `rc_constants`.
+    fn new(inputs: impl Iterator<Item = String>, constants: usize) -> Writer {
+        let constants = (0..constants).map(|i| format!("rc_constants[{i}]"));
+        Writer { body: String::new(), lets: 0, slots: inputs.chain(constants).collect() }
+    }
 }
 
 impl Writer {

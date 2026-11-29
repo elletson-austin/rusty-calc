@@ -142,7 +142,7 @@ impl Integrator {
 
     /// One term c·Π fᵢ^kᵢ: the constant factors out, the rest integrated.
     fn term(&mut self, (c, factors): &(Number, Vec<(Canon, i64)>), x: &str) -> Option<Expr> {
-        let mut constant = Expr::Num(*c);
+        let mut constant = Expr::Num(c.clone());
         let mut varying = Vec::new();
         for (factor, k) in factors {
             let base = factor.to_expr()?;
@@ -300,10 +300,10 @@ impl Integrator {
         let mut sign = Rational::ONE;
         while !derivative.is_zero() {
             antiderivative = self.integrate(&antiderivative, x)?;
-            let coefficient = poly_expr(&derivative.checked_scale(sign)?, x)?;
+            let coefficient = poly_expr(&derivative.checked_scale(&sign)?, x)?;
             terms.push(mul(coefficient, antiderivative.clone()));
             derivative = derivative.derivative()?;
-            sign = sign.checked_mul(Rational::integer(-1)?)?;
+            sign = -sign;
         }
         terms.into_iter().reduce(add)
     }
@@ -314,14 +314,14 @@ impl Integrator {
 fn table(base: &Expr, k: i64, x: &str) -> Option<(Expr, Step)> {
     // xⁿ and (ax + b)ⁿ
     if let Some((a, _)) = linear(base, x) {
-        let result = power_rule(base.clone(), Rational::integer(i128::from(k))?, a)?;
+        let result = power_rule(base.clone(), Rational::integer(i128::from(k)), a)?;
         return Some((result, Step::Table(if k == -1 { "1/x" } else { "power" })));
     }
     match base {
         // (ax + b)^r for a fraction r (√ and roots written as powers)
         Expr::Bin(BinOp::Pow, inner, exponent) if k == 1 && !depends_on(exponent, x) => {
             if let (Some((a, _)), Expr::Num(Number::Exact(r))) = (linear(inner, x), &**exponent) {
-                return Some((power_rule((**inner).clone(), *r, a)?, Step::Table("power")));
+                return Some((power_rule((**inner).clone(), r.clone(), a)?, Step::Table("power")));
             }
             None
         }
@@ -371,11 +371,12 @@ fn call_table(func: Func, k: i64, u: &Expr) -> Option<(Expr, &'static str)> {
 
 /// ∫ (ax + b)^r dx = (ax + b)^(r+1)/((r + 1)·a), and ln|ax + b|/a for r = −1.
 fn power_rule(base: Expr, r: Rational, a: Rational) -> Option<Expr> {
-    if r == Rational::integer(-1)? {
+    if r == Rational::integer(-1) {
         return Some(div(Expr::call(Func::Ln, Expr::call(Func::Abs, base)), rational(a)));
     }
-    let up = r.checked_add(Rational::ONE)?;
-    Some(div(Expr::bin(BinOp::Pow, base, rational(up)), rational(up.checked_mul(a)?)))
+    let up = r.checked_add(&Rational::ONE)?;
+    let over = up.checked_mul(&a)?;
+    Some(div(Expr::bin(BinOp::Pow, base, rational(up)), rational(over)))
 }
 
 /// ∫ (Bx + C)/Q for Q = ax² + bx + c, completing the square: with D = b² − 4ac,
@@ -394,22 +395,22 @@ fn quadratic(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
         Some(n) => linear(n, x)?,
     };
     let poly = poly_in(q, x)?;
-    let [c, b, a] = poly.coeffs()[..] else { return None };
-    let two = Rational::integer(2)?;
+    let [c, b, a] = poly.coeffs() else { return None };
+    let two = Rational::integer(2);
     let discriminant =
-        b.checked_mul(b)?.checked_sub(Rational::integer(4)?.checked_mul(a)?.checked_mul(c)?)?;
-    let slope = add(mul(rational(two.checked_mul(a)?), var(x)), rational(b)); // 2ax + b
+        b.checked_mul(b)?.checked_sub(&Rational::integer(4).checked_mul(a)?.checked_mul(c)?)?;
+    let slope = add(mul(rational(two.checked_mul(a)?), var(x)), rational(b.clone())); // 2ax + b
     let one_over_q = match discriminant.signum() {
         -1 => {
-            let s = sqrt_of(Rational::ZERO.checked_sub(discriminant)?);
-            mul(div(rational(two), s.clone()), Expr::call(Func::Atan, div(slope, s)))
+            let s = sqrt_of(-discriminant);
+            mul(div(rational(two.clone()), s.clone()), Expr::call(Func::Atan, div(slope, s)))
         }
         1 => {
             let s = sqrt_of(discriminant);
             let ratio = div(Expr::bin(BinOp::Sub, slope.clone(), s.clone()), add(slope, s.clone()));
             div(Expr::call(Func::Ln, Expr::call(Func::Abs, ratio)), s)
         }
-        _ => Expr::negate(div(rational(two), slope)),
+        _ => Expr::negate(div(rational(two.clone()), slope)),
     };
     if big_b.is_zero() {
         return Some((mul(rational(big_c), one_over_q), Step::Quadratic));
@@ -417,8 +418,8 @@ fn quadratic(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
     // B·∫ x/Q + C·∫ 1/Q, with ∫ x/Q = ln|Q|/(2a) − (b/2a)·∫ 1/Q
     let two_a = two.checked_mul(a)?;
     let ln_q = Expr::call(Func::Ln, Expr::call(Func::Abs, q.clone()));
-    let rest = big_c.checked_sub(big_b.checked_mul(b)?.checked_div(two_a)?)?;
-    let result = add(mul(rational(big_b.checked_div(two_a)?), ln_q), mul(rational(rest), one_over_q));
+    let rest = big_c.checked_sub(&big_b.checked_mul(b)?.checked_div(&two_a)?)?;
+    let result = add(mul(rational(big_b.checked_div(&two_a)?), ln_q), mul(rational(rest), one_over_q));
     Some((result, Step::Quadratic))
 }
 
@@ -426,13 +427,14 @@ fn quadratic(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
 /// a > 0 (1/√(1 − x²) is asin's derivative).
 fn inverse_sqrt(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
     let [(Expr::Call(Func::Sqrt, q), -1)] = factors else { return None };
-    let [c, b, a] = poly_in(q, x)?.coeffs()[..] else { return None };
+    let poly = poly_in(q, x)?;
+    let [c, b, a] = poly.coeffs() else { return None };
     if !b.is_zero() || c.signum() != 1 {
         return None;
     }
     let (func, magnitude) = match a.signum() {
-        -1 => (Func::Asin, Rational::ZERO.checked_sub(a)?),
-        1 => (Func::Asinh, a),
+        -1 => (Func::Asin, -a),
+        1 => (Func::Asinh, a.clone()),
         _ => return None,
     };
     let argument = mul(var(x), sqrt_of(magnitude.checked_div(c)?));
@@ -449,7 +451,7 @@ fn polynomial(whole: &Expr, x: &str) -> Option<(Expr, Step)> {
 fn integrate_poly(p: &Poly) -> Option<Poly> {
     let mut coefficients = vec![Rational::ZERO];
     for (n, c) in p.coeffs().iter().enumerate() {
-        coefficients.push(c.checked_div(Rational::integer(i128::try_from(n).ok()? + 1)?)?);
+        coefficients.push(c.checked_div(&Rational::integer(i128::try_from(n).ok()? + 1))?);
     }
     Poly::new(coefficients)
 }
@@ -468,7 +470,7 @@ fn poly_expr(p: &Poly, x: &str) -> Option<Expr> {
 fn linear(u: &Expr, x: &str) -> Option<(Rational, Rational)> {
     let p = poly_in(u, x)?;
     match p.coeffs() {
-        [b, a] => Some((*a, *b)),
+        [b, a] => Some((a.clone(), b.clone())),
         _ => None,
     }
 }

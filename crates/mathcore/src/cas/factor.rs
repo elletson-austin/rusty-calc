@@ -91,7 +91,7 @@ impl Factored {
         for (f, j) in &other.factors {
             factors.push((f.clone(), j.checked_mul(k)?));
         }
-        Some(Factored { c: self.c.checked_mul(power)?, factors })
+        Some(Factored { c: self.c.checked_mul(&power)?, factors })
     }
 
     /// As an expression: one product, unless a factor is both above and below the bar.
@@ -105,11 +105,11 @@ impl Factored {
             *total = total.checked_add(k.checked_abs()?)?;
         }
         downs.retain(|_, k| *k != 0);
-        let whole = |n: Integer| Some(Number::Exact(Rational::from(n)));
+        let whole = |n: &Integer| Some(Number::Exact(Rational::from(n.clone())));
         if !ups.keys().any(|f| downs.contains_key(f)) {
             let mut all: Vec<(Canon, i64)> = ups.into_iter().collect();
             all.extend(downs.into_iter().map(|(f, k)| (f, -k)));
-            return Canon::product(Number::Exact(self.c), &all)?.to_expr();
+            return Canon::product(Number::Exact(self.c.clone()), &all)?.to_expr();
         }
         let top = Canon::product(whole(self.c.numer())?, &ups.into_iter().collect::<Vec<_>>())?;
         let bottom = Canon::product(whole(self.c.denom())?, &downs.into_iter().collect::<Vec<_>>())?;
@@ -118,9 +118,9 @@ impl Factored {
     }
 }
 
-fn exact(n: Number) -> Result<Rational> {
+fn exact(n: &Number) -> Result<Rational> {
     match n {
-        Number::Exact(q) => Ok(q),
+        Number::Exact(q) => Ok(q.clone()),
         Number::Approx(_) => Err(MathError::new("factor needs exact numbers")),
     }
 }
@@ -137,7 +137,7 @@ fn factored(canon: &Canon) -> Result<Factored> {
         return factored_sum(canon, &views);
     }
     let (c, factors) = views.pop().expect("a canonical form has a term");
-    let mut result = Factored { c: exact(c)?, factors: Vec::new() };
+    let mut result = Factored { c: exact(&c)?, factors: Vec::new() };
     for (f, k) in factors {
         let inner = if is_sum(&f) { factored(&f)? } else { Factored::alone(f.clone()) };
         result = match result.times(&inner, k) {
@@ -155,7 +155,7 @@ fn factored(canon: &Canon) -> Result<Factored> {
 /// each factor of the denominator.
 fn factored_sum(s: &Canon, views: &[TermView]) -> Result<Factored> {
     for (c, _) in views {
-        exact(*c)?;
+        exact(c)?;
     }
     let denominators: Vec<(Canon, i64)> =
         lowest_powers(views).into_iter().filter(|&(_, k)| k < 0).map(|(f, k)| (f, -k)).collect();
@@ -193,7 +193,7 @@ fn cleared(views: &[TermView], denominators: &[(Canon, i64)]) -> Option<Canon> {
     for (c, factors) in views {
         let mut all = factors.clone();
         all.extend(denominators.iter().cloned());
-        parts.push(Canon::product(*c, &all)?.expanded_on_top().ok()?);
+        parts.push(Canon::product(c.clone(), &all)?.expanded_on_top().ok()?);
     }
     Canon::sum(&parts)
 }
@@ -224,7 +224,7 @@ fn polynomial(n: &Canon) -> Factored {
     let Some(coefficients) = views
         .iter()
         .map(|(c, _)| match c {
-            Number::Exact(q) => Some(*q),
+            Number::Exact(q) => Some(q.clone()),
             Number::Approx(_) => None,
         })
         .collect::<Option<Vec<Rational>>>()
@@ -232,7 +232,7 @@ fn polynomial(n: &Canon) -> Factored {
         return Factored::alone(n.clone());
     };
     if views.len() == 1 {
-        return Factored { c: coefficients[0], factors: views[0].1.clone() };
+        return Factored { c: coefficients[0].clone(), factors: views[0].1.clone() };
     }
     common_factor(&views, &coefficients).unwrap_or_else(|| Factored::alone(n.clone()))
 }
@@ -244,20 +244,20 @@ fn common_factor(views: &[TermView], coefficients: &[Rational]) -> Option<Factor
     let content = if coefficients[0].signum() < 0 { -size } else { size };
     let lows = lowest_powers(views);
     let mut rest = Vec::new();
-    for ((_, factors), &c) in views.iter().zip(coefficients) {
+    for ((_, factors), c) in views.iter().zip(coefficients) {
         let mut powers: BTreeMap<Canon, i64> = factors.iter().cloned().collect();
         for (f, &low) in &lows {
             let k = powers.entry(f.clone()).or_insert(0);
             *k = k.checked_sub(low)?;
         }
         let powers: Vec<(Canon, i64)> = powers.into_iter().filter(|&(_, k)| k != 0).collect();
-        rest.push(Canon::product(Number::Exact(c.checked_div(content)?), &powers)?);
+        rest.push(Canon::product(Number::Exact(c.checked_div(&content)?), &powers)?);
     }
     let rest = Canon::sum(&rest)?;
     let (c, parts) = factor_rest(&rest);
     let mut factors: Vec<(Canon, i64)> = lows.into_iter().filter(|&(_, k)| k != 0).collect();
     factors.extend(parts);
-    Some(Factored { c: content.checked_mul(c)?, factors })
+    Some(Factored { c: content.checked_mul(&c)?, factors })
 }
 
 /// A sum with nothing in common factored, steps 3 and 4: a number and the factors.
@@ -304,7 +304,7 @@ fn homogeneous(views: &[TermView], x: &Canon, y: &Canon) -> Option<(Rational, Ve
         if *d.get_or_insert(total) != total {
             return None;
         }
-        coefficients.insert(usize::try_from(i).ok()?, *c);
+        coefficients.insert(usize::try_from(i).ok()?, c.clone());
     }
     let d = usize::try_from(d?).ok().filter(|&d| (1..=Poly::MAX_DEGREE).contains(&d))?;
     let mut dense = vec![Rational::ZERO; d + 1];
@@ -317,10 +317,10 @@ fn homogeneous(views: &[TermView], x: &Canon, y: &Canon) -> Option<(Rational, Ve
     for (f, k) in found.factors {
         let e = f.degree().expect("a factor has degree at least 1");
         let mut terms = Vec::new();
-        for (i, &c) in f.coeffs().iter().enumerate() {
+        for (i, c) in f.coeffs().iter().enumerate() {
             if !c.is_zero() {
                 let powers = [(x.clone(), i64::try_from(i).ok()?), (y.clone(), i64::try_from(e - i).ok()?)];
-                terms.push(Canon::product(Number::Exact(c), &powers)?);
+                terms.push(Canon::product(Number::Exact(c.clone()), &powers)?);
             }
         }
         factors.push((Canon::sum(&terms)?, i64::from(k)));
@@ -347,8 +347,9 @@ pub struct PolyFactors {
 }
 
 /// How much work the search for rational roots may do, all candidates together: one unit
-/// per candidate looked at, plus deg + 1 for each one tested by evaluating. Past it, the
-/// rest stays unfactored.
+/// per candidate looked at, plus deg + 1 for each one tested by evaluating, for
+/// coefficients the size of an i128; bigger ones count as many units as i128s they take
+/// (`Poly::size` and `Poly::work`, I3a). Past it, the rest stays unfactored.
 const MAX_ROOT_WORK: usize = 100_000;
 /// Divisors are found by trial division up to this.
 const TRIAL_LIMIT: i64 = 1_000_000;
@@ -402,7 +403,7 @@ fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
     if low(&rest) {
         return (found, rest);
     }
-    let whole = |c: Rational| c.numer(); // primitive: every coefficient is whole
+    let whole = |c: &Rational| c.numer().clone(); // primitive: every coefficient is whole
     let zeros = rest.coeffs().iter().take_while(|c| c.is_zero()).count();
     if zeros > 0 {
         // a root 0: never after factor's common factor, but `Poly::factor` is public
@@ -413,30 +414,30 @@ fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
             return (found, rest);
         }
     }
-    let tops = divisors(whole(rest.coeffs()[0]));
-    let bottoms = divisors(whole(rest.lead().expect("degree at least 1")));
+    let tops = divisors(whole(&rest.coeffs()[0]));
+    let bottoms = divisors(whole(&rest.lead().expect("degree at least 1")));
     let mut ends = Ends::of(&rest);
-    'search: for &q in &bottoms {
-        for &top in &tops {
-            for p in [top, -top] {
+    'search: for q in &bottoms {
+        for top in &tops {
+            for p in [top.clone(), -top] {
                 if low(&rest) || *work == 0 {
                     break 'search;
                 }
-                *work -= 1;
-                if p.gcd(q) != Integer::ONE || !ends.allow(p, q) {
+                *work = work.saturating_sub(rest.size()); // the checks below work on numbers that size
+                if p.gcd(q) != Integer::ONE || !ends.allow(&p, q) {
                     continue;
                 }
-                let cost = rest.coeffs().len();
+                let cost = rest.work();
                 if *work < cost {
                     break 'search;
                 }
                 *work -= cost;
-                let root = Rational::of(p, q).expect("q > 0");
-                if rest.eval(root) != Some(Rational::ZERO) {
+                if !is_root(&rest, &p, q) {
                     continue;
                 }
                 // divides out as many times as it goes (once, in a square-free part)
-                let linear = Poly::new(vec![Rational::from(-p), Rational::from(q)]).expect("degree 1");
+                let linear =
+                    Poly::new(vec![Rational::from(-p), Rational::from(q.clone())]).expect("degree 1");
                 let mut times = 0;
                 while rest.degree().is_some_and(|d| d >= 1)
                     && let Some((quotient, remainder)) = rest.div_rem(&linear)
@@ -467,30 +468,31 @@ fn split_off_quadratics(rest: &Poly, work: &mut usize) -> (Vec<Poly>, Poly) {
     let mut rest = rest.clone();
     let mut found = Vec::new();
     'search: while rest.degree().is_some_and(|d| d >= 4) {
-        let whole = |v: Option<Rational>| v.and_then(Rational::to_integer);
+        let whole = |v: Option<Rational>| v.and_then(|q| q.to_integer());
         let (Some(at_0), Some(at_1), Some(at_minus_1)) = (
-            whole(rest.eval(Rational::ZERO)),
-            whole(rest.eval(Rational::ONE)),
-            whole(rest.eval(-Rational::ONE)),
+            whole(rest.eval(&Rational::ZERO)),
+            whole(rest.eval(&Rational::ONE)),
+            whole(rest.eval(&-Rational::ONE)),
         ) else {
             break;
         };
-        let lead = rest.lead().expect("degree at least 4").numer();
-        let signed = |n: Integer| -> Vec<Integer> { divisors(n).into_iter().flat_map(|d| [d, -d]).collect() };
+        let lead = rest.lead().expect("degree at least 4").numer().clone();
+        let signed =
+            |n: Integer| -> Vec<Integer> { divisors(n).into_iter().flat_map(|d| [d.clone(), -d]).collect() };
         let (zeros, ones, minus_ones) = (divisors(at_0), signed(at_1), signed(at_minus_1));
-        for &c in &zeros {
-            for &u in &ones {
-                for &v in &minus_ones {
+        for c in &zeros {
+            for u in &ones {
+                for v in &minus_ones {
                     if *work == 0 {
                         break 'search;
                     }
-                    *work -= 1;
+                    *work = work.saturating_sub(rest.size());
                     let Some(q) = quadratic_through(c, u, v).filter(|q| {
                         q.lead().is_some_and(|a| lead.checked_rem(a.numer()).is_some_and(|r| r.is_zero()))
                     }) else {
                         continue;
                     };
-                    let cost = rest.coeffs().len();
+                    let cost = rest.work();
                     if *work < cost {
                         break 'search;
                     }
@@ -510,20 +512,40 @@ fn split_off_quadratics(rest: &Poly, work: &mut usize) -> (Vec<Poly>, Poly) {
     (found, rest)
 }
 
+/// Whether p/q (q > 0) is a root of `f`, whose coefficients are whole: whether
+/// Σ cᵢ·pⁱ·qⁿ⁻ⁱ = qⁿ·f(p/q) is 0, by Horner's rule on whole numbers (I3a: evaluating
+/// over fractions reduced every step by a gcd, the slow part for big coefficients). A sum
+/// past the bound isn't 0 for sure, so it counts as no root, as an overflow did.
+fn is_root(f: &Poly, p: &Integer, q: &Integer) -> bool {
+    let whole = |c: &Rational| c.to_integer().expect("rational roots are tried on whole coefficients");
+    let mut coefficients = f.coeffs().iter().rev();
+    let Some(lead) = coefficients.next() else { return true };
+    let (mut sum, mut q_power) = (whole(lead), Integer::ONE);
+    for c in coefficients {
+        let step = q_power.checked_mul(q).and_then(|qk| {
+            let next = sum.checked_mul(p)?.checked_add(&whole(c).checked_mul(&qk)?)?;
+            Some((next, qk))
+        });
+        let Some((next, qk)) = step else { return false };
+        (sum, q_power) = (next, qk);
+    }
+    sum.is_zero()
+}
+
 /// The primitive quadratic (positive lead) with q(0) = c, q(1) = u, q(−1) = v, when its
 /// coefficients are whole and it has degree 2.
-fn quadratic_through(c: Integer, u: Integer, v: Integer) -> Option<Poly> {
+fn quadratic_through(c: &Integer, u: &Integer, v: &Integer) -> Option<Poly> {
     let (sum, difference) = (u.checked_add(v)?, u.checked_sub(v)?);
     if !sum.is_even() || !difference.is_even() {
         return None;
     }
-    let half = |n: Integer| n.checked_div_rem(Integer::from(2)).map(|(q, _)| q);
+    let half = |n: Integer| n.checked_div_rem(&Integer::from(2i64)).map(|(q, _)| q);
     let a = half(sum)?.checked_sub(c)?;
     let b = half(difference)?;
     if a.is_zero() {
         return None;
     }
-    let q = Poly::new(vec![Rational::from(c), Rational::from(b), Rational::from(a)])?;
+    let q = Poly::new(vec![Rational::from(c.clone()), Rational::from(b), Rational::from(a)])?;
     let (_, q) = q.primitive()?;
     Some(q)
 }
@@ -549,33 +571,36 @@ impl Ends {
     }
 
     /// Whether p/q may be a root.
-    fn allow(&self, p: Integer, q: Integer) -> bool {
-        let divides = |d: Option<Integer>, v: Option<Integer>| match (d, v) {
-            (Some(d), Some(v)) if !d.is_zero() => v.checked_rem(d).is_none_or(Integer::is_zero),
+    fn allow(&self, p: &Integer, q: &Integer) -> bool {
+        let divides = |d: Option<Integer>, v: &Option<Integer>| match (d, v) {
+            (Some(d), Some(v)) if !d.is_zero() => v.checked_rem(&d).is_none_or(|r| r.is_zero()),
             _ => true, // 0 (the root ±1 itself) or an overflow: no test
         };
-        divides(q.checked_sub(p), self.at_one) && divides(q.checked_add(p), self.at_minus_one)
+        divides(q.checked_sub(p), &self.at_one) && divides(q.checked_add(p), &self.at_minus_one)
     }
 }
 
 /// The positive divisors of n ≠ 0, smallest first: all of them for |n| up to
-/// `TRIAL_LIMIT`², and only those up to `TRIAL_LIMIT` past it.
+/// `TRIAL_LIMIT`², and only those up to `TRIAL_LIMIT` past it (fewer past 128 bits, whose
+/// divisions take longer: `Integer::trial_limit`).
 fn divisors(n: Integer) -> Vec<Integer> {
     let n = n.abs();
-    let limit = Integer::from(TRIAL_LIMIT);
-    let square = |d: Integer| d.checked_mul(d).expect("at most TRIAL_LIMIT², which fits");
-    let complete = n <= square(limit);
+    let limit = n.trial_limit(TRIAL_LIMIT.unsigned_abs());
+    // the divisors are small, so they're plain numbers (I3a: an Integer per step was most
+    // of the time); n's size only matters below 2^127, where d² ≤ n can stop the search
+    let below = n.to_i128().map(|v| v.unsigned_abs());
+    let complete = below.is_some_and(|v| v <= u128::from(limit) * u128::from(limit));
     let (mut small, mut large) = (Vec::new(), Vec::new());
-    let mut d = Integer::ONE;
-    while d <= limit && square(d) <= n {
-        let (quotient, remainder) = n.checked_div_rem(d).expect("d is at least 1");
-        if remainder.is_zero() {
-            small.push(d);
-            if complete && square(d) != n {
-                large.push(quotient);
+    let mut d = 1u64;
+    while d <= limit && below.is_none_or(|v| u128::from(d) * u128::from(d) <= v) {
+        if n.magnitude_rem(d) == 0 {
+            let divisor = Integer::from(d as i64); // d ≤ TRIAL_LIMIT fits
+            if complete && below != Some(u128::from(d) * u128::from(d)) {
+                large.push(n.checked_div_rem(&divisor).expect("d is at least 1").0);
             }
+            small.push(divisor);
         }
-        d = d.checked_add(Integer::ONE).expect("at most TRIAL_LIMIT + 1");
+        d += 1;
     }
     small.extend(large.into_iter().rev());
     small

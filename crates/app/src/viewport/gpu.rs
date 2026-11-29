@@ -7,8 +7,10 @@
 //! ```text
 //! Gpu::upload(mesh)        vertices → a GPU buffer           (once per mesh change)
 //! Gpu::render(frame, ...)  matrices + buffers → the texture  (every frame)
-//! Gpu::flow(rates, starts) a flow's particles and compute pipeline (5e2); render steps
-//!                          and draws them each frame
+//! Gpu::flow(rates, constants, starts, trail)
+//!                          a flow's particles and compute pipeline (5e2); render steps
+//!                          and draws them each frame; set_constants writes new values
+//!                          for a slider's drag, with no new pipeline (G4)
 //! ```
 
 use bytemuck::{Pod, Zeroable};
@@ -116,6 +118,9 @@ pub struct GpuFlow {
     trails: wgpu::Buffer,
     params: wgpu::Buffer,
     look: wgpu::Buffer,
+    /// The defined constants the rates read (`rc_constants`, G4), room for
+    /// `MAX_DEFINITIONS`: a slider's drag writes here, and the pipeline stays.
+    constants: wgpu::Buffer,
     pipeline: wgpu::ComputePipeline,
     step_group: wgpu::BindGroup,
     draw_group: wgpu::BindGroup,
@@ -346,6 +351,7 @@ impl Gpu {
                 entry(1, wgpu::ShaderStages::COMPUTE, storage(false)),
                 entry(2, wgpu::ShaderStages::COMPUTE, storage(true)),
                 entry(3, wgpu::ShaderStages::COMPUTE, storage(false)),
+                entry(4, wgpu::ShaderStages::COMPUTE, storage(true)),
             ],
         });
         let flow_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -394,10 +400,28 @@ impl Gpu {
     /// A flow's particles at `starts` (each (x, y, z, 1)), stepped by `rates`: mathcore's
     /// WGSL (`ParticleFlow::wgsl_rates`), which flow.wgsl is pasted after. The text is valid
     /// WGSL (naga checks every kind of text mathcore writes: tests/wgsl.rs). `trail`
-    /// positions per particle are kept for its trail (0: none).
-    pub fn flow(&self, rates: &str, starts: &[[f32; 4]], trail: u32) -> GpuFlow {
+    /// positions per particle are kept for its trail (0: none). `constants` are the values
+    /// the rates read as `rc_constants` (`ParticleFlow::constants`).
+    pub fn flow(&self, rates: &str, constants: &[f64], starts: &[[f32; 4]], trail: u32) -> GpuFlow {
         let pipeline = self.flow_pipeline(rates);
-        self.flow_with(pipeline, starts, trail)
+        let flow = self.flow_with(pipeline, starts, trail);
+        self.set_constants(&flow, constants);
+        flow
+    }
+
+    /// New values for the constants the rates read (G4): a slider's drag, with no new
+    /// shader. The rates' text is the same for any values, so the pipeline stays.
+    pub fn set_constants(&self, flow: &GpuFlow, constants: &[f64]) {
+        assert!(
+            constants.len() <= mathcore::MAX_DEFINITIONS,
+            "rates use at most MAX_DEFINITIONS constants, not {}",
+            constants.len()
+        );
+        if constants.is_empty() {
+            return;
+        }
+        let values: Vec<f32> = constants.iter().map(|&c| c as f32).collect();
+        self.queue.write_buffer(&flow.constants, 0, bytemuck::cast_slice(&values));
     }
 
     /// New rates for a flow, its particles left where they are (a change that keeps the
@@ -407,6 +431,8 @@ impl Gpu {
     }
 
     /// The flow's particles back at new starting points, each trail collapsed to its start.
+    /// Its constants are kept only when its buffers are (the same count and trail): set
+    /// them after (`set_constants`).
     pub fn restart(&self, flow: GpuFlow, starts: &[[f32; 4]], trail: u32) -> GpuFlow {
         if starts.len() as u32 == flow.count && trail == flow.trail && !starts.is_empty() {
             let bytes = bytemuck::cast_slice(starts);
@@ -461,6 +487,12 @@ impl Gpu {
         };
         let params = uniform("flow params", std::mem::size_of::<StepParams>());
         let look = uniform("flow look", std::mem::size_of::<Look>());
+        let constants = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("flow constants"),
+            size: (mathcore::MAX_DEFINITIONS * std::mem::size_of::<f32>()) as u64,
+            usage: storage,
+            mapped_at_creation: false,
+        });
         let step_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("flow"),
             layout: &self.flow_layout,
@@ -469,6 +501,7 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 1, resource: states.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: starts_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: trails.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: constants.as_entire_binding() },
             ],
         });
         let draw_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -488,6 +521,7 @@ impl Gpu {
             trails,
             params,
             look,
+            constants,
             pipeline,
             step_group,
             draw_group,

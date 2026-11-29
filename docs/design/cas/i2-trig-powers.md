@@ -1,0 +1,87 @@
+# I2: trig powers
+
+Status: decided · Front: I · Touches: mathcore (cas/integrate.rs, a new cas/trig_integrals.rs), document (help text)
+Dates: discussed and decided 2026-11-29
+
+Front I's second step: the trig integrals of a Calc II course (Stewart §7.2), left for later
+by C3's decision 6 (`c3-integration.md`).
+
+## Where it starts
+
+Measured 2026-11-29 on 38 textbook trig integrals: 8 found, all by u-substitution
+(sin²x·cos x, sin x·cos x, tan x·sec²x, tan x·sec x, sin x/cos x, sin x/cos²x,
+cot x·csc²x, tanh²x). Not found: every power the substitution can't reach (sin²x, sin³x,
+cos⁴x, sin²x·cos²x, tan²x, tan³x, sec³x, sec⁴x, cot²x, csc³x), products of different angles
+(sin 2x·cos 3x), and 1/cos²x (the table has sec², but Canon keeps 1/cos²).
+
+How others do it: big CAS rewrite trig as exponentials (e^(ix)), where products become sums
+and everything integrates as e^(ikx)/(ik); it covers every rational function of sin and
+cos, and Risch needs that form. Ruled out here: it needs complex numbers (C4b, Step 8),
+answers come back unlike the textbook's, and the tan(x/2) route gives antiderivatives that
+jump at x = π (against C3's decision 2: one continuous function to plot). SymPy's
+`manualintegrate` and Rubi use textbook rules, as this step does.
+
+## Decisions (2026-11-29, the user's, in menus)
+
+1. **Scope:** sinᵐ·cosⁿ, tanᵐ·secⁿ and cotᵐ·cscⁿ for whole powers, and products of
+   different angles (sin(ax + b)·cos(cx + d), sin·sin, cos·cos), every argument linear.
+   Rejected for now: the hyperbolic mirror (sinhᵐ·coshⁿ).
+2. **Reduction formulas, for every power, odd ones included:** ∫ sin²x is
+   x/2 − sin x·cos x/2, and ∫ sin³x is −sin²x·cos x/3 − 2cos x/3 (the textbook's
+   −cos x + cos³x/3 differs by a constant). One formula per family, the answer in powers
+   of the same functions. Rejected: half-angle answers (x/2 − sin(2x)/4); textbook
+   strategies for odd powers with reduction for the rest.
+3. **Each rule cites Stewart by section** (*Calculus*, 9th edition), in this file and in the
+   rule's doc comment. A rule Stewart doesn't state as such says so, and this file gives
+   its one-line derivation. Rejected: full proofs written out; online sources.
+
+## The rules, and where they're proved
+
+All for u = ax + b, the result divided by a, as the table does. Each is checked by
+differentiating it (decision 7 of C3: the tests are the run-time check's substitute).
+
+| Rule | Valid for | Source |
+|---|---|---|
+| ∫ sinᵐcosⁿ = −sinᵐ⁻¹cosⁿ⁺¹/(m+n) + (m−1)/(m+n) ∫ sinᵐ⁻²cosⁿ | m ≥ 2, m + n ≠ 0, any whole n | Stewart §7.1 proves the n = 0 case (∫ sinⁿ) by parts; the mixed form: below |
+| ∫ sinᵐcosⁿ = sinᵐ⁺¹cosⁿ⁻¹/(m+n) + (n−1)/(m+n) ∫ sinᵐcosⁿ⁻² | n ≥ 2, m ≥ 0, m + n ≠ 0 | as above (∫ cosⁿ is a §7.1 exercise) |
+| ∫ tanᵐsecⁿ = tanᵐ⁺¹secⁿ⁻²/(m+n−1) + (n−2)/(m+n−1) ∫ tanᵐsecⁿ⁻² | n ≥ 2, m ≥ 0, m + n ≠ 1 | m = 0 (∫ secⁿ) is a §7.1 exercise (by parts); the mixed form: below |
+| ∫ tanᵐsecⁿ = tanᵐ⁻¹secⁿ/(m+n−1) − (m−1)/(m+n−1) ∫ tanᵐ⁻²secⁿ | m ≥ 2, n ≥ 0 | n = 0 (∫ tanⁿ) is a §7.1 exercise |
+| ∫ cotᵐcscⁿ: the two above with tan → cot, sec → csc, and each first term negated | as above | §7.2 (its closing remarks on cot and csc) |
+| sin A cos B = ½[sin(A − B) + sin(A + B)], sin A sin B = ½[cos(A − B) − cos(A + B)], cos A cos B = ½[cos(A − B) + cos(A + B)] | A, B linear, different slopes | Stewart §7.2, the product-to-sum identities |
+| tan, sec, cot, csc, tan·sec, cot·csc, sin·cos (where the reductions end) | m, n ∈ {0, 1} | the table (C3), Stewart §7.2 |
+
+**The mixed forms, derived** (Stewart's method in §7.1, not stated there): differentiate
+the first term. (sinᵐ⁻¹cosⁿ⁺¹)′ = (m−1)sinᵐ⁻²cosⁿ⁺² − (n+1)sinᵐcosⁿ, and with
+cos² = 1 − sin² that is (m−1)sinᵐ⁻²cosⁿ − (m+n)sinᵐcosⁿ; solve for ∫ sinᵐcosⁿ. Likewise
+(secⁿ⁻²tanᵐ⁺¹)′ = (m+n−1)tanᵐsecⁿ − (n−2)tanᵐsecⁿ⁻² by tan² = sec² − 1, and
+(tanᵐ⁻¹secⁿ)′ = (m+n−1)tanᵐsecⁿ + (m−1)tanᵐ⁻²secⁿ. The cot/csc rules follow from
+x → π/2 − x.
+
+(The sections are from memory of the 8th edition, which 9e keeps for chapter 7; to be checked against the user's copy. Exercise numbers differ between editions, so none are given.)
+
+## The design (to refine when building)
+
+```text
+cas/trig_integrals.rs  trig_power(factors, x) → Option<(Expr, Step)>
+                       product_to_sum(factors, x) → Option<(Expr, Step)>
+                       pure; the reductions are loops, not calls back into the integrator
+cas/integrate.rs       product(): trig_power and product_to_sum right after the table
+                       Step::Reduction(&'static str)  "sinᵐcosⁿ", "tanᵐsecⁿ", "cotᵐcscⁿ"
+                       Step::ProductToSum
+```
+
+- **One argument, one family.** The factors that are trig functions of the same u are
+  counted as sinᵖcos^q (tan = sin/cos, sec = 1/cos, …: 1/cos²x is sec²x). Then:
+  p, q ≥ 0 → the sin/cos rules; q < 0 ≤ p ≤ −q → tanᵖsec^(−q−p); p < 0 ≤ q ≤ −p →
+  cot^q csc^(−p−q); q < 0 with p > −q → the first sin/cos rule (valid for any whole n)
+  until p ≤ −q. Both negative (sec·csc) is not found, unless u-substitution finds it.
+  Factors that aren't trig functions of u (x·sin²x) leave it to the other methods.
+- **Answers today stay the same:** where u-substitution already finds an integral, the
+  end cases give its answer (sin x·cos x is sin²x/2). Checked by the parity tests.
+- **Bounded:** powers up to `MAX_TRIG_POWER` (24, about a dozen terms in the answer); one
+  attempt from the budget, however many reductions; past the bound, not found.
+- **Definite integrals** need nothing new: sinⁿ and cosⁿ are defined everywhere, so
+  ∫₀^π sin²x is π/2 exactly (C3's decision 5).
+- **Tests:** a §7.2 table in `tests/integrate.rs`, each answer differentiated back; the
+  random integrands in `properties.rs` gain trig powers and products, with the share found
+  measured again; stress: sin(x)^24·cos(x)^24 and the bound.

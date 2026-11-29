@@ -11,6 +11,8 @@
 //! An equation of order k gives k state variables, the name and its derivatives below the
 //! k-th (`y'` is a variable to the tokenizer). At most 3 in all: they're drawn on the axes.
 
+use std::collections::BTreeSet;
+
 use crate::definitions::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
@@ -19,7 +21,7 @@ use crate::numeric::ode::{MAX_STEPS, Method, Rates};
 use crate::numeric::random::Random;
 use crate::numeric::wgsl::{wgsl_rates, wgsl_slope_rates};
 use crate::parametric::{number_in, range_texts_in, split_tuple};
-use crate::work_out::parse_with;
+use crate::work_out::{parse_naming_constants, parse_with};
 
 /// The most state variables a system has.
 pub const MAX_STATE: usize = 3;
@@ -33,6 +35,9 @@ pub struct OdeSystem {
     independent: String,
     rates: Vec<Expr>,
     compiled: Rates,
+    /// The rates read again with each defined constant left as its name, for the GPU's text
+    /// (G4, docs/design/gpu-compute.md).
+    named: NamedRates,
 }
 
 impl OdeSystem {
@@ -79,10 +84,11 @@ impl OdeSystem {
 
     /// The rates as WGSL, for the GPU to step particles with (Step 5e, decision 6):
     /// `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>` after its helpers, t the independent
-    /// variable and s the state, padded with zeros (see `numeric/wgsl.rs`). Refused: a
-    /// function the GPU doesn't have, an integral, or rates too long for a shader.
+    /// variable and s the state, padded with zeros (see `numeric/wgsl.rs`), constants' values
+    /// written in (a `particles` line's flow reads them as inputs instead: `particle_flow`).
+    /// Refused: a function the GPU doesn't have, an integral, or rates too long for a shader.
     pub fn wgsl_rates(&self) -> Result<String> {
-        wgsl_rates(&self.compiled)
+        wgsl_rates(self.compiled.compiled(), 0)
     }
 }
 
@@ -179,6 +185,39 @@ fn nth(name: char, j: usize) -> String {
     format!("{name}{}", "'".repeat(j))
 }
 
+/// A system's rates for the GPU's text (G4): each defined constant left as its name, so a
+/// slider's drag changes numbers, not the text.
+#[derive(Debug, Clone, PartialEq)]
+struct NamedRates {
+    /// The rates, constants as names.
+    rates: Vec<Expr>,
+    /// The constants they use and their values, in name order: inputs after the state.
+    constants: Vec<(String, f64)>,
+}
+
+/// The rates of `equations` (each a name, its order and its right side) with every defined
+/// constant left as its name. `inputs` are the system's own variables, never constants.
+fn naming_constants(
+    equations: &[(char, usize, &str)],
+    defs: &Definitions,
+    inputs: &[&str],
+) -> Result<NamedRates> {
+    let mut rates = Vec::new();
+    for &(name, order, rhs) in equations {
+        rates.extend((1..order).map(|j| Expr::var(&nth(name, j))));
+        rates.push(parse_naming_constants(rhs, defs)?);
+    }
+    // what's free beyond the inputs is the constants (unknown names were refused already)
+    let names: BTreeSet<String> =
+        rates.iter().flat_map(free_vars).filter(|v| !inputs.contains(&v.as_str())).collect();
+    let mut constants = Vec::with_capacity(names.len());
+    for name in names {
+        let value = defs.value(&name).ok_or_else(|| MathError::new(format!("unknown variable {name}")))?;
+        constants.push((name, value.to_f64()));
+    }
+    Ok(NamedRates { rates, constants })
+}
+
 /// Reads `x' = f, y' = g[, z' = h]`, inlining `defs`.
 pub fn parse_ode_with(text: &str, defs: &Definitions) -> Result<OdeSystem> {
     let text = text.trim();
@@ -245,12 +284,17 @@ pub fn parse_ode_with(text: &str, defs: &Definitions) -> Result<OdeSystem> {
     }
     let inputs: Vec<&str> = std::iter::once(independent).chain(state.iter().map(String::as_str)).collect();
     let compiled = rates.iter().map(|r| compile(r, &inputs)).collect::<Result<Vec<_>>>()?;
+    // read with names where that works out; where it doesn't (a symbolic constant can grow
+    // an `expand` past its limit), the values stay in the text, as before G4
+    let named = naming_constants(&equations, defs, &inputs)
+        .unwrap_or_else(|_| NamedRates { rates: rates.clone(), constants: Vec::new() });
     Ok(OdeSystem {
         text: text.to_string(),
         state,
         independent: independent.to_string(),
         rates,
         compiled: Rates::new(compiled),
+        named,
     })
 }
 
@@ -372,6 +416,8 @@ pub struct ParticleFlow {
     system: OdeSystem,
     of: FlowOf,
     wgsl: String,
+    /// The values of the constants the text reads as `rc_constants[i]` (G4).
+    constants: Vec<f64>,
 }
 
 /// What a particle is.
@@ -404,9 +450,16 @@ impl ParticleFlow {
     }
 
     /// `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>` and its helpers (`numeric/wgsl.rs`):
-    /// s a particle, padded with zeros.
+    /// s a particle, padded with zeros. Each defined constant the rates use is read as
+    /// `rc_constants[i]`, so the text is the same whatever the sliders say (G4).
     pub fn wgsl_rates(&self) -> String {
         self.wgsl.clone()
+    }
+
+    /// The values `rc_constants` holds, in order: what the GPU writes to its buffer each
+    /// time they change. At most `MAX_DEFINITIONS`.
+    pub fn constants(&self) -> &[f64] {
+        &self.constants
     }
 
     /// How many nodes one evaluation of the rates visits.
@@ -445,11 +498,19 @@ pub fn particle_flow(system: &OdeSystem, phase: bool) -> Result<ParticleFlow> {
         }
         (false, _, false) => FlowOf::System,
     };
+    // the inputs are the system's, then its constants (G4)
+    let inputs: Vec<&str> = std::iter::once(system.independent())
+        .chain(system.state.iter().map(String::as_str))
+        .chain(system.named.constants.iter().map(|(name, _)| name.as_str()))
+        .collect();
+    let rates = system.named.rates.iter().map(|r| compile(r, &inputs)).collect::<Result<Vec<_>>>()?;
+    let count = system.named.constants.len();
     let wgsl = match of {
-        FlowOf::Slopes => wgsl_slope_rates(&system.compiled)?,
-        FlowOf::System | FlowOf::Phase => wgsl_rates(&system.compiled)?,
+        FlowOf::Slopes => wgsl_slope_rates(&rates, count)?,
+        FlowOf::System | FlowOf::Phase => wgsl_rates(&rates, count)?,
     };
-    Ok(ParticleFlow { system: system.clone(), of, wgsl })
+    let constants = system.named.constants.iter().map(|&(_, value)| value).collect();
+    Ok(ParticleFlow { system: system.clone(), of, wgsl, constants })
 }
 
 /// What `phase` is for, when it's used on something else.

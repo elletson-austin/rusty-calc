@@ -33,12 +33,38 @@ pub fn parse_with(text: &str, defs: &Definitions) -> Result<Expr> {
     parse_in(text, defs, &BTreeSet::new())
 }
 
+/// What a defined constant becomes when it's worked out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Constants {
+    /// Its value: what every plot, `diff` and the CAS get.
+    Values,
+    /// Its name, a variable: for the GPU's text, which reads constants as inputs, so a new
+    /// value doesn't change the text (G4, docs/design/gpu-compute.md). In functions' bodies
+    /// too (`Definitions::call`).
+    Names,
+}
+
 /// Like `parse_with`, with `params` also read as (possibly multi-letter) variable names.
 pub(crate) fn parse_in(text: &str, defs: &Definitions, params: &BTreeSet<String>) -> Result<Expr> {
+    parse_keeping(text, defs, params, Constants::Values)
+}
+
+/// Like `parse_with`, with each defined constant left as its name (see `Constants::Names`).
+pub fn parse_naming_constants(text: &str, defs: &Definitions) -> Result<Expr> {
+    parse_keeping(text, defs, &BTreeSet::new(), Constants::Names)
+}
+
+/// `parse_in`, with constants as `constants` says.
+pub(crate) fn parse_keeping(
+    text: &str,
+    defs: &Definitions,
+    params: &BTreeSet<String>,
+    constants: Constants,
+) -> Result<Expr> {
     let mut variables = defs.constant_names().clone();
     variables.extend(params.iter().cloned());
     let syntax = read(text, &variables, defs.function_names())?;
-    let expr = WorkOut { defs, inlined: 0 }.expr(&syntax)?;
+    let expr = WorkOut { defs, constants, inlined: 0 }.expr(&syntax)?;
     // The reader counts as it builds, so this is a final check on a tree of bounded size.
     if depth(&expr) > MAX_DEPTH {
         return Err(MathError::new(format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)")));
@@ -49,6 +75,7 @@ pub(crate) fn parse_in(text: &str, defs: &Definitions, params: &BTreeSet<String>
 
 struct WorkOut<'a> {
     defs: &'a Definitions,
+    constants: Constants,
     /// Nodes added by writing out calls to defined functions, so far. Bounded by `MAX_SIZE`:
     /// each call is checked on its own, and this stops many calls adding up.
     inlined: usize,
@@ -60,7 +87,7 @@ impl WorkOut<'_> {
     /// function), and the work is in out-of-line functions that return before it recurses.
     fn expr(&mut self, syntax: &Syntax) -> Result<Expr> {
         match syntax {
-            Syntax::Num(n) => Ok(Expr::Num(*n)),
+            Syntax::Num(n) => Ok(Expr::Num(n.clone())),
             Syntax::Const(c) => Ok(Expr::Const(*c)),
             Syntax::Name { name, pos } => self.name(name, *pos),
             Syntax::Neg(operand) => self.expr(operand).map(negated),
@@ -92,9 +119,9 @@ impl WorkOut<'_> {
         if self.defs.is_broken(name) {
             return Err(MathError::at(format!("uses {name}, which has an error"), pos));
         }
-        Ok(match self.defs.value(name) {
-            Some(value) => Expr::Num(value),
-            None => Expr::Var(name.to_string()),
+        Ok(match (self.defs.value(name), self.constants) {
+            (Some(value), Constants::Values) => Expr::Num(value),
+            (Some(_), Constants::Names) | (None, _) => Expr::Var(name.to_string()),
         })
     }
 
@@ -105,7 +132,7 @@ impl WorkOut<'_> {
             return Err(MathError::at(format!("uses {name}, which has an error"), pos));
         }
         let args = self.all(args)?;
-        let result = self.defs.call(name, args, pos)?;
+        let result = self.defs.call(name, args, pos, self.constants)?;
         self.inlined = self.inlined.saturating_add(size(&result));
         if self.inlined > MAX_SIZE {
             let message = format!("Too much to write out: the calls add up to more than {MAX_SIZE} nodes");
@@ -155,7 +182,7 @@ fn fraction(op: BinOp, left: Expr, right: Expr) -> Expr {
         && let (Expr::Num(a), Expr::Num(b)) = (&left, &right)
         && a.exact_integer().is_some()
         && b.exact_integer().is_some_and(|b| !b.is_zero())
-        && let Some(quotient) = Number::fold(BinOp::Div, *a, *b)
+        && let Some(quotient) = Number::fold(BinOp::Div, a, b)
     {
         return Expr::Num(quotient);
     }
@@ -164,11 +191,12 @@ fn fraction(op: BinOp, left: Expr, right: Expr) -> Expr {
 
 /// `approx(e)`: every number and constant in `e` approximate, and each piece with no
 /// variables worked out to one approximate number (`approx(1/3)` is 0.333…, `approx(x/3)`
-/// is x/approx(3)). Works bottom up, so each node is worked out once.
+/// is x/approx(3)). Works bottom up, so each node is worked out once. An exact number past
+/// f64's range (2^2000) stays exact: no approximate number holds it.
 fn approximate(expr: &Expr) -> Expr {
     let approx = |e: &Expr| Box::new(approximate(e));
     let node = match expr {
-        Expr::Num(n) => return Expr::Num(n.approximate()),
+        Expr::Num(n) => return Expr::Num(n.approximate().unwrap_or_else(|| n.clone())),
         Expr::Const(c) => return Expr::Num(Number::Approx(c.value())),
         Expr::Var(_) => return expr.clone(),
         Expr::Neg(f) => Expr::Neg(approx(f)),
@@ -359,7 +387,7 @@ mod tests {
         // -3 and 1/3 are numbers, also when a constant's value makes them so
         let defs = Definitions::default();
         let expr = |text: &str| {
-            WorkOut { defs: &defs, inlined: 0 }
+            WorkOut { defs: &defs, constants: Constants::Values, inlined: 0 }
                 .expr(&read(text, &BTreeSet::new(), &BTreeSet::new()).unwrap())
                 .unwrap()
         };

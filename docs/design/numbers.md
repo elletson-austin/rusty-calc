@@ -1,6 +1,6 @@
 # Numbers: exact integers and fractions (O4)
 
-Status: built (O4a–O4c, 2026-11-24) · Front: O, then C · Touches: mathcore (rational.rs, number.rs, canon.rs, poly.rs, factor.rs, linear.rs, modular.rs)
+Status: built (O4a–O4c, 2026-11-24; bigints in I3a, 2026-11-29) · Front: O, then C · Touches: mathcore (rational.rs, number.rs, canon.rs, poly.rs, factor.rs, linear.rs, modular.rs)
 Dates: decided 2026-11-24
 
 The design record for exact numbers: what exists, where its limits come from, and the plan.
@@ -48,6 +48,9 @@ never pass for exact. Both stay.
    free; only +, −, ×, division with remainder, gcd; a Track C piece) or an established
    crate (mathcore's first dependency, checked by hand against the determinism rules,
    CLAUDE.md: ask first).
+   **Decided 2026-11-29: homemade**, because the Risch algorithm needs them
+   (`cas/i3-risch.md`, decision 4); built in I3a, with every exact number up to
+   2^32768 and an i64 fast path ("I3a as built" there).
 
 ## Plan
 

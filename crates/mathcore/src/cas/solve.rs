@@ -139,18 +139,18 @@ impl Root {
     /// `-sqrt(5)/2 + 1.5`, so this is built as it reads, not simplified. `None` on overflow.
     fn to_expr(&self) -> Option<Expr> {
         let number = |q: Rational| Expr::Num(Number::Exact(q));
-        let root = || Expr::call(Func::Sqrt, number(self.m));
+        let root = || Expr::call(Func::Sqrt, number(self.m.clone()));
         if self.s.is_zero() {
-            return Some(number(self.r));
+            return Some(number(self.r.clone()));
         }
         if self.r.is_zero() {
-            return Some(simplify(&Expr::bin(BinOp::Mul, number(self.s), root())).expr);
+            return Some(simplify(&Expr::bin(BinOp::Mul, number(self.s.clone()), root())).expr);
         }
         // (p ± q·√m)/d with whole p, q > 0, d > 0
         let d = Rational::from(self.r.denom().checked_lcm(self.s.denom())?);
-        let p = self.r.checked_mul(d)?;
-        let q = self.s.checked_mul(d)?;
-        let radical = if q.signum() < 0 { -q } else { q };
+        let p = self.r.checked_mul(&d)?;
+        let q = self.s.checked_mul(&d)?;
+        let radical = if q.signum() < 0 { -&q } else { q.clone() };
         let radical =
             if radical == Rational::ONE { root() } else { Expr::bin(BinOp::Mul, number(radical), root()) };
         let op = if q.signum() < 0 { BinOp::Sub } else { BinOp::Add };
@@ -168,7 +168,7 @@ impl Root {
 /// The root of c₀ + c₁x.
 fn linear_root(f: &Poly) -> Option<Root> {
     let c = f.coeffs();
-    Some(Root::rational((-c[0]).checked_div(c[1])?))
+    Some(Root::rational((-&c[0]).checked_div(&c[1])?))
 }
 
 /// The roots of c₀ + c₁x + c₂x² (primitive: whole coefficients, c₂ > 0), smaller first, by
@@ -176,10 +176,10 @@ fn linear_root(f: &Poly) -> Option<Root> {
 /// overflow. f is square-free, so D ≠ 0 and its two roots differ.
 fn quadratic_roots(f: &Poly) -> Option<Option<Vec<Root>>> {
     let c = f.coeffs();
-    let two_a = c[2].checked_add(c[2])?;
-    let four_ac = Rational::integer(4)?.checked_mul(c[2])?.checked_mul(c[0])?;
-    let d = c[1].checked_mul(c[1])?.checked_sub(four_ac)?;
-    let r = (-c[1]).checked_div(two_a)?;
+    let two_a = c[2].checked_add(&c[2])?;
+    let four_ac = Rational::integer(4).checked_mul(&c[2])?.checked_mul(&c[0])?;
+    let d = c[1].checked_mul(&c[1])?.checked_sub(&four_ac)?;
+    let r = (-&c[1]).checked_div(&two_a)?;
     if d.signum() < 0 {
         return Some(None);
     }
@@ -188,13 +188,13 @@ fn quadratic_roots(f: &Poly) -> Option<Option<Vec<Root>>> {
     }
     // D is whole (the coefficients are), and √D = k√m
     let (k, m) = d.to_integer()?.square_part()?;
-    let s = Rational::from(k).checked_div(two_a)?;
+    let s = Rational::from(k).checked_div(&two_a)?;
     if m == Integer::ONE {
         // rational roots: `factor` splits these off first, unless its search stopped early
-        return Some(Some(vec![Root::rational(r.checked_sub(s)?), Root::rational(r.checked_add(s)?)]));
+        return Some(Some(vec![Root::rational(r.checked_sub(&s)?), Root::rational(r.checked_add(&s)?)]));
     }
     let m = Rational::from(m);
-    Some(Some(vec![Root { r, s: -s, m }, Root { r, s, m }]))
+    Some(Some(vec![Root { r: r.clone(), s: -&s, m: m.clone() }, Root { r, s, m }]))
 }
 
 /// The answer as it's printed: `x = -sqrt(2) or x = sqrt(2)`, `every x {x ≠ 0}`,

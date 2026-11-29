@@ -340,13 +340,14 @@ impl Viewport {
 pub fn step_on_gpu(
     render_state: &egui_wgpu::RenderState,
     rates: &str,
+    constants: &[f64],
     starts: &[[f32; 4]],
     step: StepParams,
     frames: usize,
     trail: u32,
 ) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
     let gpu = Gpu::new(render_state);
-    let flow = gpu.flow(rates, starts, trail);
+    let flow = gpu.flow(rates, constants, starts, trail);
     for frame in 0..frames {
         let t = step.t + frame as f32 * step.dt * step.steps as f32;
         let head = ((frame + 1) % trail.max(1) as usize) as u32;
@@ -370,7 +371,7 @@ impl FlowBench {
         trail: u32,
     ) -> FlowBench {
         let gpu = Gpu::new(render_state);
-        let flow = gpu.flow(rates, starts, trail);
+        let flow = gpu.flow(rates, &[], starts, trail);
         FlowBench { gpu, flow }
     }
 

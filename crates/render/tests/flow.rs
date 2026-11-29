@@ -22,11 +22,14 @@ fn the_lorenz_preset_is_a_flow_like_any_other() {
     assert_eq!((flow.dt, flow.steps), (0.005, 1));
     assert_eq!(flow.seeds.count, 100_000);
     assert_eq!(flow.seeds.cloud, Cloud::Uniform(doc.view().bounds().to_vec()));
-    // dragging ρ's slider changes its rates, not its seeds: the particles stay where they are
+    // dragging ρ's slider changes its constants (b, rho, sigma), not its rates' text (G4: no
+    // new shader) nor its seeds: the particles stay where they are
+    assert_eq!(flow.constants, [2.667, 28.0, 10.0]);
     let (rho_id, _) = doc.definition_named("rho").unwrap();
     let dragged = document::actions::slide(&doc, rho_id, 20.0).doc;
     let after = flows(&dragged, fitted).remove(0);
-    assert_ne!(after.rates, flow.rates);
+    assert_eq!(after.rates, flow.rates);
+    assert_eq!(after.constants, [2.667, 20.0, 10.0]);
     assert_eq!(after.seeds, flow.seeds);
     // a new box starts it again
     assert_ne!(flows(&doc, IN_3D).remove(0).seeds, flow.seeds);
@@ -74,8 +77,9 @@ fn a_particles_line_is_a_flow() {
     let found = flows(&doc, IN_3D);
     assert_eq!(found.len(), 1);
     let flow = &found[0];
-    // its rates use the definition: the WGSL is the document's, read with a = 2
-    assert!(flow.rates.contains("2.0f"), "{}", flow.rates);
+    // its rates use the definition: the WGSL reads a, and its value is the document's
+    assert!(flow.rates.contains("rc_constants[0]"), "{}", flow.rates);
+    assert_eq!(flow.constants, [2.0]);
     assert_eq!((flow.method, flow.dt, flow.steps), (Method::Euler, 0.05, 1));
     assert!(flow.speed);
     assert_eq!(flow.trails, 8);

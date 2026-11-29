@@ -27,6 +27,9 @@ struct Params {
 @group(0) @binding(1) var<storage, read_write> states: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read> starts: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> trails: array<vec4<f32>>;
+// The defined constants mathcore's rates read as `rc_constants[i]` (G4,
+// docs/design/gpu-compute.md): a slider's new value is written here, so it compiles nothing.
+@group(0) @binding(4) var<storage, read> rc_constants: array<f32>;
 
 // One step of dt from (t, s): Rates::step in numeric/ode.rs.
 fn step(t: f32, s: vec3<f32>, dt: f32) -> vec3<f32> {

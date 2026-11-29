@@ -5,7 +5,7 @@ mod common;
 use mathcore::{
     BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, Number, Poly,
     PolyFactors, Problem, Rational, Rel, compile, diff, free_vars, graph_of, parse, parse_definition,
-    parse_with, simplify, simplify_keeping_form, solve_equation, solve_linear,
+    parse_naming_constants, parse_with, simplify, simplify_keeping_form, solve_equation, solve_linear,
 };
 use proptest::prelude::*;
 
@@ -250,6 +250,30 @@ proptest! {
         prop_assert!((dual - symbolic).abs() <= 1e-9 * (1.0 + symbolic.abs()), "{}: dual {} vs diff {}", e, dual, symbolic);
     }
 
+    /// Read with constants as names (G4, the GPU's text), and given their values as inputs,
+    /// a text means what it means read with the values put in: directly, through a function
+    /// whose body uses them, and through a constant worked out from another (`k = 2*a`).
+    #[test]
+    fn constants_as_names_mean_their_values(
+        e in smooth_expr(),
+        a in -2.0f64..2.0,
+        b in -2.0f64..2.0,
+        x in -2.0f64..2.0,
+        y in -2.0f64..2.0,
+    ) {
+        let list = [format!("f(x, y) = {e} + a*x"), format!("a = {a:?}"), format!("b = {b:?}"), "k = 2*a".into()];
+        let list: Vec<Definition> = list.iter().map(|t| parse_definition(t).unwrap()).collect();
+        let defs = Definitions::new(&list).unwrap();
+        let text = "f(a*x + b, y - k) * b + k";
+        let Ok(values) = parse_with(text, &defs) else { return Ok(()) };
+        let expected = compile(&values, &["x", "y"]).unwrap().eval(&[x, y]);
+        prop_assume!(expected.is_finite());
+        let names = parse_naming_constants(text, &defs).unwrap();
+        prop_assert!(free_vars(&names).iter().all(|v| ["x", "y", "a", "b", "k"].contains(&v.as_str())));
+        let named = compile(&names, &["x", "y", "a", "b", "k"]).unwrap().eval(&[x, y, a, b, 2.0 * a]);
+        prop_assert!((expected - named).abs() <= 1e-9 * (1.0 + expected.abs()), "{} with f(x, y) = {}: {} vs {}", text, e, named, expected);
+    }
+
     /// With `f(x, y) = e` and constants `a`, `b` defined, `f(a, b)` is e at (a, b):
     /// inlining constants and calls (Python roadmap Step 4b) never changes a value.
     #[test]
@@ -325,15 +349,25 @@ proptest! {
     }
 }
 
-// ---- exact fractions (Track C, C1a) ----
+// ---- exact fractions (Track C, C1a; big since I3a) ----
 
-/// Small parts, medium parts (where two can be cross-multiplied in i128) and parts anywhere
-/// in i128's range (where overflow happens).
+/// Small parts, medium parts (where two can be cross-multiplied in i128), and parts
+/// anywhere in i128's range: what an i128 held before I3a. Polynomials are made of these:
+/// their arithmetic still goes past i128 on the way (products of coefficients), and
+/// coefficients of thousands of bits would make factoring's searches slow for no new case.
+fn i128_rational() -> impl Strategy<Value = Rational> {
+    let small = (-1000i128..1000, 1i128..1000).prop_map(|(n, d)| Rational::new(n, d).unwrap());
+    let medium =
+        (-(1i128 << 60)..(1i128 << 60), 1i128..(1i128 << 60)).prop_map(|(n, d)| Rational::new(n, d).unwrap());
+    let large = (i128::MIN..=i128::MAX, 1i128..=i128::MAX).prop_map(|(n, d)| Rational::new(n, d).unwrap());
+    prop_oneof![small, medium, large]
+}
+
+/// `i128_rational`'s, and big parts past i128 (products of i128s, up to about 500 bits).
 fn rational() -> impl Strategy<Value = Rational> {
-    let small = (-1000i128..1000, 1i128..1000);
-    let medium = (-(1i128 << 60)..(1i128 << 60), 1i128..(1i128 << 60));
-    let large = ((i128::MIN + 1)..=i128::MAX, 1i128..=i128::MAX);
-    prop_oneof![small, medium, large].prop_map(|(n, d)| Rational::new(n, d).unwrap())
+    let big =
+        (big_integer(), big_integer()).prop_filter_map("a denominator isn't 0", |(n, d)| Rational::of(n, d));
+    prop_oneof![3 => i128_rational(), 1 => big]
 }
 
 /// Parts small enough that cross-multiplying two of them fits in i128.
@@ -352,40 +386,63 @@ fn gcd(a: i128, b: i128) -> u128 {
 }
 
 /// The numerator and denominator as plain numbers.
-fn parts(q: Rational) -> (i128, i128) {
+fn parts(q: &Rational) -> (i128, i128) {
     (q.numer().to_i128().unwrap(), q.denom().to_i128().unwrap())
 }
 
-/// Any Integer: every i128 but the lowest.
+/// Any i128, as an Integer.
 fn integer() -> impl Strategy<Value = Integer> {
-    (i128::MIN + 1..=i128::MAX).prop_map(|n| Integer::new(n).unwrap())
+    (i128::MIN..=i128::MAX).prop_map(Integer::from)
 }
 
-/// Pairs of Integers that share a factor and whose product fits, half the time; any two
-/// otherwise. Two random i128s almost never share a factor and their product almost always
-/// overflows, so without these a wrong gcd or lcm would pass (a planted lcm without the
-/// gcd did, 2026-11-24).
+/// Integers past i128 too (I3a): a product of up to four i128s, plus one more, so every
+/// size up to about 500 bits comes up, with limbs of every kind (all ones, zeros between).
+fn big_integer() -> impl Strategy<Value = Integer> {
+    let factor = prop_oneof![i128::MIN..=i128::MAX, Just(-1i128), Just(i128::MAX), Just(1i128 << 64)];
+    (prop::collection::vec(factor, 1..=4), i128::MIN..=i128::MAX).prop_map(|(factors, extra)| {
+        let product =
+            factors.into_iter().fold(Integer::ONE, |p, f| p.checked_mul(&Integer::from(f)).unwrap());
+        product.checked_add(&Integer::from(extra)).unwrap()
+    })
+}
+
+/// Pairs of Integers that share a factor and whose product fits i128, half the time; any
+/// two otherwise. Two random i128s almost never share a factor, so without these a wrong
+/// gcd or lcm would pass (a planted lcm without the gcd did, 2026-11-24).
 fn integer_pair() -> impl Strategy<Value = (Integer, Integer)> {
     let part = || -(1i128 << 40)..(1i128 << 40);
     prop_oneof![
         (integer(), integer()),
-        (part(), part(), part())
-            .prop_map(|(g, m, n)| (Integer::new(g * m).unwrap(), Integer::new(g * n).unwrap())),
+        (part(), part(), part()).prop_map(|(g, m, n)| (Integer::from(g * m), Integer::from(g * n))),
     ]
 }
 
-/// The exact value of a float, m·2^e, when it fits.
+/// Big pairs that share a big factor half the time (as `integer_pair`, past i128).
+fn big_integer_pair() -> impl Strategy<Value = (Integer, Integer)> {
+    prop_oneof![
+        (big_integer(), big_integer()),
+        (big_integer(), big_integer(), big_integer())
+            .prop_map(|(g, m, n)| (g.checked_mul(&m).unwrap(), g.checked_mul(&n).unwrap())),
+    ]
+}
+
+/// n mod p in 0..p, by Horner's rule on the decimal digits: an oracle for big arithmetic
+/// that shares nothing with `Integer`'s limb code but printing.
+fn mod_p(n: &Integer, p: u64) -> u64 {
+    let text = n.to_string();
+    let digits = text.strip_prefix('-').unwrap_or(&text);
+    let r = digits.bytes().fold(0u128, |r, d| (r * 10 + u128::from(d - b'0')) % u128::from(p)) as u64;
+    if text.starts_with('-') && r != 0 { p - r } else { r }
+}
+
+/// The exact value of a float, m·2^e.
 fn exact(x: f64) -> Option<Rational> {
     let bits = x.to_bits();
     let biased = ((bits >> 52) & 0x7ff) as i32;
     let fraction = (bits & ((1 << 52) - 1)) as i128;
     let (m, e) = if biased == 0 { (fraction, -1074) } else { (fraction | (1 << 52), biased - 1075) };
-    let m = if x.is_sign_negative() { -m } else { m };
-    match e {
-        e if (0..=70).contains(&e) => Rational::integer(m << e),
-        e if (-126..0).contains(&e) => Rational::new(m, 1i128 << -e),
-        _ => None,
-    }
+    let m = Rational::integer(if x.is_sign_negative() { -m } else { m });
+    m.checked_mul(&Rational::integer(2).pow(e)?)
 }
 
 fn abs(q: Rational) -> Rational {
@@ -393,137 +450,184 @@ fn abs(q: Rational) -> Rational {
 }
 
 proptest! {
-    /// Every fraction is in lowest terms, with a positive denominator, never i128::MIN, and
-    /// the value it was made from.
+    /// Every fraction is in lowest terms, with a positive denominator, and the value it was
+    /// made from.
     #[test]
     fn rationals_are_in_lowest_terms(n in i128::MIN..=i128::MAX, d in i128::MIN..=i128::MAX) {
         match Rational::new(n, d) {
             Some(q) => {
-                let (num, den) = parts(q);
-                prop_assert!(den > 0);
-                prop_assert_eq!(gcd(num, den), 1);
-                prop_assert!(num != i128::MIN);
-                prop_assert_eq!(n.signum() * d.signum(), num.signum());
-                if let (Some(l), Some(r)) = (n.checked_mul(den), num.checked_mul(d)) {
-                    prop_assert_eq!(l, r);
-                }
+                prop_assert!(q.denom().signum() > 0);
+                prop_assert_eq!(q.numer().gcd(q.denom()), Integer::ONE);
+                prop_assert_eq!(n.signum() * d.signum(), i128::from(q.signum()));
+                // n·den = num·d, past i128 if need be
+                let (n, d) = (Integer::from(n), Integer::from(d));
+                prop_assert_eq!(n.checked_mul(q.denom()), q.numer().checked_mul(&d));
             }
-            // reducing only shrinks the parts, so only a 2^127 can fail to fit
-            None => prop_assert!(d == 0 || n == i128::MIN || d == i128::MIN, "{}/{} should be a fraction", n, d),
+            None => prop_assert_eq!(d, 0),
         }
     }
 
     /// Integer's gcd is the greatest common divisor of the magnitudes (checked against an
-    /// independent one), and its lcm the least common multiple, wherever it fits.
+    /// independent one), and its lcm the least common multiple.
     #[test]
     fn integer_gcd_and_lcm_are_right((a, b) in integer_pair()) {
         let (x, y) = (a.to_i128().unwrap(), b.to_i128().unwrap());
-        let g = a.gcd(b);
-        prop_assert_eq!(g.to_i128().unwrap() as u128, gcd(x, y));
-        prop_assert_eq!(b.gcd(a), g, "symmetric");
+        let g = a.gcd(&b);
+        prop_assert_eq!(g.to_string(), gcd(x, y).to_string());
+        prop_assert_eq!(b.gcd(&a), g.clone(), "symmetric");
         prop_assert!(g.signum() >= 0);
-        match a.checked_lcm(b) {
-            Some(l) if a.is_zero() || b.is_zero() => prop_assert!(l.is_zero()),
-            Some(l) => {
-                // lcm · gcd = |a · b|, checked as lcm / |b| · gcd = |a| to stay in range
-                let (quotient, remainder) = l.checked_div_rem(b.abs()).unwrap();
-                prop_assert!(remainder.is_zero(), "{} is a multiple of {}", l, b);
-                prop_assert_eq!(quotient.checked_mul(g), Some(a.abs()));
-            }
-            // only past i128: |a|/g · |b| doesn't fit
-            None => prop_assert!(((x.unsigned_abs() / gcd(x, y)) as i128).checked_mul(y.abs()).is_none()),
+        let l = a.checked_lcm(&b).unwrap();
+        if a.is_zero() || b.is_zero() {
+            prop_assert!(l.is_zero());
+        } else {
+            // lcm · gcd = |a · b|
+            prop_assert_eq!(l.checked_mul(&g), a.checked_mul(&b).map(|p| p.abs()));
         }
     }
 
-    /// Integer arithmetic matches i128's wherever the result is an Integer, and is None
-    /// exactly where it isn't (overflow, or i128::MIN).
+    /// Integer arithmetic matches i128's wherever i128's result fits, and goes past it
+    /// where it doesn't (I3a: nothing an i128 holds overflows now).
     #[test]
     fn integer_arithmetic_matches_i128((a, b) in integer_pair()) {
         let (x, y) = (a.to_i128().unwrap(), b.to_i128().unwrap());
-        let fits = |r: Option<i128>| r.filter(|&r| r != i128::MIN);
-        prop_assert_eq!(a.checked_add(b).and_then(Integer::to_i128), fits(x.checked_add(y)));
-        prop_assert_eq!(a.checked_sub(b).and_then(Integer::to_i128), fits(x.checked_sub(y)));
-        prop_assert_eq!(a.checked_mul(b).and_then(Integer::to_i128), fits(x.checked_mul(y)));
-        prop_assert_eq!(a.checked_rem(b).and_then(Integer::to_i128), x.checked_rem(y));
+        let agrees = |big: Option<Integer>, small: Option<i128>| match small {
+            Some(v) => big.and_then(|n| n.to_i128()) == Some(v),
+            None => big.is_some_and(|n| n.to_i128().is_none()),
+        };
+        prop_assert!(agrees(a.checked_add(&b), x.checked_add(y)));
+        prop_assert!(agrees(a.checked_sub(&b), x.checked_sub(y)));
+        prop_assert!(agrees(a.checked_mul(&b), x.checked_mul(y)));
+        if y != 0 {
+            // i128's only overflow here is MIN / −1, whose remainder is 0
+            prop_assert!(agrees(a.checked_rem(&b), x.checked_rem(y).or(Some(0))));
+            prop_assert!(agrees(a.checked_div_rem(&b).map(|(q, _)| q), x.checked_div(y)));
+        }
         prop_assert_eq!(a.cmp(&b), x.cmp(&y));
-        prop_assert_eq!((-a).to_i128(), Some(-x));
+        prop_assert!(agrees(Some(-&a), x.checked_neg()));
+        prop_assert_eq!(a.to_string(), x.to_string());
     }
 
-    /// Arithmetic never panics: it answers, or gives None on overflow.
+    /// Big integers (I3a) follow the laws: division is q·b + r with |r| < |b| and r of a's
+    /// sign; adding and multiplying undo; the gcd divides both and leaves nothing common;
+    /// they print and read back; and every result agrees, modulo primes, with arithmetic
+    /// on the decimal digits (`mod_p`, sharing no code with the limbs).
+    #[test]
+    fn big_integers_follow_the_laws((a, b) in big_integer_pair()) {
+        for p in [2u64, 3, 1_000_000_007, (1 << 61) - 1] {
+            let (x, y, p128) = (u128::from(mod_p(&a, p)), u128::from(mod_p(&b, p)), u128::from(p));
+            prop_assert_eq!(u128::from(mod_p(&a.checked_add(&b).unwrap(), p)), (x + y) % p128);
+            prop_assert_eq!(u128::from(mod_p(&a.checked_sub(&b).unwrap(), p)), (x + p128 - y) % p128);
+            prop_assert_eq!(u128::from(mod_p(&a.checked_mul(&b).unwrap(), p)), x * y % p128);
+        }
+        prop_assert_eq!(a.checked_add(&b).and_then(|s| s.checked_sub(&b)), Some(a.clone()));
+        if !b.is_zero() {
+            let (q, r) = a.checked_div_rem(&b).unwrap();
+            prop_assert_eq!(q.checked_mul(&b).and_then(|qb| qb.checked_add(&r)), Some(a.clone()));
+            prop_assert!(r.abs() < b.abs(), "{} rem {} is {}", a, b, r);
+            prop_assert!(r.is_zero() || r.signum() == a.signum());
+            prop_assert_eq!(a.checked_rem(&b), Some(r));
+            prop_assert_eq!(
+                a.checked_mul(&b).and_then(|ab| ab.checked_div_rem(&b)),
+                Some((a.clone(), Integer::ZERO))
+            );
+            let g = a.gcd(&b);
+            let (ga, gb) = (a.checked_div_rem(&g).unwrap(), b.checked_div_rem(&g).unwrap());
+            prop_assert!(ga.1.is_zero() && gb.1.is_zero(), "gcd {} divides both", g);
+            prop_assert_eq!(ga.0.gcd(&gb.0), Integer::ONE);
+        }
+        let text = a.to_string();
+        let read = match text.strip_prefix('-') {
+            Some(rest) => Integer::from_decimal(rest).map(|n| -n),
+            None => Integer::from_decimal(&text),
+        };
+        prop_assert_eq!(read, Some(a.clone()));
+        prop_assert_eq!(a.cmp(&b), a.checked_sub(&b).unwrap().cmp(&Integer::ZERO));
+        let square = a.checked_mul(&a).unwrap();
+        prop_assert_eq!(square.sqrt_exact(), Some(a.abs()));
+        let twelve_squares = square.checked_mul(&Integer::from(12i64)).unwrap();
+        if let Some((k, m)) = twelve_squares.square_part() {
+            prop_assert_eq!(k.checked_mul(&k).and_then(|k2| k2.checked_mul(&m)), Some(twelve_squares));
+        }
+    }
+
+    /// Arithmetic never panics: it answers, or gives None past the bound.
     #[test]
     fn rational_arithmetic_never_panics(a in rational(), b in rational(), k in -300i32..300) {
-        let _ = (a.checked_add(b), a.checked_sub(b), a.checked_mul(b), a.checked_div(b), a.recip(), a.pow(k), -a, a.cmp(&b));
+        let _ = (a.checked_add(&b), a.checked_sub(&b), a.checked_mul(&b), a.checked_div(&b), a.recip(), a.pow(k), -&a, a.cmp(&b));
         let _ = (a.to_f64(), a.to_decimal(), a.to_string(), a.to_integer());
     }
 
-    /// The field laws, wherever the results fit.
+    /// The field laws, wherever the results are within the bound.
     #[test]
     fn rationals_follow_the_field_laws(a in rational(), b in rational(), c in rational()) {
-        if let (Some(ab), Some(ba)) = (a.checked_add(b), b.checked_add(a)) { prop_assert_eq!(ab, ba); }
-        if let (Some(ab), Some(ba)) = (a.checked_mul(b), b.checked_mul(a)) { prop_assert_eq!(ab, ba); }
-        if let (Some(l), Some(r)) = (a.checked_add(b).and_then(|ab| ab.checked_add(c)), b.checked_add(c).and_then(|bc| a.checked_add(bc))) {
+        if let (Some(ab), Some(ba)) = (a.checked_add(&b), b.checked_add(&a)) { prop_assert_eq!(ab, ba); }
+        if let (Some(ab), Some(ba)) = (a.checked_mul(&b), b.checked_mul(&a)) { prop_assert_eq!(ab, ba); }
+        if let (Some(l), Some(r)) = (a.checked_add(&b).and_then(|ab| ab.checked_add(&c)), b.checked_add(&c).and_then(|bc| a.checked_add(&bc))) {
             prop_assert_eq!(l, r);
         }
-        if let (Some(l), Some(r)) = (a.checked_mul(b).and_then(|ab| ab.checked_mul(c)), b.checked_mul(c).and_then(|bc| a.checked_mul(bc))) {
+        if let (Some(l), Some(r)) = (a.checked_mul(&b).and_then(|ab| ab.checked_mul(&c)), b.checked_mul(&c).and_then(|bc| a.checked_mul(&bc))) {
             prop_assert_eq!(l, r);
         }
         if let (Some(l), Some(r)) =
-            (b.checked_add(c).and_then(|bc| a.checked_mul(bc)), a.checked_mul(b).zip(a.checked_mul(c)).and_then(|(ab, ac)| ab.checked_add(ac)))
+            (b.checked_add(&c).and_then(|bc| a.checked_mul(&bc)), a.checked_mul(&b).zip(a.checked_mul(&c)).and_then(|(ab, ac)| ab.checked_add(&ac)))
         {
             prop_assert_eq!(l, r);
         }
-        prop_assert_eq!(a.checked_add(-a), Some(Rational::ZERO));
-        prop_assert_eq!(a.checked_sub(a), Some(Rational::ZERO));
-        prop_assert_eq!(a.checked_add(Rational::ZERO), Some(a));
-        prop_assert_eq!(a.checked_mul(Rational::ONE), Some(a));
+        prop_assert_eq!(a.checked_add(&-&a), Some(Rational::ZERO));
+        prop_assert_eq!(a.checked_sub(&a), Some(Rational::ZERO));
+        prop_assert_eq!(a.checked_add(&Rational::ZERO), Some(a.clone()));
+        prop_assert_eq!(a.checked_mul(&Rational::ONE), Some(a.clone()));
         if !a.is_zero() {
-            prop_assert_eq!(a.checked_mul(a.recip().unwrap()), Some(Rational::ONE));
-            prop_assert_eq!(a.checked_div(a), Some(Rational::ONE));
+            prop_assert_eq!(a.checked_mul(&a.recip().unwrap()), Some(Rational::ONE));
+            prop_assert_eq!(a.checked_div(&a), Some(Rational::ONE));
         }
-        if let Some(diff) = a.checked_sub(b) { prop_assert_eq!(diff.checked_add(b), Some(a)); }
-        if let Some(quot) = a.checked_div(b) { prop_assert_eq!(quot.checked_mul(b), Some(a)); }
+        if let Some(diff) = a.checked_sub(&b) { prop_assert_eq!(diff.checked_add(&b), Some(a.clone())); }
+        if let Some(quot) = a.checked_div(&b) { prop_assert_eq!(quot.checked_mul(&b), Some(a.clone())); }
     }
 
-    /// With medium parts nothing overflows, and the answers match cross-multiplication.
+    /// With medium parts the answers match cross-multiplication in i128.
     #[test]
     fn small_rational_arithmetic_matches_cross_multiplying(a in small_rational(), b in small_rational()) {
-        let ((p, q), (r, s)) = (parts(a), parts(b));
-        prop_assert_eq!(a.checked_mul(b), Rational::new(p * r, q * s));
-        prop_assert_eq!(a.checked_add(b), Rational::new(p * s + r * q, q * s));
+        let ((p, q), (r, s)) = (parts(&a), parts(&b));
+        prop_assert_eq!(a.checked_mul(&b), Rational::new(p * r, q * s));
+        prop_assert_eq!(a.checked_add(&b), Rational::new(p * s + r * q, q * s));
         prop_assert_eq!(a.cmp(&b), (p * s).cmp(&(r * q)));
     }
 
     /// Ordering is by value: a < b exactly when b − a is positive.
     #[test]
     fn rational_order_is_by_value(a in rational(), b in rational()) {
-        if let Some(diff) = b.checked_sub(a) {
+        if let Some(diff) = b.checked_sub(&a) {
             prop_assert_eq!(a.cmp(&b), Rational::ZERO.cmp(&diff));
         }
         prop_assert_eq!(a.cmp(&b), b.cmp(&a).reverse());
         prop_assert_eq!(a == b, a.cmp(&b) == std::cmp::Ordering::Equal);
         // and agrees with the floats when they're far enough apart to tell
         let (x, y) = (a.to_f64(), b.to_f64());
-        if (x - y).abs() > 1e-9 * (x.abs() + y.abs()) {
+        if x.is_finite() && y.is_finite() && (x - y).abs() > 1e-9 * (x.abs() + y.abs()) {
             prop_assert_eq!(a.cmp(&b), x.partial_cmp(&y).unwrap());
         }
     }
 
     /// Integer powers agree with repeated multiplication.
     #[test]
-    fn rational_powers_are_repeated_products(a in small_rational(), k in -6i32..6) {
+    fn rational_powers_are_repeated_products(a in rational(), k in -6i32..6) {
         let mut product = Some(Rational::ONE);
         for _ in 0..k.unsigned_abs() {
-            product = product.and_then(|p| p.checked_mul(a));
+            product = product.and_then(|p| p.checked_mul(&a));
         }
-        let expected = if k < 0 { product.and_then(Rational::recip) } else { product };
+        let expected = if k < 0 { product.and_then(|p| p.recip()) } else { product };
         prop_assert_eq!(a.pow(k), expected);
     }
 
-    /// An f64 turns into the decimal it prints as, which turns back into the same f64.
+    /// An f64 turns into the decimal it prints as, which turns back into the same f64:
+    /// every finite f64 since I3a, the largest and the subnormals too.
     #[test]
-    fn floats_round_trip_through_rationals(x in prop_oneof![-1e30f64..1e30, -1.0f64..1.0, -1e-15f64..1e-15]) {
+    fn floats_round_trip_through_rationals(
+        x in prop_oneof![-1e30f64..1e30, -1.0f64..1.0, -1e-15f64..1e-15, prop::num::f64::NORMAL | prop::num::f64::SUBNORMAL]
+    ) {
         let q = Rational::from_f64(x);
-        prop_assert!(q.is_some(), "{} should fit", x);
+        prop_assert!(q.is_some(), "{} should be a fraction", x);
         prop_assert_eq!(q.unwrap().to_f64(), x);
     }
 
@@ -533,7 +637,7 @@ proptest! {
     fn to_f64_is_the_nearest_float(a in rational()) {
         let x = a.to_f64();
         if let (Some(lo), Some(mid), Some(hi)) = (exact(x.next_down()), exact(x), exact(x.next_up())) {
-            let gaps = (a.checked_sub(lo).map(abs), a.checked_sub(mid).map(abs), a.checked_sub(hi).map(abs));
+            let gaps = (a.checked_sub(&lo).map(abs), a.checked_sub(&mid).map(abs), a.checked_sub(&hi).map(abs));
             if let (Some(l), Some(m), Some(h)) = gaps {
                 prop_assert!(m <= l && m <= h, "{} → {} isn't the nearest float", a, x);
             }
@@ -552,7 +656,7 @@ proptest! {
 
     /// Text from_decimal reads is the value f64 parsing rounds: to_f64 of it is that f64.
     #[test]
-    fn decimal_reading_agrees_with_f64(text in "[0-9]{1,20}(\\.[0-9]{0,20})?([eE][+-]?[0-9]{1,2})?") {
+    fn decimal_reading_agrees_with_f64(text in "[0-9]{1,60}(\\.[0-9]{0,60})?([eE][+-]?[0-9]{1,3})?") {
         let float: f64 = text.parse().unwrap();
         if let Some(q) = Rational::from_decimal(&text) {
             prop_assert_eq!(q.to_f64(), float, "{}", text);
@@ -584,7 +688,7 @@ proptest! {
         b in number(),
         op in prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div, BinOp::Pow]),
     ) {
-        if let Some(folded) = Number::fold(op, a, b) {
+        if let Some(folded) = Number::fold(op, &a, &b) {
             let (x, y) = (a.to_f64(), b.to_f64());
             let float = match op {
                 BinOp::Add => x + y,
@@ -594,7 +698,11 @@ proptest! {
                 BinOp::Pow => x.powf(y),
             };
             let value = folded.to_f64();
-            prop_assert!(value.is_finite());
+            if !value.is_finite() {
+                // an exact number past f64 (I3a: 1000^300), where f64 overflows too
+                prop_assert!(folded.is_exact() && !float.is_finite(), "{:?} {:?} {:?} = {:?}", a, op, b, folded);
+                return Ok(());
+            }
             // exact arithmetic is closer to the truth than f64's, so they agree up to f64's
             // rounding, relative to the sizes involved (cancellation loses digits in f64)
             let scale = x.abs().max(y.abs()).max(float.abs()).max(1e-300);
@@ -1055,7 +1163,7 @@ proptest! {
 /// Small fractions, for coefficients whose products stay far from i128's edge.
 fn coefficient() -> impl Strategy<Value = Rational> {
     prop_oneof![
-        3 => (-9i128..10).prop_map(|n| Rational::integer(n).unwrap()),
+        3 => (-9i128..10).prop_map(Rational::integer),
         1 => (-9i128..10, 1i128..6).prop_map(|(n, d)| Rational::new(n, d).unwrap()),
     ]
 }
@@ -1067,7 +1175,8 @@ fn small_poly() -> impl Strategy<Value = Poly> {
 
 /// Polynomials with coefficients anywhere in i128's range: where overflow happens.
 fn wide_poly() -> impl Strategy<Value = Poly> {
-    prop::collection::vec(prop_oneof![coefficient(), rational()], 0..6).prop_map(|c| Poly::new(c).unwrap())
+    prop::collection::vec(prop_oneof![coefficient(), i128_rational()], 0..6)
+        .prop_map(|c| Poly::new(c).unwrap())
 }
 
 /// A polynomial with planted roots: c · ∏ (a·x − b)^k, times an irreducible quadratic
@@ -1079,7 +1188,7 @@ fn planted_poly() -> impl Strategy<Value = (Poly, Vec<(Rational, usize)>)> {
     (prop::collection::vec(linear, 1..4), quadratic, prop_oneof![Just(1i128), -6i128..7])
         .prop_filter("a nonzero content", |(_, _, c)| *c != 0)
         .prop_map(|(factors, quadratic, c)| {
-            let int = |n: i128| Rational::integer(n).unwrap();
+            let int = |n: i128| Rational::integer(n);
             let mut p = Poly::constant(int(c));
             let mut roots: Vec<(Rational, usize)> = Vec::new();
             for (a, b, k) in factors {
@@ -1124,11 +1233,11 @@ proptest! {
     /// Adding, multiplying and differentiating agree with the values, at any point.
     #[test]
     fn poly_arithmetic_matches_values(a in small_poly(), b in small_poly(), t in coefficient()) {
-        let (at, bt) = (a.eval(t).unwrap(), b.eval(t).unwrap());
-        prop_assert_eq!(a.checked_add(&b).unwrap().eval(t).unwrap(), at.checked_add(bt).unwrap());
-        prop_assert_eq!(a.checked_sub(&b).unwrap().eval(t).unwrap(), at.checked_sub(bt).unwrap());
-        prop_assert_eq!(a.checked_mul(&b).unwrap().eval(t).unwrap(), at.checked_mul(bt).unwrap());
-        prop_assert_eq!((-a.clone()).eval(t).unwrap(), -at);
+        let (at, bt) = (a.eval(&t).unwrap(), b.eval(&t).unwrap());
+        prop_assert_eq!(a.checked_add(&b).unwrap().eval(&t).unwrap(), at.checked_add(&bt).unwrap());
+        prop_assert_eq!(a.checked_sub(&b).unwrap().eval(&t).unwrap(), at.checked_sub(&bt).unwrap());
+        prop_assert_eq!(a.checked_mul(&b).unwrap().eval(&t).unwrap(), at.checked_mul(&bt).unwrap());
+        prop_assert_eq!((-a.clone()).eval(&t).unwrap(), -at);
         // the product rule, exactly
         let (da, db) = (a.derivative().unwrap(), b.derivative().unwrap());
         let rule = da.checked_mul(&b).unwrap().checked_add(&a.checked_mul(&db).unwrap()).unwrap();
@@ -1151,7 +1260,7 @@ proptest! {
     #[test]
     fn primitive_parts_are_primitive(p in small_poly()) {
         let (c, q) = p.primitive().unwrap();
-        prop_assert_eq!(q.checked_scale(c).unwrap(), p.clone());
+        prop_assert_eq!(q.checked_scale(&c).unwrap(), p.clone());
         if !p.is_zero() {
             prop_assert!(q.coeffs().iter().all(|c| c.is_integer()), "{:?}", q);
             prop_assert_eq!(q.coeffs().iter().fold(0, |g, c| gcd(g as i128, c.numer().to_i128().unwrap())), 1);
@@ -1212,7 +1321,7 @@ proptest! {
         let sf = p.square_free().unwrap();
         for (root, k) in roots {
             for (i, s) in sf.parts.iter().enumerate() {
-                let is_root = s.eval(root).unwrap().is_zero();
+                let is_root = s.eval(&root).unwrap().is_zero();
                 prop_assert_eq!(is_root, i + 1 == k, "{} (×{}) in part {} of {:?}: {:?}", root, k, i + 1, p, sf);
             }
         }
@@ -1233,7 +1342,7 @@ proptest! {
     /// out is right where it can be checked.
     #[test]
     fn poly_overflow_is_none_never_wrong(a in wide_poly(), b in wide_poly(), t in rational()) {
-        let _ = (a.checked_add(&b), a.checked_mul(&b), a.derivative(), a.eval(t), a.primitive());
+        let _ = (a.checked_add(&b), a.checked_mul(&b), a.derivative(), a.eval(&t), a.primitive());
         if let Some((q, r)) = a.div_rem(&b)
             && let Some(back) = b.checked_mul(&q).and_then(|bq| bq.checked_add(&r))
         {
@@ -1243,7 +1352,7 @@ proptest! {
             prop_assert!(divides(&g, &a) && divides(&g, &b));
         }
         if let Some(sf) = a.square_free() {
-            let mut product = Some(Poly::constant(sf.content));
+            let mut product = Some(Poly::constant(sf.content.clone()));
             for (i, s) in sf.parts.iter().enumerate() {
                 for _ in 0..=i {
                     product = product.and_then(|p| p.checked_mul(s));
@@ -1258,7 +1367,7 @@ proptest! {
 
 /// content · ∏ fᵢ^kᵢ (`None` on overflow).
 fn multiply_back(f: &PolyFactors) -> Option<Poly> {
-    let mut product = Poly::constant(f.content);
+    let mut product = Poly::constant(f.content.clone());
     for (g, k) in &f.factors {
         for _ in 0..*k {
             product = product.checked_mul(g)?;
@@ -1312,7 +1421,7 @@ proptest! {
                 prop_assert!(f.factors[..i].iter().all(|(h, _)| h != g), "twice: {:?}", f);
                 if g.degree() >= Some(2) {
                     for (root, _) in &roots {
-                        prop_assert!(!g.eval(*root).unwrap().is_zero(), "{} is a root of {:?}", root, g);
+                        prop_assert!(!g.eval(root).unwrap().is_zero(), "{} is a root of {:?}", root, g);
                     }
                 }
             }
@@ -1324,7 +1433,7 @@ proptest! {
     fn poly_factor_finds_planted_roots((p, roots) in planted_poly()) {
         let f = p.factor().unwrap();
         for (root, k) in roots {
-            let found = f.factors.iter().find(|(g, _)| g.degree() == Some(1) && g.eval(root).unwrap().is_zero());
+            let found = f.factors.iter().find(|(g, _)| g.degree() == Some(1) && g.eval(&root).unwrap().is_zero());
             prop_assert_eq!(found.map(|(_, j)| *j as usize), Some(k), "{} (×{}) in {:?}", root, k, f);
         }
     }
@@ -1522,7 +1631,7 @@ fn planted_denominator() -> impl Strategy<Value = (Poly, Expr)> {
     (prop::collection::vec(linear, 1..4), quadratic, prop_oneof![Just(1i128), -4i128..5])
         .prop_filter("a nonzero content", |(_, _, c)| *c != 0)
         .prop_map(|(factors, quadratic, c)| {
-            let int = |n: i128| Rational::integer(n).unwrap();
+            let int = |n: i128| Rational::integer(n);
             let mut q = Poly::constant(int(c));
             let mut written = Expr::int(c as i64);
             let mut times = |f: Poly, k: u32, written: &mut Expr| {
@@ -1576,7 +1685,7 @@ proptest! {
         let a: Vec<Vec<Rational>> = a.into_iter().take(n).map(|row| row.into_iter().take(n).collect()).collect();
         let u: Vec<Rational> = u.into_iter().take(n).collect();
         let times = |v: &[Rational]| -> Vec<Rational> {
-            a.iter().map(|row| row.iter().zip(v).fold(Rational::ZERO, |s, (&x, &y)| s.checked_add(x.checked_mul(y).unwrap()).unwrap())).collect()
+            a.iter().map(|row| row.iter().zip(v).fold(Rational::ZERO, |s, (x, y)| s.checked_add(&x.checked_mul(y).unwrap()).unwrap())).collect()
         };
         let b = times(&u);
         if let Some(v) = solve_linear(&a, &b) {
@@ -1586,13 +1695,13 @@ proptest! {
         // made strictly diagonally dominant, A is invertible: it must solve
         let mut d = a.clone();
         for (i, row) in d.iter_mut().enumerate() {
-            let size = row.iter().fold(Rational::ONE, |s, x| s.checked_add(if x.signum() < 0 { -*x } else { *x }).unwrap());
-            row[i] = row[i].checked_add(size).unwrap();
+            let size = row.iter().fold(Rational::ONE, |s, x| s.checked_add(&if x.signum() < 0 { -x } else { x.clone() }).unwrap());
+            row[i] = row[i].checked_add(&size).unwrap();
         }
-        let db: Vec<Rational> = d.iter().map(|row| row.iter().zip(&u).fold(Rational::ZERO, |s, (&x, &y)| s.checked_add(x.checked_mul(y).unwrap()).unwrap())).collect();
+        let db: Vec<Rational> = d.iter().map(|row| row.iter().zip(&u).fold(Rational::ZERO, |s, (x, y)| s.checked_add(&x.checked_mul(y).unwrap()).unwrap())).collect();
         prop_assert_eq!(solve_linear(&d, &db), Some(u.clone()), "{:?}", d);
         // the same equations in reverse order: still invertible, but row swaps needed
-        let (rd, rdb): (Vec<Vec<Rational>>, Vec<Rational>) = (d.iter().rev().cloned().collect(), db.iter().rev().copied().collect());
+        let (rd, rdb): (Vec<Vec<Rational>>, Vec<Rational>) = (d.iter().rev().cloned().collect(), db.iter().rev().cloned().collect());
         prop_assert_eq!(solve_linear(&rd, &rdb), Some(u.clone()), "{:?}", rd);
     }
 
@@ -1604,18 +1713,18 @@ proptest! {
         roots in prop::sample::subsequence((-10i128..=10).collect::<Vec<_>>(), 12..=17),
         numerator in prop::collection::vec(coefficient(), 0..6),
     ) {
-        let int = |n: i128| Rational::integer(n).unwrap();
+        let int = |n: i128| Rational::integer(n);
         let linear = |a: i128| Poly::new(vec![int(-a), int(1)]).unwrap();
         let without = |k: usize| roots.iter().enumerate().filter(|&(j, _)| j != k)
             .fold(Poly::constant(int(1)), |q, (_, &a)| q.checked_mul(&linear(a)).unwrap());
         let r = Poly::new(numerator).unwrap();
         let n = roots.len();
         let columns: Vec<Poly> = (0..n).map(without).collect();
-        let at = |p: &Poly, i: usize| p.coeffs().get(i).copied().unwrap_or(Rational::ZERO);
+        let at = |p: &Poly, i: usize| p.coeffs().get(i).cloned().unwrap_or(Rational::ZERO);
         let rows: Vec<Vec<Rational>> = (0..n).map(|i| columns.iter().map(|c| at(c, i)).collect()).collect();
         let rhs: Vec<Rational> = (0..n).map(|i| at(&r, i)).collect();
         let expected: Vec<Rational> = (0..n)
-            .map(|k| r.eval(int(roots[k])).unwrap().checked_div(columns[k].eval(int(roots[k])).unwrap()).unwrap())
+            .map(|k| r.eval(&int(roots[k])).unwrap().checked_div(&columns[k].eval(&int(roots[k])).unwrap()).unwrap())
             .collect();
         prop_assert_eq!(solve_linear(&rows, &rhs), Some(expected), "roots {:?}, numerator {:?}", roots, r);
     }
@@ -1697,7 +1806,7 @@ fn solvable_poly() -> impl Strategy<Value = (Poly, Vec<Rational>, Option<(i128, 
         let non_real = p.degree().unwrap() - linear; // 0, or 2 for the irreducible quadratic
         let p = match quadratic {
             Some((b, c)) => {
-                let int = |n: i128| Rational::integer(n).unwrap();
+                let int = |n: i128| Rational::integer(n);
                 p.checked_mul(&Poly::new(vec![int(c), int(b), int(1)]).unwrap()).unwrap()
             }
             None => p,
@@ -1724,14 +1833,14 @@ proptest! {
         prop_assert!(values.windows(2).all(|w| w[0] < w[1]), "{f}: {found} isn't in order");
         // the rational roots planted, the extra quadratic's when they're rational, and
         // how many irrational ones it adds
-        let int = |n: i128| Rational::integer(n).unwrap();
+        let int = |n: i128| Rational::integer(n);
         let mut real = planted.clone();
         let mut irrational = 0;
         if let Some((b, c)) = quadratic {
-            match Integer::new(b * b - 4 * c).unwrap().sqrt_exact() {
+            match Integer::from(b * b - 4 * c).sqrt_exact() {
                 Some(k) => {
-                    for k in [-Rational::from(k), Rational::from(k)] {
-                        real.push(int(-b).checked_add(k).unwrap().checked_div(int(2)).unwrap());
+                    for k in [-Rational::from(k.clone()), Rational::from(k)] {
+                        real.push(int(-b).checked_add(&k).unwrap().checked_div(&int(2)).unwrap());
                     }
                 }
                 None => irrational = 2,
@@ -1740,7 +1849,7 @@ proptest! {
         real.sort();
         real.dedup();
         for r in &real {
-            prop_assert!(found.roots.contains(&Expr::Num(Number::Exact(*r))), "{f}: {r} missing from {found}");
+            prop_assert!(found.roots.contains(&Expr::Num(Number::Exact(r.clone()))), "{f}: {r} missing from {found}");
         }
         prop_assert_eq!(found.roots.len(), real.len() + irrational, "{}: {}", f, found);
         prop_assert_eq!(found.non_real, non_real, "{}: {}", f, found);
@@ -1751,9 +1860,9 @@ proptest! {
     #[test]
     fn square_roots_square_back(q in coefficient()) {
         let q = if q.signum() < 0 { -q } else { q };
-        let root = Expr::call(Func::Sqrt, Expr::Num(Number::Exact(q)));
+        let root = Expr::call(Func::Sqrt, Expr::Num(Number::Exact(q.clone())));
         let squared = Expr::bin(BinOp::Mul, root.clone(), root.clone());
-        prop_assert_eq!(simplify(&squared).expr, Expr::Num(Number::Exact(q)));
+        prop_assert_eq!(simplify(&squared).expr, Expr::Num(Number::Exact(q.clone())));
         let cubed = Expr::bin(BinOp::Pow, root.clone(), Expr::int(3));
         let expected = Expr::bin(BinOp::Mul, Expr::Num(Number::Exact(q)), root);
         prop_assert_eq!(simplify(&cubed).expr, simplify(&expected).expr);

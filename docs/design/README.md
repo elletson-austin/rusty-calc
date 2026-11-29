@@ -15,9 +15,9 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [multivariable.md](multivariable.md) | M1–M6: 3D box, tangents, dragging, gradients, `hessdet`, polish, regions | M | built |
 | [special-functions.md](special-functions.md) | Step 6: gamma family, `x!`, trig family, erf and beta, Bessel J | F | built |
 | [odes.md](odes.md) | Step 5: ODE systems in prime notation, RK4 (Euler on request), solution curves, slopes, arrows, second order; particles on the GPU and the Lorenz demo | S | built |
-| [gpu-compute.md](gpu-compute.md) | Front G: what the GPU computes (not only draws); its rules (mathcore writes WGSL text, a CPU reference and a test for each, naga checks); G1 rates as WGSL, G2 the compute pipeline, G3 a budget | G | G1–G3 built; G4 next |
+| [gpu-compute.md](gpu-compute.md) | Front G: what the GPU computes (not only draws); its rules (mathcore writes WGSL text, a CPU reference and a test for each, naga checks); G1 rates as WGSL, G2 the compute pipeline, G3 a budget, G4 constants as inputs | G | G1–G4 built (G4 2026-11-28); next: candidates, measured first |
 | [complex.md](complex.md) | Step 8: complex numbers, opt-in | S | decided, revised by O3 |
-| [numbers.md](numbers.md) | O4: exact integers and fractions; one `Integer` type, better gcd and elimination, bigints later | O, C | built (O4a–O4c) |
+| [numbers.md](numbers.md) | O4: exact integers and fractions; one `Integer` type, better gcd and elimination; bigints (built in I3a) | O, C | built (O4a–O4c, I3a) |
 | [derivatives.md](derivatives.md) | D1 dual numbers (derivatives at points, one direction per pass); D2 the Jacobian as the one derivative | D | D1 built; D2 a design |
 | [values.md](values.md) | O3: what a value is: a space → a space (field^shape each side); complex in `Expr`, shapes above; naming, styles, type errors | O | decided |
 | [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests, mathcore's concerns in folders | O | O1–O6 done |
@@ -25,6 +25,8 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [cas/c1-canon.md](cas/c1-canon.md) | C1: `Rational`, `Number` in `Expr`, `Canon`, `simplify` with guards, `meaning` | C | built |
 | [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |
 | [cas/c3-integration.md](cas/c3-integration.md) | C3: antiderivatives (`integrate(f, x)`), exact definite integrals where f is defined everywhere, SIN's methods | I (from C) | built |
+| [cas/i2-trig-powers.md](cas/i2-trig-powers.md) | I2: trig powers by reduction formulas (sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ), product-to-sum; each rule cites Stewart | I | decided |
+| [cas/i3-risch.md](cas/i3-risch.md) | I3: the Risch algorithm, the fallback that decides (rational functions, exp and ln towers; no tan, no roots); bigints, `Poly<K>`, `RootSum`; stages I3a–I3f | I | decided; I3a (bigints) built |
 | [cas/c4-solving.md](cas/c4-solving.md) | C4: `solve(x^2 = 2, x)`, exact first; ℂ roots noted; families with `{n ∈ ℤ}`; linear systems; owns `solve` (7c adds numeric roots inside it) | C | decided; C4a built |
 | [cas/domain.md](cas/domain.md) | C2c′: the domain in the tree, `Expr::Guarded` | C | built |
 

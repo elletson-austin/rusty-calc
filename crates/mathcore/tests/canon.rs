@@ -203,13 +203,15 @@ fn numbers_that_dont_work_out_stay_written() {
     assert_eq!(canonical("-1/(0*pi)"), "-1/0"); // 0·pi is 0
     assert_eq!(canonical("x/0^3*(1/0)"), "x/0");
     assert_eq!(canonical("(1/3)/0"), "1/3/0");
-    assert_eq!(canonical("2^1000"), "2^1000");
-    assert_eq!(canonical("2^1000*2^1000"), "2^2000");
-    assert_eq!(canonical("(-2)^1001"), "(-2)^1001");
-    assert_eq!(canonical("(1/3)^-1000"), "1/(1/3)^1000");
-    // an exact sum that overflows i128 turns approximate, as Number::fold does
+    // powers work out up to MAX_BITS (I3a: 2^1000 is its 302 digits); past it, as written
+    assert_eq!(canonical("2^1000").len(), 302);
+    assert_eq!(canonical("2^100000"), "2^100000");
+    assert_eq!(canonical("2^100000*2^100000"), "2^200000");
+    assert_eq!(canonical("(-2)^100001"), "(-2)^100001");
+    assert_eq!(canonical("(1/3)^-100000"), "1/(1/3)^100000");
+    // an exact sum that would have overflowed i128 is exact now
     let big = "100000000000000000000000000000000000000";
-    assert!(canonical(&format!("{big}*x + {big}*x + {big}*x")).starts_with("approx("));
+    assert_eq!(canonical(&format!("{big}*x + {big}*x + {big}*x")), "3e38*x");
     // a number that can't be multiplied into a sum exactly stays outside it
     assert_eq!(canonical("1e20*(x + 1e20)"), "1e20*(x + 1e20)");
 }

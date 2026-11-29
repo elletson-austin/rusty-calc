@@ -9,7 +9,7 @@
 use mathcore::{MAX_LEVELS, compile, contour_levels, diff, expand_calculus, parse, simplify};
 
 /// (case, what Rust answers instead). Each one is explained in docs/python-differences.md.
-const KNOWN_DIFFERENCES: [(&str, &str); 30] = [
+const KNOWN_DIFFERENCES: [(&str, &str); 31] = [
     // wrong argument counts are parse errors in Rust, so show() can't print them back
     ("show; sin(x, 2)", "error"),
     // simplifying through the canonical form (Track C, C1d): terms collected and in a fixed
@@ -46,6 +46,9 @@ const KNOWN_DIFFERENCES: [(&str, &str); 30] = [
     // and exact definite integrals where f and the answer are defined everywhere
     ("show; integrate(t^2, t, 0, x)", "x^3/3"),
     ("diff; integrate(t*x, t, 0, 1); x", "0.5"),
+    // exact numbers up to MAX_BITS (I3a, cas/i3-risch.md): 10^400 is worked out, where a
+    // float overflowed in Python and it stayed written
+    ("show; 10^400", "1e400"),
 ];
 
 fn rust_answer(fields: &[&str]) -> String {
@@ -150,6 +153,9 @@ fn known_differences_mean_the_same() {
                 compared += 1;
             }
         }
-        assert!(compared > 0 || case == "show; 0^-1", "{case}: never a number on the grid");
+        if compared == 0 && case != "show; 0^-1" {
+            // past f64 everywhere (10^400 since I3a): then the same exact number
+            assert_eq!(simplify(&a).expr, simplify(&b).expr, "{case}: never a number on the grid");
+        }
     }
 }

@@ -5,17 +5,22 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-11-26)
+## Start here (as of 2026-11-29)
 
-**Next: the user's pick of front.** Most recent: Step 5e4, flows measured on the RTX 5070
-and the Intel GPU (stepping cheap, drawing what costs, long shaders slow to compile); Step
-5 is done (2026-11-26, front S; G3). What each front offers next, alphabetically (details
+**Next: the user's pick of front.** Most recent: I3a (2026-11-29, front I), big integers:
+every exact number holds up to 2^32768 (nearly 10 000 digits), so 2^1000 is its digits and
+1e300 is exact; the first step of the Risch algorithm (`cas/i3-risch.md`, "I3a as built").
+What each front offers next, alphabetically (details
 under "Fronts"):
 
 - **C, the CAS:** C4b `i` and ℂ roots, then C4c ℤ (`{n ∈ ℤ}`), C4d, C4e.
 - **D, derivatives:** D2 waits for Step 9.
-- **G, GPU compute:** G4 constants as uniforms (slider drags stop recompiling).
-- **I, integration:** trig powers, a quadratic to a power, a `steps` command.
+- **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
+  GPU) are measured first.
+- **I, integration:** I2 trig powers (decided 2026-11-29, `cas/i2-trig-powers.md`), then a
+  quadratic to a power, a `steps` command; I3 the Risch algorithm (decided 2026-11-29,
+  `cas/i3-risch.md`): I3a done; next I3b `Poly<K>` and I3c rational functions, then a
+  judgment call on the rest.
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
@@ -74,8 +79,10 @@ details are.
   `step_all`; built with 5e2).
 - Done 2026-11-26: G3, the budget measured (with 5e4): stepping cheap at every bound,
   drawing what costs, shaders slow to compile when long; no per-frame limit needed.
-- Next: G4, constants as uniforms, so a slider drag doesn't recompile the shader.
-- Later, candidates to measure first: surfaces and contours sampled on the GPU, M6d's
+- Done 2026-11-28: G4, constants as inputs: the particles' WGSL reads every defined
+  constant from a buffer (`rc_constants`), so a slider drag changes numbers, not the
+  shader (a tick was 8 ms for Lorenz, seconds for long rates).
+- Next, candidates to measure first: surfaces and contours sampled on the GPU, M6d's
   restricted ∫∫.
 - Touches: mathcore (numeric/wgsl.rs), app (viewport/gpu.rs), the app's tests (naga).
 
@@ -84,11 +91,23 @@ details are.
   u-substitution, parts, partial fractions; ~96% of random integrands with an elementary
   antiderivative), exact definite integrals where f and the answer are defined everywhere,
   steps recorded ("C3 as built").
-- Next, when wanted: trig powers (sinᵐ·cosⁿ, tan²); a quadratic to a power (1/(1 + x²)², by
+- Now: I2, trig powers (`i2-trig-powers.md`, decided 2026-11-29): reduction formulas for
+  sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ, odd powers too; product-to-sum for different angles; each
+  rule cites Stewart by section. Not the hyperbolic mirror.
+- Next, when wanted: a quadratic to a power (1/(1 + x²)², by
   the reduction formula); a `steps` command showing the recorded steps (decision 4);
   exact definite integrals where f is undefined only outside [a, b] (∫₁² 1/x = ln 2), with
   Track C's interval bounds.
-- Touches: mathcore (cas/integrate.rs, work_out.rs, cas/canon.rs).
+- Then: I3, the Risch algorithm (`i3-risch.md`, decided 2026-11-29): the fallback after
+  SIN that finds the antiderivative or proves there's none, for rational functions and
+  towers of exp and ln (scope revised 2026-11-29: no tan, no roots, where every system but
+  FriCAS stops); log parts as ln/atan, else a `RootSum`. Done 2026-11-29: I3a homemade
+  bigints (exact numbers up to 2^32768; "I3a as built"). Next: I3b generic `Poly<K>`, then
+  I3c rational functions (a complete decision procedure); then, decided after I3c (a
+  multi-session project, "How practical each stage is"): I3d the tower, I3e–I3f ln and
+  exp. That is the whole plan (tan and roots out of scope).
+- Touches: mathcore (cas/integrate.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
+  a new cas/risch/, lang/expr.rs).
 
 **M: The multivariable pass** → `docs/design/multivariable.md`
 - Done: M1–M6 (the 3D box, tangents, dragging and points, gradient fields, `hessdet`,

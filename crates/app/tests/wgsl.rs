@@ -101,6 +101,25 @@ fn the_stepping_template_with_rates_is_valid_wgsl() {
 }
 
 #[test]
+fn rates_reading_constants_are_valid_with_the_template() {
+    // G4: a particles line's rates read defined constants from `rc_constants`, which the
+    // template declares; directly, through a function, in the plane and in a guard
+    let template = include_str!("../src/viewport/flow.wgsl");
+    let lines = ["a = 2", "k = 3*a", "f(u) = a*u^2 - k"];
+    let parsed: Vec<_> = lines.iter().map(|l| parse_definition(l).unwrap()).collect();
+    let defs = Definitions::new(&parsed).unwrap();
+    for system in ["x' = a*y, y' = -k*x", "x' = f(y), y' = -x, z' = a", "y' = a*x - f(y) {y < k}"] {
+        let flow = mathcore::particle_flow(&parse_ode_with(system, &defs).unwrap(), false).unwrap();
+        assert!(!flow.constants().is_empty(), "{system}");
+        let rates = flow.wgsl_rates();
+        assert!(rates.contains("rc_constants["), "{system}: {rates}");
+        if let Err(error) = validate(&format!("{rates}\n{template}")) {
+            panic!("{system}: naga refused the stepping module:\n{error}\n{rates}");
+        }
+    }
+}
+
+#[test]
 fn naga_refuses_what_it_should() {
     // the check can fail: a literal too big for f32 (what `rc_inf()` stands in for), and an
     // unknown name

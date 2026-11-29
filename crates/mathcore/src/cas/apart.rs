@@ -144,7 +144,7 @@ fn split(p: &Poly, q: &Poly, x: &Canon) -> Result<Vec<Canon>> {
         let (rest, _) = q.div_rem(&below).ok_or_else(too_big)?;
         columns.push(if u.x_part { rest.checked_mul(&x_poly).ok_or_else(too_big)? } else { rest });
     }
-    let at = |poly: &Poly, k: usize| poly.coeffs().get(k).copied().unwrap_or(Rational::ZERO);
+    let at = |poly: &Poly, k: usize| poly.coeffs().get(k).cloned().unwrap_or(Rational::ZERO);
     let rows: Vec<Vec<Rational>> = (0..n).map(|k| columns.iter().map(|c| at(c, k)).collect()).collect();
     let rhs: Vec<Rational> = (0..n).map(|k| at(&r, k)).collect();
     let values = solve_linear(&rows, &rhs).ok_or_else(too_big)?;
@@ -154,10 +154,10 @@ fn split(p: &Poly, q: &Poly, x: &Canon) -> Result<Vec<Canon>> {
         let u = &unknowns[i];
         let numerator = if u.x_part {
             i += 2;
-            Poly::new(vec![values[i - 1], values[i - 2]]).ok_or_else(too_big)?
+            Poly::new(vec![values[i - 1].clone(), values[i - 2].clone()]).ok_or_else(too_big)?
         } else {
             i += 1;
-            Poly::constant(values[i - 1])
+            Poly::constant(values[i - 1].clone())
         };
         if numerator.is_zero() {
             continue;

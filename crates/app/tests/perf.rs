@@ -149,6 +149,28 @@ fn a_new_shader_when_a_slider_moves() {
 
 #[test]
 #[ignore = "needs a GPU; prints measurements"]
+fn a_slider_tick_in_the_app() {
+    // G4: the Lorenz preset playing, ρ moved every frame, against frames that move nothing.
+    // The constants are written to a buffer: the shader isn't compiled again.
+    let _turn = gpu_turn();
+    println!("\na slider tick in the app, the Lorenz preset playing (100,000 particles):");
+    let (mut harness, _state) = harness();
+    harness.state_mut().session.apply(|doc| document::actions::add_preset(doc, document::Preset::Lorenz));
+    let (rho, _) = harness.state().session.doc().definition_named("rho").unwrap();
+    let still = average(5, 30, || {
+        harness.step();
+    });
+    let mut value = 28.0;
+    let sliding = average(5, 30, || {
+        value = if value > 28.0 { 27.0 } else { 29.0 };
+        harness.state_mut().session.apply(|doc| document::actions::slide(doc, rho, value));
+        harness.step();
+    });
+    println!("  {:>7.2} ms a frame still, {:>7.2} ms a frame sliding ρ", ms(still), ms(sliding));
+}
+
+#[test]
+#[ignore = "needs a GPU; prints measurements"]
 fn whole_frames_of_the_app() {
     // the egui UI, the viewport's meshes, stepping and drawing particles: what you see
     let _turn = gpu_turn();

@@ -1,14 +1,13 @@
 //! Exact numbers: whole numbers (`Integer`) and fractions (`Rational`), the numbers of the
 //! CAS (docs/design/numbers.md, O4a).
 //!
-//! Only this folder knows how they're stored (an `i128` today). Everything else uses their
-//! methods, so moving to arbitrarily large integers later changes these two files and
-//! nothing outside them. The one exception: both are `Copy`, which a big integer wouldn't
-//! be; dropping `Copy` would be part of that move, with the compiler pointing at each
-//! place that relies on it.
+//! Only this folder knows how they're stored: an `i64` inline, or the limbs of a big
+//! magnitude (`nat.rs`, since I3a, docs/design/cas/i3-risch.md), up to `MAX_BITS`.
+//! Everything else uses their methods.
 
 mod integer;
+mod nat;
 mod rational;
 
-pub use integer::Integer;
+pub use integer::{Integer, MAX_BITS};
 pub use rational::Rational;

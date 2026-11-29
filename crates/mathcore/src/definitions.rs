@@ -5,9 +5,15 @@
 //! becomes f's body with `2y` put in for its parameter. `diff(f(x, y), x)` works because
 //! `f` is already written out.
 //!
+//! One reading keeps constants' names: `parse_naming_constants`, for the GPU's text, which
+//! reads constants as inputs so a slider's drag doesn't change it (G4,
+//! docs/design/gpu-compute.md). So each function's body is kept twice, with its constants'
+//! values and with their names.
+//!
 //! ```text
 //! [Definition] (what was typed) ──Definitions::new──▶ Definitions (resolved, in order)
 //! text + Definitions ──parse_with──▶ Expr (only axes, parameters, bound variables)
+//! text + Definitions ──parse_naming_constants──▶ Expr (also the constants' names)
 //! ```
 //!
 //! Rules:
@@ -29,7 +35,7 @@ use crate::lang::expr::{Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, s
 use crate::lang::number::Number;
 use crate::lang::tokenizer::{Tok, function_names, tokenize_with};
 use crate::numeric::compile::compile;
-use crate::work_out::parse_in;
+use crate::work_out::{Constants, parse_in, parse_keeping};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
 /// so this keeps tokenizing fast.
@@ -172,7 +178,13 @@ fn check_name(name: &str) -> Result<()> {
 #[derive(Debug, Clone, PartialEq)]
 enum Resolved {
     Constant(Number),
-    Function { params: Vec<String>, body: Expr },
+    Function {
+        params: Vec<String>,
+        body: Expr,
+        /// The body with each constant left as its name, for the GPU's text
+        /// (`Constants::Names`, G4).
+        naming_constants: Expr,
+    },
 }
 
 /// What's wrong with one definition, from `Definitions::resolve_each`.
@@ -412,7 +424,8 @@ impl Definitions {
             }
             return Ok(Resolved::Constant(value));
         }
-        Ok(Resolved::Function { params: def.params.clone(), body })
+        let naming_constants = parse_keeping(&def.body, self, &params, Constants::Names)?;
+        Ok(Resolved::Function { params: def.params.clone(), body, naming_constants })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -427,7 +440,7 @@ impl Definitions {
     /// A constant's value.
     pub fn value(&self, name: &str) -> Option<Number> {
         match self.resolved.get(name)? {
-            Resolved::Constant(value) => Some(*value),
+            Resolved::Constant(value) => Some(value.clone()),
             Resolved::Function { .. } => None,
         }
     }
@@ -436,7 +449,7 @@ impl Definitions {
     /// (so only the parameters, and bound variables, are left in it).
     pub(crate) fn function(&self, name: &str) -> Option<(&[String], &Expr)> {
         match self.resolved.get(name)? {
-            Resolved::Function { params, body } => Some((params, body)),
+            Resolved::Function { params, body, .. } => Some((params, body)),
             Resolved::Constant(_) => None,
         }
     }
@@ -450,10 +463,15 @@ impl Definitions {
     }
 
     /// `name(args)` written out: the function's body with each argument put in for its
-    /// parameter. Refused before it's built if it would be too large.
-    pub(crate) fn call(&self, name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
-        let Some(Resolved::Function { params, body }) = self.resolved.get(name) else {
+    /// parameter, and its constants as `constants` says. Refused before it's built if it
+    /// would be too large.
+    pub(crate) fn call(&self, name: &str, args: Vec<Expr>, pos: usize, constants: Constants) -> Result<Expr> {
+        let Some(Resolved::Function { params, body, naming_constants }) = self.resolved.get(name) else {
             return Err(MathError::at(format!("Unknown function {name}()"), pos));
+        };
+        let body = match constants {
+            Constants::Values => body,
+            Constants::Names => naming_constants,
         };
         if args.len() != params.len() {
             let message = format!("{name}() takes {} argument(s), not {}", params.len(), args.len());

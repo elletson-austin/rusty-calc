@@ -51,7 +51,7 @@ pub use cas::linear::{MAX_UNKNOWNS, solve_linear};
 pub use cas::poly::{Poly, SquareFree};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use cas::solve::{Solutions, solve_equation};
-pub use exact::{Integer, Rational};
+pub use exact::{Integer, MAX_BITS, Rational};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, children, depth, format_number,
@@ -96,4 +96,4 @@ pub use sampling::{
     ContourLevel, Point, Segment3, sample_contours, sample_curve, sample_parametric, sample_surface,
 };
 pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
-pub use work_out::{parse, parse_with};
+pub use work_out::{parse, parse_naming_constants, parse_with};

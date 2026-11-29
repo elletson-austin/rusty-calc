@@ -38,9 +38,17 @@ fn too_many_unknowns_or_too_big_is_none() {
     let identity: Vec<Vec<Rational>> =
         (0..n).map(|i| (0..n).map(|j| q(i128::from(i == j), 1)).collect()).collect();
     assert_eq!(solve_linear(&identity, &vec![q(1, 1); n]), None);
-    // an answer past i128: u = big², v = big
+    // an answer past i128, u = big², v = big: exact since I3a
     let big = i128::MAX / 2;
-    assert_eq!(solve_linear(&ints(&[&[1, -big], &[0, 1]]), &[q(0, 1), q(big, 1)]), None);
+    let square = q(big, 1).checked_mul(&q(big, 1)).unwrap();
+    assert_eq!(
+        solve_linear(&ints(&[&[1, -big], &[0, 1]]), &[q(0, 1), q(big, 1)]),
+        Some(vec![square, q(big, 1)])
+    );
+    // and one past MAX_BITS is none: u = huge², with huge of 20 000 bits
+    let huge = Rational::integer(2).pow(20_000).unwrap();
+    let rows = vec![vec![Rational::ONE, -huge.clone()], vec![Rational::ZERO, Rational::ONE]];
+    assert_eq!(solve_linear(&rows, &[Rational::ZERO, huge]), None);
 }
 
 #[test]

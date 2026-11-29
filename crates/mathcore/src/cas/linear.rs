@@ -52,13 +52,13 @@ pub fn solve_linear(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Rati
 /// it wasn't modulo the prime. `None` when that doesn't happen within `MAX_PRIMES` primes.
 fn solve_by_primes(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Rational>> {
     let mut whole: Vec<Vec<Integer>> = Vec::with_capacity(rows.len());
-    for (row, &b) in rows.iter().zip(rhs) {
-        let equation = [row.as_slice(), &[b]].concat();
+    for (row, b) in rows.iter().zip(rhs) {
+        let equation = [row.as_slice(), std::slice::from_ref(b)].concat();
         let content = Rational::content(&equation)?;
         if content.is_zero() {
             return None; // 0 = 0: no single solution, for the elimination to say
         }
-        whole.push(equation.iter().map(|q| q.checked_div(content)?.to_integer()).collect::<Option<_>>()?);
+        whole.push(equation.iter().map(|q| q.checked_div(&content)?.to_integer()).collect::<Option<_>>()?);
     }
     let mut known: Option<Crt> = None;
     let mut singular = 0;
@@ -87,12 +87,12 @@ fn solve_by_primes(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Ratio
 
 /// Whether `u` solves `rows`·u = `rhs` exactly; `None` on overflow.
 fn solves(rows: &[Vec<Rational>], rhs: &[Rational], u: &[Rational]) -> Option<bool> {
-    for (row, &b) in rows.iter().zip(rhs) {
+    for (row, b) in rows.iter().zip(rhs) {
         let mut sum = Rational::ZERO;
-        for (&a, &x) in row.iter().zip(u) {
-            sum = sum.checked_add(a.checked_mul(x)?)?;
+        for (a, x) in row.iter().zip(u) {
+            sum = sum.checked_add(&a.checked_mul(x)?)?;
         }
-        if sum != b {
+        if sum != *b {
             return Some(false);
         }
     }
@@ -105,7 +105,7 @@ fn solves(rows: &[Vec<Rational>], rhs: &[Rational], u: &[Rational]) -> Option<bo
 fn solve_mod(m: &[Vec<Integer>], p: u64) -> Option<Vec<u64>> {
     let n = m.len();
     let mut m: Vec<Vec<u64>> =
-        m.iter().map(|row| row.iter().map(|&c| modular::residue(c, p)).collect()).collect();
+        m.iter().map(|row| row.iter().map(|c| modular::residue(c, p)).collect()).collect();
     for col in 0..n {
         let pivot = (col..n).find(|&r| m[r][col] != 0)?;
         m.swap(col, pivot);
@@ -124,7 +124,7 @@ fn solve_mod(m: &[Vec<Integer>], p: u64) -> Option<Vec<u64>> {
             }
         }
     }
-    Some(m.into_iter().map(|row| row[n]).collect())
+    Some(m.into_iter().map(|mut row| row.swap_remove(n)).collect())
 }
 
 /// The solution by Gauss–Jordan elimination over the fractions: `None` when singular or on
@@ -133,26 +133,26 @@ fn gauss_jordan(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Rational
     let n = rows.len();
     // the augmented matrix [A | b]
     let mut m: Vec<Vec<Rational>> =
-        rows.iter().zip(rhs).map(|(row, &b)| [row.as_slice(), &[b]].concat()).collect();
+        rows.iter().zip(rhs).map(|(row, b)| [row.as_slice(), std::slice::from_ref(b)].concat()).collect();
     for col in 0..n {
         // a row at or below the diagonal with a number in this column: none means singular
         let pivot = (col..n).find(|&r| !m[r][col].is_zero())?;
         m.swap(col, pivot);
-        let lead = m[col][col];
+        let lead = m[col][col].clone();
         for entry in m[col].iter_mut() {
-            *entry = entry.checked_div(lead)?;
+            *entry = entry.checked_div(&lead)?;
         }
         // clear the column everywhere else (Gauss–Jordan: no back substitution needed)
         let pivot_row = m[col].clone();
         for (r, row) in m.iter_mut().enumerate() {
-            let factor = row[col];
+            let factor = row[col].clone();
             if r == col || factor.is_zero() {
                 continue;
             }
-            for (entry, &p) in row[col..].iter_mut().zip(&pivot_row[col..]) {
-                *entry = entry.checked_sub(factor.checked_mul(p)?)?;
+            for (entry, p) in row[col..].iter_mut().zip(&pivot_row[col..]) {
+                *entry = entry.checked_sub(&factor.checked_mul(p)?)?;
             }
         }
     }
-    Some(m.into_iter().map(|row| row[n]).collect())
+    Some(m.into_iter().map(|mut row| row.swap_remove(n)).collect())
 }

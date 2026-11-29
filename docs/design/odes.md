@@ -755,7 +755,9 @@ Rates of growing length (g nested 1–6 deep): **stepping hardly cares** (9,556 
 - **No per-frame work limit is needed**: a frame's stepping is at most a few ms at every
   bound (one step a frame since 5e5); drawing is what costs, and it's bounded by the counts.
 - **Slider drags recompile the shader** (8 ms a tick for Lorenz, much more for long
-  rates): fixed later by **G4, constants as uniforms** (front G), not here.
+  rates): fixed later by **G4, constants as uniforms** (front G), not here. Done
+  2026-11-28: a drag writes the constants to a buffer, the shader stays
+  (`gpu-compute.md`, "G4 as built").
 
 **Found:**
 

@@ -269,3 +269,71 @@ fn what_a_particle_flow_refuses() {
         assert!(error.contains(says), "{text}: {error}");
     }
 }
+
+// ---- constants as inputs: a slider's drag doesn't change the text (G4) -----------------
+
+fn defs(lines: &[&str]) -> Definitions {
+    let parsed: Vec<_> = lines.iter().map(|l| parse_definition(l).unwrap()).collect();
+    Definitions::new(&parsed).unwrap()
+}
+
+/// `system`'s particle flow with `defs`: its text and its constants' values.
+fn flow_with(system: &str, defs: &Definitions) -> (String, Vec<f64>) {
+    let system = parse_ode_with(system, defs).unwrap_or_else(|e| panic!("{system}: {e}"));
+    let flow = particle_flow(&system, false).unwrap_or_else(|e| panic!("{e}"));
+    (flow.wgsl_rates(), flow.constants().to_vec())
+}
+
+#[test]
+fn a_constant_is_read_from_the_constants_not_pasted_in() {
+    let (text, values) = flow_with("x' = a*y, y' = -x", &defs(&["a = 2.5"]));
+    let rates = &text[text.find("fn rates(").unwrap()..];
+    assert!(rates.contains("rc_constants[0] * s.y"), "{rates}");
+    assert!(!rates.contains("2.5f"), "{rates}");
+    assert_eq!(values, [2.5]);
+}
+
+#[test]
+fn a_new_value_keeps_the_text() {
+    // what a slider drag does: the same names, other values
+    let lorenz = "x' = sigma*(y - x), y' = x*(rho - z) - y, z' = x*y - b*z";
+    let (before, old) = flow_with(lorenz, &defs(&["sigma = 10", "rho = 28", "b = 8/3"]));
+    let (after, new) = flow_with(lorenz, &defs(&["sigma = 10", "rho = 99.5", "b = 8/3"]));
+    assert_eq!(before, after);
+    // in name order: b, rho, sigma
+    assert_eq!(old, [8.0 / 3.0, 28.0, 10.0]);
+    assert_eq!(new, [8.0 / 3.0, 99.5, 10.0]);
+}
+
+#[test]
+fn constants_inside_functions_and_other_constants_are_inputs_too() {
+    // f's body uses a; k is worked out from a, and is an input with its own value
+    let rates = |a: &str| flow_with("x' = f(y), y' = -k*x", &defs(&[a, "k = 2*a", "f(u) = a*u + 1"]));
+    let (text, values) = rates("a = 3");
+    assert_eq!(values, [3.0, 6.0], "a, then k");
+    assert!(text.contains("rc_constants[0]") && text.contains("rc_constants[1]"), "{text}");
+    assert_eq!(rates("a = -0.5"), (text, vec![-0.5, -1.0]));
+}
+
+#[test]
+fn constants_follow_a_flow_in_the_plane() {
+    // one equation: the inputs are (x, y), then the constants
+    let (text, values) = flow_with("y' = c*x - y", &defs(&["c = 4"]));
+    let rates = &text[text.find("fn rates(").unwrap()..];
+    assert!(rates.contains("rc_constants[0] * s.x"), "{rates}");
+    assert_eq!(values, [4.0]);
+    // a constant the rates don't use isn't an input
+    let (_, values) = flow_with("y' = -y", &defs(&["c = 4"]));
+    assert!(values.is_empty());
+}
+
+#[test]
+fn rates_that_grow_too_much_with_names_keep_the_values() {
+    // with values, (y + a + b + c + d)^12 expands in y alone; with names, in five atoms,
+    // past expand's limit: the flow still runs, with the values in its text
+    let defs = defs(&["a = 1", "b = 2", "c = 3", "d = 4"]);
+    let system = parse_ode_with("y' = expand((y + a + b + c + d)^12)", &defs).unwrap();
+    let flow = particle_flow(&system, false).unwrap();
+    assert!(flow.constants().is_empty());
+    assert!(!flow.wgsl_rates().contains("rc_constants"));
+}

@@ -1,0 +1,266 @@
+# I3: the Risch algorithm
+
+Status: decided; I3a built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
+Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7)
+
+Front I's third step, after I2: decide whether an elementary antiderivative exists, and
+find it when it does. C3 left this out of scope (`c3-integration.md`, "Where it starts");
+the user brought it in on 2026-11-29.
+
+## Where it starts
+
+- `integrate(f, x)` runs SIN's methods (C3) and, after I2, trig reductions. When they fail
+  the message can't tell "none exists" from "not found" (C3's decision 3).
+- `Integer` is an i128 (`exact/integer.rs`); `numbers.md` decision 3 left "homemade or a
+  crate" for when bigints were needed. Subresultants and Hermite reduction outgrow i128
+  on ordinary inputs, so they are needed now.
+- `Poly` is one atom with `Rational` coefficients. Risch works over a tower of
+  differential fields ℚ(x)(t₁)…(tₙ), each tᵢ a log or an exp of the field below, so
+  polynomials need coefficients that are themselves fractions of polynomials.
+- No algebraic numbers yet (C4b). The log part of ∫ 1/(x³ + x + 1) sums over the roots
+  of an irreducible cubic.
+- Stewart §7.5 ("Can We Integrate All Continuous Functions?") says e^(x²) and sin(x)/x have
+  no elementary antiderivative but doesn't prove it. This step proves it for e^(x²) and the
+  like, per integrand; sin(x)/x stays undecided (trig is out of scope, decision 1).
+
+How others do it: Axiom/FriCAS has the most complete Risch (Bronstein wrote much of it,
+including the algebraic case); Maple and Mathematica run it behind heuristics; SymPy's
+`risch_integrate` covers the transcendental case for exp and ln (no tan), after
+`manualintegrate` and heuristics fail. Reference for every rule here: Manuel Bronstein,
+*Symbolic Integration I: Transcendental Functions*, 2nd ed. (2005).
+
+## Decisions (2026-11-29, the user's, in menus)
+
+1. **Scope (revised 2026-11-29, the user's, after "how practical is it?" and "why isn't
+   there a full implementation?"): rational functions, exp and ln, where every system but
+   FriCAS stops.** Decided: ∫ of a rational function of x and towers of exp and ln over
+   it (Bronstein ch. 2 and 5–7, the exponential and primitive cases); sinh and cosh come
+   in through exp. Out of scope: the tan case (Bronstein §5.10 and ch. 8: few systems
+   have it, SymPy doesn't, and its answers jump at π) and every algebraic integrand
+   (below). Trig gets in later through e^(ix) once C4b brings i, if wanted then. First
+   decided as "as many as it can, trig included: towers of ln, exp and tan"; revised
+   when the costs were laid out ("How practical each stage is").
+2. **Algebraic integrands are out (revised the same day).** Risch's papers only sketched
+   them; Trager's algorithm needs integral bases and divisors on curves, the mixed case
+   (√(eˣ + 1)) is partly still research, and Bronstein's volume II never appeared. √ of
+   a quadratic stays with SIN's table and substitutions (C3, I2). First decided as a last,
+   optional stage I3h (√ of a quadratic by Euler's substitution).
+3. **Risch is the fallback and the decider.** SIN (and I2) run first, since their answers
+   look like the textbook's and record steps. If they find nothing, Risch runs and either
+   finds the answer or proves there is none: "e^(x^2) has no elementary antiderivative".
+   When the integrand is outside what Risch decides (trig, roots, constants it can't decide, or past a
+   bound), the old "may have none" message stays, saying why it couldn't decide.
+   Rejected: Risch replacing SIN (answers unlike the textbook's, no steps); a separate
+   command.
+4. **Homemade bigints in `exact/`** (I3a; also `numbers.md`, closing its decision 3):
+   `Integer` becomes small-or-big, an i128 fast path and limbs past it. No new dependency.
+   Rejected: num-bigint (a dependency in a core crate); keeping i128 and giving up on
+   overflow (Risch would rarely finish a proof).
+5. **Generic `Poly<K>`** over a small `Field` trait. Today's `Poly` becomes
+   `Poly<Rational>`; the tower's coefficients are a second real use (CLAUDE.md's rule on
+   generics). Rejected: one recursive type with no generics.
+6. **Log parts: ln and atan when they can be written, else a `RootSum`.** When the
+   Rothstein–Trager resultant factors over ℚ into linear and quadratic factors, the answer
+   is ln and atan over ℝ (Rioboo's conversion: no i, no jumps). Otherwise it's a new
+   `Expr::RootSum`, Σ over the roots α of p of α·ln(v(α, x)), printed as
+   `rootsum(z^3 + z + 1, z, z*ln(x - q(z)))`, with a note saying why. It plots, `diff`s
+   and evaluates (by p's numeric roots), so there is always a formula. Rejected: an error
+   naming the polynomial; always a RootSum.
+7. **Constants are decided exactly, or the answer is "undecided"** (the same day, from
+   "why isn't there a full implementation?"). Every step asks whether a constant is zero,
+   which can't be decided in general (Richardson's theorem). Here the constants are exact
+   rationals, algebraic numbers (C4b's, as they come), and one transcendental at a time
+   treated as a symbol, π or e (each is proved transcendental, Lindemann and Hermite, so
+   ℚ(π) has no hidden zero). Two at once (π and e: whether they're algebraically
+   independent is unknown) or logs of numbers (ln 2 + ln 3 − ln 6 is 0) make the answer
+   "undecided", never a wrong "none". This is what makes "none" a proof within its scope.
+
+## The tower's type (decision 5, refined)
+
+`Poly<K>` alone fixes the tower's height when the code compiles (`Poly<Frac<Poly<Rational>>>`
+is exactly two levels), but Risch learns the height from the integrand at run time
+(∫ x needs none, ∫ e^(eˣ) two). So:
+
+```text
+exact/   Field trait: zero, one, add, sub, mul, checked_div, is_zero (Option on overflow
+         stays, as in Poly today; with bigints it becomes "past the work bound")
+cas/     Poly<K: Field>   dense, today's algorithms made generic (div_rem, gcd, derivative,
+                          square-free, subresultants), one copy of each
+         Rational: Field  the bottom of every tower
+         Tower: Field     one run-time type: a level number and, above level 0, a reduced
+                          fraction of Poly<Tower> one level down (Box'd), plus the
+                          monomial each level adds (Monomial::{Log(u), Exp(u), Tan(u)},
+                          its derivative Dt in the level below)
+```
+
+Generic code runs on both `Poly<Rational>` (fast, today's uses) and `Poly<Tower>` (Risch).
+`Tower` is plain owned data with `Clone`; no `Rc`. This is the one recursive coefficient
+type; nothing else is generic.
+
+## The stages
+
+Each one is a step with its own "as built" note here, tests first, every rule citing
+Bronstein by section in its doc comment. Stewart has none of these algorithms (its §7.4
+does partial fractions by hand, with no Hermite or Rothstein–Trager), so each rule also
+gets a one-line idea of why it holds here, as I2's decision 3 asks. Bronstein's section
+numbers below are from memory of the 2nd edition, to be checked against a copy.
+
+| Stage | What | Bronstein |
+|---|---|---|
+| **I3a** | Bigints: `Integer` small-or-big (it loses `Copy`, so each use changes once); `Rational` over it; properties against i128 where both fit; stress on huge products | (numbers.md) |
+| **I3b** | `Field`, `Poly<K>`, `Poly<Rational>` replacing `Poly` with no behavior change; subresultant PRS and resultants | §1.4–1.5 |
+| **I3c** | Rational functions, a decision procedure: Hermite reduction (rational part, no factoring), Lazard–Rioboo–Trager (log part from the subresultants), Rioboo's ln → atan over ℝ; `Expr::RootSum` (diff, compile, print, parse, canon) | §2.2, §2.5, §2.8 |
+| **I3d** | The tower: rewrite f as a rational function in monomials over ℚ(x), checking each new one is transcendental over the field below (e^(2x) is (eˣ)², ln(x²) is 2 ln x, e^(ln x) is x); sinh, cosh → exp; atan of a rational function is a primitive monomial (its derivative is rational, so no i); sin, cos, tan and roots → undecided (decisions 1, 2) | ch. 9 (structure theorems), §5.1 |
+| **I3e** | Transcendental Hermite reduction and the residue criterion (the log part exists only if the residues are constants), for every monomial kind; the primitive (ln) case: polynomial reduction, limited integration | §5.3–5.8 |
+| **I3f** | The hyperexponential (exp) case: the Risch differential equation y′ + f·y = g, degree bounds, its parametric form; this proves ∫ e^(x²) has none | §5.9, ch. 6–7 |
+| ~~I3g~~ | Out of scope (decision 1, revised): the hypertangent (tan) case. Trig may come later through e^(ix) once C4b brings i | (§5.10, ch. 8) |
+| ~~I3h~~ | Out of scope (decision 2, revised): algebraic integrands, √ of a quadratic included | (Trager's thesis) |
+
+## How practical each stage is (assessed 2026-11-29, after I3a)
+
+The user asked how practical the whole algorithm is; this is the answer, and the plan
+now follows it. In short: I3b–I3c are certain and pay off at once; I3d–I3f are a
+multi-session project, decided on after I3c; I3g and I3h were stretch goals, and are
+out of scope since (decisions 1 and 2, revised: the plan stops where every system but
+FriCAS stops).
+
+- **I3b–I3c: very practical, do next.** Hermite plus Lazard–Rioboo–Trager is a complete
+  decision procedure for ∫ P/Q, a few hundred lines on `Poly<K>` and subresultants;
+  I3a gave it the numbers it needed. It covers what `apart` can't (1/(x³ + x + 1), high
+  powers of irreducible quadratics, denominators with no rational root), and its answers
+  are checked by differentiating back, as C3's are.
+- **I3d–I3f: practical but large; decide after I3c.** About what SymPy has
+  (`risch.py`, `rde.py`, `prde.py`: some 4 000 lines of Python, following Bronstein
+  closely), so several steps the size of I3a or more. The hard parts:
+  - *Building the tower (I3d)* means deciding that a new eˣ or ln x isn't already in the
+    field below, which needs deciding whether constant expressions are zero: undecidable
+    in general (Richardson). Rational and algebraic constants are fine; π and e need care,
+    or an "undecided" answer.
+  - *Constants grow on the way:* ∫ 1/(x² − 2) is ln|x − √2| − …, so the tower's constant
+    field must become ℚ(√2) mid-integration. Algebraic numbers in the coefficients, which
+    overlaps C4b.
+  - *The Risch differential equation and its parametric form* (Bronstein ch. 6–7) are most
+    of the work, with degree bounds and many special cases: where implementations have
+    their bugs.
+  - *"None" can't be checked by differentiating.* Found answers keep C3's oracle; proofs
+    of "none" get only the property that Risch never says "none" for an integrand made by
+    differentiating something. It catches wrong refusals, not wrong proofs.
+- **I3g: hard; out of scope.** Bronstein's hypertangent case needs a coupled system of
+  two differential equations; few systems implement it (SymPy doesn't), and answers via
+  tan(x/2) jump at π and need making continuous over ℝ. Research-paper territory with
+  little reference code. Trig may come cheaper through e^(ix) once C4b brings i (as big
+  CASes do), with answers turned back to real form, a choice to make then.
+- **I3h: not practical; out of scope.** The full algebraic case (Trager:
+  function fields, integral bases, divisors) is essentially only in Axiom/FriCAS. Euler's
+  substitution for √(ax² + bx + c) stays the scope.
+
+**What "complete" realistically means here:** rational functions, exp and ln decided,
+with "none" proved in those cases: e^(x²), eˣ/x, 1/ln x, e^(eˣ). sin(x)/x would follow
+through e^(ix) if trig is brought in after C4b; until then trig and roots are "undecided". That
+is about SymPy's reach, and well past a Calc II course.
+
+**The order now:** I3b → I3c (then stop and judge how the code feels) → I3d–I3f, if
+wanted. That is the whole plan: nothing after I3f.
+
+## Wired into `integrate` (decision 3)
+
+```text
+cas/integrate.rs   antiderivative: SIN's methods (and I2's); on "not found" → risch
+cas/risch/         mod.rs        risch(f, x) → Decided::{Found(Integrated), None(Proof),
+                                                Undecided(Reason)}
+                   tower.rs      Expr → Tower (I3d) and back
+                   rational.rs   Hermite, Lazard–Rioboo–Trager, Rioboo (I3c)
+                   hermite.rs    transcendental Hermite, residue criterion (I3e)
+                   primitive.rs, exponential.rs   one per monomial kind
+                   rde.rs        the Risch differential equation (I3f)
+```
+
+- **The messages:** found → the answer, with one recorded step, `Step::Risch`; none →
+  "e^(x^2) has no elementary antiderivative" (which part has no antiderivative, from
+  `Proof`, when wanted); undecided → today's message plus the reason ("sin and cos aren't
+  decided", "roots aren't decided", "a constant with both π and e in it").$
+- **Proof means proof within the tower:** the answer is "none" only when every step was
+  exact. An approximate number in f (`approx(…)`, a decimal from a slider made
+  approximate) makes it undecided, since a zero test on an f64 decides nothing.
+- **Continuity over ℝ (C3's decision 2):** Rioboo's conversion removes the jumps that
+  atan of a quotient makes, so log parts stay one continuous function. With no tan case
+  (decision 1, revised) there are no tan(x/2) answers to jump at π; that question comes
+  back only if trig is brought in later.
+- **Definite integrals** use the antiderivative under C3's decision 5 unchanged (where f
+  and the answer are defined everywhere); a `RootSum` counts as defined where each ln's
+  argument is nonzero.
+- **Bounded:** a tower of at most `MAX_TOWER` (8) monomials; degree and work bounds in
+  Hermite, the subresultants and the RDE, with bigints counted by limbs; past a bound,
+  undecided (not "none").
+- **Tests:** a table per stage, each answer differentiated back (C3's oracle); for "none",
+  a list of textbook non-elementary integrals (e^(x²), 1/ln x, eˣ/x, e^(eˣ); sin(x)/x is
+  undecided, and a test says so),
+  next to near misses that are elementary (eˣ·e^(eˣ) is e^(eˣ); x·e^(x²)), and the property
+  that Risch never says "none" for a random integrand made by differentiating a random
+  elementary function (the strongest check of a proof that we can run); the share of
+  those Risch finds that SIN misses is measured, as C3 measured SIN's.
+
+## I3a as built (2026-11-29)
+
+Decided in a menu when building, the user's: **one large cap for every exact number**,
+`MAX_BITS` = 32 768 bits (about 9 865 digits), as Mathematica and SymPy are exact far past
+an i128. Rejected: today's 38 digits in formulas with bigints only inside algorithms (a Risch
+answer with a 40-digit coefficient would print as a decimal); printing huge integers
+shortened.
+
+- **`exact/nat.rs`** (new): magnitudes as little-endian `u64` limbs, the schoolbook
+  algorithms (Knuth vol. 2 §4.3.1): add, sub, mul, Algorithm D for division, short
+  division and a remainder that builds no quotient (half a limb at a time below 2^32, a
+  hardware u64 division per step), decimal digits 19 at a time. Unit tests include the
+  case that reaches D's add-back step (Hacker's Delight §9-2, in 64-bit limbs), which
+  random numbers hit about once in 2^64 digits; a panic planted there fired.
+- **`Integer`** is `Small(i64)` or `Big(Box<{sign, limbs}>)`, one form per value, so it
+  stays 16 bytes like the `i128` it replaced (the stress tests count stack bytes, and every
+  `Expr::Num` holds two). Differs from the design: the fast path is i64, not i128; two
+  i64s multiply in an i128 without a check, and anything larger is limbs. Arithmetic is
+  exact or `None` past `MAX_BITS`; powers too big are refused before they're worked out
+  (`checked_pow` bounds the size from the bits first: 9^9^9 costs nothing). Operations
+  read the limbs in place (`view`); `Rational` uses unbounded products for steps whose
+  results it doesn't keep (comparing by cross-multiplying, `to_f64`'s digits).
+- **`Copy` is gone** from `Integer`, `Rational` and `Number`, as `exact/mod.rs` said it
+  would be: methods take `&self` and `&other`; about 300 call sites changed, by the
+  compiler's list. `Integer::new(i128) → Option` became `From<i128>` and
+  `Rational::integer` returns a `Rational`: every i128 is an Integer now, `i128::MIN`
+  included.
+- **What the user sees:** 2^1000 is its 302 digits; `1e300` and `1e-400` are exact;
+  10^20·10^20 is `1e40`, not `approx(1e40)`. Past the bound a number is also past f64
+  (2^32768 > 2^1024), so "an exact result that overflows turns approximate" can't happen
+  between exact numbers any more: such a result stays written (`10^9000*10^9000`), and
+  `expand` refuses it ("a number too big to work out"). `approx(2^2000)` stays exact,
+  since no f64 holds it (`Number::approximate` gives `None`). Printing is unchanged: a
+  decimal only with at most 38 significant digits (now a rule, `DECIMAL_DIGITS`, where it
+  was i128's size), else a fraction, or all the digits of a whole number.
+- **Work bounds by size, found by the tests' times:** before, i128 overflow stopped
+  `factor`'s searches on big coefficients at once; now they run. The property tests went
+  from 8.4 s to over 60 s, `poly_factor_overflow_is_never_wrong` from 6.5 s to over
+  100 s. Fixed, each measured: trial division bounded by `Integer::trial_limit` (the 10^6
+  of before up to 128 bits, then by the square of how much larger, at least 100: shared by
+  `square_part` and `factor`'s `divisors`); the divisors loop over plain `u64`s with
+  `Integer::magnitude_rem` (also `modular::residue`'s now); rational roots tested by
+  Horner's rule on whole numbers (`is_root`: no gcd per step); and the root and Kronecker
+  searches charge their work by `Poly::size` (i128s per coefficient) and `Poly::work`
+  (coefficients × size²). The property tests now take 10.4 s (from 8.4 s), with big
+  numbers going through factoring, gcds and CRT where they used to stop.
+- **A gap it makes visible:** x² − 4^100 doesn't factor into (x − 2^100)(x + 2^100):
+  rational roots are tried from the constant term's small divisors only (trial division),
+  and 2^100 is past them. Before I3a it didn't factor either (4^100 stayed a power). The
+  cure, when wanted, is factoring integers properly or checking whether the constant term
+  is a perfect power; Risch's subresultants don't need it.
+- **Behaviour that improved on its own:** the modular gcd and `solve_linear` can use all
+  16 primes (`MAX_PRIMES`) where an i128 held 4; `solve_linear` returns answers past i128;
+  `Rational::from_f64` takes every finite f64 (5e-324 and f64::MAX included), and
+  `to_f64` is infinite only past f64's range.
+- **Tests:** `tests/integer.rs` and `tests/rational.rs` rewritten for the bound (and
+  checked against .NET's BigInteger for the big products); properties: big integers follow
+  the laws, checked modulo primes against arithmetic on the decimal digits (`mod_p`,
+  sharing no limb code), i128 arithmetic agrees where i128's result fits, every finite
+  float round-trips; `rational()` makes 500-bit fractions, polynomials stay on
+  `i128_rational()` (their products still pass i128). Stress: `numbers_at_the_bound…`
+  (the largest products, Euclid on neighbouring Fibonacci numbers near the bound, roots,
+  the longest decimal) and `huge_exact_numbers_in_formulas`. Parity: one mathcore
+  `KNOWN_DIFFERENCES` (`show 10^400` is `1e400`), python-differences.md.

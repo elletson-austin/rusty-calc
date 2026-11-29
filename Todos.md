@@ -42,6 +42,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       (Step 5a–5c, docs/design/odes.md); second-order phase planes (`… phase`, 5d)
 - [ ] Particles and the Lorenz demo drawn (5e)
 - [ ] Linear algebra: vectors, matrices as transformations of the grid (ROADMAP Step 9)
+  - [ ] A generic `Matrix<K>` (determinant, inverse, row reduction, rank written once):
+        `Matrix<Rational>` for exact answers (`rref`), `Matrix<f64>` for numeric ones,
+        `Matrix<ModP>` for the modular methods; D2's Jacobian builds on it
 - [ ] Sequences and series: partial sums, convergence (ROADMAP Step 7a)
 
 ## Math core (docs/design/special-functions.md, complex.md; ROADMAP Step 7)
@@ -57,6 +60,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] Complex numbers, opt-in: `i`, complex `show`, a complex-plane view with domain
       coloring, modulus surfaces in 3D. Real plots unchanged. Complex constants with an
       explicitly chosen complex slider (two sliders: real part and imaginary part).
+      Maybe generic, depending on Step 8's design (complex.md): `Complex<f64>` as another
+      evaluator `Scalar`, and exact ℚ(i) as a `Field` for `Poly<K>` (C4b's ℂ roots, trig
+      through e^(ix))
 
 ## Polish
 - [x] 2D hover readout: cursor coordinates, curve values (with a dot), f(x, y) of surfaces/contours
@@ -76,17 +82,35 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] Solving linear and quadratic equations symbolically; linear systems (C4). C4a done:
       `solve(x^2 = 2, x)`, polynomials over ℝ; next ℂ roots, families in n ∈ ℤ, systems
 - [ ] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
-- [ ] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0)
+- [ ] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0): an
+      `Interval` number type for the evaluator's `Scalar` trait (as `Dual` is), so any
+      expression gets bounds from the same code; also guaranteed bounds for plots
+- [x] Big integers: exact numbers up to 2^32768 (I3a, cas/i3-risch.md)
+- [ ] Arithmetic modulo a prime as a field: a `ModP` type for I3b's `Field` trait, so
+      `solve_mod` is Gauss–Jordan over `ModP` and `gcd_mod` is `Poly<ModP>::gcd` (two
+      algorithms written twice today, over ℚ and mod p, each written once); with I3b
 
 ## Integration (front I, docs/design/cas/c3-integration.md)
 - [x] Antiderivatives: `integrate(f, x)`, `integrate(f)` (the table, u-substitution, by
       parts, partial fractions; ln|x|, no + C), checked by differentiating in the tests
 - [x] Exact definite integrals where f and the answer are defined everywhere
       (`integrate(x^2, x, 0, 1)` is `1/3`), numeric otherwise
-- [ ] Trig powers: sinᵐ·cosⁿ, tan² (odd powers by substitution, even by half-angle)
+- [ ] Trig powers (I2, docs/design/cas/i2-trig-powers.md): sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ by
+      reduction formulas for every power, odd ones too; product-to-sum for different
+      angles (sin 2x·cos 3x); each rule cites Stewart by section
 - [ ] A quadratic to a power: 1/(1 + x²)², by the reduction formula
 - [ ] Show the steps: a `steps` command (the integrator already records them)
 - [ ] Exact ∫₁² 1/x = ln 2: f undefined only outside [a, b], with the interval bounds above
+- [ ] The Risch algorithm (I3, docs/design/cas/i3-risch.md): the fallback after SIN that
+      finds the antiderivative or proves there's none, for rational functions and towers
+      of exp and ln (no tan, no roots)
+  - [x] I3a: big integers
+  - [ ] I3b: generic `Poly<K>` over a `Field` trait (today's `Poly` becomes
+        `Poly<Rational>`, unchanged), subresultants
+  - [ ] I3c: rational functions decided (Hermite, Lazard–Rioboo–Trager, ln/atan or
+        `RootSum`); then judge whether to go on
+  - [ ] I3d–I3f: the tower, the ln and exp cases ("e^(x^2) has no elementary
+        antiderivative")
 
 ## Derivatives (front D, docs/design/derivatives.md)
 - [x] Dual numbers: derivatives' values at points from the evaluator (gradient arrows,

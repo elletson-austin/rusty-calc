@@ -92,7 +92,8 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       (Number: exact Rational or approximate f64;
                       pi and e are Expr::Const symbols; Track C;
                       exact/ holds Integer and Rational, the only
-                      code that knows they're i128 inside),
+                      code that knows what's inside: an i64, or
+                      limbs up to MAX_BITS = 32768 bits, I3a),
                       canonical forms (Canon: like terms collected,
                       kept in print order; expand multiplies out,
                       bounded by terms and work), simplify (into Canon and
@@ -154,7 +155,11 @@ mathcore              Pure math, the heart of the program: where the  [done]
   for an existing one; if it's private where it lives, make it shared there instead of
   copying it. Integer arithmetic lives in `Integer`, fraction arithmetic in `Rational`
   (both in `mathcore/src/exact/`; `docs/design/numbers.md`: four copies of gcd had grown,
-  one per CAS step). Outside `exact/`, no code does arithmetic on i128 parts.
+  one per CAS step). Outside `exact/`, no code does arithmetic on the parts of numbers
+  (since I3a they're limbs; trial division loops over `u64`s with
+  `Integer::magnitude_rem`, bounded by `Integer::trial_limit`). A bound on work over
+  exact numbers counts their size (`Poly::size`, `Poly::work`): with bigints nothing
+  overflows early to stop it (`cas/i3-risch.md`, "I3a as built").
 - **The math stays in mathcore; its concerns stay separate.** The parser and all symbolic
   work belong in `mathcore`, not in crates of their own (the user's call, O6). Inside it,
   a module goes in the folder of its concern, and a folder uses only itself and those

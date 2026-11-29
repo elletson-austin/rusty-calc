@@ -1,7 +1,7 @@
 //! Polynomials in one variable (Track C, C2b): the examples. The laws they follow for every
 //! input are property tests in properties.rs; hostile sizes are in stress.rs.
 
-use mathcore::{Canon, Poly, Rational, SquareFree, parse};
+use mathcore::{Canon, MAX_BITS, Poly, Rational, SquareFree, parse};
 
 fn r(num: i128, den: i128) -> Rational {
     Rational::new(num, den).unwrap()
@@ -115,25 +115,29 @@ fn arithmetic() {
     assert_eq!(a.checked_mul(&b), Some(p(&[-1, 0, 1])));
     assert_eq!(a.checked_mul(&Poly::zero()), Some(Poly::zero()));
     assert_eq!(-a.clone(), p(&[-1, -1]));
-    assert_eq!(a.checked_scale(r(1, 2)), Some(Poly::new(vec![r(1, 2), r(1, 2)]).unwrap()));
-    assert_eq!(a.checked_scale(r(0, 1)), Some(Poly::zero()));
+    assert_eq!(a.checked_scale(&r(1, 2)), Some(Poly::new(vec![r(1, 2), r(1, 2)]).unwrap()));
+    assert_eq!(a.checked_scale(&r(0, 1)), Some(Poly::zero()));
     assert_eq!(p(&[1, 1, 1, 1]).derivative(), Some(p(&[1, 2, 3])));
     assert_eq!(p(&[4]).derivative(), Some(Poly::zero()));
-    assert_eq!(p(&[1, 0, 1]).eval(r(1, 2)), Some(r(5, 4)));
-    assert_eq!(Poly::zero().eval(r(3, 1)), Some(r(0, 1)));
+    assert_eq!(p(&[1, 0, 1]).eval(&r(1, 2)), Some(r(5, 4)));
+    assert_eq!(Poly::zero().eval(&r(3, 1)), Some(r(0, 1)));
 }
 
 #[test]
-fn overflow_is_none_never_wrong() {
-    let big = p(&[i128::MAX / 2 + 1, 1]);
+fn past_the_bound_is_none_never_wrong() {
+    // a coefficient of MAX_BITS bits (2^32767), where i128 used to stop at 2^127
+    let top = Rational::integer(2).pow(MAX_BITS as i32 - 1).unwrap();
+    let big = Poly::new(vec![top.clone(), Rational::ONE]).unwrap();
     assert_eq!(big.checked_add(&big), None);
     assert_eq!(big.checked_mul(&big), None);
-    assert_eq!(big.checked_scale(r(4, 1)), None);
-    assert_eq!(big.eval(r(i128::MAX / 2 + 1, 1)), None, "2^126 + 2^126 is past i128");
-    // a coefficient past i128 halfway through, cancelled at the end, is still refused
+    assert_eq!(big.checked_scale(&r(4, 1)), None);
+    assert_eq!(big.eval(&top), None);
+    // what overflowed i128 fits now
+    let was_too_big = p(&[i128::MAX / 2 + 1, 1]);
+    let doubled = was_too_big.checked_add(&was_too_big).unwrap();
+    assert_eq!(doubled.coeffs()[0], Rational::integer(2).pow(127).unwrap());
     let huge = p(&[0, i128::MAX]);
-    assert_eq!(huge.checked_mul(&p(&[1, 1])).map(|q| q.degree()), Some(Some(2)));
-    assert_eq!(huge.checked_mul(&huge), None);
+    assert_eq!(huge.checked_mul(&huge).map(|q| q.coeffs()[2].numer().bits()), Some(254));
 }
 
 #[test]

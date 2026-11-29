@@ -94,17 +94,33 @@ impl Poly {
         self.coeffs.len().checked_sub(1)
     }
 
+    /// How many i128s the largest number in a coefficient takes (at least 1): what one
+    /// step of arithmetic on the coefficients costs, in steps on i128s (I3a: so a bound on
+    /// work counts big coefficients as the slower work they are).
+    pub fn size(&self) -> usize {
+        let bits = self.coeffs.iter().map(|c| c.numer().bits().max(c.denom().bits())).max().unwrap_or(0);
+        usize::try_from(bits.div_ceil(128)).unwrap_or(usize::MAX).max(1)
+    }
+
+    /// What one evaluation or division by this costs, in steps on i128s: a step per
+    /// coefficient, each `size`² (fractions are reduced by a gcd, which takes about that
+    /// many: Euclid's steps times the length of each).
+    pub fn work(&self) -> usize {
+        let size = self.size();
+        self.coeffs.len().max(1).saturating_mul(size.saturating_mul(size))
+    }
+
     /// The coefficient of the highest power; `None` for the zero polynomial.
     pub fn lead(&self) -> Option<Rational> {
-        self.coeffs.last().copied()
+        self.coeffs.last().cloned()
     }
 
     pub fn checked_add(&self, other: &Poly) -> Option<Poly> {
         let n = self.coeffs.len().max(other.coeffs.len());
-        let at = |p: &Poly, i: usize| p.coeffs.get(i).copied().unwrap_or(Rational::ZERO);
+        let at = |p: &Poly, i: usize| p.coeffs.get(i).cloned().unwrap_or(Rational::ZERO);
         let mut sum = Vec::with_capacity(n);
         for i in 0..n {
-            sum.push(at(self, i).checked_add(at(other, i))?);
+            sum.push(at(self, i).checked_add(&at(other, i))?);
         }
         Poly::new(sum)
     }
@@ -120,18 +136,18 @@ impl Poly {
             return None;
         }
         let mut product = vec![Rational::ZERO; m + n + 1];
-        for (i, &a) in self.coeffs.iter().enumerate() {
-            for (j, &b) in other.coeffs.iter().enumerate() {
-                product[i + j] = product[i + j].checked_add(a.checked_mul(b)?)?;
+        for (i, a) in self.coeffs.iter().enumerate() {
+            for (j, b) in other.coeffs.iter().enumerate() {
+                product[i + j] = product[i + j].checked_add(&a.checked_mul(b)?)?;
             }
         }
         Poly::new(product)
     }
 
     /// k·p.
-    pub fn checked_scale(&self, k: Rational) -> Option<Poly> {
+    pub fn checked_scale(&self, k: &Rational) -> Option<Poly> {
         let mut scaled = Vec::with_capacity(self.coeffs.len());
-        for &c in &self.coeffs {
+        for c in &self.coeffs {
             scaled.push(c.checked_mul(k)?);
         }
         Poly::new(scaled)
@@ -149,10 +165,10 @@ impl Poly {
         let mut quotient = vec![Rational::ZERO; da - db + 1];
         // long division, highest power first: each round clears rem's top coefficient
         for i in (0..=da - db).rev() {
-            let q = rem[i + db].checked_div(lead)?;
-            quotient[i] = q;
-            for (j, &b) in divisor.coeffs.iter().enumerate() {
-                rem[i + j] = rem[i + j].checked_sub(q.checked_mul(b)?)?;
+            let q = rem[i + db].checked_div(&lead)?;
+            quotient[i] = q.clone();
+            for (j, b) in divisor.coeffs.iter().enumerate() {
+                rem[i + j] = rem[i + j].checked_sub(&q.checked_mul(b)?)?;
             }
         }
         rem.truncate(db); // the top da − db + 1 are exactly 0 now
@@ -161,16 +177,16 @@ impl Poly {
 
     pub fn derivative(&self) -> Option<Poly> {
         let mut d = Vec::with_capacity(self.coeffs.len());
-        for (k, &c) in self.coeffs.iter().enumerate().skip(1) {
-            d.push(c.checked_mul(Rational::integer(k as i128)?)?);
+        for (k, c) in self.coeffs.iter().enumerate().skip(1) {
+            d.push(c.checked_mul(&Rational::integer(k as i128))?);
         }
         Poly::new(d)
     }
 
     /// The value at `x` (Horner's rule).
-    pub fn eval(&self, x: Rational) -> Option<Rational> {
+    pub fn eval(&self, x: &Rational) -> Option<Rational> {
         let mut value = Rational::ZERO;
-        for &c in self.coeffs.iter().rev() {
+        for c in self.coeffs.iter().rev() {
             value = value.checked_mul(x)?.checked_add(c)?;
         }
         Some(value)
@@ -185,8 +201,8 @@ impl Poly {
         let magnitude = Rational::content(&self.coeffs)?; // > 0: the lead isn't 0
         let content = if lead.signum() < 0 { -magnitude } else { magnitude };
         let mut part = Vec::with_capacity(self.coeffs.len());
-        for &c in &self.coeffs {
-            part.push(c.checked_div(content)?);
+        for c in &self.coeffs {
+            part.push(c.checked_div(&content)?);
         }
         Some((content, Poly::new(part)?))
     }
@@ -223,12 +239,12 @@ impl Poly {
     /// `None` when `MAX_PRIMES` primes don't give a candidate that divides both: its
     /// coefficients or the check overflow.
     fn gcd_by_primes(&self, other: &Poly) -> Option<Poly> {
-        let leads = [self.lead()?.numer(), other.lead()?.numer()];
-        let gamma = leads[0].gcd(leads[1]);
+        let leads = [self.lead()?.numer().clone(), other.lead()?.numer().clone()];
+        let gamma = leads[0].gcd(&leads[1]);
         // the lowest degree seen, and the gcd's coefficients rebuilt from its primes
         let mut lowest: Option<(usize, Crt)> = None;
         for p in modular::primes().take(modular::MAX_PRIMES) {
-            if leads.iter().any(|&lead| modular::residue(lead, p) == 0) {
+            if leads.iter().any(|lead| modular::residue(lead, p) == 0) {
                 continue; // the degree drops modulo p: no use
             }
             let mut g = gcd_mod(self.residues(p), other.residues(p), p);
@@ -236,7 +252,7 @@ impl Poly {
             if degree == 0 {
                 return Some(Poly::constant(Rational::ONE));
             }
-            let scale = modular::residue(gamma, p); // not 0: γ divides a lead p doesn't
+            let scale = modular::residue(&gamma, p); // not 0: γ divides a lead p doesn't
             for c in &mut g {
                 *c = modular::mul_mod(*c, scale, p);
             }
@@ -258,8 +274,11 @@ impl Poly {
 
     /// The coefficients modulo a prime p, lowest power first; they must be whole.
     fn residues(&self, p: u64) -> Vec<u64> {
-        let whole = |c: &Rational| c.to_integer().expect("only whole coefficients are reduced modulo p");
-        self.coeffs.iter().map(|c| modular::residue(whole(c), p)).collect()
+        let whole = |c: &Rational| {
+            assert!(c.is_integer(), "only whole coefficients are reduced modulo p");
+            modular::residue(c.numer(), p)
+        };
+        self.coeffs.iter().map(whole).collect()
     }
 
     /// Whether self (primitive, not 0) divides `p` (whole coefficients) exactly: long
@@ -274,12 +293,12 @@ impl Poly {
         }
         let mut rem = p.coeffs.clone();
         for i in (0..=dp - db).rev() {
-            let q = rem[i + db].checked_div(lead)?;
+            let q = rem[i + db].checked_div(&lead)?;
             if !q.is_integer() {
                 return Some(false);
             }
-            for (j, &b) in self.coeffs.iter().enumerate() {
-                rem[i + j] = rem[i + j].checked_sub(q.checked_mul(b)?)?;
+            for (j, b) in self.coeffs.iter().enumerate() {
+                rem[i + j] = rem[i + j].checked_sub(&q.checked_mul(b)?)?;
             }
         }
         Some(rem[..db].iter().all(|c| c.is_zero()))

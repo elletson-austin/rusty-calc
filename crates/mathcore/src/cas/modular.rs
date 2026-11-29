@@ -90,11 +90,10 @@ pub fn inv_mod(a: u64, p: u64) -> u64 {
 }
 
 /// n mod p, in 0..p.
-pub fn residue(n: Integer, p: u64) -> u64 {
-    let modulus = Integer::from(p as i64);
-    let r = n.checked_rem(modulus).expect("p isn't 0").to_i64().expect("a remainder mod p is below p");
-    // the remainder has n's sign
-    (if r < 0 { r + p as i64 } else { r }) as u64
+pub fn residue(n: &Integer, p: u64) -> u64 {
+    let r = n.magnitude_rem(p);
+    // −|n| ≡ p − r
+    if n.signum() < 0 && r != 0 { p - r } else { r }
 }
 
 /// Numbers known by their residues modulo the primes seen so far: each is held as the one
@@ -119,14 +118,14 @@ impl Crt {
     /// nothing, when the product of the primes would be past what an `Integer` holds.
     pub fn add(&mut self, residues: &[u64], p: u64) -> Option<()> {
         assert_eq!(residues.len(), self.values.len(), "one residue per number");
-        let modulus = self.modulus.checked_mul(Integer::from(p as i64))?;
+        let modulus = self.modulus.checked_mul(&Integer::from(p as i64))?;
         // v + m·t is still v modulo m; t is chosen so it's r modulo p
-        let m_inverse = inv_mod(residue(self.modulus, p), p); // m is a product of other primes
+        let m_inverse = inv_mod(residue(&self.modulus, p), p); // m is a product of other primes
         for (v, &r) in self.values.iter_mut().zip(residues) {
-            let t = mul_mod(sub_mod(r, residue(*v, p), p), m_inverse, p);
+            let t = mul_mod(sub_mod(r, residue(v, p), p), m_inverse, p);
             // v + m·t ≤ (m − 1) + m(p − 1) < m·p, which fits
-            let step = self.modulus.checked_mul(Integer::from(t as i64)).expect("m·t < m·p fits");
-            *v = v.checked_add(step).expect("v + m·t < m·p fits");
+            let step = self.modulus.checked_mul(&Integer::from(t as i64)).expect("m·t < m·p fits");
+            *v = v.checked_add(&step).expect("v + m·t < m·p fits");
         }
         self.modulus = modulus;
         Some(())
@@ -135,12 +134,12 @@ impl Crt {
     /// The numbers as the residues' representatives nearest 0: in −m/2..=m/2. These are
     /// the numbers themselves when each is smaller than half the modulus.
     pub fn symmetric(&self) -> Vec<Integer> {
-        let m = self.modulus;
-        let fold = |v: Integer| {
+        let m = &self.modulus;
+        let fold = |v: &Integer| {
             let rest = m.checked_sub(v).expect("0 ≤ v < m");
-            if v > rest { -rest } else { v }
+            if *v > rest { -rest } else { v.clone() }
         };
-        self.values.iter().map(|&v| fold(v)).collect()
+        self.values.iter().map(fold).collect()
     }
 
     /// Number i as a fraction a/b with |a| and b at most √(m/2), when there is one
@@ -148,19 +147,21 @@ impl Crt {
     /// in the extended gcd). There is at most one such fraction, and when the true value
     /// is one, it's that. `None` when there's none: more primes are needed.
     pub fn rational(&self, i: usize) -> Option<Rational> {
-        let m = self.modulus;
+        let m = &self.modulus;
         // "past the bound": 2·x² > m, also when 2·x² is too big to hold
-        let past = |x: Integer| x.checked_mul(x).and_then(|s| s.checked_add(s)).is_none_or(|s| s > m);
-        let (mut r0, mut r1) = (m, self.values[i]);
+        let past = |x: &Integer| x.checked_mul(x).and_then(|s| s.checked_add(&s)).is_none_or(|s| s > *m);
+        let (mut r0, mut r1) = (m.clone(), self.values[i].clone());
         let (mut t0, mut t1) = (Integer::ZERO, Integer::ONE);
-        // the remainders at least halve every two rounds, so this ends within 2·128 rounds
-        while past(r1) {
-            let (q, r) = r0.checked_div_rem(r1).expect("r1 > 0 while past the bound");
+        // the remainders at least halve every two rounds, so this ends within twice m's
+        // bits of rounds
+        while past(&r1) {
+            let (q, r) = r0.checked_div_rem(&r1).expect("r1 > 0 while past the bound");
+            let t = t0.checked_sub(&q.checked_mul(&t1)?)?;
             (r0, r1) = (r1, r);
-            (t0, t1) = (t1, t0.checked_sub(q.checked_mul(t1)?)?);
+            (t0, t1) = (t1, t);
         }
         // r1 ≡ t1·v (mod m): v is r1/t1, if t1 is small and they have no common factor
-        if t1.is_zero() || past(t1.abs()) || r1.gcd(t1) != Integer::ONE {
+        if t1.is_zero() || past(&t1.abs()) || r1.gcd(&t1) != Integer::ONE {
             return None;
         }
         Rational::of(r1, t1)
@@ -196,25 +197,29 @@ mod tests {
     #[test]
     fn chinese_remainders_rebuild_numbers_and_fractions() {
         let ps: Vec<u64> = primes().take(4).collect();
-        let int = |n: i128| Integer::new(n).unwrap();
+        let int = |n: i128| Integer::from(n);
         let numbers = [int(0), int(-1), int(123_456_789_012_345_678_901), int(-(1 << 100))];
-        let residues = |p: u64| numbers.iter().map(|&n| residue(n, p)).collect::<Vec<_>>();
-        let mut crt = Crt::new(&residues(ps[0]), ps[0]);
+        let residues =
+            |numbers: &[Integer], p: u64| numbers.iter().map(|n| residue(n, p)).collect::<Vec<_>>();
+        let mut crt = Crt::new(&residues(&numbers, ps[0]), ps[0]);
         for &p in &ps[1..] {
-            crt.add(&residues(p), p).unwrap();
+            crt.add(&residues(&numbers, p), p).unwrap();
         }
         assert_eq!(crt.symmetric(), numbers);
-        // no fifth prime fits in an Integer
-        let fifth = primes().nth(4).unwrap();
-        assert_eq!(crt.add(&residues(fifth), fifth), None);
-        assert_eq!(crt.symmetric(), numbers, "and nothing changed");
+        // past i128 (I3a): eight primes rebuild a 200-bit number
+        let big = int(1 << 100).checked_mul(&int(-(1 << 100) - 3)).unwrap();
+        let mut crt = Crt::new(&residues(std::slice::from_ref(&big), ps[0]), ps[0]);
+        for p in primes().skip(1).take(7) {
+            crt.add(&residues(std::slice::from_ref(&big), p), p).unwrap();
+        }
+        assert_eq!(crt.symmetric(), [big]);
         // a fraction a/b is rebuilt from a·b⁻¹ modulo primes once |a|, b ≤ √(m/2)
         let (a, b) = (int(-987_654_321), int(1_000_000_007));
-        let of = |p: u64| vec![mul_mod(residue(a, p), inv_mod(residue(b, p), p), p)];
+        let of = |p: u64| vec![mul_mod(residue(&a, p), inv_mod(residue(&b, p), p), p)];
         let mut crt = Crt::new(&of(ps[0]), ps[0]);
         // one prime holds too little for a 30-bit a and b: what comes back is some other
         // small fraction with that residue, which is why every caller checks its candidate
-        assert_ne!(crt.rational(0), Rational::of(a, b));
+        assert_ne!(crt.rational(0), Rational::of(a.clone(), b.clone()));
         crt.add(&of(ps[1]), ps[1]).unwrap();
         crt.add(&of(ps[2]), ps[2]).unwrap();
         assert_eq!(crt.rational(0), Rational::of(a, b));

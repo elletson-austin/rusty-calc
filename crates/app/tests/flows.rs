@@ -63,12 +63,35 @@ fn gpu_against_cpu(
     steps: u32,
     frames: usize,
 ) -> f64 {
+    let rates = system.wgsl_rates().unwrap();
+    rates_against_cpu(state, system, (&rates, &[]), method, starts, dt, steps, frames)
+}
+
+/// As `gpu_against_cpu`, the GPU stepping by `rates`: a text and the constants it reads.
+#[allow(clippy::too_many_arguments)]
+fn rates_against_cpu(
+    state: &RenderState,
+    system: &OdeSystem,
+    (rates, constants): (&str, &[f64]),
+    method: Method,
+    starts: &[[f64; 3]],
+    dt: f64,
+    steps: u32,
+    frames: usize,
+) -> f64 {
     let n = system.dimension();
     let gpu_starts: Vec<[f32; 4]> =
         starts.iter().map(|s| [s[0] as f32, s[1] as f32, s[2] as f32, 1.0]).collect();
-    let rates = system.wgsl_rates().unwrap();
-    let gpu =
-        step_on_gpu(state, &rates, &gpu_starts, params(method, dt as f32, steps, EVERYWHERE), frames, 0).0;
+    let gpu = step_on_gpu(
+        state,
+        rates,
+        constants,
+        &gpu_starts,
+        params(method, dt as f32, steps, EVERYWHERE),
+        frames,
+        0,
+    )
+    .0;
 
     let mut cpu: Vec<f64> = starts.iter().flat_map(|s| s[..n].to_vec()).collect();
     for k in 0..frames * steps as usize {
@@ -120,6 +143,39 @@ fn lorenz_steps_as_mathcore_does_until_chaos_parts_them() {
 
 #[test]
 #[ignore = "needs a GPU"]
+fn constants_read_from_their_buffer_step_as_their_values_do() {
+    // G4: a particles line's rates read the sliders from a buffer; the CPU has them inlined
+    let _turn = gpu_turn();
+    let (_harness, state) = render_state();
+    let lorenz = "x' = sigma*(y - x), y' = x*(rho - z) - y, z' = x*y - f(z)";
+    let starts: Vec<[f64; 3]> = (0..512).map(|i| [1.0 + i as f64 * 0.01, 1.0, 20.0]).collect();
+    let mut texts = Vec::new();
+    for rho in ["28", "15.5"] {
+        let lines = ["sigma = 10".to_string(), format!("rho = {rho}"), "b = 8/3".into(), "f(u) = b*u".into()];
+        let parsed: Vec<_> = lines.iter().map(|l| mathcore::parse_definition(l).unwrap()).collect();
+        let defs = Definitions::new(&parsed).unwrap();
+        let system = parse_ode_with(lorenz, &defs).unwrap();
+        let flow = mathcore::particle_flow(&system, false).unwrap();
+        assert_eq!(flow.constants().len(), 3, "b, rho, sigma");
+        let rates = flow.wgsl_rates();
+        let worst = rates_against_cpu(
+            &state,
+            &system,
+            (&rates, flow.constants()),
+            Method::Rk4,
+            &starts,
+            0.001,
+            5,
+            100,
+        );
+        assert!(worst < 1e-3, "rho = {rho}: {worst}");
+        texts.push(rates);
+    }
+    assert_eq!(texts[0], texts[1], "a new value is the same text");
+}
+
+#[test]
+#[ignore = "needs a GPU"]
 fn a_particle_leaving_the_box_starts_again() {
     let _turn = gpu_turn();
     let (_harness, state) = render_state();
@@ -129,7 +185,7 @@ fn a_particle_leaving_the_box_starts_again() {
     let unit = ([-1.0, -1.0, -1.0, 0.0], [1.0, 1.0, 1.0, 0.0]);
     // 5 steps of 0.1: the first moves to 0.5; the second passes 1 and starts again at
     // another particle's start (the only other one: the first's, (0, 0.5))
-    let moved = step_on_gpu(&state, &rates, &starts, params(Method::Euler, 0.1, 5, unit), 1, 0).0;
+    let moved = step_on_gpu(&state, &rates, &[], &starts, params(Method::Euler, 0.1, 5, unit), 1, 0).0;
     assert!((moved[0][0] - 0.5).abs() < 1e-5, "{moved:?}");
     assert_eq!((moved[1][0], moved[1][1]), (0.0, 0.5), "{moved:?}");
     // a state that stops being finite starts again too: y' = y² from 1 blows up at t = 1
@@ -137,6 +193,7 @@ fn a_particle_leaving_the_box_starts_again() {
     let blown = step_on_gpu(
         &state,
         &rates,
+        &[],
         &[[0.0, 1.0, 0.0, 1.0]],
         params(Method::Rk4, 0.01, 200, EVERYWHERE),
         1,
@@ -155,7 +212,7 @@ fn speed_and_trails() {
     let rates = ode("x' = y, y' = -x").wgsl_rates().unwrap();
     let starts = [[3.0, 0.0, 0.0, 1.0], [0.0, 0.5, 0.0, 1.0]];
     let step = StepParams { speed: 1, ..params(Method::Rk4, 0.01, 10, EVERYWHERE) };
-    let (states, _) = step_on_gpu(&state, &rates, &starts, step, 3, 0);
+    let (states, _) = step_on_gpu(&state, &rates, &[], &starts, step, 3, 0);
     // on a circle of radius r the speed is r
     assert!((states[0][3] - 3.0).abs() < 1e-3, "{states:?}");
     assert!((states[1][3] - 0.5).abs() < 1e-3, "{states:?}");
@@ -165,15 +222,22 @@ fn speed_and_trails() {
     let rates = ode("x' = 1, y' = 0").wgsl_rates().unwrap();
     let wide = ([-10.0, -10.0, -10.0, 0.0], [10.0, 10.0, 10.0, 0.0]);
     let (_, trails) =
-        step_on_gpu(&state, &rates, &[[0.0, 0.0, 0.0, 1.0]], params(Method::Euler, 0.1, 1, wide), 3, 4);
+        step_on_gpu(&state, &rates, &[], &[[0.0, 0.0, 0.0, 1.0]], params(Method::Euler, 0.1, 1, wide), 3, 4);
     let xs: Vec<f32> = trails.iter().map(|p| p[0]).collect();
     for (got, want) in xs.iter().zip([0.0, 0.1, 0.2, 0.3]) {
         assert!((got - want).abs() < 1e-6, "{xs:?}");
     }
     // a particle that starts again collapses its whole trail to its start
     let narrow = ([-1.0, -1.0, -1.0, 0.0], [0.15, 1.0, 1.0, 0.0]);
-    let (_, trails) =
-        step_on_gpu(&state, &rates, &[[0.0, 0.0, 0.0, 1.0]], params(Method::Euler, 0.1, 1, narrow), 3, 4);
+    let (_, trails) = step_on_gpu(
+        &state,
+        &rates,
+        &[],
+        &[[0.0, 0.0, 0.0, 1.0]],
+        params(Method::Euler, 0.1, 1, narrow),
+        3,
+        4,
+    );
     assert!(trails.iter().all(|p| p[0] == 0.0 || (p[0] - 0.1).abs() < 1e-6), "{trails:?}");
 }
 
@@ -191,7 +255,8 @@ fn a_start_the_flow_leaves_at_once_doesnt_hold_a_particle_still() {
     let unit = ([-1.0, -1.0, -1.0, 0.0], [1.0, 1.0, 1.0, 0.0]);
     let mut seen = Vec::new();
     for frames in 1..=4 {
-        let states = step_on_gpu(&state, &rates, &starts, params(Method::Euler, 0.1, 1, unit), frames, 0).0;
+        let states =
+            step_on_gpu(&state, &rates, &[], &starts, params(Method::Euler, 0.1, 1, unit), frames, 0).0;
         seen.push((states[2][0], states[2][1]));
     }
     assert!(seen.iter().all(|&(x, _)| x != 0.95), "never back at its own start: {seen:?}");

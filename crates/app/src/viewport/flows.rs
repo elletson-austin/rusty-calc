@@ -9,6 +9,7 @@
 //! a new flow, new seeds (count, seed,   → starting points from mathcore's seed_points,
 //!   box), a new trail length, Restart     the particles back at them, the time back to 0
 //! new rates, the same seeds             → new rates on the GPU, particles where they are
+//! new constants (a slider's drag)       → written to the flow's buffer: no new shader (G4)
 //! a flow that's gone                    → dropped, with its GPU buffers
 //! ```
 
@@ -58,9 +59,11 @@ fn launch(gpu: &Gpu, flow: &Flow, reuse: Option<GpuFlow>) -> Running {
             let gpu_flow = match reuse {
                 Some(mut old) => {
                     gpu.set_rates(&mut old, &flow.rates);
-                    gpu.restart(old, &starts, flow.trails)
+                    let restarted = gpu.restart(old, &starts, flow.trails);
+                    gpu.set_constants(&restarted, &flow.constants);
+                    restarted
                 }
-                None => gpu.flow(&flow.rates, &starts, flow.trails),
+                None => gpu.flow(&flow.rates, &flow.constants, &starts, flow.trails),
             };
             (Some(gpu_flow), None)
         }
@@ -127,14 +130,18 @@ impl Flows {
         for flow in flows {
             let restart = self.restarts.remove(&flow.id);
             let running = match self.running.remove(&flow.id) {
-                // the same particles: only the rates or how they look can have changed
+                // the same particles: only the rates, their constants or how they look can
+                // have changed
                 Some(mut old)
                     if old.flow.seeds == flow.seeds && old.flow.trails == flow.trails && !restart =>
                 {
-                    if let Some(gpu_flow) = old.gpu.as_mut()
-                        && old.flow.rates != flow.rates
-                    {
-                        gpu.set_rates(gpu_flow, &flow.rates);
+                    if let Some(gpu_flow) = old.gpu.as_mut() {
+                        if old.flow.rates != flow.rates {
+                            gpu.set_rates(gpu_flow, &flow.rates);
+                        }
+                        if old.flow.constants != flow.constants {
+                            gpu.set_constants(gpu_flow, &flow.constants);
+                        }
                     }
                     Running { flow: flow.clone(), ..old }
                 }

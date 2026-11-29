@@ -16,7 +16,7 @@ use crate::lang::expr::{BinOp, format_number};
 /// Equality and order are total, so canonical forms can use numbers in map keys: exact
 /// numbers by value, then approximate ones by value (0 and -0 are equal). An exact 1/10 and
 /// approx(0.1) are different numbers.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Number {
     Exact(Rational),
     /// Always finite.
@@ -73,47 +73,51 @@ impl Number {
         Rational::from_f64(x).map_or(Number::Approx(x), Number::Exact)
     }
 
-    pub fn to_f64(self) -> f64 {
+    /// The nearest f64: infinite for an exact number past f64's range (2^2000), which
+    /// `approximate` and `fold` refuse.
+    pub fn to_f64(&self) -> f64 {
         match self {
             Number::Exact(q) => q.to_f64(),
-            Number::Approx(x) => x,
+            Number::Approx(x) => *x,
         }
     }
 
-    pub fn is_exact(self) -> bool {
+    pub fn is_exact(&self) -> bool {
         matches!(self, Number::Exact(_))
     }
 
-    /// The same value, marked approximate.
-    pub fn approximate(self) -> Number {
-        Number::Approx(self.to_f64())
+    /// The same value, marked approximate; `None` for an exact number past f64's range
+    /// (an approximate number is always finite).
+    pub fn approximate(&self) -> Option<Number> {
+        let x = self.to_f64();
+        x.is_finite().then_some(Number::Approx(x))
     }
 
     /// Exactly the whole number `n` (an approximate number never is).
-    pub fn is_int(self, n: i64) -> bool {
-        matches!(self, Number::Exact(q) if q.to_integer() == Some(Integer::from(n)))
+    pub fn is_int(&self, n: i64) -> bool {
+        matches!(self, Number::Exact(q) if q.is_integer() && *q.numer() == Integer::from(n))
     }
 
     /// The whole number this is, if it's exact and whole.
-    pub fn exact_integer(self) -> Option<Integer> {
+    pub fn exact_integer(&self) -> Option<Integer> {
         match self {
             Number::Exact(q) => q.to_integer(),
             Number::Approx(_) => None,
         }
     }
 
-    pub fn is_negative(self) -> bool {
+    pub fn is_negative(&self) -> bool {
         match self {
             Number::Exact(q) => q.signum() < 0,
-            Number::Approx(x) => x < 0.0,
+            Number::Approx(x) => *x < 0.0,
         }
     }
 
     /// `a op b` worked out, or `None` when it stays written out: undefined (dividing by
     /// zero, 0 to a negative power, a negative number to a fractional power), an exact
-    /// power that isn't a fraction (2^0.5) or doesn't fit (2^1000, still exact as
-    /// written). Other exact results that overflow turn approximate.
-    pub fn fold(op: BinOp, a: Number, b: Number) -> Option<Number> {
+    /// power that isn't a fraction (2^0.5) or is past the bound (2^100000, still exact as
+    /// written). Other exact results past the bound turn approximate.
+    pub fn fold(op: BinOp, a: &Number, b: &Number) -> Option<Number> {
         let (Number::Exact(p), Number::Exact(q)) = (a, b) else {
             return fold_f64(op, a.to_f64(), b.to_f64()).map(Number::Approx);
         };
@@ -127,7 +131,7 @@ impl Number {
                 let k = q.to_integer()?;
                 let power = match k.to_i64().and_then(|k| i32::try_from(k).ok()) {
                     Some(k) => p.pow(k),
-                    None => unit_power(p, k),
+                    None => unit_power(p, &k),
                 };
                 return power.map(Number::Exact);
             }
@@ -140,19 +144,19 @@ impl Number {
 
     /// Whether this prints with a `/` (`1/3`), so it needs parentheses where a division
     /// would.
-    pub(crate) fn prints_as_fraction(self) -> bool {
-        matches!(self, Number::Exact(q) if decimal(q).is_none())
+    pub(crate) fn prints_as_fraction(&self) -> bool {
+        matches!(self, Number::Exact(q) if !q.is_integer() && decimal(q).is_none())
     }
 }
 
 /// p^k for a power too big to work out in general, when the answer doesn't grow: 0, 1
 /// and −1 to any power (1^8589934592 is 1, so it prints as 1 and reads back as itself).
-fn unit_power(p: Rational, k: Integer) -> Option<Rational> {
-    if p == Rational::ONE {
+fn unit_power(p: &Rational, k: &Integer) -> Option<Rational> {
+    if *p == Rational::ONE {
         Some(Rational::ONE)
-    } else if p == -Rational::ONE {
+    } else if *p == -Rational::ONE {
         Some(if k.is_even() { Rational::ONE } else { -Rational::ONE })
-    } else if p == Rational::ZERO && k.signum() > 0 {
+    } else if *p == Rational::ZERO && k.signum() > 0 {
         Some(Rational::ZERO)
     } else {
         None
@@ -189,7 +193,7 @@ impl fmt::Display for Number {
     /// `1e20`, `1.5e-20`), otherwise a fraction (`1/3`). Approximate: `approx(0.1)`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Number::Exact(q) => match decimal(*q) {
+            Number::Exact(q) => match decimal(q) {
                 Some(text) => f.write_str(&text),
                 None => write!(f, "{q}"),
             },
@@ -222,11 +226,26 @@ fn shortest_form(decimal: &str) -> String {
 }
 
 /// The decimal an exact number prints as, when it has one that reads back as exactly that
-/// number: a terminating decimal with at most 38 significant digits (1/2^40 is
-/// 9.094947017729282379150390625e-13, but 1/2^126's 89 digits wouldn't fit an i128).
-fn decimal(q: Rational) -> Option<String> {
+/// number: a terminating decimal with at most `DECIMAL_DIGITS` significant digits (1/2^40
+/// is 9.094947017729282379150390625e-13, but 1/2^126's 89 digits print as a fraction). A
+/// whole number with more prints as all its digits (2^1000), from `Rational`'s Display.
+fn decimal(q: &Rational) -> Option<String> {
+    // m·10^e with m below 10^38 has a numerator below 2^127 in lowest terms: a quick
+    // refusal before writing out a long decimal
+    if !q.is_integer() && q.numer().bits() > 127 {
+        return None;
+    }
     let text = shortest_form(&q.to_decimal()?);
+    let mantissa = text.split('e').next().expect("split gives at least one piece");
+    let significant = mantissa.bytes().filter(u8::is_ascii_digit).skip_while(|&b| b == b'0').count();
+    if significant > DECIMAL_DIGITS {
+        return None;
+    }
     let read = Rational::from_decimal(text.strip_prefix('-').unwrap_or(&text))?;
     let read = if text.starts_with('-') { -read } else { read };
-    (read == q).then_some(text)
+    (read == *q).then_some(text)
 }
+
+/// The most significant digits an exact number prints with as a decimal: what an i128
+/// held before I3a, kept so printing didn't change with bigints.
+const DECIMAL_DIGITS: usize = 38;

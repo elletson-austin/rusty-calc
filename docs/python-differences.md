@@ -91,6 +91,10 @@ cover.
   not `3.141592653589793*cos(…)`) and become numbers only when compiled. `approx(…)`
   marks a number approximate. A literal too small to be a fraction (`1e-400`) is
   approximate rather than an error. (Document parity: one `KNOWN_DIFFERENCES` entry.)
+  Since I3a (2026-11-29, `cas/i3-risch.md`) an exact number holds up to 2^32768 (nearly
+  10 000 digits), so `show 10^400` prints `1e400`, worked out exactly, where Python's
+  float overflowed and left `10^400` (one mathcore `KNOWN_DIFFERENCES` entry);
+  `1e-400` is exact too, and only literals past that bound are approximate.
 - **Simplifying goes through the canonical form, with guards** (Track C, C1d,
   2026-11-23): derivatives and `show` collect like terms and print in a fixed order
   (`2*x*cos(x^2) - cos(x)`, not `cos(x^2)*(2*x) - cos(x)`; `12*x^2`, not `4*(3*x^2)`),

@@ -233,7 +233,7 @@ fn power_rule(expr: &Expr, f: &Expr, g: &Expr, var: &str) -> Result<Expr> {
 #[inline(never)]
 fn power(f: &Expr, g: &Expr, df: Expr) -> Expr {
     let lower = match g {
-        Expr::Num(n) => Number::fold(BinOp::Sub, *n, Number::int(1)).map(Expr::Num),
+        Expr::Num(n) => Number::fold(BinOp::Sub, n, &Number::int(1)).map(Expr::Num),
         _ => None,
     };
     let lower = lower.unwrap_or_else(|| sub(g.clone(), num(1)));
@@ -308,7 +308,7 @@ fn diff_bessel_j(n: &Expr, x: &Expr, var: &str) -> Result<Expr> {
     // n ± 1, worked out when n is a number: besselJ(3, x), not besselJ(2 + 1, x)
     let shifted = |op: BinOp| {
         match n {
-            Expr::Num(value) => Number::fold(op, *value, Number::int(1)).map(Expr::Num),
+            Expr::Num(value) => Number::fold(op, value, &Number::int(1)).map(Expr::Num),
             _ => None,
         }
         .unwrap_or_else(|| Expr::bin(op, n.clone(), num(1)))
