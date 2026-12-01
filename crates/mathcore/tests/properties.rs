@@ -210,6 +210,28 @@ proptest! {
         prop_assert!((got - expected).abs() <= 1e-8 * (1.0 + expected.abs()), "∫ {} = {}: its derivative is {} at ({}, {}), not {}", f, found.result, got, x, y, expected);
     }
 
+    /// Trig powers (I2): every sinᵐcosⁿ, tanᵐsecⁿ and cotᵐcscⁿ of a linear argument, and
+    /// every sinᵐ/cosⁿ and cosᵐ/sinⁿ, is found, and differentiates back to itself.
+    #[test]
+    fn trig_powers_are_found(
+        family in 0usize..5, m in 0i64..9, n in 0i64..9, a in 1i64..4, b in -2i64..3, x in 0.1f64..1.4,
+    ) {
+        let (f, g) = [("sin", "cos"), ("tan", "sec"), ("cot", "csc"), ("sin", "1/cos"), ("cos", "1/sin")][family];
+        let u = format!("({a}x + {b})");
+        let text = format!("{f}{u}^{m} * ({g}{u})^{n}");
+        let integrand = parse(&text).unwrap();
+        let found = mathcore::antiderivative(&integrand, "x");
+        prop_assert!(found.is_ok(), "∫ {}: not found", text);
+        let back = diff(&found.unwrap().result, "x").unwrap();
+        let expected = compile(&integrand, &["x"]).unwrap().eval(&[x]);
+        let got = compile(&back, &["x"]).unwrap().eval(&[x]);
+        // near a pole (sec⁸ at π/2), skipped, not rejected: proptest gives up after 1024
+        if !(expected.is_finite() && expected.abs() < 1e6) {
+            return Ok(());
+        }
+        prop_assert!((got - expected).abs() <= 1e-7 * (1.0 + expected.abs()), "∫ {}: derivative {} vs {}", text, got, expected);
+    }
+
     /// An exact definite integral (C3, decision 5) equals the numeric one. The interval is
     /// cut in 8, the 64-node rule on each: one rule on the whole was off by 3e-8 for a
     /// steep atan(e⁴x), where the exact answer agreed with a 40-piece sum to 1e-15.

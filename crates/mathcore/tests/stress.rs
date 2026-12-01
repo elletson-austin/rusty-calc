@@ -12,8 +12,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use mathcore::{
-    Canon, Integer, MAX_BITS, MAX_DEPTH, MAX_LEVELS, Poly, Rational, compile, contour_levels, depth, diff,
-    free_vars, parse, parse_equation, simplify, size, substitute,
+    Canon, Integer, MAX_BITS, MAX_DEPTH, MAX_LEVELS, MAX_TRIG_POWER, Poly, Rational, compile, contour_levels,
+    depth, diff, free_vars, parse, parse_equation, simplify, size, substitute,
 };
 
 /// Run `work` on a 1 MB stack; fail if it takes more than `seconds`.
@@ -917,4 +917,21 @@ fn writing_wgsl_is_bounded() {
         mathcore::seed_points(0, mathcore::MAX_PARTICLES, &cloud).unwrap().len()
     });
     assert_eq!(numbers, 3 * mathcore::MAX_PARTICLES);
+}
+
+#[test]
+fn trig_powers_at_the_bound() {
+    // I2: the largest powers reduce quickly on a 1 MB stack; one past the bound is not found
+    let top = MAX_TRIG_POWER;
+    for text in [
+        format!("integrate(sin(x)^{top}*cos(x)^{top}, x)"),
+        format!("integrate(tan(x)^{top}*sec(x)^{top}, x)"),
+        format!("integrate(cot(3x + 1)^{top}*csc(3x + 1)^{}, x)", top - 1),
+        format!("integrate(sin(x)^{top}*cos(x)^{top}, x, 0, 1)"),
+    ] {
+        let found = on_small_stack(20, move || parse(&text).map(|e| size(&e)));
+        assert!(found.is_ok(), "{found:?}");
+    }
+    let past = on_small_stack(20, move || parse(&format!("integrate(sin(x)^{}, x)", top + 1)).is_err());
+    assert!(past, "past MAX_TRIG_POWER: not found");
 }

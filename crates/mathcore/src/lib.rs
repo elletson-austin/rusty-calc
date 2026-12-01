@@ -51,6 +51,7 @@ pub use cas::linear::{MAX_UNKNOWNS, solve_linear};
 pub use cas::poly::{Poly, SquareFree};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use cas::solve::{Solutions, solve_equation};
+pub use cas::trig_integrals::MAX_TRIG_POWER;
 pub use exact::{Integer, MAX_BITS, Rational};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{

@@ -106,7 +106,7 @@ fn steps_are_recorded() {
 #[test]
 fn not_found_says_so() {
     // decision 3: these methods can't tell "none exists" from "not found", and say which
-    for text in ["e^(x^2)", "sin(x)/x", "sin(x)^2", "1/(1 + x^2)^2"] {
+    for text in ["e^(x^2)", "sin(x)/x", "1/(1 + x^2)^2", "sec(x)*csc(x)^3", "x*sin(x)^2"] {
         let message = antiderivative(&p(text), "x").unwrap_err().message;
         assert!(message.contains("no antiderivative found"), "{text}: {message}");
         assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
@@ -138,4 +138,68 @@ fn definite_integrals_are_exact_where_f_is_defined_everywhere() {
     let gaussian = p("integrate(e^(-t^2), t, 0, 1)");
     assert!(matches!(gaussian, Expr::Integrate { .. }));
     assert_close(compile(&gaussian, &[]).unwrap().eval(&[]), 0.746_824_132_812_427, 1e-12, 0.0);
+}
+
+#[test]
+fn trig_powers_by_reduction() {
+    // I2 (i2-trig-powers.md): Stewart §7.2's integrals, each answer differentiated back by
+    // `integral`. Odd powers reduce too (decision 2): ∫ sin³ = −sin²·cos/3 − 2cos/3.
+    assert_eq!(integral("sin(x)^2"), "(x - sin(x)*cos(x))/2");
+    assert_eq!(integral("cos(x)^2"), "(x + sin(x)*cos(x))/2");
+    assert_eq!(integral("sin(x)^3"), "-(sin(x)^2*cos(x) + 2*cos(x))/3");
+    assert_eq!(integral("cos(x)^4"), "(3*x + 2*sin(x)*cos(x)^3 + 3*sin(x)*cos(x))/8");
+    assert_eq!(integral("sin(x)^2*cos(x)^2"), "(x - 2*sin(x)*cos(x)^3 + sin(x)*cos(x))/8");
+    assert_eq!(integral("tan(x)^2"), "-x + tan(x)");
+    assert_eq!(integral("tan(x)^3"), "tan(x)^2/2 + ln(abs(cos(x)))");
+    assert_eq!(integral("sec(x)^3"), "(tan(x)*sec(x) + ln(abs(tan(x) + sec(x))))/2");
+    assert_eq!(integral("sec(x)^4"), "(tan(x)*sec(x)^2 + 2*tan(x))/3");
+    assert_eq!(integral("tan(x)^2*sec(x)"), "(tan(x)*sec(x) - ln(abs(tan(x) + sec(x))))/2");
+    assert_eq!(integral("tan(x)^4*sec(x)^2"), "tan(x)^5/5");
+    assert_eq!(integral("cot(x)^2"), "-x - cot(x)");
+    assert_eq!(integral("csc(x)^3"), "-(csc(x)*cot(x) + ln(abs(csc(x) + cot(x))))/2");
+    assert_eq!(integral("cot(x)^3*csc(x)"), "-(csc(x)*cot(x)^2 - 2*csc(x))/3");
+    // 1/cos² is sec² (Canon keeps it as 1/cos², so the table missed it)
+    assert_eq!(integral("1/cos(x)^2"), "tan(x)");
+    // more sin than 1/cos: sin's rule first, then tan·sec
+    assert_eq!(integral("sin(x)^3/cos(x)^2"), "2*sec(x) - sin(x)^2/cos(x)");
+    assert_eq!(integral("cos(x)^3/sin(x)^2"), "-2*csc(x) + cos(x)^2/sin(x)");
+    // a linear argument, with no stray constant from u = 3x + 1
+    assert_eq!(integral("sin(3x + 1)^2"), "(3*x - sin(3*x + 1)*cos(3*x + 1))/6");
+    // reached through u-substitution
+    assert_eq!(integral("x^2*sin(x^3)^2"), "(x^3 - sin(x^3)*cos(x^3))/6");
+    // what u-substitution found before I2, found the same way
+    assert_eq!(integral("sin(x)^2*cos(x)"), "sin(x)^3/3");
+    assert_eq!(integral("sin(x)*cos(x)"), "sin(x)^2/2");
+    assert_eq!(integral("tan(x)*sec(x)"), "sec(x)");
+}
+
+#[test]
+fn products_of_two_angles() {
+    // Stewart §7.2's product-to-sum identities, the difference's slope kept positive
+    assert_eq!(integral("sin(2x)*cos(3x)"), "(5*cos(x) - cos(5*x))/10");
+    assert_eq!(integral("cos(3x)*sin(2x)"), "(5*cos(x) - cos(5*x))/10");
+    assert_eq!(integral("sin(x)*sin(2x)"), "(3*sin(x) - sin(3*x))/6");
+    assert_eq!(integral("cos(x)*cos(3x + 1)"), "(2*sin(2*x + 1) + sin(4*x + 1))/8");
+}
+
+#[test]
+fn trig_steps_are_recorded() {
+    let steps = antiderivative(&p("tan(x)^3"), "x").unwrap().steps;
+    assert_eq!(steps, [Step::Reduction("tanᵐsecⁿ")]);
+    let steps = antiderivative(&p("sin(2x)*cos(3x)"), "x").unwrap().steps;
+    assert_eq!(steps[0], Step::ProductToSum, "{steps:?}");
+}
+
+#[test]
+fn trig_powers_have_exact_definite_integrals() {
+    // sinⁿ is defined everywhere, so F(π) − F(0) is exact (C3's decision 5). Canon knows
+    // sin and cos only at 0, so sin(π) stays as it is: exact, not yet π/2 in print.
+    for (text, value) in [
+        ("integrate(sin(x)^2, x, 0, pi)", std::f64::consts::FRAC_PI_2),
+        ("integrate(cos(x)^3, x, 0, pi/2)", 2.0 / 3.0),
+    ] {
+        let exact = p(text);
+        assert!(!matches!(exact, Expr::Integrate { .. }), "{text}: {exact}");
+        assert_close(compile(&exact, &[]).unwrap().eval(&[]), value, 1e-14, 1e-14);
+    }
 }

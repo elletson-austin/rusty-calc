@@ -8,8 +8,12 @@
 //! ∫ polynomial            term by term
 //! ∫ p/q                   partial fractions (`apart`), then the table
 //! ∫ g(u)·u′               u-substitution (derivative-divides)
+//! ∫ sin²x, ∫ tan³x, …     trig powers by reduction formulas (I2, `trig_integrals`)
+//! ∫ sin 2x·cos 3x         two angles, product-to-sum (I2)
 //! ∫ P·eˣ, ∫ P·ln x, …     by parts
 //! ```
+//!
+//! Trig powers come after u-substitution, so what it found before I2 is found the same way.
 //!
 //! Over ℝ (∫1/x = ln|x|), with no + C (decision 2). Each method records what it did as a
 //! `Step` (decision 4: shown later). Nothing found is an error that says these methods
@@ -23,6 +27,7 @@ use crate::cas::canon::{Canon, Piece};
 use crate::cas::factor::over_one_denominator;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::simplify;
+use crate::cas::trig_integrals::{product_to_sum, trig_power};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Constant, Expr, Func, free_vars};
@@ -57,6 +62,12 @@ pub enum Step {
     Substitution { u: Expr },
     /// By parts: ∫ u dv = u·v − ∫ v du.
     Parts { u: Expr, dv: Expr },
+    /// Trig powers by the reduction formulas of a family: `"sinᵐcosⁿ"`, `"tanᵐsecⁿ"` or
+    /// `"cotᵐcscⁿ"` (I2).
+    Reduction(&'static str),
+    /// Two angles' product as a sum (sin A cos B = ½[sin(A − B) + sin(A + B)], …), then
+    /// each term (I2).
+    ProductToSum,
 }
 
 /// An antiderivative and how it was found.
@@ -112,7 +123,7 @@ fn defined_everywhere(e: &Expr) -> bool {
 }
 
 /// A factor of a term and its whole power: (x + 1)⁻¹ is (x + 1, −1).
-type Factor = (Expr, i64);
+pub(super) type Factor = (Expr, i64);
 
 struct Integrator {
     budget: usize,
@@ -188,7 +199,21 @@ impl Integrator {
         if let Some(found) = self.attempt(|work| work.substitution(&whole, x)) {
             return Some(found);
         }
+        if let Some(found) =
+            self.attempt(|_| trig_power(factors, x).map(|(result, family)| (result, Step::Reduction(family))))
+        {
+            return Some(found);
+        }
+        if let Some(found) = self.attempt(|work| work.product_to_sum(factors, x)) {
+            return Some(found);
+        }
         self.attempt(|work| work.parts(factors, x))
+    }
+
+    /// Two angles' product as a sum (`trig_integrals::product_to_sum`), term by term.
+    fn product_to_sum(&mut self, factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
+        let sum = product_to_sum(factors, x)?;
+        Some((self.integrate(&sum, x)?, Step::ProductToSum))
     }
 
     /// `method`, keeping the steps it recorded only if it succeeds, and one level deeper.
@@ -345,7 +370,7 @@ fn table(base: &Expr, k: i64, x: &str) -> Option<(Expr, Step)> {
 }
 
 /// ∫ f(u)^k du for the functions with a table entry (the caller divides by u's slope).
-fn call_table(func: Func, k: i64, u: &Expr) -> Option<(Expr, &'static str)> {
+pub(super) fn call_table(func: Func, k: i64, u: &Expr) -> Option<(Expr, &'static str)> {
     let u = || u.clone();
     let call = |f: Func| Expr::call(f, u());
     let ln_abs = |e: Expr| Expr::call(Func::Ln, Expr::call(Func::Abs, e));
@@ -467,7 +492,7 @@ fn poly_expr(p: &Poly, x: &str) -> Option<Expr> {
 }
 
 /// `u` = ax + b with a ≠ 0, exactly: (a, b).
-fn linear(u: &Expr, x: &str) -> Option<(Rational, Rational)> {
+pub(super) fn linear(u: &Expr, x: &str) -> Option<(Rational, Rational)> {
     let p = poly_in(u, x)?;
     match p.coeffs() {
         [b, a] => Some((a.clone(), b.clone())),
@@ -546,7 +571,7 @@ fn depends_on(e: &Expr, x: &str) -> bool {
     free_vars(e).contains(x)
 }
 
-fn power_of(base: Expr, k: i64) -> Expr {
+pub(super) fn power_of(base: Expr, k: i64) -> Expr {
     if k == 1 { base } else { Expr::bin(BinOp::Pow, base, Expr::int(k)) }
 }
 
@@ -554,18 +579,18 @@ fn var(x: &str) -> Expr {
     Expr::Var(x.to_string())
 }
 
-fn rational(r: Rational) -> Expr {
+pub(super) fn rational(r: Rational) -> Expr {
     Expr::Num(Number::Exact(r))
 }
 
-fn add(a: Expr, b: Expr) -> Expr {
+pub(super) fn add(a: Expr, b: Expr) -> Expr {
     Expr::bin(BinOp::Add, a, b)
 }
 
-fn mul(a: Expr, b: Expr) -> Expr {
+pub(super) fn mul(a: Expr, b: Expr) -> Expr {
     Expr::bin(BinOp::Mul, a, b)
 }
 
-fn div(a: Expr, b: Expr) -> Expr {
+pub(super) fn div(a: Expr, b: Expr) -> Expr {
     Expr::bin(BinOp::Div, a, b)
 }

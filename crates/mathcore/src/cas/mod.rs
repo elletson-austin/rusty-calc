@@ -17,3 +17,4 @@ pub(crate) mod modular;
 pub(crate) mod poly;
 pub(crate) mod simplify;
 pub(crate) mod solve;
+pub(crate) mod trig_integrals;

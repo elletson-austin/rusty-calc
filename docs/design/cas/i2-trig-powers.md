@@ -1,7 +1,7 @@
 # I2: trig powers
 
-Status: decided · Front: I · Touches: mathcore (cas/integrate.rs, a new cas/trig_integrals.rs), document (help text)
-Dates: discussed and decided 2026-11-29
+Status: built · Front: I · Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs)
+Dates: discussed and decided 2026-11-29, built 2026-11-30
 
 Front I's second step: the trig integrals of a Calc II course (Stewart §7.2), left for later
 by C3's decision 6 (`c3-integration.md`).
@@ -57,7 +57,7 @@ cos² = 1 − sin² that is (m−1)sinᵐ⁻²cosⁿ − (m+n)sinᵐcosⁿ; solv
 (tanᵐ⁻¹secⁿ)′ = (m+n−1)tanᵐsecⁿ + (m−1)tanᵐ⁻²secⁿ. The cot/csc rules follow from
 x → π/2 − x.
 
-(The sections are from memory of the 8th edition, which 9e keeps for chapter 7; to be checked against the user's copy. Exercise numbers differ between editions, so none are given.)
+(The sections are from memory of the 8th edition, which 9e keeps for chapter 7; not checked against 9e (the user's call, 2026-11-30). Exercise numbers differ between editions, so none are given.)
 
 ## The design (to refine when building)
 
@@ -85,3 +85,36 @@ cas/integrate.rs       product(): trig_power and product_to_sum right after the 
 - **Tests:** a §7.2 table in `tests/integrate.rs`, each answer differentiated back; the
   random integrands in `properties.rs` gain trig powers and products, with the share found
   measured again; stress: sin(x)^24·cos(x)^24 and the bound.
+
+## I2 as built (2026-11-30)
+
+`cas/trig_integrals.rs`: `trig_power` (the three families' reductions, loops summing terms
+with the coefficient of the integral still left) and `product_to_sum` (a rewrite);
+`Step::Reduction(family)` and `Step::ProductToSum`. `MAX_TRIG_POWER` = 24 is exported.
+
+What differs from the design:
+- **After u-substitution, not right after the table.** Then everything it found before I2
+  is found the same way, by it (sin²x·cos x stays sin³x/3), with no special end cases; and
+  u-substitution leads into the reductions (∫ x²·sin²(x³) = (x³ − sin(x³)·cos(x³))/6).
+- **The mirror of "more sin than 1/cos"**: cosᵐ/sinⁿ with m > n lowers m by the cos rule
+  until cot·csc (∫ cos³x/sin²x = −2csc x + cos²x/sin x). The cos rule holds for any whole m
+  by the same derivation as the sin rule.
+- **∫ du ends as a·x, not u**, so ∫ sin²(3x + 1) is (3x − sin(3x + 1)·cos(3x + 1))/6, with no
+  stray 1/6.
+- **Product-to-sum** calls back into the integrator once for the sum (each term is a table
+  entry or a constant). Any A ≠ B is taken, not only different slopes (sin x·cos(x + 1)
+  gives a constant term). The difference is written with a positive slope (sin is odd, cos
+  even): ∫ sin 2x·cos 3x = (5cos x − cos 5x)/10, not cos(−x).
+- **The bound is per factor** (|k| ≤ 24 for each trig function). The help text didn't
+  need a change.
+
+Found:
+- ∫₀^π sin²x is exact but prints `(pi - sin(pi)*cos(pi))/2`: Canon's `exact_value` knows
+  sin and cos only at 0. A Todo (multiples of π), outside I2 since it changes how `sin(pi)`
+  reads everywhere.
+- Not found yet: x·sin²x (parts would need the reduction first), powers of two angles
+  (sin²2x·cos 3x), sec·csc (both negative; the design's choice). Todos.
+- Tests: a §7.2 table in `tests/integrate.rs` (each answer differentiated back); a property
+  (`trig_powers_are_found`: every sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ, sinᵐ/cosⁿ, cosᵐ/sinⁿ,
+  m, n < 9, of a linear argument, is found and differentiates back) in place of
+  re-measuring the random integrands' share; stress: the bound in each family.

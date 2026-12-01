@@ -5,11 +5,11 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-11-29)
+## Start here (as of 2026-11-30)
 
-**Next: the user's pick of front.** Most recent: I3a (2026-11-29, front I), big integers:
-every exact number holds up to 2^32768 (nearly 10 000 digits), so 2^1000 is its digits and
-1e300 is exact; the first step of the Risch algorithm (`cas/i3-risch.md`, "I3a as built").
+**Next: the user's pick of front.** Most recent: I2 (2026-11-30, front I), trig powers:
+∫ sin²x, tan³x, sec³x, sin²x·cos²x, … by Stewart's reduction formulas, and two angles
+(sin 2x·cos 3x) by product-to-sum (`cas/i2-trig-powers.md`, "I2 as built").
 What each front offers next, alphabetically (details
 under "Fronts"):
 
@@ -17,10 +17,9 @@ under "Fronts"):
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
-- **I, integration:** I2 trig powers (decided 2026-11-29, `cas/i2-trig-powers.md`), then a
-  quadratic to a power, a `steps` command; I3 the Risch algorithm (decided 2026-11-29,
-  `cas/i3-risch.md`): I3a done; next I3b `Poly<K>` and I3c rational functions, then a
-  judgment call on the rest.
+- **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
+  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a done; next I3b
+  `Poly<K>` and I3c rational functions, then a judgment call on the rest.
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
@@ -91,9 +90,9 @@ details are.
   u-substitution, parts, partial fractions; ~96% of random integrands with an elementary
   antiderivative), exact definite integrals where f and the answer are defined everywhere,
   steps recorded ("C3 as built").
-- Now: I2, trig powers (`i2-trig-powers.md`, decided 2026-11-29): reduction formulas for
-  sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ, odd powers too; product-to-sum for different angles; each
-  rule cites Stewart by section. Not the hyperbolic mirror.
+- Done 2026-11-30: I2, trig powers (`i2-trig-powers.md`, "I2 as built"): reduction
+  formulas for sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ, odd powers too, tried after u-substitution;
+  product-to-sum for two angles (`cas/trig_integrals.rs`). Not the hyperbolic mirror.
 - Next, when wanted: a quadratic to a power (1/(1 + x²)², by
   the reduction formula); a `steps` command showing the recorded steps (decision 4);
   exact definite integrals where f is undefined only outside [a, b] (∫₁² 1/x = ln 2), with
@@ -106,7 +105,7 @@ details are.
   I3c rational functions (a complete decision procedure); then, decided after I3c (a
   multi-session project, "How practical each stage is"): I3d the tower, I3e–I3f ln and
   exp. That is the whole plan (tan and roots out of scope).
-- Touches: mathcore (cas/integrate.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
+- Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
 **M: The multivariable pass** → `docs/design/multivariable.md`
