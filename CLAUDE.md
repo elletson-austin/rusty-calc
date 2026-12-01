@@ -133,7 +133,10 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       the rational case, I3c1: Hermite, Lazard–
                       Rioboo–Trager, ln and atan; its fields ℚ(t),
                       RatFn, and ℚ(√w), Surd; the integrator's
-                      last method).
+                      last method; for roots of degree 3 or more,
+                      Expr::RootSum, `rootsum(p, z, f)`, I3c2, Σ f
+                      over the roots of p, evaluated in numeric/
+                      root_sum.rs by numeric roots, continuous on ℝ).
                       No dependencies.
 ```
 

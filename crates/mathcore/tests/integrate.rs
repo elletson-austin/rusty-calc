@@ -106,8 +106,7 @@ fn steps_are_recorded() {
 #[test]
 fn not_found_says_so() {
     // decision 3: these methods can't tell "none exists" from "not found", and say which
-    // 1/(x³ + x + 1): its log part sums over a cubic's roots, `RootSum` (I3c2)
-    for text in ["e^(x^2)", "sin(x)/x", "1/(x^3 + x + 1)", "sec(x)*csc(x)^3", "x*sin(x)^2"] {
+    for text in ["e^(x^2)", "sin(x)/x", "sec(x)*csc(x)^3", "x*sin(x)^2"] {
         let message = antiderivative(&p(text), "x").unwrap_err().message;
         assert!(message.contains("no antiderivative found"), "{text}: {message}");
         assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
@@ -218,4 +217,34 @@ fn rational_functions_by_the_risch_algorithm() {
     assert!(found.contains("ln(abs(x - sqrt(3)))"), "{found}");
     let steps = antiderivative(&p("1/(1 + x^2)^2"), "x").unwrap().steps;
     assert_eq!(steps.last(), Some(&Step::Risch), "{steps:?}");
+}
+
+#[test]
+fn root_sums_where_ln_and_atan_dont_reach() {
+    // I3c2: the log part sums over the roots of a cubic or higher (decision 6)
+    // written over the denominator's roots z with the residue at each, r(z)·ln(x − z)
+    assert_eq!(integral("1/(x^3 + x + 1)"), "rootsum(z^3 + z + 1, z, ln(x - z)*(6*z^2 - 9*z + 4)/31)");
+    assert_eq!(integral("1/(x^3 - 2)"), "rootsum(z^3 - 2, z, z*ln(x - z)/6)");
+    // the quadratic factor of x⁶ + 1 still gives atan, the quartic a root sum
+    assert_eq!(integral("1/(x^6 + 1)"), "atan(x)/3 + rootsum(z^4 - z^2 + 1, z, -z*ln(x - z)/6)");
+    // with a rational part from Hermite
+    let found = integral("1/(x^3 + x + 1)^2");
+    assert!(found.contains("rootsum(z^3 + z + 1, z,") && found.contains("/(31*(x^3 + x + 1))"), "{found}");
+    // continuous on ℝ: no jumps where S(α, x) crosses the negative reals (x⁴ + 1 has no
+    // real root, so ∫ (x² + 3)/(x⁴ + 1) is smooth everywhere)
+    let f = compile(&p("integrate((x^2 + 3)/(x^4 + 1), x)"), &["x"]).unwrap();
+    for i in -400..400 {
+        let x = f64::from(i) * 0.01;
+        let step = (f.eval(&[x + 0.01]) - f.eval(&[x])).abs();
+        assert!(step < 0.04, "a jump between {x} and {}: {step}", x + 0.01);
+    }
+}
+
+#[test]
+fn root_sums_are_accurate_where_roots_differ_in_size() {
+    // its resultant's roots run from 0.01 to 1 224: written over them, S(α, x)'s
+    // coefficients cancelled in 24 digits and the derivative was off by 3e-4 (I3c2); over
+    // the denominator's roots it's within rounding, which `integral` checks to 1e-12
+    let found = integral("(-7*x^6 - 4*x^5 + 8*x^4 - x^3 + 8*x^2 + 3)/(x^5/5 + 7*x^4 - 4*x^3 + 1)");
+    assert!(found.contains("rootsum(z^5 + 35*z^4 - 20*z^3 + 5, z,"), "{found}");
 }

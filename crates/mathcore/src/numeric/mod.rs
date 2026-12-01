@@ -8,12 +8,15 @@
 //! never the top (equations, sampling): those use it.
 
 pub(crate) mod compile;
+pub(crate) mod complex;
 pub(crate) mod contours;
 pub(crate) mod dual;
 pub(crate) mod grid;
 pub(crate) mod ode;
 pub(crate) mod quadrature;
 pub(crate) mod random;
+pub(crate) mod root_sum;
+pub(crate) mod roots;
 pub(crate) mod special;
 pub(crate) mod ticks;
 pub(crate) mod wgsl;

@@ -207,6 +207,10 @@ fn approximate(expr: &Expr) -> Expr {
         Expr::Integrate { f, var, lo, hi } => {
             return Expr::Integrate { f: approx(f), var: var.clone(), lo: approx(lo), hi: approx(hi) };
         }
+        // the polynomial stays exact: its roots are found from exact coefficients
+        Expr::RootSum { poly, var, body } => {
+            return Expr::RootSum { poly: poly.clone(), var: var.clone(), body: approx(body) };
+        }
         Expr::Guarded(..) => {
             return expr
                 .with_children(crate::lang::expr::children(expr).into_iter().map(approximate).collect());
@@ -340,6 +344,18 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
     }
     if name == "integrate" {
         return integrate_call(args, pos);
+    }
+    if name == "rootsum" {
+        // stays in the tree, like integrate(f, t, a, b): its roots are found when compiled
+        return match <[Expr; 3]>::try_from(args) {
+            Ok([poly, Expr::Var(var), body]) => {
+                Ok(Expr::RootSum { poly: Box::new(poly), var, body: Box::new(body) })
+            }
+            _ => Err(MathError::at(
+                "rootsum() is written rootsum(p, z, f): the sum of f over the roots z of the polynomial p",
+                pos,
+            )),
+        };
     }
     if let Some(func) = Func2::from_name(name) {
         return match <[Expr; 2]>::try_from(args) {

@@ -20,6 +20,7 @@ use std::ops::{Add, Div, Mul, Neg, Sub};
 
 use crate::numeric::dual::Dual;
 use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
+use crate::numeric::root_sum::{RootSumNode, eval_root_sum, lower_root_sum, root_sum_cost};
 use crate::numeric::special;
 
 /// The most node evaluations one point may take. Each nested `integrate()` multiplies its
@@ -66,6 +67,8 @@ pub(crate) enum Node {
         lo: Box<Node>,
         hi: Box<Node>,
     },
+    /// Σ over the roots of a polynomial (I3c2, `root_sum.rs`).
+    RootSum(Box<RootSumNode>),
     /// The value where every check passes, NaN elsewhere (C2c′).
     Guarded(Box<Node>, Vec<Check>),
 }
@@ -89,7 +92,7 @@ pub fn compile(expr: &Expr, inputs: &[&str]) -> Result<Compiled> {
 
     let mut scope: Vec<String> = inputs.iter().map(|s| s.to_string()).collect();
     let mut slot_count = scope.len();
-    let root = lower(&expr, &mut scope, &mut slot_count);
+    let root = lower(&expr, &mut scope, &mut slot_count)?;
     let compiled = Compiled { inputs: scope, root, slot_count };
     if compiled.cost() > MAX_COST {
         return Err(MathError::new(format!(
@@ -102,45 +105,48 @@ pub fn compile(expr: &Expr, inputs: &[&str]) -> Result<Compiled> {
 }
 
 /// `scope[i]` is the variable in slot i. Integrals push their variable while lowering
-/// their integrand, so an inner `t` shadows an outer one.
-fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Node {
-    let mut go = |e: &Expr, scope: &mut Vec<String>| Box::new(lower(e, scope, slot_count));
-    match expr {
+/// their integrand, so an inner `t` shadows an outer one. An error only from a `rootsum`
+/// it can't evaluate (`root_sum.rs`).
+fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result<Node> {
+    let mut go = |e: &Expr, scope: &mut Vec<String>| lower(e, scope, slot_count).map(Box::new);
+    Ok(match expr {
         Expr::Num(value) => Node::Const(value.to_f64()),
         Expr::Const(c) => Node::Const(c.value()),
         Expr::Var(name) => {
             let slot = scope.iter().rposition(|v| v == name);
             Node::Slot(slot.expect("compile() checked every free variable is an input"))
         }
-        Expr::Neg(f) => Node::Neg(go(f, scope)),
-        Expr::Bin(op, a, b) => Node::Bin(*op, go(a, scope), go(b, scope)),
-        Expr::Call(func, a) => Node::Call(*func, go(a, scope)),
-        Expr::Call2(func, a, b) => Node::Call2(*func, go(a, scope), go(b, scope)),
+        Expr::Neg(f) => Node::Neg(go(f, scope)?),
+        Expr::Bin(op, a, b) => Node::Bin(*op, go(a, scope)?, go(b, scope)?),
+        Expr::Call(func, a) => Node::Call(*func, go(a, scope)?),
+        Expr::Call2(func, a, b) => Node::Call2(*func, go(a, scope)?, go(b, scope)?),
         Expr::Diff(_, _) => unreachable!("expand_calculus() replaced every diff()"),
         Expr::Integrate { f, var, lo, hi } => {
-            let (lo, hi) = (go(lo, scope), go(hi, scope));
+            let (lo, hi) = (go(lo, scope)?, go(hi, scope)?);
             let slot = scope.len();
             scope.push(var.clone());
             let f = go(f, scope);
             scope.pop();
             *slot_count = (*slot_count).max(slot + 1);
-            Node::Integrate { f, slot, lo, hi }
+            Node::Integrate { f: f?, slot, lo, hi }
         }
+        Expr::RootSum { poly, var, body } => Node::RootSum(Box::new(lower_root_sum(poly, var, body, scope)?)),
         Expr::Guarded(value, conditions) => {
-            let value = go(value, scope);
-            let checks = conditions
-                .iter()
-                .map(|c| match c {
-                    Condition::NonZero(e) => Check::NonZero(*go(e, scope)),
-                    Condition::Defined(e) => Check::Defined(*go(e, scope)),
-                    Condition::Compare { sides, ops } => {
-                        Check::Compare(sides.iter().map(|e| *go(e, scope)).collect(), ops.clone())
-                    }
-                })
-                .collect();
+            let value = go(value, scope)?;
+            let mut checks = Vec::with_capacity(conditions.len());
+            for c in conditions {
+                checks.push(match c {
+                    Condition::NonZero(e) => Check::NonZero(*go(e, scope)?),
+                    Condition::Defined(e) => Check::Defined(*go(e, scope)?),
+                    Condition::Compare { sides, ops } => Check::Compare(
+                        sides.iter().map(|e| go(e, scope).map(|n| *n)).collect::<Result<_>>()?,
+                        ops.clone(),
+                    ),
+                });
+            }
             Node::Guarded(value, checks)
         }
-    }
+    })
 }
 
 impl Compiled {
@@ -278,6 +284,7 @@ fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
             S::apply2(*func, a, b)
         }
         Node::Integrate { f, slot, lo, hi } => integrate(f, *slot, lo, hi, slots),
+        Node::RootSum(sum) => eval_root_sum(sum, slots),
         Node::Guarded(value, checks) => {
             if checks.iter().all(|check| passes(check, slots)) {
                 eval_node(value, slots)
@@ -393,6 +400,7 @@ fn node_cost(node: &Node) -> f64 {
         Node::Integrate { f, lo, hi, .. } => {
             1.0 + node_cost(lo) + node_cost(hi) + NODE_COUNT as f64 * node_cost(f)
         }
+        Node::RootSum(sum) => root_sum_cost(sum),
         Node::Guarded(value, checks) => {
             let check_cost = |check: &Check| match check {
                 Check::NonZero(e) | Check::Defined(e) => node_cost(e),

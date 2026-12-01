@@ -12,6 +12,7 @@
 //! α ∈ ℚ, α ∈ ℚ(√w) real        α·ln|S(α, x)|
 //! α = u ± i·v                  u·ln(A² + B²) + v·LogToAtan(A, B), with S(α, x) = A + iB
 //!                              (Rioboo's conversion, §2.8: real, with no jumps)
+//! α of degree 3 or more        a `rootsum` over D's roots: Σ r(β)·ln(x − β)
 //! ```
 //!
 //! Why the log part is right: the antiderivative's log part is Σ cᵢ ln vᵢ, and its
@@ -19,10 +20,15 @@
 //! Trager); the subresultant of the right degree is the gcd of D* and A* − α·D*′ for every
 //! root α of Qᵢ at once, with no algebraic numbers (Lazard, Rioboo, Trager).
 //!
-//! `None` when an Qᵢ has a factor of degree 3 or more over ℚ (its roots need `RootSum`,
-//! I3c2), the coefficients aren't exact rationals, or a bound is passed: never a wrong
-//! answer, and never "none exists" (every rational function has one).
+//! A factor of a Qᵢ of degree 3 or more (its roots aren't ln and atan over ℚ) becomes a
+//! `rootsum` over the roots β of D* it stands for, r(β)·ln(x − β) with r the residue
+//! (I3c2, `root_sum`). `None` only when the coefficients aren't exact rationals or a bound
+//! is passed: never a wrong answer, and never "none exists" (every rational function has
+//! one).
 
+use std::collections::BTreeSet;
+
+use crate::cas::calculus::fresh_name;
 use crate::cas::canon::Canon;
 use crate::cas::factor::over_one_denominator;
 use crate::cas::integrate::{add, div, integrate_poly, mul, poly_expr, rational, sqrt_of};
@@ -41,6 +47,12 @@ pub const MAX_RATIONAL_DEGREE: usize = 24;
 /// polynomial gcd. Measured in a debug build on dense ones: degree 12 takes 0.4 s, 16 takes
 /// 1.8 s, 24 took 3.9 s, worked out while a formula is read.
 pub const MAX_LOG_DEGREE: usize = 12;
+
+/// How far the resultant's factors of degree 1 and 2 are looked for: divisors by trial
+/// division up to this (`Poly::factor_trying`). A root not found ends up in a `rootsum`,
+/// still right. Measured (I3c2, release): 10⁶, `factor`'s own, took 0.3 s on dense degree-6
+/// integrands, whose resultants' coefficients reach 10¹⁸.
+const TRIAL_LIMIT: u64 = 10_000;
 
 /// ∫ f dx for f a rational function of x alone with exact rational coefficients, or `None`
 /// (see the module's doc).
@@ -112,6 +124,8 @@ fn log_part(a: &Poly, d: &Poly, x: &str) -> Option<Vec<Expr>> {
         a_minus_t.push(RatFn::poly(Poly::new(vec![a_k, -d_k])?));
     }
     let found = d_t.subresultants(&Poly::new(a_minus_t)?)?;
+    let (inverse, _) = d_prime.half_gcdex(d)?; // inverse·D′ ≡ 1 (mod D)
+    let roots_of = Residues { d: d.clone(), residue: a.checked_mul(&inverse)?.div_rem(d)?.1 };
     let resultant = found.resultant.as_poly()?.clone();
     let mut terms = Vec::new();
     for (i, q) in resultant.square_free()?.parts.iter().enumerate() {
@@ -137,17 +151,17 @@ fn log_part(a: &Poly, d: &Poly, x: &str) -> Option<Vec<Expr>> {
                 s = s.iter().map(|c| exact_quotient(c, &power)).collect::<Option<_>>()?;
             }
         }
-        terms.extend(over_the_roots(q, &s, x)?);
+        terms.extend(over_the_roots(q, &s, &roots_of, x)?);
     }
     Some(terms)
 }
 
 /// Σ α·ln S(α, x) over the roots α of q (square-free), written with real functions: q is
-/// factored over ℚ, and each factor of degree 1 or 2 written out; `None` for a factor of
-/// degree 3 or more (I3c2's `RootSum`), or one that `factor` leaves unsplit.
-fn over_the_roots(q: &Poly, s: &[Poly], x: &str) -> Option<Vec<Expr>> {
+/// factored over ℚ, each factor of degree 1 or 2 written out with ln and atan, and each of
+/// degree 3 or more as a `rootsum` (I3c2). `None` when `factor` doesn't finish.
+fn over_the_roots(q: &Poly, s: &[Poly], roots_of: &Residues, x: &str) -> Option<Vec<Expr>> {
     let mut terms = Vec::new();
-    for (p, _) in q.factor()?.factors {
+    for (p, _) in q.factor_trying(TRIAL_LIMIT)?.factors {
         match p.degree()? {
             1 => {
                 let [c, b] = p.coeffs() else { unreachable!("degree 1") };
@@ -155,10 +169,44 @@ fn over_the_roots(q: &Poly, s: &[Poly], x: &str) -> Option<Vec<Expr>> {
                 terms.push(real_log(&alpha, s, x)?);
             }
             2 => terms.extend(quadratic_roots(&p, s, x)?),
-            _ => return None,
+            _ => terms.push(root_sum(&p, roots_of, x)?),
         }
     }
     Some(terms)
+}
+
+/// Σ α·ln S(α, x) over the roots α of p (degree 3 or more, not split further by `factor`),
+/// as a `rootsum` (decision 6): those roots can't be written with ln and atan over ℚ.
+/// Written over the roots β of D instead of the roots α: every root of S(α, ·) is a root
+/// β of D whose residue A(β)/D′(β) is α, so the sum is Σ r(β)·ln(x − β) over the roots β
+/// of D_p = gcd(D, p(r)), with r = A·D′⁻¹ modulo D the residue as a polynomial:
+/// `rootsum(D_p(z), z, r(z)*ln(x - z))`. The same sum, but evaluated from D's roots (small
+/// coefficients) and linear logs; written over α, S(α, x)'s coefficients cancelled in
+/// ~24 digits at a large root α (measured, I3c2), losing most of them.
+fn root_sum(p: &Poly, roots_of: &Residues, x: &str) -> Option<Expr> {
+    let Residues { d, residue } = roots_of;
+    // p(r) modulo D, by Horner's rule: 0 exactly at the β whose residue is a root of p
+    let mut at = Poly::zero();
+    for c in p.coeffs().iter().rev() {
+        at = at.checked_mul(residue)?.checked_add(&Poly::constant(c.clone()))?.div_rem(d)?.1;
+    }
+    let d_p = d.gcd(&at)?;
+    if d_p.degree()? == 0 {
+        return None; // no root of D has these residues: not reached for a factor of Qᵢ
+    }
+    let r = residue.div_rem(&d_p)?.1;
+    // z, unless that's x
+    let z = if x == "z" { fresh_name(&BTreeSet::from([x.to_string()])).ok()? } else { "z".to_string() };
+    let linear = Expr::bin(BinOp::Sub, Expr::Var(x.to_string()), Expr::Var(z.clone()));
+    let body = mul(poly_expr(&r, &z)?, Expr::call(Func::Ln, linear));
+    Some(Expr::RootSum { poly: Box::new(poly_expr(&d_p, &z)?), var: z, body: Box::new(body) })
+}
+
+/// D and the residue at each of its roots as one polynomial: r = A·D′⁻¹ modulo D (D is
+/// square-free, so D′ is invertible modulo it), r(β) = A(β)/D′(β).
+struct Residues {
+    d: Poly,
+    residue: Poly,
 }
 
 /// α·ln|S(α, x)| for a rational root α.
@@ -273,8 +321,11 @@ fn log_to_atan<K: Field>(
     for _ in 0..4 * MAX_POLY_DEGREE + 4 {
         let (quotient, remainder) = a.div_rem(&b)?;
         if remainder.is_zero() {
-            terms.push(two_atan(show(&quotient)?));
-            return terms.into_iter().reduce(add);
+            // a constant atan is a constant of integration: left out
+            if quotient.degree().is_some_and(|d| d > 0) {
+                terms.push(two_atan(show(&quotient)?));
+            }
+            return Some(terms.into_iter().reduce(add).unwrap_or(Expr::int(0)));
         }
         if a.degree() < b.degree() {
             (a, b) = (-b, a);
@@ -285,7 +336,9 @@ fn log_to_atan<K: Field>(
         let (d, g) = b.half_gcdex(&minus_a)?;
         let c = exact_quotient(&g.checked_sub(&d.checked_mul(&b)?)?, &minus_a)?;
         let top = a.checked_mul(&d)?.checked_add(&b.checked_mul(&c)?)?;
-        terms.push(two_atan(div(show(&top)?, show(&g)?)));
+        if top.degree().is_some_and(|d| d > 0) || g.degree().is_some_and(|d| d > 0) {
+            terms.push(two_atan(div(show(&top)?, show(&g)?)));
+        }
         (a, b) = (d, c);
     }
     unreachable!("LogToAtan lowers the degrees every round")

@@ -362,6 +362,14 @@ impl Poly {
     /// up to `TRIAL_LIMIT` for a number past its square, and `MAX_ROOT_WORK`. What can't be
     /// worked out stays unfactored; `None` only when the content overflows.
     pub fn factor(&self) -> Option<PolyFactors> {
+        self.factor_trying(TRIAL_LIMIT.unsigned_abs())
+    }
+
+    /// `factor` with divisors found by trial division up to `trial` only (and fewer past 128
+    /// bits): the Risch algorithm's, where a root not found still ends up in a `rootsum`,
+    /// right, only less plainly written (I3c2: its resultants' coefficients reach 10¹⁸, and
+    /// 10⁶ divisions each took 0.3 s).
+    pub(crate) fn factor_trying(&self, trial: u64) -> Option<PolyFactors> {
         let (content, p) = self.primitive()?;
         if p.degree().is_none_or(|d| d == 0) {
             return Some(PolyFactors { content, factors: Vec::new() });
@@ -379,12 +387,12 @@ impl Poly {
                 continue; // no root has this multiplicity
             }
             let k = u32::try_from(i + 1).expect("at most MAX_POLY_DEGREE parts");
-            let (linear, rest) = split_off_roots(part, &mut work);
+            let (linear, rest) = split_off_roots(part, &mut work, trial);
             for (f, j) in linear {
                 factors.push((f, k.checked_mul(j).expect("multiplicities are at most MAX_POLY_DEGREE")));
             }
             // a square-free part: each quadratic factor divides it once
-            let (quadratics, rest) = split_off_quadratics(&rest, &mut work);
+            let (quadratics, rest) = split_off_quadratics(&rest, &mut work, trial);
             factors.extend(quadratics.into_iter().map(|q| (q, k)));
             if rest.degree().is_some_and(|d| d > 0) {
                 factors.push((rest, k));
@@ -396,7 +404,7 @@ impl Poly {
 
 /// The linear factors (q·x − p) of `part` (primitive) for its rational roots p/q, each with
 /// how many times it divides, and what's left.
-fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
+fn split_off_roots(part: &Poly, work: &mut usize, trial: u64) -> (Vec<(Poly, u32)>, Poly) {
     let mut rest = part.clone();
     let mut found = Vec::new();
     let low = |p: &Poly| p.degree().is_none_or(|d| d <= 1);
@@ -414,8 +422,8 @@ fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
             return (found, rest);
         }
     }
-    let tops = divisors(whole(&rest.coeffs()[0]));
-    let bottoms = divisors(whole(&rest.lead().expect("degree at least 1")));
+    let tops = divisors(whole(&rest.coeffs()[0]), trial);
+    let bottoms = divisors(whole(&rest.lead().expect("degree at least 1")), trial);
     let mut ends = Ends::of(&rest);
     'search: for q in &bottoms {
         for top in &tops {
@@ -464,7 +472,7 @@ fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
 /// a = (q(1) + q(−1))/2 − c. So each choice of divisors (with signs) is one candidate, kept
 /// if it divides. None of the three values is 0 (no rational root). Bounded by `work`,
 /// shared with the root search: one unit per candidate, plus deg + 1 per division tried.
-fn split_off_quadratics(rest: &Poly, work: &mut usize) -> (Vec<Poly>, Poly) {
+fn split_off_quadratics(rest: &Poly, work: &mut usize, trial: u64) -> (Vec<Poly>, Poly) {
     let mut rest = rest.clone();
     let mut found = Vec::new();
     'search: while rest.degree().is_some_and(|d| d >= 4) {
@@ -477,9 +485,10 @@ fn split_off_quadratics(rest: &Poly, work: &mut usize) -> (Vec<Poly>, Poly) {
             break;
         };
         let lead = rest.lead().expect("degree at least 4").numer().clone();
-        let signed =
-            |n: Integer| -> Vec<Integer> { divisors(n).into_iter().flat_map(|d| [d.clone(), -d]).collect() };
-        let (zeros, ones, minus_ones) = (divisors(at_0), signed(at_1), signed(at_minus_1));
+        let signed = |n: Integer| -> Vec<Integer> {
+            divisors(n, trial).into_iter().flat_map(|d| [d.clone(), -d]).collect()
+        };
+        let (zeros, ones, minus_ones) = (divisors(at_0, trial), signed(at_1), signed(at_minus_1));
         for c in &zeros {
             for u in &ones {
                 for v in &minus_ones {
@@ -583,9 +592,9 @@ impl Ends {
 /// The positive divisors of n ≠ 0, smallest first: all of them for |n| up to
 /// `TRIAL_LIMIT`², and only those up to `TRIAL_LIMIT` past it (fewer past 128 bits, whose
 /// divisions take longer: `Integer::trial_limit`).
-fn divisors(n: Integer) -> Vec<Integer> {
+fn divisors(n: Integer, trial: u64) -> Vec<Integer> {
     let n = n.abs();
-    let limit = n.trial_limit(TRIAL_LIMIT.unsigned_abs());
+    let limit = n.trial_limit(trial);
     // the divisors are small, so they're plain numbers (I3a: an Integer per step was most
     // of the time); n's size only matters below 2^127, where d² ≤ n can stop the search
     let below = n.to_i128().map(|v| v.unsigned_abs());

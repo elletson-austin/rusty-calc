@@ -42,6 +42,16 @@ pub enum Expr {
         lo: Box<Expr>,
         hi: Box<Expr>,
     },
+    /// `rootsum(p, z, f)` is the sum of f over the roots z of the polynomial p, complex ones
+    /// included, each as often as it's a root (I3c2, docs/design/cas/i3-risch.md, decision
+    /// 6): the log part of a rational function's antiderivative when the roots can't be
+    /// written with ln and atan over ℚ, ∫ 1/(x³ + x + 1). `z` is bound in `p` and `f`. p has
+    /// exact rational coefficients; the sum is real when f's coefficients are.
+    RootSum {
+        poly: Box<Expr>,
+        var: String,
+        body: Box<Expr>,
+    },
     /// An expression and the conditions it holds under: `x {x ≠ 0}`, the value x except at
     /// 0, where it has none (C2c′). The list is never empty. After `lift_guards` it's only
     /// at the top of a tree (or at the top of an integral's body, when a condition uses the
@@ -470,6 +480,7 @@ impl Expr {
             Expr::Integrate { var, .. } => {
                 Expr::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() }
             }
+            Expr::RootSum { var, .. } => Expr::RootSum { poly: next(), var: var.clone(), body: next() },
             Expr::Guarded(..) => unreachable!("handled above"),
         }
     }
@@ -491,6 +502,9 @@ pub fn lift_guards(expr: &Expr) -> Expr {
 fn lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
     if let Expr::Integrate { .. } = expr {
         return integral_lifted(expr, out);
+    }
+    if let Expr::RootSum { .. } = expr {
+        return root_sum_lifted(expr, out);
     }
     let mut parts = Vec::new();
     for child in children(expr) {
@@ -534,6 +548,24 @@ fn integral_lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
     }
 }
 
+/// A root sum's conditions (I3c2): those on its root z are dropped. They're conditions on
+/// real numbers (ln's argument > 0), and the root is complex: the body is defined wherever
+/// it doesn't divide by 0 or take ln of 0, which no root sum the Risch algorithm writes
+/// does on ℝ but at its log singularities. The rest go up as everywhere else.
+#[inline(never)]
+fn root_sum_lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
+    let Expr::RootSum { poly, var, body } = expr else { unreachable!("called on a root sum") };
+    let mut inner = Vec::new();
+    let body = lifted(body, &mut inner);
+    let poly = lifted(poly, &mut inner);
+    for c in inner {
+        if !c.exprs().iter().any(|e| free_vars(e).contains(var)) && !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    Expr::RootSum { poly: Box::new(poly), var: var.clone(), body: Box::new(body) }
+}
+
 // ---- limits -----------------------------------------------------------------------
 //
 // Every operation on a tree (printing, simplify, diff, compile, evaluate) recurses once per
@@ -566,6 +598,7 @@ pub fn children(expr: &Expr) -> Vec<&Expr> {
         Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => vec![f],
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => vec![a, b],
         Expr::Integrate { f, lo, hi, .. } => vec![f, lo, hi],
+        Expr::RootSum { poly, body, .. } => vec![poly, body],
         Expr::Guarded(value, conditions) => {
             let mut all = vec![&**value];
             all.extend(conditions.iter().flat_map(Condition::exprs));
@@ -601,6 +634,12 @@ fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
             vars.extend(inner);
             collect_free_vars(lo, vars);
             collect_free_vars(hi, vars);
+        }
+        Expr::RootSum { poly, var, body } => {
+            let mut inner = free_vars(poly);
+            inner.extend(free_vars(body));
+            inner.remove(var);
+            vars.extend(inner);
         }
         // the conditions count: x^0 {x ≠ 0} depends on x (it has no value at 0)
         Expr::Guarded(..) => {
@@ -668,6 +707,9 @@ fn to_text(expr: &Expr, parent_prec: u8) -> String {
         Expr::Diff(f, Some(var)) => format!("diff({}, {var})", to_text(f, 0)),
         Expr::Integrate { f, var, lo, hi } => {
             format!("integrate({}, {var}, {}, {})", to_text(f, 0), to_text(lo, 0), to_text(hi, 0))
+        }
+        Expr::RootSum { poly, var, body } => {
+            format!("rootsum({}, {var}, {})", to_text(poly, 0), to_text(body, 0))
         }
         // braces bind loosest: anywhere but at the top (or in an argument) it's in parentheses
         Expr::Guarded(value, conditions) => {

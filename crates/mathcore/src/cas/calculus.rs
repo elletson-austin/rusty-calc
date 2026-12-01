@@ -161,7 +161,16 @@ fn derivative(expr: &Expr, var: &str) -> Result<Expr> {
         Expr::Call2(func, a, b) => two_argument_rule(expr, *func, a, b, var),
         Expr::Diff(_, _) => diff_of_diff(expr, var),
         Expr::Integrate { f, var: t, lo, hi } => diff_integral(f, t, lo, hi, var),
+        Expr::RootSum { poly, var: z, body } => diff_root_sum(poly, z, body, var),
     }
+}
+
+/// d/dx Σ f(α, x) over the roots α of p = Σ ∂f/∂x(α, x): p has no x in it, so its roots
+/// don't move (I3c2). z ≠ x here: a bound z isn't free, so `derivative` answered 0.
+#[inline(never)]
+fn diff_root_sum(poly: &Expr, z: &str, body: &Expr, var: &str) -> Result<Expr> {
+    let body = derivative(body, var)?;
+    Ok(Expr::RootSum { poly: Box::new(poly.clone()), var: z.to_string(), body: Box::new(body) })
 }
 
 /// Whether `expr` changes with `var`. Out of line: `free_vars` builds a set.
@@ -349,7 +358,7 @@ pub fn expand_calculus(expr: &Expr) -> Result<Expr> {
         Expr::Diff(f, Some(x)) => diff(f, x),
         Expr::Diff(f, None) => diff_in_its_variable(f),
         Expr::Integrate { f, var, lo, hi } => expand_integral(f, var, lo, hi),
-        Expr::Guarded(..) => each_child(expr, expand_calculus),
+        Expr::RootSum { .. } | Expr::Guarded(..) => each_child(expr, expand_calculus),
     }
 }
 
@@ -430,8 +439,37 @@ pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
             lo: Box::new(sub_in(lo)?),
             hi: Box::new(sub_in(hi)?),
         },
+        // z is bound: an outer z is a different variable
+        Expr::RootSum { var: z, .. } if z == var => expr.clone(),
+        Expr::RootSum { poly, var: z, body } => {
+            let (poly, z, body) = renamed_apart(poly, z, body, &free_vars(value))?;
+            Expr::RootSum { poly: Box::new(sub_in(&poly)?), var: z, body: Box::new(sub_in(&body)?) }
+        }
         Expr::Guarded(..) => each_child(expr, sub_in)?,
     })
+}
+
+/// A root sum's variable z renamed when `avoid` (the free variables of what's put in)
+/// holds it, so nothing substituted is captured by it: with x → z,
+/// `rootsum(z^2 + 1, z, z*x)` becomes `rootsum(u^2 + 1, u, u*z)`.
+#[inline(never)]
+fn renamed_apart(
+    poly: &Expr,
+    z: &str,
+    body: &Expr,
+    avoid: &BTreeSet<String>,
+) -> Result<(Expr, String, Expr)> {
+    if !avoid.contains(z) {
+        return Ok((poly.clone(), z.to_string(), body.clone()));
+    }
+    let mut taken = avoid.clone();
+    taken.extend(free_vars(poly));
+    taken.extend(free_vars(body));
+    bound_vars(poly, &mut taken);
+    bound_vars(body, &mut taken);
+    let fresh = fresh_name(&taken)?;
+    let to = Expr::var(&fresh);
+    Ok((substitute(poly, z, &to)?, fresh, substitute(body, z, &to)?))
 }
 
 /// Replace every free occurrence of each name in `values` with its value, all at once:
@@ -475,6 +513,17 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
                 hi: Box::new(sub_in(hi)?),
             }
         }
+        Expr::RootSum { poly, var: z, body } => {
+            let mut inner = values.clone();
+            inner.remove(z); // bound: an outer z is a different variable
+            let avoid: BTreeSet<String> = inner.values().flat_map(free_vars).collect();
+            let (poly, z, body) = renamed_apart(poly, z, body, &avoid)?;
+            Expr::RootSum {
+                poly: Box::new(substitute_all(&poly, &inner)?),
+                var: z,
+                body: Box::new(substitute_all(&body, &inner)?),
+            }
+        }
         Expr::Guarded(..) => each_child(expr, sub_in)?,
     })
 }
@@ -493,6 +542,11 @@ fn bound_vars(expr: &Expr, names: &mut BTreeSet<String>) {
             for part in [f, lo, hi] {
                 bound_vars(part, names);
             }
+        }
+        Expr::RootSum { poly, var, body } => {
+            names.insert(var.clone());
+            bound_vars(poly, names);
+            bound_vars(body, names);
         }
         Expr::Guarded(..) => {
             for part in children(expr) {

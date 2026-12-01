@@ -504,7 +504,7 @@ fn occurrences(expr: &Expr, name: &str) -> usize {
         Expr::Integrate { f, lo, hi, .. } => {
             occurrences(f, name) + occurrences(lo, name) + occurrences(hi, name)
         }
-        Expr::Guarded(..) => {
+        Expr::RootSum { .. } | Expr::Guarded(..) => {
             crate::lang::expr::children(expr).into_iter().map(|e| occurrences(e, name)).sum()
         }
     }

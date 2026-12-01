@@ -979,20 +979,40 @@ fn rational_integrals_at_the_bounds() {
         for text in [
             "integrate(1/(x^2 + 1)^12, x)",                  // degree 24, all Hermite
             "integrate(1/((x^2 + x + 1)^6*(x^2 + 3)^6), x)", // degree 24, log part of degree 4
+            // the whole log part at MAX_LOG_DEGREE, a resultant irreducible of degree 12: a
+            // rootsum of degree 12 (I3c2)
+            "integrate((x^11 + 5)/(x^12 - 3*x^7 + 2), x)",
         ] {
             let read = parse(text);
             assert!(read.is_ok(), "{text}: {read:?}");
+            // and evaluated: the root sum's roots found, its derivative compiled
+            let read = read.unwrap();
+            assert!(
+                compile(&read, &["x"]).is_ok() && compile(&diff(&read, "x").unwrap(), &["x"]).is_ok(),
+                "{text}"
+            );
         }
-        // the first runs the whole log part at MAX_LOG_DEGREE, to an irreducible resultant
-        // of degree 12 (a `RootSum`, I3c2); the rest are past the bounds
-        for text in [
-            "integrate((x^11 + 5)/(x^12 - 3*x^7 + 2), x)",
-            "integrate(1/(x^24 + x + 1), x)",
-            "integrate(1/(x^25 + 1), x)",
-            "integrate(1/(x^13 + x + 1), x)",
-        ] {
+        // past the bounds: not found, quickly
+        for text in
+            ["integrate(1/(x^24 + x + 1), x)", "integrate(1/(x^25 + 1), x)", "integrate(1/(x^13 + x + 1), x)"]
+        {
             assert!(parse(text).is_err(), "{text}: not found");
         }
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    });
+}
+
+/// Typed root sums at the root finder's limits (I3c2) compile quickly on a 1 MB stack, or
+/// say why not: 64 roots, each with an ln of degree 64 in x.
+#[test]
+fn root_sums_at_the_limits() {
+    on_small_stack(30, || {
+        let start = std::time::Instant::now();
+        let top = parse("rootsum(z^64 + z + 1, z, z*ln(x^64 - z))").unwrap();
+        let f = compile(&top, &["x"]).expect("64 roots, each with an ln of degree 64");
+        assert!(f.eval(&[0.5]).is_finite());
+        assert!(compile(&parse("rootsum(z^65 + z + 1, z, z)").unwrap(), &["x"]).is_err());
+        assert!(compile(&parse("rootsum(z^2 + 1, z, ln(x^65 - z))").unwrap(), &["x"]).is_err());
         assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     });
 }

@@ -180,6 +180,7 @@ impl Writer {
                 self.bind(&format!("{name}({a}, {b})"))
             }
             Node::Integrate { .. } => Err(not_on_gpu("integrate")),
+            Node::RootSum(_) => Err(not_on_gpu("rootsum")),
             Node::Guarded(value, checks) => {
                 let value = self.node(value)?;
                 let mut tests = Vec::with_capacity(checks.len());

@@ -77,6 +77,12 @@ enum Atom {
         lo: Box<Canon>,
         hi: Box<Canon>,
     },
+    /// `rootsum(p, z, f)` (I3c2): an atom, its parts each in canonical form.
+    RootSum {
+        poly: Box<Canon>,
+        var: String,
+        body: Box<Canon>,
+    },
 }
 
 impl Ord for Product {
@@ -188,8 +194,12 @@ impl Canon {
         // `note` and `combine`. (Written in one match, the frame was 7 KB in a debug build:
         // a tree MAX_DEPTH deep overflowed the 1 MB stack tests/stress.rs runs on.)
         let mut parts = Vec::new();
+        // inside a root sum nothing is noted: its pieces are about a complex root (ln(x − z)
+        // > 0), and it's noted whole (I3c2)
+        let mut nothing = None;
+        let inner = if matches!(expr, Expr::RootSum { .. }) { &mut nothing } else { &mut *pieces };
         for child in children(expr) {
-            parts.push(Canon::walk(child, pieces)?);
+            parts.push(Canon::walk(child, inner)?);
         }
         if let Some(pieces) = pieces {
             note(expr, &parts, pieces);
@@ -242,7 +252,8 @@ impl Canon {
             | Atom::Call2(..)
             | Atom::Group(_)
             | Atom::Diff(..)
-            | Atom::Integrate { .. } => false,
+            | Atom::Integrate { .. }
+            | Atom::RootSum { .. } => false,
         };
         (is_zero(&self.constant) && product.0.keys().all(positive)).then(|| sign(coefficient))?
     }
@@ -454,6 +465,7 @@ fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
         Expr::Integrate { var, .. } => {
             atom(Atom::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() })
         }
+        Expr::RootSum { var, .. } => atom(Atom::RootSum { poly: next(), var: var.clone(), body: next() }),
         // the value; its conditions are pieces that must hold (`note`), which is how
         // `simplify` gives them back as guards
         Expr::Guarded(..) => *next(),
@@ -493,6 +505,10 @@ fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>) {
                 lo: child(1),
                 hi: child(2),
             }));
+        }
+        // defined where every ln in its body is: like an integral, the whole must be
+        Expr::RootSum { var, .. } => {
+            pieces.insert(alone(Atom::RootSum { poly: child(0), var: var.clone(), body: child(1) }));
         }
         Expr::Guarded(_, conditions) => {
             // parts[0] is the value; then each condition's expressions, in order
@@ -1000,6 +1016,7 @@ impl Atom {
             Atom::Integrate { var, .. } => {
                 atom(Atom::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() })
             }
+            Atom::RootSum { var, .. } => atom(Atom::RootSum { poly: next(), var: var.clone(), body: next() }),
         }))
     }
 }
@@ -1370,6 +1387,7 @@ impl Atom {
             Atom::Call(_, a) | Atom::Group(a) | Atom::Diff(a, _) => vec![a],
             Atom::Call2(_, a, b) | Atom::Pow(a, b) => vec![a, b],
             Atom::Integrate { f, lo, hi, .. } => vec![f, lo, hi],
+            Atom::RootSum { poly, body, .. } => vec![poly, body],
         }
     }
 
@@ -1391,6 +1409,7 @@ impl Atom {
             Atom::Integrate { var, .. } => {
                 Expr::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() }
             }
+            Atom::RootSum { var, .. } => Expr::RootSum { poly: next(), var: var.clone(), body: next() },
         };
         deeper(expr, below)
     }

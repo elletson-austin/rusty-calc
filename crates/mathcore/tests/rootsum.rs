@@ -1,0 +1,62 @@
+//! `rootsum(p, z, f)` (I3c2, docs/design/cas/i3-risch.md, decision 6): Σ f over the roots
+//! z of p, read, printed, differentiated and evaluated by p's numeric roots. Where it comes
+//! from (∫ of a rational function) is in integrate.rs.
+
+mod common;
+
+use common::{assert_close, p};
+use mathcore::{compile, diff};
+
+fn value(text: &str) -> f64 {
+    compile(&p(text), &[]).unwrap_or_else(|e| panic!("{text}: {e}")).eval(&[])
+}
+
+#[test]
+fn sums_over_the_roots() {
+    // ±i: i² + (−i)² = −2; ±√2: 2 + 2 = 4; the cube roots of 1 add up to 0
+    assert_close(value("rootsum(z^2 + 1, z, z^2)"), -2.0, 0.0, 1e-14);
+    assert_close(value("rootsum(z^2 - 2, z, z^2)"), 4.0, 0.0, 1e-14);
+    assert_close(value("rootsum(z^3 - 1, z, z)"), 0.0, 0.0, 1e-14);
+    // Σ 1/α over the roots of z³ + z + 1 is −(coefficient of z)/(constant) = −1
+    assert_close(value("rootsum(z^3 + z + 1, z, 1/z)"), -1.0, 0.0, 1e-13);
+    // with an input: Σ (x − α)⁻¹ over the roots of p is p′(x)/p(x)
+    let f = compile(&p("rootsum(z^3 + z + 1, z, 1/(x - z))"), &["x"]).unwrap();
+    assert_close(f.eval(&[2.0]), 13.0 / 11.0, 1e-14, 0.0);
+}
+
+#[test]
+fn read_and_printed_back() {
+    let text = "rootsum(z^3 + z + 1, z, z*ln(x - z))";
+    assert_eq!(p(text).to_string(), text);
+    // z is bound: x is the only free variable, and an outer z is a different one
+    assert_eq!(mathcore::free_vars(&p(text)).into_iter().collect::<Vec<_>>(), ["x"]);
+    let replaced = mathcore::substitute(&p(text), "x", &p("z + 1")).unwrap();
+    assert_eq!(replaced.to_string(), "rootsum(u^3 + u + 1, u, u*ln(z + 1 - u))");
+}
+
+#[test]
+fn derivatives_are_root_sums() {
+    // d/dx Σ α·ln(x − α) = Σ α/(x − α): the roots don't move with x
+    let d = diff(&p("rootsum(z^3 + z + 1, z, z*ln(x - z))"), "x").unwrap();
+    assert_eq!(d.to_string(), "rootsum(z^3 + z + 1, z, z/(x - z))");
+    // the dual numbers agree with it
+    let f = compile(&p("rootsum(z^3 + z + 1, z, z*ln(x - z))"), &["x"]).unwrap();
+    let g = compile(&d, &["x"]).unwrap();
+    assert_close(f.eval_jvp(&[0.7], &[1.0]).1, g.eval(&[0.7]), 1e-14, 1e-14);
+}
+
+#[test]
+fn what_cannot_be_evaluated_says_so() {
+    for (text, why) in [
+        ("rootsum(z^3 + z + 1, z, sin(z))", "not sin"),
+        ("rootsum((z - 1)^2, z, z)", "repeated root"),
+        ("rootsum(z^2 + x, z, z)", "polynomial in its variable"),
+        ("rootsum(2, z, z)", "no roots"),
+        ("rootsum(z^3 + 1, z, ln(z*x*y))", "ln of more than one variable"),
+    ] {
+        let found = compile(&p(text), &["x", "y"]).map(|_| ());
+        let message = found.expect_err(text).message;
+        assert!(message.contains(why), "{text}: {message}");
+    }
+    assert!(mathcore::parse("rootsum(z^2 + 1, z^2, z)").is_err(), "the second argument is a variable");
+}

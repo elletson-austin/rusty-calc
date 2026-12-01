@@ -1,7 +1,7 @@
 # I3: the Risch algorithm
 
-Status: decided; I3a, I3b, I3c1 built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
-Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30, I3c1 2026-12-01
+Status: decided; I3a–I3c built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
+Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30, I3c1 and I3c2 2026-12-01
 
 Front I's third step, after I2: decide whether an elementary antiderivative exists, and
 find it when it does. C3 left this out of scope (`c3-integration.md`, "Where it starts");
@@ -352,8 +352,65 @@ algorithm, written with ln and atan wherever that's possible over ℚ and quadra
   subfolders (cas/risch/ is cas's).
 - **Tests:** a table in `tests/integrate.rs` (each answer differentiated back); property
   `rational_functions_are_integrated` (random P/Π(linear or quadratic)^k: always found,
-  always differentiates back; a sixteenth of the configured cases, each a whole
-  integration: 16 in the fast tier, 1 250 in the 20 000 run); unit tests of `RatFn` and
+  always differentiates back; a 32nd of the configured cases since I3c2, each a whole
+  integration: 8 in the fast tier, 625 in the 20 000 run); unit tests of `RatFn` and
   `Surd`; stress `rational_integrals_at_the_bounds`. A planted sign error in Hermite's
   Bézout equation failed the table and the property. The fast tier went from about 20 s
   to about 25 s warm (noisy: 23 to 31 s in repeated runs).
+
+## I3c2 as built (2026-12-01)
+
+The rational case is complete: every rational function of x with exact coefficients (within
+`MAX_RATIONAL_DEGREE` and `MAX_LOG_DEGREE`) is integrated, with ln and atan where the
+residues are rational or quadratic, and `rootsum` for the rest (decision 6).
+
+- **`Expr::RootSum { poly, var, body }`**, read and printed as `rootsum(p, z, f)`: Σ f over
+  the roots z of p, z bound. Through every exhaustive match: printing, children,
+  `free_vars` (z bound), `diff` (Σ ∂f/∂x: the roots don't move), substitution (z renamed
+  when a value would be captured), `bound_vars`, Canon (`Atom::RootSum`, noted whole: no
+  pieces from inside it, which are about a complex root), lifting guards (conditions on z
+  dropped, the rest lifted), `approx` (the polynomial stays exact), the GPU (refused:
+  "rootsum"), the help text.
+- **Differs from the design: written over the denominator's roots.** The design's form,
+  Σ α·ln S(α, x) over the resultant's roots α, was built first and evaluated badly: at a
+  large root (α ≈ 1 224, next to roots near 0.01) S(α, x)'s coefficients cancelled in ~24
+  digits, and a derivative was off by 3e-4. The same sum over the roots β of D* (the roots
+  of S(α, ·) are the β with residue α) is Σ r(β)·ln(x − β), r the residue as a polynomial
+  (A·D*′⁻¹ modulo D*), over D_p = gcd(D*, p(r)) for a factor p of Qᵢ: `rootsum(z^3 + z + 1,
+  z, ln(x - z)*(6*z^2 - 9*z + 4)/31)`, ∫ 1/(x³ − 2) = `rootsum(z^3 - 2, z, z*ln(x - z)/6)`.
+  The textbook form, roots of D's small coefficients, linear logs: 950 random integrals
+  within 1.1e-11 relative. LRT still gives the ln/atan parts.
+- **Evaluating** (`numeric/root_sum.rs`, `roots.rs`, `complex.rs`): p's roots by
+  Durand–Kerner, polished by Newton, when compiled; the body lowered to a complex tree
+  (numbers, the root, inputs, + − × ÷, whole powers, ln of a polynomial in z and one
+  input; anything else an error saying so) and evaluated per root with `Complex<S>`, so dual
+  numbers work unchanged. **Continuous on ℝ:** ln S(α, x) is ln(lead) + Σ ln(x − rₖ) over
+  S(α, ·)'s roots rₖ (found when compiled), each ln(x − r) with arg(x − r) =
+  atan((x − a)/b) − sign(b)·π/2, a branch with no jump in x; Durand–Kerner accepts a
+  plateau below 1e-8 of Cauchy's bound when close roots stop it short of 1e-14.
+  `lower` in compile.rs is fallible now (only a root sum fails); the stress tests hold.
+- **Found, and fixed: Risch ran once per term.** A rational function over one denominator
+  is a sum (x³/D + x²/D + …), and each term went to Risch alone, each factoring its own
+  resultant: 1.3 s for some dense degree-6 integrands (release). Now a rational sum is
+  tried term by term with Risch off, and Risch runs once on the whole: by the product
+  around it (its last method), or `integrate_or_risch` at the top and under
+  u-substitution. Rescuing the sum inside SIN's "multiply out" answered before SIN's own
+  partial fractions (∫ (x + 3)/(x³ + x) got a Risch answer): hence only there.
+- **Found: factoring the resultant was most of the rest.** Its coefficients reach 10¹⁸ and
+  `factor` tried divisors up to 10⁶: 0.3 s. Risch factors with `Poly::factor_trying(10⁴)`;
+  a residue it misses still ends up, right, in a root sum (none did in 1 500 random ones).
+  The `factor` command is unchanged. Release, 1 500 random dense integrands of degree ≤ 6
+  with fractions: mean 27 ms, slowest 0.44 s, most of that SIN failing before Risch (as
+  before I3c, when it then said "not found").
+- **Smaller:** a constant atan left by LogToAtan (`atan(-1.234375)/2`) is left out, a
+  constant of integration.
+- **Tests:** `tests/rootsum.rs` (sums, reading and printing, substitution, derivatives,
+  errors); `tests/integrate.rs` (root sums, continuity of ∫ (x² + 3)/(x⁴ + 1) on [−4, 4], the
+  ill-conditioned case); property `every_rational_function_is_integrated` (random P/Q: always
+  found, differentiates back to 1e-6 (the worst of 20 000, 1.7e-7, had no root sum: a
+  polynomial part with coefficients like 25ᵏ); near poles, |f| ≥ 10⁴, skipped: any formula loses
+  digits there); unit tests of the root finder; stress `root_sums_at_the_limits` and the
+  degree-12 root sum in `rational_integrals_at_the_bounds`.
+- **Not done:** definite integrals stay numeric (C3's decision 5; the Todo); the "note
+  saying why" of decision 6 (a `rootsum` explains itself in print; `Step::Risch` has no
+  note).

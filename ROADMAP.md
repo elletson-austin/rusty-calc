@@ -7,11 +7,10 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-01)
 
-**Next: the user's pick of front.** Most recent: I3c1 (2026-12-01, front I), the Risch
-algorithm's rational case: ∫ of any rational function whose log part is ln and atan over
-ℚ or a quadratic field (∫ 1/(1 + x²)², which SIN missed), by Hermite reduction and
-Lazard–Rioboo–Trager, as the integrator's last method (`cas/i3-risch.md`, "I3c1 as
-built").
+**Next: the user's pick of front; on I, the judgment call after I3c.** Most recent: I3c2
+(2026-12-01, front I): `rootsum(p, z, f)`, so every rational function is integrated
+(∫ 1/(x³ + x + 1) = `rootsum(z^3 + z + 1, z, ln(x - z)*(6*z^2 - 9*z + 4)/31)`), evaluated
+by p's numeric roots, continuous on ℝ (`cas/i3-risch.md`, "I3c2 as built").
 What each front offers next, alphabetically (details
 under "Fronts"):
 
@@ -20,8 +19,8 @@ under "Fronts"):
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
-  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a, I3b, I3c1 done; next
-  I3c2 `RootSum` (∫ 1/(x³ + x + 1)), then a judgment call on the rest.
+  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3c done, rational
+  functions decided; next the judgment call on I3d–I3f (exp and ln towers).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
@@ -106,8 +105,8 @@ details are.
   bigints (exact numbers up to 2^32768; "I3a as built"). Done 2026-11-30: I3b, `Poly<K>` over
   a `Field` (`Rational`, `ModP`), subresultants and resultants ("I3b as built"). Done
   2026-12-01: I3c1, rational functions with ln/atan log parts (`cas/risch/`, "I3c1 as
-  built"). Next: I3c2, `RootSum`, completing
-  the rational case (a complete decision procedure); then, decided after I3c (a
+  built"), and I3c2, `rootsum` ("I3c2 as built"): the rational case complete (a decision
+  procedure). Next, for the user to decide now that I3c is done (a
   multi-session project, "How practical each stage is"): I3d the tower, I3e–I3f ln and
   exp. That is the whole plan (tan and roots out of scope).
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,

@@ -112,7 +112,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
         `Poly<Rational>`, unchanged), subresultants
   - [x] I3c1: rational functions by Hermite and Lazard–Rioboo–Trager, ln/atan when the
         resultant splits over ℚ into factors of degree 1 and 2 (∫ 1/(1 + x²)²)
-  - [ ] I3c2: `Expr::RootSum` for the rest (∫ 1/(x³ + x + 1)); then judge whether to go on
+  - [x] I3c2: `Expr::RootSum` for the rest (∫ 1/(x³ + x + 1)); next: judge whether to go on
   - [ ] Exact definite integrals of rational functions (∫₀¹ 1/(1 + x²)² stays numeric: C3's
         decision 5 takes only integrands with no division by x)
   - [ ] I3d–I3f: the tower, the ln and exp cases ("e^(x^2) has no elementary

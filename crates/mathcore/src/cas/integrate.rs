@@ -88,8 +88,8 @@ pub struct Integrated {
 /// is `x {x ≠ 0}`). Other variables are constants. An error when no method finds one.
 pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
     let integrand = simplify(&expand_calculus(f)?);
-    let mut work = Integrator { budget: BUDGET, depth: 0, steps: Vec::new() };
-    let Some(found) = work.integrate(&integrand.expr, x) else {
+    let mut work = Integrator { budget: BUDGET, depth: 0, steps: Vec::new(), risch: true };
+    let Some(found) = work.integrate_or_risch(&integrand.expr, x) else {
         return Err(MathError::new(format!(
             "no antiderivative found for {f} (it may have none in elementary functions)"
         )));
@@ -136,9 +136,27 @@ struct Integrator {
     budget: usize,
     depth: usize,
     steps: Vec<Step>,
+    /// Whether the Risch algorithm may run: off while a rational sum is tried term by term
+    /// (it runs once on the whole instead).
+    risch: bool,
 }
 
 impl Integrator {
+    /// ∫ e dx, and if SIN's methods don't find it and e is a rational function of x, the
+    /// Risch algorithm on the whole: where nothing around e would (the integrand itself, and
+    /// u-substitution's integrand in u). See the sums in `integrate`.
+    fn integrate_or_risch(&mut self, e: &Expr, x: &str) -> Option<Expr> {
+        let mark = self.steps.len();
+        if let Some(found) = self.integrate(e, x) {
+            return Some(found);
+        }
+        self.steps.truncate(mark);
+        if !self.risch || !rational_in(e, x) {
+            return None;
+        }
+        self.attempt(|_| integrate_rational(e, x).map(|r| (r, Step::Risch)))
+    }
+
     /// ∫ e dx, or `None`.
     fn integrate(&mut self, e: &Expr, x: &str) -> Option<Expr> {
         if self.budget == 0 {
@@ -151,9 +169,23 @@ impl Integrator {
         let canon = Canon::of(e)?;
         let terms = canon.term_views();
         if terms.len() > 1 {
+            // a rational function of x as a sum (x³/D + x²/D + …): SIN's methods term by
+            // term with no Risch, which runs once on the whole instead, not once per term
+            // (each run factors its own resultant): by the product around this sum (its last
+            // method), or `integrate_or_risch` where there is none. Rescuing the sum here
+            // would answer before SIN's later methods had their turn (partial fractions
+            // after multiplying out: ∫ (x + 3)/(x³ + x)).
+            let rational = self.risch && rational_in(e, x);
+            let (mark, before) = (self.steps.len(), self.risch);
+            self.risch = !rational && self.risch;
             self.steps.push(Step::Linearity);
-            let parts = terms.iter().map(|term| self.term(term, x)).collect::<Option<Vec<Expr>>>()?;
-            return parts.into_iter().reduce(add);
+            let parts = terms.iter().map(|term| self.term(term, x)).collect::<Option<Vec<Expr>>>();
+            self.risch = before;
+            if let Some(parts) = parts {
+                return parts.into_iter().reduce(add);
+            }
+            self.steps.truncate(mark);
+            return None;
         }
         self.term(terms.first()?, x)
     }
@@ -216,6 +248,9 @@ impl Integrator {
         }
         if let Some(found) = self.attempt(|work| work.parts(factors, x)) {
             return Some(found);
+        }
+        if !self.risch {
+            return None;
         }
         self.attempt(|_| integrate_rational(&whole, x).map(|result| (result, Step::Risch)))
     }
@@ -297,7 +332,7 @@ impl Integrator {
             if depends_on(&in_t, x) {
                 continue;
             }
-            let Some(found) = self.integrate(&in_t, &t) else { continue };
+            let Some(found) = self.integrate_or_risch(&in_t, &t) else { continue };
             let back = substitute(&found, &t, &u).ok()?;
             return Some((back, Step::Substitution { u }));
         }
@@ -501,6 +536,19 @@ pub(super) fn poly_expr(p: &Poly, x: &str) -> Option<Expr> {
     p.to_canon(&Canon::of(&var(x))?)?.to_expr()
 }
 
+/// Whether `e` is a rational function of x alone, with x in its denominator: what the Risch
+/// algorithm's rational case takes (`integrate_rational`).
+fn rational_in(e: &Expr, x: &str) -> bool {
+    let only_x = free_vars(e).iter().all(|v| v == x);
+    only_x
+        && Canon::of(e).and_then(|c| over_one_denominator(&c)).is_some_and(|(num, den)| {
+            num.to_expr().and_then(|n| poly_in(&n, x)).is_some()
+                && den
+                    .to_expr()
+                    .and_then(|d| poly_in(&d, x))
+                    .is_some_and(|d| d.degree().is_some_and(|k| k > 0))
+        })
+}
 /// `u` = ax + b with a ≠ 0, exactly: (a, b).
 pub(super) fn linear(u: &Expr, x: &str) -> Option<(Rational, Rational)> {
     let p = poly_in(u, x)?;
@@ -553,6 +601,7 @@ fn collect_candidates(e: &Expr, x: &str, found: &mut Vec<Expr>) {
         | Expr::Call2(..)
         | Expr::Diff(..)
         | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
         | Expr::Guarded(..) => {}
     }
     for child in crate::lang::expr::children(e) {
