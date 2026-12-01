@@ -106,7 +106,8 @@ fn steps_are_recorded() {
 #[test]
 fn not_found_says_so() {
     // decision 3: these methods can't tell "none exists" from "not found", and say which
-    for text in ["e^(x^2)", "sin(x)/x", "1/(1 + x^2)^2", "sec(x)*csc(x)^3", "x*sin(x)^2"] {
+    // 1/(x³ + x + 1): its log part sums over a cubic's roots, `RootSum` (I3c2)
+    for text in ["e^(x^2)", "sin(x)/x", "1/(x^3 + x + 1)", "sec(x)*csc(x)^3", "x*sin(x)^2"] {
         let message = antiderivative(&p(text), "x").unwrap_err().message;
         assert!(message.contains("no antiderivative found"), "{text}: {message}");
         assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
@@ -198,4 +199,23 @@ fn trig_powers_have_exact_definite_integrals() {
     assert_eq!(p("integrate(cos(x)^3, x, 0, pi/2)").to_string(), "2/3");
     assert_eq!(p("integrate(sin(2x)*cos(3x), x, 0, pi)").to_string(), "-0.8"); // −4/5
     assert_eq!(p("integrate(sin(x)^4, x, 0, 2pi)").to_string(), "3*pi/4");
+}
+
+#[test]
+fn rational_functions_by_the_risch_algorithm() {
+    // I3c: Hermite reduction for the rational part, Lazard–Rioboo–Trager and Rioboo's
+    // atan for the log part; what SIN's partial fractions couldn't (a quadratic to a power)
+    assert_eq!(integral("1/(1 + x^2)^2"), "(atan(x) + x/(x^2 + 1))/2");
+    assert_eq!(integral("x^5/(x^4 + 1)^2"), "(atan(x^2) - x^2/(x^4 + 1))/4");
+    assert_eq!(integral("1/(x^2 + 1)^3"), "(3*atan(x) + 2*x/(x^4 + 2*x^2 + 1) + 3*x/(x^2 + 1))/8");
+    // complex residues with an irrational imaginary part: atan over ℚ(√3)
+    assert_eq!(
+        integral("1/(x^2 + x + 1)^2"),
+        "2*(2*atan(2*x*sqrt(3)/3 + sqrt(3)/3)*sqrt(3) + 3*(2*x + 1)/(2*(x^2 + x + 1)))/9"
+    );
+    // real irrational residues: logs over ℚ(√3)
+    let found = integral("(3x^2 + 1)/(x^2 - 3)^2");
+    assert!(found.contains("ln(abs(x - sqrt(3)))"), "{found}");
+    let steps = antiderivative(&p("1/(1 + x^2)^2"), "x").unwrap().steps;
+    assert_eq!(steps.last(), Some(&Step::Risch), "{steps:?}");
 }

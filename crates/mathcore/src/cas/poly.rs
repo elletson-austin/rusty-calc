@@ -227,6 +227,45 @@ impl<K: Field> Poly<K> {
         unreachable!("Euclid's algorithm lowers the degree every round")
     }
 
+    /// The half-extended Euclidean algorithm (Bronstein §1.3): (s, g) with g the monic gcd
+    /// of self = a and b, and s·a ≡ g modulo b. Bounded as `monic_gcd`. `None` when a is 0,
+    /// or past the bounds.
+    pub fn half_gcdex(&self, b: &Poly<K>) -> Option<(Poly<K>, Poly<K>)> {
+        let one = Poly::constant(self.lead()?.one());
+        // a₀ = s₀·a (mod b) and a₁ = s₁·a (mod b), all the way down
+        let (mut a0, mut a1) = (self.clone(), b.clone());
+        let (mut s0, mut s1) = (one, Poly::zero());
+        let mut spent = 0;
+        for _ in 0..MAX_POLY_DEGREE + 2 {
+            if a1.is_zero() {
+                let inverse = a0.lead()?.one().checked_div(&a0.lead()?)?;
+                return Some((s0.checked_scale(&inverse)?, a0.checked_scale(&inverse)?));
+            }
+            spent = charge(spent, &a0)?;
+            let (q, r) = a0.div_rem(&a1)?;
+            let s = s0.checked_sub(&q.checked_mul(&s1)?)?;
+            (a0, a1, s0, s1) = (a1, r, s1, s);
+        }
+        unreachable!("Euclid's algorithm lowers the degree every round")
+    }
+
+    /// s and t with s·a + t·b = c and s of lower degree than b (or 0), for a = self, when c
+    /// is a multiple of gcd(a, b) (Bronstein §1.3, ExtendedEuclidean): the partial-fraction
+    /// step of Hermite reduction. `None` when c isn't, a or b is 0, or past the bounds.
+    pub fn solve_bezout(&self, b: &Poly<K>, c: &Poly<K>) -> Option<(Poly<K>, Poly<K>)> {
+        let (s, g) = self.half_gcdex(b)?;
+        let (q, r) = c.div_rem(&g)?;
+        if !r.is_zero() {
+            return None;
+        }
+        let mut s = s.checked_mul(&q)?;
+        if s.degree() >= b.degree() {
+            s = s.div_rem(b)?.1;
+        }
+        let (t, r) = c.checked_sub(&s.checked_mul(self)?)?.div_rem(b)?;
+        r.is_zero().then_some((s, t))
+    }
+
     /// The pseudo-remainder: what's left of lead(b)^(deg a − deg b + 1)·a divided by b,
     /// the remainder with no division by b's lead (Bronstein §1.4). For a < b in degree, a.
     pub fn pseudo_rem(&self, b: &Poly<K>) -> Option<Poly<K>> {

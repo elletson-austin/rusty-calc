@@ -128,7 +128,12 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       roots, a command's printed answer, not an Expr;
                       polynomials factored first, rational roots and
                       quadratic factors by Kronecker, then the
-                      formula; Canon makes √q exact, √8 = 2√2).
+                      formula; Canon makes √q exact, √8 = 2√2),
+                      risch/ (I3: the Risch algorithm; rational.rs
+                      the rational case, I3c1: Hermite, Lazard–
+                      Rioboo–Trager, ln and atan; its fields ℚ(t),
+                      RatFn, and ℚ(√w), Surd; the integrator's
+                      last method).
                       No dependencies.
 ```
 

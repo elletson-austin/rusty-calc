@@ -968,3 +968,31 @@ fn subresultants_of_the_highest_degree() {
         assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     });
 }
+
+/// The Risch algorithm's rational case (I3c) at its bounds, on a 1 MB stack: the largest
+/// denominators Hermite reduction takes, the largest log part, and past them a quick
+/// "not found" (each is worked out while a formula is read).
+#[test]
+fn rational_integrals_at_the_bounds() {
+    on_small_stack(30, || {
+        let start = std::time::Instant::now();
+        for text in [
+            "integrate(1/(x^2 + 1)^12, x)",                  // degree 24, all Hermite
+            "integrate(1/((x^2 + x + 1)^6*(x^2 + 3)^6), x)", // degree 24, log part of degree 4
+        ] {
+            let read = parse(text);
+            assert!(read.is_ok(), "{text}: {read:?}");
+        }
+        // the first runs the whole log part at MAX_LOG_DEGREE, to an irreducible resultant
+        // of degree 12 (a `RootSum`, I3c2); the rest are past the bounds
+        for text in [
+            "integrate((x^11 + 5)/(x^12 - 3*x^7 + 2), x)",
+            "integrate(1/(x^24 + x + 1), x)",
+            "integrate(1/(x^25 + 1), x)",
+            "integrate(1/(x^13 + x + 1), x)",
+        ] {
+            assert!(parse(text).is_err(), "{text}: not found");
+        }
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    });
+}

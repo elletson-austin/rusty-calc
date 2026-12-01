@@ -1916,3 +1916,41 @@ proptest! {
         prop_assert_eq!(simplify(&cubed).expr, simplify(&expected).expr);
     }
 }
+
+// ---- the Risch algorithm (I3c): a sixteenth of the cases, each a whole integration ----
+
+proptest! {
+    // about 0.17 s a case in a debug build: 16 in the fast tier, 1 250 in the 20 000 run
+    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 16, ..ProptestConfig::default() })]
+
+    /// Rational functions (I3c): every one whose denominator splits over ℚ into linear and
+    /// quadratic factors is integrated, and the answer differentiates back.
+    #[test]
+    fn rational_functions_are_integrated(
+        numerator in small_poly(),
+        pieces in prop::collection::vec((-3i128..4, 0i128..5, prop::bool::ANY, 1u32..4), 1..3),
+        x in -2.0f64..2.0,
+    ) {
+        // Q = Π (x − r)^k or (x² + b·x + c)^k: every residue is rational or quadratic over ℚ,
+        // so I3c must find ∫ P/Q (with no RootSum), and it must differentiate back
+        let mut q = Poly::constant(Rational::ONE);
+        for (r, c, quadratic, k) in pieces {
+            let factor = if quadratic { vec![c, r, 1] } else { vec![-r, 1] };
+            let factor = Poly::new(factor.into_iter().map(Rational::integer).collect()).unwrap();
+            for _ in 0..k {
+                q = q.checked_mul(&factor).unwrap();
+            }
+        }
+        let (Some(top), Some(bottom)) = (poly_in_x(&numerator), poly_in_x(&q)) else { return Ok(()) };
+        let f = Expr::bin(BinOp::Div, top, bottom);
+        let found = mathcore::antiderivative(&f, "x");
+        prop_assert!(found.is_ok(), "∫ {}: {:?}", f, found.err());
+        let back = diff(&found.unwrap().result, "x").unwrap();
+        let expected = compile(&f, &["x"]).unwrap().eval(&[x]);
+        let got = compile(&back, &["x"]).unwrap().eval(&[x]);
+        if !(expected.is_finite() && expected.abs() < 1e6) {
+            return Ok(()); // near a pole
+        }
+        prop_assert!((got - expected).abs() <= 1e-7 * (1.0 + expected.abs()), "∫ {}: {} vs {}", f, got, expected);
+    }
+}

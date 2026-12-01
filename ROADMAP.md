@@ -5,12 +5,13 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-11-30)
+## Start here (as of 2026-12-01)
 
-**Next: the user's pick of front.** Most recent: I3b (2026-11-30, front I), `Poly<K>`:
-polynomials over any `Field` (`Rational`, and `ModP`, so the modular gcd and solver are
-the same code run modulo a prime), subresultants and resultants, the groundwork for I3c
-(`cas/i3-risch.md`, "I3b as built").
+**Next: the user's pick of front.** Most recent: I3c1 (2026-12-01, front I), the Risch
+algorithm's rational case: ∫ of any rational function whose log part is ln and atan over
+ℚ or a quadratic field (∫ 1/(1 + x²)², which SIN missed), by Hermite reduction and
+Lazard–Rioboo–Trager, as the integrator's last method (`cas/i3-risch.md`, "I3c1 as
+built").
 What each front offers next, alphabetically (details
 under "Fronts"):
 
@@ -19,8 +20,8 @@ under "Fronts"):
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
-  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a and I3b done; next
-  I3c rational functions (Hermite, Lazard–Rioboo–Trager), then a judgment call on the rest.
+  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a, I3b, I3c1 done; next
+  I3c2 `RootSum` (∫ 1/(x³ + x + 1)), then a judgment call on the rest.
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
@@ -103,8 +104,10 @@ details are.
   towers of exp and ln (scope revised 2026-11-29: no tan, no roots, where every system but
   FriCAS stops); log parts as ln/atan, else a `RootSum`. Done 2026-11-29: I3a homemade
   bigints (exact numbers up to 2^32768; "I3a as built"). Done 2026-11-30: I3b, `Poly<K>` over
-  a `Field` (`Rational`, `ModP`), subresultants and resultants ("I3b as built"). Next:
-  I3c rational functions (a complete decision procedure); then, decided after I3c (a
+  a `Field` (`Rational`, `ModP`), subresultants and resultants ("I3b as built"). Done
+  2026-12-01: I3c1, rational functions with ln/atan log parts (`cas/risch/`, "I3c1 as
+  built"). Next: I3c2, `RootSum`, completing
+  the rational case (a complete decision procedure); then, decided after I3c (a
   multi-session project, "How practical each stage is"): I3d the tower, I3e–I3f ln and
   exp. That is the whole plan (tan and roots out of scope).
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,

@@ -11,9 +11,12 @@
 //! ∫ sin²x, ∫ tan³x, …     trig powers by reduction formulas (I2, `trig_integrals`)
 //! ∫ sin 2x·cos 3x         two angles, product-to-sum (I2)
 //! ∫ P·eˣ, ∫ P·ln x, …     by parts
+//! ∫ p/q, any              the Risch algorithm's rational case (I3c, `risch::rational`)
 //! ```
 //!
-//! Trig powers come after u-substitution, so what it found before I2 is found the same way.
+//! Trig powers come after u-substitution, so what it found before I2 is found the same way;
+//! the Risch algorithm comes last, so SIN's answers (which look like the textbook's, with
+//! steps) come first, as decision 3 of I3 says.
 //!
 //! Over ℝ (∫1/x = ln|x|), with no + C (decision 2). Each method records what it did as a
 //! `Step` (decision 4: shown later). Nothing found is an error that says these methods
@@ -26,6 +29,7 @@ use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
 use crate::cas::canon::{Canon, Piece};
 use crate::cas::factor::over_one_denominator;
 use crate::cas::poly::Poly;
+use crate::cas::risch::rational::integrate_rational;
 use crate::cas::simplify::simplify;
 use crate::cas::trig_integrals::{product_to_sum, trig_power};
 use crate::exact::Rational;
@@ -68,6 +72,9 @@ pub enum Step {
     /// Two angles' product as a sum (sin A cos B = ½[sin(A − B) + sin(A + B)], …), then
     /// each term (I2).
     ProductToSum,
+    /// A rational function by the Risch algorithm's rational case (I3c): Hermite reduction,
+    /// then Lazard–Rioboo–Trager, written with real ln and atan.
+    Risch,
 }
 
 /// An antiderivative and how it was found.
@@ -207,7 +214,10 @@ impl Integrator {
         if let Some(found) = self.attempt(|work| work.product_to_sum(factors, x)) {
             return Some(found);
         }
-        self.attempt(|work| work.parts(factors, x))
+        if let Some(found) = self.attempt(|work| work.parts(factors, x)) {
+            return Some(found);
+        }
+        self.attempt(|_| integrate_rational(&whole, x).map(|result| (result, Step::Risch)))
     }
 
     /// Two angles' product as a sum (`trig_integrals::product_to_sum`), term by term.
@@ -473,7 +483,7 @@ fn polynomial(whole: &Expr, x: &str) -> Option<(Expr, Step)> {
 }
 
 /// ∫ p, the antiderivative with constant term 0.
-fn integrate_poly(p: &Poly) -> Option<Poly> {
+pub(super) fn integrate_poly(p: &Poly) -> Option<Poly> {
     let mut coefficients = vec![Rational::ZERO];
     for (n, c) in p.coeffs().iter().enumerate() {
         coefficients.push(c.checked_div(&Rational::integer(i128::try_from(n).ok()? + 1))?);
@@ -487,7 +497,7 @@ fn poly_in(e: &Expr, x: &str) -> Option<Poly> {
 }
 
 /// `p` written in x.
-fn poly_expr(p: &Poly, x: &str) -> Option<Expr> {
+pub(super) fn poly_expr(p: &Poly, x: &str) -> Option<Expr> {
     p.to_canon(&Canon::of(&var(x))?)?.to_expr()
 }
 
@@ -563,7 +573,7 @@ fn replace(e: &Expr, target: &Expr, with: &Expr) -> Expr {
 }
 
 /// √r: a fraction when r is a square (√(9/4) = 3/2), else `sqrt(r)`.
-fn sqrt_of(r: Rational) -> Expr {
+pub(super) fn sqrt_of(r: Rational) -> Expr {
     r.sqrt_exact().map_or_else(|| Expr::call(Func::Sqrt, rational(r)), rational)
 }
 

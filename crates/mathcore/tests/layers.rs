@@ -33,10 +33,17 @@ fn uses(source: &str) -> Vec<String> {
 fn each_concern_uses_only_the_ones_below_it() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for (folder, allowed) in LAYERS {
-        let files = std::fs::read_dir(src.join(folder)).expect("the folder exists");
+        // the folder's files, and those of its subfolders (cas/risch/ is cas's)
+        let mut files = Vec::new();
+        let mut folders = vec![src.join(folder)];
+        while let Some(dir) = folders.pop() {
+            for entry in std::fs::read_dir(&dir).expect("the folder exists") {
+                let path = entry.expect("a readable entry").path();
+                if path.is_dir() { folders.push(path) } else { files.push(path) }
+            }
+        }
         let mut checked = 0;
-        for file in files {
-            let path = file.expect("a readable entry").path();
+        for path in files {
             let source = std::fs::read_to_string(&path).expect("a readable file");
             for used in uses(&source) {
                 assert!(

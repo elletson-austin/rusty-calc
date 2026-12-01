@@ -1,7 +1,7 @@
 # I3: the Risch algorithm
 
-Status: decided; I3a, I3b built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
-Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30
+Status: decided; I3a, I3b, I3c1 built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
+Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30, I3c1 2026-12-01
 
 Front I's third step, after I2: decide whether an elementary antiderivative exists, and
 find it when it does. C3 left this out of scope (`c3-integration.md`, "Where it starts");
@@ -109,7 +109,7 @@ numbers below are from memory of the 2nd edition, to be checked against a copy.
 |---|---|---|
 | **I3a** | Bigints: `Integer` small-or-big (it loses `Copy`, so each use changes once); `Rational` over it; properties against i128 where both fit; stress on huge products | (numbers.md) |
 | **I3b** | `Field`, `Poly<K>`, `Poly<Rational>` replacing `Poly` with no behavior change; subresultant PRS and resultants | §1.4–1.5 |
-| **I3c** | Rational functions, a decision procedure: Hermite reduction (rational part, no factoring), Lazard–Rioboo–Trager (log part from the subresultants), Rioboo's ln → atan over ℝ; `Expr::RootSum` (diff, compile, print, parse, canon) | §2.2, §2.5, §2.8 |
+| **I3c** | Rational functions, a decision procedure, in two parts. **I3c1** (built): Hermite reduction (rational part, no factoring), Lazard–Rioboo–Trager (log part from the subresultants), Rioboo's ln → atan over ℝ, for resultants that split over ℚ into degrees 1 and 2. **I3c2**: `Expr::RootSum` (diff, compile, print, parse, canon) for the rest | §2.2, §2.5, §2.8 |
 | **I3d** | The tower: rewrite f as a rational function in monomials over ℚ(x), checking each new one is transcendental over the field below (e^(2x) is (eˣ)², ln(x²) is 2 ln x, e^(ln x) is x); sinh, cosh → exp; atan of a rational function is a primitive monomial (its derivative is rational, so no i); sin, cos, tan and roots → undecided (decisions 1, 2) | ch. 9 (structure theorems), §5.1 |
 | **I3e** | Transcendental Hermite reduction and the residue criterion (the log part exists only if the residues are constants), for every monomial kind; the primitive (ln) case: polynomial reduction, limited integration | §5.3–5.8 |
 | **I3f** | The hyperexponential (exp) case: the Risch differential equation y′ + f·y = g, degree bounds, its parametric form; this proves ∫ e^(x²) has none | §5.9, ch. 6–7 |
@@ -312,3 +312,48 @@ shortened.
 - **Tests:** `tests/poly.rs` (resultants, Knuth's sequence, the gcd as the last
   subresultant, polynomials mod 7); property `subresultants_are_their_determinants`;
   stress `subresultants_of_the_highest_degree`.
+
+## I3c1 as built (2026-12-01)
+
+**Split from I3c** (my call, while building): `Expr::RootSum` touches the parser, printer,
+Canon, `diff`, the evaluator and the GPU's text, a step of its own (I3c2). I3c1 is the
+algorithm, written with ln and atan wherever that's possible over ℚ and quadratic fields.
+
+- **`cas/risch/rational.rs`**, `integrate_rational(f, x)`: the polynomial part; Hermite
+  reduction (§2.2, Mack's linear version: gcds and `Poly::solve_bezout`, no factoring);
+  Lazard–Rioboo–Trager (§2.5: `subresultants` of D* and A* − t·D*′ over ℚ(t), the
+  resultant's square-free parts Qᵢ, Sᵢ the subresultant of degree i with the shared
+  factors of its lead divided out); then each Qᵢ factored over ℚ (`Poly::factor`): a
+  rational root α gives α·ln|S(α, x)|; a quadratic's real roots u ± √w give the same over
+  ℚ(√w); its complex roots u ± iv give u·ln|A² + B²| + v·LogToAtan(A, B) (§2.8, Rioboo:
+  atans with no poles on ℝ, so no jumps). A factor of degree 3 or more: `None` (I3c2).
+  Every S is made monic first (ln(c·S) is ln|c| + ln S: the same up to a constant), and
+  the u·ln term is left out when u = 0 (it was 0·ln(…), whose guard stayed behind).
+- **Two fields of its own** (I3b's `Field`): `RatFn`, ℚ(t), fractions of `Poly` in lowest
+  terms with a monic denominator, for the subresultants (whose results have denominator 1);
+  `Surd`, ℚ(√w) for a w that isn't a square, a + b√w carrying its w as `ModP` carries its
+  p. Differs from the design: ℚ(t) is `RatFn`, not yet `Tower` (one level is all I3c
+  needs; `Tower` comes with I3d, and may absorb it).
+- **`Poly`** gained `half_gcdex` and `solve_bezout` (§1.3, generic, bounded like
+  `monic_gcd`), for Hermite and LogToAtan.
+- **Wired in** as the integrator's last method, after parts (`Step::Risch`), so it also
+  runs on what u-substitution and partial fractions hand down (each term of `apart`'s
+  answer that SIN's `quadratic` can't take, a quadratic to a power, goes to it).
+- **Bounds, measured in a debug build:** a denominator of degree at most
+  `MAX_RATIONAL_DEGREE` (24; Hermite is cheap: 1/(x² + 1)¹² in 80 ms) and a square-free
+  part of degree at most `MAX_LOG_DEGREE` (12: dense ones take 0.4 s; 16 took 1.8 s and
+  24 took 3.9 s, too long for work done while a formula is read). Each Risch call on
+  textbook sizes takes about 3 ms; a whole ∫ of a degree-9 denominator about 120 ms, most
+  of it SIN's partial fractions before Risch is reached.
+- **Found:** exact definite integrals of rational functions stay numeric (∫₀¹ 1/(1 + x²)²):
+  C3's decision 5 takes only integrands with nothing to divide by that has x in it, which
+  1/(1 + x²) already failed before I3. A Todo (it needs deciding that 1 + x² ≠ 0 on
+  [a, b]). The layers test only read files directly in each folder; it now descends into
+  subfolders (cas/risch/ is cas's).
+- **Tests:** a table in `tests/integrate.rs` (each answer differentiated back); property
+  `rational_functions_are_integrated` (random P/Π(linear or quadratic)^k: always found,
+  always differentiates back; a sixteenth of the configured cases, each a whole
+  integration: 16 in the fast tier, 1 250 in the 20 000 run); unit tests of `RatFn` and
+  `Surd`; stress `rational_integrals_at_the_bounds`. A planted sign error in Hermite's
+  Bézout equation failed the table and the property. The fast tier went from about 20 s
+  to about 25 s warm (noisy: 23 to 31 s in repeated runs).

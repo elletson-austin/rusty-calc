@@ -15,6 +15,7 @@ pub(crate) mod integrate;
 pub(crate) mod linear;
 pub(crate) mod modular;
 pub(crate) mod poly;
+pub(crate) mod risch;
 pub(crate) mod simplify;
 pub(crate) mod solve;
 pub(crate) mod trig_integrals;
