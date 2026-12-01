@@ -84,6 +84,19 @@ fn moving_at_rate_zero_is_still_moving() {
 }
 
 #[test]
+fn a_zeroth_power_does_not_move() {
+    // x⁰ is 1 wherever it's defined, a constant: so e⁷²⁹·x⁰ (∞ times it) has derivative
+    // 0, as `diff` says, not ∞·0. Built by hand: reading would fold x⁰ to 1 first.
+    use mathcore::{BinOp, Expr, Func};
+    let x_to_0 = Expr::bin(BinOp::Pow, Expr::Var("x".into()), Expr::int(0));
+    let e = Expr::bin(BinOp::Mul, Expr::call(Func::Exp, Expr::int(729)), x_to_0);
+    let (value, slope) = compile(&e, &["x"]).unwrap().eval_jvp(&[0.5], &[1.0]);
+    assert_eq!(value, f64::INFINITY);
+    assert_eq!(slope, 0.0);
+    assert_eq!(diff(&e, "x").unwrap().to_string(), "0");
+}
+
+#[test]
 fn min_and_max_where_diff_refuses() {
     assert!(diff(&p("min(x, 1)"), "x").is_err());
     assert_eq!((slope("min(x, 1)", 0.5), slope("min(x, 1)", 2.0)), (1.0, 0.0));

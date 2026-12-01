@@ -109,9 +109,12 @@ What differs from the design:
   need a change.
 
 Found:
-- ∫₀^π sin²x is exact but prints `(pi - sin(pi)*cos(pi))/2`: Canon's `exact_value` knows
-  sin and cos only at 0. A Todo (multiples of π), outside I2 since it changes how `sin(pi)`
-  reads everywhere.
+- ∫₀^π sin²x printed `(pi - sin(pi)*cos(pi))/2`: Canon's `exact_value` knew sin and cos
+  only at 0. Fixed right after (2026-11-30, the user's call): the six trig functions at
+  multiples of π/2 are exact numbers (`trig_at_quarter_turn` in canon.rs; tan(π/2),
+  csc(π), cot(0) stay written, undefined), so it prints `pi/2`. `sin(pi)` reads as 0
+  everywhere now, and `sin(pi)/sin(pi)` is `0 {0 ≠ 0}`, a guard that fails (no value),
+  where it was `1 {sin(pi) ≠ 0}`. No parity test covered it.
 - Not found yet: x·sin²x (parts would need the reduction first), powers of two angles
   (sin²2x·cos 3x), sec·csc (both negative; the design's choice). Todos.
 - Tests: a §7.2 table in `tests/integrate.rs` (each answer differentiated back); a property

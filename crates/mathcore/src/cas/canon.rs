@@ -292,8 +292,10 @@ impl Canon {
 #[inline(never)]
 /// f(arg) as an exact number, where it's one by an identity: f(0) for the functions that
 /// are 0 or 1 there (what F(b) − F(a) leaves when a bound is 0: sin(0), cos(0), e⁰), and
-/// ln(1) = 0, ln(e) = 1 (log is the natural log here too: d/dx eˣ once printed ln(e)·eˣ).
-/// Every one is defined there, so no condition is lost. `None` for everything else.
+/// ln(1) = 0, ln(e) = 1 (log is the natural log here too: d/dx eˣ once printed ln(e)·eˣ),
+/// and the six trig functions at multiples of π/2 (`trig_at_quarter_turn`: sin(π) = 0,
+/// what F(π) − F(0) leaves). Every one is defined there, so no condition is lost
+/// (tan(π/2) stays as it is). `None` for everything else.
 fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
     let is = |n: i64| arg.as_number().is_some_and(|value| value.is_exact() && value.is_int(n));
     let zero = Number::int(0);
@@ -301,9 +303,8 @@ fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
     match f {
         Func::Ln | Func::Log if is(1) => Some(zero),
         Func::Ln | Func::Log => (*arg == atom(Atom::Const(Constant::E))).then_some(one),
-        Func::Sin
-        | Func::Tan
-        | Func::Asin
+        Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot => trig_at_quarter_turn(f, arg),
+        Func::Asin
         | Func::Atan
         | Func::Sinh
         | Func::Tanh
@@ -316,14 +317,10 @@ fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
         | Func::Floor
         | Func::Ceil
         | Func::Erf => is(0).then_some(zero),
-        Func::Cos | Func::Cosh | Func::Exp | Func::Sec | Func::Sech | Func::Erfc | Func::Factorial => {
-            is(0).then_some(one)
-        }
+        Func::Cosh | Func::Exp | Func::Sech | Func::Erfc | Func::Factorial => is(0).then_some(one),
         // no identity used here (some have values elsewhere: acos(1) = 0, Γ(1) = 1)
         Func::Acos
         | Func::Acosh
-        | Func::Csc
-        | Func::Cot
         | Func::Asec
         | Func::Acsc
         | Func::Acot
@@ -336,6 +333,42 @@ fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
         | Func::Lgamma
         | Func::Digamma => None,
     }
+}
+
+/// A trig function of an exact multiple of π/2 (0 included), as an exact number: from
+/// (sin, cos) at the quarter turn, (0, 1), (1, 0), (0, −1) or (−1, 0), the others as their
+/// ratios. `None` where it's undefined (tan(π/2), csc(π), cot(0)), or for any other
+/// argument.
+fn trig_at_quarter_turn(f: Func, arg: &Canon) -> Option<Number> {
+    let multiple_of_pi = match arg.as_number() {
+        Some(Number::Exact(r)) if r.is_zero() => Rational::ZERO,
+        Some(_) => return None,
+        None => {
+            let [(product, Number::Exact(r))] = arg.terms.iter().collect::<Vec<_>>()[..] else { return None };
+            let pi = Product(BTreeMap::from([(Atom::Const(Constant::Pi), 1)]));
+            if !is_zero(&arg.constant) || *product != pi {
+                return None;
+            }
+            r.clone()
+        }
+    };
+    // which quarter turn, 0 to 3: 2·(the multiple), a whole number, modulo 4
+    let quarters = multiple_of_pi.checked_mul(&Rational::integer(2))?.to_integer()?;
+    let turn = quarters.magnitude_rem(4);
+    let turn = if quarters.signum() < 0 { (4 - turn) % 4 } else { turn };
+    let (sin, cos): (i64, i64) = [(0, 1), (1, 0), (0, -1), (-1, 0)][usize::try_from(turn).ok()?];
+    // n/d for d ∈ {−1, 0, 1}: n·d, or undefined
+    let ratio = |n: i64, d: i64| (d != 0).then_some(n * d);
+    let value = match f {
+        Func::Sin => Some(sin),
+        Func::Cos => Some(cos),
+        Func::Tan => ratio(sin, cos),
+        Func::Sec => ratio(1, cos),
+        Func::Csc => ratio(1, sin),
+        Func::Cot => ratio(cos, sin),
+        _ => None,
+    }?;
+    Some(Number::int(value))
 }
 
 /// √q for an exact q > 0, in the one form a square root of a fraction has here (C4): a

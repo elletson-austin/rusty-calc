@@ -98,8 +98,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Trig powers (I2, docs/design/cas/i2-trig-powers.md): sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ by
       reduction formulas for every power, odd ones too; product-to-sum for different
       angles (sin 2x·cos 3x); each rule cites Stewart by section
-- [ ] sin, cos, tan at multiples of π exactly (sin(π) = 0), so ∫₀^π sin²x prints `pi/2`,
-      not `(pi - sin(pi)*cos(pi))/2` (Canon's `exact_value` knows only 0 today)
+- [x] The six trig functions at multiples of π/2 exactly (sin(π) = 0, tan(π/2) left undefined),
+      so ∫₀^π sin²x prints `pi/2` (2026-11-30, canon.rs `trig_at_quarter_turn`)
 - [ ] Trig powers beyond I2: x·sin²x (parts after reduction), sin²(2x)·cos(3x), sec·csc
 - [ ] A quadratic to a power: 1/(1 + x²)², by the reduction formula
 - [ ] Show the steps: a `steps` command (the integrator already records them)
@@ -120,6 +120,3 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       tangent slopes); gradients of `min`/`max` draw
 - [x] No derivative at a kink: `diff(abs(x))` is `sign(x) {x ≠ 0}`, no tangent at |x|'s corner
 - [ ] The Jacobian as the one derivative: `jacobian(F)`, ∇, div, curl, the Hessian (with Step 9)
-- [ ] Bug (found 2026-11-30, 20 000-case property run): `exp((3^2)^3)*x^0`, the dual pass
-      gives NaN (e⁷²⁹ = ∞ times 0) where `diff` gives 0; `dual_numbers_agree_with_diff`
-      fails on it. Not persisted to the regressions file, so the fast tier stays green.

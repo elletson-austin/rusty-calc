@@ -133,6 +133,12 @@ J of a field ℝ² → ℝ² is ℝ² → ℝ^(2×2)). The operations it unifies
   (a planted product-rule bug fails it); the stress tests run `eval_jvp` on the deepest
   expressions on the 1 MB stack. Full tier 917 (904 + 13), 20k properties, screenshots
   (the gradient fields look as before).
+- **Fixed 2026-11-30: a zeroth power doesn't move.** a⁰ (a constant 0 power) carried
+  `moves` from a, with du 0, so e⁷²⁹·x⁰ was ∞·0, NaN, where `diff` gives 0 (found by a
+  20k property run). Now a⁰ is a constant. The general case stays as designed: a moving
+  du of 0 times an infinite rate is NaN (the cone's tip), which is also what an
+  expression that only looks moving gets (e⁷²⁹·(x − x)), where `diff` may say 0; its
+  value is NaN there too, so nothing draws.
 
 ## derivative's stack (2026-11-25)
 

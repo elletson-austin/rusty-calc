@@ -192,14 +192,10 @@ fn trig_steps_are_recorded() {
 
 #[test]
 fn trig_powers_have_exact_definite_integrals() {
-    // sinⁿ is defined everywhere, so F(π) − F(0) is exact (C3's decision 5). Canon knows
-    // sin and cos only at 0, so sin(π) stays as it is: exact, not yet π/2 in print.
-    for (text, value) in [
-        ("integrate(sin(x)^2, x, 0, pi)", std::f64::consts::FRAC_PI_2),
-        ("integrate(cos(x)^3, x, 0, pi/2)", 2.0 / 3.0),
-    ] {
-        let exact = p(text);
-        assert!(!matches!(exact, Expr::Integrate { .. }), "{text}: {exact}");
-        assert_close(compile(&exact, &[]).unwrap().eval(&[]), value, 1e-14, 1e-14);
-    }
+    // sinⁿ is defined everywhere, so F(π) − F(0) is exact (C3's decision 5), and Canon
+    // knows the trig functions at multiples of π/2
+    assert_eq!(p("integrate(sin(x)^2, x, 0, pi)").to_string(), "pi/2");
+    assert_eq!(p("integrate(cos(x)^3, x, 0, pi/2)").to_string(), "2/3");
+    assert_eq!(p("integrate(sin(2x)*cos(3x), x, 0, pi)").to_string(), "-0.8"); // −4/5
+    assert_eq!(p("integrate(sin(x)^4, x, 0, 2pi)").to_string(), "3*pi/4");
 }

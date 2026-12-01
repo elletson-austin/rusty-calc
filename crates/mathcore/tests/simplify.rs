@@ -68,12 +68,14 @@ fn guards_that_always_hold_are_dropped() {
 
 #[test]
 fn guards_with_no_variables_are_decided_exactly_or_kept() {
-    // f64 says sin(π) ≈ 1.2e-16 and tan(π/2) ≈ 1.6e16, and once dropped these guards (O2)
-    assert_eq!(s("sin(pi)/sin(pi)"), "1 {sin(pi) ≠ 0}");
+    // f64 says tan(π/2) ≈ 1.6e16, and once dropped this guard (O2)
     assert_eq!(s("tan(pi/2) - tan(pi/2)"), "0 {tan(pi/2) defined}");
-    // true, but not known without bounds on π: kept, which is never wrong
+    // true, but not known without bounds on π or sin: kept, which is never wrong
     assert_eq!(s("(pi - 3)/(pi - 3)"), "1 {pi - 3 ≠ 0}");
-    // ones that fail are kept: there's no value anywhere
+    assert_eq!(s("sin(1)/sin(1)"), "1 {sin(1) ≠ 0}");
+    // ones that fail are kept: there's no value anywhere (sin(π) is exactly 0, and f64
+    // once said 1.2e-16 and dropped the guard)
+    assert_eq!(s("sin(pi)/sin(pi)"), "0 {0 ≠ 0}");
     assert_eq!(s("sqrt(-pi) - sqrt(-pi)"), "0 {-pi ≥ 0}");
     assert_eq!(s("asin(2) - asin(2)"), "0 {-1 ≤ 2 ≤ 1}");
 }

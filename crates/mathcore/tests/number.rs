@@ -174,3 +174,28 @@ fn number_fold_rules() {
     assert_eq!(Number::from_f64(1e300).to_string(), "1e300");
     assert!(Number::from_f64(1e300).is_exact());
 }
+
+#[test]
+fn trig_functions_at_multiples_of_half_pi_are_exact() {
+    // what ∫₀^π sin²x left as sin(π)·cos(π) (I2)
+    let printed = |text: &str| simplified(text).to_string();
+    for (text, value) in [
+        ("sin(pi)", "0"),
+        ("cos(pi)", "-1"),
+        ("sin(pi/2)", "1"),
+        ("cos(3pi/2)", "0"),
+        ("sin(-pi/2)", "-1"),
+        ("cos(-7pi)", "-1"),
+        ("tan(2pi)", "0"),
+        ("sec(pi)", "-1"),
+        ("csc(pi/2)", "1"),
+        ("cot(pi/2)", "0"),
+        ("sin(1000001*pi/2)", "1"),
+    ] {
+        assert_eq!(printed(text), value, "{text}");
+    }
+    // undefined there, or not a quarter turn: left as written
+    for text in ["tan(pi/2)", "sec(pi/2)", "csc(pi)", "cot(0)", "sin(pi/3)", "sin(2)", "sin(pi + 1)"] {
+        assert!(printed(text).contains('('), "{text}: {}", printed(text));
+    }
+}

@@ -106,9 +106,12 @@ impl Scalar for Dual {
         let re = a.re.powf(b.re);
         let moves = a.moves || b.moves;
         if !b.moves {
-            // a^0 is 1 everywhere it's defined: no change, even at a = 0
-            let rate = if b.re == 0.0 { 0.0 } else { b.re * a.re.powf(b.re - 1.0) };
-            return Dual::of(re, moved(rate, a), moves);
+            // a^0 is 1 everywhere it's defined: it doesn't move, even at a = 0, so ∞·x⁰
+            // changes nothing (e⁷²⁹·x⁰ once had NaN for a derivative, where `diff` has 0)
+            if b.re == 0.0 {
+                return Dual::of(re, 0.0, false);
+            }
+            return Dual::of(re, moved(b.re * a.re.powf(b.re - 1.0), a), moves);
         }
         Dual::of(re, moved(re * a.re.ln(), b) + moved(re * b.re / a.re, a), moves)
     }
