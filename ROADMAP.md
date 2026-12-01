@@ -7,9 +7,10 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-11-30)
 
-**Next: the user's pick of front.** Most recent: I2 (2026-11-30, front I), trig powers:
-∫ sin²x, tan³x, sec³x, sin²x·cos²x, … by Stewart's reduction formulas, and two angles
-(sin 2x·cos 3x) by product-to-sum (`cas/i2-trig-powers.md`, "I2 as built").
+**Next: the user's pick of front.** Most recent: I3b (2026-11-30, front I), `Poly<K>`:
+polynomials over any `Field` (`Rational`, and `ModP`, so the modular gcd and solver are
+the same code run modulo a prime), subresultants and resultants, the groundwork for I3c
+(`cas/i3-risch.md`, "I3b as built").
 What each front offers next, alphabetically (details
 under "Fronts"):
 
@@ -18,8 +19,8 @@ under "Fronts"):
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
-  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a done; next I3b
-  `Poly<K>` and I3c rational functions, then a judgment call on the rest.
+  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a and I3b done; next
+  I3c rational functions (Hermite, Lazard–Rioboo–Trager), then a judgment call on the rest.
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
@@ -101,7 +102,8 @@ details are.
   SIN that finds the antiderivative or proves there's none, for rational functions and
   towers of exp and ln (scope revised 2026-11-29: no tan, no roots, where every system but
   FriCAS stops); log parts as ln/atan, else a `RootSum`. Done 2026-11-29: I3a homemade
-  bigints (exact numbers up to 2^32768; "I3a as built"). Next: I3b generic `Poly<K>`, then
+  bigints (exact numbers up to 2^32768; "I3a as built"). Done 2026-11-30: I3b, `Poly<K>` over
+  a `Field` (`Rational`, `ModP`), subresultants and resultants ("I3b as built"). Next:
   I3c rational functions (a complete decision procedure); then, decided after I3c (a
   multi-session project, "How practical each stage is"): I3d the tower, I3e–I3f ln and
   exp. That is the whole plan (tan and roots out of scope).

@@ -299,3 +299,51 @@ impl From<Integer> for Rational {
         Rational { num: n, den: Integer::ONE }
     }
 }
+
+impl crate::exact::field::Field for Rational {
+    fn zero(&self) -> Rational {
+        Rational::ZERO
+    }
+
+    fn one(&self) -> Rational {
+        Rational::ONE
+    }
+
+    fn is_zero(&self) -> bool {
+        Rational::is_zero(self)
+    }
+
+    fn checked_add(&self, other: &Rational) -> Option<Rational> {
+        Rational::checked_add(self, other)
+    }
+
+    fn checked_sub(&self, other: &Rational) -> Option<Rational> {
+        Rational::checked_sub(self, other)
+    }
+
+    fn checked_mul(&self, other: &Rational) -> Option<Rational> {
+        Rational::checked_mul(self, other)
+    }
+
+    fn checked_div(&self, other: &Rational) -> Option<Rational> {
+        Rational::checked_div(self, other)
+    }
+
+    fn negate(&self) -> Rational {
+        -self
+    }
+
+    fn times(&self, k: i64) -> Option<Rational> {
+        Rational::checked_mul(self, &Rational::integer(i128::from(k)))
+    }
+
+    /// In i128s; a fraction counts three times its length, so its work (`Poly::work`,
+    /// size²) is nine times a whole number's: every step on a fraction reduces it by a gcd.
+    /// Measured (I3b, debug): Euclid's remainders over ℚ, all fractions, took 12 µs per
+    /// unit of work counted at one; the subresultants' whole numbers 1 to 4 µs.
+    fn size(&self) -> usize {
+        let bits = self.numer().bits().max(self.denom().bits());
+        let words = usize::try_from(bits.div_ceil(128)).unwrap_or(usize::MAX).max(1);
+        if self.is_integer() { words } else { words.saturating_mul(3) }
+    }
+}

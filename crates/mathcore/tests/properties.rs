@@ -3,8 +3,8 @@
 mod common;
 
 use mathcore::{
-    BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, Number, Poly,
-    PolyFactors, Problem, Rational, Rel, compile, diff, free_vars, graph_of, parse, parse_definition,
+    BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, ModP, Number,
+    Poly, PolyFactors, Problem, Rational, Rel, compile, diff, free_vars, graph_of, parse, parse_definition,
     parse_naming_constants, parse_with, simplify, simplify_keeping_form, solve_equation, solve_linear,
 };
 use proptest::prelude::*;
@@ -1358,6 +1358,32 @@ proptest! {
         prop_assert_eq!(Poly::of(&c, &x), Some(p.clone()));
         let printed = c.to_expr().unwrap();
         prop_assert_eq!(Canon::of(&printed), Some(c), "{}", printed);
+    }
+
+    /// Subresultants and resultants (I3b) are their definitions by determinants (the oracle
+    /// has no subresultant algorithm in it); the last of the sequence is the gcd, up to a
+    /// constant; and over `ModP` the same generic code gives the resultant over ℚ, reduced.
+    #[test]
+    fn subresultants_are_their_determinants(a in small_poly(), b in small_poly()) {
+        let (Some(m), Some(n)) = (a.degree(), b.degree()) else { return Ok(()) };
+        let (a, b) = if m >= n { (a, b) } else { (b, a) };
+        let found = a.subresultants(&b).unwrap();
+        prop_assert_eq!(&found.resultant, &common::resultant_by_sylvester(&a, &b));
+        prop_assert_eq!(&found.sequence[..2], &[a.clone(), b.clone()]);
+        for w in found.sequence.windows(2).skip(1) {
+            let j = w[0].degree().unwrap() - 1;
+            prop_assert_eq!(&w[1], &common::subresultant_by_determinants(&a, &b, j), "S_{}", j);
+        }
+        prop_assert_eq!(found.sequence.last().unwrap().monic(), a.gcd(&b).unwrap().monic());
+        // modulo a prime: whole coefficients first (the primitive parts)
+        let (a, b) = (a.primitive().unwrap().1, b.primitive().unwrap().1);
+        let prime = 2_147_483_647;
+        let modulo = |q: &Poly| Poly::new(q.coeffs().iter().map(|c| ModP::of(c.numer(), prime)).collect()).unwrap();
+        let over_q = a.resultant(&b).unwrap();
+        prop_assert_eq!(modulo(&a).resultant(&modulo(&b)), Some(ModP::of(over_q.numer(), prime)));
+        // a gcd modulo p has at least the true gcd's degree
+        let (gcd, gcd_mod) = (a.gcd(&b).unwrap(), modulo(&a).monic_gcd(&modulo(&b)).unwrap());
+        prop_assert!(gcd_mod.degree() >= gcd.degree());
     }
 
     /// With coefficients anywhere in i128's range, nothing panics, and whatever is worked

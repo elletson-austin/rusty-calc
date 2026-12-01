@@ -12,8 +12,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use mathcore::{
-    Canon, Integer, MAX_BITS, MAX_DEPTH, MAX_LEVELS, MAX_TRIG_POWER, Poly, Rational, compile, contour_levels,
-    depth, diff, free_vars, parse, parse_equation, simplify, size, substitute,
+    Canon, Integer, MAX_BITS, MAX_DEPTH, MAX_LEVELS, MAX_POLY_DEGREE, MAX_TRIG_POWER, ModP, Poly, Rational,
+    compile, contour_levels, depth, diff, free_vars, parse, parse_equation, simplify, size, substitute,
 };
 
 /// Run `work` on a 1 MB stack; fail if it takes more than `seconds`.
@@ -664,7 +664,7 @@ fn power_plus(n: usize, c: i128) -> Poly {
 #[test]
 fn polynomials_of_the_highest_degree() {
     on_small_stack(20, || {
-        let top = Poly::MAX_DEGREE;
+        let top = MAX_POLY_DEGREE;
         // the most work one multiplication or division can be: half the degree each
         let half: Poly = whole((0..=top as i128 / 2).map(|k| k % 5 + 1));
         let square = half.checked_mul(&half).expect("small coefficients fit");
@@ -718,7 +718,7 @@ fn growing_coefficients_end_in_overflow_not_a_wrong_answer() {
 #[test]
 fn factoring_is_bounded() {
     on_small_stack(30, || {
-        let top = Poly::MAX_DEGREE;
+        let top = MAX_POLY_DEGREE;
         // x^1000 − 1: square-free, roots ±1, x² + 1 (Kronecker, C4: 4 divides 1000), the
         // rest (degree 996) stays
         let f = power_plus(top, -1).factor().unwrap();
@@ -934,4 +934,37 @@ fn trig_powers_at_the_bound() {
     }
     let past = on_small_stack(20, move || parse(&format!("integrate(sin(x)^{}, x)", top + 1)).is_err());
     assert!(past, "past MAX_TRIG_POWER: not found");
+}
+
+/// Subresultants and Euclid (I3b) at the degree limit finish quickly: over ℚ their
+/// coefficients grow every round, so past `MAX_SEQUENCE_WORK` they give up (`None`; with
+/// no bound, degree 999 took 400 s to reach `MAX_BITS`); modulo a prime nothing grows,
+/// and the whole sequence fits the bound.
+#[test]
+fn subresultants_of_the_highest_degree() {
+    // dense pseudo-random coefficients in −6..=6, lead 1: no common factor to end early
+    let scrambled = |n: usize, seed: u64| {
+        let mut s = seed;
+        let mut next = move || {
+            s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            i128::from((s >> 33) % 13) - 6
+        };
+        whole((0..n).map(|_| next()).chain([1]))
+    };
+    on_small_stack(30, move || {
+        let top = MAX_POLY_DEGREE;
+        let (a, b) = (scrambled(top, 1), scrambled(top - 1, 2));
+        let start = std::time::Instant::now();
+        assert_eq!(a.subresultants(&b), None, "past the work bound");
+        assert_eq!(a.monic_gcd(&b), None);
+        // well inside it: degree 60
+        assert!(scrambled(60, 1).subresultants(&scrambled(59, 2)).is_some());
+        let modulo = |q: &Poly| {
+            Poly::new(q.coeffs().iter().map(|c| ModP::of(c.numer(), 2_147_483_647)).collect()).unwrap()
+        };
+        let found = modulo(&a).subresultants(&modulo(&b)).expect("mod p fits the bound");
+        assert!(found.sequence.len() > top / 2, "{}", found.sequence.len());
+        assert!(modulo(&a).monic_gcd(&modulo(&b)).is_some());
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    });
 }

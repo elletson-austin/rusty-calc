@@ -23,7 +23,7 @@
 //! at most `modular::MAX_PRIMES` of them modulo primes.
 
 use crate::cas::modular::{self, Crt};
-use crate::exact::{Integer, Rational};
+use crate::exact::{Field, Integer, ModP, Rational};
 
 /// The most unknowns a system may have.
 pub const MAX_UNKNOWNS: usize = 64;
@@ -100,39 +100,26 @@ fn solves(rows: &[Vec<Rational>], rhs: &[Rational], u: &[Rational]) -> Option<bo
 }
 
 /// The solution modulo a prime p of the whole augmented system `m` = [A | b] (one row per
-/// equation, the right-hand side last), by Gauss–Jordan elimination; `None` when A is
+/// equation, the right-hand side last), by `gauss_jordan` over `ModP`; `None` when A is
 /// singular modulo p.
 fn solve_mod(m: &[Vec<Integer>], p: u64) -> Option<Vec<u64>> {
-    let n = m.len();
-    let mut m: Vec<Vec<u64>> =
-        m.iter().map(|row| row.iter().map(|c| modular::residue(c, p)).collect()).collect();
-    for col in 0..n {
-        let pivot = (col..n).find(|&r| m[r][col] != 0)?;
-        m.swap(col, pivot);
-        let inverse = modular::inv_mod(m[col][col], p);
-        for entry in m[col].iter_mut() {
-            *entry = modular::mul_mod(*entry, inverse, p);
-        }
-        let pivot_row = m[col].clone();
-        for (r, row) in m.iter_mut().enumerate() {
-            let factor = row[col];
-            if r == col || factor == 0 {
-                continue;
-            }
-            for (entry, &c) in row[col..].iter_mut().zip(&pivot_row[col..]) {
-                *entry = modular::sub_mod(*entry, modular::mul_mod(factor, c, p), p);
-            }
-        }
-    }
-    Some(m.into_iter().map(|mut row| row.swap_remove(n)).collect())
+    let (rows, rhs): (Vec<Vec<ModP>>, Vec<ModP>) = m
+        .iter()
+        .map(|row| {
+            let mut residues: Vec<ModP> = row.iter().map(|c| ModP::of(c, p)).collect();
+            let b = residues.pop().expect("an augmented row ends with its right-hand side");
+            (residues, b)
+        })
+        .unzip();
+    Some(gauss_jordan(&rows, &rhs)?.into_iter().map(ModP::value).collect())
 }
 
-/// The solution by Gauss–Jordan elimination over the fractions: `None` when singular or on
-/// overflow.
-fn gauss_jordan(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Rational>> {
+/// The solution by Gauss–Jordan elimination, over any field (the fractions, or numbers
+/// modulo a prime for `solve_mod`): `None` when singular or on overflow.
+fn gauss_jordan<K: Field>(rows: &[Vec<K>], rhs: &[K]) -> Option<Vec<K>> {
     let n = rows.len();
     // the augmented matrix [A | b]
-    let mut m: Vec<Vec<Rational>> =
+    let mut m: Vec<Vec<K>> =
         rows.iter().zip(rhs).map(|(row, b)| [row.as_slice(), std::slice::from_ref(b)].concat()).collect();
     for col in 0..n {
         // a row at or below the diagonal with a number in this column: none means singular

@@ -28,7 +28,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cas::canon::{Canon, TermView};
-use crate::cas::poly::Poly;
+use crate::cas::poly::{MAX_POLY_DEGREE, Poly};
 use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, MAX_DEPTH, depth};
@@ -306,7 +306,7 @@ fn homogeneous(views: &[TermView], x: &Canon, y: &Canon) -> Option<(Rational, Ve
         }
         coefficients.insert(usize::try_from(i).ok()?, c.clone());
     }
-    let d = usize::try_from(d?).ok().filter(|&d| (1..=Poly::MAX_DEGREE).contains(&d))?;
+    let d = usize::try_from(d?).ok().filter(|&d| (1..=MAX_POLY_DEGREE).contains(&d))?;
     let mut dense = vec![Rational::ZERO; d + 1];
     for (i, c) in coefficients {
         dense[i] = c; // i ≤ d: i + j = d with j ≥ 0
@@ -378,10 +378,10 @@ impl Poly {
             if part.degree() == Some(0) {
                 continue; // no root has this multiplicity
             }
-            let k = u32::try_from(i + 1).expect("at most MAX_DEGREE parts");
+            let k = u32::try_from(i + 1).expect("at most MAX_POLY_DEGREE parts");
             let (linear, rest) = split_off_roots(part, &mut work);
             for (f, j) in linear {
-                factors.push((f, k.checked_mul(j).expect("multiplicities are at most MAX_DEGREE")));
+                factors.push((f, k.checked_mul(j).expect("multiplicities are at most MAX_POLY_DEGREE")));
             }
             // a square-free part: each quadratic factor divides it once
             let (quadratics, rest) = split_off_quadratics(&rest, &mut work);
@@ -409,7 +409,7 @@ fn split_off_roots(part: &Poly, work: &mut usize) -> (Vec<(Poly, u32)>, Poly) {
         // a root 0: never after factor's common factor, but `Poly::factor` is public
         rest = Poly::new(rest.coeffs()[zeros..].to_vec()).expect("lower degree");
         let x = Poly::new(vec![Rational::ZERO, Rational::ONE]).expect("degree 1");
-        found.push((x, u32::try_from(zeros).expect("at most MAX_DEGREE")));
+        found.push((x, u32::try_from(zeros).expect("at most MAX_POLY_DEGREE")));
         if low(&rest) {
             return (found, rest);
         }

@@ -86,9 +86,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `Interval` number type for the evaluator's `Scalar` trait (as `Dual` is), so any
       expression gets bounds from the same code; also guaranteed bounds for plots
 - [x] Big integers: exact numbers up to 2^32768 (I3a, cas/i3-risch.md)
-- [ ] Arithmetic modulo a prime as a field: a `ModP` type for I3b's `Field` trait, so
-      `solve_mod` is Gauss–Jordan over `ModP` and `gcd_mod` is `Poly<ModP>::gcd` (two
-      algorithms written twice today, over ℚ and mod p, each written once); with I3b
+- [x] Arithmetic modulo a prime as a field: `ModP` (exact/modp.rs), so the modular
+      solver is Gauss–Jordan over `ModP` and the modular gcd is `Poly<ModP>::monic_gcd`,
+      each written once (I3b)
 
 ## Integration (front I, docs/design/cas/c3-integration.md)
 - [x] Antiderivatives: `integrate(f, x)`, `integrate(f)` (the table, u-substitution, by
@@ -108,7 +108,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       finds the antiderivative or proves there's none, for rational functions and towers
       of exp and ln (no tan, no roots)
   - [x] I3a: big integers
-  - [ ] I3b: generic `Poly<K>` over a `Field` trait (today's `Poly` becomes
+  - [x] I3b: generic `Poly<K>` over a `Field` trait (today's `Poly` becomes
         `Poly<Rational>`, unchanged), subresultants
   - [ ] I3c: rational functions decided (Hermite, Lazard–Rioboo–Trager, ln/atan or
         `RootSum`); then judge whether to go on

@@ -1,7 +1,10 @@
 //! Polynomials in one variable (Track C, C2b): the examples. The laws they follow for every
 //! input are property tests in properties.rs; hostile sizes are in stress.rs.
 
-use mathcore::{Canon, MAX_BITS, Poly, Rational, SquareFree, parse};
+mod common;
+
+use common::{resultant_by_sylvester, subresultant_by_determinants};
+use mathcore::{Canon, MAX_BITS, MAX_POLY_DEGREE, Poly, Rational, SquareFree, parse};
 
 fn r(num: i128, den: i128) -> Rational {
     Rational::new(num, den).unwrap()
@@ -30,8 +33,8 @@ fn printed(q: &Poly, x: &str) -> String {
 fn coefficients_are_lowest_power_first_without_trailing_zeros() {
     assert_eq!(p(&[-1, 0, 3, 0, 0]).coeffs(), &[r(-1, 1), r(0, 1), r(3, 1)]);
     assert_eq!(p(&[0, 0]), Poly::zero());
-    assert_eq!(Poly::zero().degree(), None);
-    assert_eq!(Poly::zero().lead(), None);
+    assert_eq!(Poly::<Rational>::zero().degree(), None);
+    assert_eq!(Poly::<Rational>::zero().lead(), None);
     assert_eq!(p(&[5]).degree(), Some(0));
     assert_eq!(p(&[-1, 0, 3]).degree(), Some(2));
     assert_eq!(p(&[-1, 0, 3]).lead(), Some(r(3, 1)));
@@ -40,14 +43,14 @@ fn coefficients_are_lowest_power_first_without_trailing_zeros() {
 
 #[test]
 fn the_degree_is_bounded() {
-    let mut coeffs = vec![r(0, 1); Poly::MAX_DEGREE];
+    let mut coeffs = vec![r(0, 1); MAX_POLY_DEGREE];
     coeffs.push(r(1, 1));
     assert!(Poly::new(coeffs.clone()).is_some(), "degree MAX_DEGREE is allowed");
     coeffs.push(r(1, 1));
     assert_eq!(Poly::new(coeffs), None);
     // trailing zeros don't count
     let mut padded = vec![r(1, 1)];
-    padded.extend(vec![r(0, 1); 2 * Poly::MAX_DEGREE]);
+    padded.extend(vec![r(0, 1); 2 * MAX_POLY_DEGREE]);
     assert_eq!(Poly::new(padded), Some(p(&[1])));
     // a product past the limit is refused
     let half = Poly::new([vec![r(0, 1); 600], vec![r(1, 1)]].concat()).unwrap();
@@ -274,4 +277,67 @@ fn square_free_parts() {
     // numbers have no parts
     assert_eq!(p(&[-3]).square_free(), Some(sf(-3, &[])));
     assert_eq!(Poly::zero().square_free(), Some(sf(0, &[])));
+}
+
+// ---- I3b: any field, subresultants and resultants -----------------------------------
+
+#[test]
+fn resultants_say_whether_there_is_a_common_root() {
+    // x² + 1 and x − 2 share no root: res = (−1)^2·(2² + 1) = 5
+    assert_eq!(p(&[1, 0, 1]).resultant(&p(&[-2, 1])), Some(r(5, 1)));
+    assert_eq!(p(&[-2, 1]).resultant(&p(&[1, 0, 1])), Some(r(5, 1)));
+    // x² − 1 and x − 1 share 1
+    assert_eq!(p(&[-1, 0, 1]).resultant(&p(&[-1, 1])), Some(r(0, 1)));
+    // a number: res(a, c) = c^deg a
+    assert_eq!(p(&[1, 2, 3]).resultant(&p(&[2])), Some(r(4, 1)));
+    // with 0: 0
+    assert_eq!(p(&[1, 1]).resultant(&Poly::zero()), Some(r(0, 1)));
+    // against Sylvester's determinant, degrees in both orders
+    let (a, b) = (p(&[3, -1, 4, 1, -5, 9]), p(&[2, 6, -5, 3]));
+    assert_eq!(a.resultant(&b).unwrap(), resultant_by_sylvester(&a, &b));
+    assert_eq!(b.resultant(&a).unwrap(), resultant_by_sylvester(&b, &a));
+}
+
+#[test]
+fn the_subresultant_sequence_is_the_subresultants() {
+    // Knuth's example (TAOCP vol. 2, §4.6.1), whose Euclid remainders over ℚ grow fast
+    let a = p(&[-5, 2, 8, -3, -3, 0, 1, 0, 1]);
+    let b = p(&[21, -9, -4, 0, 5, 0, 3]);
+    let found = a.subresultants(&b).unwrap();
+    let printed: Vec<String> = found.sequence.iter().map(|q| printed(q, "x")).collect();
+    assert_eq!(
+        printed[2..],
+        ["15*x^4 - 3*x^2 + 9", "65*x^2 + 125*x - 245", "9326*x - 12300", "260708"],
+        "{printed:?}"
+    );
+    // each Rᵢ₊₁ is S at one below Rᵢ's degree (the fundamental theorem, Bronstein §1.5)
+    for w in found.sequence.windows(2).skip(1) {
+        let j = w[0].degree().unwrap() - 1;
+        assert_eq!(w[1], subresultant_by_determinants(&a, &b, j), "S_{j}");
+    }
+    assert_eq!(found.resultant, resultant_by_sylvester(&a, &b));
+    // the last one is the gcd, up to a constant
+    let shared = p(&[1, 1, 1]); // x² + x + 1
+    let (a, b) = (shared.checked_mul(&p(&[-3, 0, 2])).unwrap(), shared.checked_mul(&p(&[5, 1])).unwrap());
+    let found = a.subresultants(&b).unwrap();
+    assert_eq!(found.sequence.last().unwrap().monic(), shared.monic());
+    assert_eq!(found.resultant, r(0, 1));
+}
+
+#[test]
+fn polynomials_modulo_a_prime() {
+    use mathcore::{Field, ModP};
+    let p7 = |coeffs: &[u64]| Poly::new(coeffs.iter().map(|&c| ModP::new(c, 7)).collect()).unwrap();
+    // x² − 1 = (x − 1)(x + 1) and x² + 5x + 6 = (x + 2)(x + 3) ≡ (x + 2)(x − 4): over ℚ no
+    // common factor; modulo 7, x + 6 ≡ x − 1 and x + 3 ≡ x − 4, still none, but x² + 5x + 6
+    // and x² + 3x + 2 = (x + 1)(x + 2) share x + 2
+    assert_eq!(p7(&[6, 0, 1]).monic_gcd(&p7(&[6, 5, 1])), Some(p7(&[1])));
+    assert_eq!(p7(&[6, 5, 1]).monic_gcd(&p7(&[2, 3, 1])), Some(p7(&[2, 1])));
+    // 2x + 1 divided by 3: 3·(3x + 5) = 9x + 15 ≡ 2x + 1
+    assert_eq!(p7(&[1, 2]).div_rem(&p7(&[3])), Some((p7(&[5, 3]), Poly::zero())));
+    // the derivative of x⁷ is 7x⁶ ≡ 0
+    assert!(p7(&[0, 0, 0, 0, 0, 0, 0, 1]).derivative().unwrap().is_zero());
+    // a resultant modulo 7 is the resultant over ℚ, reduced: res(x² + 1, x − 2) = 5
+    assert_eq!(p7(&[1, 0, 1]).resultant(&p7(&[5, 1])), Some(ModP::new(5, 7)));
+    assert!(ModP::new(3, 7).checked_div(&ModP::new(0, 7)).is_none());
 }

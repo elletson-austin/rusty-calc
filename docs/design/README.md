@@ -26,7 +26,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |
 | [cas/c3-integration.md](cas/c3-integration.md) | C3: antiderivatives (`integrate(f, x)`), exact definite integrals where f is defined everywhere, SIN's methods | I (from C) | built |
 | [cas/i2-trig-powers.md](cas/i2-trig-powers.md) | I2: trig powers by reduction formulas (sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ), product-to-sum; each rule cites Stewart | I | built |
-| [cas/i3-risch.md](cas/i3-risch.md) | I3: the Risch algorithm, the fallback that decides (rational functions, exp and ln towers; no tan, no roots); bigints, `Poly<K>`, `RootSum`; stages I3a–I3f | I | decided; I3a (bigints) built |
+| [cas/i3-risch.md](cas/i3-risch.md) | I3: the Risch algorithm, the fallback that decides (rational functions, exp and ln towers; no tan, no roots); bigints, `Poly<K>`, `RootSum`; stages I3a–I3f | I | decided; I3a (bigints), I3b (`Poly<K>`) built |
 | [cas/c4-solving.md](cas/c4-solving.md) | C4: `solve(x^2 = 2, x)`, exact first; ℂ roots noted; families with `{n ∈ ℤ}`; linear systems; owns `solve` (7c adds numeric roots inside it) | C | decided; C4a built |
 | [cas/domain.md](cas/domain.md) | C2c′: the domain in the tree, `Expr::Guarded` | C | built |
 

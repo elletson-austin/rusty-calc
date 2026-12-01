@@ -91,7 +91,8 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       two plot texts are the same plot), numbers
                       (Number: exact Rational or approximate f64;
                       pi and e are Expr::Const symbols; Track C;
-                      exact/ holds Integer and Rational, the only
+                      exact/ holds Integer, Rational and ModP (mod a
+                      prime), and Field (I3b), the only
                       code that knows what's inside: an i64, or
                       limbs up to MAX_BITS = 32768 bits, I3a),
                       canonical forms (Canon: like terms collected,
@@ -106,8 +107,10 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       fails; expand, factor and diff return what
                       cancelled as conditions; the same braces as a
                       drawing line's restriction), polynomials (Poly:
-                      one atom, exact coefficients, dense; div_rem,
-                      gcd modulo primes, square-free; None on
+                      one atom, dense, Poly<K> over any Field, Poly
+                      alone Poly<Rational> (I3b); div_rem,
+                      gcd modulo primes, square-free, subresultants
+                      and resultants (work-bounded); None on
                       overflow), factor (over the rationals: common
                       factor, rational roots, homogeneous in two
                       atoms; worked out while parsing, like expand),
@@ -153,7 +156,8 @@ mathcore              Pure math, the heart of the program: where the  [done]
   Match exhaustively on our own enums: no `_ =>` arm that would hide a newly added variant.
 - **One home per helper.** Before writing a helper (a gcd, a bound, a conversion), search
   for an existing one; if it's private where it lives, make it shared there instead of
-  copying it. Integer arithmetic lives in `Integer`, fraction arithmetic in `Rational`
+  copying it. Integer arithmetic lives in `Integer`, fraction arithmetic in `Rational`,
+  arithmetic modulo a prime in `ModP` (I3b)
   (both in `mathcore/src/exact/`; `docs/design/numbers.md`: four copies of gcd had grown,
   one per CAS step). Outside `exact/`, no code does arithmetic on the parts of numbers
   (since I3a they're limbs; trial division loops over `u64`s with

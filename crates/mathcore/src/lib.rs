@@ -48,11 +48,11 @@ pub use cas::canon::{Canon, expand};
 pub use cas::factor::{PolyFactors, factor};
 pub use cas::integrate::{Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, definite};
 pub use cas::linear::{MAX_UNKNOWNS, solve_linear};
-pub use cas::poly::{Poly, SquareFree};
+pub use cas::poly::{MAX_POLY_DEGREE, MAX_SEQUENCE_WORK, Poly, SquareFree, Subresultants};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use cas::solve::{Solutions, solve_equation};
 pub use cas::trig_integrals::MAX_TRIG_POWER;
-pub use exact::{Integer, MAX_BITS, Rational};
+pub use exact::{Field, Integer, MAX_BITS, ModP, Rational};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, children, depth, format_number,

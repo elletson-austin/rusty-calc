@@ -1,7 +1,7 @@
 # I3: the Risch algorithm
 
-Status: decided; I3a built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
-Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7)
+Status: decided; I3a, I3b built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
+Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30
 
 Front I's third step, after I2: decide whether an elementary antiderivative exists, and
 find it when it does. C3 left this out of scope (`c3-integration.md`, "Where it starts");
@@ -264,3 +264,51 @@ shortened.
   (the largest products, Euclid on neighbouring Fibonacci numbers near the bound, roots,
   the longest decimal) and `huge_exact_numbers_in_formulas`. Parity: one mathcore
   `KNOWN_DIFFERENCES` (`show 10^400` is `1e400`), python-differences.md.
+
+## I3b as built (2026-11-30)
+
+- **`exact/field.rs`:** `Field`: `zero`, `one`, `is_zero`, `checked_add/sub/mul/div`,
+  `negate`, `times(k)` (the whole numbers in every field: derivatives), `size` (cost, for
+  work bounds). Differs from the design: **`zero` and `one` are asked of a number**
+  (`c.zero()`, "the 0 of c's field"), not of the type: a number modulo p knows its p, and
+  a `Tower` element will know its level; the type alone knows neither. A `Poly<K>` always
+  has a coefficient at hand where it needs one; the zero polynomial has none and needs
+  none.
+- **`exact/modp.rs`:** `ModP { value, p }`, a `Field`, with `+ − ×` operators (nothing
+  overflows mod p); `ModP::of(&Integer, p)` replaces `modular::residue`, and `mul_mod`,
+  `pow_mod`, `inv_mod`, `sub_mod` left `modular.rs`, which keeps the primes and Chinese
+  remainders. (The Todo "ModP as a Field, with I3b".)
+- **`cas/poly.rs`:** `Poly<K = Rational>`. In `impl<K: Field>`: arithmetic, `div_rem`,
+  `derivative`, `eval`, `monic`, `monic_gcd` (Euclid), `pseudo_rem`, `subresultants`,
+  `resultant`, `size`, `work`. In `impl Poly` (ℚ only): `of`/`to_canon`, `primitive`, the
+  modular `gcd`, `square_free`. The modular gcd now runs `Poly<ModP>::monic_gcd` (the old
+  `gcd_mod` on `Vec<u64>` is gone), and `linear.rs`'s `solve_mod` is `gauss_jordan` over
+  `ModP` (one Gauss–Jordan, generic). The type default keeps `Poly` meaning
+  `Poly<Rational>` in every signature; only a bare `Poly::zero()` with nothing to infer
+  from needs `Poly::<Rational>`, once, in a test. `Poly::MAX_DEGREE` became the constant
+  `MAX_POLY_DEGREE` (an associated constant of a generic type can't be named without its
+  parameter).
+- **Subresultants** (`Poly::subresultants`, Bronstein §1.5's SubResultant, quoted in the
+  doc comment): the sequence and the resultant; `resultant` swaps the arguments when
+  needed. Checked against definitions with no subresultant algorithm in them: each Rᵢ₊₁ is
+  the determinant-defined subresultant S at one below deg Rᵢ, and the resultant is
+  Sylvester's determinant (`tests/common`, an example test and a property, also modulo a
+  prime); Knuth's example sequence (TAOCP §4.6.1) comes out as published. A planted sign
+  error in β₁ failed the property and three examples.
+- **Found: a work bound was needed.** Over ℚ the coefficients grow every round, and
+  nothing stopped them but `MAX_BITS`: subresultants of two dense degree-999 polynomials
+  ran 400 s before giving up. Now Euclid and the subresultants charge each round's
+  `Poly::work` against `MAX_SEQUENCE_WORK` (10⁶) and return `None` past it. One unit didn't
+  fit every field: Euclid's remainders over ℚ are fractions, reduced by a gcd at every
+  step, and ran 12 µs per unit against the subresultants' whole numbers' 1–4 µs and
+  nanoseconds mod p. So **`Rational::size` counts a fraction at three times its length**
+  (nine times the work); `factor`'s bounds only measure whole polynomials, so they're
+  unchanged. Measured, debug: subresultants over ℚ reach about degree 200, Euclid about
+  degree 45; at degree 1 000 both give up within 2 and 4 s; mod p degree 1 000 takes about
+  half the budget, so the modular gcd never stops on it.
+- **No behavior change** for anything that used `Poly`: the parity tests and every
+  existing test pass unchanged; the stress test of Fibonacci polynomials' gcds takes 8.5 s
+  before and after.
+- **Tests:** `tests/poly.rs` (resultants, Knuth's sequence, the gcd as the last
+  subresultant, polynomials mod 7); property `subresultants_are_their_determinants`;
+  stress `subresultants_of_the_highest_degree`.

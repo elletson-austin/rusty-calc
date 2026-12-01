@@ -14,10 +14,10 @@
 //! (one where the work goes differently than over the rationals) can make an answer slower
 //! or `None`, never wrong.
 //!
-//! Residues are below p < 2³¹, so a product of two fits in a u64. Rebuilt numbers are
+//! Residues are `ModP`s (exact/modp.rs), below p < 2³¹. Rebuilt numbers are
 //! `Integer`s and this file only uses their methods, so it doesn't know how they're stored.
 
-use crate::exact::{Integer, Rational};
+use crate::exact::{Integer, ModP, Rational, mul_mod, pow_mod};
 
 /// The most primes one gcd or solve tries, lucky or not. Four of them (about 2¹²⁴) are as
 /// much as an `Integer` holds, so the rest are spares for unlucky ones.
@@ -60,42 +60,6 @@ fn is_prime(n: u64) -> bool {
     true
 }
 
-/// a·b mod p, for a, b < p < 2³².
-pub fn mul_mod(a: u64, b: u64, p: u64) -> u64 {
-    a * b % p
-}
-
-/// a − b mod p, for a, b < p.
-pub fn sub_mod(a: u64, b: u64, p: u64) -> u64 {
-    (a + p - b) % p
-}
-
-/// a^k mod p, by repeated squaring (at most 64 rounds).
-fn pow_mod(mut a: u64, mut k: u64, p: u64) -> u64 {
-    let mut result = 1 % p;
-    while k > 0 {
-        if k & 1 == 1 {
-            result = mul_mod(result, a, p);
-        }
-        a = mul_mod(a, a, p);
-        k >>= 1;
-    }
-    result
-}
-
-/// 1/a mod a prime p (Fermat: a^(p−2)), for a not a multiple of p.
-pub fn inv_mod(a: u64, p: u64) -> u64 {
-    assert!(!a.is_multiple_of(p), "only a number p doesn't divide has an inverse mod p");
-    pow_mod(a, p - 2, p)
-}
-
-/// n mod p, in 0..p.
-pub fn residue(n: &Integer, p: u64) -> u64 {
-    let r = n.magnitude_rem(p);
-    // −|n| ≡ p − r
-    if n.signum() < 0 && r != 0 { p - r } else { r }
-}
-
 /// Numbers known by their residues modulo the primes seen so far: each is held as the one
 /// number in 0..modulus with those residues (the Chinese remainder theorem), modulus being
 /// the product of the primes.
@@ -120,9 +84,9 @@ impl Crt {
         assert_eq!(residues.len(), self.values.len(), "one residue per number");
         let modulus = self.modulus.checked_mul(&Integer::from(p as i64))?;
         // v + m·t is still v modulo m; t is chosen so it's r modulo p
-        let m_inverse = inv_mod(residue(&self.modulus, p), p); // m is a product of other primes
+        let m_inverse = ModP::of(&self.modulus, p).inverse().expect("m is a product of other primes");
         for (v, &r) in self.values.iter_mut().zip(residues) {
-            let t = mul_mod(sub_mod(r, residue(v, p), p), m_inverse, p);
+            let t = ((ModP::new(r, p) - ModP::of(v, p)) * m_inverse).value();
             // v + m·t ≤ (m − 1) + m(p − 1) < m·p, which fits
             let step = self.modulus.checked_mul(&Integer::from(t as i64)).expect("m·t < m·p fits");
             *v = v.checked_add(&step).expect("v + m·t < m·p fits");
@@ -200,7 +164,7 @@ mod tests {
         let int = |n: i128| Integer::from(n);
         let numbers = [int(0), int(-1), int(123_456_789_012_345_678_901), int(-(1 << 100))];
         let residues =
-            |numbers: &[Integer], p: u64| numbers.iter().map(|n| residue(n, p)).collect::<Vec<_>>();
+            |numbers: &[Integer], p: u64| numbers.iter().map(|n| ModP::of(n, p).value()).collect::<Vec<_>>();
         let mut crt = Crt::new(&residues(&numbers, ps[0]), ps[0]);
         for &p in &ps[1..] {
             crt.add(&residues(&numbers, p), p).unwrap();
@@ -215,7 +179,7 @@ mod tests {
         assert_eq!(crt.symmetric(), [big]);
         // a fraction a/b is rebuilt from a·b⁻¹ modulo primes once |a|, b ≤ √(m/2)
         let (a, b) = (int(-987_654_321), int(1_000_000_007));
-        let of = |p: u64| vec![mul_mod(residue(&a, p), inv_mod(residue(&b, p), p), p)];
+        let of = |p: u64| vec![(ModP::of(&a, p) * ModP::of(&b, p).inverse().unwrap()).value()];
         let mut crt = Crt::new(&of(ps[0]), ps[0]);
         // one prime holds too little for a 30-bit a and b: what comes back is some other
         // small fraction with that residue, which is why every caller checks its candidate
