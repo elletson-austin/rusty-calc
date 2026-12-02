@@ -7,10 +7,11 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-01)
 
-**Next: the user's pick of front; on I, the judgment call after I3c.** Most recent: I3c2
-(2026-12-01, front I): `rootsum(p, z, f)`, so every rational function is integrated
-(∫ 1/(x³ + x + 1) = `rootsum(z^3 + z + 1, z, ln(x - z)*(6*z^2 - 9*z + 4)/31)`), evaluated
-by p's numeric roots, continuous on ℝ (`cas/i3-risch.md`, "I3c2 as built").
+**Next: the user's pick of front; on I, I3e (the ln case).** Most recent: I3d (2026-12-01,
+front I): integrands read into a Risch tower of ln, exp and atan over ℚ(x), each symbol
+checked new by the structure theorems (e^(2x) is (eˣ)², ln(x²) is 2 ln x); when nothing
+finds an antiderivative, "may have none" now says why it's undecided ("sin is a trig
+function, and those aren't decided yet") (`cas/i3-risch.md`, "I3d as built").
 What each front offers next, alphabetically (details
 under "Fronts"):
 
@@ -19,8 +20,8 @@ under "Fronts"):
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
-  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3c done, rational
-  functions decided; next the judgment call on I3d–I3f (exp and ln towers).
+  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
+  functions decided, the tower read with reasons when undecided; next I3e–I3f (ln, exp).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
@@ -106,9 +107,9 @@ details are.
   a `Field` (`Rational`, `ModP`), subresultants and resultants ("I3b as built"). Done
   2026-12-01: I3c1, rational functions with ln/atan log parts (`cas/risch/`, "I3c1 as
   built"), and I3c2, `rootsum` ("I3c2 as built"): the rational case complete (a decision
-  procedure). Next, for the user to decide now that I3c is done (a
-  multi-session project, "How practical each stage is"): I3d the tower, I3e–I3f ln and
-  exp. That is the whole plan (tan and roots out of scope).
+  procedure). Done 2026-12-01: I3d, the tower (structure theorems, ℚ constants only;
+  "may have none" says why when outside the scope; "I3d as built"). Next: I3e–I3f ln and exp. That is the whole
+  plan (tan and roots out of scope).
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 

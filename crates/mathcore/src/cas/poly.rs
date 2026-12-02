@@ -275,7 +275,7 @@ impl<K: Field> Poly<K> {
         if da < db {
             return Some(self.clone());
         }
-        let scale = power(&lead, i64::try_from(da - db + 1).ok()?)?;
+        let scale = lead.power(i64::try_from(da - db + 1).ok()?)?;
         Some(self.checked_scale(&scale)?.div_rem(b)?.1)
     }
 
@@ -330,7 +330,7 @@ impl<K: Field> Poly<K> {
         let (mut leads, mut deltas, mut betas) = (vec![one.clone()], vec![0], vec![one.clone()]);
         let mut gamma = minus_one.clone();
         let mut delta = i64::try_from(da - db).ok()?;
-        let mut beta = power(&minus_one, delta + 1)?;
+        let mut beta = minus_one.power(delta + 1)?;
         // one round per remainder, each of lower degree: at most deg B + 1
         let mut spent = 0;
         for i in 1..=db + 1 {
@@ -345,9 +345,9 @@ impl<K: Field> Poly<K> {
             }
             r.push(next);
             // for round i + 1, from rᵢ and δᵢ
-            gamma = power(&lead.negate(), delta)?.checked_mul(&power(&gamma, 1 - delta)?)?;
+            gamma = lead.negate().power(delta)?.checked_mul(&gamma.power(1 - delta)?)?;
             delta = degree(&r[i]) - degree(&r[i + 1]);
-            beta = lead.negate().checked_mul(&power(&gamma, delta)?)?;
+            beta = lead.negate().checked_mul(&gamma.power(delta)?)?;
         }
         let k = r.len() - 1;
         let last = &r[k];
@@ -362,33 +362,15 @@ impl<K: Field> Poly<K> {
                 if degree(&r[j - 1]) % 2 == 1 && degree(&r[j]) % 2 == 1 {
                     sign = sign.negate();
                 }
-                let ratio = betas[j].checked_div(&power(&leads[j], 1 + deltas[j])?)?;
+                let ratio = betas[j].checked_div(&leads[j].power(1 + deltas[j])?)?;
                 c = c
-                    .checked_mul(&power(&ratio, degree(&r[j]))?)?
-                    .checked_mul(&power(&leads[j], degree(&r[j - 1]) - degree(&r[j + 1]))?)?;
+                    .checked_mul(&ratio.power(degree(&r[j]))?)?
+                    .checked_mul(&leads[j].power(degree(&r[j - 1]) - degree(&r[j + 1]))?)?;
             }
-            sign.checked_mul(&c)?.checked_mul(&power(&last.lead()?, degree(&r[k - 1]))?)?
+            sign.checked_mul(&c)?.checked_mul(&last.lead()?.power(degree(&r[k - 1]))?)?
         };
         Some(Subresultants { resultant, sequence: r })
     }
-}
-
-/// x^n for any whole n (a negative n divides), by repeated squaring; 0^0 is 1. `None` for
-/// 0 to a negative power, or on overflow.
-fn power<K: Field>(x: &K, n: i64) -> Option<K> {
-    let mut base = if n < 0 { x.one().checked_div(x)? } else { x.clone() };
-    let mut k = n.unsigned_abs();
-    let mut result = x.one();
-    while k > 0 {
-        if k & 1 == 1 {
-            result = result.checked_mul(&base)?;
-        }
-        k >>= 1;
-        if k > 0 {
-            base = base.checked_mul(&base)?;
-        }
-    }
-    Some(result)
 }
 
 impl Poly {

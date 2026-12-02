@@ -131,12 +131,20 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       formula; Canon makes √q exact, √8 = 2√2),
                       risch/ (I3: the Risch algorithm; rational.rs
                       the rational case, I3c1: Hermite, Lazard–
-                      Rioboo–Trager, ln and atan; its fields ℚ(t),
-                      RatFn, and ℚ(√w), Surd; the integrator's
+                      Rioboo–Trager, ln and atan; its fields: a
+                      tower's numbers, Tower (I3d; level 1 is
+                      ℚ(t)), and ℚ(√w), Surd; the integrator's
                       last method; for roots of degree 3 or more,
                       Expr::RootSum, `rootsum(p, z, f)`, I3c2, Σ f
                       over the roots of p, evaluated in numeric/
-                      root_sum.rs by numeric roots, continuous on ℝ).
+                      root_sum.rs by numeric roots, continuous on ℝ;
+                      the tower, I3d: levels.rs, what each level
+                      adds (x, ln, exp, atan) and D; structure.rs,
+                      whether a new one is new (the structure
+                      theorems); convert.rs, Expr ↔ tower, and why
+                      an integrand is undecided, for the "not
+                      found" message; tested in src/risch_checks.rs,
+                      at the top since it parses and evaluates).
                       No dependencies.
 ```
 

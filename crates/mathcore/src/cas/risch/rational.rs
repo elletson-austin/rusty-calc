@@ -33,8 +33,8 @@ use crate::cas::canon::Canon;
 use crate::cas::factor::over_one_denominator;
 use crate::cas::integrate::{add, div, integrate_poly, mul, poly_expr, rational, sqrt_of};
 use crate::cas::poly::{MAX_POLY_DEGREE, Poly};
-use crate::cas::risch::ratfn::RatFn;
 use crate::cas::risch::surd::Surd;
+use crate::cas::risch::tower::Tower;
 use crate::exact::{Field, Rational};
 use crate::lang::expr::{BinOp, Expr, Func, free_vars};
 
@@ -112,7 +112,7 @@ fn hermite(a: &Poly, d: &Poly) -> Option<(Vec<(Poly, Poly)>, Poly, Poly)> {
 /// ∫ A/D for D square-free and deg A < deg D: Lazard–Rioboo–Trager (Bronstein §2.5,
 /// IntRationalLogPart), then each Qᵢ's roots written out as real logs and atans.
 fn log_part(a: &Poly, d: &Poly, x: &str) -> Option<Vec<Expr>> {
-    let constant = |c: &Rational| RatFn::poly(Poly::constant(c.clone()));
+    let constant = |c: &Rational| Tower::Number(c.clone());
     // D and A − t·D′, polynomials in x over ℚ(t)
     let d_t = Poly::new(d.coeffs().iter().map(constant).collect())?;
     let d_prime = d.derivative()?;
@@ -121,12 +121,12 @@ fn log_part(a: &Poly, d: &Poly, x: &str) -> Option<Vec<Expr>> {
     for k in 0..length {
         let a_k = a.coeffs().get(k).cloned().unwrap_or(Rational::ZERO);
         let d_k = d_prime.coeffs().get(k).cloned().unwrap_or(Rational::ZERO);
-        a_minus_t.push(RatFn::poly(Poly::new(vec![a_k, -d_k])?));
+        a_minus_t.push(Tower::of_rational_poly(&Poly::new(vec![a_k, -d_k])?)?);
     }
     let found = d_t.subresultants(&Poly::new(a_minus_t)?)?;
     let (inverse, _) = d_prime.half_gcdex(d)?; // inverse·D′ ≡ 1 (mod D)
     let roots_of = Residues { d: d.clone(), residue: a.checked_mul(&inverse)?.div_rem(d)?.1 };
-    let resultant = found.resultant.as_poly()?.clone();
+    let resultant = found.resultant.as_rational_poly()?;
     let mut terms = Vec::new();
     for (i, q) in resultant.square_free()?.parts.iter().enumerate() {
         let i = i + 1; // the multiplicity
@@ -140,7 +140,7 @@ fn log_part(a: &Poly, d: &Poly, x: &str) -> Option<Vec<Expr>> {
         };
         // Sᵢ's coefficients, polynomials in t, with the factors of its lead it shares
         // with Qᵢ divided out (each to its multiplicity in the lead)
-        let mut s: Vec<Poly> = s.coeffs().iter().map(|c| c.as_poly().cloned()).collect::<Option<_>>()?;
+        let mut s: Vec<Poly> = s.coeffs().iter().map(Tower::as_rational_poly).collect::<Option<_>>()?;
         for (j, part) in s.last()?.square_free()?.parts.iter().enumerate() {
             let shared = part.gcd(q)?;
             if shared.degree()? > 0 {

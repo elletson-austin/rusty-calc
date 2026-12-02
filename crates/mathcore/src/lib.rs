@@ -38,6 +38,9 @@ mod ode;
 mod parametric;
 mod restrict;
 mod sampling;
+
+#[cfg(test)]
+mod risch_checks;
 mod solve;
 mod tangent;
 mod work_out;

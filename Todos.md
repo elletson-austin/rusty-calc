@@ -112,11 +112,20 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
         `Poly<Rational>`, unchanged), subresultants
   - [x] I3c1: rational functions by Hermite and Lazard–Rioboo–Trager, ln/atan when the
         resultant splits over ℚ into factors of degree 1 and 2 (∫ 1/(1 + x²)²)
-  - [x] I3c2: `Expr::RootSum` for the rest (∫ 1/(x³ + x + 1)); next: judge whether to go on
+  - [x] I3c2: `Expr::RootSum` for the rest (∫ 1/(x³ + x + 1))
   - [ ] Exact definite integrals of rational functions (∫₀¹ 1/(1 + x²)² stays numeric: C3's
         decision 5 takes only integrands with no division by x)
-  - [ ] I3d–I3f: the tower, the ln and exp cases ("e^(x^2) has no elementary
-        antiderivative")
+  - [x] I3d: the tower (integrands as rational functions of x, ln, exp and atan, each new
+        by the structure theorems); "may have none" says why when it's outside the scope
+        ("sin is a trig function, and those aren't decided yet")
+  - [ ] I3e–I3f: the ln and exp cases ("e^(x^2) has no elementary antiderivative")
+  - [ ] A gcd for the tower that doesn't nest Euclid's level by level (I3d bounds it with
+        `MAX_EUCLID_WORK`; I3e will take many more gcds)
+  - [ ] SIN takes minutes on nine nested ln(1/u + x²) or atan(u² + 1/x) before giving up
+        (found by I3d's stress test; its budget doesn't bound that)
+- [ ] ∫ (((y·x)³)²)³ dx definite: the exact answer's coefficient over an approximate
+      1.9e324 overflows to NaN (`exact_definite_integrals_match_numeric`, 20 000-case run on
+      2026-12-01; fails at the commit before I3d too)
 
 ## Derivatives (front D, docs/design/derivatives.md)
 - [x] Dual numbers: derivatives' values at points from the evaluator (gradient arrows,

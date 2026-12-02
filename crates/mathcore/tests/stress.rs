@@ -846,6 +846,38 @@ fn integrating_what_has_no_antiderivative_stops_quickly() {
 }
 
 #[test]
+fn towers_at_their_limits_stop_quickly() {
+    // I3d: when nothing finds an antiderivative, the integrand is read into a Risch tower to
+    // say why it's undecided. Tall towers whose fractions share factors (gcds a level down
+    // at every level), exps that are powers of each other (readings that start over), and
+    // big powers: each ends, decided or past a bound. Only heights SIN gets through: on
+    // nine nested ln(1/u + x²) or atan(u² + 1/x) SIN itself takes minutes (a Todo); the
+    // tower alone reads those up to nine deep (`tall_towers_end_at_the_bounds`)
+    let nest =
+        |make: &dyn Fn(String) -> String, n: usize| (0..n).fold("x".to_string(), |inner, _| make(inner));
+    let mut cases = vec![
+        nest(&|u| format!("1/(e^(1/({u} + 1)) + x)"), 8),
+        nest(&|u| format!("ln(1/({u}) + x^2)"), 5),
+        nest(&|u| format!("atan(({u})^2 + 1/x)"), 4),
+        nest(&|u| format!("(e^({u}) + ln({u}))/(x + 1)"), 4),
+        (1..=9).map(|k| format!("e^(x/{k})")).collect::<Vec<_>>().join(" + "),
+        "e^(x^2)*(e^(x^2/3) + e^(x^2/5) + e^(x^2/7))^20".to_string(),
+        "ln(x^900 + 1)*e^(x^500)/(x^300 + 2)".to_string(),
+        "tanh(x)^30*sinh(2*x)^10/cosh(3*x)^10".to_string(),
+    ];
+    cases.push(format!("sin(x)*{}", cases[0]));
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let message =
+            on_small_stack(30, move || match mathcore::antiderivative(&parse(&text).unwrap(), "x") {
+                Ok(_) => String::new(),
+                Err(e) => e.message,
+            });
+        assert!(message.is_empty() || message.contains("no antiderivative found"), "{shown}: {message}");
+    }
+}
+
+#[test]
 fn solving_is_bounded() {
     // C4: the deepest expressions of each shape, a degree past what's worth factoring, a
     // discriminant with a huge prime in it, and a quartic Kronecker's search can't split

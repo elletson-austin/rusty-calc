@@ -1,0 +1,181 @@
+//! Tests of the Risch algorithm's tower (I3d, docs/design/cas/i3-risch.md, "I3d decided"),
+//! here at the top because they read text (`parse`, the top's) and evaluate (`numeric/`),
+//! which `cas/` may use neither of. The tower is crate-private, so not in `tests/`.
+
+use proptest::prelude::*;
+
+use crate::cas::risch::convert::{Undecided, to_expr, to_tower};
+use crate::cas::risch::levels::Levels;
+use crate::cas::risch::tower::Tower;
+use crate::cas::simplify::simplify;
+use crate::lang::expr::{Expr, Func};
+use crate::numeric::compile::compile;
+use crate::work_out::parse;
+
+/// The tower of `text`, and its value written back: both checked against the original at
+/// points (the written-back value must equal it wherever both are defined).
+fn tower(text: &str) -> (Levels, Tower) {
+    let f = parse(text).unwrap();
+    let (levels, t) = to_tower(&f, "x").unwrap_or_else(|why| panic!("{text}: undecided: {why}"));
+    let back = to_expr(&levels, &t);
+    assert!(same_values(&f, &back, text) > 0, "{text}: never defined on (−3, 3)");
+    (levels, t)
+}
+
+/// The symbols above x, each written out and simplified.
+fn symbols(levels: &Levels) -> Vec<String> {
+    (2..=levels.top()).map(|k| simplify(&to_expr(levels, &Tower::symbol(k))).to_string()).collect()
+}
+
+fn undecided(text: &str) -> Undecided {
+    match to_tower(&parse(text).unwrap(), "x") {
+        Ok((levels, _)) => panic!("{text}: read, with symbols {:?}", symbols(&levels)),
+        Err(why) => why,
+    }
+}
+
+/// f and g agree, relatively, at every point in (−3, 3) where both are finite: how many
+/// such points there were.
+fn same_values(f: &Expr, g: &Expr, text: &str) -> usize {
+    let (cf, cg) = (compile(f, &["x"]).unwrap(), compile(g, &["x"]).unwrap());
+    let mut compared = 0;
+    for i in 0..60 {
+        let x = -2.95 + 0.1 * f64::from(i) + 0.0123;
+        let (a, b) = (cf.eval(&[x]), cg.eval(&[x]));
+        if a.is_finite() && b.is_finite() && a.abs() < 1e12 {
+            assert!((a - b).abs() <= 1e-9 * (1.0 + a.abs()), "{text} at x = {x}: {a} vs {g} = {b}");
+            compared += 1;
+        }
+    }
+    compared
+}
+
+#[test]
+fn hidden_relations_are_found() {
+    let count = |text: &str| symbols(&tower(text).0);
+    // e^(2x) is (e^x)²; e^x is (e^(x/2))², read in either order (the second: a restart)
+    assert_eq!(count("e^(2*x) + e^x"), ["e^x"]);
+    assert_eq!(count("e^(x/2) + e^x").len(), 1);
+    assert_eq!(count("e^x + e^(x/2)").len(), 1);
+    assert_eq!(count("e^(x/3) + e^(x/2)").len(), 1); // both powers of e^(x/6)
+    // ln(x²) is 2 ln x, either way round
+    assert_eq!(count("ln(x^2) + ln(x)").len(), 1);
+    assert_eq!(count("ln(x) + ln(x^2)"), ["ln(x)"]);
+    assert_eq!(count("ln(x) + ln(abs(x))"), ["ln(x)"]); // ln|x| is ln x where both are defined
+    assert_eq!(count("ln(-x) + ln(abs(x))"), ["ln(-x)"]); // ln(−x) = ln|x| + 0: −1 is no constant
+    // they cancel down to x: a number of level 1 (the ln or exp read on the way stays in
+    // the tower, unused, which changes nothing for what's integrated over it)
+    let level = |text: &str| tower(text).1.level();
+    assert_eq!(level("e^(ln(x))"), 1);
+    assert_eq!(level("ln(e^x)"), 1);
+    assert_eq!(level("e^(3*ln(x)) - x^3"), 0);
+    // x·e^x, when e^x is there; new when it isn't
+    assert_eq!(count("e^x * e^(x + ln(x))"), ["e^x", "ln(x)"]);
+    assert_eq!(count("e^(x + ln(x))").len(), 2);
+    // hyperbolic functions through one exp; atanh through logs
+    assert_eq!(count("sinh(x)*cosh(x) + tanh(x)"), ["e^x"]);
+    assert_eq!(count("sinh(2*x) + cosh(x)").len(), 1);
+    assert_eq!(count("atanh(x)").len(), 2);
+    assert_eq!(count("acoth(x) + ln(abs(x + 1))").len(), 2); // ln|x + 1| is one of acoth's
+    // atan(−x) is −atan x
+    assert_eq!(count("atan(x) + atan(-x) + atan(x)"), ["atan(x)"]);
+    // new symbols, nothing hidden
+    assert_eq!(count("e^(x^2)"), ["e^x^2"]);
+    assert_eq!(count("1/ln(x)"), ["ln(x)"]);
+    assert_eq!(count("e^(e^x)").len(), 2);
+    assert_eq!(count("x^x").len(), 2); // ln x, then e^(x ln x)
+    assert_eq!(count("e^(x+1)/x + ln(x)*atan(x)").len(), 3); // e^(x + 1) alone is fine
+    assert!(count("(x^2 + 1)/(x - 3)").is_empty());
+}
+
+#[test]
+fn what_isnt_decided_says_why() {
+    assert_eq!(undecided("sin(x)"), Undecided::Trig(Func::Sin));
+    assert_eq!(undecided("x*tan(x^2)"), Undecided::Trig(Func::Tan));
+    assert_eq!(undecided("sqrt(x)"), Undecided::Root);
+    assert_eq!(undecided("x^(1/2)"), Undecided::Root);
+    assert_eq!(undecided("e^(ln(x)/2)"), Undecided::Root);
+    assert_eq!(undecided("asin(x)"), Undecided::InverseWithRoot(Func::Asin));
+    assert_eq!(undecided("abs(x)"), Undecided::Function("abs".to_string()));
+    assert_eq!(undecided("a*x"), Undecided::Letter("a".to_string()));
+    assert!(matches!(undecided("pi*x"), Undecided::Constant(_)));
+    assert!(matches!(undecided("2^x"), Undecided::Constant(c) if c == "ln(2)"));
+    // ln(2x) is read first, so ln x = ln(2x) − ln 2
+    assert_eq!(undecided("ln(2*x) + ln(x)"), Undecided::Constant("ln(2)".to_string()));
+    assert!(matches!(undecided("ln(x) + ln(x^2/4)"), Undecided::Constant(_)));
+    assert!(matches!(undecided("e^x + e^(x+1)"), Undecided::Constant(_)));
+    assert!(matches!(undecided("e^(2)*x"), Undecided::Constant(_)));
+    assert_eq!(undecided("approx(0.5)*x"), Undecided::Approximate);
+    assert_eq!(undecided("atan(1/x) + atan(x)"), Undecided::Relation); // π/2·sign(x)
+    // the reasons, as the message will give them
+    assert_eq!(undecided("sin(x)").to_string(), "sin is a trig function, and those aren't decided yet");
+    assert_eq!(
+        undecided("2^x").to_string(),
+        "the constant ln(2) isn't rational, and only rational constants are decided"
+    );
+}
+
+/// An integrand made of x, small whole numbers, + − × ÷, whole powers, and the functions
+/// the tower reads (e^, ln, atan, sinh, cosh, tanh, atanh).
+fn integrand() -> impl Strategy<Value = String> {
+    let leaf = prop_oneof![Just("x".to_string()), (1i32..4).prop_map(|n| n.to_string())];
+    leaf.prop_recursive(4, 24, 2, |inner| {
+        prop_oneof![
+            (inner.clone(), inner.clone(), prop::sample::select(vec!["+", "-", "*", "/"]))
+                .prop_map(|(a, b, op)| format!("({a}) {op} ({b})")),
+            (inner.clone(), 1i32..3).prop_map(|(a, n)| format!("({a})^{n}")),
+            (inner.clone(), prop::sample::select(vec!["e^", "ln", "atan", "sinh", "cosh", "tanh", "atanh"]))
+                .prop_map(|(a, f)| format!("{f}({a})")),
+            (inner.clone(), 1i32..4).prop_map(|(a, n)| format!("e^(({a})/{n})")),
+        ]
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 4, ..ProptestConfig::default() })]
+
+    /// Whatever is read into a tower is written back with the same values; what isn't is
+    /// for a reason these integrands can have (no trig or letters; roots only as e^(ln(u)/n)).
+    #[test]
+    fn integrands_read_into_a_tower_keep_their_values(text in integrand()) {
+        let f = parse(&text).unwrap();
+        match to_tower(&f, "x") {
+            Ok((levels, t)) => {
+                same_values(&f, &to_expr(&levels, &t), &text); // some are defined only past ±3
+            }
+            Err(why) => prop_assert!(
+                matches!(why, Undecided::Constant(_) | Undecided::Root | Undecided::Relation | Undecided::TooBig),
+                "{}: {}", text, why
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_tower_past_max_tower_is_undecided() {
+    // nine symbols above x
+    let nested = (0..9).fold("x".to_string(), |inner, _| format!("ln({inner} + 2)"));
+    assert_eq!(undecided(&nested), Undecided::TooBig);
+}
+
+#[test]
+fn tall_towers_end_at_the_bounds() {
+    // derivatives that grow level by level (`levels::MAX_SIZE`), fractions with common
+    // factors at every level (`tower::MAX_EUCLID_WORK`): each height read, or past the
+    // bounds, quickly. (Through the integrator, SIN takes minutes on the taller ones before
+    // the tower is reached: tests/stress.rs has the heights it gets through.)
+    let shapes: [fn(&str) -> String; 3] = [
+        |u| format!("1/(e^(1/({u} + 1)) + x)"),
+        |u| format!("ln(1/({u}) + x^2)"),
+        |u| format!("atan(({u})^2 + 1/x)"),
+    ];
+    for shape in shapes {
+        for n in [1, 5, 9] {
+            let text = (0..n).fold("x".to_string(), |u, _| shape(&u));
+            match to_tower(&parse(&text).unwrap(), "x") {
+                Ok(_) | Err(Undecided::TooBig) => {}
+                Err(why) => panic!("{text}: {why}"),
+            }
+        }
+    }
+}

@@ -1,7 +1,7 @@
 # I3: the Risch algorithm
 
-Status: decided; I3a–I3c built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
-Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30, I3c1 and I3c2 2026-12-01
+Status: decided; I3a–I3d built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
+Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30, I3c1 and I3c2 2026-12-01; I3d decided and built 2026-12-01
 
 Front I's third step, after I2: decide whether an elementary antiderivative exists, and
 find it when it does. C3 left this out of scope (`c3-integration.md`, "Where it starts");
@@ -168,7 +168,10 @@ wanted. That is the whole plan: nothing after I3f.
 cas/integrate.rs   antiderivative: SIN's methods (and I2's); on "not found" → risch
 cas/risch/         mod.rs        risch(f, x) → Decided::{Found(Integrated), None(Proof),
                                                 Undecided(Reason)}
-                   tower.rs      Expr → Tower (I3d) and back
+                   tower.rs      a tower's numbers (I3d)
+                   levels.rs     what each level adds, and D (I3d)
+                   structure.rs  the structure theorems (I3d)
+                   convert.rs    Expr → tower and back, the reasons it's undecided (I3d)
                    rational.rs   Hermite, Lazard–Rioboo–Trager, Rioboo (I3c)
                    hermite.rs    transcendental Hermite, residue criterion (I3e)
                    primitive.rs, exponential.rs   one per monomial kind
@@ -199,6 +202,34 @@ cas/risch/         mod.rs        risch(f, x) → Decided::{Found(Integrated), No
   that Risch never says "none" for a random integrand made by differentiating a random
   elementary function (the strongest check of a proof that we can run); the share of
   those Risch finds that SIN misses is measured, as C3 measured SIN's.
+
+## I3d decided (2026-12-01, the user's, in menus)
+
+Discussed before building. I3d alone integrates nothing new (I3e does); it is what makes a
+later "none" a proof: every monomial in the tower must be new over the field below.
+
+1. **What it delivers: the tower, plus reasons.** Expr → tower → Expr (round trips tested by
+   value), and the "may have none" message says why Risch can't decide when the integrand is
+   outside its scope ("sin and cos aren't decided", "roots aren't decided", "a constant like
+   ln 2"). Rejected: groundwork with nothing visible; merging I3d into I3e (a long step with
+   no checkpoint).
+2. **Hidden relations by the structure theorems** (Bronstein ch. 9): each new exp(u) or
+   ln(u) is checked by a small linear system over ℚ (`solve_linear`) against the monomials
+   already there; when it isn't new, it is rewritten in them (e^(2x) = (eˣ)², ln(x²) =
+   2 ln x, e^(x + ln x) = x·eˣ, e^(x/2) becomes the generator with eˣ = t²). Rejected:
+   syntactic rewrite rules with "undecided" when unsure (gives up more often).
+3. **Constants: ℚ only for now.** Coefficients stay `Rational`; an integrand whose tower
+   needs π, e or ln 2 among the constants (2^x = e^(x·ln 2); eˣ beside e^(x+π)) is
+   undecided, with that reason. e^(x+1) alone is still a monomial (t′ = t). Decision 7's
+   ℚ(π) or ℚ(e) can come later as its own step. Rejected for now: one transcendental
+   symbol at the bottom.
+4. **The tower's type: plain elements, a separate description.** A `Tower` element is a
+   level and, above level 0, a reduced fraction of `Poly<Tower>` one level down, with
+   `Field` arithmetic only. The description (each level's monomial and its derivative in
+   the level below) is its own value, passed explicitly to the derivation and to the
+   conversion back to `Expr`. This refines "The tower's type" above (each element there
+   carried its monomial). `RatFn` becomes level 1 and goes away (one home). Rejected: the
+   monomial in every element (copied everywhere; two elements could disagree).
 
 ## I3a as built (2026-11-29)
 
@@ -414,3 +445,76 @@ residues are rational or quadratic, and `rootsum` for the rest (decision 6).
 - **Not done:** definite integrals stay numeric (C3's decision 5; the Todo); the "note
   saying why" of decision 6 (a `rootsum` explains itself in print; `Step::Risch` has no
   note).
+
+## I3d as built (2026-12-01)
+
+Decided first ("I3d decided"), then built in five steps the same day. An integrand outside
+what Risch decides now says why; one inside it reads into a tower, for I3e and I3f.
+
+- **`Tower`** (`cas/risch/tower.rs`): `Number(Rational)` at level 0, or a `Fraction` above it:
+  num/den, polynomials in t_level whose coefficients may come from *any* level below
+  (t₁·t₂ + 3 mixes levels 0 and 1). One form per value, so `==` is equality: lowest terms,
+  a monic denominator, and each number kept at the lowest level it belongs to ((t₁·t₂)/t₂
+  is t₁); arithmetic lifts the lower number. `RatFn` is gone: `rational.rs` works over
+  level 1 (`of_rational_poly`, `as_rational_poly`). `Field` gained `power` (it was a private
+  helper in poly.rs; one home).
+- **`Levels`** (`cas/risch/levels.rs`), the description: level 1 is x, each level above a
+  `Monomial` (`Log { arg, abs }`, `Exp(arg)`, `Atan(arg)`) with its Dt stored as a polynomial
+  in t (Bronstein §3.4: all three are monomials); `derivative` and `derivative_poly`, the
+  quotient rule over Σ D(cᵢ)tⁱ + (dp/dt)·Dt; at most `MAX_TOWER` (8) symbols above x.
+  ln u and ln|u| are one symbol (same derivative, differ by a constant), written back as
+  first met.
+- **The structure theorems** (`cas/risch/structure.rs`; Bronstein ch. 9, as SymPy's
+  `is_deriv_k` and `is_log_deriv_k_t_radical` state them): a new ln u is in the tower when
+  Du/u = Σ rᵢ·Daᵢ/aᵢ + Σ rⱼ·Dbⱼ + Σ rₖ·D atan cₖ for rational r's; a new e^u when Du is. The
+  r's are found by evaluating at points (the symbols are independent, so a relation is an
+  identity in them): a square system (`solve_linear`), its solution checked at three more
+  points (one failure proves there's no relation: a relation would be that unique
+  solution), then exactly in the tower. Differs from the design: no tower-wide linear
+  algebra over ℚ(x), which needed a multivariate representation we don't have.
+- **Reading** (`cas/risch/convert.rs`, `to_tower`, `to_expr` back): bottom up; e^u becomes
+  Π aᵢ^rᵢ·Π tⱼ^rⱼ when related, with rational rⱼ handled by *starting over* with that exp's
+  argument divided (e^x then e^(x/2): the symbol becomes e^(x/2), at most 16 restarts,
+  divisors up to 64); a fractional power of a log's argument is a root (e^(ln(x)/2));
+  ln u = Σ rᵢtᵢ + Σ rⱼbⱼ + c with c = 0 exactly when what's left, u^q over the product, is
+  ±1 (ln(2x) beside ln x: the constant ln 2). sinh … coth through one e^u; atanh, acoth
+  as two logs; x^x as e^(x·ln x); atan relations other than atan(±u) (atan(1/x) = π/2 −
+  atan x) are undecided. Constants: only rational (decision 3); π, e^2, ln(2), a letter:
+  undecided, with the reason.
+- **The message** (decision 1): when no method finds an antiderivative and the integrand
+  doesn't read into a tower, "(it may have none in elementary functions; undecided because
+  sin is a trig function, and those aren't decided yet)", and the like for roots, inverse
+  trig, irrational constants, letters, approximate numbers, other functions, relations,
+  bounds. Inside the scope (e^(x²)) the message is unchanged until I3e and I3f decide it.
+- **Found: tall towers cost level by level, three ways, each now bounded:**
+  - Reducing a fraction ran Euclid's gcd, whose steps do arithmetic a level down, with its
+    own gcds: an 8-level test took 261 s. A constant numerator or denominator now skips the
+    gcd (0.3 s), and otherwise `coprime` proves gcd 1 at a rational point first (a common
+    factor would survive there, with its degree, where the leads don't vanish); Euclid only
+    runs when that fails, and only below `MAX_EUCLID_WORK` (at 50 000 a tall tower took 4 s
+    in a debug build, at 10 000 0.05 s), when its coefficients are of level 2 or more: over
+    ℚ(t₁) the gcds a level down go by primes and don't nest, and bounding there too refused
+    (a·b)/b for small level-2 numbers (found by the 20 000-case run of the field laws).
+  - Summing a wrong candidate relation exactly, across eight levels of fractions, hung: the
+    cheap check at more points refutes it first.
+  - Derivatives grow with the chain rule: eight nested 1/(e^(1/(… + 1)) + x) triple in size
+    per level (3, 9, …, 2 187); `MAX_SIZE` (300) refuses past it, under 1 s in a debug build.
+  The real cure, a gcd that doesn't nest (Todo), matters more for I3e, which takes many.
+- **Found, not I3d's: SIN takes minutes** on nine nested ln(1/u + x²) or atan(u² + 1/x) before
+  failing (its budget doesn't bound that); a Todo. The stress test uses heights it gets through.
+- **Found, not I3d's: a definite integral overflows**: the 20 000-case run drew ∫ (((y·x)³)²)³
+  dx, whose exact coefficient over an approximate 1.9e324 is NaN; the commit before I3d fails
+  the same way. A Todo; its seed isn't kept (it would fail every run until fixed).
+- **An unused level stays:** e^(ln x) reads as x, but the ln x met on the way stays in the
+  tower. Harmless: Risch works at the level of the number itself, and a "none" over a
+  bigger tower is one over the smaller.
+- **Tests** (`src/risch_checks.rs`, at the top since they parse and evaluate, which `cas/`
+  may not; the tower is crate-private): a table of hidden relations (e^(2x) with e^x,
+  e^(x/3) with e^(x/2), ln(x²) with ln x, e^(ln x), ln(e^x), e^x·e^(x + ln x), sinh·cosh,
+  atanh, atan(−x), x^x), each written back and compared at points; a table of reasons;
+  tall towers of three shapes up to height 9; property: random integrands of x, + − × ÷,
+  powers, e^, ln, atan, sinh, cosh, tanh, atanh read back with the same values (5 000 in
+  the 20 000 run, all held) or are undecided for a reason they can have. Unit tests of
+  `Tower` (field laws property), `Levels` (derivatives) and `relation`. `tests/integrate.rs`
+  for the message; `towers_at_their_limits_stop_quickly` in stress. Planted: no drop to the
+  lowest level (four tests failed), a sign flip in the exp case's constant (two failed).

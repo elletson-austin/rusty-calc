@@ -114,6 +114,35 @@ fn not_found_says_so() {
 }
 
 #[test]
+fn not_found_says_why_when_outside_what_risch_decides() {
+    // I3d decision 1: the reason, when the integrand is outside the Risch algorithm's scope
+    let message = |text: &str| antiderivative(&p(text), "x").unwrap_err().message;
+    for (text, why) in [
+        ("sin(x)/x", "undecided because sin is a trig function, and those aren't decided yet"),
+        ("sqrt(x)*e^x", "undecided because roots aren't decided"),
+        ("asin(x)/x", "undecided because asin's derivative has a root, and roots aren't decided"),
+        (
+            "2^(x^2)",
+            "undecided because the constant ln(2) isn't rational, and only rational constants are decided",
+        ),
+        (
+            "e^(a*x^2)",
+            "undecided because the letter a is a constant, and only rational constants are decided",
+        ),
+        ("gamma(x)", "undecided because gamma isn't one of ln, exp and atan"),
+    ] {
+        let message = message(text);
+        assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
+        assert!(message.contains(why), "{text}: {message}");
+    }
+    // inside the scope, nothing more to say until I3e and I3f decide it
+    assert_eq!(
+        message("e^(x^2)"),
+        "no antiderivative found for e^x^2 (it may have none in elementary functions)"
+    );
+}
+
+#[test]
 fn integrate_in_a_formula() {
     // decision 1: worked out when read, so it can be shown, plotted and defined
     assert_eq!(p("integrate(x*e^x, x)").to_string(), "x*e^x - e^x");
