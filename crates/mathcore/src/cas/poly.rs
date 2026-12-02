@@ -202,6 +202,12 @@ impl<K: Field> Poly<K> {
         Some(value)
     }
 
+    /// self/divisor when it divides exactly; `None` when it doesn't, or past a bound.
+    pub fn exact_quotient(&self, divisor: &Poly<K>) -> Option<Poly<K>> {
+        let (q, r) = self.div_rem(divisor)?;
+        r.is_zero().then_some(q)
+    }
+
     /// The same polynomial divided by its lead, so the lead is 1 (0 stays 0).
     pub fn monic(&self) -> Option<Poly<K>> {
         let Some(lead) = self.lead() else { return Some(Poly::zero()) };

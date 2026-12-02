@@ -58,6 +58,13 @@ pub enum Undecided {
     Function(String),
     /// The structure theorems found a relation this can't use, or couldn't decide one.
     Relation,
+    /// An exp in the tower: the hyperexponential case is I3f's.
+    Exp,
+    /// A ln or atan over another ln or atan (ln(ln x), ln x·atan x): I3e2's.
+    Nested,
+    /// A log part whose residues aren't rational (they are constants: it exists, but
+    /// writing it over K(t) with algebraic numbers is I3e2's).
+    Residues,
     /// Past a bound: the tower's height, a power, or the numbers.
     TooBig,
 }
@@ -82,6 +89,13 @@ impl fmt::Display for Undecided {
             Undecided::Approximate => write!(f, "approximate numbers aren't decided, only exact ones"),
             Undecided::Function(name) => write!(f, "{name} isn't one of ln, exp and atan"),
             Undecided::Relation => write!(f, "a relation between its ln, exp and atan parts wasn't decided"),
+            Undecided::Exp => write!(f, "it has an exp, and the exp case isn't decided yet"),
+            Undecided::Nested => {
+                write!(f, "it has a ln or atan of a ln or atan, and those aren't decided yet")
+            }
+            Undecided::Residues => {
+                write!(f, "its log part needs residues that aren't rational, which aren't written yet")
+            }
             Undecided::TooBig => write!(f, "it's past the Risch algorithm's bounds"),
         }
     }
@@ -115,7 +129,6 @@ pub fn to_tower(f: &Expr, x: &str) -> Result<(Levels, Tower), Undecided> {
 }
 
 /// A number of the tower `levels` as an expression in x (not simplified).
-#[cfg_attr(not(test), allow(dead_code))] // I3e writes its answers with it; tested now
 pub fn to_expr(levels: &Levels, t: &Tower) -> Expr {
     let k = t.level();
     if k == 0 {
@@ -128,7 +141,6 @@ pub fn to_expr(levels: &Levels, t: &Tower) -> Expr {
 }
 
 /// Σ cᵢ·tⁱ, level k's symbol written out.
-#[cfg_attr(not(test), allow(dead_code))] // I3e writes its answers with it; tested now
 fn poly_expr(levels: &Levels, k: usize, p: &Poly<Tower>) -> Expr {
     let t = symbol_expr(levels, k);
     let mut terms = p.coeffs().iter().enumerate().filter(|(_, c)| !c.is_zero()).map(|(i, c)| {
@@ -144,7 +156,6 @@ fn poly_expr(levels: &Levels, k: usize, p: &Poly<Tower>) -> Expr {
 }
 
 /// Level k's symbol as an expression.
-#[cfg_attr(not(test), allow(dead_code))] // I3e writes its answers with it; tested now
 fn symbol_expr(levels: &Levels, k: usize) -> Expr {
     match levels.monomial(k) {
         Monomial::X => Expr::Var(levels.x().to_string()),

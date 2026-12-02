@@ -33,6 +33,7 @@ use crate::cas::canon::Canon;
 use crate::cas::factor::over_one_denominator;
 use crate::cas::integrate::{add, div, integrate_poly, mul, poly_expr, rational, sqrt_of};
 use crate::cas::poly::{MAX_POLY_DEGREE, Poly};
+use crate::cas::risch::hermite::{Reduced, hermite};
 use crate::cas::risch::surd::Surd;
 use crate::cas::risch::tower::Tower;
 use crate::exact::{Field, Rational};
@@ -52,7 +53,7 @@ pub const MAX_LOG_DEGREE: usize = 12;
 /// division up to this (`Poly::factor_trying`). A root not found ends up in a `rootsum`,
 /// still right. Measured (I3c2, release): 10⁶, `factor`'s own, took 0.3 s on dense degree-6
 /// integrands, whose resultants' coefficients reach 10¹⁸.
-const TRIAL_LIMIT: u64 = 10_000;
+pub const TRIAL_LIMIT: u64 = 10_000;
 
 /// ∫ f dx for f a rational function of x alone with exact rational coefficients, or `None`
 /// (see the module's doc).
@@ -68,7 +69,8 @@ pub(crate) fn integrate_rational(f: &Expr, x: &str) -> Option<Expr> {
     }
     let (quotient, remainder) = num.div_rem(&den)?;
     let mut terms = vec![poly_expr(&integrate_poly(&quotient)?, x)?];
-    let (fractions, a, d) = hermite(&remainder, &den)?;
+    let gcd = |p: &Poly, q: &Poly| p.gcd(q);
+    let Reduced { fractions, a, d } = hermite(&remainder, &den, gcd, Poly::derivative)?;
     for (b, under) in fractions {
         terms.push(div(poly_expr(&b, x)?, poly_expr(&under, x)?));
     }
@@ -79,34 +81,6 @@ pub(crate) fn integrate_rational(f: &Expr, x: &str) -> Option<Expr> {
         terms.extend(log_part(&a, &d, x)?);
     }
     terms.into_iter().reduce(add)
-}
-
-/// Hermite reduction, Mack's linear version (Bronstein §2.2, HermiteReduce): for A/D with
-/// deg A < deg D, the rational part as fractions Bᵢ/Dᵢ and what's left, A*/D* with D*
-/// square-free, so that ∫ A/D = Σ Bᵢ/Dᵢ + ∫ A*/D*. Each round peels one multiplicity off
-/// D⁻ = gcd(D, D′): with D⁻* = D⁻/gcd(D⁻, D⁻′), solve B·(−D*·D⁻′/D⁻) + C·D⁻* = A; then
-/// ∫ A/(D*·D⁻) = B/D⁻ + ∫ (C − B′·D*/D⁻*)/(D*·gcd(D⁻, D⁻′)). No factoring: only gcds.
-#[allow(clippy::type_complexity)]
-fn hermite(a: &Poly, d: &Poly) -> Option<(Vec<(Poly, Poly)>, Poly, Poly)> {
-    let mut minus = d.gcd(&d.derivative()?)?;
-    let star = exact_quotient(d, &minus)?;
-    let mut a = a.clone();
-    let mut fractions = Vec::new();
-    // one round per multiplicity: at most deg D
-    for _ in 0..=MAX_POLY_DEGREE {
-        if minus.degree()? == 0 {
-            return Some((fractions, a, star));
-        }
-        let minus_prime = minus.derivative()?;
-        let minus2 = minus.gcd(&minus_prime)?;
-        let minus_star = exact_quotient(&minus, &minus2)?;
-        let left = -exact_quotient(&star.checked_mul(&minus_prime)?, &minus)?;
-        let (b, c) = left.solve_bezout(&minus_star, &a)?;
-        a = c.checked_sub(&b.derivative()?.checked_mul(&exact_quotient(&star, &minus_star)?)?)?;
-        fractions.push((b, minus));
-        minus = minus2;
-    }
-    unreachable!("Hermite reduction takes one round per multiplicity")
 }
 
 /// ∫ A/D for D square-free and deg A < deg D: Lazard–Rioboo–Trager (Bronstein §2.5,
@@ -148,7 +122,7 @@ fn log_part(a: &Poly, d: &Poly, x: &str) -> Option<Vec<Expr>> {
                 for _ in 0..=j {
                     power = power.checked_mul(&shared)?;
                 }
-                s = s.iter().map(|c| exact_quotient(c, &power)).collect::<Option<_>>()?;
+                s = s.iter().map(|c| c.exact_quotient(&power)).collect::<Option<_>>()?;
             }
         }
         terms.extend(over_the_roots(q, &s, &roots_of, x)?);
@@ -334,7 +308,7 @@ fn log_to_atan<K: Field>(
         // D·B + C·(−A) = G
         let minus_a = -a.clone();
         let (d, g) = b.half_gcdex(&minus_a)?;
-        let c = exact_quotient(&g.checked_sub(&d.checked_mul(&b)?)?, &minus_a)?;
+        let c = g.checked_sub(&d.checked_mul(&b)?)?.exact_quotient(&minus_a)?;
         let top = a.checked_mul(&d)?.checked_add(&b.checked_mul(&c)?)?;
         if top.degree().is_some_and(|d| d > 0) || g.degree().is_some_and(|d| d > 0) {
             terms.push(two_atan(div(show(&top)?, show(&g)?)));
@@ -342,12 +316,6 @@ fn log_to_atan<K: Field>(
         (a, b) = (d, c);
     }
     unreachable!("LogToAtan lowers the degrees every round")
-}
-
-/// a/b when b divides a exactly.
-fn exact_quotient<K: Field>(a: &Poly<K>, b: &Poly<K>) -> Option<Poly<K>> {
-    let (q, r) = a.div_rem(b)?;
-    r.is_zero().then_some(q)
 }
 
 fn ln_abs(e: Expr) -> Expr {

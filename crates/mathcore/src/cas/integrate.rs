@@ -29,8 +29,8 @@ use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
 use crate::cas::canon::{Canon, Piece};
 use crate::cas::factor::over_one_denominator;
 use crate::cas::poly::Poly;
-use crate::cas::risch::convert::to_tower;
 use crate::cas::risch::rational::integrate_rational;
+use crate::cas::risch::{Decided, decide};
 use crate::cas::simplify::simplify;
 use crate::cas::trig_integrals::{product_to_sum, trig_power};
 use crate::exact::Rational;
@@ -102,16 +102,23 @@ pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
         steps: Vec::new(),
         risch: true,
     };
-    let Some(found) = work.integrate_or_risch(&integrand.expr, x) else {
-        // why the Risch algorithm can't decide, when the integrand is outside its scope
-        // (I3d, i3-risch.md "I3d decided", decision 1); inside it, I3e and I3f will
-        let why = match to_tower(&integrand.expr, x) {
-            Ok(_) => String::new(),
-            Err(why) => format!("; undecided because {why}"),
-        };
-        return Err(MathError::new(format!(
-            "no antiderivative found for {f} (it may have none in elementary functions{why})"
-        )));
+    // when SIN's methods find nothing, the Risch algorithm decides where it can (I3e, the
+    // ln and atan case): an antiderivative, a proof there's none (I3e's decision 2: said
+    // plainly), or why it's undecided (I3d's decision 1)
+    let found = match work.integrate_or_risch(&integrand.expr, x) {
+        Some(found) => found,
+        None => match decide(&integrand.expr, x) {
+            Decided::Found(found) => {
+                work.steps = vec![Step::Risch];
+                found
+            }
+            Decided::None => return Err(MathError::new(format!("{f} has no elementary antiderivative"))),
+            Decided::Undecided(why) => {
+                return Err(MathError::new(format!(
+                    "no antiderivative found for {f} (it may have none in elementary functions; undecided because {why})"
+                )));
+            }
+        },
     };
     let result = Expr::guarded(simplify(&found).to_expr(), integrand.guards);
     Ok(Integrated { result, steps: work.steps })

@@ -147,7 +147,13 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       whether a new one is new (the structure
                       theorems); convert.rs, Expr ↔ tower, and why
                       an integrand is undecided, for the "not
-                      found" message; tested in src/risch_checks.rs,
+                      found" message; hermite.rs, Hermite reduction
+                      for any field and derivation (I3c's and
+                      I3e's); primitive.rs, I3e1: one ln or atan
+                      over ℚ(x) decided, the residue criterion and
+                      limited integration, so "none" is a proof;
+                      mod.rs's `decide`, what the integrator calls
+                      after SIN; tested in src/risch_checks.rs,
                       at the top since it parses and evaluates).
                       No dependencies.
 ```

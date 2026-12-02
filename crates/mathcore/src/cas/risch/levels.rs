@@ -84,7 +84,6 @@ impl Levels {
         Levels { x: x.to_string(), levels: vec![Level { monomial: Monomial::X, dt }] }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))] // I3e writes its answers with it; tested now
     pub fn x(&self) -> &str {
         &self.x
     }

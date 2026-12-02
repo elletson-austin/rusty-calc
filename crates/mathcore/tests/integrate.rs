@@ -135,11 +135,52 @@ fn not_found_says_why_when_outside_what_risch_decides() {
         assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
         assert!(message.contains(why), "{text}: {message}");
     }
-    // inside the scope, nothing more to say until I3e and I3f decide it
+    // read into a tower, but not decided yet: the exp case is I3f's, nesting I3e2's
     assert_eq!(
         message("e^(x^2)"),
-        "no antiderivative found for e^x^2 (it may have none in elementary functions)"
+        "no antiderivative found for e^x^2 (it may have none in elementary functions; undecided \
+         because it has an exp, and the exp case isn't decided yet)"
     );
+    assert!(
+        message("ln(ln(x))").ends_with(
+            "undecided because it has a ln or atan of a ln or atan, and those aren't decided yet)"
+        )
+    );
+}
+
+#[test]
+fn risch_proves_there_is_none() {
+    // I3e1: one ln or atan over ℚ(x), decided. The residue at ln x = 0 isn't a constant
+    // (1/ln x, the logarithmic integral; x/ln x); or the top coefficient isn't Db + c·Dt
+    // (ln(x)/(x + 1), the dilogarithm; atan(x)/x, the inverse tangent integral)
+    for (text, shown) in [
+        ("1/ln(x)", "1/ln(x)"),
+        ("x/ln(x)", "x/ln(x)"),
+        ("ln(x)/(x + 1)", "ln(x)/(x + 1)"),
+        ("atan(x)/x", "atan(x)/x"),
+        ("ln(x)^2/(x^2 + 1)", "ln(x)^2/(x^2 + 1)"),
+    ] {
+        let message = antiderivative(&p(text), "x").unwrap_err().message;
+        assert_eq!(message, format!("{shown} has no elementary antiderivative"));
+    }
+}
+
+#[test]
+fn risch_finds_what_sin_misses() {
+    // I3e1: each differentiated back by `integral`, and found by the Risch algorithm alone
+    // (SIN's substitutions and parts don't reach them)
+    for (text, expected) in [
+        // D(x/(ln x + 1)): Hermite's rational part
+        ("ln(x)/(ln(x) + 1)^2", "x/(ln(x) + 1)"),
+        // D(x·ln(x)/(ln(x) + x)), which is x − x²/(x + ln x)
+        ("(ln(x)^2 + x)/(ln(x) + x)^2", "x - x^2/(x + ln(x))"),
+        // D(atan(x)²·x)
+        ("atan(x)^2 + 2*x*atan(x)/(x^2 + 1)", "x*atan(x)^2"),
+    ] {
+        assert_eq!(integral(text), expected, "∫ {text}");
+        let steps = antiderivative(&p(text), "x").unwrap().steps;
+        assert_eq!(steps, [Step::Risch], "∫ {text}");
+    }
 }
 
 #[test]

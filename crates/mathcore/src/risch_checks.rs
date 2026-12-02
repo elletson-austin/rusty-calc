@@ -4,6 +4,7 @@
 
 use proptest::prelude::*;
 
+use crate::cas::risch::Decided;
 use crate::cas::risch::convert::{Undecided, to_expr, to_tower};
 use crate::cas::risch::levels::Levels;
 use crate::cas::risch::tower::Tower;
@@ -143,8 +144,61 @@ fn integrand() -> impl Strategy<Value = String> {
     })
 }
 
+/// A function of x and one ln(u) or atan(u), u rational in x: x, small whole numbers, that
+/// symbol, + − × ÷ and whole powers. Its derivative has an elementary antiderivative (it).
+fn primitive_function() -> impl Strategy<Value = String> {
+    let symbol = (
+        prop::sample::select(vec!["ln", "atan"]),
+        prop::sample::select(vec!["x", "x + 1", "x^2 + 1", "2*x - 3", "1/x", "x/(x + 2)"]),
+    )
+        .prop_map(|(f, u)| format!("{f}({u})"));
+    (symbol, Just(())).prop_flat_map(|(symbol, ())| {
+        let leaf =
+            prop_oneof![Just("x".to_string()), (1i32..4).prop_map(|n| n.to_string()), Just(symbol.clone())];
+        let any = leaf.prop_recursive(3, 12, 2, |inner| {
+            prop_oneof![
+                (inner.clone(), inner.clone(), prop::sample::select(vec!["+", "-", "*", "/"]))
+                    .prop_map(|(a, b, op)| format!("({a}) {op} ({b})")),
+                (inner.clone(), 1i32..3).prop_map(|(a, n)| format!("({a})^{n}")),
+            ]
+        });
+        // with the symbol at the top, so it doesn't cancel away (most did: rational, I3c's)
+        let s = symbol.clone();
+        let with_symbol = prop::sample::select(vec![
+            s.clone(),
+            format!("({s})^2"),
+            format!("x*{s}"),
+            format!("1/({s} + 2)"),
+            format!("({s})/(x + 1)"),
+        ]);
+        (any, with_symbol, prop::sample::select(vec!["+", "*", "/"]))
+            .prop_map(|(a, b, op)| format!("({a}) {op} ({b})"))
+    })
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 4, ..ProptestConfig::default() })]
+
+    /// The Risch algorithm never says "none" for a derivative (I3e1): the strongest check of
+    /// its proofs that can be run, since a proof can't be differentiated back. What it finds
+    /// differentiates back to the integrand.
+    #[test]
+    fn derivatives_are_never_proved_to_have_none(text in primitive_function()) {
+        let big_f = parse(&text).unwrap();
+        let Ok(f) = crate::cas::calculus::diff(&big_f, "x") else { return Ok(()) };
+        let f = simplify(&f).expr;
+        match crate::cas::risch::decide(&f, "x") {
+            Decided::None => prop_assert!(false, "∫ {} was proved to have none: it's the derivative of {}", f, text),
+            Decided::Found(found) => {
+                let back = crate::cas::calculus::diff(&found, "x").unwrap();
+                same_values(&f, &back, &format!("∫ {f} = {found}"));
+            }
+            Decided::Undecided(why) => prop_assert!(
+                matches!(why, Undecided::TooBig | Undecided::Residues | Undecided::Relation),
+                "∫ {} (D of {}): {}", f, text, why
+            ),
+        }
+    }
 
     /// Whatever is read into a tower is written back with the same values; what isn't is
     /// for a reason these integrands can have (no trig or letters; roots only as e^(ln(u)/n)).

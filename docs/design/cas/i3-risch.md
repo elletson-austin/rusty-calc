@@ -580,3 +580,76 @@ its coefficients' different denominators), `MPoly::gcd`, and `unflat` back, made
   `Poly<Tower>::monic_gcd`, Euclid's at the top level; each step's arithmetic below now goes
   through this gcd, so it no longer nests, but the top level's remainders can still grow.
   If they do, the same conversion runs them through `MPoly::gcd`.
+
+## I3e decided (2026-12-02, the user's, in menus)
+
+Discussed before building. I3e is the primitive case: the top monomial t is ln(u) or atan(u),
+whose derivative is in the field below K (Bronstein ch. 5). For f ∈ K(t):
+
+- **Hermite reduction** (§5.3): f = Dg + h + p, h with a square-free denominator, p ∈ K[t],
+  by gcds alone (over `Tower`, through `MPoly::gcd` below the top).
+- **The residue criterion** (§5.6): for h = a/d, R(z) = res_t(d, a − z·Dd). The integral is
+  elementary only if R's roots are constants (R ∈ ℚ[z] up to a factor of K): otherwise
+  **none, proved**. If they are, the log part is Σ c·ln gcd(d, a − c·Dd) over R's roots,
+  ln/atan where R splits over ℚ into degrees 1 and 2, `rootsum` otherwise (I3c's).
+- **Polynomial reduction** (§5.8): p's coefficients from the top, each a limited
+  integration problem, find v ∈ K and a constant c with pᵢ = Dv + c·Dt; none ⇒ **none,
+  proved**; the last coefficient is integrated in K (new logs allowed there).
+
+Decided:
+
+1. **Split: I3e1, then I3e2.** I3e1: one ln or atan directly over ℚ(x) (K = ℚ(x), so limited
+   integration is I3c's Hermite remainders compared: f − c·w must have no log part). I3e2:
+   any tower of ln and atan (ln(ln x), ln x·atan x), where limited integration over a tower
+   is the parametric version of the whole pipeline, recursively. An exp level anywhere stays
+   undecided until I3f ("needs the exp case"). Rejected: all primitive towers in one step
+   (no checkpoint); one level only, then I3f.
+2. **A proved "none" reads plainly:** "1/ln(x) has no elementary antiderivative". Undecided
+   integrands keep "may have none" and its reason. Rejected: naming the test that failed;
+   naming the special function (li, the dilogarithm).
+3. **Definite integrals stay numeric** when there is no elementary antiderivative, as now;
+   only `integrate(f, x)`'s message changes. Rejected: a note beside the number.
+
+What I3e1 proves has none: ∫ 1/ln x (residue x), ∫ x/ln x, ∫ ln(x)/(x + 1) (limited
+integration: 1/(x + 1) isn't Dv + c/x), ∫ e^… stays I3f's. What it finds is checked by
+differentiating back (C3's oracle); its "none"s by the property that Risch never says none
+for the derivative of a random function of x and one ln or atan.
+
+## I3e1 as built (2026-12-02)
+
+One ln or atan over ℚ(x) decided: an antiderivative, or a proof there is none.
+
+- **Where:** `risch/primitive.rs` (`integrate_primitive`: Hermite, the residue criterion,
+  polynomial reduction, limited integration over ℚ(x), ∫ of what's left in ℚ(x) by I3c);
+  `risch/hermite.rs`, Mack's linear Hermite reduction written once for any field, gcd and
+  derivation (I3c's moved here: over ℚ(x) with `Poly::gcd` and d/dx, over K(t) with
+  `monic_gcd` and the tower's D); `risch/mod.rs`'s `decide(f, x) → Decided::{Found, None,
+  Undecided}`, which reads f into a tower and picks the case by its top: a ln or atan whose
+  coefficients and Dt are in ℚ(x) is I3e1's (an unused level below it doesn't matter); an
+  exp anywhere is `Undecided::Exp`, the rest `Undecided::Nested`. `integrate.rs` calls it
+  when SIN finds nothing: found → `Step::Risch`; none → "1/ln(x) has no elementary
+  antiderivative"; undecided → "may have none" with the reason, now always one (e^(x²):
+  "it has an exp, and the exp case isn't decided yet"). `Poly::exact_quotient`, generic,
+  replaces two private copies.
+- **The residue criterion** works the resultant out with z as a symbol over ℚ(x) (level 2 of
+  a tower of its own, as I3c used level 1 for t), makes it monic in z, and asks that every
+  coefficient be rational. Each rational root α gives α·ln|gcd(d, a − α·Dd)|, the gcd monic
+  in t: then the log part's D is exactly a/d (D(g)/g of a monic g is proper), which is
+  checked. A root that isn't rational is `Undecided::Residues` (I3e2 writes those).
+- **Limited integration over ℚ(x)** (f = Db + c·Dt): Hermite-reduce f and Dt over ℚ; c is the
+  ratio of their square-free remainders when that's a constant; otherwise none.
+- **Proved none** (tests/integrate.rs): 1/ln x, x/ln x, ln(x)/(x + 1), atan(x)/x,
+  ln(x)²/(x² + 1). **Found where SIN isn't:** ln(x)/(ln(x) + 1)² = D(x/(ln x + 1)),
+  (ln² x + x)/(ln x + x)², atan(x)² + 2x·atan(x)/(x² + 1).
+- **Measured** (2 000 random derivatives of a function of x and one ln(u) or atan(u), u
+  from six rational functions, release): of the 1 731 that stay in the case, SIN finds 730
+  (42%) and the Risch algorithm the other 1 001; none is left unfound, and none is "none".
+- **Tests:** hermite.rs (the rational part over ℚ(x, ln x)); primitive.rs (three nones,
+  four finds, on towers built directly); tests/integrate.rs (the messages, the nones, the
+  finds with `Step::Risch`, each differentiated back); the property
+  `derivatives_are_never_proved_to_have_none` (src/risch_checks.rs): F random with the
+  symbol kept at its top (at first most cancelled to rational ones, which aren't this case),
+  ∫ F′ is never "none", and what's found differentiates back to F′. 20 000 cases pass.
+- **Left for I3e2:** towers of ln and atan (ln(ln x), ln x·atan x), where limited integration
+  is the parametric problem over a tower; log parts with irrational residues (ℚ(√w) as I3c
+  does, or a `rootsum`).

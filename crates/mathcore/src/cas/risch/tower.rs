@@ -83,7 +83,7 @@ impl Tower {
             (num, den)
         } else {
             let g = gcd(level, &num, &den)?;
-            (exact_quotient(&num, &g)?, exact_quotient(&den, &g)?)
+            (num.exact_quotient(&g)?, den.exact_quotient(&g)?)
         };
         let (num, den) = (num.checked_scale(&den.lead()?.one().checked_div(&den.lead()?)?)?, den.monic()?);
         if num.degree() == Some(0) && den.degree() == Some(0) {
@@ -257,12 +257,6 @@ fn rational_poly(p: &Poly<Tower>) -> Option<Poly> {
         Tower::Fraction(_) => None,
     });
     Poly::new(coeffs.collect::<Option<_>>()?)
-}
-
-/// a/b when b divides a exactly.
-fn exact_quotient(a: &Poly<Tower>, b: &Poly<Tower>) -> Option<Poly<Tower>> {
-    let (q, r) = a.div_rem(b)?;
-    r.is_zero().then_some(q)
 }
 
 impl Field for Tower {

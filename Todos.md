@@ -118,7 +118,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [x] I3d: the tower (integrands as rational functions of x, ln, exp and atan, each new
         by the structure theorems); "may have none" says why when it's outside the scope
         ("sin is a trig function, and those aren't decided yet")
-  - [ ] I3e–I3f: the ln and exp cases ("e^(x^2) has no elementary antiderivative")
+  - [x] I3e1: one ln or atan over ℚ(x) decided ("1/ln(x) has no elementary
+        antiderivative"; of random derivatives in that case SIN finds 42%, Risch the rest)
+  - [ ] I3e2: towers of ln and atan (ln(ln x), ln x·atan x); irrational residues
+  - [ ] I3f: the exp case ("e^(x^2) has no elementary antiderivative")
   - [x] A gcd for the tower that doesn't nest Euclid's level by level: a gcd in
         t₁ … t_k over ℚ by Brown's modular algorithm (`cas/mpoly.rs`, 2026-12-01;
         `MAX_EUCLID_WORK` is gone)
