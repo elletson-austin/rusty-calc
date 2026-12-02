@@ -1,7 +1,7 @@
 //! The exact linear solver (Track C, C2e): examples. Random systems with a planted
 //! solution are in properties.rs.
 
-use mathcore::{MAX_UNKNOWNS, Rational, solve_linear};
+use mathcore::{MAX_UNKNOWNS, Rational, nullspace, solve_linear};
 
 fn q(n: i128, d: i128) -> Rational {
     Rational::new(n, d).unwrap()
@@ -108,4 +108,18 @@ fn twenty_distinct_roots_partial_fraction_system() {
         let (rows, rhs, answer) = distinct_roots_system(n);
         assert_eq!(solve_linear(&rows, &rhs), Some(answer), "{n} roots");
     }
+}
+
+#[test]
+fn nullspaces() {
+    // u + 2v − w = 0, w = 0: v is free, u = −2v
+    assert_eq!(nullspace(&ints(&[&[1, 2, -1], &[0, 0, 1]]), 3), Some(vec![vec![q(-2, 1), q(1, 1), q(0, 1)]]));
+    // independent columns: only 0
+    assert_eq!(nullspace(&ints(&[&[1, 0], &[0, 1], &[1, 1]]), 2), Some(vec![]));
+    // no rows: every unknown is free
+    assert_eq!(nullspace(&[], 2), Some(vec![vec![q(1, 1), q(0, 1)], vec![q(0, 1), q(1, 1)]]));
+    // 2u = 3v, written twice: one relation, with fractions
+    assert_eq!(nullspace(&ints(&[&[2, -3], &[4, -6]]), 2), Some(vec![vec![q(3, 2), q(1, 1)]]));
+    // a row of the wrong length
+    assert_eq!(nullspace(&ints(&[&[1, 2, 3]]), 2), None);
 }

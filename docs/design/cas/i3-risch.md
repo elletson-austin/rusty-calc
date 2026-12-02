@@ -653,3 +653,72 @@ One ln or atan over ℚ(x) decided: an antiderivative, or a proof there is none.
 - **Left for I3e2:** towers of ln and atan (ln(ln x), ln x·atan x), where limited integration
   is the parametric problem over a tower; log parts with irrational residues (ℚ(√w) as I3c
   does, or a `rootsum`).
+
+## I3e2 as built (2026-12-02)
+
+Any tower of ln and atan decided: an antiderivative, or a proof there is none. With I3e1,
+the primitive case (Bronstein ch. 5) is done.
+
+- **Where:** `risch/parametric.rs` (new), the parametric problem: every rational
+  c = (c₁ … cₙ) with Σ cᵢfᵢ = Db for b in K_j (no new logs), as a basis, each with its b.
+  Solved level by level: Hermite-split each fᵢ = Dgᵢ + hᵢ + pᵢ; Σ cᵢhᵢ = 0 (rational
+  relations: a proper fraction with a square-free denominator is D of nothing but 0); then
+  Σ cᵢpᵢ from its top power m down, each power the same problem one level down with one
+  unknown more (tᵐ's coefficient of Db is D(bₘ) + (m + 1)·b_{m+1}·Dt). At level 0, ℚ, Db = 0:
+  the relations alone. Limited integration (f = Db + c·w) is its case n = 2, now in any
+  tower. `primitive.rs`'s `integrate_tower` picks the case by the integrand's own level
+  and recurses for what polynomial reduction leaves in K (∫ p₀: elementary over K(t) exactly
+  when over K, t being a log over K). `hermite.rs`'s `split` is Hermite reduction in a
+  tower, shared by both. `structure.rs`'s `relations`: all rational relations among tower
+  numbers, from their values at points (`nullspace`, new in `cas/linear.rs`), each checked
+  exactly, more points when one fails. Differs from I3e1: its limited integration over ℚ(x)
+  (`reduce_in_x`) is gone, ℚ(x) being level 1 of the same recursion (Dx = 1 over ℚ);
+  `Undecided::Nested` is gone.
+- **An exp level** the integrand (or a parametric problem) doesn't reach is passed over: b
+  can't have it (D(bₖtᵏ) still has tᵏ for k ≠ 0). One it reaches is `Undecided::Exp`, as
+  before: ln(e^(x²) + 1) waits for I3f.
+- **Residues:** rational as in I3e1; a quadratic's two roots u ± √w now written, over
+  K(√w): `Surd` made generic (`Surd<Rational>` for I3c, `Surd<Tower>` here; √w isn't in a
+  tower, whose constants are ℚ), the gcd G monic, so G = A + √w·B. Real roots:
+  (u ± √w)·ln|A ± √w·B|. Complex: Rioboo's u·ln(A² + v²B²) + v·LogToAtan(A, vB), I3c's
+  `log_to_atan`, now shared (the identity is algebraic, so it holds for any derivation).
+  Roots of degree 3 or more stay `Undecided::Residues` ("its log part needs the roots of a
+  polynomial of degree 3 or more, which aren't written yet over ln and atan"): a `rootsum`
+  of α·ln S(α, t) with t = ln x isn't one `rootsum` evaluates (its body is a log of a
+  polynomial in z and one input).
+- **The residue criterion by values:** r(z) = res_t(d, a − z·Dd) is worked out at
+  z = 0, 1, …, deg d, each a resultant over K; r = c·P with P ∈ ℚ[z] exactly when every
+  value is a rational multiple of one that isn't 0, and P is those multiples interpolated
+  (`Poly::interpolate`, new). I3e1 made z a symbol one level up: the arithmetic of the
+  higher level took 0.6 s of a 0.6 s integral (release, a ln under an atan under a ln).
+- **Found: the subresultant PRS took the remainder by a constant**, always 0, multiplying by
+  the constant's powers first; over a tower that product of fractions took 14 s (a degree 2
+  by degree 1 resultant at level 3, release). `Poly::subresultants` now stops at a constant.
+  With both, that integral takes 0.13 s.
+- **Proved none** (tests/integrate.rs): ln(ln x), ln x·atan x, atan(ln x), ln(atan x),
+  1/ln(ln x), ln(1 + ln x). **Found where SIN isn't:** ln(ln x) + 1/ln x = D(x·ln(ln x))
+  (each part alone has none), D(x·ln x·atan x), D(x·atan(ln x)), D(x·atan x·ln(ln x)) (three
+  levels), and with quadratic residues one level down: + 1/(x(ln² x + 1)) (an atan),
+  + 1/(x(ln² x − 2)) (logs with √2).
+- **Measured** (release): of 2 000 random derivatives of a function of x and two lns or
+  atans (the second over the first, or beside it), 1 574 reach two levels or more; SIN finds
+  402 (26%) and the Risch algorithm the other 1 172; none is left undecided, and none is
+  "none". Of 2 000 random such integrands (not derivatives), 1 677 are proved to have none
+  and 30 found; the slowest took 0.5 s.
+- **Tests:** linear.rs (`nullspace`), poly.rs (`interpolate`), structure.rs (`relations`),
+  parametric.rs (over ℚ(x), up a tower of ln, atan and ln ln, limited integration; every
+  solution's b checked by differentiating), primitive.rs (two levels of logs, complex
+  residues), tests/integrate.rs, and the property
+  `derivatives_in_towers_are_never_proved_to_have_none` (src/risch_checks.rs, `tower_function`).
+- **Found, an oracle's:** the 20 000-case run failed a right answer: ∫ of the derivative of
+  (x + 1)·atan(1/x)²/(x − 3/atan(1/x)) came back in a form whose terms reach 10⁹ near
+  x = 0, and at x = −0.0377 the float check kept only 8 digits. The property now checks a
+  found antiderivative exactly (D(F) − f, read into the tower, must be 0), with floats only
+  when that can't be read; the case is a saved seed. Planted: log coefficients doubled
+  (caught); a wrong power in polynomial reduction is caught earlier, by the degree check,
+  as "undecided".
+- **Found, not I3e2's:** `growing_coefficients_end_in_overflow_not_a_wrong_answer` (mathcore
+  stress) takes 19 s of its 20 s alone in a debug build on this machine, and times out when
+  the stress file runs its tests in parallel; the same at f925e89, before I3e2.
+- **Left:** I3f, the exp case. Residues of degree 3 or more over a tower, if wanted: `rootsum`
+  would need logs of polynomials in a ln or atan.

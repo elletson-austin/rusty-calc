@@ -27,7 +27,7 @@
 //!    levels is what costs: a wrong solution summed exactly hung a tower of eight levels).
 //! 3. If the system is singular at those points, try others; after `TRIES`, undecided.
 
-use crate::cas::linear::solve_linear;
+use crate::cas::linear::{nullspace, solve_linear};
 use crate::cas::risch::tower::{Tower, point};
 use crate::exact::{Field, Rational};
 
@@ -96,6 +96,44 @@ fn equations(
     Some((rows, rhs))
 }
 
+/// How many points more than there are numbers `relations` evaluates at, per try.
+const EXTRA_POINTS: usize = 2;
+
+/// A basis of the rational r with Σ rᵢ·valuesᵢ = 0: every rational relation among
+/// `values` (I3e2, the parametric problem; `relation` is the case of one f over a span).
+/// A relation holds at every point, so it solves the linear system of the values at points:
+/// that system's solutions (`nullspace`) are all the relations, and maybe more where the
+/// points happen to satisfy one that isn't. So each is checked exactly, in the tower; if one
+/// fails, more points are added, until `TRIES`. `None` then, or past a bound.
+pub fn relations(values: &[Tower]) -> Option<Vec<Vec<Rational>>> {
+    let n = values.len();
+    let top = values.iter().map(Tower::level).max().unwrap_or(0).max(1);
+    let (mut rows, mut index) = (Vec::new(), 0);
+    for _ in 0..TRIES {
+        let wanted = rows.len() + n + EXTRA_POINTS;
+        let last = index + (n + EXTRA_POINTS) * SKIPS;
+        while rows.len() < wanted {
+            if index >= last {
+                return None; // poles everywhere
+            }
+            let p = point(index, top)?;
+            index += 1;
+            if let Some(row) = values.iter().map(|v| v.value_at(&p)).collect::<Option<Vec<_>>>() {
+                rows.push(row);
+            }
+        }
+        let basis = nullspace(&rows, n)?;
+        let mut all_hold = true;
+        for r in &basis {
+            all_hold &= holds(&Tower::Number(Rational::ZERO), values, r)?;
+        }
+        if all_hold {
+            return Some(basis);
+        }
+    }
+    None
+}
+
 /// Whether f = Σ rⱼ·spanⱼ exactly, in the tower; `None` past a bound.
 fn holds(f: &Tower, span: &[Tower], r: &[Rational]) -> Option<bool> {
     let mut sum = f.zero();
@@ -153,6 +191,27 @@ mod tests {
         // with nothing to combine, only 0 is a combination
         assert_eq!(relation(&q(0), &[], 1), Relation::Holds(Vec::new()));
         assert_eq!(relation(&t1, &[], 1), Relation::None);
+    }
+
+    #[test]
+    fn all_relations_among_numbers() {
+        let (t1, t2) = (Tower::symbol(1), Tower::symbol(2));
+        let a = q(1).checked_div(&t1).unwrap();
+        let b = t2.checked_mul(&t1).unwrap();
+        let ints = |v: &[i128]| v.iter().map(|&n| Rational::integer(n)).collect::<Vec<_>>();
+        // a, b, 3a − b, t₂: one relation
+        let c = a.times(3).unwrap().checked_sub(&b).unwrap();
+        assert_eq!(relations(&[a.clone(), b.clone(), c, t2.clone()]), Some(vec![ints(&[-3, 1, 1, 0])]));
+        // independent numbers: none
+        assert_eq!(relations(&[a, b, t2]), Some(vec![]));
+        // rationals: the 0 is one relation, 2 and 3 another
+        let r = relations(&[q(2), q(0), q(3)]).unwrap();
+        assert_eq!(
+            r,
+            vec![ints(&[0, 1, 0]), vec![Rational::new(-3, 2).unwrap(), Rational::ZERO, Rational::ONE]]
+        );
+        // nothing: no relations
+        assert_eq!(relations(&[]), Some(vec![]));
     }
 
     #[test]

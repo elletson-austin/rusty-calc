@@ -9,6 +9,7 @@ use crate::cas::risch::convert::{Undecided, to_expr, to_tower};
 use crate::cas::risch::levels::Levels;
 use crate::cas::risch::tower::Tower;
 use crate::cas::simplify::simplify;
+use crate::exact::Field;
 use crate::lang::expr::{Expr, Func};
 use crate::numeric::compile::compile;
 use crate::work_out::parse;
@@ -176,6 +177,85 @@ fn primitive_function() -> impl Strategy<Value = String> {
     })
 }
 
+/// A random function of x and two lns or atans (I3e2): the second over the first (ln(ln x),
+/// atan(x·atan x)) or beside it (ln x·atan x), and kept at the top, as in
+/// `primitive_function`.
+fn tower_function() -> impl Strategy<Value = String> {
+    let kind = || prop::sample::select(vec!["ln", "atan"]);
+    let inner = prop::sample::select(vec!["x", "x + 1", "x^2 + 1", "1/x"]);
+    let symbols = (kind(), inner, kind(), 0usize..6).prop_map(|(f, u, g, shape)| {
+        let s = format!("{f}({u})");
+        let v = match shape {
+            0 => s.clone(),
+            1 => format!("{s} + 2"),
+            2 => format!("x*{s}"),
+            3 => format!("({s})^2 + 1"),
+            4 => format!("1/({s} + 3)"),
+            _ => "x - 1".to_string(), // beside the first, not over it
+        };
+        (s.clone(), format!("{g}({v})"))
+    });
+    symbols.prop_flat_map(|(s, t)| {
+        let leaf = prop_oneof![
+            Just("x".to_string()),
+            (1i32..4).prop_map(|n| n.to_string()),
+            Just(s.clone()),
+            Just(t.clone()),
+        ];
+        let any = leaf.prop_recursive(2, 8, 2, |inner| {
+            prop_oneof![
+                (inner.clone(), inner.clone(), prop::sample::select(vec!["+", "-", "*", "/"]))
+                    .prop_map(|(a, b, op)| format!("({a}) {op} ({b})")),
+                (inner.clone(), 1i32..3).prop_map(|(a, n)| format!("({a})^{n}")),
+            ]
+        });
+        let with_symbol = prop::sample::select(vec![
+            t.clone(),
+            format!("({t})^2"),
+            format!("x*{t}"),
+            format!("{s}*{t}"),
+            format!("1/({t} + 2)"),
+            format!("({t})/(x + 1)"),
+        ]);
+        (any, with_symbol, prop::sample::select(vec!["+", "*", "/"]))
+            .prop_map(|(a, b, op)| format!("({a}) {op} ({b})"))
+    })
+}
+
+/// D of `text` given to the Risch algorithm: never "none", and what's found differentiates
+/// back (the property below, for one symbol and for two).
+fn never_none_for_a_derivative(text: &str) -> Result<(), TestCaseError> {
+    let big_f = parse(text).unwrap();
+    let Ok(f) = crate::cas::calculus::diff(&big_f, "x") else { return Ok(()) };
+    let f = simplify(&f).expr;
+    match crate::cas::risch::decide(&f, "x") {
+        Decided::None => {
+            prop_assert!(false, "∫ {} was proved to have none: it's the derivative of {}", f, text)
+        }
+        Decided::Found(found) => {
+            // exactly where D(F) − f reads into a tower (it must be 0 there); floats
+            // otherwise. Floats alone failed a right answer: at x = −0.0377 its terms near
+            // 10⁹ cancelled, leaving 8 digits (the 20 000-case run, I3e2; the case is a seed)
+            let back = crate::cas::calculus::diff(&found, "x").unwrap();
+            let difference = Expr::bin(crate::lang::expr::BinOp::Sub, back.clone(), f.clone());
+            match to_tower(&difference, "x") {
+                Ok((_, t)) => prop_assert!(t.is_zero(), "∫ {} = {}: D of it isn't the integrand", f, found),
+                Err(_) => {
+                    same_values(&f, &back, &format!("∫ {f} = {found}"));
+                }
+            }
+        }
+        Decided::Undecided(why) => prop_assert!(
+            matches!(why, Undecided::TooBig | Undecided::Residues | Undecided::Relation),
+            "∫ {} (D of {}): {}",
+            f,
+            text,
+            why
+        ),
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 4, ..ProptestConfig::default() })]
 
@@ -184,20 +264,13 @@ proptest! {
     /// differentiates back to the integrand.
     #[test]
     fn derivatives_are_never_proved_to_have_none(text in primitive_function()) {
-        let big_f = parse(&text).unwrap();
-        let Ok(f) = crate::cas::calculus::diff(&big_f, "x") else { return Ok(()) };
-        let f = simplify(&f).expr;
-        match crate::cas::risch::decide(&f, "x") {
-            Decided::None => prop_assert!(false, "∫ {} was proved to have none: it's the derivative of {}", f, text),
-            Decided::Found(found) => {
-                let back = crate::cas::calculus::diff(&found, "x").unwrap();
-                same_values(&f, &back, &format!("∫ {f} = {found}"));
-            }
-            Decided::Undecided(why) => prop_assert!(
-                matches!(why, Undecided::TooBig | Undecided::Residues | Undecided::Relation),
-                "∫ {} (D of {}): {}", f, text, why
-            ),
-        }
+        never_none_for_a_derivative(&text)?;
+    }
+
+    /// The same over towers of two lns or atans (I3e2).
+    #[test]
+    fn derivatives_in_towers_are_never_proved_to_have_none(text in tower_function()) {
+        never_none_for_a_derivative(&text)?;
     }
 
     /// Whatever is read into a tower is written back with the same values; what isn't is

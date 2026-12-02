@@ -137,7 +137,7 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       the rational case, I3c1: Hermite, Lazard–
                       Rioboo–Trager, ln and atan; its fields: a
                       tower's numbers, Tower (I3d; level 1 is
-                      ℚ(t)), and ℚ(√w), Surd; the integrator's
+                      ℚ(t)), and K(√w), Surd; the integrator's
                       last method; for roots of degree 3 or more,
                       Expr::RootSum, `rootsum(p, z, f)`, I3c2, Σ f
                       over the roots of p, evaluated in numeric/
@@ -145,13 +145,18 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       the tower, I3d: levels.rs, what each level
                       adds (x, ln, exp, atan) and D; structure.rs,
                       whether a new one is new (the structure
-                      theorems); convert.rs, Expr ↔ tower, and why
-                      an integrand is undecided, for the "not
-                      found" message; hermite.rs, Hermite reduction
-                      for any field and derivation (I3c's and
-                      I3e's); primitive.rs, I3e1: one ln or atan
-                      over ℚ(x) decided, the residue criterion and
-                      limited integration, so "none" is a proof;
+                      theorems), and every rational relation
+                      among tower numbers; convert.rs, Expr ↔
+                      tower, and why an integrand is undecided, for
+                      the "not found" message; hermite.rs, Hermite
+                      reduction for any field and derivation (I3c's
+                      and I3e's), and its split in a tower;
+                      primitive.rs, I3e: any tower of ln and atan
+                      decided, level by level, the residue
+                      criterion and polynomial reduction, so "none"
+                      is a proof; parametric.rs, I3e2: the
+                      parametric problem Σ cᵢfᵢ = Db, limited
+                      integration in any tower;
                       mod.rs's `decide`, what the integrator calls
                       after SIN; tested in src/risch_checks.rs,
                       at the top since it parses and evaluates).

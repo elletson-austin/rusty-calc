@@ -120,7 +120,11 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
         ("sin is a trig function, and those aren't decided yet")
   - [x] I3e1: one ln or atan over ℚ(x) decided ("1/ln(x) has no elementary
         antiderivative"; of random derivatives in that case SIN finds 42%, Risch the rest)
-  - [ ] I3e2: towers of ln and atan (ln(ln x), ln x·atan x); irrational residues
+  - [x] I3e2: towers of ln and atan ("ln(ln(x)) has no elementary antiderivative";
+        x·ln(ln x)'s derivative found; quadratic residues as logs with √w or atans; of
+        random derivatives of two-level towers SIN finds 26%, Risch the rest)
+  - [ ] Residues of degree 3 or more over a tower (a `rootsum` of logs of polynomials in a
+        ln or atan), if wanted
   - [ ] I3f: the exp case ("e^(x^2) has no elementary antiderivative")
   - [x] A gcd for the tower that doesn't nest Euclid's level by level: a gcd in
         t₁ … t_k over ℚ by Brown's modular algorithm (`cas/mpoly.rs`, 2026-12-01;

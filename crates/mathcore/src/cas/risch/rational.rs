@@ -257,7 +257,7 @@ fn quadratic_roots(p: &Poly, s: &[Poly], x: &str) -> Option<Vec<Expr>> {
                         Poly::new(
                             q.coeffs()
                                 .iter()
-                                .map(|c| unit.rational(c.clone()).checked_mul(by))
+                                .map(|c| unit.lift(c.clone()).checked_mul(by))
                                 .collect::<Option<_>>()?,
                         )
                     };
@@ -284,7 +284,7 @@ fn quadratic_roots(p: &Poly, s: &[Poly], x: &str) -> Option<Vec<Expr>> {
 /// deg A < deg B        → LogToAtan(−B, A)
 /// else B·D − A·C = G   → 2·atan((A·D + B·C)/G) + LogToAtan(D, C)
 /// ```
-fn log_to_atan<K: Field>(
+pub(crate) fn log_to_atan<K: Field>(
     mut a: Poly<K>,
     mut b: Poly<K>,
     show: &dyn Fn(&Poly<K>) -> Option<Expr>,
@@ -318,7 +318,7 @@ fn log_to_atan<K: Field>(
     unreachable!("LogToAtan lowers the degrees every round")
 }
 
-fn ln_abs(e: Expr) -> Expr {
+pub(crate) fn ln_abs(e: Expr) -> Expr {
     Expr::call(Func::Ln, Expr::call(Func::Abs, e))
 }
 

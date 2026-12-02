@@ -7,12 +7,12 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-02)
 
-**Next: I3e2 (towers of ln and atan; front I), or the user's pick of front.** Most recent:
-I3e1 (2026-12-02, front I): one ln or atan over ℚ(x) decided by the Risch algorithm after
-SIN, with Hermite reduction, the residue criterion and limited integration: an
-antiderivative SIN misses (of random derivatives in that case SIN finds 42%, Risch the
-rest), or a proof there's none ("1/ln(x) has no elementary antiderivative")
-(`cas/i3-risch.md`, "I3e1 as built").
+**Next: I3f (the exp case; front I), or the user's pick of front.** Most recent: I3e2
+(2026-12-02, front I): any tower of ln and atan decided by the Risch algorithm after SIN,
+through the parametric problem Σ cᵢfᵢ = Db solved level by level: an antiderivative SIN
+misses (of random derivatives of two-level towers SIN finds 26%, Risch the rest), or a
+proof there's none ("ln(ln(x)) has no elementary antiderivative"), with quadratic
+residues as logs with √w or atans (`cas/i3-risch.md`, "I3e2 as built").
 What each front offers next, alphabetically (details
 under "Fronts"):
 
@@ -22,8 +22,8 @@ under "Fronts"):
   GPU) are measured first.
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
-  functions decided, the tower read with reasons when undecided; I3e1 one ln or atan over
-  ℚ(x) decided; next I3e2 (towers of ln and atan), then I3f (exp).
+  functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
+  decided (I3e1, I3e2); next I3f (exp).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
@@ -111,7 +111,8 @@ details are.
   built"), and I3c2, `rootsum` ("I3c2 as built"): the rational case complete (a decision
   procedure). Done 2026-12-01: I3d, the tower (structure theorems, ℚ constants only;
   "may have none" says why when outside the scope; "I3d as built"). Done 2026-12-02: I3e1,
-  one ln or atan over ℚ(x) decided ("I3e1 as built"). Next: I3e2, then I3f. That is the whole
+  one ln or atan over ℚ(x) decided ("I3e1 as built"), and I3e2, any tower of ln and atan
+  ("I3e2 as built"). Next: I3f. That is the whole
   plan (tan and roots out of scope).
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).

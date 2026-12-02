@@ -85,6 +85,57 @@ fn solve_by_primes(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Ratio
     None
 }
 
+/// A basis of the solutions u of `rows`·u = 0, each row with `n` numbers (one per unknown):
+/// the rows reduced to echelon form over the fractions (Gauss–Jordan), then one vector per
+/// column without a pivot, that unknown 1, the other free ones 0, and each pivot's unknown
+/// what its row then says. Empty when only u = 0 solves it (I3e2: the rational relations
+/// among a tower's numbers, from their values at points). `None` past `MAX_UNKNOWNS`
+/// unknowns or rows, for a row of another length, or on overflow.
+///
+/// ```text
+/// u + 2v − w = 0     [1 2 −1]   →   [1 2 0]    v free: (−2, 1, 0)
+/// w = 0              [0 0  1]       [0 0 1]
+/// ```
+pub fn nullspace(rows: &[Vec<Rational>], n: usize) -> Option<Vec<Vec<Rational>>> {
+    if n > MAX_UNKNOWNS || rows.len() > 2 * MAX_UNKNOWNS || rows.iter().any(|row| row.len() != n) {
+        return None;
+    }
+    let mut m = rows.to_vec();
+    let mut pivots = Vec::new(); // the pivot column of each reduced row, in order
+    for col in 0..n {
+        let r = pivots.len();
+        let Some(pivot) = (r..m.len()).find(|&i| !m[i][col].is_zero()) else { continue };
+        m.swap(r, pivot);
+        let lead = m[r][col].clone();
+        for entry in m[r].iter_mut() {
+            *entry = entry.checked_div(&lead)?;
+        }
+        let pivot_row = m[r].clone();
+        for (i, row) in m.iter_mut().enumerate() {
+            let factor = row[col].clone();
+            if i == r || factor.is_zero() {
+                continue;
+            }
+            for (entry, p) in row.iter_mut().zip(&pivot_row) {
+                *entry = entry.checked_sub(&factor.checked_mul(p)?)?;
+            }
+        }
+        pivots.push(col);
+    }
+    let free = (0..n).filter(|c| !pivots.contains(c));
+    let basis = free
+        .map(|free| {
+            let mut u = vec![Rational::ZERO; n];
+            u[free] = Rational::ONE;
+            for (row, &col) in pivots.iter().enumerate() {
+                u[col] = -&m[row][free];
+            }
+            u
+        })
+        .collect();
+    Some(basis)
+}
+
 /// Whether `u` solves `rows`·u = `rhs` exactly; `None` on overflow.
 fn solves(rows: &[Vec<Rational>], rhs: &[Rational], u: &[Rational]) -> Option<bool> {
     for (row, b) in rows.iter().zip(rhs) {

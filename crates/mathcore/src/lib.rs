@@ -50,7 +50,7 @@ pub use cas::calculus::{diff, expand_calculus, hessian_det, substitute, substitu
 pub use cas::canon::{Canon, expand};
 pub use cas::factor::{PolyFactors, factor};
 pub use cas::integrate::{Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, definite};
-pub use cas::linear::{MAX_UNKNOWNS, solve_linear};
+pub use cas::linear::{MAX_UNKNOWNS, nullspace, solve_linear};
 pub use cas::poly::{MAX_POLY_DEGREE, MAX_SEQUENCE_WORK, Poly, SquareFree, Subresultants};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use cas::solve::{Solutions, solve_equation};

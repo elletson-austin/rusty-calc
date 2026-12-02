@@ -60,10 +60,8 @@ pub enum Undecided {
     Relation,
     /// An exp in the tower: the hyperexponential case is I3f's.
     Exp,
-    /// A ln or atan over another ln or atan (ln(ln x), ln x·atan x): I3e2's.
-    Nested,
-    /// A log part whose residues aren't rational (they are constants: it exists, but
-    /// writing it over K(t) with algebraic numbers is I3e2's).
+    /// A log part over a tower whose residues are roots of degree 3 or more (constants: it
+    /// exists, but a `rootsum` of logs of polynomials in a ln or atan isn't written yet).
     Residues,
     /// Past a bound: the tower's height, a power, or the numbers.
     TooBig,
@@ -90,11 +88,11 @@ impl fmt::Display for Undecided {
             Undecided::Function(name) => write!(f, "{name} isn't one of ln, exp and atan"),
             Undecided::Relation => write!(f, "a relation between its ln, exp and atan parts wasn't decided"),
             Undecided::Exp => write!(f, "it has an exp, and the exp case isn't decided yet"),
-            Undecided::Nested => {
-                write!(f, "it has a ln or atan of a ln or atan, and those aren't decided yet")
-            }
             Undecided::Residues => {
-                write!(f, "its log part needs residues that aren't rational, which aren't written yet")
+                write!(
+                    f,
+                    "its log part needs the roots of a polynomial of degree 3 or more, which aren't written yet over ln and atan"
+                )
             }
             Undecided::TooBig => write!(f, "it's past the Risch algorithm's bounds"),
         }
@@ -174,9 +172,9 @@ struct Reader<'a> {
     x: &'a str,
 }
 
-/// A step's result, `TooBig` when past a bound.
-fn bounded<T>(value: Option<T>) -> Result<T, Stop> {
-    value.ok_or(Stop::Undecided(Undecided::TooBig))
+/// A step's result, `TooBig` when past a bound (`?` turns it into a `Stop` here).
+pub fn bounded<T>(value: Option<T>) -> Result<T, Undecided> {
+    value.ok_or(Undecided::TooBig)
 }
 
 impl Reader<'_> {
@@ -191,13 +189,13 @@ impl Reader<'_> {
             Expr::Bin(BinOp::Pow, a, b) => self.power(a, b),
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.read(a)?, self.read(b)?);
-                bounded(match op {
+                Ok(bounded(match op {
                     BinOp::Add => a.checked_add(&b),
                     BinOp::Sub => a.checked_sub(&b),
                     BinOp::Mul => a.checked_mul(&b),
                     BinOp::Div => a.checked_div(&b),
                     BinOp::Pow => unreachable!("matched above"),
-                })
+                })?)
             }
             Expr::Call(func, u) => self.call(*func, u),
             Expr::Call2(func, ..) => Err(Undecided::Function(func.name().to_string()).into()),
@@ -218,7 +216,7 @@ impl Reader<'_> {
             let n = constant(b)?;
             let n = whole(&n).ok_or(Undecided::Root)?;
             let a = self.read(a)?;
-            return bounded(a.power(n));
+            return Ok(bounded(a.power(n))?);
         }
         if !free_vars(a).contains(self.x) {
             // a constant base: e^(b·ln a), and ln a is a constant (decision 3)
@@ -259,13 +257,13 @@ impl Reader<'_> {
             Func::Cosh => Ok(self.sinh_cosh(u)?.1),
             Func::Tanh => {
                 let (sinh, cosh) = self.sinh_cosh(u)?;
-                bounded(sinh.checked_div(&cosh))
+                Ok(bounded(sinh.checked_div(&cosh))?)
             }
-            Func::Sech => bounded(one.checked_div(&self.sinh_cosh(u)?.1)),
-            Func::Csch => bounded(one.checked_div(&self.sinh_cosh(u)?.0)),
+            Func::Sech => Ok(bounded(one.checked_div(&self.sinh_cosh(u)?.1))?),
+            Func::Csch => Ok(bounded(one.checked_div(&self.sinh_cosh(u)?.0))?),
             Func::Coth => {
                 let (sinh, cosh) = self.sinh_cosh(u)?;
-                bounded(cosh.checked_div(&sinh))
+                Ok(bounded(cosh.checked_div(&sinh))?)
             }
             Func::Atanh | Func::Acoth => {
                 // atanh u = (ln(1 + u) − ln(1 − u))/2, for |u| < 1; acoth u = (ln|u + 1| −
@@ -274,7 +272,7 @@ impl Reader<'_> {
                 let (plus, minus) = (bounded(one.checked_add(&u))?, bounded(one.checked_sub(&u))?);
                 let abs = func == Func::Acoth;
                 let (a, b) = (self.log(plus, abs)?, self.log(minus, abs)?);
-                bounded(a.checked_sub(&b).and_then(|d| d.checked_mul(&half)))
+                Ok(bounded(a.checked_sub(&b).and_then(|d| d.checked_mul(&half)))?)
             }
             Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot => {
                 Err(Undecided::Trig(func).into())
@@ -337,7 +335,7 @@ impl Reader<'_> {
 
     /// A new level on top for `monomial`.
     fn push(&mut self, monomial: Monomial) -> Result<usize, Stop> {
-        bounded(self.levels.push(monomial))
+        Ok(bounded(self.levels.push(monomial))?)
     }
 
     /// e^u (the structure theorem's second half).
@@ -353,7 +351,7 @@ impl Reader<'_> {
             let d = self.divisors.get(&level).copied().unwrap_or(1);
             let arg = bounded(u.checked_div(&Tower::Number(Rational::integer(i128::from(d)))))?;
             let level = self.push(Monomial::Exp(arg))?;
-            return bounded(Tower::symbol(level).power(d));
+            return Ok(bounded(Tower::symbol(level).power(d))?);
         };
         // u = Σ rᵢ·ln aᵢ + Σ rⱼ·bⱼ + c, so e^u = e^c·Π aᵢ^rᵢ·Π tⱼ^rⱼ
         let (mut value, mut c, mut restart) = (u.one(), u.clone(), false);

@@ -9,7 +9,39 @@
 //! ```
 
 use crate::cas::poly::{MAX_POLY_DEGREE, Poly};
+use crate::cas::risch::convert::{Undecided, bounded};
+use crate::cas::risch::levels::Levels;
+use crate::cas::risch::rational::MAX_LOG_DEGREE;
+use crate::cas::risch::tower::Tower;
 use crate::exact::Field;
+
+/// f in K(t), t level j's symbol, split by Hermite reduction for the tower's integrators
+/// (I3e): f = D(Σ fractions) + a/d + p, with a/d proper, d square-free (in t) and monic, and
+/// p a polynomial in t. Over a primitive t (ln or atan; x at level 1) every square-free d is
+/// normal, so the reduction always goes through.
+pub struct Split {
+    pub fractions: Vec<Tower>,
+    pub a: Poly<Tower>,
+    pub d: Poly<Tower>,
+    pub p: Poly<Tower>,
+}
+
+/// f split at level j (see `Split`); `TooBig` past a bound (a denominator of degree past
+/// `MAX_LOG_DEGREE` among them).
+pub fn split(levels: &Levels, j: usize, f: &Tower) -> Result<Split, Undecided> {
+    let (num, den) = f.parts(j);
+    if den.degree().is_none_or(|d| d > MAX_LOG_DEGREE) {
+        return Err(Undecided::TooBig);
+    }
+    let (p, remainder) = bounded(num.div_rem(&den))?;
+    let derive = |q: &Poly<Tower>| levels.derivative_poly(j, q);
+    let gcd = |a: &Poly<Tower>, b: &Poly<Tower>| a.monic_gcd(b);
+    let Reduced { fractions, a, d } = bounded(hermite(&remainder, &den, gcd, derive))?;
+    let fractions = fractions.into_iter().map(|(b, under)| Tower::of(j, b, under)).collect();
+    // Hermite's remainder may have a polynomial part (D of the fractions' numerators)
+    let (extra, a) = bounded(a.div_rem(&d))?;
+    Ok(Split { fractions: bounded(fractions)?, a, d, p: bounded(p.checked_add(&extra))? })
+}
 
 /// What Hermite reduction gives for ∫ a/d: the rational part as fractions bᵢ/dᵢ, and what's
 /// left, a*/d* with d* square-free (with respect to t), so ∫ a/d = Σ bᵢ/dᵢ + ∫ a*/d*.

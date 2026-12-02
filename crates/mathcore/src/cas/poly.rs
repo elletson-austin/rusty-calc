@@ -202,6 +202,25 @@ impl<K: Field> Poly<K> {
         Some(value)
     }
 
+    /// The polynomial of degree below `points.len()` through the points (xᵢ, yᵢ), the xᵢ
+    /// different, in Newton's form: h = 0, then for each point h + q·(y − h(x))/q(x), with
+    /// q the product of (t − x) over the points before, which is 0 at each of them, so h
+    /// keeps their values. `None` for two equal xᵢ, more than `MAX_POLY_DEGREE` + 1 points,
+    /// or past a bound. I3e2 evaluates a resultant at numbers and reads it back this way.
+    pub fn interpolate(points: &[(K, K)]) -> Option<Poly<K>> {
+        if points.len() > MAX_POLY_DEGREE + 1 {
+            return None;
+        }
+        let Some((x, _)) = points.first() else { return Some(Poly::zero()) };
+        let (mut h, mut q) = (Poly::zero(), Poly::constant(x.one()));
+        for (x, y) in points {
+            let correction = y.checked_sub(&h.eval(x)?)?.checked_div(&q.eval(x)?)?;
+            h = h.checked_add(&q.checked_scale(&correction)?)?;
+            q = q.checked_mul(&Poly::new(vec![x.negate(), x.one()])?)?;
+        }
+        Some(h)
+    }
+
     /// self/divisor when it divides exactly; `None` when it doesn't, or past a bound.
     pub fn exact_quotient(&self, divisor: &Poly<K>) -> Option<Poly<K>> {
         let (q, r) = self.div_rem(divisor)?;
@@ -344,6 +363,11 @@ impl<K: Field> Poly<K> {
             leads.push(lead.clone());
             deltas.push(delta);
             betas.push(beta.clone());
+            if r[i].degree() == Some(0) {
+                // the remainder by a constant is 0: working it out multiplies by the constant's
+                // powers for nothing, which over a tower took 14 s of fraction arithmetic (I3e2)
+                break;
+            }
             spent = charge(spent, &r[i - 1])?;
             let next = r[i - 1].pseudo_rem(&r[i])?.checked_scale(&one.checked_div(&beta)?)?;
             if next.is_zero() {

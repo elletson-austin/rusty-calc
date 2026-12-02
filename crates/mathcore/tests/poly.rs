@@ -341,3 +341,17 @@ fn polynomials_modulo_a_prime() {
     assert_eq!(p7(&[1, 0, 1]).resultant(&p7(&[5, 1])), Some(ModP::new(5, 7)));
     assert!(ModP::new(3, 7).checked_div(&ModP::new(0, 7)).is_none());
 }
+
+#[test]
+fn interpolation_through_points() {
+    // x² − x + 3 through x = 0, 1, 2: 3, 3, 5
+    let points =
+        |xs: &[i128], ys: &[i128]| xs.iter().zip(ys).map(|(&x, &y)| (r(x, 1), r(y, 1))).collect::<Vec<_>>();
+    assert_eq!(Poly::interpolate(&points(&[0, 1, 2], &[3, 3, 5])), Some(p(&[3, -1, 1])));
+    // fewer points than the degree's: the lowest-degree one through them
+    assert_eq!(Poly::interpolate(&points(&[1, 2], &[2, 2])), Some(p(&[2])));
+    // fractions at fractional points; none; the same x twice
+    assert_eq!(Poly::interpolate(&[(r(1, 2), r(1, 3))]), Some(Poly::constant(r(1, 3))));
+    assert_eq!(Poly::<Rational>::interpolate(&[]), Some(Poly::zero()));
+    assert_eq!(Poly::interpolate(&points(&[1, 1], &[2, 3])), None);
+}

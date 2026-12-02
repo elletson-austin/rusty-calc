@@ -135,17 +135,19 @@ fn not_found_says_why_when_outside_what_risch_decides() {
         assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
         assert!(message.contains(why), "{text}: {message}");
     }
-    // read into a tower, but not decided yet: the exp case is I3f's, nesting I3e2's
+    // read into a tower, but not decided yet: the exp case is I3f's, residues of degree 3
+    // over a ln I3e2 leaves
     assert_eq!(
         message("e^(x^2)"),
         "no antiderivative found for e^x^2 (it may have none in elementary functions; undecided \
          because it has an exp, and the exp case isn't decided yet)"
     );
-    assert!(
-        message("ln(ln(x))").ends_with(
-            "undecided because it has a ln or atan of a ln or atan, and those aren't decided yet)"
-        )
-    );
+    assert!(message("1/(x*ln(x)^3 + x*ln(x) + x)").ends_with(
+        "undecided because its log part needs the roots of a polynomial of degree 3 or more, which \
+         aren't written yet over ln and atan)"
+    ));
+    // an exp below a ln that the integrand reaches: I3f's too
+    assert!(message("ln(e^(x^2) + 1)").ends_with("the exp case isn't decided yet)"));
 }
 
 #[test]
@@ -163,11 +165,17 @@ fn risch_proves_there_is_none() {
         let message = antiderivative(&p(text), "x").unwrap_err().message;
         assert_eq!(message, format!("{shown} has no elementary antiderivative"));
     }
+    // I3e2: towers of ln and atan. ln(ln x) (its lead needs b = x, leaving ∫ −1/ln x);
+    // ln x·atan x (the dilogarithm again); atan(ln x), ln(atan x), 1/ln(ln x), ln(1 + ln x)
+    for text in ["ln(ln(x))", "ln(x)*atan(x)", "atan(ln(x))", "ln(atan(x))", "1/ln(ln(x))", "ln(1 + ln(x))"] {
+        let message = antiderivative(&p(text), "x").unwrap_err().message;
+        assert_eq!(message, format!("{text} has no elementary antiderivative"));
+    }
 }
 
 #[test]
 fn risch_finds_what_sin_misses() {
-    // I3e1: each differentiated back by `integral`, and found by the Risch algorithm alone
+    // I3e: each differentiated back by `integral`, and found by the Risch algorithm alone
     // (SIN's substitutions and parts don't reach them)
     for (text, expected) in [
         // D(x/(ln x + 1)): Hermite's rational part
@@ -176,6 +184,20 @@ fn risch_finds_what_sin_misses() {
         ("(ln(x)^2 + x)/(ln(x) + x)^2", "x - x^2/(x + ln(x))"),
         // D(atan(x)²·x)
         ("atan(x)^2 + 2*x*atan(x)/(x^2 + 1)", "x*atan(x)^2"),
+        // I3e2, towers: D(x·ln(ln x)), whose parts ∫ ln(ln x) and ∫ 1/ln x have none
+        ("ln(ln(x)) + 1/ln(x)", "x*ln(ln(x))"),
+        // D(x·ln x·atan x) and D(x·atan(ln x))
+        ("ln(x)*atan(x) + atan(x) + x*ln(x)/(x^2 + 1)", "x*atan(x)*ln(x)"),
+        ("atan(ln(x)) + 1/(1 + ln(x)^2)", "x*atan(ln(x))"),
+        // three levels: D(x·atan x·ln(ln x))
+        ("ln(ln(x))*atan(x) + atan(x)/ln(x) + x*ln(ln(x))/(x^2 + 1)", "x*atan(x)*ln(ln(x))"),
+        // residues ±i, one level down from the top: an atan
+        ("ln(ln(x)) + 1/ln(x) + 1/(x*(ln(x)^2 + 1))", "x*ln(ln(x)) + atan(ln(x))"),
+        // residues ±√2/4: logs with √2
+        (
+            "ln(ln(x)) + 1/ln(x) + 1/(x*(ln(x)^2 - 2))",
+            "x*ln(ln(x)) + ln(abs(ln(x) - sqrt(2)))*sqrt(2)/4 - ln(abs(ln(x) + sqrt(2)))*sqrt(2)/4",
+        ),
     ] {
         assert_eq!(integral(text), expected, "∫ {text}");
         let steps = antiderivative(&p(text), "x").unwrap().steps;
