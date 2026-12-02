@@ -119,13 +119,15 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
         by the structure theorems); "may have none" says why when it's outside the scope
         ("sin is a trig function, and those aren't decided yet")
   - [ ] I3e–I3f: the ln and exp cases ("e^(x^2) has no elementary antiderivative")
-  - [ ] A gcd for the tower that doesn't nest Euclid's level by level (I3d bounds it with
-        `MAX_EUCLID_WORK`; I3e will take many more gcds)
-  - [ ] SIN takes minutes on nine nested ln(1/u + x²) or atan(u² + 1/x) before giving up
-        (found by I3d's stress test; its budget doesn't bound that)
-- [ ] ∫ (((y·x)³)²)³ dx definite: the exact answer's coefficient over an approximate
-      1.9e324 overflows to NaN (`exact_definite_integrals_match_numeric`, 20 000-case run on
-      2026-12-01; fails at the commit before I3d too)
+  - [x] A gcd for the tower that doesn't nest Euclid's level by level: a gcd in
+        t₁ … t_k over ℚ by Brown's modular algorithm (`cas/mpoly.rs`, 2026-12-01;
+        `MAX_EUCLID_WORK` is gone)
+  - [x] SIN took minutes on nine nested ln(1/u + x²) or atan(u² + 1/x) before giving up:
+        u-substitution simplified f/u′ for every u; now a size budget per integral
+        (`MAX_SUBSTITUTION_WORK`), seconds in debug (2026-12-01)
+- [x] ∫ (((y·x)³)²)³ dx definite was NaN: the exact answer n·y¹⁸/d had n and d each past
+      f64's range, so compile made ∞/∞; it now works out n/d exactly first
+      (`coefficient_over` in compile.rs, 2026-12-01)
 
 ## Derivatives (front D, docs/design/derivatives.md)
 - [x] Dual numbers: derivatives' values at points from the evaluator (gradient arrows,

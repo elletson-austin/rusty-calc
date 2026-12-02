@@ -34,20 +34,32 @@ fn undecided(text: &str) -> Undecided {
     }
 }
 
-/// f and g agree, relatively, at every point in (−3, 3) where both are finite: how many
-/// such points there were.
+/// f and g agree, relatively, at every point in (−3, 3) where both are finite and f can be
+/// worked out in floats (`ill_conditioned`): how many such points there were.
 fn same_values(f: &Expr, g: &Expr, text: &str) -> usize {
     let (cf, cg) = (compile(f, &["x"]).unwrap(), compile(g, &["x"]).unwrap());
     let mut compared = 0;
     for i in 0..60 {
         let x = -2.95 + 0.1 * f64::from(i) + 0.0123;
         let (a, b) = (cf.eval(&[x]), cg.eval(&[x]));
-        if a.is_finite() && b.is_finite() && a.abs() < 1e12 {
+        if a.is_finite() && b.is_finite() && a.abs() < 1e12 && !ill_conditioned(f, x) {
             assert!((a - b).abs() <= 1e-9 * (1.0 + a.abs()), "{text} at x = {x}: {a} vs {g} = {b}");
             compared += 1;
         }
     }
     compared
+}
+
+/// Whether f has an atanh or acoth whose argument is within 10⁻⁵ of ±1 at x: there its
+/// rounding (10⁻¹⁶) is multiplied by 1/(1 − u²), past the 10⁻⁹ `same_values` allows.
+/// atanh(tanh(eˣ)) is eˣ, but at x = 2.56, tanh(13) is 1 − 10⁻¹¹ and the float is off in
+/// the 7th digit (the 20 000-case run).
+fn ill_conditioned(f: &Expr, x: f64) -> bool {
+    let near_one = |u: &Expr| (1.0 - compile(u, &["x"]).unwrap().eval(&[x]).abs()).abs() < 1e-5;
+    match f {
+        Expr::Call(Func::Atanh | Func::Acoth, u) if near_one(u) => true,
+        _ => crate::lang::expr::children(f).into_iter().any(|child| ill_conditioned(child, x)),
+    }
 }
 
 #[test]
@@ -161,9 +173,9 @@ fn a_tower_past_max_tower_is_undecided() {
 #[test]
 fn tall_towers_end_at_the_bounds() {
     // derivatives that grow level by level (`levels::MAX_SIZE`), fractions with common
-    // factors at every level (`tower::MAX_EUCLID_WORK`): each height read, or past the
-    // bounds, quickly. (Through the integrator, SIN takes minutes on the taller ones before
-    // the tower is reached: tests/stress.rs has the heights it gets through.)
+    // factors at every level (gcds in t₁ … t_k, `MPoly::gcd`): each height read, or past
+    // the bounds, quickly. Since the gcd stopped nesting, ln(1/u + x²) is read four deep
+    // (three before), in a tenth of the time; the derivatives' bound stops the rest.
     let shapes: [fn(&str) -> String; 3] = [
         |u| format!("1/(e^(1/({u} + 1)) + x)"),
         |u| format!("ln(1/({u}) + x^2)"),
@@ -178,4 +190,7 @@ fn tall_towers_end_at_the_bounds() {
             }
         }
     }
+    let four = (0..4).fold("x".to_string(), |u, _| shapes[1](&u));
+    let (levels, _) = to_tower(&parse(&four).unwrap(), "x").unwrap_or_else(|why| panic!("{four}: {why}"));
+    assert_eq!(levels.top(), 5, "{four}: x and four lns");
 }

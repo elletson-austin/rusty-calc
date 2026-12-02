@@ -499,12 +499,14 @@ what Risch decides now says why; one inside it reads into a tower, for I3e and I
     cheap check at more points refutes it first.
   - Derivatives grow with the chain rule: eight nested 1/(e^(1/(… + 1)) + x) triple in size
     per level (3, 9, …, 2 187); `MAX_SIZE` (300) refuses past it, under 1 s in a debug build.
-  The real cure, a gcd that doesn't nest (Todo), matters more for I3e, which takes many.
-- **Found, not I3d's: SIN takes minutes** on nine nested ln(1/u + x²) or atan(u² + 1/x) before
-  failing (its budget doesn't bound that); a Todo. The stress test uses heights it gets through.
-- **Found, not I3d's: a definite integral overflows**: the 20 000-case run drew ∫ (((y·x)³)²)³
-  dx, whose exact coefficient over an approximate 1.9e324 is NaN; the commit before I3d fails
-  the same way. A Todo; its seed isn't kept (it would fail every run until fixed).
+  The real cure, a gcd that doesn't nest, came after I3d ("The tower's gcd", below):
+  `MAX_EUCLID_WORK` is gone.
+- **Found, not I3d's: SIN took minutes** on nine nested ln(1/u + x²) or atan(u² + 1/x) before
+  failing: u-substitution simplified f/u′ for each of ~50 u's. Fixed after I3d with a size
+  budget per integral (`MAX_SUBSTITUTION_WORK`); the stress test runs nine deep.
+- **Found, not I3d's: a definite integral was NaN**: the 20 000-case run drew ∫ (((y·x)³)²)³
+  dx, whose exact answer n·y¹⁸/d (d printed 1.9e324) has n and d each past f64's range, so
+  compiled it was ∞/∞. Fixed after I3d: compile works out n/d exactly first.
 - **An unused level stays:** e^(ln x) reads as x, but the ln x met on the way stays in the
   tower. Harmless: Risch works at the level of the number itself, and a "none" over a
   bigger tower is one over the smaller.
@@ -518,3 +520,63 @@ what Risch decides now says why; one inside it reads into a tower, for I3e and I
   `Tower` (field laws property), `Levels` (derivatives) and `relation`. `tests/integrate.rs`
   for the message; `towers_at_their_limits_stop_quickly` in stress. Planted: no drop to the
   lowest level (four tests failed), a sign flip in the exp case's constant (two failed).
+
+## The tower's gcd (2026-12-01, after I3d; the user's: "do that then")
+
+Reducing a tower's fraction takes a gcd of polynomials in t_k whose coefficients are numbers
+of the levels below. Euclid's algorithm there does arithmetic a level down at every step,
+and that arithmetic reduces fractions a level down, with Euclid's again: the cost multiplied
+level by level, so I3d bounded it (`MAX_EUCLID_WORK`) and refused past it.
+
+**Decided:** the symbols are independent (no polynomial relation holds between x, ln x, eˣ,
+… once the structure theorems have made each new), so as an algebra the tower is the
+fractions of polynomials in t₁ … t_k over ℚ. A gcd in t_k over the field below is then a gcd
+in ℚ[t₁, …, t_k] of the two polynomials with their denominators cleared: the denominators
+have no t_k, so they are numbers of the field below, and by Gauss's lemma the gcds agree up
+to such a number. That gcd is worked out by **Brown's modular algorithm** (Geddes, Czapor and
+Labahn, *Algorithms for Computer Algebra*, §7.4), as `Poly::gcd_by_primes` does it in one
+variable (O4b), with one step more per variable:
+
+1. Modulo a prime p, take out the contents in the last variable t_k; then at values b of
+   t_k, the gcd of a(b) and b(b), a problem in one variable fewer (recursively, down to one
+   variable, where it is Euclid's over ModP: nothing grows).
+2. Interpolate those gcds in t_k (Newton's form), each scaled to have the lead the true gcd
+   would, until there are more values than its degree in t_k can be; its primitive part is a
+   candidate, kept if it divides both. A value where the gcd comes out of higher degree is
+   unlucky and dropped; one of lower degree means the ones before were.
+3. Rebuild the coefficients from several primes by Chinese remainders (`Crt`), and keep the
+   primitive part when it divides both over ℚ.
+
+Every step is in fewer variables or modulo a prime, so nothing nests: the work is about the
+gcd's size times the degrees, not a product over the levels.
+
+**As built:** `cas/mpoly.rs`, `MPoly<K>`: terms by their exponent vectors in a `BTreeMap`
+(lexicographic, x₀ first), at most `MAX_TERMS` (10 000); `checked_add`, `checked_mul`,
+`eval` at one variable, `div_exact` (division on leading terms: `None` when it doesn't
+divide), `powers_of` and `times_power` for the tower's conversion, and `gcd` (primitive,
+positive lead) by `gcd_by_primes` and `gcd_mod_p`; at most `MAX_UNLUCKY` (8) unlucky values
+per variable. `Crt::push_zero` for a coefficient seen first at a later prime. In tower.rs,
+`gcd` keeps its two cheap ways first (over ℚ by `Poly::gcd`; gcd 1 shown at a point by
+`coprime`), then `flat_poly` (a polynomial in t_k as num/den in t₁ … t_k, den the product of
+its coefficients' different denominators), `MPoly::gcd`, and `unflat` back, made monic.
+
+- **Measured** (debug build): (a·b)/(c·b) with b of degree 2 in t₆ and coefficients down to
+  t₁ cancels in 0.04 s (Euclid's refused it). Nine nested ln(1/u + x²) now read four deep
+  (three before; three took 450 ms, now 50 ms); past that the derivatives' bound
+  (`MAX_SIZE`) stops them, not the gcd. The exp and atan shapes were already stopped by
+  `MAX_SIZE` and are unchanged.
+- **Tests:** in mpoly.rs, arithmetic and exact division, gcds in three variables (contents
+  in one variable, rational coefficients, 0 and numbers), coefficients past one prime (a
+  2¹⁰⁰ coefficient, four primes), and properties: gcd(a·c, b·c) divides both, is a multiple of
+  c, and leaves coprime cofactors; in one variable it is `Poly::gcd`'s answer. In tower.rs,
+  `common_factors_cancel_high_in_a_tall_tower` (fails with Euclid's: refused). Field laws,
+  risch_checks and stress unchanged, and 20 000-case runs of all of them pass.
+- **Found, an oracle's:** the 20 000-case run of `integrands_read_into_a_tower_keep_their_values`
+  drew atanh(tanh(eˣ)), which the tower reads as eˣ, rightly; the float check was off in the
+  7th digit, as tanh(13) is 1 − 10⁻¹¹ and atanh multiplies its rounding by 10¹¹. The check
+  now skips points where an atanh or acoth argument is within 10⁻⁵ of ±1 (`ill_conditioned`);
+  the case is a saved seed.
+- **Left for I3e:** the Risch algorithm's own gcds (square-free factoring, Hermite) are
+  `Poly<Tower>::monic_gcd`, Euclid's at the top level; each step's arithmetic below now goes
+  through this gcd, so it no longer nests, but the top level's remainders can still grow.
+  If they do, the same conversion runs them through `MPoly::gcd`.

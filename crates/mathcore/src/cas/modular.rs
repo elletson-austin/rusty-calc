@@ -95,6 +95,12 @@ impl Crt {
         Some(())
     }
 
+    /// One more number, 0 modulo every prime so far (`MPoly`'s gcd: a coefficient seen
+    /// for the first time, 0 modulo the primes before).
+    pub fn push_zero(&mut self) {
+        self.values.push(Integer::ZERO);
+    }
+
     /// The numbers as the residues' representatives nearest 0: in −m/2..=m/2. These are
     /// the numbers themselves when each is smaller than half the modulus.
     pub fn symmetric(&self) -> Vec<Integer> {

@@ -308,7 +308,10 @@ fn ticks((lo, hi): Range) -> Vec<(f64, String)> {
     }
     let first = (lo / spacing - 1e-9).ceil();
     let biggest = lo.abs().max(hi.abs());
-    let digits = (biggest.log10().floor() - spacing.log10().floor() + 1.0).clamp(1.0, 15.0) as usize;
+    let apart = biggest.log10().floor() - spacing.log10().floor() + 1.0;
+    // and every digit before the point, up to %g's six (60 to one digit is 6e+01)
+    let whole = (biggest.log10().floor() + 1.0).min(6.0);
+    let digits = apart.max(whole).clamp(1.0, 15.0) as usize;
     (0..MAX_TICKS)
         .map(|j| (first + j as f64) * spacing)
         .take_while(|v| *v <= hi + spacing * 1e-9)

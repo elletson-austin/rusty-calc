@@ -850,15 +850,15 @@ fn towers_at_their_limits_stop_quickly() {
     // I3d: when nothing finds an antiderivative, the integrand is read into a Risch tower to
     // say why it's undecided. Tall towers whose fractions share factors (gcds a level down
     // at every level), exps that are powers of each other (readings that start over), and
-    // big powers: each ends, decided or past a bound. Only heights SIN gets through: on
-    // nine nested ln(1/u + x²) or atan(u² + 1/x) SIN itself takes minutes (a Todo); the
-    // tower alone reads those up to nine deep (`tall_towers_end_at_the_bounds`)
+    // big powers: each ends, decided or past a bound. Nine nested ln(1/u + x²) or
+    // atan(u² + 1/x) took SIN itself minutes before u-substitution had a size budget
+    // (`MAX_SUBSTITUTION_WORK`); now seconds in debug
     let nest =
         |make: &dyn Fn(String) -> String, n: usize| (0..n).fold("x".to_string(), |inner, _| make(inner));
     let mut cases = vec![
         nest(&|u| format!("1/(e^(1/({u} + 1)) + x)"), 8),
-        nest(&|u| format!("ln(1/({u}) + x^2)"), 5),
-        nest(&|u| format!("atan(({u})^2 + 1/x)"), 4),
+        nest(&|u| format!("ln(1/({u}) + x^2)"), 9),
+        nest(&|u| format!("atan(({u})^2 + 1/x)"), 9),
         nest(&|u| format!("(e^({u}) + ln({u}))/(x + 1)"), 4),
         (1..=9).map(|k| format!("e^(x/{k})")).collect::<Vec<_>>().join(" + "),
         "e^(x^2)*(e^(x^2/3) + e^(x^2/5) + e^(x^2/7))^20".to_string(),

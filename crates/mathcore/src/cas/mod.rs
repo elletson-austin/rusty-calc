@@ -14,6 +14,7 @@ pub(crate) mod factor;
 pub(crate) mod integrate;
 pub(crate) mod linear;
 pub(crate) mod modular;
+pub(crate) mod mpoly;
 pub(crate) mod poly;
 pub(crate) mod risch;
 pub(crate) mod simplify;

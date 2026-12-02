@@ -18,6 +18,7 @@
 //! it belongs to (a fraction whose numerator and denominator are both constants is the
 //! constant, one level down: (2t₁)/t₁ is 2), in lowest terms, with a monic denominator.
 
+use crate::cas::mpoly::MPoly;
 use crate::cas::poly::Poly;
 use crate::exact::{Field, Rational};
 
@@ -77,11 +78,11 @@ impl Tower {
             return Some(Tower::Number(Rational::ZERO));
         }
         // a constant shares no factor of degree 1 or more: no gcd to take (the common
-        // case, and Euclid's at every level below is what costs in a tall tower)
+        // case, and the gcd is what costs in a tall tower)
         let (num, den) = if num.degree() == Some(0) || den.degree() == Some(0) {
             (num, den)
         } else {
-            let g = gcd(&num, &den)?;
+            let g = gcd(level, &num, &den)?;
             (exact_quotient(&num, &g)?, exact_quotient(&den, &g)?)
         };
         let (num, den) = (num.checked_scale(&den.lead()?.one().checked_div(&den.lead()?)?)?, den.monic()?);
@@ -152,12 +153,15 @@ impl Tower {
     }
 }
 
-/// The monic gcd. Over ℚ by primes (`Poly::gcd`, as `RatFn` did: Euclid's numbers grow).
-/// Otherwise by Euclid's algorithm in the field below, unless the gcd is shown to be 1
-/// first (`coprime`): each of Euclid's steps does arithmetic a level down, which takes gcds
-/// there, so in a tall tower its cost multiplies level by level (an 8-level test took
-/// minutes before, I3d).
-fn gcd(a: &Poly<Tower>, b: &Poly<Tower>) -> Option<Poly<Tower>> {
+/// The monic gcd of two polynomials in t_level. Over ℚ by primes (`Poly::gcd`). Otherwise,
+/// unless it's shown to be 1 first (`coprime`), as a gcd of polynomials in t₁ … t_level
+/// over ℚ (`MPoly::gcd`, Brown's modular algorithm): the symbols are independent, so with
+/// their denominators cleared (factors without t_level, which are numbers of the field
+/// below) a and b have the same gcd there, up to such a factor. Euclid's algorithm in the
+/// field below did arithmetic a level down at every step, which took gcds there, and so
+/// on down: its cost multiplied level by level (nine nested ln(1/u + x²) didn't finish in
+/// minutes, I3d), so it was bounded. This one doesn't nest.
+fn gcd(level: usize, a: &Poly<Tower>, b: &Poly<Tower>) -> Option<Poly<Tower>> {
     if let (Some(a), Some(b)) = (rational_poly(a), rational_poly(b)) {
         let g = a.gcd(&b)?.monic()?;
         return Poly::new(g.coeffs().iter().map(|c| Tower::Number(c.clone())).collect());
@@ -165,25 +169,52 @@ fn gcd(a: &Poly<Tower>, b: &Poly<Tower>) -> Option<Poly<Tower>> {
     if (0..COPRIME_TRIES).any(|i| coprime(a, b, i) == Some(true)) {
         return Some(Poly::constant(Tower::Number(Rational::ONE)));
     }
-    let below = a.coeffs().iter().chain(b.coeffs()).map(Tower::level).max().unwrap_or(0);
-    if below >= 2 && a.work().saturating_add(b.work()) > MAX_EUCLID_WORK {
-        return None;
-    }
-    a.monic_gcd(b)
+    let (a, b) = (flat_poly(a, level, level)?.0, flat_poly(b, level, level)?.0);
+    let g = a.gcd(&b)?;
+    let coeffs = g.powers_of(level - 1).iter().map(|c| unflat(c, level - 1)).collect::<Option<_>>()?;
+    Poly::new(coeffs)?.monic()
 }
 
-/// The most `Poly::work` the two inputs of Euclid's algorithm may have together, when their
-/// coefficients are of level 2 or more (over ℚ(t₁) the gcds a level down go by primes and
-/// don't nest, and `MAX_SEQUENCE_WORK` bounds Euclid's itself; applied there too, this
-/// refused (a·b)/b for small level-2 numbers: the 20 000-case run of the field laws).
-/// Each of its steps runs Euclid's a level down, whose budget (`MAX_SEQUENCE_WORK`) is
-/// its own, so the costs multiply level by level: nine nested ln(1/(… ) + x²) ran Euclid's
-/// on degree 8 over level-2 numbers of size 300 and didn't finish in minutes (I3d's stress
-/// test). Past it, `None`: the integrand is past the bounds. At 50 000 a tall tower took
-/// 4 s in a debug build; at 10 000, 0.05 s.
-const MAX_EUCLID_WORK: usize = 10_000;
+/// A number as num/den, polynomials in t₁ … t_vars over ℚ (t_k is variable k − 1), not
+/// in lowest terms.
+fn flat(t: &Tower, vars: usize) -> Option<(MPoly, MPoly)> {
+    match t {
+        Tower::Number(q) => Some((MPoly::constant(vars, q.clone()), MPoly::constant(vars, Rational::ONE))),
+        Tower::Fraction(f) => {
+            let (num, num_den) = flat_poly(&f.num, f.level, vars)?;
+            let (den, den_den) = flat_poly(&f.den, f.level, vars)?;
+            Some((num.checked_mul(&den_den)?, den.checked_mul(&num_den)?))
+        }
+    }
+}
 
-/// How many points `coprime` tries before Euclid's algorithm is left to decide.
+/// A polynomial in t_level as num/den over ℚ (`flat`): den is the product of its
+/// coefficients' different denominators, so it has no t_level.
+fn flat_poly(p: &Poly<Tower>, level: usize, vars: usize) -> Option<(MPoly, MPoly)> {
+    let (mut num, mut den) = (MPoly::zero(vars), MPoly::constant(vars, Rational::ONE));
+    for (k, c) in p.coeffs().iter().enumerate().filter(|(_, c)| !c.is_zero()) {
+        let (n, d) = flat(c, vars)?;
+        let term = n.times_power(level - 1, u32::try_from(k).ok()?)?;
+        if d == den {
+            num = num.checked_add(&term)?;
+        } else {
+            num = num.checked_mul(&d)?.checked_add(&term.checked_mul(&den)?)?;
+            den = den.checked_mul(&d)?;
+        }
+    }
+    Some((num, den))
+}
+
+/// A polynomial in t₁ … t_level over ℚ as a number at `level` (or below, when it is).
+fn unflat(m: &MPoly, level: usize) -> Option<Tower> {
+    if level == 0 {
+        return Some(Tower::Number(m.lead().map_or(Rational::ZERO, |(_, c)| c.clone())));
+    }
+    let coeffs = m.powers_of(level - 1).iter().map(|c| unflat(c, level - 1)).collect::<Option<_>>()?;
+    Tower::poly(level, Poly::new(coeffs)?)
+}
+
+/// How many points `coprime` tries before `MPoly::gcd` is left to decide.
 const COPRIME_TRIES: usize = 2;
 
 /// Whether a and b (polynomials in t_k, coefficients from below) are shown to have gcd 1
@@ -366,6 +397,22 @@ mod tests {
         // a polynomial in t₂ whose coefficients mix levels 0 and 1: t₁·t₂ + 3, over t₁
         let mixed = Tower::poly(2, p(vec![q(3), t1.clone()])).unwrap();
         assert_eq!(mixed.checked_sub(&q(3)).unwrap().checked_div(&t1), Some(t2));
+    }
+
+    #[test]
+    fn common_factors_cancel_high_in_a_tall_tower() {
+        // (a·b)/(c·b) is a/c, b a factor of degree 2 in t₆ whose coefficients run down to
+        // t₁: Euclid's algorithm in the field below took gcds a level down at every step,
+        // and so on down (bounded, it refused this); the gcd over ℚ in t₁ … t₆ doesn't nest
+        let t: Vec<Tower> = (1..=6).map(Tower::symbol).collect();
+        let sum = |xs: &[Tower]| xs.iter().fold(q(0), |s, x| s.checked_add(x).unwrap());
+        let mul = |x: &Tower, y: &Tower| x.checked_mul(y).unwrap();
+        let over = |x: &Tower, y: &Tower| x.checked_div(y).unwrap();
+        let b = sum(&[mul(&t[5], &t[5]), mul(&mul(&t[4], &t[3]), &t[5]), over(&q(1), &t[0]), t[2].clone()]);
+        let a = sum(&[mul(&t[5], &t[1]), over(&t[4], &t[2]), q(3)]);
+        let c = sum(&[t[5].clone(), mul(&t[3], &t[3]), over(&q(-1), &sum(&[t[0].clone(), q(1)]))]);
+        let quotient = over(&mul(&a, &b), &mul(&c, &b));
+        assert_eq!(quotient, over(&a, &c));
     }
 
     #[test]

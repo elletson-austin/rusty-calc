@@ -277,3 +277,15 @@ fn root_sums_are_accurate_where_roots_differ_in_size() {
     let found = integral("(-7*x^6 - 4*x^5 + 8*x^4 - x^3 + 8*x^2 + 3)/(x^5/5 + 7*x^4 - 4*x^3 + 1)");
     assert!(found.contains("rootsum(z^5 + 35*z^4 - 20*z^3 + 5, z,"), "{found}");
 }
+
+#[test]
+fn exact_answers_past_f64_still_evaluate() {
+    // 16-digit ends to the 21st power: the answer's numerator and denominator each pass
+    // f64's range (over 300 digits), though their quotient doesn't, so each alone was ∞ and
+    // the value NaN (found by exact_definite_integrals_match_numeric)
+    let (lo, hi) = (0.123_456_789_012_345_6_f64, 0.987_654_321_098_765_4_f64);
+    let exact = p("integrate(y^20*x^20, x, 0.1234567890123456, 0.9876543210987654)");
+    assert!(!matches!(exact, Expr::Integrate { .. }), "{exact}");
+    let value = compile(&exact, &["y"]).unwrap().eval(&[1.2]);
+    assert_close(value, 1.2f64.powi(20) * (hi.powi(21) - lo.powi(21)) / 21.0, 1e-12, 0.0);
+}

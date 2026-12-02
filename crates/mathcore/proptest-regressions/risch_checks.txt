@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 0e25e25aa67b7465cde636ed8f7c4ef283a7fe8ce6ae7a0556accb8f59fac315 # shrinks to text = "atanh((3) / (x))"
+cc 04d3f9375b26b71d8fce533cbaf35c68293aac00871e75e5a19ab4f49caa862e # shrinks to text = "atanh(tanh(e^(x)))"

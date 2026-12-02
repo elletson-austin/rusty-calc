@@ -120,6 +120,10 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       modular.rs (primes, residues, Chinese
                       remainders, rational reconstruction: the
                       numbers on the way stay the answer's size),
+                      mpoly.rs (polynomials in several variables,
+                      their gcd by Brown's modular algorithm: what
+                      the Risch tower's gcd runs on, its symbols
+                      being independent),
                       integrate.rs (C3: antiderivatives by SIN's
                       methods, table, u-substitution, parts,
                       partial fractions; exact definite integrals

@@ -35,7 +35,7 @@ use crate::cas::simplify::simplify;
 use crate::cas::trig_integrals::{product_to_sum, trig_power};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Constant, Expr, Func, free_vars};
+use crate::lang::expr::{BinOp, Constant, Expr, Func, free_vars, size};
 use crate::lang::number::Number;
 
 /// How deep u-substitution and parts may call the integrator again.
@@ -46,6 +46,12 @@ const BUDGET: usize = 400;
 
 /// How many subexpressions u-substitution tries as u.
 const MAX_SUBSTITUTIONS: usize = 24;
+
+/// How much u-substitution may simplify in one antiderivative: each u tried costs the
+/// integrand's size plus u′'s (`size`), and simplifying f/u′ is most of SIN's time. Nine
+/// nested ln(1/u + x²) tried 47 u's at about 600 each, 2.6 s in release at seven deep and
+/// minutes in debug at nine; across the tests, integrals that are found spend at most 3 600.
+const MAX_SUBSTITUTION_WORK: usize = 10_000;
 
 /// What the integrator did, in order (decision 4: recorded now, shown later).
 #[derive(Debug, Clone, PartialEq)]
@@ -89,7 +95,13 @@ pub struct Integrated {
 /// is `x {x ≠ 0}`). Other variables are constants. An error when no method finds one.
 pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
     let integrand = simplify(&expand_calculus(f)?);
-    let mut work = Integrator { budget: BUDGET, depth: 0, steps: Vec::new(), risch: true };
+    let mut work = Integrator {
+        budget: BUDGET,
+        substitution_work: MAX_SUBSTITUTION_WORK,
+        depth: 0,
+        steps: Vec::new(),
+        risch: true,
+    };
     let Some(found) = work.integrate_or_risch(&integrand.expr, x) else {
         // why the Risch algorithm can't decide, when the integrand is outside its scope
         // (I3d, i3-risch.md "I3d decided", decision 1); inside it, I3e and I3f will
@@ -141,6 +153,8 @@ pub(super) type Factor = (Expr, i64);
 
 struct Integrator {
     budget: usize,
+    /// What's left of `MAX_SUBSTITUTION_WORK`.
+    substitution_work: usize,
     depth: usize,
     steps: Vec<Step>,
     /// Whether the Risch algorithm may run: off while a rational sum is tried term by term
@@ -334,6 +348,7 @@ impl Integrator {
             if matches!(&du, Expr::Num(n) if n.is_int(0)) {
                 continue;
             }
+            self.substitution_work = self.substitution_work.checked_sub(size(whole) + size(&du))?;
             let over = simplify(&Expr::bin(BinOp::Div, whole.clone(), du)).expr;
             let in_t = replace(&over, &u, &var(&t));
             if depends_on(&in_t, x) {

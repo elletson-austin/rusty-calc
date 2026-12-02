@@ -16,6 +16,7 @@
 use crate::cas::calculus::expand_calculus;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, free_vars};
+use crate::lang::number::Number;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
 use crate::numeric::dual::Dual;
@@ -117,7 +118,10 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
             Node::Slot(slot.expect("compile() checked every free variable is an input"))
         }
         Expr::Neg(f) => Node::Neg(go(f, scope)?),
-        Expr::Bin(op, a, b) => Node::Bin(*op, go(a, scope)?, go(b, scope)?),
+        Expr::Bin(op, a, b) => match coefficient_over(*op, a, b) {
+            Some((a, b)) => Node::Bin(*op, go(&a, scope)?, go(&b, scope)?),
+            None => Node::Bin(*op, go(a, scope)?, go(b, scope)?),
+        },
         Expr::Call(func, a) => Node::Call(*func, go(a, scope)?),
         Expr::Call2(func, a, b) => Node::Call2(*func, go(a, scope)?, go(b, scope)?),
         Expr::Diff(_, _) => unreachable!("expand_calculus() replaced every diff()"),
@@ -147,6 +151,40 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
             Node::Guarded(value, checks)
         }
     })
+}
+
+/// c·u / (d·v) with c and d exact, as Canon writes a coefficient (`n*y^18/d`), when c or
+/// d alone is past f64's range: (c/d)·u / v, the quotient worked out exactly first, so it
+/// isn't ∞/∞. `None` otherwise, to round each number as written.
+fn coefficient_over(op: BinOp, a: &Expr, b: &Expr) -> Option<(Expr, Expr)> {
+    if op != BinOp::Div {
+        return None;
+    }
+    let (Number::Exact(c), Number::Exact(d)) = (leading_number(a)?, leading_number(b)?) else {
+        return None;
+    };
+    if c.to_f64().is_finite() && d.to_f64().is_finite() {
+        return None;
+    }
+    let quotient = Number::Exact(c.checked_div(d)?);
+    Some((with_leading_number(a, quotient), with_leading_number(b, Number::int(1))))
+}
+
+/// The number a product starts with: e itself, or the leftmost factor of a · b · ….
+fn leading_number(e: &Expr) -> Option<&Number> {
+    match e {
+        Expr::Num(n) => Some(n),
+        Expr::Bin(BinOp::Mul, a, _) => leading_number(a),
+        _ => None,
+    }
+}
+
+/// e with `leading_number(e)` replaced by n.
+fn with_leading_number(e: &Expr, n: Number) -> Expr {
+    match e {
+        Expr::Bin(BinOp::Mul, a, b) => Expr::bin(BinOp::Mul, with_leading_number(a, n), (**b).clone()),
+        _ => Expr::Num(n),
+    }
 }
 
 impl Compiled {

@@ -166,8 +166,7 @@ details are.
 - Bundle a math font as egui's fallback, so ℝ, →, ∇, ⚠ show (`values.md`, decision 15;
   needed before types appear in messages). The `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
-  M6d; front G may take it). The 3D box's tick labels at 60 read `6e+01` (seen in 5e2's
-  screenshots).
+  M6d; front G may take it).
 
 **Ideas to weigh when their steps are designed:** `docs/ideas.md` (U3–U7: implicit =
 contours, graphs as parametric surfaces, …; U1 and U2 were taken up as front D).

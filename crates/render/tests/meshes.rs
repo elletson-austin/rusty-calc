@@ -857,6 +857,18 @@ fn ticks_are_tidy_and_few_for_any_box() {
     }
 }
 
+#[test]
+fn tick_numbers_of_whole_tens_read_plainly() {
+    // 60 to one digit is 6e+01 (seen in 5e2's screenshots): ticks spaced 10 or more still
+    // print every digit of a number below a million, as %g does
+    let mesh = axes_mesh([(-60.0, 60.0), (0.0, 200.0), (-2e7, 2e7)], FRONT);
+    let texts: Vec<&str> = ticks(&mesh).iter().map(|l| l.text.as_str()).collect();
+    for plain in ["-60", "-40", "0", "40", "60", "50", "200"] {
+        assert!(texts.contains(&plain), "{plain} in {texts:?}");
+    }
+    assert!(texts.contains(&"2e+07"), "a big one stays short: {texts:?}");
+}
+
 // ---- regions: the piece inside, and the outline (M6d-3) ----
 
 /// `text` read as the editor reads line 2 of `[row, drawing]`: the plot it draws.
