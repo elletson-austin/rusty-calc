@@ -1,7 +1,7 @@
 # Track O: organization and foundations
 
-Status: O1–O6 done · Front: O · Touches: docs, Cargo workspace, tests
-Dates: recorded 2026-11-24; O1, O5 and O2a built 2026-11-24
+Status: O1–O6 done; O7–O8 open (a code review) · Front: O · Touches: docs, Cargo workspace, tests
+Dates: recorded 2026-11-24; O1, O5 and O2a built 2026-11-24; O7–O8 recorded 2026-12-02 and 03
 
 Moved from ROADMAP.md word for word; "O1 as built" added after.
 
@@ -317,3 +317,55 @@ exact/    Integer, Rational
 - Tests: the full tier passes 904, the 902 of before plus the two in `layers.rs` (a
   baseline counted in a git worktree had looked like 852: there one app test that saves
   files fails and cargo stopped early; `--no-fail-fast` gave 901 + 1).
+
+## O7 and O8: the code review (2026-12-02 and 03)
+
+The user asked whether the codebase is clean, after a knowledge graph of the repo
+(graphify, `graphify-out/`: 4,444 nodes, 167 communities; code read by AST, the 37 docs by
+model). Nothing built yet; the list is in ROADMAP.md, front O.
+
+**What holds** (checked, not taken from CLAUDE.md): `.unwrap()` in `src/` is almost all in
+`#[cfg(test)]` modules or `risch_checks.rs` (one in `numeric/compile.rs`); no `.expect(`;
+six `#[allow]`s (four the file-I/O opt-outs, two `too_many_arguments`); ~28k lines of
+source to ~19k of tests; crate and folder dependencies point down. Why it reads as
+disciplined: the rules are checked by machines (clippy.toml's bans, `unsafe` forbidden,
+`layers.rs`, HELP vs `RESERVED_NAMES`, commands printed back), hostile input is designed
+for (`MAX_DEPTH`, stack margins measured and held by stress tests), actions are pure and
+the document a value, and decisions have "as built" notes. The guardrails, not memory,
+keep the code clean, which is why CLAUDE.md growing (O7a) matters.
+
+**O7, concerns:**
+- O7a: CLAUDE.md's architecture block grows into a changelog of Risch files.
+- O7b: cycles among the files at the top of mathcore (`definitions ↔ work_out`,
+  `tangent ↔ work_out`, `lib.rs ↔ work_out`, `definitions ↔ equation`) and in
+  `numeric/` (`compile ↔ dual`, `compile ↔ root_sum`); `layers.rs` checks folders only.
+- O7c: big files with weak inner links (graphify's cohesion 0.055 around `meshes.rs`,
+  0.044 around `plot.rs`): `canon.rs` 1,416 lines, `actions.rs` 1,238, `meshes.rs` 1,133,
+  `plot.rs` 853.
+- O7d: `Expr` has 270 edges across 38 communities; every new variant touches canon,
+  calculus, compile, dual, integrate and wgsl.
+- O7e: the Risch scope against the course steps: the user's question.
+- O7f: 146 `_ =>` arms in `src/`; those sampled match egui events and tuples (allowed);
+  not all checked.
+- O7g: the I3f work was uncommitted.
+
+**O8, proposed fixes,** and what was decided about them:
+- Ratchets: O8a a line budget on CLAUDE.md and "Start here"; O8b a file-length cap whose
+  exemptions may only shrink; O8c a `_ =>` count that may only fall; O8d ranks for the top
+  of mathcore in `layers.rs`.
+- Types: O8e `#[must_use]` (none in `src/`); O8f a `Var` type for names, low priority (no
+  bug of the kind known); O8h traversal through `children()` / `with_children()`, found
+  mostly done already (`calculus.rs`, `canon.rs`, `integrate.rs`, `definitions.rs` use them),
+  so only a check of passes that match every variant needlessly.
+- O8g, nested work limits. Proposed: one `Budget` passed down in place of the ~40 limits.
+  The user's objection: merging limits loses exactly what failed. A design that kept it (a
+  `Site` per spend, sub-budgets) was sketched; **the user's call (2026-12-03): a test, not
+  a parameter**, no `&mut Budget` through the work-bounded functions. Where the limits
+  nest: `decide` runs once after SIN, but the rational case (`integrate_rational`) runs
+  inside SIN's search (`integrate.rs`, the end of `product` and u-substitution's
+  integrand), so up to `BUDGET` = 400 attempts can each start one. Probing ~35 such
+  integrands: all ended within 2 s in debug but one family, slow in the Risch algorithm
+  (`cas/i3-risch.md`, "Found by the code review": 50 s debug, 10 s release). So the stress
+  test waits for that fix: it would fail today.
+- Process: O8i retire the Python parity tests (Python frozen 2026-11-21); O8j run
+  `cargo-mutants` once on mathcore; O8k a "checked by" line in each design file.

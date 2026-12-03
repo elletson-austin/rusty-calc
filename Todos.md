@@ -17,6 +17,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [ ] R2: named points
   - [ ] R3: typed results (with Step 9)
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
+- [ ] O7–O8, the code review of 2026-12-02 (docs/design/organization.md, "O7 and O8";
+      the list in ROADMAP.md, front O): ratchet tests (CLAUDE.md's length, file length,
+      `_ =>` count, ranks at the top of mathcore), `#[must_use]`, nested work limits as a
+      stress test (not a parameter), retiring the Python parity tests
 
 ## Multivariable calculus (this semester)
 - [x] Contour / level curves of a surface: `contour z = x^2 + y^2`
@@ -126,6 +130,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [ ] Residues of degree 3 or more over a tower (a `rootsum` of logs of polynomials in a
         ln or atan), if wanted
   - [ ] I3f: the exp case ("e^(x^2) has no elementary antiderivative")
+  - [ ] Slow proofs of "none": x·ln(x)·eˣ·(eˣ¹¹ + 5)/(e¹²ˣ − 3e⁷ˣ + 2) takes 10 s in
+        release, 50 s in debug (x² doubles it); find where the time goes, then O8g's
+        stress test takes it ("Found by the code review")
   - [x] A gcd for the tower that doesn't nest Euclid's level by level: a gcd in
         t₁ … t_k over ℚ by Brown's modular algorithm (`cas/mpoly.rs`, 2026-12-01;
         `MAX_EUCLID_WORK` is gone)

@@ -20,6 +20,11 @@ under "Fronts"):
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
+- **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
+  growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
+  reach, the Risch scope, `_ =>` arms, committing I3f); O8a–O8k proposed fixes (ratchet
+  tests, `#[must_use]`, nested work limits as a stress test, retiring the Python parity
+  tests).
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
@@ -29,7 +34,7 @@ under "Fronts"):
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
 - **U, polish:** a bundled math font (needed before types show in messages).
 
-Track O is done. How the project got here, including earlier versions of this section:
+How the project got here, including earlier versions of this section:
 `docs/history.md`.
 
 ## Fronts
@@ -133,6 +138,62 @@ details are.
 - Done 2026-11-25: `hessdet`'s stack margin: the deepest `sin(…)` took ~897 KB of the 1 MB
   stack, now ~450 KB (`derivative` and `expand_calculus` keep their recursive frames
   small; a stress test holds it to half; derivatives.md, "derivative's stack").
+- Open, from a code review on 2026-12-02 (a graphify graph of the repo, `graphify-out/`;
+  none designed yet; the findings and the user's decisions: organization.md, "O7 and O8"):
+  - O7a: CLAUDE.md's architecture block is growing into a changelog (the Risch files one
+    by one), as ROADMAP.md did twice. It loads every session: move the detail to
+    `cas/i3-risch.md`, keep one line per concern.
+  - O7b: the top of mathcore has no layers of its own. Cycles between its files:
+    `definitions ↔ work_out`, `tangent ↔ work_out`, `lib.rs ↔ work_out`,
+    `definitions ↔ equation`; in `numeric/`, `compile ↔ dual` and `compile ↔ root_sum`.
+    `tests/layers.rs` checks folders only. `work_out` is becoming the hub everything knows.
+  - O7c: big files with weak inner links: `cas/canon.rs` (1,416 lines), `actions.rs`
+    (1,238), `render/meshes.rs` (1,133), `plot.rs` (853). `actions.rs` matters most: every
+    new command passes through it.
+  - O7d: `Expr`'s reach (270 edges, 38 communities): each new variant touches canon,
+    calculus, compile, dual, integrate and wgsl. Exhaustive matches keep it safe; the cost
+    grows with every variant.
+  - O7e: the Risch scope, the user's question: is front I serving the course steps (S),
+    or competing with them for the time before next semester?
+  - O7f: audit the 146 `_ =>` arms in `src/` against the rule (no wildcard on our own
+    enums); the ones sampled match egui events and tuples, which is allowed.
+  - O7g: I3f1's and I3f2's work (`exponential.rs`, `log_part.rs`, `rde.rs`,
+    `logderivative.rs`, edits to a dozen files) is uncommitted.
+- Proposed, same review (fixes for O7 and more; none designed yet). Suggested order: O8e,
+  then O8a and O8d, then O8g.
+  - Ratchets, so the next bad thing fails a test:
+    - O8a: a line budget on CLAUDE.md, its architecture block, and this file's "Start
+      here" (fixes O7a for good).
+    - O8b: a file-length cap (~800 lines) on `src/`, the files over it today listed with
+      their sizes, which may only shrink (O7c without a refactor).
+    - O8c: a count of `_ =>` arms (146 on 2026-12-02) that may only fall (O7f as a rule).
+    - O8d: rank the files at the top of mathcore in `tests/layers.rs`, imports pointing
+      down only, exemptions listed (O7b).
+  - Types:
+    - O8e: `#[must_use]` on `Document`, `Outcome`, `Expr`, `Canon` and the pure functions
+      returning them (none in `src/` today): a dropped result is a silent no-op.
+    - O8f: a `Var` type for variable names, made only by a checking constructor, in place
+      of `String` (`Expr::Var`, `Diff`, `Integrate`, `RootSum`). Low priority: no bug of
+      this kind is known.
+    - O8g: nested work limits, checked by a test, not a parameter (the user's call,
+      2026-12-03: no `&mut Budget` threaded through the work-bounded functions; the ~40
+      separate limits stay, each saying what failed). A stress test in
+      `mathcore/tests/stress.rs` drives integrands where limits nest (SIN's search running
+      the rational Risch case per attempt, then `decide` on the tower) and holds each to a
+      time bound. Waits on a fix: probing found
+      `x*ln(x)*e^x*(e^(11x) + 5)/(e^(12x) - 3*e^(7x) + 2)` takes 50 s in debug, 10 s in
+      release after I3f2 ("has no elementary antiderivative", right but slow); with `x^2`,
+      104 s / 20 s. Without `ln(x)`, or with `sin(x)`, under a second. Where the time goes
+      (probably `decide`) isn't measured yet (`cas/i3-risch.md`, "Found by the code
+      review").
+    - O8h: traversals through `children()` / `with_children()` (`expr.rs`), which most
+      generic passes already use; check which passes still match every variant and
+      needn't (O7d).
+  - Process:
+    - O8i: retire the Python parity tests: turn the fixtures into ordinary expected-output
+      tests, drop `KNOWN_DIFFERENCES` and the Python scripts (Python frozen 2026-11-21).
+    - O8j: run `cargo-mutants` once on mathcore, to see which code no test checks.
+    - O8k: a "checked by" line in each design file naming the tests that enforce it.
 - Touches: the docs, the Cargo workspace, tests.
 
 **R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`

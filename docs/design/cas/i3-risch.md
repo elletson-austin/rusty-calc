@@ -722,3 +722,25 @@ the primitive case (Bronstein ch. 5) is done.
   the stress file runs its tests in parallel; the same at f925e89, before I3e2.
 - **Left:** I3f, the exp case. Residues of degree 3 or more over a tower, if wanted: `rootsum`
   would need logs of polynomials in a ln or atan.
+
+## Found by the code review: slow proofs of "none" (2026-12-03)
+
+Found while probing for O8g (organization.md, "O7 and O8"), timing integrands where the
+work limits nest. Right answers, too slow: an integral is worked out while its line is
+read, so the app would stall this long. Timed after I3f2, from `antiderivative`:
+
+| Integrand | debug | release |
+|---|---|---|
+| `x*e^x*(e^(11x) + 5)/(e^(12x) - 3*e^(7x) + 2)` | 0.97 s | 0.36 s |
+| `x*ln(x)*e^x*(e^(11x) + 5)/(e^(12x) - 3*e^(7x) + 2)` | 50 s | 9.9 s |
+| `x^2*ln(x)*e^x*(…the same)` | 104 s | 20 s |
+| `ln(x)*e^x*(…the same)` (before I3f2) | | 0.5 s |
+| `sin(x)*x*e^x*(…the same)` (before I3f2) | 0.05 s | |
+
+Each says "has no elementary antiderivative". The ln level times the polynomial in x
+multiplies the cost: x alone, or ln alone, is under a second. Probably `decide` (with sin, a
+trig function, `decide` stops at once and the whole is 45 ms), not SIN's search, but
+`decide` isn't public, so not measured alone. Before I3f2 the times were 55 s / 12 s and
+32 s in release for `x^2`: I3f2 didn't change it much. Open: where the time goes, then a
+bound or a fix; then O8g's stress test takes these cases (it would fail today at the
+30 s the other integration stress tests allow).
