@@ -21,12 +21,14 @@ pub struct ModP {
 impl ModP {
     /// n mod p, for a prime p below 2³¹ (taken on trust: the callers' primes come from
     /// `cas::modular::primes`).
+    #[must_use]
     pub fn new(n: u64, p: u64) -> ModP {
         assert!((2..1 << 31).contains(&p), "residues are modulo a prime below 2³¹");
         ModP { value: n % p, p }
     }
 
     /// An integer modulo p.
+    #[must_use]
     pub fn of(n: &Integer, p: u64) -> ModP {
         let r = n.magnitude_rem(p);
         // −|n| ≡ p − r
@@ -34,15 +36,18 @@ impl ModP {
     }
 
     /// The representative in 0..p.
+    #[must_use]
     pub fn value(self) -> u64 {
         self.value
     }
 
+    #[must_use]
     pub fn prime(self) -> u64 {
         self.p
     }
 
     /// 1/self (Fermat: a^(p−2)); `None` for 0.
+    #[must_use]
     pub fn inverse(self) -> Option<ModP> {
         (self.value != 0).then(|| ModP { value: pow_mod(self.value, self.p - 2, self.p), p: self.p })
     }

@@ -216,6 +216,7 @@ impl Canon {
     /// higher powers first, the number last (`x^2 + 2*x + 1`); a negative coefficient as
     /// subtraction; negative powers under one division (`-x/(2*y)`). `None` when that
     /// would be deeper than `MAX_DEPTH` (a sum of more terms than a chain can hold).
+    #[must_use]
     pub fn to_expr(&self) -> Option<Expr> {
         self.build().map(|built| built.expr)
     }

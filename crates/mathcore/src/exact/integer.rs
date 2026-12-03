@@ -86,6 +86,7 @@ impl Integer {
     /// how much larger: each division takes longer, and small divisors say less about a big
     /// number (I3a: 1/4 of `limit` at 256 bits, 1/400 at 2560). At least 100, so small
     /// factors still come out. `Integer::square_part` and `factor`'s divisors share it.
+    #[must_use]
     pub fn trial_limit(&self, limit: u64) -> u64 {
         let ratio = (self.bits().max(128) as f64 / 128.0).powi(2);
         ((limit as f64 / ratio) as u64).max(limit.min(100))
@@ -97,6 +98,7 @@ impl Integer {
     }
 
     /// How many bits the magnitude takes: 0 for 0, 3 for ±5.
+    #[must_use]
     pub fn bits(&self) -> u64 {
         match &self.0 {
             Repr::Small(n) => u64::from(64 - n.unsigned_abs().leading_zeros()),
@@ -105,6 +107,7 @@ impl Integer {
     }
 
     /// The value as an `i128`, when it fits.
+    #[must_use]
     pub fn to_i128(&self) -> Option<i128> {
         match &self.0 {
             Repr::Small(n) => Some(i128::from(*n)),
@@ -120,6 +123,7 @@ impl Integer {
     }
 
     /// The value as an `i64`, when it fits.
+    #[must_use]
     pub fn to_i64(&self) -> Option<i64> {
         match &self.0 {
             Repr::Small(n) => Some(*n),
@@ -127,10 +131,12 @@ impl Integer {
         }
     }
 
+    #[must_use]
     pub fn is_zero(&self) -> bool {
         self.0 == Repr::Small(0)
     }
 
+    #[must_use]
     pub fn is_even(&self) -> bool {
         match &self.0 {
             Repr::Small(n) => n % 2 == 0,
@@ -139,6 +145,7 @@ impl Integer {
     }
 
     /// −1, 0 or 1.
+    #[must_use]
     pub fn signum(&self) -> i32 {
         match &self.0 {
             Repr::Small(n) => n.signum() as i32,
@@ -152,10 +159,12 @@ impl Integer {
         }
     }
 
+    #[must_use]
     pub fn abs(&self) -> Integer {
         if self.signum() < 0 { -self } else { self.clone() }
     }
 
+    #[must_use]
     pub fn checked_add(&self, other: &Integer) -> Option<Integer> {
         if let (Repr::Small(a), Repr::Small(b)) = (&self.0, &other.0) {
             return Some(Integer::from(i128::from(*a) + i128::from(*b)));
@@ -174,10 +183,12 @@ impl Integer {
         sum.bounded()
     }
 
+    #[must_use]
     pub fn checked_sub(&self, other: &Integer) -> Option<Integer> {
         self.checked_add(&-other)
     }
 
+    #[must_use]
     pub fn checked_mul(&self, other: &Integer) -> Option<Integer> {
         self.mul_unbounded(other).bounded()
     }
@@ -197,6 +208,7 @@ impl Integer {
     /// The quotient rounded toward zero and the remainder (with self's sign), as Rust's
     /// `/` and `%`: 7 = 3·2 + 1, −7 = −3·2 − 1. `None` when dividing by zero. Never larger
     /// than self, so never past the bound when self isn't.
+    #[must_use]
     pub fn checked_div_rem(&self, other: &Integer) -> Option<(Integer, Integer)> {
         if other.is_zero() {
             return None;
@@ -214,6 +226,7 @@ impl Integer {
 
     /// |self| mod d, for d > 0, with nothing built: trial division and residues modulo
     /// primes, the hot loops of `factor` and the modular algorithms.
+    #[must_use]
     pub fn magnitude_rem(&self, d: u64) -> u64 {
         assert!(d != 0, "magnitude_rem needs a positive divisor");
         match &self.0 {
@@ -223,6 +236,7 @@ impl Integer {
     }
 
     /// The remainder of `checked_div_rem`; `None` when dividing by zero.
+    #[must_use]
     pub fn checked_rem(&self, other: &Integer) -> Option<Integer> {
         match (&self.0, &other.0) {
             (_, Repr::Small(0)) => None,
@@ -238,6 +252,7 @@ impl Integer {
 
     /// The greatest common divisor of the magnitudes; gcd(0, 0) is 0. Never larger than
     /// either, so never past the bound.
+    #[must_use]
     pub fn gcd(&self, other: &Integer) -> Integer {
         let (mut buf_a, mut buf_b) = ([0], [0]);
         let (mut a, mut b) = (self.view(&mut buf_a).1.to_vec(), other.view(&mut buf_b).1.to_vec());
@@ -258,6 +273,7 @@ impl Integer {
 
     /// The least common multiple of the magnitudes; 0 when either is 0. `None` past the
     /// bound.
+    #[must_use]
     pub fn checked_lcm(&self, other: &Integer) -> Option<Integer> {
         if self.is_zero() || other.is_zero() {
             return Some(Integer::ZERO);
@@ -269,6 +285,7 @@ impl Integer {
 
     /// self^k. 0^0 is 1. `None` past the bound, found before working it out when the
     /// answer must be too big (2^(10^9) costs nothing).
+    #[must_use]
     pub fn checked_pow(&self, k: u32) -> Option<Integer> {
         // |self| ≥ 2^(bits − 1), so the power has more than (bits − 1)·k bits
         let at_least = (self.bits().saturating_sub(1)).saturating_mul(u64::from(k));
@@ -296,6 +313,7 @@ impl Integer {
 
     /// The whole square root, if this is a perfect square (0, 1, 4, 9, …); `None` for a
     /// negative number or one that isn't a square.
+    #[must_use]
     pub fn sqrt_exact(&self) -> Option<Integer> {
         if self.signum() < 0 {
             return None;
@@ -311,6 +329,7 @@ impl Integer {
     /// out (fewer past 128 bits: `trial_limit`), and so does what's left if it's a square;
     /// a larger prime squared times something else stays in m, which is still k²·m = n,
     /// just not the simplest. `None` for n ≤ 0.
+    #[must_use]
     pub fn square_part(&self) -> Option<(Integer, Integer)> {
         if self.signum() <= 0 {
             return None;
@@ -344,6 +363,7 @@ impl Integer {
 
     /// The number written in decimal digits (`"123"`, no sign); `None` for anything else,
     /// or one past the bound.
+    #[must_use]
     pub fn from_decimal(digits: &str) -> Option<Integer> {
         if digits.trim_start_matches('0').len() > MAX_DIGITS {
             return None; // past the bound: don't read it all first

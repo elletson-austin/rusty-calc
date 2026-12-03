@@ -38,6 +38,7 @@ pub struct Simplified {
 impl Simplified {
     /// As one expression: the result with its guards (`x {x ≠ 0}`), which reads back as
     /// the same `Simplified`.
+    #[must_use]
     pub fn to_expr(&self) -> Expr {
         Expr::guarded(self.expr.clone(), self.guards.clone())
     }
@@ -47,12 +48,14 @@ impl Simplified {
 /// canonical form (a number past what can be worked out) or that would print too deep.
 /// Common polynomial factors cancel (`(x^2 - 1)/(x - 1)` is `x + 1 {x - 1 ≠ 0}`), and the
 /// expanded form is taken when it's strictly smaller (`x*(y + 1) - x*y` is `x`): C2d.
+#[must_use]
 pub fn simplify(expr: &Expr) -> Simplified {
     simplified(expr, Form::Smallest).unwrap_or_else(|| Simplified { expr: expr.clone(), guards: Vec::new() })
 }
 
 /// Like `simplify`, but never swapping in the expanded form: what `show` gives a line that
 /// asks for a form itself, `factor(…)` or `expand(…)` (C2 decision 12).
+#[must_use]
 pub fn simplify_keeping_form(expr: &Expr) -> Simplified {
     simplified(expr, Form::AsItIs).unwrap_or_else(|| Simplified { expr: expr.clone(), guards: Vec::new() })
 }

@@ -189,6 +189,7 @@ fn with_leading_number(e: &Expr, n: Number) -> Expr {
 }
 
 impl Compiled {
+    #[must_use]
     pub fn inputs(&self) -> &[String] {
         &self.inputs
     }
@@ -199,6 +200,7 @@ impl Compiled {
     }
 
     /// How many nodes one `eval` visits: a measure of how slow it is.
+    #[must_use]
     pub fn cost(&self) -> f64 {
         node_cost(&self.root)
     }
@@ -206,6 +208,7 @@ impl Compiled {
     /// The value at one point. `args` holds one value per input, in input order.
     ///
     /// Panics if `args` has the wrong length: that's a bug in the caller, not bad input.
+    #[must_use]
     pub fn eval(&self, args: &[f64]) -> f64 {
         assert_eq!(
             args.len(),
@@ -225,6 +228,7 @@ impl Compiled {
     /// where there is none (a kink, a jump), or ±∞ where it's infinite (√x at 0).
     ///
     /// Panics if `args` or `direction` has the wrong length: a bug in the caller.
+    #[must_use]
     pub fn eval_jvp(&self, args: &[f64], direction: &[f64]) -> (f64, f64) {
         assert_eq!(
             args.len(),
@@ -244,6 +248,7 @@ impl Compiled {
 
     /// Every partial derivative at `args`, in input order: one `eval_jvp` per input, each
     /// along that input's axis (∇f at a point, or the row of J(p) for this output).
+    #[must_use]
     pub fn gradient_at(&self, args: &[f64]) -> Vec<f64> {
         let n = self.inputs.len();
         (0..n)

@@ -16,8 +16,10 @@ use std::fmt::Debug;
 
 pub trait Field: Clone + PartialEq + Debug {
     /// 0 in this number's field.
+    #[must_use]
     fn zero(&self) -> Self;
     /// 1 in this number's field.
+    #[must_use]
     fn one(&self) -> Self;
     fn is_zero(&self) -> bool;
     fn checked_add(&self, other: &Self) -> Option<Self>;
@@ -26,6 +28,7 @@ pub trait Field: Clone + PartialEq + Debug {
     /// `None` when `other` is 0, or the result doesn't fit.
     fn checked_div(&self, other: &Self) -> Option<Self>;
     /// −self, which always fits.
+    #[must_use]
     fn negate(&self) -> Self;
     /// k·self, for a whole number k (the whole numbers are in every field, as 1 + 1 + ⋯):
     /// what a derivative's coefficients are multiplied by.

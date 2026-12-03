@@ -18,6 +18,7 @@ pub enum Plane {
 impl Plane {
     pub const ALL: [Plane; 3] = [Plane::Xy, Plane::Xz, Plane::Yz];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Plane::Xy => "xy",
@@ -26,11 +27,13 @@ impl Plane {
         }
     }
 
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Plane> {
         Plane::ALL.into_iter().find(|p| p.name() == name)
     }
 
     /// (horizontal axis, vertical axis, out-of-plane axis), as drawn on screen.
+    #[must_use]
     pub fn axes(self) -> (Axis, Axis, Axis) {
         match self {
             Plane::Xy => (Axis::X, Axis::Y, Axis::Z),
@@ -48,6 +51,7 @@ pub enum ViewMode {
 }
 
 impl ViewMode {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             ViewMode::ThreeD => "3d",
@@ -82,6 +86,7 @@ pub struct ViewState {
 }
 
 impl ViewState {
+    #[must_use]
     pub fn plane(&self) -> Option<Plane> {
         match self.mode {
             ViewMode::ThreeD => None,
@@ -89,11 +94,13 @@ impl ViewState {
         }
     }
 
+    #[must_use]
     pub fn is_2d(&self) -> bool {
         self.plane().is_some()
     }
 
     /// A 2D range: how much of `axis` the 2D views show, if fixed.
+    #[must_use]
     pub fn range_of(&self, axis: Axis) -> Option<(f64, f64)> {
         self.ranges.get(&axis).copied()
     }
@@ -109,6 +116,7 @@ impl ViewState {
     }
 
     /// Whether the current view has manual ranges (the 2D ones in 2D, the box's in 3D).
+    #[must_use]
     pub fn has_ranges(&self) -> bool {
         !self.current().is_empty()
     }
@@ -119,16 +127,19 @@ impl ViewState {
     }
 
     /// (horizontal range, vertical range) if both in-plane axes have manual ranges.
+    #[must_use]
     pub fn fixed_ranges(&self) -> Option<((f64, f64), (f64, f64))> {
         let (h, v, _) = self.plane()?.axes();
         Some((self.range_of(h)?, self.range_of(v)?))
     }
 
+    #[must_use]
     pub fn with_mode(&self, mode: ViewMode) -> ViewState {
         ViewState { mode, ..self.clone() }
     }
 
     /// This view with `axis`'s range set: a 2D range in a 2D view, a wall of the box in 3D.
+    #[must_use]
     pub fn with_range(&self, axis: Axis, lo: f64, hi: f64) -> ViewState {
         let mut new = self.clone();
         let ranges = if self.is_2d() { &mut new.ranges } else { &mut new.box_ranges };
@@ -138,6 +149,7 @@ impl ViewState {
 
     /// This view with the current view's ranges cleared (the 2D ones in 2D, the box's in
     /// 3D); the others stay.
+    #[must_use]
     pub fn without_ranges(&self) -> ViewState {
         let mut new = self.clone();
         let ranges = if self.is_2d() { &mut new.ranges } else { &mut new.box_ranges };
@@ -147,6 +159,7 @@ impl ViewState {
 
     /// The 3D view's box: each axis's wall, or `DEFAULT_RANGE` where none is set, in x, y,
     /// z order. 3D plots are drawn inside it and cut off at its walls.
+    #[must_use]
     pub fn bounds(&self) -> [(f64, f64); 3] {
         Axis::ALL.map(|axis| self.box_ranges.get(&axis).copied().unwrap_or(DEFAULT_RANGE))
     }

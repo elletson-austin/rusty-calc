@@ -35,6 +35,7 @@ pub enum Meaning {
 }
 
 /// What `text` means as a plot.
+#[must_use]
 pub fn meaning(text: &str) -> Meaning {
     let text = text.trim();
     let read = if is_parametric(text) { parametric_meaning(text) } else { equation_meaning(text) };

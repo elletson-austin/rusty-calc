@@ -143,6 +143,7 @@ pub struct Tangent {
 
 impl Tangent {
     /// The tangent at `inputs` (one per input of the graph), as a point in 3D.
+    #[must_use]
     pub fn at(&self, inputs: &[f64]) -> [f64; 3] {
         let mut p = [0.0; 3];
         let mut value = self.height;
@@ -157,6 +158,7 @@ impl Tangent {
     }
 
     /// The point of contact in 3D: (x, y, z).
+    #[must_use]
     pub fn contact(&self) -> [f64; 3] {
         self.at(&self.point)
     }

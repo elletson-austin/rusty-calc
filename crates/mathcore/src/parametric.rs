@@ -37,12 +37,14 @@ pub struct Parametric {
 impl Parametric {
     /// A list with no `t` in it and no range is a point, not a curve: `(1, 2, 3)`, `(a, b)`
     /// (z = 0 when there are two). Its coordinates, if so.
+    #[must_use]
     pub fn fixed_point(&self) -> Option<[f64; 3]> {
         let uses_t = self.components.iter().any(|c| free_vars(c).contains("t"));
         (!uses_t && !self.ranged).then(|| self.point(0.0))
     }
 
     /// The point at `t` (z = 0 for a two-component curve). NaN where it's undefined.
+    #[must_use]
     pub fn point(&self, t: f64) -> Point {
         let mut point = [0.0; 3];
         for (coordinate, component) in point.iter_mut().zip(&self.compiled) {
@@ -59,6 +61,7 @@ impl Parametric {
     /// Whether the curve's `axis` coordinate is 0 for every t: it's missing (z of a
     /// two-component curve) or works out to the number 0. Such a curve lies flat in the
     /// plane of the other two axes.
+    #[must_use]
     pub fn is_flat_along(&self, axis: Axis) -> bool {
         self.components
             .get(axis.index())
@@ -68,6 +71,7 @@ impl Parametric {
 
 /// Whether `text` is written as a parametric curve: a parenthesized list with a comma
 /// at its top level, like `(cos(t), sin(t))`. `(x + 1)*2` and `max(x, 1)` aren't.
+#[must_use]
 pub fn is_parametric(text: &str) -> bool {
     split_tuple(text).is_some_and(|(parts, _)| parts.len() > 1)
 }
@@ -108,6 +112,7 @@ pub fn parse_parametric_with(text: &str, defs: &Definitions) -> Result<Parametri
 
 /// `(a, b, c) rest` → (["a", "b", "c"], "rest"), splitting only at commas outside
 /// any inner parentheses. `None` if `text` doesn't start with a closed `(`.
+#[must_use]
 pub fn split_tuple(text: &str) -> Option<(Vec<&str>, &str)> {
     let text = text.trim();
     if !text.starts_with('(') {

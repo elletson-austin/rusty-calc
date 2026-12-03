@@ -42,6 +42,7 @@ pub struct DefinitionEntry {
 
 impl DefinitionEntry {
     /// The slider for this definition: `None` unless it's a constant that's a plain number.
+    #[must_use]
     pub fn slider(&self) -> Option<Slider> {
         let value = self.definition.number()?;
         Some(self.slider_range.unwrap_or_else(|| Slider::around(value)))
@@ -76,19 +77,23 @@ impl Slider {
     }
 
     /// The default: -10 to 10, widened to include `value`, in 100 steps.
+    #[must_use]
     pub fn around(value: f64) -> Slider {
         let (lo, hi) = (value.min(-10.0), value.max(10.0));
         Slider { lo, hi, step: (hi - lo) / 100.0 }
     }
 
+    #[must_use]
     pub fn lo(&self) -> f64 {
         self.lo
     }
 
+    #[must_use]
     pub fn hi(&self) -> f64 {
         self.hi
     }
 
+    #[must_use]
     pub fn step(&self) -> f64 {
         self.step
     }
@@ -124,15 +129,18 @@ impl Document {
     // ---- lines --------------------------------------------------------------------------
 
     /// Every line with its id, in order.
+    #[must_use]
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
 
+    #[must_use]
     pub fn line(&self, id: ObjectId) -> Option<&Line> {
         self.entries.iter().find(|e| e.id == id).map(|e| &e.line)
     }
 
     /// What line `id` means.
+    #[must_use]
     pub fn reading_of(&self, id: ObjectId) -> Option<&LineReading> {
         let index = self.index_of(id)?;
         Some(&self.reading.lines()[index])
@@ -143,6 +151,7 @@ impl Document {
     }
 
     /// A new document with `line` added at the end, and its id.
+    #[must_use]
     pub fn push_line(&self, line: Line) -> (Document, ObjectId) {
         let id = ObjectId(self.next_id);
         let mut entries = self.entries.clone();
@@ -152,6 +161,7 @@ impl Document {
 
     /// A new document with `lines` added at the end, read once (not once per line, as
     /// pushing them one by one would be), and their ids.
+    #[must_use]
     pub fn push_lines(&self, lines: Vec<Line>) -> (Document, Vec<ObjectId>) {
         let ids: Vec<ObjectId> = (0..lines.len() as u64).map(|i| ObjectId(self.next_id + i)).collect();
         let mut entries = self.entries.clone();
@@ -161,6 +171,7 @@ impl Document {
     }
 
     /// A new document with `line` inserted at `index` (clamped to the end), and its id.
+    #[must_use]
     pub fn insert_line(&self, index: usize, line: Line) -> (Document, ObjectId) {
         let id = ObjectId(self.next_id);
         let mut entries = self.entries.clone();
@@ -170,6 +181,7 @@ impl Document {
 
     /// A new document with line `id` replaced (its id and position kept). `None` if there's
     /// no such line.
+    #[must_use]
     pub fn with_line(&self, id: ObjectId, line: Line) -> Option<Document> {
         let index = self.index_of(id)?;
         let mut entries = self.entries.clone();
@@ -178,6 +190,7 @@ impl Document {
     }
 
     /// A new document with line `id`'s text set, its style kept.
+    #[must_use]
     pub fn with_line_text(&self, id: ObjectId, text: &str) -> Option<Document> {
         let line = Line { text: text.to_string(), ..self.line(id)?.clone() };
         self.with_line(id, line)
@@ -185,6 +198,7 @@ impl Document {
 
     /// A new document without line `id`, and without the lines indented under it (a row
     /// takes its block with it). `None` if there's no such line.
+    #[must_use]
     pub fn remove_line(&self, id: ObjectId) -> Option<Document> {
         let index = self.index_of(id)?;
         let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
@@ -201,6 +215,7 @@ impl Document {
 
     /// A new document without line `id` only (its block, if it has one, stays: those lines
     /// then belong to the row above, as in a text editor). `None` if there's no such line.
+    #[must_use]
     pub fn delete_line(&self, id: ObjectId) -> Option<Document> {
         let index = self.index_of(id)?;
         let mut entries = self.entries.clone();
@@ -210,6 +225,7 @@ impl Document {
 
     /// A new document with line `id` replaced by `lines` (at least one): the first keeps
     /// `id`, the rest get new ids, which are returned with it. `None` if there's no such line.
+    #[must_use]
     pub fn splice(&self, id: ObjectId, lines: Vec<Line>) -> Option<(Document, Vec<ObjectId>)> {
         let index = self.index_of(id)?;
         assert!(!lines.is_empty(), "a line is replaced by at least one line");
@@ -224,12 +240,14 @@ impl Document {
     }
 
     /// The line just above line `id`.
+    #[must_use]
     pub fn line_above(&self, id: ObjectId) -> Option<ObjectId> {
         let index = self.index_of(id)?;
         Some(self.entries.get(index.checked_sub(1)?)?.id)
     }
 
     /// The lines indented under row `id` (its block), in order.
+    #[must_use]
     pub fn block(&self, id: ObjectId) -> Vec<ObjectId> {
         let Some(index) = self.index_of(id) else { return Vec::new() };
         let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
@@ -237,6 +255,7 @@ impl Document {
     }
 
     /// The row an indented line `id` belongs to.
+    #[must_use]
     pub fn row_of(&self, id: ObjectId) -> Option<ObjectId> {
         let index = self.index_of(id)?;
         let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
@@ -251,10 +270,12 @@ impl Document {
 
     // ---- what the lines mean ------------------------------------------------------------
 
+    #[must_use]
     pub fn view(&self) -> &ViewState {
         &self.view
     }
 
+    #[must_use]
     pub fn with_view(&self, view: ViewState) -> Document {
         Document { view, ..self.clone() }
     }
@@ -264,6 +285,7 @@ impl Document {
         self.entries.iter().zip(self.reading.lines()).map(|(e, r)| (e, &r.item))
     }
 
+    #[must_use]
     pub fn plot(&self, id: ObjectId) -> Option<&Plot> {
         match &self.reading_of(id)?.item {
             Item::Plot(plot) => Some(plot),
@@ -284,23 +306,27 @@ impl Document {
         self.plots().filter(|(id, _)| !self.is_hidden(*id))
     }
 
+    #[must_use]
     pub fn is_hidden(&self, id: ObjectId) -> bool {
         self.line(id).is_some_and(|line| line.hidden)
     }
 
     /// A new document with line `id` hidden or shown. `None` if there's no such line.
+    #[must_use]
     pub fn with_hidden(&self, id: ObjectId, hidden: bool) -> Option<Document> {
         let line = Line { hidden, ..self.line(id)?.clone() };
         self.with_line(id, line)
     }
 
     /// No lines, the same view. Ids still aren't reused afterwards.
+    #[must_use]
     pub fn cleared(&self) -> Document {
         self.with_entries(Vec::new())
     }
 
     /// No lines and the default view, like a new document, but with this document's id
     /// counter: ids stay unique across `new` and `open` in one session.
+    #[must_use]
     pub fn blank(&self) -> Document {
         Document { next_id: self.next_id, ..Document::default() }
     }
@@ -308,6 +334,7 @@ impl Document {
     /// The same plots in the same order (and hidden alike), the same
     /// definitions and sliders (in any order) and the same view, whatever their ids: what a
     /// file records.
+    #[must_use]
     pub fn same_content(&self, other: &Document) -> bool {
         let by_name = |doc: &Document| -> BTreeMap<String, (Definition, Option<Slider>)> {
             let entries = doc.definitions().into_iter();
@@ -325,6 +352,7 @@ impl Document {
     // ---- definitions --------------------------------------------------------------------
 
     /// Every definition line that works, in order.
+    #[must_use]
     pub fn definitions(&self) -> Vec<DefinitionEntry> {
         self.items()
             .filter_map(|(e, item)| match item {
@@ -339,10 +367,12 @@ impl Document {
     }
 
     /// The definitions, worked out: what formulas are read against.
+    #[must_use]
     pub fn resolved(&self) -> &Definitions {
         self.reading.resolved()
     }
 
+    #[must_use]
     pub fn definition(&self, id: ObjectId) -> Option<&Definition> {
         match &self.reading_of(id)?.item {
             Item::Definition(definition) => Some(definition),
@@ -350,6 +380,7 @@ impl Document {
         }
     }
 
+    #[must_use]
     pub fn definition_named(&self, name: &str) -> Option<(ObjectId, &Definition)> {
         self.items().find_map(|(e, item)| match item {
             Item::Definition(definition) if definition.name() == name => Some((e.id, definition)),
@@ -395,6 +426,7 @@ impl Document {
 
     /// A new document with the slider range of definition `id` set. `None` if there's no such
     /// definition, or it has no slider (it isn't a plain number).
+    #[must_use]
     pub fn with_slider_range(&self, id: ObjectId, range: Slider) -> Option<Document> {
         self.definition(id)?.number()?;
         let line = Line { slider: Some(range), ..self.line(id)?.clone() };

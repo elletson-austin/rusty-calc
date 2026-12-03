@@ -33,12 +33,14 @@ impl Rational {
     pub const ONE: Rational = Rational { num: Integer::ONE, den: Integer::ONE };
 
     /// `num/den` in lowest terms; `None` for a zero denominator.
+    #[must_use]
     pub fn new(num: i128, den: i128) -> Option<Rational> {
         Rational::of(Integer::from(num), Integer::from(den))
     }
 
     /// `num/den` in lowest terms; `None` for a zero denominator. The parts only get
     /// smaller, so this never meets the bound.
+    #[must_use]
     pub fn of(num: Integer, den: Integer) -> Option<Rational> {
         if den.is_zero() {
             return None;
@@ -50,32 +52,39 @@ impl Rational {
     }
 
     /// The whole number `n`.
+    #[must_use]
     pub fn integer(n: i128) -> Rational {
         Rational::from(Integer::from(n))
     }
 
+    #[must_use]
     pub fn numer(&self) -> &Integer {
         &self.num
     }
 
     /// Always positive.
+    #[must_use]
     pub fn denom(&self) -> &Integer {
         &self.den
     }
 
+    #[must_use]
     pub fn is_zero(&self) -> bool {
         self.num.is_zero()
     }
 
+    #[must_use]
     pub fn is_integer(&self) -> bool {
         self.den == Integer::ONE
     }
 
+    #[must_use]
     pub fn to_integer(&self) -> Option<Integer> {
         self.is_integer().then(|| self.num.clone())
     }
 
     /// −1, 0 or 1.
+    #[must_use]
     pub fn signum(&self) -> i32 {
         self.num.signum()
     }
@@ -83,6 +92,7 @@ impl Rational {
     /// The content of a list of fractions: the gcd of their numerators over the lcm of
     /// their denominators, positive (0 when all are 0, or there are none). Dividing each by
     /// it leaves whole numbers with no common factor. `None` when the lcm is past the bound.
+    #[must_use]
     pub fn content(values: &[Rational]) -> Option<Rational> {
         let (mut g, mut l) = (Integer::ZERO, Integer::ONE);
         for q in values {
@@ -92,6 +102,7 @@ impl Rational {
         Rational::of(g, l)
     }
 
+    #[must_use]
     pub fn checked_add(&self, other: &Rational) -> Option<Rational> {
         // a/b + c/d over the least common denominator, so the parts stay as small as they can
         let g = self.den.gcd(&other.den);
@@ -101,10 +112,12 @@ impl Rational {
         Rational::of(num, self.den.checked_mul(&d1)?)
     }
 
+    #[must_use]
     pub fn checked_sub(&self, other: &Rational) -> Option<Rational> {
         self.checked_add(&-other)
     }
 
+    #[must_use]
     pub fn checked_mul(&self, other: &Rational) -> Option<Rational> {
         // cancel across first: (a/b)·(c/d) = (a/g1 · c/g2) / (b/g2 · d/g1), already in
         // lowest terms
@@ -120,17 +133,20 @@ impl Rational {
     }
 
     /// `None` when dividing by zero, as well as past the bound.
+    #[must_use]
     pub fn checked_div(&self, other: &Rational) -> Option<Rational> {
         self.checked_mul(&other.recip()?)
     }
 
     /// 1/self; `None` for zero.
+    #[must_use]
     pub fn recip(&self) -> Option<Rational> {
         if self.is_zero() { None } else { Rational::of(self.den.clone(), self.num.clone()) }
     }
 
     /// self^k for a whole number k. 0^0 is 1 (as f64's `powf`); 0 to a negative power is
     /// `None`.
+    #[must_use]
     pub fn pow(&self, k: i32) -> Option<Rational> {
         let base = if k < 0 { self.recip()? } else { self.clone() };
         let k = k.unsigned_abs();
@@ -140,6 +156,7 @@ impl Rational {
 
     /// The square root, if it's a fraction (9/4 → 3/2; in lowest terms, both parts must be
     /// squares); `None` for a negative number or an irrational root (2 → √2).
+    #[must_use]
     pub fn sqrt_exact(&self) -> Option<Rational> {
         Rational::of(self.num.sqrt_exact()?, self.den.sqrt_exact()?)
     }
@@ -147,6 +164,7 @@ impl Rational {
     /// Reads a number literal as the tokenizer accepts it (`3`, `3.14`, `.5`, `3.`, `3e2`,
     /// `3.14e-2`), digit for digit: `0.1` is exactly 1/10. No sign and no spaces. `None`
     /// for text that isn't such a literal, or whose value is past the bound (`1e10000`).
+    #[must_use]
     pub fn from_decimal(text: &str) -> Option<Rational> {
         let all_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
         let (mantissa, exponent) = match text.find(['e', 'E']) {
@@ -186,6 +204,7 @@ impl Rational {
 
     /// The fraction an f64 *prints as* (its shortest decimal), not its exact binary value:
     /// the f64 nearest 0.1 gives exactly 1/10. `None` for infinities and NaN.
+    #[must_use]
     pub fn from_f64(x: f64) -> Option<Rational> {
         if !x.is_finite() {
             return None;
@@ -200,6 +219,7 @@ impl Rational {
     /// a remainder, and Rust's correctly rounded parsing picks the float: the nearest one,
     /// except for a value within 10^-40 (relative) of a point exactly halfway between two
     /// floats, which may round to the other of the two.
+    #[must_use]
     pub fn to_f64(&self) -> f64 {
         const EXACT: u64 = 53;
         if self.num.bits() <= EXACT && self.den.bits() <= EXACT {
@@ -228,6 +248,7 @@ impl Rational {
 
     /// The fraction as a terminating decimal (`0.5`, `-2.25`, `1000`), when it is one: when
     /// the denominator has no prime factors but 2 and 5. `None` otherwise (1/3).
+    #[must_use]
     pub fn to_decimal(&self) -> Option<String> {
         let (two, five) = (Integer::from(2i64), Integer::from(5i64));
         let mut d = self.den.clone();

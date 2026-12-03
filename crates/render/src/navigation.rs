@@ -43,6 +43,7 @@ pub struct Navigated {
 }
 
 /// `camera` moved by `input`, in a view of `width` × `height` points.
+#[must_use]
 pub fn navigate(camera: Camera, input: &Input, width: f64, height: f64) -> Navigated {
     let finite = |x: f64| if x.is_finite() { x } else { 0.0 };
     let (dx, dy) = (finite(input.drag.0), finite(input.drag.1));

@@ -114,6 +114,7 @@ fn view_commands(view: &ViewState) -> Vec<Command> {
 /// line after the marker is a setting (`view`, `range`, `slider`); a bad one is an error
 /// with its line number and is skipped. The value is whether the file opened at all (it
 /// doesn't if a newer version wrote it, or it's too long); if not, `doc` is unchanged.
+#[must_use]
 pub fn load_script(doc: &Document, text: &str) -> Outcome<bool> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text); // a byte-order mark from some editors
     let refuse = |text: String| Outcome {

@@ -171,6 +171,7 @@ pub enum ParseError {
 
 /// Run one typed line against `doc`. A line like `a = 2` or `f(x) = …` defines; anything
 /// else that isn't a command is plotted.
+#[must_use]
 pub fn run(doc: &Document, line: &str) -> Outcome {
     if line.trim().is_empty() {
         return Outcome { doc: doc.clone(), messages: vec![], value: () };
@@ -182,6 +183,7 @@ pub fn run(doc: &Document, line: &str) -> Outcome {
 }
 
 /// Run a command already read.
+#[must_use]
 pub fn run_command(doc: &Document, command: Command) -> Outcome {
     match command {
         Command::Help => info(doc, HELP),
@@ -362,6 +364,7 @@ pub enum FileCommand {
 
 /// `Some` if `line` is `new`, `open …` or `save …`: the command, or its usage message.
 /// Paths keep their case, and quotes around them are dropped (`open "my file.calc"`).
+#[must_use]
 pub fn file_command(line: &str) -> Option<Result<FileCommand, &'static str>> {
     let line = line.trim();
     let (name, rest) = line.split_once(' ').unwrap_or((line, ""));

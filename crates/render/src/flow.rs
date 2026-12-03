@@ -70,6 +70,7 @@ pub enum Space {
 /// Every flow the document has that's shown in `space`: each
 /// `particles` line (Step 5e3), a flow of 3 variables in 3D only, one in the plane in 3D
 /// (at z = 0, where its solutions lie) and in the xy view.
+#[must_use]
 pub fn flows(doc: &Document, space: Space) -> Vec<Flow> {
     let mut flows = Vec::new();
     for (id, plot) in doc.visible_plots() {

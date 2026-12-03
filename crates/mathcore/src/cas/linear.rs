@@ -36,6 +36,7 @@ const SINGULAR_PRIMES: usize = 2;
 /// The solution u of `rows`·u = `rhs`, where `rows` is square (one row per equation, one
 /// column per unknown) and `rhs` has one number per row. `None` when it isn't square, has
 /// more than `MAX_UNKNOWNS` unknowns, has no single solution, or a number overflows.
+#[must_use]
 pub fn solve_linear(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Rational>> {
     let n = rows.len();
     if n > MAX_UNKNOWNS || rhs.len() != n || rows.iter().any(|row| row.len() != n) {
@@ -96,6 +97,7 @@ fn solve_by_primes(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Ratio
 /// u + 2v − w = 0     [1 2 −1]   →   [1 2 0]    v free: (−2, 1, 0)
 /// w = 0              [0 0  1]       [0 0 1]
 /// ```
+#[must_use]
 pub fn nullspace(rows: &[Vec<Rational>], n: usize) -> Option<Vec<Vec<Rational>>> {
     if n > MAX_UNKNOWNS || rows.len() > 2 * MAX_UNKNOWNS || rows.iter().any(|row| row.len() != n) {
         return None;

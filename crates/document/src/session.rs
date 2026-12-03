@@ -92,15 +92,18 @@ impl Default for Session {
 }
 
 impl Session {
+    #[must_use]
     pub fn new() -> Session {
         Session::default()
     }
 
+    #[must_use]
     pub fn doc(&self) -> &Document {
         &self.doc
     }
 
     /// Every message so far, oldest first.
+    #[must_use]
     pub fn log(&self) -> &[Message] {
         &self.log
     }
@@ -200,12 +203,14 @@ impl Session {
     }
 
     /// The file the current scene was opened from or last saved to.
+    #[must_use]
     pub fn file(&self) -> Option<&Path> {
         self.current_saved().file.as_deref()
     }
 
     /// Whether saving would change the current scene's file: the document's script differs
     /// from the one last saved or opened. (A new scene with nothing in it has none.)
+    #[must_use]
     pub fn has_unsaved_changes(&self) -> bool {
         to_script(&self.doc) != self.current_saved().script
     }
@@ -239,10 +244,12 @@ impl Session {
         }
     }
 
+    #[must_use]
     pub fn can_undo(&self) -> bool {
         !self.history.is_empty()
     }
 
+    #[must_use]
     pub fn can_redo(&self) -> bool {
         !self.future.is_empty()
     }

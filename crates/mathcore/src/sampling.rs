@@ -40,6 +40,7 @@ pub fn sample_curve(eq: &Equation, domain: (f64, f64), n: usize, along: Option<A
 }
 
 /// Sample a parametric curve at `n` values of t, evenly across its range.
+#[must_use]
 pub fn sample_parametric(curve: &Parametric, n: usize) -> Vec<Point> {
     linspace(curve.t_range.0, curve.t_range.1, n).into_iter().map(|t| curve.point(t)).collect()
 }

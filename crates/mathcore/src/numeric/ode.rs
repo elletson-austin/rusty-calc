@@ -25,6 +25,7 @@ pub enum Method {
 impl Method {
     pub const ALL: [Method; 3] = [Method::Euler, Method::Rk2, Method::Rk4];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Method::Euler => "euler",
@@ -34,11 +35,13 @@ impl Method {
     }
 
     /// Any case: `euler`, `RK2`, `rk4`.
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Method> {
         Method::ALL.into_iter().find(|m| m.name().eq_ignore_ascii_case(name))
     }
 
     /// How many times one step evaluates the rates.
+    #[must_use]
     pub fn stages(self) -> usize {
         match self {
             Method::Euler => 1,
@@ -71,6 +74,7 @@ impl Rates {
     }
 
     /// How many numbers a state has.
+    #[must_use]
     pub fn dimension(&self) -> usize {
         self.rates.len()
     }

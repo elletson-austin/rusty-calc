@@ -18,6 +18,7 @@ pub struct Rule {
 }
 
 /// The n-node rule on [-1, 1], with each root of Pₙ found by Newton's method.
+#[must_use]
 pub fn gauss_legendre(n: usize) -> Rule {
     let mut nodes = Vec::with_capacity(n);
     let mut weights = Vec::with_capacity(n);

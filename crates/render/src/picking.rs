@@ -31,6 +31,7 @@ pub type Ray = (DVec3, DVec3);
 
 /// The line of sight under `screen` (points from the view's top left), from the near
 /// plane away from the camera. Works for both projections.
+#[must_use]
 pub fn ray_at(frame: &Frame, screen: (f64, f64)) -> Option<Ray> {
     let (width, height) = frame.size;
     let (x, y) = (2.0 * screen.0 / width - 1.0, 1.0 - 2.0 * screen.1 / height);
@@ -47,6 +48,7 @@ pub fn ray_at(frame: &Frame, screen: (f64, f64)) -> Option<Ray> {
 /// The plot whose dot is under `screen`: the nearest within `DOT_GRAB_RADIUS`, among dots
 /// that are drawn here. Those are a point's dot (see `point_shown`), and a tangent plane's
 /// point of contact in 3D, inside the box.
+#[must_use]
 pub fn dot_at(doc: &Document, frame: &Frame, screen: (f64, f64)) -> Option<ObjectId> {
     doc.visible_plots()
         .filter_map(|(id, plot)| {
@@ -84,6 +86,7 @@ fn handle_position(plot: &document::Plot, region: Region) -> Option<[f64; 3]> {
 /// input axes: where the ray first meets the surface inside the box; or, if it doesn't,
 /// where it meets the level plane through the point (so the dot can still be dragged
 /// across empty space); kept inside the box. `None` if neither works (the ray looks away).
+#[must_use]
 pub fn dragged_point(tangent: &Tangent, ray: Ray, bounds: Bounds) -> Option<[f64; 2]> {
     let [a, b] = tangent.surface.inputs[..] else { unreachable!("a tangent plane's surface has 2 inputs") };
     let (ai, bi, out) = (a.index(), b.index(), tangent.surface.output.index());
@@ -245,6 +248,7 @@ fn along_curve(tangent: &Tangent, axis: mathcore::Axis, frame: &Frame, screen: (
 
 /// A held point in 3D raised by `notches` of the scroll wheel (negative lowers it): a
 /// fiftieth of the box's height per notch, kept inside the box, rounded like a drag.
+#[must_use]
 pub fn lifted(p: [f64; 3], notches: f64, bounds: Bounds) -> [f64; 3] {
     let (lo, hi) = bounds[2];
     let z = (p[2] + notches * (hi - lo) / 50.0).clamp(lo, hi);
@@ -253,6 +257,7 @@ pub fn lifted(p: [f64; 3], notches: f64, bounds: Bounds) -> [f64; 3] {
 
 /// `value` rounded to what a pixel resolves in a box `span` wide (about a thousandth of
 /// it), so a dragged point reads `(1.23, 4.5)` rather than `(1.2283746..., ...)`.
+#[must_use]
 pub fn round_for_view(value: f64, span: f64) -> f64 {
     let decimals = (-(span / 1000.0).log10()).ceil().clamp(0.0, 15.0) as usize;
     let rounded: f64 = format!("{value:.decimals$}").parse().unwrap_or(value);

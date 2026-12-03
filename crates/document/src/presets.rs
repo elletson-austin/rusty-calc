@@ -25,6 +25,7 @@ pub enum Preset {
 impl Preset {
     pub const ALL: [Preset; 1] = [Preset::Lorenz];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Preset::Lorenz => "lorenz",
@@ -32,12 +33,14 @@ impl Preset {
     }
 
     /// How messages name it.
+    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Preset::Lorenz => "Lorenz attractor",
         }
     }
 
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Preset> {
         Preset::ALL.into_iter().find(|p| p.name().eq_ignore_ascii_case(name))
     }
@@ -73,6 +76,7 @@ impl LorenzSettings {
     /// An old `lorenz` line's settings (`lorenz rho 20 sigma 10 dt 0.001 steps 5 num_points
     /// 2000 seed 3`, the words in pairs, any order and case); `None` if it isn't one. A
     /// setting that doesn't read (or would break a bound) keeps the preset's default.
+    #[must_use]
     pub fn from_old_line(text: &str) -> Option<LorenzSettings> {
         let mut words = text.split_whitespace();
         if !words.next()?.eq_ignore_ascii_case("lorenz") {
@@ -116,6 +120,7 @@ impl LorenzSettings {
     /// About where the attractor reaches: x and y within ±w, z from 0 to h, rounded up to
     /// tens (w = |ρ| + 2, h = 2|ρ| + 4: ±30 and 0..60 at ρ = 28). The box the preset sets.
     /// Checked against solutions in render's tests/flow.rs.
+    #[must_use]
     pub fn reach(&self) -> [(f64, f64); 3] {
         let tens = |x: f64| (x / 10.0).ceil() * 10.0;
         let (w, h) = (tens(self.rho.abs() + 2.0), tens(2.0 * self.rho.abs() + 4.0));
@@ -124,6 +129,7 @@ impl LorenzSettings {
 
     /// The preset's lines, in `color`: the three constants with their sliders, the system,
     /// and its particles.
+    #[must_use]
     pub fn lines(&self, color: crate::plot::Color) -> Vec<Line> {
         let constant = |name: &str, value: String, (lo, hi): (f64, f64), current: f64| {
             let slider =

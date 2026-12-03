@@ -12,6 +12,10 @@
 //! viewport     plots drawn with wgpu, camera controls, 2D labels and readout
 //! ```
 
+// The app is the impure shell (O8e): its functions draw and read files, and ignoring a result
+// there isn't the bug it is in the pure crates, so the workspace's must_use lints are off here.
+#![allow(clippy::must_use_candidate, clippy::return_self_not_must_use)]
+
 pub mod app;
 pub mod command_bar;
 pub mod editor;

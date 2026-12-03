@@ -12,6 +12,7 @@ pub struct Random {
 }
 
 impl Random {
+    #[must_use]
     pub fn new(seed: u64) -> Random {
         Random { state: seed }
     }

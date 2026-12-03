@@ -65,16 +65,19 @@ pub const MIN_DISTANCE: f64 = 1e-9;
 pub const MAX_DISTANCE: f64 = 1e32;
 
 impl Camera3D {
+    #[must_use]
     pub fn position(&self) -> DVec3 {
         let (pitch, yaw) = (self.pitch.to_radians(), self.yaw.to_radians());
         let offset = DVec3::new(pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin());
         self.center + self.distance * offset
     }
 
+    #[must_use]
     pub fn view_matrix(&self) -> DMat4 {
         look_at_mat4(self.position(), self.center, DVec3::Z)
     }
 
+    #[must_use]
     pub fn projection_matrix(&self, width: f64, height: f64) -> DMat4 {
         let aspect = aspect(width, height);
         match self.projection {
@@ -93,6 +96,7 @@ impl Camera3D {
         }
     }
 
+    #[must_use]
     pub fn with_projection_toggled(&self) -> Camera3D {
         let projection = match self.projection {
             Projection::Perspective => Projection::Orthographic,
@@ -102,6 +106,7 @@ impl Camera3D {
     }
 
     /// A mouse drag rotates the scene: drag right spins it right, drag down tilts it toward you.
+    #[must_use]
     pub fn orbited(&self, dx_pixels: f64, dy_pixels: f64) -> Camera3D {
         Camera3D {
             yaw: (self.yaw - dx_pixels * ORBIT_DEGREES_PER_PIXEL).rem_euclid(360.0),
@@ -111,6 +116,7 @@ impl Camera3D {
     }
 
     /// Closer for `factor` < 1, farther for > 1.
+    #[must_use]
     pub fn zoomed(&self, factor: f64) -> Camera3D {
         Camera3D { distance: (self.distance * factor).clamp(MIN_DISTANCE, MAX_DISTANCE), ..*self }
     }
@@ -118,6 +124,7 @@ impl Camera3D {
     /// This camera moved to show all of `bounds` (the 3D box), from the same angle: aimed at
     /// the box's center, and back far enough that the box's bounding sphere fits any view
     /// at least `FRAME_MIN_ASPECT` wide, in either projection (so Tab keeps it in view).
+    #[must_use]
     pub fn framed(&self, bounds: [Range; 3]) -> Camera3D {
         let mid = |(lo, hi): Range| (lo + hi) / 2.0;
         let span = |(lo, hi): Range| hi - lo;
@@ -134,6 +141,7 @@ impl Camera3D {
     }
 
     /// Slide the center across the xy-plane, relative to the way the camera faces.
+    #[must_use]
     pub fn moved(&self, forward_amount: f64, right_amount: f64) -> Camera3D {
         let mut forward = self.center - self.position();
         forward.z = 0.0;
@@ -156,6 +164,7 @@ pub struct Camera2D {
 }
 
 impl Camera2D {
+    #[must_use]
     pub fn new(plane: Plane) -> Camera2D {
         Camera2D { plane, center: DVec3::ZERO, distance: 50.0 }
     }
@@ -173,15 +182,18 @@ impl Camera2D {
         (self.center.dot(self.h_unit()), self.center.dot(self.v_unit()))
     }
 
+    #[must_use]
     pub fn position(&self) -> DVec3 {
         self.center + self.distance * self.h_unit().cross(self.v_unit())
     }
 
+    #[must_use]
     pub fn view_matrix(&self) -> DMat4 {
         look_at_mat4(self.position(), self.center, self.v_unit())
     }
 
     /// The (horizontal, vertical) world ranges shown at this viewport size.
+    #[must_use]
     pub fn visible_ranges(&self, width: f64, height: f64) -> (Range, Range) {
         let (half_h, half_w) = (self.distance / 2.0, self.distance * aspect(width, height) / 2.0);
         let (h, v) = self.center_hv();
@@ -189,6 +201,7 @@ impl Camera2D {
     }
 
     /// Centered on the given world ranges (used when the user fixes both ranges).
+    #[must_use]
     pub fn fitted(&self, h_range: Range, v_range: Range) -> Camera2D {
         let mut center = self.center;
         center[self.plane.axes().0.index()] = (h_range.0 + h_range.1) / 2.0;
@@ -197,6 +210,7 @@ impl Camera2D {
     }
 
     /// Orthographic. With `ranges`, shows exactly those world ranges (which may stretch).
+    #[must_use]
     pub fn projection_matrix(&self, width: f64, height: f64, ranges: Option<(Range, Range)>) -> DMat4 {
         let ((left, right), (bottom, top)) = ranges.unwrap_or_else(|| self.visible_ranges(width, height));
         // The view matrix puts the center at the origin, so shift the world ranges by it.
@@ -205,6 +219,7 @@ impl Camera2D {
     }
 
     /// Drag the plane with the mouse (pixel y grows downward).
+    #[must_use]
     pub fn panned(&self, dx_pixels: f64, dy_pixels: f64, width: f64, height: f64) -> Camera2D {
         if width <= 0.0 || height <= 0.0 {
             return *self;
@@ -215,12 +230,14 @@ impl Camera2D {
         Camera2D { center: self.center + shift, ..*self }
     }
 
+    #[must_use]
     pub fn zoomed(&self, factor: f64) -> Camera2D {
         Camera2D { distance: (self.distance * factor).clamp(1e-3, 1e5), ..*self }
     }
 
     /// Zoomed so the world point under `pixel` (x right, y down, from the top left of a
     /// `width` × `height` view) stays under it.
+    #[must_use]
     pub fn zoomed_at(&self, factor: f64, (x, y): (f64, f64), width: f64, height: f64) -> Camera2D {
         let zoomed = self.zoomed(factor);
         if width <= 0.0 || height <= 0.0 || !(x.is_finite() && y.is_finite()) {
@@ -277,6 +294,7 @@ impl Default for Cameras {
 impl Cameras {
     /// The camera for `view`. With both in-plane ranges fixed, a 2D camera is fitted to
     /// exactly those ranges.
+    #[must_use]
     pub fn for_view(&self, view: &ViewState) -> Camera {
         let flat = match view.mode {
             ViewMode::ThreeD => return Camera::ThreeD(self.three_d),
@@ -297,6 +315,7 @@ impl Cameras {
     }
 
     /// These cameras with `camera` stored in its view's place.
+    #[must_use]
     pub fn with(&self, camera: Camera) -> Cameras {
         match camera {
             Camera::ThreeD(c) => Cameras { three_d: c, ..*self },

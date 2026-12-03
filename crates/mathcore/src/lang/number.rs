@@ -51,6 +51,7 @@ impl Eq for Number {}
 
 impl Number {
     /// An exact whole number.
+    #[must_use]
     pub fn int(n: i64) -> Number {
         Number::Exact(Rational::from(Integer::from(n)))
     }
@@ -58,6 +59,7 @@ impl Number {
     /// A number literal as the tokenizer reads it (`3`, `0.1`, `.5`, `3e2`): exact, digit
     /// for digit, unless it's too large or small to be a fraction (then approximate).
     /// `None` when even an f64 can't hold it (`1e400`).
+    #[must_use]
     pub fn literal(text: &str) -> Option<Number> {
         if let Some(exact) = Rational::from_decimal(text) {
             return Some(Number::Exact(exact));
@@ -75,6 +77,7 @@ impl Number {
 
     /// The nearest f64: infinite for an exact number past f64's range (2^2000), which
     /// `approximate` and `fold` refuse.
+    #[must_use]
     pub fn to_f64(&self) -> f64 {
         match self {
             Number::Exact(q) => q.to_f64(),
@@ -82,23 +85,27 @@ impl Number {
         }
     }
 
+    #[must_use]
     pub fn is_exact(&self) -> bool {
         matches!(self, Number::Exact(_))
     }
 
     /// The same value, marked approximate; `None` for an exact number past f64's range
     /// (an approximate number is always finite).
+    #[must_use]
     pub fn approximate(&self) -> Option<Number> {
         let x = self.to_f64();
         x.is_finite().then_some(Number::Approx(x))
     }
 
     /// Exactly the whole number `n` (an approximate number never is).
+    #[must_use]
     pub fn is_int(&self, n: i64) -> bool {
         matches!(self, Number::Exact(q) if q.is_integer() && *q.numer() == Integer::from(n))
     }
 
     /// The whole number this is, if it's exact and whole.
+    #[must_use]
     pub fn exact_integer(&self) -> Option<Integer> {
         match self {
             Number::Exact(q) => q.to_integer(),
@@ -106,6 +113,7 @@ impl Number {
         }
     }
 
+    #[must_use]
     pub fn is_negative(&self) -> bool {
         match self {
             Number::Exact(q) => q.signum() < 0,

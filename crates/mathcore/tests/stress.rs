@@ -51,7 +51,8 @@ fn everything(text: &str) -> Result<(), String> {
     let _ = mathcore::antiderivative(&e, "x");
     let d = diff(&e, "x").map_err(|e| e.to_string())?;
     let _ = (d.to_string(), simplify(&d));
-    compile(&d, &names).map_err(|e| e.to_string())?.eval(&vec![0.7; names.len()]);
+    // Only that it runs without panicking matters here, not the value.
+    let _ = compile(&d, &names).map_err(|e| e.to_string())?.eval(&vec![0.7; names.len()]);
     Ok(())
 }
 
@@ -160,7 +161,8 @@ fn the_hessian_determinant_of_the_deepest_expressions_is_bounded() {
         let result = on_small_stack(60, move || {
             let d = mathcore::hessian_det(&parse(&text).map_err(|e| e.message)?, "x", "y")
                 .map_err(|e| e.message)?;
-            compile(&d, &["x", "y"]).map_err(|e| e.message)?.eval(&[0.7, 0.3]);
+            // Only that it runs without panicking matters here, not the value.
+            let _ = compile(&d, &["x", "y"]).map_err(|e| e.message)?.eval(&[0.7, 0.3]);
             let _ = parse(&call);
             let h = mathcore::parse_hessdet_with(&plot, &mathcore::Definitions::default())
                 .map_err(|e| e.message)?;

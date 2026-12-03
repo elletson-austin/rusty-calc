@@ -83,6 +83,7 @@ pub enum Rel {
 }
 
 impl Rel {
+    #[must_use]
     pub fn symbol(self) -> &'static str {
         match self {
             Rel::Less => "<",
@@ -93,12 +94,14 @@ impl Rel {
     }
 
     /// Whether `a rel b` holds (false when either is NaN).
+    #[must_use]
     pub fn holds(self, a: f64, b: f64) -> bool {
         a.partial_cmp(&b).is_some_and(|ordering| self.admits(ordering))
     }
 
     /// Whether two values ordered by `ordering` (the first against the second) meet this.
     /// The one place a comparison is decided, for f64 (`holds`) and exact numbers alike.
+    #[must_use]
     pub fn admits(self, ordering: Ordering) -> bool {
         match self {
             Rel::Less => ordering.is_lt(),
@@ -111,6 +114,7 @@ impl Rel {
 
 impl Condition {
     /// The expressions in it, in order.
+    #[must_use]
     pub fn exprs(&self) -> Vec<&Expr> {
         match self {
             Condition::NonZero(e) | Condition::Defined(e) => vec![e],
@@ -119,6 +123,7 @@ impl Condition {
     }
 
     /// The same condition with each expression replaced by `f` of it (`exprs`' order).
+    #[must_use]
     pub fn map(&self, mut f: impl FnMut(&Expr) -> Expr) -> Condition {
         match self {
             Condition::NonZero(e) => Condition::NonZero(f(e)),
@@ -130,6 +135,7 @@ impl Condition {
     }
 
     /// The same, from new expressions in `exprs`' order (as many as it has).
+    #[must_use]
     pub fn rebuilt(&self, mut exprs: impl Iterator<Item = Expr>) -> Condition {
         let mut next = || exprs.next().expect("an expression for each one in the condition");
         self.map(|_| next())
@@ -146,6 +152,7 @@ pub enum BinOp {
 }
 
 impl BinOp {
+    #[must_use]
     pub fn symbol(self) -> char {
         match self {
             BinOp::Add => '+',
@@ -157,6 +164,7 @@ impl BinOp {
     }
 
     /// How tightly the operator binds; unary minus sits at 3, between `*` and `^`.
+    #[must_use]
     pub fn precedence(self) -> u8 {
         match self {
             BinOp::Add | BinOp::Sub => 1,
@@ -262,6 +270,7 @@ impl Func {
 
     /// Defined for every real number (so cancelling it can't lose a hole: sin(x) − sin(x)
     /// needs no guard, ln(x) − ln(x) does).
+    #[must_use]
     pub fn is_total(self) -> bool {
         match self {
             Func::Sin
@@ -306,6 +315,7 @@ impl Func {
         }
     }
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Func::Sin => "sin",
@@ -350,6 +360,7 @@ impl Func {
         }
     }
 
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Func> {
         Func::ALL.into_iter().find(|f| f.name() == name)
     }
@@ -374,6 +385,7 @@ pub enum Func2 {
 impl Func2 {
     pub const ALL: [Func2; 5] = [Func2::Min, Func2::Max, Func2::Polygamma, Func2::Beta, Func2::BesselJ];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Func2::Min => "min",
@@ -384,6 +396,7 @@ impl Func2 {
         }
     }
 
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Func2> {
         Func2::ALL.into_iter().find(|f| f.name() == name)
     }
@@ -403,6 +416,7 @@ pub enum Constant {
 impl Constant {
     pub const ALL: [Constant; 3] = [Constant::Pi, Constant::E, Constant::I];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Constant::Pi => "pi",
@@ -428,32 +442,39 @@ impl Constant {
 
 impl Expr {
     /// An exact whole number.
+    #[must_use]
     pub fn int(n: i64) -> Expr {
         Expr::Num(Number::int(n))
     }
 
+    #[must_use]
     pub fn var(name: &str) -> Expr {
         Expr::Var(name.to_string())
     }
 
+    #[must_use]
     pub fn negate(operand: Expr) -> Expr {
         Expr::Neg(Box::new(operand))
     }
 
+    #[must_use]
     pub fn bin(op: BinOp, left: Expr, right: Expr) -> Expr {
         Expr::Bin(op, Box::new(left), Box::new(right))
     }
 
+    #[must_use]
     pub fn call(func: Func, arg: Expr) -> Expr {
         Expr::Call(func, Box::new(arg))
     }
 
+    #[must_use]
     pub fn call2(func: Func2, a: Expr, b: Expr) -> Expr {
         Expr::Call2(func, Box::new(a), Box::new(b))
     }
 
     /// `value` under `conditions`: itself when there are none; a guarded value gets them
     /// added to its own (each once).
+    #[must_use]
     pub fn guarded(value: Expr, conditions: Vec<Condition>) -> Expr {
         if conditions.is_empty() {
             return value;
@@ -501,6 +522,7 @@ impl Expr {
 /// `x + 1 {x ≠ 0}` (the domain of a whole is where every part is defined). A condition on
 /// an integral's body that uses the integration variable stays on the body: it says where
 /// the integrand is defined, not where the integral is.
+#[must_use]
 pub fn lift_guards(expr: &Expr) -> Expr {
     let mut conditions = Vec::new();
     let value = lifted(expr, &mut conditions);
@@ -592,11 +614,13 @@ pub const MAX_DEPTH: usize = 100;
 pub const MAX_SIZE: usize = 20_000;
 
 /// Levels in the tree: 1 for `x`, 2 for `-x`, 3 for `x + y*z`.
+#[must_use]
 pub fn depth(expr: &Expr) -> usize {
     1 + children(expr).iter().map(|c| depth(c)).max().unwrap_or(0)
 }
 
 /// Nodes in the tree: 1 for `x`, 5 for `x + y*z`.
+#[must_use]
 pub fn size(expr: &Expr) -> usize {
     1 + children(expr).iter().map(|c| size(c)).sum::<usize>()
 }
@@ -625,6 +649,7 @@ pub fn mentions(expr: &Expr, c: Constant) -> bool {
 ///
 /// Bound variables don't count: in `integrate(t^2, t, 0, x)`, `t` is bound and
 /// only `x` is free.
+#[must_use]
 pub fn free_vars(expr: &Expr) -> BTreeSet<String> {
     let mut vars = BTreeSet::new();
     collect_free_vars(expr, &mut vars);
@@ -674,6 +699,7 @@ impl fmt::Display for Expr {
 }
 
 /// Whole numbers print without a decimal point: `2`, not `2.0`.
+#[must_use]
 pub fn format_number(value: f64) -> String {
     if value == value.trunc() && value.abs() < 1e15 {
         format!("{}", value as i64)

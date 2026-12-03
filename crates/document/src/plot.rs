@@ -20,17 +20,20 @@ use crate::format::format_g;
 pub type Color = [f32; 3];
 
 /// A color from 0–255 channels: `rgb(0x5c, 0x9e, 0xfa)`.
+#[must_use]
 pub const fn rgb(r: u8, g: u8, b: u8) -> Color {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
 }
 
 /// `#rrggbb`, each channel rounded to the nearest of 0–255.
+#[must_use]
 pub fn color_to_hex(color: Color) -> String {
     let [r, g, b] = color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 /// `#rrggbb` (either case) → a color; `None` for anything else.
+#[must_use]
 pub fn color_from_hex(text: &str) -> Option<Color> {
     let hex = text.strip_prefix('#')?;
     if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -238,6 +241,7 @@ impl ParticleOptions {
 
     /// The line's words after `particles`, defaults left out, in a fixed order:
     /// ` 20000 speed trails 32 method euler step 0.02 seed 3 phase`.
+    #[must_use]
     pub fn words(&self) -> String {
         let default = ParticleOptions::default();
         let mut text = String::new();
@@ -292,6 +296,7 @@ impl PlotKind {
         "particles",
     ];
 
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
             PlotKind::Curve => "curve",
@@ -311,6 +316,7 @@ impl PlotKind {
 
     /// How many evaluations drawing this kind of plot takes: one per point, a gradient's
     /// dual-number passes counted at `DUAL_COST` each.
+    #[must_use]
     pub fn points(&self) -> usize {
         match self {
             PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
@@ -429,6 +435,7 @@ impl Plot {
     }
 
     /// Where a point is, for `PlotKind::Point` (z = 0 for a point typed as (x, y)).
+    #[must_use]
     pub fn position(&self) -> Option<[f64; 3]> {
         match (&self.source, self.kind) {
             (Source::Parametric(list), PlotKind::Point) => list.fixed_point(),
@@ -489,6 +496,7 @@ impl Plot {
     }
 
     /// The solution, for `PlotKind::Solution`.
+    #[must_use]
     pub fn solution_of(&self) -> Option<&Solution> {
         match &self.source {
             Source::Solution(solution) => Some(solution),
@@ -529,6 +537,7 @@ impl Plot {
     }
 
     /// The flow and its options, for `PlotKind::Particles`.
+    #[must_use]
     pub fn particles_of(&self) -> Option<&Particles> {
         match &self.source {
             Source::Particles(particles) => Some(particles),
@@ -547,6 +556,7 @@ impl Plot {
     }
 
     /// The field, for `PlotKind::Arrows` and `PlotKind::Slopes`.
+    #[must_use]
     pub fn field_of(&self) -> Option<&PlaneField> {
         match &self.source {
             Source::Field(field) => Some(field),
@@ -584,6 +594,7 @@ impl Plot {
     }
 
     /// The equation, for every kind but `Parametric` and `Tangent`.
+    #[must_use]
     pub fn equation(&self) -> Option<&Equation> {
         match &self.source {
             Source::Equation(equation) => Some(equation),
@@ -597,6 +608,7 @@ impl Plot {
     }
 
     /// Where it's drawn (empty: everywhere).
+    #[must_use]
     pub fn restriction(&self) -> &Restriction {
         &self.restriction
     }
@@ -604,6 +616,7 @@ impl Plot {
     /// The variables a restriction of this plot may use, in the order its points are given
     /// to `CompiledRestriction::m`: the inputs, then the output (`{z >= 0}` keeps the part of
     /// a surface above the floor). `None` for kinds that can't be restricted.
+    #[must_use]
     pub fn restriction_vars(&self) -> Option<Vec<&'static str>> {
         let graph = match &self.source {
             Source::Equation(equation) => equation,
@@ -641,6 +654,7 @@ impl Plot {
     }
 
     /// The surface and its Hessian determinant, for `PlotKind::Hessdet`.
+    #[must_use]
     pub fn hessdet_of(&self) -> Option<&Hessdet> {
         match &self.source {
             Source::Hessdet(hessdet) => Some(hessdet),
@@ -654,6 +668,7 @@ impl Plot {
     }
 
     /// The tangent plane, for `PlotKind::Tangent`.
+    #[must_use]
     pub fn tangent_plane(&self) -> Option<&Tangent> {
         match &self.source {
             Source::Tangent(tangent) => Some(tangent),
@@ -667,6 +682,7 @@ impl Plot {
     }
 
     /// The curve, for `PlotKind::Parametric`.
+    #[must_use]
     pub fn parametric_curve(&self) -> Option<&Parametric> {
         match &self.source {
             Source::Equation(_)
@@ -680,6 +696,7 @@ impl Plot {
     }
 
     /// What the user typed.
+    #[must_use]
     pub fn text(&self) -> &str {
         match &self.source {
             Source::Equation(equation) => &equation.text,
@@ -693,10 +710,12 @@ impl Plot {
         }
     }
 
+    #[must_use]
     pub fn color(&self) -> Color {
         self.color
     }
 
+    #[must_use]
     pub fn kind(&self) -> PlotKind {
         self.kind
     }
@@ -800,6 +819,7 @@ impl Plot {
 
     /// How commands and messages name this plot: `y = x^2`, or `contour z = x*y` for a
     /// contour (whose text could also be a surface).
+    #[must_use]
     pub fn label(&self) -> String {
         match self.kind {
             PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {

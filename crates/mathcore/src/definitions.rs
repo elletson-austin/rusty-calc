@@ -54,31 +54,37 @@ pub struct Definition {
 }
 
 impl Definition {
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// Empty for a constant.
+    #[must_use]
     pub fn params(&self) -> &[String] {
         &self.params
     }
 
+    #[must_use]
     pub fn body(&self) -> &str {
         &self.body
     }
 
+    #[must_use]
     pub fn is_function(&self) -> bool {
         !self.params.is_empty()
     }
 
     /// The value of a constant whose body is a plain number (`a = 2.5`): one that can have a
     /// slider. `None` for a function, or a body like `2*pi`.
+    #[must_use]
     pub fn number(&self) -> Option<f64> {
         let value: f64 = self.body.trim().parse().ok()?;
         (self.params.is_empty() && value.is_finite()).then_some(value)
     }
 
     /// The names in `defined` this definition's body refers to.
+    #[must_use]
     pub fn references(&self, defined: &[Definition]) -> BTreeSet<String> {
         let (variables, functions) = name_sets(defined, &self.params);
         let Ok(tokens) = tokenize_with(&self.body, &variables, &functions) else { return BTreeSet::new() };
@@ -109,6 +115,7 @@ impl fmt::Display for Definition {
 /// Is this line a definition rather than a plot? It is when it has an `=` whose left side
 /// starts with a letter and isn't an axis: `a = 2` and `f(x) = x^2` are definitions;
 /// `y = x^2`, `x^2` and `2 = x` aren't.
+#[must_use]
 pub fn is_definition(text: &str) -> bool {
     match text.split_once('=') {
         Some((lhs, _)) => {
@@ -283,6 +290,7 @@ impl Definitions {
     ///
     /// A broken name is still read as a name: `2k` with a broken `k` is the error "uses k,
     /// which has an error", not an unknown variable (see `broken_names_in`).
+    #[must_use]
     pub fn resolve_each(defs: &[Definition]) -> (Definitions, Vec<Option<Problem>>) {
         let mut problems: Vec<Option<Problem>> = vec![None; defs.len()];
         for problem in problems.iter_mut().skip(MAX_DEFINITIONS) {
@@ -378,6 +386,7 @@ impl Definitions {
     /// The broken names (see `resolve_each`) that `text` uses, in name order: an expression
     /// or an equation (each side of an `=` is read on its own). Parts that don't read are
     /// skipped, so a typo elsewhere doesn't hide a broken name.
+    #[must_use]
     pub fn broken_names_in(&self, text: &str) -> Vec<String> {
         let mut names = BTreeSet::new();
         for part in text.split('=') {
@@ -394,6 +403,7 @@ impl Definitions {
     }
 
     /// Is `name` defined, but broken (see `resolve_each`)?
+    #[must_use]
     pub fn is_broken(&self, name: &str) -> bool {
         self.broken.contains(name)
     }
@@ -428,16 +438,19 @@ impl Definitions {
         Ok(Resolved::Function { params: def.params.clone(), body, naming_constants })
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.resolved.is_empty()
     }
 
     /// Every defined name, each after the names it uses.
+    #[must_use]
     pub fn order(&self) -> &[String] {
         &self.order
     }
 
     /// A constant's value.
+    #[must_use]
     pub fn value(&self, name: &str) -> Option<Number> {
         match self.resolved.get(name)? {
             Resolved::Constant(value) => Some(value.clone()),

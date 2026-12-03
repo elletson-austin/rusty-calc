@@ -41,6 +41,7 @@ const EDGES: [[EdgePair; 2]; 16] = [
 ///
 /// `values.get(row, col)` is f(u[col], v[row]). Cells with an undefined corner (NaN)
 /// are skipped.
+#[must_use]
 pub fn marching_squares(values: &Grid<f64>, u: &[f64], v: &[f64], level: f64) -> Vec<Segment2> {
     assert_eq!((values.rows(), values.cols()), (v.len(), u.len()), "grid shape must be (v, u)");
     let mut segments = Vec::new();
@@ -97,6 +98,7 @@ pub const AUTO_LEVEL_COUNT: usize = 10;
 /// more than `max_levels`, it's multiplied up (×2, ×3, …) until it fits, so the levels
 /// shown are always multiples of the interval asked for. An interval that isn't a
 /// positive number has no levels.
+#[must_use]
 pub fn contour_levels(values: &[f64], interval: Option<f64>, max_levels: usize) -> Vec<f64> {
     contour_levels_within(values, ANY_VALUE, interval, max_levels)
 }
@@ -106,6 +108,7 @@ pub const ANY_VALUE: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
 
 /// Like `contour_levels`, for only the values within `within`: the levels, automatic or
 /// not, are the ones inside the part of the range that shows (the 3D box's height).
+#[must_use]
 pub fn contour_levels_within(
     values: &[f64],
     within: (f64, f64),
@@ -144,6 +147,7 @@ fn round_to_12_decimals(x: f64) -> f64 {
 ///
 /// A float, not an integer: a tiny interval over a huge range needs a multiplier far
 /// beyond any integer type (1e-6 over 0..1e300 needs about 1e304).
+#[must_use]
 pub fn effective_multiplier(lo: f64, hi: f64, interval: f64, max_levels: usize) -> f64 {
     ((hi - lo) / interval / max_levels as f64).ceil().max(1.0)
 }

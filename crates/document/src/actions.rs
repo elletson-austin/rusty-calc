@@ -88,6 +88,7 @@ fn nothing<T>(doc: &Document, value: T) -> Outcome<T> {
 /// Plot an equation the natural way: a curve (0–1 inputs) or a surface (2 inputs), or a
 /// parametric curve typed as a list, `(cos(t), sin(t))`.
 /// `color: None` takes the next palette color.
+#[must_use]
 pub fn add_plot(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
     let line = format!("plot {}", text.trim());
     add(doc, text, color, line, |color| Plot::from_text(text, doc.resolved(), color))
@@ -95,6 +96,7 @@ pub fn add_plot(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Opt
 
 /// Plot a surface coloured by height (`plot <surface> colormap`). Refused for anything but a
 /// surface. `color: None` takes the next palette color (its dot's).
+#[must_use]
 pub fn add_colormap(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
     let line = Command::Plot { equation: text.trim().to_string(), colormap: true, color: None }.to_string();
     add(doc, text, color, line, |color| {
@@ -106,6 +108,7 @@ pub fn add_colormap(doc: &Document, text: &str, color: Option<Color>) -> Outcome
 /// `color: None` takes the next palette color.
 ///
 /// If that equation already has a contour, just change its interval (not its color).
+#[must_use]
 pub fn add_contour(
     doc: &Document,
     text: &str,
@@ -128,6 +131,7 @@ pub fn add_contour(
 /// Plot a surface's Hessian determinant D (the second derivative test) as level curves,
 /// one every `interval` (`None`: automatic), D = 0 bold. `color: None` takes the next
 /// palette color. If that surface already has a hessdet, just change its interval.
+#[must_use]
 pub fn add_hessdet(
     doc: &Document,
     text: &str,
@@ -150,6 +154,7 @@ pub fn add_hessdet(
 /// A drawing command with a restriction (`plot y = x^2 {0 <= x <= 2}`): its line is added at
 /// the end, as typed (without its colour, which goes in the gutter), and kept only if it
 /// reads as a plot. Refused with the line's error otherwise.
+#[must_use]
 pub fn add_restricted(doc: &Document, command: &Command, region: &str) -> Outcome<Option<ObjectId>> {
     let (bare, color) = match command.clone() {
         Command::Plot { equation, colormap, color } => {
@@ -183,6 +188,7 @@ pub fn add_restricted(doc: &Document, command: &Command, region: &str) -> Outcom
 /// Plot the tangent plane to a surface at a point: `text` is `z = x^2 + y^2 at (1, 2)`.
 /// The point may use defined constants, so a slider moves it. `color: None` takes the next
 /// palette color.
+#[must_use]
 pub fn add_tangent(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
     let line = format!("tangent {}", text.trim());
     add(doc, text, color, line, |color| Plot::tangent(parse_tangent_with(text, doc.resolved())?, color))
@@ -255,6 +261,7 @@ fn still_drawn(changed: Document, id: ObjectId) -> Result<Document, String> {
 /// with a value (`a`) slides that constant, so the link stays and its slider follows.
 /// A coordinate written any other way (`2*a`) can't be dragged. Refused, with nothing
 /// changed, where the surface has no tangent plane.
+#[must_use]
 pub fn move_tangent_point(doc: &Document, id: ObjectId, point: &[f64]) -> Outcome {
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
@@ -287,6 +294,7 @@ pub fn move_tangent_point(doc: &Document, id: ObjectId, point: &[f64]) -> Outcom
 /// Move a point (`(1, 2, 3)`, or `(a, b)` in the xy plane) to `position`: what dragging it
 /// does. Coordinates are rewritten or slid like `move_tangent_point`'s. A point typed with
 /// two coordinates stays in the xy plane: its z is ignored.
+#[must_use]
 pub fn move_point(doc: &Document, id: ObjectId, position: [f64; 3]) -> Outcome {
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
@@ -350,6 +358,7 @@ fn finish_move(doc: &Document, moved: Result<Document, String>, message: String)
 
 /// Plot the gradient field of a 2-input equation: arrows of ∇f, scaled to |∇f|, or all one
 /// length when `normed`. If that equation already has a gradient field, just set `normed`.
+#[must_use]
 pub fn add_gradient(
     doc: &Document,
     text: &str,
@@ -370,6 +379,7 @@ pub fn add_gradient(
 }
 
 /// Switch a gradient field's arrows between scaled to |∇f| and all one length.
+#[must_use]
 pub fn set_gradient_normed(doc: &Document, id: ObjectId, normed: bool) -> Outcome<Option<ObjectId>> {
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
@@ -395,6 +405,7 @@ pub fn set_gradient_normed(doc: &Document, id: ObjectId, normed: bool) -> Outcom
     }
 }
 
+#[must_use]
 pub fn set_contour_interval(
     doc: &Document,
     id: ObjectId,
@@ -464,6 +475,7 @@ fn add(
 /// The formula is changed where it's written: the plot's own line, or the row above an
 /// indented line, so everything that draws that row follows. A curve can become a surface
 /// and back (they're both "the graph"); a contour stays a contour.
+#[must_use]
 pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<ObjectId>> {
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
@@ -545,6 +557,7 @@ pub fn remove_plot(doc: &Document, id: ObjectId) -> Outcome {
 /// Remove the plot that `text` means, however it was written (`remove y = x^2` removes
 /// `y=x^2`; see `mathcore::meaning`). `kind` (a `PlotKind` name) picks one when the same
 /// equation is plotted more than one way (there's at most one of each kind).
+#[must_use]
 pub fn remove_plot_by_text(doc: &Document, text: &str, kind: Option<&str>) -> Outcome {
     match plot_by_text(doc, text, kind, "remove") {
         Ok(id) => remove_plot(doc, id),
@@ -573,6 +586,7 @@ fn plot_by_text(doc: &Document, text: &str, kind: Option<&str>, verb: &str) -> R
 }
 
 /// Hide a plot (it stays listed, but isn't drawn, read out or dragged) or show it again.
+#[must_use]
 pub fn set_hidden(doc: &Document, id: ObjectId, hidden: bool) -> Outcome {
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
@@ -588,6 +602,7 @@ pub fn set_hidden(doc: &Document, id: ObjectId, hidden: bool) -> Outcome {
 }
 
 /// `hide <plot>` or `unhide <plot>`, matched like `remove`.
+#[must_use]
 pub fn set_hidden_by_text(doc: &Document, text: &str, kind: Option<&str>, hidden: bool) -> Outcome {
     match plot_by_text(doc, text, kind, if hidden { "hide" } else { "unhide" }) {
         Ok(id) => set_hidden(doc, id, hidden),
@@ -595,11 +610,13 @@ pub fn set_hidden_by_text(doc: &Document, text: &str, kind: Option<&str>, hidden
     }
 }
 
+#[must_use]
 pub fn clear(doc: &Document) -> Outcome {
     done(doc.cleared(), (), "Scene cleared.")
 }
 
 /// Start over: no objects and the default view (`clear` keeps the view).
+#[must_use]
 pub fn new_document(doc: &Document) -> Outcome {
     done(doc.blank(), (), "New scene.")
 }
@@ -621,6 +638,7 @@ fn quietly<T>(doc: Document, value: T) -> Outcome<T> {
 }
 
 /// Set line `id`'s text, as typed.
+#[must_use]
 pub fn set_line_text(doc: &Document, id: ObjectId, text: &str) -> Outcome {
     match doc.with_line_text(id, text) {
         Some(new_doc) => quietly(new_doc, ()),
@@ -630,6 +648,7 @@ pub fn set_line_text(doc: &Document, id: ObjectId, text: &str) -> Outcome {
 
 /// Insert a line at `index` (past the end: at the end), indented `indent` levels (at most
 /// 1), with the next palette color. The value is its id.
+#[must_use]
 pub fn insert_line(doc: &Document, index: usize, indent: u8, text: &str) -> Outcome<ObjectId> {
     let line = Line::new(indent.min(1), text, next_color(doc));
     let (new_doc, id) = doc.insert_line(index, line);
@@ -637,6 +656,7 @@ pub fn insert_line(doc: &Document, index: usize, indent: u8, text: &str) -> Outc
 }
 
 /// Remove line `id`. A row takes the lines indented under it.
+#[must_use]
 pub fn remove_line(doc: &Document, id: ObjectId) -> Outcome {
     match doc.remove_line(id) {
         Some(new_doc) => quietly(new_doc, ()),
@@ -645,6 +665,7 @@ pub fn remove_line(doc: &Document, id: ObjectId) -> Outcome {
 }
 
 /// Indent line `id` (Tab: 1) or outdent it (Shift+Tab: 0). A line is indented at most once.
+#[must_use]
 pub fn set_indent(doc: &Document, id: ObjectId, indent: u8) -> Outcome {
     let Some(line) = doc.line(id) else {
         return fail(doc, "That line no longer exists.");
@@ -661,6 +682,7 @@ fn byte_at(text: &str, column: usize) -> usize {
 
 /// Enter: line `id` is cut at the cursor (`column`, in characters), and what was after it
 /// becomes a new line below, with the same indent. The value is the new line's id.
+#[must_use]
 pub fn split_line(doc: &Document, id: ObjectId, column: usize) -> Outcome<Option<ObjectId>> {
     let Some(line) = doc.line(id) else {
         return fail(doc, "That line no longer exists.");
@@ -675,6 +697,7 @@ pub fn split_line(doc: &Document, id: ObjectId, column: usize) -> Outcome<Option
 /// Backspace at the start of line `id`: its text is added to the end of the line above, and
 /// it goes (only it: lines indented under it stay, under the line above). The value is the
 /// line above and where the two met (the cursor's place), or `None` for the first line.
+#[must_use]
 pub fn join_with_previous(doc: &Document, id: ObjectId) -> Outcome<Option<(ObjectId, usize)>> {
     let (Some(line), Some(above)) = (doc.line(id), doc.line_above(id)) else {
         return quietly(doc.clone(), None);
@@ -690,6 +713,7 @@ pub fn join_with_previous(doc: &Document, id: ObjectId) -> Outcome<Option<(Objec
 /// become lines: the first joins the text before the cursor, the last the text after it,
 /// and each one after the first is indented by its leading whitespace, as in a file. The
 /// value is where the cursor ends up: a line and a column, at the end of what was pasted.
+#[must_use]
 pub fn paste(doc: &Document, id: ObjectId, column: usize, text: &str) -> Outcome<Option<(ObjectId, usize)>> {
     let Some(line) = doc.line(id) else {
         return fail(doc, "That line no longer exists.");
@@ -723,6 +747,7 @@ pub(crate) fn indent_of(text: &str) -> (u8, &str) {
 }
 
 /// Set line `id`'s color (the gutter dot, and its plot's).
+#[must_use]
 pub fn set_color(doc: &Document, id: ObjectId, color: Color) -> Outcome {
     let Some(line) = doc.line(id) else {
         return fail(doc, "That line no longer exists.");
@@ -763,6 +788,7 @@ impl Subplot {
     ];
 
     /// The menu's word for it, which is also how its line starts.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Subplot::Plot => "plot",
@@ -803,6 +829,7 @@ impl Subplot {
 /// comment, simulation, indented line, …). Whether a way fits is decided by the reader
 /// itself: the line is tried at the end of the row's block, and fits if it reads as a
 /// plot with no warning. So these rules live in one place, `reading.rs`.
+#[must_use]
 pub fn subplot_choices(doc: &Document, row: ObjectId) -> Vec<Subplot> {
     Subplot::ALL.into_iter().filter(|&way| subplot_line(doc, row, way).is_some()).collect()
 }
@@ -810,6 +837,7 @@ pub fn subplot_choices(doc: &Document, row: ObjectId) -> Vec<Subplot> {
 /// Draw row `row` another way (`way`): an indented line at the end of its block, with the
 /// next palette color. Quiet, like the editor's other line actions. The value is the new
 /// line's id, or `None` (and no change) if the row can't be drawn that way.
+#[must_use]
 pub fn add_subplot(doc: &Document, row: ObjectId, way: Subplot) -> Outcome<Option<ObjectId>> {
     match subplot_line(doc, row, way) {
         Some((new_doc, id)) => quietly(new_doc, Some(id)),
@@ -898,6 +926,7 @@ pub const RESERVED_NAMES: [&str; 43] = [
 /// Define a constant (`a = 2`) or a function (`f(x) = x^2 + a`). Defining a name that
 /// exists changes it. Every plot that uses it changes too; if any would stop working,
 /// nothing changes. The value is the definition's id.
+#[must_use]
 pub fn define(doc: &Document, text: &str) -> Outcome<Option<ObjectId>> {
     match checked_definition(text) {
         Ok(definition) => define_parsed(doc, definition),
@@ -906,6 +935,7 @@ pub fn define(doc: &Document, text: &str) -> Outcome<Option<ObjectId>> {
 }
 
 /// `define`, for a definition already read (and checked) by `commands::parse`.
+#[must_use]
 pub fn define_parsed(doc: &Document, definition: Definition) -> Outcome<Option<ObjectId>> {
     if let Some((id, _)) = doc.definition_named(definition.name()) {
         return change_definition(doc, id, definition);
@@ -918,6 +948,7 @@ pub fn define_parsed(doc: &Document, definition: Definition) -> Outcome<Option<O
 }
 
 /// Change the definition `id` to `text` (which may rename it).
+#[must_use]
 pub fn edit_definition(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<ObjectId>> {
     if doc.definition(id).is_none() {
         return fail(doc, "That definition no longer exists.");
@@ -975,6 +1006,7 @@ pub fn remove_definition(doc: &Document, id: ObjectId) -> Outcome {
 
 /// Set the slider range of the constant `name`: `slider a 0 5 step 0.1` (`step: None`: 100
 /// steps). Only a constant that's a plain number has a slider.
+#[must_use]
 pub fn set_slider(doc: &Document, name: &str, lo: f64, hi: f64, step: Option<f64>) -> Outcome {
     let Some((id, definition)) = doc.definition_named(name) else {
         return fail(doc, format!("Nothing is named {name}. Define it first: {name} = 1"));
@@ -1008,6 +1040,7 @@ pub fn set_slider(doc: &Document, name: &str, lo: f64, hi: f64, step: Option<f64
 
 /// Move the slider of constant `id` to `value`: the constant becomes that number (tidied:
 /// 0.30000000000000004 is written 0.3), and every plot that uses it follows.
+#[must_use]
 pub fn slide(doc: &Document, id: ObjectId, value: f64) -> Outcome {
     let Some(definition) = doc.definition(id) else {
         return fail(doc, "That definition no longer exists.");
@@ -1063,6 +1096,7 @@ fn refusal(what: &str, rejected: Rejected) -> String {
 ///
 /// `show diff(x^2*y, x)` → `2*x*y`
 /// `show integrate(t^2, t, 0, 3)` → `9`  (no variables left, so it's evaluated)
+#[must_use]
 pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
     let worked_out = parse_with(text, doc.resolved()).and_then(|e| expand_calculus(&e));
     let result = worked_out.and_then(|expr| {
@@ -1092,6 +1126,7 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
 /// Solve an equation exactly (C4): `text` is the whole call, `solve(x^2 = 2, x)`. The
 /// value is the answer as printed, `x = -sqrt(2) or x = sqrt(2)`; nothing in the document
 /// changes (C4 decision 2: a printed answer).
+#[must_use]
 pub fn solve(doc: &Document, text: &str) -> Outcome<Option<String>> {
     match solve_with(text, doc.resolved()) {
         Err(e) => fail(doc, e.to_string()),
@@ -1134,6 +1169,7 @@ fn asks_for_a_form(text: &str) -> bool {
 /// sliders, its system and its particles, then the 3D view with the box fitted to it, in
 /// one undo step. Already there (its system's row): says so. Refused if one of its
 /// constants' names is defined already.
+#[must_use]
 pub fn add_preset(doc: &Document, preset: Preset) -> Outcome {
     match preset {
         Preset::Lorenz => add_lorenz(doc, LorenzSettings::default()),
@@ -1177,6 +1213,7 @@ fn lorenz_row(doc: &Document) -> Option<ObjectId> {
 
 /// Remove a preset's lines: for Lorenz, its system row with the lines under it, and its
 /// constants. The view stays as it is.
+#[must_use]
 pub fn remove_preset(doc: &Document, preset: Preset) -> Outcome {
     let label = preset.label();
     let Some(row) = lorenz_row(doc) else {
@@ -1193,6 +1230,7 @@ pub fn remove_preset(doc: &Document, preset: Preset) -> Outcome {
 
 // ---- view ---------------------------------------------------------------------------
 
+#[must_use]
 pub fn set_view(doc: &Document, mode: ViewMode) -> Outcome {
     if mode == doc.view().mode {
         return nothing(doc, ());
@@ -1206,6 +1244,7 @@ pub fn set_view(doc: &Document, mode: ViewMode) -> Outcome {
 
 /// Fix `axis`'s range in the current view: in 2D, what part of the plane shows; in 3D, the
 /// box's walls along that axis. The two are kept apart (see `ViewState`).
+#[must_use]
 pub fn set_range(doc: &Document, axis: Axis, lo: f64, hi: f64) -> Outcome {
     if !(lo.is_finite() && hi.is_finite()) {
         return fail(doc, "Ranges must be finite numbers.");
@@ -1232,6 +1271,7 @@ pub fn set_range(doc: &Document, axis: Axis, lo: f64, hi: f64) -> Outcome {
     done(doc.with_view(doc.view().with_range(axis, lo, hi)), (), message)
 }
 
+#[must_use]
 pub fn auto_range(doc: &Document) -> Outcome {
     if !doc.view().has_ranges() {
         return nothing(doc, ());

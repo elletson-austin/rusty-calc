@@ -361,6 +361,7 @@ impl Poly {
     /// finitely many to try; each one found divides out (q·x − p). Bounded: divisors only
     /// up to `TRIAL_LIMIT` for a number past its square, and `MAX_ROOT_WORK`. What can't be
     /// worked out stays unfactored; `None` only when the content overflows.
+    #[must_use]
     pub fn factor(&self) -> Option<PolyFactors> {
         self.factor_trying(TRIAL_LIMIT.unsigned_abs())
     }

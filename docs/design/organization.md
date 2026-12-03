@@ -367,5 +367,23 @@ keep the code clean, which is why CLAUDE.md growing (O7a) matters.
   integrands: all ended within 2 s in debug but one family, slow in the Risch algorithm
   (`cas/i3-risch.md`, "Found by the code review": 50 s debug, 10 s release). So the stress
   test waits for that fix: it would fail today.
+**O8e as built (2026-12-03).** `must_use_candidate` and `return_self_not_must_use` are
+`warn` in the root `Cargo.toml`'s `[workspace.lints.clippy]` (so `-D warnings` makes them
+errors). Why workspace-wide, not per crate: Cargo can't combine `lints.workspace = true`
+with a crate's own lint list, and repeating the whole table in three crates would let them
+drift. The app (the impure shell) opts out with one `#![allow]` in `crates/app/src/lib.rs`,
+with a comment. `cargo clippy --fix` applied 379 attributes: mathcore 208, document 128,
+render 43 (plus 5 by hand: the `Field` trait's `zero`/`one`/`negate`, `Condition::map` and
+`rebuilt`, which the lint reports but can't fix). No reason strings. Not taken:
+`let_underscore_must_use` (restriction group; it flags the very `let _ =` this note asks for
+when a drop is on purpose: 37 hits) and `double_must_use` (already on in `style`). **Types
+are not marked** (`Expr`, `Poly<K>`, `Document`, `Outcome`): once a type is `#[must_use]`,
+`double_must_use` rejects the attribute on every function returning it, and
+`must_use_candidate` skips such functions anyway, so the type mark would mean deleting
+~300 attributes for no gain in coverage. **Bugs found: none.** rustc's "unused result"
+warning fired in three places, all tests that call `Compiled::eval` only to see it doesn't
+panic or that it panics (`tests/stress.rs` twice, `tests/compile.rs`); each is now
+`let _ =` with a comment. No `src/` caller dropped a result.
+
 - Process: O8i retire the Python parity tests (Python frozen 2026-11-21); O8j run
   `cargo-mutants` once on mathcore; O8k a "checked by" line in each design file.

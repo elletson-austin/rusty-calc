@@ -72,6 +72,7 @@ pub struct Subresultants<K> {
 impl<K: Field> Poly<K> {
     /// The polynomial with these coefficients, lowest power first (trailing zeros dropped).
     /// `None` when its degree is past `MAX_POLY_DEGREE`.
+    #[must_use]
     pub fn new(mut coeffs: Vec<K>) -> Option<Poly<K>> {
         while coeffs.last().is_some_and(|c| c.is_zero()) {
             coeffs.pop();
@@ -79,6 +80,7 @@ impl<K: Field> Poly<K> {
         (coeffs.len() <= MAX_POLY_DEGREE + 1).then_some(Poly { coeffs })
     }
 
+    #[must_use]
     pub fn zero() -> Poly<K> {
         Poly { coeffs: Vec::new() }
     }
@@ -89,20 +91,24 @@ impl<K: Field> Poly<K> {
     }
 
     /// The coefficients, lowest power first, with no trailing zeros.
+    #[must_use]
     pub fn coeffs(&self) -> &[K] {
         &self.coeffs
     }
 
+    #[must_use]
     pub fn is_zero(&self) -> bool {
         self.coeffs.is_empty()
     }
 
     /// `None` for the zero polynomial (whose degree isn't a number).
+    #[must_use]
     pub fn degree(&self) -> Option<usize> {
         self.coeffs.len().checked_sub(1)
     }
 
     /// The coefficient of the highest power; `None` for the zero polynomial.
+    #[must_use]
     pub fn lead(&self) -> Option<K> {
         self.coeffs.last().cloned()
     }
@@ -117,11 +123,13 @@ impl<K: Field> Poly<K> {
     /// What one evaluation or division by this costs, in steps on i128s: a step per
     /// coefficient, each `size`² (fractions are reduced by a gcd, which takes about that
     /// many: Euclid's steps times the length of each).
+    #[must_use]
     pub fn work(&self) -> usize {
         let size = self.size();
         self.coeffs.len().max(1).saturating_mul(size.saturating_mul(size))
     }
 
+    #[must_use]
     pub fn checked_add(&self, other: &Poly<K>) -> Option<Poly<K>> {
         let (long, short) =
             if self.coeffs.len() >= other.coeffs.len() { (self, other) } else { (other, self) };
@@ -132,11 +140,13 @@ impl<K: Field> Poly<K> {
         Poly::new(sum)
     }
 
+    #[must_use]
     pub fn checked_sub(&self, other: &Poly<K>) -> Option<Poly<K>> {
         self.checked_add(&-other.clone())
     }
 
     /// `None` when a coefficient overflows, or the degree would pass `MAX_POLY_DEGREE`.
+    #[must_use]
     pub fn checked_mul(&self, other: &Poly<K>) -> Option<Poly<K>> {
         let (Some(m), Some(n), Some(lead)) = (self.degree(), other.degree(), self.lead()) else {
             return Some(Poly::zero());
@@ -165,6 +175,7 @@ impl<K: Field> Poly<K> {
     /// The quotient q and remainder r of dividing by `divisor` = b: self = b·q + r with r
     /// zero or of lower degree than b. Exact, since a field's numbers divide. `None` when b
     /// is 0, or on overflow.
+    #[must_use]
     pub fn div_rem(&self, divisor: &Poly<K>) -> Option<(Poly<K>, Poly<K>)> {
         let (db, lead) = (divisor.degree()?, divisor.lead()?);
         let Some(da) = self.degree().filter(|&da| da >= db) else {
@@ -185,6 +196,7 @@ impl<K: Field> Poly<K> {
         Some((Poly::new(quotient)?, Poly::new(rem)?))
     }
 
+    #[must_use]
     pub fn derivative(&self) -> Option<Poly<K>> {
         let mut d = Vec::with_capacity(self.coeffs.len());
         for (k, c) in self.coeffs.iter().enumerate().skip(1) {
@@ -222,12 +234,14 @@ impl<K: Field> Poly<K> {
     }
 
     /// self/divisor when it divides exactly; `None` when it doesn't, or past a bound.
+    #[must_use]
     pub fn exact_quotient(&self, divisor: &Poly<K>) -> Option<Poly<K>> {
         let (q, r) = self.div_rem(divisor)?;
         r.is_zero().then_some(q)
     }
 
     /// The same polynomial divided by its lead, so the lead is 1 (0 stays 0).
+    #[must_use]
     pub fn monic(&self) -> Option<Poly<K>> {
         let Some(lead) = self.lead() else { return Some(Poly::zero()) };
         self.checked_scale(&lead.one().checked_div(&lead)?)
@@ -237,6 +251,7 @@ impl<K: Field> Poly<K> {
     /// polynomials with no common factor have gcd 1. Over the rationals the numbers on the
     /// way grow far past the answer's, so `Poly<Rational>` has its own `gcd`, by primes,
     /// which runs this one modulo each prime.
+    #[must_use]
     pub fn monic_gcd(&self, other: &Poly<K>) -> Option<Poly<K>> {
         let (mut a, mut b) = (self.clone(), other.clone());
         // each round lowers b's degree (or ends), so it ends within MAX_POLY_DEGREE + 2 rounds
@@ -255,6 +270,7 @@ impl<K: Field> Poly<K> {
     /// The half-extended Euclidean algorithm (Bronstein §1.3): (s, g) with g the monic gcd
     /// of self = a and b, and s·a ≡ g modulo b. Bounded as `monic_gcd`. `None` when a is 0,
     /// or past the bounds.
+    #[must_use]
     pub fn half_gcdex(&self, b: &Poly<K>) -> Option<(Poly<K>, Poly<K>)> {
         let one = Poly::constant(self.lead()?.one());
         // a₀ = s₀·a (mod b) and a₁ = s₁·a (mod b), all the way down
@@ -277,6 +293,7 @@ impl<K: Field> Poly<K> {
     /// s and t with s·a + t·b = c and s of lower degree than b (or 0), for a = self, when c
     /// is a multiple of gcd(a, b) (Bronstein §1.3, ExtendedEuclidean): the partial-fraction
     /// step of Hermite reduction. `None` when c isn't, a or b is 0, or past the bounds.
+    #[must_use]
     pub fn solve_bezout(&self, b: &Poly<K>, c: &Poly<K>) -> Option<(Poly<K>, Poly<K>)> {
         let (s, g) = self.half_gcdex(b)?;
         let (q, r) = c.div_rem(&g)?;
@@ -293,6 +310,7 @@ impl<K: Field> Poly<K> {
 
     /// The pseudo-remainder: what's left of lead(b)^(deg a − deg b + 1)·a divided by b,
     /// the remainder with no division by b's lead (Bronstein §1.4). For a < b in degree, a.
+    #[must_use]
     pub fn pseudo_rem(&self, b: &Poly<K>) -> Option<Poly<K>> {
         let (Some(da), Some(db), Some(lead)) = (self.degree(), b.degree(), b.lead()) else {
             return if b.is_zero() { None } else { Some(Poly::zero()) };
@@ -309,6 +327,7 @@ impl<K: Field> Poly<K> {
     /// either is 0 (`None` when both are: there's no coefficient to take K's 0 from). By
     /// `subresultants`, with A and B swapped when A is the lower degree
     /// (res(A, B) = (−1)^(deg A·deg B)·res(B, A)). `None` on overflow.
+    #[must_use]
     pub fn resultant(&self, other: &Poly<K>) -> Option<K> {
         match (self.degree(), other.degree()) {
             (Some(m), Some(n)) if m >= n => Some(self.subresultants(other)?.resultant),
@@ -341,6 +360,7 @@ impl<K: Field> Poly<K> {
     /// (the fundamental theorem of subresultants, Bronstein Theorem 1.5.1), and γ and β are
     /// that factor, worked out from the leads so far. Bounded: deg B + 1 rounds at most.
     /// `None` when B is 0, deg A < deg B, or on overflow.
+    #[must_use]
     pub fn subresultants(&self, b: &Poly<K>) -> Option<Subresultants<K>> {
         let (da, db) = (self.degree()?, b.degree()?);
         if da < db {
@@ -407,6 +427,7 @@ impl Poly {
     /// `canon` as a polynomial in `x`, which must be one atom alone: a variable, or any
     /// other atom (`sin(x)`, C2 decision 8). `None` unless every term is an exact number
     /// times a whole, non-negative power of `x`, and the degree is at most `MAX_POLY_DEGREE`.
+    #[must_use]
     pub fn of(canon: &Canon, x: &Canon) -> Option<Poly> {
         let pairs = canon.coefficients_in(x)?;
         let degree = pairs.iter().map(|&(k, _)| k).max().unwrap_or(0);
@@ -419,6 +440,7 @@ impl Poly {
     }
 
     /// Back to a canonical form in `x` (`None` when `x` isn't one atom alone).
+    #[must_use]
     pub fn to_canon(&self, x: &Canon) -> Option<Canon> {
         Canon::from_coefficients(x, &self.coeffs)
     }
@@ -427,6 +449,7 @@ impl Poly {
     /// common factor and a positive lead (so the sign is c's). For p = 0 both are 0.
     /// The content of a/b, c/d, … is gcd(a, c, …)/lcm(b, d, …), the numerators and
     /// denominators being in lowest terms.
+    #[must_use]
     pub fn primitive(&self) -> Option<(Rational, Poly)> {
         let Some(lead) = self.lead() else { return Some((Rational::ZERO, Poly::zero())) };
         let magnitude = Rational::content(&self.coeffs)?; // > 0: the lead isn't 0
@@ -442,6 +465,7 @@ impl Poly {
     /// gcd(0, 0) is 0, and polynomials with no common factor have gcd 1. Worked out modulo
     /// primes (`gcd_by_primes`), so the numbers on the way stay the size of the answer.
     /// `None` when the answer or the check of it doesn't fit.
+    #[must_use]
     pub fn gcd(&self, other: &Poly) -> Option<Poly> {
         let (a, b) = (self.primitive()?.1, other.primitive()?.1);
         match (a.degree(), b.degree()) {
@@ -536,6 +560,7 @@ impl Poly {
     /// The square-free factoring p = c · s₁ · s₂² · s₃³ ⋯ (see `SquareFree`), by Yun's
     /// algorithm: g = gcd(p, p′) holds each repeated root once less, so p/g has every root
     /// once, and gcds with what's left split it up by multiplicity. `None` on overflow.
+    #[must_use]
     pub fn square_free(&self) -> Option<SquareFree> {
         let (content, p) = self.primitive()?;
         if p.degree().is_none_or(|d| d == 0) {

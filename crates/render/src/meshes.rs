@@ -122,6 +122,7 @@ impl Mesh {
         Mesh { shape, labels: Vec::new(), note: None }
     }
 
+    #[must_use]
     pub fn vertex_count(&self) -> usize {
         match &self.shape {
             Shape::Lines(v) => v.len(),
@@ -209,6 +210,7 @@ pub struct NearWalls {
 }
 
 /// The walls on the eye's side of the box's middle.
+#[must_use]
 pub fn near_walls(bounds: Bounds, eye: Point) -> NearWalls {
     let middle = |(lo, hi): Range| (lo + hi) / 2.0;
     NearWalls { x_high: eye[0] >= middle(bounds[0]), y_high: eye[1] >= middle(bounds[1]) }
@@ -227,6 +229,7 @@ const MAX_TICKS: usize = 12;
 /// camera (`near`): x along the bottom edge on the near y wall, y along the bottom edge on
 /// the near x wall, z up the side edge on the near x wall and the far y wall (a side of the
 /// picture, not its front, so the numbers don't cover the plot).
+#[must_use]
 pub fn axes_mesh(bounds: Bounds, near: NearWalls) -> Mesh {
     let mut segments: Vec<(Point, Point, Color)> = Vec::with_capacity(3 + 12 + 3 * MAX_TICKS);
     for axis in Axis::ALL {
@@ -326,6 +329,7 @@ fn ticks((lo, hi): Range) -> Vec<(f64, String)> {
 /// A grid covering the visible ranges of a 2D view, with every `major_every`-th line major.
 /// Major lines are labelled with their value: vertical ones on the bottom edge,
 /// horizontal ones on the left edge.
+#[must_use]
 pub fn grid_mesh(plane: Plane, h_range: Range, v_range: Range, major_every: i64) -> Mesh {
     let (h_axis, v_axis, _) = plane.axes();
     let shared = nice_spacing((h_range.1 - h_range.0).min(v_range.1 - v_range.0), 10);
@@ -381,6 +385,7 @@ pub fn grid_mesh(plane: Plane, h_range: Range, v_range: Range, major_every: i64)
 }
 
 /// A grid value as a short label: 0.30000000000000004 → "0.3", -0 → "0".
+#[must_use]
 pub fn grid_number(value: f64) -> String {
     let tidy: f64 = format!("{value:.10}").parse().expect("a formatted f64 parses");
     format_g(tidy + 0.0, 6)
@@ -417,6 +422,7 @@ fn curve_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 ///
 /// `y = x^2` in xy runs along x; `x = y^2` runs along y; `y = 3` runs along the other
 /// in-plane axis; `z = x` isn't in xy at all.
+#[must_use]
 pub fn curve_axis_in_plane(eq: &Equation, plane: Plane) -> Option<Axis> {
     let (h_axis, v_axis, _) = plane.axes();
     let input_axis = if eq.output == h_axis {
@@ -554,6 +560,7 @@ impl Paint {
 /// The colour-by-height ramp at `t` (0 at the bottom of the box, 1 at its top): dark blue
 /// through teal and green to yellow, brighter all the way up (viridis, simplified to five
 /// stops). Outside 0..1, and NaN, it's the nearest end.
+#[must_use]
 pub fn height_color(t: f64) -> Color {
     const STOPS: [Color; 5] = [
         [0.267, 0.005, 0.329],
@@ -734,6 +741,7 @@ fn field_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 
 /// Whether a point is drawn in `region`: in 3D while it's inside the box; in a 2D view only
 /// if it lies in that plane (its out-of-plane coordinate is 0), so `(1, 2)` shows in xy.
+#[must_use]
 pub fn point_shown(p: Point, region: Region) -> bool {
     if !p.iter().all(|c| c.is_finite()) || !fits_f32(&p) {
         return false;
@@ -1067,6 +1075,7 @@ fn clip_triangle(t: [SurfaceVertex; 3], ms: [f64; 3]) -> Vec<SurfaceVertex> {
 /// The outline of a two-input plot's region: m's zero contour over its inputs, in the
 /// plot's colour, on the box's floor in 3D and flat in the 2D view of its inputs. `None`
 /// for a plot drawn everywhere, a curve (its piece shows its ends), or a view it isn't in.
+#[must_use]
 pub fn outline_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let m = region_test(plot)?;
     let graph = match plot.hessdet_of() {

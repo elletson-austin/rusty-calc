@@ -55,27 +55,32 @@ pub struct CompiledRestriction {
 
 impl Restriction {
     /// As written, braces and all (empty for no restriction).
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }
 
     /// Each comparison as g, meaning g ≤ 0.
+    #[must_use]
     pub fn conditions(&self) -> &[Expr] {
         &self.conditions
     }
 
     /// The groups that rule out points (`{x ≠ 0}`).
+    #[must_use]
     pub fn holes(&self) -> &[Condition] {
         &self.holes
     }
 
     /// No restriction at all.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.conditions.is_empty() && self.holes.is_empty()
     }
 
     /// Whether it has comparisons, so a region with an outline and an integral (holes
     /// alone rule out points, which bound nothing).
+    #[must_use]
     pub fn has_region(&self) -> bool {
         !self.conditions.is_empty()
     }
@@ -110,6 +115,7 @@ impl CompiledRestriction {
     /// m at `point`: the largest g, so the point is inside exactly when m ≤ 0. Where some
     /// g isn't a number the point is outside (+∞); with no comparisons, everywhere is
     /// inside (−∞).
+    #[must_use]
     pub fn m(&self, point: &[f64]) -> f64 {
         if self.holes.as_ref().is_some_and(|h| h.eval(point).is_nan()) {
             return f64::INFINITY; // a ruled-out point
@@ -121,16 +127,19 @@ impl CompiledRestriction {
     }
 
     /// Whether `point` is inside.
+    #[must_use]
     pub fn contains(&self, point: &[f64]) -> bool {
         self.m(point) <= 0.0
     }
 
     /// How many comparisons it has.
+    #[must_use]
     pub fn count(&self) -> usize {
         self.parts.len()
     }
 
     /// Comparison `i` at `point`, as g (inside it when g ≤ 0; NaN as +∞, outside).
+    #[must_use]
     pub fn g(&self, i: usize, point: &[f64]) -> f64 {
         let g = self.parts[i].eval(point);
         if g.is_nan() { f64::INFINITY } else { g }
@@ -141,6 +150,7 @@ impl CompiledRestriction {
 /// Only groups outside any parentheses, with nothing after them, count: a condition inside
 /// a formula (`sin(x {x ≠ 0})`) is the formula's. An unclosed `{` at the end counts too,
 /// so `parse_restrictions` can say how to write one.
+#[must_use]
 pub fn split_restrictions(text: &str) -> (&str, Option<&str>) {
     let (mut parens, mut braces) = (0usize, 0usize);
     let mut start: Option<usize> = None;

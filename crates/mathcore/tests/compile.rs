@@ -51,7 +51,8 @@ fn unknown_variable() {
 #[test]
 #[should_panic(expected = "expected 2 argument(s)")]
 fn wrong_number_of_arguments_is_a_bug() {
-    f("x*y", &["x", "y"]).eval(&[1.0]);
+    // The call panics; its value never exists.
+    let _ = f("x*y", &["x", "y"]).eval(&[1.0]);
 }
 
 #[test]

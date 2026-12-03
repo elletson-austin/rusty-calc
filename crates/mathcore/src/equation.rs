@@ -25,6 +25,7 @@ pub enum Axis {
 impl Axis {
     pub const ALL: [Axis; 3] = [Axis::X, Axis::Y, Axis::Z];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Axis::X => "x",
@@ -33,11 +34,13 @@ impl Axis {
         }
     }
 
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Axis> {
         Axis::ALL.into_iter().find(|a| a.name() == name)
     }
 
     /// Position in an (x, y, z) point.
+    #[must_use]
     pub fn index(self) -> usize {
         self as usize
     }
@@ -64,11 +67,13 @@ pub struct Equation {
 
 impl Equation {
     /// The output value at one point: one argument per input, in `inputs` order.
+    #[must_use]
     pub fn eval(&self, args: &[f64]) -> f64 {
         self.compiled.eval(args)
     }
 
     /// How many nodes one evaluation visits (see `Compiled::cost`).
+    #[must_use]
     pub fn cost_per_point(&self) -> f64 {
         self.compiled.cost()
     }
@@ -76,6 +81,7 @@ impl Equation {
     /// ∇ of the right-hand side at `args` (one value per input): each partial derivative,
     /// in `inputs` order, by dual numbers (D1, docs/design/derivatives.md), one pass per
     /// input. A partial is NaN where there is none (a kink), ±∞ where it's infinite.
+    #[must_use]
     pub fn gradient_at(&self, args: &[f64]) -> Vec<f64> {
         self.compiled.gradient_at(args)
     }

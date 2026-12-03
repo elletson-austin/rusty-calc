@@ -91,11 +91,13 @@ pub struct Reading {
 
 impl Reading {
     /// Every definition that works out, resolved: what formulas are read against.
+    #[must_use]
     pub fn resolved(&self) -> &Definitions {
         &self.resolved
     }
 
     /// One per line, in the same order as the lines.
+    #[must_use]
     pub fn lines(&self) -> &[LineReading] {
         &self.lines
     }
@@ -247,6 +249,7 @@ const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour 
 pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";
 
 /// Reads every line (see the module comment). Always one `LineReading` per line.
+#[must_use]
 pub fn read(lines: &[Line]) -> Reading {
     let rows = rows(lines);
     let shapes: Vec<Shape> =

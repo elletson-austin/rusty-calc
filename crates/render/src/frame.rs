@@ -62,6 +62,7 @@ pub enum Signature {
 
 impl Signature {
     /// The mesh this signature describes, or `None` if there's nothing to draw.
+    #[must_use]
     pub fn build(&self) -> Option<Mesh> {
         match self {
             Signature::Axes { bounds, near } => Some(axes_mesh(*bounds, *near)),
@@ -123,6 +124,7 @@ pub const WINDOW_MARGIN: f64 = 1.5;
 /// The window for a view of `plane` showing `h_range` × `v_range`: `previous`, while it's of
 /// the same plane, holds the view, and isn't more than twice the view's size along either
 /// axis (zoomed in a lot, it would sample too coarsely); otherwise a new one.
+#[must_use]
 pub fn sample_window(
     previous: Option<SampleWindow>,
     plane: Plane,
@@ -152,6 +154,7 @@ pub fn sample_window(
 /// In 3D: the axes, then every plot that isn't hidden. In 2D: the grid over the visible ranges (the fixed
 /// ranges, if both are set), then every plot that isn't hidden. A plot with nothing to show in this region
 /// (a surface in 2D) is still listed: its build gives `None`.
+#[must_use]
 pub fn frame(doc: &Document, camera: Camera, width: f64, height: f64) -> Frame {
     frame_with_window(doc, camera, width, height, None)
 }
@@ -160,6 +163,7 @@ pub fn frame(doc: &Document, camera: Camera, width: f64, height: f64) -> Frame {
 /// `sample_window`): what the viewport draws with, so contours aren't re-sampled on every
 /// panned frame. Contours and hessdets are sampled over the window; everything else over
 /// the view.
+#[must_use]
 pub fn frame_with_window(
     doc: &Document,
     camera: Camera,
@@ -230,6 +234,7 @@ pub fn frame_with_window(
 
 /// Where the light goes for the 3D box: above it and a little to the side, at (20, 10, 40)
 /// from the center of the default box and proportionally farther for a bigger one.
+#[must_use]
 pub fn light_for(bounds: Bounds) -> DVec3 {
     let mid = |(lo, hi): Range| (lo + hi) / 2.0;
     let span = |(lo, hi): Range| hi - lo;
@@ -242,6 +247,7 @@ pub fn light_for(bounds: Bounds) -> DVec3 {
 impl Frame {
     /// Where `point` lands in the view, in points from its top left (x right, y down), or
     /// `None` if it's behind the camera.
+    #[must_use]
     pub fn world_to_screen(&self, point: Point) -> Option<(f64, f64)> {
         let clip = self.view_proj * DVec3::from_array(point).extend(1.0);
         if clip.w <= 1e-12 || !clip.is_finite() {

@@ -16,3 +16,10 @@ all = { level = "warn", priority = -1 }
 disallowed_methods = "deny"
 disallowed_types = "deny"
 disallowed_macros = "deny"
+# Pure functions: ignoring a result is always a bug (O8e, docs/design/organization.md).
+# Workspace-wide because Cargo can't mix `workspace = true` with per-crate lint lists; the
+# app (the impure shell) turns both off with one `#![allow]` in its lib.rs. A type marked
+# `#[must_use]` would make clippy's double_must_use object to every function returning it,
+# so the attribute goes on the functions, not on Expr, Poly, Document or Outcome.
+must_use_candidate = "warn"
+return_self_not_must_use = "warn"

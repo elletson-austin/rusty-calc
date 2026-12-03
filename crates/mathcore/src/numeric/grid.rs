@@ -18,26 +18,31 @@ impl<T> Grid<T> {
         Grid { rows, cols, data }
     }
 
+    #[must_use]
     pub fn rows(&self) -> usize {
         self.rows
     }
 
+    #[must_use]
     pub fn cols(&self) -> usize {
         self.cols
     }
 
+    #[must_use]
     pub fn get(&self, row: usize, col: usize) -> &T {
         assert!(row < self.rows && col < self.cols, "({row}, {col}) is outside the grid");
         &self.data[row * self.cols + col]
     }
 
     /// Every value, row by row.
+    #[must_use]
     pub fn values(&self) -> &[T] {
         &self.data
     }
 }
 
 /// `n` evenly spaced numbers from `lo` to `hi`, both included (like numpy's linspace).
+#[must_use]
 pub fn linspace(lo: f64, hi: f64, n: usize) -> Vec<f64> {
     match n {
         0 => vec![],

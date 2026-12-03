@@ -42,25 +42,30 @@ pub struct OdeSystem {
 
 impl OdeSystem {
     /// The state variables, in order: each equation's name and its lower derivatives.
+    #[must_use]
     pub fn state(&self) -> &[String] {
         &self.state
     }
 
     /// `t` for a system, `x` for one equation in y.
+    #[must_use]
     pub fn independent(&self) -> &str {
         &self.independent
     }
 
     /// The rate of each state variable, with definitions inlined.
+    #[must_use]
     pub fn rates(&self) -> &[Expr] {
         &self.rates
     }
 
+    #[must_use]
     pub fn dimension(&self) -> usize {
         self.state.len()
     }
 
     /// How many nodes one evaluation of every rate visits.
+    #[must_use]
     pub fn cost(&self) -> f64 {
         self.compiled.cost()
     }
@@ -167,6 +172,7 @@ pub fn seed_points(seed: u64, count: usize, cloud: &Cloud) -> Result<Vec<f64>> {
 /// Whether `text` is written as an ODE: its first equation's left side is a letter with
 /// primes (`x' = …`, `y'' = …`). Checked before a line is read as a definition, which
 /// `x' = y` would otherwise look like.
+#[must_use]
 pub fn is_ode(text: &str) -> bool {
     let first = text.split(',').next().unwrap_or("");
     first.split_once('=').is_some_and(|(lhs, _)| derivative_name(lhs.trim()).is_some())
@@ -321,11 +327,13 @@ enum FieldOf {
 }
 
 impl PlaneField {
+    #[must_use]
     pub fn system(&self) -> &OdeSystem {
         &self.system
     }
 
     /// Whether it's a second-order equation's phase plane, (y, y′) on the axes.
+    #[must_use]
     pub fn is_phase(&self) -> bool {
         self.of == FieldOf::Phase
     }
@@ -334,6 +342,7 @@ impl PlaneField {
     /// at the state (u, v) for a system (at t = 0, which it doesn't use) and for a phase
     /// plane (y′ and y″ at y = u, y′ = v; x isn't used). Not finite where the rates aren't
     /// defined.
+    #[must_use]
     pub fn at(&self, u: f64, v: f64) -> (f64, f64) {
         let mut args = [0.0; 3];
         match self.of {
@@ -351,6 +360,7 @@ impl PlaneField {
     }
 
     /// How many nodes one evaluation of F visits.
+    #[must_use]
     pub fn cost(&self) -> f64 {
         self.system.cost()
     }
@@ -433,11 +443,13 @@ enum FlowOf {
 }
 
 impl ParticleFlow {
+    #[must_use]
     pub fn system(&self) -> &OdeSystem {
         &self.system
     }
 
     /// How many coordinates a particle has: 2 in the plane, 3 for a system of three.
+    #[must_use]
     pub fn dimension(&self) -> usize {
         match self.of {
             FlowOf::Slopes | FlowOf::Phase => 2,
@@ -445,6 +457,7 @@ impl ParticleFlow {
         }
     }
 
+    #[must_use]
     pub fn is_phase(&self) -> bool {
         self.of == FlowOf::Phase
     }
@@ -452,17 +465,20 @@ impl ParticleFlow {
     /// `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>` and its helpers (`numeric/wgsl.rs`):
     /// s a particle, padded with zeros. Each defined constant the rates use is read as
     /// `rc_constants[i]`, so the text is the same whatever the sliders say (G4).
+    #[must_use]
     pub fn wgsl_rates(&self) -> String {
         self.wgsl.clone()
     }
 
     /// The values `rc_constants` holds, in order: what the GPU writes to its buffer each
     /// time they change. At most `MAX_DEFINITIONS`.
+    #[must_use]
     pub fn constants(&self) -> &[f64] {
         &self.constants
     }
 
     /// How many nodes one evaluation of the rates visits.
+    #[must_use]
     pub fn cost(&self) -> f64 {
         self.system.cost()
     }
@@ -555,31 +571,37 @@ pub struct Solution {
 }
 
 impl Solution {
+    #[must_use]
     pub fn system(&self) -> &OdeSystem {
         &self.system
     }
 
+    #[must_use]
     pub fn method(&self) -> Method {
         self.method
     }
 
     /// The step size h.
+    #[must_use]
     pub fn step(&self) -> f64 {
         self.step
     }
 
     /// Whether it's drawn in the phase plane (5d), as (y, y').
+    #[must_use]
     pub fn is_phase(&self) -> bool {
         self.phase
     }
 
     /// Whether its range is the view's: one equation with no `for x from …`.
+    #[must_use]
     pub fn follows_the_view(&self) -> bool {
         self.range.is_none() && self.system.independent() == "x"
     }
 
     /// How many steps drawing it takes at most, for a cost check: the most a view-wide
     /// stretch can take is `VIEW_STEPS` each way.
+    #[must_use]
     pub fn max_steps(&self) -> usize {
         match self.range {
             Some((a, b)) => steps_for(self.at, a, self.step) + steps_for(self.at, b, self.step),
@@ -592,6 +614,7 @@ impl Solution {
     /// is the point ((x, y) at z = 0 for two variables); one equation's is (x, y(x), 0), or
     /// (y, y', 0) in the phase plane.
     /// `view` is the x range shown, for one equation without a range of its own.
+    #[must_use]
     pub fn points(&self, view: (f64, f64)) -> Vec<[f64; 3]> {
         let as_point = |(t, s): &(f64, Vec<f64>)| -> [f64; 3] {
             if self.phase {

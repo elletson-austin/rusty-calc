@@ -30,6 +30,7 @@ const CURVE_SAMPLES: usize = 4000;
 /// What the integral note says for `plot`, to 4 significant digits (`∫ = 2.667`,
 /// `∫∫ = 0.04167 (inside the box)`),
 /// or `None` for a plot that isn't a restricted curve or surface.
+#[must_use]
 pub fn integral_note(plot: &Plot, bounds: Bounds) -> Option<String> {
     if !plot.restriction().has_region() {
         return None;

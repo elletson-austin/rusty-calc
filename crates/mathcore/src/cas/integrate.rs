@@ -129,6 +129,7 @@ pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
 /// any [lo, hi]), and so is the answer (∫₀¹ sin(x·t) dt = (1 − cos x)/x is right only for
 /// x ≠ 0, where the integral is 0 at x = 0). `None` otherwise: the caller keeps the numeric
 /// integral.
+#[must_use]
 pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Option<Expr> {
     if !defined_everywhere(f) {
         return None;

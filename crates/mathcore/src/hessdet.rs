@@ -64,6 +64,7 @@ impl fmt::Display for Verdict {
 impl Hessdet {
     /// The test's verdict at `inputs` (one per input of the surface), or `None` where D or
     /// f_aa isn't a number.
+    #[must_use]
     pub fn verdict(&self, inputs: &[f64]) -> Option<Verdict> {
         let (d, faa) = (self.d.eval(inputs), self.f_aa.eval(inputs));
         if !(d.is_finite() && faa.is_finite()) {

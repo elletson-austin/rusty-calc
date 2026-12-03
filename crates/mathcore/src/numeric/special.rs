@@ -60,6 +60,7 @@ fn is_pole(x: f64) -> bool {
 }
 
 /// Γ(x). Γ(n) = (n − 1)! for whole n ≥ 1; overflows to ∞ past x ≈ 171.6.
+#[must_use]
 pub fn gamma(x: f64) -> f64 {
     if x.is_nan() || is_pole(x) || x == f64::NEG_INFINITY {
         return f64::NAN;
@@ -89,6 +90,7 @@ fn lanczos_sum(x: f64) -> f64 {
 }
 
 /// ln |Γ(x)|: finite where Γ itself overflows (lgamma(1000) ≈ 5905.2).
+#[must_use]
 pub fn lgamma(x: f64) -> f64 {
     if x.is_nan() || is_pole(x) || x == f64::NEG_INFINITY {
         return f64::NAN;
@@ -108,6 +110,7 @@ pub fn lgamma(x: f64) -> f64 {
 }
 
 /// ψ(x) = Γ′(x)/Γ(x), the digamma function.
+#[must_use]
 pub fn digamma(x: f64) -> f64 {
     if x.is_nan() || is_pole(x) || x == f64::NEG_INFINITY {
         return f64::NAN;
@@ -139,6 +142,7 @@ pub fn digamma(x: f64) -> f64 {
 
 /// ψ⁽ⁿ⁾(x), the n-th derivative of ψ (polygamma(0, x) is ψ, polygamma(1, x) is trigamma).
 /// `n` must be a whole number from 0 to `MAX_POLYGAMMA_ORDER`; anything else is NaN.
+#[must_use]
 pub fn polygamma(n: f64, x: f64) -> f64 {
     if !(n.fract() == 0.0 && (0.0..=f64::from(MAX_POLYGAMMA_ORDER)).contains(&n)) {
         return f64::NAN;
@@ -225,6 +229,7 @@ const ERF_SWITCH: f64 = 1.5;
 const MAX_ERF_TERMS: u32 = 120;
 
 /// erf(x) = 2/√π ∫₀ˣ e^(−t²) dt. Accurate to about 1e-16 (absolute, and relative for small x).
+#[must_use]
 pub fn erf(x: f64) -> f64 {
     if x.is_nan() {
         return f64::NAN;
@@ -237,6 +242,7 @@ pub fn erf(x: f64) -> f64 {
 
 /// erfc(x) = 1 − erf(x), keeping its relative accuracy far into the tail, where 1 − erf(x)
 /// would be 0: erfc(10) ≈ 2.09e-45. About 1e-15 relative.
+#[must_use]
 pub fn erfc(x: f64) -> f64 {
     if x.is_nan() {
         return f64::NAN;
@@ -308,6 +314,7 @@ const BETA_DIRECT: f64 = 60.0;
 /// a + b is a pole, Γ(a + b) is infinite and B is 0. About 1e-13 relative for arguments
 /// up to a few thousand, then slowly worse: B's own sensitivity to rounding in a and b grows
 /// with their size.
+#[must_use]
 pub fn beta(a: f64, b: f64) -> f64 {
     let sum = a + b;
     if a.is_nan() || b.is_nan() || is_pole(a) || is_pole(b) || a == f64::INFINITY || b == f64::INFINITY {
@@ -384,6 +391,7 @@ const BESSEL_SMALL_X: f64 = 25.0;
 ///   (where Jₖ is negligible), scaled so that J₀ + 2(J₂ + J₄ + …) = 1.
 /// - x > 25: J₀ and J₁ from Hankel's asymptotic series; for n < x the forward recurrence
 ///   (stable there), else the backward one, scaled to match J₀ or J₁.
+#[must_use]
 pub fn bessel_j(n: f64, x: f64) -> f64 {
     let max = f64::from(MAX_BESSEL_ORDER);
     if !(n.fract() == 0.0 && (-max..=max).contains(&n)) || x.is_nan() {

@@ -27,6 +27,7 @@ pub struct ReadoutLine {
 }
 
 /// Viewport pixel (x right, y down) → plane coordinates (h right, v up).
+#[must_use]
 pub fn plane_point(pixel: (f64, f64), size: (f64, f64), h_range: Range, v_range: Range) -> PlanePoint {
     let ((px, py), (width, height)) = (pixel, size);
     let h = h_range.0 + px / width * (h_range.1 - h_range.0);
