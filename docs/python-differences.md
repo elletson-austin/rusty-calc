@@ -113,6 +113,11 @@ cover.
   and `0`, so sign(0) = 0 made |x|′(0) = 0). The tangent of |x| at 0 is refused ("isn't
   differentiable at x = 0") instead of drawn flat. Mathcore parity: two more
   `KNOWN_DIFFERENCES` entries, equal to Python's answers wherever x ≠ 0.
+- **`i` is the imaginary unit, never a variable** (Track C, C4b, `cas/c4-solving.md`;
+  `complex.md`'s decision, 2026-11-21): `i` reads like `pi`, with i² = −1, so `show i*i`
+  is `-1` where Python had a variable i, `i = 3` is refused as a built-in name, and a
+  plot with i in it (`y = i*x`) is refused with a message until Step 8. No parity case
+  used i, so no `KNOWN_DIFFERENCES` entry.
 - **Every view keeps its own camera** (Python roadmap Step 3b): coming back to 3D, or to
   a plane, restores the view you left there (angle, zoom, center, projection), and a
   plane you haven't visited starts from its default. The Python version converted one

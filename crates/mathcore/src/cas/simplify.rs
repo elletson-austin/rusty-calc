@@ -307,19 +307,23 @@ fn always_holds(guard: &Condition) -> bool {
 /// that isn't known exactly (sin(1) ≠ 0, π − 3 > 0): such a guard is kept, which is never
 /// wrong, only wordy. Not decided in floats (O2): f64 says sin(π) ≠ 0, and
 /// `sin(pi)/sin(pi)` lost its guard. Deciding more by intervals with rational ends is a
-/// later Track C step.
+/// later Track C step. A number known not to be real (`Canon::is_non_real`, C4b) isn't 0,
+/// and a comparison of one fails: an order is only for real numbers.
 pub(crate) fn decided(guard: &Condition) -> Option<bool> {
     if guard.exprs().iter().any(|e| !free_vars(e).is_empty()) {
         return None;
     }
     let sign = |e: &Expr| Canon::of(e)?.exact_sign();
+    // a + b·i with b ≠ 0 (C4b): not 0, and not to be compared
+    let non_real = |e: &Expr| Canon::of(e).is_some_and(|c| c.is_non_real());
     match guard {
+        Condition::NonZero(e) if non_real(e) => Some(true),
         Condition::NonZero(e) => Some(sign(e)?.is_ne()),
         Condition::Compare { sides, ops } => {
             let mut all = true;
             for (pair, op) in sides.windows(2).zip(ops) {
                 let difference = Expr::bin(BinOp::Sub, pair[0].clone(), pair[1].clone());
-                all &= op.admits(sign(&difference)?);
+                all &= if non_real(&difference) { false } else { op.admits(sign(&difference)?) };
             }
             Some(all)
         }

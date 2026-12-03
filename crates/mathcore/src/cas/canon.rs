@@ -25,6 +25,11 @@
 //! `(x − 1)²` meet; it prints with whole coefficients, the number shared out
 //! (6·(x − 1/2)·(x + 1/3) prints as `(2*x - 1)*(3*x + 1)`: see `sharing`).
 //!
+//! The constant i is an atom with i² = −1 (C4b): its powers reduce to ±1 or ±i in every
+//! product, and a group that is an exact complex number a + b·i is worked out with the
+//! rest of its term's numbers (`gaussian_term`), so (1 + i)² is 2i and 1/(1 + i) is
+//! 1/2 − i/2. Such a number prints as it's written, `0.5 - i/2`, the real part first.
+//!
 //! Building it never grows the expression, and never removes a hole by itself deciding: it
 //! does what algebra says, so `x/x` is 1. Recording that x ≠ 0 there is `simplify`'s job
 //! (simplify.rs): `of_noting` lists the pieces that must be defined (`Piece`), and the
@@ -241,6 +246,7 @@ impl Canon {
         let known_positive = |c: &Canon| c.exact_sign() == Some(Ordering::Greater);
         let positive = |a: &Atom| match a {
             Atom::Const(Constant::Pi | Constant::E) => true,
+            Atom::Const(Constant::I) => false, // no sign: not a real number
             // √u > 0 and b^u > 0 for u, b > 0 known; e^u > 0 for any number u: so √3 ≠ 0
             // (what partial fractions over x² − x + 1 leave as a guard)
             Atom::Call(Func::Sqrt, u) => known_positive(u),
@@ -258,6 +264,27 @@ impl Canon {
         (is_zero(&self.constant) && product.0.keys().all(positive)).then(|| sign(coefficient))?
     }
 
+    /// Whether this is known not to be a real number (C4b): a + b·i with a and b real, a's
+    /// sign known exactly and b known not to be 0 (`(1 - sqrt(3)*i)/2`, `i - 2`). So it
+    /// isn't 0, and no comparison holds of it. False when that isn't known.
+    pub(crate) fn is_non_real(&self) -> bool {
+        let i = Atom::Const(Constant::I);
+        let (mut real, mut imaginary) = (number(self.constant.clone()), number(Number::int(0)));
+        for (product, c) in &self.terms {
+            let mut rest = product.clone();
+            // i's power is 1 in a built product (`from_term`): the rest of the term is b's
+            let part = match rest.0.remove(&i) {
+                None => &mut real,
+                Some(1) => &mut imaginary,
+                Some(_) => return false,
+            };
+            if add_term(part, rest, c.clone()).is_none() {
+                return false;
+            }
+        }
+        real.exact_sign().is_some() && imaginary.exact_sign().is_some_and(Ordering::is_ne)
+    }
+
     /// Prints every atom first (the recursion, in a small frame, as in `of`), then puts
     /// the sum together.
     fn build(&self) -> Option<Built> {
@@ -272,6 +299,13 @@ impl Canon {
                 });
             }
             terms.push((left, printed));
+        }
+        if let (Some((product, _)), [(c, _)]) = (self.imaginary_part(), &terms[..]) {
+            // a complex number as it's written, a + b·i: the real part first (C4b)
+            let op = sign_op(c);
+            let (c, printed) = terms.pop().expect("one term");
+            let imaginary = term(c, product, printed, false)?;
+            return join(op, leaf(Expr::Num(self.constant.clone())), imaginary);
         }
         self.sum_of(terms)
     }
@@ -294,6 +328,28 @@ impl Canon {
                 join(sign_op(c), acc, leaf(Expr::Num(if c.is_negative() { -c.clone() } else { c.clone() })))
             }
         }
+    }
+
+    /// The term b·i of a complex number a + b·i (a ≠ 0), when this is one: one term, i
+    /// times numbers and constants (`2*i`, `sqrt(3)*i/2`). It prints the real part first.
+    fn imaginary_part(&self) -> Option<(&Product, &Number)> {
+        let [(product, c)] = self.terms.iter().collect::<Vec<_>>()[..] else { return None };
+        let number_like = |a: &Atom| match a {
+            Atom::Const(_) => true,
+            Atom::Call(Func::Sqrt, u) => u.as_number().is_some(),
+            Atom::Num(_)
+            | Atom::Var(_)
+            | Atom::Call(..)
+            | Atom::Call2(..)
+            | Atom::Pow(..)
+            | Atom::Group(_)
+            | Atom::Diff(..)
+            | Atom::Integrate { .. }
+            | Atom::RootSum { .. } => false,
+        };
+        let imaginary =
+            product.0.get(&Atom::Const(Constant::I)) == Some(&1) && product.0.keys().all(number_like);
+        (imaginary && !is_zero(&self.constant)).then_some((product, c))
     }
 }
 
@@ -801,6 +857,23 @@ fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
             }
         }
     }
+    // iᵏ = (−1)^⌊k/2⌋ · i^(k mod 2): i² is −1, 1/i is −i (C4b)
+    let i = Atom::Const(Constant::I);
+    if let Some(&k) = factors.get(&i)
+        && k != 1
+    {
+        if k.div_euclid(2).rem_euclid(2) == 1 {
+            c = -c;
+        }
+        if k.rem_euclid(2) == 0 {
+            factors.remove(&i);
+        } else {
+            factors.insert(i, 1);
+        }
+    }
+    if let Some(number) = gaussian_term(&mut c, &mut factors) {
+        return Some(number);
+    }
     let numbers: Vec<(Number, i64)> = factors
         .iter()
         .filter_map(|(atom, &k)| match atom {
@@ -833,6 +906,107 @@ fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
         return Some(distributed);
     }
     Some(Canon { terms: BTreeMap::from([(Product(factors), c)]), constant: Number::int(0) })
+}
+
+/// An exact complex number a + b·i as a pair of rationals (C4b; values.md decision 4: the
+/// exact complex numbers are Canon's a + b·i, `Number` is unchanged).
+type Gaussian = (Rational, Rational);
+
+/// The groups of a term that are exact complex numbers a + b·i, multiplied into its
+/// coefficient and its i (C4b): c·iᵉ·∏(a + b·i)ᵏ worked out exactly, so (1 + i)² is 2i and
+/// 1/(1 + i) is 1/2 − i/2. A term that is that number alone is returned as the number;
+/// with other factors (x·(1 + i)) what's left of it goes back into `c` and `factors`: a
+/// real or imaginary number, or b times one group i + a/b (lead 1, like any group). `None`,
+/// with nothing changed, when c is approximate, no group is such a number, or a number
+/// overflows (past `MAX_BITS`, which also bounds the powers).
+fn gaussian_term(c: &mut Number, factors: &mut BTreeMap<Atom, i64>) -> Option<Canon> {
+    let Number::Exact(q) = &*c else { return None };
+    let groups: Vec<(Atom, Gaussian, i64)> = factors
+        .iter()
+        .filter_map(|(a, &k)| match a {
+            Atom::Group(g) => gaussian(g).map(|z| (a.clone(), z, k)),
+            _ => None,
+        })
+        .collect();
+    if groups.is_empty() {
+        return None;
+    }
+    let i = Atom::Const(Constant::I);
+    let mut w =
+        if factors.contains_key(&i) { (Rational::ZERO, q.clone()) } else { (q.clone(), Rational::ZERO) };
+    for (_, z, k) in &groups {
+        w = gaussian_mul(&w, &gaussian_pow(z, *k)?)?;
+    }
+    let (re, im) = w;
+    let others = factors.len() - groups.len() - usize::from(factors.contains_key(&i));
+    if others == 0 {
+        return Some(gaussian_canon(re, im));
+    }
+    let lead_one = if re.is_zero() || im.is_zero() { None } else { Some(re.checked_div(&im)?) };
+    for (a, ..) in groups {
+        factors.remove(&a);
+    }
+    factors.remove(&i);
+    match lead_one {
+        None if im.is_zero() => *c = Number::Exact(re),
+        None => {
+            *c = Number::Exact(im);
+            factors.insert(i, 1);
+        }
+        Some(ratio) => {
+            *c = Number::Exact(im);
+            factors.insert(Atom::Group(Box::new(gaussian_canon(ratio, Rational::ONE))), 1);
+        }
+    }
+    None
+}
+
+/// The exact complex number a group is: a + b·i with a and b exact (b ≠ 0, since i is in it).
+fn gaussian(group: &Canon) -> Option<Gaussian> {
+    let Number::Exact(a) = &group.constant else { return None };
+    let [(product, Number::Exact(b))] = group.terms.iter().collect::<Vec<_>>()[..] else { return None };
+    let i = Product(BTreeMap::from([(Atom::Const(Constant::I), 1)]));
+    (*product == i).then(|| (a.clone(), b.clone()))
+}
+
+/// a + b·i as a canonical form.
+fn gaussian_canon(a: Rational, b: Rational) -> Canon {
+    let mut terms = BTreeMap::new();
+    if !b.is_zero() {
+        terms.insert(Product(BTreeMap::from([(Atom::Const(Constant::I), 1)])), Number::Exact(b));
+    }
+    Canon { terms, constant: Number::Exact(a) }
+}
+
+/// (a + bi)(c + di) = (ac − bd) + (ad + bc)i.
+fn gaussian_mul((a, b): &Gaussian, (c, d): &Gaussian) -> Option<Gaussian> {
+    let re = a.checked_mul(c)?.checked_sub(&b.checked_mul(d)?)?;
+    let im = a.checked_mul(d)?.checked_add(&b.checked_mul(c)?)?;
+    Some((re, im))
+}
+
+/// zᵏ by repeated squaring (at most 64 squarings; the numbers' size stops it sooner), for
+/// z ≠ 0; a negative k is a power of 1/z = (a − bi)/(a² + b²).
+fn gaussian_pow(z: &Gaussian, k: i64) -> Option<Gaussian> {
+    let mut base = if k < 0 {
+        let (a, b) = z;
+        let norm = a.checked_mul(a)?.checked_add(&b.checked_mul(b)?)?;
+        (a.checked_div(&norm)?, (-b).checked_div(&norm)?)
+    } else {
+        z.clone()
+    };
+    let mut result = (Rational::ONE, Rational::ZERO);
+    let mut k = k.unsigned_abs();
+    while k > 0 {
+        if k & 1 == 1 {
+            result = gaussian_mul(&result, &base)?;
+        }
+        k >>= 1;
+        if k > 0 {
+            base = gaussian_mul(&base, &base)?;
+        }
+    }
+    Some(result)
 }
 
 /// Whether c·(group), as a whole expression, stays a product (C2 decision 5): when it has a
@@ -1089,8 +1263,9 @@ fn times(a: &Canon, b: &Canon, work: &mut usize) -> std::result::Result<Canon, T
             for (atom, &k) in &pb.0 {
                 add_power(&mut factors, atom.clone(), k).ok_or(TooBig::Number)?;
             }
-            if factors.keys().any(|atom| matches!(atom, Atom::Num(_))) {
-                // a number power that may now work out (2^1000·2^-999 is 2): the slow way
+            if factors.iter().any(|(atom, &k)| reduces(atom, k)) {
+                // a number power that may now work out (2^1000·2^-999 is 2), or a power of
+                // i or √m that does (i² is −1, √2² is 2): the slow way
                 let term = from_term(c, factors).ok_or(TooBig::Number)?;
                 sum = add(sum, &term).ok_or(TooBig::Number)?;
             } else {
@@ -1099,6 +1274,13 @@ fn times(a: &Canon, b: &Canon, work: &mut usize) -> std::result::Result<Canon, T
         }
     }
     Ok(sum)
+}
+
+/// Whether atom^k in a product is something `from_term` works out: a number's power, or a
+/// power other than 1 of i or of √m.
+fn reduces(atom: &Atom, k: i64) -> bool {
+    let i = Atom::Const(Constant::I);
+    matches!(atom, Atom::Num(_)) || (k != 1 && (*atom == i || radical_base(atom).is_some()))
 }
 
 /// The terms of a sum with their coefficients, the number as the empty product (when it

@@ -197,7 +197,10 @@ fn approximate(expr: &Expr) -> Expr {
     let approx = |e: &Expr| Box::new(approximate(e));
     let node = match expr {
         Expr::Num(n) => return Expr::Num(n.approximate().unwrap_or_else(|| n.clone())),
-        Expr::Const(c) => return Expr::Num(Number::Approx(c.value())),
+        // i has no approximate real value: it stays i (`approx(2i)` is approx(2)·i)
+        Expr::Const(c) => {
+            return c.real_value().map_or_else(|_| expr.clone(), |v| Expr::Num(Number::Approx(v)));
+        }
         Expr::Var(_) => return expr.clone(),
         Expr::Neg(f) => Expr::Neg(approx(f)),
         Expr::Bin(op, a, b) => Expr::Bin(*op, approx(a), approx(b)),

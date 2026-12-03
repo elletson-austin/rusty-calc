@@ -1878,7 +1878,8 @@ proptest! {
         let Some(f) = p.to_canon(&x).and_then(|c| c.to_expr()) else { return Ok(()) };
         let found = solve_equation(&f, &Expr::int(0), "x").unwrap();
         prop_assert!(found.unsolved.is_empty(), "{f}: {found}");
-        for root in &found.roots {
+        // the non-real ones too (C4b): exact, through i² = −1
+        for root in found.roots.iter().chain(&found.non_real) {
             let at = mathcore::substitute(&f, "x", root).unwrap();
             prop_assert_eq!(simplify(&mathcore::expand(&at).unwrap()).expr, Expr::int(0), "{}: {} isn't a root", f, root);
         }
@@ -1905,7 +1906,42 @@ proptest! {
             prop_assert!(found.roots.contains(&Expr::Num(Number::Exact(r.clone()))), "{f}: {r} missing from {found}");
         }
         prop_assert_eq!(found.roots.len(), real.len() + irrational, "{}: {}", f, found);
-        prop_assert_eq!(found.non_real, non_real, "{}: {}", f, found);
+        prop_assert_eq!(found.non_real.len(), non_real, "{}: {}", f, found);
+    }
+
+    /// Exact complex numbers (C4b): whatever products, powers and quotients of a + b·i are
+    /// built from, Canon works them out to the one a + b·i that complex arithmetic gives,
+    /// and that prints and reads back as itself.
+    #[test]
+    fn gaussian_arithmetic_is_exact((a, b, c, d) in (-9i128..10, -9i128..10, -9i128..10, -9i128..10), k in -6i64..7) {
+        let int = |n: i128| Rational::integer(n);
+        let z = |re: &Rational, im: &Rational| {
+            let i = Expr::Const(Constant::I);
+            Expr::bin(BinOp::Add, Expr::Num(Number::Exact(re.clone())), Expr::bin(BinOp::Mul, Expr::Num(Number::Exact(im.clone())), i))
+        };
+        let canon = |e: &Expr| Canon::of(e).unwrap();
+        let (u, w) = (z(&int(a), &int(b)), z(&int(c), &int(d)));
+        // (a + bi)(c + di) = (ac − bd) + (ad + bc)i
+        let product = z(&int(a * c - b * d), &int(a * d + b * c));
+        prop_assert_eq!(canon(&Expr::bin(BinOp::Mul, u.clone(), w.clone())), canon(&product));
+        // (a + bi)/(c + di) = ((ac + bd) + (bc − ad)i)/(c² + d²)
+        if c != 0 || d != 0 {
+            let norm = int(c * c + d * d);
+            let quotient = z(&int(a * c + b * d).checked_div(&norm).unwrap(), &int(b * c - a * d).checked_div(&norm).unwrap());
+            prop_assert_eq!(canon(&Expr::bin(BinOp::Div, u.clone(), w.clone())), canon(&quotient));
+        }
+        // a power is the product of its factors, i's powers reduced as it goes
+        if a != 0 || b != 0 {
+            let power = canon(&Expr::bin(BinOp::Pow, u.clone(), Expr::int(k)));
+            let mut repeated = Expr::int(1);
+            for _ in 0..k.unsigned_abs() {
+                repeated = Expr::bin(if k < 0 { BinOp::Div } else { BinOp::Mul }, repeated, u.clone());
+            }
+            prop_assert_eq!(&power, &canon(&repeated));
+            let printed = power.to_expr().unwrap();
+            prop_assert_eq!(&canon(&printed), &power, "{} doesn't read back", printed);
+            prop_assert!(!printed.to_string().contains('^'), "{} isn't worked out", printed);
+        }
     }
 
 

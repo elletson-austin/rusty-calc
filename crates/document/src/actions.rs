@@ -5,9 +5,9 @@
 //! place; `Session` decides what to do with the outcome.
 
 use mathcore::{
-    Axis, Definition, Expr, compile, expand_calculus, free_vars, meaning, parse_definition,
-    parse_equation_with, parse_hessdet_with, parse_tangent_with, parse_with, simplify, simplify_keeping_form,
-    solve_with, split_tangent_text,
+    Axis, Constant, Definition, Expr, compile, expand_calculus, free_vars, meaning, mentions,
+    parse_definition, parse_equation_with, parse_hessdet_with, parse_tangent_with, parse_with, simplify,
+    simplify_keeping_form, solve_with, split_tangent_text,
 };
 
 use crate::commands::Command;
@@ -1069,7 +1069,9 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
         // a line that asks for a form (`factor(…)`, `expand(…)`) is shown in it, never
         // swapped for a smaller one (C2 decision 12)
         let simplified = if asks_for_a_form(text) { simplify_keeping_form(&expr) } else { simplify(&expr) };
-        if free_vars(&simplified.expr).is_empty() && !matches!(simplified.expr, Expr::Num(_)) {
+        // a complex number is shown exactly, a + b·i, since nothing evaluates i yet (C4b)
+        let complex = mentions(&simplified.expr, Constant::I);
+        if free_vars(&simplified.expr).is_empty() && !matches!(simplified.expr, Expr::Num(_)) && !complex {
             // a value: from the expression as worked out, which is undefined wherever a
             // guard would fail
             Ok(format_g(compile(&expr, &[])?.eval(&[]), 10))

@@ -1,6 +1,6 @@
 # C4: solving
 
-Status: decided; C4a built · Front: C · Touches: mathcore (cas/solve.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
+Status: decided; C4a, C4b built · Front: C · Touches: mathcore (cas/solve.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
 Dates: discussed and decided 2026-11-25
 
 Track C's fourth item (`decisions.md`): exact solving. Settles the ROADMAP collision over
@@ -70,9 +70,10 @@ polynomials built from planted roots give back exactly those roots.
       coefficients: move to one side, simplify (keeping guards), `Poly::factor`, degree 1
       and 2 by formula with exact radicals (√8 = 2√2); a factor of degree ≥ 3 left is
       reported unsolved. Non-real quadratics are reported as "no real roots" until C4b.
-- [ ] **C4b. `i` and ℂ roots.** `Constant::I` (`i` is no longer a variable name, as
+- [x] **C4b. `i` and ℂ roots.** `Constant::I` (`i` is no longer a variable name, as
       complex.md decided), Canon's i² = −1, exact a + b·i; the real compiler refuses `i`
       with a message until Step 8's ⚠. Non-real quadratic roots printed as decision 6.
+      **Done 2026-12-03**; see "C4b as built" below.
 - [ ] **C4c. ℤ in the CAS.** `Condition::Integer(var)` printing `{n ∈ ℤ}` (check egui's
       fonts have ∈ and ℤ; else print `{n in Z}` until front U's math font), read from
       either spelling; compiled as NaN unless n is a whole number; Canon's rules for
@@ -138,3 +139,63 @@ roots unsorted, both quadratic roots with the same sign; and the Kronecker gap a
 found by the property. Stress: `solving_is_bounded` (deepest shapes, degree 900, a
 discriminant near 2¹²⁸, a quartic with no quadratic factor, (x + 1)⁶⁰ − 3): ~5 s debug.
 Full tier: 945 workspace tests, 72 properties at 20,000 cases.
+
+## C4b as built (2026-12-03)
+
+`i` is `Expr::Const(Constant::I)`, read like `pi` (`2i` is 2·i, `xi` is x·i). It is no longer
+a variable: `i = 3` is refused as a built-in name, and `solve(i^2 = 1, i)` because its
+unknown isn't a variable. `solve(x^2 + 1 = 0, x)` prints
+`no real solutions; in ℂ: x = -i or x = i`; `solve(x^3 = 1, x)` prints
+`x = 1; in ℂ also: x = (-1 - sqrt(3)*i)/2 or x = (-1 + sqrt(3)*i)/2`.
+
+**Canon** (`canon.rs`): i is an atom, and `from_term` reduces its powers in every product,
+iᵏ = (−1)^⌊k/2⌋·i^(k mod 2), as it already did √m's (`i^3` is `-i`, `1/i` is `-i`). A
+group that is an exact a + b·i (rational a, b) is worked out with the rest of its term's
+numbers (`gaussian_term`): products, whole powers (by squaring; past `MAX_BITS` the power
+stays as written) and quotients through the conjugate, so `(1 + i)^2` is `2*i` and
+`1/(1 + i)` is `0.5 - i/2`. With a variable in the term, what's left is one group at most
+(`2*x*(1 + i)`). Such a number prints real part first, `5 + 5*i`, not Canon's usual
+number-last order (`imaginary_part`). `Canon::is_non_real` knows a + b·i with b ≠ 0 (signs
+known exactly): `decided` says it isn't 0, and that a comparison of it fails, so `1/x`
+keeps no guard at ±i, and ln(x)'s x > 0 drops a non-real root. `expand` now goes through
+`from_term` when a product holds a power of i or √m (`reduces`): `(1 + sqrt(2))^2`
+expands to `2*sqrt(2) + 3` (before, it left `sqrt(2)^2` for a second simplify).
+
+**The compiler** refuses i (`Constant::real_value`, the one place that says why): "i is
+the imaginary unit, and complex values can't be plotted or evaluated yet". So does a root
+sum's body. `approx` leaves i as it is (`approx(2i)` is `approx(2)*i`). `show` prints a
+value with i in it exactly instead of evaluating it (`show (1 + 2i)*(3 - i)` is `5 + 5*i`;
+`mentions` in expr.rs). `help` lists i.
+
+**Differs from the design / choices where it was silent:**
+
+- **Root text.** Decision 6 wrote `-1/2 - (sqrt(3)/2)*i`; the printer can't give those
+  parentheses, and C4a writes a root as a textbook does, one bar over whole numbers, so a
+  non-real root is C4a's form with i after the radical: `(-1 - sqrt(3)*i)/2`, `-2*i`,
+  `sqrt(2)*i/2`, `1 - i`. Non-real roots are their own list (`Solutions::non_real`, now
+  the roots rather than a count), by real part, then imaginary part. With an unsolved
+  factor and no real root, the text starts `in ℂ:` (the factor may have real roots).
+- **What stays real.** `sqrt(-1)` stays an atom, not i (NaN in real plots, as complex.md
+  says); `e^(i*pi)` stays as written (values.md's "e^(iπ) = −1 follows" is Step 8's);
+  `factor(x^2 + 1)` stays over ℚ. `y = i^2*x` is refused too: the compiler refuses any i
+  in the tree, not only one that survives Canon (O3's ⚠ is Step 8's).
+- **The Risch integrator needed no change**: `convert.rs`'s `constant` already calls any
+  `Expr::Const` "a constant that isn't rational". SIN and diff treat i as a constant
+  (`diff(e^(i*x))` is `i*e^(i*x)`).
+- Gaussian arithmetic (`gaussian_mul`, `gaussian_pow`) lives in canon.rs, its only user.
+
+**Found:** `stress.rs`'s `growing_coefficients_end_in_overflow_not_a_wrong_answer` (only
+`Poly`) hit its 20 s timeout twice while another build loaded the machine, at e03b364 too
+(checked on an export of that commit), and passed in the final full run: its time is
+close to the limit under load. Not touched here.
+
+**Tests:** `tests/complex.rs` (i not a variable, i² = −1, a + b·i, expand, guards, the
+compiler's refusal, approx, diff, a huge power bounded: `(1 + i)^1000000000` stays as
+written, at once), `tests/solve.rs` (`complex_roots_are_noted`,
+`conditions_are_decided_at_complex_roots`, `i_is_not_an_unknown`; every root, non-real
+too, substituted and expanded is exactly 0), `document/tests/actions.rs` (`show`, a plot
+with i, `solve`). Properties: `gaussian_arithmetic_is_exact` (products, quotients and
+powers of a + b·i against the formulas, printed and read back); `solve_finds_planted_roots`
+checks the non-real roots exactly; the random trees draw constants from `Constant::ALL`,
+so every Canon property (idempotent, reads back, keeps the value) now runs with i in it.
+Full tier: 1121 workspace tests, 79 properties at 20,000 cases.

@@ -112,7 +112,8 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
     let mut go = |e: &Expr, scope: &mut Vec<String>| lower(e, scope, slot_count).map(Box::new);
     Ok(match expr {
         Expr::Num(value) => Node::Const(value.to_f64()),
-        Expr::Const(c) => Node::Const(c.value()),
+        // i is refused (C4b): the real evaluator has no value for it, until Step 8
+        Expr::Const(c) => Node::Const(c.real_value()?),
         Expr::Var(name) => {
             let slot = scope.iter().rposition(|v| v == name);
             Node::Slot(slot.expect("compile() checked every free variable is an input"))

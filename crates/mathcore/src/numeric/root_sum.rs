@@ -100,7 +100,8 @@ fn lower(e: &Expr, z: &str, scope: &[String], at: &[Complex<f64>]) -> Result<CNo
     let go = |e: &Expr| lower(e, z, scope, at).map(Box::new);
     Ok(match e {
         Expr::Num(n) => CNode::Const(Complex::new(n.to_f64(), 0.0)),
-        Expr::Const(c) => CNode::Const(Complex::new(c.value(), 0.0)),
+        // a root sum's value is real; i in its body is refused like anywhere in a plot
+        Expr::Const(c) => CNode::Const(Complex::new(c.real_value()?, 0.0)),
         Expr::Var(name) if name == z => CNode::Root,
         Expr::Var(name) => CNode::Slot(
             scope.iter().rposition(|v| v == name).expect("compile() checked every free variable is an input"),

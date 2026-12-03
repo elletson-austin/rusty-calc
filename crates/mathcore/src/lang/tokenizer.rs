@@ -20,7 +20,7 @@ pub fn function_names() -> impl Iterator<Item = &'static str> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
     Number(Number),
-    /// `pi` or `e`.
+    /// `pi`, `e` or `i`.
     Constant(Constant),
     /// A variable: one letter, or a defined name (a constant, or a function's parameter).
     Variable(String),

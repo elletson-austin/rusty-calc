@@ -21,7 +21,7 @@ fn solved(args: &str) -> String {
         Some((lhs, rhs)) => p(&format!("({lhs}) - ({rhs})")),
         None => p(equation),
     };
-    for root in &found.roots {
+    for root in found.roots.iter().chain(&found.non_real) {
         let at_root = substitute(&difference, &found.unknown, root).unwrap();
         assert_eq!(
             simplify(&expand(&at_root).unwrap()).expr,
@@ -61,9 +61,50 @@ fn factoring_first() {
 
 #[test]
 fn no_real_roots() {
-    assert_eq!(solved("x^2 + 1 = 0, x"), "no real solutions (2 non-real roots)");
-    assert_eq!(solved("(x^2 + 1)*(x - 2) = 0, x"), "x = 2 (and 2 non-real roots)");
     assert_eq!(solved("x = x + 1, x"), "no solutions");
+}
+
+/// C4b, decision 6: the unknown ranges over ℝ, and the non-real roots are noted after the
+/// real ones, exact (each checked to make the equation exactly 0 by `solved`).
+#[test]
+fn complex_roots_are_noted() {
+    assert_eq!(solved("x^2 + 1 = 0, x"), "no real solutions; in ℂ: x = -i or x = i");
+    assert_eq!(solved("x^3 = 1, x"), "x = 1; in ℂ also: x = (-1 - sqrt(3)*i)/2 or x = (-1 + sqrt(3)*i)/2");
+    assert_eq!(solved("(x^2 + 1)*(x - 2) = 0, x"), "x = 2; in ℂ also: x = -i or x = i");
+    assert_eq!(solved("x^2 + 2x + 5 = 0, x"), "no real solutions; in ℂ: x = -1 - 2*i or x = -1 + 2*i");
+    assert_eq!(solved("x^2 = -2, x"), "no real solutions; in ℂ: x = -sqrt(2)*i or x = sqrt(2)*i");
+    assert_eq!(solved("4x^2 + 1 = 0, x"), "no real solutions; in ℂ: x = -i/2 or x = i/2");
+    assert_eq!(solved("x^2 + 8 = 0, x"), "no real solutions; in ℂ: x = -2*sqrt(2)*i or x = 2*sqrt(2)*i");
+    assert_eq!(solved("2x^2 - 2x + 1 = 0, x"), "no real solutions; in ℂ: x = (1 - i)/2 or x = (1 + i)/2");
+    // two pairs, by real part, then imaginary part
+    assert_eq!(
+        solved("(x^2 + 4)*(x^2 - 2x + 2) = 0, x"),
+        "no real solutions; in ℂ: x = -2*i or x = 2*i or x = 1 - i or x = 1 + i"
+    );
+    // an unsolved factor may have real roots: no "no real solutions"
+    assert_eq!(
+        solved("(x^2 + 1)*(x^5 - x - 1) = 0, x"),
+        "in ℂ: x = -i or x = i; not solved exactly: x^5 - x - 1 = 0"
+    );
+}
+
+#[test]
+fn conditions_are_decided_at_complex_roots() {
+    // x ≠ 0 holds at ±i: a + b·i with b ≠ 0 isn't 0
+    assert_eq!(solved("(x^2 + 1)/x = 0, x"), "no real solutions; in ℂ: x = -i or x = i");
+    assert_eq!(
+        solved("(x^2 + x + 1)/(x - 1) = 0, x"),
+        "no real solutions; in ℂ: x = (-1 - sqrt(3)*i)/2 or x = (-1 + sqrt(3)*i)/2"
+    );
+    // ln(x) needs x > 0, which no non-real number is
+    assert_eq!(solved("ln(x) + x^2 + 1 = ln(x), x"), "no solutions");
+}
+
+#[test]
+fn i_is_not_an_unknown() {
+    assert!(refused("i^2 = 1, i").contains("variable name"), "{}", refused("i^2 = 1, i"));
+    // an equation with i in it isn't a polynomial with rational coefficients (yet)
+    assert!(refused("x^2 = i, x").contains("exactly"), "{}", refused("x^2 = i, x"));
 }
 
 #[test]

@@ -57,7 +57,7 @@ pub const HELP: &str = "Commands:
   new                      start over with an empty scene
   help                     this message
 
-Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e,
+Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not plotted yet),
   sin cos tan sec csc cot, asin acos atan asec acsc acot (acot(0) = pi/2),
   sinh cosh tanh sech csch coth, asinh acosh atanh asech acsch acoth,
   exp ln log sqrt cbrt abs

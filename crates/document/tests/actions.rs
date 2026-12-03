@@ -339,6 +339,20 @@ fn show_evaluates_when_no_variables_are_left() {
     assert_eq!(show(&doc, "sin(pi/6)").value.as_deref(), Some("0.5"));
 }
 
+/// C4b: an exact complex number is shown as a + b·i (nothing evaluates i until Step 8),
+/// and a plot with i in it says why it can't be drawn.
+#[test]
+fn show_prints_complex_numbers_exactly() {
+    let doc = Document::default();
+    let shown = |text: &str| show(&doc, text).value;
+    assert_eq!(shown("(1 + 2i)*(3 - i)").as_deref(), Some("5 + 5*i"));
+    assert_eq!(shown("i^2").as_deref(), Some("-1"));
+    assert_eq!(shown("1/(1 + i)").as_deref(), Some("0.5 - i/2"));
+    let out = add_plot(&doc, "y = i*x", None);
+    assert_eq!(out.value, None);
+    assert!(errors(&out)[0].contains("imaginary unit"), "{:?}", errors(&out));
+}
+
 /// `show` prints what it's asked for (C2 decision 12): a whole `factor(…)` or `expand(…)`
 /// keeps its form, though `simplify` would otherwise take the smaller one.
 #[test]
@@ -387,6 +401,9 @@ fn solve_prints_the_roots() {
     assert_eq!(out.messages[0].text, "solve(x^2 = 2, x): x = -sqrt(2) or x = sqrt(2)");
     assert_eq!(out.doc, doc);
     assert!(!errors(&solve(&doc, "solve(sin(x) = 1/2, x)")).is_empty());
+    // C4b: the non-real roots are noted (decision 6)
+    let out = solve(&doc, "solve(x^2 + 1 = 0, x)");
+    assert_eq!(out.value.as_deref(), Some("no real solutions; in ℂ: x = -i or x = i"));
 }
 
 #[test]

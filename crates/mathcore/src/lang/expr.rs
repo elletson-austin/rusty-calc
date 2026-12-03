@@ -18,6 +18,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt;
 
+use crate::lang::error::MathError;
 use crate::lang::number::Number;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -388,29 +389,37 @@ impl Func2 {
     }
 }
 
-/// The named constants. Irrational, so no `Number` holds them exactly: they stay symbols
-/// (as in Mathematica and SymPy) until `compile` turns them into f64s.
+/// The named constants. No `Number` holds them exactly: they stay symbols (as in
+/// Mathematica and SymPy). π and e are irrational, and `compile` turns them into f64s; i,
+/// the imaginary unit (C4b, values.md decision 4), is no real number at all: Canon knows
+/// i² = −1, and the real compiler refuses it (`real_value`) until Step 8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Constant {
     Pi,
     E,
+    I,
 }
 
 impl Constant {
-    pub const ALL: [Constant; 2] = [Constant::Pi, Constant::E];
+    pub const ALL: [Constant; 3] = [Constant::Pi, Constant::E, Constant::I];
 
     pub fn name(self) -> &'static str {
         match self {
             Constant::Pi => "pi",
             Constant::E => "e",
+            Constant::I => "i",
         }
     }
 
-    /// The nearest f64.
-    pub fn value(self) -> f64 {
+    /// The nearest f64, for a real constant; i has none, so it's refused with a message
+    /// saying why (what `compile` says of `y = i*x`).
+    pub fn real_value(self) -> Result<f64, MathError> {
         match self {
-            Constant::Pi => std::f64::consts::PI,
-            Constant::E => std::f64::consts::E,
+            Constant::Pi => Ok(std::f64::consts::PI),
+            Constant::E => Ok(std::f64::consts::E),
+            Constant::I => Err(MathError::new(
+                "i is the imaginary unit, and complex values can't be plotted or evaluated yet",
+            )),
         }
     }
 }
@@ -605,6 +614,11 @@ pub fn children(expr: &Expr) -> Vec<&Expr> {
             all
         }
     }
+}
+
+/// Whether `c` appears anywhere in the expression (`i` in `2 + 3*i`, C4b).
+pub fn mentions(expr: &Expr, c: Constant) -> bool {
+    *expr == Expr::Const(c) || children(expr).into_iter().any(|child| mentions(child, c))
 }
 
 /// Variables the expression's value depends on, sorted by name.

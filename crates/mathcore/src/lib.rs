@@ -59,7 +59,7 @@ pub use exact::{Field, Integer, MAX_BITS, ModP, Rational};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, children, depth, format_number,
-    free_vars, lift_guards, size,
+    free_vars, lift_guards, mentions, size,
 };
 pub use lang::number::Number;
 pub use lang::parser::MAX_LENGTH;
