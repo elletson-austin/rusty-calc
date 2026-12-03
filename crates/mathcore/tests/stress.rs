@@ -846,6 +846,32 @@ fn integrating_what_has_no_antiderivative_stops_quickly() {
 }
 
 #[test]
+fn log_parts_over_big_denominators_stop_quickly() {
+    // O8g's cases (organization.md; cas/i3-risch.md, "slow proofs of none"): a ln level times a
+    // polynomial in x over a denominator of degree 12 in eˣ, where the work limits nest (SIN's
+    // search, then the Risch algorithm's residue criterion over a tower). 50 s and 104 s in
+    // debug before its resultants were worked out at points first; now well under a second
+    let tail = "e^x*(e^(11x) + 5)/(e^(12x) - 3*e^(7x) + 2)";
+    let mut cases: Vec<String> = ["x", "ln(x)", "x*ln(x)", "x^2*ln(x)", "sin(x)*x"]
+        .iter()
+        .map(|head| format!("{head}*{tail}"))
+        .collect();
+    cases.push(
+        "(12e^(12x) - 3*(ln(x) + 1 + 7x*ln(x))*e^(7x))/(e^(12x) - 3x*ln(x)*e^(7x) + 2) + x*ln(x)*e^x"
+            .to_string(),
+    );
+    cases.push("(6e^(6x) + ln(x) + 1)/(1 + (e^(6x) + x*ln(x))^2) + x*ln(x)*e^x".to_string());
+    for text in cases {
+        let shown = text.clone();
+        let message = on_small_stack(30, move || {
+            mathcore::antiderivative(&parse(&text).unwrap(), "x").unwrap_err().message
+        });
+        let ended = ["no antiderivative found", "has no elementary antiderivative"];
+        assert!(ended.iter().any(|m| message.contains(m)), "{shown}: {message}");
+    }
+}
+
+#[test]
 fn towers_at_their_limits_stop_quickly() {
     // I3d: when nothing finds an antiderivative, the integrand is read into a Risch tower to
     // say why it's undecided. Tall towers whose fractions share factors (gcds a level down

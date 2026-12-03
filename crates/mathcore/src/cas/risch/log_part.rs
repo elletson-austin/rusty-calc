@@ -19,7 +19,7 @@ use crate::cas::risch::convert::{Undecided, bounded, to_expr};
 use crate::cas::risch::levels::Levels;
 use crate::cas::risch::rational::{TRIAL_LIMIT, ln_abs, log_to_atan};
 use crate::cas::risch::surd::Surd;
-use crate::cas::risch::tower::Tower;
+use crate::cas::risch::tower::{Tower, point};
 use crate::exact::{Field, Rational};
 use crate::lang::expr::Expr;
 
@@ -39,6 +39,21 @@ pub struct LogPart {
 /// fraction with residue 1 at each root of g, and those roots are where a/d has residue α),
 /// which is checked when every root is rational; a quadratic's two roots by `quadratic`.
 /// `Err(Residues)` for a factor of degree 3 or more.
+///
+/// r is first worked out at points of the tower (`at_points`), where its resultants are
+/// over ℚ: r there differing from point to point proves the residues aren't constants (not
+/// elementary). When it's the same at every point, its roots are taken as the candidates,
+/// and the gcds gα show whether they're all the residues: d is square-free and normal, so
+/// gcd(d, Dd) = 1 (what normal means, Bronstein ch. 3; over an exp, d has no factor t), and
+/// the residue of a/d at a root β of d is a(β)/Dd(β); gα's roots are the β with residue
+/// α, so the gα of different α share no root, and when their degrees add up to deg d every
+/// root of d has one of these constants as its residue. Then the residues are constants,
+/// r over K is c·P with the same roots (r = Π (a − z·Dd)(β) = c·Π (α_β − z)), and the log
+/// part is the one r over K would give, term for term. Otherwise (degrees short of deg d,
+/// at an unlucky point, or a factor of degree 3 or more) r is worked out over K
+/// (`residues_over_k`), as it always was before 2026-12-03: for a d of degree 12 over
+/// ℚ(x, ln x), its 13 resultants over K took 29 s (release; `cas/i3-risch.md`, "slow proofs
+/// of none").
 pub fn log_part(
     levels: &Levels,
     k: usize,
@@ -46,7 +61,39 @@ pub fn log_part(
     d: &Poly<Tower>,
 ) -> Result<Option<LogPart>, Undecided> {
     let dd = bounded(levels.derivative_poly(k, d))?;
-    let Some(r) = residues(a, d, &dd)? else { return Ok(None) };
+    match at_points(a, d, &dd)? {
+        AtPoints::Differ => return Ok(None),
+        AtPoints::Same(r) => {
+            if let Some(found) = logs_from(levels, k, [a, d, &dd], &r, Where::Points)? {
+                return Ok(Some(found));
+            }
+        }
+        AtPoints::Unknown => {}
+    }
+    let Some(r) = residues_over_k(a, d, &dd)? else { return Ok(None) };
+    // with r over K the roots' gα always add up to d: `None` would be a bug (not reached),
+    // so not a wrong answer either
+    bounded(logs_from(levels, k, [a, d, &dd], &r, Where::OverK)?.map(Some))
+}
+
+/// Where `logs_from`'s r was worked out: at points of the tower (candidates for the
+/// residues) or over K (r itself, up to a number of K).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Where {
+    Points,
+    OverK,
+}
+
+/// The log part from r's roots (`log_part`'s comment), or `Ok(None)` when the roots' gα
+/// don't add up to d; for r from points, also when a factor has degree 3 or more (r over K
+/// decides those).
+fn logs_from(
+    levels: &Levels,
+    k: usize,
+    [a, d, dd]: [&Poly<Tower>; 3],
+    r: &Poly,
+    from: Where,
+) -> Result<Option<LogPart>, Undecided> {
     let gcd_at = |alpha: &Rational| -> Result<Poly<Tower>, Undecided> {
         let alpha_dd = bounded(dd.checked_scale(&Tower::Number(alpha.clone())))?;
         bounded(d.monic_gcd(&bounded(a.checked_sub(&alpha_dd))?))
@@ -54,26 +101,39 @@ pub fn log_part(
     let mut logs = Vec::new(); // (α, g) for the rational roots
     let mut terms = Vec::new();
     let mut degrees = Rational::ZERO;
+    let mut covered = 0; // Σ deg gα: how many of d's roots have one of these residues
     for (factor, _) in bounded(r.factor_trying(TRIAL_LIMIT))?.factors {
         let roots = match factor.degree() {
             Some(1) => vec![root_of_linear(&factor)?],
             Some(2) => match rational_roots(&factor)? {
                 Some(roots) => roots,
                 None => {
-                    let (pair, pair_degrees) = quadratic(levels, k, [a, d, &dd], &factor)?;
+                    let Pair { terms: pair, degrees: pair_degrees, n } =
+                        quadratic(levels, k, [a, d, dd], &factor)?;
                     terms.extend(pair);
                     degrees = bounded(degrees.checked_add(&pair_degrees))?;
+                    covered += 2 * n;
                     continue;
                 }
             },
-            _ => return Err(Undecided::Residues),
+            _ => {
+                return match from {
+                    Where::Points => Ok(None),
+                    Where::OverK => Err(Undecided::Residues),
+                };
+            }
         };
         for alpha in roots {
             let g = gcd_at(&alpha)?;
-            let n = Rational::integer(bounded(g.degree().and_then(|n| i128::try_from(n).ok()))?);
+            let n = bounded(g.degree())?;
+            covered += n;
+            let n = Rational::integer(bounded(i128::try_from(n).ok())?);
             degrees = bounded(degrees.checked_add(&bounded(alpha.checked_mul(&n))?))?;
             logs.push((alpha, g));
         }
+    }
+    if Some(covered) != d.degree() {
+        return Ok(None);
     }
     if terms.is_empty() {
         // the sum of α·Dg/g is a/d + degrees·η (see above): a check that the theory and the
@@ -97,14 +157,54 @@ pub fn log_part(
     Ok(Some(LogPart { terms, degrees }))
 }
 
+/// How many points `at_points` compares r at.
+const POINTS: usize = 3;
+
+/// What r(z) = res_t(d, a − z·Dd) is at the first `POINTS` points of the tower.
+enum AtPoints {
+    /// Two points where it isn't 0 and its monic forms differ: proved not c·P, P ∈ ℚ[z].
+    Differ,
+    /// The same monic polynomial wherever it isn't 0 (at one point at least).
+    Same(Poly),
+    /// 0, or not worked out (a pole), at every point.
+    Unknown,
+}
+
+/// r at points (`residues_at`), for d monic. If r = c·P with c ∈ K and P ∈ ℚ[z], then at any
+/// point p where c isn't 0, r there is c(p)·P: so two points where it isn't 0 and the monic
+/// r there differ prove that r isn't c·P, a proof, not a guess.
+fn at_points(a: &Poly<Tower>, d: &Poly<Tower>, dd: &Poly<Tower>) -> Result<AtPoints, Undecided> {
+    let mut seen: Option<Poly> = None;
+    for i in 0..POINTS {
+        let Some(here) = residues_at(a, d, dd, i).filter(|r| !r.is_zero()) else { continue };
+        let here = bounded(here.monic())?;
+        match &seen {
+            Some(before) if *before != here => return Ok(AtPoints::Differ),
+            Some(_) => {}
+            None => seen = Some(here),
+        }
+    }
+    Ok(seen.map_or(AtPoints::Unknown, AtPoints::Same))
+}
+
 /// r(z) = res_t(d, a − z·Dd) up to a number of K, as a polynomial in ℚ[z] when it is one
-/// (its roots then all constants), or `Ok(None)` when it isn't (a root isn't constant).
-/// From its values at z = 0, 1, …, n (n = deg d, and r's degree is at most n: d is monic,
-/// so r = Π (a − z·Dd)(β) over d's roots β): r = c·P with P ∈ ℚ[z] exactly when every
-/// value is a rational multiple of one that isn't 0, and P is then those multiples
-/// interpolated. Each value is a resultant over K; with z a symbol over K instead, the
-/// arithmetic is one level higher, and took 0.6 s of a 0.6 s integral (I3e2, measured).
+/// (its roots then all constants), or `Ok(None)` when it isn't (a root isn't constant). d is
+/// monic (Hermite's d is). At points first (`at_points`): a difference there is `Ok(None)`
+/// at once; otherwise over K (`residues_over_k`).
 pub fn residues(a: &Poly<Tower>, d: &Poly<Tower>, dd: &Poly<Tower>) -> Result<Option<Poly>, Undecided> {
+    match at_points(a, d, dd)? {
+        AtPoints::Differ => Ok(None),
+        AtPoints::Same(_) | AtPoints::Unknown => residues_over_k(a, d, dd),
+    }
+}
+
+/// `residues`, worked out over K, from r's values at z = 0, 1, …, n (n = deg d, and r's
+/// degree is at most n: d is monic, so r = Π (a − z·Dd)(β) over d's roots β): r = c·P with
+/// P ∈ ℚ[z] exactly when every value is a rational multiple of one that isn't 0, and P is
+/// then those multiples interpolated. Each value is a resultant over K; with z a symbol over
+/// K instead, the arithmetic is one level higher, and took 0.6 s of a 0.6 s integral (I3e2,
+/// measured).
+fn residues_over_k(a: &Poly<Tower>, d: &Poly<Tower>, dd: &Poly<Tower>) -> Result<Option<Poly>, Undecided> {
     let n = bounded(d.degree())?;
     let mut values = Vec::with_capacity(n + 1);
     for i in 0..=n {
@@ -124,6 +224,34 @@ pub fn residues(a: &Poly<Tower>, d: &Poly<Tower>, dd: &Poly<Tower>) -> Result<Op
         }
     }
     Ok(Some(bounded(Poly::interpolate(&points))?))
+}
+
+/// r(z) = res_t(d, a − z·Dd) at the i-th point of the tower (`tower::point`: the symbols
+/// below t given rational values), for d monic: a, d and Dd taken there first, so that
+/// each value r(0), …, r(n) is a resultant over ℚ, then interpolated. That is r's value
+/// there: with d monic, res(d, g) = Π g(β) over d's roots, the determinant of
+/// multiplication by g modulo d, a polynomial in the coefficients of d and g (whatever g's
+/// degree), so taking values commutes with it. `None` at a pole of a coefficient, where d's
+/// lead isn't 1, or past a bound: no answer at this point.
+pub fn residues_at(a: &Poly<Tower>, d: &Poly<Tower>, dd: &Poly<Tower>, i: usize) -> Option<Poly> {
+    let below = [a, d, dd].into_iter().flat_map(Poly::coeffs).map(Tower::level).max().unwrap_or(0);
+    let p = point(i, below)?;
+    let at = |q: &Poly<Tower>| -> Option<Poly> {
+        Poly::new(q.coeffs().iter().map(|c| c.value_at(&p)).collect::<Option<_>>()?)
+    };
+    let (a, d, dd) = (at(a)?, at(d)?, at(dd)?);
+    if d.lead()? != Rational::ONE {
+        return None;
+    }
+    let n = d.degree()?;
+    let mut values = Vec::with_capacity(n + 1);
+    for j in 0..=n {
+        let z = Rational::integer(i128::try_from(j).ok()?);
+        let g = a.checked_sub(&dd.checked_scale(&z)?)?;
+        let value = if g.is_zero() { Rational::ZERO } else { d.resultant(&g)? };
+        values.push((z, value));
+    }
+    Poly::interpolate(&values)
 }
 
 /// The root −c/b of b·z + c.
@@ -150,18 +278,21 @@ fn rational_roots(p: &Poly) -> Result<Option<Vec<Rational>>, Undecided> {
     Ok(Some(vec![bounded(u.checked_add(&v))?, bounded(u.checked_sub(&v))?]))
 }
 
+/// `quadratic`'s answer: the two roots' terms, Σ α·deg G over them, and n = deg G (each
+/// root's G has it).
+struct Pair {
+    terms: Vec<Expr>,
+    degrees: Rational,
+    n: usize,
+}
+
 /// Σ α·ln G(α) over the two roots α = u ± √w of p (irreducible over ℚ), where G(α) =
 /// gcd(d, a − α·Dd), worked out over K(√w) (`Surd<Tower>`) and monic, so G = A + √w·B with
 /// A, B ∈ K[t], A monic and deg B < deg A; the other root's G is the conjugate A − √w·B.
 /// Real roots (w > 0): (u ± √w)·ln|A ± √w·B|. Complex ones (w = −v², α = u ± iv,
 /// G = A ± i·vB): Rioboo's conversion, u·ln(A² + v²B²) + v·LogToAtan(A, vB), as I3c does
 /// over ℚ(x) (Bronstein §2.8; the identity is algebraic, so it holds for any derivation).
-fn quadratic(
-    levels: &Levels,
-    k: usize,
-    [a, d, dd]: [&Poly<Tower>; 3],
-    p: &Poly,
-) -> Result<(Vec<Expr>, Rational), Undecided> {
+fn quadratic(levels: &Levels, k: usize, [a, d, dd]: [&Poly<Tower>; 3], p: &Poly) -> Result<Pair, Undecided> {
     let (u, w) = roots_of_quadratic(p)?;
     let one = Tower::Number(Rational::ONE);
     let alpha = bounded(Surd::over_tower(Tower::Number(u.clone()), one, &w))?;
@@ -170,8 +301,9 @@ fn quadratic(
     let a_minus = bounded(lift(a)?.checked_sub(&bounded(lift(dd)?.checked_scale(&alpha))?))?;
     let g = bounded(lift(d)?.monic_gcd(&a_minus))?;
     // Σ α·deg G over the two roots: (u + √w)·n + (u − √w)·n
-    let n = Rational::integer(bounded(g.degree().and_then(|n| i128::try_from(n).ok()))?);
-    let degrees = bounded(bounded(u.times(2))?.checked_mul(&n))?;
+    let n = bounded(g.degree())?;
+    let degrees =
+        bounded(bounded(u.times(2))?.checked_mul(&Rational::integer(bounded(i128::try_from(n).ok())?)))?;
     let big_a = bounded(Poly::new(g.coeffs().iter().map(|s| s.a.clone()).collect()))?;
     let big_b = bounded(Poly::new(g.coeffs().iter().map(|s| s.b.clone()).collect()))?;
     let show = |q: &Poly<Tower>| Tower::poly(k, q.clone()).map(|t| to_expr(levels, &t));
@@ -183,7 +315,7 @@ fn quadratic(
             let alpha = add(rational(u.clone()), root.clone());
             terms.push(mul(alpha, ln_abs(add(show_a.clone(), mul(root, show_b.clone())))));
         }
-        return Ok((terms, degrees));
+        return Ok(Pair { terms, degrees, n });
     }
     let v_squared = -w;
     // A² + v²B², monic (A is, and deg B < deg A)
@@ -220,5 +352,82 @@ fn quadratic(
         }
     };
     terms.push(atan);
-    Ok((terms, degrees))
+    Ok(Pair { terms, degrees, n })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cas::risch::hermite::{Split, split};
+    use crate::cas::risch::levels::Monomial;
+
+    fn q(n: i128) -> Tower {
+        Tower::Number(Rational::integer(n))
+    }
+
+    fn mul(a: &Tower, b: &Tower) -> Tower {
+        a.checked_mul(b).unwrap()
+    }
+
+    fn add(a: &Tower, b: &Tower) -> Tower {
+        a.checked_add(b).unwrap()
+    }
+
+    /// The tower ℚ(x, ln x, eˣ): x, ln x and t = eˣ.
+    fn tower() -> (Levels, Tower, Tower, Tower) {
+        let mut levels = Levels::new("x");
+        let x = Tower::symbol(1);
+        let l = levels.push(Monomial::Log { arg: x.clone(), abs: false }).unwrap();
+        let t = levels.push(Monomial::Exp(x.clone())).unwrap();
+        (levels, x, Tower::symbol(l), Tower::symbol(t))
+    }
+
+    /// D(g)/g, a log derivative: its residues are constants.
+    fn log_derivative(levels: &Levels, g: &Tower) -> Tower {
+        levels.derivative(g).unwrap().checked_div(g).unwrap()
+    }
+
+    /// What r at points says about f's simple part, and whether the log part from there is
+    /// the one from r over K (as it was always worked out before 2026-12-03), term for term.
+    fn points_and_over_k(levels: &Levels, f: &Tower) -> (bool, Option<(Vec<Expr>, Rational)>) {
+        let k = f.level();
+        let Split { a, d, .. } = split(levels, k, f).unwrap();
+        let dd = levels.derivative_poly(k, &d).unwrap();
+        let differ = matches!(at_points(&a, &d, &dd).unwrap(), AtPoints::Differ);
+        let found = log_part(levels, k, &a, &d).unwrap().map(|l| (l.terms, l.degrees));
+        let over_k = match residues_over_k(&a, &d, &dd).unwrap() {
+            Some(r) => logs_from(levels, k, [&a, &d, &dd], &r, Where::OverK).unwrap(),
+            None => None,
+        };
+        assert_eq!(found, over_k.map(|l| (l.terms, l.degrees)), "points and over K differ");
+        (differ, found)
+    }
+
+    #[test]
+    fn residues_that_are_not_constants_differ_at_points() {
+        let (levels, x, l, t) = tower();
+        // x·ln x/(t² + x·t + 1) and 1/(t + x): residues that depend on x, proved at points
+        let d = add(&add(&mul(&t, &t), &mul(&x, &t)), &q(1));
+        for f in [mul(&x, &l).checked_div(&d).unwrap(), q(1).checked_div(&add(&t, &x)).unwrap()] {
+            assert_eq!(points_and_over_k(&levels, &f), (true, None));
+        }
+    }
+
+    #[test]
+    fn constant_residues_give_the_log_part_over_k_would() {
+        let (levels, x, l, t) = tower();
+        let xl = mul(&x, &l);
+        // one rational residue (ln of t² + x·ln x·t + 1), two (2·ln g + 3·ln h), and a
+        // quadratic's (atan(t + x·ln x), residues ±i/2)
+        let g = add(&add(&mul(&t, &t), &mul(&xl, &t)), &q(1));
+        let h = add(&t, &x);
+        let two_logs =
+            add(&mul(&q(2), &log_derivative(&levels, &g)), &mul(&q(3), &log_derivative(&levels, &h)));
+        let u = add(&t, &xl);
+        let atan = levels.derivative(&u).unwrap().checked_div(&add(&q(1), &mul(&u, &u))).unwrap();
+        for f in [log_derivative(&levels, &g), two_logs, atan] {
+            let (differ, found) = points_and_over_k(&levels, &f);
+            assert!(!differ && found.is_some(), "{}", to_expr(&levels, &f));
+        }
+    }
 }

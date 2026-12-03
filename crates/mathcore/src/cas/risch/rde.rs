@@ -34,11 +34,12 @@ use crate::cas::poly::{MAX_POLY_DEGREE, Poly};
 use crate::cas::risch::convert::{Undecided, bounded};
 use crate::cas::risch::hermite::{t_power, t_valuation, without_t};
 use crate::cas::risch::levels::{Levels, Monomial};
+use crate::cas::risch::log_part::residues_at;
 use crate::cas::risch::logderivative::cancellation;
 use crate::cas::risch::parametric::{Solution, limited_integration};
 use crate::cas::risch::rational::TRIAL_LIMIT;
 use crate::cas::risch::structure::relations;
-use crate::cas::risch::tower::{Tower, point};
+use crate::cas::risch::tower::Tower;
 use crate::exact::{Field, Rational};
 
 /// How many points `positive_whole_residues` tries before it gives up (each a pole of some
@@ -185,31 +186,23 @@ fn weak_normalizer(levels: &Levels, j: usize, f: &Tower) -> Result<Poly<Tower>, 
 
 /// The residues of a/d (d square-free, coprime to a) that are positive whole numbers: the
 /// roots n of r(z) = res_t(d, a − z·Dd) that are. Found where r is worked out at a point of
-/// the tower (each value r(i), i = 0 … deg d, there, then interpolated): a constant root is
-/// a root there too; each candidate is then checked exactly.
+/// the tower (`residues_at`: a, d and Dd taken there, resultants over ℚ): a constant root is
+/// a root there too; each candidate is then checked exactly, by one resultant over K.
+/// (Until 2026-12-03 every value r(i) was worked out over K first and then taken at the
+/// point: the same r there, deg d + 1 resultants over K instead of one per candidate.)
 fn positive_whole_residues(
     a: &Poly<Tower>,
     d: &Poly<Tower>,
     dd: &Poly<Tower>,
 ) -> Result<Vec<u32>, Undecided> {
-    let degree = bounded(d.degree())?;
     let at = |z: i64| -> Result<Tower, Undecided> {
         let g = bounded(
             a.checked_sub(&bounded(dd.checked_scale(&Tower::Number(Rational::integer(i128::from(z)))))?),
         )?;
         if g.is_zero() { Ok(zero()) } else { bounded(d.resultant(&g)) }
     };
-    let mut values = Vec::with_capacity(degree + 1);
-    for i in 0..=degree {
-        values.push(at(bounded(i64::try_from(i).ok())?)?);
-    }
-    let top = values.iter().map(Tower::level).max().unwrap_or(0).max(1);
     for attempt in 0..POINT_TRIES {
-        let p = bounded(point(attempt, top))?;
-        let Some(here) = values.iter().map(|v| v.value_at(&p)).collect::<Option<Vec<_>>>() else { continue };
-        let points: Vec<(Rational, Rational)> =
-            here.into_iter().enumerate().map(|(i, v)| (Rational::integer(i as i128), v)).collect();
-        let r = bounded(Poly::interpolate(&points))?;
+        let Some(r) = residues_at(a, d, dd, attempt) else { continue };
         if r.is_zero() {
             continue; // a point where every coefficient vanishes
         }

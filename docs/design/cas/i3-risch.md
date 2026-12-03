@@ -900,3 +900,66 @@ trig function, `decide` stops at once and the whole is 45 ms), not SIN's search,
 32 s in release for `x^2`: I3f2 didn't change it much. Open: where the time goes, then a
 bound or a fix; then O8g's stress test takes these cases (it would fail today at the
 30 s the other integration stress tests allow).
+
+**Where the time went (measured 2026-12-03,** release, temporary timers around each stage,
+since taken out; this machine was ~2× slower than the table's that day): all of it in the
+residue criterion, `log_part::residues`. Hermite's split took 0.6 ms, the tower's reading
+1.6 ms; no RDE or parametric problem was reached, as the log part already says "none". For
+`x*ln(x)*…`, d = t¹² − 3t⁷ + 2 (t = eˣ) and a = x·ln x·(a polynomial in t): r(z) was worked
+out from its 13 values r(0) … r(12), each a resultant over K = ℚ(x, ln x) by the
+subresultant PRS. The 13 took 28.8 s of the 28.8 s: 21 million multiplications of tower
+numbers, 0.44 million fractions reduced, 52 000 gcds in the tower (13 s; the coefficients
+grow down the PRS, as polynomials in x and ln x of degree up to 12 in each). With x alone,
+K = ℚ(x) is one level lower and its gcds are over ℚ: 0.9 s. The answer was decided by
+comparing those values: their ratios weren't rational.
+
+**The fix** (`log_part.rs`): r is first worked out at points of the tower (`residues_at`):
+x, ln x, … given rational values (`tower::point`) in a, d and Dd, so each r(i) is a
+resultant over ℚ. That is r's value there: d is monic, so res(d, g) = Π g(β) over d's roots,
+the determinant of multiplication by g modulo d, a polynomial in the coefficients of d and g
+whatever g's degree. Then:
+
+- **none, at once:** if r = c·P (c ∈ K, P ∈ ℚ[z]: constant residues), r at any point p is
+  c(p)·P; so two points where r isn't 0 and its monic forms differ prove r isn't c·P, and
+  ∫ a/d isn't elementary. A proof, not a guess (`at_points`, three points).
+- **constant residues, without r over K:** when r is the same at every point, its roots are
+  the candidates, and the gcds gα = gcd(d, a − α·Dd) settle it: d is square-free and normal,
+  so gcd(d, Dd) = 1, the residue at a root β of d is a(β)/Dd(β), and gα's roots are the β
+  with residue α. The gα of different α share no root, so if their degrees add up to deg d
+  (a quadratic's two conjugate G's counting 2·deg G), every residue is one of these
+  constants: r over K is c·Π (α_β − z), with the same roots, and the log part is the one r
+  over K would give, term for term (a unit test compares the two). Otherwise (degrees short,
+  an unlucky point, a factor of degree 3 or more) r is worked out over K as before
+  (`residues_over_k`). With r over K the degrees always add up; a shortfall there would be
+  a bug and is `TooBig`, like the existing check that Σ α·Dgα/gα = a/d + (Σ α·deg gα)·η.
+- `rde.rs`'s `positive_whole_residues` (weak normalization) worked out r over K and then
+  took it at a point; it now takes `residues_at` directly, and only checks each candidate
+  exactly (one resultant over K each, as before).
+
+No answer changes from found to undecided or from none to found: "none" from points is the
+residue criterion's own proof, and a log part from points is the same as over K. Undecided
+can become decided: a case whose resultants over K went past a bound now gets its answer
+(the atan row below: "may have none" after 65 s, now "has no elementary antiderivative").
+
+| Integrand | debug before | debug after | release before | release after |
+|---|---|---|---|---|
+| `x*e^x*(e^(11x) + 5)/(e^(12x) - 3*e^(7x) + 2)` | 0.97 s | 0.12 s | 0.36 s | 0.025 s |
+| `ln(x)*e^x*(…the same)` | | 0.13 s | 0.5–0.75 s | 0.025 s |
+| `x*ln(x)*e^x*(…the same)` | 50 s | 0.13 s | 9.9–20 s | 0.027 s |
+| `x^2*ln(x)*e^x*(…the same)` | 104 s | 0.16 s | 20–48 s | 0.031 s |
+| D ln\|e^(12x) − 3x·ln(x)·e^(7x) + 2\| + x·ln(x)·eˣ (constant residues) | | 0.18 s | over 90 s (stopped) | 0.037 s |
+| D atan(e^(6x) + x·ln x) + x·ln(x)·eˣ (residues ±i/2) | | 0.28 s | 65 s, then "may have none" | 0.060 s |
+
+(Before: the table above and this session's runs, which were slower; after: this session.)
+All seven of O8g's cases (these, and `sin(x)*x*e^x*(…)`) run in 1.2 s together in debug
+on a 1 MB stack: `log_parts_over_big_denominators_stop_quickly` (mathcore `tests/stress.rs`),
+at the 30 s the other integration stress tests allow, so far inside it. Tests:
+log_part.rs (none at points; one rational residue, two, and a quadratic's, each the same
+log part as over K), tests/integrate.rs (`risch_decides_log_parts_over_big_denominators`:
+the nones, and two finds beside D(e^(eˣ)/x)). The Risch properties (src/risch_checks.rs)
+and tests/properties.rs pass at 20 000 cases (release).
+
+**Left:** a factor of r of degree 3 or more still sends r over K (it ends in
+`Undecided::Residues` either way, but slowly for a big d); `logderivative.rs` asks
+`residues` only whether it's `None`, which points now answer when it is, but a constant
+answer is still confirmed over K there.

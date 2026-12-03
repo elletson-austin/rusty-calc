@@ -237,6 +237,34 @@ fn risch_proves_there_is_none_with_exps_in_towers() {
 }
 
 #[test]
+fn risch_decides_log_parts_over_big_denominators() {
+    // found by the code review (cas/i3-risch.md, "slow proofs of none"): log parts over a
+    // denominator of degree 12 in eˣ, its coefficients in ℚ(x, ln x). The residue criterion's
+    // resultants are worked out at points first; over the tower they took 10–20 s (release)
+    // for a "none", and over a minute for the log parts that exist
+    let tail = "e^x*(e^(11x) + 5)/(e^(12x) - 3*e^(7x) + 2)";
+    for head in ["x", "ln(x)", "x*ln(x)", "x^2*ln(x)"] {
+        let message = antiderivative(&p(&format!("{head}*{tail}")), "x").unwrap_err().message;
+        assert!(message.ends_with("has no elementary antiderivative"), "{message}");
+    }
+    // a log part with constant residues (D ln|d|, then D atan(u): residues ±i/2) beside what
+    // has none (x·ln x·eˣ: Ei)
+    let ln_d = "(12e^(12x) - 3*(ln(x) + 1 + 7x*ln(x))*e^(7x))/(e^(12x) - 3x*ln(x)*e^(7x) + 2)";
+    let atan_u = "(6e^(6x) + ln(x) + 1)/(1 + (e^(6x) + x*ln(x))^2)";
+    for text in [ln_d, atan_u] {
+        let message = antiderivative(&p(&format!("{text} + x*ln(x)*e^x")), "x").unwrap_err().message;
+        assert!(message.ends_with("has no elementary antiderivative"), "{message}");
+    }
+    // and beside what the Risch algorithm finds, D(e^(eˣ)/x)
+    let found = "e^(e^x)*(e^x/x - 1/x^2)";
+    assert_eq!(
+        integral(&format!("{ln_d} + {found}")),
+        "7*x + ln(abs(x)) + ln(abs(ln(x) - ((e^x)^12/x + 2/x)/(3*(e^x)^7))) + e^e^x/x"
+    );
+    assert_eq!(integral(&format!("{atan_u} + {found}")), "atan(x*ln(x) + (e^x)^6) + e^e^x/x");
+}
+
+#[test]
 fn risch_finds_with_exps_in_towers() {
     // I3f2, each differentiated back by `integral` and found by the Risch algorithm alone:
     // the RDE over ℚ(x, eˣ) (D(e^(eˣ)/x)); xˣ·(ln x + 1), the RDE over ℚ(x, ln x); e^(eˣ + x),
