@@ -5,14 +5,13 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-02)
+## Start here (as of 2026-12-03)
 
-**Next: I3f (the exp case; front I), or the user's pick of front.** Most recent: I3e2
-(2026-12-02, front I): any tower of ln and atan decided by the Risch algorithm after SIN,
-through the parametric problem Σ cᵢfᵢ = Db solved level by level: an antiderivative SIN
-misses (of random derivatives of two-level towers SIN finds 26%, Risch the rest), or a
-proof there's none ("ln(ln(x)) has no elementary antiderivative"), with quadratic
-residues as logs with √w or atans (`cas/i3-risch.md`, "I3e2 as built").
+**Next: the user's pick of front; front I's Risch plan is done.** Most recent: I3f2
+(2026-12-03, front I): exps anywhere in a tower decided, through the Risch differential
+equation and its parametric form over towers: e^(e^x), e^x·ln x, x^x, ln(e^x + 1) proved
+to have none; antiderivatives SIN misses found (of random derivatives of two-level towers
+with an exp, SIN finds 30%, Risch the rest) (`cas/i3-risch.md`, "I3f2 as built").
 What each front offers next, alphabetically (details
 under "Fronts"):
 
@@ -28,7 +27,10 @@ under "Fronts"):
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
-  decided (I3e1, I3e2); next I3f (exp).
+  decided (I3e1, I3e2); exps decided, one over ℚ(x) (I3f1) and anywhere in a tower (I3f2);
+  the plan done. Open: slow proofs of "none", x·ln(x)·eˣ·(a rational function of eˣ)
+  takes 10 s in release (`cas/i3-risch.md`, "Found by the code review"; O8g's test waits on
+  it). When wanted: e^(atan x) read in as a monomial, residues of degree 3 over a tower.
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
@@ -117,8 +119,9 @@ details are.
   procedure). Done 2026-12-01: I3d, the tower (structure theorems, ℚ constants only;
   "may have none" says why when outside the scope; "I3d as built"). Done 2026-12-02: I3e1,
   one ln or atan over ℚ(x) decided ("I3e1 as built"), and I3e2, any tower of ln and atan
-  ("I3e2 as built"). Next: I3f. That is the whole
-  plan (tan and roots out of scope).
+  ("I3e2 as built"); I3f1, one exp over ℚ(x) ("I3f1 as built"). Done 2026-12-03: I3f2, exps
+  anywhere in a tower ("I3f2 as built"). That is the whole plan
+  (tan and roots out of scope).
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 

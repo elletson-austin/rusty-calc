@@ -23,12 +23,16 @@
 //! Each step keeps every solution: the solutions of a step are combinations of the ones
 //! before it, and the problem one level down returns all of its own. An exp level that no
 //! fᵢ reaches is passed over: b can't have it (D(bₖtᵏ) = (Dbₖ + k·bₖ·Du)tᵏ still has tᵏ for
-//! k ≠ 0, and a fraction's D a pole of higher order); one an fᵢ reaches is I3f's.
+//! k ≠ 0, and a fraction's D a pole of higher order). One an fᵢ reaches (I3f2, `exp_level`):
+//! Hermite after the special part, Σ cᵢhᵢ = 0 as above, and then each power of the Laurent
+//! parts on its own, since D(bₖtᵏ) = (Dbₖ + k·η·bₖ)tᵏ keeps its power: Σ cᵢpᵢₖ = Dbₖ + k·η·bₖ,
+//! the Risch differential equation one level down for k ≠ 0 (`prde`), this problem for k = 0.
 
 use crate::cas::poly::Poly;
 use crate::cas::risch::convert::{Undecided, bounded};
-use crate::cas::risch::hermite::{Split, split};
+use crate::cas::risch::hermite::{Split, split, t_power, t_valuation};
 use crate::cas::risch::levels::{Levels, Monomial};
+use crate::cas::risch::rde::prde;
 use crate::cas::risch::structure::relations;
 use crate::cas::risch::tower::Tower;
 use crate::exact::{Field, Rational};
@@ -53,7 +57,8 @@ fn zero() -> Tower {
 }
 
 /// Every c with Σ cᵢfᵢ = Db for b in K_j, as a basis, each with its b (the module's
-/// comment). `Err(Exp)` when an fᵢ reaches an exp level; `Err(TooBig)` past a bound.
+/// comment). `Err(TooBig)` past a bound, `Err(Cancellation)` where a Risch differential
+/// equation on the way needs a cancellation this doesn't decide.
 pub fn parametric(levels: &Levels, j: usize, fs: &[Tower]) -> Result<Vec<Solution>, Undecided> {
     if j == 0 {
         let basis = bounded(relations(fs))?;
@@ -61,7 +66,7 @@ pub fn parametric(levels: &Levels, j: usize, fs: &[Tower]) -> Result<Vec<Solutio
     }
     let reached = fs.iter().any(|f| f.level() == j);
     match levels.monomial(j) {
-        Monomial::Exp(_) if reached => return Err(Undecided::Exp),
+        Monomial::Exp(_) if reached => return exp_level(levels, j, fs),
         Monomial::Exp(_) => return parametric(levels, j - 1, fs),
         Monomial::X | Monomial::Log { .. } | Monomial::Atan(_) => {}
     }
@@ -125,6 +130,83 @@ fn lower(levels: &Levels, j: usize, m: usize, entries: &[Entry], s: &Solution) -
     }
     b = bounded(b.checked_add(&bounded(Tower::poly(j, q))?))?;
     Ok(Entry { c, p, b })
+}
+
+/// The parametric problem at an exp level j that an fᵢ reaches (the module's comment): each
+/// combination carries its c, its b so far, and its Laurent part L, one number of level j.
+fn exp_level(levels: &Levels, j: usize, fs: &[Tower]) -> Result<Vec<Solution>, Undecided> {
+    let splits = fs.iter().map(|f| split(levels, j, f)).collect::<Result<Vec<Split>, _>>()?;
+    let mut hs = Vec::with_capacity(splits.len());
+    for s in &splits {
+        hs.push(bounded(Tower::of(j, s.a.clone(), s.d.clone()))?);
+    }
+    let mut entries: Vec<(Vec<Rational>, Tower, Tower)> = Vec::new();
+    for c in bounded(relations(&hs))? {
+        let (mut b, mut laurent) = (zero(), zero());
+        for (ci, s) in c.iter().zip(&splits).filter(|(ci, _)| !ci.is_zero()) {
+            let ci = Tower::Number(ci.clone());
+            for g in &s.fractions {
+                b = bounded(b.checked_add(&bounded(g.checked_mul(&ci))?))?;
+            }
+            laurent = bounded(laurent.checked_add(&bounded(laurent_part(j, s)?.checked_mul(&ci))?))?;
+        }
+        entries.push((c, b, laurent));
+    }
+    let powers = |l: &Tower| -> (i64, i64) {
+        let (num, den) = l.parts(j);
+        let s = t_valuation(&den) as i64;
+        (-s, num.degree().map_or(-s, |d| d as i64 - s))
+    };
+    let low = entries.iter().map(|e| powers(&e.2).0).min().unwrap_or(0);
+    let high = entries.iter().map(|e| powers(&e.2).1).max().unwrap_or(0);
+    let eta = levels.rate(j);
+    for k in low..=high {
+        let xs = entries.iter().map(|e| coefficient(j, &e.2, k)).collect::<Vec<_>>();
+        if xs.iter().all(Tower::is_zero) {
+            continue;
+        }
+        let solutions = if k == 0 {
+            parametric(levels, j - 1, &xs)?
+        } else {
+            prde(levels, j - 1, &bounded(eta.times(k))?, &xs)?
+        };
+        let t_k = bounded(Tower::of(
+            j,
+            bounded(t_power(usize::try_from(k.max(0)).unwrap_or(0)))?,
+            bounded(t_power(usize::try_from(-k.min(0)).unwrap_or(0)))?,
+        ))?;
+        let mut next = Vec::with_capacity(solutions.len());
+        for s in solutions {
+            let n = entries.first().map_or(0, |e| e.0.len());
+            let (mut c, mut b, mut laurent) =
+                (vec![Rational::ZERO; n], bounded(s.b.checked_mul(&t_k))?, zero());
+            for (w, e) in s.c.iter().zip(&entries).filter(|(w, _)| !w.is_zero()) {
+                for (ci, ei) in c.iter_mut().zip(&e.0) {
+                    *ci = bounded(ci.checked_add(&bounded(w.checked_mul(ei))?))?;
+                }
+                let w = Tower::Number(w.clone());
+                b = bounded(b.checked_add(&bounded(e.1.checked_mul(&w))?))?;
+                laurent = bounded(laurent.checked_add(&bounded(e.2.checked_mul(&w))?))?;
+            }
+            next.push((c, b, laurent));
+        }
+        entries = next;
+    }
+    Ok(entries.into_iter().map(|(c, b, _)| Solution { c, b }).collect())
+}
+
+/// A split's Laurent part, p + Σ special[k − 1]·t⁻ᵏ, as one number of level j.
+fn laurent_part(j: usize, s: &Split) -> Result<Tower, Undecided> {
+    let mut coeffs: Vec<Tower> = s.special.iter().rev().cloned().collect();
+    coeffs.extend(s.p.coeffs().iter().cloned());
+    bounded(Tower::of(j, bounded(Poly::new(coeffs))?, bounded(t_power(s.special.len()))?))
+}
+
+/// The coefficient of tᵏ in a Laurent polynomial in t_j (a number from below is its t⁰ one).
+fn coefficient(j: usize, l: &Tower, k: i64) -> Tower {
+    let (num, den) = l.parts(j);
+    let s = t_valuation(&den) as i64;
+    usize::try_from(k + s).ok().and_then(|i| num.coeffs().get(i).cloned()).unwrap_or_else(zero)
 }
 
 /// b in K_j and a constant c with f = Db + c·w, or `Ok(None)` when there are none

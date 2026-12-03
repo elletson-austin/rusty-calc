@@ -7,3 +7,6 @@
 cc 0e25e25aa67b7465cde636ed8f7c4ef283a7fe8ce6ae7a0556accb8f59fac315 # shrinks to text = "atanh((3) / (x))"
 cc 04d3f9375b26b71d8fce533cbaf35c68293aac00871e75e5a19ab4f49caa862e # shrinks to text = "atanh(tanh(e^(x)))"
 cc 7db8e5a2203f2fb461685ae57f3435a3260571dc5b322901a37e39f134c3b92b # shrinks to text = "(((x) + (1)) / ((x) - ((3) / (atan(1/x))))) * ((atan(1/x))^2)"
+cc d2de1de84382047bda4ad44dfa13ee9299a56c7d5852ae6a6029319d0d014764 # shrinks to text = "(x) + (ln(e^(x) + 1))"
+cc fd6ac224d969adaff8d40b1402f437e0c2c732a6121214e5be776eead5ec7d4a # shrinks to text = "(((e^(e^x + x)) / (e^x))^1) + (e^(e^x + x))"
+cc 2cd7e1c84d68b70df984f79c96d23497c35a53ad76bde6f2521a03bbe04b4755 # shrinks to text = "((1) + (e^(x + ln(x)/2))) * (e^(x + ln(x)/2)/x)"

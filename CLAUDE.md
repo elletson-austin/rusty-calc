@@ -150,13 +150,22 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       tower, and why an integrand is undecided, for
                       the "not found" message; hermite.rs, Hermite
                       reduction for any field and derivation (I3c's
-                      and I3e's), and its split in a tower;
+                      and I3e's), and its split in a tower (an exp's
+                      special part, powers of t, taken out first);
+                      log_part.rs, the residue criterion and the
+                      log part, shared by both cases below;
                       primitive.rs, I3e: any tower of ln and atan
                       decided, level by level, the residue
                       criterion and polynomial reduction, so "none"
                       is a proof; parametric.rs, I3e2: the
                       parametric problem Σ cᵢfᵢ = Db, limited
-                      integration in any tower;
+                      integration in any tower, exp levels too;
+                      exponential.rs, I3f: exps in any tower
+                      decided, each power of the Laurent
+                      polynomial by rde.rs, the (parametric) Risch
+                      differential equation Dy + f·y = Σ cᵢgᵢ over
+                      a tower; logderivative.rs, which sums can be
+                      Dz/z, for rde.rs's degree bounds;
                       mod.rs's `decide`, what the integrator calls
                       after SIN; tested in src/risch_checks.rs,
                       at the top since it parses and evaluates).

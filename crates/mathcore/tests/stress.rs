@@ -873,7 +873,8 @@ fn towers_at_their_limits_stop_quickly() {
                 Ok(_) => String::new(),
                 Err(e) => e.message,
             });
-        assert!(message.is_empty() || message.contains("no antiderivative found"), "{shown}: {message}");
+        let ended = ["no antiderivative found", "has no elementary antiderivative"];
+        assert!(message.is_empty() || ended.iter().any(|m| message.contains(m)), "{shown}: {message}");
     }
 }
 

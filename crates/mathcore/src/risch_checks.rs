@@ -222,6 +222,88 @@ fn tower_function() -> impl Strategy<Value = String> {
     })
 }
 
+/// A random function of x and one e^u, u rational in x (I3f1), with the exp kept at the top
+/// as in `primitive_function`, and its powers, negative ones too; or logs and atans of it,
+/// whose derivatives have log parts (without them a planted bug in the log part went unseen).
+fn exp_function() -> impl Strategy<Value = String> {
+    let u = prop::sample::select(vec!["x", "x^2", "2*x - 3", "1/x", "x/(x + 2)", "-x", "x^3 - x"]);
+    u.prop_flat_map(|u| {
+        let t = format!("e^({u})");
+        let leaf = prop_oneof![Just("x".to_string()), (1i32..4).prop_map(|n| n.to_string()), Just(t.clone())];
+        let any = leaf.prop_recursive(3, 12, 2, |inner| {
+            prop_oneof![
+                (inner.clone(), inner.clone(), prop::sample::select(vec!["+", "-", "*", "/"]))
+                    .prop_map(|(a, b, op)| format!("({a}) {op} ({b})")),
+                (inner.clone(), 1i32..3).prop_map(|(a, n)| format!("({a})^{n}")),
+            ]
+        });
+        let with_exp = prop::sample::select(vec![
+            t.clone(),
+            format!("({t})^2"),
+            format!("x*{t}"),
+            format!("1/({t} + 2)"),
+            format!("({t})/(x + 1)"),
+            format!("1/({t} + x)"),
+            format!("x/{t}"),
+            // logs and atans of it: their derivatives are over the exp alone, with log parts
+            format!("ln({t} + 1)"),
+            format!("3*ln({t} + x)"),
+            format!("atan({t})"),
+            format!("ln(({t})^2 + {t} + 1)/2"),
+        ]);
+        (any, with_exp, prop::sample::select(vec!["+", "*", "/"]))
+            .prop_map(|(a, b, op)| format!("({a}) {op} ({b})"))
+    })
+}
+
+/// A random function in a two-level tower with an exp in it (I3f2): an exp over a ln, atan or
+/// exp, or a ln or atan over an exp, the top kept as in `exp_function`, with its log parts.
+fn exp_tower_function() -> impl Strategy<Value = String> {
+    let tower = prop::sample::select(vec![
+        // (the lower level, the top built from it as {t})
+        ("e^x", "e^({t})"),
+        ("e^x", "e^({t} + x)"),
+        ("ln(x)", "e^({t})"),
+        ("ln(x)", "e^(x*{t})"),
+        ("ln(x)", "e^(x + {t}/2)"),
+        // residue 1 at x = 0: weak normalization
+        ("ln(x)", "e^(x + {t})"),
+        ("atan(x)", "e^({t})"),
+        ("e^(x^2)", "e^(1/({t} + 1))"),
+        ("e^x", "ln({t} + x)"),
+        ("e^x", "atan({t})"),
+        ("e^(x^2)", "ln({t} + 1)"),
+    ]);
+    tower.prop_flat_map(|(low, top)| {
+        let t = top.replace("{t}", low);
+        let leaf = prop_oneof![
+            Just("x".to_string()),
+            (1i32..4).prop_map(|n| n.to_string()),
+            Just(low.to_string()),
+            Just(t.clone()),
+        ];
+        let any = leaf.prop_recursive(3, 12, 2, |inner| {
+            prop_oneof![
+                (inner.clone(), inner.clone(), prop::sample::select(vec!["+", "-", "*", "/"]))
+                    .prop_map(|(a, b, op)| format!("({a}) {op} ({b})")),
+                (inner.clone(), 1i32..3).prop_map(|(a, n)| format!("({a})^{n}")),
+            ]
+        });
+        let with_top = prop::sample::select(vec![
+            t.clone(),
+            format!("x*{t}"),
+            format!("({low})*{t}"),
+            format!("{t}/x"),
+            format!("1/({t} + 2)"),
+            format!("1/({t} + {low})"),
+            format!("ln({t} + 1)"),
+            format!("atan({t})"),
+        ]);
+        (any, with_top, prop::sample::select(vec!["+", "*", "/"]))
+            .prop_map(|(a, b, op)| format!("({a}) {op} ({b})"))
+    })
+}
+
 /// D of `text` given to the Risch algorithm: never "none", and what's found differentiates
 /// back (the property below, for one symbol and for two).
 fn never_none_for_a_derivative(text: &str) -> Result<(), TestCaseError> {
@@ -270,6 +352,18 @@ proptest! {
     /// The same over towers of two lns or atans (I3e2).
     #[test]
     fn derivatives_in_towers_are_never_proved_to_have_none(text in tower_function()) {
+        never_none_for_a_derivative(&text)?;
+    }
+
+    /// The same for one exp over ℚ(x) (I3f1).
+    #[test]
+    fn derivatives_with_one_exp_are_never_proved_to_have_none(text in exp_function()) {
+        never_none_for_a_derivative(&text)?;
+    }
+
+    /// The same for exps anywhere in a tower of two levels (I3f2).
+    #[test]
+    fn derivatives_with_exps_in_towers_are_never_proved_to_have_none(text in exp_tower_function()) {
         never_none_for_a_derivative(&text)?;
     }
 

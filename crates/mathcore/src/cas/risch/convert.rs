@@ -58,8 +58,9 @@ pub enum Undecided {
     Function(String),
     /// The structure theorems found a relation this can't use, or couldn't decide one.
     Relation,
-    /// An exp in the tower: the hyperexponential case is I3f's.
-    Exp,
+    /// A Risch differential equation whose degree bound needs a cancellation this doesn't decide
+    /// (a leading coefficient that may be a logarithmic derivative, I3f2).
+    Cancellation,
     /// A log part over a tower whose residues are roots of degree 3 or more (constants: it
     /// exists, but a `rootsum` of logs of polynomials in a ln or atan isn't written yet).
     Residues,
@@ -87,7 +88,12 @@ impl fmt::Display for Undecided {
             Undecided::Approximate => write!(f, "approximate numbers aren't decided, only exact ones"),
             Undecided::Function(name) => write!(f, "{name} isn't one of ln, exp and atan"),
             Undecided::Relation => write!(f, "a relation between its ln, exp and atan parts wasn't decided"),
-            Undecided::Exp => write!(f, "it has an exp, and the exp case isn't decided yet"),
+            Undecided::Cancellation => {
+                write!(
+                    f,
+                    "a Risch differential equation on the way has a case that isn't decided (a cancellation)"
+                )
+            }
             Undecided::Residues => {
                 write!(
                     f,

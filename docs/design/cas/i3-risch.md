@@ -1,7 +1,7 @@
 # I3: the Risch algorithm
 
-Status: decided; I3a–I3d built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
-Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30, I3c1 and I3c2 2026-12-01; I3d decided and built 2026-12-01
+Status: decided; I3a–I3f built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
+Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30, I3c1 and I3c2 2026-12-01; I3d decided and built 2026-12-01; I3e decided and built, I3f decided and I3f1 built 2026-12-02; I3f2 built 2026-12-03
 
 Front I's third step, after I2: decide whether an elementary antiderivative exists, and
 find it when it does. C3 left this out of scope (`c3-integration.md`, "Where it starts");
@@ -722,6 +722,162 @@ the primitive case (Bronstein ch. 5) is done.
   the stress file runs its tests in parallel; the same at f925e89, before I3e2.
 - **Left:** I3f, the exp case. Residues of degree 3 or more over a tower, if wanted: `rootsum`
   would need logs of polynomials in a ln or atan.
+
+## I3f decided (2026-12-02, the user's, in menus)
+
+Discussed before building. I3f is the hyperexponential case: the top monomial t is e^u, with
+Dt = Du·t (Bronstein §5.9, ch. 6). For f ∈ K(t):
+
+- **The special part:** t divides Dt, so t is the one *special* irreducible; f's denominator
+  splits as tˢ·dₙ, dₙ normal (no factor t). Partial fractions (`solve_bezout`) give f = a
+  Laurent polynomial Σ pᵢtⁱ (i from −s up) + b/dₙ.
+- **Hermite reduction** on b/dₙ, as in I3e; **the residue criterion** as in I3e, with one
+  difference: D(g)/g for g monic of degree n is n·Du plus a proper fraction (D(tⁿ) = n·Du·tⁿ),
+  so the log part Σ α·ln gα also gives Σ α·deg(gα)·Du, taken off the t⁰ coefficient.
+- **The Laurent part:** for i ≠ 0, D(yᵢtⁱ) = (Dyᵢ + i·Du·yᵢ)tⁱ, so each pᵢ needs a solution
+  yᵢ ∈ K of the **Risch differential equation** Dy + i·Du·y = pᵢ; none ⇒ **none, proved**
+  (nothing else makes tⁱ: logs of normal polynomials give proper fractions and constants
+  times Du, ln t = u is in K). The t⁰ coefficient, less the logs' Σ α·deg(gα)·Du, is
+  integrated in K, one level down.
+- **The RDE over ℚ(x)** (Bronstein ch. 6, the base case): y = q/h with a denominator bound h
+  (a pole of y of order m at P gives g a pole of order m + 1, or m + k where f has one of
+  order k ≥ 2; f = i·Du has no simple poles, since a derivative has no residues: so h =
+  g_d/gcd(g_d, f_d) is a bound), then q's degree bound from the leading terms, then q's
+  coefficients by a linear system over ℚ.
+
+Decided:
+
+1. **Split: I3f1, then I3f2.** I3f1: one exp directly over ℚ(x) (u, the coefficients, and so
+   the RDE all in ℚ(x)): proves e^(x²), eˣ/x, eˣ/(x + 1), e^(−x²)/x² have none. I3f2: exps
+   anywhere in a tower (e^(eˣ), eˣ·ln x, ln(eˣ + 1)): the RDE and its parametric form over
+   towers (Bronstein ch. 6–7). An exp with anything else in its tower stays
+   `Undecided::Exp` until then. Rejected: all at once (no checkpoint); three steps
+   (I3f1, then the RDE over towers, then the parametric RDE).
+2. **Answers stay in exps:** an integrand with sinh or cosh gets an answer in e^u, as the
+   algorithm works it out (every answer checked the same way). Rejected: pairing e^u and
+   e^(−u) back into sinh and cosh.
+3. Unchanged from I3e: a proved "none" reads plainly, definite integrals stay numeric.
+
+## I3f1 as built (2026-12-02)
+
+One exp over ℚ(x) decided: an antiderivative, or a proof there is none.
+
+- **Where:** `risch/exponential.rs` (new), `integrate_exponential`, picked by
+  `integrate_tower` for an exp level (it was `Undecided::Exp`); u, and every coefficient of f
+  in t, must be in ℚ(x), else `Undecided::Exp`, whose message is now "it has an exp together
+  with another ln, exp or atan, and exps in towers aren't decided yet". `risch/rde.rs` (new),
+  `rde_in_x`: the RDE over ℚ(x), as designed (h = g_d/gcd(g_d, f_d), the degree bound, q's
+  coefficients by `nullspace` with −C as one more column; the solution is checked by
+  differentiating, a mismatch is `TooBig`, not an answer). `risch/log_part.rs` (new): the
+  residue criterion and log part moved out of `primitive.rs`, now shared; it also returns
+  Σ α·deg gα, and its check is Σ α·D(gα)/gα = a/d + (Σ α·deg gα)·η, with η =
+  `Levels::rate(k)` (Dt's coefficient of t: Du for an exp, 0 otherwise). For a quadratic's
+  two roots u ± √w the sum is 2u·deg G. `hermite.rs`'s `split` takes an exp's special part
+  out first (`special_part`: f's denominator tˢ·dₙ, partial fractions by `solve_bezout`), its
+  negative powers in the new `Split::special`, empty for the other kinds. The Laurent part is
+  written back as one fraction, Σ yᵢ·t^(i+s)/tˢ.
+- **Found, by the property test on its first run:** the degree bound missed constant
+  solutions. ∫ 1 − e^(1/x)/x² (D(x + e^(1/x))) was "none": y′ − y/x² = −1/x² has y = 1, but
+  A·q′ + B·q = C with deg B < deg A − 1 gave deg q ≤ deg C − deg A + 1 = −1, and A·q′
+  vanishes for a constant q. The bound is now never below 0 (Bronstein's max(0, …)); a unit
+  test keeps the case.
+- **Found, a gap in the property:** a planted bug (the logs' Σ α·deg gα·Du not taken off
+  the t⁰ coefficient) passed 2 000 cases, since the random functions had no log of the exp
+  and so their derivatives no log part. With ln(eᵘ + 1), 3·ln(eᵘ + x), atan(eᵘ) and
+  ln(e^(2u) + eᵘ + 1)/2 among the shapes it fails at once. The property accepts
+  `Undecided::Exp` only when the integrand still has a ln or atan (a·ln(eᵘ + 1)'s
+  derivative is I3f2's).
+- **Proved none** (tests/integrate.rs): e^(x²), eˣ/x, eˣ/(x + 1), e^(−x²)/x², x²·e^(1/x),
+  sinh(x²), e^(x²) + e^(2x²). **Found where SIN isn't:** 2e^(x²) − e^(x²)/x² = D(e^(x²)/x);
+  eˣ(x − 1)/(eˣ + x)², found as −x/(x + eˣ) (Hermite's form, eˣ/(eˣ + x) less 1).
+- **Measured** (release, 2 000 random derivatives of a function of x and one eᵘ, u from seven
+  rational functions): 1 844 stay over one exp; SIN finds 878 (48%) and the Risch algorithm
+  the other 966; none is "none"; the other 156 are an exp under a ln (I3f2's) but one past a
+  bound. Of 2 000 random such integrands (not derivatives): 1 035 proved to have none, 316
+  found by SIN, 183 by Risch, 466 undecided (an exp under a ln); the slowest took 32 ms.
+- **Tests:** rde.rs (solutions, nones, the constant one), exponential.rs (nones; finds,
+  each checked exactly, D of what's found less the integrand read into a tower as 0),
+  tests/integrate.rs (the messages, nones and finds), and the property
+  `derivatives_with_one_exp_are_never_proved_to_have_none` (src/risch_checks.rs,
+  `exp_function`). The stress test's integrands may now end in a proved "none".
+- **Left for I3f2:** exps anywhere in a tower: the RDE over a tower (Bronstein ch. 6's
+  denominators and degree bounds with t-coefficients, and SPDE), its parametric form for an
+  exp under a ln (ch. 7), and the exp case's limited integration.
+
+## I3f2 as built (2026-12-03)
+
+Exps anywhere in a tower decided: e^(eˣ), eˣ·ln x, xˣ, ln(eˣ + 1), atan(eˣ) are proved to
+have none; D(e^(eˣ)/x), xˣ(ln x + 1), e^(eˣ + x), eˣ·ln x + eˣ/x, e^(x + ln x) are found.
+`Undecided::Exp` is gone.
+
+- **The RDE over a tower** (`risch/rde.rs`, rewritten): `prde(levels, j, f, gs)`, the
+  parametric form (every rational c with Dy + f·y = Σ cᵢgᵢ for a y ∈ K_j, a basis, each
+  with its y), which the plain RDE is the one-g case of. It leans on one invariant: Dy + f·y
+  = 0 has no y ≠ 0 in K_j (f is i·Du, and every f on the way is that plus a logarithmic
+  derivative of the substitutions). From it: a level neither f nor the g's reach is passed
+  over (y's top coefficient would solve the homogeneous equation), and b = 0 is a bug, not a
+  case. The steps (Bronstein ch. 6):
+  - **weak normalization** (§6.1): q = Π Pⁿ over f's simple normal poles whose residue n is
+    a positive whole number, y = z/q, f − Dq/q. The residues are found where res(d₁, a₁ −
+    z·Dd₁) is worked out at a point of the tower and interpolated (`tower::point`), each
+    candidate checked exactly. I3f1 didn't need it (f = i·Du has no residues); f's at the
+    levels below do (e^(x + ln x): f = 1 + 1/x, y = 1 − 1/x);
+  - **the normal denominator** h = lcm(g_d)/gcd(lcm(g_d), f_d), normal parts only (§6.1);
+  - **the special denominator** tᵐ for an exp (§6.2), from the valuations at t = 0: φ = ν(f)
+    < 0 gives m = φ − ν(g), φ > 0 gives −ν(g), and φ = 0 also the m at which f(0) − m·η is a
+    logarithmic derivative (the lowest terms cancel). e^(eˣ + x) needs this: y′ + (eˣ + 1)y
+    = 1 has y = e^(−x);
+  - **the degree bound** (§6.3) by the monomial's kind: for x, a ln or an atan, deg b = deg a
+    − 1 adds −lc(b)/lc(a)'s whole-number c from limited integration one level down, and deg
+    b = deg a is `Undecided::Cancellation` when −lc(b)/lc(a) might be Dz/z; for an exp, deg
+    b = deg a adds the n with −lc(b)/lc(a) − n·η a logarithmic derivative. Never below 0
+    (I3f1's constant case), never past `MAX_POLY_DEGREE`;
+  - **SPDE** (§6.4): while deg a > 0, gcd(a, b) is divided out (its remainders constrain c),
+    then Cᵢ = b·rᵢ + a·sᵢ and Z = a·W + Σ cᵢrᵢ. Every step keeps all c's as a basis
+    (`structure::relations` on what must vanish);
+  - **no cancellation** (deg b > 0, §6.5): W's coefficients from the top by division;
+    **cancellation** (b ∈ K, §6.6): coefficient by coefficient, `prde` one level down, with
+    f = b + k·η for an exp (powers kept apart), f = b with Cₖ − (k + 1)·Dt·Wₖ₊₁ from the top
+    for a ln, atan or x.
+  Every y is checked: Dy + f·y = Σ cᵢgᵢ exactly, else `TooBig` (a bug is never an answer).
+  Over ℚ(x) this is I3f1's `rde_in_x` (its tests kept, now through `prde`).
+- **Logarithmic derivatives** (`risch/logderivative.rs`, new; Bronstein §5.12, §7.3):
+  `cancellation(levels, l, w, η)` gives the r with w − r·η ∈ 𝓛 (the ℚ-span of the Dz/z in
+  K_l), or whether w is in 𝓛 at all. Level by level: Hermite's fractions must vanish, the
+  residues must be constants (asked only when one combination alone has a simple part: with
+  several the condition isn't linear), the powers of t but t⁰ vanish, and an exp's η is a
+  free direction. A superset, never missing an r: a cancellation that can't happen only
+  makes a bound bigger. Where r isn't one number it's `Undecided::Cancellation`, the new
+  reason ("a Risch differential equation on the way has a case that isn't decided (a
+  cancellation)").
+- **The parametric problem at an exp level** (`parametric.rs`, `exp_level`): Hermite after
+  the special part, Σ cᵢhᵢ = 0 for the simple parts, then each power of the Laurent parts on
+  its own: `prde` one level down with f = k·η for k ≠ 0, `parametric` for k = 0. What
+  `integrate_primitive` and the limited integration over an exp under a ln use.
+- **exponential.rs:** the ℚ(x)-only check is gone; each Laurent power i ≠ 0 is `prde(levels,
+  k − 1, i·η, [pᵢ])`. `hermite.rs` gained `t_power`, `t_valuation` and `without_t`, shared
+  by the three. `log_part::residues` is now shared with `logderivative.rs`.
+- **Property and planted bugs:** `derivatives_with_exps_in_towers_are_never_proved_to_have_none`
+  (`exp_tower_function`: an exp over a ln, atan or exp, or a ln or atan over an exp, with
+  logs of the top). Two planted bugs: dropping the special denominator's cancellation fails
+  at once (D(e^(eˣ + x)·…)); dropping weak normalization passed 2 000 cases until e^(x + ln
+  x) and `{t}/x` joined the shapes (the only weak case before was e^(x + ln(x)/2), residue
+  ½). Both are caught now. The I3f1 property no longer accepts any undecided exp.
+- **Measured** (release, 2 000 random derivatives from `exp_tower_function`): SIN finds 603
+  (30%), the Risch algorithm 1 253, none is "none", 144 undecided (114 a relation the tower
+  reading doesn't decide, 30 past a bound); no `Cancellation`. Of the 2 000 functions
+  themselves (not derivatives): 1 559 proved to have none, 73 found by SIN, 146 by Risch,
+  222 undecided (172 relations, 50 bounds). Slowest 721 ms, a derivative over e^(x²) and
+  e^(1/(e^(x²) + 1)) with three levels of fractions; most take a few.
+- **Found, not I3f2's:** an exp whose u is related to an atan level is
+  `Undecided::Relation` when the tower is read (convert.rs: e^(atan x) beside atan x,
+  ∫ e^(atan x) itself). e^(atan x) is a new monomial over ℚ(x, atan x) (atan x is
+  (1/2i)·ln((i − x)/(i + x)), not a rational combination of real logs), so reading it in
+  would decide these. A follow-up, in Todos.
+- **Tests:** rde.rs (over ℚ(x), weak normalization over a ln, over an exp with the special
+  denominator, over a ln), logderivative.rs, tests/integrate.rs
+  (`risch_proves_there_is_none_with_exps_in_towers`, `risch_finds_with_exps_in_towers`; the
+  messages test lost its exp cases, e^(e^x) left the not-found list).
 
 ## Found by the code review: slow proofs of "none" (2026-12-03)
 

@@ -123,6 +123,14 @@ impl Levels {
         Tower::poly(k, self.levels[k - 1].dt.clone())
     }
 
+    /// η, Dt's coefficient of t for level k's symbol: Du for t = e^u (Dt = Du·t, so η =
+    /// Dt/t), 0 for the rest (their Dt has no t). Where D(tⁿ)/tⁿ = n·η comes from: what the
+    /// exp case's logs and Laurent polynomials need (I3f).
+    pub fn rate(&self, k: usize) -> Tower {
+        let dt = &self.levels[k - 1].dt;
+        dt.coeffs().get(1).cloned().unwrap_or(Tower::Number(Rational::ZERO))
+    }
+
     /// D = d/dx of a number of this tower (Bronstein §3.4): a constant's is 0, and a
     /// fraction's follows the quotient rule, with `derivative_poly` for its numerator and
     /// denominator. `None` past a bound, `MAX_SIZE` among them.

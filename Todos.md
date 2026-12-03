@@ -129,7 +129,14 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
         random derivatives of two-level towers SIN finds 26%, Risch the rest)
   - [ ] Residues of degree 3 or more over a tower (a `rootsum` of logs of polynomials in a
         ln or atan), if wanted
-  - [ ] I3f: the exp case ("e^(x^2) has no elementary antiderivative")
+  - [x] I3f1: one exp over ℚ(x) decided ("e^x^2 has no elementary antiderivative"; the
+        Risch differential equation over ℚ(x); of random derivatives in that case SIN finds
+        48%, Risch the rest)
+  - [x] I3f2: exps anywhere in a tower ("e^e^x has no elementary antiderivative"; the RDE
+        and its parametric form over towers; of random derivatives of two-level towers with
+        an exp SIN finds 30%, Risch the rest)
+  - [ ] An exp related to an atan level read in as a new monomial (e^(atan x) is
+        `Undecided::Relation` now; "I3f2 as built"), if wanted
   - [ ] Slow proofs of "none": x·ln(x)·eˣ·(eˣ¹¹ + 5)/(e¹²ˣ − 3e⁷ˣ + 2) takes 10 s in
         release, 50 s in debug (x² doubles it); find where the time goes, then O8g's
         stress test takes it ("Found by the code review")

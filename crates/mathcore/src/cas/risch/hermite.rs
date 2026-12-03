@@ -10,20 +10,24 @@
 
 use crate::cas::poly::{MAX_POLY_DEGREE, Poly};
 use crate::cas::risch::convert::{Undecided, bounded};
-use crate::cas::risch::levels::Levels;
+use crate::cas::risch::levels::{Levels, Monomial};
 use crate::cas::risch::rational::MAX_LOG_DEGREE;
 use crate::cas::risch::tower::Tower;
-use crate::exact::Field;
+use crate::exact::{Field, Rational};
 
 /// f in K(t), t level j's symbol, split by Hermite reduction for the tower's integrators
-/// (I3e): f = D(Σ fractions) + a/d + p, with a/d proper, d square-free (in t) and monic, and
-/// p a polynomial in t. Over a primitive t (ln or atan; x at level 1) every square-free d is
-/// normal, so the reduction always goes through.
+/// (I3e, I3f): f = D(Σ fractions) + a/d + p + Σ special[i]·t^−(i+1), with a/d proper, d
+/// square-free (in t) and monic, and p a polynomial in t. Over a primitive t (ln or atan; x
+/// at level 1) every square-free d is normal, so the reduction always goes through, and
+/// `special` is empty. Over an exp t, t is the one special irreducible (t divides Dt = Du·t,
+/// Bronstein §5.1): f's denominator is tˢ·dₙ with dₙ normal, and f's part over tˢ is a
+/// Laurent polynomial, its negative powers `special`; Hermite reduction is of the rest.
 pub struct Split {
     pub fractions: Vec<Tower>,
     pub a: Poly<Tower>,
     pub d: Poly<Tower>,
     pub p: Poly<Tower>,
+    pub special: Vec<Tower>,
 }
 
 /// f split at level j (see `Split`); `TooBig` past a bound (a denominator of degree past
@@ -34,13 +38,64 @@ pub fn split(levels: &Levels, j: usize, f: &Tower) -> Result<Split, Undecided> {
         return Err(Undecided::TooBig);
     }
     let (p, remainder) = bounded(num.div_rem(&den))?;
+    let (remainder, den, special) = match levels.monomial(j) {
+        Monomial::Exp(_) => {
+            let Separated { b, normal, special } = special_part(remainder, &den)?;
+            (b, normal, special)
+        }
+        Monomial::X | Monomial::Log { .. } | Monomial::Atan(_) => (remainder, den, Vec::new()),
+    };
     let derive = |q: &Poly<Tower>| levels.derivative_poly(j, q);
     let gcd = |a: &Poly<Tower>, b: &Poly<Tower>| a.monic_gcd(b);
     let Reduced { fractions, a, d } = bounded(hermite(&remainder, &den, gcd, derive))?;
     let fractions = fractions.into_iter().map(|(b, under)| Tower::of(j, b, under)).collect();
     // Hermite's remainder may have a polynomial part (D of the fractions' numerators)
     let (extra, a) = bounded(a.div_rem(&d))?;
-    Ok(Split { fractions: bounded(fractions)?, a, d, p: bounded(p.checked_add(&extra))? })
+    Ok(Split { fractions: bounded(fractions)?, a, d, p: bounded(p.checked_add(&extra))?, special })
+}
+
+/// A fraction r/den over an exp t, its special part taken out (`special_part`): r/den =
+/// b/normal + Σ special[k − 1]·t⁻ᵏ, with t ∤ normal.
+struct Separated {
+    b: Poly<Tower>,
+    normal: Poly<Tower>,
+    special: Vec<Tower>,
+}
+
+/// r/(tˢ·dₙ) for deg r < s + deg dₙ, t ∤ dₙ, as b/dₙ + A/tˢ (partial fractions: A·dₙ + b·tˢ = r
+/// with deg A < s, `solve_bezout`, tˢ and dₙ being coprime); A/tˢ as its coefficients of
+/// t⁻¹, t⁻², …, t⁻ˢ.
+fn special_part(r: Poly<Tower>, den: &Poly<Tower>) -> Result<Separated, Undecided> {
+    let s = t_valuation(den);
+    if s == 0 {
+        return Ok(Separated { b: r, normal: den.clone(), special: Vec::new() });
+    }
+    let normal = bounded(without_t(den))?;
+    let t_s = bounded(t_power(s))?;
+    let (big_a, b) =
+        if r.is_zero() { (Poly::zero(), Poly::zero()) } else { bounded(normal.solve_bezout(&t_s, &r))? };
+    // A = Σ Aᵢtⁱ, i < s: Aᵢ·t^(i−s), so t⁻ᵏ's coefficient is A_(s−k)
+    let zero = Tower::Number(Rational::ZERO);
+    let special = (1..=s).map(|k| big_a.coeffs().get(s - k).cloned().unwrap_or(zero.clone())).collect();
+    Ok(Separated { b, normal, special })
+}
+
+/// tˢ, a polynomial in a level's t.
+pub fn t_power(s: usize) -> Option<Poly<Tower>> {
+    let mut power = vec![Tower::Number(Rational::ZERO); s + 1];
+    power[s] = Tower::Number(Rational::ONE);
+    Poly::new(power)
+}
+
+/// The power of t dividing p, its t-adic valuation (0 for p = 0): how p meets an exp's
+/// special place, t = 0.
+pub fn t_valuation(p: &Poly<Tower>) -> usize {
+    p.coeffs().iter().take_while(|c| c.is_zero()).count()
+}
+
+/// p/t^ν, p without the power of t dividing it.
+pub fn without_t(p: &Poly<Tower>) -> Option<Poly<Tower>> {
+    Poly::new(p.coeffs()[t_valuation(p).min(p.coeffs().len())..].to_vec())
 }
 
 /// What Hermite reduction gives for ∫ a/d: the rational part as fractions bᵢ/dᵢ, and what's

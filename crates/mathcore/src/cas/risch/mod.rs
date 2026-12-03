@@ -7,11 +7,15 @@
 //! I3c's resultants are worked out, and K(√w) (`surd.rs`), where a quadratic's roots live.
 
 pub(crate) mod convert;
+pub(crate) mod exponential;
 pub(crate) mod hermite;
 pub(crate) mod levels;
+pub(crate) mod log_part;
+pub(crate) mod logderivative;
 pub(crate) mod parametric;
 pub(crate) mod primitive;
 pub(crate) mod rational;
+pub(crate) mod rde;
 mod structure;
 mod surd;
 pub(crate) mod tower;

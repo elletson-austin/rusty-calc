@@ -106,7 +106,7 @@ fn steps_are_recorded() {
 #[test]
 fn not_found_says_so() {
     // decision 3: these methods can't tell "none exists" from "not found", and say which
-    for text in ["e^(x^2)", "sin(x)/x", "sec(x)*csc(x)^3", "x*sin(x)^2"] {
+    for text in ["sin(x)/x", "sec(x)*csc(x)^3", "x*sin(x)^2"] {
         let message = antiderivative(&p(text), "x").unwrap_err().message;
         assert!(message.contains("no antiderivative found"), "{text}: {message}");
         assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
@@ -135,19 +135,11 @@ fn not_found_says_why_when_outside_what_risch_decides() {
         assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
         assert!(message.contains(why), "{text}: {message}");
     }
-    // read into a tower, but not decided yet: the exp case is I3f's, residues of degree 3
-    // over a ln I3e2 leaves
-    assert_eq!(
-        message("e^(x^2)"),
-        "no antiderivative found for e^x^2 (it may have none in elementary functions; undecided \
-         because it has an exp, and the exp case isn't decided yet)"
-    );
+    // read into a tower, but not decided yet: residues of degree 3 over a ln, which I3e2 leaves
     assert!(message("1/(x*ln(x)^3 + x*ln(x) + x)").ends_with(
         "undecided because its log part needs the roots of a polynomial of degree 3 or more, which \
          aren't written yet over ln and atan)"
     ));
-    // an exp below a ln that the integrand reaches: I3f's too
-    assert!(message("ln(e^(x^2) + 1)").ends_with("the exp case isn't decided yet)"));
 }
 
 #[test]
@@ -170,6 +162,96 @@ fn risch_proves_there_is_none() {
     for text in ["ln(ln(x))", "ln(x)*atan(x)", "atan(ln(x))", "ln(atan(x))", "1/ln(ln(x))", "ln(1 + ln(x))"] {
         let message = antiderivative(&p(text), "x").unwrap_err().message;
         assert_eq!(message, format!("{text} has no elementary antiderivative"));
+    }
+}
+
+#[test]
+fn risch_proves_there_is_none_with_one_exp() {
+    // I3f1: one exp over ℚ(x), decided. e^(x²): y′ + 2x·y = 1 has no solution in ℚ(x) (the
+    // error function); eˣ/x and eˣ/(x + 1): y′ + y = 1/x, 1/(x + 1) (the exponential
+    // integral); e^(−x²)/x², x²·e^(1/x), sinh(x²) (an exp, decision 2); a sum whose parts
+    // each have none
+    for (text, shown) in [
+        ("e^(x^2)", "e^x^2"),
+        ("e^x/x", "e^x/x"),
+        ("e^x/(x + 1)", "e^x/(x + 1)"),
+        ("e^(-x^2)/x^2", "e^(-x^2)/x^2"),
+        ("x^2*e^(1/x)", "x^2*e^(1/x)"),
+        ("sinh(x^2)", "sinh(x^2)"),
+        ("e^(x^2) + e^(2*x^2)", "e^x^2 + e^(2*x^2)"),
+    ] {
+        let message = antiderivative(&p(text), "x").unwrap_err().message;
+        assert_eq!(message, format!("{shown} has no elementary antiderivative"));
+    }
+}
+
+#[test]
+fn risch_finds_with_one_exp() {
+    // I3f1, each differentiated back by `integral`
+    for text in [
+        // D(e^(−x)·(x² + 1)): a negative power of eˣ
+        "(2*x - x^2 - 1)*e^(-x)",
+        // D(x − ln(eˣ + 1)): a log part, its Σ α·deg(g)·Du taken off the t⁰ coefficient
+        "1/(e^x + 1)",
+        // D(e^(x²)/(x + 1)): the RDE with a denominator
+        "2*x*e^(x^2)/(x + 1) - e^(x^2)/(x + 1)^2",
+        // D(ln(e^(2x) + 1)/2 + x·e^(2x))
+        "e^(2*x)/(e^(2*x) + 1) + e^(2*x) + 2*x*e^(2*x)",
+        // complex residues: D(atan(eˣ)) = eˣ/(e^(2x) + 1), with a polynomial part
+        "e^x/(e^(2*x) + 1) + x*e^x",
+    ] {
+        integral(text);
+    }
+    // found by the Risch algorithm alone: the RDE y′ + 2x·y = 2 − 1/x² has y = 1/x; Hermite
+    // over ℚ(x, eˣ), D(eˣ/(eˣ + x)), found as −x/(x + eˣ), the same less 1. Answers in exps
+    // (decision 2)
+    for (text, expected) in
+        [("2*e^(x^2) - e^(x^2)/x^2", "e^x^2/x"), ("e^x*(x - 1)/(e^x + x)^2", "-x/(x + e^x)")]
+    {
+        assert_eq!(integral(text), expected, "∫ {text}");
+        let steps = antiderivative(&p(text), "x").unwrap().steps;
+        assert_eq!(steps, [Step::Risch], "∫ {text}");
+    }
+}
+
+#[test]
+fn risch_proves_there_is_none_with_exps_in_towers() {
+    // I3f2: an exp anywhere in a tower. e^(eˣ): y′ + eˣ·y = 1 has no solution in ℚ(x, eˣ);
+    // eˣ·ln x: y′ + y = ln x none in ℚ(x, ln x); xˣ = e^(x·ln x); ln(eˣ + 1) and atan(eˣ) (a
+    // dilogarithm each); an exp over a ln that the integrand also reaches
+    for (text, shown) in [
+        ("e^(e^x)", "e^e^x"),
+        ("e^x*ln(x)", "e^x*ln(x)"),
+        ("x^x", "x^x"),
+        ("ln(e^x + 1)", "ln(e^x + 1)"),
+        ("ln(e^(x^2) + 1)", "ln(e^x^2 + 1)"),
+        ("atan(e^x)", "atan(e^x)"),
+        ("e^x*ln(x)/x^2", "e^x*ln(x)/x^2"),
+        ("e^(x^2)*ln(x)", "e^x^2*ln(x)"),
+        ("sinh(e^x)", "sinh(e^x)"),
+        ("e^(1/ln(x))", "e^(1/ln(x))"),
+    ] {
+        let message = antiderivative(&p(text), "x").unwrap_err().message;
+        assert_eq!(message, format!("{shown} has no elementary antiderivative"));
+    }
+}
+
+#[test]
+fn risch_finds_with_exps_in_towers() {
+    // I3f2, each differentiated back by `integral` and found by the Risch algorithm alone:
+    // the RDE over ℚ(x, eˣ) (D(e^(eˣ)/x)); xˣ·(ln x + 1), the RDE over ℚ(x, ln x); e^(eˣ + x),
+    // whose y = e^(−x) needs the special denominator (f(0) = 1 cancels η); eˣ·ln x + eˣ/x;
+    // e^(x + ln x), whose y = 1 − 1/x needs weak normalization. Answers in exps (decision 2)
+    for (text, expected) in [
+        ("e^(e^x)*(e^x/x - 1/x^2)", "e^e^x/x"),
+        ("x^x*(ln(x) + 1)", "e^(x*ln(x))"),
+        ("e^(e^x + x)", "e^(x + e^x)/e^x"),
+        ("e^x*ln(x) + e^x/x", "ln(x)*e^x"),
+        ("e^(x + ln(x))", "e^(x + ln(x))*(x - 1)/x"),
+    ] {
+        assert_eq!(integral(text), expected, "∫ {text}");
+        let steps = antiderivative(&p(text), "x").unwrap().steps;
+        assert_eq!(steps, [Step::Risch], "∫ {text}");
     }
 }
 
@@ -211,7 +293,7 @@ fn integrate_in_a_formula() {
     assert_eq!(p("integrate(x*e^x, x)").to_string(), "x*e^x - e^x");
     assert_eq!(p("integrate(cos(t))").to_string(), "sin(t)");
     let err = mathcore::parse("integrate(e^(x^2), x)").unwrap_err();
-    assert!(err.message.contains("no antiderivative found"), "{}", err.message);
+    assert_eq!(err.message, "e^x^2 has no elementary antiderivative");
 }
 
 #[test]
