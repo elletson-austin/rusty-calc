@@ -1962,19 +1962,25 @@ proptest! {
         // Q = Π (x − r)^k or (x² + b·x + c)^k: every residue is rational or quadratic over ℚ,
         // so I3c must find ∫ P/Q (with no RootSum), and it must differentiate back
         let mut q = Poly::constant(Rational::ONE);
+        // Q at x from its factors: the expanded Q loses digits near a repeated root
+        // ((x² − 3x + 2)³(x² − 3x + 1)³ at x = 1.93 is off by 2e-8, over the tolerance)
+        let mut q_at_x = 1.0;
         for (r, c, quadratic, k) in pieces {
+            let factor_at_x = if quadratic { x * x + r as f64 * x + c as f64 } else { x - r as f64 };
             let factor = if quadratic { vec![c, r, 1] } else { vec![-r, 1] };
             let factor = Poly::new(factor.into_iter().map(Rational::integer).collect()).unwrap();
             for _ in 0..k {
                 q = q.checked_mul(&factor).unwrap();
+                q_at_x *= factor_at_x;
             }
         }
         let (Some(top), Some(bottom)) = (poly_in_x(&numerator), poly_in_x(&q)) else { return Ok(()) };
+        let p_at_x = compile(&top, &["x"]).unwrap().eval(&[x]);
         let f = Expr::bin(BinOp::Div, top, bottom);
         let found = mathcore::antiderivative(&f, "x");
         prop_assert!(found.is_ok(), "∫ {}: {:?}", f, found.err());
         let back = diff(&found.unwrap().result, "x").unwrap();
-        let expected = compile(&f, &["x"]).unwrap().eval(&[x]);
+        let expected = p_at_x / q_at_x;
         let got = compile(&back, &["x"]).unwrap().eval(&[x]);
         if !(expected.is_finite() && expected.abs() < 1e4) {
             return Ok(()); // near a pole, where evaluating any formula loses digits
