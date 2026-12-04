@@ -9,7 +9,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 **Next: round 6** (decided 2026-12-04): 9b field operations (`field-operations.md`),
 critical points (`critical-points.md`), and `taylor` of rational functions past order ~8
-plus exact big integers. Most recent (2026-12-04), round 5: all of Step 7 (`analysis.md`:
+plus exact big integers. Then round 7, the UI (`display.md`: a typeset column beside the
+rows, a math font, syntax coloring, readable messages). Most recent (2026-12-04), round 5: all of Step 7 (`analysis.md`:
 `taylor`, `sum`/`product`, piecewise braces, numeric roots in `solve`) and Step 9a vector
 fields (`vectors.md`). What each front offers next, alphabetically (details under "Fronts"):
 
@@ -34,7 +35,7 @@ fields (`vectors.md`). What each front offers next, alphabetically (details unde
 - **S, course steps** (before next semester): Steps 5 and 7 and 9a done. Next: 9b field
   operations and critical points (both decided, round 6); then the rest of Step 9
   (named vectors and points, matrices), which builds D2 and R3.
-- **U, polish:** a bundled math font (needed before types show in messages).
+- **U, polish:** the display column, decided 2026-12-04 (`display.md`), round 7.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -240,8 +241,10 @@ details are.
 - Touches: every crate.
 
 **U: UI polish**
-- Bundle a math font as egui's fallback, so ℝ, →, ∇, ⚠ show (`values.md`, decision 15;
-  needed before types appear in messages). The `plot f` shortcut (front R); a restricted
+- Next: the display column (`display.md`, decided 2026-12-04 with a mockup canvas): rows
+  typeset as written by hand in a column beside them, the `typeset` crate, a bundled math
+  font (STIX Two Math; `values.md` decision 15), syntax coloring, readable messages.
+- Open: the `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
   M6d; front G may take it).
 

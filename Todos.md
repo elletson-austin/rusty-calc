@@ -95,6 +95,12 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Undo and redo
 - [x] `remove`, "already plotted" and contour updates match plots by meaning, not exact text
 - [x] Hide/show toggle per plot (click the row's color dot; `hide`, `unhide`)
+- [ ] The display column: each row typeset beside it, written form then result
+      (docs/design/display.md; a `typeset` crate)
+- [ ] A bundled math font (STIX Two Math), so ℝ, ∇, ⚠, ‖, î show
+- [ ] Syntax coloring in the rows; a parse error's span underlined
+- [ ] Readable messages under rows (body-size text, an icon, long ones expand)
+- [ ] Symbols by name: `nabla`, Greek names, `vec(p)`, `ihat`/`jhat`/`khat` (with 9b)
 
 ## Homemade CAS (docs/design/cas/; whenever it's fun)
 - [x] Canonical forms: flatten, order and collect terms (so `x + 1` and `1 + x` match), exact

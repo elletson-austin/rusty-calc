@@ -1,6 +1,6 @@
 # Step 9b: field operations
 
-Status: decided; nothing built · Front: S (Step 9; R3's typed results, D2's first uses) · Touches: mathcore (lang/ for the `·`, `×`, `∇` tokens; the top: the operations on vector fields, worked out while parsing), document (reading a definition whose body is an operation), render (nothing new: 9a's arrows)
+Status: decided; nothing built · Front: S (Step 9; R3's typed results, D2's first uses) · Touches: mathcore (lang/ for the `nabla` word; the top: the operations on vector fields, worked out while parsing), document (reading a definition whose body is an operation), render (nothing new: 9a's arrows)
 Dates: discussed and decided 2026-12-04
 
 The second slice of Step 9, after 9a (`vectors.md`): the operations of a vector calculus
@@ -17,10 +17,14 @@ one per component, like `hessdet` (O3's decision 3: operations go component by c
 2. **The 2D curl is the scalar ∂Q/∂x − ∂P/∂y** for F(x, y) = (P, Q): Stewart's scalar
    curl, the k-component, what Green's theorem uses. (Offered: an error; the vector
    (0, 0, …).)
-3. **Named functions and symbols both.** `div(F)`, `curl(F)`, `grad(f)`, `norm(F)`,
-   `dot(F, G)`, `cross(F, G)`, and `∇·F`, `∇×F`, `∇f`, `|F|`, `F·G`, `F×G`.
-4. **`·` and `×` are read by type:** between vector fields, dot and cross; between
-   scalars, both are times (`2·x`, `3×4`). (Offered: vectors only.)
+3. **Typed as words; the symbols are the display's** (revised 2026-12-04 by the display
+   design, `display.md` decision 3; first decided as "named functions and symbols
+   both"). You type `div(F)`, `curl(F)`, `grad(f)` or `nabla f`, `norm(F)` or `|F|`,
+   `dot(F, G)`, `cross(F, G)`; the typeset column shows ∇·F⃗, ∇×F⃗, ∇f, ‖F⃗‖, F⃗·G⃗,
+   F⃗×G⃗. No `∇`, `·` or `×` is typed. `nabla` is a reserved word (like `pi`);
+   `nabla f` (nabla then a scalar function's name) is `grad(f)`.
+4. ~~`·` and `×` are read by type~~: withdrawn with decision 3's revision (nothing types
+   `·` or `×`); `*` stays the only multiplication.
 
 ## The design (to refine when building)
 
@@ -34,10 +38,10 @@ one per component, like `hessdet` (O3's decision 3: operations go component by c
 - **Types.** An operation's result is a vector or a scalar; a vector result inside a
   scalar formula is 9a's type error ("… is a vector field; use ….x"); a vector body with
   the wrong number of components for the definition's parameters says so.
-- **Symbols.** `·`, `×`, `∇` become tokens. `∇` before `·`/`×` and a field is div/curl;
-  `∇` before a scalar function name is grad. `|F|` with F a vector field is `norm(F)`,
-  `abs` otherwise. Where the type isn't known in the parser, the choice is made where
-  definitions are resolved (work_out), not by guessing in the grammar.
+- **Words.** `nabla` is a reserved word: `nabla f` reads as `grad(f)`. `|F|` with F a
+  vector field is `norm(F)`, `abs` otherwise. Where the type isn't known in the parser,
+  the choice is made where definitions are resolved (work_out), not by guessing in the
+  grammar. How each displays is `display.md`'s.
 - **`gradient` under f** stays a shortcut (`values.md` decision 13); `g = grad(f)` with
   `arrows` under it is the same drawing.
 - **Bounds.** The partials are `diff`'s, bounded as it is; a stress case for the deepest

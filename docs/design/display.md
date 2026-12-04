@@ -1,0 +1,93 @@
+# The display column: lines typeset as written by hand
+
+Status: decided; nothing built · Front: U · Touches: a new pure crate `typeset` (a display tree, built from mathcore's `Syntax` and `Expr`, laid out into boxes), document (what each row displays: the line as written, its result, the types of its names), app (the column beside the rows, painting the boxes; a bundled math font; syntax coloring; readable messages), mathcore (`nabla`, `vec`, `ihat`/`jhat`/`khat`; later `[[…]]` matrices)
+Dates: discussed and decided 2026-12-04 (two rounds of menus and a mockup canvas)
+Mockups: https://claude.ai/artifact/8CK7kNTd2dVvcfYwtq38Ls (1 · under each row, 2 · a column beside, 3 · notation)
+
+The editor stays plain one-line text, typed on a keyboard with no markup. Beside each row,
+a display column shows what the line means as it would be written by hand: the
+definition, the function, and for a line that is worked out, its result. The text stays
+the source of truth; the display is only drawn from it.
+
+## Decisions (2026-12-04, the user's)
+
+1. **A column beside the rows** (mockup 2), each display level with its row. (Offered: under
+   each row, mockup 1; only the focused row.) The editor panel widens to hold it.
+2. **Rows stay one plain line; no Desmos-style editor.** Typeset math appears only in the
+   display column, never in the row being typed. (Offered: rows typeset when not focused.)
+3. **Symbols are typed as names, never with a backslash, and shown, not stored.** The text
+   and files hold `theta`, `nabla f`, `div(F)`; the column shows θ, ∇f, ∇·F⃗. Greek names
+   stay ordinary names (`theta = 2` is a slider shown as θ = 2); `nabla` is reserved.
+   Operations are words that display as their notation: `div(F)` → ∇·F⃗, `curl(F)` →
+   ∇×F⃗, `grad(f)` → ∇f, `dot(F, G)` → F⃗·G⃗, `cross(F, G)` → F⃗×G⃗, `norm(F)` → ‖F⃗‖
+   (`field-operations.md`, decision 3 revised to match). (Offered: LaTeX backslash names;
+   symbols replaced in the text as typed; LaTeX structure `\frac{a}{b}`.)
+4. **Written form, then result.** A line with an operation shows what was asked, then
+   `=` and what it was worked out to: `y = taylor(e^x, x, 0, 3)` → y = T₃[eˣ](0) =
+   1 + x + x²/2 + x³/6; `G = curl(F)` → G⃗ = ∇×F⃗ = (0, 0, 2). A plain line shows just
+   itself. (Offered: the result only; as written only.)
+5. **A vector gets an arrow, from its type (A1).** Anything whose type is a vector (a 9a
+   field, a vector value) is drawn F⃗ wherever it appears; nobody marks it. (Offered:
+   bold, Stewart's print, A2.)
+6. **Marks you can ask for (B2):** `vec(p)` draws an arrow over anything (display only:
+   `vec(p)` means p); `ihat`, `jhat`, `khat` are the unit vectors, shown î, ĵ, k̂ (plain
+   `i` stays √−1). (Offered: names only, B1.)
+7. **Matrices are lists of rows (C1):** `A = [[1, 2], [3, 4]]`, a column vector
+   `[[1], [2], [3]]`; shown as a bracketed grid. Square brackets mean nothing yet, so the
+   grammar is free. Built with Step 9's matrices; decided now so the notation is one.
+   (Offered: MATLAB's `[1, 2; 3, 4]`, C2.)
+8. **A vector value is shown as a column (D2); points stay tuples.** `show F(1, 2, 3)` →
+   F⃗(1, 2, 3) = a column of −2, 1, 0.9. (Offered: a tuple like a point, D1.)
+
+Also chosen for this round (the first menu): a bundled math font, syntax coloring in the
+rows, and readable messages. Turned down for now: preferences, recent files, export,
+autocomplete, a help panel, examples, and viewport changes.
+
+## The design (to refine when building)
+
+- **The `typeset` crate (pure; the user's choice of home).** Depends on mathcore only;
+  only the app depends on it. Three parts:
+  - *A display tree*, `Math`: rows of atoms (identifier italic or upright, number,
+    operator, symbol), fraction, super/subscript, root, big operator with limits (Σ, ∏),
+    cases (piecewise), matrix, accent (arrow, hat), fences (parentheses, ‖ ‖). Plain
+    owned data, like `Expr`.
+  - *From the line*: `Syntax` (what was written, lang/parser.rs's first pass) → `Math`,
+    so `sum(1/n^2, n, 1, x)` becomes Σ with its limits and `a/b` a stacked fraction;
+    `Expr` → `Math` for results. Names' types (which are vectors) come in as an explicit
+    argument, never looked up.
+  - *Layout*: `Math` + font size → positioned glyphs and rules (fraction bars, radicals,
+    brackets), in points. Glyph sizes come from the font the app bundles; layout takes
+    them as an argument (tests give fixed metrics), so it stays pure and is tested
+    without a GPU: boxes don't overlap, baselines line up, a fraction's bar spans its
+    wider part.
+  - Bounded like everything else: depth by `MAX_DEPTH`, size by a cap on atoms; past it
+    the display says "too big to show" and the row still works.
+- **The document's part.** For each row, a `Display`: the written form, the worked-out
+  result if any, and the vector names in scope. Pure, from the reading the document
+  already does. Rows that don't display (blank, comments, errors) say so: an error's row
+  shows its message in the column instead.
+- **The app's part.** The column right of the rows, each display level with its row
+  (a tall display, Σ or a matrix, makes its row taller); paints `typeset`'s boxes with
+  egui; clicking a display puts the cursor in its row.
+- **A bundled math font.** STIX Two Math (SIL Open Font License), embedded as egui's
+  fallback and used by the column, so ℝ, ∇, ⚠, ‖, î show everywhere (`values.md`,
+  decision 15). Nothing to download at run time.
+- **Syntax coloring in the rows.** Numbers, known functions, the user's names, keywords
+  (`plot`, `from`, `nabla`), and brackets matched by depth; the span of a parse error
+  underlined at the error's position (MathError already carries one). Colors from one
+  table in the app.
+- **Readable messages.** The small gray, red and yellow lines under rows become legible:
+  body-size text, an icon (⚠, ⓘ), long ones cut to one line with a click to see all.
+  Where the column shows a row's error, the line under it isn't repeated.
+
+## Order and collisions
+
+The `typeset` crate (tree, conversions, layout) stands alone: it can be built beside
+anything. The column needs it and the document's `Display`; the font, coloring and
+messages touch only the app and can go beside both. Symbols by name (`nabla`, `vec`,
+`ihat`) touch the tokenizer, so they go with 9b (round 6), not alongside it.
+
+## Later
+
+Matrices themselves (Step 9); bold as a setting; typeset hover readouts and plot labels;
+copying a display as LaTeX.
