@@ -148,7 +148,7 @@ fn defined_everywhere(e: &Expr) -> bool {
     let mut pieces = std::collections::BTreeSet::new();
     let has_variables = |c: &Canon| c.to_expr().is_none_or(|e| !free_vars(&e).is_empty());
     let varies = |piece: &Piece| match piece {
-        Piece::NonZero(c) | Piece::Defined(c) => has_variables(c),
+        Piece::NonZero(c) | Piece::Defined(c) | Piece::Integer(c) => has_variables(c),
         Piece::Holds(sides, _) => sides.iter().any(has_variables),
     };
     Canon::of_noting(e, &mut pieces).is_some()

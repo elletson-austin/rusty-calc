@@ -19,8 +19,9 @@ use crate::lang::tokenizer::{Tok, Token, tokenize_with};
 
 pub(crate) const TOO_DEEP: &str = "Expression is nested too deeply";
 
-const CONDITION_USAGE: &str =
-    "a condition in braces compares with <, ≤, >, ≥ or ≠, or says defined: {x ≠ 0}, {0 < x ≤ 1}";
+const CONDITION_USAGE: &str = "a condition in braces compares with <, ≤, >, ≥ or ≠, says defined, or names a set: {x ≠ 0}, {0 < x ≤ 1}, {n in Z}";
+/// After `in` (C4c): the one set a condition names so far.
+const SET_USAGE: &str = "the set after 'in' is Z (or ℤ), the whole numbers: {n in Z}";
 /// The most conditions one expression may have written after it.
 const MAX_CONDITIONS: usize = 32;
 /// The most comparisons in one chain (`a < b < c` is two).
@@ -139,6 +140,16 @@ impl Parser {
             Tok::Defined => {
                 self.advance();
                 Ok(SyntaxCondition::Defined(first))
+            }
+            Tok::In => {
+                self.advance();
+                let set = self.advance();
+                match &set.tok {
+                    Tok::Variable(name) if name == "Z" || name == "ℤ" => {
+                        Ok(SyntaxCondition::Integer(first))
+                    }
+                    _ => Err(MathError::at(SET_USAGE, set.pos)),
+                }
             }
             Tok::Rel(_) => {
                 let (mut sides, mut ops) = (vec![first], Vec::new());

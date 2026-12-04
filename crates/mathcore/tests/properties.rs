@@ -48,6 +48,13 @@ fn condition(side: impl Strategy<Value = Expr> + Clone) -> impl Strategy<Value =
     prop_oneof![
         side.clone().prop_map(Condition::NonZero),
         side.clone().prop_map(Condition::Defined),
+        side.clone().prop_map(Condition::Integer),
+        // a whole variable, which Canon reads (C4c): one of the side's, so it's one the
+        // property evaluates at
+        side.clone().prop_map(|e| match free_vars(&e).into_iter().next() {
+            Some(v) => Condition::Integer(Expr::Var(v)),
+            None => Condition::Integer(e),
+        }),
         (side.clone(), prop::collection::vec((rel, side), 1..3)).prop_map(|(first, rest)| {
             let mut sides = vec![first];
             let mut ops = Vec::new();
@@ -1102,6 +1109,10 @@ fn guard_holds(guard: &Condition, x: f64, y: f64) -> bool {
             v.is_finite() && v != 0.0
         }
         Condition::Defined(e) => value(e).is_finite(),
+        Condition::Integer(e) => {
+            let v = value(e);
+            v.is_finite() && v == v.trunc()
+        }
         Condition::Compare { sides, ops } => sides.windows(2).zip(ops).all(|(pair, op)| {
             let (a, b) = (value(&pair[0]), value(&pair[1]));
             match op {
@@ -2030,5 +2041,53 @@ proptest! {
             return Ok(()); // near a pole, where evaluating any formula loses digits
         }
         prop_assert!((got - expected).abs() <= 1e-7 * (1.0 + expected.abs()), "∫ {}: {} vs {}", f, got, expected);
+    }
+}
+
+// ---- whole numbers (C4c) ----
+
+/// Random trees in whole multiples of π·n and π·k (n, k ∈ ℤ) and x: what Canon's rules for
+/// whole numbers read (sin(π·n) = 0, cos(x + π·n) = (−1)ⁿ·cos(x), (−1)^(2n) = 1), nested.
+fn whole_multiples_expr() -> impl Strategy<Value = Expr> {
+    let leaf = prop_oneof![
+        (-3i64..=3, prop::sample::select(vec!["n", "k"]))
+            .prop_map(|(c, v)| common::p(&format!("{c}*pi*{v}"))),
+        Just(Expr::Const(Constant::Pi)),
+        Just(Expr::var("x")),
+        (-3i64..=3).prop_map(Expr::int),
+    ];
+    leaf.prop_recursive(3, 24, 2, |inner| {
+        prop_oneof![
+            (prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul]), inner.clone(), inner.clone())
+                .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
+            (prop::sample::select(vec![Func::Sin, Func::Cos, Func::Tan, Func::Sec]), inner.clone())
+                .prop_map(|(f, a)| Expr::Call(f, Box::new(a))),
+            inner.prop_map(|a| Expr::bin(BinOp::Pow, Expr::int(-1), a)),
+        ]
+    })
+}
+
+proptest! {
+    /// Canon's rules for whole numbers keep the value at every whole n and k, and the
+    /// result reads back as itself (C4c).
+    #[test]
+    fn whole_number_rules_keep_the_value(e in whole_multiples_expr(), x in -1.0f64..1.0) {
+        let whole = |v: &str| Condition::Integer(Expr::var(v));
+        let e = Expr::guarded(e, vec![whole("n"), whole("k")]);
+        let s = simplify(&e).to_expr();
+        let again = simplify(&parse(&s.to_string()).unwrap()).to_expr();
+        prop_assert_eq!(&again, &s, "{} → {}", e, s);
+        let inputs = ["n", "k", "x"];
+        let (before, after) = (compile(&e, &inputs).unwrap(), compile(&s, &inputs).unwrap());
+        for n in -2..=2 {
+            for k in -2..=2 {
+                let point = [f64::from(n), f64::from(k), x];
+                let (b, a) = (before.eval(&point), after.eval(&point));
+                if !b.is_finite() || b.abs() > 1e6 {
+                    continue; // undefined there, or near a pole where digits are lost
+                }
+                prop_assert!((b - a).abs() <= 1e-6 * (1.0 + b.abs()), "{} → {} at {:?}: {} vs {}", e, s, point, b, a);
+            }
+        }
     }
 }

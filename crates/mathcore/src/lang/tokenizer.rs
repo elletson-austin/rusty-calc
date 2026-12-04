@@ -48,6 +48,8 @@ pub enum Tok {
     NotEq,
     /// The word `defined`, in a condition: `{tan(x) defined}`.
     Defined,
+    /// `∈`, or the word `in` alone inside braces: `{n in Z}` (C4c).
+    In,
     Eof,
 }
 
@@ -74,6 +76,7 @@ impl fmt::Display for Tok {
             Tok::Rel(rel) => f.write_str(rel.symbol()),
             Tok::NotEq => f.write_str("≠"),
             Tok::Defined => f.write_str("defined"),
+            Tok::In => f.write_str("in"),
             Tok::Eof => f.write_str("end of input"),
         }
     }
@@ -105,6 +108,7 @@ fn single_char(ch: char) -> Option<Tok> {
         '≤' => Tok::Rel(Rel::LessEq),
         '≥' => Tok::Rel(Rel::GreaterEq),
         '≠' => Tok::NotEq,
+        '∈' => Tok::In,
         _ => return None,
     })
 }
@@ -137,6 +141,8 @@ pub fn tokenize_with(
     let chars: Vec<char> = text.chars().collect();
     let mut tokens = Vec::new();
     let mut i = 0;
+    // how many braces are open: `in` is a word only inside them (elsewhere, `in` is i·n)
+    let mut braces = 0usize;
     while i < chars.len() {
         let ch = chars[i];
         let next = chars.get(i + 1).copied();
@@ -144,6 +150,17 @@ pub fn tokenize_with(
             i += 1;
         } else if ch.is_ascii_digit() || (ch == '.' && next.is_some_and(|c| c.is_ascii_digit())) {
             i = read_number(&chars, i, &mut tokens)?;
+        } else if braces > 0 && is_word_in(&chars, i) {
+            tokens.push(Token { tok: Tok::In, pos: i });
+            i += 2;
+        } else if let Some(at) = (braces > 0).then(|| in_z_at_end(&chars, i)).flatten() {
+            // `{ninZ}`: `{n in Z}` with the spaces taken out
+            if at > i {
+                read_word(&chars[..at], i, (variables, functions), &mut tokens);
+            }
+            tokens.push(Token { tok: Tok::In, pos: at });
+            tokens.push(Token { tok: Tok::Variable(chars[at + 2].to_string()), pos: at + 2 });
+            i = at + 3;
         } else if ch.is_alphabetic() {
             i = read_word(&chars, i, (variables, functions), &mut tokens);
         } else if ch == '*' && next == Some('*') {
@@ -153,6 +170,11 @@ pub fn tokenize_with(
             tokens.push(Token { tok, pos: i });
             i += 2;
         } else if let Some(tok) = single_char(ch) {
+            match tok {
+                Tok::LBrace => braces += 1,
+                Tok::RBrace => braces = braces.saturating_sub(1),
+                _ => {}
+            }
             tokens.push(Token { tok, pos: i });
             i += 1;
         } else {
@@ -161,6 +183,28 @@ pub fn tokenize_with(
     }
     tokens.push(Token { tok: Tok::Eof, pos: chars.len() });
     Ok(insert_implicit_multiply(tokens))
+}
+
+/// Whether the word `in` stands alone at `i`: no letter, digit or prime right before or
+/// after it (`{n in Z}`, but not `{sin(x) > 0}` or `{xin > 0}`).
+fn is_word_in(chars: &[char], i: usize) -> bool {
+    let part_of_word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '\'');
+    chars.get(i) == Some(&'i')
+        && chars.get(i + 1) == Some(&'n')
+        && !part_of_word(i.checked_sub(1).and_then(|j| chars.get(j)))
+        && !part_of_word(chars.get(i + 2))
+}
+
+/// Where `in` starts when the run of letters at `i` ends with `inZ` or `inℤ` (`ninZ`,
+/// `inZ`): `{n in Z}` written without spaces, so spacing never matters.
+fn in_z_at_end(chars: &[char], i: usize) -> Option<usize> {
+    let mut end = i;
+    while chars.get(end).is_some_and(|c| c.is_alphabetic()) {
+        end += 1;
+    }
+    let at = end.checked_sub(3).filter(|&at| at >= i)?;
+    let ends = chars[at] == 'i' && chars[at + 1] == 'n' && matches!(chars[at + 2], 'Z' | 'ℤ');
+    (ends && chars.get(end) != Some(&'\'')).then_some(at)
 }
 
 /// Defined variable names and defined function names.

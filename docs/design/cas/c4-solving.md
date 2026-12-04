@@ -1,6 +1,6 @@
 # C4: solving
 
-Status: decided; C4a, C4b built · Front: C · Touches: mathcore (cas/solve.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
+Status: decided; C4a, C4b, C4c built · Front: C · Touches: mathcore (cas/solve.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
 Dates: discussed and decided 2026-11-25
 
 Track C's fourth item (`decisions.md`): exact solving. Settles the ROADMAP collision over
@@ -74,10 +74,11 @@ polynomials built from planted roots give back exactly those roots.
       complex.md decided), Canon's i² = −1, exact a + b·i; the real compiler refuses `i`
       with a message until Step 8's ⚠. Non-real quadratic roots printed as decision 6.
       **Done 2026-12-03**; see "C4b as built" below.
-- [ ] **C4c. ℤ in the CAS.** `Condition::Integer(var)` printing `{n ∈ ℤ}` (check egui's
+- [x] **C4c. ℤ in the CAS.** `Condition::Integer(var)` printing `{n ∈ ℤ}` (check egui's
       fonts have ∈ and ℤ; else print `{n in Z}` until front U's math font), read from
       either spelling; compiled as NaN unless n is a whole number; Canon's rules for
-      sin, cos, tan at multiples of π·n and (−1)ⁿ.
+      sin, cos, tan at multiples of π·n and (−1)ⁿ. **Done 2026-12-03**; see "C4c as
+      built" below.
 - [ ] **C4d. One occurrence of the unknown.** Undo the outermost operation step by step:
       + c, · c, xᵏ (odd: one root; even: ± with rhs ≥ 0), sqrt (rhs ≥ 0, square), eᵘ and
       aᵘ (rhs > 0, ln), ln (exp), sin, cos, tan (families in n ∈ ℤ, |rhs| ≤ 1 for sin and
@@ -199,3 +200,64 @@ powers of a + b·i against the formulas, printed and read back); `solve_finds_pl
 checks the non-real roots exactly; the random trees draw constants from `Constant::ALL`,
 so every Canon property (idempotent, reads back, keeps the value) now runs with i in it.
 Full tier: 1121 workspace tests, 79 properties at 20,000 cases.
+
+## C4c as built (2026-12-03)
+
+`{n in Z}` is `Condition::Integer(e)`, a guard like `{x ≠ 0}`: lifted to the top when
+parsed, kept by `simplify` as a lost piece (`Piece::Integer`), decided when e is an exact
+number (`{3 in Z}` goes, `{1/2 in Z}` stays as a guard nothing meets). Compiled, it's a
+value only where e is a finite whole number (the evaluator and WGSL alike). `show
+cos(pi*n) {n in Z}` is `(-1)^n {n in Z}`; `sin(x + 2*pi*n) {n ∈ ℤ}` is `sin(x) {n in Z}`.
+
+**Printing.** egui's default fonts (epaint_default_fonts 0.37) have no ℤ in any of them,
+and ∈ only in Hack (the monospace one): it prints `{n in Z}` until front U's math font.
+It reads `{n ∈ ℤ}`, `{n in Z}`, `{n ∈ Z}`, `{n in ℤ}`, and `{ninZ}` (spacing never matters:
+`meaning_ignores_how_its_written` removes every space). `in` is a word only inside
+braces, alone or ending a run of letters before Z; elsewhere `in` is still i·n, and `xin`
+in braces is x·i·n. Any other set after `in` is an error that says Z is the one.
+
+**How Canon learns n ∈ ℤ:** `walk` carries the set of whole variables down the tree
+(`Integers`): the variables the `{v in Z}` guards at the top name. Guards are lifted to
+the top when parsed, so that's the whole tree (a guard left deeper, in an integral's
+body, isn't read). With an empty set nothing changes,
+so no parity case moved. Only a variable counts: `{2*n in Z}` says nothing about n.
+Two rules use it:
+
+- **(−1)^m** for m = c + Σ kᵥ·v (c, k whole, v whole variables) is ±1 times a new atom
+  `Atom::Parity(v)`, (−1)ᵛ, for each odd kᵥ: (−1)^(2n) = 1, (−1)^(n + 1) = −(−1)ⁿ,
+  (−1)^(−n) = (−1)ⁿ. `from_term` reduces its powers like i's (((−1)ⁿ)² = 1, 1/(−1)ⁿ =
+  (−1)ⁿ), with no context needed: the atom exists only where n ∈ ℤ was known. It's noted
+  as neither a piece nor a denominator (it's ±1), so no `{(-1)^n defined}` guard appears.
+- **Trig at r + π·m** (`shifted`): the argument's terms that are whole multiples of π·v
+  or of π form m; if m has a variable, sin, cos, sec and csc are (−1)ᵐ·f(r), tan and cot
+  f(r). So sin(π·n) = 0, tan(π·n) = 0, cos(π·n) = (−1)ⁿ, cos(π·(n + 1)) = −(−1)ⁿ (an
+  argument that doesn't split as written is tried multiplied out), sin(π/2 + π·n) =
+  (−1)ⁿ. csc and cot at π·m alone are left as written (undefined there). The noted piece
+  is f(r)'s, so `tan(x + pi*n)` doesn't keep a `{tan(x + pi*n) defined}` guard.
+
+**Choices where the design was silent:** the condition holds an `Expr`, not a variable
+name, like the other conditions: substituting into it (C4d's checks at random n) gives
+`{3 in Z}`, which is decided, and `{x/2 in Z}` means what it says. sin(x + 2π·n) =
+sin(x) (decision 5) is the general shift, not only r = 0. n² and n·k aren't read (only
+linear sums). A plot of a variable that is only in a guard (`y = x + n {n in Z}`) is
+"unknown variable n" as before: families are C4d's. On a drawing line, `{x in Z}` is a
+hole like `{x ≠ 0}` (`restrict.rs`). `help` has a line for it.
+
+**Tests:** `tests/integers.rs` (both spellings and no spaces, `in` elsewhere, wrong sets,
+lifting, compiled NaN off the integers, every rule above, what isn't read, deciding,
+reading back, the value kept at whole n), `restrict.rs` (`whole_numbers_are_a_hole`),
+`document/tests/actions.rs` (`show`, a plot). Properties: the random conditions now
+include `{e in Z}` and `{v in Z}` for a variable of the tree (so printing round trips,
+Canon reads back, meaning and lifting run with them), and
+`whole_number_rules_keep_the_value` (random trees in π·n, π·k, x under sin, cos, tan,
+sec and (−1)^…: the simplified value equals the input's at every whole n, k, and reads
+back as itself).
+
+**Found:** the stack. A set per level in `walk` (each `Guarded` node adding its own), and
+the new arm in `compile.rs`'s `lower`, each put `stress.rs`'s deepest `hessdet` past half
+the stack in a debug build: hence one set for the whole walk, and a guard's checks
+compiled in their own frame (`lower_checks`). `combine` now has the `#[inline(never)]`
+its comment meant (it had slid onto `exact_value`).
+`growing_coefficients_end_in_overflow_not_a_wrong_answer` times out (20 s) alone at
+49831aa too, on this machine (C4b's note): not touched.
+Fast tier: 1082 tests; the properties touched ran at 20,000 cases.

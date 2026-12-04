@@ -158,6 +158,7 @@ impl WorkOut<'_> {
                 Condition::NonZero(if zero { first } else { Expr::bin(BinOp::Sub, first, other) })
             }
             SyntaxCondition::Defined(e) => Condition::Defined(self.expr(e)?),
+            SyntaxCondition::Integer(e) => Condition::Integer(self.expr(e)?),
             SyntaxCondition::Compare { sides, ops } => {
                 Condition::Compare { sides: self.all(sides)?, ops: ops.clone() }
             }

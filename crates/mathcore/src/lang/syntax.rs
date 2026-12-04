@@ -50,6 +50,8 @@ pub enum SyntaxCondition {
     Defined(Syntax),
     /// `{-1 ≤ x < 1}`: `ops[i]` between `sides[i]` and `sides[i + 1]`.
     Compare { sides: Vec<Syntax>, ops: Vec<Rel> },
+    /// `{n in Z}` or `{n ∈ ℤ}` (C4c).
+    Integer(Syntax),
 }
 
 impl Syntax {

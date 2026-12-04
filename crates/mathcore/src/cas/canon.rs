@@ -68,6 +68,9 @@ enum Atom {
     /// A number whose power doesn't work out: 2^1000 (too big), 0⁻¹ (undefined).
     Num(Number),
     Const(Constant),
+    /// (−1)ⁿ for a variable n known to be a whole number (`{n in Z}`, C4c): ±1, so its
+    /// powers reduce like i's, ((−1)ⁿ)² = 1. Made only where n ∈ ℤ is known (`parity`).
+    Parity(String),
     Var(String),
     Call(Func, Box<Canon>),
     Call2(Func2, Box<Canon>, Box<Canon>),
@@ -179,22 +182,28 @@ pub(crate) enum Piece {
     Defined(Canon),
     /// A chain of comparisons that must hold: a guard's `{0 < x ≤ 1}` (C2c′).
     Holds(Vec<Canon>, Vec<Rel>),
+    /// A whole number: a guard's `{n in Z}` (C4c).
+    Integer(Canon),
 }
+
+/// The variables known to be whole numbers: those the `{n in Z}` guards at the top of the
+/// tree name (C4c; `integers_named`).
+type Integers = BTreeSet<String>;
 
 impl Canon {
     /// The canonical form of `expr`. `None` when a number in it can't be worked out: an
     /// approximate coefficient past f64's range, or a power past i64's.
     pub fn of(expr: &Expr) -> Option<Canon> {
-        Canon::walk(expr, &mut None)
+        Canon::walk(expr, &mut None, &integers_named(expr))
     }
 
     /// The canonical form of `expr`, adding to `pieces` every piece of it that must be
     /// defined (see `Piece`).
     pub(crate) fn of_noting(expr: &Expr, pieces: &mut BTreeSet<Piece>) -> Option<Canon> {
-        Canon::walk(expr, &mut Some(pieces))
+        Canon::walk(expr, &mut Some(pieces), &integers_named(expr))
     }
 
-    fn walk(expr: &Expr, pieces: &mut Option<&mut BTreeSet<Piece>>) -> Option<Canon> {
+    fn walk(expr: &Expr, pieces: &mut Option<&mut BTreeSet<Piece>>, integers: &Integers) -> Option<Canon> {
         // Only the recursion happens in this frame, which stays small; the work is in
         // `note` and `combine`. (Written in one match, the frame was 7 KB in a debug build:
         // a tree MAX_DEPTH deep overflowed the 1 MB stack tests/stress.rs runs on.)
@@ -204,12 +213,21 @@ impl Canon {
         let mut nothing = None;
         let inner = if matches!(expr, Expr::RootSum { .. }) { &mut nothing } else { &mut *pieces };
         for child in children(expr) {
-            parts.push(Canon::walk(child, inner)?);
+            parts.push(Canon::walk(child, inner, integers)?);
         }
         if let Some(pieces) = pieces {
-            note(expr, &parts, pieces);
+            note(expr, &parts, pieces, integers);
         }
-        combine(expr, parts)
+        combine(expr, parts, integers)
+    }
+
+    /// The number this is, exactly, when it's an exact number (C4c: whether `{q in Z}`
+    /// holds).
+    pub(crate) fn exact_number(&self) -> Option<Rational> {
+        match self.as_number()? {
+            Number::Exact(q) => Some(q),
+            Number::Approx(_) => None,
+        }
     }
 
     /// Back to an expression, printed in order: terms by the variables alphabetically and
@@ -254,6 +272,7 @@ impl Canon {
             Atom::Call(Func::Exp, u) => u.exact_sign().is_some(),
             Atom::Pow(base, exponent) => known_positive(base) && exponent.exact_sign().is_some(),
             Atom::Num(_)
+            | Atom::Parity(_)
             | Atom::Var(_)
             | Atom::Call(..)
             | Atom::Call2(..)
@@ -339,6 +358,7 @@ impl Canon {
             Atom::Const(_) => true,
             Atom::Call(Func::Sqrt, u) => u.as_number().is_some(),
             Atom::Num(_)
+            | Atom::Parity(_)
             | Atom::Var(_)
             | Atom::Call(..)
             | Atom::Call2(..)
@@ -356,8 +376,6 @@ impl Canon {
 
 // ---- building ---------------------------------------------------------------
 
-/// The canonical form of one node, from its children's (in `children`'s order).
-#[inline(never)]
 /// f(arg) as an exact number, where it's one by an identity: f(0) for the functions that
 /// are 0 or 1 there (what F(b) − F(a) leaves when a bound is 0: sin(0), cos(0), e⁰), and
 /// ln(1) = 0, ln(e) = 1 (log is the natural log here too: d/dx eˣ once printed ln(e)·eˣ),
@@ -439,6 +457,133 @@ fn trig_at_quarter_turn(f: Func, arg: &Canon) -> Option<Number> {
     Some(Number::int(value))
 }
 
+/// f(arg) as one node: its exact value where it has one (`exact_value`, `radical`), or an
+/// atom.
+fn call(f: Func, arg: Box<Canon>) -> Canon {
+    match exact_value(f, &arg) {
+        Some(value) => number(value),
+        None if f == Func::Sqrt => match radical(&arg) {
+            Some(root) => root,
+            None => atom(Atom::Call(f, arg)),
+        },
+        None => atom(Atom::Call(f, arg)),
+    }
+}
+
+// ---- whole numbers (C4c) ----------------------------------------------------
+//
+// A `{n in Z}` guard says n is a whole number; below it Canon uses that for the sign
+// (−1)ⁿ (`parity`) and the trig functions at r + π·m (`shifted`). Nothing else changes: a
+// tree with no such guard builds exactly as before.
+
+/// The variables the `{n in Z}` guards at the top of `expr` name: known all the way down,
+/// since guards are lifted to the top when parsed. (One set for the whole walk: a set per
+/// level, for guards deeper down, put the deepest `hessdet` in tests/stress.rs past half
+/// the stack.)
+fn integers_named(expr: &Expr) -> Integers {
+    let Expr::Guarded(_, conditions) = expr else { return Integers::new() };
+    conditions
+        .iter()
+        .filter_map(|c| if let Condition::Integer(Expr::Var(name)) = c { Some(name.clone()) } else { None })
+        .collect()
+}
+
+/// A whole number written with whole variables: c + Σ kᵥ·v, every k and c whole and some
+/// k ≠ 0. Only its parity matters here: whether c is odd, and the variables whose k is.
+struct Whole {
+    odd: bool,
+    odd_vars: Vec<String>,
+}
+
+/// `m` as a `Whole`, when it is one: an exact whole number plus exact whole multiples of
+/// variables in `integers` (each to the power 1), at least one of them.
+fn whole(m: &Canon, integers: &Integers) -> Option<Whole> {
+    let odd = |n: &Number| n.exact_integer().map(|k| !k.is_even());
+    let mut whole = Whole { odd: odd(&m.constant)?, odd_vars: Vec::new() };
+    for (product, k) in &m.terms {
+        let [(Atom::Var(v), 1)] = product.0.iter().map(|(a, &p)| (a, p)).collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        if !integers.contains(v) {
+            return None;
+        }
+        if odd(k)? {
+            whole.odd_vars.push(v.clone());
+        }
+    }
+    (!m.terms.is_empty()).then_some(whole)
+}
+
+impl Whole {
+    /// (−1) to this: ±1 times (−1)ᵛ for each odd variable, (−1)^(2n + 1) = −1.
+    fn sign(&self) -> Option<Canon> {
+        let factors = self.odd_vars.iter().map(|v| (Atom::Parity(v.clone()), 1)).collect();
+        from_term(Number::int(if self.odd { -1 } else { 1 }), factors)
+    }
+}
+
+/// base^exponent when base is −1 and the exponent a whole number in whole variables
+/// (`Whole`): (−1)^(2n) is 1, (−1)^(n + 1) is −(−1)ⁿ. `None` for anything else.
+#[inline(never)]
+fn parity(base: &Canon, exponent: &Canon, integers: &Integers) -> Option<Canon> {
+    if integers.is_empty() || !base.as_number().is_some_and(|b| b.is_exact() && b.is_int(-1)) {
+        return None;
+    }
+    whole(exponent, integers)?.sign()
+}
+
+/// f(r + π·m) as a sign times f(r) (see `shifted`).
+struct Shift {
+    sign: Canon,
+    value: Canon,
+}
+
+/// A trig function at r + π·m, m a `Whole` (the terms of the argument that are a whole
+/// multiple of π times a whole variable, and π's own whole multiple): sin, cos, sec and
+/// csc are (−1)ᵐ times their value at r, tan and cot their value at r. So sin(π·n) is 0,
+/// cos(π·n) is (−1)ⁿ, sin(x + 2π·n) is sin(x). csc and cot at π·m alone aren't changed:
+/// they're undefined there, as written. `None` for anything else.
+#[inline(never)]
+fn shifted(f: Func, arg: &Canon, integers: &Integers) -> Option<Shift> {
+    use Func::{Cos, Cot, Csc, Sec, Sin, Tan};
+    if integers.is_empty() || !matches!(f, Sin | Cos | Tan | Sec | Csc | Cot) {
+        return None;
+    }
+    // π·(n + 1) is a product: its sums multiplied out, it's π·n + π
+    shifted_as_written(f, arg, integers)
+        .or_else(|| shifted_as_written(f, &arg.expanded_on_top().ok().filter(|e| e != arg)?, integers))
+}
+
+/// `shifted`, reading the argument's terms as they are.
+fn shifted_as_written(f: Func, arg: &Canon, integers: &Integers) -> Option<Shift> {
+    use Func::{Cot, Csc, Tan};
+    let pi = Atom::Const(Constant::Pi);
+    let (mut m, mut r) = (number(Number::int(0)), number(arg.constant.clone()));
+    for (product, k) in &arg.terms {
+        let whole_multiple = k.exact_integer().is_some() && product.0.get(&pi) == Some(&1);
+        let mut rest = product.0.clone();
+        rest.remove(&pi);
+        let in_m = whole_multiple
+            && match rest.iter().collect::<Vec<_>>()[..] {
+                [] => true,
+                [(Atom::Var(v), 1)] => integers.contains(v),
+                _ => false,
+            };
+        if in_m {
+            add_term(&mut m, Product(rest), k.clone())?;
+        } else {
+            add_term(&mut r, product.clone(), k.clone())?;
+        }
+    }
+    let m = whole(&m, integers)?;
+    let r = settle(r)?;
+    if r.as_number().is_some_and(|n| is_zero(&n)) && matches!(f, Csc | Cot) {
+        return None;
+    }
+    let sign = if matches!(f, Tan | Cot) { number(Number::int(1)) } else { m.sign()? };
+    Some(Shift { sign, value: call(f, Box::new(r)) })
+}
+
 /// √q for an exact q > 0, in the one form a square root of a fraction has here (C4): a
 /// fraction times √m, m whole with its square part taken out (`Integer::square_part`) and
 /// the denominator cleared, as SymPy writes them: √8 = 2√2, √4 = 2, √(1/2) = √2/2.
@@ -488,7 +633,10 @@ fn radical_base(a: &Atom) -> Option<Rational> {
     }
 }
 
-fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
+/// The canonical form of one node, from its children's (in `children`'s order). Out of
+/// `walk`'s frame, which every level of a tree takes.
+#[inline(never)]
+fn combine(expr: &Expr, parts: Vec<Canon>, integers: &Integers) -> Option<Canon> {
     let mut parts = parts.into_iter();
     let mut next = || Box::new(parts.next().expect("a canonical form for each child"));
     settle(match expr {
@@ -503,18 +651,17 @@ fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
                 BinOp::Sub => add(a, &scale(&b, &Number::int(-1))?)?,
                 BinOp::Mul => multiply(&a, &b)?,
                 BinOp::Div => multiply(&a, &power(&b, &number(Number::int(-1)))?)?,
-                BinOp::Pow => power(&a, &b)?,
+                BinOp::Pow => match parity(&a, &b, integers) {
+                    Some(sign) => sign,
+                    None => power(&a, &b)?,
+                },
             }
         }
         Expr::Call(f, _) => {
             let arg = next();
-            match exact_value(*f, &arg) {
-                Some(value) => number(value),
-                None if *f == Func::Sqrt => match radical(&arg) {
-                    Some(root) => root,
-                    None => atom(Atom::Call(*f, arg)),
-                },
-                None => atom(Atom::Call(*f, arg)),
+            match shifted(*f, &arg, integers) {
+                Some(Shift { sign, value }) => multiply(&sign, &value)?,
+                None => call(*f, arg),
             }
         }
         Expr::Call2(f, ..) => atom(Atom::Call2(*f, next(), next())),
@@ -531,7 +678,7 @@ fn combine(expr: &Expr, parts: Vec<Canon>) -> Option<Canon> {
 
 /// Adds the pieces of one node that must be defined, from its children's canonical forms.
 #[inline(never)]
-fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>) {
+fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, integers: &Integers) {
     let alone = |a: Atom| Piece::Defined(atom(a));
     let child = |i: usize| Box::new(parts[i].clone());
     match expr {
@@ -541,6 +688,8 @@ fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>) {
         Expr::Bin(BinOp::Pow, ..) => match whole_power(&parts[1]) {
             Some(k) if k < 0 => nonzero(&parts[0], pieces),
             Some(_) => {}
+            // (−1)ⁿ for n ∈ ℤ is ±1, defined (C4c)
+            None if parity(&parts[0], &parts[1], integers).is_some() => {}
             None => {
                 if let Some(p) = power(&parts[0], &parts[1]) {
                     pieces.insert(Piece::Defined(p));
@@ -548,9 +697,16 @@ fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>) {
             }
         },
         Expr::Call(f, _) if f.is_total() => {}
-        Expr::Call(f, _) => {
-            pieces.insert(alone(Atom::Call(*f, child(0))));
-        }
+        // tan(x + π·n) is tan(x): defined where that is (C4c)
+        Expr::Call(f, _) => match shifted(*f, &parts[0], integers) {
+            Some(Shift { value, .. }) if value.as_number().is_some() => {}
+            Some(Shift { value, .. }) => {
+                pieces.insert(Piece::Defined(value));
+            }
+            None => {
+                pieces.insert(alone(Atom::Call(*f, child(0))));
+            }
+        },
         Expr::Call2(Func2::Min | Func2::Max, ..) => {}
         Expr::Call2(f @ (Func2::Polygamma | Func2::Beta | Func2::BesselJ), ..) => {
             pieces.insert(alone(Atom::Call2(*f, child(0), child(1))));
@@ -582,6 +738,9 @@ fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>) {
                     Condition::Compare { ops, .. } => {
                         pieces.insert(Piece::Holds(mine.to_vec(), ops.clone()));
                     }
+                    Condition::Integer(_) => {
+                        pieces.insert(Piece::Integer(mine[0].clone()));
+                    }
                 }
             }
         }
@@ -599,6 +758,7 @@ fn nonzero(s: &Canon, pieces: &mut BTreeSet<Piece>) {
     for a in product.0.into_keys() {
         pieces.insert(Piece::NonZero(match a {
             Atom::Group(sum) => *sum,
+            Atom::Parity(_) => continue, // ±1 (C4c)
             a => atom(a),
         }));
     }
@@ -870,6 +1030,19 @@ fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
             factors.remove(&i);
         } else {
             factors.insert(i, 1);
+        }
+    }
+    // ((−1)ⁿ)ᵏ is (−1)ⁿ for odd k, 1 for even (C4c)
+    let even: Vec<(Atom, i64)> = factors
+        .iter()
+        .filter(|&(a, &k)| matches!(a, Atom::Parity(_)) && k != 1)
+        .map(|(a, &k)| (a.clone(), k))
+        .collect();
+    for (parity, k) in even {
+        if k.rem_euclid(2) == 0 {
+            factors.remove(&parity);
+        } else {
+            factors.insert(parity, 1);
         }
     }
     if let Some(number) = gaussian_term(&mut c, &mut factors) {
@@ -1171,7 +1344,7 @@ impl Atom {
         let mut parts = parts.into_iter();
         let mut next = || Box::new(parts.next().expect("an expanded form for each canonical form inside"));
         Ok(Factor::Kept(match self {
-            Atom::Num(_) | Atom::Const(_) | Atom::Var(_) => atom(self.clone()),
+            Atom::Num(_) | Atom::Const(_) | Atom::Parity(_) | Atom::Var(_) => atom(self.clone()),
             Atom::Group(_) => return Ok(Factor::Sum(*next())),
             Atom::Call(f, _) => atom(Atom::Call(*f, next())),
             Atom::Call2(f, ..) => atom(Atom::Call2(*f, next(), next())),
@@ -1278,10 +1451,11 @@ fn times(a: &Canon, b: &Canon, work: &mut usize) -> std::result::Result<Canon, T
 }
 
 /// Whether atom^k in a product is something `from_term` works out: a number's power, or a
-/// power other than 1 of i or of √m.
+/// power other than 1 of i, of √m or of (−1)ⁿ.
 fn reduces(atom: &Atom, k: i64) -> bool {
     let i = Atom::Const(Constant::I);
-    matches!(atom, Atom::Num(_)) || (k != 1 && (*atom == i || radical_base(atom).is_some()))
+    matches!(atom, Atom::Num(_))
+        || (k != 1 && (*atom == i || matches!(atom, Atom::Parity(_)) || radical_base(atom).is_some()))
 }
 
 /// The terms of a sum with their coefficients, the number as the empty product (when it
@@ -1566,7 +1740,7 @@ impl Atom {
 
     fn inside(&self) -> Vec<&Canon> {
         match self {
-            Atom::Num(_) | Atom::Const(_) | Atom::Var(_) => vec![],
+            Atom::Num(_) | Atom::Const(_) | Atom::Parity(_) | Atom::Var(_) => vec![],
             Atom::Call(_, a) | Atom::Group(a) | Atom::Diff(a, _) => vec![a],
             Atom::Call2(_, a, b) | Atom::Pow(a, b) => vec![a, b],
             Atom::Integrate { f, lo, hi, .. } => vec![f, lo, hi],
@@ -1584,6 +1758,10 @@ impl Atom {
             Atom::Num(n) => return Some(leaf(Expr::Num(n.clone()))),
             Atom::Const(c) => return Some(leaf(Expr::Const(*c))),
             Atom::Var(name) => return Some(leaf(Expr::Var(name.clone()))),
+            // (-1)^n: two levels
+            Atom::Parity(name) => {
+                return deeper(Expr::bin(BinOp::Pow, Expr::int(-1), Expr::Var(name.clone())), 1);
+            }
             Atom::Group(_) => return Some(Built { expr: *next(), depth: below }),
             Atom::Call(f, _) => Expr::Call(*f, next()),
             Atom::Call2(f, ..) => Expr::Call2(*f, next(), next()),

@@ -353,6 +353,19 @@ fn show_prints_complex_numbers_exactly() {
     assert!(errors(&out)[0].contains("imaginary unit"), "{:?}", errors(&out));
 }
 
+/// C4c: `{n in Z}` reads in `show` (either spelling) and on a plot, and Canon uses it.
+#[test]
+fn whole_number_guards_read() {
+    let doc = Document::default();
+    let shown = |text: &str| show(&doc, text).value;
+    assert_eq!(shown("cos(pi*n) {n in Z}").as_deref(), Some("(-1)^n {n in Z}"));
+    assert_eq!(shown("sin(x + 2*pi*n) {n ∈ ℤ}").as_deref(), Some("sin(x) {n in Z}"));
+    // on a drawing line it's a restriction: a value only at whole x (a plot of a variable
+    // that's only in a guard, like n above, waits for families: C4d)
+    let out = add_plot(&doc, "y = cos(pi*x) {x in Z}", None);
+    assert!(errors(&out).is_empty(), "{:?}", errors(&out));
+}
+
 /// `show` prints what it's asked for (C2 decision 12): a whole `factor(…)` or `expand(…)`
 /// keeps its form, though `simplify` would otherwise take the smaller one.
 #[test]

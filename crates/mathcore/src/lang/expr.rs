@@ -71,6 +71,10 @@ pub enum Condition {
     Compare { sides: Vec<Expr>, ops: Vec<Rel> },
     /// `{tan(x) defined}`: a piece with no simpler condition to say where it's defined.
     Defined(Expr),
+    /// `{n in Z}` (n ∈ ℤ, C4c): a whole number. Typed `{n ∈ ℤ}` too; printed with ASCII
+    /// until the app has a font with ℤ (egui's default fonts don't: front U's math font).
+    /// Canon reads it when it's a variable: sin(π·n) = 0, cos(π·n) = (−1)ⁿ.
+    Integer(Expr),
 }
 
 /// A comparison in a `Condition::Compare` chain.
@@ -117,7 +121,7 @@ impl Condition {
     #[must_use]
     pub fn exprs(&self) -> Vec<&Expr> {
         match self {
-            Condition::NonZero(e) | Condition::Defined(e) => vec![e],
+            Condition::NonZero(e) | Condition::Defined(e) | Condition::Integer(e) => vec![e],
             Condition::Compare { sides, .. } => sides.iter().collect(),
         }
     }
@@ -128,6 +132,7 @@ impl Condition {
         match self {
             Condition::NonZero(e) => Condition::NonZero(f(e)),
             Condition::Defined(e) => Condition::Defined(f(e)),
+            Condition::Integer(e) => Condition::Integer(f(e)),
             Condition::Compare { sides, ops } => {
                 Condition::Compare { sides: sides.iter().map(f).collect(), ops: ops.clone() }
             }
@@ -766,12 +771,13 @@ fn guarded_text(value: String, conditions: &[Condition]) -> String {
     format!("{value} {braces}")
 }
 
-/// `{x ≠ 0}`, `{-1 ≤ x ≤ 1}`, `{tan(x) defined}`.
+/// `{x ≠ 0}`, `{-1 ≤ x ≤ 1}`, `{tan(x) defined}`, `{n in Z}`.
 impl fmt::Display for Condition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Condition::NonZero(e) => write!(f, "{{{e} ≠ 0}}"),
             Condition::Defined(e) => write!(f, "{{{e} defined}}"),
+            Condition::Integer(e) => write!(f, "{{{e} in Z}}"),
             Condition::Compare { sides, ops } => {
                 write!(f, "{{{}", sides[0])?;
                 for (op, side) in ops.iter().zip(&sides[1..]) {

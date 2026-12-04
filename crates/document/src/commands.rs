@@ -73,7 +73,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
   integrate(f, x)          an antiderivative ∫ f dx (integrate(f) if f has one variable)
   integrate(f, t, a, b)    ∫ from a to b of f dt, exact when it can be
-  rootsum(p, z, f)         the sum of f over the roots z of the polynomial p";
+  rootsum(p, z, f)         the sum of f over the roots z of the polynomial p
+  f {n in Z}               n a whole number: show cos(pi*n) {n in Z} is (-1)^n {n in Z}";
 
 /// One typed line, read. Text that's math (an equation, an expression) stays text: the
 /// actions read it against the document's definitions.

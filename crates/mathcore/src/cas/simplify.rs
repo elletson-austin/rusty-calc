@@ -224,6 +224,7 @@ fn condition_of(piece: &Piece) -> Option<Condition> {
             sides: sides.iter().map(Canon::to_expr).collect::<Option<Vec<Expr>>>()?,
             ops: ops.clone(),
         },
+        Piece::Integer(c) => Condition::Integer(c.to_expr()?),
     })
 }
 
@@ -259,12 +260,15 @@ fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2]) -> BTreeSet
                         let sides = sides.iter().map(Canon::of).collect::<Option<Vec<Canon>>>()?;
                         Some(Piece::Holds(sides.iter().map(expanded).collect(), ops))
                     }
-                    Condition::NonZero(_) | Condition::Defined(_) => None,
+                    Condition::NonZero(_) | Condition::Defined(_) | Condition::Integer(_) => None,
                 });
                 all.insert(comparison.unwrap_or(Piece::Defined(c)));
             }
             Piece::Holds(sides, ops) => {
                 all.insert(Piece::Holds(sides.iter().map(expanded).collect(), ops.clone()));
+            }
+            Piece::Integer(c) => {
+                all.insert(Piece::Integer(expanded(c)));
             }
         }
     }
@@ -332,6 +336,8 @@ pub(crate) fn decided(guard: &Condition) -> Option<bool> {
         }
         // a number is defined; anything else here is a call kept as it is (tan(π/2))
         Condition::Defined(e) => sign(e).map(|_| true),
+        // an exact number is whole or not; π and √2 aren't decided (C4c)
+        Condition::Integer(e) => Canon::of(e)?.exact_number().map(|q| q.is_integer()),
     }
 }
 

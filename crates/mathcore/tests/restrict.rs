@@ -150,6 +150,17 @@ fn holes_rule_out_points_but_make_no_region() {
     assert_eq!(r.uses(), ["x"]);
 }
 
+/// `{x in Z}` (C4c) is a hole too: everything but the whole numbers is ruled out.
+#[test]
+fn whole_numbers_are_a_hole() {
+    for text in ["{x in Z}", "{x ∈ ℤ}", "{xinZ}"] {
+        let r = parse_restrictions(text, &none()).unwrap();
+        assert!(!r.has_region() && r.holes().len() == 1, "{text}");
+        let c = r.compile(&["x"]).unwrap();
+        assert!(c.contains(&[2.0]) && c.contains(&[-1.0]) && !c.contains(&[0.5]), "{text}");
+    }
+}
+
 #[test]
 fn unicode_comparisons_read_like_ascii_ones() {
     let a = parse_restrictions("{0 ≤ x ≤ 1}", &none()).unwrap();

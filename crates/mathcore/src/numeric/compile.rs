@@ -80,6 +80,8 @@ pub(crate) enum Check {
     NonZero(Node),
     Defined(Node),
     Compare(Vec<Node>, Vec<Rel>),
+    /// A whole number (C4c).
+    Integer(Node),
 }
 
 /// Compile `expr` into a function of `inputs`, in that order.
@@ -138,20 +140,32 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
         Expr::RootSum { poly, var, body } => Node::RootSum(Box::new(lower_root_sum(poly, var, body, scope)?)),
         Expr::Guarded(value, conditions) => {
             let value = go(value, scope)?;
-            let mut checks = Vec::with_capacity(conditions.len());
-            for c in conditions {
-                checks.push(match c {
-                    Condition::NonZero(e) => Check::NonZero(*go(e, scope)?),
-                    Condition::Defined(e) => Check::Defined(*go(e, scope)?),
-                    Condition::Compare { sides, ops } => Check::Compare(
-                        sides.iter().map(|e| go(e, scope).map(|n| *n)).collect::<Result<_>>()?,
-                        ops.clone(),
-                    ),
-                });
-            }
-            Node::Guarded(value, checks)
+            Node::Guarded(value, lower_checks(conditions, scope, slot_count)?)
         }
     })
+}
+
+/// The conditions of a guard, compiled. Out of `lower`'s frame, which every level of a tree
+/// takes in a debug build (C4c's arm here put the deepest `hessdet` past half the stack).
+#[inline(never)]
+fn lower_checks(
+    conditions: &[Condition],
+    scope: &mut Vec<String>,
+    slot_count: &mut usize,
+) -> Result<Vec<Check>> {
+    let mut go = |e: &Expr, scope: &mut Vec<String>| lower(e, scope, slot_count);
+    let mut checks = Vec::with_capacity(conditions.len());
+    for c in conditions {
+        checks.push(match c {
+            Condition::NonZero(e) => Check::NonZero(go(e, scope)?),
+            Condition::Defined(e) => Check::Defined(go(e, scope)?),
+            Condition::Integer(e) => Check::Integer(go(e, scope)?),
+            Condition::Compare { sides, ops } => {
+                Check::Compare(sides.iter().map(|e| go(e, scope)).collect::<Result<_>>()?, ops.clone())
+            }
+        });
+    }
+    Ok(checks)
 }
 
 /// c·u / (d·v) with c and d exact, as Canon writes a coefficient (`n*y^18/d`), when c or
@@ -367,6 +381,10 @@ fn passes<S: Scalar>(check: &Check, slots: &mut [S]) -> bool {
             v.is_finite() && v != 0.0
         }
         Check::Defined(e) => eval_node(e, slots).value().is_finite(),
+        Check::Integer(e) => {
+            let v = eval_node(e, slots).value();
+            v.is_finite() && v == v.trunc()
+        }
         Check::Compare(sides, ops) => {
             let values: Vec<f64> = sides.iter().map(|e| eval_node(e, slots).value()).collect();
             values.windows(2).zip(ops).all(|(pair, op)| op.holds(pair[0], pair[1]))
@@ -447,7 +465,7 @@ fn node_cost(node: &Node) -> f64 {
         Node::RootSum(sum) => root_sum_cost(sum),
         Node::Guarded(value, checks) => {
             let check_cost = |check: &Check| match check {
-                Check::NonZero(e) | Check::Defined(e) => node_cost(e),
+                Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) => node_cost(e),
                 Check::Compare(sides, _) => sides.iter().map(node_cost).sum(),
             };
             1.0 + node_cost(value) + checks.iter().map(check_cost).sum::<f64>()

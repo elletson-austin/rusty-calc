@@ -193,7 +193,9 @@ pub fn parse_restrictions(text: &str, defs: &Definitions) -> Result<Restriction>
     }
     let (mut conditions, mut holes) = (Vec::new(), Vec::new());
     for group in groups {
-        if group.contains('≠') || group.contains("!=") || group.trim_end().ends_with("defined") {
+        // `{n in Z}` too (C4c): a whole number, read as a formula's condition is
+        let whole = group.contains('∈') || group.trim_end().ends_with('Z') || group.trim_end().ends_with('ℤ');
+        if group.contains('≠') || group.contains("!=") || group.trim_end().ends_with("defined") || whole {
             holes.push(hole(group, defs)?);
             continue;
         }
