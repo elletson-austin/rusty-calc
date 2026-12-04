@@ -378,8 +378,8 @@ details to `docs/design/` rather than raise the number (the user's call).
 file under `crates/*/src/` is over 800 lines. Five files are over today and listed with
 their size: `document/actions.rs` 1280, `document/plot.rs` 873, `mathcore/cas/canon.rs`
 1777, `mathcore/lang/expr.rs` 811, `render/meshes.rs` 1142. A listed file that grew fails
-(split it); one that shrank fails too, saying to lower its number (to remove the line, once
-under 800), so the list stays true; a listed name that is no longer a file fails. Lines are
+(split it); one that shrank passes (the user's call, 2026-12-03: lowering the number is
+welcome, not required); a listed name that is no longer a file fails. Lines are
 `str::lines().count()`. The walk over the sources is `tests/ratchet_common/mod.rs`, shared
 with O8c.
 
@@ -387,7 +387,7 @@ with O8c.
 `_ =>` per file under `crates/*/src/`: 151 in 53 files today (146 on 2026-12-02: the
 count is of the text, so comments and `#[cfg(test)]` modules count). Per file, so a new arm
 names its file; a file not listed has none. A count that rose fails (name the variants, or
-the user decides); one that fell fails too, saying to lower the number. It does not tell
+the user decides); one that fell passes (the user's call, 2026-12-03). It does not tell
 an allowed arm (an egui event, a tuple) from a hiding one: the count only makes each new
 one a decision.
 

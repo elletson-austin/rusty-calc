@@ -1,7 +1,8 @@
 //! O8c: a count of `_ =>` arms per source file. A wildcard arm hides a variant added later
 //! (CLAUDE.md: match exhaustively on our own enums); those that match egui events, tuples
 //! and numbers are fine, but each new one should be a decision. A file's count may only
-//! fall; a file not listed has none. Raising a number is the user's call.
+//! fall; a file not listed has none. Raising a number is the user's call. A count that fell
+//! passes as it is (the user's call, 2026-12-03): lowering its number is welcome, not required.
 
 mod ratchet_common;
 
@@ -76,12 +77,6 @@ fn wildcard_arms_only_fall() {
             "{path} has {found} `_ =>` arms, over its {allowed}. Name the variants instead, so a \
              new one is a compile error; if the match is on an egui event, a tuple or a number, \
              the user decides whether the count may rise."
-        );
-        assert!(
-            found >= allowed,
-            "{path} has {found} `_ =>` arms, fewer than the listed {allowed}: lower its number \
-             in tests/wildcard_arms.rs to {found}{}",
-            if found == 0 { " (remove the line)" } else { "" }
         );
     }
     for name in listed.keys() {

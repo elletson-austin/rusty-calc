@@ -1,5 +1,7 @@
 //! O8b: a cap on the length of a source file. The files over it today are listed with their
 //! size, and a listed size may only fall. Raising the cap or a number is the user's call.
+//! A file that shrank passes as it is (the user's call, 2026-12-03): lowering its number is
+//! welcome, not required.
 
 mod ratchet_common;
 
@@ -29,19 +31,11 @@ fn source_files_stay_under_the_cap() {
                 "{path} is {lines} lines, over the cap of {CAP}. Split it into files with one \
                  concern each. Do not raise the cap or add an exemption (that is the user's call)."
             ),
-            Some(&listed) => {
-                assert!(
-                    lines <= listed,
-                    "{path} grew to {lines} lines, past its listed {listed} (the cap is {CAP}). \
-                     Split it; do not raise the number (that is the user's call)."
-                );
-                assert!(
-                    lines >= listed,
-                    "{path} shrank to {lines} lines from the listed {listed}: lower its number in \
-                     tests/file_length.rs to {lines}{}",
-                    if lines <= CAP { " (it is under the cap: remove the line)" } else { "" }
-                );
-            }
+            Some(&listed) => assert!(
+                lines <= listed,
+                "{path} grew to {lines} lines, past its listed {listed} (the cap is {CAP}). \
+                 Split it; do not raise the number (that is the user's call)."
+            ),
         }
     }
     for name in exempt.keys() {
