@@ -39,7 +39,10 @@ the source of truth; the display is only drawn from it.
    is a row in both. Mixing them (`[[1, 2]; [3, 4]]`) is an error naming both forms. The
    text keeps what was typed; what the program writes (results, `show`) uses `[[…]]`.
    Neither `[` nor `;` means anything yet, so the grammar is free. Built with Step 9's
-   matrices; decided now so the notation is one.
+   matrices; decided now so the notation is one. **Square brackets are never an
+   interval** (the user's, 2026-12-04): `[0, 5]` is always a 1×2 matrix; ranges are
+   written as comparisons (`{0 <= x <= 5}`, as guards read them) or as separate bounds
+   (`solve(…, x, -5, 5)`).
 8. **A vector value is shown as a column (D2); points stay tuples.** `show F(1, 2, 3)` →
    F⃗(1, 2, 3) = a column of −2, 1, 0.9. (Offered: a tuple like a point, D1.)
 
