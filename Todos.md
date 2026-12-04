@@ -33,12 +33,17 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   piece, the region's outline, and ∫ / ∫∫ over it under the line
 - [x] Gradient vector field: arrows of ∇f on a grid (`gradient z = f`, `normed` for all one length)
 - [x] The second derivative test: `hessdet` (D's level curves, D = 0 bold; `hessdet(f, x, y)`)
-- [ ] Critical points of a surface, classified by the second derivative test: a
-      `critical points` subplot and `critical(f)` (decided, docs/design/critical-points.md)
+- [x] Critical points of a surface, classified by the second derivative test: a
+      `critical points` subplot and `critical(f)` (round 6, docs/design/critical-points.md)
+- [ ] Exact critical points when ∇f = 0 is a polynomial system; Lagrange multipliers
+- [ ] `critical(f)` and `solve` search the live camera's x/y range (today the view's
+      fixed ranges, else ±10)
 - [x] Vector fields `F(x, y, z) = (x, y, z)`: values (`show F(1, 2, 3)`), `F(…).x`, and
       `arrows [normed] [density n]` in 2D and 3D (Step 9a, `docs/design/vectors.md`)
-- [ ] Field operations: div, curl, grad, |F|, dot, cross, and ∇·F, ∇×F, ∇f, F·G, F×G
-      (Step 9b, decided, docs/design/field-operations.md)
+- [x] Field operations: div, curl, grad/`nabla f`, norm/|F|, dot, cross (Step 9b,
+      round 6, docs/design/field-operations.md)
+- [ ] `show curl(F)` (show of a vector operation); `d(u, v) = div(F)` renaming F's
+      variables inside a scalar formula
 - [x] `plot f` / `contour f` for a defined f(x, y)
 - [x] Tangent plane to a surface at a point: `tangent z = f at (a, b)`, and `tangent(f, a[, b])`
 - [x] Tangent line to a curve: `tangent y = x^2 at 1`
@@ -68,8 +73,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] `taylor(f, x, a, n)`: Taylor polynomials beside the function (7b)
 - [x] `solve`: numeric roots and intersections (7c): `solve(cos(x) = x, x[, lo, hi])`
 - [x] Piecewise functions, Desmos's braces `{x < 0: -x, x}` (7d)
-- [ ] `taylor` of rational functions to order 20 (`1/(1+x^2)` stops at 7: `diff`'s
-      quotient rule squares the denominator each time)
+- [x] `taylor` of rational functions to order 20 (and of f with f′ rational: atan,
+      ln(1 + x)) by exact power-series division (round 6)
 - [ ] A sum past 100,000 terms says why it has no value (today the plot is just empty there)
 - [ ] Numeric roots as dots on the plot; the app's camera x range into `solve`
 - [ ] Closed forms for sums (Σk, geometric); antiderivatives of piecewise functions
@@ -115,8 +120,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       listed; C4c done: `{n in Z}` guards, (−1)ⁿ and sin(πn) = 0 in Canon; C4d done:
       one occurrence of x undone step by step (inverses, ln/exp, roots, trig families in
       n ∈ ℤ); C4e done: linear systems, `solve(x + y = 3, x - y = 1, x, y)`
-- [ ] Exact integers past ~15 digits print as floats (`format_number`): an exact answer
-      printed inexactly (found by C4e, 2026-12-03)
+- [x] Exact integers past ~15 digits print as floats: fixed by I3a, checked in round 6
+      (numbers.md)
+- [ ] Decide: print exact integers of 16–38 digits in full (`2^100` prints
+      `1.267650600228229401496703205376e30` today, C1's convention)
 - [ ] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
 - [ ] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0): an
       `Interval` number type for the evaluator's `Scalar` trait (as `Dual` is), so any

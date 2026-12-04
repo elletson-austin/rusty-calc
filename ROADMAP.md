@@ -7,16 +7,14 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-04)
 
-**Next: round 6** (decided 2026-12-04): 9b field operations (`field-operations.md`),
-critical points (`critical-points.md`), and `taylor` of rational functions past order ~8
-plus exact big integers. Then round 7, the UI (`display.md`: a typeset column beside the
-rows, a math font, syntax coloring, readable messages). Most recent (2026-12-04), round 5: all of Step 7 (`analysis.md`:
-`taylor`, `sum`/`product`, piecewise braces, numeric roots in `solve`) and Step 9a vector
-fields (`vectors.md`). What each front offers next, alphabetically (details under "Fronts"):
+**Next: round 7**, the UI (`display.md`: a typeset column beside the rows, a math font,
+syntax coloring, readable messages); the 2D view's restyle is being designed. Most recent
+(2026-12-04), round 6: 9b field operations (`field-operations.md`), critical points
+(`critical-points.md`), `taylor` of rational functions to order 20 by series division
+(`analysis.md`). What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4 done but symbolic coefficients; exact integers past ~15 digits
-  print as floats (`format_number`), and `diff`'s quotient rule growth (`taylor` of
-  1/(1+x²) stops at order 7): round 6.
+- **C, the CAS:** C4 done but symbolic coefficients. Open question: print exact
+  integers of 16–38 digits in full, not `1.2676…e30` (C1's convention; numbers.md).
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
@@ -32,9 +30,9 @@ fields (`vectors.md`). What each front offers next, alphabetically (details unde
   the plan done; its slow proofs of "none" fixed. When wanted: e^(atan x) read in as a
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
-- **S, course steps** (before next semester): Steps 5 and 7 and 9a done. Next: 9b field
-  operations and critical points (both decided, round 6); then the rest of Step 9
-  (named vectors and points, matrices), which builds D2 and R3.
+- **S, course steps** (before next semester): Steps 5, 7, 9a, 9b and critical points
+  done. Next: the rest of Step 9 (named vectors and points, matrices), which builds D2
+  and R3; exact critical points, Lagrange multipliers.
 - **U, polish:** the display column, decided 2026-12-04 (`display.md`), round 7.
 
 How the project got here, including earlier versions of this section:
@@ -134,8 +132,9 @@ details are.
 **M: The multivariable pass** → `docs/design/multivariable.md`
 - Done: M1–M6 (the 3D box, tangents, dragging and points, gradient fields, `hessdet`,
   polish and regions).
-- Open: critical points (where ∇f = 0, classified by `hessdet`'s verdict) need `solve`
-  (Step 7c).
+- Critical points: done 2026-12-04 (round 6): `critical(f)` and the `critical points`
+  line (Newton from a seed grid in the view, the second derivative test;
+  `critical-points.md`, "As built"). Later: exact ones, Lagrange multipliers.
 
 **O: Organization and foundations** → `docs/design/organization.md`
 - Done: O1 (docs as a map), O3 (what a value is, `values.md`), O4's decisions and O4a
@@ -306,7 +305,8 @@ no value; numeric roots as dots; closed forms for sums; antiderivatives of piece
 
 For linear algebra (DESIGN.md: vectors, matrices as transformations of the grid,
 eigenvectors). First slice, 9a, decided 2026-12-03: vector fields `F(x, y, z) = (x, y, z)`,
-their values and arrows (`docs/design/vectors.md`), done 2026-12-04 (round 5). Next: 9b field
-operations (`field-operations.md`), decided 2026-12-04. Values that aren't numbers touch the parser, the compiler and plots, so this
+their values and arrows (`docs/design/vectors.md`), done 2026-12-04 (round 5). 9b field
+operations (`field-operations.md`): done 2026-12-04 (round 6), div, curl, grad/`nabla`,
+norm/`|F|`, dot, cross, results defined like 9a. Values that aren't numbers touch the parser, the compiler and plots, so this
 starts with its own design write-up, like Step 8. It includes Revision R's stage R3 (typed
 results: vector fields, vectors and points as values, plotted by their type).

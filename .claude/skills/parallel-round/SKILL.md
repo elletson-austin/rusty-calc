@@ -10,7 +10,11 @@ The user talks only to you, the coordinator. You split the work, brief one workt
 ## 1. Before starting agents
 
 - The session's folder must be the repo root, `C:\Coding\vibecoded-slop\rusty-calc`, or `isolation: "worktree"` fails (the parent folder isn't a git repo). A command that ends outside the repo resets the folder, so `cd` back right before each spawn.
-- Commit all outstanding work. Worktrees start at HEAD and won't see uncommitted changes.
+- Commit all outstanding work. Worktrees won't see uncommitted changes.
+- Worktrees start at **`origin/main`**, not local main (round 6: all three began at the
+  last push, a round behind). Push main first, with the user's OK, or tell each agent in
+  its brief to run `git merge --ff-only <main's sha>` before anything else and to check
+  `git merge-base HEAD <sha>`.
 - Free the disk: every worktree has its own `target/` (5–19 GB each), and in round 5 the
   drive filled to 0 bytes, breaking all three agents' links. Delete `target/` in the
   `agent-*` worktrees of earlier rounds (merged; only a build cache) before spawning.

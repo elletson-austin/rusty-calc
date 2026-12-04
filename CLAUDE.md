@@ -80,7 +80,8 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       using only those below it (tests/layers.rs):
                       the top (work_out, definitions, equation,
                       parametric, restrict, tangent, hessdet, meaning,
-                      taylor, vector, solve, sampling) ← numeric/ ←
+                      taylor, vector, field_ops (9b), critical,
+                      solve, sampling) ← numeric/ ←
                       cas/ ← lang/ ← exact/. vector.rs: a vector
                       field, a shaped definition above Expr (9a);
                       `F(…).x` is rewritten by lang/components.rs.
