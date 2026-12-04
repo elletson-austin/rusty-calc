@@ -530,3 +530,16 @@ fn particles_say_whats_wrong() {
     assert!(error(&r, 12).contains("gamma"), "{}", error(&r, 12));
     assert_eq!(error(&r, 14), "particles draws a differential equation; line 14 isn't one");
 }
+
+/// Where a parse error is, in the row's own text (characters), however the line is written.
+#[test]
+fn a_parse_error_knows_its_position_in_the_row() {
+    let at = |text: &str| read_texts(&[text])[0].error_at;
+    assert_eq!(at("y = 2 + * 3"), Some(8), "the `*` of `y = 2 + * 3`");
+    assert_eq!(at("2 + * 3"), Some(4));
+    assert_eq!(at("plot y = 2 + * 3"), Some(13));
+    assert_eq!(at("y = 2 + 3"), None, "no error, no position");
+    // the message blames a definition on another line: nothing to underline here
+    let r = read_texts(&["a = 1 +", "y = a"]);
+    assert_eq!(r[1].error_at, None);
+}

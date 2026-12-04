@@ -82,6 +82,24 @@ pub enum Item {
 pub struct LineReading {
     pub item: Item,
     pub warning: Option<String>,
+    /// Where a parse error is, as a character position in the line's own text (not in the
+    /// formula it was parsed from), for underlining. `None`: no error, or one with no
+    /// position, or one blamed on another line's definition.
+    pub error_at: Option<usize>,
+}
+
+/// A parse error's position in the line's `text`. `formula` is the part that was parsed
+/// (found in `text`); an equation's sides are parsed apart, so its position counts from
+/// after the first `=`. `None` when the message blames a definition, not this text.
+fn position_of(error: &MathError, text: &str, formula: &str, defs: &Definitions) -> Option<usize> {
+    let pos = error.pos?;
+    if !defs.broken_names_in(formula).is_empty() {
+        return None;
+    }
+    let start = text.rfind(formula)?;
+    let start = text[..start].chars().count();
+    let inside = formula.chars().position(|c| c == '=').map_or(0, |at| at + 1);
+    Some(start + inside + pos)
 }
 
 /// What all the lines mean: one `LineReading` per line, in order.
@@ -310,6 +328,7 @@ pub fn read(lines: &[Line]) -> Reading {
 
     let mut readings: Vec<LineReading> = Vec::with_capacity(lines.len());
     for (i, (line, shape)) in lines.iter().zip(&shapes).enumerate() {
+        let mut error_at = None;
         let (item, warning) = match shape {
             Shape::Blank => (Item::Blank, None),
             Shape::Comment => (Item::Comment, None),
@@ -334,14 +353,20 @@ pub fn read(lines: &[Line]) -> Reading {
                 };
                 let item = match checked {
                     Ok(()) => Item::Function(formula.clone()),
-                    Err(e) => Item::Error(explain(e, formula)),
+                    Err(e) => {
+                        error_at = position_of(&e, &line.text, formula, &resolved);
+                        Item::Error(explain(e, formula))
+                    }
                 };
                 (item, None)
             }
             Shape::Row { formula, style } => {
                 let item = match draw(formula, style, &resolved, line.color) {
                     Ok(plot) => Item::Plot(Box::new(plot)),
-                    Err(e) => Item::Error(explain(e, formula)),
+                    Err(e) => {
+                        error_at = position_of(&e, &line.text, formula, &resolved);
+                        Item::Error(explain(e, formula))
+                    }
                 };
                 (item, None)
             }
@@ -361,12 +386,15 @@ pub fn read(lines: &[Line]) -> Reading {
             (Item::Plot(plot), Some(region)) => {
                 match parse_restrictions(region, &resolved).and_then(|r| plot.with_restriction(r)) {
                     Ok(plot) => (Item::Plot(Box::new(plot)), warning),
-                    Err(e) => (Item::Error(explain(e, region)), None),
+                    Err(e) => {
+                        error_at = position_of(&e, &line.text, region, &resolved);
+                        (Item::Error(explain(e, region)), None)
+                    }
                 }
             }
             (item, _) => (item, warning),
         };
-        readings.push(LineReading { item, warning });
+        readings.push(LineReading { item, warning, error_at });
     }
     Reading { resolved, lines: readings }
 }

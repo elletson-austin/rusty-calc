@@ -30,7 +30,7 @@ use eframe::egui;
 use crate::editor_keys::{Caret, Edit, Key, LineShape, edit_for};
 use crate::highlight;
 use crate::messages::{self, Severity};
-use crate::syntax::{Names, error_position_in};
+use crate::syntax::Names;
 
 /// A line's text box's name for screen readers (and tests): `Line 3`.
 pub fn line_name(number: usize) -> String {
@@ -85,6 +85,8 @@ struct Row {
     drawable: bool,
     text: String,
     mark: Mark,
+    /// Where the line's parse error is, in characters of `text`.
+    error_at: Option<usize>,
     warning: Option<String>,
     /// A small note under the line: a tangent's plane, or a hessdet's D, worked out.
     note: Option<String>,
@@ -141,8 +143,7 @@ impl Editor {
                 ui.add_sized([NUMBER_WIDTH, 18.0], egui::Label::new(number));
                 gutter(ui, row, &mut todo);
                 ui.add_space(INDENT_WIDTH * f32::from(row.indent));
-                let mut colored =
-                    colored_layouter(&names, row_error(row).and_then(|m| error_position_in(&row.text, &m)));
+                let mut colored = colored_layouter(&names, row_error(row).and(row.error_at));
                 if !row.drawable {
                     ui.add(line_box(&mut text, id, &mut colored)).accessible_name(line_name(index + 1));
                     return None;
@@ -332,6 +333,7 @@ fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
                 drawable,
                 text: line.text.clone(),
                 mark,
+                error_at: reading.error_at,
                 warning: reading.warning.clone(),
                 note,
                 drawn: notes.get(&entry.id).cloned(),

@@ -51,22 +51,6 @@ pub struct Names {
     pub functions: BTreeSet<String>,
 }
 
-/// The position an error message names: `… (at position 7)` (MathError's `Display`).
-pub fn error_position(message: &str) -> Option<usize> {
-    let rest = message.strip_suffix(')')?;
-    let (_, digits) = rest.rsplit_once("(at position ")?;
-    digits.parse().ok()
-}
-
-/// Where in the row's `text` an error message's position falls. The position counts in the
-/// part that was parsed as a formula: what follows the first `=` (`y = 2 + * 3` is read as
-/// ` 2 + * 3`), or the whole row when it has none.
-pub fn error_position_in(text: &str, message: &str) -> Option<usize> {
-    let pos = error_position(message)?;
-    let start = text.chars().position(|c| c == '=').map_or(0, |at| at + 1);
-    Some(start + pos)
-}
-
 /// The text cut into spans that cover it end to end, in order. `error` is a character
 /// position to underline: the word or character at it.
 pub fn colorize(text: &str, names: &Names, error: Option<usize>) -> Vec<Span> {
@@ -316,19 +300,5 @@ mod tests {
     fn an_error_past_the_end_underlines_the_last_character() {
         let spans = colorize("2 +", &Names::default(), Some(9));
         assert!(spans.last().is_some_and(|s| s.underline && s.range == (2..3)));
-    }
-
-    #[test]
-    fn the_position_counts_from_the_formula() {
-        let message = "Unexpected '*' (at position 5)";
-        assert_eq!(error_position_in("y = 2 + * 3", message), Some(8));
-        assert_eq!(error_position_in("2 + * 3", "Unexpected '*' (at position 4)"), Some(4));
-    }
-
-    #[test]
-    fn the_position_comes_out_of_the_message() {
-        assert_eq!(error_position("Unexpected character '$' (at position 3)"), Some(3));
-        assert_eq!(error_position("uses q, which has an error on line 2"), None);
-        assert_eq!(error_position(""), None);
     }
 }

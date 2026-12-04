@@ -156,11 +156,13 @@ App only. What differs from the design, and what was found:
   name or a variable is the tokenizer's call; `RESERVED_NAMES` (+ `nabla vec ihat jhat
   khat`) are keywords; a `#` line is a comment. Defined names come from
   `doc.definitions()`. Brackets cycle through 4 colors by depth.
-- **Parse-error underline**: `Item::Error` carries only the message text, so the position
-  is read back from its `(at position N)` suffix (`error_position_in`; the position counts
-  from the text after the first `=`). A real fix is for `Item::Error` to carry the
-  `MathError`'s position; errors with no position (a name's error on another line) get no
-  underline.
+- **Parse-error underline**: `LineReading::error_at` (document) is the error's position in
+  characters of the row's own text, set in `reading.rs` (`position_of`) from the
+  `MathError`'s position: it finds the parsed formula in the row and adds the offset after
+  its first `=` (an equation's sides are parsed apart). `Item::Error` itself keeps its
+  string (a field beside it, not in it, to leave its ~40 users alone). `None` for errors
+  with no position, a name's error on another line, and indented lines' errors. Tested in
+  `document/tests/reading.rs`. The app only underlines it.
 - **Messages** (`messages.rs`): body size, icon ⚠ (errors, warnings) or ⓘ (notes), cut at 80
   characters or at a line break with `…`, a click expands and cuts again. The command log
   under the command bar is unchanged.
