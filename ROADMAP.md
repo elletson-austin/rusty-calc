@@ -7,23 +7,21 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-03)
 
-**Next: the user's pick of front.** Most recent (2026-12-03), three steps built in
-parallel: C4b, `i` and ℂ roots (`solve(x^2 + 1 = 0, x)` → `no real solutions; in ℂ: x = -i
-or x = i`; `c4-solving.md`, "C4b as built"); the slow proofs of "none" fixed, the residue
-criterion worked out at points first, 10–48 s → under 0.04 s (`cas/i3-risch.md`, "Found by
-the code review"); O8e, `#[must_use]` on the pure crates' functions by clippy
-(`organization.md`, "O8e as built"). What each front offers next, alphabetically (details
-under "Fronts"):
+**Next: the user's pick of front.** Most recent (2026-12-03), two steps built in
+parallel: C4c, ℤ in the CAS (`cos(pi*n) {n in Z}` → `(-1)^n {n in Z}`; `c4-solving.md`,
+"C4c as built"); O8a, line budgets on CLAUDE.md, its architecture block and this section
+(`document/tests/doc_budget.rs`; `organization.md`, "O8a as built"). What each front
+offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4c ℤ (`{n ∈ ℤ}`), then C4d, C4e.
+- **C, the CAS:** C4d (one occurrence of the unknown, families in n), then C4e.
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
   reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
-  the Python parity tests). Done: O7g (I3f committed), O8e (`#[must_use]`), O8g's stress
-  test (with the Risch fix).
+  the Python parity tests). Done: O7g (I3f committed), O8a (line budgets), O8e
+  (`#[must_use]`), O8g's stress test (with the Risch fix). Next: O8d.
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
@@ -51,8 +49,9 @@ details are.
 - Now: C4, solving (`c4-solving.md`, decided 2026-11-25). Done 2026-11-25: C4a, polynomials
   over ℝ (factor first, then the formula; Canon's exact √q; quadratic factors by
   Kronecker). Done 2026-12-03: C4b, `i` and ℂ roots (`Constant::I`, Canon's exact
-  a + b·i, non-real roots listed; "C4b as built"). Next: C4c ℤ in the CAS (`{n ∈ ℤ}`), C4d
-  one occurrence undone, C4e linear systems.
+  a + b·i, non-real roots listed; "C4b as built"). Done 2026-12-03: C4c, ℤ in the CAS
+  (`{n in Z}` guards, read as `{n ∈ ℤ}` too; Canon's (−1)ⁿ and trig at r + π·n; "C4c as
+  built"). Next: C4d one occurrence undone (families in n), C4e linear systems.
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -161,11 +160,12 @@ details are.
   - O7f: audit the 146 `_ =>` arms in `src/` against the rule (no wildcard on our own
     enums); the ones sampled match egui events and tuples, which is allowed.
   - O7g: done 2026-12-03, I3f committed (c8445e9).
-- Proposed, same review (fixes for O7 and more; none designed yet). Suggested order: O8a
-  and O8d next (O8e and O8g done 2026-12-03).
+- Proposed, same review (fixes for O7 and more; none designed yet). Suggested order: O8d
+  next (O8a, O8e and O8g done 2026-12-03).
   - Ratchets, so the next bad thing fails a test:
-    - O8a: a line budget on CLAUDE.md, its architecture block, and this file's "Start
-      here" (fixes O7a for good).
+    - O8a: done 2026-12-03: `document/tests/doc_budget.rs` caps CLAUDE.md (310 lines),
+      its architecture block (136) and "Start here" (36); raising one is the user's call
+      ("O8a as built").
     - O8b: a file-length cap (~800 lines) on `src/`, the files over it today listed with
       their sizes, which may only shrink (O7c without a refactor).
     - O8c: a count of `_ =>` arms (146 on 2026-12-02) that may only fall (O7f as a rule).

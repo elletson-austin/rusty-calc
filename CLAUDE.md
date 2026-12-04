@@ -12,7 +12,9 @@ History is `docs/history.md`. **Todos.md** is the feature checklist.
 When a step finishes, record it in its design file (an "as built" note: what differs from
 the design, and what was found) and change its line in ROADMAP.md to done. Keep
 ROADMAP.md's "Start here" short: what's next on each front and only the most recent step;
-it grew back into a changelog twice, and the old versions are in `docs/history.md`. A new design is
+it grew back into a changelog twice, and the old versions are in `docs/history.md`.
+`document/tests/doc_budget.rs` caps this file, its architecture block and "Start here"
+(O8a): over budget, move text out; raising a budget is the user's call. A new design is
 a new file in `docs/design/` with the same header as the others, plus a line in its README.
 
 ## Commands
@@ -91,7 +93,9 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       two plot texts are the same plot), numbers
                       (Number: exact Rational or approximate f64;
                       pi, e and i are Expr::Const symbols; Canon
-                      has i² = −1 and exact a + b·i (C4b), the
+                      has i² = −1 and exact a + b·i (C4b);
+                      `{n in Z}` guards make n whole for
+                      Canon: (−1)ⁿ, trig at r + π·n (C4c); the
                       real compiler refuses i; Track C;
                       exact/ holds Integer, Rational and ModP (mod a
                       prime), and Field (I3b), the only

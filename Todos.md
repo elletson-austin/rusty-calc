@@ -20,7 +20,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] O7–O8, the code review of 2026-12-02 (docs/design/organization.md, "O7 and O8";
       the list in ROADMAP.md, front O): ratchet tests (CLAUDE.md's length, file length,
       `_ =>` count, ranks at the top of mathcore), retiring the Python parity tests. Done
-      2026-12-03: `#[must_use]` (O8e), nested work limits as a stress test (O8g)
+      2026-12-03: `#[must_use]` (O8e), nested work limits as a stress test (O8g), line
+      budgets on CLAUDE.md and "Start here" (O8a)
 
 ## Multivariable calculus (this semester)
 - [x] Contour / level curves of a surface: `contour z = x^2 + y^2`
@@ -85,7 +86,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       its hole)
 - [ ] Solving linear and quadratic equations symbolically; linear systems (C4). C4a done:
       `solve(x^2 = 2, x)`, polynomials over ℝ; C4b done: `i`, exact a + b·i, ℂ roots
-      listed; next families in n ∈ ℤ, systems
+      listed; C4c done: `{n in Z}` guards, (−1)ⁿ and sin(πn) = 0 in Canon; next
+      families in n ∈ ℤ, systems
 - [ ] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
 - [ ] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0): an
       `Interval` number type for the evaluator's `Scalar` trait (as `Dual` is), so any
