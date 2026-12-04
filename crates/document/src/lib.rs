@@ -16,6 +16,7 @@ pub mod actions;
 pub mod commands;
 mod document;
 mod format;
+mod function_shortcut;
 mod plot;
 pub mod presets;
 pub mod reading;

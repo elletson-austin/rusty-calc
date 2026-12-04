@@ -45,6 +45,16 @@ examples; the revision is what's below):
 - **Later, optional: `plot f` / `contour f`** as a shortcut for a row `z = f(x, y)` with
   that subplot, when `f`'s parameters are axis names (first round's "by name only" choice;
   R1a's `graph_of` is ready for it). Not needed to link plots any more, so not in R1.
+  **As built (2026-12-03, the user's choice among three options):** `plot f` and `contour f`
+  (also `plot f colormap`) for a defined function `f` add an ordinary row, `graph_of(f).text`
+  (`z = f(x, y)`, the parameters in the order defined, the output by `infer_output`), with
+  a graph or contour subplot, through the usual `add_plot`/`add_contour`: no new kind of
+  line, no change to the file format. `document/src/function_shortcut.rs` (`function_row`)
+  decides first: `graph_of`'s refusals as they are (parameters must be axes, at most two
+  inputs), and a refusal when the body ignores a parameter, the one case where the row typed
+  back differs from `graph_of`'s plot (`f(x, y) = x` is the curve z = x, not a surface flat
+  in y); the message says to type the row by hand. A name that isn't a function (a constant,
+  an expression) is read as before. Tests: `document/tests/function_shortcut.rs`.
 
 - **Typed calls keep working, with any arguments** (the user, 2026-11-22). With
   `f(a, b) = a - b`, `z = f(x, y)`, `z = f(y, x)`, `y = f(x, z)` (the call says which axis

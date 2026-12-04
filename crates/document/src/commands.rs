@@ -20,6 +20,7 @@ use mathcore::{Axis, Definition, is_definition, is_ode, split_restrictions};
 use crate::actions::{self, Outcome};
 use crate::document::Document;
 use crate::format::shortest;
+use crate::function_shortcut::function_row;
 use crate::plot::{Color, PlotKind, color_from_hex, color_to_hex};
 use crate::presets::Preset;
 use crate::view::ViewMode;
@@ -198,18 +199,18 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Restricted { command, region } => {
             actions::add_restricted(doc, &command, &region).discard_value()
         }
-        Command::Plot { equation, colormap: false, color } => {
-            actions::add_plot(doc, &equation, color).discard_value()
-        }
-        Command::Plot { equation, colormap: true, color } => {
-            actions::add_colormap(doc, &equation, color).discard_value()
-        }
+        Command::Plot { equation, colormap, color } => match function_row(doc, &equation) {
+            Err(why) => error(doc, &why),
+            Ok(row) if colormap => actions::add_colormap(doc, &row, color).discard_value(),
+            Ok(row) => actions::add_plot(doc, &row, color).discard_value(),
+        },
         Command::Gradient { equation, normed, color } => {
             actions::add_gradient(doc, &equation, normed, color).discard_value()
         }
-        Command::Contour { equation, interval, color } => {
-            actions::add_contour(doc, &equation, interval, color).discard_value()
-        }
+        Command::Contour { equation, interval, color } => match function_row(doc, &equation) {
+            Err(why) => error(doc, &why),
+            Ok(row) => actions::add_contour(doc, &row, interval, color).discard_value(),
+        },
         Command::Tangent { text, color } => actions::add_tangent(doc, &text, color).discard_value(),
         Command::Hessdet { equation, interval, color } => {
             actions::add_hessdet(doc, &equation, interval, color).discard_value()
