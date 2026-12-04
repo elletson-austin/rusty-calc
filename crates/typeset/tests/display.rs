@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use mathcore::{Definitions, Syntax, read_syntax};
+use mathcore::{Definitions, read_syntax};
 use typeset::{AccentKind, Fence, Math, from_expr, from_syntax};
 
 fn flat(m: &Math) -> String {
@@ -123,13 +123,10 @@ fn vector_names_get_arrows_from_the_argument() {
 
 #[test]
 fn the_marks_nobody_has_to_type_for() {
-    // built by hand: the tokenizer reads them in step 2
-    let name = |n: &str| Syntax::Name { name: n.to_string(), pos: 0 };
-    let vec_p = Syntax::Call { name: "vec".to_string(), args: vec![name("p")], pos: 0 };
-    let shown = |s: &Syntax| flat(&from_syntax(s, &BTreeSet::new()));
-    assert_eq!(shown(&vec_p), "vec<p>");
-    assert_eq!(shown(&name("ihat")), "hat<i>");
-    assert_eq!(shown(&name("khat")), "hat<k>");
+    assert_eq!(written("vec(p)"), "vec<p>");
+    assert_eq!(written("ihat"), "hat<i>");
+    assert_eq!(written("2 khat + jhat"), "2hat<k>+hat<j>");
+    assert_eq!(written("i"), "i"); // plain i is still the square root of minus one
 }
 
 #[test]

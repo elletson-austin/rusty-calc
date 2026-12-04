@@ -88,6 +88,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   div(F), curl(F)          divergence, curl of a vector field F (curl in the plane: Q_x - P_y)
   grad(f), nabla f         the gradient of a function f, a vector field: g(x, y) = grad(f)
   norm(F), |F|             the size of F; dot(F, G), cross(F, G) (cross: 3 dimensions)
+  vec(p)                   p, drawn with an arrow (the display only); ihat, jhat, khat: the unit vectors, shown î ĵ k̂
   sum(f, n, a, b)          f added for n from floor(a) to floor(b): sum(1/n^2, n, 1, x) is a staircase
   product(f, n, a, b)      the same, multiplied (at most 100000 terms; none is 0, or 1 for a product)
   {x < 0: -x, x}           piecewise: the first value whose condition holds, a last one for the rest

@@ -125,3 +125,14 @@ Built as designed, `crates/typeset` (mathcore only, no other dependency). Files:
   so typeset sees `grad`; it strips the `ᵛ` mark from names. Parentheses aren't in `Syntax`:
   they are put back where precedence needs them. `vec(p)`, `ihat`, `jhat`, `khat` are shown
   by typeset already; the tokenizer reads them in step 2.
+
+### As built: `vec`, `ihat`, `jhat`, `khat` (round 7, step A2)
+
+`vec` is in the tokenizer's CALCULUS names (so a built-in name, not definable); `work_out`
+turns `vec(p)` into p (one argument, else the usual count error). `ihat`, `jhat`, `khat` are
+`mathcore::UNIT_VECTORS`: the tokenizer reads each as one name (so it isn't i·h·a·t), and
+`definitions::check_name` refuses them. As a value they are not yet anything: using one in a
+formula is an error saying it is a unit vector, a mark for the display, and a vector is written
+(x, y, z); they can't be added or scaled until vectors can be. Plain `i` is unchanged. In
+`HELP` as a line under `norm(F)`; `RESERVED_NAMES` is for command words, so unchanged.
+Tests: `crates/mathcore/tests/display_marks.rs`, `tests/display.rs` in typeset.

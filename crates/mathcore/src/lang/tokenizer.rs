@@ -9,7 +9,7 @@ use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
 /// worked out while parsing.
-const CALCULUS: [&str; 17] = [
+const CALCULUS: [&str; 18] = [
     "diff",
     "integrate",
     "tangent",
@@ -28,7 +28,13 @@ const CALCULUS: [&str; 17] = [
     "dot",
     "cross",
     "nabla",
+    // display only (docs/design/display.md, decision 6): `vec(p)` means p, drawn with an arrow
+    "vec",
 ];
+
+/// The unit vectors (1, 0, 0), (0, 1, 0), (0, 0, 1), shown î, ĵ, k̂ (display.md, decision 6):
+/// names of their own, so `ihat` is not i·h·a·t. Plain `i` stays √−1.
+pub const UNIT_VECTORS: [&str; 3] = ["ihat", "jhat", "khat"];
 
 /// Every name the tokenizer reads as a function. Every other letter is a variable.
 pub fn function_names() -> impl Iterator<Item = &'static str> {
@@ -321,6 +327,8 @@ fn longest_known_name(word: &[char], (variables, functions): NameSets) -> Option
     let defined = variables.iter().filter_map(|name| Some((starts(name)?, Tok::Variable(name.clone()))));
     let user_functions =
         functions.iter().filter_map(|name| Some((starts(name)?, Tok::UserFunction(name.clone()))));
+    let unit_vectors =
+        UNIT_VECTORS.into_iter().filter_map(|name| Some((starts(name)?, Tok::Variable(name.to_string()))));
     let keyword = starts("defined").map(|length| (length, Tok::Defined));
     // Defined names never equal a built-in one, so the longest is unique.
     builtins
@@ -328,6 +336,7 @@ fn longest_known_name(word: &[char], (variables, functions): NameSets) -> Option
         .chain(defined)
         .chain(user_functions)
         .chain(keyword)
+        .chain(unit_vectors)
         .max_by_key(|(length, _)| *length)
 }
 

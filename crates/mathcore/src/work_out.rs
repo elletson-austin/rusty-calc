@@ -24,6 +24,7 @@ use crate::lang::expr::{
 use crate::lang::number::Number;
 use crate::lang::parser::{TOO_DEEP, read};
 use crate::lang::syntax::{Syntax, SyntaxCondition};
+use crate::lang::tokenizer::UNIT_VECTORS;
 use crate::numeric::compile::compile;
 use crate::tangent::tangent_call;
 
@@ -308,6 +309,13 @@ impl WorkOut<'_> {
     /// A name: a defined constant's value, or a variable.
     #[inline(never)]
     fn name(&self, name: &str, pos: usize) -> Result<Expr> {
+        if UNIT_VECTORS.contains(&name) {
+            // display only so far: vectors can't be added or scaled in a formula
+            return Err(MathError::at(
+                format!("{name} is a unit vector, a mark for the display: a vector is written (x, y, z)"),
+                pos,
+            ));
+        }
         if self.defs.is_broken(name) {
             return Err(MathError::at(format!("uses {name}, which has an error"), pos));
         }
@@ -485,6 +493,14 @@ fn integrate_call(args: Vec<Expr>, pos: usize) -> Result<Expr> {
 #[inline(never)] // out of `expr`'s frame, which every level of nesting takes
 fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
     let wrong_count = |count: usize| MathError::at(format!("{name}() can't take {count} argument(s)"), pos);
+
+    if name == "vec" {
+        // display only: vec(p) means p (display.md, decision 6); the display draws the arrow
+        return match <[Expr; 1]>::try_from(args) {
+            Ok([e]) => Ok(e),
+            Err(args) => Err(wrong_count(args.len())),
+        };
+    }
 
     if name == "approx" {
         return match <[Expr; 1]>::try_from(args) {

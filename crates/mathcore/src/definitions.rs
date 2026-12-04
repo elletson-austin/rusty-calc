@@ -34,7 +34,7 @@ use crate::lang::components::{component_name, rewrite_fields, split_tuple, vecto
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 use crate::lang::number::Number;
-use crate::lang::tokenizer::{Tok, function_names, tokenize_with};
+use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
 use crate::numeric::compile::compile;
 use crate::work_out::{Constants, parse_in, parse_keeping, vector_operation_parts};
 
@@ -208,7 +208,8 @@ fn check_name(name: &str) -> Result<()> {
     if !name.chars().all(|c| c.is_ascii_alphabetic()) {
         return Err(MathError::new(format!("Names are letters only, not '{name}'")));
     }
-    let builtin = function_names().chain(Constant::ALL.map(Constant::name)).any(|n| n == name);
+    let builtin =
+        function_names().chain(Constant::ALL.map(Constant::name)).chain(UNIT_VECTORS).any(|n| n == name);
     if builtin {
         return Err(MathError::new(format!("'{name}' is a built-in name")));
     }
