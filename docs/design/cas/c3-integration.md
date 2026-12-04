@@ -137,3 +137,16 @@ work_out.rs        integrate(f, x) → antiderivative; integrate(f, t, a, b) →
   table fails it) and `exact_definite_integrals_match_numeric`; stress: every deepest
   expression integrated on the 1 MB stack, and integrands with no antiderivative stop
   quickly. Full tier 931, 20k properties, screenshots.
+
+## I: 1/Qⁿ by the reduction formula, as built (2026-12-03)
+
+`cas/quadratic_power.rs`: ∫ dx/(ax² + bx + c)ⁿ for Δ = 4ac − b² > 0 and 2 ≤ n ≤
+`MAX_QUADRATIC_POWER` (16), by Stewart's reduction, ∫ 1/Qᵐ⁺¹ = (2ax + b)/(mΔQᵐ) +
+2(2m − 1)a/(mΔ)·∫ 1/Qᵐ, a loop from `quadratic`'s ∫ 1/Q (its atan). Tried right after
+`quadratic`, so before partial fractions, substitution and the Risch algorithm; step
+`Step::Reduction("1/Qⁿ")`. Real roots (Δ ≤ 0) are left to partial fractions; past the cap
+nothing is found (the Risch algorithm's bounds refuse n = 17 too). The answers equal what
+the Risch rational case gave, printed slightly differently (1/(x² + 1)³ keeps (x² + 1)² in
+its denominator, not x⁴ + 2x² + 1). `quadratic_to_a_power_by_reduction` in
+`tests/integrate.rs` differentiates each back; the Risch test that checked its step now
+uses (3x² + 1)/(x² − 3)².

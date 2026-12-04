@@ -5,6 +5,7 @@
 //! ∫ (f + g), ∫ c·f        linearity: term by term, constants out
 //! ∫ xⁿ, ∫ sin(ax + b), …  the table, also with a linear argument
 //! ∫ 1/Q, ∫ x/Q            a quadratic Q: atan or ln, by completing the square
+//! ∫ 1/Qⁿ, n ≥ 2          a quadratic to a power: the reduction formula (`quadratic_power`)
 //! ∫ polynomial            term by term
 //! ∫ p/q                   partial fractions (`apart`), then the table
 //! ∫ g(u)·u′               u-substitution (derivative-divides)
@@ -29,6 +30,7 @@ use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
 use crate::cas::canon::{Canon, Piece};
 use crate::cas::factor::over_one_denominator;
 use crate::cas::poly::Poly;
+use crate::cas::quadratic_power::quadratic_power;
 use crate::cas::risch::rational::integrate_rational;
 use crate::cas::risch::{Decided, decide};
 use crate::cas::simplify::simplify;
@@ -250,6 +252,9 @@ impl Integrator {
         }
         let whole = factors.iter().map(|(base, k)| power_of(base.clone(), *k)).reduce(mul)?;
         if let Some(found) = self.attempt(|_| quadratic(factors, x)) {
+            return Some(found);
+        }
+        if let Some(found) = self.attempt(|_| quadratic_power(factors, x)) {
             return Some(found);
         }
         if let Some(found) = self.attempt(|_| inverse_sqrt(factors, x)) {
@@ -483,7 +488,7 @@ fn power_rule(base: Expr, r: Rational, a: Rational) -> Option<Expr> {
 /// ∫ 1/Q = 2/√(−D)·atan((2ax + b)/√(−D)) when D < 0, (1/√D)·ln|(2ax + b − √D)/(2ax + b + √D)|
 /// when D > 0, −2/(2ax + b) when D = 0; and ∫ x/Q = ln|Q|/(2a) − (b/2a)·∫ 1/Q. What
 /// partial fractions leave over a quadratic that doesn't factor.
-fn quadratic(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
+pub(super) fn quadratic(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
     let (q, numerator) = match factors {
         [(q, -1)] => (q, None),
         [(n, 1), (q, -1)] | [(q, -1), (n, 1)] => (q, Some(n)),
@@ -557,7 +562,7 @@ pub(super) fn integrate_poly(p: &Poly) -> Option<Poly> {
 }
 
 /// `e` as a polynomial in x with exact coefficients, or `None`.
-fn poly_in(e: &Expr, x: &str) -> Option<Poly> {
+pub(super) fn poly_in(e: &Expr, x: &str) -> Option<Poly> {
     Poly::of(&Canon::of(e)?, &Canon::of(&var(x))?)
 }
 
@@ -664,7 +669,7 @@ pub(super) fn power_of(base: Expr, k: i64) -> Expr {
     if k == 1 { base } else { Expr::bin(BinOp::Pow, base, Expr::int(k)) }
 }
 
-fn var(x: &str) -> Expr {
+pub(super) fn var(x: &str) -> Expr {
     Expr::Var(x.to_string())
 }
 

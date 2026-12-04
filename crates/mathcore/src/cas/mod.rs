@@ -17,6 +17,7 @@ pub(crate) mod linear;
 pub(crate) mod modular;
 pub(crate) mod mpoly;
 pub(crate) mod poly;
+pub(crate) mod quadratic_power;
 pub(crate) mod risch;
 pub(crate) mod simplify;
 pub(crate) mod solve;

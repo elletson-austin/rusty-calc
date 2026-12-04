@@ -86,6 +86,24 @@ fn rational_functions() {
 }
 
 #[test]
+fn quadratic_to_a_power_by_reduction() {
+    // Stewart's reduction formula; each answer is differentiated back by `integral`
+    assert_eq!(integral("1/(1 + x^2)^2"), "(atan(x) + x/(x^2 + 1))/2");
+    for text in
+        ["1/(x^2 + 1)^3", "1/(x^2 + 1)^5", "1/(x^2 + 2x + 5)^2", "3/(2x^2 + x + 1)^4", "1/(x^2 + 1)^16"]
+    {
+        let _ = integral(text);
+        let steps = antiderivative(&p(text), "x").unwrap().steps;
+        assert!(steps.contains(&Step::Reduction("1/Qⁿ")), "∫ {text}: {steps:?}");
+    }
+    // past the cap it falls through, and the Risch algorithm's own bounds say not found
+    assert!(antiderivative(&p("1/(x^2 + 1)^17"), "x").is_err());
+    // real roots are partial fractions' business, not the reduction's
+    let steps = antiderivative(&p("1/(x^2 - 1)^2"), "x").unwrap().steps;
+    assert!(!steps.contains(&Step::Reduction("1/Qⁿ")), "{steps:?}");
+}
+
+#[test]
 fn guards_are_kept() {
     // C2c′: what cancelled in the integrand is still a hole in its antiderivative
     assert_eq!(antiderivative(&p("x/x"), "x").unwrap().result.to_string(), "x {x ≠ 0}");
@@ -408,16 +426,16 @@ fn rational_functions_by_the_risch_algorithm() {
     // atan for the log part; what SIN's partial fractions couldn't (a quadratic to a power)
     assert_eq!(integral("1/(1 + x^2)^2"), "(atan(x) + x/(x^2 + 1))/2");
     assert_eq!(integral("x^5/(x^4 + 1)^2"), "(atan(x^2) - x^2/(x^4 + 1))/4");
-    assert_eq!(integral("1/(x^2 + 1)^3"), "(3*atan(x) + 2*x/(x^4 + 2*x^2 + 1) + 3*x/(x^2 + 1))/8");
+    assert_eq!(integral("1/(x^2 + 1)^3"), "(3*atan(x) + 3*x/(x^2 + 1) + 2*x/(x^2 + 1)^2)/8");
     // complex residues with an irrational imaginary part: atan over ℚ(√3)
     assert_eq!(
         integral("1/(x^2 + x + 1)^2"),
-        "2*(2*atan(2*x*sqrt(3)/3 + sqrt(3)/3)*sqrt(3) + 3*(2*x + 1)/(2*(x^2 + x + 1)))/9"
+        "2*(2*atan(sqrt(3)*(2*x + 1)/3)*sqrt(3) + 3*(2*x + 1)/(2*(x^2 + x + 1)))/9"
     );
     // real irrational residues: logs over ℚ(√3)
     let found = integral("(3x^2 + 1)/(x^2 - 3)^2");
     assert!(found.contains("ln(abs(x - sqrt(3)))"), "{found}");
-    let steps = antiderivative(&p("1/(1 + x^2)^2"), "x").unwrap().steps;
+    let steps = antiderivative(&p("(3x^2 + 1)/(x^2 - 3)^2"), "x").unwrap().steps;
     assert_eq!(steps.last(), Some(&Step::Risch), "{steps:?}");
 }
 
