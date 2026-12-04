@@ -70,6 +70,22 @@ derivative of order 8: too big"); fixing it is a change to the quotient rule in
 `calculus.rs` (or a series-division path for rational f), not to taylor. Where f or a
 derivative isn't a finite number at a, an error (`taylor(sqrt(x), x, 0, 1)`).
 
+**7b, rational f (as built, round 5).** The series-division path, in `taylor.rs`, so `diff`
+and the parity tests are untouched. Tried first: simplifying each derivative before the
+next `diff`: no help (still "too big" at order 7–9, and slower), since the blow-up is in
+one quotient rule step on a sum-of-terms numerator. Now: when `a` is an exact number and f
+is p/q (`over_one_denominator`, then `Poly::of`, exact coefficients, degrees at most
+`MAX_SERIES_DEGREE` = 200) with q(a) ≠ 0, shift both to a (Horner) and divide as power
+series, cₖ = (pₖ − Σⱼ qⱼ cₖ₋ⱼ)/q₀, exact over `Rational` (k ≤ 20, so about 20·deg
+operations, each size-bounded by `Rational`). If f isn't a fraction but f′ is (`atan(x)`,
+`ln(1 + x)`), cₖ = f′'s series coefficient k−1 over k, and c₀ = f(a) the usual way (so
+`atan(1)` stays as `atan(1)`). Anything else (a parameter in f, a point that's an
+expression, a pole at a, too large) goes the derivative way as before: no input turned
+from an answer into an error. Measured in a debug build: `taylor(1/(1+x^2), x, 0, 20)`
+and `atan(x)` 1–2 ms (before: error at order 8 and 9 after 0.8–1 s); x/(1+x+x²),
+(1+x²)⁻² the same. The output is the same shape as before (powers of (x − a), exact
+coefficients, `0.5` for ½ standing alone).
+
 **7d. Piecewise.** A new `Expr` variant holding the pieces: `Vec<(Condition, Expr)>` and
 an optional otherwise (the conditions are the guards' `Condition`, comparisons and sets
 already parsed and compiled). Compiled as a chain of selects (NaN where nothing holds);

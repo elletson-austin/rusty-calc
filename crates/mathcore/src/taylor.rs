@@ -11,9 +11,14 @@
 //! so it keeps the textbook form in powers of (x − a); `expand(taylor(…))` gives powers of x.
 
 use crate::cas::calculus::{diff, substitute};
+use crate::cas::canon::Canon;
+use crate::cas::factor::over_one_denominator;
+use crate::cas::poly::Poly;
 use crate::cas::simplify::simplify;
+use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, free_vars};
+use crate::lang::number::Number;
 use crate::numeric::compile::compile;
 
 /// The highest order `taylor` takes: past it `diff`'s results grow too large to be worth
@@ -60,6 +65,15 @@ pub fn taylor(f: &Expr, x: &str, a: &Expr, order: usize) -> Result<Expr> {
         return Err(MathError::new(format!("taylor's order can't be more than {MAX_TAYLOR_ORDER}")));
     }
     let shift = shift(x, a);
+    if let Some(coefficients) = series_coefficients(f, x, a, order)? {
+        let mut result: Option<Expr> = None;
+        for (k, c) in coefficients.into_iter().enumerate() {
+            if !matches!(&c, Expr::Num(n) if n.is_int(0)) {
+                result = Some(add_term(result, c, &shift, k));
+            }
+        }
+        return Ok(result.unwrap_or(Expr::int(0)));
+    }
     let mut derivative = f.clone();
     let mut factorial = 1i64;
     let mut result: Option<Expr> = None;
@@ -78,6 +92,81 @@ pub fn taylor(f: &Expr, x: &str, a: &Expr, order: usize) -> Result<Expr> {
         result = Some(add_term(result, coefficient, &shift, k));
     }
     Ok(result.unwrap_or(Expr::int(0)))
+}
+
+/// The longest numerator or denominator the series path takes (a longer one goes the
+/// derivative way, which refuses it if it's too big).
+const MAX_SERIES_DEGREE: usize = 200;
+
+/// The exact coefficients c₀..c_order of f's Taylor polynomial when f (or its derivative, so
+/// `atan(x)` and `ln(x + 1)` too) is a fraction of polynomials in `x` with exact
+/// coefficients and a rational point `a`; `None` when it isn't, and the derivative way takes
+/// over. Power-series division, not `diff`: the quotient rule squares the denominator each
+/// time, so `1/(1 + x²)` was out of reach past order 7 (docs/design/analysis.md, 7b).
+fn series_coefficients(f: &Expr, x: &str, a: &Expr, order: usize) -> Result<Option<Vec<Expr>>> {
+    let Some(point) = rational_point(a) else { return Ok(None) };
+    if let Some(c) = series_of_fraction(f, x, &point, order) {
+        return Ok(Some(c.into_iter().map(|q| Expr::Num(Number::Exact(q))).collect()));
+    }
+    // f' a fraction: c_k = f'⁽ᵏ⁻¹⁾(a)/(k − 1)!/k, and c₀ = f(a) from the usual way
+    if order == 0 {
+        return Ok(None);
+    }
+    let Ok(slope) = diff(f, x) else { return Ok(None) };
+    let Some(rest) = series_of_fraction(&slope, x, &point, order - 1) else { return Ok(None) };
+    // f(a) may not be a fraction (atan(1) = pi/4): then it's written as the usual way does
+    let at_a = divided(substitute(f, x, a)?, 1);
+    check_finite(f, x, a, 0, &at_a)?;
+    let mut coefficients = Vec::with_capacity(order + 1);
+    coefficients.push(at_a);
+    for (k, d) in rest.iter().enumerate() {
+        let divisor = Rational::integer(k as i128 + 1);
+        let Some(c) = d.checked_div(&divisor) else { return Ok(None) };
+        coefficients.push(Expr::Num(Number::Exact(c)));
+    }
+    Ok(Some(coefficients))
+}
+
+/// `a` as an exact fraction, if it's a number (negative ones included).
+fn rational_point(a: &Expr) -> Option<Rational> {
+    let (negative, magnitude) = split_sign(a.clone());
+    let Expr::Num(Number::Exact(q)) = magnitude else { return None };
+    Some(if negative { -q } else { q })
+}
+
+/// The first `order + 1` coefficients of f's power series around `a`, for f = p/q with
+/// exact coefficients and q(a) ≠ 0. Shift to a (p(y + a), q(y + a)), then divide:
+/// c_k = (p_k − Σ_{j=1..k} q_j c_{k−j}) / q₀.
+fn series_of_fraction(f: &Expr, x: &str, a: &Rational, order: usize) -> Option<Vec<Rational>> {
+    let canon = Canon::of(f)?;
+    let var = Canon::of(&Expr::var(x))?;
+    let (top, bottom) = over_one_denominator(&canon)?;
+    let (p, q) = (Poly::of(&top, &var)?, Poly::of(&bottom, &var)?);
+    if p.degree().unwrap_or(0) > MAX_SERIES_DEGREE || q.degree().unwrap_or(0) > MAX_SERIES_DEGREE {
+        return None;
+    }
+    let (p, q) = (shifted(&p, a)?, shifted(&q, a)?);
+    let (p, q) = (p.coeffs(), q.coeffs());
+    let q0 = q.first().filter(|q0| !q0.is_zero())?;
+    let mut series: Vec<Rational> = Vec::with_capacity(order + 1);
+    for k in 0..=order {
+        let mut c = p.get(k).cloned().unwrap_or(Rational::ZERO);
+        for j in 1..=k.min(q.len() - 1) {
+            c = c.checked_sub(&q[j].checked_mul(&series[k - j])?)?;
+        }
+        series.push(c.checked_div(q0)?);
+    }
+    Some(series)
+}
+
+/// p(y + a) as a polynomial in y, by Horner's rule.
+fn shifted(p: &Poly, a: &Rational) -> Option<Poly> {
+    let step = Poly::new(vec![a.clone(), Rational::ONE])?;
+    let mut result = Poly::zero();
+    for c in p.coeffs().iter().rev() {
+        result = result.checked_mul(&step)?.checked_add(&Poly::constant(c.clone()))?;
+    }
+    Some(result)
 }
 
 /// `(x − a)`: `x` itself for a = 0, `x + |a|` for a negative number.

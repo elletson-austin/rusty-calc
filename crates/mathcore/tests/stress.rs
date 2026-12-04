@@ -1257,3 +1257,20 @@ fn piecewise_functions_at_the_limits() {
         assert!(parse(&format!("{{{}, 99}}", pieces(65))).is_err());
     });
 }
+
+#[test]
+fn taylor_of_a_wide_fraction_is_bounded() {
+    // 7b: the series path loops over the degrees of f's top and bottom (up to its cap, then
+    // the derivative way), at the order cap, on a small stack. Refusing is fine.
+    for degree in [30, 150, 250] {
+        let bottom = (0..degree).map(|k| format!("{}*x^{k}", k % 7 + 1)).collect::<Vec<_>>().join(" + ");
+        let call = format!("taylor((1 + x)/(1 + x^2 + {bottom}), x, 0, {})", mathcore::MAX_TAYLOR_ORDER);
+        let result = on_small_stack(60, move || parse(&call).map(|_| ()).map_err(|e| e.message));
+        if let Err(message) = result {
+            assert!(
+                message.contains("too big") || message.contains("too deeply") || message.contains("too long"),
+                "{degree}: {message}"
+            );
+        }
+    }
+}

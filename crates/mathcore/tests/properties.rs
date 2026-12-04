@@ -2469,3 +2469,30 @@ proptest! {
         prop_assert!((value - v).abs() <= 1e-9 * (1.0 + v.abs()) && (slope - s).abs() <= 1e-9 * (1.0 + s.abs()));
     }
 }
+
+proptest! {
+    /// 7b: the Taylor polynomial of a fraction of polynomials (power-series division, exact)
+    /// agrees with f near the point: the error is O(h^(n+1)), so tiny at order 14.
+    #[test]
+    fn taylor_of_a_fraction_matches_it_near_the_point(
+        top in prop::collection::vec(-4i64..=4, 1..=4),
+        k in 1i64..=4,
+        shift in -2i64..=2,
+        a in -2i64..=2,
+        h in -0.1f64..0.1,
+    ) {
+        let numerator = top
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("({c})*x^{i}"))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        // 1 + k(x - shift)^2 has no real root; its complex roots are 1/sqrt(k) >= 0.5 away
+        let text = format!("({numerator})/(1 + {k}*(x - ({shift}))^2)");
+        let f = compile(&parse(&text).unwrap(), &["x"]).unwrap();
+        let t = compile(&parse(&format!("taylor({text}, x, {a}, 14)")).unwrap(), &["x"]).unwrap();
+        let x = a as f64 + h;
+        let (fx, tx) = (f.eval(&[x]), t.eval(&[x]));
+        prop_assert!((fx - tx).abs() <= 1e-6 * (1.0 + fx.abs()), "{} vs {} for {} at {}", fx, tx, text, x);
+    }
+}
