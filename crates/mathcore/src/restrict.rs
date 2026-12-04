@@ -159,7 +159,7 @@ pub fn split_restrictions(text: &str) -> (&str, Option<&str>) {
             '(' => parens += 1,
             ')' => parens = parens.saturating_sub(1),
             '{' if parens == 0 => {
-                if braces == 0 && start.is_none() {
+                if braces == 0 && start.is_none() && !has_colon(&text[i..]) {
                     start = Some(i);
                 }
                 braces += 1;
@@ -174,6 +174,26 @@ pub fn split_restrictions(text: &str) -> (&str, Option<&str>) {
         Some(i) => (text[..i].trim_end(), Some(text[i..].trim())),
         None => (text, None),
     }
+}
+
+/// Whether the braces group `text` starts with has a colon directly inside it: a piecewise
+/// function's pieces (`{x < 0: -x, x}`, 7d), which no condition has, so that's a value in
+/// the formula, not restrictions.
+fn has_colon(text: &str) -> bool {
+    let mut depth = 0usize;
+    for ch in text.chars() {
+        if ch == '{' {
+            depth += 1;
+        } else if ch == '}' {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return false;
+            }
+        } else if ch == ':' && depth == 1 {
+            return true;
+        }
+    }
+    false
 }
 
 /// Reads `{…}{…}` (the groups `split_restrictions` gives) against `defs`, so defined
@@ -235,7 +255,9 @@ fn hole(group: &str, defs: &Definitions) -> Result<Condition> {
         | Expr::Call2(..)
         | Expr::Diff(..)
         | Expr::Integrate { .. }
-        | Expr::RootSum { .. } => Err(MathError::new(USAGE)),
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. } => Err(MathError::new(USAGE)),
     }
 }
 

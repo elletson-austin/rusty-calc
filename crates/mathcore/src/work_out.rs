@@ -14,8 +14,11 @@
 use std::collections::BTreeSet;
 
 use crate::definitions::Definitions;
+use crate::lang::analysis::sum_call;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, depth, lift_guards, size};
+use crate::lang::expr::{
+    BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, depth, lift_guards, size,
+};
 use crate::lang::number::Number;
 use crate::lang::parser::{TOO_DEEP, read};
 use crate::lang::syntax::{Syntax, SyntaxCondition};
@@ -102,7 +105,24 @@ impl WorkOut<'_> {
             Syntax::Factorial(operand) => self.expr(operand).map(|e| Expr::call(Func::Factorial, e)),
             Syntax::Abs(operand) => self.expr(operand).map(|e| Expr::call(Func::Abs, e)),
             Syntax::Guarded(value, conditions) => self.guarded(value, conditions),
+            Syntax::Piecewise { pieces, otherwise } => self.piecewise(pieces, otherwise.as_deref()),
         }
+    }
+
+    /// A piecewise function's pieces and its otherwise, each worked out.
+    #[inline(never)]
+    fn piecewise(
+        &mut self,
+        pieces: &[(SyntaxCondition, Syntax)],
+        otherwise: Option<&Syntax>,
+    ) -> Result<Expr> {
+        let mut worked = Vec::with_capacity(pieces.len());
+        for (condition, value) in pieces {
+            let condition = self.condition(condition)?;
+            worked.push((condition, self.expr(value)?));
+        }
+        let otherwise = otherwise.map(|value| self.expr(value)).transpose()?.map(Box::new);
+        Ok(Expr::Piecewise { pieces: worked, otherwise })
     }
 
     /// Each of `syntax` worked out. A loop, not `collect`: in a debug build collecting into
@@ -216,7 +236,11 @@ fn approximate(expr: &Expr) -> Expr {
         Expr::RootSum { poly, var, body } => {
             return Expr::RootSum { poly: poly.clone(), var: var.clone(), body: approx(body) };
         }
-        Expr::Diff(..) | Expr::Integrate { .. } | Expr::Guarded(..) => {
+        Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => {
             return with_approximate_children(expr);
         }
     };
@@ -229,6 +253,8 @@ fn approximate(expr: &Expr) -> Expr {
         | Expr::Diff(..)
         | Expr::Integrate { .. }
         | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
         | Expr::Guarded(..) => false,
     };
     if all_numbers
@@ -358,6 +384,10 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
     }
     if name == "integrate" {
         return integrate_call(args, pos);
+    }
+    if let Some(kind) = SumKind::from_name(name) {
+        // stays in the tree, like integrate(f, t, a, b): its terms are added when evaluated
+        return sum_call(kind, args, pos);
     }
     if name == "rootsum" {
         // stays in the tree, like integrate(f, t, a, b): its roots are found when compiled

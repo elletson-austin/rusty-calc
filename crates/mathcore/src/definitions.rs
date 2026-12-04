@@ -515,6 +515,8 @@ impl Definitions {
                 | Expr::Diff(..)
                 | Expr::Integrate { .. }
                 | Expr::RootSum { .. }
+                | Expr::Sum { .. }
+                | Expr::Piecewise { .. }
                 | Expr::Guarded(..) => Number::Approx(compile(&body, &[])?.eval(&[])),
             };
             if !value.to_f64().is_finite() {
@@ -649,6 +651,8 @@ fn occurrences(expr: &Expr, name: &str) -> usize {
         | Expr::Diff(..)
         | Expr::Integrate { .. }
         | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
         | Expr::Guarded(..) => {
             crate::lang::expr::children(expr).into_iter().map(|e| occurrences(e, name)).sum()
         }

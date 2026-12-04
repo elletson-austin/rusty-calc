@@ -9,7 +9,7 @@ mod ratchet_common;
 use std::collections::BTreeMap;
 
 /// Counts on 2026-12-03 (the text `_ =>`, wherever it is, 129 in all after O7f).
-const COUNTS: [(&str, usize); 51] = [
+const COUNTS: [(&str, usize); 52] = [
     ("crates/app/src/editor.rs", 4),
     ("crates/app/src/editor_keys.rs", 2),
     ("crates/app/src/files.rs", 1),
@@ -26,7 +26,8 @@ const COUNTS: [(&str, usize); 51] = [
     ("crates/document/src/session.rs", 2),
     ("crates/mathcore/src/cas/apart.rs", 1),
     ("crates/mathcore/src/cas/calculus.rs", 1),
-    ("crates/mathcore/src/cas/canon.rs", 8),
+    ("crates/mathcore/src/cas/canon.rs", 7),
+    ("crates/mathcore/src/cas/canon/order.rs", 1), // moved with `walk` out of canon.rs: the same arm
     ("crates/mathcore/src/cas/factor.rs", 2),
     ("crates/mathcore/src/cas/integrate.rs", 7),
     ("crates/mathcore/src/cas/mpoly.rs", 2),

@@ -18,7 +18,9 @@ use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt;
 
-use crate::lang::error::MathError;
+pub use crate::lang::analysis::SumKind;
+use crate::lang::analysis::{Shape, piecewise_lifted, piecewise_text, sum_lifted};
+pub use crate::lang::func::{Constant, Func, Func2};
 use crate::lang::number::Number;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +54,22 @@ pub enum Expr {
         poly: Box<Expr>,
         var: String,
         body: Box<Expr>,
+    },
+    /// `sum(f, n, a, b)` and `product(f, n, a, b)` (7a, docs/design/analysis.md): f's terms
+    /// for the whole numbers from ⌊a⌋ to ⌊b⌋. `var` is bound in `f` only, not in the bounds.
+    Sum {
+        kind: SumKind,
+        f: Box<Expr>,
+        var: String,
+        lo: Box<Expr>,
+        hi: Box<Expr>,
+    },
+    /// A piecewise function (7d), `{x < 0: -x, x}`: the value of the first piece whose
+    /// condition holds, else `otherwise`, else no value. Never without pieces. Each value
+    /// keeps its own conditions (`{x < 0: 1/x {x ≠ 0}, 0}`): they aren't lifted to the top.
+    Piecewise {
+        pieces: Vec<(Condition, Expr)>,
+        otherwise: Option<Box<Expr>>,
     },
     /// An expression and the conditions it holds under: `x {x ≠ 0}`, the value x except at
     /// 0, where it has none (C2c′). The list is never empty. After `lift_guards` it's only
@@ -184,265 +202,6 @@ const NEG_PRECEDENCE: u8 = 3; // -x^2 is -(x^2), but -x*y is (-x)*y
 /// A postfix `!` binds tighter than anything: 2^3! is 2^(3!), -3! is -(3!).
 const POSTFIX_PRECEDENCE: u8 = 5;
 
-/// Built-in functions of one argument.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Func {
-    Sin,
-    Cos,
-    Tan,
-    Asin,
-    Acos,
-    Atan,
-    Sinh,
-    Cosh,
-    Tanh,
-    Asinh,
-    Acosh,
-    Atanh,
-    Sec,
-    Csc,
-    Cot,
-    Asec,
-    Acsc,
-    /// The (0, π) convention: continuous, acot(0) = π/2 (Stewart's calculus).
-    Acot,
-    Sech,
-    Csch,
-    Coth,
-    Asech,
-    Acsch,
-    Acoth,
-    Exp,
-    Log,
-    Ln,
-    Sqrt,
-    Cbrt,
-    Abs,
-    Floor,
-    Ceil,
-    Sign,
-    Gamma,
-    Lgamma,
-    Digamma,
-    /// `x!` = Γ(x + 1). Printed as a postfix `!`; `factorial(x)` reads the same.
-    Factorial,
-    Erf,
-    Erfc,
-}
-
-impl Func {
-    pub const ALL: [Func; 39] = [
-        Func::Sin,
-        Func::Cos,
-        Func::Tan,
-        Func::Asin,
-        Func::Acos,
-        Func::Atan,
-        Func::Sinh,
-        Func::Cosh,
-        Func::Tanh,
-        Func::Asinh,
-        Func::Acosh,
-        Func::Atanh,
-        Func::Sec,
-        Func::Csc,
-        Func::Cot,
-        Func::Asec,
-        Func::Acsc,
-        Func::Acot,
-        Func::Sech,
-        Func::Csch,
-        Func::Coth,
-        Func::Asech,
-        Func::Acsch,
-        Func::Acoth,
-        Func::Exp,
-        Func::Log,
-        Func::Ln,
-        Func::Sqrt,
-        Func::Cbrt,
-        Func::Abs,
-        Func::Floor,
-        Func::Ceil,
-        Func::Sign,
-        Func::Gamma,
-        Func::Lgamma,
-        Func::Digamma,
-        Func::Factorial,
-        Func::Erf,
-        Func::Erfc,
-    ];
-
-    /// Defined for every real number (so cancelling it can't lose a hole: sin(x) − sin(x)
-    /// needs no guard, ln(x) − ln(x) does).
-    #[must_use]
-    pub fn is_total(self) -> bool {
-        match self {
-            Func::Sin
-            | Func::Cos
-            | Func::Atan
-            | Func::Acot
-            | Func::Sinh
-            | Func::Cosh
-            | Func::Tanh
-            | Func::Asinh
-            | Func::Sech
-            | Func::Exp
-            | Func::Cbrt
-            | Func::Abs
-            | Func::Floor
-            | Func::Ceil
-            | Func::Sign
-            | Func::Erf
-            | Func::Erfc => true,
-            Func::Tan
-            | Func::Asin
-            | Func::Acos
-            | Func::Acosh
-            | Func::Atanh
-            | Func::Sec
-            | Func::Csc
-            | Func::Cot
-            | Func::Asec
-            | Func::Acsc
-            | Func::Csch
-            | Func::Coth
-            | Func::Asech
-            | Func::Acsch
-            | Func::Acoth
-            | Func::Log
-            | Func::Ln
-            | Func::Sqrt
-            | Func::Gamma
-            | Func::Lgamma
-            | Func::Digamma
-            | Func::Factorial => false,
-        }
-    }
-
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Func::Sin => "sin",
-            Func::Cos => "cos",
-            Func::Tan => "tan",
-            Func::Asin => "asin",
-            Func::Acos => "acos",
-            Func::Atan => "atan",
-            Func::Sinh => "sinh",
-            Func::Cosh => "cosh",
-            Func::Tanh => "tanh",
-            Func::Asinh => "asinh",
-            Func::Acosh => "acosh",
-            Func::Atanh => "atanh",
-            Func::Sec => "sec",
-            Func::Csc => "csc",
-            Func::Cot => "cot",
-            Func::Asec => "asec",
-            Func::Acsc => "acsc",
-            Func::Acot => "acot",
-            Func::Sech => "sech",
-            Func::Csch => "csch",
-            Func::Coth => "coth",
-            Func::Asech => "asech",
-            Func::Acsch => "acsch",
-            Func::Acoth => "acoth",
-            Func::Exp => "exp",
-            Func::Log => "log",
-            Func::Ln => "ln",
-            Func::Sqrt => "sqrt",
-            Func::Cbrt => "cbrt",
-            Func::Abs => "abs",
-            Func::Floor => "floor",
-            Func::Ceil => "ceil",
-            Func::Sign => "sign",
-            Func::Gamma => "gamma",
-            Func::Lgamma => "lgamma",
-            Func::Digamma => "digamma",
-            Func::Factorial => "factorial",
-            Func::Erf => "erf",
-            Func::Erfc => "erfc",
-        }
-    }
-
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Func> {
-        Func::ALL.into_iter().find(|f| f.name() == name)
-    }
-}
-
-/// Built-in functions of two arguments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Func2 {
-    Min,
-    Max,
-    /// `polygamma(n, x)`: the n-th derivative of digamma. n is a whole number (0 to
-    /// `MAX_POLYGAMMA_ORDER`), and can't depend on the variable `diff` is taking.
-    Polygamma,
-    /// `beta(a, b)` = Γ(a)Γ(b)/Γ(a + b), for any a and b (6c).
-    Beta,
-    /// `besselJ(n, x)`: the Bessel function Jₙ (6d). n is a whole number (up to
-    /// `MAX_BESSEL_ORDER` either way), and can't depend on the variable `diff` is taking.
-    /// Spelled as Desmos does, the one capital letter among the names.
-    BesselJ,
-}
-
-impl Func2 {
-    pub const ALL: [Func2; 5] = [Func2::Min, Func2::Max, Func2::Polygamma, Func2::Beta, Func2::BesselJ];
-
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Func2::Min => "min",
-            Func2::Max => "max",
-            Func2::Polygamma => "polygamma",
-            Func2::Beta => "beta",
-            Func2::BesselJ => "besselJ",
-        }
-    }
-
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Func2> {
-        Func2::ALL.into_iter().find(|f| f.name() == name)
-    }
-}
-
-/// The named constants. No `Number` holds them exactly: they stay symbols (as in
-/// Mathematica and SymPy). π and e are irrational, and `compile` turns them into f64s; i,
-/// the imaginary unit (C4b, values.md decision 4), is no real number at all: Canon knows
-/// i² = −1, and the real compiler refuses it (`real_value`) until Step 8.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Constant {
-    Pi,
-    E,
-    I,
-}
-
-impl Constant {
-    pub const ALL: [Constant; 3] = [Constant::Pi, Constant::E, Constant::I];
-
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Constant::Pi => "pi",
-            Constant::E => "e",
-            Constant::I => "i",
-        }
-    }
-
-    /// The nearest f64, for a real constant; i has none, so it's refused with a message
-    /// saying why (what `compile` says of `y = i*x`).
-    pub fn real_value(self) -> Result<f64, MathError> {
-        match self {
-            Constant::Pi => Ok(std::f64::consts::PI),
-            Constant::E => Ok(std::f64::consts::E),
-            Constant::I => Err(MathError::new(
-                "i is the imaginary unit, and complex values can't be plotted or evaluated yet",
-            )),
-        }
-    }
-}
-
 // ---- constructors, so building trees reads like the math --------------------
 
 impl Expr {
@@ -498,6 +257,9 @@ impl Expr {
 
     /// The same kind of node with new children (in `children`'s order).
     pub(crate) fn with_children(&self, parts: Vec<Expr>) -> Expr {
+        if let Some(shape @ Shape::Piecewise { .. }) = Shape::of(self) {
+            return shape.rebuild(parts);
+        }
         let mut parts = parts.into_iter();
         if let Expr::Guarded(_, conditions) = self {
             let value = parts.next().expect("a guarded node has a value");
@@ -516,7 +278,10 @@ impl Expr {
                 Expr::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() }
             }
             Expr::RootSum { var, .. } => Expr::RootSum { poly: next(), var: var.clone(), body: next() },
-            Expr::Guarded(..) => unreachable!("handled above"),
+            Expr::Sum { kind, var, .. } => {
+                Expr::Sum { kind: *kind, f: next(), var: var.clone(), lo: next(), hi: next() }
+            }
+            Expr::Piecewise { .. } | Expr::Guarded(..) => unreachable!("handled above"),
         }
     }
 }
@@ -535,12 +300,18 @@ pub fn lift_guards(expr: &Expr) -> Expr {
 }
 
 /// The recursion only, in a small frame; the work is in `assemble_lifted`.
-fn lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
+pub(crate) fn lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
     if let Expr::Integrate { .. } = expr {
         return integral_lifted(expr, out);
     }
     if let Expr::RootSum { .. } = expr {
         return root_sum_lifted(expr, out);
+    }
+    if let Expr::Sum { .. } = expr {
+        return sum_lifted(expr, out);
+    }
+    if let Expr::Piecewise { .. } = expr {
+        return piecewise_lifted(expr, out);
     }
     let mut parts = Vec::new();
     for child in children(expr) {
@@ -618,11 +389,18 @@ pub const MAX_DEPTH: usize = 100;
 /// The most nodes a derivative may have: repeated `diff` of a product grows exponentially.
 pub const MAX_SIZE: usize = 20_000;
 
-/// Levels in the tree: 1 for `x`, 2 for `-x`, 3 for `x + y*z`.
+/// Levels in the tree: 1 for `x`, 2 for `-x`, 3 for `x + y*z`. A sum, product or piecewise
+/// function counts as `HEAVY_LEVELS`: the frames it takes on every recursive path (compile,
+/// simplify, diff) are ~2× a call's in a debug build, so a tree of them nests a third as
+/// deep, and `MAX_DEPTH` still means what it promises about the stack (7a, 7d).
 #[must_use]
 pub fn depth(expr: &Expr) -> usize {
-    1 + children(expr).iter().map(|c| depth(c)).max().unwrap_or(0)
+    let own = if matches!(expr, Expr::Sum { .. } | Expr::Piecewise { .. }) { HEAVY_LEVELS } else { 1 };
+    own + children(expr).iter().map(|c| depth(c)).max().unwrap_or(0)
 }
+
+/// What one `Sum` or `Piecewise` node counts as in `depth`.
+const HEAVY_LEVELS: usize = 3;
 
 /// Nodes in the tree: 1 for `x`, 5 for `x + y*z`.
 #[must_use]
@@ -636,7 +414,18 @@ pub fn children(expr: &Expr) -> Vec<&Expr> {
         Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => vec![f],
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => vec![a, b],
         Expr::Integrate { f, lo, hi, .. } => vec![f, lo, hi],
+        Expr::Sum { f, lo, hi, .. } => vec![f, lo, hi],
         Expr::RootSum { poly, body, .. } => vec![poly, body],
+        // each piece's condition, then its value; then the otherwise
+        Expr::Piecewise { pieces, otherwise } => {
+            let mut all: Vec<&Expr> = Vec::new();
+            for (condition, value) in pieces {
+                all.extend(condition.exprs());
+                all.push(value);
+            }
+            all.extend(otherwise.iter().map(|e| &**e));
+            all
+        }
         Expr::Guarded(value, conditions) => {
             let mut all = vec![&**value];
             all.extend(conditions.iter().flat_map(Condition::exprs));
@@ -668,7 +457,7 @@ fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
         Expr::Var(name) => {
             vars.insert(name.clone());
         }
-        Expr::Integrate { f, var, lo, hi } => {
+        Expr::Integrate { f, var, lo, hi } | Expr::Sum { f, var, lo, hi, .. } => {
             let mut inner = free_vars(f);
             inner.remove(var);
             vars.extend(inner);
@@ -687,6 +476,7 @@ fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
         | Expr::Call(..)
         | Expr::Call2(..)
         | Expr::Diff(..)
+        | Expr::Piecewise { .. }
         | Expr::Guarded(..) => {
             for child in children(expr) {
                 collect_free_vars(child, vars);
@@ -714,7 +504,7 @@ pub fn format_number(value: f64) -> String {
     }
 }
 
-fn to_text(expr: &Expr, parent_prec: u8) -> String {
+pub(crate) fn to_text(expr: &Expr, parent_prec: u8) -> String {
     let wrap = |text: String, needs_parens: bool| if needs_parens { format!("({text})") } else { text };
     match expr {
         // an exact negative number reads like unary minus, and a fraction like a division:
@@ -757,6 +547,10 @@ fn to_text(expr: &Expr, parent_prec: u8) -> String {
         Expr::RootSum { poly, var, body } => {
             format!("rootsum({}, {var}, {})", to_text(poly, 0), to_text(body, 0))
         }
+        Expr::Sum { kind, f, var, lo, hi } => {
+            format!("{}({}, {var}, {}, {})", kind.name(), to_text(f, 0), to_text(lo, 0), to_text(hi, 0))
+        }
+        Expr::Piecewise { pieces, otherwise } => piecewise_text(pieces, otherwise.as_deref()),
         // braces bind loosest: anywhere but at the top (or in an argument) it's in parentheses
         Expr::Guarded(value, conditions) => {
             wrap(guarded_text(to_text(value, 0), conditions), parent_prec > 0)
@@ -774,16 +568,25 @@ fn guarded_text(value: String, conditions: &[Condition]) -> String {
 /// `{x ≠ 0}`, `{-1 ≤ x ≤ 1}`, `{tan(x) defined}`, `{n in Z}`.
 impl fmt::Display for Condition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{{{}}}", self.inside())
+    }
+}
+
+impl Condition {
+    /// What's between the braces: `x ≠ 0`, `-1 ≤ x ≤ 1`. Also what a piecewise function's
+    /// piece starts with, before its colon.
+    #[must_use]
+    pub fn inside(&self) -> String {
         match self {
-            Condition::NonZero(e) => write!(f, "{{{e} ≠ 0}}"),
-            Condition::Defined(e) => write!(f, "{{{e} defined}}"),
-            Condition::Integer(e) => write!(f, "{{{e} in Z}}"),
+            Condition::NonZero(e) => format!("{e} ≠ 0"),
+            Condition::Defined(e) => format!("{e} defined"),
+            Condition::Integer(e) => format!("{e} in Z"),
             Condition::Compare { sides, ops } => {
-                write!(f, "{{{}", sides[0])?;
+                let mut text = sides[0].to_string();
                 for (op, side) in ops.iter().zip(&sides[1..]) {
-                    write!(f, " {} {side}", op.symbol())?;
+                    text.push_str(&format!(" {} {side}", op.symbol()));
                 }
-                write!(f, "}}")
+                text
             }
         }
     }

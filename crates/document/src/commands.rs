@@ -83,6 +83,9 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   steps integrate(f, x)    how the antiderivative was found, a step per line, then the answer
   rootsum(p, z, f)         the sum of f over the roots z of the polynomial p
   F(x, y, z) = (x, y, z)   a vector field (also F(x, y)); show F(1, 2, 3), F(1, 2, 3).x; arrows under it
+  sum(f, n, a, b)          f added for n from floor(a) to floor(b): sum(1/n^2, n, 1, x) is a staircase
+  product(f, n, a, b)      the same, multiplied (at most 100000 terms; none is 0, or 1 for a product)
+  {x < 0: -x, x}           piecewise: the first value whose condition holds, a last one for the rest
   f {n in Z}               n a whole number: show cos(pi*n) {n in Z} is (-1)^n {n in Z}";
 
 /// One typed line, read. Text that's math (an equation, an expression) stays text: the

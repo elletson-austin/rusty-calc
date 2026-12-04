@@ -118,6 +118,8 @@ fn lower(e: &Expr, z: &str, scope: &[String], at: &[Complex<f64>]) -> Result<CNo
         Expr::Diff(..) => unreachable!("compile() expanded every diff()"),
         Expr::Integrate { .. } => return Err(cannot("integrate")),
         Expr::RootSum { .. } => return Err(cannot("rootsum")),
+        Expr::Sum { kind, .. } => return Err(cannot(kind.name())),
+        Expr::Piecewise { .. } => return Err(cannot("a piecewise function")),
         Expr::Guarded(..) => return Err(cannot("conditions")),
     })
 }

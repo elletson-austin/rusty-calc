@@ -230,7 +230,9 @@ fn undoing<'a>(node: &'a Expr, x: &str, guards: &mut Vec<Condition>) -> Option<(
         | Expr::Call2(..)
         | Expr::Diff(..)
         | Expr::Integrate { .. }
-        | Expr::RootSum { .. } => return None,
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. } => return None,
     })
 }
 

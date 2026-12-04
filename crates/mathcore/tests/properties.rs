@@ -706,6 +706,7 @@ fn all_approximate(e: &Expr) -> bool {
         Expr::Integrate { f, lo, hi, .. } => all_approximate(f) && all_approximate(lo) && all_approximate(hi),
         // approx() keeps the polynomial exact: its roots are found from exact coefficients
         Expr::RootSum { body, .. } => all_approximate(body),
+        Expr::Sum { .. } | Expr::Piecewise { .. } => mathcore::children(e).into_iter().all(all_approximate),
         Expr::Guarded(v, _) => all_approximate(v),
     }
 }
@@ -787,7 +788,12 @@ fn no_part_is_huge(e: &Expr, x: f64, y: f64) -> bool {
             Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => true,
             Expr::Neg(a) | Expr::Call(_, a) => no_part_is_huge(a, x, y),
             Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => no_part_is_huge(a, x, y) && no_part_is_huge(b, x, y),
-            Expr::Diff(..) | Expr::Integrate { .. } | Expr::RootSum { .. } | Expr::Guarded(..) => true, // not generated here
+            Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Sum { .. }
+            | Expr::Piecewise { .. }
+            | Expr::Guarded(..) => true, // not generated here
         }
 }
 
@@ -799,6 +805,7 @@ fn has_approximate(e: &Expr) -> bool {
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => has_approximate(a) || has_approximate(b),
         Expr::Integrate { f, lo, hi, .. } => has_approximate(f) || has_approximate(lo) || has_approximate(hi),
         Expr::RootSum { poly, body, .. } => has_approximate(poly) || has_approximate(body),
+        Expr::Sum { .. } | Expr::Piecewise { .. } => mathcore::children(e).into_iter().any(has_approximate),
         Expr::Guarded(v, _) => has_approximate(v),
     }
 }
@@ -876,7 +883,12 @@ fn defined_at(e: &Expr, x: f64, y: f64) -> bool {
             Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => true,
             Expr::Neg(a) | Expr::Call(_, a) => defined_at(a, x, y),
             Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => defined_at(a, x, y) && defined_at(b, x, y),
-            Expr::Diff(..) | Expr::Integrate { .. } | Expr::RootSum { .. } | Expr::Guarded(..) => true, // not generated here
+            Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Sum { .. }
+            | Expr::Piecewise { .. }
+            | Expr::Guarded(..) => true, // not generated here
         }
 }
 
@@ -991,6 +1003,7 @@ fn has_huge_number(e: &Expr) -> bool {
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => has_huge_number(a) || has_huge_number(b),
         Expr::Integrate { f, lo, hi, .. } => has_huge_number(f) || has_huge_number(lo) || has_huge_number(hi),
         Expr::RootSum { poly, body, .. } => has_huge_number(poly) || has_huge_number(body),
+        Expr::Sum { .. } | Expr::Piecewise { .. } => mathcore::children(e).into_iter().any(has_huge_number),
         Expr::Guarded(v, _) => has_huge_number(v),
     }
 }
@@ -1089,6 +1102,9 @@ fn has_product_of_sum(e: &Expr) -> bool {
             has_product_of_sum(f) || has_product_of_sum(lo) || has_product_of_sum(hi)
         }
         Expr::RootSum { poly, body, .. } => has_product_of_sum(poly) || has_product_of_sum(body),
+        Expr::Sum { .. } | Expr::Piecewise { .. } => {
+            mathcore::children(e).into_iter().any(has_product_of_sum)
+        }
         Expr::Guarded(v, _) => has_product_of_sum(v),
     }
 }
@@ -1140,7 +1156,12 @@ fn overflows(e: &Expr, x: f64, y: f64) -> bool {
         Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => false,
         Expr::Neg(a) | Expr::Call(_, a) => overflows(a, x, y),
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => overflows(a, x, y) || overflows(b, x, y),
-        Expr::Diff(..) | Expr::Integrate { .. } | Expr::RootSum { .. } | Expr::Guarded(..) => false, // not generated here
+        Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => false, // not generated here
     }
 }
 
@@ -2310,5 +2331,141 @@ proptest! {
             prop_assert!(r.abs() <= half_width as f64, "{}: {} out of range", text, r);
             prop_assert!(f.eval(&[*r]).abs() < 1e-6, "{}: f({}) = {}", text, r, f.eval(&[*r]));
         }
+    }
+}
+
+// ---- Step 7: sums, products and piecewise functions ----
+
+/// A sum, a product or a piecewise function over random parts, with conditions of every kind.
+fn analysis_expr() -> impl Strategy<Value = Expr> {
+    let kind = prop::sample::select(vec![mathcore::SumKind::Sum, mathcore::SumKind::Product]);
+    let sum = (kind, unguarded_expr(), var_name(), unguarded_expr(), unguarded_expr()).prop_map(
+        |(kind, f, var, lo, hi)| Expr::Sum { kind, f: Box::new(f), var, lo: Box::new(lo), hi: Box::new(hi) },
+    );
+    let piece = (condition(unguarded_expr()), unguarded_expr());
+    let piecewise = (prop::collection::vec(piece, 1..4), prop::option::of(unguarded_expr()))
+        .prop_map(|(pieces, otherwise)| Expr::Piecewise { pieces, otherwise: otherwise.map(Box::new) });
+    prop_oneof![sum, piecewise]
+}
+
+/// Both NaN, or equal.
+fn same_value(a: f64, b: f64) -> bool {
+    (a.is_nan() && b.is_nan()) || a == b
+}
+
+/// `0 < 1` and `1 < 0`.
+fn comparison(holds: bool) -> Condition {
+    let (a, b) = if holds { (0, 1) } else { (1, 0) };
+    Condition::Compare { sides: vec![Expr::int(a), Expr::int(b)], ops: vec![Rel::Less] }
+}
+
+proptest! {
+    /// Printing then parsing gives back the very same sum, product or piecewise tree, also
+    /// with others around it.
+    #[test]
+    fn analysis_nodes_print_and_read_back(e in analysis_expr(), around in unguarded_expr()) {
+        let text = e.to_string();
+        prop_assert_eq!(parse(&text), Ok(e.clone()), "printed as {}", text);
+        let wrapped = Expr::bin(BinOp::Add, around, Expr::negate(e));
+        let text = wrapped.to_string();
+        prop_assert_eq!(parse(&text), Ok(wrapped), "printed as {}", text);
+    }
+
+    /// A sum is the sum of its terms, a product the product of its terms, in order.
+    #[test]
+    fn a_sum_is_its_terms(
+        c in -5i32..5, a in -6i32..6, len in 0i32..8, x in -3.0f64..3.0, product in any::<bool>()
+    ) {
+        let b = a + len - 1; // len 0 is the empty range
+        let name = if product { "product" } else { "sum" };
+        let body = format!("{c} + n*x/4 - n^2/9");
+        let whole = compile(&parse(&format!("{name}({body}, n, {a}, {b})")).unwrap(), &["x"]).unwrap().eval(&[x]);
+        let term = compile(&parse(&body).unwrap(), &["n", "x"]).unwrap();
+        let mut expected = if product { 1.0 } else { 0.0 };
+        for n in a..=b {
+            let t = term.eval(&[f64::from(n), x]);
+            expected = if product { expected * t } else { expected + t };
+        }
+        prop_assert!(same_value(whole, expected), "{} {}..{}: {} vs {}", name, a, b, whole, expected);
+    }
+
+    /// A range splits anywhere: Σₐᵇ = Σₐ^(m−1) + Σₘᵇ, and the same for a product.
+    #[test]
+    fn a_range_splits_at_any_point(a in -5i32..5, len in 1i32..9, cut in 0i32..9, x in -2.0f64..2.0) {
+        let b = a + len - 1;
+        let m = a + cut.min(len); // a ..= b + 1
+        let at = |text: String| compile(&parse(&text).unwrap(), &["x"]).unwrap().eval(&[x]);
+        let body = "1 + n*x/7";
+        for (name, product) in [("sum", false), ("product", true)] {
+            let whole = at(format!("{name}({body}, n, {a}, {b})"));
+            let low = at(format!("{name}({body}, n, {a}, {})", m - 1));
+            let high = at(format!("{name}({body}, n, {m}, {b})"));
+            let parts = if product { low * high } else { low + high };
+            prop_assert!(
+                (whole - parts).abs() <= 1e-9 * (1.0 + whole.abs()),
+                "{} {}..{} at {}: {} vs {}", name, a, b, m, whole, parts
+            );
+        }
+    }
+
+    /// The bounds are floored: a sum at x is the sum at ⌊x⌋.
+    #[test]
+    fn a_sum_is_a_staircase(x in -3.0f64..30.0) {
+        let f = compile(&parse("sum(1/n^2, n, 1, x)").unwrap(), &["x"]).unwrap();
+        prop_assert!(same_value(f.eval(&[x]), f.eval(&[x.floor()])));
+    }
+
+    /// A piecewise function whose condition always holds is its value; one whose condition
+    /// never holds is its otherwise, or has no value.
+    #[test]
+    fn a_condition_that_always_holds_is_no_condition(
+        e in unguarded_expr(), other in prop::option::of(unguarded_expr()), x in -4.0f64..4.0
+    ) {
+        let inputs = ["a", "b", "s", "t", "x", "y", "z"];
+        let point = [x, -x, x / 2.0, 1.0, x, 2.0, -1.5];
+        let piecewise = |holds: bool| Expr::Piecewise {
+            pieces: vec![(comparison(holds), e.clone())],
+            otherwise: other.clone().map(Box::new),
+        };
+        let Ok(plain) = compile(&e, &inputs) else { return Ok(()) };
+        let (Ok(always), Ok(never)) = (compile(&piecewise(true), &inputs), compile(&piecewise(false), &inputs)) else {
+            return Ok(()); // an i somewhere: nothing to evaluate
+        };
+        prop_assert!(same_value(always.eval(&point), plain.eval(&point)));
+        let expected = match &other {
+            Some(o) => compile(o, &inputs).map_or(f64::NAN, |f| f.eval(&point)),
+            None => f64::NAN,
+        };
+        prop_assert!(same_value(never.eval(&point), expected));
+    }
+
+    /// The first piece that holds wins, however the pieces after it read.
+    #[test]
+    fn the_first_piece_that_holds_wins(
+        first in unguarded_expr(), later in unguarded_expr(), x in -4.0f64..4.0
+    ) {
+        let inputs = ["a", "b", "s", "t", "x", "y", "z"];
+        let point = [x, -x, x / 2.0, 1.0, x, 2.0, -1.5];
+        let chain = Expr::Piecewise {
+            pieces: vec![(comparison(true), first.clone()), (comparison(true), later)],
+            otherwise: None,
+        };
+        let (Ok(chain), Ok(first)) = (compile(&chain, &inputs), compile(&first, &inputs)) else { return Ok(()) };
+        prop_assert!(same_value(chain.eval(&point), first.eval(&point)));
+    }
+
+    /// A sum's derivative is the sum of the terms' derivatives (D1's duals, termwise),
+    /// and the dual value is the plain one.
+    #[test]
+    fn dual_numbers_add_the_terms_derivatives(a in 1i32..4, len in 1i32..6, x in 0.2f64..2.0) {
+        let b = a + len - 1;
+        let f = compile(&parse(&format!("sum(x^n/n, n, {a}, {b})")).unwrap(), &["x"]).unwrap();
+        let (value, slope) = f.eval_jvp(&[x], &[1.0]);
+        let (mut v, mut s) = (0.0, 0.0);
+        for n in a..=b {
+            v += x.powi(n) / f64::from(n);
+            s += x.powi(n - 1);
+        }
+        prop_assert!((value - v).abs() <= 1e-9 * (1.0 + v.abs()) && (slope - s).abs() <= 1e-9 * (1.0 + s.abs()));
     }
 }

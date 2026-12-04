@@ -87,6 +87,12 @@ fn shapes() -> Vec<Shape> {
         ("1/(1/(…))", |n| format!("{}x{}", "1/(".repeat(n), ")".repeat(n))),
         ("x/x/x/…", |n| vec!["x"; n].join("/")),
         ("ln(ln(…))", |n| format!("{}x{}", "ln(".repeat(n), ")".repeat(n))),
+        // a sum inside a bound of a sum (7a): the cost adds up, where nested in the body it
+        // multiplies (`deep_sums_in_the_body`)
+        ("sum(1, n, 1, sum(…))", |n| format!("{}x{}", "sum(1, n, 1, ".repeat(n), ")".repeat(n))),
+        // piecewise functions inside the otherwise, and inside a piece (7d)
+        ("{x<0: 1, {x<0: 1, …}}", |n| format!("{}x{}", "{x<0: 1, ".repeat(n), "}".repeat(n))),
+        ("{x<0: {x<0: …, 1}, 1}", |n| format!("{}x{}", "{x<0: ".repeat(n), ", 1}".repeat(n))),
     ]
 }
 
@@ -1201,4 +1207,53 @@ fn numeric_roots_are_bounded() {
         // an answer or an error, never a crash or a hang
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
+}
+
+/// Sums nested in each other's bodies (7a): the deepest parse, print, simplify and differentiate
+/// on a 1 MB stack, and compiling them is refused for its cost (100 000 terms of 100 000
+/// terms…), not crashed or hung.
+#[test]
+fn deep_sums_in_the_body() {
+    on_small_stack(60, || {
+        let make = |n: usize| format!("{}x{}", "sum(".repeat(n), ", n, 1, 2)".repeat(n));
+        let text = deepest_accepted(make);
+        let e = parse(&text).unwrap();
+        assert_eq!(parse(&e.to_string()).unwrap(), e);
+        let _ = simplify(&e);
+        let _ = diff(&e, "x");
+        let error = compile(&e, &["x"]).err();
+        // two terms at each level: 3^n evaluations, far past the cost limit
+        assert!(error.is_some_and(|e| e.message.contains("evaluations")), "refused for its cost");
+    });
+}
+
+/// A sum with 100 000 terms (the cap) and one past it, with variable bounds, on a 1 MB stack.
+#[test]
+fn a_sum_at_the_term_cap() {
+    on_small_stack(60, || {
+        let f = compile(&parse("sum(1/n^2, n, 1, x)").unwrap(), &["x"]).unwrap();
+        assert!(f.eval(&[100_000.0]).is_finite());
+        assert!(f.eval(&[100_001.0]).is_nan());
+        assert!(f.eval_jvp(&[100_000.0], &[1.0]).0.is_finite());
+        let product = compile(&parse("product(1 + 1/n^2, n, 1, x)").unwrap(), &["x"]).unwrap();
+        assert!(product.eval(&[100_000.0]).is_finite());
+        // a sum in the bound of a sum, each past the cap: still undefined, not slow
+        let nested = compile(&parse("sum(1, n, 1, sum(1, m, 1, x))").unwrap(), &["x"]).unwrap();
+        assert!(nested.eval(&[100_001.0]).is_nan());
+    });
+}
+
+/// Piecewise functions at the piece limit and past it.
+#[test]
+fn piecewise_functions_at_the_limits() {
+    on_small_stack(60, || {
+        let pieces = |n: usize| (0..n).map(|k| format!("x < {k}: {k}")).collect::<Vec<_>>().join(", ");
+        let at_limit = parse(&format!("{{{}, 99}}", pieces(64))).unwrap();
+        let f = compile(&at_limit, &["x"]).unwrap();
+        assert_eq!(f.eval(&[-1.0]), 0.0);
+        assert_eq!(f.eval(&[100.0]), 99.0);
+        let d = diff(&at_limit, "x").unwrap();
+        assert_eq!(compile(&d, &["x"]).unwrap().eval(&[3.5]), 0.0);
+        assert!(parse(&format!("{{{}, 99}}", pieces(65))).is_err());
+    });
 }

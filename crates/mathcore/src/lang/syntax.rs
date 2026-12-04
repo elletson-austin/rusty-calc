@@ -39,6 +39,11 @@ pub enum Syntax {
     Abs(Box<Syntax>),
     /// A value and the conditions written in braces after it: `x {x ≠ 0}`. Never empty.
     Guarded(Box<Syntax>, Vec<SyntaxCondition>),
+    /// `{x < 0: -x, x}` (7d): braces where a value starts. Never without pieces.
+    Piecewise {
+        pieces: Vec<(SyntaxCondition, Syntax)>,
+        otherwise: Option<Box<Syntax>>,
+    },
 }
 
 /// The inside of `{…}`, as written.

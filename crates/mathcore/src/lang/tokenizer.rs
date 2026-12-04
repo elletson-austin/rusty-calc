@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{Constant, Func, Func2, Rel};
+use crate::lang::expr::{Constant, Func, Func2, Rel, SumKind};
 use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
@@ -14,7 +14,12 @@ const CALCULUS: [&str; 10] =
 
 /// Every name the tokenizer reads as a function. Every other letter is a variable.
 pub fn function_names() -> impl Iterator<Item = &'static str> {
-    Func::ALL.into_iter().map(Func::name).chain(Func2::ALL.into_iter().map(Func2::name)).chain(CALCULUS)
+    Func::ALL
+        .into_iter()
+        .map(Func::name)
+        .chain(Func2::ALL.into_iter().map(Func2::name))
+        .chain(SumKind::ALL.into_iter().map(SumKind::name))
+        .chain(CALCULUS)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +47,8 @@ pub enum Tok {
     /// `{` and `}`, around a condition: `x {x ≠ 0}` (C2c′).
     LBrace,
     RBrace,
+    /// `:`, between a piece's condition and its value: `{x < 0: -x, x}` (7d).
+    Colon,
     /// A comparison in a condition: `<`, `<=` or `≤`, `>`, `>=` or `≥`.
     Rel(Rel),
     /// `!=` or `≠`.
@@ -73,6 +80,7 @@ impl fmt::Display for Tok {
             Tok::Bang => f.write_str("!"),
             Tok::LBrace => f.write_str("{"),
             Tok::RBrace => f.write_str("}"),
+            Tok::Colon => f.write_str(":"),
             Tok::Rel(rel) => f.write_str(rel.symbol()),
             Tok::NotEq => f.write_str("≠"),
             Tok::Defined => f.write_str("defined"),
@@ -103,6 +111,7 @@ fn single_char(ch: char) -> Option<Tok> {
         '!' => Tok::Bang,
         '{' => Tok::LBrace,
         '}' => Tok::RBrace,
+        ':' => Tok::Colon,
         '<' => Tok::Rel(Rel::Less),
         '>' => Tok::Rel(Rel::Greater),
         '≤' => Tok::Rel(Rel::LessEq),

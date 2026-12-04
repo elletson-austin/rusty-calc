@@ -99,13 +99,16 @@ pub fn split_tuple(text: &str) -> Option<(Vec<&str>, &str)> {
     if !text.starts_with('(') {
         return None;
     }
-    let mut depth = 0usize;
+    // commas inside a piecewise's braces (7d) don't split
+    let (mut depth, mut braces) = (0usize, 0usize);
     let mut parts = Vec::new();
     let mut start = 1;
     for (i, c) in text.char_indices() {
         match c {
             '(' => depth += 1,
-            ',' if depth == 1 => {
+            '{' => braces += 1,
+            '}' => braces = braces.saturating_sub(1),
+            ',' if depth == 1 && braces == 0 => {
                 parts.push(&text[start..i]);
                 start = i + 1;
             }

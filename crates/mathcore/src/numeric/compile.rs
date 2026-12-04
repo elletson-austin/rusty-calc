@@ -15,7 +15,7 @@
 
 use crate::cas::calculus::expand_calculus;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, free_vars};
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, SumKind, free_vars};
 use crate::lang::number::Number;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
@@ -27,6 +27,13 @@ use crate::numeric::special;
 /// The most node evaluations one point may take. Each nested `integrate()` multiplies its
 /// integrand's cost by 64, so 4 nested integrals of anything reach this; 3 are fine.
 pub const MAX_COST: f64 = 50_000_000.0;
+
+/// The most terms one `sum` or `product` may have at a point (7a): past it the value is
+/// undefined. Measured 2026-12-04 in a debug build: 100 000 terms of `sin(n)/n` take ~4 ms,
+/// and of `gamma(n)*sin(n)*exp(-n/1e5)` ~11 ms, so a point stays far under a frame (a plot
+/// of many points is what the cost limit guards), and `node_cost` counts a sum with
+/// moving bounds as this many terms.
+pub const MAX_SUM_TERMS: usize = 100_000;
 
 /// What one `polygamma` counts as, in nodes: its worst case (order 50 at negative x) takes
 /// about as long as 300 ordinary nodes. Measured; see the cost test in tests/special.rs.
@@ -70,6 +77,21 @@ pub(crate) enum Node {
     },
     /// Σ over the roots of a polynomial (I3c2, `root_sum.rs`).
     RootSum(Box<RootSumNode>),
+    /// The terms of f for the whole numbers from ⌊lo⌋ to ⌊hi⌋, added or multiplied, the
+    /// variable in `slot` (7a). `terms` is how many there are when both bounds are constants.
+    Sum {
+        kind: SumKind,
+        f: Box<Node>,
+        slot: usize,
+        lo: Box<Node>,
+        hi: Box<Node>,
+        terms: Option<f64>,
+    },
+    /// The value of the first piece whose check passes, else the otherwise, else NaN (7d).
+    Piecewise {
+        pieces: Vec<(Check, Node)>,
+        otherwise: Option<Box<Node>>,
+    },
     /// The value where every check passes, NaN elsewhere (C2c′).
     Guarded(Box<Node>, Vec<Check>),
 }
@@ -138,11 +160,99 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
             Node::Integrate { f: f?, slot, lo, hi }
         }
         Expr::RootSum { poly, var, body } => Node::RootSum(Box::new(lower_root_sum(poly, var, body, scope)?)),
+        Expr::Sum { kind, f, var, lo, hi } => lower_sum(*kind, [f, lo, hi], var, scope, slot_count)?,
+        Expr::Piecewise { pieces, otherwise } => {
+            lower_piecewise(pieces, otherwise.as_deref(), scope, slot_count)?
+        }
         Expr::Guarded(value, conditions) => {
             let value = go(value, scope)?;
             Node::Guarded(value, lower_checks(conditions, scope, slot_count)?)
         }
     })
+}
+
+/// A sum or product, lowered: its variable gets a slot while its body is. A constant bound
+/// that makes more terms than `MAX_SUM_TERMS` is refused here, with the reason. Out of
+/// `lower`'s frame, which every level of a tree takes.
+#[inline(never)]
+fn lower_sum(
+    kind: SumKind,
+    [f, lo, hi]: [&Expr; 3],
+    var: &str,
+    scope: &mut Vec<String>,
+    slot_count: &mut usize,
+) -> Result<Node> {
+    let lo_node = lower(lo, scope, slot_count)?;
+    let hi_node = lower(hi, scope, slot_count)?;
+    let (slot, body) = lower_body(f, var, scope, slot_count);
+    finish_sum(kind, [lo, hi], [lo_node, hi_node], (slot, body?), slot_count)
+}
+
+/// A sum's body, with its variable in a new slot (returned).
+#[inline(never)]
+fn lower_body(f: &Expr, var: &str, scope: &mut Vec<String>, slot_count: &mut usize) -> (usize, Result<Node>) {
+    let slot = scope.len();
+    scope.push(var.to_string());
+    let body = lower(f, scope, slot_count);
+    scope.pop();
+    *slot_count = (*slot_count).max(slot + 1);
+    (slot, body)
+}
+
+/// The sum node, once its parts are lowered: with its term count when both bounds are
+/// constants, and refused when that's past `MAX_SUM_TERMS`.
+#[inline(never)]
+fn finish_sum(
+    kind: SumKind,
+    [lo, hi]: [&Expr; 2],
+    [lo_node, hi_node]: [Node; 2],
+    (slot, body): (usize, Node),
+    slot_count: &usize,
+) -> Result<Node> {
+    let mut terms = None;
+    if free_vars(lo).is_empty() && free_vars(hi).is_empty() {
+        let mut slots = vec![0.0; *slot_count];
+        let (a, b) = (eval_node(&lo_node, &mut slots), eval_node(&hi_node, &mut slots));
+        let count = term_count(a, b);
+        if count.is_none_or(|n| n > MAX_SUM_TERMS as f64) {
+            let shown = count.map_or("too many".to_string(), |n| format!("{n:.0}"));
+            return Err(MathError::new(format!(
+                "{}(…) from {a} to {b} has {shown} terms; the most is {MAX_SUM_TERMS}",
+                kind.name()
+            )));
+        }
+        terms = count;
+    }
+    Ok(Node::Sum { kind, f: Box::new(body), slot, lo: Box::new(lo_node), hi: Box::new(hi_node), terms })
+}
+
+/// How many whole numbers from ⌊a⌋ to ⌊b⌋ (0 when b is below a): `None` when a bound is NaN
+/// or beyond what an f64 holds exactly.
+fn term_count(a: f64, b: f64) -> Option<f64> {
+    const EXACT: f64 = 9_007_199_254_740_992.0; // 2^53
+    let (a, b) = (a.floor(), b.floor());
+    if !(a.abs() <= EXACT && b.abs() <= EXACT) {
+        return None;
+    }
+    Some((b - a + 1.0).max(0.0))
+}
+
+/// A piecewise function, lowered. Out of `lower`'s frame.
+#[inline(never)]
+fn lower_piecewise(
+    pieces: &[(Condition, Expr)],
+    otherwise: Option<&Expr>,
+    scope: &mut Vec<String>,
+    slot_count: &mut usize,
+) -> Result<Node> {
+    let mut lowered = Vec::with_capacity(pieces.len());
+    for (condition, value) in pieces {
+        let mut check = lower_checks(std::slice::from_ref(condition), scope, slot_count)?;
+        let check = check.pop().expect("one check for one condition");
+        lowered.push((check, lower(value, scope, slot_count)?));
+    }
+    let otherwise = otherwise.map(|e| lower(e, scope, slot_count)).transpose()?.map(Box::new);
+    Ok(Node::Piecewise { pieces: lowered, otherwise })
 }
 
 /// The conditions of a guard, compiled. Out of `lower`'s frame, which every level of a tree
@@ -199,6 +309,8 @@ fn leading_number(e: &Expr) -> Option<&Number> {
         | Expr::Diff(..)
         | Expr::Integrate { .. }
         | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
         | Expr::Guarded(..) => None,
     }
 }
@@ -217,6 +329,8 @@ fn with_leading_number(e: &Expr, n: Number) -> Expr {
         | Expr::Diff(..)
         | Expr::Integrate { .. }
         | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
         | Expr::Guarded(..) => Expr::Num(n),
     }
 }
@@ -362,6 +476,8 @@ fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
         }
         Node::Integrate { f, slot, lo, hi } => integrate(f, *slot, lo, hi, slots),
         Node::RootSum(sum) => eval_root_sum(sum, slots),
+        Node::Sum { kind, f, slot, lo, hi, .. } => eval_sum(*kind, f, *slot, lo, hi, slots),
+        Node::Piecewise { pieces, otherwise } => eval_piecewise(pieces, otherwise.as_deref(), slots),
         Node::Guarded(value, checks) => {
             if checks.iter().all(|check| passes(check, slots)) {
                 eval_node(value, slots)
@@ -389,6 +505,39 @@ fn integrate<S: Scalar>(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut
         sum = sum + S::constant(*w) * eval_node(f, slots);
     }
     sum * half
+}
+
+/// The terms of f for n from ⌊lo⌋ to ⌊hi⌋, added (or multiplied). Undefined for more than
+/// `MAX_SUM_TERMS` terms, or a NaN bound. With dual numbers the terms carry their derivatives
+/// (the bounds' own are dropped: they're steps). Out of `eval_node`'s frame.
+#[inline(never)]
+fn eval_sum<S: Scalar>(kind: SumKind, f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [S]) -> S {
+    let (lo, hi) = (eval_node(lo, slots).value(), eval_node(hi, slots).value());
+    let Some(count) = term_count(lo, hi).filter(|n| *n <= MAX_SUM_TERMS as f64) else {
+        return S::undefined();
+    };
+    let first = lo.floor();
+    let mut total = S::constant(kind.identity());
+    for k in 0..count as u64 {
+        slots[slot] = S::constant(first + k as f64);
+        let term = eval_node(f, slots);
+        total = match kind {
+            SumKind::Sum => total + term,
+            SumKind::Product => total * term,
+        };
+    }
+    total
+}
+
+/// The first piece whose check passes, its value; else the otherwise; else undefined.
+#[inline(never)]
+fn eval_piecewise<S: Scalar>(pieces: &[(Check, Node)], otherwise: Option<&Node>, slots: &mut [S]) -> S {
+    for (check, value) in pieces {
+        if passes(check, slots) {
+            return eval_node(value, slots);
+        }
+    }
+    otherwise.map_or_else(S::undefined, |value| eval_node(value, slots))
 }
 
 /// Whether a condition holds at the point: a number not 0, a number at all, or every
@@ -482,12 +631,24 @@ fn node_cost(node: &Node) -> f64 {
             1.0 + node_cost(lo) + node_cost(hi) + NODE_COUNT as f64 * node_cost(f)
         }
         Node::RootSum(sum) => root_sum_cost(sum),
-        Node::Guarded(value, checks) => {
-            let check_cost = |check: &Check| match check {
-                Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) => node_cost(e),
-                Check::Compare(sides, _) => sides.iter().map(node_cost).sum(),
-            };
-            1.0 + node_cost(value) + checks.iter().map(check_cost).sum::<f64>()
+        // the term cap when the bounds move with the point (a short range costs less, the
+        // worst case is what counts)
+        Node::Sum { f, lo, hi, terms, .. } => {
+            let count = terms.unwrap_or(MAX_SUM_TERMS as f64);
+            1.0 + node_cost(lo) + node_cost(hi) + count * (1.0 + node_cost(f))
         }
+        // every check may run, and one value
+        Node::Piecewise { pieces, otherwise } => {
+            let pieces: f64 = pieces.iter().map(|(check, value)| check_cost(check) + node_cost(value)).sum();
+            1.0 + pieces + otherwise.as_deref().map_or(0.0, node_cost)
+        }
+        Node::Guarded(value, checks) => 1.0 + node_cost(value) + checks.iter().map(check_cost).sum::<f64>(),
+    }
+}
+
+fn check_cost(check: &Check) -> f64 {
+    match check {
+        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) => node_cost(e),
+        Check::Compare(sides, _) => sides.iter().map(node_cost).sum(),
     }
 }

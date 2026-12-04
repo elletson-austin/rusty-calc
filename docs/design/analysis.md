@@ -116,3 +116,51 @@ f = x² + 1e-12 is not told from a root only by its size.
 7b first: it changes no `Expr` and stands alone. Then 7a and 7d: both add an `Expr`
 variant, so one after the other (ROADMAP, "Collisions": one front at a time changes
 `Expr`), as one agent's session. 7c last, after C4e: it builds inside `solve`.
+
+## 7a as built (2026-12-04)
+
+`Expr::Sum { kind: SumKind::{Sum, Product}, f, var, lo, hi }` (`lang/analysis.rs` holds `SumKind`,
+`sum_call`, the shape Canon keeps; `lang/func.rs` is `Func`/`Func2`/`Constant`, split out of
+expr.rs for O8b). Differences from the design and what was found:
+
+- **Evaluation** (`numeric/compile.rs`, `Node::Sum`): bounds floored; count = ⌊hi⌋ − ⌊lo⌋ + 1.
+  `MAX_SUM_TERMS` = 100 000, measured in a debug build: ~4 ms for `sin(n)/n`, ~11 ms with
+  `gamma`. Past it, a NaN bound, or a bound past 2^53, the value is NaN. Constant bounds past
+  the cap are refused at compile time with the reason (`sum(…) from 1 to 200000 has 200000
+  terms; the most is 100000`). With variable bounds the plot just has no value there: **the
+  plot doesn't yet say why** (that message is the document's, reading.rs).
+- **Cost**: `node_cost` counts the cap when a bound moves, the real count when both are
+  constants. A sum inside another's body multiplies (refused past `MAX_COST`); inside a
+  bound it adds.
+- **Derivatives**: `diff` goes inside the sum (bounds' own derivatives dropped: steps); a
+  product gives ∏f · Σ f′/f, which is undefined where a term is 0 (a known limit; dual
+  numbers, which run the terms themselves, have no such hole). Dual numbers need no code: the
+  evaluator is generic. The GPU refuses with "particles can't use sum".
+- **Canon** treats a sum as an atom, children canonical, and does not note what its terms
+  need (as `rootsum`); a sum with a written condition inside has no canonical form (left as
+  typed).
+- **Depth**: a sum, product or piecewise function counts as 3 levels in `depth` (it nests a
+  third as deep): its frames on compile's and simplify's paths are ~2× a call's, and the
+  deepest `hessdet` at half the stack needs it (stress.rs, `shapes`).
+- `substitute_all` shares one helper for a bound variable (`substitute_bound`) between
+  integrals and sums.
+
+## 7d as built (2026-12-04)
+
+`Expr::Piecewise { pieces: Vec<(Condition, Expr)>, otherwise: Option<Box<Expr>> }`.
+
+- **Grammar**: `primary` sees `{` where a value starts and reads `cond: value, …, otherwise`
+  (`Tok::Colon`); braces after a whole value stay guards, and a colon there is refused with a
+  message saying so. At most 64 pieces. The reader counts a piecewise function as 3 levels.
+- A piece's value keeps its own conditions: `lift_guards` doesn't take them to the top
+  (`{x < 0: 1/x {x ≠ 0}, 0}` has a value at 0).
+- **Compile**: a chain of `passes` checks, first wins, NaN when none and no otherwise; WGSL
+  is nested `select`s (every value computed), checked by naga (app/tests/wgsl.rs).
+- **Derivatives**: piece by piece, conditions kept, also when no piece depends on the
+  variable. **Known limit**: at a boundary the one-sided derivative of the piece that holds
+  there comes out (`{x < 0: -x, x}` at 0 gives 1, where there is none), as `abs`'s kink does.
+- Canon: an atom, as for sums.
+- **Splitting a line**: `split_restrictions` doesn't take a brace group with a colon directly
+  in it for restrictions (`y = {x < 0: -x, x} {x > -2}`), and `split_tuple` (ODE and parametric
+  tuples) doesn't split at commas inside braces. A line that is a piecewise function alone
+  works; the document's own reading of lines with `{` (reading.rs) was not checked.

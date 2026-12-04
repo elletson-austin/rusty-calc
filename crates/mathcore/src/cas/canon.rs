@@ -40,6 +40,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::exact::{Integer, Rational};
+use crate::lang::analysis::{Shape, holds_a_guard};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, Rel, children};
 use crate::lang::number::Number;
@@ -91,86 +92,12 @@ enum Atom {
         var: String,
         body: Box<Canon>,
     },
+    /// A sum, product or piecewise function (7a, 7d): an atom, its children in canonical
+    /// form, in `children`'s order, and what else it is.
+    Analysis(Shape, Vec<Canon>),
 }
 
-impl Ord for Product {
-    fn cmp(&self, other: &Product) -> Ordering {
-        // a term with no denominator before one with
-        let below = |p: &Product| p.0.values().any(|&k| k < 0);
-        match (below(self), below(other)) {
-            (false, true) => return Ordering::Less,
-            (true, false) => return Ordering::Greater,
-            (false, false) => return walk(self, other, false),
-            (true, true) => {}
-        }
-        walk(self, other, true)
-    }
-}
-
-/// `a` against `b`, walking both in atom order once (a missing atom has power 0; atoms
-/// hold whole canonical forms, so comparing them twice would double the work at every
-/// level of nesting). Without `denominators`: the first atom where the powers differ
-/// decides, the higher power first. With: the first atom where the denominators differ
-/// decides, the one where it's present first, else the lower power first; if none does,
-/// the numerators decide as without.
-fn walk(a: &Product, b: &Product, denominators: bool) -> Ordering {
-    let below = |k: i64| if k < 0 { -k } else { 0 };
-    let mut numerators = Ordering::Equal;
-    let (mut xs, mut ys) = (a.0.iter().peekable(), b.0.iter().peekable());
-    loop {
-        // walk both in atom order, the atom each is at, or past its end
-        let (i, j) = match (xs.peek(), ys.peek()) {
-            (None, None) => return numerators,
-            (Some(&(_, &i)), None) => {
-                xs.next();
-                (i, 0)
-            }
-            (None, Some(&(_, &j))) => {
-                ys.next();
-                (0, j)
-            }
-            (Some(&(x, &i)), Some(&(y, &j))) => match x.cmp(y) {
-                Ordering::Equal => {
-                    xs.next();
-                    ys.next();
-                    (i, j)
-                }
-                Ordering::Less => {
-                    xs.next();
-                    (i, 0)
-                }
-                Ordering::Greater => {
-                    ys.next();
-                    (0, j)
-                }
-            },
-        };
-        if !denominators {
-            if i != j {
-                return j.cmp(&i); // the higher power first
-            }
-            continue;
-        }
-        let (bi, bj) = (below(i), below(j));
-        if bi != bj {
-            return match (bi, bj) {
-                (0, _) => Ordering::Greater,
-                (_, 0) => Ordering::Less,
-                _ => bi.cmp(&bj),
-            };
-        }
-        let (ai, aj) = (i.max(0), j.max(0));
-        if numerators == Ordering::Equal && ai != aj {
-            numerators = aj.cmp(&ai);
-        }
-    }
-}
-
-impl PartialOrd for Product {
-    fn partial_cmp(&self, other: &Product) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
+mod order;
 
 /// A part of an expression that must be defined for the whole to be (C1d's guards): a
 /// denominator, which must not be 0 (one per factor: x·y ≠ 0 is x ≠ 0 and y ≠ 0), or a
@@ -209,9 +136,15 @@ impl Canon {
         // a tree MAX_DEPTH deep overflowed the 1 MB stack tests/stress.rs runs on.)
         let mut parts = Vec::new();
         // inside a root sum nothing is noted: its pieces are about a complex root (ln(x − z)
-        // > 0), and it's noted whole (I3c2)
+        // > 0), and it's noted whole (I3c2). The same in a sum or piecewise function: what
+        // a term or a piece needs is needed only where it's used. A condition written
+        // inside would be lost, so those keep their form.
         let mut nothing = None;
-        let inner = if matches!(expr, Expr::RootSum { .. }) { &mut nothing } else { &mut *pieces };
+        let opaque = matches!(expr, Expr::RootSum { .. } | Expr::Sum { .. } | Expr::Piecewise { .. });
+        if opaque && holds_a_guard(expr) {
+            return None;
+        }
+        let inner = if opaque { &mut nothing } else { &mut *pieces };
         for child in children(expr) {
             parts.push(Canon::walk(child, inner, integers)?);
         }
@@ -279,7 +212,8 @@ impl Canon {
             | Atom::Group(_)
             | Atom::Diff(..)
             | Atom::Integrate { .. }
-            | Atom::RootSum { .. } => false,
+            | Atom::RootSum { .. }
+            | Atom::Analysis(..) => false,
         };
         (is_zero(&self.constant) && product.0.keys().all(positive)).then(|| sign(coefficient))?
     }
@@ -366,7 +300,8 @@ impl Canon {
             | Atom::Group(_)
             | Atom::Diff(..)
             | Atom::Integrate { .. }
-            | Atom::RootSum { .. } => false,
+            | Atom::RootSum { .. }
+            | Atom::Analysis(..) => false,
         };
         let imaginary =
             product.0.get(&Atom::Const(Constant::I)) == Some(&1) && product.0.keys().all(number_like);
@@ -635,6 +570,9 @@ fn radical_base(a: &Atom) -> Option<Rational> {
 /// `walk`'s frame, which every level of a tree takes.
 #[inline(never)]
 fn combine(expr: &Expr, parts: Vec<Canon>, integers: &Integers) -> Option<Canon> {
+    if let Some(shape) = Shape::of(expr) {
+        return settle(atom(Atom::Analysis(shape, parts)));
+    }
     let mut parts = parts.into_iter();
     let mut next = || Box::new(parts.next().expect("a canonical form for each child"));
     settle(match expr {
@@ -668,6 +606,7 @@ fn combine(expr: &Expr, parts: Vec<Canon>, integers: &Integers) -> Option<Canon>
             atom(Atom::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() })
         }
         Expr::RootSum { var, .. } => atom(Atom::RootSum { poly: next(), var: var.clone(), body: next() }),
+        Expr::Sum { .. } | Expr::Piecewise { .. } => unreachable!("made into an atom above"),
         // the value; its conditions are pieces that must hold (`note`), which is how
         // `simplify` gives them back as guards
         Expr::Guarded(..) => *next(),
@@ -720,6 +659,12 @@ fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, integers: &I
         // defined where every ln in its body is: like an integral, the whole must be
         Expr::RootSum { var, .. } => {
             pieces.insert(alone(Atom::RootSum { poly: child(0), var: var.clone(), body: child(1) }));
+        }
+        // defined where every term, or the chosen piece, is: noted whole
+        Expr::Sum { .. } | Expr::Piecewise { .. } => {
+            if let Some(shape) = Shape::of(expr) {
+                pieces.insert(alone(Atom::Analysis(shape, parts.to_vec())));
+            }
         }
         Expr::Guarded(_, conditions) => {
             // parts[0] is the value; then each condition's expressions, in order
@@ -1339,6 +1284,9 @@ impl Atom {
     /// The atom again from its insides expanded (in `inside`'s order).
     #[inline(never)]
     fn rebuilt(&self, parts: Vec<Canon>) -> std::result::Result<Factor, TooBig> {
+        if let Atom::Analysis(shape, _) = self {
+            return Ok(Factor::Kept(atom(Atom::Analysis(shape.clone(), parts))));
+        }
         let mut parts = parts.into_iter();
         let mut next = || Box::new(parts.next().expect("an expanded form for each canonical form inside"));
         Ok(Factor::Kept(match self {
@@ -1363,6 +1311,7 @@ impl Atom {
                 atom(Atom::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() })
             }
             Atom::RootSum { var, .. } => atom(Atom::RootSum { poly: next(), var: var.clone(), body: next() }),
+            Atom::Analysis(..) => unreachable!("kept above"),
         }))
     }
 }
@@ -1743,6 +1692,7 @@ impl Atom {
             Atom::Call2(_, a, b) | Atom::Pow(a, b) => vec![a, b],
             Atom::Integrate { f, lo, hi, .. } => vec![f, lo, hi],
             Atom::RootSum { poly, body, .. } => vec![poly, body],
+            Atom::Analysis(_, parts) => parts.iter().collect(),
         }
     }
 
@@ -1750,6 +1700,9 @@ impl Atom {
     #[inline(never)]
     fn assemble(&self, parts: Vec<Built>) -> Option<Built> {
         let below = parts.iter().map(|part| part.depth).max().unwrap_or(0);
+        if let Atom::Analysis(shape, _) = self {
+            return deeper(shape.rebuild(parts.into_iter().map(|part| part.expr).collect()), below);
+        }
         let mut parts = parts.into_iter().map(|part| Box::new(part.expr));
         let mut next = || parts.next().expect("a printed form for each canonical form inside");
         let expr = match self {
@@ -1769,6 +1722,7 @@ impl Atom {
                 Expr::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() }
             }
             Atom::RootSum { var, .. } => Expr::RootSum { poly: next(), var: var.clone(), body: next() },
+            Atom::Analysis(..) => unreachable!("built above"),
         };
         deeper(expr, below)
     }

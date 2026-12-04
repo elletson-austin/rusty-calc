@@ -656,6 +656,8 @@ fn collect_candidates(e: &Expr, x: &str, found: &mut Vec<Expr>) {
         | Expr::Diff(..)
         | Expr::Integrate { .. }
         | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
         | Expr::Guarded(..) => {}
     }
     for child in crate::lang::expr::children(e) {

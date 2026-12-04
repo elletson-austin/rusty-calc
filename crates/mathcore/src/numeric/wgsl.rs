@@ -181,6 +181,8 @@ impl Writer {
             }
             Node::Integrate { .. } => Err(not_on_gpu("integrate")),
             Node::RootSum(_) => Err(not_on_gpu("rootsum")),
+            Node::Sum { kind, .. } => Err(not_on_gpu(kind.name())),
+            Node::Piecewise { pieces, otherwise } => self.piecewise(pieces, otherwise.as_deref()),
             Node::Guarded(value, checks) => {
                 let value = self.node(value)?;
                 let mut tests = Vec::with_capacity(checks.len());
@@ -190,6 +192,24 @@ impl Writer {
                 self.bind(&format!("select(rc_nan(), {value}, {})", tests.join(" && ")))
             }
         }
+    }
+
+    /// A chain of selects, the first piece whose test passes winning: every value is worked
+    /// out (the GPU doesn't branch cheaply), NaN where nothing holds and there's no otherwise.
+    fn piecewise(&mut self, pieces: &[(Check, Node)], otherwise: Option<&Node>) -> Result<String> {
+        let mut chosen = Vec::with_capacity(pieces.len());
+        for (check, value) in pieces {
+            let test = self.check(check)?;
+            chosen.push((test, self.node(value)?));
+        }
+        let mut result = match otherwise {
+            Some(value) => self.node(value)?,
+            None => "rc_nan()".to_string(),
+        };
+        for (test, value) in chosen.into_iter().rev() {
+            result = self.bind(&format!("select({result}, {value}, {test})"))?;
+        }
+        Ok(result)
     }
 
     /// a^b. A whole exponent from −4 to 4 multiplies (exact, and fine below 0, where the
@@ -205,6 +225,8 @@ impl Writer {
             | Node::Call2(..)
             | Node::Integrate { .. }
             | Node::RootSum(_)
+            | Node::Sum { .. }
+            | Node::Piecewise { .. }
             | Node::Guarded(..) => None,
         };
         let a = self.node(a)?;

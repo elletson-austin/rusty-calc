@@ -208,6 +208,8 @@ impl Reader<'_> {
             Expr::Diff(..) => Err(Undecided::Function("diff".to_string()).into()),
             Expr::Integrate { .. } => Err(Undecided::Function("integrate".to_string()).into()),
             Expr::RootSum { .. } => Err(Undecided::Function("rootsum".to_string()).into()),
+            Expr::Sum { kind, .. } => Err(Undecided::Function(kind.name().to_string()).into()),
+            Expr::Piecewise { .. } => Err(Undecided::Function("a piecewise function".to_string()).into()),
             Expr::Guarded(..) => Err(Undecided::Function("a condition in braces".to_string()).into()),
         }
     }
@@ -260,6 +262,8 @@ impl Reader<'_> {
                 | Expr::Diff(..)
                 | Expr::Integrate { .. }
                 | Expr::RootSum { .. }
+                | Expr::Sum { .. }
+                | Expr::Piecewise { .. }
                 | Expr::Guarded(..) => {
                     let u = self.read(u)?;
                     self.log(u, false)
@@ -515,6 +519,8 @@ fn constant(e: &Expr) -> Result<Rational, Undecided> {
         | Expr::Diff(..)
         | Expr::Integrate { .. }
         | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
         | Expr::Guarded(..) => Err(unknown()),
     }
 }

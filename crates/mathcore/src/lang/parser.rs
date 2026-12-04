@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::lang::analysis::MAX_PIECES;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, MAX_DEPTH};
 use crate::lang::syntax::{Syntax, SyntaxCondition};
@@ -22,6 +23,13 @@ pub(crate) const TOO_DEEP: &str = "Expression is nested too deeply";
 const CONDITION_USAGE: &str = "a condition in braces compares with <, ≤, >, ≥ or ≠, says defined, or names a set: {x ≠ 0}, {0 < x ≤ 1}, {n in Z}";
 /// After `in` (C4c): the one set a condition names so far.
 const SET_USAGE: &str = "the set after 'in' is Z (or ℤ), the whole numbers: {n in Z}";
+/// A piece of a piecewise function with no colon, or braces with no piece (7d).
+const PIECEWISE_USAGE: &str = "a piecewise function is written {x < 0: -x, x}: a condition, a colon and a value for each piece, and a last value for everywhere else";
+/// A colon in braces after a value (conditions there, 7d).
+const AFTER_A_VALUE: &str =
+    "braces after a value are conditions; a piecewise function starts where a value starts: {x < 0: -x, x}";
+/// The levels a piecewise function's braces count as, besides the operand level they sit at.
+const PIECEWISE_LEVELS: usize = 2;
 /// The most conditions one expression may have written after it.
 const MAX_CONDITIONS: usize = 32;
 /// The most comparisons in one chain (`a < b < c` is two).
@@ -121,15 +129,123 @@ impl Parser {
                 return Err(MathError::at(format!("at most {MAX_CONDITIONS} conditions"), brace.pos));
             }
             conditions.push(self.condition()?);
+            if self.current().tok == Tok::Colon {
+                return Err(MathError::at(AFTER_A_VALUE, self.current().pos));
+            }
             self.eat(Tok::RBrace)?;
         }
         Ok(Syntax::Guarded(Box::new(value), conditions))
+    }
+
+    /// A piecewise function, from its `{`: `{x < 0: -x, x}`, pieces of a condition, a colon
+    /// and a value, and an optional last value with no condition (7d). Braces where a value
+    /// starts are this; braces after a value are conditions (`with_conditions`). The frames
+    /// on the recursion's path (this one, `piece`) hold little: the rest is in helpers.
+    #[inline(never)]
+    fn piecewise(&mut self) -> Result<Syntax> {
+        let brace = self.open_brace()?;
+        let mut pieces = Vec::new();
+        let mut otherwise = None;
+        loop {
+            self.piece(&mut pieces, &mut otherwise, brace)?;
+            if otherwise.is_some() || !self.comma() {
+                break;
+            }
+        }
+        self.finish_piecewise(pieces, otherwise, brace)
+    }
+
+    /// One item of a piecewise function, added to `pieces` (or made the `otherwise`): a
+    /// condition, a colon and a value, or a last value.
+    #[inline(never)]
+    fn piece(
+        &mut self,
+        pieces: &mut Vec<(SyntaxCondition, Syntax)>,
+        otherwise: &mut Option<Box<Syntax>>,
+        brace: usize,
+    ) -> Result<()> {
+        let first = self.binary(0)?;
+        if matches!(self.current().tok, Tok::Comma | Tok::RBrace | Tok::LBrace) {
+            // a value with no condition is the last one: what holds when no condition does
+            *otherwise = Some(Box::new(self.with_conditions(first)?));
+            return Ok(());
+        }
+        self.check_piece_count(pieces.len(), brace)?;
+        let condition = self.condition_and_colon(first)?;
+        let value = self.expression()?;
+        add_piece(pieces, condition, value);
+        Ok(())
+    }
+
+    /// A piece's condition, after its first expression, and the `:` after it.
+    #[inline(never)]
+    fn condition_and_colon(&mut self, first: Syntax) -> Result<Box<SyntaxCondition>> {
+        let condition = self.condition_after(first)?;
+        if self.current().tok != Tok::Colon {
+            return Err(MathError::at(PIECEWISE_USAGE, self.current().pos));
+        }
+        self.advance();
+        Ok(Box::new(condition))
+    }
+
+    /// The `{` of a piecewise function, read: where it is. It counts as `PIECEWISE_LEVELS`
+    /// more levels: its frames on the recursion's path are heavier than a parenthesis's
+    /// (~5 KB a level in a debug build against ~3 KB), and the deepest parse must fit half
+    /// the stack. `finish_piecewise` gives them back.
+    #[inline(never)]
+    fn open_brace(&mut self) -> Result<usize> {
+        let brace = self.advance();
+        self.depth += PIECEWISE_LEVELS;
+        if self.depth > MAX_DEPTH {
+            return Err(too_deep(brace.pos));
+        }
+        Ok(brace.pos)
+    }
+
+    /// A comma, read if it's next.
+    #[inline(never)]
+    fn comma(&mut self) -> bool {
+        let comma = self.current().tok == Tok::Comma;
+        if comma {
+            self.advance();
+        }
+        comma
+    }
+
+    #[inline(never)]
+    fn check_piece_count(&self, so_far: usize, brace: usize) -> Result<()> {
+        if so_far >= MAX_PIECES {
+            return Err(MathError::at(format!("at most {MAX_PIECES} pieces in braces"), brace));
+        }
+        Ok(())
+    }
+
+    /// The closing `}`, and the piecewise function itself.
+    #[inline(never)]
+    fn finish_piecewise(
+        &mut self,
+        pieces: Vec<(SyntaxCondition, Syntax)>,
+        otherwise: Option<Box<Syntax>>,
+        brace: usize,
+    ) -> Result<Syntax> {
+        self.eat(Tok::RBrace)?;
+        self.depth -= PIECEWISE_LEVELS;
+        if pieces.is_empty() {
+            return Err(MathError::at(PIECEWISE_USAGE, brace));
+        }
+        Ok(Syntax::Piecewise { pieces, otherwise })
     }
 
     /// The inside of `{…}`: `a ≠ b`, `e defined`, or a chain like `-1 ≤ x < 1`.
     #[inline(never)]
     fn condition(&mut self) -> Result<SyntaxCondition> {
         let first = self.binary(0)?;
+        self.condition_after(first)
+    }
+
+    /// The rest of a condition, after its first expression.
+    #[inline(never)]
+    fn condition_after(&mut self, first: Syntax) -> Result<SyntaxCondition> {
         let current = self.current().clone();
         match current.tok {
             Tok::NotEq => {
@@ -288,6 +404,9 @@ impl Parser {
     /// A number or a name, or something with expressions inside: a call's arguments,
     /// `(…)` or `|…|`.
     fn primary(&mut self) -> Result<Syntax> {
+        if self.current().tok == Tok::LBrace {
+            return self.piecewise();
+        }
         let opening = match self.opening()? {
             Opened::Leaf(leaf) => return Ok(leaf),
             Opened::Inside(opening) => opening,
@@ -353,6 +472,17 @@ impl Parser {
             }
         }
     }
+}
+
+/// `pieces` and one more. Out of line: the pair is ~200 bytes, and a frame on the
+/// recursion's path pays for every copy of it in a debug build.
+#[inline(never)]
+#[allow(
+    clippy::boxed_local,
+    reason = "a box passes a pointer; the condition by value is a 128-byte copy in the caller's frame"
+)]
+fn add_piece(pieces: &mut Vec<(SyntaxCondition, Syntax)>, condition: Box<SyntaxCondition>, value: Syntax) {
+    pieces.push((*condition, value));
 }
 
 /// What `opening` read: a whole leaf, or the start of something with expressions inside.

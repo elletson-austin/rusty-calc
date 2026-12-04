@@ -307,6 +307,8 @@ fn defined(e: Expr) -> Condition {
             | Expr::Diff(..)
             | Expr::Integrate { .. }
             | Expr::RootSum { .. }
+            | Expr::Sum { .. }
+            | Expr::Piecewise { .. }
             | Expr::Guarded(..) => Condition::Defined(e),
         },
         Expr::Num(_)
@@ -319,6 +321,8 @@ fn defined(e: Expr) -> Condition {
         | Expr::Diff(..)
         | Expr::Integrate { .. }
         | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
         | Expr::Guarded(..) => Condition::Defined(e),
     }
 }
