@@ -101,6 +101,8 @@ pub struct CalcApp {
     pub pending: Option<Pending>,
     /// Closing was confirmed: let the next close request through.
     closing: bool,
+    /// The bundled fonts are installed (done on the first frame, so tests get them too).
+    fonts_installed: bool,
     /// The window title last sent to the window.
     title: String,
 }
@@ -131,6 +133,7 @@ impl CalcApp {
             viewport,
             pending: None,
             closing: false,
+            fonts_installed: false,
             title: TITLE.to_string(),
         }
     }
@@ -138,6 +141,9 @@ impl CalcApp {
     /// Draw the whole window (and react to this frame's input).
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        if !std::mem::replace(&mut self.fonts_installed, true) {
+            crate::fonts::install(&ctx);
+        }
         if let Some(action) = self.handle_shortcuts(&ctx) {
             self.file_action(&ctx, action);
         }

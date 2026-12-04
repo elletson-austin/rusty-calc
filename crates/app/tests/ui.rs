@@ -239,8 +239,8 @@ fn a_line_with_an_error_shows_it_under_the_line() {
         panic!("an error")
     };
     let message = message.clone();
-    // under the line, and on the ⚠ (its tooltip)
-    assert!(harness.get_all_by_label(&message).count() >= 2);
+    // under the line, with its icon
+    harness.get_by_label(&format!("⚠ {message}"));
 }
 
 #[test]
@@ -676,7 +676,7 @@ fn in_2d_the_fields_set_the_view_ranges() {
 fn a_tangent_row_shows_its_plane() {
     let mut harness = harness();
     type_command(&mut harness, "tangent z = x^2 + y^2 at (1, 2)");
-    harness.get_by_label("z = 5 + 2*(x - 1) + 4*(y - 2)"); // under its line
+    harness.get_by_label("ⓘ z = 5 + 2*(x - 1) + 4*(y - 2)"); // under its line
 }
 
 // ---- dragging handles in the view ----

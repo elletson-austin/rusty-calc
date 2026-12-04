@@ -3,6 +3,9 @@
 //! ```text
 //! app          the window layout, keyboard shortcuts, File menu (CalcApp)
 //! files        reading and writing .calc files, file dialogs (the only disk access)
+//! fonts        the bundled fonts (JetBrains Mono, STIX Two Math), installed once
+//! syntax       a row's text → colored spans (pure); highlight paints them
+//! messages     the notes, warnings and errors under rows: icon, one line, click for all
 //! editor       the Editor tab: the document's lines, one row each
 //! editor_keys  what the editor's keys do (pure, unit-tested)
 //! interactive  sliders and simulation settings, under the editor
@@ -21,9 +24,13 @@ pub mod command_bar;
 pub mod editor;
 pub mod editor_keys;
 pub mod files;
+pub mod fonts;
+pub mod highlight;
 pub mod interactive;
+pub mod messages;
 pub mod output_log;
 pub mod panels;
+pub mod syntax;
 pub mod viewport;
 
 pub use app::CalcApp;

@@ -875,3 +875,32 @@ fn a_vector_fields_arrows_in_3d() {
         assert!(plane.count(field.color()) > plane.visible(400.0), "{}", plane.count(field.color()));
     }
 }
+
+/// Type a line into the editor's empty slot (so an error line can exist).
+fn type_new_line(harness: &mut Harness<'static, CalcApp>, text: &str) {
+    harness.get_by_label(rusty_calc::editor::SLOT_NAME).click();
+    harness.run();
+    harness.get_by_label(rusty_calc::editor::SLOT_NAME).type_text(text);
+    harness.run();
+    harness.run();
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_rows_are_colored_and_their_messages_legible() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["a = 2", "f(x) = a*sin(x) + (x^2)/(1 + (x - 1)^2)", "plot y = f(x) + 2.5"]);
+        type_new_line(&mut harness, "z = f(x, q)");
+        type_new_line(&mut harness, "y = 2 + * 3");
+        type_new_line(&mut harness, "# a note: ℝ ∇ ‖v‖ î");
+        let shot = shot(&mut harness, "rows_colored", scale);
+        assert!(shot.spread() > 0.0);
+        // numbers are orange in the editor
+        let image = harness.render().expect("GPU");
+        let orange =
+            image.pixels().filter(|p| p.0[0] > 200 && (130..190).contains(&p.0[1]) && p.0[2] < 120).count();
+        assert!(orange > 0, "numbers are drawn in their color");
+    }
+}

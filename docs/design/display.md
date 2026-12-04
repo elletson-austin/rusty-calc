@@ -136,3 +136,31 @@ formula is an error saying it is a unit vector, a mark for the display, and a ve
 (x, y, z); they can't be added or scaled until vectors can be. Plain `i` is unchanged. In
 `HELP` as a line under `norm(F)`; `RESERVED_NAMES` is for command words, so unchanged.
 Tests: `crates/mathcore/tests/display_marks.rs`, `tests/display.rs` in typeset.
+
+## Step B as built: fonts, syntax coloring, readable messages (round 7)
+
+App only. What differs from the design, and what was found:
+
+- **Fonts** (`app/src/fonts.rs`, files in `app/assets/fonts/` with their OFL texts, 1.4 MB):
+  JetBrains Mono 2.304 Regular is first in egui's `Monospace`; its Italic is the family
+  `fonts::MONO_ITALIC`; STIX Two Math (STIX2Math.otf, stixfonts v2.0.2) is last in
+  `Monospace` and `Proportional` (ℝ ∇ ‖ î ⚠ ⓘ draw everywhere) and the family
+  `fonts::MATH`. Installed on the first `CalcApp::show` (not in `new`), so the egui_kittest
+  harnesses get them too. The row height follows the font; cursor and text lined up in
+  the screenshots.
+- **Syntax coloring**: `syntax.rs` is pure (text, the user's names, an error position →
+  spans in characters that cover the text), with unit tests; `highlight.rs` holds the one
+  color table and builds the `LayoutJob` for `TextEdit::layouter`. A row isn't tokenized
+  whole (the tokenizer refuses `=` and command words): the module walks past digits and
+  brackets and gives each run of letters to `tokenize_with`, so what is a function, a
+  name or a variable is the tokenizer's call; `RESERVED_NAMES` (+ `nabla vec ihat jhat
+  khat`) are keywords; a `#` line is a comment. Defined names come from
+  `doc.definitions()`. Brackets cycle through 4 colors by depth.
+- **Parse-error underline**: `Item::Error` carries only the message text, so the position
+  is read back from its `(at position N)` suffix (`error_position_in`; the position counts
+  from the text after the first `=`). A real fix is for `Item::Error` to carry the
+  `MathError`'s position; errors with no position (a name's error on another line) get no
+  underline.
+- **Messages** (`messages.rs`): body size, icon ⚠ (errors, warnings) or ⓘ (notes), cut at 80
+  characters or at a line break with `…`, a click expands and cuts again. The command log
+  under the command bar is unchanged.

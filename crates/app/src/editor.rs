@@ -20,6 +20,7 @@
 //! pure `editor_keys::edit_for`, before the line's text box sees them.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use document::actions::Subplot;
 use document::reading::Item;
@@ -27,6 +28,9 @@ use document::{Color, Gesture, ObjectId, Session, actions};
 use eframe::egui;
 
 use crate::editor_keys::{Caret, Edit, Key, LineShape, edit_for};
+use crate::highlight;
+use crate::messages::{self, Severity};
+use crate::syntax::{Names, error_position_in};
 
 /// A line's text box's name for screen readers (and tests): `Line 3`.
 pub fn line_name(number: usize) -> String {
@@ -37,7 +41,6 @@ pub const SLOT_NAME: &str = "New line";
 const SLOT_HINT: &str = "type here: z = x*y, a = 2, plot y = x^2 …";
 
 const ERROR: egui::Color32 = egui::Color32::from_rgb(0xFF, 0x6B, 0x6B);
-const WARNING: egui::Color32 = egui::Color32::from_rgb(0xF0, 0xC0, 0x40);
 /// Points per indent level.
 const INDENT_WIDTH: f32 = 18.0;
 const NUMBER_WIDTH: f32 = 26.0;
@@ -119,6 +122,7 @@ impl Editor {
     /// `notes`: what the viewport said about how each plot was drawn (see `Viewport::notes`).
     pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session, notes: &BTreeMap<ObjectId, String>) {
         let rows = rows(session, notes);
+        let names = defined_names(session);
         let shapes: Vec<LineShape> =
             rows.iter().map(|r| LineShape { indent: r.indent, chars: r.text.chars().count() }).collect();
         let mut todo = Vec::new();
@@ -137,13 +141,16 @@ impl Editor {
                 ui.add_sized([NUMBER_WIDTH, 18.0], egui::Label::new(number));
                 gutter(ui, row, &mut todo);
                 ui.add_space(INDENT_WIDTH * f32::from(row.indent));
+                let mut colored =
+                    colored_layouter(&names, row_error(row).and_then(|m| error_position_in(&row.text, &m)));
                 if !row.drawable {
-                    ui.add(line_box(&mut text, id)).accessible_name(line_name(index + 1));
+                    ui.add(line_box(&mut text, id, &mut colored)).accessible_name(line_name(index + 1));
                     return None;
                 }
                 // the text box leaves room at the right for the "+"
                 let width = (ui.available_width() - PLUS_WIDTH - ui.spacing().item_spacing.x).max(0.0);
-                ui.add(line_box(&mut text, id).desired_width(width)).accessible_name(line_name(index + 1));
+                ui.add(line_box(&mut text, id, &mut colored).desired_width(width))
+                    .accessible_name(line_name(index + 1));
                 Some(ui.allocate_exact_size(egui::vec2(PLUS_WIDTH, 18.0), egui::Sense::hover()).0)
             });
             if let Some(spot) = line.inner {
@@ -154,16 +161,16 @@ impl Editor {
                 todo.push(Todo::SetText(row.id, text));
             }
             let under = [
-                row_error(row).map(|e| (e, ERROR)),
-                row.warning.clone().map(|w| (w, WARNING)),
-                row.note.clone().map(|n| (n, ui.visuals().weak_text_color())),
-                row.drawn.clone().map(|n| (n, ui.visuals().weak_text_color())),
+                row_error(row).map(|e| (e, Severity::Error)),
+                row.warning.clone().map(|w| (w, Severity::Warning)),
+                row.note.clone().map(|n| (n, Severity::Note)),
+                row.drawn.clone().map(|n| (n, Severity::Note)),
             ];
-            for (message, color) in under.into_iter().flatten() {
+            for (n, (message, severity)) in under.into_iter().flatten().enumerate() {
                 ui.horizontal(|ui| {
                     ui.add_space(NUMBER_WIDTH + GUTTER_WIDTH + 2.0 * ui.spacing().item_spacing.x);
                     ui.add_space(INDENT_WIDTH * f32::from(row.indent));
-                    ui.add(egui::Label::new(egui::RichText::new(message).small().color(color)).wrap());
+                    messages::show(ui, egui::Id::unique(("message", row.id, n)), severity, &message);
                 });
             }
         }
@@ -184,7 +191,9 @@ impl Editor {
             let number = egui::RichText::new((rows.len() + 1).to_string()).monospace().weak();
             ui.add_sized([NUMBER_WIDTH, 18.0], egui::Label::new(number));
             ui.add_space(GUTTER_WIDTH);
-            ui.add(line_box(&mut self.slot, id).hint_text(SLOT_HINT)).accessible_name(SLOT_NAME);
+            let mut colored = colored_layouter(&names, None);
+            ui.add(line_box(&mut self.slot, id, &mut colored).hint_text(SLOT_HINT))
+                .accessible_name(SLOT_NAME);
         });
         if !self.slot.is_empty() {
             todo.push(Todo::AddLine(std::mem::take(&mut self.slot)));
@@ -359,11 +368,39 @@ fn text_id(line: Option<ObjectId>) -> egui::Id {
     egui::Id::unique(("editor line", line))
 }
 
+type Layouter<'a> = dyn FnMut(&egui::Ui, &dyn egui::TextBuffer, f32) -> Arc<egui::Galley> + 'a;
+
+/// How a row's text is laid out: colored by `syntax`, with a parse error's position
+/// underlined.
+fn colored_layouter(
+    names: &Names,
+    error: Option<usize>,
+) -> impl FnMut(&egui::Ui, &dyn egui::TextBuffer, f32) -> Arc<egui::Galley> + '_ {
+    move |ui, text, _wrap_width| {
+        let font = egui::TextStyle::Monospace.resolve(ui.style());
+        let line_height = ui.fonts_mut(|f| f.row_height(&font)) + ui.spacing().extra_text_line_spacing;
+        let job =
+            highlight::layout_job(text.as_str(), names, error, &font, ui.visuals().text_color(), line_height);
+        ui.fonts_mut(|f| f.layout_job(job))
+    }
+}
+
+/// The names the user defined, for coloring.
+fn defined_names(session: &Session) -> Names {
+    let mut names = Names::default();
+    for entry in session.doc().definitions() {
+        let set = if entry.definition.is_function() { &mut names.functions } else { &mut names.variables };
+        let _ = set.insert(entry.definition.name().to_string());
+    }
+    names
+}
+
 /// A line's text box: one line, monospace, filling the row. Tab and Enter are the editor's.
-fn line_box(text: &mut String, id: egui::Id) -> egui::TextEdit<'_> {
+fn line_box<'t>(text: &'t mut String, id: egui::Id, layouter: &'t mut Layouter<'_>) -> egui::TextEdit<'t> {
     egui::TextEdit::singleline(text)
         .id(id)
         .font(egui::TextStyle::Monospace)
+        .layouter(layouter)
         .desired_width(f32::INFINITY)
         .lock_focus(true)
         .return_key(None)
