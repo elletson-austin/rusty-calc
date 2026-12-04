@@ -374,6 +374,39 @@ about +10%. A missing or renamed heading fails the test, never passes it. The fa
 says which section, its size and budget, and to move history to `docs/history.md` and
 details to `docs/design/` rather than raise the number (the user's call).
 
+**O8b as built (2026-12-03).** `crates/document/tests/file_length.rs` fails when a `.rs`
+file under `crates/*/src/` is over 800 lines. Five files are over today and listed with
+their size: `document/actions.rs` 1280, `document/plot.rs` 873, `mathcore/cas/canon.rs`
+1777, `mathcore/lang/expr.rs` 811, `render/meshes.rs` 1142. A listed file that grew fails
+(split it); one that shrank fails too, saying to lower its number (to remove the line, once
+under 800), so the list stays true; a listed name that is no longer a file fails. Lines are
+`str::lines().count()`. The walk over the sources is `tests/ratchet_common/mod.rs`, shared
+with O8c.
+
+**O8c as built (2026-12-03).** `crates/document/tests/wildcard_arms.rs` counts the text
+`_ =>` per file under `crates/*/src/`: 151 in 53 files today (146 on 2026-12-02: the
+count is of the text, so comments and `#[cfg(test)]` modules count). Per file, so a new arm
+names its file; a file not listed has none. A count that rose fails (name the variants, or
+the user decides); one that fell fails too, saying to lower the number. It does not tell
+an allowed arm (an egui event, a tuple) from a hiding one: the count only makes each new
+one a decision.
+
+**O8d as built (2026-12-03).** `tests/layers.rs` gives every file directly in
+`mathcore/src/` a rank, and every file of `numeric/` another, and a file may import
+(`crate::name` / `crate::numeric::name`) only files of lower rank. Same mechanism for both.
+Ranks, read from the imports: top: `work_out` 1, `definitions` 2, `equation` 3, `sampling`
+4, `parametric` 5, `tangent` `restrict` `hessdet` `meaning` `solve` `ode` `risch_checks` 6,
+`lib` 7; `numeric/`: `grid` `ticks` `random` `special` `quadrature` 1, `contours` `compile`
+2, `complex` `dual` `wgsl` `ode` 3, `roots` 4, `root_sum` 5. The edges that go up, in an
+exemption list that may only shrink (an edge no longer there fails): `work_out -> definitions`,
+`work_out -> tangent`, `definitions -> equation`, `sampling -> parametric` (a cycle O7b
+missed: `parametric` and `sampling` import each other), and in `numeric/` `compile -> dual`,
+`compile -> root_sum`. (`compile -> root_sum -> complex -> compile` is a third cycle there,
+broken by the same `compile -> root_sum` edge.) `lib.rs` has no `crate::` import, only
+`pub use`, so O7b's `lib.rs <-> work_out` is not an import cycle the test can see; it is
+ranked top and not checked. A file with no rank, or a `crate::{…}` import the test can't
+read, fails with what to do. Not refactored: the ranks fit the code as it is.
+
 **O8e as built (2026-12-03).** `must_use_candidate` and `return_self_not_must_use` are
 `warn` in the root `Cargo.toml`'s `[workspace.lints.clippy]` (so `-D warnings` makes them
 errors). Why workspace-wide, not per crate: Cargo can't combine `lints.workspace = true`
