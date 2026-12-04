@@ -1,0 +1,21 @@
+[package]
+name = "typeset"
+description = "Math as it would be written by hand: a display tree built from mathcore's Syntax and Expr, and its layout into positioned glyphs and rules. Pure; no font or GPU code."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mathcore = { path = "../mathcore" }
+
+[lints]
+workspace = true
+
+# The full test tier (O5, docs/design/organization.md): `cargo test` skips the stress tests;
+# `cargo test --workspace --all-features` runs them.
+[features]
+slow-tests = []
+
+[[test]]
+name = "stress"
+required-features = ["slow-tests"]

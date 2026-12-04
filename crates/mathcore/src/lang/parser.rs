@@ -42,7 +42,7 @@ pub const MAX_LENGTH: usize = 10_000;
 /// Reads `text` into what was written. `variables` and `functions` are the defined names
 /// (and parameters) the tokenizer reads as one word: `ab` is the name `ab` when it's
 /// defined, and `a*b` when it isn't.
-pub(crate) fn read(text: &str, variables: &BTreeSet<String>, functions: &BTreeSet<String>) -> Result<Syntax> {
+pub fn read(text: &str, variables: &BTreeSet<String>, functions: &BTreeSet<String>) -> Result<Syntax> {
     if text.trim().is_empty() {
         return Err(MathError::at("Empty expression", 0));
     }

@@ -98,3 +98,30 @@ messages touch only the app and can go beside both. Symbols by name (`nabla`, `v
 
 Matrices themselves (Step 9); bold as a setting; typeset hover readouts and plot labels;
 copying a display as LaTeX.
+
+## As built: the `typeset` crate (round 7, step A)
+
+Built as designed, `crates/typeset` (mathcore only, no other dependency). Files: `math.rs`
+(`Math`, the caps), `build.rs` (precedence, parentheses, names, numbers, infix forms),
+`calls.rs` (calls shown as their notation), `from_syntax.rs`, `from_expr.rs`, `layout.rs`.
+
+- **API.** `from_syntax(&Syntax, &BTreeSet<String> vectors) -> Math`, `from_expr(&Expr,
+  vectors) -> Math`, `layout(&Math, size_pt, &Metrics) -> Layout`. `Math::tuple` (points) and
+  `Math::column` (a vector's value) build decision 8's forms. mathcore exports `Syntax`,
+  `SyntaxCondition` and `read_syntax` (the parser's `read`, now `pub`).
+- **Metrics** is a struct holding one function pointer, `fn(char, Face) -> GlyphSize`
+  (advance, ascent, descent in ems); `Metrics::FIXED` is the tests'. Layout adds the TeX-like
+  constants (axis 0.25 em, rule 0.05 em, scripts 0.7, never below 0.45 of the asked size).
+- **Layout** gives `Glyph`s (baseline y, size), `Rule`s (fraction bars, radical tops) and
+  `Stroke`s (a radical's slants); y grows down from the top, `Layout::ascent` is the baseline.
+  Brackets, braces and big operators are one glyph drawn larger (the font needs ( ) [ ] | ‖ {
+  Σ ∏ ∫ → ˆ; no assembled-from-pieces stretching).
+- **Added to the design:** `BigOpKind::Integral` (limits at the side), so `integrate` shows ∫;
+  `Math::Space`; `diff(f, x)` shows d/dx f, `diff(f)` f′; `exp(x)` is eˣ; `asin` is arcsin;
+  `a + -b` shows a − b; `1/3` is a stacked fraction, `1e20` is 1×10²⁰.
+- **Caps.** `MAX_MATH_DEPTH` = 3·`MAX_DEPTH`, `MAX_ATOMS` = 5000; past them `Math::TooBig`
+  (a display built by hand past them lays out as the words "too big to show").
+- **Not here.** `nabla f` is rewritten to `grad(fᵛ)` by the document's pre-pass before reading,
+  so typeset sees `grad`; it strips the `ᵛ` mark from names. Parentheses aren't in `Syntax`:
+  they are put back where precedence needs them. `vec(p)`, `ihat`, `jhat`, `khat` are shown
+  by typeset already; the tokenizer reads them in step 2.

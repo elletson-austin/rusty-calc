@@ -67,7 +67,8 @@ pub use lang::expr::{
     format_number, free_vars, lift_guards, mentions, size,
 };
 pub use lang::number::Number;
-pub use lang::parser::MAX_LENGTH;
+pub use lang::parser::{MAX_LENGTH, read as read_syntax};
+pub use lang::syntax::{Syntax, SyntaxCondition};
 pub use lang::tokenizer::{Tok, Token, function_names, tokenize, tokenize_with};
 pub use numeric::compile::{Compiled, DUAL_COST, MAX_COST, compile};
 pub use numeric::contours::{

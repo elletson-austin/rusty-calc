@@ -1,0 +1,94 @@
+//! `Expr` (a result, worked out) → `Math`.
+
+use std::collections::BTreeSet;
+
+use mathcore::{BinOp, Condition, Expr};
+
+use crate::build::{self, Cond, Ctx, Piece};
+use crate::calls;
+use crate::math::Math;
+
+/// A worked-out expression as it would be written by hand; `vectors` as in `from_syntax`.
+#[must_use]
+pub fn from_expr(expr: &Expr, vectors: &BTreeSet<String>) -> Math {
+    let mut ctx = Ctx::new(vectors);
+    let piece = convert(&mut ctx, expr, 0);
+    ctx.finish(piece)
+}
+
+fn convert(ctx: &mut Ctx, expr: &Expr, depth: usize) -> Piece {
+    if !ctx.visit(depth) {
+        return Ctx::too_big();
+    }
+    match expr {
+        Expr::Num(n) => build::number(n),
+        Expr::Const(c) => build::constant(c.name()),
+        Expr::Var(name) => ctx.name(name, false),
+        Expr::Neg(inner) => build::neg(go(ctx, inner, depth)),
+        Expr::Bin(op, left, right) => binary(ctx, *op, left, right, depth),
+        Expr::Call(func, arg) => calls::call(func.name(), vec![go(ctx, arg, depth)]),
+        Expr::Call2(func, a, b) => {
+            let args = vec![go(ctx, a, depth), go(ctx, b, depth)];
+            calls::call(func.name(), args)
+        }
+        Expr::Diff(f, var) => {
+            let mut args = vec![go(ctx, f, depth)];
+            args.extend(var.iter().map(|v| ctx.name(v, false)));
+            calls::call("diff", args)
+        }
+        Expr::Integrate { f, var, lo, hi } => {
+            let args = vec![go(ctx, f, depth), ctx.name(var, false), go(ctx, lo, depth), go(ctx, hi, depth)];
+            calls::call("integrate", args)
+        }
+        Expr::RootSum { poly, var, body } => {
+            let args = vec![go(ctx, poly, depth), ctx.name(var, false), go(ctx, body, depth)];
+            calls::call("rootsum", args)
+        }
+        Expr::Sum { kind, f, var, lo, hi } => {
+            let args = vec![go(ctx, f, depth), ctx.name(var, false), go(ctx, lo, depth), go(ctx, hi, depth)];
+            calls::call(kind.name(), args)
+        }
+        Expr::Piecewise { pieces, otherwise } => {
+            let pieces =
+                pieces.iter().map(|(c, v)| (go(ctx, v, depth).math, condition(ctx, c, depth + 1))).collect();
+            let otherwise = otherwise.as_ref().map(|v| convert(ctx, v, depth + 1).math);
+            build::cases(pieces, otherwise)
+        }
+        Expr::Guarded(value, conditions) => {
+            let value = go(ctx, value, depth);
+            let conditions = conditions.iter().map(|c| condition(ctx, c, depth + 1)).collect();
+            build::guarded(value, conditions)
+        }
+    }
+}
+
+fn go(ctx: &mut Ctx, expr: &Expr, depth: usize) -> Piece {
+    convert(ctx, expr, depth + 1)
+}
+
+fn binary(ctx: &mut Ctx, op: BinOp, left: &Expr, right: &Expr, depth: usize) -> Piece {
+    if let (BinOp::Add, Expr::Neg(inner)) = (op, right) {
+        let l = convert(ctx, left, depth + 1);
+        let r = convert(ctx, inner, depth + 1);
+        return build::sub(l, r);
+    }
+    let l = convert(ctx, left, depth + 1);
+    let r = convert(ctx, right, depth + 1);
+    match op {
+        BinOp::Add => build::add(l, r),
+        BinOp::Sub => build::sub(l, r),
+        BinOp::Mul => build::mul(l, r),
+        BinOp::Div => build::div(l, r),
+        BinOp::Pow => build::pow(l, r),
+    }
+}
+
+fn condition(ctx: &mut Ctx, condition: &Condition, depth: usize) -> Math {
+    let mut show = |e: &Expr| convert(ctx, e, depth + 1).math;
+    build::condition(match condition {
+        Condition::NonZero(e) => Cond::NotEqual(show(e), Math::atom(crate::math::AtomKind::Number, "0")),
+        Condition::Defined(e) => Cond::Defined(show(e)),
+        Condition::Integer(e) => Cond::Integer(show(e)),
+        Condition::Compare { sides, ops } => Cond::Compare(sides.iter().map(show).collect(), ops.clone()),
+    })
+}

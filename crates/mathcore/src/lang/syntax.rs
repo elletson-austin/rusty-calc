@@ -63,6 +63,7 @@ impl Syntax {
     /// `left op right`. Out of line: the parser's recursive frames, where it's built, stay
     /// small without the boxing in them.
     #[inline(never)]
+    #[must_use]
     pub fn bin(op: BinOp, left: Syntax, right: Syntax) -> Syntax {
         Syntax::Bin(op, Box::new(left), Box::new(right))
     }
