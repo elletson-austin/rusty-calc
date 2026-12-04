@@ -20,10 +20,8 @@ The user talks only to you, the coordinator. You split the work, brief one workt
 - Broad mechanical tasks (lints, attributes, renames) can run alongside others, but they merge **last**.
 - Run **2–3 agents at most.** Three cargo builds at once double every timing, and stress tests near their limit used to time out (`growing_coefficients_end_in_overflow_not_a_wrong_answer` took 17–19 s of its 20 s under load; every stress timeout is 60 s since 2026-12-03, the user's call).
 - Prefer fewer, bigger tasks. Each agent pays its own startup cost (instructions, design docs), so two steps that touch the same files go to one agent, one after the other.
-- Model per agent (usage: round 1's Opus agents used about 250k tokens each, the Sonnet one 85k):
-  - `sonnet` **by default**: any step whose design is already written down, mechanical sweeps, and read-only searches.
-  - `opus` only for hard algorithms, performance work, or anything needing a derivation.
-  - You stay on Opus to review.
+- Model per agent: **`sonnet` for every agent** (the user's call, 2026-12-03), hard math steps included. The tests and the code's own checks find mistakes over time; what matters is that an agent says what it couldn't solve. Hard steps still get one agent each, alone; easy ones are bundled into one longer session.
+  - You stay on Opus: you orchestrate, review, and take what agents escalate (section 4).
 - Effort per agent (the user's call, 2026-12-03): `effort: "low"` for mechanical agents (lints, attributes, renames, sweeps that clippy or the compiler checks). Other agents keep the default.
 - Show the user a table of agent, task, model, effort, the files it owns, and merge order. Then start the agents straight away, without asking.
 
@@ -33,7 +31,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 
 1. **Context.** "You are one of N agents working in parallel, each in its own git worktree, on a branch from main at <sha>. The others are doing <X> (files …). A coordinator merges the branches; you report to it, not to the user."
 2. **Task.** The step id and goal, and the **sections** to read, named exactly ("c4-solving.md: the C4b entry and decision 6"), not whole files ("already decided; don't redesign it"). Subagents already get CLAUDE.md automatically, so don't tell them to read it (that loads it twice). Name the CLAUDE.md rules that matter most for this task instead.
-3. **When to decide, when to stop.** Where the docs leave a small detail open, choose and list the choice in the report. A real design question: stop, commit what's sound, and report the options with a recommendation. Performance work: measure first; a fix at the cause is fine; a new cutoff that turns a decided answer into "undecided" is not, without the user.
+3. **When to decide, when to stop, when to escalate.** Where the docs leave a small detail open, choose and list the choice in the report. A real design question: stop, commit what's sound, and report the options with a recommendation. **A problem it can't solve** (a derivation it isn't sure of, a test failing for a reason it can't find, an algorithm that won't fit the bounds): don't guess and don't weaken a test to pass. Commit what's sound, then report it at once under "Escalated": what was tried, what failed (the input, the output, the test), and what it suspects. Say in the brief that escalating is expected, not a failure. Performance work: measure first; a fix at the cause is fine; a new cutoff that turns a decided answer into "undecided" is not, without the user.
 4. **Boundaries.**
    - The files it owns, and the files the other agents own.
    - The exact minimal edits allowed in shared files.
@@ -63,6 +61,8 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
    - open questions
 
 ## 4. While agents run
+
+- **An escalation** (a report's "Escalated" part) is yours to solve, on Opus: read only the code and the failing case it names, work out the answer (the derivation, the cause), and send it back with `SendMessage` to that agent, which still has its context, to build and test. Fix it yourself in the scratch worktree only when the answer is a few lines. A design question goes to the user, as before. Round 4's B stopped on one and was resumed this way.
 
 - A notification that an agent is "waiting on its own background work" is interim. Say so in one line, and don't act on it.
 - Never read an agent's output file, because it would overflow your context. If the user asks, say the agent is still running.
