@@ -7,30 +7,29 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-03)
 
-**Next: the user's pick of front; front I's Risch plan is done.** Most recent: I3f2
-(2026-12-03, front I): exps anywhere in a tower decided, through the Risch differential
-equation and its parametric form over towers: e^(e^x), e^x·ln x, x^x, ln(e^x + 1) proved
-to have none; antiderivatives SIN misses found (of random derivatives of two-level towers
-with an exp, SIN finds 30%, Risch the rest) (`cas/i3-risch.md`, "I3f2 as built").
-What each front offers next, alphabetically (details
+**Next: the user's pick of front.** Most recent (2026-12-03), three steps built in
+parallel: C4b, `i` and ℂ roots (`solve(x^2 + 1 = 0, x)` → `no real solutions; in ℂ: x = -i
+or x = i`; `c4-solving.md`, "C4b as built"); the slow proofs of "none" fixed, the residue
+criterion worked out at points first, 10–48 s → under 0.04 s (`cas/i3-risch.md`, "Found by
+the code review"); O8e, `#[must_use]` on the pure crates' functions by clippy
+(`organization.md`, "O8e as built"). What each front offers next, alphabetically (details
 under "Fronts"):
 
-- **C, the CAS:** C4b `i` and ℂ roots, then C4c ℤ (`{n ∈ ℤ}`), C4d, C4e.
+- **C, the CAS:** C4c ℤ (`{n ∈ ℤ}`), then C4d, C4e.
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
-  reach, the Risch scope, `_ =>` arms, committing I3f); O8a–O8k proposed fixes (ratchet
-  tests, `#[must_use]`, nested work limits as a stress test, retiring the Python parity
-  tests).
+  reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
+  the Python parity tests). Done: O7g (I3f committed), O8e (`#[must_use]`), O8g's stress
+  test (with the Risch fix).
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
   decided (I3e1, I3e2); exps decided, one over ℚ(x) (I3f1) and anywhere in a tower (I3f2);
-  the plan done. Open: slow proofs of "none", x·ln(x)·eˣ·(a rational function of eˣ)
-  takes 10 s in release (`cas/i3-risch.md`, "Found by the code review"; O8g's test waits on
-  it). When wanted: e^(atan x) read in as a monomial, residues of degree 3 over a tower.
+  the plan done; its slow proofs of "none" fixed. When wanted: e^(atan x) read in as a
+  monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
@@ -51,8 +50,9 @@ details are.
 - Done 2026-11-25: C3, symbolic integration, now its own front: **I** below.
 - Now: C4, solving (`c4-solving.md`, decided 2026-11-25). Done 2026-11-25: C4a, polynomials
   over ℝ (factor first, then the formula; Canon's exact √q; quadratic factors by
-  Kronecker). Next: C4b `i` and ℂ roots, C4c ℤ in the CAS (`{n ∈ ℤ}`), C4d one occurrence
-  undone, C4e linear systems.
+  Kronecker). Done 2026-12-03: C4b, `i` and ℂ roots (`Constant::I`, Canon's exact
+  a + b·i, non-real roots listed; "C4b as built"). Next: C4c ℤ in the CAS (`{n ∈ ℤ}`), C4d
+  one occurrence undone, C4e linear systems.
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -160,10 +160,9 @@ details are.
     or competing with them for the time before next semester?
   - O7f: audit the 146 `_ =>` arms in `src/` against the rule (no wildcard on our own
     enums); the ones sampled match egui events and tuples, which is allowed.
-  - O7g: I3f1's and I3f2's work (`exponential.rs`, `log_part.rs`, `rde.rs`,
-    `logderivative.rs`, edits to a dozen files) is uncommitted.
-- Proposed, same review (fixes for O7 and more; none designed yet). Suggested order: O8e,
-  then O8a and O8d, then O8g.
+  - O7g: done 2026-12-03, I3f committed (c8445e9).
+- Proposed, same review (fixes for O7 and more; none designed yet). Suggested order: O8a
+  and O8d next (O8e and O8g done 2026-12-03).
   - Ratchets, so the next bad thing fails a test:
     - O8a: a line budget on CLAUDE.md, its architecture block, and this file's "Start
       here" (fixes O7a for good).
@@ -173,8 +172,10 @@ details are.
     - O8d: rank the files at the top of mathcore in `tests/layers.rs`, imports pointing
       down only, exemptions listed (O7b).
   - Types:
-    - O8e: `#[must_use]` on `Document`, `Outcome`, `Expr`, `Canon` and the pure functions
-      returning them (none in `src/` today): a dropped result is a silent no-op.
+    - O8e: done 2026-12-03 (03db1f2): clippy's `must_use_candidate` and
+      `return_self_not_must_use` for the workspace, the app opting out; ~380 attributes on
+      the pure crates' functions (not on the types: `double_must_use` would object); no
+      dropped results found ("O8e as built").
     - O8f: a `Var` type for variable names, made only by a checking constructor, in place
       of `String` (`Expr::Var`, `Diff`, `Integrate`, `RootSum`). Low priority: no bug of
       this kind is known.
@@ -183,12 +184,11 @@ details are.
       separate limits stay, each saying what failed). A stress test in
       `mathcore/tests/stress.rs` drives integrands where limits nest (SIN's search running
       the rational Risch case per attempt, then `decide` on the tower) and holds each to a
-      time bound. Waits on a fix: probing found
-      `x*ln(x)*e^x*(e^(11x) + 5)/(e^(12x) - 3*e^(7x) + 2)` takes 50 s in debug, 10 s in
-      release after I3f2 ("has no elementary antiderivative", right but slow); with `x^2`,
-      104 s / 20 s. Without `ln(x)`, or with `sin(x)`, under a second. Where the time goes
-      (probably `decide`) isn't measured yet (`cas/i3-risch.md`, "Found by the code
-      review").
+      time bound. Done 2026-12-03 with the Risch fix (a24f501):
+      `log_parts_over_big_denominators_stop_quickly`, seven cases in 1.2 s in debug; the
+      worst, `x^2*ln(x)*e^x*(…)/(e^(12x) - …)`, went from 104 s debug / 20 s release to
+      0.16 s / 0.03 s (the residue criterion at points first; `cas/i3-risch.md`, "Found
+      by the code review").
     - O8h: traversals through `children()` / `with_children()` (`expr.rs`), which most
       generic passes already use; check which passes still match every variant and
       needn't (O7d).

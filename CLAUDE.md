@@ -90,7 +90,9 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       from diff), tangents (linearize), meaning (when
                       two plot texts are the same plot), numbers
                       (Number: exact Rational or approximate f64;
-                      pi and e are Expr::Const symbols; Track C;
+                      pi, e and i are Expr::Const symbols; Canon
+                      has i² = −1 and exact a + b·i (C4b), the
+                      real compiler refuses i; Track C;
                       exact/ holds Integer, Rational and ModP (mod a
                       prime), and Field (I3b), the only
                       code that knows what's inside: an i64, or
@@ -132,7 +134,8 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       roots, a command's printed answer, not an Expr;
                       polynomials factored first, rational roots and
                       quadratic factors by Kronecker, then the
-                      formula; Canon makes √q exact, √8 = 2√2),
+                      formula; Canon makes √q exact, √8 = 2√2;
+                      non-real roots listed after the real ones, C4b),
                       risch/ (I3: the Risch algorithm; rational.rs
                       the rational case, I3c1: Hermite, Lazard–
                       Rioboo–Trager, ln and atan; its fields: a
@@ -189,6 +192,10 @@ mathcore              Pure math, the heart of the program: where the  [done]
   values have a fixed maximum count, and expensive work has a cost limit. Hostile inputs go in
   `tests/stress.rs` (mathcore, document, render; full tier only), which run on a 1 MB
   stack with a timeout.
+- **Pure functions are `#[must_use]`.** Ignoring a result is a bug; clippy's
+  `must_use_candidate` and `return_self_not_must_use` (workspace lints) enforce it in
+  mathcore, render and document; the app opts out. A deliberate drop is `let _ =` with a
+  comment (O8e).
 - **Bad user input is a `MathError`, never a panic.** Panics (`expect`, `assert!`,
   `unreachable!`) are only for bugs in our own code, with a message saying which invariant broke.
 - **Make bad states unrepresentable.** Prefer an enum variant over a string or a runtime
