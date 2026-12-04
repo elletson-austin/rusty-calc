@@ -4,3 +4,4 @@
 .idea/
 .vscode/
 /crates/app/tests/output/
+/.claude/worktrees/
