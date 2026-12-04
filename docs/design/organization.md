@@ -2,6 +2,7 @@
 
 Status: O1–O6 done; O7–O8 open (a code review) · Front: O · Touches: docs, Cargo workspace, tests
 Dates: recorded 2026-11-24; O1, O5 and O2a built 2026-11-24; O7–O8 recorded 2026-12-02 and 03
+Checked by: `document/tests/doc_budget.rs` (O8a), `file_length.rs` (O8b), `wildcard_arms.rs` (O8c); `mathcore/tests/layers.rs` (O6 folders and O8d ranks); every crate's `tests/stress.rs` (O5); clippy (`clippy.toml`, the workspace lints: O8e `must_use`).
 
 Moved from ROADMAP.md word for word; "O1 as built" added after.
 
@@ -465,3 +466,17 @@ still call `mod.rs`'s helpers and `fields.rs` calls `surfaces.rs`'s `triangles`,
 all. `meshes.rs`'s line left `tests/file_length.rs` (four files remain over the cap), and
 its `_ =>` count (5) went to `contours.rs` 2, `curves.rs` 1, `fields.rs` 2 in
 `tests/wildcard_arms.rs`.
+
+**O8k as built (2026-12-03).** A `Checked by:` line (line 5 of the header, after `Dates:`)
+in 19 design files, the test files that enforce what the file describes, and the main tests
+by name where a file's step has them. Found by reading each test file's header comment (they
+name their step, `C2e`, `M6d-4`, `5e2`) and grepping `properties.rs` and `stress.rs` for the
+topic. Not given the line, because other fronts own them: `cas/c4-solving.md`,
+`cas/c3-integration.md`, `cas/i2-trig-powers.md`, `editor.md` (and `README.md`, not edited
+by this front). Files with nothing to say, said so: `analysis.md` ("none yet"),
+`values.md` ("none, a design only"); `complex.md`, `derivatives.md` and `the-model.md` name
+only what is built and say the rest is unchecked. What this found: **no test says which
+step it guards beyond its comment**, so the line goes stale as tests are renamed (nothing
+checks the line); a test could read the line and see that each file it names exists, if
+that proves worth it. `app/tests/ui.rs` and `screens.rs` guard many files at once and are
+named only where one design is mostly about them.

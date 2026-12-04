@@ -2,6 +2,7 @@
 
 Status: decided; I3a–I3f built · Front: I (and O for I3a's bigints) · Touches: mathcore (exact/integer.rs, cas/poly.rs, new cas/risch/, cas/integrate.rs, lang/expr.rs for `RootSum`, cas/calculus.rs, numeric/compile.rs), document (help text)
 Dates: discussed and decided 2026-11-29; scope revised the same day (decisions 1, 2, 7); I3b built 2026-11-30, I3c1 and I3c2 2026-12-01; I3d decided and built 2026-12-01; I3e decided and built, I3f decided and I3f1 built 2026-12-02; I3f2 built 2026-12-03
+Checked by: `mathcore/tests/integrate.rs`, `rootsum.rs` (I3c2), `integer.rs` (I3a), `poly.rs` (I3b); `properties.rs` (`antiderivatives_differentiate_back`, `exact_definite_integrals_match_numeric`); `stress.rs` (hostile integrands); `mathcore/src/risch_checks.rs` (a derivative is never proved to have no antiderivative, in towers of ln, atan and exp; hidden relations found; what is undecided says why) and unit tests in `mathcore/src/cas/risch/`.
 
 Front I's third step, after I2: decide whether an elementary antiderivative exists, and
 find it when it does. C3 left this out of scope (`c3-integration.md`, "Where it starts");

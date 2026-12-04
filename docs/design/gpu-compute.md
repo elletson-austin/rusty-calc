@@ -2,6 +2,7 @@
 
 Status: front opened 2026-11-25; G1–G3 built (with Steps 5e1, 5e2, 5e4); G4 built 2026-11-28 · Front: G · Touches: mathcore (numeric/wgsl.rs: text only), app (viewport/gpu.rs, the only GPU code; flows), tests (naga in the app's)
 Dates: front opened 2026-11-25 (the user's call)
+Checked by: `app/tests/flows.rs` (the GPU against `step_all`, run with `--ignored`), `wgsl.rs` (naga accepts every text), `perf.rs` (measured, not checked); `mathcore/tests/flow.rs`, `ode.rs`; `render/tests/flow.rs`; `app/tests/ui.rs` and `screens.rs` (the viewport running flows).
 
 The GPU as a calculator, not only a screen: work the GPU computes and hands back to be
 drawn (particles stepped per frame, first), as opposed to the drawing the viewport has

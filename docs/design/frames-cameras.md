@@ -2,6 +2,7 @@
 
 Status: built · Front: — · Touches: render (frame.rs, camera.rs), document (view.rs)
 Dates: Step 3, built before 2026-11-21
+Checked by: `render/tests/frame.rs`, `camera.rs`, `navigation.rs`, `meshes.rs` (what `frame` and the cameras give for a document); `app/tests/screens.rs` (the pixels, run with `--ignored`).
 
 Moved from ROADMAP.md word for word.
 

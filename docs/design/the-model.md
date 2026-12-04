@@ -2,6 +2,7 @@
 
 Status: decided; R1 built (see editor.md), R2 and R3 open · Front: R · Touches: all crates
 Dates: decided 2026-11-21
+Checked by: `document/tests/lines.rs`, `reading.rs`, `subplots.rs` (R1: operations apart from drawing, a subplot per way to draw); `mathcore/tests/graph.rs`, `properties.rs` (`a_functions_graph_is_the_function`); R2 and R3 are open: unchecked.
 
 The user's design: operations give a typed result, a shape (n, m); plotting shows a result by its shape. Its stages and what waits on them. The R1 implementation (the editor) is in editor.md. Moved from ROADMAP.md word for word.
 

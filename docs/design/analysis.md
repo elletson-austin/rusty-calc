@@ -2,6 +2,7 @@
 
 Status: decided; nothing built · Front: S · Touches: mathcore (lang/ for `Expr::Sum` and the piecewise braces, work_out.rs for `taylor`, cas/ for diff and Canon, numeric/ for compile, dual, wgsl and the roots), document (the `solve` command, help)
 Dates: discussed and decided 2026-12-03
+Checked by: none yet (nothing is built; when it is, its tests go in `mathcore/tests/` and `properties.rs`).
 
 For next semester's analysis course: partial sums and products, Taylor polynomials,
 piecewise functions and numeric roots. The four sub-steps are independent features; this

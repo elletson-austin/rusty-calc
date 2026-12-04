@@ -2,6 +2,7 @@
 
 Status: D1 (dual numbers) built; D2 (the Jacobian) a design only · Front: D · Touches: mathcore (numeric/compile.rs, numeric/dual.rs, cas/calculus.rs, equation.rs, tangent.rs), render (gradient arrows, readout)
 Dates: decided 2026-11-24/25
+Checked by: `mathcore/tests/dual.rs`, `calculus.rs` (`derivatives_match_finite_differences`), `compile.rs`, `equation.rs`; `properties.rs` (`dual_numbers_agree_with_diff`, `diff_matches_finite_differences`, `mixed_partials_commute`); `stress.rs` (the stack of `hessdet` and parsing, "derivative's stack"). D2 is a design only: unchecked.
 
 From the unifying ideas U1 and U2 (`../ideas.md`), taken up at the user's request.
 

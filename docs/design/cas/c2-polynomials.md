@@ -2,6 +2,7 @@
 
 Status: built (C2a–C2e; O4b, O4c) · Front: C · Touches: mathcore (canon.rs, poly.rs, factor.rs, simplify.rs, apart.rs, linear.rs, modular.rs)
 Dates: designed 2026-11-23, built 2026-11-23 to 2026-11-24; O4b, O4c 2026-11-24
+Checked by: `mathcore/tests/expand.rs` (C2a), `poly.rs` (C2b), `factor.rs` (C2c), `apart.rs` and `linear.rs` (C2e); `properties.rs` (`expand_keeps_the_value`, `expand_is_idempotent`, `expand_follows_the_algebra`, planted roots and partial fractions); `stress.rs` (huge inputs); unit tests in `mathcore/src/cas/modular.rs`, `mpoly.rs`.
 
 The C2 design and plan with C2a–C2c as built, then (moved here from where they sat after C2c′) decisions 1–12, C2d and C2e as built. C2c′, the domain in the tree, is in domain.md. Poly::gcd overflowing around degree 8 (C2d as built) and the solver overflowing with about 15 distinct roots (C2e as built) were fixed by O4b and O4c (at the end). Moved from ROADMAP.md word for word.
 

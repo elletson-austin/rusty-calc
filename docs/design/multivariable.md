@@ -2,6 +2,7 @@
 
 Status: built (M1–M6); critical points open, needing solve · Front: M · Touches: all crates
 Dates: M1 2026-11-21 to M6d 2026-11-22
+Checked by: `render/tests/meshes.rs`, `camera.rs`, `navigation.rs`, `picking.rs`, `integral.rs`, `frame.rs`; `mathcore/tests/hessdet.rs`, `tangent.rs`, `restrict.rs`; `document/tests/tangent.rs`, `hessdet.rs`, `points.rs`, `regions.rs`, `colormap.rs`; `app/tests/screens.rs` (the 3D box, the pixels, run with `--ignored`).
 
 M1 the 3D box, M2 tangent planes, M3 dragging and points, M4 gradient fields, M5 hessdet (with its design), M6 polish (with the M6d regions design). Moved from ROADMAP.md word for word.
 

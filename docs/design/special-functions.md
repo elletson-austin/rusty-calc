@@ -2,6 +2,7 @@
 
 Status: built (6a–6e) · Front: F · Touches: mathcore (special.rs, expr.rs, calculus.rs, compile.rs, canon.rs); the help text (document/src/commands.rs)
 Dates: Step 6; 6c and 6d 2026-11-24
+Checked by: `mathcore/tests/special.rs` (known values of 6a–6e), `trig.rs`, `calculus.rs` (`derivatives_match_finite_differences`); `properties.rs` (`diff_matches_finite_differences`).
 
 Moved from ROADMAP.md word for word.
 

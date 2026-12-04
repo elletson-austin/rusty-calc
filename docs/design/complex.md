@@ -2,6 +2,7 @@
 
 Status: decided 2026-11-21, revised 2026-11-24 by O3 (see the end), not built · Front: S · Touches: mathcore, render, app
 Dates: decided 2026-11-21; second look 2026-11-24 (`values.md`, decisions 4, 8, 16–18)
+Checked by: `mathcore/tests/complex.rs` (C4b: `i`, Canon's i² = −1, exact a + b·i, the real compiler refusing it) and `mathcore/tests/integers.rs`; the rest of this design (complex plots, `Complex` values) is not built, so nothing checks it.
 
 Step 8. Written before Track C made numbers exact (Number = Exact | Approx) and before O3; read "O3 revisions" at the end first. Moved from ROADMAP.md word for word.
 

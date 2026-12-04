@@ -2,6 +2,7 @@
 
 Status: decided · Front: C · Touches: mathcore
 Dates: decided 2026-11-22
+Checked by: `mathcore/tests/properties.rs` and `stress.rs` (decision 3: how the CAS is tested), `parity.rs`, and the per-step files named in `c1-canon.md` and `c2-polynomials.md`; `layers.rs` (the CAS uses no `numeric/`).
 
 What Track C is, the three decisions every CAS step builds on (simplify with guards, exact numbers everywhere, how it's tested), and reading. The steps: c1-canon.md, c2-polynomials.md, domain.md. Moved from ROADMAP.md word for word.
 

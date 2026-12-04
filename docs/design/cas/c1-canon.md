@@ -2,6 +2,7 @@
 
 Status: built · Front: C · Touches: mathcore (rational.rs, number.rs, canon.rs, simplify.rs, meaning.rs)
 Dates: designed 2026-11-22, built 2026-11-22 to 2026-11-23
+Checked by: `mathcore/tests/canon.rs` (C1c), `number.rs` (C1b), `rational.rs` (C1a), `simplify.rs` (C1d), `meaning.rs` (C1e); `properties.rs` (`canon_keeps_the_value`, `canon_reads_back_as_itself`, `canon_ignores_order`, `canon_ignores_grouping`, `canon_cancels_exactly`, `simplify_keeps_the_value`, `meaning_ignores_how_its_written`); `stress.rs`.
 
 C1a Rational, C1b Number in Expr, C1c Canon, C1d simplify with guards, C1e meaning. Moved from ROADMAP.md word for word.
 

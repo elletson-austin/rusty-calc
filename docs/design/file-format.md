@@ -2,6 +2,7 @@
 
 Status: built (Step 2's command-script format superseded by E2) · Front: R (editor) · Touches: document (script.rs, format.rs), app (files.rs)
 Dates: Step 2 built 2026-11-19; E2 designed and built 2026-11-22
+Checked by: `document/tests/script.rs` (the round trip of every command and editor line, E2), `parse.rs` (commands print back as they parse); `app/tests/files.rs` (save, open, the prompt, the title); `mathcore/tests/properties.rs` (`printing_round_trips`).
 
 Step 2 (save and open as command scripts), then E2 (a file is the editor's lines plus a settings section), which replaced it. Moved from ROADMAP.md word for word.
 

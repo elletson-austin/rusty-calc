@@ -2,6 +2,7 @@
 
 Status: built (O4a–O4c, 2026-11-24; bigints in I3a, 2026-11-29) · Front: O, then C · Touches: mathcore (rational.rs, number.rs, canon.rs, poly.rs, factor.rs, linear.rs, modular.rs)
 Dates: decided 2026-11-24
+Checked by: `mathcore/tests/integer.rs`, `rational.rs`, `number.rs`, `properties.rs` (the integer and rational laws, `number_folding_agrees_with_f64`, `simplify_keeps_exact_numbers_exact`), `stress.rs`; unit tests in `mathcore/src/exact/`.
 
 The design record for exact numbers: what exists, where its limits come from, and the plan.
 C1's design (`cas/c1-canon.md`) made numbers exact (`Number = Exact(Rational) | Approx(f64)`,

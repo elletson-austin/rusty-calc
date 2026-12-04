@@ -2,6 +2,7 @@
 
 Status: decided (design only, nothing built) · Front: O (for S: Steps 5, 8, 9; R: stage R3) · Touches: mathcore, document, render
 Dates: discussed and decided 2026-11-24
+Checked by: none (a design only: no code until the user says so). `mathcore/tests/complex.rs` checks what C4b built from decision 4.
 
 What a value is, settled once before Steps 5 (ODEs), 8 (complex) and 9 (vectors and
 matrices) each answer it their own way. Builds on the shape model in `the-model.md` ("The

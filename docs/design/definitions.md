@@ -2,6 +2,7 @@
 
 Status: built · Front: — · Touches: mathcore (definitions.rs, parametric.rs), document
 Dates: Step 4, built before 2026-11-21
+Checked by: `mathcore/tests/definitions.rs`, `resolve_each.rs`, `parametric.rs`, `properties.rs` (`definitions_inline_to_the_same_value`, `resolve_each_accounts_for_every_definition`); `document/tests/definitions.rs`, `parametric.rs`; `app/tests/ui.rs` (sliders).
 
 Moved from ROADMAP.md word for word.
 

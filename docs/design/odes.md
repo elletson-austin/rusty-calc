@@ -2,6 +2,7 @@
 
 Status: built (5a–5e5) · Front: S (5e's GPU side: G, `gpu-compute.md`) · Touches: mathcore (ode.rs, numeric/ode.rs, numeric/wgsl.rs, numeric/random.rs), document (reading, styles), render (curves, arrows, slopes), app (Lorenz panel, GPU flows)
 Dates: discussed and decided 2026-11-25; 5e (particles on the GPU) decided 2026-11-25
+Checked by: `mathcore/tests/ode.rs` (5a), `flow.rs` (5e1); `app/tests/wgsl.rs` (5e1) and `flows.rs` (5e2); `render/tests/flow.rs` (5e3, 5e5), `meshes.rs`; `app/tests/screens.rs` (ODE solutions, slope fields, arrows, particles, run with `--ignored`).
 
 Differential equations written as text, stepped by pure functions in mathcore, and drawn as
 solution curves, slope fields and arrows; later, thousands of particles. From the Python
