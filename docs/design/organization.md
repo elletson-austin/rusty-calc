@@ -367,6 +367,13 @@ keep the code clean, which is why CLAUDE.md growing (O7a) matters.
   integrands: all ended within 2 s in debug but one family, slow in the Risch algorithm
   (`cas/i3-risch.md`, "Found by the code review": 50 s debug, 10 s release). So the stress
   test waits for that fix: it would fail today.
+**O8a as built (2026-12-03).** `crates/document/tests/doc_budget.rs` counts lines of
+CLAUDE.md (281 -> budget 310), its architecture block, the lines between the fences (124
+-> 136), and ROADMAP.md's "Start here" from its heading to the next `## ` (33 -> 36),
+about +10%. A missing or renamed heading fails the test, never passes it. The failure
+says which section, its size and budget, and to move history to `docs/history.md` and
+details to `docs/design/` rather than raise the number (the user's call).
+
 **O8e as built (2026-12-03).** `must_use_candidate` and `return_self_not_must_use` are
 `warn` in the root `Cargo.toml`'s `[workspace.lints.clippy]` (so `-D warnings` makes them
 errors). Why workspace-wide, not per crate: Cargo can't combine `lints.workspace = true`
