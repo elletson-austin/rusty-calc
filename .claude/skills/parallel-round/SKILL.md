@@ -11,6 +11,9 @@ The user talks only to you, the coordinator. You split the work, brief one workt
 
 - The session's folder must be the repo root, `C:\Coding\vibecoded-slop\rusty-calc`, or `isolation: "worktree"` fails (the parent folder isn't a git repo). A command that ends outside the repo resets the folder, so `cd` back right before each spawn.
 - Commit all outstanding work. Worktrees start at HEAD and won't see uncommitted changes.
+- Free the disk: every worktree has its own `target/` (5–19 GB each), and in round 5 the
+  drive filled to 0 bytes, breaking all three agents' links. Delete `target/` in the
+  `agent-*` worktrees of earlier rounds (merged; only a build cache) before spawning.
 - Run the full gates on main once (section 6). Then failures that already exist are known before an agent reports them.
 
 ## 2. Splitting the work
@@ -84,6 +87,7 @@ The expensive checks run **once per round**, on everything combined, and only he
 ```
 R=/c/Coding/vibecoded-slop/rusty-calc
 git -C $R worktree add --detach .claude/worktrees/check-round main
+mkdir -p .claude/worktrees/check-round/crates/app/tests/output   # gitignored; screenshots fail without it
 # in that worktree, for each reviewed branch in the announced order:
 git cherry-pick <branch>      # or git merge --ff-only for the first, if based on main
 cargo clippy --all-targets --all-features -- -D warnings 2>&1 | tail -1 && cargo test 2>&1 | grep -E "FAILED|panicked"
@@ -94,6 +98,11 @@ PROPTEST_CASES=20000 cargo test --release --test properties 2>&1 | grep -E "test
 git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
 ```
 
+- Conflicts are mostly two branches appending at the same place (HELP, `mod` lines,
+  `tests/layers.rs`'s rank array, the end of properties.rs and stress.rs): keep both. The
+  files are CRLF, so a multi-line regex misses; strip the marker lines one by one. When
+  both sides end at the same closing `}`, git puts it after the conflict: put one back
+  between the two blocks.
 - If the expensive checks fail, find the branch at fault by running that one test at each branch's commit in the scratch worktree, then fix it or leave that branch out.
 - After a lint or attribute branch, run `cargo clippy --fix --allow-dirty --all-targets --all-features -p mathcore -p document -p render` for the functions the other branches added, and commit that separately.
 - A branch that only reaches main after a later round's checks is fine. Don't run a second full pass for one late branch: include it in the next round.

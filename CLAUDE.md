@@ -64,7 +64,8 @@ render                meshes + labels (inside the 3D box), hover        [done]
                       (document + camera → draw items), picking
                       (cursor → ray, dot, where a drag goes), flow
                       (document → the flows of particles the app
-                      steps on the GPU). Pure; no wgpu dependency
+                      steps on the GPU); meshes/fields.rs is the one
+                      arrow code (gradients, ODEs, vector fields). Pure; no wgpu dependency
                       (glam, bytemuck only).
 document              Document (one immutable value: the editor's       [done]
                       lines, and their reading: reading.rs turns lines
@@ -79,12 +80,16 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       using only those below it (tests/layers.rs):
                       the top (work_out, definitions, equation,
                       parametric, restrict, tangent, hessdet, meaning,
-                      sampling) ← numeric/ ← cas/ ← lang/ ← exact/.
+                      taylor, vector, solve, sampling) ← numeric/ ←
+                      cas/ ← lang/ ← exact/. vector.rs: a vector
+                      field, a shaped definition above Expr (9a);
+                      `F(…).x` is rewritten by lang/components.rs.
                       Parse in two passes (lang/parser.rs reads
                       text into Syntax, what was written;
                       work_out.rs gives it its meaning, an Expr:
                       definitions inlined, expand/factor/apart/
-                      approx/tangent/hessdet worked out), diff,
+                      approx/tangent/hessdet/taylor worked out),
+                      Expr::Sum and Expr::Piecewise (Step 7), diff,
                       compile, sample,
                       contours, parametric curves and points, special
                       functions, derivatives at points by dual
@@ -136,6 +141,7 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       where f and the answer are defined everywhere;
                       worked out while parsing), solve.rs (C4: exact
                       roots, a command's printed answer, not an Expr;
+                      then numeric/find_roots.rs in a range, 7c;
                       polynomials factored first, rational roots and
                       quadratic factors by Kronecker, then the
                       formula; Canon makes √q exact, √8 = 2√2;
@@ -270,7 +276,8 @@ mathcore              Pure math, the heart of the program: where the  [done]
   every temporary of its function, and one `match` doing everything once took ~9 KB per
   level, ~900 KB of the 1 MB stack for `hessdet` (derivatives.md, "derivative's stack").
   Keep new work out of the recursive frames; `tests/stress.rs` holds `hessdet` and parsing
-  of the deepest expressions to half the stack.
+  of the deepest expressions to half the stack. A node with a heavy frame on a recursive
+  path counts extra levels in `depth()`, as `Sum` and `Piecewise` count 3 (Step 7).
   Add it to the function list in `HELP` (`document/src/commands.rs`).
 - Parity with the Python version: `tests/parity.rs` in document, mathcore and render. When
   behavior changes on purpose, add the case to the test's `KNOWN_DIFFERENCES` and explain it in

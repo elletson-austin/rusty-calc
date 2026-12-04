@@ -5,16 +5,17 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-03)
+## Start here (as of 2026-12-04)
 
-**Next: the course steps** (7b `taylor`, then 7a/7d; 9a vector fields, decided). Most
-recent (2026-12-03), round 4: C4e, linear systems (`solve(x + y = 3, x - y = 1, x, y)`;
-`cas/system.rs`); I's 1/Qⁿ by reduction, `steps integrate(f, x)`, R's `plot f`; O7f, O7c
-(`meshes/`), O8h, O8k (`organization.md`). Designed: Step 7 (`analysis.md`), Step 9a
-(`vectors.md`). What each front offers next, alphabetically (details under "Fronts"):
+**Next: round 6** (decided 2026-12-04): 9b field operations (`field-operations.md`),
+critical points (`critical-points.md`), and `taylor` of rational functions past order ~8
+plus exact big integers. Most recent (2026-12-04), round 5: all of Step 7 (`analysis.md`:
+`taylor`, `sum`/`product`, piecewise braces, numeric roots in `solve`) and Step 9a vector
+fields (`vectors.md`). What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4 done but symbolic coefficients and 7c; exact integers past ~15 digits
-  print as floats (`format_number`), open.
+- **C, the CAS:** C4 done but symbolic coefficients; exact integers past ~15 digits
+  print as floats (`format_number`), and `diff`'s quotient rule growth (`taylor` of
+  1/(1+x²) stops at order 7): round 6.
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
@@ -30,9 +31,9 @@ recent (2026-12-03), round 4: C4e, linear systems (`solve(x + y = 3, x - y = 1, 
   the plan done; its slow proofs of "none" fixed. When wanted: e^(atan x) read in as a
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
-- **S, course steps** (before next semester): Step 7 (decided, `analysis.md`: 7b `taylor`,
-  then 7a `sum` and 7d piecewise, then 7c), Step 9 vectors and matrices (9a vector fields
-  and their arrows decided, `vectors.md`), which builds D2 and R3. Step 5 is done.
+- **S, course steps** (before next semester): Steps 5 and 7 and 9a done. Next: 9b field
+  operations and critical points (both decided, round 6); then the rest of Step 9
+  (named vectors and points, matrices), which builds D2 and R3.
 - **U, polish:** a bundled math font (needed before types show in messages).
 
 How the project got here, including earlier versions of this section:
@@ -279,21 +280,22 @@ others have (status, front, crates, dates), and a line in `docs/design/README.md
 
 ### Step 7: Analysis tools
 
-Designed 2026-12-03: `docs/design/analysis.md` (the entries below are the old sketch; the
-design file wins where they differ: piecewise in Desmos's braces, sum bounds may be the
-plot variable).
+Done 2026-12-04 (round 5): `docs/design/analysis.md`, its "as built" notes (the entries
+below are the old sketch; the design file wins: piecewise in Desmos's braces, sum bounds
+may be the plot variable). Open: the plot doesn't yet say why a sum past 100,000 terms has
+no value; numeric roots as dots; closed forms for sums; antiderivatives of piecewise.
 
-- [ ] **7a. `sum(f, n, a, b)` and `product(f, n, a, b)`** for the Analysis course (partial
+- [x] **7a. `sum(f, n, a, b)` and `product(f, n, a, b)`** for the Analysis course (partial
       sums, convergence). `Expr` variants with a bound variable, like `Integrate`: whole-number
       bounds, a fixed maximum term count (a cost like `integrate`'s), `diff` goes inside
       the sum. Plotting `y = sum(x^n/n!, n, 0, 10)` beside `e^x` shows convergence.
-- [ ] **7b. `taylor(f, x, a, n)`**: the degree-n Taylor polynomial of f about a, worked
+- [x] **7b. `taylor(f, x, a, n)`**: the degree-n Taylor polynomial of f about a, worked
       out with `diff` while parsing (like a definition, so the compiler never sees it). Plot
       it beside f; a slider on n shows the approximation improving.
-- [ ] **7c. `solve`**: roots of f(x) = 0 in a range (sign changes, then bisection and
+- [x] **7c. `solve`**: roots of f(x) = 0 in a range (sign changes, then bisection and
       Newton), and intersections of two curves. A command that prints the roots; later,
       dots on the plot. See U7: interval arithmetic makes "no root in here" a guarantee.
-- [ ] **7d. `piecewise(cond, a, b)`** and comparisons (`x < 0`), for analysis
+- [x] **7d. `piecewise(cond, a, b)`** and comparisons (`x < 0`), for analysis
       counterexamples (|x|-like corners, jump discontinuities). Curves already break at
       jumps; `diff` works piece by piece.
 
@@ -301,6 +303,7 @@ plot variable).
 
 For linear algebra (DESIGN.md: vectors, matrices as transformations of the grid,
 eigenvectors). First slice, 9a, decided 2026-12-03: vector fields `F(x, y, z) = (x, y, z)`,
-their values and arrows (`docs/design/vectors.md`). Values that aren't numbers touch the parser, the compiler and plots, so this
+their values and arrows (`docs/design/vectors.md`), done 2026-12-04 (round 5). Next: 9b field
+operations (`field-operations.md`), decided 2026-12-04. Values that aren't numbers touch the parser, the compiler and plots, so this
 starts with its own design write-up, like Step 8. It includes Revision R's stage R3 (typed
 results: vector fields, vectors and points as values, plotted by their type).

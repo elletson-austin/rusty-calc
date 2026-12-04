@@ -33,9 +33,12 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   piece, the region's outline, and ∫ / ∫∫ over it under the line
 - [x] Gradient vector field: arrows of ∇f on a grid (`gradient z = f`, `normed` for all one length)
 - [x] The second derivative test: `hessdet` (D's level curves, D = 0 bold; `hessdet(f, x, y)`)
-- [ ] Critical points of a surface, classified by the second derivative test (needs `solve`)
-- [ ] Vector fields `F(x, y, z) = (x, y, z)`: values (`show F(1, 2, 3)`) and arrows in 2D
-      and 3D (Step 9a, `docs/design/vectors.md`)
+- [ ] Critical points of a surface, classified by the second derivative test: a
+      `critical points` subplot and `critical(f)` (decided, docs/design/critical-points.md)
+- [x] Vector fields `F(x, y, z) = (x, y, z)`: values (`show F(1, 2, 3)`), `F(…).x`, and
+      `arrows [normed] [density n]` in 2D and 3D (Step 9a, `docs/design/vectors.md`)
+- [ ] Field operations: div, curl, grad, |F|, dot, cross, and ∇·F, ∇×F, ∇f, F·G, F×G
+      (Step 9b, decided, docs/design/field-operations.md)
 - [x] `plot f` / `contour f` for a defined f(x, y)
 - [x] Tangent plane to a surface at a point: `tangent z = f at (a, b)`, and `tangent(f, a[, b])`
 - [x] Tangent line to a curve: `tangent y = x^2 at 1`
@@ -53,7 +56,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [ ] A generic `Matrix<K>` (determinant, inverse, row reduction, rank written once):
         `Matrix<Rational>` for exact answers (`rref`), `Matrix<f64>` for numeric ones,
         `Matrix<ModP>` for the modular methods; D2's Jacobian builds on it
-- [ ] Sequences and series: partial sums, convergence (ROADMAP Step 7a)
+- [x] Sequences and series: partial sums, convergence (ROADMAP Step 7a)
 
 ## Math core (docs/design/special-functions.md, complex.md; ROADMAP Step 7)
 - [x] gamma, lgamma, digamma, polygamma
@@ -61,11 +64,19 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] The trig family: asec acsc acot, sech csch coth, asech acsch acoth
 - [x] erf/erfc, beta
 - [x] Bessel J (`besselJ(n, x)`, whole n)
-- [ ] `sum(f, n, a, b)` and `product`: partial sums, convergence (designed:
-      docs/design/analysis.md, 7a)
-- [ ] `taylor(f, x, a, n)`: Taylor polynomials beside the function (7b)
-- [ ] `solve`: numeric roots and intersections (7c)
-- [ ] Piecewise functions, Desmos's braces `{x < 0: -x, x}` (7d)
+- [x] `sum(f, n, a, b)` and `product`: partial sums, convergence (7a, docs/design/analysis.md)
+- [x] `taylor(f, x, a, n)`: Taylor polynomials beside the function (7b)
+- [x] `solve`: numeric roots and intersections (7c): `solve(cos(x) = x, x[, lo, hi])`
+- [x] Piecewise functions, Desmos's braces `{x < 0: -x, x}` (7d)
+- [ ] `taylor` of rational functions to order 20 (`1/(1+x^2)` stops at 7: `diff`'s
+      quotient rule squares the denominator each time)
+- [ ] A sum past 100,000 terms says why it has no value (today the plot is just empty there)
+- [ ] Numeric roots as dots on the plot; the app's camera x range into `solve`
+- [ ] Closed forms for sums (Σk, geometric); antiderivatives of piecewise functions
+- [ ] Possible bug (found 2026-12-04 in round 5's 20k proptests, also on main f807271, not
+      looked into): `canon_reads_back_as_itself` fails on `sec(pi*s) {s in Z}`: Canon
+      makes it `(-1)^s` (C4c) and prints it without the `{s in Z}` guard, so reading it back
+      differs. Seed `063786dbc…` dropped from properties.proptest-regressions.
 - [ ] Possible bug (found 2026-12-03, not looked into): risch_checks'
       `derivatives_with_exps_in_towers_are_never_proved_to_have_none` failed once on
       `(1 + ln(e^(x^2) + 1))·(x + ln(e^(x^2) + 1)^2)/(ln(e^(x^2) + 1) + e^(x^2))`: values
