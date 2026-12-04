@@ -97,7 +97,7 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
 - If the expensive checks fail, find the branch at fault by running that one test at each branch's commit in the scratch worktree, then fix it or leave that branch out.
 - After a lint or attribute branch, run `cargo clippy --fix --allow-dirty --all-targets --all-features -p mathcore -p document -p render` for the functions the other branches added, and commit that separately.
 - A branch that only reaches main after a later round's checks is fine. Don't run a second full pass for one late branch: include it in the next round.
-- Afterwards, remove your `check-*` worktrees. The `agent-*` worktrees are locked by Claude Code, which cleans them up, so don't force-remove them.
+- Afterwards, remove your `check-*` worktrees, from the repo root: `cd` into the scratch worktree moves the session there, and Windows then refuses the removal ("Permission denied", leaving a half-removed folder for `git worktree prune` and `rm -rf`). The `agent-*` worktrees are locked by Claude Code, which cleans them up, so don't force-remove them.
 - Stage named paths only. Never use `git add -A` or `.`, because `.ua/` and `graphify-out/` are untracked.
 
 ## 7. A failure during the merge checks
