@@ -1044,11 +1044,15 @@ proptest! {
 }
 
 /// The biggest size of a term of the sum `e` at (x, y): how big the parts that cancelled
-/// were.
+/// were. Through a product or quotient of sums too (−4·(a sum)/645, an antiderivative's
+/// derivative): the sizes multiply, divided by the divisor's value.
 fn magnitude(e: &Expr, x: f64, y: f64) -> f64 {
     let value = || compile(e, &["x", "y"]).unwrap().eval(&[x, y]).abs();
     match e {
         Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => magnitude(a, x, y).max(magnitude(b, x, y)),
+        Expr::Neg(a) | Expr::Guarded(a, _) => magnitude(a, x, y),
+        Expr::Bin(BinOp::Mul, a, b) => magnitude(a, x, y) * magnitude(b, x, y),
+        Expr::Bin(BinOp::Div, a, b) => magnitude(a, x, y) / value_at(b, x, y).abs(),
         // digits lost inside a call carry through it: atan' ≤ 1, so at most one to one; an
         // error δ in exp's argument makes the value off by a factor 1 + δ
         Expr::Call(Func::Atan, a) => value().max(magnitude(a, x, y)),
@@ -1981,10 +1985,14 @@ proptest! {
         if !(expected.is_finite() && expected.abs() < 1e4) {
             return Ok(()); // near a pole, where evaluating any formula loses digits
         }
-        // root sums are evaluated by numeric roots: 950 random ones were within 1.1e-11; the
-        // worst of 20 000 was 1.7e-7 with none, ∫ x⁶/(x²/5 + 5x − 5), its polynomial part's
-        // coefficients growing like 25ᵏ: evaluating them cancels. A wrong formula is off by f.
-        prop_assert!((got - expected).abs() <= 1e-6 * (1.0 + expected.abs()), "∫ {}: {} vs {}", f, got, expected);
+        // root sums are evaluated by numeric roots: 950 random ones were within 1.1e-11. A
+        // polynomial part's coefficients can grow like 25ᵏ, and evaluating them cancels:
+        // ∫ x⁶/(−x²/4 − 6x + 7) has terms near 3·10⁹, and its derivative at x = 1 was off by
+        // 8.7e-7 (2e-6 relative) though exact. So the rounding allowed grows with the terms'
+        // size (`magnitude`), 1e-12 of it, ~4500 machine epsilons; a wrong formula is off by f.
+        let scale = magnitude(&back, x, 0.0);
+        let allowed = 1e-6 * (1.0 + expected.abs()) + if scale.is_finite() { 1e-12 * scale } else { 0.0 };
+        prop_assert!((got - expected).abs() <= allowed, "∫ {}: {} vs {} (terms' size {})", f, got, expected, scale);
     }
 
     /// Rational functions (I3c): every one whose denominator splits over ℚ into linear and

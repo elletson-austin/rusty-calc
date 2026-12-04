@@ -104,6 +104,12 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       angles (sin 2x·cos 3x); each rule cites Stewart by section
 - [x] The six trig functions at multiples of π/2 exactly (sin(π) = 0, tan(π/2) left undefined),
       so ∫₀^π sin²x prints `pi/2` (2026-11-30, canon.rs `trig_at_quarter_turn`)
+- [ ] Possible bug (found 2026-12-03, not looked into): `trig_powers_are_found` failed once in
+      the 20 000-case run: ∫ cos(3x + 2)²·(1/sin(3x + 2)) at x = 0.3805487214021297, the
+      derivative −18687.8784 vs −18687.8803 (1e-7 relative, just over the tolerance), near a
+      pole of csc. Probably cancellation between csc and cot terms (as in
+      `every_rational_function_is_integrated`, now allowed for by `magnitude`), but not
+      checked against the commit before C4b's Canon changes. Seed: family = 4, m = 2, n = 1, a = 3, b = 2.
 - [ ] Trig powers beyond I2: x·sin²x (parts after reduction), sin²(2x)·cos(3x), sec·csc
 - [ ] A quadratic to a power: 1/(1 + x²)², by the reduction formula
 - [ ] Show the steps: a `steps` command (the integrator already records them)
