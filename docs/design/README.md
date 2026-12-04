@@ -25,7 +25,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [vectors.md](vectors.md) | Step 9a: vector functions `F(x, y, z) = (x, y, z)`, their values, arrows in 2D and 3D (grid, colored by \|F\|, `normed`) | S | done |
 | [field-operations.md](field-operations.md) | Step 9b: `div`, `curl` (scalar in 2D), `grad`, `norm`, `dot`, `cross`, and `∇·F`, `∇×F`, `∇f`, `\|F\|`, `F·G`, `F×G`; results defined like 9a | S | decided |
 | [critical-points.md](critical-points.md) | Critical points of z = f(x, y): a `critical points` subplot (dots labelled max/min/saddle) and `critical(f)`, numeric in the view | S | decided |
-| [display.md](display.md) | The display column: each row typeset as written by hand beside it (written form, then result); symbols typed as names (`nabla`, `theta`, `vec`, `ihat`), vectors with arrows by type, matrices `[[1, 2], [3, 4]]`; the `typeset` crate; math font, syntax coloring, readable messages | U | decided |
+| [display.md](display.md) | The display column: each row typeset as written by hand beside it (written form, then result); symbols typed as names (`nabla`, `theta`, `vec`, `ihat`), vectors with arrows by type, matrices `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`; the `typeset` crate; math font, syntax coloring, readable messages | U | decided |
 | [cas/decisions.md](cas/decisions.md) | Track C: what it is, its three decisions, reading | C | decided |
 | [cas/c1-canon.md](cas/c1-canon.md) | C1: `Rational`, `Number` in `Expr`, `Canon`, `simplify` with guards, `meaning` | C | built |
 | [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |

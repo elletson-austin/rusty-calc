@@ -32,10 +32,14 @@ the source of truth; the display is only drawn from it.
 6. **Marks you can ask for (B2):** `vec(p)` draws an arrow over anything (display only:
    `vec(p)` means p); `ihat`, `jhat`, `khat` are the unit vectors, shown î, ĵ, k̂ (plain
    `i` stays √−1). (Offered: names only, B1.)
-7. **Matrices are lists of rows (C1):** `A = [[1, 2], [3, 4]]`, a column vector
-   `[[1], [2], [3]]`; shown as a bracketed grid. Square brackets mean nothing yet, so the
-   grammar is free. Built with Step 9's matrices; decided now so the notation is one.
-   (Offered: MATLAB's `[1, 2; 3, 4]`, C2.)
+7. **Matrices in either spelling (C1 and C2, the user's follow-up):** lists of rows,
+   `A = [[1, 2], [3, 4]]`, and MATLAB's `A = [1, 2; 3, 4]`; a column vector
+   `[[1], [2], [3]]` or `[1; 2; 3]`; shown as the same bracketed grid. Told apart by the
+   first thing inside `[`: another `[` is the nested form, else `;` ends a row; `[1, 2, 3]`
+   is a row in both. Mixing them (`[[1, 2]; [3, 4]]`) is an error naming both forms. The
+   text keeps what was typed; what the program writes (results, `show`) uses `[[…]]`.
+   Neither `[` nor `;` means anything yet, so the grammar is free. Built with Step 9's
+   matrices; decided now so the notation is one.
 8. **A vector value is shown as a column (D2); points stay tuples.** `show F(1, 2, 3)` →
    F⃗(1, 2, 3) = a column of −2, 1, 0.9. (Offered: a tuple like a point, D1.)
 
