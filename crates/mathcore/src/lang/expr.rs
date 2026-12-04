@@ -641,6 +641,7 @@ pub fn children(expr: &Expr) -> Vec<&Expr> {
 }
 
 /// Whether `c` appears anywhere in the expression (`i` in `2 + 3*i`, C4b).
+#[must_use]
 pub fn mentions(expr: &Expr, c: Constant) -> bool {
     *expr == Expr::Const(c) || children(expr).into_iter().any(|child| mentions(child, c))
 }
