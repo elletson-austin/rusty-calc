@@ -94,7 +94,7 @@ fn shapes() -> Vec<Shape> {
 fn simplifying_the_deepest_expressions_keeps_guards() {
     for (name, make) in shapes() {
         let text = deepest_accepted(make);
-        let shown = on_small_stack(20, move || {
+        let shown = on_small_stack(60, move || {
             let e = parse(&text).unwrap();
             let s = simplify(&mathcore::Expr::bin(mathcore::BinOp::Sub, e.clone(), e));
             (s.to_string().len(), s.guards.len(), s.expr)
@@ -113,7 +113,7 @@ fn parsing_the_deepest_expressions_fits_half_the_stack() {
     // the reader and work_out kept their recursive frames small, ~320 KB after)
     for (name, make) in shapes() {
         let text = deepest_accepted(make);
-        let parsed = on_stack(1 << 19, 20, move || parse(&text).is_ok());
+        let parsed = on_stack(1 << 19, 60, move || parse(&text).is_ok());
         assert!(parsed, "{name}");
     }
 }
@@ -183,7 +183,7 @@ fn far_too_deep_expressions_are_errors_not_crashes() {
     for (name, make) in shapes() {
         for n in [MAX_DEPTH + 1, 1_000, 100_000] {
             let text = make(n);
-            let result = on_small_stack(30, move || parse(&text).map(|_| ()).map_err(|e| e.message));
+            let result = on_small_stack(60, move || parse(&text).map(|_| ()).map_err(|e| e.message));
             // usually "nested too deeply" (or "too long"); nested |bars| are ambiguous, so they fail earlier
             result.expect_err(name);
         }
@@ -196,7 +196,7 @@ fn a_million_characters_is_an_error_quickly() {
     for text in
         ["x+".repeat(500_000) + "x", "(".repeat(1_000_000), "1".repeat(1_000_000), "sin".repeat(300_000)]
     {
-        on_small_stack(30, move || {
+        on_small_stack(60, move || {
             let _ = parse(&text);
         });
     }
@@ -210,7 +210,7 @@ fn repeated_derivatives_stop_before_they_explode() {
         for _ in 0..k {
             text = format!("diff({text}, x)");
         }
-        let result = on_small_stack(30, move || everything(&text));
+        let result = on_small_stack(60, move || everything(&text));
         if let Err(message) = result {
             assert!(message.contains("too big") || message.contains("too deeply"), "{k} diffs: {message}");
         }
@@ -233,7 +233,7 @@ fn nested_integrals_have_a_cost_limit() {
     // four and five deep: refused, quickly
     for levels in [4, 5] {
         let message =
-            on_small_stack(10, move || compile(&parse(&nest(levels)).unwrap(), &["x"]).unwrap_err().message);
+            on_small_stack(60, move || compile(&parse(&nest(levels)).unwrap(), &["x"]).unwrap_err().message);
         assert!(message.contains("evaluations per point"), "{message}");
     }
 }
@@ -256,7 +256,7 @@ fn numbers_at_the_edges_of_f64() {
 fn canonical_forms_of_the_deepest_expressions() {
     for (name, make) in shapes() {
         let text = deepest_accepted(make);
-        let printed = on_small_stack(10, move || {
+        let printed = on_small_stack(60, move || {
             let e = parse(&text).unwrap();
             // e − e compares the deepest atoms with each other, all the way down
             let zero = mathcore::Canon::of(&mathcore::Expr::bin(mathcore::BinOp::Sub, e.clone(), e.clone()));
@@ -276,7 +276,7 @@ fn expanding_the_deepest_expressions() {
     for (name, make) in shapes() {
         let text = deepest_accepted(make);
         let wrapped = format!("({text} + 1)^2");
-        on_small_stack(20, move || {
+        on_small_stack(60, move || {
             for text in [text, wrapped] {
                 let Ok(e) = parse(&text) else { continue }; // wrapped, it can be too deep
                 if let Ok(x) = mathcore::expand(&e) {
@@ -290,7 +290,7 @@ fn expanding_the_deepest_expressions() {
 #[test]
 fn expanding_is_bounded() {
     let expand = |text: &str| mathcore::expand(&parse(text).unwrap()).map_err(|e| e.message);
-    on_small_stack(20, move || {
+    on_small_stack(60, move || {
         // refused before multiplying: too many terms, or too much work to get there
         assert!(expand("(x + 1)^100000").unwrap_err().contains("more than 5000 terms"));
         assert!(expand("(x + 1)^100000000000000000000").unwrap_err().contains("more than 5000 terms"));
@@ -335,7 +335,7 @@ fn balanced(op: mathcore::BinOp, mut parts: Vec<mathcore::Expr>) -> mathcore::Ex
 #[test]
 fn canonical_forms_of_wide_expressions_and_huge_numbers() {
     use mathcore::{BinOp, Canon, Expr};
-    on_small_stack(10, || {
+    on_small_stack(60, || {
         // 5000 different terms: canonical, but too many to print as one chain
         let powers: Vec<Expr> =
             (0..5000).map(|k| Expr::bin(BinOp::Pow, Expr::var("x"), Expr::int(k))).collect();
@@ -360,7 +360,7 @@ fn canonical_forms_of_wide_expressions_and_huge_numbers() {
 #[test]
 fn exact_fractions_answer_quickly_for_any_size() {
     use mathcore::Rational;
-    on_small_stack(5, || {
+    on_small_stack(60, || {
         // a literal far too long to fit, and one whose zeros make it fit
         let digits = "9".repeat(100_000);
         assert_eq!(Rational::from_decimal(&digits), None);
@@ -436,13 +436,13 @@ fn huge_exact_numbers_in_formulas() {
         "expand((x + 2^8000)^4)",
         "sqrt(2^30001)",
     ] {
-        on_small_stack(30, move || {
+        on_small_stack(60, move || {
             let _ = everything(text);
             let _ = parse(text).map(|e| e.to_string());
         });
     }
     let digits = "7".repeat(9_000);
-    on_small_stack(30, move || {
+    on_small_stack(60, move || {
         let e = parse(&digits).unwrap();
         assert_eq!(parse(&e.to_string()), Ok(e.clone()), "a 9000-digit number reads back");
         let _ = everything(&format!("{digits}*x^2 + x"));
@@ -455,7 +455,7 @@ fn contour_levels_are_bounded_for_any_values_and_interval() {
     let intervals = [None, Some(1e-300), Some(1e-6), Some(1.0), Some(1e300), Some(f64::MIN_POSITIVE)];
     for (lo, hi) in spans {
         for interval in intervals {
-            let levels = on_small_stack(5, move || contour_levels(&[lo, hi], interval, MAX_LEVELS));
+            let levels = on_small_stack(60, move || contour_levels(&[lo, hi], interval, MAX_LEVELS));
             assert!(levels.len() <= MAX_LEVELS + 1, "{lo}..{hi} every {interval:?}: {} levels", levels.len());
             assert!(
                 levels.iter().all(|c| c.is_finite() && lo < *c && *c < hi),
@@ -471,7 +471,7 @@ fn equations_from_odd_text() {
         ["", "=", "==", "y =", "= x", "y = x = z", "θ = x", "y = θ", "y = 😀", "Y = x", "y = x²", "\0", "\t"]
     {
         let text = text.to_string();
-        on_small_stack(5, move || {
+        on_small_stack(60, move || {
             let _ = parse_equation(&text);
         });
     }
@@ -507,12 +507,12 @@ fn long_chains_of_definitions_resolve() {
     let constants: Vec<String> = (0..count)
         .map(|i| if i == 0 { "qa = 1".into() } else { format!("{} = {} + 1", name(i), name(i - 1)) })
         .collect();
-    let defs = on_small_stack(10, move || resolve(constants)).expect("a chain resolves");
+    let defs = on_small_stack(60, move || resolve(constants)).expect("a chain resolves");
     assert_eq!(defs.value(&name(count - 1)), Some(mathcore::Number::int(count as i64)));
     // and the same chain as one cycle is refused, naming it
     let cycle: Vec<String> =
         (0..count).map(|i| format!("{} = {} + 1", name(i), name((i + 1) % count))).collect();
-    let message = on_small_stack(10, move || resolve(cycle)).expect_err("a cycle");
+    let message = on_small_stack(60, move || resolve(cycle)).expect_err("a cycle");
     assert!(message.starts_with("Circular definition: qa → qb → "), "{message}");
 }
 
@@ -527,13 +527,13 @@ fn resolve_each_handles_the_longest_chains_and_cycles() {
         .map(|i| if i == 0 { "qa = 1/".into() } else { format!("{} = {} + 1", name(i), name(i - 1)) })
         .collect();
     let defs = parse(chain);
-    let problems = on_small_stack(10, move || mathcore::Definitions::resolve_each(&defs).1);
+    let problems = on_small_stack(60, move || mathcore::Definitions::resolve_each(&defs).1);
     assert!(problems.iter().all(Option::is_some));
     // one cycle through every definition: each is reported, with the whole cycle
     let cycle: Vec<String> =
         (0..count).map(|i| format!("{} = {} + 1", name(i), name((i + 1) % count))).collect();
     let defs = parse(cycle);
-    let problems = on_small_stack(10, move || mathcore::Definitions::resolve_each(&defs).1);
+    let problems = on_small_stack(60, move || mathcore::Definitions::resolve_each(&defs).1);
     for problem in &problems {
         let Some(mathcore::Problem::Circular(path)) = problem else { panic!("{problem:?}") };
         assert_eq!(path.len(), count + 1);
@@ -547,7 +547,7 @@ fn functions_that_double_at_every_level_are_refused() {
     for i in 1..30 {
         texts.push(format!("{}(x) = {}(x) + {}(x)", name(i), name(i - 1), name(i - 1)));
     }
-    let message = on_small_stack(10, move || resolve(texts)).expect_err("too large");
+    let message = on_small_stack(60, move || resolve(texts)).expect_err("too large");
     assert!(message.contains("too large") || message.contains("add up"), "{message}");
 }
 
@@ -577,7 +577,7 @@ fn the_deepest_function_bodies_graph_and_evaluate() {
 fn nested_calls_too_deep_are_refused() {
     // f(x) = sin(x); 200 calls deep is more than MAX_DEPTH levels written out
     let calls = format!("{}x{}", "qa(".repeat(200), ")".repeat(200));
-    let result = on_small_stack(10, move || {
+    let result = on_small_stack(60, move || {
         let defs = resolve(vec!["qa(x) = sin(x)".into()])?;
         mathcore::parse_with(&calls, &defs).map(|_| ()).map_err(|e| e.to_string())
     });
@@ -602,7 +602,7 @@ fn hostile_definition_text_never_panics() {
     ];
     for text in texts {
         let text = text.to_string();
-        let _ = on_small_stack(5, move || resolve(vec![text]));
+        let _ = on_small_stack(60, move || resolve(vec![text]));
     }
 }
 
@@ -620,7 +620,7 @@ fn hostile_restrictions_are_errors_not_crashes() {
         "{x <= 1}{".to_string(),
     ];
     for text in texts {
-        let result = on_small_stack(30, move || {
+        let result = on_small_stack(60, move || {
             match mathcore::parse_restrictions(&text, &mathcore::Definitions::default()) {
                 Ok(r) => r.compile(&["x"]).map(|c| c.m(&[0.5])).map(|_| ()).map_err(|e| e.message),
                 Err(e) => Err(e.message),
@@ -637,7 +637,7 @@ fn hostile_restrictions_are_errors_not_crashes() {
 fn the_deepest_approximate_groups_simplify() {
     let text =
         deepest_accepted(|n| format!("{}x{}", "approx(0.5)*(x + approx(0.5)*(".repeat(n), "))".repeat(n)));
-    let same = on_small_stack(20, move || {
+    let same = on_small_stack(60, move || {
         let e = parse(&text).unwrap();
         let once = simplify(&e);
         let twice = simplify(&once.expr);
@@ -665,7 +665,7 @@ fn power_plus(n: usize, c: i128) -> Poly {
 /// finish quickly, and are right.
 #[test]
 fn polynomials_of_the_highest_degree() {
-    on_small_stack(20, || {
+    on_small_stack(60, || {
         let top = MAX_POLY_DEGREE;
         // the most work one multiplication or division can be: half the degree each
         let half: Poly = whole((0..=top as i128 / 2).map(|k| k % 5 + 1));
@@ -694,7 +694,7 @@ fn polynomials_of_the_highest_degree() {
 /// O4b. Modulo a prime nothing grows, so every gcd answers, fast.
 #[test]
 fn growing_coefficients_end_in_overflow_not_a_wrong_answer() {
-    on_small_stack(20, || {
+    on_small_stack(60, || {
         let x = whole([0, 1]);
         let (mut a, mut b) = (whole([1]), x.clone());
         let mut tried = 0;
@@ -719,7 +719,7 @@ fn growing_coefficients_end_in_overflow_not_a_wrong_answer() {
 /// coefficients near i128's edge. Each answers quickly, and what it answers is right.
 #[test]
 fn factoring_is_bounded() {
-    on_small_stack(30, || {
+    on_small_stack(60, || {
         let top = MAX_POLY_DEGREE;
         // x^1000 − 1: square-free, roots ±1, x² + 1 (Kronecker, C4: 4 divides 1000), the
         // rest (degree 996) stays
@@ -763,7 +763,7 @@ fn factoring_is_bounded() {
 /// through them, on the small stack.
 #[test]
 fn factoring_the_deepest_fractions() {
-    on_small_stack(30, || {
+    on_small_stack(60, || {
         let text = deepest_accepted(|n| format!("{}x{}", "1/(1 + ".repeat(n), ")".repeat(n)));
         let _ = mathcore::factor(&parse(&text).unwrap());
         let text = deepest_accepted(|n| format!("{}x{}", "(x^2 - 1)*(".repeat(n), ")".repeat(n)));
@@ -777,7 +777,7 @@ fn factoring_the_deepest_fractions() {
 /// (cancelled or as it was), quickly, on the small stack.
 #[test]
 fn cancelling_is_bounded() {
-    on_small_stack(30, || {
+    on_small_stack(60, || {
         let s = |text: &str| simplify(&parse(text).unwrap()).to_string();
         // x^100 − 1 over x^50 − 1: the gcd is x^50 − 1, the quotient x^50 + 1
         assert!(s("(x^100 - 1)/(x^50 - 1)").starts_with("x^50 + 1 {"));
@@ -802,7 +802,7 @@ fn cancelling_is_bounded() {
 /// a `MathError`, quickly, on the small stack.
 #[test]
 fn partial_fractions_are_bounded() {
-    on_small_stack(30, || {
+    on_small_stack(60, || {
         let apart = |text: &str| mathcore::apart(&parse(text).unwrap(), Some("x"));
         // 30 distinct linear factors: a 30 × 30 system (the result is too long to print)
         let roots: Vec<String> = (1..=30).map(|k| format!("(x - {k})")).collect();
@@ -840,7 +840,7 @@ fn integrating_what_has_no_antiderivative_stops_quickly() {
         "1/(x^7 + x^3 + 1) + atan(x)^5*e^(sin(x))",
     ] {
         let text = text.to_string();
-        let message = on_small_stack(20, move || {
+        let message = on_small_stack(60, move || {
             mathcore::antiderivative(&parse(&text).unwrap(), "x").unwrap_err().message
         });
         assert!(message.contains("no antiderivative found"), "{message}");
@@ -865,7 +865,7 @@ fn log_parts_over_big_denominators_stop_quickly() {
     cases.push("(6e^(6x) + ln(x) + 1)/(1 + (e^(6x) + x*ln(x))^2) + x*ln(x)*e^x".to_string());
     for text in cases {
         let shown = text.clone();
-        let message = on_small_stack(30, move || {
+        let message = on_small_stack(60, move || {
             mathcore::antiderivative(&parse(&text).unwrap(), "x").unwrap_err().message
         });
         let ended = ["no antiderivative found", "has no elementary antiderivative"];
@@ -897,7 +897,7 @@ fn towers_at_their_limits_stop_quickly() {
     for text in cases {
         let shown = text.chars().take(60).collect::<String>();
         let message =
-            on_small_stack(30, move || match mathcore::antiderivative(&parse(&text).unwrap(), "x") {
+            on_small_stack(60, move || match mathcore::antiderivative(&parse(&text).unwrap(), "x") {
                 Ok(_) => String::new(),
                 Err(e) => e.message,
             });
@@ -919,7 +919,7 @@ fn solving_is_bounded() {
     cases.push("solve((x + 1)^60 - 3, x)".to_string());
     for text in cases {
         let shown = text.chars().take(60).collect::<String>();
-        let answer = on_small_stack(20, move || {
+        let answer = on_small_stack(60, move || {
             mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
         });
         // an answer or an error, never a crash or a hang
@@ -944,7 +944,7 @@ fn undoing_is_bounded() {
     for make in chains {
         let text = format!("solve({} = 2, x)", deepest_accepted(make));
         let shown = text.chars().take(60).collect::<String>();
-        let answer = on_small_stack(20, move || {
+        let answer = on_small_stack(60, move || {
             mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
         });
         // an answer or an error, never a crash or a hang
@@ -969,7 +969,7 @@ fn systems_are_bounded() {
     texts.push(format!("solve({} = 1, x + y = 0, x, y)", "(x + y) * ".repeat(200) + "1"));
     for text in texts {
         let shown = text.chars().take(60).collect::<String>();
-        let answer = on_small_stack(20, move || {
+        let answer = on_small_stack(60, move || {
             mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
         });
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
@@ -995,7 +995,7 @@ fn systems_are_bounded() {
     for entry in cases {
         let equations = system(entry);
         let unknowns = unknowns.clone();
-        let answer = on_small_stack(20, move || solve_system(&equations, &unknowns).map(|s| s.to_string()));
+        let answer = on_small_stack(60, move || solve_system(&equations, &unknowns).map(|s| s.to_string()));
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()));
     }
 }
@@ -1005,18 +1005,18 @@ fn stepping_odes_is_bounded() {
     // Step 5a: the deepest right sides, the most steps, and a blow-up, on the small stack
     for (_, make) in shapes() {
         let rhs = deepest_accepted(make).replace('x', "y");
-        let answer = on_small_stack(20, move || {
+        let answer = on_small_stack(60, move || {
             let system = mathcore::parse_ode_with(&format!("y' = {rhs}"), &mathcore::Definitions::default())?;
             system.trajectory(mathcore::Method::Rk4, 0.0, &[0.5], 1.0, 1000).map(|p| p.len())
         });
         let _ = answer; // a curve or an error, never a crash or a hang
     }
-    let points = on_small_stack(20, || {
+    let points = on_small_stack(60, || {
         let system = mathcore::parse_ode_with("x' = y, y' = -x", &mathcore::Definitions::default()).unwrap();
         system.trajectory(mathcore::Method::Rk4, 0.0, &[1.0, 0.0], 1000.0, mathcore::MAX_STEPS).unwrap().len()
     });
     assert_eq!(points, mathcore::MAX_STEPS + 1);
-    let ended = on_small_stack(20, || {
+    let ended = on_small_stack(60, || {
         let system = mathcore::parse_ode_with("y' = exp(y)", &mathcore::Definitions::default()).unwrap();
         system.trajectory(mathcore::Method::Euler, 0.0, &[0.0], 100.0, 10_000).unwrap().len()
     });
@@ -1028,13 +1028,13 @@ fn writing_wgsl_is_bounded() {
     // Step 5e1: the deepest rates and the longest, written as WGSL on the small stack
     for (_, make) in shapes() {
         let rhs = deepest_accepted(make).replace('x', "y");
-        let answer = on_small_stack(20, move || {
+        let answer = on_small_stack(60, move || {
             let system = mathcore::parse_ode_with(&format!("y' = {rhs}"), &mathcore::Definitions::default())?;
             system.wgsl_rates().map(|text| text.len())
         });
         let _ = answer; // a text or an error, never a crash or a hang
     }
-    let lets = on_small_stack(20, || {
+    let lets = on_small_stack(60, || {
         let defs = mathcore::Definitions::new(&[mathcore::parse_definition(
             "g(u) = sin(u) * cos(u) + tan(u) * exp(u)",
         )
@@ -1046,7 +1046,7 @@ fn writing_wgsl_is_bounded() {
     });
     assert!(lets <= mathcore::MAX_WGSL_NODES);
     // the largest cloud
-    let numbers = on_small_stack(20, || {
+    let numbers = on_small_stack(60, || {
         let cloud = mathcore::Cloud::Normal { sigma: 8.0, within: vec![(-10.0, 10.0); 3] };
         mathcore::seed_points(0, mathcore::MAX_PARTICLES, &cloud).unwrap().len()
     });
@@ -1063,10 +1063,10 @@ fn trig_powers_at_the_bound() {
         format!("integrate(cot(3x + 1)^{top}*csc(3x + 1)^{}, x)", top - 1),
         format!("integrate(sin(x)^{top}*cos(x)^{top}, x, 0, 1)"),
     ] {
-        let found = on_small_stack(20, move || parse(&text).map(|e| size(&e)));
+        let found = on_small_stack(60, move || parse(&text).map(|e| size(&e)));
         assert!(found.is_ok(), "{found:?}");
     }
-    let past = on_small_stack(20, move || parse(&format!("integrate(sin(x)^{}, x)", top + 1)).is_err());
+    let past = on_small_stack(60, move || parse(&format!("integrate(sin(x)^{}, x)", top + 1)).is_err());
     assert!(past, "past MAX_TRIG_POWER: not found");
 }
 
@@ -1085,7 +1085,7 @@ fn subresultants_of_the_highest_degree() {
         };
         whole((0..n).map(|_| next()).chain([1]))
     };
-    on_small_stack(30, move || {
+    on_small_stack(60, move || {
         let top = MAX_POLY_DEGREE;
         let (a, b) = (scrambled(top, 1), scrambled(top - 1, 2));
         let start = std::time::Instant::now();
@@ -1108,7 +1108,7 @@ fn subresultants_of_the_highest_degree() {
 /// "not found" (each is worked out while a formula is read).
 #[test]
 fn rational_integrals_at_the_bounds() {
-    on_small_stack(30, || {
+    on_small_stack(60, || {
         let start = std::time::Instant::now();
         for text in [
             "integrate(1/(x^2 + 1)^12, x)",                  // degree 24, all Hermite
@@ -1140,7 +1140,7 @@ fn rational_integrals_at_the_bounds() {
 /// say why not: 64 roots, each with an ln of degree 64 in x.
 #[test]
 fn root_sums_at_the_limits() {
-    on_small_stack(30, || {
+    on_small_stack(60, || {
         let start = std::time::Instant::now();
         let top = parse("rootsum(z^64 + z + 1, z, z*ln(x^64 - z))").unwrap();
         let f = compile(&top, &["x"]).expect("64 roots, each with an ln of degree 64");

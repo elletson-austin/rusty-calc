@@ -18,7 +18,7 @@ The user talks only to you, the coordinator. You split the work, brief one workt
 - Pick tasks from ROADMAP.md's "Start here", or take the user's choice.
 - For each task, grep the enums and functions it will change. Tasks that touch the same functions go **one after another**, never at once.
 - Broad mechanical tasks (lints, attributes, renames) can run alongside others, but they merge **last**.
-- Run **2–3 agents at most.** Three cargo builds at once double every timing, and stress tests near their limit then time out (`growing_coefficients_end_in_overflow_not_a_wrong_answer` takes 17–19 s of its 20 s under load).
+- Run **2–3 agents at most.** Three cargo builds at once double every timing, and stress tests near their limit used to time out (`growing_coefficients_end_in_overflow_not_a_wrong_answer` took 17–19 s of its 20 s under load; every stress timeout is 60 s since 2026-12-03, the user's call).
 - Prefer fewer, bigger tasks. Each agent pays its own startup cost (instructions, design docs), so two steps that touch the same files go to one agent, one after the other.
 - Model per agent (usage: round 1's Opus agents used about 250k tokens each, the Sonnet one 85k):
   - `sonnet` **by default**: any step whose design is already written down, mechanical sweeps, and read-only searches.

@@ -191,7 +191,7 @@ fn hostile_commands_never_crash_and_what_they_make_can_be_drawn() {
 
     let mut session = Session::new();
     for command in commands {
-        let doc = on_small_stack(30, move || {
+        let doc = on_small_stack(60, move || {
             session.run_command(&command);
             draw_everything(session.doc());
             session
@@ -262,7 +262,7 @@ fn grids_stay_small_for_any_ranges() {
         ((0.0, 1.0), (0.0, 1.0)),
     ];
     for (h, v) in ranges {
-        let mesh = on_small_stack(5, move || grid_mesh(Plane::Xy, h, v, 5));
+        let mesh = on_small_stack(60, move || grid_mesh(Plane::Xy, h, v, 5));
         let most = 2 * 2 * (MAX_GRID_LINES + 3); // two axes, two vertices per line
         assert!(mesh.vertex_count() <= most, "{h:?} × {v:?}: {} vertices", mesh.vertex_count());
         assert!(mesh.labels.len() <= most, "{h:?} × {v:?}: {} labels", mesh.labels.len());
@@ -311,7 +311,7 @@ fn odes_draw_everywhere_and_slow_fields_are_refused() {
                 y'' = -y\n    from (0, 1, 0)\n\
                 y'' = -sin(y) - 1e300*y'\n    from (0, 2, 0) phase\n    arrows normed phase\n    slopes phase\n\
                 x' = y, y' = z, z' = -x\n    from (1, 0, 0)\n";
-    let doc = on_small_stack(30, move || {
+    let doc = on_small_stack(60, move || {
         let doc = document::load_script(&Document::default(), file).doc;
         draw_everything(&doc);
         doc
@@ -320,7 +320,7 @@ fn odes_draw_everywhere_and_slow_fields_are_refused() {
     // a field whose rates are too slow to evaluate on its grid
     let slow = "integrate(integrate(integrate(sqrt(a)*b*c*x*y, a, 0, 1), b, 0, 1), c, 0, 1)";
     let file = format!("x' = {slow}, y' = 1\n    arrows\n");
-    let doc = on_small_stack(30, move || document::load_script(&Document::default(), &file).doc);
+    let doc = on_small_stack(60, move || document::load_script(&Document::default(), &file).doc);
     let items: Vec<_> = doc.entries().iter().filter_map(|e| doc.reading_of(e.id)).map(|r| &r.item).collect();
     assert!(
         items.iter().any(|item| matches!(item, document::reading::Item::Error(e) if e.contains("too slow"))),

@@ -74,7 +74,7 @@ fn hostile_line_text_never_panics() {
         "every = 1",
         "x = x",
     ];
-    on_small_stack(30, move || {
+    on_small_stack(60, move || {
         for indent in 0..3 {
             let lines: Vec<Line> = texts.iter().map(|t| Line::new(indent, *t, RED)).collect();
             assert_eq!(read(&lines).lines().len(), texts.len());
@@ -89,7 +89,7 @@ fn removing_a_row_with_a_huge_block_is_quick() {
     lines.extend((0..2_000).map(|_| Line::new(1, "contour", RED)));
     let doc = on_small_stack(60, move || Document::default().push_lines(lines).0);
     let row = doc.entries()[0].id;
-    let removed = on_small_stack(30, move || actions::remove_line(&doc, row).doc);
+    let removed = on_small_stack(60, move || actions::remove_line(&doc, row).doc);
     assert!(removed.entries().is_empty());
 }
 
@@ -138,6 +138,6 @@ fn hostile_style_suffixes_never_panic() {
         "view",
     ];
     let text = lines.join("\n");
-    let out = on_small_stack(30, move || load_script(&Document::default(), &text));
+    let out = on_small_stack(60, move || load_script(&Document::default(), &text));
     assert!(out.value);
 }
