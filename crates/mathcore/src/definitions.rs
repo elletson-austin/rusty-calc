@@ -519,14 +519,17 @@ impl Definitions {
 /// substituting it copies).
 fn occurrences(expr: &Expr, name: &str) -> usize {
     match expr {
-        Expr::Num(_) | Expr::Const(_) => 0,
         Expr::Var(v) => usize::from(v == name),
-        Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => occurrences(f, name),
-        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => occurrences(a, name) + occurrences(b, name),
-        Expr::Integrate { f, lo, hi, .. } => {
-            occurrences(f, name) + occurrences(lo, name) + occurrences(hi, name)
-        }
-        Expr::RootSum { .. } | Expr::Guarded(..) => {
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Guarded(..) => {
             crate::lang::expr::children(expr).into_iter().map(|e| occurrences(e, name)).sum()
         }
     }

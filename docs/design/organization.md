@@ -480,3 +480,25 @@ step it guards beyond its comment**, so the line goes stale as tests are renamed
 checks the line); a test could read the line and see that each file it names exists, if
 that proves worth it. `app/tests/ui.rs` and `screens.rs` guard many files at once and are
 named only where one design is mostly about them.
+
+**O8h as built (2026-12-03).** The passes over `Expr` that matched every variant were read
+(the files with `Expr::Integrate` arms). **Converted to `children()` / `with_children()`,
+five, same behavior** (all tests, and `cargo test -p mathcore --all-features --test stress`,
+pass): `definitions.rs`'s `occurrences` (only `Var` is its own case; the rest summed the
+children), `lang/expr.rs`'s `collect_free_vars` (six arms became one over `children`; the
+two binders stay), `cas/calculus.rs`'s `bound_vars` (a binder inserts its name, then every
+node recurses through `children`), `substitute` and `substitute_all` (`Neg`, `Bin`, `Call`,
+`Call2` now go through `each_child` like `Guarded` did: their `neg`/`call` helpers are
+plain constructors, so the node is the same), and `work_out.rs`'s `approximate` (the same
+for those four, plus `Diff` and `Integrate`; `RootSum` stays its own arm, its polynomial
+stays exact). **Left, because variants differ:** `derivative` and `expand_calculus`
+(calculus; each variant has its own rule), the binders' arms in `substitute*` and
+`lifted` (a bound variable shields its integrand; a root sum renames), `compile.rs`'s
+`lower` and `root_sum.rs`'s `lower` (they build a different type, `Node` and `CNode`, and
+refuse different variants), `canon.rs`'s `walk` and `note` (each variant is its own atom
+or piece), `to_text` (printing), `with_children` and `children` themselves, and
+`simplify.rs`'s `defined` (which variants have a guard). **Stack:** `substitute` now
+recurses through `each_child` (three more frames in a debug build: `each_child`, the
+`collect`, the closure) where it called itself. `stress.rs`'s `everything` substitutes into
+the deepest accepted trees on a small stack (`the_deepest_accepted_expressions_work_everywhere`)
+and passes, so it fits; how much margin is left was not measured.

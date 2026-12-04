@@ -454,10 +454,6 @@ pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
         Expr::Num(_) | Expr::Const(_) => expr.clone(),
         Expr::Var(name) if name == var => value.clone(),
         Expr::Var(_) => expr.clone(),
-        Expr::Neg(f) => neg(sub_in(f)?),
-        Expr::Bin(op, f, g) => Expr::bin(*op, sub_in(f)?, sub_in(g)?),
-        Expr::Call(func, f) => call(*func, sub_in(f)?),
-        Expr::Call2(func, f, g) => Expr::call2(*func, sub_in(f)?, sub_in(g)?),
         Expr::Diff(_, _) if !free_vars(expr).contains(var) => expr.clone(),
         Expr::Diff(_, _) => sub_in(&expand_calculus(expr)?)?,
         Expr::Integrate { f, var: t, lo, hi } => Expr::Integrate {
@@ -473,7 +469,9 @@ pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
             let (poly, z, body) = renamed_apart(poly, z, body, &free_vars(value))?;
             Expr::RootSum { poly: Box::new(sub_in(&poly)?), var: z, body: Box::new(sub_in(&body)?) }
         }
-        Expr::Guarded(..) => each_child(expr, sub_in)?,
+        Expr::Neg(_) | Expr::Bin(..) | Expr::Call(..) | Expr::Call2(..) | Expr::Guarded(..) => {
+            each_child(expr, sub_in)?
+        }
     })
 }
 
@@ -510,10 +508,6 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
     Ok(match expr {
         Expr::Num(_) | Expr::Const(_) => expr.clone(),
         Expr::Var(name) => values.get(name).cloned().unwrap_or_else(|| expr.clone()),
-        Expr::Neg(f) => neg(sub_in(f)?),
-        Expr::Bin(op, f, g) => Expr::bin(*op, sub_in(f)?, sub_in(g)?),
-        Expr::Call(func, f) => call(*func, sub_in(f)?),
-        Expr::Call2(func, f, g) => Expr::call2(*func, sub_in(f)?, sub_in(g)?),
         Expr::Diff(_, _) if free_vars(expr).iter().all(|v| !values.contains_key(v)) => expr.clone(),
         Expr::Diff(_, _) => sub_in(&expand_calculus(expr)?)?,
         Expr::Integrate { f, var: t, lo, hi } => {
@@ -552,35 +546,19 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
                 body: Box::new(substitute_all(&body, &inner)?),
             }
         }
-        Expr::Guarded(..) => each_child(expr, sub_in)?,
+        Expr::Neg(_) | Expr::Bin(..) | Expr::Call(..) | Expr::Call2(..) | Expr::Guarded(..) => {
+            each_child(expr, sub_in)?
+        }
     })
 }
 
 /// Adds the variables bound by integrals anywhere in `expr`.
 fn bound_vars(expr: &Expr, names: &mut BTreeSet<String>) {
-    match expr {
-        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) => {}
-        Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => bound_vars(f, names),
-        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => {
-            bound_vars(a, names);
-            bound_vars(b, names);
-        }
-        Expr::Integrate { f, var, lo, hi } => {
-            names.insert(var.clone());
-            for part in [f, lo, hi] {
-                bound_vars(part, names);
-            }
-        }
-        Expr::RootSum { poly, var, body } => {
-            names.insert(var.clone());
-            bound_vars(poly, names);
-            bound_vars(body, names);
-        }
-        Expr::Guarded(..) => {
-            for part in children(expr) {
-                bound_vars(part, names);
-            }
-        }
+    if let Expr::Integrate { var, .. } | Expr::RootSum { var, .. } = expr {
+        names.insert(var.clone());
+    }
+    for part in children(expr) {
+        bound_vars(part, names);
     }
 }
 

@@ -190,6 +190,11 @@ fn fraction(op: BinOp, left: Expr, right: Expr) -> Expr {
     Expr::bin(op, left, right)
 }
 
+/// `expr` with `approximate` applied to each of its children.
+fn with_approximate_children(expr: &Expr) -> Expr {
+    expr.with_children(crate::lang::expr::children(expr).into_iter().map(approximate).collect())
+}
+
 /// `approx(e)`: every number and constant in `e` approximate, and each piece with no
 /// variables worked out to one approximate number (`approx(1/3)` is 0.333…, `approx(x/3)`
 /// is x/approx(3)). Works bottom up, so each node is worked out once. An exact number past
@@ -203,21 +208,13 @@ fn approximate(expr: &Expr) -> Expr {
             return c.real_value().map_or_else(|_| expr.clone(), |v| Expr::Num(Number::Approx(v)));
         }
         Expr::Var(_) => return expr.clone(),
-        Expr::Neg(f) => Expr::Neg(approx(f)),
-        Expr::Bin(op, a, b) => Expr::Bin(*op, approx(a), approx(b)),
-        Expr::Call(func, a) => Expr::Call(*func, approx(a)),
-        Expr::Call2(func, a, b) => Expr::Call2(*func, approx(a), approx(b)),
-        Expr::Diff(f, var) => return Expr::Diff(approx(f), var.clone()),
-        Expr::Integrate { f, var, lo, hi } => {
-            return Expr::Integrate { f: approx(f), var: var.clone(), lo: approx(lo), hi: approx(hi) };
-        }
+        Expr::Neg(_) | Expr::Bin(..) | Expr::Call(..) | Expr::Call2(..) => with_approximate_children(expr),
         // the polynomial stays exact: its roots are found from exact coefficients
         Expr::RootSum { poly, var, body } => {
             return Expr::RootSum { poly: poly.clone(), var: var.clone(), body: approx(body) };
         }
-        Expr::Guarded(..) => {
-            return expr
-                .with_children(crate::lang::expr::children(expr).into_iter().map(approximate).collect());
+        Expr::Diff(..) | Expr::Integrate { .. } | Expr::Guarded(..) => {
+            return with_approximate_children(expr);
         }
     };
     let all_numbers = match &node {

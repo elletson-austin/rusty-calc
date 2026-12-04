@@ -668,11 +668,6 @@ fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
         Expr::Var(name) => {
             vars.insert(name.clone());
         }
-        Expr::Neg(f) | Expr::Call(_, f) | Expr::Diff(f, _) => collect_free_vars(f, vars),
-        Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => {
-            collect_free_vars(a, vars);
-            collect_free_vars(b, vars);
-        }
         Expr::Integrate { f, var, lo, hi } => {
             let mut inner = free_vars(f);
             inner.remove(var);
@@ -687,7 +682,12 @@ fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
             vars.extend(inner);
         }
         // the conditions count: x^0 {x ≠ 0} depends on x (it has no value at 0)
-        Expr::Guarded(..) => {
+        Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Guarded(..) => {
             for child in children(expr) {
                 collect_free_vars(child, vars);
             }
