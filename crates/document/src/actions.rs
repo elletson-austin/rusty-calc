@@ -850,8 +850,7 @@ pub fn add_subplot(doc: &Document, row: ObjectId, way: Subplot) -> Outcome<Optio
 /// isn't a working formula row, or for `plot` when a `plot` line is already under it.
 fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document, ObjectId)> {
     let line = doc.line(row)?;
-    let is_formula_row =
-        line.indent == 0 && matches!(doc.reading_of(row)?.item, Item::Function(_) | Item::Plot(_));
+    let is_formula_row = line.indent == 0 && crate::vector_rows::is_drawable_row(doc, row);
     if !is_formula_row {
         return None;
     }

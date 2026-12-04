@@ -30,6 +30,8 @@ use std::fmt;
 use crate::cas::calculus::substitute_all;
 use crate::cas::simplify::simplify;
 use crate::equation::Axis;
+use crate::lang::components::split_tuple;
+use crate::lang::components::{component_name, rewrite_components, visible_name};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 use crate::lang::number::Number;
@@ -83,22 +85,41 @@ impl Definition {
         (self.params.is_empty() && value.is_finite()).then_some(value)
     }
 
+    /// The component texts of a vector field's body: a function whose body is one tuple,
+    /// `F(x, y, z) = (x, y, z)` (Step 9a, docs/design/vectors.md). Whether it's a valid field
+    /// is for resolving to say.
+    #[must_use]
+    pub fn vector_parts(&self) -> Option<Vec<&str>> {
+        if self.params.is_empty() {
+            return None;
+        }
+        let (parts, rest) = split_tuple(&self.body)?;
+        (rest.is_empty() && parts.len() > 1).then_some(parts)
+    }
+
     /// The names in `defined` this definition's body refers to.
     #[must_use]
     pub fn references(&self, defined: &[Definition]) -> BTreeSet<String> {
         let (variables, functions) = name_sets(defined, &self.params);
-        let Ok(tokens) = tokenize_with(&self.body, &variables, &functions) else { return BTreeSet::new() };
+        let vectors = vector_lengths(defined);
+        let Ok(body) = rewrite_components(&self.body, &vectors) else { return BTreeSet::new() };
+        let Ok(tokens) = tokenize_with(&body, &variables, &functions) else { return BTreeSet::new() };
         tokens
             .into_iter()
             .filter_map(|token| match token.tok {
                 Tok::Variable(name) if !self.params.contains(&name) && variables.contains(&name) => {
                     Some(name)
                 }
-                Tok::UserFunction(name) => Some(name),
+                Tok::UserFunction(name) => Some(visible_name(&name).to_string()),
                 _ => None,
             })
             .collect()
     }
+}
+
+/// Each vector field among `defined`, and how many components it has.
+fn vector_lengths(defined: &[Definition]) -> BTreeMap<String, usize> {
+    defined.iter().filter_map(|d| Some((d.name.clone(), d.vector_parts()?.len()))).collect()
 }
 
 /// `a = 2` or `f(x, y) = x*y`: the text that reads back to the same definition.
@@ -192,6 +213,14 @@ enum Resolved {
         /// (`Constants::Names`, G4).
         naming_constants: Expr,
     },
+    /// A vector field `F(x, y, z) = (…, …, …)` (Step 9a): its parameters and, for each
+    /// component, its body and its body with constants left as names. Each component is
+    /// also a function of its own, under `component_name` (so `F(1, 2, 3).x` is written out
+    /// like any call).
+    Vector {
+        params: Vec<String>,
+        parts: Vec<(Expr, Expr)>,
+    },
 }
 
 /// What's wrong with one definition, from `Definitions::resolve_each`.
@@ -239,6 +268,8 @@ pub struct Definitions {
     broken: BTreeSet<String>,
     /// Every resolved name, each after the names it uses.
     order: Vec<String>,
+    /// Vector fields, resolved or broken, and how many components each is written with.
+    vectors: BTreeMap<String, usize>,
 }
 
 impl Definitions {
@@ -272,11 +303,7 @@ impl Definitions {
         for name in &order {
             let def = by_name[name.as_str()];
             let value = resolved.resolve(def).map_err(|e| MathError::new(format!("In {name}: {e}")))?;
-            match value {
-                Resolved::Constant(_) => resolved.constants.insert(name.clone()),
-                Resolved::Function { .. } => resolved.functions.insert(name.clone()),
-            };
-            resolved.resolved.insert(name.clone(), value);
+            resolved.add(name, value);
         }
         resolved.order = order;
         Ok(resolved)
@@ -357,11 +384,7 @@ impl Definitions {
             }
             match resolved.resolve(&considered[i]) {
                 Ok(value) => {
-                    match value {
-                        Resolved::Constant(_) => resolved.constants.insert(name.clone()),
-                        Resolved::Function { .. } => resolved.functions.insert(name.clone()),
-                    };
-                    resolved.resolved.insert(name.clone(), value);
+                    resolved.add(name, value);
                     resolved.order.push(name.clone());
                 }
                 Err(e) => problems[i] = Some(Problem::Invalid(e)),
@@ -378,9 +401,62 @@ impl Definitions {
                 };
                 names.insert(name.to_string());
                 resolved.broken.insert(name.to_string());
+                // a broken vector field's components read as names too, and are broken
+                if let Some(parts) = considered[i].vector_parts() {
+                    resolved.vectors.insert(name.to_string(), parts.len());
+                    for index in 0..parts.len().min(3) {
+                        resolved.functions.insert(component_name(name, index));
+                        resolved.broken.insert(component_name(name, index));
+                    }
+                }
             }
         }
         (resolved, problems)
+    }
+
+    /// Records `value` as `name`'s: in the set of its kind of name, and for a vector field
+    /// also its components, each a function.
+    fn add(&mut self, name: &str, value: Resolved) {
+        match &value {
+            Resolved::Constant(_) => {
+                self.constants.insert(name.to_string());
+            }
+            Resolved::Function { .. } => {
+                self.functions.insert(name.to_string());
+            }
+            Resolved::Vector { params, parts } => {
+                self.functions.insert(name.to_string());
+                self.vectors.insert(name.to_string(), parts.len());
+                for (index, (body, naming)) in parts.iter().enumerate() {
+                    let part = component_name(name, index);
+                    self.functions.insert(part.clone());
+                    let function = Resolved::Function {
+                        params: params.clone(),
+                        body: body.clone(),
+                        naming_constants: naming.clone(),
+                    };
+                    self.resolved.insert(part, function);
+                }
+            }
+        }
+        self.resolved.insert(name.to_string(), value);
+    }
+
+    /// A vector field's parameters and its components (`F(x, y, z) = (…, …, …)`, Step 9a),
+    /// each with every definition it uses written out.
+    pub(crate) fn vector(&self, name: &str) -> Option<(&[String], Vec<&Expr>)> {
+        match self.resolved.get(name)? {
+            Resolved::Vector { params, parts } => {
+                Some((params, parts.iter().map(|(body, _)| body).collect()))
+            }
+            Resolved::Constant(_) | Resolved::Function { .. } => None,
+        }
+    }
+
+    /// The vector fields (resolved or broken) and how many components each is written with.
+    #[must_use]
+    pub fn vectors(&self) -> &BTreeMap<String, usize> {
+        &self.vectors
     }
 
     /// The broken names (see `resolve_each`) that `text` uses, in name order: an expression
@@ -390,12 +466,13 @@ impl Definitions {
     pub fn broken_names_in(&self, text: &str) -> Vec<String> {
         let mut names = BTreeSet::new();
         for part in text.split('=') {
-            let Ok(tokens) = tokenize_with(part, &self.constants, &self.functions) else { continue };
+            let Ok(part) = rewrite_components(part, &self.vectors) else { continue };
+            let Ok(tokens) = tokenize_with(&part, &self.constants, &self.functions) else { continue };
             for token in tokens {
                 if let Tok::Variable(name) | Tok::UserFunction(name) = token.tok
                     && self.broken.contains(&name)
                 {
-                    names.insert(name);
+                    names.insert(visible_name(&name).to_string());
                 }
             }
         }
@@ -411,6 +488,9 @@ impl Definitions {
     /// `def` worked out against the definitions resolved so far.
     fn resolve(&self, def: &Definition) -> Result<Resolved> {
         let params: BTreeSet<String> = def.params.iter().cloned().collect();
+        if let Some(texts) = def.vector_parts() {
+            return self.resolve_vector(def, &texts, &params);
+        }
         let body = parse_in(&def.body, self, &params)?;
         let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
         if !stray.is_empty() {
@@ -447,6 +527,39 @@ impl Definitions {
         Ok(Resolved::Function { params: def.params.clone(), body, naming_constants })
     }
 
+    /// A vector field (Step 9a): ℝ² → ℝ² or ℝ³ → ℝ³, one scalar formula per component, each
+    /// worked out like a function's body.
+    fn resolve_vector(
+        &self,
+        def: &Definition,
+        texts: &[&str],
+        params: &BTreeSet<String>,
+    ) -> Result<Resolved> {
+        let (name, k) = (&def.name, def.params.len());
+        if !(2..=3).contains(&k) || texts.len() != k {
+            return Err(MathError::new(format!(
+                "{name} has {k} parameter(s) and {} component(s): only vector fields with as many of each, \
+                 2 or 3 (F(x, y) = (…, …), F(x, y, z) = (…, …, …)), are built so far",
+                texts.len()
+            )));
+        }
+        let mut parts = Vec::with_capacity(k);
+        for (text, axis) in texts.iter().zip(["x", "y", "z"]) {
+            let in_component = |e: MathError| MathError::new(format!("In {name}'s {axis} component: {e}"));
+            let body = parse_in(text, self, params).map_err(in_component)?;
+            let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
+            if !stray.is_empty() {
+                return Err(in_component(MathError::new(format!(
+                    "unknown variable(s) {}: a function uses only its parameters",
+                    stray.join(", ")
+                ))));
+            }
+            let naming = parse_keeping(text, self, params, Constants::Names).map_err(in_component)?;
+            parts.push((body, naming));
+        }
+        Ok(Resolved::Vector { params: def.params.clone(), parts })
+    }
+
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.resolved.is_empty()
@@ -463,7 +576,7 @@ impl Definitions {
     pub fn value(&self, name: &str) -> Option<Number> {
         match self.resolved.get(name)? {
             Resolved::Constant(value) => Some(value.clone()),
-            Resolved::Function { .. } => None,
+            Resolved::Function { .. } | Resolved::Vector { .. } => None,
         }
     }
 
@@ -472,7 +585,7 @@ impl Definitions {
     pub(crate) fn function(&self, name: &str) -> Option<(&[String], &Expr)> {
         match self.resolved.get(name)? {
             Resolved::Function { params, body, .. } => Some((params, body)),
-            Resolved::Constant(_) => None,
+            Resolved::Constant(_) | Resolved::Vector { .. } => None,
         }
     }
 
@@ -489,7 +602,14 @@ impl Definitions {
     /// would be too large.
     pub(crate) fn call(&self, name: &str, args: Vec<Expr>, pos: usize, constants: Constants) -> Result<Expr> {
         let Some(Resolved::Function { params, body, naming_constants }) = self.resolved.get(name) else {
-            return Err(MathError::at(format!("Unknown function {name}()"), pos));
+            return Err(MathError::at(
+                if self.vectors.contains_key(name) {
+                    format!("{name} is a vector field; use {name}(…).x")
+                } else {
+                    format!("Unknown function {name}()")
+                },
+                pos,
+            ));
         };
         let body = match constants {
             Constants::Values => body,
@@ -576,6 +696,8 @@ fn name_sets(defined: &[Definition], params: &[String]) -> (BTreeSet<String>, BT
     for def in defined {
         if def.is_function() {
             functions.insert(def.name.clone());
+            let components = def.vector_parts().map_or(0, |parts| parts.len().min(3));
+            functions.extend((0..components).map(|index| component_name(&def.name, index)));
         } else {
             variables.insert(def.name.clone());
         }

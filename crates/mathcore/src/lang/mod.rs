@@ -4,6 +4,7 @@
 //!
 //! One of mathcore's concerns (docs/design/organization.md, O6): it uses only `exact`.
 
+pub(crate) mod components;
 pub(crate) mod error;
 pub(crate) mod expr;
 pub(crate) mod number;

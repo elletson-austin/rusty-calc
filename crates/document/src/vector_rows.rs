@@ -1,0 +1,47 @@
+//! Vector fields in the document (Step 9a, docs/design/vectors.md): `show F(1, 2, 3)`, and
+//! which rows can be drawn with `arrows`. Pure, like every action.
+
+use mathcore::vector_call;
+
+use crate::actions::{self, Outcome};
+use crate::document::{Document, ObjectId};
+use crate::reading::Item;
+
+/// `show`, and a whole call of a vector field is shown as its vector: `show F(1, 2, 3)` →
+/// `(1, 2, 3)`, each component worked out by `show` itself (`F(1, 2, 3).x`, …), so each is
+/// simplified as `show` does. Anything else is `show`'s.
+#[must_use]
+pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
+    let Some((name, count)) = vector_call(text, doc.resolved()) else { return actions::show(doc, text) };
+    let call = text.trim();
+    let arguments = call[name.len()..].trim_start();
+    let mut values = Vec::with_capacity(count);
+    for axis in ["x", "y", "z"].into_iter().take(count) {
+        let shown = actions::show(doc, &format!("{name}{arguments}.{axis}"));
+        match shown.value {
+            Some(value) => values.push(value),
+            None => return shown,
+        }
+    }
+    let vector = format!("({})", values.join(", "));
+    actions::done(doc.clone(), Some(vector.clone()), format!("{call} = {vector}"))
+}
+
+/// Whether row `row` can be drawn another way, so it has a "+": a formula that reads, or the
+/// definition of a vector field that works.
+#[must_use]
+pub fn is_drawable_row(doc: &Document, row: ObjectId) -> bool {
+    let formula = matches!(doc.reading_of(row).map(|r| &r.item), Some(Item::Function(_) | Item::Plot(_)));
+    formula || is_vector_row(doc, row)
+}
+
+/// Whether line `row` is the definition of a vector field that works: a row that can be drawn
+/// with `arrows`.
+#[must_use]
+pub fn is_vector_row(doc: &Document, row: ObjectId) -> bool {
+    doc.line(row).is_some_and(|line| line.indent == 0)
+        && matches!(
+            doc.reading_of(row).map(|reading| &reading.item),
+            Some(Item::Definition(definition)) if doc.resolved().vectors().contains_key(definition.name())
+        )
+}

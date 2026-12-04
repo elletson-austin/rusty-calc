@@ -1,6 +1,6 @@
 # Step 9a: vector functions and their arrows
 
-Status: decided; nothing built · Front: S (Step 9; the first slice of R3's typed results) · Touches: mathcore (the top: a shaped definition, evaluating it), document (reading a definition whose body is a tuple, the `arrows` subplot, `show`), render (arrows in 3D, colored by size), app (the row's "+" menu)
+Status: built (2026-12-04; see "Step 9a as built") · Front: S (Step 9; the first slice of R3's typed results) · Touches: mathcore (the top: a shaped definition, evaluating it), document (reading a definition whose body is a tuple, the `arrows` subplot, `show`), render (arrows in 3D, colored by size), app (the row's "+" menu)
 Dates: discussed and decided 2026-12-03
 
 The first slice of Step 9, asked for by the user: type `F(x, y, z) = (x, y, z)`, get its
@@ -61,6 +61,50 @@ user decided for the slice, and its scope.
   same drawing.
 - **The file format.** A vector definition is saved as its text already; `arrows`' words
   follow the style rule (trailing words, `script.rs`'s round trip in `PIECES`).
+
+## Step 9a as built (2026-12-04)
+
+What differs from the design, and what was found:
+
+- **Where the shaped value lives.** `Definitions` holds `Resolved::Vector { params, parts }`
+  beside constants and functions; `vector.rs` (the top of mathcore) has `VectorField` (the
+  compiled components, `at`, `dimension`, `cost`), `vector_field(name, defs)` and
+  `vector_call` (is this text one whole call, for `show`). `Expr` is unchanged.
+- **Components without touching the parser.** `F(1, 2, 3).x` is rewritten as text before
+  the reader (`lang/components.rs`, called from `parse_keeping`) into a call of a hidden
+  function, the field's name plus a modifier letter (`Fˣ`, `Fʸ`, `Fᶻ`): modifier letters are
+  letters to the tokenizer and nobody types them. Each component is registered as an ordinary
+  function, so inlining, bounds, size limits and "uses F, which has an error" all work as
+  for any call. The rewrite does nothing when no vector field is defined, so every other
+  text reads as before. `split_tuple` moved to `lang/components.rs` (re-exported from
+  `parametric`) so `definitions` doesn't import upward (layers test).
+- **Type error.** `F(1, 2) + 1` says "F is a vector field; use F(…).x". Other shapes (one
+  parameter, a count that differs from the components) say what isn't built.
+- **`show F(1, 2, 3)`** runs `show` on each component and joins them: `(1, 4, 9)`; symbolic
+  arguments stay symbolic (`(a, 2, 1)`). It lives in `document/src/vector_rows.rs`, reached
+  from `run_command`.
+- **The arrows line.** `arrows [normed] [density n]` under the definition (its "+" offers
+  `arrows`). It is the same `Style::Arrows` as an ODE's (with a `density` field); the row
+  decides which: a vector field's name draws that field, anything else is a system. The plot
+  is a `PlotKind::Arrows` over a new `Source::Vector`, so every place that handles arrows
+  (restriction, label, readout key, hide) already did. Drawing needs the parameters to be
+  exactly `x, y` or `x, y, z`; `F(u, v)` is a message on the arrows line. Density is 2 to 20
+  (a cube of 8000 arrows at most), default 7 in 3D, 15 (a gradient's) in the plane. A plot's
+  cost is checked as the grid times F's cost.
+- **Meshes.** One arrow core in `render/src/meshes/fields.rs` (`arrow_list`) serves gradients,
+  ODE fields and vector fields: flat arrows have two head strokes as before, arrows in space
+  four, so they read from any side. ℝ³ → ℝ³: a grid of cell centers across the box, length by
+  |F| with the longest 0.9 of a cell (`normed`: 0.8), each arrow colored by |F| on the height
+  colormap from the grid's smallest to its largest (one color when all equal). ℝ² → ℝ²:
+  one color, in the xy view and on the box's floor. In a 2D view an ℝ³ field gives a note
+  under its line ("F has three inputs, so its arrows are drawn in the 3D view, not here"),
+  not a gutter ⚠ (a reading doesn't know the view).
+- **Hover.** The readout in the xy view gives F at the cursor, `G:  (-3, 2)`, not at the
+  nearest arrow's tail (the readout doesn't know the view's grid). Nothing for ℝ³ fields.
+- **Found.** `plot.rs` was over its line cap and exempt; `ParticleOptions` moved to
+  `particle_options.rs`, which took it to 700 lines. Both files keep the wildcard-arm counts:
+  the three `_ =>` arms in the moved code were on numbers and words, not our enums, and were
+  rewritten without them.
 
 ## Later slices of Step 9
 

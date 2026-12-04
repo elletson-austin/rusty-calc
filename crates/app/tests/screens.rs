@@ -823,3 +823,36 @@ fn particles_under_any_system() {
         assert!(deep.spread() > 1.0);
     }
 }
+
+/// Step 9a: a vector field's arrows fill the 3D box, colored by |F| from the colormap's
+/// dark end to its yellow end; in the xy view a field of three inputs says where to look,
+/// and a field of two draws flat there.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_vector_fields_arrows_in_3d() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "F(x, y, z) = (-y, x, 0.3*z)\n    arrows density 8\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view 3d"]);
+        let shot3 = shot(&mut harness, "3d_vector_field", scale);
+        let dark = document::rgb(68, 1, 84);
+        let yellow = document::rgb(253, 231, 37);
+        assert!(shot3.count(yellow) > shot3.visible(20.0), "the longest arrows: {}", shot3.count(yellow));
+        assert!(shot3.count(dark) > shot3.visible(20.0), "the shortest arrows: {}", shot3.count(dark));
+
+        run(&mut harness, &["view xy"]);
+        let flat = shot(&mut harness, "2d_vector_field_of_three", scale);
+        assert_eq!(flat.count(yellow), 0, "nothing of it in the plane");
+        let notes = harness.state().viewport.notes();
+        assert!(notes.values().any(|n| n.contains("3D view")), "{notes:?}");
+
+        let file = "G(x, y) = (-y, x)\n    arrows normed\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -4 4", "range y -3 3"]);
+        let plane = shot(&mut harness, "2d_vector_field", scale);
+        let (_, field) = harness.state().session.doc().plots().next().expect("the arrows");
+        assert!(plane.count(field.color()) > plane.visible(400.0), "{}", plane.count(field.color()));
+    }
+}

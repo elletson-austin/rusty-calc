@@ -63,7 +63,9 @@ pub(crate) fn parse_keeping(
 ) -> Result<Expr> {
     let mut variables = defs.constant_names().clone();
     variables.extend(params.iter().cloned());
-    let syntax = read(text, &variables, defs.function_names())?;
+    // `F(…).x`, a vector field's component, is read as a call to a function (Step 9a)
+    let text = crate::lang::components::rewrite_components(text, defs.vectors())?;
+    let syntax = read(&text, &variables, defs.function_names())?;
     let expr = WorkOut { defs, constants, inlined: 0 }.expr(&syntax)?;
     // The reader counts as it builds, so this is a final check on a tree of bounded size.
     if depth(&expr) > MAX_DEPTH {
@@ -129,6 +131,7 @@ impl WorkOut<'_> {
     #[inline(never)]
     fn write_out(&mut self, name: &str, args: &[Syntax], pos: usize) -> Result<Expr> {
         if self.defs.is_broken(name) {
+            let name = crate::lang::components::visible_name(name);
             return Err(MathError::at(format!("uses {name}, which has an error"), pos));
         }
         let args = self.all(args)?;

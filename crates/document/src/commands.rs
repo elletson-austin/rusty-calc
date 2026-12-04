@@ -82,6 +82,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   integrate(f, t, a, b)    ∫ from a to b of f dt, exact when it can be
   steps integrate(f, x)    how the antiderivative was found, a step per line, then the answer
   rootsum(p, z, f)         the sum of f over the roots z of the polynomial p
+  F(x, y, z) = (x, y, z)   a vector field (also F(x, y)); show F(1, 2, 3), F(1, 2, 3).x; arrows under it
   f {n in Z}               n a whole number: show cos(pi*n) {n in Z} is (-1)^n {n in Z}";
 
 /// One typed line, read. Text that's math (an equation, an expression) stays text: the
@@ -230,7 +231,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Remove(Removal::Preset(preset)) => actions::remove_preset(doc, preset),
         Command::Hide { hidden, kind, text } => actions::set_hidden_by_text(doc, &text, kind, hidden),
         Command::Clear => actions::clear(doc),
-        Command::Show(text) => actions::show(doc, &text).discard_value(),
+        Command::Show(text) => crate::vector_rows::show(doc, &text).discard_value(),
         Command::Solve(text) => actions::solve(doc, &text).discard_value(),
         Command::Steps(text) => crate::steps::steps(doc, &text).discard_value(),
         Command::Add(preset) => actions::add_preset(doc, preset),

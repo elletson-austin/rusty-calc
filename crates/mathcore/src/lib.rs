@@ -44,6 +44,7 @@ mod taylor;
 mod risch_checks;
 mod solve;
 mod tangent;
+mod vector;
 mod work_out;
 
 pub use cas::apart::{MAX_APART_DEGREE, apart};
@@ -104,4 +105,5 @@ pub use sampling::{
 };
 pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
 pub use taylor::{MAX_TAYLOR_ORDER, taylor};
+pub use vector::{VectorField, vector_call, vector_field};
 pub use work_out::{parse, parse_naming_constants, parse_with};

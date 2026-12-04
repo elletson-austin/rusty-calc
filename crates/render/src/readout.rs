@@ -103,6 +103,21 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
     if let Some(field) = plot.field_of() {
         return field_line(plot, field, plane, h, v);
     }
+    if let Some(arrows) = plot.vector_of() {
+        // F(x, y) at the cursor, in the xy view where its arrows are; a field of three
+        // inputs has no point here
+        let field = &arrows.field;
+        if plane != Plane::Xy || field.dimension() != 2 {
+            return None;
+        }
+        let [fx, fy, _] = field.at(&[h, v]);
+        let text = if fx.is_finite() && fy.is_finite() {
+            format!("{}:  ({}, {})", field.name(), significant(fx), significant(fy))
+        } else {
+            format!("{}:  undefined", field.name())
+        };
+        return Some(ReadoutLine { text, color: Some(plot.color()), marker: None });
+    }
     // A parametric curve has no single value at the cursor (a circle has two at most x),
     // so it has no line.
     let eq = plot.equation()?;

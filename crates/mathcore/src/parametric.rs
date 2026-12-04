@@ -11,6 +11,7 @@
 
 use crate::definitions::Definitions;
 use crate::equation::Axis;
+pub use crate::lang::components::split_tuple;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::{Compiled, compile};
@@ -108,37 +109,6 @@ pub fn parse_parametric_with(text: &str, defs: &Definitions) -> Result<Parametri
     let t_range = parse_range(rest, defs)?;
     let ranged = !rest.is_empty();
     Ok(Parametric { text: text.to_string(), components, t_range, ranged, compiled })
-}
-
-/// `(a, b, c) rest` → (["a", "b", "c"], "rest"), splitting only at commas outside
-/// any inner parentheses. `None` if `text` doesn't start with a closed `(`.
-#[must_use]
-pub fn split_tuple(text: &str) -> Option<(Vec<&str>, &str)> {
-    let text = text.trim();
-    if !text.starts_with('(') {
-        return None;
-    }
-    let mut depth = 0usize;
-    let mut parts = Vec::new();
-    let mut start = 1;
-    for (i, c) in text.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ',' if depth == 1 => {
-                parts.push(&text[start..i]);
-                start = i + 1;
-            }
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    parts.push(&text[start..i]);
-                    return Some((parts, text[i + 1..].trim()));
-                }
-            }
-            _ => {}
-        }
-    }
-    None // never closed
 }
 
 /// `""` (the default range) or `for t from <a> to <b>`.

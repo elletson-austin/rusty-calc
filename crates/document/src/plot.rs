@@ -5,13 +5,14 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    DUAL_COST, Definitions, Equation, Hessdet, MAX_PARTICLES, MathError, Method, Parametric, ParticleFlow,
-    PlaneField, Restriction, Result, Solution, Tangent, VIEW_STEPS, is_parametric, parse_equation_with,
-    parse_hessdet_with, parse_ode_with, parse_parametric_with, parse_solution_with, parse_tangent_with,
-    particle_flow, plane_field,
+    DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField, Restriction, Result,
+    Solution, Tangent, VIEW_STEPS, VectorField, is_parametric, parse_equation_with, parse_hessdet_with,
+    parse_ode_with, parse_parametric_with, parse_solution_with, parse_tangent_with, particle_flow,
+    plane_field, vector_field,
 };
 
 use crate::format::format_g;
+use crate::particle_options::{ParticleOptions, Particles};
 
 /// Red, green, blue, each 0..1.
 ///
@@ -107,178 +108,6 @@ pub enum PlotKind {
     Particles,
 }
 
-/// The longest trail, in positions.
-pub const MAX_TRAIL: u32 = 64;
-
-/// The most trail positions a line keeps, particles × trail: 64 MB of GPU memory.
-pub const MAX_TRAIL_POSITIONS: u64 = 4_000_000;
-
-/// How a `particles` line's particles move and look (Step 5e3, decisions 7 and 8):
-/// `particles [n] [speed] [trails [k]] [method m] [step h] [seed s] [phase]`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ParticleOptions {
-    pub count: u32,
-    /// Colored by speed.
-    pub speed: bool,
-    /// Positions in each trail; 0: no trails.
-    pub trails: u32,
-    pub method: Method,
-    /// The time each frame moves (one step of this size).
-    pub step: f64,
-    pub seed: u64,
-    /// In a second-order equation's phase plane.
-    pub phase: bool,
-}
-
-impl Default for ParticleOptions {
-    fn default() -> Self {
-        ParticleOptions {
-            count: 10_000,
-            speed: false,
-            trails: 0,
-            method: Method::Rk4,
-            step: 0.01,
-            seed: 0,
-            phase: false,
-        }
-    }
-}
-
-/// The trail length `trails` alone means.
-pub const DEFAULT_TRAIL: u32 = 16;
-
-impl ParticleOptions {
-    /// The words after `particles`, in any order and case, each once; `Err` says what's
-    /// wrong (a usage line, or the bound a number broke).
-    pub fn read(rest: &str) -> std::result::Result<ParticleOptions, String> {
-        let usage = || {
-            "Usage: particles [n] [speed] [trails [k]] [method euler|rk2|rk4] [step h] [seed s] [phase]"
-                .to_string()
-        };
-        let mut options = ParticleOptions::default();
-        let mut seen: Vec<String> = Vec::new();
-        let words: Vec<&str> = rest.split_whitespace().collect();
-        let mut i = 0;
-        let mut once = |name: &str| {
-            if seen.iter().any(|s| s == name) {
-                return Err(usage());
-            }
-            seen.push(name.to_string());
-            Ok(())
-        };
-        let whole = |text: &str, max: f64, what: &str| -> std::result::Result<f64, String> {
-            match text.parse::<f64>() {
-                Ok(v) if v.fract() == 0.0 && (0.0..=max).contains(&v) => Ok(v),
-                _ => Err(format!("{what} is a whole number from 0 to {}, not {text}", format_g(max, 16))),
-            }
-        };
-        while i < words.len() {
-            let word = words[i].to_lowercase();
-            let next = words.get(i + 1).copied();
-            match word.as_str() {
-                "speed" => {
-                    once("speed")?;
-                    options.speed = true;
-                }
-                "phase" => {
-                    once("phase")?;
-                    options.phase = true;
-                }
-                "trails" => {
-                    once("trails")?;
-                    options.trails = DEFAULT_TRAIL;
-                    if let Some(k) = next.filter(|k| k.parse::<f64>().is_ok()) {
-                        let k = k.parse::<f64>().expect("checked above");
-                        if k.fract() != 0.0 || !(2.0..=f64::from(MAX_TRAIL)).contains(&k) {
-                            return Err(format!(
-                                "a trail is 2 to {MAX_TRAIL} positions long, not {}",
-                                format_g(k, 6)
-                            ));
-                        }
-                        options.trails = k as u32;
-                        i += 1;
-                    }
-                }
-                "method" => {
-                    once("method")?;
-                    let name = next.ok_or_else(usage)?;
-                    options.method = Method::from_name(name)
-                        .ok_or_else(|| format!("'{name}' isn't a method: euler, rk2 or rk4"))?;
-                    i += 1;
-                }
-                "step" => {
-                    once("step")?;
-                    let h = next.ok_or_else(usage)?;
-                    match h.parse::<f64>() {
-                        Ok(h) if h.is_finite() && h != 0.0 => options.step = h,
-                        _ => return Err(format!("a step is a number other than 0, not {h}")),
-                    }
-                    i += 1;
-                }
-                "seed" => {
-                    once("seed")?;
-                    options.seed = whole(next.ok_or_else(usage)?, 2f64.powi(53), "a seed")? as u64;
-                    i += 1;
-                }
-                number if number.parse::<f64>().is_ok() => {
-                    once("count")?;
-                    options.count = whole(number, MAX_PARTICLES as f64, "the number of particles")? as u32;
-                }
-                _ => return Err(usage()),
-            }
-            i += 1;
-        }
-        if u64::from(options.count) * u64::from(options.trails) > MAX_TRAIL_POSITIONS {
-            return Err(format!(
-                "{} particles with trails of {} is {} trail positions; the most is {MAX_TRAIL_POSITIONS}",
-                options.count,
-                options.trails,
-                u64::from(options.count) * u64::from(options.trails)
-            ));
-        }
-        Ok(options)
-    }
-
-    /// The line's words after `particles`, defaults left out, in a fixed order:
-    /// ` 20000 speed trails 32 method euler step 0.02 seed 3 phase`.
-    #[must_use]
-    pub fn words(&self) -> String {
-        let default = ParticleOptions::default();
-        let mut text = String::new();
-        if self.count != default.count {
-            text.push_str(&format!(" {}", self.count));
-        }
-        if self.speed {
-            text.push_str(" speed");
-        }
-        match self.trails {
-            0 => {}
-            DEFAULT_TRAIL => text.push_str(" trails"),
-            k => text.push_str(&format!(" trails {k}")),
-        }
-        if self.method != default.method {
-            text.push_str(&format!(" method {}", self.method.name()));
-        }
-        if self.step != default.step {
-            text.push_str(&format!(" step {}", crate::format::shortest(self.step)));
-        }
-        if self.seed != default.seed {
-            text.push_str(&format!(" seed {}", self.seed));
-        }
-        if self.phase {
-            text.push_str(" phase");
-        }
-        text
-    }
-}
-
-/// A `particles` line: the flow (mathcore's, with its WGSL) and its options.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Particles {
-    pub flow: ParticleFlow,
-    pub options: ParticleOptions,
-}
-
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
     pub const NAMES: [&str; 12] = [
@@ -370,6 +199,33 @@ enum Source {
     Field(Box<PlaneField>),
     /// Boxed: the flow and its options.
     Particles(Box<Particles>),
+    /// Boxed: a vector field's arrows (Step 9a).
+    Vector(Box<VectorArrows>),
+}
+
+/// The arrows of a vector field `F(x, y)` or `F(x, y, z)` (Step 9a, docs/design/vectors.md),
+/// drawn as `PlotKind::Arrows`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VectorArrows {
+    pub field: VectorField,
+    /// Arrows along each side of the grid; `None`: `default_density`.
+    pub density: Option<u32>,
+}
+
+/// The fewest and most arrows along a side of a vector field's grid (a 3D grid is the cube
+/// of it: 8000 arrows at most).
+pub const DENSITY_RANGE: (u32, u32) = (2, 20);
+/// Arrows along each side of a field in 3D when `density` isn't written.
+pub const FIELD_DENSITY_3D: u32 = 7;
+
+impl VectorArrows {
+    /// Arrows along each side of the grid: a plane field's like a gradient's, a 3D field's
+    /// fewer, so the box doesn't fill up.
+    #[must_use]
+    pub fn grid(&self) -> usize {
+        let default = if self.field.dimension() == 3 { FIELD_DENSITY_3D } else { GRADIENT_SAMPLES as u32 };
+        self.density.unwrap_or(default) as usize
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -505,6 +361,7 @@ impl Plot {
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Field(_)
+            | Source::Vector(_)
             | Source::Particles(_) => None,
         }
     }
@@ -546,7 +403,60 @@ impl Plot {
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Solution(_)
-            | Source::Field(_) => None,
+            | Source::Field(_)
+            | Source::Vector(_) => None,
+        }
+    }
+
+    /// The arrows of a vector field `F`, `normed` (all one length) or scaled to |F|, on a
+    /// grid of `density` arrows a side (`None`: the default), if it isn't too slow to draw.
+    pub fn vector_arrows(
+        field: VectorField,
+        normed: bool,
+        density: Option<u32>,
+        color: Color,
+    ) -> Result<Plot> {
+        if let Some(n) = density
+            && !(DENSITY_RANGE.0..=DENSITY_RANGE.1).contains(&n)
+        {
+            return Err(MathError::new(format!(
+                "density is a whole number from {} to {}, not {n}",
+                DENSITY_RANGE.0, DENSITY_RANGE.1
+            )));
+        }
+        let source = Box::new(VectorArrows { field, density });
+        let evaluations = (source.grid() as f64).powi(source.field.dimension() as i32);
+        if evaluations * source.field.cost() > MAX_PLOT_COST {
+            return Err(MathError::new(format!(
+                "{} is too slow to draw as arrows: try a smaller density",
+                source.field.name()
+            )));
+        }
+        let kind = PlotKind::Arrows { normed };
+        Ok(Plot { source: Source::Vector(source), color, kind, restriction: Restriction::default() })
+    }
+
+    /// The vector field's arrows, for `PlotKind::Arrows` of a vector field.
+    #[must_use]
+    pub fn vector_of(&self) -> Option<&VectorArrows> {
+        match &self.source {
+            Source::Vector(arrows) => Some(arrows),
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Solution(_)
+            | Source::Field(_)
+            | Source::Particles(_) => None,
+        }
+    }
+
+    /// " density n" for a vector field's written density, " phase" for a field in a phase
+    /// plane (5d); "" otherwise.
+    fn field_words(&self) -> String {
+        match self.vector_of() {
+            Some(VectorArrows { density: Some(n), .. }) => format!(" density {n}"),
+            _ => self.phase_word().to_string(),
         }
     }
 
@@ -565,7 +475,8 @@ impl Plot {
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Solution(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Vector(_) => None,
         }
     }
 
@@ -603,6 +514,7 @@ impl Plot {
             | Source::Hessdet(_)
             | Source::Solution(_)
             | Source::Field(_)
+            | Source::Vector(_)
             | Source::Particles(_) => None,
         }
     }
@@ -625,6 +537,7 @@ impl Plot {
             | Source::Tangent(_)
             | Source::Solution(_)
             | Source::Field(_)
+            | Source::Vector(_)
             | Source::Particles(_) => {
                 return None;
             }
@@ -663,6 +576,7 @@ impl Plot {
             | Source::Tangent(_)
             | Source::Solution(_)
             | Source::Field(_)
+            | Source::Vector(_)
             | Source::Particles(_) => None,
         }
     }
@@ -677,6 +591,7 @@ impl Plot {
             | Source::Hessdet(_)
             | Source::Solution(_)
             | Source::Field(_)
+            | Source::Vector(_)
             | Source::Particles(_) => None,
         }
     }
@@ -690,6 +605,7 @@ impl Plot {
             | Source::Hessdet(_)
             | Source::Solution(_)
             | Source::Field(_)
+            | Source::Vector(_)
             | Source::Particles(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
@@ -706,6 +622,7 @@ impl Plot {
             // its system's: the formula row it draws
             Source::Solution(solution) => &solution.system().text,
             Source::Field(field) => &field.system().text,
+            Source::Vector(arrows) => arrows.field.name(),
             Source::Particles(particles) => &particles.flow.system().text,
         }
     }
@@ -769,6 +686,27 @@ impl Plot {
             }
             // `Plot::field` refuses kinds other than arrows and slopes
             Source::Field(field) => Plot::field(PlaneField::clone(field), self.color, kind)?,
+            Source::Vector(arrows) => match kind {
+                PlotKind::Arrows { normed } => {
+                    Plot::vector_arrows(arrows.field.clone(), normed, arrows.density, self.color)?
+                }
+                PlotKind::Curve
+                | PlotKind::Surface { .. }
+                | PlotKind::Contour { .. }
+                | PlotKind::Parametric
+                | PlotKind::Point
+                | PlotKind::Tangent
+                | PlotKind::Gradient { .. }
+                | PlotKind::Hessdet { .. }
+                | PlotKind::Solution
+                | PlotKind::Slopes
+                | PlotKind::Particles => {
+                    return Err(MathError::new(format!(
+                        "{} is a vector field; it can only be drawn as arrows",
+                        arrows.field.name()
+                    )));
+                }
+            },
             Source::Particles(_) if kind == PlotKind::Particles => self.clone(),
             Source::Particles(particles) => {
                 return Err(MathError::new(format!(
@@ -803,6 +741,9 @@ impl Plot {
                 let system = parse_ode_with(text, defs)?;
                 Plot::solution(parse_solution_with(&system, from, defs)?, self.color)?
             }
+            PlotKind::Arrows { normed } if let Some(arrows) = self.vector_of() => {
+                Plot::vector_arrows(vector_field(text.trim(), defs)?, normed, arrows.density, self.color)?
+            }
             PlotKind::Arrows { .. } | PlotKind::Slopes => {
                 let phase =
                     self.field_of().expect("a Plot with PlotKind::Arrows or Slopes has a field").is_phase();
@@ -836,7 +777,7 @@ impl Plot {
             // as the system's block writes them: the row, then the indented line
             PlotKind::Arrows { normed } => {
                 let normed = if normed { " normed" } else { "" };
-                format!("{} arrows{normed}{}", self.text(), self.phase_word())
+                format!("{} arrows{normed}{}", self.text(), self.field_words())
             }
             PlotKind::Slopes => format!("{} slopes{}", self.text(), self.phase_word()),
             PlotKind::Particles => {

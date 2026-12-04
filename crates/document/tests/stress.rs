@@ -141,3 +141,30 @@ fn hostile_style_suffixes_never_panic() {
     let out = on_small_stack(60, move || load_script(&Document::default(), &text));
     assert!(out.value);
 }
+
+#[test]
+fn hostile_vector_fields_and_arrows_answer_quickly() {
+    // Step 9a: huge densities, deep and repeated components, and a field built from itself
+    let deep = format!("{}x{}", "(".repeat(150), ")".repeat(150));
+    let many_components = vec!["F(1, 2, 3).x"; 400].join(" + ");
+    let lines = vec![
+        "F(x, y, z) = (x, y, z)".to_string(),
+        "    arrows density 4294967295".to_string(),
+        "    arrows density 99999999999999999999".to_string(),
+        "    arrows density 20".to_string(),
+        format!("D(x, y) = ({deep}, y)"),
+        "    arrows".to_string(),
+        "C(x, y) = (C(x, y).x, y)".to_string(),
+        "    arrows".to_string(),
+        format!("M(x, y) = ({many_components}, y)"),
+        "    arrows normed density 2".to_string(),
+        "N(x, y) = (N(1, 2).y.x, ).x)".to_string(),
+        "    arrows".to_string(),
+    ];
+    let lines: Vec<Line> =
+        lines.iter().map(|t| Line::new(u8::from(t.starts_with(' ')), t.trim(), RED)).collect();
+    let readings = on_small_stack(60, move || read(&lines));
+    assert!(matches!(readings.lines()[3].item, Item::Plot(_)), "density 20 is the most");
+    assert!(matches!(&readings.lines()[1].item, Item::Error(m) if m.contains("from 2 to 20")));
+    assert!(matches!(&readings.lines()[2].item, Item::Error(_)));
+}

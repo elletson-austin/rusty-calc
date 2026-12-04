@@ -22,14 +22,15 @@
 use mathcore::{
     Definition, Definitions, MathError, Problem, is_definition, is_ode, is_parametric, meaning,
     parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_solution_with,
-    parse_tangent_with, plane_field, split_restrictions, split_tangent_text,
+    parse_tangent_with, plane_field, split_restrictions, split_tangent_text, vector_field,
 };
 
 use crate::actions::checked_definition;
 use crate::commands::{self, Command};
 use crate::document::Slider;
 use crate::format::shortest;
-use crate::plot::{Color, ParticleOptions, Plot, PlotKind};
+use crate::particle_options::ParticleOptions;
+use crate::plot::{Color, Plot, PlotKind};
 
 /// The most lines a document holds (the same limit as a file's).
 pub const MAX_LINES: usize = crate::script::MAX_LINES;
@@ -133,6 +134,8 @@ pub(crate) enum Style {
         normed: bool,
         /// In the phase plane (5d).
         phase: bool,
+        /// Arrows along each side of a vector field's grid (Step 9a): `density 5`.
+        density: Option<u32>,
     },
     /// An ODE's field as slopes (Step 5c).
     Slopes {
@@ -156,10 +159,11 @@ impl Style {
             Style::Hessdet { interval: None } => "hessdet".to_string(),
             Style::Hessdet { interval: Some(i) } => format!("hessdet every {}", shortest(*i)),
             Style::Solution { from } => format!("from {from}"),
-            Style::Arrows { normed, phase } => {
+            Style::Arrows { normed, phase, density } => {
                 format!(
-                    "arrows{}{}",
+                    "arrows{}{}{}",
                     if *normed { " normed" } else { "" },
+                    density.map_or(String::new(), |n| format!(" density {n}")),
                     if *phase { " phase" } else { "" }
                 )
             }
@@ -204,7 +208,14 @@ pub(crate) fn draw(
             let system = parse_ode_with(formula, defs)?;
             Plot::solution(parse_solution_with(&system, from, defs)?, color)
         }
-        Style::Arrows { normed, phase } => Plot::field(
+        // a vector field's name draws that field (Step 9a); anything else is a system
+        Style::Arrows { normed, phase: false, density } if defs.vectors().contains_key(formula) => {
+            Plot::vector_arrows(vector_field(formula, defs)?, *normed, *density, color)
+        }
+        Style::Arrows { density: Some(_), .. } => {
+            Err(MathError::new("density is for a vector field's arrows, F(x, y) = (…, …)"))
+        }
+        Style::Arrows { normed, phase, density: None } => Plot::field(
             plane_field(&parse_ode_with(formula, defs)?, *phase)?,
             color,
             PlotKind::Arrows { normed: *normed },
@@ -376,6 +387,8 @@ fn read_indented(
     let (row_formula, row_style) = match &shapes[row] {
         Shape::Function(formula) => (formula.as_str(), None),
         Shape::Row { formula, style } => (formula.as_str(), Some(style)),
+        // a vector field is drawn by name (Step 9a)
+        Shape::Definition(d) if defs.vectors().contains_key(d.name()) => (d.name(), None),
         Shape::Definition(_) => {
             return error(format!("an indented line belongs under a formula (line {n} is a definition)"));
         }
@@ -404,6 +417,18 @@ fn read_indented(
         style,
         Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_)
     );
+    if own.is_none() && defs.vectors().contains_key(row_formula) {
+        if !matches!(style, Style::Arrows { .. }) {
+            let name = row_formula;
+            return error(format!(
+                "line {n} is a vector field: draw {name} with arrows [normed] [density n]"
+            ));
+        }
+        return match draw(formula, style, defs, color) {
+            Ok(plot) => (Item::Plot(Box::new(plot)), warning),
+            Err(e) => error(explain(e, formula)),
+        };
+    }
     match (is_ode(formula), ode_style) {
         (true, false) => {
             return error(format!(
@@ -636,12 +661,14 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Shape::Error("Usage: from (a, b), where the solution starts".to_string())
         }
         "from" => Shape::Indented { style: Style::Solution { from: rest.to_string() }, own: None },
-        "arrows" => match field_words(rest, &["normed", "phase"]) {
-            Some(words) => Shape::Indented {
-                style: Style::Arrows { normed: words.contains(&"normed"), phase: words.contains(&"phase") },
-                own: None,
-            },
-            None => Shape::Error("Usage: arrows [normed] [phase], under a differential equation".to_string()),
+        "arrows" => match arrow_words(rest) {
+            Some((normed, phase, density)) => {
+                Shape::Indented { style: Style::Arrows { normed, phase, density }, own: None }
+            }
+            None => Shape::Error(
+                "Usage: arrows [normed] [phase] under a differential equation, arrows [normed] [density n] under a vector field"
+                    .to_string(),
+            ),
         },
         "slopes" => match field_words(rest, &["phase"]) {
             Some(words) => {
@@ -669,6 +696,32 @@ fn field_words(rest: &str, allowed: &[&'static str]) -> Option<Vec<&'static str>
         words.push(option);
     }
     Some(words)
+}
+
+/// The words after `arrows` (`normed phase density 5`): whether `normed` and `phase` are
+/// there, and the density; each at most once, in any order and case. `None` for anything else.
+fn arrow_words(rest: &str) -> Option<(bool, bool, Option<u32>)> {
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let (mut normed, mut phase, mut density) = (false, false, None);
+    let mut i = 0;
+    while i < words.len() {
+        let seen = match words[i].to_lowercase().as_str() {
+            "normed" => std::mem::replace(&mut normed, true),
+            "phase" => std::mem::replace(&mut phase, true),
+            "density" => {
+                let before = density.is_some();
+                i += 1;
+                density = Some(words.get(i)?.parse::<u32>().ok()?);
+                before
+            }
+            _unknown => return None,
+        };
+        if seen {
+            return None;
+        }
+        i += 1;
+    }
+    Some((normed, phase, density))
 }
 
 /// `""`, `auto`, `5`, `every 5`, `every auto` → the interval (`None` = automatic); `None`
