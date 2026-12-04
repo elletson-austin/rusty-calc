@@ -928,6 +928,31 @@ fn solving_is_bounded() {
 }
 
 #[test]
+fn undoing_is_bounded() {
+    // C4d: the deepest chains with x once, each step undone; cases that double at every
+    // step (past MAX_CASES: an error); a target that grows at every step; families under
+    // everything else
+    let chains: [fn(usize) -> String; 7] = [
+        |n| format!("{}x{}", "abs(".repeat(n), ") - 1".repeat(n)),
+        |n| format!("{}x{}", "sqrt(".repeat(n), ")".repeat(n)),
+        |n| format!("{}x{}", "e^(".repeat(n), ")".repeat(n)),
+        |n| format!("{}x{}", "ln(".repeat(n), " + 3)".repeat(n)),
+        |n| format!("{}x{}", "(".repeat(n), "^2 + 1)".repeat(n)),
+        |n| format!("{}sin(x){}", "sqrt(".repeat(n), " + 2)".repeat(n)),
+        |n| format!("{}x{}", "2^(".repeat(n), "/3 - 1)".repeat(n)),
+    ];
+    for make in chains {
+        let text = format!("solve({} = 2, x)", deepest_accepted(make));
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(20, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        // an answer or an error, never a crash or a hang
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}
+
+#[test]
 fn stepping_odes_is_bounded() {
     // Step 5a: the deepest right sides, the most steps, and a blow-up, on the small stack
     for (_, make) in shapes() {

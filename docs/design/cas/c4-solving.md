@@ -1,6 +1,6 @@
 # C4: solving
 
-Status: decided; C4a, C4b, C4c built · Front: C · Touches: mathcore (cas/solve.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
+Status: decided; C4a, C4b, C4c, C4d built · Front: C · Touches: mathcore (cas/solve.rs, cas/isolate.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
 Dates: discussed and decided 2026-11-25
 
 Track C's fourth item (`decisions.md`): exact solving. Settles the ROADMAP collision over
@@ -79,11 +79,12 @@ polynomials built from planted roots give back exactly those roots.
       either spelling; compiled as NaN unless n is a whole number; Canon's rules for
       sin, cos, tan at multiples of π·n and (−1)ⁿ. **Done 2026-12-03**; see "C4c as
       built" below.
-- [ ] **C4d. One occurrence of the unknown.** Undo the outermost operation step by step:
+- [x] **C4d. One occurrence of the unknown.** Undo the outermost operation step by step:
       + c, · c, xᵏ (odd: one root; even: ± with rhs ≥ 0), sqrt (rhs ≥ 0, square), eᵘ and
       aᵘ (rhs > 0, ln), ln (exp), sin, cos, tan (families in n ∈ ℤ, |rhs| ≤ 1 for sin and
       cos), asin and the other inverses (rhs in their range). Later: polynomials in one
-      function (e^(2x) − 3e^x + 2 = 0 as a quadratic in e^x).
+      function (e^(2x) − 3e^x + 2 = 0 as a quadratic in e^x). **Done 2026-12-03**; see
+      "C4d as built" below.
 - [ ] **C4e. Linear systems.** Several equations, several unknowns, each linear with
       rational coefficients: `solve_linear`; "no solution" and "infinitely many" (the
       free unknowns as parameters) reported.
@@ -261,3 +262,93 @@ its comment meant (it had slid onto `exact_value`).
 `growing_coefficients_end_in_overflow_not_a_wrong_answer` times out (20 s) alone at
 49831aa too, on this machine (C4b's note): not touched.
 Fast tier: 1082 tests; the properties touched ran at 20,000 cases.
+
+## C4d as built (2026-12-03)
+
+`solve(e^(2x+1) = 5, x)` is `x = (ln(5) - 1)/2`; `solve(sin(x) = 1/2, x)` is
+`x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n {n in Z}`; `solve(sqrt(x) = -1, x)` is
+`no solutions`; `solve(2^x = 8, x)` is `x = 3`; `solve(sin(x) = 2, x)` and `e^x = -1` are
+`no real solutions`. `cas/isolate.rs` (new) undoes; `cas/solve.rs` takes what it finds.
+
+**When it runs:** where the polynomial path can't (`Poly::of` fails), and where that path
+found no root and left a factor with no formula (`x^3 = 2` is now `x = 2^(1/3)`, `x^4 = 2`
+`x = -2^0.25 or x = 2^0.25`; with any root found, `(x + 1)^5 = 32`, the polynomial answer
+stays). x must occur once in the sides as written, or else in the simplified difference
+(`sin(x) + x - x = 1/2`; what simplifying cancelled is then checked like a guard).
+Otherwise it's the old "can't solve … exactly yet" (`e^(2x) - 3e^x + 2`, `e^x = x`).
+
+**How:** one step per level of the tree, from the top down to x, each undoing its operation
+on the other side t for every case at once (the steps are in the order of the decision:
++ c, c − u, · c, / c, c/u (t ≠ 0), −u, uᵏ (k < 0 through 1/t; even: ±, t ≥ 0; odd: the real
+root by t's sign), u^q for a fraction q (u ≥ 0: t^(1/q), t ≥ 0), sqrt, cbrt, cᵘ and eᵘ
+(t > 0; a whole power of an exact base exactly, `exact_log`), ln and log, |u|, sin, cos,
+tan, cot, sec and csc (through 1/t), asin, acos, atan, acot, asec, acsc, and sinh, cosh,
+tanh and their inverses). Each step's condition on t is decided exactly (`decided`): it
+drops the case when it fails, stays on the root in braces when it can't be decided. The
+same conditions make every operation on the way defined at the root, so of the domain
+only what has no x is checked (`sqrt(x) = ln(-1)` has no solutions), and guards written on
+the way (`(x {x > 3})^(1/2) = 1`). A loop as long as the tree is deep; at most
+`MAX_CASES` = 64 cases (each ± doubles them; past it, an error); a root deeper than
+`MAX_DEPTH` is an error. `stress.rs`'s `undoing_is_bounded`: the deepest chains, cases
+doubling at every level, a target growing at every level (e^e^e^…).
+
+**Families:** the first periodic step names n (k when the unknown is n) and gives
+offset + period·n: sin two families (one at t = ±1, 0), cos ±acos(t), tan and cot one.
+A second periodic step is "can't solve" (it would need a second whole number). Steps
+after it keep n in t (`sin(2x) = 1/2` is `pi/12 + pi*n or 5*pi/12 + pi*n`), and their
+conditions keep it too (`sin(e^x) = 1/2` is `ln(2*pi*n + pi/6) {2*pi*n + pi/6 > 0} or …`,
+honest though wordy). A root linear in n is shown offset first with the period > 0
+(`finished`: −2πn is 2πn over ℤ, and the case's conditions get n → −n with it).
+
+**The textbook angles** are exact both ways in isolate.rs (`sines`, `tangents`): asin,
+acos and atan of 0, ±1/2, ±√2/2, ±√3/2, ±1, ±√3/3, ±√3 give multiples of π/6 and π/4, and
+sin, cos and tan of those give the values back (`asin(x) = pi/6` is `x = 0.5`). Canon has
+neither (`sin(pi/6)` stays): the table's home could become Canon's `exact_value` later,
+which would make roots like π/6 check exactly by substitution. Also local cancellations
+that are identities where the step's condition holds: ln(e^u) = u, e^ln(u) = u,
+log_c(c^w) = w, sin(asin(v)) = v (cos, tan alike), sqrt(w)² = w, cbrt(w)³ = w. After
+each step t is worked out when it's an exact number, or simplified when that's strictly
+smaller (`fold`, only up to 40 nodes: an e^e^e^… tower 99 high took tens of seconds).
+
+**Choices where the design was silent:**
+
+- **Printing.** Decision 4's form: the families, then one `{n in Z}` after the last
+  (`Solutions::families`, each an `Expr` with its own `{n in Z}` last, so each reads back).
+  A number prints as everywhere else: `0.5`, `2^0.25`.
+- **"no real solutions"** when a case was dropped only because its root would be non-real
+  (sin(u) = 2, e^u = −1, u² = −1, a t like i): roots in ℂ may exist and weren't looked for
+  (`Solutions::not_real`). sqrt(u) = −1 and |u| = −1 stay "no solutions".
+- **Order** is the order of construction: sin's asin(t) before π − asin(t), cos's −acos(t)
+  before acos(t), − before +, reversed by a decreasing step (−u, c − u, · c < 0). Not
+  sorted by value: the CAS can't compare transcendental roots, and C4a's f64 sort is for
+  algebraic ones only.
+- Beyond the list: |u|, sec, csc, cot, acot, asec, acsc, sinh, cosh, tanh, asinh, acosh,
+  atanh (cheap, the same shape). Not undone: floor, ceil, sign, gamma and the like, sech,
+  csch, coth and their inverses.
+
+**Undecided conditions are kept, as asked.** Canon's `exact_sign` knows one term times
+powers of π (π/6 − π/2 < 0) but not a + b·π, so `asin(x) = 1/2` is
+`x = sin(0.5) {-pi/2 ≤ 0.5 ≤ pi/2}` and `asin(x) = 2` keeps `{-pi/2 ≤ 2 ≤ pi/2}` though it
+fails; `sqrt(x) = pi - 4` keeps `{pi - 4 ≥ 0}`. Deciding a + b·π by rational bounds on π
+(333/106 < π < 355/113) is the "intervals with rational ends" step of Track C; with it
+these would read clean. Also not exact in Canon: (8)^(1/3) = 2, ((e^-6)^(1/3)) = e^-2,
+abs(-1) = 1, so `(sin(x))^3 = 1/8` keeps `{-1 ≤ 0.125^(1/3) ≤ 1}`.
+
+**Found:** `x^2 = i` went from "can't solve" to undone: ±√i needs i ≥ 0, decided false
+(i has no order), so "no real solutions" (C4b's test changed). A first version flipped −2πn
+to 2πn without flipping n in the case's conditions; the planted-root property found it
+(`sin(abs(x)) = sin(1)`).
+
+**Tests:** `tests/solve.rs` (`one_step_at_a_time`, `exponentials_in_any_base`,
+`no_real_value`, `periodic_families`, `open_conditions_stay`, `inverse_functions`,
+`powers_without_a_formula`, `guards_on_the_way`, `what_undoing_refuses`; each root, and
+each family at n = −2..=2, makes the equation hold numerically: `common::roots_hold`, as
+Canon can't cancel e^ln(5)), `document/tests/actions.rs` (the command). Property:
+`solve_undoes_to_a_planted_root` (chains of up to four of 19 operations, one periodic at
+most, at a planted x₀ = a/b: every root holds, a family's at n = 0, and x₀ is among them,
+a family's at some |n| ≤ 12; chains whose values leave f64's comfortable range, or meet
+an edge where rounding decides, sin at π/2 or u² at 0, are skipped). Stress:
+`undoing_is_bounded`. Fast tier: 1095 tests; the solve properties ran at 20,000 cases.
+A random case of risch_checks' `derivatives_with_exps_in_towers_are_never_proved_to_have_none`
+failed once by float tolerance (e^(x²)³ ≈ 10¹¹ at x = −2.94, 1.5·10⁻⁸ apart against
+10⁻⁹): not touched here, its seed not kept.

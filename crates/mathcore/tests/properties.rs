@@ -1867,6 +1867,41 @@ fn integrals(e: &Expr) -> usize {
 /// x² + bx + c with real roots (b² ≥ 4c): rational ones when b² − 4c is a square, two
 /// irrational ones otherwise. Also how many non-real roots there are: 2 when
 /// `planted_poly` planted its irreducible quadratic, found from the degree.
+/// Up to four operations undoing takes (C4d), each written around `u`, at most one of them
+/// periodic, and x₀ = a/b in [−2, 2].
+fn undoable_chain() -> impl Strategy<Value = (Vec<String>, (i64, i64))> {
+    let constant = prop_oneof![(-3i64..=-1), (1i64..=3)];
+    let op = (0usize..19, constant).prop_map(|(k, c)| match k {
+        0 => format!("u + {c}"),
+        1 => format!("{c} - u"),
+        2 => format!("{c}*u"),
+        3 => format!("u/{c}"),
+        4 => "-u".to_string(),
+        5 => "e^u".to_string(),
+        6 => "2^u".to_string(),
+        7 => "ln(u)".to_string(),
+        8 => "sqrt(u)".to_string(),
+        9 => "u^2".to_string(),
+        10 => "u^3".to_string(),
+        11 => "abs(u)".to_string(),
+        12 => "atan(u)".to_string(),
+        13 => "sinh(u)".to_string(),
+        14 => "cbrt(u)".to_string(),
+        15 => format!("{c}/u"),
+        16 => "sin(u)".to_string(),
+        17 => "cos(u)".to_string(),
+        k => {
+            assert_eq!(k, 18, "an op for each k");
+            "tan(u)".to_string()
+        }
+    });
+    let periodic = |op: &String| ["sin", "cos", "tan"].iter().any(|f| op.starts_with(f));
+    (prop::collection::vec(op, 1..=4), (-8i64..=8, 1i64..=4))
+        .prop_filter("one periodic step at most", move |(ops, _)| {
+            ops.iter().filter(|op| periodic(op)).count() <= 1
+        })
+}
+
 fn solvable_poly() -> impl Strategy<Value = (Poly, Vec<Rational>, Option<(i128, i128)>, usize)> {
     let real_quadratic = (-6i128..7, -9i128..10).prop_filter("real roots", |(b, c)| b * b >= 4 * c);
     (planted_poly(), prop::option::of(real_quadratic)).prop_map(|((p, roots), quadratic)| {
@@ -1923,7 +1958,66 @@ proptest! {
         prop_assert_eq!(found.roots.len(), real.len() + irrational, "{}: {}", f, found);
         prop_assert_eq!(found.non_real.len(), non_real, "{}: {}", f, found);
     }
+}
 
+proptest! {
+    // about a third of the chains leave f64's comfortable range on the way, or a domain
+    #![proptest_config(ProptestConfig { max_global_rejects: 1 << 20, ..ProptestConfig::default() })]
+
+    /// Undoing (C4d): for f a chain of operations on x and a planted x₀, `solve(f(x) =
+    /// f(x₀), x)` gives roots that all make the equation hold (each family at n = 0), and
+    /// x₀ is among them (a family's at some whole n).
+    #[test]
+    fn solve_undoes_to_a_planted_root((ops, (a, b)) in undoable_chain()) {
+        let (mut f, mut at) = ("x".to_string(), format!("({a}/{b})"));
+        let x0 = a as f64 / b as f64;
+        let mut value = x0;
+        for op in &ops {
+            // sin and cos at a multiple of π/2 are ±1 or 0, the edge of what asin and acos
+            // take, where f64's rounding (not the solver) decides: unit tests cover those
+            let periodic = ["sin", "cos", "tan"].iter().any(|w| op.starts_with(w));
+            prop_assume!(!periodic || (2.0 * value).sin().abs() > 1e-3);
+            // and u², |u|, √u and u³ at 0, where the cases meet: an undecided sign of
+            // ln((e^-6)^(1/3)) + 2 (0, as Canon can't tell) leaves t^(1/3) of a rounding
+            let even = ["u^2", "abs(u)", "sqrt(u)", "u^3"].contains(&op.as_str());
+            prop_assume!(!even || value.abs() > 1e-3);
+            f = op.replace('u', &format!("({f})"));
+            at = op.replace('u', &format!("({at})"));
+            // every value on the way of a size f64 keeps well (e^sinh(-8) is 0 in f64), and
+            // small enough that a family meets x0 at |n| ≤ 12
+            value = compile(&parse(&at).unwrap(), &[]).unwrap().eval(&[]);
+            prop_assume!(value.is_finite() && value.abs() < 30.0 && (value == 0.0 || value.abs() > 1e-4));
+        }
+        let (lhs, rhs) = (parse(&f).unwrap(), parse(&at).unwrap());
+        let target = compile(&rhs, &[]).unwrap().eval(&[]);
+        let found = solve_equation(&lhs, &rhs, "x").unwrap_or_else(|e| panic!("{f} = {at}: {e}"));
+        let g = compile(&lhs, &["x"]).unwrap();
+        let close = |a: f64, b: f64, scale: f64| (a - b).abs() <= 1e-7 * (1.0 + scale);
+        // x0 among the values, their conditions aside: one undecided, ln(tan(atan(1))) ≥ 0,
+        // may fail in f64 by rounding though it holds
+        let planted = common::root_values(&found, 12, true).iter().any(|(_, value)| close(*value, x0, x0.abs()));
+        let families = found.families.len() * 25;
+        let values = common::root_values(&found, 12, false);
+        let (roots, families) = values.split_at(values.len() - families);
+        for (root, value) in roots {
+            // NaN: a condition kept, since it couldn't be decided, fails here (|x| = −√1)
+            prop_assert!(value.is_nan() || close(g.eval(&[*value]), target, target.abs()), "{} = {}: {} = {} isn't a root", f, at, root, value);
+        }
+        for (i, (root, value)) in families.iter().enumerate() {
+            // checked at n = 0 only: at other n, sin(2πn) is 2.4e-16 and the like, which a
+            // root after it magnifies (cbrt(sqrt(2.4e-16)) is 2.5e-3) or a domain's edge
+            // turns into NaN (sqrt of −2.4e-16); tests/solve.rs checks chosen families at
+            // n = −2..=2. A family's condition may fail at n = 0: NaN is let through.
+            let there = g.eval(&[*value]);
+            let at_zero = i % 25 == 12;
+            let loose = (there - target).abs() <= 1e-4 * (1.0 + target.abs());
+            prop_assert!(!at_zero || value.is_nan() || there.is_nan() || loose, "{} = {}: {} = {} isn't a root", f, at, root, value);
+        }
+        prop_assert!(planted, "{} = {}: {} misses x0 = {}", f, at, found, x0);
+    }
+}
+
+proptest! {
     /// Exact complex numbers (C4b): whatever products, powers and quotients of a + b·i are
     /// built from, Canon works them out to the one a + b·i that complex arithmetic gives,
     /// and that prints and reads back as itself.

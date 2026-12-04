@@ -413,7 +413,10 @@ fn solve_prints_the_roots() {
     assert_eq!(out.value.as_deref(), Some("x = -sqrt(2) or x = sqrt(2)"));
     assert_eq!(out.messages[0].text, "solve(x^2 = 2, x): x = -sqrt(2) or x = sqrt(2)");
     assert_eq!(out.doc, doc);
-    assert!(!errors(&solve(&doc, "solve(sin(x) = 1/2, x)")).is_empty());
+    assert!(!errors(&solve(&doc, "solve(floor(x) = 2, x)")).is_empty());
+    // C4d: undone step by step, families in a whole number n
+    let out = solve(&doc, "solve(sin(x) = 1/2, x)");
+    assert_eq!(out.value.as_deref(), Some("x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n {n in Z}"));
     // C4b: the non-real roots are noted (decision 6)
     let out = solve(&doc, "solve(x^2 + 1 = 0, x)");
     assert_eq!(out.value.as_deref(), Some("no real solutions; in ℂ: x = -i or x = i"));

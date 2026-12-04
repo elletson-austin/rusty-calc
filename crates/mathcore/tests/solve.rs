@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::p;
+use common::{p, roots_hold};
 use mathcore::{
     Definitions, Expr, MathError, Solutions, expand, parse_definition, simplify, solve_with, substitute,
 };
@@ -103,8 +103,10 @@ fn conditions_are_decided_at_complex_roots() {
 #[test]
 fn i_is_not_an_unknown() {
     assert!(refused("i^2 = 1, i").contains("variable name"), "{}", refused("i^2 = 1, i"));
-    // an equation with i in it isn't a polynomial with rational coefficients (yet)
-    assert!(refused("x^2 = i, x").contains("exactly"), "{}", refused("x^2 = i, x"));
+    // not a polynomial with rational coefficients; undone (C4d), x = ±√i needs i ≥ 0,
+    // which fails: i has no order
+    assert_eq!(solved("x^2 = i, x"), "no real solutions");
+    assert_eq!(solved("x^3 = i, x"), "no real solutions");
 }
 
 #[test]
@@ -121,7 +123,7 @@ fn the_domain_holds() {
 fn what_it_refuses() {
     assert!(refused("x^2 = 2").contains("solve(x^2 = 2, x)"), "{}", refused("x^2 = 2"));
     assert!(refused("a*x = 1, x").contains("a would be a parameter"), "{}", refused("a*x = 1, x"));
-    assert!(refused("sin(x) = 1/2, x").contains("exactly"), "{}", refused("sin(x) = 1/2, x"));
+    assert!(refused("floor(x) = 2, x").contains("exactly"), "{}", refused("floor(x) = 2, x"));
     assert!(refused("x = 1 = 2, x").contains("one '='"));
     assert!(refused("x^2 = 2, 3").contains("unknown"));
     // approximate numbers are for Step 7c's numeric roots (decision 1)
@@ -143,4 +145,145 @@ fn conditions_are_decided_at_irrational_roots() {
     assert_eq!(solved("(x^2 - 3x + 1)/(x - 2) = 0, x"), "x = (3 - sqrt(5))/2 or x = (3 + sqrt(5))/2");
     // ln(x) needs x > 0: only one of ±√2 is a root
     assert_eq!(solved("ln(x) + x^2 - 2 = ln(x), x"), "x = sqrt(2)");
+}
+
+/// `solve(args)` by undoing (C4d), printed. Also checks that each root, each family at
+/// n = -2..=2, makes the equation hold numerically (Canon doesn't cancel e^ln(5) or
+/// sin(asin(1/3)), so exactly isn't always possible).
+fn undone(args: &str) -> String {
+    let found = solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}"));
+    let equation = args.rsplit_once(',').expect("an unknown").0;
+    let (lhs, rhs) = equation.split_once('=').unwrap_or((equation, "0"));
+    let difference = p(&format!("({lhs}) - ({rhs})"));
+    if let Err(e) = roots_hold(&found, &difference) {
+        panic!("solve({args}) = {found}: {e}");
+    }
+    found.to_string()
+}
+
+#[test]
+fn one_step_at_a_time() {
+    assert_eq!(undone("e^(2x+1) = 5, x"), "x = (ln(5) - 1)/2");
+    assert_eq!(undone("5 = e^x, x"), "x = ln(5)");
+    assert_eq!(undone("exp(x) = 3, x"), "x = ln(3)");
+    assert_eq!(undone("-e^x = -2, x"), "x = ln(2)");
+    assert_eq!(undone("ln(x) = 2, x"), "x = e^2");
+    assert_eq!(undone("ln(x) = ln(5), x"), "x = 5");
+    assert_eq!(undone("ln(2x - 1) = 0, x"), "x = 1");
+    assert_eq!(undone("ln(x)^2 = 1, x"), "x = 1/e or x = e");
+    assert_eq!(undone("sqrt(x) = 3, x"), "x = 9");
+    assert_eq!(undone("sqrt(x + 1) = 2, x"), "x = 3");
+    assert_eq!(undone("1 - sqrt(x) = -2, x"), "x = 9");
+    assert_eq!(undone("x^(1/3) = 2, x"), "x = 8");
+    assert_eq!(undone("x^(-1/2) = 2, x"), "x = 0.25");
+    assert_eq!(undone("cbrt(x) = -2, x"), "x = -8");
+    assert_eq!(undone("abs(x) = 2, x"), "x = -2 or x = 2");
+    assert_eq!(undone("abs(x - 1) = 3, x"), "x = -2 or x = 4");
+}
+
+#[test]
+fn exponentials_in_any_base() {
+    // a whole power of the base is found exactly, not as ln(8)/ln(2)
+    assert_eq!(undone("2^x = 8, x"), "x = 3");
+    assert_eq!(undone("2^x = 1/8, x"), "x = -3");
+    assert_eq!(undone("10^x = 1000, x"), "x = 3");
+    assert_eq!(undone("2^x = 5, x"), "x = ln(5)/ln(2)");
+    assert_eq!(undone("2^(x + 1) = 1, x"), "x = -1");
+}
+
+#[test]
+fn no_real_value() {
+    // sqrt and |u| are never negative, in ℂ too
+    assert_eq!(undone("sqrt(x) = -1, x"), "no solutions");
+    assert_eq!(undone("abs(x) = -1, x"), "no solutions");
+    // e^u = −1 and sin(u) = 2 have roots in ℂ, not looked for
+    assert_eq!(undone("e^x = -1, x"), "no real solutions");
+    assert_eq!(undone("sin(x) = 2, x"), "no real solutions");
+    assert_eq!(undone("csc(x) = 1/2, x"), "no real solutions");
+    assert_eq!(undone("cosh(x) = 1/2, x"), "no real solutions");
+    assert_eq!(undone("sin(x)^2 = -1, x"), "no real solutions");
+    // a constant that's defined nowhere
+    assert_eq!(undone("sqrt(x) = ln(-1), x"), "no solutions");
+}
+
+/// sin, cos and tan give families in n ∈ ℤ (decision 4), printed with one `{n in Z}`.
+#[test]
+fn periodic_families() {
+    assert_eq!(undone("sin(x) = 1/2, x"), "x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n {n in Z}");
+    assert_eq!(undone("sin(x) = -1/2, x"), "x = -pi/6 + 2*pi*n or x = 7*pi/6 + 2*pi*n {n in Z}");
+    assert_eq!(undone("sin(x) = 1/3, x"), "x = asin(1/3) + 2*pi*n or x = pi - asin(1/3) + 2*pi*n {n in Z}");
+    // at ±1 and 0 the two families are one
+    assert_eq!(undone("sin(x) = 1, x"), "x = pi/2 + 2*pi*n {n in Z}");
+    assert_eq!(undone("sin(x) = 0, x"), "x = pi*n {n in Z}");
+    assert_eq!(undone("cos(x) = 0, x"), "x = pi/2 + pi*n {n in Z}");
+    assert_eq!(undone("cos(x) = -1, x"), "x = pi + 2*pi*n {n in Z}");
+    assert_eq!(undone("cos(x) = 1/2, x"), "x = -pi/3 + 2*pi*n or x = pi/3 + 2*pi*n {n in Z}");
+    assert_eq!(undone("tan(x) = 1, x"), "x = pi/4 + pi*n {n in Z}");
+    assert_eq!(undone("tan(x) = -sqrt(3), x"), "x = -pi/3 + pi*n {n in Z}");
+    assert_eq!(undone("cot(x) = 0, x"), "x = pi/2 + pi*n {n in Z}");
+    assert_eq!(undone("sec(x) = 2, x"), "x = -pi/3 + 2*pi*n or x = pi/3 + 2*pi*n {n in Z}");
+    assert_eq!(undone("1/sin(x) = 2, x"), "x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n {n in Z}");
+    // steps after the periodic one: the period shrinks, and −n is n
+    assert_eq!(undone("sin(2x) = 1/2, x"), "x = pi/12 + pi*n or x = 5*pi/12 + pi*n {n in Z}");
+    assert_eq!(undone("sin(-x) = 1/2, x"), "x = -5*pi/6 + 2*pi*n or x = -pi/6 + 2*pi*n {n in Z}");
+    assert_eq!(undone("2sin(x) + 1 = 0, x"), "x = -pi/6 + 2*pi*n or x = 7*pi/6 + 2*pi*n {n in Z}");
+    assert_eq!(undone("sin(x)^2 = 1, x"), "x = -pi/2 + 2*pi*n or x = pi/2 + 2*pi*n {n in Z}");
+    // n is the unknown: the whole number is k
+    assert_eq!(undone("sin(n) = 1/2, n"), "n = pi/6 + 2*pi*k or n = 5*pi/6 + 2*pi*k {k in Z}");
+}
+
+/// What can't be decided stays on the root in braces, as the polynomial path does.
+#[test]
+fn open_conditions_stay() {
+    // after the periodic step a condition has n in it
+    assert_eq!(
+        undone("sin(e^x) = 1/2, x"),
+        "x = ln(2*pi*n + pi/6) {2*pi*n + pi/6 > 0} or x = ln(2*pi*n + 5*pi/6) {2*pi*n + 5*pi/6 > 0} {n in Z}"
+    );
+    // π − 4 < 0, but Canon doesn't know the sign of a + b·π yet
+    assert_eq!(solved_text("sqrt(x) = pi - 4, x"), "x = (pi - 4)^2 {pi - 4 ≥ 0}");
+    assert_eq!(solved_text("asin(x) = 1/2, x"), "x = sin(0.5) {-pi/2 ≤ 0.5 ≤ pi/2}");
+}
+
+#[test]
+fn inverse_functions() {
+    assert_eq!(undone("asin(x) = pi/6, x"), "x = 0.5");
+    assert_eq!(undone("acos(x) = pi/3, x"), "x = 0.5");
+    assert_eq!(undone("atan(x) = pi/4, x"), "x = 1");
+    assert_eq!(undone("acot(x) = pi/4, x"), "x = 1");
+    assert_eq!(undone("asinh(x) = 1, x"), "x = sinh(1)");
+    assert_eq!(undone("cosh(x) = 2, x"), "x = -acosh(2) or x = acosh(2)");
+    // out of the range, decided: asin's values are at most π/2
+    assert_eq!(undone("asin(x) = 2*pi, x"), "no solutions");
+    assert_eq!(undone("acos(x) = -pi/2, x"), "no solutions");
+}
+
+#[test]
+fn powers_without_a_formula() {
+    // the polynomial path finds no root of x³ − 2; undoing gives its real one
+    assert_eq!(undone("x^3 = 2, x"), "x = 2^(1/3)");
+    // 1/4 prints as 0.25, as every exact number with a short decimal does
+    assert_eq!(undone("x^4 = 2, x"), "x = -2^0.25 or x = 2^0.25");
+    assert_eq!(undone("(2x + 1)^3 = 5, x"), "x = (5^(1/3) - 1)/2");
+}
+
+#[test]
+fn guards_on_the_way() {
+    assert_eq!(undone("(x {x > 3})^(1/2) = 1, x"), "no solutions");
+    assert_eq!(undone("(x {x > 3})^(1/2) = 2, x"), "x = 4");
+    // x occurs three times as written, once simplified
+    assert_eq!(undone("sin(x) + x - x = 1/2, x"), "x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n {n in Z}");
+}
+
+#[test]
+fn what_undoing_refuses() {
+    for args in ["floor(x) = 2, x", "e^(2x) - 3e^x + 2 = 0, x", "sin(sin(x)) = 0, x", "e^x = x, x"] {
+        assert!(refused(args).contains("exactly yet"), "{args}: {}", refused(args));
+    }
+}
+
+/// `solve(args)` printed, with no check (its roots carry a condition that fails numerically
+/// or can't be evaluated).
+fn solved_text(args: &str) -> String {
+    solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}")).to_string()
 }

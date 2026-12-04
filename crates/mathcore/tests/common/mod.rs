@@ -3,6 +3,63 @@
 
 use mathcore::{BinOp, Expr, Number, Poly, Rational};
 
+/// The values `found`'s roots take: each root once, each family (C4d) at its whole number
+/// n = -`reach`..=`reach`. `bare`: without their conditions (NaN where one fails, else).
+/// Panics if one can't be compiled.
+pub fn root_values(found: &mathcore::Solutions, reach: i32, bare: bool) -> Vec<(String, f64)> {
+    let n = if found.unknown == "n" { "k" } else { "n" };
+    let value = |e: &Expr| match e {
+        Expr::Guarded(v, _) if bare => (**v).clone(),
+        e => e.clone(),
+    };
+    let mut values = Vec::new();
+    for root in &found.roots {
+        let f = mathcore::compile(&value(root), &[]).unwrap_or_else(|e| panic!("{root}: {e}"));
+        values.push((root.to_string(), f.eval(&[])));
+    }
+    for family in &found.families {
+        let f = mathcore::compile(&value(family), &[n]).unwrap_or_else(|e| panic!("{family}: {e}"));
+        for k in -reach..=reach {
+            values.push((format!("{family} at {n} = {k}"), f.eval(&[f64::from(k)])));
+        }
+    }
+    values
+}
+
+/// Whether each root `found` gives (families at n = -2..=2) is a number where
+/// `difference` (lhs - rhs) is 0, to within rounding. A family's conditions may fail at
+/// some n (ln(2πn + π/6) {2πn + π/6 > 0}), but not at all five. `Err` names the first
+/// that fails.
+pub fn roots_hold(found: &mathcore::Solutions, difference: &Expr) -> Result<(), String> {
+    let f = mathcore::compile(difference, &[found.unknown.as_str()]).map_err(|e| e.to_string())?;
+    let holds = |root: &str, value: f64| {
+        let at = f.eval(&[value]);
+        if at.is_nan() || at.abs() > 1e-8 * (1.0 + value.abs()) {
+            return Err(format!("{root} = {value} gives {at}"));
+        }
+        Ok(())
+    };
+    let n = if found.unknown == "n" { "k" } else { "n" };
+    for root in &found.roots {
+        let value = mathcore::compile(root, &[]).map_err(|e| e.to_string())?.eval(&[]);
+        if !value.is_finite() {
+            return Err(format!("{root} is {value}"));
+        }
+        holds(&root.to_string(), value)?;
+    }
+    for family in &found.families {
+        let g = mathcore::compile(family, &[n]).map_err(|e| e.to_string())?;
+        let values: Vec<f64> = (-2..=2).map(|k| g.eval(&[f64::from(k)])).filter(|v| v.is_finite()).collect();
+        if values.is_empty() {
+            return Err(format!("{family} has no value at {n} = -2..=2"));
+        }
+        for value in values {
+            holds(&family.to_string(), value)?;
+        }
+    }
+    Ok(())
+}
+
 /// The number as it would be typed: `num(0.15)` is exactly 15/100, as `parse("0.15")` gives.
 pub fn num(value: f64) -> Expr {
     Expr::Num(Number::from_f64(value))

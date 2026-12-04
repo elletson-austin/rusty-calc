@@ -12,6 +12,7 @@ pub(crate) mod calculus;
 pub(crate) mod canon;
 pub(crate) mod factor;
 pub(crate) mod integrate;
+pub(crate) mod isolate;
 pub(crate) mod linear;
 pub(crate) mod modular;
 pub(crate) mod mpoly;

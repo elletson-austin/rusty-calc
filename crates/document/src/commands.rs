@@ -47,6 +47,8 @@ pub const HELP: &str = "Commands:
   clear                    remove everything
   show <expression>        work out calculus: show diff(x^2*y, x)
   solve(x^2 = 2, x)        exact roots: x = -sqrt(2) or x = sqrt(2) (factored first)
+    ... or undone step by step when x occurs once: solve(e^(2x+1) = 5, x);
+    ... sin, cos, tan give families: solve(sin(x) = 1/2, x), n a whole number
   lorenz                   the Lorenz attractor (or: preset lorenz, add lorenz): writes
     ... its constants with sliders, its system and particles, and fits the 3D box
   view 3d | xy | xz | yz   switch views
