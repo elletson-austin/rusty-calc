@@ -1,6 +1,6 @@
 //! What's under the cursor in a 2D view, as lines of text. Pure: same arguments, same lines.
 //!
-//! meshes.rs turns plots into vertices; this turns plots plus a cursor point into the
+//! meshes/ turns plots into vertices; this turns plots plus a cursor point into the
 //! hover readout. The UI only draws what this returns.
 //!
 //! ```text

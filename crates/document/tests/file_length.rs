@@ -11,12 +11,11 @@ const CAP: usize = 800;
 
 /// Over the cap on 2026-12-03: (file, its lines then). Split the file to lower or remove
 /// a line; never raise one.
-const EXEMPT: [(&str, usize); 5] = [
+const EXEMPT: [(&str, usize); 4] = [
     ("crates/document/src/actions.rs", 1280),
     ("crates/document/src/plot.rs", 873),
     ("crates/mathcore/src/cas/canon.rs", 1777),
     ("crates/mathcore/src/lang/expr.rs", 811),
-    ("crates/render/src/meshes.rs", 1142),
 ];
 
 #[test]

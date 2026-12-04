@@ -448,3 +448,20 @@ operator" and "no exact trig value", and the compiler already points at their re
 (`apply`, `derivative_of`). If the user wants them named anyway, it is a mechanical change.
 The numbers in `tests/wildcard_arms.rs` fell by 22 (151 -> 129 in all; the rest are in files
 other fronts own).
+
+**O7c (meshes) as built (2026-12-03).** `render/src/meshes.rs` (1,141 lines) is now the
+directory `render/src/meshes/`, one file per concern, no behavior change (the render tests
+and the 25 screenshot tests pass unchanged; every public path is the same, re-exported from
+`mod.rs`): `mod.rs` 250 (the vertex and mesh types, `Region`, `plot_mesh`, the helpers every
+builder uses: `lines`, `span`, `to_f32`, `fits_f32`), `axes.rs` 203 (the box, ticks, the 2D
+grid), `curves.rs` 126 (curves, parametric curves, ODE solutions), `surfaces.rs` 97 (surfaces,
+`Paint`, `triangles`, `face_normal`), `fields.rs` 215 (gradients, arrows, slopes, points,
+tangents), `contours.rs` 140 (contours, hessdet), `regions.rs` 161 (restrictions, clipping,
+outlines). The cut follows the old file's own section markers. Two helpers moved to where
+they have one home: `span` (used by four of the files) to `mod.rs`, `face_normal` (only
+`triangles` calls it) to `surfaces.rs`. The sum is 51 lines more than before: each file's
+imports. Graphify's cohesion of 0.055 was the sections not talking to each other; they
+still call `mod.rs`'s helpers and `fields.rs` calls `surfaces.rs`'s `triangles`, and that is
+all. `meshes.rs`'s line left `tests/file_length.rs` (four files remain over the cap), and
+its `_ =>` count (5) went to `contours.rs` 2, `curves.rs` 1, `fields.rs` 2 in
+`tests/wildcard_arms.rs`.
