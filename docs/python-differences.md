@@ -131,3 +131,8 @@ cover.
 - **Tab over the view toggles the projection without moving keyboard focus**, and clicking
   or dragging the view takes focus away from text boxes, so WASD keeps working. (The first
   Rust version let egui's Tab focus-switching put focus in a text box, which stopped WASD.)
+- **The 2D grid is grey graph paper in three levels** (every 0.2, 1 and 5 units at the default
+  zoom, white at 4%, 9% and 19%, the axes at 60% and 1.5 px), and the hover readout and the
+  curves' names are one legend panel at the top right (`docs/design/view-2d.md`). Python had one
+  grid spacing with every 5th line brighter, and a separate readout box. The grid parity case
+  (`grids_differ_from_the_python_version_on_purpose`) holds the Rust numbers.

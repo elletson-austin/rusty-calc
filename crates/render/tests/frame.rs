@@ -55,7 +55,7 @@ fn in_2d_a_grid_then_every_plot() {
     let grid = plan.items[0].signature.build().unwrap();
     assert!(grid.labels.iter().all(|l| matches!(l.place, Place::BottomEdge | Place::LeftEdge)));
     let curve = plan.items[1].signature.build().unwrap();
-    assert_eq!(curve.labels.len(), 1, "the curve's name");
+    assert!(curve.labels.is_empty(), "the curve's name is in the legend, not on the curve");
 }
 
 #[test]

@@ -50,18 +50,18 @@ fn label_values(labels: &[Label], place: Place, axis: usize) -> Vec<f64> {
 
 #[test]
 fn grid_labels_are_major_lines_only() {
-    let grid = grid_mesh(Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), 5);
-    // spacing 2, major every 5th line
-    assert_eq!(label_values(&grid.labels, Place::BottomEdge, 0), [-10.0, 0.0, 10.0]);
-    assert_eq!(label_values(&grid.labels, Place::LeftEdge, 1), [-10.0, 0.0, 10.0]);
+    let grid = grid_mesh(Plane::Xy, (-10.0, 10.0), (-10.0, 10.0));
+    // unit step 1, major lines every 5
+    assert_eq!(label_values(&grid.labels, Place::BottomEdge, 0), [-10.0, -5.0, 0.0, 5.0, 10.0]);
+    assert_eq!(label_values(&grid.labels, Place::LeftEdge, 1), [-10.0, -5.0, 0.0, 5.0, 10.0]);
     let texts: Vec<_> = grid.labels.iter().map(|l| l.text.as_str()).collect();
-    assert_eq!(texts, ["-10", "0", "10", "-10", "0", "10"]);
+    assert_eq!(texts, ["-10", "-5", "0", "5", "10", "-10", "-5", "0", "5", "10"]);
 }
 
 #[test]
 fn grid_labels_sit_on_the_bottom_and_left_edges() {
     // xz: h is x (index 0), v is z (index 2)
-    let grid = grid_mesh(Plane::Xz, (3.0, 7.0), (-2.0, 2.0), 5);
+    let grid = grid_mesh(Plane::Xz, (3.0, 7.0), (-2.0, 2.0));
     assert!(!grid.labels.is_empty());
     for label in &grid.labels {
         assert_eq!(label.anchor[1], 0.0, "in the plane");
@@ -77,29 +77,25 @@ fn grid_labels_sit_on_the_bottom_and_left_edges() {
 
 #[test]
 fn grid_numbers_are_tidy() {
-    let grid = grid_mesh(Plane::Xy, (0.0, 1.0), (0.0, 1.0), 5);
+    let grid = grid_mesh(Plane::Xy, (0.0, 1.0), (0.0, 1.0));
     let texts: Vec<_> =
         grid.labels.iter().filter(|l| l.place == Place::BottomEdge).map(|l| &l.text).collect();
-    assert_eq!(texts, ["0", "0.5", "1"]); // not 0.30000000000000004-style noise
+    assert_eq!(texts, ["0", "0.25", "0.5", "0.75", "1"]); // not 0.30000000000000004-style noise
 }
 
 #[test]
-fn a_curve_in_2d_is_labelled_at_its_last_vertex() {
+fn a_curve_in_2d_is_not_named_on_the_curve() {
+    // its name is a row of the legend (legend.rs), not a label at its last vertex
     let mesh = plot_mesh(&graph("y = x^2/4"), plane(Plane::Xy, (-4.0, 4.0), (-1.0, 5.0))).unwrap();
-    let Shape::Lines(vertices) = &mesh.shape else { panic!("lines") };
-    let last = vertices.last().unwrap().position.map(f64::from);
-    assert_eq!(
-        mesh.labels,
-        [Label { text: "y = x^2/4".into(), anchor: last, color: RED, place: Place::AboveLeft }]
-    );
+    assert_eq!(mesh.labels, []);
 }
 
 #[test]
-fn a_contour_in_2d_is_labelled_too() {
+fn a_contour_in_2d_has_no_name_label_either() {
     let mesh =
         plot_mesh(&contour("z = x^2 + y^2", None), plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))).unwrap();
-    // its name at an end (and each level's value on its curve: see the level label tests)
-    assert_eq!(mesh.labels.iter().filter(|l| l.place == Place::AboveLeft).count(), 1);
+    // (each level's value on its curve is there: see the level label tests)
+    assert!(mesh.labels.iter().all(|l| l.place != Place::AboveLeft));
 }
 
 #[test]
@@ -114,9 +110,7 @@ fn nothing_is_labelled_in_3d() {
 
 #[test]
 fn grid_lines_span_the_visible_range() {
-    let Shape::Grid(vertices) = grid_mesh(Plane::Xz, (0.0, 4.0), (-1.0, 1.0), 5).shape else {
-        panic!("grid")
-    };
+    let Shape::Grid(vertices) = grid_mesh(Plane::Xz, (0.0, 4.0), (-1.0, 1.0)).shape else { panic!("grid") };
     // xz: horizontal axis x (index 0), vertical axis z (index 2); y stays 0
     assert!(vertices.iter().all(|v| v.position[1] == 0.0));
     assert!(vertices.iter().any(|v| v.position[0] == 4.0));
@@ -329,8 +323,7 @@ fn a_flat_curve_shows_in_its_plane_only() {
     let circle = parametric("(cos(t), sin(t))");
     let xy = plot_mesh(&circle, plane(Plane::Xy, (-0.5, 0.5), (-0.5, 0.5))).unwrap();
     assert_eq!(xy.vertex_count(), 2 * (CURVE_SAMPLES - 1), "the whole curve, not just what's visible");
-    assert_eq!(xy.labels.len(), 1, "labelled in 2D");
-    assert_eq!(xy.labels[0].text, "(cos(t), sin(t))");
+    assert!(xy.labels.is_empty(), "named in the legend, not labelled");
     assert_eq!(plot_mesh(&circle, plane(Plane::Xz, (-1.0, 1.0), (-1.0, 1.0))), None);
 
     let in_xz = parametric("(cos(t), 0, sin(t))");
@@ -621,9 +614,8 @@ fn a_hessdet_is_ds_level_curves_with_the_zero_bold() {
         assert!((level / 6.0 - (level / 6.0).round()).abs() < 1e-3 && level.abs() > 1.0, "{level}");
     }
     assert!(vertices.iter().all(|v| v.width == 1.0 || v.width == render::BOLD));
-    let names: Vec<&str> =
-        labels.iter().filter(|l| l.place == Place::AboveLeft).map(|l| l.text.as_str()).collect();
-    assert_eq!(names, ["hessdet z = x^3 - 3x + y^2"]);
+    // its name is the legend's (legend.rs), not a label on the curve
+    assert!(labels.iter().all(|l| l.place != Place::AboveLeft));
 }
 
 #[test]
@@ -971,9 +963,9 @@ fn one_equations_solution_spans_the_view() {
         xs[0],
         xs.last().unwrap()
     );
-    // its label, in 2D, is its system (the row it draws)
+    // its name, the system, is the legend's row, not a label
     let mesh = plot_mesh(&growth, plane(Plane::Xy, (-3.0, 2.0), (-1.0, 8.0))).unwrap();
-    assert_eq!(mesh.labels[0].text, "y' = y");
+    assert!(mesh.labels.is_empty());
 }
 
 // ---- ODE fields (Step 5c) ----

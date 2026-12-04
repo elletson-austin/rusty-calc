@@ -75,34 +75,64 @@ pub fn readout<'a>(
         if shown.contains(&key) {
             continue;
         }
-        // a restricted plot isn't there outside its region
-        let mut point = [0.0; 3];
-        (point[h_axis.index()], point[v_axis.index()]) = (h, v);
-        if region_test(plot).is_some_and(|m| m(point) > 0.0) {
-            continue;
-        }
-        if let Some(line) = plot_line(plot, plane, h, v) {
+        if let Some(reading) = reading_at(plot, plane, h, v) {
             shown.push(key);
-            lines.push(line);
+            lines.push(reading.into_line());
         }
     }
     lines
 }
 
-fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
+/// What one plot reads at a point of its plane: its name, and its value as the readout
+/// writes it (`shown`) and as the legend does (`value`). `None` for a value: undefined here.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Reading {
+    pub name: String,
+    /// After the name in the readout: `y = 2.25`. `None`: `undefined`.
+    pub shown: Option<String>,
+    /// In the legend's row: `2.25`. `None`: `—`.
+    pub value: Option<String>,
+    pub color: Color,
+    pub marker: Option<PlanePoint>,
+}
+
+impl Reading {
+    /// A reading whose legend value is what the readout shows.
+    fn same(plot: &Plot, name: String, shown: Option<String>) -> Reading {
+        Reading { name, value: shown.clone(), shown, color: plot.color(), marker: None }
+    }
+
+    fn into_line(self) -> ReadoutLine {
+        let text = format!("{}:  {}", self.name, self.shown.as_deref().unwrap_or("undefined"));
+        ReadoutLine { text, color: Some(self.color), marker: self.marker }
+    }
+}
+
+/// The plot's reading at (h, v) of its plane. `None`: it has no value to give there (a
+/// parametric curve, a point, or a restricted plot outside its region).
+pub(crate) fn reading_at(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
+    let (h_axis, v_axis, _) = plane.axes();
+    // a restricted plot isn't there outside its region
+    let mut point = [0.0; 3];
+    (point[h_axis.index()], point[v_axis.index()]) = (h, v);
+    if region_test(plot).is_some_and(|m| m(point) > 0.0) {
+        return None;
+    }
+    plot_line(plot, plane, h, v)
+}
+
+fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
     let (h_axis, v_axis, _) = plane.axes();
     let at = |axis: Axis| if axis == h_axis { Some(h) } else { (axis == v_axis).then_some(v) };
     if let Some(hessdet) = plot.hessdet_of() {
         // D, and what the second derivative test would say of a critical point here
         let args = [at(hessdet.d.inputs[0])?, at(hessdet.d.inputs[1])?];
         let d = hessdet.d.eval(&args);
-        let text = match hessdet.verdict(&args) {
-            Some(verdict) if d.is_finite() => {
-                format!("{}:  D = {},  {verdict}", plot.label(), significant(d))
-            }
-            _ => format!("{}:  undefined", plot.label()),
+        let shown = match hessdet.verdict(&args) {
+            Some(verdict) if d.is_finite() => Some(format!("D = {},  {verdict}", significant(d))),
+            _ => None,
         };
-        return Some(ReadoutLine { text, color: Some(plot.color()), marker: None });
+        return Some(Reading::same(plot, plot.label(), shown));
     }
     if let Some(field) = plot.field_of() {
         return field_line(plot, field, plane, h, v);
@@ -115,18 +145,23 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
             return None;
         }
         let [fx, fy, _] = field.at(&[h, v]);
-        let text = if fx.is_finite() && fy.is_finite() {
-            format!("{}:  ({}, {})", field.name(), significant(fx), significant(fy))
-        } else {
-            format!("{}:  undefined", field.name())
-        };
-        return Some(ReadoutLine { text, color: Some(plot.color()), marker: None });
+        let shown =
+            (fx.is_finite() && fy.is_finite()).then(|| format!("({}, {})", significant(fx), significant(fy)));
+        return Some(Reading::same(plot, field.name().to_string(), shown));
     }
     // A parametric curve has no single value at the cursor (a circle has two at most x),
     // so it has no line.
     let eq = plot.equation()?;
+    // the readout says `y = 2.25`; the legend's row, whose formula already says `y =`, `2.25`
     let line = |value: f64, marker| {
-        Some(ReadoutLine { text: describe(plot, eq.output, value), color: Some(plot.color()), marker })
+        let number = value.is_finite().then(|| significant(value));
+        Some(Reading {
+            name: plot.text().to_string(),
+            shown: number.as_ref().map(|n| format!("{} = {n}", eq.output)),
+            value: number,
+            color: plot.color(),
+            marker,
+        })
     };
 
     match plot.kind() {
@@ -148,12 +183,9 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
             let [gu, gv] = eq.gradient_at(&args)[..] else {
                 unreachable!("a Plot with PlotKind::Gradient has 2 inputs")
             };
-            let text = if gu.is_finite() && gv.is_finite() {
-                format!("{}:  ∇ = ({}, {})", plot.label(), significant(gu), significant(gv))
-            } else {
-                format!("{}:  undefined", plot.label())
-            };
-            Some(ReadoutLine { text, color: Some(plot.color()), marker: None })
+            let shown = (gu.is_finite() && gv.is_finite())
+                .then(|| format!("∇ = ({}, {})", significant(gu), significant(gv)));
+            Some(Reading::same(plot, plot.label(), shown))
         }
         PlotKind::Parametric
         | PlotKind::Point
@@ -170,32 +202,25 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
 /// An ODE's field at the cursor (Step 5c), in the xy view where it's drawn: y' for one
 /// equation (the slope there), each state variable's rate for a system, and (y', y'') in a
 /// phase plane (5d).
-fn field_line(plot: &Plot, field: &PlaneField, plane: Plane, x: f64, y: f64) -> Option<ReadoutLine> {
+fn field_line(plot: &Plot, field: &PlaneField, plane: Plane, x: f64, y: f64) -> Option<Reading> {
     if !matches!(plane, Plane::Xy) {
         return None;
     }
     let (fx, fy) = field.at(x, y);
     let system = field.system();
-    let text = if !(fx.is_finite() && fy.is_finite()) {
-        format!("{}:  undefined", plot.text())
+    let shown = if !(fx.is_finite() && fy.is_finite()) {
+        None
     } else if system.independent() == "x" && !field.is_phase() {
-        format!("{}:  y' = {}", plot.text(), significant(fy))
+        Some(format!("y' = {}", significant(fy)))
     } else {
         let s = system.state();
-        format!("{}:  ({}', {}') = ({}, {})", plot.text(), s[0], s[1], significant(fx), significant(fy))
+        Some(format!("({}', {}') = ({}, {})", s[0], s[1], significant(fx), significant(fy)))
     };
-    Some(ReadoutLine { text, color: Some(plot.color()), marker: None })
-}
-
-fn describe(plot: &Plot, output: Axis, value: f64) -> String {
-    if !value.is_finite() {
-        return format!("{}:  undefined", plot.text());
-    }
-    format!("{}:  {output} = {}", plot.text(), significant(value))
+    Some(Reading::same(plot, plot.text().to_string(), shown))
 }
 
 /// `value` to a fixed number of decimals, with no "-0.00".
-fn fixed(value: f64, decimals: usize) -> String {
+pub(crate) fn fixed(value: f64, decimals: usize) -> String {
     let text = format!("{value:.decimals$}");
     if text.parse::<f64>() == Ok(0.0) { text.trim_start_matches('-').to_string() } else { text }
 }
@@ -206,6 +231,6 @@ fn significant(value: f64) -> String {
 }
 
 /// Round to `decimals` places, as the decimal text shows it (like Python's `round`).
-fn round_to(value: f64, decimals: usize) -> f64 {
+pub(crate) fn round_to(value: f64, decimals: usize) -> f64 {
     format!("{value:.decimals$}").parse().expect("a formatted f64 parses")
 }

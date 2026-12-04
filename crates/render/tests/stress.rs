@@ -262,7 +262,7 @@ fn grids_stay_small_for_any_ranges() {
         ((0.0, 1.0), (0.0, 1.0)),
     ];
     for (h, v) in ranges {
-        let mesh = on_small_stack(60, move || grid_mesh(Plane::Xy, h, v, 5));
+        let mesh = on_small_stack(60, move || grid_mesh(Plane::Xy, h, v));
         let most = 2 * 2 * (MAX_GRID_LINES + 3); // two axes, two vertices per line
         assert!(mesh.vertex_count() <= most, "{h:?} × {v:?}: {} vertices", mesh.vertex_count());
         assert!(mesh.labels.len() <= most, "{h:?} × {v:?}: {} labels", mesh.labels.len());

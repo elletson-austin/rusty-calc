@@ -13,9 +13,6 @@ use crate::meshes::{
     Bounds, Mesh, NearWalls, Range, Region, Shape, axes_mesh, grid_mesh, near_walls, outline_mesh, plot_mesh,
 };
 
-/// Every 5th grid line is major (brighter, and labelled).
-pub const MAJOR_EVERY: i64 = 5;
-
 /// What a mesh is of: the GPU cache's key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Key {
@@ -67,7 +64,7 @@ impl Signature {
         match self {
             Signature::Axes { bounds, near } => Some(axes_mesh(*bounds, *near)),
             Signature::Grid { plane, h_range, v_range } => {
-                let mesh = grid_mesh(*plane, *h_range, *v_range, MAJOR_EVERY);
+                let mesh = grid_mesh(*plane, *h_range, *v_range);
                 (mesh.vertex_count() > 0).then_some(mesh)
             }
             Signature::Plot { plot, region } => plot_mesh(plot, *region),

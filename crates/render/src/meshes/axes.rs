@@ -1,10 +1,7 @@
-//! The 3D box and the 2D grid: axes, ticks, the numbers along them.
+//! The 3D box: axes, ticks, the numbers along them.
 
-use super::{
-    Bounds, GRID_TEXT, GridVertex, Label, MAX_GRID_LINES, Mesh, Place, Range, Shape, fits_f32, line_vertex,
-    span, to_f32,
-};
-use document::{Color, Plane, format_g};
+use super::{Bounds, GRID_TEXT, Label, Mesh, Place, Range, Shape, fits_f32, line_vertex, span};
+use document::{Color, format_g};
 use mathcore::{Axis, Point, nice_spacing};
 
 /// The color of the 3D box's edges.
@@ -135,69 +132,4 @@ fn ticks((lo, hi): Range) -> Vec<(f64, String)> {
             (v, format_g(tidy + 0.0, digits.max(1)))
         })
         .collect()
-}
-
-/// A grid covering the visible ranges of a 2D view, with every `major_every`-th line major.
-/// Major lines are labelled with their value: vertical ones on the bottom edge,
-/// horizontal ones on the left edge.
-#[must_use]
-pub fn grid_mesh(plane: Plane, h_range: Range, v_range: Range, major_every: i64) -> Mesh {
-    let (h_axis, v_axis, _) = plane.axes();
-    let shared = nice_spacing((h_range.1 - h_range.0).min(v_range.1 - v_range.0), 10);
-
-    // (value, is it major?) for every grid line across a range
-    let line_values = |(lo, hi): Range| -> Vec<(f64, bool)> {
-        let too_many = (hi - lo) / shared > MAX_GRID_LINES as f64;
-        let spacing = if too_many { nice_spacing(hi - lo, 10) } else { shared };
-        let (first, last) = ((lo / spacing).floor(), (hi / spacing).ceil());
-        // bounded, in case k is so large that k + 1 == k in floating point
-        (0..=MAX_GRID_LINES + 2)
-            .map(|j| first + j as f64)
-            .take_while(|k| *k <= last)
-            .map(|k| (k * spacing, k.rem_euclid(major_every as f64) == 0.0))
-            .collect()
-    };
-    let (h_lines, v_lines) = (line_values(h_range), line_values(v_range));
-
-    let mut vertices = Vec::new();
-    // a line at `value` on axis `across`, running the length of `extent` along axis `along`
-    let mut add_lines = |lines: &[(f64, bool)], along: Axis, across: Axis, extent: Range| {
-        for &(value, major) in lines {
-            let color = if major { [0.7; 3] } else { [0.4; 3] };
-            let ends = [extent.0, extent.1].map(|end| {
-                let mut position = [0.0; 3];
-                position[along.index()] = end;
-                position[across.index()] = value;
-                position
-            });
-            if ends.iter().all(fits_f32) {
-                for position in ends {
-                    let is_major = if major { 1.0 } else { 0.0 };
-                    vertices.push(GridVertex { position: to_f32(position), color, is_major });
-                }
-            }
-        }
-    };
-    add_lines(&v_lines, h_axis, v_axis, h_range); // horizontal lines
-    add_lines(&h_lines, v_axis, h_axis, v_range); // vertical lines
-
-    let mut labels = Vec::new();
-    for (lines, axis, place) in [(&h_lines, h_axis, Place::BottomEdge), (&v_lines, v_axis, Place::LeftEdge)] {
-        for &(value, _) in lines.iter().filter(|(_, major)| *major) {
-            // on the bottom-left corner's edges, moved along `axis` to the line
-            let mut anchor = [0.0; 3];
-            anchor[h_axis.index()] = h_range.0;
-            anchor[v_axis.index()] = v_range.0;
-            anchor[axis.index()] = value;
-            labels.push(Label { text: grid_number(value), anchor, color: GRID_TEXT, place });
-        }
-    }
-    Mesh { shape: Shape::Grid(vertices), labels, note: None }
-}
-
-/// A grid value as a short label: 0.30000000000000004 → "0.3", -0 → "0".
-#[must_use]
-pub fn grid_number(value: f64) -> String {
-    let tidy: f64 = format!("{value:.10}").parse().expect("a formatted f64 parses");
-    format_g(tidy + 0.0, 6)
 }

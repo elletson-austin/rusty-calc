@@ -1,0 +1,126 @@
+//! The legend of a 2D view, as data: a header at the cursor, then one row per plot (its
+//! color, its formula, its value at the cursor). Pure: same arguments, same legend. The app
+//! paints it as a panel in the top-right corner (docs/design/view-2d.md, decision 2); the
+//! hover readout and the curves' names are this one panel.
+//!
+//! ```text
+//! x = 1.60                 the cursor, rounded to what one pixel can show
+//! ── 2 sin x       1.9994   a curve's y at the cursor's x
+//! ── x² + y² = 25      —    an equation has no one value there
+//! ```
+//!
+//! The formula is the plot's label as text. Typesetting it (decision 3) is the app's seam:
+//! it paints `LegendRow::formula`, and can hand the same text to the `typeset` crate.
+
+use document::{Color, Plane, Plot, PlotKind};
+use mathcore::Axis;
+
+use crate::meshes::curve_axis_in_plane;
+use crate::readout::{PlanePoint, fixed, reading_at, round_to};
+
+/// A row's value when the plot has none at the cursor (an equation, or undefined there).
+pub const NO_VALUE: &str = "—";
+
+/// The most rows; the rest are summed up in one last row.
+pub const MAX_LEGEND_ROWS: usize = 12;
+
+/// The color of the "and n more" row (the text is grey).
+const MORE_COLOR: Color = [0.6; 3];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegendRow {
+    /// The plot's color: the short line before its formula.
+    pub color: Color,
+    /// What to show for the plot: its label (`y = x^2/4`, `contour z = x*y`).
+    pub formula: String,
+    /// Right-aligned. `Some("—")`: no value at the cursor. `None`: the cursor is off the view,
+    /// so no value is shown at all.
+    pub value: Option<String>,
+    /// A point on the plot to mark with a dot (a curve at the cursor's x).
+    pub marker: Option<PlanePoint>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Legend {
+    /// `x = 1.60` (and `y = 0.75` when a plot's value depends on it): the cursor. `None` when
+    /// the cursor is off the view.
+    pub header: Option<String>,
+    pub rows: Vec<LegendRow>,
+}
+
+/// The legend for `plots` in `plane`. `cursor` is the point under the mouse and `step`, the
+/// size of one pixel in world units, or `None` when the mouse is off the view: then the
+/// rows have their formulas and no values, and there is no header.
+///
+/// With a cursor, the point is first rounded to the digits that `step` can resolve, and every
+/// value is computed at that rounded point, so the numbers shown agree with each other.
+#[must_use]
+pub fn legend<'a>(
+    plots: impl IntoIterator<Item = &'a Plot>,
+    plane: Plane,
+    cursor: Option<(PlanePoint, f64)>,
+) -> Legend {
+    let (h_axis, v_axis, _) = plane.axes();
+    let at = cursor.map(|((h, v), step)| {
+        let decimals = (-step.log10() - 1e-9).ceil().max(0.0) as usize;
+        (decimals, round_to(h, decimals), round_to(v, decimals))
+    });
+
+    let mut rows = Vec::new();
+    let mut hidden = 0;
+    let mut needs_v = false;
+    for plot in plots {
+        if rows.len() == MAX_LEGEND_ROWS {
+            hidden += 1;
+            continue;
+        }
+        let reading = at.and_then(|(_, h, v)| reading_at(plot, plane, h, v));
+        needs_v |= reading.is_some() && depends_on_v(plot, plane, v_axis);
+        let value = at
+            .map(|_| reading.as_ref().and_then(|r| r.value.clone()).unwrap_or_else(|| NO_VALUE.to_string()));
+        rows.push(LegendRow {
+            color: plot.color(),
+            formula: plot.label(),
+            value,
+            marker: reading.and_then(|r| r.marker),
+        });
+    }
+    if hidden > 0 {
+        rows.push(LegendRow {
+            color: MORE_COLOR,
+            formula: format!("… and {hidden} more"),
+            value: None,
+            marker: None,
+        });
+    }
+
+    let header = at.map(|(decimals, h, v)| {
+        let mut header = format!("{h_axis} = {}", fixed(h, decimals));
+        if needs_v {
+            header.push_str(&format!(",  {v_axis} = {}", fixed(v, decimals)));
+        }
+        header
+    });
+    Legend { header, rows }
+}
+
+/// Whether the plot's reading at the cursor depends on the cursor's vertical coordinate.
+fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
+    match plot.kind() {
+        PlotKind::Curve => {
+            plot.equation().and_then(|eq| curve_axis_in_plane(eq, plane)).is_some_and(|axis| axis == v_axis)
+        }
+        PlotKind::Surface { .. }
+        | PlotKind::Contour { .. }
+        | PlotKind::Gradient { .. }
+        | PlotKind::Hessdet { .. }
+        | PlotKind::Arrows { .. }
+        | PlotKind::Slopes => true,
+        PlotKind::Parametric
+        | PlotKind::Point
+        | PlotKind::Tangent
+        | PlotKind::Critical
+        | PlotKind::Solution
+        | PlotKind::Particles => false,
+    }
+}

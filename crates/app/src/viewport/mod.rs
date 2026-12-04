@@ -18,12 +18,14 @@
 //! cache    GPU meshes, rebuilt only when their draw item's signature changes
 //! flows    flows of particles (5e2): which run, when they restart, play and pause
 //! gpu      the only GPU code: pipelines, the offscreen texture, drawing, stepping flows
-//! overlay  the meshes' labels, axis names, the hover readout           (egui painter)
+//! overlay  the meshes' labels and axis names                       (egui painter)
+//! legend   the 2D legend panel: header at the cursor, a row per plot
 //! ```
 
 mod cache;
 mod flows;
 mod gpu;
+mod legend;
 mod overlay;
 
 pub use flows::Flows;
@@ -34,10 +36,10 @@ use std::collections::BTreeMap;
 use document::{Gesture, ObjectId, Session, actions};
 use eframe::egui::{self, Key, Rect, Sense};
 use eframe::egui_wgpu;
+use render::legend::legend as read_legend;
 use render::picking::{self, Move};
 use render::{
     Bounds, Camera, Cameras, Input, Region, SampleWindow, frame, frame_with_window, navigate, plane_point,
-    readout,
 };
 
 use cache::MeshCache;
@@ -302,7 +304,8 @@ impl Viewport {
         match plan.region {
             Region::Plane { plane, h_range, v_range } => {
                 overlay::axis_names(&painter, rect, plane);
-                if let Some(pos) = response.hover_pos() {
+                // the legend: values at the cursor, or only the formulas when it's off the view
+                let cursor = response.hover_pos().map(|pos| {
                     let pixel = pos - rect.min;
                     let point = plane_point(
                         (f64::from(pixel.x), f64::from(pixel.y)),
@@ -311,9 +314,18 @@ impl Viewport {
                         v_range,
                     );
                     let step = ((h_range.1 - h_range.0) / width).min((v_range.1 - v_range.0) / height);
-                    let lines = readout(doc.visible_plots().map(|(_, p)| p), plane, point, step);
-                    overlay::readout(&painter, PlaneToScreen { rect, h_range, v_range }, &lines);
-                }
+                    (point, step)
+                });
+                // only what this view draws: not a helix in an xy view (a plot with a mesh
+                // or a dot, or a flow, which the GPU draws without one)
+                let drawn = doc.visible_plots().filter(|(id, plot)| {
+                    matches!(plot.kind(), document::PlotKind::Particles)
+                        || cache
+                            .entry(render::Key::Plot(*id))
+                            .is_some_and(|e| e.mesh.is_some() || !e.labels.is_empty())
+                });
+                let panel = read_legend(drawn.map(|(_, p)| p), plane, cursor);
+                legend::legend(&painter, PlaneToScreen { rect, h_range, v_range }, &panel);
             }
             Region::ThreeD(_) => {}
         }

@@ -1,6 +1,6 @@
 # The 2D view's look: grid and legend
 
-Status: decided in part (grid, legend); nothing built · Front: U · Touches: render (the grid's lines and tick labels, `meshes/axes.rs` and `frame.rs`; the legend's draw items), app (painting the legend panel; the mono font), typeset (the legend's formulas, once `display.md`'s crate exists)
+Status: decided in part; grid and legend built (plain-text formulas); the rest open · Front: U · Touches: render (the grid's lines and tick labels, `meshes/axes.rs` and `frame.rs`; the legend's draw items), app (painting the legend panel; the mono font), typeset (the legend's formulas, once `display.md`'s crate exists)
 Dates: discussed and decided 2026-12-04
 
 The 2D view looked "very uniform and borderline unusable" (the user, 2026-12-04): the
@@ -59,3 +59,32 @@ x²/4, tan x, the contour x² + y² = 25).
 ## Later
 
 A light theme (light paper was offered and set aside); a polar grid for polar plots.
+
+## Grid and legend as built (round 7, step C)
+
+- **Grid** (`render/src/meshes/grid.rs`). `GridLevel` (Fine, Unit, Major, Axis) holds the
+  opacities (4 / 9 / 19 / 60%) and widths (1, 1, 1, 1.5), the constants beside the code.
+  `GridVertex` is now `position, color (white), alpha, width` (was `is_major`); the shader draws
+  each line at its own alpha and width. One mesh, its lines sorted by level, so the instance
+  order is the draw order (back to front, no depth test); each line appears once, at its highest
+  level (the line through zero is only an Axis). The unit step is `nice_spacing(shorter side,
+  20)` (1 on a 20-unit view), fine = unit / 5, major = 5 units, so they keep their ratio under
+  1-2-5 zooming. An axis whose range needs more than `MAX_GRID_LINES` unit lines gets its own
+  unit; one that would need more than that fine lines drops the fine level. `grid_mesh` lost its
+  `major_every` argument. The numbers on the edges are now on the major lines (every 5 units at
+  the default zoom: five along ±10, not three). The grid parity case now holds the Rust numbers
+  (python-differences.md).
+- **Legend** (`render/src/legend.rs`, painted by `app/src/viewport/legend.rs`).
+  `legend(plots, plane, cursor)` gives `Legend { header, rows }`, each row `{ color, formula,
+  value, marker }`. The formula is `Plot::label()` as plain text, laid out by `formula_galley`
+  in the app: the one seam for the `typeset` crate. The header is `x = 1.60`, with `y = ..`
+  added only when a visible plot's value reads the cursor's vertical coordinate (a surface, a
+  contour, `x = y^2`). The value is the number (`0.64`; `∇ = (a, b)` for a gradient); `—` where
+  there is none (an equation, a parametric curve, undefined, outside a restriction). **Cursor
+  off the view**: no header and no values, the rows show formulas only. More than 12 plots end
+  in a row `… and n more`. The hover readout (`readout`, still tested against the Python
+  version) is no longer shown; both are made from one `Reading` per plot. The curve names at
+  the end of 2D curves (the `AboveLeft` labels) are gone: they are the legend's rows. The dots
+  on curves at the cursor stay (a row's `marker`).
+- **Not built**: decision 3 (typesetting; waits for the `typeset` crate) and everything under
+  "Still open". The background is still 0.1 grey, not #151617.

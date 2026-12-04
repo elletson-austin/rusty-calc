@@ -45,15 +45,18 @@ fn plot_meshes_match_the_python_version() {
 }
 
 #[test]
-fn grids_match_the_python_version() {
+fn grids_differ_from_the_python_version_on_purpose() {
+    // Python drew one spacing with every 5th line major (44, 448 and 724 vertices; 3, 42 and 71
+    // labels). The three-level grey graph paper (docs/design/view-2d.md, 2026-12-04) differs on
+    // purpose: these are the Rust numbers (docs/python-differences.md).
     // (plane, h range, v range, vertices, h labels: count, first, last, v labels: count, first, last)
     let cases = [
-        (Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), 44, (3, -10.0, 10.0), (3, -10.0, 10.0)),
-        (Plane::Xz, (-3.3, 7.1), (0.2, 0.9), 448, (42, -3.25, 7.0), (3, 0.25, 0.75)),
-        (Plane::Yz, (-1000.0, 2500.0), (-50.0, 50.0), 724, (71, -1000.0, 2500.0), (3, -50.0, 50.0)),
+        (Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), 404, (5, -10.0, 10.0), (5, -10.0, 10.0)),
+        (Plane::Xz, (-3.3, 7.1), (0.2, 0.9), 562, (4, -2.5, 5.0), (8, 0.2, 0.9)),
+        (Plane::Yz, (-1000.0, 2500.0), (-50.0, 50.0), 380, (4, -1000.0, 2000.0), (5, -50.0, 50.0)),
     ];
     for (plane, h, v, vertices, h_labels, v_labels) in cases {
-        let mesh = grid_mesh(plane, h, v, 5);
+        let mesh = grid_mesh(plane, h, v);
         assert_eq!(mesh.vertex_count(), vertices, "{plane:?}");
         let (h_axis, v_axis, _) = plane.axes();
         let values = |place, axis: mathcore::Axis| -> Vec<f64> {

@@ -1,10 +1,10 @@
 //! Text drawn over the view with egui's painter: the labels meshes carry (grid numbers,
-//! plot names), axis names, and the hover readout. What the text says and where it's
+//! plot names) and axis names. What the text says and where it's
 //! anchored comes from `render` (pure); this only places and draws it.
 
 use document::{Color, Plane};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
-use render::{Frame, Label, Place, Range, ReadoutLine};
+use render::{Frame, Label, Place, Range};
 
 const TEXT: Color32 = Color32::from_rgb(200, 200, 200);
 /// The view's background (gpu.rs's clear colour, 0.1 grey), behind numbers on lines.
@@ -98,38 +98,4 @@ pub fn axis_names(painter: &egui::Painter, rect: Rect, plane: Plane) {
         TEXT,
     );
     painter.text(rect.left_top() + egui::vec2(48.0, 14.0), Align2::CENTER_CENTER, v_axis.name(), bold, TEXT);
-}
-
-/// A dot on each curve at the cursor, and the readout lines in a box at the top right.
-pub fn readout(painter: &egui::Painter, map: PlaneToScreen, lines: &[ReadoutLine]) {
-    for line in lines {
-        if let (Some((h, v)), Some(color)) = (line.marker, line.color) {
-            let at = map.point(h, v);
-            painter.circle(at, 4.0, color32(color), egui::Stroke::new(1.5, Color32::from_gray(20)));
-        }
-    }
-
-    let font = FontId::monospace(13.0);
-    let galleys: Vec<_> = lines
-        .iter()
-        .map(|line| {
-            let color = line.color.map_or(Color32::from_gray(220), color32);
-            painter.layout_no_wrap(line.text.clone(), font.clone(), color)
-        })
-        .collect();
-    let pad = 8.0;
-    let width = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max) + 2.0 * pad;
-    let height = galleys.iter().map(|g| g.size().y).sum::<f32>() + 2.0 * pad;
-    let rect = map.rect;
-    let bg = Rect::from_min_size(
-        Pos2::new(rect.right() - width - 10.0, rect.top() + 10.0),
-        egui::vec2(width, height),
-    );
-    painter.rect_filled(bg, 4.0, Color32::from_black_alpha(170));
-    let mut y = bg.top() + pad;
-    for galley in galleys {
-        let line_height = galley.size().y;
-        painter.galley(Pos2::new(bg.left() + pad, y), galley, Color32::PLACEHOLDER);
-        y += line_height;
-    }
 }

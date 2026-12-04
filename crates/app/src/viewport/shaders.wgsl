@@ -86,31 +86,24 @@ fn fs_line(in: LineOut) -> @location(0) vec4<f32> {
 struct GridOut {
     @builtin(position) position: vec4<f32>,
     @location(0) color: vec3<f32>,
-    @location(1) is_major: f32,
+    @location(1) alpha: f32,
 };
 
 @vertex
 fn vs_grid(
     @builtin(vertex_index) vertex: u32,
-    @location(0) p0: vec3<f32>, @location(1) c0: vec3<f32>, @location(2) major0: f32,
+    @location(0) p0: vec3<f32>, @location(1) c0: vec3<f32>, @location(2) style0: vec2<f32>,
     @location(3) p1: vec3<f32>, @location(4) c1: vec3<f32>,
 ) -> GridOut {
-    let corner = segment_corner(p0, p1, vertex, 1.0);
-    return GridOut(corner.position, mix(c0, c1, corner.end), major0);
+    // style0 is (opacity, width) of the segment's first vertex; both ends agree
+    let corner = segment_corner(p0, p1, vertex, style0.y);
+    return GridOut(corner.position, mix(c0, c1, corner.end), style0.x);
 }
 
 @fragment
 fn fs_grid(in: GridOut) -> @location(0) vec4<f32> {
-    // major lines brighter and more opaque, minor lines dimmer
-    var alpha = frame.grid_alpha;
-    var color = in.color;
-    if (in.is_major > 0.5) {
-        color = mix(in.color, vec3<f32>(1.0), 0.6);
-        alpha = alpha * 1.2;
-    } else {
-        alpha = alpha * 0.6;
-    }
-    return vec4<f32>(color, min(alpha, 1.0));
+    // each line's own opacity (render's GridLevel), scaled by the frame's
+    return vec4<f32>(in.color, min(in.alpha * frame.grid_alpha, 1.0));
 }
 
 // ---- surfaces ---------------------------------------------------------------------------

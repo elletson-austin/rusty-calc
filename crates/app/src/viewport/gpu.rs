@@ -257,7 +257,7 @@ impl Gpu {
             attributes: &line_attributes,
         };
         let grid_attributes = wgpu::vertex_attr_array![
-            0 => Float32x3, 1 => Float32x3, 2 => Float32, 3 => Float32x3, 4 => Float32x3
+            0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x3, 4 => Float32x3
         ];
         let grid_layout = wgpu::VertexBufferLayout {
             array_stride: 2 * std::mem::size_of::<GridVertex>() as u64,

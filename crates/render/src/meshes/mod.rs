@@ -5,7 +5,7 @@
 //! ```text
 //! LineVertex     position color            curves, contours, axes  (pairs = segments)
 //! SurfaceVertex  position normal color     surfaces                (triples = triangles)
-//! GridVertex     position color is_major   the 2D grid             (pairs = segments)
+//! GridVertex     position color alpha width the 2D grid          (pairs = segments)
 //! ```
 //!
 //! Vertices are `f32` because that's what the GPU draws; the math before them is `f64`.
@@ -16,7 +16,7 @@
 //!
 //! This file holds the vertex and mesh types, `plot_mesh` (which picks a builder by the
 //! plot's kind) and the helpers every builder uses; one file per concern holds the builders
-//! (O7c): `axes` (the box and the grid), `curves`, `surfaces`, `fields` (vector fields,
+//! (O7c): `axes` (the box), `grid` (the 2D grid), `curves`, `surfaces`, `fields` (vector fields,
 //! points, tangents), `contours` (and hessdet) and `regions` (restrictions, clipping). What
 //! was public in the single file is re-exported here, so paths didn't change.
 
@@ -25,6 +25,7 @@ mod contours;
 mod critical;
 mod curves;
 mod fields;
+mod grid;
 mod regions;
 mod surfaces;
 
@@ -39,9 +40,10 @@ use fields::{field_mesh, gradient_mesh, point_mesh, tangent_mesh};
 use regions::restricted;
 use surfaces::surface_mesh;
 
-pub use axes::{BOX_EDGES, NearWalls, axes_mesh, grid_mesh, grid_number, near_walls};
+pub use axes::{BOX_EDGES, NearWalls, axes_mesh, near_walls};
 pub use curves::curve_axis_in_plane;
 pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, TANGENT_PATCH, point_shown};
+pub use grid::{GridLevel, grid_mesh, grid_number};
 pub use regions::outline_mesh;
 pub(crate) use regions::region_test;
 pub use surfaces::height_color;
@@ -84,8 +86,10 @@ pub struct SurfaceVertex {
 pub struct GridVertex {
     pub position: [f32; 3],
     pub color: [f32; 3],
-    /// 1.0 for major lines (every 5th, labelled), 0.0 for minor ones.
-    pub is_major: f32,
+    /// The line's opacity, 0 to 1 (a `GridLevel`'s).
+    pub alpha: f32,
+    /// The line's width, in line widths.
+    pub width: f32,
 }
 
 /// Something to draw: its vertices, and the text that goes with it.
@@ -175,10 +179,10 @@ pub enum Region {
 
 /// The mesh for any plot in `region`, or `None` if there's nothing to draw there.
 ///
-/// In a 2D view a line mesh carries the plot's text as a label at its last point (the
-/// Python version labels plots only in 2D).
+/// (A plot's name in a 2D view is a row of the legend: `legend.rs`.)
 ///
 /// Adding a `PlotKind` without a builder here won't compile.
+#[must_use]
 pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let mut mesh = match plot.kind() {
         PlotKind::Curve => curve_mesh(plot, region),
@@ -198,25 +202,8 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     if let Some(m) = region_test(plot) {
         mesh = restricted(mesh, &m, matches!(plot.kind(), PlotKind::Gradient { .. }))?;
     }
-    if let (Region::Plane { .. }, Shape::Lines(vertices)) = (region, &mesh.shape)
-        // a field (arrows, slopes) has no "end" to name
-        && !matches!(plot.kind(), PlotKind::Gradient { .. } | PlotKind::Arrows { .. } | PlotKind::Slopes)
-        && let Some(last) = vertices.last()
-    {
-        // a hessdet's curves are D's, not its surface's: say so
-        let text = if matches!(plot.kind(), PlotKind::Hessdet { .. }) {
-            plot.label()
-        } else {
-            plot.text().to_string()
-        };
-        let label = Label {
-            text,
-            anchor: last.position.map(f64::from),
-            color: plot.color(),
-            place: Place::AboveLeft,
-        };
-        mesh.labels.push(label);
-    }
+    // (a plot's name in a 2D view is a row of the legend, not a label at the end of its
+    // curve: legend.rs)
     Some(mesh)
 }
 
