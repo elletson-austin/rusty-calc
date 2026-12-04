@@ -150,3 +150,16 @@ the Risch rational case gave, printed slightly differently (1/(x² + 1)³ keeps 
 its denominator, not x⁴ + 2x² + 1). `quadratic_to_a_power_by_reduction` in
 `tests/integrate.rs` differentiates each back; the Risch test that checked its step now
 uses (3x² + 1)/(x² − 3)².
+
+## I: the `steps` command, as built (2026-12-03)
+
+`steps integrate(f, x)` (or `integrate(f)` with one variable; no limits) prints
+`antiderivative`'s recorded steps, one message per line (`1. by parts with u = x, dv = e^x dx`),
+then `∫ f dx = answer`; an error when nothing is found, as `integrate` says. The spelling follows
+`show` and `solve` (a command word, then the call as typed). `Step` got a `Display` (mathcore,
+`cas/integrate.rs`); the action is `steps::steps` in `crates/document/src/steps.rs`, a new file
+because `actions.rs` is at its cap, and `actions::done`/`fail` became `pub(crate)` for it. The
+arguments are read there with `split_tuple` and `parse_with` (the Command holds the text; the
+answer is not parsed from `integrate`'s worked-out result, which has lost the integrand), so
+the one-variable rule of `integrate(f)` is written twice (here and in `work_out.rs`). Steps
+are in recording order, outermost method first.

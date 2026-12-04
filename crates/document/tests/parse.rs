@@ -181,6 +181,8 @@ fn command() -> impl Strategy<Value = Command> {
             .prop_map(|text| Command::Show(text.to_string())),
         prop::sample::select(vec!["solve(x^2 = 2, x)", "solve(x^3 - 2x, x)", "solve(a*t + 1 = 0, t)"])
             .prop_map(|text| Command::Solve(text.to_string())),
+        prop::sample::select(vec!["integrate(x^2, x)", "integrate(1/(x^2 + 1)^2, x)"])
+            .prop_map(|text| Command::Steps(text.to_string())),
         views.prop_map(Command::View),
         (prop::sample::select(Axis::ALL.to_vec()), number(), number())
             .prop_map(|(axis, lo, hi)| Command::Range { axis, lo, hi }),

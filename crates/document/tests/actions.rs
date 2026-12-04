@@ -430,6 +430,26 @@ fn solve_prints_the_roots() {
 }
 
 #[test]
+fn steps_prints_each_step_then_the_answer() {
+    let doc = Document::default();
+    let out = document::commands::run(&doc, "steps integrate(1/(1 + x^2)^2, x)");
+    let lines: Vec<&str> = out.messages.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0], "1. reduction formula for 1/Qⁿ");
+    assert_eq!(lines[1], "∫ 1/(1 + x^2)^2 dx = (atan(x) + x/(x^2 + 1))/2");
+    assert_eq!(out.doc, doc);
+    // several steps, and one variable named for itself
+    let out = document::commands::run(&doc, "steps integrate(x*e^x)");
+    assert!(out.messages[0].text.starts_with("1. by parts with u = x"), "{:?}", out.messages);
+    assert_eq!(out.messages.last().unwrap().text, "∫ x*e^x dx = x*e^x - e^x");
+    // what isn't an antiderivative request, and what isn't found, are errors
+    for bad in ["steps", "steps x^2", "steps integrate(x^2, x, 0, 1)", "steps integrate(sin(x)/x, x)"] {
+        let out = document::commands::run(&doc, bad);
+        assert!(!errors(&out).is_empty(), "{bad}: {:?}", out.messages);
+    }
+}
+
+#[test]
 fn solve_is_a_command_with_definitions() {
     let doc = document::commands::run(&Document::default(), "f(t) = t^2 - 3t + 2").doc;
     let out = document::commands::run(&doc, "solve(f(x) = 0, x)");

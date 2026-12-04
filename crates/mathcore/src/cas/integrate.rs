@@ -86,6 +86,25 @@ pub enum Step {
     Risch,
 }
 
+/// One line for the `steps` command (decision 4: shown later).
+impl std::fmt::Display for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Step::Linearity => f.write_str("split the sum, constants out front (linearity)"),
+            Step::Table(name) => write!(f, "table: the integral of {name}"),
+            Step::Quadratic => f.write_str("a quadratic denominator: complete the square"),
+            Step::Polynomial => f.write_str("a polynomial: term by term"),
+            Step::PartialFractions => f.write_str("partial fractions, then each fraction"),
+            Step::Expanded => f.write_str("multiply out, then term by term"),
+            Step::Substitution { u } => write!(f, "u-substitution with u = {u}"),
+            Step::Parts { u, dv } => write!(f, "by parts with u = {u}, dv = {dv} dx"),
+            Step::Reduction(family) => write!(f, "reduction formula for {family}"),
+            Step::ProductToSum => f.write_str("product of two angles as a sum"),
+            Step::Risch => f.write_str("the Risch algorithm (Hermite reduction, then the log part)"),
+        }
+    }
+}
+
 /// An antiderivative and how it was found.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Integrated {

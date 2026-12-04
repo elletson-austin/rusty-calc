@@ -76,6 +76,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
   integrate(f, x)          an antiderivative ∫ f dx (integrate(f) if f has one variable)
   integrate(f, t, a, b)    ∫ from a to b of f dt, exact when it can be
+  steps integrate(f, x)    how the antiderivative was found, a step per line, then the answer
   rootsum(p, z, f)         the sum of f over the roots z of the polynomial p
   f {n in Z}               n a whole number: show cos(pi*n) {n in Z} is (-1)^n {n in Z}";
 
@@ -143,6 +144,9 @@ pub enum Command {
     Show(String),
     /// `solve(<equation>, <unknown>)`, the whole call as typed (C4): prints the roots.
     Solve(String),
+    /// `steps integrate(f, x)`: how the antiderivative was found, a step per line (C3
+    /// decision 4); the text is the call, `integrate(f, x)`.
+    Steps(String),
     /// `lorenz`, `preset lorenz` or `add lorenz`: write a preset's lines (5e5)
     Add(Preset),
     View(ViewMode),
@@ -224,6 +228,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Clear => actions::clear(doc),
         Command::Show(text) => actions::show(doc, &text).discard_value(),
         Command::Solve(text) => actions::solve(doc, &text).discard_value(),
+        Command::Steps(text) => crate::steps::steps(doc, &text).discard_value(),
         Command::Add(preset) => actions::add_preset(doc, preset),
         Command::View(mode) => actions::set_view(doc, mode),
         Command::Range { axis, lo, hi } => actions::set_range(doc, axis, lo, hi),
@@ -277,6 +282,8 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         "clear" => Ok(Command::Clear),
         "show" if rest.is_empty() => usage("Usage: show <expression>"),
         "show" => Ok(Command::Show(rest.to_string())),
+        "steps" if rest.is_empty() => usage("Usage: steps integrate(f, x)"),
+        "steps" => Ok(Command::Steps(rest.to_string())),
         "add" => parse_add(rest),
         // the Lorenz demo's settings were `set lorenz rho 20`; it's a preset now (5e5)
         "set" if rest.to_lowercase().starts_with("lorenz") => usage(
@@ -347,6 +354,7 @@ impl fmt::Display for Command {
             Command::Clear => f.write_str("clear"),
             Command::Show(text) => write!(f, "show {text}"),
             Command::Solve(text) => f.write_str(text),
+            Command::Steps(text) => write!(f, "steps {text}"),
             Command::Add(preset) => f.write_str(preset.name()),
             Command::View(mode) => write!(f, "view {}", mode.name()),
             Command::Range { axis, lo, hi } => write!(f, "range {axis} {} {}", shortest(*lo), shortest(*hi)),

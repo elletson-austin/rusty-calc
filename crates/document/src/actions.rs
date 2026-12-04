@@ -60,7 +60,7 @@ impl<T> Outcome<T> {
 }
 
 /// A change, with an info message.
-fn done<T>(doc: Document, value: T, text: impl Into<String>) -> Outcome<T> {
+pub(crate) fn done<T>(doc: Document, value: T, text: impl Into<String>) -> Outcome<T> {
     Outcome { doc, messages: vec![Message { level: Level::Info, text: text.into() }], value }
 }
 
@@ -70,7 +70,7 @@ fn note<T: Default>(doc: &Document, text: impl Into<String>) -> Outcome<T> {
 }
 
 /// No change, with an error message.
-fn fail<T: Default>(doc: &Document, text: impl Into<String>) -> Outcome<T> {
+pub(crate) fn fail<T: Default>(doc: &Document, text: impl Into<String>) -> Outcome<T> {
     Outcome {
         doc: doc.clone(),
         messages: vec![Message { level: Level::Error, text: text.into() }],
@@ -877,7 +877,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 43] = [
+pub const RESERVED_NAMES: [&str; 44] = [
     "help",
     "plot",
     "contour",
@@ -892,6 +892,7 @@ pub const RESERVED_NAMES: [&str; 43] = [
     "clear",
     "show",
     "solve",
+    "steps",
     "add",
     "set",
     "view",
@@ -1146,8 +1147,7 @@ fn asks_for_a_form(text: &str) -> bool {
     else {
         return false;
     };
-    // the parenthesis after the name closes at the very end
-    let mut depth = 1usize;
+    let mut depth = 1usize; // the parenthesis after the name closes at the very end
     for (i, ch) in inside.char_indices() {
         match ch {
             '(' => depth += 1,

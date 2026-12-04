@@ -21,6 +21,7 @@ pub mod presets;
 pub mod reading;
 pub mod script;
 mod session;
+mod steps;
 mod view;
 
 pub use actions::{Level, Message, Outcome};
