@@ -2256,3 +2256,32 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    /// 7b: the Taylor polynomial of a polynomial of degree d, to an order n >= d, is that
+    /// polynomial: the same after `expand`, and the same value anywhere, whatever the point.
+    #[test]
+    fn taylor_of_a_polynomial_is_itself(
+        coefficients in prop::collection::vec(-6i64..=6, 1..=5),
+        extra in 0usize..3,
+        a in -3i64..=3,
+        x in -4.0f64..4.0,
+    ) {
+        let text = coefficients
+            .iter()
+            .enumerate()
+            .map(|(k, c)| format!("({c})*x^{k}"))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let n = coefficients.len() - 1 + extra;
+        let f = parse(&text).unwrap();
+        let t = parse(&format!("taylor({text}, x, {a}, {n})")).unwrap();
+        let (cf, ct) = (compile(&f, &["x"]).unwrap(), compile(&t, &["x"]).unwrap());
+        let (fx, tx) = (cf.eval(&[x]), ct.eval(&[x]));
+        prop_assert!((fx - tx).abs() <= 1e-9 * (1.0 + fx.abs()), "{} vs {} for {}", fx, tx, t);
+        prop_assert_eq!(
+            mathcore::expand(&t).unwrap().to_string(),
+            mathcore::expand(&f).unwrap().to_string()
+        );
+    }
+}

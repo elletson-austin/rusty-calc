@@ -74,7 +74,8 @@ fn the_check_sees_a_path_that_reaches_up() {
 // O7b, plus two the review missed), and the list may only shrink.
 
 /// The files directly in `src/`. `lib.rs` re-exports everything and is the top.
-const TOP_RANKS: [(&str, u32); 13] = [
+const TOP_RANKS: [(&str, u32); 14] = [
+    ("taylor", 0),
     ("work_out", 1),
     ("definitions", 2),
     ("equation", 3),

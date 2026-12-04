@@ -1,0 +1,85 @@
+//! 7b: `taylor(f, x, a, n)`, the Taylor polynomial in powers of (x − a), written out while
+//! parsing (docs/design/analysis.md).
+
+mod common;
+
+use common::{assert_close, p};
+use mathcore::{MAX_TAYLOR_ORDER, compile, parse, taylor};
+
+fn shown(text: &str) -> String {
+    parse(text).unwrap().to_string()
+}
+
+fn refused(text: &str) -> String {
+    parse(text).unwrap_err().message
+}
+
+#[test]
+fn prints_in_powers_of_x_minus_a() {
+    assert_eq!(shown("taylor(e^x, x, 1, 2)"), "e + e*(x - 1) + e/2*(x - 1)^2");
+    assert_eq!(shown("taylor(sin(x), x, 0, 5)"), "x - 1/6*x^3 + 1/120*x^5");
+    assert_eq!(shown("taylor(1/(1-x), x, 0, 3)"), "1 + x + x^2 + x^3");
+    // a negative point adds, a coefficient of 1 is the bare power, a negative one subtracts
+    assert_eq!(shown("taylor(x^3, x, -2, 3)"), "-8 + 12*(x + 2) - 6*(x + 2)^2 + (x + 2)^3");
+    assert_eq!(shown("taylor(ln(x), x, 1, 3)"), "x - 1 - 0.5*(x - 1)^2 + 1/3*(x - 1)^3");
+    // a point that is an expression, and other variables left symbolic
+    assert_eq!(shown("taylor(sin(x), x, pi/2, 3)"), "1 - 0.5*(x - pi/2)^2");
+    assert_eq!(shown("taylor(y*x^2, x, 2, 2)"), "4*y + 4*y*(x - 2) + y*(x - 2)^2");
+}
+
+#[test]
+fn zero_terms_drop_out() {
+    assert_eq!(shown("taylor(x^2, x, 0, 0)"), "0");
+    assert_eq!(shown("taylor(x^2, x, 0, 1)"), "0");
+    assert_eq!(shown("taylor(cos(x), x, 0, 3)"), "1 - 0.5*x^2");
+    assert_eq!(shown("taylor(5, x, 3, 4)"), "5");
+}
+
+#[test]
+fn expand_gives_powers_of_x() {
+    // e + e(x − 1) + e/2 (x − 1)² = e/2 x² + e/2
+    assert_eq!(shown("expand(taylor(e^x, x, 1, 2))"), "e*x^2/2 + e/2");
+    assert_eq!(shown("expand(taylor(x^3, x, -2, 3))"), "x^3");
+}
+
+#[test]
+fn it_is_an_ordinary_expression() {
+    // plotted beside f, and the error f − taylor is an expression too
+    let t = parse("taylor(sin(x), x, 0, 7)").unwrap();
+    let f = compile(&t, &["x"]).unwrap();
+    assert_close(f.eval(&[0.5]), 0.5f64.sin(), 1e-6, 1e-6);
+    let error = parse("sin(x) - taylor(sin(x), x, 0, 7)").unwrap();
+    let e = compile(&error, &["x"]).unwrap();
+    assert!(e.eval(&[0.3]).abs() < 1e-8);
+    assert_eq!(taylor(&p("x^2"), "x", &p("1"), 2).unwrap().to_string(), "1 + 2*(x - 1) + (x - 1)^2");
+}
+
+#[test]
+fn a_slider_is_a_number_once_inlined() {
+    let defs = mathcore::Definitions::new(&[mathcore::parse_definition("n = 3").unwrap()]).unwrap();
+    let t = mathcore::parse_with("taylor(x^4, x, 1, n)", &defs).unwrap();
+    assert_eq!(t.to_string(), "1 + 4*(x - 1) + 6*(x - 1)^2 + 4*(x - 1)^3");
+}
+
+#[test]
+fn bad_input_is_a_clear_error() {
+    assert!(refused("taylor(x, x, 0)").contains("is written taylor(f, x, a, n)"));
+    assert!(refused("taylor(x, 2, 0, 1)").contains("is written taylor(f, x, a, n)"));
+    assert!(refused("taylor(x, x, 0, 1.5)").contains("whole number"));
+    assert!(refused("taylor(x, x, 0, y)").contains("whole number"));
+    assert!(refused("taylor(x, x, 0, -1)").contains("between 0 and 20"));
+    assert!(refused("taylor(x, x, 0, 21)").contains("between 0 and 20"));
+    assert!(refused("taylor(x, x, x + 1, 2)").contains("can't use x"));
+    // no Taylor polynomial where f or a derivative isn't a number
+    assert!(refused("taylor(sqrt(x), x, 0, 1)").contains("no derivative of order 1 at x = 0"));
+    assert!(refused("taylor(ln(x), x, 0, 1)").contains("isn't defined at x = 0"));
+    // what diff refuses
+    assert!(parse("taylor(max(x, 1), x, 0, 2)").is_err());
+}
+
+#[test]
+fn the_cap_is_the_highest_order() {
+    assert_eq!(MAX_TAYLOR_ORDER, 20);
+    assert!(parse("taylor(e^x, x, 0, 20)").is_ok());
+    assert!(parse("taylor(sin(x)*cos(x), x, 0, 20)").is_ok());
+}

@@ -38,6 +38,7 @@ mod ode;
 mod parametric;
 mod restrict;
 mod sampling;
+mod taylor;
 
 #[cfg(test)]
 mod risch_checks;
@@ -101,4 +102,5 @@ pub use sampling::{
     ContourLevel, Point, Segment3, sample_contours, sample_curve, sample_parametric, sample_surface,
 };
 pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
+pub use taylor::{MAX_TAYLOR_ORDER, taylor};
 pub use work_out::{parse, parse_naming_constants, parse_with};

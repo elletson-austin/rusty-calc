@@ -71,6 +71,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   besselJ(n, x)            Bessel function J_n, for whole n (drum modes: zeros of J_n)
   tangent(f, a[, b])       f's tangent line at x = a, or plane at (a, b), as an expression
   hessdet(f, x, y)         f_xx*f_yy - f_xy^2 in x and y, as an expression
+  taylor(f, x, a, n)       f's Taylor polynomial around x = a to order n (at most 20), in powers of (x - a)
   expand(f)                f multiplied out: expand((x + 1)^2) is x^2 + 2*x + 1
   factor(f)                f factored over the fractions: factor(x^2 - 1) is (x - 1)*(x + 1)
   apart(f), apart(f, x)    partial fractions: apart(1/(x^2 - 1)) is 1/(2*(x - 1)) - 1/(2*(x + 1))

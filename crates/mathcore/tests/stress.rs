@@ -1150,3 +1150,31 @@ fn root_sums_at_the_limits() {
         assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     });
 }
+
+#[test]
+fn taylor_of_the_deepest_expressions_is_bounded() {
+    // 7b: the deepest f of each shape at the order cap: twenty `diff`s in a row, each
+    // simplified, then the sum built. Refusing as too deep or too big is fine.
+    for (name, make) in shapes() {
+        let text = deepest_accepted(make);
+        let call = format!("taylor({text}, x, 0, {})", mathcore::MAX_TAYLOR_ORDER);
+        let result = on_small_stack(60, move || parse(&call).map(|_| ()).map_err(|e| e.message));
+        if let Err(message) = result {
+            assert!(
+                message.contains("too deeply")
+                    || message.contains("too big")
+                    || message.contains("too long")
+                    || message.contains("isn't defined")
+                    || message.contains("no derivative"),
+                "{name}: {message}"
+            );
+        }
+    }
+    // a heavy f that does parse, at the cap
+    let result = on_small_stack(60, || {
+        parse("taylor(sin(sin(sin(x))) * exp(x) / (1 + x^2), x, 0, 20)").map(|_| ()).map_err(|e| e.message)
+    });
+    if let Err(message) = result {
+        assert!(message.contains("too big") || message.contains("too deeply"), "{message}");
+    }
+}

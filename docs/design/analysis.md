@@ -55,6 +55,21 @@ inlined (a slider works: the line is worked out again when it moves), 0 ≤ n �
 variable only; the multivariable Taylor polynomial waits for Step 9. Plotted beside f
 like any function; the error f − taylor is an ordinary expression.
 
+**7b as built (2026-12-04).** `mathcore/src/taylor.rs` (top, rank 0 in `tests/layers.rs`:
+it imports nothing above `cas/` and `numeric/`, so `work_out` may import it without an
+exemption); `work_out.rs` only dispatches. Coefficient k is `diff` applied k times, put
+at a (`substitute`), divided by k! and simplified; the sum is built as a tree, not
+simplified, so it keeps powers of (x − a): `taylor(e^x, x, 1, 2)` is
+`e + e*(x - 1) + e/2*(x - 1)^2`, and `expand` of it `e*x^2/2 + e/2`. A negative
+coefficient subtracts, a coefficient of 1 is the bare power, a negative point adds. Cap
+`MAX_TAYLOR_ORDER` = 20 (an `i64` holds 20!): `sin(sin(x))`, `exp(sin(x))` and `tan(x)`
+take 0.04–0.25 s at order 20 in a debug build. Found: `diff`'s quotient rule squares
+the denominator, so a rational function with an irreducible denominator
+(`1/(1+x^2)`, `atan(x)`) reaches only order 7–8 before `diff`'s 20000-term limit ("the
+derivative of order 8: too big"); fixing it is a change to the quotient rule in
+`calculus.rs` (or a series-division path for rational f), not to taylor. Where f or a
+derivative isn't a finite number at a, an error (`taylor(sqrt(x), x, 0, 1)`).
+
 **7d. Piecewise.** A new `Expr` variant holding the pieces: `Vec<(Condition, Expr)>` and
 an optional otherwise (the conditions are the guards' `Condition`, comparisons and sets
 already parsed and compiled). Compiled as a chain of selects (NaN where nothing holds);

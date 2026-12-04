@@ -349,6 +349,10 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
             }
         };
     }
+    if name == "taylor" {
+        // written out now, like hessdet(): the compiler and diff never see it
+        return crate::taylor::taylor_call(&args).map_err(|e| MathError::at(e.message, pos));
+    }
     if name == "integrate" {
         return integrate_call(args, pos);
     }
