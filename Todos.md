@@ -102,10 +102,17 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Hide/show toggle per plot (click the row's color dot; `hide`, `unhide`)
 - [ ] The display column: each row typeset beside it, written form then result
       (docs/design/display.md; a `typeset` crate)
-- [ ] A bundled math font (STIX Two Math), so ℝ, ∇, ⚠, ‖, î show
-- [ ] Syntax coloring in the rows; a parse error's span underlined
-- [ ] Readable messages under rows (body-size text, an icon, long ones expand)
-- [ ] Symbols by name: `nabla`, Greek names, `vec(p)`, `ihat`/`jhat`/`khat` (with 9b)
+- [x] The `typeset` crate: display tree, Syntax/Expr → Math, layout (round 7)
+- [x] A bundled math font (STIX Two Math), so ℝ, ∇, ⚠, ‖, î show; JetBrains Mono for rows
+- [x] Syntax coloring in the rows; a parse error's span underlined
+- [x] Readable messages under rows (body-size text, an icon, long ones expand)
+- [x] Symbols by name: `nabla`, Greek names, `vec(p)`, `ihat`/`jhat`/`khat` (display marks)
+- [ ] `ihat`/`jhat`/`khat` as values (needs vector arithmetic, Step 9)
+- [x] 2D grid as grey graph paper (0.2 / 1 / 5 and axes); legend panel with values at the
+      cursor, replacing the hover readout and curve names (view-2d.md)
+- [ ] Legend formulas typeset in the mono font (view-2d.md decision 3)
+- [ ] view-2d.md's open items: curve width, tick numbers, contour bands, focus on hover;
+      the #151617 background
 
 ## Homemade CAS (docs/design/cas/; whenever it's fun)
 - [x] Canonical forms: flatten, order and collect terms (so `x + 1` and `1 + x` match), exact

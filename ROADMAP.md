@@ -7,11 +7,10 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-04)
 
-**Next: round 7**, the UI (`display.md`: a typeset column beside the rows, a math font,
-syntax coloring, readable messages); the 2D view's restyle is being designed. Most recent
-(2026-12-04), round 6: 9b field operations (`field-operations.md`), critical points
-(`critical-points.md`), `taylor` of rational functions to order 20 by series division
-(`analysis.md`). What each front offers next, alphabetically (details under "Fronts"):
+**Next:** the display column (front U: document's `Display`, the app painting `typeset`).
+Most recent (2026-12-04), round 7: the `typeset` crate, `vec`/`ihat`/`jhat`/`khat`,
+bundled fonts, syntax coloring, readable messages (`display.md`); the 2D grid and legend
+(`view-2d.md`). What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4 done but symbolic coefficients. Open question: print exact
   integers of 16–38 digits in full, not `1.2676…e30` (C1's convention; numbers.md).
@@ -33,7 +32,8 @@ syntax coloring, readable messages); the 2D view's restyle is being designed. Mo
 - **S, course steps** (before next semester): Steps 5, 7, 9a, 9b and critical points
   done. Next: the rest of Step 9 (named vectors and points, matrices), which builds D2
   and R3; exact critical points, Lagrange multipliers.
-- **U, polish:** the display column, decided 2026-12-04 (`display.md`), round 7.
+- **U, polish:** round 7 done; next the display column itself, then typeset legend
+  formulas (`view-2d.md` decision 3) and that file's open items.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -240,9 +240,14 @@ details are.
 - Touches: every crate.
 
 **U: UI polish**
-- Next: the display column (`display.md`, decided 2026-12-04 with a mockup canvas): rows
-  typeset as written by hand in a column beside them, the `typeset` crate, a bundled math
-  font (STIX Two Math; `values.md` decision 15), syntax coloring, readable messages.
+- Done (round 7, 2026-12-04): the `typeset` crate (`Math`, Syntax/Expr → Math, layout
+  with injected metrics); `vec`, `ihat`, `jhat`, `khat` as display marks; STIX Two Math and
+  JetBrains Mono bundled; syntax coloring; readable messages; a parse error's position as
+  data (`LineReading::error_at`); the 2D grid (three grey levels) and legend panel with
+  values at the cursor (`display.md`, `view-2d.md`, "as built").
+- Next: the display column (document's per-row `Display`, the app painting `typeset`'s
+  layout with STIX metrics); then the legend's formulas typeset (its seam is
+  `formula_galley` in `app/src/viewport/legend.rs`); `view-2d.md`'s "Still open".
 - Open: the `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
   M6d; front G may take it).

@@ -51,22 +51,22 @@ full tier runs (organization.md, "O5 as built").
 ## Architecture (crates; dependencies only point down)
 
 ```
-rusty-calc  (binary)  eframe app: the editor (one row per line; its   [done]
-                      keys in editor_keys.rs, pure), the Interactive
-                      panel, the View tab, command bar with the log
-                      under it, and the viewport (viewport/gpu.rs is the
-                      only GPU code). File menu, save/open prompts. files.rs is
-                      the only disk access: the one place that opts out
-                      of the determinism bans, function by function.
-render                meshes + labels (inside the 3D box), hover        [done]
-                      readout, cameras (one per view mode, framed on
-                      the box), navigate (input → camera), frame
-                      (document + camera → draw items), picking
-                      (cursor → ray, dot, where a drag goes), flow
-                      (document → the flows of particles the app
-                      steps on the GPU); meshes/fields.rs is the one
-                      arrow code (gradients, ODEs, vector fields). Pure; no wgpu dependency
-                      (glam, bytemuck only).
+rusty-calc  (binary)  eframe app: the editor (one row per line; keys   [done]
+                      in editor_keys.rs, colors in syntax.rs, both pure;
+                      fonts.rs), the Interactive panel, the View tab,
+                      command bar with the log under it, and the viewport
+                      (viewport/gpu.rs is the only GPU code). File menu,
+                      save/open prompts. files.rs is the only disk access:
+                      the one place that opts out of the determinism bans.
+typeset               Math, Syntax/Expr → Math, layout by Metrics; pure [done]
+render                meshes + labels (inside the 3D box), legend       [done]
+                      (values at the cursor), cameras (one per view mode,
+                      framed on the box), navigate (input → camera), frame
+                      (document + camera → draw items), picking (cursor →
+                      ray, dot, where a drag goes), flow (document → the
+                      GPU's particle flows); meshes/fields.rs is the one
+                      arrow code (gradients, ODEs, vector fields). Pure;
+                      no wgpu dependency (glam, bytemuck only).
 document              Document (one immutable value: the editor's       [done]
                       lines, and their reading: reading.rs turns lines
                       into definitions, plots and errors, purely),
