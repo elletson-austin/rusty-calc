@@ -7,21 +7,21 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-03)
 
-**Next: the user's pick of front.** Most recent (2026-12-03), two steps built in
-parallel: C4c, ℤ in the CAS (`cos(pi*n) {n in Z}` → `(-1)^n {n in Z}`; `c4-solving.md`,
-"C4c as built"); O8a, line budgets on CLAUDE.md, its architecture block and this section
-(`document/tests/doc_budget.rs`; `organization.md`, "O8a as built"). What each front
-offers next, alphabetically (details under "Fronts"):
+**Next: round 4, queued** (C4e on opus; O7f, O7c's `actions.rs`, O8k, O8h on sonnet;
+I's 1/(1+x²)ⁿ, a `steps` command, R's `plot f` on sonnet). Most recent (2026-12-03), round
+3: C4d, one occurrence undone (`sin(x) = 1/2` → two families `{n in Z}`; `c4-solving.md`,
+"C4d as built"); O8b–O8d, ratchets on file length, `_ =>` arms and mathcore's ranks
+(`organization.md`). Step 7 designed (`analysis.md`). What each front offers next,
+alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4d (one occurrence of the unknown, families in n), then C4e.
+- **C, the CAS:** C4e (linear systems).
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
   reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
-  the Python parity tests). Done: O7g (I3f committed), O8a (line budgets), O8e
-  (`#[must_use]`), O8g's stress test (with the Risch fix). Next: O8d.
+  the Python parity tests). Done: O7g, O8a, O8b–O8d (ratchets), O8e, O8g. Next: round 4's.
 - **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
@@ -29,7 +29,8 @@ offers next, alphabetically (details under "Fronts"):
   the plan done; its slow proofs of "none" fixed. When wanted: e^(atan x) read in as a
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
-- **S, course steps** (before next semester): Step 7 (`solve`, series, Taylor), Step 9
+- **S, course steps** (before next semester): Step 7 (decided, `analysis.md`: 7b `taylor`,
+  then 7a `sum` and 7d piecewise, 7c after C4e), Step 9
   vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
 - **U, polish:** a bundled math font (needed before types show in messages).
 
@@ -51,7 +52,8 @@ details are.
   Kronecker). Done 2026-12-03: C4b, `i` and ℂ roots (`Constant::I`, Canon's exact
   a + b·i, non-real roots listed; "C4b as built"). Done 2026-12-03: C4c, ℤ in the CAS
   (`{n in Z}` guards, read as `{n ∈ ℤ}` too; Canon's (−1)ⁿ and trig at r + π·n; "C4c as
-  built"). Next: C4d one occurrence undone (families in n), C4e linear systems.
+  built"). Done 2026-12-03: C4d, one occurrence of the unknown undone step by step
+  (`cas/isolate.rs`; trig gives families in n; "C4d as built"). Next: C4e linear systems.
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -160,17 +162,16 @@ details are.
   - O7f: audit the 146 `_ =>` arms in `src/` against the rule (no wildcard on our own
     enums); the ones sampled match egui events and tuples, which is allowed.
   - O7g: done 2026-12-03, I3f committed (c8445e9).
-- Proposed, same review (fixes for O7 and more; none designed yet). Suggested order: O8d
-  next (O8a, O8e and O8g done 2026-12-03).
+- Proposed, same review (fixes for O7 and more). Done 2026-12-03: O8a, O8b–O8d, O8e, O8g.
   - Ratchets, so the next bad thing fails a test:
     - O8a: done 2026-12-03: `document/tests/doc_budget.rs` caps CLAUDE.md (310 lines),
       its architecture block (136) and "Start here" (36); raising one is the user's call
       ("O8a as built").
-    - O8b: a file-length cap (~800 lines) on `src/`, the files over it today listed with
-      their sizes, which may only shrink (O7c without a refactor).
-    - O8c: a count of `_ =>` arms (146 on 2026-12-02) that may only fall (O7f as a rule).
-    - O8d: rank the files at the top of mathcore in `tests/layers.rs`, imports pointing
-      down only, exemptions listed (O7b).
+    - O8b–O8d: done 2026-12-03: `document/tests/file_length.rs` (800 lines; 5 files
+      listed), `wildcard_arms.rs` (151 `_ =>`, per file), ranks in `mathcore/tests/
+      layers.rs` (6 exempt edges; found `parametric ↔ sampling` and `compile → root_sum →
+      complex → compile`). Numbers may only fall; a fall passes without editing the list
+      (the user's call). "O8b–O8d as built".
   - Types:
     - O8e: done 2026-12-03 (03db1f2): clippy's `must_use_candidate` and
       `return_self_not_must_use` for the workspace, the app opting out; ~380 attributes on
@@ -270,6 +271,10 @@ others have (status, front, crates, dates), and a line in `docs/design/README.md
 ## Steps not yet designed
 
 ### Step 7: Analysis tools
+
+Designed 2026-12-03: `docs/design/analysis.md` (the entries below are the old sketch; the
+design file wins where they differ: piecewise in Desmos's braces, sum bounds may be the
+plot variable).
 
 - [ ] **7a. `sum(f, n, a, b)` and `product(f, n, a, b)`** for the Analysis course (partial
       sums, convergence). `Expr` variants with a bound variable, like `Integrate`: whole-number

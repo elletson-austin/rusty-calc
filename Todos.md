@@ -58,10 +58,16 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] The trig family: asec acsc acot, sech csch coth, asech acsch acoth
 - [x] erf/erfc, beta
 - [x] Bessel J (`besselJ(n, x)`, whole n)
-- [ ] `sum(f, n, a, b)` and `product`: partial sums, convergence
-- [ ] `taylor(f, x, a, n)`: Taylor polynomials beside the function
-- [ ] `solve`: roots and intersections
-- [ ] `piecewise(cond, a, b)` and comparisons
+- [ ] `sum(f, n, a, b)` and `product`: partial sums, convergence (designed:
+      docs/design/analysis.md, 7a)
+- [ ] `taylor(f, x, a, n)`: Taylor polynomials beside the function (7b)
+- [ ] `solve`: numeric roots and intersections (7c)
+- [ ] Piecewise functions, Desmos's braces `{x < 0: -x, x}` (7d)
+- [ ] Possible bug (found 2026-12-03, not looked into): risch_checks'
+      `derivatives_with_exps_in_towers_are_never_proved_to_have_none` failed once on
+      `(1 + ln(e^(x^2) + 1))·(x + ln(e^(x^2) + 1)^2)/(ln(e^(x^2) + 1) + e^(x^2))`: values
+      ~10¹¹ near x = −2.94, 1.5·10⁻⁸ apart against a 10⁻⁹ allowance (likely the tolerance,
+      not the math; the seed wasn't kept)
 - [ ] Complex numbers, opt-in: `i`, complex `show`, a complex-plane view with domain
       coloring, modulus surfaces in 3D. Real plots unchanged. Complex constants with an
       explicitly chosen complex slider (two sliders: real part and imaginary part).
@@ -86,8 +92,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       its hole)
 - [ ] Solving linear and quadratic equations symbolically; linear systems (C4). C4a done:
       `solve(x^2 = 2, x)`, polynomials over ℝ; C4b done: `i`, exact a + b·i, ℂ roots
-      listed; C4c done: `{n in Z}` guards, (−1)ⁿ and sin(πn) = 0 in Canon; next
-      families in n ∈ ℤ, systems
+      listed; C4c done: `{n in Z}` guards, (−1)ⁿ and sin(πn) = 0 in Canon; C4d done:
+      one occurrence of x undone step by step (inverses, ln/exp, roots, trig families in
+      n ∈ ℤ); next systems (C4e)
 - [ ] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
 - [ ] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0): an
       `Interval` number type for the evaluator's `Scalar` trait (as `Dual` is), so any

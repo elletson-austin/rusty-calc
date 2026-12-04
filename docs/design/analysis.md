@@ -1,0 +1,77 @@
+# Step 7: analysis tools
+
+Status: decided; nothing built · Front: S · Touches: mathcore (lang/ for `Expr::Sum` and the piecewise braces, work_out.rs for `taylor`, cas/ for diff and Canon, numeric/ for compile, dual, wgsl and the roots), document (the `solve` command, help)
+Dates: discussed and decided 2026-12-03
+
+For next semester's analysis course: partial sums and products, Taylor polynomials,
+piecewise functions and numeric roots. The four sub-steps are independent features; this
+file holds their decisions and the order they're built in.
+
+## Decisions (2026-12-03, the user's, in menus)
+
+1. **Sum and product bounds may be the plot variable.** `sum(f, n, a, b)` and
+   `product(f, n, a, b)`: a and b are any expressions, taken down to whole numbers
+   (`floor`) at each point, so `y = sum(1/n^2, n, 1, x)` draws the partial sums as a
+   staircase over x: convergence as a picture. A fixed maximum term count per evaluation
+   (about 100,000; measured when built); past it the value is undefined and the plot says
+   why. No infinite bounds (`sum(…, n, 1, inf)`): a partial sum to a tolerance gives a
+   confident wrong number for a slowly converging or divergent series. (Offered: constant
+   bounds only; infinite bounds too.)
+2. **Taylor polynomials print in powers of (x − a).** `taylor(e^x, x, 1, 2)` →
+   `e + e·(x − 1) + e/2·(x − 1)²`, the textbook form; exact coefficients where the CAS can
+   make them; `expand(taylor(…))` gives powers of x. (Offered: collected in x.)
+3. **Piecewise functions use Desmos's braces.** `{x < 0: -x, x}`,
+   `{x < 0: -1, x > 0: 1, 0}`: pairs of a condition and a value, the first whose condition
+   holds wins; an optional last value with no condition is "otherwise"; with none, the
+   function is undefined where no condition holds. Braces already mean guards
+   (`x {x ≠ 0}`); the two are told apart by position: braces after a whole expression are
+   guards (as today), braces where a value starts are a piecewise. (Offered:
+   `piecewise(c1, a1, …, else)`, the recommendation; `if(c, a, b)` nested.)
+4. **Numeric roots look in the view unless told otherwise.** When `solve`'s exact methods
+   (C4) give up, `solve(cos(x) = x, x)` searches the current view's x range and says so
+   ("roots in −10 ≤ x ≤ 10, approximate"); `solve(…, x, -5, 5)` names the range. The range
+   reaches mathcore as an explicit argument (mathcore is pure). (Offered: a range always
+   required.)
+
+## The design (to refine when building)
+
+**7a. `sum` and `product`.** One `Expr` variant with a bound variable, like `Integrate`:
+`Expr::Sum { kind: Sum | Product, f, var, lo, hi }` (an enum for the kind, not two
+variants or a string). `var` is bound in `f` only, not in the bounds. Evaluated term by
+term in `numeric/compile.rs`; its `node_cost` is the term cap times f's cost unless the
+bounds are constants. `diff` goes inside (with respect to anything but `var`; a bound that
+depends on the variable is a step function, so the derivative of the sum is the sum of
+derivatives wherever it's defined, and the jumps are where `floor(b)` jumps). Canon treats
+it as an atom. Dual numbers: termwise. The GPU refuses it at first (`numeric/wgsl.rs`, G1:
+"written for the GPU or refused"). Symbolic closed forms (Σk = n(n+1)/2, geometric sums)
+are later, a CAS step of their own. Empty ranges: a sum of none is 0, a product of none 1.
+
+**7b. `taylor(f, x, a, n)`.** Worked out while parsing, like `hessdet`: no new `Expr`
+variant. Σₖ f⁽ᵏ⁾(a)/k! · (x − a)ᵏ for k = 0..n, each derivative from `diff`, each
+coefficient simplified, zero terms dropped. n is a whole number once definitions are
+inlined (a slider works: the line is worked out again when it moves), 0 ≤ n ≤ a cap
+(about 20; diff's growth decides, measured when built); a must not contain x. One
+variable only; the multivariable Taylor polynomial waits for Step 9. Plotted beside f
+like any function; the error f − taylor is an ordinary expression.
+
+**7d. Piecewise.** A new `Expr` variant holding the pieces: `Vec<(Condition, Expr)>` and
+an optional otherwise (the conditions are the guards' `Condition`, comparisons and sets
+already parsed and compiled). Compiled as a chain of selects (NaN where nothing holds);
+on the GPU WGSL's `select`. `diff` and dual numbers piece by piece, the conditions kept:
+at a boundary the derivative is the one-sided derivative of whichever piece holds there,
+so a corner like `{x < 0: -x, x}` at 0 gives 1 where the true answer is "none"; written
+down as a known limit (D1 gives none at `abs`'s kink). Canon treats it as an atom.
+Curves already break at jumps. Antiderivatives of piecewise functions: later.
+
+**7c. Numeric roots.** Inside C4's `solve`, after the exact methods (C4 decision 1): sample
+f − g over the range, bisect each sign change, and refine by Newton (derivatives from dual
+numbers); a touching root (even multiplicity) shows as a near-zero minimum of |f − g|,
+refined too. Results are marked approximate and say the range. Intersections of two
+curves are `solve(f = g, x)`. Dots on the plot: later. Interval arithmetic's guarantee
+("no root in here", `ideas.md`, U7): later.
+
+## Order and collisions
+
+7b first: it changes no `Expr` and stands alone. Then 7a and 7d: both add an `Expr`
+variant, so one after the other (ROADMAP, "Collisions": one front at a time changes
+`Expr`), as one agent's session. 7c last, after C4e: it builds inside `solve`.

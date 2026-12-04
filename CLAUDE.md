@@ -139,7 +139,9 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       polynomials factored first, rational roots and
                       quadratic factors by Kronecker, then the
                       formula; Canon makes √q exact, √8 = 2√2;
-                      non-real roots listed after the real ones, C4b),
+                      non-real roots listed after the real ones, C4b;
+                      isolate.rs, C4d: x once, undone step by step,
+                      trig giving families {n in Z}),
                       risch/ (I3: the Risch algorithm; rational.rs
                       the rational case, I3c1: Hermite, Lazard–
                       Rioboo–Trager, ln and atan; its fields: a

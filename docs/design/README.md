@@ -21,13 +21,14 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [derivatives.md](derivatives.md) | D1 dual numbers (derivatives at points, one direction per pass); D2 the Jacobian as the one derivative | D | D1 built; D2 a design |
 | [values.md](values.md) | O3: what a value is: a space → a space (field^shape each side); complex in `Expr`, shapes above; naming, styles, type errors | O | decided |
 | [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests, mathcore's concerns in folders | O | O1–O6 done; O7–O8 open |
+| [analysis.md](analysis.md) | Step 7: `sum`/`product` (bounds may be the plot variable), `taylor` in powers of (x − a), piecewise in Desmos's braces, numeric roots in `solve` | S | decided |
 | [cas/decisions.md](cas/decisions.md) | Track C: what it is, its three decisions, reading | C | decided |
 | [cas/c1-canon.md](cas/c1-canon.md) | C1: `Rational`, `Number` in `Expr`, `Canon`, `simplify` with guards, `meaning` | C | built |
 | [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |
 | [cas/c3-integration.md](cas/c3-integration.md) | C3: antiderivatives (`integrate(f, x)`), exact definite integrals where f is defined everywhere, SIN's methods | I (from C) | built |
 | [cas/i2-trig-powers.md](cas/i2-trig-powers.md) | I2: trig powers by reduction formulas (sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ), product-to-sum; each rule cites Stewart | I | built |
 | [cas/i3-risch.md](cas/i3-risch.md) | I3: the Risch algorithm, the fallback that decides (rational functions, exp and ln towers; no tan, no roots); bigints, `Poly<K>`, `RootSum`; stages I3a–I3f | I | decided; I3a–I3f built (bigints, `Poly<K>`, rational functions, the tower, ln and atan, exp) |
-| [cas/c4-solving.md](cas/c4-solving.md) | C4: `solve(x^2 = 2, x)`, exact first; ℂ roots noted; families with `{n ∈ ℤ}`; linear systems; owns `solve` (7c adds numeric roots inside it) | C | decided; C4a built |
+| [cas/c4-solving.md](cas/c4-solving.md) | C4: `solve(x^2 = 2, x)`, exact first; ℂ roots noted; families with `{n ∈ ℤ}`; linear systems; owns `solve` (7c adds numeric roots inside it) | C | decided; C4a–C4d built |
 | [cas/domain.md](cas/domain.md) | C2c′: the domain in the tree, `Expr::Guarded` | C | built |
 
 Elsewhere in `docs/`: [history.md](../history.md) (the port, P0–P6, the old "Start
