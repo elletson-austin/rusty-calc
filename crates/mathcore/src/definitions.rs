@@ -30,14 +30,13 @@ use std::fmt;
 use crate::cas::calculus::substitute_all;
 use crate::cas::simplify::simplify;
 use crate::equation::Axis;
-use crate::lang::components::split_tuple;
-use crate::lang::components::{component_name, rewrite_components, visible_name};
+use crate::lang::components::{component_name, rewrite_fields, split_tuple, vector_operation, visible_name};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 use crate::lang::number::Number;
 use crate::lang::tokenizer::{Tok, function_names, tokenize_with};
 use crate::numeric::compile::compile;
-use crate::work_out::{Constants, parse_in, parse_keeping};
+use crate::work_out::{Constants, parse_in, parse_keeping, vector_operation_parts};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
 /// so this keeps tokenizing fast.
@@ -97,12 +96,27 @@ impl Definition {
         (rest.is_empty() && parts.len() > 1).then_some(parts)
     }
 
+    /// How many components this definition's vector field has: a tuple's, or those of a body
+    /// that is one operation giving a vector (Step 9b): `curl(F)` and `cross(F, G)` in
+    /// three parameters, `grad(f)` and `nabla f` in two or three.
+    #[must_use]
+    pub fn vector_length(&self) -> Option<usize> {
+        if let Some(parts) = self.vector_parts() {
+            return Some(parts.len());
+        }
+        let k = self.params.len();
+        match vector_operation(&self.body)? {
+            "grad" => (2..=3).contains(&k).then_some(k),
+            _curl_or_cross => (k == 3).then_some(3),
+        }
+    }
+
     /// The names in `defined` this definition's body refers to.
     #[must_use]
     pub fn references(&self, defined: &[Definition]) -> BTreeSet<String> {
         let (variables, functions) = name_sets(defined, &self.params);
         let vectors = vector_lengths(defined);
-        let Ok(body) = rewrite_components(&self.body, &vectors) else { return BTreeSet::new() };
+        let Ok(body) = rewrite_fields(&self.body, &vectors, &functions) else { return BTreeSet::new() };
         let Ok(tokens) = tokenize_with(&body, &variables, &functions) else { return BTreeSet::new() };
         tokens
             .into_iter()
@@ -119,7 +133,7 @@ impl Definition {
 
 /// Each vector field among `defined`, and how many components it has.
 fn vector_lengths(defined: &[Definition]) -> BTreeMap<String, usize> {
-    defined.iter().filter_map(|d| Some((d.name.clone(), d.vector_parts()?.len()))).collect()
+    defined.iter().filter_map(|d| Some((d.name.clone(), d.vector_length()?))).collect()
 }
 
 /// `a = 2` or `f(x, y) = x*y`: the text that reads back to the same definition.
@@ -402,9 +416,9 @@ impl Definitions {
                 names.insert(name.to_string());
                 resolved.broken.insert(name.to_string());
                 // a broken vector field's components read as names too, and are broken
-                if let Some(parts) = considered[i].vector_parts() {
-                    resolved.vectors.insert(name.to_string(), parts.len());
-                    for index in 0..parts.len().min(3) {
+                if let Some(count) = considered[i].vector_length() {
+                    resolved.vectors.insert(name.to_string(), count);
+                    for index in 0..count.min(3) {
                         resolved.functions.insert(component_name(name, index));
                         resolved.broken.insert(component_name(name, index));
                     }
@@ -445,11 +459,30 @@ impl Definitions {
     /// A vector field's parameters and its components (`F(x, y, z) = (…, …, …)`, Step 9a),
     /// each with every definition it uses written out.
     pub(crate) fn vector(&self, name: &str) -> Option<(&[String], Vec<&Expr>)> {
+        self.vector_as(name, Constants::Values)
+    }
+
+    /// `vector` (and `function_as`), with constants as `constants` says.
+    pub(crate) fn vector_as(&self, name: &str, constants: Constants) -> Option<(&[String], Vec<&Expr>)> {
         match self.resolved.get(name)? {
-            Resolved::Vector { params, parts } => {
-                Some((params, parts.iter().map(|(body, _)| body).collect()))
-            }
+            Resolved::Vector { params, parts } => Some((
+                params,
+                parts
+                    .iter()
+                    .map(|(body, naming)| if constants == Constants::Values { body } else { naming })
+                    .collect(),
+            )),
             Resolved::Constant(_) | Resolved::Function { .. } => None,
+        }
+    }
+
+    /// A function's parameters and body, with constants as `constants` says.
+    pub(crate) fn function_as(&self, name: &str, constants: Constants) -> Option<(&[String], &Expr)> {
+        match self.resolved.get(name)? {
+            Resolved::Function { params, body, naming_constants } => {
+                Some((params, if constants == Constants::Values { body } else { naming_constants }))
+            }
+            Resolved::Constant(_) | Resolved::Vector { .. } => None,
         }
     }
 
@@ -466,7 +499,7 @@ impl Definitions {
     pub fn broken_names_in(&self, text: &str) -> Vec<String> {
         let mut names = BTreeSet::new();
         for part in text.split('=') {
-            let Ok(part) = rewrite_components(part, &self.vectors) else { continue };
+            let Ok(part) = rewrite_fields(part, &self.vectors, &self.functions) else { continue };
             let Ok(tokens) = tokenize_with(&part, &self.constants, &self.functions) else { continue };
             for token in tokens {
                 if let Tok::Variable(name) | Tok::UserFunction(name) = token.tok
@@ -490,6 +523,13 @@ impl Definitions {
         let params: BTreeSet<String> = def.params.iter().cloned().collect();
         if let Some(texts) = def.vector_parts() {
             return self.resolve_vector(def, &texts, &params);
+        }
+        if def.vector_length().is_some() {
+            // the whole body is an operation giving a vector field (Step 9b)
+            return Ok(Resolved::Vector {
+                params: def.params.clone(),
+                parts: vector_operation_parts(&def.name, &def.body, &def.params, self)?,
+            });
         }
         let body = parse_in(&def.body, self, &params)?;
         let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
@@ -700,7 +740,7 @@ fn name_sets(defined: &[Definition], params: &[String]) -> (BTreeSet<String>, BT
     for def in defined {
         if def.is_function() {
             functions.insert(def.name.clone());
-            let components = def.vector_parts().map_or(0, |parts| parts.len().min(3));
+            let components = def.vector_length().map_or(0, |count| count.min(3));
             functions.extend((0..components).map(|index| component_name(&def.name, index)));
         } else {
             variables.insert(def.name.clone());

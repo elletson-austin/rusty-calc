@@ -23,6 +23,7 @@ use mathcore::{
     Definition, Definitions, MathError, Problem, is_definition, is_ode, is_parametric, meaning,
     parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_solution_with,
     parse_tangent_with, plane_field, split_restrictions, split_tangent_text, vector_field,
+    vector_operation_value,
 };
 
 use crate::actions::checked_definition;
@@ -321,6 +322,9 @@ pub fn read(lines: &[Line]) -> Reading {
                 // checked by drawing it (or reading the system), without keeping the plot
                 let checked = if is_ode(formula) {
                     parse_ode_with(formula, &resolved).map(|_| ())
+                } else if let Some(vector) = vector_operation_value(formula, &resolved) {
+                    // `curl(F)` on its own names a field and draws nothing (Step 9b)
+                    vector.map(|_| ())
                 } else {
                     Plot::from_text(formula, &resolved, line.color).map(|_| ())
                 };

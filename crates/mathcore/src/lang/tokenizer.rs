@@ -9,8 +9,26 @@ use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
 /// worked out while parsing.
-const CALCULUS: [&str; 10] =
-    ["diff", "integrate", "tangent", "hessdet", "taylor", "approx", "expand", "factor", "apart", "rootsum"];
+const CALCULUS: [&str; 17] = [
+    "diff",
+    "integrate",
+    "tangent",
+    "hessdet",
+    "taylor",
+    "approx",
+    "expand",
+    "factor",
+    "apart",
+    "rootsum",
+    // field operations (Step 9b); `nabla f` is rewritten to `grad(f)` before reading
+    "div",
+    "curl",
+    "grad",
+    "norm",
+    "dot",
+    "cross",
+    "nabla",
+];
 
 /// Every name the tokenizer reads as a function. Every other letter is a variable.
 pub fn function_names() -> impl Iterator<Item = &'static str> {

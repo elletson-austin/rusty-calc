@@ -11,13 +11,15 @@
 //! in the order the text was read, so it does what the parser did when it worked these out
 //! while reading. `diff` and `integrate` stay in the tree (`Expr::Diff`, `Expr::Integrate`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::definitions::Definitions;
+use crate::field_ops::{FieldOp, Operand, apply};
 use crate::lang::analysis::sum_call;
+use crate::lang::components::{MARK, marked_name, rewrite_fields};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
-    BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, depth, lift_guards, size,
+    BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, depth, free_vars, lift_guards, size,
 };
 use crate::lang::number::Number;
 use crate::lang::parser::{TOO_DEEP, read};
@@ -64,23 +66,117 @@ pub(crate) fn parse_keeping(
     params: &BTreeSet<String>,
     constants: Constants,
 ) -> Result<Expr> {
-    let mut variables = defs.constant_names().clone();
-    variables.extend(params.iter().cloned());
-    // `F(…).x`, a vector field's component, is read as a call to a function (Step 9a)
-    let text = crate::lang::components::rewrite_components(text, defs.vectors())?;
-    let syntax = read(&text, &variables, defs.function_names())?;
-    let expr = WorkOut { defs, constants, inlined: 0 }.expr(&syntax)?;
-    // The reader counts as it builds, so this is a final check on a tree of bounded size.
-    if depth(&expr) > MAX_DEPTH {
-        return Err(MathError::new(format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)")));
-    }
+    let syntax = read_text(text, defs, params)?;
+    let expr = WorkOut { defs, constants, inlined: 0, axes: None }.expr(&syntax)?;
+    checked(&expr)?;
     // conditions written (or worked out) anywhere go to the top, where they print once
     Ok(lift_guards(&expr))
+}
+
+/// `text` read, after `F(…).x` (a vector field's component: a call to a function, Step 9a)
+/// and the operands of field operations (Step 9b) are rewritten.
+fn read_text(text: &str, defs: &Definitions, params: &BTreeSet<String>) -> Result<Syntax> {
+    let mut variables = defs.constant_names().clone();
+    variables.extend(params.iter().cloned());
+    let text = rewrite_fields(text, defs.vectors(), defs.function_names())?;
+    if text.contains(MARK) {
+        // an operand is a name (`Fᵛ`), not a call
+        variables.extend(defs.function_names().iter().map(|name| format!("{name}{MARK}")));
+    }
+    read(&text, &variables, defs.function_names())
+}
+
+/// The reader counts as it builds, so this is a final check on a tree of bounded size.
+fn checked(expr: &Expr) -> Result<()> {
+    if depth(expr) > MAX_DEPTH {
+        return Err(MathError::new(format!("{TOO_DEEP} (more than {MAX_DEPTH} levels)")));
+    }
+    Ok(())
+}
+
+/// `text`, a field operation (`curl(F)`, `grad(f)`) as a whole, as the number of components
+/// of the vector field it gives (Step 9b): what a bare row of one is, which names it and
+/// draws nothing. `None` when `text` isn't one; `Some(Err)` when it is but doesn't work out.
+pub(crate) fn vector_operation_value(text: &str, defs: &Definitions) -> Option<Result<usize>> {
+    crate::lang::components::vector_operation(text)?;
+    let worked = read_text(text, defs, &BTreeSet::new()).and_then(|syntax| {
+        let mut work = WorkOut { defs, constants: Constants::Values, inlined: 0, axes: None };
+        work.operand(&syntax)
+    });
+    Some(worked.and_then(|operand| match operand {
+        Operand::Vector { parts, .. } => Ok(parts.len()),
+        Operand::Scalar { .. } => Err(MathError::new(format!("{text} is a scalar, not a vector field"))),
+    }))
+}
+
+/// A definition's body that is one operation giving a vector field (`curl(F)`, `grad(f)`),
+/// as the components in the definition's `params` (Step 9b): each component with its
+/// constants' values, and with their names (`Constants::Names`).
+pub(crate) fn vector_operation_parts(
+    name: &str,
+    body: &str,
+    params: &[String],
+    defs: &Definitions,
+) -> Result<Vec<(Expr, Expr)>> {
+    let names: BTreeSet<String> = params.iter().cloned().collect();
+    let syntax = read_text(body, defs, &names)?;
+    let mut both = Vec::with_capacity(2);
+    for constants in [Constants::Values, Constants::Names] {
+        let mut work = WorkOut { defs, constants, inlined: 0, axes: Some(params.to_vec()) };
+        let parts = match work.operand(&syntax)? {
+            Operand::Vector { vars, parts } if vars.len() == params.len() => {
+                // the field's variables, written as the definition's parameters
+                let values: BTreeMap<String, Expr> =
+                    vars.into_iter().zip(params.iter().map(|p| Expr::Var(p.clone()))).collect();
+                let mut renamed = Vec::with_capacity(parts.len());
+                for part in &parts {
+                    renamed.push(crate::cas::calculus::substitute_all(part, &values)?);
+                }
+                renamed
+            }
+            Operand::Vector { parts, .. } => {
+                let (n, k) = (parts.len(), params.len());
+                return Err(MathError::new(format!(
+                    "{name} has {k} parameters, but {body} has {n} components"
+                )));
+            }
+            Operand::Scalar { .. } => {
+                return Err(MathError::new(format!(
+                    "{name} has {} parameters, but {body} is a scalar, not a vector field \
+                     (the curl of a field in the plane is a scalar: use two parameters)",
+                    params.len()
+                )));
+            }
+        };
+        both.push(parts);
+    }
+    let (Some(naming), Some(values)) = (both.pop(), both.pop()) else { return Ok(Vec::new()) };
+    let mut parts = Vec::with_capacity(values.len());
+    for (value, naming) in values.iter().zip(&naming) {
+        for e in [value, naming] {
+            checked(e)?;
+            let stray: Vec<String> = free_vars(e)
+                .into_iter()
+                .filter(|v| !params.contains(v) && !defs.constant_names().contains(v))
+                .collect();
+            if !stray.is_empty() {
+                return Err(MathError::new(format!(
+                    "unknown variable(s) {}: a function uses only its parameters",
+                    stray.join(", ")
+                )));
+            }
+        }
+        parts.push((lift_guards(value), lift_guards(naming)));
+    }
+    Ok(parts)
 }
 
 struct WorkOut<'a> {
     defs: &'a Definitions,
     constants: Constants,
+    /// A definition's parameters, in order, when its whole body is being worked out as a
+    /// vector field: the variables `grad` takes partials in (Step 9b).
+    axes: Option<Vec<String>>,
     /// Nodes added by writing out calls to defined functions, so far. Bounded by `MAX_SIZE`:
     /// each call is checked on its own, and this stops many calls adding up.
     inlined: usize,
@@ -100,12 +196,86 @@ impl WorkOut<'_> {
                 let left = self.expr(left)?;
                 self.expr(right).map(|right| fraction(*op, left, right))
             }
-            Syntax::Call { name, args, pos } => self.all(args).and_then(|args| build_call(name, args, *pos)),
+            Syntax::Call { name, args, pos } => match FieldOp::from_name(name) {
+                Some(op) => self.field_scalar(op, args, *pos),
+                None => self.all(args).and_then(|args| build_call(name, args, *pos)),
+            },
             Syntax::UserCall { name, args, pos } => self.write_out(name, args, *pos),
             Syntax::Factorial(operand) => self.expr(operand).map(|e| Expr::call(Func::Factorial, e)),
             Syntax::Abs(operand) => self.expr(operand).map(|e| Expr::call(Func::Abs, e)),
             Syntax::Guarded(value, conditions) => self.guarded(value, conditions),
             Syntax::Piecewise { pieces, otherwise } => self.piecewise(pieces, otherwise.as_deref()),
+        }
+    }
+
+    /// A field operation in a scalar formula: its result must be a number-valued function.
+    #[inline(never)]
+    fn field_scalar(&mut self, op: FieldOp, args: &[Syntax], pos: usize) -> Result<Expr> {
+        match self.operation(op, args, pos)? {
+            Operand::Scalar { expr, .. } => Ok(expr),
+            Operand::Vector { .. } => Err(MathError::at(
+                format!(
+                    "{0}() gives a vector field, not a number: use norm({0}(…)) for its size, or \
+                     define G(x, y, z) = {0}(…) and use G(…).x",
+                    op.name()
+                ),
+                pos,
+            )),
+        }
+    }
+
+    /// `op` applied to its arguments, each a vector field, a function's name or a formula.
+    #[inline(never)]
+    fn operation(&mut self, op: FieldOp, args: &[Syntax], pos: usize) -> Result<Operand> {
+        let mut operands = Vec::with_capacity(args.len());
+        for arg in args {
+            operands.push(self.operand(arg)?);
+        }
+        let result = apply(op, operands, self.axes.as_deref()).map_err(|e| MathError::at(e.message, pos))?;
+        let nodes = match &result {
+            Operand::Scalar { expr, .. } => size(expr),
+            Operand::Vector { parts, .. } => parts.iter().map(size).sum(),
+        };
+        self.inlined = self.inlined.saturating_add(nodes);
+        if self.inlined > MAX_SIZE {
+            let message =
+                format!("Too much to write out: the operations add up to more than {MAX_SIZE} nodes");
+            return Err(MathError::at(message, pos));
+        }
+        Ok(result)
+    }
+
+    /// An argument of a field operation: a marked name (a vector field or a function), an
+    /// operation giving a field, or a formula.
+    #[inline(never)]
+    fn operand(&mut self, syntax: &Syntax) -> Result<Operand> {
+        if let Syntax::Name { name, pos } = syntax
+            && let Some(base) = marked_name(name)
+        {
+            return self.named_operand(base, *pos);
+        }
+        if let Syntax::Call { name, args, pos } = syntax
+            && let Some(op) = FieldOp::from_name(name)
+        {
+            return self.operation(op, args, *pos);
+        }
+        let expr = self.expr(syntax)?;
+        let vars = free_vars(&expr).into_iter().filter(|v| !self.defs.constant_names().contains(v)).collect();
+        Ok(Operand::Scalar { vars, expr })
+    }
+
+    /// A vector field or a function, by name.
+    #[inline(never)]
+    fn named_operand(&self, name: &str, pos: usize) -> Result<Operand> {
+        if self.defs.is_broken(name) {
+            return Err(MathError::at(format!("uses {name}, which has an error"), pos));
+        }
+        if let Some((vars, parts)) = self.defs.vector_as(name, self.constants) {
+            return Ok(Operand::Vector { vars: vars.to_vec(), parts: parts.into_iter().cloned().collect() });
+        }
+        match self.defs.function_as(name, self.constants) {
+            Some((vars, body)) => Ok(Operand::Scalar { vars: vars.to_vec(), expr: body.clone() }),
+            None => Err(MathError::at(format!("{name} isn't a function or a vector field"), pos)),
         }
     }
 
@@ -447,7 +617,7 @@ mod tests {
         // -3 and 1/3 are numbers, also when a constant's value makes them so
         let defs = Definitions::default();
         let expr = |text: &str| {
-            WorkOut { defs: &defs, constants: Constants::Values, inlined: 0 }
+            WorkOut { defs: &defs, constants: Constants::Values, inlined: 0, axes: None }
                 .expr(&read(text, &BTreeSet::new(), &BTreeSet::new()).unwrap())
                 .unwrap()
         };

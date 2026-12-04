@@ -1,6 +1,6 @@
 # Step 9b: field operations
 
-Status: decided; nothing built · Front: S (Step 9; R3's typed results, D2's first uses) · Touches: mathcore (lang/ for the `nabla` word; the top: the operations on vector fields, worked out while parsing), document (reading a definition whose body is an operation), render (nothing new: 9a's arrows)
+Status: built (2026-12-04; see "Step 9b as built") · Front: S (Step 9; R3's typed results, D2's first uses) · Touches: mathcore (lang/ for the `nabla` word; the top: the operations on vector fields, worked out while parsing), document (reading a definition whose body is an operation), render (nothing new: 9a's arrows)
 Dates: discussed and decided 2026-12-04
 
 The second slice of Step 9, after 9a (`vectors.md`): the operations of a vector calculus
@@ -46,6 +46,41 @@ one per component, like `hessdet` (O3's decision 3: operations go component by c
   `arrows` under it is the same drawing.
 - **Bounds.** The partials are `diff`'s, bounded as it is; a stress case for the deepest
   F and for curl of curl of curl.
+
+## Step 9b as built (2026-12-04)
+
+- **Where.** `mathcore/src/field_ops.rs` (rank 0 among the top files; pure: `FieldOp`,
+  `Operand::{Vector, Scalar}`, `apply`) is the mathematics, each partial from `diff`, each
+  component simplified, size and depth checked. `work_out.rs` finds the operands.
+- **Operands without touching the grammar.** Before reading, `lang/components.rs`'s
+  `rewrite_operands` marks each bare defined-function name inside an operation's arguments
+  with a modifier letter (`div(F)` is read as `div(Fᵛ)`, a name, so the reader accepts it),
+  writes `nabla f` / `nabla (…)` as `grad(fᵛ)` / `grad(…)`, and `|F|` with F a vector field as
+  `norm(Fᵛ)`: decided there, where the definitions are known. `WorkOut::operand` turns a
+  marked name into the field or function, a nested operation into its result (so
+  `div(curl(F))`, `curl(grad(f))` compose), anything else into a scalar formula.
+- **A definition whose whole body is `curl(F)`, `cross(F, G)`, `grad(f)` or `nabla f`** is a
+  vector field: `Definition::vector_length` counts its components from its parameters (3 for
+  curl/cross in three parameters; 2 or 3 for grad), before anything is resolved, so the field
+  is a name for others. Its components are renamed to the definition's parameters
+  (`G(a, b, c) = curl(F)`), `grad` takes its partials in them (a function's extra variable is
+  an error, a missing one a 0 partial). `div`, `norm`, `dot`, and the 2D `curl` give scalars,
+  usable in any formula; a vector in a scalar formula is a message (`curl() gives a vector
+  field, not a number: …`).
+- **Bare rows.** `curl(F)` on a row of its own reads as an `Item::Function` that draws
+  nothing and has no "+" menu (`mathcore::vector_operation_value`); `arrows` under it is the
+  usual error. A bare `div(F)` is an ordinary formula row.
+- **Reserved.** `div curl grad norm dot cross nabla` are built-in names (the tokenizer's
+  list), so they can't be defined; this changes how a run of letters splits (`dot` is no
+  longer d·o·t).
+- **Choices.** Operations apply only to named fields/functions, formulas (grad), and nested
+  operations; not to `F(1, 2, 3)` calls. A field's own variable names are used when an
+  operation is inside a scalar formula (`d(u, v) = div(F)` with F(x, y) says unknown
+  variables); in a whole-body definition they are renamed. `|F|` works for a bare field name
+  only.
+- **Tests.** `mathcore/tests/field_ops.rs`, `document/tests/field_operations.rs`, the property
+  `curl_of_grad_and_div_of_curl_vanish`, and the stress case
+  `field_operations_on_the_deepest_fields_are_bounded`.
 
 ## Later
 

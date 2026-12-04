@@ -43,6 +43,14 @@ pub fn vector_call(text: &str, defs: &Definitions) -> Option<(String, usize)> {
     None
 }
 
+/// If `text` is a field operation giving a vector field as a whole (`curl(F)`, `grad(f)`,
+/// `nabla f`, `cross(F, G)`; Step 9b), how many components that field has, or why it doesn't
+/// work out. `None` for any other text. A bare row of one names a field and draws nothing.
+#[must_use]
+pub fn vector_operation_value(text: &str, defs: &Definitions) -> Option<Result<usize>> {
+    crate::work_out::vector_operation_value(text, defs)
+}
+
 /// A vector field ready to draw: ℝ² → ℝ² in x, y, or ℝ³ → ℝ³ in x, y, z, one compiled
 /// component each.
 #[derive(Debug, Clone, PartialEq)]

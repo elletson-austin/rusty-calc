@@ -1274,3 +1274,40 @@ fn taylor_of_a_wide_fraction_is_bounded() {
         }
     }
 }
+
+/// Step 9b: field operations on the deepest components, and curl of curl of curl. Each
+/// either works or says it's too deep or too big, on a 1 MB stack.
+#[test]
+fn field_operations_on_the_deepest_fields_are_bounded() {
+    for (name, make) in shapes() {
+        let n = (1..=4 * MAX_DEPTH)
+            .take_while(|n| parse(&make(*n).replace('x', "(x*y*z)")).is_ok())
+            .last()
+            .expect("small ones parse");
+        let text = make(n).replace('x', "(x*y*z)");
+        let result = on_small_stack(120, move || {
+            let texts = [
+                format!("F(x, y, z) = ({text}, y*z, {text})"),
+                "G(x, y, z) = curl(F)".to_string(),
+                "H(x, y, z) = curl(G)".to_string(),
+                "K(x, y, z) = curl(H)".to_string(),
+                "d(x, y, z) = div(K) + |G| + dot(H, F)".to_string(),
+                "g(x, y, z) = grad(d)".to_string(),
+                "w(x, y, z) = div(curl(curl(F)))".to_string(),
+            ];
+            let list: Vec<_> = texts.iter().map(|t| mathcore::parse_definition(t).unwrap()).collect();
+            let (defs, problems) = mathcore::Definitions::resolve_each(&list);
+            for problem in problems.into_iter().flatten() {
+                let message = problem.to_string();
+                let allowed = ["too deeply", "too big", "too long", "Too much", "too large", "has an error"];
+                if !allowed.iter().any(|a| message.contains(a)) {
+                    return Err(message);
+                }
+            }
+            let _ = mathcore::parse_with("curl(curl(curl(F)))", &defs);
+            let _ = mathcore::parse_with("div(curl(F)) + norm(grad(div(F)))", &defs);
+            Ok::<(), String>(())
+        });
+        assert!(result.is_ok(), "{name}: {result:?}");
+    }
+}

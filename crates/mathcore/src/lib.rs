@@ -32,6 +32,7 @@ mod numeric;
 
 mod definitions;
 mod equation;
+mod field_ops;
 mod hessdet;
 mod meaning;
 mod ode;
@@ -105,5 +106,5 @@ pub use sampling::{
 };
 pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
 pub use taylor::{MAX_TAYLOR_ORDER, taylor};
-pub use vector::{VectorField, vector_call, vector_field};
+pub use vector::{VectorField, vector_call, vector_field, vector_operation_value};
 pub use work_out::{parse, parse_naming_constants, parse_with};

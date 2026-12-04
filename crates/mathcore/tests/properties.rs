@@ -2468,6 +2468,32 @@ proptest! {
         }
         prop_assert!((value - v).abs() <= 1e-9 * (1.0 + v.abs()) && (slope - s).abs() <= 1e-9 * (1.0 + s.abs()));
     }
+
+    /// Step 9b: the curl of a gradient is zero, and the divergence of a curl is zero.
+    #[test]
+    fn curl_of_grad_and_div_of_curl_vanish(
+        a in -3i32..4, b in -3i32..4, c in -3i32..4, p in 1u32..4, q in 1u32..4,
+        x in -2.0f64..2.0, y in -2.0f64..2.0, z in -2.0f64..2.0
+    ) {
+        let list: Vec<_> = [
+            format!("f(x, y, z) = {a}*x^{p}*y + {b}*sin(y*z) + {c}*z^{q}*exp(x)"),
+            format!("F(x, y, z) = ({a}*y*z^{q}, {b}*x^{p} + sin(z), {c}*x*y*exp(z))"),
+            "g(x, y, z) = curl(grad(f))".to_string(),
+            "h(x, y, z) = div(curl(F))".to_string(),
+        ]
+        .iter()
+        .map(|t| mathcore::parse_definition(t).unwrap())
+        .collect();
+        let defs = mathcore::Definitions::new(&list).unwrap();
+        let at = [x, y, z];
+        let (g, h) = (mathcore::vector_field("g", &defs).unwrap(), mathcore::parse_with("h(x, y, z)", &defs).unwrap());
+        let scale = 1.0 + x.abs().powi(4) + y.abs().powi(4) + z.abs().powi(4);
+        for part in g.at(&at) {
+            prop_assert!(part.abs() <= 1e-9 * scale, "{part}");
+        }
+        let h = compile(&h, &["x", "y", "z"]).unwrap().eval(&at);
+        prop_assert!(h.abs() <= 1e-9 * scale, "{h}");
+    }
 }
 
 proptest! {

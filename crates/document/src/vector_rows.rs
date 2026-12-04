@@ -1,7 +1,7 @@
 //! Vector fields in the document (Step 9a, docs/design/vectors.md): `show F(1, 2, 3)`, and
 //! which rows can be drawn with `arrows`. Pure, like every action.
 
-use mathcore::vector_call;
+use mathcore::{vector_call, vector_operation_value};
 
 use crate::actions::{self, Outcome};
 use crate::document::{Document, ObjectId};
@@ -31,7 +31,12 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
 /// definition of a vector field that works.
 #[must_use]
 pub fn is_drawable_row(doc: &Document, row: ObjectId) -> bool {
-    let formula = matches!(doc.reading_of(row).map(|r| &r.item), Some(Item::Function(_) | Item::Plot(_)));
+    let formula = match doc.reading_of(row).map(|r| &r.item) {
+        // a bare `curl(F)` names a field; nothing to draw it with (Step 9b)
+        Some(Item::Function(text)) => vector_operation_value(text, doc.resolved()).is_none(),
+        Some(Item::Plot(_)) => true,
+        Some(Item::Blank | Item::Comment | Item::Definition(_) | Item::Error(_)) | None => false,
+    };
     formula || is_vector_row(doc, row)
 }
 
