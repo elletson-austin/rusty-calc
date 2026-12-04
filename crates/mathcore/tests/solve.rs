@@ -6,11 +6,15 @@ mod common;
 
 use common::{p, roots_hold};
 use mathcore::{
-    Definitions, Expr, MathError, Solutions, expand, parse_definition, simplify, solve_with, substitute,
+    Answer, Definitions, Expr, MathError, Solutions, expand, parse_definition, simplify, solve_with,
+    substitute,
 };
 
 fn solve(args: &str) -> mathcore::Result<Solutions> {
-    solve_with(&format!("solve({args})"), &Definitions::default())
+    solve_with(&format!("solve({args})"), &Definitions::default()).map(|answer| match answer {
+        Answer::Equation(solutions) => solutions,
+        Answer::System(system) => panic!("solve({args}) is one equation, not the system {system}"),
+    })
 }
 
 /// `solve(args)`, printed. Also checks that each root makes the equation hold exactly.

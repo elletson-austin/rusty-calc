@@ -1,7 +1,7 @@
 //! The homemade CAS (Track C, docs/design/cas/): canonical forms (`Canon`), `simplify` with
 //! the guards of what cancelled, polynomials (`Poly`), `factor`, partial fractions
-//! (`apart`), exact linear systems (`linear`, with `modular`), and derivatives
-//! (`calculus`).
+//! (`apart`), exact linear systems (`linear`, with `modular`; solved as equations in
+//! `system`), and derivatives (`calculus`).
 //!
 //! One of mathcore's concerns (docs/design/organization.md, O6): exact work, using only
 //! `exact` and `lang`. It never evaluates numerically (nothing from `numeric`; O2), though
@@ -20,4 +20,5 @@ pub(crate) mod poly;
 pub(crate) mod risch;
 pub(crate) mod simplify;
 pub(crate) mod solve;
+pub(crate) mod system;
 pub(crate) mod trig_integrals;

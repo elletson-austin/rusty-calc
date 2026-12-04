@@ -23,7 +23,7 @@
 //! at most `modular::MAX_PRIMES` of them modulo primes.
 
 use crate::cas::modular::{self, Crt};
-use crate::exact::{Field, Integer, ModP, Rational};
+use crate::exact::{Field, Integer, MAX_BITS, ModP, Rational};
 
 /// The most unknowns a system may have.
 pub const MAX_UNKNOWNS: usize = 64;
@@ -99,7 +99,46 @@ fn solve_by_primes(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Ratio
 /// ```
 #[must_use]
 pub fn nullspace(rows: &[Vec<Rational>], n: usize) -> Option<Vec<Vec<Rational>>> {
-    if n > MAX_UNKNOWNS || rows.len() > 2 * MAX_UNKNOWNS || rows.iter().any(|row| row.len() != n) {
+    if rows.iter().any(|row| row.len() != n) {
+        return None;
+    }
+    let (m, pivots) = reduce(rows, n)?;
+    let free = (0..n).filter(|c| !pivots.contains(c));
+    let basis = free
+        .map(|free| {
+            let mut u = vec![Rational::ZERO; n];
+            u[free] = Rational::ONE;
+            for (row, &col) in pivots.iter().enumerate() {
+                u[col] = -&m[row][free];
+            }
+            u
+        })
+        .collect();
+    Some(basis)
+}
+
+/// `rows` in reduced echelon form over the fractions (Gauss–Jordan), eliminating in their
+/// first `n` columns only: the columns after them (a right-hand side, C4e's systems) are
+/// carried along. With the pivot column of each reduced row, in order: row r has a 1 in
+/// column `pivots[r]`, and 0 in that column everywhere else; the rows past the pivots are 0
+/// in the first `n` columns. What `nullspace` and a system with no single solution
+/// (`cas/system.rs`) read their answers from. `None` past `MAX_UNKNOWNS` unknowns (plus
+/// one column) or 2·`MAX_UNKNOWNS` rows, for rows of different lengths or shorter than
+/// `n`, or on overflow.
+///
+/// ```text
+/// x + y = 1      [1 1 | 1]   →   [1 1 | 1]   pivots [0]: x = 1 − y, y free
+/// 2x + 2y = 2    [2 2 | 2]       [0 0 | 0]
+/// ```
+#[must_use]
+pub fn reduce(rows: &[Vec<Rational>], n: usize) -> Option<(Vec<Vec<Rational>>, Vec<usize>)> {
+    let width = rows.first().map_or(n, Vec::len);
+    if n > MAX_UNKNOWNS
+        || width < n
+        || width > MAX_UNKNOWNS + 1
+        || rows.len() > 2 * MAX_UNKNOWNS
+        || rows.iter().any(|row| row.len() != width)
+    {
         return None;
     }
     let mut m = rows.to_vec();
@@ -124,18 +163,26 @@ pub fn nullspace(rows: &[Vec<Rational>], n: usize) -> Option<Vec<Vec<Rational>>>
         }
         pivots.push(col);
     }
-    let free = (0..n).filter(|c| !pivots.contains(c));
-    let basis = free
-        .map(|free| {
-            let mut u = vec![Rational::ZERO; n];
-            u[free] = Rational::ONE;
-            for (row, &col) in pivots.iter().enumerate() {
-                u[col] = -&m[row][free];
-            }
-            u
-        })
-        .collect();
-    Some(basis)
+    Some((m, pivots))
+}
+
+/// What eliminating in `rows` (one per equation, a right-hand side included or not) may
+/// cost, in steps on i128s (`Field::size`, I3a): a step for each entry of each row against
+/// each pivot, each the size² of the numbers on the way. Those are minors of the rows (as
+/// fractions of them), so their size is at most the sum over the rows of each row's
+/// largest entry (Hadamard's bound, in words), and at most `MAX_BITS` (past it a number
+/// overflows). For a caller to refuse a system before the work, as C4e's `solve` does:
+/// thirty-two unknowns with entries of thousands of bits took half a minute in a debug
+/// build to overflow.
+#[must_use]
+pub fn elimination_work(rows: &[Vec<Rational>]) -> usize {
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let largest = |row: &Vec<Rational>| row.iter().map(Field::size).max().unwrap_or(1);
+    let words = rows.iter().map(largest).fold(0usize, usize::saturating_add);
+    // a fraction counts three times its words (`Field::size`), and none passes MAX_BITS
+    let cap = usize::try_from(MAX_BITS.div_ceil(128)).unwrap_or(usize::MAX).saturating_mul(3);
+    let size = words.clamp(1, cap);
+    rows.len().saturating_mul(width).saturating_mul(width).saturating_mul(size.saturating_mul(size))
 }
 
 /// Whether `u` solves `rows`·u = `rhs` exactly; `None` on overflow.

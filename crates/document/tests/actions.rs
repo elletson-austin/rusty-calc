@@ -420,6 +420,13 @@ fn solve_prints_the_roots() {
     // C4b: the non-real roots are noted (decision 6)
     let out = solve(&doc, "solve(x^2 + 1 = 0, x)");
     assert_eq!(out.value.as_deref(), Some("no real solutions; in ℂ: x = -i or x = i"));
+    // C4e: linear systems, the free unknowns as parameters
+    let out = document::commands::run(&doc, "solve(x + y = 3, x - y = 1, x, y)");
+    assert_eq!(out.messages[0].text, "solve(x + y = 3, x - y = 1, x, y): x = 2, y = 1");
+    let out = solve(&doc, "solve(x + y = 1, 2x + 2y = 2, x, y)");
+    assert_eq!(out.value.as_deref(), Some("x = 1 - y; y free"));
+    let out = solve(&doc, "solve(x + y = 1, x + y = 2, x, y)");
+    assert_eq!(out.value.as_deref(), Some("no solutions"));
 }
 
 #[test]

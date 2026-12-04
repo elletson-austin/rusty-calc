@@ -50,10 +50,11 @@ pub use cas::calculus::{diff, expand_calculus, hessian_det, substitute, substitu
 pub use cas::canon::{Canon, expand};
 pub use cas::factor::{PolyFactors, factor};
 pub use cas::integrate::{Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, definite};
-pub use cas::linear::{MAX_UNKNOWNS, nullspace, solve_linear};
+pub use cas::linear::{MAX_UNKNOWNS, elimination_work, nullspace, solve_linear};
 pub use cas::poly::{MAX_POLY_DEGREE, MAX_SEQUENCE_WORK, Poly, SquareFree, Subresultants};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use cas::solve::{Solutions, solve_equation};
+pub use cas::system::{MAX_SYSTEM, MAX_SYSTEM_WORK, SystemSolutions, solve_system};
 pub use cas::trig_integrals::MAX_TRIG_POWER;
 pub use exact::{Field, Integer, MAX_BITS, ModP, Rational};
 pub use lang::error::{MathError, Result};
@@ -83,7 +84,7 @@ pub use ode::{
     Solution, VIEW_STEPS, is_ode, parse_ode_with, parse_solution_with, particle_flow, plane_field,
     seed_points,
 };
-pub use solve::solve_with;
+pub use solve::{Answer, solve_with};
 
 pub use definitions::{
     Definition, Definitions, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,

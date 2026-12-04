@@ -953,6 +953,54 @@ fn undoing_is_bounded() {
 }
 
 #[test]
+fn systems_are_bounded() {
+    // C4e: the deepest expressions as one equation of a system, and a product to multiply
+    // out; the most unknowns, with Vandermonde matrices in big powers (one solution: past
+    // MAX_SYSTEM_WORK, and under it), a Hilbert matrix (exact, ill-conditioned), and a
+    // singular one, reduced
+    use mathcore::{BinOp, Expr, MAX_SYSTEM, solve_system};
+    fn int(k: usize) -> Expr {
+        Expr::int(i64::try_from(k).expect("small"))
+    }
+    let mut texts: Vec<String> = shapes()
+        .into_iter()
+        .map(|(_, make)| format!("solve({} = 1, y = 2, x, y)", deepest_accepted(make)))
+        .collect();
+    texts.push(format!("solve({} = 1, x + y = 0, x, y)", "(x + y) * ".repeat(200) + "1"));
+    for text in texts {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(20, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+    let n = MAX_SYSTEM;
+    let unknowns: Vec<String> = (0..n).map(|k| format!("x{k}")).collect();
+    let system = |entry: fn(usize, usize) -> Expr| -> Vec<(Expr, Expr)> {
+        (0..n)
+            .map(|i| {
+                let terms = (0..n).map(|j| Expr::bin(BinOp::Mul, entry(i, j), Expr::var(&format!("x{j}"))));
+                (terms.reduce(|a, b| Expr::bin(BinOp::Add, a, b)).expect("n > 0"), Expr::int(1))
+            })
+            .collect()
+    };
+    // the first is refused by its work before any (it took half a minute to overflow);
+    // the second solves, near the limit
+    let cases: [fn(usize, usize) -> Expr; 4] = [
+        |i, j| Expr::bin(BinOp::Pow, int(i + 2), int(j * 40 + 1)),
+        |i, j| Expr::bin(BinOp::Pow, int(i + 2), int(j * 4 + 1)),
+        |i, j| Expr::bin(BinOp::Div, Expr::int(1), int(i + j + 1)),
+        |i, j| int((i % 3) * (j + 1)),
+    ];
+    for entry in cases {
+        let equations = system(entry);
+        let unknowns = unknowns.clone();
+        let answer = on_small_stack(20, move || solve_system(&equations, &unknowns).map(|s| s.to_string()));
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()));
+    }
+}
+
+#[test]
 fn stepping_odes_is_bounded() {
     // Step 5a: the deepest right sides, the most steps, and a blow-up, on the small stack
     for (_, make) in shapes() {

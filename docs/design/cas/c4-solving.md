@@ -1,6 +1,6 @@
 # C4: solving
 
-Status: decided; C4a, C4b, C4c, C4d built · Front: C · Touches: mathcore (cas/solve.rs, cas/isolate.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
+Status: decided; C4a to C4e built · Front: C · Touches: mathcore (cas/solve.rs, cas/isolate.rs, cas/system.rs, cas/linear.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
 Dates: discussed and decided 2026-11-25
 
 Track C's fourth item (`decisions.md`): exact solving. Settles the ROADMAP collision over
@@ -85,9 +85,10 @@ polynomials built from planted roots give back exactly those roots.
       cos), asin and the other inverses (rhs in their range). Later: polynomials in one
       function (e^(2x) − 3e^x + 2 = 0 as a quadratic in e^x). **Done 2026-12-03**; see
       "C4d as built" below.
-- [ ] **C4e. Linear systems.** Several equations, several unknowns, each linear with
+- [x] **C4e. Linear systems.** Several equations, several unknowns, each linear with
       rational coefficients: `solve_linear`; "no solution" and "infinitely many" (the
-      free unknowns as parameters) reported.
+      free unknowns as parameters) reported. **Done 2026-12-03**; see "C4e as built"
+      below.
 - Later: symbolic coefficients (`solve(a*x = b, x)` → `x = b/a {a ≠ 0}`); Step 7c's
   numeric roots for what's left.
 
@@ -352,3 +353,79 @@ an edge where rounding decides, sin at π/2 or u² at 0, are skipped). Stress:
 A random case of risch_checks' `derivatives_with_exps_in_towers_are_never_proved_to_have_none`
 failed once by float tolerance (e^(x²)³ ≈ 10¹¹ at x = −2.94, 1.5·10⁻⁸ apart against
 10⁻⁹): not touched here, its seed not kept.
+
+## C4e as built (2026-12-03)
+
+`solve(x + y = 3, x - y = 1, x, y)` is `x = 2, y = 1`; `solve(x + y = 1, 2x + 2y = 2, x, y)`
+is `x = 1 - y; y free`; `solve(x + y = 1, x + y = 2, x, y)` is `no solutions`;
+`solve(x + z = 1, y + z = 2, x, y, z)` is `x = 1 - z, y = 2 - z; z free`;
+`solve(x/x + y = 2, x, y)` is `y = 1; x free {x ≠ 0}`. `cas/system.rs` (new) solves;
+top-level `solve.rs` reads the call; `document` needed no change (it prints the answer).
+
+**Reading the call.** Two arguments are C4a–C4d's path, unchanged (`solve(x + y = 1, x)`
+still says y would be a parameter). More than two are a system: the equations, each with
+its `=` (in a system `= 0` isn't implied: `solve(x + y, x - y = 1, x, y)` is refused, as it
+couldn't tell an equation from an unknown), then the unknowns, each a variable name, not
+defined, none twice. `solve_with` returns `Answer` (`Equation(Solutions)` or
+`System(SystemSolutions)`, both `Display`).
+
+**How it solves.** Each equation is lhs − rhs, its domain kept (`simplify::domain`, as
+C4a), and Canon multiplied out (`expanded_on_top`); its terms (`Canon::term_views`) must
+each be an exact number alone or times one unknown to the first power (`row_of`). Anything
+else is "solve can't solve this system exactly yet: … = 0 isn't linear in x, y with
+rational coefficients" (x·y, 1/x, x², π·x, i·x); an approximate number is "solve needs
+exact numbers"; another variable "would be a parameter" (symbolic coefficients are later,
+as for one equation). A square system goes to `solve_linear` (modulo primes, then
+Gauss–Jordan); one that isn't square, or that `solve_linear` finds no single solution for,
+to `linear::reduce`: a reduced row 0 = c ≠ 0 is "no solutions", and an unknown without a
+pivot is free. The domain is checked at the answer with C4a's `still_open` (now
+`pub(crate)`), one pivot's value at a time: a condition that fails is "no solutions"
+(`x/x + y = 2, x = 0`), one that can't be decided stays in braces at the end.
+
+**`linear.rs`:** `nullspace`'s elimination became `reduce(rows, n)` (reduced echelon form
+in the first n columns, the rest carried along, with the pivot columns), shared by
+`nullspace` and systems; and `elimination_work(rows)`, the bound below.
+
+**Bounds.** At most `MAX_SYSTEM` = 32 equations and 32 unknowns (a system is typed by hand;
+only single letters can be typed today, so about 22 is the real limit), and at most
+`MAX_SYSTEM_WORK` = 10⁹ of `elimination_work`: rows × width² × S², S the sum of each row's
+largest `Field::size` (Hadamard's bound on the minors the elimination meets, in i128
+words), capped at `MAX_BITS`' words. Found while building: `solve_linear` on 32 unknowns
+with entries of thousands of bits (a Vandermonde matrix in 2⁴⁰ᵏ⁺¹ and the like) took half a
+minute in a debug build only to overflow, and the fallback to `reduce` would have doubled
+it; refused at once now. Measured under the limit: up to 3.5 ns per unit of work in a
+debug build (16 unknowns with 2500-bit entries, 0.9 s). Typed systems are thousands of
+times under it.
+
+**Choices where the design was silent:**
+
+- **Printing.** The values in the unknowns' order, `x = 2, y = 1` (comma-separated: they
+  hold together, where one equation's roots are alternatives joined by `or`); then the
+  free unknowns, `; y free` or `; y, z free`; all free is `x, y free`; the domain's open
+  conditions last in braces. A value is written as a textbook does, the number first, then
+  each free unknown with its coefficient: `1 - y`, `-y + z`, `2*y`, `1.5 - 0.5*y` (numbers
+  print as everywhere else, so 1/2 is `0.5` and 1/30 `1/30`). Which unknowns go free:
+  the later ones in the order named (pivots are taken left to right), so
+  `solve(x + y = 1, y, x)` gives `y = 1 - x; x free`.
+- An unknown in no equation is free (`solve(x = 1, x, y)` is `x = 1; y free`); equations
+  that hold everywhere are allowed (`x - x = 0`).
+- The free unknowns are the parameters themselves (as SymPy's `linsolve` and
+  Mathematica's `Solve` write them), not new names t₁, t₂.
+
+**Found:** big exact integers print in floating form past 15 digits (`-1.9413757157652e16`
+in a 32-unknown answer): that's `format_number`'s rule everywhere, not touched here, but an
+exact answer printed inexactly is worth a decision (C4a's "a number prints as everywhere
+else" meets its limit).
+
+**Tests:** `tests/systems.rs` (one solution, free unknowns, no solutions, the domain, what
+it refuses, definitions, the caps; every answer substituted back and multiplied out is
+exactly 0, whatever the free unknowns), `tests/solve.rs` (its helper takes `Answer`),
+`document/tests/actions.rs` (the command). Property: `systems_give_back_a_planted_solution`
+(1–4 unknowns, 1–4 random whole rows, sometimes a row the sum of two: never "no solutions",
+every equation exactly 0 at the answer, as many free unknowns as `nullspace` has
+dimensions, the planted values back at the planted free values; with the dependent row's
+right side moved by 1, "no solutions"); planted bug caught: a free unknown's coefficient
+with the wrong sign. Stress: `systems_are_bounded` (the deepest shapes as an equation,
+a product of 200 (x + y)s; 32 unknowns: Vandermonde past and under the work limit,
+Hilbert, singular), ~3 s debug. Fast tier: 1107 tests; the system and linear properties
+ran at 20,000 cases.

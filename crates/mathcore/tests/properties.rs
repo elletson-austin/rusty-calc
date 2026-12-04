@@ -2067,6 +2067,77 @@ proptest! {
     }
 }
 
+// ---- linear systems (C4e) ----------------------------------------------------------
+
+/// A linear system with a planted whole solution: the unknowns (1 to 4 of x, y, z, t), the
+/// rows of whole coefficients (1 to 4 of them), and the planted values. Sometimes a last
+/// row is the sum of the first two, so the rank falls short and unknowns go free. Never one
+/// equation in one unknown: that's `solve_equation`'s.
+fn planted_system() -> impl Strategy<Value = (Vec<String>, Vec<Vec<i64>>, Vec<i64>)> {
+    let sizes = (1usize..=4, 1usize..=4, any::<bool>()).prop_filter("a system", |(n, m, _)| n + m > 2);
+    sizes.prop_flat_map(|(n, m, dependent)| {
+        let unknowns: Vec<String> = ["x", "y", "z", "t"][..n].iter().map(|s| s.to_string()).collect();
+        let rows = prop::collection::vec(prop::collection::vec(-5i64..=5, n), m);
+        let planted = prop::collection::vec(-6i64..=6, n);
+        (Just(unknowns), rows, planted).prop_map(move |(unknowns, mut rows, planted)| {
+            if dependent && rows.len() >= 2 {
+                let sum = rows[0].iter().zip(&rows[1]).map(|(a, b)| a + b).collect();
+                rows.push(sum);
+            }
+            (unknowns, rows, planted)
+        })
+    })
+}
+
+proptest! {
+    /// `solve` on a system with a planted solution (typed as text, so reading it is tested
+    /// too): never "no solutions"; its values make every equation exactly 0 whatever the
+    /// free unknowns are; as many unknowns are free as the nullspace has dimensions; and
+    /// with the free unknowns at their planted values, the others are theirs. With the
+    /// dependent row's right side moved by 1, nothing solves it.
+    #[test]
+    fn systems_give_back_a_planted_solution((unknowns, rows, planted) in planted_system()) {
+        let left = |row: &[i64]| -> String {
+            row.iter().zip(&unknowns).map(|(c, x)| format!("({c})*{x}")).collect::<Vec<_>>().join(" + ")
+        };
+        let right = |row: &[i64]| -> i64 { row.iter().zip(&planted).map(|(c, u)| c * u).sum() };
+        let equations: Vec<String> = rows.iter().map(|row| format!("{} = {}", left(row), right(row))).collect();
+        let text = format!("solve({}, {})", equations.join(", "), unknowns.join(", "));
+        let answer = mathcore::solve_with(&text, &Definitions::default()).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let mathcore::Answer::System(mathcore::SystemSolutions::Solved { values, free, conditions }) = answer else {
+            return Err(TestCaseError::fail(format!("{text}: {answer}")));
+        };
+        prop_assert!(conditions.is_empty(), "{}", text);
+        for row in &rows {
+            let mut at = parse(&format!("{} - ({})", left(row), right(row))).unwrap();
+            for (x, value) in &values {
+                at = mathcore::substitute(&at, x, value).unwrap();
+            }
+            prop_assert_eq!(simplify(&mathcore::expand(&at).unwrap()).expr, Expr::int(0), "{}: {:?}", text, values);
+        }
+        let exact: Vec<Vec<Rational>> =
+            rows.iter().map(|row| row.iter().map(|&c| Rational::integer(i128::from(c))).collect()).collect();
+        prop_assert_eq!(free.len(), mathcore::nullspace(&exact, unknowns.len()).unwrap().len(), "{}", text);
+        for (x, value) in &values {
+            let mut at = value.clone();
+            for f in &free {
+                let k = unknowns.iter().position(|u| u == f).unwrap();
+                at = mathcore::substitute(&at, f, &Expr::int(planted[k])).unwrap();
+            }
+            let k = unknowns.iter().position(|u| u == x).unwrap();
+            prop_assert_eq!(simplify(&at).expr, Expr::int(planted[k]), "{}: {} = {}", text, x, value);
+        }
+        if rows.len() >= 3 && rows[rows.len() - 1] == rows[0].iter().zip(&rows[1]).map(|(a, b)| a + b).collect::<Vec<_>>() {
+            let mut moved = equations.clone();
+            let last = rows.len() - 1;
+            moved[last] = format!("{} = {}", left(&rows[last]), right(&rows[last]) + 1);
+            let text = format!("solve({}, {})", moved.join(", "), unknowns.join(", "));
+            let answer = mathcore::solve_with(&text, &Definitions::default()).unwrap_or_else(|e| panic!("{text}: {e}"));
+            prop_assert_eq!(answer.to_string(), "no solutions", "{}", text);
+        }
+    }
+}
+
 // ---- the Risch algorithm (I3c): a 32nd of the cases, each a whole integration ----
 
 proptest! {

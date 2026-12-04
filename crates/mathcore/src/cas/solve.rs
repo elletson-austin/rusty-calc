@@ -239,7 +239,7 @@ fn finished(root: &Expr, integer: Option<&str>) -> Result<(Expr, bool)> {
 /// The conditions not known to hold at x = value; `None` when one is known to fail. With
 /// `integer`, the value is a family in that whole number, and each condition is simplified
 /// knowing it's whole first (tan(π/4 + π·n) is tan(π/4)).
-fn still_open(
+pub(crate) fn still_open(
     conditions: &[Condition],
     x: &str,
     value: &Expr,
