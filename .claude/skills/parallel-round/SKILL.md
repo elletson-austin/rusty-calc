@@ -19,29 +19,33 @@ The user talks only to you, the coordinator. You split the work, brief one workt
 - For each task, grep the enums and functions it will change. Tasks that touch the same functions go **one after another**, never at once.
 - Broad mechanical tasks (lints, attributes, renames) can run alongside others, but they merge **last**.
 - Run **2–3 agents at most.** Three cargo builds at once double every timing, and stress tests near their limit then time out (`growing_coefficients_end_in_overflow_not_a_wrong_answer` takes 17–19 s of its 20 s under load).
-- Model per agent:
-  - `sonnet` for a step whose design is already written down, and for read-only searches.
-  - `opus` for hard algorithms, performance work, or anything needing a derivation.
+- Prefer fewer, bigger tasks. Each agent pays its own startup cost (instructions, design docs), so two steps that touch the same files go to one agent, one after the other.
+- Model per agent (usage: round 1's Opus agents used about 250k tokens each, the Sonnet one 85k):
+  - `sonnet` **by default**: any step whose design is already written down, mechanical sweeps, and read-only searches.
+  - `opus` only for hard algorithms, performance work, or anything needing a derivation.
   - You stay on Opus to review.
-- Show the user a table of agent, task, model, the files it owns, and merge order. Then start the agents straight away, without asking.
+- Effort per agent (the user's call, 2026-12-03): `effort: "low"` for mechanical agents (lints, attributes, renames, sweeps that clippy or the compiler checks). Other agents keep the default.
+- Show the user a table of agent, task, model, effort, the files it owns, and merge order. Then start the agents straight away, without asking.
 
 ## 3. The brief (all eight parts, every time)
 
-Spawn with `isolation: "worktree"`, `run_in_background: true`, and the chosen `model`.
+Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model`, and `effort: "low"` for mechanical agents. Keep the brief tight: every line is paid for again on each of the agent's turns.
 
 1. **Context.** "You are one of N agents working in parallel, each in its own git worktree, on a branch from main at <sha>. The others are doing <X> (files …). A coordinator merges the branches; you report to it, not to the user."
-2. **Task.** The step id and goal, and the design file and section to read ("already decided; don't redesign it"). Read CLAUDE.md first.
+2. **Task.** The step id and goal, and the **sections** to read, named exactly ("c4-solving.md: the C4b entry and decision 6"), not whole files ("already decided; don't redesign it"). Subagents already get CLAUDE.md automatically, so don't tell them to read it (that loads it twice). Name the CLAUDE.md rules that matter most for this task instead.
 3. **When to decide, when to stop.** Where the docs leave a small detail open, choose and list the choice in the report. A real design question: stop, commit what's sound, and report the options with a recommendation. Performance work: measure first; a fix at the cause is fine; a new cutoff that turns a decided answer into "undecided" is not, without the user.
 4. **Boundaries.**
    - The files it owns, and the files the other agents own.
    - The exact minimal edits allowed in shared files.
    - **Never edit ROADMAP.md, Todos.md, CLAUDE.md or docs/design/README.md.** Write the "as built" note only in its own design file.
-5. **Done means:**
+5. **Done means (the agent's share; the coordinator runs the expensive checks once, section 6):**
    - `cargo fmt`
    - `cargo clippy --all-targets --all-features -- -D warnings`
-   - `cargo test`
-   - `cargo test --workspace --all-features`
-   - `PROPTEST_CASES=20000 cargo test --release --test properties`
+   - `cargo test` (the fast tier)
+   - any stress cases it added: `cargo test -p <crate> --all-features --test stress <name>`
+   - the property tests it added or changed, at `PROPTEST_CASES=20000`, run by name
+   - **not** the full tier, and **not** the whole 20,000-case proptest run
+   - pipe test output through `grep -E "test result|FAILED|panicked"`; never let whole logs into its context
    - screenshot tests only if the UI or render changed
    - tests for any new math
 6. **Machine notes.**
@@ -65,7 +69,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, and the chosen `m
 
 ## 5. Reviewing each report
 
-- Read the diff without the mechanical parts. For example, `git diff main...<branch> | grep "^[-+]" | grep -v "#\[must_use\]"`.
+- Start from `git diff --stat main...<branch>`. Read only the parts that carry logic, never the whole diff, because everything you read is resent on each of your later turns. Filter out mechanical lines, for example `git diff main...<branch> -- <file> | grep "^[-+]" | grep -v "#\[must_use\]"`.
 - Look for:
   - leftover timing or print code (`Instant`, `println`, `dbg!`)
   - new `_ =>` arms on our own enums (one on an `Option` or a number is fine)
@@ -75,19 +79,24 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, and the chosen `m
 
 ## 6. Merging: through a scratch worktree, never onto main mid-review
 
+The expensive checks run **once per round**, on everything combined, and only here. The agents ran just the fast ones.
+
 ```
 R=/c/Coding/vibecoded-slop/rusty-calc
-git -C $R worktree add --detach .claude/worktrees/check-<name> main
-# in that worktree: git merge --ff-only <branch>, or git cherry-pick <branch> if main moved
-# run the gates there:
-cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-PROPTEST_CASES=20000 cargo test --release --test properties     # 6–11 min
+git -C $R worktree add --detach .claude/worktrees/check-round main
+# in that worktree, for each reviewed branch in the announced order:
+git cherry-pick <branch>      # or git merge --ff-only for the first, if based on main
+cargo clippy --all-targets --all-features -- -D warnings 2>&1 | tail -1 && cargo test 2>&1 | grep -E "FAILED|panicked"
+# once all are in (lint branches last, then their clippy --fix), the expensive checks, once:
+cargo fmt --check
+cargo test --workspace --all-features 2>&1 | grep -E "FAILED|panicked|test result: F"
+PROPTEST_CASES=20000 cargo test --release --test properties 2>&1 | grep -E "test result|FAILED|Test failed"   # 6–11 min
 git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
 ```
 
-- Merge one branch at a time, in the order you announced.
+- If the expensive checks fail, find the branch at fault by running that one test at each branch's commit in the scratch worktree, then fix it or leave that branch out.
 - After a lint or attribute branch, run `cargo clippy --fix --allow-dirty --all-targets --all-features -p mathcore -p document -p render` for the functions the other branches added, and commit that separately.
+- A branch that only reaches main after a later round's checks is fine. Don't run a second full pass for one late branch: include it in the next round.
 - Afterwards, remove your `check-*` worktrees. The `agent-*` worktrees are locked by Claude Code, which cleans them up, so don't force-remove them.
 - Stage named paths only. Never use `git add -A` or `.`, because `.ua/` and `graphify-out/` are untracked.
 
@@ -114,3 +123,5 @@ A failure in a random 20,000-case proptest is often one that already existed.
   - any bugs found along the way
   - what's next
 - Update the auto-memory's rusty-calc note with the commit hashes.
+- Suggest `/clear` to the user before the next round. Everything a new session needs is in this skill, ROADMAP.md and memory, while this session's context keeps every diff and log, resent on each turn. If they want to measure, `/usage` before and after a round shows what it cost.
+- If the round taught something new about running rounds, edit this skill (it is the only copy of the playbook) and commit it with the docs.
