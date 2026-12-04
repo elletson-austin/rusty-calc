@@ -630,6 +630,25 @@ fn hessdet_beside_the_contours() {
     }
 }
 
+/// Front S: `critical points` under a surface: dots labelled max, min or saddle, on the
+/// contours in 2D and on the surface in 3D.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn critical_points_on_the_surface_and_the_contours() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "z = x^3 - 3x + y^2\n    contour\n    critical points\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -3 3", "range y -2 2"]);
+        let flat = shot(&mut harness, "2d_critical_points", scale);
+        assert_all_plots_visible(&harness, &flat);
+        run(&mut harness, &["view 3d", "range x -3 3", "range y -2 2", "range z -4 4"]);
+        let shot3 = shot(&mut harness, "3d_critical_points", scale);
+        assert_all_plots_visible(&harness, &shot3);
+    }
+}
+
 /// The textbook picture: level curves, and the gradient crossing them.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]

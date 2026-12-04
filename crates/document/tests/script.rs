@@ -473,7 +473,7 @@ fn command() -> impl Strategy<Value = String> {
 }
 
 /// Pieces of editor lines, good and bad, that refer to each other.
-const PIECES: [&str; 32] = [
+const PIECES: [&str; 35] = [
     "",
     "# note",
     "a = 2",
@@ -506,6 +506,9 @@ const PIECES: [&str; 32] = [
     "G(x, y) = (-y, x)",
     "arrows normed density 5",
     "arrows density 3",
+    "critical points",
+    "Critical Points",
+    "critical points z = x*y",
 ];
 
 proptest! {

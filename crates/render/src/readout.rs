@@ -55,7 +55,11 @@ pub fn readout<'a>(
     for plot in plots {
         // a surface and its contour show the same value: once (a gradient shows another)
         let key = match plot.kind() {
-            PlotKind::Gradient { .. } | PlotKind::Hessdet { .. } | PlotKind::Solution | PlotKind::Particles => {
+            PlotKind::Gradient { .. }
+            | PlotKind::Hessdet { .. }
+            | PlotKind::Critical
+            | PlotKind::Solution
+            | PlotKind::Particles => {
                 plot.label()
             }
             PlotKind::Curve
@@ -155,6 +159,7 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<ReadoutLine> {
         | PlotKind::Point
         | PlotKind::Tangent
         | PlotKind::Hessdet { .. }
+        | PlotKind::Critical
         | PlotKind::Solution
         | PlotKind::Arrows { .. }
         | PlotKind::Slopes

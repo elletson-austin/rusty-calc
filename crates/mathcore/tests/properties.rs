@@ -2555,3 +2555,54 @@ proptest! {
         }
     }
 }
+
+// Critical points (docs/design/critical-points.md): what the search reports is where ∇f = 0,
+// inside the range it was given.
+proptest! {
+    /// A cubic surface's reported points lie in the range, the gradient there is small next
+    /// to the surface's size, and f at the point is the surface's value.
+    #[test]
+    fn critical_points_are_in_the_range_with_a_small_gradient(
+        c in prop::array::uniform8(-3i32..4),
+        lo in -6.0f64..-1.0,
+        hi in 1.0f64..6.0,
+    ) {
+        let text = format!(
+            "z = {}x^3 + {}y^3 + {}x^2*y + {}x*y^2 + {}x^2 + {}y^2 + {}x + {}y",
+            c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]
+        );
+        let surface = mathcore::parse_equation(&text).unwrap();
+        let search = mathcore::CriticalSurface::new(&surface).unwrap();
+        let found = search.find((lo, hi), (lo, hi)).unwrap();
+        let [a, b] = [surface.inputs[0].name(), surface.inputs[1].name()];
+        let fx = compile(&diff(&surface.expr, a).unwrap(), &[a, b]).unwrap();
+        let fy = compile(&diff(&surface.expr, b).unwrap(), &[a, b]).unwrap();
+        for p in &found.points {
+            prop_assert!((lo..=hi).contains(&p.at[0]) && (lo..=hi).contains(&p.at[1]), "{p:?} outside");
+            let g = fx.eval(&p.at).abs().max(fy.eval(&p.at).abs());
+            prop_assert!(g <= 1e-6 * (1.0 + 6.0 * hi * hi), "gradient {g} at {p:?} for {text}");
+            prop_assert_eq!(p.value, surface.eval(&p.at));
+        }
+        prop_assert!(found.points.len() <= mathcore::MAX_CRITICAL_POINTS);
+    }
+
+    /// a(x - p)² + c(y - q)² + k, a and c of one sign: exactly one point, at (p, q), a
+    /// minimum for positive a and a maximum for negative.
+    #[test]
+    fn a_shifted_bowl_has_its_one_extremum_at_its_centre(
+        a in 1i32..6, c in 1i32..6, up in any::<bool>(), p in -4.0f64..4.0, q in -4.0f64..4.0, k in -5i32..5,
+    ) {
+        let sign = if up { 1 } else { -1 };
+        let text = format!("z = {}(x - {p})^2 + {}(y - {q})^2 + {k}", sign * a, sign * c);
+        let found = mathcore::CriticalSurface::new(&mathcore::parse_equation(&text).unwrap())
+            .unwrap()
+            .find((-10.0, 10.0), (-10.0, 10.0))
+            .unwrap();
+        prop_assert_eq!(found.points.len(), 1, "{}", text);
+        let point = found.points[0];
+        prop_assert!((point.at[0] - p).abs() < 1e-6 && (point.at[1] - q).abs() < 1e-6, "{point:?} for {text}");
+        let want = if up { mathcore::Verdict::Min } else { mathcore::Verdict::Max };
+        prop_assert_eq!(point.verdict, want);
+        prop_assert!((point.value - f64::from(k)).abs() < 1e-6);
+    }
+}

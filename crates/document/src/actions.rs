@@ -758,71 +758,7 @@ pub fn set_color(doc: &Document, id: ObjectId, color: Color) -> Outcome {
 
 // ---- subplots (E4: the row's "+") -------------------------------------------------------
 
-/// A way to draw a formula row, as its "+" menu offers it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Subplot {
-    Plot,
-    Contour,
-    Gradient,
-    Tangent,
-    Hessdet,
-    /// A differential equation's solution from a point (Step 5).
-    From,
-    Arrows,
-    Slopes,
-    /// Its particles, moving (Step 5e3).
-    Particles,
-}
-
-impl Subplot {
-    pub const ALL: [Subplot; 9] = [
-        Subplot::Plot,
-        Subplot::Contour,
-        Subplot::Gradient,
-        Subplot::Tangent,
-        Subplot::Hessdet,
-        Subplot::From,
-        Subplot::Arrows,
-        Subplot::Slopes,
-        Subplot::Particles,
-    ];
-
-    /// The menu's word for it, which is also how its line starts.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Subplot::Plot => "plot",
-            Subplot::Contour => "contour",
-            Subplot::Gradient => "gradient",
-            Subplot::Tangent => "tangent",
-            Subplot::Hessdet => "hessdet",
-            Subplot::From => "from",
-            Subplot::Arrows => "arrows",
-            Subplot::Slopes => "slopes",
-            Subplot::Particles => "particles",
-        }
-    }
-
-    /// The lines that would draw a row this way, tried in order: a tangent starts at the
-    /// origin, or at 1 where the origin doesn't work (`ln(x)`); a plane's point has two
-    /// coordinates, a line's one.
-    fn candidates(self) -> &'static [&'static str] {
-        match self {
-            Subplot::Plot => &["plot"],
-            Subplot::Contour => &["contour"],
-            Subplot::Gradient => &["gradient"],
-            Subplot::Hessdet => &["hessdet"],
-            // y(0) = 1 for one equation, (0, 1) for a system; y(0) = 1, y'(0) = 0 for
-            // second order; a 3-variable system starts at (0, 1, 0) too
-            Subplot::From => &["from (0, 1)", "from (0, 1, 0)"],
-            // a second-order equation's field is in its phase plane (5d)
-            Subplot::Arrows => &["arrows", "arrows phase"],
-            Subplot::Slopes => &["slopes", "slopes phase"],
-            Subplot::Particles => &["particles", "particles phase"],
-            Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
-        }
-    }
-}
+pub use crate::subplots::Subplot;
 
 /// The ways row `row` can be drawn that it isn't drawn already: what its "+" menu lists.
 /// Empty for anything but a formula row that reads without an error (a definition,
@@ -876,7 +812,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 44] = [
+pub const RESERVED_NAMES: [&str; 45] = [
     "help",
     "plot",
     "contour",
@@ -916,6 +852,7 @@ pub const RESERVED_NAMES: [&str; 44] = [
     "from",
     "to",
     "hessdet",
+    "critical",
     "colormap",
     "solution",
     "arrows",

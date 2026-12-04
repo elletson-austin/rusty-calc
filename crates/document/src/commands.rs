@@ -73,6 +73,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   besselJ(n, x)            Bessel function J_n, for whole n (drum modes: zeros of J_n)
   tangent(f, a[, b])       f's tangent line at x = a, or plane at (a, b), as an expression
   hessdet(f, x, y)         f_xx*f_yy - f_xy^2 in x and y, as an expression
+  critical(f)              the critical points of a surface f(x, y) in the view: (x, y), f, and
+    ... max, min, saddle or test fails (D = 0); approximate: critical(x^3 - 3x + y^2)
   taylor(f, x, a, n)       f's Taylor polynomial around x = a to order n (at most 20), in powers of (x - a)
   expand(f)                f multiplied out: expand((x + 1)^2) is x^2 + 2*x + 1
   factor(f)                f factored over the fractions: factor(x^2 - 1) is (x - 1)*(x + 1)
@@ -155,6 +157,9 @@ pub enum Command {
     Show(String),
     /// `solve(<equation>, <unknown>)`, the whole call as typed (C4): prints the roots.
     Solve(String),
+    /// `critical(f)`, the whole call as typed: f's critical points in the view, one per line
+    /// (docs/design/critical-points.md).
+    Critical(String),
     /// `steps integrate(f, x)`: how the antiderivative was found, a step per line (C3
     /// decision 4); the text is the call, `integrate(f, x)`.
     Steps(String),
@@ -240,6 +245,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Show(text) => crate::vector_rows::show(doc, &text).discard_value(),
         Command::Solve(text) => actions::solve(doc, &text).discard_value(),
         Command::Steps(text) => crate::steps::steps(doc, &text).discard_value(),
+        Command::Critical(text) => crate::critical_points::critical(doc, &text).discard_value(),
         Command::Add(preset) => actions::add_preset(doc, preset),
         Command::View(mode) => actions::set_view(doc, mode),
         Command::Range { axis, lo, hi } => actions::set_range(doc, axis, lo, hi),
@@ -269,6 +275,10 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
     // `solve(x^2 = 2, x)` has an `=`, but it's no definition (C4)
     if line.get(..6).is_some_and(|start| start.eq_ignore_ascii_case("solve(")) {
         return Ok(Command::Solve(format!("solve{}", &line[5..])));
+    }
+    // `critical(x^2 + y^2)`: the surface may have an `=` too (`critical(z = f(x, y))`)
+    if line.get(..9).is_some_and(|start| start.eq_ignore_ascii_case("critical(")) {
+        return Ok(Command::Critical(format!("critical{}", &line[8..])));
     }
     let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
@@ -366,6 +376,7 @@ impl fmt::Display for Command {
             Command::Show(text) => write!(f, "show {text}"),
             Command::Solve(text) => f.write_str(text),
             Command::Steps(text) => write!(f, "steps {text}"),
+            Command::Critical(text) => f.write_str(text),
             Command::Add(preset) => f.write_str(preset.name()),
             Command::View(mode) => write!(f, "view {}", mode.name()),
             Command::Range { axis, lo, hi } => write!(f, "range {axis} {} {}", shortest(*lo), shortest(*hi)),

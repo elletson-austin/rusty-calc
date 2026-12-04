@@ -1311,3 +1311,45 @@ fn field_operations_on_the_deepest_fields_are_bounded() {
         assert!(result.is_ok(), "{name}: {result:?}");
     }
 }
+
+/// Critical points of hostile surfaces (huge, NaN-heavy, wild, nested): the search comes
+/// back in time with a bounded answer or an error, and never panics, on a 1 MB stack.
+#[test]
+fn critical_points_of_hostile_surfaces() {
+    on_small_stack(120, || {
+        let surfaces = [
+            "z = 1e300*x^2 + 1e300*y^2",
+            "z = x^2/0 + y",
+            "z = sqrt(x) + sqrt(y)",
+            "z = ln(x) + ln(y) - x*y",
+            "z = tan(x*100)*tan(y*100)",
+            "z = sin(1e6*x)*sin(1e6*y)",
+            "z = x^2 + y^2 + floor(x)*floor(y)",
+            "z = abs(x) + abs(y)",
+            "z = 1/(x^2 + y^2)",
+            "z = exp(exp(x)) + exp(exp(y))",
+            "z = gamma(x)*gamma(y)",
+            "z = sin(x*y)*cos(x + y)",
+            "z = x^200 + y^200",
+        ];
+        for text in surfaces {
+            let Ok(surface) = mathcore::parse_equation(text) else { continue };
+            let Ok(search) = mathcore::CriticalSurface::new(&surface) else { continue };
+            for range in [(-10.0, 10.0), (-1e300, 1e300), (1e-300, 2e-300), (-1e15, 1e15)] {
+                if let Ok(found) = search.find(range, range) {
+                    assert!(found.points.len() <= mathcore::MAX_CRITICAL_POINTS, "{text}");
+                }
+            }
+        }
+        // a deep nest: the partials are built by diff, which refuses or copes
+        let mut deep = "x*y".to_string();
+        for _ in 0..30 {
+            deep = format!("sin({deep} + x)");
+        }
+        if let Ok(surface) = mathcore::parse_equation(&format!("z = {deep}"))
+            && let Ok(search) = mathcore::CriticalSurface::new(&surface)
+        {
+            let _ = search.find((-10.0, 10.0), (-10.0, 10.0));
+        }
+    });
+}

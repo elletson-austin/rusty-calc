@@ -13,6 +13,7 @@ use mathcore::{
 
 use crate::format::format_g;
 use crate::particle_options::{ParticleOptions, Particles};
+use crate::vector_arrows::{DENSITY_RANGE, VectorArrows};
 
 /// Red, green, blue, each 0..1.
 ///
@@ -92,6 +93,10 @@ pub enum PlotKind {
     /// level curves at every multiple of `interval` (`None` = automatic), D = 0 bold. In
     /// the 2D view of the inputs, and on the 3D box's floor (D isn't a height on f's graph).
     Hessdet { interval: Option<f64> },
+    /// `critical points` under `z = f(x, y)`: dots where ∇f = 0 in the view, each labelled
+    /// max, min or saddle (docs/design/critical-points.md). The search runs when the mesh is
+    /// built, over the region drawn.
+    Critical,
     /// `from (1, 0)` under `x' = y, y' = -x`: the solution of an ODE from a point, stepped
     /// (Step 5b, docs/design/odes.md). In the xy view for one equation or two variables;
     /// in 3D always.
@@ -110,7 +115,7 @@ pub enum PlotKind {
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 12] = [
+    pub const NAMES: [&str; 13] = [
         "curve",
         "surface",
         "contour",
@@ -119,6 +124,7 @@ impl PlotKind {
         "point",
         "gradient",
         "hessdet",
+        "critical",
         "solution",
         "arrows",
         "slopes",
@@ -136,6 +142,7 @@ impl PlotKind {
             PlotKind::Tangent => "tangent",
             PlotKind::Gradient { .. } => "gradient",
             PlotKind::Hessdet { .. } => "hessdet",
+            PlotKind::Critical => "critical",
             PlotKind::Solution => "solution",
             PlotKind::Arrows { .. } => "arrows",
             PlotKind::Slopes => "slopes",
@@ -160,7 +167,7 @@ impl PlotKind {
             PlotKind::Solution => 2 * VIEW_STEPS,
             PlotKind::Arrows { .. } | PlotKind::Slopes => FIELD_SAMPLES * FIELD_SAMPLES,
             // stepped on the GPU, never sampled on the CPU
-            PlotKind::Particles => 0,
+            PlotKind::Particles | PlotKind::Critical => 0, // Critical: `Plot::new` checks the search
         }
     }
 
@@ -169,7 +176,10 @@ impl PlotKind {
     fn allowed_inputs(&self) -> &'static [usize] {
         match self {
             PlotKind::Curve => &[0, 1],
-            PlotKind::Surface { .. } | PlotKind::Contour { .. } | PlotKind::Gradient { .. } => &[2],
+            PlotKind::Surface { .. }
+            | PlotKind::Contour { .. }
+            | PlotKind::Gradient { .. }
+            | PlotKind::Critical => &[2],
             PlotKind::Parametric
             | PlotKind::Point
             | PlotKind::Tangent
@@ -201,31 +211,6 @@ enum Source {
     Particles(Box<Particles>),
     /// Boxed: a vector field's arrows (Step 9a).
     Vector(Box<VectorArrows>),
-}
-
-/// The arrows of a vector field `F(x, y)` or `F(x, y, z)` (Step 9a, docs/design/vectors.md),
-/// drawn as `PlotKind::Arrows`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct VectorArrows {
-    pub field: VectorField,
-    /// Arrows along each side of the grid; `None`: `default_density`.
-    pub density: Option<u32>,
-}
-
-/// The fewest and most arrows along a side of a vector field's grid (a 3D grid is the cube
-/// of it: 8000 arrows at most).
-pub const DENSITY_RANGE: (u32, u32) = (2, 20);
-/// Arrows along each side of a field in 3D when `density` isn't written.
-pub const FIELD_DENSITY_3D: u32 = 7;
-
-impl VectorArrows {
-    /// Arrows along each side of the grid: a plane field's like a gradient's, a 3D field's
-    /// fewer, so the box doesn't fill up.
-    #[must_use]
-    pub fn grid(&self) -> usize {
-        let default = if self.field.dimension() == 3 { FIELD_DENSITY_3D } else { GRADIENT_SAMPLES as u32 };
-        self.density.unwrap_or(default) as usize
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -273,6 +258,9 @@ impl Plot {
             check_interval(interval)?;
         }
         check_cost(&equation.text, kind, equation.cost_per_point())?;
+        if kind == PlotKind::Critical {
+            crate::critical_points::check_search(&equation)?;
+        }
         Ok(Plot { source: Source::Equation(equation), color, kind, restriction: Restriction::default() })
     }
 
@@ -698,6 +686,7 @@ impl Plot {
                 | PlotKind::Tangent
                 | PlotKind::Gradient { .. }
                 | PlotKind::Hessdet { .. }
+                | PlotKind::Critical
                 | PlotKind::Solution
                 | PlotKind::Slopes
                 | PlotKind::Particles => {
@@ -728,7 +717,7 @@ impl Plot {
             PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
                 Plot::from_text(text, defs, self.color)?
             }
-            PlotKind::Contour { .. } | PlotKind::Gradient { .. } => {
+            PlotKind::Contour { .. } | PlotKind::Gradient { .. } | PlotKind::Critical => {
                 Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?
             }
             PlotKind::Tangent => Plot::tangent(parse_tangent_with(text, defs)?, self.color)?,
@@ -770,6 +759,7 @@ impl Plot {
             PlotKind::Gradient { .. } => format!("gradient {}", self.text()),
             PlotKind::Tangent => format!("tangent {}", self.text()),
             PlotKind::Hessdet { .. } => format!("hessdet {}", self.text()),
+            PlotKind::Critical => format!("critical {}", self.text()),
             PlotKind::Solution => {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
                 format!("{} from {from}", self.text())

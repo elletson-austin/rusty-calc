@@ -126,6 +126,8 @@ pub(crate) enum Style {
     Hessdet {
         interval: Option<f64>,
     },
+    /// Dots at the surface's critical points, each labelled max, min or saddle.
+    Critical,
     /// An ODE's solution: the `from` line's text after `from` (`(1, 0) for t from 0 to 5`).
     Solution {
         from: String,
@@ -159,6 +161,7 @@ impl Style {
             Style::Gradient { normed: true } => "gradient normed".to_string(),
             Style::Hessdet { interval: None } => "hessdet".to_string(),
             Style::Hessdet { interval: Some(i) } => format!("hessdet every {}", shortest(*i)),
+            Style::Critical => "critical points".to_string(),
             Style::Solution { from } => format!("from {from}"),
             Style::Arrows { normed, phase, density } => {
                 format!(
@@ -205,6 +208,7 @@ pub(crate) fn draw(
             Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Gradient { normed: *normed })
         }
         Style::Hessdet { interval } => Plot::hessdet(parse_hessdet_with(formula, defs)?, color, *interval),
+        Style::Critical => Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Critical),
         Style::Solution { from } => {
             let system = parse_ode_with(formula, defs)?;
             Plot::solution(parse_solution_with(&system, from, defs)?, color)
@@ -255,7 +259,7 @@ const BAR_COMMANDS: [&str; 16] = [
     "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails]";
+const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails]";
 
 /// What a `lorenz` line in the editor says: the preset is a command (Step 5e5).
 pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";
@@ -499,9 +503,11 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
             Command::Hessdet { equation: formula.to_string(), interval: *interval, color: None }.to_string()
         }
         // never a row of its own: these lines are only ever indented under their system
-        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_) => {
-            style.short_form()
-        }
+        Style::Critical
+        | Style::Solution { .. }
+        | Style::Arrows { .. }
+        | Style::Slopes { .. }
+        | Style::Particles(_) => style.short_form(),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -661,6 +667,8 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Some(interval) => Shape::Indented { style: Style::Hessdet { interval }, own: None },
             None => with_own(format!("hessdet {rest}")),
         },
+        "critical" if rest.eq_ignore_ascii_case("points") => Shape::Indented { style: Style::Critical, own: None },
+        "critical" => Shape::Error("Usage: critical points, under a surface z = f(x, y)".to_string()),
         "from" if rest.is_empty() => {
             Shape::Error("Usage: from (a, b), where the solution starts".to_string())
         }

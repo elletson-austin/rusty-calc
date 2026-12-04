@@ -1,4 +1,4 @@
-﻿//! The pure math core: where the math the user needs gets done. No UI, no GPU, no state:
+//! The pure math core: where the math the user needs gets done. No UI, no GPU, no state:
 //! every function maps input â†’ output.
 //!
 //! ```text
@@ -13,7 +13,7 @@
 //! the ones listed after it:
 //!
 //! ```text
-//! (top)     work_out, definitions, equation, parametric, restrict, tangent, hessdet,
+//! (top)     work_out, definitions, equation, parametric, restrict, tangent, hessdet, critical,
 //!           meaning, sampling: what the user asks for, using the pieces below
 //! numeric/  compile, quadrature, special, grid, ticks, contours (the levels)
 //! cas/      canon, simplify, factor, poly, apart, linear, modular, calculus
@@ -30,6 +30,7 @@ mod exact;
 mod lang;
 mod numeric;
 
+mod critical;
 mod definitions;
 mod equation;
 mod field_ops;
@@ -73,6 +74,7 @@ pub use numeric::contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, MAX_LEVELS, Segment2, contour_levels, contour_levels_within,
     effective_multiplier, marching_squares,
 };
+pub use numeric::find_critical::MAX_POINTS as MAX_CRITICAL_POINTS;
 pub use numeric::find_roots::{MAX_ROOTS, RootScan, SAMPLES, find_roots};
 pub use numeric::grid::{Grid, linspace};
 pub use numeric::ode::{MAX_STEPS, Method, Rates};
@@ -90,6 +92,7 @@ pub use ode::{
 };
 pub use solve::{Answer, NumericRoots, solve_in, solve_with};
 
+pub use critical::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
 pub use definitions::{
     Definition, Definitions, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };

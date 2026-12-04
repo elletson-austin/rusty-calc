@@ -1,0 +1,112 @@
+//! `critical(f)`, and the check behind the `critical points` line (docs/design/
+//! critical-points.md, front S). Pure actions like the others; this file exists because
+//! `actions.rs` is at its length cap.
+//!
+//! `critical(f)` prints one line per critical point of the surface `f` over the view's
+//! ranges, `(x, y) ≈ (0, 0), f ≈ 1: max`, after a line that says the range and that the
+//! answer is approximate. Nothing in the document changes.
+
+use mathcore::{
+    CriticalPoints, CriticalSurface, Equation, MAX_CRITICAL_POINTS, parse_equation_with, split_tuple,
+    verdict_word,
+};
+
+use crate::actions::{Level, Message, Outcome, fail};
+use crate::document::Document;
+use crate::format::format_g;
+use crate::function_shortcut::function_row;
+use crate::plot::MAX_PLOT_COST;
+
+const USAGE: &str = "Usage: critical(f), where f is a surface z = f(x, y) or the name of f(x, y)";
+/// Significant digits in a printed coordinate or height.
+const DIGITS: usize = 6;
+
+/// Refuses a surface whose critical-point search would be too slow to run on every change
+/// of the view (`Plot::new`'s check for `PlotKind::Critical`), or whose partials can't be
+/// worked out.
+pub(crate) fn check_search(surface: &Equation) -> mathcore::Result<()> {
+    let search = CriticalSurface::new(surface)?;
+    if search.cost() > MAX_PLOT_COST {
+        return Err(mathcore::MathError::new(format!(
+            "'{}' is too slow to search for critical points: about {:.0} million evaluations (the limit is {:.0} million)",
+            surface.text,
+            search.cost() / 1e6,
+            MAX_PLOT_COST / 1e6
+        )));
+    }
+    Ok(())
+}
+
+/// `text` is the whole call, `critical(f)`. One info message for the range, then one per
+/// point; the value is those lines joined, for tests and scripts.
+#[must_use]
+pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
+    let (surface, search) = match read_call(doc, text) {
+        Ok(read) => read,
+        Err(why) => return fail(doc, why),
+    };
+    let [a, b] = search.inputs;
+    let (x, y) = (doc.view().range_in(a), doc.view().range_in(b));
+    let found = match search.find(x, y) {
+        Ok(found) => found,
+        Err(e) => return fail(doc, e.to_string()),
+    };
+    let range = format!(
+        "{} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}, approximate",
+        format_g(x.0, DIGITS),
+        format_g(x.1, DIGITS),
+        format_g(y.0, DIGITS),
+        format_g(y.1, DIGITS)
+    );
+    let lines = point_lines(&surface, &found, [a.name(), b.name()]);
+    let header = if found.points.is_empty() {
+        format!("no critical points found in {range}")
+    } else {
+        format!("critical points in {range}:")
+    };
+    let info = |text: String| Message { level: Level::Info, text };
+    let mut messages = vec![info(header)];
+    messages.extend(lines.iter().cloned().map(info));
+    Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
+}
+
+/// One line per point: `(x, y) ≈ (0, 0), f ≈ 1: max`, then a line saying so if more were
+/// found than are kept. `names` are the surface's inputs; its output names the height.
+fn point_lines(surface: &Equation, found: &CriticalPoints, names: [&str; 2]) -> Vec<String> {
+    let number = |v: f64| format_g(v, DIGITS);
+    let mut lines: Vec<String> = found
+        .points
+        .iter()
+        .map(|p| {
+            format!(
+                "({}, {}) ≈ ({}, {}), {} ≈ {}: {}",
+                names[0],
+                names[1],
+                number(p.at[0]),
+                number(p.at[1]),
+                surface.output,
+                number(p.value),
+                verdict_word(p.verdict)
+            )
+        })
+        .collect();
+    if found.truncated {
+        lines.push(format!(
+            "more than {MAX_CRITICAL_POINTS} found: these are the first {MAX_CRITICAL_POINTS}"
+        ));
+    }
+    lines
+}
+
+/// The surface of `critical(f)` and its search.
+fn read_call(doc: &Document, text: &str) -> Result<(Equation, CriticalSurface), String> {
+    let (args, rest) =
+        text.trim().strip_prefix("critical").and_then(split_tuple).ok_or_else(|| USAGE.to_string())?;
+    if !rest.is_empty() || args.len() != 1 || args[0].trim().is_empty() {
+        return Err(USAGE.to_string());
+    }
+    let row = function_row(doc, args[0])?;
+    let surface = parse_equation_with(&row, doc.resolved()).map_err(|e| e.to_string())?;
+    let search = CriticalSurface::new(&surface).map_err(|e| e.to_string())?;
+    Ok((surface, search))
+}

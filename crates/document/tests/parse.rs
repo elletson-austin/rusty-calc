@@ -183,6 +183,8 @@ fn command() -> impl Strategy<Value = Command> {
             .prop_map(|text| Command::Solve(text.to_string())),
         prop::sample::select(vec!["integrate(x^2, x)", "integrate(1/(x^2 + 1)^2, x)"])
             .prop_map(|text| Command::Steps(text.to_string())),
+        prop::sample::select(vec!["critical(f)", "critical(x^3 - 3x + y^2)", "critical(z = x^2 - y^2)"])
+            .prop_map(|text| Command::Critical(text.to_string())),
         views.prop_map(Command::View),
         (prop::sample::select(Axis::ALL.to_vec()), number(), number())
             .prop_map(|(axis, lo, hi)| Command::Range { axis, lo, hi }),

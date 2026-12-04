@@ -1,0 +1,80 @@
+//! Critical points drawn (docs/design/critical-points.md): dots at (x, y, f(x, y)) in 3D and
+//! flat in the plane, labelled with the second derivative test's verdict.
+
+use document::{Plane, Plot, PlotKind};
+use mathcore::parse_equation;
+use render::{DEFAULT_BOUNDS, Label, Place, Region, Shape, plot_mesh};
+
+const COLOR: [f32; 3] = [1.0, 0.5, 0.0];
+
+fn critical(text: &str) -> Plot {
+    Plot::new(parse_equation(text).unwrap(), COLOR, PlotKind::Critical).unwrap()
+}
+
+fn dots(labels: &[Label]) -> Vec<[f64; 3]> {
+    labels.iter().filter(|l| l.place == Place::Dot).map(|l| l.anchor).collect()
+}
+
+fn words(labels: &[Label]) -> Vec<String> {
+    labels.iter().filter(|l| l.place == Place::AboveLeft).map(|l| l.text.clone()).collect()
+}
+
+#[test]
+fn in_3d_the_dots_sit_on_the_surface_with_their_verdicts() {
+    let mesh = plot_mesh(&critical("z = x^3 - 3x + y^2"), Region::ThreeD(DEFAULT_BOUNDS)).expect("a mesh");
+    assert_eq!(mesh.shape, Shape::Lines(Vec::new()), "no vertices: only dots and words");
+    let close = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(p, q)| (p - q).abs() < 1e-8);
+    let found = dots(&mesh.labels);
+    assert_eq!(found.len(), 2);
+    assert!(close(found[0], [-1.0, 0.0, 2.0]), "{found:?}");
+    assert!(close(found[1], [1.0, 0.0, -2.0]), "{found:?}");
+    assert_eq!(words(&mesh.labels), ["saddle", "min"]);
+    assert!(mesh.labels.iter().all(|l| l.color == COLOR));
+    assert_eq!(mesh.note, None);
+}
+
+#[test]
+fn in_the_plane_the_dots_lie_flat_and_only_over_the_region_shown() {
+    let plot = critical("z = x^3 - 3x + y^2");
+    let xy = Region::Plane { plane: Plane::Xy, h_range: (-10.0, 10.0), v_range: (-10.0, 10.0) };
+    let mesh = plot_mesh(&plot, xy).expect("a mesh");
+    let found = dots(&mesh.labels);
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|p| p[2] == 0.0));
+    // a window with only the minimum in it
+    let right = Region::Plane { plane: Plane::Xy, h_range: (0.0, 5.0), v_range: (-1.0, 1.0) };
+    assert_eq!(words(&plot_mesh(&plot, right).unwrap().labels), ["min"]);
+    // another plane doesn't show this surface's dots
+    let xz = Region::Plane { plane: Plane::Xz, h_range: (-10.0, 10.0), v_range: (-10.0, 10.0) };
+    assert!(plot_mesh(&plot, xz).is_none());
+}
+
+#[test]
+fn a_dot_above_the_box_is_not_drawn_and_nothing_found_is_said_in_the_note() {
+    // the dome's top is at z = 1; a box whose lid is lower leaves the dot out
+    let low = Region::ThreeD([(-10.0, 10.0), (-10.0, 10.0), (-10.0, 0.5)]);
+    let mesh = plot_mesh(&critical("z = 1 - x^2 - y^2"), low).expect("a mesh");
+    assert!(mesh.labels.is_empty());
+    let none = plot_mesh(&critical("z = x + y"), Region::ThreeD(DEFAULT_BOUNDS)).expect("a mesh");
+    assert!(none.labels.is_empty());
+    assert_eq!(
+        none.note.as_deref(),
+        Some("no critical points found in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate")
+    );
+}
+
+#[test]
+fn many_points_are_capped_and_the_note_says_so() {
+    let wide = Region::ThreeD([(-100.0, 100.0), (-100.0, 100.0), (-10.0, 10.0)]);
+    let mesh = plot_mesh(&critical("z = sin(x)*sin(y)"), wide).expect("a mesh");
+    assert!(dots(&mesh.labels).len() <= mathcore::MAX_CRITICAL_POINTS);
+    assert!(mesh.note.as_deref().is_some_and(|n| n.starts_with("more than")), "{:?}", mesh.note);
+}
+
+#[test]
+fn the_restriction_leaves_out_the_dots_outside_it() {
+    let region = mathcore::parse_restrictions("{x > 0}", &mathcore::Definitions::default()).unwrap();
+    let plot = critical("z = x^3 - 3x + y^2").with_restriction(region).unwrap();
+    let mesh = plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)).expect("a mesh");
+    assert_eq!(words(&mesh.labels), ["min"]);
+}

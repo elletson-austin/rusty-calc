@@ -22,6 +22,7 @@
 
 mod axes;
 mod contours;
+mod critical;
 mod curves;
 mod fields;
 mod regions;
@@ -32,6 +33,7 @@ use document::{Color, DEFAULT_RANGE, Plane, Plot, PlotKind};
 use mathcore::Point;
 
 use contours::{contour_mesh, hessdet_mesh};
+use critical::critical_mesh;
 use curves::{curve_mesh, parametric_mesh, solution_mesh};
 use fields::{field_mesh, gradient_mesh, point_mesh, tangent_mesh};
 use regions::restricted;
@@ -187,6 +189,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Point => point_mesh(plot, region),
         PlotKind::Gradient { normed } => gradient_mesh(plot, normed, region),
         PlotKind::Hessdet { interval } => hessdet_mesh(plot, interval, region),
+        PlotKind::Critical => critical_mesh(plot, region),
         PlotKind::Solution => solution_mesh(plot, region),
         PlotKind::Arrows { .. } | PlotKind::Slopes => field_mesh(plot, region),
         // no mesh: the viewport steps and draws them on the GPU (flow.rs)

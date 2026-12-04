@@ -327,3 +327,16 @@ fn odes_draw_everywhere_and_slow_fields_are_refused() {
         "{items:?}"
     );
 }
+
+/// `critical points` under hostile surfaces: huge, NaN-heavy, wild; drawn in every region,
+/// whatever reaches the GPU is finite, and the search is bounded.
+#[test]
+fn critical_points_of_hostile_surfaces_draw_finite_dots() {
+    let file = "z = 1e300*x^2 + 1e300*y^2\n    critical points\nz = x^2/0 + y\n    critical points\nz = sqrt(x) + sqrt(y)\n    critical points\nz = tan(x*100)*tan(y*100)\n    critical points\nz = abs(x) + abs(y)\n    critical points\nz = 1/(x^2 + y^2)\n    critical points\nz = sin(x)*sin(y)\n    critical points\nz = gamma(x)*gamma(y)\n    critical points\n";
+    let doc = on_small_stack(120, move || {
+        let doc = document::load_script(&Document::default(), file).doc;
+        draw_everything(&doc);
+        doc
+    });
+    assert!(doc.plots().filter(|(_, p)| p.kind() == PlotKind::Critical).count() >= 6);
+}

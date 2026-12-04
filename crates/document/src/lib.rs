@@ -14,6 +14,7 @@
 
 pub mod actions;
 pub mod commands;
+mod critical_points;
 mod document;
 mod format;
 mod function_shortcut;
@@ -24,6 +25,8 @@ pub mod reading;
 pub mod script;
 mod session;
 mod steps;
+mod subplots;
+mod vector_arrows;
 pub mod vector_rows;
 mod view;
 
@@ -33,11 +36,11 @@ pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, Slider}
 pub use format::{format_g, shortest, tidy};
 pub use particle_options::{MAX_TRAIL, MAX_TRAIL_POSITIONS, ParticleOptions, Particles};
 pub use plot::{
-    CONTOUR_SAMPLES, CURVE_SAMPLES, Color, DENSITY_RANGE, FIELD_DENSITY_3D, FIELD_SAMPLES, GRADIENT_SAMPLES,
-    MAX_PLOT_COST, Plot, PlotKind, SURFACE_SAMPLES, TANGENT_SAMPLES, VectorArrows, color_from_hex,
-    color_to_hex, rgb,
+    CONTOUR_SAMPLES, CURVE_SAMPLES, Color, FIELD_SAMPLES, GRADIENT_SAMPLES, MAX_PLOT_COST, Plot, PlotKind,
+    SURFACE_SAMPLES, TANGENT_SAMPLES, color_from_hex, color_to_hex, rgb,
 };
 pub use presets::{LORENZ_SYSTEM, LorenzSettings, Preset};
 pub use script::{load_script, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};
+pub use vector_arrows::{DENSITY_RANGE, FIELD_DENSITY_3D, VectorArrows};
 pub use view::{DEFAULT_RANGE, Plane, ViewMode, ViewState};

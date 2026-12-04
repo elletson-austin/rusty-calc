@@ -163,7 +163,13 @@ impl ViewState {
     /// it for numeric roots (7c).
     #[must_use]
     pub fn x_range(&self) -> (f64, f64) {
-        self.current().get(&Axis::X).copied().unwrap_or(DEFAULT_RANGE)
+        self.range_in(Axis::X)
+    }
+
+    /// `x_range` for any axis: what `critical(f)` searches (the surface's two inputs).
+    #[must_use]
+    pub fn range_in(&self, axis: Axis) -> (f64, f64) {
+        self.current().get(&axis).copied().unwrap_or(DEFAULT_RANGE)
     }
 
     /// The 3D view's box: each axis's wall, or `DEFAULT_RANGE` where none is set, in x, y,

@@ -1,0 +1,59 @@
+//! Critical points: a dot where ∇f = 0 with its verdict beside it (docs/design/
+//! critical-points.md). A mesh like the others, so it is built when the plot or the region
+//! changes (the frame's cache), never every frame; in 2D the region is the sampling window,
+//! so panning inside it doesn't search again.
+
+use super::{Label, Mesh, Place, Region, Shape, point_shown};
+use document::{Plot, format_g};
+use mathcore::{Axis, CriticalSurface, MAX_CRITICAL_POINTS, Point, verdict_word};
+
+/// Dots on the surface (3D, at (x, y, f(x, y))) or on the contours (2D, flat in the plane),
+/// each labelled `max`, `min`, `saddle` or `test fails`. The search covers the region's
+/// range of each input. With nothing to show in the region, the mesh says so in its note.
+pub(super) fn critical_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let surface = plot.equation().expect("a Plot with PlotKind::Critical has an equation");
+    // a surface the partials can't be worked out for is refused when the plot is made
+    let search = CriticalSurface::new(surface).ok()?;
+    let [a, b] = search.inputs;
+    let (x, y) = match region {
+        Region::ThreeD(bounds) => (bounds[a.index()], bounds[b.index()]),
+        Region::Plane { plane, h_range, v_range } => {
+            let (h_axis, v_axis, _) = plane.axes();
+            let visible =
+                |axis: Axis| if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) };
+            (visible(a)?, visible(b)?)
+        }
+    };
+    let found = search.find(x, y).ok()?;
+    let mut labels = Vec::new();
+    for point in &found.points {
+        let mut at: Point = [0.0; 3];
+        at[a.index()] = point.at[0];
+        at[b.index()] = point.at[1];
+        if let Region::ThreeD(_) = region {
+            at[surface.output.index()] = point.value; // on the surface; flat in a plane
+        }
+        if !point_shown(at, region) {
+            continue;
+        }
+        labels.push(Label { text: String::new(), anchor: at, color: plot.color(), place: Place::Dot });
+        let text = verdict_word(point.verdict).to_string();
+        labels.push(Label { text, anchor: at, color: plot.color(), place: Place::AboveLeft });
+    }
+    let note = if found.points.is_empty() {
+        Some(format!(
+            "no critical points found in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}, approximate",
+            format_g(x.0, 6),
+            format_g(x.1, 6),
+            format_g(y.0, 6),
+            format_g(y.1, 6)
+        ))
+    } else {
+        found.truncated.then(|| {
+            format!(
+                "more than {MAX_CRITICAL_POINTS} critical points: the first {MAX_CRITICAL_POINTS} are shown"
+            )
+        })
+    };
+    Some(Mesh { shape: Shape::Lines(Vec::new()), labels, note })
+}

@@ -74,7 +74,7 @@ fn the_check_sees_a_path_that_reaches_up() {
 // O7b, plus two the review missed), and the list may only shrink.
 
 /// The files directly in `src/`. `lib.rs` re-exports everything and is the top.
-const TOP_RANKS: [(&str, u32); 16] = [
+const TOP_RANKS: [(&str, u32); 17] = [
     ("field_ops", 0),
     ("taylor", 0),
     ("work_out", 1),
@@ -86,11 +86,12 @@ const TOP_RANKS: [(&str, u32); 16] = [
     ("tangent", 6),
     ("restrict", 6),
     ("hessdet", 6),
+    ("critical", 7),
     ("meaning", 6),
     ("solve", 6),
     ("ode", 6),
     ("risch_checks", 6),
-    ("lib", 7),
+    ("lib", 8),
 ];
 
 /// (from, to): `from` imports `to`, which is not of lower rank. Remove a line when the
@@ -102,7 +103,8 @@ const TOP_EXEMPT: [(&str, &str); 4] = [
     ("sampling", "parametric"),  // not in O7b: found by this test
 ];
 
-const NUMERIC_RANKS: [(&str, u32); 14] = [
+const NUMERIC_RANKS: [(&str, u32); 15] = [
+    ("find_critical", 3),
     ("find_roots", 3),
     ("grid", 1),
     ("ticks", 1),

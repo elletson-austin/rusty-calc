@@ -1,0 +1,127 @@
+//! Critical points of a surface z = f(x, y), found and classified by the second derivative
+//! test (docs/design/critical-points.md).
+//!
+//! ```text
+//! CriticalSurface::new(&surface)    f's two partials, compiled
+//! .find(x_range, y_range)           the points where ∇f = 0 in the rectangle, each
+//!                                   classified by D = f_xx·f_yy − f_xy²
+//! ```
+//!
+//! The search is `numeric/find_critical.rs` (Newton's method from a grid of seeds). It is
+//! numeric and approximate; the range is an argument, never guessed.
+
+use crate::cas::calculus::diff;
+use crate::equation::{Axis, Equation};
+use crate::hessdet::Verdict;
+use crate::lang::error::{MathError, Result};
+use crate::numeric::compile::{Compiled, DUAL_COST, compile};
+use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
+
+/// A Hessian whose determinant is below this fraction of the scale squared "is zero": the
+/// test says nothing there.
+const FLAT: f64 = 1e-8;
+/// The Newton steps per seed the cost estimate assumes (most settle in a handful; the cap
+/// is `MAX_ITERATIONS`).
+const TYPICAL_ITERATIONS: usize = 10;
+
+/// A surface and its two partial derivatives, ready to search.
+#[derive(Debug, Clone)]
+pub struct CriticalSurface {
+    /// The surface's two inputs, in the order the points give them.
+    pub inputs: [Axis; 2],
+    f: Compiled,
+    fx: Compiled,
+    fy: Compiled,
+}
+
+/// One critical point: where, the surface's height there, and what the test says.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CriticalPoint {
+    /// (first input, second input).
+    pub at: [f64; 2],
+    pub value: f64,
+    /// `Fails` is "test fails": D ≈ 0.
+    pub verdict: Verdict,
+}
+
+/// The points found, sorted by the first input then the second.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CriticalPoints {
+    pub points: Vec<CriticalPoint>,
+    /// More were found than are kept (`find_critical::MAX_POINTS`).
+    pub truncated: bool,
+}
+
+impl CriticalSurface {
+    /// The partials of `surface`, which must have two inputs.
+    pub fn new(surface: &Equation) -> Result<CriticalSurface> {
+        let [a, b] = surface.inputs[..] else {
+            return Err(MathError::new(format!(
+                "critical points need a surface (two inputs); '{}' has {}",
+                surface.text,
+                surface.inputs.len()
+            )));
+        };
+        let names = [a.name(), b.name()];
+        let f = compile(&surface.expr, &names)?;
+        let fx = compile(&diff(&surface.expr, names[0])?, &names)?;
+        let fy = compile(&diff(&surface.expr, names[1])?, &names)?;
+        Ok(CriticalSurface { inputs: [a, b], f, fx, fy })
+    }
+
+    /// About how many evaluations of f a search takes: every seed's typical steps, four
+    /// dual-number passes each, over the partials (a little bigger than f).
+    #[must_use]
+    pub fn cost(&self) -> f64 {
+        let seeds = (SEEDS_PER_SIDE * SEEDS_PER_SIDE * TYPICAL_ITERATIONS) as f64;
+        seeds * 4.0 * DUAL_COST * (self.fx.cost() + self.fy.cost()) / 2.0
+    }
+
+    /// The critical points with the first input in `x` and the second in `y`. An error if
+    /// a range isn't a finite interval.
+    pub fn find(&self, x: (f64, f64), y: (f64, f64)) -> Result<CriticalPoints> {
+        let scan = find_stationary(&self.fx, &self.fy, x, y).ok_or_else(|| {
+            MathError::new("critical points need finite ranges, each with its lower end below its upper")
+        })?;
+        let points = scan
+            .points
+            .iter()
+            .map(|&at| CriticalPoint {
+                at,
+                value: self.f.eval(&at),
+                verdict: self.classify(at, scan.hessian_scale),
+            })
+            .collect();
+        Ok(CriticalPoints { points, truncated: scan.truncated })
+    }
+
+    /// The second derivative test at `at`: D < 0 a saddle; D > 0 a minimum (f_aa > 0) or a
+    /// maximum; D within rounding of 0 (next to the Hessian's typical size) the test
+    /// fails.
+    fn classify(&self, at: [f64; 2], scale: f64) -> Verdict {
+        let (_, h) = derivatives(&self.fx, &self.fy, at);
+        let (faa, fab, fbb) = (h[0][0], 0.5 * (h[0][1] + h[1][0]), h[1][1]);
+        let d = faa * fbb - fab * fab;
+        let own = faa.abs().max(fab.abs()).max(fbb.abs());
+        if !d.is_finite() || d.abs() <= FLAT * scale.max(own).powi(2) {
+            Verdict::Fails
+        } else if d < 0.0 {
+            Verdict::Saddle
+        } else if faa + fbb > 0.0 {
+            Verdict::Min
+        } else {
+            Verdict::Max
+        }
+    }
+}
+
+/// How a verdict reads in a list of critical points.
+#[must_use]
+pub fn verdict_word(verdict: Verdict) -> &'static str {
+    match verdict {
+        Verdict::Saddle => "saddle",
+        Verdict::Min => "min",
+        Verdict::Max => "max",
+        Verdict::Fails => "test fails",
+    }
+}
