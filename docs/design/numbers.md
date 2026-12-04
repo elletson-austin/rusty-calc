@@ -117,6 +117,23 @@ As planned, except:
   which also fails on the commit before O4a: a `simplify` bug with an approximate zero,
   recorded in `cas/c2-polynomials.md` ("Found after C2") and fixed as its own step.
 
+## Big exact numbers print exactly (checked 2026-12-04)
+
+Todos.md had "exact integers past ~15 digits print as floats (`format_number`)", found by
+C4e while numbers were still `i128`. Checked after I3a: nothing exact goes through `f64` on
+its way to text. `format_number` is only reached by `Number::Approx` (`approx(…)`), the
+numeric roots' range and `tangent`'s point. An exact `Number` prints from its `Rational`
+(`lang/number.rs`: a decimal when it has one with at most 38 significant digits, else the
+fraction or all the digits), `solve`'s answers and `factor`/`expand` coefficients included
+(`x = 6.17283945061728394506172839455e28` is exact). What stays: an integer of 17 to 38
+digits prints in scientific notation (`2^100` is `1.267650600228229401496703205376e30`), by
+C1's decision "like f64's printing", so
+it can look like a float though every digit is there and it reads back as the same exact
+number. Tests added: `number.rs` `big_exact_numbers_print_with_every_digit`, and the
+property `big_exact_numbers_print_and_read_back_exactly`. Nothing changed in printing.
+Open (a display choice, not a bug): print integers with more than 15 significant digits
+in full, keeping `1e20`, `2e20*x` for round ones.
+
 ## The rule (in CLAUDE.md since O4's decisions)
 
 **One home per helper.** Before writing a helper (a gcd, a bound, a conversion), search for

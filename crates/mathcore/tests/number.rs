@@ -120,6 +120,51 @@ fn printing_numbers() {
 }
 
 #[test]
+fn big_exact_numbers_print_with_every_digit() {
+    // Todos.md "exact integers past ~15 digits print as floats": since I3a (Integer, Rational)
+    // nothing exact goes through f64 on its way to text. An integer of 17 to 38 digits prints
+    // in scientific notation, which keeps every digit (it reads back exactly); one of more
+    // digits prints in full, and a fraction as numerator/denominator.
+    let printed = |text: &str| parse(text).unwrap().to_string();
+    let digits = |n: &str| match parse(n).unwrap() {
+        Expr::Num(Number::Exact(q)) => q,
+        other => panic!("{n} isn't an exact number: {other}"),
+    };
+    for text in [
+        "12345678901234567",
+        "123456789012345678",
+        "12345678901234567890123456789",
+        "123456789012345678901234567890123456789012345678901234567890",
+        "-98765432109876543210987654321",
+    ] {
+        let q = digits(text);
+        let shown = Number::Exact(q.clone()).to_string();
+        assert_eq!(digits(&shown), q, "{text} printed as {shown}");
+        assert_eq!(parse(&format!("x + {shown}")).unwrap().to_string(), format!("x + {shown}"));
+    }
+    assert_eq!(printed("123456789012345678901234567890"), "1.2345678901234567890123456789e29");
+    assert_eq!(
+        printed("123456789012345678901234567891/123456789012345678901234567890"),
+        "123456789012345678901234567891/123456789012345678901234567890"
+    );
+    // arithmetic on them keeps every digit
+    assert_eq!(simplified_number("12345678901234567890 + 1").to_string(), "1.2345678901234567891e19");
+    let product = simplified_number("123456789012345678901234567890 * 98765432109876543210");
+    assert_eq!(
+        digits(&product.to_string()),
+        match &product {
+            Number::Exact(q) => q.clone(),
+            Number::Approx(x) => panic!("a product of exact numbers is exact, not approx({x})"),
+        }
+    );
+    assert_eq!(
+        simplified_number("123456789012345678901234567890 * 98765432109876543210 / 98765432109876543210")
+            .to_string(),
+        "1.2345678901234567890123456789e29"
+    );
+}
+
+#[test]
 fn exact_arithmetic_folds_exactly() {
     assert_eq!(simplified("0.1 + 0.2 - 0.3"), Expr::int(0));
     assert_eq!(simplified("1/3 + 1/6"), exact(1, 2));

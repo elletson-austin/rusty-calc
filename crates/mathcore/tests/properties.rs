@@ -2496,3 +2496,36 @@ proptest! {
         prop_assert!((fx - tx).abs() <= 1e-6 * (1.0 + fx.abs()), "{} vs {} for {} at {}", fx, tx, text, x);
     }
 }
+
+proptest! {
+    /// Exact numbers of any size print with every digit (Todos.md, "exact integers past ~15
+    /// digits print as floats": since I3a none goes through f64): what is printed reads back as
+    /// the same expression, and the sum and product of two big integers, worked out, print and
+    /// read back as the exact sum and product (checked by subtracting them again).
+    #[test]
+    fn big_exact_numbers_print_and_read_back_exactly(
+        a in "[1-9][0-9]{14,70}",
+        b in "[1-9][0-9]{0,40}",
+        c in "[1-9][0-9]{14,40}",
+    ) {
+        for text in [
+            a.clone(),
+            format!("-{a}"),
+            format!("{a}/{b}*x"),
+            format!("x^2 + {a}*x - {c}"),
+            format!("{a}/{c}"),
+        ] {
+            let e = parse(&text).unwrap();
+            prop_assert_eq!(parse(&e.to_string()).unwrap(), e.clone(), "{} printed as {}", text, e);
+        }
+        for op in ["+", "*"] {
+            let worked = simplify(&parse(&format!("{a} {op} {c}")).unwrap()).expr;
+            let back = parse(&worked.to_string()).unwrap();
+            prop_assert_eq!(&back, &worked);
+            // undoing the operation lands on a exactly
+            let undo = if op == "+" { "-" } else { "/" };
+            let restored = simplify(&parse(&format!("({worked}) {undo} {c}")).unwrap()).expr;
+            prop_assert_eq!(restored, parse(&a).unwrap());
+        }
+    }
+}
