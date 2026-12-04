@@ -64,6 +64,14 @@ pub struct Solutions {
     pub not_real: bool,
 }
 
+/// Whether `error` is solve giving up on the exact methods (an equation it has no method
+/// for, or approximate numbers), which a numeric search may still answer (7c), as against
+/// a refusal of the input itself (a parameter, numbers too big).
+#[must_use]
+pub fn gave_up(error: &MathError) -> bool {
+    error.message.contains("exactly yet") || error.message.starts_with("solve needs exact numbers")
+}
+
 /// The roots of lhs = rhs in `x`, which must be the only variable. Exact: see the module.
 pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
     let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());

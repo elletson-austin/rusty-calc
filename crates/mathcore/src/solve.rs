@@ -7,22 +7,62 @@
 use std::fmt;
 
 use crate::cas::calculus::expand_calculus;
-use crate::cas::solve::{Solutions, solve_equation};
+use crate::cas::solve::{Solutions, gave_up, solve_equation};
 use crate::cas::system::{SystemSolutions, solve_system};
 use crate::definitions::Definitions;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::Expr;
+use crate::lang::expr::{BinOp, Expr, format_number, free_vars};
+use crate::numeric::compile::compile;
+use crate::numeric::find_roots::find_roots;
 use crate::parametric::split_tuple;
 use crate::work_out::{parse, parse_with};
 
 const USAGE: &str = "solve takes an equation and its unknown: solve(x^2 = 2, x), \
                      or equations and their unknowns: solve(x + y = 3, x - y = 1, x, y)";
 
-/// What `solve(…)` answers: one equation's roots, or a system's solutions (C4e).
+/// What `solve(…)` answers: one equation's roots, a system's solutions (C4e), or an
+/// equation's numeric roots in a range, where the exact methods gave up (7c).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     Equation(Solutions),
     System(SystemSolutions),
+    Numeric(NumericRoots),
+}
+
+/// The real roots of an equation found numerically in `lo ≤ x ≤ hi`: approximate, and only
+/// those the search saw (see `numeric/find_roots.rs`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NumericRoots {
+    pub unknown: String,
+    pub lo: f64,
+    pub hi: f64,
+    /// Smallest first.
+    pub roots: Vec<f64>,
+    /// Whether there were more than `MAX_ROOTS` (the first ones are listed).
+    pub truncated: bool,
+}
+
+impl fmt::Display for NumericRoots {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let x = &self.unknown;
+        let range = format!("{} ≤ {x} ≤ {}", format_number(self.lo), format_number(self.hi));
+        if self.roots.is_empty() {
+            return write!(f, "no roots found in {range}, approximate");
+        }
+        let listed: Vec<String> = self.roots.iter().map(|r| format!("{x} ≈ {}", shortened(*r))).collect();
+        write!(f, "roots in {range}, approximate: {}", listed.join(" or "))?;
+        if self.truncated {
+            write!(f, " (the first {} of more)", self.roots.len())?;
+        }
+        Ok(())
+    }
+}
+
+/// `value` to ten significant digits, as short as it goes (`0.7390851332`, `-3`, `1e-20`).
+fn shortened(value: f64) -> String {
+    let rounded: f64 = format!("{value:.9e}").parse().unwrap_or(value);
+    // a root that is zero to rounding reads as 0, not −0
+    format_number(if rounded == 0.0 { 0.0 } else { rounded })
 }
 
 impl fmt::Display for Answer {
@@ -30,14 +70,26 @@ impl fmt::Display for Answer {
         match self {
             Answer::Equation(solutions) => solutions.fmt(f),
             Answer::System(solutions) => solutions.fmt(f),
+            Answer::Numeric(roots) => roots.fmt(f),
         }
     }
+}
+
+/// `solve_in` with no view to search when the exact methods give up (and a range written
+/// in the call still searched).
+pub fn solve_with(text: &str, defs: &Definitions) -> Result<Answer> {
+    solve_in(text, defs, None)
 }
 
 /// Solves the call `text`, inlining `defs`: `solve(<equation>, <unknown>)`, where an
 /// equation without `=` means `= 0`; or a system, `solve(<equation>, …, <unknown>, …)`
 /// with more than two arguments, each equation with its `=`, then the unknowns.
-pub fn solve_with(text: &str, defs: &Definitions) -> Result<Answer> {
+///
+/// When the exact methods give up on one equation (7c), its real roots are searched for
+/// numerically, in the range written in the call, `solve(cos(x) = x, x, -5, 5)`, else in
+/// `view` (the x range of the current view); with neither, the exact answer's refusal
+/// stands. The range is an argument: mathcore reads no state.
+pub fn solve_in(text: &str, defs: &Definitions, view: Option<(f64, f64)>) -> Result<Answer> {
     let text = text.trim();
     let args = text
         .strip_prefix("solve")
@@ -47,12 +99,22 @@ pub fn solve_with(text: &str, defs: &Definitions) -> Result<Answer> {
         .ok_or_else(|| MathError::new(USAGE))?;
     let args: Vec<&str> = args.iter().map(|a| a.trim()).collect();
     let side = |s: &str| parse_with(s, defs).and_then(|e| expand_calculus(&e));
-    match args.as_slice() {
-        [equation, unknown] => {
-            let unknown = unknown_name(unknown, defs)?;
-            let (lhs, rhs) = sides(equation)?;
-            solve_equation(&side(lhs)?, &side(rhs)?, unknown).map(Answer::Equation)
+    // `solve(equation, x, lo, hi)`: the last two are numbers (an unknown would be a name)
+    let written = match args.as_slice() {
+        [_, unknown, lo, hi] if equals_signs(unknown).is_empty() => bound(lo, defs).zip(bound(hi, defs)),
+        _ => None,
+    };
+    if let (Some(range), [equation, unknown, ..]) = (written, args.as_slice()) {
+        if range.0 >= range.1 {
+            return Err(MathError::new(format!(
+                "solve's range has to run up: {} is not below {}",
+                args[2], args[3]
+            )));
         }
+        return equation_answer(equation, unknown, Some(range), defs);
+    }
+    match args.as_slice() {
+        [equation, unknown] => equation_answer(equation, unknown, view, defs),
         [equation] => Err(MathError::new(format!("solve needs its unknown named: solve({equation}, x)"))),
         [] => Err(MathError::new(USAGE)),
         args => {
@@ -84,6 +146,48 @@ pub fn solve_with(text: &str, defs: &Definitions) -> Result<Answer> {
             solve_system(&sided, &names).map(Answer::System)
         }
     }
+}
+
+/// One equation: its exact roots, or where those give up (or leave a factor unsolved), its
+/// real roots numerically in `range`, if there is one (7c).
+fn equation_answer(
+    equation: &str,
+    unknown: &str,
+    range: Option<(f64, f64)>,
+    defs: &Definitions,
+) -> Result<Answer> {
+    let unknown = unknown_name(unknown, defs)?;
+    let (lhs, rhs) = sides(equation)?;
+    let side = |s: &str| parse_with(s, defs).and_then(|e| expand_calculus(&e));
+    let (lhs, rhs) = (side(lhs)?, side(rhs)?);
+    let numeric = |range: (f64, f64)| -> Result<Answer> {
+        let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());
+        let f = compile(&difference, &[unknown])?;
+        let scan = find_roots(&f, range.0, range.1)
+            .ok_or_else(|| MathError::new("solve's range has to be finite"))?;
+        Ok(Answer::Numeric(NumericRoots {
+            unknown: unknown.to_string(),
+            lo: range.0,
+            hi: range.1,
+            roots: scan.roots,
+            truncated: scan.truncated,
+        }))
+    };
+    match (solve_equation(&lhs, &rhs, unknown), range) {
+        (Ok(found), Some(range)) if !found.unsolved.is_empty() => numeric(range),
+        (Ok(found), _) => Ok(Answer::Equation(found)),
+        (Err(e), Some(range)) if gave_up(&e) => numeric(range),
+        (Err(e), _) => Err(e),
+    }
+}
+
+/// A bound of the range: a number, with defined constants put in (`pi`, a slider).
+fn bound(text: &str, defs: &Definitions) -> Option<f64> {
+    let e = parse_with(text, defs).ok()?;
+    if !free_vars(&e).is_empty() {
+        return None;
+    }
+    Some(compile(&e, &[]).ok()?.eval(&[])).filter(|v| v.is_finite())
 }
 
 /// `unknown`, when it's a variable name that isn't defined.

@@ -7,7 +7,7 @@
 use mathcore::{
     Axis, Constant, Definition, Expr, compile, expand_calculus, free_vars, meaning, mentions,
     parse_definition, parse_equation_with, parse_hessdet_with, parse_tangent_with, parse_with, simplify,
-    simplify_keeping_form, solve_with, split_tangent_text,
+    simplify_keeping_form, solve_in, split_tangent_text,
 };
 
 use crate::commands::Command;
@@ -1129,7 +1129,7 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
 /// changes (C4 decision 2: a printed answer).
 #[must_use]
 pub fn solve(doc: &Document, text: &str) -> Outcome<Option<String>> {
-    match solve_with(text, doc.resolved()) {
+    match solve_in(text, doc.resolved(), Some(doc.view().x_range())) {
         Err(e) => fail(doc, e.to_string()),
         Ok(solutions) => {
             let answer = solutions.to_string();

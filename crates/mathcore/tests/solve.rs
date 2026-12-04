@@ -14,6 +14,7 @@ fn solve(args: &str) -> mathcore::Result<Solutions> {
     solve_with(&format!("solve({args})"), &Definitions::default()).map(|answer| match answer {
         Answer::Equation(solutions) => solutions,
         Answer::System(system) => panic!("solve({args}) is one equation, not the system {system}"),
+        Answer::Numeric(roots) => panic!("solve({args}) is exact here, not {roots}"),
     })
 }
 

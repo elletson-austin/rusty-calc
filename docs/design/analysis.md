@@ -86,6 +86,31 @@ refined too. Results are marked approximate and say the range. Intersections of 
 curves are `solve(f = g, x)`. Dots on the plot: later. Interval arithmetic's guarantee
 ("no root in here", `ideas.md`, U7): later.
 
+**7c as built (2026-12-04).** `solve(cos(x) = x, x, -5, 5)` prints
+`roots in -5 ≤ x ≤ 5, approximate: x ≈ 0.7390851332` (ten significant digits; `no roots
+found in 1 ≤ x ≤ 3, approximate` when the search sees none). The root finder is
+`numeric/find_roots.rs` (rank 3 in `tests/layers.rs`; `find_roots(&Compiled, lo, hi)`),
+the fallback is wired in the top-level `solve.rs` (`solve_in(text, defs, view)`;
+`solve_with` is `solve_in` with no view), so `cas/` never uses `numeric/`. It samples
+4001 points; bisects each sign change (60 halvings) and polishes by Newton on
+`eval_jvp`'s slope while it stays in the bracket; drops a "root" whose value did not come
+down (poles of 1/x or tan, jumps of floor); finds a touching root as a local minimum of |f|
+with no sign change beside it, by bisecting f′ (dual numbers) and keeping the point when |f|
+there is under 1e-10 of the samples' size; a dip that crosses zero between two samples
+gives two simple roots. At most 50 roots (`MAX_ROOTS`), the answer then says so.
+`Answer::Numeric(NumericRoots)`. Chosen: the exact answer comes first and the range is
+then ignored (`solve(x^2 = 2, x, 0, 5)` is still `x = -sqrt(2) or x = sqrt(2)`); the
+fallback is taken when `cas::solve::gave_up` (a "can't solve exactly yet" or
+approximate-number refusal) or when exact solving left a factor unsolved
+(`x^5 - x - 1`: then every real root in the range is searched, the exact ones included);
+a bound that is not a number (`solve(f = g, x, y, z)`) is a system as before; with no
+range at all (`solve_with`, no view) the refusal stands. The document passes
+`ViewState::x_range()`: the fixed x range (`range x …`), else the default −10 ≤ x ≤ 10,
+so a panned or auto-fitted camera in the app is not seen (it would need the app to put
+its camera's x range into the call). Known limits: a root needs a sample either side, so
+two roots closer than the grid step with no dip between show as none, and a near-touching
+f = x² + 1e-12 is not told from a root only by its size.
+
 ## Order and collisions
 
 7b first: it changes no `Expr` and stands alone. Then 7a and 7d: both add an `Expr`

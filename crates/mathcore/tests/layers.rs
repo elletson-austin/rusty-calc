@@ -100,7 +100,8 @@ const TOP_EXEMPT: [(&str, &str); 4] = [
     ("sampling", "parametric"),  // not in O7b: found by this test
 ];
 
-const NUMERIC_RANKS: [(&str, u32); 13] = [
+const NUMERIC_RANKS: [(&str, u32); 14] = [
+    ("find_roots", 3),
     ("grid", 1),
     ("ticks", 1),
     ("random", 1),

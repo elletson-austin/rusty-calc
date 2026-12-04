@@ -157,6 +157,15 @@ impl ViewState {
         new
     }
 
+    /// The x range the current view shows, as far as the document knows: the fixed one
+    /// (`range x -5 5`: the 2D range in a 2D view, the box's wall in 3D), else
+    /// `DEFAULT_RANGE`. (An auto-fitted or panned camera lives in the app.) `solve` searches
+    /// it for numeric roots (7c).
+    #[must_use]
+    pub fn x_range(&self) -> (f64, f64) {
+        self.current().get(&Axis::X).copied().unwrap_or(DEFAULT_RANGE)
+    }
+
     /// The 3D view's box: each axis's wall, or `DEFAULT_RANGE` where none is set, in x, y,
     /// z order. 3D plots are drawn inside it and cut off at its walls.
     #[must_use]

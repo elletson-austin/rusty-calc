@@ -413,7 +413,19 @@ fn solve_prints_the_roots() {
     assert_eq!(out.value.as_deref(), Some("x = -sqrt(2) or x = sqrt(2)"));
     assert_eq!(out.messages[0].text, "solve(x^2 = 2, x): x = -sqrt(2) or x = sqrt(2)");
     assert_eq!(out.doc, doc);
-    assert!(!errors(&solve(&doc, "solve(floor(x) = 2, x)")).is_empty());
+    // 7c: where the exact methods give up, the view's x range is searched, approximately
+    let out = solve(&doc, "solve(cos(x) = x, x)");
+    assert_eq!(out.value.as_deref(), Some("roots in -10 ≤ x ≤ 10, approximate: x ≈ 0.7390851332"));
+    let narrow = set_range(&set_view(&doc, ViewMode::Plane(Plane::Xy)).doc, Axis::X, 1.0, 3.0).doc;
+    assert_eq!(
+        solve(&narrow, "solve(cos(x) = x, x)").value.as_deref(),
+        Some("no roots found in 1 ≤ x ≤ 3, approximate")
+    );
+    // a range in the call wins over the view's
+    assert_eq!(
+        solve(&narrow, "solve(cos(x) = x, x, -1, 1)").value.as_deref(),
+        Some("roots in -1 ≤ x ≤ 1, approximate: x ≈ 0.7390851332")
+    );
     // C4d: undone step by step, families in a whole number n
     let out = solve(&doc, "solve(sin(x) = 1/2, x)");
     assert_eq!(out.value.as_deref(), Some("x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n {n in Z}"));

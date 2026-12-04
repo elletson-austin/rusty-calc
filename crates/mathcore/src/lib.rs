@@ -1,12 +1,12 @@
-//! The pure math core: where the math the user needs gets done. No UI, no GPU, no state:
-//! every function maps input → output.
+﻿//! The pure math core: where the math the user needs gets done. No UI, no GPU, no state:
+//! every function maps input â†’ output.
 //!
 //! ```text
-//! text ──parse──▶ Expr ──diff/simplify──▶ Expr ──compile──▶ Compiled (eval at a point)
-//!      (parse = read ──▶ Syntax, what was written ──work_out──▶ Expr, what it means)
-//! text ──parse_equation──▶ Equation ──sample_curve/sample_surface──▶ points
-//!                                    ──sample_contours──▶ level-curve segments
-//! text ──parse_parametric_with──▶ Parametric ──sample_parametric──▶ points
+//! text â”€â”€parseâ”€â”€â–¶ Expr â”€â”€diff/simplifyâ”€â”€â–¶ Expr â”€â”€compileâ”€â”€â–¶ Compiled (eval at a point)
+//!      (parse = read â”€â”€â–¶ Syntax, what was written â”€â”€work_outâ”€â”€â–¶ Expr, what it means)
+//! text â”€â”€parse_equationâ”€â”€â–¶ Equation â”€â”€sample_curve/sample_surfaceâ”€â”€â–¶ points
+//!                                    â”€â”€sample_contoursâ”€â”€â–¶ level-curve segments
+//! text â”€â”€parse_parametric_withâ”€â”€â–¶ Parametric â”€â”€sample_parametricâ”€â”€â–¶ points
 //! ```
 //!
 //! One crate, its concerns in folders (docs/design/organization.md, O6), each using only
@@ -21,7 +21,7 @@
 //! exact/    Integer, Rational
 //! ```
 //!
-//! Rules (see CLAUDE.md): same input → same output; nothing is mutated; every input
+//! Rules (see CLAUDE.md): same input â†’ same output; nothing is mutated; every input
 //! is a parameter (`diff(expr, var)` never guesses the variable); bad user input is a
 //! `MathError`, never a panic.
 
@@ -71,6 +71,7 @@ pub use numeric::contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, MAX_LEVELS, Segment2, contour_levels, contour_levels_within,
     effective_multiplier, marching_squares,
 };
+pub use numeric::find_roots::{MAX_ROOTS, RootScan, SAMPLES, find_roots};
 pub use numeric::grid::{Grid, linspace};
 pub use numeric::ode::{MAX_STEPS, Method, Rates};
 pub use numeric::quadrature::{Rule, gauss_legendre};
@@ -85,7 +86,7 @@ pub use ode::{
     Solution, VIEW_STEPS, is_ode, parse_ode_with, parse_solution_with, particle_flow, plane_field,
     seed_points,
 };
-pub use solve::{Answer, solve_with};
+pub use solve::{Answer, NumericRoots, solve_in, solve_with};
 
 pub use definitions::{
     Definition, Definitions, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,

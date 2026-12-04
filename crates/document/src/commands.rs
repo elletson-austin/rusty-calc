@@ -51,6 +51,8 @@ pub const HELP: &str = "Commands:
     ... or undone step by step when x occurs once: solve(e^(2x+1) = 5, x);
     ... sin, cos, tan give families: solve(sin(x) = 1/2, x), n a whole number
     ... linear systems: solve(x + y = 3, x - y = 1, x, y); free unknowns are parameters
+    ... else numeric roots, approximate: solve(cos(x) = x, x) searches the view's x range,
+        solve(cos(x) = x, x, -5, 5) the range you name
   lorenz                   the Lorenz attractor (or: preset lorenz, add lorenz): writes
     ... its constants with sliders, its system and particles, and fits the 3D box
   view 3d | xy | xz | yz   switch views

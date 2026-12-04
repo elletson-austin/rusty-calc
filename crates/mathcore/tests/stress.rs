@@ -1178,3 +1178,27 @@ fn taylor_of_the_deepest_expressions_is_bounded() {
         assert!(message.contains("too big") || message.contains("too deeply"), "{message}");
     }
 }
+
+#[test]
+fn numeric_roots_are_bounded() {
+    // 7c: the exact methods give up and the search samples the deepest expressions of each
+    // shape over a range (a fixed number of evaluations, however deep), and some that jump
+    // or have many roots; huge and tiny ranges too
+    let mut cases: Vec<String> = shapes()
+        .into_iter()
+        .map(|(_, make)| format!("solve(sin({}) = x/7, x, -10, 10)", deepest_accepted(make)))
+        .collect();
+    cases.push("solve(sin(1000*x) = x/7, x, -10, 10)".to_string());
+    cases.push("solve(floor(x*100) = x, x, -1000, 1000)".to_string());
+    cases.push("solve(tan(x) = x, x, -1000000, 1000000)".to_string());
+    cases.push("solve(sin(x) = x/7, x, -1e300, 1e300)".to_string());
+    cases.push("solve(sin(x) = x/7, x, 0, 1e-300)".to_string());
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(30, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        // an answer or an error, never a crash or a hang
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}

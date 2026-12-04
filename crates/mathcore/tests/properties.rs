@@ -2285,3 +2285,30 @@ proptest! {
         );
     }
 }
+
+proptest! {
+    /// 7c: every numeric root `solve` reports lies in the range and makes the two sides
+    /// agree; the answer says it is approximate and names the range.
+    #[test]
+    fn numeric_roots_are_roots_in_range(
+        a in 1i64..=4,
+        b in prop::sample::select(vec![-4i64, -3, -2, -1, 0, 1, 3, 4]),
+        c in -3i64..=3,
+        half_width in 2i64..=12,
+    ) {
+        let equation = format!("sin({a}*x) + x/2 = {b}*x/4 + {c}");
+        let text = format!("solve({equation}, x, -{half_width}, {half_width})");
+        let answer = mathcore::solve_with(&text, &Definitions::default()).unwrap();
+        // (b = 2 would cancel the x/2: sin(a*x) = c is exact, and comes first)
+        let mathcore::Answer::Numeric(found) = answer.clone() else {
+            return Err(TestCaseError::fail(format!("{text}: not numeric: {answer}")));
+        };
+        let named = format!("-{half_width} ≤ x ≤ {half_width}, approximate");
+        prop_assert!(answer.to_string().contains(&named), "{}", answer);
+        let f = compile(&parse(&format!("sin({a}*x) + x/2 - ({b}*x/4 + {c})")).unwrap(), &["x"]).unwrap();
+        for r in &found.roots {
+            prop_assert!(r.abs() <= half_width as f64, "{}: {} out of range", text, r);
+            prop_assert!(f.eval(&[*r]).abs() < 1e-6, "{}: f({}) = {}", text, r, f.eval(&[*r]));
+        }
+    }
+}
