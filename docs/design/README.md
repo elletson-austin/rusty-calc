@@ -22,6 +22,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [values.md](values.md) | O3: what a value is: a space → a space (field^shape each side); complex in `Expr`, shapes above; naming, styles, type errors | O | decided |
 | [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests, mathcore's concerns in folders | O | O1–O6 done; O7–O8 open |
 | [analysis.md](analysis.md) | Step 7: `sum`/`product` (bounds may be the plot variable), `taylor` in powers of (x − a), piecewise in Desmos's braces, numeric roots in `solve` | S | decided |
+| [vectors.md](vectors.md) | Step 9a: vector functions `F(x, y, z) = (x, y, z)`, their values, arrows in 2D and 3D (grid, colored by \|F\|, `normed`) | S | decided |
 | [cas/decisions.md](cas/decisions.md) | Track C: what it is, its three decisions, reading | C | decided |
 | [cas/c1-canon.md](cas/c1-canon.md) | C1: `Rational`, `Number` in `Expr`, `Canon`, `simplify` with guards, `meaning` | C | built |
 | [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |

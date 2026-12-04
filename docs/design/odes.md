@@ -352,7 +352,7 @@ picture in the plane have one, so every `PlaneField` can be drawn. document has 
   is wider than y's; its direction is F's exactly. Where F is zero (an equilibrium) or not
   finite, nothing is drawn there.
 - **Arrow drawing has one home**: `arrows(tails, vectors, normed, spacing, place)` and
-  `cell_centers(n, ranges)` in render's meshes.rs, used by the gradient (M4) and by ODE
+  `cell_centers(n, ranges)` in render's `meshes/fields.rs`, used by the gradient (M4) and by ODE
   fields. The gradient's picture is unchanged.
 - **The hover readout** shows the field at the cursor in xy: `y' = -1` for one equation,
   `(x', y') = (3, -2)` for a system, once per system however many fields it draws.

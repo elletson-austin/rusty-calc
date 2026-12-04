@@ -34,6 +34,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Gradient vector field: arrows of ∇f on a grid (`gradient z = f`, `normed` for all one length)
 - [x] The second derivative test: `hessdet` (D's level curves, D = 0 bold; `hessdet(f, x, y)`)
 - [ ] Critical points of a surface, classified by the second derivative test (needs `solve`)
+- [ ] Vector fields `F(x, y, z) = (x, y, z)`: values (`show F(1, 2, 3)`) and arrows in 2D
+      and 3D (Step 9a, `docs/design/vectors.md`)
+- [x] `plot f` / `contour f` for a defined f(x, y)
 - [x] Tangent plane to a surface at a point: `tangent z = f at (a, b)`, and `tangent(f, a[, b])`
 - [x] Tangent line to a curve: `tangent y = x^2 at 1`
 - [x] Drag a tangent's point (along the surface in 3D, along the curve in 2D)
@@ -90,11 +93,13 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       (C2: `expand`, `factor`, `apart`)
 - [x] Guards with no variables decided exactly, never in floats (O2: `sin(pi)/sin(pi)` keeps
       its hole)
-- [ ] Solving linear and quadratic equations symbolically; linear systems (C4). C4a done:
+- [x] Solving linear and quadratic equations symbolically; linear systems (C4). C4a done:
       `solve(x^2 = 2, x)`, polynomials over ℝ; C4b done: `i`, exact a + b·i, ℂ roots
       listed; C4c done: `{n in Z}` guards, (−1)ⁿ and sin(πn) = 0 in Canon; C4d done:
       one occurrence of x undone step by step (inverses, ln/exp, roots, trig families in
-      n ∈ ℤ); next systems (C4e)
+      n ∈ ℤ); C4e done: linear systems, `solve(x + y = 3, x - y = 1, x, y)`
+- [ ] Exact integers past ~15 digits print as floats (`format_number`): an exact answer
+      printed inexactly (found by C4e, 2026-12-03)
 - [ ] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
 - [ ] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0): an
       `Interval` number type for the evaluator's `Scalar` trait (as `Dual` is), so any
@@ -121,8 +126,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `every_rational_function_is_integrated`, now allowed for by `magnitude`), but not
       checked against the commit before C4b's Canon changes. Seed: family = 4, m = 2, n = 1, a = 3, b = 2.
 - [ ] Trig powers beyond I2: x·sin²x (parts after reduction), sin²(2x)·cos(3x), sec·csc
-- [ ] A quadratic to a power: 1/(1 + x²)², by the reduction formula
-- [ ] Show the steps: a `steps` command (the integrator already records them)
+- [x] A quadratic to a power: 1/(ax² + bx + c)ⁿ, by the reduction formula
+- [x] Show the steps: `steps integrate(f, x)`
 - [ ] Exact ∫₁² 1/x = ln 2: f undefined only outside [a, b], with the interval bounds above
 - [ ] The Risch algorithm (I3, docs/design/cas/i3-risch.md): the fallback after SIN that
       finds the antiderivative or proves there's none, for rational functions and towers

@@ -7,22 +7,23 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-03)
 
-**Next: round 4, queued** (C4e on opus; O7f, O7c's `actions.rs`, O8k, O8h on sonnet;
-I's 1/(1+x²)ⁿ, a `steps` command, R's `plot f` on sonnet). Most recent (2026-12-03), round
-3: C4d, one occurrence undone (`sin(x) = 1/2` → two families `{n in Z}`; `c4-solving.md`,
-"C4d as built"); O8b–O8d, ratchets on file length, `_ =>` arms and mathcore's ranks
-(`organization.md`). Step 7 designed (`analysis.md`). What each front offers next,
-alphabetically (details under "Fronts"):
+**Next: the course steps** (7b `taylor`, then 7a/7d; 9a vector fields, decided). Most
+recent (2026-12-03), round 4: C4e, linear systems (`solve(x + y = 3, x - y = 1, x, y)`;
+`cas/system.rs`); I's 1/Qⁿ by reduction, `steps integrate(f, x)`, R's `plot f`; O7f, O7c
+(`meshes/`), O8h, O8k (`organization.md`). Designed: Step 7 (`analysis.md`), Step 9a
+(`vectors.md`). What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4e (linear systems).
+- **C, the CAS:** C4 done but symbolic coefficients and 7c; exact integers past ~15 digits
+  print as floats (`format_number`), open.
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
   reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
-  the Python parity tests). Done: O7g, O8a, O8b–O8d (ratchets), O8e, O8g. Next: round 4's.
-- **I, integration:** I2 done; when wanted, a quadratic to a power, a `steps` command; I3
+  the Python parity tests). Done: O7f, O7g, O8a–O8e, O8g, O8h, O8k; `meshes.rs` split.
+  Left: O7a, O7b, `actions.rs`/`canon.rs` splits, O8f, O8i, O8j.
+- **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
   decided (I3e1, I3e2); exps decided, one over ℚ(x) (I3f1) and anywhere in a tower (I3f2);
@@ -30,8 +31,8 @@ alphabetically (details under "Fronts"):
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Step 7 (decided, `analysis.md`: 7b `taylor`,
-  then 7a `sum` and 7d piecewise, 7c after C4e), Step 9
-  vectors and matrices, which builds D2 (the Jacobian) and R3. Step 5 is done.
+  then 7a `sum` and 7d piecewise, then 7c), Step 9 vectors and matrices (9a vector fields
+  and their arrows decided, `vectors.md`), which builds D2 and R3. Step 5 is done.
 - **U, polish:** a bundled math font (needed before types show in messages).
 
 How the project got here, including earlier versions of this section:
@@ -53,7 +54,9 @@ details are.
   a + b·i, non-real roots listed; "C4b as built"). Done 2026-12-03: C4c, ℤ in the CAS
   (`{n in Z}` guards, read as `{n ∈ ℤ}` too; Canon's (−1)ⁿ and trig at r + π·n; "C4c as
   built"). Done 2026-12-03: C4d, one occurrence of the unknown undone step by step
-  (`cas/isolate.rs`; trig gives families in n; "C4d as built"). Next: C4e linear systems.
+  (`cas/isolate.rs`; trig gives families in n; "C4d as built"). Done 2026-12-03: C4e, linear systems (`cas/system.rs`: `solve_linear`,
+  then `linear::reduce`; free unknowns as parameters; "C4e as built"). Next: symbolic
+  coefficients (`solve(a*x = b, x)` → `x = b/a {a ≠ 0}`).
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -105,9 +108,9 @@ details are.
 - Done 2026-11-30: I2, trig powers (`i2-trig-powers.md`, "I2 as built"): reduction
   formulas for sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ, odd powers too, tried after u-substitution;
   product-to-sum for two angles (`cas/trig_integrals.rs`). Not the hyperbolic mirror.
-- Next, when wanted: a quadratic to a power (1/(1 + x²)², by
-  the reduction formula); a `steps` command showing the recorded steps (decision 4);
-  exact definite integrals where f is undefined only outside [a, b] (∫₁² 1/x = ln 2), with
+- Done 2026-12-03: 1/(ax² + bx + c)ⁿ by the reduction formula (n ≤ 16,
+  `cas/quadratic_power.rs`); `steps integrate(f, x)` (`document/src/steps.rs`).
+- Next, when wanted: exact definite integrals where f is undefined only outside [a, b] (∫₁² 1/x = ln 2), with
   Track C's interval bounds.
 - Then: I3, the Risch algorithm (`i3-risch.md`, decided 2026-11-29): the fallback after
   SIN that finds the antiderivative or proves there's none, for rational functions and
@@ -190,21 +193,25 @@ details are.
       worst, `x^2*ln(x)*e^x*(…)/(e^(12x) - …)`, went from 104 s debug / 20 s release to
       0.16 s / 0.03 s (the residue criterion at points first; `cas/i3-risch.md`, "Found
       by the code review").
-    - O8h: traversals through `children()` / `with_children()` (`expr.rs`), which most
-      generic passes already use; check which passes still match every variant and
-      needn't (O7d).
+    - O8h: done 2026-12-03: five passes through `children()` / `with_children()`; those
+      that treat variants differently stay ("O8h as built").
   - Process:
     - O8i: retire the Python parity tests: turn the fixtures into ordinary expected-output
       tests, drop `KNOWN_DIFFERENCES` and the Python scripts (Python frozen 2026-11-21).
     - O8j: run `cargo-mutants` once on mathcore, to see which code no test checks.
-    - O8k: a "checked by" line in each design file naming the tests that enforce it.
+    - O8k: done 2026-12-03: a "Checked by" line in 19 design files (not c4-solving,
+      c3-integration, i2-trig-powers, editor, analysis' tests yet; no test that the named
+      files exist).
+  - Also done 2026-12-03: O7f (22 `_ =>` arms named; 7 on `Tok` and `Func` kept), O7c
+    for `render/src/meshes/` (7 files).
 - Touches: the docs, the Cargo workspace, tests.
 
 **R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`
 - Done: R1, one function, many plots: the editor (`editor.md`, `file-format.md`).
 - Next: R3 typed results, designed with Step 9 (O3 first). R2 named points folds into
   O3's named values (`values.md`, decision 9): a point is a named ℝ⁰ → ℝ² value.
-- Later, optional: the `plot f` / `contour f` shortcut (`editor.md`, R1 decisions).
+- Done 2026-12-03: the `plot f` / `contour f` shortcut, as the row `z = f(x, y)`, refused
+  when f ignores a parameter (the user's choice; `editor.md`, "as built").
 - Touches: every crate.
 
 **S: Course steps** (deadline: next semester's linear algebra, ODE and analysis courses)
@@ -293,6 +300,7 @@ plot variable).
 ### Step 9: Vectors and matrices
 
 For linear algebra (DESIGN.md: vectors, matrices as transformations of the grid,
-eigenvectors). Values that aren't numbers touch the parser, the compiler and plots, so this
+eigenvectors). First slice, 9a, decided 2026-12-03: vector fields `F(x, y, z) = (x, y, z)`,
+their values and arrows (`docs/design/vectors.md`). Values that aren't numbers touch the parser, the compiler and plots, so this
 starts with its own design write-up, like Step 8. It includes Revision R's stage R3 (typed
 results: vector fields, vectors and points as values, plotted by their type).
