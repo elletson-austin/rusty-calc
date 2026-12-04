@@ -336,7 +336,7 @@ fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
 fn row_error(row: &Row) -> Option<String> {
     match &row.mark {
         Mark::Error(message) if !row.text.trim().is_empty() => Some(message.clone()),
-        _ => None,
+        Mark::Error(_) | Mark::None | Mark::Dot { .. } => None,
     }
 }
 

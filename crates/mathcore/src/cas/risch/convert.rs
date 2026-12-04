@@ -250,7 +250,17 @@ impl Reader<'_> {
                     let v = self.read(v)?;
                     self.log(v, true)
                 }
-                _ => {
+                Expr::Num(_)
+                | Expr::Const(_)
+                | Expr::Var(_)
+                | Expr::Neg(_)
+                | Expr::Bin(..)
+                | Expr::Call(..)
+                | Expr::Call2(..)
+                | Expr::Diff(..)
+                | Expr::Integrate { .. }
+                | Expr::RootSum { .. }
+                | Expr::Guarded(..) => {
                     let u = self.read(u)?;
                     self.log(u, false)
                 }
@@ -474,7 +484,7 @@ impl Reader<'_> {
             match self.levels.monomial(k) {
                 Monomial::Atan(arg) if *arg == u => return Ok(Tower::symbol(k)),
                 Monomial::Atan(arg) if *arg == minus => return Ok(Tower::symbol(k).negate()),
-                _ => {}
+                Monomial::Atan(_) | Monomial::X | Monomial::Log { .. } | Monomial::Exp(_) => {}
             }
         }
         Err(Undecided::Relation.into())

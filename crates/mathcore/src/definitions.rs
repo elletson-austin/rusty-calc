@@ -426,7 +426,16 @@ impl Definitions {
             // approximate value (`a = sqrt(2)`, `a = 2*pi`)
             let value = match simplify(&body).expr {
                 Expr::Num(n) => n,
-                _ => Number::Approx(compile(&body, &[])?.eval(&[])),
+                Expr::Const(_)
+                | Expr::Var(_)
+                | Expr::Neg(_)
+                | Expr::Bin(..)
+                | Expr::Call(..)
+                | Expr::Call2(..)
+                | Expr::Diff(..)
+                | Expr::Integrate { .. }
+                | Expr::RootSum { .. }
+                | Expr::Guarded(..) => Number::Approx(compile(&body, &[])?.eval(&[])),
             };
             if !value.to_f64().is_finite() {
                 let shown = value.to_f64();

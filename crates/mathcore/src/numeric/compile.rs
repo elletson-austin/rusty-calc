@@ -190,7 +190,16 @@ fn leading_number(e: &Expr) -> Option<&Number> {
     match e {
         Expr::Num(n) => Some(n),
         Expr::Bin(BinOp::Mul, a, _) => leading_number(a),
-        _ => None,
+        Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Guarded(..) => None,
     }
 }
 
@@ -198,7 +207,17 @@ fn leading_number(e: &Expr) -> Option<&Number> {
 fn with_leading_number(e: &Expr, n: Number) -> Expr {
     match e {
         Expr::Bin(BinOp::Mul, a, b) => Expr::bin(BinOp::Mul, with_leading_number(a, n), (**b).clone()),
-        _ => Expr::Num(n),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Guarded(..) => Expr::Num(n),
     }
 }
 

@@ -141,7 +141,9 @@ impl Tower {
         debug_assert!(level >= self.level(), "a number is only seen from its level or above");
         match self {
             Tower::Fraction(f) if f.level == level => (f.num.clone(), f.den.clone()),
-            _ => (Poly::constant(self.clone()), Poly::constant(self.one())),
+            Tower::Fraction(_) | Tower::Number(_) => {
+                (Poly::constant(self.clone()), Poly::constant(self.one()))
+            }
         }
     }
 

@@ -243,7 +243,16 @@ fn power_rule(expr: &Expr, f: &Expr, g: &Expr, var: &str) -> Result<Expr> {
 fn power(f: &Expr, g: &Expr, df: Expr) -> Expr {
     let lower = match g {
         Expr::Num(n) => Number::fold(BinOp::Sub, n, &Number::int(1)).map(Expr::Num),
-        _ => None,
+        Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Guarded(..) => None,
     };
     let lower = lower.unwrap_or_else(|| sub(g.clone(), num(1)));
     mul(mul(g.clone(), pow(f.clone(), lower)), df)
@@ -318,13 +327,32 @@ fn diff_bessel_j(n: &Expr, x: &Expr, var: &str) -> Result<Expr> {
     let shifted = |op: BinOp| {
         match n {
             Expr::Num(value) => Number::fold(op, value, &Number::int(1)).map(Expr::Num),
-            _ => None,
+            Expr::Const(_)
+            | Expr::Var(_)
+            | Expr::Neg(_)
+            | Expr::Bin(..)
+            | Expr::Call(..)
+            | Expr::Call2(..)
+            | Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Guarded(..) => None,
         }
         .unwrap_or_else(|| Expr::bin(op, n.clone(), num(1)))
     };
     let outer = match n {
         Expr::Num(value) if value.is_int(0) => neg(j(num(1))),
-        _ => div(sub(j(shifted(BinOp::Sub)), j(shifted(BinOp::Add))), num(2)),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Guarded(..) => div(sub(j(shifted(BinOp::Sub)), j(shifted(BinOp::Add))), num(2)),
     };
     Ok(mul(outer, derivative(x, var)?))
 }

@@ -624,12 +624,10 @@ fn quadratic_irrational_sign(a: &Number, product: &Product, b: &Number) -> Optio
 
 /// The whole number m ≥ 2 when `a` is √m (made by `radical`, so m has no square part).
 fn radical_base(a: &Atom) -> Option<Rational> {
-    match a {
-        Atom::Call(Func::Sqrt, arg) => match arg.as_number()? {
-            Number::Exact(m) if m.is_integer() && m.signum() > 0 && m != Rational::ONE => Some(m),
-            _ => None,
-        },
-        _ => None,
+    let Atom::Call(Func::Sqrt, arg) = a else { return None };
+    match arg.as_number()? {
+        Number::Exact(m) if m.is_integer() && m.signum() > 0 && m != Rational::ONE => Some(m),
+        Number::Exact(_) | Number::Approx(_) => None,
     }
 }
 
@@ -1050,9 +1048,9 @@ fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
     }
     let numbers: Vec<(Number, i64)> = factors
         .iter()
-        .filter_map(|(atom, &k)| match atom {
-            Atom::Num(n) => Some((n.clone(), k)),
-            _ => None,
+        .filter_map(|(atom, &k)| {
+            let Atom::Num(n) = atom else { return None };
+            Some((n.clone(), k))
         })
         .collect();
     for (n, k) in numbers {
@@ -1097,9 +1095,9 @@ fn gaussian_term(c: &mut Number, factors: &mut BTreeMap<Atom, i64>) -> Option<Ca
     let Number::Exact(q) = &*c else { return None };
     let groups: Vec<(Atom, Gaussian, i64)> = factors
         .iter()
-        .filter_map(|(a, &k)| match a {
-            Atom::Group(g) => gaussian(g).map(|z| (a.clone(), z, k)),
-            _ => None,
+        .filter_map(|(a, &k)| {
+            let Atom::Group(g) = a else { return None };
+            gaussian(g).map(|z| (a.clone(), z, k))
         })
         .collect();
     if groups.is_empty() {
@@ -1681,7 +1679,7 @@ fn term(c: Number, product: &Product, printed: Vec<Built>, signed: bool) -> Opti
     let split = !product.0.keys().any(|atom| matches!(atom, Atom::Num(_)));
     let (top, bottom) = match size {
         Number::Exact(q) if split => (whole(q.numer()), whole(q.denom())),
-        _ => (Expr::Num(size), Expr::int(1)),
+        Number::Exact(_) | Number::Approx(_) => (Expr::Num(size), Expr::int(1)),
     };
     let one = |e: &Expr| matches!(e, Expr::Num(n) if n.is_int(1));
     let (mut ups, mut downs) = (Vec::new(), Vec::new());

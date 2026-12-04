@@ -529,11 +529,10 @@ fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let [a, b] = eq.inputs[..] else { unreachable!("a Plot with PlotKind::Surface has 2 inputs") };
     let grid = sample_surface(eq, bounds[a.index()], bounds[b.index()], n)
         .expect("a Plot with PlotKind::Surface has 2 inputs");
-    let paint = match plot.kind() {
-        PlotKind::Surface { colormap: true } => {
-            Paint::Height { axis: eq.output.index(), range: bounds[eq.output.index()] }
-        }
-        _ => Paint::Plain(plot.color()),
+    let paint = if matches!(plot.kind(), PlotKind::Surface { colormap: true }) {
+        Paint::Height { axis: eq.output.index(), range: bounds[eq.output.index()] }
+    } else {
+        Paint::Plain(plot.color())
     };
     triangles(&grid, n, paint).map(|vertices| Mesh::new(Shape::Triangles(vertices)))
 }

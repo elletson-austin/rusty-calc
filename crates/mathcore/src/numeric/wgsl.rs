@@ -197,7 +197,15 @@ impl Writer {
     fn power(&mut self, a: &Node, b: &Node) -> Result<String> {
         let whole = match b {
             Node::Const(k) if k.fract() == 0.0 && k.abs() <= 4.0 => Some(*k as i32),
-            _ => None,
+            Node::Const(_)
+            | Node::Slot(_)
+            | Node::Neg(_)
+            | Node::Bin(..)
+            | Node::Call(..)
+            | Node::Call2(..)
+            | Node::Integrate { .. }
+            | Node::RootSum(_)
+            | Node::Guarded(..) => None,
         };
         let a = self.node(a)?;
         match whole {

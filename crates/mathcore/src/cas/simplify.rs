@@ -297,9 +297,29 @@ fn defined(e: Expr) -> Condition {
                 compare(vec![(**base).clone(), zero], vec![Rel::Greater])
             }
             Expr::Num(n) if n.is_exact() => compare(vec![(**base).clone(), zero], vec![Rel::GreaterEq]),
-            _ => Condition::Defined(e),
+            Expr::Num(_)
+            | Expr::Const(_)
+            | Expr::Var(_)
+            | Expr::Neg(_)
+            | Expr::Bin(..)
+            | Expr::Call(..)
+            | Expr::Call2(..)
+            | Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Guarded(..) => Condition::Defined(e),
         },
-        _ => Condition::Defined(e),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Guarded(..) => Condition::Defined(e),
     }
 }
 

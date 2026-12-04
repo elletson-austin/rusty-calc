@@ -427,3 +427,24 @@ panic or that it panics (`tests/stress.rs` twice, `tests/compile.rs`); each is n
 
 - Process: O8i retire the Python parity tests (Python frozen 2026-11-21); O8j run
   `cargo-mutants` once on mathcore; O8k a "checked by" line in each design file.
+
+**O7f as built (2026-12-03).** The `_ =>` arms outside the solve, integrate and document
+files were read one by one (97 of them in `app`, `render` and `mathcore`). **22 are gone**,
+by file: `app/editor.rs` 1, `render/meshes.rs` 1, `mathcore` `cas/calculus.rs` 3,
+`cas/canon.rs` 5, `cas/risch/convert.rs` 2, `cas/risch/tower.rs` 1, `cas/simplify.rs` 2,
+`definitions.rs` 1, `numeric/compile.rs` 2, `numeric/wgsl.rs` 1, `restrict.rs` 1,
+`risch_checks.rs` 1, `work_out.rs` 1. Where the enum is small (`Expr` 11 variants, `Node`,
+`Atom`, `Number`, `Monomial`, `Tower`, `Mark`) the variants are named. Four were a bare "is
+it this one?" test, which a `let ... else` or `matches!` says better than a match with one
+real arm (`canon.rs`'s `radical_base`, two `filter_map`s, `meshes.rs`'s colormap test);
+`risch_checks.rs` became an `if let` plus the `children()` walk. The other 75 stay: egui
+events, tuples of mixed things (`(plot.kind(), window)`, `(i, c)`), slices, numbers, chars,
+`Option` and `Ordering`. **Seven match our own enums and stay**, because the enum is big and
+the arm means "anything else is not it": `Tok` (23 variants: `binary_op`, the parser's `in`
+and condition arms, the tokenizer's brace count, `definitions.rs`'s variable scan) and `Func`
+(39: `canon.rs`'s exact trig values, `dual.rs`'s floor/ceil rule). Naming them would add
+~30 lines each for no new safety: a new token or function defaults to "not a binary
+operator" and "no exact trig value", and the compiler already points at their real homes
+(`apply`, `derivative_of`). If the user wants them named anyway, it is a mechanical change.
+The numbers in `tests/wildcard_arms.rs` fell by 22 (151 -> 129 in all; the rest are in files
+other fronts own).

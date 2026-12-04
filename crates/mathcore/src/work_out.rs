@@ -223,7 +223,13 @@ fn approximate(expr: &Expr) -> Expr {
     let all_numbers = match &node {
         Expr::Neg(a) | Expr::Call(_, a) => matches!(**a, Expr::Num(_)),
         Expr::Bin(_, a, b) | Expr::Call2(_, a, b) => matches!((&**a, &**b), (Expr::Num(_), Expr::Num(_))),
-        _ => false,
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Guarded(..) => false,
     };
     if all_numbers
         && let Ok(f) = compile(&node, &[])

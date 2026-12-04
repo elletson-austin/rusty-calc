@@ -58,10 +58,12 @@ fn same_values(f: &Expr, g: &Expr, text: &str) -> usize {
 /// the 7th digit (the 20 000-case run).
 fn ill_conditioned(f: &Expr, x: f64) -> bool {
     let near_one = |u: &Expr| (1.0 - compile(u, &["x"]).unwrap().eval(&[x]).abs()).abs() < 1e-5;
-    match f {
-        Expr::Call(Func::Atanh | Func::Acoth, u) if near_one(u) => true,
-        _ => crate::lang::expr::children(f).into_iter().any(|child| ill_conditioned(child, x)),
+    if let Expr::Call(Func::Atanh | Func::Acoth, u) = f
+        && near_one(u)
+    {
+        return true;
     }
+    crate::lang::expr::children(f).into_iter().any(|child| ill_conditioned(child, x))
 }
 
 #[test]

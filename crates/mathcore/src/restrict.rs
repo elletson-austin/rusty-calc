@@ -225,7 +225,17 @@ pub fn parse_restrictions(text: &str, defs: &Definitions) -> Result<Restriction>
 fn hole(group: &str, defs: &Definitions) -> Result<Condition> {
     match parse_with(&format!("0 {{{group}}}"), defs)? {
         Expr::Guarded(_, mut conditions) if conditions.len() == 1 => Ok(conditions.remove(0)),
-        _ => Err(MathError::new(USAGE)),
+        Expr::Guarded(..)
+        | Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. } => Err(MathError::new(USAGE)),
     }
 }
 
