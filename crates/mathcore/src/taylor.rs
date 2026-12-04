@@ -116,10 +116,12 @@ fn check_finite(f: &Expr, x: &str, a: &Expr, k: usize, coefficient: &Expr) -> Re
 /// coefficient subtracts, and a coefficient of 1 is just the power.
 fn add_term(sum: Option<Expr>, coefficient: Expr, shift: &Expr, k: usize) -> Expr {
     let (negative, magnitude) = split_sign(coefficient);
-    let power = match k {
-        0 => None,
-        1 => Some(shift.clone()),
-        _ => Some(Expr::bin(BinOp::Pow, shift.clone(), Expr::int(k as i64))),
+    let power = if k == 0 {
+        None
+    } else if k == 1 {
+        Some(shift.clone())
+    } else {
+        Some(Expr::bin(BinOp::Pow, shift.clone(), Expr::int(k as i64)))
     };
     let term = match power {
         None => magnitude,
