@@ -28,9 +28,10 @@ use crate::lang::tokenizer::UNIT_VECTORS;
 use crate::linearization::tangent_call;
 use crate::numeric::compile::compile;
 
+mod jacobian_out;
 pub(crate) mod shape_out;
 
-use shape_out::{MATRIX_FUNCTIONS, Value};
+use shape_out::{Value, is_matrix_word};
 
 /// Parses `text` with only the built-in names.
 pub fn parse(text: &str) -> Result<Expr> {
@@ -197,9 +198,7 @@ impl WorkOut<'_> {
                 let left = self.expr(left)?;
                 self.expr(right).map(|right| fraction(*op, left, right))
             }
-            Syntax::Call { name, .. } if MATRIX_FUNCTIONS.contains(&name.as_str()) => {
-                self.matrix_scalar(syntax)
-            }
+            Syntax::Call { name, .. } if is_matrix_word(name) => self.matrix_scalar(syntax),
             Syntax::Call { name, .. } if name == "eigen" => Err(not_a_number(
                 "eigen(A) is a list of eigenvalues and eigenvectors: use `show eigen(A)`, or write it on a row of its own",
             )),
@@ -610,7 +609,13 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         // written out now, like tangent(): the variables are always written in the call
         return match <[Expr; 3]>::try_from(args) {
             Ok([f, Expr::Var(a), Expr::Var(b)]) => {
-                crate::cas::calculus::hessian_det(&f, &a, &b).map_err(|e| MathError::at(e.message, pos))
+                let way = crate::derivative_paths::path(
+                    crate::derivative_paths::Operation::HessianDeterminant,
+                    crate::derivative_paths::Where::Formula,
+                    crate::derivative_paths::Shape::of(std::slice::from_ref(&f), 2),
+                );
+                crate::derivative_paths::hessian_det_formula(&f, &a, &b, way)
+                    .map_err(|e| MathError::at(e.message, pos))
             }
             _ => {
                 Err(MathError::at("hessdet() is written hessdet(f, x, y): f_xx·f_yy − f_xy² in x and y", pos))

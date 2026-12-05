@@ -15,10 +15,13 @@
 
 use std::collections::BTreeMap;
 
-use crate::cas::calculus::{diff, substitute_all};
-use crate::cas::simplify::simplify_keeping_holes;
+use crate::cas::calculus::substitute_all;
+use crate::derivative_paths::{
+    Operation, Shape, Where, curl_formula, divergence_formula, gradient_formula, path,
+};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Expr, Func, MAX_DEPTH, MAX_SIZE, depth, size};
+use crate::lang::expr::{BinOp, Expr, Func};
+use crate::settled::{settled, sum_of};
 
 /// The operations, in the order `HELP` lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,11 +98,9 @@ pub(crate) fn apply(op: FieldOp, args: Vec<Operand>, axes: Option<&[String]>) ->
     match (op, second) {
         (FieldOp::Div, _) => {
             let (vars, parts) = vector(name, first)?;
-            let mut terms = Vec::with_capacity(parts.len());
-            for (part, var) in parts.iter().zip(&vars) {
-                terms.push(diff(part, var)?);
-            }
-            scalar(vars, sum_of(terms))
+            let way = path(Operation::Divergence, Where::Formula, Shape::of(&parts, vars.len()));
+            let expr = divergence_formula(&parts, &vars, way)?;
+            Ok(Operand::Scalar { vars, expr })
         }
         (FieldOp::Curl, _) => {
             let (vars, parts) = vector(name, first)?;
@@ -139,26 +140,14 @@ fn two_fields(op: FieldOp, a: Operand, b: Operand) -> Result<Operand> {
 
 /// The curl: a vector in ℝ³, the scalar Q_x − P_y in ℝ² (decision 2).
 fn curl(vars: Vec<String>, parts: &[Expr]) -> Result<Operand> {
-    let vars_ref = &vars;
-    let d = move |i: usize, j: usize| diff(&parts[i], &vars_ref[j]);
-    let n = parts.len();
-    match n {
-        3 => {
-            let components = vec![
-                subtract(d(2, 1)?, d(1, 2)?),
-                subtract(d(0, 2)?, d(2, 0)?),
-                subtract(d(1, 0)?, d(0, 1)?),
-            ];
-            vector_of(vars, components)
-        }
-        2 => {
-            let q_x_minus_p_y = subtract(d(1, 0)?, d(0, 1)?);
-            scalar(vars, q_x_minus_p_y)
-        }
-        n => Err(MathError::new(format!(
-            "curl() needs a vector field of 2 or 3 components, not {n}: curl(F) with F(x, y) or F(x, y, z)"
-        ))),
+    let way = path(Operation::Curl, Where::Formula, Shape::of(parts, vars.len()));
+    let mut components = curl_formula(parts, &vars, way)?;
+    // the plane's curl is the one scalar Q_x − P_y, space's three components a field
+    if components.len() == 1 {
+        let expr = components.remove(0);
+        return Ok(Operand::Scalar { vars, expr });
     }
+    Ok(Operand::Vector { vars, parts: components })
 }
 
 fn cross(vars: Vec<String>, p: &[Expr], q: &[Expr]) -> Result<Operand> {
@@ -202,11 +191,9 @@ fn gradient(arg: Operand, axes: Option<&[String]>) -> Result<Operand> {
             if vars.is_empty() { "none".to_string() } else { vars.join(", ") }
         )));
     }
-    let mut parts = Vec::with_capacity(vars.len());
-    for var in &vars {
-        parts.push(diff(&expr, var)?);
-    }
-    vector_of(vars, parts)
+    let way = path(Operation::Gradient, Where::Formula, Shape::of(std::slice::from_ref(&expr), vars.len()));
+    let parts = gradient_formula(&expr, &vars, way)?;
+    Ok(Operand::Vector { vars, parts })
 }
 
 /// `operand` as a vector field, or a message saying `op` needs one.
@@ -240,23 +227,6 @@ fn scalar(vars: Vec<String>, expr: Expr) -> Result<Operand> {
     Ok(Operand::Scalar { vars, expr: settled(expr)? })
 }
 
-/// `expr` simplified, after checking that it isn't too big for that.
-pub(crate) fn settled(expr: Expr) -> Result<Expr> {
-    if depth(&expr) > MAX_DEPTH || size(&expr) > MAX_SIZE {
-        return Err(MathError::new(format!(
-            "The result got too big to work with (more than {MAX_SIZE} nodes or {MAX_DEPTH} levels)"
-        )));
-    }
-    Ok(simplify_keeping_holes(expr))
-}
-
 fn subtract(a: Expr, b: Expr) -> Expr {
     Expr::bin(BinOp::Sub, a, b)
-}
-
-/// `terms` added, left to right.
-pub(crate) fn sum_of(terms: Vec<Expr>) -> Expr {
-    let mut terms = terms.into_iter();
-    let first = terms.next().unwrap_or_else(|| Expr::int(0));
-    terms.fold(first, |sum, term| Expr::bin(BinOp::Add, sum, term))
 }

@@ -1601,3 +1601,23 @@ fn eigen_of_big_matrices_is_refused_or_bounded() {
     let refused = mathcore::eigen_call(&symbolic, &mathcore::Definitions::default());
     assert!(refused.is_err_and(|e| e.message.contains("2×2 and 3×3")));
 }
+
+#[test]
+fn the_jacobian_path_of_the_hessian_determinant_fits_half_the_stack() {
+    // D2: J of ∇f (the Jacobian path of hessdet) is three diffs deep too; on the deepest
+    // accepted input it needs the same margin as the direct path, or says it is too big
+    for (name, make) in shapes() {
+        let n = (1..=4 * MAX_DEPTH).take_while(|n| parse(&make(*n).replace('x', "(x*y)")).is_ok()).last();
+        let text = make(n.expect("small ones parse")).replace('x', "(x*y)");
+        let finished = on_stack(1 << 19, 60, move || {
+            if let Ok(f) = parse(&text) {
+                let _ = mathcore::hessian_det_formula(&f, "x", "y", mathcore::Path::Jacobian);
+                let vars = ["x".to_string(), "y".to_string()];
+                let _ = mathcore::hessian_formula(&f, &vars, mathcore::Path::Jacobian);
+                let _ = mathcore::jacobian_partials(&[f], &vars);
+            }
+            true
+        });
+        assert!(finished, "{name}");
+    }
+}

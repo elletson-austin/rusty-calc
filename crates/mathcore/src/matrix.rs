@@ -22,10 +22,10 @@ use std::fmt;
 
 use crate::cas::canon::Canon;
 use crate::cas::fraction_free::{Reduced, reduce};
-use crate::field_ops::settled;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, mentions, size};
 use crate::lang::syntax::MAX_MATRIX;
+use crate::settled::settled;
 
 /// An m × n matrix of scalar entries, 1 to `MAX_MATRIX` each way, and the conditions its
 /// entries hold under (`inverse`'s `{det ≠ 0}`).
@@ -114,6 +114,16 @@ impl Matrix {
             settled_rows.push(entries);
         }
         Ok(Matrix { rows: settled_rows, conditions })
+    }
+
+    /// The Jacobian of `parts` in `vars` (D2): row i the partials of `parts[i]`, the entries
+    /// simplified and the guards of every one collected for the whole matrix, so that `det`
+    /// of it can't drop an `x ≠ 0`. At least one function and one variable.
+    pub fn jacobian(parts: &[Expr], vars: &[String]) -> Result<Matrix> {
+        if parts.is_empty() || vars.is_empty() {
+            return Err(MathError::new("jacobian needs at least one function and one variable"));
+        }
+        Matrix::new(crate::jacobian::partials(parts, vars)?)
     }
 
     /// The rows, each a list of entries.
@@ -283,8 +293,15 @@ impl Matrix {
     /// sign of the rows' permutation, or 0 when the matrix has fewer pivots than rows.
     pub(crate) fn determinant(&self, name: &str) -> Result<Expr> {
         self.need_square("det", name)?;
-        let reduced = self.reduced(self.column_count())?;
         let n = self.row_count();
+        let reduced = match self.reduced(self.column_count()) {
+            Ok(reduced) => reduced,
+            // entries that aren't polynomials (a Jacobian's -1/x²): 2×2 and 3×3 by cofactors
+            Err(_) if n <= 3 && !self.rows.iter().flatten().any(|e| mentions(e, Constant::I)) => {
+                return Ok(Expr::guarded(self.cofactor_determinant()?, self.conditions.clone()));
+            }
+            Err(e) => return Err(e),
+        };
         let det = if reduced.pivots.len() < n {
             Expr::int(0)
         } else {
@@ -292,6 +309,27 @@ impl Matrix {
             settled(if odd(&reduced.order) { Expr::negate(d) } else { d })?
         };
         Ok(Expr::guarded(det, self.conditions.clone()))
+    }
+
+    /// The determinant of a 1×1, 2×2 or 3×3 matrix by cofactors, entries of any kind: ad − bc,
+    /// the rule of Sarrus. For `jacobian.rs`'s entries too, which needn't be polynomials.
+    pub(crate) fn cofactor_determinant(&self) -> Result<Expr> {
+        let e = |i: usize, j: usize| self.rows[i][j].clone();
+        let times = |a: Expr, b: Expr| Expr::bin(BinOp::Mul, a, b);
+        let minus = |a: Expr, b: Expr| Expr::bin(BinOp::Sub, a, b);
+        let two =
+            |a: usize, b: usize, c: usize, d: usize| minus(times(e(a, b), e(c, d)), times(e(a, d), e(c, b)));
+        let det = match self.row_count() {
+            1 => e(0, 0),
+            2 => two(0, 0, 1, 1),
+            3 => {
+                let part = |col: usize, c1: usize, c2: usize| times(e(0, col), two(1, c1, 2, c2));
+                // expansion along the first row
+                Expr::bin(BinOp::Add, minus(part(0, 1, 2), part(1, 0, 2)), part(2, 0, 1))
+            }
+            n => return Err(MathError::new(format!("cofactors are for up to 3×3, not {n}×{n}"))),
+        };
+        settled(det)
     }
 
     /// The inverse of a square matrix with a determinant that isn't 0: where the matrix has

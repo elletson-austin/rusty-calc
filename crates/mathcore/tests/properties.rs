@@ -279,6 +279,54 @@ proptest! {
         prop_assert!((dual - symbolic).abs() <= 1e-9 * (1.0 + symbolic.abs()), "{}: dual {} vs diff {}", e, dual, symbolic);
     }
 
+    /// Both paths of every derivative operation agree (D2, derivatives.md): at a point
+    /// `div F = trace J(p)` and the rest of the operations through J or through each
+    /// partial's own formula, and as formulas the two paths print the same.
+    #[test]
+    fn derivative_paths_agree(
+        a in smooth_expr(), b in smooth_expr(), x in -1.5f64..1.5, y in -1.5f64..1.5,
+        u in -2.0f64..2.0, v in -2.0f64..2.0,
+    ) {
+        use mathcore::Path;
+        let vars = ["x".to_string(), "y".to_string()];
+        let names = ["x", "y"];
+        let parts = [a.clone(), b.clone()];
+        let same = |p: f64, q: f64| (p.is_nan() && q.is_nan()) || p == q || (p - q).abs() <= 1e-9 * (1.0 + p.abs().max(q.abs()));
+        let g = |way| mathcore::gradient_at(&a, &names, &[x, y], way).unwrap();
+        let (gd, gj) = (g(Path::Direct), g(Path::Jacobian));
+        prop_assert!(gd.iter().zip(&gj).all(|(p, q)| same(*p, *q)), "grad {}: {:?} {:?}", a, gd, gj);
+        let dir = |way| mathcore::directional_at(&a, &names, &[x, y], &[u, v], way).unwrap();
+        prop_assume!(gd.iter().all(|s| s.is_finite() && s.abs() < 1e6));
+        prop_assert!(same(dir(Path::Direct), dir(Path::Jacobian)), "directional {}", a);
+        let div = |way| mathcore::divergence_at(&parts, &names, &[x, y], way).unwrap();
+        let curl = |way| mathcore::curl_at(&parts, &names, &[x, y], way).unwrap();
+        prop_assert!(same(div(Path::Direct), div(Path::Jacobian)), "div ({}, {})", a, b);
+        prop_assert!(same(curl(Path::Direct)[0], curl(Path::Jacobian)[0]), "curl ({}, {})", a, b);
+        // div F is the trace of J(p): the diagonal of the grid
+        let grid = mathcore::jacobian_at(&parts, &names, &[x, y]).unwrap();
+        prop_assert!(same(div(Path::Direct), grid[0][0] + grid[1][1]), "trace ({}, {})", a, b);
+        // formulas: both paths simplify the same diffs, so print the same
+        let text = |list: Result<Vec<Expr>, mathcore::MathError>| list.map(|l| l.iter().map(ToString::to_string).collect::<Vec<_>>());
+        prop_assert_eq!(
+            text(mathcore::gradient_formula(&a, &vars, Path::Direct)),
+            text(mathcore::gradient_formula(&a, &vars, Path::Jacobian)),
+            "grad formula {}", a
+        );
+        prop_assert_eq!(
+            mathcore::divergence_formula(&parts, &vars, Path::Direct).map(|e| e.to_string()),
+            mathcore::divergence_formula(&parts, &vars, Path::Jacobian).map(|e| e.to_string())
+        );
+        prop_assert_eq!(
+            text(mathcore::curl_formula(&parts, &vars, Path::Direct)),
+            text(mathcore::curl_formula(&parts, &vars, Path::Jacobian))
+        );
+        prop_assert_eq!(
+            mathcore::hessian_det_formula(&a, "x", "y", Path::Direct).map(|e| e.to_string()),
+            mathcore::hessian_det_formula(&a, "x", "y", Path::Jacobian).map(|e| e.to_string()),
+            "hessdet {}", a
+        );
+    }
+
     /// Read with constants as names (G4, the GPU's text), and given their values as inputs,
     /// a text means what it means read with the values put in: directly, through a function
     /// whose body uses them, and through a constant worked out from another (`k = 2*a`).

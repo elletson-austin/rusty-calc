@@ -32,7 +32,7 @@ pub(crate) fn visible_name(name: &str) -> &str {
 pub const MARK: char = 'ᵛ';
 
 /// The words that take fields: the built-in names of `field_ops.rs`.
-const OPERATIONS: [&str; 6] = ["div", "curl", "grad", "norm", "dot", "cross"];
+const OPERATIONS: [&str; 7] = ["div", "curl", "grad", "norm", "dot", "cross", "jacobian"];
 
 /// The name `operand` marks (`Fᵛ` is F), if it's a marked operand.
 #[must_use]

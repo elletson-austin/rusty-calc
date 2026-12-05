@@ -13,11 +13,11 @@
 //! ```
 //! This file is the arithmetic; reading the text is `work_out.rs` (its `value`).
 
-use crate::field_ops::settled;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr};
 use crate::lang::tokenizer::UNIT_VECTORS;
 use crate::numeric::compile::compile;
+use crate::settled::settled;
 
 /// Whether a value is a point or a vector: how it is written says (decision 3), and drawing
 /// is the reason it matters.

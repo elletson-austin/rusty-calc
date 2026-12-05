@@ -97,6 +97,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
                            s a constant with a slider), eigen (its eigenvector lines)
   div(F), curl(F)          divergence, curl of a vector field F (curl in the plane: Q_x - P_y)
   grad(f), nabla f         the gradient of a function f, a vector field: g(x, y) = grad(f)
+  jacobian(F)              the matrix of partials of a field or function: jacobian(x^2*y, x + y, x, y)
   norm(F), |F|             the size of F; dot(F, G), cross(F, G) (cross: 3 dimensions)
   vec(p)                   p, drawn with an arrow (the display only); ihat, jhat, khat: the unit vectors, shown î ĵ k̂
   sum(f, n, a, b)          f added for n from floor(a) to floor(b): sum(1/n^2, n, 1, x) is a staircase

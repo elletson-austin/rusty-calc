@@ -26,6 +26,12 @@ use crate::shaped::{Shaped, Tag, negated, scaled, scaled_by, sum, unit_vector};
 /// The words that take a matrix (Step 9d): `det` and `rank` give a number, the others a matrix.
 pub(crate) const MATRIX_FUNCTIONS: [&str; 5] = ["det", "inverse", "transpose", "rref", "rank"];
 
+/// Whether `name` is a word that gives a matrix or a number from one: `MATRIX_FUNCTIONS`, and
+/// `jacobian` (D2).
+pub(crate) fn is_matrix_word(name: &str) -> bool {
+    MATRIX_FUNCTIONS.contains(&name) || name == "jacobian"
+}
+
 /// What text works out to: a number (a formula), a point or vector, or a matrix.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Value {
@@ -47,7 +53,7 @@ pub(crate) fn needs_shape(syntax: &Syntax, defs: &Definitions) -> bool {
         }
         Syntax::Neg(operand) => needs_shape(operand, defs),
         Syntax::Bin(_, left, right) => needs_shape(left, defs) || needs_shape(right, defs),
-        Syntax::Call { name, .. } => name == "vector" || MATRIX_FUNCTIONS.contains(&name.as_str()),
+        Syntax::Call { name, .. } => name == "vector" || is_matrix_word(name),
         Syntax::Num(_)
         | Syntax::Const(_)
         | Syntax::UserCall { .. }
@@ -280,6 +286,9 @@ impl WorkOut<'_> {
     fn call_value(&mut self, syntax: &Syntax, name: &str, args: &[Syntax], pos: usize) -> Result<Value> {
         if name == "vector" {
             return self.vector_call(args, pos);
+        }
+        if name == "jacobian" {
+            return self.jacobian_call(args, pos);
         }
         if MATRIX_FUNCTIONS.contains(&name) {
             return self.matrix_function(name, args, pos);

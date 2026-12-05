@@ -40,6 +40,8 @@ const CALCULUS: [&str; 25] = [
     "rank",
     // eigenvalues and eigenvectors (Step 9f): a call that gives a list, shown by `show` and the display column
     "eigen",
+    // the matrix of partials (D2)
+    "jacobian",
 ];
 
 /// The unit vectors (1, 0, 0), (0, 1, 0), (0, 0, 1), shown î, ĵ, k̂ (display.md, decision 6):

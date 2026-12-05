@@ -414,6 +414,10 @@ impl Definitions {
             match parse_value(&def.body, self, &params)? {
                 Value::Scalar(body) => body,
                 Value::Shaped(shaped) => return Ok(Resolved::Shaped(constant(shaped)?)),
+                // a Jacobian is a matrix of formulas in its variables (D2); any other is constant
+                Value::Matrix(matrix) if def.body.contains("jacobian") => {
+                    return Ok(Resolved::Matrix(matrix));
+                }
                 Value::Matrix(matrix) => return Ok(Resolved::Matrix(constant_matrix(matrix)?)),
             }
         } else {

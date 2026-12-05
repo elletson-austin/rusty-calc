@@ -145,3 +145,15 @@ fn a_matrix_to_a_power_is_a_matrix_in_a_definition_and_in_the_display() {
     let r = readings(&["A = [[1, 2], [3, 4]]", "C = A^n"]);
     assert!(matches!(&r[1].item, Item::Error(m) if m.contains("whole number")), "{:?}", r[1].item);
 }
+
+#[test]
+fn a_jacobian_is_shown_and_displayed_as_a_matrix() {
+    let (d, _) = doc(&["F(x, y) = (x^2*y, x + sin(y))", "J = jacobian(F)"]);
+    assert_eq!(show(&d, "jacobian(F)").value.as_deref(), Some("[[2*x*y, x^2], [1, cos(y)]]"));
+    assert_eq!(show(&d, "J").value.as_deref(), Some("[[2*x*y, x^2], [1, cos(y)]]"));
+    assert_eq!(show(&d, "det(J)").value.as_deref(), Some("-x^2 + 2*x*y*cos(y)"));
+    assert_eq!(show(&d, "jacobian(x*y, x, y)").value.as_deref(), Some("[[y, x]]"));
+    // the display column row of `jacobian(F)` needs "jacobian" in display.rs's OPERATIONS (escalated)
+    let bad = show(&d, "jacobian(x*z, x, y)");
+    assert!(bad.value.is_none());
+}

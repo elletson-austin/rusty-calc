@@ -34,10 +34,12 @@ mod axis;
 mod critical;
 mod defined;
 mod definitions;
+mod derivative_paths;
 mod eigen;
 mod equation;
 mod field_ops;
 mod hessdet;
+mod jacobian;
 mod linearization;
 mod matrix;
 mod matrix_numbers;
@@ -46,6 +48,7 @@ mod ode;
 mod parametric;
 mod restrict;
 mod sampling;
+mod settled;
 mod shaped;
 mod taylor;
 
@@ -107,9 +110,15 @@ pub use defined::Definitions;
 pub use definitions::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
+pub use derivative_paths::{
+    CompiledPartials, Operation, Path, Shape, Where, curl_at, curl_formula, directional_at, divergence_at,
+    divergence_formula, gradient_at, gradient_formula, hessian_det_formula, hessian_formula, path,
+    tangent_at,
+};
 pub use eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
 pub use equation::{Equation, graph_of, parse_equation, parse_equation_with};
 pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
+pub use jacobian::{MAX_JACOBIAN_NODES, at as jacobian_at, partials as jacobian_partials};
 pub use linearization::linearize;
 pub use matrix::Matrix;
 pub use meaning::{Meaning, meaning};
