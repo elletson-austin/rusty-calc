@@ -36,7 +36,7 @@ use crate::viewport::Viewport;
 pub const TITLE: &str = "The Calcutorium";
 pub const WELCOME: &str = "Welcome to The Calcutorium. Type 'help' in the bar below the view.";
 /// The sidebar's width to begin with; its edge drags.
-pub const SIDEBAR_WIDTH: f32 = 380.0;
+pub const SIDEBAR_WIDTH: f32 = 700.0;
 /// The unsaved-changes prompt's buttons.
 pub const SAVE: &str = "Save";
 pub const DISCARD: &str = "Don't Save";
@@ -164,7 +164,7 @@ impl CalcApp {
 
         egui::Panel::left("sidebar")
             .default_size(SIDEBAR_WIDTH)
-            .size_range(240.0..=900.0)
+            .size_range(240.0..=1400.0)
             .resizable(true)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {

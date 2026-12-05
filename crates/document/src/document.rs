@@ -10,9 +10,11 @@
 //! so code that draws or lists things doesn't need to know about lines.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use mathcore::{Definition, Definitions, MathError};
 
+use crate::display::{Display, Shown, displays, shown_text};
 use crate::plot::Plot;
 use crate::reading::{Item, Line, LineReading, Reading, block_of, read};
 use crate::view::ViewState;
@@ -115,13 +117,22 @@ pub struct Document {
     entries: Vec<Entry>,
     /// What `entries` mean. Always in step with them: only `with_entries` sets either.
     reading: Reading,
+    /// What each line shows in the display column: read from `entries` and `reading` the
+    /// first time it is asked for (every edit makes a new document, so it never goes stale).
+    displays: OnceLock<Vec<Display>>,
     view: ViewState,
     next_id: u64,
 }
 
 impl Default for Document {
     fn default() -> Self {
-        Document { entries: Vec::new(), reading: Reading::default(), view: ViewState::default(), next_id: 1 }
+        Document {
+            entries: Vec::new(),
+            reading: Reading::default(),
+            displays: OnceLock::new(),
+            view: ViewState::default(),
+            next_id: 1,
+        }
     }
 }
 
@@ -144,6 +155,24 @@ impl Document {
     pub fn reading_of(&self, id: ObjectId) -> Option<&LineReading> {
         let index = self.index_of(id)?;
         Some(&self.reading.lines()[index])
+    }
+
+    /// What line `id` shows in the display column (see `display.rs`).
+    #[must_use]
+    pub fn display_of(&self, id: ObjectId) -> Option<&Display> {
+        let index = self.index_of(id)?;
+        let all = self.displays.get_or_init(|| {
+            let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
+            displays(&lines, &self.reading)
+        });
+        all.get(index)
+    }
+
+    /// `text` (a plot's label) as it would be written, read against this document's
+    /// definitions: the legend's formulas.
+    #[must_use]
+    pub fn display_of_text(&self, text: &str) -> Shown {
+        shown_text(&self.reading, text)
     }
 
     fn index_of(&self, id: ObjectId) -> Option<usize> {
@@ -265,7 +294,13 @@ impl Document {
     /// This document's view and id counter, with `entries` and their reading.
     fn with_entries(&self, entries: Vec<Entry>) -> Document {
         let lines: Vec<Line> = entries.iter().map(|e| e.line.clone()).collect();
-        Document { reading: read(&lines), entries, view: self.view.clone(), next_id: self.next_id }
+        Document {
+            reading: read(&lines),
+            displays: OnceLock::new(),
+            entries,
+            view: self.view.clone(),
+            next_id: self.next_id,
+        }
     }
 
     // ---- what the lines mean ------------------------------------------------------------

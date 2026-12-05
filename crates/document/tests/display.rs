@@ -1,0 +1,175 @@
+//! What each row shows in the display column (front U, docs/design/display.md): the line as
+//! written, its result, the vector names, and the rows that show nothing or an error.
+
+use document::display::{Display, Shown, Worked, Written};
+use document::reading::Line;
+use document::{Document, ObjectId};
+use mathcore::{BinOp, Syntax};
+
+/// A document from texts (4 leading spaces is one indent level), and each line's id.
+fn doc_of(texts: &[&str]) -> (Document, Vec<ObjectId>) {
+    let mut doc = Document::default();
+    let mut ids = Vec::new();
+    for (i, text) in texts.iter().enumerate() {
+        let trimmed = text.trim_start_matches(' ');
+        let indent = ((text.len() - trimmed.len()) / 4) as u8;
+        let (next, id) = doc.insert_line(i, Line::new(indent, trimmed, [1.0, 0.0, 0.0]));
+        doc = next;
+        ids.push(id);
+    }
+    (doc, ids)
+}
+
+fn display(texts: &[&str], row: usize) -> Display {
+    let (doc, ids) = doc_of(texts);
+    doc.display_of(ids[row]).expect("every line has a display").clone()
+}
+
+fn shown(texts: &[&str], row: usize) -> Shown {
+    match display(texts, row) {
+        Display::Shown(shown) => shown,
+        other => panic!("row {row} of {texts:?} is {other:?}, not shown"),
+    }
+}
+
+fn name(written: &Written) -> &str {
+    match written {
+        Written::Formula(Syntax::Name { name, .. }) => name,
+        other => panic!("not a name: {other:?}"),
+    }
+}
+
+#[test]
+fn blank_lines_and_comments_show_nothing() {
+    assert_eq!(display(&["", "# a note"], 0), Display::Nothing);
+    assert_eq!(display(&["", "# a note"], 1), Display::Nothing);
+}
+
+#[test]
+fn a_constant_shows_its_name_and_its_body() {
+    let shown = shown(&["a = 2"], 0);
+    assert_eq!(shown.written.len(), 2);
+    assert_eq!(name(&shown.written[0]), "a");
+    assert!(matches!(shown.written[1], Written::Formula(Syntax::Num(_))));
+    assert_eq!(shown.result, None);
+    assert!(shown.vectors.is_empty());
+}
+
+#[test]
+fn a_function_shows_its_call_and_its_body() {
+    let shown = shown(&["f(x, y) = x^2 + y"], 0);
+    let Written::Formula(Syntax::UserCall { name, args, .. }) = &shown.written[0] else {
+        panic!("{:?}", shown.written[0])
+    };
+    assert_eq!((name.as_str(), args.len()), ("f", 2));
+    assert!(matches!(shown.written[1], Written::Formula(Syntax::Bin(BinOp::Add, ..))));
+}
+
+#[test]
+fn a_formula_row_shows_each_side_of_its_equals_signs() {
+    assert_eq!(shown(&["z = x^2 + y^2"], 0).written.len(), 2);
+    assert_eq!(shown(&["x^2 + y"], 0).written.len(), 1);
+    // a comparison in braces is not a side
+    assert_eq!(shown(&["plot y = x^2 {x <= 3}"], 0).written.len(), 2);
+}
+
+#[test]
+fn a_drawing_row_shows_its_formula_not_the_word_plot() {
+    let shown = shown(&["plot y = sin(x)"], 0);
+    assert_eq!(shown.written.len(), 2);
+    assert_eq!(name(&shown.written[0]), "y");
+}
+
+#[test]
+fn a_drawing_row_with_a_restriction_shows_it() {
+    let shown = shown(&["plot y = x^2 {x > 0}"], 0);
+    assert!(matches!(&shown.written[1], Written::Formula(Syntax::Guarded(..))), "{:?}", shown.written);
+}
+
+#[test]
+fn an_indented_line_shows_nothing_because_its_row_shows_the_formula() {
+    let texts = ["z = x^2 + y^2", "    plot", "    contour 5"];
+    assert!(matches!(display(&texts, 0), Display::Shown(_)));
+    assert_eq!(display(&texts, 1), Display::Nothing);
+    assert_eq!(display(&texts, 2), Display::Nothing);
+}
+
+#[test]
+fn an_operation_shows_what_it_worked_out_to() {
+    let shown = shown(&["y = taylor(e^x, x, 0, 3)"], 0);
+    assert_eq!(shown.written.len(), 2);
+    assert!(matches!(shown.result, Some(Worked::Formula(_))), "{:?}", shown.result);
+    // a plain line has no result
+    assert_eq!(self::shown(&["y = x^2 + 1"], 0).result, None);
+}
+
+#[test]
+fn an_operation_in_a_constants_definition_shows_its_result() {
+    let shown = shown(&["a = integrate(x^2, x, 0, 3)"], 0);
+    assert!(matches!(shown.result, Some(Worked::Formula(_))), "{:?}", shown.result);
+}
+
+#[test]
+fn a_vector_field_is_a_vector_and_shows_its_components() {
+    let texts = ["F(x, y, z) = (x, y, z)", "G(x, y, z) = curl(F)", "H(x, y, z) = grad(x*y*z)"];
+    let f = shown(&texts, 0);
+    assert!(matches!(&f.written[1], Written::Tuple(parts) if parts.len() == 3));
+    assert_eq!(f.result, None);
+    assert!(f.vectors.contains("F") && f.vectors.contains("G") && f.vectors.contains("H"));
+
+    let g = shown(&texts, 1);
+    assert!(matches!(&g.result, Some(Worked::Tuple(parts)) if parts.len() == 3), "{:?}", g.result);
+    let h = shown(&texts, 2);
+    assert!(matches!(&h.result, Some(Worked::Tuple(parts)) if parts.len() == 3), "{:?}", h.result);
+}
+
+#[test]
+fn field_operations_read_with_the_fields_name_as_an_operand() {
+    // `div(F)` and `nabla f` can't be read as typed: F is a function
+    let texts = ["F(x, y, z) = (x, y, z)", "f(x, y, z) = x*y*z", "div(F)", "g(x, y, z) = nabla f"];
+    let div = shown(&texts, 2);
+    let Written::Formula(Syntax::Call { name, .. }) = &div.written[0] else { panic!("{:?}", div.written) };
+    assert_eq!(name, "div");
+    let nabla = shown(&texts, 3);
+    let Written::Formula(Syntax::Call { name, .. }) = &nabla.written[1] else {
+        panic!("{:?}", nabla.written)
+    };
+    assert_eq!(name, "grad");
+}
+
+#[test]
+fn a_point_is_a_tuple() {
+    let shown = shown(&["(cos(t), sin(t))"], 0);
+    assert!(matches!(&shown.written[0], Written::Tuple(parts) if parts.len() == 2));
+}
+
+#[test]
+fn a_primed_name_in_a_system_is_a_name() {
+    let shown = shown(&["y' = x - y"], 0);
+    assert_eq!(name(&shown.written[0]), "y'");
+}
+
+#[test]
+fn an_error_row_carries_its_message_and_a_blank_one_none() {
+    let texts = ["z = f(x, q)", "z = 1 +"];
+    for row in 0..2 {
+        match display(&texts, row) {
+            Display::Error(message) => assert!(!message.is_empty()),
+            other => panic!("row {row}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn displays_follow_the_text_after_an_edit() {
+    let (doc, ids) = doc_of(&["a = 2"]);
+    let edited = doc.with_line_text(ids[0], "a = 3 + 4").expect("the line exists");
+    assert_ne!(doc.display_of(ids[0]), edited.display_of(ids[0]));
+}
+
+#[test]
+fn a_long_formula_still_gets_a_display() {
+    // bounded: the reader refuses what is too long or too deep, and the row shows its error
+    let deep = format!("{}1{}", "(".repeat(2000), ")".repeat(2000));
+    assert!(matches!(display(&[&deep], 0), Display::Error(_) | Display::Shown(_)));
+}

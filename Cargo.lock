@@ -3143,6 +3143,8 @@ dependencies = [
  "naga",
  "render",
  "rfd",
+ "ttf-parser",
+ "typeset",
 ]
 
 [[package]]

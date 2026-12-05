@@ -1,0 +1,314 @@
+//! What each row shows in the display column (front U, docs/design/display.md): the line as
+//! it was written, its worked-out result if it has one, and which names are vectors. Pure,
+//! from the reading the document already does; no typesetting here (the `typeset` crate turns
+//! these into math, the app paints it), so the document knows no egui and no font.
+//!
+//! ```text
+//! a = 2                       Shown: written [a, 2]
+//! y = taylor(e^x, x, 0, 3)    Shown: written [y, taylor(…)], result 1 + x + …
+//! G(x, y, z) = curl(F)        Shown: written [G(x, y, z), curl(F)], result (0, 0, 2)
+//! plot y = x^2                Shown: written [y, x^2]
+//!     plot                    Nothing: the row above shows it
+//! # notes                     Nothing
+//! z = f(x, q)                 Error: the message, shown in the column
+//! ```
+
+use std::collections::BTreeSet;
+
+use mathcore::{Definition, Definitions, Expr, Syntax, parse_with, read_syntax, split_tuple};
+
+use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
+
+/// What a row shows beside it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Display {
+    /// A blank line, a comment, or a line that draws the row above it.
+    Nothing,
+    /// The line doesn't work out: its message, shown in the column (so not under the row).
+    Error(String),
+    Shown(Shown),
+}
+
+/// A line that displays: what was written, then (if an operation was worked out) the result.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    /// The sides of the line, written between `=` signs: `a = 2` has two, a formula such as
+    /// `x^2 + y^2` has one. Never empty.
+    pub written: Vec<Written>,
+    /// After one more `=`: what an operation in the line worked out to.
+    pub result: Option<Worked>,
+    /// The names whose type is a vector field: each is drawn with an arrow wherever it appears.
+    pub vectors: BTreeSet<String>,
+}
+
+/// One side of a line, as written.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Written {
+    Formula(Syntax),
+    /// `(a, b, c)`: a point, a curve, or a field's components.
+    Tuple(Vec<Syntax>),
+    /// Something the reader doesn't read as math (`x'` in a system): its text as typed.
+    Text(String),
+}
+
+/// A result, worked out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Worked {
+    Formula(Expr),
+    /// A vector field's components.
+    Tuple(Vec<Expr>),
+}
+
+/// The words that are worked out while the line is read: a line using one shows its result.
+const OPERATIONS: [&str; 9] =
+    ["approx", "expand", "factor", "apart", "taylor", "tangent", "hessdet", "diff", "integrate"];
+
+/// The mark mathcore puts after the name of a function used as a value (`Fᵛ`): see
+/// `lang/components.rs`. The display's reader marks them the same way.
+const MARK: char = 'ᵛ';
+
+/// The display of every line, in order.
+#[must_use]
+pub(crate) fn displays(lines: &[Line], reading: &Reading) -> Vec<Display> {
+    let defs = reading.resolved();
+    let names = Names::of(reading);
+    let vectors: BTreeSet<String> = defs.vectors().keys().cloned().collect();
+    lines
+        .iter()
+        .zip(reading.lines())
+        .map(|(line, read)| display_of(line, &read.item, defs, &names, &vectors))
+        .collect()
+}
+
+/// Some text (a plot's label in the legend) as it would be written, read against the
+/// definitions like a row of its own: its sides, no result. Bounded like a row's.
+#[must_use]
+pub(crate) fn shown_text(reading: &Reading, text: &str) -> Shown {
+    let names = Names::of(reading);
+    let vectors: BTreeSet<String> = reading.resolved().vectors().keys().cloned().collect();
+    let written = sides(text).iter().map(|t| written(t, &names, &[])).collect();
+    Shown { written, result: None, vectors }
+}
+
+/// The names the reader needs to tokenize by.
+struct Names {
+    variables: BTreeSet<String>,
+    functions: BTreeSet<String>,
+}
+
+impl Names {
+    fn of(reading: &Reading) -> Names {
+        let mut names = Names { variables: BTreeSet::new(), functions: BTreeSet::new() };
+        for read in reading.lines() {
+            if let Item::Definition(d) = &read.item {
+                let set = if d.is_function() { &mut names.functions } else { &mut names.variables };
+                let _ = set.insert(d.name().to_string());
+            }
+        }
+        names
+    }
+}
+
+fn display_of(
+    line: &Line,
+    item: &Item,
+    defs: &Definitions,
+    names: &Names,
+    vectors: &BTreeSet<String>,
+) -> Display {
+    let shown = |written: Vec<Written>, result: Option<Worked>| {
+        Display::Shown(Shown { written, result, vectors: vectors.clone() })
+    };
+    match item {
+        Item::Blank | Item::Comment => Display::Nothing,
+        Item::Error(_) if line.text.trim().is_empty() => Display::Nothing,
+        Item::Error(message) => Display::Error(message.clone()),
+        Item::Definition(definition) => {
+            let written = definition_sides(definition, names);
+            let result = result_of(definition, &written[1], definition.body(), defs);
+            shown(written, result)
+        }
+        Item::Function(text) => {
+            let texts = sides(text);
+            let written: Vec<Written> = texts.iter().map(|t| written(t, names, &[])).collect();
+            let result = texts.last().zip(written.last()).and_then(|(t, w)| formula_result(t, w, defs));
+            shown(written, result)
+        }
+        Item::Plot(_) if line.indent > 0 => Display::Nothing,
+        Item::Plot(_) => match shape_of(line) {
+            Shape::Row { formula, .. } => {
+                // a restriction belongs to the last side: `y = x^2 {x > 0}`
+                let formula = match region_of(line) {
+                    Some(region) => format!("{formula} {region}"),
+                    None => formula,
+                };
+                let texts = sides(&formula);
+                let written: Vec<Written> = texts.iter().map(|t| written(t, names, &[])).collect();
+                shown(written, None)
+            }
+            Shape::Blank
+            | Shape::Comment
+            | Shape::Definition(_)
+            | Shape::Function(_)
+            | Shape::Indented { .. }
+            | Shape::Error(_) => Display::Nothing,
+        },
+    }
+}
+
+/// The two sides of a definition: `f(x, y)` and its body (a tuple for a field).
+fn definition_sides(definition: &Definition, names: &Names) -> Vec<Written> {
+    let params = definition.params();
+    let head = if params.is_empty() {
+        Syntax::Name { name: definition.name().to_string(), pos: 0 }
+    } else {
+        Syntax::UserCall {
+            name: definition.name().to_string(),
+            args: params.iter().map(|p| Syntax::Name { name: p.clone(), pos: 0 }).collect(),
+            pos: 0,
+        }
+    };
+    let body = written(definition.body(), names, params);
+    vec![Written::Formula(head), body]
+}
+
+/// The result of a definition: a field operation's components, or an operation worked out.
+fn result_of(definition: &Definition, written: &Written, body: &str, defs: &Definitions) -> Option<Worked> {
+    if definition.vector_parts().is_none()
+        && let Some(count) = definition.vector_length()
+    {
+        // each component is `G(x, y, z).x`, worked out by the reader as it is for any text
+        let call = format!("{}({})", definition.name(), definition.params().join(", "));
+        let parts: Option<Vec<Expr>> = ["x", "y", "z"]
+            .iter()
+            .take(count)
+            .map(|axis| parse_with(&format!("{call}.{axis}"), defs).ok())
+            .collect();
+        return parts.map(Worked::Tuple);
+    }
+    if definition.is_function() {
+        // the parameters are only known to the definition's own body
+        return None;
+    }
+    formula_result(body, written, defs)
+}
+
+/// The result of a formula (the last side of a row), when an operation is in it.
+fn formula_result(text: &str, written: &Written, defs: &Definitions) -> Option<Worked> {
+    let Written::Formula(syntax) = written else { return None };
+    if !has_operation(syntax) {
+        return None;
+    }
+    parse_with(text, defs).ok().map(Worked::Formula)
+}
+
+/// Whether `syntax` calls one of the operations that are worked out.
+fn has_operation(syntax: &Syntax) -> bool {
+    match syntax {
+        Syntax::Num(_) | Syntax::Const(_) | Syntax::Name { .. } => false,
+        Syntax::Neg(inner) | Syntax::Factorial(inner) | Syntax::Abs(inner) => has_operation(inner),
+        Syntax::Bin(_, left, right) => has_operation(left) || has_operation(right),
+        Syntax::Call { name, args, .. } => {
+            OPERATIONS.contains(&name.as_str()) || args.iter().any(has_operation)
+        }
+        Syntax::UserCall { args, .. } => args.iter().any(has_operation),
+        Syntax::Guarded(value, _) => has_operation(value),
+        Syntax::Piecewise { pieces, otherwise } => {
+            pieces.iter().any(|(_, v)| has_operation(v)) || otherwise.as_deref().is_some_and(has_operation)
+        }
+    }
+}
+
+/// `text` split at the `=` signs that are relations of the line itself: not inside brackets
+/// or braces, and not part of `<=`, `>=`, `!=`, `==`.
+fn sides(text: &str) -> Vec<&str> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let (mut depth, mut start) = (0usize, 0usize);
+    let mut parts = Vec::new();
+    for (k, &(at, c)) in chars.iter().enumerate() {
+        match c {
+            '(' | '{' | '[' => depth += 1,
+            ')' | '}' | ']' => depth = depth.saturating_sub(1),
+            '=' if depth == 0 => {
+                let before = k.checked_sub(1).map(|j| chars[j].1);
+                let after = chars.get(k + 1).map(|&(_, c)| c);
+                let part_of_longer =
+                    matches!(before, Some('<' | '>' | '!' | '=' | '≤' | '≥' | '≠')) || after == Some('=');
+                if !part_of_longer {
+                    parts.push(&text[start..at]);
+                    start = at + 1;
+                }
+            }
+            _other => {}
+        }
+    }
+    parts.push(&text[start..]);
+    parts
+}
+
+/// One side, read: a tuple, a formula, or (if the reader can't) its text.
+fn written(text: &str, names: &Names, params: &[String]) -> Written {
+    if let Some((parts, rest)) = split_tuple(text)
+        && rest.is_empty()
+        && parts.len() > 1
+    {
+        let read: Option<Vec<Syntax>> = parts.iter().map(|p| read_syntax_of(p, names, params)).collect();
+        return match read {
+            Some(parts) => Written::Tuple(parts),
+            None => Written::Text(text.trim().to_string()),
+        };
+    }
+    match read_syntax_of(text, names, params) {
+        Some(syntax) => Written::Formula(syntax),
+        None => Written::Text(text.trim().to_string()),
+    }
+}
+
+/// `text` read as the display needs it. The rewrites mathcore does before reading (field
+/// operations: `nabla f` is `grad(f)`, `|F|` is `norm(F)`, a function used as a value, `F` in
+/// `div(F)`, is marked) are made here by name, from what the definitions say.
+fn read_syntax_of(text: &str, names: &Names, params: &[String]) -> Option<Syntax> {
+    let mut variables = names.variables.clone();
+    variables.extend(params.iter().cloned());
+    let text = after_nabla(text);
+    let (text, marked) = mark_values(&text, &names.functions);
+    variables.extend(marked.into_iter().map(|name| format!("{name}{MARK}")));
+    read_syntax(&text, &variables, &names.functions).ok()
+}
+
+/// `nabla f` → `grad(f)`: the word and the name after it.
+fn after_nabla(text: &str) -> String {
+    let Some(at) = text.find("nabla") else { return text.to_string() };
+    let rest = text[at + "nabla".len()..].trim_start();
+    let word: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+    if word.is_empty() {
+        return text.to_string();
+    }
+    let tail = &rest[word.len()..];
+    format!("{}grad({word}){}", &text[..at], after_nabla(tail))
+}
+
+/// Each defined function's name that isn't called (not followed by `(`) gets the mark, and
+/// the names marked come back so the reader can take them as names.
+fn mark_values(text: &str, functions: &BTreeSet<String>) -> (String, BTreeSet<String>) {
+    let chars: Vec<char> = text.chars().collect();
+    let (mut out, mut marked) = (String::with_capacity(text.len()), BTreeSet::new());
+    let mut i = 0;
+    while i < chars.len() {
+        if !chars[i].is_alphabetic() {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let end = (i..chars.len()).find(|&j| !chars[j].is_alphanumeric()).unwrap_or(chars.len());
+        let word: String = chars[i..end].iter().collect();
+        out.push_str(&word);
+        let called = chars[end..].iter().find(|c| !c.is_whitespace()) == Some(&'(');
+        if functions.contains(&word) && !called {
+            out.push(MARK);
+            let _ = marked.insert(word);
+        }
+        i = end;
+    }
+    (out, marked)
+}

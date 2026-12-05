@@ -15,6 +15,7 @@
 pub mod actions;
 pub mod commands;
 mod critical_points;
+pub mod display;
 mod document;
 mod format;
 mod function_shortcut;
@@ -32,6 +33,7 @@ mod view;
 
 pub use actions::{Level, Message, Outcome};
 pub use commands::FileCommand;
+
 pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, Slider};
 pub use format::{format_g, shortest, tidy};
 pub use particle_options::{MAX_TRAIL, MAX_TRAIL_POSITIONS, ParticleOptions, Particles};

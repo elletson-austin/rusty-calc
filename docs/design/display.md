@@ -137,6 +137,53 @@ formula is an error saying it is a unit vector, a mark for the display, and a ve
 `HELP` as a line under `norm(F)`; `RESERVED_NAMES` is for command words, so unchanged.
 Tests: `crates/mathcore/tests/display_marks.rs`, `tests/display.rs` in typeset.
 
+## Step C as built: the display column (round 8)
+
+The document's part and the app's part, built as designed. What differs, and what was found:
+
+- **`document::display`** (`document/src/display.rs`; `Document::display_of(id)`, computed
+  once per document value on first use, a `OnceLock` beside the reading). `Display` is an enum:
+  `Nothing` (blank, comment, an indented line: its row shows the formula), `Error(message)`,
+  `Shown(Shown { written: Vec<Written>, result: Option<Worked>, vectors })`. `written` is the
+  line's sides between `=` signs (`a = 2` has two; split at the top-level `=` only, not in
+  brackets or braces, not `<=`); each side is `Written::Formula(Syntax)`, `Tuple(Vec<Syntax>)`
+  (a point, a curve, a field's components) or `Text(String)` (what the reader refuses; in
+  practice rare, `y'` reads as a name). A definition's left side is built by hand
+  (`Name` / `UserCall`), not read. A shorthand row shows its formula, not the word `plot`,
+  with its restriction on the last side. `result` is there when the last side calls an
+  operation worked out while parsing (`approx expand factor apart taylor tangent hessdet diff
+  integrate`): the `Expr` from `parse_with`; for a field made by an operation
+  (`G(x, y, z) = curl(F)`) a `Worked::Tuple` of its components, each got as `G(x, y, z).x`.
+  No result for a function definition with an operation (its parameters aren't known to
+  `parse_with`). `vectors` is every vector field's name. No typeset types in the document:
+  the app turns a `Shown` into `Math` (`app/src/display_math.rs`, pure, tested).
+- **Reading for display without mathcore's pre-pass.** mathcore rewrites `nabla f`, `|F|` and
+  a function name used as a value (`div(F)`) before reading, privately (`rewrite_fields`).
+  The document does what the display needs by name: `nabla f` → `grad(f)`, and a defined
+  function not followed by `(` gets the `ᵛ` mark (the char is copied, as a constant in
+  `display.rs`) and is read as a name. `|F|` for a field still shows as bars, not ‖F⃗‖ (open:
+  needs the pre-pass exported; see the report).
+- **The painter** (`app/src/typeset_paint.rs`) is the one place a `typeset::Layout` is measured
+  and drawn. `Typeface::math()` (STIX Two Math; italic letters are its math-italic code
+  points, `𝑥`) and `Typeface::mono()` (JetBrains Mono and its italic, for the legend).
+  `Metrics` is filled from the bundled fonts' own tables with `ttf-parser` (a new app
+  dependency, already in the build through egui): a glyph's advance, and its ascent and
+  descent from its bounding box. Drawing is one galley per glyph at its baseline (egui's
+  `Glyph::pos.y` is the baseline), rules as rectangles, strokes as lines.
+- **The column** (`app/src/display_column.rs`, in `editor.rs`): half the editor's width
+  (140 to 600 points), right of the text box and the "+". A cell is as tall as its display, so
+  the row grows (the row's other parts center in it). A display wider than its cell is set
+  smaller, down to 10 points, then clipped. A row with no display (blank, comment, indented)
+  keeps the full-width text box. An error shows in the cell (the same message widget, red)
+  and is not repeated under the row; warnings and notes still are. Clicking a display puts
+  the cursor at the end of its row's text. A past-the-caps display lays out as "too big to
+  show". The sidebar's default width went from 380 to 700 (range up to 1400).
+- **Found.** `taylor`'s result prints `0.5x²` beside `1/6 x³`: mathcore gives some
+  coefficients as approximate numbers. Not changed here.
+- Tests: `document/tests/display.rs`, unit tests in `display_math.rs` and `typeset_paint.rs`,
+  `ui.rs` (click a display; an error shown once), `screens.rs`
+  (`the_display_column_shows_each_row_as_written_by_hand`, images `display_column_*.png`).
+
 ## Step B as built: fonts, syntax coloring, readable messages (round 7)
 
 App only. What differs from the design, and what was found:

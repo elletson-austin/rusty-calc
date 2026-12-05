@@ -4,6 +4,7 @@
 //! app          the window layout, keyboard shortcuts, File menu (CalcApp)
 //! files        reading and writing .calc files, file dialogs (the only disk access)
 //! fonts        the bundled fonts (JetBrains Mono, STIX Two Math), installed once
+//! typeset_paint  a typeset formula measured and painted with egui (the one painter)
 //! syntax       a row's text → colored spans (pure); highlight paints them
 //! messages     the notes, warnings and errors under rows: icon, one line, click for all
 //! editor       the Editor tab: the document's lines, one row each
@@ -21,6 +22,8 @@
 
 pub mod app;
 pub mod command_bar;
+pub mod display_column;
+pub mod display_math;
 pub mod editor;
 pub mod editor_keys;
 pub mod files;
@@ -31,6 +34,7 @@ pub mod messages;
 pub mod output_log;
 pub mod panels;
 pub mod syntax;
+pub mod typeset_paint;
 pub mod viewport;
 
 pub use app::CalcApp;

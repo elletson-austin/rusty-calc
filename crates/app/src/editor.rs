@@ -23,10 +23,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use document::actions::Subplot;
+use document::display::Display;
 use document::reading::Item;
 use document::{Color, Gesture, ObjectId, Session, actions};
 use eframe::egui;
 
+use crate::display_column;
 use crate::editor_keys::{Caret, Edit, Key, LineShape, edit_for};
 use crate::highlight;
 use crate::messages::{self, Severity};
@@ -46,6 +48,10 @@ const INDENT_WIDTH: f32 = 18.0;
 const NUMBER_WIDTH: f32 = 26.0;
 const GUTTER_WIDTH: f32 = 16.0;
 const PLUS_WIDTH: f32 = 18.0;
+/// The display column: this share of the editor's width, within these limits.
+const COLUMN_SHARE: f32 = 0.5;
+const MIN_COLUMN: f32 = 140.0;
+const MAX_COLUMN: f32 = 600.0;
 
 #[derive(Debug, Default)]
 pub struct Editor {
@@ -92,6 +98,8 @@ struct Row {
     note: Option<String>,
     /// What the view said about how it drew the line's plot: a widened contour interval.
     drawn: Option<String>,
+    /// What the display column shows beside the row.
+    display: Display,
 }
 
 /// What the gutter shows.
@@ -104,6 +112,8 @@ enum Mark {
 /// What the user asked for while the rows were drawn; done after drawing.
 enum Todo {
     SetText(ObjectId, String),
+    /// A display was clicked: the cursor goes to its row, at the end of the text.
+    Focus(ObjectId),
     Key(Edit),
     Paste(ObjectId, usize, String),
     /// Several lines pasted into the empty slot: they're added at the end.
@@ -125,6 +135,7 @@ impl Editor {
     pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session, notes: &BTreeMap<ObjectId, String>) {
         let rows = rows(session, notes);
         let names = defined_names(session);
+        let column = display_column_width(ui);
         let shapes: Vec<LineShape> =
             rows.iter().map(|r| LineShape { indent: r.indent, chars: r.text.chars().count() }).collect();
         let mut todo = Vec::new();
@@ -138,21 +149,31 @@ impl Editor {
                 todo.extend(keys(ui, id, &shapes, index, row.id));
             }
             let mut text = row.text.clone();
+            let in_column = display_column::has_cell(&row.display);
             let line = ui.horizontal(|ui| {
                 let number = egui::RichText::new((index + 1).to_string()).monospace().weak();
                 ui.add_sized([NUMBER_WIDTH, 18.0], egui::Label::new(number));
                 gutter(ui, row, &mut todo);
                 ui.add_space(INDENT_WIDTH * f32::from(row.indent));
                 let mut colored = colored_layouter(&names, row_error(row).and(row.error_at));
-                if !row.drawable {
+                let spacing = ui.spacing().item_spacing.x;
+                if !row.drawable && !in_column {
                     ui.add(line_box(&mut text, id, &mut colored)).accessible_name(line_name(index + 1));
                     return None;
                 }
-                // the text box leaves room at the right for the "+"
-                let width = (ui.available_width() - PLUS_WIDTH - ui.spacing().item_spacing.x).max(0.0);
+                // the text box leaves room at the right for the "+" and the display column
+                let reserved = PLUS_WIDTH + spacing + if in_column { column + spacing } else { 0.0 };
+                let width = (ui.available_width() - reserved).max(0.0);
                 ui.add(line_box(&mut text, id, &mut colored).desired_width(width))
                     .accessible_name(line_name(index + 1));
-                Some(ui.allocate_exact_size(egui::vec2(PLUS_WIDTH, 18.0), egui::Sense::hover()).0)
+                let spot = ui.allocate_exact_size(egui::vec2(PLUS_WIDTH, 18.0), egui::Sense::hover()).0;
+                if in_column {
+                    let cell = egui::Id::unique(("display", row.id));
+                    if display_column::show(ui, cell, column, &row.display) {
+                        todo.push(Todo::Focus(row.id));
+                    }
+                }
+                row.drawable.then_some(spot)
             });
             if let Some(spot) = line.inner {
                 let focused = ui.ctx().memory(|m| m.has_focus(id));
@@ -161,8 +182,9 @@ impl Editor {
             if text != row.text {
                 todo.push(Todo::SetText(row.id, text));
             }
+            // an error shows in the column, so it isn't repeated under the row
             let under = [
-                row_error(row).map(|e| (e, Severity::Error)),
+                row_error(row).filter(|_| !in_column).map(|e| (e, Severity::Error)),
                 row.warning.clone().map(|w| (w, Severity::Warning)),
                 row.note.clone().map(|n| (n, Severity::Note)),
                 row.drawn.clone().map(|n| (n, Severity::Note)),
@@ -228,6 +250,11 @@ impl Editor {
 
     fn carry_out(&mut self, todo: Todo, session: &mut Session, line_at: &impl Fn(usize) -> Option<ObjectId>) {
         match todo {
+            Todo::Focus(id) => {
+                self.typing = None;
+                let end = session.doc().line(id).map_or(0, |l| l.text.chars().count());
+                self.focus_next = Some(Focus::at(Some(id), end));
+            }
             Todo::SetText(id, text) => {
                 let gesture = match self.typing {
                     Some((typing, gesture)) if typing == id => gesture,
@@ -337,6 +364,7 @@ fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
                 warning: reading.warning.clone(),
                 note,
                 drawn: notes.get(&entry.id).cloned(),
+                display: doc.display_of(entry.id).cloned().unwrap_or(Display::Nothing),
             }
         })
         .collect()
@@ -364,6 +392,12 @@ pub fn point_of(text: &str) -> Option<(usize, usize)> {
     } else {
         Some((start, start + length))
     }
+}
+
+/// How wide the display column is: a share of the editor, between a width a fraction fits in
+/// and one that wastes the row.
+fn display_column_width(ui: &egui::Ui) -> f32 {
+    (ui.available_width() * COLUMN_SHARE).clamp(MIN_COLUMN, MAX_COLUMN)
 }
 
 fn text_id(line: Option<ObjectId>) -> egui::Id {

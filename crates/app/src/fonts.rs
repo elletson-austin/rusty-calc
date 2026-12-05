@@ -9,9 +9,9 @@
 
 use eframe::egui;
 
-const JETBRAINS_REGULAR: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
-const JETBRAINS_ITALIC: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Italic.ttf");
-const STIX_MATH: &[u8] = include_bytes!("../assets/fonts/STIX2Math.otf");
+pub(crate) const JETBRAINS_REGULAR: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
+pub(crate) const JETBRAINS_ITALIC: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Italic.ttf");
+pub(crate) const STIX_MATH: &[u8] = include_bytes!("../assets/fonts/STIX2Math.otf");
 
 /// The math font, as a family of its own.
 pub const MATH: &str = "STIX Two Math";

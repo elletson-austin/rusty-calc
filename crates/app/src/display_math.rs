@@ -1,0 +1,150 @@
+//! A row's `document::Shown` as math (pure): its sides joined by `=`, then the result.
+//!
+//! ```text
+//! written [a, 2]                    a = 2
+//! written [y, taylor(…)] + result   y = T₃[eˣ](0) = 1 + x + x²/2 + x³/6
+//! ```
+
+use document::display::{Shown, Worked, Written};
+use typeset::{AtomKind, Math, from_expr, from_syntax};
+
+/// The whole line, capped (`Math::TooBig` past the caps; layout then says so).
+pub fn math_of(shown: &Shown) -> Math {
+    let mut parts: Vec<Math> = Vec::new();
+    let push = |parts: &mut Vec<Math>, math: Math| {
+        if !parts.is_empty() {
+            parts.push(Math::atom(AtomKind::Relation, "="));
+        }
+        parts.push(math);
+    };
+    for side in &shown.written {
+        push(&mut parts, written(side, shown));
+    }
+    if let Some(result) = &shown.result {
+        push(&mut parts, worked(result, shown));
+    }
+    Math::row(parts).capped()
+}
+
+/// The words a plot's label starts with when it isn't a plain graph (`contour z = x*y`).
+const LABEL_WORDS: [&str; 5] = ["contour", "gradient", "tangent", "hessdet", "critical"];
+
+/// A legend row's label as math: the kind's word upright, then the formula as the display
+/// column would write it (read against `doc`'s definitions). What doesn't read stays text.
+pub fn label_math(doc: &document::Document, label: &str) -> Math {
+    let (word, formula) = match label.split_once(' ') {
+        Some((word, rest)) if LABEL_WORDS.contains(&word) => (Some(word), rest),
+        Some(_) | None => (None, label),
+    };
+    let math = math_of(&doc.display_of_text(formula));
+    match word {
+        Some(word) => Math::row(vec![Math::atom(AtomKind::Upright, &format!("{word} ")), math]).capped(),
+        None => math,
+    }
+}
+
+fn written(side: &Written, shown: &Shown) -> Math {
+    match side {
+        Written::Formula(syntax) => from_syntax(syntax, &shown.vectors),
+        Written::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_syntax(p, &shown.vectors)).collect()),
+        Written::Text(text) => Math::atom(AtomKind::Upright, text),
+    }
+}
+
+fn worked(result: &Worked, shown: &Shown) -> Math {
+    match result {
+        Worked::Formula(expr) => from_expr(expr, &shown.vectors),
+        Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use document::Document;
+    use document::display::Display;
+    use document::reading::Line;
+
+    use super::*;
+
+    fn math(texts: &[&str], row: usize) -> Math {
+        let mut doc = Document::default();
+        let mut ids = Vec::new();
+        for (i, text) in texts.iter().enumerate() {
+            let (next, id) = doc.insert_line(i, Line::new(0, *text, [1.0, 0.0, 0.0]));
+            doc = next;
+            ids.push(id);
+        }
+        match doc.display_of(ids[row]) {
+            Some(Display::Shown(shown)) => math_of(shown),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn atoms(math: &Math, out: &mut String) {
+        match math {
+            Math::Row(parts) => parts.iter().for_each(|p| atoms(p, out)),
+            Math::Atom(a) => out.push_str(&a.text),
+            Math::Frac(a, b) => {
+                out.push('{');
+                atoms(a, out);
+                out.push_str("}/{");
+                atoms(b, out);
+                out.push('}');
+            }
+            Math::Script { base, sup, sub } => {
+                atoms(base, out);
+                for (mark, part) in [('_', sub), ('^', sup)] {
+                    if let Some(part) = part {
+                        out.push(mark);
+                        atoms(part, out);
+                    }
+                }
+            }
+            Math::Fenced(fence, body) => {
+                let (open, close) = fence.chars();
+                out.push(open);
+                atoms(body, out);
+                out.push(close);
+            }
+            Math::Accent(_, body) => atoms(body, out),
+            Math::Space | Math::Root { .. } | Math::BigOp { .. } | Math::Cases(_) | Math::Matrix(_) => {}
+            Math::TooBig => out.push('!'),
+        }
+    }
+
+    fn flat(math: &Math) -> String {
+        let mut out = String::new();
+        atoms(math, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_definition_reads_name_equals_body() {
+        assert_eq!(flat(&math(&["a = 2"], 0)), "a=2");
+        assert_eq!(flat(&math(&["f(x) = x^2/4"], 0)), "f(x)={x^2}/{4}");
+    }
+
+    #[test]
+    fn a_worked_operation_adds_its_result() {
+        let flat = flat(&math(&["y = taylor(e^x, x, 0, 3)"], 0));
+        assert_eq!(flat.matches('=').count(), 2, "{flat}");
+    }
+
+    #[test]
+    fn a_curl_shows_its_vector_and_its_components() {
+        let text = flat(&math(&["F(x, y, z) = (y, -x, 0)", "G(x, y, z) = curl(F)"], 1));
+        assert!(text.contains('∇'), "{text}");
+        assert_eq!(text.matches('=').count(), 2, "{text}");
+    }
+
+    #[test]
+    fn a_line_past_the_caps_is_too_big_to_show() {
+        let x = mathcore::Syntax::Name { name: "x".to_string(), pos: 0 };
+        let shown = Shown {
+            written: vec![Written::Tuple(vec![x; 3000])],
+            result: None,
+            vectors: std::collections::BTreeSet::new(),
+        };
+        assert_eq!(math_of(&shown), Math::TooBig);
+    }
+}

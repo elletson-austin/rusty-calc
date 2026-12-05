@@ -904,3 +904,27 @@ fn the_rows_are_colored_and_their_messages_legible() {
         assert!(orange > 0, "numbers are drawn in their color");
     }
 }
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_display_column_shows_each_row_as_written_by_hand() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "a = 2\nf(x) = 1/(1 + x^2)\nS = sum(1/n^2, n, 1, 10)\nF(x, y, z) = (-y, x, 0)\n\
+                    G(x, y, z) = curl(F)\ny = taylor(e^x, x, 0, 3)\nplot y = sqrt(x) + a\nz = f(x, q)\n\
+                    # a note\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        let _ = shot(&mut harness, "display_column", scale);
+        // the column holds light glyphs to the right of the text boxes
+        let image = harness.render().expect("GPU");
+        let (width, _) = image.dimensions();
+        let sidebar = (rusty_calc::app::SIDEBAR_WIDTH * scale) as u32;
+        let column = (sidebar / 2)..sidebar.min(width);
+        let bright = image
+            .enumerate_pixels()
+            .filter(|(x, y, p)| column.contains(x) && *y > 60 && *y < 420 && p.0[0] > 180 && p.0[1] > 180)
+            .count();
+        assert!(bright > 300, "the column draws the displays ({bright} bright pixels)");
+    }
+}

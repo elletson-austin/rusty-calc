@@ -14,6 +14,9 @@ glam = "0.34"
 mathcore = { path = "../mathcore" }
 render = { path = "../render" }
 rfd = "0.18.0"
+# Reads glyph sizes from the bundled fonts, for the typeset display (already in the build: egui uses it).
+ttf-parser = "0.25.1"
+typeset = { path = "../typeset" }
 
 [lints]
 workspace = true

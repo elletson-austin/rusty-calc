@@ -230,7 +230,32 @@ fn hovering_a_row_with_a_plus_doesnt_widen_the_sidebar() {
 }
 
 #[test]
-fn a_line_with_an_error_shows_it_under_the_line() {
+fn clicking_a_display_puts_the_cursor_in_its_row() {
+    let mut harness = harness();
+    type_command(&mut harness, "a = 2");
+    type_command(&mut harness, "f(x) = 1/(1 + x^2)");
+    type_command(&mut harness, "y = f(x)"); // the command bar has the keyboard
+    assert!(!harness.get_by_label(&line_name(2)).is_focused());
+    // the display column is right of the row's text box
+    let row = harness.get_by_label(&line_name(2)).rect();
+    let spot = egui::pos2(rusty_calc::app::SIDEBAR_WIDTH - 40.0, row.center().y);
+    harness.hover_at(spot);
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: spot,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    }
+    harness.run();
+    assert!(harness.get_by_label(&line_name(2)).is_focused(), "the click on line 2's display focused it");
+}
+
+#[test]
+fn a_line_with_an_error_shows_it_in_the_display_column_once() {
     let mut harness = harness();
     type_new_line(&mut harness, "z = f(x, q)");
     let doc = harness.state().session.doc();
@@ -239,7 +264,7 @@ fn a_line_with_an_error_shows_it_under_the_line() {
         panic!("an error")
     };
     let message = message.clone();
-    // under the line, with its icon
+    // in the column beside the line, with its icon, and not repeated under it
     harness.get_by_label(&format!("⚠ {message}"));
 }
 
