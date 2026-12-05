@@ -491,6 +491,7 @@ impl Document {
                 let label = match before {
                     Item::Plot(plot) => plot.label(),
                     Item::Function(text) => text.clone(),
+                    Item::Solve { call, .. } => call.clone(),
                     _ => return None,
                 };
                 match &changed.reading_of(e.id)?.item {

@@ -29,6 +29,7 @@ pub mod reading;
 pub mod script;
 mod session;
 mod shaped_plot;
+mod solve_rows;
 mod steps;
 mod subplots;
 mod vector_arrows;

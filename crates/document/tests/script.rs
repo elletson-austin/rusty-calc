@@ -476,7 +476,7 @@ fn command() -> impl Strategy<Value = String> {
 }
 
 /// Pieces of editor lines, good and bad, that refer to each other.
-const PIECES: [&str; 41] = [
+const PIECES: [&str; 44] = [
     "",
     "# note",
     "a = 2",
@@ -515,6 +515,9 @@ const PIECES: [&str; 41] = [
     "P = (2, a)",
     "v = vector(P)",
     "w = 2*ihat + jhat + P.x*khat",
+    "solve(sin(x) = 1/2, x)",
+    "solve(x + y = 3, x - y = a, x, y)",
+    "solve(cos(x) = x, x, -5, 5)",
     "dot",
     "arrow",
     "arrow from (1, a)",

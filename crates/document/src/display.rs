@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
-    Definition, Definitions, Expr, FIELD_MARK, Matrix, Simplified, Syntax, Tag, component_name,
+    Answer, Definition, Definitions, Expr, FIELD_MARK, Matrix, Simplified, Syntax, Tag, component_name,
     expand_calculus, parse_matrix, parse_with, read_syntax, rewrite_values, simplify, simplify_keeping_form,
     split_tuple,
 };
@@ -68,6 +68,9 @@ pub enum Worked {
     Column(Vec<Expr>),
     /// A matrix, in brackets, and its conditions after it (Step 9d).
     Matrix(Matrix),
+    /// What a `solve(…)` row found: the roots, families or system as values, for the app to
+    /// typeset (display.md, "solve rows"). A row with this has no `written` sides.
+    Solved(Answer),
 }
 
 /// The words that are worked out while the line is read: a line using one shows its result.
@@ -177,6 +180,7 @@ fn display_of(
             let result = texts.last().zip(written.last()).and_then(|(t, w)| formula_result(t, w, defs));
             shown(written, result)
         }
+        Item::Solve { answer, .. } => shown(Vec::new(), Some(Worked::Solved((**answer).clone()))),
         Item::Plot(_) if line.indent > 0 => Display::Nothing,
         Item::Plot(_) => match shape_of(line) {
             Shape::Row { formula, .. } => {
@@ -193,6 +197,7 @@ fn display_of(
             | Shape::Comment
             | Shape::Definition(_)
             | Shape::Function(_)
+            | Shape::Solve(_)
             | Shape::Indented { .. }
             | Shape::Error(_) => Display::Nothing,
         },
@@ -228,7 +233,7 @@ fn vectors_as_columns(
     if defs.vectors().contains_key(name) {
         let result = result.map(|worked| match worked {
             Worked::Tuple(parts) => Worked::Column(parts),
-            other @ (Worked::Formula(_) | Worked::Column(_) | Worked::Matrix(_)) => other,
+            other @ (Worked::Formula(_) | Worked::Column(_) | Worked::Matrix(_) | Worked::Solved(_)) => other,
         });
         if let Written::Tuple(parts) = &written[1] {
             written[1] = Written::Column(parts.clone());

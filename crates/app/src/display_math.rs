@@ -57,6 +57,7 @@ fn written(side: &Written, shown: &Shown) -> Math {
 fn worked(result: &Worked, shown: &Shown) -> Math {
     match result {
         Worked::Formula(expr) => from_expr(expr, &shown.vectors),
+        Worked::Solved(answer) => crate::solved_math::solved_math(answer, &shown.vectors),
         Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Column(parts) => Math::column(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Matrix(matrix) => {
@@ -151,6 +152,19 @@ mod tests {
     fn a_worked_operation_adds_its_result() {
         let flat = flat(&math(&["y = taylor(e^x, x, 0, 3)"], 0));
         assert_eq!(flat.matches('=').count(), 2, "{flat}");
+    }
+
+    #[test]
+    fn a_solve_row_is_its_answer_typeset() {
+        let family = flat(&math(&["solve(sin(x) = 1/2, x)"], 0));
+        assert!(family.starts_with("x=") && family.contains("or") && family.contains("n∈ℤ"), "{family}");
+        assert!(family.contains('π') && family.contains('/'), "{family}");
+        assert_eq!(family.matches("∈ℤ").count(), 1, "{family}");
+        assert_eq!(flat(&math(&["solve(t^2 = 4, t)"], 0)), "t=−2ort=2");
+        let system = flat(&math(&["solve(x + y = 3, x - y = 1, x, y)"], 0));
+        assert_eq!(system, "x=2,y=1");
+        assert!(flat(&math(&["solve(x^2 = -1, x)"], 0)).contains("ℂ"));
+        assert!(flat(&math(&["solve(cos(x) = x, x)"], 0)).contains("approximate"));
     }
 
     #[test]

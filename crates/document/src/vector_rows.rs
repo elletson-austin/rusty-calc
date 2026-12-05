@@ -96,7 +96,8 @@ pub fn is_drawable_row(doc: &Document, row: ObjectId) -> bool {
         // a bare `curl(F)` names a field; nothing to draw it with (Step 9b)
         Some(Item::Function(text)) => vector_operation_value(text, doc.resolved()).is_none(),
         Some(Item::Plot(_)) => true,
-        Some(Item::Blank | Item::Comment | Item::Definition(_) | Item::Error(_)) | None => false,
+        Some(Item::Blank | Item::Comment | Item::Definition(_) | Item::Solve { .. } | Item::Error(_))
+        | None => false,
     };
     formula || is_vector_row(doc, row) || is_shaped_row(doc, row)
 }

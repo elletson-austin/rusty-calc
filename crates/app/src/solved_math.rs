@@ -1,0 +1,153 @@
+//! A `solve(…)` row's answer as math (pure; docs/design/display.md, "solve rows"): the roots
+//! as `x = …` joined by "or", a family's whole number after it (`n ∈ ℤ`), the words around
+//! them upright. The values stay `Expr`s until here, so the fractions and roots are set as
+//! math, not printed as text.
+//!
+//! ```text
+//! solve(sin(x) = 1/2, x)       x = π/6 + 2πn  or  x = 5π/6 + 2πn,  n ∈ ℤ
+//! solve(x + y = 3, x - y = 1, x, y)   x = 2,  y = 1
+//! ```
+
+use std::collections::BTreeSet;
+
+use mathcore::{Answer, Condition, Expr, Solutions, SystemSolutions};
+use typeset::{AtomKind, Math, from_expr};
+
+/// The answer, as one row of math.
+pub fn solved_math(answer: &Answer, vectors: &BTreeSet<String>) -> Math {
+    match answer {
+        Answer::Equation(solutions) => equation(solutions, vectors),
+        Answer::System(solutions) => system(solutions, vectors),
+        // the numbers are approximate and few: the answer's own words, with the range it searched
+        Answer::Numeric(roots) => words(&roots.to_string()),
+    }
+}
+
+fn words(text: &str) -> Math {
+    Math::atom(AtomKind::Upright, text)
+}
+
+fn comma() -> Math {
+    Math::atom(AtomKind::Punct, ",")
+}
+
+/// `name = value`.
+fn equals(name: &str, value: &Expr, vectors: &BTreeSet<String>) -> Math {
+    Math::row(vec![
+        from_expr(&Expr::var(name), vectors),
+        Math::atom(AtomKind::Relation, "="),
+        from_expr(value, vectors),
+    ])
+}
+
+/// The `name = value` of each, with the word `or` between.
+fn alternatives(name: &str, values: &[Expr], vectors: &BTreeSet<String>) -> Vec<Math> {
+    let mut parts = Vec::new();
+    for (i, value) in values.iter().enumerate() {
+        if i > 0 {
+            parts.extend([Math::Space, words("or"), Math::Space]);
+        }
+        parts.push(equals(name, value, vectors));
+    }
+    parts
+}
+
+/// `n ∈ ℤ`.
+fn whole(n: &Expr, vectors: &BTreeSet<String>) -> Math {
+    Math::row(vec![from_expr(n, vectors), Math::atom(AtomKind::Relation, "∈"), words("ℤ")])
+}
+
+fn equation(solutions: &Solutions, vectors: &BTreeSet<String>) -> Math {
+    let x = &solutions.unknown;
+    if let Some(conditions) = &solutions.everything {
+        let all = Expr::guarded(Expr::var(x), conditions.clone());
+        return Math::row(vec![words("every "), from_expr(&all, vectors)]).capped();
+    }
+    // the real solutions: the roots, then the families, which share their whole number
+    let mut real = alternatives(x, &solutions.roots, vectors);
+    if let Some(Expr::Guarded(_, own)) = solutions.families.first()
+        && let Some(Condition::Integer(n)) = own.last()
+    {
+        let without = |family: &Expr| match family {
+            Expr::Guarded(value, own) => {
+                let rest: Vec<Condition> =
+                    own.iter().filter(|c| !matches!(c, Condition::Integer(m) if m == n)).cloned().collect();
+                Expr::guarded((**value).clone(), rest)
+            }
+            other => other.clone(),
+        };
+        let families: Vec<Expr> = solutions.families.iter().map(without).collect();
+        if !real.is_empty() {
+            real.extend([Math::Space, words("or"), Math::Space]);
+        }
+        real.extend(alternatives(x, &families, vectors));
+        real.extend([comma(), whole(n, vectors)]);
+    } else {
+        // a family always ends in its whole number; one that doesn't is set as it stands
+        let others = alternatives(x, &solutions.families, vectors);
+        if !real.is_empty() && !others.is_empty() {
+            real.extend([Math::Space, words("or"), Math::Space]);
+        }
+        real.extend(others);
+    }
+    let mut parts: Vec<Math> = Vec::new();
+    if !solutions.non_real.is_empty() {
+        let non_real = alternatives(x, &solutions.non_real, vectors);
+        let lead = match (real.is_empty(), solutions.unsolved.is_empty()) {
+            (true, true) => "no real solutions; in ℂ: ",
+            (true, false) => "in ℂ: ",
+            (false, _) => "; in ℂ also: ",
+        };
+        parts.append(&mut real);
+        parts.push(words(lead));
+        parts.extend(non_real);
+    } else if real.is_empty() && solutions.unsolved.is_empty() {
+        parts.push(words(if solutions.not_real { "no real solutions" } else { "no solutions" }));
+    } else {
+        parts.append(&mut real);
+    }
+    if !solutions.unsolved.is_empty() {
+        if !parts.is_empty() {
+            parts.push(words("; "));
+        }
+        parts.push(words("not solved exactly: "));
+        for (i, factor) in solutions.unsolved.iter().enumerate() {
+            if i > 0 {
+                parts.push(comma());
+            }
+            parts.extend([
+                from_expr(factor, vectors),
+                Math::atom(AtomKind::Relation, "="),
+                Math::atom(AtomKind::Number, "0"),
+            ]);
+        }
+        if solutions.unsolved.iter().any(|u| mathcore::free_vars(u).iter().any(|v| v != x)) {
+            parts.push(words(" (numeric roots need values for the parameters)"));
+        }
+    }
+    Math::row(parts).capped()
+}
+
+fn system(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Math {
+    let SystemSolutions::Solved { values, free, conditions } = solutions else {
+        return words("no solutions");
+    };
+    let mut parts: Vec<Math> = Vec::new();
+    for (i, (name, value)) in values.iter().enumerate() {
+        if i > 0 {
+            parts.push(comma());
+        }
+        parts.push(equals(name, value, vectors));
+    }
+    if !free.is_empty() {
+        if !parts.is_empty() {
+            parts.push(words("; "));
+        }
+        parts.push(words(&format!("{} free", free.join(", "))));
+    }
+    if !conditions.is_empty() {
+        let braces: String = conditions.iter().map(Condition::to_string).collect();
+        parts.extend([Math::Space, words(&braces)]);
+    }
+    Math::row(parts).capped()
+}

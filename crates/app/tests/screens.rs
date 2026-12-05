@@ -1039,3 +1039,30 @@ fn worked_out_rows_show_their_answers() {
         shot(&mut harness, "editor_worked_out_rows", scale);
     }
 }
+
+/// `solve(…)` rows (display.md, "solve rows"): exact roots, a family with its whole number,
+/// a system, a numeric answer with its range, a variable other than x, and an error. Nothing
+/// is drawn in the viewport; the PNG is the check (the answers are typeset, not printed).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn solve_rows_show_their_answers() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "f(x) = x^2 - 2\nsolve(f(x) = 0, x)\nsolve(sin(x) = 1/2, x)\nsolve(t^2 = 4, t)\n\
+                    solve(x + y = 3, x - y = 1, x, y)\nsolve(cos(x) = x, x)\nsolve(x^2 = 2)\n\
+                    solve(a*x^2 = a, x)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        harness.run();
+        let doc = harness.state().session.doc();
+        let errors = doc
+            .entries()
+            .iter()
+            .filter(|e| {
+                matches!(doc.reading_of(e.id).map(|r| &r.item), Some(document::reading::Item::Error(_)))
+            })
+            .count();
+        assert_eq!(errors, 1, "only solve(x^2 = 2), with no unknown, is an error");
+        shot(&mut harness, "editor_solve_rows", scale);
+    }
+}

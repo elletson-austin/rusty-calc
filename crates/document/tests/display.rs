@@ -222,3 +222,55 @@ fn an_operation_in_any_variable_shows_its_answer() {
         matches!(display(&["diff(sin(t)*t, t)", "    plot"], 1), Display::Error(m) if m.contains("plots use x, y, z"))
     );
 }
+
+#[test]
+fn a_solve_row_shows_its_answer_and_draws_nothing() {
+    let shown = shown(&["solve(sin(x) = 1/2, x)"], 0);
+    assert!(shown.written.is_empty());
+    let Some(Worked::Solved(mathcore::Answer::Equation(solutions))) = shown.result else {
+        panic!("not an exact answer: {:?}", shown.result)
+    };
+    assert_eq!(solutions.unknown, "x");
+    assert_eq!(solutions.families.len(), 2);
+    let (doc, ids) = doc_of(&["solve(sin(x) = 1/2, x)"]);
+    assert!(doc.plot(ids[0]).is_none());
+}
+
+#[test]
+fn a_solve_row_sees_the_definitions_and_other_unknowns() {
+    let Some(Worked::Solved(mathcore::Answer::Equation(s))) =
+        shown(&["f(x) = x^2 - 4", "solve(f(x) = 0, x)"], 1).result
+    else {
+        panic!("f was not seen")
+    };
+    assert_eq!(s.roots.len(), 2);
+    let Some(Worked::Solved(mathcore::Answer::Equation(s))) = shown(&["solve(t^2 = 4, t)"], 0).result else {
+        panic!("t")
+    };
+    assert_eq!((s.unknown.as_str(), s.roots.len()), ("t", 2));
+    assert!(matches!(
+        shown(&["solve(x + y = 3, x - y = 1, x, y)"], 0).result,
+        Some(Worked::Solved(mathcore::Answer::System(_)))
+    ));
+}
+
+#[test]
+fn a_solve_row_searches_the_default_range_or_the_one_it_names() {
+    let Some(Worked::Solved(mathcore::Answer::Numeric(roots))) = shown(&["solve(cos(x) = x, x)"], 0).result
+    else {
+        panic!("not numeric")
+    };
+    assert_eq!((roots.lo, roots.hi), (-10.0, 10.0));
+    let Some(Worked::Solved(mathcore::Answer::Numeric(roots))) =
+        shown(&["solve(cos(x) = x, x, -5, 5)"], 0).result
+    else {
+        panic!("not numeric")
+    };
+    assert_eq!((roots.lo, roots.hi), (-5.0, 5.0));
+}
+
+#[test]
+fn a_solve_row_that_fails_is_an_error() {
+    assert!(matches!(display(&["solve(x^2 = 2)"], 0), Display::Error(_)));
+    assert!(matches!(display(&["solve(sin(x) = 1/2, 3)"], 0), Display::Error(_)));
+}

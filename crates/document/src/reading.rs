@@ -69,6 +69,12 @@ pub enum Item {
     /// A formula on a row of its own (`z = x^2`, `(cos(t), sin(t))`): it draws nothing
     /// itself; the lines indented under it draw it. Holds the formula as typed.
     Function(String),
+    /// A row that is one `solve(…)` call, as typed, and its answer: it draws nothing; the
+    /// display column shows the answer.
+    Solve {
+        call: String,
+        answer: Box<mathcore::Answer>,
+    },
     /// A line that draws: a shorthand row (`plot z = x^2`, `contour z = … every 5`) or an
     /// indented line (`plot`, `contour 5`, `tangent at (1, 2)`).
     /// Boxed: a plot holds several expressions, far bigger than the other items.
@@ -306,6 +312,8 @@ pub(crate) enum Shape {
     },
     /// A bare formula on a row.
     Function(String),
+    /// A row that is one `solve(…)` call.
+    Solve(String),
     /// An indented drawing line: how it draws, and a formula if it writes its own.
     Indented {
         style: Style,
@@ -395,6 +403,7 @@ pub fn read(lines: &[Line]) -> Reading {
                 };
                 (item, None)
             }
+            Shape::Solve(call) => (crate::solve_rows::item(call, &resolved, &explain), None),
             Shape::Row { formula, style } => {
                 let item = match draw(formula, style, &resolved, line.color) {
                     Ok(plot) => Item::Plot(Box::new(plot)),
@@ -465,6 +474,7 @@ fn read_indented(
         Shape::Definition(_) => {
             return error(format!("an indented line belongs under a formula (line {n} is a definition)"));
         }
+        Shape::Solve(_) => return error(format!("line {n} is a solve: it has an answer, nothing to draw")),
         Shape::Blank | Shape::Comment | Shape::Indented { .. } | Shape::Error(_) => {
             unreachable!("the row is none of these, or has an error")
         }
@@ -592,7 +602,7 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         Shape::Row { formula, style } => Some(row(formula, style)),
         Shape::Indented { style, own: None } => Some(style.short_form()),
         Shape::Indented { style, own: Some(formula) } => Some(row(formula, style)),
-        Shape::Blank | Shape::Comment | Shape::Definition(_) | Shape::Error(_) => None,
+        Shape::Blank | Shape::Comment | Shape::Definition(_) | Shape::Solve(_) | Shape::Error(_) => None,
     }
 }
 
@@ -631,7 +641,9 @@ pub(crate) fn shape_of(line: &Line) -> Shape {
     let shape = shape_of_text(bare, line.indent);
     match (&shape, region) {
         (_, None) | (Shape::Row { .. } | Shape::Indented { .. } | Shape::Error(_), Some(_)) => shape,
-        (Shape::Function(_) | Shape::Definition(_), Some(_)) => shape_of_text(text, line.indent),
+        (Shape::Function(_) | Shape::Definition(_) | Shape::Solve(_), Some(_)) => {
+            shape_of_text(text, line.indent)
+        }
         (Shape::Blank | Shape::Comment, Some(region)) => {
             Shape::Error(format!("a restriction goes at the end of a drawing line: plot {region}"))
         }
@@ -659,6 +671,8 @@ fn shape_of_text(text: &str, indent: u8) -> Shape {
         return indented_shape(&word, rest);
     }
     match word.as_str() {
+        // `solve(x^2 = 2, x)` has an `=`, but it's no definition: a row of its own
+        _ if crate::solve_rows::is_solve_call(text) => Shape::Solve(text.to_string()),
         "plot" | "contour" | "tangent" | "gradient" | "hessdet" => row_shape(text),
         // a preset writes several lines: run it from the command bar (5e5, decision 9)
         "lorenz" | "preset" => Shape::Error(PRESET_HINT.to_string()),

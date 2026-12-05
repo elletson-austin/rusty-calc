@@ -241,3 +241,34 @@ App only. What differs from the design, and what was found:
   display.rs` (`derivatives_are_taken_in_the_result_as_show_takes_them`,
   `an_operation_in_any_variable_shows_its_answer`), and the screenshot
   `worked_out_rows_show_their_answers` (`editor_worked_out_rows`), which was looked at.
+
+## Solve rows as built (2026-12-05, asked by the user)
+
+`solve(sin(x) = 1/2, x)` typed as a row used to be a failed definition of `solve(sin(x`
+(`shape_of` reads any top-level `=` as a definition). Now a row that is one `solve(…)` call,
+the whole line (`solve_rows::is_solve_call`, the same test `Command::Solve` uses), is a
+`Shape::Solve` / `Item::Solve { call, answer }`:
+
+- **Solved with `solve_in`**, as `actions::solve` does, against the editor's resolved
+  definitions (`solve(f(x) = 0, x)` sees `f`; a slider or definition it uses changes the
+  answer, since it is read with the lines). Systems too. It draws nothing (no "+", nothing
+  may be indented under it: a message says so). Code in `document/src/solve_rows.rs`
+  (`reading.rs` is at its cap).
+- **No view in `reading`**, so a numeric search with no range written searches
+  `DEFAULT_RANGE` (-10 to 10) and the answer says it (`roots in -10 ≤ x ≤ 10, approximate:
+  x ≈ 0.7390851332`); `solve(cos(x) = x, x, -5, 5)` uses the range given. (The command bar
+  still searches the view's x range.)
+- **The display is structured**: `Worked::Solved(Answer)` (a `Shown` with no `written`
+  sides: the row's own text is already beside it), typeset by `app/src/solved_math.rs`:
+  `x = π/6 + 2πn or x = 5π/6 + 2πn, n ∈ ℤ` (the families share one `n ∈ ℤ`), `t = −2 or
+  t = 2`, `x = 2, y = 1`, `x = −√2 or x = √2`, "no solutions", "in ℂ also: …", "not solved
+  exactly: f = 0". A numeric answer is its words (the roots are `f64`s, few). An error is
+  the row's ⚠ and its message in the column, like any row.
+- **Saved as typed** (the line's text); `PIECES` in `document/tests/script.rs` round-trips
+  three solve lines.
+- A root that carries conditions shows them after it (`x = −1, a ≠ 0 or x = 1, a ≠ 0`),
+  as the printed answer does; folding equal conditions into one is not done.
+- **Checked by** `document/tests/display.rs` (`a_solve_row_*`), `app` `display_math`'s
+  `a_solve_row_is_its_answer_typeset`, and the screenshot `solve_rows_show_their_answers`
+  (`editor_solve_rows`), which was looked at: exact roots with √2, the family with
+  fractions and `n ∈ ℤ`, `t` as the unknown, a system, the numeric line, the ⚠ row.

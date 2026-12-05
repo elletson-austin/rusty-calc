@@ -33,6 +33,7 @@ pub mod interactive;
 pub mod messages;
 pub mod output_log;
 pub mod panels;
+pub mod solved_math;
 pub mod syntax;
 pub mod typeset_paint;
 pub mod viewport;
