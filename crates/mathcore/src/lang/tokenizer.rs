@@ -9,7 +9,7 @@ use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
 /// worked out while parsing.
-const CALCULUS: [&str; 25] = [
+const CALCULUS: [&str; 26] = [
     "diff",
     "integrate",
     "tangent",

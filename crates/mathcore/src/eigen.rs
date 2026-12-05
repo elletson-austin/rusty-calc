@@ -24,12 +24,12 @@ use crate::cas::canon::Canon;
 use crate::cas::solve::solve_equation;
 use crate::defined::Definitions;
 use crate::exact::Rational;
-use crate::field_ops::settled;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, free_vars, size};
 use crate::lang::number::Number;
 use crate::matrix::Matrix;
 use crate::numeric::compile::compile;
+use crate::settled::settled;
 use crate::work_out::shape_out::parse_matrix;
 
 /// The unknown of the characteristic polynomial.
