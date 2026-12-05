@@ -138,6 +138,15 @@ mod tests {
     }
 
     #[test]
+    fn a_legend_label_is_its_kinds_word_then_the_formula() {
+        let doc = Document::default();
+        assert_eq!(flat(&label_math(&doc, "contour z = x^2 + y^2")), "contour z=x^2+y^2");
+        assert_eq!(flat(&label_math(&doc, "y = x^2/4")), "y={x^2}/{4}");
+        // what doesn't read stays as it was, and a count row is text
+        assert_eq!(flat(&label_math(&doc, "… and 3 more")), "… and 3 more");
+    }
+
+    #[test]
     fn a_line_past_the_caps_is_too_big_to_show() {
         let x = mathcore::Syntax::Name { name: "x".to_string(), pos: 0 };
         let shown = Shown {

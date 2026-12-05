@@ -928,3 +928,22 @@ fn the_display_column_shows_each_row_as_written_by_hand() {
         assert!(bright > 300, "the column draws the displays ({bright} bright pixels)");
     }
 }
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_legends_formulas_are_typeset() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(
+            &mut harness,
+            &["view xy", "a = 2", "y = x^2/4", "y = a*sin(x)", "y = 1/(1 + x^2)", "contour z = x^2 + y^2"],
+        );
+        let rect = harness.state().viewport.rect().expect("drawn");
+        harness.hover_at(egui::pos2(rect.center().x, rect.center().y));
+        let shot = shot(&mut harness, "legend_typeset", scale);
+        // the panel is at the top right, its formulas drawn in light ink
+        let ink = shot.count_in([0.9, 0.9, 0.9], (0.55, 0.0, 1.0, 0.3));
+        assert!(ink > shot.visible(150.0), "the legend's formulas are drawn ({ink} light pixels)");
+    }
+}

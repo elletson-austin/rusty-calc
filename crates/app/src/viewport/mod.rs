@@ -325,7 +325,7 @@ impl Viewport {
                             .is_some_and(|e| e.mesh.is_some() || !e.labels.is_empty())
                 });
                 let panel = read_legend(drawn.map(|(_, p)| p), plane, cursor);
-                legend::legend(&painter, PlaneToScreen { rect, h_range, v_range }, &panel);
+                legend::legend(&painter, PlaneToScreen { rect, h_range, v_range }, &panel, doc);
             }
             Region::ThreeD(_) => {}
         }

@@ -86,5 +86,20 @@ A light theme (light paper was offered and set aside); a polar grid for polar pl
   version) is no longer shown; both are made from one `Reading` per plot. The curve names at
   the end of 2D curves (the `AboveLeft` labels) are gone: they are the legend's rows. The dots
   on curves at the cursor stay (a row's `marker`).
-- **Not built**: decision 3 (typesetting; waits for the `typeset` crate) and everything under
-  "Still open". The background is still 0.1 grey, not #151617.
+- **Not built**: everything under "Still open". The background is still 0.1 grey, not #151617.
+
+## Typeset legend formulas as built (round 8)
+
+Decision 3 is built, through `formula_galley`'s seam, which is gone: `viewport/legend.rs` lays
+each row's formula out with `Typeface::mono()` (`app/src/typeset_paint.rs`, the same painter
+the display column uses; JetBrains Mono for upright text, its italic for variables, STIX Two
+Math for the symbols the mono font lacks) at 13 points. The label (`Plot::label()`) becomes math
+in `display_math::label_math`: a kind's word (`contour`, `gradient`, `tangent`, `hessdet`,
+`critical`) upright, then the formula read against the document's definitions
+(`Document::display_of_text`, the display column's reader) and set as the column sets it. A
+side the reader refuses (`… from (1, 0)`, `… and 3 more`) stays as the text it was. Row
+height follows the formula and the value text on a shared baseline (a stacked fraction makes
+its row taller; 2 points between rows); the swatch sits at the height of lower-case letters.
+Round 7's behaviors are untouched: the header's `, y = …` only where a plot needs y, no curve-end
+name labels, tick numbers on 5-unit lines. Test: `screens.rs` `the_legends_formulas_are_typeset`
+(`legend_typeset_*.png`), and `label_math`'s unit tests.
