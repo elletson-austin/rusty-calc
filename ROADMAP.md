@@ -7,14 +7,15 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-04)
 
-**Next:** Step 9c, points and vectors as values (front S, `vectors-matrices.md`, decided
-2026-12-04). Most recent (2026-12-04), round 8: the display column and typeset legend
-(`display.md`, `view-2d.md`); C4f, `solve` with symbolic coefficients (`c4-solving.md`);
-O7b, no import cycles; O8i, the parity tests became regression tests (`organization.md`).
+**Next:** Step 9d, matrices as values (front S, `vectors-matrices.md`; its symbolic
+elimination is C4g's `fraction_free.rs`). Most recent (2026-12-04), round 9: 9c points
+and vectors as values, with `dot`/`arrow` lines and dragging (`vectors-matrices.md`);
+C4g, parameters in linear systems (`c4-solving.md`); `taylor` prints `x^2/2`
+(`analysis.md`).
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4f done. Next: parameters in linear systems (shared with 9d's
-  symbolic matrices); degree 3 and up. Open: exact integers of 16–38 digits in full?
+- **C, the CAS:** C4g done. Next: degree 3 and up with parameters; equality guards
+  (`{a = 1}`) for a system's leftover rows. Open: exact integers of 16–38 digits in full?
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
@@ -31,11 +32,11 @@ What each front offers next, alphabetically (details under "Fronts"):
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Steps 5, 7, 9a, 9b and critical points
-  done. Next: the rest of Step 9, decided (`vectors-matrices.md`): 9c points and
-  vectors, 9d matrices, 9e the moved grid and `morph t`, 9f `eigen`; then D2 and R3;
+  done; 9c points and vectors (round 9). Next, decided (`vectors-matrices.md`): 9d
+  matrices, 9e the moved grid and `morph t`, 9f `eigen`; then D2 and R3;
   exact critical points, Lagrange multipliers.
-- **U, polish:** the display column done (round 8). Next: `|F|` shown as ‖F⃗‖; `taylor`'s
-  coefficients exact (`0.5x²` beside `1/6 x³`); `view-2d.md`'s open items.
+- **U, polish:** the display column done (round 8); ‖F⃗‖ and `taylor`'s fractions
+  (round 9). Next: `view-2d.md`'s open items.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -59,8 +60,10 @@ details are.
   (`cas/isolate.rs`; trig gives families in n; "C4d as built"). Done 2026-12-03: C4e, linear systems (`cas/system.rs`: `solve_linear`,
   then `linear::reduce`; free unknowns as parameters; "C4e as built"). Done 2026-12-04:
   C4f, symbolic coefficients (`solve(a*x = b, x)` → `x = b/a {a ≠ 0}`; quadratics with
-  `{D ≥ 0}`, no ℂ roots for a symbolic D, the user's call; "C4f as built"). Next:
-  parameters in linear systems; degree 3 and up.
+  `{D ≥ 0}`, no ℂ roots for a symbolic D, the user's call; "C4f as built"). Done
+  2026-12-04: C4g, parameters in linear systems (`cas/fraction_free.rs`: Bareiss
+  elimination over Canon through `MPoly`, the one home 9d reuses; guards: the
+  determinant's factors ≠ 0; "C4g as built"). Next: degree 3 and up; equality guards.
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -215,8 +218,8 @@ details are.
 
 **R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`
 - Done: R1, one function, many plots: the editor (`editor.md`, `file-format.md`).
-- Next: R3 typed results, designed with Step 9 (O3 first). R2 named points folds into
-  O3's named values (`values.md`, decision 9): a point is a named ℝ⁰ → ℝ² value.
+- Next: R3 typed results, with Step 9. Done 2026-12-04 with 9c: R2 named points (a
+  point's `dot` line is dragged and its definition rewritten; `vectors-matrices.md`).
 - Done 2026-12-03: the `plot f` / `contour f` shortcut, as the row `z = f(x, y)`, refused
   when f ignores a parameter (the user's choice; `editor.md`, "as built").
 - Touches: every crate.
@@ -254,7 +257,9 @@ details are.
 - Done (round 8, 2026-12-04): the display column (document's `Display`, made with the
   reading; the app's one painter `typeset_paint.rs`; the sidebar 700 pt wide, the user
   kept it) and the legend's formulas typeset (`display.md`, `view-2d.md`, "as built").
-- Next: `|F|` as ‖F⃗‖; vectors as columns with 9c (the user's); `view-2d.md`'s "Still open".
+- Done (round 9): vectors as columns (with 9c); `|F|` as ‖F⃗‖ (already, via round 8's
+  `rewrite_fields`; a test); `taylor`'s exact fractions print `x^2/2`, not `0.5*x^2`.
+- Next: `view-2d.md`'s "Still open".
 - Open: the `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
   M6d; front G may take it).
@@ -322,4 +327,6 @@ operations (`field-operations.md`): done 2026-12-04 (round 6), div, curl, grad/`
 norm/`|F|`, dot, cross, results defined like 9a. Values that aren't numbers touch the parser, the compiler and plots, so this
 starts with its own design write-up, like Step 8. It includes Revision R's stage R3 (typed
 results: vector fields, vectors and points as values, plotted by their type). That
-write-up is `vectors-matrices.md` (decided 2026-12-04): slices 9c–9f, then D2.
+write-up is `vectors-matrices.md` (decided 2026-12-04): slices 9c–9f, then D2. 9c done
+2026-12-04 (round 9): points and vectors as values (`shaped.rs`), `dot`/`arrow [from Q]`
+lines, dragging a named point ("9c as built"). Next: 9d.

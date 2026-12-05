@@ -14,7 +14,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       shows a result by its type (a function as a graph or contours, a vector field as
       arrows). Functions are defined once. In stages:
   - [x] R1: one function, many plots (the editor: R1a, E1–E4)
-  - [ ] R2: named points
+  - [x] R2: named points (9c: a point's `dot` is dragged, its definition rewritten)
   - [ ] R3: typed results (with Step 9)
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
 - [ ] O7–O8, the code review of 2026-12-02 (docs/design/organization.md, "O7 and O8";
@@ -59,6 +59,11 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       (Step 5a–5c, docs/design/odes.md); second-order phase planes (`… phase`, 5d)
 - [ ] Particles and the Lorenz demo drawn (5e)
 - [ ] Linear algebra: vectors, matrices as transformations of the grid (ROADMAP Step 9)
+  - [x] 9c points and vectors as values: `P = (2, 1)`, `vector(2, 1)`, `ihat`, arithmetic
+        keeping the tag, `dot`/`arrow [from Q]` lines (round 9, vectors-matrices.md)
+  - [ ] 9d matrices; 9e the moved grid and `morph t`; 9f `eigen`
+  - [ ] `plot P + v` for a named shaped value (only `dot`/`arrow` lines draw); the
+        arrow's legend label with `from Q`
   - [ ] A generic `Matrix<K>` (determinant, inverse, row reduction, rank written once):
         `Matrix<Rational>` for exact answers (`rref`), `Matrix<f64>` for numeric ones,
         `Matrix<ModP>` for the modular methods; D2's Jacobian builds on it
@@ -103,17 +108,18 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Hide/show toggle per plot (click the row's color dot; `hide`, `unhide`)
 - [x] The display column: each row typeset beside it, written form then result
       (docs/design/display.md; round 8), and the legend's formulas typeset
-- [ ] `|F|` on a vector field shown as ‖F⃗‖ in the display column
-- [ ] `taylor`'s coefficients exact (it shows `0.5x²` beside `1/6 x³`)
+- [x] `|F|` on a vector field shown as ‖F⃗‖ in the display column (since round 8)
+- [x] `taylor` prints `x^2/2` beside `x^3/6` (round 9; the coefficients were exact)
+- [ ] `taylor`: a negative symbolic coefficient prints `+ -sin(1)/2*(x - 1)^2`
 - [x] The `typeset` crate: display tree, Syntax/Expr → Math, layout (round 7)
 - [x] A bundled math font (STIX Two Math), so ℝ, ∇, ⚠, ‖, î show; JetBrains Mono for rows
 - [x] Syntax coloring in the rows; a parse error's span underlined
 - [x] Readable messages under rows (body-size text, an icon, long ones expand)
 - [x] Symbols by name: `nabla`, Greek names, `vec(p)`, `ihat`/`jhat`/`khat` (display marks)
-- [ ] `ihat`/`jhat`/`khat` as values (needs vector arithmetic, Step 9)
+- [x] `ihat`/`jhat`/`khat` as values (9c, round 9)
 - [x] 2D grid as grey graph paper (0.2 / 1 / 5 and axes); legend panel with values at the
       cursor, replacing the hover readout and curve names (view-2d.md)
-- [ ] Legend formulas typeset in the mono font (view-2d.md decision 3)
+- [x] Legend formulas typeset in the mono font (view-2d.md decision 3; round 8)
 - [ ] view-2d.md's open items: curve width, tick numbers, contour bands, focus on hover;
       the #151617 background
 
@@ -131,7 +137,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       one occurrence of x undone step by step (inverses, ln/exp, roots, trig families in
       n ∈ ℤ); C4e done: linear systems, `solve(x + y = 3, x - y = 1, x, y)`; C4f done:
       symbolic coefficients, `solve(a*x = b, x)` → `x = b/a {a ≠ 0}` (round 8)
-- [ ] `solve`: parameters in linear systems (fraction-free elimination over Canon)
+- [x] `solve`: parameters in linear systems (C4g, round 9: `cas/fraction_free.rs`,
+      Bareiss over Canon; guards: the determinant's factors ≠ 0)
+- [ ] `solve`: a parameter in a system's denominator (cleared with `{a ≠ 0}`); a leftover
+      `0 = c(a)` row as an equality guard `{a = 1}` (an error today)
 - [ ] `solve`: degree 3 and up with parameters (factor out x first)
 - [x] Exact integers past ~15 digits print as floats: fixed by I3a, checked in round 6
       (numbers.md)

@@ -82,8 +82,9 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       parametric, restrict, tangent, hessdet, meaning,
                       taylor, vector, field_ops (9b), critical,
                       solve, sampling) ← numeric/ ←
-                      cas/ ← lang/ ← exact/. vector.rs: a vector
-                      field, a shaped definition above Expr (9a);
+                      cas/ ← lang/ ← exact/. Shaped values above
+                      Expr: vector.rs a field (9a), shaped.rs a
+                      point or vector (9c, work_out/shape_out.rs);
                       `F(…).x` is rewritten by lang/components.rs.
                       Parse in two passes (lang/parser.rs reads
                       text into Syntax, what was written;
@@ -130,12 +131,10 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       system: linear.rs, solve_linear, modulo primes
                       first, then Gauss–Jordan over Rational),
                       modular.rs (primes, residues, Chinese
-                      remainders, rational reconstruction: the
-                      numbers on the way stay the answer's size),
+                      remainders, rational reconstruction),
                       mpoly.rs (polynomials in several variables,
-                      their gcd by Brown's modular algorithm: what
-                      the Risch tower's gcd runs on, its symbols
-                      being independent),
+                      gcd by Brown's modular algorithm, for the
+                      Risch tower and fraction_free.rs),
                       integrate.rs (C3: antiderivatives by SIN's
                       methods, table, u-substitution, parts,
                       partial fractions; exact definite integrals
@@ -149,7 +148,8 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       non-real roots listed after the real ones, C4b;
                       isolate.rs, C4d: x once, undone step by step,
                       trig giving families {n in Z}; system.rs, C4e:
-                      linear systems by solve_linear),
+                      linear systems by solve_linear; C4g, with
+                      parameters, by fraction_free.rs (Bareiss)),
                       risch/ (I3: the Risch algorithm; rational.rs
                       the rational case, I3c1: Hermite, Lazard–
                       Rioboo–Trager, ln and atan; its fields: a
