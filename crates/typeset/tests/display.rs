@@ -36,7 +36,7 @@ fn flat(m: &Math) -> String {
                     .join("; ")
             )
         }
-        Math::Matrix(rows) => {
+        Math::Matrix(rows) | Math::Grid(rows) => {
             format!(
                 "mat[{}]",
                 rows.iter()

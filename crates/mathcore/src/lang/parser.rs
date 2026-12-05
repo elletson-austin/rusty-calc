@@ -444,7 +444,8 @@ impl Parser {
         loop {
             self.check_matrix_size(rows.len() + 1, row.len() + 1)?;
             row.push(self.expression()?);
-            match self.current().tok {
+            let next = self.current().tok.clone();
+            match next {
                 Tok::Comma => {
                     self.advance();
                 }
@@ -457,11 +458,10 @@ impl Parser {
                     }
                 }
                 Tok::RBracket => break,
-                _ => {
-                    let current = self.current();
+                other => {
                     return Err(MathError::at(
-                        format!("Expected ',', ';' or ']' in a matrix, found {}", describe(&current.tok)),
-                        current.pos,
+                        format!("Expected ',', ';' or ']' in a matrix, found {}", describe(&other)),
+                        self.current().pos,
                     ));
                 }
             }

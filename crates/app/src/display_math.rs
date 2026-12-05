@@ -125,7 +125,12 @@ mod tests {
                 out.push(close);
             }
             Math::Accent(_, body) => atoms(body, out),
-            Math::Space | Math::Root { .. } | Math::BigOp { .. } | Math::Cases(_) | Math::Matrix(_) => {}
+            Math::Space
+            | Math::Root { .. }
+            | Math::BigOp { .. }
+            | Math::Cases(_)
+            | Math::Matrix(_)
+            | Math::Grid(_) => {}
             Math::TooBig => out.push('!'),
         }
     }

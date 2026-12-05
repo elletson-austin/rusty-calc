@@ -259,13 +259,17 @@ impl WorkOut<'_> {
             ));
         };
         let shown = label(arg, "the matrix");
-        let worked = match name {
-            "det" => matrix.determinant(&shown).map(Value::Scalar),
-            "rank" => matrix.rank().map(Value::Scalar),
-            "inverse" => matrix.inverse(&shown).map(Value::Matrix),
-            "transpose" => matrix.transposed().map(Value::Matrix),
-            "rref" => matrix.rref().map(Value::Matrix),
-            _ => unreachable!("only the words of MATRIX_FUNCTIONS are sent here"),
+        // only the words of MATRIX_FUNCTIONS are sent here: `rref` is the last of them
+        let worked = if name == "det" {
+            matrix.determinant(&shown).map(Value::Scalar)
+        } else if name == "rank" {
+            matrix.rank().map(Value::Scalar)
+        } else if name == "inverse" {
+            matrix.inverse(&shown).map(Value::Matrix)
+        } else if name == "transpose" {
+            matrix.transposed().map(Value::Matrix)
+        } else {
+            matrix.rref().map(Value::Matrix)
         };
         worked.map_err(|e| MathError::at(e.message, pos))
     }
