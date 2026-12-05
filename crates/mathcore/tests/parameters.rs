@@ -129,7 +129,41 @@ fn only_the_unknown_is_solved_for() {
 fn what_has_no_formula_is_refused() {
     // x must occur
     assert!(refused("a = b, x").contains("x doesn't occur"), "{}", refused("a = b, x"));
-    // only up to degree 2 has a formula
-    assert!(refused("a*x^3 + x = 0, x").contains("exactly yet"), "{}", refused("a*x^3 + x = 0, x"));
     assert!(refused("a*x^2 + x*sin(x) = 0, x").contains("exactly yet"));
+}
+
+#[test]
+fn degree_three_and_up_with_parameters() {
+    // x taken out when the low coefficients vanish: 0, then the quadratic as C4f writes it
+    assert_eq!(
+        solved("a*x^3 + x = 0, x"),
+        "x = 0 or x = -sqrt(-1/a) {a ≠ 0}{-1/a ≥ 0} or x = sqrt(-1/a) {a ≠ 0}{-1/a ≥ 0}"
+    );
+    assert_eq!(solved("a*x^3 + b*x^2 = 0, x"), "x = 0 or x = -b/a {a ≠ 0}");
+    assert_eq!(
+        solved("a*x^3 + b*x^2 + c*x = 0, x"),
+        "x = 0 or x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or \
+         x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}"
+    );
+    assert_eq!(solved("x^4 + a*x^2 = 0, x"), "x = 0 or x = -sqrt(-a) {-a ≥ 0} or x = sqrt(-a) {-a ≥ 0}");
+    // a content in the parameters: the guard is what keeps the equation from being 0 = 0
+    assert_eq!(solved("a*x^3 - a*x = 0, x"), "x = -1 {a ≠ 0} or x = 0 {a ≠ 0} or x = 1 {a ≠ 0}");
+    assert_eq!(
+        solved("(a + 1)*x^3 - (a + 1)*x = 0, x"),
+        "x = -1 {a + 1 ≠ 0} or x = 0 {a + 1 ≠ 0} or x = 1 {a + 1 ≠ 0}"
+    );
+    // a rational factor in x, whatever the parameters are
+    assert_eq!(solved("(x - 1)*(x^2 - a) = 0, x"), "x = 1 or x = -sqrt(a) {a ≥ 0} or x = sqrt(a) {a ≥ 0}");
+    assert_eq!(solved("x^3 - a*x = 0, x"), "x = 0 or x = -sqrt(a) {a ≥ 0} or x = sqrt(a) {a ≥ 0}");
+    assert_eq!(solved("a*(x - b)*(x^2 - 1) = 0, x"), "x = -1 or x = 1 or x = b {a ≠ 0}");
+    assert_eq!(solved("(x^2 + 1)*(x - a) = 0, x"), "x = a; in ℂ also: x = -i or x = i");
+    // no factor in x: unsolved, as an irreducible rational cubic is
+    assert_eq!(
+        solved("a*x^3 + b*x + 1 = 0, x"),
+        "not solved exactly: 1 + b*x + a*x^3 = 0 (numeric roots need values for the parameters)"
+    );
+    assert_eq!(
+        solved("(x - 1)*(a*x^3 + b*x + 1) = 0, x"),
+        "x = 1; not solved exactly: 1 + b*x + a*x^3 = 0 (numeric roots need values for the parameters)"
+    );
 }

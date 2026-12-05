@@ -2092,6 +2092,46 @@ proptest! {
 }
 
 proptest! {
+    /// Degree 3 and up with parameters (C4h): for `(x - r)*(p2*x^2 + p1*x + p0) = 0`, with
+    /// the coefficients expressions in a, b, c, the answer's roots, at whole values of the
+    /// parameters (NaN where a guard fails), are real roots of the cubic, and r is among
+    /// them: it is a factor in x for every value of the parameters, so it's found, with no
+    /// guard it could fail. With `x*` in front instead of `x - r` (low coefficients 0) the
+    /// same holds for the root 0.
+    #[test]
+    fn a_rational_factor_in_x_is_found_with_parameters(
+        lead in 0..COEFFICIENTS.len() - 1, // the last, "0", is left out
+        picks in prop::collection::vec(0..COEFFICIENTS.len(), 2),
+        params in prop::collection::vec(-4i32..=4, 3),
+        r in -5i32..=5,
+    ) {
+        let [p2, p1, p0] = [COEFFICIENTS[lead], COEFFICIENTS[picks[0]], COEFFICIENTS[picks[1]]];
+        let text = format!("(x - ({r}))*(({p2})*x^2 + ({p1})*x + ({p0}))");
+        let found = solve_equation(&parse(&text).unwrap(), &parse("0").unwrap(), "x")
+            .unwrap_or_else(|e| panic!("{text}: {e}"));
+        let params: Vec<f64> = params.iter().map(|&v| f64::from(v)).collect();
+        let value = |text: &str| compile(&parse(text).unwrap(), &["a", "b", "c"]).unwrap().eval(&params);
+        let (a2, a1, a0) = (value(p2), value(p1), value(p0));
+        let values: Vec<f64> = found
+            .roots
+            .iter()
+            .map(|root| compile(root, &["a", "b", "c"]).unwrap().eval(&params))
+            .filter(|v| !v.is_nan())
+            .collect();
+        for v in &values {
+            let residual = (v - f64::from(r)) * (a2 * v * v + a1 * v + a0);
+            prop_assert!(residual.abs() < 1e-9 * (1.0 + v.abs().powi(3)), "{text} at {params:?}: x = {v} gives {residual}");
+        }
+        // r's only guard is that the equation isn't 0 = 0 (a content in the parameters, which
+        // is 0 exactly where the quadratic is), so it's there unless the quadratic vanishes
+        prop_assert!(
+            (a2 == 0.0 && a1 == 0.0 && a0 == 0.0) || values.iter().any(|v| (v - f64::from(r)).abs() < 1e-9),
+            "{text} at {params:?}: {} has no root {r}", found
+        );
+    }
+}
+
+proptest! {
     /// Exact complex numbers (C4b): whatever products, powers and quotients of a + b·i are
     /// built from, Canon works them out to the one a + b·i that complex arithmetic gives,
     /// and that prints and reads back as itself.

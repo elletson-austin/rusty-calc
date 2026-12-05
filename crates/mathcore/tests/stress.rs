@@ -1428,6 +1428,31 @@ fn symbolic_coefficients_are_bounded() {
 }
 
 #[test]
+fn solving_with_parameters_of_high_degree_is_bounded() {
+    // C4h: degrees at and past the one read, many parameters (more monomials than looked at),
+    // a content that isn't there, big numbers in the coefficients
+    let many = (0..40).map(|i| format!("p{i}*q{i}*x^3")).collect::<Vec<_>>().join(" + ");
+    let wide = (0..30).map(|i| format!("p{i}*x^{}", i % 15 + 2)).collect::<Vec<_>>().join(" + ");
+    let cases = [
+        format!("solve({many} + x = 0, x)"),
+        format!("solve({wide} + 1 = 0, x)"),
+        "solve(a*x^16 + b*x^15 + c*x^3 + 1 = 0, x)".to_string(),
+        "solve(a*x^17 + b*x^3 + 1 = 0, x)".to_string(),
+        "solve(a*x^900 + b = 0, x)".to_string(),
+        "solve(a*(x^3 - 170141183460469231731687303715884105727*x) = 0, x)".to_string(),
+        "solve((a + b + c + d + e)^8*(x^5 - x) = 0, x)".to_string(),
+        "solve((x^3 - 2)*(x^4 + a*x^2 + b) = 0, x)".to_string(),
+    ];
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}
+
+#[test]
 fn points_and_vectors_of_the_deepest_and_widest_expressions_fit_half_the_stack() {
     // Step 9c: shaped arithmetic recurses through `WorkOut::value`, a heavier path than a formula's
     let nested = |n: usize| format!("{}ihat{}", "(ihat + ".repeat(n), ")".repeat(n));

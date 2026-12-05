@@ -93,6 +93,9 @@ polynomials built from planted roots give back exactly those roots.
       variables are parameters, for one equation up to degree 2 in the unknown. **Done
       2026-12-04**; see "C4f as built" below. Later: parameters in linear systems (C4e);
       Step 7c's numeric roots for what's left.
+- [x] **C4h. Degree 3 and up with parameters.** A factor in x with rational coefficients,
+      the same for every value of the parameters, is found and solved; **done 2026-12-05**,
+      "C4h as built" below.
 
 ## C4a as built (2026-11-25)
 
@@ -571,3 +574,39 @@ systems with entries from ten expressions in a and b, whole values of a, b: wher
 and where its guards hold it has no free unknowns and its values are that solution; ran at
 20,000 cases; planted bug caught: the right-hand side's sign); stress above. Fast tier:
 1330 tests.
+
+## C4h as built (2026-12-05)
+
+`solve(a*x^3 + x = 0, x)` is `x = 0 or x = -sqrt(-1/a) {a ≠ 0}{-1/a ≥ 0} or x = sqrt(-1/a) {…}`;
+`a*x^3 - a*x = 0` is `x = -1 {a ≠ 0} or x = 0 {a ≠ 0} or x = 1 {a ≠ 0}`;
+`(x - 1)*(x^2 - a) = 0` is `x = 1 or x = -sqrt(a) {a ≥ 0} or x = sqrt(a) {a ≥ 0}`;
+`a*x^3 + b*x + 1 = 0` is `not solved exactly: 1 + b*x + a*x^3 = 0 (numeric roots need
+values for the parameters)`.
+
+**How** (`cas/solve_parameters.rs`, `high_degree`). `coefficients_of` reads up to degree 16
+(`MAX_DEGREE`). Each term is a number times a monomial in the parameters' atoms times a power
+of x; terms are grouped by monomial, each group a rational polynomial in x. Their gcd `g`
+(`Poly::gcd`, primitive) divides the whole for every value of the parameters; it holds every
+x^k the low coefficients lack, and rational roots and factors in x. h = p/g is rebuilt by
+dividing each group by g (no division of expressions). g goes to `rational_roots` (the
+C4a/b path, now a function shared with `solve_equation`); h of degree 1 or 2 to C4f's formulas
+(`add_formula_roots`); h of degree 3 or more is listed unsolved.
+
+**Choices.**
+- Guards keep C4f's convention. g's roots carry nothing, except when h has degree 0
+  (`a(x³ − x)`): then each irreducible factor of h's constant (`factors_of`) is `≠ 0`, since
+  that is what keeps the equation from being 0 = 0 (whatever decided true is dropped).
+- A quadratic with no x term (`c₂x² + c₀`) is now `±sqrt(-c₀/c₂) {c₂ ≠ 0}{-c₀/c₂ ≥ 0}`, as
+  `x^2 = a` is, not the formula with b = 0 (`sqrt(-4*a)/(2*a)`); this also changes C4f output
+  for such quadratics when x occurs more than once.
+- Unsolved with no root found is an answer (`Ok`, "not solved exactly"), no longer the
+  "exactly yet" error: `solve` with a range therefore goes to the numeric search, which
+  needs numbers, hence the added note in the printed text when an unsolved factor has parameters.
+- More than 64 monomials: no content in x is looked for (h = p). Rational roots that depend
+  on parameters (`x = b` in `(x - b)(...)`) are found only as factors of h of degree 2 or less.
+- `Solutions::none`, `nonzero`, `rational_roots`, `add_formula_roots` are `pub(crate)`.
+
+**Tests:** `parameters.rs` (`degree_three_and_up_with_parameters`, numeric checks), `solve.rs`
+(the old refusal removed); property `a_rational_factor_in_x_is_found_with_parameters` (random
+(x − r)(p₂x² + p₁x + p₀), r found, every root real, 20,000 cases); stress
+`solving_with_parameters_of_high_degree_is_bounded`.

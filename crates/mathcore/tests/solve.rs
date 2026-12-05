@@ -127,9 +127,8 @@ fn the_domain_holds() {
 #[test]
 fn what_it_refuses() {
     assert!(refused("x^2 = 2").contains("solve(x^2 = 2, x)"), "{}", refused("x^2 = 2"));
-    // parameters are coefficients (C4f); but x must occur, and only up to degree 2 has a formula
+    // parameters are coefficients (C4f); but x must occur (degree 3 and up is C4h, parameters.rs)
     assert!(refused("a = b, x").contains("x doesn't occur"), "{}", refused("a = b, x"));
-    assert!(refused("a*x^3 + x = 0, x").contains("exactly yet"), "{}", refused("a*x^3 + x = 0, x"));
     assert!(refused("floor(x) = 2, x").contains("exactly"), "{}", refused("floor(x) = 2, x"));
     assert!(refused("x = 1 = 2, x").contains("one '='"));
     assert!(refused("x^2 = 2, 3").contains("unknown"));

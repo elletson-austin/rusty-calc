@@ -4,7 +4,7 @@
 //! (`a*x + b*x = c`, `a*x^2 + b*x + c = 0`).
 //!
 //! Only the shape is read here; which coefficient may vanish, and what the answer then
-//! needs, is `solve.rs`'s (`by_coefficients`). Degrees above 2 have no formula, so they're
+//! needs, is `solve.rs`'s (`by_coefficients`). Degrees above 16 are
 //! left unread, which also bounds the work.
 
 use std::collections::BTreeMap;
@@ -14,12 +14,12 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::free_vars;
 use crate::lang::number::Number;
 
-/// The highest degree read: the quadratic formula is the last one with a formula.
-pub(crate) const MAX_DEGREE: i64 = 2;
+/// The highest degree read (C4h: up to 2 has formulas, above it content in x is looked for).
+pub(crate) const MAX_DEGREE: i64 = 16;
 
 /// `top` (multiplied out, over no denominator) as c₀ + c₁x + c₂x², lowest power first, the
 /// highest one not 0: each cₖ a canonical form without x. `None` when it isn't that: x
-/// inside a function, a negative power of x, a degree above 2. `x` is the unknown as an
+/// inside a function, a negative power of x, a degree above MAX_DEGREE. `x` is the unknown as an
 /// atom, named `name`.
 pub(crate) fn coefficients_of(top: &Canon, x: &Canon, name: &str) -> Result<Option<Vec<Canon>>> {
     let too_big = || MathError::new("solve: the numbers got too big");

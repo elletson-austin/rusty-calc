@@ -34,6 +34,7 @@ use crate::cas::isolate::coefficients::{coefficients_of, is_zero, without_number
 use crate::cas::isolate::isolate;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, domain, simplify};
+use crate::cas::solve_parameters::high_degree;
 use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, free_vars, size};
@@ -100,29 +101,7 @@ pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
         solutions.everything = Some(conditions);
         return Ok(solutions);
     }
-    let factors = p.factor().ok_or_else(too_big)?;
-    let mut roots: Vec<Root> = Vec::new();
-    for (f, _) in &factors.factors {
-        match f.degree() {
-            Some(1) => roots.push(linear_root(f).ok_or_else(too_big)?),
-            Some(2) => roots.extend(quadratic_roots(f).ok_or_else(too_big)?),
-            _ => {
-                let shown = f.to_canon(&unknown).and_then(|c| c.to_expr()).ok_or_else(too_big)?;
-                solutions.unsolved.push(shown);
-            }
-        }
-    }
-    roots.sort_by(|a, b| {
-        let ((ra, ia), (rb, ib)) = (a.approximately(), b.approximately());
-        ra.total_cmp(&rb).then(ia.total_cmp(&ib))
-    });
-    for root in roots {
-        let value = root.to_expr().ok_or_else(too_big)?;
-        if let Some(kept) = still_open(&conditions, x, &value, None)? {
-            let found = if root.imaginary { &mut solutions.non_real } else { &mut solutions.roots };
-            found.push(Expr::guarded(value, kept));
-        }
-    }
+    rational_roots(&p, &unknown, x, &conditions, &[], &mut solutions)?;
     // nothing found, only a factor with no formula, x^3 = 2: undoing gives its real root,
     // 2^(1/3) (C4d)
     if !solutions.unsolved.is_empty()
@@ -135,9 +114,53 @@ pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
     Ok(solutions)
 }
 
+/// The roots of `p`, a polynomial with rational coefficients, added to `solutions`: factored
+/// over the rationals, linear and quadratic factors solved, the rest listed as unsolved.
+/// Each root carries `extra` (what the rest of the equation needs, C4h) and the domain's
+/// conditions still open at it.
+pub(crate) fn rational_roots(
+    p: &Poly,
+    unknown: &Canon,
+    x: &str,
+    conditions: &[Condition],
+    extra: &[Condition],
+    solutions: &mut Solutions,
+) -> Result<()> {
+    let too_big = || MathError::new("solve: the numbers got too big");
+    let factors = p.factor().ok_or_else(too_big)?;
+    let mut roots: Vec<Root> = Vec::new();
+    for (f, _) in &factors.factors {
+        match f.degree() {
+            Some(1) => roots.push(linear_root(f).ok_or_else(too_big)?),
+            Some(2) => roots.extend(quadratic_roots(f).ok_or_else(too_big)?),
+            _ => {
+                let shown = f.to_canon(unknown).and_then(|c| c.to_expr()).ok_or_else(too_big)?;
+                solutions.unsolved.push(shown);
+            }
+        }
+    }
+    roots.sort_by(|a, b| {
+        let ((ra, ia), (rb, ib)) = (a.approximately(), b.approximately());
+        ra.total_cmp(&rb).then(ia.total_cmp(&ib))
+    });
+    for root in roots {
+        let value = root.to_expr().ok_or_else(too_big)?;
+        if let Some(mut kept) = still_open(conditions, x, &value, None)? {
+            for condition in extra {
+                if !kept.contains(condition) {
+                    kept.push(condition.clone());
+                }
+            }
+            let found = if root.imaginary { &mut solutions.non_real } else { &mut solutions.roots };
+            found.push(Expr::guarded(value, kept));
+        }
+    }
+    Ok(())
+}
+
 impl Solutions {
     /// Nothing found yet.
-    fn none(x: &str) -> Solutions {
+    pub(crate) fn none(x: &str) -> Solutions {
         Solutions {
             unknown: x.to_string(),
             roots: Vec::new(),
@@ -242,13 +265,30 @@ fn by_coefficients(
     x: &str,
     conditions: &[Condition],
 ) -> Result<Option<Solutions>> {
-    let too_big = || MathError::new("solve: the numbers got too big");
     let Some(c) = coefficients_of(top, unknown, x)? else { return Ok(None) };
+    if c.len() > 3 {
+        // degree 3 and up (C4h)
+        return high_degree(&c, unknown, x, conditions).map(Some);
+    }
+    let mut solutions = Solutions::none(x);
+    add_formula_roots(&c, x, conditions, &mut solutions)?;
+    Ok(Some(solutions))
+}
+
+/// The formula roots of c₀ + c₁x + c₂x² (degree at most 2: `c` is shorter than 4), added to
+/// `solutions` with their guards and the domain's conditions still open (C4f).
+pub(crate) fn add_formula_roots(
+    c: &[Canon],
+    x: &str,
+    conditions: &[Condition],
+    solutions: &mut Solutions,
+) -> Result<()> {
+    let too_big = || MathError::new("solve: the numbers got too big");
     let shown = |q: &Canon| q.to_expr().ok_or_else(too_big);
     let number = |n: i64| Expr::int(n);
     // each root with what it needs of the parameters
     let mut cases: Vec<(Expr, Vec<Condition>)> = Vec::new();
-    match c.as_slice() {
+    match c {
         [] | [_] => {
             let at = c.first().map(shown).transpose()?.unwrap_or_else(|| number(0));
             return Err(MathError::new(format!(
@@ -263,6 +303,17 @@ fn by_coefficients(
             // x·(c₂x + c₁): 0 whatever c₂ is
             cases.push((number(0), Vec::new()));
             cases.push((quotient(&Expr::negate(shown(c1)?), &shown(c2)?), vec![nonzero(c2)?]));
+        }
+        [c0, c1, c2] if is_zero(c1) => {
+            // c₂x² + c₀: ±√(−c₀/c₂), as `x^2 = a` is solved, not the formula with b = 0
+            let ratio = quotient(&Expr::negate(shown(c0)?), &shown(c2)?);
+            let guards = vec![
+                nonzero(c2)?,
+                Condition::Compare { sides: vec![ratio.clone(), number(0)], ops: vec![Rel::GreaterEq] },
+            ];
+            let root = Expr::call(Func::Sqrt, ratio);
+            cases.push((Expr::negate(root.clone()), guards.clone()));
+            cases.push((root, guards));
         }
         [c0, c1, c2] => {
             let (a, b, c) = (shown(c2)?, shown(c1)?, shown(c0)?);
@@ -282,9 +333,8 @@ fn by_coefficients(
                 cases.push((shorter(Expr::bin(BinOp::Div, top, two_a.clone())), guards.clone()));
             }
         }
-        [_, _, _, _, ..] => return Ok(None),
+        [_, _, _, _, ..] => unreachable!("add_formula_roots is called with at most 3 coefficients"),
     }
-    let mut solutions = Solutions::none(x);
     for (value, needs) in cases {
         let (value, mut all) = unguarded(value);
         let mut decided_out = false;
@@ -310,7 +360,7 @@ fn by_coefficients(
             solutions.roots.push(root);
         }
     }
-    Ok(Some(solutions))
+    Ok(())
 }
 
 /// `top/bottom`, cancelled as far as simplifying does it (what that cancels becomes a
@@ -337,7 +387,7 @@ pub(crate) fn unguarded(e: Expr) -> (Expr, Vec<Condition>) {
 }
 
 /// `{c ≠ 0}`, with c's numeric factor left out (`2*a ≠ 0` is `a ≠ 0`).
-fn nonzero(c: &Canon) -> Result<Condition> {
+pub(crate) fn nonzero(c: &Canon) -> Result<Condition> {
     let c = without_number(c).unwrap_or_else(|| c.clone());
     Ok(Condition::NonZero(c.to_expr().ok_or_else(|| MathError::new("solve: the numbers got too big"))?))
 }
@@ -541,6 +591,10 @@ impl fmt::Display for Solutions {
             }
             let factors: Vec<String> = self.unsolved.iter().map(|u| format!("{u} = 0")).collect();
             text.push_str(&format!("not solved exactly: {}", factors.join(", ")));
+            // C4h: with parameters in it there are no numeric roots to fall back on
+            if self.unsolved.iter().any(|u| free_vars(u).iter().any(|v| v != x)) {
+                text.push_str(" (numeric roots need values for the parameters)");
+            }
         }
         f.write_str(&text)
     }

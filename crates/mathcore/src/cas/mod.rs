@@ -22,5 +22,6 @@ pub(crate) mod quadratic_power;
 pub(crate) mod risch;
 pub(crate) mod simplify;
 pub(crate) mod solve;
+pub(crate) mod solve_parameters;
 pub(crate) mod system;
 pub(crate) mod trig_integrals;
