@@ -24,7 +24,7 @@ use crate::cas::canon::Canon;
 use crate::cas::fraction_free::{Reduced, reduce};
 use crate::field_ops::settled;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, mentions};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, mentions, size};
 use crate::lang::syntax::MAX_MATRIX;
 
 /// An m × n matrix of scalar entries, 1 to `MAX_MATRIX` each way, and the conditions its
@@ -35,11 +35,39 @@ pub struct Matrix {
     conditions: Vec<Condition>,
 }
 
-/// What the two sides of an operation are called in a message: names where they are names.
+/// The largest whole exponent `A^n` takes (n or -n): repeated squaring does about 2·log₂ n
+/// products, and the entries' size is bounded by the products' own work limits.
+pub const MAX_POWER: u64 = 1024;
+
+/// The most nodes an entry of a matrix power may have between products.
+const MAX_POWER_ENTRY: usize = 1000;
+
+/// What the two sides of an operation are: their names where they are names. A message names
+/// an operand that has a name, and describes one that hasn't by its kind and shape.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Labels<'a> {
-    pub left: &'a str,
-    pub right: &'a str,
+    pub left: Option<&'a str>,
+    pub right: Option<&'a str>,
+}
+
+impl Labels<'_> {
+    /// The left operand's name, or `kind` (`a matrix`) when it has none.
+    pub(crate) fn left_or(&self, kind: &str) -> String {
+        self.left.map_or_else(|| kind.to_string(), str::to_string)
+    }
+
+    /// The right operand's name, or `kind` when it has none.
+    pub(crate) fn right_or(&self, kind: &str) -> String {
+        self.right.map_or_else(|| kind.to_string(), str::to_string)
+    }
+}
+
+/// An operand in a message: `A (2×3)` for a name, `a 2×3 matrix` for anything else.
+fn described(name: Option<&str>, shape: &str, kind: &str) -> String {
+    match name {
+        Some(name) => format!("{name} ({shape})"),
+        None => format!("a {shape} {kind}"),
+    }
 }
 
 fn too_big() -> MathError {
@@ -141,13 +169,18 @@ impl Matrix {
     pub(crate) fn sum(&self, other: &Matrix, op: BinOp, labels: Labels) -> Result<Matrix> {
         if self.shape() != other.shape() {
             let sign = if op == BinOp::Add { '+' } else { '-' };
-            return Err(MathError::new(format!(
-                "{} {sign} {} needs two matrices of the same shape: {} and {}",
-                labels.left,
-                labels.right,
-                self.shape(),
-                other.shape()
-            )));
+            return Err(MathError::new(match labels {
+                Labels { left: Some(l), right: Some(r) } => format!(
+                    "{l} {sign} {r} needs two matrices of the same shape: {} and {}",
+                    self.shape(),
+                    other.shape()
+                ),
+                Labels { left, right } => format!(
+                    "{} {sign} {} needs two matrices of the same shape",
+                    described(left, &self.shape(), "matrix"),
+                    described(right, &other.shape(), "matrix")
+                ),
+            }));
         }
         let rows = self
             .rows
@@ -161,13 +194,19 @@ impl Matrix {
     /// `self * other`: the columns of the first are the rows of the second.
     pub(crate) fn product(&self, other: &Matrix, labels: Labels) -> Result<Matrix> {
         if self.column_count() != other.row_count() {
-            return Err(MathError::new(format!(
-                "{0}*{1} needs {0}'s columns = {1}'s rows: {2} times {3}",
-                labels.left,
-                labels.right,
-                self.shape(),
-                other.shape()
-            )));
+            return Err(MathError::new(match labels {
+                Labels { left: Some(l), right: Some(r) } => format!(
+                    "{l}*{r} needs {l}'s columns = {r}'s rows: {} times {}",
+                    self.shape(),
+                    other.shape()
+                ),
+                Labels { left, right } => format!(
+                    "{} times {}: the second needs {} rows",
+                    described(left, &self.shape(), "matrix"),
+                    described(right, &other.shape(), "matrix"),
+                    self.column_count()
+                ),
+            }));
         }
         let mut rows = Vec::with_capacity(self.row_count());
         for row in &self.rows {
@@ -182,16 +221,26 @@ impl Matrix {
         Matrix::with_conditions(rows, joined(&self.conditions, &other.conditions))
     }
 
-    /// `self * v`, `v` a column of `v.len()` entries: the entries of the vector it gives.
-    pub(crate) fn apply(&self, v: &[Expr], labels: Labels) -> Result<Vec<Expr>> {
+    /// `self * v`, `v` a column of `v.len()` entries (`word`: a vector or a point): the
+    /// entries of the vector it gives.
+    pub(crate) fn apply(&self, v: &[Expr], word: &str, labels: Labels) -> Result<Vec<Expr>> {
         if self.column_count() != v.len() {
-            return Err(MathError::new(format!(
-                "{0}*{1} needs {0}'s columns = {1}'s size: {2} times a {3}-entry {1}",
-                labels.left,
-                labels.right,
-                self.shape(),
-                v.len()
-            )));
+            let count = v.len();
+            return Err(MathError::new(match labels {
+                Labels { left: Some(l), right: Some(r) } => format!(
+                    "{l}*{r} needs {l}'s columns = {r}'s size: {} times a {count}-entry {r}",
+                    self.shape()
+                ),
+                Labels { left, right } => format!(
+                    "{} times {}: the {word} needs {}",
+                    described(left, &self.shape(), "matrix"),
+                    match right {
+                        Some(name) => format!("{name} ({count} entries)"),
+                        None => format!("a {word} with {count} entries"),
+                    },
+                    self.column_count()
+                ),
+            }));
         }
         let entries = self.rows.iter().map(|row| dot(row.iter().cloned().zip(v.iter().cloned())));
         entries.map(settled).collect()
@@ -274,6 +323,71 @@ impl Matrix {
         let mut conditions = self.conditions.clone();
         add_all(&mut conditions, reduced.guards()?);
         Matrix::with_conditions(rows, conditions)
+    }
+
+    /// `self^n` for a square matrix and a whole `n` (`exponent`, a scalar): `A^0` is the
+    /// identity, `A^n` repeated squaring, `A^-1` the inverse and `A^-n` the inverse's `n`th
+    /// power. A symbolic or fractional exponent, a non-square matrix and `|n|` over
+    /// `MAX_POWER` are messages.
+    pub(crate) fn power(&self, exponent: &Expr, labels: Labels) -> Result<Matrix> {
+        let name = labels.left_or("the matrix");
+        let n = whole_exponent(exponent).ok_or_else(|| {
+            MathError::new(format!(
+                "a matrix is raised only to a whole number: {name}^2, {name}^-1 (not {exponent})"
+            ))
+        })?;
+        if !self.is_square() {
+            return Err(MathError::new(format!(
+                "{name}^{n} needs a square matrix, and {name} is {}",
+                self.shape()
+            )));
+        }
+        if n.unsigned_abs() > MAX_POWER {
+            return Err(MathError::new(format!("a matrix power is at most {MAX_POWER} either way, not {n}")));
+        }
+        let size = self.row_count();
+        let identity = (0..size)
+            .map(|i| (0..size).map(|j| Expr::int(i64::from(i == j))).collect())
+            .collect::<Vec<Vec<Expr>>>();
+        let mut base = if n < 0 { self.inverse(&name)? } else { self.clone() };
+        let mut result = Matrix::with_conditions(identity, Vec::new())?;
+        let mut left = n.unsigned_abs();
+        // squaring only while a bit is left, so `A^2` is one product and `A^3` two
+        let both = Labels { left: Some(&name), right: Some(&name) };
+        while left > 0 {
+            if left & 1 == 1 {
+                result = if result.is_identity() {
+                    base.clone()
+                } else {
+                    result.product(&base, both)?.limited()?
+                };
+            }
+            left >>= 1;
+            if left > 0 {
+                base = base.product(&base, both)?.limited()?;
+            }
+        }
+        Ok(result)
+    }
+
+    /// `self`, unless an entry grew past `MAX_POWER_ENTRY` nodes (symbols multiplied out, or
+    /// numbers past the exact limit, which stay written as products): a power's entries
+    /// grow with the exponent, so each product is checked.
+    fn limited(self) -> Result<Matrix> {
+        if self.rows.iter().flatten().any(|entry| size(entry) > MAX_POWER_ENTRY) {
+            return Err(MathError::new(format!(
+                "the matrix power got too big to work out (an entry of more than {MAX_POWER_ENTRY} nodes)"
+            )));
+        }
+        Ok(self)
+    }
+
+    /// Whether it is the identity, exactly (the start of a power's product).
+    fn is_identity(&self) -> bool {
+        self.is_square()
+            && self.rows.iter().enumerate().all(|(i, row)| {
+                row.iter().enumerate().all(|(j, e)| matches!(e, Expr::Num(n) if n.is_int(i64::from(i == j))))
+            })
     }
 
     /// The reduced row echelon form: pivots 1, zero rows last. For parameters it is the
@@ -376,6 +490,17 @@ fn dot(terms: impl Iterator<Item = (Expr, Expr)>) -> Expr {
         });
     }
     sum.unwrap_or_else(|| Expr::int(0))
+}
+
+/// The whole number `exponent` is (`2`, `-1`), if it is one that fits an `i64`.
+fn whole_exponent(exponent: &Expr) -> Option<i64> {
+    if let Expr::Num(n) = exponent {
+        return n.exact_integer()?.to_i64();
+    }
+    if let Expr::Neg(inner) = exponent {
+        return whole_exponent(inner)?.checked_neg();
+    }
+    None
 }
 
 /// `a`'s conditions and `b`'s, each once.

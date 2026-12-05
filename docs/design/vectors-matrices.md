@@ -172,3 +172,28 @@ operations of the design but `eigen`. Drawing one is 9e: a matrix definition row
   (`1.5`), as everywhere. `A/0` gives `1/0` entries, as `v/0` does for a vector.
 - **Changed on purpose:** `tests/layers.rs` (matrix ranked 1), `tests/display_marks.rs` (the
   five words are reserved), `document/src/commands.rs` HELP (a matrix line).
+
+### 9d follow-up as built: `A^n` and the shape messages (2026-12-05)
+
+- **`A^n`** (`Matrix::power`, called from `combine_matrix`'s Pow arm): `A^0` is the identity,
+  `A^n` for a whole n ≥ 1 by repeated squaring (the first product of an identity is skipped),
+  `A^-1` is `inverse(A)`, `A^-n` is `inverse(A)^n` (its conditions travel as `inverse`'s do).
+  A symbolic or fractional exponent ("a matrix is raised only to a whole number: A^2, A^-1"), a
+  non-square matrix ("C^2 needs a square matrix, and C is 2×3") and `|n|` over `MAX_POWER` =
+  1024 are a MathError; so is a singular `A^-n` ("S has no inverse"). `[[1, 1], [1, 0]]^500`
+  is exact. **Bound:** the entries of a power grow with n (and past the exact numbers' limit
+  they stay written as products, which printed a million-digit answer in 22 s before this
+  check), so each product's entries are checked against `MAX_POWER_ENTRY` = 1000 nodes
+  ("the matrix power got too big"). `[[a, b], [c, d]]^12` hits it; a few powers of a symbolic
+  matrix work. `2^A` and `A^B` are still refused.
+- **Shape messages** name an operand by its name when it has one and by its kind and shape when
+  not (`Labels` holds `Option<&str>`; `name_of` in `shape_out.rs`). Both names: `C*A needs C's
+  columns = A's rows: 2×3 times 2×2` as before. Otherwise `a 3×3 matrix times a vector with 2
+  entries: the vector needs 3`, `C (2×3) times a 2×2 matrix: the second needs 3 rows`, `a 1×2
+  matrix + A (2×2) needs two matrices of the same shape`. No "left"/"right" wording is left.
+  `vector + matrix` now says "a matrix and a vector go together only as A*vector" (it said
+  "times").
+- Tests: `mathcore/tests/matrix.rs` (powers, messages), the property
+  `matrix_powers_add_and_negative_powers_undo`, the stress case `matrix_powers_are_bounded`,
+  `document/tests/matrix_values.rs`. Changed on purpose: that file's mixed-operand message
+  (`C (2×2) times a 1×3 matrix`), and `A^2` no longer an error in `tests/matrix.rs`.

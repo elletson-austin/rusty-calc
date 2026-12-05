@@ -49,7 +49,7 @@ fn a_bad_matrix_is_an_error_on_its_line_and_its_users() {
     assert!(matches!(&r[0].item, Item::Error(m) if m.contains("same length")), "{:?}", r[0].item);
     assert!(matches!(&r[1].item, Item::Error(m) if m.contains("error")), "{:?}", r[1].item);
     assert!(
-        matches!(&r[3].item, Item::Error(m) if m.contains("C*[[1, 2, 3]]") || m.contains("2×2 times 1×3")),
+        matches!(&r[3].item, Item::Error(m) if m.contains("C (2×2) times a 1×3 matrix")),
         "{:?}",
         r[3].item
     );
@@ -104,4 +104,18 @@ fn the_display_writes_a_matrix_in_brackets_and_works_out_what_is_computed() {
 
     let number = shown(&["A = [[1, 2], [3, 4]]", "d = det(A)"], 1);
     assert!(matches!(&number.result, Some(Worked::Formula(_))), "{:?}", number.result);
+}
+
+#[test]
+fn a_matrix_to_a_power_is_a_matrix_in_a_definition_and_in_the_display() {
+    let power = shown(&["A = [[1, 2], [3, 4]]", "B = A^2"], 1);
+    assert!(
+        matches!(&power.result, Some(Worked::Matrix(m)) if m.to_string() == "[[7, 10], [15, 22]]"),
+        "{:?}",
+        power.result
+    );
+    let inverse = shown(&["A = [[1, 2], [3, 4]]", "A^-1"], 1);
+    assert!(matches!(&inverse.result, Some(Worked::Matrix(_))), "{:?}", inverse.result);
+    let r = readings(&["A = [[1, 2], [3, 4]]", "C = A^n"]);
+    assert!(matches!(&r[1].item, Item::Error(m) if m.contains("whole number")), "{:?}", r[1].item);
 }

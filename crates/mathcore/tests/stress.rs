@@ -1516,3 +1516,40 @@ fn matrices_of_the_largest_and_deepest_shapes_answer_or_refuse_on_half_the_stack
         });
     }
 }
+
+/// `A^n` (Step 9d): the largest exponents, entries that outgrow the exact numbers, symbols
+/// multiplied out and an 8×8 matrix are each an answer or a MathError, in time, on half the
+/// stack.
+#[test]
+fn matrix_powers_are_bounded() {
+    let eight = format!(
+        "[{}]",
+        (0..8)
+            .map(|i| format!(
+                "[{}]",
+                (0..8).map(|j| ((i * 3 + j * 5) % 7 - 3).to_string()).collect::<Vec<_>>().join(", ")
+            ))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let texts = [
+        "[[1, 1], [1, 0]]^1024".to_string(),
+        "[[1, 1], [1, 0]]^-1024".to_string(),
+        "[[10^300, 1], [1, 1]]^1024".to_string(),
+        "[[a, b], [c, d]]^1024".to_string(),
+        "[[a, b], [c, d]]^12".to_string(),
+        "[[a, b], [c, d]]^-12".to_string(),
+        "[[9, 9], [9, 9]]^1024".to_string(),
+        format!("{eight}^1024"),
+        format!("{eight}^-5"),
+        "[[1, 2], [3, 4]]^9223372036854775807".to_string(),
+        "[[1, 2], [3, 4]]^-9223372036854775808".to_string(),
+        "[[1, 2], [3, 4]]^99999999999999999999999".to_string(),
+    ];
+    for text in texts {
+        let outcome = on_stack(1 << 19, 120, move || {
+            mathcore::parse_matrix(&text, &mathcore::Definitions::default()).map(|m| m.is_some())
+        });
+        let _ = outcome;
+    }
+}

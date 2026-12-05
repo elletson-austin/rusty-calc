@@ -237,8 +237,8 @@ impl WorkOut<'_> {
         let a = self.value(left)?;
         let b = self.value(right)?;
         if matches!(a, Value::Matrix(_)) || matches!(b, Value::Matrix(_)) {
-            let (l, r) = (label(left, "left"), label(right, "right"));
-            return combine_matrix(op, a, b, Labels { left: &l, right: &r });
+            let (l, r) = (name_of(left), name_of(right));
+            return combine_matrix(op, a, b, Labels { left: l.as_deref(), right: r.as_deref() });
         }
         combine(op, a, b)
     }
@@ -367,8 +367,13 @@ impl WorkOut<'_> {
 
 /// What `syntax` is called in a message: its name if it is one, else `fallback`.
 fn label(syntax: &Syntax, fallback: &str) -> String {
+    name_of(syntax).unwrap_or_else(|| fallback.to_string())
+}
+
+/// `syntax`'s name, when it is one: a message names an operand that has a name.
+fn name_of(syntax: &Syntax) -> Option<String> {
     match syntax {
-        Syntax::Name { name, .. } => crate::lang::components::visible_name(name).to_string(),
+        Syntax::Name { name, .. } => Some(crate::lang::components::visible_name(name).to_string()),
         Syntax::Num(_)
         | Syntax::Const(_)
         | Syntax::Neg(_)
@@ -381,7 +386,7 @@ fn label(syntax: &Syntax, fallback: &str) -> String {
         | Syntax::Matrix(_)
         | Syntax::Entry { .. }
         | Syntax::Guarded(..)
-        | Syntax::Piecewise { .. } => fallback.to_string(),
+        | Syntax::Piecewise { .. } => None,
     }
 }
 
@@ -389,36 +394,47 @@ fn label(syntax: &Syntax, fallback: &str) -> String {
 /// matrix, matrix·vector (a vector, a point for a point). Anything else is a message.
 #[inline(never)]
 fn combine_matrix(op: BinOp, left: Value, right: Value, labels: Labels) -> Result<Value> {
-    let (l, r) = (labels.left, labels.right);
     match (left, right) {
         (Value::Matrix(a), Value::Matrix(b)) => match op {
             BinOp::Add | BinOp::Sub => a.sum(&b, op, labels).map(Value::Matrix),
             BinOp::Mul => a.product(&b, labels).map(Value::Matrix),
             BinOp::Div | BinOp::Pow => Err(MathError::new(format!(
-                "{l} can't be divided by or raised to a matrix: A*inverse(B) is \"A over B\""
+                "{} can't be divided by or raised to a matrix: A*inverse(B) is \"A over B\"",
+                labels.left_or("a matrix")
             ))),
         },
         (Value::Matrix(a), Value::Shaped(v)) => match op {
             BinOp::Mul => {
-                let parts = a.apply(v.parts(), labels)?;
+                let parts = a.apply(v.parts(), v.tag().word(), labels)?;
                 Shaped::new(v.tag(), parts).map(Value::Shaped)
             }
-            BinOp::Add | BinOp::Sub | BinOp::Div | BinOp::Pow => {
-                Err(MathError::new(format!("a matrix and a {} go together only as {l}*{r}", v.tag().word())))
-            }
+            BinOp::Add | BinOp::Sub | BinOp::Div | BinOp::Pow => Err(MathError::new(format!(
+                "a matrix and a {} go together only as {}*{}",
+                v.tag().word(),
+                labels.left_or("matrix"),
+                labels.right_or(v.tag().word())
+            ))),
         },
-        (Value::Shaped(v), Value::Matrix(_)) => Err(MathError::new(format!(
-            "a {} times a matrix isn't defined: a matrix goes first, {r}*{l}",
-            v.tag().word()
-        ))),
+        (Value::Shaped(v), Value::Matrix(_)) => Err(MathError::new(match op {
+            BinOp::Mul => format!(
+                "a {} times a matrix isn't defined: a matrix goes first, {}*{}",
+                v.tag().word(),
+                labels.right_or("matrix"),
+                labels.left_or(v.tag().word())
+            ),
+            BinOp::Add | BinOp::Sub | BinOp::Div | BinOp::Pow => format!(
+                "a matrix and a {} go together only as {}*{}",
+                v.tag().word(),
+                labels.right_or("matrix"),
+                labels.left_or(v.tag().word())
+            ),
+        })),
         (Value::Matrix(a), Value::Scalar(k)) => match op {
             BinOp::Mul | BinOp::Div => a.scaled(&k, op).map(Value::Matrix),
             BinOp::Add | BinOp::Sub => {
                 Err(MathError::new("a number can't be added to or taken from a matrix"))
             }
-            BinOp::Pow => Err(MathError::new(format!(
-                "a matrix can't be raised to a power yet: write {l}*{l}, or inverse({l})"
-            ))),
+            BinOp::Pow => a.power(&k, labels).map(Value::Matrix),
         },
         (Value::Scalar(k), Value::Matrix(b)) => match op {
             BinOp::Mul => b.scaled_by(&k).map(Value::Matrix),

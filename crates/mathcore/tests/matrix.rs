@@ -162,13 +162,77 @@ fn a_shape_mismatch_names_both_shapes() {
     assert_eq!(error("A*v", &d), "A*v needs A's columns = v's size: 2×2 times a 3-entry v");
     assert!(error("v*A", &d).contains("a matrix goes first"));
     assert!(error("A + 1", &d).contains("can't be added"));
-    assert!(error("A^2", &d).contains("A*A"));
     assert!(error("A + P", &d).contains("A*P"));
     assert!(error("det(C)", &d).contains("needs a square matrix, and C is 2×3"));
     assert!(error("inverse(C)", &d).contains("square"));
     assert!(error("det(3)", &d).contains("takes a matrix"));
     assert!(error("det(A, A)", &d).contains("takes one matrix"));
     assert_eq!(error("inverse([[1, 2], [2, 4]])", &d), "the matrix has no inverse: its determinant is 0");
+}
+
+#[test]
+fn an_operand_that_is_not_a_name_is_named_by_its_kind() {
+    let d = defs(&["A = [[1, 2], [3, 4]]", "C = [[1, 2, 3], [4, 5, 6]]", "v = vector(1, 2, 3)"]);
+    assert_eq!(
+        error("[[1, 0, 0], [0, 2, 0], [0, 0, 3]]*vector(1, 2)", &d),
+        "a 3×3 matrix times a vector with 2 entries: the vector needs 3"
+    );
+    assert_eq!(error("A*(1, 2, 3)", &d), "A (2×2) times a point with 3 entries: the point needs 2");
+    assert_eq!(error("[[1, 2], [3, 4]]*v", &d), "a 2×2 matrix times v (3 entries): the vector needs 2");
+    assert_eq!(error("C*[[1, 2], [3, 4]]", &d), "C (2×3) times a 2×2 matrix: the second needs 3 rows");
+    assert_eq!(error("[[1, 2]] + A", &d), "a 1×2 matrix + A (2×2) needs two matrices of the same shape");
+    assert_eq!(error("(1, 2)*A", &d), "a point times a matrix isn't defined: a matrix goes first, A*point");
+    assert_eq!(error("vector(1, 2) + A", &d), "a matrix and a vector go together only as A*vector");
+}
+
+#[test]
+fn a_matrix_to_a_whole_power() {
+    let d = defs(&[
+        "A = [[1, 2], [3, 4]]",
+        "F = [[1, 1], [1, 0]]",
+        "N = [[0, 1], [-1, 0]]",
+        "C = [[1, 2, 3], [4, 5, 6]]",
+    ]);
+    assert_eq!(m("A^0", &d), "[[1, 0], [0, 1]]");
+    assert_eq!(m("A^1", &d), "[[1, 2], [3, 4]]");
+    assert_eq!(m("A^2", &d), "[[7, 10], [15, 22]]");
+    assert_eq!(m("A^3", &d), m("A*A*A", &d));
+    assert_eq!(m("A^5", &d), m("A*A*A*A*A", &d));
+    assert_eq!(m("A^-1", &d), m("inverse(A)", &d));
+    assert_eq!(m("A^-2", &d), m("inverse(A)*inverse(A)", &d));
+    assert_eq!(m("(A^-1)*A", &d), "[[1, 0], [0, 1]]");
+    assert_eq!(m("F^10", &d), "[[89, 55], [55, 34]]");
+    assert_eq!(m("N^4", &d), "[[1, 0], [0, 1]]");
+    assert_eq!(m("2*A^2", &d), "[[14, 20], [30, 44]]");
+    // an expression as the matrix, and a symbolic one
+    assert_eq!(m("[[1, 1], [0, 1]]^3", &d), "[[1, 3], [0, 1]]");
+    assert_eq!(m("[[a, 0], [0, b]]^2", &d), "[[a^2, 0], [0, b^2]]");
+    // a power of a matrix with a condition keeps it
+    assert_eq!(m("[[a, 1], [1, -1]]^-1", &d), m("inverse([[a, 1], [1, -1]])", &d));
+    // F^500 has entries of over a hundred digits: exact, not approximate, and the same as
+    // two F^250
+    let big = m("F^500", &d);
+    assert!(big.len() > 200 && !big.contains('e') && !big.contains('.'), "{big}");
+    assert_eq!(big, m("F^250*F^250", &d));
+    assert_eq!(m("A^-0", &d), "[[1, 0], [0, 1]]");
+}
+
+#[test]
+fn a_matrix_power_that_cannot_be_worked_out_is_a_message() {
+    let d = defs(&["A = [[1, 2], [3, 4]]", "C = [[1, 2, 3], [4, 5, 6]]", "S = [[1, 2], [2, 4]]"]);
+    assert_eq!(error("C^2", &d), "C^2 needs a square matrix, and C is 2×3");
+    assert_eq!(error("C^-1", &d), "C^-1 needs a square matrix, and C is 2×3");
+    assert!(error("A^n", &d).contains("a matrix is raised only to a whole number"));
+    assert!(error("A^(1/2)", &d).contains("whole number"));
+    assert!(error("A^0.5", &d).contains("whole number"));
+    assert!(error("A^x", &d).contains("A^2, A^-1"));
+    assert!(error("A^2000", &d).contains("at most 1024"));
+    assert!(error("A^-2000", &d).contains("at most 1024"));
+    assert_eq!(error("S^-1", &d), "S has no inverse: its determinant is 0");
+    assert!(error("2^A", &d).contains("can't be divided by or raised to a matrix"));
+    assert!(error("A^A", &d).contains("can't be divided by or raised to a matrix"));
+    // entries that grow past the numbers' limit are refused, not computed forever
+    assert!(error("[[10^300, 1], [1, 1]]^1024", &d).contains("too big"));
 }
 
 #[test]

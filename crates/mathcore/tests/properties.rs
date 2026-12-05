@@ -2855,5 +2855,23 @@ mod matrices {
                 prop_assert_eq!(matrix(&format!("rref({ta})")), identity);
             }
         }
+
+        /// Powers add: A^m·A^n = A^(m+n) (A^0 the identity), and where det ≠ 0 the
+        /// negative powers undo the positive ones: A^-1 = inverse(A), A^-n·A^n = I.
+        #[test]
+        fn matrix_powers_add_and_negative_powers_undo(a in square(3), m in 0u32..=4, n in 0u32..=4) {
+            let ta = text(&a);
+            prop_assert_eq!(
+                matrix(&format!("{ta}^{m}*{ta}^{n}")),
+                matrix(&format!("{ta}^{}", m + n))
+            );
+            prop_assert_eq!(matrix(&format!("{ta}^0")), "[[1, 0, 0], [0, 1, 0], [0, 0, 1]]");
+            if cofactor(&a) != 0 {
+                let identity = "[[1, 0, 0], [0, 1, 0], [0, 0, 1]]";
+                prop_assert_eq!(matrix(&format!("{ta}^-1")), matrix(&format!("inverse({ta})")));
+                prop_assert_eq!(matrix(&format!("{ta}*{ta}^-1")), identity);
+                prop_assert_eq!(matrix(&format!("{ta}^-{n}*{ta}^{n}")), identity);
+            }
+        }
     }
 }
