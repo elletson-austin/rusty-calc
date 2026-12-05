@@ -294,3 +294,18 @@ a number in the row, set as a product in the column). Now:
   Checked by `mathcore/tests/parser.rs` (`greek_names_*`, `calculus_in_a_greek_variable`),
   `typeset/tests/display.rs`, `app/src/syntax.rs`'s tests, and the screenshot
   `editor_greek_names`.
+
+## U bundle (2026-12-05)
+
+- **Bare `jacobian(F)` row.** `"jacobian"` is in `OPERATIONS`, and the matrix is looked for by
+  `vector_rows::matrix_of` (the one home of "may this text be a matrix": a matrix is defined, a
+  `[`, or `jacobian`; `names_a_value` and `formula_result` both use it). Test `a_bare_jacobian_row_shows_its_matrix`.
+- **Wrapping.** A display wider than the column wraps (it used to shrink to 10 pt and clip).
+  `display_math::pieces_of` cuts the typeset row at its top level (nested rows flattened, nothing
+  inside a fraction, fence or script): before a binary `+`, `-`, `=` or another relation, after a
+  comma or semicolon (a prefix minus is a symbol, so it never starts a line). `display_column::wrapped`
+  fills lines greedily at 17 pt by the pieces' own widths (linear, no re-layout per piece), the
+  later lines indented 18 pt, at most 12 lines; a single piece wider than a line still shrinks
+  to 10 pt, then clips. Looked at: `editor_long_answer_wraps_*.png` (a Taylor series, an expand, a
+  solve). Matrices, cases and columns are never broken inside. Tests: `display_math.rs`
+  `a_long_line_breaks_*`, screenshot `a_long_answer_wraps_in_the_display_column`.

@@ -27,6 +27,46 @@ pub fn math_of(shown: &Shown) -> Math {
     Math::row(parts).capped()
 }
 
+/// `math` cut into pieces that a long line may be broken between (display.md, "wrapping"):
+/// at the top level of its row (nested rows flattened, nothing inside a fraction, fence or
+/// script), before a binary `+`, `−`, `=` or other relation, and after a comma or semicolon.
+/// A prefix minus is a symbol, so it never starts a line. Anything else is one piece; the
+/// pieces joined are `math` again.
+#[must_use]
+pub fn pieces_of(math: &Math) -> Vec<Math> {
+    let mut flat = Vec::new();
+    flatten(math, &mut flat);
+    let mut pieces: Vec<Vec<Math>> = Vec::new();
+    let mut after_break = false;
+    for part in flat {
+        let breaks_before = matches!(
+            &part,
+            Math::Atom(atom) if matches!(atom.kind, AtomKind::Operator | AtomKind::Relation)
+                && matches!(atom.text.as_str(), "+" | "\u{2212}" | "-" | "=" | "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2260}")
+        );
+        let breaks_after = matches!(
+            &part,
+            Math::Atom(atom) if matches!(atom.kind, AtomKind::Punct | AtomKind::Upright)
+                && (atom.text.trim_end().ends_with(',') || atom.text.trim_end().ends_with(';'))
+        );
+        if pieces.is_empty() || breaks_before || after_break {
+            pieces.push(Vec::new());
+        }
+        if let Some(last) = pieces.last_mut() {
+            last.push(part);
+        }
+        after_break = breaks_after;
+    }
+    pieces.into_iter().filter(|p| !p.is_empty()).map(Math::row).collect()
+}
+
+fn flatten(math: &Math, out: &mut Vec<Math>) {
+    match math {
+        Math::Row(parts) => parts.iter().for_each(|p| flatten(p, out)),
+        other => out.push(other.clone()),
+    }
+}
+
 /// The words a plot's label starts with when it isn't a plain graph (`contour z = x*y`).
 const LABEL_WORDS: [&str; 9] =
     ["contour", "gradient", "tangent", "hessdet", "critical", "arrow", "grid", "morph", "eigen"];
@@ -196,6 +236,22 @@ mod tests {
         let mut out = String::new();
         atoms(math, &mut out);
         out
+    }
+
+    #[test]
+    fn a_long_line_breaks_before_plus_minus_and_equals_and_after_commas() {
+        let pieces = pieces_of(&math(&["y = taylor(e^x, x, 0, 3)"], 0));
+        let texts: Vec<String> = pieces.iter().map(flat).collect();
+        assert!(texts[0] == "y" && texts[1].starts_with('='), "{texts:?}");
+        // before each binary + (the result is 1 + x + x²/2 + x³/6): four terms, two relations
+        assert!(texts.iter().filter(|t| t.starts_with('+')).count() >= 3, "{texts:?}");
+        // the pieces joined are the whole line
+        assert_eq!(texts.concat(), flat(&math(&["y = taylor(e^x, x, 0, 3)"], 0)));
+        // a prefix minus doesn't start a piece; a comma ends one
+        let pieces: Vec<String> =
+            pieces_of(&math(&["solve(x + y = 3, x - y = 1, x, y)"], 0)).iter().map(flat).collect();
+        assert!(pieces.iter().any(|p| p.ends_with(',')), "{pieces:?}");
+        assert_eq!(pieces_of(&Math::atom(AtomKind::Ident, "x")).len(), 1);
     }
 
     #[test]

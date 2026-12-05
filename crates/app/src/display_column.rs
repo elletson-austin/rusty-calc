@@ -5,11 +5,13 @@
 use document::display::Display;
 use eframe::egui;
 
-use crate::display_math::math_of;
+use typeset::{Layout, Math};
+
+use crate::display_math::{math_of, pieces_of};
 use crate::messages::{self, Severity};
 use crate::typeset_paint::Typeface;
 
-/// The size a display is set at, in points; a wider one shrinks to fit, down to `MIN_SIZE`.
+/// The size a display is set at, in points; a wider one wraps, and a piece still too wide shrinks to `MIN_SIZE`.
 const TEXT_SIZE: f32 = 17.0;
 const MIN_SIZE: f32 = 10.0;
 /// Space around a display, and the least height of a cell (a plain row's).
@@ -17,6 +19,46 @@ const PAD: f32 = 3.0;
 pub const MIN_HEIGHT: f32 = 18.0;
 /// The display's ink: lighter than the rows' own text, so the math stands out beside it.
 const DISPLAY_COLOR: egui::Color32 = egui::Color32::from_gray(222);
+
+/// How far the lines after the first are indented, the space between lines, and the most
+/// lines a display is wrapped to (the last holds the rest, shrunk or clipped).
+const INDENT: f32 = 18.0;
+const LINE_GAP: f32 = 4.0;
+const MAX_LINES: usize = 12;
+
+/// `math` laid out in `width`: on one line when it fits, else broken between its pieces
+/// (`pieces_of`: before `+`, `−`, `=`, after commas), each line filled as far as it goes.
+/// A piece too wide for a line alone shrinks to `MIN_SIZE`, then clips (the old behavior).
+fn wrapped(typeface: &Typeface, math: &Math, width: f32) -> Vec<Layout> {
+    let whole = typeface.layout(math, TEXT_SIZE);
+    let pieces = pieces_of(math);
+    if whole.width <= width || pieces.len() < 2 {
+        return vec![typeface.layout_within(math, TEXT_SIZE, MIN_SIZE, width)];
+    }
+    let mut lines: Vec<Vec<Math>> = vec![Vec::new()];
+    let mut filled = 0.0_f32;
+    for piece in pieces {
+        let piece_width = typeface.layout(&piece, TEXT_SIZE).width;
+        let room = if lines.len() == 1 { width } else { width - INDENT };
+        let can_break = !lines.last().is_some_and(Vec::is_empty) && lines.len() < MAX_LINES;
+        if can_break && filled + piece_width > room {
+            lines.push(Vec::new());
+            filled = 0.0;
+        }
+        filled += piece_width;
+        if let Some(line) = lines.last_mut() {
+            line.push(piece);
+        }
+    }
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, line)| {
+            let room = if i == 0 { width } else { width - INDENT };
+            typeface.layout_within(&Math::row(line), TEXT_SIZE, MIN_SIZE, room)
+        })
+        .collect()
+}
 
 /// Whether a row has anything to put in the column.
 pub fn has_cell(display: &Display) -> bool {
@@ -39,13 +81,24 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, width: f32, display: &Display) -> b
         }
         Display::Shown(shown) => {
             let typeface = Typeface::math();
-            let layout = typeface.layout_within(&math_of(shown), TEXT_SIZE, MIN_SIZE, width - 2.0 * PAD);
-            let height = (layout.height() + 2.0 * PAD).max(MIN_HEIGHT);
+            let lines = wrapped(&typeface, &math_of(shown), width - 2.0 * PAD);
+            let text_height: f32 = lines.iter().map(Layout::height).sum::<f32>()
+                + LINE_GAP * (lines.len().saturating_sub(1)) as f32;
+            let height = (text_height + 2.0 * PAD).max(MIN_HEIGHT);
             let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
             if ui.is_rect_visible(rect) {
-                let origin = egui::pos2(rect.left() + PAD, rect.top() + (height - layout.height()) / 2.0);
                 let painter = ui.painter().with_clip_rect(rect);
-                typeface.paint(&painter, origin, &layout, DISPLAY_COLOR);
+                let mut top = rect.top() + (height - text_height) / 2.0;
+                for (i, line) in lines.iter().enumerate() {
+                    let indent = if i == 0 { 0.0 } else { INDENT };
+                    typeface.paint(
+                        &painter,
+                        egui::pos2(rect.left() + PAD + indent, top),
+                        line,
+                        DISPLAY_COLOR,
+                    );
+                    top += line.height() + LINE_GAP;
+                }
             }
             response.on_hover_cursor(egui::CursorIcon::Text).clicked()
         }

@@ -259,3 +259,12 @@ here too, as a drawing; its operation `eigen(A)` is 9f).
   `the_display_column_shows_eigen` (`display_column_eigen_*.png`, checked by eye: the column
   vectors are typeset as parenthesised columns).
 - **Found.** A long complex line is cut by the display column's width (no wrapping yet).
+
+## Division by zero (U bundle, 2026-12-05)
+
+- `A/0`, `v/0`, `P/0` are a `MathError` "division by zero", not entries of inf or NaN (the user:
+  an error for both). `settled::check_divisor` is the one home: Canon says the divisor is
+  exactly 0 (`1 - 1`, a constant defined as 0), or it compiles with no inputs and evaluates
+  to 0 (`0.0`, `sin(0)`). A divisor with variables is not known to be 0. Called by
+  `shaped::scaled` and `Matrix::scaled`; `x/0` of plain numbers is unchanged (it is `fraction`).
+- Tests: `matrix.rs` and `shaped.rs` (`dividing_a_*_by_zero_*`).

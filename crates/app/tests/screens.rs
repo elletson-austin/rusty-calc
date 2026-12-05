@@ -1040,6 +1040,21 @@ fn worked_out_rows_show_their_answers() {
     }
 }
 
+/// A long answer wraps in the display column instead of running past it: broken before a
+/// `+` or `=`, the later lines indented. The PNG is the check (open it).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_long_answer_wraps_in_the_display_column() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "y = taylor(e^x, x, 0, 12)\nexpand((a + b + c + d)^4)\nx^2 = 4\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        harness.run();
+        shot(&mut harness, "editor_long_answer_wraps", scale);
+    }
+}
+
 /// Greek names typed spelled out (lang/greek.rs): highlighted as one name each, shown as their
 /// letter alone in the display column, defined or not (`theta` is θ, never t·h·e·t·a).
 #[test]
