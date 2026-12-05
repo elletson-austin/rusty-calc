@@ -493,3 +493,81 @@ where the leading coefficient isn't 0 the roots are exactly the real ones, each 
 planted bug caught: both roots with the same sign). Stress:
 `symbolic_coefficients_are_bounded` (coefficients (a+…+h)¹² and ³⁰, a product of 26
 sums, the deepest shapes beside a quadratic, degrees 9 and 10⁶): ~1 s debug.
+
+## C4g as built (2026-12-04)
+
+`solve(a*x + y = 1, x - y = b, x, y)` is `x = (b + 1)/(a + 1), y = (-a*b + 1)/(a + 1)
+{a + 1 ≠ 0}`; `solve(a*x + b*y = 1, c*x + d*y = 2, x, y)` is `x = (-2*b + d)/(a*d - b*c), y =
+(2*a - c)/(a*d - b*c) {a*d - b*c ≠ 0}`; `solve(x + y = a, x - y = 1, x, y)` is `x = (a + 1)/2,
+y = (a - 1)/2` (a number pivot, no guard); `solve(a*x + y + z = 1, x - y = b, x, y, z)` is
+`x = (b - z + 1)/(a + 1), y = (-a*b - z + 1)/(a + 1); z free {a + 1 ≠ 0}`; `x + a*y = 1,
+x + a*y = 2` is `no solutions`. Rational systems take the old path, unchanged: the new one
+is only for a system with a variable that isn't an unknown.
+
+**`cas/fraction_free.rs` (new): the one home of elimination over expressions.**
+`reduce(matrix: &[Vec<Canon>], columns) -> Reduced`: the reduced echelon form of a matrix of
+canonical forms in its first `columns` columns (the rest ride along as a right-hand side),
+Bareiss's fraction-free Gauss–Jordan: on a pivot p (previous pivot q) every other row goes
+`(p·row − a_ic·row_pivot)/q`, exact, every entry a minor. All pivot entries end equal to one
+polynomial D (the determinant of the pivot columns): `Reduced { rows (pivot rows first),
+pivots, order (the row permutation, for a determinant's sign), determinant }`. Not tied to
+equations: Step 9d's symbolic rref, det and rank are `reduce` plus a reading of `Reduced`
+(det is `determinant` with the sign of `order`'s permutation when the matrix is square and
+full rank). Canon has no division, so the work is on `MPoly` (cas/mpoly.rs, exact
+`div_exact`): the entries' atoms (`x`, `sin(a)`, `pi`, a group) become the polynomial ring's
+independent variables, rational coefficients, and the results go back through
+`Canon::product`/`sum`. An entry that isn't a polynomial in its atoms (a negative power:
+`x/a`) is refused. `mpoly.rs` gained `terms()`, an iterator (nothing else changed).
+
+**Pivots.** For each column, among the rows not yet used with a nonzero entry: a number
+first, else the entry with the fewest terms, else the first row. A column with no nonzero
+entry has no pivot: its unknown is free. Which unknowns are free is the generic rank's: the
+same as the numbers' answer when the numbers are generic, and as C4e's: the later unknowns.
+
+**Guards.** The answer is `(b − Σ a·free)/D` for each pivot unknown, D the determinant of
+the pivot columns, and it holds where D ≠ 0 (where D = 0 the elimination's steps are not
+valid, and the system is another one: more or fewer solutions). The guard is one `≠ 0` for
+each irreducible factor of D (`factors_of`, as `simplify` compares nonzero pieces:
+`a*(a + 1)` is `{a ≠ 0}{a + 1 ≠ 0}`), none for a number. The intermediate pivots need no
+guard of their own: D is the final one and the formulas are determinants. **The degenerate
+case** is C4f's: the answer doesn't say what happens at D = 0 (no case analysis).
+The domain of the equations as written is checked per value as in C4e and follows the pivot
+guards.
+
+**The rows left over** (0 = c in the pivot columns): c a number, nonzero: `no solutions`,
+whatever the parameters (the row is a combination of the equations, with polynomial
+multipliers, that gives 0 = c). c with parameters (`x + y = a, x + y = 1`) means solutions
+exist only where c = 0, an equation among the parameters that guards can't write (C4f's
+`a = b` with x absent): an error naming c, "solve: this system has solutions only where
+-a + 1 = 0 …", not a guess.
+
+**Bounds.** At most `MAX_ROWS` = 12 equations and 12 unknowns with parameters (`MAX_COLUMNS`
+13 with the right-hand side); and `MAX_WORK` = 3·10⁶ pairs of terms multiplied, each
+weighted by the number of atoms/8 + 1 (a monomial is a vector of that many exponents),
+over the whole elimination; past it, or past `MPoly`'s 10⁴ terms, "solve: the entries got
+too big to eliminate exactly". Measured (debug): 4×4 with sixteen different symbols
+(24-term minors, a 4.7 kB answer) 0.15 s; 5×5 or more of different symbols is refused in
+under a second (before the work limit, a 6×6 took 1 s and a 12×12 15 s to overflow MPoly's
+term limit: its comparisons of 144-long exponent vectors); 12×12 with few symbols is fine
+(0.3 s). Stress: `systems_with_parameters_are_bounded` (n = 2…13, four shapes, the deepest
+expressions as a coefficient, a product of 60 sums), ~3 s debug.
+
+**Found.** Canon can't prove `a/(a + 1) + 1/(a + 1) = 1` (as C4f's note says), so the tests
+check each equation at whole values of the parameters, exactly (`solved_at`). The values
+print in Canon's order (`-a*b + 1`, `y = -a + 2`), as everywhere. An entry with `i` is refused
+(`i` would be an independent symbol in the polynomial ring, and a pivot like `i² + 1`
+would look nonzero); an atom's relations (`sin(a)² + cos(a)² = 1`) aren't known to the
+ring: such a pivot only makes a guard that never holds, honest and wordy.
+
+**Not done** (next): a parameter in a denominator (`x/a + y = 1`: clear it by multiplying
+the row, with `{a ≠ 0}`); the equations among the parameters for a leftover `0 = c(a)`
+(needs an equality condition); the degenerate cases D = 0 as a list; degree > 1 in the
+unknowns.
+
+**Tests:** `tests/systems.rs` `parameters_in_systems` (the examples above, refusals);
+property `parameters_in_systems_agree_with_the_substituted_system` (random 2×2 and 3×3
+systems with entries from ten expressions in a and b, whole values of a, b: wherever
+`solve_linear` on the substituted system has one solution, the answer isn't "no solutions",
+and where its guards hold it has no free unknowns and its values are that solution; ran at
+20,000 cases; planted bug caught: the right-hand side's sign); stress above. Fast tier:
+1330 tests.

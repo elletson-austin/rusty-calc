@@ -38,6 +38,11 @@ pub(crate) const MAX_ROWS: usize = 12;
 /// The most columns (the unknowns and what's carried along).
 pub(crate) const MAX_COLUMNS: usize = 13;
 
+/// The most work an elimination may take, in pairs of terms multiplied: about a second in a
+/// debug build (a 4×4 matrix of 16 different symbols, whose answer has 24-term minors, takes
+/// a tenth of it).
+pub(crate) const MAX_WORK: usize = 3_000_000;
+
 /// A matrix in reduced echelon form, fraction-free.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Reduced {
@@ -78,6 +83,8 @@ pub(crate) fn reduce(matrix: &[Vec<Canon>], columns: usize) -> Result<Reduced> {
     let one = MPoly::constant(vars, Rational::ONE);
     let mut a = entries;
     let mut previous = one.clone();
+    let mut work = 0usize;
+    let weight = vars / 8 + 1; // a monomial is a vector of `vars` exponents
     let mut used = vec![false; a.len()];
     let mut pivots = Vec::new();
     let mut order = Vec::new();
@@ -91,25 +98,29 @@ pub(crate) fn reduce(matrix: &[Vec<Canon>], columns: usize) -> Result<Reduced> {
         let pivot = a[r][c].clone();
         for i in (0..a.len()).filter(|&i| i != r) {
             let factor = a[i][c].clone();
-            for j in 0..width {
-                let new = if j == c {
+            let mut row = Vec::with_capacity(width);
+            for (j, (old, from_pivot)) in a[i].iter().zip(&a[r]).enumerate() {
+                row.push(if j == c {
                     MPoly::zero(vars)
                 } else {
-                    let scaled = pivot.checked_mul(&a[i][j]).ok_or_else(too_big)?;
-                    let taken = if factor.is_zero() || a[r][j].is_zero() {
+                    charge(&mut work, weight, &pivot, old)?;
+                    let scaled = pivot.checked_mul(old).ok_or_else(too_big)?;
+                    let taken = if factor.is_zero() || from_pivot.is_zero() {
                         scaled
                     } else {
-                        let other = factor.checked_mul(&a[r][j]).ok_or_else(too_big)?;
+                        charge(&mut work, weight, &factor, from_pivot)?;
+                        let other = factor.checked_mul(from_pivot).ok_or_else(too_big)?;
                         scaled.checked_sub(&other).ok_or_else(too_big)?
                     };
                     if taken.is_zero() || previous == one {
                         taken
                     } else {
+                        charge(&mut work, weight, &taken, &previous)?;
                         taken.div_exact(&previous).ok_or_else(too_big)?
                     }
-                };
-                a[i][j] = new;
+                });
             }
+            a[i] = row;
         }
         used[r] = true;
         pivots.push(c);
@@ -123,6 +134,14 @@ pub(crate) fn reduce(matrix: &[Vec<Canon>], columns: usize) -> Result<Reduced> {
         .map(|&r| a[r].iter().map(|p| canon_of(p, &atoms)).collect::<Result<Vec<_>>>())
         .collect::<Result<Vec<_>>>()?;
     Ok(Reduced { rows, pivots, order, determinant: canon_of(&previous, &atoms)? })
+}
+
+/// Counts the work of a product (or of the division, about as much): the pairs of terms.
+/// An error past `MAX_WORK`: `MPoly`'s own term limit comes too late to bound the time
+/// (a 6×6 matrix of different symbols took a second to overflow it, a 12×12 fifteen).
+fn charge(work: &mut usize, weight: usize, a: &MPoly, b: &MPoly) -> Result<()> {
+    *work = work.saturating_add(a.terms().count().saturating_mul(b.terms().count()).saturating_mul(weight));
+    if *work > MAX_WORK { Err(too_big()) } else { Ok(()) }
 }
 
 /// Every entry as a polynomial in the atoms found in them all: the atoms (each a canonical

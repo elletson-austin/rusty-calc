@@ -2211,7 +2211,8 @@ proptest! {
 }
 
 /// Entries of a system with the parameters a and b: how it's typed, and its value there.
-const PARAMETER_ENTRIES: [(&str, fn(i128, i128) -> i128); 10] = [
+type Entry = (&'static str, fn(i128, i128) -> i128);
+const PARAMETER_ENTRIES: [Entry; 10] = [
     ("0", |_, _| 0),
     ("1", |_, _| 1),
     ("-2", |_, _| -2),

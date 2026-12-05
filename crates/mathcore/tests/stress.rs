@@ -1007,6 +1007,52 @@ fn systems_are_bounded() {
 }
 
 #[test]
+fn systems_with_parameters_are_bounded() {
+    // C4g: the fraction-free elimination's entries are minors, with up to k! terms in the
+    // parameters. Square systems of every size up to the cap, entries all different symbols
+    // (the worst: past MPoly's term limit, an error), few symbols (the entries repeat:
+    // answers), and numbers with one parameter; the deepest shapes as an entry; too big.
+    use mathcore::{BinOp, Expr, solve_system};
+    let unknowns = |n: usize| -> Vec<String> { (0..n).map(|k| format!("x{k}")).collect() };
+    let system = |n: usize, entry: fn(usize, usize) -> Expr| -> Vec<(Expr, Expr)> {
+        (0..n)
+            .map(|i| {
+                let terms = (0..n).map(|j| Expr::bin(BinOp::Mul, entry(i, j), Expr::var(&format!("x{j}"))));
+                (terms.reduce(|a, b| Expr::bin(BinOp::Add, a, b)).expect("n > 0"), Expr::var("rhs"))
+            })
+            .collect()
+    };
+    let cases: [fn(usize, usize) -> Expr; 4] = [
+        |i, j| Expr::var(&format!("p{i}_{j}")),
+        |i, j| Expr::var(["a", "b", "c"][(i * 7 + j * 3) % 3]),
+        |i, j| Expr::bin(BinOp::Add, Expr::var("a"), Expr::int(i64::try_from(i * j).expect("small"))),
+        |i, j| if i == j { Expr::var("a") } else { Expr::int(1) },
+    ];
+    for n in [2, 4, 5, 8, 12, 13] {
+        for entry in cases {
+            let (equations, unknowns) = (system(n, entry), unknowns(n));
+            let answer =
+                on_small_stack(60, move || solve_system(&equations, &unknowns).map(|s| s.to_string()));
+            assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "n = {n}");
+        }
+    }
+    // the deepest shapes as one entry
+    for (_, make) in shapes() {
+        let text = format!("solve(({}) * x + y = 1, x - y = a, x, y)", deepest_accepted(make));
+        let answer = on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()));
+    }
+    // a product of 60 sums as a coefficient: multiplied out past the limits, or not
+    let text = format!("solve(({}1) * x + y = 1, x - y = a, x, y)", "(a + b) * ".repeat(60));
+    let answer = on_small_stack(60, move || {
+        mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+    });
+    assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()));
+}
+
+#[test]
 fn stepping_odes_is_bounded() {
     // Step 5a: the deepest right sides, the most steps, and a blow-up, on the small stack
     for (_, make) in shapes() {
