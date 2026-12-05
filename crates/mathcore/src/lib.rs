@@ -111,9 +111,9 @@ pub use definitions::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
 pub use derivative_paths::{
-    CompiledPartials, Operation, Path, Shape, Where, curl_at, curl_formula, directional_at, divergence_at,
-    divergence_formula, gradient_at, gradient_formula, hessian_det_formula, hessian_formula, path,
-    tangent_at,
+    CompiledPartials, Operation, POINT_CROSSOVER, Path, Shape, Where, curl_at, curl_formula, directional_at,
+    divergence_at, divergence_formula, gradient_at, gradient_formula, hessian_det_formula, hessian_formula,
+    path, tangent_at,
 };
 pub use eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
 pub use equation::{Equation, graph_of, parse_equation, parse_equation_with};

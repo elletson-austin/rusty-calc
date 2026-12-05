@@ -347,3 +347,144 @@ fn cost_grows_with_the_rates() {
         println!("{row}");
     }
 }
+
+// ---- D2: the two paths of every derivative operation (docs/design/derivatives.md) ----
+//
+//     cargo test --release -p rusty-calc --test perf -- --ignored --nocapture derivative_paths --test-threads=1
+//
+// Each row of `mathcore::path` cites the numbers this prints.
+
+/// Component `i` of an n-variable field: `terms` products of a sine, an exponential and a
+/// power, mixing the variables (a few hundred nodes at 8 terms).
+fn component(i: usize, n: usize, terms: usize) -> String {
+    let var = |k: usize| ["x", "y", "z", "w", "u"][k % n];
+    (0..terms)
+        .map(|t| {
+            format!(
+                "sin({}*{} + {t})*exp({}/3) + {}^{}",
+                var(i + t),
+                var(i + t + 1),
+                var(i + 2 * t),
+                var(i + t),
+                t % 3 + 2
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+fn field(n: usize, terms: usize) -> (Vec<mathcore::Expr>, Vec<String>) {
+    let names: Vec<String> = ["x", "y", "z", "w", "u"][..n].iter().map(ToString::to_string).collect();
+    let parts = (0..n).map(|i| mathcore::parse(&component(i, n, terms)).unwrap()).collect();
+    (parts, names)
+}
+
+/// Microseconds per call, the average of `runs` after a warm-up.
+fn micros(runs: u32, mut f: impl FnMut()) -> f64 {
+    f();
+    let start = Instant::now();
+    for _ in 0..runs {
+        f();
+    }
+    start.elapsed().as_secs_f64() * 1e6 / f64::from(runs)
+}
+
+#[test]
+#[ignore = "prints measurements"]
+fn derivative_paths() {
+    use mathcore::Path::{Direct, Jacobian};
+    println!(
+        "\nD2: microseconds per call, Direct | Jacobian (ratio J/D). {}",
+        if cfg!(debug_assertions) { "DEBUG" } else { "release" }
+    );
+    let ratio = |d: f64, j: f64| format!("{d:>10.1} | {j:>10.1}  ({:.2}x)", j / d);
+    for &(n, terms) in &[(2usize, 2usize), (2, 8), (3, 2), (3, 8), (4, 4)] {
+        let (parts, names) = field(n, terms);
+        let vars: Vec<&str> = names.iter().map(String::as_str).collect();
+        let point: Vec<f64> = (0..n).map(|k| 0.3 + 0.2 * k as f64).collect();
+        let u: Vec<f64> = (0..n).map(|k| 1.0 - 0.3 * k as f64).collect();
+        let nodes: usize = parts.iter().map(mathcore::size).sum();
+        println!("--- n = {n}, {terms} terms per component, {nodes} nodes in F");
+        let f = &parts[0];
+        let runs = if nodes > 800 { 5 } else { 20 };
+        let row = |label: &str, d: f64, j: f64| println!("{label:<24} {}", ratio(d, j));
+        // formulas
+        row(
+            "gradient formula",
+            micros(runs, || drop(mathcore::gradient_formula(f, &names, Direct))),
+            micros(runs, || drop(mathcore::gradient_formula(f, &names, Jacobian))),
+        );
+        row(
+            "divergence formula",
+            micros(runs, || drop(mathcore::divergence_formula(&parts, &names, Direct))),
+            micros(runs, || drop(mathcore::divergence_formula(&parts, &names, Jacobian))),
+        );
+        if n == 2 || n == 3 {
+            row(
+                "curl formula",
+                micros(runs, || drop(mathcore::curl_formula(&parts, &names, Direct))),
+                micros(runs, || drop(mathcore::curl_formula(&parts, &names, Jacobian))),
+            );
+        }
+        row(
+            "hessian formula",
+            micros(runs, || drop(mathcore::hessian_formula(f, &names, Direct))),
+            micros(runs, || drop(mathcore::hessian_formula(f, &names, Jacobian))),
+        );
+        if n >= 2 {
+            row(
+                "hessdet formula",
+                micros(runs, || drop(mathcore::hessian_det_formula(f, "x", "y", Direct))),
+                micros(runs, || drop(mathcore::hessian_det_formula(f, "x", "y", Jacobian))),
+            );
+        }
+        // values at one point (build and evaluate), then at 1000 points
+        row(
+            "gradient at 1 point",
+            micros(runs, || drop(mathcore::gradient_at(f, &vars, &point, Direct))),
+            micros(runs, || drop(mathcore::gradient_at(f, &vars, &point, Jacobian))),
+        );
+        row(
+            "directional at 1 point",
+            micros(runs, || drop(mathcore::directional_at(f, &vars, &point, &u, Direct))),
+            micros(runs, || drop(mathcore::directional_at(f, &vars, &point, &u, Jacobian))),
+        );
+        row(
+            "tangent at 1 point",
+            micros(runs, || drop(mathcore::tangent_at(f, &vars, &point, Direct))),
+            micros(runs, || drop(mathcore::tangent_at(f, &vars, &point, Jacobian))),
+        );
+        row(
+            "divergence at 1 point",
+            micros(runs, || drop(mathcore::divergence_at(&parts, &vars, &point, Direct))),
+            micros(runs, || drop(mathcore::divergence_at(&parts, &vars, &point, Jacobian))),
+        );
+        if n == 2 || n == 3 {
+            row(
+                "curl at 1 point",
+                micros(runs, || drop(mathcore::curl_at(&parts, &vars, &point, Direct))),
+                micros(runs, || drop(mathcore::curl_at(&parts, &vars, &point, Jacobian))),
+            );
+        }
+        // an arrow grid: the whole cost, building (diff + compile, or compile) and N points
+        for count in [10usize, 100, 1000, 10000] {
+            let grid: Vec<Vec<f64>> =
+                (0..count).map(|k| point.iter().map(|p| p + k as f64 * 1e-4).collect()).collect();
+            row(
+                &format!("gradient, {count} points"),
+                micros(runs, || {
+                    let compiled = mathcore::CompiledPartials::new(f, &vars).unwrap();
+                    for p in &grid {
+                        std::hint::black_box(compiled.at(p));
+                    }
+                }),
+                micros(runs, || {
+                    let by_duals = mathcore::compile(f, &vars).unwrap();
+                    for p in &grid {
+                        std::hint::black_box(by_duals.gradient_at(p));
+                    }
+                }),
+            );
+        }
+    }
+}

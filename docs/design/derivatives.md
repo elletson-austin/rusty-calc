@@ -1,8 +1,8 @@
 # Derivatives: dual numbers, and the Jacobian chosen by measurement
 
-Status: D1 (dual numbers) built; D2 (the Jacobian) being built 2026-12-05: J paths for every derivative, chosen per operation by measurement (decision 6) · Front: D · Touches: mathcore (numeric/compile.rs, numeric/dual.rs, cas/calculus.rs, equation.rs, tangent.rs), render (gradient arrows, readout)
+Status: D1 (dual numbers) built; D2 (the Jacobian) built 2026-12-05: `jacobian(…)` and a J path for every derivative, chosen per operation by measurement (decision 6), except the display-column row (see "D2 as built") · Front: D · Touches: mathcore (numeric/compile.rs, numeric/dual.rs, cas/calculus.rs, equation.rs, tangent.rs), render (gradient arrows, readout)
 Dates: decided 2026-11-24/25
-Checked by: `mathcore/tests/dual.rs`, `calculus.rs` (`derivatives_match_finite_differences`), `compile.rs`, `equation.rs`; `properties.rs` (`dual_numbers_agree_with_diff`, `diff_matches_finite_differences`, `mixed_partials_commute`); `stress.rs` (the stack of `hessdet` and parsing, "derivative's stack"). D2 is a design only: unchecked.
+Checked by: `mathcore/tests/dual.rs`, `derivative_paths.rs`, `calculus.rs` (`derivatives_match_finite_differences`), `compile.rs`, `equation.rs`; `properties.rs` (`dual_numbers_agree_with_diff`, `diff_matches_finite_differences`, `mixed_partials_commute`); `stress.rs` (the stack of `hessdet` and parsing, "derivative's stack"). `derivative_paths.rs`, `properties.rs` (`derivative_paths_agree`), `stress.rs` (`the_jacobian_path_of_the_hessian_determinant_fits_half_the_stack`), `document/tests/matrix_values.rs` (D2).
 
 From the unifying ideas U1 and U2 (`../ideas.md`), taken up at the user's request.
 
@@ -140,6 +140,76 @@ J of a field ℝ² → ℝ² is ℝ² → ℝ^(2×2)). The operations it unifies
   on its line. Notation is Step 9's.
 - **Second derivatives numerically** (the Hessian at a point without formulas) would need
   duals of duals; not planned until something needs them.
+
+## D2 as built (2026-12-05)
+
+Built as decision 6 revised it: a J path beside every derivative operation, one table that
+picks, a benchmark that sets the table.
+
+- **Code.** `mathcore/src/jacobian.rs`: `partials` (the raw grid of `diff`s, bounded by
+  `MAX_JACOBIAN_NODES` = `MAX_SIZE`: refused with "too big", never waited for) and `at`
+  (J(p) by one dual pass per output). `Matrix::jacobian` makes it a matrix value with every
+  entry's guards collected. `derivative_paths.rs`: `Operation`, `Path::{Direct, Jacobian}`,
+  `Shape { variables, size, points }`, the `path` table (every operation × formula/point
+  named, no `_` arm), and both paths of each operation (`gradient_formula`,
+  `divergence_formula`, `curl_formula`, `hessian_formula`, `hessian_det_formula`;
+  `gradient_at`, `directional_at`, `tangent_at`, `divergence_at`, `curl_at`).
+  `field_ops.rs`, `hessdet(…)` in `work_out.rs` call `path` for their formulas. `settled`
+  and `sum_of` moved out of `field_ops.rs` into `settled.rs` (rank 0) so both can use them.
+  `work_out/jacobian_out.rs` reads the call; HELP has a line.
+- **`jacobian(…)` forms.** `jacobian(F)` (a defined field or function, or an operation
+  giving a field: `jacobian(grad(f))` is the Hessian), `jacobian(F, x, y)`, and
+  `jacobian(f1, f2, x, y)`: the variables are the longest run of distinct undefined names at
+  the end; a formula using any other letter is an error, a slider is a parameter.
+  `det` of a Jacobian whose entries aren't polynomials (`-1/x²`) falls back to cofactors up to
+  3×3 (`Matrix::cofactor_determinant`), since the fraction-free reduction wants
+  polynomials.
+- **What differs from the design.** `hessdet`'s J path is `f_aa·f_bb − f_ab·f_ba` from
+  J(∇f), not `Matrix::det` (the same number, one less detour). The Hessian's Direct path
+  takes each mixed partial once (f_xy for both f_xy and f_yx), which is why it beats J by
+  ~1.3x. Gradient, div and curl print the same either way (the same `diff`s and `settled`; the
+  property test `derivative_paths_agree` compares the printed text). `hessdet`'s J path does
+  not: on `sin(atan(x)*(-y))` it gives an equal but longer-nested form (found by that test,
+  the cause not traced), so `hessdet` stays Direct for its form as well as its speed, and
+  the property compares it by value.
+
+**The path table** (`derivative_paths::path`; microseconds per call, release, n = 2 to 4
+variables, F of 62 to 381 nodes, `cargo test --release -p rusty-calc --test perf -- --ignored
+--nocapture derivative_paths --test-threads=1`, 2026-12-05):
+
+| operation | formula | at a point | measured |
+|---|---|---|---|
+| ∇f | Direct | Jacobian up to 512 points, else Direct | formula J/D 0.94 to 1.04: a tie, Direct keeps today's form. Point: J = D at about 700 to 900 points; at 1 point J 5 to 38 µs, D 360 to 2200 (it must `diff` and compile); at 100 points J 0.2 to 0.3x, at 1000 1.1 to 1.4x, at 10000 1.9 to 3.2x |
+| directional | Direct | same rule | one point: J 7 to 33 µs, D 400 to 2100 |
+| tangent | Direct | same rule | one point: J 9 to 59 µs, D 410 to 2200 |
+| div | Direct | Jacobian | formula J/D 1.25 to 2.3x (J makes n² diffs, Direct n); one point J 9 to 96 µs, D 450 to 2600 |
+| curl | Direct | Jacobian | formula J/D 1.06 to 2.15x; one point J 9 to 83 µs, D 250 to 4400 |
+| Hessian | Direct | Direct | formula J/D 1.27 to 2.0x; no point path (needs duals of duals) |
+| `hessdet` | Direct | Direct | formula J/D 1.06 to 1.41x |
+
+- **Found.** (1) For a formula, J is never faster than the direct way: it makes every
+  partial and the operation needs a few of them, so Direct wins from 1.06x (hessdet, n = 4)
+  to 2.3x (div). (2) For a value at a point it is the other way, by a factor of 25 to 100 at
+  one point, because duals build nothing; but for an arrow grid the compiled partials are
+  built once and then 2 to 3x faster per point, and break even near 700 to 900 points
+  (`POINT_CROSSOVER` = 512, on the safe side). The render crate's grids (`eq.gradient_at`,
+  duals) are tens to hundreds of points, on the right side of it; nothing there changed.
+  (3) div and curl at many points have no built-once Direct (`CompiledPartials` is for a
+  gradient), so the table says Jacobian at any count: unmeasured past 1 point, to revisit if
+  an arrow grid of them appears. (4) `hessdet` and the Hessian have no J path at a point.
+- **Stack.** The J path of `hessdet` and the Hessian is no deeper than the direct one (the
+  same `diff`s side by side, never J of a J's text), and `stress.rs`
+  `the_jacobian_path_of_the_hessian_determinant_fits_half_the_stack` runs it with
+  `hessian_formula` and `jacobian_partials` on the deepest input of every shape on 512 KB.
+  The work bound is `MAX_JACOBIAN_NODES`.
+- **Checked by:** `tests/derivative_paths.rs` (both paths agree on examples; `jacobian` as a
+  matrix; guards; no guessed variables), `properties.rs` `derivative_paths_agree` (div F =
+  trace J(p) and both paths equal at random points, formulas print equal),
+  `document/tests/matrix_values.rs` (`show`), `app/tests/perf.rs` `derivative_paths` (the
+  numbers; ignored).
+- **Not done.** The display column of a bare `jacobian(F)` row needs `"jacobian"` in
+  `OPERATIONS` in `document/src/display.rs` (a file the 9f work owns): one line, then a
+  test beside `a_jacobian_is_shown_and_displayed_as_a_matrix`.
 
 ## D1 as built (2026-11-25)
 

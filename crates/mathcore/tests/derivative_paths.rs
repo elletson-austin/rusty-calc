@@ -140,7 +140,7 @@ fn a_jacobian_at_a_point_is_the_formula_evaluated() {
 fn the_table_names_every_pair_and_keeps_todays_forms() {
     // a formula path that prints differently stays Direct: every formula row is Direct today
     for op in Operation::ALL {
-        let way = path(op, Where::Formula, mathcore::Shape { variables: 2, size: 10 });
+        let way = path(op, Where::Formula, mathcore::Shape { variables: 2, size: 10, points: 1 });
         assert_eq!(way, Path::Direct, "{}", op.name());
     }
 }
@@ -154,4 +154,18 @@ fn a_huge_jacobian_is_refused_not_waited_for() {
     if let Err(e) = r {
         assert!(e.to_string().contains("too big"), "{e}");
     }
+}
+
+#[test]
+fn values_at_a_point_use_duals_until_many_points_make_compiled_partials_pay() {
+    let shape = mathcore::Shape { variables: 2, size: 100, points: 1 };
+    for op in [Operation::Gradient, Operation::Directional, Operation::Tangent] {
+        assert_eq!(path(op, Where::Point, shape), Path::Jacobian, "{}", op.name());
+        let many = shape.at_points(mathcore::POINT_CROSSOVER + 1);
+        assert_eq!(path(op, Where::Point, many), Path::Direct, "{}", op.name());
+    }
+    // div and curl at a point: duals at any count (no built-once Direct to compare)
+    let many = shape.at_points(100_000);
+    assert_eq!(path(Operation::Divergence, Where::Point, many), Path::Jacobian);
+    assert_eq!(path(Operation::Curl, Where::Point, many), Path::Jacobian);
 }

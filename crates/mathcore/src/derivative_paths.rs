@@ -93,13 +93,25 @@ pub struct Shape {
     pub variables: usize,
     /// The nodes of the formulas worked on, added up.
     pub size: usize,
+    /// How many points a value is wanted at (an arrow grid), for `Where::Point`: 1 otherwise.
+    pub points: usize,
 }
 
+/// Up to this many points duals are faster than compiling the derivative formulas once
+/// (measured, 2026-12-05: equal near 700-900, the table in `path`; 512 stays on the safe side).
+pub const POINT_CROSSOVER: usize = 512;
+
 impl Shape {
+    /// The same shape, for values at `points` points.
+    #[must_use]
+    pub fn at_points(self, points: usize) -> Shape {
+        Shape { points, ..self }
+    }
+
     /// The shape of `parts` in `n` variables.
     #[must_use]
     pub fn of(parts: &[Expr], variables: usize) -> Shape {
-        Shape { variables, size: parts.iter().map(size).sum() }
+        Shape { variables, size: parts.iter().map(size).sum(), points: 1 }
     }
 }
 
@@ -107,7 +119,9 @@ impl Shape {
 /// what set it. Every pair is named, so a new operation can't be left out.
 #[must_use]
 pub fn path(op: Operation, at: Where, shape: Shape) -> Path {
-    let _ = shape; // no row depends on it yet: the benchmark found no crossover (D2 as built)
+    // only the point rows of a gradient, directional and tangent depend on the shape, on the
+    // number of points; size and variables found no crossover (derivatives.md, "D2 as built")
+    let few_points = shape.points <= POINT_CROSSOVER;
     match (op, at) {
         // ties go to Direct, which keeps today's forms. Formulas: both paths make the same
         // `diff`s, J only makes more of them (every entry, not the n it needs), so Direct
@@ -117,12 +131,19 @@ pub fn path(op: Operation, at: Where, shape: Shape) -> Path {
         (Operation::Curl, Where::Formula) => Path::Direct,
         (Operation::Hessian, Where::Formula) => Path::Direct,
         (Operation::HessianDeterminant, Where::Formula) => Path::Direct,
-        // Points: duals (D1) against compiling each derivative formula.
-        (Operation::Gradient, Where::Point) => Path::Jacobian,
-        (Operation::Directional, Where::Point) => Path::Jacobian,
+        // Points: duals (D1), nothing to build, against compiling each derivative formula,
+        // built once: duals win up to ~700 points (0.2-0.3x the time at 100, 1.1-1.4x at 1000,
+        // 2-3x at 10000: perf.rs `derivative_paths`, release, 2026-12-05). div and curl have no
+        // built-once Direct for many points, so duals always (25-100x at one point).
+        (Operation::Gradient | Operation::Directional | Operation::Tangent, Where::Point) => {
+            if few_points {
+                Path::Jacobian
+            } else {
+                Path::Direct
+            }
+        }
         (Operation::Divergence, Where::Point) => Path::Jacobian,
         (Operation::Curl, Where::Point) => Path::Jacobian,
-        (Operation::Tangent, Where::Point) => Path::Jacobian,
         // one way only: a derivative as a formula has no J path that isn't the same code (a
         // directional derivative is J·u of numbers, and a tangent is numbers at a point), and
         // second derivatives at a point would need duals of duals (not built)
