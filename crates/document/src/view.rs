@@ -83,6 +83,9 @@ pub struct ViewState {
     ranges: BTreeMap<Axis, (f64, f64)>,
     /// The 3D box's walls, where set (see `bounds`).
     box_ranges: BTreeMap<Axis, (f64, f64)>,
+    /// How the 3D box is drawn along each axis, where it isn't 1: so many world units to one
+    /// drawn unit (see `scales`). Drawing only: plots are sampled and cut off in world units.
+    box_scales: BTreeMap<Axis, f64>,
 }
 
 impl ViewState {
@@ -115,10 +118,37 @@ impl ViewState {
         self.box_ranges.iter().map(|(axis, range)| (*axis, *range))
     }
 
-    /// Whether the current view has manual ranges (the 2D ones in 2D, the box's in 3D).
+    /// Whether the current view has manual ranges (the 2D ones in 2D, the box's walls or
+    /// scales in 3D).
     #[must_use]
     pub fn has_ranges(&self) -> bool {
-        !self.current().is_empty()
+        !self.current().is_empty() || (!self.is_2d() && !self.box_scales.is_empty())
+    }
+
+    /// Every axis whose scale isn't 1, ordered by axis.
+    pub fn box_scales(&self) -> impl Iterator<Item = (Axis, f64)> {
+        self.box_scales.iter().map(|(axis, scale)| (*axis, *scale))
+    }
+
+    /// The 3D box's scales, in x, y, z order: the box is drawn `range / scale` long along
+    /// each axis, so `range y -20 20` with `scale y 2` is drawn as long as the default
+    /// −10…10. 1 where none is set. The 2D views don't use them.
+    #[must_use]
+    pub fn scales(&self) -> [f64; 3] {
+        Axis::ALL.map(|axis| self.box_scales.get(&axis).copied().unwrap_or(1.0))
+    }
+
+    /// This view with `axis`'s box scale set (1 removes it). The caller checks it's a
+    /// finite positive number (`actions::set_scale`).
+    #[must_use]
+    pub fn with_scale(&self, axis: Axis, scale: f64) -> ViewState {
+        let mut new = self.clone();
+        if scale == 1.0 {
+            new.box_scales.remove(&axis);
+        } else {
+            new.box_scales.insert(axis, scale);
+        }
+        new
     }
 
     /// The ranges `range` and `range auto` change in the current view.
@@ -147,13 +177,17 @@ impl ViewState {
         new
     }
 
-    /// This view with the current view's ranges cleared (the 2D ones in 2D, the box's in
-    /// 3D); the others stay.
+    /// This view with the current view's ranges cleared (the 2D ones in 2D, the box's walls
+    /// and scales in 3D); the others stay.
     #[must_use]
     pub fn without_ranges(&self) -> ViewState {
         let mut new = self.clone();
-        let ranges = if self.is_2d() { &mut new.ranges } else { &mut new.box_ranges };
-        ranges.clear();
+        if self.is_2d() {
+            new.ranges.clear();
+        } else {
+            new.box_ranges.clear();
+            new.box_scales.clear();
+        }
         new
     }
 

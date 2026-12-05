@@ -35,7 +35,7 @@ What each front offers next, alphabetically (details under "Fronts"):
   (`vectors-matrices.md`): 9e the moved grid and `morph t`, 9f `eigen`; then D2 and R3;
   exact critical points, Lagrange multipliers.
 - **U, polish:** the display column done (round 8); ‖F⃗‖ and `taylor`'s fractions
-  (round 9). Next: `view-2d.md`'s open items.
+  (round 9); the 3D box's per-axis scales (`frames-cameras.md`). Next: `view-2d.md`'s open items.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.

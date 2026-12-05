@@ -117,3 +117,52 @@ pub fn auto_range(doc: &Document) -> Outcome {
     }
     done(doc.with_view(doc.view().without_ranges()), (), "Back to automatic ranges.")
 }
+
+/// The View tab's row for one axis of the 3D box: its walls and its scale, as one change
+/// (one undo step). What's unchanged isn't set again; nothing changes if either is refused.
+#[must_use]
+pub fn set_box_axis(doc: &Document, axis: Axis, (lo, hi): (f64, f64), scale: f64) -> Outcome {
+    let view = doc.view();
+    let mut messages = Vec::new();
+    let mut current = doc.clone();
+    if view.bounds()[axis.index()] != (lo, hi) {
+        let out = set_range(&current.with_view(view.with_mode(ViewMode::ThreeD)), axis, lo, hi);
+        if out.messages.iter().any(|m| m.level == Level::Error) {
+            return Outcome { doc: doc.clone(), ..out };
+        }
+        current = out.doc.with_view(out.doc.view().with_mode(view.mode));
+        messages.extend(out.messages);
+    }
+    if view.scales()[axis.index()] != scale {
+        let out = set_scale(&current, axis, scale);
+        if out.messages.iter().any(|m| m.level == Level::Error) {
+            return Outcome { doc: doc.clone(), ..out };
+        }
+        current = out.doc;
+        messages.extend(out.messages);
+    }
+    Outcome { doc: current, messages, value: () }
+}
+
+/// The scales a box axis may have: a box drawn more than a million times longer or shorter
+/// along one axis than another would be a line or a sheet, and the GPU's 32-bit floats
+/// blur it.
+const SCALE_LIMITS: (f64, f64) = (1e-6, 1e6);
+
+/// Draw the 3D box `range / scale` long along `axis` (drawing only: sampling and the walls
+/// stay in world units). Scale 1 is the default and removes the setting.
+#[must_use]
+pub fn set_scale(doc: &Document, axis: Axis, scale: f64) -> Outcome {
+    let (lo, hi) = SCALE_LIMITS;
+    if !(lo..=hi).contains(&scale) {
+        return fail(
+            doc,
+            format!("A scale is a positive number from {} to {}.", format_g(lo, 3), format_g(hi, 3)),
+        );
+    }
+    if doc.view().scales()[axis.index()] == scale {
+        return nothing(doc, ());
+    }
+    let message = format!("Drawing the 3D box's {axis} axis at scale {}.", format_g(scale, 6));
+    done(doc.with_view(doc.view().with_scale(axis, scale)), (), message)
+}

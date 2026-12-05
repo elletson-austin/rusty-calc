@@ -10,6 +10,7 @@ struct Frame {
     grid_alpha: f32,
     clip_lo: vec4<f32>,    // the 3D box (w unused): nothing outside it is drawn
     clip_hi: vec4<f32>,
+    scale: vec4<f32>,      // the 3D box's scales (w unused): a world point is drawn at p / scale
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -129,13 +130,16 @@ fn fs_surface(in: SurfaceOut) -> @location(0) vec4<f32> {
     if (outside_box(in.world)) {
         discard;
     }
-    let view_dir = normalize(frame.eye.xyz - in.world);
-    var normal = normalize(in.normal);
+    // lit as drawn: the point at world / scale, its normal times scale (a normal goes by
+    // the inverse transpose of the drawing's diagonal map); eye and light are drawn-space
+    let drawn = in.world / frame.scale.xyz;
+    let view_dir = normalize(frame.eye.xyz - drawn);
+    var normal = normalize(in.normal * frame.scale.xyz);
     // Two-sided lighting: a surface has no "outside", so light whichever side we see.
     if (dot(normal, view_dir) < 0.0) {
         normal = -normal;
     }
-    let light_dir = normalize(frame.light.xyz - in.world);
+    let light_dir = normalize(frame.light.xyz - drawn);
 
     let ambient = 0.3;
     let diffuse = max(dot(normal, light_dir), 0.0);

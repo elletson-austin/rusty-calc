@@ -269,6 +269,29 @@ fn surface_and_contour_together() {
 
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
+fn a_scaled_box_still_looks_like_a_cube() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        // the same surface stretched twice as tall in y, drawn at half the scale: the same
+        // picture as the default box (the PNGs are compared by eye; the corners exactly in
+        // render/tests/frame.rs)
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["z = sin(x)*cos(y)*3"]);
+        let cube = shot(&mut harness, "3d_cube", scale);
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["z = sin(x)*cos(y/2)*3", "range y -20 20", "scale y 2"]);
+        let scaled = shot(&mut harness, "3d_scaled_box", scale);
+        assert!(
+            (scaled.spread() - cube.spread()).abs() < 2.0,
+            "scaled {} vs cube {}",
+            scaled.spread(),
+            cube.spread()
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
 fn ranges_then_back_to_3d() {
     let _turn = gpu_turn();
     for scale in SCALES {
@@ -323,8 +346,10 @@ fn tour() {
         harness.key_press(egui::Key::Escape);
         harness.run();
         // the View tab in 3D: the same boxes set the 3D box
-        run(&mut harness, &["view 3d", "range z -2 6"]);
+        run(&mut harness, &["view 3d", "range z -2 6", "scale z 0.5"]);
+        harness.state_mut().tab = Tab::View;
         shot(&mut harness, "tour_tab_view_3d", scale);
+        harness.state_mut().tab = Tab::Editor;
         harness.get_by_label("File").click();
         shot(&mut harness, "tour_file_menu", scale);
         harness.key_press(egui::Key::Escape);

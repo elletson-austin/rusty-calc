@@ -104,6 +104,8 @@ fn view_commands(view: &ViewState) -> Vec<Command> {
     if last_view != Some(view.mode) {
         commands.push(Command::View(view.mode));
     }
+    // the box's scales hold in any view
+    commands.extend(view.box_scales().map(|(axis, scale)| Command::Scale { axis, scale }));
     commands
 }
 
@@ -174,6 +176,7 @@ pub fn load_script(doc: &Document, text: &str) -> Outcome<bool> {
                 command @ (Command::View(_)
                 | Command::Range { .. }
                 | Command::AutoRange
+                | Command::Scale { .. }
                 | Command::Slider { .. }),
             ) => {
                 let outcome = commands::run_command(&current, command);
@@ -183,7 +186,7 @@ pub fn load_script(doc: &Document, text: &str) -> Outcome<bool> {
             }
             Ok(_) => {
                 errors.push(format!(
-                    "line {number}: only view, range and slider settings go after the settings line"
+                    "line {number}: only view, range, scale and slider settings go after the settings line"
                 ));
             }
             Err(commands::ParseError::Message(message)) => errors.push(format!("line {number}: {message}")),

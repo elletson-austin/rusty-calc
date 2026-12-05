@@ -26,7 +26,8 @@ pub mod readout;
 
 pub use camera::{Camera, Camera2D, Camera3D, Cameras, Projection};
 pub use frame::{
-    DrawItem, Frame, Key, SampleWindow, Signature, WINDOW_MARGIN, frame, frame_with_window, sample_window,
+    DrawItem, Frame, Key, SampleWindow, Signature, WINDOW_MARGIN, drawn_bounds, frame, frame_with_window,
+    sample_window,
 };
 pub use integral::integral_note;
 pub use legend::{Legend, LegendRow, MAX_LEGEND_ROWS, NO_VALUE, legend};

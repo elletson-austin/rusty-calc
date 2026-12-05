@@ -215,6 +215,7 @@ fn typed_commands_round_trip() {
         &["view yz", "range z -1e30 1e30", "range y 0.1 0.30000000000000004"],
         &["view xy", "range x -5 5", "view 3d"], // ranges kept while in 3D
         &["view xy", "range x -5 5", "view xz"], // a range for an axis not in this plane
+        &["range y -20 20", "scale y 2", "scale z 0.125", "view xy"], // scales hold in any view
         &["x^2", "hide x^2", "clear"],
         &["y = x color #123456", "x^2"],
     ] {
@@ -288,7 +289,7 @@ fn only_settings_go_in_the_settings_section() {
     assert_eq!(
         errors(&out),
         [
-            "line 4: only view, range and slider settings go after the settings line",
+            "line 4: only view, range, scale and slider settings go after the settings line",
             "line 5: Unknown view 'nowhere'. Use 3d, xy, xz, or yz.",
             "line 6: Nothing is named q. Define it first: q = 1",
         ]
@@ -460,6 +461,8 @@ fn command() -> impl Strategy<Value = String> {
         (prop::sample::select(vec!["x", "y", "z"]), number(), number())
             .prop_map(|(axis, lo, hi)| format!("range {axis} {lo} {hi}")),
         Just("range auto".to_string()),
+        (prop::sample::select(vec!["x", "y", "z"]), number())
+            .prop_map(|(axis, s)| format!("scale {axis} {s}")),
         // definitions, which plots above use
         number().prop_map(|k| format!("k = {k}")),
         (number(), prop::sample::select(vec!["k", "1"])).prop_map(|(c, k)| format!("m(s) = s*{k} + {c}")),

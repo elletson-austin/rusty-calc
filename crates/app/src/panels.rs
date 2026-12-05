@@ -18,12 +18,22 @@ pub struct ViewPanel {
     /// The walls `box_fields` were last set from, to notice when they change elsewhere (a
     /// typed `range`, undo, opening a file) without overwriting an edit in progress.
     synced_box: [(f64, f64); 3],
+    /// What's typed in the 3D scale boxes (how the box is drawn along each axis), and the
+    /// scales they were last set from, as for the walls.
+    scale_fields: [f64; 3],
+    synced_scales: [f64; 3],
 }
 
 impl Default for ViewPanel {
     fn default() -> Self {
         let default = [document::DEFAULT_RANGE; 3];
-        ViewPanel { ranges: [(-10.0, 10.0); 3], box_fields: default, synced_box: default }
+        ViewPanel {
+            ranges: [(-10.0, 10.0); 3],
+            box_fields: default,
+            synced_box: default,
+            scale_fields: [1.0; 3],
+            synced_scales: [1.0; 3],
+        }
     }
 }
 
@@ -62,6 +72,10 @@ impl ViewPanel {
         if bounds != self.synced_box {
             (self.box_fields, self.synced_box) = (bounds, bounds);
         }
+        let scales = view.scales();
+        if scales != self.synced_scales {
+            (self.scale_fields, self.synced_scales) = (scales, scales);
+        }
         // 2D boxes stay within what a view can be zoomed to; the box goes as far as `range`
         let (title, fields, limit, reset) = if in_3d {
             ("3D box", &mut self.box_fields, 1e30, "Reset Box")
@@ -74,9 +88,21 @@ impl ViewPanel {
             ui.set_min_width(ui.available_width()); // full sidebar width, like the other groups
             ui.strong(title);
             if in_3d {
-                ui.label(egui::RichText::new("Plots are cut off at its walls.").small().weak());
+                ui.label(
+                    egui::RichText::new("Plots are cut off at its walls. Scale: drawn range/scale long.")
+                        .small()
+                        .weak(),
+                );
             }
-            egui::Grid::new("ranges").num_columns(4).spacing([6.0, 4.0]).show(ui, |ui| {
+            let columns = if in_3d { 5 } else { 4 };
+            let scale_fields = &mut self.scale_fields;
+            egui::Grid::new("ranges").num_columns(columns).spacing([6.0, 4.0]).show(ui, |ui| {
+                if in_3d {
+                    for heading in ["", "min", "max", "scale"] {
+                        ui.label(egui::RichText::new(heading).small().weak());
+                    }
+                    ui.end_row();
+                }
                 for (axis, (lo, hi)) in Axis::ALL.into_iter().zip(fields.iter_mut()) {
                     ui.label(axis.name().to_uppercase());
                     let name = axis.name().to_uppercase();
@@ -84,9 +110,18 @@ impl ViewPanel {
                         .accessible_name(format!("{name} min"));
                     ui.add(egui::DragValue::new(hi).range(-limit..=limit).speed(0.1))
                         .accessible_name(format!("{name} max"));
+                    let scale = &mut scale_fields[axis.index()];
+                    if in_3d {
+                        ui.add(egui::DragValue::new(scale).range(1e-6..=1e6).speed(0.01))
+                            .accessible_name(format!("{name} scale"));
+                    }
                     if ui.button("Set").accessible_name(format!("Set {name}")).clicked() {
-                        let (lo, hi) = (*lo, *hi);
-                        session.apply(|doc| actions::set_range(doc, axis, lo, hi));
+                        let (lo, hi, scale) = (*lo, *hi, *scale);
+                        if in_3d {
+                            session.apply(|doc| actions::set_box_axis(doc, axis, (lo, hi), scale));
+                        } else {
+                            session.apply(|doc| actions::set_range(doc, axis, lo, hi));
+                        }
                     }
                     ui.end_row();
                 }

@@ -24,6 +24,42 @@ fn plan(doc: &Document) -> render::Frame {
     frame(doc, Cameras::default().for_view(doc.view()), SIZE.0, SIZE.1)
 }
 
+/// The frame through a 3D camera framed on the box as drawn, as the viewport does.
+fn framed_plan(doc: &Document) -> render::Frame {
+    let drawn = render::drawn_bounds(doc.view().bounds(), doc.view().scales());
+    frame(doc, Camera::ThreeD(Camera3D::default().framed(drawn)), SIZE.0, SIZE.1)
+}
+
+#[test]
+fn a_scaled_box_is_drawn_as_its_range_over_its_scale() {
+    // range y -20 20 at scale 2 looks like the default cube: every corner lands where the
+    // default box's does, and the walls (where plots are cut off) stay in world units
+    let cube = framed_plan(&doc(&[]));
+    let scaled_doc = doc(&["range y -20 20", "scale y 2"]);
+    let scaled = framed_plan(&scaled_doc);
+    assert_eq!(scaled.region, Region::ThreeD([(-10.0, 10.0), (-20.0, 20.0), (-10.0, 10.0)]));
+    for corner in 0..8 {
+        let at = |i: usize| if corner & (1 << i) == 0 { -10.0 } else { 10.0 };
+        let p = [at(0), at(1), at(2)];
+        let (a, b) =
+            (cube.world_to_screen(p).unwrap(), scaled.world_to_screen([p[0], 2.0 * p[1], p[2]]).unwrap());
+        assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "{p:?}: {a:?} vs {b:?}");
+    }
+    // lit the same as drawn: eye and light are the default cube's
+    assert_eq!((scaled.eye, scaled.light), (cube.eye, cube.light));
+    assert_eq!(scaled.scale, glam::DVec3::new(1.0, 2.0, 1.0));
+    // without a scale, the same range is drawn twice as long
+    let long = framed_plan(&doc(&["range y -20 20"]));
+    let (top, bottom) = (long.world_to_screen([10.0, 20.0, 10.0]), cube.world_to_screen([10.0, 10.0, 10.0]));
+    assert_ne!(top, bottom);
+    // picking goes back to world units: the ray under a corner passes through it
+    let corner = [10.0, 20.0, -10.0];
+    let screen = scaled.world_to_screen(corner).unwrap();
+    let (origin, direction) = render::picking::ray_at(&scaled, screen).unwrap();
+    let to = glam::DVec3::from_array(corner) - origin;
+    assert!(to.cross(direction).length() / direction.length() < 1e-6, "the ray misses {corner:?}");
+}
+
 #[test]
 fn in_3d_the_axes_then_every_plot() {
     let doc = doc(&["y = x^2", "z = x*y"]);

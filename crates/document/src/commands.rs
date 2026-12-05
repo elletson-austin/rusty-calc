@@ -59,6 +59,8 @@ pub const HELP: &str = "Commands:
   view 3d | xy | xz | yz   switch views
   range <axis> <min> <max> set an axis range: what a 2D view shows, or the 3D box
                            (plots are cut off at its walls; range auto to undo)
+  scale <axis> <s>         draw the 3D box range/s long along an axis
+                           (range y -20 20 and scale y 2: still a cube; range auto undoes it)
   undo, redo               undo or redo the last change
   save [file], open <file> save to a .calc file (of these commands), or open one
   new                      start over with an empty scene
@@ -179,6 +181,11 @@ pub enum Command {
     },
     /// `range auto`
     AutoRange,
+    /// `scale <axis> <s>`: the 3D box drawn `range / s` long along the axis (drawing only)
+    Scale {
+        axis: Axis,
+        scale: f64,
+    },
 }
 
 /// What `remove` removes.
@@ -256,6 +263,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::View(mode) => actions::set_view(doc, mode),
         Command::Range { axis, lo, hi } => actions::set_range(doc, axis, lo, hi),
         Command::AutoRange => actions::auto_range(doc),
+        Command::Scale { axis, scale } => actions::set_scale(doc, axis, scale),
     }
 }
 
@@ -323,6 +331,7 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         },
         "view" => parse_view(rest),
         "range" => parse_range(rest),
+        "scale" => parse_scale(rest),
         // reached from a file, or from a session without an app around it
         name @ ("undo" | "redo" | "new" | "open" | "save") => {
             usage(&format!("'{name}' only works in the command bar."))
@@ -387,6 +396,7 @@ impl fmt::Display for Command {
             Command::View(mode) => write!(f, "view {}", mode.name()),
             Command::Range { axis, lo, hi } => write!(f, "range {axis} {} {}", shortest(*lo), shortest(*hi)),
             Command::AutoRange => f.write_str("range auto"),
+            Command::Scale { axis, scale } => write!(f, "scale {axis} {}", shortest(*scale)),
         }
     }
 }
@@ -583,6 +593,23 @@ fn parse_range(rest: &str) -> Result<Command, ParseError> {
     };
     match Axis::from_name(axis) {
         Some(axis) => Ok(Command::Range { axis, lo, hi }),
+        None => message_err(format!("Unknown axis '{axis}'. Use x, y, or z.")),
+    }
+}
+
+/// `scale <axis> <s>`
+fn parse_scale(rest: &str) -> Result<Command, ParseError> {
+    let rest = rest.to_lowercase();
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let usage = || message_err("Usage: scale <x|y|z> <s>   (the 3D box drawn range/s long; 1 undoes it)");
+    let [axis, scale] = words[..] else {
+        return usage();
+    };
+    let Ok(scale) = scale.parse::<f64>() else {
+        return usage();
+    };
+    match Axis::from_name(axis) {
+        Some(axis) => Ok(Command::Scale { axis, scale }),
         None => message_err(format!("Unknown axis '{axis}'. Use x, y, or z.")),
     }
 }

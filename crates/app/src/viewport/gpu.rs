@@ -39,6 +39,9 @@ pub struct FrameUniforms {
     /// outside it. In 2D, as far as an f32 goes, so nothing is.
     pub clip_lo: [f32; 4],
     pub clip_hi: [f32; 4],
+    /// The 3D box's scales (w unused; 1 in 2D): a world point is drawn at `p / scale`, and
+    /// surfaces are lit as drawn.
+    pub scale: [f32; 4],
 }
 
 /// One frame of stepping a flow (Step 5e2). Layout matches `struct Params` in flow.wgsl.

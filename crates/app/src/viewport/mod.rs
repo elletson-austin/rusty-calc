@@ -56,8 +56,9 @@ pub struct Viewport {
     cameras: Cameras,
     /// The camera used last frame.
     camera: Camera,
-    /// The 3D box the 3D camera was last framed on: when the document's box changes
-    /// (a `range` command, undo, opening a file), the camera frames the new one.
+    /// The 3D box, as drawn (`render::drawn_bounds`), the 3D camera was last framed on: when
+    /// it changes (a `range` or `scale` command, undo, opening a file), the camera frames the
+    /// new one.
     framed: Bounds,
     /// `None` without a GPU (UI tests that don't render): then only text is shown.
     gpu: Option<Gpu>,
@@ -224,7 +225,8 @@ impl Viewport {
         if response.clicked() || response.drag_started() {
             ui.ctx().memory_mut(|m| m.stop_text_input());
         }
-        let bounds = session.doc().view().bounds();
+        // framed on the box as drawn: a scale reframes the camera as a range does
+        let bounds = render::drawn_bounds(session.doc().view().bounds(), session.doc().view().scales());
         if bounds != self.framed {
             self.cameras = self.cameras.with(Camera::ThreeD(self.cameras.three_d.framed(bounds)));
             self.framed = bounds;
@@ -279,6 +281,7 @@ impl Viewport {
             grid_alpha: 1.0,
             clip_lo,
             clip_hi,
+            scale: plan.scale.as_vec3().extend(1.0).to_array(),
         };
         let entries: Vec<_> = plan.items.iter().filter_map(|item| cache.entry(item.key)).collect();
         let meshes: Vec<_> = entries.iter().filter_map(|e| e.mesh.as_ref()).collect();
@@ -417,6 +420,7 @@ impl FlowBench {
             grid_alpha: 1.0,
             clip_lo: [-f32::MAX, -f32::MAX, -f32::MAX, 0.0],
             clip_hi: [f32::MAX, f32::MAX, f32::MAX, 0.0],
+            scale: [1.0; 4],
         };
         let frames = [gpu::FlowFrame { flow: &self.flow, step, look }];
         let _ = self.gpu.render(size, &uniforms, &[], &frames);

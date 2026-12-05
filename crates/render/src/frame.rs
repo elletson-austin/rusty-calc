@@ -88,12 +88,16 @@ pub struct DrawItem {
 /// The plan for one frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
-    /// World → clip space (wgpu's: depth 0..1).
+    /// World → clip space (wgpu's: depth 0..1). In 3D it divides by the box's scales first
+    /// (`ViewState::scales`), so the camera looks at the box as drawn.
     pub view_proj: DMat4,
-    /// Where the camera is, for lighting.
+    /// Where the camera is, for lighting: in drawn space (world / `scale`).
     pub eye: DVec3,
-    /// Where the light is (in 3D, above the box: see `light_for`).
+    /// Where the light is (in 3D, above the box: see `light_for`), in drawn space.
     pub light: DVec3,
+    /// The box's scales (1, 1, 1 in 2D): a world point is drawn at `p / scale`. Lighting
+    /// works in drawn space, so the shaders take it too.
+    pub scale: DVec3,
     /// What part of the world is drawn.
     pub region: Region,
     /// What to draw, back to front: the axes or grid first, then each plot in order.
@@ -168,23 +172,26 @@ pub fn frame_with_window(
     height: f64,
     previous: Option<SampleWindow>,
 ) -> Frame {
-    let (view, projection, eye, region) = match camera {
+    let (view, projection, eye, region, scale) = match camera {
         Camera::ThreeD(c) => (
             c.view_matrix(),
             c.projection_matrix(width, height),
             c.position(),
             Region::ThreeD(doc.view().bounds()),
+            DVec3::from_array(doc.view().scales()),
         ),
         Camera::Flat(c) => {
             let (h_range, v_range) =
                 doc.view().fixed_ranges().unwrap_or_else(|| c.visible_ranges(width, height));
             let projection = c.projection_matrix(width, height, Some((h_range, v_range)));
-            (c.view_matrix(), projection, c.position(), Region::Plane { plane: c.plane, h_range, v_range })
+            let region = Region::Plane { plane: c.plane, h_range, v_range };
+            (c.view_matrix(), projection, c.position(), region, DVec3::ONE)
         }
     };
     let background = match region {
         Region::ThreeD(bounds) => {
-            let near = near_walls(bounds, eye.to_array());
+            // the camera is in drawn space; the walls in world units
+            let near = near_walls(bounds, (eye * scale).to_array());
             DrawItem { key: Key::Axes, signature: Signature::Axes { bounds, near } }
         }
         Region::Plane { plane, h_range, v_range } => {
@@ -223,10 +230,27 @@ pub fn frame_with_window(
     });
     let items = std::iter::once(background).chain(plots).collect();
     let light = match region {
-        Region::ThreeD(bounds) => light_for(bounds),
+        Region::ThreeD(bounds) => light_for(drawn_bounds(bounds, scale.to_array())),
         Region::Plane { .. } => eye, // nothing in 2D is lit
     };
-    Frame { view_proj: projection * view, eye, light, region, items, size: (width, height), window }
+    let drawn = DMat4::from_scale(scale.recip());
+    Frame {
+        view_proj: projection * view * drawn,
+        eye,
+        light,
+        scale,
+        region,
+        items,
+        size: (width, height),
+        window,
+    }
+}
+
+/// The 3D box as drawn: each axis's walls divided by its scale (`ViewState::scales`). The
+/// camera is framed on it, and lit above it.
+#[must_use]
+pub fn drawn_bounds(bounds: Bounds, scales: [f64; 3]) -> Bounds {
+    std::array::from_fn(|i| (bounds[i].0 / scales[i], bounds[i].1 / scales[i]))
 }
 
 /// Where the light goes for the 3D box: above it and a little to the side, at (20, 10, 40)

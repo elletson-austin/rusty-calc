@@ -318,9 +318,9 @@ pub(crate) enum Shape {
 
 /// Command words that act on the document or the view: typed in the command bar, never
 /// written as a line.
-const BAR_COMMANDS: [&str; 16] = [
-    "help", "slider", "remove", "hide", "unhide", "clear", "show", "add", "set", "view", "range", "undo",
-    "redo", "new", "open", "save",
+const BAR_COMMANDS: [&str; 17] = [
+    "help", "slider", "remove", "hide", "unhide", "clear", "show", "add", "set", "view", "range", "scale",
+    "undo", "redo", "new", "open", "save",
 ];
 
 const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q]";

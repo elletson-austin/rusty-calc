@@ -1,8 +1,8 @@
 //! The pure actions, called directly on documents (ported from test_app.py).
 
 use document::actions::{
-    add_contour, add_plot, add_preset, auto_range, edit_plot, remove_plot, remove_preset,
-    set_contour_interval, set_range, set_view, show, solve,
+    add_contour, add_plot, add_preset, auto_range, edit_plot, remove_plot, remove_preset, set_box_axis,
+    set_contour_interval, set_range, set_scale, set_view, show, solve,
 };
 use document::{Document, Level, ObjectId, Outcome, Plane, Plot, PlotKind, Preset, ViewMode};
 use mathcore::{Axis, parse_equation};
@@ -292,6 +292,58 @@ fn ranges_in_3d_set_the_box() {
     assert_eq!(out.doc.view().bounds(), [(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)]);
     assert_eq!(out.doc.view().mode, ViewMode::ThreeD, "still 3D");
     assert_eq!(auto_range(&out.doc).doc.view().bounds(), [(-10.0, 10.0); 3]);
+}
+
+#[test]
+fn scales_draw_the_box_and_reset_with_it() {
+    let doc = set_range(&Document::default(), Axis::Y, -20.0, 20.0).doc;
+    let out = set_scale(&doc, Axis::Y, 2.0);
+    assert_eq!(errors(&out), Vec::<&str>::new());
+    assert_eq!(out.doc.view().scales(), [1.0, 2.0, 1.0]);
+    assert_eq!(out.doc.view().bounds(), doc.view().bounds(), "drawing only: the walls stay");
+    // scales hold in the 2D views too (they don't use them), and Reset Box clears them
+    let flat = set_view(&out.doc, ViewMode::Plane(Plane::Xy)).doc;
+    assert_eq!(auto_range(&flat).doc.view().scales(), [1.0, 2.0, 1.0]);
+    let reset = auto_range(&out.doc).doc;
+    assert_eq!(reset.view().scales(), [1.0; 3]);
+    assert_eq!(reset.view().bounds(), [(-10.0, 10.0); 3]);
+    // a scale alone is something to reset
+    let scaled = set_scale(&Document::default(), Axis::X, 0.5).doc;
+    assert_eq!(auto_range(&scaled).doc.view().scales(), [1.0; 3]);
+    // scale 1 is the default: setting it removes the setting
+    assert_eq!(set_scale(&out.doc, Axis::Y, 1.0).doc.view().box_scales().count(), 0);
+}
+
+#[test]
+fn the_view_tabs_row_sets_walls_and_scale_together() {
+    let doc = Document::default();
+    let out = set_box_axis(&doc, Axis::Y, (-20.0, 20.0), 2.0);
+    assert_eq!(errors(&out), Vec::<&str>::new());
+    assert_eq!(out.doc.view().bounds()[1], (-20.0, 20.0));
+    assert_eq!(out.doc.view().scales(), [1.0, 2.0, 1.0]);
+    // nothing new: no change, no message
+    let again = set_box_axis(&out.doc, Axis::Y, (-20.0, 20.0), 2.0);
+    assert_eq!((again.doc, again.messages.len()), (out.doc.clone(), 0));
+    // a bad scale refuses the walls too
+    let bad = set_box_axis(&doc, Axis::Y, (-5.0, 5.0), 0.0);
+    assert_eq!(errors(&bad).len(), 1);
+    assert_eq!(bad.doc, doc);
+    // from a 2D view it still sets the box, and the view stays
+    let flat = set_view(&doc, ViewMode::Plane(Plane::Xy)).doc;
+    let out = set_box_axis(&flat, Axis::Z, (0.0, 50.0), 2.5);
+    assert_eq!(out.doc.view().bounds()[2], (0.0, 50.0));
+    assert_eq!(out.doc.view().mode, ViewMode::Plane(Plane::Xy));
+    assert_eq!(out.doc.view().range_of(Axis::Z), None, "the 2D ranges are untouched");
+}
+
+#[test]
+fn bad_scales_are_refused() {
+    let doc = Document::default();
+    for scale in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e-7, 1e7] {
+        let out = set_scale(&doc, Axis::X, scale);
+        assert_eq!(out.doc, doc, "{scale}");
+        assert_eq!(errors(&out).len(), 1, "{scale}");
+    }
 }
 
 #[test]

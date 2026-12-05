@@ -1,6 +1,6 @@
 # Frame plan and cameras as data
 
-Status: built · Front: — · Touches: render (frame.rs, camera.rs), document (view.rs)
+Status: built; box scales added 2026-12-05 · Front: — · Touches: render (frame.rs, camera.rs), document (view.rs), app (shaders.wgsl, panels.rs)
 Dates: Step 3, built before 2026-11-21
 Checked by: `render/tests/frame.rs`, `camera.rs`, `navigation.rs`, `meshes.rs` (what `frame` and the cameras give for a document); `app/tests/screens.rs` (the pixels, run with `--ignored`).
 
@@ -46,3 +46,31 @@ a plan:
 Done-when checks: `grep -rn "GridLabels\|anchor" crates/app` finds nothing; no camera
 method mutates; `navigate` and `frame` are tested; the regression test passes; zoom
 follows the cursor in 2D; the app doesn't repaint while idle (since P4).
+
+## The box's scales (2026-12-05, the user's request)
+
+`scale y 2`, or the View tab's scale column in 3D: the 3D box is drawn `range / scale` long
+along that axis, so `range y -20 20` with `scale y 2` looks like the default cube (the user's
+example). Drawing only: plots are sampled, cut off at the walls, picked and dragged in world
+units, as before.
+
+- **State.** `ViewState::box_scales` (only the ones that aren't 1; `scales()` gives all three).
+  They belong to the box, so they hold in any view, and the 2D views ignore them. `range
+  auto` in 3D ("Reset Box") clears them with the walls. Saved as `scale <axis> <s>` after the
+  settings marker; `actions::set_scale` refuses anything outside 10⁻⁶…10⁶.
+- **One divide, in the matrix.** `Frame::view_proj` is `projection · view · diag(1/scale)`,
+  so everything drawn through it follows: meshes, labels (`world_to_screen`), particles, and
+  picking (`ray_at` inverts it, so rays come back in world units). The 3D camera lives in
+  drawn space: the viewport frames it on `render::drawn_bounds(bounds, scales)`, so a new
+  scale reframes it as a new range does.
+- **Lighting as drawn.** `Frame::eye` and `light` are in drawn space (the light above the
+  drawn box); the surface shader takes `scale` and lights the point at `world / scale` with
+  the normal times `scale` (the inverse transpose of the diagonal map), so a stretched
+  surface is shaded as it looks. The shader still clips in world units.
+- **The View tab.** In 3D, each axis's row is min, max, scale, Set; Set applies the walls and
+  the scale as one change (`actions::set_box_axis`, one undo step).
+- **Checked by** `render/tests/frame.rs` (`a_scaled_box_is_drawn_as_its_range_over_its_scale`:
+  the eight corners land where the default cube's do, the same eye and light, a ray through a
+  corner), `document/tests/actions.rs`, `parse.rs` and `script.rs` (round trips), and the
+  screenshot `a_scaled_box_still_looks_like_a_cube` (`3d_cube` and `3d_scaled_box` are the
+  same picture; the tour's `tour_tab_view_3d` now shows the View tab).

@@ -57,6 +57,7 @@ fn lines_read_as_commands() {
     assert_eq!(parsed("view 2d"), Command::View(ViewMode::Plane(document::Plane::Xy)));
     assert_eq!(parsed("range y -1 1"), Command::Range { axis: Axis::Y, lo: -1.0, hi: 1.0 });
     assert_eq!(parsed("range AUTO"), Command::AutoRange);
+    assert_eq!(parsed("scale Y 2"), Command::Scale { axis: Axis::Y, scale: 2.0 });
 }
 
 #[test]
@@ -188,6 +189,8 @@ fn command() -> impl Strategy<Value = Command> {
         views.prop_map(Command::View),
         (prop::sample::select(Axis::ALL.to_vec()), number(), number())
             .prop_map(|(axis, lo, hi)| Command::Range { axis, lo, hi }),
+        (prop::sample::select(Axis::ALL.to_vec()), number())
+            .prop_map(|(axis, scale)| Command::Scale { axis, scale }),
     ]
 }
 
