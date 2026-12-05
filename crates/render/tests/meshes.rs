@@ -1051,3 +1051,50 @@ fn a_phase_plane_shows_y_and_y_prime() {
         assert!((tx * dx + ty * dy).abs() < 1e-4 && tx * dy - ty * dx < 0.0, "at ({tx}, {ty})");
     }
 }
+
+// ---- points and vectors as values (Step 9c) --------------------------------------------
+
+/// The named point or vector `name` drawn as `kind` (from `from`), read against `defs`.
+fn shaped(defs: &[&str], name: &str, kind: PlotKind, from: Option<&str>) -> Plot {
+    let list: Vec<mathcore::Definition> =
+        defs.iter().map(|d| mathcore::parse_definition(d).unwrap()).collect();
+    let resolved = mathcore::Definitions::new(&list).unwrap();
+    Plot::shaped(name, kind, from, &resolved, RED).unwrap()
+}
+
+const XY: Region = Region::Plane { plane: Plane::Xy, h_range: (-10.0, 10.0), v_range: (-10.0, 10.0) };
+
+#[test]
+fn a_named_point_is_a_labelled_dot() {
+    let plot = shaped(&["P = (2, 1)"], "P", PlotKind::Point, None);
+    let mesh = plot_mesh(&plot, XY).expect("a dot in the xy view");
+    assert!(mesh.labels.iter().any(|l| l.place == Place::Dot && l.anchor == [2.0, 1.0, 0.0]));
+    assert!(mesh.labels.iter().any(|l| l.text == "P" && l.anchor == [2.0, 1.0, 0.0]));
+}
+
+#[test]
+fn a_vector_is_an_arrow_of_its_own_length_from_the_origin_or_from_a_point() {
+    let v = shaped(&["v = vector(3, 4)"], "v", PlotKind::Arrow, None);
+    let vertices = lines(plot_mesh(&v, XY));
+    assert_eq!(vertices[0].position, [0.0, 0.0, 0.0]);
+    assert!(
+        vertices[1].position.iter().zip([3.0, 4.0, 0.0]).all(|(a, b)| close(*a, b, 1e-4)),
+        "{:?}",
+        vertices[1]
+    );
+
+    let from_p = shaped(&["v = vector(3, 4)", "P = (1, 1)"], "v", PlotKind::Arrow, Some("P"));
+    let vertices = lines(plot_mesh(&from_p, XY));
+    assert_eq!(vertices[0].position, [1.0, 1.0, 0.0]);
+    assert!(
+        vertices[1].position.iter().zip([4.0, 5.0, 0.0]).all(|(a, b)| close(*a, b, 1e-4)),
+        "{:?}",
+        vertices[1]
+    );
+
+    // under a point, `arrow from Q` is the arrow from Q to the point
+    let to_p = shaped(&["P = (3, 4)"], "P", PlotKind::Arrow, Some("(1, 1)"));
+    let vertices = lines(plot_mesh(&to_p, XY));
+    assert_eq!(vertices[0].position, [1.0, 1.0, 0.0]);
+    assert!(vertices[1].position.iter().zip([3.0, 4.0, 0.0]).all(|(a, b)| close(*a, b, 1e-4)));
+}

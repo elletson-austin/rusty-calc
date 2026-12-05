@@ -74,7 +74,7 @@ fn dot_and_arrow_lines_draw_a_named_value() {
     // a vector from P: its tip is P + v
     let from = plot_of(&r[4]).shaped_of().unwrap();
     assert_eq!((from.tail(), from.tip()), ([2.0, 1.0, 0.0], [3.0, 3.0, 0.0]));
-    assert_eq!(plot_of(&r[4]).label(), "v arrow from P");
+    assert_eq!(plot_of(&r[4]).label(), "arrow v");
     // a vector's dot is at its tip and can't be dragged
     let vector_dot = plot_of(&r[5]);
     assert_eq!((vector_dot.dot_position(), vector_dot.position()), (Some([1.0, 2.0, 0.0]), None));

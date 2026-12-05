@@ -27,7 +27,7 @@ pub fn math_of(shown: &Shown) -> Math {
 }
 
 /// The words a plot's label starts with when it isn't a plain graph (`contour z = x*y`).
-const LABEL_WORDS: [&str; 5] = ["contour", "gradient", "tangent", "hessdet", "critical"];
+const LABEL_WORDS: [&str; 6] = ["contour", "gradient", "tangent", "hessdet", "critical", "arrow"];
 
 /// A legend row's label as math: the kind's word upright, then the formula as the display
 /// column would write it (read against `doc`'s definitions). What doesn't read stays text.

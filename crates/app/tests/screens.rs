@@ -505,6 +505,51 @@ fn points_tangent_lines_and_hidden_plots_in_2d() {
     }
 }
 
+/// Step 9c: a point is a labelled dot and a vector an arrow, in their plots' colors.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn points_and_vectors_are_dots_and_arrows() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        for (indent, text) in
+            [(0, "P = (2, 1)"), (1, "dot"), (0, "v = vector(3, -2)"), (1, "arrow from P"), (1, "dot")]
+        {
+            harness
+                .state_mut()
+                .session
+                .apply(|doc| document::actions::insert_line(doc, usize::MAX, indent, text));
+        }
+        run(&mut harness, &["view xy", "range x -6 6", "range y -4 4"]);
+        let shot = shot(&mut harness, "2d_point_and_vector", scale);
+        let state = harness.state();
+        let rect = state.viewport.rect().expect("drawn");
+        let plan = render::frame(
+            state.session.doc(),
+            state.viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let pixel = |p: [f64; 3]| {
+            let (x, y) = plan.world_to_screen(p).expect("in view");
+            shot.at((x * f64::from(scale)).round() as usize, (y * f64::from(scale)).round() as usize)
+        };
+        let color_of = |i: usize| {
+            let c = state.session.doc().plots().nth(i).unwrap().1.color();
+            c.map(|v| (v * 255.0).round() as u8)
+        };
+        assert_eq!(pixel([2.0, 1.0, 0.0]), color_of(0), "P's dot");
+        // the arrow from P to P + v = (5, -1): its middle is on its shaft
+        // (a thin line is antialiased: close to its color, not exact)
+        let on_shaft = pixel([3.5, 0.0, 0.0]);
+        let want = color_of(1);
+        assert!(
+            on_shaft.iter().zip(want).all(|(a, b)| a.abs_diff(b) < 16),
+            "v's arrow: {on_shaft:?} vs {want:?}"
+        );
+    }
+}
+
 /// Contour levels labelled on their curves in 2D, and a too-fine interval noted in the
 /// editor under its line.
 #[test]

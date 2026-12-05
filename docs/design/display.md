@@ -215,3 +215,7 @@ App only. What differs from the design, and what was found:
 - **Messages** (`messages.rs`): body size, icon ⚠ (errors, warnings) or ⓘ (notes), cut at 80
   characters or at a line break with `…`, a click expands and cuts again. The command log
   under the command bar is unchanged.
+
+- **Columns as built (9c):** `Written::Column`/`Worked::Column` hold a vector's or a vector
+  field's entries; `Math::column` paints them, with v⃗ for a defined vector. A point stays
+  a tuple. `vector(a, b)` is a column, `vector(P)` is P with an arrow accent.

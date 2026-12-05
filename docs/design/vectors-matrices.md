@@ -86,3 +86,40 @@ Chosen by Claude as recommended, the user not objecting (change freely):
 - **9e. Drawing a matrix:** the moved grid; `morph t`.
 - **9f. Eigen:** `eigen(A)`, the `eigen` line.
 - **Then D2**, the Jacobian, on 9d's matrices (`derivatives.md`).
+
+## 9c as built (2026-12-04)
+
+Built in four commits; what differs from the design, and what was found:
+
+- **Shapes.** `mathcore/src/shaped.rs`: `Shaped { tag: Tag{Point, Vector}, parts }`, 2 or 3
+  entries, each settled by `field_ops::settled`; above `Expr`. `work_out/shape_out.rs` reads
+  a value (`WorkOut::value`, `parse_shaped`); `needs_shape` decides when. The scalar path
+  `expr()` is unchanged and says "not a number" for a tuple, a hat or a shaped name.
+- **`Syntax::Tuple`** is new: `(a, b)` parses to it, `(a)` stays `a`. The `[1, 2, 3]` message
+  says a row is `[[1, 2, 3]]` and a point or vector uses parentheses.
+- **Coordinates** are constants (`Pˣ`, `Pʸ`, `Pᶻ`, via `component_name`); `P.x` is rewritten
+  by `rewrite_values` (`rewrite_fields` is a wrapper). So sliding `a` in `P = (a, 2)` moves P.
+- **Arithmetic** is entry by entry. Choice: a point plus or minus a vector is a point, and
+  any sum with a point in it is a point; two vectors make a vector. A 2D value meeting a 3D
+  one is padded with 0. `dot`, `cross`, `norm` take constant vectors (`pad_constants`).
+- **`vector` is a reserved word** (and so is `arrow`, a subplot name). The layers test was
+  re-ranked (shaped=1, defined=2, work_out=3, ...); `shape_out` lives under `work_out/`
+  because it and `work_out` use each other.
+- **Drawing lines.** `dot` and `arrow [from Q]` under a point or vector's definition
+  (`Subplot::Dot`/`Arrow`, `PlotKind::Arrow`, `Source::Shaped`, in `shaped_plot.rs`). A plain
+  `plot` under it is the default: dot for a point, arrow for a vector. Under a point P,
+  `arrow from Q` is the arrow from Q to P; under a vector, from Q to Q + v. A vector's
+  dot is at its tip. Bare `P + v` rows name a value and draw nothing (`Item::Function`).
+- **R2.** A named point's dot is draggable: `move_named_point` rewrites `P = (x, y)`
+  (constants slide, as for a written point). A point not written as coordinates, and a
+  vector's dot, refuse with a message.
+- **Render.** `arrow_mesh` reuses `arrow_list` with the spacing set so the arrow has its own
+  length; name labels at the tip and beside the dot. The legend label is `arrow v`.
+- **Display.** Vectors and vector fields' values are columns (`Written::Column`,
+  `Worked::Column`), points stay tuples; `vector(P)` gets the arrow accent.
+- **Found/gaps.** A point whose definition is broken shows a tokenizer error on `P.x`, not
+  "uses P, which has an error". `show P + v` prints `(3, 4)` or `vector(2, 6)`. Moved out to
+  keep the file caps: `color.rs` (plot.rs), `line_words.rs` (reading.rs).
+- **Changed on purpose:** `document/tests/display.rs` (a vector field is a column),
+  `tests/display_marks.rs` ("vector" is reserved), `tests/layers.rs` ranks, `tests/reading.rs`
+  (the usage line lists dot and arrow).

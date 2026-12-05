@@ -810,11 +810,7 @@ impl Plot {
                 format!("{} particles{}", self.text(), options.words())
             }
             PlotKind::Arrow => {
-                let from = self
-                    .shaped_of()
-                    .and_then(|d| d.from.as_ref())
-                    .map_or(String::new(), |(t, _)| format!(" from {t}"));
-                format!("{} arrow{from}", self.text())
+                format!("arrow {}", self.text())
             }
         }
     }
