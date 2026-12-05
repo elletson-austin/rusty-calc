@@ -2028,11 +2028,13 @@ proptest! {
             // checked at n = 0 only: at other n, sin(2πn) is 2.4e-16 and the like, which a
             // root after it magnifies (cbrt(sqrt(2.4e-16)) is 2.5e-3) or a domain's edge
             // turns into NaN (sqrt of −2.4e-16); tests/solve.rs checks chosen families at
-            // n = −2..=2. A family's condition may fail at n = 0: NaN is let through.
+            // n = −2..=2. A family's condition may fail at n = 0: NaN is let through. So is a
+            // root past f64's range: sin(−2/ln(ln x)) = sin(−2/ln(ln 7)) has, at n = 0,
+            // x = e^e^14.5, a true root that f64 holds as inf.
             let there = g.eval(&[*value]);
             let at_zero = i % 25 == 12;
             let loose = (there - target).abs() <= 1e-4 * (1.0 + target.abs());
-            prop_assert!(!at_zero || value.is_nan() || there.is_nan() || loose, "{} = {}: {} = {} isn't a root", f, at, root, value);
+            prop_assert!(!at_zero || !value.is_finite() || there.is_nan() || loose,"{} = {}: {} = {} isn't a root", f, at, root, value);
         }
         prop_assert!(planted, "{} = {}: {} misses x0 = {}", f, at, found, x0);
     }

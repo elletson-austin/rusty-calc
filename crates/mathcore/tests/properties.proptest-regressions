@@ -69,3 +69,4 @@ cc 4ec716e661be8e754e50471f16d85195b2f5e85c756762e9d6c5b9657b524b39 # shrinks to
 cc 4749523c17d14d065dd061de874318b2ccd3b557f399cf10aa3605f6977e6fff # shrinks to (ops, x0) = (["cos(u)", "2^u", "sqrt(u)", "u^3"], (0, 1))
 cc a292a6b8577e3118e3ff5d26889d09d61b185ebe7323c989126b94cf21eecf59 # shrinks to (ops, (a, b)) = (["u^2", "u + 2", "cbrt(u)"], (0, 1))
 cc 9150e090791481a11d1333f9ed282bfda334e2b02190a22f59b16f5c961de839 # shrinks to (ops, (a, b)) = (["u^3", "u + -2", "e^u", "u^3"], (0, 1))
+cc 739bc8eff5d68aee69ff0dcca7029a4b105a650a3e976de2001cf42b90d00543 # shrinks to (ops, (a, b)) = (["ln(u)", "ln(u)", "-2/u", "sin(u)"], (7, 1))
