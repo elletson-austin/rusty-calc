@@ -153,7 +153,7 @@ fn a_jacobian_is_shown_and_displayed_as_a_matrix() {
     assert_eq!(show(&d, "J").value.as_deref(), Some("[[2*x*y, x^2], [1, cos(y)]]"));
     assert_eq!(show(&d, "det(J)").value.as_deref(), Some("-x^2 + 2*x*y*cos(y)"));
     assert_eq!(show(&d, "jacobian(x*y, x, y)").value.as_deref(), Some("[[y, x]]"));
-    // the display column row of `jacobian(F)` needs "jacobian" in display.rs's OPERATIONS (escalated)
+    // the display column row of `jacobian(F)` needs "jacobian" in display.rs's OPERATIONS
     let bad = show(&d, "jacobian(x*z, x, y)");
     assert!(bad.value.is_none());
 }

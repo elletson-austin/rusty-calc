@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
     Answer, Definition, Definitions, Eigen, Expr, FIELD_MARK, Matrix, Simplified, Syntax, Tag,
-    component_name, eigen_call, expand_calculus, parse_matrix, parse_with, read_syntax, rewrite_values,
-    simplify, simplify_keeping_form, split_tuple,
+    component_name, eigen_call, expand_calculus, parse_with, read_syntax, rewrite_values, simplify,
+    simplify_keeping_form, split_tuple,
 };
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -76,7 +76,7 @@ pub enum Worked {
 }
 
 /// The words that are worked out while the line is read: a line using one shows its result.
-const OPERATIONS: [&str; 14] = [
+const OPERATIONS: [&str; 15] = [
     "approx",
     "expand",
     "factor",
@@ -91,6 +91,7 @@ const OPERATIONS: [&str; 14] = [
     "transpose",
     "rref",
     "rank",
+    "jacobian",
 ];
 
 /// The display of every line, in order.
@@ -299,10 +300,9 @@ fn formula_result(text: &str, written: &Written, defs: &Definitions) -> Option<W
     if let Ok(Some(found)) = eigen_call(text, defs) {
         return Some(Worked::Eigen(found));
     }
-    // a matrix worked out from others (`A*B`, `inverse(A)`); one written out is its own display
-    if (!defs.matrices().is_empty() || text.contains('['))
-        && !matches!(syntax, Syntax::Matrix(_))
-        && let Ok(Some(matrix)) = parse_matrix(text, defs)
+    // a matrix worked out from others (`A*B`, `inverse(A)`, `jacobian(F)`); one written out is its own display
+    if !matches!(syntax, Syntax::Matrix(_))
+        && let Some(matrix) = crate::vector_rows::matrix_of(text, defs)
     {
         return Some(Worked::Matrix(matrix));
     }

@@ -92,12 +92,19 @@ fn show_matrix(doc: &Document, text: &str, matrix: &Matrix) -> Outcome<Option<St
 /// draws nothing (Steps 9c and 9d).
 #[must_use]
 pub(crate) fn names_a_value(text: &str, defs: &Definitions) -> bool {
-    let matrix = || {
-        (!defs.matrices().is_empty() || text.contains('[')) && matches!(parse_matrix(text, defs), Ok(Some(_)))
-    };
     matches!(parse_shaped(text, defs), Ok(Some(_)))
-        || matrix()
+        || matrix_of(text, defs).is_some()
         || matches!(eigen_call(text, defs), Ok(Some(_)))
+}
+
+/// `text` as a matrix, if it is one. Only text that can name one is tried: with a matrix
+/// defined, a `[`, or a `jacobian(…)` (which needs no matrix to be defined).
+pub(crate) fn matrix_of(text: &str, defs: &Definitions) -> Option<mathcore::Matrix> {
+    let may_be = !defs.matrices().is_empty() || text.contains('[') || text.contains("jacobian");
+    if !may_be {
+        return None;
+    }
+    parse_matrix(text, defs).ok().flatten()
 }
 
 /// Whether row `row` can be drawn another way, so it has a "+": a formula that reads, or the

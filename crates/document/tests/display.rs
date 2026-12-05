@@ -274,3 +274,10 @@ fn a_solve_row_that_fails_is_an_error() {
     assert!(matches!(display(&["solve(x^2 = 2)"], 0), Display::Error(_)));
     assert!(matches!(display(&["solve(sin(x) = 1/2, 3)"], 0), Display::Error(_)));
 }
+
+#[test]
+fn a_bare_jacobian_row_shows_its_matrix() {
+    let texts = ["F(x, y) = (x^2*y, x + sin(y))", "jacobian(F)"];
+    let shown = shown(&texts, 1);
+    assert!(matches!(shown.result, Some(Worked::Matrix(_))), "{:?}", shown.result);
+}
