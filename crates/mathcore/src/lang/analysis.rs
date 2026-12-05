@@ -3,7 +3,7 @@
 //! inside them go up. Their `Expr` variants are in expr.rs.
 
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{Condition, Expr, Rel, free_vars, lifted, to_text};
+use crate::lang::expr::{Condition, Expr, Rel, Var, free_vars, lifted, to_text};
 
 /// The most pieces one piecewise function may have: a chain of that many selects is still
 /// quick to evaluate, and a longer one is a mistake.
@@ -101,7 +101,7 @@ impl ConditionKind {
 /// keeps beside the children's canonical forms, so it can put the node back together.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Shape {
-    Sum(SumKind, String),
+    Sum(SumKind, Var),
     Piecewise { conditions: Vec<ConditionKind>, otherwise: bool },
 }
 
@@ -178,7 +178,7 @@ pub(crate) fn sum_lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
     let mut inner = Vec::new();
     let body = lifted(f, &mut inner);
     let (kept, up): (Vec<Condition>, Vec<Condition>) =
-        inner.into_iter().partition(|c| c.exprs().iter().any(|e| free_vars(e).contains(var)));
+        inner.into_iter().partition(|c| c.exprs().iter().any(|e| free_vars(e).contains(var.as_str())));
     for c in up {
         if !out.contains(&c) {
             out.push(c);

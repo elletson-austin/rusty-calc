@@ -121,7 +121,7 @@ impl WorkOut<'_> {
                     )));
                 }
                 let to: BTreeMap<String, Expr> =
-                    own.iter().cloned().zip(variables.iter().map(|v| Expr::Var(v.clone()))).collect();
+                    own.iter().cloned().zip(variables.iter().map(|v| Expr::var(v))).collect();
                 for part in found {
                     parts.push(if own == variables { part } else { substitute_all(&part, &to)? });
                 }

@@ -31,7 +31,7 @@ pub const MAX_TRIG_POWER: i64 = 24;
 pub(super) fn trig_power(factors: &[Factor], x: &str) -> Option<(Expr, &'static str)> {
     let (u, mut p, mut q) = sin_cos_powers(factors)?;
     let (a, _) = linear(&u, x)?;
-    let ax = mul(rational(a.clone()), Expr::Var(x.to_string()));
+    let ax = mul(rational(a.clone()), Expr::var(x));
     let mut sum = Terms { scale: Rational::ONE, terms: Vec::new(), u, ax };
     // sin's rule (any whole n) lowers p into tan·sec's range; cos's into cot·csc's
     while q < 0 && p > -q {

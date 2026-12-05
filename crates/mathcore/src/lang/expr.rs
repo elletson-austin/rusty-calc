@@ -22,6 +22,7 @@ pub use crate::lang::analysis::SumKind;
 use crate::lang::analysis::{Shape, piecewise_lifted, piecewise_text, sum_lifted};
 pub use crate::lang::func::{Constant, Func, Func2};
 use crate::lang::number::Number;
+pub use crate::lang::var::Var;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
@@ -29,7 +30,7 @@ pub enum Expr {
     Num(Number),
     /// A named constant, `pi` or `e`: exact, and a number only when compiled.
     Const(Constant),
-    Var(String),
+    Var(Var),
     Neg(Box<Expr>),
     Bin(BinOp, Box<Expr>, Box<Expr>),
     /// A one-argument function: `sin(x)`.
@@ -37,11 +38,11 @@ pub enum Expr {
     /// A two-argument function: `min(a, b)`.
     Call2(Func2, Box<Expr>, Box<Expr>),
     /// `diff(f, x)` is ∂f/∂x. `diff(f)` (var `None`) only works when f has one variable.
-    Diff(Box<Expr>, Option<String>),
+    Diff(Box<Expr>, Option<Var>),
     /// `integrate(f, t, lo, hi)` is ∫ from lo to hi of f dt. `t` is bound inside `f`.
     Integrate {
         f: Box<Expr>,
-        var: String,
+        var: Var,
         lo: Box<Expr>,
         hi: Box<Expr>,
     },
@@ -52,7 +53,7 @@ pub enum Expr {
     /// exact rational coefficients; the sum is real when f's coefficients are.
     RootSum {
         poly: Box<Expr>,
-        var: String,
+        var: Var,
         body: Box<Expr>,
     },
     /// `sum(f, n, a, b)` and `product(f, n, a, b)` (7a, docs/design/analysis.md): f's terms
@@ -60,7 +61,7 @@ pub enum Expr {
     Sum {
         kind: SumKind,
         f: Box<Expr>,
-        var: String,
+        var: Var,
         lo: Box<Expr>,
         hi: Box<Expr>,
     },
@@ -213,7 +214,7 @@ impl Expr {
 
     #[must_use]
     pub fn var(name: &str) -> Expr {
-        Expr::Var(name.to_string())
+        Expr::Var(Var::literal(name))
     }
 
     #[must_use]
@@ -340,7 +341,7 @@ fn integral_lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
     let mut inner = Vec::new();
     let body = lifted(f, &mut inner);
     let (kept, up): (Vec<Condition>, Vec<Condition>) =
-        inner.into_iter().partition(|c| c.exprs().iter().any(|e| free_vars(e).contains(var)));
+        inner.into_iter().partition(|c| c.exprs().iter().any(|e| free_vars(e).contains(var.as_str())));
     for c in up {
         if !out.contains(&c) {
             out.push(c);
@@ -366,7 +367,7 @@ fn root_sum_lifted(expr: &Expr, out: &mut Vec<Condition>) -> Expr {
     let body = lifted(body, &mut inner);
     let poly = lifted(poly, &mut inner);
     for c in inner {
-        if !c.exprs().iter().any(|e| free_vars(e).contains(var)) && !out.contains(&c) {
+        if !c.exprs().iter().any(|e| free_vars(e).contains(var.as_str())) && !out.contains(&c) {
             out.push(c);
         }
     }
@@ -455,11 +456,11 @@ fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
     match expr {
         Expr::Num(_) | Expr::Const(_) => {}
         Expr::Var(name) => {
-            vars.insert(name.clone());
+            vars.insert(name.as_str().to_string());
         }
         Expr::Integrate { f, var, lo, hi } | Expr::Sum { f, var, lo, hi, .. } => {
             let mut inner = free_vars(f);
-            inner.remove(var);
+            inner.remove(var.as_str());
             vars.extend(inner);
             collect_free_vars(lo, vars);
             collect_free_vars(hi, vars);
@@ -467,7 +468,7 @@ fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
         Expr::RootSum { poly, var, body } => {
             let mut inner = free_vars(poly);
             inner.extend(free_vars(body));
-            inner.remove(var);
+            inner.remove(var.as_str());
             vars.extend(inner);
         }
         // the conditions count: x^0 {x ≠ 0} depends on x (it has no value at 0)
@@ -515,7 +516,7 @@ pub(crate) fn to_text(expr: &Expr, parent_prec: u8) -> String {
             wrap(n.to_string(), loose && parent_prec >= NEG_PRECEDENCE)
         }
         Expr::Const(c) => c.name().to_string(),
-        Expr::Var(name) => name.clone(),
+        Expr::Var(name) => name.to_string(),
         Expr::Neg(operand) => {
             wrap(format!("-{}", to_text(operand, NEG_PRECEDENCE)), parent_prec >= NEG_PRECEDENCE)
         }

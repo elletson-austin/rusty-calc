@@ -37,7 +37,7 @@ use crate::cas::simplify::simplify;
 use crate::cas::trig_integrals::{product_to_sum, trig_power};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Constant, Expr, Func, free_vars, size};
+use crate::lang::expr::{BinOp, Constant, Expr, Func, Var, free_vars, size};
 use crate::lang::number::Number;
 
 /// How deep u-substitution and parts may call the integrator again.
@@ -115,6 +115,7 @@ pub struct Integrated {
 /// An antiderivative of `f` in `x`, simplified, keeping the conditions `f` had (C2c′: ∫ x/x
 /// is `x {x ≠ 0}`). Other variables are constants. An error when no method finds one.
 pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
+    Var::new(x)?;
     let integrand = simplify(&expand_calculus(f)?);
     let mut work = Integrator {
         budget: BUDGET,
@@ -152,6 +153,7 @@ pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
 /// integral.
 #[must_use]
 pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Option<Expr> {
+    Var::new(t).ok()?;
     if !defined_everywhere(f) {
         return None;
     }
@@ -382,12 +384,12 @@ impl Integrator {
             }
             self.substitution_work = self.substitution_work.checked_sub(size(whole) + size(&du))?;
             let over = simplify(&Expr::bin(BinOp::Div, whole.clone(), du)).expr;
-            let in_t = replace(&over, &u, &var(&t));
+            let in_t = replace(&over, &u, &Expr::Var(t.clone()));
             if depends_on(&in_t, x) {
                 continue;
             }
-            let Some(found) = self.integrate_or_risch(&in_t, &t) else { continue };
-            let back = substitute(&found, &t, &u).ok()?;
+            let Some(found) = self.integrate_or_risch(&in_t, t.as_str()) else { continue };
+            let back = substitute(&found, t.as_str(), &u).ok()?;
             return Some((back, Step::Substitution { u }));
         }
         None
@@ -691,7 +693,7 @@ pub(super) fn power_of(base: Expr, k: i64) -> Expr {
 }
 
 pub(super) fn var(x: &str) -> Expr {
-    Expr::Var(x.to_string())
+    Expr::var(x)
 }
 
 pub(super) fn rational(r: Rational) -> Expr {

@@ -42,7 +42,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::exact::{Integer, Rational};
 use crate::lang::analysis::{Shape, holds_a_guard};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, Rel, children};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, Rel, Var, children};
 use crate::lang::number::Number;
 
 /// An expression in canonical form: a number plus terms (product ↦ coefficient). An exact 0
@@ -71,25 +71,25 @@ enum Atom {
     Const(Constant),
     /// (−1)ⁿ for a variable n known to be a whole number (`{n in Z}`, C4c): ±1, so its
     /// powers reduce like i's, ((−1)ⁿ)² = 1. Made only where n ∈ ℤ is known (`parity`).
-    Parity(String),
-    Var(String),
+    Parity(Var),
+    Var(Var),
     Call(Func, Box<Canon>),
     Call2(Func2, Box<Canon>, Box<Canon>),
     /// A power that isn't a whole number: base and exponent.
     Pow(Box<Canon>, Box<Canon>),
     /// A sum of two or more parts used as a factor, leading coefficient 1 when exact.
     Group(Box<Canon>),
-    Diff(Box<Canon>, Option<String>),
+    Diff(Box<Canon>, Option<Var>),
     Integrate {
         f: Box<Canon>,
-        var: String,
+        var: Var,
         lo: Box<Canon>,
         hi: Box<Canon>,
     },
     /// `rootsum(p, z, f)` (I3c2): an atom, its parts each in canonical form.
     RootSum {
         poly: Box<Canon>,
-        var: String,
+        var: Var,
         body: Box<Canon>,
     },
     /// A sum, product or piecewise function (7a, 7d): an atom, its children in canonical
@@ -124,7 +124,7 @@ pub(crate) enum Piece {
 
 /// The variables known to be whole numbers: those the `{n in Z}` guards at the top of the
 /// tree name (C4c; `integers_named`).
-type Integers = BTreeSet<String>;
+type Integers = BTreeSet<Var>;
 
 impl Canon {
     /// The canonical form of `expr`. `None` when a number in it can't be worked out: an

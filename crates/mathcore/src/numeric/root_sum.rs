@@ -27,7 +27,7 @@ use crate::cas::canon::Canon;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::simplify;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Expr, Func, free_vars};
+use crate::lang::expr::{BinOp, Expr, Func, Var, free_vars};
 use crate::numeric::complex::Complex;
 use crate::numeric::roots::{MAX_ROOTS_DEGREE, roots};
 use crate::numeric::scalar::Scalar;
@@ -73,9 +73,9 @@ const REAL_ENOUGH: f64 = 1e-13;
 /// saying why when p isn't a square-free polynomial with exact coefficients of degree at
 /// most `MAX_ROOTS_DEGREE`, its roots aren't found, or the body holds something it can't
 /// evaluate.
-pub(crate) fn lower_root_sum(poly: &Expr, z: &str, body: &Expr, scope: &[String]) -> Result<RootSumNode> {
+pub(crate) fn lower_root_sum(poly: &Expr, z: &Var, body: &Expr, scope: &[String]) -> Result<RootSumNode> {
     let refuse = |why: &str| MathError::new(format!("rootsum can't be evaluated: {why}"));
-    let var = Canon::of(&Expr::var(z)).ok_or_else(|| refuse("its variable"))?;
+    let var = Canon::of(&Expr::Var(z.clone())).ok_or_else(|| refuse("its variable"))?;
     let p = crate::cas::canon::expand(poly)
         .ok()
         .and_then(|e| Canon::of(&e))
@@ -92,7 +92,7 @@ pub(crate) fn lower_root_sum(poly: &Expr, z: &str, body: &Expr, scope: &[String]
     }
     let coefficients: Vec<Complex<f64>> = p.coeffs().iter().map(|c| Complex::new(c.to_f64(), 0.0)).collect();
     let found = roots(&coefficients).ok_or_else(|| refuse("its polynomial's roots weren't found"))?;
-    let body = lower(body, z, scope, &found)?;
+    let body = lower(body, z.as_str(), scope, &found)?;
     Ok(RootSumNode { roots: found, body })
 }
 
@@ -104,7 +104,10 @@ fn lower(e: &Expr, z: &str, scope: &[String], at: &[Complex<f64>]) -> Result<CNo
         Expr::Const(c) => CNode::Const(Complex::new(c.real_value()?, 0.0)),
         Expr::Var(name) if name == z => CNode::Root,
         Expr::Var(name) => CNode::Slot(
-            scope.iter().rposition(|v| v == name).expect("compile() checked every free variable is an input"),
+            scope
+                .iter()
+                .rposition(|v| v.as_str() == name.as_str())
+                .expect("compile() checked every free variable is an input"),
         ),
         Expr::Neg(a) => CNode::Neg(go(a)?),
         Expr::Bin(BinOp::Pow, a, k) => match whole(k) {

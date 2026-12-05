@@ -37,7 +37,7 @@ use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve_parameters::high_degree;
 use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, free_vars, size};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, Var, free_vars, size};
 use crate::lang::number::Number;
 
 /// What `solve` found: the exact real roots, or that every value solves, plus what it
@@ -76,6 +76,7 @@ pub fn gave_up(error: &MathError) -> bool {
 
 /// The roots of lhs = rhs in `x`, which must be the only variable. Exact: see the module.
 pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
+    Var::new(x)?;
     let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());
     let too_big = || MathError::new("solve: the numbers got too big");
     let conditions = domain(&difference).ok_or_else(too_big)?;

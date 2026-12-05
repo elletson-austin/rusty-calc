@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::cas::simplify::simplify_keeping_holes;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
-    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, children, depth, free_vars,
-    size,
+    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, Var, children, depth,
+    free_vars, size,
 };
 use crate::lang::number::Number;
 
@@ -189,7 +189,7 @@ fn piecewise_rule(pieces: &[(Condition, Expr)], otherwise: Option<&Expr>, var: &
 /// (∏f)′ = ∏f · Σ f′/f, undefined where a term is 0 (a known limit: the true derivative
 /// exists there). `n` isn't x (a bound variable isn't free), or only the bounds depend on it.
 #[inline(never)]
-fn diff_sum(kind: SumKind, f: &Expr, n: &str, lo: &Expr, hi: &Expr, var: &str) -> Result<Expr> {
+fn diff_sum(kind: SumKind, f: &Expr, n: &Var, lo: &Expr, hi: &Expr, var: &str) -> Result<Expr> {
     if n == var {
         return Ok(num(0));
     }
@@ -197,7 +197,7 @@ fn diff_sum(kind: SumKind, f: &Expr, n: &str, lo: &Expr, hi: &Expr, var: &str) -
     let over = |body: Expr| Expr::Sum {
         kind: SumKind::Sum,
         f: Box::new(body),
-        var: n.to_string(),
+        var: n.clone(),
         lo: Box::new(lo.clone()),
         hi: Box::new(hi.clone()),
     };
@@ -207,7 +207,7 @@ fn diff_sum(kind: SumKind, f: &Expr, n: &str, lo: &Expr, hi: &Expr, var: &str) -
             let whole = Expr::Sum {
                 kind,
                 f: Box::new(f.clone()),
-                var: n.to_string(),
+                var: n.clone(),
                 lo: Box::new(lo.clone()),
                 hi: Box::new(hi.clone()),
             };
@@ -219,9 +219,9 @@ fn diff_sum(kind: SumKind, f: &Expr, n: &str, lo: &Expr, hi: &Expr, var: &str) -
 /// d/dx Σ f(α, x) over the roots α of p = Σ ∂f/∂x(α, x): p has no x in it, so its roots
 /// don't move (I3c2). z ≠ x here: a bound z isn't free, so `derivative` answered 0.
 #[inline(never)]
-fn diff_root_sum(poly: &Expr, z: &str, body: &Expr, var: &str) -> Result<Expr> {
+fn diff_root_sum(poly: &Expr, z: &Var, body: &Expr, var: &str) -> Result<Expr> {
     let body = derivative(body, var)?;
-    Ok(Expr::RootSum { poly: Box::new(poly.clone()), var: z.to_string(), body: Box::new(body) })
+    Ok(Expr::RootSum { poly: Box::new(poly.clone()), var: z.clone(), body: Box::new(body) })
 }
 
 /// Whether `expr` changes with `var`. Out of line: `free_vars` builds a set.
@@ -415,15 +415,18 @@ fn diff_bessel_j(n: &Expr, x: &Expr, var: &str) -> Result<Expr> {
 }
 
 /// Fundamental theorem of calculus: d/dx ∫_a^b f(t) dt = f(b) b' − f(a) a'.
-fn diff_integral(f: &Expr, t: &str, a: &Expr, b: &Expr, var: &str) -> Result<Expr> {
+fn diff_integral(f: &Expr, t: &Var, a: &Expr, b: &Expr, var: &str) -> Result<Expr> {
     let mut integrand_vars = free_vars(f);
-    integrand_vars.remove(t);
+    integrand_vars.remove(t.as_str());
     if integrand_vars.contains(var) {
         return Err(MathError::new(format!(
             "Can't differentiate an integral whose integrand depends on {var}"
         )));
     }
-    Ok(sub(mul(substitute(f, t, b)?, derivative(b, var)?), mul(substitute(f, t, a)?, derivative(a, var)?)))
+    Ok(sub(
+        mul(substitute(f, t.as_str(), b)?, derivative(b, var)?),
+        mul(substitute(f, t.as_str(), a)?, derivative(a, var)?),
+    ))
 }
 
 /// Replace every `diff(f, x)` in the tree with the actual derivative.
@@ -440,7 +443,7 @@ pub fn expand_calculus(expr: &Expr) -> Result<Expr> {
         Expr::Bin(op, f, g) => expand_bin(*op, f, g),
         Expr::Call(func, f) => expand_call(*func, f),
         Expr::Call2(func, f, g) => expand_call2(*func, f, g),
-        Expr::Diff(f, Some(x)) => diff(f, x),
+        Expr::Diff(f, Some(x)) => diff(f, x.as_str()),
         Expr::Diff(f, None) => diff_in_its_variable(f),
         Expr::Integrate { f, var, lo, hi } => expand_integral(f, var, lo, hi),
         Expr::RootSum { .. } | Expr::Sum { .. } | Expr::Piecewise { .. } | Expr::Guarded(..) => {
@@ -470,11 +473,11 @@ fn expand_call2(func: Func2, f: &Expr, g: &Expr) -> Result<Expr> {
 }
 
 #[inline(never)]
-fn expand_integral(f: &Expr, var: &str, lo: &Expr, hi: &Expr) -> Result<Expr> {
+fn expand_integral(f: &Expr, var: &Var, lo: &Expr, hi: &Expr) -> Result<Expr> {
     let f = expand_calculus(f)?;
     let lo = expand_calculus(lo)?;
     let hi = expand_calculus(hi)?;
-    Ok(Expr::Integrate { f: Box::new(f), var: var.to_string(), lo: Box::new(lo), hi: Box::new(hi) })
+    Ok(Expr::Integrate { f: Box::new(f), var: var.clone(), lo: Box::new(lo), hi: Box::new(hi) })
 }
 
 /// `diff(f)` with no variable written: f's one variable, or an error naming them.
@@ -543,14 +546,9 @@ pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
 /// holds it, so nothing substituted is captured by it: with x → z,
 /// `rootsum(z^2 + 1, z, z*x)` becomes `rootsum(u^2 + 1, u, u*z)`.
 #[inline(never)]
-fn renamed_apart(
-    poly: &Expr,
-    z: &str,
-    body: &Expr,
-    avoid: &BTreeSet<String>,
-) -> Result<(Expr, String, Expr)> {
-    if !avoid.contains(z) {
-        return Ok((poly.clone(), z.to_string(), body.clone()));
+fn renamed_apart(poly: &Expr, z: &Var, body: &Expr, avoid: &BTreeSet<String>) -> Result<(Expr, Var, Expr)> {
+    if !avoid.contains(z.as_str()) {
+        return Ok((poly.clone(), z.clone(), body.clone()));
     }
     let mut taken = avoid.clone();
     taken.extend(free_vars(poly));
@@ -558,8 +556,8 @@ fn renamed_apart(
     bound_vars(poly, &mut taken);
     bound_vars(body, &mut taken);
     let fresh = fresh_name(&taken)?;
-    let to = Expr::var(&fresh);
-    Ok((substitute(poly, z, &to)?, fresh, substitute(body, z, &to)?))
+    let to = Expr::Var(fresh.clone());
+    Ok((substitute(poly, z.as_str(), &to)?, fresh, substitute(body, z.as_str(), &to)?))
 }
 
 /// `substitute_all` into something with a bound variable `t` (an integral's, a sum's): the
@@ -568,15 +566,16 @@ fn renamed_apart(
 #[inline(never)]
 fn substitute_bound(
     f: &Expr,
-    t: &str,
+    t: &Var,
     lo: &Expr,
     hi: &Expr,
     values: &BTreeMap<String, Expr>,
-) -> Result<(Expr, String, Expr, Expr)> {
+) -> Result<(Expr, Var, Expr, Expr)> {
     let mut inner = values.clone();
-    inner.remove(t); // t is bound inside the integrand: an outer t is a different variable
+    inner.remove(t.as_str()); // t is bound inside the integrand: an outer t is a different variable
     let used = free_vars(f);
-    let captured = inner.iter().any(|(name, value)| used.contains(name) && free_vars(value).contains(t));
+    let captured =
+        inner.iter().any(|(name, value)| used.contains(name) && free_vars(value).contains(t.as_str()));
     let (f, t) = if captured {
         let mut taken = used;
         bound_vars(f, &mut taken);
@@ -584,10 +583,10 @@ fn substitute_bound(
             taken.extend(free_vars(value));
         }
         let fresh = fresh_name(&taken)?;
-        let renamed = substitute(f, t, &Expr::var(&fresh))?;
+        let renamed = substitute(f, t.as_str(), &Expr::Var(fresh.clone()))?;
         (renamed, fresh)
     } else {
-        (f.clone(), t.to_string())
+        (f.clone(), t.clone())
     };
     Ok((substitute_all(&f, &inner)?, t, substitute_all(lo, values)?, substitute_all(hi, values)?))
 }
@@ -601,7 +600,7 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
     let sub_in = |e: &Expr| substitute_all(e, values);
     Ok(match expr {
         Expr::Num(_) | Expr::Const(_) => expr.clone(),
-        Expr::Var(name) => values.get(name).cloned().unwrap_or_else(|| expr.clone()),
+        Expr::Var(name) => values.get(name.as_str()).cloned().unwrap_or_else(|| expr.clone()),
         Expr::Diff(_, _) if free_vars(expr).iter().all(|v| !values.contains_key(v)) => expr.clone(),
         Expr::Diff(_, _) => sub_in(&expand_calculus(expr)?)?,
         Expr::Integrate { f, var: t, lo, hi } => {
@@ -614,7 +613,7 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
         }
         Expr::RootSum { poly, var: z, body } => {
             let mut inner = values.clone();
-            inner.remove(z); // bound: an outer z is a different variable
+            inner.remove(z.as_str()); // bound: an outer z is a different variable
             let avoid: BTreeSet<String> = inner.values().flat_map(free_vars).collect();
             let (poly, z, body) = renamed_apart(poly, z, body, &avoid)?;
             Expr::RootSum {
@@ -635,7 +634,7 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
 /// Adds the variables bound by integrals anywhere in `expr`.
 fn bound_vars(expr: &Expr, names: &mut BTreeSet<String>) {
     if let Expr::Integrate { var, .. } | Expr::RootSum { var, .. } | Expr::Sum { var, .. } = expr {
-        names.insert(var.clone());
+        names.insert(var.as_str().to_string());
     }
     for part in children(expr) {
         bound_vars(part, names);
@@ -643,10 +642,11 @@ fn bound_vars(expr: &Expr, names: &mut BTreeSet<String>) {
 }
 
 /// A one-letter variable name not in `taken` (and not `e`, which reads as the constant).
-pub(crate) fn fresh_name(taken: &BTreeSet<String>) -> Result<String> {
+pub(crate) fn fresh_name(taken: &BTreeSet<String>) -> Result<Var> {
     "uvwsrqponmlkjihgfdcbaUVWSRQPONMLKJIHGFDCBA"
         .chars()
-        .map(String::from)
+        .map(|c| c.to_string())
         .find(|name| !taken.contains(name))
+        .map(|name| Var::literal(&name))
         .ok_or_else(|| MathError::new("Too many variables to rename an integral's variable"))
 }

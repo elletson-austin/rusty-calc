@@ -2,7 +2,7 @@ mod common;
 
 use common::{bin, num, p, var};
 use mathcore::BinOp::{Add, Mul, Pow, Sub};
-use mathcore::{Expr, Func, Func2, parse};
+use mathcore::{Expr, Func, Func2, Var, parse};
 
 #[test]
 fn precedence() {
@@ -89,12 +89,12 @@ fn function_with_two_args() {
 #[test]
 fn calculus_calls_have_their_own_nodes() {
     assert_eq!(p("diff(x^2)"), Expr::Diff(Box::new(p("x^2")), None));
-    assert_eq!(p("diff(x*y, y)"), Expr::Diff(Box::new(p("x*y")), Some("y".into())));
+    assert_eq!(p("diff(x*y, y)"), Expr::Diff(Box::new(p("x*y")), Some(Var::literal("y"))));
     assert_eq!(
         p("integrate(sqrt(t), t, 0, x)"), // √t: not defined everywhere, so not worked out (C3)
         Expr::Integrate {
             f: Box::new(p("sqrt(t)")),
-            var: "t".into(),
+            var: Var::literal("t"),
             lo: Box::new(num(0.0)),
             hi: Box::new(var("x")),
         }

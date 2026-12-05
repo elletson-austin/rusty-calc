@@ -212,8 +212,7 @@ fn renamed(parts: &[Expr], from: &[String], to: &[String]) -> Result<Vec<Expr>> 
     if from == to {
         return Ok(parts.to_vec());
     }
-    let values: BTreeMap<String, Expr> =
-        from.iter().cloned().zip(to.iter().map(|t| Expr::Var(t.clone()))).collect();
+    let values: BTreeMap<String, Expr> = from.iter().cloned().zip(to.iter().map(|t| Expr::var(t))).collect();
     parts.iter().map(|p| substitute_all(p, &values)).collect()
 }
 

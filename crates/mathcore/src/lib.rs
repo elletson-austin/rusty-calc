@@ -74,7 +74,7 @@ pub use exact::{Field, Integer, MAX_BITS, ModP, Rational};
 pub use lang::components::{MARK as FIELD_MARK, component_name, rewrite_fields, rewrite_values};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{
-    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, SumKind, children, depth,
+    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, SumKind, Var, children, depth,
     format_number, free_vars, lift_guards, mentions, size,
 };
 pub use lang::greek::{GREEK_LETTERS, greek_letter};

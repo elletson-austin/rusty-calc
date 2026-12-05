@@ -4,14 +4,15 @@ mod common;
 
 use mathcore::{
     BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, ModP, Number,
-    Poly, PolyFactors, Problem, Rational, Rel, compile, diff, free_vars, graph_of, parse, parse_definition,
-    parse_naming_constants, parse_with, simplify, simplify_keeping_form, solve_equation, solve_linear,
+    Poly, PolyFactors, Problem, Rational, Rel, Var, compile, diff, free_vars, graph_of, parse,
+    parse_definition, parse_naming_constants, parse_with, simplify, simplify_keeping_form, solve_equation,
+    solve_linear,
 };
 use proptest::prelude::*;
 
 /// Single-letter variable names (not `e`, which reads as Euler's number).
-fn var_name() -> impl Strategy<Value = String> {
-    prop::sample::select(vec!["a", "b", "s", "t", "x", "y", "z"]).prop_map(String::from)
+fn var_name() -> impl Strategy<Value = Var> {
+    prop::sample::select(vec!["a", "b", "s", "t", "x", "y", "z"]).prop_map(Var::literal)
 }
 
 /// Exact whole numbers, decimals and fractions, and approximate numbers.
@@ -52,7 +53,7 @@ fn condition(side: impl Strategy<Value = Expr> + Clone) -> impl Strategy<Value =
         // a whole variable, which Canon reads (C4c): one of the side's, so it's one the
         // property evaluates at
         side.clone().prop_map(|e| match free_vars(&e).into_iter().next() {
-            Some(v) => Condition::Integer(Expr::Var(v)),
+            Some(v) => Condition::Integer(Expr::var(&v)),
             None => Condition::Integer(e),
         }),
         (side.clone(), prop::collection::vec((rel, side), 1..3)).prop_map(|(first, rest)| {
@@ -92,7 +93,7 @@ fn unguarded_expr() -> impl Strategy<Value = Expr> + Clone {
             // what reading `integrate(f, t, a, b)` gives: exact where it can be (C3), else
             // the integral, worked out numerically when compiled
             (inner.clone(), var_name(), inner.clone(), inner).prop_map(|(f, var, lo, hi)| {
-                mathcore::definite(&f, &var, &lo, &hi).unwrap_or(Expr::Integrate {
+                mathcore::definite(&f, var.as_str(), &lo, &hi).unwrap_or(Expr::Integrate {
                     f: Box::new(f),
                     var,
                     lo: Box::new(lo),
@@ -252,7 +253,7 @@ proptest! {
         let Some(exact) = mathcore::definite(&f, "x", &at(0.0), &at(1.0)) else { return Ok(()) };
         let piece = |k: u32| Expr::Integrate {
             f: Box::new(f.clone()),
-            var: "x".into(),
+            var: Var::literal("x"),
             lo: Box::new(at(f64::from(k) / 8.0)),
             hi: Box::new(at(f64::from(k + 1) / 8.0)),
         };
@@ -2977,6 +2978,62 @@ proptest! {
                 }
                 prop_assert!(v.iter().any(|x| *x != 0.0));
             }
+        }
+    }
+}
+
+// ---- O8f: variable names are `Var`s ----
+
+/// Every variable name an expression holds, free or bound.
+fn names_in(expr: &Expr, out: &mut Vec<Var>) {
+    match expr {
+        Expr::Var(v) => out.push(v.clone()),
+        Expr::Integrate { var, .. } | Expr::RootSum { var, .. } | Expr::Sum { var, .. } => {
+            out.push(var.clone())
+        }
+        Expr::Diff(_, Some(var)) => out.push(var.clone()),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(_, None)
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => {}
+    }
+    for child in mathcore::children(expr) {
+        names_in(child, out);
+    }
+}
+
+proptest! {
+    /// What the reader builds only holds valid names: each goes through `Var::new` and comes
+    /// back the same, and for any text the reader accepts, so does each free variable.
+    #[test]
+    fn var_names_of_a_parsed_expression_are_valid(e in expr(), text in "[a-zA-Zα-ω0-9 +*/^()'.,=-]{0,16}") {
+        let printed = e.to_string();
+        let reread = parse(&printed).expect("printed text reads back");
+        let mut names = Vec::new();
+        names_in(&reread, &mut names);
+        for name in names {
+            prop_assert_eq!(Var::new(name.as_str()), Ok(name.clone()), "{}", printed);
+        }
+        if let Ok(parsed) = parse(&text) {
+            for name in free_vars(&parsed) {
+                prop_assert!(Var::is_valid(&name), "{}: {}", text, name);
+            }
+        }
+    }
+
+    /// Any text at all is a `Var` or an error, never a panic; a name admitted is letters and
+    /// primes only.
+    #[test]
+    fn var_new_never_panics(text in "\\PC{0,8}") {
+        if let Ok(v) = Var::new(&text) {
+            prop_assert_eq!(v.as_str(), text.as_str());
+            prop_assert!(text.chars().next().is_some_and(char::is_alphabetic));
+            prop_assert!(!text.chars().any(|c| c.is_whitespace() || c.is_ascii_digit()));
         }
     }
 }

@@ -37,7 +37,7 @@ use crate::cas::risch::hermite::{Reduced, hermite};
 use crate::cas::risch::surd::Surd;
 use crate::cas::risch::tower::Tower;
 use crate::exact::{Field, Rational};
-use crate::lang::expr::{BinOp, Expr, Func, free_vars};
+use crate::lang::expr::{BinOp, Expr, Func, Var, free_vars};
 
 /// The highest degree of a denominator integrated here. Hermite reduction only takes gcds
 /// and solves: 1/(x² + 1)¹² takes 80 ms in a debug build (measured, I3c).
@@ -61,7 +61,7 @@ pub(crate) fn integrate_rational(f: &Expr, x: &str) -> Option<Expr> {
     if free_vars(f).iter().any(|v| v != x) {
         return None; // other variables: coefficients outside ℚ
     }
-    let var = Canon::of(&Expr::Var(x.to_string()))?;
+    let var = Canon::of(&Expr::var(x))?;
     let (num, den) = over_one_denominator(&Canon::of(f)?)?;
     let (num, den) = (Poly::of(&num, &var)?, Poly::of(&den, &var)?);
     if den.degree()? == 0 || den.degree()? > MAX_RATIONAL_DEGREE {
@@ -170,10 +170,10 @@ fn root_sum(p: &Poly, roots_of: &Residues, x: &str) -> Option<Expr> {
     }
     let r = residue.div_rem(&d_p)?.1;
     // z, unless that's x
-    let z = if x == "z" { fresh_name(&BTreeSet::from([x.to_string()])).ok()? } else { "z".to_string() };
-    let linear = Expr::bin(BinOp::Sub, Expr::Var(x.to_string()), Expr::Var(z.clone()));
-    let body = mul(poly_expr(&r, &z)?, Expr::call(Func::Ln, linear));
-    Some(Expr::RootSum { poly: Box::new(poly_expr(&d_p, &z)?), var: z, body: Box::new(body) })
+    let z = if x == "z" { fresh_name(&BTreeSet::from([x.to_string()])).ok()? } else { Var::literal("z") };
+    let linear = Expr::bin(BinOp::Sub, Expr::var(x), Expr::Var(z.clone()));
+    let body = mul(poly_expr(&r, z.as_str())?, Expr::call(Func::Ln, linear));
+    Some(Expr::RootSum { poly: Box::new(poly_expr(&d_p, z.as_str())?), var: z, body: Box::new(body) })
 }
 
 /// D and the residue at each of its roots as one polynomial: r = A·D′⁻¹ modulo D (D is
@@ -334,7 +334,7 @@ fn poly_with<K: Field>(p: &Poly<K>, x: &str, show: impl Fn(&K) -> Option<Expr>) 
         if c.is_zero() {
             continue;
         }
-        let power = Expr::bin(BinOp::Pow, Expr::Var(x.to_string()), Expr::int(i64::try_from(k).ok()?));
+        let power = Expr::bin(BinOp::Pow, Expr::var(x), Expr::int(i64::try_from(k).ok()?));
         let term = mul(show(c)?, power);
         sum = Some(match sum {
             None => term,

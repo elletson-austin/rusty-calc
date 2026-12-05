@@ -184,8 +184,10 @@ fn definitions_are_inlined() {
 
 #[test]
 fn too_many_is_an_error() {
-    // past MAX_SYSTEM unknowns (names that can't be typed: the solver takes any)
-    let unknowns: Vec<String> = (0..=mathcore::MAX_SYSTEM).map(|k| format!("x{k}")).collect();
+    // past MAX_SYSTEM unknowns (names a keyboard has no key for, but every one is a name)
+    let unknowns: Vec<String> = (0..=mathcore::MAX_SYSTEM)
+        .map(|k| char::from_u32(0x4e00 + k as u32).expect("a CJK letter").to_string())
+        .collect();
     let equations: Vec<(Expr, Expr)> = unknowns.iter().map(|x| (Expr::var(x), Expr::int(1))).collect();
     let e = mathcore::solve_system(&equations, &unknowns).unwrap_err();
     assert!(e.to_string().contains("at most"), "{e}");

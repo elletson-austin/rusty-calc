@@ -19,7 +19,8 @@ use crate::lang::analysis::sum_call;
 use crate::lang::components::{MARK, marked_name, rewrite_values};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
-    BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, depth, free_vars, lift_guards, size,
+    BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, Var, depth, free_vars, lift_guards,
+    size,
 };
 use crate::lang::number::Number;
 use crate::lang::parser::{TOO_DEEP, read};
@@ -122,7 +123,7 @@ pub(crate) fn vector_operation_parts(
             Operand::Vector { vars, parts } if vars.len() == params.len() => {
                 // the field's variables, written as the definition's parameters
                 let values: BTreeMap<String, Expr> =
-                    vars.into_iter().zip(params.iter().map(|p| Expr::Var(p.clone()))).collect();
+                    vars.into_iter().zip(params.iter().map(|p| Expr::var(p))).collect();
                 let mut renamed = Vec::with_capacity(parts.len());
                 for part in &parts {
                     renamed.push(crate::cas::calculus::substitute_all(part, &values)?);
@@ -360,7 +361,9 @@ impl WorkOut<'_> {
         }
         Ok(match (self.defs.value(name), self.constants) {
             (Some(value), Constants::Values) => Expr::Num(value),
-            (Some(_), Constants::Names) | (None, _) => Expr::Var(name.to_string()),
+            (Some(_), Constants::Names) | (None, _) => {
+                Expr::Var(Var::new(name).map_err(|e| MathError::at(e.message, pos))?)
+            }
         })
     }
 
@@ -507,14 +510,14 @@ fn integrate_call(args: Vec<Expr>, pos: usize) -> Result<Expr> {
     match &args[..] {
         [f, lo_hi @ ..] if lo_hi.len() == 3 => {
             let [Expr::Var(t), lo, hi] = lo_hi else { return Err(MathError::at(usage, pos)) };
-            Ok(crate::cas::integrate::definite(f, t, lo, hi).unwrap_or_else(|| Expr::Integrate {
+            Ok(crate::cas::integrate::definite(f, t.as_str(), lo, hi).unwrap_or_else(|| Expr::Integrate {
                 f: Box::new(f.clone()),
                 var: t.clone(),
                 lo: Box::new(lo.clone()),
                 hi: Box::new(hi.clone()),
             }))
         }
-        [f, Expr::Var(x)] => antiderivative(f, x),
+        [f, Expr::Var(x)] => antiderivative(f, x.as_str()),
         [f] => {
             let vars = crate::lang::expr::free_vars(f);
             match vars.first() {
@@ -575,7 +578,7 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         let result = match <[Expr; 1]>::try_from(args) {
             Ok([f]) => crate::cas::apart::apart(&f, None),
             Err(args) => match <[Expr; 2]>::try_from(args) {
-                Ok([f, Expr::Var(var)]) => crate::cas::apart::apart(&f, Some(&var)),
+                Ok([f, Expr::Var(var)]) => crate::cas::apart::apart(&f, Some(var.as_str())),
                 _ => return Err(usage),
             },
         };
@@ -614,7 +617,7 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
                     crate::derivative_paths::Where::Formula,
                     crate::derivative_paths::Shape::of(std::slice::from_ref(&f), 2),
                 );
-                crate::derivative_paths::hessian_det_formula(&f, &a, &b, way)
+                crate::derivative_paths::hessian_det_formula(&f, a.as_str(), b.as_str(), way)
                     .map_err(|e| MathError::at(e.message, pos))
             }
             _ => {

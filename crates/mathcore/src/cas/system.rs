@@ -27,7 +27,7 @@ use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::{quotient, shorter, still_open};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, free_vars, mentions};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Var, free_vars, mentions};
 use crate::lang::number::Number;
 
 /// The most equations, and the most unknowns, a system may have: a system is typed by
@@ -58,6 +58,9 @@ pub enum SystemSolutions {
 /// coefficients, has approximate numbers, more than `MAX_SYSTEM` equations or unknowns, or
 /// numbers too big.
 pub fn solve_system(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<SystemSolutions> {
+    for unknown in unknowns {
+        Var::new(unknown)?;
+    }
     if equations.len() > MAX_SYSTEM || unknowns.len() > MAX_SYSTEM {
         return Err(MathError::new(format!(
             "solve takes at most {MAX_SYSTEM} equations and {MAX_SYSTEM} unknowns"

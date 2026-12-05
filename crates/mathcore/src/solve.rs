@@ -11,7 +11,7 @@ use crate::cas::solve::{Solutions, gave_up, solve_equation};
 use crate::cas::system::{SystemSolutions, solve_system};
 use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Expr, format_number, free_vars};
+use crate::lang::expr::{BinOp, Expr, Var, format_number, free_vars};
 use crate::numeric::compile::compile;
 use crate::numeric::find_roots::find_roots;
 use crate::parametric::split_tuple;
@@ -192,7 +192,8 @@ fn bound(text: &str, defs: &Definitions) -> Option<f64> {
 
 /// `unknown`, when it's a variable name that isn't defined.
 fn unknown_name<'a>(unknown: &'a str, defs: &Definitions) -> Result<&'a str> {
-    if parse(unknown).ok() != Some(Expr::var(unknown)) {
+    let is_name = Var::new(unknown).is_ok_and(|v| parse(unknown).ok() == Some(Expr::Var(v)));
+    if !is_name {
         return Err(MathError::new(format!("solve's unknown must be a variable name, not '{unknown}'")));
     }
     if defs.order().iter().any(|name| name == unknown) {

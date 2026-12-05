@@ -15,7 +15,7 @@
 
 use crate::cas::calculus::expand_calculus;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, SumKind, free_vars};
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, SumKind, Var, free_vars};
 use crate::lang::number::Number;
 
 use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
@@ -137,7 +137,7 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
         // i is refused (C4b): the real evaluator has no value for it, until Step 8
         Expr::Const(c) => Node::Const(c.real_value()?),
         Expr::Var(name) => {
-            let slot = scope.iter().rposition(|v| v == name);
+            let slot = scope.iter().rposition(|v| v.as_str() == name.as_str());
             Node::Slot(slot.expect("compile() checked every free variable is an input"))
         }
         Expr::Neg(f) => Node::Neg(go(f, scope)?),
@@ -151,7 +151,7 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
         Expr::Integrate { f, var, lo, hi } => {
             let (lo, hi) = (go(lo, scope)?, go(hi, scope)?);
             let slot = scope.len();
-            scope.push(var.clone());
+            scope.push(var.as_str().to_string());
             let f = go(f, scope);
             scope.pop();
             *slot_count = (*slot_count).max(slot + 1);
@@ -176,7 +176,7 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
 fn lower_sum(
     kind: SumKind,
     [f, lo, hi]: [&Expr; 3],
-    var: &str,
+    var: &Var,
     scope: &mut Vec<String>,
     slot_count: &mut usize,
 ) -> Result<Node> {
@@ -188,9 +188,9 @@ fn lower_sum(
 
 /// A sum's body, with its variable in a new slot (returned).
 #[inline(never)]
-fn lower_body(f: &Expr, var: &str, scope: &mut Vec<String>, slot_count: &mut usize) -> (usize, Result<Node>) {
+fn lower_body(f: &Expr, var: &Var, scope: &mut Vec<String>, slot_count: &mut usize) -> (usize, Result<Node>) {
     let slot = scope.len();
-    scope.push(var.to_string());
+    scope.push(var.as_str().to_string());
     let body = lower(f, scope, slot_count);
     scope.pop();
     *slot_count = (*slot_count).max(slot + 1);

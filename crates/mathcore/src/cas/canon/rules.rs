@@ -120,7 +120,7 @@ pub(super) fn integers_named(expr: &Expr) -> Integers {
 /// k ≠ 0. Only its parity matters here: whether c is odd, and the variables whose k is.
 pub(super) struct Whole {
     pub(super) odd: bool,
-    pub(super) odd_vars: Vec<String>,
+    pub(super) odd_vars: Vec<Var>,
 }
 
 /// `m` as a `Whole`, when it is one: an exact whole number plus exact whole multiples of

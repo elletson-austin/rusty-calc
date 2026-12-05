@@ -14,3 +14,4 @@ pub(crate) mod number;
 pub(crate) mod parser;
 pub(crate) mod syntax;
 pub(crate) mod tokenizer;
+pub(crate) mod var;

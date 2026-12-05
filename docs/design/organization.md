@@ -615,3 +615,29 @@ detail moved:
   reduce). `vectors.md`, `vectors-matrices.md`, `field-operations.md`.
 - **Left out of CLAUDE.md on purpose:** the block's old line "the user's call, O6": the
   parser and all symbolic work belong in `mathcore` (the Rules say it too).
+
+**O8f as built (2026-12-05).** `mathcore/src/lang/var.rs`: `Var(String)`, exported as
+`mathcore::Var`. `Var::new(&str) -> Result<Var>` (user text: a `MathError`),
+`Var::literal(&str)` (our own names: `expect`s), `Var::is_valid`, `as_str`, `into_string`,
+Display, `Ord`/`Hash`, `PartialEq<str>`/`<&str>`/`<String>`, `Borrow<str>`. What it admits is
+what the tokenizer can produce as one variable: one or more alphabetic characters of any
+script, then any number of primes. So `x`, `theta`, `θ`, `y''`, the hidden component names
+`Fˣ` and the operand mark `Fᵛ` (`FIELD_MARK`; modifier letters are alphabetic), `λ`
+(eigen's variable), the unit vectors; not `x1`, `x_1`, `x y`, `''`, or an empty name. Digits
+are out because `x1` reads as `x·1`: such a name could never be printed and read back.
+- Now `Var`: `Expr::Var`, `Expr::Diff`'s variable, the `var` of `Integrate`, `RootSum` and
+  `Sum`, `Shape::Sum`, and Canon's `Atom::Var`, `Parity`, `Diff`, `Integrate`, `RootSum`.
+  Left as `&str`/`String` on purpose: function parameters naming a variable (`diff(expr,
+  var: &str)`), `free_vars`' set, `Definitions`' names, the compiler's scope, and the
+  document and app crates (they only compare names, and the sweep stayed mechanical).
+- `Expr::var(&str)` goes through `Var::literal`: it panics on an invalid name, so a name
+  from the user must not reach it unchecked. The public entry points that take a name as
+  text check it first with `Var::new`: `solve_equation`, `solve_system`, `apart`,
+  `antiderivative`, `definite` (no answer), `taylor`, and `work_out`'s name reader.
+- Surprises: `solve`'s `unknown_name` called `Expr::var(unknown)` to test the text (now
+  `Var::new` first); `tests/systems.rs` built unknowns `x0`, `x1`, ... "that can't be
+  typed" (now CJK letters); nothing else in the code or tests built an invalid name, and the
+  regression outputs didn't change. The synthetic names (`fresh_name`'s letters, `nth`'s
+  `y'`, Risch's `z`) all passed.
+- Tests: `var_names_of_a_parsed_expression_are_valid` and `var_new_never_panics` in
+  `tests/properties.rs`.

@@ -162,7 +162,7 @@ fn poly_expr(levels: &Levels, k: usize, p: &Poly<Tower>) -> Expr {
 /// Level k's symbol as an expression.
 fn symbol_expr(levels: &Levels, k: usize) -> Expr {
     match levels.monomial(k) {
-        Monomial::X => Expr::Var(levels.x().to_string()),
+        Monomial::X => Expr::var(levels.x()),
         Monomial::Log { arg, abs: false } => Expr::call(Func::Ln, to_expr(levels, arg)),
         Monomial::Log { arg, abs: true } => Expr::call(Func::Ln, Expr::call(Func::Abs, to_expr(levels, arg))),
         Monomial::Exp(arg) => Expr::bin(BinOp::Pow, Expr::Const(Constant::E), to_expr(levels, arg)),
@@ -501,7 +501,7 @@ fn constant(e: &Expr) -> Result<Rational, Undecided> {
     match e {
         Expr::Num(Number::Exact(q)) => Ok(q.clone()),
         Expr::Num(Number::Approx(_)) => Err(Undecided::Approximate),
-        Expr::Var(a) => Err(Undecided::Letter(a.clone())),
+        Expr::Var(a) => Err(Undecided::Letter(a.as_str().to_string())),
         Expr::Neg(a) => Ok(constant(a)?.negate()),
         Expr::Bin(op, a, b) => {
             let (a, b) = (constant(a)?, constant(b)?);

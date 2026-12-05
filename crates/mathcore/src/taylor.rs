@@ -17,7 +17,7 @@ use crate::cas::poly::Poly;
 use crate::cas::simplify::simplify;
 use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Expr, free_vars};
+use crate::lang::expr::{BinOp, Expr, Var, free_vars};
 use crate::lang::number::Number;
 use crate::numeric::compile::compile;
 
@@ -36,12 +36,12 @@ const USAGE: &str =
 pub(crate) fn taylor_call(args: &[Expr]) -> Result<Expr> {
     let [f, Expr::Var(x), a, n] = args else { return Err(MathError::new(USAGE)) };
     let order = whole_order(n)?;
-    if free_vars(a).contains(x) {
+    if free_vars(a).contains(x.as_str()) {
         return Err(MathError::new(format!(
             "taylor's point can't use {x}, the variable: {a} has to be a number"
         )));
     }
-    taylor(f, x, a, order)
+    taylor(f, x.as_str(), a, order)
 }
 
 /// n as a count: a whole number in 0..=MAX_TAYLOR_ORDER.
@@ -61,6 +61,7 @@ fn whole_order(n: &Expr) -> Result<usize> {
 /// `MAX_TAYLOR_ORDER`): written in powers of `(x − a)`, exact where the CAS can make the
 /// coefficients, zero terms dropped (`0` if all are).
 pub fn taylor(f: &Expr, x: &str, a: &Expr, order: usize) -> Result<Expr> {
+    Var::new(x)?;
     if order as i64 > MAX_TAYLOR_ORDER {
         return Err(MathError::new(format!("taylor's order can't be more than {MAX_TAYLOR_ORDER}")));
     }

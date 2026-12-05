@@ -23,7 +23,7 @@ fn convert(ctx: &mut Ctx, expr: &Expr, depth: usize) -> Piece {
     match expr {
         Expr::Num(n) => build::number(n),
         Expr::Const(c) => build::constant(c.name()),
-        Expr::Var(name) => ctx.name(name, false),
+        Expr::Var(name) => ctx.name(name.as_str(), false),
         Expr::Neg(inner) => build::neg(go(ctx, inner, depth)),
         Expr::Bin(op, left, right) => binary(ctx, *op, left, right, depth),
         Expr::Call(func, arg) => calls::call(func.name(), vec![go(ctx, arg, depth)]),
@@ -33,19 +33,29 @@ fn convert(ctx: &mut Ctx, expr: &Expr, depth: usize) -> Piece {
         }
         Expr::Diff(f, var) => {
             let mut args = vec![go(ctx, f, depth)];
-            args.extend(var.iter().map(|v| ctx.name(v, false)));
+            args.extend(var.iter().map(|v| ctx.name(v.as_str(), false)));
             calls::call("diff", args)
         }
         Expr::Integrate { f, var, lo, hi } => {
-            let args = vec![go(ctx, f, depth), ctx.name(var, false), go(ctx, lo, depth), go(ctx, hi, depth)];
+            let args = vec![
+                go(ctx, f, depth),
+                ctx.name(var.as_str(), false),
+                go(ctx, lo, depth),
+                go(ctx, hi, depth),
+            ];
             calls::call("integrate", args)
         }
         Expr::RootSum { poly, var, body } => {
-            let args = vec![go(ctx, poly, depth), ctx.name(var, false), go(ctx, body, depth)];
+            let args = vec![go(ctx, poly, depth), ctx.name(var.as_str(), false), go(ctx, body, depth)];
             calls::call("rootsum", args)
         }
         Expr::Sum { kind, f, var, lo, hi } => {
-            let args = vec![go(ctx, f, depth), ctx.name(var, false), go(ctx, lo, depth), go(ctx, hi, depth)];
+            let args = vec![
+                go(ctx, f, depth),
+                ctx.name(var.as_str(), false),
+                go(ctx, lo, depth),
+                go(ctx, hi, depth),
+            ];
             calls::call(kind.name(), args)
         }
         Expr::Piecewise { pieces, otherwise } => {

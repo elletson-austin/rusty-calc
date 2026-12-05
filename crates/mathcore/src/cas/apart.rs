@@ -29,7 +29,7 @@ use crate::cas::linear::solve_linear;
 use crate::cas::poly::Poly;
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{Expr, MAX_DEPTH, depth, free_vars};
+use crate::lang::expr::{Expr, MAX_DEPTH, Var, depth, free_vars};
 use crate::lang::number::Number;
 
 /// The highest degree of a denominator `apart` splits.
@@ -39,6 +39,9 @@ pub const MAX_APART_DEGREE: usize = 30;
 /// has). Other variables can't appear (they'd be parameters, which this doesn't handle).
 /// What Canon cancelled reading `expr` stays as a condition (C2c′).
 pub fn apart(expr: &Expr, var: Option<&str>) -> Result<Expr> {
+    if let Some(name) = var {
+        Var::new(name)?;
+    }
     let var = the_variable(expr, var)?;
     let canon = Canon::of(expr).ok_or_else(|| MathError::new("apart: a number in it can't be worked out"))?;
     let x = Canon::of(&Expr::var(&var)).expect("a variable has a canonical form");
