@@ -1,0 +1,107 @@
+//! Step 9d: matrices in the document (docs/design/vectors-matrices.md): a name holds one,
+//! `show` prints it in nested rows, the display column writes it in brackets, a row of one
+//! draws nothing.
+
+use document::actions::insert_line;
+use document::display::{Display, Worked, Written};
+use document::reading::{Item, Line, LineReading, read};
+use document::vector_rows::{is_drawable_row, show};
+use document::{Document, ObjectId};
+
+fn readings(texts: &[&str]) -> Vec<LineReading> {
+    let lines: Vec<Line> = texts.iter().map(|t| Line::new(0, *t, [1.0, 0.0, 0.0])).collect();
+    read(&lines).lines().to_vec()
+}
+
+fn doc(texts: &[&str]) -> (Document, Vec<ObjectId>) {
+    texts.iter().fold((Document::default(), Vec::new()), |(doc, mut ids), text| {
+        let out = insert_line(&doc, usize::MAX, 0, text);
+        ids.push(out.value);
+        (out.doc, ids)
+    })
+}
+
+fn shown(texts: &[&str], row: usize) -> document::display::Shown {
+    let (d, ids) = doc(texts);
+    match d.display_of(ids[row]) {
+        Some(Display::Shown(shown)) => shown.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_definition_holds_a_matrix_in_either_form() {
+    let r = readings(&["A = [[1, 2], [3, 4]]", "B = [1, 0; 2, 5]", "C = A*B", "d = det(C)", "k = A[1, 2]"]);
+    for (i, item) in r.iter().enumerate() {
+        assert!(matches!(item.item, Item::Definition(_)), "line {}: {:?}", i + 1, item.item);
+    }
+}
+
+#[test]
+fn a_bad_matrix_is_an_error_on_its_line_and_its_users() {
+    let r = readings(&[
+        "A = [[1, 2], [3]]",
+        "B = A*A",
+        "C = [[1, 2], [3, 4]]",
+        "D = C*[[1, 2, 3]]",
+        "S = [1, 2, 3]",
+    ]);
+    assert!(matches!(&r[0].item, Item::Error(m) if m.contains("same length")), "{:?}", r[0].item);
+    assert!(matches!(&r[1].item, Item::Error(m) if m.contains("error")), "{:?}", r[1].item);
+    assert!(
+        matches!(&r[3].item, Item::Error(m) if m.contains("C*[[1, 2, 3]]") || m.contains("2×2 times 1×3")),
+        "{:?}",
+        r[3].item
+    );
+    assert!(matches!(&r[4].item, Item::Error(m) if m.contains("[[1, 2, 3]]")), "{:?}", r[4].item);
+}
+
+#[test]
+fn a_bare_row_of_a_matrix_draws_nothing_and_has_no_plus() {
+    let r = readings(&["A = [[1, 2], [3, 4]]", "A*A", "inverse(A)", "[1, 2; 3, 4]"]);
+    for item in &r[1..] {
+        assert!(matches!(item.item, Item::Function(_)), "{:?}", item.item);
+    }
+    let (d, ids) = doc(&["A = [[1, 2], [3, 4]]", "A*A"]);
+    assert!(!is_drawable_row(&d, ids[0]), "a matrix definition draws nothing for now");
+}
+
+#[test]
+fn show_prints_a_matrix_in_nested_rows_and_its_conditions() {
+    let (d, _) = doc(&["A = [[1, 2], [3, 4]]", "v = vector(1, 1)", "P = (1, 2)"]);
+    assert_eq!(show(&d, "A*A").value.as_deref(), Some("[[7, 10], [15, 22]]"));
+    assert_eq!(show(&d, "[1, 2; 3, 4]").value.as_deref(), Some("[[1, 2], [3, 4]]"));
+    assert_eq!(show(&d, "inverse(A)").value.as_deref(), Some("[[-2, 1], [1.5, -0.5]]"));
+    assert_eq!(show(&d, "det(A)").value.as_deref(), Some("-2"));
+    assert_eq!(show(&d, "A[2, 1]").value.as_deref(), Some("3"));
+    assert_eq!(show(&d, "A*v").value.as_deref(), Some("vector(3, 7)"));
+    assert_eq!(show(&d, "A*P").value.as_deref(), Some("(5, 11)"));
+    assert_eq!(
+        show(&d, "inverse([[a, b], [c, d]])").value.as_deref(),
+        Some("[[d/(a*d - b*c), -b/(a*d - b*c)], [-c/(a*d - b*c), a/(a*d - b*c)]] {a*d - b*c ≠ 0}")
+    );
+    let bad = show(&d, "A*[[1, 2, 3]]");
+    assert!(bad.value.is_none());
+}
+
+#[test]
+fn the_display_writes_a_matrix_in_brackets_and_works_out_what_is_computed() {
+    let written = shown(&["A = [[1, 2], [3, 4]]"], 0);
+    assert!(
+        matches!(&written.written[1], Written::Formula(mathcore::Syntax::Matrix(rows)) if rows.len() == 2)
+    );
+    assert_eq!(written.result, None);
+
+    let product = shown(&["A = [[1, 2], [3, 4]]", "B = A*A"], 1);
+    assert!(
+        matches!(&product.result, Some(Worked::Matrix(m)) if m.to_string() == "[[7, 10], [15, 22]]"),
+        "{:?}",
+        product.result
+    );
+
+    let bare = shown(&["A = [[1, 2], [3, 4]]", "transpose(A)"], 1);
+    assert!(matches!(&bare.result, Some(Worked::Matrix(_))), "{:?}", bare.result);
+
+    let number = shown(&["A = [[1, 2], [3, 4]]", "d = det(A)"], 1);
+    assert!(matches!(&number.result, Some(Worked::Formula(_))), "{:?}", number.result);
+}

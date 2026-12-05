@@ -21,9 +21,9 @@
 
 use mathcore::{
     Definition, Definitions, MathError, Problem, Tag, is_definition, is_ode, is_parametric, meaning,
-    parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_shaped,
-    parse_solution_with, parse_tangent_with, plane_field, split_restrictions, split_tangent_text,
-    vector_field, vector_operation_value,
+    parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_solution_with,
+    parse_tangent_with, plane_field, split_restrictions, split_tangent_text, vector_field,
+    vector_operation_value,
 };
 
 use crate::actions::checked_definition;
@@ -33,6 +33,7 @@ use crate::format::shortest;
 use crate::line_words::{arrow_words, contour_interval, field_words};
 use crate::particle_options::ParticleOptions;
 use crate::plot::{Color, Plot, PlotKind};
+use crate::vector_rows::names_a_value;
 
 /// The most lines a document holds (the same limit as a file's).
 pub const MAX_LINES: usize = crate::script::MAX_LINES;
@@ -393,10 +394,8 @@ pub fn read(lines: &[Line]) -> Reading {
                 } else if let Some(vector) = vector_operation_value(formula, &resolved) {
                     // `curl(F)` on its own names a field and draws nothing (Step 9b)
                     vector.map(|_| ())
-                } else if !is_parametric(formula)
-                    && let Ok(Some(_)) = parse_shaped(formula, &resolved)
-                {
-                    // `P + v` on its own names a point or vector and draws nothing (Step 9c)
+                } else if !is_parametric(formula) && names_a_value(formula, &resolved) {
+                    // `P + v` or `A*B` on its own names a point, vector or matrix: draws nothing
                     Ok(())
                 } else {
                     Plot::from_text(formula, &resolved, line.color).map(|_| ())

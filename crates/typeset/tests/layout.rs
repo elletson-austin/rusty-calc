@@ -220,6 +220,21 @@ fn matrices_and_cases_line_up_in_columns() {
 }
 
 #[test]
+fn a_grid_is_a_matrix_in_square_brackets() {
+    use typeset::{AtomKind, Math};
+    let cell = |t: &str| Math::atom(AtomKind::Number, t);
+    let rows = vec![vec![cell("1"), cell("2")], vec![cell("3"), cell("4")]];
+    let chars = |m: &Math| -> String {
+        let l = layout(m, SIZE, &Metrics::FIXED);
+        l.items.iter().filter_map(|i| if let Item::Glyph(g) = i { Some(g.ch) } else { None }).collect()
+    };
+    let (round, square) = (chars(&Math::Matrix(rows.clone())), chars(&Math::Grid(rows)));
+    assert!(round.contains('(') && !round.contains('['), "{round}");
+    assert!(square.contains('[') && square.contains(']'), "{square}");
+    assert!(square.contains('1') && square.contains('4'));
+}
+
+#[test]
 fn layout_is_a_pure_function_of_its_inputs() {
     assert_eq!(laid("sum(1/n^2, n, 1, x)"), laid("sum(1/n^2, n, 1, x)"));
     let doubled = layout(

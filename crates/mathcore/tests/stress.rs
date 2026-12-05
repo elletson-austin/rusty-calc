@@ -1475,3 +1475,44 @@ fn points_and_vectors_of_the_deepest_and_widest_expressions_fit_half_the_stack()
         });
     }
 }
+
+#[test]
+fn matrices_of_the_largest_and_deepest_shapes_answer_or_refuse_on_half_the_stack() {
+    // Step 9d: 8 x 8 matrices of symbols (elimination over expressions, work-bounded), products
+    // of big ones, deeply nested entries and products
+    let grid = |entry: &dyn Fn(usize, usize) -> String| {
+        let rows: Vec<String> = (0..8)
+            .map(|r| format!("[{}]", (0..8).map(|c| entry(r, c)).collect::<Vec<_>>().join(", ")))
+            .collect();
+        format!("[{}]", rows.join(", "))
+    };
+    let symbols = grid(&|r, c| format!("x{r}{c}"));
+    let numbers = grid(&|r, c| format!("{}", (r * 8 + c) % 7 + 1));
+    let heavy = grid(&|r, c| format!("sin({}*x + y^{})", r + 1, c + 1));
+    let mut texts = Vec::new();
+    for m in [&symbols, &numbers, &heavy] {
+        for word in ["det", "inverse", "rref", "rank", "transpose"] {
+            texts.push(format!("{word}({m})"));
+        }
+        texts.push(format!("{m}*{m}*{m}*{m}"));
+        texts.push(format!("{m}*{m} + {m}"));
+    }
+    let nested = |n: usize| format!("{}[[1, 2], [3, 4]]{}", "det(".repeat(n), ")".repeat(n));
+    let entries = |n: usize| format!("[[{}1{}, 2], [3, 4]]", "(".repeat(n), ")".repeat(n));
+    let chain = |n: usize| vec!["[[1, 2], [3, 4]]"; n].join("*");
+    let defs = mathcore::Definitions::default();
+    for make in [&nested as &dyn Fn(usize) -> String, &entries, &chain] {
+        let deepest = (1..=MAX_DEPTH * 4).rev().find(|n| mathcore::parse_matrix(&make(*n), &defs).is_ok());
+        if let Some(n) = deepest {
+            texts.push(make(n));
+        }
+        texts.push(make(MAX_DEPTH * 4));
+    }
+    for text in texts {
+        // an answer or a MathError, in time, on half the stack
+        let _ = on_stack(1 << 19, 120, move || {
+            let defs = mathcore::Definitions::default();
+            (mathcore::parse_matrix(&text, &defs).is_ok(), mathcore::parse_with(&text, &defs).is_ok())
+        });
+    }
+}

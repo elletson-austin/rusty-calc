@@ -65,7 +65,7 @@ fn a_matrix_is_at_most_eight_by_eight() {
     assert!(parse_matrix(&grid(8, 8), &d).is_ok());
     assert!(error(&grid(9, 1), &d).contains("at most 8 rows"));
     assert!(error(&grid(1, 9), &d).contains("at most 8 rows"));
-    assert!(error(&format!("[{}]", vec!["1"; 9].join(", ") + ";"), &d).contains("at most 8"));
+    assert!(error(&format!("[{}]", ["1"; 9].join(", ") + ";"), &d).contains("at most 8"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # Step 9, the rest: points, vectors and matrices as values
 
-Status: decided; nothing built · Front: S (Step 9; R2 named points and R3 typed results fold in; D2's Jacobian builds on it) · Touches: mathcore (the top: shaped values and their arithmetic; lang/ for `[[…]]`, `[…; …]` and `vector`), document (reading a definition whose value is a point, vector or matrix; the `dot`, `arrow`, `eigen`, `morph` lines), render (arrows from a point, the moved grid, eigen lines), typeset (matrices, vectors), app (the row's "+" menu, dragging a named point)
+Status: 9c (points and vectors) and 9d (matrices as values) built; 9e and 9f not · Front: S (Step 9; R2 named points and R3 typed results fold in; D2's Jacobian builds on it) · Touches: mathcore (the top: shaped values and their arithmetic; lang/ for `[[…]]`, `[…; …]` and `vector`), document (reading a definition whose value is a point, vector or matrix; the `dot`, `arrow`, `eigen`, `morph` lines), render (arrows from a point, the moved grid, eigen lines), typeset (matrices, vectors), app (the row's "+" menu, dragging a named point)
 Dates: discussed and decided 2026-12-04
 Checked by: none (a design only)
 
@@ -123,3 +123,52 @@ Built in four commits; what differs from the design, and what was found:
 - **Changed on purpose:** `document/tests/display.rs` (a vector field is a column),
   `tests/display_marks.rs` ("vector" is reserved), `tests/layers.rs` ranks, `tests/reading.rs`
   (the usage line lists dot and arrow).
+
+## 9d as built (2026-12-05)
+
+Matrices as values: `A = [[1, 2], [3, 4]]` (or `[1, 2; 3, 4]`), their arithmetic and the
+operations of the design but `eigen`. Drawing one is 9e: a matrix definition row has no "+".
+
+- **Reading.** The tokenizer has `[`, `]` and `;` (`Tok::LBracket`, `RBracket`, `Semicolon`);
+  the parser reads `Syntax::Matrix(rows)` and `Syntax::Entry { matrix, row, column }` (`A[1, 2]`,
+  one index pair per primary, whole numbers 1 to 8). `[1, 2, 3]` with no inner brackets and no
+  `;` is still refused with decision 2's message (now raised by the parser); `[1, 2, 3;]` is a
+  row. Unequal rows say "row 1 has 2 entries and row 2 has 3". At most `MAX_MATRIX` = 8 rows
+  and 8 columns (lang/syntax.rs); the stress case holds 8×8 matrices of symbols to the half
+  stack. `det`, `inverse`, `transpose`, `rref`, `rank` are function words (the tokenizer's
+  `CALCULUS`) and reserved names.
+- **Values.** `mathcore/src/matrix.rs` (top, rank 1): `Matrix { rows, conditions }`, entries
+  settled like a point's coordinates; `Value::Matrix` in `work_out/shape_out.rs`;
+  `Resolved::Matrix`, `Definitions::matrix(name)`, `matrices()`. A defined matrix is constant
+  (sliders substitute their value). `parse_matrix(text, defs)` is the public reading (letters
+  allowed: `inverse([[a, b], [c, d]])` is a matrix under a condition); `parse_shaped` says
+  `None` for a matrix. `det(A)`, `rank(A)` and `A[1, 2]` also work in scalar formulas
+  (`WorkOut::expr` → `matrix_scalar`); a bare name `A` there says "A is a 2×2 matrix, not a
+  number".
+- **Arithmetic** (`combine_matrix`): matrix ± matrix (same shape), matrix·matrix, number·matrix,
+  matrix/number, `-A`, matrix·vector → vector, matrix·point → point (the tag kept). No
+  vector·matrix, no `A^n` yet (the message says `A*A` or `inverse(A)`). A mismatch names both
+  shapes and the operands where they are names: "C*A needs C's columns = A's rows: 2×3 times
+  2×2", "A*v needs A's columns = v's size: 2×2 times a 3-entry v". A 2D vector is not padded to
+  meet a 3×3 matrix (decision 6's padding is for vectors meeting vectors).
+- **Elimination is `cas/fraction_free.rs`'s `reduce`**, unchanged: det is the pivots' D with the
+  sign of `Reduced::order`'s permutation (0 when fewer pivots than rows); `inverse` reduces
+  `[A | I]` and divides row k by D; `rref` divides the non-pivot entries by D; `rank` counts the
+  pivots. For symbolic entries the answers hold where D ≠ 0, and say so: `Matrix::conditions`
+  (printed `{a*d - b*c ≠ 0}` after the matrix, one per irreducible factor of D, none for a
+  number) travels through every operation, and `A[1, 2]` and `det` of a guarded matrix come out
+  `Guarded`. `rank` of symbols is the generic rank, under the same condition. A numeric
+  singular matrix has "no inverse: its determinant is 0". Elimination refuses entries with `i`
+  ("aren't worked out yet") and with a symbol in a denominator (`reduce`'s message); plain
+  arithmetic takes both.
+- **Display and `show`.** typeset has `Math::Grid` (a `Matrix` laid out in square brackets;
+  vectors stay round `Matrix` columns); `Syntax::Matrix` → Grid, `A[1, 2]` → A with 1,2 below.
+  `Worked::Matrix(Matrix)` is a computed matrix's result in the column (a literal is its own
+  display; the conditions follow as text). `show` prints nested rows and the conditions
+  (`vector_rows::show_matrix`); a bare row of a matrix names it and draws nothing
+  (`names_a_value`, shared with 9c's).
+- **Found.** `A*inverse(A)` with symbols isn't reduced to I by `simplify`
+  (`x/(x - 1) - 1/(x - 1)`); with numbers it is. Terminating decimals print as decimals
+  (`1.5`), as everywhere. `A/0` gives `1/0` entries, as `v/0` does for a vector.
+- **Changed on purpose:** `tests/layers.rs` (matrix ranked 1), `tests/display_marks.rs` (the
+  five words are reserved), `document/src/commands.rs` HELP (a matrix line).

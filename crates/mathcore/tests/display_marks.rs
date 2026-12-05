@@ -42,7 +42,7 @@ fn a_unit_vector_in_a_formula_says_what_it_is() {
 
 #[test]
 fn the_new_names_cannot_be_defined() {
-    for name in ["vec", "vector", "ihat", "jhat", "khat"] {
+    for name in ["vec", "vector", "ihat", "jhat", "khat", "det", "inverse", "transpose", "rref", "rank"] {
         assert!(parse_definition(&format!("{name} = 2")).is_err(), "{name} is reserved");
     }
     // a name that only starts with one is still free

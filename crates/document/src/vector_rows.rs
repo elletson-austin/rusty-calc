@@ -1,7 +1,9 @@
 //! Vector fields in the document (Step 9a, docs/design/vectors.md): `show F(1, 2, 3)`, and
 //! which rows can be drawn with `arrows`. Pure, like every action.
 
-use mathcore::{Shaped, Tag, parse_shaped, vector_call, vector_operation_value};
+use mathcore::{
+    Definitions, Matrix, Shaped, Tag, parse_matrix, parse_shaped, vector_call, vector_operation_value,
+};
 
 use crate::actions::{self, Outcome};
 use crate::document::{Document, ObjectId};
@@ -18,6 +20,10 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Ok(None) => {}
         // not a value (or not one that works out): `show` says what is wrong with it
         Err(_) => {}
+    }
+    // a matrix (Step 9d): `show A*B` → `[[5, 10], [11, 20]]`
+    if let Ok(Some(matrix)) = parse_matrix(text, doc.resolved()) {
+        return show_matrix(doc, text, &matrix);
     }
     let Some((name, count)) = vector_call(text, doc.resolved()) else { return actions::show(doc, text) };
     let call = text.trim();
@@ -50,6 +56,36 @@ fn show_shaped(doc: &Document, text: &str, shaped: &Shaped) -> Outcome<Option<St
         Tag::Vector => format!("vector({list})"),
     };
     actions::done(doc.clone(), Some(value.clone()), format!("{} = {value}", text.trim()))
+}
+
+/// A matrix as nested rows, `[[1, 2], [3, 4]]`, each entry worked out by `show`, and the
+/// conditions it holds under after it.
+fn show_matrix(doc: &Document, text: &str, matrix: &Matrix) -> Outcome<Option<String>> {
+    let mut rows = Vec::with_capacity(matrix.row_count());
+    for row in matrix.rows() {
+        let mut entries = Vec::with_capacity(row.len());
+        for entry in row {
+            let shown = actions::show(doc, &entry.to_string());
+            match shown.value {
+                Some(value) => entries.push(value),
+                None => return shown,
+            }
+        }
+        rows.push(format!("[{}]", entries.join(", ")));
+    }
+    let conditions: String = matrix.conditions().iter().map(|c| format!(" {c}")).collect();
+    let value = format!("[{}]{conditions}", rows.join(", "));
+    actions::done(doc.clone(), Some(value.clone()), format!("{} = {value}", text.trim()))
+}
+
+/// Whether `text` is a point, a vector or a matrix: a row of it on its own names a value and
+/// draws nothing (Steps 9c and 9d).
+#[must_use]
+pub(crate) fn names_a_value(text: &str, defs: &Definitions) -> bool {
+    let matrix = || {
+        (!defs.matrices().is_empty() || text.contains('[')) && matches!(parse_matrix(text, defs), Ok(Some(_)))
+    };
+    matches!(parse_shaped(text, defs), Ok(Some(_))) || matrix()
 }
 
 /// Whether row `row` can be drawn another way, so it has a "+": a formula that reads, or the

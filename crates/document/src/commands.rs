@@ -88,6 +88,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   F(x, y, z) = (x, y, z)   a vector field (also F(x, y)); show F(1, 2, 3), F(1, 2, 3).x; arrows under it
   P = (2, 1), v = vector(2, 1)  a point and a vector (also 2*ihat + jhat); P + v, 3*v, vector(P), P.x,
                            dot(u, v), cross(u, v), norm(v); dot or arrow [from Q] under one draws it
+  A = [[1, 2], [3, 4]]     a matrix (or [1, 2; 3, 4]); A*B, A*v, A + B, 2*A, A[1, 2], det(A), inverse(A),
+                           transpose(A), rref(A), rank(A); letters give answers with a condition
   div(F), curl(F)          divergence, curl of a vector field F (curl in the plane: Q_x - P_y)
   grad(f), nabla f         the gradient of a function f, a vector field: g(x, y) = grad(f)
   norm(F), |F|             the size of F; dot(F, G), cross(F, G) (cross: 3 dimensions)
