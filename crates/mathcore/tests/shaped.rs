@@ -190,6 +190,15 @@ fn names_cannot_be_the_new_words() {
 }
 
 #[test]
+fn dividing_a_point_or_vector_by_zero_is_an_error_exactly_or_as_a_number() {
+    let d = defs(&["v = vector(2, 1)", "P = (2, 1)", "c = 0"]);
+    for text in ["v/0", "P/0", "v/0.0", "v/(2 - 2)", "v/c", "vector(1, 2)/0"] {
+        assert_eq!(error(text, &d), "division by zero", "{text}");
+    }
+    assert_eq!(shown("v/2", &d), "vector(1, 0.5)");
+}
+
+#[test]
 fn position_is_where_a_point_is() {
     let d = defs(&["P = (2, 1)", "Q = (1, 2, 3)", "s = sqrt(2)", "R = (s, 0)"]);
     assert_eq!(d.shaped("P").unwrap().position(), Some([2.0, 1.0, 0.0]));

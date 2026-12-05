@@ -17,7 +17,7 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr};
 use crate::lang::tokenizer::UNIT_VECTORS;
 use crate::numeric::compile::compile;
-use crate::settled::settled;
+use crate::settled::{check_divisor, settled};
 
 /// Whether a value is a point or a vector: how it is written says (decision 3), and drawing
 /// is the reason it matters.
@@ -137,6 +137,7 @@ pub(crate) fn negated(a: &Shaped) -> Result<Shaped> {
 
 /// `a * factor` or `a / factor`, the factor a number: the tag stays.
 pub(crate) fn scaled(a: &Shaped, factor: &Expr, op: BinOp) -> Result<Shaped> {
+    check_divisor(factor, op)?;
     let parts = a.parts.iter().map(|x| Expr::bin(op, x.clone(), factor.clone())).collect();
     Shaped::new(a.tag, parts)
 }

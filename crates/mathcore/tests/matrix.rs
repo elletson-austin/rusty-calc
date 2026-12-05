@@ -259,6 +259,16 @@ fn a_matrix_is_constant_and_follows_its_sliders() {
 }
 
 #[test]
+fn dividing_a_matrix_by_zero_is_an_error_exactly_or_as_a_number() {
+    let d = defs(&["A = [[1, 2], [3, 4]]", "c = 0"]);
+    for text in ["A/0", "A/0.0", "A/(1 - 1)", "A/c", "A/sin(0)", "[[1, 2], [3, 4]]/0"] {
+        assert_eq!(error(text, &d), "division by zero", "{text}");
+    }
+    // other divisors still work
+    assert_eq!(m("A/2", &d), "[[0.5, 1], [1.5, 2]]");
+}
+
+#[test]
 fn entries_with_i_or_a_denominator_are_refused_by_elimination_only() {
     let d = Definitions::default();
     assert!(error("det([[i, 1], [1, i]])", &d).contains("i in it"));

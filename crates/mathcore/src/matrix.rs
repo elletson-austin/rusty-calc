@@ -25,7 +25,7 @@ use crate::cas::fraction_free::{Reduced, reduce};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, mentions, size};
 use crate::lang::syntax::MAX_MATRIX;
-use crate::settled::settled;
+use crate::settled::{check_divisor, settled};
 
 /// An m × n matrix of scalar entries, 1 to `MAX_MATRIX` each way, and the conditions its
 /// entries hold under (`inverse`'s `{det ≠ 0}`).
@@ -258,6 +258,7 @@ impl Matrix {
 
     /// Every entry times `factor` (or divided by it).
     pub(crate) fn scaled(&self, factor: &Expr, op: BinOp) -> Result<Matrix> {
+        check_divisor(factor, op)?;
         let rows = self
             .rows
             .iter()
