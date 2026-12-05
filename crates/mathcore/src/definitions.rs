@@ -28,14 +28,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::axis::Axis;
-use crate::cas::simplify::simplify;
-use crate::defined::{Constants, Definitions, Resolved};
-use crate::lang::components::{component_name, rewrite_fields, split_tuple, vector_operation, visible_name};
+
+use crate::defined::{Constants, Definitions, Resolved, constant_value};
+use crate::lang::components::{component_name, rewrite_values, split_tuple, vector_operation, visible_name};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{Constant, Expr, free_vars};
-use crate::lang::number::Number;
+use crate::lang::expr::{Constant, free_vars};
+
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
-use crate::numeric::compile::compile;
+use crate::work_out::shape_out::{Value, constant, parse_value};
 use crate::work_out::{parse_in, parse_keeping, vector_operation_parts};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
@@ -116,13 +116,20 @@ impl Definition {
     pub fn references(&self, defined: &[Definition]) -> BTreeSet<String> {
         let (variables, functions) = name_sets(defined, &self.params);
         let vectors = vector_lengths(defined);
-        let Ok(body) = rewrite_fields(&self.body, &vectors, &functions) else { return BTreeSet::new() };
+        // before resolving, which constants are points isn't known: any may be, so `a.x` is
+        // read as a coordinate of `a` (a use of `a`, and an error if `a` is a number)
+        let points: BTreeMap<String, usize> =
+            defined.iter().filter(|d| !d.is_function()).map(|d| (d.name.clone(), 3)).collect();
+        let Ok(body) = rewrite_values(&self.body, &vectors, &points, &functions) else {
+            return BTreeSet::new();
+        };
         let Ok(tokens) = tokenize_with(&body, &variables, &functions) else { return BTreeSet::new() };
         tokens
             .into_iter()
             .filter_map(|token| match token.tok {
-                Tok::Variable(name) if !self.params.contains(&name) && variables.contains(&name) => {
-                    Some(name)
+                Tok::Variable(name) => {
+                    let name = visible_name(&name).to_string();
+                    (!self.params.contains(&name) && variables.contains(&name)).then_some(name)
                 }
                 Tok::UserFunction(name) => Some(visible_name(&name).to_string()),
                 _ => None,
@@ -402,7 +409,15 @@ impl Definitions {
                 parts: vector_operation_parts(&def.name, &def.body, &def.params, self)?,
             });
         }
-        let body = parse_in(&def.body, self, &params)?;
+        let body = if def.params.is_empty() {
+            // a constant: a number, or a point or vector (Step 9c)
+            match parse_value(&def.body, self, &params)? {
+                Value::Scalar(body) => body,
+                Value::Shaped(shaped) => return Ok(Resolved::Shaped(constant(shaped)?)),
+            }
+        } else {
+            parse_in(&def.body, self, &params)?
+        };
         let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
         if !stray.is_empty() {
             let stray = stray.join(", ");
@@ -415,26 +430,7 @@ impl Definitions {
         if def.params.is_empty() {
             // exact when its arithmetic is (`a = 1/3`, `a = 0.1 + 0.2`); otherwise the
             // approximate value (`a = sqrt(2)`, `a = 2*pi`)
-            let value = match simplify(&body).expr {
-                Expr::Num(n) => n,
-                Expr::Const(_)
-                | Expr::Var(_)
-                | Expr::Neg(_)
-                | Expr::Bin(..)
-                | Expr::Call(..)
-                | Expr::Call2(..)
-                | Expr::Diff(..)
-                | Expr::Integrate { .. }
-                | Expr::RootSum { .. }
-                | Expr::Sum { .. }
-                | Expr::Piecewise { .. }
-                | Expr::Guarded(..) => Number::Approx(compile(&body, &[])?.eval(&[])),
-            };
-            if !value.to_f64().is_finite() {
-                let shown = value.to_f64();
-                return Err(MathError::new(format!("{} isn't a number (it works out to {shown})", def.body)));
-            }
-            return Ok(Resolved::Constant(value));
+            return Ok(Resolved::Constant(constant_value(&body, &def.body)?));
         }
         let naming_constants = parse_keeping(&def.body, self, &params, Constants::Names)?;
         Ok(Resolved::Function { params: def.params.clone(), body, naming_constants })
@@ -519,6 +515,8 @@ fn name_sets(defined: &[Definition], params: &[String]) -> (BTreeSet<String>, BT
             functions.extend((0..components).map(|index| component_name(&def.name, index)));
         } else {
             variables.insert(def.name.clone());
+            // a constant may be a point: its coordinates are read as names (Step 9c)
+            variables.extend((0..3).map(|index| component_name(&def.name, index)));
         }
     }
     (variables, functions)

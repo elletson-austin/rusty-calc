@@ -111,16 +111,17 @@ fn an_operation_in_a_constants_definition_shows_its_result() {
 
 #[test]
 fn a_vector_field_is_a_vector_and_shows_its_components() {
+    // a column since Step 9c (the user, 2026-12-04); round 8 showed a tuple
     let texts = ["F(x, y, z) = (x, y, z)", "G(x, y, z) = curl(F)", "H(x, y, z) = grad(x*y*z)"];
     let f = shown(&texts, 0);
-    assert!(matches!(&f.written[1], Written::Tuple(parts) if parts.len() == 3));
+    assert!(matches!(&f.written[1], Written::Column(parts) if parts.len() == 3));
     assert_eq!(f.result, None);
     assert!(f.vectors.contains("F") && f.vectors.contains("G") && f.vectors.contains("H"));
 
     let g = shown(&texts, 1);
-    assert!(matches!(&g.result, Some(Worked::Tuple(parts)) if parts.len() == 3), "{:?}", g.result);
+    assert!(matches!(&g.result, Some(Worked::Column(parts)) if parts.len() == 3), "{:?}", g.result);
     let h = shown(&texts, 2);
-    assert!(matches!(&h.result, Some(Worked::Tuple(parts)) if parts.len() == 3), "{:?}", h.result);
+    assert!(matches!(&h.result, Some(Worked::Column(parts)) if parts.len() == 3), "{:?}", h.result);
 }
 
 #[test]

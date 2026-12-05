@@ -47,6 +47,9 @@ fn written(side: &Written, shown: &Shown) -> Math {
     match side {
         Written::Formula(syntax) => from_syntax(syntax, &shown.vectors),
         Written::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_syntax(p, &shown.vectors)).collect()),
+        Written::Column(parts) => {
+            Math::column(parts.iter().map(|p| from_syntax(p, &shown.vectors)).collect())
+        }
         Written::Text(text) => Math::atom(AtomKind::Upright, text),
     }
 }
@@ -55,6 +58,7 @@ fn worked(result: &Worked, shown: &Shown) -> Math {
     match result {
         Worked::Formula(expr) => from_expr(expr, &shown.vectors),
         Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
+        Worked::Column(parts) => Math::column(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
     }
 }
 

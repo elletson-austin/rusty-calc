@@ -241,7 +241,7 @@ fn scalar(vars: Vec<String>, expr: Expr) -> Result<Operand> {
 }
 
 /// `expr` simplified, after checking that it isn't too big for that.
-fn settled(expr: Expr) -> Result<Expr> {
+pub(crate) fn settled(expr: Expr) -> Result<Expr> {
     if depth(&expr) > MAX_DEPTH || size(&expr) > MAX_SIZE {
         return Err(MathError::new(format!(
             "The result got too big to work with (more than {MAX_SIZE} nodes or {MAX_DEPTH} levels)"
@@ -255,7 +255,7 @@ fn subtract(a: Expr, b: Expr) -> Expr {
 }
 
 /// `terms` added, left to right.
-fn sum_of(terms: Vec<Expr>) -> Expr {
+pub(crate) fn sum_of(terms: Vec<Expr>) -> Expr {
     let mut terms = terms.into_iter();
     let first = terms.next().unwrap_or_else(|| Expr::int(0));
     terms.fold(first, |sum, term| Expr::bin(BinOp::Add, sum, term))

@@ -69,6 +69,9 @@ pub(crate) fn call(name: &str, args: Vec<Piece>) -> Piece {
         ("abs", 1) => crate::build::abs(next()),
         ("exp", 1) => Piece::new(Math::superscript(upright("e"), next().math), crate::build::POW),
         ("vec", 1) => Piece::new(Math::accent(AccentKind::Arrow, next().math), ATOM),
+        // `vector(P)`: an arrow over P; `vector(2, 1)`: the vector as a column (Step 9c)
+        ("vector", 1) => Piece::new(Math::accent(AccentKind::Arrow, next().math), ATOM),
+        ("vector", 2 | 3) => Piece::new(Math::column((0..count).map(|_| next().math).collect()), ATOM),
         ("div", 1) => nabla_then("·", next()),
         ("curl", 1) => nabla_then("×", next()),
         ("grad", 1) => nabla_then("", next()),

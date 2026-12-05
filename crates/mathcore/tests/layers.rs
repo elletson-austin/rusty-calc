@@ -74,27 +74,28 @@ fn the_check_sees_a_path_that_reaches_up() {
 // and stay so: an edge that goes up is moved down, never listed. A list may only shrink.
 
 /// The files directly in `src/`. `lib.rs` re-exports everything and is the top.
-const TOP_RANKS: [(&str, u32); 20] = [
+const TOP_RANKS: [(&str, u32); 21] = [
     ("field_ops", 0),
     ("taylor", 0),
     ("axis", 0),
-    ("defined", 0),
+    ("shaped", 1),
+    ("defined", 2),
     ("linearization", 0),
-    ("work_out", 1),
-    ("definitions", 2),
-    ("equation", 3),
-    ("vector", 4),
-    ("parametric", 4),
-    ("sampling", 5),
-    ("tangent", 6),
-    ("restrict", 6),
-    ("hessdet", 6),
-    ("critical", 7),
-    ("meaning", 6),
-    ("solve", 6),
-    ("ode", 6),
-    ("risch_checks", 6),
-    ("lib", 8),
+    ("work_out", 3),
+    ("definitions", 4),
+    ("equation", 5),
+    ("vector", 6),
+    ("parametric", 6),
+    ("sampling", 7),
+    ("tangent", 8),
+    ("restrict", 8),
+    ("hessdet", 8),
+    ("critical", 9),
+    ("meaning", 8),
+    ("solve", 8),
+    ("ode", 8),
+    ("risch_checks", 8),
+    ("lib", 10),
 ];
 
 /// (from, to): `from` imports `to`, which is not of lower rank. Remove a line when the

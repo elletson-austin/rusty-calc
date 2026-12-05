@@ -39,6 +39,11 @@ fn convert(ctx: &mut Ctx, syntax: &Syntax, depth: usize, force: bool) -> Piece {
         }
         Syntax::Factorial(inner) => build::factorial(convert(ctx, inner, depth + 1, false)),
         Syntax::Abs(inner) => build::abs(convert(ctx, inner, depth + 1, false)),
+        // a point, `(2, 1)` (Step 9c)
+        Syntax::Tuple(items) => {
+            let items = items.iter().map(|i| convert(ctx, i, depth + 1, false).math).collect();
+            Piece::new(Math::tuple(items), build::ATOM)
+        }
         Syntax::Guarded(value, conditions) => {
             let value = convert(ctx, value, depth + 1, false);
             let conditions = conditions.iter().map(|c| condition(ctx, c, depth + 1)).collect();

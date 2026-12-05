@@ -37,6 +37,9 @@ pub enum Syntax {
     Factorial(Box<Syntax>),
     /// `|x|`
     Abs(Box<Syntax>),
+    /// `(2, 1)`: two or more entries in parentheses (Step 9c). `work_out` says what it is: a
+    /// point, where a value is wanted.
+    Tuple(Vec<Syntax>),
     /// A value and the conditions written in braces after it: `x {x ≠ 0}`. Never empty.
     Guarded(Box<Syntax>, Vec<SyntaxCondition>),
     /// `{x < 0: -x, x}` (7d): braces where a value starts. Never without pieces.

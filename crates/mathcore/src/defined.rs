@@ -9,11 +9,39 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cas::calculus::substitute_all;
-use crate::lang::components::{component_name, rewrite_fields, visible_name};
+use crate::cas::simplify::simplify;
+use crate::lang::components::{component_name, rewrite_values, visible_name};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, MAX_DEPTH, MAX_SIZE, depth, size};
 use crate::lang::number::Number;
 use crate::lang::tokenizer::{Tok, tokenize_with};
+use crate::numeric::compile::compile;
+use crate::shaped::Shaped;
+
+/// A constant's value from its worked-out body: exact when its arithmetic is (`a = 1/3`,
+/// `a = 0.1 + 0.2`), otherwise the approximate value (`a = sqrt(2)`, `a = 2*pi`). A body
+/// that doesn't work out to a finite number is an error.
+pub(crate) fn constant_value(body: &Expr, text: &str) -> Result<Number> {
+    let value = match simplify(body).expr {
+        Expr::Num(n) => n,
+        Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => Number::Approx(compile(body, &[])?.eval(&[])),
+    };
+    if !value.to_f64().is_finite() {
+        return Err(MathError::new(format!("{text} isn't a number (it works out to {})", value.to_f64())));
+    }
+    Ok(value)
+}
 
 /// What a defined constant becomes when it's worked out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +74,9 @@ pub(crate) enum Resolved {
         params: Vec<String>,
         parts: Vec<(Expr, Expr)>,
     },
+    /// A point or vector `P = (2, 1)`, `v = vector(2, 1)` (Step 9c). Each coordinate is also
+    /// a constant of its own, under `component_name` (so `P.x` is a number like any other).
+    Shaped(Shaped),
 }
 
 /// A set of definitions, resolved and ready to inline. Empty by default.
@@ -63,6 +94,8 @@ pub struct Definitions {
     pub(crate) order: Vec<String>,
     /// Vector fields, resolved or broken, and how many components each is written with.
     pub(crate) vectors: BTreeMap<String, usize>,
+    /// Points and vectors (Step 9c), resolved, and how many coordinates each has.
+    pub(crate) points: BTreeMap<String, usize>,
 }
 
 impl Definitions {
@@ -70,6 +103,17 @@ impl Definitions {
     /// also its components, each a function.
     pub(crate) fn add(&mut self, name: &str, value: Resolved) {
         match &value {
+            Resolved::Shaped(shaped) => {
+                self.constants.insert(name.to_string());
+                self.points.insert(name.to_string(), shaped.dimension());
+                for (index, part) in shaped.parts().iter().enumerate() {
+                    let component = component_name(name, index);
+                    self.constants.insert(component.clone());
+                    if let Ok(number) = constant_value(part, &part.to_string()) {
+                        self.resolved.insert(component, Resolved::Constant(number));
+                    }
+                }
+            }
             Resolved::Constant(_) => {
                 self.constants.insert(name.to_string());
             }
@@ -110,7 +154,7 @@ impl Definitions {
                     .map(|(body, naming)| if constants == Constants::Values { body } else { naming })
                     .collect(),
             )),
-            Resolved::Constant(_) | Resolved::Function { .. } => None,
+            Resolved::Constant(_) | Resolved::Function { .. } | Resolved::Shaped(_) => None,
         }
     }
 
@@ -120,7 +164,7 @@ impl Definitions {
             Resolved::Function { params, body, naming_constants } => {
                 Some((params, if constants == Constants::Values { body } else { naming_constants }))
             }
-            Resolved::Constant(_) | Resolved::Vector { .. } => None,
+            Resolved::Constant(_) | Resolved::Vector { .. } | Resolved::Shaped(_) => None,
         }
     }
 
@@ -130,6 +174,21 @@ impl Definitions {
         &self.vectors
     }
 
+    /// The defined points and vectors (Step 9c) and how many coordinates each has.
+    #[must_use]
+    pub fn points(&self) -> &BTreeMap<String, usize> {
+        &self.points
+    }
+
+    /// The point or vector `name`, if it is one.
+    #[must_use]
+    pub fn shaped(&self, name: &str) -> Option<&Shaped> {
+        match self.resolved.get(name)? {
+            Resolved::Shaped(shaped) => Some(shaped),
+            Resolved::Constant(_) | Resolved::Function { .. } | Resolved::Vector { .. } => None,
+        }
+    }
+
     /// The broken names (see `resolve_each`) that `text` uses, in name order: an expression
     /// or an equation (each side of an `=` is read on its own). Parts that don't read are
     /// skipped, so a typo elsewhere doesn't hide a broken name.
@@ -137,7 +196,9 @@ impl Definitions {
     pub fn broken_names_in(&self, text: &str) -> Vec<String> {
         let mut names = BTreeSet::new();
         for part in text.split('=') {
-            let Ok(part) = rewrite_fields(part, &self.vectors, &self.functions) else { continue };
+            let Ok(part) = rewrite_values(part, &self.vectors, &self.points, &self.functions) else {
+                continue;
+            };
             let Ok(tokens) = tokenize_with(&part, &self.constants, &self.functions) else { continue };
             for token in tokens {
                 if let Tok::Variable(name) | Tok::UserFunction(name) = token.tok
@@ -172,7 +233,7 @@ impl Definitions {
     pub fn value(&self, name: &str) -> Option<Number> {
         match self.resolved.get(name)? {
             Resolved::Constant(value) => Some(value.clone()),
-            Resolved::Function { .. } | Resolved::Vector { .. } => None,
+            Resolved::Function { .. } | Resolved::Vector { .. } | Resolved::Shaped(_) => None,
         }
     }
 
@@ -181,7 +242,7 @@ impl Definitions {
     pub(crate) fn function(&self, name: &str) -> Option<(&[String], &Expr)> {
         match self.resolved.get(name)? {
             Resolved::Function { params, body, .. } => Some((params, body)),
-            Resolved::Constant(_) | Resolved::Vector { .. } => None,
+            Resolved::Constant(_) | Resolved::Vector { .. } | Resolved::Shaped(_) => None,
         }
     }
 

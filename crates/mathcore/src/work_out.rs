@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::defined::{Constants, Definitions};
 use crate::field_ops::{FieldOp, Operand, apply};
 use crate::lang::analysis::sum_call;
-use crate::lang::components::{MARK, marked_name, rewrite_fields};
+use crate::lang::components::{MARK, marked_name, rewrite_values};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
     BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, depth, free_vars, lift_guards, size,
@@ -27,6 +27,8 @@ use crate::lang::syntax::{Syntax, SyntaxCondition};
 use crate::lang::tokenizer::UNIT_VECTORS;
 use crate::linearization::tangent_call;
 use crate::numeric::compile::compile;
+
+pub(crate) mod shape_out;
 
 /// Parses `text` with only the built-in names.
 pub fn parse(text: &str) -> Result<Expr> {
@@ -65,10 +67,10 @@ pub(crate) fn parse_keeping(
 
 /// `text` read, after `F(…).x` (a vector field's component: a call to a function, Step 9a)
 /// and the operands of field operations (Step 9b) are rewritten.
-fn read_text(text: &str, defs: &Definitions, params: &BTreeSet<String>) -> Result<Syntax> {
+pub(crate) fn read_text(text: &str, defs: &Definitions, params: &BTreeSet<String>) -> Result<Syntax> {
     let mut variables = defs.constant_names().clone();
     variables.extend(params.iter().cloned());
-    let text = rewrite_fields(text, defs.vectors(), defs.function_names())?;
+    let text = rewrite_values(text, defs.vectors(), defs.points(), defs.function_names())?;
     if text.contains(MARK) {
         // an operand is a name (`Fᵛ`), not a call
         variables.extend(defs.function_names().iter().map(|name| format!("{name}{MARK}")));
@@ -161,8 +163,8 @@ pub(crate) fn vector_operation_parts(
     Ok(parts)
 }
 
-struct WorkOut<'a> {
-    defs: &'a Definitions,
+pub(crate) struct WorkOut<'a> {
+    pub(crate) defs: &'a Definitions,
     constants: Constants,
     /// A definition's parameters, in order, when its whole body is being worked out as a
     /// vector field: the variables `grad` takes partials in (Step 9b).
@@ -172,11 +174,18 @@ struct WorkOut<'a> {
     inlined: usize,
 }
 
+impl<'a> WorkOut<'a> {
+    /// A worker that puts each constant's value in (what every plot and the CAS read).
+    pub(crate) fn values(defs: &'a Definitions) -> WorkOut<'a> {
+        WorkOut { defs, constants: Constants::Values, inlined: 0, axes: None }
+    }
+}
+
 impl WorkOut<'_> {
     /// Every level of nesting passes through here and `all`: their frames hold only what
     /// the recursion needs (in a debug build a frame holds every temporary of its
     /// function), and the work is in out-of-line functions that return before it recurses.
-    fn expr(&mut self, syntax: &Syntax) -> Result<Expr> {
+    pub(crate) fn expr(&mut self, syntax: &Syntax) -> Result<Expr> {
         match syntax {
             Syntax::Num(n) => Ok(Expr::Num(n.clone())),
             Syntax::Const(c) => Ok(Expr::Const(*c)),
@@ -195,6 +204,7 @@ impl WorkOut<'_> {
             Syntax::Abs(operand) => self.expr(operand).map(|e| Expr::call(Func::Abs, e)),
             Syntax::Guarded(value, conditions) => self.guarded(value, conditions),
             Syntax::Piecewise { pieces, otherwise } => self.piecewise(pieces, otherwise.as_deref()),
+            Syntax::Tuple(_) => Err(not_a_number("(a, b) is a point")),
         }
     }
 
@@ -216,11 +226,12 @@ impl WorkOut<'_> {
 
     /// `op` applied to its arguments, each a vector field, a function's name or a formula.
     #[inline(never)]
-    fn operation(&mut self, op: FieldOp, args: &[Syntax], pos: usize) -> Result<Operand> {
+    pub(crate) fn operation(&mut self, op: FieldOp, args: &[Syntax], pos: usize) -> Result<Operand> {
         let mut operands = Vec::with_capacity(args.len());
         for arg in args {
             operands.push(self.operand(arg)?);
         }
+        Self::pad_constants(op, &mut operands);
         let result = apply(op, operands, self.axes.as_deref()).map_err(|e| MathError::at(e.message, pos))?;
         let nodes = match &result {
             Operand::Scalar { expr, .. } => size(expr),
@@ -248,6 +259,9 @@ impl WorkOut<'_> {
             && let Some(op) = FieldOp::from_name(name)
         {
             return self.operation(op, args, *pos);
+        }
+        if shape_out::needs_shape(syntax, self.defs) {
+            return self.shaped_operand(syntax);
         }
         let expr = self.expr(syntax)?;
         let vars = free_vars(&expr).into_iter().filter(|v| !self.defs.constant_names().contains(v)).collect();
@@ -287,7 +301,7 @@ impl WorkOut<'_> {
 
     /// Each of `syntax` worked out. A loop, not `collect`: in a debug build collecting into
     /// a `Result` adds several frames to every level of nesting.
-    fn all(&mut self, syntax: &[Syntax]) -> Result<Vec<Expr>> {
+    pub(crate) fn all(&mut self, syntax: &[Syntax]) -> Result<Vec<Expr>> {
         let mut all = Vec::with_capacity(syntax.len());
         for s in syntax {
             all.push(self.expr(s)?);
@@ -299,14 +313,22 @@ impl WorkOut<'_> {
     #[inline(never)]
     fn name(&self, name: &str, pos: usize) -> Result<Expr> {
         if UNIT_VECTORS.contains(&name) {
-            // display only so far: vectors can't be added or scaled in a formula
             return Err(MathError::at(
-                format!("{name} is a unit vector, a mark for the display: a vector is written (x, y, z)"),
+                format!("{name} is a unit vector, not a number: use dot, cross or norm, or scale it"),
                 pos,
             ));
         }
         if self.defs.is_broken(name) {
             return Err(MathError::at(format!("uses {name}, which has an error"), pos));
+        }
+        if let Some(shaped) = self.defs.shaped(name) {
+            return Err(MathError::at(
+                format!(
+                    "{name} is a {}, not a number: use {name}.x for a coordinate, or dot, cross or norm",
+                    shaped.tag().word()
+                ),
+                pos,
+            ));
         }
         Ok(match (self.defs.value(name), self.constants) {
             (Some(value), Constants::Values) => Expr::Num(value),
@@ -356,9 +378,18 @@ impl WorkOut<'_> {
     }
 }
 
+/// What a point or vector in a formula says: it isn't a number.
+fn not_a_number(what: &str) -> MathError {
+    MathError::new(format!("{what}, not a number: use dot, cross or norm, or .x for a coordinate"))
+}
+
+fn not_a_number_at(what: &str, pos: usize) -> MathError {
+    MathError::at(format!("{what}, not a number: use dot, cross or norm, or .x for a coordinate"), pos)
+}
+
 /// `-operand`, except that a negated number is a number: "-3" is the number −3.
 #[inline(never)]
-fn negated(operand: Expr) -> Expr {
+pub(crate) fn negated(operand: Expr) -> Expr {
     match operand {
         Expr::Num(value) => Expr::Num(-value),
         other => Expr::negate(other),
@@ -368,7 +399,7 @@ fn negated(operand: Expr) -> Expr {
 /// `left op right`, except that an exact integer over an exact integer (not 0) is one
 /// number: `1/3` reads as the fraction 1/3, as in Mathematica and SymPy, just as `-3` reads
 /// as the number −3. So the fraction prints as `1/3` and reads back as itself.
-fn fraction(op: BinOp, left: Expr, right: Expr) -> Expr {
+pub(crate) fn fraction(op: BinOp, left: Expr, right: Expr) -> Expr {
     if op == BinOp::Div
         && let (Expr::Num(a), Expr::Num(b)) = (&left, &right)
         && a.exact_integer().is_some()
@@ -482,6 +513,10 @@ fn integrate_call(args: Vec<Expr>, pos: usize) -> Result<Expr> {
 #[inline(never)] // out of `expr`'s frame, which every level of nesting takes
 fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
     let wrong_count = |count: usize| MathError::at(format!("{name}() can't take {count} argument(s)"), pos);
+
+    if name == "vector" {
+        return Err(not_a_number_at("vector(…) is a vector", pos));
+    }
 
     if name == "vec" {
         // display only: vec(p) means p (display.md, decision 6); the display draws the arrow

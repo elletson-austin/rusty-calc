@@ -16,7 +16,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
-    Definition, Definitions, Expr, FIELD_MARK, Syntax, parse_with, read_syntax, rewrite_fields, split_tuple,
+    Definition, Definitions, Expr, FIELD_MARK, Syntax, Tag, component_name, parse_with, read_syntax,
+    rewrite_values, split_tuple,
 };
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -49,6 +50,9 @@ pub enum Written {
     Formula(Syntax),
     /// `(a, b, c)`: a point, a curve, or a field's components.
     Tuple(Vec<Syntax>),
+    /// A vector's coordinates, stacked as a column (display.md, decision 8; Step 9c): a vector
+    /// field's body, and `vector(2, 1)`.
+    Column(Vec<Syntax>),
     /// Something the reader doesn't read as math (`x'` in a system): its text as typed.
     Text(String),
 }
@@ -57,8 +61,10 @@ pub enum Written {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Worked {
     Formula(Expr),
-    /// A vector field's components.
+    /// A point's coordinates.
     Tuple(Vec<Expr>),
+    /// A vector's, or a vector field's, components: a column (Step 9c).
+    Column(Vec<Expr>),
 }
 
 /// The words that are worked out while the line is read: a line using one shows its result.
@@ -70,7 +76,7 @@ const OPERATIONS: [&str; 9] =
 pub(crate) fn displays(lines: &[Line], reading: &Reading) -> Vec<Display> {
     let defs = reading.resolved();
     let names = Names::of(reading);
-    let vectors: BTreeSet<String> = defs.vectors().keys().cloned().collect();
+    let vectors = vector_names(defs);
     lines
         .iter()
         .zip(reading.lines())
@@ -83,9 +89,16 @@ pub(crate) fn displays(lines: &[Line], reading: &Reading) -> Vec<Display> {
 #[must_use]
 pub(crate) fn shown_text(reading: &Reading, text: &str) -> Shown {
     let names = Names::of(reading);
-    let vectors: BTreeSet<String> = reading.resolved().vectors().keys().cloned().collect();
+    let vectors = vector_names(reading.resolved());
     let written = sides(text).iter().map(|t| written(t, &names, &[])).collect();
     Shown { written, result: None, vectors }
+}
+
+/// The names shown with an arrow: every vector field, and every defined vector (not point).
+fn vector_names(defs: &Definitions) -> BTreeSet<String> {
+    let fields = defs.vectors().keys().cloned();
+    let vectors = defs.points().keys().filter(|n| defs.shaped(n).is_some_and(|s| s.tag() == Tag::Vector));
+    fields.chain(vectors.cloned()).collect()
 }
 
 /// The names the reader needs to tokenize by.
@@ -94,20 +107,28 @@ struct Names {
     functions: BTreeSet<String>,
     /// The vector fields and their sizes, for mathcore's rewrite of field operations.
     vectors: BTreeMap<String, usize>,
+    /// The points and vectors and their sizes, for `P.x`.
+    points: BTreeMap<String, usize>,
 }
 
 impl Names {
     fn of(reading: &Reading) -> Names {
+        let defs = reading.resolved();
         let mut names = Names {
             variables: BTreeSet::new(),
             functions: BTreeSet::new(),
-            vectors: reading.resolved().vectors().clone(),
+            vectors: defs.vectors().clone(),
+            points: defs.points().clone(),
         };
         for read in reading.lines() {
             if let Item::Definition(d) = &read.item {
                 let set = if d.is_function() { &mut names.functions } else { &mut names.variables };
                 let _ = set.insert(d.name().to_string());
             }
+        }
+        // `P.x` is read as the hidden name of that coordinate
+        for (name, count) in &names.points {
+            names.variables.extend((0..*count).map(|index| component_name(name, index)));
         }
         names
     }
@@ -130,6 +151,7 @@ fn display_of(
         Item::Definition(definition) => {
             let written = definition_sides(definition, names);
             let result = result_of(definition, &written[1], definition.body(), defs);
+            let (written, result) = vectors_as_columns(definition, written, result, defs);
             shown(written, result)
         }
         Item::Function(text) => {
@@ -176,6 +198,45 @@ fn definition_sides(definition: &Definition, names: &Names) -> Vec<Written> {
     vec![Written::Formula(head), body]
 }
 
+/// A vector's value is a column and a point's a tuple (Step 9c; display.md, decision 8): a
+/// vector field's tuple body and `vector(2, 1)` become columns; a point or vector worked out
+/// from other values (`P + v`, `2*ihat`) adds its value as the result.
+fn vectors_as_columns(
+    definition: &Definition,
+    mut written: Vec<Written>,
+    result: Option<Worked>,
+    defs: &Definitions,
+) -> (Vec<Written>, Option<Worked>) {
+    let name = definition.name();
+    if defs.vectors().contains_key(name) {
+        let result = result.map(|worked| match worked {
+            Worked::Tuple(parts) => Worked::Column(parts),
+            other @ (Worked::Formula(_) | Worked::Column(_)) => other,
+        });
+        if let Written::Tuple(parts) = &written[1] {
+            written[1] = Written::Column(parts.clone());
+        }
+        return (written, result);
+    }
+    let Some(shaped) = defs.shaped(name) else { return (written, result) };
+    match &written[1] {
+        // a point written as its coordinates is its own display
+        Written::Tuple(_) if shaped.tag() == Tag::Point => (written, None),
+        Written::Formula(Syntax::Call { name, args, .. }) if name == "vector" && args.len() > 1 => {
+            written[1] = Written::Column(args.clone());
+            (written, None)
+        }
+        Written::Formula(_) | Written::Tuple(_) | Written::Column(_) | Written::Text(_) => {
+            let parts = shaped.parts().to_vec();
+            let worked = match shaped.tag() {
+                Tag::Point => Worked::Tuple(parts),
+                Tag::Vector => Worked::Column(parts),
+            };
+            (written, Some(worked))
+        }
+    }
+}
+
 /// The result of a definition: a field operation's components, or an operation worked out.
 fn result_of(definition: &Definition, written: &Written, body: &str, defs: &Definitions) -> Option<Worked> {
     if definition.vector_parts().is_none()
@@ -211,6 +272,7 @@ fn has_operation(syntax: &Syntax) -> bool {
     match syntax {
         Syntax::Num(_) | Syntax::Const(_) | Syntax::Name { .. } => false,
         Syntax::Neg(inner) | Syntax::Factorial(inner) | Syntax::Abs(inner) => has_operation(inner),
+        Syntax::Tuple(items) => items.iter().any(has_operation),
         Syntax::Bin(_, left, right) => has_operation(left) || has_operation(right),
         Syntax::Call { name, args, .. } => {
             OPERATIONS.contains(&name.as_str()) || args.iter().any(has_operation)
@@ -274,7 +336,7 @@ fn written(text: &str, names: &Names, params: &[String]) -> Written {
 fn read_syntax_of(text: &str, names: &Names, params: &[String]) -> Option<Syntax> {
     let mut variables = names.variables.clone();
     variables.extend(params.iter().cloned());
-    let text = rewrite_fields(text, &names.vectors, &names.functions).ok()?;
+    let text = rewrite_values(text, &names.vectors, &names.points, &names.functions).ok()?;
     if text.contains(FIELD_MARK) {
         // an operand is a name (`Fᵛ`), not a call
         variables.extend(names.functions.iter().map(|name| format!("{name}{FIELD_MARK}")));

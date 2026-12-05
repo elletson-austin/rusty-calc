@@ -149,6 +149,17 @@ pub(crate) fn greek(name: &str) -> Option<char> {
 
 /// An identifier as set: its Greek letter, `a_1` as a with a subscript 1, else its letters.
 fn name_math(name: &str) -> Math {
+    // a coordinate's hidden name (`P.x` is read as `Pˣ`, Steps 9a and 9c): P with a subscript x
+    if let Some(base) = name.strip_suffix(['ˣ', 'ʸ', 'ᶻ'])
+        && !base.is_empty()
+    {
+        let axis = match name.chars().last() {
+            Some('ʸ') => "y",
+            Some('ᶻ') => "z",
+            _x => "x",
+        };
+        return Math::subscript(name_math(base), Math::atom(AtomKind::Ident, axis));
+    }
     if let Some((base, sub)) = name.split_once('_')
         && !base.is_empty()
         && !sub.is_empty()

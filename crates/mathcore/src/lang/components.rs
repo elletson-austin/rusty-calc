@@ -15,7 +15,7 @@ const SUFFIXES: [char; 3] = ['ˣ', 'ʸ', 'ᶻ'];
 
 /// The hidden name of component `index` (0, 1, 2) of the vector field `name`.
 #[must_use]
-pub(crate) fn component_name(name: &str, index: usize) -> String {
+pub fn component_name(name: &str, index: usize) -> String {
     format!("{name}{}", SUFFIXES[index])
 }
 
@@ -160,7 +160,18 @@ pub fn rewrite_fields<'a>(
     vectors: &BTreeMap<String, usize>,
     functions: &BTreeSet<String>,
 ) -> Result<Cow<'a, str>> {
-    Ok(match rewrite_components(text, vectors)? {
+    rewrite_values(text, vectors, &BTreeMap::new(), functions)
+}
+
+/// `rewrite_fields`, and a defined point's or vector's components too (Step 9c): `P.x` is
+/// written as the hidden constant `Pˣ`. `points` holds each one's number of coordinates.
+pub fn rewrite_values<'a>(
+    text: &'a str,
+    vectors: &BTreeMap<String, usize>,
+    points: &BTreeMap<String, usize>,
+    functions: &BTreeSet<String>,
+) -> Result<Cow<'a, str>> {
+    Ok(match rewrite_components(text, vectors, points)? {
         Cow::Borrowed(text) => rewrite_operands(text, vectors, functions)?,
         Cow::Owned(done) => Cow::Owned(rewrite_operands(&done, vectors, functions)?.into_owned()),
     })
@@ -219,8 +230,9 @@ fn mark_arguments(
 pub(crate) fn rewrite_components<'a>(
     text: &'a str,
     vectors: &BTreeMap<String, usize>,
+    points: &BTreeMap<String, usize>,
 ) -> Result<Cow<'a, str>> {
-    if vectors.is_empty() {
+    if vectors.is_empty() && points.is_empty() {
         return Ok(Cow::Borrowed(text));
     }
     let chars: Vec<char> = text.chars().collect();
@@ -236,6 +248,32 @@ pub(crate) fn rewrite_components<'a>(
     let mut insert: BTreeMap<usize, char> = BTreeMap::new();
     let mut remove: BTreeSet<usize> = BTreeSet::new();
     for (j, &c) in chars.iter().enumerate() {
+        if c == '.' && j > 0 && chars[j - 1].is_alphabetic() {
+            // `P.x`: a defined point's or vector's coordinate (Step 9c)
+            let Some(index) = chars.get(j + 1).and_then(|c| "xyz".find(*c)) else { continue };
+            if chars.get(j + 2).is_some_and(|c| c.is_alphanumeric() || *c == '\'') {
+                continue;
+            }
+            let start = chars[..j].iter().rposition(|c| !c.is_alphabetic()).map_or(0, |p| p + 1);
+            let word: String = chars[start..j].iter().collect();
+            let Some((name, &count)) = points
+                .iter()
+                .filter(|(name, _)| word.ends_with(name.as_str()))
+                .max_by_key(|(name, _)| name.len())
+            else {
+                continue;
+            };
+            if index >= count {
+                let (axes, which) = (&"xyz"[..count], "xyz".as_bytes()[index] as char);
+                return Err(MathError::at(
+                    format!("{name} has {count} coordinates ({axes}), so .{which} isn't one"),
+                    j,
+                ));
+            }
+            insert.insert(j, SUFFIXES[index]);
+            remove.extend([j, j + 1]);
+            continue;
+        }
         if c != ')' || chars.get(j + 1) != Some(&'.') {
             continue;
         }

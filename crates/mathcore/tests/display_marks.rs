@@ -42,11 +42,11 @@ fn a_unit_vector_in_a_formula_says_what_it_is() {
 
 #[test]
 fn the_new_names_cannot_be_defined() {
-    for name in ["vec", "ihat", "jhat", "khat"] {
+    for name in ["vec", "vector", "ihat", "jhat", "khat"] {
         assert!(parse_definition(&format!("{name} = 2")).is_err(), "{name} is reserved");
     }
     // a name that only starts with one is still free
-    assert!(parse_definition("vector = 2").is_ok());
+    assert!(parse_definition("vectors = 2").is_ok()); // `vector` itself is a word since Step 9c
     let defs = Definitions::default();
     assert!(parse_with("hat + 1", &defs).is_ok());
 }

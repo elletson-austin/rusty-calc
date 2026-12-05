@@ -442,7 +442,8 @@ impl Parser {
     /// Whether a comma comes next in a call's arguments (read if so).
     #[inline(never)]
     fn more_arguments(&mut self, opening: &Opening) -> bool {
-        let more = matches!(opening, Opening::Call { .. }) && self.current().tok == Tok::Comma;
+        let more = matches!(opening, Opening::Call { .. } | Opening::Parenthesis)
+            && self.current().tok == Tok::Comma;
         if more {
             self.advance();
         }
@@ -463,6 +464,10 @@ impl Parser {
             }
             Opening::Parenthesis => {
                 self.eat(Tok::RParen)?;
+                // `(a, b)` is a point (Step 9c); `(a)` is just `a`
+                if inside.len() > 1 {
+                    return Ok(Syntax::Tuple(inside));
+                }
                 Ok(inside.pop().expect("one expression inside parentheses"))
             }
             Opening::Abs => {

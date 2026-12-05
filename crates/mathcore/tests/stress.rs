@@ -1426,3 +1426,27 @@ fn symbolic_coefficients_are_bounded() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
 }
+
+#[test]
+fn points_and_vectors_of_the_deepest_and_widest_expressions_fit_half_the_stack() {
+    // Step 9c: shaped arithmetic recurses through `WorkOut::value`, a heavier path than a formula's
+    let nested = |n: usize| format!("{}ihat{}", "(ihat + ".repeat(n), ")".repeat(n));
+    let tuples = |n: usize| format!("{}1, 2{}", "(".repeat(n), ")".repeat(n));
+    let scaled = |n: usize| format!("{}jhat{}", "2*(".repeat(n), ")".repeat(n));
+    let wide = (0..3000).map(|_| "ihat").collect::<Vec<_>>().join(" + ");
+    let big_entry = format!("({}1, 2)", "x*".repeat(500));
+    let mut texts = vec![wide, big_entry, format!("{} + (1, 2)", vec!["vector(1, 2)"; 400].join(" + "))];
+    for make in [&nested as &dyn Fn(usize) -> String, &tuples, &scaled] {
+        let defs = mathcore::Definitions::default();
+        let deepest = (1..=MAX_DEPTH * 4).rev().find(|n| mathcore::parse_shaped(&make(*n), &defs).is_ok());
+        texts.push(make(deepest.expect("small ones work out")));
+        texts.push(make(MAX_DEPTH * 4));
+    }
+    for text in texts {
+        // an answer or a MathError, in time, on half the stack
+        let _ = on_stack(1 << 19, 60, move || {
+            let defs = mathcore::Definitions::default();
+            (mathcore::parse_shaped(&text, &defs).is_ok(), mathcore::parse_with(&text, &defs).is_ok())
+        });
+    }
+}

@@ -9,7 +9,7 @@ use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
 /// worked out while parsing.
-const CALCULUS: [&str; 18] = [
+const CALCULUS: [&str; 19] = [
     "diff",
     "integrate",
     "tangent",
@@ -30,6 +30,8 @@ const CALCULUS: [&str; 18] = [
     "nabla",
     // display only (docs/design/display.md, decision 6): `vec(p)` means p, drawn with an arrow
     "vec",
+    // a vector as a value (Step 9c): `vector(2, 1)`, `vector(P)`
+    "vector",
 ];
 
 /// The unit vectors (1, 0, 0), (0, 1, 0), (0, 0, 1), shown î, ĵ, k̂ (display.md, decision 6):
@@ -210,6 +212,13 @@ pub fn tokenize_with(
             }
             tokens.push(Token { tok, pos: i });
             i += 1;
+        } else if ch == '[' || ch == ']' {
+            // docs/design/vectors-matrices.md, decision 2: a bare list is kept free for later
+            return Err(MathError::at(
+                "square brackets are for matrices: a row is written [[1, 2, 3]] or [1, 2, 3;], \
+                 and a point (1, 2, 3) or vector vector(1, 2, 3) uses parentheses",
+                i,
+            ));
         } else {
             return Err(MathError::at(format!("Unexpected character '{ch}'"), i));
         }

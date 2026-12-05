@@ -43,6 +43,7 @@ mod ode;
 mod parametric;
 mod restrict;
 mod sampling;
+mod shaped;
 mod taylor;
 
 #[cfg(test)]
@@ -64,7 +65,7 @@ pub use cas::solve::{Solutions, solve_equation};
 pub use cas::system::{MAX_SYSTEM, MAX_SYSTEM_WORK, SystemSolutions, solve_system};
 pub use cas::trig_integrals::MAX_TRIG_POWER;
 pub use exact::{Field, Integer, MAX_BITS, ModP, Rational};
-pub use lang::components::{MARK as FIELD_MARK, rewrite_fields};
+pub use lang::components::{MARK as FIELD_MARK, component_name, rewrite_fields, rewrite_values};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, SumKind, children, depth,
@@ -115,7 +116,9 @@ pub use restrict::{
 pub use sampling::{
     ContourLevel, Segment3, sample_contours, sample_curve, sample_parametric, sample_surface,
 };
+pub use shaped::{Shaped, Tag};
 pub use tangent::{Tangent, parse_tangent_with, split_tangent_text};
 pub use taylor::{MAX_TAYLOR_ORDER, taylor};
 pub use vector::{VectorField, vector_call, vector_field, vector_operation_value};
+pub use work_out::shape_out::parse_shaped;
 pub use work_out::{parse, parse_naming_constants, parse_with};
