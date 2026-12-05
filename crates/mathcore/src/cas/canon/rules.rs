@@ -1,0 +1,260 @@
+//! Exact values of calls, whole-number (C4c) rules and radicals.
+
+use super::*;
+
+// ---- building ---------------------------------------------------------------
+
+/// f(arg) as an exact number, where it's one by an identity: f(0) for the functions that
+/// are 0 or 1 there (what F(b) − F(a) leaves when a bound is 0: sin(0), cos(0), e⁰), and
+/// ln(1) = 0, ln(e) = 1 (log is the natural log here too: d/dx eˣ once printed ln(e)·eˣ),
+/// and the six trig functions at multiples of π/2 (`trig_at_quarter_turn`: sin(π) = 0,
+/// what F(π) − F(0) leaves). Every one is defined there, so no condition is lost
+/// (tan(π/2) stays as it is). `None` for everything else.
+pub(super) fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
+    let is = |n: i64| arg.as_number().is_some_and(|value| value.is_exact() && value.is_int(n));
+    let zero = Number::int(0);
+    let one = Number::int(1);
+    match f {
+        Func::Ln | Func::Log if is(1) => Some(zero),
+        Func::Ln | Func::Log => (*arg == atom(Atom::Const(Constant::E))).then_some(one),
+        Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot => trig_at_quarter_turn(f, arg),
+        Func::Asin
+        | Func::Atan
+        | Func::Sinh
+        | Func::Tanh
+        | Func::Asinh
+        | Func::Atanh
+        | Func::Sqrt
+        | Func::Cbrt
+        | Func::Abs
+        | Func::Sign
+        | Func::Floor
+        | Func::Ceil
+        | Func::Erf => is(0).then_some(zero),
+        Func::Cosh | Func::Exp | Func::Sech | Func::Erfc | Func::Factorial => is(0).then_some(one),
+        // no identity used here (some have values elsewhere: acos(1) = 0, Γ(1) = 1)
+        Func::Acos
+        | Func::Acosh
+        | Func::Asec
+        | Func::Acsc
+        | Func::Acot
+        | Func::Csch
+        | Func::Coth
+        | Func::Asech
+        | Func::Acsch
+        | Func::Acoth
+        | Func::Gamma
+        | Func::Lgamma
+        | Func::Digamma => None,
+    }
+}
+
+/// A trig function of an exact multiple of π/2 (0 included), as an exact number: from
+/// (sin, cos) at the quarter turn, (0, 1), (1, 0), (0, −1) or (−1, 0), the others as their
+/// ratios. `None` where it's undefined (tan(π/2), csc(π), cot(0)), or for any other
+/// argument.
+pub(super) fn trig_at_quarter_turn(f: Func, arg: &Canon) -> Option<Number> {
+    let multiple_of_pi = match arg.as_number() {
+        Some(Number::Exact(r)) if r.is_zero() => Rational::ZERO,
+        Some(_) => return None,
+        None => {
+            let [(product, Number::Exact(r))] = arg.terms.iter().collect::<Vec<_>>()[..] else { return None };
+            let pi = Product(BTreeMap::from([(Atom::Const(Constant::Pi), 1)]));
+            if !is_zero(&arg.constant) || *product != pi {
+                return None;
+            }
+            r.clone()
+        }
+    };
+    // which quarter turn, 0 to 3: 2·(the multiple), a whole number, modulo 4
+    let quarters = multiple_of_pi.checked_mul(&Rational::integer(2))?.to_integer()?;
+    let turn = quarters.magnitude_rem(4);
+    let turn = if quarters.signum() < 0 { (4 - turn) % 4 } else { turn };
+    let (sin, cos): (i64, i64) = [(0, 1), (1, 0), (0, -1), (-1, 0)][usize::try_from(turn).ok()?];
+    // n/d for d ∈ {−1, 0, 1}: n·d, or undefined
+    let ratio = |n: i64, d: i64| (d != 0).then_some(n * d);
+    let value = match f {
+        Func::Sin => Some(sin),
+        Func::Cos => Some(cos),
+        Func::Tan => ratio(sin, cos),
+        Func::Sec => ratio(1, cos),
+        Func::Csc => ratio(1, sin),
+        Func::Cot => ratio(cos, sin),
+        _ => None,
+    }?;
+    Some(Number::int(value))
+}
+
+/// f(arg) as one node: its exact value where it has one (`exact_value`, `radical`), or an
+/// atom.
+pub(super) fn call(f: Func, arg: Box<Canon>) -> Canon {
+    match exact_value(f, &arg) {
+        Some(value) => number(value),
+        None if f == Func::Sqrt => match radical(&arg) {
+            Some(root) => root,
+            None => atom(Atom::Call(f, arg)),
+        },
+        None => atom(Atom::Call(f, arg)),
+    }
+}
+
+// ---- whole numbers (C4c) ----------------------------------------------------
+//
+// A `{n in Z}` guard says n is a whole number; below it Canon uses that for the sign
+// (−1)ⁿ (`parity`) and the trig functions at r + π·m (`shifted`). Nothing else changes: a
+// tree with no such guard builds exactly as before.
+
+/// The variables the `{n in Z}` guards at the top of `expr` name: known all the way down,
+/// since guards are lifted to the top when parsed. (One set for the whole walk: a set per
+/// level, for guards deeper down, put the deepest `hessdet` in tests/stress.rs past half
+/// the stack.)
+pub(super) fn integers_named(expr: &Expr) -> Integers {
+    let Expr::Guarded(_, conditions) = expr else { return Integers::new() };
+    conditions
+        .iter()
+        .filter_map(|c| if let Condition::Integer(Expr::Var(name)) = c { Some(name.clone()) } else { None })
+        .collect()
+}
+
+/// A whole number written with whole variables: c + Σ kᵥ·v, every k and c whole and some
+/// k ≠ 0. Only its parity matters here: whether c is odd, and the variables whose k is.
+pub(super) struct Whole {
+    pub(super) odd: bool,
+    pub(super) odd_vars: Vec<String>,
+}
+
+/// `m` as a `Whole`, when it is one: an exact whole number plus exact whole multiples of
+/// variables in `integers` (each to the power 1), at least one of them.
+pub(super) fn whole(m: &Canon, integers: &Integers) -> Option<Whole> {
+    let odd = |n: &Number| n.exact_integer().map(|k| !k.is_even());
+    let mut whole = Whole { odd: odd(&m.constant)?, odd_vars: Vec::new() };
+    for (product, k) in &m.terms {
+        let [(Atom::Var(v), 1)] = product.0.iter().map(|(a, &p)| (a, p)).collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        if !integers.contains(v) {
+            return None;
+        }
+        if odd(k)? {
+            whole.odd_vars.push(v.clone());
+        }
+    }
+    (!m.terms.is_empty()).then_some(whole)
+}
+
+impl Whole {
+    /// (−1) to this: ±1 times (−1)ᵛ for each odd variable, (−1)^(2n + 1) = −1.
+    pub(super) fn sign(&self) -> Option<Canon> {
+        let factors = self.odd_vars.iter().map(|v| (Atom::Parity(v.clone()), 1)).collect();
+        from_term(Number::int(if self.odd { -1 } else { 1 }), factors)
+    }
+}
+
+/// base^exponent when base is −1 and the exponent a whole number in whole variables
+/// (`Whole`): (−1)^(2n) is 1, (−1)^(n + 1) is −(−1)ⁿ. `None` for anything else.
+#[inline(never)]
+pub(super) fn parity(base: &Canon, exponent: &Canon, integers: &Integers) -> Option<Canon> {
+    if integers.is_empty() || !base.as_number().is_some_and(|b| b.is_exact() && b.is_int(-1)) {
+        return None;
+    }
+    whole(exponent, integers)?.sign()
+}
+
+/// f(r + π·m) as a sign times f(r) (see `shifted`).
+pub(super) struct Shift {
+    pub(super) sign: Canon,
+    pub(super) value: Canon,
+}
+
+/// A trig function at r + π·m, m a `Whole` (the terms of the argument that are a whole
+/// multiple of π times a whole variable, and π's own whole multiple): sin, cos, sec and
+/// csc are (−1)ᵐ times their value at r, tan and cot their value at r. So sin(π·n) is 0,
+/// cos(π·n) is (−1)ⁿ, sin(x + 2π·n) is sin(x). csc and cot at π·m alone aren't changed:
+/// they're undefined there, as written. `None` for anything else.
+#[inline(never)]
+pub(super) fn shifted(f: Func, arg: &Canon, integers: &Integers) -> Option<Shift> {
+    use Func::{Cos, Cot, Csc, Sec, Sin, Tan};
+    if integers.is_empty() || !matches!(f, Sin | Cos | Tan | Sec | Csc | Cot) {
+        return None;
+    }
+    // π·(n + 1) is a product: its sums multiplied out, it's π·n + π
+    shifted_as_written(f, arg, integers)
+        .or_else(|| shifted_as_written(f, &arg.expanded_on_top().ok().filter(|e| e != arg)?, integers))
+}
+
+/// `shifted`, reading the argument's terms as they are.
+pub(super) fn shifted_as_written(f: Func, arg: &Canon, integers: &Integers) -> Option<Shift> {
+    use Func::{Cot, Csc, Tan};
+    let pi = Atom::Const(Constant::Pi);
+    let (mut m, mut r) = (number(Number::int(0)), number(arg.constant.clone()));
+    for (product, k) in &arg.terms {
+        let whole_multiple = k.exact_integer().is_some() && product.0.get(&pi) == Some(&1);
+        let mut rest = product.0.clone();
+        rest.remove(&pi);
+        let in_m = whole_multiple
+            && match rest.iter().collect::<Vec<_>>()[..] {
+                [] => true,
+                [(Atom::Var(v), 1)] => integers.contains(v),
+                _ => false,
+            };
+        if in_m {
+            add_term(&mut m, Product(rest), k.clone())?;
+        } else {
+            add_term(&mut r, product.clone(), k.clone())?;
+        }
+    }
+    let m = whole(&m, integers)?;
+    let r = settle(r)?;
+    if r.as_number().is_some_and(|n| is_zero(&n)) && matches!(f, Csc | Cot) {
+        return None;
+    }
+    let sign = if matches!(f, Tan | Cot) { number(Number::int(1)) } else { m.sign()? };
+    Some(Shift { sign, value: call(f, Box::new(r)) })
+}
+
+/// √q for an exact q > 0, in the one form a square root of a fraction has here (C4): a
+/// fraction times √m, m whole with its square part taken out (`Integer::square_part`) and
+/// the denominator cleared, as SymPy writes them: √8 = 2√2, √4 = 2, √(1/2) = √2/2.
+/// `None` for anything else (√x, √π and √(−1) stay atoms; √0 is `exact_value`'s).
+pub(super) fn radical(arg: &Canon) -> Option<Canon> {
+    let Number::Exact(q) = arg.as_number()? else { return None };
+    if q.signum() <= 0 {
+        return None;
+    }
+    // √(a/b) = √(a·b)/b
+    let (k, m) = q.numer().checked_mul(q.denom())?.square_part()?;
+    let coefficient = Rational::of(k, q.denom().clone())?;
+    if m == Integer::ONE {
+        return Some(number(Number::Exact(coefficient)));
+    }
+    let root = Atom::Call(Func::Sqrt, Box::new(number(Number::Exact(Rational::from(m)))));
+    from_term(Number::Exact(coefficient), BTreeMap::from([(root, 1)]))
+}
+
+/// The sign of a + b·√m (a ≠ 0 and b exact, m from `radical`), exactly: what a root from
+/// the quadratic formula needs to be checked against a condition (C4). With a and b of one
+/// sign, that sign; otherwise the larger of a² and b²·m decides (they're never equal: √m is
+/// irrational). `None` for any other shape, or on overflow.
+pub(super) fn quadratic_irrational_sign(a: &Number, product: &Product, b: &Number) -> Option<Ordering> {
+    let (Number::Exact(a), Number::Exact(b)) = (a, b) else { return None };
+    let [(root, 1)] = product.0.iter().map(|(atom, &k)| (atom, k)).collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    let m = radical_base(root)?;
+    let (sa, sb) = (a.signum(), b.signum());
+    if sa == 0 || sa == sb {
+        return Some(sb.cmp(&0));
+    }
+    let a_squared = a.checked_mul(a)?;
+    let b_squared_m = b.checked_mul(b)?.checked_mul(&m)?;
+    Some(if a_squared > b_squared_m { sa.cmp(&0) } else { sb.cmp(&0) })
+}
+
+/// The whole number m ≥ 2 when `a` is √m (made by `radical`, so m has no square part).
+pub(super) fn radical_base(a: &Atom) -> Option<Rational> {
+    let Atom::Call(Func::Sqrt, arg) = a else { return None };
+    match arg.as_number()? {
+        Number::Exact(m) if m.is_integer() && m.signum() > 0 && m != Rational::ONE => Some(m),
+        Number::Exact(_) | Number::Approx(_) => None,
+    }
+}

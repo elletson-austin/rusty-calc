@@ -1,0 +1,456 @@
+//! Arithmetic on canonical forms: sums, products, powers, Gaussian terms.
+
+use super::*;
+
+/// The atom `c` is, when it's one atom alone (coefficient 1, power 1).
+pub(super) fn lone_atom(c: &Canon) -> Option<&Atom> {
+    let (product, coefficient) = c.terms.iter().next()?;
+    let mut atoms = product.0.iter();
+    match (c.terms.len(), is_zero(&c.constant), coefficient.is_int(1), atoms.next(), atoms.next()) {
+        (1, true, true, Some((a, 1)), None) => Some(a),
+        _ => None,
+    }
+}
+
+/// The exponent as a whole number, if it is one (and fits an i64).
+pub(super) fn whole_power(exponent: &Canon) -> Option<i64> {
+    exponent.as_number().and_then(|n| n.exact_integer()).and_then(|n| n.to_i64())
+}
+
+pub(super) fn is_zero(n: &Number) -> bool {
+    n.is_int(0)
+}
+
+pub(super) fn number(n: Number) -> Canon {
+    Canon { terms: BTreeMap::new(), constant: n }
+}
+
+pub(super) fn atom(a: Atom) -> Canon {
+    let product = Product(BTreeMap::from([(a, 1)]));
+    Canon { terms: BTreeMap::from([(product, Number::int(1))]), constant: Number::int(0) }
+}
+
+/// a + b.
+pub(super) fn add(mut a: Canon, b: &Canon) -> Option<Canon> {
+    a.constant = Number::fold(BinOp::Add, &a.constant, &b.constant)?;
+    for (product, c) in &b.terms {
+        match a.terms.entry(product.clone()) {
+            Entry::Vacant(slot) => {
+                slot.insert(c.clone());
+            }
+            Entry::Occupied(mut slot) => {
+                let sum = Number::fold(BinOp::Add, slot.get(), c)?;
+                if is_zero(&sum) {
+                    slot.remove();
+                } else {
+                    slot.insert(sum);
+                }
+            }
+        }
+    }
+    Some(a)
+}
+
+/// k·s, distributed over the terms. An exact 0 times anything is exactly 0.
+pub(super) fn scale(s: &Canon, k: &Number) -> Option<Canon> {
+    if is_zero(k) {
+        return Some(number(Number::int(0)));
+    }
+    let constant =
+        if is_zero(&s.constant) { s.constant.clone() } else { Number::fold(BinOp::Mul, k, &s.constant)? };
+    let mut terms = BTreeMap::new();
+    for (product, c) in &s.terms {
+        terms.insert(product.clone(), Number::fold(BinOp::Mul, k, c)?);
+    }
+    Some(Canon { terms, constant })
+}
+
+/// a·b: coefficients multiply, powers of the same atom add.
+pub(super) fn multiply(a: &Canon, b: &Canon) -> Option<Canon> {
+    let ((ca, pa), (cb, pb)) = (as_factor(a), as_factor(b));
+    if is_zero(&ca) || is_zero(&cb) {
+        return Some(number(Number::int(0)));
+    }
+    let mut factors = pa.0;
+    for (atom, k) in pb.0 {
+        add_power(&mut factors, atom, k)?;
+    }
+    from_term(Number::fold(BinOp::Mul, &ca, &cb)?, factors)
+}
+
+/// a^b. Whole-number powers combine with the powers inside a product; any other power is
+/// an atom, unless both are numbers and it works out (approx(2)^approx(0.5)).
+pub(super) fn power(base: &Canon, exponent: &Canon) -> Option<Canon> {
+    if let (Some(a), Some(b)) = (base.as_number(), exponent.as_number())
+        && let Some(value) = Number::fold(BinOp::Pow, &a, &b)
+    {
+        return Some(number(value));
+    }
+    let Some(k) = whole_power(exponent) else {
+        return Some(atom(Atom::Pow(Box::new(base.clone()), Box::new(exponent.clone()))));
+    };
+    if k == 0 {
+        return Some(number(Number::int(1)));
+    }
+    let (c, product) = as_factor(base);
+    let mut factors = BTreeMap::new();
+    for (atom, power) in product.0 {
+        factors.insert(atom, power.checked_mul(k)?);
+    }
+    let coefficient = match Number::fold(BinOp::Pow, &c, &Number::int(k)) {
+        Some(value) => value,
+        None => {
+            add_power(&mut factors, Atom::Num(c), k)?; // 2^1000, 0^-1: kept as written
+            Number::int(1)
+        }
+    };
+    from_term(coefficient, factors)
+}
+
+/// Multiplies in atom^k: adds to its power, removing it if that makes 0.
+pub(super) fn add_power(factors: &mut BTreeMap<Atom, i64>, atom: Atom, k: i64) -> Option<()> {
+    match factors.entry(atom) {
+        Entry::Vacant(slot) => {
+            slot.insert(k);
+        }
+        Entry::Occupied(mut slot) => {
+            let sum = slot.get().checked_add(k)?;
+            if sum == 0 {
+                slot.remove();
+            } else {
+                slot.insert(sum);
+            }
+        }
+    }
+    Some(())
+}
+
+/// A sum seen as a factor: a coefficient times a product. A sum of two or more parts is a
+/// group atom with its leading coefficient taken out (2x + 2 is 2·(x + 1)).
+pub(super) fn as_factor(s: &Canon) -> (Number, Product) {
+    if s.terms.is_empty() {
+        return (s.constant.clone(), Product(BTreeMap::new()));
+    }
+    if is_zero(&s.constant) && s.terms.len() == 1 {
+        let (product, c) = s.terms.iter().next().expect("one term");
+        return (c.clone(), product.clone());
+    }
+    let lead = s.terms.values().next().expect("a group has a term").clone();
+    let normalized = match &lead {
+        Number::Exact(q) if *q == Rational::ONE => None,
+        Number::Exact(q) => divide(s, q).map(|group| (lead.clone(), group)),
+        // dividing by an approximate number isn't exact, but negating is: the first
+        // coefficient that isn't 0 is made positive, so a group and its negative meet
+        Number::Approx(_) => {
+            let mut coefficients = s.terms.values().chain([&s.constant]).map(|n| n.to_f64());
+            let negative = coefficients.find(|&x| x != 0.0).is_some_and(|x| x < 0.0);
+            negative.then(|| (Number::int(-1), scale(s, &Number::int(-1)).expect("negating never overflows")))
+        }
+    };
+    // an exact lead of 1, a positive approximate one, or dividing overflowed: as it is
+    let (c, group) = normalized.unwrap_or_else(|| (Number::int(1), s.clone()));
+    // dividing can leave a part to multiply out (−2·(pi + approx(0)) − 2, over −2, has
+    // 1·(pi + approx(0)) in it): then it's a different sum, seen as a factor afresh
+    if let Some(settled) = settle(group.clone())
+        && settled != group
+        && let (k, product) = as_factor(&settled)
+        && let Some(coefficient) = Number::fold(BinOp::Mul, &c, &k)
+    {
+        return (coefficient, product);
+    }
+    (c, Product(BTreeMap::from([(Atom::Group(Box::new(group)), 1)])))
+}
+
+/// `s` with every term that is a lone group multiplied out, when its coefficient multiplies
+/// in exactly (see `distribute`) and the group is part of a bigger sum or has no number to
+/// take out (see `stays_a_product`). `from_term` does that as it builds a term, but adding
+/// (3·G − 2·G is 1·G, G + 1) and dividing can make one later; left in, it would print as
+/// a plain sum and read back as a different canonical form.
+pub(super) fn settle(mut s: Canon) -> Option<Canon> {
+    let alone = s.terms.len() == 1 && is_zero(&s.constant);
+    let ready: Vec<(Product, Canon)> = s
+        .terms
+        .iter()
+        .filter_map(|(product, c)| {
+            let g = lone_group(product)?;
+            if alone && stays_a_product(c, g) {
+                return None;
+            }
+            distribute(c, g).map(|d| (product.clone(), d))
+        })
+        .collect();
+    if ready.is_empty() {
+        return Some(s);
+    }
+    for (product, distributed) in ready {
+        s.terms.remove(&product);
+        s = add(s, &distributed)?;
+    }
+    // what was multiplied out can meet a term and make another (bounded: each round
+    // takes a level of groups away)
+    settle(s)
+}
+
+/// The group a product is, when it's one group to the power 1.
+pub(super) fn lone_group(product: &Product) -> Option<&Canon> {
+    let mut atoms = product.0.iter();
+    match (atoms.next(), atoms.next()) {
+        (Some((Atom::Group(g), 1)), None) => Some(g),
+        _ => None,
+    }
+}
+
+/// s/q, keeping exact numbers exact (`None` if one overflows).
+pub(super) fn divide(s: &Canon, q: &Rational) -> Option<Canon> {
+    let divide = |n: &Number| match n {
+        Number::Exact(r) => r.checked_div(q).map(Number::Exact),
+        Number::Approx(_) => Number::fold(BinOp::Div, n, &Number::Exact(q.clone())),
+    };
+    let constant = if is_zero(&s.constant) { s.constant.clone() } else { divide(&s.constant)? };
+    let mut terms = BTreeMap::new();
+    for (product, c) in &s.terms {
+        terms.insert(product.clone(), divide(c)?);
+    }
+    Some(Canon { terms, constant })
+}
+
+/// A coefficient times a product, as a sum: a number power that now works out joins the
+/// coefficient (2^1000·2^-999 is 2), and a lone group is distributed when it has no number
+/// to take out (`(2x + 1)·1` is 2x + 1, but 2·(x + 1) stays: see `stays_a_product`) and
+/// that can be undone exactly (see `distribute`).
+pub(super) fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
+    // (√m)^k = m^⌊k/2⌋ · √m^(k mod 2): √2·√2 is 2, 1/√2 is √2/2 (C4)
+    let radicals: Vec<(Atom, Rational, i64)> = factors
+        .iter()
+        .filter(|&(_, &k)| k != 1)
+        .filter_map(|(a, &k)| radical_base(a).map(|m| (a.clone(), m, k)))
+        .collect();
+    for (root, m, k) in radicals {
+        let whole = i32::try_from(k.div_euclid(2)).ok();
+        if let Some(value) =
+            whole.and_then(|q| m.pow(q)).and_then(|v| Number::fold(BinOp::Mul, &c, &Number::Exact(v)))
+        {
+            c = value;
+            if k.rem_euclid(2) == 0 {
+                factors.remove(&root);
+            } else {
+                factors.insert(root, 1);
+            }
+        }
+    }
+    // iᵏ = (−1)^⌊k/2⌋ · i^(k mod 2): i² is −1, 1/i is −i (C4b)
+    let i = Atom::Const(Constant::I);
+    if let Some(&k) = factors.get(&i)
+        && k != 1
+    {
+        if k.div_euclid(2).rem_euclid(2) == 1 {
+            c = -c;
+        }
+        if k.rem_euclid(2) == 0 {
+            factors.remove(&i);
+        } else {
+            factors.insert(i, 1);
+        }
+    }
+    // ((−1)ⁿ)ᵏ is (−1)ⁿ for odd k, 1 for even (C4c)
+    let even: Vec<(Atom, i64)> = factors
+        .iter()
+        .filter(|&(a, &k)| matches!(a, Atom::Parity(_)) && k != 1)
+        .map(|(a, &k)| (a.clone(), k))
+        .collect();
+    for (parity, k) in even {
+        if k.rem_euclid(2) == 0 {
+            factors.remove(&parity);
+        } else {
+            factors.insert(parity, 1);
+        }
+    }
+    if let Some(number) = gaussian_term(&mut c, &mut factors) {
+        return Some(number);
+    }
+    let numbers: Vec<(Number, i64)> = factors
+        .iter()
+        .filter_map(|(atom, &k)| {
+            let Atom::Num(n) = atom else { return None };
+            Some((n.clone(), k))
+        })
+        .collect();
+    for (n, k) in numbers {
+        let worked_out =
+            Number::fold(BinOp::Pow, &n, &Number::int(k)).and_then(|v| Number::fold(BinOp::Mul, &c, &v));
+        if let Some(value) = worked_out {
+            c = value;
+            factors.remove(&Atom::Num(n));
+        } else if n.to_f64() == 0.0 && k < -1 {
+            // 0 to any negative power is the same hole: 1/0^2 would read back as 1/0
+            factors.insert(Atom::Num(n), -1);
+        }
+    }
+    if is_zero(&c) {
+        return Some(number(Number::int(0)));
+    }
+    if factors.is_empty() {
+        return Some(number(c));
+    }
+    if factors.len() == 1
+        && let Some((Atom::Group(sum), 1)) = factors.iter().next()
+        && !stays_a_product(&c, sum)
+        && let Some(distributed) = distribute(&c, sum)
+    {
+        return Some(distributed);
+    }
+    Some(Canon { terms: BTreeMap::from([(Product(factors), c)]), constant: Number::int(0) })
+}
+
+/// An exact complex number a + b·i as a pair of rationals (C4b; values.md decision 4: the
+/// exact complex numbers are Canon's a + b·i, `Number` is unchanged).
+pub(super) type Gaussian = (Rational, Rational);
+
+/// The groups of a term that are exact complex numbers a + b·i, multiplied into its
+/// coefficient and its i (C4b): c·iᵉ·∏(a + b·i)ᵏ worked out exactly, so (1 + i)² is 2i and
+/// 1/(1 + i) is 1/2 − i/2. A term that is that number alone is returned as the number;
+/// with other factors (x·(1 + i)) what's left of it goes back into `c` and `factors`: a
+/// real or imaginary number, or b times one group i + a/b (lead 1, like any group). `None`,
+/// with nothing changed, when c is approximate, no group is such a number, or a number
+/// overflows (past `MAX_BITS`, which also bounds the powers).
+pub(super) fn gaussian_term(c: &mut Number, factors: &mut BTreeMap<Atom, i64>) -> Option<Canon> {
+    let Number::Exact(q) = &*c else { return None };
+    let groups: Vec<(Atom, Gaussian, i64)> = factors
+        .iter()
+        .filter_map(|(a, &k)| {
+            let Atom::Group(g) = a else { return None };
+            gaussian(g).map(|z| (a.clone(), z, k))
+        })
+        .collect();
+    if groups.is_empty() {
+        return None;
+    }
+    let i = Atom::Const(Constant::I);
+    let mut w =
+        if factors.contains_key(&i) { (Rational::ZERO, q.clone()) } else { (q.clone(), Rational::ZERO) };
+    for (_, z, k) in &groups {
+        w = gaussian_mul(&w, &gaussian_pow(z, *k)?)?;
+    }
+    let (re, im) = w;
+    let others = factors.len() - groups.len() - usize::from(factors.contains_key(&i));
+    if others == 0 {
+        return Some(gaussian_canon(re, im));
+    }
+    let lead_one = if re.is_zero() || im.is_zero() { None } else { Some(re.checked_div(&im)?) };
+    for (a, ..) in groups {
+        factors.remove(&a);
+    }
+    factors.remove(&i);
+    match lead_one {
+        None if im.is_zero() => *c = Number::Exact(re),
+        None => {
+            *c = Number::Exact(im);
+            factors.insert(i, 1);
+        }
+        Some(ratio) => {
+            *c = Number::Exact(im);
+            factors.insert(Atom::Group(Box::new(gaussian_canon(ratio, Rational::ONE))), 1);
+        }
+    }
+    None
+}
+
+/// The exact complex number a group is: a + b·i with a and b exact (b ≠ 0, since i is in it).
+pub(super) fn gaussian(group: &Canon) -> Option<Gaussian> {
+    let Number::Exact(a) = &group.constant else { return None };
+    let [(product, Number::Exact(b))] = group.terms.iter().collect::<Vec<_>>()[..] else { return None };
+    let i = Product(BTreeMap::from([(Atom::Const(Constant::I), 1)]));
+    (*product == i).then(|| (a.clone(), b.clone()))
+}
+
+/// a + b·i as a canonical form.
+pub(super) fn gaussian_canon(a: Rational, b: Rational) -> Canon {
+    let mut terms = BTreeMap::new();
+    if !b.is_zero() {
+        terms.insert(Product(BTreeMap::from([(Atom::Const(Constant::I), 1)])), Number::Exact(b));
+    }
+    Canon { terms, constant: Number::Exact(a) }
+}
+
+/// (a + bi)(c + di) = (ac − bd) + (ad + bc)i.
+pub(super) fn gaussian_mul((a, b): &Gaussian, (c, d): &Gaussian) -> Option<Gaussian> {
+    let re = a.checked_mul(c)?.checked_sub(&b.checked_mul(d)?)?;
+    let im = a.checked_mul(d)?.checked_add(&b.checked_mul(c)?)?;
+    Some((re, im))
+}
+
+/// zᵏ by repeated squaring (at most 64 squarings; the numbers' size stops it sooner), for
+/// z ≠ 0; a negative k is a power of 1/z = (a − bi)/(a² + b²).
+pub(super) fn gaussian_pow(z: &Gaussian, k: i64) -> Option<Gaussian> {
+    let mut base = if k < 0 {
+        let (a, b) = z;
+        let norm = a.checked_mul(a)?.checked_add(&b.checked_mul(b)?)?;
+        (a.checked_div(&norm)?, (-b).checked_div(&norm)?)
+    } else {
+        z.clone()
+    };
+    let mut result = (Rational::ONE, Rational::ZERO);
+    let mut k = k.unsigned_abs();
+    while k > 0 {
+        if k & 1 == 1 {
+            result = gaussian_mul(&result, &base)?;
+        }
+        k >>= 1;
+        if k > 0 {
+            base = gaussian_mul(&base, &base)?;
+        }
+    }
+    Some(result)
+}
+
+/// Whether c·(group), as a whole expression, stays a product (C2 decision 5): when it has a
+/// number to take out, so 2·(x + 1) stays and `factor` can show its content. Not a sign
+/// (−(x + 1) is −x − 1), nor what only clears the group's fractions: 2·(x + 1/2) is 2x + 1,
+/// a sum with whole coefficients and nothing in common (see `whole_multiplier`). Inside a
+/// bigger sum, a group is always multiplied out (`settle`), so x + 1 − (x + 1) cancels.
+pub(super) fn stays_a_product(c: &Number, group: &Canon) -> bool {
+    if c.is_int(1) || c.is_int(-1) {
+        return false; // the sum itself (pi − 1/2 has 1/2 in common, but it's written as a sum)
+    }
+    let left = match (c, whole_multiplier(group)) {
+        (Number::Exact(q), Some(m)) => q.checked_div(&m).map(Number::Exact),
+        _ => Some(c.clone()),
+    };
+    !left.is_some_and(|n| n.is_int(1) || n.is_int(-1))
+}
+
+/// The smallest whole number m making every coefficient of `group` (lead 1) whole: the
+/// lcm of their denominators, so m·group has whole coefficients with nothing in common
+/// (the lead is m; every prime of m is all of some denominator's, which the numerator over
+/// it doesn't share). `None` when a coefficient is approximate or the lcm overflows.
+pub(super) fn whole_multiplier(group: &Canon) -> Option<Rational> {
+    let mut m = Integer::ONE;
+    for n in group.terms.values().chain([&group.constant]) {
+        let Number::Exact(q) = n else { return None };
+        m = m.checked_lcm(q.denom())?;
+    }
+    Some(Rational::from(m))
+}
+
+/// c·(sum) multiplied out, when taking c back out (as `as_factor` does when the sum is used
+/// as a factor) gives back exactly the same sum; otherwise reading the printed form would
+/// give a different canonical form. So: a sign, which is exact for any number, or an exact
+/// c times exact numbers with nothing overflowing. `None` keeps c·(sum) as a term:
+/// 3·approx(0.1)/3 isn't approx(0.1) in floats, and a product past `MAX_BITS` is no number.
+pub(super) fn distribute(c: &Number, sum: &Canon) -> Option<Canon> {
+    let q = match c {
+        _ if c.is_int(1) || c.is_int(-1) => return scale(sum, c),
+        Number::Exact(q) => q,
+        Number::Approx(_) => return None,
+    };
+    let times = |n: &Number| match n {
+        Number::Exact(r) => r.checked_mul(q).map(Number::Exact),
+        Number::Approx(_) => None,
+    };
+    let constant = if is_zero(&sum.constant) { sum.constant.clone() } else { times(&sum.constant)? };
+    let mut terms = BTreeMap::new();
+    for (product, coefficient) in &sum.terms {
+        terms.insert(product.clone(), times(coefficient)?);
+    }
+    Some(Canon { terms, constant })
+}

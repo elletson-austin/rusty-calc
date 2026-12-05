@@ -1,0 +1,162 @@
+//! Combining canonical parts back into a form, and the guards (Pieces) an expression implies.
+
+use super::*;
+
+/// The canonical form of one node, from its children's (in `children`'s order). Out of
+/// `walk`'s frame, which every level of a tree takes.
+#[inline(never)]
+pub(super) fn combine(expr: &Expr, parts: Vec<Canon>, integers: &Integers) -> Option<Canon> {
+    if let Some(shape) = Shape::of(expr) {
+        return settle(atom(Atom::Analysis(shape, parts)));
+    }
+    let mut parts = parts.into_iter();
+    let mut next = || Box::new(parts.next().expect("a canonical form for each child"));
+    settle(match expr {
+        Expr::Num(n) => number(n.clone()),
+        Expr::Const(c) => atom(Atom::Const(*c)),
+        Expr::Var(name) => atom(Atom::Var(name.clone())),
+        Expr::Neg(_) => scale(&next(), &Number::int(-1))?,
+        Expr::Bin(op, ..) => {
+            let (a, b) = (*next(), *next());
+            match op {
+                BinOp::Add => add(a, &b)?,
+                BinOp::Sub => add(a, &scale(&b, &Number::int(-1))?)?,
+                BinOp::Mul => multiply(&a, &b)?,
+                BinOp::Div => multiply(&a, &power(&b, &number(Number::int(-1)))?)?,
+                BinOp::Pow => match parity(&a, &b, integers) {
+                    Some(sign) => sign,
+                    None => power(&a, &b)?,
+                },
+            }
+        }
+        Expr::Call(f, _) => {
+            let arg = next();
+            match shifted(*f, &arg, integers) {
+                Some(Shift { sign, value }) => multiply(&sign, &value)?,
+                None => call(*f, arg),
+            }
+        }
+        Expr::Call2(f, ..) => atom(Atom::Call2(*f, next(), next())),
+        Expr::Diff(_, var) => atom(Atom::Diff(next(), var.clone())),
+        Expr::Integrate { var, .. } => {
+            atom(Atom::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() })
+        }
+        Expr::RootSum { var, .. } => atom(Atom::RootSum { poly: next(), var: var.clone(), body: next() }),
+        Expr::Sum { .. } | Expr::Piecewise { .. } => unreachable!("made into an atom above"),
+        // the value; its conditions are pieces that must hold (`note`), which is how
+        // `simplify` gives them back as guards
+        Expr::Guarded(..) => *next(),
+    })
+}
+
+/// Adds the pieces of one node that must be defined, from its children's canonical forms.
+#[inline(never)]
+pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, integers: &Integers) {
+    let alone = |a: Atom| Piece::Defined(atom(a));
+    let child = |i: usize| Box::new(parts[i].clone());
+    match expr {
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) | Expr::Neg(_) | Expr::Diff(..) => {}
+        Expr::Bin(BinOp::Add | BinOp::Sub | BinOp::Mul, ..) => {}
+        Expr::Bin(BinOp::Div, ..) => nonzero(&parts[1], pieces),
+        Expr::Bin(BinOp::Pow, ..) => match whole_power(&parts[1]) {
+            Some(k) if k < 0 => nonzero(&parts[0], pieces),
+            Some(_) => {}
+            // (−1)ⁿ for n ∈ ℤ is ±1, defined (C4c)
+            None if parity(&parts[0], &parts[1], integers).is_some() => {}
+            None => {
+                if let Some(p) = power(&parts[0], &parts[1]) {
+                    pieces.insert(Piece::Defined(p));
+                }
+            }
+        },
+        Expr::Call(f, _) if f.is_total() => {}
+        // tan(x + π·n) is tan(x): defined where that is (C4c)
+        Expr::Call(f, _) => match shifted(*f, &parts[0], integers) {
+            Some(Shift { value, .. }) if value.as_number().is_some() => {}
+            Some(Shift { value, .. }) => {
+                pieces.insert(Piece::Defined(value));
+            }
+            None => {
+                pieces.insert(alone(Atom::Call(*f, child(0))));
+            }
+        },
+        Expr::Call2(Func2::Min | Func2::Max, ..) => {}
+        Expr::Call2(f @ (Func2::Polygamma | Func2::Beta | Func2::BesselJ), ..) => {
+            pieces.insert(alone(Atom::Call2(*f, child(0), child(1))));
+        }
+        Expr::Integrate { var, .. } => {
+            pieces.insert(alone(Atom::Integrate {
+                f: child(0),
+                var: var.clone(),
+                lo: child(1),
+                hi: child(2),
+            }));
+        }
+        // defined where every ln in its body is: like an integral, the whole must be
+        Expr::RootSum { var, .. } => {
+            pieces.insert(alone(Atom::RootSum { poly: child(0), var: var.clone(), body: child(1) }));
+        }
+        // defined where every term, or the chosen piece, is: noted whole
+        Expr::Sum { .. } | Expr::Piecewise { .. } => {
+            if let Some(shape) = Shape::of(expr) {
+                pieces.insert(alone(Atom::Analysis(shape, parts.to_vec())));
+            }
+        }
+        Expr::Guarded(_, conditions) => {
+            // parts[0] is the value; then each condition's expressions, in order
+            let mut at = 1;
+            for c in conditions {
+                let n = c.exprs().len();
+                let mine = &parts[at..at + n];
+                at += n;
+                match c {
+                    Condition::NonZero(_) => nonzero(&mine[0], pieces),
+                    Condition::Defined(_) => {
+                        pieces.insert(Piece::Defined(mine[0].clone()));
+                    }
+                    Condition::Compare { ops, .. } => {
+                        pieces.insert(Piece::Holds(mine.to_vec(), ops.clone()));
+                    }
+                    Condition::Integer(_) => {
+                        pieces.insert(Piece::Integer(mine[0].clone()));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Notes that `s` must not be 0: each of its factors (a sum that is one factor is noted
+/// as itself, with its leading coefficient taken out, since that doesn't change where it's
+/// 0). A number is noted too; `simplify` drops the ones that aren't 0.
+pub(super) fn nonzero(s: &Canon, pieces: &mut BTreeSet<Piece>) {
+    let (c, product) = as_factor(s);
+    if product.0.is_empty() {
+        pieces.insert(Piece::NonZero(number(c)));
+    }
+    for a in product.0.into_keys() {
+        pieces.insert(Piece::NonZero(match a {
+            Atom::Group(sum) => *sum,
+            Atom::Parity(_) => continue, // ±1 (C4c)
+            a => atom(a),
+        }));
+    }
+}
+
+/// Adds what `pieces` imply: ln(u) defined means u > 0, and u^(−1/2) defined means
+/// u ≠ 0, so both say u ≠ 0. (Used on a result's pieces: `diff(x^x)` keeps ln(x), so the
+/// x/x it cancelled lost nothing.)
+pub(crate) fn add_implied(pieces: &mut BTreeSet<Piece>) {
+    let mut implied = BTreeSet::new();
+    for piece in pieces.iter() {
+        let Piece::Defined(c) = piece else { continue };
+        match lone_atom(c) {
+            Some(Atom::Call(Func::Ln | Func::Log, u)) => nonzero(u, &mut implied),
+            Some(Atom::Pow(base, exponent)) if exponent.as_number().is_some_and(|n| n.is_negative()) => {
+                nonzero(base, &mut implied)
+            }
+            _ => {}
+        }
+    }
+    pieces.append(&mut implied);
+}
