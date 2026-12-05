@@ -9,13 +9,12 @@
 //! The parameter is always `t`, which can't be defined, so no definition can shadow it.
 //! The bounds are expressions with no variables (`2*pi`, or a defined constant).
 
-use crate::definitions::Definitions;
-use crate::equation::Axis;
+use crate::axis::{Axis, Point};
+use crate::defined::Definitions;
 pub use crate::lang::components::split_tuple;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::{Compiled, compile};
-use crate::sampling::Point;
 use crate::work_out::parse_with;
 
 /// t's range when none is given. Most coursework curves (circles, helices, cycloids)

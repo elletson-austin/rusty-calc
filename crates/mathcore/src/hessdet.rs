@@ -15,7 +15,7 @@ use std::fmt;
 
 use crate::cas::calculus::{diff, hessian_det};
 use crate::cas::simplify::simplify;
-use crate::definitions::Definitions;
+use crate::defined::Definitions;
 use crate::equation::{Equation, equation_over, parse_equation_with};
 use crate::lang::error::{MathError, Result};
 use crate::numeric::compile::{Compiled, compile};

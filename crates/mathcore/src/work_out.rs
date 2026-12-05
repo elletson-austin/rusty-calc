@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::definitions::Definitions;
+use crate::defined::{Constants, Definitions};
 use crate::field_ops::{FieldOp, Operand, apply};
 use crate::lang::analysis::sum_call;
 use crate::lang::components::{MARK, marked_name, rewrite_fields};
@@ -25,8 +25,8 @@ use crate::lang::number::Number;
 use crate::lang::parser::{TOO_DEEP, read};
 use crate::lang::syntax::{Syntax, SyntaxCondition};
 use crate::lang::tokenizer::UNIT_VECTORS;
+use crate::linearization::tangent_call;
 use crate::numeric::compile::compile;
-use crate::tangent::tangent_call;
 
 /// Parses `text` with only the built-in names.
 pub fn parse(text: &str) -> Result<Expr> {
@@ -37,17 +37,6 @@ pub fn parse(text: &str) -> Result<Expr> {
 /// becomes its body with the arguments put in.
 pub fn parse_with(text: &str, defs: &Definitions) -> Result<Expr> {
     parse_in(text, defs, &BTreeSet::new())
-}
-
-/// What a defined constant becomes when it's worked out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Constants {
-    /// Its value: what every plot, `diff` and the CAS get.
-    Values,
-    /// Its name, a variable: for the GPU's text, which reads constants as inputs, so a new
-    /// value doesn't change the text (G4, docs/design/gpu-compute.md). In functions' bodies
-    /// too (`Definitions::call`).
-    Names,
 }
 
 /// Like `parse_with`, with `params` also read as (possibly multi-letter) variable names.

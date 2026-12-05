@@ -9,7 +9,7 @@ mod ratchet_common;
 use std::collections::BTreeMap;
 
 /// Counts on 2026-12-03 (the text `_ =>`, wherever it is, 129 in all after O7f).
-const COUNTS: [(&str, usize); 52] = [
+const COUNTS: [(&str, usize); 53] = [
     ("crates/app/src/editor.rs", 4),
     ("crates/app/src/editor_keys.rs", 2),
     ("crates/app/src/files.rs", 1),
@@ -39,6 +39,7 @@ const COUNTS: [(&str, usize); 52] = [
     ("crates/mathcore/src/cas/trig_integrals.rs", 4),
     ("crates/mathcore/src/definitions.rs", 1),
     ("crates/mathcore/src/equation.rs", 1),
+    ("crates/mathcore/src/linearization.rs", 2), // moved with `linearize` out of tangent.rs (O7b): the same arms
     ("crates/mathcore/src/exact/integer.rs", 3),
     ("crates/mathcore/src/exact/nat.rs", 1),
     ("crates/mathcore/src/lang/parser.rs", 4),
@@ -53,7 +54,7 @@ const COUNTS: [(&str, usize); 52] = [
     ("crates/mathcore/src/risch_checks.rs", 1),
     ("crates/mathcore/src/sampling.rs", 1),
     ("crates/mathcore/src/solve.rs", 2),
-    ("crates/mathcore/src/tangent.rs", 3),
+    ("crates/mathcore/src/tangent.rs", 1),
     ("crates/mathcore/src/work_out.rs", 6),
     ("crates/render/src/frame.rs", 1),
     ("crates/render/src/integral.rs", 3),

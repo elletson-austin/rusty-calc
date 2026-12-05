@@ -70,19 +70,22 @@ fn the_check_sees_a_path_that_reaches_up() {
 // O8d: ranks inside a layer. The folders above are checked by `LAYERS`; this checks the
 // files within the top, and within `numeric/`, where the folder rule can't see a cycle.
 // A file may import (`crate::…`) only files of lower rank. Ranks come from the imports
-// as they are; the exemptions are the edges that go up or sideways today (the cycles of
-// O7b, plus two the review missed), and the list may only shrink.
+// as they are; the exemption lists (edges that go up or sideways) are empty since O7b,
+// and stay so: an edge that goes up is moved down, never listed. A list may only shrink.
 
 /// The files directly in `src/`. `lib.rs` re-exports everything and is the top.
-const TOP_RANKS: [(&str, u32); 17] = [
+const TOP_RANKS: [(&str, u32); 20] = [
     ("field_ops", 0),
     ("taylor", 0),
+    ("axis", 0),
+    ("defined", 0),
+    ("linearization", 0),
     ("work_out", 1),
     ("definitions", 2),
     ("equation", 3),
     ("vector", 4),
-    ("sampling", 4),
-    ("parametric", 5),
+    ("parametric", 4),
+    ("sampling", 5),
     ("tangent", 6),
     ("restrict", 6),
     ("hessdet", 6),
@@ -96,12 +99,7 @@ const TOP_RANKS: [(&str, u32); 17] = [
 
 /// (from, to): `from` imports `to`, which is not of lower rank. Remove a line when the
 /// import goes; never add one (give the file a better rank, or move the code).
-const TOP_EXEMPT: [(&str, &str); 4] = [
-    ("work_out", "definitions"), // work_out names `Definitions` (O7b)
-    ("work_out", "tangent"),     // a tangent call is worked out while parsing (O7b)
-    ("definitions", "equation"), // O7b
-    ("sampling", "parametric"),  // not in O7b: found by this test
-];
+const TOP_EXEMPT: [(&str, &str); 0] = [];
 
 const NUMERIC_RANKS: [(&str, u32); 16] = [
     ("grid", 1),

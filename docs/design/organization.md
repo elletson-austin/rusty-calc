@@ -408,6 +408,30 @@ broken by the same `compile -> root_sum` edge.) `lib.rs` has no `crate::` import
 ranked top and not checked. A file with no rank, or a `crate::{…}` import the test can't
 read, fails with what to do. Not refactored: the ranks fit the code as it is.
 
+**O7b as built (2026-12-04).** Every exemption of O8d is gone; both lists in `layers.rs`
+are empty and must stay so. Pure moves, no behavior change, `mathcore`'s exports unchanged
+(`lib.rs` takes each name from its new file). Each cycle:
+- `compile ↔ dual`: `eval_jvp` and `gradient_at` (the only uses of `Dual` in `compile`) are
+  now an `impl Compiled` block in `dual.rs`; `Compiled`'s fields and `eval_node` are
+  `pub(super)` for it. `eval_node`'s frame is untouched.
+- `compile → root_sum → complex → compile`: the `Scalar` trait, `f64`'s impl and
+  `apply`/`apply2` (functions of plain numbers) moved to the new `numeric/scalar.rs`, which
+  `complex`, `root_sum` and `dual` import instead of `compile`. Ranks in `numeric/`:
+  `scalar` 2, `complex` 3, `roots` 4, `root_sum` 5, `compile` 6, `dual` `find_*` `wgsl`
+  `ode` 7.
+- `work_out ↔ definitions`: the resolved set and what reading asks of it (`Definitions`,
+  `Resolved`, `Constants`, the queries and `call`) moved to the new `defined.rs`, rank 0;
+  `definitions.rs` keeps `Definition`, `parse_definition`, `Problem` and the `impl` that
+  builds a set by parsing each body (`new`, `resolve_each`, `resolve`), so it sits above
+  `work_out`. `Definitions`'s fields are `pub(crate)` for that second `impl`.
+- `definitions ↔ equation`: `Axis` moved to the new `axis.rs` (rank 0).
+- `parametric ↔ sampling`: `Point` moved to `axis.rs` too; `sampling` is above `parametric`.
+- `tangent ↔ work_out`: `linearize`, `tangent_call` and what they use moved to the new
+  `linearization.rs` (rank 0); `tangent.rs` keeps the plot (`Tangent`, `parse_tangent_with`).
+Top ranks: `axis` `defined` `field_ops` `linearization` `taylor` 0, `work_out` 1,
+`definitions` 2, `equation` 3, `vector` `parametric` 4, `sampling` 5, the rest as before.
+`lib.rs ↔ work_out` was only `pub use`, not an import; left as it is.
+
 **O8e as built (2026-12-03).** `must_use_candidate` and `return_self_not_must_use` are
 `warn` in the root `Cargo.toml`'s `[workspace.lints.clippy]` (so `-D warnings` makes them
 errors). Why workspace-wide, not per crate: Cargo can't combine `lints.workspace = true`

@@ -19,7 +19,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::definitions::Definitions;
+use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, MAX_DEPTH, depth, free_vars};
 use crate::numeric::compile::{Compiled, compile};

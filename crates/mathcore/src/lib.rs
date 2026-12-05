@@ -30,11 +30,14 @@ mod exact;
 mod lang;
 mod numeric;
 
+mod axis;
 mod critical;
+mod defined;
 mod definitions;
 mod equation;
 mod field_ops;
 mod hessdet;
+mod linearization;
 mod meaning;
 mod ode;
 mod parametric;
@@ -93,12 +96,15 @@ pub use ode::{
 };
 pub use solve::{Answer, NumericRoots, solve_in, solve_with};
 
+pub use axis::{Axis, Point};
 pub use critical::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
+pub use defined::Definitions;
 pub use definitions::{
-    Definition, Definitions, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
+    Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
-pub use equation::{Axis, Equation, graph_of, parse_equation, parse_equation_with};
+pub use equation::{Equation, graph_of, parse_equation, parse_equation_with};
 pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
+pub use linearization::linearize;
 pub use meaning::{Meaning, meaning};
 pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametric_with, split_tuple};
 pub use restrict::{
@@ -106,9 +112,9 @@ pub use restrict::{
     split_restrictions,
 };
 pub use sampling::{
-    ContourLevel, Point, Segment3, sample_contours, sample_curve, sample_parametric, sample_surface,
+    ContourLevel, Segment3, sample_contours, sample_curve, sample_parametric, sample_surface,
 };
-pub use tangent::{Tangent, linearize, parse_tangent_with, split_tangent_text};
+pub use tangent::{Tangent, parse_tangent_with, split_tangent_text};
 pub use taylor::{MAX_TAYLOR_ORDER, taylor};
 pub use vector::{VectorField, vector_call, vector_field, vector_operation_value};
 pub use work_out::{parse, parse_naming_constants, parse_with};

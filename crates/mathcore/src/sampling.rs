@@ -3,14 +3,12 @@
 //! Points that are undefined (sqrt(-1), 1/0) come back as NaN, so callers can
 //! decide how to break the curve or surface there.
 
-use crate::equation::{Axis, Equation};
+use crate::axis::{Axis, Point};
+use crate::equation::Equation;
 use crate::lang::error::{MathError, Result};
 use crate::numeric::contours::{MAX_LEVELS, contour_levels_within, marching_squares};
 use crate::numeric::grid::{Grid, linspace};
 use crate::parametric::Parametric;
-
-/// A point as (x, y, z).
-pub type Point = [f64; 3];
 
 /// Sample a 0- or 1-input equation at `n` points across `domain`.
 ///

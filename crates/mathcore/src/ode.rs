@@ -13,7 +13,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::definitions::Definitions;
+use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::compile;

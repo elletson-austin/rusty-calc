@@ -9,7 +9,7 @@ use std::fmt;
 use crate::cas::calculus::expand_calculus;
 use crate::cas::solve::{Solutions, gave_up, solve_equation};
 use crate::cas::system::{SystemSolutions, solve_system};
-use crate::definitions::Definitions;
+use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, format_number, free_vars};
 use crate::numeric::compile::compile;

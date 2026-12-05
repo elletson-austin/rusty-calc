@@ -10,7 +10,7 @@
 //! The text side, `.x` and the hidden component functions, is `lang/components.rs`.
 //! text is rewritten before it.
 
-use crate::definitions::Definitions;
+use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
 use crate::numeric::compile::{Compiled, compile};

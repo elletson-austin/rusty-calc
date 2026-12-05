@@ -10,8 +10,9 @@
 //! The search is `numeric/find_critical.rs` (Newton's method from a grid of seeds). It is
 //! numeric and approximate; the range is an argument, never guessed.
 
+use crate::axis::Axis;
 use crate::cas::calculus::diff;
-use crate::equation::{Axis, Equation};
+use crate::equation::Equation;
 use crate::hessdet::Verdict;
 use crate::lang::error::{MathError, Result};
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
