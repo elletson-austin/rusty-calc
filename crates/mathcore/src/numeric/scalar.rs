@@ -1,0 +1,109 @@
+//! What the evaluator computes with (O7b): the `Scalar` trait, `f64`'s side of it, and the
+//! functions of plain numbers it applies. Split out of `compile.rs` so that `dual.rs`,
+//! `complex.rs` and `root_sum.rs` (which `compile` uses, and which are generic over `Scalar`)
+//! don't import the evaluator back.
+
+use std::ops::{Add, Div, Mul, Neg, Sub};
+
+use crate::lang::expr::{Func, Func2};
+use crate::numeric::special;
+
+/// What the evaluator computes with: `f64` for values, `Dual` for a value and a derivative
+/// (D1). One evaluator, compiled once per type, so the f64 copy is the evaluator as it
+/// always was; Step 8's `Complex` is the next (complex.md approved this generic).
+pub(crate) trait Scalar:
+    Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self> + Neg<Output = Self>
+{
+    fn constant(x: f64) -> Self;
+    /// No value at all: NaN, and with dual numbers no derivative either.
+    fn undefined() -> Self;
+    /// The plain number: what conditions are checked on.
+    fn value(self) -> f64;
+    fn pow(self, exponent: Self) -> Self;
+    fn apply(func: Func, u: Self) -> Self;
+    /// Never called with a NaN value (the evaluator answers NaN first).
+    fn apply2(func: Func2, a: Self, b: Self) -> Self;
+}
+
+impl Scalar for f64 {
+    fn constant(x: f64) -> f64 {
+        x
+    }
+
+    fn undefined() -> f64 {
+        f64::NAN
+    }
+
+    fn value(self) -> f64 {
+        self
+    }
+
+    fn pow(self, exponent: f64) -> f64 {
+        self.powf(exponent)
+    }
+
+    fn apply(func: Func, u: f64) -> f64 {
+        apply(func, u)
+    }
+
+    fn apply2(func: Func2, a: f64, b: f64) -> f64 {
+        apply2(func, a, b)
+    }
+}
+
+/// A two-argument function of plain numbers (neither NaN).
+pub(crate) fn apply2(func: Func2, a: f64, b: f64) -> f64 {
+    match func {
+        Func2::Min => a.min(b),
+        Func2::Max => a.max(b),
+        Func2::Polygamma => special::polygamma(a, b),
+        Func2::Beta => special::beta(a, b),
+        Func2::BesselJ => special::bessel_j(a, b),
+    }
+}
+
+/// A one-argument function of a plain number.
+pub(crate) fn apply(func: Func, u: f64) -> f64 {
+    match func {
+        Func::Sin => u.sin(),
+        Func::Cos => u.cos(),
+        Func::Tan => u.tan(),
+        Func::Asin => u.asin(),
+        Func::Acos => u.acos(),
+        Func::Atan => u.atan(),
+        Func::Sinh => u.sinh(),
+        Func::Cosh => u.cosh(),
+        Func::Tanh => u.tanh(),
+        Func::Asinh => u.asinh(),
+        Func::Acosh => u.acosh(),
+        Func::Atanh => u.atanh(),
+        Func::Sec => 1.0 / u.cos(),
+        Func::Csc => 1.0 / u.sin(),
+        Func::Cot => u.cos() / u.sin(),
+        Func::Asec => (1.0 / u).acos(),
+        Func::Acsc => (1.0 / u).asin(),
+        Func::Acot => std::f64::consts::FRAC_PI_2 - u.atan(),
+        Func::Sech => 1.0 / u.cosh(),
+        Func::Csch => 1.0 / u.sinh(),
+        Func::Coth => 1.0 / u.tanh(),
+        Func::Asech => (1.0 / u).acosh(),
+        Func::Acsch => (1.0 / u).asinh(),
+        Func::Acoth => (1.0 / u).atanh(),
+        Func::Exp => u.exp(),
+        Func::Log | Func::Ln => u.ln(),
+        Func::Sqrt => u.sqrt(),
+        Func::Cbrt => u.cbrt(),
+        Func::Abs => u.abs(),
+        Func::Floor => u.floor(),
+        Func::Ceil => u.ceil(),
+        // f64::signum(0.0) is 1, but the sign of 0 is 0
+        Func::Sign if u == 0.0 || u.is_nan() => u,
+        Func::Sign => u.signum(),
+        Func::Gamma => special::gamma(u),
+        Func::Lgamma => special::lgamma(u),
+        Func::Digamma => special::digamma(u),
+        Func::Factorial => special::gamma(u + 1.0),
+        Func::Erf => special::erf(u),
+        Func::Erfc => special::erfc(u),
+    }
+}

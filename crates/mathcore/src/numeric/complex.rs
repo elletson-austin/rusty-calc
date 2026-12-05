@@ -5,7 +5,7 @@
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use crate::numeric::compile::Scalar;
+use crate::numeric::scalar::Scalar;
 
 /// re + i·im.
 #[derive(Debug, Clone, Copy, PartialEq)]

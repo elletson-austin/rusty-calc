@@ -103,25 +103,26 @@ const TOP_EXEMPT: [(&str, &str); 4] = [
     ("sampling", "parametric"),  // not in O7b: found by this test
 ];
 
-const NUMERIC_RANKS: [(&str, u32); 15] = [
-    ("find_critical", 3),
-    ("find_roots", 3),
+const NUMERIC_RANKS: [(&str, u32); 16] = [
     ("grid", 1),
     ("ticks", 1),
     ("random", 1),
     ("special", 1),
     ("quadrature", 1),
     ("contours", 2),
-    ("compile", 2),
+    ("scalar", 2),
     ("complex", 3),
-    ("dual", 3),
-    ("wgsl", 3),
-    ("ode", 3),
     ("roots", 4),
     ("root_sum", 5),
+    ("compile", 6),
+    ("dual", 7),
+    ("find_critical", 7),
+    ("find_roots", 7),
+    ("wgsl", 7),
+    ("ode", 7),
 ];
 
-const NUMERIC_EXEMPT: [(&str, &str); 2] = [("compile", "dual"), ("compile", "root_sum")]; // O7b
+const NUMERIC_EXEMPT: [(&str, &str); 0] = [];
 
 /// The names `source` reaches with `prefix` + name (`crate::` or `crate::numeric::`).
 fn names_after(source: &str, prefix: &str) -> Vec<String> {

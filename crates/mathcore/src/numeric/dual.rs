@@ -16,7 +16,8 @@ use std::sync::LazyLock;
 
 use crate::cas::calculus::diff;
 use crate::lang::expr::{Expr, Func, Func2};
-use crate::numeric::compile::{Compiled, Scalar, apply, apply2, compile};
+use crate::numeric::compile::{Compiled, compile, eval_node};
+use crate::numeric::scalar::{Scalar, apply, apply2};
 
 /// a + bε: `re` the value, `du` the derivative in the direction the inputs were seeded with.
 /// `moves`: whether it depends on an input that moves in that direction at all. A du of 0
@@ -46,6 +47,45 @@ impl Dual {
 /// origin is ∞·0, NaN, the tip of a cone, with no tangent plane.
 fn moved(rate: f64, d: Dual) -> f64 {
     if d.moves { rate * d.du } else { 0.0 }
+}
+
+impl Compiled {
+    /// The value at `args` and the derivative there in `direction`: (f(p), J(p)·u), by dual
+    /// numbers (D1, docs/design/derivatives.md), exact to float precision. A direction of
+    /// one 1 and the rest 0 gives that input's partial derivative. The derivative is NaN
+    /// where there is none (a kink, a jump), or ±∞ where it's infinite (√x at 0).
+    ///
+    /// Panics if `args` or `direction` has the wrong length: a bug in the caller.
+    #[must_use]
+    pub fn eval_jvp(&self, args: &[f64], direction: &[f64]) -> (f64, f64) {
+        assert_eq!(
+            args.len(),
+            self.inputs.len(),
+            "expected {} argument(s) {:?}",
+            self.inputs.len(),
+            self.inputs
+        );
+        assert_eq!(direction.len(), args.len(), "one direction component per input");
+        let mut slots = vec![Dual::constant(0.0); self.slot_count];
+        for (slot, (&x, &u)) in slots.iter_mut().zip(args.iter().zip(direction)) {
+            *slot = Dual::seeded(x, u);
+        }
+        let result = eval_node(&self.root, &mut slots);
+        (result.re, result.du)
+    }
+
+    /// Every partial derivative at `args`, in input order: one `eval_jvp` per input, each
+    /// along that input's axis (∇f at a point, or the row of J(p) for this output).
+    #[must_use]
+    pub fn gradient_at(&self, args: &[f64]) -> Vec<f64> {
+        let n = self.inputs.len();
+        (0..n)
+            .map(|i| {
+                let axis: Vec<f64> = (0..n).map(|k| if k == i { 1.0 } else { 0.0 }).collect();
+                self.eval_jvp(args, &axis).1
+            })
+            .collect()
+    }
 }
 
 impl Add for Dual {

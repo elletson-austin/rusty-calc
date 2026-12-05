@@ -17,12 +17,10 @@ use crate::cas::calculus::expand_calculus;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, SumKind, free_vars};
 use crate::lang::number::Number;
-use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use crate::numeric::dual::Dual;
 use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
 use crate::numeric::root_sum::{RootSumNode, eval_root_sum, lower_root_sum, root_sum_cost};
-use crate::numeric::special;
+use crate::numeric::scalar::Scalar;
 
 /// The most node evaluations one point may take. Each nested `integrate()` multiplies its
 /// integrand's cost by 64, so 4 nested integrals of anything reach this; 3 are fine.
@@ -52,10 +50,10 @@ pub const DUAL_COST: f64 = 8.0;
 /// A compiled expression: call `eval` with one value per input, in input order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Compiled {
-    inputs: Vec<String>,
-    root: Node,
+    pub(super) inputs: Vec<String>,
+    pub(super) root: Node,
     /// Inputs plus one slot per level of nested `integrate()`.
-    slot_count: usize,
+    pub(super) slot_count: usize,
 }
 
 /// Like `Expr`, but variables are slot numbers and there's no `diff` left. Read by the
@@ -368,90 +366,10 @@ impl Compiled {
         slots[..args.len()].copy_from_slice(args);
         eval_node(&self.root, &mut slots)
     }
-
-    /// The value at `args` and the derivative there in `direction`: (f(p), J(p)·u), by dual
-    /// numbers (D1, docs/design/derivatives.md), exact to float precision. A direction of
-    /// one 1 and the rest 0 gives that input's partial derivative. The derivative is NaN
-    /// where there is none (a kink, a jump), or ±∞ where it's infinite (√x at 0).
-    ///
-    /// Panics if `args` or `direction` has the wrong length: a bug in the caller.
-    #[must_use]
-    pub fn eval_jvp(&self, args: &[f64], direction: &[f64]) -> (f64, f64) {
-        assert_eq!(
-            args.len(),
-            self.inputs.len(),
-            "expected {} argument(s) {:?}",
-            self.inputs.len(),
-            self.inputs
-        );
-        assert_eq!(direction.len(), args.len(), "one direction component per input");
-        let mut slots = vec![Dual::constant(0.0); self.slot_count];
-        for (slot, (&x, &u)) in slots.iter_mut().zip(args.iter().zip(direction)) {
-            *slot = Dual::seeded(x, u);
-        }
-        let result = eval_node(&self.root, &mut slots);
-        (result.re, result.du)
-    }
-
-    /// Every partial derivative at `args`, in input order: one `eval_jvp` per input, each
-    /// along that input's axis (∇f at a point, or the row of J(p) for this output).
-    #[must_use]
-    pub fn gradient_at(&self, args: &[f64]) -> Vec<f64> {
-        let n = self.inputs.len();
-        (0..n)
-            .map(|i| {
-                let axis: Vec<f64> = (0..n).map(|k| if k == i { 1.0 } else { 0.0 }).collect();
-                self.eval_jvp(args, &axis).1
-            })
-            .collect()
-    }
-}
-
-/// What the evaluator computes with: `f64` for values, `Dual` for a value and a derivative
-/// (D1). One evaluator, compiled once per type, so the f64 copy is the evaluator as it
-/// always was; Step 8's `Complex` is the next (complex.md approved this generic).
-pub(crate) trait Scalar:
-    Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self> + Neg<Output = Self>
-{
-    fn constant(x: f64) -> Self;
-    /// No value at all: NaN, and with dual numbers no derivative either.
-    fn undefined() -> Self;
-    /// The plain number: what conditions are checked on.
-    fn value(self) -> f64;
-    fn pow(self, exponent: Self) -> Self;
-    fn apply(func: Func, u: Self) -> Self;
-    /// Never called with a NaN value (the evaluator answers NaN first).
-    fn apply2(func: Func2, a: Self, b: Self) -> Self;
-}
-
-impl Scalar for f64 {
-    fn constant(x: f64) -> f64 {
-        x
-    }
-
-    fn undefined() -> f64 {
-        f64::NAN
-    }
-
-    fn value(self) -> f64 {
-        self
-    }
-
-    fn pow(self, exponent: f64) -> f64 {
-        self.powf(exponent)
-    }
-
-    fn apply(func: Func, u: f64) -> f64 {
-        apply(func, u)
-    }
-
-    fn apply2(func: Func2, a: f64, b: f64) -> f64 {
-        apply2(func, a, b)
-    }
 }
 
 /// `slots` is scratch space: integrals write their variable into their own slot.
-fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
+pub(super) fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
     match node {
         Node::Const(value) => S::constant(*value),
         Node::Slot(i) => slots[*i],
@@ -557,63 +475,6 @@ fn passes<S: Scalar>(check: &Check, slots: &mut [S]) -> bool {
             let values: Vec<f64> = sides.iter().map(|e| eval_node(e, slots).value()).collect();
             values.windows(2).zip(ops).all(|(pair, op)| op.holds(pair[0], pair[1]))
         }
-    }
-}
-
-/// A two-argument function of plain numbers (neither NaN).
-pub(crate) fn apply2(func: Func2, a: f64, b: f64) -> f64 {
-    match func {
-        Func2::Min => a.min(b),
-        Func2::Max => a.max(b),
-        Func2::Polygamma => special::polygamma(a, b),
-        Func2::Beta => special::beta(a, b),
-        Func2::BesselJ => special::bessel_j(a, b),
-    }
-}
-
-/// A one-argument function of a plain number.
-pub(crate) fn apply(func: Func, u: f64) -> f64 {
-    match func {
-        Func::Sin => u.sin(),
-        Func::Cos => u.cos(),
-        Func::Tan => u.tan(),
-        Func::Asin => u.asin(),
-        Func::Acos => u.acos(),
-        Func::Atan => u.atan(),
-        Func::Sinh => u.sinh(),
-        Func::Cosh => u.cosh(),
-        Func::Tanh => u.tanh(),
-        Func::Asinh => u.asinh(),
-        Func::Acosh => u.acosh(),
-        Func::Atanh => u.atanh(),
-        Func::Sec => 1.0 / u.cos(),
-        Func::Csc => 1.0 / u.sin(),
-        Func::Cot => u.cos() / u.sin(),
-        Func::Asec => (1.0 / u).acos(),
-        Func::Acsc => (1.0 / u).asin(),
-        Func::Acot => std::f64::consts::FRAC_PI_2 - u.atan(),
-        Func::Sech => 1.0 / u.cosh(),
-        Func::Csch => 1.0 / u.sinh(),
-        Func::Coth => 1.0 / u.tanh(),
-        Func::Asech => (1.0 / u).acosh(),
-        Func::Acsch => (1.0 / u).asinh(),
-        Func::Acoth => (1.0 / u).atanh(),
-        Func::Exp => u.exp(),
-        Func::Log | Func::Ln => u.ln(),
-        Func::Sqrt => u.sqrt(),
-        Func::Cbrt => u.cbrt(),
-        Func::Abs => u.abs(),
-        Func::Floor => u.floor(),
-        Func::Ceil => u.ceil(),
-        // f64::signum(0.0) is 1, but the sign of 0 is 0
-        Func::Sign if u == 0.0 || u.is_nan() => u,
-        Func::Sign => u.signum(),
-        Func::Gamma => special::gamma(u),
-        Func::Lgamma => special::lgamma(u),
-        Func::Digamma => special::digamma(u),
-        Func::Factorial => special::gamma(u + 1.0),
-        Func::Erf => special::erf(u),
-        Func::Erfc => special::erfc(u),
     }
 }
 

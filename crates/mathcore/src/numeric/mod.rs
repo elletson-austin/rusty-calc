@@ -19,6 +19,7 @@ pub(crate) mod quadrature;
 pub(crate) mod random;
 pub(crate) mod root_sum;
 pub(crate) mod roots;
+pub(crate) mod scalar;
 pub(crate) mod special;
 pub(crate) mod ticks;
 pub(crate) mod wgsl;

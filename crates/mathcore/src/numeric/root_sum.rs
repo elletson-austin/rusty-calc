@@ -28,9 +28,9 @@ use crate::cas::poly::Poly;
 use crate::cas::simplify::simplify;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, Func, free_vars};
-use crate::numeric::compile::Scalar;
 use crate::numeric::complex::Complex;
 use crate::numeric::roots::{MAX_ROOTS_DEGREE, roots};
+use crate::numeric::scalar::Scalar;
 
 /// A root sum, compiled: the roots, and the body to evaluate at each.
 #[derive(Debug, Clone, PartialEq)]
