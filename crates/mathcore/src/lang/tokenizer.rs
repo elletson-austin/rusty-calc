@@ -5,6 +5,7 @@ use std::fmt;
 
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Constant, Func, Func2, Rel, SumKind};
+use crate::lang::greek::{GREEK_LETTERS, NOT_READ_UNLESS_DEFINED, greek_letter};
 use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
@@ -316,9 +317,18 @@ fn read_word(chars: &[char], start: usize, names: NameSets, tokens: &mut Vec<Tok
         primes += 1;
     }
 
+    // a function that is also a Greek letter (`gamma`, `beta`) is the letter when it ends the
+    // word and no `(` follows: `alpha + beta` (lang/greek.rs)
+    let called = chars[end..].iter().find(|c| !c.is_whitespace()) == Some(&'(');
     let mut i = start;
     while i < end {
         match longest_known_name(&chars[i..end], names) {
+            Some((length, Tok::Function(name)))
+                if i + length == end && !called && greek_letter(name).is_some() =>
+            {
+                tokens.push(Token { tok: Tok::Variable(name.to_string()), pos: i });
+                i += length;
+            }
             Some((length, tok)) => {
                 tokens.push(Token { tok, pos: i });
                 i += length;
@@ -353,8 +363,16 @@ fn longest_known_name(word: &[char], (variables, functions): NameSets) -> Option
     let unit_vectors =
         UNIT_VECTORS.into_iter().filter_map(|name| Some((starts(name)?, Tok::Variable(name.to_string()))));
     let keyword = starts("defined").map(|length| (length, Tok::Defined));
-    // Defined names never equal a built-in one, so the longest is unique.
-    builtins
+    // Greek letters spelled out are one name each (lang/greek.rs): `theta` is θ, not t·h·e·t·a
+    let greek = GREEK_LETTERS
+        .into_iter()
+        .filter(|(name, _)| !NOT_READ_UNLESS_DEFINED.contains(name))
+        .filter_map(|(name, _)| Some((starts(name)?, Tok::Variable(name.to_string()))));
+    // Defined names never equal a built-in one, so the longest is unique, but for a Greek
+    // name that is also a built-in (`pi`, `gamma`) or defined (`theta = 2`): `max_by_key`
+    // keeps the last of equals, and the Greek ones come first, so the other wins.
+    greek
+        .chain(builtins)
         .chain(builtin_constants)
         .chain(defined)
         .chain(user_functions)

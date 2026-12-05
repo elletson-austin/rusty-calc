@@ -9,6 +9,7 @@ pub(crate) mod components;
 pub(crate) mod error;
 pub(crate) mod expr;
 pub(crate) mod func;
+pub(crate) mod greek;
 pub(crate) mod number;
 pub(crate) mod parser;
 pub(crate) mod syntax;

@@ -77,6 +77,7 @@ pub use lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, SumKind, children, depth,
     format_number, free_vars, lift_guards, mentions, size,
 };
+pub use lang::greek::{GREEK_LETTERS, greek_letter};
 pub use lang::number::Number;
 pub use lang::parser::{MAX_LENGTH, read as read_syntax};
 pub use lang::syntax::{Syntax, SyntaxCondition};

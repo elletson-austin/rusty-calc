@@ -178,3 +178,41 @@ fn primes_make_a_variable() {
     assert!(mathcore::parse("sin'(x)").is_err());
     assert!(mathcore::parse("'").is_err());
 }
+
+/// A Greek name spelled out is one variable, defined or not (display.md, decision 3;
+/// lang/greek.rs): `theta` is θ, never t·h·e·t·a with Euler's e in it.
+#[test]
+fn greek_names_are_one_variable_each() {
+    assert_eq!(parse("theta").unwrap(), var("theta"));
+    assert_eq!(parse("sin(theta)").unwrap(), Expr::call(Func::Sin, var("theta")));
+    assert_eq!(parse("2theta").unwrap(), bin(Mul, num(2.0), var("theta")));
+    // the longest name wins: `thetax` is θ·x, `Omega` and `omega` differ
+    assert_eq!(parse("thetax").unwrap(), bin(Mul, var("theta"), var("x")));
+    assert_eq!(parse("omega*Omega").unwrap(), bin(Mul, var("omega"), var("Omega")));
+    for name in mathcore::GREEK_LETTERS.iter().map(|(name, _)| *name).filter(|n| !["pi", "xi"].contains(n)) {
+        assert_eq!(parse(name).unwrap(), var(name), "{name}");
+    }
+}
+
+/// A built-in that is also a Greek name keeps its meaning where it has one: `pi` the
+/// constant, `gamma(…)` and `beta(…)` the functions; with no `(` after, the letter.
+#[test]
+fn greek_names_that_are_built_in() {
+    assert_eq!(parse("pi").unwrap(), Expr::Const(mathcore::Constant::Pi));
+    assert_eq!(parse("gamma(5)").unwrap(), Expr::call(Func::Gamma, num(5.0)));
+    assert_eq!(parse("gamma (5)").unwrap(), Expr::call(Func::Gamma, num(5.0)));
+    assert!(matches!(parse("beta(2, 3)").unwrap(), Expr::Call2(Func2::Beta, _, _)));
+    assert_eq!(parse("alpha + beta").unwrap(), bin(Add, var("alpha"), var("beta")));
+    assert_eq!(parse("gamma*x").unwrap(), bin(Mul, var("gamma"), var("x")));
+    // `xi` stays x·i unless defined (lang/greek.rs, NOT_READ_UNLESS_DEFINED); `Xi` is Ξ
+    assert_eq!(parse("xi").unwrap(), bin(Mul, var("x"), Expr::Const(mathcore::Constant::I)));
+    assert_eq!(parse("Xi").unwrap(), var("Xi"));
+}
+
+/// Derivatives and integrals in a Greek variable are worked out.
+#[test]
+fn calculus_in_a_greek_variable() {
+    let d = mathcore::expand_calculus(&parse("diff(sin(theta)^2, theta)").unwrap()).unwrap();
+    assert!(!d.to_string().contains("diff"), "{d}");
+    assert_eq!(parse("integrate(cos(theta), theta)").unwrap().to_string(), "sin(theta)");
+}

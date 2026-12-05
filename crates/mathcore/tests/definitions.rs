@@ -42,13 +42,16 @@ fn token_kinds(text: &str, variables: &[&str], functions: &[&str]) -> Vec<Tok> {
 // ---- 4a: the tokenizer and parser take names ----
 
 #[test]
-fn rho_is_three_letters_unless_defined() {
+fn a_name_is_its_letters_unless_defined() {
     let var = |n: &str| Tok::Variable(n.to_string());
-    assert_eq!(token_kinds("rho", &[], &[]), [var("r"), Tok::Star, var("h"), Tok::Star, var("o"), Tok::Eof]);
-    assert_eq!(token_kinds("rho", &["rho"], &[]), [var("rho"), Tok::Eof]);
-    // longest match: rhox is rho*x, and a shorter defined name loses to a longer one
-    assert_eq!(token_kinds("rhox", &["rho"], &[]), [var("rho"), Tok::Star, var("x"), Tok::Eof]);
-    assert_eq!(token_kinds("rhox", &["rh", "rho"], &[]), [var("rho"), Tok::Star, var("x"), Tok::Eof]);
+    assert_eq!(token_kinds("rad", &[], &[]), [var("r"), Tok::Star, var("a"), Tok::Star, var("d"), Tok::Eof]);
+    assert_eq!(token_kinds("rad", &["rad"], &[]), [var("rad"), Tok::Eof]);
+    // longest match: radx is rad*x, and a shorter defined name loses to a longer one
+    assert_eq!(token_kinds("radx", &["rad"], &[]), [var("rad"), Tok::Star, var("x"), Tok::Eof]);
+    assert_eq!(token_kinds("radx", &["ra", "rad"], &[]), [var("rad"), Tok::Star, var("x"), Tok::Eof]);
+    // a Greek name is one name even undefined (lang/greek.rs; this test held r·h·o before)
+    assert_eq!(token_kinds("rho", &[], &[]), [var("rho"), Tok::Eof]);
+    assert_eq!(token_kinds("rhox", &[], &[]), [var("rho"), Tok::Star, var("x"), Tok::Eof]);
     // a built-in still wins where it's longer: "asinh" isn't a*sinh
     assert_eq!(token_kinds("asinh", &["a"], &[])[0], Tok::Function("asinh"));
 }

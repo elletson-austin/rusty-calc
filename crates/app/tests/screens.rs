@@ -1040,6 +1040,27 @@ fn worked_out_rows_show_their_answers() {
     }
 }
 
+/// Greek names typed spelled out (lang/greek.rs): highlighted as one name each, shown as their
+/// letter alone in the display column, defined or not (`theta` is θ, never t·h·e·t·a).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn greek_names_show_as_their_letters() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "omega = 2\nr(theta) = 1 + cos(theta)\ndiff(sin(theta)^2, theta)\n\
+                    alpha = 0.5\nmu = 3\ng(x) = alpha*x^2 + mu*omega\nintegrate(cos(phi), phi)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        harness.run();
+        let doc = harness.state().session.doc();
+        for entry in doc.entries() {
+            let read = doc.reading_of(entry.id).expect("every line is read");
+            assert!(!matches!(read.item, document::reading::Item::Error(_)), "{:?}", read.item);
+        }
+        shot(&mut harness, "editor_greek_names", scale);
+    }
+}
+
 /// `solve(…)` rows (display.md, "solve rows"): exact roots, a family with its whole number,
 /// a system, a numeric answer with its range, a variable other than x, and an error. Nothing
 /// is drawn in the viewport; the PNG is the check (the answers are typeset, not printed).

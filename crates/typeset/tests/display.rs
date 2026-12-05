@@ -183,3 +183,14 @@ fn results_from_exprs() {
     let expr = mathcore::parse_with("sum(1/n^2, n, 1, 10)", &defs).expect("parses");
     assert!(flat(&from_expr(&expr, &BTreeSet::new())).starts_with("Σ[n=1..10]"));
 }
+
+/// An undefined Greek name is its letter alone, not a product of its letters (lang/greek.rs).
+#[test]
+fn undefined_greek_names_are_their_letter() {
+    assert_eq!(written_with("theta", &[]), "θ");
+    assert_eq!(written_with("sin(theta)", &[]), "sin θ");
+    assert_eq!(written_with("r*cos(phi)", &[]), "r cos φ");
+    assert_eq!(written_with("alpha + beta", &[]), "α+β");
+    assert_eq!(written_with("Omega", &[]), "Ω");
+    assert_eq!(written_with("gamma(5)", &[]), "Γ 5");
+}

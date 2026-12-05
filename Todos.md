@@ -127,6 +127,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Syntax coloring in the rows; a parse error's span underlined
 - [x] Readable messages under rows (body-size text, an icon, long ones expand)
 - [x] Symbols by name: `nabla`, Greek names, `vec(p)`, `ihat`/`jhat`/`khat` (display marks)
+- [x] Greek names read as one name even undefined (`theta` is θ, not t·h·e·t·a; colored as one); `xi` stays x·i (2026-12-05)
+- [ ] Defining `gamma`/`beta` as constants, and typed Unicode Greek names (`θ = 2`)
 - [x] `ihat`/`jhat`/`khat` as values (9c, round 9)
 - [x] 2D grid as grey graph paper (0.2 / 1 / 5 and axes); legend panel with values at the
       cursor, replacing the hover readout and curve names (view-2d.md)

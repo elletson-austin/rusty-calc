@@ -103,61 +103,17 @@ fn unit_vector(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The names that are Greek letters, spelled out (decision 3). `pi` is a constant in the
-/// language and shown as π by `constant_math`; it is here too for a name that says it.
-const GREEK: [(&str, char); 46] = [
-    ("alpha", 'α'),
-    ("beta", 'β'),
-    ("gamma", 'γ'),
-    ("delta", 'δ'),
-    ("epsilon", 'ε'),
-    ("zeta", 'ζ'),
-    ("eta", 'η'),
-    ("theta", 'θ'),
-    ("iota", 'ι'),
-    ("kappa", 'κ'),
-    ("lambda", 'λ'),
-    ("mu", 'μ'),
-    ("nu", 'ν'),
-    ("xi", 'ξ'),
-    ("omicron", 'ο'),
-    ("pi", 'π'),
-    ("rho", 'ρ'),
-    ("sigma", 'σ'),
-    ("tau", 'τ'),
-    ("upsilon", 'υ'),
-    ("phi", 'φ'),
-    ("chi", 'χ'),
-    ("psi", 'ψ'),
-    ("omega", 'ω'),
-    ("Gamma", 'Γ'),
-    ("Delta", 'Δ'),
-    ("Theta", 'Θ'),
-    ("Lambda", 'Λ'),
-    ("Xi", 'Ξ'),
-    ("Pi", 'Π'),
-    ("Sigma", 'Σ'),
-    ("Upsilon", 'Υ'),
-    ("Phi", 'Φ'),
-    ("Psi", 'Ψ'),
-    ("Omega", 'Ω'),
-    ("varepsilon", 'ϵ'),
-    ("vartheta", 'ϑ'),
-    ("varphi", 'ϕ'),
-    ("varrho", 'ϱ'),
-    ("varsigma", 'ς'),
-    ("hbar", 'ℏ'),
-    ("ell", 'ℓ'),
-    ("aleph", 'ℵ'),
-    ("infinity", '∞'),
-    ("inf", '∞'),
-    ("partial", '∂'),
-];
+/// The other names shown as a symbol: not Greek letters (those are mathcore's
+/// `GREEK_LETTERS`, read by the tokenizer as one name each) but set the same way.
+const SYMBOLS: [(&str, char); 6] =
+    [("hbar", 'ℏ'), ("ell", 'ℓ'), ("aleph", 'ℵ'), ("infinity", '∞'), ("inf", '∞'), ("partial", '∂')];
 
-/// The letter a Greek name stands for.
+/// The letter a Greek name (or a symbol's name) stands for. `pi` is a constant in the
+/// language and shown as π by `constant_math`; it is a Greek name too, for a name that says it.
 #[must_use]
 pub(crate) fn greek(name: &str) -> Option<char> {
-    GREEK.iter().find(|(word, _)| *word == name).map(|&(_, letter)| letter)
+    mathcore::greek_letter(name)
+        .or_else(|| SYMBOLS.iter().find(|(word, _)| *word == name).map(|&(_, letter)| letter))
 }
 
 /// An identifier as set: its Greek letter, `a_1` as a with a subscript 1, else its letters.

@@ -272,3 +272,25 @@ the whole line (`solve_rows::is_solve_call`, the same test `Command::Solve` uses
   `a_solve_row_is_its_answer_typeset`, and the screenshot `solve_rows_show_their_answers`
   (`editor_solve_rows`), which was looked at: exact roots with √2, the family with
   fractions and `n ∈ ℤ`, `t` as the unknown, a system, the numeric line, the ⚠ row.
+
+## Greek names read as one name (2026-12-05, found by the user)
+
+Decision 3 said Greek names "stay ordinary names", but an ordinary name was only one name
+once defined: an undefined `theta` was read as t·h·e·t·a, with Euler's `e` in it (colored as
+a number in the row, set as a product in the column). Now:
+- **One table, in mathcore** (`lang/greek.rs`, `GREEK_LETTERS`): the 40 Greek names
+  (lowercase, capitals, `var…`). The tokenizer reads each as one variable, defined or not
+  (`thetax` is θ·x, longest first). `typeset` reads the letters from there; its own table
+  keeps only the other symbols (`hbar`, `ell`, `aleph`, `infinity`, `inf`, `partial`).
+- **Built-ins keep their meaning:** `pi` is the constant; `gamma` and `beta` are the
+  functions when a `(` follows and the letters otherwise (`alpha + beta` is α + β). The
+  editor's coloring sees the `(` too (`syntax.rs`, `word`'s `called`).
+- **`xi` stays x·i** unless defined (`NOT_READ_UNLESS_DEFINED`): a product with √−1 was its
+  meaning before (`tests/complex.rs`), and ξ is rare; `xi = 2` is ξ, `Xi` is always Ξ.
+- **Changed on purpose:** `tests/definitions.rs`'s Step 4a test held `rho` as r·h·o; its
+  point (a name is its letters unless defined) is kept with `rad`, and `rho` is one name.
+- **Still not:** `gamma` and `beta` can't be defined (`gamma = 2` is refused, a built-in
+  name); typed Unicode letters (`θ`) parse but can't be defined ("Names are letters only").
+  Checked by `mathcore/tests/parser.rs` (`greek_names_*`, `calculus_in_a_greek_variable`),
+  `typeset/tests/display.rs`, `app/src/syntax.rs`'s tests, and the screenshot
+  `editor_greek_names`.

@@ -95,7 +95,8 @@ fn scan(chars: &[char], names: &Names) -> Vec<Span> {
         let ch = chars[i];
         if ch.is_alphabetic() {
             let end = run_end(chars, i, char::is_alphabetic);
-            word(&chars[i..end], i, names, &mut spans);
+            let called = chars[end..].iter().find(|c| !c.is_whitespace()) == Some(&'(');
+            word(&chars[i..end], i, called, names, &mut spans);
             i = end;
         } else if ch.is_ascii_digit() || (ch == '.' && chars.get(i + 1).is_some_and(char::is_ascii_digit)) {
             let end = run_end(chars, i, |c| c.is_ascii_digit() || c == '.');
@@ -138,19 +139,22 @@ fn push(spans: &mut Vec<Span>, range: Range<usize>, kind: Kind) {
 
 /// A run of letters starting at `start`: a command's word whole, or split into names by
 /// the tokenizer (`sinx` is `sin` and `x`).
-fn word(run: &[char], start: usize, names: &Names, spans: &mut Vec<Span>) {
+/// `called`: a `(` follows, so `gamma` is the function, not the letter (as the tokenizer reads
+/// the whole line).
+fn word(run: &[char], start: usize, called: bool, names: &Names, spans: &mut Vec<Span>) {
     let text: String = run.iter().collect();
     if RESERVED_NAMES.contains(&text.as_str()) || MORE_KEYWORDS.contains(&text.as_str()) {
         push(spans, start..start + run.len(), Kind::Keyword);
         return;
     }
-    let Ok(tokens) = tokenize_with(&text, &names.variables, &names.functions) else {
+    let read = if called { format!("{text}(") } else { text };
+    let Ok(tokens) = tokenize_with(&read, &names.variables, &names.functions) else {
         push(spans, start..start + run.len(), Kind::Plain);
         return;
     };
     // a token reaches the next one's position (the tokenizer's implicit `*` shares one)
     let mut at = 0;
-    let tokens: Vec<_> = tokens.iter().filter(|t| !matches!(t.tok, Tok::Eof)).collect();
+    let tokens: Vec<_> = tokens.iter().filter(|t| !matches!(t.tok, Tok::Eof) && t.pos < run.len()).collect();
     for (n, token) in tokens.iter().enumerate() {
         let from = token.pos.max(at);
         let to = tokens.iter().skip(n + 1).map(|t| t.pos).find(|&p| p > from).unwrap_or(run.len());
@@ -244,6 +248,19 @@ mod tests {
     fn a_run_of_letters_is_split_into_its_names() {
         let spans = kinds("sinx", &Names::default());
         assert_eq!(spans, vec![("sin".into(), Kind::Function), ("x".into(), Kind::Variable)]);
+    }
+
+    /// A Greek name is one variable, colored as one: no `e` in `theta` colored as a number.
+    #[test]
+    fn a_greek_name_is_one_variable() {
+        let spans = kinds("sin(theta)", &Names::default());
+        assert!(spans.contains(&("theta".into(), Kind::Variable)), "{spans:?}");
+        let spans = kinds("alpha + beta + gamma(2)", &Names::default());
+        assert!(spans.contains(&("alpha".into(), Kind::Variable)), "{spans:?}");
+        assert!(spans.contains(&("beta".into(), Kind::Variable)), "{spans:?}");
+        assert!(spans.contains(&("gamma".into(), Kind::Function)), "{spans:?}");
+        let spans = kinds("theta", &names(&["theta"], &[]));
+        assert_eq!(spans, vec![("theta".into(), Kind::Name)]);
     }
 
     #[test]
