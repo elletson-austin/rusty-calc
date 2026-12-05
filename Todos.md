@@ -21,7 +21,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       the list in ROADMAP.md, front O): ratchet tests (CLAUDE.md's length, file length,
       `_ =>` count, ranks at the top of mathcore), retiring the Python parity tests. Done
       2026-12-03: `#[must_use]` (O8e), nested work limits as a stress test (O8g), line
-      budgets on CLAUDE.md and "Start here" (O8a)
+      budgets on CLAUDE.md and "Start here" (O8a); 2026-12-04: no import cycles (O7b),
+      the parity tests became regression tests (O8i)
 
 ## Multivariable calculus (this semester)
 - [x] Contour / level curves of a surface: `contour z = x^2 + y^2`
@@ -100,8 +101,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Undo and redo
 - [x] `remove`, "already plotted" and contour updates match plots by meaning, not exact text
 - [x] Hide/show toggle per plot (click the row's color dot; `hide`, `unhide`)
-- [ ] The display column: each row typeset beside it, written form then result
-      (docs/design/display.md; a `typeset` crate)
+- [x] The display column: each row typeset beside it, written form then result
+      (docs/design/display.md; round 8), and the legend's formulas typeset
+- [ ] `|F|` on a vector field shown as ‖F⃗‖ in the display column
+- [ ] `taylor`'s coefficients exact (it shows `0.5x²` beside `1/6 x³`)
 - [x] The `typeset` crate: display tree, Syntax/Expr → Math, layout (round 7)
 - [x] A bundled math font (STIX Two Math), so ℝ, ∇, ⚠, ‖, î show; JetBrains Mono for rows
 - [x] Syntax coloring in the rows; a parse error's span underlined
@@ -126,7 +129,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `solve(x^2 = 2, x)`, polynomials over ℝ; C4b done: `i`, exact a + b·i, ℂ roots
       listed; C4c done: `{n in Z}` guards, (−1)ⁿ and sin(πn) = 0 in Canon; C4d done:
       one occurrence of x undone step by step (inverses, ln/exp, roots, trig families in
-      n ∈ ℤ); C4e done: linear systems, `solve(x + y = 3, x - y = 1, x, y)`
+      n ∈ ℤ); C4e done: linear systems, `solve(x + y = 3, x - y = 1, x, y)`; C4f done:
+      symbolic coefficients, `solve(a*x = b, x)` → `x = b/a {a ≠ 0}` (round 8)
+- [ ] `solve`: parameters in linear systems (fraction-free elimination over Canon)
+- [ ] `solve`: degree 3 and up with parameters (factor out x first)
 - [x] Exact integers past ~15 digits print as floats: fixed by I3a, checked in round 6
       (numbers.md)
 - [ ] Decide: print exact integers of 16–38 digits in full (`2^100` prints

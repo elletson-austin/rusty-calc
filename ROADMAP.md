@@ -7,21 +7,22 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-04)
 
-**Next:** the display column (front U: document's `Display`, the app painting `typeset`).
-Most recent (2026-12-04), round 7: the `typeset` crate, `vec`/`ihat`/`jhat`/`khat`,
-bundled fonts, syntax coloring, readable messages (`display.md`); the 2D grid and legend
-(`view-2d.md`). What each front offers next, alphabetically (details under "Fronts"):
+**Next:** Step 9c, points and vectors as values (front S, `vectors-matrices.md`, decided
+2026-12-04). Most recent (2026-12-04), round 8: the display column and typeset legend
+(`display.md`, `view-2d.md`); C4f, `solve` with symbolic coefficients (`c4-solving.md`);
+O7b, no import cycles; O8i, the parity tests became regression tests (`organization.md`).
+What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4 done but symbolic coefficients. Open question: print exact
-  integers of 16–38 digits in full, not `1.2676…e30` (C1's convention; numbers.md).
+- **C, the CAS:** C4f done. Next: parameters in linear systems (shared with 9d's
+  symbolic matrices); degree 3 and up. Open: exact integers of 16–38 digits in full?
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
   reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
-  the Python parity tests). Done: O7f, O7g, O8a–O8e, O8g, O8h, O8k; `meshes.rs` split.
-  Left: O7a, O7b, `actions.rs`/`canon.rs` splits, O8f, O8i, O8j.
+  the Python parity tests). Done: O7b, O7f, O7g, O8a–O8e, O8g–O8i, O8k; `meshes.rs`
+  split. Left: O7a, `actions.rs`/`canon.rs` splits, O8f, O8j.
 - **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
@@ -30,10 +31,11 @@ bundled fonts, syntax coloring, readable messages (`display.md`); the 2D grid an
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Steps 5, 7, 9a, 9b and critical points
-  done. Next: the rest of Step 9 (named vectors and points, matrices), which builds D2
-  and R3; exact critical points, Lagrange multipliers.
-- **U, polish:** round 7 done; next the display column itself, then typeset legend
-  formulas (`view-2d.md` decision 3) and that file's open items.
+  done. Next: the rest of Step 9, decided (`vectors-matrices.md`): 9c points and
+  vectors, 9d matrices, 9e the moved grid and `morph t`, 9f `eigen`; then D2 and R3;
+  exact critical points, Lagrange multipliers.
+- **U, polish:** the display column done (round 8). Next: `|F|` shown as ‖F⃗‖; `taylor`'s
+  coefficients exact (`0.5x²` beside `1/6 x³`); `view-2d.md`'s open items.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -55,8 +57,10 @@ details are.
   (`{n in Z}` guards, read as `{n ∈ ℤ}` too; Canon's (−1)ⁿ and trig at r + π·n; "C4c as
   built"). Done 2026-12-03: C4d, one occurrence of the unknown undone step by step
   (`cas/isolate.rs`; trig gives families in n; "C4d as built"). Done 2026-12-03: C4e, linear systems (`cas/system.rs`: `solve_linear`,
-  then `linear::reduce`; free unknowns as parameters; "C4e as built"). Next: symbolic
-  coefficients (`solve(a*x = b, x)` → `x = b/a {a ≠ 0}`).
+  then `linear::reduce`; free unknowns as parameters; "C4e as built"). Done 2026-12-04:
+  C4f, symbolic coefficients (`solve(a*x = b, x)` → `x = b/a {a ≠ 0}`; quadratics with
+  `{D ≥ 0}`, no ℂ roots for a symbolic D, the user's call; "C4f as built"). Next:
+  parameters in linear systems; degree 3 and up.
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -155,6 +159,8 @@ details are.
     `definitions ↔ work_out`, `tangent ↔ work_out`, `lib.rs ↔ work_out`,
     `definitions ↔ equation`; in `numeric/`, `compile ↔ dual` and `compile ↔ root_sum`.
     `tests/layers.rs` checks folders only. `work_out` is becoming the hub everything knows.
+    Done 2026-12-04: both exemption lists in `layers.rs` empty (`defined.rs`, `axis.rs`,
+    `linearization.rs`, `numeric/scalar.rs`; "O7b as built").
   - O7c: big files with weak inner links: `cas/canon.rs` (1,416 lines), `actions.rs`
     (1,238), `render/meshes.rs` (1,133), `plot.rs` (853). `actions.rs` matters most: every
     new command passes through it.
@@ -197,8 +203,8 @@ details are.
     - O8h: done 2026-12-03: five passes through `children()` / `with_children()`; those
       that treat variants differently stay ("O8h as built").
   - Process:
-    - O8i: retire the Python parity tests: turn the fixtures into ordinary expected-output
-      tests, drop `KNOWN_DIFFERENCES` and the Python scripts (Python frozen 2026-11-21).
+    - O8i: done 2026-12-04: the parity tests are `tests/regression.rs` holding today's
+      answers; `KNOWN_DIFFERENCES` and the Python scripts gone ("O8i as built").
     - O8j: run `cargo-mutants` once on mathcore, to see which code no test checks.
     - O8k: done 2026-12-03: a "Checked by" line in 19 design files (not c4-solving,
       c3-integration, i2-trig-powers, editor, analysis' tests yet; no test that the named
@@ -245,9 +251,10 @@ details are.
   JetBrains Mono bundled; syntax coloring; readable messages; a parse error's position as
   data (`LineReading::error_at`); the 2D grid (three grey levels) and legend panel with
   values at the cursor (`display.md`, `view-2d.md`, "as built").
-- Next: the display column (document's per-row `Display`, the app painting `typeset`'s
-  layout with STIX metrics); then the legend's formulas typeset (its seam is
-  `formula_galley` in `app/src/viewport/legend.rs`); `view-2d.md`'s "Still open".
+- Done (round 8, 2026-12-04): the display column (document's `Display`, made with the
+  reading; the app's one painter `typeset_paint.rs`; the sidebar 700 pt wide, the user
+  kept it) and the legend's formulas typeset (`display.md`, `view-2d.md`, "as built").
+- Next: `|F|` as ‖F⃗‖; vectors as columns with 9c (the user's); `view-2d.md`'s "Still open".
 - Open: the `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
   M6d; front G may take it).
@@ -314,4 +321,5 @@ their values and arrows (`docs/design/vectors.md`), done 2026-12-04 (round 5). 9
 operations (`field-operations.md`): done 2026-12-04 (round 6), div, curl, grad/`nabla`,
 norm/`|F|`, dot, cross, results defined like 9a. Values that aren't numbers touch the parser, the compiler and plots, so this
 starts with its own design write-up, like Step 8. It includes Revision R's stage R3 (typed
-results: vector fields, vectors and points as values, plotted by their type).
+results: vector fields, vectors and points as values, plotted by their type). That
+write-up is `vectors-matrices.md` (decided 2026-12-04): slices 9c–9f, then D2.

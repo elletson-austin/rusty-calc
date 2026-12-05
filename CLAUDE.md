@@ -53,9 +53,9 @@ full tier runs (organization.md, "O5 as built").
 ```
 rusty-calc  (binary)  eframe app: the editor (one row per line; keys   [done]
                       in editor_keys.rs, colors in syntax.rs, both pure;
-                      fonts.rs), the Interactive panel, the View tab,
-                      command bar with the log under it, and the viewport
-                      (viewport/gpu.rs is the only GPU code). File menu,
+                      fonts.rs; typeset_paint.rs paints the display
+                      column), Interactive panel, View tab, command bar
+                      and log, viewport (viewport/gpu.rs: all GPU code), File menu,
                       save/open prompts. files.rs is the only disk access:
                       the one place that opts out of the determinism bans.
 typeset               Math, Syntax/Expr → Math, layout by Metrics; pure [done]
@@ -70,7 +70,7 @@ render                meshes + labels (inside the 3D box), legend       [done]
 document              Document (one immutable value: the editor's       [done]
                       lines, and their reading: reading.rs turns lines
                       into definitions, plots and errors, purely),
-                      pure actions (incl. moving points),
+                      display.rs, pure actions (incl. moving points),
                       commands (text → Command → action, and back),
                       Session (undo, gestures, log),
                       script (Document ↔ .calc text; pure).
@@ -241,10 +241,9 @@ mathcore              Pure math, the heart of the program: where the  [done]
 - **No `unsafe`** (forbidden in the workspace lints).
 - **Tests first for math.** Any change to `mathcore` or `render` gets a
   test. New invariants get a property test in `crates/mathcore/tests/properties.rs`.
-- **The parity tests guard the behavior ported from Python.** New features don't need to
-  match anything, but changing something the parity tests cover (a message, a derivative, a
-  mesh decision) needs a `KNOWN_DIFFERENCES` entry and a line in
-  `docs/python-differences.md`, like before the freeze.
+- **The regression tests hold today's answers** (`tests/regression.rs` in mathcore,
+  document, render; the Python parity tests until O8i). Changing one on purpose means
+  editing its line in `tests/regression/` and saying why in the commit.
 - Edit files with the Edit/Write tools, not PowerShell string replacement (it corrupts UTF-8
   like `×` and `→`).
 
@@ -280,9 +279,8 @@ mathcore              Pure math, the heart of the program: where the  [done]
   of the deepest expressions to half the stack. A node with a heavy frame on a recursive
   path counts extra levels in `depth()`, as `Sum` and `Piecewise` count 3 (Step 7).
   Add it to the function list in `HELP` (`document/src/commands.rs`).
-- Parity with the Python version: `tests/parity.rs` in document, mathcore and render. When
-  behavior changes on purpose, add the case to the test's `KNOWN_DIFFERENCES` and explain it in
-  `docs/python-differences.md`; to add cases, edit the fixture and rerun the Python script next to it.
+- Regression cases: a line in `mathcore/tests/regression/cases.txt` and its answer in
+  `expected.txt` (document: `commands.txt` and `expected_log.txt`).
 - New command: a `Command` variant in `crates/document/src/commands.rs`. The compiler points at
   `Display` (printing it back) and `run_command` (calling a pure action in `actions.rs`);
   reading it in `parse` is up to you, and `command()` in `tests/parse.rs` checks the two agree,

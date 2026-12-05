@@ -43,6 +43,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
    - The files it owns, and the files the other agents own.
    - The exact minimal edits allowed in shared files.
    - **Never edit ROADMAP.md, Todos.md, CLAUDE.md or docs/design/README.md.** Write the "as built" note only in its own design file.
+   - Needing a private helper from a file it doesn't own (a `pub` or a `pub use`): escalate, never copy it (round 8's A copied mathcore's field rewrite into document, with an unbounded recursion; the coordinator exported the original at merge).
 5. **Done means (the agent's share; the coordinator runs the expensive checks once, section 6):**
    - `cargo fmt`
    - `cargo clippy --all-targets --all-features -- -D warnings`
