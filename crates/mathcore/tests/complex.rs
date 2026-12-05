@@ -47,7 +47,7 @@ fn i_squared_is_minus_one() {
     assert_eq!(s("i*x*i"), "-x");
     assert_eq!(s("2*i*pi*i"), "-2*pi");
     // a power that isn't whole stays as written
-    assert_eq!(s("i^(1/2)"), "i^0.5");
+    assert_eq!(s("i^(1/2)"), "i^(1/2)");
 }
 
 #[test]

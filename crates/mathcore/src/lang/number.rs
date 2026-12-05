@@ -136,7 +136,9 @@ impl Number {
             BinOp::Div if q.is_zero() => return None,
             BinOp::Div => p.checked_div(q),
             BinOp::Pow => {
-                let k = q.to_integer()?;
+                // a fractional power is exact when the base is a perfect power of the
+                // denominator: 16^(1/4) = 2, (8/27)^(2/3) = 4/9; any other one stays written
+                let Some(k) = q.to_integer() else { return exact_root_power(p, q).map(Number::Exact) };
                 let power = match k.to_i64().and_then(|k| i32::try_from(k).ok()) {
                     Some(k) => p.pow(k),
                     None => unit_power(p, &k),
@@ -155,6 +157,14 @@ impl Number {
     pub(crate) fn prints_as_fraction(&self) -> bool {
         matches!(self, Number::Exact(q) if !q.is_integer() && decimal(q).is_none())
     }
+}
+
+/// p^(a/b) for a non-negative p that is a perfect bth power: (p^(1/b))^a. `None` for a
+/// negative p (its real root isn't what the evaluator gives), a root that isn't exact or a
+/// denominator past `u32`.
+fn exact_root_power(p: &Rational, q: &Rational) -> Option<Rational> {
+    let root = p.root_exact(u32::try_from(q.denom().to_i64()?).ok()?)?;
+    root.pow(i32::try_from(q.numer().to_i64()?).ok()?)
 }
 
 /// p^k for a power too big to work out in general, when the answer doesn't grow: 0, 1

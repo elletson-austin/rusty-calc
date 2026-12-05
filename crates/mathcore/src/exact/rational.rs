@@ -161,6 +161,13 @@ impl Rational {
         Rational::of(self.num.sqrt_exact()?, self.den.sqrt_exact()?)
     }
 
+    /// The `k`th root, if it's a fraction (16/81 → 2/3 for k = 4: in lowest terms, both
+    /// parts must be `k`th powers); `None` for a negative number or an irrational root.
+    #[must_use]
+    pub fn root_exact(&self, k: u32) -> Option<Rational> {
+        Rational::of(self.num.root_exact(k)?, self.den.root_exact(k)?)
+    }
+
     /// Reads a number literal as the tokenizer accepts it (`3`, `3.14`, `.5`, `3.`, `3e2`,
     /// `3.14e-2`), digit for digit: `0.1` is exactly 1/10. No sign and no spaces. `None`
     /// for text that isn't such a literal, or whose value is past the bound (`1e10000`).

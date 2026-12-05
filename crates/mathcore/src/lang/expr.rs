@@ -522,7 +522,15 @@ pub(crate) fn to_text(expr: &Expr, parent_prec: u8) -> String {
         Expr::Bin(op, left, right) => {
             let prec = op.precedence();
             let (left, right) = if *op == BinOp::Pow {
-                (to_text(left, prec + 1), to_text(right, prec)) // right-associative
+                // an exact fractional exponent is a fraction, `x^(1/4)`, even where it has a
+                // finite decimal: `x^0.25` reads as a measurement, not as a root
+                let exponent = match &**right {
+                    Expr::Num(Number::Exact(q)) if !q.is_integer() => {
+                        format!("({}/{})", q.numer(), q.denom())
+                    }
+                    other => to_text(other, prec),
+                };
+                (to_text(left, prec + 1), exponent) // right-associative
             } else {
                 (to_text(left, prec), to_text(right, prec + 1)) // left-associative
             };

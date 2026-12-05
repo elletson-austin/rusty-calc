@@ -324,6 +324,41 @@ impl Integer {
         (nat::cmp(&nat::mul(&root, &root), n) == Ordering::Equal).then(|| Integer::from_parts(false, root))
     }
 
+    /// The whole `k`th root, if this is a perfect `k`th power (16 is one for k = 4); `None`
+    /// for a negative number, k = 0 or a number that isn't. Newton's iteration from a
+    /// power of two above the root, at most `bits/k + 2` steps, each bounded like a division.
+    #[must_use]
+    pub fn root_exact(&self, k: u32) -> Option<Integer> {
+        if self.signum() < 0 || k == 0 {
+            return None;
+        }
+        if k == 1 || self.is_zero() || *self == Integer::ONE {
+            return Some(self.clone());
+        }
+        // a root of 2 or more needs 2^k ≤ n, which has k + 1 bits
+        if u64::from(k) >= self.bits() {
+            return None;
+        }
+        if k == 2 {
+            return self.sqrt_exact();
+        }
+        // Newton: x ← ((k − 1)·x + n / x^(k−1)) / k falls to ⌊root⌋ from any start above it
+        let top = u32::try_from(self.bits() / u64::from(k) + 1).ok()?;
+        let mut x = Integer::from(2i64).checked_pow(top)?;
+        let (k_less, k_whole) = (Integer::from(i64::from(k) - 1), Integer::from(i64::from(k)));
+        // 2 bits of progress per step at the least, so a bound on the steps is a bound on the work
+        for _ in 0..=top {
+            let power = x.checked_pow(k - 1)?;
+            let (quotient, _) = self.checked_div_rem(&power)?;
+            let next = k_less.checked_mul(&x)?.checked_add(&quotient)?.checked_div_rem(&k_whole)?.0;
+            if next >= x {
+                return (x.checked_pow(k)? == *self).then_some(x);
+            }
+            x = next;
+        }
+        None
+    }
+
     /// n = k²·m for n > 0, the square part k taken out as far as trial division finds:
     /// (k, m). √8 = 2√2 is (2, 2). The squares of primes up to `SQUARE_PART_LIMIT` all come
     /// out (fewer past 128 bits: `trial_limit`), and so does what's left if it's a square;

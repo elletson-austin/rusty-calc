@@ -610,3 +610,32 @@ C4a/b path, now a function shared with `solve_equation`); h of degree 1 or 2 to 
 (the old refusal removed); property `a_rational_factor_in_x_is_found_with_parameters` (random
 (x − r)(p₂x² + p₁x + p₀), r found, every root real, 20,000 cases); stress
 `solving_with_parameters_of_high_degree_is_bounded`.
+
+## `c^(1/4)` left unreduced, as built (2026-12-05)
+
+Found 2026-12-05: `solve(a*x^4 - a = 0, x)` answered `x = -1^0.25 or x = 1^0.25 {a ≠ 0}` and
+`a*x^4 - 16*a` gave `16^0.25`. With a parameter the polynomial path isn't taken, so the roots
+come from `isolate.rs`'s `power()`, which builds `t^(1/k)`; nothing reduced it because **no
+code anywhere folded a fractional power of an exact number**: `Number::fold`'s `Pow` took
+`q.to_integer()?` and gave up on a fraction, so `16^(1/4)`, `4^(1/2)` and `8^(1/3)` all stayed
+as written in every simplification (not only here).
+
+- **The cause, fixed:** `Number::fold` now takes the root exactly when the base is a perfect
+  power of the exponent's denominator: `16^(1/4) = 2`, `1^(1/4) = 1`, `81^(3/4) = 27`,
+  `16^(-1/4) = 1/2`, `(8/27)^(2/3) = 4/9`, `0^(1/3) = 0`. A negative base (the evaluator's
+  `(-8)^(1/3)` isn't the real root), a root that isn't whole (`2^(1/4)`, `12^(1/2)`: radicals
+  keep their one form, `radical`) and `0^(-1/2)` stay written. The arithmetic is in `exact/`
+  (the one home): `Integer::root_exact(k)` (Newton's iteration from a power of two, at most
+  `bits/k + 2` steps; k = 2 is `sqrt_exact`) and `Rational::root_exact`. Now
+  `a*x^4 - 16*a = 0` gives `x = -2 {a ≠ 0} or x = 2 {a ≠ 0}`, `a*x^3 - 8*a` gives `x = 2`.
+- **Printing, the printer's doing:** an exact number with a finite decimal prints as one
+  (`2^0.25`), the convention for a number standing alone (analysis.md, 7b). In a power's
+  *exponent* an exact fraction now always prints as `(p/q)` (`lang/expr.rs`, `to_text`):
+  `2^(1/4)`, `x^(1/2)`, `x^(3/2)`, `x^(-1/4)`; whole exponents and approximate ones are as
+  before. This changed seven test expectations and one regression line (`(-1)^0.5` →
+  `(-1)^(1/2)`): `canon.rs`, `complex.rs`, `expand.rs`, `integrate.rs` (`2*x^(3/2)/3`),
+  `number.rs`, `solve.rs`, `regression/expected.txt`. Reversing it is the one match arm.
+- **Checked by** `number.rs` (`exact_arithmetic_folds_exactly`), `integer.rs`
+  (`whole_roots_of_any_degree`), `solve.rs` (`an_exact_root_of_a_perfect_power_is_reduced`),
+  the property `a_perfect_power_to_a_fractional_power_is_exact` (20,000 cases), and the stress
+  case `huge_exact_numbers_in_formulas` (roots of 2^30000 and denominators past the bits).

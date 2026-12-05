@@ -441,6 +441,17 @@ fn huge_exact_numbers_in_formulas() {
         "factor(x^2 + 2^16000*x + 2^32000)",
         "expand((x + 2^8000)^4)",
         "sqrt(2^30001)",
+        // fractional powers of huge numbers: the exact root is tried, in time (Newton, and
+        // refused at once when the denominator is past the number's bits)
+        "(2^30000)^(1/3)",
+        "(2^32000)^(1/2)",
+        "(2^32000)^(1/7)",
+        "(3^20000)^(1/100)",
+        "(2^30000 + 1)^(1/3)",
+        "2^(1/1000000000)",
+        "(2^30000)^(1/1000000000000)",
+        "(2^30000)^(3/7)",
+        "(7^10000)^(-1/10000)",
     ] {
         on_small_stack(60, move || {
             let _ = everything(text);

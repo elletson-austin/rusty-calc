@@ -129,6 +129,35 @@ fn lcm_is_of_the_magnitudes() {
 }
 
 #[test]
+fn whole_roots_of_any_degree() {
+    assert_eq!(n(16).root_exact(4), Some(n(2)));
+    assert_eq!(n(15).root_exact(4), None);
+    assert_eq!(n(17).root_exact(4), None);
+    assert_eq!(n(27).root_exact(3), Some(n(3)));
+    assert_eq!(n(1).root_exact(7), Some(n(1)));
+    assert_eq!(n(0).root_exact(7), Some(n(0)));
+    assert_eq!(n(5).root_exact(1), Some(n(5)));
+    assert_eq!(n(-8).root_exact(3), None);
+    assert_eq!(n(8).root_exact(0), None);
+    assert_eq!(n(8).root_exact(2), None);
+    assert_eq!(n(49).root_exact(2), Some(n(7)));
+    // a root of 2 or more needs 2^k ≤ n
+    assert_eq!(n(1_000_000).root_exact(1_000_000), None);
+    for k in 2..=12u32 {
+        for b in [2i64, 3, 5, 10, 12345] {
+            let power = n(b).checked_pow(k).unwrap();
+            assert_eq!(power.root_exact(k), Some(n(b)), "{b}^{k}");
+            assert_eq!(power.checked_add(&n(1)).unwrap().root_exact(k), None, "{b}^{k} + 1");
+            assert_eq!(power.checked_sub(&n(1)).unwrap().root_exact(k), None, "{b}^{k} - 1");
+        }
+    }
+    let big = decimal("123456789012345678901234567890").checked_pow(5).unwrap();
+    assert_eq!(big.root_exact(5), Some(decimal("123456789012345678901234567890")));
+    assert_eq!(Rational::of(n(16), n(81)).unwrap().root_exact(4), Rational::of(n(2), n(3)));
+    assert_eq!(Rational::of(n(16), n(80)).unwrap().root_exact(4), None);
+}
+
+#[test]
 fn square_roots_and_square_parts() {
     assert_eq!(n(49).sqrt_exact(), Some(n(7)));
     assert_eq!(n(50).sqrt_exact(), None);

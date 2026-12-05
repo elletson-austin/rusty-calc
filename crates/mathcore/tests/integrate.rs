@@ -32,7 +32,7 @@ fn powers_and_the_table() {
     assert_eq!(integral("x^2"), "x^3/3");
     assert_eq!(integral("3x^2 + 2x + 1"), "x^3 + x^2 + x");
     assert_eq!(integral("x^-2"), "-1/x");
-    assert_eq!(integral("sqrt(x)"), "2*x^1.5/3");
+    assert_eq!(integral("sqrt(x)"), "2*x^(3/2)/3");
     assert_eq!(integral("(2x + 1)^3"), "(2*x + 1)^4/8");
     assert_eq!(integral("e^(2x + 1)"), "e^(2*x + 1)/2");
     assert_eq!(integral("2^x"), "2^x/ln(2)");

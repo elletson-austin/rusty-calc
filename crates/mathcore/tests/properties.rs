@@ -746,6 +746,20 @@ proptest! {
         }
     }
 
+    /// A perfect kth power to the power p/k folds exactly, to what the root then power
+    /// gives: ((n/d)^k)^(p/k) = (n/d)^p, undefined (`None`) where 0 meets a negative power.
+    #[test]
+    fn a_perfect_power_to_a_fractional_power_is_exact(
+        n in 0i128..40, d in 1i128..40, k in 2i128..7, p in -4i128..5,
+    ) {
+        let base = Number::Exact(Rational::new(n, d).unwrap());
+        let power = Number::fold(BinOp::Pow, &base, &Number::int(k as i64)).unwrap();
+        let exponent = Number::Exact(Rational::new(p, k).unwrap());
+        let root = Number::fold(BinOp::Pow, &power, &exponent);
+        let expected = Number::fold(BinOp::Pow, &base, &Number::int(p as i64));
+        prop_assert_eq!(root, expected);
+    }
+
     /// A typed number reads as exactly the f64 its text rounds to, and exactly (as a
     /// fraction) when it fits.
     #[test]

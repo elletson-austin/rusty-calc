@@ -186,9 +186,9 @@ fn function_arguments_are_canonical_too() {
 fn only_integer_powers_combine() {
     // x^(1/3)·x^(2/3) isn't x for x < 0, and (x^2)^(1/2) is |x|: they stay as written
     assert_eq!(canonical("x^(1/3)*x^(2/3)"), "x^(1/3)*x^(2/3)");
-    assert_eq!(canonical("(x^2)^(1/2)"), "(x^2)^0.5");
+    assert_eq!(canonical("(x^2)^(1/2)"), "(x^2)^(1/2)");
     assert_eq!(canonical("x^y*x^y"), "(x^y)^2");
-    assert_eq!(canonical("2^(1/2)"), "2^0.5");
+    assert_eq!(canonical("2^(1/2)"), "2^(1/2)");
     assert_eq!(canonical("x^approx(2)"), "x^approx(2)");
 }
 

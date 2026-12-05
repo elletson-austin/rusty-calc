@@ -43,7 +43,7 @@ fn groups_inside_groups() {
 #[test]
 fn it_reaches_inside_calls_and_powers() {
     assert_eq!(expanded("sin((x + 1)^2)"), "sin(x^2 + 2*x + 1)");
-    assert_eq!(expanded("((x + 1)^2)^(1/2)"), "(x^2 + 2*x + 1)^0.5");
+    assert_eq!(expanded("((x + 1)^2)^(1/2)"), "(x^2 + 2*x + 1)^(1/2)");
     assert_eq!(expanded("2^((x + 1)^2 - x^2)"), "2^(2*x + 1)");
 }
 

@@ -184,8 +184,30 @@ fn exact_arithmetic_folds_exactly() {
     assert_eq!(simplified("1^8589934592"), Expr::int(1));
     assert_eq!(simplified("(-1)^8589934593"), Expr::int(-1));
     assert_eq!(simplified("0^8589934592"), Expr::int(0));
-    // a non-whole power of an exact number isn't a fraction: it stays
-    assert_eq!(simplified("2^0.5").to_string(), "2^0.5");
+    // a non-whole power of an exact number isn't a fraction: it stays, and prints as one
+    assert_eq!(simplified("2^0.5").to_string(), "2^(1/2)");
+    assert_eq!(simplified("2^(-1/4)").to_string(), "2^(-1/4)");
+    // unless the base is a perfect power of the denominator: the root is exact
+    for (text, value) in [
+        ("16^(1/4)", "2"),
+        ("1^(1/4)", "1"),
+        ("0^(1/3)", "0"),
+        ("4^(1/2)", "2"),
+        ("8^(1/3)", "2"),
+        ("32^(1/5)", "2"),
+        ("81^(3/4)", "27"),
+        ("16^(-1/4)", "0.5"),
+        ("(8/27)^(2/3)", "4/9"),
+        ("0.25^0.5", "0.5"),
+        ("(10^40)^(1/4)", "10^10"),
+        ("(7^20)^(1/10)", "49"),
+    ] {
+        assert_eq!(simplified(text), simplified(value), "{text}");
+    }
+    // a negative base, a root that isn't whole and 0 to a negative power stay written
+    for text in ["(-8)^(1/3)", "12^(1/2)", "2^(1/4)", "9^(1/3)", "0^(-1/2)", "(1/2)^(1/2)"] {
+        assert!(matches!(simplified(text), Expr::Bin(BinOp::Pow, ..)), "{text}: {}", simplified(text));
+    }
     assert_eq!(simplified("1/0").to_string(), "1/0");
     assert_eq!(simplified("0^-1").to_string(), "1/0"); // the canonical form prints it as a division
 }
