@@ -4,7 +4,7 @@
 use std::fs;
 
 const CLAUDE_MD_BUDGET: usize = 310; // 281 when set
-const ARCHITECTURE_BLOCK_BUDGET: usize = 136; // 124 when set
+const ARCHITECTURE_BLOCK_BUDGET: usize = 60; // 124 when set, 50 after O7a
 const START_HERE_BUDGET: usize = 36; // 33 when set
 
 // A test reading the repo's own docs; clippy bans file reads workspace-wide, and this

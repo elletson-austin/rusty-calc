@@ -336,7 +336,8 @@ the document a value, and decisions have "as built" notes. The guardrails, not m
 keep the code clean, which is why CLAUDE.md growing (O7a) matters.
 
 **O7, concerns:**
-- O7a: CLAUDE.md's architecture block grows into a changelog of Risch files.
+- O7a (done 2026-12-05, "O7a as built"): CLAUDE.md's architecture block grows into a
+  changelog of Risch files.
 - O7b: cycles among the files at the top of mathcore (`definitions ↔ work_out`,
   `tangent ↔ work_out`, `lib.rs ↔ work_out`, `definitions ↔ equation`) and in
   `numeric/` (`compile ↔ dual`, `compile ↔ root_sum`); `layers.rs` checks folders only.
@@ -555,3 +556,62 @@ commands, render 13 mesh cases, 3 grids, 8 readout lines. The tests were renamed
 `known_differences_mean_the_same`, which compared each changed text with Python's by
 numbers on a grid; it needed Python's answers as an oracle. `docs/python-differences.md`
 stays as history.
+
+**O7a as built (2026-12-05).** CLAUDE.md's architecture block lost its mathcore changelog:
+the mathcore entry went from 113 lines to 25 (block 136 -> 50 lines in all, its budget 136 -> 60, CLAUDE.md 294 ->
+208), one line per folder pointing here and to the design files. Nothing was dropped; the
+detail moved:
+
+- **The Risch files** (levels, structure, convert, hermite, log_part, primitive, parametric,
+  exponential, rde, logderivative, rational, tower, surd, mod): `cas/i3-risch.md`, "The
+  files", checked against `cas/risch/`. Stale there: the older tree lacked four files and
+  put the residue criterion in `hermite.rs` (it is `log_part.rs`).
+- **exact/**: `Integer` (an i64, or limbs up to `MAX_BITS` = 32768 bits, I3a), `Rational`,
+  `ModP` (arithmetic mod a prime), `Field` (I3b); the only code that knows what is inside a
+  number (`nat.rs` holds the limbs). `numbers.md`.
+- **lang/**: `parser.rs` reads text into `Syntax`, what was written; `Expr` (with
+  `Expr::Sum`, `Expr::Piecewise` (Step 7, `analysis.md`), `Expr::Guarded`, `Expr::RootSum`),
+  `Func`, `Number` (exact `Rational` or approximate f64; pi, e and i are `Expr::Const`
+  symbols), `components.rs` (`F(…).x` rewritten to the component). `values.md`, `complex.md`.
+- **cas/**: `Canon` (like terms collected, kept in print order; `i² = −1` and exact a + b·i,
+  C4b; `{n in Z}` guards make n whole for `Canon`: (−1)ⁿ, trig at r + π·n, C4c; `expand`
+  multiplies out, bounded by terms and work; the real compiler refuses i): `c1-canon.md`,
+  `complex.md`. `simplify` (into `Canon` and back; what cancelled becomes guards, x ≠ 0;
+  common polynomial factors cancel by gcd; the expanded form when strictly smaller).
+  `Expr::Guarded` (a value and its `Condition`s, `x {x ≠ 0}`, lifted to the top when
+  parsed; compiles to NaN where one fails; expand, factor and diff return what cancelled
+  as conditions; the same braces as a drawing line's restriction): `cas/domain.md`.
+  `poly.rs` (`Poly`: one atom, dense, `Poly<K>` over any `Field`, `Poly` alone is
+  `Poly<Rational>` (I3b); `div_rem`, gcd modulo primes, square-free, subresultants and
+  resultants (work-bounded); None on overflow): `c2-polynomials.md`. `factor.rs` (over the
+  rationals: common factor, rational roots, quadratic factors by Kronecker, homogeneous in
+  two atoms; worked out while parsing, like expand). `apart.rs` (partial fractions by an
+  exact linear system: `linear.rs`, `solve_linear`, modulo primes first, then Gauss–Jordan
+  over `Rational`). `modular.rs` (primes, residues, Chinese remainders, rational
+  reconstruction). `mpoly.rs` (polynomials in several variables, gcd by Brown's modular
+  algorithm, for the Risch tower and `fraction_free.rs`). `integrate.rs` (C3: antiderivatives
+  by SIN's methods, table, u-substitution, parts, partial fractions; exact definite
+  integrals where f and the answer are defined everywhere; worked out while parsing;
+  `trig_integrals.rs` and `quadratic_power.rs` are I2's): `c3-integration.md`,
+  `i2-trig-powers.md`. `solve.rs` (C4: exact roots, a command's printed answer, not an
+  `Expr`; polynomials factored first, rational roots and quadratic factors by Kronecker,
+  then the formula; `Canon` makes √q exact, √8 = 2√2; non-real roots listed after the real
+  ones, C4b; then `numeric/find_roots.rs` in a range, 7c), `isolate.rs` (C4d: x once,
+  undone step by step, trig giving families `{n in Z}`), `system.rs` (C4e: linear systems by
+  `solve_linear`; C4g, with parameters, by `fraction_free.rs` (Bareiss), `solve_parameters.rs`):
+  `c4-solving.md`.
+- **numeric/**: `compile` (the real compiler; `apply`, `node_cost`), `sample`, `contours`,
+  parametric curves and points, special functions (`special.rs`), derivatives at points by
+  dual numbers (`dual.rs`, `eval_jvp`; the rules come from `diff`: `derivatives.md`), `ode`,
+  `root_sum.rs` (evaluates `RootSum`), `find_roots`, `find_critical`, `quadrature`, `wgsl`.
+- **the top** (what reads text and plots): two passes (`lang/parser.rs` reads text into
+  `Syntax`; `work_out.rs` gives it its meaning, an `Expr`: definitions inlined,
+  expand/factor/apart/approx/tangent/hessdet/taylor worked out); `meaning.rs` (when two plot
+  texts are the same plot), `tangent.rs` and `linearization.rs` (tangents; `linearize`),
+  `hessdet.rs`, `taylor.rs`, `critical.rs`, `equation.rs` and `axis.rs`, `definitions.rs` and
+  `defined.rs`, `restrict.rs`, `parametric.rs`, `sampling.rs`, `solve.rs`. Shaped values
+  above `Expr`: `vector.rs` a field (9a), `field_ops.rs` (9b), `shaped.rs` a point or vector
+  (9c, `work_out/shape_out.rs`), `matrix.rs` a matrix (9d; det, rref by `fraction_free.rs`'s
+  reduce). `vectors.md`, `vectors-matrices.md`, `field-operations.md`.
+- **Left out of CLAUDE.md on purpose:** the block's old line "the user's call, O6": the
+  parser and all symbolic work belong in `mathcore` (the Rules say it too).

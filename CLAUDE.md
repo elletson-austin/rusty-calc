@@ -74,118 +74,32 @@ document              Document (one immutable value: the editor's       [done]
                       commands (text → Command → action, and back),
                       Session (undo, gestures, log),
                       script (Document ↔ .calc text; pure).
-mathcore              Pure math, the heart of the program: where the  [done]
-                      math the user needs gets done. One crate, its
-                      concerns in folders (organization.md, O6), each
-                      using only those below it (tests/layers.rs):
-                      the top (work_out, definitions, equation,
-                      parametric, restrict, tangent, hessdet, meaning,
-                      taylor, vector, field_ops (9b), critical,
-                      solve, sampling) ← numeric/ ←
-                      cas/ ← lang/ ← exact/. Shaped values above
-                      Expr: vector.rs a field (9a), shaped.rs a
-                      point or vector (9c, work_out/shape_out.rs),
-                      matrix.rs a matrix (9d; det, rref by
-                      fraction_free.rs's reduce);
-                      `F(…).x` is rewritten by lang/components.rs.
-                      Parse in two passes (lang/parser.rs reads
-                      text into Syntax, what was written;
-                      work_out.rs gives it its meaning, an Expr:
-                      definitions inlined, expand/factor/apart/
-                      approx/tangent/hessdet/taylor worked out),
-                      Expr::Sum and Expr::Piecewise (Step 7), diff,
-                      compile, sample,
-                      contours, parametric curves and points, special
-                      functions, derivatives at points by dual
-                      numbers (numeric/dual.rs, eval_jvp; the rules
-                      from diff), tangents (linearize), meaning (when
-                      two plot texts are the same plot), numbers
-                      (Number: exact Rational or approximate f64;
-                      pi, e and i are Expr::Const symbols; Canon
-                      has i² = −1 and exact a + b·i (C4b);
-                      `{n in Z}` guards make n whole for
-                      Canon: (−1)ⁿ, trig at r + π·n (C4c); the
-                      real compiler refuses i; Track C;
-                      exact/ holds Integer, Rational and ModP (mod a
-                      prime), and Field (I3b), the only
-                      code that knows what's inside: an i64, or
-                      limbs up to MAX_BITS = 32768 bits, I3a),
-                      canonical forms (Canon: like terms collected,
-                      kept in print order; expand multiplies out,
-                      bounded by terms and work), simplify (into Canon and
-                      back; what cancelled becomes guards, x ≠ 0;
-                      common polynomial factors cancel by gcd; the
-                      expanded form when strictly smaller),
-                      the domain in the tree (Expr::Guarded: a value
-                      and its Conditions, `x {x ≠ 0}`, lifted to the
-                      top when parsed; compiles to NaN where one
-                      fails; expand, factor and diff return what
-                      cancelled as conditions; the same braces as a
-                      drawing line's restriction), polynomials (Poly:
-                      one atom, dense, Poly<K> over any Field, Poly
-                      alone Poly<Rational> (I3b); div_rem,
-                      gcd modulo primes, square-free, subresultants
-                      and resultants (work-bounded); None on
-                      overflow), factor (over the rationals: common
-                      factor, rational roots, homogeneous in two
-                      atoms; worked out while parsing, like expand),
-                      apart (partial fractions by an exact linear
-                      system: linear.rs, solve_linear, modulo primes
-                      first, then Gauss–Jordan over Rational),
-                      modular.rs (primes, residues, Chinese
-                      remainders, rational reconstruction),
-                      mpoly.rs (polynomials in several variables,
-                      gcd by Brown's modular algorithm, for the
-                      Risch tower and fraction_free.rs),
-                      integrate.rs (C3: antiderivatives by SIN's
-                      methods, table, u-substitution, parts,
-                      partial fractions; exact definite integrals
-                      where f and the answer are defined everywhere;
-                      worked out while parsing), solve.rs (C4: exact
-                      roots, a command's printed answer, not an Expr;
-                      then numeric/find_roots.rs in a range, 7c;
-                      polynomials factored first, rational roots and
-                      quadratic factors by Kronecker, then the
-                      formula; Canon makes √q exact, √8 = 2√2;
-                      non-real roots listed after the real ones, C4b;
-                      isolate.rs, C4d: x once, undone step by step,
-                      trig giving families {n in Z}; system.rs, C4e:
-                      linear systems by solve_linear; C4g, with
-                      parameters, by fraction_free.rs (Bareiss)),
-                      risch/ (I3: the Risch algorithm; rational.rs
-                      the rational case, I3c1: Hermite, Lazard–
-                      Rioboo–Trager, ln and atan; its fields: a
-                      tower's numbers, Tower (I3d; level 1 is
-                      ℚ(t)), and K(√w), Surd; the integrator's
-                      last method; for roots of degree 3 or more,
-                      Expr::RootSum, `rootsum(p, z, f)`, I3c2, Σ f
-                      over the roots of p, evaluated in numeric/
-                      root_sum.rs by numeric roots, continuous on ℝ;
-                      the tower, I3d: levels.rs, what each level
-                      adds (x, ln, exp, atan) and D; structure.rs,
-                      whether a new one is new (structure theorems);
-                      convert.rs, Expr ↔ tower, and why an
-                      integrand is undecided; hermite.rs, Hermite
-                      reduction for any field and derivation (I3c's
-                      and I3e's), and its split in a tower (an exp's
-                      special part, powers of t, taken out first);
-                      log_part.rs, the residue criterion and the
-                      log part, shared by both cases below;
-                      primitive.rs, I3e: any tower of ln and atan
-                      decided, level by level, the residue
-                      criterion and polynomial reduction, so "none"
-                      is a proof; parametric.rs, I3e2: the
-                      parametric problem Σ cᵢfᵢ = Db, limited
-                      integration in any tower, exp levels too;
-                      exponential.rs, I3f: exps in any tower
-                      decided, each power of the Laurent
-                      polynomial by rde.rs, the (parametric) Risch
-                      differential equation Dy + f·y = Σ cᵢgᵢ over
-                      a tower; logderivative.rs, which sums can be
-                      Dz/z, for rde.rs's degree bounds;
-                      mod.rs's `decide`, what the integrator calls
-                      after SIN; tested in src/risch_checks.rs,
-                      at the top since it parses and evaluates).
+mathcore              Pure math, the heart of the program.            [done]
+                      One crate, concerns in folders (organization.md
+                      O6), each using only those below it
+                      (tests/layers.rs): the top ← numeric/ ← cas/ ←
+                      lang/ ← exact/. Per-file maps: organization.md,
+                      "O7a as built"; the Risch files: cas/i3-risch.md.
+                      exact/   Integer, Rational, ModP, Field: the only
+                               code that knows what's inside a number
+                               (numbers.md; I3a, I3b)
+                      lang/    Expr, Func, Number, tokenizer, parser
+                               (text → Syntax, what was written)
+                      cas/     exact symbolic work: Canon (c1-canon.md),
+                               Poly, factor, apart, simplify, diff,
+                               integrate (C3), solve (C4), mpoly,
+                               modular, fraction_free
+                      cas/risch/  the Risch algorithm (I3, i3-risch.md)
+                      numeric/ compile, sample, contours, dual numbers,
+                               roots, quadrature, special, ode, wgsl
+                      the top  work_out.rs gives Syntax its meaning (an
+                               Expr: definitions inlined; expand, factor,
+                               apart, approx, tangent, hessdet, taylor
+                               worked out); definitions, equation,
+                               parametric, restrict, meaning, critical,
+                               solve, sampling; shaped values above Expr:
+                               vector (9a), field_ops (9b), shaped (9c),
+                               matrix (9d); `F(…).x` by lang/components.rs
                       No dependencies.
 ```
 

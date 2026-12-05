@@ -169,15 +169,44 @@ wanted. That is the whole plan: nothing after I3f.
 cas/integrate.rs   antiderivative: SIN's methods (and I2's); on "not found" → risch
 cas/risch/         mod.rs        risch(f, x) → Decided::{Found(Integrated), None(Proof),
                                                 Undecided(Reason)}
-                   tower.rs      a tower's numbers (I3d)
-                   levels.rs     what each level adds, and D (I3d)
-                   structure.rs  the structure theorems (I3d)
-                   convert.rs    Expr → tower and back, the reasons it's undecided (I3d)
-                   rational.rs   Hermite, Lazard–Rioboo–Trager, Rioboo (I3c)
-                   hermite.rs    transcendental Hermite, residue criterion (I3e)
-                   primitive.rs, exponential.rs   one per monomial kind
-                   rde.rs        the Risch differential equation (I3f)
+                   (the full list of files: "The files" below)
 ```
+
+## The files (`crates/mathcore/src/cas/risch/`; moved here from CLAUDE.md's architecture block, O7a, 2026-12-05)
+
+One line per file, checked against the directory. Everything is `pub(crate)` except
+`structure.rs` and `surd.rs`, which are private to `risch/`. `mod.rs` is the only public
+door: `decide`.
+
+- `mod.rs`: `decide`, what the integrator calls after SIN; `Decided::{Found, None, Undecided}`.
+  Tested in `src/risch_checks.rs`, at the top of mathcore since it parses and evaluates.
+- `rational.rs` (I3c1): the rational case: Hermite reduction, Lazard–Rioboo–Trager, ln and
+  atan. For roots of degree 3 or more, `Expr::RootSum`, `rootsum(p, z, f)` (I3c2): Σ f over
+  the roots of p, evaluated in `numeric/root_sum.rs` by numeric roots, continuous on ℝ.
+- `tower.rs` (I3d): a tower's numbers, `Tower`; level 1 is ℚ(t).
+- `surd.rs`: the field K(√w): numbers a + b√w over a field K (the quadratic factors of the
+  Rothstein–Trager resultant, and Rioboo's conversion to atan when the roots are complex).
+- `levels.rs` (I3d): a tower's description: what each level adds (x, ln, exp, atan) and D.
+- `structure.rs` (I3d): whether a new ln, exp or atan is new over the tower (the structure
+  theorems).
+- `convert.rs` (I3d): Expr ↔ tower, and why an integrand is undecided (`Undecided`).
+- `hermite.rs` (I3c, I3e): Hermite reduction for any field and derivation, and its split in
+  a tower (an exp's special part, powers of t, taken out first).
+- `log_part.rs` (I3e): the residue criterion and the log part, shared by the primitive and
+  the exponential case.
+- `primitive.rs` (I3e): any tower of ln and atan decided, level by level: the residue
+  criterion and polynomial reduction, so "none" is a proof.
+- `parametric.rs` (I3e2): the parametric problem Σ cᵢfᵢ = Db, limited integration in any
+  tower, exp levels too.
+- `exponential.rs` (I3f): exps in any tower decided, each power of the Laurent polynomial
+  by `rde.rs`.
+- `rde.rs` (I3f): the (parametric) Risch differential equation Dy + f·y = Σ cᵢgᵢ over a
+  tower.
+- `logderivative.rs` (I3f2): which sums can be Dz/z, for `rde.rs`'s degree bounds.
+
+**Stale in the earlier version of this list** (the tree that stood here, 2026-11-29 to
+12-05): it lacked `log_part.rs`, `parametric.rs`, `logderivative.rs` and `surd.rs`, and said
+`hermite.rs` held the residue criterion (that is `log_part.rs`).
 
 - **The messages:** found → the answer, with one recorded step, `Step::Risch`; none →
   "e^(x^2) has no elementary antiderivative" (which part has no antiderivative, from
