@@ -19,10 +19,14 @@ pub enum Subplot {
     Slopes,
     /// Its particles, moving (Step 5e3).
     Particles,
+    /// A point or vector as a labelled dot (Step 9c).
+    Dot,
+    /// A point or vector as an arrow from the origin (Step 9c): `arrow from Q` is written by hand.
+    Arrow,
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 10] = [
+    pub const ALL: [Subplot; 12] = [
         Subplot::Plot,
         Subplot::Contour,
         Subplot::Gradient,
@@ -33,6 +37,8 @@ impl Subplot {
         Subplot::Arrows,
         Subplot::Slopes,
         Subplot::Particles,
+        Subplot::Dot,
+        Subplot::Arrow,
     ];
 
     /// The menu's word for it, which is also how its line starts.
@@ -49,6 +55,8 @@ impl Subplot {
             Subplot::Arrows => "arrows",
             Subplot::Slopes => "slopes",
             Subplot::Particles => "particles",
+            Subplot::Dot => "dot",
+            Subplot::Arrow => "arrow",
         }
     }
 
@@ -69,6 +77,8 @@ impl Subplot {
             Subplot::Arrows => &["arrows", "arrows phase"],
             Subplot::Slopes => &["slopes", "slopes phase"],
             Subplot::Particles => &["particles", "particles phase"],
+            Subplot::Dot => &["dot"],
+            Subplot::Arrow => &["arrow"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }

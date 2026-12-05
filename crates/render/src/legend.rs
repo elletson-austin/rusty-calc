@@ -118,6 +118,7 @@ fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
         | PlotKind::Slopes => true,
         PlotKind::Parametric
         | PlotKind::Point
+        | PlotKind::Arrow
         | PlotKind::Tangent
         | PlotKind::Critical
         | PlotKind::Solution

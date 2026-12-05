@@ -86,6 +86,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   steps integrate(f, x)    how the antiderivative was found, a step per line, then the answer
   rootsum(p, z, f)         the sum of f over the roots z of the polynomial p
   F(x, y, z) = (x, y, z)   a vector field (also F(x, y)); show F(1, 2, 3), F(1, 2, 3).x; arrows under it
+  P = (2, 1), v = vector(2, 1)  a point and a vector (also 2*ihat + jhat); P + v, 3*v, vector(P), P.x,
+                           dot(u, v), cross(u, v), norm(v); dot or arrow [from Q] under one draws it
   div(F), curl(F)          divergence, curl of a vector field F (curl in the plane: Q_x - P_y)
   grad(f), nabla f         the gradient of a function f, a vector field: g(x, y) = grad(f)
   norm(F), |F|             the size of F; dot(F, G), cross(F, G) (cross: 3 dimensions)

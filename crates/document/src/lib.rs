@@ -13,18 +13,21 @@
 //! ```
 
 pub mod actions;
+mod color;
 pub mod commands;
 mod critical_points;
 pub mod display;
 mod document;
 mod format;
 mod function_shortcut;
+mod line_words;
 mod particle_options;
 mod plot;
 pub mod presets;
 pub mod reading;
 pub mod script;
 mod session;
+mod shaped_plot;
 mod steps;
 mod subplots;
 mod vector_arrows;

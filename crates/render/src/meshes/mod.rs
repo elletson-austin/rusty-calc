@@ -36,7 +36,7 @@ use mathcore::Point;
 use contours::{contour_mesh, hessdet_mesh};
 use critical::critical_mesh;
 use curves::{curve_mesh, parametric_mesh, solution_mesh};
-use fields::{field_mesh, gradient_mesh, point_mesh, tangent_mesh};
+use fields::{arrow_mesh, field_mesh, gradient_mesh, point_mesh, tangent_mesh};
 use regions::restricted;
 use surfaces::surface_mesh;
 
@@ -191,6 +191,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Parametric => parametric_mesh(plot, region),
         PlotKind::Tangent => tangent_mesh(plot, region),
         PlotKind::Point => point_mesh(plot, region),
+        PlotKind::Arrow => arrow_mesh(plot, region),
         PlotKind::Gradient { normed } => gradient_mesh(plot, normed, region),
         PlotKind::Hessdet { interval } => hessdet_mesh(plot, interval, region),
         PlotKind::Critical => critical_mesh(plot, region),

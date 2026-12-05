@@ -20,16 +20,17 @@
 //! ```
 
 use mathcore::{
-    Definition, Definitions, MathError, Problem, is_definition, is_ode, is_parametric, meaning,
-    parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_solution_with,
-    parse_tangent_with, plane_field, split_restrictions, split_tangent_text, vector_field,
-    vector_operation_value,
+    Definition, Definitions, MathError, Problem, Tag, is_definition, is_ode, is_parametric, meaning,
+    parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_shaped,
+    parse_solution_with, parse_tangent_with, plane_field, split_restrictions, split_tangent_text,
+    vector_field, vector_operation_value,
 };
 
 use crate::actions::checked_definition;
 use crate::commands::{self, Command};
 use crate::document::Slider;
 use crate::format::shortest;
+use crate::line_words::{arrow_words, contour_interval, field_words};
 use crate::particle_options::ParticleOptions;
 use crate::plot::{Color, Plot, PlotKind};
 
@@ -164,6 +165,12 @@ pub(crate) enum Style {
     },
     /// An ODE's particles, moving (Step 5e3).
     Particles(ParticleOptions),
+    /// A point or vector as a labelled dot (Step 9c); a named point's is draggable (R2).
+    Dot,
+    /// A point or vector as an arrow, from the origin or from `from`'s point (Step 9c).
+    Arrow {
+        from: Option<String>,
+    },
 }
 
 impl Style {
@@ -191,6 +198,9 @@ impl Style {
             }
             Style::Slopes { phase } => format!("slopes{}", if *phase { " phase" } else { "" }),
             Style::Particles(options) => format!("particles{}", options.words()),
+            Style::Dot => "dot".to_string(),
+            Style::Arrow { from: None } => "arrow".to_string(),
+            Style::Arrow { from: Some(from) } => format!("arrow from {from}"),
         }
     }
 }
@@ -203,6 +213,10 @@ pub(crate) fn draw(
     defs: &Definitions,
     color: Color,
 ) -> Result<Plot, MathError> {
+    // a named point or vector draws as a dot or an arrow, whatever line it is under (Step 9c)
+    if defs.shaped(formula).is_some() || matches!(style, Style::Dot | Style::Arrow { .. }) {
+        return draw_shaped(formula, style, defs, color);
+    }
     match style {
         Style::Plot { colormap: false } => Plot::from_text(formula, defs, color),
         Style::Plot { colormap: true } => {
@@ -247,6 +261,37 @@ pub(crate) fn draw(
             Plot::field(plane_field(&parse_ode_with(formula, defs)?, *phase)?, color, PlotKind::Slopes)
         }
         Style::Particles(options) => Plot::particles(&parse_ode_with(formula, defs)?, *options, color),
+        // a named point or vector (Step 9c), taken care of at the top
+        Style::Dot | Style::Arrow { .. } => draw_shaped(formula, style, defs, color),
+    }
+}
+
+/// A named point or vector's drawing (Step 9c): `dot`, `arrow [from Q]`, or the default for
+/// a plain `plot`, a dot for a point and an arrow for a vector.
+fn draw_shaped(name: &str, style: &Style, defs: &Definitions, color: Color) -> Result<Plot, MathError> {
+    let Some(value) = defs.shaped(name) else {
+        return Err(MathError::new(format!("{name} isn't a point or a vector")));
+    };
+    match style {
+        Style::Dot => Plot::shaped(name, PlotKind::Point, None, defs, color),
+        Style::Arrow { from } => Plot::shaped(name, PlotKind::Arrow, from.as_deref(), defs, color),
+        Style::Plot { colormap: false } => match value.tag() {
+            Tag::Point => Plot::shaped(name, PlotKind::Point, None, defs, color),
+            Tag::Vector => Plot::shaped(name, PlotKind::Arrow, None, defs, color),
+        },
+        Style::Plot { colormap: true }
+        | Style::Contour { .. }
+        | Style::Tangent { .. }
+        | Style::Gradient { .. }
+        | Style::Hessdet { .. }
+        | Style::Critical
+        | Style::Solution { .. }
+        | Style::Arrows { .. }
+        | Style::Slopes { .. }
+        | Style::Particles(_) => Err(MathError::new(format!(
+            "{name} is a {}: draw it with dot or arrow [from Q]",
+            value.tag().word()
+        ))),
     }
 }
 
@@ -277,7 +322,7 @@ const BAR_COMMANDS: [&str; 16] = [
     "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails]";
+const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q]";
 
 /// What a `lorenz` line in the editor says: the preset is a command (Step 5e5).
 pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";
@@ -348,6 +393,11 @@ pub fn read(lines: &[Line]) -> Reading {
                 } else if let Some(vector) = vector_operation_value(formula, &resolved) {
                     // `curl(F)` on its own names a field and draws nothing (Step 9b)
                     vector.map(|_| ())
+                } else if !is_parametric(formula)
+                    && let Ok(Some(_)) = parse_shaped(formula, &resolved)
+                {
+                    // `P + v` on its own names a point or vector and draws nothing (Step 9c)
+                    Ok(())
                 } else {
                     Plot::from_text(formula, &resolved, line.color).map(|_| ())
                 };
@@ -425,6 +475,8 @@ fn read_indented(
         Shape::Row { formula, style } => (formula.as_str(), Some(style)),
         // a vector field is drawn by name (Step 9a)
         Shape::Definition(d) if defs.vectors().contains_key(d.name()) => (d.name(), None),
+        // so is a point or a vector (Step 9c)
+        Shape::Definition(d) if defs.shaped(d.name()).is_some() => (d.name(), None),
         Shape::Definition(_) => {
             return error(format!("an indented line belongs under a formula (line {n} is a definition)"));
         }
@@ -453,6 +505,17 @@ fn read_indented(
         style,
         Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_)
     );
+    if own.is_none() && defs.shaped(row_formula).is_some() {
+        return match draw(formula, style, defs, color) {
+            Ok(plot) => (Item::Plot(Box::new(plot)), warning),
+            Err(e) => error(explain(e, formula)),
+        };
+    }
+    if matches!(style, Style::Dot | Style::Arrow { .. }) {
+        let word = style.short_form();
+        let word = word.split_whitespace().next().unwrap_or_default();
+        return error(format!("{word} draws a point or a vector; line {n} isn't one"));
+    }
     if own.is_none() && defs.vectors().contains_key(row_formula) {
         if !matches!(style, Style::Arrows { .. }) {
             let name = row_formula;
@@ -535,7 +598,9 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         | Style::Solution { .. }
         | Style::Arrows { .. }
         | Style::Slopes { .. }
-        | Style::Particles(_) => style.short_form(),
+        | Style::Particles(_)
+        | Style::Dot
+        | Style::Arrow { .. } => style.short_form(),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -716,60 +781,20 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             }
             None => Shape::Error("Usage: slopes [phase], under a differential equation".to_string()),
         },
+        "dot" if rest.is_empty() => Shape::Indented { style: Style::Dot, own: None },
+        "dot" => Shape::Error("Usage: dot, under a point or vector".to_string()),
+        "arrow" if rest.is_empty() => Shape::Indented { style: Style::Arrow { from: None }, own: None },
+        "arrow" => match rest.strip_prefix("from") {
+            Some(from) if from.starts_with([' ', '(']) && !from.trim().is_empty() => Shape::Indented {
+                style: Style::Arrow { from: Some(from.trim().to_string()) },
+                own: None,
+            },
+            Some(_) | None => Shape::Error("Usage: arrow [from Q], under a point or vector; Q a point or (a, b)".to_string()),
+        },
         "particles" => match ParticleOptions::read(rest) {
             Ok(options) => Shape::Indented { style: Style::Particles(options), own: None },
             Err(message) => Shape::Error(message),
         },
         _ => usage(),
     }
-}
-
-/// The option words after `arrows` or `slopes` (`normed phase`), each one of `allowed` and
-/// written at most once, in any order and case; `None` for anything else.
-fn field_words(rest: &str, allowed: &[&'static str]) -> Option<Vec<&'static str>> {
-    let mut words: Vec<&'static str> = Vec::new();
-    for word in rest.split_whitespace() {
-        let option = allowed.iter().find(|a| word.eq_ignore_ascii_case(a))?;
-        if words.contains(option) {
-            return None;
-        }
-        words.push(option);
-    }
-    Some(words)
-}
-
-/// The words after `arrows` (`normed phase density 5`): whether `normed` and `phase` are
-/// there, and the density; each at most once, in any order and case. `None` for anything else.
-fn arrow_words(rest: &str) -> Option<(bool, bool, Option<u32>)> {
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    let (mut normed, mut phase, mut density) = (false, false, None);
-    let mut i = 0;
-    while i < words.len() {
-        let seen = match words[i].to_lowercase().as_str() {
-            "normed" => std::mem::replace(&mut normed, true),
-            "phase" => std::mem::replace(&mut phase, true),
-            "density" => {
-                let before = density.is_some();
-                i += 1;
-                density = Some(words.get(i)?.parse::<u32>().ok()?);
-                before
-            }
-            _unknown => return None,
-        };
-        if seen {
-            return None;
-        }
-        i += 1;
-    }
-    Some((normed, phase, density))
-}
-
-/// `""`, `auto`, `5`, `every 5`, `every auto` → the interval (`None` = automatic); `None`
-/// if `rest` is something else (a formula).
-fn contour_interval(rest: &str) -> Option<Option<f64>> {
-    let rest = rest.strip_prefix("every").map(str::trim).unwrap_or(rest);
-    if rest.is_empty() || rest.eq_ignore_ascii_case("auto") {
-        return Some(None);
-    }
-    rest.parse::<f64>().ok().map(Some)
 }

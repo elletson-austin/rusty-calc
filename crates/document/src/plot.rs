@@ -6,44 +6,16 @@
 
 use mathcore::{
     DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField, Restriction, Result,
-    Solution, Tangent, VIEW_STEPS, VectorField, is_parametric, parse_equation_with, parse_hessdet_with,
+    Solution, Tag, Tangent, VIEW_STEPS, VectorField, is_parametric, parse_equation_with, parse_hessdet_with,
     parse_ode_with, parse_parametric_with, parse_solution_with, parse_tangent_with, particle_flow,
     plane_field, vector_field,
 };
 
+pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
 use crate::format::format_g;
 use crate::particle_options::{ParticleOptions, Particles};
+use crate::shaped_plot::ShapedDraw;
 use crate::vector_arrows::{DENSITY_RANGE, VectorArrows};
-
-/// Red, green, blue, each 0..1.
-///
-/// Files store colors as `#rrggbb` (8 bits per channel), so the palette and every color
-/// typed with `color #rrggbb` are exact multiples of 1/255: they survive a save and open.
-pub type Color = [f32; 3];
-
-/// A color from 0–255 channels: `rgb(0x5c, 0x9e, 0xfa)`.
-#[must_use]
-pub const fn rgb(r: u8, g: u8, b: u8) -> Color {
-    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
-}
-
-/// `#rrggbb`, each channel rounded to the nearest of 0–255.
-#[must_use]
-pub fn color_to_hex(color: Color) -> String {
-    let [r, g, b] = color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
-    format!("#{r:02x}{g:02x}{b:02x}")
-}
-
-/// `#rrggbb` (either case) → a color; `None` for anything else.
-#[must_use]
-pub fn color_from_hex(text: &str) -> Option<Color> {
-    let hex = text.strip_prefix('#')?;
-    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
-    Some(rgb(channel(0)?, channel(2)?, channel(4)?))
-}
 
 // How finely each kind of plot is sampled. The renderer draws with these; plots are
 // checked against them, so a plot that would take too long to draw is refused up front.
@@ -111,11 +83,14 @@ pub enum PlotKind {
     /// `particles` under a system: many particles moving with the system, stepped on the
     /// GPU each frame (Step 5e3). No mesh: the viewport runs it as a flow.
     Particles,
+    /// `arrow` or `arrow from Q` under a point or vector (Step 9c): an arrow from the origin
+    /// (or Q). A point's other drawing is `Point`: a dot.
+    Arrow,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 13] = [
+    pub const NAMES: [&str; 14] = [
         "curve",
         "surface",
         "contour",
@@ -129,6 +104,7 @@ impl PlotKind {
         "arrows",
         "slopes",
         "particles",
+        "arrow",
     ];
 
     #[must_use]
@@ -147,6 +123,7 @@ impl PlotKind {
             PlotKind::Arrows { .. } => "arrows",
             PlotKind::Slopes => "slopes",
             PlotKind::Particles => "particles",
+            PlotKind::Arrow => "arrow",
         }
     }
 
@@ -156,7 +133,7 @@ impl PlotKind {
     pub fn points(&self) -> usize {
         match self {
             PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
-            PlotKind::Point => 1,
+            PlotKind::Point | PlotKind::Arrow => 1,
             PlotKind::Surface { .. } => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } | PlotKind::Hessdet { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
             PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
@@ -187,7 +164,8 @@ impl PlotKind {
             | PlotKind::Solution
             | PlotKind::Arrows { .. }
             | PlotKind::Slopes
-            | PlotKind::Particles => &[],
+            | PlotKind::Particles
+            | PlotKind::Arrow => &[],
         }
     }
 }
@@ -211,6 +189,8 @@ enum Source {
     Particles(Box<Particles>),
     /// Boxed: a vector field's arrows (Step 9a).
     Vector(Box<VectorArrows>),
+    /// Boxed: a named point or vector drawn as a dot or an arrow (Step 9c).
+    Shaped(Box<ShapedDraw>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -283,8 +263,42 @@ impl Plot {
     pub fn position(&self) -> Option<[f64; 3]> {
         match (&self.source, self.kind) {
             (Source::Parametric(list), PlotKind::Point) => list.fixed_point(),
+            // a named point's dot can be dragged (R2); a vector's can't
+            (Source::Shaped(draw), PlotKind::Point) if draw.tag() == Tag::Point => Some(draw.dot_at()),
             _ => None,
         }
+    }
+
+    /// Where a dot is drawn, for `PlotKind::Point`: `position`, and a named vector's tip too
+    /// (which can't be dragged).
+    #[must_use]
+    pub fn dot_position(&self) -> Option<[f64; 3]> {
+        match (&self.source, self.kind) {
+            (Source::Shaped(draw), PlotKind::Point) => Some(draw.dot_at()),
+            _ => self.position(),
+        }
+    }
+
+    /// A named point or vector's drawing, for a `dot` or `arrow` line (Step 9c).
+    #[must_use]
+    pub fn shaped_of(&self) -> Option<&ShapedDraw> {
+        match &self.source {
+            Source::Shaped(draw) => Some(draw),
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Solution(_)
+            | Source::Field(_)
+            | Source::Vector(_)
+            | Source::Particles(_) => None,
+        }
+    }
+
+    /// A named point or vector's plot: `draw` as a dot or an arrow (`kind`), built by
+    /// `Plot::shaped`.
+    pub(crate) fn of_shaped(draw: ShapedDraw, kind: PlotKind, color: Color) -> Plot {
+        Plot { source: Source::Shaped(Box::new(draw)), color, kind, restriction: Restriction::default() }
     }
 
     pub fn parametric(curve: Parametric, color: Color) -> Result<Plot> {
@@ -350,6 +364,7 @@ impl Plot {
             | Source::Hessdet(_)
             | Source::Field(_)
             | Source::Vector(_)
+            | Source::Shaped(_)
             | Source::Particles(_) => None,
         }
     }
@@ -392,7 +407,8 @@ impl Plot {
             | Source::Hessdet(_)
             | Source::Solution(_)
             | Source::Field(_)
-            | Source::Vector(_) => None,
+            | Source::Vector(_)
+            | Source::Shaped(_) => None,
         }
     }
 
@@ -435,6 +451,7 @@ impl Plot {
             | Source::Hessdet(_)
             | Source::Solution(_)
             | Source::Field(_)
+            | Source::Shaped(_)
             | Source::Particles(_) => None,
         }
     }
@@ -464,7 +481,8 @@ impl Plot {
             | Source::Hessdet(_)
             | Source::Solution(_)
             | Source::Particles(_)
-            | Source::Vector(_) => None,
+            | Source::Vector(_)
+            | Source::Shaped(_) => None,
         }
     }
 
@@ -503,6 +521,7 @@ impl Plot {
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
+            | Source::Shaped(_)
             | Source::Particles(_) => None,
         }
     }
@@ -526,6 +545,7 @@ impl Plot {
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
+            | Source::Shaped(_)
             | Source::Particles(_) => {
                 return None;
             }
@@ -565,6 +585,7 @@ impl Plot {
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
+            | Source::Shaped(_)
             | Source::Particles(_) => None,
         }
     }
@@ -580,6 +601,7 @@ impl Plot {
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
+            | Source::Shaped(_)
             | Source::Particles(_) => None,
         }
     }
@@ -594,6 +616,7 @@ impl Plot {
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
+            | Source::Shaped(_)
             | Source::Particles(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
@@ -611,6 +634,7 @@ impl Plot {
             Source::Solution(solution) => &solution.system().text,
             Source::Field(field) => &field.system().text,
             Source::Vector(arrows) => arrows.field.name(),
+            Source::Shaped(draw) => &draw.name,
             Source::Particles(particles) => &particles.flow.system().text,
         }
     }
@@ -689,13 +713,15 @@ impl Plot {
                 | PlotKind::Critical
                 | PlotKind::Solution
                 | PlotKind::Slopes
-                | PlotKind::Particles => {
+                | PlotKind::Particles
+                | PlotKind::Arrow => {
                     return Err(MathError::new(format!(
                         "{} is a vector field; it can only be drawn as arrows",
                         arrows.field.name()
                     )));
                 }
             },
+            Source::Shaped(draw) => Plot::of_shaped(draw.drawn_as(kind)?, kind, self.color),
             Source::Particles(_) if kind == PlotKind::Particles => self.clone(),
             Source::Particles(particles) => {
                 return Err(MathError::new(format!(
@@ -713,6 +739,11 @@ impl Plot {
     /// typing the text plots); a contour stays a contour, so it fails if the equation
     /// stops having 2 inputs, and a tangent plane stays one (`<surface> at (a, b)`).
     pub fn with_text(&self, text: &str, defs: &Definitions) -> Result<Plot> {
+        if let Some(draw) = self.shaped_of() {
+            // another named point or vector, drawn the same way
+            let from = draw.from.as_ref().map(|(text, _)| text.as_str());
+            return Plot::shaped(text.trim(), self.kind, from, defs, self.color);
+        }
         let plot = match self.kind {
             PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
                 Plot::from_text(text, defs, self.color)?
@@ -737,6 +768,10 @@ impl Plot {
                 let phase =
                     self.field_of().expect("a Plot with PlotKind::Arrows or Slopes has a field").is_phase();
                 Plot::field(plane_field(&parse_ode_with(text, defs)?, phase)?, self.color, self.kind)?
+            }
+            // an arrow is always a named point's or vector's, taken care of above
+            PlotKind::Arrow => {
+                return Err(MathError::new("an arrow draws a point or vector: arrow under P = (2, 1)"));
             }
             // a new system, the same particles
             PlotKind::Particles => {
@@ -773,6 +808,13 @@ impl Plot {
             PlotKind::Particles => {
                 let options = self.particles_of().expect("a Plot with PlotKind::Particles has them").options;
                 format!("{} particles{}", self.text(), options.words())
+            }
+            PlotKind::Arrow => {
+                let from = self
+                    .shaped_of()
+                    .and_then(|d| d.from.as_ref())
+                    .map_or(String::new(), |(t, _)| format!(" from {t}"));
+                format!("{} arrow{from}", self.text())
             }
         }
     }

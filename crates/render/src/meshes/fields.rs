@@ -271,14 +271,52 @@ pub fn point_shown(p: Point, region: Region) -> bool {
     }
 }
 
-/// A point: a dot where it is, and no vertices.
+/// A point: a dot where it is, and no vertices. A named point or vector (Step 9c) is
+/// labelled with its name.
 pub(super) fn point_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    let p = plot.position().expect("a Plot with PlotKind::Point has a position");
-    point_shown(p, region).then(|| Mesh {
-        shape: Shape::Lines(Vec::new()),
-        labels: vec![Label { text: String::new(), anchor: p, color: plot.color(), place: Place::Dot }],
-        note: None,
-    })
+    let p = plot.dot_position().expect("a Plot with PlotKind::Point has a position");
+    let mut labels = vec![Label { text: String::new(), anchor: p, color: plot.color(), place: Place::Dot }];
+    if plot.shaped_of().is_some() {
+        labels.push(Label {
+            text: plot.text().to_string(),
+            anchor: p,
+            color: plot.color(),
+            place: Place::AboveLeft,
+        });
+    }
+    point_shown(p, region).then(|| Mesh { shape: Shape::Lines(Vec::new()), labels, note: None })
+}
+
+/// A named point or vector drawn as an arrow (Step 9c): from the origin (or its `from`
+/// point) to the point, or for a vector to the tail plus the vector; its name at the tip.
+/// In a 2D view only when it lies in that plane, as a point does.
+pub(super) fn arrow_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let draw = plot.shaped_of().expect("a Plot with PlotKind::Arrow is a named point or vector");
+    let (tail, tip) = (draw.tail(), draw.tip());
+    let along = [0, 1, 2].map(|i| tip[i] - tail[i]);
+    let length = (along[0] * along[0] + along[1] * along[1] + along[2] * along[2]).sqrt();
+    if !(length.is_finite() && length > 0.0) || !fits_f32(&tail) || !fits_f32(&tip) {
+        return None;
+    }
+    if let Region::Plane { plane, .. } = region {
+        let out = plane.axes().2.index();
+        if tail[out] != 0.0 || tip[out] != 0.0 {
+            return None;
+        }
+    }
+    // one arrow of exactly its own length: `arrow_list` scales the longest to GRADIENT_LONGEST
+    // of the spacing, so a spacing of length / GRADIENT_LONGEST draws it true
+    let planar = tail[2] == 0.0 && tip[2] == 0.0;
+    let arrow = arrow_list(&[tail], &[along], false, length / GRADIENT_LONGEST, planar);
+    let vertices: Vec<Point> = arrow.into_iter().flat_map(|a| a.vertices).collect();
+    let mut mesh = lines(&vertices, plot.color())?;
+    mesh.labels.push(Label {
+        text: plot.text().to_string(),
+        anchor: tip,
+        color: plot.color(),
+        place: Place::AboveLeft,
+    });
+    Some(mesh)
 }
 
 // ---- tangent planes -------------------------------------------------------------------

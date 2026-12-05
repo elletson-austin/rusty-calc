@@ -299,6 +299,9 @@ pub fn move_point(doc: &Document, id: ObjectId, position: [f64; 3]) -> Outcome {
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
     };
+    if let (Some(draw), Some(_)) = (plot.shaped_of(), plot.position()) {
+        return move_named_point(doc, id, &draw.name, position);
+    }
     let (Some(_), Some((parts, ""))) = (plot.position(), mathcore::split_tuple(plot.text())) else {
         return fail(doc, format!("{} isn't a point.", plot.label()));
     };
@@ -309,6 +312,34 @@ pub fn move_point(doc: &Document, id: ObjectId, position: [f64; 3]) -> Outcome {
     let moved = move_coordinates(doc, &parts, &position[..n], axes, apply, id);
     let shown: Vec<String> = position[..n].iter().map(|c| tidy(*c)).collect();
     finish_move(doc, moved, format!("Moved {} to ({})", plot.label(), shown.join(", ")))
+}
+
+/// Drag the named point `name` (R2, Step 9c): its definition is rewritten, `P = (3, 1.5)`, so
+/// everything that uses P follows. Each coordinate is moved as a plain point's are
+/// (`move_coordinates`): a number is rewritten, a constant slides. A point defined any other
+/// way (`P = Q + v`) can't be dragged.
+fn move_named_point(doc: &Document, id: ObjectId, name: &str, position: [f64; 3]) -> Outcome {
+    let Some((definition_id, definition)) = doc.definition_named(name) else {
+        return fail(doc, format!("{name} is no longer defined."));
+    };
+    let Some((parts, "")) = mathcore::split_tuple(definition.body()) else {
+        return fail(
+            doc,
+            format!(
+                "Can't drag {name}: it is {}. Write it as coordinates, {name} = (2, 1), to drag it.",
+                definition.body()
+            ),
+        );
+    };
+    let parts: Vec<&str> = parts.iter().map(|p| p.trim()).collect();
+    let n = parts.len(); // 2 or 3: it read as a point
+    let axes = &Axis::ALL[..n.min(3)];
+    let apply = |doc: &Document, coords: &[String]| {
+        doc.with_line_text(definition_id, &format!("{name} = ({})", coords.join(", ")))
+    };
+    let moved = move_coordinates(doc, &parts, &position[..n], axes, apply, id);
+    let shown: Vec<String> = position[..n].iter().map(|c| tidy(*c)).collect();
+    finish_move(doc, moved, format!("Moved {name} to ({})", shown.join(", ")))
 }
 
 /// Move the coordinates written as `texts` (one per axis in `axes`) to `values`, in plot
@@ -812,7 +843,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 45] = [
+pub const RESERVED_NAMES: [&str; 46] = [
     "help",
     "plot",
     "contour",
@@ -858,6 +889,7 @@ pub const RESERVED_NAMES: [&str; 45] = [
     "arrows",
     "slopes",
     "particles",
+    "arrow",
 ];
 
 /// Define a constant (`a = 2`) or a function (`f(x) = x^2 + a`). Defining a name that

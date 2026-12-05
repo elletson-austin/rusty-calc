@@ -67,6 +67,7 @@ pub fn readout<'a>(
             | PlotKind::Contour { .. }
             | PlotKind::Parametric
             | PlotKind::Point
+            | PlotKind::Arrow
             | PlotKind::Tangent
             // arrows and slopes of one system show the same field
             | PlotKind::Arrows { .. }
@@ -189,6 +190,7 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         }
         PlotKind::Parametric
         | PlotKind::Point
+        | PlotKind::Arrow
         | PlotKind::Tangent
         | PlotKind::Hessdet { .. }
         | PlotKind::Critical
