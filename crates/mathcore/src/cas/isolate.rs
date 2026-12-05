@@ -20,6 +20,7 @@
 //! angles are exact both ways (`sines`, `tangents`): asin(1/2) = π/6, sin(π/6) = 1/2.
 
 mod angles;
+pub(crate) mod coefficients;
 
 use std::cmp::Ordering;
 

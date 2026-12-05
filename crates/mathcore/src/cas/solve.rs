@@ -30,12 +30,13 @@ use std::fmt;
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
 use crate::cas::factor::over_one_denominator;
+use crate::cas::isolate::coefficients::{coefficients_of, is_zero, without_number};
 use crate::cas::isolate::isolate;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, domain, simplify};
 use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, free_vars, size};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, free_vars, size};
 use crate::lang::number::Number;
 
 /// What `solve` found: the exact real roots, or that every value solves, plus what it
@@ -75,13 +76,6 @@ pub fn gave_up(error: &MathError) -> bool {
 /// The roots of lhs = rhs in `x`, which must be the only variable. Exact: see the module.
 pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
     let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());
-    let others: Vec<String> = free_vars(&difference).into_iter().filter(|v| v != x).collect();
-    if !others.is_empty() {
-        return Err(MathError::new(format!(
-            "solve works in one unknown, {x}: {} would be a parameter",
-            others.join(", ")
-        )));
-    }
     let too_big = || MathError::new("solve: the numbers got too big");
     let conditions = domain(&difference).ok_or_else(too_big)?;
     let canon = Canon::of(&difference).ok_or_else(too_big)?;
@@ -91,10 +85,15 @@ pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
     }
     let unknown = Canon::of(&Expr::var(x)).expect("a variable has a canonical form");
     let Some(p) = Poly::of(&top, &unknown) else {
-        return by_undoing(lhs, rhs, x, &difference, &conditions)?.ok_or_else(|| {
-            let shown = simplify(&difference).expr;
-            MathError::new(format!("solve can't solve {shown} = 0 exactly yet"))
-        });
+        if let Some(undone) = by_undoing(lhs, rhs, x, &difference, &conditions)? {
+            return Ok(undone);
+        }
+        // x more than once, with parameters in the coefficients (C4f)
+        if let Some(found) = by_coefficients(&top, &unknown, x, &conditions)? {
+            return Ok(found);
+        }
+        let shown = simplify(&difference).expr;
+        return Err(MathError::new(format!("solve can't solve {shown} = 0 exactly yet")));
     };
     let mut solutions = Solutions::none(x);
     if p.is_zero() {
@@ -201,7 +200,7 @@ fn by_undoing(
         let mut all: Vec<Condition> = Vec::new();
         for c in &case.conditions {
             let exprs: Vec<Expr> = c.exprs().into_iter().map(own).collect::<Result<_>>()?;
-            all.push(c.rebuilt(exprs.into_iter()));
+            all.push(tidy(c.rebuilt(exprs.into_iter())));
         }
         for c in constant.iter().cloned().chain(kept) {
             if !all.contains(&c) {
@@ -221,6 +220,136 @@ fn by_undoing(
         }
     }
     Ok(Some(solutions))
+}
+
+/// The roots of c₀ + c₁x + c₂x² = 0 (the top of the equation over one denominator) when
+/// the coefficients are expressions in the other variables, the parameters (C4f); `None`
+/// when it isn't that shape. The formulas are the ones for numbers, each with what they
+/// need as guards in braces, so what's printed reads back to the same tree:
+///
+/// ```text
+/// a*x + b*x = c           x = c/(a + b) {a + b ≠ 0}
+/// a*x^2 + b*x + c = 0     x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or …
+/// a*x^2 + b*x = 0         x = 0 or x = -b/a {a ≠ 0}
+/// ```
+///
+/// Where the leading coefficient is 0 the equation is of a lower degree, which the guard
+/// leaves out; so does a negative discriminant (ℝ, decision 6: roots in ℂ are noted only
+/// where they're exact numbers, as `isolate`'s `x^2 = a` doesn't note them either).
+fn by_coefficients(
+    top: &Canon,
+    unknown: &Canon,
+    x: &str,
+    conditions: &[Condition],
+) -> Result<Option<Solutions>> {
+    let too_big = || MathError::new("solve: the numbers got too big");
+    let Some(c) = coefficients_of(top, unknown, x)? else { return Ok(None) };
+    let shown = |q: &Canon| q.to_expr().ok_or_else(too_big);
+    let number = |n: i64| Expr::int(n);
+    // each root with what it needs of the parameters
+    let mut cases: Vec<(Expr, Vec<Condition>)> = Vec::new();
+    match c.as_slice() {
+        [] | [_] => {
+            let at = c.first().map(shown).transpose()?.unwrap_or_else(|| number(0));
+            return Err(MathError::new(format!(
+                "solve: {x} doesn't occur in {at} = 0: it holds for every {x} when {at} is 0, for none otherwise"
+            )));
+        }
+        [c0, c1] => {
+            let value = quotient(&Expr::negate(shown(c0)?), &shown(c1)?);
+            cases.push((value, vec![nonzero(c1)?]));
+        }
+        [c0, c1, c2] if is_zero(c0) => {
+            // x·(c₂x + c₁): 0 whatever c₂ is
+            cases.push((number(0), Vec::new()));
+            cases.push((quotient(&Expr::negate(shown(c1)?), &shown(c2)?), vec![nonzero(c2)?]));
+        }
+        [c0, c1, c2] => {
+            let (a, b, c) = (shown(c2)?, shown(c1)?, shown(c0)?);
+            let square = Expr::bin(BinOp::Pow, b.clone(), number(2));
+            let four_ac = Expr::bin(BinOp::Mul, Expr::bin(BinOp::Mul, number(4), a.clone()), c);
+            // as a textbook writes it, b^2 - 4*a*c, unless simplifying makes it smaller
+            let d = shorter(Expr::bin(BinOp::Sub, square, four_ac));
+            let guards = vec![
+                nonzero(c2)?,
+                Condition::Compare { sides: vec![d.clone(), number(0)], ops: vec![Rel::GreaterEq] },
+            ];
+            let minus_b = shorter(Expr::negate(b));
+            let root = Expr::call(Func::Sqrt, d);
+            let two_a = Expr::bin(BinOp::Mul, number(2), a);
+            for op in [BinOp::Sub, BinOp::Add] {
+                let top = Expr::bin(op, minus_b.clone(), root.clone());
+                cases.push((shorter(Expr::bin(BinOp::Div, top, two_a.clone())), guards.clone()));
+            }
+        }
+        [_, _, _, _, ..] => return Ok(None),
+    }
+    let mut solutions = Solutions::none(x);
+    for (value, needs) in cases {
+        let (value, mut all) = unguarded(value);
+        let mut decided_out = false;
+        for need in needs {
+            match decided(&need) {
+                Some(true) => {}
+                Some(false) => decided_out = true,
+                None if !all.contains(&need) => all.push(need),
+                None => {}
+            }
+        }
+        if decided_out {
+            continue;
+        }
+        let Some(kept) = still_open(conditions, x, &value, None)? else { continue };
+        for condition in kept {
+            if !all.contains(&condition) {
+                all.push(condition);
+            }
+        }
+        let root = Expr::guarded(value, all);
+        if !solutions.roots.contains(&root) {
+            solutions.roots.push(root);
+        }
+    }
+    Ok(Some(solutions))
+}
+
+/// `top/bottom`, cancelled as far as simplifying does it (what that cancels becomes a
+/// condition on the result: `a*b/a` is `b {a ≠ 0}`).
+fn quotient(top: &Expr, bottom: &Expr) -> Expr {
+    shorter(Expr::bin(BinOp::Div, shorter(top.clone()), bottom.clone()))
+}
+
+/// `plain`, or what simplifying makes of it when that's smaller. The conditions simplifying
+/// adds (a cancelled factor ≠ 0) are left off: they are factors of the leading coefficient,
+/// whose `{… ≠ 0}` the root carries. A value with no simplification to speak of
+/// stays as it was built: `b^2 - 4*a*c`, not Canon's `-4*a*c + b^2`.
+fn shorter(plain: Expr) -> Expr {
+    let (simplified, _) = unguarded(simplify(&plain).expr);
+    if size(&simplified) < size(&plain) { simplified } else { plain }
+}
+
+/// The value and the conditions written on `e` (a `Guarded` at the top), or `e` and none.
+fn unguarded(e: Expr) -> (Expr, Vec<Condition>) {
+    match e {
+        Expr::Guarded(value, conditions) => (*value, conditions),
+        other => (other, Vec::new()),
+    }
+}
+
+/// `{c ≠ 0}`, with c's numeric factor left out (`2*a ≠ 0` is `a ≠ 0`).
+fn nonzero(c: &Canon) -> Result<Condition> {
+    let c = without_number(c).unwrap_or_else(|| c.clone());
+    Ok(Condition::NonZero(c.to_expr().ok_or_else(|| MathError::new("solve: the numbers got too big"))?))
+}
+
+/// `{2*a ≠ 0}` as `{a ≠ 0}`: the same condition, without the numeric factor.
+fn tidy(condition: Condition) -> Condition {
+    if let Condition::NonZero(e) = &condition
+        && let Some(plain) = Canon::of(e).and_then(|c| without_number(&c)).and_then(|c| c.to_expr())
+    {
+        return Condition::NonZero(plain);
+    }
+    condition
 }
 
 /// A root found by undoing, as it's shown: simplified when that's no bigger; a family

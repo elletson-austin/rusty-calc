@@ -97,8 +97,9 @@ fn what_it_refuses() {
     // each equation needs its `=`, then the unknowns
     assert!(refused("x + y, x - y = 1, x, y").contains("each with its '='"));
     assert!(refused("x + y = 3, x, y = 1, y").contains("each with its '='"));
-    // a single equation keeps its path: another variable is a parameter
-    assert!(refused("x + y = 1, x").contains("y would be a parameter"));
+    // a single equation keeps its path: another variable is a parameter (C4f)
+    let one = solve_with("solve(x + y = 1, x)", &Definitions::default()).unwrap();
+    assert_eq!(one.to_string(), "x = 1 - y");
 }
 
 #[test]
