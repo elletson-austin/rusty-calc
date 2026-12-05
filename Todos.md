@@ -61,7 +61,12 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] Linear algebra: vectors, matrices as transformations of the grid (ROADMAP Step 9)
   - [x] 9c points and vectors as values: `P = (2, 1)`, `vector(2, 1)`, `ihat`, arithmetic
         keeping the tag, `dot`/`arrow [from Q]` lines (round 9, vectors-matrices.md)
-  - [ ] 9d matrices; 9e the moved grid and `morph t`; 9f `eigen`
+  - [x] 9d matrices: `[[1, 2], [3, 4]]`, `A*B`, `A*v`, `det`, `inverse`, `transpose`,
+        `rref`, `rank`, `A[i, j]` (round 10)
+  - [ ] 9e the moved grid and `morph t`; 9f `eigen`
+  - [ ] `A^n` and `A^-1`; `A/0` gives `1/0` entries (as `v/0` does): an error instead?
+  - [ ] Symbolic `A*inverse(A)` isn't simplified to the identity (simplify can't prove
+        `x/(x - 1) - 1/(x - 1) = 1`)
   - [ ] `plot P + v` for a named shaped value (only `dot`/`arrow` lines draw); the
         arrow's legend label with `from Q`
   - [ ] A generic `Matrix<K>` (determinant, inverse, row reduction, rank written once):
@@ -84,6 +89,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] A sum past 100,000 terms says why it has no value (today the plot is just empty there)
 - [ ] Numeric roots as dots on the plot; the app's camera x range into `solve`
 - [ ] Closed forms for sums (Σk, geometric); antiderivatives of piecewise functions
+- [ ] Possible bug (found 2026-12-05 in round 10's review, also on main 413760b, not
+      looked into): `solve(a*x^4 - a = 0, x)` is `x = -1^0.25 or x = 1^0.25 {a ≠ 0}` and
+      `a*x^4 - 16*a = 0` gives `16^0.25`: C4d's isolation leaves c^(1/4) unreduced (Canon
+      makes 16^(1/4) = 2 elsewhere?); `x^4 - 1 = 0` without a parameter is right.
 - [ ] Possible bug (found 2026-12-04 in round 5's 20k proptests, also on main f807271, not
       looked into): `canon_reads_back_as_itself` fails on `sec(pi*s) {s in Z}`: Canon
       makes it `(-1)^s` (C4c) and prints it without the `{s in Z}` guard, so reading it back
@@ -141,7 +150,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       Bareiss over Canon; guards: the determinant's factors ≠ 0)
 - [ ] `solve`: a parameter in a system's denominator (cleared with `{a ≠ 0}`); a leftover
       `0 = c(a)` row as an equality guard `{a = 1}` (an error today)
-- [ ] `solve`: degree 3 and up with parameters (factor out x first)
+- [x] `solve`: degree 3 and up with parameters (C4h, round 10: `a*x^3 + x = 0`,
+      `a*x^3 - a*x = 0`; the rest listed unsolved)
+- [ ] `solve`: roots in x that depend on parameters in a cubic (`(x - b)*(x^3 + …)`:
+      multivariate factoring)
 - [x] Exact integers past ~15 digits print as floats: fixed by I3a, checked in round 6
       (numbers.md)
 - [ ] Decide: print exact integers of 16–38 digits in full (`2^100` prints

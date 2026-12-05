@@ -84,7 +84,10 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 - Look for:
   - leftover timing or print code (`Instant`, `println`, `dbg!`)
   - new `_ =>` arms on our own enums (one on an `Option` or a number is fine)
-  - copied helpers (CLAUDE.md, "One home per helper")
+  - copied helpers (CLAUDE.md, "One home per helper"), also across branches: two agents
+    reading the same shared code each write the same loop around it, which only you see
+    (round 10: the determinant's guards in system.rs and matrix.rs; unified at merge as
+    `Reduced::guards`)
   - math claims, checked against Bronstein or Stewart
 - If an output looks odd, check it against the existing convention before calling it a bug. For example, an exact ½ prints `0.5` standing alone and `x/2` in a term.
 

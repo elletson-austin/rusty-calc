@@ -5,16 +5,15 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-04)
+## Start here (as of 2026-12-05)
 
-**Next:** Step 9d, matrices as values (front S, `vectors-matrices.md`; its symbolic
-elimination is C4g's `fraction_free.rs`). Most recent (2026-12-04), round 9: 9c points
-and vectors as values, with `dot`/`arrow` lines and dragging (`vectors-matrices.md`);
-C4g, parameters in linear systems (`c4-solving.md`); `taylor` prints `x^2/2`
-(`analysis.md`).
+**Next:** Step 9e, drawing a matrix: the moved grid and `morph t` (front S,
+`vectors-matrices.md`). Most recent (2026-12-05), round 10: 9d matrices as values (`det`,
+`inverse`, `rref`, `rank` by `fraction_free.rs`; "9d as built"); C4h, degree 3 and up with
+parameters (`c4-solving.md`); `canon.rs` and `actions.rs` split (`organization.md`).
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4g done. Next: degree 3 and up with parameters; equality guards
+- **C, the CAS:** C4h done. Next: roots in x that depend on parameters; equality guards
   (`{a = 1}`) for a system's leftover rows. Open: exact integers of 16–38 digits in full?
 - **D, derivatives:** D2 waits for Step 9.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
@@ -23,7 +22,7 @@ What each front offers next, alphabetically (details under "Fronts"):
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
   reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
   the Python parity tests). Done: O7b, O7f, O7g, O8a–O8e, O8g–O8i, O8k; `meshes.rs`
-  split. Left: O7a, `actions.rs`/`canon.rs` splits, O8f, O8j.
+  split; `canon.rs`, `actions.rs` split (round 10). Left: O7a, O8f, O8j.
 - **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
@@ -32,8 +31,8 @@ What each front offers next, alphabetically (details under "Fronts"):
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Steps 5, 7, 9a, 9b and critical points
-  done; 9c points and vectors (round 9). Next, decided (`vectors-matrices.md`): 9d
-  matrices, 9e the moved grid and `morph t`, 9f `eigen`; then D2 and R3;
+  done; 9c points and vectors (round 9); 9d matrices (round 10). Next, decided
+  (`vectors-matrices.md`): 9e the moved grid and `morph t`, 9f `eigen`; then D2 and R3;
   exact critical points, Lagrange multipliers.
 - **U, polish:** the display column done (round 8); ‖F⃗‖ and `taylor`'s fractions
   (round 9). Next: `view-2d.md`'s open items.
@@ -63,7 +62,11 @@ details are.
   `{D ≥ 0}`, no ℂ roots for a symbolic D, the user's call; "C4f as built"). Done
   2026-12-04: C4g, parameters in linear systems (`cas/fraction_free.rs`: Bareiss
   elimination over Canon through `MPoly`, the one home 9d reuses; guards: the
-  determinant's factors ≠ 0; "C4g as built"). Next: degree 3 and up; equality guards.
+  determinant's factors ≠ 0; "C4g as built"). Done 2026-12-05: C4h, degree 3 and up with
+  parameters (`cas/solve_parameters.rs`: the gcd in x of the parameters' monomial groups
+  solved over ℚ, the rest by C4f's formulas or listed unsolved; "C4h as built"). Next:
+  roots in x that depend on parameters (`x = b` in a cubic: multivariate factoring);
+  equality guards.
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -329,4 +332,6 @@ starts with its own design write-up, like Step 8. It includes Revision R's stage
 results: vector fields, vectors and points as values, plotted by their type). That
 write-up is `vectors-matrices.md` (decided 2026-12-04): slices 9c–9f, then D2. 9c done
 2026-12-04 (round 9): points and vectors as values (`shaped.rs`), `dot`/`arrow [from Q]`
-lines, dragging a named point ("9c as built"). Next: 9d.
+lines, dragging a named point ("9c as built"). 9d done 2026-12-05 (round 10): matrices
+as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B`, `A*v`,
+`det`, `inverse`, `transpose`, `rref`, `rank`, `A[i, j]`; "9d as built"). Next: 9e.

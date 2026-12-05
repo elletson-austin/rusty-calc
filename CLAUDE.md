@@ -84,7 +84,9 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       solve, sampling) ← numeric/ ←
                       cas/ ← lang/ ← exact/. Shaped values above
                       Expr: vector.rs a field (9a), shaped.rs a
-                      point or vector (9c, work_out/shape_out.rs);
+                      point or vector (9c, work_out/shape_out.rs),
+                      matrix.rs a matrix (9d; det, rref by
+                      fraction_free.rs's reduce);
                       `F(…).x` is rewritten by lang/components.rs.
                       Parse in two passes (lang/parser.rs reads
                       text into Syntax, what was written;
@@ -161,11 +163,9 @@ mathcore              Pure math, the heart of the program: where the  [done]
                       root_sum.rs by numeric roots, continuous on ℝ;
                       the tower, I3d: levels.rs, what each level
                       adds (x, ln, exp, atan) and D; structure.rs,
-                      whether a new one is new (the structure
-                      theorems), and every rational relation
-                      among tower numbers; convert.rs, Expr ↔
-                      tower, and why an integrand is undecided, for
-                      the "not found" message; hermite.rs, Hermite
+                      whether a new one is new (structure theorems);
+                      convert.rs, Expr ↔ tower, and why an
+                      integrand is undecided; hermite.rs, Hermite
                       reduction for any field and derivation (I3c's
                       and I3e's), and its split in a tower (an exp's
                       special part, powers of t, taken out first);
