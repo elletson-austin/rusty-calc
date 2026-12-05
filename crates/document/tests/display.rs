@@ -184,3 +184,22 @@ fn a_long_formula_still_gets_a_display() {
     let deep = format!("{}1{}", "(".repeat(2000), ")".repeat(2000));
     assert!(matches!(display(&[&deep], 0), Display::Error(_) | Display::Shown(_)));
 }
+
+#[test]
+fn derivatives_are_taken_in_the_result_as_show_takes_them() {
+    // parsing keeps diff as d/dx until compiled; the column showed d/dx x^2 = d/dx x^2
+    let result = |texts: &[&str], row: usize| match shown(texts, row).result {
+        Some(Worked::Formula(e)) => e.to_string(),
+        other => panic!("{texts:?}: {other:?}"),
+    };
+    assert_eq!(result(&["diff(x^2, x)"], 0), "2*x");
+    assert_eq!(result(&["y = diff(x^3, x)"], 0), "3*x^2");
+    // a function's definition, worked out with its own parameters
+    assert_eq!(result(&["f(x) = diff(x^2, x)"], 0), "2*x");
+    assert_eq!(result(&["g(t) = diff(sin(t)*t, t)"], 0), "t*cos(t) + sin(t)");
+    // what cancelled stays as a guard; a form asked for is kept
+    assert_eq!(result(&["diff(x^2/x, x)"], 0), "1 {x ≠ 0}");
+    assert_eq!(result(&["factor(x^2 - 1)"], 0), "(x - 1)*(x + 1)");
+    // no result for a function that works nothing out
+    assert_eq!(shown(&["f(x) = x^2"], 0).result, None);
+}

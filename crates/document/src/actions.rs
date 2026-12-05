@@ -5,9 +5,8 @@
 //! place; `Session` decides what to do with the outcome.
 
 use mathcore::{
-    Axis, Constant, Definition, Expr, compile, expand_calculus, free_vars, meaning, mentions,
-    parse_definition, parse_equation_with, parse_hessdet_with, parse_tangent_with, parse_with, simplify,
-    simplify_keeping_form, solve_in, split_tangent_text,
+    Axis, Constant, Definition, Expr, compile, free_vars, meaning, mentions, parse_definition,
+    parse_equation_with, parse_hessdet_with, parse_tangent_with, solve_in, split_tangent_text,
 };
 
 use crate::commands::Command;

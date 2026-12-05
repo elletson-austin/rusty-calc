@@ -16,8 +16,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
-    Definition, Definitions, Expr, FIELD_MARK, Matrix, Syntax, Tag, component_name, parse_matrix, parse_with,
-    read_syntax, rewrite_values, split_tuple,
+    Definition, Definitions, Expr, FIELD_MARK, Matrix, Simplified, Syntax, Tag, component_name,
+    expand_calculus, parse_matrix, parse_with, read_syntax, rewrite_values, simplify, simplify_keeping_form,
+    split_tuple,
 };
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -268,8 +269,14 @@ fn result_of(definition: &Definition, written: &Written, body: &str, defs: &Defi
         return parts.map(Worked::Tuple);
     }
     if definition.is_function() {
-        // the parameters are only known to the definition's own body
-        return None;
+        // the parameters are only known to the definition's own body: worked out as the
+        // function called on them, `f(x)`, which reads the body with them in place
+        let Written::Formula(syntax) = written else { return None };
+        if !has_operation(syntax) {
+            return None;
+        }
+        let call = format!("{}({})", definition.name(), definition.params().join(", "));
+        return worked_out(&call, defs).ok().map(|(_, simplified)| Worked::Formula(simplified.to_expr()));
     }
     formula_result(body, written, defs)
 }
@@ -287,7 +294,40 @@ fn formula_result(text: &str, written: &Written, defs: &Definitions) -> Option<W
     if !has_operation(syntax) {
         return None;
     }
-    parse_with(text, defs).ok().map(Worked::Formula)
+    worked_out(text, defs).ok().map(|(_, simplified)| Worked::Formula(simplified.to_expr()))
+}
+
+/// `text` worked out as `show` and the display column both show it: parsed, every
+/// `diff` taken (parsing keeps it as d/dx until compiled), then simplified, in the form
+/// asked for if the line is one `factor(…)`, `expand(…)` or `apart(…)` (never swapped for a
+/// smaller one, C2 decision 12). Also the expression before simplifying: what `show`
+/// evaluates, undefined wherever a guard fails.
+pub(crate) fn worked_out(text: &str, defs: &Definitions) -> mathcore::Result<(Expr, Simplified)> {
+    let expr = expand_calculus(&parse_with(text, defs)?)?;
+    let simplified = if asks_for_a_form(text) { simplify_keeping_form(&expr) } else { simplify(&expr) };
+    Ok((expr, simplified))
+}
+
+/// Whether `text` is one call to `factor`, `expand` or `apart`, as a whole: `factor(x^2 - 1)`, but not
+/// `factor(x) + 1` or `factor(x)*expand(y)`.
+fn asks_for_a_form(text: &str) -> bool {
+    let text = text.trim();
+    let Some(inside) = ["factor(", "expand(", "apart("].iter().find_map(|name| text.strip_prefix(name))
+    else {
+        return false;
+    };
+    let mut depth = 1usize; // the parenthesis after the name closes at the very end
+    for (i, ch) in inside.char_indices() {
+        if ch == '(' {
+            depth += 1;
+        } else if ch == ')' {
+            depth -= 1;
+            if depth == 0 {
+                return i + 1 == inside.len();
+            }
+        }
+    }
+    false
 }
 
 /// Whether `syntax` calls one of the operations that are worked out.

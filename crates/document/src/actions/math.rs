@@ -10,11 +10,7 @@ use super::*;
 /// `show integrate(t^2, t, 0, 3)` → `9`  (no variables left, so it's evaluated)
 #[must_use]
 pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
-    let worked_out = parse_with(text, doc.resolved()).and_then(|e| expand_calculus(&e));
-    let result = worked_out.and_then(|expr| {
-        // a line that asks for a form (`factor(…)`, `expand(…)`) is shown in it, never
-        // swapped for a smaller one (C2 decision 12)
-        let simplified = if asks_for_a_form(text) { simplify_keeping_form(&expr) } else { simplify(&expr) };
+    let result = crate::display::worked_out(text, doc.resolved()).and_then(|(expr, simplified)| {
         // a complex number is shown exactly, a + b·i, since nothing evaluates i yet (C4b)
         let complex = mentions(&simplified.expr, Constant::I);
         if free_vars(&simplified.expr).is_empty() && !matches!(simplified.expr, Expr::Num(_)) && !complex {
@@ -48,28 +44,4 @@ pub fn solve(doc: &Document, text: &str) -> Outcome<Option<String>> {
             done(doc.clone(), Some(answer), message)
         }
     }
-}
-
-/// Whether `text` is one call to `factor`, `expand` or `apart`, as a whole: `factor(x^2 - 1)`, but not
-/// `factor(x) + 1` or `factor(x)*expand(y)`.
-pub(super) fn asks_for_a_form(text: &str) -> bool {
-    let text = text.trim();
-    let Some(inside) = ["factor(", "expand(", "apart("].iter().find_map(|name| text.strip_prefix(name))
-    else {
-        return false;
-    };
-    let mut depth = 1usize; // the parenthesis after the name closes at the very end
-    for (i, ch) in inside.char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return i + 1 == inside.len();
-                }
-            }
-            _ => {}
-        }
-    }
-    false
 }
