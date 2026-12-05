@@ -476,7 +476,7 @@ fn command() -> impl Strategy<Value = String> {
 }
 
 /// Pieces of editor lines, good and bad, that refer to each other.
-const PIECES: [&str; 44] = [
+const PIECES: [&str; 47] = [
     "",
     "# note",
     "a = 2",
