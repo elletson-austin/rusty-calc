@@ -122,6 +122,9 @@ fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
         | PlotKind::Tangent
         | PlotKind::Critical
         | PlotKind::Solution
-        | PlotKind::Particles => false,
+        | PlotKind::Particles
+        | PlotKind::Grid
+        | PlotKind::Morph
+        | PlotKind::Eigen => false,
     }
 }

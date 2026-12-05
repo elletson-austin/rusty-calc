@@ -200,6 +200,9 @@ impl WorkOut<'_> {
             Syntax::Call { name, .. } if MATRIX_FUNCTIONS.contains(&name.as_str()) => {
                 self.matrix_scalar(syntax)
             }
+            Syntax::Call { name, .. } if name == "eigen" => Err(not_a_number(
+                "eigen(A) is a list of eigenvalues and eigenvectors: use `show eigen(A)`, or write it on a row of its own",
+            )),
             Syntax::Call { name, args, pos } => match FieldOp::from_name(name) {
                 Some(op) => self.field_scalar(op, args, *pos),
                 None => self.all(args).and_then(|args| build_call(name, args, *pos)),

@@ -1,6 +1,6 @@
 # Step 9, the rest: points, vectors and matrices as values
 
-Status: 9c (points and vectors) and 9d (matrices as values) built; 9e and 9f not · Front: S (Step 9; R2 named points and R3 typed results fold in; D2's Jacobian builds on it) · Touches: mathcore (the top: shaped values and their arithmetic; lang/ for `[[…]]`, `[…; …]` and `vector`), document (reading a definition whose value is a point, vector or matrix; the `dot`, `arrow`, `eigen`, `morph` lines), render (arrows from a point, the moved grid, eigen lines), typeset (matrices, vectors), app (the row's "+" menu, dragging a named point)
+Status: 9c (points and vectors), 9d (matrices as values) and 9e (drawing a matrix) built; 9f not · Front: S (Step 9; R2 named points and R3 typed results fold in; D2's Jacobian builds on it) · Touches: mathcore (the top: shaped values and their arithmetic; lang/ for `[[…]]`, `[…; …]` and `vector`), document (reading a definition whose value is a point, vector or matrix; the `dot`, `arrow`, `eigen`, `morph` lines), render (arrows from a point, the moved grid, eigen lines), typeset (matrices, vectors), app (the row's "+" menu, dragging a named point)
 Dates: discussed and decided 2026-12-04
 Checked by: none (a design only)
 
@@ -197,3 +197,48 @@ operations of the design but `eigen`. Drawing one is 9e: a matrix definition row
   `matrix_powers_add_and_negative_powers_undo`, the stress case `matrix_powers_are_bounded`,
   `document/tests/matrix_values.rs`. Changed on purpose: that file's mixed-operand message
   (`C (2×2) times a 1×3 matrix`), and `A^2` no longer an error in `tests/matrix.rs`.
+
+## 9e as built (2026-12-05)
+
+A 2×2 matrix definition has a "+" now, offering `plot`, `morph s` and `eigen` (9f's line is built
+here too, as a drawing; its operation `eigen(A)` is 9f).
+
+- **Lines.** `Style::Morph { t }` and `Style::Eigen` in `reading.rs`; a plain `plot` under a
+  matrix is its default drawing, the moved grid (`PlotKind::Grid`); `morph s` is `PlotKind::Morph`,
+  `eigen` is `PlotKind::Eigen`. All three are `Source::Matrix(MatrixDraw)`
+  (`document/src/matrix_plot.rs`): the entries as numbers (`Matrix::numbers`, new in
+  `mathcore/src/matrix_numbers.rs`), the view (`Grid`, `Morph { slider, t }`, `Eigen { lines }`) and
+  a `note`. `draw_shaped` moved from `reading.rs` to `shaped_plot.rs` (reading.rs was at its cap)
+  and now covers matrices. `morph` and `eigen` and `grid` are reserved names (the kind names).
+- **`morph s`, not `morph t`.** `t` is one of the four variable names (`x y z t`) and can't be
+  defined, so a morph's constant can't be `t`. `morph <name>` names any defined constant that is a
+  number; its slider is that constant's, in the Interactive panel. The "+" menu writes `morph s`
+  and defines `s = 0.5` with a slider from 0 to 1 after it (the first of `s`, `m`, `u` that is
+  neither defined nor used by any line; `Subplot::Morph`'s `morph_line`, in `subplots.rs`). A morph
+  of an undefined name says to add `s = 0.5`.
+- **Sliders follow.** A defined matrix is constant, so a slider in an entry is substituted when
+  the definition resolves and the drawing is rebuilt with every change: nothing special in the
+  drawing. Tested by sliding `a` in `A = [[a, 0], [0, 1]]` and the morph's `s`.
+- **Drawing** (`render/src/meshes/matrices.rs`). The lattice's lines `x = k·h` and `y = k·h`,
+  |k| ≤ 30, with `h` a whole step (`nice_spacing` of the view's shorter side over 10: 1 at the
+  default zoom), each mapped by the matrix and drawn dimmer than the moved axes (the images of
+  x = 0 and y = 0, bold) and the two arrows from the origin to A's columns, labelled `A·î`, `A·ĵ`.
+  It is flat at z = 0: in the xy view and in the 3D box; nothing in the xz and yz views. The patch
+  is ±30 steps, so it reaches past the view at the default zoom and ends in view only if A shrinks
+  the plane a lot. The legend row is `grid A`, `morph A`, `eigen A`.
+- **Singular matrices.** A collapsed direction has segments with both ends on one point: those
+  are left out, so nothing is divided by a length (the arrow code skips a zero vector). Rank 1
+  draws every line on one line, with the note "A is singular (det = 0): the grid collapses onto a
+  line through the origin"; the zero matrix is a dot at the origin with its own note. A morph's
+  note says where it is (`s = 0.5`), and adds the singular one where t makes it so.
+- **Notes.** What there is to say about how a matrix was drawn is the mesh's `note`, shown under
+  its line like a contour's widened interval: a 3×3 matrix's line (`plot`, `morph`, `eigen`) is a
+  plot that draws nothing and says "A is 3×3: matrices of space are drawn in the 3D view, which
+  isn't built yet"; a 2×3 or 4×4 matrix is an error naming its shape.
+- **Changed on purpose:** `tests/matrix_values.rs` (a matrix definition has a "+" now),
+  `tests/reading.rs` (the usage line lists `morph s, eigen`), `PIECES` in `tests/script.rs`.
+  `plot.rs` shrank from 873 to 765 lines: its ODE constructors moved to `plot/systems.rs`.
+- **Found.** The grey grid's unit step at a 10-unit view is 0.5, which put 80 lines on a side
+  and hid the picture; a whole-number step (10 across) reads better, and the lattice dimmer than
+  the axes. The first labels for eigen lines sat under the legend box: they are at 0.65 of the way
+  to the view's edge now.

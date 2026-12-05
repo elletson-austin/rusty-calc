@@ -1,0 +1,358 @@
+//! Eigenvalues and eigenvectors (Step 9f, docs/design/vectors-matrices.md): `eigen(A)`.
+//!
+//! ```text
+//! eigen([[2, 1], [1, 2]])    λ = 1: vector(1, -1); λ = 3: vector(1, 1)
+//! eigen([[0, -1], [1, 0]])   no real eigenvalues; in ℂ: λ = -i or λ = i
+//! eigen([[2, 0], [0, 2]])    λ = 2: vector(1, 0), vector(0, 1)      (every direction)
+//! ```
+//!
+//! The characteristic polynomial det(A − λI) is worked out as `Matrix::determinant` works any
+//! determinant (λ is one more symbol) and solved by `cas::solve::solve_equation`, so its roots,
+//! their guards and the non-real ones come out, and print, as `solve`'s do. For each real
+//! eigenvalue the eigenvectors are the null space of A − λI: `cas/fraction_free.rs`'s `reduce`
+//! (the one home of elimination over expressions) gives its reduced echelon form, and each
+//! free column is one basis vector. Eigenvalues that aren't real are listed, with no vectors.
+//!
+//! Bounded: a matrix with letters in it is for 2×2 and 3×3 (its determinant has up to n!
+//! terms); one of numbers goes as far as `MAX_MATRIX`, where `reduce` and `solve` hold the
+//! work down themselves and refuse with a message.
+
+use std::fmt;
+
+use crate::cas::calculus::substitute;
+use crate::cas::canon::Canon;
+use crate::cas::solve::solve_equation;
+use crate::defined::Definitions;
+use crate::exact::Rational;
+use crate::field_ops::settled;
+use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{BinOp, Condition, Expr, free_vars, size};
+use crate::lang::number::Number;
+use crate::matrix::Matrix;
+use crate::numeric::compile::compile;
+use crate::work_out::shape_out::parse_matrix;
+
+/// The unknown of the characteristic polynomial.
+const LAMBDA: &str = "λ";
+
+/// The biggest matrix with letters in it that `eigen` takes.
+const MAX_SYMBOLIC: usize = 3;
+
+/// One real eigenvalue and a basis of its eigenvectors (as many as the eigenspace is big: 2 for
+/// the 2×2 matrix 2I, where every direction is an eigenvector).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Eigenpair {
+    pub value: Expr,
+    /// Each a list of `Eigen::size` entries; whole numbers with no common factor where the
+    /// matrix is rational, the first nonzero entry positive.
+    pub vectors: Vec<Vec<Expr>>,
+}
+
+/// What `eigen(A)` found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Eigen {
+    /// The matrix is size × size.
+    pub size: usize,
+    /// The real eigenvalues as `solve` lists its roots, smallest first.
+    pub pairs: Vec<Eigenpair>,
+    /// The eigenvalues that aren't real: exact, as `solve` prints them.
+    pub non_real: Vec<Expr>,
+    /// Factors of the characteristic polynomial with no exact method (each `= 0`).
+    pub unsolved: Vec<Expr>,
+    /// What the matrix's entries (or the eigenvalues) hold under.
+    pub conditions: Vec<Condition>,
+}
+
+/// An eigenvalue and directions as numbers, for drawing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EigenLine {
+    pub value: f64,
+    /// The basis of its eigenvectors, each of `size` entries.
+    pub directions: Vec<Vec<f64>>,
+}
+
+/// The eigenvalues and eigenvectors of the square matrix `matrix`, called `name` in messages.
+pub fn eigen(matrix: &Matrix, name: &str) -> Result<Eigen> {
+    if !matrix.is_square() {
+        return Err(MathError::new(format!(
+            "eigen({name}) needs a square matrix, and {name} is {}",
+            matrix.shape()
+        )));
+    }
+    let n = matrix.row_count();
+    let symbols: Vec<String> = matrix.rows().iter().flatten().flat_map(free_vars).collect();
+    if symbols.iter().any(|s| s == LAMBDA) {
+        return Err(MathError::new(format!(
+            "eigen({name}) uses {LAMBDA} for its unknown: rename it in {name}"
+        )));
+    }
+    if !symbols.is_empty() && n > MAX_SYMBOLIC {
+        return Err(MathError::new(format!(
+            "eigen of a matrix with letters in it is for 2×2 and 3×3; {name} is {}",
+            matrix.shape()
+        )));
+    }
+    let polynomial = match shifted(matrix, &Expr::var(LAMBDA))?.determinant(name)? {
+        Expr::Guarded(value, _) => *value,
+        value => value,
+    };
+    let solved = solve_equation(&polynomial, &Expr::int(0), LAMBDA)?;
+    let mut conditions = matrix.conditions().to_vec();
+    let mut pairs = Vec::with_capacity(solved.roots.len());
+    let mut adjugate: Option<Vec<Vec<Expr>>> = None;
+    for root in &solved.roots {
+        let (value, own) = match root {
+            Expr::Guarded(value, own) => ((**value).clone(), own.as_slice()),
+            value => (value.clone(), &[][..]),
+        };
+        for condition in own {
+            if !conditions.contains(condition) {
+                conditions.push(condition.clone());
+            }
+        }
+        // a rational eigenvalue by elimination, which sees exactly when a pivot is 0; any
+        // other (√5, or a letter) by the adjugate of A − λI, a polynomial in λ that is the
+        // same for every eigenvalue
+        let rational = Canon::of(&value).and_then(|c| c.exact_number()).is_some();
+        let vectors = if rational {
+            null_space(&shifted(matrix, &value)?)?
+        } else {
+            if adjugate.is_none() {
+                adjugate = Some(adjugate_of(matrix, name)?);
+            }
+            by_adjugate(adjugate.as_deref().unwrap_or_default(), &value)?
+        };
+        pairs.push(Eigenpair { value, vectors });
+    }
+    let plain = |e: &Expr| match e {
+        Expr::Guarded(value, _) => (**value).clone(),
+        other => other.clone(),
+    };
+    Ok(Eigen {
+        size: n,
+        pairs,
+        non_real: solved.non_real.iter().map(plain).collect(),
+        unsolved: solved.unsolved,
+        conditions,
+    })
+}
+
+/// `eigen(A)` as typed, read against `defs`: `Ok(None)` when `text` isn't one call of `eigen`.
+pub fn eigen_call(text: &str, defs: &Definitions) -> Result<Option<Eigen>> {
+    let Some(inside) = call_argument(text) else { return Ok(None) };
+    match parse_matrix(inside, defs)? {
+        Some(matrix) => eigen(&matrix, inside.trim()).map(Some),
+        None => Err(MathError::new(format!("eigen takes a matrix; '{}' isn't one", inside.trim()))),
+    }
+}
+
+/// What is between the parentheses of `eigen( … )`, when the whole text is that one call.
+fn call_argument(text: &str) -> Option<&str> {
+    let rest = text.trim().strip_prefix("eigen")?.trim_start().strip_prefix('(')?;
+    let inside = rest.strip_suffix(')')?;
+    let mut depth = 0usize;
+    for c in inside.chars() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.checked_sub(1)?,
+            _other => {}
+        }
+    }
+    (depth == 0).then_some(inside)
+}
+
+/// `matrix − value·I`.
+fn shifted(matrix: &Matrix, value: &Expr) -> Result<Matrix> {
+    let rows = matrix
+        .rows()
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let entries = row.iter().enumerate().map(|(j, entry)| {
+                if i == j { Expr::bin(BinOp::Sub, entry.clone(), value.clone()) } else { entry.clone() }
+            });
+            entries.collect()
+        })
+        .collect();
+    Matrix::new(rows)
+}
+
+/// A basis of the vectors `matrix` sends to 0: one per column the elimination has no pivot
+/// in, with a 1 there and the pivot columns' entries read off the reduced rows (`-c/D`).
+fn null_space(matrix: &Matrix) -> Result<Vec<Vec<Expr>>> {
+    let n = matrix.column_count();
+    let reduced = matrix.reduced(n)?;
+    let too_big = || MathError::new("the numbers got too big to work out the eigenvectors");
+    let d = reduced.determinant.to_expr().ok_or_else(too_big)?;
+    let mut basis = Vec::new();
+    for free in (0..n).filter(|c| !reduced.pivots.contains(c)) {
+        let mut vector = vec![Expr::int(0); n];
+        vector[free] = Expr::int(1);
+        for (row, &pivot) in reduced.pivots.iter().enumerate() {
+            let c = reduced.rows[row][free].to_expr().ok_or_else(too_big)?;
+            vector[pivot] = settled(Expr::negate(Expr::bin(BinOp::Div, c, d.clone())))?;
+        }
+        basis.push(whole_numbers(vector)?);
+    }
+    if basis.is_empty() {
+        // an eigenvalue has an eigenvector: the matrix is singular exactly at it. Elimination
+        // saw a pivot in every column only because two roots that are equal weren't seen so
+        return Err(MathError::new(
+            "eigen: couldn't find an eigenvector for an eigenvalue (a root that is not exact enough)",
+        ));
+    }
+    Ok(basis)
+}
+
+/// The adjugate of A − λI, λ a symbol: entry (i, j) is (−1)^(i+j) times the minor that leaves
+/// out row j and column i. Where A − λI has rank n − 1 every nonzero column of it is an
+/// eigenvector.
+fn adjugate_of(matrix: &Matrix, name: &str) -> Result<Vec<Vec<Expr>>> {
+    let n = matrix.row_count();
+    if n == 1 {
+        return Ok(vec![vec![Expr::int(1)]]);
+    }
+    let generic = shifted(matrix, &Expr::var(LAMBDA))?;
+    let mut adjugate = vec![vec![Expr::int(0); n]; n];
+    for (i, adjugate_row) in adjugate.iter_mut().enumerate() {
+        for (j, entry) in adjugate_row.iter_mut().enumerate() {
+            let rows: Vec<Vec<Expr>> = generic
+                .rows()
+                .iter()
+                .enumerate()
+                .filter(|(r, _)| *r != j)
+                .map(|(_, row)| {
+                    row.iter().enumerate().filter(|(c, _)| *c != i).map(|(_, e)| e.clone()).collect()
+                })
+                .collect();
+            let minor = match Matrix::new(rows)?.determinant(name)? {
+                Expr::Guarded(value, _) => *value,
+                value => value,
+            };
+            *entry = if (i + j) % 2 == 0 { minor } else { Expr::negate(minor) };
+        }
+    }
+    Ok(adjugate)
+}
+
+/// An eigenvector of the eigenvalue `value` from the adjugate: its simplest nonzero column,
+/// with `value` put in, signed so that its first nonzero entry is positive where they are
+/// numbers.
+fn by_adjugate(adjugate: &[Vec<Expr>], value: &Expr) -> Result<Vec<Vec<Expr>>> {
+    let mut best: Option<(usize, Vec<Expr>)> = None;
+    for j in 0..adjugate.len() {
+        let mut column = Vec::with_capacity(adjugate.len());
+        for row in adjugate {
+            column.push(settled(substitute(&row[j], LAMBDA, value)?)?);
+        }
+        if column.iter().all(is_zero) {
+            continue;
+        }
+        let cost: usize = column.iter().map(size).sum();
+        if best.as_ref().is_none_or(|(least, _)| cost < *least) {
+            best = Some((cost, column));
+        }
+    }
+    let Some((_, mut vector)) = best else {
+        return Err(MathError::new(
+            "eigen: couldn't find the eigenvectors of a repeated eigenvalue that isn't a whole number or a fraction",
+        ));
+    };
+    let numbers: Option<Vec<f64>> =
+        vector.iter().map(|e| compile(e, &[]).ok().map(|c| c.eval(&[]))).collect();
+    if let Some(first) = numbers.and_then(|n| n.into_iter().find(|v| v.abs() > 1e-12))
+        && first < 0.0
+    {
+        vector = vector.into_iter().map(|e| settled(Expr::negate(e))).collect::<Result<_>>()?;
+    }
+    Ok(vec![vector])
+}
+
+fn is_zero(e: &Expr) -> bool {
+    Canon::of(e).and_then(|c| c.exact_number()).is_some_and(|q| q.is_zero())
+}
+
+/// `vector` scaled to whole numbers with no common factor, its first nonzero entry positive,
+/// when all its entries are rational; as it is otherwise.
+fn whole_numbers(vector: Vec<Expr>) -> Result<Vec<Expr>> {
+    let numbers: Option<Vec<Rational>> =
+        vector.iter().map(|e| Canon::of(e).and_then(|c| c.exact_number())).collect();
+    let Some(numbers) = numbers else { return Ok(vector) };
+    let Some(content) = Rational::content(&numbers).filter(|c| !c.is_zero()) else { return Ok(vector) };
+    let first = numbers.iter().find(|q| !q.is_zero()).map_or(1, |q| q.signum());
+    let sign = Rational::integer(i128::from(first));
+    let scaled: Option<Vec<Expr>> = numbers
+        .iter()
+        .map(|q| {
+            let q = q.checked_div(&content)?.checked_mul(&sign)?;
+            Some(Expr::Num(Number::Exact(q)))
+        })
+        .collect();
+    scaled.ok_or_else(|| MathError::new("the numbers got too big to work out the eigenvectors"))
+}
+
+impl Eigen {
+    /// The real eigenvalues and their directions as numbers (`compile`d, so a sliders' value
+    /// and `sqrt(5)` are numbers), for drawing.
+    pub fn lines(&self) -> Result<Vec<EigenLine>> {
+        let number = |e: &Expr| -> Result<f64> {
+            let value = compile(e, &[])?.eval(&[]);
+            if value.is_finite() {
+                Ok(value)
+            } else {
+                Err(MathError::new("an eigenvalue is not a finite number"))
+            }
+        };
+        self.pairs
+            .iter()
+            .map(|pair| {
+                let directions: Result<Vec<Vec<f64>>> =
+                    pair.vectors.iter().map(|v| v.iter().map(number).collect()).collect();
+                Ok(EigenLine { value: number(&pair.value)?, directions: directions? })
+            })
+            .collect()
+    }
+}
+
+/// The answer as `solve` prints a root: `λ = 1: vector(1, -1); λ = 3: vector(1, 1)`, the
+/// eigenvalues that aren't real after (`; in ℂ also: λ = …`), what has no exact method last.
+impl fmt::Display for Eigen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let vector = |v: &[Expr]| {
+            let entries: Vec<String> = v.iter().map(ToString::to_string).collect();
+            format!("vector({})", entries.join(", "))
+        };
+        let real: Vec<String> = self
+            .pairs
+            .iter()
+            .map(|pair| {
+                let vectors: Vec<String> = pair.vectors.iter().map(|v| vector(v)).collect();
+                format!("{LAMBDA} = {}: {}", pair.value, vectors.join(", "))
+            })
+            .collect();
+        let mut text = real.join("; ");
+        if !self.non_real.is_empty() {
+            let listed: Vec<String> = self.non_real.iter().map(|r| format!("{LAMBDA} = {r}")).collect();
+            let listed = listed.join(" or ");
+            text = match (self.pairs.is_empty(), self.unsolved.is_empty()) {
+                (true, true) => format!("no real eigenvalues; in ℂ: {listed}"),
+                (true, false) => format!("in ℂ: {listed}"),
+                (false, _) => format!("{text}; in ℂ also: {listed}"),
+            };
+        }
+        if !self.unsolved.is_empty() {
+            if !text.is_empty() {
+                text.push_str("; ");
+            }
+            let factors: Vec<String> = self.unsolved.iter().map(|u| format!("{u} = 0")).collect();
+            text.push_str(&format!("not solved exactly: {}", factors.join(", ")));
+        }
+        if text.is_empty() {
+            text.push_str("no eigenvalues");
+        }
+        for condition in &self.conditions {
+            text.push_str(&format!(" {condition}"));
+        }
+        f.write_str(&text)
+    }
+}

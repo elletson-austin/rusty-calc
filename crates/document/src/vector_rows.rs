@@ -102,14 +102,16 @@ pub fn is_drawable_row(doc: &Document, row: ObjectId) -> bool {
     formula || is_vector_row(doc, row) || is_shaped_row(doc, row)
 }
 
-/// Whether line `row` is the definition of a point or vector that works: a row that can be
-/// drawn with `dot` and `arrow [from Q]` (Step 9c).
+/// Whether line `row` is the definition of a point, vector or matrix that works: a row that
+/// can be drawn with `dot` and `arrow [from Q]` (Step 9c), or `plot`, `morph t` and `eigen`
+/// (Steps 9e, 9f).
 #[must_use]
 pub fn is_shaped_row(doc: &Document, row: ObjectId) -> bool {
     doc.line(row).is_some_and(|line| line.indent == 0)
         && matches!(
             doc.reading_of(row).map(|reading| &reading.item),
             Some(Item::Definition(definition)) if doc.resolved().shaped(definition.name()).is_some()
+                || doc.resolved().matrix(definition.name()).is_some()
         )
 }
 

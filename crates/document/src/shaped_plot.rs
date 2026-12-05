@@ -11,6 +11,7 @@
 use mathcore::{Definitions, MathError, Result, Shaped, Tag, parse_shaped};
 
 use crate::plot::{Color, Plot, PlotKind};
+use crate::reading::Style;
 
 impl Plot {
     /// The point or vector `name`, drawn as a dot (a point's is draggable) or, for
@@ -27,6 +28,66 @@ impl Plot {
         }
         let draw = ShapedDraw::read(name, from, defs)?.drawn_as(kind)?;
         Ok(Plot::of_shaped(draw, kind, color))
+    }
+}
+
+/// A named point, vector or matrix's drawing: `dot`, `arrow [from Q]`, or the default for a
+/// plain `plot` (a dot for a point, an arrow for a vector, the moved grid for a matrix, Step
+/// 9e), and `morph s` and `eigen` for a matrix.
+pub(crate) fn draw_shaped(name: &str, style: &Style, defs: &Definitions, color: Color) -> Result<Plot> {
+    if defs.matrix(name).is_some() {
+        return match style {
+            Style::Plot { colormap: false } => Plot::matrix(name, PlotKind::Grid, None, defs, color),
+            Style::Morph { t } => Plot::matrix(name, PlotKind::Morph, Some(t), defs, color),
+            Style::Eigen => Plot::matrix(name, PlotKind::Eigen, None, defs, color),
+            Style::Plot { colormap: true }
+            | Style::Contour { .. }
+            | Style::Tangent { .. }
+            | Style::Gradient { .. }
+            | Style::Hessdet { .. }
+            | Style::Critical
+            | Style::Solution { .. }
+            | Style::Arrows { .. }
+            | Style::Slopes { .. }
+            | Style::Particles(_)
+            | Style::Dot
+            | Style::Arrow { .. } => {
+                Err(MathError::new(format!("{name} is a matrix: draw it with plot, morph s or eigen")))
+            }
+        };
+    }
+    let Some(value) = defs.shaped(name) else {
+        return Err(if matches!(style, Style::Morph { .. } | Style::Eigen) {
+            MathError::new(format!("{} draws a matrix; {name} isn't one", style.short_form_word()))
+        } else {
+            MathError::new(format!("{name} isn't a point or a vector"))
+        });
+    };
+    match style {
+        Style::Dot => Plot::shaped(name, PlotKind::Point, None, defs, color),
+        Style::Arrow { from } => Plot::shaped(name, PlotKind::Arrow, from.as_deref(), defs, color),
+        Style::Plot { colormap: false } => match value.tag() {
+            Tag::Point => Plot::shaped(name, PlotKind::Point, None, defs, color),
+            Tag::Vector => Plot::shaped(name, PlotKind::Arrow, None, defs, color),
+        },
+        Style::Plot { colormap: true }
+        | Style::Contour { .. }
+        | Style::Tangent { .. }
+        | Style::Gradient { .. }
+        | Style::Hessdet { .. }
+        | Style::Critical
+        | Style::Solution { .. }
+        | Style::Arrows { .. }
+        | Style::Slopes { .. }
+        | Style::Particles(_) => Err(MathError::new(format!(
+            "{name} is a {}: draw it with dot or arrow [from Q]",
+            value.tag().word()
+        ))),
+        Style::Morph { .. } | Style::Eigen => Err(MathError::new(format!(
+            "{} draws a matrix; {name} is a {}",
+            style.short_form_word(),
+            value.tag().word()
+        ))),
     }
 }
 
@@ -88,7 +149,10 @@ impl ShapedDraw {
             | PlotKind::Solution
             | PlotKind::Arrows { .. }
             | PlotKind::Slopes
-            | PlotKind::Particles => Err(MathError::new(format!(
+            | PlotKind::Particles
+            | PlotKind::Grid
+            | PlotKind::Morph
+            | PlotKind::Eigen => Err(MathError::new(format!(
                 "{} is a {}; it can be drawn as a dot or an arrow",
                 self.name,
                 self.tag().word()

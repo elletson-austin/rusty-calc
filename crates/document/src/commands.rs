@@ -91,7 +91,10 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   P = (2, 1), v = vector(2, 1)  a point and a vector (also 2*ihat + jhat); P + v, 3*v, vector(P), P.x,
                            dot(u, v), cross(u, v), norm(v); dot or arrow [from Q] under one draws it
   A = [[1, 2], [3, 4]]     a matrix (or [1, 2; 3, 4]); A*B, A*v, A + B, 2*A, A^3, A^-1, A[1, 2], det(A),
-                           inverse(A), transpose(A), rref(A), rank(A); letters give answers with a condition
+                           inverse(A), transpose(A), rref(A), rank(A); letters give answers with a condition;
+                           eigen(A): its eigenvalues and eigenvectors (show eigen(A));
+                           under a 2×2 one: plot (the moved grid), morph s (the grid at (1 − s)I + sA,
+                           s a constant with a slider), eigen (its eigenvector lines)
   div(F), curl(F)          divergence, curl of a vector field F (curl in the plane: Q_x - P_y)
   grad(f), nabla f         the gradient of a function f, a vector field: g(x, y) = grad(f)
   norm(F), |F|             the size of F; dot(F, G), cross(F, G) (cross: 3 dimensions)

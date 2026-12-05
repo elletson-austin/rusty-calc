@@ -57,13 +57,14 @@ fn a_bad_matrix_is_an_error_on_its_line_and_its_users() {
 }
 
 #[test]
-fn a_bare_row_of_a_matrix_draws_nothing_and_has_no_plus() {
+fn a_bare_row_of_a_matrix_draws_nothing_and_has_no_plus_but_its_definition_has_one() {
     let r = readings(&["A = [[1, 2], [3, 4]]", "A*A", "inverse(A)", "[1, 2; 3, 4]"]);
     for item in &r[1..] {
         assert!(matches!(item.item, Item::Function(_)), "{:?}", item.item);
     }
     let (d, ids) = doc(&["A = [[1, 2], [3, 4]]", "A*A"]);
-    assert!(!is_drawable_row(&d, ids[0]), "a matrix definition draws nothing for now");
+    // (9e: a matrix definition draws, with plot, morph s and eigen; bare rows of one still do not)
+    assert!(is_drawable_row(&d, ids[0]), "a matrix definition has a +: plot, morph s, eigen");
 }
 
 #[test]

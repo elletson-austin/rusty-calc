@@ -701,6 +701,9 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
     }
     let last = block.last().copied().unwrap_or(row);
     let index = doc.entries().iter().position(|e| e.id == last)? + 1;
+    if way == Subplot::Morph {
+        return crate::subplots::morph_line(doc, index, next_color(doc));
+    }
     way.candidates().iter().find_map(|text| {
         let (new_doc, id) = doc.insert_line(index, Line::new(1, *text, next_color(doc)));
         let reading = new_doc.reading_of(id)?;

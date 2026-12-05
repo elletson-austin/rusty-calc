@@ -22,6 +22,7 @@ mod document;
 mod format;
 mod function_shortcut;
 mod line_words;
+mod matrix_plot;
 mod particle_options;
 mod plot;
 pub mod presets;
@@ -41,6 +42,7 @@ pub use commands::FileCommand;
 
 pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, Slider};
 pub use format::{format_g, shortest, tidy};
+pub use matrix_plot::{MatrixDraw, MatrixView};
 pub use particle_options::{MAX_TRAIL, MAX_TRAIL_POSITIONS, ParticleOptions, Particles};
 pub use plot::{
     CONTOUR_SAMPLES, CURVE_SAMPLES, Color, FIELD_SAMPLES, GRADIENT_SAMPLES, MAX_PLOT_COST, Plot, PlotKind,

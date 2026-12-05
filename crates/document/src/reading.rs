@@ -20,7 +20,7 @@
 //! ```
 
 use mathcore::{
-    Definition, Definitions, MathError, Problem, Tag, is_definition, is_ode, is_parametric, meaning,
+    Definition, Definitions, MathError, Problem, is_definition, is_ode, is_parametric, meaning,
     parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_solution_with,
     parse_tangent_with, plane_field, split_restrictions, split_tangent_text, vector_field,
 };
@@ -176,9 +176,20 @@ pub(crate) enum Style {
     Arrow {
         from: Option<String>,
     },
+    /// A matrix's grid at (1 − t)I + tA, `t` the name of a constant (Step 9e).
+    Morph {
+        t: String,
+    },
+    /// A matrix's real eigenvector lines (Step 9f).
+    Eigen,
 }
 
 impl Style {
+    /// The line's first word: `contour`, `arrow`, `morph`.
+    pub(crate) fn short_form_word(&self) -> String {
+        self.short_form().split_whitespace().next().unwrap_or_default().to_string()
+    }
+
     /// The indented line that draws a row's formula this way: `contour every 5`.
     fn short_form(&self) -> String {
         match self {
@@ -206,6 +217,8 @@ impl Style {
             Style::Dot => "dot".to_string(),
             Style::Arrow { from: None } => "arrow".to_string(),
             Style::Arrow { from: Some(from) } => format!("arrow from {from}"),
+            Style::Morph { t } => format!("morph {t}"),
+            Style::Eigen => "eigen".to_string(),
         }
     }
 }
@@ -218,9 +231,12 @@ pub(crate) fn draw(
     defs: &Definitions,
     color: Color,
 ) -> Result<Plot, MathError> {
-    // a named point or vector draws as a dot or an arrow, whatever line it is under (Step 9c)
-    if defs.shaped(formula).is_some() || matches!(style, Style::Dot | Style::Arrow { .. }) {
-        return draw_shaped(formula, style, defs, color);
+    // a named point, vector or matrix is drawn by name, whatever line it is under (Steps 9c, 9e)
+    if defs.shaped(formula).is_some()
+        || defs.matrix(formula).is_some()
+        || matches!(style, Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen)
+    {
+        return crate::shaped_plot::draw_shaped(formula, style, defs, color);
     }
     match style {
         Style::Plot { colormap: false } => Plot::from_text(formula, defs, color),
@@ -266,37 +282,10 @@ pub(crate) fn draw(
             Plot::field(plane_field(&parse_ode_with(formula, defs)?, *phase)?, color, PlotKind::Slopes)
         }
         Style::Particles(options) => Plot::particles(&parse_ode_with(formula, defs)?, *options, color),
-        // a named point or vector (Step 9c), taken care of at the top
-        Style::Dot | Style::Arrow { .. } => draw_shaped(formula, style, defs, color),
-    }
-}
-
-/// A named point or vector's drawing (Step 9c): `dot`, `arrow [from Q]`, or the default for
-/// a plain `plot`, a dot for a point and an arrow for a vector.
-fn draw_shaped(name: &str, style: &Style, defs: &Definitions, color: Color) -> Result<Plot, MathError> {
-    let Some(value) = defs.shaped(name) else {
-        return Err(MathError::new(format!("{name} isn't a point or a vector")));
-    };
-    match style {
-        Style::Dot => Plot::shaped(name, PlotKind::Point, None, defs, color),
-        Style::Arrow { from } => Plot::shaped(name, PlotKind::Arrow, from.as_deref(), defs, color),
-        Style::Plot { colormap: false } => match value.tag() {
-            Tag::Point => Plot::shaped(name, PlotKind::Point, None, defs, color),
-            Tag::Vector => Plot::shaped(name, PlotKind::Arrow, None, defs, color),
-        },
-        Style::Plot { colormap: true }
-        | Style::Contour { .. }
-        | Style::Tangent { .. }
-        | Style::Gradient { .. }
-        | Style::Hessdet { .. }
-        | Style::Critical
-        | Style::Solution { .. }
-        | Style::Arrows { .. }
-        | Style::Slopes { .. }
-        | Style::Particles(_) => Err(MathError::new(format!(
-            "{name} is a {}: draw it with dot or arrow [from Q]",
-            value.tag().word()
-        ))),
+        // a named point, vector or matrix (Steps 9c, 9e), taken care of at the top
+        Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen => {
+            crate::shaped_plot::draw_shaped(formula, style, defs, color)
+        }
     }
 }
 
@@ -329,7 +318,7 @@ const BAR_COMMANDS: [&str; 17] = [
     "undo", "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q]";
+const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen";
 
 /// What a `lorenz` line in the editor says: the preset is a command (Step 5e5).
 pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";
@@ -469,8 +458,10 @@ fn read_indented(
         Shape::Row { formula, style } => (formula.as_str(), Some(style)),
         // a vector field is drawn by name (Step 9a)
         Shape::Definition(d) if defs.vectors().contains_key(d.name()) => (d.name(), None),
-        // so is a point or a vector (Step 9c)
-        Shape::Definition(d) if defs.shaped(d.name()).is_some() => (d.name(), None),
+        // so is a point or a vector (Step 9c), and a matrix (Step 9e)
+        Shape::Definition(d) if defs.shaped(d.name()).is_some() || defs.matrix(d.name()).is_some() => {
+            (d.name(), None)
+        }
         Shape::Definition(_) => {
             return error(format!("an indented line belongs under a formula (line {n} is a definition)"));
         }
@@ -500,16 +491,19 @@ fn read_indented(
         style,
         Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_)
     );
-    if own.is_none() && defs.shaped(row_formula).is_some() {
+    if own.is_none() && (defs.shaped(row_formula).is_some() || defs.matrix(row_formula).is_some()) {
         return match draw(formula, style, defs, color) {
             Ok(plot) => (Item::Plot(Box::new(plot)), warning),
             Err(e) => error(explain(e, formula)),
         };
     }
-    if matches!(style, Style::Dot | Style::Arrow { .. }) {
-        let word = style.short_form();
-        let word = word.split_whitespace().next().unwrap_or_default();
-        return error(format!("{word} draws a point or a vector; line {n} isn't one"));
+    if matches!(style, Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen) {
+        let what = if matches!(style, Style::Morph { .. } | Style::Eigen) {
+            "a matrix"
+        } else {
+            "a point or a vector"
+        };
+        return error(format!("{} draws {what}; line {n} isn't one", style.short_form_word()));
     }
     if own.is_none() && defs.vectors().contains_key(row_formula) {
         if !matches!(style, Style::Arrows { .. }) {
@@ -595,7 +589,9 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         | Style::Slopes { .. }
         | Style::Particles(_)
         | Style::Dot
-        | Style::Arrow { .. } => style.short_form(),
+        | Style::Arrow { .. }
+        | Style::Morph { .. }
+        | Style::Eigen => style.short_form(),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -790,6 +786,12 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             },
             Some(_) | None => Shape::Error("Usage: arrow [from Q], under a point or vector; Q a point or (a, b)".to_string()),
         },
+        "morph" if !rest.is_empty() && rest.chars().all(|c| c.is_alphanumeric() || c == '_') => {
+            Shape::Indented { style: Style::Morph { t: rest.to_string() }, own: None }
+        }
+        "morph" => Shape::Error("Usage: morph s, under a 2×2 matrix; s a constant (a slider from 0 to 1)".to_string()),
+        "eigen" if rest.is_empty() => Shape::Indented { style: Style::Eigen, own: None },
+        "eigen" => Shape::Error("Usage: eigen, under a 2×2 matrix".to_string()),
         "particles" => match ParticleOptions::read(rest) {
             Ok(options) => Shape::Indented { style: Style::Particles(options), own: None },
             Err(message) => Shape::Error(message),

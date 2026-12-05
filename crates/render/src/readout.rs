@@ -59,7 +59,10 @@ pub fn readout<'a>(
             | PlotKind::Hessdet { .. }
             | PlotKind::Critical
             | PlotKind::Solution
-            | PlotKind::Particles => {
+            | PlotKind::Particles
+            | PlotKind::Grid
+            | PlotKind::Morph
+            | PlotKind::Eigen => {
                 plot.label()
             }
             PlotKind::Curve
@@ -197,7 +200,10 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         | PlotKind::Solution
         | PlotKind::Arrows { .. }
         | PlotKind::Slopes
-        | PlotKind::Particles => None,
+        | PlotKind::Particles
+        | PlotKind::Grid
+        | PlotKind::Morph
+        | PlotKind::Eigen => None,
     }
 }
 

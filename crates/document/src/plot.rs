@@ -6,16 +6,19 @@
 
 use mathcore::{
     DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField, Restriction, Result,
-    Solution, Tag, Tangent, VIEW_STEPS, VectorField, is_parametric, parse_equation_with, parse_hessdet_with,
-    parse_ode_with, parse_parametric_with, parse_solution_with, parse_tangent_with, particle_flow,
-    plane_field, vector_field,
+    Solution, Tag, Tangent, VIEW_STEPS, is_parametric, parse_equation_with, parse_hessdet_with,
+    parse_ode_with, parse_parametric_with, parse_solution_with, parse_tangent_with, plane_field,
+    vector_field,
 };
 
 pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
 use crate::format::format_g;
-use crate::particle_options::{ParticleOptions, Particles};
+use crate::matrix_plot::{MatrixDraw, MatrixView};
+mod systems;
+
+use crate::particle_options::Particles;
 use crate::shaped_plot::ShapedDraw;
-use crate::vector_arrows::{DENSITY_RANGE, VectorArrows};
+use crate::vector_arrows::VectorArrows;
 
 // How finely each kind of plot is sampled. The renderer draws with these; plots are
 // checked against them, so a plot that would take too long to draw is refused up front.
@@ -86,11 +89,18 @@ pub enum PlotKind {
     /// `arrow` or `arrow from Q` under a point or vector (Step 9c): an arrow from the origin
     /// (or Q). A point's other drawing is `Point`: a dot.
     Arrow,
+    /// `plot` under a 2×2 matrix (Step 9e): the grid moved by it over the grey one, and where
+    /// î and ĵ land.
+    Grid,
+    /// `morph s` under a 2×2 matrix (Step 9e): the grid at (1 − s)I + sA.
+    Morph,
+    /// `eigen` under a 2×2 matrix (Step 9f): its real eigenvector lines, each with its λ.
+    Eigen,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 14] = [
+    pub const NAMES: [&str; 17] = [
         "curve",
         "surface",
         "contour",
@@ -105,6 +115,9 @@ impl PlotKind {
         "slopes",
         "particles",
         "arrow",
+        "grid",
+        "morph",
+        "eigen",
     ];
 
     #[must_use]
@@ -124,6 +137,9 @@ impl PlotKind {
             PlotKind::Slopes => "slopes",
             PlotKind::Particles => "particles",
             PlotKind::Arrow => "arrow",
+            PlotKind::Grid => "grid",
+            PlotKind::Morph => "morph",
+            PlotKind::Eigen => "eigen",
         }
     }
 
@@ -133,7 +149,8 @@ impl PlotKind {
     pub fn points(&self) -> usize {
         match self {
             PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
-            PlotKind::Point | PlotKind::Arrow => 1,
+            // a matrix's lines are a few hundred segments, built from numbers
+            PlotKind::Point | PlotKind::Arrow | PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => 1,
             PlotKind::Surface { .. } => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } | PlotKind::Hessdet { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
             PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
@@ -165,7 +182,10 @@ impl PlotKind {
             | PlotKind::Arrows { .. }
             | PlotKind::Slopes
             | PlotKind::Particles
-            | PlotKind::Arrow => &[],
+            | PlotKind::Arrow
+            | PlotKind::Grid
+            | PlotKind::Morph
+            | PlotKind::Eigen => &[],
         }
     }
 }
@@ -191,6 +211,8 @@ enum Source {
     Vector(Box<VectorArrows>),
     /// Boxed: a named point or vector drawn as a dot or an arrow (Step 9c).
     Shaped(Box<ShapedDraw>),
+    /// Boxed: a matrix drawn as a moved grid, a morph or its eigenvector lines (Steps 9e, 9f).
+    Matrix(Box<MatrixDraw>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -291,8 +313,31 @@ impl Plot {
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
+            | Source::Matrix(_)
             | Source::Particles(_) => None,
         }
+    }
+
+    /// A matrix's drawing, for a `plot`, `morph s` or `eigen` line under it (Steps 9e, 9f).
+    #[must_use]
+    pub fn matrix_of(&self) -> Option<&MatrixDraw> {
+        match &self.source {
+            Source::Matrix(draw) => Some(draw),
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Solution(_)
+            | Source::Field(_)
+            | Source::Vector(_)
+            | Source::Shaped(_)
+            | Source::Particles(_) => None,
+        }
+    }
+
+    /// A matrix's plot, built by `Plot::matrix`.
+    pub(crate) fn of_matrix(draw: MatrixDraw, kind: PlotKind, color: Color) -> Plot {
+        Plot { source: Source::Matrix(Box::new(draw)), color, kind, restriction: Restriction::default() }
     }
 
     /// A named point or vector's plot: `draw` as a dot or an arrow (`kind`), built by
@@ -332,160 +377,6 @@ impl Plot {
         })
     }
 
-    /// An ODE's solution from a point (Step 5b), if it isn't too slow to draw: its most
-    /// steps, times its method's stages, times one evaluation of the rates.
-    pub fn solution(solution: Solution, color: Color) -> Result<Plot> {
-        let kind = PlotKind::Solution;
-        let evaluations = solution.max_steps() as f64 * solution.method().stages() as f64;
-        let cost = evaluations * solution.system().cost();
-        if cost > MAX_PLOT_COST {
-            return Err(MathError::new(format!(
-                "this solution is too slow to draw: about {:.0} million evaluations (the limit is {:.0} million). Try a larger step or a shorter range.",
-                cost / 1e6,
-                MAX_PLOT_COST / 1e6
-            )));
-        }
-        Ok(Plot {
-            source: Source::Solution(Box::new(solution)),
-            color,
-            kind,
-            restriction: Restriction::default(),
-        })
-    }
-
-    /// The solution, for `PlotKind::Solution`.
-    #[must_use]
-    pub fn solution_of(&self) -> Option<&Solution> {
-        match &self.source {
-            Source::Solution(solution) => Some(solution),
-            Source::Equation(_)
-            | Source::Parametric(_)
-            | Source::Tangent(_)
-            | Source::Hessdet(_)
-            | Source::Field(_)
-            | Source::Vector(_)
-            | Source::Shaped(_)
-            | Source::Particles(_) => None,
-        }
-    }
-
-    /// An ODE's field in the plane drawn as `kind`, `Arrows` or `Slopes` (Step 5c), if it
-    /// isn't too slow to draw.
-    pub fn field(field: PlaneField, color: Color, kind: PlotKind) -> Result<Plot> {
-        if !matches!(kind, PlotKind::Arrows { .. } | PlotKind::Slopes) {
-            return Err(MathError::new(format!(
-                "'{}' is a differential equation's field; it can't be drawn as a {}",
-                field.system().text,
-                kind.name()
-            )));
-        }
-        check_cost(&field.system().text, kind, field.cost())?;
-        Ok(Plot { source: Source::Field(Box::new(field)), color, kind, restriction: Restriction::default() })
-    }
-
-    /// A `particles` line's flow (Step 5e3): `system`'s particles moving as `options` say.
-    /// Refused as `particle_flow` refuses (second order without `phase`, a function the GPU
-    /// doesn't have, …). Nothing here is stepped: the viewport runs it on the GPU.
-    pub fn particles(system: &mathcore::OdeSystem, options: ParticleOptions, color: Color) -> Result<Plot> {
-        let flow = particle_flow(system, options.phase)?;
-        Ok(Plot {
-            source: Source::Particles(Box::new(Particles { flow, options })),
-            color,
-            kind: PlotKind::Particles,
-            restriction: Restriction::default(),
-        })
-    }
-
-    /// The flow and its options, for `PlotKind::Particles`.
-    #[must_use]
-    pub fn particles_of(&self) -> Option<&Particles> {
-        match &self.source {
-            Source::Particles(particles) => Some(particles),
-            Source::Equation(_)
-            | Source::Parametric(_)
-            | Source::Tangent(_)
-            | Source::Hessdet(_)
-            | Source::Solution(_)
-            | Source::Field(_)
-            | Source::Vector(_)
-            | Source::Shaped(_) => None,
-        }
-    }
-
-    /// The arrows of a vector field `F`, `normed` (all one length) or scaled to |F|, on a
-    /// grid of `density` arrows a side (`None`: the default), if it isn't too slow to draw.
-    pub fn vector_arrows(
-        field: VectorField,
-        normed: bool,
-        density: Option<u32>,
-        color: Color,
-    ) -> Result<Plot> {
-        if let Some(n) = density
-            && !(DENSITY_RANGE.0..=DENSITY_RANGE.1).contains(&n)
-        {
-            return Err(MathError::new(format!(
-                "density is a whole number from {} to {}, not {n}",
-                DENSITY_RANGE.0, DENSITY_RANGE.1
-            )));
-        }
-        let source = Box::new(VectorArrows { field, density });
-        let evaluations = (source.grid() as f64).powi(source.field.dimension() as i32);
-        if evaluations * source.field.cost() > MAX_PLOT_COST {
-            return Err(MathError::new(format!(
-                "{} is too slow to draw as arrows: try a smaller density",
-                source.field.name()
-            )));
-        }
-        let kind = PlotKind::Arrows { normed };
-        Ok(Plot { source: Source::Vector(source), color, kind, restriction: Restriction::default() })
-    }
-
-    /// The vector field's arrows, for `PlotKind::Arrows` of a vector field.
-    #[must_use]
-    pub fn vector_of(&self) -> Option<&VectorArrows> {
-        match &self.source {
-            Source::Vector(arrows) => Some(arrows),
-            Source::Equation(_)
-            | Source::Parametric(_)
-            | Source::Tangent(_)
-            | Source::Hessdet(_)
-            | Source::Solution(_)
-            | Source::Field(_)
-            | Source::Shaped(_)
-            | Source::Particles(_) => None,
-        }
-    }
-
-    /// " density n" for a vector field's written density, " phase" for a field in a phase
-    /// plane (5d); "" otherwise.
-    fn field_words(&self) -> String {
-        match self.vector_of() {
-            Some(VectorArrows { density: Some(n), .. }) => format!(" density {n}"),
-            _ => self.phase_word().to_string(),
-        }
-    }
-
-    /// " phase" for a field in a phase plane (5d), as its line ends; "" otherwise.
-    fn phase_word(&self) -> &'static str {
-        if self.field_of().is_some_and(PlaneField::is_phase) { " phase" } else { "" }
-    }
-
-    /// The field, for `PlotKind::Arrows` and `PlotKind::Slopes`.
-    #[must_use]
-    pub fn field_of(&self) -> Option<&PlaneField> {
-        match &self.source {
-            Source::Field(field) => Some(field),
-            Source::Equation(_)
-            | Source::Parametric(_)
-            | Source::Tangent(_)
-            | Source::Hessdet(_)
-            | Source::Solution(_)
-            | Source::Particles(_)
-            | Source::Vector(_)
-            | Source::Shaped(_) => None,
-        }
-    }
-
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
     /// (An equation always fits its graph; this fails only if it's too slow to draw.)
     pub fn graph(equation: Equation, color: Color) -> Result<Plot> {
@@ -522,6 +413,7 @@ impl Plot {
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
+            | Source::Matrix(_)
             | Source::Particles(_) => None,
         }
     }
@@ -546,6 +438,7 @@ impl Plot {
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
+            | Source::Matrix(_)
             | Source::Particles(_) => {
                 return None;
             }
@@ -566,6 +459,7 @@ impl Plot {
                 PlotKind::Solution => "a solution has its range (for t from a to b)",
                 PlotKind::Arrows { .. } | PlotKind::Slopes => "a field fills the view",
                 PlotKind::Particles => "particles fill the box",
+                PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => "a matrix moves the whole plane",
                 _ => "a point is one point",
             };
             return Err(MathError::new(format!("{why}; it can't be restricted")));
@@ -586,6 +480,7 @@ impl Plot {
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
+            | Source::Matrix(_)
             | Source::Particles(_) => None,
         }
     }
@@ -602,6 +497,7 @@ impl Plot {
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
+            | Source::Matrix(_)
             | Source::Particles(_) => None,
         }
     }
@@ -617,6 +513,7 @@ impl Plot {
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
+            | Source::Matrix(_)
             | Source::Particles(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
@@ -635,6 +532,7 @@ impl Plot {
             Source::Field(field) => &field.system().text,
             Source::Vector(arrows) => arrows.field.name(),
             Source::Shaped(draw) => &draw.name,
+            Source::Matrix(draw) => &draw.name,
             Source::Particles(particles) => &particles.flow.system().text,
         }
     }
@@ -714,7 +612,10 @@ impl Plot {
                 | PlotKind::Solution
                 | PlotKind::Slopes
                 | PlotKind::Particles
-                | PlotKind::Arrow => {
+                | PlotKind::Arrow
+                | PlotKind::Grid
+                | PlotKind::Morph
+                | PlotKind::Eigen => {
                     return Err(MathError::new(format!(
                         "{} is a vector field; it can only be drawn as arrows",
                         arrows.field.name()
@@ -722,6 +623,14 @@ impl Plot {
                 }
             },
             Source::Shaped(draw) => Plot::of_shaped(draw.drawn_as(kind)?, kind, self.color),
+            Source::Matrix(_) if kind == self.kind => self.clone(),
+            Source::Matrix(draw) => {
+                return Err(MathError::new(format!(
+                    "{} is a matrix; it can't be drawn as a {}",
+                    draw.name,
+                    kind.name()
+                )));
+            }
             Source::Particles(_) if kind == PlotKind::Particles => self.clone(),
             Source::Particles(particles) => {
                 return Err(MathError::new(format!(
@@ -743,6 +652,14 @@ impl Plot {
             // another named point or vector, drawn the same way
             let from = draw.from.as_ref().map(|(text, _)| text.as_str());
             return Plot::shaped(text.trim(), self.kind, from, defs, self.color);
+        }
+        if let Some(draw) = self.matrix_of() {
+            // another matrix, drawn the same way
+            let slider = match &draw.view {
+                MatrixView::Morph { slider, .. } => Some(slider.as_str()),
+                MatrixView::Grid | MatrixView::Eigen { .. } => None,
+            };
+            return Plot::matrix(text.trim(), self.kind, slider, defs, self.color);
         }
         let plot = match self.kind {
             PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
@@ -772,6 +689,9 @@ impl Plot {
             // an arrow is always a named point's or vector's, taken care of above
             PlotKind::Arrow => {
                 return Err(MathError::new("an arrow draws a point or vector: arrow under P = (2, 1)"));
+            }
+            PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => {
+                return Err(MathError::new("a matrix's drawing is a line under it: plot, morph s or eigen"));
             }
             // a new system, the same particles
             PlotKind::Particles => {
@@ -811,6 +731,9 @@ impl Plot {
             }
             PlotKind::Arrow => {
                 format!("arrow {}", self.text())
+            }
+            PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => {
+                format!("{} {}", self.kind.name(), self.text())
             }
         }
     }

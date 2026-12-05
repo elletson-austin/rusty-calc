@@ -449,7 +449,7 @@ impl Matrix {
         Ok(canons)
     }
 
-    fn reduced(&self, columns: usize) -> Result<Reduced> {
+    pub(crate) fn reduced(&self, columns: usize) -> Result<Reduced> {
         reduce(&self.canons()?, columns).map_err(|e| MathError::new(format!("matrix: {e}")))
     }
 }

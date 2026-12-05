@@ -2889,3 +2889,39 @@ mod matrices {
         }
     }
 }
+
+proptest! {
+    /// Step 9f: for a random integer 2×2 matrix, each eigenpair `eigen` finds satisfies A·v = λ·v
+    /// (numerically), the real eigenvalues are as many as the discriminant of the characteristic
+    /// polynomial says, and when there are two they add up to the trace and multiply to the
+    /// determinant.
+    #[test]
+    fn eigenpairs_satisfy_a_v_equals_lambda_v(a in -9i64..10, b in -9i64..10, c in -9i64..10, d in -9i64..10) {
+        let text = format!("eigen([[{a}, {b}], [{c}, {d}]])");
+        let found = mathcore::eigen_call(&text, &Definitions::default()).unwrap().unwrap();
+        let (trace, det) = ((a + d) as f64, (a * d - b * c) as f64);
+        let discriminant = trace * trace - 4.0 * det;
+        let lines = found.lines().unwrap();
+        if discriminant < 0.0 {
+            prop_assert!(lines.is_empty());
+            prop_assert_eq!(found.non_real.len(), 2);
+        } else if discriminant == 0.0 {
+            prop_assert_eq!(lines.len(), 1);
+        } else {
+            prop_assert_eq!(lines.len(), 2);
+            prop_assert!((lines[0].value + lines[1].value - trace).abs() < 1e-9);
+            prop_assert!((lines[0].value * lines[1].value - det).abs() < 1e-9);
+        }
+        for line in &lines {
+            prop_assert!(!line.directions.is_empty());
+            for v in &line.directions {
+                let scale = 1.0 + v.iter().map(|x| x.abs()).fold(0.0, f64::max) * (1.0 + line.value.abs());
+                let av = [a as f64 * v[0] + b as f64 * v[1], c as f64 * v[0] + d as f64 * v[1]];
+                for i in 0..2 {
+                    prop_assert!((av[i] - line.value * v[i]).abs() < 1e-9 * scale, "{text}: {line:?}");
+                }
+                prop_assert!(v.iter().any(|x| *x != 0.0));
+            }
+        }
+    }
+}

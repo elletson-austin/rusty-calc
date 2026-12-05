@@ -521,6 +521,9 @@ const PIECES: [&str; 44] = [
     "dot",
     "arrow",
     "arrow from (1, a)",
+    "A = [[2, 1], [1, 3]]",
+    "morph t",
+    "eigen",
 ];
 
 proptest! {

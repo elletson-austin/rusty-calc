@@ -26,6 +26,7 @@ mod critical;
 mod curves;
 mod fields;
 mod grid;
+mod matrices;
 mod regions;
 mod surfaces;
 
@@ -37,6 +38,7 @@ use contours::{contour_mesh, hessdet_mesh};
 use critical::critical_mesh;
 use curves::{curve_mesh, parametric_mesh, solution_mesh};
 use fields::{arrow_mesh, field_mesh, gradient_mesh, point_mesh, tangent_mesh};
+use matrices::{eigen_mesh, matrix_mesh};
 use regions::restricted;
 use surfaces::surface_mesh;
 
@@ -199,6 +201,8 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Arrows { .. } | PlotKind::Slopes => field_mesh(plot, region),
         // no mesh: the viewport steps and draws them on the GPU (flow.rs)
         PlotKind::Particles => None,
+        PlotKind::Grid | PlotKind::Morph => matrix_mesh(plot, region),
+        PlotKind::Eigen => eigen_mesh(plot, region),
     }?;
     if let Some(m) = region_test(plot) {
         mesh = restricted(mesh, &m, matches!(plot.kind(), PlotKind::Gradient { .. }))?;

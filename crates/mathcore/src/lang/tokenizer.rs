@@ -9,7 +9,7 @@ use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
 /// worked out while parsing.
-const CALCULUS: [&str; 24] = [
+const CALCULUS: [&str; 25] = [
     "diff",
     "integrate",
     "tangent",
@@ -38,6 +38,8 @@ const CALCULUS: [&str; 24] = [
     "transpose",
     "rref",
     "rank",
+    // eigenvalues and eigenvectors (Step 9f): a call that gives a list, shown by `show` and the display column
+    "eigen",
 ];
 
 /// The unit vectors (1, 0, 0), (0, 1, 0), (0, 0, 1), shown î, ĵ, k̂ (display.md, decision 6):

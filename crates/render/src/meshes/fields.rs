@@ -287,6 +287,18 @@ pub(super) fn point_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     point_shown(p, region).then(|| Mesh { shape: Shape::Lines(Vec::new()), labels, note: None })
 }
 
+/// One arrow from `tail` along `along`, of exactly its own length: its shaft and head as vertex
+/// pairs (none when `along` is zero or not finite). `arrow_list` scales the longest to
+/// GRADIENT_LONGEST of the spacing, so a spacing of length / GRADIENT_LONGEST draws it true.
+pub(super) fn arrow_strokes(tail: Point, along: Point, planar: bool) -> Vec<Point> {
+    let length = (along[0] * along[0] + along[1] * along[1] + along[2] * along[2]).sqrt();
+    if !(length.is_finite() && length > 0.0) {
+        return Vec::new();
+    }
+    let arrow = arrow_list(&[tail], &[along], false, length / GRADIENT_LONGEST, planar);
+    arrow.into_iter().flat_map(|a| a.vertices).collect()
+}
+
 /// A named point or vector drawn as an arrow (Step 9c): from the origin (or its `from`
 /// point) to the point, or for a vector to the tail plus the vector; its name at the tip.
 /// In a 2D view only when it lies in that plane, as a point does.
@@ -304,12 +316,8 @@ pub(super) fn arrow_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
             return None;
         }
     }
-    // one arrow of exactly its own length: `arrow_list` scales the longest to GRADIENT_LONGEST
-    // of the spacing, so a spacing of length / GRADIENT_LONGEST draws it true
     let planar = tail[2] == 0.0 && tip[2] == 0.0;
-    let arrow = arrow_list(&[tail], &[along], false, length / GRADIENT_LONGEST, planar);
-    let vertices: Vec<Point> = arrow.into_iter().flat_map(|a| a.vertices).collect();
-    let mut mesh = lines(&vertices, plot.color())?;
+    let mut mesh = lines(&arrow_strokes(tail, along, planar), plot.color())?;
     mesh.labels.push(Label {
         text: plot.text().to_string(),
         anchor: tip,

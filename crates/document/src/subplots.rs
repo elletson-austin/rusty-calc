@@ -2,6 +2,10 @@
 //! actions.rs, which is over its length cap; `actions::subplot_choices` and `add_subplot`
 //! decide which fit a row.
 
+use crate::document::{Document, ObjectId, Slider};
+use crate::plot::Color;
+use crate::reading::{Item, Line};
+
 /// A way to draw a formula row, as its "+" menu offers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Subplot {
@@ -23,10 +27,15 @@ pub enum Subplot {
     Dot,
     /// A point or vector as an arrow from the origin (Step 9c): `arrow from Q` is written by hand.
     Arrow,
+    /// A 2×2 matrix's grid at (1 − s)I + sA (Step 9e). Its line, `morph s`, names a constant:
+    /// `morph_line` writes it, and defines it (`s = 0.5`, a slider from 0 to 1) if need be.
+    Morph,
+    /// A 2×2 matrix's eigenvector lines (Step 9f).
+    Eigen,
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 12] = [
+    pub const ALL: [Subplot; 14] = [
         Subplot::Plot,
         Subplot::Contour,
         Subplot::Gradient,
@@ -39,6 +48,8 @@ impl Subplot {
         Subplot::Particles,
         Subplot::Dot,
         Subplot::Arrow,
+        Subplot::Morph,
+        Subplot::Eigen,
     ];
 
     /// The menu's word for it, which is also how its line starts.
@@ -57,6 +68,8 @@ impl Subplot {
             Subplot::Particles => "particles",
             Subplot::Dot => "dot",
             Subplot::Arrow => "arrow",
+            Subplot::Morph => "morph",
+            Subplot::Eigen => "eigen",
         }
     }
 
@@ -79,7 +92,35 @@ impl Subplot {
             Subplot::Particles => &["particles", "particles phase"],
             Subplot::Dot => &["dot"],
             Subplot::Arrow => &["arrow"],
+            // `morph s` is written by `morph_line`, which names its constant
+            Subplot::Morph => &[],
+            Subplot::Eigen => &["eigen"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }
+}
+
+/// The constants a `morph` line written by "+" may name, in order: the first that isn't defined
+/// and that no line uses (not `t`: it is a variable, which can't be defined).
+const MORPH_NAMES: [&str; 3] = ["s", "m", "u"];
+
+/// Whether `word` is in `text` as a whole name (`t` in `cos(t)`, not in `tan`).
+fn has_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == word)
+}
+
+/// The document with a `morph s` line at `index`, drawing the matrix row above it, and the
+/// constant it names defined after it (`s = 0.5`, a slider from 0 to 1: the morph's own
+/// slider, found in the Interactive panel like any other). `None` if no name is free or the
+/// line doesn't read as a plot.
+pub(crate) fn morph_line(doc: &Document, index: usize, color: Color) -> Option<(Document, ObjectId)> {
+    let name = MORPH_NAMES.into_iter().find(|name| {
+        doc.definition_named(name).is_none() && !doc.entries().iter().any(|e| has_word(&e.line.text, name))
+    })?;
+    let (with_line, id) = doc.insert_line(index, Line::new(1, format!("morph {name}"), color));
+    let mut constant = Line::new(0, format!("{name} = 0.5"), color);
+    constant.slider = Slider::new(0.0, 1.0, Some(0.01)).ok();
+    let (both, _) = with_line.insert_line(index + 1, constant);
+    let reading = both.reading_of(id)?;
+    (matches!(reading.item, Item::Plot(_)) && reading.warning.is_none()).then_some((both, id))
 }

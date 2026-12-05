@@ -34,11 +34,13 @@ mod axis;
 mod critical;
 mod defined;
 mod definitions;
+mod eigen;
 mod equation;
 mod field_ops;
 mod hessdet;
 mod linearization;
 mod matrix;
+mod matrix_numbers;
 mod meaning;
 mod ode;
 mod parametric;
@@ -105,6 +107,7 @@ pub use defined::Definitions;
 pub use definitions::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
+pub use eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
 pub use equation::{Equation, graph_of, parse_equation, parse_equation_with};
 pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
 pub use linearization::linearize;

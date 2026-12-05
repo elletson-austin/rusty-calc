@@ -1564,3 +1564,40 @@ fn matrix_powers_are_bounded() {
         let _ = outcome;
     }
 }
+
+/// Step 9f: `eigen` of 8×8 matrices (symbols, numbers, a Hilbert matrix, entries that are
+/// functions, one with no real eigenvalue) and of nested calls: an answer or a `MathError`,
+/// in time, on half the stack. The symbolic ones are refused up front (letters are for 2×2
+/// and 3×3).
+#[test]
+fn eigen_of_big_matrices_is_refused_or_bounded() {
+    let grid = |entry: &dyn Fn(usize, usize) -> String| {
+        let rows: Vec<String> = (0..8)
+            .map(|r| format!("[{}]", (0..8).map(|c| entry(r, c)).collect::<Vec<_>>().join(", ")))
+            .collect();
+        format!("[{}]", rows.join(", "))
+    };
+    let symbols = grid(&|r, c| format!("x{r}{c}"));
+    let numbers = grid(&|r, c| format!("{}", (r * 8 + c) % 7 + 1));
+    let hilbert = grid(&|r, c| format!("1/{}", r + c + 1));
+    let heavy = grid(&|r, c| format!("sin({}*x + y^{})", r + 1, c + 1));
+    let rotation = grid(&|r, c| format!("{}", i32::from(c == (r + 1) % 8)));
+    let identity = grid(&|r, c| format!("{}", i32::from(r == c)));
+    let mut texts: Vec<String> = [symbols, numbers, hilbert, heavy, rotation, identity]
+        .iter()
+        .map(|m| format!("eigen({m})"))
+        .collect();
+    texts.push(format!("eigen({})", "[[".repeat(200)));
+    texts.push(format!("{}eigen([[1, 2], [3, 4]]){}", "eigen(".repeat(50), ")".repeat(50)));
+    for text in texts {
+        let found = on_stack(1 << 19, 120, move || {
+            let defs = mathcore::Definitions::default();
+            mathcore::eigen_call(&text, &defs).map(|found| found.map(|e| e.to_string()))
+        });
+        let _ = found;
+    }
+    // the symbolic one is refused with a message that says why
+    let symbolic = format!("eigen({})", grid(&|r, c| format!("x{r}{c}")));
+    let refused = mathcore::eigen_call(&symbolic, &mathcore::Definitions::default());
+    assert!(refused.is_err_and(|e| e.message.contains("2×2 and 3×3")));
+}

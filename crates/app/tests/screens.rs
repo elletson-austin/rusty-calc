@@ -1066,3 +1066,117 @@ fn solve_rows_show_their_answers() {
         shot(&mut harness, "editor_solve_rows", scale);
     }
 }
+
+// ---- matrices drawn (Steps 9e, 9f) ---------------------------------------------------
+
+/// A scene from `file`, in the xy view over -5..5 (so a unit is a tenth of the width).
+fn matrix_scene(scale: f32, file: &str, name: &str) -> (Harness<'static, CalcApp>, Shot, render::Frame) {
+    let mut harness = gpu_harness(scale);
+    harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+    run(&mut harness, &["view xy", "range x -5 5", "range y -5 5"]);
+    let shot = shot(&mut harness, name, scale);
+    let state = harness.state();
+    let rect = state.viewport.rect().expect("drawn");
+    let plan = render::frame(
+        state.session.doc(),
+        state.viewport.camera(),
+        f64::from(rect.width()),
+        f64::from(rect.height()),
+    );
+    (harness, shot, plan)
+}
+
+/// Whether some pixel within `radius` pixels of the world point `p` is close to `want` (a
+/// thin line is antialiased, and lands between pixels).
+fn drawn_at(shot: &Shot, plan: &render::Frame, p: [f64; 3], want: Color, radius: i32) -> bool {
+    let (x, y) = plan.world_to_screen(p).expect("in view");
+    let (cx, cy) = ((x * f64::from(shot.scale)).round() as i32, (y * f64::from(shot.scale)).round() as i32);
+    let want = want.map(|v| (v * 255.0).round() as i32);
+    (-radius..=radius).any(|dy| {
+        (-radius..=radius).any(|dx| {
+            let (px, py) = (cx + dx, cy + dy);
+            let inside = px >= 0 && py >= 0 && (px as usize) < shot.width && (py as usize) < shot.height;
+            inside && {
+                let pixel = shot.at(px as usize, py as usize);
+                (0..3).all(|k| (i32::from(pixel[k]) - want[k]).abs() < 40)
+            }
+        })
+    })
+}
+
+fn first_plot_color(harness: &Harness<'static, CalcApp>) -> Color {
+    harness.state().session.doc().plots().next().expect("a plot").1.color()
+}
+
+/// A shear moves the grid's vertical lines onto slanted ones, over the grey grid, and î and ĵ
+/// land at the matrix's columns.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_shear_moves_the_grid() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let (harness, shot, plan) =
+            matrix_scene(scale, "A = [[1, 1], [0, 1]]\n    plot\n", "2d_matrix_shear");
+        let color = first_plot_color(&harness);
+        assert!(shot.count(color) > shot.visible(2000.0), "{}", shot.count(color));
+        // the line x = 1 became the slope-1 line through (1, 0): (3, 2) is on it
+        assert!(drawn_at(&shot, &plan, [3.0, 2.0, 0.0], color.map(|c| c * 0.55), 3), "the moved line x = 1");
+        // î stays at (1, 0), ĵ goes to (1, 1): the arrows' tips
+        assert!(drawn_at(&shot, &plan, [1.0, 1.0, 0.0], color, 3), "ĵ's tip");
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_rotation_turns_the_grid_and_a_singular_matrix_collapses_it() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        // a quarter turn: î to (0, 1), ĵ to (-1, 0); the lattice maps onto itself
+        let (harness, shot, plan) =
+            matrix_scene(scale, "R = [[0, -1], [1, 0]]\n    plot\n", "2d_matrix_rotation");
+        let color = first_plot_color(&harness);
+        assert!(drawn_at(&shot, &plan, [0.0, 0.8, 0.0], color, 3), "î's arrow");
+        assert!(drawn_at(&shot, &plan, [-0.8, 0.0, 0.0], color, 3), "ĵ's arrow");
+        // a rank-1 matrix: everything lands on y = 2x, and nothing on y = -x
+        let (harness, shot, plan) =
+            matrix_scene(scale, "S = [[1, 2], [2, 4]]\n    plot\n", "2d_matrix_singular");
+        let color = first_plot_color(&harness);
+        assert!(drawn_at(&shot, &plan, [1.5, 3.0, 0.0], color.map(|c| c * 0.55), 3), "the collapsed line");
+        assert!(!drawn_at(&shot, &plan, [3.0, -3.0, 0.0], color, 4), "nothing off the line");
+        harness.get_by_label_contains("is singular (det = 0)"); // the editor's note under the line
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_morph_is_halfway_between_the_identity_and_the_matrix() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let file = "s = 0.5\nA = [[2, 0], [0, 4]]\n    morph s\n";
+        let (harness, shot, plan) = matrix_scene(scale, file, "2d_matrix_morph_half");
+        let color = first_plot_color(&harness);
+        // (1 − s)I + sA at s = 1/2 is diag(1.5, 2.5): î's arrow ends at (1.5, 0), ĵ's at (0, 2.5)
+        assert!(drawn_at(&shot, &plan, [1.4, 0.0, 0.0], color, 3), "î's arrow");
+        assert!(drawn_at(&shot, &plan, [0.0, 2.4, 0.0], color, 3), "ĵ's arrow");
+        harness.get_by_label_contains("s = 0.5"); // the note under the line says where it is
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn eigen_lines_are_drawn_through_the_origin_and_complex_ones_are_said() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let (harness, shot, plan) =
+            matrix_scene(scale, "A = [[2, 1], [1, 2]]\n    eigen\n", "2d_matrix_eigen");
+        let color = first_plot_color(&harness);
+        assert!(drawn_at(&shot, &plan, [3.0, 3.0, 0.0], color, 2), "λ = 3 along (1, 1)");
+        assert!(drawn_at(&shot, &plan, [-3.0, 3.0, 0.0], color, 2), "λ = 1 along (1, -1)");
+        assert!(!drawn_at(&shot, &plan, [3.0, 0.5, 0.0], color, 2), "nothing between them");
+        // a rotation has no real eigenvector: nothing drawn, and the line says why
+        let (harness, shot, _) =
+            matrix_scene(scale, "R = [[0, -1], [1, 0]]\n    eigen\n", "2d_matrix_eigen_complex");
+        assert_eq!(shot.count(first_plot_color(&harness)), 0, "no line");
+        harness.get_by_label_contains("complex eigenvalues");
+    }
+}
