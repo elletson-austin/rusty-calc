@@ -30,6 +30,8 @@ use crate::numeric::compile::compile;
 
 pub(crate) mod shape_out;
 
+use shape_out::{MATRIX_FUNCTIONS, Value};
+
 /// Parses `text` with only the built-in names.
 pub fn parse(text: &str) -> Result<Expr> {
     parse_in(text, &Definitions::default(), &BTreeSet::new())
@@ -195,16 +197,31 @@ impl WorkOut<'_> {
                 let left = self.expr(left)?;
                 self.expr(right).map(|right| fraction(*op, left, right))
             }
+            Syntax::Call { name, .. } if MATRIX_FUNCTIONS.contains(&name.as_str()) => {
+                self.matrix_scalar(syntax)
+            }
             Syntax::Call { name, args, pos } => match FieldOp::from_name(name) {
                 Some(op) => self.field_scalar(op, args, *pos),
                 None => self.all(args).and_then(|args| build_call(name, args, *pos)),
             },
+            Syntax::Entry { .. } => self.matrix_scalar(syntax),
+            Syntax::Matrix(_) => Err(not_a_number("[[…]] is a matrix")),
             Syntax::UserCall { name, args, pos } => self.write_out(name, args, *pos),
             Syntax::Factorial(operand) => self.expr(operand).map(|e| Expr::call(Func::Factorial, e)),
             Syntax::Abs(operand) => self.expr(operand).map(|e| Expr::call(Func::Abs, e)),
             Syntax::Guarded(value, conditions) => self.guarded(value, conditions),
             Syntax::Piecewise { pieces, otherwise } => self.piecewise(pieces, otherwise.as_deref()),
             Syntax::Tuple(_) => Err(not_a_number("(a, b) is a point")),
+        }
+    }
+
+    /// `det(A)`, `rank(A)` or `A[1, 2]` in a formula: a number.
+    #[inline(never)]
+    fn matrix_scalar(&mut self, syntax: &Syntax) -> Result<Expr> {
+        match self.value(syntax)? {
+            Value::Scalar(expr) => Ok(expr),
+            Value::Matrix(_) => Err(not_a_number("this gives a matrix")),
+            Value::Shaped(_) => Err(not_a_number("this gives a point or vector")),
         }
     }
 
@@ -326,6 +343,15 @@ impl WorkOut<'_> {
                 format!(
                     "{name} is a {}, not a number: use {name}.x for a coordinate, or dot, cross or norm",
                     shaped.tag().word()
+                ),
+                pos,
+            ));
+        }
+        if let Some(matrix) = self.defs.matrix(name) {
+            return Err(MathError::at(
+                format!(
+                    "{name} is a {} matrix, not a number: use {name}[1, 2] for an entry, or det({name})",
+                    matrix.shape()
                 ),
                 pos,
             ));

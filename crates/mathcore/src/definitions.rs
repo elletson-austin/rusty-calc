@@ -35,7 +35,7 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Constant, free_vars};
 
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
-use crate::work_out::shape_out::{Value, constant, parse_value};
+use crate::work_out::shape_out::{Value, constant, constant_matrix, parse_value};
 use crate::work_out::{parse_in, parse_keeping, vector_operation_parts};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
@@ -414,6 +414,7 @@ impl Definitions {
             match parse_value(&def.body, self, &params)? {
                 Value::Scalar(body) => body,
                 Value::Shaped(shaped) => return Ok(Resolved::Shaped(constant(shaped)?)),
+                Value::Matrix(matrix) => return Ok(Resolved::Matrix(constant_matrix(matrix)?)),
             }
         } else {
             parse_in(&def.body, self, &params)?

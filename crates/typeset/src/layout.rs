@@ -175,7 +175,8 @@ impl Laid<'_> {
             Math::Root { index, radicand } => self.root(index.as_deref(), radicand, size),
             Math::BigOp { kind, lower, upper } => self.big_operator(*kind, lower, upper, size),
             Math::Cases(pieces) => self.cases(pieces, size),
-            Math::Matrix(rows) => self.matrix(rows, size),
+            Math::Matrix(rows) => self.matrix(rows, size, ('(', ')')),
+            Math::Grid(rows) => self.matrix(rows, size, ('[', ']')),
             Math::Accent(kind, body) => self.accent(*kind, body, size),
             Math::Fenced(fence, body) => self.fenced(*fence, body, size),
             Math::TooBig => {
@@ -431,10 +432,10 @@ impl Laid<'_> {
         self.with_fences(Some('{'), None, body, size)
     }
 
-    fn matrix(&self, rows: &[Vec<Math>], size: f32) -> Boxed {
+    fn matrix(&self, rows: &[Vec<Math>], size: f32, fences: (char, char)) -> Boxed {
         let cells = rows.iter().map(|row| row.iter().map(|m| self.place(m, size)).collect()).collect();
         let body = self.grid(cells, size, 0.8 * size, true);
-        self.with_fences(Some('('), Some(')'), body, size)
+        self.with_fences(Some(fences.0), Some(fences.1), body, size)
     }
 
     fn fenced(&self, fence: Fence, body: &Math, size: f32) -> Boxed {

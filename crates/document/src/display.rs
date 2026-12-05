@@ -16,8 +16,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
-    Definition, Definitions, Expr, FIELD_MARK, Syntax, Tag, component_name, parse_with, read_syntax,
-    rewrite_values, split_tuple,
+    Definition, Definitions, Expr, FIELD_MARK, Matrix, Syntax, Tag, component_name, parse_matrix, parse_with,
+    read_syntax, rewrite_values, split_tuple,
 };
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -65,11 +65,27 @@ pub enum Worked {
     Tuple(Vec<Expr>),
     /// A vector's, or a vector field's, components: a column (Step 9c).
     Column(Vec<Expr>),
+    /// A matrix, in brackets, and its conditions after it (Step 9d).
+    Matrix(Matrix),
 }
 
 /// The words that are worked out while the line is read: a line using one shows its result.
-const OPERATIONS: [&str; 9] =
-    ["approx", "expand", "factor", "apart", "taylor", "tangent", "hessdet", "diff", "integrate"];
+const OPERATIONS: [&str; 14] = [
+    "approx",
+    "expand",
+    "factor",
+    "apart",
+    "taylor",
+    "tangent",
+    "hessdet",
+    "diff",
+    "integrate",
+    "det",
+    "inverse",
+    "transpose",
+    "rref",
+    "rank",
+];
 
 /// The display of every line, in order.
 #[must_use]
@@ -211,7 +227,7 @@ fn vectors_as_columns(
     if defs.vectors().contains_key(name) {
         let result = result.map(|worked| match worked {
             Worked::Tuple(parts) => Worked::Column(parts),
-            other @ (Worked::Formula(_) | Worked::Column(_)) => other,
+            other @ (Worked::Formula(_) | Worked::Column(_) | Worked::Matrix(_)) => other,
         });
         if let Written::Tuple(parts) = &written[1] {
             written[1] = Written::Column(parts.clone());
@@ -261,6 +277,13 @@ fn result_of(definition: &Definition, written: &Written, body: &str, defs: &Defi
 /// The result of a formula (the last side of a row), when an operation is in it.
 fn formula_result(text: &str, written: &Written, defs: &Definitions) -> Option<Worked> {
     let Written::Formula(syntax) = written else { return None };
+    // a matrix worked out from others (`A*B`, `inverse(A)`); one written out is its own display
+    if (!defs.matrices().is_empty() || text.contains('['))
+        && !matches!(syntax, Syntax::Matrix(_))
+        && let Ok(Some(matrix)) = parse_matrix(text, defs)
+    {
+        return Some(Worked::Matrix(matrix));
+    }
     if !has_operation(syntax) {
         return None;
     }
@@ -273,6 +296,9 @@ fn has_operation(syntax: &Syntax) -> bool {
         Syntax::Num(_) | Syntax::Const(_) | Syntax::Name { .. } => false,
         Syntax::Neg(inner) | Syntax::Factorial(inner) | Syntax::Abs(inner) => has_operation(inner),
         Syntax::Tuple(items) => items.iter().any(has_operation),
+        Syntax::Matrix(rows) => rows.iter().flatten().any(has_operation),
+        // `A[1, 2]` is a number worked out of a matrix
+        Syntax::Entry { .. } => true,
         Syntax::Bin(_, left, right) => has_operation(left) || has_operation(right),
         Syntax::Call { name, args, .. } => {
             OPERATIONS.contains(&name.as_str()) || args.iter().any(has_operation)

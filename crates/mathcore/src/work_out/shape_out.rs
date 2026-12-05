@@ -20,13 +20,18 @@ use crate::field_ops::{FieldOp, Operand};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, MAX_DEPTH, depth, lift_guards};
 use crate::lang::syntax::Syntax;
+use crate::matrix::{Labels, Matrix};
 use crate::shaped::{Shaped, Tag, negated, scaled, scaled_by, sum, unit_vector};
 
-/// What text works out to: a number (a formula) or a point or vector.
+/// The words that take a matrix (Step 9d): `det` and `rank` give a number, the others a matrix.
+pub(crate) const MATRIX_FUNCTIONS: [&str; 5] = ["det", "inverse", "transpose", "rref", "rank"];
+
+/// What text works out to: a number (a formula), a point or vector, or a matrix.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Value {
     Scalar(Expr),
     Shaped(Shaped),
+    Matrix(Matrix),
 }
 
 /// Whether `syntax` is a point or vector expression, so it goes through `WorkOut::value`:
@@ -36,11 +41,13 @@ pub(crate) enum Value {
 #[must_use]
 pub(crate) fn needs_shape(syntax: &Syntax, defs: &Definitions) -> bool {
     match syntax {
-        Syntax::Tuple(_) => true,
-        Syntax::Name { name, .. } => unit_vector(name).is_some() || defs.shaped(name).is_some(),
+        Syntax::Tuple(_) | Syntax::Matrix(_) | Syntax::Entry { .. } => true,
+        Syntax::Name { name, .. } => {
+            unit_vector(name).is_some() || defs.shaped(name).is_some() || defs.matrix(name).is_some()
+        }
         Syntax::Neg(operand) => needs_shape(operand, defs),
         Syntax::Bin(_, left, right) => needs_shape(left, defs) || needs_shape(right, defs),
-        Syntax::Call { name, .. } => name == "vector",
+        Syntax::Call { name, .. } => name == "vector" || MATRIX_FUNCTIONS.contains(&name.as_str()),
         Syntax::Num(_)
         | Syntax::Const(_)
         | Syntax::UserCall { .. }
@@ -72,17 +79,43 @@ pub(crate) fn parse_value(text: &str, defs: &Definitions, params: &BTreeSet<Stri
             }
             Ok(Value::Scalar(lift_guards(&expr)))
         }
-        shaped @ Value::Shaped(_) => Ok(shaped),
+        value @ (Value::Shaped(_) | Value::Matrix(_)) => Ok(value),
     }
 }
 
-/// `text` as a point or vector, if it is one: `Ok(None)` for a formula, and an error if the
-/// text doesn't work out. Made of constants only: a variable in it is an error.
+/// `text` as a point or vector, if it is one: `Ok(None)` for a formula (or a matrix), and an
+/// error if the text doesn't work out. Made of constants only: a variable in it is an error.
 pub fn parse_shaped(text: &str, defs: &Definitions) -> Result<Option<Shaped>> {
     match parse_value(text, defs, &BTreeSet::new())? {
-        Value::Scalar(_) => Ok(None),
+        Value::Scalar(_) | Value::Matrix(_) => Ok(None),
         Value::Shaped(shaped) => constant(shaped).map(Some),
     }
+}
+
+/// `text` as a matrix, if it is one: `Ok(None)` for a formula, a point or a vector, and an
+/// error if the text doesn't work out. Letters in it are allowed (`inverse([[a, b], [c, d]])`
+/// is a matrix under a condition): a definition checks for constants itself.
+pub fn parse_matrix(text: &str, defs: &Definitions) -> Result<Option<Matrix>> {
+    match parse_value(text, defs, &BTreeSet::new())? {
+        Value::Scalar(_) | Value::Shaped(_) => Ok(None),
+        Value::Matrix(matrix) => Ok(Some(matrix)),
+    }
+}
+
+/// `matrix` if its entries use no variables: like a point, a defined matrix is constant (a
+/// slider is a constant).
+pub(crate) fn constant_matrix(matrix: Matrix) -> Result<Matrix> {
+    let mut stray = BTreeSet::new();
+    for entry in matrix.rows().iter().flatten() {
+        stray.extend(crate::lang::expr::free_vars(entry));
+    }
+    if stray.is_empty() {
+        return Ok(matrix);
+    }
+    Err(MathError::new(format!(
+        "a matrix is constant, so it can't use {}: write its entries as numbers or defined constants",
+        stray.into_iter().collect::<Vec<_>>().join(", ")
+    )))
 }
 
 /// `shaped` if it uses no variables: a point or vector is constant (a slider is a constant).
@@ -108,9 +141,14 @@ impl WorkOut<'_> {
     pub(crate) fn value(&mut self, syntax: &Syntax) -> Result<Value> {
         match syntax {
             Syntax::Tuple(items) => self.point(items),
+            Syntax::Matrix(rows) => self.matrix_literal(rows),
+            Syntax::Entry { matrix, row, column, pos } => self.entry_value(matrix, *row, *column, *pos),
             Syntax::Name { name, pos } => match self.shaped_name(name, *pos)? {
                 Some(shaped) => Ok(Value::Shaped(shaped)),
-                None => self.expr(syntax).map(Value::Scalar),
+                None => match self.matrix_name(name, *pos)? {
+                    Some(matrix) => Ok(Value::Matrix(matrix)),
+                    None => self.expr(syntax).map(Value::Scalar),
+                },
             },
             Syntax::Neg(operand) => self.negation(operand),
             Syntax::Bin(op, left, right) => self.arithmetic(*op, left, right),
@@ -145,27 +183,102 @@ impl WorkOut<'_> {
         Ok(self.defs.shaped(name).cloned())
     }
 
+    /// A defined matrix, by name; `None` for any other name.
+    #[inline(never)]
+    pub(crate) fn matrix_name(&self, name: &str, pos: usize) -> Result<Option<Matrix>> {
+        if self.defs.matrix(name).is_some() && self.defs.is_broken(name) {
+            return Err(MathError::at(format!("uses {name}, which has an error"), pos));
+        }
+        Ok(self.defs.matrix(name).cloned())
+    }
+
+    /// `[[1, 2], [3, 4]]`: a matrix, each entry a number.
+    #[inline(never)]
+    fn matrix_literal(&mut self, rows: &[Vec<Syntax>]) -> Result<Value> {
+        let mut worked = Vec::with_capacity(rows.len());
+        for row in rows {
+            worked.push(self.all(row).map_err(|e| {
+                MathError::new(format!("a matrix's entries are numbers or formulas: {}", e.message))
+            })?);
+        }
+        Matrix::new(worked).map(Value::Matrix)
+    }
+
+    /// `A[1, 2]`: an entry of a matrix, a number.
+    #[inline(never)]
+    fn entry_value(&mut self, matrix: &Syntax, row: usize, column: usize, pos: usize) -> Result<Value> {
+        match self.value(matrix)? {
+            Value::Matrix(found) => found
+                .entry(&label(matrix, "the matrix"), row, column)
+                .map(Value::Scalar)
+                .map_err(|e| MathError::at(e.message, pos)),
+            Value::Shaped(_) | Value::Scalar(_) => Err(MathError::at(
+                format!(
+                    "{} isn't a matrix, so it has no entries [row, column]: use .x for a coordinate",
+                    label(matrix, "this")
+                ),
+                pos,
+            )),
+        }
+    }
+
     #[inline(never)]
     fn negation(&mut self, operand: &Syntax) -> Result<Value> {
         match self.value(operand)? {
             Value::Shaped(shaped) => negated(&shaped).map(Value::Shaped),
+            Value::Matrix(matrix) => matrix.negated().map(Value::Matrix),
             Value::Scalar(expr) => Ok(Value::Scalar(negated_scalar(expr))),
         }
     }
 
-    /// `left op right`, each a number or a point or vector: decision 4's table.
+    /// `left op right`, each a number or a point or vector or matrix: decision 4's table.
     #[inline(never)]
     fn arithmetic(&mut self, op: BinOp, left: &Syntax, right: &Syntax) -> Result<Value> {
-        let left = self.value(left)?;
-        let right = self.value(right)?;
-        combine(op, left, right)
+        let a = self.value(left)?;
+        let b = self.value(right)?;
+        if matches!(a, Value::Matrix(_)) || matches!(b, Value::Matrix(_)) {
+            let (l, r) = (label(left, "left"), label(right, "right"));
+            return combine_matrix(op, a, b, Labels { left: &l, right: &r });
+        }
+        combine(op, a, b)
     }
 
-    /// A call: `vector(…)`, a field operation on constants, or an ordinary function.
+    /// `det(A)`, `inverse(A)`, `transpose(A)`, `rref(A)`, `rank(A)`.
+    #[inline(never)]
+    fn matrix_function(&mut self, name: &str, args: &[Syntax], pos: usize) -> Result<Value> {
+        let [arg] = args else {
+            return Err(MathError::at(
+                format!("{name}() takes one matrix, like {name}([[1, 2], [3, 4]])"),
+                pos,
+            ));
+        };
+        let Value::Matrix(matrix) = self.value(arg)? else {
+            return Err(MathError::at(
+                format!("{name}() takes a matrix, and {} isn't one", label(arg, "this")),
+                pos,
+            ));
+        };
+        let shown = label(arg, "the matrix");
+        let worked = match name {
+            "det" => matrix.determinant(&shown).map(Value::Scalar),
+            "rank" => matrix.rank().map(Value::Scalar),
+            "inverse" => matrix.inverse(&shown).map(Value::Matrix),
+            "transpose" => matrix.transposed().map(Value::Matrix),
+            "rref" => matrix.rref().map(Value::Matrix),
+            _ => unreachable!("only the words of MATRIX_FUNCTIONS are sent here"),
+        };
+        worked.map_err(|e| MathError::at(e.message, pos))
+    }
+
+    /// A call: `vector(…)`, a matrix function, a field operation on constants, or an
+    /// ordinary function.
     #[inline(never)]
     fn call_value(&mut self, syntax: &Syntax, name: &str, args: &[Syntax], pos: usize) -> Result<Value> {
         if name == "vector" {
             return self.vector_call(args, pos);
+        }
+        if MATRIX_FUNCTIONS.contains(&name) {
+            return self.matrix_function(name, args, pos);
         }
         match FieldOp::from_name(name) {
             Some(op) => {
@@ -200,7 +313,7 @@ impl WorkOut<'_> {
             [] => Err(usage()),
             [one] => match self.value(one)? {
                 Value::Shaped(shaped) => Ok(Value::Shaped(shaped.with_tag(Tag::Vector))),
-                Value::Scalar(_) => Err(usage()),
+                Value::Scalar(_) | Value::Matrix(_) => Err(usage()),
             },
             many => {
                 let parts = self.all(many)?;
@@ -241,6 +354,79 @@ impl WorkOut<'_> {
         match self.value(syntax)? {
             Value::Shaped(shaped) => Ok(Operand::Vector { vars: Vec::new(), parts: shaped.parts().to_vec() }),
             Value::Scalar(expr) => Ok(Operand::Scalar { vars: Vec::new(), expr }),
+            Value::Matrix(_) => {
+                Err(MathError::new("a matrix isn't a vector: use A*v, or A[1, 2] for an entry"))
+            }
+        }
+    }
+}
+
+/// What `syntax` is called in a message: its name if it is one, else `fallback`.
+fn label(syntax: &Syntax, fallback: &str) -> String {
+    match syntax {
+        Syntax::Name { name, .. } => crate::lang::components::visible_name(name).to_string(),
+        Syntax::Num(_)
+        | Syntax::Const(_)
+        | Syntax::Neg(_)
+        | Syntax::Bin(..)
+        | Syntax::Call { .. }
+        | Syntax::UserCall { .. }
+        | Syntax::Factorial(_)
+        | Syntax::Abs(_)
+        | Syntax::Tuple(_)
+        | Syntax::Matrix(_)
+        | Syntax::Entry { .. }
+        | Syntax::Guarded(..)
+        | Syntax::Piecewise { .. } => fallback.to_string(),
+    }
+}
+
+/// `left op right` when one is a matrix (Step 9d): matrix ± matrix, matrix·matrix, number·
+/// matrix, matrix·vector (a vector, a point for a point). Anything else is a message.
+#[inline(never)]
+fn combine_matrix(op: BinOp, left: Value, right: Value, labels: Labels) -> Result<Value> {
+    let (l, r) = (labels.left, labels.right);
+    match (left, right) {
+        (Value::Matrix(a), Value::Matrix(b)) => match op {
+            BinOp::Add | BinOp::Sub => a.sum(&b, op, labels).map(Value::Matrix),
+            BinOp::Mul => a.product(&b, labels).map(Value::Matrix),
+            BinOp::Div | BinOp::Pow => Err(MathError::new(format!(
+                "{l} can't be divided by or raised to a matrix: A*inverse(B) is \"A over B\""
+            ))),
+        },
+        (Value::Matrix(a), Value::Shaped(v)) => match op {
+            BinOp::Mul => {
+                let parts = a.apply(v.parts(), labels)?;
+                Shaped::new(v.tag(), parts).map(Value::Shaped)
+            }
+            BinOp::Add | BinOp::Sub | BinOp::Div | BinOp::Pow => {
+                Err(MathError::new(format!("a matrix and a {} go together only as {l}*{r}", v.tag().word())))
+            }
+        },
+        (Value::Shaped(v), Value::Matrix(_)) => Err(MathError::new(format!(
+            "a {} times a matrix isn't defined: a matrix goes first, {r}*{l}",
+            v.tag().word()
+        ))),
+        (Value::Matrix(a), Value::Scalar(k)) => match op {
+            BinOp::Mul | BinOp::Div => a.scaled(&k, op).map(Value::Matrix),
+            BinOp::Add | BinOp::Sub => {
+                Err(MathError::new("a number can't be added to or taken from a matrix"))
+            }
+            BinOp::Pow => Err(MathError::new(format!(
+                "a matrix can't be raised to a power yet: write {l}*{l}, or inverse({l})"
+            ))),
+        },
+        (Value::Scalar(k), Value::Matrix(b)) => match op {
+            BinOp::Mul => b.scaled_by(&k).map(Value::Matrix),
+            BinOp::Add | BinOp::Sub => {
+                Err(MathError::new("a number can't be added to or taken from a matrix"))
+            }
+            BinOp::Div | BinOp::Pow => {
+                Err(MathError::new("a number can't be divided by or raised to a matrix: use inverse(A)"))
+            }
+        },
+        (a @ (Value::Scalar(_) | Value::Shaped(_)), b @ (Value::Scalar(_) | Value::Shaped(_))) => {
+            combine(op, a, b)
         }
     }
 }
@@ -250,6 +436,9 @@ impl WorkOut<'_> {
 fn combine(op: BinOp, left: Value, right: Value) -> Result<Value> {
     let word = |s: &Shaped| s.tag().word();
     match (left, right) {
+        (Value::Matrix(_), _) | (_, Value::Matrix(_)) => {
+            unreachable!("combine_matrix handles every pair with a matrix in it")
+        }
         (Value::Scalar(a), Value::Scalar(b)) => Ok(Value::Scalar(fraction(op, a, b))),
         (Value::Shaped(a), Value::Shaped(b)) => match op {
             BinOp::Add | BinOp::Sub => sum(&a, &b, op).map(Value::Shaped),

@@ -2770,3 +2770,90 @@ proptest! {
         prop_assert!((point.value - f64::from(k)).abs() < 1e-6);
     }
 }
+
+// Step 9d: matrices (docs/design/vectors-matrices.md). Whole-number entries, so every answer
+// is exact and can be compared as text.
+mod matrices {
+    use mathcore::{Definitions, parse_matrix, parse_with};
+    use proptest::prelude::*;
+
+    fn text(rows: &[Vec<i64>]) -> String {
+        let rows: Vec<String> = rows
+            .iter()
+            .map(|r| format!("[{}]", r.iter().map(|e| format!("({e})")).collect::<Vec<_>>().join(", ")))
+            .collect();
+        format!("[{}]", rows.join(", "))
+    }
+
+    fn square(n: usize) -> impl Strategy<Value = Vec<Vec<i64>>> {
+        prop::collection::vec(prop::collection::vec(-5i64..=5, n), n)
+    }
+
+    /// The determinant by cofactor expansion along the first row.
+    fn cofactor(m: &[Vec<i64>]) -> i64 {
+        if m.len() == 1 {
+            return m[0][0];
+        }
+        (0..m.len())
+            .map(|c| {
+                let minor: Vec<Vec<i64>> = m[1..]
+                    .iter()
+                    .map(|r| r.iter().enumerate().filter(|(j, _)| *j != c).map(|(_, e)| *e).collect())
+                    .collect();
+                let sign = if c % 2 == 0 { 1 } else { -1 };
+                sign * m[0][c] * cofactor(&minor)
+            })
+            .sum()
+    }
+
+    fn number(expr: &str) -> String {
+        parse_with(expr, &Definitions::default()).unwrap_or_else(|e| panic!("{expr}: {e}")).to_string()
+    }
+
+    fn matrix(expr: &str) -> String {
+        parse_matrix(expr, &Definitions::default())
+            .unwrap_or_else(|e| panic!("{expr}: {e}"))
+            .expect("a matrix")
+            .to_string()
+    }
+
+    proptest! {
+        /// det is the cofactor expansion, for 1×1 to 4×4.
+        #[test]
+        fn the_determinant_is_the_cofactor_expansion(rows in (1usize..=4).prop_flat_map(square)) {
+            prop_assert_eq!(number(&format!("det({})", text(&rows))), cofactor(&rows).to_string());
+        }
+
+        /// det(AB) = det(A) det(B), det(Aᵀ) = det(A), (Aᵀ)ᵀ = A, (AB)ᵀ = BᵀAᵀ.
+        #[test]
+        fn determinant_and_transpose_rules(a in square(3), b in square(3)) {
+            let (ta, tb) = (text(&a), text(&b));
+            prop_assert_eq!(number(&format!("det({ta}*{tb})")), (cofactor(&a) * cofactor(&b)).to_string());
+            prop_assert_eq!(number(&format!("det(transpose({ta}))")), cofactor(&a).to_string());
+            prop_assert_eq!(matrix(&format!("transpose(transpose({ta}))")), matrix(&ta));
+            prop_assert_eq!(
+                matrix(&format!("transpose({ta}*{tb})")),
+                matrix(&format!("transpose({tb})*transpose({ta})"))
+            );
+        }
+
+        /// Where det ≠ 0 the inverse undoes the matrix (both ways), the rank is full and rref
+        /// is the identity; where det = 0 there is no inverse and the rank is lower.
+        #[test]
+        fn the_inverse_undoes_the_matrix(a in square(3)) {
+            let ta = text(&a);
+            let identity = "[[1, 0, 0], [0, 1, 0], [0, 0, 1]]";
+            if cofactor(&a) == 0 {
+                let inverse = parse_matrix(&format!("inverse({ta})"), &Definitions::default());
+                prop_assert!(inverse.is_err());
+                let rank: i64 = number(&format!("rank({ta})")).parse().unwrap();
+                prop_assert!(rank < 3);
+            } else {
+                prop_assert_eq!(matrix(&format!("{ta}*inverse({ta})")), identity);
+                prop_assert_eq!(matrix(&format!("inverse({ta})*{ta}")), identity);
+                prop_assert_eq!(number(&format!("rank({ta})")), "3");
+                prop_assert_eq!(matrix(&format!("rref({ta})")), identity);
+            }
+        }
+    }
+}

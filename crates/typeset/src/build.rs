@@ -236,6 +236,7 @@ fn edge_is(math: &Math, first: bool, test: fn(&crate::math::Atom) -> bool) -> bo
         | Math::BigOp { .. }
         | Math::Cases(_)
         | Math::Matrix(_)
+        | Math::Grid(_)
         | Math::Accent(..)
         | Math::Fenced(..)
         | Math::TooBig => false,

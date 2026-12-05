@@ -184,6 +184,9 @@ fn kind_of(tok: &Tok, names: &Names) -> Kind {
         | Tok::Bang
         | Tok::LBrace
         | Tok::RBrace
+        | Tok::LBracket
+        | Tok::RBracket
+        | Tok::Semicolon
         | Tok::Colon
         | Tok::Rel(_)
         | Tok::NotEq

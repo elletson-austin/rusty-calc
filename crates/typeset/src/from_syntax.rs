@@ -6,7 +6,7 @@ use mathcore::{BinOp, Syntax, SyntaxCondition};
 
 use crate::build::{self, Cond, Ctx, Piece};
 use crate::calls;
-use crate::math::Math;
+use crate::math::{AtomKind, Math};
 
 /// What was written, as it would be written by hand. `vectors` are the names whose type is
 /// a vector: each is shown with an arrow wherever it appears.
@@ -43,6 +43,23 @@ fn convert(ctx: &mut Ctx, syntax: &Syntax, depth: usize, force: bool) -> Piece {
         Syntax::Tuple(items) => {
             let items = items.iter().map(|i| convert(ctx, i, depth + 1, false).math).collect();
             Piece::new(Math::tuple(items), build::ATOM)
+        }
+        // a matrix, `[[1, 2], [3, 4]]`, in brackets; an entry `A[1, 2]` as A with 1,2 below
+        Syntax::Matrix(rows) => {
+            let rows = rows
+                .iter()
+                .map(|row| row.iter().map(|i| convert(ctx, i, depth + 1, false).math).collect())
+                .collect();
+            Piece::new(Math::Grid(rows), build::ATOM)
+        }
+        Syntax::Entry { matrix, row, column, .. } => {
+            let base = convert(ctx, matrix, depth + 1, false).math;
+            let at = Math::row(vec![
+                Math::atom(AtomKind::Number, &row.to_string()),
+                Math::atom(AtomKind::Punct, ","),
+                Math::atom(AtomKind::Number, &column.to_string()),
+            ]);
+            Piece::new(Math::subscript(base, at), build::ATOM)
         }
         Syntax::Guarded(value, conditions) => {
             let value = convert(ctx, value, depth + 1, false);

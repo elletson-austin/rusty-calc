@@ -59,6 +59,20 @@ fn worked(result: &Worked, shown: &Shown) -> Math {
         Worked::Formula(expr) => from_expr(expr, &shown.vectors),
         Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Column(parts) => Math::column(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
+        Worked::Matrix(matrix) => {
+            let rows = matrix
+                .rows()
+                .iter()
+                .map(|row| row.iter().map(|e| from_expr(e, &shown.vectors)).collect())
+                .collect();
+            let grid = Math::Grid(rows);
+            if matrix.conditions().is_empty() {
+                return grid;
+            }
+            // the conditions the entries hold under, as text after the grid
+            let conditions: Vec<String> = matrix.conditions().iter().map(ToString::to_string).collect();
+            Math::row(vec![grid, Math::atom(AtomKind::Upright, &format!(" {}", conditions.join(" ")))])
+        }
     }
 }
 

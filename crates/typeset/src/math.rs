@@ -123,6 +123,8 @@ pub enum Math {
     Cases(Vec<(Math, Math)>),
     /// A grid of cells in parentheses, row by row. Short rows are padded with blanks.
     Matrix(Vec<Vec<Math>>),
+    /// The same grid in square brackets: a matrix as a value (Step 9d); a vector is `Matrix`.
+    Grid(Vec<Vec<Math>>),
     Accent(AccentKind, Box<Math>),
     Fenced(Fence, Box<Math>),
     /// What a display too deep or too long for the caps becomes.
@@ -203,7 +205,9 @@ impl Math {
             Math::Cases(pieces) => {
                 1 + pieces.iter().map(|(v, c)| v.atom_count() + c.atom_count()).sum::<usize>()
             }
-            Math::Matrix(rows) => 1 + rows.iter().flatten().map(Math::atom_count).sum::<usize>(),
+            Math::Matrix(rows) | Math::Grid(rows) => {
+                1 + rows.iter().flatten().map(Math::atom_count).sum::<usize>()
+            }
             Math::Accent(_, body) | Math::Fenced(_, body) => 1 + body.atom_count(),
         }
     }
@@ -229,7 +233,7 @@ impl Math {
             Math::Root { index, radicand } => below(radicand).max(index.as_deref().map_or(0, below)),
             Math::BigOp { lower, upper, .. } => below(lower).max(below(upper)),
             Math::Cases(pieces) => pieces.iter().map(|(v, c)| below(v).max(below(c))).max().unwrap_or(0),
-            Math::Matrix(rows) => rows.iter().flatten().map(below).max().unwrap_or(0),
+            Math::Matrix(rows) | Math::Grid(rows) => rows.iter().flatten().map(below).max().unwrap_or(0),
             Math::Accent(_, body) | Math::Fenced(_, body) => below(body),
         }
     }

@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use crate::lang::analysis::MAX_PIECES;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, MAX_DEPTH};
-use crate::lang::syntax::{Syntax, SyntaxCondition};
+use crate::lang::syntax::{MAX_MATRIX, Syntax, SyntaxCondition};
 use crate::lang::tokenizer::{Tok, Token, tokenize_with};
 
 pub(crate) const TOO_DEEP: &str = "Expression is nested too deeply";
@@ -348,6 +348,7 @@ impl Parser {
     /// exponents do.
     #[inline(never)]
     fn after_primary(&mut self, base: Syntax, levels: usize, negations: usize) -> Result<Syntax> {
+        let base = self.entries(base)?;
         let base = self.factorial(base)?;
         let value = if self.current().tok == Tok::Caret { self.power(base)? } else { base };
         self.depth -= levels;
@@ -381,6 +382,150 @@ impl Parser {
         }
     }
 
+    /// A matrix from its `[`: `[[1, 2], [3, 4]]` (nested rows) or `[1, 2; 3, 4]` (rows ended
+    /// by `;`). The entries are expressions of their own (Step 9d). Without inner brackets
+    /// or a `;` it is a list, kept free for later (decision 2): an error saying how to write
+    /// a row.
+    #[inline(never)]
+    fn matrix(&mut self) -> Result<Syntax> {
+        let open = self.advance();
+        let rows = if self.current().tok == Tok::LBracket {
+            self.nested_rows()?
+        } else {
+            self.semicolon_rows(open.pos)?
+        };
+        let width = rows[0].len();
+        if let Some(index) = rows.iter().position(|row| row.len() != width) {
+            return Err(MathError::at(
+                format!(
+                    "the rows of a matrix are the same length: row 1 has {width} entries and row {} has {}",
+                    index + 1,
+                    rows[index].len()
+                ),
+                open.pos,
+            ));
+        }
+        Ok(Syntax::Matrix(rows))
+    }
+
+    /// The rows of `[[1, 2], [3, 4]]`, after the outer `[` and through the closing `]`.
+    #[inline(never)]
+    fn nested_rows(&mut self) -> Result<Vec<Vec<Syntax>>> {
+        let mut rows = Vec::new();
+        loop {
+            self.eat(Tok::LBracket)?;
+            let mut row = Vec::new();
+            loop {
+                self.check_matrix_size(rows.len() + 1, row.len() + 1)?;
+                row.push(self.expression()?);
+                if self.current().tok != Tok::Comma {
+                    break;
+                }
+                self.advance();
+            }
+            self.eat(Tok::RBracket)?;
+            rows.push(row);
+            if self.current().tok != Tok::Comma {
+                break;
+            }
+            self.advance();
+        }
+        self.eat(Tok::RBracket)?;
+        Ok(rows)
+    }
+
+    /// The rows of `[1, 2; 3, 4]`, through the closing `]`. A matrix has a `;` (`[1, 2, 3;]`
+    /// is one row); without one the text is a list.
+    #[inline(never)]
+    fn semicolon_rows(&mut self, open: usize) -> Result<Vec<Vec<Syntax>>> {
+        let mut rows = Vec::new();
+        let mut row = Vec::new();
+        let mut semicolons = false;
+        loop {
+            self.check_matrix_size(rows.len() + 1, row.len() + 1)?;
+            row.push(self.expression()?);
+            match self.current().tok {
+                Tok::Comma => {
+                    self.advance();
+                }
+                Tok::Semicolon => {
+                    self.advance();
+                    semicolons = true;
+                    rows.push(std::mem::take(&mut row));
+                    if self.current().tok == Tok::RBracket {
+                        break;
+                    }
+                }
+                Tok::RBracket => break,
+                _ => {
+                    let current = self.current();
+                    return Err(MathError::at(
+                        format!("Expected ',', ';' or ']' in a matrix, found {}", describe(&current.tok)),
+                        current.pos,
+                    ));
+                }
+            }
+        }
+        if !row.is_empty() {
+            rows.push(row);
+        }
+        self.eat(Tok::RBracket)?;
+        if !semicolons {
+            return Err(MathError::at(
+                "square brackets are for matrices: a row is written [[1, 2, 3]] or [1, 2, 3;], \
+                 and a point (1, 2, 3) or vector vector(1, 2, 3) uses parentheses",
+                open,
+            ));
+        }
+        Ok(rows)
+    }
+
+    /// An error when a matrix would pass `MAX_MATRIX` rows or columns.
+    fn check_matrix_size(&self, rows: usize, columns: usize) -> Result<()> {
+        if rows > MAX_MATRIX || columns > MAX_MATRIX {
+            return Err(MathError::at(
+                format!("a matrix has at most {MAX_MATRIX} rows and {MAX_MATRIX} columns"),
+                self.current().pos,
+            ));
+        }
+        Ok(())
+    }
+
+    /// `base[row, column]`, an entry of a matrix, if `[` follows (counted from 1). One only.
+    #[inline(never)]
+    fn entries(&mut self, base: Syntax) -> Result<Syntax> {
+        if self.current().tok != Tok::LBracket {
+            return Ok(base);
+        }
+        let open = self.advance();
+        let row = self.entry_index()?;
+        self.eat(Tok::Comma)?;
+        let column = self.entry_index()?;
+        self.eat(Tok::RBracket)?;
+        Ok(Syntax::Entry { matrix: Box::new(base), row, column, pos: open.pos })
+    }
+
+    /// A row or column number inside `A[…]`: a whole number from 1 to `MAX_MATRIX`.
+    fn entry_index(&mut self) -> Result<usize> {
+        let token = self.advance();
+        if let Tok::Number(n) = &token.tok {
+            let k = n.to_f64();
+            if k.fract() == 0.0 && (1.0..=MAX_MATRIX as f64).contains(&k) {
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "a whole number from 1 to 8"
+                )]
+                return Ok(k as usize);
+            }
+            return Err(MathError::at(
+                format!("an entry's row and column are whole numbers from 1 to {MAX_MATRIX}"),
+                token.pos,
+            ));
+        }
+        Err(MathError::at("an entry is written A[row, column], like A[1, 2]", token.pos))
+    }
+
     /// `operand` with an optional `!` after it: `5!`, `(x + 1)!`. At most one: `x!!` is
     /// usually the double factorial, which this isn't, so it's refused.
     #[inline(never)]
@@ -406,6 +551,9 @@ impl Parser {
     fn primary(&mut self) -> Result<Syntax> {
         if self.current().tok == Tok::LBrace {
             return self.piecewise();
+        }
+        if self.current().tok == Tok::LBracket {
+            return self.matrix();
         }
         let opening = match self.opening()? {
             Opened::Leaf(leaf) => return Ok(leaf),

@@ -9,6 +9,10 @@
 use crate::lang::expr::{BinOp, Constant, Rel};
 use crate::lang::number::Number;
 
+/// The most rows, and the most columns, a matrix may be written with (Step 9d): 8 × 8 = 64
+/// entries, far past a linear algebra course, and what elimination over expressions can bear.
+pub const MAX_MATRIX: usize = 8;
+
 /// An expression as written. `pos` is where the name starts in the text, for errors.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Syntax {
@@ -40,6 +44,16 @@ pub enum Syntax {
     /// `(2, 1)`: two or more entries in parentheses (Step 9c). `work_out` says what it is: a
     /// point, where a value is wanted.
     Tuple(Vec<Syntax>),
+    /// `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]` (Step 9d): rows of equal length, at least 1×1
+    /// and at most `MAX_MATRIX` each way.
+    Matrix(Vec<Vec<Syntax>>),
+    /// `A[1, 2]`: the entry in a row and a column (counted from 1).
+    Entry {
+        matrix: Box<Syntax>,
+        row: usize,
+        column: usize,
+        pos: usize,
+    },
     /// A value and the conditions written in braces after it: `x {x ≠ 0}`. Never empty.
     Guarded(Box<Syntax>, Vec<SyntaxCondition>),
     /// `{x < 0: -x, x}` (7d): braces where a value starts. Never without pieces.

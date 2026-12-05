@@ -1,0 +1,204 @@
+//! Step 9d: matrices as values (docs/design/vectors-matrices.md, decisions 1, 2, 4).
+
+use mathcore::{Definition, Definitions, parse_definition, parse_matrix, parse_shaped, parse_with};
+
+fn defs(texts: &[&str]) -> Definitions {
+    let list: Vec<Definition> = texts.iter().map(|t| parse_definition(t).unwrap()).collect();
+    let (defs, problems) = Definitions::resolve_each(&list);
+    assert!(
+        problems.iter().all(Option::is_none),
+        "{:?}",
+        problems.iter().map(|p| p.as_ref().map(ToString::to_string)).collect::<Vec<_>>()
+    );
+    defs
+}
+
+/// `text` as a matrix, printed (its conditions after it).
+fn m(text: &str, d: &Definitions) -> String {
+    match parse_matrix(text, d) {
+        Ok(Some(matrix)) => matrix.to_string(),
+        Ok(None) => panic!("{text} isn't a matrix"),
+        Err(e) => panic!("{text}: {e}"),
+    }
+}
+
+/// `text` as a number, printed.
+fn n(text: &str, d: &Definitions) -> String {
+    parse_with(text, d).unwrap_or_else(|e| panic!("{text}: {e}")).to_string()
+}
+
+/// The message of `text`, which must fail as a matrix or as a number.
+fn error(text: &str, d: &Definitions) -> String {
+    match parse_matrix(text, d) {
+        Err(e) => e.message,
+        Ok(Some(matrix)) => panic!("{text} should fail, gave {matrix}"),
+        Ok(None) => parse_with(text, d).map(|e| panic!("{text} should fail, gave {e}")).unwrap_err().message,
+    }
+}
+
+#[test]
+fn both_ways_of_writing_a_matrix_read_as_the_same_one() {
+    let d = Definitions::default();
+    assert_eq!(m("[[1, 2], [3, 4]]", &d), "[[1, 2], [3, 4]]");
+    assert_eq!(m("[1, 2; 3, 4]", &d), "[[1, 2], [3, 4]]");
+    assert_eq!(m("[1, 2, 3;]", &d), "[[1, 2, 3]]");
+    assert_eq!(m("[[1, 2, 3]]", &d), "[[1, 2, 3]]");
+    assert_eq!(m("[[1/2, -x], [a + 1, 0]]", &d), "[[0.5, -x], [a + 1, 0]]");
+}
+
+#[test]
+fn a_bare_list_and_ragged_rows_are_refused_with_a_message() {
+    let d = Definitions::default();
+    assert!(error("[1, 2, 3]", &d).contains("[[1, 2, 3]] or [1, 2, 3;]"));
+    assert!(error("[[1, 2], [3]]", &d).contains("same length: row 1 has 2 entries and row 2 has 1"));
+    assert!(error("[1, 2; 3]", &d).contains("same length"));
+    assert!(error("[[1, 2], 3]", &d).contains("Expected '['"));
+    assert!(error("[]", &d).contains("Unexpected"));
+    assert!(error("[[1, 2]", &d).contains("Expected ']'"));
+}
+
+#[test]
+fn a_matrix_is_at_most_eight_by_eight() {
+    let d = Definitions::default();
+    let row = |len: usize| format!("[{}]", vec!["1"; len].join(", "));
+    let grid = |rows: usize, columns: usize| format!("[{}]", vec![row(columns); rows].join(", "));
+    assert!(parse_matrix(&grid(8, 8), &d).is_ok());
+    assert!(error(&grid(9, 1), &d).contains("at most 8 rows"));
+    assert!(error(&grid(1, 9), &d).contains("at most 8 rows"));
+    assert!(error(&format!("[{}]", vec!["1"; 9].join(", ") + ";"), &d).contains("at most 8"));
+}
+
+#[test]
+fn arithmetic_goes_entry_by_entry() {
+    let d = defs(&["A = [[1, 2], [3, 4]]", "B = [1, 0; 2, 5]", "C = [[1, 2, 3], [4, 5, 6]]"]);
+    assert_eq!(m("A + B", &d), "[[2, 2], [5, 9]]");
+    assert_eq!(m("A - B", &d), "[[0, 2], [1, -1]]");
+    assert_eq!(m("2*A", &d), "[[2, 4], [6, 8]]");
+    assert_eq!(m("A*2", &d), m("2*A", &d));
+    assert_eq!(m("-A", &d), "[[-1, -2], [-3, -4]]");
+    assert_eq!(m("A/3", &d), "[[1/3, 2/3], [1, 4/3]]");
+    assert_eq!(m("A*B", &d), "[[5, 10], [11, 20]]");
+    assert_eq!(m("B*A", &d), "[[1, 2], [17, 24]]");
+    assert_eq!(m("A*C", &d), "[[9, 12, 15], [19, 26, 33]]");
+    assert_eq!(m("transpose(C)", &d), "[[1, 4], [2, 5], [3, 6]]");
+}
+
+#[test]
+fn a_matrix_moves_a_vector_or_a_point() {
+    let d = defs(&[
+        "A = [[0, -1], [1, 0]]",
+        "v = vector(1, 2)",
+        "P = (1, 2)",
+        "M = [[1, 0, 0], [0, 2, 0], [0, 0, 3]]",
+    ]);
+    let shaped = |text: &str| {
+        let s = parse_shaped(text, &d).unwrap().unwrap();
+        format!(
+            "{}({})",
+            s.tag().word(),
+            s.parts().iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+        )
+    };
+    assert_eq!(shaped("A*v"), "vector(-2, 1)");
+    assert_eq!(shaped("A*P"), "point(-2, 1)");
+    assert_eq!(shaped("M*vector(1, 1, 1)"), "vector(1, 2, 3)");
+    assert_eq!(shaped("A*A*v"), "vector(-1, -2)");
+}
+
+#[test]
+fn determinant_inverse_rank_and_rref() {
+    let d = defs(&["A = [[1, 2], [3, 4]]", "S = [[1, 2], [2, 4]]", "C = [[1, 2, 3], [4, 5, 6]]"]);
+    assert_eq!(n("det(A)", &d), "-2");
+    assert_eq!(n("det(S)", &d), "0");
+    assert_eq!(n("det([[0, 1], [1, 0]])", &d), "-1");
+    assert_eq!(n("det([[1, 2, 3], [4, 5, 6], [7, 8, 10]])", &d), "-3");
+    assert_eq!(n("det([[0, 1, 0], [0, 0, 1], [1, 0, 0]])", &d), "1");
+    assert_eq!(m("inverse(A)", &d), "[[-2, 1], [1.5, -0.5]]");
+    assert_eq!(m("A*inverse(A)", &d), "[[1, 0], [0, 1]]");
+    assert_eq!(
+        m("inverse([[1, 2, 0], [0, 1, 3], [1, 0, 1]])", &d),
+        "[[1/7, -2/7, 6/7], [3/7, 1/7, -3/7], [-1/7, 2/7, 1/7]]"
+    );
+    assert_eq!(n("rank(A)", &d), "2");
+    assert_eq!(n("rank(S)", &d), "1");
+    assert_eq!(n("rank(C)", &d), "2");
+    assert_eq!(m("rref(C)", &d), "[[1, 0, -1], [0, 1, 2]]");
+    assert_eq!(m("rref(S)", &d), "[[1, 2], [0, 0]]");
+    assert_eq!(m("rref([[1, 2, 3], [2, 4, 6], [1, 1, 1]])", &d), "[[1, 0, -1], [0, 1, 2], [0, 0, 0]]");
+}
+
+#[test]
+fn symbolic_entries_give_answers_with_their_condition() {
+    let d = Definitions::default();
+    assert_eq!(n("det([[a, b], [c, d]])", &d), "a*d - b*c");
+    assert_eq!(
+        m("inverse([[a, b], [c, d]])", &d),
+        "[[d/(a*d - b*c), -b/(a*d - b*c)], [-c/(a*d - b*c), a/(a*d - b*c)]] {a*d - b*c ≠ 0}"
+    );
+    assert_eq!(n("inverse([[a, b], [c, d]])[1, 1]", &d), "d/(a*d - b*c) {a*d - b*c ≠ 0}");
+    assert_eq!(m("rref([[a, 1], [1, -1]])", &d), "[[1, 0], [0, 1]] {a + 1 ≠ 0}");
+    assert_eq!(n("rank([[a, b], [c, d]])", &d), "2 {a*d - b*c ≠ 0}");
+    // a number's determinant needs no condition
+    assert_eq!(m("inverse([[2, 0], [0, 4]])", &d), "[[0.5, 0], [0, 0.25]]");
+}
+
+#[test]
+fn entries_are_counted_from_one() {
+    let d = defs(&["A = [[1, 2], [3, 4]]"]);
+    assert_eq!(n("A[1, 2]", &d), "2");
+    assert_eq!(n("A[2, 1] + A[2, 2]", &d), "3 + 4");
+    assert_eq!(n("(A*A)[1, 1]", &d), "7");
+    assert!(error("A[3, 1]", &d).contains("A is 2×2 (rows × columns): it has no entry A[3, 1]"));
+    assert!(error("A[0, 1]", &d).contains("from 1 to 8"));
+    assert!(error("A[1]", &d).contains("Expected ','"));
+}
+
+#[test]
+fn a_shape_mismatch_names_both_shapes() {
+    let d =
+        defs(&["A = [[1, 2], [3, 4]]", "C = [[1, 2, 3], [4, 5, 6]]", "v = vector(1, 2, 3)", "P = (1, 2)"]);
+    assert_eq!(error("C*A", &d), "C*A needs C's columns = A's rows: 2×3 times 2×2");
+    assert_eq!(error("A + C", &d), "A + C needs two matrices of the same shape: 2×2 and 2×3");
+    assert_eq!(error("A*v", &d), "A*v needs A's columns = v's size: 2×2 times a 3-entry v");
+    assert!(error("v*A", &d).contains("a matrix goes first"));
+    assert!(error("A + 1", &d).contains("can't be added"));
+    assert!(error("A^2", &d).contains("A*A"));
+    assert!(error("A + P", &d).contains("A*P"));
+    assert!(error("det(C)", &d).contains("needs a square matrix, and C is 2×3"));
+    assert!(error("inverse(C)", &d).contains("square"));
+    assert!(error("det(3)", &d).contains("takes a matrix"));
+    assert!(error("det(A, A)", &d).contains("takes one matrix"));
+    assert_eq!(error("inverse([[1, 2], [2, 4]])", &d), "the matrix has no inverse: its determinant is 0");
+}
+
+#[test]
+fn a_matrix_is_not_a_number() {
+    let d = defs(&["A = [[1, 2], [3, 4]]"]);
+    assert!(error("A + 1", &d).contains("matrix"));
+    assert!(parse_with("A", &d).unwrap_err().message.contains("A is a 2×2 matrix, not a number"));
+    assert!(parse_with("[[1, 2]]", &d).unwrap_err().message.contains("matrix"));
+    assert!(parse_with("2*A + x", &d).is_err());
+}
+
+#[test]
+fn a_matrix_is_constant_and_follows_its_sliders() {
+    let list: Vec<Definition> =
+        ["a = 2", "A = [[a, 1], [0, a + 1]]"].iter().map(|t| parse_definition(t).unwrap()).collect();
+    let (d, problems) = Definitions::resolve_each(&list);
+    assert!(problems.iter().all(Option::is_none));
+    assert_eq!(d.matrix("A").unwrap().to_string(), "[[2, 1], [0, 3]]");
+    assert_eq!(d.matrices().get("A"), Some(&(2, 2)));
+    // a letter that isn't defined can't be in a defined matrix
+    let bad = [parse_definition("B = [[x, 1], [0, 1]]").unwrap()];
+    let (_, problems) = Definitions::resolve_each(&bad);
+    assert!(problems[0].as_ref().unwrap().to_string().contains("a matrix is constant"));
+}
+
+#[test]
+fn entries_with_i_or_a_denominator_are_refused_by_elimination_only() {
+    let d = Definitions::default();
+    assert!(error("det([[i, 1], [1, i]])", &d).contains("i in it"));
+    assert!(error("inverse([[1/a, 1], [1, 1]])", &d).contains("polynomial"));
+    // the arithmetic is fine with both
+    assert_eq!(m("[[i, 1], [1, i]]*[[1, 0], [0, 1]]", &d), "[[i, 1], [1, i]]");
+}

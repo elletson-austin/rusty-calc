@@ -15,6 +15,7 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, MAX_DEPTH, MAX_SIZE, depth, size};
 use crate::lang::number::Number;
 use crate::lang::tokenizer::{Tok, tokenize_with};
+use crate::matrix::Matrix;
 use crate::numeric::compile::compile;
 use crate::shaped::Shaped;
 
@@ -77,6 +78,9 @@ pub(crate) enum Resolved {
     /// A point or vector `P = (2, 1)`, `v = vector(2, 1)` (Step 9c). Each coordinate is also
     /// a constant of its own, under `component_name` (so `P.x` is a number like any other).
     Shaped(Shaped),
+    /// A matrix `A = [[1, 2], [3, 4]]` (Step 9d). Its entries are numbers (constants worked
+    /// out); `A[1, 2]` is read by the parser as an entry.
+    Matrix(Matrix),
 }
 
 /// A set of definitions, resolved and ready to inline. Empty by default.
@@ -96,6 +100,8 @@ pub struct Definitions {
     pub(crate) vectors: BTreeMap<String, usize>,
     /// Points and vectors (Step 9c), resolved, and how many coordinates each has.
     pub(crate) points: BTreeMap<String, usize>,
+    /// Matrices (Step 9d), resolved, and their (rows, columns).
+    pub(crate) matrices: BTreeMap<String, (usize, usize)>,
 }
 
 impl Definitions {
@@ -113,6 +119,10 @@ impl Definitions {
                         self.resolved.insert(component, Resolved::Constant(number));
                     }
                 }
+            }
+            Resolved::Matrix(matrix) => {
+                self.constants.insert(name.to_string());
+                self.matrices.insert(name.to_string(), (matrix.row_count(), matrix.column_count()));
             }
             Resolved::Constant(_) => {
                 self.constants.insert(name.to_string());
@@ -154,7 +164,9 @@ impl Definitions {
                     .map(|(body, naming)| if constants == Constants::Values { body } else { naming })
                     .collect(),
             )),
-            Resolved::Constant(_) | Resolved::Function { .. } | Resolved::Shaped(_) => None,
+            Resolved::Constant(_) | Resolved::Function { .. } | Resolved::Shaped(_) | Resolved::Matrix(_) => {
+                None
+            }
         }
     }
 
@@ -164,7 +176,9 @@ impl Definitions {
             Resolved::Function { params, body, naming_constants } => {
                 Some((params, if constants == Constants::Values { body } else { naming_constants }))
             }
-            Resolved::Constant(_) | Resolved::Vector { .. } | Resolved::Shaped(_) => None,
+            Resolved::Constant(_) | Resolved::Vector { .. } | Resolved::Shaped(_) | Resolved::Matrix(_) => {
+                None
+            }
         }
     }
 
@@ -180,12 +194,33 @@ impl Definitions {
         &self.points
     }
 
+    /// The defined matrices (Step 9d) and their (rows, columns).
+    #[must_use]
+    pub fn matrices(&self) -> &BTreeMap<String, (usize, usize)> {
+        &self.matrices
+    }
+
+    /// The matrix `name`, if it is one.
+    #[must_use]
+    pub fn matrix(&self, name: &str) -> Option<&Matrix> {
+        match self.resolved.get(name)? {
+            Resolved::Matrix(matrix) => Some(matrix),
+            Resolved::Constant(_)
+            | Resolved::Function { .. }
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_) => None,
+        }
+    }
+
     /// The point or vector `name`, if it is one.
     #[must_use]
     pub fn shaped(&self, name: &str) -> Option<&Shaped> {
         match self.resolved.get(name)? {
             Resolved::Shaped(shaped) => Some(shaped),
-            Resolved::Constant(_) | Resolved::Function { .. } | Resolved::Vector { .. } => None,
+            Resolved::Constant(_)
+            | Resolved::Function { .. }
+            | Resolved::Vector { .. }
+            | Resolved::Matrix(_) => None,
         }
     }
 
@@ -233,7 +268,10 @@ impl Definitions {
     pub fn value(&self, name: &str) -> Option<Number> {
         match self.resolved.get(name)? {
             Resolved::Constant(value) => Some(value.clone()),
-            Resolved::Function { .. } | Resolved::Vector { .. } | Resolved::Shaped(_) => None,
+            Resolved::Function { .. }
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix(_) => None,
         }
     }
 
@@ -242,7 +280,9 @@ impl Definitions {
     pub(crate) fn function(&self, name: &str) -> Option<(&[String], &Expr)> {
         match self.resolved.get(name)? {
             Resolved::Function { params, body, .. } => Some((params, body)),
-            Resolved::Constant(_) | Resolved::Vector { .. } | Resolved::Shaped(_) => None,
+            Resolved::Constant(_) | Resolved::Vector { .. } | Resolved::Shaped(_) | Resolved::Matrix(_) => {
+                None
+            }
         }
     }
 

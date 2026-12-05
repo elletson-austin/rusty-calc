@@ -38,6 +38,7 @@ mod equation;
 mod field_ops;
 mod hessdet;
 mod linearization;
+mod matrix;
 mod meaning;
 mod ode;
 mod parametric;
@@ -107,6 +108,7 @@ pub use definitions::{
 pub use equation::{Equation, graph_of, parse_equation, parse_equation_with};
 pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
 pub use linearization::linearize;
+pub use matrix::Matrix;
 pub use meaning::{Meaning, meaning};
 pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametric_with, split_tuple};
 pub use restrict::{
@@ -120,5 +122,5 @@ pub use shaped::{Shaped, Tag};
 pub use tangent::{Tangent, parse_tangent_with, split_tangent_text};
 pub use taylor::{MAX_TAYLOR_ORDER, taylor};
 pub use vector::{VectorField, vector_call, vector_field, vector_operation_value};
-pub use work_out::shape_out::parse_shaped;
+pub use work_out::shape_out::{parse_matrix, parse_shaped};
 pub use work_out::{parse, parse_naming_constants, parse_with};

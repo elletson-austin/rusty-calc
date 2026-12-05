@@ -9,7 +9,7 @@ use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
 /// worked out while parsing.
-const CALCULUS: [&str; 19] = [
+const CALCULUS: [&str; 24] = [
     "diff",
     "integrate",
     "tangent",
@@ -32,6 +32,12 @@ const CALCULUS: [&str; 19] = [
     "vec",
     // a vector as a value (Step 9c): `vector(2, 1)`, `vector(P)`
     "vector",
+    // matrices as values (Step 9d)
+    "det",
+    "inverse",
+    "transpose",
+    "rref",
+    "rank",
 ];
 
 /// The unit vectors (1, 0, 0), (0, 1, 0), (0, 0, 1), shown î, ĵ, k̂ (display.md, decision 6):
@@ -73,6 +79,11 @@ pub enum Tok {
     /// `{` and `}`, around a condition: `x {x ≠ 0}` (C2c′).
     LBrace,
     RBrace,
+    /// `[` and `]`: a matrix `[[1, 2], [3, 4]]`, and an entry `A[1, 2]` (Step 9d).
+    LBracket,
+    RBracket,
+    /// `;`, between a matrix's rows: `[1, 2; 3, 4]`.
+    Semicolon,
     /// `:`, between a piece's condition and its value: `{x < 0: -x, x}` (7d).
     Colon,
     /// A comparison in a condition: `<`, `<=` or `≤`, `>`, `>=` or `≥`.
@@ -106,6 +117,9 @@ impl fmt::Display for Tok {
             Tok::Bang => f.write_str("!"),
             Tok::LBrace => f.write_str("{"),
             Tok::RBrace => f.write_str("}"),
+            Tok::LBracket => f.write_str("["),
+            Tok::RBracket => f.write_str("]"),
+            Tok::Semicolon => f.write_str(";"),
             Tok::Colon => f.write_str(":"),
             Tok::Rel(rel) => f.write_str(rel.symbol()),
             Tok::NotEq => f.write_str("≠"),
@@ -137,6 +151,9 @@ fn single_char(ch: char) -> Option<Tok> {
         '!' => Tok::Bang,
         '{' => Tok::LBrace,
         '}' => Tok::RBrace,
+        '[' => Tok::LBracket,
+        ']' => Tok::RBracket,
+        ';' => Tok::Semicolon,
         ':' => Tok::Colon,
         '<' => Tok::Rel(Rel::Less),
         '>' => Tok::Rel(Rel::Greater),
@@ -212,13 +229,6 @@ pub fn tokenize_with(
             }
             tokens.push(Token { tok, pos: i });
             i += 1;
-        } else if ch == '[' || ch == ']' {
-            // docs/design/vectors-matrices.md, decision 2: a bare list is kept free for later
-            return Err(MathError::at(
-                "square brackets are for matrices: a row is written [[1, 2, 3]] or [1, 2, 3;], \
-                 and a point (1, 2, 3) or vector vector(1, 2, 3) uses parentheses",
-                i,
-            ));
         } else {
             return Err(MathError::at(format!("Unexpected character '{ch}'"), i));
         }
@@ -353,8 +363,12 @@ fn longest_known_name(word: &[char], (variables, functions): NameSets) -> Option
 ///
 /// Pipes are tracked by parity: an odd-numbered pipe opens `|…|`, an even one closes it.
 fn insert_implicit_multiply(tokens: Vec<Token>) -> Vec<Token> {
-    let can_end =
-        |t: &Tok| matches!(t, Tok::Number(_) | Tok::Constant(_) | Tok::Variable(_) | Tok::RParen | Tok::Bang);
+    let can_end = |t: &Tok| {
+        matches!(
+            t,
+            Tok::Number(_) | Tok::Constant(_) | Tok::Variable(_) | Tok::RParen | Tok::RBracket | Tok::Bang
+        )
+    };
     let can_begin = |t: &Tok| {
         matches!(
             t,
