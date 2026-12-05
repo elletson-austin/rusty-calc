@@ -13,9 +13,11 @@
 //! z = f(x, q)                 Error: the message, shown in the column
 //! ```
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use mathcore::{Definition, Definitions, Expr, Syntax, parse_with, read_syntax, split_tuple};
+use mathcore::{
+    Definition, Definitions, Expr, FIELD_MARK, Syntax, parse_with, read_syntax, rewrite_fields, split_tuple,
+};
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
 
@@ -63,10 +65,6 @@ pub enum Worked {
 const OPERATIONS: [&str; 9] =
     ["approx", "expand", "factor", "apart", "taylor", "tangent", "hessdet", "diff", "integrate"];
 
-/// The mark mathcore puts after the name of a function used as a value (`Fᵛ`): see
-/// `lang/components.rs`. The display's reader marks them the same way.
-const MARK: char = 'ᵛ';
-
 /// The display of every line, in order.
 #[must_use]
 pub(crate) fn displays(lines: &[Line], reading: &Reading) -> Vec<Display> {
@@ -94,11 +92,17 @@ pub(crate) fn shown_text(reading: &Reading, text: &str) -> Shown {
 struct Names {
     variables: BTreeSet<String>,
     functions: BTreeSet<String>,
+    /// The vector fields and their sizes, for mathcore's rewrite of field operations.
+    vectors: BTreeMap<String, usize>,
 }
 
 impl Names {
     fn of(reading: &Reading) -> Names {
-        let mut names = Names { variables: BTreeSet::new(), functions: BTreeSet::new() };
+        let mut names = Names {
+            variables: BTreeSet::new(),
+            functions: BTreeSet::new(),
+            vectors: reading.resolved().vectors().clone(),
+        };
         for read in reading.lines() {
             if let Item::Definition(d) = &read.item {
                 let set = if d.is_function() { &mut names.functions } else { &mut names.variables };
@@ -264,51 +268,16 @@ fn written(text: &str, names: &Names, params: &[String]) -> Written {
     }
 }
 
-/// `text` read as the display needs it. The rewrites mathcore does before reading (field
-/// operations: `nabla f` is `grad(f)`, `|F|` is `norm(F)`, a function used as a value, `F` in
-/// `div(F)`, is marked) are made here by name, from what the definitions say.
+/// `text` read as the display needs it, after mathcore's own rewrite of field operations
+/// (`nabla f` is `grad(f)`, `|F|` is `norm(F)`, an operand `F` in `div(F)` is marked), the
+/// one `work_out` does before reading.
 fn read_syntax_of(text: &str, names: &Names, params: &[String]) -> Option<Syntax> {
     let mut variables = names.variables.clone();
     variables.extend(params.iter().cloned());
-    let text = after_nabla(text);
-    let (text, marked) = mark_values(&text, &names.functions);
-    variables.extend(marked.into_iter().map(|name| format!("{name}{MARK}")));
+    let text = rewrite_fields(text, &names.vectors, &names.functions).ok()?;
+    if text.contains(FIELD_MARK) {
+        // an operand is a name (`Fᵛ`), not a call
+        variables.extend(names.functions.iter().map(|name| format!("{name}{FIELD_MARK}")));
+    }
     read_syntax(&text, &variables, &names.functions).ok()
-}
-
-/// `nabla f` → `grad(f)`: the word and the name after it.
-fn after_nabla(text: &str) -> String {
-    let Some(at) = text.find("nabla") else { return text.to_string() };
-    let rest = text[at + "nabla".len()..].trim_start();
-    let word: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-    if word.is_empty() {
-        return text.to_string();
-    }
-    let tail = &rest[word.len()..];
-    format!("{}grad({word}){}", &text[..at], after_nabla(tail))
-}
-
-/// Each defined function's name that isn't called (not followed by `(`) gets the mark, and
-/// the names marked come back so the reader can take them as names.
-fn mark_values(text: &str, functions: &BTreeSet<String>) -> (String, BTreeSet<String>) {
-    let chars: Vec<char> = text.chars().collect();
-    let (mut out, mut marked) = (String::with_capacity(text.len()), BTreeSet::new());
-    let mut i = 0;
-    while i < chars.len() {
-        if !chars[i].is_alphabetic() {
-            out.push(chars[i]);
-            i += 1;
-            continue;
-        }
-        let end = (i..chars.len()).find(|&j| !chars[j].is_alphanumeric()).unwrap_or(chars.len());
-        let word: String = chars[i..end].iter().collect();
-        out.push_str(&word);
-        let called = chars[end..].iter().find(|c| !c.is_whitespace()) == Some(&'(');
-        if functions.contains(&word) && !called {
-            out.push(MARK);
-            let _ = marked.insert(word);
-        }
-        i = end;
-    }
-    (out, marked)
 }

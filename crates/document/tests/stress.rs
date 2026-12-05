@@ -93,6 +93,17 @@ fn removing_a_row_with_a_huge_block_is_quick() {
     assert!(removed.entries().is_empty());
 }
 
+#[test]
+fn a_line_of_many_field_operations_displays_on_a_small_stack() {
+    // the display reads each line through mathcore's rewrite of field operations: one
+    // `nabla` after another must not recurse once per word
+    let body = vec!["nabla f"; 5_000].join(" + ");
+    let lines = vec![Line::new(0, "f(x, y) = x*y", RED), Line::new(0, format!("g(x, y) = {body}"), RED)];
+    let doc = on_small_stack(60, move || Document::default().push_lines(lines).0);
+    let row = doc.entries()[1].id;
+    assert!(doc.display_of(row).is_some());
+}
+
 // ---- files (E2) ----------------------------------------------------------------------------
 
 #[test]

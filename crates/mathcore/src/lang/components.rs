@@ -29,7 +29,7 @@ pub(crate) fn visible_name(name: &str) -> &str {
 /// The modifier letter after a function's or vector field's name where it's an operand of a
 /// field operation (Step 9b): `div(F)` is read as `div(Fᵛ)`, and `Fᵛ` is a name, not a call,
 /// so the reader accepts it and `work_out` knows it means the field (or function) itself.
-pub(crate) const MARK: char = 'ᵛ';
+pub const MARK: char = 'ᵛ';
 
 /// The words that take fields: the built-in names of `field_ops.rs`.
 const OPERATIONS: [&str; 6] = ["div", "curl", "grad", "norm", "dot", "cross"];
@@ -155,7 +155,7 @@ pub(crate) fn rewrite_operands<'a>(
 
 /// `text` with both rewrites: components (`F(1, 2, 3).x`) and operands of field operations
 /// (`div(F)`, `nabla f`, `|F|`). `functions` are the defined functions' names.
-pub(crate) fn rewrite_fields<'a>(
+pub fn rewrite_fields<'a>(
     text: &'a str,
     vectors: &BTreeMap<String, usize>,
     functions: &BTreeSet<String>,

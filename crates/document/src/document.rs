@@ -10,7 +10,6 @@
 //! so code that draws or lists things doesn't need to know about lines.
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
 
 use mathcore::{Definition, Definitions, MathError};
 
@@ -117,9 +116,9 @@ pub struct Document {
     entries: Vec<Entry>,
     /// What `entries` mean. Always in step with them: only `with_entries` sets either.
     reading: Reading,
-    /// What each line shows in the display column: read from `entries` and `reading` the
-    /// first time it is asked for (every edit makes a new document, so it never goes stale).
-    displays: OnceLock<Vec<Display>>,
+    /// What each line shows in the display column, one per entry: made with `reading`, by
+    /// `with_entries` only, so always in step.
+    displays: Vec<Display>,
     view: ViewState,
     next_id: u64,
 }
@@ -129,7 +128,7 @@ impl Default for Document {
         Document {
             entries: Vec::new(),
             reading: Reading::default(),
-            displays: OnceLock::new(),
+            displays: Vec::new(),
             view: ViewState::default(),
             next_id: 1,
         }
@@ -161,11 +160,7 @@ impl Document {
     #[must_use]
     pub fn display_of(&self, id: ObjectId) -> Option<&Display> {
         let index = self.index_of(id)?;
-        let all = self.displays.get_or_init(|| {
-            let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
-            displays(&lines, &self.reading)
-        });
-        all.get(index)
+        self.displays.get(index)
     }
 
     /// `text` (a plot's label) as it would be written, read against this document's
@@ -294,9 +289,10 @@ impl Document {
     /// This document's view and id counter, with `entries` and their reading.
     fn with_entries(&self, entries: Vec<Entry>) -> Document {
         let lines: Vec<Line> = entries.iter().map(|e| e.line.clone()).collect();
+        let reading = read(&lines);
         Document {
-            reading: read(&lines),
-            displays: OnceLock::new(),
+            displays: displays(&lines, &reading),
+            reading,
             entries,
             view: self.view.clone(),
             next_id: self.next_id,

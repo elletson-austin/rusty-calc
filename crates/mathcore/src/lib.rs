@@ -64,6 +64,7 @@ pub use cas::solve::{Solutions, solve_equation};
 pub use cas::system::{MAX_SYSTEM, MAX_SYSTEM_WORK, SystemSolutions, solve_system};
 pub use cas::trig_integrals::MAX_TRIG_POWER;
 pub use exact::{Field, Integer, MAX_BITS, ModP, Rational};
+pub use lang::components::{MARK as FIELD_MARK, rewrite_fields};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, SumKind, children, depth,
