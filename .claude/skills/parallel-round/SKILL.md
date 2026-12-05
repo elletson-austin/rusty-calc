@@ -76,6 +76,9 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 - An agent killed by an API or network error: check its worktree. If Claude Code removed
   it (nothing changed, so nothing was kept), spawn it again with the same brief; if it
   has work, resume it with `SendMessage` (round 9). Tell agents to commit early.
+- A round whose agents died with the session (a `/clear`, a new session: `SendMessage` has
+  no one to reach): spawn fresh agents **without** `isolation`, each told to work only in
+  its old worktree by absolute path, reviewing the uncommitted work it finds (round 11).
 - Never read an agent's output file, because it would overflow your context. If the user asks, say the agent is still running.
 
 ## 5. Reviewing each report
