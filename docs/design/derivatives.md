@@ -169,7 +169,7 @@ picks, a benchmark that sets the table.
   takes each mixed partial once (f_xy for both f_xy and f_yx), which is why it beats J by
   ~1.3x. Gradient, div and curl print the same either way (the same `diff`s and `settled`; the
   property test `derivative_paths_agree` compares the printed text). `hessdet`'s J path does
-  not: on `sin(atan(x)*(-y))` it gives an equal but longer-nested form (found by that test,
+  not (at the time): on `sin(atan(x)*(-y))` it gave an equal but longer-nested form (found by that test,
   the cause not traced), so `hessdet` stays Direct for its form as well as its speed, and
   the property compares it by value.
 
@@ -272,3 +272,14 @@ stack pointer in every function of `cas/`, `lang/` and `numeric/` (temporary cod
   `sin(…)` needs **~450 KB** (was ~897), and twice as fast in a debug build (7 s, was
   14.5 s). A stress test, `the_hessian_determinant_of_the_deepest_expressions_fits_half_the_stack`,
   runs it for every shape on 512 KB; the old code overflows it.
+
+## hessdet's J path form (U bundle, 2026-12-05)
+
+- **Cause found.** J(∇f) has f_ab and f_ba, each its own `diff` in the other order, so they
+  are equal by value but can be written differently (`sin(atan(x)*(-y))`: `-(y*sin(..)*atan(x) + cos(..))/(x^2+1)` against
+  the same split in two terms). Canon cannot see f_ab·f_ba is a square, so the product printed
+  as a longer form than the direct path's f_ab². **Fixed** in `hessian_det_formula`: the J path
+  takes f_ba as f_ab (as the direct path and the Hessian's Direct path do; the Hessian is
+  symmetric where the second partials are continuous), so both print alike; the property
+  `derivative_paths_agree` now compares the text. The Hessian's own J path still prints f_ba
+  its own way (equal by value, never the printed form: the table keeps it Direct).

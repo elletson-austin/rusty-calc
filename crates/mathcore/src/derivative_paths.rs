@@ -244,7 +244,7 @@ pub fn hessian_formula(f: &Expr, vars: &[String], path: Path) -> Result<Vec<Vec<
 }
 
 /// The Hessian determinant f_aa·f_bb − f_ab² of f in `a` and `b`: `Direct` is
-/// `calculus::hessian_det`, `Jacobian` is det J(∇f) of the matrix.
+/// `calculus::hessian_det`, `Jacobian` is det J(∇f) with the symmetric f_ba taken as f_ab.
 pub fn hessian_det_formula(f: &Expr, a: &str, b: &str, path: Path) -> Result<Expr> {
     match path {
         Path::Direct => hessian_det(f, a, b),
@@ -257,7 +257,12 @@ pub fn hessian_det_formula(f: &Expr, a: &str, b: &str, path: Path) -> Result<Exp
             // det J(∇f) = f_aa·f_bb − f_ab·f_ba, each entry as `diff` gave it (keeping its guards)
             let grid = jacobian::partials(&gradient, &vars)?; // 2 × 2 by construction
             let product = |l: &Expr, r: &Expr| Expr::bin(BinOp::Mul, l.clone(), r.clone());
-            settled(subtract(product(&grid[0][0], &grid[1][1]), product(&grid[0][1], &grid[1][0])))
+            // f_ba is not taken: it equals f_ab, but differentiated in the other order it is
+            // written differently (sin(atan(x)·(−y))), and Canon can't see that f_ab·f_ba is
+            // a square, so the answer printed in another form than the direct path's.
+            // The square of f_ab is what `hessian_det` writes (derivatives.md, "D2 as built").
+            let square = Expr::bin(BinOp::Pow, grid[0][1].clone(), Expr::int(2));
+            settled(subtract(product(&grid[0][0], &grid[1][1]), square))
         }
     }
 }

@@ -78,6 +78,11 @@ fn both_paths_agree_on_formulas() {
         let hd = |p| hessian_det_formula(&f, "x", "y", p).unwrap().to_string();
         assert_eq!(hd(Path::Direct), hd(Path::Jacobian), "hessdet of {text}");
     }
+    // hessdet's J path takes f_ba as f_ab: from its own diff it printed this a longer form
+    // (the Hessian's J path still does, its entries being each one's own diff: equal by value)
+    let f = parse("sin(atan(x)*(-y))").unwrap();
+    let hd = |p| hessian_det_formula(&f, "x", "y", p).unwrap().to_string();
+    assert_eq!(hd(Path::Direct), hd(Path::Jacobian));
     let plane = exprs(&["x^2*y", "y*sin(x) + x"]);
     let c = |p| strings(&curl_formula(&plane, &xy, p).unwrap());
     assert_eq!(c(Path::Direct), c(Path::Jacobian));
