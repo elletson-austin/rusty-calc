@@ -330,6 +330,16 @@ fn asks_for_a_form(text: &str) -> bool {
     false
 }
 
+/// Whether a bare row is an answer: it calls one of the operations that are worked out
+/// (`diff(…)`, `expand(…)`), and they work out. Such a row shows its result even when it
+/// can't be drawn (`diff(sin(t)*t, t)`: plots use x, y, z, but the derivative is still an
+/// answer; a `plot` under it says why). The operations are built-in words, so no defined
+/// names are needed to find them.
+pub(crate) fn is_an_answer(text: &str, defs: &Definitions) -> bool {
+    read_syntax(text, &BTreeSet::new(), &BTreeSet::new()).is_ok_and(|syntax| has_operation(&syntax))
+        && worked_out(text, defs).is_ok()
+}
+
 /// Whether `syntax` calls one of the operations that are worked out.
 fn has_operation(syntax: &Syntax) -> bool {
     match syntax {

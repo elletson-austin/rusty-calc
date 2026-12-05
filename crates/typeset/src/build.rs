@@ -20,11 +20,24 @@ pub(crate) const ATOM: u8 = 6;
 pub(crate) struct Piece {
     pub math: Math,
     pub prec: u8,
+    /// The same display closed on its right, when `math` ends in a function applied without
+    /// parentheses (`sin t`): anything written after it would run into the argument
+    /// (`sin(t)*t` as `sin tt`), so a factor, an exponent or a `!` after it takes this one,
+    /// `sin(t) t`.
+    pub closed: Option<Box<Math>>,
 }
 
 impl Piece {
     pub(crate) fn new(math: Math, prec: u8) -> Piece {
-        Piece { math, prec }
+        Piece { math, prec, closed: None }
+    }
+
+    /// This piece's display with nothing open on its right, for something to follow it.
+    pub(crate) fn closed(self) -> Piece {
+        match self.closed {
+            Some(closed) => Piece::new(*closed, self.prec),
+            None => self,
+        }
     }
 
     pub(crate) fn atom(kind: AtomKind, text: &str) -> Piece {
@@ -254,18 +267,27 @@ fn is_word(atom: &crate::math::Atom) -> bool {
 /// `a·b`: written side by side, with a dot where two numbers would run together, and a thin
 /// space beside a function's name.
 pub(crate) fn mul(left: Piece, right: Piece) -> Piece {
-    let left = wrapped(left, MUL);
-    let right = if right.prec < MUL || right.prec == NEG { wrapped(right, ATOM) } else { right.math };
+    // a call closed to make room (`sin(t) t`) keeps a space, as `sin t` had one
+    let was_open = left.closed.is_some() && left.prec >= MUL;
+    let left = wrapped(left.closed(), MUL);
+    let right_closed = right.closed.clone();
+    let right_bare = !(right.prec < MUL || right.prec == NEG);
+    let right = if right_bare { right.math } else { wrapped(right, ATOM) };
     let numeric = edge_is(&right, true, is_number);
-    let spaced = edge_is(&left, false, is_word) || edge_is(&right, true, is_word);
-    let mut parts = vec![left];
-    if numeric {
-        parts.push(op("·"));
-    } else if spaced {
-        parts.push(Math::Space);
-    }
-    parts.push(right);
-    Piece::new(row_of(parts), MUL)
+    let spaced = was_open || edge_is(&left, false, is_word) || edge_is(&right, true, is_word);
+    let product = |right: Math| {
+        let mut parts = vec![left.clone()];
+        if numeric {
+            parts.push(op("·"));
+        } else if spaced {
+            parts.push(Math::Space);
+        }
+        parts.push(right);
+        row_of(parts)
+    };
+    // `x sin t` is still open on its right, as `sin t` is
+    let closed = right_closed.filter(|_| right_bare).map(|c| Box::new(product(*c)));
+    Piece { closed, ..Piece::new(product(right), MUL) }
 }
 
 pub(crate) fn div(left: Piece, right: Piece) -> Piece {
@@ -273,15 +295,18 @@ pub(crate) fn div(left: Piece, right: Piece) -> Piece {
 }
 
 pub(crate) fn pow(base: Piece, exponent: Piece) -> Piece {
-    Piece::new(Math::superscript(wrapped(base, ATOM), exponent.math), POW)
+    Piece::new(Math::superscript(wrapped(base.closed(), ATOM), exponent.math), POW)
 }
 
 pub(crate) fn neg(operand: Piece) -> Piece {
-    Piece::new(row_of(vec![minus(), wrapped(operand, MUL)]), NEG)
+    let closed = operand.closed.clone().filter(|_| operand.prec >= MUL);
+    let negated = |math: Math| row_of(vec![minus(), math]);
+    let closed = closed.map(|c| Box::new(negated(*c)));
+    Piece { closed, ..Piece::new(negated(wrapped(operand, MUL)), NEG) }
 }
 
 pub(crate) fn factorial(operand: Piece) -> Piece {
-    Piece::new(row_of(vec![wrapped(operand, ATOM), symbol("!")]), ATOM)
+    Piece::new(row_of(vec![wrapped(operand.closed(), ATOM), symbol("!")]), ATOM)
 }
 
 pub(crate) fn abs(operand: Piece) -> Piece {

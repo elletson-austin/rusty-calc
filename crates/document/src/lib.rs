@@ -13,6 +13,7 @@
 //! ```
 
 pub mod actions;
+mod bare_rows;
 mod color;
 pub mod commands;
 mod critical_points;

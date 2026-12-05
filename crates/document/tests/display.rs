@@ -203,3 +203,22 @@ fn derivatives_are_taken_in_the_result_as_show_takes_them() {
     // no result for a function that works nothing out
     assert_eq!(shown(&["f(x) = x^2"], 0).result, None);
 }
+
+#[test]
+fn an_operation_in_any_variable_shows_its_answer() {
+    // a bare row is checked by drawing it, and plots use x, y, z: diff(sin(t)*t, t) was an
+    // error before its derivative was worked out
+    let result = |texts: &[&str], row: usize| match shown(texts, row).result {
+        Some(Worked::Formula(e)) => e.to_string(),
+        other => panic!("{texts:?}: {other:?}"),
+    };
+    assert_eq!(result(&["diff(sin(t)*t, t)"], 0), "t*cos(t) + sin(t)");
+    assert_eq!(result(&["diff(sin(t)*t,t)"], 0), "t*cos(t) + sin(t)");
+    assert_eq!(result(&["expand((u + 1)^2)"], 0), "u^2 + 2*u + 1");
+    // what works nothing out is still checked as a plot
+    assert!(matches!(display(&["sin(q)"], 0), Display::Error(m) if m.contains("plots use x, y, z")));
+    // and a plot under an answer in t says why it can't be drawn
+    assert!(
+        matches!(display(&["diff(sin(t)*t, t)", "    plot"], 1), Display::Error(m) if m.contains("plots use x, y, z"))
+    );
+}

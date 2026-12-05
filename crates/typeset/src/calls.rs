@@ -42,13 +42,14 @@ fn applied(word: Math, args: Vec<Piece>, bare_ok: bool) -> Piece {
     let plain = args.len() == 1
         && bare_ok
         && args.first().is_some_and(|a| matches!(a.math, Math::Atom(_) | Math::Accent(..)));
-    let tail = if plain {
+    if plain {
+        // `sin t`, and `sin(t)` for when something follows it (see `Piece::closed`)
         let [arg] = <[Piece; 1]>::try_from(args).expect("one argument");
-        row_of(vec![Math::Space, arg.math])
-    } else {
-        arguments(args)
-    };
-    Piece::new(row_of(vec![word, tail]), ATOM)
+        let closed = row_of(vec![word.clone(), Math::tuple(vec![arg.math.clone()])]);
+        let bare = row_of(vec![word, Math::Space, arg.math]);
+        return Piece { closed: Some(Box::new(closed)), ..Piece::new(bare, ATOM) };
+    }
+    Piece::new(row_of(vec![word, arguments(args)]), ATOM)
 }
 
 /// Builds a call to `name` with `args`. `name` is a built-in's name (`Func::name`, an

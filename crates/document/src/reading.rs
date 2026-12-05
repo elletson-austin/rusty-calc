@@ -23,7 +23,6 @@ use mathcore::{
     Definition, Definitions, MathError, Problem, Tag, is_definition, is_ode, is_parametric, meaning,
     parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_solution_with,
     parse_tangent_with, plane_field, split_restrictions, split_tangent_text, vector_field,
-    vector_operation_value,
 };
 
 use crate::actions::checked_definition;
@@ -33,7 +32,6 @@ use crate::format::shortest;
 use crate::line_words::{arrow_words, contour_interval, field_words};
 use crate::particle_options::ParticleOptions;
 use crate::plot::{Color, Plot, PlotKind};
-use crate::vector_rows::names_a_value;
 
 /// The most lines a document holds (the same limit as a file's).
 pub const MAX_LINES: usize = crate::script::MAX_LINES;
@@ -388,19 +386,7 @@ pub fn read(lines: &[Line]) -> Reading {
                 (item, None)
             }
             Shape::Function(formula) => {
-                // checked by drawing it (or reading the system), without keeping the plot
-                let checked = if is_ode(formula) {
-                    parse_ode_with(formula, &resolved).map(|_| ())
-                } else if let Some(vector) = vector_operation_value(formula, &resolved) {
-                    // `curl(F)` on its own names a field and draws nothing (Step 9b)
-                    vector.map(|_| ())
-                } else if !is_parametric(formula) && names_a_value(formula, &resolved) {
-                    // `P + v` or `A*B` on its own names a point, vector or matrix: draws nothing
-                    Ok(())
-                } else {
-                    Plot::from_text(formula, &resolved, line.color).map(|_| ())
-                };
-                let item = match checked {
+                let item = match crate::bare_rows::check(formula, &resolved, line.color) {
                     Ok(()) => Item::Function(formula.clone()),
                     Err(e) => {
                         error_at = position_of(&e, &line.text, formula, &resolved);

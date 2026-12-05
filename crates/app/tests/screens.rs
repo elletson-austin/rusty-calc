@@ -1017,3 +1017,25 @@ fn the_legends_formulas_are_typeset() {
         assert!(ink > shot.visible(150.0), "the legend's formulas are drawn ({ink} light pixels)");
     }
 }
+
+/// Rows that work something out show the answer in the display column, in x or in any
+/// other variable (`diff(sin(t)*t, t)` can't be drawn, but its derivative is still an
+/// answer). The PNG is the check that matters: the column once showed d/dx x² = d/dx x².
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn worked_out_rows_show_their_answers() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file =
+            "diff(x^2, x)\ndiff(sin(t)*t, t)\nf(x) = diff(x^3, x)\nexpand((u + 1)^2)\nfactor(x^2 - 1)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        harness.run();
+        let doc = harness.state().session.doc();
+        for entry in doc.entries() {
+            let read = doc.reading_of(entry.id).expect("every line is read");
+            assert!(!matches!(read.item, document::reading::Item::Error(_)), "{:?}", read.item);
+        }
+        shot(&mut harness, "editor_worked_out_rows", scale);
+    }
+}

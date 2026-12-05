@@ -219,3 +219,25 @@ App only. What differs from the design, and what was found:
 - **Columns as built (9c):** `Written::Column`/`Worked::Column` hold a vector's or a vector
   field's entries; `Math::column` paints them, with v⃗ for a defined vector. A point stays
   a tuple. `vector(a, b)` is a column, `vector(P)` is P with an arrow accent.
+
+## Worked-out rows, fixed (2026-12-05, found by the user)
+
+- **The result column didn't take derivatives.** Parsing keeps `diff` as d/dx until it's
+  compiled, and the column showed the parsed formula, so `diff(x^2, x)` read d/dx x² = d/dx
+  x². `show` and the column now share `display::worked_out` (parse, `expand_calculus`,
+  simplify; the form kept for `factor`/`expand`/`apart`). A function's definition shows its
+  result too, worked out as the function called on its own parameters.
+- **An answer in another variable was an error.** A bare row is checked by drawing it, and
+  plots use x, y, z, so `diff(sin(t)*t, t)` said "unknown variable t". A row that calls an
+  operation which works out is now an answer even when it can't be drawn
+  (`bare_rows::check`, `display::is_an_answer`); a `plot` under it still says why.
+- **A function without parentheses ran into the next factor.** `sin(t)*t` was typeset
+  `sin tt` (read: sin(t·t)), `sin(x)*cos(y)*3` as `sin x cos y · 3`. A call shown bare
+  (`sin t`) now carries its parenthesized form (`Piece::closed`), used when a factor, an
+  exponent or `!` follows: `sin(t) t`, `sin(x) cos(y) · 3`, `sin(x)²`; last or alone it
+  stays `t sin t`.
+- **Checked by** `typeset/tests/display.rs`
+  (`a_function_without_parentheses_never_runs_into_what_follows`), `document/tests/
+  display.rs` (`derivatives_are_taken_in_the_result_as_show_takes_them`,
+  `an_operation_in_any_variable_shows_its_answer`), and the screenshot
+  `worked_out_rows_show_their_answers` (`editor_worked_out_rows`), which was looked at.

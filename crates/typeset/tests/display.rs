@@ -100,6 +100,24 @@ fn greek_names_and_functions() {
 }
 
 #[test]
+fn a_function_without_parentheses_never_runs_into_what_follows() {
+    // `sin(t)*t` was shown `sin tt`, which reads as sin(t·t)
+    assert_eq!(written("sin(t)*t"), "sin(t) t");
+    assert_eq!(written("sin(x)*cos(x)"), "sin(x) cos x");
+    assert_eq!(written("2*sin(x)*x"), "2 sin(x) x");
+    assert_eq!(written("sin(x)^2"), "sin(x)^{2}");
+    assert_eq!(written("-sin(x)*x"), "−sin(x) x");
+    assert_eq!(written("diff(sin(t)*t, t)"), "{d}/{dt}sin(t) t");
+    // last, or alone, it keeps the textbook form
+    assert_eq!(written("t*sin(t)"), "t sin t");
+    assert_eq!(written("x + sin(x)"), "x+sin x");
+    assert_eq!(written("sin(x)/x"), "{sin x}/{x}");
+    // the worked-out side too
+    let e = mathcore::parse("sin(t)*t + cos(t)*t").expect("parses");
+    assert_eq!(flat(&from_expr(&e, &BTreeSet::new())), "sin(t) t+cos(t) t");
+}
+
+#[test]
 fn field_operations_show_their_notation() {
     assert_eq!(written("div(F)"), "∇·vec<F>");
     assert_eq!(written("curl(F)"), "∇×vec<F>");
