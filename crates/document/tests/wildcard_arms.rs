@@ -9,14 +9,15 @@ mod ratchet_common;
 use std::collections::BTreeMap;
 
 /// Counts on 2026-12-03 (the text `_ =>`, wherever it is, 129 in all after O7f).
-const COUNTS: [(&str, usize); 53] = [
+const COUNTS: [(&str, usize); 57] = [
     ("crates/app/src/editor.rs", 4),
     ("crates/app/src/editor_keys.rs", 2),
     ("crates/app/src/files.rs", 1),
     ("crates/app/src/interactive.rs", 1),
     ("crates/app/src/viewport/cache.rs", 1),
     ("crates/app/src/viewport/mod.rs", 1),
-    ("crates/document/src/actions.rs", 10),
+    ("crates/document/src/actions.rs", 9),
+    ("crates/document/src/actions/math.rs", 1), // moved out of actions.rs: the same arm
     ("crates/document/src/commands.rs", 8),
     ("crates/document/src/document.rs", 7),
     ("crates/document/src/plot.rs", 7),
@@ -26,7 +27,10 @@ const COUNTS: [(&str, usize); 53] = [
     ("crates/document/src/session.rs", 2),
     ("crates/mathcore/src/cas/apart.rs", 1),
     ("crates/mathcore/src/cas/calculus.rs", 1),
-    ("crates/mathcore/src/cas/canon.rs", 7),
+    ("crates/mathcore/src/cas/canon.rs", 1),
+    ("crates/mathcore/src/cas/canon/arith.rs", 3), // the rest moved out of canon.rs: the same arms
+    ("crates/mathcore/src/cas/canon/guards.rs", 1),
+    ("crates/mathcore/src/cas/canon/rules.rs", 2),
     ("crates/mathcore/src/cas/canon/order.rs", 1), // moved with `walk` out of canon.rs: the same arm
     ("crates/mathcore/src/cas/factor.rs", 2),
     ("crates/mathcore/src/cas/integrate.rs", 7),

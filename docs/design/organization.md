@@ -384,6 +384,18 @@ welcome, not required); a listed name that is no longer a file fails. Lines are
 `str::lines().count()`. The walk over the sources is `tests/ratchet_common/mod.rs`, shared
 with O8c.
 
+**O8b splits (2026-12-04): `canon.rs` and `actions.rs`.** Moves only, no logic edits; both
+left the list. `cas/canon.rs` (core types, `Canon::of`, polynomial and factoring views, 423
+lines) + `canon/`: `rules.rs` (exact values, whole numbers C4c, radicals), `guards.rs`
+(`combine`, `note`, `add_implied`), `arith.rs` (sums, products, powers, Gaussian terms),
+`expansion.rs` (C2a, `expand`; not `expand.rs`, which would clash with the function),
+`print.rs` (back to `Expr`). Children `use super::*` and see the parent's private items;
+what a sibling needs is `pub(super)` (items, and the fields of `Whole`, `Shift`, `Built`).
+`document/actions.rs` (the types, plots, subplots: 720) + `actions/`: `lines.rs`,
+`definitions.rs` (with sliders), `math.rs`, `settings.rs` (presets, view); each is
+`pub use`d, so callers' paths are unchanged. `wildcard_arms.rs`'s counts moved with the
+code (same arms, no new ones).
+
 **O8c as built (2026-12-03).** `crates/document/tests/wildcard_arms.rs` counts the text
 `_ =>` per file under `crates/*/src/`: 151 in 53 files today (146 on 2026-12-02: the
 count is of the text, so comments and `#[cfg(test)]` modules count). Per file, so a new arm
