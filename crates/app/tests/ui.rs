@@ -395,6 +395,48 @@ fn scroll(harness: &mut Harness<'static, CalcApp>, notches: f32) {
     harness.run();
 }
 
+/// Hold `key` over the view for a few frames, as a user would: the view clicked first (the
+/// command bar has the keyboard at the start), the pointer over it.
+fn hold(harness: &mut Harness<'static, CalcApp>, key: Key) {
+    harness.hover_at(IN_VIEW);
+    harness.run();
+    harness.drag_at(IN_VIEW); // a click: press and release in place
+    harness.run();
+    harness.drop_at(IN_VIEW);
+    harness.run();
+    harness.key_down(key);
+    for _ in 0..10 {
+        harness.hover_at(IN_VIEW);
+        harness.step();
+    }
+    harness.key_up(key);
+    harness.run();
+}
+
+#[test]
+fn wasd_moves_the_camera_in_3d_and_2d() {
+    let mut harness = harness();
+    harness.run();
+    let Camera::ThreeD(before) = camera(&harness) else { panic!("starts in 3D") };
+    hold(&mut harness, Key::W);
+    let Camera::ThreeD(after) = camera(&harness) else { panic!("still 3D") };
+    assert_ne!(after.center, before.center, "W moves the 3D camera");
+
+    type_command(&mut harness, "view xy");
+    let Camera::Flat(before) = camera(&harness) else { panic!("2D") };
+    hold(&mut harness, Key::D);
+    let Camera::Flat(after) = camera(&harness) else { panic!("still 2D") };
+    assert!(
+        after.center.x > before.center.x,
+        "D moves the xy view right: {} → {}",
+        before.center.x,
+        after.center.x
+    );
+    hold(&mut harness, Key::W);
+    let Camera::Flat(up) = camera(&harness) else { panic!("still 2D") };
+    assert!(up.center.y > after.center.y, "W moves the xy view up: {} → {}", after.center.y, up.center.y);
+}
+
 #[test]
 fn dragging_in_3d_orbits_the_camera() {
     let mut harness = harness();

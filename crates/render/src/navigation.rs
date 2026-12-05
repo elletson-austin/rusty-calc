@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! 3D: drag orbits, scroll zooms toward the orbit center, WASD moves the center
-//! 2D: drag pans, scroll zooms toward the point under the cursor
+//! 2D: drag pans, scroll zooms toward the point under the cursor, WASD pans (W up, D right)
 //! ```
 
 use crate::camera::Camera;
@@ -75,7 +75,16 @@ pub fn navigate(camera: Camera, input: &Input, width: f64, height: f64) -> Navig
                 let at = input.pointer.unwrap_or((width / 2.0, height / 2.0));
                 c = c.zoomed_at(factor, at, width, height);
             }
-            Navigated { camera: Camera::Flat(c), took_control: dragged || zoom.is_some() }
+            let (up, right) = (finite(input.forward).clamp(-1.0, 1.0), finite(input.right).clamp(-1.0, 1.0));
+            let keyed = up != 0.0 || right != 0.0;
+            if keyed {
+                // The same fraction of the visible height per second as 3D's: as pixels,
+                // so `panned` finds the plane's own directions (a drag moves the content,
+                // so the camera goes the other way: right is a negative pixel shift).
+                let step = finite(input.seconds).clamp(0.0, MAX_STEP_SECONDS) * MOVE_SPEED * height;
+                c = c.panned(-right * step, up * step, width, height);
+            }
+            Navigated { camera: Camera::Flat(c), took_control: dragged || zoom.is_some() || keyed }
         }
     }
 }

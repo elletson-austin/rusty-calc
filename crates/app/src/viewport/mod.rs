@@ -237,7 +237,7 @@ impl Viewport {
         }
         self.cameras = self.cameras.with(navigated.camera);
         self.camera = self.cameras.for_view(session.doc().view());
-        if matches!(self.camera, Camera::ThreeD(_)) && (input.forward != 0.0 || input.right != 0.0) {
+        if input.forward != 0.0 || input.right != 0.0 {
             ui.ctx().request_repaint(); // keep moving while the key is held
         }
 

@@ -128,13 +128,6 @@ fn wasd_moves_the_center_at_a_steady_speed() {
 }
 
 #[test]
-fn wasd_does_nothing_in_2d() {
-    let before = Camera::Flat(Camera2D::new(Plane::Xy));
-    let after = moved(before, Input { forward: 1.0, right: 1.0, seconds: 0.05, ..Input::default() });
-    assert_eq!(after, Navigated { camera: before, took_control: false });
-}
-
-#[test]
 fn no_input_changes_nothing() {
     for camera in [Camera::ThreeD(Camera3D::default()), Camera::Flat(Camera2D::new(Plane::Yz))] {
         let after = moved(camera, Input { pointer: Some((5.0, 5.0)), seconds: 0.016, ..Input::default() });
@@ -225,4 +218,51 @@ fn hostile_input_leaves_a_usable_camera() {
     // zero-sized view
     let after = navigate(Camera::Flat(Camera2D::new(Plane::Xy)), &inputs[1], 0.0, 0.0).camera;
     assert!(two_d(after).center.is_finite());
+}
+
+// ---- WASD in 2D ----
+
+#[test]
+fn wasd_pans_every_plane_the_way_the_screen_reads() {
+    // (forward, right) → where the new center sat on the old screen, in pixels from the middle
+    let seconds = 0.05;
+    let px = seconds * MOVE_SPEED * SIZE.1;
+    let cases = [
+        ((1.0, 0.0), (0.0, -px)),  // W: up the screen
+        ((-1.0, 0.0), (0.0, px)),  // S: down
+        ((0.0, 1.0), (px, 0.0)),   // D: right
+        ((0.0, -1.0), (-px, 0.0)), // A: left
+        ((1.0, 1.0), (px, -px)),   // W+D: diagonal
+    ];
+    for plane in Plane::ALL {
+        for ((forward, right), (sx, sy)) in cases {
+            let before = Camera2D { center: DVec3::new(3.0, -7.0, 11.0), ..Camera2D::new(plane) };
+            let input = Input { forward, right, seconds, ..Input::default() };
+            let after = moved(Camera::Flat(before), input);
+            assert!(after.took_control);
+            let c = two_d(after.camera);
+            let (a, b) = (under(before, (400.0 + sx, 250.0 + sy)), under(c, (400.0, 250.0)));
+            assert!(
+                (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9,
+                "{plane:?} {forward},{right}: {a:?} vs {b:?}"
+            );
+            assert_eq!(c.distance, before.distance);
+        }
+    }
+}
+
+#[test]
+fn wasd_in_2d_is_a_fixed_fraction_of_the_view_whatever_the_zoom_or_frame_rate() {
+    let shift = |distance: f64, seconds: f64| {
+        let before = Camera2D { distance, ..Camera2D::new(Plane::Xy) };
+        let input = Input { right: 1.0, seconds, ..Input::default() };
+        two_d(moved(Camera::Flat(before), input).camera).center.x / distance
+    };
+    assert!((shift(2.0, 0.05) - shift(2000.0, 0.05)).abs() < 1e-12);
+    assert!((shift(10.0, 0.05) - 0.05 * MOVE_SPEED).abs() < 1e-12);
+    // a stall is clamped, and no time means no move
+    assert_eq!(shift(10.0, 5.0), shift(10.0, MAX_STEP_SECONDS));
+    assert_eq!(shift(10.0, 0.0), 0.0);
+    let idle = moved(Camera::Flat(Camera2D::new(Plane::Xy)), Input { seconds: 0.05, ..Input::default() });
+    assert!(!idle.took_control);
 }

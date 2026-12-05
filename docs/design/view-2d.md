@@ -103,3 +103,13 @@ its row taller; 2 points between rows); the swatch sits at the height of lower-c
 Round 7's behaviors are untouched: the header's `, y = …` only where a plot needs y, no curve-end
 name labels, tick numbers on 5-unit lines. Test: `screens.rs` `the_legends_formulas_are_typeset`
 (`legend_typeset_*.png`), and `label_math`'s unit tests.
+
+## WASD in 2D (as built)
+
+W/A/S/D pan the flat views: W up, S down, D right, A left on screen, in each plane's own
+orientation (`navigate` calls `Camera2D::panned` with the opposite of a drag, so xy, xz and yz
+agree with the screen; diagonals work). Speed: `MOVE_SPEED` (0.5) of the visible height per
+second, the same constant as 3D, so it feels the same at any zoom; `seconds` is clamped by
+`MAX_STEP_SECONDS`. Keys count as taking control (`took_control`), so fixed ranges go back to
+the camera. The viewport repaints while a key is held in 2D too. Keys are ignored while a text
+box has focus (`collect_input`, unchanged). Tests: `render/tests/navigation.rs`, `wasd_*`.
