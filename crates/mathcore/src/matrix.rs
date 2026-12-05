@@ -21,12 +21,10 @@
 use std::fmt;
 
 use crate::cas::canon::Canon;
-use crate::cas::factor::factors_of;
 use crate::cas::fraction_free::{Reduced, reduce};
-use crate::cas::simplify::decided;
 use crate::field_ops::settled;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, free_vars, mentions};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, mentions};
 use crate::lang::syntax::MAX_MATRIX;
 
 /// An m × n matrix of scalar entries, 1 to `MAX_MATRIX` each way, and the conditions its
@@ -274,7 +272,7 @@ impl Matrix {
             })
             .collect::<Result<Vec<_>>>()?;
         let mut conditions = self.conditions.clone();
-        add_all(&mut conditions, pivot_guards(&reduced.determinant)?);
+        add_all(&mut conditions, reduced.guards()?);
         Matrix::with_conditions(rows, conditions)
     }
 
@@ -298,7 +296,7 @@ impl Matrix {
             rows.push(entries);
         }
         let mut conditions = self.conditions.clone();
-        add_all(&mut conditions, pivot_guards(&reduced.determinant)?);
+        add_all(&mut conditions, reduced.guards()?);
         Matrix::with_conditions(rows, conditions)
     }
 
@@ -307,7 +305,7 @@ impl Matrix {
     pub(crate) fn rank(&self) -> Result<Expr> {
         let reduced = self.reduced(self.column_count())?;
         let mut conditions = self.conditions.clone();
-        add_all(&mut conditions, pivot_guards(&reduced.determinant)?);
+        add_all(&mut conditions, reduced.guards()?);
         let count = i64::try_from(reduced.pivots.len()).expect("at most MAX_MATRIX pivots");
         Ok(Expr::guarded(Expr::int(count), conditions))
     }
@@ -406,22 +404,4 @@ fn odd(order: &[usize]) -> bool {
         inversions += order[i + 1..].iter().filter(|b| *b < a).count();
     }
     inversions % 2 == 1
-}
-
-/// `{f ≠ 0}` for each irreducible factor of the pivots' determinant `d`, except the ones
-/// that are known to hold: where `d` is 0 the elimination's steps aren't valid. None for a
-/// number or for entries with no variables.
-fn pivot_guards(d: &Canon) -> Result<Vec<Condition>> {
-    let as_expr = d.to_expr().ok_or_else(too_big)?;
-    if d.exact_number().is_some() || free_vars(&as_expr).is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut guards = Vec::new();
-    for f in factors_of(d).ok_or_else(too_big)? {
-        let guard = Condition::NonZero(f.to_expr().ok_or_else(too_big)?);
-        if decided(&guard) != Some(true) && !guards.contains(&guard) {
-            guards.push(guard);
-        }
-    }
-    Ok(guards)
 }

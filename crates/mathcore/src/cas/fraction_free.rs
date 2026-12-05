@@ -26,9 +26,12 @@
 //! `MAX_TERMS` terms: both are an error, never a wrong answer.
 
 use crate::cas::canon::Canon;
+use crate::cas::factor::factors_of;
 use crate::cas::mpoly::{MPoly, Monomial};
+use crate::cas::simplify::decided;
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{Condition, free_vars};
 use crate::lang::number::Number;
 
 /// The most rows a matrix may have: the entries of a k×k elimination are k×k minors, with
@@ -59,6 +62,26 @@ pub(crate) struct Reduced {
     /// sign, of the pivot columns of the pivot rows. Where it isn't 0, row k says
     /// `determinant·x_k + Σ a·(free) = b`.
     pub determinant: Canon,
+}
+
+impl Reduced {
+    /// Where the elimination holds: `≠ 0` for each irreducible factor of `determinant`
+    /// (`a*(a + 1)` gives `{a ≠ 0}{a + 1 ≠ 0}`), none when it's a constant, and none that
+    /// decides true. Solved systems (C4g) and matrices (9d) both read their guards here.
+    pub(crate) fn guards(&self) -> Result<Vec<Condition>> {
+        let d = self.determinant.to_expr().ok_or_else(too_big)?;
+        if self.determinant.exact_number().is_some() || free_vars(&d).is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut guards = Vec::new();
+        for f in factors_of(&self.determinant).ok_or_else(too_big)? {
+            let guard = Condition::NonZero(f.to_expr().ok_or_else(too_big)?);
+            if decided(&guard) != Some(true) && !guards.contains(&guard) {
+                guards.push(guard);
+            }
+        }
+        Ok(guards)
+    }
 }
 
 fn too_big() -> MathError {

@@ -20,11 +20,10 @@
 use std::fmt;
 
 use crate::cas::canon::Canon;
-use crate::cas::factor::factors_of;
 use crate::cas::fraction_free::{MAX_COLUMNS, MAX_ROWS, reduce as eliminate};
 use crate::cas::isolate::coefficients::is_zero;
 use crate::cas::linear::{elimination_work, reduce, solve_linear};
-use crate::cas::simplify::{decided, domain, simplify};
+use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::{quotient, shorter, still_open};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
@@ -175,16 +174,8 @@ fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<Sys
         }
     }
     // where D isn't 0, the pivot unknowns are what the rows say
-    let mut guards: Vec<Condition> = Vec::new();
+    let mut guards = reduced.guards()?;
     let determinant = reduced.determinant.to_expr().ok_or_else(too_big)?;
-    if reduced.determinant.exact_number().is_none() {
-        for f in factors_of(&reduced.determinant).ok_or_else(too_big)? {
-            let guard = Condition::NonZero(f.to_expr().ok_or_else(too_big)?);
-            if decided(&guard) != Some(true) && !guards.contains(&guard) {
-                guards.push(guard);
-            }
-        }
-    }
     let free: Vec<usize> = (0..n).filter(|c| !reduced.pivots.contains(c)).collect();
     let mut named = Vec::with_capacity(k);
     for (row, &col) in reduced.rows.iter().zip(&reduced.pivots) {
