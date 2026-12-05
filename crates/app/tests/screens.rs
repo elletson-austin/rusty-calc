@@ -1180,3 +1180,22 @@ fn eigen_lines_are_drawn_through_the_origin_and_complex_ones_are_said() {
         harness.get_by_label_contains("complex eigenvalues");
     }
 }
+
+/// `eigen(A)` in a row: the display column shows the eigenvalues with their vectors. The PNG
+/// is the check: a typeset `λ = 1: (1, -1) …`, not the text of the call.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_display_column_shows_eigen() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "A = [[2, 1], [1, 2]]\neigen(A)\nR = [[0, -1], [1, 0]]\neigen(R)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        let _ = shot(&mut harness, "display_column_eigen", scale);
+        let doc = harness.state().session.doc();
+        for entry in doc.entries() {
+            let read = doc.reading_of(entry.id).expect("every line is read");
+            assert!(!matches!(read.item, document::reading::Item::Error(_)), "{:?}", read.item);
+        }
+    }
+}

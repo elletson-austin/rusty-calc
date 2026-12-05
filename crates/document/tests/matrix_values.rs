@@ -67,6 +67,31 @@ fn a_bare_row_of_a_matrix_draws_nothing_and_has_no_plus_but_its_definition_has_o
     assert!(is_drawable_row(&d, ids[0]), "a matrix definition has a +: plot, morph s, eigen");
 }
 
+/// Step 9f: `eigen(A)` is an answer: `show` prints it, a row of it is read (draws nothing), and
+/// its display shows the result.
+#[test]
+fn eigen_of_a_matrix_is_shown_and_displayed() {
+    let (d, ids) =
+        doc(&["A = [[2, 1], [1, 2]]", "eigen(A)", "R = [[0, -1], [1, 0]]", "eigen(R)", "eigen(5)"]);
+    let value = show(&d, "eigen(A)").value;
+    assert_eq!(value.as_deref(), Some("λ = 1: vector(1, -1); λ = 3: vector(1, 1)"));
+    let complex = show(&d, "eigen(R)").value.expect("complex eigenvalues are said");
+    assert!(complex.starts_with("no real eigenvalues; in ℂ:"), "{complex}");
+    for row in [1, 3] {
+        match d.reading_of(ids[row]).map(|r| &r.item) {
+            Some(Item::Error(message)) => panic!("{message}"),
+            other => assert!(other.is_some()),
+        }
+        match d.display_of(ids[row]) {
+            Some(Display::Shown(shown)) => {
+                assert!(matches!(shown.result, Some(Worked::Eigen(_))), "{shown:?}")
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(show(&d, "eigen(5)").value.is_none(), "eigen of a number is an error");
+}
+
 #[test]
 fn show_prints_a_matrix_in_nested_rows_and_its_conditions() {
     let (d, _) = doc(&["A = [[1, 2], [3, 4]]", "v = vector(1, 1)", "P = (1, 2)"]);

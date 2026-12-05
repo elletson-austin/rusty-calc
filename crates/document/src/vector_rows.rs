@@ -2,7 +2,8 @@
 //! which rows can be drawn with `arrows`. Pure, like every action.
 
 use mathcore::{
-    Definitions, Matrix, Shaped, Tag, parse_matrix, parse_shaped, vector_call, vector_operation_value,
+    Definitions, Matrix, Shaped, Tag, eigen_call, parse_matrix, parse_shaped, vector_call,
+    vector_operation_value,
 };
 
 use crate::actions::{self, Outcome};
@@ -24,6 +25,15 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
     // a matrix (Step 9d): `show A*B` → `[[5, 10], [11, 20]]`
     if let Ok(Some(matrix)) = parse_matrix(text, doc.resolved()) {
         return show_matrix(doc, text, &matrix);
+    }
+    // eigenvalues and eigenvectors (Step 9f): `show eigen(A)` → `λ = 1: vector(1, -1); λ = 3: …`
+    match eigen_call(text, doc.resolved()) {
+        Ok(Some(found)) => {
+            let value = found.to_string();
+            return actions::done(doc.clone(), Some(value.clone()), format!("{} = {value}", text.trim()));
+        }
+        Ok(None) => {}
+        Err(e) => return actions::fail(doc, e.to_string()),
     }
     let Some((name, count)) = vector_call(text, doc.resolved()) else { return actions::show(doc, text) };
     let call = text.trim();
@@ -85,7 +95,9 @@ pub(crate) fn names_a_value(text: &str, defs: &Definitions) -> bool {
     let matrix = || {
         (!defs.matrices().is_empty() || text.contains('[')) && matches!(parse_matrix(text, defs), Ok(Some(_)))
     };
-    matches!(parse_shaped(text, defs), Ok(Some(_))) || matrix()
+    matches!(parse_shaped(text, defs), Ok(Some(_)))
+        || matrix()
+        || matches!(eigen_call(text, defs), Ok(Some(_)))
 }
 
 /// Whether row `row` can be drawn another way, so it has a "+": a formula that reads, or the

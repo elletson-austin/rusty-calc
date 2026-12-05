@@ -16,9 +16,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
-    Answer, Definition, Definitions, Expr, FIELD_MARK, Matrix, Simplified, Syntax, Tag, component_name,
-    expand_calculus, parse_matrix, parse_with, read_syntax, rewrite_values, simplify, simplify_keeping_form,
-    split_tuple,
+    Answer, Definition, Definitions, Eigen, Expr, FIELD_MARK, Matrix, Simplified, Syntax, Tag,
+    component_name, eigen_call, expand_calculus, parse_matrix, parse_with, read_syntax, rewrite_values,
+    simplify, simplify_keeping_form, split_tuple,
 };
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -71,6 +71,8 @@ pub enum Worked {
     /// What a `solve(…)` row found: the roots, families or system as values, for the app to
     /// typeset (display.md, "solve rows"). A row with this has no `written` sides.
     Solved(Answer),
+    /// What `eigen(A)` found: each eigenvalue with its vectors (Step 9f).
+    Eigen(Eigen),
 }
 
 /// The words that are worked out while the line is read: a line using one shows its result.
@@ -233,7 +235,11 @@ fn vectors_as_columns(
     if defs.vectors().contains_key(name) {
         let result = result.map(|worked| match worked {
             Worked::Tuple(parts) => Worked::Column(parts),
-            other @ (Worked::Formula(_) | Worked::Column(_) | Worked::Matrix(_) | Worked::Solved(_)) => other,
+            other @ (Worked::Formula(_)
+            | Worked::Column(_)
+            | Worked::Matrix(_)
+            | Worked::Solved(_)
+            | Worked::Eigen(_)) => other,
         });
         if let Written::Tuple(parts) = &written[1] {
             written[1] = Written::Column(parts.clone());
@@ -289,6 +295,10 @@ fn result_of(definition: &Definition, written: &Written, body: &str, defs: &Defi
 /// The result of a formula (the last side of a row), when an operation is in it.
 fn formula_result(text: &str, written: &Written, defs: &Definitions) -> Option<Worked> {
     let Written::Formula(syntax) = written else { return None };
+    // `eigen(A)`: the eigenvalues with their vectors (Step 9f)
+    if let Ok(Some(found)) = eigen_call(text, defs) {
+        return Some(Worked::Eigen(found));
+    }
     // a matrix worked out from others (`A*B`, `inverse(A)`); one written out is its own display
     if (!defs.matrices().is_empty() || text.contains('['))
         && !matches!(syntax, Syntax::Matrix(_))

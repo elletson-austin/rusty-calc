@@ -6,6 +6,7 @@
 //! ```
 
 use document::display::{Shown, Worked, Written};
+use mathcore::Eigen;
 use typeset::{AtomKind, Math, from_expr, from_syntax};
 
 /// The whole line, capped (`Math::TooBig` past the caps; layout then says so).
@@ -61,6 +62,7 @@ fn worked(result: &Worked, shown: &Shown) -> Math {
         Worked::Solved(answer) => crate::solved_math::solved_math(answer, &shown.vectors),
         Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Column(parts) => Math::column(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
+        Worked::Eigen(found) => eigen_math(found, shown),
         Worked::Matrix(matrix) => {
             let rows = matrix
                 .rows()
@@ -76,6 +78,59 @@ fn worked(result: &Worked, shown: &Shown) -> Math {
             Math::row(vec![grid, Math::atom(AtomKind::Upright, &format!(" {}", conditions.join(" ")))])
         }
     }
+}
+
+/// `eigen(A)`: `λ = 1: (1, -1)ᵀ as a column; λ = 3: …`, then the complex ones, unsolved factors
+/// and conditions as text after.
+fn eigen_math(found: &Eigen, shown: &Shown) -> Math {
+    let text = |s: &str| Math::atom(AtomKind::Upright, s);
+    let lambda = || Math::atom(AtomKind::Ident, "λ");
+    let mut parts: Vec<Math> = Vec::new();
+    let separate = |parts: &mut Vec<Math>| {
+        if !parts.is_empty() {
+            parts.push(text("; "));
+        }
+    };
+    for pair in &found.pairs {
+        separate(&mut parts);
+        parts.extend([lambda(), Math::atom(AtomKind::Relation, "="), from_expr(&pair.value, &shown.vectors)]);
+        parts.push(text(": "));
+        for (i, vector) in pair.vectors.iter().enumerate() {
+            if i > 0 {
+                parts.push(text(", "));
+            }
+            parts.push(Math::column(vector.iter().map(|e| from_expr(e, &shown.vectors)).collect()));
+        }
+    }
+    if !found.non_real.is_empty() {
+        separate(&mut parts);
+        parts.push(text(if found.pairs.is_empty() {
+            "no real eigenvalues; in ℂ: "
+        } else {
+            "in ℂ also: "
+        }));
+        for (i, value) in found.non_real.iter().enumerate() {
+            if i > 0 {
+                parts.push(text(", "));
+            }
+            parts.extend([lambda(), Math::atom(AtomKind::Relation, "="), from_expr(value, &shown.vectors)]);
+        }
+    }
+    if !found.unsolved.is_empty() {
+        separate(&mut parts);
+        parts.push(text("not solved exactly: "));
+        for (i, factor) in found.unsolved.iter().enumerate() {
+            if i > 0 {
+                parts.push(text(", "));
+            }
+            parts.push(from_expr(factor, &shown.vectors));
+            parts.push(text(" = 0"));
+        }
+    }
+    for condition in &found.conditions {
+        parts.push(text(&format!(" {condition}")));
+    }
+    Math::row(parts)
 }
 
 #[cfg(test)]

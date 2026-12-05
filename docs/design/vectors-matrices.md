@@ -1,6 +1,6 @@
 # Step 9, the rest: points, vectors and matrices as values
 
-Status: 9c (points and vectors), 9d (matrices as values) and 9e (drawing a matrix) built; 9f not · Front: S (Step 9; R2 named points and R3 typed results fold in; D2's Jacobian builds on it) · Touches: mathcore (the top: shaped values and their arithmetic; lang/ for `[[…]]`, `[…; …]` and `vector`), document (reading a definition whose value is a point, vector or matrix; the `dot`, `arrow`, `eigen`, `morph` lines), render (arrows from a point, the moved grid, eigen lines), typeset (matrices, vectors), app (the row's "+" menu, dragging a named point)
+Status: 9c (points and vectors), 9d (matrices as values) and 9e (drawing a matrix) and 9f (eigen(A)) built · Front: S (Step 9; R2 named points and R3 typed results fold in; D2's Jacobian builds on it) · Touches: mathcore (the top: shaped values and their arithmetic; lang/ for `[[…]]`, `[…; …]` and `vector`), document (reading a definition whose value is a point, vector or matrix; the `dot`, `arrow`, `eigen`, `morph` lines), render (arrows from a point, the moved grid, eigen lines), typeset (matrices, vectors), app (the row's "+" menu, dragging a named point)
 Dates: discussed and decided 2026-12-04
 Checked by: none (a design only)
 
@@ -84,7 +84,7 @@ Chosen by Claude as recommended, the user not objecting (change freely):
   to columns here (the user, 2026-12-04; round 8 built tuples), so points stay `(2, 1)`.
 - **9d. Matrices as values:** decision 1, the operations above but `eigen`, display.
 - **9e. Drawing a matrix:** the moved grid; `morph t`.
-- **9f. Eigen:** `eigen(A)`, the `eigen` line.
+- **9f. Eigen:** `eigen(A)`, the `eigen` line. Done (2026-12-05): see "9f as built".
 - **Then D2**, the Jacobian, on 9d's matrices (`derivatives.md`).
 
 ## 9c as built (2026-12-04)
@@ -242,3 +242,20 @@ here too, as a drawing; its operation `eigen(A)` is 9f).
   and hid the picture; a whole-number step (10 across) reads better, and the lattice dimmer than
   the axes. The first labels for eigen lines sat under the legend box: they are at 0.65 of the way
   to the view's edge now.
+
+## 9f as built (2026-12-05)
+
+`eigen(A)` is an answer, like `inverse(A)`: mathcore's `eigen_call` (9e) gives an `Eigen`
+(`pairs`, `non_real`, `unsolved`, `conditions`); nothing new in mathcore.
+
+- **A row `eigen(A)`** is read and draws nothing; its display is `Worked::Eigen` (document
+  `display.rs`), typeset by `eigen_math` in `app/src/display_math.rs`: `λ = 1: (1, -1)ᵀ as a
+  column; λ = 3: …`, then "no real eigenvalues; in ℂ: λ = −i, λ = i" (or "in ℂ also:" after real
+  ones), "not solved exactly: p = 0" for factors left, and the conditions as text after.
+- **`show eigen(A)`** (`vector_rows.rs`) prints `λ = 1: vector(1, -1); λ = 3: vector(1, 1)`;
+  `eigen(5)` is an error. `names_a_value` counts `eigen(A)`, so `show` doesn't fall to plain
+  formula parsing.
+- **Tests:** `eigen_of_a_matrix_is_shown_and_displayed` (matrix_values.rs); screenshot
+  `the_display_column_shows_eigen` (`display_column_eigen_*.png`, checked by eye: the column
+  vectors are typeset as parenthesised columns).
+- **Found.** A long complex line is cut by the display column's width (no wrapping yet).
