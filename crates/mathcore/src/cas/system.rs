@@ -20,12 +20,15 @@
 use std::fmt;
 
 use crate::cas::canon::Canon;
+use crate::cas::factor::factors_of;
+use crate::cas::fraction_free::{MAX_COLUMNS, MAX_ROWS, reduce as eliminate};
+use crate::cas::isolate::coefficients::is_zero;
 use crate::cas::linear::{elimination_work, reduce, solve_linear};
-use crate::cas::simplify::{domain, simplify};
-use crate::cas::solve::still_open;
+use crate::cas::simplify::{decided, domain, simplify};
+use crate::cas::solve::{quotient, shorter, still_open};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Expr, free_vars};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, free_vars, mentions};
 use crate::lang::number::Number;
 
 /// The most equations, and the most unknowns, a system may have: a system is typed by
@@ -61,6 +64,9 @@ pub fn solve_system(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<S
             "solve takes at most {MAX_SYSTEM} equations and {MAX_SYSTEM} unknowns"
         )));
     }
+    if equations.iter().any(|(lhs, rhs)| !parameters(lhs, rhs, unknowns).is_empty()) {
+        return solve_symbolic(equations, unknowns);
+    }
     let too_big = || MathError::new("solve: the numbers got too big");
     let atoms: Vec<Canon> =
         unknowns.iter().map(|x| Canon::of(&Expr::var(x)).expect("a variable has a canonical form")).collect();
@@ -70,20 +76,7 @@ pub fn solve_system(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<S
     let mut augmented: Vec<Vec<Rational>> = Vec::with_capacity(equations.len());
     for (lhs, right) in equations {
         let difference = Expr::bin(BinOp::Sub, lhs.clone(), right.clone());
-        let others: Vec<String> =
-            free_vars(&difference).into_iter().filter(|v| !unknowns.contains(v)).collect();
-        if !others.is_empty() {
-            return Err(MathError::new(format!(
-                "solve works in the unknowns {}: {} would be a parameter",
-                unknowns.join(", "),
-                others.join(", ")
-            )));
-        }
-        for c in domain(&difference).ok_or_else(too_big)? {
-            if !conditions.contains(&c) {
-                conditions.push(c);
-            }
-        }
+        add_domain(&difference, &mut conditions)?;
         let canon = Canon::of(&difference).ok_or_else(too_big)?.expanded_on_top().map_err(|_| too_big())?;
         let (mut row, constant) = match row_of(&canon, &atoms) {
             Row::Linear(row, constant) => (row, constant),
@@ -119,6 +112,161 @@ pub fn solve_system(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<S
     }
     let free = free.into_iter().map(|i| unknowns[i].clone()).collect();
     Ok(SystemSolutions::Solved { values: named, free, conditions })
+}
+
+/// The variables of lhs = rhs that aren't unknowns: its parameters.
+fn parameters(lhs: &Expr, rhs: &Expr, unknowns: &[String]) -> Vec<String> {
+    let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());
+    free_vars(&difference).into_iter().filter(|v| !unknowns.contains(v)).collect()
+}
+
+/// The conditions of `difference`'s domain, each once, added to `conditions`.
+fn add_domain(difference: &Expr, conditions: &mut Vec<Condition>) -> Result<()> {
+    for c in domain(difference).ok_or_else(|| MathError::new("solve: the numbers got too big"))? {
+        if !conditions.contains(&c) {
+            conditions.push(c);
+        }
+    }
+    Ok(())
+}
+
+/// A system whose equations have parameters (C4g): `a*x + y = 1, x - y = b`. The matrix
+/// [A | b] of canonical forms goes to the fraction-free elimination; where the determinant
+/// D of its pivot columns isn't 0, every pivot unknown is (b − Σ a·free)/D, which the
+/// answer's guards say (`{a + 1 ≠ 0}`, one for each irreducible factor of D). Where D is 0
+/// the answer says nothing, as for a single equation (C4f): not a case analysis. Rows left
+/// with 0 = c: c a nonzero number is "no solutions"; a c with parameters would be solutions
+/// only where c = 0, an equation among the parameters the guards can't write, so an error.
+fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<SystemSolutions> {
+    let too_big = || MathError::new("solve: the numbers got too big");
+    if equations.len() > MAX_ROWS || unknowns.len() >= MAX_COLUMNS {
+        return Err(MathError::new(format!(
+            "solve takes at most {MAX_ROWS} equations and {} unknowns when they have parameters",
+            MAX_COLUMNS - 1
+        )));
+    }
+    let atoms: Vec<Canon> =
+        unknowns.iter().map(|x| Canon::of(&Expr::var(x)).expect("a variable has a canonical form")).collect();
+    let n = unknowns.len();
+    let mut conditions: Vec<Condition> = Vec::new();
+    let mut matrix: Vec<Vec<Canon>> = Vec::with_capacity(equations.len());
+    for (lhs, right) in equations {
+        let difference = Expr::bin(BinOp::Sub, lhs.clone(), right.clone());
+        if mentions(&difference, Constant::I) {
+            return Err(MathError::new("solve: parameters with i in a system aren't solved yet"));
+        }
+        add_domain(&difference, &mut conditions)?;
+        let canon = Canon::of(&difference).ok_or_else(too_big)?.expanded_on_top().map_err(|_| too_big())?;
+        matrix.push(symbolic_row(&canon, &atoms, unknowns, &difference)?);
+    }
+    let reduced = eliminate(&matrix, n).map_err(|e| MathError::new(format!("solve: {e}")))?;
+    let k = reduced.pivots.len();
+    for row in &reduced.rows[k..] {
+        match row[n].exact_number() {
+            Some(q) if q.is_zero() => {}
+            Some(_) => return Ok(SystemSolutions::NoSolution),
+            None => {
+                let c = row[n].to_expr().ok_or_else(too_big)?;
+                return Err(MathError::new(format!(
+                    "solve: this system has solutions only where {c} = 0, an equation in its \
+                     parameters that solve can't state yet"
+                )));
+            }
+        }
+    }
+    // where D isn't 0, the pivot unknowns are what the rows say
+    let mut guards: Vec<Condition> = Vec::new();
+    let determinant = reduced.determinant.to_expr().ok_or_else(too_big)?;
+    if reduced.determinant.exact_number().is_none() {
+        for f in factors_of(&reduced.determinant).ok_or_else(too_big)? {
+            let guard = Condition::NonZero(f.to_expr().ok_or_else(too_big)?);
+            if decided(&guard) != Some(true) && !guards.contains(&guard) {
+                guards.push(guard);
+            }
+        }
+    }
+    let free: Vec<usize> = (0..n).filter(|c| !reduced.pivots.contains(c)).collect();
+    let mut named = Vec::with_capacity(k);
+    for (row, &col) in reduced.rows.iter().zip(&reduced.pivots) {
+        // D·x_col + Σ row[f]·x_f = row[n]
+        let mut top = if is_zero(&row[n]) { None } else { Some(row[n].to_expr().ok_or_else(too_big)?) };
+        for &f in &free {
+            if is_zero(&row[f]) {
+                continue;
+            }
+            let term = Expr::bin(BinOp::Mul, row[f].to_expr().ok_or_else(too_big)?, Expr::var(&unknowns[f]));
+            top = Some(match top {
+                Some(t) => Expr::bin(BinOp::Sub, t, term),
+                None => Expr::negate(term),
+            });
+        }
+        let top = top.unwrap_or_else(|| Expr::int(0));
+        let value = if reduced.determinant.exact_number() == Some(Rational::ONE) {
+            shorter(top)
+        } else {
+            quotient(&top, &determinant)
+        };
+        match still_open(&conditions, &unknowns[col], &value, None)? {
+            Some(open) => conditions = open,
+            None => return Ok(SystemSolutions::NoSolution),
+        }
+        named.push((unknowns[col].clone(), value));
+    }
+    for c in conditions {
+        if !guards.contains(&c) {
+            guards.push(c);
+        }
+    }
+    let free = free.into_iter().map(|i| unknowns[i].clone()).collect();
+    Ok(SystemSolutions::Solved { values: named, free, conditions: guards })
+}
+
+/// One equation's row as canonical forms, [c₁ … cₙ | b] with c₁x₁ + … + cₙxₙ = b: each term
+/// of `canon` (multiplied out) is a number times one unknown to the first power times
+/// anything without the unknowns (a parameter's expression), or without an unknown at all
+/// (it goes to b, its sign changed).
+fn symbolic_row(
+    canon: &Canon,
+    atoms: &[Canon],
+    unknowns: &[String],
+    difference: &Expr,
+) -> Result<Vec<Canon>> {
+    let too_big = || MathError::new("solve: the numbers got too big");
+    let not_linear = || {
+        let shown = simplify(difference).expr;
+        MathError::new(format!(
+            "solve can't solve this system exactly yet: {shown} = 0 isn't linear in {}",
+            unknowns.join(", ")
+        ))
+    };
+    let n = unknowns.len();
+    let mut columns: Vec<Vec<Canon>> = vec![Vec::new(); n + 1];
+    for (c, factors) in canon.term_views() {
+        let Number::Exact(q) = c else {
+            return Err(MathError::new("solve needs exact numbers (numeric roots are for later)"));
+        };
+        let mut column = n;
+        let mut rest = Vec::new();
+        for (f, k) in factors {
+            let unknown = atoms.iter().position(|a| *a == f);
+            if let Some(i) = unknown
+                && k == 1
+                && column == n
+            {
+                column = i;
+            } else if unknown.is_some()
+                || free_vars(&f.to_expr().ok_or_else(too_big)?).iter().any(|v| unknowns.contains(v))
+            {
+                return Err(not_linear());
+            } else {
+                rest.push((f, k));
+            }
+        }
+        // the constant moves to the right-hand side
+        let q = if column == n { -&q } else { q };
+        columns[column].push(Canon::product(Number::Exact(q), &rest).ok_or_else(too_big)?);
+    }
+    columns.iter().map(|parts| Canon::sum(parts).ok_or_else(too_big)).collect()
 }
 
 /// One equation's row: c₁x₁ + … + cₙxₙ + c₀ as ([c₁, …, cₙ], c₀).

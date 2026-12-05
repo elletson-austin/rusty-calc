@@ -2210,6 +2210,76 @@ proptest! {
     }
 }
 
+/// Entries of a system with the parameters a and b: how it's typed, and its value there.
+const PARAMETER_ENTRIES: [(&str, fn(i128, i128) -> i128); 10] = [
+    ("0", |_, _| 0),
+    ("1", |_, _| 1),
+    ("-2", |_, _| -2),
+    ("a", |a, _| a),
+    ("b", |_, b| b),
+    ("a + b", |a, b| a + b),
+    ("a - b", |a, b| a - b),
+    ("a*b", |a, b| a * b),
+    ("a + 1", |a, _| a + 1),
+    ("a*b - 3", |a, b| a * b - 3),
+];
+
+proptest! {
+    /// C4g: a square system with parameters a, b (entries from `PARAMETER_ENTRIES`, typed
+    /// as text). Wherever the answer's guards hold at whole values of a and b, and the
+    /// system there has one solution (`solve_linear`), the answer is solved, has no free
+    /// unknowns, and its values at those a and b are that solution. "No solutions" is never
+    /// given for a system with such an a and b (an error, for a parameter condition solve
+    /// can't write, may be).
+    #[test]
+    fn parameters_in_systems_agree_with_the_substituted_system(
+        n in 2usize..=3,
+        entries in prop::collection::vec(0usize..PARAMETER_ENTRIES.len(), 12),
+        values in prop::collection::vec((-4i128..=4, -4i128..=4), 4),
+    ) {
+        let unknowns = ["x", "y", "z"][..n].to_vec();
+        let at = |k: usize| entries[k];
+        let equations: Vec<String> = (0..n)
+            .map(|i| {
+                let left = (0..n).map(|j| format!("({})*{}", PARAMETER_ENTRIES[at(i * 3 + j)].0, unknowns[j]));
+                format!("{} = {}", left.collect::<Vec<_>>().join(" + "), PARAMETER_ENTRIES[at(9 + i)].0)
+            })
+            .collect();
+        let text = format!("solve({}, {})", equations.join(", "), unknowns.join(", "));
+        let answer = mathcore::solve_with(&text, &Definitions::default());
+        for (a, b) in values {
+            let value = |k: usize| Rational::integer((PARAMETER_ENTRIES[at(k)].1)(a, b));
+            let rows: Vec<Vec<Rational>> = (0..n).map(|i| (0..n).map(|j| value(i * 3 + j)).collect()).collect();
+            let rhs: Vec<Rational> = (0..n).map(|i| value(9 + i)).collect();
+            let Some(solution) = solve_linear(&rows, &rhs) else { continue };
+            // a unique solution here: the answer, if it holds here, is it
+            let Ok(mathcore::Answer::System(found)) = &answer else { continue };
+            let mathcore::SystemSolutions::Solved { values: found, free, conditions } = found else {
+                // "no solutions" for a system with one at (a, b): only if a guard of the
+                // answer fails here is that allowed; but no guard exists on this answer
+                return Err(TestCaseError::fail(format!("{text}: no solutions, yet a = {a}, b = {b} has one")));
+            };
+            let put = |e: &Expr| -> Expr {
+                let e = mathcore::substitute(e, "a", &Expr::int(i64::try_from(a).unwrap())).unwrap();
+                simplify(&mathcore::substitute(&e, "b", &Expr::int(i64::try_from(b).unwrap())).unwrap()).expr
+            };
+            let holds = conditions.iter().all(|c| match c {
+                Condition::NonZero(e) => put(e) != Expr::int(0),
+                other => panic!("{text}: unexpected condition {other}"),
+            });
+            if !holds {
+                continue;
+            }
+            prop_assert!(free.is_empty(), "{}: free {:?}", text, free);
+            for (x, v) in found {
+                let k = unknowns.iter().position(|u| u == x).unwrap();
+                prop_assert_eq!(put(v), Expr::Num(Number::Exact(solution[k].clone())),
+                    "{} at a = {}, b = {}: {} = {}", text, a, b, x, v);
+            }
+        }
+    }
+}
+
 // ---- the Risch algorithm (I3c): a 32nd of the cases, each a whole integration ----
 
 proptest! {

@@ -74,6 +74,11 @@ impl<K: Field> MPoly<K> {
         self.terms.keys().all(|m| m.iter().all(|&e| e == 0))
     }
 
+    /// The terms, each monomial with its coefficient, lowest monomial first.
+    pub fn terms(&self) -> impl Iterator<Item = (&Monomial, &K)> {
+        self.terms.iter()
+    }
+
     /// The highest power of x_i; 0 for 0.
     pub fn degree_in(&self, i: usize) -> u32 {
         self.terms.keys().map(|m| m[i]).max().unwrap_or(0)

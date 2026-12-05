@@ -315,7 +315,7 @@ fn by_coefficients(
 
 /// `top/bottom`, cancelled as far as simplifying does it (what that cancels becomes a
 /// condition on the result: `a*b/a` is `b {a ≠ 0}`).
-fn quotient(top: &Expr, bottom: &Expr) -> Expr {
+pub(crate) fn quotient(top: &Expr, bottom: &Expr) -> Expr {
     shorter(Expr::bin(BinOp::Div, shorter(top.clone()), bottom.clone()))
 }
 
@@ -323,13 +323,13 @@ fn quotient(top: &Expr, bottom: &Expr) -> Expr {
 /// adds (a cancelled factor ≠ 0) are left off: they are factors of the leading coefficient,
 /// whose `{… ≠ 0}` the root carries. A value with no simplification to speak of
 /// stays as it was built: `b^2 - 4*a*c`, not Canon's `-4*a*c + b^2`.
-fn shorter(plain: Expr) -> Expr {
+pub(crate) fn shorter(plain: Expr) -> Expr {
     let (simplified, _) = unguarded(simplify(&plain).expr);
     if size(&simplified) < size(&plain) { simplified } else { plain }
 }
 
 /// The value and the conditions written on `e` (a `Guarded` at the top), or `e` and none.
-fn unguarded(e: Expr) -> (Expr, Vec<Condition>) {
+pub(crate) fn unguarded(e: Expr) -> (Expr, Vec<Condition>) {
     match e {
         Expr::Guarded(value, conditions) => (*value, conditions),
         other => (other, Vec::new()),

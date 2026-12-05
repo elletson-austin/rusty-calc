@@ -30,6 +30,37 @@ fn solved(args: &str) -> String {
     found.to_string()
 }
 
+/// Like `solved` for a system with parameters: Canon can't prove a/(a + 1) + 1/(a + 1) = 1,
+/// so the equations are checked at whole values of the parameters and the free unknowns
+/// (`points`), where the guards hold, exactly: then each equation is a number, 0.
+fn solved_at(args: &str, points: &[(&str, i64)]) -> String {
+    let Answer::System(found) = solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}")) else {
+        panic!("solve({args}) isn't a system")
+    };
+    if let SystemSolutions::Solved { values, conditions, .. } = &found {
+        let put = |mut e: Expr| {
+            for (v, k) in points {
+                e = substitute(&e, v, &Expr::int(*k)).unwrap();
+            }
+            simplify(&e).expr
+        };
+        for c in conditions {
+            if let mathcore::Condition::NonZero(e) = c {
+                assert_ne!(put(e.clone()), Expr::int(0), "solve({args}): the guard {c} fails at {points:?}");
+            }
+        }
+        for equation in args.split(',').filter(|a| a.contains('=')) {
+            let (lhs, rhs) = equation.split_once('=').expect("an equation");
+            let mut at = p(&format!("({lhs}) - ({rhs})"));
+            for (x, value) in values {
+                at = substitute(&at, x, value).unwrap();
+            }
+            assert_eq!(put(at), Expr::int(0), "solve({args}): {equation} fails at {points:?}");
+        }
+    }
+    found.to_string()
+}
+
 fn refused(args: &str) -> String {
     solve(args).expect_err(args).to_string()
 }
@@ -90,7 +121,6 @@ fn what_it_refuses() {
     ] {
         assert!(refused(args).contains("isn't linear"), "{args}: {}", refused(args));
     }
-    assert!(refused("x + a = 1, x - y = 0, x, y").contains("a would be a parameter"));
     assert!(refused("x + y = approx(1), x - y = 0, x, y").contains("exact"));
     assert!(refused("x + y = 3, x, x").contains("twice"));
     assert!(refused("x + y = 3, x - y = 1, x, 2").contains("variable name"));
@@ -100,6 +130,46 @@ fn what_it_refuses() {
     // a single equation keeps its path: another variable is a parameter (C4f)
     let one = solve_with("solve(x + y = 1, x)", &Definitions::default()).unwrap();
     assert_eq!(one.to_string(), "x = 1 - y");
+}
+
+/// C4g: parameters in the coefficients. The answer is the generic one; its guards say where
+/// it holds (the pivots' determinant, one `≠ 0` for each of its factors). `solved_at` checks
+/// that every equation holds exactly at whole values of a, b, c, d, y, z.
+#[test]
+fn parameters_in_systems() {
+    const P: &[(&str, i64)] = &[("a", 2), ("b", 3), ("c", 5), ("d", -7), ("y", 4), ("z", 6)];
+    assert_eq!(
+        solved_at("a*x + y = 1, x - y = b, x, y", P),
+        "x = (b + 1)/(a + 1), y = (-a*b + 1)/(a + 1) {a + 1 ≠ 0}"
+    );
+    // a number pivot is preferred: no guard when the numbers decide
+    assert_eq!(solved_at("x + y = a, x - y = 1, x, y", P), "x = (a + 1)/2, y = (a - 1)/2");
+    assert_eq!(solved_at("x + y = a, x - y = b, x, y", P), "x = (a + b)/2, y = (a - b)/2");
+    // the determinant guards: Cramer's rule
+    assert_eq!(
+        solved_at("a*x + b*y = 1, c*x + d*y = 2, x, y", P),
+        "x = (-2*b + d)/(a*d - b*c), y = (2*a - c)/(a*d - b*c) {a*d - b*c ≠ 0}"
+    );
+    // free unknowns carry the parameters too
+    assert_eq!(solved_at("x + y = a, 2x + 2y = 2a, x, y", P), "x = a - y; y free");
+    assert_eq!(
+        solved_at("a*x + y + z = 1, x - y = b, x, y, z", P),
+        "x = (b - z + 1)/(a + 1), y = (-a*b - z + 1)/(a + 1); z free {a + 1 ≠ 0}"
+    );
+    assert_eq!(solved_at("a*x = 1, x, y", P), "x = 1/a; y free {a ≠ 0}");
+    // a row 0 = c with c a number is "no solutions", whatever the parameters
+    assert_eq!(solved_at("x + a*y = 1, x + a*y = 2, x, y", P), "no solutions");
+    // a parameter in a row 0 = c is an equation among the parameters: said, not guessed
+    let e = refused("x + y = a, x + y = 1, x, y");
+    assert!(e.contains("only where") && e.contains("= 0"), "{e}");
+    // the domain of the equations as written still counts
+    assert_eq!(solved_at("a*x/x + y = 2, x = 1, x, y", P), "x = 1, y = -a + 2");
+    // refused: a parameter in a denominator, i, approximate numbers, other nonlinear terms
+    assert!(refused("x/a + y = 1, x - y = 0, x, y").contains("denominator"));
+    assert!(refused("i*a*x = 1, x + y = 0, x, y").contains("i"));
+    assert!(refused("a*x*y = 1, x + y = 0, x, y").contains("isn't linear"));
+    assert!(refused("a*x^2 + y = 1, x + y = 0, x, y").contains("isn't linear"));
+    assert!(refused("a*x + y = approx(1), x - y = 0, x, y").contains("exact"));
 }
 
 #[test]
