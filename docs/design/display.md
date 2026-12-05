@@ -161,8 +161,9 @@ The document's part and the app's part, built as designed. What differs, and wha
   a function name used as a value (`div(F)`) before reading, privately (`rewrite_fields`).
   The document does what the display needs by name: `nabla f` → `grad(f)`, and a defined
   function not followed by `(` gets the `ᵛ` mark (the char is copied, as a constant in
-  `display.rs`) and is read as a name. `|F|` for a field still shows as bars, not ‖F⃗‖ (open:
-  needs the pre-pass exported; see the report).
+  `display.rs`) and is read as a name. Since round 8 the display reads through the
+  exported `rewrite_fields`, so `|F|` for a field is `norm(F)` and shows ‖F⃗‖ (tested in
+  `tests/display.rs`; `|x|` stays bars); nothing more was needed in `display.rs`.
 - **The painter** (`app/src/typeset_paint.rs`) is the one place a `typeset::Layout` is measured
   and drawn. `Typeface::math()` (STIX Two Math; italic letters are its math-italic code
   points, `𝑥`) and `Typeface::mono()` (JetBrains Mono and its italic, for the legend).
@@ -178,8 +179,9 @@ The document's part and the app's part, built as designed. What differs, and wha
   and is not repeated under the row; warnings and notes still are. Clicking a display puts
   the cursor at the end of its row's text. A past-the-caps display lays out as "too big to
   show". The sidebar's default width went from 380 to 700 (range up to 1400).
-- **Found.** `taylor`'s result prints `0.5x²` beside `1/6 x³`: mathcore gives some
-  coefficients as approximate numbers. Not changed here.
+- **Found, and fixed.** `taylor`'s result printed `0.5x²` beside `1/6 x³`. The
+  coefficients were exact all along; only the printing of an exact ½ as a factor was a
+  decimal. `taylor.rs` now writes an exact fraction as `x^2/2` (analysis.md, 7b).
 - Tests: `document/tests/display.rs`, unit tests in `display_math.rs` and `typeset_paint.rs`,
   `ui.rs` (click a display; an error shown once), `screens.rs`
   (`the_display_column_shows_each_row_as_written_by_hand`, images `display_column_*.png`).

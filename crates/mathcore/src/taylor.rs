@@ -15,7 +15,7 @@ use crate::cas::canon::Canon;
 use crate::cas::factor::over_one_denominator;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::simplify;
-use crate::exact::Rational;
+use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, free_vars};
 use crate::lang::number::Number;
@@ -212,11 +212,38 @@ fn add_term(sum: Option<Expr>, coefficient: Expr, shift: &Expr, k: usize) -> Exp
     } else {
         Some(Expr::bin(BinOp::Pow, shift.clone(), Expr::int(k as i64)))
     };
-    let term = match power {
+    // an exact fraction p/q in front of a power is written p·power/q, `x^2/2`: as a factor
+    // an exact ½ would print as the decimal 0.5, beside `1/6*x^3`
+    let term = match (power, magnitude) {
+        (Some(power), Expr::Num(Number::Exact(q))) if !q.is_integer() => {
+            let whole =
+                |i: &Integer| Rational::of(i.clone(), Integer::ONE).map(|r| Expr::Num(Number::Exact(r)));
+            if let (Some(top), Some(bottom)) = (whole(q.numer()), whole(q.denom())) {
+                let numerator = if matches!(&top, Expr::Num(n) if n.is_int(1)) {
+                    power
+                } else {
+                    Expr::bin(BinOp::Mul, top, power)
+                };
+                Expr::bin(BinOp::Div, numerator, bottom)
+            } else {
+                plain_term(Some(power), Expr::Num(Number::Exact(q)))
+            }
+        }
+        (power, magnitude) => plain_term(power, magnitude),
+    };
+    add_to_sum(sum, term, negative)
+}
+
+/// `coefficient·power`, the bare power for a coefficient of 1.
+fn plain_term(power: Option<Expr>, magnitude: Expr) -> Expr {
+    match power {
         None => magnitude,
         Some(power) if matches!(&magnitude, Expr::Num(n) if n.is_int(1)) => power,
         Some(power) => Expr::bin(BinOp::Mul, magnitude, power),
-    };
+    }
+}
+
+fn add_to_sum(sum: Option<Expr>, term: Expr, negative: bool) -> Expr {
     match (sum, negative) {
         (None, false) => term,
         (None, true) => Expr::negate(term),

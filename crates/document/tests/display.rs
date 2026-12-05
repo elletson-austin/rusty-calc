@@ -138,6 +138,16 @@ fn field_operations_read_with_the_fields_name_as_an_operand() {
 }
 
 #[test]
+fn bars_around_a_vector_field_are_its_norm_and_around_a_number_stay_bars() {
+    let texts = ["F(x, y, z) = (x, y, z)", "n(x, y, z) = |F|", "m(x) = |x|"];
+    let norm = shown(&texts, 1);
+    let Written::Formula(Syntax::Call { name, .. }) = &norm.written[1] else { panic!("{:?}", norm.written) };
+    assert_eq!(name, "norm");
+    let bars = shown(&texts, 2);
+    assert!(matches!(&bars.written[1], Written::Formula(Syntax::Abs(_))), "{:?}", bars.written);
+}
+
+#[test]
 fn a_point_is_a_tuple() {
     let shown = shown(&["(cos(t), sin(t))"], 0);
     assert!(matches!(&shown.written[0], Written::Tuple(parts) if parts.len() == 2));

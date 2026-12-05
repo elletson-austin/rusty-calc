@@ -86,6 +86,17 @@ and `atan(x)` 1–2 ms (before: error at order 8 and 9 after 0.8–1 s); x/(1+x+
 (1+x²)⁻² the same. The output is the same shape as before (powers of (x − a), exact
 coefficients, `0.5` for ½ standing alone).
 
+**7b, fractions in terms (as built, round 9).** The Todos line "taylor shows `0.5x²` beside
+`1/6 x³`" was not approximate coefficients: both paths give exact `Rational`s (checked for
+`e^x`, `sin`, `cos`, `ln(1+x)`). An exact number prints as a decimal when it has a finite
+one (½ → `0.5`, ¼ → `0.25`, ⅕ → `0.2`) and as `p/q` otherwise, so a factor `0.5*x^2` sat
+beside `1/6*x^3`. Standing alone a constant term keeps the convention (`0.5 - (x - 1)/2 +
+…`). `add_term` now writes an exact non-integer coefficient p/q in front of a power as
+`p*power/q` (`power/q` for p = 1): `x^2/2 + x^3/6`, `(x - 1)^2/4`. Symbolic coefficients
+(`e/2*(x - 1)^2`) are unchanged. Test: `exact_fractions_print_as_fractions_not_decimals`.
+Not touched: a negative symbolic coefficient prints `+ -sin(1)/2*(x - 1)^2` (`split_sign`
+doesn't see the sign inside a quotient).
+
 **7d. Piecewise.** A new `Expr` variant holding the pieces: `Vec<(Condition, Expr)>` and
 an optional otherwise (the conditions are the guards' `Condition`, comparisons and sets
 already parsed and compiled). Compiled as a chain of selects (NaN where nothing holds);

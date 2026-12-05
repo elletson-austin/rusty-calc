@@ -17,21 +17,38 @@ fn refused(text: &str) -> String {
 #[test]
 fn prints_in_powers_of_x_minus_a() {
     assert_eq!(shown("taylor(e^x, x, 1, 2)"), "e + e*(x - 1) + e/2*(x - 1)^2");
-    assert_eq!(shown("taylor(sin(x), x, 0, 5)"), "x - 1/6*x^3 + 1/120*x^5");
+    assert_eq!(shown("taylor(sin(x), x, 0, 5)"), "x - x^3/6 + x^5/120");
     assert_eq!(shown("taylor(1/(1-x), x, 0, 3)"), "1 + x + x^2 + x^3");
     // a negative point adds, a coefficient of 1 is the bare power, a negative one subtracts
     assert_eq!(shown("taylor(x^3, x, -2, 3)"), "-8 + 12*(x + 2) - 6*(x + 2)^2 + (x + 2)^3");
-    assert_eq!(shown("taylor(ln(x), x, 1, 3)"), "x - 1 - 0.5*(x - 1)^2 + 1/3*(x - 1)^3");
+    assert_eq!(shown("taylor(ln(x), x, 1, 3)"), "x - 1 - (x - 1)^2/2 + (x - 1)^3/3");
     // a point that is an expression, and other variables left symbolic
-    assert_eq!(shown("taylor(sin(x), x, pi/2, 3)"), "1 - 0.5*(x - pi/2)^2");
+    assert_eq!(shown("taylor(sin(x), x, pi/2, 3)"), "1 - (x - pi/2)^2/2");
     assert_eq!(shown("taylor(y*x^2, x, 2, 2)"), "4*y + 4*y*(x - 2) + y*(x - 2)^2");
+}
+
+#[test]
+fn exact_fractions_print_as_fractions_not_decimals() {
+    // an exact 1/2, 1/4, 1/5 in a term was a decimal beside 1/6 (the Todos line)
+    for text in [
+        "taylor(e^x, x, 0, 6)",
+        "taylor(sin(x), x, 0, 9)",
+        "taylor(cos(x), x, 0, 8)",
+        "taylor(ln(1+x), x, 0, 6)",
+        "taylor(x^3/6 + x^2/2 + x^4/4, x, 0, 4)",
+        "taylor(atan(x), x, 0, 11)",
+    ] {
+        let printed = shown(text);
+        assert!(!printed.contains("0."), "{text} gave {printed}");
+        assert!(!printed.contains("*x^"), "{text} gave {printed}");
+    }
 }
 
 #[test]
 fn zero_terms_drop_out() {
     assert_eq!(shown("taylor(x^2, x, 0, 0)"), "0");
     assert_eq!(shown("taylor(x^2, x, 0, 1)"), "0");
-    assert_eq!(shown("taylor(cos(x), x, 0, 3)"), "1 - 0.5*x^2");
+    assert_eq!(shown("taylor(cos(x), x, 0, 3)"), "1 - x^2/2");
     assert_eq!(shown("taylor(5, x, 3, 4)"), "5");
 }
 
@@ -100,7 +117,7 @@ fn rational_functions_reach_the_cap_exactly() {
     let geometric = "1 - x^2 + x^4 - x^6 + x^8 - x^10 + x^12 - x^14 + x^16 - x^18 + x^20";
     assert_eq!(shown("taylor(1/(1+x^2), x, 0, 20)"), geometric);
     assert_eq!(shown(&format!("expand(taylor(atan(x), x, 0, 20) - ({}))", atan_polynomial())), "0");
-    assert!(shown("taylor(atan(x), x, 0, 20)").starts_with("x - 1/3*x^3 + 0.2*x^5 - 1/7*x^7"));
+    assert!(shown("taylor(atan(x), x, 0, 20)").starts_with("x - x^3/3 + x^5/5 - x^7/7"));
     // more denominators that don't factor, and a numerator
     assert!(parse("taylor(x/(1+x+x^2), x, 0, 20)").is_ok());
     assert!(parse("taylor(1/(1+x^2)^2, x, 0, 20)").is_ok());
@@ -110,9 +127,9 @@ fn rational_functions_reach_the_cap_exactly() {
 #[test]
 fn rational_functions_at_another_point() {
     // a ≠ 0, a negative point, and the exact value atan(1) kept as it is
-    assert_eq!(shown("taylor(1/(1+x^2), x, 1, 3)"), "0.5 - 0.5*(x - 1) + 0.25*(x - 1)^2");
-    assert_eq!(shown("taylor(1/(1+x^2), x, -1, 2)"), "0.5 + 0.5*(x + 1) + 0.25*(x + 1)^2");
-    assert_eq!(shown("taylor(atan(x), x, 1, 2)"), "atan(1) + 0.5*(x - 1) - 0.25*(x - 1)^2");
+    assert_eq!(shown("taylor(1/(1+x^2), x, 1, 3)"), "0.5 - (x - 1)/2 + (x - 1)^2/4");
+    assert_eq!(shown("taylor(1/(1+x^2), x, -1, 2)"), "0.5 + (x + 1)/2 + (x + 1)^2/4");
+    assert_eq!(shown("taylor(atan(x), x, 1, 2)"), "atan(1) + (x - 1)/2 - (x - 1)^2/4");
     assert!(parse("taylor(atan(x), x, 1, 20)").is_ok());
     assert!(parse("taylor(1/(1+x^2), x, 3/2, 20)").is_ok());
     // a pole at the point is still an error
