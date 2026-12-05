@@ -992,11 +992,11 @@ fn systems_are_bounded() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
     let n = MAX_SYSTEM;
-    let unknowns: Vec<String> = (0..n).map(|k| format!("x{k}")).collect();
+    let unknowns: Vec<String> = (0..n).map(name).collect();
     let system = |entry: fn(usize, usize) -> Expr| -> Vec<(Expr, Expr)> {
         (0..n)
             .map(|i| {
-                let terms = (0..n).map(|j| Expr::bin(BinOp::Mul, entry(i, j), Expr::var(&format!("x{j}"))));
+                let terms = (0..n).map(|j| Expr::bin(BinOp::Mul, entry(i, j), Expr::var(&name(j))));
                 (terms.reduce(|a, b| Expr::bin(BinOp::Add, a, b)).expect("n > 0"), Expr::int(1))
             })
             .collect()
@@ -1024,17 +1024,17 @@ fn systems_with_parameters_are_bounded() {
     // (the worst: past MPoly's term limit, an error), few symbols (the entries repeat:
     // answers), and numbers with one parameter; the deepest shapes as an entry; too big.
     use mathcore::{BinOp, Expr, solve_system};
-    let unknowns = |n: usize| -> Vec<String> { (0..n).map(|k| format!("x{k}")).collect() };
+    let unknowns = |n: usize| -> Vec<String> { (0..n).map(name).collect() };
     let system = |n: usize, entry: fn(usize, usize) -> Expr| -> Vec<(Expr, Expr)> {
         (0..n)
             .map(|i| {
-                let terms = (0..n).map(|j| Expr::bin(BinOp::Mul, entry(i, j), Expr::var(&format!("x{j}"))));
+                let terms = (0..n).map(|j| Expr::bin(BinOp::Mul, entry(i, j), Expr::var(&name(j))));
                 (terms.reduce(|a, b| Expr::bin(BinOp::Add, a, b)).expect("n > 0"), Expr::var("rhs"))
             })
             .collect()
     };
     let cases: [fn(usize, usize) -> Expr; 4] = [
-        |i, j| Expr::var(&format!("p{i}_{j}")),
+        |i, j| Expr::var(&name(256 + i * 16 + j)),
         |i, j| Expr::var(["a", "b", "c"][(i * 7 + j * 3) % 3]),
         |i, j| Expr::bin(BinOp::Add, Expr::var("a"), Expr::int(i64::try_from(i * j).expect("small"))),
         |i, j| if i == j { Expr::var("a") } else { Expr::int(1) },
