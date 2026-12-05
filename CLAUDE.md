@@ -99,7 +99,9 @@ mathcore              Pure math, the heart of the program.            [done]
                                parametric, restrict, meaning, critical,
                                solve, sampling; shaped values above Expr:
                                vector (9a), field_ops (9b), shaped (9c),
-                               matrix (9d); `F(…).x` by lang/components.rs
+                               matrix (9d), eigen (9f); jacobian and
+                               derivative_paths (D2: both paths, the table
+                               that picks); `F(…).x` by lang/components.rs
                       No dependencies.
 ```
 

@@ -7,22 +7,23 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-05)
 
-**Next:** Step 9e, drawing a matrix: the moved grid and `morph t` (front S,
-`vectors-matrices.md`). Most recent (2026-12-05), round 10: 9d matrices as values (`det`,
-`inverse`, `rref`, `rank` by `fraction_free.rs`; "9d as built"); C4h, degree 3 and up with
-parameters (`c4-solving.md`); `canon.rs` and `actions.rs` split (`organization.md`).
+**Next:** R3 typed results (front R) and the C front's roots with parameters; O8j
+(`cargo-mutants`, installed). Most recent (2026-12-05), round 11: 9e the moved grid and
+`morph s`, 9f `eigen(A)` (`vectors-matrices.md`); D2 `jacobian(F)` and both paths per
+derivative, chosen by benchmark (`derivatives.md`); `A^n`, solve rows, 16^(1/4) = 2; O7a.
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4h done. Next: roots in x that depend on parameters; equality guards
   (`{a = 1}`) for a system's leftover rows. Open: exact integers of 16–38 digits in full?
-- **D, derivatives:** D2 being built: J paths beside every derivative, the faster chosen by measurement (decision 6).
+- **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals.
+  Next: a bare `jacobian(F)` row in the display column; div/curl over many points.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
   reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
   the Python parity tests). Done: O7b, O7f, O7g, O8a–O8e, O8g–O8i, O8k; `meshes.rs`
-  split; `canon.rs`, `actions.rs` split (round 10). Left: O7a, O8f, O8j.
+  split; `canon.rs`, `actions.rs` split (round 10); O7a (round 11). Left: O8f, O8j.
 - **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
@@ -31,9 +32,8 @@ What each front offers next, alphabetically (details under "Fronts"):
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Steps 5, 7, 9a, 9b and critical points
-  done; 9c points and vectors (round 9); 9d matrices (round 10). Next, decided
-  (`vectors-matrices.md`): 9e the moved grid and `morph t`, 9f `eigen`; then D2 (`jacobian(F)`) and R3;
-  exact critical points, Lagrange multipliers.
+  done; 9c points and vectors (round 9); 9d matrices (round 10); 9e, 9f and D2
+  (round 11): Step 9 done. Next: R3; exact critical points, Lagrange multipliers.
 - **U, polish:** the display column done (round 8); ‖F⃗‖ and `taylor`'s fractions
   (round 9); the 3D box's per-axis scales (`frames-cameras.md`). Next: `view-2d.md`'s open items.
 
@@ -82,7 +82,9 @@ details are.
   tangent slopes) from the evaluator, one direction per pass (`eval_jvp`, `gradient_at`);
   `diff` stays for formulas and is where every rule lives; no derivative at a kink, in
   both paths; gradients of `min`/`max` now draw ("D1 as built").
-- D2: `jacobian(F)`, and a J path for every derivative, chosen per operation by benchmark; rerun each round (`derivatives.md`, decision 6, 2026-12-05).
+- D2: done 2026-12-05 (round 11): `jacobian(F)`, a Direct and a Jacobian path for every
+  derivative operation, chosen by `derivative_paths::path` from the benchmark (formulas
+  Direct; values at points by duals up to 512 points); rerun each round ("D2 as built").
 - Touches: mathcore (numeric/, cas/calculus.rs), render (arrows, readout).
 
 **F: Special functions** → `docs/design/special-functions.md`
@@ -160,7 +162,9 @@ details are.
   none designed yet; the findings and the user's decisions: organization.md, "O7 and O8"):
   - O7a: CLAUDE.md's architecture block is growing into a changelog (the Risch files one
     by one), as ROADMAP.md did twice. It loads every session: move the detail to
-    `cas/i3-risch.md`, keep one line per concern.
+    `cas/i3-risch.md`, keep one line per concern. Done 2026-12-05 (round 11): the block
+    124 → 50 lines, its budget 136 → 60; maps in organization.md ("O7a as built") and
+    `cas/i3-risch.md` ("The files").
   - O7b: the top of mathcore has no layers of its own. Cycles between its files:
     `definitions ↔ work_out`, `tangent ↔ work_out`, `lib.rs ↔ work_out`,
     `definitions ↔ equation`; in `numeric/`, `compile ↔ dual` and `compile ↔ root_sum`.
