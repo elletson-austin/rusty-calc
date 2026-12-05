@@ -1,6 +1,6 @@
-# Derivatives: the Jacobian as the one derivative, and dual numbers
+# Derivatives: dual numbers, and the Jacobian chosen by measurement
 
-Status: D1 (dual numbers) built; D2 (the Jacobian) a design only · Front: D · Touches: mathcore (numeric/compile.rs, numeric/dual.rs, cas/calculus.rs, equation.rs, tangent.rs), render (gradient arrows, readout)
+Status: D1 (dual numbers) built; D2 (the Jacobian) being built 2026-12-05: J paths for every derivative, chosen per operation by measurement (decision 6) · Front: D · Touches: mathcore (numeric/compile.rs, numeric/dual.rs, cas/calculus.rs, equation.rs, tangent.rs), render (gradient arrows, readout)
 Dates: decided 2026-11-24/25
 Checked by: `mathcore/tests/dual.rs`, `calculus.rs` (`derivatives_match_finite_differences`), `compile.rs`, `equation.rs`; `properties.rs` (`dual_numbers_agree_with_diff`, `diff_matches_finite_differences`, `mixed_partials_commute`); `stress.rs` (the stack of `hessdet` and parsing, "derivative's stack"). D2 is a design only: unchecked.
 
@@ -74,7 +74,49 @@ numeric/compile.rs  the evaluator, generic over a Scalar: f64 (as today) and Dua
   other's oracle); kinks, ties, integrals with a parameter, directional derivatives; the
   deepest expressions on the 1 MB stack.
 
-## D2: the Jacobian as the one derivative (design; built with Step 9)
+## Decision 6 (2026-12-05, the user's): the Jacobian everywhere useful, chosen by measurement
+
+The user: "only use it in situations where it is useful. I don't see why I should contain
+the app to only using the Jacobian unless it is better for the vast majority of
+scenarios." So D2 no longer rebuilds ∇, div, curl, tangents, the Hessian and `hessdet` on
+J. Each keeps its own direct code (`diff` per entry; duals at points, D1), and `diff`'s
+rules in `cas/calculus.rs` stay the one home of the calculus. Weighed against the table
+below: J for everything computes n² derivatives where `div` needs n, J of J risks the
+stack `hessdet` was split to fit ("derivative's stack"), and every answer would have to
+collapse shapes (a 1×1 J is a number) and keep today's printed forms.
+
+What D2 still is, built after 9f with R3:
+- **`jacobian(F)`, an operation** (`jacobian(F, x, y)` for a bare expression: never guess
+  the variables, a slider is a parameter): the m×n matrix of `diff`s, rows the outputs,
+  shown typeset as 9d's matrices are; a value like any matrix (`J = jacobian(F)`; `det`,
+  `eigen` at a point).
+- **Where J is the natural tool:** the change-of-variables determinant (det J, square only,
+  else a ⚠), linearizing a map ℝⁿ → ℝᵐ with m, n > 1 (f(p) + J(p)(x − p)), the stability
+  of a system's equilibrium (J's eigenvalues, with 9f and the ODE course).
+- **Conditions:** each entry's guards (`x ≠ 0`) are collected for the whole matrix, so
+  `det` or a value at a point can't drop one.
+- The table below stays as the mathematics (how the operations relate, worth testing:
+  `div F = trace J` as a property), not as the code's structure.
+
+**Revised the same day (the user's): J a jack of all trades, its use set by measurement.**
+"Write it in as a jack of all trades, test it extensively and adapt when it is used to how
+performant it is. Keep testing and optimizing over time." So:
+- **Every derivative operation gets a J path** beside its direct one (∇, div, curl, the
+  Hessian, `hessdet`, tangents, directional derivatives; formulas and values at points),
+  and a property test that both paths agree. Both stay, so either can be chosen.
+- **Which path runs is a fixed rule, not a runtime timing.** mathcore is deterministic
+  (no clocks), so the choice lives in one table in mathcore (operation × what decides
+  cost: n, entries needed, formula vs point, expression size), each row citing the
+  measurement that set it. The measurements come from a benchmark in
+  `crates/app/tests/perf.rs` (ignored; release and debug) that runs both paths per row.
+- **Over time:** the benchmark is rerun each round (the round's merge checks), and a row
+  changes when the numbers do; each change is recorded under "D2 as built" with the
+  numbers.
+- Today's printed answers hold (regression tests); a J path whose answer prints
+  differently is used only once its form is made the same, or the change is the user's
+  call.
+
+## D2: the Jacobian as the one derivative (the first design, narrowed by decision 6)
 
 For F: ℝⁿ → ℝᵐ, J is the m×n matrix of partials, and its size is the shape (`values.md`:
 J of a field ℝ² → ℝ² is ℝ² → ℝ^(2×2)). The operations it unifies:

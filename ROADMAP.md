@@ -15,7 +15,7 @@ What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4h done. Next: roots in x that depend on parameters; equality guards
   (`{a = 1}`) for a system's leftover rows. Open: exact integers of 16–38 digits in full?
-- **D, derivatives:** D2 waits for Step 9.
+- **D, derivatives:** D2 being built: J paths beside every derivative, the faster chosen by measurement (decision 6).
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
@@ -32,7 +32,7 @@ What each front offers next, alphabetically (details under "Fronts"):
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Steps 5, 7, 9a, 9b and critical points
   done; 9c points and vectors (round 9); 9d matrices (round 10). Next, decided
-  (`vectors-matrices.md`): 9e the moved grid and `morph t`, 9f `eigen`; then D2 and R3;
+  (`vectors-matrices.md`): 9e the moved grid and `morph t`, 9f `eigen`; then D2 (`jacobian(F)`) and R3;
   exact critical points, Lagrange multipliers.
 - **U, polish:** the display column done (round 8); ‖F⃗‖ and `taylor`'s fractions
   (round 9); the 3D box's per-axis scales (`frames-cameras.md`). Next: `view-2d.md`'s open items.
@@ -82,7 +82,7 @@ details are.
   tangent slopes) from the evaluator, one direction per pass (`eval_jvp`, `gradient_at`);
   `diff` stays for formulas and is where every rule lives; no derivative at a kink, in
   both paths; gradients of `min`/`max` now draw ("D1 as built").
-- Later: D2, the Jacobian as the one derivative (a design; built with Step 9 and R3).
+- D2: `jacobian(F)`, and a J path for every derivative, chosen per operation by benchmark; rerun each round (`derivatives.md`, decision 6, 2026-12-05).
 - Touches: mathcore (numeric/, cas/calculus.rs), render (arrows, readout).
 
 **F: Special functions** → `docs/design/special-functions.md`

@@ -235,4 +235,4 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Dual numbers: derivatives' values at points from the evaluator (gradient arrows,
       tangent slopes); gradients of `min`/`max` draw
 - [x] No derivative at a kink: `diff(abs(x))` is `sign(x) {x ≠ 0}`, no tangent at |x|'s corner
-- [ ] The Jacobian as the one derivative: `jacobian(F)`, ∇, div, curl, the Hessian (with Step 9)
+- [ ] D2: `jacobian(F)`; a J path beside each derivative operation, the faster chosen by benchmark and re-measured each round (derivatives.md, decision 6)

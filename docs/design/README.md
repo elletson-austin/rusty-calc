@@ -18,7 +18,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [gpu-compute.md](gpu-compute.md) | Front G: what the GPU computes (not only draws); its rules (mathcore writes WGSL text, a CPU reference and a test for each, naga checks); G1 rates as WGSL, G2 the compute pipeline, G3 a budget, G4 constants as inputs | G | G1–G4 built (G4 2026-11-28); next: candidates, measured first |
 | [complex.md](complex.md) | Step 8: complex numbers, opt-in | S | decided, revised by O3 |
 | [numbers.md](numbers.md) | O4: exact integers and fractions; one `Integer` type, better gcd and elimination; bigints (built in I3a) | O, C | built (O4a–O4c, I3a) |
-| [derivatives.md](derivatives.md) | D1 dual numbers (derivatives at points, one direction per pass); D2 the Jacobian as the one derivative | D | D1 built; D2 a design |
+| [derivatives.md](derivatives.md) | D1 dual numbers (derivatives at points, one direction per pass); D2 the Jacobian beside every derivative, chosen by measurement (decision 6) | D | D1 built; D2 a design |
 | [values.md](values.md) | O3: what a value is: a space → a space (field^shape each side); complex in `Expr`, shapes above; naming, styles, type errors | O | decided |
 | [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests, mathcore's concerns in folders | O | O1–O6 done; O7–O8 open |
 | [analysis.md](analysis.md) | Step 7: `sum`/`product` (bounds may be the plot variable), `taylor` in powers of (x − a), piecewise in Desmos's braces, numeric roots in `solve` | S | done |
