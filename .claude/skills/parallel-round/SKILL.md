@@ -73,6 +73,9 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 - **An escalation** (a report's "Escalated" part) is yours to solve, on Opus: read only the code and the failing case it names, work out the answer (the derivation, the cause), and send it back with `SendMessage` to that agent, which still has its context, to build and test. Fix it yourself in the scratch worktree only when the answer is a few lines. A design question goes to the user, as before. Round 4's B stopped on one and was resumed this way.
 
 - A notification that an agent is "waiting on its own background work" is interim. Say so in one line, and don't act on it.
+- An agent killed by an API or network error: check its worktree. If Claude Code removed
+  it (nothing changed, so nothing was kept), spawn it again with the same brief; if it
+  has work, resume it with `SendMessage` (round 9). Tell agents to commit early.
 - Never read an agent's output file, because it would overflow your context. If the user asks, say the agent is still running.
 
 ## 5. Reviewing each report
