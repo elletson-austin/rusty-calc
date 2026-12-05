@@ -1,6 +1,6 @@
 # C4: solving
 
-Status: decided; C4a to C4e built · Front: C · Touches: mathcore (cas/solve.rs, cas/isolate.rs, cas/system.rs, cas/linear.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
+Status: decided; C4a to C4f built · Front: C · Touches: mathcore (cas/solve.rs, cas/isolate.rs, cas/system.rs, cas/linear.rs, solve.rs, cas/canon.rs, cas/factor.rs, exact/integer.rs, lang/ for `i` and ℤ), document (the `solve` command, help)
 Dates: discussed and decided 2026-11-25
 
 Track C's fourth item (`decisions.md`): exact solving. Settles the ROADMAP collision over
@@ -89,8 +89,10 @@ polynomials built from planted roots give back exactly those roots.
       rational coefficients: `solve_linear`; "no solution" and "infinitely many" (the
       free unknowns as parameters) reported. **Done 2026-12-03**; see "C4e as built"
       below.
-- Later: symbolic coefficients (`solve(a*x = b, x)` → `x = b/a {a ≠ 0}`); Step 7c's
-  numeric roots for what's left.
+- [x] **C4f. Symbolic coefficients.** `solve(a*x = b, x)` → `x = b/a {a ≠ 0}`: the other
+      variables are parameters, for one equation up to degree 2 in the unknown. **Done
+      2026-12-04**; see "C4f as built" below. Later: parameters in linear systems (C4e);
+      Step 7c's numeric roots for what's left.
 
 ## C4a as built (2026-11-25)
 
@@ -429,3 +431,65 @@ with the wrong sign. Stress: `systems_are_bounded` (the deepest shapes as an equ
 a product of 200 (x + y)s; 32 unknowns: Vandermonde past and under the work limit,
 Hilbert, singular), ~3 s debug. Fast tier: 1107 tests; the system and linear properties
 ran at 20,000 cases.
+
+## C4f as built (2026-12-04)
+
+`solve(a*x = b, x)` is `x = b/a {a ≠ 0}`; `solve(a*x + b = c, x)` is `x = (c - b)/a {a ≠ 0}`;
+`solve(a*x + b*x = c, x)` is `x = c/(a + b) {a + b ≠ 0}`; `solve(x^2 = a, x)` is
+`x = -sqrt(a) {a ≥ 0} or x = sqrt(a) {a ≥ 0}`; `solve(a*x^2 + b*x + c = 0, x)` is
+`x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or x = (-b + sqrt(…))/(2*a) {…}`;
+`solve(a*x^2 + b*x = 0, x)` is `x = 0 or x = -b/a {a ≠ 0}`; `solve(x^2 - 2*a*x + a^2 = 0,
+x)` is `x = a`. Every other variable of the equation is a parameter now (one equation
+only: a system still refuses them, below).
+
+**How.** Most of it was lifting the refusal: when x occurs once, C4d's undoing already
+carried parameters in t, and its conditions (`t ≠ 0`, `t ≥ 0`) were the guards. New is
+`cas/isolate/coefficients.rs` (`coefficients_of`) and `by_coefficients` in `cas/solve.rs`,
+for what undoing leaves (x more than once) when `Poly::of` fails: the top of the equation
+over one denominator, multiplied out on top, is read as c₀ + c₁x + c₂x², each cₖ a `Canon`
+without x (x inside a function, a negative power, degree > 2: not read, "can't solve …
+exactly yet"). Then the formulas, each root with what it needs as guards: `c₁ ≠ 0` for
+degree 1; for degree 2 `c₂ ≠ 0` and `D ≥ 0` (D = c₁² − 4c₂c₀), or, when c₀ = 0, the root 0
+with no guard and `-c₁/c₂ {c₂ ≠ 0}`. A guard `decided` true goes (a numeric lead, `x^2 + b*x
++ 1` has none on a), the domain's conditions are checked at the root as everywhere
+(`still_open`). The same guards read back to the same tree (`what_is_printed_reads_back`).
+
+**Choices where the design was silent:**
+
+- **The discriminant's sign** (the design question). Followed C4d's `x^2 = a`, and decision
+  6 where it can be exact: the real roots carry `{D ≥ 0}`; no ℂ roots are written (they'd
+  be `(-b ± sqrt(-D)*i)/(2a) {D < 0}`: possible later, as a second list in `non_real`, but
+  they'd double every quadratic answer). Where D is a number its sign is decided and the
+  guard is gone or the root dropped. Recommendation: leave as is until a user asks.
+- **a = 0.** Only the guard says it: the answer doesn't mention the degenerate equation
+  (`a*x = b` at a = 0: every x if b = 0, none otherwise; the quadratic at a = 0 is linear).
+  `Solutions` has nowhere to put a note and the guard is exactly "this formula holds
+  here"; `x doesn't occur` (`a = b`, with x absent) is an error, since "every x {a = b}"
+  needs an equality condition the guards don't have.
+- **Guards without numeric factors**: `2*a*x + 3 = 7` is `x = 2/a {a ≠ 0}`, not `{2*a ≠ 0}`
+  (`without_number`; also applied to C4d's conditions, `tidy`). Roots are written as built,
+  `b^2 - 4*a*c`, not Canon's `-4*a*c + b^2`, unless simplifying is smaller (`shorter`;
+  the conditions simplifying adds are left off: they are factors of the leading
+  coefficient, which is guarded).
+- **Order** of the two quadratic roots is minus, then plus (as C4d): they can't be sorted
+  by value when a's sign is unknown.
+- Message: the "would be a parameter" refusal of one equation is gone (not parity-covered);
+  `solve(a = b, x)` says x doesn't occur.
+
+**Not done: parameters in linear systems** (C4e). `row_of` and `solve_linear` work on
+rational coefficients; parameters would need elimination over expressions with a pivot's
+non-vanishing as a guard at each step (or Cramer's rule, 2×2 and 3×3 only). It doesn't fit
+without a fraction-free elimination over `Canon` coefficients: a step of its own. Also not
+done: degree 3 and up with parameters (`a*x^3 + x = 0`: factoring out x when c₀ = 0 would be
+cheap), and exact proofs that a root holds (Canon can't cancel `a*c/(a + b) + b*c/(a + b)
+- c`), so tests check numerically at values of the parameters.
+
+**Tests:** `tests/parameters.rs` (linear, quadratic, numeric checks where the guards
+hold and NaN where they fail, reading back, defined parameters, refusals),
+`solve.rs` and `systems.rs` (the refusals that became answers). Property:
+`symbolic_coefficients_give_the_real_roots` (random p₂x² + p₁x + p₀ with coefficients from
+12 expressions in a, b, c, whole values of the parameters: every finite root holds, and
+where the leading coefficient isn't 0 the roots are exactly the real ones, each once;
+planted bug caught: both roots with the same sign). Stress:
+`symbolic_coefficients_are_bounded` (coefficients (a+…+h)¹² and ³⁰, a product of 26
+sums, the deepest shapes beside a quadratic, degrees 9 and 10⁶): ~1 s debug.

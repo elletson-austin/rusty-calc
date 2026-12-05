@@ -1353,3 +1353,30 @@ fn critical_points_of_hostile_surfaces() {
         }
     });
 }
+
+#[test]
+fn symbolic_coefficients_are_bounded() {
+    // C4f: coefficients that are huge in the parameters (multiplied out, then squared in the
+    // discriminant), the deepest expressions beside a quadratic, and a degree past the
+    // formulas: an answer or an error, never a crash or a hang
+    let wide = |power: usize| format!("(a + b + c + d + e + f + g + h)^{power}");
+    let product = (0..26).map(|i| format!("({} + 1)", char::from(b'a' + i))).collect::<Vec<_>>().join(" * ");
+    let mut texts = vec![
+        format!("solve({} * x^2 + {} * x + c = 0, x)", wide(12), wide(12)),
+        format!("solve({} * x + {} * x = 1, x)", wide(30), wide(30)),
+        format!("solve({product} * x^2 + x = 1, x)"),
+        format!("solve({}1 * x^2 + b*x = 3, x)", "(a + b + c)^5 * ".repeat(40)),
+        "solve(a*x^9 + b*x^2 + c = 0, x)".to_string(),
+        "solve(a*x^1000000 + b*x + c = 0, x)".to_string(),
+    ];
+    for (_, make) in shapes() {
+        texts.push(format!("solve({} + a*x^2 + b*x = c, x)", deepest_accepted(make)));
+    }
+    for text in texts {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}

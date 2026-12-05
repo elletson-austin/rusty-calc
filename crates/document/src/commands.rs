@@ -50,6 +50,7 @@ pub const HELP: &str = "Commands:
   solve(x^2 = 2, x)        exact roots: x = -sqrt(2) or x = sqrt(2) (factored first)
     ... or undone step by step when x occurs once: solve(e^(2x+1) = 5, x);
     ... sin, cos, tan give families: solve(sin(x) = 1/2, x), n a whole number
+    ... other letters are parameters: solve(a*x = b, x) is x = b/a {a ≠ 0}
     ... linear systems: solve(x + y = 3, x - y = 1, x, y); free unknowns are parameters
     ... else numeric roots, approximate: solve(cos(x) = x, x) searches the view's x range,
         solve(cos(x) = x, x, -5, 5) the range you name

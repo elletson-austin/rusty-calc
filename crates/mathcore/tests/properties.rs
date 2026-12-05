@@ -2038,6 +2038,57 @@ proptest! {
     }
 }
 
+/// Coefficients in the parameters a, b, c for `symbolic_coefficients_give_the_real_roots`.
+const COEFFICIENTS: [&str; 12] =
+    ["a", "b", "c", "a + b", "a*b", "2*a - c", "3", "1", "a*c + 1", "b - 1", "-2", "0"];
+
+proptest! {
+    /// Symbolic coefficients (C4f): for `p2*x^2 + p1*x + p0 = 0` with the coefficients
+    /// expressions in a, b, c, the answer's roots, at whole values of the parameters (where
+    /// a guard fails a root is NaN), are real roots of the equation; and where the leading
+    /// coefficient isn't 0, they are all of them, each once.
+    #[test]
+    fn symbolic_coefficients_give_the_real_roots(
+        picks in prop::collection::vec(0..COEFFICIENTS.len(), 3),
+        params in prop::collection::vec(-4i32..=4, 3),
+    ) {
+        let [p2, p1, p0] = [COEFFICIENTS[picks[0]], COEFFICIENTS[picks[1]], COEFFICIENTS[picks[2]]];
+        // x must occur
+        prop_assume!(p2 != "0" || p1 != "0");
+        let (lhs, rhs) = (parse(&format!("({p2})*x^2 + ({p1})*x + ({p0})")).unwrap(), parse("0").unwrap());
+        let found = solve_equation(&lhs, &rhs, "x").unwrap_or_else(|e| panic!("{p2}, {p1}, {p0}: {e}"));
+        let params: Vec<f64> = params.iter().map(|&v| f64::from(v)).collect();
+        let value = |text: &str| compile(&parse(text).unwrap(), &["a", "b", "c"]).unwrap().eval(&params);
+        let (a2, a1, a0) = (value(p2), value(p1), value(p0));
+        let mut values: Vec<f64> = found
+            .roots
+            .iter()
+            .map(|root| compile(root, &["a", "b", "c"]).unwrap().eval(&params))
+            .filter(|v| !v.is_nan())
+            .collect();
+        values.sort_by(f64::total_cmp);
+        values.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        for v in &values {
+            let residual = a2 * v * v + a1 * v + a0;
+            prop_assert!(residual.abs() < 1e-9 * (1.0 + v.abs().powi(2)), "{p2}, {p1}, {p0} at {params:?}: x = {v} gives {residual}");
+        }
+        if a2 != 0.0 || (p2 == "0" && a1 != 0.0) {
+            let mut real: Vec<f64> = if a2 == 0.0 {
+                vec![-a0 / a1]
+            } else {
+                let d = a1 * a1 - 4.0 * a2 * a0;
+                if d < 0.0 { vec![] } else { vec![(-a1 - d.sqrt()) / (2.0 * a2), (-a1 + d.sqrt()) / (2.0 * a2)] }
+            };
+            real.sort_by(f64::total_cmp);
+            real.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+            prop_assert_eq!(values.len(), real.len(), "{}, {}, {} at {:?}: {} against {:?}", p2, p1, p0, params, found, real);
+            for (v, r) in values.iter().zip(&real) {
+                prop_assert!((v - r).abs() < 1e-9 * (1.0 + r.abs()), "{p2}, {p1}, {p0} at {params:?}: {v} against {r}");
+            }
+        }
+    }
+}
+
 proptest! {
     /// Exact complex numbers (C4b): whatever products, powers and quotients of a + b·i are
     /// built from, Canon works them out to the one a + b·i that complex arithmetic gives,
