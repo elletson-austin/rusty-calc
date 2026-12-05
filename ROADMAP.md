@@ -7,8 +7,9 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-05)
 
-**Next:** R3 typed results (front R) and the C front's roots with parameters; O8j
-(`cargo-mutants`, installed). Most recent (2026-12-05), round 11: 9e the moved grid and
+**Next:** round 12, chosen 2026-12-05: A, the U bundle (bare `jacobian(F)` row; `A/0`,
+`v/0` errors; display column wraps; hessdet's J form) with B, O8f `Var`, merged last; then
+C, O8j `cargo-mutants` alone. C4i and R3 later. Most recent (2026-12-05), round 11: 9e the moved grid and
 `morph s`, 9f `eigen(A)` (`vectors-matrices.md`); D2 `jacobian(F)` and both paths per
 derivative, chosen by benchmark (`derivatives.md`); `A^n`, solve rows, 16^(1/4) = 2; O7a.
 What each front offers next, alphabetically (details under "Fronts"):
