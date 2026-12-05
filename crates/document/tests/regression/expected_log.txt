@@ -7,15 +7,15 @@ info: Contours of x*y: every 5
 error: The contour interval must be positive, not 0
 error: 'lots' isn't a number. Usage: contour <equation> every 5
 error: Can't plot 'y = x^2': A contour needs 2 input variable(s); 'y = x^2' has 1
+error: 'x*y' is plotted more than one way. Use 'remove surface x*y' or 'remove contour x*y'.
 info: Removed x*y (contour)
-error: No contour 'x*y'
 error: No plot 'y^3'
 info: diff(x^2*y, x) = 2*x*y
 info: integrate(t^2, t, 0, 3) = 9
 info: sin(pi/6) = 0.5
 error: diff() needs a variable when the expression has variables x, y: write diff(f, x)
 error: Unexpected character '$' (at position 2)
-info: 1/3 = 0.3333333333333333
+info: 1/3 = 1/3
 info: integrate(exp(-t^2), t, 0, 1) = 0.7468241328
 info: x^0 + 0*y = 1
 info: Added the Lorenz attractor.
@@ -34,13 +34,13 @@ error: Unknown axis 'q'. Use x, y, or z.
 error: Usage: range <x|y|z> <min> <max>   or   range auto
 info: Back to automatic ranges.
 info: Switched to 3D view.
-error: Ranges only apply in 2D views. Switch with 'view xy' first.
+info: Set x range to [1, 2].
 error: Usage: plot <equation>
 error: Can't plot 'y = x = 2': An equation can have at most one '='
 error: Can't plot 'x*y*z': A plot can have at most 2 input variables
 error: Can't plot 'q = x': Left side must be x, y, or z, not 'q'
 info: Plotted x = y*z (surface)
-error: Can't plot 'sin(x, 2)': sin() can't take 2 argument(s)
+error: Can't plot 'sin(x, 2)': sin() can't take 2 argument(s) (at position 0)
 error: Can't plot '|x': Expected '|', found end of input (at position 2)
 info: Plotted exp(2x)/x (curve)
 info: Plotted y = integrate(cos(t), t, 0, x) (curve)

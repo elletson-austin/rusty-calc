@@ -277,7 +277,7 @@ exact     Integer, Rational
 ```
 
 Still to settle when it's built (no decision needed unless the user wants one): each
-test file moves to the crate of what it tests; `properties.rs`, `parity.rs` and
+test file moves to the crate of what it tests; `properties.rs`, `regression.rs` (was `parity.rs`) and
 `stress.rs` stay in `mathcore`, since they run everything end to end; the determinism
 lints and `slow-tests` feature apply to every new crate.
 
@@ -426,7 +426,8 @@ warning fired in three places, all tests that call `Compiled::eval` only to see 
 panic or that it panics (`tests/stress.rs` twice, `tests/compile.rs`); each is now
 `let _ =` with a comment. No `src/` caller dropped a result.
 
-- Process: O8i retire the Python parity tests (Python frozen 2026-11-21); O8j run
+- Process: O8i retire the Python parity tests (Python frozen 2026-11-21; done, see
+  "O8i as built"); O8j run
   `cargo-mutants` once on mathcore; O8k a "checked by" line in each design file.
 
 **O7f as built (2026-12-03).** The `_ =>` arms outside the solve, integrate and document
@@ -502,3 +503,19 @@ recurses through `each_child` (three more frames in a debug build: `each_child`,
 `collect`, the closure) where it called itself. `stress.rs`'s `everything` substitutes into
 the deepest accepted trees on a small stack (`the_deepest_accepted_expressions_work_everywhere`)
 and passes, so it fits; how much margin is left was not measured.
+
+**O8i as built (2026-12-04).** The parity tests are retired, with the user's approval, and
+the coverage kept. `{mathcore,document,render}/tests/parity.rs` became `regression.rs` and
+their `parity/` folders `regression/` (mathcore: `cases.txt`, `expected.txt`; document:
+`commands.txt`, `expected_log.txt`; render: `readout_expected.txt`). The three Python scripts
+(`generate.py`, `replay.py`, `readout_cases.py`) are deleted. The fixtures now hold today's
+Rust answers: every `KNOWN_DIFFERENCES` entry was folded into them (mathcore 31 entries, 30
+changed lines, one entry already equalled Python's text; document 5 entries; render 1 entry)
+and the lists are gone, with the same checks as before (exact text, numbers to 1e-9, dots
+to 1e-9). Case counts are unchanged: mathcore 132 cases, document 49 log lines from 50
+commands, render 13 mesh cases, 3 grids, 8 readout lines. The tests were renamed
+(`math_answers_stay_the_same`, `command_messages_stay_the_same`, `plot_mesh_vertex_counts`,
+`grid_vertex_counts_and_labels`, `readout_text_and_dots`). **One test went:** mathcore's
+`known_differences_mean_the_same`, which compared each changed text with Python's by
+numbers on a grid; it needed Python's answers as an oracle. `docs/python-differences.md`
+stays as history.

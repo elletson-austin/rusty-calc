@@ -1,10 +1,10 @@
-# Cases run through both versions; tests/parity.rs compares the results with python_results.txt.
+# Regression cases; tests/regression.rs compares the results with expected.txt (one line per case).
 # One case per line, fields separated by ";":
 #   diff; f; var                  → the derivative, as text
 #   show; expr                    → simplify(expand_calculus(expr)), as text
 #   eval; expr; inputs; values    → the value at a point (inputs "-" = none)
 #   levels; lo,hi; interval|auto  → contour levels for values spanning lo..hi
-# After changing this file, regenerate python_results.txt with generate.py.
+# After changing this file, add or remove the matching line in expected.txt.
 
 diff; x^3; x
 diff; 5; x

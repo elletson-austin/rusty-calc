@@ -1,9 +1,10 @@
-//! Vertex counts match the Python version, so both make the same drawing decisions:
-//! where curves break at asymptotes and undefined points, which surface triangles are
-//! dropped, how many contour segments are traced, and where grid lines fall.
+//! Regression tests for the drawing decisions: vertex counts of meshes (where curves break
+//! at asymptotes and undefined points, which surface triangles are dropped, how many contour
+//! segments are traced, where grid lines fall) and the hover readout's text.
 //!
-//! The expected numbers come from running the Python version's `plot_mesh` and
-//! `grid_mesh` on the same plots (a Python mesh's row is one vertex).
+//! These began as a comparison with the old Python version, retired on 2026-12-04
+//! (docs/design/organization.md, O8i). The numbers now hold what Rust draws today; a change
+//! to them is a decision, not an accident.
 
 use document::{Plane, Plot, PlotKind};
 use mathcore::parse_equation;
@@ -14,7 +15,7 @@ fn vertex_count(plot: &Plot, region: Region) -> usize {
 }
 
 #[test]
-fn plot_meshes_match_the_python_version() {
+fn plot_mesh_vertex_counts() {
     let in_plane = |plane, h, v| Region::Plane { plane, h_range: h, v_range: v };
     let cases = [
         ("graph", "y = x^2", Region::ThreeD(DEFAULT_BOUNDS), 998),
@@ -26,29 +27,28 @@ fn plot_meshes_match_the_python_version() {
         ("graph", "z = sin(x)*cos(y)", Region::ThreeD(DEFAULT_BOUNDS), 58806),
         ("graph", "z = sqrt(x*y)", Region::ThreeD(DEFAULT_BOUNDS), 28812),
         ("graph", "z = log(x^2 - y^2)", Region::ThreeD(DEFAULT_BOUNDS), 28017),
-        // Python picked levels from all the values (0..200); a box that tall picks the same
-        // ones (the default box, z within ±10, picks levels 1..9 instead)
+        // levels are picked from all the values (0..200); a box that tall picks the levels
+        // the cases were first made with (the default box, z within ±10, picks 1..9 instead)
         ("contour", "z = x^2 + y^2", Region::ThreeD([(-10.0, 10.0), (-10.0, 10.0), (0.0, 200.0)]), 4752),
         ("contour", "z = sin(x)*cos(y)", Region::ThreeD(DEFAULT_BOUNDS), 18734),
         ("contour", "z = x*y", in_plane(Plane::Xy, (-3.0, 3.0), (-2.0, 2.0)), 2836),
         ("contour", "x = y*z", in_plane(Plane::Yz, (-4.0, 4.0), (-3.0, 3.0)), 2836),
     ];
-    for (kind, text, region, python_count) in cases {
+    for (kind, text, region, expected_count) in cases {
         let eq = parse_equation(text).unwrap();
         let color = [1.0, 0.0, 0.0];
         let plot = match kind {
             "graph" => Plot::graph(eq, color).unwrap(),
             _ => Plot::new(eq, color, PlotKind::Contour { interval: None }).unwrap(),
         };
-        assert_eq!(vertex_count(&plot, region), python_count, "{kind} {text}");
+        assert_eq!(vertex_count(&plot, region), expected_count, "{kind} {text}");
     }
 }
 
 #[test]
-fn grids_differ_from_the_python_version_on_purpose() {
-    // Python drew one spacing with every 5th line major (44, 448 and 724 vertices; 3, 42 and 71
-    // labels). The three-level grey graph paper (docs/design/view-2d.md, 2026-12-04) differs on
-    // purpose: these are the Rust numbers (docs/python-differences.md).
+fn grid_vertex_counts_and_labels() {
+    // The three-level grey graph paper (docs/design/view-2d.md, 2026-12-04): 404, 562 and
+    // 380 vertices.
     // (plane, h range, v range, vertices, h labels: count, first, last, v labels: count, first, last)
     let cases = [
         (Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), 404, (5, -10.0, 10.0), (5, -10.0, 10.0)),
@@ -70,12 +70,13 @@ fn grids_differ_from_the_python_version_on_purpose() {
     }
 }
 
-/// The hover readout says the same as the Python version: the same rounding of the cursor,
-/// significant digits, "undefined", and dot positions. `parity/readout_python.txt` comes from
-/// `parity/readout_cases.py`, which uses the same plots and cases as this test.
+/// The hover readout: the rounding of the cursor, significant digits, "undefined", and dot
+/// positions. `regression/readout_expected.txt` holds one line per case below, its entries
+/// separated by " | "; an entry is "text" or "text @(h, v)" for a dot. The integral's
+/// entry at x = 1234 is exact (C3): sin(1234) = 0.60193, as the `1000sin(x)` plot says.
 #[test]
-#[expect(clippy::approx_constant, reason = "a cursor just off -π, the same case as the Python side")]
-fn readout_matches_the_python_version() {
+#[expect(clippy::approx_constant, reason = "a cursor just off -π")]
+fn readout_text_and_dots() {
     let color = [1.0, 0.0, 0.0];
     let mut plots: Vec<Plot> = [
         "y = x^2",
@@ -104,23 +105,13 @@ fn readout_matches_the_python_version() {
         (Plane::Xy, (0.30000000000000004, 1e-7), 0.1),
         (Plane::Yz, (-0.04, 7.777777), 0.003),
     ];
-    let python: Vec<&str> = include_str!("parity/readout_python.txt").lines().collect();
-    assert_eq!(python.len(), cases.len());
+    let expected: Vec<&str> = include_str!("regression/readout_expected.txt").lines().collect();
+    assert_eq!(expected.len(), cases.len());
 
-    // Where Rust means to differ (docs/python-differences.md): Python's entry, then Rust's.
-    // ∫₀ˣ cos t dt is exact now (C3), sin(x): at x = 1234 the 64-point numeric integral
-    // over [0, 1234] gave 48.21, but sin(1234) = 0.60193 (the `1000sin(x)` plot says 601.93)
-    const KNOWN_DIFFERENCES: [(&str, &str); 1] = [(
-        "y = integrate(cos(t), t, 0, x):  y = 48.21 @(1234.0, 48.209640869460785)",
-        "y = integrate(cos(t), t, 0, x):  y = 0.60193 @(1234.0, 0.6019276547624974)",
-    )];
-    for ((plane, point, step), python_line) in cases.into_iter().zip(python) {
+    for ((plane, point, step), expected_line) in cases.into_iter().zip(expected) {
         let rust = render::readout(&plots, plane, point, step);
-        let entries: Vec<&str> = python_line
-            .split(" | ")
-            .map(|entry| KNOWN_DIFFERENCES.iter().find(|(p, _)| *p == entry).map_or(entry, |(_, r)| r))
-            .collect();
-        assert_eq!(rust.len(), entries.len(), "{python_line}");
+        let entries: Vec<&str> = expected_line.split(" | ").collect();
+        assert_eq!(rust.len(), entries.len(), "{expected_line}");
         for (line, entry) in rust.iter().zip(entries) {
             // "text" or "text @(h, v)"
             let (text, marker) = match entry.rsplit_once(" @(") {
@@ -133,15 +124,15 @@ fn readout_matches_the_python_version() {
             assert_eq!(line.text, text);
             match (line.marker, marker) {
                 (None, None) => {}
-                (Some((rh, rv)), Some((ph, pv))) => {
+                (Some((rh, rv)), Some((eh, ev))) => {
                     let close = |a: f64, b: f64| (a - b).abs() <= 1e-12 + 1e-9 * b.abs();
                     assert!(
-                        close(rh, ph) && close(rv, pv),
-                        "{}: dot at ({rh}, {rv}) vs ({ph}, {pv})",
+                        close(rh, eh) && close(rv, ev),
+                        "{}: dot at ({rh}, {rv}) vs ({eh}, {ev})",
                         line.text
                     );
                 }
-                (r, p) => panic!("{}: dot {r:?} vs {p:?}", line.text),
+                (r, e) => panic!("{}: dot {r:?} vs {e:?}", line.text),
             }
         }
     }

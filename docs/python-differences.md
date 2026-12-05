@@ -3,6 +3,10 @@
 Status: record (closed for new features since the freeze) · Front: — · Touches: parity tests in mathcore, document, render
 Dates: since 2026-11-21
 
+**History.** The parity tests were retired on 2026-12-04 (organization.md, "O8i as built") and
+this list is frozen. The regression tests (`tests/regression.rs` in mathcore, document and
+render) now hold today's behavior, these differences folded in.
+
 The parity tests' KNOWN_DIFFERENCES entries are explained here. Moved from ROADMAP.md word for word.
 
 ## Deliberate differences from the Python version
