@@ -309,3 +309,13 @@ a number in the row, set as a product in the column). Now:
   to 10 pt, then clips. Looked at: `editor_long_answer_wraps_*.png` (a Taylor series, an expand, a
   solve). Matrices, cases and columns are never broken inside. Tests: `display_math.rs`
   `a_long_line_breaks_*`, screenshot `a_long_answer_wraps_in_the_display_column`.
+
+**Constant rows show their value (2026-12-05, the user's report).** A row with no operation
+showed only what was written, so `sin(theta)` under `theta = 2` (or `a + 1`, `f(3)`) had no
+`= …`. Now `constant_value` (`display.rs`) gives a row whose expression has no variable left
+its value: the exact number when it simplifies to one (`a + 1 = 3`, `f(3) = 9`), else the
+decimal to six significant digits, as the log prints one (`sin θ = 0.909297`). Nothing for a
+bare number (`2`, `a = 2`), a row with a variable (`sin(x)`) or a value that isn't a finite
+real (`sqrt(-1)`). Tests: `display.rs` `a_row_whose_value_is_a_constant_shows_it`, screenshot
+`constant_rows_show_their_values` (looked at). Not done: the `θ` character typed itself is
+not the name `theta` (`θ = 2` is refused as a definition; Todos).

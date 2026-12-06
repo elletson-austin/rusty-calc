@@ -4,7 +4,7 @@
 use document::display::{Display, Shown, Worked, Written};
 use document::reading::Line;
 use document::{Document, ObjectId};
-use mathcore::{BinOp, Syntax};
+use mathcore::{BinOp, Expr, Number, Syntax};
 
 /// A document from texts (4 leading spaces is one indent level), and each line's id.
 fn doc_of(texts: &[&str]) -> (Document, Vec<ObjectId>) {
@@ -280,4 +280,26 @@ fn a_bare_jacobian_row_shows_its_matrix() {
     let texts = ["F(x, y) = (x^2*y, x + sin(y))", "jacobian(F)"];
     let shown = shown(&texts, 1);
     assert!(matches!(shown.result, Some(Worked::Matrix(_))), "{:?}", shown.result);
+}
+
+#[test]
+fn a_row_whose_value_is_a_constant_shows_it() {
+    // `sin(theta)` with `theta = 2` shows its value as `approx` would; an exact number
+    // stays exact (`a + 1` = 3, `f(3)` = 9, `b = a + 1` = 3)
+    let value = |texts: &[&str]| shown(texts, texts.len() - 1).result;
+    let exact = |n: i64| Some(Worked::Formula(Expr::int(n)));
+    match value(&["theta = 2", "sin(theta)"]) {
+        Some(Worked::Formula(Expr::Num(Number::Approx(v)))) => {
+            assert_eq!(v, 0.909297, "six significant digits")
+        }
+        other => panic!("sin(theta) = {other:?}"),
+    }
+    assert_eq!(value(&["a = 2", "a + 1"]), exact(3));
+    assert_eq!(value(&["a = 2", "b = a + 1"]), exact(3));
+    assert_eq!(value(&["f(x) = x^2", "f(3)"]), exact(9));
+    // nothing for a bare number, a row with a variable, or a value that isn't a real
+    assert_eq!(value(&["a = 2"]), None);
+    assert_eq!(value(&["a = 2", "2"]), None);
+    assert_eq!(value(&["a = 2", "sin(x)"]), None);
+    assert_eq!(value(&["a = 2", "sqrt(-1)"]), None);
 }

@@ -152,6 +152,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] view-2d.md's open items: curve width 2.5 pt, axis numbers with a halo, filled
       contour bands with a colorbar, focus on hover (round 14)
 - [ ] The #151617 background; focus for parametric curves; crossings across orientations
+- [ ] Greek letters typed as characters: `θ = 2` is refused ("Left side must be x, y, or z")
+      and `sin(θ)` is an unknown variable; `θ` should be the name `theta` (the tokenizer and
+      `definitions.rs`'s ASCII-only name checks)
 
 ## Homemade CAS (docs/design/cas/; whenever it's fun)
 - [x] Canonical forms: flatten, order and collect terms (so `x + 1` and `1 + x` match), exact

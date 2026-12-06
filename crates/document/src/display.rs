@@ -16,9 +16,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
-    Answer, Definition, Definitions, Eigen, Expr, FIELD_MARK, Matrix, Simplified, Syntax, Tag,
-    component_name, eigen_call, expand_calculus, parse_with, read_syntax, rewrite_values, simplify,
-    simplify_keeping_form, split_tuple,
+    Answer, Definition, Definitions, Eigen, Expr, FIELD_MARK, Matrix, Number, Simplified, Syntax, Tag,
+    compile, component_name, eigen_call, expand_calculus, free_vars, parse_with, read_syntax, rewrite_values,
+    simplify, simplify_keeping_form, split_tuple,
 };
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -307,9 +307,34 @@ fn formula_result(text: &str, written: &Written, defs: &Definitions) -> Option<W
         return Some(Worked::Matrix(matrix));
     }
     if !has_operation(syntax) {
-        return None;
+        return constant_value(text, syntax, defs);
     }
     worked_out(text, defs).ok().map(|(_, simplified)| Worked::Formula(simplified.to_expr()))
+}
+
+/// A row with no operation whose value is a constant (`sin(theta)` with `theta = 2`, `a + 1`,
+/// `f(2)`): that value, exact when it simplifies to a number, else the decimal `approx`
+/// would give. Nothing for a bare number (`2`, the right side of `a = 2`), for a row with a
+/// variable left in it, or where the value isn't a finite real.
+fn constant_value(text: &str, syntax: &Syntax, defs: &Definitions) -> Option<Worked> {
+    if matches!(syntax, Syntax::Num(_)) {
+        return None;
+    }
+    let (expr, simplified) = worked_out(text, defs).ok()?;
+    if !free_vars(&expr).is_empty() {
+        return None;
+    }
+    let value = simplified.to_expr();
+    if matches!(value, Expr::Num(_)) {
+        return Some(Worked::Formula(value));
+    }
+    let number = compile(&expr, &[]).ok()?.eval(&[]);
+    if !number.is_finite() {
+        return None;
+    }
+    // six significant digits, as the log prints a decimal (`sin θ = 0.909297`)
+    let shown: f64 = format!("{number:.5e}").parse().ok()?;
+    Some(Worked::Formula(Expr::Num(Number::Approx(shown))))
 }
 
 /// `text` worked out as `show` and the display column both show it: parsed, every

@@ -1184,6 +1184,21 @@ fn a_long_answer_wraps_in_the_display_column() {
     }
 }
 
+/// A row whose value is a constant shows it in the display column (`sin θ = 0.909297`), exact
+/// when it is a number (`a + 1 = 3`); a bare number shows only itself.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn constant_rows_show_their_values() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "theta = 2\nsin(theta)\na = 2\na + 1\nf(x) = x^2\nf(3)\nb = sin(a)*f(2)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        harness.run();
+        shot(&mut harness, "editor_constant_values", scale);
+    }
+}
+
 /// Greek names typed spelled out (lang/greek.rs): highlighted as one name each, shown as their
 /// letter alone in the display column, defined or not (`theta` is θ, never t·h·e·t·a).
 #[test]
