@@ -8,9 +8,10 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 ## Start here (as of 2026-12-05)
 
 **Next:** C4i and R3 (not yet chosen). O8j is a command now, not an agent step: `cargo mutants-all`
-(unattended, ~2–3 days, not a gate; run when the machine is idle). Most recent (2026-12-05), round 12 A and B: the U bundle (a bare `jacobian(F)`
-row shown; `A/0`, `v/0` a division-by-zero error; the display column wraps; hessdet's J form
-traced and fixed; `display.md`, `derivatives.md`) and O8f, a `Var` type (`organization.md`).
+(unattended, ~2–3 days, not a gate; run when the machine is idle). Then Todos' bug found by
+round 13 (a system's "a = 0" leftover). Most recent (2026-12-05), round 13: tests for the
+gaps `cargo llvm-cov` showed (lines 91.1% → 92.9%); `diff` of a root sum whose polynomial
+moves with x refused (it answered 0). Round 12: the U bundle and O8f `Var`.
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4h done. Next: roots in x that depend on parameters; equality guards
@@ -23,7 +24,7 @@ What each front offers next, alphabetically (details under "Fronts"):
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
   reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
   the Python parity tests). Done: O7b, O7f, O7g, O8a–O8e, O8g–O8i, O8k; `meshes.rs`
-  split; `canon.rs`, `actions.rs` split (round 10); O7a (round 11); O8f (round 12). O8j a command (round 12): `cargo mutants-all`, run when idle.
+  split; `canon.rs`, `actions.rs` split (round 10); O7a (round 11); O8f (round 12). O8j a command (round 12): `cargo mutants-all`, run when idle. Coverage (round 13, `cargo llvm-cov --workspace --html`): lines 91.1% → 92.9%; mathcore 97.1%, typeset 97.2%, document 96.6%, render 97.5%, app 62.3% (GPU code needs `--ignored`).
 - **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan

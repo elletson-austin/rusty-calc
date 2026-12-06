@@ -91,6 +91,17 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] A sum past 100,000 terms says why it has no value (today the plot is just empty there)
 - [ ] Numeric roots as dots on the plot; the app's camera x range into `solve`
 - [ ] Closed forms for sums (Σk, geometric); antiderivatives of piecewise functions
+- [ ] Bug (found 2026-12-05 by round 13's coverage tests, not fixed): `solve(a*x + y = 1,
+      2*a*x + 2*y = 3, x, y)` says "solutions only where a = 0", but it has none for any a
+      (row 2 − 2·row 1 is 0 = 1). C4g's fraction-free elimination multiplies by the pivot a,
+      so the leftover row is `a`, not 1; the case a = 0 needs its own elimination.
+      `x + y = a, 2x + 2y = 3` (leftover `3 - 2a`) is right.
+- [ ] Found by round 13's coverage tests, not wrong answers (2026-12-05): not integrated:
+      `e^x*x^2*e^(-x)` ("past the Risch algorithm's bounds", it's x³/3), `1/(2x+1)^(1/2)`
+      (while `(3x+2)^(-1/2)` is), `sqrt(1-x^2)`, `x*sec(x)^2`. `acot(x) = 5` keeps a false
+      guard `{0 < 5 < pi}` undecided; `x^-3 = 8` keeps undecided `≠ 0` guards on its ℂ roots;
+      `eigen` of [[0,0,2],[1,0,0],[0,1,0]] (and `solve(x^3 = 2)`) lists only the real root,
+      no note of the ℂ pair; `Matrix::new` accepts an unsimplified `1/0` entry.
 - [ ] Possible bug (found 2026-12-05 in round 10's review, also on main 413760b, not
       looked into): `solve(a*x^4 - a = 0, x)` is `x = -1^0.25 or x = 1^0.25 {a ≠ 0}` and
       `a*x^4 - 16*a = 0` gives `16^0.25`: C4d's isolation leaves c^(1/4) unreduced (Canon
