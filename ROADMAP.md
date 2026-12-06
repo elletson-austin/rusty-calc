@@ -7,9 +7,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-05)
 
-**Next:** C4i and R3 (not yet chosen). O8j is a command now, not an agent step: `cargo mutants-all`
-(unattended, ~2–3 days, not a gate; run when the machine is idle). Then Todos' bug found by
-round 13 (a system's "a = 0" leftover). Most recent (2026-12-05), round 13: tests for the
+**Next:** C4i, R3 (not chosen), Todos' round 13 bug (a system's "a = 0" leftover); O8j
+is `cargo mutants-all`, run when idle. Most recent (2026-12-05), round 13: tests for the
 gaps `cargo llvm-cov` showed (lines 91.1% → 92.9%); `diff` of a root sum whose polynomial
 moves with x refused (it answered 0). Round 12: the U bundle and O8f `Var`.
 What each front offers next, alphabetically (details under "Fronts"):
