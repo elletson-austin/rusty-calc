@@ -226,6 +226,102 @@ fn not_found_says_why_when_outside_what_risch_decides() {
 }
 
 #[test]
+fn risch_says_why_a_tower_isnt_read() {
+    let message = |text: &str| antiderivative(&p(text), "x").unwrap_err().message;
+    for (text, why) in [
+        // e^(x + 1) beside e^x: e^1 isn't rational; ln(2x) beside ln x: ln 2 isn't
+        ("e^x*e^(x + 1)", "the constant e^1 isn't rational"),
+        ("ln(x)*ln(2*x)", "the constant ln(2) isn't rational"),
+        ("beta(x, 2)", "beta isn't one of ln, exp and atan"),
+    ] {
+        let message = message(text);
+        assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
+        assert!(message.contains(why), "{text}: {message}");
+    }
+}
+
+/// Hyperbolic functions are read as exps (sinh, cosh and their reciprocals, atanh and acoth
+/// as logs): Stewart §6.9's table, each answer differentiated back by `integral`.
+#[test]
+fn hyperbolic_integrands_through_exps() {
+    for text in [
+        "sech(x)",
+        "csch(x)",
+        "coth(x)",
+        "tanh(x)^2",
+        "sech(x)^3",
+        "atanh(x)",
+        "acoth(x)",
+        "1/(1 - x^2)*atanh(x)",
+        "1/(e^x + e^(-x))",
+    ] {
+        integral(text);
+    }
+    assert_eq!(integral("sech(x)"), "2*atan(e^x)");
+    assert_eq!(integral("csch(x)"), "ln(abs(e^x - 1)) - ln(abs(e^x + 1))");
+    assert_eq!(integral("coth(x)"), "-x + ln(abs((e^x)^2 - 1))"); // ln sinh x, up to a constant
+    assert_eq!(integral("1/(1 - x^2)*atanh(x)"), "atanh(x)^2/2");
+    // no elementary antiderivative: x tanh x is a dilogarithm
+    assert_eq!(
+        antiderivative(&p("x*tanh(x)"), "x").unwrap_err().message,
+        "x*tanh(x) has no elementary antiderivative"
+    );
+}
+
+#[test]
+fn constants_and_relations_in_towers() {
+    for text in [
+        "ln(2*x)",
+        "ln(x) + ln(2*x)",
+        "ln(2*x)/x",
+        "ln(x^2)/x",
+        "ln(x)*ln(x^2)/x",
+        "atan(-x)/(x^2 + 1)",
+        "atan(1/x)/(x^2 + 1)",
+        "atan(x)/(x^2 + 1)",
+        "ln(1/x)/x",
+        "ln(abs(x))/x",
+        "e^x*e^(2*x)",
+        "e^(e^x)*e^x",
+        "e^(e^x + x)",
+        "x^x*(ln(x) + 1)",
+        "ln(ln(x))/x",
+        "ln(x)/(x + 1)^2",
+        "ln(x + 1)",
+        "ln(x)/x^2",
+        "ln(x)^3/x",
+        "1/(x*ln(x)^2)",
+        "e^x*(1/x - 1/x^2)",
+        "atan(2)*e^x",
+    ] {
+        integral(text);
+    }
+    assert_eq!(integral("ln(x)/(x + 1)^2"), "ln(abs(x)) - ln(abs(x + 1)) - ln(x)/(x + 1)");
+    assert_eq!(integral("e^x*(1/x - 1/x^2)"), "e^x/x");
+    assert_eq!(integral("ln(ln(x))/x"), "ln(x)*ln(ln(x)) - ln(x)");
+    // non-elementary, each decided: Ei (e^x ln x, e^(2x) ln x), the dilogarithm (ln x/(x² + 1)),
+    // erf (e^(-x²/2))
+    for text in
+        ["ln(x)*e^x", "e^(2*x)*ln(x)", "atan(x)*e^x", "ln(x)/(x^2 + 1)", "e^(-x^2/2)", "1/(x^2*ln(x)^2)"]
+    {
+        let message = antiderivative(&p(text), "x").unwrap_err().message;
+        assert!(message.ends_with("has no elementary antiderivative"), "{text}: {message}");
+    }
+}
+
+#[test]
+fn rational_functions_over_the_rationals() {
+    for text in
+        ["x/(x^3 + 1)", "1/(x^3 - x)", "(x^4 + 1)/(x^6 + 1)", "e^x/(e^x + 1)^2", "ln(x)/(x*(ln(x)^2 + 1))"]
+    {
+        integral(text);
+    }
+    // (x⁴ + 1)/(x⁶ + 1) = 1/(x² + 1) + x²/(x⁶ + 1): atan x + atan(x³)/3
+    assert_eq!(integral("(x^4 + 1)/(x^6 + 1)"), "atan(x^3)/3 + atan(x)");
+    assert_eq!(integral("1/(x^3 - x)"), "(ln(abs(x - 1)) - 2*ln(abs(x)) + ln(abs(x + 1)))/2");
+}
+
+#[test]
 fn risch_proves_there_is_none() {
     // I3e1: one ln or atan over ℚ(x), decided. The residue at ln x = 0 isn't a constant
     // (1/ln x, the logarithmic integral; x/ln x); or the top coefficient isn't Db + c·Dt
