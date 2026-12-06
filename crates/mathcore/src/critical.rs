@@ -8,13 +8,16 @@
 //! ```
 //!
 //! The search is `numeric/find_critical.rs` (Newton's method from a grid of seeds). It is
-//! numeric and approximate; the range is an argument, never guessed.
+//! numeric and approximate; the range is an argument, never guessed. `.exact()` tries
+//! first to solve ∇f = 0 exactly (`critical_exact.rs`), over the whole plane.
 
 use crate::axis::Axis;
 use crate::cas::calculus::diff;
+use crate::critical_exact::{ExactCritical, exact_critical};
 use crate::equation::Equation;
 use crate::hessdet::Verdict;
 use crate::lang::error::{MathError, Result};
+use crate::lang::expr::Expr;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
 
@@ -30,6 +33,7 @@ const TYPICAL_ITERATIONS: usize = 10;
 pub struct CriticalSurface {
     /// The surface's two inputs, in the order the points give them.
     pub inputs: [Axis; 2],
+    expr: Expr,
     f: Compiled,
     fx: Compiled,
     fy: Compiled,
@@ -67,7 +71,14 @@ impl CriticalSurface {
         let f = compile(&surface.expr, &names)?;
         let fx = compile(&diff(&surface.expr, names[0])?, &names)?;
         let fy = compile(&diff(&surface.expr, names[1])?, &names)?;
-        Ok(CriticalSurface { inputs: [a, b], f, fx, fy })
+        Ok(CriticalSurface { inputs: [a, b], expr: surface.expr.clone(), f, fx, fy })
+    }
+
+    /// Every critical point, exactly and over the whole plane (not a range), found by
+    /// isolation or resultants and classified with exact numbers: `critical_exact.rs`. An
+    /// error when no exact method answers; `find` is the numeric search then.
+    pub fn exact(&self) -> Result<ExactCritical> {
+        exact_critical(&self.expr, [self.inputs[0].name(), self.inputs[1].name()])
     }
 
     /// About how many evaluations of f a search takes: every seed's typical steps, four

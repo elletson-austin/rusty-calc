@@ -21,18 +21,64 @@ fn printed(session: &Session, command: &str) -> Vec<String> {
     session.log()[before..].iter().filter(|m| m.level == Level::Info).map(|m| m.text.clone()).collect()
 }
 
+/// A surface no exact method solves (x occurs twice inside a sine): the numeric search.
+const HARD: &str = "x^2 + y^2 - 2x + sin(x*y)/10";
+
 #[test]
-fn critical_prints_a_line_per_point_and_says_the_range() {
+fn critical_prints_a_line_per_point_and_says_how_it_was_found() {
     let s = run(&["f(x, y) = x^3 - 3x + y^2"]);
     let lines = printed(&s, "critical(f)");
     assert_eq!(
         lines,
         [
-            "critical points in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate:",
-            "(x, y) ≈ (-1, 0), z ≈ 2: saddle",
-            "(x, y) ≈ (1, 0), z ≈ -2: min",
+            "critical points, exact (isolation):",
+            "(x, y) = (-1, 0), z = 2: saddle",
+            "(x, y) = (1, 0), z = -2: min",
         ]
     );
+}
+
+#[test]
+fn exact_points_by_resultants_and_isolation() {
+    let s = Session::default();
+    assert_eq!(
+        printed(&s, "critical(x^3 - 3x*y + y^3)"),
+        [
+            "critical points, exact (isolation):",
+            "(x, y) = (0, 0), z = 0: saddle",
+            "(x, y) = (1, 1), z = -1: min"
+        ]
+    );
+    let lines = printed(&s, "critical(x^3*y + x*y^3 - x*y)");
+    assert_eq!(lines[0], "critical points, exact (isolation and resultants):");
+    assert!(lines.contains(&"(x, y) = (0.5, -0.5), z = 0.125: max".to_string()), "{lines:?}");
+    assert_eq!(lines.len(), 10);
+}
+
+#[test]
+fn a_family_says_so_and_does_not_list_within_a_range() {
+    let lines = printed(&Session::default(), "critical(sin(x)*sin(y))");
+    assert_eq!(
+        lines,
+        [
+            "critical points, exact (isolation), infinitely many:",
+            "(x, y) = (pi*m, pi*k) {k, m in Z}, z = 0: saddle",
+            "(x, y) = (pi/2 + pi*m, pi/2 + pi*k) {k, m in Z}, z = 1: max, or z = -1: min",
+        ]
+    );
+}
+
+#[test]
+fn no_critical_points_is_an_exact_answer_too() {
+    assert_eq!(printed(&Session::default(), "critical(x + y)"), ["no critical points, exact"]);
+    // 1/(x² + y²) has its only stationary point where it isn't defined
+    assert_eq!(printed(&Session::default(), "critical(1/(x^2 + y^2))"), ["no critical points, exact (isolation)"]);
+}
+
+#[test]
+fn a_curve_of_critical_points_falls_to_the_numeric_search() {
+    let lines = printed(&Session::default(), "critical(x^2*y^2)");
+    assert!(lines[0].starts_with("critical points in -10 ≤ x ≤ 10"), "{lines:?}");
 }
 
 #[test]
@@ -40,15 +86,13 @@ fn critical_takes_an_expression_or_an_equation_and_uses_the_views_range() {
     let s = run(&["range x 0 5", "range y -1 1"]);
     // the view is 3D here: the ranges above are the 2D ones (view xy), so use the box's
     let s = run_in(&s, &["view xy", "range x 0 5", "range y -1 1"]);
-    assert_eq!(
-        printed(&s, "critical(x^3 - 3x + y^2)"),
-        ["critical points in 0 ≤ x ≤ 5, -1 ≤ y ≤ 1, approximate:", "(x, y) ≈ (1, 0), z ≈ -2: min"]
-    );
-    assert_eq!(printed(&s, "critical(z = 1 - x^2 - y^2)").last().unwrap(), "(x, y) ≈ (0, 0), z ≈ 1: max");
-    assert_eq!(
-        printed(&s, "critical(x + y)"),
-        ["no critical points found in 0 ≤ x ≤ 5, -1 ≤ y ≤ 1, approximate"]
-    );
+    let lines = printed(&s, &format!("critical({HARD})"));
+    assert_eq!(lines[0], "critical points in 0 ≤ x ≤ 5, -1 ≤ y ≤ 1, approximate:");
+    assert!(lines[1].starts_with("(x, y) ≈ (1.0"), "{lines:?}");
+    assert!(lines[1].ends_with(": min"), "{lines:?}");
+    assert_eq!(lines.len(), 2);
+    // an exact answer is over the whole plane, not the view's range
+    assert_eq!(printed(&s, "critical(z = 1 - x^2 - y^2)").last().unwrap(), "(x, y) = (0, 0), z = 1: max");
 }
 
 fn run_in(session: &Session, lines: &[&str]) -> Session {
@@ -62,7 +106,7 @@ fn run_in(session: &Session, lines: &[&str]) -> Session {
 #[test]
 fn a_point_the_test_cannot_classify_says_so() {
     let lines = printed(&Session::default(), "critical(x^4 + y^4)");
-    assert_eq!(lines.last().unwrap(), "(x, y) ≈ (0, 0), z ≈ 0: test fails");
+    assert_eq!(lines.last().unwrap(), "(x, y) = (0, 0), z = 0: test fails");
 }
 
 #[test]

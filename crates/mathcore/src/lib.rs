@@ -32,6 +32,7 @@ mod numeric;
 
 mod axis;
 mod critical;
+mod critical_exact;
 mod defined;
 mod definitions;
 mod derivative_paths;
@@ -66,7 +67,11 @@ pub use cas::factor::{PolyFactors, factor};
 pub use cas::integrate::{Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, definite};
 pub use cas::linear::{MAX_UNKNOWNS, elimination_work, nullspace, solve_linear};
 pub use cas::poly::{MAX_POLY_DEGREE, MAX_SEQUENCE_WORK, Poly, SquareFree, Subresultants};
+pub use cas::resultant::{MAX_SYLVESTER, resultant};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
+pub use cas::stationary::{
+    FAMILY_SAMPLES, MAX_CANDIDATES, MAX_FACTORS, MAX_STATIONARY_POINTS, Stationary, index_names, solve_stationary,
+};
 pub use cas::solve::{Solutions, solve_equation};
 pub use cas::system::{MAX_SYSTEM, MAX_SYSTEM_WORK, SystemSolutions, solve_system};
 pub use cas::trig_integrals::MAX_TRIG_POWER;
@@ -107,6 +112,7 @@ pub use solve::{Answer, NumericRoots, solve_in, solve_with};
 
 pub use axis::{Axis, Point};
 pub use critical::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
+pub use critical_exact::{ExactCritical, ExactOutcome, ExactPoint, INDEX_TRIES, exact_critical};
 pub use defined::Definitions;
 pub use definitions::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,

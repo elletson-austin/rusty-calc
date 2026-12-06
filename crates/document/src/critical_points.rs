@@ -2,12 +2,14 @@
 //! critical-points.md, front S). Pure actions like the others; this file exists because
 //! `actions.rs` is at its length cap.
 //!
-//! `critical(f)` prints one line per critical point of the surface `f` over the view's
-//! ranges, `(x, y) ≈ (0, 0), f ≈ 1: max`, after a line that says the range and that the
-//! answer is approximate. Nothing in the document changes.
+//! `critical(f)` prints one line per critical point of the surface `f`: exactly when ∇f = 0
+//! can be solved (`critical points, exact (isolation):` then `(x, y) = (1, 1), z = -1:
+//! min`, over the whole plane), else over the view's ranges, `(x, y) ≈ (0, 0), z ≈ 1: max`,
+//! after a line that says the range and that the answer is approximate. Nothing in the
+//! document changes.
 
 use mathcore::{
-    CriticalPoints, CriticalSurface, Equation, MAX_CRITICAL_POINTS, parse_equation_with, split_tuple,
+    CriticalPoints, CriticalSurface, Equation, ExactCritical, MAX_CRITICAL_POINTS, parse_equation_with, split_tuple,
     verdict_word,
 };
 
@@ -46,6 +48,14 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Err(why) => return fail(doc, why),
     };
     let [a, b] = search.inputs;
+    // exact first, over the whole plane; when no exact method answers, the numeric search
+    if let Ok(exact) = search.exact() {
+        let lines = exact_lines(&surface, &exact, [a.name(), b.name()]);
+        let info = |text: String| Message { level: Level::Info, text };
+        let mut messages = vec![info(exact_header(&exact))];
+        messages.extend(lines.iter().cloned().map(info));
+        return Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) };
+    }
     let (x, y) = (doc.view().range_in(a), doc.view().range_in(b));
     let found = match search.find(x, y) {
         Ok(found) => found,
@@ -68,6 +78,46 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));
     Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
+}
+
+/// The line before an exact answer, saying how it was found: `critical points, exact
+/// (isolation):`, `critical points, exact (resultants), infinitely many:`, `no critical
+/// points, exact`.
+fn exact_header(found: &ExactCritical) -> String {
+    let how = match found.method() {
+        "" => String::new(),
+        method => format!(" ({method})"),
+    };
+    if found.points.is_empty() {
+        format!("no critical points, exact{how}")
+    } else if found.infinite() {
+        format!("critical points, exact{how}, infinitely many:")
+    } else {
+        format!("critical points, exact{how}:")
+    }
+}
+
+/// One line per exact point: `(x, y) = (1, 1), z = -1: min`. A family says its whole numbers
+/// in braces and lists each (height, verdict) its indices give:
+/// `(x, y) = (pi/2 + pi*m, pi/2 + pi*k) {m, k in Z}, z = 1: max, or z = -1: min`.
+fn exact_lines(surface: &Equation, found: &ExactCritical, names: [&str; 2]) -> Vec<String> {
+    found
+        .points
+        .iter()
+        .map(|p| {
+            let family = if p.indices.is_empty() {
+                String::new()
+            } else {
+                format!(" {{{} in Z}}", p.indices.join(", "))
+            };
+            let outcomes: Vec<String> = p
+                .outcomes
+                .iter()
+                .map(|o| format!("{} = {}: {}", surface.output, o.value, verdict_word(o.verdict)))
+                .collect();
+            format!("({}, {}) = ({}, {}){family}, {}", names[0], names[1], p.at[0], p.at[1], outcomes.join(", or "))
+        })
+        .collect()
 }
 
 /// One line per point: `(x, y) ≈ (0, 0), f ≈ 1: max`, then a line saying so if more were
