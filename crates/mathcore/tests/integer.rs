@@ -225,3 +225,44 @@ fn content_is_the_gcd_of_numerators_over_the_lcm_of_denominators() {
     let lcm = big(p).checked_mul(&big(p + 1)).unwrap();
     assert_eq!(Rational::content(&[r(1, p), r(1, p + 1)]), Rational::of(n(1), lcm));
 }
+
+// O8j: numbers modulo a prime (exact/modp.rs), whose operators cargo-mutants found
+// unchecked (`+` in `checked_add`, `-` in `p - 2` of `inverse` passed every test).
+
+#[test]
+fn modp_field_operations_are_checked_against_residues() {
+    use mathcore::{Field, ModP};
+    for p in [2u64, 3, 7, 101, 65_537, 2_147_483_629] {
+        for a in [0, 1, 2, p - 1, p / 2, p / 3 + 1] {
+            for b in [0, 1, 3, p - 1, p / 2] {
+                let (x, y) = (ModP::new(a, p), ModP::new(b, p));
+                let (a, b) = (a % p, b % p);
+                assert_eq!(x.checked_add(&y).unwrap().value(), (a + b) % p, "{a}+{b} mod {p}");
+                assert_eq!(x.checked_sub(&y).unwrap().value(), (a + p - b) % p, "{a}-{b} mod {p}");
+                assert_eq!(x.checked_mul(&y).unwrap().value(), a * b % p, "{a}*{b} mod {p}");
+                assert_eq!((x + y).value(), (a + b) % p);
+                assert_eq!((x - y).value(), (a + p - b) % p);
+                assert_eq!((x * y).value(), a * b % p);
+                assert_eq!(x.negate().value(), (p - a) % p);
+                match x.inverse() {
+                    None => assert_eq!(a, 0),
+                    Some(inv) => {
+                        assert_eq!((x * inv).value(), 1, "{a} * 1/{a} mod {p}");
+                        if b != 0 {
+                            assert_eq!(y.checked_div(&x).map(|q| (q * x).value()), Some(b), "{b}/{a} mod {p}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn modp_of_integers_and_debug_text() {
+    use mathcore::ModP;
+    assert_eq!(ModP::of(&n(-10), 7).value(), 4);
+    assert_eq!(ModP::of(&n(-14), 7).value(), 0);
+    assert_eq!(ModP::of(&n(10), 7).value(), 3);
+    assert_eq!(format!("{:?}", ModP::new(5, 7)), "5 (mod 7)");
+}
