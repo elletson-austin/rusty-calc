@@ -123,8 +123,15 @@ impl Shot {
 
 /// Every plot's color shows up on screen.
 fn assert_all_plots_visible(harness: &Harness<'static, CalcApp>, shot: &Shot) {
+    let flat = matches!(harness.state().viewport.camera(), Camera::Flat(_));
     for (_, plot) in harness.state().session.doc().plots() {
-        let count = shot.count(plot.color());
+        // a contour in a 2D view is filled bands in the colour map's colours, not the plot's
+        // colour: look for coloured (not grey) pixels
+        let count = if flat && matches!(plot.kind(), document::PlotKind::Contour { .. }) {
+            shot.pixels.iter().filter(|p| p.iter().max().unwrap() - p.iter().min().unwrap() > 60).count()
+        } else {
+            shot.count(plot.color())
+        };
         assert!(
             count > shot.visible(30.0),
             "{} '{}' isn't on screen ({count} pixels)",
@@ -623,6 +630,37 @@ fn the_axes_are_numbered_at_every_whole_number() {
 
         run(&mut harness, &["view xz", "z = x^2/4"]);
         shot(&mut harness, "2d_ticks_xz", scale);
+    }
+}
+
+/// Contours as filled bands with labelled index lines, and a colorbar in the corner. The
+/// PNGs are the check: `filled_contour_*.png` (z of x and y), `filled_contour_yz_*.png` (x of
+/// y and z, in the yz view), `filled_contour_curve_*.png` (a curve drawn over the bands).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_contour_is_filled_with_a_colorbar() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "range x -8 8", "range y -8 8", "contour z = x^2 + y^2 every 2"]);
+        let filled = shot(&mut harness, "filled_contour", scale);
+        let viridis_start = render::colormap::colormap(0.0);
+        // the middle of the view is the lowest band: viridis's dark purple
+        let (cx, cy) = (filled.width / 2 + 3, filled.height / 2 + 3);
+        let centre = filled.at(cx, cy).map(i32::from);
+        let want = viridis_start.map(|c| (c * 255.0).round() as i32);
+        assert!((0..3).all(|k| (centre[k] - want[k]).abs() < 40), "centre {centre:?}, want {want:?}");
+        // the colorbar in the bottom right shows the top of the map (yellow)
+        let yellow = filled.count_in([0.992, 0.906, 0.145], (0.8, 0.45, 1.0, 1.0));
+        assert!(yellow > filled.visible(15.0), "the colorbar's top block ({yellow} pixels)");
+        // many colours: the bands are not one flat fill
+        assert!(filled.spread() > 20.0);
+
+        // a curve over the bands, and the same in another plane with other variables
+        run(&mut harness, &["y = x/2"]);
+        shot(&mut harness, "filled_contour_curve", scale);
+        run(&mut harness, &["view yz", "contour x = y*z every 4"]);
+        shot(&mut harness, "filled_contour_yz", scale);
     }
 }
 

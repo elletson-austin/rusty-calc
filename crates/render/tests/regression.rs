@@ -10,8 +10,28 @@ use document::{Plane, Plot, PlotKind};
 use mathcore::parse_equation;
 use render::{DEFAULT_BOUNDS, Place, Region, grid_mesh, plot_mesh};
 
+/// A mesh's vertices: a 2D contour's are its level lines (the filled bands: `band_vertex_counts`).
 fn vertex_count(plot: &Plot, region: Region) -> usize {
-    plot_mesh(plot, region).map_or(0, |mesh| mesh.vertex_count())
+    let flat_contour =
+        matches!(plot.kind(), PlotKind::Contour { .. }) && matches!(region, Region::Plane { .. });
+    let mesh = if flat_contour { render::contour_lines_mesh(plot, region) } else { plot_mesh(plot, region) };
+    mesh.map_or(0, |mesh| mesh.vertex_count())
+}
+
+/// The filled bands of 2D contours: triangles cut from the 120 x 120 grid (decided 2026-12-05,
+/// view-2d.md, "Filled contours as built").
+#[test]
+fn band_vertex_counts() {
+    let cases = [
+        ("z = x*y", Plane::Xy, (-3.0, 3.0), (-2.0, 2.0), 99390),
+        ("x = y*z", Plane::Yz, (-4.0, 4.0), (-3.0, 3.0), 99390),
+    ];
+    for (text, plane, h_range, v_range, expected) in cases {
+        let eq = parse_equation(text).unwrap();
+        let plot = Plot::new(eq, [1.0, 0.0, 0.0], PlotKind::Contour { interval: None }).unwrap();
+        let mesh = plot_mesh(&plot, Region::Plane { plane, h_range, v_range }).expect("bands");
+        assert_eq!(mesh.vertex_count(), expected, "{text}");
+    }
 }
 
 #[test]

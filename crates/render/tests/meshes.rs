@@ -303,7 +303,10 @@ fn contour_in_3d_floats_at_each_level() {
 
 #[test]
 fn contour_in_its_plane_is_flat_and_uses_visible_range() {
-    let mesh = plot_mesh(&contour("z = x^2 + y^2", Some(1.0)), plane(Plane::Xy, (-1.2, 1.2), (-1.2, 1.2)));
+    let mesh = render::contour_lines_mesh(
+        &contour("z = x^2 + y^2", Some(1.0)),
+        plane(Plane::Xy, (-1.2, 1.2), (-1.2, 1.2)),
+    );
     let vertices = lines(mesh);
     let sqrt2 = std::f32::consts::SQRT_2;
     let mut on_unit_circle = 0;
@@ -736,19 +739,21 @@ fn level_labels(mesh: &Mesh) -> Vec<&Label> {
 #[test]
 fn contour_levels_are_labelled_on_their_curves_in_2d() {
     let region = plane(Plane::Xy, (-4.0, 4.0), (-4.0, 4.0));
-    let mesh = plot_mesh(&contour("z = x^2 + y^2", Some(2.0)), region).unwrap();
+    // levels every 1 up to 32: 31 of them, so every 10th (10, 20, 30) is an index line,
+    // and only those are labelled
+    let mesh = render::contour_lines_mesh(&contour("z = x^2 + y^2", Some(1.0)), region).unwrap();
     let labels = level_labels(&mesh);
-    assert!(labels.len() >= 3, "{labels:?}");
+    assert!(!labels.is_empty(), "{labels:?}"); // (20 and 30 are past the middle of the window)
     let mut seen = Vec::new();
     for label in &labels {
         let level: f64 = label.text.parse().unwrap();
-        assert!(level > 0.0 && level % 2.0 == 0.0, "a level's value: {}", label.text);
+        assert!(level > 0.0 && level % 10.0 == 0.0, "an index level's value: {}", label.text);
         assert!(!seen.contains(&level), "each level once");
         seen.push(level);
         let [x, y, z] = label.anchor;
         assert!(((x * x + y * y) - level).abs() < 0.1 * level, "on its curve: {label:?}");
         assert!(x.abs() < 3.7 && y.abs() < 3.7 && z == 0.0, "inside the view, flat: {label:?}");
-        assert_eq!(label.color, RED);
+        assert!(label.color.iter().all(|c| *c > 0.9), "light, over the bands");
     }
     // not crowded: every two are well apart (a twelfth of the region: about an eighth of the
     // view, which is two thirds of the sampling window)
@@ -952,10 +957,14 @@ fn a_restriction_can_use_the_output() {
 #[test]
 fn restricted_contours_and_arrows_stay_inside() {
     let region = plane(Plane::Xy, (-4.0, 4.0), (-4.0, 4.0));
-    let mesh = plot_mesh(&drawn("z = x^2 + y^2", "contour every 2 {y >= 0}"), region).unwrap();
+    let plot = drawn("z = x^2 + y^2", "contour every 2 {y >= 0}");
+    let mesh = render::contour_lines_mesh(&plot, region).unwrap();
     let Shape::Lines(vertices) = &mesh.shape else { panic!() };
     assert!(vertices.iter().all(|v| v.position[1] >= -1e-4));
     assert!(mesh.labels.iter().all(|l| l.anchor[1] >= 0.0), "labels too");
+    // the filled bands are cut at the region's edge too
+    let Some(Mesh { shape: Shape::Triangles(bands), .. }) = plot_mesh(&plot, region) else { panic!() };
+    assert!(!bands.is_empty() && bands.iter().all(|v| v.position[1] >= -1e-4));
     // arrows whole, each kept by where its tail is
     let arrows = lines(plot_mesh(&drawn("z = x^2 + y^2", "gradient {x > 0}"), region));
     assert_eq!(arrows.len() % 6, 0, "whole arrows");

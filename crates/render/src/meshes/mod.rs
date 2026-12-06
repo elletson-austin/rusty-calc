@@ -21,6 +21,7 @@
 //! was public in the single file is re-exported here, so paths didn't change.
 
 mod axes;
+mod bands;
 mod contours;
 mod critical;
 mod curves;
@@ -45,6 +46,7 @@ use regions::restricted;
 use surfaces::surface_mesh;
 
 pub use axes::{BOX_EDGES, NearWalls, axes_mesh, near_walls};
+pub use bands::{Colorbar, colorbar};
 pub use curves::curve_axis_in_plane;
 pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, TANGENT_PATCH, point_shown};
 pub use grid::{GridLevel, grid_mesh, grid_number, label_values};
@@ -215,6 +217,18 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     // (a plot's name in a 2D view is a row of the legend, not a label at the end of its
     // curve: legend.rs)
     Some(mesh)
+}
+
+/// The level lines drawn over a contour's filled bands in a 2D region (`bands.rs`): the thin
+/// ones and the labelled index lines. `None` for anything else.
+#[must_use]
+pub fn contour_lines_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let PlotKind::Contour { interval } = plot.kind() else { return None };
+    let mesh = bands::lines_over_bands(plot, interval, region)?;
+    match region_test(plot) {
+        Some(m) => restricted(mesh, &m, false),
+        None => Some(mesh),
+    }
 }
 
 /// How much wider the hovered curve is drawn, and how far its color moves toward white.

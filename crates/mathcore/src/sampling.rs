@@ -81,6 +81,25 @@ pub struct ContourLevel {
     pub segments: Vec<Segment3>,
 }
 
+/// A 2-input equation's values on an n × n grid: `values.get(row, col)` is f(u[col], v[row]).
+/// What the level curves are found in, and what filled bands are cut from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldSamples {
+    pub u: Vec<f64>,
+    pub v: Vec<f64>,
+    pub values: Grid<f64>,
+}
+
+/// `eq` sampled on an n × n grid over `range1` (for `eq.inputs[0]`) and `range2`.
+pub fn sample_field(eq: &Equation, range1: (f64, f64), range2: (f64, f64), n: usize) -> Result<FieldSamples> {
+    if eq.inputs.len() != 2 {
+        return Err(MathError::new(format!("'{}' needs 2 inputs to be sampled over a plane", eq.text)));
+    }
+    let (u, v) = (linspace(range1.0, range1.1, n), linspace(range2.0, range2.1, n));
+    let values = Grid::from_fn(n, n, |row, col| eq.eval(&[u[col], v[row]]));
+    Ok(FieldSamples { u, v, values })
+}
+
 /// Level curves of a 2-input equation, as 3D segments with the output axis set to the level.
 ///
 /// One entry per multiple of `interval` within the values seen in this range, and within
@@ -97,8 +116,7 @@ pub fn sample_contours(
     let [a, b] = eq.inputs[..] else {
         return Err(MathError::new(format!("'{}' needs 2 inputs to have level curves", eq.text)));
     };
-    let (u, v) = (linspace(range1.0, range1.1, n), linspace(range2.0, range2.1, n));
-    let values = Grid::from_fn(n, n, |row, col| eq.eval(&[u[col], v[row]]));
+    let FieldSamples { u, v, values } = sample_field(eq, range1, range2, n)?;
 
     let lift = |[p, q]: [f64; 2], level: f64| {
         let mut point = [0.0; 3];

@@ -10,6 +10,10 @@ use mathcore::{ANY_VALUE, Axis, ContourLevel, MAX_LEVELS, Point, sample_contours
 /// Level curves. In 3D each one floats at its height c; in the 2D plane of the equation's
 /// inputs (xy for z = f(x, y)) they're drawn flat, like a topographic map.
 pub(super) fn contour_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Mesh> {
+    // in a 2D view they are filled bands (bands.rs), with their lines a separate item
+    if let Region::Plane { .. } = region {
+        return super::bands::bands_mesh(plot, interval, region);
+    }
     let eq = plot.equation().expect("a Plot with PlotKind::Contour has an equation");
     // the inputs' ranges, and the values whose levels can show
     let (ranges, within) = match region {
@@ -48,7 +52,12 @@ pub(super) fn contour_mesh(plot: &Plot, interval: Option<f64>, region: Region) -
 /// is the sampling window, `frame::SampleWindow`, 1.5 views wide.) A level with no
 /// such point is left unlabelled, so labels never crowd. Levels are placed in order, and
 /// at most `LABEL_CANDIDATES` points of each are tried, so the work is bounded.
-fn level_labels(levels: &[ContourLevel], region: Region, output: usize, color: Color) -> Vec<Label> {
+pub(super) fn level_labels(
+    levels: &[ContourLevel],
+    region: Region,
+    output: usize,
+    color: Color,
+) -> Vec<Label> {
     const LABEL_CANDIDATES: usize = 400;
     let Region::Plane { plane, h_range, v_range } = region else { return Vec::new() };
     let (h_axis, v_axis, _) = plane.axes();
@@ -89,7 +98,7 @@ fn level_labels(levels: &[ContourLevel], region: Region, output: usize, color: C
 /// When the levels drawn are further apart than `interval` asked (the levels were capped at
 /// `MAX_LEVELS`), a note saying so: "every 0.01 is too fine here: drawn every 1 (at most 50 levels)". (No arrows: egui's
 /// fonts have no →.).
-fn widened(interval: Option<f64>, levels: &[ContourLevel]) -> Option<String> {
+pub(super) fn widened(interval: Option<f64>, levels: &[ContourLevel]) -> Option<String> {
     let asked = interval?;
     let [first, second, ..] = levels else { return None };
     let drawn = second.level - first.level;

@@ -130,6 +130,10 @@ fn fs_surface(in: SurfaceOut) -> @location(0) vec4<f32> {
     if (outside_box(in.world)) {
         discard;
     }
+    // a zero normal means flat colour, unlit (a 2D contour's filled bands: render's bands.rs)
+    if (dot(in.normal, in.normal) == 0.0) {
+        return vec4<f32>(in.color, 1.0);
+    }
     // lit as drawn: the point at world / scale, its normal times scale (a normal goes by
     // the inverse transpose of the drawing's diagonal map); eye and light are drawn-space
     let drawn = in.world / frame.scale.xyz;

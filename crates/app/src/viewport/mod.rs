@@ -24,6 +24,7 @@
 //! ```
 
 mod cache;
+mod colorbar;
 mod flows;
 mod focus;
 mod gpu;
@@ -77,6 +78,8 @@ pub struct Viewport {
     flows: Flows,
     /// The hovered curve's marks, kept while nothing they depend on changes.
     focus: focus::FocusMarks,
+    /// The filled contour's colorbar, kept while the plot and the sampling window stay.
+    colorbar: colorbar::ColorbarCache,
 }
 
 impl Viewport {
@@ -92,6 +95,7 @@ impl Viewport {
             rect: None,
             flows: Flows::default(),
             focus: focus::FocusMarks::default(),
+            colorbar: colorbar::ColorbarCache::default(),
         }
     }
 
@@ -352,6 +356,11 @@ impl Viewport {
                 });
                 let panel = read_legend(drawn.map(|(_, p)| p), plane, cursor);
                 legend::legend(&painter, PlaneToScreen { rect, h_range, v_range }, &panel, doc);
+                if let Some(window) = plan.window
+                    && let Some((_, bar)) = self.colorbar.bar(doc, window)
+                {
+                    colorbar::paint(&painter, rect, bar);
+                }
                 if let Some(id) = focused {
                     let marks = self.focus.marks(doc, id, plane, h_range, v_range);
                     let color = doc.plot(id).map_or([1.0; 3], document::Plot::color);

@@ -142,7 +142,8 @@ pub use restrict::{
     split_restrictions,
 };
 pub use sampling::{
-    ContourLevel, Segment3, sample_contours, sample_curve, sample_parametric, sample_surface,
+    ContourLevel, FieldSamples, Segment3, sample_contours, sample_curve, sample_field, sample_parametric,
+    sample_surface,
 };
 pub use shaped::{Shaped, Tag};
 pub use tangent::{Tangent, parse_tangent_with, split_tangent_text};

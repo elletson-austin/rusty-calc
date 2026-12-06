@@ -36,8 +36,7 @@ x²/4, tan x, the contour x² + y² = 25).
 
 ## Still open (mocked up, not chosen)
 
-- Contours: filled bands with labelled index lines every 10 and a colorbar (board D), or
-  today's lines.
+Nothing: curve width, axis numbers, hover focus and filled contours are all built (below).
 
 ## The design (to refine when building)
 
@@ -143,6 +142,49 @@ name labels, tick numbers on 5-unit lines. Test: `screens.rs` `the_legends_formu
   has a haloed label `(1.57, 0)`, `max (1.57, 3)`.
 - Tests: `render/tests/focus.rs`; `screens.rs` `the_hovered_curve_is_focused_and_marked`
   (`focus_*.png`: off, on, the other curve, a sideways curve).
+
+## Filled contours as built (board D)
+
+In a 2D view a contour is filled bands plus level lines plus a colorbar; 3D contours, and
+hessdets in 2D, are unchanged (lines).
+
+- **Band method: triangles clipped against the levels** (`render/src/meshes/bands.rs`).
+  The values are `mathcore::sample_field` (new; `sample_contours` uses it too), the same
+  `CONTOUR_SAMPLES` squared grid the lines come from. Each cell is two triangles, the
+  function linear over each; a triangle is clipped against `value >= lower` and
+  `value <= upper` for each band it touches (at most `MAX_LEVELS + 1`), and the pieces are
+  fanned into triangles. The alternative, per-cell colours, would be blocky (cells are about
+  7 points). Band edges meet the level curves; an edge's crossing is always worked out from
+  its lower end, so neighbouring bands share vertices exactly (no cracks). Bounded: fixed
+  grid, fixed levels. The mesh is `Shape::Triangles` of `SurfaceVertex` with a **zero
+  normal**, which `fs_surface` (shaders.wgsl) draws as the plain colour, unlit; no new
+  pipeline.
+- **Items.** The bands are the plot's own item (`Key::Plot`), drawn **before the grid**, so
+  the grid and axes show faintly over them; the lines are a second item
+  (`Key::ContourLines`, `Signature::ContourLines`, `contour_lines_mesh`) after it. The
+  widened-interval note rides on the bands. Restrictions clip both. The plot's own colour
+  now appears only in the legend's swatch; with several contours the later covers the
+  earlier.
+- **Lines.** Index lines (bright 0.96, 1.3 wide, labelled with `level_labels`, as before)
+  are the levels at multiples of 10 intervals when there are 20 levels or more, of 5 from
+  10, of 2 from 4, else all; the others are thin (0.5) black. The interval is the gap
+  between the first two levels, so the index levels are round numbers (0, 10, 20 ...).
+- **Colour map** (`render/src/colormap.rs`, the one place for its constants): viridis from
+  9 stops, starting 6% in so the lowest band is not the background's colour. Band k of n
+  gets `colormap(k / (n - 1))`: colours are by band, so equal steps in colour.
+- **Colorbar** (`render::colorbar` pure, painted by `app/src/viewport/colorbar.rs`): a
+  strip at the view's bottom right (above the horizontal axis name, under the legend), one
+  block per band, heights in proportion to the values each covers, the least value at the
+  foot and the greatest at the top (4 significant digits). It is for the last visible
+  contour and is computed over the **sampling window** (1.5 views wide, as the bands are),
+  so its extremes are the window's, a little wider than the view's; cached by plot and
+  window. It samples the field a third time, only when the plot or window changes.
+- Cost: bands and lines each sample the grid (14400 evaluations) when the window changes;
+  a frame while panning inside the window rebuilds nothing.
+- Tests: `render/tests/bands.rs` (area tiles the view exactly, one colour per band rising,
+  unlit normals, index lines, colorbar, yz plane); `screens.rs`
+  `a_contour_is_filled_with_a_colorbar` (`filled_contour_*.png`, `_curve_`, `_yz_`).
+  `meshes.rs` contour tests moved to `contour_lines_mesh` where they read lines.
 
 ## WASD in 2D (as built)
 
