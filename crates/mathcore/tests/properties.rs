@@ -2790,6 +2790,34 @@ proptest! {
     }
 }
 
+// Constrained extrema (docs/design/constrained-extrema.md): each reported point is on the
+// curve and satisfies Lagrange's condition, and λ is what ∇f = λ∇g says.
+proptest! {
+    #[test]
+    fn constrained_points_are_on_the_curve_with_parallel_gradients(
+        c in prop::array::uniform6(-3i32..4),
+        r in 0.5f64..4.0,
+    ) {
+        let f = format!("z = {}x^2 + {}x*y + {}y^2 + {}x + {}y", c[0], c[1], c[2], c[3], c[4]);
+        let constraint = format!("x^2 + y^2 = {}", r * r);
+        let surface = mathcore::parse_equation(&f).unwrap();
+        let search = mathcore::ConstrainedSurface::new(&surface, &constraint, &mathcore::Definitions::default()).unwrap();
+        let found = search.find((-6.0, 6.0), (-6.0, 6.0)).unwrap();
+        let fx = compile(&diff(&surface.expr, "x").unwrap(), &["x", "y"]).unwrap();
+        let fy = compile(&diff(&surface.expr, "y").unwrap(), &["x", "y"]).unwrap();
+        for p in &found.points {
+            let [x, y] = p.at;
+            prop_assert!((x * x + y * y - r * r).abs() <= 1e-9 * (1.0 + r * r), "{p:?} off the circle");
+            // h = f_x·g_y − f_y·g_x with ∇g = (2x, 2y)
+            let h = fx.eval(&p.at) * 2.0 * y - fy.eval(&p.at) * 2.0 * x;
+            let scale = (fx.eval(&p.at) * 2.0 * y).abs() + (fy.eval(&p.at) * 2.0 * x).abs();
+            prop_assert!(h.abs() <= 1e-9 * (1.0 + scale), "h = {h} at {p:?} for {f}");
+            prop_assert_eq!(p.value, surface.eval(&p.at));
+            prop_assert!((fx.eval(&p.at) - p.lambda * 2.0 * x).abs() <= 1e-7 * (1.0 + scale));
+        }
+    }
+}
+
 // Critical points (docs/design/critical-points.md): what the search reports is where ∇f = 0,
 // inside the range it was given.
 proptest! {

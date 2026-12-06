@@ -210,6 +210,7 @@ fn newton(
     h_small: f64,
 ) -> Option<[f64; 2]> {
     let mut p = start;
+    let mut settled = false;
     for _ in 0..MAX_ITERATIONS {
         let local = problem.local(p)?;
         // J·step = (h, g), by Cramer's rule; J = [[h_x, h_y], [g_x, g_y]]
@@ -229,8 +230,13 @@ fn newton(
         }
         p = next;
         if step[0].abs() <= SETTLED * (1.0 + p[0].abs()) && step[1].abs() <= SETTLED * (1.0 + p[1].abs()) {
+            settled = true;
             break;
         }
+    }
+    // a run that wandered to the step cap may be near a point by luck, and not converged to it
+    if !settled {
+        return None;
     }
     let local = problem.local(p)?;
     let regular = local.grad_g[0].hypot(local.grad_g[1]) > 0.0;

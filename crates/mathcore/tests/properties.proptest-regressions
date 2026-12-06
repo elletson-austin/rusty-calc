@@ -71,3 +71,4 @@ cc a292a6b8577e3118e3ff5d26889d09d61b185ebe7323c989126b94cf21eecf59 # shrinks to
 cc 9150e090791481a11d1333f9ed282bfda334e2b02190a22f59b16f5c961de839 # shrinks to (ops, (a, b)) = (["u^3", "u + -2", "e^u", "u^3"], (0, 1))
 cc 739bc8eff5d68aee69ff0dcca7029a4b105a650a3e976de2001cf42b90d00543 # shrinks to (ops, (a, b)) = (["ln(u)", "ln(u)", "-2/u", "sin(u)"], (7, 1))
 cc 0f897c28caf78a43aa39aeda4461a0dcb8c9d6b30281803918c27b3b25017072 # shrinks to a = Call(Sin, Bin(Mul, Call(Atan, Var("x")), Neg(Var("y")))), b = Num(Exact(Rational { num: Integer(Small(0)), den: Integer(Small(1)) })), x = 0.0, y = 0.0, u = 0.0, v = 0.0
+cc a43217b29dc10e10bc4eb4f6e1bc865b7836781dc6dda27d0df8ecebf3814a64 # shrinks to c = [-1, -3, -1, -3, -2, 0], r = 0.5297463293718264

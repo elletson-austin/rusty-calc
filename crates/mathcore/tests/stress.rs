@@ -1369,6 +1369,51 @@ fn field_operations_on_the_deepest_fields_are_bounded() {
     }
 }
 
+/// Constrained extrema of hostile surfaces and constraints: the search comes back in time
+/// with a bounded answer or an error, and never panics, on a 1 MB stack.
+#[test]
+fn constrained_extrema_of_hostile_surfaces_and_constraints() {
+    on_small_stack(120, || {
+        let surfaces =
+            ["z = x + y", "z = 1e300*x^2 + y", "z = sqrt(x) + ln(y)", "z = sin(1e6*x)*y", "z = x^200 + y"];
+        let constraints = [
+            "x^2 + y^2 = 1",
+            "x^2/0 = y",
+            "1e300*x = y",
+            "sin(1e6*x) = y",
+            "x*y = 0",
+            "x^200 + y^200 = 1",
+            "abs(x) + abs(y) = 1",
+            "ln(x) = ln(y)",
+            "gamma(x) = y",
+            "x = x",
+            "0 = 0",
+        ];
+        let defs = mathcore::Definitions::default();
+        for text in surfaces {
+            let Ok(surface) = mathcore::parse_equation(text) else { continue };
+            for constraint in constraints {
+                let Ok(search) = mathcore::ConstrainedSurface::new(&surface, constraint, &defs) else {
+                    continue;
+                };
+                for range in [(-10.0, 10.0), (-1e300, 1e300), (1e-300, 2e-300), (-1e15, 1e15)] {
+                    if let Ok(found) = search.find(range, range) {
+                        assert!(
+                            found.points.len() <= mathcore::MAX_CONSTRAINED_POINTS,
+                            "{text} on {constraint}"
+                        );
+                        assert!(
+                            found.singular.len() <= mathcore::MAX_CONSTRAINED_POINTS,
+                            "{text} on {constraint}"
+                        );
+                    }
+                }
+                let _ = search.curve((-10.0, 10.0), (-10.0, 10.0));
+            }
+        }
+    });
+}
+
 /// Critical points of hostile surfaces (huge, NaN-heavy, wild, nested): the search comes
 /// back in time with a bounded answer or an error, and never panics, on a 1 MB stack.
 #[test]
