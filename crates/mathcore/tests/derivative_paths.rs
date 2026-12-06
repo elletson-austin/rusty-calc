@@ -220,7 +220,9 @@ fn the_curl_of_anything_but_two_or_three_components_is_refused() {
     assert!(mathcore::curl_formula(&exprs(&["x", "y", "x*y"]), &vars(&["x", "y"]), Path::Jacobian).is_err());
     assert!(mathcore::curl_formula(&exprs(&["x"]), &vars(&["x"]), Path::Direct).is_err());
     // at a point too
-    assert!(curl_at(&exprs(&["x", "y", "z", "w"]), &["x", "y", "z", "w"], &[1.0; 4], Path::Jacobian).is_err());
+    assert!(
+        curl_at(&exprs(&["x", "y", "z", "w"]), &["x", "y", "z", "w"], &[1.0; 4], Path::Jacobian).is_err()
+    );
     assert!(curl_at(&exprs(&["x"]), &["x"], &[1.0], Path::Direct).is_err());
 }
 

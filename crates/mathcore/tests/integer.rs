@@ -249,7 +249,11 @@ fn modp_field_operations_are_checked_against_residues() {
                     Some(inv) => {
                         assert_eq!((x * inv).value(), 1, "{a} * 1/{a} mod {p}");
                         if b != 0 {
-                            assert_eq!(y.checked_div(&x).map(|q| (q * x).value()), Some(b), "{b}/{a} mod {p}");
+                            assert_eq!(
+                                y.checked_div(&x).map(|q| (q * x).value()),
+                                Some(b),
+                                "{b}/{a} mod {p}"
+                            );
                         }
                     }
                 }

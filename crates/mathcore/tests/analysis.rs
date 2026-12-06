@@ -233,3 +233,20 @@ fn a_drawing_lines_formula_may_be_a_piecewise_function() {
     assert_eq!(split_restrictions("y = {x < 0: -x, x} {x > -2}"), ("y = {x < 0: -x, x}", Some("{x > -2}")));
     assert_eq!(split_restrictions("y = x {x > 0}"), ("y = x", Some("{x > 0}")));
 }
+
+// ---- coverage round (O8j) ---------------------------------------------------------------
+
+#[test]
+fn a_piecewise_function_has_at_most_64_pieces() {
+    let pieces = |n: usize| {
+        let list: Vec<String> = (1..=n).map(|k| format!("x < {k}: {k}")).collect();
+        format!("{{{}}}", list.join(", "))
+    };
+    // 64 pieces: the first one that holds wins, so x = 0.5 gives 1 and x = 63.5 gives 64
+    assert_eq!(at(&pieces(64), 0.5), 1.0);
+    assert_eq!(at(&pieces(64), 63.5), 64.0);
+    assert!(at(&pieces(64), 64.0).is_nan(), "no piece holds and there is no otherwise");
+    // a 65th is refused, saying why
+    let message = parse(&pieces(65)).unwrap_err().message;
+    assert_eq!(message, "at most 64 pieces in braces");
+}

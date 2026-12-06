@@ -205,3 +205,47 @@ fn a_field_defined_by_an_operation_can_be_used_by_another() {
     assert_eq!(field_at("H", &d, &[2.0, 3.0, 5.0]), [0.0, 0.0, 0.0]);
     assert_eq!(value("w(x, y, z)", &d, &[("x", 2.0), ("y", 3.0), ("z", 5.0)]), -6.0 + 6.0);
 }
+
+// ---- coverage round (O8j) ---------------------------------------------------------------
+
+#[test]
+fn a_definition_that_is_an_operation_says_what_it_got_wrong() {
+    let base = ["B(x, y, z) = (x, y, z)", "F(x, y) = (-y, x)", "f(x, y) = x*y"];
+    let problem = |last: &str| {
+        let mut texts = base.to_vec();
+        texts.push(last);
+        let (_, problems) = defs_each(&texts);
+        assert!(problems[..3].iter().all(Option::is_none), "{problems:?}");
+        problems[3].clone().unwrap_or_else(|| panic!("{last} should have a problem"))
+    };
+    // the curl of a plane field is a number, so three parameters can't be given to it
+    assert!(
+        problem("G(x, y, z) = curl(F)")
+            .contains("G has 3 parameters, but curl(F) is a scalar, not a vector field"),
+        "{}",
+        problem("G(x, y, z) = curl(F)")
+    );
+    // grad takes a scalar; cross needs three components; a letter that isn't a parameter
+    assert!(problem("G(x, y, z) = grad(F)").contains("grad() needs a scalar function or formula"));
+    assert!(problem("G(x, y) = cross(F, F)").contains("cross() is for fields in 3 dimensions"));
+    assert!(problem("g(x, y) = grad(x*y*w)").contains("also uses w"));
+    // a definition that uses one with an error says so
+    let (_, problems) = defs_each(&["bad(x, y) = x + w", "g(x, y) = grad(bad)"]);
+    assert!(problems[0].as_ref().unwrap().contains("unknown variable(s) w"));
+    assert!(problems[1].as_ref().unwrap().contains("uses a definition that has an error"));
+}
+
+#[test]
+fn how_many_components_an_operation_gives() {
+    let d = defs(&["B(x, y, z) = (x, y, z)", "F(x, y) = (-y, x)", "f(x, y) = x*y"]);
+    // grad of a function of two variables: 2 components; cross of two space vectors: 3
+    assert_eq!(mathcore::vector_operation_value("grad(f)", &d).unwrap().unwrap(), 2);
+    assert_eq!(mathcore::vector_operation_value("grad(x*y)", &d).unwrap().unwrap(), 2);
+    assert_eq!(mathcore::vector_operation_value("cross((1, 2, 3), (4, 5, 6))", &d).unwrap().unwrap(), 3);
+    // the curl in the plane is a scalar, so it isn't a field
+    let scalar = mathcore::vector_operation_value("curl(F)", &d).unwrap().unwrap_err();
+    assert_eq!(scalar.message, "curl(F) is a scalar, not a vector field");
+    // a number-valued operation is not one at all
+    assert!(mathcore::vector_operation_value("norm(curl(B))", &d).is_none());
+    assert!(mathcore::vector_operation_value("x + 1", &d).is_none());
+}

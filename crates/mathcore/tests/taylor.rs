@@ -147,3 +147,30 @@ fn the_series_path_agrees_with_the_derivative_path() {
         assert_close(s.eval(&[x]), d.eval(&[x, 1.0]), 1e-12, 1e-12);
     }
 }
+
+// ---- coverage round (O8j) ---------------------------------------------------------------
+
+#[test]
+fn a_function_whose_slope_is_a_fraction_has_its_terms_from_the_slope() {
+    // ln x at 2: f = ln 2, f' = 1/2, f'' = -1/4 so the x² term is -1/4/2! = -1/8
+    assert_eq!(shown("taylor(ln(x), x, 2, 2)"), "ln(2) + (x - 2)/2 - (x - 2)^2/8");
+    // atan x = x - x³/3 + x⁵/5 - …
+    assert_eq!(shown("taylor(atan(x), x, 0, 5)"), "x - x^3/3 + x^5/5");
+    // 1/x at 1 = 1 - (x - 1) + (x - 1)² - (x - 1)³
+    assert_eq!(shown("taylor(1/x, x, 1, 3)"), "1 - (x - 1) + (x - 1)^2 - (x - 1)^3");
+    // order 0 is the value at the point
+    assert_eq!(shown("taylor(ln(x), x, 2, 0)"), "ln(2)");
+    assert_eq!(shown("taylor(ln(x), x, 1, 0)"), "0");
+    assert_eq!(shown("taylor(atan(x), x, 0, 0)"), "0");
+    // 1/(1 + x²) at 1: f = 1/2, f' = -2x/(1 + x²)² = -1/2, f'' = (6x² - 2)/(1 + x²)³ = 1/2, so 1/4
+    let f = compile(&parse("taylor(1/(x^2+1), x, 1, 2)").unwrap(), &["x"]).unwrap();
+    assert_close(f.eval(&[1.5]), 0.5 - 0.25 + 0.0625, 1e-15, 0.0);
+}
+
+#[test]
+fn the_order_limit_holds_for_a_direct_call_too() {
+    let e = taylor(&parse("e^x").unwrap(), "x", &mathcore::Expr::int(0), MAX_TAYLOR_ORDER as usize + 1)
+        .unwrap_err();
+    assert_eq!(e.message, format!("taylor's order can't be more than {MAX_TAYLOR_ORDER}"));
+    assert!(taylor(&parse("e^x").unwrap(), "x", &mathcore::Expr::int(0), MAX_TAYLOR_ORDER as usize).is_ok());
+}

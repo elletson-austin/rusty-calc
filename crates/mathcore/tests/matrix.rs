@@ -340,7 +340,10 @@ fn a_matrix_as_numbers_for_drawing() {
     assert_eq!(found, [[2f64.sqrt(), std::f64::consts::PI], [0.5, -3.0]]);
     // a letter has no value, and ln(0) is not finite: each says which entry
     assert!(numbers(vec![vec!["1", "x"]]).unwrap_err().message.starts_with("entry [1, 2] isn't a number"));
-    assert_eq!(numbers(vec![vec!["ln(0)"]]).unwrap_err().message, "entry [1, 1], ln(0), isn't a finite number");
+    assert_eq!(
+        numbers(vec![vec!["ln(0)"]]).unwrap_err().message,
+        "entry [1, 1], ln(0), isn't a finite number"
+    );
 }
 
 #[test]
@@ -383,4 +386,16 @@ fn a_jacobian_renames_its_variables_and_checks_their_number() {
         "this is a function of 2 variable(s) (x, y), and jacobian is taken in x"
     );
     assert!(error("jacobian(F, x, y, z)", &d).contains("jacobian is taken in x, y, z"));
+}
+
+#[test]
+fn badly_written_matrices_and_entries_say_how_to_write_them() {
+    let d = defs(&["A = [[1, 2], [3, 4]]"]);
+    assert!(
+        error("[1, 2; 3)]", &d).contains("Expected ',', ';' or ']' in a matrix"),
+        "{}",
+        error("[1, 2; 3)]", &d)
+    );
+    assert!(error("A[1.5, 1]", &d).contains("whole numbers from 1 to 8"), "{}", error("A[1.5, 1]", &d));
+    assert!(error("A[x, 1]", &d).contains("A[row, column]"), "{}", error("A[x, 1]", &d));
 }

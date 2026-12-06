@@ -105,7 +105,11 @@ fn check_pairs(text: &str, a: &[&[f64]], values: &[f64]) {
             for (row, expected) in a.iter().zip(v) {
                 let av: f64 = row.iter().zip(v).map(|(m, x)| m * x).sum();
                 let lv = line.value * expected;
-                assert!((av - lv).abs() < 1e-9 * (1.0 + av.abs()), "{text}: A·v = {av}, λ·v = {lv} at λ = {}", line.value);
+                assert!(
+                    (av - lv).abs() < 1e-9 * (1.0 + av.abs()),
+                    "{text}: A·v = {av}, λ·v = {lv} at λ = {}",
+                    line.value
+                );
             }
         }
     }
@@ -134,7 +138,11 @@ fn irrational_eigenvalues_of_a_three_by_three_satisfy_av_equals_lambda_v() {
     );
     // [[1, 2], [3, 4]]: λ² - 5λ - 2 = 0 gives (5 ± √33)/2
     let s33 = 33f64.sqrt();
-    check_pairs("eigen([[1, 2], [3, 4]])", &[&[1.0, 2.0], &[3.0, 4.0]], &[(5.0 - s33) / 2.0, (5.0 + s33) / 2.0]);
+    check_pairs(
+        "eigen([[1, 2], [3, 4]])",
+        &[&[1.0, 2.0], &[3.0, 4.0]],
+        &[(5.0 - s33) / 2.0, (5.0 + s33) / 2.0],
+    );
 }
 
 #[test]
