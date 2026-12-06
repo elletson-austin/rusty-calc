@@ -23,9 +23,9 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use crate::cas::calculus::{diff, substitute_all};
+use crate::cas::canon::Canon;
 use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::still_open;
-use crate::cas::canon::Canon;
 use crate::cas::stationary::{MAX_STATIONARY_POINTS, index_names, solve_stationary};
 use crate::hessdet::Verdict;
 use crate::lang::error::{MathError, Result};
@@ -215,7 +215,13 @@ fn sign(e: &Expr) -> Result<Ordering> {
         return Ok(exact);
     }
     let v = numeric(e, &[])?;
-    Ok(if v.abs() < 1e-10 { Ordering::Equal } else if v < 0.0 { Ordering::Less } else { Ordering::Greater })
+    Ok(if v.abs() < 1e-10 {
+        Ordering::Equal
+    } else if v < 0.0 {
+        Ordering::Less
+    } else {
+        Ordering::Greater
+    })
 }
 
 /// A number (an expression with no variables, but the indices, taken as 0) in floating

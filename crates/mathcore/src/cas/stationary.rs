@@ -233,9 +233,7 @@ fn no_common_root(g: &Expr, h: &Expr, v: &str, index: &str) -> Result<()> {
     for root in solve_one(g, v, index)? {
         let at_root = substitute(h, v, &root)?;
         let tried: Vec<Expr> = if mentions_var(&root, index) {
-            (0..FAMILY_SAMPLES)
-                .map(|k| substitute(&at_root, index, &Expr::int(k)))
-                .collect::<Result<_>>()?
+            (0..FAMILY_SAMPLES).map(|k| substitute(&at_root, index, &Expr::int(k))).collect::<Result<_>>()?
         } else {
             vec![at_root]
         };

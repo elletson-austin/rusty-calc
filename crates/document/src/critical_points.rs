@@ -9,8 +9,8 @@
 //! document changes.
 
 use mathcore::{
-    CriticalPoints, CriticalSurface, Equation, ExactCritical, MAX_CRITICAL_POINTS, parse_equation_with, split_tuple,
-    verdict_word,
+    CriticalPoints, CriticalSurface, Equation, ExactCritical, MAX_CRITICAL_POINTS, parse_equation_with,
+    split_tuple, verdict_word,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -115,7 +115,14 @@ fn exact_lines(surface: &Equation, found: &ExactCritical, names: [&str; 2]) -> V
                 .iter()
                 .map(|o| format!("{} = {}: {}", surface.output, o.value, verdict_word(o.verdict)))
                 .collect();
-            format!("({}, {}) = ({}, {}){family}, {}", names[0], names[1], p.at[0], p.at[1], outcomes.join(", or "))
+            format!(
+                "({}, {}) = ({}, {}){family}, {}",
+                names[0],
+                names[1],
+                p.at[0],
+                p.at[1],
+                outcomes.join(", or ")
+            )
         })
         .collect()
 }

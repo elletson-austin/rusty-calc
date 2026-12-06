@@ -72,7 +72,10 @@ fn a_family_says_so_and_does_not_list_within_a_range() {
 fn no_critical_points_is_an_exact_answer_too() {
     assert_eq!(printed(&Session::default(), "critical(x + y)"), ["no critical points, exact"]);
     // 1/(x² + y²) has its only stationary point where it isn't defined
-    assert_eq!(printed(&Session::default(), "critical(1/(x^2 + y^2))"), ["no critical points, exact (isolation)"]);
+    assert_eq!(
+        printed(&Session::default(), "critical(1/(x^2 + y^2))"),
+        ["no critical points, exact (isolation)"]
+    );
 }
 
 #[test]

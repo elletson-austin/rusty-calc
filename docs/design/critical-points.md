@@ -33,8 +33,8 @@ derivative test, as a multivariable course does them. It builds on 7c's numeric 
 
 ## Later
 
-Exact critical points when ∇f = 0 is a polynomial system the CAS can solve (C4e is linear
-only); constrained extrema (Lagrange multipliers); the one-variable analogue under y = f(x).
+Exact critical points: see "Exact critical points" below (built 2026-12-05); constrained extrema
+(Lagrange multipliers); the one-variable analogue under y = f(x).
 
 ## As built (2026-12-04)
 
@@ -43,3 +43,34 @@ only); constrained extrema (Lagrange multipliers); the one-variable analogue und
 - **Command.** `critical(f)` (`Command::Critical(text)`, like `solve(`; f a function name, an expression or an equation) prints a header with the range (`critical points in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate:`; `no critical points found in …`) then `(x, y) ≈ (1, 0), z ≈ -2: min`, six significant digits. The range is `ViewState::range_in(axis)` (the fixed range, else ±10), so a panned or auto-fitted camera is not seen, as in 7c. Code in `document/src/critical_points.rs`.
 - **Subplot.** `critical points` is `Style::Critical` / `PlotKind::Critical` over `Source::Equation`, built by `Plot::new` (refused when the search is estimated over `MAX_PLOT_COST`: `CriticalSurface::cost`, 10 typical steps per seed). `Subplot` moved to `document/src/subplots.rs` and `VectorArrows` to `vector_arrows.rs`, to keep `actions.rs` and `plot.rs` under their length ratchets.
 - **Drawing.** `render/meshes/critical.rs`: a `Place::Dot` label and a `Place::AboveLeft` word per point, no vertices; 3D at (x, y, f), 2D flat in the plane of the surface's inputs, over the sampling window (so panning does not search again; the frame cache is the "recompute when inputs change"). A note under the line says "no critical points found in …" or that the list was cut at 100. No hover readout line.
+
+## Exact critical points (2026-12-05)
+
+Decided by the user (method) 2026-12-05; built the same day. `critical(f)` solves ∇f = 0 exactly when it can and falls through to the numeric search above when not.
+
+### Design
+
+For f(x, y), in this order, each step falling through on failure:
+
+1. **Factor pairs, isolation.** f_x and f_y are put over one denominator and their numerators factored (`factors_of`); factors that are numbers or e^u are dropped. A product is 0 where a factor is, so each pair (g from f_x, h from f_y) is a case. A case is solved by: independent factors (g in x only, h in y only: cos x = 0 and cos y = 0) solved apart and crossed; both in one unknown (a common root would leave the other free: a curve) checked for no common root; else g solved for one unknown by `solve_equation` with the other a parameter (roots that carry conditions refused), the roots put in h, and the one unknown left solved again. x³ − 3xy + y³: x² − y = 0 → y = x², then y² − x → x⁴ − x → x = 0, 1.
+2. **Resultants**, for a case isolation can't do and polynomial in both unknowns: the roots of Res_y(g, h) (in x) and of Res_x(g, h) (in y) are every candidate coordinate (the resultant also vanishes where both leading coefficients do), each pair is tried exactly in g and h. The Sylvester determinant is `fraction_free::reduce`'s (one home); `cas/resultant.rs` only builds the matrix.
+3. **Numeric**: today's search, marked approximate.
+
+Falls through when: a factor is in both partials or an equation holds everywhere (a curve of critical points: x²y²); a root can't be had in closed form (an irreducible factor of degree ≥ 3 with real roots); a root holds only under conditions; a candidate can't be decided exactly; any cap is passed; a parameter other than x, y is in f.
+
+Choices: (a) over the **whole plane**, not the view's range (an exact answer is not a search); (b) a **factor with no formula but no real root** (x⁴ + 1 in x⁹ − x) is set aside by Sturm's count (`cas/real_roots.rs`, exact); (c) points where f or its partials are **undefined** are dropped (domain conditions decided at the point; one that can't be decided falls through); (d) x·y·e^(−x²−y²) is **exact** (its exponential is never 0, so the factors split), contrary to the brief's expectation.
+
+**Families.** A solution family in a whole number (`pi/2 + pi*m`) is infinitely many points; the answer says "infinitely many" and lists each family once, with its indices (`m` for x, `k` for y, the first letters not among the unknowns). The test's verdict can depend on the indices (sin x·sin y: max where m + k is even, min where odd), so a family is classified at the indices 0 … 3 and each different (height, verdict) is listed. This, and the check that a family's roots are not roots of the other equation in a one-unknown pair (tried at 0 … 11), are **sampled, not proved**: right for the periodic functions families come from.
+
+**Classifying.** The Hessian is evaluated at the exact point (`simplify`), D's sign decided exactly when `Canon::exact_sign` can (rationals, a + b√m, multiples of π), else in floating point with |v| < 1e-10 meaning 0 ("test fails").
+
+**Printing.** `critical points, exact (isolation):` (or `resultants`, `isolation and resultants`; `, infinitely many` after it for families; `no critical points, exact` when there are none), then `(x, y) = (1, 1), z = -1: min`, one line each, in order of x then y; a family `(x, y) = (pi/2 + pi*m, pi/2 + pi*k) {k, m in Z}, z = 1: max, or z = -1: min`. The numeric output is unchanged (`≈`, with its range).
+
+**Bounds.** At most 8 factors each (`MAX_FACTORS`), a Sylvester matrix of at most 12 rows (`MAX_SYLVESTER`: the degrees in the variable add up to 12), 64 candidate pairs, 64 points (`MAX_STATIONARY_POINTS`), and `fraction_free`'s work limit. A stress case in mathcore's `tests/stress.rs`.
+
+### As built
+
+- `cas/resultant.rs` (`resultant(f, g, v)`, public; up to sign), `cas/real_roots.rs` (Sturm), `cas/stationary.rs` (`solve_stationary(p, q, [x, y])`, errors mean "no exact method"), `critical_exact.rs` (top rank 9; `exact_critical(f, names)`, `ExactCritical`), `CriticalSurface::exact()`; `critical` is rank 10 and `lib` 11 in `tests/layers.rs`.
+- `critical(f)` in `document/src/critical_points.rs` tries `exact()` first. The existing document tests that printed `≈` for a polynomial surface now print the exact lines; the range test uses a surface with no exact method (`x² + y² − 2x + sin(xy)/10`). Regression log: two lines added for `critical(…)`.
+- **The subplot is unchanged** (numeric search over the sampled window): the exact points are cheap to draw, but families are infinite and the label code takes a range; a later step could draw exact points inside the view.
+- Not done: parameters (sliders) in f, non-real roots, a rigorous family check.

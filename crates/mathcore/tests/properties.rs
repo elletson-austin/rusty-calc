@@ -3037,3 +3037,55 @@ proptest! {
         }
     }
 }
+
+/// A polynomial surface from a coefficient for each x^i·y^j, i + j ≤ 4.
+fn polynomial_surface(coefficients: &[i64]) -> String {
+    let mut terms = Vec::new();
+    let mut at = 0;
+    for i in 0..=4 {
+        for j in 0..=(4 - i) {
+            let c = coefficients[at % coefficients.len()];
+            at += 1;
+            if c != 0 {
+                terms.push(format!("({c})*x^{i}*y^{j}"));
+            }
+        }
+    }
+    if terms.is_empty() { "0".to_string() } else { terms.join(" + ") }
+}
+
+proptest! {
+    /// Exact critical points are critical: wherever the exact method answers for a random
+    /// polynomial surface, each point makes both partials 0 (to 1e-9, evaluated in floats from
+    /// the exact coordinates), and the answer is deterministic.
+    #[test]
+    fn exact_critical_points_make_the_gradient_zero(coefficients in prop::collection::vec(-3i64..4, 15)) {
+        let text = polynomial_surface(&coefficients);
+        let f = parse(&text).unwrap();
+        let surface = mathcore::parse_equation(&format!("z = {text}")).unwrap();
+        let search = mathcore::CriticalSurface::new(&surface).unwrap();
+        if let Ok(found) = search.exact() {
+            prop_assert_eq!(&search.exact().unwrap(), &found);
+            let fx = compile(&diff(&f, "x").unwrap(), &["x", "y"]).unwrap();
+            let fy = compile(&diff(&f, "y").unwrap(), &["x", "y"]).unwrap();
+            for p in &found.points {
+                prop_assert!(p.indices.is_empty(), "{}: a family in a polynomial", text);
+                let at: Vec<f64> = p.at.iter().map(|c| compile(c, &[]).unwrap().eval(&[])).collect();
+                let scale = 1.0 + at.iter().map(|v| v.abs().powi(3)).sum::<f64>();
+                prop_assert!(fx.eval(&at).abs() < 1e-9 * scale, "{}: f_x at {:?}", text, at);
+                prop_assert!(fy.eval(&at).abs() < 1e-9 * scale, "{}: f_y at {:?}", text, at);
+            }
+        }
+    }
+
+    /// A planted minimum: p(x − a)² + q(y − b)² has its one critical point at (a, b),
+    /// exactly, a minimum.
+    #[test]
+    fn a_planted_exact_minimum_is_found(a in -9i64..10, b in -9i64..10, p in 1i64..5, q in 1i64..5) {
+        let surface = mathcore::parse_equation(&format!("z = {p}*(x - ({a}))^2 + {q}*(y - ({b}))^2")).unwrap();
+        let found = mathcore::CriticalSurface::new(&surface).unwrap().exact().unwrap();
+        prop_assert_eq!(found.points.len(), 1);
+        prop_assert_eq!(&found.points[0].at, &[Expr::int(a), Expr::int(b)]);
+        prop_assert_eq!(found.points[0].outcomes[0].verdict, mathcore::Verdict::Min);
+    }
+}

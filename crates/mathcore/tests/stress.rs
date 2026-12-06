@@ -1621,3 +1621,29 @@ fn the_jacobian_path_of_the_hessian_determinant_fits_half_the_stack() {
         assert!(finished, "{name}");
     }
 }
+
+#[test]
+fn exact_critical_points_of_hostile_surfaces_answer_or_refuse_on_half_the_stack() {
+    // high degrees (over the resultant's cap), many factors, deep nesting, many points, a family
+    let high = (0..=9).map(|k| format!("x^{k}*y^{}", 9 - k)).collect::<Vec<_>>().join(" + ");
+    let factors = (1..=12).map(|k| format!("(x + {k}*y)")).collect::<Vec<_>>().join("*");
+    let deep = format!("{}x*y{}", "sin(".repeat(60), ")".repeat(60));
+    let many_points = "(x^2 - 1)*(x^2 - 4)*(x^2 - 9)*(y^2 - 1)*(y^2 - 4)*(y^2 - 9)".to_string();
+    let cases = vec![
+        high,
+        factors,
+        deep,
+        many_points,
+        "sin(x)*sin(y) + cos(x*y)".to_string(),
+        "x^7*y + y^7*x + x^3 + y^3".to_string(),
+    ];
+    for text in cases {
+        on_stack(1 << 19, 20, move || {
+            if let Ok(e) = parse_equation(&format!("z = {text}"))
+                && let Ok(search) = mathcore::CriticalSurface::new(&e)
+            {
+                let _ = search.exact();
+            }
+        });
+    }
+}

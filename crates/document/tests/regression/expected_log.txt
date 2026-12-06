@@ -47,3 +47,9 @@ info: Plotted y = integrate(cos(t), t, 0, x) (curve)
 info: Plotted z = x^2 + y^2 (contour)
 info: Removed x = y*z (surface)
 info: Scene cleared.
+info: critical points, exact (isolation):
+info: (x, y) = (0, 0), z = 0: saddle
+info: (x, y) = (1, 1), z = -1: min
+info: critical points, exact (isolation), infinitely many:
+info: (x, y) = (pi*m, pi*k) {k, m in Z}, z = 0: saddle
+info: (x, y) = (pi/2 + pi*m, pi/2 + pi*k) {k, m in Z}, z = 1: max, or z = -1: min

@@ -48,3 +48,5 @@ y = integrate(cos(t), t, 0, x)
 contour z = x^2 + y^2 every 2.5
 remove surface x = y*z
 clear
+critical(x^3 - 3x*y + y^3)
+critical(sin(x)*sin(y))
