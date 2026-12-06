@@ -358,6 +358,65 @@ fn log_parts_over_ln_exp_and_atan_towers() {
     }
 }
 
+/// Risch differential equations (I3f): polynomial and rational solutions y of y' + f y = g,
+/// for exponentials of polynomials, 1/x and eˣ; each antiderivative differentiated back.
+#[test]
+fn risch_differential_equations_have_their_solutions() {
+    for text in [
+        "x^2*e^x",
+        "x^3*e^(-x)",
+        "x^3*e^(x^2)",
+        "e^(x^2)*(1 + 2*x^2)",
+        "x^2*e^(2*x)",
+        "x*e^(x/2)",
+        "(x^2 + 1)*e^(x^3/3 + x)",
+        "e^(1/x)/x^2",
+        "e^(x + 1/x)*(x^2 - 1)/x^2",
+        "e^x*(x - 2)/(x - 1)^2",
+        "(2*x^2 - 1)*e^(x^2)/x^2",
+        "e^(2*x)/(e^x + 1)^2",
+        "e^(3*x)/(e^x + 1)^2",
+        "e^(3*x)/(e^x + 1)",
+        "e^(x^2)*x^5",
+        "x^4*e^(-x)",
+        "e^(e^x)*e^(2*x)",
+        "e^(x*e^x)*(e^x + x*e^x)",
+        "ln(x)/x*e^(ln(x)^2)",
+        "x^2*ln(x)^2",
+        "x^3*ln(x)^2",
+        "ln(x)/x^3",
+        "(x^2 + ln(x))/x^3",
+        "ln(x)^2/(x*(ln(x) + 1))",
+        "1/(x*ln(x)^3)",
+        "x*atan(x)^2",
+        "x^2*atan(x)/(x^2 + 1)",
+        "ln(x^2 + 1)/x^2",
+        "atan(x)/x^2",
+        "x^2/(x^2 + 1)^2",
+    ] {
+        integral(text);
+    }
+    assert_eq!(integral("x^2*e^x"), "x^2*e^x - 2*x*e^x + 2*e^x"); // by parts twice
+    assert_eq!(integral("(2*x^2 - 1)*e^(x^2)/x^2"), "e^x^2/x");
+    assert_eq!(integral("e^(x + 1/x)*(x^2 - 1)/x^2"), "e^(x + 1/x)");
+    assert_eq!(integral("ln(x^2 + 1)/x^2"), "2*atan(x) - ln(x^2 + 1)/x");
+    // no elementary antiderivative: Ei or erf or a dilogarithm each
+    for text in [
+        "e^(x)*(x + 1)/x^2",
+        "x^2*ln(x)*e^x",
+        "x*e^x*ln(x)",
+        "e^x*ln(x)^2",
+        "e^(e^x)",
+        "atan(x)^2",
+        "ln(x)^2/(x + 1)^2",
+        "ln(x)/(x^2 - 1)",
+        "e^x/(x + 1)^2 + e^x/(x + 1)",
+    ] {
+        let message = antiderivative(&p(text), "x").unwrap_err().message;
+        assert!(message.ends_with("has no elementary antiderivative"), "{text}: {message}");
+    }
+}
+
 #[test]
 fn rational_functions_over_the_rationals() {
     for text in
