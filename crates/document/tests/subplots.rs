@@ -21,12 +21,12 @@ fn texts(doc: &Document) -> Vec<String> {
     doc.entries().iter().map(|e| format!("{}{}", "    ".repeat(e.line.indent.into()), e.line.text)).collect()
 }
 
-use Subplot::{Contour, Critical, Gradient, Hessdet, Plot, Tangent};
+use Subplot::{Contour, Critical, Extrema, Gradient, Hessdet, Plot, Tangent};
 
 #[test]
 fn a_surface_can_be_drawn_every_way() {
     let (d, ids) = doc(&["z = x^2 + y^2"]);
-    assert_eq!(subplot_choices(&d, ids[0]), [Plot, Contour, Gradient, Tangent, Hessdet, Critical]);
+    assert_eq!(subplot_choices(&d, ids[0]), [Plot, Contour, Gradient, Tangent, Hessdet, Critical, Extrema]);
 }
 
 #[test]
@@ -46,8 +46,8 @@ fn a_parametric_curve_or_a_point_can_only_be_plotted() {
 fn a_way_already_there_isnt_offered_again() {
     // a plot under the row, and a shorthand row that plots itself
     let (d, ids) = doc(&["z = x*y", "    plot", "plot z = x - y"]);
-    assert_eq!(subplot_choices(&d, ids[0]), [Contour, Gradient, Tangent, Hessdet, Critical]);
-    assert_eq!(subplot_choices(&d, ids[2]), [Contour, Gradient, Tangent, Hessdet, Critical]);
+    assert_eq!(subplot_choices(&d, ids[0]), [Contour, Gradient, Tangent, Hessdet, Critical, Extrema]);
+    assert_eq!(subplot_choices(&d, ids[2]), [Contour, Gradient, Tangent, Hessdet, Critical, Extrema]);
 }
 
 #[test]

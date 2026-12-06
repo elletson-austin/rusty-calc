@@ -218,13 +218,15 @@ impl ConstrainedSurface {
             let near = problem.onto_curve([at[0] + step * t[0], at[1] + step * t[1]], 1e-9 * g_scale)?;
             Some(self.f.eval(&near) - value)
         };
-        match (along(1.0), along(-1.0)) {
-            (Some(a), Some(b)) if a > tolerance && b > tolerance => ConstrainedVerdict::Min,
-            (Some(a), Some(b)) if a < -tolerance && b < -tolerance => ConstrainedVerdict::Max,
-            (Some(a), Some(b)) if (a > tolerance && b < -tolerance) || (a < -tolerance && b > tolerance) => {
-                ConstrainedVerdict::Neither
-            }
-            _ => ConstrainedVerdict::Fails,
+        let (Some(a), Some(b)) = (along(1.0), along(-1.0)) else { return ConstrainedVerdict::Fails };
+        if a > tolerance && b > tolerance {
+            ConstrainedVerdict::Min
+        } else if a < -tolerance && b < -tolerance {
+            ConstrainedVerdict::Max
+        } else if (a > tolerance && b < -tolerance) || (a < -tolerance && b > tolerance) {
+            ConstrainedVerdict::Neither
+        } else {
+            ConstrainedVerdict::Fails
         }
     }
 }
