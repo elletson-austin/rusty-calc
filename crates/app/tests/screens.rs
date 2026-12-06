@@ -595,6 +595,37 @@ fn contour_levels_are_labelled() {
     }
 }
 
+/// Numbers at every whole number along the axes, with a halo, and 2.5-point curves (view-2d.md).
+/// The PNGs are the check: `2d_ticks_*.png` (xy), `2d_ticks_xz_*.png` (z as the vertical axis).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_axes_are_numbered_at_every_whole_number() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "range x -8 8", "range y -6 6", "y = 3sin(x)", "y = x^2/4 - 5"]);
+        let xy = shot(&mut harness, "2d_ticks", scale);
+        // light text below the x axis (the middle row of the view): the numbers
+        let light = |region| {
+            let (l, t, r, b): (f32, f32, f32, f32) = region;
+            let (xs, ys) = (
+                (l * xy.width as f32) as usize..(r * xy.width as f32) as usize,
+                (t * xy.height as f32) as usize..(b * xy.height as f32) as usize,
+            );
+            ys.flat_map(|y| xs.clone().map(move |x| (x, y)))
+                .filter(|&(x, y)| xy.at(x, y).iter().all(|c| *c > 170))
+                .count()
+        };
+        let below_axis = light((0.05, 0.5, 0.95, 0.5 + 24.0 * scale / xy.height as f32));
+        assert!(below_axis > xy.visible(60.0), "the x numbers are drawn ({below_axis} light pixels)");
+        // the 2.5-point curve: the first curve's colour is thicker than a 2-point line
+        assert!(xy.count(BLUE) > xy.visible(300.0), "the curves are drawn");
+
+        run(&mut harness, &["view xz", "z = x^2/4"]);
+        shot(&mut harness, "2d_ticks_xz", scale);
+    }
+}
+
 /// The 3D box's axis names and tick numbers, from the front and from behind: the numbers
 /// follow the walls facing the camera.
 #[test]

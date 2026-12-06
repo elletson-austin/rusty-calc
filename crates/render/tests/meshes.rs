@@ -48,39 +48,84 @@ fn label_values(labels: &[Label], place: Place, axis: usize) -> Vec<f64> {
     labels.iter().filter(|l| l.place == place).map(|l| l.anchor[axis]).collect()
 }
 
-#[test]
-fn grid_labels_are_major_lines_only() {
-    let grid = grid_mesh(Plane::Xy, (-10.0, 10.0), (-10.0, 10.0));
-    // unit step 1, major lines every 5
-    assert_eq!(label_values(&grid.labels, Place::BottomEdge, 0), [-10.0, -5.0, 0.0, 5.0, 10.0]);
-    assert_eq!(label_values(&grid.labels, Place::LeftEdge, 1), [-10.0, -5.0, 0.0, 5.0, 10.0]);
-    let texts: Vec<_> = grid.labels.iter().map(|l| l.text.as_str()).collect();
-    assert_eq!(texts, ["-10", "-5", "0", "5", "10", "-10", "-5", "0", "5", "10"]);
+fn grid(plane: Plane, h: (f64, f64), v: (f64, f64), size: (f64, f64)) -> Mesh {
+    grid_mesh(plane, h, v, size)
 }
 
 #[test]
-fn grid_labels_sit_on_the_bottom_and_left_edges() {
-    // xz: h is x (index 0), v is z (index 2)
-    let grid = grid_mesh(Plane::Xz, (3.0, 7.0), (-2.0, 2.0));
-    assert!(!grid.labels.is_empty());
-    for label in &grid.labels {
-        assert_eq!(label.anchor[1], 0.0, "in the plane");
-        match label.place {
-            Place::BottomEdge => assert_eq!(label.anchor[2], -2.0, "{label:?}"),
-            Place::LeftEdge => assert_eq!(label.anchor[0], 3.0, "{label:?}"),
-            Place::AboveLeft | Place::Dot | Place::OnLine | Place::Center | Place::Name => {
-                panic!("grid numbers go on the edges: {label:?}")
-            }
+fn grid_numbers_are_at_every_whole_number_along_the_axes() {
+    // 600 points for 20 units: 30 points each, room for "-10"; the unit step is 1
+    let mesh = grid(Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), (600.0, 600.0));
+    let h = label_values(&mesh.labels, Place::AxisH, 0);
+    let whole: Vec<f64> = (-10..=10).filter(|v| *v != 0).map(f64::from).collect();
+    assert_eq!(h, whole, "zero is written once, by the vertical axis");
+    let v = label_values(&mesh.labels, Place::AxisV, 1);
+    assert_eq!(v, (-10..=10).map(f64::from).collect::<Vec<_>>());
+    // anchored on the axis lines, in the plane
+    assert!(mesh.labels.iter().all(|l| l.anchor[2] == 0.0));
+    assert!(mesh.labels.iter().filter(|l| l.place == Place::AxisH).all(|l| l.anchor[1] == 0.0));
+    assert!(mesh.labels.iter().filter(|l| l.place == Place::AxisV).all(|l| l.anchor[0] == 0.0));
+}
+
+#[test]
+fn crowded_numbers_step_to_the_major_lines() {
+    // the same view in 300 points: 15 points a unit, no room; every 5th (the major lines)
+    let mesh = grid(Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), (300.0, 300.0));
+    assert_eq!(label_values(&mesh.labels, Place::AxisH, 0), [-10.0, -5.0, 5.0, 10.0]);
+    // ... and in 100 points, every 10th
+    let mesh = grid(Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), (100.0, 100.0));
+    assert_eq!(label_values(&mesh.labels, Place::AxisH, 0), [-10.0, 10.0]);
+}
+
+#[test]
+fn numbers_are_never_closer_than_their_width() {
+    // any zoom: the points between neighbours is at least the digits' width
+    for (lo, hi, size) in [(-3.7, 8.2, 580.0), (0.0, 1.0, 300.0), (-4e5, 7e5, 700.0), (-50.0, 50.0, 400.0)] {
+        let mesh = grid(Plane::Xy, (lo, hi), (-1.0, 1.0), (size, size));
+        let values = label_values(&mesh.labels, Place::AxisH, 0);
+        for pair in values.windows(2) {
+            let room = (pair[1] - pair[0]) / (hi - lo) * size;
+            let widest = mesh.labels.iter().map(|l| l.text.chars().count()).max().unwrap();
+            assert!(room >= widest as f64 * 6.5, "{lo}..{hi}: {room} points for {widest} digits");
         }
     }
 }
 
 #[test]
+fn grid_numbers_follow_the_planes_axes() {
+    // xz: h is x (index 0), v is z (index 2)
+    let mesh = grid(Plane::Xz, (3.0, 7.0), (-2.0, 2.0), (600.0, 600.0));
+    assert!(!label_values(&mesh.labels, Place::AxisH, 0).is_empty());
+    assert!(!label_values(&mesh.labels, Place::AxisV, 2).is_empty());
+    for label in &mesh.labels {
+        assert_eq!(label.anchor[1], 0.0, "in the plane");
+    }
+    // yz: the horizontal axis is z (index 2), the vertical y
+    let mesh = grid(Plane::Yz, (-2.0, 2.0), (-2.0, 2.0), (600.0, 600.0));
+    assert!(label_values(&mesh.labels, Place::AxisH, 2).iter().all(|v| *v != 0.0));
+    assert!(label_values(&mesh.labels, Place::AxisV, 1).contains(&0.0));
+}
+
+#[test]
+fn curves_are_wider_in_2d() {
+    // 2.5 points in a 2D view (the view draws a width of 1 as 2 points), a plain line in 3D
+    let widths = |mesh: Mesh| -> Vec<f32> {
+        let Shape::Lines(vertices) = mesh.shape else { panic!("a curve is lines") };
+        vertices.iter().map(|v| v.width).collect()
+    };
+    let flat = plot_mesh(&graph("y = x^2/4"), plane(Plane::Xy, (-4.0, 4.0), (-1.0, 5.0))).unwrap();
+    assert!(widths(flat).iter().all(|w| *w == render::meshes::CURVE_WIDTH_2D));
+    let solid = plot_mesh(&graph("y = x^2/4"), Region::ThreeD(DEFAULT_BOUNDS)).unwrap();
+    assert!(widths(solid).iter().all(|w| *w == 1.0));
+}
+
+#[test]
 fn grid_numbers_are_tidy() {
-    let grid = grid_mesh(Plane::Xy, (0.0, 1.0), (0.0, 1.0));
-    let texts: Vec<_> =
-        grid.labels.iter().filter(|l| l.place == Place::BottomEdge).map(|l| &l.text).collect();
-    assert_eq!(texts, ["0", "0.25", "0.5", "0.75", "1"]); // not 0.30000000000000004-style noise
+    let mesh = grid(Plane::Xy, (0.0, 1.0), (0.0, 1.0), (600.0, 600.0));
+    let texts: Vec<_> = mesh.labels.iter().filter(|l| l.place == Place::AxisH).map(|l| &l.text).collect();
+    // no 0.30000000000000004-style noise, and every one of them a short number
+    assert!(texts.iter().all(|t| t.len() <= 4), "{texts:?}");
+    assert!(texts.contains(&&"0.5".to_string()), "{texts:?}");
 }
 
 #[test]
@@ -110,7 +155,9 @@ fn nothing_is_labelled_in_3d() {
 
 #[test]
 fn grid_lines_span_the_visible_range() {
-    let Shape::Grid(vertices) = grid_mesh(Plane::Xz, (0.0, 4.0), (-1.0, 1.0)).shape else { panic!("grid") };
+    let Shape::Grid(vertices) = grid_mesh(Plane::Xz, (0.0, 4.0), (-1.0, 1.0), (600.0, 600.0)).shape else {
+        panic!("grid")
+    };
     // xz: horizontal axis x (index 0), vertical axis z (index 2); y stays 0
     assert!(vertices.iter().all(|v| v.position[1] == 0.0));
     assert!(vertices.iter().any(|v| v.position[0] == 4.0));

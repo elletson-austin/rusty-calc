@@ -40,6 +40,8 @@ pub enum Signature {
         plane: Plane,
         h_range: Range,
         v_range: Range,
+        /// The view's size in points: the numbers along the axes thin out to fit it.
+        size: (f64, f64),
     },
     Plot {
         plot: Box<Plot>,
@@ -63,8 +65,8 @@ impl Signature {
     pub fn build(&self) -> Option<Mesh> {
         match self {
             Signature::Axes { bounds, near } => Some(axes_mesh(*bounds, *near)),
-            Signature::Grid { plane, h_range, v_range } => {
-                let mesh = grid_mesh(*plane, *h_range, *v_range);
+            Signature::Grid { plane, h_range, v_range, size } => {
+                let mesh = grid_mesh(*plane, *h_range, *v_range, *size);
                 (mesh.vertex_count() > 0).then_some(mesh)
             }
             Signature::Plot { plot, region } => plot_mesh(plot, *region),
@@ -194,9 +196,10 @@ pub fn frame_with_window(
             let near = near_walls(bounds, (eye * scale).to_array());
             DrawItem { key: Key::Axes, signature: Signature::Axes { bounds, near } }
         }
-        Region::Plane { plane, h_range, v_range } => {
-            DrawItem { key: Key::Grid, signature: Signature::Grid { plane, h_range, v_range } }
-        }
+        Region::Plane { plane, h_range, v_range } => DrawItem {
+            key: Key::Grid,
+            signature: Signature::Grid { plane, h_range, v_range, size: (width, height) },
+        },
     };
     let window = match region {
         Region::ThreeD(_) => None,

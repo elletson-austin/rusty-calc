@@ -47,7 +47,7 @@ use surfaces::surface_mesh;
 pub use axes::{BOX_EDGES, NearWalls, axes_mesh, near_walls};
 pub use curves::curve_axis_in_plane;
 pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, TANGENT_PATCH, point_shown};
-pub use grid::{GridLevel, grid_mesh, grid_number};
+pub use grid::{GridLevel, grid_mesh, grid_number, label_values};
 pub use regions::outline_mesh;
 pub(crate) use regions::region_test;
 pub use surfaces::height_color;
@@ -131,10 +131,12 @@ pub struct Label {
 pub enum Place {
     /// Just above the anchor, ending at it (a plot's name at the end of its curve).
     AboveLeft,
-    /// On the bottom edge of the view, below the anchor (numbers for vertical grid lines).
-    BottomEdge,
-    /// On the left edge of the view, beside the anchor (numbers for horizontal grid lines).
-    LeftEdge,
+    /// A number along the horizontal axis, just below it at the anchor (on the axis line);
+    /// kept in the view when the axis is off it. With a halo.
+    AxisH,
+    /// A number along the vertical axis, just left of it at the anchor; kept in the view
+    /// when the axis is off it. With a halo.
+    AxisV,
     /// A filled dot exactly at the anchor (a tangent plane's point of contact); the label's
     /// text isn't shown.
     Dot,
@@ -220,12 +222,29 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 /// A line mesh of vertex pairs, all one color, leaving out segments the GPU can't draw.
 /// `None` if nothing is left.
 fn lines(vertices: &[Point], color: Color) -> Option<Mesh> {
+    wide_lines(vertices, color, 1.0)
+}
+
+/// The width of a 2D curve, in line widths (the view draws a width of 1 as 2 points, so
+/// 1.25 is 2.5 points, and scales with the display's pixel ratio: view-2d.md, "Curve width").
+pub const CURVE_WIDTH_2D: f32 = 1.25;
+
+/// The line width for a curve in `region`: `CURVE_WIDTH_2D` in a 2D view, 1 in 3D.
+fn curve_width(region: Region) -> f32 {
+    match region {
+        Region::Plane { .. } => CURVE_WIDTH_2D,
+        Region::ThreeD(_) => 1.0,
+    }
+}
+
+/// `lines` at a width given in line widths.
+fn wide_lines(vertices: &[Point], color: Color, width: f32) -> Option<Mesh> {
     let (pairs, _) = vertices.as_chunks::<2>();
     let kept: Vec<LineVertex> = pairs
         .iter()
         .filter(|pair| pair.iter().all(fits_f32))
         .flatten()
-        .map(|p| line_vertex(*p, color))
+        .map(|p| LineVertex { width, ..line_vertex(*p, color) })
         .collect();
     (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))
 }

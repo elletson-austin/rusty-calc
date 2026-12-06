@@ -36,9 +36,6 @@ x²/4, tan x, the contour x² + y² = 25).
 
 ## Still open (mocked up, not chosen)
 
-- Curve width: the mockups draw 2.5 px (today ~1.3).
-- Tick numbers: at every whole number along the axes with a halo (the mockups), or kept
-  at the edges.
 - Contours: filled bands with labelled index lines every 10 and a colorbar (board D), or
   today's lines.
 - Focus on hover (board C): the hovered curve brighter and wider, its zeros, extrema and
@@ -103,6 +100,27 @@ its row taller; 2 points between rows); the swatch sits at the height of lower-c
 Round 7's behaviors are untouched: the header's `, y = …` only where a plot needs y, no curve-end
 name labels, tick numbers on 5-unit lines. Test: `screens.rs` `the_legends_formulas_are_typeset`
 (`legend_typeset_*.png`), and `label_math`'s unit tests.
+
+## Curve width and axis numbers as built (2026-12-05, the user's choices from the mockups)
+
+- **Curve width 2.5 points.** `CURVE_WIDTH_2D` = 1.25 line widths (the view draws a width
+  of 1 as 2 points, times the pixel ratio, so it scales at 1.5x). Curves, parametric curves
+  and ODE solutions in a 2D region; 3D and contours are unchanged.
+- **Numbers on the axes, with a halo.** `grid_mesh` takes the view's size in points
+  (`Signature::Grid` has it). Numbers sit at every unit step (the grid's unit: 1 on a
+  20-unit view) on the axis lines (`Place::AxisH`, `AxisV`, anchored on the axis; they
+  replace `BottomEdge`/`LeftEdge`). The app puts them just below / left of the axis, and
+  keeps them in the view when the axis is off it (on the edge; flipped to the other side
+  of the axis near an edge). Zero is written once, by the vertical axis. **Density
+  rule** (`label_values`): when a number plus 8 points is wider than the room between
+  neighbours (6.5 points a digit; 20 points a number along the vertical axis), step to
+  every 5th unit (the major lines), then 10th, 50th, 100th ... so numbers are always on
+  grid lines and never overlap; at most 100. The halo is the text drawn 8 times 1.5
+  points around in the background colour (alpha 230), then the number.
+- Tests: `render/tests/meshes.rs` (`grid_numbers_*`, `crowded_numbers_*`,
+  `curves_are_wider_in_2d`), `screens.rs` `the_axes_are_numbered_at_every_whole_number`
+  (`2d_ticks_*.png`, `2d_ticks_xz_*.png`). The regression test's grid label counts changed
+  on purpose (numbers now on every unit line, on the axes).
 
 ## WASD in 2D (as built)
 

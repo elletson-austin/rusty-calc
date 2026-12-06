@@ -1,6 +1,6 @@
 //! Curves: y = f(x), parametric curves, ODE solutions.
 
-use super::{CURVE_SAMPLES, Mesh, Region, lines, span};
+use super::{CURVE_SAMPLES, Mesh, Region, curve_width, span, wide_lines};
 use document::{Plane, Plot};
 use mathcore::{Axis, Equation, Point, sample_curve, sample_parametric};
 
@@ -26,7 +26,7 @@ pub(super) fn curve_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         .expect("a curve has at most one input, and input_axis is that input");
     let mut spans = [f64::INFINITY; 3]; // only the output can jump
     spans[eq.output.index()] = out_span;
-    lines(&curve_segments(&fine, spans), plot.color())
+    wide_lines(&curve_segments(&fine, spans), plot.color(), curve_width(region))
 }
 
 /// The in-plane axis a curve runs along, or `None` if the curve isn't in this plane.
@@ -102,7 +102,7 @@ pub(super) fn parametric_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         let (lo, hi) = finite.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), c| (lo.min(c), hi.max(c)));
         hi - lo // NaN when nothing's finite; then nothing is drawn anyway
     });
-    lines(&curve_segments(&fine, spans), plot.color())
+    wide_lines(&curve_segments(&fine, spans), plot.color(), curve_width(region))
 }
 
 // ---- ODE solutions --------------------------------------------------------------------
@@ -122,5 +122,5 @@ pub(super) fn solution_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     };
     let points = solution.points(x_range);
     let segments: Vec<Point> = points.windows(2).flat_map(|w| [w[0], w[1]]).collect();
-    lines(&segments, plot.color())
+    wide_lines(&segments, plot.color(), curve_width(region))
 }

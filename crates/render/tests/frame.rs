@@ -87,9 +87,9 @@ fn in_2d_a_grid_then_every_plot() {
     };
     assert_eq!((h_range, v_range), Camera2D::new(Plane::Xy).visible_ranges(SIZE.0, SIZE.1));
     assert_eq!(plan.items[0].key, Key::Grid);
-    assert_eq!(plan.items[0].signature, Signature::Grid { plane: Plane::Xy, h_range, v_range });
+    assert_eq!(plan.items[0].signature, Signature::Grid { plane: Plane::Xy, h_range, v_range, size: SIZE });
     let grid = plan.items[0].signature.build().unwrap();
-    assert!(grid.labels.iter().all(|l| matches!(l.place, Place::BottomEdge | Place::LeftEdge)));
+    assert!(grid.labels.iter().all(|l| matches!(l.place, Place::AxisH | Place::AxisV)));
     let curve = plan.items[1].signature.build().unwrap();
     assert!(curve.labels.is_empty(), "the curve's name is in the legend, not on the curve");
 }
@@ -136,11 +136,12 @@ fn grid_labels_land_on_their_lines() {
     let plan = plan(&doc);
     let grid = plan.items[0].signature.build().unwrap();
     let Region::Plane { h_range, .. } = plan.region else { panic!("2D") };
-    for label in grid.labels.iter().filter(|l| l.place == Place::BottomEdge) {
+    assert!(grid.labels.iter().any(|l| l.place == Place::AxisH));
+    for label in grid.labels.iter().filter(|l| l.place == Place::AxisH) {
         let (x, y) = plan.world_to_screen(label.anchor).unwrap();
         let expected = (label.anchor[0] - h_range.0) / (h_range.1 - h_range.0) * SIZE.0;
         assert!((x - expected).abs() < 1e-6, "{}: x {x}, expected {expected}", label.text);
-        assert!((y - SIZE.1).abs() < 1e-6, "on the bottom edge: y {y}");
+        assert!((0.0..=SIZE.1).contains(&y), "on the x axis, which is in view: y {y}");
     }
 }
 

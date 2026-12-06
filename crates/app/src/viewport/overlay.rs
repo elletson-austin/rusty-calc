@@ -46,13 +46,26 @@ pub fn labels<'a>(
         let at = rect.min + egui::vec2(x as f32, y as f32);
         let color = color32(label.color);
         match label.place {
-            Place::BottomEdge if rect.x_range().contains(at.x) => {
-                let pos = Pos2::new(at.x, rect.bottom() - 11.0);
-                painter.text(pos, Align2::CENTER_CENTER, &label.text, FontId::proportional(12.0), color);
+            Place::AxisH if rect.x_range().contains(at.x) => {
+                let galley = painter.layout_no_wrap(label.text.clone(), FontId::proportional(12.0), color);
+                // below the axis, or above it when that runs off the bottom; on the edge when
+                // the axis is off the view
+                let size = galley.size();
+                let below = at.y + 3.0;
+                let top = if below + size.y > rect.bottom() - 2.0 { at.y - 3.0 - size.y } else { below };
+                let top = top.clamp(rect.top() + 2.0, (rect.bottom() - 2.0 - size.y).max(rect.top() + 2.0));
+                with_halo(painter, Pos2::new(at.x - size.x / 2.0, top), galley, color);
             }
-            Place::LeftEdge if rect.y_range().contains(at.y) => {
-                let pos = Pos2::new(rect.left() + 4.0, at.y);
-                painter.text(pos, Align2::LEFT_CENTER, &label.text, FontId::proportional(12.0), color);
+            Place::AxisV if rect.y_range().contains(at.y) => {
+                let galley = painter.layout_no_wrap(label.text.clone(), FontId::proportional(12.0), color);
+                let size = galley.size();
+                // left of the axis, or right of it when that runs off the left edge; on the
+                // edge when the axis is off the view
+                let left = at.x - 4.0 - size.x;
+                let left = if left < rect.left() + 2.0 { at.x + 4.0 } else { left };
+                let left =
+                    left.clamp(rect.left() + 2.0, (rect.right() - 2.0 - size.x).max(rect.left() + 2.0));
+                with_halo(painter, Pos2::new(left, at.y - size.y / 2.0), galley, color);
             }
             Place::AboveLeft if rect.expand(0.5).contains(at) => {
                 let pos = at + egui::vec2(0.0, -14.0);
@@ -75,8 +88,8 @@ pub fn labels<'a>(
             Place::Name if rect.contains(at) => {
                 painter.text(at, Align2::CENTER_CENTER, &label.text, FontId::proportional(15.0), color);
             }
-            Place::BottomEdge
-            | Place::LeftEdge
+            Place::AxisH
+            | Place::AxisV
             | Place::AboveLeft
             | Place::Dot
             | Place::OnLine
@@ -84,6 +97,24 @@ pub fn labels<'a>(
             | Place::Name => {} // out of view
         }
     }
+}
+
+/// How far the halo reaches around a number, in points.
+const HALO: f32 = 1.5;
+/// The halo's color: the view's background, mostly opaque, so a curve under a number is dimmed
+/// and the number stays readable.
+const HALO_COLOR: Color32 = Color32::from_rgba_premultiplied(24, 24, 24, 230);
+
+/// A number with a dark outline: the text drawn in the halo color 8 times around its place,
+/// then once as itself.
+fn with_halo(painter: &egui::Painter, top_left: Pos2, galley: std::sync::Arc<egui::Galley>, color: Color32) {
+    for (dx, dy) in
+        [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)]
+    {
+        let at = top_left + egui::vec2(dx, dy) * HALO;
+        painter.galley_with_override_text_color(at, galley.clone(), HALO_COLOR);
+    }
+    painter.galley(top_left, galley, color);
 }
 
 /// The plane's axis names: the horizontal one at the bottom right, the vertical at the top left.

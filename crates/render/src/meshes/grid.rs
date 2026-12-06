@@ -84,10 +84,12 @@ fn line_values((lo, hi): Range, shared_unit: f64) -> Vec<(f64, GridLevel)> {
         .collect()
 }
 
-/// A grid covering the visible ranges of a 2D view. Major lines are labelled with their
-/// value: vertical ones on the bottom edge, horizontal ones on the left edge.
+/// A grid covering the visible ranges of a 2D view, which is `size` points across and high.
+/// The axes carry numbers at every whole number (`label_values`): `Place::AxisH` for the
+/// vertical lines' along the horizontal axis, `Place::AxisV` for the horizontal lines'
+/// along the vertical axis.
 #[must_use]
-pub fn grid_mesh(plane: Plane, h_range: Range, v_range: Range) -> Mesh {
+pub fn grid_mesh(plane: Plane, h_range: Range, v_range: Range, size: (f64, f64)) -> Mesh {
     let (h_axis, v_axis, _) = plane.axes();
     let shared = nice_spacing((h_range.1 - h_range.0).min(v_range.1 - v_range.0), UNITS_ACROSS);
     let (h_lines, v_lines) = (line_values(h_range, shared), line_values(v_range, shared));
@@ -121,18 +123,80 @@ pub fn grid_mesh(plane: Plane, h_range: Range, v_range: Range) -> Mesh {
         add_lines(level, &h_lines, v_axis, h_axis, v_range); // vertical lines
     }
 
+    // the numbers: on the axes, anchored on the axis line (the view moves one whose axis is
+    // off screen to the edge, and puts the halo behind it)
     let mut labels = Vec::new();
-    for (lines, axis, place) in [(&h_lines, h_axis, Place::BottomEdge), (&v_lines, v_axis, Place::LeftEdge)] {
-        for &(value, _) in lines.iter().filter(|(_, level)| *level >= GridLevel::Major) {
-            // on the bottom-left corner's edges, moved along `axis` to the line
-            let mut anchor = [0.0; 3];
-            anchor[h_axis.index()] = h_range.0;
-            anchor[v_axis.index()] = v_range.0;
-            anchor[axis.index()] = value;
+    for (range, along, extent, place) in
+        [(h_range, h_axis, size.0, Place::AxisH), (v_range, v_axis, size.1, Place::AxisV)]
+    {
+        let unit = axis_unit(range, shared);
+        for value in label_values(range, unit, extent, place == Place::AxisH) {
+            // zero is written once, at the vertical axis's foot (beside the origin)
+            if value == 0.0 && place == Place::AxisH {
+                continue;
+            }
+            let mut anchor = [0.0; 3]; // on the axis line: the other coordinate is 0
+            anchor[along.index()] = value;
             labels.push(Label { text: grid_number(value), anchor, color: GRID_TEXT, place });
         }
     }
     Mesh { shape: Shape::Grid(vertices), labels, note: None }
+}
+
+/// A digit of a grid number is about this many points wide (12-point text), and a number
+/// needs this much more room than its digits (the gap between neighbours).
+const CHAR_POINTS: f64 = 6.5;
+const NUMBER_PAD: f64 = 8.0;
+/// Numbers along the vertical axis are 14 points high; they need this much room.
+const V_LABEL_POINTS: f64 = 20.0;
+
+/// The most numbers along one axis (a guard: a view this wide would be thousands of points).
+const MAX_LABELS: usize = 100;
+
+/// The unit step along one axis (`line_values`' choice).
+fn axis_unit((lo, hi): Range, shared_unit: f64) -> f64 {
+    if (hi - lo) / shared_unit > MAX_GRID_LINES as f64 {
+        nice_spacing(hi - lo, UNITS_ACROSS)
+    } else {
+        shared_unit
+    }
+}
+
+/// Where the numbers go along an axis `extent` points long: at every whole number (every
+/// multiple of the unit step); when they would crowd (a number plus `NUMBER_PAD` wider than
+/// the room between neighbours; along the vertical axis, `V_LABEL_POINTS`), at every 5th
+/// (the major lines), then every 10th, 50th, 100th, ... until there is room. So the numbers
+/// are always on lines of the grid and never overlap. At most `MAX_LABELS`.
+#[must_use]
+pub fn label_values((lo, hi): Range, unit: f64, extent: f64, horizontal: bool) -> Vec<f64> {
+    if !(unit > 0.0 && unit.is_finite() && hi > lo && extent > 0.0) {
+        return Vec::new();
+    }
+    let points_per_unit = extent / (hi - lo) * unit;
+    // 1, 5, 10, 50, 100, ... (a bounded search; 1e20 steps is plenty)
+    let mut every = 1.0_f64;
+    for step in 0..40 {
+        let values: Vec<f64> = {
+            let (step_size, first) = (unit * every, (lo / (unit * every)).ceil());
+            (0..MAX_LABELS)
+                .map(|j| (first + j as f64) * step_size)
+                .take_while(|v| *v <= hi)
+                .filter(|v| v.is_finite())
+                .collect()
+        };
+        let room = points_per_unit * every;
+        let needed = if horizontal {
+            let digits = values.iter().map(|v| grid_number(*v).chars().count()).max().unwrap_or(0);
+            digits as f64 * CHAR_POINTS + NUMBER_PAD
+        } else {
+            V_LABEL_POINTS
+        };
+        if room >= needed || step == 39 {
+            return values;
+        }
+        every *= if step % 2 == 0 { MAJOR_UNITS as f64 } else { 2.0 };
+    }
+    Vec::new()
 }
 
 /// A grid value as a short label: 0.30000000000000004 → "0.3", -0 → "0".

@@ -5,7 +5,7 @@ use render::{GridLevel, Shape, grid_mesh};
 
 /// The grid's vertices, in drawing order.
 fn grid_vertices(h: (f64, f64), v: (f64, f64)) -> Vec<render::GridVertex> {
-    let Shape::Grid(vertices) = grid_mesh(Plane::Xy, h, v).shape else { panic!("grid") };
+    let Shape::Grid(vertices) = grid_mesh(Plane::Xy, h, v, (600.0, 600.0)).shape else { panic!("grid") };
     vertices
 }
 

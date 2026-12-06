@@ -51,20 +51,20 @@ fn grid_vertex_counts_and_labels() {
     // 380 vertices.
     // (plane, h range, v range, vertices, h labels: count, first, last, v labels: count, first, last)
     let cases = [
-        (Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), 404, (5, -10.0, 10.0), (5, -10.0, 10.0)),
-        (Plane::Xz, (-3.3, 7.1), (0.2, 0.9), 562, (4, -2.5, 5.0), (8, 0.2, 0.9)),
-        (Plane::Yz, (-1000.0, 2500.0), (-50.0, 50.0), 380, (4, -1000.0, 2000.0), (5, -50.0, 50.0)),
+        (Plane::Xy, (-10.0, 10.0), (-10.0, 10.0), 404, (20, -10.0, 10.0), (21, -10.0, 10.0)),
+        (Plane::Xz, (-3.3, 7.1), (0.2, 0.9), 562, (3, -2.5, 5.0), (8, 0.2, 0.9)),
+        (Plane::Yz, (-1000.0, 2500.0), (-50.0, 50.0), 380, (3, -1000.0, 2000.0), (21, -50.0, 50.0)),
     ];
     for (plane, h, v, vertices, h_labels, v_labels) in cases {
-        let mesh = grid_mesh(plane, h, v);
+        let mesh = grid_mesh(plane, h, v, (600.0, 600.0));
         assert_eq!(mesh.vertex_count(), vertices, "{plane:?}");
         let (h_axis, v_axis, _) = plane.axes();
         let values = |place, axis: mathcore::Axis| -> Vec<f64> {
             mesh.labels.iter().filter(|l| l.place == place).map(|l| l.anchor[axis.index()]).collect()
         };
-        let (h_values, v_values) = (values(Place::BottomEdge, h_axis), values(Place::LeftEdge, v_axis));
+        let (h_values, v_values) = (values(Place::AxisH, h_axis), values(Place::AxisV, v_axis));
         for (actual, (count, first, last)) in [(&h_values, h_labels), (&v_values, v_labels)] {
-            assert_eq!(actual.len(), count, "{plane:?}");
+            assert_eq!(actual.len(), count, "{plane:?}: {actual:?}");
             assert!((actual[0] - first).abs() < 1e-9 && (actual[count - 1] - last).abs() < 1e-9, "{plane:?}");
         }
     }
