@@ -1,7 +1,7 @@
 mod common;
 
 use common::{assert_close, p};
-use mathcore::{compile, diff, linspace, simplify, substitute};
+use mathcore::{compile, diff, linspace, simplify, substitute, substitute_all};
 
 fn d(text: &str, var: &str) -> String {
     diff(&p(text), var).unwrap().to_string()
@@ -184,4 +184,81 @@ fn substitute_works_out_derivatives_first() {
     // ∂/∂x (x^2*y) at x = 3 is 6y, not ∂/∂x of 9y
     let replaced = substitute(&p("diff(x^2*y, x)"), "x", &p("3")).unwrap();
     assert_eq!(simplify(&replaced).to_string(), "6*y");
+}
+
+#[test]
+fn leibniz_rule_for_variable_bounds() {
+    // d/dx ∫_x^(x²) √t dt = √(x²)·2x - √x  (f(b) b' - f(a) a')
+    let f = compile(&diff(&p("integrate(sqrt(t), t, x, x^2)"), "x").unwrap(), &["x"]).unwrap();
+    for x in [0.5, 1.5, 2.0] {
+        assert_close(f.eval(&[x]), 2.0 * x * x - x.sqrt(), 1e-12, 0.0);
+    }
+    // bounds that don't move give nothing
+    assert_eq!(d("integrate(sqrt(t), t, 0, 1)", "x"), "0");
+}
+
+#[test]
+fn an_integrand_that_moves_with_the_variable_is_refused() {
+    let err = diff(&p("integrate(sqrt(t)*x, t, 0, x)"), "x").unwrap_err();
+    assert!(err.message.contains("integrand depends on x"), "{err}");
+}
+
+#[test]
+fn polygamma_has_no_derivative_in_its_order() {
+    assert!(diff(&p("polygamma(x, 2)"), "x").unwrap_err().message.contains("polygamma()"));
+    assert_eq!(d("polygamma(x, 2)", "y"), "0");
+    assert_eq!(d("polygamma(2, x)", "x"), "polygamma(3, x)");
+}
+
+#[test]
+fn derivative_of_a_sum_in_its_parameter() {
+    // d/dx Σ_{k=1}^3 k x^k = Σ k² x^(k-1): at x = 2, 1 + 2·2·2 + 3·3·4 = 45
+    let f = compile(&diff(&p("sum(k*x^k, k, 1, 3)"), "x").unwrap(), &["x"]).unwrap();
+    assert_close(f.eval(&[2.0]), 45.0, 1e-12, 0.0);
+    // its own index isn't a variable of it
+    assert_eq!(d("sum(k*x^k, k, 1, 3)", "k"), "0");
+}
+
+#[test]
+fn derivative_of_a_root_sum_whose_polynomial_is_free_of_the_variable() {
+    // d/dx Σ_{z² = 2} z²x = Σ z² = 4 (the polynomial has no x, so its roots don't move)
+    let f = compile(&diff(&p("rootsum(z^2 - 2, z, z^2*x)"), "x").unwrap(), &[]).unwrap();
+    assert_close(f.eval(&[]), 4.0, 1e-9, 0.0);
+    let g = compile(&p("rootsum(z^2 - 2, z, z^2*x)"), &["x"]).unwrap();
+    assert_close(g.eval(&[3.0]), 12.0, 1e-9, 0.0);
+}
+
+#[test]
+fn substitute_renames_a_bound_variable_that_would_capture() {
+    // x → z into Σ_z z·x must not become Σ_z z·z
+    assert_eq!(
+        substitute(&p("rootsum(z^2+1, z, z*x)"), "x", &p("z")).unwrap().to_string(),
+        "rootsum(u^2 + 1, u, u*z)"
+    );
+    assert_eq!(substitute(&p("sum(k*x, k, 1, 3)"), "x", &p("k")).unwrap().to_string(), "sum(u*k, u, 1, 3)");
+    // the bound variable itself isn't replaced
+    assert_eq!(substitute(&p("rootsum(z^2+1, z, z*x)"), "z", &p("5")).unwrap(), p("rootsum(z^2+1, z, z*x)"));
+}
+
+#[test]
+fn substitute_all_replaces_together_and_avoids_capture() {
+    use std::collections::BTreeMap;
+    let both = BTreeMap::from([("x".to_string(), p("z")), ("y".to_string(), p("z + 1"))]);
+    let f = substitute_all(&p("rootsum(z^2 - 2, z, z*x + y)"), &both).unwrap();
+    // Σ over u² = 2 of (u·z + z + 1) = 0·z + 2(z + 1): 8 at z = 3
+    assert_close(compile(&f, &["z"]).unwrap().eval(&[3.0]), 8.0, 1e-9, 0.0);
+    // ∫_0^t s·t ds = t³/2: 4 at t = 2 (the integral's own t isn't the one put in)
+    let h = substitute_all(
+        &p("integrate(t*x, t, 0, y)"),
+        &BTreeMap::from([("x".to_string(), p("t")), ("y".to_string(), p("t"))]),
+    )
+    .unwrap();
+    assert_close(compile(&h, &["t"]).unwrap().eval(&[2.0]), 4.0, 1e-9, 0.0);
+    // a bound z in a root sum isn't an outer z
+    let k = substitute_all(
+        &p("rootsum(z^2 - 2, z, z*x)"),
+        &BTreeMap::from([("z".to_string(), p("3")), ("x".to_string(), p("5"))]),
+    )
+    .unwrap();
+    assert_eq!(k, p("rootsum(z^2 - 2, z, z*5)"));
 }
