@@ -16,6 +16,7 @@ pub mod actions;
 mod bare_rows;
 mod color;
 pub mod commands;
+mod constrained_extrema;
 mod critical_points;
 pub mod display;
 mod document;

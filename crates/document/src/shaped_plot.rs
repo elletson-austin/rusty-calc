@@ -46,6 +46,7 @@ pub(crate) fn draw_shaped(name: &str, style: &Style, defs: &Definitions, color: 
             | Style::Gradient { .. }
             | Style::Hessdet { .. }
             | Style::Critical
+            | Style::Extrema { .. }
             | Style::Solution { .. }
             | Style::Arrows { .. }
             | Style::Slopes { .. }
@@ -76,6 +77,7 @@ pub(crate) fn draw_shaped(name: &str, style: &Style, defs: &Definitions, color: 
         | Style::Gradient { .. }
         | Style::Hessdet { .. }
         | Style::Critical
+        | Style::Extrema { .. }
         | Style::Solution { .. }
         | Style::Arrows { .. }
         | Style::Slopes { .. }
@@ -146,6 +148,7 @@ impl ShapedDraw {
             | PlotKind::Gradient { .. }
             | PlotKind::Hessdet { .. }
             | PlotKind::Critical
+            | PlotKind::Extrema
             | PlotKind::Solution
             | PlotKind::Arrows { .. }
             | PlotKind::Slopes

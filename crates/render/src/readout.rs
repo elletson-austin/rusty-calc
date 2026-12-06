@@ -58,6 +58,7 @@ pub fn readout<'a>(
             PlotKind::Gradient { .. }
             | PlotKind::Hessdet { .. }
             | PlotKind::Critical
+            | PlotKind::Extrema
             | PlotKind::Solution
             | PlotKind::Particles
             | PlotKind::Grid
@@ -197,6 +198,7 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         | PlotKind::Tangent
         | PlotKind::Hessdet { .. }
         | PlotKind::Critical
+        | PlotKind::Extrema
         | PlotKind::Solution
         | PlotKind::Arrows { .. }
         | PlotKind::Slopes

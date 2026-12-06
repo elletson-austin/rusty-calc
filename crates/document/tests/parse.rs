@@ -186,6 +186,12 @@ fn command() -> impl Strategy<Value = Command> {
             .prop_map(|text| Command::Steps(text.to_string())),
         prop::sample::select(vec!["critical(f)", "critical(x^3 - 3x + y^2)", "critical(z = x^2 - y^2)"])
             .prop_map(|text| Command::Critical(text.to_string())),
+        prop::sample::select(vec![
+            "extrema(f, x^2 + y^2 = 1)",
+            "extrema(x*y, x + y = 2)",
+            "extrema(z = x + y, y = x^2)"
+        ])
+        .prop_map(|text| Command::Extrema(text.to_string())),
         views.prop_map(Command::View),
         (prop::sample::select(Axis::ALL.to_vec()), number(), number())
             .prop_map(|(axis, lo, hi)| Command::Range { axis, lo, hi }),

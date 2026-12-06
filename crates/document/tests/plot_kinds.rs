@@ -52,6 +52,7 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
         PlotKind::Gradient { normed: false },
         PlotKind::Hessdet { interval: None },
         PlotKind::Critical,
+        PlotKind::Extrema,
         PlotKind::Solution,
         PlotKind::Arrows { normed: false },
         PlotKind::Slopes,
@@ -76,6 +77,7 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
     // stepped on the GPU, or checked by its own search
     assert_eq!(PlotKind::Particles.points(), 0);
     assert_eq!(PlotKind::Critical.points(), 0);
+    assert_eq!(PlotKind::Extrema.points(), 0);
     assert!(PlotKind::Solution.points() > 0);
     assert!(PlotKind::Gradient { normed: false }.points() > SURFACE_SAMPLES);
 }

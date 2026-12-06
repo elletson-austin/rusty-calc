@@ -37,7 +37,7 @@ const TYPICAL_ITERATIONS: usize = 10;
 pub const CURVE_SAMPLES: usize = 200;
 
 /// f, the constraint g = lhs − rhs, and what the search needs of them.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ConstrainedSurface {
     /// f's two inputs, in the order the points give them.
     pub inputs: [Axis; 2],

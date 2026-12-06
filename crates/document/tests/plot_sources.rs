@@ -139,6 +139,7 @@ fn the_subplot_menu_words_are_the_names_of_the_lines() {
             "tangent",
             "hessdet",
             "critical points",
+            "extrema",
             "from",
             "arrows",
             "slopes",

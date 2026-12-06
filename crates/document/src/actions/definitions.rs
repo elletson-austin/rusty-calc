@@ -7,7 +7,7 @@ use super::*;
 /// Words commands use, which can't be defined names: `remove a` and `contour … every 2`
 /// must mean one thing, and so must `for t from 0 to k` and `tangent … at (a, b)`. (A test checks every command in
 /// `HELP` is here, and every kind name.)
-pub const RESERVED_NAMES: [&str; 50] = [
+pub const RESERVED_NAMES: [&str; 51] = [
     "help",
     "plot",
     "contour",
@@ -58,6 +58,7 @@ pub const RESERVED_NAMES: [&str; 50] = [
     "morph",
     "eigen",
     "grid",
+    "extrema",
 ];
 
 /// Define a constant (`a = 2`) or a function (`f(x) = x^2 + a`). Defining a name that

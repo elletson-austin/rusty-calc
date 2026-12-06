@@ -5,10 +5,10 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField, Restriction, Result,
-    Solution, Tag, Tangent, VIEW_STEPS, is_parametric, parse_equation_with, parse_hessdet_with,
-    parse_ode_with, parse_parametric_with, parse_solution_with, parse_tangent_with, plane_field,
-    vector_field,
+    ConstrainedSurface, DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField,
+    Restriction, Result, Solution, Tag, Tangent, VIEW_STEPS, is_parametric, parse_equation_with,
+    parse_hessdet_with, parse_ode_with, parse_parametric_with, parse_solution_with, parse_tangent_with,
+    plane_field, vector_field,
 };
 
 pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
@@ -72,6 +72,10 @@ pub enum PlotKind {
     /// max, min or saddle (docs/design/critical-points.md). The search runs when the mesh is
     /// built, over the region drawn.
     Critical,
+    /// `extrema on x^2 + y^2 = 1` under `z = f(x, y)`: the constraint curve and a dot at each
+    /// maximum or minimum of f on it (docs/design/constrained-extrema.md). Built by
+    /// `Plot::extrema`, never `Plot::new`.
+    Extrema,
     /// `from (1, 0)` under `x' = y, y' = -x`: the solution of an ODE from a point, stepped
     /// (Step 5b, docs/design/odes.md). In the xy view for one equation or two variables;
     /// in 3D always.
@@ -100,7 +104,7 @@ pub enum PlotKind {
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 17] = [
+    pub const NAMES: [&str; 18] = [
         "curve",
         "surface",
         "contour",
@@ -110,6 +114,7 @@ impl PlotKind {
         "gradient",
         "hessdet",
         "critical",
+        "extrema",
         "solution",
         "arrows",
         "slopes",
@@ -132,6 +137,7 @@ impl PlotKind {
             PlotKind::Gradient { .. } => "gradient",
             PlotKind::Hessdet { .. } => "hessdet",
             PlotKind::Critical => "critical",
+            PlotKind::Extrema => "extrema",
             PlotKind::Solution => "solution",
             PlotKind::Arrows { .. } => "arrows",
             PlotKind::Slopes => "slopes",
@@ -161,7 +167,8 @@ impl PlotKind {
             PlotKind::Solution => 2 * VIEW_STEPS,
             PlotKind::Arrows { .. } | PlotKind::Slopes => FIELD_SAMPLES * FIELD_SAMPLES,
             // stepped on the GPU, never sampled on the CPU
-            PlotKind::Particles | PlotKind::Critical => 0, // Critical: `Plot::new` checks the search
+            // Critical, Extrema: `Plot::new` and `Plot::extrema` check the search
+            PlotKind::Particles | PlotKind::Critical | PlotKind::Extrema => 0,
         }
     }
 
@@ -178,6 +185,7 @@ impl PlotKind {
             | PlotKind::Point
             | PlotKind::Tangent
             | PlotKind::Hessdet { .. }
+            | PlotKind::Extrema
             | PlotKind::Solution
             | PlotKind::Arrows { .. }
             | PlotKind::Slopes
@@ -201,6 +209,8 @@ enum Source {
     Tangent(Box<Tangent>),
     /// Boxed, like a tangent: the surface and its D.
     Hessdet(Box<Hessdet>),
+    /// Boxed: the surface, its constraint curve and their compiled partials.
+    Extrema(Box<ConstrainedSurface>),
     /// Boxed: the system and where its solution starts.
     Solution(Box<Solution>),
     /// Boxed: the system, whose field lies in the plane.
@@ -238,6 +248,12 @@ impl Plot {
         if kind == PlotKind::Tangent {
             return Err(MathError::new(format!(
                 "A tangent plane needs a point: tangent {} at (1, 2)",
+                equation.text
+            )));
+        }
+        if kind == PlotKind::Extrema {
+            return Err(MathError::new(format!(
+                "Extrema need a constraint: extrema on x^2 + y^2 = 1, under {}",
                 equation.text
             )));
         }
@@ -310,6 +326,7 @@ impl Plot {
             | Source::Parametric(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
+            | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
@@ -327,6 +344,7 @@ impl Plot {
             | Source::Parametric(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
+            | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
@@ -377,6 +395,37 @@ impl Plot {
         })
     }
 
+    /// A surface's extrema on a constraint curve (`x^2 + y^2 = 1`), refused when the search
+    /// is too slow to run on every change of the view.
+    pub fn extrema(surface: &Equation, constraint: &str, defs: &Definitions, color: Color) -> Result<Plot> {
+        let search = ConstrainedSurface::new(surface, constraint, defs)?;
+        crate::constrained_extrema::check_cost(&search)?;
+        Ok(Plot {
+            source: Source::Extrema(Box::new(search)),
+            color,
+            kind: PlotKind::Extrema,
+            restriction: Restriction::default(),
+        })
+    }
+
+    /// The surface, its constraint and their search, for `PlotKind::Extrema`.
+    #[must_use]
+    pub fn extrema_of(&self) -> Option<&ConstrainedSurface> {
+        match &self.source {
+            Source::Extrema(search) => Some(search),
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Solution(_)
+            | Source::Field(_)
+            | Source::Vector(_)
+            | Source::Shaped(_)
+            | Source::Matrix(_)
+            | Source::Particles(_) => None,
+        }
+    }
+
     /// The natural picture of an equation: a curve for 0–1 inputs, a surface for 2.
     /// (An equation always fits its graph; this fails only if it's too slow to draw.)
     pub fn graph(equation: Equation, color: Color) -> Result<Plot> {
@@ -409,6 +458,7 @@ impl Plot {
             Source::Parametric(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
+            | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
@@ -434,6 +484,7 @@ impl Plot {
             Source::Hessdet(hessdet) => &hessdet.surface,
             Source::Parametric(_)
             | Source::Tangent(_)
+            | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
@@ -459,6 +510,7 @@ impl Plot {
                 PlotKind::Solution => "a solution has its range (for t from a to b)",
                 PlotKind::Arrows { .. } | PlotKind::Slopes => "a field fills the view",
                 PlotKind::Particles => "particles fill the box",
+                PlotKind::Extrema => "extrema are found in the view",
                 PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => "a matrix moves the whole plane",
                 _ => "a point is one point",
             };
@@ -476,6 +528,7 @@ impl Plot {
             Source::Equation(_)
             | Source::Parametric(_)
             | Source::Tangent(_)
+            | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
@@ -493,6 +546,7 @@ impl Plot {
             Source::Equation(_)
             | Source::Parametric(_)
             | Source::Hessdet(_)
+            | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
@@ -509,6 +563,7 @@ impl Plot {
             Source::Equation(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
+            | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Vector(_)
@@ -527,6 +582,7 @@ impl Plot {
             Source::Parametric(curve) => &curve.text,
             Source::Tangent(tangent) => &tangent.text,
             Source::Hessdet(hessdet) => &hessdet.text,
+            Source::Extrema(search) => &search.surface.text,
             // its system's: the formula row it draws
             Source::Solution(solution) => &solution.system().text,
             Source::Field(field) => &field.system().text,
@@ -584,6 +640,15 @@ impl Plot {
                     )));
                 }
             },
+            Source::Extrema(_) if kind == PlotKind::Extrema => self.clone(),
+            Source::Extrema(search) => {
+                return Err(MathError::new(format!(
+                    "'{}' on {} is a constrained extremum; it can't be drawn as a {}",
+                    search.surface.text,
+                    search.constraint,
+                    kind.name()
+                )));
+            }
             Source::Solution(solution) if kind == PlotKind::Solution => {
                 Plot::solution(Solution::clone(solution), self.color)?
             }
@@ -609,6 +674,7 @@ impl Plot {
                 | PlotKind::Gradient { .. }
                 | PlotKind::Hessdet { .. }
                 | PlotKind::Critical
+                | PlotKind::Extrema
                 | PlotKind::Solution
                 | PlotKind::Slopes
                 | PlotKind::Particles
@@ -672,6 +738,12 @@ impl Plot {
             PlotKind::Hessdet { interval } => {
                 Plot::hessdet(parse_hessdet_with(text, defs)?, self.color, interval)?
             }
+            // a new surface, the same constraint
+            PlotKind::Extrema => {
+                let constraint =
+                    &self.extrema_of().expect("a Plot with PlotKind::Extrema has a search").constraint;
+                Plot::extrema(&parse_equation_with(text, defs)?, constraint, defs, self.color)?
+            }
             // a new system, from the same point
             PlotKind::Solution => {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
@@ -715,6 +787,10 @@ impl Plot {
             PlotKind::Tangent => format!("tangent {}", self.text()),
             PlotKind::Hessdet { .. } => format!("hessdet {}", self.text()),
             PlotKind::Critical => format!("critical {}", self.text()),
+            PlotKind::Extrema => {
+                let search = self.extrema_of().expect("a Plot with PlotKind::Extrema has a search");
+                format!("extrema {} on {}", self.text(), search.constraint)
+            }
             PlotKind::Solution => {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
                 format!("{} from {from}", self.text())

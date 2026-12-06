@@ -53,3 +53,8 @@ info: (x, y) = (1, 1), z = -1: min
 info: critical points, exact (isolation), infinitely many:
 info: (x, y) = (pi*m, pi*k) {k, m in Z}, z = 0: saddle
 info: (x, y) = (pi/2 + pi*m, pi/2 + pi*k) {k, m in Z}, z = 1: max, or z = -1: min
+info: extrema on (x - 1.5)^2 + y^2 = 0.1 in 1 ≤ x ≤ 2, -30 ≤ y ≤ 30, approximate:
+info: (x, y) ≈ (1.27639, -0.223607), z ≈ 1.05279, λ ≈ -2.23607: min
+info: (x, y) ≈ (1.72361, 0.223607), z ≈ 1.94721, λ ≈ 2.23607: max
+info: no extrema found on x^2 + y^2 = -1 in 1 ≤ x ≤ 2, -30 ≤ y ≤ 30, approximate
+error: Usage: extrema(f, g = c), where f is a surface z = f(x, y) or the name of f(x, y), and g = c a constraint like x^2 + y^2 = 1

@@ -17,6 +17,9 @@ pub enum Subplot {
     /// Dots at the surface's critical points, labelled max, min or saddle
     /// (docs/design/critical-points.md).
     Critical,
+    /// The curve g = c and dots at f's maxima and minima on it (docs/design/constrained-extrema.md);
+    /// the line starts with a unit circle, which is edited.
+    Extrema,
     /// A differential equation's solution from a point (Step 5).
     From,
     Arrows,
@@ -35,13 +38,14 @@ pub enum Subplot {
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 14] = [
+    pub const ALL: [Subplot; 15] = [
         Subplot::Plot,
         Subplot::Contour,
         Subplot::Gradient,
         Subplot::Tangent,
         Subplot::Hessdet,
         Subplot::Critical,
+        Subplot::Extrema,
         Subplot::From,
         Subplot::Arrows,
         Subplot::Slopes,
@@ -62,6 +66,7 @@ impl Subplot {
             Subplot::Tangent => "tangent",
             Subplot::Hessdet => "hessdet",
             Subplot::Critical => "critical points",
+            Subplot::Extrema => "extrema",
             Subplot::From => "from",
             Subplot::Arrows => "arrows",
             Subplot::Slopes => "slopes",
@@ -83,6 +88,9 @@ impl Subplot {
             Subplot::Gradient => &["gradient"],
             Subplot::Hessdet => &["hessdet"],
             Subplot::Critical => &["critical points"],
+            Subplot::Extrema => {
+                &["extrema on x^2 + y^2 = 1", "extrema on y^2 + z^2 = 1", "extrema on x^2 + z^2 = 1"]
+            }
             // y(0) = 1 for one equation, (0, 1) for a system; y(0) = 1, y'(0) = 0 for
             // second order; a 3-variable system starts at (0, 1, 0) too
             Subplot::From => &["from (0, 1)", "from (0, 1, 0)"],

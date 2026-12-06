@@ -155,6 +155,10 @@ pub(crate) enum Style {
     },
     /// Dots at the surface's critical points, each labelled max, min or saddle.
     Critical,
+    /// The constraint curve and dots at the surface's extrema on it: the equation after `on`.
+    Extrema {
+        on: String,
+    },
     /// An ODE's solution: the `from` line's text after `from` (`(1, 0) for t from 0 to 5`).
     Solution {
         from: String,
@@ -206,6 +210,7 @@ impl Style {
             Style::Hessdet { interval: None } => "hessdet".to_string(),
             Style::Hessdet { interval: Some(i) } => format!("hessdet every {}", shortest(*i)),
             Style::Critical => "critical points".to_string(),
+            Style::Extrema { on } => format!("extrema on {on}"),
             Style::Solution { from } => format!("from {from}"),
             Style::Arrows { normed, phase, density } => {
                 format!(
@@ -265,6 +270,7 @@ pub(crate) fn draw(
         }
         Style::Hessdet { interval } => Plot::hessdet(parse_hessdet_with(formula, defs)?, color, *interval),
         Style::Critical => Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Critical),
+        Style::Extrema { on } => Plot::extrema(&parse_equation_with(formula, defs)?, on, defs, color),
         Style::Solution { from } => {
             let system = parse_ode_with(formula, defs)?;
             Plot::solution(parse_solution_with(&system, from, defs)?, color)
@@ -321,7 +327,7 @@ const BAR_COMMANDS: [&str; 17] = [
     "undo", "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen";
+const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen";
 
 /// What a `lorenz` line in the editor says: the preset is a command (Step 5e5).
 pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";
@@ -559,6 +565,7 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         }
         // never a row of its own: these lines are only ever indented under their system
         Style::Critical
+        | Style::Extrema { .. }
         | Style::Solution { .. }
         | Style::Arrows { .. }
         | Style::Slopes { .. }
@@ -732,6 +739,15 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
         },
         "critical" if rest.eq_ignore_ascii_case("points") => Shape::Indented { style: Style::Critical, own: None },
         "critical" => Shape::Error("Usage: critical points, under a surface z = f(x, y)".to_string()),
+        "extrema" => match rest.strip_prefix("on") {
+            Some(on) if on.starts_with(' ') && on.contains('=') => {
+                Shape::Indented { style: Style::Extrema { on: on.trim().to_string() }, own: None }
+            }
+            Some(_) | None => Shape::Error(
+                "Usage: extrema on g(x, y) = c, under a surface z = f(x, y); extrema(f, g = c) in the command bar lists them"
+                    .to_string(),
+            ),
+        },
         "from" if rest.is_empty() => {
             Shape::Error("Usage: from (a, b), where the solution starts".to_string())
         }

@@ -78,6 +78,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   hessdet(f, x, y)         f_xx*f_yy - f_xy^2 in x and y, as an expression
   critical(f)              the critical points of a surface f(x, y) in the view: (x, y), f, and
     ... max, min, saddle or test fails (D = 0); approximate: critical(x^3 - 3x + y^2)
+  extrema(f, g = c)        f's maxima and minima on the curve g = c in the view (Lagrange: (x, y), f, λ);
+    ... approximate: extrema(x + y, x^2 + y^2 = 1); an indented extrema on x^2 + y^2 = 1 draws them
   taylor(f, x, a, n)       f's Taylor polynomial around x = a to order n (at most 20), in powers of (x - a)
   expand(f)                f multiplied out: expand((x + 1)^2) is x^2 + 2*x + 1
   factor(f)                f factored over the fractions: factor(x^2 - 1) is (x - 1)*(x + 1)
@@ -172,6 +174,9 @@ pub enum Command {
     /// `critical(f)`, the whole call as typed: f's critical points in the view, one per line
     /// (docs/design/critical-points.md).
     Critical(String),
+    /// `extrema(f, g = c)`, the whole call as typed: f's extrema on the curve g = c, one per
+    /// line (docs/design/constrained-extrema.md).
+    Extrema(String),
     /// `steps integrate(f, x)`: how the antiderivative was found, a step per line (C3
     /// decision 4); the text is the call, `integrate(f, x)`.
     Steps(String),
@@ -263,6 +268,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Solve(text) => actions::solve(doc, &text).discard_value(),
         Command::Steps(text) => crate::steps::steps(doc, &text).discard_value(),
         Command::Critical(text) => crate::critical_points::critical(doc, &text).discard_value(),
+        Command::Extrema(text) => crate::constrained_extrema::extrema(doc, &text).discard_value(),
         Command::Add(preset) => actions::add_preset(doc, preset),
         Command::View(mode) => actions::set_view(doc, mode),
         Command::Range { axis, lo, hi } => actions::set_range(doc, axis, lo, hi),
@@ -297,6 +303,10 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
     // `critical(x^2 + y^2)`: the surface may have an `=` too (`critical(z = f(x, y))`)
     if line.get(..9).is_some_and(|start| start.eq_ignore_ascii_case("critical(")) {
         return Ok(Command::Critical(format!("critical{}", &line[8..])));
+    }
+    // `extrema(x + y, x^2 + y^2 = 1)`: the constraint has an `=` too
+    if line.get(..8).is_some_and(|start| start.eq_ignore_ascii_case("extrema(")) {
+        return Ok(Command::Extrema(format!("extrema{}", &line[7..])));
     }
     let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
@@ -396,6 +406,7 @@ impl fmt::Display for Command {
             Command::Solve(text) => f.write_str(text),
             Command::Steps(text) => write!(f, "steps {text}"),
             Command::Critical(text) => f.write_str(text),
+            Command::Extrema(text) => f.write_str(text),
             Command::Add(preset) => f.write_str(preset.name()),
             Command::View(mode) => write!(f, "view {}", mode.name()),
             Command::Range { axis, lo, hi } => write!(f, "range {axis} {} {}", shortest(*lo), shortest(*hi)),

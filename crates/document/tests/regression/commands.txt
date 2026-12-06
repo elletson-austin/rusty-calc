@@ -50,3 +50,6 @@ remove surface x = y*z
 clear
 critical(x^3 - 3x*y + y^3)
 critical(sin(x)*sin(y))
+extrema(x + y, (x - 1.5)^2 + y^2 = 0.1)
+extrema(x + y, x^2 + y^2 = -1)
+extrema(x + y)
