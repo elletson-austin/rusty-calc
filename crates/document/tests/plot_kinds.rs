@@ -22,10 +22,7 @@ fn plots(texts: &[&str]) -> (Vec<Plot>, Definitions) {
     let found = reading
         .lines()
         .iter()
-        .filter_map(|r| match &r.item {
-            Item::Plot(plot) => Some(Plot::clone(plot)),
-            _ => None,
-        })
+        .filter_map(|r| if let Item::Plot(plot) = &r.item { Some(Plot::clone(plot)) } else { None })
         .collect();
     (found, reading.resolved().clone())
 }
