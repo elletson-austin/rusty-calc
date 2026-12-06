@@ -132,6 +132,21 @@ fn enter_and_tab_write_a_formula_and_the_lines_that_draw_it() {
 }
 
 #[test]
+fn enter_at_startup_adds_blank_lines_and_typing_goes_below_them() {
+    // the program just started: Enter in the empty slot makes a new line, as in a text
+    // editor (it used to do nothing there), and the cursor stays in the slot below it
+    let mut harness = harness();
+    press(&mut harness, Key::Enter);
+    assert_eq!(lines(&harness), [""]);
+    press(&mut harness, Key::Enter);
+    assert_eq!(lines(&harness), ["", ""]);
+    harness.get_by_label(SLOT_NAME).type_text("a = 2");
+    harness.run();
+    harness.run();
+    assert_eq!(lines(&harness), ["", "", "a = 2"]);
+}
+
+#[test]
 fn backspace_on_an_empty_line_removes_it() {
     let mut harness = harness();
     type_new_line(&mut harness, "plot y = x");

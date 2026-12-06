@@ -42,6 +42,9 @@ pub enum Edit {
     JoinWithPrevious { line: usize },
     /// Indent or outdent the line (Tab, Shift+Tab, Backspace at the start of an indented line).
     SetIndent { line: usize, indent: u8 },
+    /// Add an empty line after the last one, the cursor staying in the empty slot below it
+    /// (Enter in the slot, as on the empty last line of a text editor).
+    AddBlankLine,
     /// Move the cursor (↑, ↓, Backspace in the empty slot).
     MoveTo(Caret),
 }
@@ -53,7 +56,7 @@ pub fn edit_for(key: Key, lines: &[LineShape], caret: Caret) -> Option<Edit> {
     let shape = lines.get(line).copied();
     let end_of = |i: usize| lines.get(i).map_or(0, |l: &LineShape| l.chars);
     match key {
-        Key::Enter if slot => None,
+        Key::Enter if slot => Some(Edit::AddBlankLine),
         Key::Enter => Some(Edit::Split { line, column }),
         Key::Backspace if column > 0 => None,
         Key::Backspace if slot => {
@@ -106,7 +109,8 @@ mod tests {
         assert_eq!(edit(Key::Enter, at(1, 3)), Some(Edit::Split { line: 1, column: 3 }));
         assert_eq!(edit(Key::Enter, at(1, 7)), Some(Edit::Split { line: 1, column: 7 }));
         assert_eq!(edit(Key::Enter, at(0, 0)), Some(Edit::Split { line: 0, column: 0 }));
-        assert_eq!(edit(Key::Enter, at(3, 0)), None, "the empty slot: nothing to split");
+        assert_eq!(edit(Key::Enter, at(3, 0)), Some(Edit::AddBlankLine), "the empty slot: a blank line");
+        assert_eq!(edit_for(Key::Enter, &[], at(0, 0)), Some(Edit::AddBlankLine), "an empty document");
     }
 
     #[test]

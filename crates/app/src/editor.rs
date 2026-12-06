@@ -209,6 +209,13 @@ impl Editor {
             if let Some(edit) = slot_keys(ui, &shapes) {
                 todo.push(Todo::Key(edit));
             }
+        } else if nothing_has_focus(ui) {
+            // nothing has the keyboard (as when the program starts): Enter is the slot's, so it
+            // adds a line without a click first; letters stay the view's (WASD)
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.is_none());
+            if enter && let Some(edit) = slot_keys(ui, &shapes) {
+                todo.push(Todo::Key(edit));
+            }
         }
         ui.horizontal(|ui| {
             let number = egui::RichText::new((rows.len() + 1).to_string()).monospace().weak();
@@ -279,6 +286,12 @@ impl Editor {
                         if let Some(new) = session.apply(|doc| actions::split_line(doc, id, column)) {
                             self.focus_next = Some(Focus::at(Some(new), 0));
                         }
+                    }
+                    Edit::AddBlankLine => {
+                        let count = session.doc().entries().len();
+                        let _ = session.apply(|doc| actions::insert_line(doc, count, 0, ""));
+                        // the cursor stays in the empty slot, now below the new line
+                        self.focus_next = Some(Focus::at(None, 0));
                     }
                     Edit::JoinWithPrevious { line } => {
                         let Some(id) = line_at(line) else { return };
@@ -584,6 +597,11 @@ fn keys(ui: &egui::Ui, id: egui::Id, shapes: &[LineShape], index: usize, line: O
         todo.push(Todo::Key(edit));
     }
     todo
+}
+
+/// No widget has the keyboard.
+fn nothing_has_focus(ui: &egui::Ui) -> bool {
+    ui.ctx().memory(|m| m.focused().is_none())
 }
 
 /// The keys the editor handles in the empty slot.
