@@ -705,6 +705,99 @@ fn the_hovered_curve_is_focused_and_marked() {
     }
 }
 
+/// A parametric curve is focused like a graph: drawn brighter and wider, marked where it turns
+/// along each axis and where it crosses them (`focus_parametric_*.png`).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_hovered_parametric_curve_is_focused_and_marked() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "range x -4 4", "range y -4 4", "(3cos(t), 2sin(t))"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        let plan = render::frame(
+            harness.state().session.doc(),
+            harness.state().viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let at = |p: [f64; 3]| {
+            let (x, y) = plan.world_to_screen(p).expect("in view");
+            egui::pos2(rect.left() + x as f32, rect.top() + y as f32)
+        };
+        harness.hover_at(egui::pos2(rect.left() + 5.0, rect.bottom() + 20.0)); // off the view
+        let before = shot(&mut harness, "focus_parametric_off", scale);
+        // on the ellipse, at t = 1
+        harness.hover_at(at([3.0 * 1.0_f64.cos(), 2.0 * 1.0_f64.sin(), 0.0]));
+        let after = shot(&mut harness, "focus_parametric_on", scale);
+        let lit = |s: &Shot| s.count_in(BLUE.map(|c| c + (1.0 - c) * 0.45), (0.0, 0.0, 1.0, 1.0));
+        assert!(lit(&after) > lit(&before) + after.visible(100.0), "a brighter, wider curve");
+        // the four extremes carry marks (a white outline around a dot) in the curve's colour
+        for p in [[3.0, 0.0, 0.0], [-3.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, -2.0, 0.0]] {
+            assert!(drawn_at(&after, &plan, p, [1.0, 1.0, 1.0], 8), "a mark at {p:?}");
+            assert!(!drawn_at(&before, &plan, p, [1.0, 1.0, 1.0], 8), "no mark before at {p:?}");
+        }
+    }
+}
+
+/// Equal scales (view-2d.md, "Equal scales"): with ranges that don't fit the window's shape the
+/// view widens one of them, so a circle is round; `range stretch` stretches them to fit
+/// (`equal_scales_*.png`, `stretched_*.png`).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_circle_is_round_unless_the_view_stretches() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "range x -4 4", "range y -4 4", "(3cos(t), 3sin(t))"]);
+        let sizes = |harness: &Harness<'static, CalcApp>| {
+            let rect = harness.state().viewport.rect().expect("drawn");
+            let plan = render::frame(
+                harness.state().session.doc(),
+                harness.state().viewport.camera(),
+                f64::from(rect.width()),
+                f64::from(rect.height()),
+            );
+            let (cx, cy) = plan.world_to_screen([0.0, 0.0, 0.0]).expect("in view");
+            let (rx, _) = plan.world_to_screen([3.0, 0.0, 0.0]).expect("in view");
+            let (_, ry) = plan.world_to_screen([0.0, 3.0, 0.0]).expect("in view");
+            (plan, (rx - cx).abs(), (ry - cy).abs())
+        };
+        let equal = shot(&mut harness, "equal_scales", scale);
+        let (plan, across, up) = sizes(&harness);
+        assert!((across - up).abs() < 0.01, "a round circle: {across} wide, {up} tall (points)");
+        for p in [[3.0, 0.0, 0.0], [0.0, 3.0, 0.0], [-3.0, 0.0, 0.0], [0.0, -3.0, 0.0]] {
+            assert!(drawn_at(&equal, &plan, p, BLUE, 3), "the circle passes {p:?}");
+        }
+        run(&mut harness, &["range stretch"]);
+        let stretched = shot(&mut harness, "stretched", scale);
+        let (plan, across, up) = sizes(&harness);
+        // the window is taller than wide here, so the stretched circle is taller than wide
+        assert!((across - up).abs() > 20.0, "an ellipse: {across} wide by {up} tall (points)");
+        assert!(drawn_at(&stretched, &plan, [3.0, 0.0, 0.0], BLUE, 3));
+    }
+}
+
+/// The background is #151617 in 2D and 3D, and the grid, numbers and curves still read on it.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_background_is_151617() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "y = sin(x)"]);
+        let flat = shot(&mut harness, "background_2d", scale);
+        let near = |a: [u8; 3]| (0..3).all(|k| (i32::from(a[k]) - [21, 22, 23][k]).abs() <= 2);
+        // a third of the view is the plain background (the rest is the grid, dense at this zoom)
+        let plain = flat.pixels.iter().filter(|p| near(**p)).count();
+        assert!(plain * 4 > flat.pixels.len(), "{plain} of {} pixels are #151617", flat.pixels.len());
+        assert!(flat.count(render::GRID_TEXT) > flat.visible(20.0), "the axis numbers read on it");
+        run(&mut harness, &["view 3d"]);
+        let solid = shot(&mut harness, "background_3d", scale);
+        assert!(near(solid.at(3, 3)), "3D corner {:?}", solid.at(3, 3));
+    }
+}
+
 /// The 3D box's axis names and tick numbers, from the front and from behind: the numbers
 /// follow the walls facing the camera.
 #[test]
