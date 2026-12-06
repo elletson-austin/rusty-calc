@@ -194,6 +194,23 @@ fn greek_names_are_one_variable_each() {
     }
 }
 
+/// A Greek letter typed as a character is its spelled name, everywhere a name is read.
+#[test]
+fn greek_characters_are_their_spelled_names() {
+    assert_eq!(parse("θ").unwrap(), var("theta"));
+    assert_eq!(parse("sin(θ)").unwrap(), parse("sin(theta)").unwrap());
+    assert_eq!(parse("2θx").unwrap(), parse("2thetax").unwrap());
+    assert_eq!(parse("π").unwrap(), Expr::Const(mathcore::Constant::Pi));
+    assert_eq!(parse("γ(5)").unwrap(), Expr::call(Func::Gamma, num(5.0)));
+    assert_eq!(parse("α + β").unwrap(), bin(Add, var("alpha"), var("beta")));
+    // the letter ξ is one name, where the word `xi` stays x·i
+    assert_eq!(parse("ξ").unwrap(), var("xi"));
+    assert_eq!(parse("θ'").unwrap(), var("theta'"));
+    for (name, letter) in mathcore::GREEK_LETTERS.iter().filter(|(name, _)| *name != "xi") {
+        assert_eq!(parse(&letter.to_string()).unwrap(), parse(name).unwrap(), "{name}");
+    }
+}
+
 /// A built-in that is also a Greek name keeps its meaning where it has one: `pi` the
 /// constant, `gamma(…)` and `beta(…)` the functions; with no `(` after, the letter.
 #[test]

@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Constant, Func, Func2, Rel, SumKind};
-use crate::lang::greek::{GREEK_LETTERS, NOT_READ_UNLESS_DEFINED, greek_letter};
+use crate::lang::greek::{GREEK_LETTERS, NOT_READ_UNLESS_DEFINED, greek_letter, greek_name};
 use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
@@ -322,6 +322,30 @@ fn read_word(chars: &[char], start: usize, names: NameSets, tokens: &mut Vec<Tok
     let called = chars[end..].iter().find(|c| !c.is_whitespace()) == Some(&'(');
     let mut i = start;
     while i < end {
+        // a Greek letter typed as a character is its spelled name (`θ` is `theta`, `π` is `pi`)
+        if let Some(spelled) = greek_name(chars[i]) {
+            let at_end = i + 1 == end;
+            let letters: Vec<char> = spelled.chars().collect();
+            let tok = match longest_known_name(&letters, names) {
+                Some((length, tok @ Tok::Function(_))) if length == letters.len() && at_end && called => tok,
+                Some((_, Tok::Function(_))) => Tok::Variable(spelled.to_string()),
+                Some((length, tok)) if length == letters.len() => tok,
+                // `xi` alone would be x·i, but the letter ξ is one name
+                Some(_) | None => Tok::Variable(spelled.to_string()),
+            };
+            let tok = match tok {
+                Tok::Variable(name) if at_end && primes > 0 => {
+                    Tok::Variable(format!("{name}{}", "'".repeat(primes)))
+                }
+                other => other,
+            };
+            tokens.push(Token { tok, pos: i });
+            i += 1;
+            if at_end {
+                return end + primes;
+            }
+            continue;
+        }
         match longest_known_name(&chars[i..end], names) {
             Some((length, Tok::Function(name)))
                 if i + length == end && !called && greek_letter(name).is_some() =>

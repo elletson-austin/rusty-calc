@@ -59,3 +59,16 @@ pub const NOT_READ_UNLESS_DEFINED: [&str; 1] = ["xi"];
 pub fn greek_letter(name: &str) -> Option<char> {
     GREEK_LETTERS.iter().find(|(word, _)| *word == name).map(|&(_, letter)| letter)
 }
+
+/// The name a Greek letter typed as a character stands for: `greek_name('θ')` is `theta`.
+#[must_use]
+pub fn greek_name(letter: char) -> Option<&'static str> {
+    GREEK_LETTERS.iter().find(|&&(_, l)| l == letter).map(|&(word, _)| word)
+}
+
+/// `text` with each Greek character spelled out (`θ = 2` becomes `theta = 2`): typing the
+/// letter and typing its name are the same. Used where names are checked as text.
+#[must_use]
+pub fn spell_greek(text: &str) -> String {
+    text.chars().map(|c| greek_name(c).map_or_else(|| c.to_string(), str::to_string)).collect()
+}

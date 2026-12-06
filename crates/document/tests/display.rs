@@ -311,6 +311,13 @@ fn a_row_whose_value_is_a_constant_shows_it() {
         }
         other => panic!("sin(theta) = {other:?}"),
     }
+    // a Greek letter typed as a character is its spelled name, whichever way it is defined
+    for texts in [["θ = 2", "sin(θ)"], ["theta = 2", "sin(θ)"], ["θ = 2", "sin(theta)"]] {
+        match value(&texts) {
+            Some(Worked::Formula(Expr::Num(Number::Approx(v)))) => assert_eq!(v, 0.909297, "{texts:?}"),
+            other => panic!("{texts:?} = {other:?}"),
+        }
+    }
     assert_eq!(value(&["a = 2", "a + 1"]), exact(3));
     assert_eq!(value(&["a = 2", "b = a + 1"]), exact(3));
     assert_eq!(value(&["f(x) = x^2", "f(3)"]), exact(9));

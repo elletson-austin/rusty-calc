@@ -33,7 +33,11 @@ use crate::settled::settled;
 use crate::work_out::shape_out::parse_matrix;
 
 /// The unknown of the characteristic polynomial.
-const LAMBDA: &str = "λ";
+const LAMBDA: &str = "lambda";
+
+/// How it is written in a message: the letter (`LAMBDA` is its spelled name, one name with
+/// a typed `λ`, lang/greek.rs).
+const LAMBDA_LETTER: &str = "λ";
 
 /// The biggest matrix with letters in it that `eigen` takes.
 const MAX_SYMBOLIC: usize = 3;
@@ -83,7 +87,7 @@ pub fn eigen(matrix: &Matrix, name: &str) -> Result<Eigen> {
     let symbols: Vec<String> = matrix.rows().iter().flatten().flat_map(free_vars).collect();
     if symbols.iter().any(|s| s == LAMBDA) {
         return Err(MathError::new(format!(
-            "eigen({name}) uses {LAMBDA} for its unknown: rename it in {name}"
+            "eigen({name}) uses {LAMBDA_LETTER} for its unknown: rename it in {name}"
         )));
     }
     if !symbols.is_empty() && n > MAX_SYMBOLIC {
@@ -327,12 +331,13 @@ impl fmt::Display for Eigen {
             .iter()
             .map(|pair| {
                 let vectors: Vec<String> = pair.vectors.iter().map(|v| vector(v)).collect();
-                format!("{LAMBDA} = {}: {}", pair.value, vectors.join(", "))
+                format!("{LAMBDA_LETTER} = {}: {}", pair.value, vectors.join(", "))
             })
             .collect();
         let mut text = real.join("; ");
         if !self.non_real.is_empty() {
-            let listed: Vec<String> = self.non_real.iter().map(|r| format!("{LAMBDA} = {r}")).collect();
+            let listed: Vec<String> =
+                self.non_real.iter().map(|r| format!("{LAMBDA_LETTER} = {r}")).collect();
             let listed = listed.join(" or ");
             text = match (self.pairs.is_empty(), self.unsolved.is_empty()) {
                 (true, true) => format!("no real eigenvalues; in ℂ: {listed}"),

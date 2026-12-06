@@ -290,7 +290,7 @@ a number in the row, set as a product in the column). Now:
 - **Changed on purpose:** `tests/definitions.rs`'s Step 4a test held `rho` as r·h·o; its
   point (a name is its letters unless defined) is kept with `rad`, and `rho` is one name.
 - **Still not:** `gamma` and `beta` can't be defined (`gamma = 2` is refused, a built-in
-  name); typed Unicode letters (`θ`) parse but can't be defined ("Names are letters only").
+  name). (Typed Unicode letters were refused as definitions; fixed, see the end.)
   Checked by `mathcore/tests/parser.rs` (`greek_names_*`, `calculus_in_a_greek_variable`),
   `typeset/tests/display.rs`, `app/src/syntax.rs`'s tests, and the screenshot
   `editor_greek_names`.
@@ -317,5 +317,16 @@ its value: the exact number when it simplifies to one (`a + 1 = 3`, `f(3) = 9`),
 decimal to six significant digits, as the log prints one (`sin θ = 0.909297`). Nothing for a
 bare number (`2`, `a = 2`), a row with a variable (`sin(x)`) or a value that isn't a finite
 real (`sqrt(-1)`). Tests: `display.rs` `a_row_whose_value_is_a_constant_shows_it`, screenshot
-`constant_rows_show_their_values` (looked at). Not done: the `θ` character typed itself is
-not the name `theta` (`θ = 2` is refused as a definition; Todos).
+`constant_rows_show_their_values` (looked at).
+
+**Greek characters typed directly (2026-12-05, as built).** A Greek letter typed as a
+character is its spelled name, through the one table (`lang/greek.rs`: `greek_name` and
+`spell_greek`, beside `GREEK_LETTERS`). The tokenizer's `read_word` reads `θ` as the token
+`theta` would give (so `π` is the constant, `γ(5)` the function, a `γ` with no `(` the
+letter, and `θ'` the variable `theta'`); the letter ξ is always the one name `xi` (the word
+`xi` is still x·i unless defined, so typing the letter is the way to get it).
+`definitions.rs` spells the left side first (`is_definition`, `parse_definition`), so `θ = 2`
+defines `theta` and `theta = 2` then `sin(θ)` works. Error positions stay the typed
+characters'. Tests: `parser.rs` `greek_characters_are_their_spelled_names` (every letter
+against its name), `display.rs` `a_row_whose_value_is_a_constant_shows_it` (`θ = 2`, `sin(θ)`
+shows 0.909297, in all three mixes). No property test: the loop over the table covers all.

@@ -33,6 +33,7 @@ use crate::defined::{Constants, Definitions, Resolved, constant_value};
 use crate::lang::components::{component_name, rewrite_values, split_tuple, vector_operation, visible_name};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Constant, free_vars};
+use crate::lang::greek::{greek_name, spell_greek};
 
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
 use crate::work_out::shape_out::{Value, constant, constant_matrix, parse_value};
@@ -162,7 +163,8 @@ pub fn is_definition(text: &str) -> bool {
     match text.split_once('=') {
         Some((lhs, _)) => {
             let lhs = lhs.trim();
-            lhs.starts_with(|c: char| c.is_ascii_alphabetic()) && Axis::from_name(lhs).is_none()
+            lhs.starts_with(|c: char| c.is_ascii_alphabetic() || greek_name(c).is_some())
+                && Axis::from_name(lhs).is_none()
         }
         None => false,
     }
@@ -173,6 +175,9 @@ pub fn is_definition(text: &str) -> bool {
 pub fn parse_definition(text: &str) -> Result<Definition> {
     let text = text.trim();
     let (lhs, body) = text.split_once('=').ok_or_else(|| MathError::new("A definition needs '='"))?;
+    // a Greek letter typed as a character is its spelled name (`θ = 2` defines `theta`)
+    let spelled = spell_greek(lhs);
+    let lhs = spelled.as_str();
     if body.contains('=') {
         return Err(MathError::new("A definition can have only one '='"));
     }
