@@ -68,6 +68,7 @@ impl ViewPanel {
 
         let view = session.doc().view();
         let in_3d = !view.is_2d();
+        let equal_scales = !view.stretched();
         let bounds = view.bounds();
         if bounds != self.synced_box {
             (self.box_fields, self.synced_box) = (bounds, bounds);
@@ -128,6 +129,13 @@ impl ViewPanel {
             });
             if ui.button(reset).clicked() {
                 session.apply(actions::auto_range);
+            }
+            if !in_3d {
+                let mut equal = equal_scales;
+                let label = "Equal scales (one unit the same length on both axes)";
+                if ui.checkbox(&mut equal, label).changed() {
+                    session.apply(|doc| actions::set_equal_scales(doc, equal));
+                }
             }
         });
     }

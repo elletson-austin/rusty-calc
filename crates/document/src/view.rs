@@ -86,6 +86,9 @@ pub struct ViewState {
     /// How the 3D box is drawn along each axis, where it isn't 1: so many world units to one
     /// drawn unit (see `scales`). Drawing only: plots are sampled and cut off in world units.
     box_scales: BTreeMap<Axis, f64>,
+    /// Whether the 2D views stretch fixed ranges to fill the window. Off by default: a unit
+    /// is the same length on both axes (the view widens a range to fill the window).
+    stretch_2d: bool,
 }
 
 impl ViewState {
@@ -149,6 +152,19 @@ impl ViewState {
             new.box_scales.insert(axis, scale);
         }
         new
+    }
+
+    /// Whether the 2D views stretch fixed ranges to fit (`range stretch`), instead of the
+    /// same unit on both axes (`range equal`, the default).
+    #[must_use]
+    pub fn stretched(&self) -> bool {
+        self.stretch_2d
+    }
+
+    /// This view with equal scales in 2D (true) or stretched ranges (false).
+    #[must_use]
+    pub fn with_equal_scales(&self, equal: bool) -> ViewState {
+        ViewState { stretch_2d: !equal, ..self.clone() }
     }
 
     /// The ranges `range` and `range auto` change in the current view.

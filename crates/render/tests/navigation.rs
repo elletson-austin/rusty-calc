@@ -37,9 +37,9 @@ fn under(camera: Camera2D, pixel: (f64, f64)) -> (f64, f64) {
 #[test]
 fn each_view_mode_starts_from_its_default() {
     let cameras = Cameras::default();
-    assert_eq!(cameras.for_view(&ViewState::default()), Camera::ThreeD(Camera3D::default()));
+    assert_eq!(cameras.for_view(&ViewState::default(), SIZE.0, SIZE.1), Camera::ThreeD(Camera3D::default()));
     for plane in Plane::ALL {
-        assert_eq!(cameras.for_view(&flat(plane)), Camera::Flat(Camera2D::new(plane)));
+        assert_eq!(cameras.for_view(&flat(plane), SIZE.0, SIZE.1), Camera::Flat(Camera2D::new(plane)));
     }
 }
 
@@ -49,10 +49,10 @@ fn range_in_2d_doesnt_carry_into_3d() {
     // close, because the new 3D camera took the 2D zoom.
     let xy = flat(Plane::Xy).with_range(Axis::X, -5.0, 5.0).with_range(Axis::Y, -5.0, 5.0);
     let mut cameras = Cameras::default();
-    let fitted = cameras.for_view(&xy);
+    let fitted = cameras.for_view(&xy, SIZE.0, SIZE.1);
     assert_eq!(two_d(fitted).distance, 10.0);
     cameras = cameras.with(fitted);
-    let back = three_d(cameras.for_view(&xy.with_mode(ViewMode::ThreeD)));
+    let back = three_d(cameras.for_view(&xy.with_mode(ViewMode::ThreeD), SIZE.0, SIZE.1));
     assert_eq!(back.distance, Camera3D::default().distance);
 }
 
@@ -63,22 +63,26 @@ fn coming_back_to_a_view_restores_where_you_were() {
     let cameras = Cameras::default().with(Camera::ThreeD(left_3d)).with(Camera::Flat(panned_xy));
     // zoom far out in xz: neither 3D nor xy notices
     let cameras = cameras.with(Camera::Flat(Camera2D::new(Plane::Xz).zoomed(100.0)));
-    assert_eq!(cameras.for_view(&ViewState::default()), Camera::ThreeD(left_3d));
-    assert_eq!(cameras.for_view(&flat(Plane::Xy)), Camera::Flat(panned_xy));
-    assert_eq!(cameras.for_view(&flat(Plane::Yz)), Camera::Flat(Camera2D::new(Plane::Yz)));
+    assert_eq!(cameras.for_view(&ViewState::default(), SIZE.0, SIZE.1), Camera::ThreeD(left_3d));
+    assert_eq!(cameras.for_view(&flat(Plane::Xy), SIZE.0, SIZE.1), Camera::Flat(panned_xy));
+    assert_eq!(cameras.for_view(&flat(Plane::Yz), SIZE.0, SIZE.1), Camera::Flat(Camera2D::new(Plane::Yz)));
 }
 
 #[test]
 fn fixed_ranges_fit_the_camera() {
     let view = flat(Plane::Xy).with_range(Axis::X, 0.0, 10.0).with_range(Axis::Y, 0.0, 4.0);
-    let c = two_d(Cameras::default().for_view(&view));
+    // stretching: exactly those ranges
+    let c = two_d(Cameras::default().for_view(&view.with_equal_scales(false), SIZE.0, SIZE.1));
     assert_eq!((c.center, c.distance), (DVec3::new(5.0, 2.0, 0.0), 4.0));
+    // equal scales: the height grows to the window's shape (800 × 500: 10 wide is 6.25 tall)
+    let c = two_d(Cameras::default().for_view(&view, SIZE.0, SIZE.1));
+    assert_eq!((c.center, c.distance), (DVec3::new(5.0, 2.0, 0.0), 6.25));
 }
 
 #[test]
 fn one_fixed_range_doesnt_fit() {
     let view = flat(Plane::Xy).with_range(Axis::X, 0.0, 10.0);
-    assert_eq!(Cameras::default().for_view(&view), Camera::Flat(Camera2D::new(Plane::Xy)));
+    assert_eq!(Cameras::default().for_view(&view, SIZE.0, SIZE.1), Camera::Flat(Camera2D::new(Plane::Xy)));
 }
 
 // ---- navigate in 3D ----

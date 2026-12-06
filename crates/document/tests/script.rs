@@ -204,6 +204,17 @@ fn the_settings_are_sliders_then_the_view() {
 }
 
 #[test]
+fn only_stretching_is_written_because_equal_scales_are_the_default() {
+    assert!(!to_script(&build(&["range equal"])).contains("range equal"));
+    let stretched = build(&["range stretch"]);
+    assert!(to_script(&stretched).ends_with(&format!("{SETTINGS_MARKER}\nview 3d\nrange stretch\n")));
+    assert!(stretched.view().stretched());
+    assert_round_trip(&stretched);
+    // a file written before the setting existed opens with equal scales
+    assert!(!load("x^2\n").doc.view().stretched());
+}
+
+#[test]
 fn typed_commands_round_trip() {
     for typed in [
         &["y = x^2", "x = y^2", "z = 3", "y = 3"][..],
@@ -216,6 +227,8 @@ fn typed_commands_round_trip() {
         &["view xy", "range x -5 5", "view 3d"], // ranges kept while in 3D
         &["view xy", "range x -5 5", "view xz"], // a range for an axis not in this plane
         &["range y -20 20", "scale y 2", "scale z 0.125", "view xy"], // scales hold in any view
+        &["view xy", "range stretch", "range x -1 1"],
+        &["range stretch", "range equal", "range stretch"],
         &["x^2", "hide x^2", "clear"],
         &["y = x color #123456", "x^2"],
     ] {
@@ -461,6 +474,7 @@ fn command() -> impl Strategy<Value = String> {
         (prop::sample::select(vec!["x", "y", "z"]), number(), number())
             .prop_map(|(axis, lo, hi)| format!("range {axis} {lo} {hi}")),
         Just("range auto".to_string()),
+        prop::sample::select(vec!["range equal", "range stretch"]).prop_map(str::to_string),
         (prop::sample::select(vec!["x", "y", "z"]), number())
             .prop_map(|(axis, s)| format!("scale {axis} {s}")),
         // definitions, which plots above use

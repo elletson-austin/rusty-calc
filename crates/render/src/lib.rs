@@ -26,7 +26,7 @@ pub mod navigation;
 pub mod picking;
 pub mod readout;
 
-pub use camera::{Camera, Camera2D, Camera3D, Cameras, Projection};
+pub use camera::{Camera, Camera2D, Camera3D, Cameras, Projection, widened};
 pub use frame::{
     DrawItem, Frame, Key, SampleWindow, Signature, WINDOW_MARGIN, drawn_bounds, frame, frame_with_window,
     sample_window,

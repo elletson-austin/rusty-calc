@@ -59,6 +59,8 @@ pub const HELP: &str = "Commands:
   view 3d | xy | xz | yz   switch views
   range <axis> <min> <max> set an axis range: what a 2D view shows, or the 3D box
                            (plots are cut off at its walls; range auto to undo)
+  range equal | stretch    2D views: one unit the same length on both axes (the default; the
+                           range widens to fill the window), or stretched to fit exact ranges
   scale <axis> <s>         draw the 3D box range/s long along an axis
                            (range y -20 20 and scale y 2: still a cube; range auto undoes it)
   undo, redo               undo or redo the last change
@@ -190,6 +192,9 @@ pub enum Command {
     },
     /// `range auto`
     AutoRange,
+    /// `range equal` (true, the default) or `range stretch` (false): whether a 2D view draws
+    /// one unit the same length on both axes, or stretches fixed ranges to fit the window
+    EqualScales(bool),
     /// `scale <axis> <s>`: the 3D box drawn `range / s` long along the axis (drawing only)
     Scale {
         axis: Axis,
@@ -273,6 +278,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::View(mode) => actions::set_view(doc, mode),
         Command::Range { axis, lo, hi } => actions::set_range(doc, axis, lo, hi),
         Command::AutoRange => actions::auto_range(doc),
+        Command::EqualScales(equal) => actions::set_equal_scales(doc, equal),
         Command::Scale { axis, scale } => actions::set_scale(doc, axis, scale),
     }
 }
@@ -411,6 +417,8 @@ impl fmt::Display for Command {
             Command::View(mode) => write!(f, "view {}", mode.name()),
             Command::Range { axis, lo, hi } => write!(f, "range {axis} {} {}", shortest(*lo), shortest(*hi)),
             Command::AutoRange => f.write_str("range auto"),
+            Command::EqualScales(true) => f.write_str("range equal"),
+            Command::EqualScales(false) => f.write_str("range stretch"),
             Command::Scale { axis, scale } => write!(f, "scale {axis} {}", shortest(*scale)),
         }
     }
@@ -599,7 +607,11 @@ fn parse_range(rest: &str) -> Result<Command, ParseError> {
     if words == ["auto"] {
         return Ok(Command::AutoRange);
     }
-    let usage = || message_err("Usage: range <x|y|z> <min> <max>   or   range auto");
+    if words == ["equal"] || words == ["stretch"] {
+        return Ok(Command::EqualScales(words == ["equal"]));
+    }
+    let usage =
+        || message_err("Usage: range <x|y|z> <min> <max>   or   range auto   or   range equal | stretch");
     let [axis, lo, hi] = words[..] else {
         return usage();
     };

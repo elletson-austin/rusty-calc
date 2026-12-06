@@ -200,8 +200,13 @@ pub fn frame_with_window(
             DVec3::from_array(doc.view().scales()),
         ),
         Camera::Flat(c) => {
-            let (h_range, v_range) =
-                doc.view().fixed_ranges().unwrap_or_else(|| c.visible_ranges(width, height));
+            // fixed ranges: exactly, if the view stretches; else widened to the window's shape
+            // (as `Cameras::for_view` fits the camera)
+            let (h_range, v_range) = match doc.view().fixed_ranges() {
+                Some((h, v)) if doc.view().stretched() => (h, v),
+                Some((h, v)) => crate::camera::widened(h, v, width, height),
+                None => c.visible_ranges(width, height),
+            };
             let projection = c.projection_matrix(width, height, Some((h_range, v_range)));
             let region = Region::Plane { plane: c.plane, h_range, v_range };
             (c.view_matrix(), projection, c.position(), region, DVec3::ONE)

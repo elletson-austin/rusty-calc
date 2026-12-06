@@ -46,7 +46,7 @@ fn the_dot_under_the_pointer() {
     assert_eq!(dot_at(&doc, &plan, (x + DOT_GRAB_RADIUS - 1.0, y)), Some(tangent_id), "close is enough");
     assert_eq!(dot_at(&doc, &plan, (x + DOT_GRAB_RADIUS + 3.0, y)), None);
     // not in 2D, and not when the point is outside the box (its dot isn't drawn)
-    let flat = frame(&doc, Cameras::default().for_view(&doc_view_xy()), SIZE.0, SIZE.1);
+    let flat = frame(&doc, Cameras::default().for_view(&doc_view_xy(), SIZE.0, SIZE.1), SIZE.0, SIZE.1);
     assert_eq!(dot_at(&doc, &flat, (x, y)), None);
     let low = self::doc(&["range z -10 4", "tangent z = x^2 + y^2 at (1, 2)"]);
     let low_plan = plan_of(&low);
@@ -59,7 +59,7 @@ fn doc_view_xy() -> document::ViewState {
 }
 
 fn plan_of(doc: &Document) -> Frame {
-    frame(doc, Cameras::default().for_view(doc.view()), SIZE.0, SIZE.1)
+    frame(doc, Cameras::default().for_view(doc.view(), SIZE.0, SIZE.1), SIZE.0, SIZE.1)
 }
 
 #[test]

@@ -31,7 +31,7 @@ info: Set x range to [-5, 5].
 info: Set z range to [1e-05, 1.23457e+06].
 error: The minimum must be less than the maximum.
 error: Unknown axis 'q'. Use x, y, or z.
-error: Usage: range <x|y|z> <min> <max>   or   range auto
+error: Usage: range <x|y|z> <min> <max>   or   range auto   or   range equal | stretch
 info: Back to automatic ranges.
 info: Switched to 3D view.
 info: Set x range to [1, 2].

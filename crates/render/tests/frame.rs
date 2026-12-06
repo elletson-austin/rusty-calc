@@ -21,7 +21,7 @@ fn doc(lines: &[&str]) -> Document {
 
 /// The frame for the document's own view, through default cameras (as the viewport starts).
 fn plan(doc: &Document) -> render::Frame {
-    frame(doc, Cameras::default().for_view(doc.view()), SIZE.0, SIZE.1)
+    frame(doc, Cameras::default().for_view(doc.view(), SIZE.0, SIZE.1), SIZE.0, SIZE.1)
 }
 
 /// The frame through a 3D camera framed on the box as drawn, as the viewport does.
@@ -96,7 +96,7 @@ fn in_2d_a_grid_then_every_plot() {
 
 #[test]
 fn fixed_ranges_are_the_region() {
-    let doc = doc(&["view xz", "range x 0 10", "range z -1 1"]);
+    let doc = doc(&["view xz", "range x 0 10", "range z -1 1", "range stretch"]);
     let plan = plan(&doc);
     assert_eq!(plan.region, Region::Plane { plane: Plane::Xz, h_range: (0.0, 10.0), v_range: (-1.0, 1.0) });
     // stretched to exactly those ranges: the corners land on the view's corners
@@ -104,6 +104,38 @@ fn fixed_ranges_are_the_region() {
     let close = |(a, b): (f64, f64), (c, d): (f64, f64)| (a - c).abs() < 1e-6 && (b - d).abs() < 1e-6;
     assert!(close(corner([0.0, 0.0, -1.0]), (0.0, SIZE.1)), "{:?}", corner([0.0, 0.0, -1.0]));
     assert!(close(corner([10.0, 0.0, 1.0]), (SIZE.0, 0.0)), "{:?}", corner([10.0, 0.0, 1.0]));
+}
+
+/// By default a unit is as long on both axes: the fixed ranges widen on the side the window
+/// is longer on, about their centers, and the camera (what pan and zoom start from) agrees.
+#[test]
+fn fixed_ranges_widen_to_the_windows_shape() {
+    let doc = doc(&["view xz", "range x 0 10", "range z -1 1"]);
+    let plan = plan(&doc);
+    // 800 × 500 points: 10 wide is 0.0125 per point, so 6.25 tall
+    assert_eq!(
+        plan.region,
+        Region::Plane { plane: Plane::Xz, h_range: (0.0, 10.0), v_range: (-3.125, 3.125) }
+    );
+    let corner = |p: [f64; 3]| plan.world_to_screen(p).unwrap();
+    let (x, y) = corner([0.0, 0.0, -1.0]);
+    assert!((x - 0.0).abs() < 1e-6 && (y - 330.0).abs() < 1e-6, "({x}, {y})");
+    // a tall range widens horizontally instead
+    let tall = self::doc(&["view xy", "range x -1 1", "range y -5 5"]);
+    let Region::Plane { h_range, v_range, .. } = self::plan(&tall).region else { panic!("a plane") };
+    assert_eq!(v_range, (-5.0, 5.0));
+    assert!((h_range.0 + 8.0).abs() < 1e-9 && (h_range.1 - 8.0).abs() < 1e-9, "{h_range:?}");
+    // the camera shows the same ranges, so taking control (pan, zoom) doesn't jump
+    let camera = flat(&doc);
+    assert_eq!(camera.visible_ranges(SIZE.0, SIZE.1), ((0.0, 10.0), (-3.125, 3.125)));
+}
+
+#[test]
+fn widened_keeps_the_ranges_it_cannot_shape() {
+    let (h, v) = ((0.0, 4.0), (0.0, 4.0));
+    assert_eq!(render::widened(h, v, 0.0, 100.0), (h, v));
+    assert_eq!(render::widened(h, v, 100.0, 100.0), (h, v));
+    assert_eq!(render::widened(h, v, 200.0, 100.0), ((-2.0, 6.0), v));
 }
 
 #[test]
@@ -169,7 +201,7 @@ fn hidden_plots_are_left_out() {
 // ---- the sampling window: contours aren't re-sampled while a 2D view pans (M6b) ----
 
 fn flat(doc: &Document) -> Camera2D {
-    match Cameras::default().for_view(doc.view()) {
+    match Cameras::default().for_view(doc.view(), SIZE.0, SIZE.1) {
         Camera::Flat(c) => c,
         Camera::ThreeD(_) => panic!("a 2D view"),
     }
@@ -232,7 +264,7 @@ fn frame_alone_and_3d_need_no_window() {
 #[test]
 fn orbiting_to_the_far_side_moves_the_ticks_to_the_walls_facing_it() {
     let d = doc(&["z = x*y"]);
-    let Camera::ThreeD(camera) = Cameras::default().for_view(d.view()) else { panic!("3D") };
+    let Camera::ThreeD(camera) = Cameras::default().for_view(d.view(), SIZE.0, SIZE.1) else { panic!("3D") };
     let near = |c: Camera3D| match frame(&d, Camera::ThreeD(c), SIZE.0, SIZE.1).items[0].signature {
         Signature::Axes { near, .. } => near,
         _ => panic!("the axes first"),

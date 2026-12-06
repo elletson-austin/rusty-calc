@@ -209,6 +209,14 @@ impl Camera2D {
         Camera2D { center, distance: v_range.1 - v_range.0, ..*self }
     }
 
+    /// `fitted`, with a unit the same length on both axes: the ranges are widened on the side
+    /// the window is longer on (`widened`), so everything inside them is visible.
+    #[must_use]
+    pub fn fitted_equal(&self, h_range: Range, v_range: Range, width: f64, height: f64) -> Camera2D {
+        let (h_range, v_range) = widened(h_range, v_range, width, height);
+        self.fitted(h_range, v_range)
+    }
+
     /// Orthographic. With `ranges`, shows exactly those world ranges (which may stretch).
     #[must_use]
     pub fn projection_matrix(&self, width: f64, height: f64, ranges: Option<(Range, Range)>) -> DMat4 {
@@ -292,16 +300,18 @@ impl Default for Cameras {
 }
 
 impl Cameras {
-    /// The camera for `view`. With both in-plane ranges fixed, a 2D camera is fitted to
-    /// exactly those ranges.
+    /// The camera for `view`, in a window of `width` × `height` points. With both in-plane
+    /// ranges fixed, a 2D camera is fitted to them: exactly, if the view stretches
+    /// (`ViewState::stretched`), else widened to the window's shape (`widened`).
     #[must_use]
-    pub fn for_view(&self, view: &ViewState) -> Camera {
+    pub fn for_view(&self, view: &ViewState, width: f64, height: f64) -> Camera {
         let flat = match view.mode {
             ViewMode::ThreeD => return Camera::ThreeD(self.three_d),
             ViewMode::Plane(plane) => self.plane(plane),
         };
         match view.fixed_ranges() {
-            Some((h, v)) => Camera::Flat(flat.fitted(h, v)),
+            Some((h, v)) if view.stretched() => Camera::Flat(flat.fitted(h, v)),
+            Some((h, v)) => Camera::Flat(flat.fitted_equal(h, v, width, height)),
             None => Camera::Flat(flat),
         }
     }
@@ -326,6 +336,24 @@ impl Cameras {
             },
         }
     }
+}
+
+/// The ranges `h_range` × `v_range` widened, about their centers, to the shape of a window
+/// `width` × `height`, so one unit is as long on screen along one axis as along the other:
+/// the range of the axis the window is longer on grows, the other stays. (Unchanged if the
+/// window has no size.)
+#[must_use]
+pub fn widened(h_range: Range, v_range: Range, width: f64, height: f64) -> (Range, Range) {
+    let (h_span, v_span) = (h_range.1 - h_range.0, v_range.1 - v_range.0);
+    if !(width > 0.0 && height > 0.0 && h_span > 0.0 && v_span > 0.0) {
+        return (h_range, v_range);
+    }
+    let per_point = (h_span / width).max(v_span / height);
+    let grow = |range: Range, size: f64| {
+        let center = (range.0 + range.1) / 2.0;
+        (center - per_point * size / 2.0, center + per_point * size / 2.0)
+    };
+    (grow(h_range, width), grow(v_range, height))
 }
 
 fn aspect(width: f64, height: f64) -> f64 {

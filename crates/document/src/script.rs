@@ -106,6 +106,10 @@ fn view_commands(view: &ViewState) -> Vec<Command> {
     }
     // the box's scales hold in any view
     commands.extend(view.box_scales().map(|(axis, scale)| Command::Scale { axis, scale }));
+    // equal scales are the default, so only stretching is written
+    if view.stretched() {
+        commands.push(Command::EqualScales(false));
+    }
     commands
 }
 
@@ -176,6 +180,7 @@ pub fn load_script(doc: &Document, text: &str) -> Outcome<bool> {
                 command @ (Command::View(_)
                 | Command::Range { .. }
                 | Command::AutoRange
+                | Command::EqualScales(_)
                 | Command::Scale { .. }
                 | Command::Slider { .. }),
             ) => {

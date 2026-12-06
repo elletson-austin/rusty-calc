@@ -118,6 +118,21 @@ pub fn auto_range(doc: &Document) -> Outcome {
     done(doc.with_view(doc.view().without_ranges()), (), "Back to automatic ranges.")
 }
 
+/// `range equal` / `range stretch`: one unit the same length on both axes in 2D, or fixed
+/// ranges stretched to fill the window.
+#[must_use]
+pub fn set_equal_scales(doc: &Document, equal: bool) -> Outcome {
+    if doc.view().stretched() != equal {
+        return nothing(doc, ());
+    }
+    let message = if equal {
+        "2D views draw one unit the same length on both axes."
+    } else {
+        "2D views stretch fixed ranges to fit the window."
+    };
+    done(doc.with_view(doc.view().with_equal_scales(equal)), (), message)
+}
+
 /// The View tab's row for one axis of the 3D box: its walls and its scale, as one change
 /// (one undo step). What's unchanged isn't set again; nothing changes if either is refused.
 #[must_use]

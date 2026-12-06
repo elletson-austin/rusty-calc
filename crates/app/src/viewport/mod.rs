@@ -242,12 +242,13 @@ impl Viewport {
         }
         let mut input = collect_input(ui, &response, rect);
         self.drag_handles(ui, &response, rect, session, &mut input);
-        let navigated = navigate(self.cameras.for_view(session.doc().view()), &input, width, height);
+        let navigated =
+            navigate(self.cameras.for_view(session.doc().view(), width, height), &input, width, height);
         if navigated.took_control && session.doc().view().has_ranges() {
             session.apply(actions::auto_range); // the user took control of the 2D view
         }
         self.cameras = self.cameras.with(navigated.camera);
-        self.camera = self.cameras.for_view(session.doc().view());
+        self.camera = self.cameras.for_view(session.doc().view(), width, height);
         if input.forward != 0.0 || input.right != 0.0 {
             ui.ctx().request_repaint(); // keep moving while the key is held
         }

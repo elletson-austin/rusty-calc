@@ -57,6 +57,8 @@ fn lines_read_as_commands() {
     assert_eq!(parsed("view 2d"), Command::View(ViewMode::Plane(document::Plane::Xy)));
     assert_eq!(parsed("range y -1 1"), Command::Range { axis: Axis::Y, lo: -1.0, hi: 1.0 });
     assert_eq!(parsed("range AUTO"), Command::AutoRange);
+    assert_eq!(parsed("range equal"), Command::EqualScales(true));
+    assert_eq!(parsed("range Stretch"), Command::EqualScales(false));
     assert_eq!(parsed("scale Y 2"), Command::Scale { axis: Axis::Y, scale: 2.0 });
 }
 
@@ -155,6 +157,7 @@ fn command() -> impl Strategy<Value = Command> {
         (any::<bool>(), prop::option::of(prop::sample::select(PlotKind::NAMES.to_vec())), equation())
             .prop_map(|(hidden, kind, text)| Command::Hide { hidden, kind, text }),
         Just(Command::AutoRange),
+        any::<bool>().prop_map(Command::EqualScales),
         Just(Command::Add(Preset::Lorenz)),
         (equation(), prop::sample::select(vec!["{0 <= x <= 2}", "{x^2 + y^2 <= 1}{y > 0}", "{z >= a}"]))
             .prop_map(|(equation, region)| Command::Restricted {
