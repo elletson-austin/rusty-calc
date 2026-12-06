@@ -639,3 +639,88 @@ as written in every simplification (not only here).
   (`whole_roots_of_any_degree`), `solve.rs` (`an_exact_root_of_a_perfect_power_is_reduced`),
   the property `a_perfect_power_to_a_fractional_power_is_exact` (20,000 cases), and the stress
   case `huge_exact_numbers_in_formulas` (roots of 2^30000 and denominators past the bits).
+
+## C4i as built (2026-12-05)
+
+`solve(a*x = 1, x)` is `x = 1/a {a ≠ 0}; for a = 0: no solutions`; `solve(a*x^2 + x = 0, x)` is
+`x = 0 or x = -1/a {a ≠ 0}; for a = 0: x = 0`; `solve(a*x + y = 1, x - y = 2, x, y)` is
+`x = 3/(a + 1), y = (-2*a + 1)/(a + 1) {a + 1 ≠ 0}; for a = -1: no solutions`;
+`solve(x + y = a, 2x + 2y = 3, x, y)` is `no solutions; for a = 1.5: x = 1.5 - y; y free`;
+and the bug of round 13, `solve(a*x + y = 1, 2*a*x + 2*y = 3, x, y)`, is `no solutions`
+(it said "solutions only where a = 0"). The user's format (2026-12-05): the main answer
+first, then each special value of the parameters after it, on the same answer.
+
+**The bug.** Eliminating on the pivot a leaves `0 = a` for row 2 − 2·row 1 (= 0 = 1 times
+a). The leftover row's polynomial c is now read by its irreducible factors (`factors_of`):
+where D ≠ 0, c = 0 only where a factor of c that D lacks is 0. A factor D has (here a) can't
+be 0, so the system has no solutions there; the values where D itself is 0 are cases of
+their own (a = 0 is `y = 1, 2y = 3`: no solutions too, so it is not listed). `x + y = a,
+2x + 2y = 3` (leftover `3 - 2a`) has the factor `2a - 3` that D = 1 lacks: its root is a
+case.
+
+**How** (`cas/solve_cases.rs`, new; `Case<T>`: parameter, value, answer, printed `for a = 0:
+…`). *The special values* (`special_values`): from the expressions that must not be 0 (a
+root's `{… ≠ 0}` guards; a system's factors of D and of its leftover rows), each with
+exactly one parameter has its exact real roots found by `solve_plain` (so `a^2 - 1` gives
+−1 and 1); an expression with several parameters, an unknown, or a root that isn't an exact
+number is left as the guard alone (the answer is then "incomplete"); at most `MAX_CASES` = 8
+values. *A case* is the equation or system with the value put in (`substitute`) and solved
+again the plain way, one level only: a case has no cases of its own, and a case that can't
+be solved (a parameter left in a leftover row, `a = 0` in `a*x + y = 1, x - y = b`: it is
+`0 = b + 1`) is left out, the guard alone. `solve_equation` is now `solve_plain` plus
+`equation_cases`, and `Solutions` has a new field `cases` (nothing renamed); a system's
+answer is `SystemSolutions::Cases { main, cases }` when it has cases (`main()` and `cases()`
+read either shape; `Solved` and `NoSolution` are as before). Where the leftover rows
+decide, the main answer is `NoSolution` and the cases are what exists; that "no solutions"
+is exact only if every special value is a case, so when one can't be (several parameters
+in a factor, a case that fails) it stays the old error ("solutions only where c = 0, an
+equation in its parameters that solve can't state yet"), as does every leftover row of a
+system solved as a case.
+
+**Choices.**
+- Equality guards are cases, not a new `Condition`: `x = … for a = 1` is a case whose value
+  is the root of the leftover's factor. No variant was added to `Condition` (every match on
+  it, in typeset and the app, would change).
+- A case that would be an equation among the other parameters is not stated: `a*x = b` at
+  a = 0 is `0 = b` (none unless b = 0), which is neither "no solutions" nor "every x". It
+  stays the guard alone, as `a*x + b = c` does. `x/a = b` at a = 0 is defined nowhere: `for
+  a = 0: no solutions`. A case "no solutions" under a main answer that is "no solutions"
+  already is dropped (the bug's a = 0).
+- Guards with `≥` (`b^2 - 4*a*c ≥ 0`, `sqrt(a) {a ≥ 0}`) make no case: where they fail
+  there are no real roots, which the answer already says by leaving them out. The
+  discriminant's D = 0 is inside the main answer (the two roots agree there).
+- The answer of a case with free unknowns prints with `;` as the main answer does, so
+  `…; for a = 1.5: x = 1.5 - y; y free` has a `;` before the case and one inside it. A
+  value prints as Canon does (`1.5`, `pi/2`).
+- With two parameters the cases are per parameter: `a*x + y = 1, 2*a*x + 2*y = b` gives the
+  old error, since the a = 0 case (`y = 1, 2y = b`) needs b = 2 again and a second level
+  isn't made.
+- Many answers that had a guard now have a case after them (`a*x^4 - a = 0` ends in `; for a
+  = 0: every x`). The expectations changed on purpose in `parameters.rs` (10 lines),
+  `solve.rs` (9), `systems.rs` (3: the old refusal for `x + y = a, x + y = 1` is an answer),
+  and the document regression log gained three lines.
+- The app (`solved_math.rs`) sets the cases after the main answer, `; for a = 0: …`, in the
+  same row. The conditions of a system are still the words in braces they were.
+
+**Bounds.** At most 8 cases, each a solve of the substituted problem (cheaper than the
+generic one: a number where a parameter was), one level. Measured (debug): a product of 30
+factors in a as a coefficient, and a 12×12 diagonal system with D = (a-1)…(a-12), 2.5 s
+for the whole stress test.
+
+**Tests:** `tests/cases.rs` (the bug, the leftover's case, every example above, the
+quadratic and cubic cases, no case for `a*x = b`, systems with and without cases);
+`parameters.rs`, `solve.rs`, `systems.rs` (the new expectations); property
+`special_cases_agree_with_the_substituted_system` (random 2×2 and 3×3 systems with entries
+from seven expressions in a, a = -3…3: at a special value the case's answer is the
+substituted system's; elsewhere the main answer is "no solutions" exactly when the system
+has none, and where its guards hold the values agree; ran at 20,000 cases; planted bug
+caught: a case solved at value + 1) and `parameters_in_systems_agree_with_the_substituted_system`
+(skips a special value); stress `special_cases_are_bounded`; document `actions.rs`
+(the log line), `display.rs` (the row keeps its cases), the regression log; app
+`display_math.rs` (`a_solve_row_sets_the_special_cases_after_the_answer`) and the
+screenshot `editor_solve_rows`.
+
+**Not done:** a second level of cases (two parameters), cases for factors with several
+parameters (`a*d - b*c = 0`), for `x = …` with the parameter in a leftover as a
+condition on the answer (`a*x = b` at a = 0: "every x where b = 0"), and cases for the
+guards of C4d's `{a ≠ 0}` inside a family.

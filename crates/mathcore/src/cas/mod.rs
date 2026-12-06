@@ -24,6 +24,7 @@ pub(crate) mod resultant;
 pub(crate) mod risch;
 pub(crate) mod simplify;
 pub(crate) mod solve;
+pub(crate) mod solve_cases;
 pub(crate) mod solve_parameters;
 pub(crate) mod stationary;
 pub(crate) mod system;

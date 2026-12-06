@@ -254,6 +254,23 @@ fn a_solve_row_sees_the_definitions_and_other_unknowns() {
     ));
 }
 
+/// C4i: the answer a solve row holds carries its special cases (the app sets them as math).
+#[test]
+fn a_solve_row_keeps_the_special_cases_of_its_parameters() {
+    let Some(Worked::Solved(mathcore::Answer::Equation(s))) = shown(&["solve(a*x = 1, x)"], 0).result else {
+        panic!("not an equation's answer")
+    };
+    assert_eq!(s.cases.len(), 1);
+    assert_eq!((s.cases[0].parameter.as_str(), s.cases[0].value.to_string()), ("a", "0".to_string()));
+    let Some(Worked::Solved(mathcore::Answer::System(s))) =
+        shown(&["solve(x + y = a, 2x + 2y = 3, x, y)"], 0).result
+    else {
+        panic!("not a system's answer")
+    };
+    assert_eq!(s.cases().len(), 1);
+    assert_eq!(s.main(), &mathcore::SystemSolutions::NoSolution);
+}
+
 #[test]
 fn a_solve_row_searches_the_default_range_or_the_one_it_names() {
     let Some(Worked::Solved(mathcore::Answer::Numeric(roots))) = shown(&["solve(cos(x) = x, x)"], 0).result

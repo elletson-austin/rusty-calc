@@ -2367,7 +2367,15 @@ proptest! {
             let Some(solution) = solve_linear(&rows, &rhs) else { continue };
             // a unique solution here: the answer, if it holds here, is it
             let Ok(mathcore::Answer::System(found)) = &answer else { continue };
-            let mathcore::SystemSolutions::Solved { values: found, free, conditions } = found else {
+            // a special value of a parameter (C4i) has its own answer, checked below
+            let is_special = found.cases().iter().any(|case| {
+                let at = if case.parameter == "a" { a } else { b };
+                case.value == Expr::int(i64::try_from(at).unwrap())
+            });
+            if is_special {
+                continue;
+            }
+            let mathcore::SystemSolutions::Solved { values: found, free, conditions } = found.main() else {
                 // "no solutions" for a system with one at (a, b): only if a guard of the
                 // answer fails here is that allowed; but no guard exists on this answer
                 return Err(TestCaseError::fail(format!("{text}: no solutions, yet a = {a}, b = {b} has one")));
@@ -2393,6 +2401,96 @@ proptest! {
     }
 }
 
+/// Entries of a system with one parameter a: how it's typed, and its value there.
+type OneParameter = (&'static str, fn(i128) -> i128);
+const A_ENTRIES: [OneParameter; 7] = [
+    ("0", |_| 0),
+    ("1", |_| 1),
+    ("-2", |_| -2),
+    ("a", |a| a),
+    ("a + 1", |a| a + 1),
+    ("a - 2", |a| a - 2),
+    ("a*a - 1", |a| a * a - 1),
+];
+
+proptest! {
+    /// C4i: a square system with one parameter a (entries from `A_ENTRIES`). At each whole
+    /// value of a, the system with that value typed in agrees with the answer: where a is a
+    /// special value the case's answer is that system's, exactly; elsewhere the main answer
+    /// is "no solutions" exactly when the system has none, and where its guards hold the
+    /// values are the system's (the free unknowns at 7, 11, 13). An error for the symbolic
+    /// system (a parameter condition solve can't state) is allowed.
+    #[test]
+    fn special_cases_agree_with_the_substituted_system(
+        n in 2usize..=3,
+        entries in prop::collection::vec(0usize..A_ENTRIES.len(), 12),
+        values in prop::collection::vec(-3i128..=3, 5),
+    ) {
+        let unknowns = ["x", "y", "z"][..n].to_vec();
+        let typed = |k: usize, a: Option<i128>| -> String {
+            match a {
+                Some(a) => format!("({})", (A_ENTRIES[entries[k]].1)(a)),
+                None => format!("({})", A_ENTRIES[entries[k]].0),
+            }
+        };
+        let text = |a: Option<i128>| -> String {
+            let equations: Vec<String> = (0..n)
+                .map(|i| {
+                    let left = (0..n).map(|j| format!("{}*{}", typed(i * 3 + j, a), unknowns[j]));
+                    format!("{} = {}", left.collect::<Vec<_>>().join(" + "), typed(9 + i, a))
+                })
+                .collect();
+            format!("solve({}, {})", equations.join(", "), unknowns.join(", "))
+        };
+        let symbolic = text(None);
+        let Ok(mathcore::Answer::System(answer)) = mathcore::solve_with(&symbolic, &Definitions::default()) else {
+            return Ok(());
+        };
+        for a in values {
+            let numeric = text(Some(a));
+            let Ok(mathcore::Answer::System(there)) = mathcore::solve_with(&numeric, &Definitions::default()) else {
+                continue;
+            };
+            let special = answer.cases().iter().find(|case| {
+                case.parameter == "a" && case.value == Expr::int(i64::try_from(a).unwrap())
+            });
+            if let Some(case) = special {
+                prop_assert_eq!(case.answer.to_string(), there.to_string(), "{} at a = {}", symbolic, a);
+                continue;
+            }
+            let put = |e: &Expr, free: &[String]| -> Expr {
+                let mut e = mathcore::substitute(e, "a", &Expr::int(i64::try_from(a).unwrap())).unwrap();
+                for (k, f) in free.iter().enumerate() {
+                    e = mathcore::substitute(&e, f, &Expr::int([7, 11, 13][k])).unwrap();
+                }
+                simplify(&e).expr
+            };
+            match answer.main() {
+                mathcore::SystemSolutions::NoSolution => {
+                    prop_assert_eq!(&there, &mathcore::SystemSolutions::NoSolution, "{} at a = {}", symbolic, a);
+                }
+                mathcore::SystemSolutions::Solved { values: found, free, conditions } => {
+                    let holds = conditions.iter().all(|c| match c {
+                        Condition::NonZero(e) => put(e, &[]) != Expr::int(0),
+                        other => panic!("{symbolic}: unexpected condition {other}"),
+                    });
+                    if !holds {
+                        continue;
+                    }
+                    let mathcore::SystemSolutions::Solved { values: expected, free: expected_free, .. } = &there else {
+                        return Err(TestCaseError::fail(format!("{symbolic} at a = {a}: {there}")));
+                    };
+                    prop_assert_eq!(free, expected_free, "{} at a = {}", symbolic, a);
+                    for ((x, v), (y, w)) in found.iter().zip(expected) {
+                        prop_assert_eq!(x, y);
+                        prop_assert_eq!(put(v, free), put(w, free), "{} at a = {}: {}", symbolic, a, x);
+                    }
+                }
+                mathcore::SystemSolutions::Cases { .. } => unreachable!("main is never Cases"),
+            }
+        }
+    }
+}
 // ---- the Risch algorithm (I3c): a 32nd of the cases, each a whole integration ----
 
 proptest! {

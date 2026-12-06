@@ -73,6 +73,7 @@ pub use cas::poly::{MAX_POLY_DEGREE, MAX_SEQUENCE_WORK, Poly, SquareFree, Subres
 pub use cas::resultant::{MAX_SYLVESTER, resultant};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use cas::solve::{Solutions, solve_equation};
+pub use cas::solve_cases::Case;
 pub use cas::stationary::{
     FAMILY_SAMPLES, MAX_CANDIDATES, MAX_FACTORS, MAX_STATIONARY_POINTS, Stationary, index_names,
     solve_stationary,

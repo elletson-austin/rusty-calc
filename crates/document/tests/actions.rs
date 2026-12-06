@@ -491,6 +491,14 @@ fn solve_prints_the_roots() {
     assert_eq!(out.value.as_deref(), Some("x = 1 - y; y free"));
     let out = solve(&doc, "solve(x + y = 1, x + y = 2, x, y)");
     assert_eq!(out.value.as_deref(), Some("no solutions"));
+    // C4i: the special values of the parameters follow the answer, on the same line
+    let out = solve(&doc, "solve(a*x^2 + x = 0, x)");
+    assert_eq!(out.value.as_deref(), Some("x = 0 or x = -1/a {a ≠ 0}; for a = 0: x = 0"));
+    let out = solve(&doc, "solve(a*x + y = 1, x - y = 2, x, y)");
+    assert_eq!(
+        out.value.as_deref(),
+        Some("x = 3/(a + 1), y = (-2*a + 1)/(a + 1) {a + 1 ≠ 0}; for a = -1: no solutions")
+    );
 }
 
 #[test]

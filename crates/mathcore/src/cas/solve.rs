@@ -34,6 +34,7 @@ use crate::cas::isolate::coefficients::{coefficients_of, is_zero, without_number
 use crate::cas::isolate::isolate;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, domain, simplify};
+use crate::cas::solve_cases::{Case, equation_cases};
 use crate::cas::solve_parameters::high_degree;
 use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
@@ -64,6 +65,10 @@ pub struct Solutions {
     /// (sin(x) = 2, e^x = −1; C4d): roots in ℂ weren't looked for, so the answer says
     /// "no real solutions" rather than "no solutions".
     pub not_real: bool,
+    /// The special values of one parameter (C4i): where a root's guard `{a ≠ 0}` fails,
+    /// the equation with that value put in and solved again, one level only (the answer of
+    /// a case has none of its own). Printed after the answer: `for a = 0: no solutions`.
+    pub cases: Vec<Case<Solutions>>,
 }
 
 /// Whether `error` is solve giving up on the exact methods (an equation it has no method
@@ -76,6 +81,13 @@ pub fn gave_up(error: &MathError) -> bool {
 
 /// The roots of lhs = rhs in `x`, which must be the only variable. Exact: see the module.
 pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
+    let mut found = solve_plain(lhs, rhs, x)?;
+    found.cases = equation_cases(lhs, rhs, x, &found);
+    Ok(found)
+}
+
+/// `solve_equation` without the special cases of its parameters (C4i): the generic answer.
+pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
     Var::new(x)?;
     let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());
     let too_big = || MathError::new("solve: the numbers got too big");
@@ -170,6 +182,7 @@ impl Solutions {
             non_real: Vec::new(),
             families: Vec::new(),
             not_real: false,
+            cases: Vec::new(),
         }
     }
 }
@@ -596,6 +609,9 @@ impl fmt::Display for Solutions {
             if self.unsolved.iter().any(|u| free_vars(u).iter().any(|v| v != x)) {
                 text.push_str(" (numeric roots need values for the parameters)");
             }
+        }
+        for case in &self.cases {
+            text.push_str(&format!("; {case}"));
         }
         f.write_str(&text)
     }

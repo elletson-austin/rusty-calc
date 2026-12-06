@@ -280,6 +280,18 @@ mod tests {
     }
 
     #[test]
+    fn a_solve_row_sets_the_special_cases_after_the_answer() {
+        // C4i: `; for a = 0: …` after the main answer, for one equation and for a system
+        let one = flat(&math(&["solve(a*x^2 + x = 0, x)"], 0));
+        assert!(one.starts_with("x=0orx="), "{one}");
+        assert!(one.ends_with("; for a=0: x=0"), "{one}");
+        let none = flat(&math(&["solve(x + y = a, 2x + 2y = 3, x, y)"], 0));
+        assert!(none.starts_with("no solutions; for a=") && none.ends_with("y free"), "{none}");
+        let guard = flat(&math(&["solve(a*x + y = 1, x - y = 2, x, y)"], 0));
+        assert!(guard.ends_with("; for a=−1: no solutions"), "{guard}");
+    }
+
+    #[test]
     fn a_curl_shows_its_vector_and_its_components() {
         let text = flat(&math(&["F(x, y, z) = (y, -x, 0)", "G(x, y, z) = curl(F)"], 1));
         assert!(text.contains('∇'), "{text}");

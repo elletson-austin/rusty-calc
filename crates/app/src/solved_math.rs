@@ -57,11 +57,11 @@ fn whole(n: &Expr, vectors: &BTreeSet<String>) -> Math {
     Math::row(vec![from_expr(n, vectors), Math::atom(AtomKind::Relation, "∈"), words("ℤ")])
 }
 
-fn equation(solutions: &Solutions, vectors: &BTreeSet<String>) -> Math {
+fn equation_parts(solutions: &Solutions, vectors: &BTreeSet<String>) -> Vec<Math> {
     let x = &solutions.unknown;
     if let Some(conditions) = &solutions.everything {
         let all = Expr::guarded(Expr::var(x), conditions.clone());
-        return Math::row(vec![words("every "), from_expr(&all, vectors)]).capped();
+        return vec![words("every "), from_expr(&all, vectors)];
     }
     // the real solutions: the roots, then the families, which share their whole number
     let mut real = alternatives(x, &solutions.roots, vectors);
@@ -125,12 +125,37 @@ fn equation(solutions: &Solutions, vectors: &BTreeSet<String>) -> Math {
             parts.push(words(" (numeric roots need values for the parameters)"));
         }
     }
+    parts
+}
+
+/// The generic answer, then each special case of its parameters (C4i), `; for a = 0: …`.
+fn equation(solutions: &Solutions, vectors: &BTreeSet<String>) -> Math {
+    let mut parts = equation_parts(solutions, vectors);
+    for case in &solutions.cases {
+        parts.extend(case_lead(&case.parameter, &case.value, vectors));
+        parts.extend(equation_parts(&case.answer, vectors));
+    }
     Math::row(parts).capped()
 }
 
 fn system(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Math {
+    let mut parts = system_parts(solutions.main(), vectors);
+    for case in solutions.cases() {
+        parts.extend(case_lead(&case.parameter, &case.value, vectors));
+        parts.extend(system_parts(&case.answer, vectors));
+    }
+    Math::row(parts).capped()
+}
+
+/// `; for a = 0: ` before a case's answer.
+fn case_lead(parameter: &str, value: &Expr, vectors: &BTreeSet<String>) -> Vec<Math> {
+    vec![words("; for "), equals(parameter, value, vectors), words(": ")]
+}
+
+fn system_parts(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Vec<Math> {
     let SystemSolutions::Solved { values, free, conditions } = solutions else {
-        return words("no solutions");
+        // `NoSolution`; a `Cases` is split by `system` into its main answer and its cases
+        return vec![words("no solutions")];
     };
     let mut parts: Vec<Math> = Vec::new();
     for (i, (name, value)) in values.iter().enumerate() {
@@ -149,5 +174,5 @@ fn system(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Math {
         let braces: String = conditions.iter().map(Condition::to_string).collect();
         parts.extend([Math::Space, words(&braces)]);
     }
-    Math::row(parts).capped()
+    parts
 }

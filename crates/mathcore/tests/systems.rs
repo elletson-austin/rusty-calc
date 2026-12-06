@@ -154,13 +154,15 @@ fn parameters_in_systems() {
     assert_eq!(solved_at("x + y = a, 2x + 2y = 2a, x, y", P), "x = a - y; y free");
     assert_eq!(
         solved_at("a*x + y + z = 1, x - y = b, x, y, z", P),
-        "x = (b - z + 1)/(a + 1), y = (-a*b - z + 1)/(a + 1); z free {a + 1 ≠ 0}"
+        "x = (b - z + 1)/(a + 1), y = (-a*b - z + 1)/(a + 1); z free {a + 1 ≠ 0}; for a = -1: x = b + y, z = b + 1; y free"
     );
-    assert_eq!(solved_at("a*x = 1, x, y", P), "x = 1/a; y free {a ≠ 0}");
+    assert_eq!(solved_at("a*x = 1, x, y", P), "x = 1/a; y free {a ≠ 0}; for a = 0: no solutions");
     // a row 0 = c with c a number is "no solutions", whatever the parameters
     assert_eq!(solved_at("x + a*y = 1, x + a*y = 2, x, y", P), "no solutions");
-    // a parameter in a row 0 = c is an equation among the parameters: said, not guessed
-    let e = refused("x + y = a, x + y = 1, x, y");
+    // a parameter in a row 0 = c is an equation among the parameters: C4i makes its value a case
+    assert_eq!(solved_at("x + y = a, x + y = 1, x, y", P), "no solutions; for a = 1: x = 1 - y; y free");
+    // ... and one that has no one value to put in (two parameters) is said, not guessed
+    let e = refused("x + y = a, x + y = b, x, y");
     assert!(e.contains("only where") && e.contains("= 0"), "{e}");
     // the domain of the equations as written still counts
     assert_eq!(solved_at("a*x/x + y = 2, x = 1, x, y", P), "x = 1, y = -a + 2");
@@ -183,7 +185,7 @@ fn more_equations_than_unknowns_and_fractions() {
     // a parameter's coefficient on a free unknown
     assert_eq!(
         solved_at("a*x + y = 1, 2*a*x + 2*y = 2, x, y", &[("a", 2), ("y", 3)]),
-        "x = (-y + 1)/a; y free {a ≠ 0}"
+        "x = (-y + 1)/a; y free {a ≠ 0}; for a = 0: y = 1; x free"
     );
     // x + y + z = a, x - y = b: z free
     assert_eq!(

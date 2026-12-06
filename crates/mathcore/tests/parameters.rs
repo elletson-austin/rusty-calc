@@ -56,16 +56,16 @@ fn residuals(args: &str, params: [f64; 3]) -> Vec<f64> {
 fn parameters_in_linear_equations() {
     assert_eq!(solved("a*x = b, x"), "x = b/a {a ≠ 0}");
     assert_eq!(solved("a*x + b = c, x"), "x = (c - b)/a {a ≠ 0}");
-    assert_eq!(solved("2*a*x + 3 = 7, x"), "x = 2/a {a ≠ 0}");
-    assert_eq!(solved("(a - 1)*x = 3, x"), "x = 3/(a - 1) {a - 1 ≠ 0}");
+    assert_eq!(solved("2*a*x + 3 = 7, x"), "x = 2/a {a ≠ 0}; for a = 0: no solutions");
+    assert_eq!(solved("(a - 1)*x = 3, x"), "x = 3/(a - 1) {a - 1 ≠ 0}; for a = 1: no solutions");
     // x more than once: the coefficient is a sum
     assert_eq!(solved("a*x + b*x = c, x"), "x = c/(a + b) {a + b ≠ 0}");
     assert_eq!(solved("a*x + x = b, x"), "x = b/(a + 1) {a + 1 ≠ 0}");
     // a denominator with a parameter in it is a condition too
-    assert_eq!(solved("x/a = b, x"), "x = a*b {a ≠ 0}");
-    assert_eq!(solved("1/x = a, x"), "x = 1/a {a ≠ 0}");
+    assert_eq!(solved("x/a = b, x"), "x = a*b {a ≠ 0}; for a = 0: no solutions");
+    assert_eq!(solved("1/x = a, x"), "x = 1/a {a ≠ 0}; for a = 0: no solutions");
     // what cancels is not a condition of its own
-    assert_eq!(solved("a*x = a, x"), "x = 1 {a ≠ 0}");
+    assert_eq!(solved("a*x = a, x"), "x = 1 {a ≠ 0}; for a = 0: every x");
     assert_eq!(solved("a*x - a*x = 0, x"), "every x");
 }
 
@@ -75,10 +75,10 @@ fn parameters_in_quadratics() {
     assert_eq!(
         solved("a*x^2 + b*x + c = 0, x"),
         "x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or \
-         x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}"
+         x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}; for a = 0: x = -c/b {b ≠ 0}"
     );
     // no constant term: 0, and the other root needs a ≠ 0 alone
-    assert_eq!(solved("a*x^2 + b*x = 0, x"), "x = 0 or x = -b/a {a ≠ 0}");
+    assert_eq!(solved("a*x^2 + b*x = 0, x"), "x = 0 or x = -b/a {a ≠ 0}; for a = 0: x = 0 {b ≠ 0}");
     // a square: one root, no discriminant left
     assert_eq!(solved("x^2 - 2*a*x + a^2 = 0, x"), "x = a");
     // a leading 1 needs no guard
@@ -137,25 +137,28 @@ fn degree_three_and_up_with_parameters() {
     // x taken out when the low coefficients vanish: 0, then the quadratic as C4f writes it
     assert_eq!(
         solved("a*x^3 + x = 0, x"),
-        "x = 0 or x = -sqrt(-1/a) {a ≠ 0}{-1/a ≥ 0} or x = sqrt(-1/a) {a ≠ 0}{-1/a ≥ 0}"
+        "x = 0 or x = -sqrt(-1/a) {a ≠ 0}{-1/a ≥ 0} or x = sqrt(-1/a) {a ≠ 0}{-1/a ≥ 0}; for a = 0: x = 0"
     );
-    assert_eq!(solved("a*x^3 + b*x^2 = 0, x"), "x = 0 or x = -b/a {a ≠ 0}");
+    assert_eq!(solved("a*x^3 + b*x^2 = 0, x"), "x = 0 or x = -b/a {a ≠ 0}; for a = 0: x = 0 {b ≠ 0}");
     assert_eq!(
         solved("a*x^3 + b*x^2 + c*x = 0, x"),
         "x = 0 or x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or \
-         x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}"
+         x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}; for a = 0: x = 0 or x = -c/b {b ≠ 0}"
     );
     assert_eq!(solved("x^4 + a*x^2 = 0, x"), "x = 0 or x = -sqrt(-a) {-a ≥ 0} or x = sqrt(-a) {-a ≥ 0}");
     // a content in the parameters: the guard is what keeps the equation from being 0 = 0
-    assert_eq!(solved("a*x^3 - a*x = 0, x"), "x = -1 {a ≠ 0} or x = 0 {a ≠ 0} or x = 1 {a ≠ 0}");
+    assert_eq!(
+        solved("a*x^3 - a*x = 0, x"),
+        "x = -1 {a ≠ 0} or x = 0 {a ≠ 0} or x = 1 {a ≠ 0}; for a = 0: every x"
+    );
     assert_eq!(
         solved("(a + 1)*x^3 - (a + 1)*x = 0, x"),
-        "x = -1 {a + 1 ≠ 0} or x = 0 {a + 1 ≠ 0} or x = 1 {a + 1 ≠ 0}"
+        "x = -1 {a + 1 ≠ 0} or x = 0 {a + 1 ≠ 0} or x = 1 {a + 1 ≠ 0}; for a = -1: every x"
     );
     // a rational factor in x, whatever the parameters are
     assert_eq!(solved("(x - 1)*(x^2 - a) = 0, x"), "x = 1 or x = -sqrt(a) {a ≥ 0} or x = sqrt(a) {a ≥ 0}");
     assert_eq!(solved("x^3 - a*x = 0, x"), "x = 0 or x = -sqrt(a) {a ≥ 0} or x = sqrt(a) {a ≥ 0}");
-    assert_eq!(solved("a*(x - b)*(x^2 - 1) = 0, x"), "x = -1 or x = 1 or x = b {a ≠ 0}");
+    assert_eq!(solved("a*(x - b)*(x^2 - 1) = 0, x"), "x = -1 or x = 1 or x = b {a ≠ 0}; for a = 0: every x");
     assert_eq!(solved("(x^2 + 1)*(x - a) = 0, x"), "x = a; in ℂ also: x = -i or x = i");
     // no factor in x: unsolved, as an irreducible rational cubic is
     assert_eq!(

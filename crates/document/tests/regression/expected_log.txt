@@ -61,3 +61,6 @@ info: extrema on y + sin(x) = 0, exact (isolation), infinitely many:
 info: (x, y) = (pi/2 + pi*m, -sin(pi*m + pi/2)) {m in Z}, z = -1, λ = 1: min, or z = 1, λ = 1: max
 info: no extrema found on sin(x) + sin(y) = 1 in 1 ≤ x ≤ 2, -30 ≤ y ≤ 30, approximate
 error: Usage: extrema(f, g = c), where f is a surface z = f(x, y) or the name of f(x, y), and g = c a constraint like x^2 + y^2 = 1
+info: solve(a*x = 1, x): x = 1/a {a ≠ 0}; for a = 0: no solutions
+info: solve(a*x + y = 1, 2*a*x + 2*y = 3, x, y): no solutions
+info: solve(x + y = a, 2x + 2y = 3, x, y): no solutions; for a = 1.5: x = 1.5 - y; y free

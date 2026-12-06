@@ -1064,6 +1064,41 @@ fn systems_with_parameters_are_bounded() {
 }
 
 #[test]
+fn special_cases_are_bounded() {
+    // C4i: each special value of a parameter is another solve. A guard with 30 roots, a
+    // 12-by-12 system whose determinant has 12 factors, many parameters (guards in several:
+    // left as guards), the deepest shapes as a leading coefficient: at most MAX_CASES = 8
+    // cases, each one level, answered or an error, never a hang.
+    let run = |text: String| {
+        on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        })
+    };
+    let product = |n: i64, v: &str| (1..=n).map(|k| format!("({v} - {k})")).collect::<Vec<_>>().join("*");
+    let answer = run(format!("solve({}*x = 1, x)", product(30, "a")));
+    let text = answer.expect("the product of 30 factors in a is solved");
+    assert!(text.matches("; for ").count() <= 8, "{text}");
+    // a diagonal system: D = (a - 1)(a - 2)...(a - 12)
+    let unknowns: Vec<String> = "xyztuvwpqrsm".chars().map(String::from).collect();
+    let equations: Vec<String> = (0..12).map(|i| format!("(a - {})*{} = 1", i + 1, unknowns[i])).collect();
+    let answer = run(format!("solve({}, {})", equations.join(", "), unknowns.join(", ")));
+    let text = answer.expect("a diagonal system is solved");
+    assert!(text.matches("; for ").count() <= 8, "{text}");
+    // many parameters: a guard of several is only a guard
+    let params = ["a", "b", "c", "d", "e2", "f", "g", "h"];
+    let sum = params.join(" + ");
+    let answer = run(format!("solve(({sum})*x + ({sum})*y = 1, (a*b*c)*x + (d*e2*f)*y = g, x, y)"));
+    assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()));
+    // the deepest shapes as a leading coefficient
+    for (_, make) in shapes() {
+        let answer = run(format!("solve(({}) * x = 1, x)", deepest_accepted(make)));
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()));
+        let answer = run(format!("solve(({}) * x + y = 1, x - y = 2, x, y)", deepest_accepted(make)));
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()));
+    }
+}
+
+#[test]
 fn stepping_odes_is_bounded() {
     // Step 5a: the deepest right sides, the most steps, and a blow-up, on the small stack
     for (_, make) in shapes() {

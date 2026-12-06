@@ -287,8 +287,14 @@ fn inverse_functions_by_their_ranges() {
     assert_eq!(solved_text("acosh(x) = a, x"), "x = cosh(a) {a ≥ 0}");
     assert_eq!(solved_text("tanh(x) = a, x"), "x = atanh(a) {-1 < a < 1}");
     assert_eq!(solved_text("acot(x) = a, x"), "x = cot(a) {0 < a < pi}");
-    assert_eq!(solved_text("asec(x) = a, x"), "x = sec(a) {0 ≤ a ≤ pi}{-pi/2 + a ≠ 0}");
-    assert_eq!(solved_text("acsc(x) = a, x"), "x = csc(a) {-pi/2 ≤ a ≤ pi/2}{a ≠ 0}");
+    assert_eq!(
+        solved_text("asec(x) = a, x"),
+        "x = sec(a) {0 ≤ a ≤ pi}{-pi/2 + a ≠ 0}; for a = pi/2: no solutions"
+    );
+    assert_eq!(
+        solved_text("acsc(x) = a, x"),
+        "x = csc(a) {-pi/2 ≤ a ≤ pi/2}{a ≠ 0}; for a = 0: no solutions"
+    );
     assert_eq!(solved_text("cosh(x) = a, x"), "x = -acosh(a) {a ≥ 1} or x = acosh(a) {a ≥ 1}");
 }
 
@@ -306,7 +312,7 @@ fn quadratics_with_parameters_follow_the_formula() {
     // x = (-b ± √(b² - 4ac))/(2a), a ≠ 0 and the discriminant ≥ 0
     assert_eq!(
         solved_text("a*x^2 + b*x + c = 0, x"),
-        "x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}"
+        "x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}; for a = 0: x = -c/b {b ≠ 0}"
     );
     // (x + 1)² = a: x = -1 ± √a, written as (-2 ± √(4a))/2
     assert_eq!(
@@ -333,7 +339,7 @@ fn negative_powers_are_undone_through_the_reciprocal() {
     assert_eq!(undone("x^-1 = 0, x"), "no solutions");
     assert_eq!(
         solved_text("x^-2 = a, x"),
-        "x = -sqrt(1/a) {a ≠ 0}{1/a ≥ 0} or x = sqrt(1/a) {a ≠ 0}{1/a ≥ 0}"
+        "x = -sqrt(1/a) {a ≠ 0}{1/a ≥ 0} or x = sqrt(1/a) {a ≠ 0}{1/a ≥ 0}; for a = 0: no solutions"
     );
     assert_eq!(solved_text("x^3 = a, x"), "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}");
     assert_eq!(solved_text("sqrt(x) = a, x"), "x = a^2 {a ≥ 0}");
@@ -362,12 +368,15 @@ fn powers_without_a_formula() {
 /// the roots came from undoing, `t^(1/k)`, which nothing reduced: `1^0.25`, `16^0.25`.
 #[test]
 fn an_exact_root_of_a_perfect_power_is_reduced() {
-    assert_eq!(solved_text("a*x^4 - a = 0, x"), "x = -1 {a ≠ 0} or x = 1 {a ≠ 0}");
-    assert_eq!(solved_text("a*x^4 - 16*a = 0, x"), "x = -2 {a ≠ 0} or x = 2 {a ≠ 0}");
-    assert_eq!(solved_text("a*x^3 - 8*a = 0, x"), "x = 2 {a ≠ 0}");
-    assert_eq!(solved_text("a*x^6 = 64*a, x"), "x = -2 {a ≠ 0} or x = 2 {a ≠ 0}");
+    assert_eq!(solved_text("a*x^4 - a = 0, x"), "x = -1 {a ≠ 0} or x = 1 {a ≠ 0}; for a = 0: every x");
+    assert_eq!(solved_text("a*x^4 - 16*a = 0, x"), "x = -2 {a ≠ 0} or x = 2 {a ≠ 0}; for a = 0: every x");
+    assert_eq!(solved_text("a*x^3 - 8*a = 0, x"), "x = 2 {a ≠ 0}; for a = 0: every x");
+    assert_eq!(solved_text("a*x^6 = 64*a, x"), "x = -2 {a ≠ 0} or x = 2 {a ≠ 0}; for a = 0: every x");
     // a root that isn't exact stays, as a fraction power, and with a symbol too
-    assert_eq!(solved_text("a*x^4 = 2*a, x"), "x = -2^(1/4) {a ≠ 0} or x = 2^(1/4) {a ≠ 0}");
+    assert_eq!(
+        solved_text("a*x^4 = 2*a, x"),
+        "x = -2^(1/4) {a ≠ 0} or x = 2^(1/4) {a ≠ 0}; for a = 0: every x"
+    );
 }
 
 #[test]

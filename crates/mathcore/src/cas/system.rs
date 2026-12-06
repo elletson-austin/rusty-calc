@@ -20,11 +20,13 @@
 use std::fmt;
 
 use crate::cas::canon::Canon;
-use crate::cas::fraction_free::{MAX_COLUMNS, MAX_ROWS, reduce as eliminate};
+use crate::cas::factor::factors_of;
+use crate::cas::fraction_free::{MAX_COLUMNS, MAX_ROWS, Reduced, reduce as eliminate};
 use crate::cas::isolate::coefficients::is_zero;
 use crate::cas::linear::{elimination_work, reduce, solve_linear};
 use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::{quotient, shorter, still_open};
+use crate::cas::solve_cases::{Case, special_values, with_cases};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Var, free_vars, mentions};
@@ -51,6 +53,30 @@ pub enum SystemSolutions {
     /// unknowns, in that order, which take any value; and the conditions of the domain
     /// that can't be decided there (`{x ≠ 0}`).
     Solved { values: Vec<(String, Expr)>, free: Vec<String>, conditions: Vec<Condition> },
+    /// A system with parameters (C4i): the generic answer (`main`, never itself `Cases`), and
+    /// the special values of one parameter that make a guard fail or a leftover row vanish,
+    /// each solved on its own: `x = 3/(a + 1) {a + 1 ≠ 0}; for a = -1: no solutions`.
+    Cases { main: Box<SystemSolutions>, cases: Vec<Case<SystemSolutions>> },
+}
+
+impl SystemSolutions {
+    /// The generic answer: `self`, or the main answer of a `Cases`.
+    #[must_use]
+    pub fn main(&self) -> &SystemSolutions {
+        match self {
+            SystemSolutions::Cases { main, .. } => main,
+            SystemSolutions::NoSolution | SystemSolutions::Solved { .. } => self,
+        }
+    }
+
+    /// The special cases, none for an answer without parameters.
+    #[must_use]
+    pub fn cases(&self) -> &[Case<SystemSolutions>] {
+        match self {
+            SystemSolutions::Cases { cases, .. } => cases,
+            SystemSolutions::NoSolution | SystemSolutions::Solved { .. } => &[],
+        }
+    }
 }
 
 /// The solutions of the equations lhs = rhs in `unknowns` (distinct variable names, the
@@ -58,6 +84,16 @@ pub enum SystemSolutions {
 /// coefficients, has approximate numbers, more than `MAX_SYSTEM` equations or unknowns, or
 /// numbers too big.
 pub fn solve_system(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<SystemSolutions> {
+    solve_checked(equations, unknowns, true)
+}
+
+/// `solve_system`; `split` says whether a system with parameters gets its special cases
+/// (C4i). A case itself is solved without: one level.
+pub(crate) fn solve_checked(
+    equations: &[(Expr, Expr)],
+    unknowns: &[String],
+    split: bool,
+) -> Result<SystemSolutions> {
     for unknown in unknowns {
         Var::new(unknown)?;
     }
@@ -67,7 +103,7 @@ pub fn solve_system(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<S
         )));
     }
     if equations.iter().any(|(lhs, rhs)| !parameters(lhs, rhs, unknowns).is_empty()) {
-        return solve_symbolic(equations, unknowns);
+        return solve_symbolic(equations, unknowns, split);
     }
     let too_big = || MathError::new("solve: the numbers got too big");
     let atoms: Vec<Canon> =
@@ -136,10 +172,12 @@ fn add_domain(difference: &Expr, conditions: &mut Vec<Condition>) -> Result<()> 
 /// [A | b] of canonical forms goes to the fraction-free elimination; where the determinant
 /// D of its pivot columns isn't 0, every pivot unknown is (b − Σ a·free)/D, which the
 /// answer's guards say (`{a + 1 ≠ 0}`, one for each irreducible factor of D). Where D is 0
-/// the answer says nothing, as for a single equation (C4f): not a case analysis. Rows left
-/// with 0 = c: c a nonzero number is "no solutions"; a c with parameters would be solutions
-/// only where c = 0, an equation among the parameters the guards can't write, so an error.
-fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<SystemSolutions> {
+/// the generic answer says nothing, and (C4i, `split`) the special values of one parameter
+/// follow it as cases (`solve_cases.rs`). Rows left with 0 = c: c a nonzero number is "no
+/// solutions"; a c with parameters gives solutions only where a factor of c that D lacks is
+/// 0: those values are cases, and the generic answer is "no solutions"; an error where a
+/// factor can't be solved for, or in a case itself (`split` false: one level).
+fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String], split: bool) -> Result<SystemSolutions> {
     let too_big = || MathError::new("solve: the numbers got too big");
     if equations.len() > MAX_ROWS || unknowns.len() >= MAX_COLUMNS {
         return Err(MathError::new(format!(
@@ -163,20 +201,67 @@ fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<Sys
     }
     let reduced = eliminate(&matrix, n).map_err(|e| MathError::new(format!("solve: {e}")))?;
     let k = reduced.pivots.len();
+    // the values of the parameters that make the generic answer fail: the factors of D, and
+    // the factors of a leftover row 0 = c that D doesn't have (where D ≠ 0, c = 0 is a
+    // factor of c being 0)
+    let determinant_factors = parameter_factors(&reduced.determinant)?;
+    let mut zeros: Vec<Expr> =
+        determinant_factors.iter().map(|f| f.to_expr().ok_or_else(too_big)).collect::<Result<_>>()?;
+    let mut leftover: Option<Expr> = None;
     for row in &reduced.rows[k..] {
         match row[n].exact_number() {
             Some(q) if q.is_zero() => {}
             Some(_) => return Ok(SystemSolutions::NoSolution),
             None => {
-                let c = row[n].to_expr().ok_or_else(too_big)?;
-                return Err(MathError::new(format!(
-                    "solve: this system has solutions only where {c} = 0, an equation in its \
-                     parameters that solve can't state yet"
-                )));
+                leftover.get_or_insert(row[n].to_expr().ok_or_else(too_big)?);
+                for f in parameter_factors(&row[n])? {
+                    let f = f.to_expr().ok_or_else(too_big)?;
+                    if !zeros.contains(&f) {
+                        zeros.push(f);
+                    }
+                }
             }
         }
     }
-    // where D isn't 0, the pivot unknowns are what the rows say
+    let Some(c) = leftover else {
+        let main = pivot_answer(&reduced, unknowns, conditions, n)?;
+        return if split { with_cases(main, false, &zeros, equations, unknowns) } else { Ok(main) };
+    };
+    // solutions only where some factor of c is 0 (and the pivots' D isn't): each such value
+    // is a case, solved with it put in; every other value has none
+    let unstated = || {
+        MathError::new(format!(
+            "solve: this system has solutions only where {c} = 0, an equation in its \
+             parameters that solve can't state yet"
+        ))
+    };
+    if !split {
+        return Err(unstated());
+    }
+    let (_, complete) = special_values(&zeros, unknowns);
+    if !complete {
+        return Err(unstated());
+    }
+    // the generic "no solutions" is exact only if every value that could differ is a case
+    with_cases(SystemSolutions::NoSolution, true, &zeros, equations, unknowns).map_err(|_| unstated())
+}
+
+/// The irreducible factors of `c` that aren't numbers: where c is 0 is where one is.
+fn parameter_factors(c: &Canon) -> Result<Vec<Canon>> {
+    let all = factors_of(c).ok_or_else(|| MathError::new("solve: the numbers got too big"))?;
+    Ok(all.into_iter().filter(|f| f.exact_number().is_none()).collect())
+}
+
+/// The generic answer of a reduced system with parameters (C4g): where the determinant D of
+/// the pivot columns isn't 0, the pivot unknowns are what the rows say.
+fn pivot_answer(
+    reduced: &Reduced,
+    unknowns: &[String],
+    mut conditions: Vec<Condition>,
+    n: usize,
+) -> Result<SystemSolutions> {
+    let too_big = || MathError::new("solve: the numbers got too big");
+    let k = reduced.pivots.len();
     let mut guards = reduced.guards()?;
     let determinant = reduced.determinant.to_expr().ok_or_else(too_big)?;
     let free: Vec<usize> = (0..n).filter(|c| !reduced.pivots.contains(c)).collect();
@@ -375,6 +460,10 @@ impl fmt::Display for SystemSolutions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SystemSolutions::NoSolution => f.write_str("no solutions"),
+            SystemSolutions::Cases { main, cases } => {
+                write!(f, "{main}")?;
+                cases.iter().try_for_each(|case| write!(f, "; {case}"))
+            }
             SystemSolutions::Solved { values, free, conditions } => {
                 let mut parts: Vec<String> = Vec::new();
                 if !values.is_empty() {
