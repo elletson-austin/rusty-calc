@@ -57,6 +57,8 @@ const MAX_COLUMN: f32 = 600.0;
 pub struct Editor {
     /// What's typed in the empty slot (it becomes a line at its first character).
     slot: String,
+    /// A key pressed in the slot while nothing had the keyboard (`press_in_slot`).
+    slot_key: Option<Key>,
     /// The line being typed in, and the gesture that makes its edits one undo step.
     typing: Option<(ObjectId, Gesture)>,
     /// The line whose color is being picked, and its gesture.
@@ -126,6 +128,12 @@ enum Todo {
 }
 
 impl Editor {
+    /// Press `key` in the empty slot on the next frame: the app gives it Enter and Tab when
+    /// nothing has the keyboard (as when the program starts), so line 1 is a line like any.
+    pub fn press_in_slot(&mut self, key: Key) {
+        self.slot_key = Some(key);
+    }
+
     /// Did one of the editor's text boxes have the keyboard last frame?
     pub fn has_focus(&self) -> bool {
         self.has_focus
@@ -209,13 +217,12 @@ impl Editor {
             if let Some(edit) = slot_keys(ui, &shapes) {
                 todo.push(Todo::Key(edit));
             }
-        } else if nothing_has_focus(ui) {
-            // nothing has the keyboard (as when the program starts): Enter is the slot's, so it
-            // adds a line without a click first; letters stay the view's (WASD)
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.is_none());
-            if enter && let Some(edit) = slot_keys(ui, &shapes) {
-                todo.push(Todo::Key(edit));
-            }
+        }
+        // a key the app gave the slot because nothing had the keyboard (`press_in_slot`)
+        if let Some(key) = self.slot_key.take()
+            && let Some(edit) = edit_for(key, &shapes, Caret { line: shapes.len(), column: 0 })
+        {
+            todo.push(Todo::Key(edit));
         }
         ui.horizontal(|ui| {
             let number = egui::RichText::new((rows.len() + 1).to_string()).monospace().weak();
@@ -292,6 +299,11 @@ impl Editor {
                         let _ = session.apply(|doc| actions::insert_line(doc, count, 0, ""));
                         // the cursor stays in the empty slot, now below the new line
                         self.focus_next = Some(Focus::at(None, 0));
+                    }
+                    Edit::StartLine { indent } => {
+                        let count = session.doc().entries().len();
+                        let id = session.apply(|doc| actions::insert_line(doc, count, indent, ""));
+                        self.focus_next = Some(Focus::at(Some(id), 0));
                     }
                     Edit::JoinWithPrevious { line } => {
                         let Some(id) = line_at(line) else { return };
@@ -597,11 +609,6 @@ fn keys(ui: &egui::Ui, id: egui::Id, shapes: &[LineShape], index: usize, line: O
         todo.push(Todo::Key(edit));
     }
     todo
-}
-
-/// No widget has the keyboard.
-fn nothing_has_focus(ui: &egui::Ui) -> bool {
-    ui.ctx().memory(|m| m.focused().is_none())
 }
 
 /// The keys the editor handles in the empty slot.

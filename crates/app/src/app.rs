@@ -443,6 +443,22 @@ impl CalcApp {
             // cancel that, or focus lands in a text box and WASD stops moving the camera
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
+        // nothing has the keyboard (as when the program starts) and the editor is showing:
+        // Enter and Tab are line 1's, as in any line, without a click first. Letters stay
+        // the view's (WASD); Tab over the view was taken above.
+        if self.tab == Tab::Editor && ctx.memory(|m| m.focused().is_none()) {
+            for (key, editor_key) in [
+                (egui::Key::Enter, crate::editor_keys::Key::Enter),
+                (egui::Key::Tab, crate::editor_keys::Key::Tab),
+            ] {
+                if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+                    // egui planned to move focus to the next widget on a Tab: the editor
+                    // puts the cursor where the edit says instead
+                    ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+                    self.editor.press_in_slot(editor_key);
+                }
+            }
+        }
         if ctx.egui_wants_keyboard_input() && !self.editor.has_focus() {
             return None;
         }

@@ -147,6 +147,27 @@ fn enter_at_startup_adds_blank_lines_and_typing_goes_below_them() {
 }
 
 #[test]
+fn tab_at_startup_starts_an_indented_line_like_any_line() {
+    // line 1 is nothing special: Tab indents it, with or without a click first
+    let mut harness = harness();
+    press(&mut harness, Key::Tab);
+    assert_eq!(lines(&harness), ["    "]);
+    harness.get_by_label(&line_name(1)).type_text("plot");
+    harness.run();
+    assert_eq!(lines(&harness), ["    plot"]);
+
+    let mut harness = self::harness();
+    type_new_line(&mut harness, "z = x*y");
+    harness.get_by_label(SLOT_NAME).click();
+    harness.run();
+    press(&mut harness, Key::Tab);
+    assert_eq!(lines(&harness), ["z = x*y", "    "]);
+    harness.get_by_label(&line_name(2)).type_text("contour");
+    harness.run();
+    assert_eq!(lines(&harness), ["z = x*y", "    contour"]);
+}
+
+#[test]
 fn backspace_on_an_empty_line_removes_it() {
     let mut harness = harness();
     type_new_line(&mut harness, "plot y = x");

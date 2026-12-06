@@ -45,6 +45,8 @@ pub enum Edit {
     /// Add an empty line after the last one, the cursor staying in the empty slot below it
     /// (Enter in the slot, as on the empty last line of a text editor).
     AddBlankLine,
+    /// Make the empty slot a line at this indent, the cursor in it (Tab in the slot).
+    StartLine { indent: u8 },
     /// Move the cursor (↑, ↓, Backspace in the empty slot).
     MoveTo(Caret),
 }
@@ -74,6 +76,8 @@ pub fn edit_for(key: Key, lines: &[LineShape], caret: Caret) -> Option<Edit> {
             }
             _ => None,
         },
+        // in the slot, Tab starts the line the slot stands for, indented, as typing starts one
+        Key::Tab if slot => Some(Edit::StartLine { indent: 1 }),
         Key::Tab => shape.map(|s| Edit::SetIndent { line, indent: (s.indent + 1).min(1) }),
         Key::ShiftTab => shape.map(|s| Edit::SetIndent { line, indent: s.indent.saturating_sub(1) }),
         Key::Up => {
@@ -111,6 +115,10 @@ mod tests {
         assert_eq!(edit(Key::Enter, at(0, 0)), Some(Edit::Split { line: 0, column: 0 }));
         assert_eq!(edit(Key::Enter, at(3, 0)), Some(Edit::AddBlankLine), "the empty slot: a blank line");
         assert_eq!(edit_for(Key::Enter, &[], at(0, 0)), Some(Edit::AddBlankLine), "an empty document");
+        // Tab in the slot starts an indented line; Shift+Tab there has nothing to outdent
+        assert_eq!(edit(Key::Tab, at(3, 0)), Some(Edit::StartLine { indent: 1 }));
+        assert_eq!(edit_for(Key::Tab, &[], at(0, 0)), Some(Edit::StartLine { indent: 1 }));
+        assert_eq!(edit(Key::ShiftTab, at(3, 0)), None);
     }
 
     #[test]
@@ -140,7 +148,7 @@ mod tests {
         assert_eq!(edit(Key::Tab, at(2, 0)), Some(Edit::SetIndent { line: 2, indent: 1 }), "at most once");
         assert_eq!(edit(Key::ShiftTab, at(2, 0)), Some(Edit::SetIndent { line: 2, indent: 0 }));
         assert_eq!(edit(Key::ShiftTab, at(0, 0)), Some(Edit::SetIndent { line: 0, indent: 0 }));
-        assert_eq!(edit(Key::Tab, at(3, 0)), None, "the slot has no indent");
+        assert_eq!(edit(Key::Tab, at(3, 0)), Some(Edit::StartLine { indent: 1 }), "the slot starts a line");
     }
 
     #[test]
