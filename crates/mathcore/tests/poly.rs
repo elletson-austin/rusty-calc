@@ -343,6 +343,40 @@ fn polynomials_modulo_a_prime() {
 }
 
 #[test]
+fn half_extended_euclid_and_bezout() {
+    // a = x² − 1, b = x − 1: the monic gcd is x − 1, and s·a ≡ g (mod b)
+    let (a, b) = (p(&[-1, 0, 1]), p(&[-1, 1]));
+    let (s, g) = a.half_gcdex(&b).unwrap();
+    assert_eq!(g, p(&[-1, 1]));
+    assert!(s.checked_mul(&a).unwrap().checked_sub(&g).unwrap().div_rem(&b).unwrap().1.is_zero());
+    // a = 0 has no gcd to give
+    assert_eq!(Poly::<Rational>::zero().half_gcdex(&b), None);
+    // s·a + t·b = c with deg s < deg b: (x + 1)·½ − (x − 1)·½ = 1
+    let (a, b) = (p(&[1, 1]), p(&[-1, 1]));
+    let c = p(&[1]);
+    let (s, t) = a.solve_bezout(&b, &c).unwrap();
+    assert_eq!(s, Poly::constant(r(1, 2)));
+    assert_eq!(s.checked_mul(&a).unwrap().checked_add(&t.checked_mul(&b).unwrap()).unwrap(), c);
+    // a multiple of the gcd works too: c = x − 1 with a = x² − 1, b = x − 1 (gcd x − 1)
+    let (a, b, c) = (p(&[-1, 0, 1]), p(&[-1, 1]), p(&[-1, 1]));
+    let (s, t) = a.solve_bezout(&b, &c).unwrap();
+    assert!(s.degree() < b.degree());
+    assert_eq!(s.checked_mul(&a).unwrap().checked_add(&t.checked_mul(&b).unwrap()).unwrap(), c);
+    // c = 1 isn't a multiple of x − 1: no solution
+    assert_eq!(a.solve_bezout(&b, &p(&[1])), None);
+}
+
+#[test]
+fn pseudo_remainders() {
+    // lead(b)^(da − db + 1)·a = 2²(x² + 1) = 4x² + 4, divided by 2x: remainder 4
+    assert_eq!(p(&[1, 0, 1]).pseudo_rem(&p(&[0, 2])), Some(p(&[4])));
+    // a lower than b in degree: a itself; a = 0: 0; b = 0: nothing
+    assert_eq!(p(&[1, 1]).pseudo_rem(&p(&[0, 0, 1])), Some(p(&[1, 1])));
+    assert_eq!(Poly::<Rational>::zero().pseudo_rem(&p(&[1, 1])), Some(Poly::zero()));
+    assert_eq!(p(&[1, 1]).pseudo_rem(&Poly::zero()), None);
+}
+
+#[test]
 fn interpolation_through_points() {
     // x² − x + 3 through x = 0, 1, 2: 3, 3, 5
     let points =

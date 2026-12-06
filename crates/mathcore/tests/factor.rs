@@ -117,6 +117,32 @@ fn fractions_factor_above_and_below_and_cancel_nothing() {
 }
 
 #[test]
+fn two_atoms_with_powers_of_each_pulled_out() {
+    assert_eq!(factored("x^3*y - x*y^3"), "x*y*(x - y)*(x + y)");
+    assert_eq!(factored("x^2*y^3 - x^3*y^2"), "-x^2*y^2*(x - y)");
+    assert_eq!(factored("x^3*y^2 + x^2*y^3"), "x^2*y^2*(x + y)");
+    assert_eq!(factored("x^4 - y^4"), "(x^2 + y^2)*(x - y)*(x + y)");
+    assert_eq!(factored("2*x^2*y - 2*y^3"), "2*y*(x - y)*(x + y)");
+    assert_eq!(factored("x^2*y - y"), "y*(x - 1)*(x + 1)");
+    // negative powers: the fraction's denominator
+    assert_eq!(factored("1/x^2 + 1/x"), "(x + 1)/x^2");
+    assert_eq!(factored("y/x^2 - y/x^3"), "y*(x - 1)/x^3");
+}
+
+#[test]
+fn cyclotomic_and_repeated_factors() {
+    // x⁶ − 1 = Φ₁Φ₂Φ₃Φ₆ and x⁸ − 1 = Φ₁Φ₂Φ₄Φ₈
+    assert_eq!(factored("x^6 - 1"), "(x^2 - x + 1)*(x^2 + x + 1)*(x - 1)*(x + 1)");
+    assert_eq!(factored("x^8 - 1"), "(x^4 + 1)*(x^2 + 1)*(x - 1)*(x + 1)");
+    // Sophie Germain: x⁴ + 4 = (x² − 2x + 2)(x² + 2x + 2)
+    assert_eq!(factored("x^4 + 4"), "(x^2 - 2*x + 2)*(x^2 + 2*x + 2)");
+    assert_eq!(factored("x^4 + x^2 + 1"), "(x^2 - x + 1)*(x^2 + x + 1)");
+    assert_eq!(factored("6*x^2 + 5*x - 4"), "(2*x - 1)*(3*x + 4)");
+    assert_eq!(factored("x^4 + 4*x^3 + 6*x^2 + 4*x + 1"), "(x + 1)^4");
+    assert_eq!(factored("(x^2 - 1)^3*(x + 2)^2"), "(x - 1)^3*(x + 1)^3*(x + 2)^2");
+}
+
+#[test]
 fn approximate_numbers_are_refused() {
     assert_eq!(refused("approx(2)*x^2 - 2"), "factor needs exact numbers");
     assert_eq!(refused("x^2 - approx(2)"), "factor needs exact numbers");
