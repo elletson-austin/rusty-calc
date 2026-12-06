@@ -64,9 +64,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [x] 9d matrices: `[[1, 2], [3, 4]]`, `A*B`, `A*v`, `det`, `inverse`, `transpose`,
         `rref`, `rank`, `A[i, j]` (round 10)
   - [x] 9e the moved grid and `morph s` (`t` is a variable name); 9f `eigen(A)` (round 11)
-  - [ ] The display column doesn't wrap: a long `eigen(A)` answer is cut off
+  - [x] The display column wraps long answers at top-level +, −, =, commas (round 12)
   - [x] `A^n` and `A^-n` (round 11)
-  - [ ] `A/0` gives `1/0` entries (as `v/0` does): an error instead?
+  - [x] `A/0`, `v/0`, `P/0` are a "division by zero" error (round 12)
   - [ ] Symbolic `A*inverse(A)` isn't simplified to the identity (simplify can't prove
         `x/(x - 1) - 1/(x - 1) = 1`)
   - [ ] `plot P + v` for a named shaped value (only `dot`/`arrow` lines draw); the
@@ -240,6 +240,6 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       tangent slopes); gradients of `min`/`max` draw
 - [x] No derivative at a kink: `diff(abs(x))` is `sign(x) {x ≠ 0}`, no tangent at |x|'s corner
 - [x] D2: `jacobian(F)`; a J path beside each derivative operation, the faster chosen by benchmark and re-measured each round (derivatives.md, decision 6; round 11)
-- [ ] A bare `jacobian(F)` row in the display column ("this gives a matrix, not a number"): `"jacobian"` in display.rs's `OPERATIONS`
-- [ ] hessdet's J path prints an equal but different form (`sin(atan(x)*(-y))`): cause not traced; hessdet stays Direct
+- [x] A bare `jacobian(F)` row shows its matrix in the display column (round 12)
+- [x] hessdet's J path prints as the direct path does: it took f_ba from its own diff (round 12; derivatives.md, "U bundle")
 - [ ] div and curl at many points: no built-once Direct path; unmeasured past one point

@@ -7,24 +7,23 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-05)
 
-**Next:** round 12, chosen 2026-12-05: A, the U bundle (bare `jacobian(F)` row; `A/0`,
-`v/0` errors; display column wraps; hessdet's J form) with B, O8f `Var`, merged last; then
-C, O8j `cargo-mutants` alone. C4i and R3 later. Most recent (2026-12-05), round 11: 9e the moved grid and
-`morph s`, 9f `eigen(A)` (`vectors-matrices.md`); D2 `jacobian(F)` and both paths per
-derivative, chosen by benchmark (`derivatives.md`); `A^n`, solve rows, 16^(1/4) = 2; O7a.
+**Next:** round 12's last step, C: O8j `cargo-mutants` alone (cas/ first, then exact/). C4i
+and R3 later. Most recent (2026-12-05), round 12 A and B: the U bundle (a bare `jacobian(F)`
+row shown; `A/0`, `v/0` a division-by-zero error; the display column wraps; hessdet's J form
+traced and fixed; `display.md`, `derivatives.md`) and O8f, a `Var` type (`organization.md`).
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4h done. Next: roots in x that depend on parameters; equality guards
   (`{a = 1}`) for a system's leftover rows. Open: exact integers of 16–38 digits in full?
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals.
-  Next: a bare `jacobian(F)` row in the display column; div/curl over many points.
+  Next: div/curl over many points (the bare `jacobian(F)` row done, round 12).
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
   reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
   the Python parity tests). Done: O7b, O7f, O7g, O8a–O8e, O8g–O8i, O8k; `meshes.rs`
-  split; `canon.rs`, `actions.rs` split (round 10); O7a (round 11). Left: O8f, O8j.
+  split; `canon.rs`, `actions.rs` split (round 10); O7a (round 11); O8f (round 12). Left: O8j.
 - **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
@@ -36,7 +35,8 @@ What each front offers next, alphabetically (details under "Fronts"):
   done; 9c points and vectors (round 9); 9d matrices (round 10); 9e, 9f and D2
   (round 11): Step 9 done. Next: R3; exact critical points, Lagrange multipliers.
 - **U, polish:** the display column done (round 8); ‖F⃗‖ and `taylor`'s fractions
-  (round 9); the 3D box's per-axis scales (`frames-cameras.md`). Next: `view-2d.md`'s open items.
+  (round 9); the 3D box's per-axis scales (`frames-cameras.md`); the display column wraps
+  (round 12). Next: `view-2d.md`'s open items.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -198,7 +198,7 @@ details are.
       `return_self_not_must_use` for the workspace, the app opting out; ~380 attributes on
       the pure crates' functions (not on the types: `double_must_use` would object); no
       dropped results found ("O8e as built").
-    - O8f: a `Var` type for variable names, made only by a checking constructor, in place
+    - O8f, done 2026-12-05 (round 12; "O8f as built"): a `Var` type for variable names, made only by a checking constructor, in place
       of `String` (`Expr::Var`, `Diff`, `Integrate`, `RootSum`). Low priority: no bug of
       this kind is known.
     - O8g: nested work limits, checked by a test, not a parameter (the user's call,

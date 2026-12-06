@@ -207,9 +207,10 @@ variables, F of 62 to 381 nodes, `cargo test --release -p rusty-calc --test perf
   trace J(p) and both paths equal at random points, formulas print equal),
   `document/tests/matrix_values.rs` (`show`), `app/tests/perf.rs` `derivative_paths` (the
   numbers; ignored).
-- **Not done.** The display column of a bare `jacobian(F)` row needs `"jacobian"` in
-  `OPERATIONS` in `document/src/display.rs` (a file the 9f work owns): one line, then a
-  test beside `a_jacobian_is_shown_and_displayed_as_a_matrix`.
+- **Done since (round 12, the U bundle):** a bare `jacobian(F)` row's display column, and
+  hessdet's J-path form (traced: see "U bundle" below). The round's benchmark kept every
+  row of the path table (hessdet formula J/D 1.08 to 1.41x; one curl formula case at 0.93x,
+  a tie, so Direct stays).
 
 ## D1 as built (2026-11-25)
 

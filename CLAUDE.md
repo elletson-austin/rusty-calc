@@ -195,6 +195,9 @@ mathcore              Pure math, the heart of the program.            [done]
   of the deepest expressions to half the stack. A node with a heavy frame on a recursive
   path counts extra levels in `depth()`, as `Sum` and `Piecewise` count 3 (Step 7).
   Add it to the function list in `HELP` (`document/src/commands.rs`).
+- A variable name is a `Var` (`lang/var.rs`, O8f: letters, then primes). Text from the user
+  goes through `Var::new` (a `MathError`); `Expr::var` is for names written in the code (it
+  panics on a bad one), so a public function taking a name as `&str` checks it first.
 - Regression cases: a line in `mathcore/tests/regression/cases.txt` and its answer in
   `expected.txt` (document: `commands.txt` and `expected_log.txt`).
 - New command: a `Command` variant in `crates/document/src/commands.rs`. The compiler points at
