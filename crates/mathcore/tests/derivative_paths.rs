@@ -174,3 +174,91 @@ fn values_at_a_point_use_duals_until_many_points_make_compiled_partials_pay() {
     assert_eq!(path(Operation::Divergence, Where::Point, many), Path::Jacobian);
     assert_eq!(path(Operation::Curl, Where::Point, many), Path::Jacobian);
 }
+
+// ---- coverage round (O8j) ---------------------------------------------------------------
+
+#[test]
+fn every_operation_has_its_own_name() {
+    let names: Vec<&str> = Operation::ALL.iter().map(|op| op.name()).collect();
+    assert_eq!(names, ["gradient", "directional", "divergence", "curl", "hessian", "hessdet", "tangent"]);
+}
+
+#[test]
+fn second_derivatives_at_a_point_take_the_direct_path_whatever_the_shape() {
+    // duals of duals aren't built, so the Hessian and its determinant have no other way
+    for points in [1, mathcore::POINT_CROSSOVER + 1, 100_000] {
+        let shape = mathcore::Shape { variables: 2, size: 100, points };
+        assert_eq!(path(Operation::Hessian, Where::Point, shape), Path::Direct);
+        assert_eq!(path(Operation::HessianDeterminant, Where::Point, shape), Path::Direct);
+        assert_eq!(path(Operation::Directional, Where::Formula, shape), Path::Direct);
+        assert_eq!(path(Operation::Tangent, Where::Formula, shape), Path::Direct);
+    }
+}
+
+#[test]
+fn the_curl_in_space_is_three_components_by_either_path() {
+    // F = (-y, x, z²): curl = (R_y - Q_z, P_z - R_x, Q_x - P_y) = (0, 0, 1 - (-1))
+    let parts = exprs(&["-y", "x", "z^2"]);
+    let xyz = vars(&["x", "y", "z"]);
+    for way in [Path::Direct, Path::Jacobian] {
+        let curl = mathcore::curl_formula(&parts, &xyz, way).unwrap();
+        assert_eq!(strings(&curl), ["0", "0", "2"], "{way:?}");
+    }
+    // in the plane it is the one number Q_x - P_y; for F = (-y, x) that is 2
+    let plane = exprs(&["-y", "x"]);
+    for way in [Path::Direct, Path::Jacobian] {
+        assert_eq!(strings(&mathcore::curl_formula(&plane, &vars(&["x", "y"]), way).unwrap()), ["2"]);
+    }
+}
+
+#[test]
+fn the_curl_of_anything_but_two_or_three_components_is_refused() {
+    let four = exprs(&["x", "y", "z", "w"]);
+    let e = mathcore::curl_formula(&four, &vars(&["x", "y", "z", "w"]), Path::Direct).unwrap_err();
+    assert!(e.to_string().contains("2 or 3 components, not 4"), "{e}");
+    // components and variables must match: three components in two variables
+    assert!(mathcore::curl_formula(&exprs(&["x", "y", "x*y"]), &vars(&["x", "y"]), Path::Jacobian).is_err());
+    assert!(mathcore::curl_formula(&exprs(&["x"]), &vars(&["x"]), Path::Direct).is_err());
+    // at a point too
+    assert!(curl_at(&exprs(&["x", "y", "z", "w"]), &["x", "y", "z", "w"], &[1.0; 4], Path::Jacobian).is_err());
+    assert!(curl_at(&exprs(&["x"]), &["x"], &[1.0], Path::Direct).is_err());
+}
+
+#[test]
+fn both_paths_give_the_same_hessian_and_it_is_symmetric() {
+    // f = x³y: f_xx = 6xy, f_xy = f_yx = 3x², f_yy = 0
+    let f = parse("x^3*y").unwrap();
+    for way in [Path::Direct, Path::Jacobian] {
+        let rows = hessian_formula(&f, &vars(&["x", "y"]), way).unwrap();
+        let text: Vec<Vec<String>> = rows.iter().map(|r| strings(r)).collect();
+        assert_eq!(text, [["6*x*y", "3*x^2"], ["3*x^2", "0"]], "{way:?}");
+        // det H = f_xx f_yy - f_xy² = 0 - 9x⁴
+        let det = hessian_det_formula(&f, "x", "y", way).unwrap();
+        let at = compile(&det, &["x", "y"]).unwrap().eval(&[2.0, 5.0]);
+        assert_eq!(at, -9.0 * 16.0, "{way:?}");
+    }
+}
+
+#[test]
+fn the_hessian_determinant_needs_two_different_variables() {
+    let f = parse("x^2*y").unwrap();
+    let e = hessian_det_formula(&f, "x", "x", Path::Jacobian).unwrap_err();
+    assert_eq!(e.to_string(), "hessdet needs two different variables, not x twice");
+}
+
+#[test]
+fn values_at_a_point_need_one_coordinate_per_variable() {
+    let parts = exprs(&["x^2", "y^2"]);
+    for way in [Path::Direct, Path::Jacobian] {
+        assert!(divergence_at(&parts, &["x", "y"], &[1.0], way).is_err());
+        // div (x², y²) = 2x + 2y = 2 + 6 at (1, 3)
+        assert_eq!(divergence_at(&parts, &["x", "y"], &[1.0, 3.0], way).unwrap(), 8.0);
+    }
+    let f = parse("x*y").unwrap();
+    for way in [Path::Direct, Path::Jacobian] {
+        let e = directional_at(&f, &["x", "y"], &[1.0, 2.0], &[1.0], way).unwrap_err();
+        assert_eq!(e.to_string(), "a direction has one component per variable");
+        // ∇(xy) = (y, x) = (2, 1) at (1, 2); along (3, 4) that is 6 + 4
+        assert_eq!(directional_at(&f, &["x", "y"], &[1.0, 2.0], &[3.0, 4.0], way).unwrap(), 10.0);
+    }
+}

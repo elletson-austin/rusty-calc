@@ -60,3 +60,35 @@ fn what_cannot_be_evaluated_says_so() {
     }
     assert!(mathcore::parse("rootsum(z^2 + 1, z^2, z)").is_err(), "the second argument is a variable");
 }
+
+// ---- coverage round (O8j) ---------------------------------------------------------------
+
+#[test]
+fn constants_and_a_plain_ln_are_summed_over_the_roots() {
+    // Σ π z² over z = ±√2 is π(2 + 2) = 4π
+    assert_close(value("rootsum(z^2 - 2, z, pi*z^2)"), 4.0 * std::f64::consts::PI, 1e-14, 0.0);
+    // Σ ln(z + 3) = ln((3 + √2)(3 - √2)) = ln 7
+    assert_close(value("rootsum(z^2 - 2, z, ln(z + 3))"), 7f64.ln(), 1e-14, 0.0);
+    // Σ z⁻¹ = 1/√2 - 1/√2 = 0, and Σ z⁻² = 2·(1/2) = 1
+    assert_close(value("rootsum(z^2 - 2, z, z^(-1))"), 0.0, 0.0, 1e-14);
+    assert_close(value("rootsum(z^2 - 2, z, z^(-2))"), 1.0, 1e-14, 0.0);
+}
+
+#[test]
+fn more_of_what_cannot_be_evaluated() {
+    for (text, why) in [
+        ("rootsum(z^2 - 2, z, z^(1/2))", "a power that isn't a whole number"),
+        ("rootsum(z^2 - 2, z, z^100)", "a power that isn't a whole number"),
+        ("rootsum(z^2 - 2, z, min(z, 1))", "not min"),
+        ("rootsum(z^2 - 2, z, abs(z))", "not abs"),
+        ("rootsum(z^2 - 2, z, rootsum(w^2 - 1, w, w*z))", "not rootsum"),
+        ("rootsum(z^2 - 2, z, sum(k, k, 1, 3))", "not sum"),
+        ("rootsum(z^70 - 2, z, z)", "degree above 64"),
+        ("rootsum(z^2 - 2, z, ln(0*z))", "ln of 0"),
+        ("rootsum(z^2 - 2, z, ln(1/x))", "isn't a polynomial in its variable"),
+        ("rootsum(z^2 - 2, z, i)", "imaginary unit"),
+    ] {
+        let message = compile(&p(text), &["x"]).map(|_| ()).expect_err(text).message;
+        assert!(message.contains(why), "{text}: {message}");
+    }
+}

@@ -338,3 +338,65 @@ fn a_phase_field_is_y_prime_and_y_double_prime() {
     // without phase, a second-order equation's field points at phase
     assert!(field_refused("y'' = -y").contains("phase"), "{}", field_refused("y'' = -y"));
 }
+
+// ---- coverage round (O8j) ---------------------------------------------------------------
+
+#[test]
+fn a_system_knows_its_rates_and_refuses_a_second_equals() {
+    let s = ode("x' = y, y' = -x");
+    let rates: Vec<String> = s.rates().iter().map(ToString::to_string).collect();
+    assert_eq!(rates, ["y", "-x"]);
+    assert!(refused("x' = y = 2, y' = x").contains("each equation is written x' = …"));
+    assert!(refused("x' y' = 2").contains("each equation is written x' = …"));
+}
+
+#[test]
+fn a_solutions_settings_and_how_many_steps_it_may_take() {
+    let defs = Definitions::default();
+    let from = |system: &str, line: &str| mathcore::parse_solution_with(&ode(system), line, &defs).unwrap();
+    // a system: t from 0 to 10 by 0.01 (rk4) unless said; 10 / 0.1 = 100 steps
+    let s = from("x' = y, y' = -x", "(1, 0) step 0.1");
+    assert_eq!((s.method(), s.step(), s.follows_the_view()), (Method::Rk4, 0.1, false));
+    assert_eq!(s.max_steps(), 100);
+    // one equation with no range follows the view, up to VIEW_STEPS each way
+    let s = from("y' = y", "(0, 1)");
+    assert!(s.follows_the_view());
+    assert_eq!(s.step(), mathcore::DEFAULT_STEP);
+    assert_eq!(s.max_steps(), 2 * mathcore::VIEW_STEPS);
+    // a range of its own from x0 = 0: (0 - -1)/0.5 = 2 steps back and (2 - 0)/0.5 = 4 forward
+    let s = from("y' = y", "(0, 1) for x from -1 to 2 step 0.5");
+    assert!(!s.follows_the_view());
+    assert_eq!(s.max_steps(), 6);
+}
+
+#[test]
+fn a_start_that_is_not_finite_has_no_trajectory_and_a_third_order_has_no_field() {
+    let s = ode("x' = y, y' = -x");
+    let points = s.trajectory(Method::Rk4, 0.0, &[f64::NAN, 0.0], 1.0, 10).unwrap();
+    assert!(points.is_empty());
+    assert!(s.trajectory(Method::Rk4, 0.0, &[1.0, 0.0], 1.0, 0).is_err(), "no steps");
+    let e = mathcore::plane_field(&ode("y''' = -y"), false).unwrap_err().to_string();
+    assert!(e.contains("order 3"), "{e}");
+    let e = mathcore::plane_field(&ode("y''' = -y"), true).unwrap_err().to_string();
+    assert!(e.contains("phase draws"), "{e}");
+}
+
+#[test]
+fn a_particle_flow_costs_what_its_system_costs() {
+    let system = ode("x' = y, y' = -sin(x)");
+    let flow = mathcore::particle_flow(&system, false).unwrap();
+    assert_eq!(flow.cost(), system.cost());
+    assert!(flow.cost() > 0.0);
+    assert_eq!(flow.system(), &system);
+}
+
+#[test]
+fn rk4_follows_a_pendulum_close_to_energy_conservation() {
+    // y'' = -sin(y): E = y'²/2 - cos(y) is constant; from (y, y') = (1, 0), E = -cos 1
+    let s = ode("y'' = -sin(y)");
+    let points = s.trajectory(Method::Rk4, 0.0, &[1.0, 0.0], 10.0, 1000).unwrap();
+    for (_, state) in &points {
+        let energy = state[1] * state[1] / 2.0 - state[0].cos();
+        assert_close(energy, -(1f64.cos()), 0.0, 1e-9);
+    }
+}
