@@ -7,10 +7,10 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-05)
 
-**Next:** C4i, R3 (not chosen), Todos' round 13 bug (a system's "a = 0" leftover); O8j
-is `cargo mutants-all`, run when idle. Most recent (2026-12-05), round 13: tests for the
-gaps `cargo llvm-cov` showed (lines 91.1% → 92.9%); `diff` of a root sum whose polynomial
-moves with x refused (it answered 0). Round 12: the U bundle and O8f `Var`.
+**Next:** C4i with Todos' round 13 bug (a system's "a = 0" leftover); exact Lagrange through
+the resultant solver; R3 (not chosen). Most recent (2026-12-05), round 14: exact critical
+points (isolation, resultants; `critical-points.md`), Lagrange multipliers numeric
+(`extrema(f, g = c)`; `constrained-extrema.md`), the 2D view's open items (`view-2d.md`).
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4h done. Next: roots in x that depend on parameters; equality guards
@@ -19,11 +19,8 @@ What each front offers next, alphabetically (details under "Fronts"):
   Next: div/curl over many points (the bare `jacobian(F)` row done, round 12).
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
-- **O, organization:** reopened 2026-12-02 by a code review: O7a–O7g (CLAUDE.md
-  growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
-  reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
-  the Python parity tests). Done: O7b, O7f, O7g, O8a–O8e, O8g–O8i, O8k; `meshes.rs`
-  split; `canon.rs`, `actions.rs` split (round 10); O7a (round 11); O8f (round 12). O8j a command (round 12): `cargo mutants-all`, run when idle. Coverage (round 13, `cargo llvm-cov --workspace --html`): lines 91.1% → 92.9%; mathcore 97.1%, typeset 97.2%, document 96.6%, render 97.5%, app 62.3% (GPU code needs `--ignored`).
+- **O, organization:** the 2026-12-02 review's O7/O8 items done (O8j is `cargo
+  mutants-all`, run when idle); coverage 92.9% of lines (round 13, `cargo llvm-cov`).
 - **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
@@ -31,12 +28,12 @@ What each front offers next, alphabetically (details under "Fronts"):
   the plan done; its slow proofs of "none" fixed. When wanted: e^(atan x) read in as a
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
-- **S, course steps** (before next semester): Steps 5, 7, 9a, 9b and critical points
-  done; 9c points and vectors (round 9); 9d matrices (round 10); 9e, 9f and D2
-  (round 11): Step 9 done. Next: R3; exact critical points, Lagrange multipliers.
-- **U, polish:** the display column done (round 8); ‖F⃗‖ and `taylor`'s fractions
-  (round 9); the 3D box's per-axis scales (`frames-cameras.md`); the display column wraps
-  (round 12). Next: `view-2d.md`'s open items.
+- **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
+  exact critical points and numeric Lagrange multipliers (round 14). Next: exact
+  Lagrange; R3.
+- **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
+  open items (round 14: 2.5 pt curves, axis numbers, filled contours, focus on hover).
+  Next: the #151617 background, focus for parametric curves.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.

@@ -36,7 +36,12 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] The second derivative test: `hessdet` (D's level curves, D = 0 bold; `hessdet(f, x, y)`)
 - [x] Critical points of a surface, classified by the second derivative test: a
       `critical points` subplot and `critical(f)` (round 6, docs/design/critical-points.md)
-- [ ] Exact critical points when ∇f = 0 is a polynomial system; Lagrange multipliers
+- [x] Exact critical points: isolation by factor pairs, then resultants, Sturm; families
+      in n sampled, not proved (round 14, critical-points.md)
+- [x] Lagrange multipliers, numeric: `extrema(f, g = c)`, an `extrema on g = c` subplot
+      (round 14, constrained-extrema.md)
+- [ ] Lagrange multipliers exact (through the resultant solver); the critical points
+      subplot drawing exact points
 - [ ] `critical(f)` and `solve` search the live camera's x/y range (today the view's
       fixed ranges, else ±10)
 - [x] Vector fields `F(x, y, z) = (x, y, z)`: values (`show F(1, 2, 3)`), `F(…).x`, and
@@ -144,8 +149,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] 2D grid as grey graph paper (0.2 / 1 / 5 and axes); legend panel with values at the
       cursor, replacing the hover readout and curve names (view-2d.md)
 - [x] Legend formulas typeset in the mono font (view-2d.md decision 3; round 8)
-- [ ] view-2d.md's open items: curve width, tick numbers, contour bands, focus on hover;
-      the #151617 background
+- [x] view-2d.md's open items: curve width 2.5 pt, axis numbers with a halo, filled
+      contour bands with a colorbar, focus on hover (round 14)
+- [ ] The #151617 background; focus for parametric curves; crossings across orientations
 
 ## Homemade CAS (docs/design/cas/; whenever it's fun)
 - [x] Canonical forms: flatten, order and collect terms (so `x + 1` and `1 + x` match), exact

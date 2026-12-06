@@ -25,9 +25,10 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [vectors.md](vectors.md) | Step 9a: vector functions `F(x, y, z) = (x, y, z)`, their values, arrows in 2D and 3D (grid, colored by \|F\|, `normed`) | S | done |
 | [field-operations.md](field-operations.md) | Step 9b: `div`, `curl` (scalar in 2D), `grad`, `norm`, `dot`, `cross`, and `∇·F`, `∇×F`, `∇f`, `\|F\|`, `F·G`, `F×G`; results defined like 9a | S | built |
 | [vectors-matrices.md](vectors-matrices.md) | Step 9, the rest: points `(2, 1)` and vectors `vector(2, 1)`, `ihat`, as values; matrices `[[1, 2], [3, 4]]`; plotting a matrix as the moved grid, `eigen`, `morph t`; slices 9c–9f | S | built (9c–9f) |
-| [critical-points.md](critical-points.md) | Critical points of z = f(x, y): a `critical points` subplot (dots labelled max/min/saddle) and `critical(f)`, numeric in the view | S | built |
+| [constrained-extrema.md](constrained-extrema.md) | Lagrange multipliers, numeric: `extrema(f, g = c)` and an `extrema on g = c` subplot (the constraint curve, max/min dots) | S | built |
+| [critical-points.md](critical-points.md) | Critical points of z = f(x, y): `critical(f)` exact first (isolation, resultants), else numeric in the view; a `critical points` subplot (dots labelled max/min/saddle) | S | built |
 | [display.md](display.md) | The display column: each row typeset as written by hand beside it (written form, then result); symbols typed as names (`nabla`, `theta`, `vec`, `ihat`), vectors with arrows by type, matrices `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`; the `typeset` crate; math font, syntax coloring, readable messages | U | decided |
-| [view-2d.md](view-2d.md) | The 2D view's look: grey three-level graph paper (0.2 / 1 / 5), a top-right legend merged with the readout, formulas typeset in the mono font | U | decided in part |
+| [view-2d.md](view-2d.md) | The 2D view's look: grey three-level graph paper, a top-right legend merged with the readout, axis numbers with a halo, 2.5 pt curves, filled contour bands with a colorbar, focus on hover | U | built |
 | [cas/decisions.md](cas/decisions.md) | Track C: what it is, its three decisions, reading | C | decided |
 | [cas/c1-canon.md](cas/c1-canon.md) | C1: `Rational`, `Number` in `Expr`, `Canon`, `simplify` with guards, `meaning` | C | built |
 | [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |

@@ -91,7 +91,8 @@ mathcore              Pure math, the heart of the program.            [done]
                       cas/     exact symbolic work: Canon (c1-canon.md),
                                Poly, factor, apart, simplify, diff,
                                integrate (C3), solve (C4), mpoly,
-                               modular, fraction_free
+                               modular, fraction_free, resultant and
+                               stationary (∇f = 0 exactly), real_roots
                       cas/risch/  the Risch algorithm (I3, i3-risch.md)
                       numeric/ compile, sample, contours, dual numbers,
                                roots, quadrature, special, ode, wgsl
@@ -99,7 +100,8 @@ mathcore              Pure math, the heart of the program.            [done]
                                Expr: definitions inlined; expand, factor,
                                apart, approx, tangent, hessdet, taylor
                                worked out); definitions, equation,
-                               parametric, restrict, meaning, critical,
+                               parametric, restrict, meaning, critical
+                               (+ critical_exact), constrained (Lagrange),
                                solve, sampling; shaped values above Expr:
                                vector (9a), field_ops (9b), shaped (9c),
                                matrix (9d), eigen (9f); jacobian and
