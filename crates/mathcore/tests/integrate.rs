@@ -309,6 +309,55 @@ fn constants_and_relations_in_towers() {
     }
 }
 
+/// The log part over a tower (I3e): residues that are real (two logs), complex with a
+/// rational imaginary part (an atan), complex with an irrational one (√ in front of the atan).
+#[test]
+fn log_parts_over_ln_exp_and_atan_towers() {
+    for text in [
+        "1/(x*(ln(x)^2 + 3))",
+        "1/(x*(ln(x)^2 + 4))",
+        "e^x/(e^(2*x) + 3)",
+        "e^x/(e^(2*x) + 2*e^x + 5)",
+        "e^x/(e^(2*x) - 3)",
+        "e^x/(e^(2*x) - 4)",
+        "1/(x*(ln(x)^2 - 3))",
+        "1/(x*(ln(x)^2 + ln(x) + 1))",
+        "1/(x*(ln(x)^2 + 2*ln(x) + 3))",
+        "1/(x*ln(x)*(ln(x) + 1))",
+        "1/(1 + e^x + e^(2*x))",
+        "e^x/(1 + e^(2*x))^2",
+        "1/(e^x - 1)",
+        "1/(e^(2*x) - 1)",
+        "x*e^x/(e^x + 1)^2",
+        "1/(e^x + 2)",
+        "ln(x)/(x*(ln(x)^2 + 1)^2)",
+        "atan(x)/(x^2 + 1)^2",
+        "1/(atan(x)*(x^2 + 1))",
+        "1/((x^2 + 1)*(atan(x)^2 + 1))",
+        "1/((x^2 + 1)*(atan(x)^2 + 2))",
+        "1/((x^2 + 1)*(atan(x)^2 - 1))",
+        "e^(2*x)/(e^x + 1)",
+        "e^x*x/(x + 1)^2",
+        "(x^2 + 1)*e^x/(x + 1)^2",
+    ] {
+        integral(text);
+    }
+    // ∫ dt/(t² + 3) = atan(t/√3)/√3, t = ln x or eˣ (Stewart §7.4, ∫ dx/(x² + a²))
+    assert_eq!(integral("1/(x*(ln(x)^2 + 3))"), "atan(ln(x)*sqrt(3)/3)*sqrt(3)/3");
+    assert_eq!(integral("e^x/(e^(2*x) + 3)"), "atan(sqrt(3)*e^x/3)*sqrt(3)/3");
+    assert_eq!(integral("1/(x*(ln(x)^2 + 4))"), "atan(ln(x)/2)/2");
+    // ∫ dt/(t² - 4) = (ln|t - 2| - ln|t + 2|)/4
+    assert_eq!(integral("e^x/(e^(2*x) - 4)"), "ln(abs(e^x - 2))/4 - ln(abs(e^x + 2))/4");
+    assert_eq!(integral("1/(e^x - 1)"), "-x + ln(abs(e^x - 1))");
+    assert_eq!(integral("1/(atan(x)*(x^2 + 1))"), "ln(abs(atan(x)))");
+    assert_eq!(integral("1/((x^2 + 1)*(atan(x)^2 + 1))"), "atan(atan(x))");
+    // no elementary antiderivative: the exponential integral and dilogarithm kinds
+    for text in ["1/(x*(e^x + 1))", "1/(e^x*x + 1)", "x/(x^2 + 1)*atan(x)", "ln(x)*e^(x^2)"] {
+        let message = antiderivative(&p(text), "x").unwrap_err().message;
+        assert!(message.ends_with("has no elementary antiderivative"), "{text}: {message}");
+    }
+}
+
 #[test]
 fn rational_functions_over_the_rationals() {
     for text in
@@ -316,6 +365,27 @@ fn rational_functions_over_the_rationals() {
     {
         integral(text);
     }
+    for text in [
+        "1/(x^2 + 3)",
+        "1/(x^2 + 2*x + 3)",
+        "1/(x^2 - 3)",
+        "(2*x + 1)/(x^2 + x + 1)^2",
+        "1/(x^2 + 1)^2",
+        "x^3/(x^2 + 1)^3",
+        "1/((x - 1)^2*(x + 1))",
+        "(x^2 + 1)/(x^4 + x^2 + 1)",
+        "1/(x^4 - 1)",
+        "1/(x^4 + 4)",
+        "x/(x^4 + 1)",
+        "1/(x^2 - 2)^2",
+        "1/(x^2 + x + 1)^3",
+        "(x^5 + 1)/(x^2 + x + 1)^2",
+    ] {
+        integral(text);
+    }
+    assert_eq!(integral("x/(x^4 + 1)"), "atan(x^2)/2");
+    assert_eq!(integral("(2*x + 1)/(x^2 + x + 1)^2"), "-1/(x^2 + x + 1)");
+    assert_eq!(integral("1/(x^2 + 1)^2"), "(atan(x) + x/(x^2 + 1))/2");
     // (x⁴ + 1)/(x⁶ + 1) = 1/(x² + 1) + x²/(x⁶ + 1): atan x + atan(x³)/3
     assert_eq!(integral("(x^4 + 1)/(x^6 + 1)"), "atan(x^3)/3 + atan(x)");
     assert_eq!(integral("1/(x^3 - x)"), "(ln(abs(x - 1)) - 2*ln(abs(x)) + ln(abs(x + 1)))/2");
