@@ -276,3 +276,111 @@ fn entries_with_i_or_a_denominator_are_refused_by_elimination_only() {
     // the arithmetic is fine with both
     assert_eq!(m("[[i, 1], [1, i]]*[[1, 0], [0, 1]]", &d), "[[i, 1], [1, i]]");
 }
+
+// ---- coverage round (O8j): what the first tests left out ----------------------------
+
+#[test]
+fn a_matrix_built_from_nothing_or_nothing_in_a_row_is_refused() {
+    use mathcore::Matrix;
+    let empty = "a matrix has at least one row and one column";
+    assert_eq!(Matrix::new(vec![]).unwrap_err().message, empty);
+    assert_eq!(Matrix::new(vec![vec![]]).unwrap_err().message, empty);
+    let x = || mathcore::parse("x").unwrap();
+    assert_eq!(
+        Matrix::new(vec![vec![x(); 9]]).unwrap_err().message,
+        "a matrix has at most 8 rows and 8 columns, not 1 × 9"
+    );
+    assert_eq!(
+        Matrix::new(vec![vec![x(), x()], vec![x()]]).unwrap_err().message,
+        "the rows of a matrix are the same length: row 1 has 2 entries and row 2 has 1"
+    );
+    let jacobian = Matrix::jacobian(&[], &["x".to_string()]).unwrap_err().message;
+    assert_eq!(jacobian, "jacobian needs at least one function and one variable");
+    assert!(Matrix::jacobian(&[x()], &[]).is_err());
+}
+
+#[test]
+fn a_determinant_with_a_denominator_is_worked_by_cofactors() {
+    let d = Definitions::default();
+    // 1×1
+    assert_eq!(n("det([[1/x]])", &d), "1/x");
+    // 2×2: ad - bc = (1/x)·x - 2·3 = 1 - 6
+    assert_eq!(n("det([[1/x, 2], [3, x]])", &d), "-5 {x ≠ 0}");
+    // 3×3 along the first row: diagonal 1/x, 2, 3
+    assert_eq!(n("det([[1/x, 0, 0], [0, 2, 0], [0, 0, 3]])", &d), "6/x");
+    // (1/x)(2x - 1) - 1·(x - 0) + 0 = 2 - 1/x - x
+    assert_eq!(n("det([[1/x, 1, 0], [1, 2, 1], [0, 1, x]])", &d), "-x - 1/x + 2");
+    // a 4×4 has no cofactor fallback
+    let four = "det([[1/x, 1, 0, 0], [1, 2, 1, 0], [0, 1, x, 0], [0, 0, 0, 1]])";
+    assert!(error(four, &d).contains("polynomial"), "{}", error(four, &d));
+    // and i in a matrix is refused whatever its size
+    assert!(error("det([[i, 1/x], [1, 2]])", &d).contains("i in it"));
+}
+
+#[test]
+fn a_negative_power_is_the_power_of_the_inverse() {
+    let d = defs(&["A = [[1, 2], [3, 4]]"]);
+    let inverse = "[[-2, 1], [1.5, -0.5]]";
+    assert_eq!(m("A^(-1)", &d), inverse);
+    assert_eq!(m("A^-1", &d), inverse);
+    // inverse² by hand: [[4 + 1.5, -2 - 0.5], [-3 - 0.75, 1.5 + 0.25]]
+    assert_eq!(m("A^(-2)", &d), "[[5.5, -2.5], [-3.75, 1.75]]");
+    assert_eq!(m("A^(-2)*A*A", &d), "[[1, 0], [0, 1]]");
+}
+
+#[test]
+fn a_matrix_as_numbers_for_drawing() {
+    use mathcore::{Matrix, parse};
+    let numbers = |entries: Vec<Vec<&str>>| {
+        Matrix::new(entries.iter().map(|r| r.iter().map(|t| parse(t).unwrap()).collect()).collect())
+            .unwrap()
+            .numbers()
+    };
+    let found = numbers(vec![vec!["sqrt(2)", "pi"], vec!["1/2", "-3"]]).unwrap();
+    assert_eq!(found, [[2f64.sqrt(), std::f64::consts::PI], [0.5, -3.0]]);
+    // a letter has no value, and ln(0) is not finite: each says which entry
+    assert!(numbers(vec![vec!["1", "x"]]).unwrap_err().message.starts_with("entry [1, 2] isn't a number"));
+    assert_eq!(numbers(vec![vec!["ln(0)"]]).unwrap_err().message, "entry [1, 1], ln(0), isn't a finite number");
+}
+
+#[test]
+fn what_is_not_a_matrix_or_not_a_vector_is_said_so_in_arithmetic() {
+    let d = defs(&["A = [[1, 2], [3, 4]]", "v = vector(1, 2)", "w = vector(3, 4)", "f(x, y) = x^2*y"]);
+    // entries of something that isn't a matrix
+    assert_eq!(
+        error("v[1, 2]", &d),
+        "v isn't a matrix, so it has no entries [row, column]: use .x for a coordinate"
+    );
+    assert!(error("(1, 2)[1, 1]", &d).starts_with("this isn't a matrix"));
+    // a matrix entry that isn't a number
+    assert!(error("[[1, (1, 2)]]", &d).starts_with("a matrix's entries are numbers or formulas:"));
+    // a number and a matrix
+    assert_eq!(error("3 + A", &d), "a number can't be added to or taken from a matrix");
+    assert_eq!(error("3/A", &d), "a number can't be divided by or raised to a matrix: use inverse(A)");
+    assert_eq!(error("2^A", &d), "a number can't be divided by or raised to a matrix: use inverse(A)");
+    // two vectors
+    assert_eq!(error("v/w", &d), "a vector can't be divided by or raised to a vector");
+    assert_eq!(error("v^w", &d), "a vector can't be divided by or raised to a vector");
+    // a vector field is not a vector, and a matrix is not a field's argument
+    assert!(error("grad(f)", &d).contains("gives a vector field, not a point or vector"));
+    assert_eq!(error("grad(A)", &d), "a matrix isn't a vector: use A*v, or A[1, 2] for an entry");
+}
+
+#[test]
+fn a_jacobian_renames_its_variables_and_checks_their_number() {
+    let d = defs(&["f(x, y) = x^2*y", "F(x, y) = (x^2*y, x + sin(y))", "H(x, y, z) = (x, y, z)"]);
+    // F in the variables s, t: the same partials, written in them
+    assert_eq!(m("jacobian(F, s, t)", &d), "[[2*s*t, s^2], [1, cos(t)]]");
+    assert_eq!(m("jacobian(f, s, t)", &d), "[[2*s*t, s^2]]");
+    // the other order of x and y is the same functions of their arguments by position
+    assert_eq!(m("jacobian(F, y, x)", &d), "[[2*x*y, y^2], [1, cos(x)]]");
+    // a field and a function together: all their components, one row each
+    assert_eq!(m("jacobian(F, f, x, y)", &d), "[[2*x*y, x^2], [1, cos(y)], [2*x*y, x^2]]");
+    assert_eq!(m("jacobian(H, a, b, c)", &d), "[[1, 0, 0], [0, 1, 0], [0, 0, 1]]");
+    // the number of variables must be the function's
+    assert_eq!(
+        error("jacobian(F, x)", &d),
+        "this is a function of 2 variable(s) (x, y), and jacobian is taken in x"
+    );
+    assert!(error("jacobian(F, x, y, z)", &d).contains("jacobian is taken in x, y, z"));
+}

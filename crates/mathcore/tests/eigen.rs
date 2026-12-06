@@ -1,7 +1,7 @@
 //! Step 9f: `eigen(A)` (docs/design/vectors-matrices.md): eigenvalues by `solve`, eigenvectors
 //! by fraction-free elimination.
 
-use mathcore::{Definitions, eigen_call, parse_with};
+use mathcore::{Definitions, eigen_call, parse_definition, parse_with};
 
 fn eigen(text: &str) -> String {
     match eigen_call(text, &Definitions::default()) {
@@ -83,4 +83,104 @@ fn eigen_lines_are_numbers() {
     assert_eq!(lines[0].value, 1.0);
     assert_eq!(lines[0].directions, vec![vec![1.0, -1.0]]);
     assert_eq!(lines[1].value, 3.0);
+}
+
+// ---- coverage round (O8j) ---------------------------------------------------------------
+
+/// Every eigenvalue λ of `a` that `text` gives, with each of its directions v, must satisfy
+/// A·v = λ·v; the eigenvalues, sorted, must be `values`.
+fn check_pairs(text: &str, a: &[&[f64]], values: &[f64]) {
+    let found = eigen_call(text, &Definitions::default()).unwrap().unwrap();
+    let lines = found.lines().unwrap();
+    let mut got: Vec<f64> = lines.iter().map(|l| l.value).collect();
+    got.sort_by(f64::total_cmp);
+    assert_eq!(got.len(), values.len(), "{text}: {got:?}");
+    for (g, v) in got.iter().zip(values) {
+        assert!((g - v).abs() < 1e-12, "{text}: {got:?} vs {values:?}");
+    }
+    for line in &lines {
+        assert!(!line.directions.is_empty(), "{text}: λ = {} has no direction", line.value);
+        for v in &line.directions {
+            assert!(v.iter().any(|x| x.abs() > 1e-9), "{text}: the zero vector is not an eigenvector");
+            for (row, expected) in a.iter().zip(v) {
+                let av: f64 = row.iter().zip(v).map(|(m, x)| m * x).sum();
+                let lv = line.value * expected;
+                assert!((av - lv).abs() < 1e-9 * (1.0 + av.abs()), "{text}: A·v = {av}, λ·v = {lv} at λ = {}", line.value);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_one_by_one_matrix_is_its_own_eigenvalue() {
+    assert_eq!(eigen("eigen([[5]])"), "λ = 5: vector(1)");
+}
+
+#[test]
+fn a_three_by_three_with_a_pair_of_complex_eigenvalues_lists_the_real_one_first() {
+    // det(A - λI) = (2 - λ)(λ² + 1): λ = 2 with e₃, and ±i
+    let text = eigen("eigen([[0, -1, 0], [1, 0, 0], [0, 0, 2]])");
+    assert_eq!(text, "λ = 2: vector(0, 0, 1); in ℂ also: λ = -i or λ = i");
+}
+
+#[test]
+fn irrational_eigenvalues_of_a_three_by_three_satisfy_av_equals_lambda_v() {
+    // [[1, 1], [1, 0]] ⊕ [3]: λ² - λ - 1 = 0 gives (1 ± √5)/2, and 3
+    let s5 = 5f64.sqrt();
+    check_pairs(
+        "eigen([[1, 1, 0], [1, 0, 0], [0, 0, 3]])",
+        &[&[1.0, 1.0, 0.0], &[1.0, 0.0, 0.0], &[0.0, 0.0, 3.0]],
+        &[(1.0 - s5) / 2.0, (1.0 + s5) / 2.0, 3.0],
+    );
+    // [[1, 2], [3, 4]]: λ² - 5λ - 2 = 0 gives (5 ± √33)/2
+    let s33 = 33f64.sqrt();
+    check_pairs("eigen([[1, 2], [3, 4]])", &[&[1.0, 2.0], &[3.0, 4.0]], &[(5.0 - s33) / 2.0, (5.0 + s33) / 2.0]);
+}
+
+#[test]
+fn a_real_cube_root_eigenvalue_has_its_eigenvector_from_the_adjugate() {
+    // the companion matrix of λ³ = 2: v = (λ², λ, 1) since A·v = (2, λ², λ) = λ·v when λ³ = 2
+    check_pairs(
+        "eigen([[0, 0, 2], [1, 0, 0], [0, 1, 0]])",
+        &[&[0.0, 0.0, 2.0], &[1.0, 0.0, 0.0], &[0.0, 1.0, 0.0]],
+        &[2f64.cbrt()],
+    );
+}
+
+#[test]
+fn repeated_eigenvalues_give_as_many_vectors_as_there_are_independent_ones() {
+    // a Jordan block has one direction; the identity has all of them
+    assert_eq!(eigen("eigen([[2, 1, 0], [0, 2, 1], [0, 0, 2]])"), "λ = 2: vector(1, 0, 0)");
+    assert_eq!(
+        eigen("eigen([[1, 0, 0], [0, 1, 0], [0, 0, 1]])"),
+        "λ = 1: vector(1, 0, 0), vector(0, 1, 0), vector(0, 0, 1)"
+    );
+    // [[1, 1], [1, 1]]: λ² - 2λ = 0
+    assert_eq!(eigen("eigen([[1, 1], [1, 1]])"), "λ = 0: vector(1, -1); λ = 2: vector(1, 1)");
+}
+
+#[test]
+fn lambda_is_the_unknown_and_cannot_be_an_entry() {
+    let message = refused("eigen([[λ, 1], [1, 1]])");
+    assert!(message.contains("uses λ for its unknown"), "{message}");
+}
+
+#[test]
+fn a_cubic_with_letters_that_has_no_exact_roots_is_reported_unsolved() {
+    let text = eigen("eigen([[a, 1, 0], [1, a, 0], [0, 0, a]])");
+    assert!(text.contains("not solved exactly:"), "{text}");
+    assert!(text.ends_with("= 0"), "{text}");
+    assert!(!text.contains("vector("), "{text}");
+}
+
+#[test]
+fn a_defined_matrix_is_read_by_name() {
+    let list = [parse_definition("A = [[1, 2], [3, 4]]").unwrap()];
+    let (defs, problems) = Definitions::resolve_each(&list);
+    assert!(problems.iter().all(Option::is_none));
+    let found = eigen_call("eigen(A)", &defs).unwrap().unwrap().to_string();
+    assert_eq!(found.matches("λ =").count(), 2, "{found}");
+    assert!(found.contains("sqrt(33)"), "{found}");
+    // the same as spelled out
+    assert_eq!(found, eigen("eigen([[1, 2], [3, 4]])"));
 }
