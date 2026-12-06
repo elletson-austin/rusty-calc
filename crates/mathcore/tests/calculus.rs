@@ -229,6 +229,18 @@ fn derivative_of_a_root_sum_whose_polynomial_is_free_of_the_variable() {
 }
 
 #[test]
+fn a_root_sum_whose_polynomial_moves_with_the_variable_is_refused() {
+    // Σ_{z² = −x} z² = −2x, so d/dx is −2: the derivative used to treat the roots as fixed
+    // and answer 0 (found by the coverage round). Refused now, never a wrong answer.
+    for text in ["rootsum(z^2 + x, z, z^2)", "rootsum(z^3 - x, z, z^2)"] {
+        let e = diff(&p(text), "x").unwrap_err();
+        assert!(e.to_string().contains("its roots move"), "{text}: {e}");
+    }
+    // a polynomial free of y still differentiates in y
+    assert!(diff(&p("rootsum(z^2 + x, z, z*y)"), "y").is_ok());
+}
+
+#[test]
 fn substitute_renames_a_bound_variable_that_would_capture() {
     // x → z into Σ_z z·x must not become Σ_z z·z
     assert_eq!(

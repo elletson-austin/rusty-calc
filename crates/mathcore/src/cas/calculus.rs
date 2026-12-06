@@ -217,9 +217,16 @@ fn diff_sum(kind: SumKind, f: &Expr, n: &Var, lo: &Expr, hi: &Expr, var: &str) -
 }
 
 /// d/dx Σ f(α, x) over the roots α of p = Σ ∂f/∂x(α, x): p has no x in it, so its roots
-/// don't move (I3c2). z ≠ x here: a bound z isn't free, so `derivative` answered 0.
+/// don't move (I3c2). z ≠ x here: a bound z isn't free, so `derivative` answered 0. A typed
+/// root sum may have x in p (its roots then move with x): refused, not answered as if they
+/// didn't (`rootsum(z^2 + x, z, z^2)` is −2x, whose derivative is −2, not 0).
 #[inline(never)]
 fn diff_root_sum(poly: &Expr, z: &Var, body: &Expr, var: &str) -> Result<Expr> {
+    if depends_on(poly, var) {
+        return Err(MathError::new(format!(
+            "can't differentiate a root sum in {var} when its polynomial has {var} in it (its roots move)"
+        )));
+    }
     let body = derivative(body, var)?;
     Ok(Expr::RootSum { poly: Box::new(poly.clone()), var: z.clone(), body: Box::new(body) })
 }
