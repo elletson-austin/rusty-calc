@@ -264,6 +264,91 @@ fn inverse_functions() {
     assert_eq!(undone("acos(x) = -pi/2, x"), "no solutions");
 }
 
+/// Each inverse's range (Stewart §1.5 and §3.6): asec in [0, π] without π/2, acsc in
+/// [-π/2, π/2] without 0, acot in (0, π), acosh at least 0, tanh between -1 and 1.
+#[test]
+fn inverse_functions_by_their_ranges() {
+    assert_eq!(undone("asec(x) = pi/3, x"), "x = 2"); // sec(π/3) = 2
+    assert_eq!(undone("acsc(x) = pi/6, x"), "x = 2"); // csc(π/6) = 2
+    assert_eq!(undone("acot(x) = pi/2, x"), "x = 0");
+    assert_eq!(undone("asec(x) = 2*pi, x"), "no solutions");
+    assert_eq!(undone("asec(x) = pi/2, x"), "no solutions"); // sec(π/2) is undefined
+    assert_eq!(undone("acsc(x) = 0, x"), "no solutions");
+    assert_eq!(undone("acosh(x) = -1, x"), "no solutions");
+    assert_eq!(undone("acosh(x) = 1, x"), "x = cosh(1)");
+    assert_eq!(undone("sinh(x) = 1, x"), "x = asinh(1)");
+    assert_eq!(undone("tanh(x) = 1/2, x"), "x = atanh(0.5)");
+    assert_eq!(undone("tanh(x) = 2, x"), "no real solutions");
+    assert_eq!(undone("atanh(x) = 1, x"), "x = tanh(1)");
+    assert_eq!(undone("cosh(x) = 1, x"), "x = 0");
+    // with a parameter the range stays as a condition
+    assert_eq!(solved_text("asinh(x) = a, x"), "x = sinh(a)");
+    assert_eq!(solved_text("atanh(x) = a, x"), "x = tanh(a)");
+    assert_eq!(solved_text("acosh(x) = a, x"), "x = cosh(a) {a ≥ 0}");
+    assert_eq!(solved_text("tanh(x) = a, x"), "x = atanh(a) {-1 < a < 1}");
+    assert_eq!(solved_text("acot(x) = a, x"), "x = cot(a) {0 < a < pi}");
+    assert_eq!(solved_text("asec(x) = a, x"), "x = sec(a) {0 ≤ a ≤ pi}{-pi/2 + a ≠ 0}");
+    assert_eq!(solved_text("acsc(x) = a, x"), "x = csc(a) {-pi/2 ≤ a ≤ pi/2}{a ≠ 0}");
+    assert_eq!(solved_text("cosh(x) = a, x"), "x = -acosh(a) {a ≥ 1} or x = acosh(a) {a ≥ 1}");
+}
+
+#[test]
+fn a_constant_that_is_defined_nowhere_leaves_no_solutions() {
+    assert_eq!(solved_text("x + ln(-1) = 0, x"), "no solutions");
+    assert_eq!(solved_text("x*sqrt(-1) = 0, x"), "no solutions");
+    assert_eq!(solved_text("x^2 - 4 + ln(0) = 0, x"), "no solutions");
+    // with a parameter the same constant is a condition on it
+    assert_eq!(solved_text("x + ln(a) = 0, x"), "x = -ln(a) {a > 0}");
+}
+
+#[test]
+fn quadratics_with_parameters_follow_the_formula() {
+    // x = (-b ± √(b² - 4ac))/(2a), a ≠ 0 and the discriminant ≥ 0
+    assert_eq!(
+        solved_text("a*x^2 + b*x + c = 0, x"),
+        "x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}"
+    );
+    // (x + 1)² = a: x = -1 ± √a, written as (-2 ± √(4a))/2
+    assert_eq!(
+        solved_text("x^2 + 2x + 1 = a, x"),
+        "x = -(sqrt(4*a) + 2)/2 {4*a ≥ 0} or x = (sqrt(4*a) - 2)/2 {4*a ≥ 0}"
+    );
+    assert_eq!(solved_text("x^2 + a = 0, x"), "x = -sqrt(-a) {-a ≥ 0} or x = sqrt(-a) {-a ≥ 0}");
+}
+
+#[test]
+fn tan_and_cot_families() {
+    // cot(x) = c is tan(x) = 1/c, c ≠ 0
+    assert_eq!(undone("cot(x) = 2, x"), "x = atan(0.5) + pi*n {n in Z}");
+    assert_eq!(undone("tan(x) = 2, x"), "x = atan(2) + pi*n {n in Z}");
+    assert_eq!(solved_text("cot(x) = a, x"), "x = atan(1/a) + pi*n {a ≠ 0} {n in Z}");
+    assert_eq!(solved_text("tan(x) = a, x"), "x = atan(a) + pi*n {n in Z}");
+    assert_eq!(undone("csc(x) = 2, x"), "x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n {n in Z}");
+    assert_eq!(undone("sec(x) = 1/2, x"), "no real solutions"); // |sec| ≥ 1
+}
+
+#[test]
+fn negative_powers_are_undone_through_the_reciprocal() {
+    assert_eq!(undone("x^-2 = 4, x"), "x = -0.5 or x = 0.5");
+    assert_eq!(undone("x^-1 = 0, x"), "no solutions");
+    assert_eq!(
+        solved_text("x^-2 = a, x"),
+        "x = -sqrt(1/a) {a ≠ 0}{1/a ≥ 0} or x = sqrt(1/a) {a ≠ 0}{1/a ≥ 0}"
+    );
+    assert_eq!(solved_text("x^3 = a, x"), "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}");
+    assert_eq!(solved_text("sqrt(x) = a, x"), "x = a^2 {a ≥ 0}");
+}
+
+#[test]
+fn bases_that_cant_be_undone() {
+    // a^x = b needs a > 0 and a ≠ 1
+    for args in ["(-2)^x = 3, x", "1^x = 3, x", "0^x = 3, x", "x^x = 4, x"] {
+        assert!(refused(args).contains("exactly yet"), "{args}: {}", refused(args));
+    }
+    assert_eq!(undone("(1/2)^x = 8, x"), "x = -3");
+    assert_eq!(undone("3^x = 1/9, x"), "x = -2");
+}
+
 #[test]
 fn powers_without_a_formula() {
     // the polynomial path finds no root of x³ − 2; undoing gives its real one

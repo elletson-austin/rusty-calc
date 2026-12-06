@@ -173,6 +173,26 @@ fn parameters_in_systems() {
 }
 
 #[test]
+fn more_equations_than_unknowns_and_fractions() {
+    // x = 1, y = 0 from the first two; the third, x + 2y = 5, fails
+    assert_eq!(solved("x + y = 1, x - y = 1, x + 2y = 5, x, y"), "no solutions");
+    // the third agrees: x + 2y = 1
+    assert_eq!(solved("x + y = 1, x - y = 1, x + 2y = 1, x, y"), "x = 1, y = 0");
+    // x/2 + y/3 = 1 with x = y: 5x/6 = 1
+    assert_eq!(solved("x/2 + y/3 = 1, x - y = 0, x, y"), "x = 1.2, y = 1.2");
+    // a parameter's coefficient on a free unknown
+    assert_eq!(
+        solved_at("a*x + y = 1, 2*a*x + 2*y = 2, x, y", &[("a", 2), ("y", 3)]),
+        "x = (-y + 1)/a; y free {a ≠ 0}"
+    );
+    // x + y + z = a, x - y = b: z free
+    assert_eq!(
+        solved_at("x + y + z = a, x - y = b, x, y, z", &[("a", 5), ("b", 3), ("z", 2)]),
+        "x = (a + b - z)/2, y = (a - b - z)/2; z free"
+    );
+}
+
+#[test]
 fn definitions_are_inlined() {
     let defs = Definitions::new(&[mathcore::parse_definition("a = 2").unwrap()]).unwrap();
     let found = solve_with("solve(a*x + y = 5, x - y = 1, x, y)", &defs).unwrap();
