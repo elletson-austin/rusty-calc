@@ -410,7 +410,7 @@ fn box_corners_on_screen(harness: &Harness<'static, CalcApp>, scale: f32) -> Vec
 
 /// Pixels in rows `0..rows` that aren't the background.
 fn drawn_above(shot: &Shot, rows: usize) -> usize {
-    let background = 26; // 0.1 × 255
+    let background = 22; // #151617
     (0..rows.min(shot.height))
         .flat_map(|y| (0..shot.width).map(move |x| (x, y)))
         .filter(|&(x, y)| shot.at(x, y).iter().any(|&c| (i32::from(c) - background).abs() > 30))

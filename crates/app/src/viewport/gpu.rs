@@ -21,7 +21,10 @@ use render::{GridVertex, LineVertex, Mesh, Shape, SurfaceVertex};
 const SAMPLES: u32 = 4;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm; // what egui shows
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const BACKGROUND: wgpu::Color = wgpu::Color { r: 0.1, g: 0.1, b: 0.1, a: 1.0 };
+/// #151617, the view's dark background (docs/design/view-2d.md, decision 1); `Rgba8Unorm`, so the
+/// bytes over 255. shaders.wgsl's `BACKGROUND_RGB` and overlay.rs's `BACKGROUND` are the same colour.
+const BACKGROUND: wgpu::Color =
+    wgpu::Color { r: 21.0 / 255.0, g: 22.0 / 255.0, b: 23.0 / 255.0, a: 1.0 };
 
 /// Per-frame values the shaders read. Layout matches `struct Frame` in shaders.wgsl.
 #[repr(C)]

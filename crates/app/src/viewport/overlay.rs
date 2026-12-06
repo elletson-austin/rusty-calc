@@ -8,7 +8,7 @@ use render::{Frame, Label, Place, Range};
 
 const TEXT: Color32 = Color32::from_rgb(200, 200, 200);
 /// The view's background (gpu.rs's clear colour, 0.1 grey), behind numbers on lines.
-const BACKGROUND: Color32 = Color32::from_gray(26);
+const BACKGROUND: Color32 = Color32::from_rgb(0x15, 0x16, 0x17); // gpu.rs's BACKGROUND
 
 /// Maps plane coordinates (h right, v up) to screen points inside `rect`.
 #[derive(Debug, Clone, Copy)]

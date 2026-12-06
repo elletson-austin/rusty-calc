@@ -170,7 +170,7 @@ struct Look {
 @group(1) @binding(1) var<uniform> look: Look;
 @group(1) @binding(2) var<storage, read> trail_points: array<vec4<f32>>;
 
-const BACKGROUND_RGB = vec3<f32>(0.1, 0.1, 0.1); // gpu.rs's BACKGROUND
+const BACKGROUND_RGB = vec3<f32>(0.08235, 0.08627, 0.09020); // #151617, gpu.rs's BACKGROUND
 
 struct ParticleOut {
     @builtin(position) position: vec4<f32>,
