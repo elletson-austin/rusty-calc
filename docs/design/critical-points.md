@@ -33,7 +33,7 @@ derivative test, as a multivariable course does them. It builds on 7c's numeric 
 
 ## Later
 
-Exact critical points: see "Exact critical points" below (built 2026-12-05); constrained extrema
+Exact critical points: see "Exact critical points" below (built 2026-12-05); constrained extrema (built too: constrained-extrema.md)
 (Lagrange multipliers); the one-variable analogue under y = f(x).
 
 ## As built (2026-12-04)
@@ -72,5 +72,5 @@ Choices: (a) over the **whole plane**, not the view's range (an exact answer is 
 
 - `cas/resultant.rs` (`resultant(f, g, v)`, public; up to sign), `cas/real_roots.rs` (Sturm), `cas/stationary.rs` (`solve_stationary(p, q, [x, y])`, errors mean "no exact method"), `critical_exact.rs` (top rank 9; `exact_critical(f, names)`, `ExactCritical`), `CriticalSurface::exact()`; `critical` is rank 10 and `lib` 11 in `tests/layers.rs`.
 - `critical(f)` in `document/src/critical_points.rs` tries `exact()` first. The existing document tests that printed `≈` for a polynomial surface now print the exact lines; the range test uses a surface with no exact method (`x² + y² − 2x + sin(xy)/10`). Regression log: two lines added for `critical(…)`.
-- **The subplot is unchanged** (numeric search over the sampled window): the exact points are cheap to draw, but families are infinite and the label code takes a range; a later step could draw exact points inside the view.
+- **The subplot draws the exact points** (changed the same day, with constrained-extrema.md's "Exact extrema"): those inside the sampling window, a family enumerated over its indices −100 … 100 (`exact_points.rs`, `INDEX_WINDOW`; at most 100 points shown, the note says when cut), each classified exactly at its own indices (`critical_exact::exact_in_window`, `CriticalSurface::exact_in_window`); the numeric search draws when no exact method answers, and only then does the note say "approximate". The code shared with the extrema (the domain check, the family indices, signs, ordering) moved to `exact_points.rs`.
 - Not done: parameters (sliders) in f, non-real roots, a rigorous family check.

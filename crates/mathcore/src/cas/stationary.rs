@@ -1,5 +1,6 @@
 //! Two equations in two unknowns, solved exactly (docs/design/critical-points.md, "Exact
-//! critical points"): where p(x, y) = 0 and q(x, y) = 0, for ∇f = 0.
+//! critical points"): where p(x, y) = 0 and q(x, y) = 0, for ∇f = 0 (`critical_exact.rs`) and
+//! for Lagrange's h = 0 with g = 0 (`constrained_exact.rs`): any two equations in two unknowns.
 //!
 //! ```text
 //! p, q → their numerators, factored: p = g₁·g₂…, q = h₁·h₂…   (a product is 0 where a factor is)

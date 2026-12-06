@@ -48,6 +48,40 @@ fn in_the_plane_everything_is_flat_and_a_missing_curve_says_so() {
 }
 
 #[test]
+fn exact_points_inside_the_window_are_drawn_families_enumerated() {
+    // y on y + sin x = 0: extrema at x = π/2 + π·m, an exact family, drawn where in view
+    let plot = extrema("z = y + 0*x", "y + sin(x) = 0");
+    let xy = Region::Plane { plane: Plane::Xy, h_range: (-5.0, 5.0), v_range: (-2.0, 2.0) };
+    let mesh = plot_mesh(&plot, xy).expect("a mesh");
+    let mut dots: Vec<[f64; 3]> =
+        mesh.labels.iter().filter(|l| l.place == Place::Dot).map(|l| l.anchor).collect();
+    dots.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    assert_eq!(dots.len(), 4, "m = -2 … 1: {dots:?}");
+    let half = std::f64::consts::FRAC_PI_2;
+    for (m, dot) in (-2..=1).zip(&dots) {
+        assert!((dot[0] - (half + std::f64::consts::PI * f64::from(m))).abs() < 1e-12, "{dots:?}");
+        assert!((dot[1] + dot[0].sin()).abs() < 1e-12);
+    }
+    assert_eq!(words(&mesh.labels), ["min", "max", "min", "max"]);
+    assert_eq!(mesh.note, None);
+    // nothing in this window: the note says so, without "approximate" (the answer is exact)
+    let away = Region::Plane { plane: Plane::Xy, h_range: (0.0, 1.0), v_range: (5.0, 6.0) };
+    let note = plot_mesh(&plot, away).unwrap().note.unwrap();
+    assert!(
+        note.starts_with("no extrema found on y + sin(x) = 0") && !note.contains("approximate"),
+        "{note}"
+    );
+}
+
+#[test]
+fn a_constraint_with_no_exact_method_is_searched_and_marked_approximate() {
+    let plot = extrema("z = x + y", "sin(x) + sin(y) = 5");
+    let xy = Region::Plane { plane: Plane::Xy, h_range: (-3.0, 3.0), v_range: (-3.0, 3.0) };
+    let note = plot_mesh(&plot, xy).unwrap().note.unwrap();
+    assert!(note.ends_with("approximate"), "{note}");
+}
+
+#[test]
 fn a_cusp_is_labelled_singular() {
     let plot = extrema("z = x + y", "y^2 = x^3");
     let xy = Region::Plane { plane: Plane::Xy, h_range: (-3.0, 3.0), v_range: (-3.0, 3.0) };

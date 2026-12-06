@@ -848,6 +848,30 @@ fn extrema_on_a_constraint_curve() {
     }
 }
 
+/// Front S, exact points: the families of `sin(x)·sin(y)`'s critical points and of the
+/// extrema of y on y + sin x = 0 are enumerated over the view (maxima and minima alternate).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn exact_families_are_drawn_over_the_view() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "z = sin(x)*sin(y)\n    contour\n    critical points\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -5 5", "range y -5 5"]);
+        let flat = shot(&mut harness, "2d_critical_families", scale);
+        assert_all_plots_visible(&harness, &flat);
+        let file = "z = y + 0*x\n    extrema on y + sin(x) = 0\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -5 5", "range y -2 2"]);
+        let flat = shot(&mut harness, "2d_extrema_family", scale);
+        assert_all_plots_visible(&harness, &flat);
+        run(&mut harness, &["view 3d", "range x -5 5", "range y -2 2", "range z -2 2"]);
+        let shot3 = shot(&mut harness, "3d_extrema_family", scale);
+        assert_all_plots_visible(&harness, &shot3);
+    }
+}
+
 /// The textbook picture: level curves, and the gradient crossing them.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]

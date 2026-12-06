@@ -57,10 +57,29 @@ fn a_dot_above_the_box_is_not_drawn_and_nothing_found_is_said_in_the_note() {
     assert!(mesh.labels.is_empty());
     let none = plot_mesh(&critical("z = x + y"), Region::ThreeD(DEFAULT_BOUNDS)).expect("a mesh");
     assert!(none.labels.is_empty());
-    assert_eq!(
-        none.note.as_deref(),
-        Some("no critical points found in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate")
-    );
+    assert_eq!(none.note.as_deref(), Some("no critical points found in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10"));
+}
+
+#[test]
+fn exact_families_are_drawn_where_they_are_in_the_window() {
+    // sin x·sin y: maxima where m + k is even, minima where odd, at (π/2 + π·m, π/2 + π·k)
+    let plot = critical("z = sin(x)*sin(y)");
+    let xy = Region::Plane { plane: Plane::Xy, h_range: (0.5, 3.0), v_range: (0.5, 3.0) };
+    let mesh = plot_mesh(&plot, xy).expect("a mesh");
+    let found = dots(&mesh.labels);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!((found[0][0] - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+    assert_eq!(words(&mesh.labels), ["max"]);
+    let wide = Region::Plane { plane: Plane::Xy, h_range: (-1.0, 5.0), v_range: (0.5, 3.0) };
+    assert_eq!(words(&plot_mesh(&plot, wide).unwrap().labels), ["max", "min"]);
+}
+
+#[test]
+fn a_surface_with_no_exact_method_is_searched_and_marked_approximate() {
+    let plot = critical("z = x^2 + y^2 - 2x + sin(x*y)/10 + 100");
+    let low = Region::Plane { plane: Plane::Xy, h_range: (50.0, 60.0), v_range: (50.0, 60.0) };
+    let note = plot_mesh(&plot, low).unwrap().note.unwrap();
+    assert!(note.ends_with("approximate"), "{note}");
 }
 
 #[test]

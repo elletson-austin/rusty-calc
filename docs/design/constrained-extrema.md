@@ -1,6 +1,6 @@
 # Constrained extrema (Lagrange multipliers)
 
-Status: built, numeric (2026-12-05; see "As built"); the exact version is open · Front: S (multivariable calculus) · Touches: mathcore (numeric/: a search on the constraint curve; the top: λ and the classification), document (the `extrema on` subplot, the `extrema(f, g = c)` command, help), render (the curve, dots and their labels), app (the row's "+" menu)
+Status: built, numeric and exact (2026-12-05; see "As built" and "Exact extrema") · Front: S (multivariable calculus) · Touches: mathcore (numeric/: a search on the constraint curve; the top: λ and the classification), document (the `extrema on` subplot, the `extrema(f, g = c)` command, help), render (the curve, dots and their labels), app (the row's "+" menu)
 Dates: decided 2026-12-05 (the user: numeric first, exact later through the resultant solver of critical-points work)
 
 Extrema of f(x, y) on a curve g(x, y) = c, as Lagrange's condition ∇f = λ∇g gives them.
@@ -64,5 +64,68 @@ It reuses critical-points.md's search machinery (`find_critical::derivatives`,
   "neither", x⁴ degenerate min), property `constrained_points_are_on_the_curve_with_parallel_gradients`,
   stress `constrained_extrema_of_hostile_surfaces_and_constraints`, document/tests/extrema.rs
   and a regression case, render/tests/extrema.rs, screens `extrema_on_a_constraint_curve`.
-- **Next.** The exact version: the resultant of h and g − c, through the resultant solver of
-  the critical-points work; and more than two variables (a bordered Hessian proper).
+- **Next.** More than two variables (a bordered Hessian proper). The exact version is below.
+
+## Exact extrema (built 2026-12-05)
+
+The user's call: numeric first, exact later through the resultant solver. `extrema(f, g = c)`
+solves h = f_x·g_y − f_y·g_x = 0 and g = 0 exactly when it can, and falls through to the
+numeric search above (today's output, `≈`, with its range) when not.
+
+### Design
+
+1. **The two equations** go to `cas/stationary.rs`'s `solve_stationary(p, q, [x, y])`, which
+   already took any two equations (critical points call it with f_x, f_y): factor pairs,
+   isolation, resultants, Sturm, the same caps. So "generalizing it" was no change, and
+   `exact_critical` is not a wrapper of anything new; both callers are siblings above it.
+2. **λ** = f_x/g_x at the point, or f_y/g_y where g_x = 0 there (signs decided exactly,
+   else in floats). ∇g = 0 at the point: **singular point of the constraint**, listed, not
+   classified (h = 0 is trivial there; the Lagrange condition doesn't apply).
+3. **Classification**: Q = L_xx·g_y² − 2·L_xy·g_x·g_y + L_yy·g_x² for L = f − λg, the numeric
+   code's Q on exact values (`Canon::exact_sign` when it can sign the value, else floats with
+   |v| < 1e-10 as 0). Q > 0 min, Q < 0 max, Q = 0 "test fails". The neighbour comparison of the
+   numeric code is not done exactly: **a degenerate point is "test fails" in the exact answer**
+   where the numeric search could say min or "neither" (x⁴ degenerate minima, inflections).
+4. **Over the whole plane**, as `critical(f)` is; points where f, g or their partials are
+   undefined are dropped (decided at the point; undecided falls through).
+5. **Families** (a trig constraint: `y + sin x = 0` gives x = π/2 + π·m) as in critical-points.md:
+   infinitely many, each family once with the indices, classified at the indices 0 … 3, each
+   different (height, λ, verdict) listed: sampled, not proved.
+
+Falls through when: h or g is 0 everywhere or they share a factor (a curve of solutions, a
+constant f), a root has no closed form (a quintic), the equations are not polynomial in x and y
+after isolation fails (`sin x + sin y = 1`), a candidate can't be decided, a cap is passed.
+
+### As built
+
+- **Files.** `mathcore/src/constrained_exact.rs` (top, rank 9: `exact_constrained(f, g, names)`,
+  `constrained_in_window`, `ExactConstrained`), `ConstrainedSurface::exact()` and
+  `.exact_in_window()`. What it shares with `critical_exact.rs` went to **`exact_points.rs`**
+  (rank 8: the domain check, family indices and their assignments, `sign`, `numeric`, the
+  ordering, `in_window`), a generic `outcomes_at` taking the classifier, so there is one copy.
+  `constrained` moved to rank 10 (it holds `ConstrainedVerdict`, now defined in
+  `constrained_exact.rs` and re-exported), `lib` stays 11.
+- **Output.** `extrema(x + y, x^2 + y^2 = 1)` prints `extrema on x^2 + y^2 = 1, exact
+  (isolation):`, `(x, y) = (sqrt(2)/2, sqrt(2)/2), z = sqrt(2), λ = sqrt(2)/2: max` and the min.
+  x²y on x² + y² = 3 (isolation and resultants) gives max 2 at (±√2, 1), λ = 1; min −2 at
+  (±√2, −1); (0, √3) a min and (0, −√3) a max, z = 0 (x²√(3 − x²) ≥ 0 there). `y² = x³` with
+  x + y: the cusp `(0, 0), z = 0: singular point of the constraint (its gradient is 0)` and
+  (4/9, −8/27). x³ − 3xy + y³ = 0 (the folium) goes by resultants. A family:
+  `(x, y) = (pi/2 + pi*m, -sin(pi*m + pi/2)) {m in Z}, z = -1, λ = 1: min, or z = 1, λ = 1: max`.
+  No points: `no extrema on x^2 + y^2 = -1, exact (isolation)`. Numbers print as the CAS has
+  them (0.5 for ½, as in `critical`).
+- **Drawing.** The extrema subplot draws the exact points that lie inside the sampling window
+  (families enumerated over the indices −100 … 100, at most 100 points shown, the note says
+  when cut), each classified at its own indices; the constraint curve is still the marching
+  squares one. The note says "approximate" only when the numeric search answered.
+- **Found while building.** `solve_stationary` needed no change; its "a factor of both
+  equations" check turned out to be the right "curve of solutions" test for h and g too.
+- **Tests.** mathcore/tests/constrained_exact.rs (the textbook cases above, a fall-through, the
+  window), property `exact_constrained_points_are_on_the_curve_with_parallel_gradients`
+  (random conics, h = 0 and g = 0 to 1e-9, λ checked), stress
+  `exact_constrained_extrema_of_hostile_surfaces_answer_or_refuse_on_half_the_stack`,
+  document/tests/extrema.rs and the regression log (the two old `extrema(` lines now print the
+  exact form on purpose; two lines added: a family and a numeric fall-through),
+  render/tests/{extrema,critical}.rs, screens `exact_families_are_drawn_over_the_view`.
+- **Not done.** Exact neighbour comparison at a degenerate point; more than two variables;
+  caching the exact solve between mesh rebuilds (it runs again each time the region changes).
