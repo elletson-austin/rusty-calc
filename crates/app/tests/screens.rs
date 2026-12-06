@@ -626,6 +626,47 @@ fn the_axes_are_numbered_at_every_whole_number() {
     }
 }
 
+/// Hovering a curve draws it brighter and wider and marks its zeros, extrema and crossings
+/// with the other curves. The PNGs are the check: `focus_*.png`.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_hovered_curve_is_focused_and_marked() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "range x -8 8", "range y -6 6", "y = 3sin(x)", "y = x^2/4 - 5"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        let plan = render::frame(
+            harness.state().session.doc(),
+            harness.state().viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let at = |p: [f64; 3]| {
+            let (x, y) = plan.world_to_screen(p).expect("in view");
+            egui::pos2(rect.left() + x as f32, rect.top() + y as f32)
+        };
+        harness.hover_at(egui::pos2(rect.left() + 5.0, rect.bottom() + 20.0)); // off the view
+        let before = shot(&mut harness, "focus_off", scale);
+        // on the blue curve, at x = 1 (y = 3 sin 1)
+        harness.hover_at(at([1.0, 3.0 * 1.0_f64.sin(), 0.0]));
+        let after = shot(&mut harness, "focus_on", scale);
+        // the hovered curve is drawn lighter than its own color, and its marks add white dots
+        let blue = BLUE;
+        let (plain, lit) = (before.count(blue), after.count(blue));
+        assert!(lit < plain, "the focused blue curve is no longer its plain color ({plain} -> {lit})");
+        let bright = |s: &Shot| s.count_in(BLUE.map(|c| c + (1.0 - c) * 0.45), (0.0, 0.0, 1.0, 1.0));
+        assert!(bright(&after) > bright(&before) + after.visible(100.0), "a brighter, wider curve");
+        // hovering the other curve focuses that one instead
+        harness.hover_at(at([0.0, -5.0, 0.0]));
+        shot(&mut harness, "focus_other", scale);
+        // a sideways curve (the input is y) in a second scene
+        run(&mut harness, &["x = y^2/2 - 3"]);
+        harness.hover_at(at([-1.0, 2.0, 0.0]));
+        shot(&mut harness, "focus_sideways", scale);
+    }
+}
+
 /// The 3D box's axis names and tick numbers, from the front and from behind: the numbers
 /// follow the walls facing the camera.
 #[test]

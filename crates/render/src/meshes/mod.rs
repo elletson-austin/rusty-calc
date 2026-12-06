@@ -217,6 +217,25 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     Some(mesh)
 }
 
+/// How much wider the hovered curve is drawn, and how far its color moves toward white.
+pub const FOCUS_WIDTH_FACTOR: f32 = 1.7;
+const FOCUS_LIGHTEN: f32 = 0.45;
+
+/// The plot's mesh drawn as the focused curve: brighter and wider, with no labels. Drawn over
+/// the plot's own mesh.
+#[must_use]
+pub fn focus_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let mut mesh = plot_mesh(plot, region)?;
+    let Shape::Lines(vertices) = &mut mesh.shape else { return None };
+    for v in vertices.iter_mut() {
+        v.color = v.color.map(|c| c + (1.0 - c) * FOCUS_LIGHTEN);
+        v.width *= FOCUS_WIDTH_FACTOR;
+    }
+    mesh.labels.clear();
+    mesh.note = None;
+    Some(mesh)
+}
+
 // ---- helpers --------------------------------------------------------------------------
 
 /// A line mesh of vertex pairs, all one color, leaving out segments the GPU can't draw.

@@ -19,11 +19,13 @@
 //! flows    flows of particles (5e2): which run, when they restart, play and pause
 //! gpu      the only GPU code: pipelines, the offscreen texture, drawing, stepping flows
 //! overlay  the meshes' labels and axis names                       (egui painter)
+//! focus    the hovered curve's marks (zeros, extrema, crossings)
 //! legend   the 2D legend panel: header at the cursor, a row per plot
 //! ```
 
 mod cache;
 mod flows;
+mod focus;
 mod gpu;
 mod legend;
 mod overlay;
@@ -73,6 +75,8 @@ pub struct Viewport {
     rect: Option<Rect>,
     /// The flows of particles, stepped on the GPU in 3D (5e2).
     flows: Flows,
+    /// The hovered curve's marks, kept while nothing they depend on changes.
+    focus: focus::FocusMarks,
 }
 
 impl Viewport {
@@ -87,6 +91,7 @@ impl Viewport {
             held: None,
             rect: None,
             flows: Flows::default(),
+            focus: focus::FocusMarks::default(),
         }
     }
 
@@ -246,6 +251,24 @@ impl Viewport {
         let doc = session.doc();
         let plan = frame_with_window(doc, self.camera, width, height, self.window);
         self.window = plan.window;
+        // hover focus: the curve under the cursor is drawn again, brighter and wider (not
+        // while a handle is being dragged)
+        let focused = match plan.region {
+            Region::Plane { plane, h_range, v_range } if self.held.is_none() => {
+                response.hover_pos().and_then(|pos| {
+                    let pixel = pos - rect.min;
+                    let pixel = (f64::from(pixel.x), f64::from(pixel.y));
+                    let cursor = plane_point(pixel, (width, height), h_range, v_range);
+                    let points = ((h_range.1 - h_range.0) / width, (v_range.1 - v_range.0) / height);
+                    render::focus::curve_under_cursor(doc.visible_plots(), plane, cursor, points)
+                })
+            }
+            Region::Plane { .. } | Region::ThreeD(_) => None,
+        };
+        let plan = match focused {
+            Some(id) => plan.with_focus(doc, id),
+            None => plan,
+        };
 
         let Some(gpu) = &mut self.gpu else {
             ui.painter().text(
@@ -329,6 +352,11 @@ impl Viewport {
                 });
                 let panel = read_legend(drawn.map(|(_, p)| p), plane, cursor);
                 legend::legend(&painter, PlaneToScreen { rect, h_range, v_range }, &panel, doc);
+                if let Some(id) = focused {
+                    let marks = self.focus.marks(doc, id, plane, h_range, v_range);
+                    let color = doc.plot(id).map_or([1.0; 3], document::Plot::color);
+                    focus::paint(&painter, PlaneToScreen { rect, h_range, v_range }, marks, color);
+                }
             }
             Region::ThreeD(_) => {}
         }

@@ -38,8 +38,6 @@ x²/4, tan x, the contour x² + y² = 25).
 
 - Contours: filled bands with labelled index lines every 10 and a colorbar (board D), or
   today's lines.
-- Focus on hover (board C): the hovered curve brighter and wider, its zeros, extrema and
-  intersections marked.
 
 ## The design (to refine when building)
 
@@ -121,6 +119,30 @@ name labels, tick numbers on 5-unit lines. Test: `screens.rs` `the_legends_formu
   `curves_are_wider_in_2d`), `screens.rs` `the_axes_are_numbered_at_every_whole_number`
   (`2d_ticks_*.png`, `2d_ticks_xz_*.png`). The regression test's grid label counts changed
   on purpose (numbers now on every unit line, on the axes).
+
+## Focus on hover as built (board C)
+
+- **Which curve** (`render/src/focus.rs`, `curve_under_cursor`): the plain curve (kind
+  Curve, one input, unrestricted, evaluation cost at most `COST_LIMIT` = 2000) whose
+  perpendicular distance to the cursor is least and within `HOVER_REACH` = 8 points; the
+  slope comes from `Equation::gradient_at`, so steep parts are caught from the side.
+  Parametric curves, ODE solutions, contours: not focusable yet.
+- **Drawn** as one more draw item (`Key::Focus`, `Signature::Focus`, `Frame::with_focus`,
+  appended last): `focus_mesh` is the plot's own mesh with colour moved 45% to white and
+  width x1.7 (`FOCUS_WIDTH_FACTOR`), no labels.
+- **Marks** (`focus_marks`): zeros (`find_roots` of f), maxima and minima (`find_roots` of
+  `diff(f)`, classified by f at x ± 1e-4 of the range, so inflections are dropped),
+  crossings with each other visible plain curve in the same direction and output (roots of
+  f - g; a copy of f, or a g that coincides with f, gives none). Over the visible range
+  only, points inside the view only, each kind capped at `MAX_MARKS_PER_KIND` = 8, at most
+  `MAX_CROSSING_CURVES` = 8 other curves; so at most (2 + 8) searches of 4001 evaluations.
+  A curve in y (`x = f(y)`) has its marks with the axes swapped; crossings between curves
+  of different directions are not found. The app (`viewport/focus.rs`) recomputes when the
+  hovered plot, the plane, the ranges or any visible plot changes, not every frame. A
+  zero is a white dot, an extremum a dot in the curve's colour, a crossing a ring; each
+  has a haloed label `(1.57, 0)`, `max (1.57, 3)`.
+- Tests: `render/tests/focus.rs`; `screens.rs` `the_hovered_curve_is_focused_and_marked`
+  (`focus_*.png`: off, on, the other curve, a sideways curve).
 
 ## WASD in 2D (as built)
 

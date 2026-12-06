@@ -107,7 +107,12 @@ const HALO_COLOR: Color32 = Color32::from_rgba_premultiplied(24, 24, 24, 230);
 
 /// A number with a dark outline: the text drawn in the halo color 8 times around its place,
 /// then once as itself.
-fn with_halo(painter: &egui::Painter, top_left: Pos2, galley: std::sync::Arc<egui::Galley>, color: Color32) {
+pub(super) fn with_halo(
+    painter: &egui::Painter,
+    top_left: Pos2,
+    galley: std::sync::Arc<egui::Galley>,
+    color: Color32,
+) {
     for (dx, dy) in
         [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)]
     {

@@ -16,6 +16,7 @@
 
 pub mod camera;
 pub mod flow;
+pub mod focus;
 pub mod frame;
 mod integral;
 pub mod legend;
@@ -32,9 +33,9 @@ pub use frame::{
 pub use integral::integral_note;
 pub use legend::{Legend, LegendRow, MAX_LEGEND_ROWS, NO_VALUE, legend};
 pub use meshes::{
-    BOLD, BOX_EDGES, Bounds, DEFAULT_BOUNDS, GRID_TEXT, GridLevel, GridVertex, Label, LineVertex, Mesh,
-    NearWalls, Place, Range, Region, Shape, SurfaceVertex, axes_mesh, grid_mesh, height_color, near_walls,
-    outline_mesh, plot_mesh, point_shown,
+    BOLD, BOX_EDGES, Bounds, DEFAULT_BOUNDS, FOCUS_WIDTH_FACTOR, GRID_TEXT, GridLevel, GridVertex, Label,
+    LineVertex, Mesh, NearWalls, Place, Range, Region, Shape, SurfaceVertex, axes_mesh, focus_mesh,
+    grid_mesh, height_color, near_walls, outline_mesh, plot_mesh, point_shown,
 };
 pub use navigation::{Input, Navigated, navigate};
 pub use readout::{PlanePoint, ReadoutLine, plane_point, readout};

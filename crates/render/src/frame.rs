@@ -10,7 +10,8 @@ use mathcore::Point;
 use crate::camera::Camera;
 use crate::integral::integral_note;
 use crate::meshes::{
-    Bounds, Mesh, NearWalls, Range, Region, Shape, axes_mesh, grid_mesh, near_walls, outline_mesh, plot_mesh,
+    Bounds, Mesh, NearWalls, Range, Region, Shape, axes_mesh, focus_mesh, grid_mesh, near_walls,
+    outline_mesh, plot_mesh,
 };
 
 /// What a mesh is of: the GPU cache's key.
@@ -21,6 +22,8 @@ pub enum Key {
     Plot(ObjectId),
     /// A restricted plot's region's outline (drawn after the plot).
     Outline(ObjectId),
+    /// The hovered curve, drawn again brighter and wider over the others.
+    Focus,
     /// A restricted graph's integral over its region: no drawing, only a note.
     Integral(ObjectId),
 }
@@ -57,6 +60,11 @@ pub enum Signature {
         plot: Box<Plot>,
         region: Region,
     },
+    /// The hovered curve, brighter and wider (`focus_mesh`).
+    Focus {
+        plot: Box<Plot>,
+        region: Region,
+    },
 }
 
 impl Signature {
@@ -71,6 +79,7 @@ impl Signature {
             }
             Signature::Plot { plot, region } => plot_mesh(plot, *region),
             Signature::Outline { plot, region } => outline_mesh(plot, *region),
+            Signature::Focus { plot, region } => focus_mesh(plot, *region),
             Signature::Integral { plot, bounds } => integral_note(plot, *bounds).map(|note| Mesh {
                 shape: Shape::Lines(Vec::new()),
                 labels: Vec::new(),
@@ -270,6 +279,19 @@ pub fn light_for(bounds: Bounds) -> DVec3 {
 }
 
 impl Frame {
+    /// This frame with the plot `id` drawn again on top, brighter and wider (hover focus).
+    /// Nothing is added if the document has no such plot.
+    #[must_use]
+    pub fn with_focus(mut self, doc: &Document, id: ObjectId) -> Frame {
+        if let Some(plot) = doc.plot(id) {
+            self.items.push(DrawItem {
+                key: Key::Focus,
+                signature: Signature::Focus { plot: Box::new(plot.clone()), region: self.region },
+            });
+        }
+        self
+    }
+
     /// Where `point` lands in the view, in points from its top left (x right, y down), or
     /// `None` if it's behind the camera.
     #[must_use]
