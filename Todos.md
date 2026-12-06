@@ -40,8 +40,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       in n sampled, not proved (round 14, critical-points.md)
 - [x] Lagrange multipliers, numeric: `extrema(f, g = c)`, an `extrema on g = c` subplot
       (round 14, constrained-extrema.md)
-- [ ] Lagrange multipliers exact (through the resultant solver); the critical points
-      subplot drawing exact points
+- [x] Lagrange multipliers exact (through the resultant solver); the critical points
+      subplot drawing exact points (round 15)
 - [ ] `critical(f)` and `solve` search the live camera's x/y range (today the view's
       fixed ranges, else ±10)
 - [x] Vector fields `F(x, y, z) = (x, y, z)`: values (`show F(1, 2, 3)`), `F(…).x`, and
@@ -96,11 +96,15 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] A sum past 100,000 terms says why it has no value (today the plot is just empty there)
 - [ ] Numeric roots as dots on the plot; the app's camera x range into `solve`
 - [ ] Closed forms for sums (Σk, geometric); antiderivatives of piecewise functions
-- [ ] Bug (found 2026-12-05 by round 13's coverage tests, not fixed): `solve(a*x + y = 1,
+- [x] Bug (found 2026-12-05 by round 13's coverage tests; fixed in round 15, C4i): `solve(a*x + y = 1,
       2*a*x + 2*y = 3, x, y)` says "solutions only where a = 0", but it has none for any a
       (row 2 − 2·row 1 is 0 = 1). C4g's fraction-free elimination multiplies by the pivot a,
       so the leftover row is `a`, not 1; the case a = 0 needs its own elimination.
       `x + y = a, 2x + 2y = 3` (leftover `3 - 2a`) is right.
+- [ ] C4i's next cases: a second level (`a*x + y = 1, 2*a*x + 2*y = b`; `x + y = a,
+      x + y = b`, still "can't state yet"), guards in several parameters (`a*d - b*c ≠ 0`)
+- [ ] Exact Lagrange: the degenerate second-order case says "test fails" (the numeric
+      search compares neighbours); more than two variables
 - [ ] Found by round 13's coverage tests, not wrong answers (2026-12-05): not integrated:
       `e^x*x^2*e^(-x)` ("past the Risch algorithm's bounds", it's x³/3), `1/(2x+1)^(1/2)`
       (while `(3x+2)^(-1/2)` is), `sqrt(1-x^2)`, `x*sec(x)^2`. `acot(x) = 5` keeps a false
@@ -144,17 +148,18 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Readable messages under rows (body-size text, an icon, long ones expand)
 - [x] Symbols by name: `nabla`, Greek names, `vec(p)`, `ihat`/`jhat`/`khat` (display marks)
 - [x] Greek names read as one name even undefined (`theta` is θ, not t·h·e·t·a; colored as one); `xi` stays x·i (2026-12-05)
-- [ ] Defining `gamma`/`beta` as constants, and typed Unicode Greek names (`θ = 2`)
+- [ ] Defining `gamma`/`beta` as constants (typed Unicode Greek names done, round 15)
 - [x] `ihat`/`jhat`/`khat` as values (9c, round 9)
 - [x] 2D grid as grey graph paper (0.2 / 1 / 5 and axes); legend panel with values at the
       cursor, replacing the hover readout and curve names (view-2d.md)
 - [x] Legend formulas typeset in the mono font (view-2d.md decision 3; round 8)
 - [x] view-2d.md's open items: curve width 2.5 pt, axis numbers with a halo, filled
       contour bands with a colorbar, focus on hover (round 14)
-- [ ] The #151617 background; focus for parametric curves; crossings across orientations
-- [ ] Greek letters typed as characters: `θ = 2` is refused ("Left side must be x, y, or z")
-      and `sin(θ)` is an unknown variable; `θ` should be the name `theta` (the tokenizer and
-      `definitions.rs`'s ASCII-only name checks)
+- [x] The #151617 background; focus for parametric curves (round 15)
+- [ ] Crossings across orientations; focus for ODE solutions and contours; parametric curves'
+      crossings with other curves
+- [x] Greek letters typed as characters (round 15): `θ = 2`, `sin(θ)` read as `theta`
+- [x] 2D equal scales by default, so circles are round; `range stretch` turns it off (round 15)
 
 ## Homemade CAS (docs/design/cas/; whenever it's fun)
 - [x] Canonical forms: flatten, order and collect terms (so `x + 1` and `1 + x` match), exact

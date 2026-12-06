@@ -7,14 +7,14 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-05)
 
-**Next:** C4i with Todos' round 13 bug (a system's "a = 0" leftover); exact Lagrange through
-the resultant solver; R3 (not chosen). Most recent (2026-12-05), round 14: exact critical
-points (isolation, resultants; `critical-points.md`), Lagrange multipliers numeric
-(`extrema(f, g = c)`; `constrained-extrema.md`), the 2D view's open items (`view-2d.md`).
+**Next:** R3 typed results; C4i's second level of cases; more variables for Lagrange.
+Most recent (2026-12-05), round 15: exact Lagrange multipliers and exact points drawn
+(`constrained-extrema.md`), C4i special cases of a solve with parameters (`c4-solving.md`),
+polish: typed Greek, 2D equal scales, #151617, parametric focus (`view-2d.md`).
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4h done. Next: roots in x that depend on parameters; equality guards
-  (`{a = 1}`) for a system's leftover rows. Open: exact integers of 16–38 digits in full?
+- **C, the CAS:** C4i done (special cases after the main answer). Next: a second level of
+  cases; roots in x that depend on parameters. Open: exact integers of 16–38 digits in full?
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals.
   Next: div/curl over many points (the bare `jacobian(F)` row done, round 12).
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
@@ -29,11 +29,11 @@ What each front offers next, alphabetically (details under "Fronts"):
   monomial, residues of degree 3 over a tower (those still take the slow route).
 - **R, the model:** R3 typed results, with Step 9.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
-  exact critical points and numeric Lagrange multipliers (round 14). Next: exact
-  Lagrange; R3.
+  exact critical points (round 14), Lagrange multipliers exact (round 15). Next: R3;
+  more than two variables.
 - **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
-  open items (round 14: 2.5 pt curves, axis numbers, filled contours, focus on hover).
-  Next: the #151617 background, focus for parametric curves.
+  open items (rounds 14, 15: equal scales, #151617, focus incl. parametric curves).
+  Next: focus for ODE solutions and contours.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -64,7 +64,8 @@ details are.
   parameters (`cas/solve_parameters.rs`: the gcd in x of the parameters' monomial groups
   solved over ℚ, the rest by C4f's formulas or listed unsolved; "C4h as built"). Next:
   roots in x that depend on parameters (`x = b` in a cubic: multivariate factoring);
-  equality guards.
+  a second level of cases (C4i done 2026-12-05, round 15: `cas/solve_cases.rs`, one level,
+  at most 8 cases; equality guards are its cases; "C4i as built").
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -144,7 +145,8 @@ details are.
   polish and regions).
 - Critical points: done 2026-12-04 (round 6): `critical(f)` and the `critical points`
   line (Newton from a seed grid in the view, the second derivative test;
-  `critical-points.md`, "As built"). Later: exact ones, Lagrange multipliers.
+  `critical-points.md`, "As built"). Exact ones (round 14) and Lagrange multipliers, numeric (round 14) and
+  exact (round 15, `constrained-extrema.md`), done.
 
 **O: Organization and foundations** → `docs/design/organization.md`
 - Done: O1 (docs as a map), O3 (what a value is, `values.md`), O4's decisions and O4a
@@ -267,7 +269,9 @@ details are.
   kept it) and the legend's formulas typeset (`display.md`, `view-2d.md`, "as built").
 - Done (round 9): vectors as columns (with 9c); `|F|` as ‖F⃗‖ (already, via round 8's
   `rewrite_fields`; a test); `taylor`'s exact fractions print `x^2/2`, not `0.5*x^2`.
-- Next: `view-2d.md`'s "Still open".
+- Done (round 15): typed Greek characters, 2D equal scales (`range equal|stretch`),
+  #151617, focus on parametric curves (`view-2d.md`, `display.md`). Next: `view-2d.md`'s
+  "Still open".
 - Open: the `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
   M6d; front G may take it).
