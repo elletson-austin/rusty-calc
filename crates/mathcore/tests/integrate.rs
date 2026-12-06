@@ -122,6 +122,71 @@ fn steps_are_recorded() {
 }
 
 #[test]
+fn every_step_reads_as_a_line() {
+    let u = p("x^2");
+    let dv = p("e^x");
+    for (step, line) in [
+        (Step::Linearity, "split the sum, constants out front (linearity)"),
+        (Step::Table("sin"), "table: the integral of sin"),
+        (Step::Quadratic, "a quadratic denominator: complete the square"),
+        (Step::Polynomial, "a polynomial: term by term"),
+        (Step::PartialFractions, "partial fractions, then each fraction"),
+        (Step::Expanded, "multiply out, then term by term"),
+        (Step::Substitution { u: u.clone() }, "u-substitution with u = x^2"),
+        (Step::Parts { u, dv }, "by parts with u = x^2, dv = e^x dx"),
+        (Step::Reduction("1/Qⁿ"), "reduction formula for 1/Qⁿ"),
+        (Step::ProductToSum, "product of two angles as a sum"),
+        (Step::Risch, "the Risch algorithm (Hermite reduction, then the log part)"),
+    ] {
+        assert_eq!(step.to_string(), line);
+    }
+}
+
+/// The table's reciprocal and hyperbolic entries, and ∫1/√(c + ax²) (Stewart, inside the
+/// back cover): the oracle in `integral` checks each derivative.
+#[test]
+fn table_entries_for_the_other_trig_functions() {
+    assert_eq!(integral("cot(x)"), "ln(abs(sin(x)))");
+    assert_eq!(integral("sec(x)"), "ln(abs(tan(x) + sec(x)))");
+    assert_eq!(integral("csc(x)"), "-ln(abs(csc(x) + cot(x)))");
+    assert_eq!(integral("csc(x)^2"), "-cot(x)");
+    assert_eq!(integral("sech(x)^2"), "tanh(x)");
+    assert_eq!(integral("sec(x)*tan(x)"), "sec(x)");
+    assert_eq!(integral("csc(x)*cot(x)"), "-csc(x)");
+    assert_eq!(integral("sech(x)*tanh(x)"), "-sech(x)");
+    assert_eq!(integral("sec(x)^3"), "(tan(x)*sec(x) + ln(abs(tan(x) + sec(x))))/2");
+}
+
+#[test]
+fn inverse_square_root_of_a_quadratic() {
+    assert_eq!(integral("1/sqrt(4 - x^2)"), "asin(x/2)");
+    assert_eq!(integral("1/sqrt(9 - 4x^2)"), "asin(2*x/3)/2");
+    assert_eq!(integral("1/sqrt(1 + x^2)"), "asinh(x)");
+    assert_eq!(integral("1/sqrt(2 + 3x^2)"), "asinh(x*sqrt(6)/2)*sqrt(3)/3");
+}
+
+#[test]
+fn roots_of_a_function_by_substitution() {
+    assert_eq!(integral("sqrt(sin(x))*cos(x)"), "2*sqrt(sin(x))^3/3");
+    assert_eq!(integral("cbrt(sin(x))*cos(x)"), "3*cbrt(sin(x))^4/4");
+    assert_eq!(integral("x*sqrt(x^2 + 1)"), "sqrt(x^2 + 1)^3/3");
+    assert_eq!(integral("x*cbrt(x^2 + 1)"), "3*cbrt(x^2 + 1)^4/8");
+    assert_eq!(integral("cos(x)/sqrt(sin(x))"), "2*sqrt(sin(x))");
+    assert_eq!(integral("(3x + 2)^(-1/2)"), "2*(3*x + 2)^(1/2)/3");
+    assert_eq!(integral("(3x + 2)^(2/3)"), "(3*x + 2)^(5/3)/5");
+}
+
+#[test]
+fn products_by_parts_and_expansion() {
+    assert_eq!(integral("x*atan(x)"), "(x^2*atan(x) - x + atan(x))/2");
+    assert_eq!(integral("atan(x)"), "x*atan(x) - ln(abs(x^2 + 1))/2");
+    assert_eq!(integral("ln(x)^2"), "x*ln(x)^2 - 2*x*ln(x) + 2*x");
+    assert_eq!(integral("(x + 1)*(x + 2)*cos(x)"), "x^2*sin(x) + 3*x*sin(x) + 2*x*cos(x) + 3*cos(x)");
+    assert_eq!(integral("sin(x)*(cos(x) + 1)^2"), "sin(x)^2 - cos(x)^3/3 - cos(x)");
+    assert_eq!(integral("1/(x*ln(x))"), "ln(abs(ln(x)))");
+}
+
+#[test]
 fn not_found_says_so() {
     // decision 3: these methods can't tell "none exists" from "not found", and say which
     for text in ["sin(x)/x", "sec(x)*csc(x)^3", "x*sin(x)^2"] {
