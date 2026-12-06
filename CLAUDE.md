@@ -23,6 +23,9 @@ a new file in `docs/design/` with the same header as the others, plus a line in 
 - Full test tier, when a step finishes (~2 min): `cargo test --workspace --all-features`
   (adds every `tests/stress.rs`; debug on purpose, since the 1 MB stack limit is about
   debug builds), then `PROPTEST_CASES=20000 cargo test --release --test properties`.
+- Mutation testing (O8j; days, unattended, not a gate): `cargo mutants-all`, then
+  `cargo mutants-again` after adding tests; the gaps are in `target/mutants/mutants.out/missed.txt`
+  (aliases in `.cargo/config.toml`).
 - Lint (must be clean): `cargo clippy --all-targets --all-features -- -D warnings`
   (`--all-features` so the stress files are linted too)
 - Format: `cargo fmt`

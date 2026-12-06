@@ -1,0 +1,20 @@
+# Cargo aliases for the project's long, unattended checks.
+
+[alias]
+# O8j: mutation testing over all of mathcore. Every mutant is a full build plus mathcore's
+# whole test suite, so the run takes many hours: start it and leave it. Each test timeout is
+# twice the clean run's time (a hang counts as caught), three mutants at once, rustc lints
+# capped so a mutant isn't refused for a warning. The report goes to
+# target/mutants/mutants.out/: missed.txt is the list of gaps (code no test checks),
+# caught.txt, timeout.txt, unviable.txt and outcomes.json the rest. Extra flags pass
+# through: `cargo mutants-all -j 2`, `cargo mutants-all --file 'crates/mathcore/src/exact/*'`.
+mutants-all = [
+    "mutants", "--package", "mathcore", "--output", "target/mutants",
+    "--cap-lints", "true", "--timeout-multiplier", "2", "--jobs", "3",
+]
+# The same, but skipping every mutant an earlier run caught: run it after adding tests, to
+# check the missed ones again without redoing the whole run.
+mutants-again = [
+    "mutants", "--package", "mathcore", "--output", "target/mutants",
+    "--cap-lints", "true", "--timeout-multiplier", "2", "--jobs", "3", "--iterate",
+]
