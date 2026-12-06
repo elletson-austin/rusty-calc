@@ -789,7 +789,7 @@ impl Plot {
             PlotKind::Critical => format!("critical {}", self.text()),
             PlotKind::Extrema => {
                 let search = self.extrema_of().expect("a Plot with PlotKind::Extrema has a search");
-                format!("extrema {} on {}", self.text(), search.constraint)
+                format!("extrema {}", search.constraint)
             }
             PlotKind::Solution => {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;

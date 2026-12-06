@@ -87,7 +87,7 @@ fn the_extrema_line_goes_under_a_surface_and_reads_as_a_plot() {
     let Item::Plot(plot) = &doc.reading_of(ids[1]).unwrap().item else { panic!("a plot") };
     assert_eq!(plot.kind(), PlotKind::Extrema);
     assert_eq!(plot.text(), "z = x + y");
-    assert_eq!(plot.label(), "extrema z = x + y on x^2 + y^2 = 1");
+    assert_eq!(plot.label(), "extrema x^2 + y^2 = 1");
     assert_eq!(doc.reading_of(ids[1]).unwrap().warning, None);
 }
 

@@ -719,6 +719,25 @@ fn critical_points_on_the_surface_and_the_contours() {
     }
 }
 
+/// Front S: `extrema on x^2 + y^2 = 1` under z = x + y: the circle on the plane z = x + y
+/// in 3D and flat in 2D, a dot and max or min at the two points.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn extrema_on_a_constraint_curve() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "z = x + y\n    extrema on x^2 + y^2 = 1\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -2 2", "range y -2 2"]);
+        let flat = shot(&mut harness, "2d_extrema", scale);
+        assert_all_plots_visible(&harness, &flat);
+        run(&mut harness, &["view 3d", "range x -2 2", "range y -2 2", "range z -3 3"]);
+        let shot3 = shot(&mut harness, "3d_extrema", scale);
+        assert_all_plots_visible(&harness, &shot3);
+    }
+}
+
 /// The textbook picture: level curves, and the gradient crossing them.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
