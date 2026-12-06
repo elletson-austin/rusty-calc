@@ -74,7 +74,7 @@ fn the_check_sees_a_path_that_reaches_up() {
 // and stay so: an edge that goes up is moved down, never listed. A list may only shrink.
 
 /// The files directly in `src/`. `lib.rs` re-exports everything and is the top.
-const TOP_RANKS: [(&str, u32); 28] = [
+const TOP_RANKS: [(&str, u32); 29] = [
     ("settled", 0),
     ("jacobian", 0),
     ("derivative_paths", 1),
@@ -98,6 +98,7 @@ const TOP_RANKS: [(&str, u32); 28] = [
     ("hessdet", 8),
     ("critical_exact", 9),
     ("critical", 10),
+    ("constrained", 9),
     ("meaning", 8),
     ("solve", 8),
     ("ode", 8),
@@ -109,7 +110,7 @@ const TOP_RANKS: [(&str, u32); 28] = [
 /// import goes; never add one (give the file a better rank, or move the code).
 const TOP_EXEMPT: [(&str, &str); 0] = [];
 
-const NUMERIC_RANKS: [(&str, u32); 16] = [
+const NUMERIC_RANKS: [(&str, u32); 17] = [
     ("grid", 1),
     ("ticks", 1),
     ("random", 1),
@@ -122,6 +123,7 @@ const NUMERIC_RANKS: [(&str, u32); 16] = [
     ("root_sum", 5),
     ("compile", 6),
     ("dual", 7),
+    ("find_constrained", 8),
     ("find_critical", 7),
     ("find_roots", 7),
     ("wgsl", 7),

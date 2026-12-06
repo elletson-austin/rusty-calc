@@ -11,6 +11,7 @@ pub(crate) mod compile;
 pub(crate) mod complex;
 pub(crate) mod contours;
 pub(crate) mod dual;
+pub(crate) mod find_constrained;
 pub(crate) mod find_critical;
 pub(crate) mod find_roots;
 pub(crate) mod grid;

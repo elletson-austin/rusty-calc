@@ -31,6 +31,7 @@ mod lang;
 mod numeric;
 
 mod axis;
+mod constrained;
 mod critical;
 mod critical_exact;
 mod defined;
@@ -93,6 +94,7 @@ pub use numeric::contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, MAX_LEVELS, Segment2, contour_levels, contour_levels_within,
     effective_multiplier, marching_squares,
 };
+pub use numeric::find_constrained::MAX_POINTS as MAX_CONSTRAINED_POINTS;
 pub use numeric::find_critical::MAX_POINTS as MAX_CRITICAL_POINTS;
 pub use numeric::find_roots::{MAX_ROOTS, RootScan, SAMPLES, find_roots};
 pub use numeric::grid::{Grid, linspace};
@@ -112,6 +114,10 @@ pub use ode::{
 pub use solve::{Answer, NumericRoots, solve_in, solve_with};
 
 pub use axis::{Axis, Point};
+pub use constrained::{
+    CURVE_SAMPLES, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, ConstrainedVerdict,
+    SingularPoint, constrained_word,
+};
 pub use critical::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
 pub use critical_exact::{ExactCritical, ExactOutcome, ExactPoint, INDEX_TRIES, exact_critical};
 pub use defined::Definitions;
