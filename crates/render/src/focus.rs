@@ -8,7 +8,7 @@
 //! when the hovered curve or the view changes, not every frame.
 
 use document::{ObjectId, Plane, Plot, PlotKind, format_g};
-use mathcore::{BinOp, Compiled, Expr, compile, diff, find_roots};
+use mathcore::{BinOp, Compiled, Expr, Parametric, compile, diff, find_roots};
 
 use crate::meshes::{Range, curve_axis_in_plane, region_test};
 use crate::readout::PlanePoint;
@@ -20,6 +20,8 @@ pub const MAX_CROSSING_CURVES: usize = 8;
 /// A curve costing more nodes per evaluation than this is not searched (`find_roots`
 /// evaluates 4001 times per search).
 pub const COST_LIMIT: f64 = 2000.0;
+/// How many points of a parametric curve are tried against the cursor (a polyline).
+pub const PARAMETRIC_SAMPLES: usize = 512;
 /// How near the cursor a curve must pass to be the hovered one, in points.
 pub const HOVER_REACH: f64 = 8.0;
 
@@ -51,9 +53,61 @@ fn plain_curve(plot: &Plot, plane: Plane) -> Option<mathcore::Axis> {
     curve_axis_in_plane(eq, plane)
 }
 
+/// Whether `plot` is a parametric curve lying flat in `plane` (not restricted, not a fixed
+/// point), cheap enough to sample.
+fn plain_parametric(plot: &Plot, plane: Plane) -> Option<&Parametric> {
+    if !matches!(plot.kind(), PlotKind::Parametric) || region_test(plot).is_some() {
+        return None;
+    }
+    let curve = plot.parametric_curve()?;
+    (curve.cost_per_point() <= COST_LIMIT && curve.is_flat_along(plane.axes().2)).then_some(curve)
+}
+
+/// The curve's points in the plane, `PARAMETRIC_SAMPLES` of them over its t range, and
+/// whether they close up (the last is the first).
+fn plane_samples(curve: &Parametric, plane: Plane) -> (Vec<PlanePoint>, bool) {
+    let (h, v, _) = plane.axes();
+    let (lo, hi) = curve.t_range;
+    let points: Vec<PlanePoint> = (0..PARAMETRIC_SAMPLES)
+        .map(|i| {
+            let t = lo + (hi - lo) * i as f64 / (PARAMETRIC_SAMPLES - 1) as f64;
+            let point = curve.point(t);
+            (point[h.index()], point[v.index()])
+        })
+        .collect();
+    let span = (hi - lo).abs().max(1.0);
+    let closed = points
+        .first()
+        .zip(points.last())
+        .is_some_and(|(a, b)| (a.0 - b.0).abs() <= 1e-9 * span && (a.1 - b.1).abs() <= 1e-9 * span);
+    (points, closed)
+}
+
+/// How far, in points, the cursor is from the curve's polyline (`pixel`: a point in world units).
+fn distance_to_polyline(points: &[PlanePoint], cursor: PlanePoint, pixel: (f64, f64)) -> f64 {
+    let scaled = |p: &PlanePoint| ((p.0 - cursor.0) / pixel.0, (p.1 - cursor.1) / pixel.1);
+    points
+        .windows(2)
+        .filter_map(|w| {
+            let (a, b) = (scaled(&w[0]), scaled(&w[1]));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let length_squared = dx * dx + dy * dy;
+            // the nearest point of the segment to the cursor (the origin here)
+            let along = if length_squared > 0.0 {
+                (-(a.0 * dx + a.1 * dy) / length_squared).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let distance = (a.0 + along * dx).hypot(a.1 + along * dy);
+            distance.is_finite().then_some(distance)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
 /// The curve nearest the cursor, if one passes within `HOVER_REACH` points. `pixel` is the size
 /// of one point in world units, (horizontal, vertical). The distance is perpendicular to the
 /// curve (its slope read through dual numbers), so a steep curve is as easy to catch as a flat one.
+/// A parametric curve is a polyline of `PARAMETRIC_SAMPLES` points.
 #[must_use]
 pub fn curve_under_cursor<'a>(
     plots: impl IntoIterator<Item = (ObjectId, &'a Plot)>,
@@ -64,6 +118,13 @@ pub fn curve_under_cursor<'a>(
     let (h_axis, _, _) = plane.axes();
     let mut best: Option<(f64, ObjectId)> = None;
     for (id, plot) in plots {
+        if let Some(curve) = plain_parametric(plot, plane) {
+            let distance = distance_to_polyline(&plane_samples(curve, plane).0, cursor, pixel);
+            if distance <= HOVER_REACH && best.is_none_or(|(d, _)| distance < d) {
+                best = Some((distance, id));
+            }
+            continue;
+        }
         let Some(input_axis) = plain_curve(plot, plane) else { continue };
         let eq = plot.equation()?;
         // along = the input's coordinate and size of a point; across = the output's
@@ -99,6 +160,9 @@ pub fn focus_marks<'a>(
     h_range: Range,
     v_range: Range,
 ) -> Vec<Mark> {
+    if let Some(curve) = plain_parametric(target, plane) {
+        return parametric_marks(curve, plane, h_range, v_range);
+    }
     let Some(input_axis) = plain_curve(target, plane) else { return Vec::new() };
     let eq = target.equation().expect("a plain curve has an equation");
     let (h_axis, _, _) = plane.axes();
@@ -183,6 +247,83 @@ pub fn focus_marks<'a>(
             if add(&mut marks, MarkKind::Crossing, p, text(p), x) {
                 kept += 1;
             }
+        }
+    }
+    marks
+}
+
+/// The marks on a parametric curve over its t range, inside the view: where it turns along
+/// each axis of the plane (the extrema of x(t) and of y(t): `max y (0, 1)`, `min x (-1, 0)`),
+/// then where it crosses an axis (x(t) = 0, y(t) = 0), and no crossings with other curves
+/// (two parametric curves meet at different t, which has no single search). A crossing at
+/// the same point as an extremum is that extremum. At most `MAX_MARKS_PER_KIND` extrema per
+/// component and crossings per axis; a closed curve wraps t, so its start is not an end.
+fn parametric_marks(curve: &Parametric, plane: Plane, h_range: Range, v_range: Range) -> Vec<Mark> {
+    let (h, v, _) = plane.axes();
+    let (lo, hi) = curve.t_range;
+    let closed = plane_samples(curve, plane).1;
+    let inside =
+        |p: PlanePoint| (h_range.0..=h_range.1).contains(&p.0) && (v_range.0..=v_range.1).contains(&p.1);
+    let at = |t: f64| {
+        let point = curve.point(t);
+        (point[h.index()], point[v.index()])
+    };
+    let text = |p: PlanePoint| format!("({}, {})", number(p.0), number(p.1));
+    let mut marks: Vec<Mark> = Vec::new();
+    let add = |marks: &mut Vec<Mark>, kind: MarkKind, p: PlanePoint, label: String| {
+        let same = |m: &Mark| {
+            (m.point.0 - p.0).abs() <= 1e-9 * (1.0 + p.0.abs())
+                && (m.point.1 - p.1).abs() <= 1e-9 * (1.0 + p.1.abs())
+        };
+        if inside(p) && p.0.is_finite() && p.1.is_finite() && !marks.iter().any(same) {
+            marks.push(Mark { kind, point: p, label });
+            true
+        } else {
+            false
+        }
+    };
+    let delta = (hi - lo) * 1e-4;
+    // t's neighbour beyond `t`: wrapped round on a closed curve, none past an open end
+    let neighbour = |t: f64| -> Option<f64> {
+        if t < lo || t > hi {
+            closed.then_some(if t < lo { t + (hi - lo) } else { t - (hi - lo) })
+        } else {
+            Some(t)
+        }
+    };
+    // the components in the plane, as (index in the plane, name for the labels)
+    let components = [(h, h.name()), (v, v.name())];
+    for (axis, name) in components {
+        let component = &curve.components[axis.index()];
+        let Ok(derivative) = diff(component, "t") else { continue };
+        let Ok(d) = compile(&derivative, &["t"]) else { continue };
+        let value = |t: f64| curve.point(t)[axis.index()];
+        let mut kept = 0;
+        for t in roots(&d, curve.t_range) {
+            if kept == MAX_MARKS_PER_KIND {
+                break;
+            }
+            let (Some(before), Some(after)) = (neighbour(t - delta), neighbour(t + delta)) else { continue };
+            let (y, before, after) = (value(t), value(before), value(after));
+            let kind = if y > before && y > after {
+                MarkKind::Maximum
+            } else if y < before && y < after {
+                MarkKind::Minimum
+            } else {
+                continue; // an inflection, or a plateau
+            };
+            let p = at(t);
+            let word = if kind == MarkKind::Maximum { "max" } else { "min" };
+            if add(&mut marks, kind, p, format!("{word} {name} {}", text(p))) {
+                kept += 1;
+            }
+        }
+    }
+    for (axis, _) in components {
+        let Ok(f) = compile(&curve.components[axis.index()], &["t"]) else { continue };
+        for t in roots(&f, curve.t_range).into_iter().take(MAX_MARKS_PER_KIND) {
+            let p = at(t);
+            add(&mut marks, MarkKind::Zero, p, text(p));
         }
     }
     marks

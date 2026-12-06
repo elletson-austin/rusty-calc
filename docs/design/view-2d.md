@@ -80,7 +80,7 @@ A light theme (light paper was offered and set aside); a polar grid for polar pl
   version) is no longer shown; both are made from one `Reading` per plot. The curve names at
   the end of 2D curves (the `AboveLeft` labels) are gone: they are the legend's rows. The dots
   on curves at the cursor stay (a row's `marker`).
-- **Not built**: everything under "Still open". The background is still 0.1 grey, not #151617.
+- **Not built**: everything under "Still open". (The background was 0.1 grey, not #151617, until the U bundle below.)
 
 ## Typeset legend formulas as built (round 8)
 
@@ -125,7 +125,7 @@ name labels, tick numbers on 5-unit lines. Test: `screens.rs` `the_legends_formu
   Curve, one input, unrestricted, evaluation cost at most `COST_LIMIT` = 2000) whose
   perpendicular distance to the cursor is least and within `HOVER_REACH` = 8 points; the
   slope comes from `Equation::gradient_at`, so steep parts are caught from the side.
-  Parametric curves, ODE solutions, contours: not focusable yet.
+  ODE solutions and contours: not focusable yet (parametric curves are, see the U bundle).
 - **Drawn** as one more draw item (`Key::Focus`, `Signature::Focus`, `Frame::with_focus`,
   appended last): `focus_mesh` is the plot's own mesh with colour moved 45% to white and
   width x1.7 (`FOCUS_WIDTH_FACTOR`), no labels.
@@ -195,3 +195,50 @@ second, the same constant as 3D, so it feels the same at any zoom; `seconds` is 
 `MAX_STEP_SECONDS`. Keys count as taking control (`took_control`), so fixed ranges go back to
 the camera. The viewport repaints while a key is held in 2D too. Keys are ignored while a text
 box has focus (`collect_input`, unchanged). Tests: `render/tests/navigation.rs`, `wasd_*`.
+
+## U bundle: equal scales, the background, parametric focus (2026-12-05, as built)
+
+**Equal scales (the user's call).** One unit is the same length on both axes in a 2D view.
+What was already so: a camera with no fixed ranges (`Camera2D`: visible height `distance`,
+width `distance` x aspect). What changed: both ranges fixed (`range x -4 4`, `range y -4 4`)
+used to stretch to exactly those ranges, so a circle came out an ellipse in a window of another
+shape. Now `render::widened` grows the range of the axis the window is longer on, about its
+center (the fixed ranges always stay visible); `Cameras::for_view(view, width, height)` fits
+the camera to the widened ranges, and `frame` uses the same ones (grid, sampling, picking,
+legend all read the frame's ranges). Pan and zoom start from the camera, which already is the
+widened view, so taking control (which clears the fixed ranges, as before) doesn't jump.
+- **Off:** `range stretch` (`range equal` is the default). Document state: `ViewState`'s
+  `stretch_2d` (so a default document is equal), `Command::EqualScales(bool)`, the action
+  `set_equal_scales`; saved after the settings marker as `range stretch` only when it is on
+  (an old file opens equal); View tab: the checkbox "Equal scales" under the 2D ranges. It
+  decides only what fixed ranges do: with none, nothing is stretched. `range auto` leaves it.
+- **Chosen, not asked:** the command is `range equal | stretch` (no new reserved word);
+  `Cameras::for_view` takes the window size (its callers: the viewport and the render tests);
+  the regression log's `range` usage message gained the new words (on purpose).
+- Tests: `render/tests/frame.rs` `fixed_ranges_widen_to_the_windows_shape`,
+  `widened_keeps_the_ranges_it_cannot_shape`, `fixed_ranges_are_the_region` (now `range
+  stretch`), `navigation.rs` `fixed_ranges_fit_the_camera`; `document/tests/script.rs`
+  (round trip, `only_stretching_is_written…`), `parse.rs`; screenshot
+  `a_circle_is_round_unless_the_view_stretches` (`equal_scales_*.png`, `stretched_*.png`).
+
+**The background is #151617** in 2D and 3D (one clear colour: `gpu.rs`'s `BACKGROUND`, in
+`Rgba8Unorm`, so the bytes over 255). The two other copies of it follow: the particles' fade
+target in `shaders.wgsl` and the label patches in `overlay.rs`. Screenshot test
+`the_background_is_151617` checks both corners; `drawn_above`'s background value became 22.
+
+**Parametric curves take focus.** `curve_under_cursor` also catches a parametric curve lying
+flat in the plane (not restricted, cost at most `COST_LIMIT`): `PARAMETRIC_SAMPLES` = 512
+points over its t range, the cursor's distance to the polyline in points (within
+`HOVER_REACH`). It is drawn brighter and wider by the same `focus_mesh`. Marks
+(`parametric_marks`): where it turns along each axis of the plane (maxima and minima of x(t)
+and y(t): roots of the component's derivative, classified by neighbours at t +- 1e-4 of the
+range; a closed curve wraps t, so a circle's start is not an end, an open curve's end is no
+extremum), labelled `max x (1, 0)`, `min y (0, -1)`; then where it crosses an axis (x(t) = 0,
+y(t) = 0), a plain dot; a crossing at the same point as an extremum is that extremum. Inside
+the view only; each kind capped at `MAX_MARKS_PER_KIND`; two components x two searches of 4001
+evaluations. **Left out:** crossings with other curves (two parametric curves meet at
+different t; there is no single search, and a graph against a parametric curve would need one
+root-find per component pair); an ODE solution or a contour is still not focusable.
+Tests: `render/tests/focus.rs` (circle, an open parabola, the view's edge and a curve out of
+the plane, the cursor), screenshot `a_hovered_parametric_curve_is_focused_and_marked`
+(`focus_parametric_*.png`).
