@@ -7,8 +7,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-05)
 
-**Next:** round 12's last step, C: O8j `cargo-mutants` alone (cas/ first, then exact/). C4i
-and R3 later. Most recent (2026-12-05), round 12 A and B: the U bundle (a bare `jacobian(F)`
+**Next:** C4i and R3 (not yet chosen). O8j is a command now, not an agent step: `cargo mutants-all`
+(unattended, ~2–3 days, not a gate; run when the machine is idle). Most recent (2026-12-05), round 12 A and B: the U bundle (a bare `jacobian(F)`
 row shown; `A/0`, `v/0` a division-by-zero error; the display column wraps; hessdet's J form
 traced and fixed; `display.md`, `derivatives.md`) and O8f, a `Var` type (`organization.md`).
 What each front offers next, alphabetically (details under "Fronts"):
@@ -23,7 +23,7 @@ What each front offers next, alphabetically (details under "Fronts"):
   growing into a changelog, the top of mathcore without layers, big files, `Expr`'s
   reach, the Risch scope, `_ =>` arms); O8a–O8k proposed fixes (ratchet tests, retiring
   the Python parity tests). Done: O7b, O7f, O7g, O8a–O8e, O8g–O8i, O8k; `meshes.rs`
-  split; `canon.rs`, `actions.rs` split (round 10); O7a (round 11); O8f (round 12). Left: O8j.
+  split; `canon.rs`, `actions.rs` split (round 10); O7a (round 11); O8f (round 12). O8j a command (round 12): `cargo mutants-all`, run when idle.
 - **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
@@ -216,7 +216,10 @@ details are.
   - Process:
     - O8i: done 2026-12-04: the parity tests are `tests/regression.rs` holding today's
       answers; `KNOWN_DIFFERENCES` and the Python scripts gone ("O8i as built").
-    - O8j: run `cargo-mutants` once on mathcore, to see which code no test checks.
+    - O8j: done as a command 2026-12-05 (round 12): `cargo mutants-all` (aliases in
+      `.cargo/config.toml`; 7,761 mutants, ~2–3 days at -j 3; gaps in
+      `target/mutants/mutants.out/missed.txt`; `cargo mutants-again` after adding tests). Not
+      yet run in full; a partial agent run on `exact/modp.rs` is unmerged (616a049).
     - O8k: done 2026-12-03: a "Checked by" line in 19 design files (not c4-solving,
       c3-integration, i2-trig-powers, editor, analysis' tests yet; no test that the named
       files exist).
