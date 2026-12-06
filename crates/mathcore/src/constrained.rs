@@ -17,10 +17,14 @@
 
 use crate::axis::Axis;
 use crate::cas::calculus::diff;
+pub use crate::constrained_exact::ConstrainedVerdict;
+use crate::constrained_exact::{
+    DrawnConstrained, ExactConstrained, constrained_in_window, exact_constrained,
+};
 use crate::defined::Definitions;
 use crate::equation::Equation;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::free_vars;
+use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::contours::{Segment2, marching_squares};
 use crate::numeric::find_constrained::{ConstrainedScan, Local, Problem, SEEDS_PER_SIDE, find_constrained};
@@ -45,23 +49,14 @@ pub struct ConstrainedSurface {
     pub surface: Equation,
     /// The constraint as typed: `x^2 + y^2 = 1`.
     pub constraint: String,
+    /// g = lhs − rhs, the constraint as g = 0.
+    expr: Expr,
     f: Compiled,
     fx: Compiled,
     fy: Compiled,
     g: Compiled,
     gx: Compiled,
     gy: Compiled,
-}
-
-/// What the second-order condition says at a point of the curve.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConstrainedVerdict {
-    Max,
-    Min,
-    /// f is higher on one side along the curve and lower on the other.
-    Neither,
-    /// Neither test could tell (f is flat along the curve to rounding).
-    Fails,
 }
 
 /// One extremum candidate: where, f there, λ (∇f = λ∇g), and the verdict.
@@ -125,7 +120,31 @@ impl ConstrainedSurface {
             g: compile(&expr, &names)?,
             gx: compile(&diff(&expr, names[0])?, &names)?,
             gy: compile(&diff(&expr, names[1])?, &names)?,
+            expr,
         })
+    }
+
+    /// Every extremum candidate on the curve, exactly and over the whole plane (not a range),
+    /// found by isolation or resultants and classified with exact numbers:
+    /// `constrained_exact.rs`. An error when no exact method answers; `find` is the numeric
+    /// search then.
+    pub fn exact(&self) -> Result<ExactConstrained> {
+        exact_constrained(&self.surface.expr, &self.expr, self.names())
+    }
+
+    /// The points of an exact answer inside `x` × `y`, in floating point (what to draw), and
+    /// whether the list was cut.
+    pub fn exact_in_window(
+        &self,
+        found: &ExactConstrained,
+        x: (f64, f64),
+        y: (f64, f64),
+    ) -> Result<(Vec<DrawnConstrained>, bool)> {
+        constrained_in_window(&self.surface.expr, &self.expr, self.names(), found, x, y)
+    }
+
+    fn names(&self) -> [&str; 2] {
+        [self.inputs[0].name(), self.inputs[1].name()]
     }
 
     fn problem(&self) -> Problem<'_> {

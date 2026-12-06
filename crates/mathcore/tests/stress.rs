@@ -1692,3 +1692,36 @@ fn exact_critical_points_of_hostile_surfaces_answer_or_refuse_on_half_the_stack(
         });
     }
 }
+
+#[test]
+fn exact_constrained_extrema_of_hostile_surfaces_answer_or_refuse_on_half_the_stack() {
+    // high degrees (over the resultant's cap), many factors, deep nesting, many points, a family
+    let high = (0..=9).map(|k| format!("x^{k}*y^{}", 9 - k)).collect::<Vec<_>>().join(" + ");
+    let factors = (1..=12).map(|k| format!("(x + {k}*y)")).collect::<Vec<_>>().join("*");
+    let deep = format!("{}x*y{}", "sin(".repeat(60), ")".repeat(60));
+    let many_points = "(x^2 - 1)*(x^2 - 4)*(x^2 - 9)*(y^2 - 1)*(y^2 - 4)*(y^2 - 9)".to_string();
+    let surfaces = [high.clone(), factors, deep, many_points, "sin(x)*sin(y) + cos(x*y)".to_string()];
+    let constraints = [
+        "x^2 + y^2 = 1".to_string(),
+        "x^7*y + y^7*x + x^3 + y^3 = 1".to_string(),
+        format!("{high} = 1"),
+        "sin(x) + y = 0".to_string(),
+        "x*y = 0".to_string(),
+        "x^200 + y^200 = 1".to_string(),
+    ];
+    for text in &surfaces {
+        for constraint in &constraints {
+            let (text, constraint) = (text.clone(), constraint.clone());
+            on_stack(1 << 19, 20, move || {
+                if let Ok(e) = parse_equation(&format!("z = {text}"))
+                    && let Ok(search) =
+                        mathcore::ConstrainedSurface::new(&e, &constraint, &mathcore::Definitions::default())
+                    && let Ok(found) = search.exact()
+                {
+                    assert!(found.points.len() <= mathcore::MAX_STATIONARY_POINTS);
+                    let _ = search.exact_in_window(&found, (-10.0, 10.0), (-10.0, 10.0));
+                }
+            });
+        }
+    }
+}

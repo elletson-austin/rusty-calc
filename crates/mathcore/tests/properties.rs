@@ -2818,6 +2818,48 @@ proptest! {
     }
 }
 
+// Exact constrained extrema (docs/design/constrained-extrema.md, "Exact extrema"): wherever the
+// exact method answers, each point is on the curve and has h = f_x·g_y − f_y·g_x = 0 (to 1e-9,
+// evaluated in floats from the exact coordinates), the answer is deterministic, and λ is what
+// ∇f = λ∇g says.
+proptest! {
+    #[test]
+    fn exact_constrained_points_are_on_the_curve_with_parallel_gradients(
+        c in prop::array::uniform6(-3i32..4),
+        k in prop::array::uniform3(-2i32..3),
+        r in 1i32..5,
+    ) {
+        let f = format!("z = {}x^2 + {}x*y + {}y^2 + {}x + {}y", c[0], c[1], c[2], c[3], c[4]);
+        // a conic (circle, ellipse, hyperbola or a line pair) so that resultants have work
+        let constraint = format!("x^2 + {}x*y + {}y^2 + {}x = {r}", k[0], k[1].abs() + 1, k[2]);
+        let surface = mathcore::parse_equation(&f).unwrap();
+        let search = mathcore::ConstrainedSurface::new(&surface, &constraint, &mathcore::Definitions::default()).unwrap();
+        if let Ok(found) = search.exact() {
+            prop_assert_eq!(&search.exact().unwrap(), &found);
+            let g = parse(&format!("x^2 + {}x*y + {}y^2 + {}x - {r}", k[0], k[1].abs() + 1, k[2])).unwrap();
+            let names = ["x", "y"];
+            let value = |e: &mathcore::Expr, at: &[f64]| compile(e, &names).unwrap().eval(at);
+            let (fx, fy) = (diff(&surface.expr, "x").unwrap(), diff(&surface.expr, "y").unwrap());
+            let (gx, gy) = (diff(&g, "x").unwrap(), diff(&g, "y").unwrap());
+            for p in &found.points {
+                prop_assert!(p.indices.is_empty(), "{}: a family in a polynomial", f);
+                let at: Vec<f64> = p.at.iter().map(|c| compile(c, &[]).unwrap().eval(&[])).collect();
+                let scale = 1.0 + at.iter().map(|v| v.abs().powi(3)).sum::<f64>();
+                prop_assert!(value(&g, &at).abs() < 1e-9 * scale, "{} on {}: g at {:?}", f, constraint, at);
+                let h = value(&fx, &at) * value(&gy, &at) - value(&fy, &at) * value(&gx, &at);
+                prop_assert!(h.abs() < 1e-9 * scale * scale, "{} on {}: h = {} at {:?}", f, constraint, h, at);
+                for o in &p.outcomes {
+                    if let mathcore::ConstrainedKind::Regular { lambda, .. } = &o.kind {
+                        let l = compile(lambda, &[]).unwrap().eval(&[]);
+                        prop_assert!((value(&fx, &at) - l * value(&gx, &at)).abs() < 1e-8 * scale * (1.0 + l.abs()));
+                        prop_assert!((value(&fy, &at) - l * value(&gy, &at)).abs() < 1e-8 * scale * (1.0 + l.abs()));
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Critical points (docs/design/critical-points.md): what the search reports is where ∇f = 0,
 // inside the range it was given.
 proptest! {

@@ -32,6 +32,7 @@ mod numeric;
 
 mod axis;
 mod constrained;
+mod constrained_exact;
 mod critical;
 mod critical_exact;
 mod defined;
@@ -39,6 +40,7 @@ mod definitions;
 mod derivative_paths;
 mod eigen;
 mod equation;
+mod exact_points;
 mod field_ops;
 mod hessdet;
 mod jacobian;
@@ -118,8 +120,14 @@ pub use constrained::{
     CURVE_SAMPLES, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, ConstrainedVerdict,
     SingularPoint, constrained_word,
 };
+pub use constrained_exact::{
+    ConstrainedKind, DrawnConstrained, ExactConstrained, ExactConstrainedOutcome, ExactConstrainedPoint,
+    exact_constrained,
+};
 pub use critical::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
-pub use critical_exact::{ExactCritical, ExactOutcome, ExactPoint, INDEX_TRIES, exact_critical};
+pub use critical_exact::{
+    DrawnPoint, ExactCritical, ExactOutcome, ExactPoint, INDEX_TRIES, exact_critical, exact_in_window,
+};
 pub use defined::Definitions;
 pub use definitions::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
@@ -131,6 +139,7 @@ pub use derivative_paths::{
 };
 pub use eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
 pub use equation::{Equation, graph_of, parse_equation, parse_equation_with};
+pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS};
 pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
 pub use jacobian::{MAX_JACOBIAN_NODES, at as jacobian_at, partials as jacobian_partials};
 pub use linearization::linearize;

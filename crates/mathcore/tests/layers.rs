@@ -74,7 +74,7 @@ fn the_check_sees_a_path_that_reaches_up() {
 // and stay so: an edge that goes up is moved down, never listed. A list may only shrink.
 
 /// The files directly in `src/`. `lib.rs` re-exports everything and is the top.
-const TOP_RANKS: [(&str, u32); 29] = [
+const TOP_RANKS: [(&str, u32); 31] = [
     ("settled", 0),
     ("jacobian", 0),
     ("derivative_paths", 1),
@@ -97,8 +97,10 @@ const TOP_RANKS: [(&str, u32); 29] = [
     ("restrict", 8),
     ("hessdet", 8),
     ("critical_exact", 9),
+    ("exact_points", 8),
+    ("constrained_exact", 9),
     ("critical", 10),
-    ("constrained", 9),
+    ("constrained", 10),
     ("meaning", 8),
     ("solve", 8),
     ("ode", 8),

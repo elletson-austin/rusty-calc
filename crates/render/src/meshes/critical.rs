@@ -5,7 +5,9 @@
 
 use super::{Label, Mesh, Place, Region, Shape, point_shown};
 use document::{Plot, format_g};
-use mathcore::{Axis, CriticalSurface, MAX_CRITICAL_POINTS, Point, verdict_word};
+use mathcore::{
+    Axis, CriticalPoint, CriticalPoints, CriticalSurface, MAX_CRITICAL_POINTS, Point, verdict_word,
+};
 
 /// Dots on the surface (3D, at (x, y, f(x, y))) or on the contours (2D, flat in the plane),
 /// each labelled `max`, `min`, `saddle` or `test fails`. The search covers the region's
@@ -24,7 +26,20 @@ pub(super) fn critical_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
             (visible(a)?, visible(b)?)
         }
     };
-    let found = search.find(x, y).ok()?;
+    // the exact points inside the window when ∇f = 0 can be solved exactly (families
+    // enumerated over it), else the numeric search
+    let exact = search.exact().ok().and_then(|e| search.exact_in_window(&e, x, y).ok());
+    let found = match &exact {
+        Some((points, cut)) => CriticalPoints {
+            points: points
+                .iter()
+                .map(|p| CriticalPoint { at: p.at, value: p.value, verdict: p.verdict })
+                .collect(),
+            truncated: *cut,
+        },
+        None => search.find(x, y).ok()?,
+    };
+    let approximate = if exact.is_some() { "" } else { ", approximate" };
     let mut labels = Vec::new();
     for point in &found.points {
         let mut at: Point = [0.0; 3];
@@ -42,7 +57,7 @@ pub(super) fn critical_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     }
     let note = if found.points.is_empty() {
         Some(format!(
-            "no critical points found in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}, approximate",
+            "no critical points found in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}{approximate}",
             format_g(x.0, 6),
             format_g(x.1, 6),
             format_g(y.0, 6),

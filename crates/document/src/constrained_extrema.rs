@@ -4,12 +4,13 @@
 //! `extrema(f, g = c)` prints one line per point of the constraint curve g = c in the view
 //! where f has a constrained maximum or minimum (Lagrange: ∇f = λ∇g), `(x, y) ≈ (1, 1),
 //! z ≈ 2, λ ≈ 0.5: max`, after a line that says the range and that the answer is
-//! approximate. Points where g's gradient is 0 are listed apart. Nothing in the document
+//! approximate (or, when the equations can be solved exactly, `(x, y) = (√2/2, √2/2), z = √2,
+//! λ = √2/2: max` over the whole plane). Points where g's gradient is 0 are listed apart. Nothing in the document
 //! changes.
 
 use mathcore::{
-    ConstrainedExtrema, ConstrainedSurface, Equation, MAX_CONSTRAINED_POINTS, constrained_word,
-    parse_equation_with, split_tuple,
+    ConstrainedExtrema, ConstrainedKind, ConstrainedSurface, Equation, ExactConstrained,
+    MAX_CONSTRAINED_POINTS, constrained_word, parse_equation_with, split_tuple,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -46,6 +47,14 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Err(why) => return fail(doc, why),
     };
     let [a, b] = search.inputs;
+    // exact first, over the whole plane; when no exact method answers, the numeric search
+    if let Ok(exact) = search.exact() {
+        let lines = exact_lines(&surface, &exact, [a.name(), b.name()]);
+        let info = |text: String| Message { level: Level::Info, text };
+        let mut messages = vec![info(exact_header(&exact, &search.constraint))];
+        messages.extend(lines.iter().cloned().map(info));
+        return Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) };
+    }
     let (x, y) = (doc.view().range_in(a), doc.view().range_in(b));
     let found = match search.find(x, y) {
         Ok(found) => found,
@@ -68,6 +77,65 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));
     Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
+}
+
+/// The line before an exact answer, saying how it was found: `extrema on x^2 + y^2 = 1,
+/// exact (isolation):`, `…, exact (resultants), infinitely many:`, `no extrema on …, exact`.
+fn exact_header(found: &ExactConstrained, constraint: &str) -> String {
+    let how = match found.method() {
+        "" => String::new(),
+        method => format!(" ({method})"),
+    };
+    if found.points.is_empty() {
+        format!("no extrema on {constraint}, exact{how}")
+    } else if found.infinite() {
+        format!("extrema on {constraint}, exact{how}, infinitely many:")
+    } else {
+        format!("extrema on {constraint}, exact{how}:")
+    }
+}
+
+/// One line per exact point: `(x, y) = (1, 1), z = 2, λ = 0.5: max`; a singular point of the
+/// constraint says so; a family says its whole numbers in braces and lists each outcome its
+/// indices give.
+fn exact_lines(surface: &Equation, found: &ExactConstrained, names: [&str; 2]) -> Vec<String> {
+    found
+        .points
+        .iter()
+        .map(|p| {
+            let family = if p.indices.is_empty() {
+                String::new()
+            } else {
+                format!(" {{{} in Z}}", p.indices.join(", "))
+            };
+            let outcomes: Vec<String> = p
+                .outcomes
+                .iter()
+                .map(|o| match &o.kind {
+                    ConstrainedKind::Regular { lambda, verdict } => {
+                        format!(
+                            "{} = {}, λ = {lambda}: {}",
+                            surface.output,
+                            o.value,
+                            constrained_word(*verdict)
+                        )
+                    }
+                    ConstrainedKind::Singular => format!(
+                        "{} = {}: singular point of the constraint (its gradient is 0)",
+                        surface.output, o.value
+                    ),
+                })
+                .collect();
+            format!(
+                "({}, {}) = ({}, {}){family}, {}",
+                names[0],
+                names[1],
+                p.at[0],
+                p.at[1],
+                outcomes.join(", or ")
+            )
+        })
+        .collect()
 }
 
 /// One line per point: `(x, y) ≈ (1, 1), z ≈ 2, λ ≈ 0.5: max`; then the singular points of

@@ -19,11 +19,39 @@ fn extrema_prints_a_line_per_point_with_lambda() {
     assert_eq!(
         printed(&s, "extrema(x + y, x^2 + y^2 = 1)"),
         [
-            "extrema on x^2 + y^2 = 1 in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate:",
-            "(x, y) ≈ (-0.707107, -0.707107), z ≈ -1.41421, λ ≈ -0.707107: min",
-            "(x, y) ≈ (0.707107, 0.707107), z ≈ 1.41421, λ ≈ 0.707107: max",
+            "extrema on x^2 + y^2 = 1, exact (isolation):",
+            "(x, y) = (-sqrt(2)/2, -sqrt(2)/2), z = -sqrt(2), λ = -sqrt(2)/2: min",
+            "(x, y) = (sqrt(2)/2, sqrt(2)/2), z = sqrt(2), λ = sqrt(2)/2: max",
         ]
     );
+}
+
+#[test]
+fn a_constraint_with_no_exact_method_falls_through_to_the_numeric_search() {
+    let lines = printed(&Session::default(), "extrema(x + y, sin(x) + sin(y) = 1)");
+    assert!(lines[0].starts_with("extrema on sin(x) + sin(y) = 1 in -10 ≤ x ≤ 10"), "{lines:?}");
+    assert!(lines[0].ends_with("approximate:"), "{lines:?}");
+    assert!(lines[1].contains(" ≈ "), "{lines:?}");
+}
+
+#[test]
+fn exact_extrema_of_the_textbook_cases() {
+    let s = Session::default();
+    // x²y on x² + y² = 3: max 2 at (±√2, 1), min −2 at (±√2, −1), and (0, ±√3) with z = 0
+    let lines = printed(&s, "extrema(x^2*y, x^2 + y^2 = 3)");
+    assert_eq!(lines[0], "extrema on x^2 + y^2 = 3, exact (isolation and resultants):");
+    assert_eq!(lines.len(), 7, "{lines:?}");
+    assert!(lines.contains(&"(x, y) = (sqrt(2), 1), z = 2, λ = 1: max".to_string()), "{lines:?}");
+    assert!(lines.contains(&"(x, y) = (-sqrt(2), -1), z = -2, λ = -1: min".to_string()), "{lines:?}");
+    assert_eq!(printed(&s, "extrema(x^2 + y^2, x + y = 1)")[1], "(x, y) = (0.5, 0.5), z = 0.5, λ = 1: min");
+}
+
+#[test]
+fn a_family_of_exact_extrema_lists_each_outcome() {
+    // y on y + sin x = 0: the extrema of −sin x, at x = π/2 + π·m
+    let lines = printed(&Session::default(), "extrema(y + 0*x, y + sin(x) = 0)");
+    assert_eq!(lines[0], "extrema on y + sin(x) = 0, exact (isolation), infinitely many:");
+    assert!(lines[1].contains("{m in Z}") && lines[1].contains(": min, or ") && lines[1].contains(": max"));
 }
 
 #[test]
@@ -34,7 +62,7 @@ fn a_function_name_and_an_equation_work_too() {
     assert_eq!(lines.len(), 5, "{lines:?}");
     assert_eq!(lines.iter().filter(|l| l.ends_with(": max")).count(), 2);
     assert_eq!(lines.iter().filter(|l| l.ends_with(": min")).count(), 2);
-    assert!(lines[1].starts_with("(x, y) ≈ (-1, -1), z ≈ 1, λ ≈ 0.5"), "{lines:?}");
+    assert!(lines[1].starts_with("(x, y) = (-1, -1), z = 1, λ = 0.5"), "{lines:?}");
     assert_eq!(printed(&s, "extrema(z = x*y, x^2 + y^2 = 2)"), lines);
 }
 
@@ -44,7 +72,7 @@ fn a_singular_point_of_the_constraint_is_listed_apart() {
     assert!(
         lines
             .iter()
-            .any(|l| l == "(x, y) ≈ (0, 0), z ≈ 0: singular point of the constraint (its gradient is 0)"),
+            .any(|l| l == "(x, y) = (0, 0), z = 0: singular point of the constraint (its gradient is 0)"),
         "{lines:?}"
     );
 }
@@ -53,7 +81,7 @@ fn a_singular_point_of_the_constraint_is_listed_apart() {
 fn nothing_found_says_so() {
     assert_eq!(
         printed(&Session::default(), "extrema(x + y, x^2 + y^2 = -1)"),
-        ["no extrema found on x^2 + y^2 = -1 in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate"]
+        ["no extrema on x^2 + y^2 = -1, exact (isolation)"]
     );
 }
 

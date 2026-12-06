@@ -5,7 +5,10 @@
 
 use super::{Label, Mesh, Place, Region, Shape, lines, point_shown};
 use document::{Plot, format_g};
-use mathcore::{Axis, ConstrainedSurface, MAX_CONSTRAINED_POINTS, Point, SingularPoint, constrained_word};
+use mathcore::{
+    Axis, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, MAX_CONSTRAINED_POINTS, Point,
+    SingularPoint, constrained_word,
+};
 
 /// The constraint curve, on the surface in 3D (at (x, y, f(x, y))) and flat in the plane in
 /// 2D, with a labelled dot at each extremum candidate. A note says when nothing was found
@@ -22,7 +25,31 @@ pub(super) fn extrema_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
             (visible(a)?, visible(b)?)
         }
     };
-    let found = search.find(x, y).ok()?;
+    // the exact points inside the window when the equations can be solved exactly (families
+    // enumerated over it), else the numeric search
+    let exact = search.exact().ok().and_then(|e| search.exact_in_window(&e, x, y).ok());
+    let found = match &exact {
+        Some((points, cut)) => ConstrainedExtrema {
+            points: points
+                .iter()
+                .filter_map(|p| {
+                    p.verdict.map(|verdict| ConstrainedPoint {
+                        at: p.at,
+                        value: p.value,
+                        lambda: 0.0,
+                        verdict,
+                    })
+                })
+                .collect(),
+            singular: points
+                .iter()
+                .filter(|p| p.verdict.is_none())
+                .map(|p| SingularPoint { at: p.at, value: p.value })
+                .collect(),
+            truncated: *cut,
+        },
+        None => search.find(x, y).ok()?,
+    };
     let place = |at: [f64; 2]| -> Point {
         let mut p: Point = [0.0; 3];
         p[a.index()] = at[0];
@@ -58,23 +85,27 @@ pub(super) fn extrema_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     for SingularPoint { at, .. } in &found.singular {
         dot(*at, "singular");
     }
-    mesh.note = note(search, found.points.is_empty(), found.singular.is_empty(), found.truncated, x, y);
+    let approximate = if exact.is_some() { "" } else { ", approximate" };
+    mesh.note = note(
+        search,
+        (found.points.is_empty(), found.singular.is_empty(), found.truncated),
+        (x, y),
+        approximate,
+    );
     Some(mesh)
 }
 
 /// What to tell the user about the search: nothing found, or the list cut.
 fn note(
     search: &ConstrainedSurface,
-    no_points: bool,
-    no_singular: bool,
-    truncated: bool,
-    x: (f64, f64),
-    y: (f64, f64),
+    (no_points, no_singular, truncated): (bool, bool, bool),
+    (x, y): ((f64, f64), (f64, f64)),
+    approximate: &str,
 ) -> Option<String> {
     let [a, b] = search.inputs;
     if no_points && no_singular {
         Some(format!(
-            "no extrema found on {} in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}, approximate",
+            "no extrema found on {} in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}{approximate}",
             search.constraint,
             format_g(x.0, 6),
             format_g(x.1, 6),

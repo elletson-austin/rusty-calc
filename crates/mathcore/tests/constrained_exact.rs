@@ -1,0 +1,147 @@
+//! Exact Lagrange multipliers (docs/design/constrained-extrema.md, "Exact extrema"):
+//! `ConstrainedSurface::exact`, h = f_x·g_y − f_y·g_x = 0 with g = 0 solved by isolation and
+//! resultants, λ and the second-order test with exact numbers.
+
+use mathcore::{
+    ConstrainedKind, ConstrainedSurface, ConstrainedVerdict, Definitions, ExactConstrained, parse_equation,
+};
+
+fn exact(f: &str, constraint: &str) -> mathcore::Result<ExactConstrained> {
+    let surface = parse_equation(f).unwrap();
+    ConstrainedSurface::new(&surface, constraint, &Definitions::default()).unwrap().exact()
+}
+
+/// One string per outcome: `(x, y) z=… λ=… Verdict` or `… singular`, in order.
+fn lines(f: &str, constraint: &str) -> Vec<String> {
+    let found = exact(f, constraint).unwrap_or_else(|e| panic!("{f} on {constraint}: {e}"));
+    let mut out = Vec::new();
+    for p in &found.points {
+        for o in &p.outcomes {
+            let kind = match &o.kind {
+                ConstrainedKind::Regular { lambda, verdict } => format!("λ={lambda} {verdict:?}"),
+                ConstrainedKind::Singular => "singular".to_string(),
+            };
+            out.push(format!("({}, {}) z={} {kind}", p.at[0], p.at[1], o.value));
+        }
+    }
+    out
+}
+
+#[test]
+fn a_line_on_the_unit_circle_is_exact_with_surds() {
+    assert_eq!(
+        lines("z = x + y", "x^2 + y^2 = 1"),
+        [
+            "(-sqrt(2)/2, -sqrt(2)/2) z=-sqrt(2) λ=-sqrt(2)/2 Min",
+            "(sqrt(2)/2, sqrt(2)/2) z=sqrt(2) λ=sqrt(2)/2 Max",
+        ]
+    );
+}
+
+#[test]
+fn a_product_on_a_circle_has_four_points_and_lambda_one_half() {
+    assert_eq!(
+        lines("z = x*y", "x^2 + y^2 = 2"),
+        [
+            "(-1, -1) z=1 λ=0.5 Max",
+            "(-1, 1) z=-1 λ=-0.5 Min",
+            "(1, -1) z=-1 λ=-0.5 Min",
+            "(1, 1) z=1 λ=0.5 Max",
+        ]
+    );
+}
+
+#[test]
+fn a_bowl_on_a_line() {
+    assert_eq!(lines("z = x^2 + y^2", "x + y = 1"), ["(0.5, 0.5) z=0.5 λ=1 Min"]);
+}
+
+#[test]
+fn the_textbook_x_squared_y_on_a_circle() {
+    // max 2 at (±√2, 1), min −2 at (±√2, −1), and (0, ±√3) with z = 0 (on the
+    // curve: f = x²·√(3 − x²) ≥ 0 there is a minimum, below a maximum)
+    let found = lines("z = x^2*y", "x^2 + y^2 = 3");
+    assert_eq!(found.len(), 6, "{found:?}");
+    for want in [
+        "(-sqrt(2), -1) z=-2 λ=-1 Min",
+        "(-sqrt(2), 1) z=2 λ=1 Max",
+        "(sqrt(2), -1) z=-2 λ=-1 Min",
+        "(sqrt(2), 1) z=2 λ=1 Max",
+    ] {
+        assert!(found.iter().any(|l| l == want), "{want} not in {found:?}");
+    }
+    assert!(found.iter().any(|l| l.starts_with("(0, sqrt(3)) z=0")), "{found:?}");
+    assert!(found.iter().any(|l| l.starts_with("(0, -sqrt(3)) z=0")), "{found:?}");
+}
+
+#[test]
+fn singular_points_of_the_constraint_are_listed_not_classified() {
+    let found = lines("z = x + y", "y^2 = x^3");
+    assert!(found.contains(&"(0, 0) z=0 singular".to_string()), "{found:?}");
+    assert!(found.iter().any(|l| l.starts_with("(4/9, -8/27) z=4/27")), "{found:?}");
+    assert_eq!(lines("z = x + y", "x*y = 0"), ["(0, 0) z=0 singular"]);
+}
+
+#[test]
+fn resultants_answer_when_isolation_cannot() {
+    // x + y on the folium x³ − 3xy + y³ = 0: the maximum at (3/2, 3/2), the cusp at the origin
+    let found = exact("z = x + y", "x^3 - 3*x*y + y^3 = 0").unwrap();
+    assert_eq!(found.method(), "resultants");
+    assert_eq!(lines("z = x + y", "x^3 - 3*x*y + y^3 = 0").len(), 2);
+}
+
+#[test]
+fn a_family_of_extrema_lists_each_height() {
+    let found = exact("z = y + 0*x", "y + sin(x) = 0").unwrap();
+    assert!(found.infinite());
+    let p = &found.points[0];
+    assert_eq!(p.indices, ["m"]);
+    let verdicts: Vec<_> = p
+        .outcomes
+        .iter()
+        .map(|o| match &o.kind {
+            ConstrainedKind::Regular { verdict, .. } => *verdict,
+            ConstrainedKind::Singular => panic!("regular"),
+        })
+        .collect();
+    assert_eq!(verdicts, [ConstrainedVerdict::Min, ConstrainedVerdict::Max]);
+}
+
+#[test]
+fn no_extrema_is_an_exact_answer_too() {
+    // h is a nonzero constant: ∇f is never parallel to ∇g
+    assert!(exact("z = x + 0*y", "y = x^2").unwrap().points.is_empty());
+    assert!(exact("z = x + y", "x^2 + y^2 = -1").unwrap().points.is_empty());
+}
+
+#[test]
+fn what_has_no_exact_method_is_an_error() {
+    // transcendental in both unknowns, and a quintic with no closed-form roots
+    assert!(exact("z = x + y", "sin(x) + sin(y) = 1").is_err());
+    assert!(exact("z = x + y", "x^5 + y^5 + x*y = 1").is_err());
+    // a constant f: h is 0 everywhere, a curve of solutions
+    assert!(exact("z = 1 + 0*x + 0*y", "x^2 + y^2 = 1").is_err());
+}
+
+#[test]
+fn the_window_holds_only_the_points_in_view() {
+    let surface = parse_equation("z = x + y").unwrap();
+    let search = ConstrainedSurface::new(&surface, "x^2 + y^2 = 1", &Definitions::default()).unwrap();
+    let found = search.exact().unwrap();
+    let (all, cut) = search.exact_in_window(&found, (-2.0, 2.0), (-2.0, 2.0)).unwrap();
+    assert_eq!((all.len(), cut), (2, false));
+    let (one, _) = search.exact_in_window(&found, (0.0, 2.0), (-2.0, 2.0)).unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].verdict, Some(ConstrainedVerdict::Max));
+    assert!((one[0].value - 2f64.sqrt()).abs() < 1e-12);
+    // a family is enumerated over the window
+    let surface = parse_equation("z = y + 0*x").unwrap();
+    let search = ConstrainedSurface::new(&surface, "y + sin(x) = 0", &Definitions::default()).unwrap();
+    let found = search.exact().unwrap();
+    let (points, _) = search.exact_in_window(&found, (-5.0, 5.0), (-2.0, 2.0)).unwrap();
+    // π/2 + π·m in [-5, 5]: m = -2 … 1
+    assert_eq!(points.len(), 4, "{points:?}");
+    for p in &points {
+        assert!((p.at[0].sin() + p.at[1]).abs() < 1e-12);
+    }
+}

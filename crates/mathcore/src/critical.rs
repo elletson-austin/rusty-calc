@@ -13,7 +13,7 @@
 
 use crate::axis::Axis;
 use crate::cas::calculus::diff;
-use crate::critical_exact::{ExactCritical, exact_critical};
+use crate::critical_exact::{DrawnPoint, ExactCritical, exact_critical, exact_in_window};
 use crate::equation::Equation;
 use crate::hessdet::Verdict;
 use crate::lang::error::{MathError, Result};
@@ -79,6 +79,17 @@ impl CriticalSurface {
     /// error when no exact method answers; `find` is the numeric search then.
     pub fn exact(&self) -> Result<ExactCritical> {
         exact_critical(&self.expr, [self.inputs[0].name(), self.inputs[1].name()])
+    }
+
+    /// The points of an exact answer inside `x` × `y`, in floating point (what to draw), and
+    /// whether the list was cut.
+    pub fn exact_in_window(
+        &self,
+        found: &ExactCritical,
+        x: (f64, f64),
+        y: (f64, f64),
+    ) -> Result<(Vec<DrawnPoint>, bool)> {
+        exact_in_window(&self.expr, [self.inputs[0].name(), self.inputs[1].name()], found, x, y)
     }
 
     /// About how many evaluations of f a search takes: every seed's typical steps, four
