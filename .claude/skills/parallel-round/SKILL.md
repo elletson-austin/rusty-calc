@@ -30,7 +30,7 @@ The user talks only to you, the coordinator. You split the work, brief one workt
 - Model per agent: **`sonnet` for every agent** (the user's call, 2026-12-03), hard math steps included. The tests and the code's own checks find mistakes over time; what matters is that an agent says what it couldn't solve. Hard steps still get one agent each, alone; easy ones are bundled into one longer session.
   - You stay on Opus: you orchestrate, review, and take what agents escalate (section 4).
 - Effort per agent (the user's call, 2026-12-03): `effort: "low"` for mechanical agents (lints, attributes, renames, sweeps that clippy or the compiler checks). Other agents keep the default.
-- Show the user a table of agent, task, model, effort, the files it owns, and merge order. Then start the agents straight away, without asking.
+- Show the user a table of agent, task, model, effort, the files it owns, and merge order. Then start the agents straight away, without asking, **unless the user asked to design the round** ("let's design the next parallel round"): then write the plan down (ROADMAP's "Next", the memory's round notes, the user's decisions) and stop. The user runs `/clear` and starts the round in a fresh session (the user's call, 2026-12-05).
 
 ## 3. The brief (all eight parts, every time)
 
