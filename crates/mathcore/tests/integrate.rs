@@ -770,3 +770,37 @@ fn exact_answers_past_f64_still_evaluate() {
     let value = compile(&exact, &["y"]).unwrap().eval(&[1.2]);
     assert_close(value, 1.2f64.powi(20) * (hi.powi(21) - lo.powi(21)) / 21.0, 1e-12, 0.0);
 }
+
+#[test]
+fn risch_reads_an_exp_of_an_atan_as_a_monomial() {
+    // I3g: e^(atan x) is a new exp over ℚ(x, atan x), not a relation (atan x is (1/2i)·ln z
+    // over ℂ, so r·atan x is never a rational combination of logs). Each find is checked by
+    // differentiating (`integral`); each none has a hand proof through y′ + y/(1 + x²) = g
+    for (text, answer) in [
+        ("e^atan(x)/(1 + x^2)", "e^atan(x)"),
+        ("e^(2*atan(x))/(1 + x^2)", "e^(2*atan(x))/2"),
+        ("atan(x)*e^atan(x)/(1 + x^2) + e^atan(x)/(1 + x^2)", "atan(x)*e^atan(x)"),
+        ("(1 - x)*e^atan(x)/(1 + x^2)^2", "e^atan(x)*(x^2 + x + 4)/(5*(x^2 + 1))"),
+        ("e^(atan(x) + x)*(1 + 1/(1 + x^2))", "e^(x + atan(x))"),
+    ] {
+        assert_eq!(integral(text), answer, "{text}");
+    }
+    // the same exp met twice, and e^(atan x + ln x) = x·e^(atan x), are one symbol
+    integral("e^atan(x)*e^atan(x)/(1 + x^2)");
+    integral("e^atan(x)*(atan(x) + x/(1 + x^2) + x*atan(x)/(1 + x^2))");
+    integral("e^(atan(x) + ln(x))*(1 + x/(1 + x^2))/x");
+    // sinh and cosh of an atan: answers in exps
+    integral("cosh(atan(x))/(1 + x^2)");
+    for text in [
+        "e^atan(x)",
+        "x*e^atan(x)/(1 + x^2)",
+        "(1 - x)*e^atan(x)/(1 + x^2)",
+        "e^(2*atan(x) + x)",
+        "e^atan(x)*atan(x)",
+        "e^(atan(x) + ln(x))",
+    ] {
+        let shown = p(text).to_string();
+        let message = antiderivative(&p(text), "x").unwrap_err().message;
+        assert_eq!(message, format!("{shown} has no elementary antiderivative"), "{text}");
+    }
+}

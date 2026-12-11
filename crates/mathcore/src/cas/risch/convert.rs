@@ -170,6 +170,15 @@ fn symbol_expr(levels: &Levels, k: usize) -> Expr {
     }
 }
 
+/// Which levels a relation is asked over (`Reader::span`).
+#[derive(Clone, Copy)]
+enum Ask {
+    /// For an exp or a log: logs and exps.
+    ExpOrLog,
+    /// For an atan: logs and atans.
+    Atan,
+}
+
 /// Reading one expression into a tower that grows as it goes.
 struct Reader<'a> {
     levels: Levels,
@@ -333,20 +342,31 @@ impl Reader<'_> {
 
     /// The derivatives the structure theorems combine, one per level above x: Daᵢ/aᵢ for
     /// a log ln aᵢ, Dbⱼ for an exp e^(bⱼ), D atan cₖ for an atan; with their levels.
-    fn span(&self) -> Result<(Vec<Tower>, Vec<usize>), Stop> {
-        let mut span = Vec::new();
+    ///
+    /// Which levels count depends on what is asked (I3g). An exp or a log is a radical over
+    /// the tower exactly when its derivative is a *rational* combination of logs' and exps'
+    /// derivatives: an atan's derivative is (1/2i)·Dz/z for a z over ℂ, so r·D atan is
+    /// never one for r ≠ 0, and e^(atan x) is a new monomial. An atan, asked about, is a
+    /// combination of logs and atans only (an exp's argument b with Db = D atan c would
+    /// repeat the atan's own derivative, and a span with repeats is singular).
+    fn span(&self, ask: Ask) -> Result<(Vec<Tower>, Vec<usize>), Stop> {
+        let (mut span, mut levels) = (Vec::new(), Vec::new());
         for k in 2..=self.levels.top() {
-            span.push(match self.levels.monomial(k) {
-                Monomial::Exp(arg) => bounded(self.levels.derivative(arg))?,
-                Monomial::X | Monomial::Log { .. } | Monomial::Atan(_) => bounded(self.levels.dt(k))?,
-            });
+            let derivative = match (self.levels.monomial(k), ask) {
+                (Monomial::Exp(arg), Ask::ExpOrLog) => bounded(self.levels.derivative(arg))?,
+                (Monomial::Log { .. }, _) | (Monomial::Atan(_), Ask::Atan) => bounded(self.levels.dt(k))?,
+                (Monomial::Exp(_), Ask::Atan) | (Monomial::Atan(_), Ask::ExpOrLog) => continue,
+                (Monomial::X, _) => unreachable!("the span starts above x"),
+            };
+            span.push(derivative);
+            levels.push(k);
         }
-        Ok((span, (2..=self.levels.top()).collect()))
+        Ok((span, levels))
     }
 
     /// The relation of f to the span, or `Relation` when it's undecided.
-    fn relation(&self, f: &Tower) -> Result<(Relation, Vec<usize>), Stop> {
-        let (span, levels) = self.span()?;
+    fn relation(&self, f: &Tower, ask: Ask) -> Result<(Relation, Vec<usize>), Stop> {
+        let (span, levels) = self.span(ask)?;
         match relation(f, &span, self.levels.top()) {
             Relation::Undecided => Err(Undecided::Relation.into()),
             found => Ok((found, levels)),
@@ -364,7 +384,7 @@ impl Reader<'_> {
             return if c.is_zero() { Ok(u.one()) } else { Err(e_to(c).into()) };
         }
         let du = bounded(self.levels.derivative(&u))?;
-        let (found, levels) = self.relation(&du)?;
+        let (found, levels) = self.relation(&du, Ask::ExpOrLog)?;
         let Relation::Holds(r) = found else {
             // new: e^(u/d), when an earlier reading found e^u to be a power of it
             let level = self.levels.top() + 1;
@@ -397,7 +417,7 @@ impl Reader<'_> {
                         restart = true;
                     }
                 },
-                Monomial::Atan(_) => return Err(Undecided::Relation.into()),
+                Monomial::Atan(_) => unreachable!("an exp or a log is asked about without the atans"),
                 Monomial::X => unreachable!("the span starts above x"),
             }
         }
@@ -421,7 +441,7 @@ impl Reader<'_> {
             };
         }
         let f = bounded(self.levels.derivative(&u).and_then(|du| du.checked_div(&u)))?;
-        let (found, levels) = self.relation(&f)?;
+        let (found, levels) = self.relation(&f, Ask::ExpOrLog)?;
         let Relation::Holds(r) = found else {
             let level = self.push(Monomial::Log { arg: u, abs })?;
             return Ok(Tower::symbol(level));
@@ -442,7 +462,7 @@ impl Reader<'_> {
             let (term, factor) = match self.levels.monomial(k) {
                 Monomial::Log { arg, .. } => (Tower::symbol(k), bounded(arg.power(qr))?),
                 Monomial::Exp(arg) => (arg.clone(), bounded(Tower::symbol(k).power(qr))?),
-                Monomial::Atan(_) => return Err(Undecided::Relation.into()),
+                Monomial::Atan(_) => unreachable!("an exp or a log is asked about without the atans"),
                 Monomial::X => unreachable!("the span starts above x"),
             };
             value = bounded(value.checked_add(&bounded(term.checked_mul(&r_tower))?))?;
@@ -478,7 +498,7 @@ impl Reader<'_> {
         let f = bounded(
             u.checked_mul(&u).and_then(|u2| u2.checked_add(&u.one())).and_then(|d| du.checked_div(&d)),
         )?;
-        let (found, _) = self.relation(&f)?;
+        let (found, _) = self.relation(&f, Ask::Atan)?;
         if found == Relation::None {
             let level = self.push(Monomial::Atan(u))?;
             return Ok(Tower::symbol(level));

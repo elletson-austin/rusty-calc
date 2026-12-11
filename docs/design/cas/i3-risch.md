@@ -899,7 +899,7 @@ have none; D(e^(eˣ)/x), xˣ(ln x + 1), e^(eˣ + x), eˣ·ln x + eˣ/x, e^(x + l
   themselves (not derivatives): 1 559 proved to have none, 73 found by SIN, 146 by Risch,
   222 undecided (172 relations, 50 bounds). Slowest 721 ms, a derivative over e^(x²) and
   e^(1/(e^(x²) + 1)) with three levels of fractions; most take a few.
-- **Found, not I3f2's:** an exp whose u is related to an atan level is
+- **Found, not I3f2's (done in I3g, below):** an exp whose u is related to an atan level is
   `Undecided::Relation` when the tower is read (convert.rs: e^(atan x) beside atan x,
   ∫ e^(atan x) itself). e^(atan x) is a new monomial over ℚ(x, atan x) (atan x is
   (1/2i)·ln((i − x)/(i + x)), not a rational combination of real logs), so reading it in
@@ -993,3 +993,42 @@ and tests/properties.rs pass at 20 000 cases (release).
 `Undecided::Residues` either way, but slowly for a big d); `logderivative.rs` asks
 `residues` only whether it's `None`, which points now answer when it is, but a constant
 answer is still confirmed over K there.
+
+## I3g as built (2026-12-11)
+
+An exp whose argument has an atan in it is read in as an exponential monomial over the
+tower, not stopped at `Undecided::Relation`: e^(atan x)/(1 + x²) = D(e^(atan x)), and
+∫ e^(atan x), x·e^(atan x)/(1 + x²), e^(2·atan x + x), e^(atan x)·atan x are proved to have
+none (each by hand too: y′ + y/(1 + x²) = g has no y over ℚ(x, atan x)). Found:
+atan x·e^(atan x) (from its derivative), (1 − x)·e^(atan x)/(1 + x²)² =
+e^(atan x)(x² + x + 4)/(5(x² + 1)), e^(x + atan x), cosh(atan x)/(1 + x²).
+
+- **The claim** (Bronstein ch. 9, the structure theorems; `convert.rs`, `Reader::span`): e^u
+  is a radical over the tower exactly when Du is a *rational* combination of the logs'
+  Dz/z and the exps' Db. atan c = (1/2i)·ln z over ℂ, so D atan c = (1/2i)·Dz/z: r·D atan c is
+  a rational multiple of a Dz/z only for r = 0. So atan levels leave the span when an exp
+  or a log is read (`Ask::ExpOrLog`), and e^(atan x) is a new monomial (`Monomial::Exp` with
+  an atan in its argument; its rate Du = 1/(1 + x²) is in K as for any exp). Combinations
+  still found: e^(atan x + ln x) = x·e^(atan x) once either is in the tower (the exp's Db =
+  D atan + 1/x is in the span, with the ln's 1/x), and e^(2·atan x) = (e^(atan x))².
+  For an atan being read (`Ask::Atan`) the span is the logs and atans, not the exps: an
+  exp level e^(atan x) has Db = D atan x, the atan level's own derivative, and a span with
+  two equal members is singular (the relation comes back undecided). The two arms in
+  `exp` and `log` that stopped at an atan are now `unreachable!`.
+- **Found: the cancellation test was too weak for an atan.** The first property run found
+  atan x·e^(atan x)/(1 + x²) + e^(atan x)/(1 + x²) (D(atan x·e^(atan x))) as
+  `Undecided::Cancellation`: the degree bound for y′ + y/(1 + x²) = … at the atan level asks
+  whether −1/(1 + x²) is in 𝓛, the ℚ-span of Dz/z, and `logderivative.rs` only asked the
+  residues to be *constants* (±i/2: constants, so "maybe"). A ℚ-combination of Dz/z has
+  rational residues (the order of z there, weighted), so `log_part::all_rational` now also
+  asks r's roots to be rational (every irreducible factor of degree 1). Tighter, still a
+  superset; no earlier answer changes except undecided into decided. Unit test in
+  logderivative.rs (1/(x² + 1) isn't in 𝓛, 2x/(x² + 1) is).
+- **Property and tests:** `exp_tower_function` gained five towers over an atan
+  (e^(2·atan x + x), e^(atan x − x), e^(−atan x), e^(atan x/2 + 1/x), e^(atan(x² + 1)));
+  `risch_reads_an_exp_of_an_atan_as_a_monomial` (tests/integrate.rs: finds, each checked by
+  differentiating, and the nones). 20 000 cases pass for all four tower properties
+  (release).
+- **Left:** an atan over an exp over an atan (atan(e^(atan x))) is read as before; no
+  case is known to fail. The property still accepts `Relation` (other relations the tower
+  reading can't decide).

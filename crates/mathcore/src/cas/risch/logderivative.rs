@@ -13,6 +13,9 @@
 //!   that t⁰ part is in 𝓛 of K    one level down, with η a free direction for an exp
 //! ```
 //!
+//! Residues must be rational, not only constants: 1/(1 + x²) has the constants ±i/2, which
+//! no ℚ-combination of Dz/z has (I3g).
+//!
 //! The answer is a superset, never missing a λ: residues are asked to be constants only when
 //! one combination alone has a simple part (several, and the condition isn't linear in λ, so
 //! it's left out). A superset is what a degree bound can use: a cancellation it allows that
@@ -22,7 +25,7 @@ use crate::cas::poly::Poly;
 use crate::cas::risch::convert::{Undecided, bounded};
 use crate::cas::risch::hermite::{Split, split, t_power};
 use crate::cas::risch::levels::{Levels, Monomial};
-use crate::cas::risch::log_part::residues;
+use crate::cas::risch::log_part::{all_rational, residues};
 use crate::cas::risch::structure::relations;
 use crate::cas::risch::tower::Tower;
 use crate::exact::{Field, Rational};
@@ -116,8 +119,13 @@ fn at_level(levels: &Levels, k: usize, entries: Vec<Entry>) -> Result<Vec<Entry>
     if let [only] = simple[..] {
         let s = &splits[only];
         let dd = bounded(levels.derivative_poly(k, &s.d))?;
-        if residues(&s.a, &s.d, &dd)?.is_none() {
-            // its residues aren't constants: no combination may use it
+        let rational = match residues(&s.a, &s.d, &dd)? {
+            Some(r) => all_rational(&r)?,
+            None => false,
+        };
+        if !rational {
+            // its residues aren't rational numbers (a combination of Dz/z has only those): no
+            // combination may use it
             let others: Vec<usize> = (0..entries.len()).filter(|&i| i != only).collect();
             entries = others.iter().map(|&i| entries[i].clone()).collect();
             let kept: Vec<Split> =
@@ -202,5 +210,17 @@ mod tests {
         assert_eq!(cancellation(&levels, e, &x, None), Ok(None));
         // 1 is D(eˣ)/eˣ
         assert_eq!(cancellation(&levels, e, &q(1), None), Ok(Some(Rational::ZERO)));
+    }
+
+    #[test]
+    fn residues_must_be_rational_not_only_constant() {
+        // I3g: 1/(x² + 1) has the constant residues ±i/2, so it's an atan's derivative, no
+        // ℚ-combination of Dz/z; 2x/(x² + 1) = D(x² + 1)/(x² + 1) is one
+        let mut levels = Levels::new("x");
+        let x = Tower::symbol(1);
+        let _ = levels.push(Monomial::Atan(x.clone())).unwrap();
+        let d = x.checked_mul(&x).unwrap().checked_add(&q(1)).unwrap();
+        assert_eq!(cancellation(&levels, 1, &div(&q(1), &d), None), Ok(None));
+        assert_eq!(cancellation(&levels, 1, &div(&x.times(2).unwrap(), &d), None), Ok(Some(Rational::ZERO)));
     }
 }

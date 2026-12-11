@@ -271,6 +271,12 @@ fn exp_tower_function() -> impl Strategy<Value = String> {
         // residue 1 at x = 0: weak normalization
         ("ln(x)", "e^(x + {t})"),
         ("atan(x)", "e^({t})"),
+        // an exp over an atan (I3g): a monomial of its own, not a relation
+        ("atan(x)", "e^(2*{t} + x)"),
+        ("atan(x)", "e^({t} - x)"),
+        ("atan(x)", "e^(-{t})"),
+        ("atan(x)", "e^({t}/2 + 1/x)"),
+        ("atan(x^2 + 1)", "e^({t})"),
         ("e^(x^2)", "e^(1/({t} + 1))"),
         ("e^x", "ln({t} + x)"),
         ("e^x", "atan({t})"),

@@ -254,6 +254,15 @@ pub fn residues_at(a: &Poly<Tower>, d: &Poly<Tower>, dd: &Poly<Tower>, i: usize)
     Poly::interpolate(&values)
 }
 
+/// Whether every root of r (from `residues`) is rational: the residues of a ℚ-combination of
+/// logarithmic derivatives Dz/z are whole multiples summed with rational weights (a root of
+/// z has the order of z there), so a residue like ±i/2 (1/(1 + x²): an atan's) is in no
+/// such combination, though it's a constant (I3g).
+pub fn all_rational(r: &Poly) -> Result<bool, Undecided> {
+    let factors = bounded(r.factor_trying(TRIAL_LIMIT))?.factors;
+    Ok(factors.iter().all(|(factor, _)| factor.degree() == Some(1)))
+}
+
 /// The root −c/b of b·z + c.
 fn root_of_linear(p: &Poly) -> Result<Rational, Undecided> {
     let [c, b] = p.coeffs() else { unreachable!("degree 1") };
