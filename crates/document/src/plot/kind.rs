@@ -3,14 +3,16 @@
 
 use mathcore::VIEW_STEPS;
 
-use super::{CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, SURFACE_SAMPLES, TANGENT_SAMPLES};
+use super::{CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, SURFACE_SAMPLES};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PlotKind {
-    /// `y = x^2`, `x = y^2`, `z = sin(x)`, `y = 3`
+    /// `y = x^2`, `x = y^2`, `z = sin(x)`, `y = 3`. A tangent line is one (R3d3: an
+    /// operation, not a kind).
     Curve,
     /// `z = f(x, y)` as a shaded surface (3D only), in its colour, or coloured by height
-    /// (blue at the bottom of the box to yellow at the top) when `colormap`.
+    /// (blue at the bottom of the box to yellow at the top) when `colormap`. A tangent plane
+    /// is one, the whole plane unless its line guards it (R3d3).
     Surface { colormap: bool },
     /// Level curves f(x, y) = c, at every multiple of `interval` (`None` = automatic), and
     /// the level `bold` drawn bold (`contour bold 0`; `None`: none). In 3D each curve
@@ -22,9 +24,6 @@ pub enum PlotKind {
     /// `(1, 2, 3)` or `(a, b)` (z = 0): a list with no t in it is a point, drawn as a dot in
     /// 3D, and in a 2D view only if it lies in that plane. It can be dragged.
     Point,
-    /// `tangent z = x^2 + y^2 at (1, 2)`: a patch of the tangent plane around the point, and
-    /// a dot there (3D only).
-    Tangent,
     /// `critical points` under `z = f(x, y)`: dots where ∇f = 0 in the view, each labelled
     /// max, min or saddle (docs/design/critical-points.md). The search runs when the mesh is
     /// built, over the region drawn.
@@ -64,12 +63,11 @@ pub enum PlotKind {
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it (`Plot::NAMES` adds the
     /// operations' names, which since R3d are no kinds').
-    pub const NAMES: [&str; 16] = [
+    pub const NAMES: [&str; 15] = [
         "curve",
         "surface",
         "contour",
         "parametric",
-        "tangent",
         "point",
         "critical",
         "extrema",
@@ -91,7 +89,6 @@ impl PlotKind {
             PlotKind::Contour { .. } => "contour",
             PlotKind::Parametric => "parametric",
             PlotKind::Point => "point",
-            PlotKind::Tangent => "tangent",
             PlotKind::Critical => "critical",
             PlotKind::Extrema => "extrema",
             PlotKind::Solution => "solution",
@@ -114,7 +111,6 @@ impl PlotKind {
             PlotKind::Point | PlotKind::Arrow | PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => 1,
             PlotKind::Surface { .. } => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
-            PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
             // one equation across the view at most; `Plot::solution` checks each solution's
             // own steps times its method's stages
             PlotKind::Solution => 2 * VIEW_STEPS,
@@ -126,14 +122,13 @@ impl PlotKind {
     }
 
     /// The numbers of input variables this kind of plot can show (none for a parametric
-    /// curve, a tangent plane or a hessdet: none is made by `Plot::new`).
+    /// curve or a point: none is made by `Plot::new`).
     pub(super) fn allowed_inputs(&self) -> &'static [usize] {
         match self {
             PlotKind::Curve => &[0, 1],
             PlotKind::Surface { .. } | PlotKind::Contour { .. } | PlotKind::Critical => &[2],
             PlotKind::Parametric
             | PlotKind::Point
-            | PlotKind::Tangent
             | PlotKind::Extrema
             | PlotKind::Solution
             | PlotKind::Arrows { .. }

@@ -74,7 +74,6 @@ pub fn readout<'a>(
             | PlotKind::Parametric
             | PlotKind::Point
             | PlotKind::Arrow
-            | PlotKind::Tangent
             // arrows and slopes of one system show the same field
             | PlotKind::Arrows { .. }
             | PlotKind::Slopes => plot.text().to_string(),
@@ -159,12 +158,13 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
     }
     // A parametric curve has no single value at the cursor (a circle has two at most x),
     // so it has no line.
-    let eq = plot.equation()?;
+    let eq = plot.function()?;
     // the readout says `y = 2.25`; the legend's row, whose formula already says `y =`, `2.25`
     let line = |value: f64, marker| {
         let number = value.is_finite().then(|| significant(value));
         Some(Reading {
-            name: plot.text().to_string(),
+            // a tangent's text is its graph's and its point: named by its word too
+            name: if plot.tangent_plane().is_some() { plot.label() } else { plot.text().to_string() },
             shown: number.as_ref().map(|n| format!("{} = {n}", eq.output)),
             value: number,
             color: plot.color(),
@@ -189,7 +189,6 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         PlotKind::Parametric
         | PlotKind::Point
         | PlotKind::Arrow
-        | PlotKind::Tangent
         | PlotKind::Critical
         | PlotKind::Extrema
         | PlotKind::Solution

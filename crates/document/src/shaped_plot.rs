@@ -155,7 +155,6 @@ impl ShapedDraw {
             | PlotKind::Surface { .. }
             | PlotKind::Contour { .. }
             | PlotKind::Parametric
-            | PlotKind::Tangent
             | PlotKind::Critical
             | PlotKind::Extrema
             | PlotKind::Solution

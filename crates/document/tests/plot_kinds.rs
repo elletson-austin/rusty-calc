@@ -2,9 +2,7 @@
 //! `with_kind`, `with_text`, `with_restriction` and `label` treat every source of a plot.
 
 use document::reading::{Item, Line, read};
-use document::{
-    CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, Plot, PlotKind, SURFACE_SAMPLES, TANGENT_SAMPLES,
-};
+use document::{CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, Plot, PlotKind, SURFACE_SAMPLES};
 use mathcore::{Definitions, parse_equation, parse_hessdet_with, parse_tangent_with};
 
 const RED: [f32; 3] = [1.0, 0.0, 0.0];
@@ -47,7 +45,6 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
         PlotKind::Surface { colormap: false },
         PlotKind::Contour { interval: None, bold: None },
         PlotKind::Parametric,
-        PlotKind::Tangent,
         PlotKind::Point,
         PlotKind::Critical,
         PlotKind::Extrema,
@@ -64,12 +61,11 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
     assert_eq!(names, PlotKind::NAMES);
     // a plot's names: its kind's, or its operation's (R3d)
     assert_eq!(Plot::NAMES[..PlotKind::NAMES.len()], PlotKind::NAMES);
-    assert_eq!(Plot::NAMES[PlotKind::NAMES.len()..], ["hessdet", "gradient"]);
+    assert_eq!(Plot::NAMES[PlotKind::NAMES.len()..], ["hessdet", "gradient", "tangent"]);
     assert_eq!(PlotKind::Curve.points(), 2 * CURVE_SAMPLES - 1);
     assert_eq!(PlotKind::Parametric.points(), 2 * CURVE_SAMPLES - 1);
     assert_eq!(PlotKind::Surface { colormap: true }.points(), SURFACE_SAMPLES * SURFACE_SAMPLES);
     assert_eq!(PlotKind::Contour { interval: None, bold: None }.points(), CONTOUR_SAMPLES * CONTOUR_SAMPLES);
-    assert_eq!(PlotKind::Tangent.points(), TANGENT_SAMPLES * TANGENT_SAMPLES);
     assert_eq!(PlotKind::Slopes.points(), FIELD_SAMPLES * FIELD_SAMPLES);
     assert_eq!(PlotKind::Arrows { normed: true }.points(), FIELD_SAMPLES * FIELD_SAMPLES);
     for flat in [PlotKind::Point, PlotKind::Arrow, PlotKind::Grid, PlotKind::Morph, PlotKind::Eigen] {
@@ -87,8 +83,6 @@ fn an_equation_is_refused_by_the_kinds_made_from_other_things() {
     let eq = || parse_equation("z = x*y").expect("parses");
     let message = err(Plot::new(eq(), RED, PlotKind::Parametric));
     assert!(message.contains("A parametric curve is a list like (cos(t), sin(t))"), "{message}");
-    let message = err(Plot::new(eq(), RED, PlotKind::Tangent));
-    assert!(message.contains("tangent z = x*y at (1, 2)"), "{message}");
     // the input count is checked against the kind
     let message = err(Plot::new(eq(), RED, PlotKind::Curve));
     assert!(message.contains("A curve needs 0 or 1 input variable(s)"), "{message}");
@@ -134,9 +128,12 @@ fn with_kind_keeps_or_refuses_by_source() {
     // a tangent plane
     let tangent =
         Plot::tangent(parse_tangent_with("z = x*y at (1, 2)", &defs).expect("parses"), RED).expect("plots");
-    assert_eq!(tangent.with_kind(PlotKind::Tangent).expect("same").text(), tangent.text());
+    // drawn as a surface (R3d3): the plane, its whole self, the function it draws
+    assert_eq!(tangent.kind(), PlotKind::Surface { colormap: false });
+    assert_eq!(tangent.with_kind(tangent.kind()).expect("same").text(), tangent.text());
+    assert_eq!(tangent.function().map(|f| f.text.as_str()), Some("z = 2 + 2*(x - 1) + (y - 2)"));
     let message = err(tangent.with_kind(PlotKind::Curve));
-    assert!(message.ends_with("is a tangent plane; it can't be drawn as a curve"), "{message}");
+    assert!(message.ends_with("is a tangent; it can't be drawn as a curve"), "{message}");
     assert!(tangent.tangent_plane().is_some());
 
     // a hessdet: new levels only (its D drawn as a contour, R3d)
@@ -233,7 +230,8 @@ fn with_text_rereads_the_text_for_each_kind() {
     let tangent =
         Plot::tangent(parse_tangent_with("z = x*y at (1, 2)", &defs).expect("parses"), RED).expect("plots");
     let moved = tangent.with_text("z = x^2 + y at (0, 1)", &defs).expect("fits");
-    assert_eq!(moved.kind(), PlotKind::Tangent);
+    assert_eq!(moved.kind(), PlotKind::Surface { colormap: false });
+    assert_eq!(moved.name(), "tangent");
     assert_eq!(moved.label(), "tangent z = x^2 + y at (0, 1)");
     assert!(tangent.with_text("z = x*y", &defs).is_err(), "no point");
     // a hessdet keeps its levels, and stays a hessdet
@@ -307,9 +305,6 @@ fn restrictions_are_refused_where_they_make_no_sense() {
     let defs = Definitions::default();
     let restriction = || mathcore::parse_restrictions("{x >= 0}", &Definitions::default()).expect("parses");
     let refused = |plot: &Plot| err(plot.with_restriction(restriction()));
-    let tangent =
-        Plot::tangent(parse_tangent_with("z = x*y at (1, 2)", &defs).expect("parses"), RED).expect("plots");
-    assert_eq!(refused(&tangent), "a tangent has its point; it can't be restricted");
     let curve = Plot::from_text("(cos(t), sin(t))", &defs, RED).expect("plots");
     assert_eq!(
         refused(&curve),
@@ -328,7 +323,12 @@ fn restrictions_are_refused_where_they_make_no_sense() {
     assert_eq!(refused(&grid), "a matrix moves the whole plane; it can't be restricted");
     let (dot, _) = one(&["P = (1, 2)", "    dot"]);
     assert_eq!(refused(&dot), "a point is one point; it can't be restricted");
-    // a surface and a hessdet are restricted by their own variables, the output last
+    // a surface, a tangent (its plane's, R3d3) and a hessdet are restricted by their own
+    // variables, the output last
+    let tangent =
+        Plot::tangent(parse_tangent_with("z = x*y at (1, 2)", &defs).expect("parses"), RED).expect("plots");
+    assert_eq!(tangent.restriction_vars(), Some(vec!["x", "y", "z"]));
+    assert!(tangent.with_restriction(restriction()).is_ok());
     let surface = Plot::from_text("z = x*y", &defs, RED).expect("plots");
     assert_eq!(surface.restriction_vars(), Some(vec!["x", "y", "z"]));
     let hessdet =

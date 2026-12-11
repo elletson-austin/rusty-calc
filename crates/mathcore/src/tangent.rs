@@ -3,7 +3,7 @@
 //! `tangent(f, a)`, is in `linearization.rs` (O7b).
 
 use crate::defined::Definitions;
-use crate::equation::{Equation, parse_equation_with};
+use crate::equation::{Equation, equation_over, parse_equation_with};
 use crate::lang::components::split_tuple;
 use crate::lang::error::{MathError, Result};
 use crate::linearization::{linear_expr, number, value_and_slopes};
@@ -28,7 +28,7 @@ pub struct Tangent {
     pub height: f64,
     /// The graph's slopes there, along each input axis.
     pub slopes: Vec<f64>,
-    /// The tangent line or plane, as an equation in the same axes:
+    /// The tangent line or plane, as an equation over the same inputs (used or not):
     /// `z = 5 + 2*(x - 1) + 4*(y - 2)`, `y = 1 + 2*(x - 1)`.
     pub plane: Equation,
 }
@@ -87,6 +87,9 @@ pub fn parse_tangent_with(text: &str, defs: &Definitions) -> Result<Tangent> {
     let names: Vec<&str> = inputs.iter().map(|a| a.name()).collect();
     let (height, slopes) = value_and_slopes(&surface.expr, &names, &point)?;
     let plane_expr = linear_expr(height, &names, &point, &slopes);
-    let plane = parse_equation_with(&format!("{} = {plane_expr}", surface.output), &Definitions::default())?;
+    // over the graph's inputs, used or not: the tangent to z = x^2 + y at (0, 1) is a plane
+    // in x and y, though it has no x (R3d3: it is drawn as its graph is)
+    let text_of_plane = format!("{} = {plane_expr}", surface.output);
+    let plane = equation_over(text_of_plane, surface.output, surface.inputs.clone(), plane_expr)?;
     Ok(Tangent { text: text.to_string(), surface, point, height, slopes, plane })
 }

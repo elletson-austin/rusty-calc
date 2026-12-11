@@ -225,11 +225,13 @@ fn a_rows_plus_shows_on_hover_and_adds_a_way_to_draw_it() {
     harness.get_by_label("tangent").click();
     harness.run();
     harness.run(); // the cursor moves into the new line
-    assert_eq!(lines(&harness), ["a = 2", "z = x^2 + a*y^2", "    tangent at (0, 0)"]);
+    // with its guards (R3d3), which typing the point leaves as written
+    let guards = "{-4 <= x <= 4}{-4 <= y <= 4}";
+    assert_eq!(lines(&harness), ["a = 2", "z = x^2 + a*y^2", &format!("    tangent at (0, 0) {guards}")]);
     // the point is selected: typing replaces it
     harness.get_by_label(&line_name(3)).type_text("1, 2");
     harness.run();
-    assert_eq!(lines(&harness)[2], "    tangent at (1, 2)");
+    assert_eq!(lines(&harness)[2], format!("    tangent at (1, 2) {guards}"));
     assert_eq!(plot_texts(&harness), ["z = x^2 + a*y^2 at (1, 2)"]);
 }
 

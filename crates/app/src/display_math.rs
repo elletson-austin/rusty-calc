@@ -71,8 +71,9 @@ fn flatten(math: &Math, out: &mut Vec<Math>) {
 const LABEL_WORDS: [&str; 10] =
     ["contour", "gradient", "tangent", "hessdet", "critical", "extrema", "arrow", "grid", "morph", "eigen"];
 
-/// The words a field's label ends with (`F arrows normed`, `x' = y, y' = -x slopes`).
-const TRAILING_WORDS: [&str; 3] = ["arrows", "slopes", "particles"];
+/// What a label has after its formula, upright: a field's words (`F arrows normed`, `x' = y,
+/// y' = -x slopes`), a tangent's point (`tangent y = x^2 at 2`: `at` isn't a·t).
+const TRAILING_WORDS: [&str; 4] = [" arrows", " slopes", " particles", " at "];
 
 /// A legend row's label as math: the kind's word upright, then the formula as the display
 /// column would write it (read against `doc`'s definitions). What doesn't read stays text.
@@ -82,8 +83,7 @@ pub fn label_math(doc: &document::Document, label: &str) -> Math {
         Some(_) | None => (None, label),
     };
     // a field's words come after it (`g arrows normed`): upright, not read as a product
-    let tail =
-        TRAILING_WORDS.iter().find_map(|w| formula.find(&format!(" {w}")).map(|at| formula.split_at(at)));
+    let tail = TRAILING_WORDS.iter().find_map(|w| formula.find(w).map(|at| formula.split_at(at)));
     let math = match tail {
         Some((formula, words)) => {
             Math::row(vec![math_of(&doc.display_of_text(formula)), Math::atom(AtomKind::Upright, words)])
@@ -318,6 +318,8 @@ mod tests {
         let doc = Document::default();
         assert_eq!(flat(&label_math(&doc, "contour z = x^2 + y^2")), "contour z=x^2+y^2");
         assert_eq!(flat(&label_math(&doc, "y = x^2/4")), "y={x^2}/{4}");
+        // a tangent's point after its formula, `at` a word, not a·t
+        assert_eq!(flat(&label_math(&doc, "tangent y = x^2/4 at 2")), "tangent y={x^2}/{4} at 2");
         // what doesn't read stays as it was, and a count row is text
         assert_eq!(flat(&label_math(&doc, "… and 3 more")), "… and 3 more");
     }

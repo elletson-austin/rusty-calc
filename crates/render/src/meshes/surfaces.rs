@@ -9,7 +9,7 @@ pub(super) fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         return None; // a surface has no flat picture; use a contour for that
     };
     let n = SURFACE_SAMPLES;
-    let eq = plot.equation().expect("a Plot with PlotKind::Surface has an equation");
+    let eq = plot.function().expect("a Plot with PlotKind::Surface has a function");
     let [a, b] = eq.inputs[..] else { unreachable!("a Plot with PlotKind::Surface has 2 inputs") };
     let grid = sample_surface(eq, bounds[a.index()], bounds[b.index()], n)
         .expect("a Plot with PlotKind::Surface has 2 inputs");

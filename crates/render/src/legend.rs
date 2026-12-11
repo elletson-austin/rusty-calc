@@ -108,7 +108,7 @@ pub fn legend<'a>(
 fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
     match plot.kind() {
         PlotKind::Curve => {
-            plot.equation().and_then(|eq| curve_axis_in_plane(eq, plane)).is_some_and(|axis| axis == v_axis)
+            plot.function().and_then(|eq| curve_axis_in_plane(eq, plane)).is_some_and(|axis| axis == v_axis)
         }
         PlotKind::Surface { .. } | PlotKind::Contour { .. } | PlotKind::Arrows { .. } | PlotKind::Slopes => {
             true
@@ -116,7 +116,6 @@ fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
         PlotKind::Parametric
         | PlotKind::Point
         | PlotKind::Arrow
-        | PlotKind::Tangent
         | PlotKind::Critical
         | PlotKind::Extrema
         | PlotKind::Solution

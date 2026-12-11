@@ -1,12 +1,9 @@
-//! Vector fields (gradients, ODE arrows and slopes), points and tangent planes.
+//! Vector fields (gradients, ODE arrows and slopes), points and tangents' dots.
 
-use super::surfaces::{Paint, height_color, triangles};
-use super::{
-    FIELD_SAMPLES, Label, Mesh, Place, Range, Region, Shape, TANGENT_SAMPLES, curve_axis_in_plane, fits_f32,
-    line_vertex, lines, span,
-};
+use super::surfaces::height_color;
+use super::{FIELD_SAMPLES, Label, Mesh, Place, Range, Region, Shape, fits_f32, line_vertex, lines, span};
 use document::{Plane, Plot, PlotKind, VectorArrows};
-use mathcore::{Axis, Grid, Point, linspace, nice_spacing};
+use mathcore::{Axis, Point, nice_spacing};
 
 /// How long arrows are, in grid spaces: the steepest one when scaled, every one when normed.
 pub const GRADIENT_LONGEST: f64 = 0.9;
@@ -325,52 +322,17 @@ pub(super) fn arrow_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     Some(mesh)
 }
 
-// ---- tangent planes -------------------------------------------------------------------
+// ---- tangents -------------------------------------------------------------------------
 
-/// How much of the box a tangent plane's patch spans: this fraction of its narrower input
-/// side, centered on the point.
-pub const TANGENT_PATCH: f64 = 0.4;
-
-/// A tangent and a dot at its point of contact (where that point is drawn: see
-/// `point_shown`).
-///
-/// - A tangent plane: a patch of it around the point, 3D only (like a surface, it has no
-///   flat picture).
-/// - A tangent line: the line across the box in 3D, and across the view in a 2D plane
-///   where its curve shows (`curve_axis_in_plane`).
-pub(super) fn tangent_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    let tangent = plot.tangent_plane().expect("a Plot with PlotKind::Tangent has a tangent");
-    let shape = match (&tangent.surface.inputs[..], region) {
-        (&[a, b], Region::ThreeD(bounds)) => {
-            let half = TANGENT_PATCH / 2.0 * span(bounds[a.index()]).min(span(bounds[b.index()]));
-            let (us, vs) = (
-                linspace(tangent.point[0] - half, tangent.point[0] + half, TANGENT_SAMPLES),
-                linspace(tangent.point[1] - half, tangent.point[1] + half, TANGENT_SAMPLES),
-            );
-            let grid =
-                Grid::from_fn(TANGENT_SAMPLES, TANGENT_SAMPLES, |row, col| tangent.at(&[us[col], vs[row]]));
-            Shape::Triangles(triangles(&grid, TANGENT_SAMPLES, Paint::Plain(plot.color()))?)
-        }
-        (&[_, _], Region::Plane { .. }) => return None,
-        (&[a], region) => {
-            let (lo, hi) = match region {
-                Region::ThreeD(bounds) => bounds[a.index()],
-                Region::Plane { plane, h_range, v_range } => {
-                    if curve_axis_in_plane(&tangent.surface, plane) != Some(a) {
-                        return None; // its curve isn't drawn in this plane
-                    }
-                    if a == plane.axes().0 { h_range } else { v_range }
-                }
-            };
-            lines(&[tangent.at(&[lo]), tangent.at(&[hi])], plot.color())?.shape
-        }
-        _ => unreachable!("a tangent's graph has 1 or 2 inputs"),
-    };
-    let contact = tangent.contact();
-    let labels = if point_shown(contact, region) {
-        vec![Label { text: String::new(), anchor: contact, color: plot.color(), place: Place::Dot }]
-    } else {
-        vec![]
-    };
-    Some(Mesh { shape, labels, note: None })
+/// A tangent's dot at its point of contact, where that point is drawn (`point_shown`): the
+/// handle of the `at (…)` written on its line, which dragging moves (R3d3). The line or
+/// plane itself is drawn as any curve or surface. `None` for any other plot.
+pub(super) fn tangent_dot(plot: &Plot, region: Region) -> Option<Label> {
+    let contact = plot.tangent_plane()?.contact();
+    point_shown(contact, region).then(|| Label {
+        text: String::new(),
+        anchor: contact,
+        color: plot.color(),
+        place: Place::Dot,
+    })
 }

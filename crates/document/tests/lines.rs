@@ -111,7 +111,7 @@ fn commands_append_shorthand_lines() {
             "a = 2",
             "plot y = a*x",
             "contour z = x*y every 2",
-            "tangent z = x*y at (1, 2)",
+            "tangent z = x*y at (1, 2) {-3 <= x <= 5}{-2 <= y <= 6}", // its guards (R3d3)
             "gradient z = x*y",
             // the Lorenz preset (5e5): its lines
             "sigma = 10",

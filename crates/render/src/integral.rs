@@ -35,7 +35,7 @@ pub fn integral_note(plot: &Plot, bounds: Bounds) -> Option<String> {
     if !plot.restriction().has_region() {
         return None;
     }
-    let eq = plot.equation()?;
+    let eq = plot.function()?;
     let m = region_test(plot)?;
     let (sign, found) = match (plot.kind(), &eq.inputs[..]) {
         (PlotKind::Curve, [a]) => ("∫", curve(eq, &m, bounds[a.index()], a.index())),

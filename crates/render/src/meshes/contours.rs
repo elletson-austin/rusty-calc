@@ -19,7 +19,7 @@ pub(super) fn contour_mesh(
     if let Region::Plane { .. } = region {
         return super::bands::bands_mesh(plot, interval, region);
     }
-    let eq = plot.levels_of().expect("a Plot with PlotKind::Contour has a function to draw");
+    let eq = plot.function().expect("a Plot with PlotKind::Contour has a function to draw");
     // the inputs' ranges, and the values whose levels can show
     let (ranges, within) = match region {
         Region::ThreeD(bounds) => match eq.inputs[..] {

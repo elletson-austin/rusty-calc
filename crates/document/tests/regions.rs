@@ -82,7 +82,8 @@ fn only_drawings_of_functions_can_be_restricted() {
     // function with a domain, and a constant that uses x
     assert!(matches!(&d.reading_of(ids[0]).unwrap().item, Item::Function(f) if f == "z = x*y {x > 0}"));
     assert_eq!(error_of(&d, ids[1]), "a constant can't use variables (x); a function can: a(x) = ...");
-    assert_eq!(error_of(&d, ids[3]), "a tangent has its point; it can't be restricted");
+    // a tangent is a function like any (R3d3): its guards are a restriction
+    assert!(inside(&d, ids[3], &[1.0, 2.0, 5.0]) && !inside(&d, ids[3], &[-1.0, 2.0, 1.0]));
     assert_eq!(
         error_of(&d, ids[5]),
         "a parametric curve has its t range (for t from a to b); it can't be restricted"
@@ -125,7 +126,9 @@ fn the_command_bar_takes_a_restriction_too() {
     assert_eq!(texts(&out.doc), ["plot y = x {x > 0}"]);
     assert_eq!(out.doc.entries()[0].line.color, document::rgb(0xff, 0x88, 0x00));
     // refused: nothing added
-    for bad in ["plot y = x^2 {q > 0}", "a = 2 {x > 0}", "tangent y = x^2 at 1 {x > 0}"] {
+    let out = commands::run(&Document::default(), "tangent y = x^2 at 1 {x > 0}");
+    assert_eq!(texts(&out.doc), ["tangent y = x^2 at 1 {x > 0}"], "a tangent too (R3d3)");
+    for bad in ["plot y = x^2 {q > 0}", "a = 2 {x > 0}"] {
         let out = commands::run(&Document::default(), bad);
         assert_eq!(out.messages[0].level, Level::Error, "{bad}");
         assert!(out.doc.entries().is_empty(), "{bad}");

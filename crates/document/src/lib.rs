@@ -35,6 +35,7 @@ mod solve_rows;
 mod steps;
 mod styles;
 mod subplots;
+mod tangent_guards;
 mod vector_arrows;
 pub mod vector_rows;
 mod view;
@@ -48,10 +49,11 @@ pub use matrix_plot::{MatrixDraw, MatrixView};
 pub use particle_options::{MAX_TRAIL, MAX_TRAIL_POSITIONS, PARTICLES_USAGE, ParticleOptions, Particles};
 pub use plot::{
     CONTOUR_SAMPLES, CURVE_SAMPLES, Color, FIELD_SAMPLES, GRADIENT_SAMPLES, MAX_PLOT_COST, Plot, PlotKind,
-    SURFACE_SAMPLES, TANGENT_SAMPLES, color_from_hex, color_to_hex, rgb,
+    SURFACE_SAMPLES, color_from_hex, color_to_hex, rgb,
 };
 pub use presets::{LORENZ_SYSTEM, LorenzSettings, Preset};
 pub use script::{load_script, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};
+pub use tangent_guards::TANGENT_GUARD;
 pub use vector_arrows::{DENSITY_RANGE, FIELD_DENSITY_3D, VectorArrows};
 pub use view::{DEFAULT_RANGE, Plane, ViewMode, ViewState};

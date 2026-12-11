@@ -88,7 +88,8 @@ fn a_subplot_of_a_row_with_no_block_goes_right_under_it() {
 fn a_tangent_starts_at_the_origin() {
     let (d, ids) = doc(&["z = x^2 + y^2", "y = x^3"]);
     let plane = add_subplot(&d, ids[0], Tangent).doc;
-    assert_eq!(texts(&plane)[1], "    tangent at (0, 0)");
+    // a plane's line gets guards around its point (R3d3, decision 4); a line's none
+    assert_eq!(texts(&plane)[1], "    tangent at (0, 0) {-4 <= x <= 4}{-4 <= y <= 4}");
     let line = add_subplot(&d, ids[1], Tangent).doc;
     assert_eq!(texts(&line)[2], "    tangent at 0");
 }
@@ -97,7 +98,10 @@ fn a_tangent_starts_at_the_origin() {
 fn a_tangent_starts_at_one_where_the_origin_doesnt_work() {
     let (d, ids) = doc(&["z = ln(x) + ln(y)", "y = ln(x)"]);
     assert!(subplot_choices(&d, ids[0]).contains(&Tangent));
-    assert_eq!(texts(&add_subplot(&d, ids[0], Tangent).doc)[1], "    tangent at (1, 1)");
+    assert_eq!(
+        texts(&add_subplot(&d, ids[0], Tangent).doc)[1],
+        "    tangent at (1, 1) {-3 <= x <= 5}{-3 <= y <= 5}"
+    );
     assert_eq!(texts(&add_subplot(&d, ids[1], Tangent).doc)[2], "    tangent at 1");
 }
 

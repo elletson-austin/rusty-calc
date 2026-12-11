@@ -5,7 +5,7 @@ use document::{Plane, Plot};
 use mathcore::{Axis, Equation, Point, sample_curve, sample_parametric};
 
 pub(super) fn curve_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    let eq = plot.equation().expect("a Plot with PlotKind::Curve has an equation");
+    let eq = plot.function().expect("a Plot with PlotKind::Curve has a function");
     let (input_axis, domain, out_span) = match region {
         Region::ThreeD(bounds) => {
             let input = eq.inputs.first().copied().unwrap_or_else(|| first_axis_except(eq.output));

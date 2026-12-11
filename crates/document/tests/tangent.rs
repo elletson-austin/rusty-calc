@@ -37,9 +37,10 @@ fn typing_tangent_plots_the_plane() {
     let outcome = commands::run(&Document::default(), "tangent z = x^2 + y^2 at (1, 2)");
     assert_eq!(texts(&outcome), ["Plotted z = x^2 + y^2 at (1, 2) (tangent)"]);
     let (_, plot) = only_plot(&outcome.doc);
-    assert_eq!(plot.kind(), PlotKind::Tangent);
+    assert_eq!(plot.kind(), PlotKind::Surface { colormap: false }, "drawn as any surface (R3d3)");
     assert_eq!(plot.label(), "tangent z = x^2 + y^2 at (1, 2)");
-    assert_eq!(plot.equation(), None, "a tangent plane isn't drawn from one equation");
+    assert_eq!(plot.equation(), None, "a tangent plane isn't drawn from an equation typed");
+    assert_eq!(plot.function().map(|f| f.text.as_str()), Some("z = 5 + 2*(x - 1) + 4*(y - 2)"));
     assert_eq!(plane_text(&outcome.doc), "z = 5 + 2*(x - 1) + 4*(y - 2)");
 }
 
@@ -99,7 +100,9 @@ fn editing_removing_and_saving() {
     assert_eq!(edited.doc, doc, "a tangent plane stays one: it needs its point");
 
     let script = to_script(&doc);
-    assert!(script.contains("tangent z = x*y at (2, 3) color #ff8800"), "{script}");
+    // the command wrote guards around (k, 3); editing the point leaves them as written
+    let line = "tangent z = x*y at (2, 3) {k - 4 <= x <= k + 4}{-1 <= y <= 7} color #ff8800";
+    assert!(script.contains(line), "{script}");
     let loaded = load_script(&Document::default(), &script);
     assert!(errors(&loaded).is_empty(), "{:?}", texts(&loaded));
     assert_eq!(to_script(&loaded.doc), script);
@@ -195,4 +198,65 @@ fn a_tangent_line_on_a_curve() {
     let doc = document::actions::move_tangent_point(&doc, id, &[0.0]).doc;
     assert_eq!(doc.definition_named("a").unwrap().1.number(), Some(0.0));
     assert_eq!(doc.plot(id).unwrap().tangent_plane().unwrap().plane.text, "y = x");
+}
+
+// ---- guards (R3d3, decision 4: the whole plane, the patch written on the line) ----
+
+fn line_text(doc: &Document, id: ObjectId) -> String {
+    doc.line(id).expect("a line").text.clone()
+}
+
+#[test]
+fn the_command_writes_guards_around_the_point() {
+    let doc = run(&["tangent z = x^2 + y^2 at (1, 2)"]);
+    let (id, plot) = only_plot(&doc);
+    let guards = "{-3 <= x <= 5}{-2 <= y <= 6}";
+    assert_eq!(line_text(&doc, id), format!("tangent z = x^2 + y^2 at (1, 2) {guards}"));
+    assert_eq!(plot.restriction().text(), guards);
+    assert_eq!(document::TANGENT_GUARD, 4.0);
+    // a coordinate written as a constant: the guards follow its slider
+    let doc = run(&["a = 1", "tangent z = x*y at (a, 2)"]);
+    let (id, _) = doc.plots().next().unwrap();
+    assert!(line_text(&doc, id).ends_with("{a - 4 <= x <= a + 4}{-2 <= y <= 6}"), "{}", line_text(&doc, id));
+    // in the surface's own inputs
+    let doc = run(&["tangent x = y*z at (1, 2)"]);
+    let (id, _) = only_plot(&doc);
+    assert!(line_text(&doc, id).ends_with("{-3 <= y <= 5}{-2 <= z <= 6}"), "{}", line_text(&doc, id));
+    // a tangent line gets none: it's drawn across the view
+    let doc = run(&["tangent y = x^2 at 1"]);
+    let (id, plot) = only_plot(&doc);
+    assert_eq!(line_text(&doc, id), "tangent y = x^2 at 1");
+    assert!(plot.restriction().is_empty());
+}
+
+#[test]
+fn a_typed_tangent_without_guards_is_the_whole_plane() {
+    let lines = [
+        document::reading::Line::new(0, "z = x^2 + y^2", [1.0; 3]),
+        document::reading::Line::new(1, "tangent at (1, 2)", [1.0; 3]),
+    ];
+    let reading = document::reading::read(&lines);
+    let document::reading::Item::Plot(plot) = &reading.lines()[1].item else { panic!("a plot") };
+    assert!(plot.restriction().is_empty(), "what the line says");
+    assert_eq!(plot.kind(), PlotKind::Surface { colormap: false });
+    assert_eq!(plot.name(), "tangent");
+}
+
+#[test]
+fn dragging_a_literal_point_moves_its_guards() {
+    let doc = run(&["tangent z = x^2 + y^2 at (1, 2)"]);
+    let (id, _) = only_plot(&doc);
+    let moved = document::actions::move_tangent_point(&doc, id, &[3.0, -0.5]).doc;
+    assert_eq!(line_text(&moved, id), "tangent z = x^2 + y^2 at (3, -0.5) {-1 <= x <= 7}{-4.5 <= y <= 3.5}");
+    // a group not centered on the point, or not of numbers, stays as written
+    let doc = run(&["tangent z = x*y at (1, 2) {0 <= x <= 1}{-2 <= y <= 6}{z >= 0}"]);
+    let (id, _) = only_plot(&doc);
+    let moved = document::actions::move_tangent_point(&doc, id, &[1.5, 3.0]).doc;
+    assert_eq!(line_text(&moved, id), "tangent z = x*y at (1.5, 3) {0 <= x <= 1}{-1 <= y <= 7}{z >= 0}");
+    // a constant's guards follow its slider, written as they are
+    let doc = run(&["a = 1", "tangent z = x*y at (a, 2)"]);
+    let (id, _) = doc.plots().next().unwrap();
+    let moved = document::actions::move_tangent_point(&doc, id, &[2.0, 3.0]).doc;
+    assert_eq!(line_text(&moved, id), "tangent z = x*y at (a, 3) {a - 4 <= x <= a + 4}{-1 <= y <= 7}");
+    assert_eq!(moved.definition_named("a").unwrap().1.number(), Some(2.0));
 }

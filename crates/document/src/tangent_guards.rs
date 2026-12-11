@@ -1,0 +1,99 @@
+//! A tangent plane's guards (R3d3, decision 4): a tangent is the whole plane, and the line
+//! that makes one writes guards around its point, `{-3 <= x <= 5}{-2 <= y <= 6}`, so it
+//! looks like a patch and the guards can be edited or deleted. Dragging the point moves
+//! the guards written around it. Moved out of actions.rs, which is near its length cap.
+
+use mathcore::{Axis, Tangent, split_restrictions, split_tangent_text};
+
+use crate::document::{Document, ObjectId};
+use crate::format::tidy;
+use crate::reading::{Item, region_of};
+
+/// How far a tangent plane's guards reach from its point, along each input: 4, a fifth of
+/// the default box's side of 20 each way (the patch drawn before R3d3).
+pub const TANGENT_GUARD: f64 = 4.0;
+
+/// The guards the line that makes a tangent plane writes, one group per input of its
+/// surface (y and z for x = f(y, z)), around the point written as `coords`: a coordinate
+/// that's a number n gives `{n - H <= v <= n + H}` worked out; one written otherwise (`a`)
+/// `{a - H <= v <= a + H}`, so a slider carries the patch. `None` for a tangent line: it's
+/// drawn across the view, as it always was.
+#[must_use]
+pub(crate) fn guards(tangent: &Tangent, coords: &[&str]) -> Option<String> {
+    let inputs = &tangent.surface.inputs;
+    if inputs.len() != 2 || coords.len() != 2 {
+        return None;
+    }
+    let h = tidy(TANGENT_GUARD);
+    let group = |axis: &Axis, coord: &str| match coord.trim().parse::<f64>() {
+        Ok(n) => format!("{{{} <= {axis} <= {}}}", tidy(n - TANGENT_GUARD), tidy(n + TANGENT_GUARD)),
+        Err(_) => format!("{{{coord} - {h} <= {axis} <= {coord} + {h}}}"),
+    };
+    Some(inputs.iter().zip(coords).map(|(axis, coord)| group(axis, coord)).collect())
+}
+
+/// `doc` with the guards of the tangent plane line `id` draws written at its end (what the
+/// "+" menu's `tangent` line gets); as it was for a tangent line. `None` if the guarded line
+/// doesn't draw.
+#[must_use]
+pub(crate) fn with_guards(doc: Document, id: ObjectId) -> Option<Document> {
+    let plot = doc.plot(id)?;
+    let (Some(tangent), Some((_, coords))) = (plot.tangent_plane(), split_tangent_text(plot.text())) else {
+        return Some(doc);
+    };
+    let Some(guards) = guards(tangent, &coords) else { return Some(doc) };
+    let guarded = doc.with_line_text(id, &format!("{} {guards}", doc.line(id)?.text.trim()))?;
+    matches!(guarded.reading_of(id)?.item, Item::Plot(_)).then_some(guarded)
+}
+
+/// `region` (a line's `{…}` groups) after its tangent's point moved from `from` to `to`
+/// along `axes`: each group `{lo <= v <= hi}` of numbers, v one of the axes, centered on
+/// v's old coordinate, moves with it, keeping its width; every other group stays as it
+/// was written. `None` if no group moved.
+#[must_use]
+pub(crate) fn recentered(region: &str, axes: &[Axis], from: &[f64], to: &[f64]) -> Option<String> {
+    let mut moved = false;
+    let mut groups = Vec::new();
+    let mut rest = region.trim();
+    while let Some(inner) = rest.strip_prefix('{') {
+        let (group, after) = inner.split_once('}')?;
+        let shifted = axes.iter().zip(from.iter().zip(to)).find_map(|(axis, (&old, &new))| {
+            let (lo, hi) = numeric_range(group, *axis)?;
+            let centered = ((lo + hi) / 2.0 - old).abs() <= 1e-9 * (1.0 + old.abs());
+            centered.then(|| format!("{{{} <= {axis} <= {}}}", tidy(lo + new - old), tidy(hi + new - old)))
+        });
+        moved |= shifted.is_some();
+        groups.push(shifted.unwrap_or_else(|| format!("{{{group}}}")));
+        rest = after.trim_start();
+    }
+    (moved && rest.is_empty()).then(|| groups.join(""))
+}
+
+/// `doc` with line `id`'s guards `recentered`; as it was if none moved. `None` if the line
+/// is gone.
+#[must_use]
+pub(crate) fn recenter_line(
+    doc: &Document,
+    id: ObjectId,
+    axes: &[Axis],
+    from: &[f64],
+    to: &[f64],
+) -> Option<Document> {
+    let line = doc.line(id)?;
+    let Some(region) = region_of(line).and_then(|region| recentered(region, axes, from, to)) else {
+        return Some(doc.clone());
+    };
+    let bare = split_restrictions(line.text.trim()).0;
+    doc.with_line_text(id, &format!("{bare} {region}"))
+}
+
+/// `lo <= v <= hi` (or with `≤`), both ends numbers and v `axis`: (lo, hi).
+fn numeric_range(group: &str, axis: Axis) -> Option<(f64, f64)> {
+    let group = group.replace('≤', "<=");
+    let mut sides = group.split("<=").map(str::trim);
+    let (lo, v, hi) = (sides.next()?, sides.next()?, sides.next()?);
+    if sides.next().is_some() || v != axis.name() {
+        return None;
+    }
+    Some((lo.parse().ok()?, hi.parse().ok()?))
+}

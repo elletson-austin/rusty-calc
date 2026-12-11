@@ -175,3 +175,19 @@ fn bad_tangent_lines() {
         assert!(err.contains(message), "{bad}: {err}");
     }
 }
+
+/// R3d3: a tangent is drawn as its graph is, so its line or plane is over the graph's inputs
+/// even where a slope is 0 and drops out of the formula.
+#[test]
+fn the_plane_is_over_the_graphs_inputs_used_or_not() {
+    let defs = Definitions::default();
+    let tangent = parse_tangent_with("z = x^2 + y at (0, 1)", &defs).unwrap();
+    assert_eq!(tangent.plane.text, "z = 1 + (y - 1)");
+    assert_eq!(tangent.plane.inputs, [Axis::X, Axis::Y]);
+    assert_eq!(tangent.plane.eval(&[5.0, 3.0]), 3.0);
+    // flat at a critical point: still a plane in x and y, and a line in x
+    let tangent = parse_tangent_with("z = x^2 + y^2 at (0, 0)", &defs).unwrap();
+    assert_eq!((tangent.plane.text.as_str(), &tangent.plane.inputs[..]), ("z = 0", &[Axis::X, Axis::Y][..]));
+    let tangent = parse_tangent_with("y = x^2 at 0", &defs).unwrap();
+    assert_eq!(tangent.plane.inputs, [Axis::X]);
+}

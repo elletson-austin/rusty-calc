@@ -410,8 +410,9 @@ fn row_error(row: &Row) -> Option<String> {
 
 /// Where a tangent line's point is, in characters, so it can be selected for typing over:
 /// `tangent at (0, 0)` → the `0, 0` inside the parentheses, `tangent at 0` → the `0`.
-/// `None` for a line with no ` at `.
+/// `None` for a line with no ` at `. A plane's guards after it (R3d3) aren't the point.
 pub fn point_of(text: &str) -> Option<(usize, usize)> {
+    let text = mathcore::split_restrictions(text).0;
     let at = text.find(" at ")? + " at ".len();
     let point = &text[at..];
     let start = text[..at].chars().count();

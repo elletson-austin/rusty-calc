@@ -40,7 +40,7 @@ use contours::contour_mesh;
 use critical::critical_mesh;
 use curves::{curve_mesh, parametric_mesh, solution_mesh};
 use extrema::extrema_mesh;
-use fields::{arrow_mesh, field_mesh, point_mesh, tangent_mesh};
+use fields::{arrow_mesh, field_mesh, point_mesh, tangent_dot};
 use matrices::{eigen_mesh, matrix_mesh};
 use regions::restricted;
 use surfaces::surface_mesh;
@@ -48,7 +48,7 @@ use surfaces::surface_mesh;
 pub use axes::{BOX_EDGES, NearWalls, axes_mesh, near_walls};
 pub use bands::{Colorbar, colorbar};
 pub use curves::curve_axis_in_plane;
-pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, TANGENT_PATCH, point_shown};
+pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, point_shown};
 pub use grid::{GridLevel, grid_mesh, grid_number, label_values};
 pub use regions::outline_mesh;
 pub(crate) use regions::region_test;
@@ -59,9 +59,7 @@ pub type Range = (f64, f64);
 
 // How finely plots are sampled. Defined by the document, which checks each plot's cost
 // against them when it's created.
-pub use document::{
-    CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, GRADIENT_SAMPLES, SURFACE_SAMPLES, TANGENT_SAMPLES,
-};
+pub use document::{CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, GRADIENT_SAMPLES, SURFACE_SAMPLES};
 
 /// The most grid lines across one axis. Lines are square by default (one spacing for both
 /// axes, from the shorter one); an axis that would need more than this gets its own spacing.
@@ -197,7 +195,6 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Surface { .. } => surface_mesh(plot, region),
         PlotKind::Contour { interval, bold } => contour_mesh(plot, interval, bold, region),
         PlotKind::Parametric => parametric_mesh(plot, region),
-        PlotKind::Tangent => tangent_mesh(plot, region),
         PlotKind::Point => point_mesh(plot, region),
         PlotKind::Arrow => arrow_mesh(plot, region),
         PlotKind::Critical => critical_mesh(plot, region),
@@ -209,6 +206,8 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Grid | PlotKind::Morph => matrix_mesh(plot, region),
         PlotKind::Eigen => eigen_mesh(plot, region),
     }?;
+    // a tangent's dot, the handle of the point on its line (R3d3)
+    mesh.labels.extend(tangent_dot(plot, region));
     if let Some(m) = region_test(plot) {
         mesh = restricted(mesh, &m, matches!(plot.kind(), PlotKind::Arrows { .. }))?;
     }

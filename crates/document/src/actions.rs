@@ -191,11 +191,18 @@ pub fn add_restricted(doc: &Document, command: &Command, region: &str) -> Outcom
 
 /// Plot the tangent plane to a surface at a point: `text` is `z = x^2 + y^2 at (1, 2)`.
 /// The point may use defined constants, so a slider moves it. `color: None` takes the next
-/// palette color.
+/// palette color. A plane's line gets guards around its point (R3d3, decision 4:
+/// `{-3 <= x <= 5}{-2 <= y <= 6}`), which can be edited or deleted.
 #[must_use]
 pub fn add_tangent(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
-    let line = format!("tangent {}", text.trim());
-    add(doc, text, color, line, |color| Plot::tangent(parse_tangent_with(text, doc.resolved())?, color))
+    let tangent = parse_tangent_with(text, doc.resolved());
+    let guards = (tangent.as_ref().ok().zip(split_tangent_text(text)))
+        .and_then(|(tangent, (_, coords))| crate::tangent_guards::guards(tangent, &coords));
+    let line = match guards {
+        Some(guards) => format!("tangent {} {guards}", text.trim()),
+        None => format!("tangent {}", text.trim()),
+    };
+    add(doc, text, color, line, |color| Plot::tangent(tangent?, color))
 }
 
 /// The line that holds plot `id`'s formula, and how it reads: the plot's own line for a
@@ -279,16 +286,21 @@ pub fn move_tangent_point(doc: &Document, id: ObjectId, point: &[f64]) -> Outcom
     }
     // a line's point is written `at 1`, a plane's `at (1, 2)`: keep the shape it was typed in
     let in_parentheses = plot.text().trim_end().ends_with(')');
+    // the guards around a coordinate written as a number move with it (R3d3)
+    let literal: Vec<usize> = (0..coords.len()).filter(|&i| coords[i].parse::<f64>().is_ok()).collect();
+    let literal_axes: Vec<Axis> = literal.iter().map(|&i| axes[i]).collect();
+    let (from, to): (Vec<f64>, Vec<f64>) = literal.iter().map(|&i| (tangent.point[i], point[i])).unzip();
     let apply = |doc: &Document, coords: &[String]| {
         let at = match (coords, in_parentheses) {
             ([one], false) => one.clone(),
             _ => format!("({})", coords.join(", ")),
         };
-        restyle(doc, id, |style| {
+        let moved = restyle(doc, id, |style| {
             if let Style::Tangent { at: point } = style {
                 *point = at;
             }
-        })
+        })?;
+        crate::tangent_guards::recenter_line(&moved, id, &literal_axes, &from, &to)
     };
     let moved = move_coordinates(doc, &coords, point, axes, apply, id);
     let shown: Vec<String> = point.iter().map(|c| tidy(*c)).collect();
@@ -529,7 +541,7 @@ pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<Obj
         return fail(doc, "That plot no longer exists.");
     };
     let refuse = |why: String| fail(doc, format!("Can't plot '{}': {why}", text.trim()));
-    let changed = if plot.kind() == PlotKind::Tangent {
+    let changed = if plot.tangent_plane().is_some() {
         let Some((formula, at)) = split_tangent_text(text) else {
             // the message parsing gives for a tangent written wrong
             let why = parse_tangent_with(text, doc.resolved()).err().map(|e| e.to_string());
@@ -726,7 +738,13 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
     way.candidates().iter().find_map(|text| {
         let (new_doc, id) = doc.insert_line(index, Line::new(1, *text, next_color(doc)));
         let reading = new_doc.reading_of(id)?;
-        (matches!(reading.item, Item::Plot(_)) && reading.warning.is_none()).then_some((new_doc, id))
+        if !matches!(reading.item, Item::Plot(_)) || reading.warning.is_some() {
+            return None;
+        }
+        // a tangent plane's line gets its guards (R3d3, decision 4)
+        let new_doc =
+            if way == Subplot::Tangent { crate::tangent_guards::with_guards(new_doc, id)? } else { new_doc };
+        Some((new_doc, id))
     })
 }
 

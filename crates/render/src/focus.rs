@@ -46,7 +46,7 @@ fn plain_curve(plot: &Plot, plane: Plane) -> Option<mathcore::Axis> {
     if !matches!(plot.kind(), PlotKind::Curve) || region_test(plot).is_some() {
         return None;
     }
-    let eq = plot.equation()?;
+    let eq = plot.function()?;
     if eq.inputs.len() > 1 || eq.cost_per_point() > COST_LIMIT {
         return None;
     }
@@ -126,7 +126,7 @@ pub fn curve_under_cursor<'a>(
             continue;
         }
         let Some(input_axis) = plain_curve(plot, plane) else { continue };
-        let eq = plot.equation()?;
+        let eq = plot.function()?;
         // along = the input's coordinate and size of a point; across = the output's
         let (along, across, p_along, p_across) = if input_axis == h_axis {
             (cursor.0, cursor.1, pixel.0, pixel.1)
@@ -164,7 +164,7 @@ pub fn focus_marks<'a>(
         return parametric_marks(curve, plane, h_range, v_range);
     }
     let Some(input_axis) = plain_curve(target, plane) else { return Vec::new() };
-    let eq = target.equation().expect("a plain curve has an equation");
+    let eq = target.function().expect("a plain curve has a function");
     let (h_axis, _, _) = plane.axes();
     let along = if input_axis == h_axis { h_range } else { v_range };
     let name = input_axis.name();
@@ -224,7 +224,7 @@ pub fn focus_marks<'a>(
     }
     // crossings with the other curves: where f - g = 0
     for other in others.into_iter().take(MAX_CROSSING_CURVES) {
-        let (Some(other_axis), Some(other_eq)) = (plain_curve(other, plane), other.equation()) else {
+        let (Some(other_axis), Some(other_eq)) = (plain_curve(other, plane), other.function()) else {
             continue;
         };
         if other_axis != input_axis || other_eq.output != eq.output || other_eq.expr == eq.expr {

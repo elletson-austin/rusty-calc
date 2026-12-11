@@ -43,7 +43,7 @@ struct Field {
 /// The field of a contour plot in a 2D region (`None` in 3D, or if the plot isn't flat in
 /// this plane).
 fn field(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Field> {
-    let eq = plot.levels_of()?;
+    let eq = plot.function()?;
     let Region::Plane { plane, h_range, v_range } = region else { return None };
     let (h_axis, v_axis, _) = plane.axes();
     let visible =

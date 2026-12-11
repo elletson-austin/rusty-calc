@@ -507,24 +507,38 @@ fn tangent(text: &str) -> Plot {
 }
 
 #[test]
-fn a_tangent_plane_is_a_patch_of_the_plane_with_a_dot() {
+fn a_tangent_plane_is_the_whole_plane_with_a_dot() {
+    // drawn as any surface (R3d3): across the box, every vertex on the plane
+    let plot = tangent("z = x^2 + y^2 at (1, 2)");
     let Some(Mesh { shape: Shape::Triangles(vertices), labels, .. }) =
-        plot_mesh(&tangent("z = x^2 + y^2 at (1, 2)"), Region::ThreeD(DEFAULT_BOUNDS))
+        plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS))
     else {
-        panic!("a patch")
+        panic!("a surface")
     };
     // every vertex is on z = 5 + 2(x - 1) + 4(y - 2)
     for v in &vertices {
         let [x, y, z] = v.position.map(f64::from);
         assert!((z - (5.0 + 2.0 * (x - 1.0) + 4.0 * (y - 2.0))).abs() < 1e-4, "{v:?}");
     }
-    // centered on the point, 40% of the box wide (8 of 20)
-    let xs = vertices.iter().map(|v| v.position[0]);
-    let (lo, hi) = (xs.clone().fold(f32::INFINITY, f32::min), xs.fold(f32::NEG_INFINITY, f32::max));
-    assert_eq!((lo, hi), (-3.0, 5.0));
-    // the dot at the point of contact
+    let xs = |vertices: &[render::SurfaceVertex]| {
+        let xs = vertices.iter().map(|v| v.position[0]);
+        (xs.clone().fold(f32::INFINITY, f32::min), xs.fold(f32::NEG_INFINITY, f32::max))
+    };
+    assert_eq!(xs(&vertices), (-10.0, 10.0), "the whole plane");
+    // the dot at the point of contact: the handle of its point
     assert_eq!(labels.len(), 1);
     assert_eq!((labels[0].anchor, labels[0].place), ([1.0, 2.0, 5.0], Place::Dot));
+    // its line's guards make it the patch it was (decision 4)
+    let guards = mathcore::parse_restrictions("{-3 <= x <= 5}{-2 <= y <= 6}", &Default::default()).unwrap();
+    let patch = plot.with_restriction(guards).unwrap();
+    let Some(Mesh { shape: Shape::Triangles(vertices), labels, .. }) =
+        plot_mesh(&patch, Region::ThreeD(DEFAULT_BOUNDS))
+    else {
+        panic!("a patch")
+    };
+    let (lo, hi) = xs(&vertices);
+    assert!((lo + 3.0).abs() < 1e-4 && (hi - 5.0).abs() < 1e-4, "{lo} to {hi}");
+    assert_eq!(labels.len(), 1, "the dot is inside");
 }
 
 #[test]
@@ -564,14 +578,19 @@ fn a_tangent_line_crosses_the_view_where_its_curve_shows() {
     else {
         panic!("a line")
     };
-    let ends: Vec<[f32; 3]> = vertices.iter().map(|v| v.position).collect();
-    assert_eq!(ends, [[-4.0, -9.0, 0.0], [6.0, 11.0, 0.0]]);
+    // drawn as any curve (R3d3): sampled across the view, every point on the line
+    for v in &vertices {
+        let [x, y, _] = v.position.map(f64::from);
+        assert!((y - (2.0 * x - 1.0)).abs() < 1e-4, "{v:?}");
+    }
+    let xs: Vec<f32> = vertices.iter().map(|v| v.position[0]).collect();
+    assert_eq!((xs[0], xs[xs.len() - 1]), (-4.0, 6.0));
     assert!(labels.iter().any(|l| l.place == Place::Dot && l.anchor == [1.0, 1.0, 0.0]));
     // not in xz, where y = x^2 isn't drawn
     assert_eq!(plot_mesh(&line, plane(Plane::Xz, (-4.0, 6.0), (-5.0, 5.0))), None);
     // in 3D, across the box
     let vertices = lines(plot_mesh(&line, Region::ThreeD(DEFAULT_BOUNDS)));
-    assert_eq!((vertices[0].position[0], vertices[1].position[0]), (-10.0, 10.0));
+    assert_eq!((vertices[0].position[0], vertices[vertices.len() - 1].position[0]), (-10.0, 10.0));
 }
 
 // ---- gradient fields ----

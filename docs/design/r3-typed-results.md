@@ -288,30 +288,42 @@ tangent, R3d4 the audit of every style.
 - `Plot::new(eq, Arrows)` refuses with a pointer to `gradient` (it said "A arrows needs
   input variable(s)"). Nothing changed on screen; no regression line changed.
 
-## R3d3, planned (2026-12-11): a tangent drawn whole, its guards on the line
+## R3d3 as built (2026-12-11): a tangent drawn whole, its guards on the line
 
-Worked out before the round-17 pause; nothing built yet.
-
-- **The kind goes, the source stays** (hessdet's pattern): a tangent plane draws as
-  `PlotKind::Surface`, a tangent line as `PlotKind::Curve`, of `Source::Tangent`'s
-  `plane` equation, over the whole box (or view). `Plot::name()` gives `tangent`;
-  `restricted_graph()` gives the plane, so `{…}` works on a tangent (it's refused today:
-  "a tangent has its point").
-- **The dot stays.** It's the handle of the `at (…)` written on the line, which dragging
-  moves (`move_tangent_point`, picking.rs `handle_position`/`dragged_point`); decision 4
-  keeps dragging. Note it in R3d4's audit.
-- **Guards written by the line that makes a tangent plane** (decision 4), around the point,
-  in the surface's own inputs (y, z for x = f(y, z)): the "+" menu (`subplot_line`: after a
-  candidate reads as a tangent plane, append them) and `add_tangent` (the command). A
-  coordinate that's a number n gives `{n - H <= v <= n + H}` as numbers; one written
-  otherwise (`a`) gives `{a - H <= v <= a + H}`, so a slider carries the patch. H = 4
-  matches today's patch in the default box (`TANGENT_PATCH` 0.4 of the side 20). A tangent
-  line gets none (it's drawn across the box today). A typed `tangent at (1, 2)` with no
-  guards is the whole plane: what the line says.
-- **Dragging a literal point recenters its guards:** a group `{lo <= v <= hi}` of numbers,
-  v an input, centered on the old coordinate, is moved by the drag, keeping its width;
-  other groups stay. In a new module (actions.rs is at 741 of 800 lines).
-- Touches: document (plot.rs, kind.rs, actions.rs, subplots.rs, reading.rs, the new
-  module), render (meshes: `tangent_mesh` becomes the surface/curve path plus the dot;
-  readout, legend, picking), app (editor.rs, viewport/mod.rs use `tangent_plane()`).
-  Screenshots: `a_tangent_plane_touches_its_surface`, `points_tangent_lines_and_hidden_plots_in_2d`.
+- **`PlotKind::Tangent` is gone** (hessdet's pattern): `Plot::tangent` draws a tangent plane
+  as `PlotKind::Surface`, a tangent line as `PlotKind::Curve`, of `Source::Tangent`'s
+  `plane`, over the whole box or view. `Plot::name()` gives `tangent` (`Plot::NAMES` ends
+  hessdet, gradient, tangent), `label()` `tangent <text>`, `restricted_graph()` the plane, so
+  `{…}` works on a tangent. `Plot::function()` replaced `levels_of()`: the function a curve,
+  surface or contour draws (the equation's, a tangent's plane, a hessdet's D); render's
+  curves, surfaces, contours, bands, readout, legend, hover focus and the integral note use
+  it, so a tangent line has hover marks and a readout like any curve. `TANGENT_SAMPLES` and
+  render's `TANGENT_PATCH` and `tangent_mesh` were deleted; `tangent_dot` adds the dot to a
+  tangent's curve or surface mesh in `plot_mesh`.
+- **The dot stays**: the handle of the `at (…)` on the line (dragging, picking unchanged).
+- **Guards** (`document/src/tangent_guards.rs`, `TANGENT_GUARD` = 4): the command
+  (`add_tangent`) and the "+" menu (`subplot_line`, through `with_guards`) write them on a
+  plane's line: `tangent z = x^2 + y^2 at (1, 2) {-3 <= x <= 5}{-2 <= y <= 6}`; a constant
+  coordinate `{a - 4 <= x <= a + 4}`; in the surface's own inputs (`x = y*z` → y, z). A
+  tangent line gets none; a typed line without guards is the whole plane. A command with its
+  own restriction (`add_restricted`) keeps that one only.
+- **Dragging a literal point recenters its guards** (`recentered`, `recenter_line`): each
+  group `{lo <= v <= hi}` of numbers centered on the old coordinate moves by the drag;
+  `{0 <= x <= 1}`, `{z >= 0}` and a constant's guards stay as written.
+- **Differs from the plan:** the plane is built over the graph's inputs, used or not
+  (`tangent.rs`, `equation_over`): the tangent to `z = x^2 + y` at (0, 1) is `z = 1 + (y -
+  1)`, which parsed back had only y and would have drawn as a curve; at a critical point it
+  was `z = 0`, no inputs at all. Test: mathcore `tangent.rs`'s
+  `the_plane_is_over_the_graphs_inputs_used_or_not`.
+- **Found:** a legend row typeset a tangent's `at 2` as a·t·2 (before R3d3 too): `at` is a
+  trailing word now (`display_math::TRAILING_WORDS`). The editor's selection of the point
+  after "+" (`editor::point_of`) skips the guards. Typing over the point (the "+" menu
+  selects it) leaves the guards around the old point: they're text on the line, as decided;
+  only a drag moves them.
+- **For the audit (R3d4):** a guarded tangent plane is a restricted surface, so it brings
+  what every restricted surface does: its region's outline on the box's floor and a
+  `∫∫ = …` note under its line (`3d_tangent_plane`). Neither is on the line. And a tangent's
+  line shows its plane's equation as a note (`z = 2.5 + 0.5*(x - 2) + (y - 4)`).
+- On screen: the 3D patch looks as before (plus the outline and the note above); a tangent
+  line in 2D as before. Old files' `tangent … at (…)` lines without guards draw the whole
+  plane (old files aren't converted). No regression line changed.

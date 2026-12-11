@@ -31,9 +31,6 @@ pub const CURVE_SAMPLES: usize = 500;
 pub const SURFACE_SAMPLES: usize = 100;
 /// Grid points along each side of the grid that contours are traced on.
 pub const CONTOUR_SAMPLES: usize = 120;
-/// Grid points along each side of a tangent plane's patch (flat, so few are needed; enough
-/// that the box cuts it cleanly).
-pub const TANGENT_SAMPLES: usize = 10;
 /// Arrows along each side of a gradient field's grid.
 pub const GRADIENT_SAMPLES: usize = 15;
 /// Arrows or slopes along each side of an ODE's field (Step 5c): denser than a gradient's,
@@ -43,9 +40,9 @@ pub const FIELD_SAMPLES: usize = 20;
 /// view redraws while you pan.
 pub const MAX_PLOT_COST: f64 = 20_000_000.0;
 
-/// What a plot draws: an equation (curves, surfaces, contours), a parametric curve, or a
-/// tangent plane. `Plot`'s constructors pair `Parametric` and `Tangent` with their own
-/// kinds and `Equation` with every other kind.
+/// What a plot draws: an equation (curves, surfaces, contours), a parametric curve, an
+/// operation's result (a tangent, a hessdet, …), a system, a shaped value. The kind is how
+/// it's drawn; the source is what (R3d).
 #[derive(Debug, Clone, PartialEq)]
 enum Source {
     Equation(Equation),
@@ -87,7 +84,6 @@ impl Plot {
         "surface",
         "contour",
         "parametric",
-        "tangent",
         "point",
         "critical",
         "extrema",
@@ -101,6 +97,7 @@ impl Plot {
         "eigen",
         "hessdet",
         "gradient",
+        "tangent",
     ];
 
     /// A plot of `kind`, if the equation fits it.
@@ -110,12 +107,6 @@ impl Plot {
         if kind == PlotKind::Parametric {
             return Err(MathError::new(format!(
                 "A parametric curve is a list like (cos(t), sin(t)), not the equation '{}'",
-                equation.text
-            )));
-        }
-        if kind == PlotKind::Tangent {
-            return Err(MathError::new(format!(
-                "A tangent plane needs a point: tangent {} at (1, 2)",
                 equation.text
             )));
         }
@@ -240,9 +231,13 @@ impl Plot {
         Ok(Plot { source: Source::Parametric(curve), color, kind, restriction: Restriction::default() })
     }
 
-    /// A tangent plane.
+    /// A tangent to a graph, drawn as any function is (R3d3, decision 4): a tangent plane as
+    /// a surface, a tangent line as a curve, whole unless restricted (its line's guards).
     pub fn tangent(tangent: Tangent, color: Color) -> Result<Plot> {
-        let kind = PlotKind::Tangent;
+        let kind = match tangent.plane.inputs.len() {
+            2 => PlotKind::Surface { colormap: false },
+            _ => PlotKind::Curve,
+        };
         check_cost(&tangent.text, kind, tangent.plane.cost_per_point())?;
         Ok(Plot {
             source: Source::Tangent(Box::new(tangent)),
@@ -321,7 +316,8 @@ impl Plot {
         }
     }
 
-    /// The equation, for every kind but `Parametric` and `Tangent`.
+    /// The equation, for a plot of an equation as typed (`function` is what a curve, surface
+    /// or contour draws, an operation's result included).
     #[must_use]
     pub fn equation(&self) -> Option<&Equation> {
         match &self.source {
@@ -356,16 +352,17 @@ impl Plot {
         Some(vars)
     }
 
-    /// The graph whose variables a restriction uses: the equation's, a hessdet's surface,
-    /// the graph a gradient is of. `None` for the plots that can't be restricted.
+    /// The graph whose variables a restriction uses: the equation's, a tangent's line or
+    /// plane, a hessdet's surface, the graph a gradient is of. `None` for the plots that
+    /// can't be restricted.
     #[must_use]
     pub fn restricted_graph(&self) -> Option<&Equation> {
         match &self.source {
             Source::Equation(equation) => Some(equation),
+            Source::Tangent(tangent) => Some(&tangent.plane),
             Source::Hessdet(hessdet) => Some(&hessdet.surface),
             Source::Vector(arrows) => arrows.graph.as_ref(),
             Source::Parametric(_)
-            | Source::Tangent(_)
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
@@ -375,13 +372,12 @@ impl Plot {
         }
     }
 
-    /// This plot drawn only over `restriction` (Desmos-style `{…}`). A tangent (which has
-    /// its point), a parametric curve (its t range) and a point can't be restricted, and a
-    /// restriction may use only the plot's own variables.
+    /// This plot drawn only over `restriction` (Desmos-style `{…}`). A parametric curve (its
+    /// t range) and a point can't be restricted, and a restriction may use only the plot's
+    /// own variables.
     pub fn with_restriction(&self, restriction: Restriction) -> Result<Plot> {
         let Some(vars) = self.restriction_vars() else {
             let why = match self.kind {
-                PlotKind::Tangent => "a tangent has its point",
                 PlotKind::Parametric => "a parametric curve has its t range (for t from a to b)",
                 PlotKind::Solution => "a solution has its range (for t from a to b)",
                 PlotKind::Arrows { .. } | PlotKind::Slopes => "a field fills the view",
@@ -396,20 +392,35 @@ impl Plot {
         Ok(Plot { restriction, ..self.clone() })
     }
 
-    /// The function whose level curves a contour draws: the equation's, or a hessdet's D.
+    /// The function a curve, surface or contour draws (R3d: an operation's result is drawn
+    /// as any function is): the equation's, a tangent's line or plane, a hessdet's D.
     #[must_use]
-    pub fn levels_of(&self) -> Option<&Equation> {
-        self.hessdet_of().map(|h| &h.d).or_else(|| self.equation())
+    pub fn function(&self) -> Option<&Equation> {
+        match &self.source {
+            Source::Equation(equation) => Some(equation),
+            Source::Tangent(tangent) => Some(&tangent.plane),
+            Source::Hessdet(hessdet) => Some(&hessdet.d),
+            Source::Parametric(_)
+            | Source::Extrema(_)
+            | Source::Solution(_)
+            | Source::Field(_)
+            | Source::Vector(_)
+            | Source::Shaped(_)
+            | Source::Matrix(_)
+            | Source::Particles(_) => None,
+        }
     }
 
     /// The plot's name, as `remove` and `hide` take it and messages say it: its operation's
-    /// word (`hessdet`, `gradient`), else its kind's (`contour`).
+    /// word (`hessdet`, `gradient`, `tangent`), else its kind's (`contour`).
     #[must_use]
     pub fn name(&self) -> &'static str {
         if self.hessdet_of().is_some() {
             "hessdet"
         } else if self.gradient_of().is_some() {
             "gradient"
+        } else if self.tangent_plane().is_some() {
+            "tangent"
         } else {
             self.kind.name()
         }
@@ -433,7 +444,7 @@ impl Plot {
         }
     }
 
-    /// The tangent plane, for `PlotKind::Tangent`.
+    /// The tangent (line or plane), its graph and its point, for a tangent line.
     #[must_use]
     pub fn tangent_plane(&self) -> Option<&Tangent> {
         match &self.source {
@@ -513,12 +524,12 @@ impl Plot {
                     kind.name()
                 )));
             }
-            Source::Tangent(tangent) if kind == PlotKind::Tangent => {
+            Source::Tangent(tangent) if kind == self.kind => {
                 Plot::tangent(Tangent::clone(tangent), self.color)?
             }
             Source::Tangent(tangent) => {
                 return Err(MathError::new(format!(
-                    "'{}' is a tangent plane; it can't be drawn as a {}",
+                    "'{}' is a tangent; it can't be drawn as a {}",
                     tangent.text,
                     kind.name()
                 )));
@@ -531,7 +542,6 @@ impl Plot {
                 | PlotKind::Surface { .. }
                 | PlotKind::Parametric
                 | PlotKind::Point
-                | PlotKind::Tangent
                 | PlotKind::Critical
                 | PlotKind::Extrema
                 | PlotKind::Solution
@@ -579,7 +589,6 @@ impl Plot {
                 | PlotKind::Contour { .. }
                 | PlotKind::Parametric
                 | PlotKind::Point
-                | PlotKind::Tangent
                 | PlotKind::Critical
                 | PlotKind::Extrema
                 | PlotKind::Solution
@@ -638,6 +647,10 @@ impl Plot {
             // another surface's D, drawn the same way
             return Plot::hessdet(parse_hessdet_with(text, defs)?, self.color, interval, bold);
         }
+        if self.tangent_plane().is_some() {
+            // another graph's tangent, or the same one at another point
+            return Plot::tangent(parse_tangent_with(text, defs)?, self.color);
+        }
         let plot = match self.kind {
             PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
                 Plot::from_text(text, defs, self.color)?
@@ -645,7 +658,6 @@ impl Plot {
             PlotKind::Contour { .. } | PlotKind::Critical => {
                 Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?
             }
-            PlotKind::Tangent => Plot::tangent(parse_tangent_with(text, defs)?, self.color)?,
             // a new surface, the same constraint
             PlotKind::Extrema => {
                 let constraint =
@@ -693,11 +705,13 @@ impl Plot {
     #[must_use]
     pub fn label(&self) -> String {
         match self.kind {
+            PlotKind::Curve | PlotKind::Surface { .. } if self.tangent_plane().is_some() => {
+                format!("tangent {}", self.text())
+            }
             PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
                 self.text().to_string()
             }
             PlotKind::Contour { .. } => format!("{} {}", self.name(), self.text()),
-            PlotKind::Tangent => format!("tangent {}", self.text()),
             PlotKind::Critical => format!("critical {}", self.text()),
             PlotKind::Extrema => {
                 let search = self.extrema_of().expect("a Plot with PlotKind::Extrema has a search");
