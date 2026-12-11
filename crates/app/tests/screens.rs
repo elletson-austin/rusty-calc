@@ -1348,7 +1348,7 @@ fn solve_rows_show_their_answers() {
         let mut harness = gpu_harness(scale);
         let file = "f(x) = x^2 - 2\nsolve(f(x) = 0, x)\nsolve(sin(x) = 1/2, x)\nsolve(t^2 = 4, t)\n\
                     solve(x + y = 3, x - y = 1, x, y)\nsolve(cos(x) = x, x)\nsolve(x^2 = 2)\n\
-                    solve(a*x^2 = a, x)\nsolve(a*x = 1, x)\nsolve(a*x + y = 1, x - y = 2, x, y)\n";
+                    solve(a*x^2 = a, x)\nsolve(a*x = 1, x)\nsolve(a*x + y = 1, x - y = 2, x, y)\nsolve(x^3 = 2, x)\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         harness.run();
         let doc = harness.state().session.doc();
@@ -1486,7 +1486,7 @@ fn the_display_column_shows_eigen() {
     let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
-        let file = "A = [[2, 1], [1, 2]]\neigen(A)\nR = [[0, -1], [1, 0]]\neigen(R)\n";
+        let file = "A = [[2, 1], [1, 2]]\neigen(A)\nR = [[0, -1], [1, 0]]\neigen(R)\neigen([[0, 0, 2], [1, 0, 0], [0, 1, 0]])\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         let _ = shot(&mut harness, "display_column_eigen", scale);
         let doc = harness.state().session.doc();
