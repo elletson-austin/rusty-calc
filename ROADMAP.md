@@ -7,8 +7,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-10)
 
-**Next:** round 17, drafted (C4j cases, I3g e^(atan x), test time; memory's parallel-rounds); then R3d3, a tangent drawn whole with its guards on the line (planned in its file). R3 is
-full O3, built by the main session alone,
+**Next:** round 17, drafted (C4j cases, I3g e^(atan x), test time, and R3 from R3d3 on as its own opus agent; memory's parallel-rounds). R3 is
+full O3, built by one opus builder,
 stage by stage (`r3-typed-results.md`: R3a–R3h, then the small bugs by their root causes).
 Most recent (2026-12-11): R3d2, a gradient is the arrows of ∇f (`PlotKind::Gradient` gone).
 What each front offers next, alphabetically (details under "Fronts"):
