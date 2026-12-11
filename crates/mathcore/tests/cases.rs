@@ -88,3 +88,18 @@ fn nested_cases_are_bounded() {
     let text = solved("a*x^3 + b*x^2 + c*x + d = 0, x");
     assert!(text.matches("; for ").count() <= 8, "{text}");
 }
+
+/// C4k: a root whose guard is decided false is dropped. The coefficient of x in
+/// `(b*c/d*d - b*c)*x = e` is 0 where d ≠ 0 (Canon leaves it unreduced, simplifying makes it
+/// `0`), so undoing's root `e/0 {0 ≠ 0}` is no root. What is left is `0 = e`, an equation
+/// among the parameters, said so rather than "no solutions" (it holds where e = 0).
+#[test]
+fn a_root_whose_guard_is_decided_false_is_dropped() {
+    for input in ["(b*c/d*d - b*c)*x = e, x", "(d/d - 1)*x = e, x"] {
+        let answer = solve(input).map(|a| a.to_string());
+        let shown = format!("{answer:?}");
+        assert!(!shown.contains("0 ≠ 0") && !shown.contains("e/0"), "{input}: {shown}");
+        let message = answer.expect_err("0 = e is not a root of anything");
+        assert!(message.message.contains("holds for every x when -e is 0"), "{input}: {message}");
+    }
+}

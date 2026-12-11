@@ -232,6 +232,7 @@ fn by_undoing(
     solutions.not_real = found.not_real;
     solutions.unlisted_non_real = found.unlisted_non_real;
     let integer = found.integer.as_deref();
+    let mut dropped = false;
     for case in found.cases {
         let (value, flipped) = finished(&case.root, integer)?;
         let Some(kept) = still_open(&found.guards, x, &value, integer)? else { continue };
@@ -252,6 +253,12 @@ fn by_undoing(
             if !all.contains(&c) {
                 all.push(c);
             }
+        }
+        // the case's own conditions, simplified, may now be decided: `0 ≠ 0` (a coefficient
+        // that is 0 given the domain, `(b*c/d*d - b*c)*x = e`) leaves no root at all
+        if all.iter().any(|c| decided_simplified(c) == Some(false)) {
+            dropped = true;
+            continue;
         }
         let (list, all) = match integer {
             Some(n) => {
@@ -279,6 +286,12 @@ fn by_undoing(
         if !solutions.non_real.contains(&root) {
             solutions.non_real.push(root);
         }
+    }
+    // every root fell to a guard that is 0 ≠ 0: the equation is not what undoing read; leave it
+    // to the other ways, which say what is left (`0 = e`)
+    if dropped && solutions.roots.is_empty() && solutions.families.is_empty() && solutions.non_real.is_empty()
+    {
+        return Ok(None);
     }
     Ok(Some(solutions))
 }
@@ -377,7 +390,7 @@ pub(crate) fn add_formula_roots(
         let (value, mut all) = unguarded(value);
         let mut decided_out = false;
         for need in needs {
-            match decided(&need) {
+            match decided_simplified(&need) {
                 Some(true) => {}
                 Some(false) => decided_out = true,
                 None if !all.contains(&need) => all.push(need),
@@ -461,6 +474,18 @@ fn finished(root: &Expr, integer: Option<&str>) -> Result<(Expr, bool)> {
     Ok((if offset == Expr::int(0) { step } else { Expr::bin(BinOp::Add, offset, step) }, flipped))
 }
 
+/// `decided`, and when that can't tell, `decided` of the condition simplified. Canon leaves
+/// some zeros unreduced (`b*c/d*d - b*c` is 0 only after simplifying: the answer printed
+/// `e/0 {0 ≠ 0}`, C4j's "found, not fixed"), and a guard that is 0 ≠ 0 is false, so its
+/// root is dropped. The condition is kept as it was written; only the decision uses the
+/// simplified form (the `d ≠ 0` simplifying adds is the domain's, already a condition).
+pub(crate) fn decided_simplified(condition: &Condition) -> Option<bool> {
+    decided(condition).or_else(|| {
+        let simple = condition.rebuilt(condition.exprs().into_iter().map(|e| unguarded(simplify(e).expr).0));
+        decided(&simple)
+    })
+}
+
 /// The conditions not known to hold at x = value; `None` when one is known to fail. With
 /// `integer`, the value is a family in that whole number, and each condition is simplified
 /// knowing it's whole first (tan(π/4 + π·n) is tan(π/4)).
@@ -482,7 +507,7 @@ pub(crate) fn still_open(
             None => exprs,
         };
         let there = condition.rebuilt(exprs.into_iter());
-        match decided(&there) {
+        match decided_simplified(&there) {
             Some(true) => {}
             Some(false) => return Ok(None),
             None => open.push(there),
