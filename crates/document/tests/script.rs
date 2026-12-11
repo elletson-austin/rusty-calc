@@ -106,7 +106,7 @@ fn the_example_file_opens() {
     let e = doc.entries();
     assert_eq!(e[2].line.color, rgb(0x5c, 0x9e, 0xfa));
     assert!(e[3].line.hidden && !e[2].line.hidden);
-    assert_eq!(doc.plot(e[3].id).unwrap().kind(), PlotKind::Contour { interval: Some(5.0) });
+    assert_eq!(doc.plot(e[3].id).unwrap().kind(), PlotKind::Contour { interval: Some(5.0), bold: None });
     assert!(
         matches!(doc.reading_of(e[8].id).unwrap().item, Item::Error(_)),
         "a bad line opens as a bad line"
@@ -377,7 +377,7 @@ fn color_suffix() {
         plots,
         [
             ("#ff8800".to_string(), PlotKind::Curve),
-            ("#00ff00".to_string(), PlotKind::Contour { interval: Some(2.0) }),
+            ("#00ff00".to_string(), PlotKind::Contour { interval: Some(2.0), bold: None }),
             ("#0000ff".to_string(), PlotKind::Curve),
         ]
     );
@@ -490,7 +490,7 @@ fn command() -> impl Strategy<Value = String> {
 }
 
 /// Pieces of editor lines, good and bad, that refer to each other.
-const PIECES: [&str; 50] = [
+const PIECES: [&str; 53] = [
     "",
     "# note",
     "a = 2",
@@ -507,6 +507,9 @@ const PIECES: [&str; 50] = [
     "f(x) = x^2",
     "plot y = f(x)",
     "hessdet every 3",
+    "hessdet bold 0",
+    "contour bold -1 every 2",
+    "contour z = x*y every 2 bold 1",
     "hessdet z = x^3 - x*y^2",
     "plot {0 <= x <= 1}{y > a}",
     "contour z = x*y every 2 {x^2 + y^2 <= 4}",

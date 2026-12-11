@@ -50,3 +50,61 @@ pub(crate) fn contour_interval(rest: &str) -> Option<Option<f64>> {
     }
     rest.parse::<f64>().ok().map(Some)
 }
+
+/// What's wrong with a contour's word, and the word as it should be written (`bold 0`).
+pub(crate) type BadWord = (String, &'static str);
+
+/// A contour's trailing words, `every n` and `bold c`, in either order, each at most once
+/// (R3d, decision 5): what's before them, the interval (`None`: automatic) and the bold
+/// level. `Err`: what's wrong, and the word as it should be written (`every 5`, `bold 0`).
+pub(crate) fn level_words(text: &str) -> Result<(String, Option<f64>, Option<f64>), BadWord> {
+    let mut rest = format!(" {}", text.trim());
+    let (mut interval, mut bold): (Option<Option<f64>>, Option<f64>) = (None, None);
+    // two words at most: the loop is bounded
+    for _ in 0..2 {
+        let found = match (rest.rfind(" every "), rest.rfind(" bold ")) {
+            (Some(e), Some(b)) => Some(if b > e { (b, true) } else { (e, false) }),
+            (Some(e), None) => Some((e, false)),
+            (None, Some(b)) => Some((b, true)),
+            (None, None) => None,
+        };
+        let Some((at, is_bold)) = found else { break };
+        let word = if is_bold { " bold " } else { " every " };
+        let value = rest[at + word.len()..].trim().to_string();
+        rest.truncate(at);
+        if is_bold {
+            let level = value.parse::<f64>().map_err(|_| (format!("'{value}' isn't a number"), "bold 0"))?;
+            if bold.replace(level).is_some() {
+                return Err(("bold is written once".to_string(), "bold 0"));
+            }
+        } else {
+            let every = if value.eq_ignore_ascii_case("auto") {
+                None
+            } else {
+                Some(value.parse::<f64>().map_err(|_| (format!("'{value}' isn't a number"), "every 5"))?)
+            };
+            if interval.replace(every).is_some() {
+                return Err(("every is written once".to_string(), "every 5"));
+            }
+        }
+    }
+    Ok((rest.trim().to_string(), interval.flatten(), bold))
+}
+
+/// The words after an indented `contour` or `hessdet`: `every 5`, `5`, `bold 0`, `every 2
+/// bold 0`, nothing → (interval, bold); `None` if they're something else (a formula of
+/// the line's own).
+pub(crate) fn contour_levels(rest: &str) -> Option<(Option<f64>, Option<f64>)> {
+    let (before, every, bold) = level_words(rest).ok()?;
+    match (contour_interval(&before)?, every) {
+        (Some(_), Some(_)) => None,
+        (bare, every) => Some((every.or(bare), bold)),
+    }
+}
+
+/// ` every 5 bold 0`: the words `level_words` reads, as a line or command writes them.
+pub(crate) fn written_levels(interval: Option<f64>, bold: Option<f64>) -> String {
+    let every = interval.map(|i| format!(" every {}", crate::format::shortest(i))).unwrap_or_default();
+    let bold = bold.map(|b| format!(" bold {}", crate::format::shortest(b))).unwrap_or_default();
+    format!("{every}{bold}")
+}

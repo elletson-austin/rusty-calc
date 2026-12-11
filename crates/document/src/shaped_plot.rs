@@ -157,7 +157,6 @@ impl ShapedDraw {
             | PlotKind::Parametric
             | PlotKind::Tangent
             | PlotKind::Gradient { .. }
-            | PlotKind::Hessdet { .. }
             | PlotKind::Critical
             | PlotKind::Extrema
             | PlotKind::Solution

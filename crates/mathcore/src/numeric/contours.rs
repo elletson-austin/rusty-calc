@@ -137,6 +137,29 @@ pub fn contour_levels_within(
         .collect()
 }
 
+/// `levels` with `level` added in its place, when the values reach it (strictly inside
+/// their range and `within`) and it isn't one already: a contour's bold level (R3d,
+/// decision 5), drawn whether or not it is a multiple of the interval. The others are
+/// left as they are.
+#[must_use]
+pub fn including_level(
+    mut levels: Vec<f64>,
+    level: Option<f64>,
+    values: &[f64],
+    within: (f64, f64),
+) -> Vec<f64> {
+    let Some(level) = level else { return levels };
+    let finite = values.iter().copied().filter(|v| v.is_finite());
+    let (lo, hi) = finite.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    let (lo, hi) = (lo.max(within.0), hi.min(within.1));
+    if !(lo < level && level < hi) || levels.contains(&level) {
+        return levels;
+    }
+    let at = levels.partition_point(|l| *l < level);
+    levels.insert(at, level);
+    levels
+}
+
 /// 0.30000000000000004 → 0.3, so levels print and compare as the round numbers they are.
 fn round_to_12_decimals(x: f64) -> f64 {
     let rounded: f64 = format!("{x:.12}").parse().expect("a formatted f64 parses");

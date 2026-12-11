@@ -78,9 +78,9 @@ fn a_bare_formula_draws_nothing_and_its_indented_lines_draw_it() {
     ]);
     assert!(matches!(r[0].item, Item::Function(_)));
     assert_eq!(kind(&r, 1), PlotKind::Surface { colormap: false });
-    assert_eq!(kind(&r, 2), PlotKind::Contour { interval: Some(5.0) });
-    assert_eq!(kind(&r, 3), PlotKind::Contour { interval: Some(2.0) });
-    assert_eq!(kind(&r, 4), PlotKind::Contour { interval: None });
+    assert_eq!(kind(&r, 2), PlotKind::Contour { interval: Some(5.0), bold: None });
+    assert_eq!(kind(&r, 3), PlotKind::Contour { interval: Some(2.0), bold: None });
+    assert_eq!(kind(&r, 4), PlotKind::Contour { interval: None, bold: None });
     assert_eq!(kind(&r, 5), PlotKind::Tangent);
     assert_eq!(kind(&r, 6), PlotKind::Gradient { normed: true });
     assert_eq!(kind(&r, 7), PlotKind::Gradient { normed: false });
@@ -101,7 +101,7 @@ fn the_shorthand_rows_draw_themselves() {
         "plot (1, 2)",
     ]);
     assert_eq!(kind(&r, 0), PlotKind::Curve); // z = x^2 has one input: a curve in xz
-    assert_eq!(kind(&r, 1), PlotKind::Contour { interval: Some(5.0) });
+    assert_eq!(kind(&r, 1), PlotKind::Contour { interval: Some(5.0), bold: None });
     assert_eq!(kind(&r, 2), PlotKind::Tangent);
     assert_eq!(kind(&r, 3), PlotKind::Gradient { normed: true });
     assert_eq!(kind(&r, 4), PlotKind::Parametric);
@@ -155,7 +155,7 @@ fn drawing_what_the_row_already_draws_is_a_warning() {
 fn repeating_the_rows_formula_is_a_warning() {
     // the same formula, written differently: matched by meaning
     let r = read_texts(&["z = x^2 + y^2", "    contour z = x^2+y^2 every 5"]);
-    assert_eq!(kind(&r, 1), PlotKind::Contour { interval: Some(5.0) });
+    assert_eq!(kind(&r, 1), PlotKind::Contour { interval: Some(5.0), bold: None });
     assert_eq!(warning(&r, 1), "repeats line 1's formula; `contour every 5` says the same");
 }
 

@@ -106,50 +106,52 @@ pub fn add_colormap(doc: &Document, text: &str, color: Option<Color>) -> Outcome
     })
 }
 
-/// Plot the level curves of a 2-input equation, one every `interval` (`None` = automatic).
-/// `color: None` takes the next palette color.
+/// Plot the level curves of a 2-input equation, one every `interval` (`None` = automatic),
+/// the level `bold` bold. `color: None` takes the next palette color.
 ///
-/// If that equation already has a contour, just change its interval (not its color).
+/// If that equation already has a contour, just change its levels (not its color).
 #[must_use]
 pub fn add_contour(
     doc: &Document,
     text: &str,
     interval: Option<f64>,
+    bold: Option<f64>,
     color: Option<Color>,
 ) -> Outcome<Option<ObjectId>> {
-    let target = meaning(text);
-    let existing = doc
-        .plots()
-        .find(|(_, p)| matches!(p.kind(), PlotKind::Contour { .. }) && meaning(p.text()) == target);
-    if let Some((id, _)) = existing {
-        return set_contour_interval(doc, id, interval);
+    if let Some(id) = existing_plot(doc, "contour", text) {
+        return set_contour_levels(doc, id, interval, bold);
     }
-    let line = Command::Contour { equation: text.trim().to_string(), interval, color: None }.to_string();
+    let line =
+        Command::Contour { equation: text.trim().to_string(), interval, bold, color: None }.to_string();
     add(doc, text, color, line, |color| {
-        Plot::new(parse_equation_with(text, doc.resolved())?, color, PlotKind::Contour { interval })
+        Plot::new(parse_equation_with(text, doc.resolved())?, color, PlotKind::Contour { interval, bold })
     })
 }
 
+/// The plot named `name` (`Plot::name`) of the same formula as `text`, if there is one.
+fn existing_plot(doc: &Document, name: &str, text: &str) -> Option<ObjectId> {
+    let target = meaning(text);
+    doc.plots().find(|(_, p)| p.name() == name && meaning(p.text()) == target).map(|(id, _)| id)
+}
+
 /// Plot a surface's Hessian determinant D (the second derivative test) as level curves,
-/// one every `interval` (`None`: automatic), D = 0 bold. `color: None` takes the next
-/// palette color. If that surface already has a hessdet, just change its interval.
+/// one every `interval` (`None`: automatic), the level `bold` bold. `color: None` takes the
+/// next palette color. If that surface already has a hessdet, just change its levels.
 #[must_use]
 pub fn add_hessdet(
     doc: &Document,
     text: &str,
     interval: Option<f64>,
+    bold: Option<f64>,
     color: Option<Color>,
 ) -> Outcome<Option<ObjectId>> {
-    let target = meaning(text);
-    let existing = doc
-        .plots()
-        .find(|(_, p)| matches!(p.kind(), PlotKind::Hessdet { .. }) && meaning(p.text()) == target);
-    if let Some((id, _)) = existing {
-        return set_contour_interval(doc, id, interval);
+    if let Some(id) = existing_plot(doc, "hessdet", text) {
+        return set_contour_levels(doc, id, interval, bold);
     }
-    let line = Command::Hessdet { equation: text.trim().to_string(), interval, color: None }.to_string();
+    let line =
+        Command::Hessdet { equation: text.trim().to_string(), interval, bold, color: None }.to_string();
     add(doc, text, color, line, |color| {
-        Plot::hessdet(parse_hessdet_with(text, doc.resolved())?, color, interval)
+        Plot::hessdet(parse_hessdet_with(text, doc.resolved())?, color, interval, bold)
     })
 }
 
@@ -162,14 +164,14 @@ pub fn add_restricted(doc: &Document, command: &Command, region: &str) -> Outcom
         Command::Plot { equation, colormap, color } => {
             (Command::Plot { equation, colormap, color: None }, color)
         }
-        Command::Contour { equation, interval, color } => {
-            (Command::Contour { equation, interval, color: None }, color)
+        Command::Contour { equation, interval, bold, color } => {
+            (Command::Contour { equation, interval, bold, color: None }, color)
         }
         Command::Gradient { equation, normed, color } => {
             (Command::Gradient { equation, normed, color: None }, color)
         }
-        Command::Hessdet { equation, interval, color } => {
-            (Command::Hessdet { equation, interval, color: None }, color)
+        Command::Hessdet { equation, interval, bold, color } => {
+            (Command::Hessdet { equation, interval, bold, color: None }, color)
         }
         Command::Tangent { text, color } => (Command::Tangent { text, color: None }, color),
         other => return fail(doc, format!("'{other}' can't be restricted.")),
@@ -179,7 +181,7 @@ pub fn add_restricted(doc: &Document, command: &Command, region: &str) -> Outcom
     let (new_doc, id) = doc.push_line(Line::new(0, line.clone(), color));
     match new_doc.reading_of(id).map(|r| &r.item) {
         Some(Item::Plot(plot)) => {
-            let message = format!("Plotted {} {region} ({})", plot.text(), plot.kind().name());
+            let message = format!("Plotted {} {region} ({})", plot.text(), plot.name());
             done(new_doc, Some(id), message)
         }
         Some(Item::Error(message)) => fail(doc, format!("Can't plot '{line}': {message}")),
@@ -418,7 +420,7 @@ pub fn set_gradient_normed(doc: &Document, id: ObjectId, normed: bool) -> Outcom
         return fail(doc, "That plot no longer exists.");
     };
     let PlotKind::Gradient { normed: current } = plot.kind() else {
-        return fail(doc, format!("{} is a {}, not a gradient field.", plot.text(), plot.kind().name()));
+        return fail(doc, format!("{} is a {}, not a gradient field.", plot.text(), plot.name()));
     };
     if normed == current {
         return nothing(doc, Some(id));
@@ -444,31 +446,46 @@ pub fn set_contour_interval(
     id: ObjectId,
     interval: Option<f64>,
 ) -> Outcome<Option<ObjectId>> {
+    match doc.plot(id).map(Plot::kind) {
+        Some(PlotKind::Contour { bold, .. }) => set_contour_levels(doc, id, interval, bold),
+        Some(_) | None => set_contour_levels(doc, id, interval, None),
+    }
+}
+
+/// A contour's (or a hessdet's) levels: every `interval` (`None`: automatic), `bold` bold.
+#[must_use]
+pub fn set_contour_levels(
+    doc: &Document,
+    id: ObjectId,
+    interval: Option<f64>,
+    bold: Option<f64>,
+) -> Outcome<Option<ObjectId>> {
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
     };
-    // a hessdet's level curves have an interval too
-    let (current, new_kind, what) = match plot.kind() {
-        PlotKind::Contour { interval: current } => (current, PlotKind::Contour { interval }, "Contours"),
-        PlotKind::Hessdet { interval: current } => (current, PlotKind::Hessdet { interval }, "Hessdet"),
+    // a hessdet's level curves are a contour's (R3d)
+    let what = if plot.hessdet_of().is_some() { "Hessdet" } else { "Contours" };
+    let current = match plot.kind() {
+        PlotKind::Contour { interval, bold } => (interval, bold),
         other => return fail(doc, format!("{} is a {}, not a contour.", plot.text(), other.name())),
     };
-    if interval == current {
+    if (interval, bold) == current {
         return nothing(doc, Some(id));
     }
     // checked first, so the message is the one the plot itself gives ("must be positive")
-    if let Err(e) = plot.with_kind(new_kind) {
+    if let Err(e) = plot.with_kind(PlotKind::Contour { interval, bold }) {
         return fail(doc, e.to_string());
     }
     let changed = restyle(doc, id, |style| {
-        if let Style::Contour { interval: i } | Style::Hessdet { interval: i } = style {
-            *i = interval;
+        if let Style::Contour { interval: i, bold: b } | Style::Hessdet { interval: i, bold: b } = style {
+            (*i, *b) = (interval, bold);
         }
     });
     match changed.map(|changed| still_drawn(changed, id)) {
         Some(Ok(new_doc)) => {
             let every = interval.map_or("auto".to_string(), |i| format_g(i, 6));
-            done(new_doc, Some(id), format!("{what} of {}: every {every}", plot.text()))
+            let bold = bold.map(|b| format!(", {} bold", format_g(b, 6))).unwrap_or_default();
+            done(new_doc, Some(id), format!("{what} of {}: every {every}{bold}", plot.text()))
         }
         Some(Err(message)) => fail(doc, message),
         None => fail(doc, "That plot no longer exists."),
@@ -489,7 +506,7 @@ fn add(
         Ok(plot) => plot,
         Err(e) => return fail(doc, format!("Can't plot '{}': {e}", text.trim())),
     };
-    let kind = plot.kind().name();
+    let kind = plot.name();
     if let Some(same) = already_plotted(doc, &plot, None) {
         // named as it's listed, which may be written differently
         return note(doc, format!("'{}' is already plotted as a {kind}.", same.text()));
@@ -551,7 +568,7 @@ pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<Obj
     };
     let new_plot = new_doc.plot(id).expect("still drawn");
     if let Some(same) = already_plotted(doc, new_plot, Some(id)) {
-        let kind = new_plot.kind().name();
+        let kind = new_plot.name();
         return fail(doc, format!("'{}' is already plotted as a {kind}.", same.text()));
     }
     let message = format!("Changed {} → {}", plot.text(), new_plot.text());
@@ -564,9 +581,7 @@ pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<Obj
 fn already_plotted<'a>(doc: &'a Document, plot: &Plot, except: Option<ObjectId>) -> Option<&'a Plot> {
     let target = meaning(plot.text());
     doc.plots()
-        .find(|(id, p)| {
-            Some(*id) != except && p.kind().name() == plot.kind().name() && meaning(p.text()) == target
-        })
+        .find(|(id, p)| Some(*id) != except && p.name() == plot.name() && meaning(p.text()) == target)
         .map(|(_, p)| p)
 }
 
@@ -575,7 +590,7 @@ fn already_plotted<'a>(doc: &'a Document, plot: &Plot, except: Option<ObjectId>)
 pub fn remove_plot(doc: &Document, id: ObjectId) -> Outcome {
     match (doc.plot(id), doc.remove_line(id)) {
         (Some(plot), Some(new_doc)) => {
-            let mut message = format!("Removed {} ({})", plot.text(), plot.kind().name());
+            let mut message = format!("Removed {} ({})", plot.text(), plot.name());
             let with: Vec<String> =
                 doc.block(id).iter().filter_map(|&b| doc.plot(b)).map(Plot::label).collect();
             if !with.is_empty() {
@@ -605,14 +620,14 @@ fn plot_by_text(doc: &Document, text: &str, kind: Option<&str>, verb: &str) -> R
     let target = meaning(text);
     let matches: Vec<(ObjectId, &Plot)> = doc
         .plots()
-        .filter(|(_, p)| meaning(p.text()) == target && kind.is_none_or(|k| p.kind().name() == k))
+        .filter(|(_, p)| meaning(p.text()) == target && kind.is_none_or(|k| p.name() == k))
         .collect();
     match matches[..] {
         [] => Err(format!("No {} '{text}'", kind.unwrap_or("plot"))),
         [(id, _)] => Ok(id),
         _ => {
             let options: Vec<String> =
-                matches.iter().map(|(_, p)| format!("'{verb} {} {text}'", p.kind().name())).collect();
+                matches.iter().map(|(_, p)| format!("'{verb} {} {text}'", p.name())).collect();
             Err(format!("'{text}' is plotted more than one way. Use {}.", options.join(" or ")))
         }
     }

@@ -6,7 +6,7 @@
 use crate::axis::{Axis, Point};
 use crate::equation::Equation;
 use crate::lang::error::{MathError, Result};
-use crate::numeric::contours::{MAX_LEVELS, contour_levels_within, marching_squares};
+use crate::numeric::contours::{MAX_LEVELS, contour_levels_within, including_level, marching_squares};
 use crate::numeric::grid::{Grid, linspace};
 use crate::parametric::Parametric;
 
@@ -103,13 +103,14 @@ pub fn sample_field(eq: &Equation, range1: (f64, f64), range2: (f64, f64), n: us
 /// Level curves of a 2-input equation, as 3D segments with the output axis set to the level.
 ///
 /// One entry per multiple of `interval` within the values seen in this range, and within
-/// `within` (see `contour_levels_within`; `ANY_VALUE` for no limit). `range1` is for
-/// `eq.inputs[0]`, `range2` for `eq.inputs[1]`.
+/// `within` (see `contour_levels_within`; `ANY_VALUE` for no limit), and `bold` too if it
+/// is reached (`including_level`). `range1` is for `eq.inputs[0]`, `range2` for
+/// `eq.inputs[1]`.
 pub fn sample_contours(
     eq: &Equation,
-    range1: (f64, f64),
-    range2: (f64, f64),
+    (range1, range2): ((f64, f64), (f64, f64)),
     interval: Option<f64>,
+    bold: Option<f64>,
     within: (f64, f64),
     n: usize,
 ) -> Result<Vec<ContourLevel>> {
@@ -125,7 +126,8 @@ pub fn sample_contours(
         point[eq.output.index()] = level;
         point
     };
-    Ok(contour_levels_within(values.values(), within, interval, MAX_LEVELS)
+    let levels = contour_levels_within(values.values(), within, interval, MAX_LEVELS);
+    Ok(including_level(levels, bold, values.values(), within)
         .into_iter()
         .map(|level| ContourLevel {
             level,

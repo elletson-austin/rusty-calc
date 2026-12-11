@@ -54,17 +54,17 @@ fn remove_command() {
 
 #[test]
 fn contour_command() {
-    assert_eq!(kinds(&run(&["contour z = x^2 + y^2"])), [PlotKind::Contour { interval: None }]);
+    assert_eq!(kinds(&run(&["contour z = x^2 + y^2"])), [PlotKind::Contour { interval: None, bold: None }]);
 }
 
 #[test]
 fn contour_every_command() {
     let mut session = run(&["contour z = x^2 + y^2 every 5"]);
-    assert_eq!(kinds(&session), [PlotKind::Contour { interval: Some(5.0) }]);
+    assert_eq!(kinds(&session), [PlotKind::Contour { interval: Some(5.0), bold: None }]);
     session.run_command("contour z = x^2 + y^2 every 0.5");
-    assert_eq!(kinds(&session), [PlotKind::Contour { interval: Some(0.5) }]);
+    assert_eq!(kinds(&session), [PlotKind::Contour { interval: Some(0.5), bold: None }]);
     session.run_command("contour z = x^2 + y^2 every auto");
-    assert_eq!(kinds(&session), [PlotKind::Contour { interval: None }]);
+    assert_eq!(kinds(&session), [PlotKind::Contour { interval: None, bold: None }]);
     session.run_command("contour z = x^2 + y^2 every lots");
     assert!(last_error(&session).contains("isn't a number"));
 }
@@ -201,7 +201,7 @@ fn the_same_plot_written_differently_is_already_plotted() {
 #[test]
 fn a_contour_written_differently_changes_its_interval() {
     let session = run(&["contour z=x^2+y^2", "contour x^2 + y^2 every 5"]);
-    assert_eq!(kinds(&session), [PlotKind::Contour { interval: Some(5.0) }]);
+    assert_eq!(kinds(&session), [PlotKind::Contour { interval: Some(5.0), bold: None }]);
 }
 
 #[test]

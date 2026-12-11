@@ -11,7 +11,7 @@ const CAP: usize = 800;
 
 /// Over the cap on 2026-12-03: (file, its lines then). Split the file to lower or remove
 /// a line; never raise one.
-const EXEMPT: [(&str, usize); 1] = [("crates/document/src/plot.rs", 873)];
+const EXEMPT: [(&str, usize); 0] = [];
 
 #[test]
 fn source_files_stay_under_the_cap() {

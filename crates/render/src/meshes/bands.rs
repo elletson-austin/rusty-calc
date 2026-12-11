@@ -13,10 +13,14 @@
 //! Band triangles carry a zero normal: the surface shader draws that as its plain colour, unlit.
 
 use super::contours::{level_labels, widened};
-use super::{CONTOUR_SAMPLES, LineVertex, Mesh, Region, Shape, SurfaceVertex, fits_f32, line_vertex, to_f32};
+use super::{
+    BOLD, CONTOUR_SAMPLES, LineVertex, Mesh, Region, Shape, SurfaceVertex, fits_f32, line_vertex, to_f32,
+};
 use crate::colormap::colormap;
 use document::{Color, Plot};
-use mathcore::{ANY_VALUE, Axis, ContourLevel, FieldSamples, MAX_LEVELS, Point, contour_levels_within};
+use mathcore::{
+    ANY_VALUE, Axis, ContourLevel, FieldSamples, MAX_LEVELS, Point, contour_levels_within, including_level,
+};
 use mathcore::{marching_squares, sample_field};
 
 /// The colour of the thin, non-index level lines, and the bright index lines.
@@ -39,7 +43,7 @@ struct Field {
 /// The field of a contour plot in a 2D region (`None` in 3D, or if the plot isn't flat in
 /// this plane).
 fn field(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Field> {
-    let eq = plot.equation()?;
+    let eq = plot.levels_of()?;
     let Region::Plane { plane, h_range, v_range } = region else { return None };
     let (h_axis, v_axis, _) = plane.axes();
     let visible =
@@ -174,17 +178,29 @@ fn index_every(count: usize) -> i64 {
 }
 
 /// The level curves over the bands: the thin dark ones and the bright index lines, with the
-/// index levels' values written on them.
-pub(super) fn lines_over_bands(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Mesh> {
+/// index levels' values written on them, and the level `bold` bold and labelled (R3d),
+/// whether or not it's one of the bands' levels.
+pub(super) fn lines_over_bands(
+    plot: &Plot,
+    interval: Option<f64>,
+    bold: Option<f64>,
+    region: Region,
+) -> Option<Mesh> {
     let field = field(plot, interval, region)?;
     let FieldSamples { u, v, values } = &field.samples;
     let every = index_every(field.levels.len());
     let step = if field.levels.len() >= 2 { field.levels[1] - field.levels[0] } else { 1.0 };
     let mut vertices: Vec<LineVertex> = Vec::new();
     let mut index_levels: Vec<ContourLevel> = Vec::new();
-    for &level in &field.levels {
-        let is_index = (level / step).round() as i64 % every == 0;
-        let (color, width) = if is_index { (INDEX_LINE, INDEX_WIDTH) } else { (THIN_LINE, THIN_WIDTH) };
+    let levels = including_level(field.levels.clone(), bold, values.values(), ANY_VALUE);
+    for &level in &levels {
+        let is_bold = Some(level) == bold;
+        let is_index = is_bold || (level / step).round() as i64 % every == 0;
+        let (color, width) = match (is_bold, is_index) {
+            (true, _) => (INDEX_LINE, BOLD),
+            (false, true) => (INDEX_LINE, INDEX_WIDTH),
+            (false, false) => (THIN_LINE, THIN_WIDTH),
+        };
         let mut segments = Vec::new();
         for [p, q] in marching_squares(values, u, v, level) {
             let ends = [field.point(p[0], p[1]), field.point(q[0], q[1])];
@@ -216,7 +232,7 @@ pub struct Colorbar {
 /// from). `None` if the plot isn't a contour here or has no bands.
 #[must_use]
 pub fn colorbar(plot: &Plot, region: Region) -> Option<Colorbar> {
-    let document::PlotKind::Contour { interval } = plot.kind() else { return None };
+    let document::PlotKind::Contour { interval, .. } = plot.kind() else { return None };
     let field = field(plot, interval, region)?;
     if field.levels.is_empty() {
         return None;

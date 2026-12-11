@@ -6,7 +6,8 @@ use render::colormap::colormap;
 use render::{DEFAULT_BOUNDS, Mesh, Region, Shape, SurfaceVertex, colorbar, contour_lines_mesh, plot_mesh};
 
 fn contour(text: &str, interval: Option<f64>) -> Plot {
-    Plot::new(parse_equation(text).unwrap(), [1.0, 0.0, 0.0], PlotKind::Contour { interval }).unwrap()
+    Plot::new(parse_equation(text).unwrap(), [1.0, 0.0, 0.0], PlotKind::Contour { interval, bold: None })
+        .unwrap()
 }
 
 const AROUND_ORIGIN: Region = Region::Plane { plane: Plane::Xy, h_range: (-4.0, 4.0), v_range: (-4.0, 4.0) };

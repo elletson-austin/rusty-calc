@@ -239,3 +239,33 @@ there, a test for the cause (not only the case).
 - No regression line changed; test expectations moved to the new message in colormap.rs,
   hessdet.rs, matrix_drawing.rs, reading.rs, shaped_values.rs, subplots.rs, vectors.rs;
   new: document/tests/styles.rs, screens.rs `a_plain_plot_is_the_types_default`.
+
+## R3d1 as built (2026-12-11): hessdet as D's contours, `bold c` for any contour
+
+R3d is built in parts, each its own commit: R3d1 hessdet and `bold`, R3d2 gradient, R3d3
+tangent, R3d4 the audit of every style.
+
+- **`PlotKind::Hessdet` is gone.** A hessdet plot keeps its source (`Source::Hessdet`: the
+  surface, D, and what the test says, for the hover readout) and draws as
+  `PlotKind::Contour { interval, bold }`: the kind is how it's drawn, the source what it
+  draws. `Plot::levels_of()` is the function a contour's levels come from (D for a
+  hessdet); `Plot::name()` is the plot's name in messages, `remove` and `hide`: its
+  operation's word (`hessdet`) or its kind's. `Plot::NAMES` is `PlotKind::NAMES` plus the
+  operations' names.
+- **`contour bold c`** for every function (decision 5): `bold` on `Style::Contour`,
+  `Style::Hessdet`, `PlotKind::Contour`, `Command::Contour` and `Command::Hessdet`;
+  `every n` and `bold c` in either order (`line_words::level_words`, shared by the command
+  bar and indented lines). The bold level is drawn even when it isn't a multiple of the
+  interval (`mathcore::including_level`, through `sample_contours`'s new `bold` argument
+  in 3D, and `lines_over_bands` in 2D, where it's bright, wide and labelled).
+- **The "+" menu writes `hessdet bold 0`**; a bare `hessdet` bolds nothing. Old files with
+  a bare `hessdet` lose the bold zero (the user's call: old files aren't converted).
+- **What changed on screen:** a hessdet looks like any contour now. In 2D, filled bands
+  and black/white lines (it was red lines only); in 3D, its levels float at their heights
+  inside the box (they lay on the box's floor, every level, whatever D's values). Two
+  contours in one 2D view stack their bands, the last on top: as two `contour` lines
+  always did, but a hessdet under a surface's contour now hides it. For the audit (R3d4).
+- `plot.rs` was over the length cap (listed at 873); `PlotKind` moved to `plot/kind.rs`,
+  and plot.rs (743) left the exemption list, which is empty now.
+- No regression line changed (a message that would have, `'lots' isn't a number`, was
+  kept by giving `level_words`'s error its usage word apart).

@@ -33,7 +33,7 @@ pub(crate) use style::Style;
 use crate::actions::checked_definition;
 use crate::commands::{self, Command};
 use crate::document::Slider;
-use crate::line_words::{arrow_words, contour_interval, field_words};
+use crate::line_words::{arrow_words, contour_levels, field_words};
 use crate::particle_options::ParticleOptions;
 use crate::plot::{Color, Plot, PlotKind};
 
@@ -203,8 +203,9 @@ pub(crate) fn draw(
                 ))),
             }
         }
-        Style::Contour { interval } => {
-            Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Contour { interval: *interval })
+        Style::Contour { interval, bold } => {
+            let kind = PlotKind::Contour { interval: *interval, bold: *bold };
+            Plot::new(parse_equation_with(formula, defs)?, color, kind)
         }
         Style::Tangent { at } => {
             Plot::tangent(parse_tangent_with(&format!("{formula} at {at}"), defs)?, color)
@@ -212,7 +213,9 @@ pub(crate) fn draw(
         Style::Gradient { normed } => {
             Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Gradient { normed: *normed })
         }
-        Style::Hessdet { interval } => Plot::hessdet(parse_hessdet_with(formula, defs)?, color, *interval),
+        Style::Hessdet { interval, bold } => {
+            Plot::hessdet(parse_hessdet_with(formula, defs)?, color, *interval, *bold)
+        }
         Style::Critical => Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Critical),
         Style::Extrema { on } => Plot::extrema(&parse_equation_with(formula, defs)?, on, defs, color),
         Style::Solution { from } => {
@@ -480,15 +483,20 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         Style::Plot { colormap } => {
             Command::Plot { equation: formula.to_string(), colormap: *colormap, color: None }.to_string()
         }
-        Style::Contour { interval } => {
-            let command =
-                Command::Contour { equation: formula.to_string(), interval: *interval, color: None };
+        Style::Contour { interval, bold } => {
+            let command = Command::Contour {
+                equation: formula.to_string(),
+                interval: *interval,
+                bold: *bold,
+                color: None,
+            };
             command.to_string()
         }
         Style::Tangent { at } => format!("tangent {formula} at {at}"),
         Style::Gradient { normed } => format!("gradient {formula}{}", if *normed { " normed" } else { "" }),
-        Style::Hessdet { interval } => {
-            Command::Hessdet { equation: formula.to_string(), interval: *interval, color: None }.to_string()
+        Style::Hessdet { interval, bold } => {
+            let (equation, interval, bold) = (formula.to_string(), *interval, *bold);
+            Command::Hessdet { equation, interval, bold, color: None }.to_string()
         }
         // never a row of its own: these lines are only ever indented under their system
         Style::Critical
@@ -602,14 +610,14 @@ fn row_shape(text: &str) -> Shape {
         Ok(Command::Plot { equation, colormap, .. }) => {
             Shape::Row { formula: equation, style: Style::Plot { colormap } }
         }
-        Ok(Command::Contour { equation, interval, .. }) => {
-            Shape::Row { formula: equation, style: Style::Contour { interval } }
+        Ok(Command::Contour { equation, interval, bold, .. }) => {
+            Shape::Row { formula: equation, style: Style::Contour { interval, bold } }
         }
         Ok(Command::Gradient { equation, normed, .. }) => {
             Shape::Row { formula: equation, style: Style::Gradient { normed } }
         }
-        Ok(Command::Hessdet { equation, interval, .. }) => {
-            Shape::Row { formula: equation, style: Style::Hessdet { interval } }
+        Ok(Command::Hessdet { equation, interval, bold, .. }) => {
+            Shape::Row { formula: equation, style: Style::Hessdet { interval, bold } }
         }
         Ok(Command::Tangent { text, .. }) => match tangent_parts(&text) {
             Some((formula, at)) => Shape::Row { formula, style: Style::Tangent { at } },
@@ -642,8 +650,8 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Shape::Indented { style: Style::Plot { colormap: true }, own: None }
         }
         "plot" => with_own(format!("plot {rest}")),
-        "contour" => match contour_interval(rest) {
-            Some(interval) => Shape::Indented { style: Style::Contour { interval }, own: None },
+        "contour" => match contour_levels(rest) {
+            Some((interval, bold)) => Shape::Indented { style: Style::Contour { interval, bold }, own: None },
             None => with_own(format!("contour {rest}")),
         },
         "tangent" => match rest.strip_prefix("at") {
@@ -660,8 +668,8 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Shape::Indented { style: Style::Gradient { normed: true }, own: None }
         }
         "gradient" => with_own(format!("gradient {rest}")),
-        "hessdet" => match contour_interval(rest) {
-            Some(interval) => Shape::Indented { style: Style::Hessdet { interval }, own: None },
+        "hessdet" => match contour_levels(rest) {
+            Some((interval, bold)) => Shape::Indented { style: Style::Hessdet { interval, bold }, own: None },
             None => with_own(format!("hessdet {rest}")),
         },
         "critical" if rest.eq_ignore_ascii_case("points") => Shape::Indented { style: Style::Critical, own: None },

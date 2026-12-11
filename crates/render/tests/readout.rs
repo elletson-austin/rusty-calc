@@ -12,7 +12,7 @@ fn graph(text: &str, color: Color) -> Plot {
 }
 
 fn contour(text: &str) -> Plot {
-    Plot::new(parse_equation(text).unwrap(), RED, PlotKind::Contour { interval: None }).unwrap()
+    Plot::new(parse_equation(text).unwrap(), RED, PlotKind::Contour { interval: None, bold: None }).unwrap()
 }
 
 fn texts(lines: &[ReadoutLine]) -> Vec<&str> {
@@ -179,7 +179,7 @@ fn a_gradient_field_reads_out_its_gradient() {
 
 fn hessdet(text: &str) -> Plot {
     let h = mathcore::parse_hessdet_with(text, &mathcore::Definitions::default()).unwrap();
-    Plot::hessdet(h, [1.0, 0.0, 0.0], None).unwrap()
+    Plot::hessdet(h, [1.0, 0.0, 0.0], None, None).unwrap()
 }
 
 #[test]

@@ -282,8 +282,11 @@ fn values_beyond_f32_are_left_out_not_sent_as_infinity() {
     assert_finite(&mesh, "1e37*x");
     // 1e300*x*y spans ±1e302, but its levels are picked inside the box's height (±10): every
     // vertex is finite and within the walls
-    let contour =
-        Plot::new(parse_equation("z = 1e300*x*y").unwrap(), [1.0; 3], PlotKind::Contour { interval: None });
+    let contour = Plot::new(
+        parse_equation("z = 1e300*x*y").unwrap(),
+        [1.0; 3],
+        PlotKind::Contour { interval: None, bold: None },
+    );
     let Some(Mesh { shape: Shape::Lines(vertices), .. }) =
         plot_mesh(&contour.unwrap(), Region::ThreeD(DEFAULT_BOUNDS))
     else {

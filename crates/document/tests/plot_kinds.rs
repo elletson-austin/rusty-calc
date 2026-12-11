@@ -45,12 +45,11 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
     let kinds = [
         PlotKind::Curve,
         PlotKind::Surface { colormap: false },
-        PlotKind::Contour { interval: None },
+        PlotKind::Contour { interval: None, bold: None },
         PlotKind::Parametric,
         PlotKind::Tangent,
         PlotKind::Point,
         PlotKind::Gradient { normed: false },
-        PlotKind::Hessdet { interval: None },
         PlotKind::Critical,
         PlotKind::Extrema,
         PlotKind::Solution,
@@ -64,10 +63,13 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
     ];
     let names: Vec<&str> = kinds.iter().map(PlotKind::name).collect();
     assert_eq!(names, PlotKind::NAMES);
+    // a plot's names: its kind's, or its operation's (R3d)
+    assert_eq!(Plot::NAMES[..PlotKind::NAMES.len()], PlotKind::NAMES);
+    assert_eq!(Plot::NAMES[PlotKind::NAMES.len()..], ["hessdet"]);
     assert_eq!(PlotKind::Curve.points(), 2 * CURVE_SAMPLES - 1);
     assert_eq!(PlotKind::Parametric.points(), 2 * CURVE_SAMPLES - 1);
     assert_eq!(PlotKind::Surface { colormap: true }.points(), SURFACE_SAMPLES * SURFACE_SAMPLES);
-    assert_eq!(PlotKind::Contour { interval: None }.points(), CONTOUR_SAMPLES * CONTOUR_SAMPLES);
+    assert_eq!(PlotKind::Contour { interval: None, bold: None }.points(), CONTOUR_SAMPLES * CONTOUR_SAMPLES);
     assert_eq!(PlotKind::Tangent.points(), TANGENT_SAMPLES * TANGENT_SAMPLES);
     assert_eq!(PlotKind::Slopes.points(), FIELD_SAMPLES * FIELD_SAMPLES);
     assert_eq!(PlotKind::Arrows { normed: true }.points(), FIELD_SAMPLES * FIELD_SAMPLES);
@@ -89,8 +91,6 @@ fn an_equation_is_refused_by_the_kinds_made_from_other_things() {
     assert!(message.contains("A parametric curve is a list like (cos(t), sin(t))"), "{message}");
     let message = err(Plot::new(eq(), RED, PlotKind::Tangent));
     assert!(message.contains("tangent z = x*y at (1, 2)"), "{message}");
-    let message = err(Plot::new(eq(), RED, PlotKind::Hessdet { interval: None }));
-    assert!(message.contains("hessdet z = x*y"), "{message}");
     // the input count is checked against the kind
     let message = err(Plot::new(eq(), RED, PlotKind::Curve));
     assert!(message.contains("A curve needs 0 or 1 input variable(s)"), "{message}");
@@ -139,25 +139,27 @@ fn with_kind_keeps_or_refuses_by_source() {
     assert!(message.ends_with("is a tangent plane; it can't be drawn as a curve"), "{message}");
     assert!(tangent.tangent_plane().is_some());
 
-    // a hessdet: a new interval only
-    let hessdet = Plot::hessdet(parse_hessdet_with("z = x^3 - 3*x*y^2", &defs).expect("parses"), RED, None)
-        .expect("plots");
-    let every2 = hessdet.with_kind(PlotKind::Hessdet { interval: Some(2.0) }).expect("fits");
-    assert_eq!(every2.kind(), PlotKind::Hessdet { interval: Some(2.0) });
+    // a hessdet: new levels only (its D drawn as a contour, R3d)
+    let hessdet =
+        Plot::hessdet(parse_hessdet_with("z = x^3 - 3*x*y^2", &defs).expect("parses"), RED, None, None)
+            .expect("plots");
+    let every2 = hessdet.with_kind(PlotKind::Contour { interval: Some(2.0), bold: Some(0.0) }).expect("fits");
+    assert_eq!(every2.kind(), PlotKind::Contour { interval: Some(2.0), bold: Some(0.0) });
+    assert_eq!((every2.name(), every2.label().as_str()), ("hessdet", "hessdet z = x^3 - 3*x*y^2"));
     let message = err(hessdet.with_kind(PlotKind::Surface { colormap: false }));
     assert!(message.ends_with("is a hessdet; it can't be drawn as a surface"), "{message}");
-    let message = err(hessdet.with_kind(PlotKind::Hessdet { interval: Some(-1.0) }));
+    let message = err(hessdet.with_kind(PlotKind::Contour { interval: Some(-1.0), bold: None }));
     assert!(message.contains("The contour interval must be positive"), "{message}");
 
     // an equation: any kind it fits; the contour interval is checked
     let curve = Plot::from_text("y = x^2", &defs, RED).expect("plots");
     assert_eq!(curve.with_kind(PlotKind::Curve).expect("same").kind(), PlotKind::Curve);
-    let message = err(curve.with_kind(PlotKind::Contour { interval: None }));
+    let message = err(curve.with_kind(PlotKind::Contour { interval: None, bold: None }));
     assert!(message.contains("A contour needs 2 input variable(s)"), "{message}");
     let surface = Plot::from_text("z = x*y", &defs, RED).expect("plots");
-    let message = err(surface.with_kind(PlotKind::Contour { interval: Some(0.0) }));
+    let message = err(surface.with_kind(PlotKind::Contour { interval: Some(0.0), bold: None }));
     assert!(message.contains("must be positive"), "{message}");
-    let message = err(surface.with_kind(PlotKind::Contour { interval: Some(f64::NAN) }));
+    let message = err(surface.with_kind(PlotKind::Contour { interval: Some(f64::NAN), bold: None }));
     assert!(message.contains("must be positive"), "{message}");
 }
 
@@ -234,12 +236,17 @@ fn with_text_rereads_the_text_for_each_kind() {
     assert_eq!(moved.kind(), PlotKind::Tangent);
     assert_eq!(moved.label(), "tangent z = x^2 + y at (0, 1)");
     assert!(tangent.with_text("z = x*y", &defs).is_err(), "no point");
-    // a hessdet keeps its interval
-    let hessdet =
-        Plot::hessdet(parse_hessdet_with("z = x^3 - 3*x*y^2", &defs).expect("parses"), RED, Some(3.0))
-            .expect("plots");
+    // a hessdet keeps its levels, and stays a hessdet
+    let hessdet = Plot::hessdet(
+        parse_hessdet_with("z = x^3 - 3*x*y^2", &defs).expect("parses"),
+        RED,
+        Some(3.0),
+        Some(0.0),
+    )
+    .expect("plots");
     let moved = hessdet.with_text("z = x^2 + y^2", &defs).expect("fits");
-    assert_eq!(moved.kind(), PlotKind::Hessdet { interval: Some(3.0) });
+    assert_eq!(moved.kind(), PlotKind::Contour { interval: Some(3.0), bold: Some(0.0) });
+    assert!(moved.hessdet_of().is_some());
     // a critical plot
     let (critical, _) = one(&["z = x^2 + y^2", "    critical points"]);
     assert_eq!(critical.with_text("z = x^2 - y^2", &defs).expect("fits").kind(), PlotKind::Critical);
@@ -324,8 +331,9 @@ fn restrictions_are_refused_where_they_make_no_sense() {
     // a surface and a hessdet are restricted by their own variables, the output last
     let surface = Plot::from_text("z = x*y", &defs, RED).expect("plots");
     assert_eq!(surface.restriction_vars(), Some(vec!["x", "y", "z"]));
-    let hessdet = Plot::hessdet(parse_hessdet_with("z = x^3 - 3*x*y^2", &defs).expect("parses"), RED, None)
-        .expect("plots");
+    let hessdet =
+        Plot::hessdet(parse_hessdet_with("z = x^3 - 3*x*y^2", &defs).expect("parses"), RED, None, None)
+            .expect("plots");
     assert_eq!(hessdet.restriction_vars(), Some(vec!["x", "y", "z"]));
     let restricted = surface.with_restriction(restriction()).expect("fits");
     assert_eq!(restricted.restriction(), &restriction());

@@ -17,7 +17,7 @@ fn graph(text: &str) -> Plot {
 }
 
 fn contour(text: &str, interval: Option<f64>) -> Plot {
-    Plot::new(parse_equation(text).unwrap(), RED, PlotKind::Contour { interval }).unwrap()
+    Plot::new(parse_equation(text).unwrap(), RED, PlotKind::Contour { interval, bold: None }).unwrap()
 }
 
 fn plane(plane: Plane, h_range: (f64, f64), v_range: (f64, f64)) -> Region {
@@ -638,43 +638,67 @@ fn gradient_arrows_lie_on_the_box_floor_in_3d_and_only_in_their_plane() {
     assert!(vertices.iter().all(|v| v.position[0] >= 0.0));
 }
 
-// ---- hessdet (M5) ----
+// ---- hessdet (M5; R3d: D drawn as any function's contours) ----
 
 fn hessdet(text: &str, interval: Option<f64>) -> Plot {
+    bold_hessdet(text, interval, None)
+}
+
+fn bold_hessdet(text: &str, interval: Option<f64>, bold: Option<f64>) -> Plot {
     let h = mathcore::parse_hessdet_with(text, &mathcore::Definitions::default()).unwrap();
-    Plot::hessdet(h, RED, interval).unwrap()
+    Plot::hessdet(h, RED, interval, bold).unwrap()
 }
 
 #[test]
-fn a_hessdet_is_ds_level_curves_with_the_zero_bold() {
+fn a_hessdet_is_ds_level_curves_with_the_bold_level_its_line_says() {
     // z = x³ - 3x (+ y²): D = 6x·2 - 0 = 12x, so its levels are vertical lines x = c/12,
-    // and D = 0 is the y axis: bold, every other level not
+    // and D = 0 is the y axis: bold when the line says `bold 0`, and only then
     let region = plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0));
-    let Some(Mesh { shape: Shape::Lines(vertices), labels, .. }) =
-        plot_mesh(&hessdet("z = x^3 - 3x + y^2", Some(6.0)), region)
-    else {
-        panic!("lines")
-    };
+    let vertices =
+        lines(render::contour_lines_mesh(&bold_hessdet("z = x^3 - 3x + y^2", Some(6.0), Some(0.0)), region));
     assert!(vertices.iter().all(|v| v.position[2] == 0.0), "flat in the plane");
     let bold: Vec<&LineVertex> = vertices.iter().filter(|v| v.width == render::BOLD).collect();
     assert!(!bold.is_empty(), "D = 0 is drawn");
     assert!(bold.iter().all(|v| v.position[0].abs() < 1e-3), "the bold line is x = 0");
-    for v in vertices.iter().filter(|v| v.width == 1.0) {
+    for v in vertices.iter().filter(|v| v.width != render::BOLD) {
         // the others are at D = ±6, ±12, …: x = ±0.5, ±1, …
         let level = 12.0 * v.position[0];
         assert!((level / 6.0 - (level / 6.0).round()).abs() < 1e-3 && level.abs() > 1.0, "{level}");
     }
-    assert!(vertices.iter().all(|v| v.width == 1.0 || v.width == render::BOLD));
-    // its name is the legend's (legend.rs), not a label on the curve
-    assert!(labels.iter().all(|l| l.place != Place::AboveLeft));
+    // a bare hessdet bolds nothing; its filled bands are a contour's
+    let plain = hessdet("z = x^3 - 3x + y^2", Some(6.0));
+    assert!(lines(render::contour_lines_mesh(&plain, region)).iter().all(|v| v.width != render::BOLD));
+    assert!(matches!(plot_mesh(&plain, region), Some(Mesh { shape: Shape::Triangles(_), .. })), "bands");
 }
 
 #[test]
-fn a_hessdet_lies_on_the_box_floor_in_3d_whatever_ds_values() {
-    // D = -36x² - 36y² goes far below the box's height: drawn anyway, on the floor
-    let vertices = lines(plot_mesh(&hessdet("z = x^3 - 3x*y^2", None), Region::ThreeD(DEFAULT_BOUNDS)));
-    assert!(vertices.iter().all(|v| v.position[2] == -10.0), "on the floor");
-    assert!(vertices.iter().any(|v| v.position[0].hypot(v.position[1]) > 5.0), "levels far below -10 too");
+fn a_bold_level_between_the_levels_is_drawn_too() {
+    // D = 12x every 6, bold 3: x = 1/4, not one of the levels, drawn bold among them
+    let region = plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0));
+    let vertices =
+        lines(render::contour_lines_mesh(&bold_hessdet("z = x^3 - 3x + y^2", Some(6.0), Some(3.0)), region));
+    let bold: Vec<&LineVertex> = vertices.iter().filter(|v| v.width == render::BOLD).collect();
+    assert!(!bold.is_empty() && bold.iter().all(|v| (v.position[0] - 0.25).abs() < 1e-3));
+    // in 3D, at its height, like the others
+    let vertices = lines(plot_mesh(
+        &bold_hessdet("z = x^3 - 3x + y^2", Some(6.0), Some(3.0)),
+        Region::ThreeD(DEFAULT_BOUNDS),
+    ));
+    let bold: Vec<&LineVertex> = vertices.iter().filter(|v| v.width == render::BOLD).collect();
+    assert!(!bold.is_empty() && bold.iter().all(|v| v.position[2] == 3.0));
+}
+
+#[test]
+fn in_3d_a_hessdets_levels_float_at_their_heights_like_a_contours() {
+    // D = 12x: each level c at height c, only those within the box's height (R3d: no floor
+    // of its own; a hessdet is D's contours)
+    let vertices =
+        lines(plot_mesh(&hessdet("z = x^3 - 3x + y^2", Some(6.0)), Region::ThreeD(DEFAULT_BOUNDS)));
+    assert!(!vertices.is_empty());
+    for v in &vertices {
+        assert!((v.position[2] - 12.0 * v.position[0]).abs() < 1e-3, "{v:?}");
+        assert!(v.position[2].abs() <= 10.0);
+    }
     // only in the plane of its inputs
     assert_eq!(plot_mesh(&hessdet("z = x*y + x^3", None), plane(Plane::Xz, (-1.0, 1.0), (-1.0, 1.0))), None);
 }
@@ -774,11 +798,10 @@ fn contour_levels_arent_labelled_in_3d() {
 }
 
 #[test]
-fn a_hessdets_levels_are_labelled_too_zero_included() {
-    // D = 12x: vertical lines x = level/12
-    let mesh =
-        plot_mesh(&hessdet("z = x^3 - 3x + y^2", Some(12.0)), plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0)))
-            .unwrap();
+fn a_hessdets_levels_are_labelled_too_the_bold_one_included() {
+    // D = 12x: vertical lines x = level/12, over its bands (the lines are their own mesh)
+    let plot = bold_hessdet("z = x^3 - 3x + y^2", Some(12.0), Some(0.0));
+    let mesh = render::contour_lines_mesh(&plot, plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))).unwrap();
     let texts: Vec<&str> = level_labels(&mesh).iter().map(|l| l.text.as_str()).collect();
     assert!(texts.contains(&"0"), "{texts:?}");
     for label in level_labels(&mesh) {

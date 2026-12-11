@@ -873,33 +873,33 @@ fn a_surface_coloured_by_height() {
     }
 }
 
-/// The second derivative test's picture: a surface's contours, and its D's level curves
-/// with D = 0 bold.
+/// The second derivative test's picture, drawn as any function's contours are (R3d,
+/// decision 5): the monkey saddle's D = -36x² - 36y² as filled bands, then a D whose zero
+/// is a line (D = 12x), with `bold 0` written on its line: x = 0 bold.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
-fn hessdet_beside_the_contours() {
+fn hessdet_as_contours() {
     let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
-        // the monkey saddle (blue contours) and its hessdet (red): D = -36x² - 36y² ≤ 0,
-        // touching 0 only at the origin; then a saddle-and-bowl surface whose D = 0 is a line
-        run(
-            &mut harness,
-            &[
-                "contour z = x^3 - 3x*y^2",
-                "hessdet z = x^3 - 3x*y^2 every 40",
-                "view xy",
-                "range x -3 3",
-                "range y -2 2",
-            ],
-        );
+        run(&mut harness, &["hessdet z = x^3 - 3x*y^2 every 40", "view xy", "range x -3 3", "range y -2 2"]);
         let flat = shot(&mut harness, "2d_hessdet", scale);
-        assert!(flat.count(RED) > flat.visible(400.0), "D's level curves: {}", flat.count(RED));
-        run(&mut harness, &["hessdet z = x^3 - 3x + y^2 every 6"]);
-        shot(&mut harness, "2d_hessdet_zero_line", scale);
+        assert_all_plots_visible(&harness, &flat);
+        run(&mut harness, &["remove hessdet z = x^3 - 3x*y^2", "hessdet z = x^3 - 3x + y^2 every 6 bold 0"]);
+        let zero = shot(&mut harness, "2d_hessdet_zero_line", scale);
+        // the bold line x = 0 runs down the view's middle, bright like an index line
+        let bright = document::rgb(245, 245, 245);
+        let middle = zero.count_in(bright, (0.48, 0.2, 0.52, 0.9));
+        let beside = zero.count_in(bright, (0.38, 0.2, 0.42, 0.9));
+        assert!(middle > beside + zero.visible(40.0), "x = 0 bold: {middle} against {beside}");
         run(&mut harness, &["view 3d"]);
         let shot3 = shot(&mut harness, "3d_hessdet", scale);
-        assert!(shot3.count(RED) > shot3.visible(400.0), "on the box's floor in 3D: {}", shot3.count(RED));
+        let (_, plot) = harness.state().session.doc().plots().next().expect("the hessdet");
+        assert!(
+            shot3.count(plot.color()) > shot3.visible(100.0),
+            "at their heights in 3D: {}",
+            shot3.count(plot.color())
+        );
     }
 }
 

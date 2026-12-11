@@ -98,7 +98,7 @@ pub use lang::tokenizer::{Tok, Token, UNIT_VECTORS, function_names, tokenize, to
 pub use numeric::compile::{Compiled, DUAL_COST, MAX_COST, compile};
 pub use numeric::contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, MAX_LEVELS, Segment2, contour_levels, contour_levels_within,
-    effective_multiplier, marching_squares,
+    effective_multiplier, including_level, marching_squares,
 };
 pub use numeric::find_constrained::MAX_POINTS as MAX_CONSTRAINED_POINTS;
 pub use numeric::find_critical::MAX_POINTS as MAX_CRITICAL_POINTS;

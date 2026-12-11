@@ -31,11 +31,16 @@ fn lines_read_as_commands() {
     assert_eq!(parsed(&plot.to_string()), plot);
     assert_eq!(
         parsed("contour z = x*y every 2.5 color #ff0000"),
-        Command::Contour { equation: "z = x*y".into(), interval: Some(2.5), color: red }
+        Command::Contour { equation: "z = x*y".into(), interval: Some(2.5), bold: None, color: red }
     );
     assert_eq!(
         parsed("contour z = x*y every auto"),
-        Command::Contour { equation: "z = x*y".into(), interval: None, color: None }
+        Command::Contour { equation: "z = x*y".into(), interval: None, bold: None, color: None }
+    );
+    // a bold level (R3d), before or after the interval
+    assert_eq!(
+        parsed("contour z = x*y bold -1 every 2"),
+        Command::Contour { equation: "z = x*y".into(), interval: Some(2.0), bold: Some(-1.0), color: None }
     );
     assert_eq!(parsed("f(x) = x^2"), Command::Define(parse_definition("f(x) = x^2").unwrap()));
     assert_eq!(
@@ -169,10 +174,12 @@ fn command() -> impl Strategy<Value = Command> {
             colormap,
             color
         }),
-        (equation(), prop::option::of(number()), color())
-            .prop_map(|(equation, interval, color)| Command::Contour { equation, interval, color }),
-        (equation(), prop::option::of(number()), color())
-            .prop_map(|(equation, interval, color)| Command::Hessdet { equation, interval, color }),
+        (equation(), prop::option::of(number()), color()).prop_map(|(equation, interval, color)| {
+            Command::Contour { equation, interval, bold: None, color }
+        }),
+        (equation(), prop::option::of(number()), color()).prop_map(|(equation, interval, color)| {
+            Command::Hessdet { equation, interval, bold: Some(0.0), color }
+        }),
         (equation(), -9i32..9, color()).prop_map(|(surface, a, color)| Command::Tangent {
             text: format!("{surface} at ({a}, 2)"),
             color

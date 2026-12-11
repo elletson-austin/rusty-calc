@@ -36,7 +36,7 @@ use bytemuck::{Pod, Zeroable};
 use document::{Color, DEFAULT_RANGE, Plane, Plot, PlotKind};
 use mathcore::Point;
 
-use contours::{contour_mesh, hessdet_mesh};
+use contours::contour_mesh;
 use critical::critical_mesh;
 use curves::{curve_mesh, parametric_mesh, solution_mesh};
 use extrema::extrema_mesh;
@@ -195,13 +195,12 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let mut mesh = match plot.kind() {
         PlotKind::Curve => curve_mesh(plot, region),
         PlotKind::Surface { .. } => surface_mesh(plot, region),
-        PlotKind::Contour { interval } => contour_mesh(plot, interval, region),
+        PlotKind::Contour { interval, bold } => contour_mesh(plot, interval, bold, region),
         PlotKind::Parametric => parametric_mesh(plot, region),
         PlotKind::Tangent => tangent_mesh(plot, region),
         PlotKind::Point => point_mesh(plot, region),
         PlotKind::Arrow => arrow_mesh(plot, region),
         PlotKind::Gradient { normed } => gradient_mesh(plot, normed, region),
-        PlotKind::Hessdet { interval } => hessdet_mesh(plot, interval, region),
         PlotKind::Critical => critical_mesh(plot, region),
         PlotKind::Extrema => extrema_mesh(plot, region),
         PlotKind::Solution => solution_mesh(plot, region),
@@ -223,8 +222,8 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 /// ones and the labelled index lines. `None` for anything else.
 #[must_use]
 pub fn contour_lines_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    let PlotKind::Contour { interval } = plot.kind() else { return None };
-    let mesh = bands::lines_over_bands(plot, interval, region)?;
+    let PlotKind::Contour { interval, bold } = plot.kind() else { return None };
+    let mesh = bands::lines_over_bands(plot, interval, bold, region)?;
     match region_test(plot) {
         Some(m) => restricted(mesh, &m, false),
         None => Some(mesh),

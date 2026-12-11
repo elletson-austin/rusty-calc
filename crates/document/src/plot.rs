@@ -5,16 +5,18 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    ConstrainedSurface, DUAL_COST, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField,
-    Restriction, Result, Solution, Tag, Tangent, VIEW_STEPS, is_parametric, parse_equation_with,
-    parse_hessdet_with, parse_ode_with, parse_parametric_with, parse_solution_with, parse_tangent_with,
-    plane_field, vector_field,
+    ConstrainedSurface, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField, Restriction,
+    Result, Solution, Tag, Tangent, is_parametric, parse_equation_with, parse_hessdet_with, parse_ode_with,
+    parse_parametric_with, parse_solution_with, parse_tangent_with, plane_field, vector_field,
 };
 
 pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
 use crate::format::format_g;
 use crate::matrix_plot::{MatrixDraw, MatrixView};
+mod kind;
 mod systems;
+
+pub use kind::PlotKind;
 
 use crate::particle_options::Particles;
 use crate::shaped_plot::ShapedDraw;
@@ -40,163 +42,6 @@ pub const FIELD_SAMPLES: usize = 20;
 /// The most evaluations drawing one plot may take: about a tenth of a second, and a 2D
 /// view redraws while you pan.
 pub const MAX_PLOT_COST: f64 = 20_000_000.0;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum PlotKind {
-    /// `y = x^2`, `x = y^2`, `z = sin(x)`, `y = 3`
-    Curve,
-    /// `z = f(x, y)` as a shaded surface (3D only), in its colour, or coloured by height
-    /// (blue at the bottom of the box to yellow at the top) when `colormap`.
-    Surface { colormap: bool },
-    /// Level curves f(x, y) = c, at every multiple of `interval` (`None` = automatic).
-    /// In 3D each curve floats at its height c.
-    Contour { interval: Option<f64> },
-    /// `(cos(t), sin(t), t/4) for t from 0 to 2*pi`: a point for each t. Drawn in 3D, and
-    /// in a 2D plane when it lies flat in it.
-    Parametric,
-    /// `(1, 2, 3)` or `(a, b)` (z = 0): a list with no t in it is a point, drawn as a dot in
-    /// 3D, and in a 2D view only if it lies in that plane. It can be dragged.
-    Point,
-    /// `tangent z = x^2 + y^2 at (1, 2)`: a patch of the tangent plane around the point, and
-    /// a dot there (3D only).
-    Tangent,
-    /// `gradient z = x^2 + y^2`: arrows of ∇f = (∂f/∂x, ∂f/∂y) on a grid, in the 2D view
-    /// of the inputs and on the 3D box's floor. Scaled to |∇f| (the longest one grid space
-    /// long), or all the same length when `normed`.
-    Gradient { normed: bool },
-    /// `hessdet z = x^3 - 3x*y^2`: the second derivative test's D = f_xx·f_yy − f_xy², as
-    /// level curves at every multiple of `interval` (`None` = automatic), D = 0 bold. In
-    /// the 2D view of the inputs, and on the 3D box's floor (D isn't a height on f's graph).
-    Hessdet { interval: Option<f64> },
-    /// `critical points` under `z = f(x, y)`: dots where ∇f = 0 in the view, each labelled
-    /// max, min or saddle (docs/design/critical-points.md). The search runs when the mesh is
-    /// built, over the region drawn.
-    Critical,
-    /// `extrema on x^2 + y^2 = 1` under `z = f(x, y)`: the constraint curve and a dot at each
-    /// maximum or minimum of f on it (docs/design/constrained-extrema.md). Built by
-    /// `Plot::extrema`, never `Plot::new`.
-    Extrema,
-    /// `from (1, 0)` under `x' = y, y' = -x`: the solution of an ODE from a point, stepped
-    /// (Step 5b, docs/design/odes.md). In the xy view for one equation or two variables;
-    /// in 3D always.
-    Solution,
-    /// `arrows` under `x' = y, y' = -x`: the system's field F(x, y) as arrows on a grid
-    /// (Step 5c), scaled to |F| (the longest one grid space long), or all the same length
-    /// when `normed`. In the xy view, and at z = 0 in 3D, where its solutions lie.
-    Arrows { normed: bool },
-    /// `slopes` under `y' = x - y`: the field's direction as short segments of one length
-    /// on a grid (Step 5c): a course's slope field, or a system's direction field.
-    Slopes,
-    /// `particles` under a system: many particles moving with the system, stepped on the
-    /// GPU each frame (Step 5e3). No mesh: the viewport runs it as a flow.
-    Particles,
-    /// `arrow` or `arrow from Q` under a point or vector (Step 9c): an arrow from the origin
-    /// (or Q). A point's other drawing is `Point`: a dot.
-    Arrow,
-    /// `plot` under a 2×2 matrix (Step 9e): the grid moved by it over the grey one, and where
-    /// î and ĵ land.
-    Grid,
-    /// `morph s` under a 2×2 matrix (Step 9e): the grid at (1 − s)I + sA.
-    Morph,
-    /// `eigen` under a 2×2 matrix (Step 9f): its real eigenvector lines, each with its λ.
-    Eigen,
-}
-
-impl PlotKind {
-    /// Every kind's name, as commands and the UI write it.
-    pub const NAMES: [&str; 18] = [
-        "curve",
-        "surface",
-        "contour",
-        "parametric",
-        "tangent",
-        "point",
-        "gradient",
-        "hessdet",
-        "critical",
-        "extrema",
-        "solution",
-        "arrows",
-        "slopes",
-        "particles",
-        "arrow",
-        "grid",
-        "morph",
-        "eigen",
-    ];
-
-    #[must_use]
-    pub fn name(&self) -> &'static str {
-        match self {
-            PlotKind::Curve => "curve",
-            PlotKind::Surface { .. } => "surface",
-            PlotKind::Contour { .. } => "contour",
-            PlotKind::Parametric => "parametric",
-            PlotKind::Point => "point",
-            PlotKind::Tangent => "tangent",
-            PlotKind::Gradient { .. } => "gradient",
-            PlotKind::Hessdet { .. } => "hessdet",
-            PlotKind::Critical => "critical",
-            PlotKind::Extrema => "extrema",
-            PlotKind::Solution => "solution",
-            PlotKind::Arrows { .. } => "arrows",
-            PlotKind::Slopes => "slopes",
-            PlotKind::Particles => "particles",
-            PlotKind::Arrow => "arrow",
-            PlotKind::Grid => "grid",
-            PlotKind::Morph => "morph",
-            PlotKind::Eigen => "eigen",
-        }
-    }
-
-    /// How many evaluations drawing this kind of plot takes: one per point, a gradient's
-    /// dual-number passes counted at `DUAL_COST` each.
-    #[must_use]
-    pub fn points(&self) -> usize {
-        match self {
-            PlotKind::Curve | PlotKind::Parametric => 2 * CURVE_SAMPLES - 1,
-            // a matrix's lines are a few hundred segments, built from numbers
-            PlotKind::Point | PlotKind::Arrow | PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => 1,
-            PlotKind::Surface { .. } => SURFACE_SAMPLES * SURFACE_SAMPLES,
-            PlotKind::Contour { .. } | PlotKind::Hessdet { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
-            PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
-            // two dual-number passes per arrow (D1), each worth DUAL_COST evaluations
-            PlotKind::Gradient { .. } => 2 * DUAL_COST as usize * GRADIENT_SAMPLES * GRADIENT_SAMPLES,
-            // one equation across the view at most; `Plot::solution` checks each solution's
-            // own steps times its method's stages
-            PlotKind::Solution => 2 * VIEW_STEPS,
-            PlotKind::Arrows { .. } | PlotKind::Slopes => FIELD_SAMPLES * FIELD_SAMPLES,
-            // stepped on the GPU, never sampled on the CPU
-            // Critical, Extrema: `Plot::new` and `Plot::extrema` check the search
-            PlotKind::Particles | PlotKind::Critical | PlotKind::Extrema => 0,
-        }
-    }
-
-    /// The numbers of input variables this kind of plot can show (none for a parametric
-    /// curve, a tangent plane or a hessdet: none is made by `Plot::new`).
-    fn allowed_inputs(&self) -> &'static [usize] {
-        match self {
-            PlotKind::Curve => &[0, 1],
-            PlotKind::Surface { .. }
-            | PlotKind::Contour { .. }
-            | PlotKind::Gradient { .. }
-            | PlotKind::Critical => &[2],
-            PlotKind::Parametric
-            | PlotKind::Point
-            | PlotKind::Tangent
-            | PlotKind::Hessdet { .. }
-            | PlotKind::Extrema
-            | PlotKind::Solution
-            | PlotKind::Arrows { .. }
-            | PlotKind::Slopes
-            | PlotKind::Particles
-            | PlotKind::Arrow
-            | PlotKind::Grid
-            | PlotKind::Morph
-            | PlotKind::Eigen => &[],
-        }
-    }
-}
 
 /// What a plot draws: an equation (curves, surfaces, contours), a parametric curve, or a
 /// tangent plane. `Plot`'s constructors pair `Parametric` and `Tangent` with their own
@@ -235,6 +80,29 @@ pub struct Plot {
 }
 
 impl Plot {
+    /// Every name `Plot::name` gives, as `remove` and `hide` take them: each kind's
+    /// (`PlotKind::NAMES`), then each operation's that draws as a kind (R3d).
+    pub const NAMES: [&str; 18] = [
+        "curve",
+        "surface",
+        "contour",
+        "parametric",
+        "tangent",
+        "point",
+        "gradient",
+        "critical",
+        "extrema",
+        "solution",
+        "arrows",
+        "slopes",
+        "particles",
+        "arrow",
+        "grid",
+        "morph",
+        "eigen",
+        "hessdet",
+    ];
+
     /// A plot of `kind`, if the equation fits it.
     pub fn new(equation: Equation, color: Color, kind: PlotKind) -> Result<Plot> {
         let n = equation.inputs.len();
@@ -257,12 +125,6 @@ impl Plot {
                 equation.text
             )));
         }
-        if let PlotKind::Hessdet { .. } = kind {
-            return Err(MathError::new(format!(
-                "A hessdet is made from its surface: hessdet {}",
-                equation.text
-            )));
-        }
         if !allowed.contains(&n) {
             let allowed: Vec<String> = allowed.iter().map(|i| i.to_string()).collect();
             return Err(MathError::new(format!(
@@ -272,8 +134,8 @@ impl Plot {
                 equation.text
             )));
         }
-        if let PlotKind::Contour { interval } = kind {
-            check_interval(interval)?;
+        if let PlotKind::Contour { interval, bold } = kind {
+            check_levels(interval, bold)?;
         }
         check_cost(&equation.text, kind, equation.cost_per_point())?;
         if kind == PlotKind::Critical {
@@ -384,10 +246,11 @@ impl Plot {
         })
     }
 
-    /// A surface's Hessian determinant, as contours every `interval` (`None`: automatic).
-    pub fn hessdet(hessdet: Hessdet, color: Color, interval: Option<f64>) -> Result<Plot> {
-        let kind = PlotKind::Hessdet { interval };
-        check_interval(interval)?;
+    /// A surface's Hessian determinant D, drawn as any function's contours are (R3d,
+    /// decision 5): every `interval` (`None`: automatic), the level `bold` bold.
+    pub fn hessdet(hessdet: Hessdet, color: Color, interval: Option<f64>, bold: Option<f64>) -> Result<Plot> {
+        let kind = PlotKind::Contour { interval, bold };
+        check_levels(interval, bold)?;
         check_cost(&hessdet.text, kind, hessdet.d.cost_per_point())?;
         Ok(Plot {
             source: Source::Hessdet(Box::new(hessdet)),
@@ -522,7 +385,20 @@ impl Plot {
         Ok(Plot { restriction, ..self.clone() })
     }
 
-    /// The surface and its Hessian determinant, for `PlotKind::Hessdet`.
+    /// The function whose level curves a contour draws: the equation's, or a hessdet's D.
+    #[must_use]
+    pub fn levels_of(&self) -> Option<&Equation> {
+        self.hessdet_of().map(|h| &h.d).or_else(|| self.equation())
+    }
+
+    /// The plot's name, as `remove` and `hide` take it and messages say it: its operation's
+    /// word (`hessdet`), else its kind's (`contour`).
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        if self.hessdet_of().is_some() { "hessdet" } else { self.kind.name() }
+    }
+
+    /// The surface and its Hessian determinant, for a hessdet line.
     #[must_use]
     pub fn hessdet_of(&self) -> Option<&Hessdet> {
         match &self.source {
@@ -631,10 +507,25 @@ impl Plot {
                 )));
             }
             Source::Hessdet(hessdet) => match kind {
-                PlotKind::Hessdet { interval } => {
-                    Plot::hessdet(Hessdet::clone(hessdet), self.color, interval)?
+                PlotKind::Contour { interval, bold } => {
+                    Plot::hessdet(Hessdet::clone(hessdet), self.color, interval, bold)?
                 }
-                _ => {
+                PlotKind::Curve
+                | PlotKind::Surface { .. }
+                | PlotKind::Parametric
+                | PlotKind::Point
+                | PlotKind::Tangent
+                | PlotKind::Gradient { .. }
+                | PlotKind::Critical
+                | PlotKind::Extrema
+                | PlotKind::Solution
+                | PlotKind::Arrows { .. }
+                | PlotKind::Slopes
+                | PlotKind::Particles
+                | PlotKind::Arrow
+                | PlotKind::Grid
+                | PlotKind::Morph
+                | PlotKind::Eigen => {
                     return Err(MathError::new(format!(
                         "'{}' is a hessdet; it can't be drawn as a {}",
                         hessdet.text,
@@ -674,7 +565,6 @@ impl Plot {
                 | PlotKind::Point
                 | PlotKind::Tangent
                 | PlotKind::Gradient { .. }
-                | PlotKind::Hessdet { .. }
                 | PlotKind::Critical
                 | PlotKind::Extrema
                 | PlotKind::Solution
@@ -729,6 +619,10 @@ impl Plot {
             };
             return Plot::matrix(text.trim(), self.kind, slider, defs, self.color);
         }
+        if let (Some(_), PlotKind::Contour { interval, bold }) = (self.hessdet_of(), self.kind) {
+            // another surface's D, drawn the same way
+            return Plot::hessdet(parse_hessdet_with(text, defs)?, self.color, interval, bold);
+        }
         let plot = match self.kind {
             PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
                 Plot::from_text(text, defs, self.color)?
@@ -737,9 +631,6 @@ impl Plot {
                 Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?
             }
             PlotKind::Tangent => Plot::tangent(parse_tangent_with(text, defs)?, self.color)?,
-            PlotKind::Hessdet { interval } => {
-                Plot::hessdet(parse_hessdet_with(text, defs)?, self.color, interval)?
-            }
             // a new surface, the same constraint
             PlotKind::Extrema => {
                 let constraint =
@@ -786,10 +677,9 @@ impl Plot {
             PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
                 self.text().to_string()
             }
-            PlotKind::Contour { .. } => format!("contour {}", self.text()),
+            PlotKind::Contour { .. } => format!("{} {}", self.name(), self.text()),
             PlotKind::Gradient { .. } => format!("gradient {}", self.text()),
             PlotKind::Tangent => format!("tangent {}", self.text()),
-            PlotKind::Hessdet { .. } => format!("hessdet {}", self.text()),
             PlotKind::Critical => format!("critical {}", self.text()),
             PlotKind::Extrema => {
                 let search = self.extrema_of().expect("a Plot with PlotKind::Extrema has a search");
@@ -819,14 +709,22 @@ impl Plot {
     }
 }
 
-/// Refuses a contour interval that isn't positive (`None`, automatic, is fine).
-fn check_interval(interval: Option<f64>) -> Result<()> {
-    match interval {
-        Some(interval) if interval.is_nan() || interval <= 0.0 => Err(MathError::new(format!(
+/// Refuses a contour interval that isn't positive (`None`, automatic, is fine), and a bold
+/// level that isn't a finite number.
+fn check_levels(interval: Option<f64>, bold: Option<f64>) -> Result<()> {
+    if let Some(interval) = interval
+        && (interval.is_nan() || interval <= 0.0)
+    {
+        return Err(MathError::new(format!(
             "The contour interval must be positive, not {}",
             format_g(interval, 6)
-        ))),
-        _ => Ok(()),
+        )));
+    }
+    match bold {
+        Some(level) if !level.is_finite() => {
+            Err(MathError::new(format!("The bold level must be a number, not {}", format_g(level, 6))))
+        }
+        Some(_) | None => Ok(()),
     }
 }
 

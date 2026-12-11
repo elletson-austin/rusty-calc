@@ -86,7 +86,8 @@ impl Subplot {
             Subplot::Plot => &["plot"],
             Subplot::Contour => &["contour"],
             Subplot::Gradient => &["gradient"],
-            Subplot::Hessdet => &["hessdet"],
+            // the "+" menu writes the bold level the test turns on (R3d, decision 5)
+            Subplot::Hessdet => &["hessdet bold 0"],
             Subplot::Critical => &["critical points"],
             Subplot::Extrema => {
                 &["extrema on x^2 + y^2 = 1", "extrema on y^2 + z^2 = 1", "extrema on x^2 + z^2 = 1"]

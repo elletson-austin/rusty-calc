@@ -113,7 +113,6 @@ fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
         PlotKind::Surface { .. }
         | PlotKind::Contour { .. }
         | PlotKind::Gradient { .. }
-        | PlotKind::Hessdet { .. }
         | PlotKind::Arrows { .. }
         | PlotKind::Slopes => true,
         PlotKind::Parametric

@@ -1,20 +1,25 @@
-//! Contours and the Hessian determinant: level curves, their labels.
+//! Contours (a hessdet's too, since R3d): level curves, their labels.
 
 use super::{
-    BOLD, CONTOUR_SAMPLES, Label, LineVertex, Mesh, Place, Range, Region, Shape, fits_f32, line_vertex,
-    lines, span,
+    BOLD, CONTOUR_SAMPLES, Label, LineVertex, Mesh, Place, Range, Region, Shape, fits_f32, line_vertex, span,
 };
 use document::{Color, Plot, format_g};
 use mathcore::{ANY_VALUE, Axis, ContourLevel, MAX_LEVELS, Point, sample_contours};
 
-/// Level curves. In 3D each one floats at its height c; in the 2D plane of the equation's
-/// inputs (xy for z = f(x, y)) they're drawn flat, like a topographic map.
-pub(super) fn contour_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Mesh> {
+/// Level curves, the level `bold` bold. In 3D each one floats at its height c; in the 2D
+/// plane of the equation's inputs (xy for z = f(x, y)) they're drawn flat, like a
+/// topographic map. A hessdet's are D's (R3d: drawn as any function's contours).
+pub(super) fn contour_mesh(
+    plot: &Plot,
+    interval: Option<f64>,
+    bold: Option<f64>,
+    region: Region,
+) -> Option<Mesh> {
     // in a 2D view they are filled bands (bands.rs), with their lines a separate item
     if let Region::Plane { .. } = region {
         return super::bands::bands_mesh(plot, interval, region);
     }
-    let eq = plot.equation().expect("a Plot with PlotKind::Contour has an equation");
+    let eq = plot.levels_of().expect("a Plot with PlotKind::Contour has a function to draw");
     // the inputs' ranges, and the values whose levels can show
     let (ranges, within) = match region {
         Region::ThreeD(bounds) => match eq.inputs[..] {
@@ -32,15 +37,25 @@ pub(super) fn contour_mesh(plot: &Plot, interval: Option<f64>, region: Region) -
         }
     };
 
-    let levels = sample_contours(eq, ranges.0, ranges.1, interval, within, CONTOUR_SAMPLES)
+    let levels = sample_contours(eq, ranges, interval, bold, within, CONTOUR_SAMPLES)
         .expect("a Plot with PlotKind::Contour has 2 inputs");
-    let mut vertices: Vec<Point> = levels.iter().flat_map(|l| l.segments.iter().flatten().copied()).collect();
-    if let Region::Plane { .. } = region {
-        for vertex in &mut vertices {
-            vertex[eq.output.index()] = 0.0; // flatten into the plane
+    let flat = matches!(region, Region::Plane { .. });
+    let mut kept = Vec::new();
+    for level in &levels {
+        let width = if Some(level.level) == bold { BOLD } else { 1.0 };
+        for segment in &level.segments {
+            let ends = segment.map(|mut p| {
+                if flat {
+                    p[eq.output.index()] = 0.0; // flatten into the plane
+                }
+                p
+            });
+            if ends.iter().all(fits_f32) {
+                kept.extend(ends.map(|p| LineVertex { width, ..line_vertex(p, plot.color()) }));
+            }
         }
     }
-    let mut mesh = lines(&vertices, plot.color())?;
+    let mut mesh = (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))?;
     mesh.labels = level_labels(&levels, region, eq.output.index(), plot.color());
     mesh.note = widened(interval, &levels);
     Some(mesh)
@@ -109,41 +124,4 @@ pub(super) fn widened(interval: Option<f64>, levels: &[ContourLevel]) -> Option<
             format_g(drawn, 6)
         )
     })
-}
-
-/// A hessdet: D's level curves, D = 0 bold (where saddles give way to maxima and minima).
-/// Flat in the 2D view of the surface's inputs, like a contour; in 3D on the box's floor,
-/// like gradient arrows, since D's values aren't heights on the surface (every level shows,
-/// not just those within the box's height).
-pub(super) fn hessdet_mesh(plot: &Plot, interval: Option<f64>, region: Region) -> Option<Mesh> {
-    let d = &plot.hessdet_of().expect("a Plot with PlotKind::Hessdet has a hessdet").d;
-    let [a, b] = d.inputs[..] else { unreachable!("a hessdet's D has its surface's 2 inputs") };
-    let (ranges, height) = match region {
-        Region::ThreeD(bounds) => ((bounds[a.index()], bounds[b.index()]), bounds[d.output.index()].0),
-        Region::Plane { plane, h_range, v_range } => {
-            let (h_axis, v_axis, _) = plane.axes();
-            let visible =
-                |axis: Axis| if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) };
-            ((visible(a)?, visible(b)?), 0.0)
-        }
-    };
-    let levels = sample_contours(d, ranges.0, ranges.1, interval, ANY_VALUE, CONTOUR_SAMPLES)
-        .expect("a hessdet's D has 2 inputs");
-    let mut kept = Vec::new();
-    for level in &levels {
-        let width = if level.level == 0.0 { BOLD } else { 1.0 };
-        for segment in &level.segments {
-            let ends = segment.map(|mut p| {
-                p[d.output.index()] = height; // on the floor, or flat in the plane
-                p
-            });
-            if ends.iter().all(fits_f32) {
-                kept.extend(ends.map(|p| LineVertex { width, ..line_vertex(p, plot.color()) }));
-            }
-        }
-    }
-    let mut mesh = (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))?;
-    mesh.labels = level_labels(&levels, region, d.output.index(), plot.color());
-    mesh.note = widened(interval, &levels);
-    Some(mesh)
 }

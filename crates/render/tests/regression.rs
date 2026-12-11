@@ -28,7 +28,7 @@ fn band_vertex_counts() {
     ];
     for (text, plane, h_range, v_range, expected) in cases {
         let eq = parse_equation(text).unwrap();
-        let plot = Plot::new(eq, [1.0, 0.0, 0.0], PlotKind::Contour { interval: None }).unwrap();
+        let plot = Plot::new(eq, [1.0, 0.0, 0.0], PlotKind::Contour { interval: None, bold: None }).unwrap();
         let mesh = plot_mesh(&plot, Region::Plane { plane, h_range, v_range }).expect("bands");
         assert_eq!(mesh.vertex_count(), expected, "{text}");
     }
@@ -59,7 +59,7 @@ fn plot_mesh_vertex_counts() {
         let color = [1.0, 0.0, 0.0];
         let plot = match kind {
             "graph" => Plot::graph(eq, color).unwrap(),
-            _ => Plot::new(eq, color, PlotKind::Contour { interval: None }).unwrap(),
+            _ => Plot::new(eq, color, PlotKind::Contour { interval: None, bold: None }).unwrap(),
         };
         assert_eq!(vertex_count(&plot, region), expected_count, "{kind} {text}");
     }
@@ -112,8 +112,12 @@ fn readout_text_and_dots() {
     .map(|t| Plot::graph(parse_equation(t).unwrap(), color).unwrap())
     .collect();
     plots.push(
-        Plot::new(parse_equation("z = x^2 + y^2").unwrap(), color, PlotKind::Contour { interval: None })
-            .unwrap(),
+        Plot::new(
+            parse_equation("z = x^2 + y^2").unwrap(),
+            color,
+            PlotKind::Contour { interval: None, bold: None },
+        )
+        .unwrap(),
     );
     let cases = [
         (Plane::Xy, (1.23456, -0.5), 0.01),

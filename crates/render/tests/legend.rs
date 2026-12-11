@@ -12,7 +12,7 @@ fn graph(text: &str, color: Color) -> Plot {
 }
 
 fn contour(text: &str) -> Plot {
-    Plot::new(parse_equation(text).unwrap(), BLUE, PlotKind::Contour { interval: None }).unwrap()
+    Plot::new(parse_equation(text).unwrap(), BLUE, PlotKind::Contour { interval: None, bold: None }).unwrap()
 }
 
 #[test]

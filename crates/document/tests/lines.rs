@@ -72,7 +72,7 @@ fn indenting_makes_a_line_a_subplot() {
     let (d, ids) = doc(&["z = x*y", "contour"]);
     assert!(matches!(d.reading_of(ids[1]).unwrap().item, Item::Error(_)), "unindented, it's a typo");
     let d = set_indent(&d, ids[1], 1).doc;
-    assert_eq!(d.plot(ids[1]).unwrap().kind(), PlotKind::Contour { interval: None });
+    assert_eq!(d.plot(ids[1]).unwrap().kind(), PlotKind::Contour { interval: None, bold: None });
     assert_eq!(set_indent(&d, ids[1], 5).doc.line(ids[1]).unwrap().indent, 1, "at most once");
 }
 

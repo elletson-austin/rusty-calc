@@ -21,7 +21,8 @@ use crate::actions::{self, Outcome};
 use crate::document::Document;
 use crate::format::shortest;
 use crate::function_shortcut::function_row;
-use crate::plot::{Color, PlotKind, color_from_hex, color_to_hex};
+use crate::line_words::{level_words, written_levels};
+use crate::plot::{Color, Plot, color_from_hex, color_to_hex};
 use crate::presets::Preset;
 use crate::view::ViewMode;
 
@@ -38,11 +39,12 @@ pub const HELP: &str = "Commands:
   plot <eq> {0 <= x <= 2}  ... only over a region; several {...} mean and: {x^2 + y^2 <= 1}{y >= 0}
   contour <equation>       level curves f(x, y) = c: contour z = x^2 + y^2
   contour <eq> every 5     one level curve every 5 (every auto: let it choose)
+  contour <eq> bold 0      the level 0 drawn bold (any level; with every too)
   gradient <equation>      arrows of ∇f: gradient z = x^2 + y^2 (add normed: all one length)
   tangent <surface> at (a, b)
     ... its tangent plane there: tangent z = x^2 + y^2 at (1, 2)
   hessdet <surface>        the second derivative test: D = f_xx*f_yy - f_xy^2
-    ... as level curves, D = 0 bold (D < 0: saddles; D > 0: max or min)
+    ... as level curves (D < 0: saddles; D > 0: max or min); hessdet <surface> bold 0
   remove <equation>        remove a plot or definition (or: remove contour <eq>, remove lorenz)
   hide <plot>, unhide <plot>
     ... stop drawing a plot (it stays in the list), or draw it again
@@ -122,10 +124,12 @@ pub enum Command {
         colormap: bool,
         color: Option<Color>,
     },
-    /// `contour <equation> [every <interval>] [color #rrggbb]`; `interval: None` is `auto`.
+    /// `contour <equation> [every <interval>] [bold <level>] [color #rrggbb]`; `interval:
+    /// None` is `auto`, `bold` the level drawn bold (R3d).
     Contour {
         equation: String,
         interval: Option<f64>,
+        bold: Option<f64>,
         color: Option<Color>,
     },
     /// `tangent <surface> at (a, b) [color #rrggbb]`; `text` is everything before the color.
@@ -139,11 +143,13 @@ pub enum Command {
         normed: bool,
         color: Option<Color>,
     },
-    /// `hessdet <surface> [every <interval>] [color #rrggbb]`: the second derivative test's
-    /// D = f_xx·f_yy − f_xy² as level curves, D = 0 bold; `interval: None` is `auto`.
+    /// `hessdet <surface> [every <interval>] [bold <level>] [color #rrggbb]`: the second
+    /// derivative test's D = f_xx·f_yy − f_xy² as level curves, `bold` the level drawn bold
+    /// (R3d); `interval: None` is `auto`.
     Hessdet {
         equation: String,
         interval: Option<f64>,
+        bold: Option<f64>,
         color: Option<Color>,
     },
     /// A drawing command with a restriction at its end, Desmos-style:
@@ -250,13 +256,13 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Gradient { equation, normed, color } => {
             actions::add_gradient(doc, &equation, normed, color).discard_value()
         }
-        Command::Contour { equation, interval, color } => match function_row(doc, &equation) {
+        Command::Contour { equation, interval, bold, color } => match function_row(doc, &equation) {
             Err(why) => error(doc, &why),
-            Ok(row) => actions::add_contour(doc, &row, interval, color).discard_value(),
+            Ok(row) => actions::add_contour(doc, &row, interval, bold, color).discard_value(),
         },
         Command::Tangent { text, color } => actions::add_tangent(doc, &text, color).discard_value(),
-        Command::Hessdet { equation, interval, color } => {
-            actions::add_hessdet(doc, &equation, interval, color).discard_value()
+        Command::Hessdet { equation, interval, bold, color } => {
+            actions::add_hessdet(doc, &equation, interval, bold, color).discard_value()
         }
         Command::Define(definition) => actions::define_parsed(doc, definition).discard_value(),
         Command::Slider { name, lo, hi, step } => actions::set_slider(doc, &name, lo, hi, step),
@@ -381,14 +387,12 @@ impl fmt::Display for Command {
             Command::Gradient { equation, normed, color: c } => {
                 write!(f, "gradient {equation}{}{}", if *normed { " normed" } else { "" }, color(c))
             }
-            Command::Contour { equation, interval, color: c } => {
-                let every = interval.map(|i| format!(" every {}", shortest(i))).unwrap_or_default();
-                write!(f, "contour {equation}{every}{}", color(c))
+            Command::Contour { equation, interval, bold, color: c } => {
+                write!(f, "contour {equation}{}{}", written_levels(*interval, *bold), color(c))
             }
             Command::Tangent { text, color: c } => write!(f, "tangent {text}{}", color(c)),
-            Command::Hessdet { equation, interval, color: c } => {
-                let every = interval.map(|i| format!(" every {}", shortest(i))).unwrap_or_default();
-                write!(f, "hessdet {equation}{every}{}", color(c))
+            Command::Hessdet { equation, interval, bold, color: c } => {
+                write!(f, "hessdet {equation}{}{}", written_levels(*interval, *bold), color(c))
             }
             Command::Define(definition) => write!(f, "{definition}"),
             Command::Slider { name, lo, hi, step } => {
@@ -497,42 +501,32 @@ fn split_color(rest: &str) -> Result<(&str, Option<Color>), ParseError> {
     }
 }
 
-/// `contour <equation> [every <interval|auto>] [color #rrggbb]`
+/// `contour <equation> [every <interval|auto>] [bold <level>] [color #rrggbb]`
 fn parse_contour(rest: &str) -> Result<Command, ParseError> {
-    let (equation, interval, color) = parse_levels("contour", rest)?;
-    Ok(Command::Contour { equation, interval, color })
+    let (equation, interval, bold, color) = parse_levels("contour", rest)?;
+    Ok(Command::Contour { equation, interval, bold, color })
 }
 
-/// `hessdet <surface> [every <interval|auto>] [color #rrggbb]`
+/// `hessdet <surface> [every <interval|auto>] [bold <level>] [color #rrggbb]`
 fn parse_hessdet(rest: &str) -> Result<Command, ParseError> {
-    let (equation, interval, color) = parse_levels("hessdet", rest)?;
-    Ok(Command::Hessdet { equation, interval, color })
+    let (equation, interval, bold, color) = parse_levels("hessdet", rest)?;
+    Ok(Command::Hessdet { equation, interval, bold, color })
 }
 
-/// What `contour` and `hessdet` share, `<equation> [every <interval|auto>] [color #rrggbb]`:
-/// the equation, the interval (`None`: auto) and the color.
-type Levels = (String, Option<f64>, Option<Color>);
+/// What `contour` and `hessdet` share, `<equation> [every <interval|auto>] [bold <level>]
+/// [color #rrggbb]`: the equation, the interval (`None`: auto), the bold level and the color.
+type Levels = (String, Option<f64>, Option<f64>, Option<Color>);
 
 fn parse_levels(word: &str, rest: &str) -> Result<Levels, ParseError> {
     let (rest, color) = split_color(rest)?;
-    let (equation, interval_text) = rest.rsplit_once(" every ").unwrap_or((rest, "auto"));
-    if equation.trim().is_empty() {
-        return message_err(format!("Usage: {word} <equation> [every <number>]"));
-    }
-    let interval_text = interval_text.trim();
-    let interval = if interval_text.eq_ignore_ascii_case("auto") {
-        None
-    } else {
-        match interval_text.parse::<f64>() {
-            Ok(value) => Some(value),
-            Err(_) => {
-                return message_err(format!(
-                    "'{interval_text}' isn't a number. Usage: {word} <equation> every 5"
-                ));
-            }
-        }
+    let (equation, interval, bold) = match level_words(rest) {
+        Ok(read) => read,
+        Err((why, written)) => return message_err(format!("{why}. Usage: {word} <equation> {written}")),
     };
-    Ok((equation.trim().to_string(), interval, color))
+    if equation.is_empty() {
+        return message_err(format!("Usage: {word} <equation> [every <number>] [bold <level>]"));
+    }
+    Ok((equation, interval, bold, color))
 }
 
 /// `slider <name> <min> <max> [step <size>]`
@@ -560,7 +554,7 @@ fn parse_remove(rest: &str) -> Result<Command, ParseError> {
     }
     let (first, after) = rest.split_once(' ').unwrap_or((rest, ""));
     let first = first.to_lowercase();
-    if let Some(kind) = PlotKind::NAMES.iter().find(|k| **k == first)
+    if let Some(kind) = Plot::NAMES.iter().find(|k| **k == first)
         && !after.trim().is_empty()
     {
         Ok(Command::Remove(Removal::Plot { kind, equation: after.trim().to_string() }))
@@ -651,7 +645,7 @@ fn parse_hide(rest: &str, hidden: bool) -> Result<Command, ParseError> {
     }
     let (first, after) = rest.split_once(' ').unwrap_or((rest, ""));
     let first = first.to_lowercase();
-    match PlotKind::NAMES.iter().find(|k| **k == first) {
+    match Plot::NAMES.iter().find(|k| **k == first) {
         Some(kind) if !after.trim().is_empty() => {
             Ok(Command::Hide { hidden, kind: Some(kind), text: after.trim().to_string() })
         }

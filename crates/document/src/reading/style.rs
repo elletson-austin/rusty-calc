@@ -1,7 +1,7 @@
 //! How a line draws its formula: the part of a drawing line that isn't the formula, and
 //! the words it is written back as.
 
-use crate::format::shortest;
+use crate::line_words::written_levels;
 use crate::particle_options::ParticleOptions;
 
 /// How a line draws a formula: the part of a plot line that isn't the formula.
@@ -13,6 +13,8 @@ pub(crate) enum Style {
     },
     Contour {
         interval: Option<f64>,
+        /// The level drawn bold (`contour bold 0`, R3d).
+        bold: Option<f64>,
     },
     /// The point, as typed after `at`: `(1, 2)` or `1`.
     Tangent {
@@ -24,6 +26,8 @@ pub(crate) enum Style {
     /// The Hessian determinant's level curves.
     Hessdet {
         interval: Option<f64>,
+        /// The level drawn bold: the "+" menu writes `hessdet bold 0` (R3d, decision 5).
+        bold: Option<f64>,
     },
     /// Dots at the surface's critical points, each labelled max, min or saddle.
     Critical,
@@ -74,13 +78,11 @@ impl Style {
         match self {
             Style::Plot { colormap: false } => "plot".to_string(),
             Style::Plot { colormap: true } => "plot colormap".to_string(),
-            Style::Contour { interval: None } => "contour".to_string(),
-            Style::Contour { interval: Some(i) } => format!("contour every {}", shortest(*i)),
+            Style::Contour { interval, bold } => format!("contour{}", written_levels(*interval, *bold)),
             Style::Tangent { at } => format!("tangent at {at}"),
             Style::Gradient { normed: false } => "gradient".to_string(),
             Style::Gradient { normed: true } => "gradient normed".to_string(),
-            Style::Hessdet { interval: None } => "hessdet".to_string(),
-            Style::Hessdet { interval: Some(i) } => format!("hessdet every {}", shortest(*i)),
+            Style::Hessdet { interval, bold } => format!("hessdet{}", written_levels(*interval, *bold)),
             Style::Critical => "critical points".to_string(),
             Style::Extrema { on } => format!("extrema on {on}"),
             Style::Solution { from } => format!("from {from}"),

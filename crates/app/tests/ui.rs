@@ -128,7 +128,10 @@ fn enter_and_tab_write_a_formula_and_the_lines_that_draw_it() {
     harness.run();
     assert_eq!(lines(&harness), ["z = x*y", "    plot", "    contour 5"]);
     let kinds: Vec<PlotKind> = harness.state().session.doc().plots().map(|(_, p)| p.kind()).collect();
-    assert_eq!(kinds, [PlotKind::Surface { colormap: false }, PlotKind::Contour { interval: Some(5.0) }]);
+    assert_eq!(
+        kinds,
+        [PlotKind::Surface { colormap: false }, PlotKind::Contour { interval: Some(5.0), bold: None }]
+    );
 }
 
 #[test]
