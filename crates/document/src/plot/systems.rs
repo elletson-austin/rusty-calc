@@ -60,7 +60,7 @@ impl Plot {
                 kind.name()
             )));
         }
-        check_cost(&field.system().text, kind, field.cost())?;
+        check_cost(&field.system().text, kind, field.cost(), &[])?;
         Ok(Plot { source: Source::Field(Box::new(field)), color, kind, restriction: Restriction::default() })
     }
 

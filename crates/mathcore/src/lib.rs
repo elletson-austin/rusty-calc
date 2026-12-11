@@ -95,7 +95,7 @@ pub use lang::number::Number;
 pub use lang::parser::{MAX_LENGTH, read as read_syntax};
 pub use lang::syntax::{Syntax, SyntaxCondition};
 pub use lang::tokenizer::{Tok, Token, UNIT_VECTORS, function_names, tokenize, tokenize_with};
-pub use numeric::compile::{Compiled, DUAL_COST, MAX_COST, compile};
+pub use numeric::compile::{Compiled, DUAL_COST, MAX_COST, MAX_SUM_TERMS, compile};
 pub use numeric::contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, MAX_LEVELS, Segment2, contour_levels, contour_levels_within,
     effective_multiplier, including_level, marching_squares,

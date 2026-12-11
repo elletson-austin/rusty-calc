@@ -5,9 +5,10 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    ConstrainedSurface, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField, Restriction,
-    Result, Solution, Tag, Tangent, is_parametric, parse_equation_with, parse_hessdet_with,
-    parse_parametric_with, parse_solution_with, parse_tangent_with, plane_field, system_of, vector_field,
+    ConstrainedSurface, Definitions, Equation, Expr, Hessdet, MAX_SUM_TERMS, MathError, Parametric,
+    PlaneField, Restriction, Result, Solution, Tag, Tangent, children, free_vars, is_parametric,
+    parse_equation_with, parse_hessdet_with, parse_parametric_with, parse_solution_with, parse_tangent_with,
+    plane_field, system_of, vector_field,
 };
 
 pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
@@ -134,7 +135,7 @@ impl Plot {
         if let PlotKind::Contour { interval, bold } = kind {
             check_levels(interval, bold)?;
         }
-        check_cost(&equation.text, kind, equation.cost_per_point())?;
+        check_cost(&equation.text, kind, equation.cost_per_point(), std::slice::from_ref(&equation.expr))?;
         if kind == PlotKind::Critical {
             crate::critical_points::check_search(&equation)?;
         }
@@ -227,7 +228,7 @@ impl Plot {
 
     pub fn parametric(curve: Parametric, color: Color) -> Result<Plot> {
         let kind = PlotKind::Parametric;
-        check_cost(&curve.text, kind, curve.cost_per_point())?;
+        check_cost(&curve.text, kind, curve.cost_per_point(), &curve.components)?;
         Ok(Plot { source: Source::Parametric(curve), color, kind, restriction: Restriction::default() })
     }
 
@@ -238,7 +239,7 @@ impl Plot {
             2 => PlotKind::Surface { colormap: false },
             _ => PlotKind::Curve,
         };
-        check_cost(&tangent.text, kind, tangent.plane.cost_per_point())?;
+        check_cost(&tangent.text, kind, tangent.plane.cost_per_point(), &[])?;
         Ok(Plot {
             source: Source::Tangent(Box::new(tangent)),
             color,
@@ -252,7 +253,7 @@ impl Plot {
     pub fn hessdet(hessdet: Hessdet, color: Color, interval: Option<f64>, bold: Option<f64>) -> Result<Plot> {
         let kind = PlotKind::Contour { interval, bold };
         check_levels(interval, bold)?;
-        check_cost(&hessdet.text, kind, hessdet.d.cost_per_point())?;
+        check_cost(&hessdet.text, kind, hessdet.d.cost_per_point(), &[])?;
         Ok(Plot {
             source: Source::Hessdet(Box::new(hessdet)),
             color,
@@ -761,16 +762,32 @@ fn check_levels(interval: Option<f64>, bold: Option<f64>) -> Result<()> {
     }
 }
 
-/// Refuses a plot that would take more than `MAX_PLOT_COST` evaluations to draw.
-fn check_cost(text: &str, kind: PlotKind, cost_per_point: f64) -> Result<()> {
+/// Refuses a plot that would take more than `MAX_PLOT_COST` evaluations to draw. `exprs` are
+/// what it draws, so the refusal can say when a sum is the reason.
+fn check_cost(text: &str, kind: PlotKind, cost_per_point: f64, exprs: &[Expr]) -> Result<()> {
     let cost = cost_per_point * kind.points() as f64;
     if cost > MAX_PLOT_COST {
+        let sums = if exprs.iter().any(has_moving_sum) {
+            format!(
+                " A sum or product whose bounds change with the plot counts as {MAX_SUM_TERMS} terms at every point (its most)."
+            )
+        } else {
+            String::new()
+        };
         return Err(MathError::new(format!(
-            "'{text}' is too slow to draw as a {}: about {:.0} million evaluations (the limit is {:.0} million; each nested integral costs 64×). Use show for a single value.",
+            "'{text}' is too slow to draw as a {}: about {:.0} million evaluations (the limit is {:.0} million; each nested integral costs 64×).{sums} Use show for a single value.",
             kind.name(),
             cost / 1e6,
             MAX_PLOT_COST / 1e6
         )));
     }
     Ok(())
+}
+
+/// Whether `expr` has a `sum` or `product` with a bound that isn't a constant: the evaluator
+/// counts its terms as the most it may have, `MAX_SUM_TERMS`, wherever the bounds land.
+fn has_moving_sum(expr: &Expr) -> bool {
+    let moving =
+        matches!(expr, Expr::Sum { lo, hi, .. } if !free_vars(lo).is_empty() || !free_vars(hi).is_empty());
+    moving || children(expr).into_iter().any(has_moving_sum)
 }

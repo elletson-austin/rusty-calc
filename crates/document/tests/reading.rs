@@ -627,3 +627,23 @@ fn a_named_field_draws_as_a_system() {
     // two variables besides the state: the time is one, the other a constant
     assert!(error(&r, 7).contains("t and x are on the right"), "{}", error(&r, 7));
 }
+
+#[test]
+fn a_sum_with_moving_bounds_says_why_it_is_too_slow_to_draw() {
+    // a moving bound counts as the most terms a sum may have (100000) at every point
+    let r = read_texts(&["y = sum(1/n, n, 1, x)", "(t, sum(1, n, 1, t))", "y = x^2"]);
+    for i in 0..2 {
+        let message = error(&r, i);
+        assert!(message.contains("too slow to draw"), "{message}");
+        assert!(message.contains("counts as 100000 terms at every point"), "{message}");
+    }
+    assert!(!matches!(r[2].item, Item::Error(_)), "{:?}", r[2].item);
+    // another reason for being too slow is not blamed on a sum
+    let r = read_texts(&["y = integrate(integrate(integrate(sin(x*t), t, 0, 1), t, 0, 1), t, 0, 1)"]);
+    if let Item::Error(message) = &r[0].item {
+        assert!(!message.contains("terms"), "{message}");
+    }
+    // a constant bound is refused with the count, as before
+    let r = read_texts(&["y = x*sum(1, n, 1, 200000)"]);
+    assert_eq!(error(&r, 0), "sum(…) from 1 to 200000 has 200000 terms; the most is 100000");
+}
