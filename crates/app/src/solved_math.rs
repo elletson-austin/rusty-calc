@@ -106,6 +106,9 @@ fn equation_parts(solutions: &Solutions, vectors: &BTreeSet<String>) -> Vec<Math
     } else {
         parts.append(&mut real);
     }
+    if solutions.unlisted_non_real && !(solutions.roots.is_empty() && solutions.families.is_empty()) {
+        parts.push(words(&format!("; {}", mathcore::UNLISTED_NON_REAL)));
+    }
     if !solutions.unsolved.is_empty() {
         if !parts.is_empty() {
             parts.push(words("; "));

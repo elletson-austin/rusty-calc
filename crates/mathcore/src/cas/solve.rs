@@ -65,11 +65,18 @@ pub struct Solutions {
     /// (sin(x) = 2, e^x = −1; C4d): roots in ℂ weren't looked for, so the answer says
     /// "no real solutions" rather than "no solutions".
     pub not_real: bool,
+    /// Whether the roots came from undoing a power u^k = t, |k| ≥ 3 (x^3 = 2): there are k
+    /// roots in ℂ and undoing finds the real ones, so more exist, non-real and not listed
+    /// (decision 4: an answer says when it found only some).
+    pub unlisted_non_real: bool,
     /// The special values of one parameter (C4i): where a root's guard `{a ≠ 0}` fails,
     /// the equation with that value put in and solved again, one level only (the answer of
     /// a case has none of its own). Printed after the answer: `for a = 0: no solutions`.
     pub cases: Vec<Case<Solutions>>,
 }
+
+/// What an answer says after the real roots of a power u^k = t it undid (`unlisted_non_real`).
+pub const UNLISTED_NON_REAL: &str = "more roots in ℂ, not listed";
 
 /// Whether `error` is solve giving up on the exact methods (an equation it has no method
 /// for, or approximate numbers), which a numeric search may still answer (7c), as against
@@ -182,6 +189,7 @@ impl Solutions {
             non_real: Vec::new(),
             families: Vec::new(),
             not_real: false,
+            unlisted_non_real: false,
             cases: Vec::new(),
         }
     }
@@ -222,6 +230,7 @@ fn by_undoing(
         }
     }
     solutions.not_real = found.not_real;
+    solutions.unlisted_non_real = found.unlisted_non_real;
     let integer = found.integer.as_deref();
     for case in found.cases {
         let (value, flipped) = finished(&case.root, integer)?;
@@ -598,6 +607,11 @@ impl fmt::Display for Solutions {
             };
         } else if text.is_empty() && self.unsolved.is_empty() {
             text = if self.not_real { "no real solutions" } else { "no solutions" }.to_string();
+        }
+        // (with no real root found, "no real solutions" already says roots in ℂ weren't looked for)
+        if self.unlisted_non_real && !(self.roots.is_empty() && self.families.is_empty()) {
+            text.push_str("; ");
+            text.push_str(UNLISTED_NON_REAL);
         }
         if !self.unsolved.is_empty() {
             if !text.is_empty() {

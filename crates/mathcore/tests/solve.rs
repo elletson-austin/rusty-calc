@@ -341,7 +341,10 @@ fn negative_powers_are_undone_through_the_reciprocal() {
         solved_text("x^-2 = a, x"),
         "x = -sqrt(1/a) {a ≠ 0}{1/a ≥ 0} or x = sqrt(1/a) {a ≠ 0}{1/a ≥ 0}; for a = 0: no solutions"
     );
-    assert_eq!(solved_text("x^3 = a, x"), "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}");
+    assert_eq!(
+        solved_text("x^3 = a, x"),
+        "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}; more roots in ℂ, not listed"
+    );
     assert_eq!(solved_text("sqrt(x) = a, x"), "x = a^2 {a ≥ 0}");
 }
 
@@ -358,24 +361,59 @@ fn bases_that_cant_be_undone() {
 #[test]
 fn powers_without_a_formula() {
     // the polynomial path finds no root of x³ − 2; undoing gives its real one
-    assert_eq!(undone("x^3 = 2, x"), "x = 2^(1/3)");
+    // (a cube has three roots in ℂ: the answer says the other two exist, not listed)
+    assert_eq!(undone("x^3 = 2, x"), "x = 2^(1/3); more roots in ℂ, not listed");
     // an exact fractional exponent prints as a fraction, 2^(1/4), not 2^0.25
-    assert_eq!(undone("x^4 = 2, x"), "x = -2^(1/4) or x = 2^(1/4)");
-    assert_eq!(undone("(2x + 1)^3 = 5, x"), "x = (5^(1/3) - 1)/2");
+    assert_eq!(undone("x^4 = 2, x"), "x = -2^(1/4) or x = 2^(1/4); more roots in ℂ, not listed");
+    assert_eq!(undone("(2x + 1)^3 = 5, x"), "x = (5^(1/3) - 1)/2; more roots in ℂ, not listed");
+}
+
+/// Undoing a power u^k = t (|k| ≥ 3) finds its real roots; the other roots are in ℂ. The
+/// answer said nothing of them (`solve(x^3 = 2)` was `x = 2^(1/3)`, as if it were the only
+/// root, against decision 4): the cause was that the undoing path knew only what it found.
+/// Any power it undoes now says so, whatever the equation around it, and where it lists
+/// every root, or none is real, it doesn't repeat itself.
+#[test]
+fn undoing_a_power_says_the_other_roots_exist() {
+    let note = "more roots in ℂ, not listed";
+    for args in
+        ["x^3 = 2, x", "x^5 = 7, x", "x^4 = 3, x", "x^-3 = 2, x", "(x + 1)^3 = 2, x", "2*x^3 - 1 = 0, x"]
+    {
+        assert!(solved_text(args).contains(note), "{args}: {}", solved_text(args));
+    }
+    // the squares, whose two roots are both listed (or both non-real), and the rest that list
+    // every root in ℂ by factoring, say nothing more
+    for args in ["x^2 = 2, x", "x^3 = 8, x", "x^3 = 1, x", "x^4 = 16, x", "x^2 = -1, x", "x^4 = -16, x"] {
+        assert!(!solved_text(args).contains(note), "{args}: {}", solved_text(args));
+    }
+    // a power of 0 has only 0
+    assert!(!solved_text("x^3 = 0, x").contains(note));
 }
 
 /// Todos' "possible bug" (2026-12-05): with a parameter the polynomial path is not taken, so
 /// the roots came from undoing, `t^(1/k)`, which nothing reduced: `1^0.25`, `16^0.25`.
 #[test]
 fn an_exact_root_of_a_perfect_power_is_reduced() {
-    assert_eq!(solved_text("a*x^4 - a = 0, x"), "x = -1 {a ≠ 0} or x = 1 {a ≠ 0}; for a = 0: every x");
-    assert_eq!(solved_text("a*x^4 - 16*a = 0, x"), "x = -2 {a ≠ 0} or x = 2 {a ≠ 0}; for a = 0: every x");
-    assert_eq!(solved_text("a*x^3 - 8*a = 0, x"), "x = 2 {a ≠ 0}; for a = 0: every x");
-    assert_eq!(solved_text("a*x^6 = 64*a, x"), "x = -2 {a ≠ 0} or x = 2 {a ≠ 0}; for a = 0: every x");
+    assert_eq!(
+        solved_text("a*x^4 - a = 0, x"),
+        "x = -1 {a ≠ 0} or x = 1 {a ≠ 0}; more roots in ℂ, not listed; for a = 0: every x"
+    );
+    assert_eq!(
+        solved_text("a*x^4 - 16*a = 0, x"),
+        "x = -2 {a ≠ 0} or x = 2 {a ≠ 0}; more roots in ℂ, not listed; for a = 0: every x"
+    );
+    assert_eq!(
+        solved_text("a*x^3 - 8*a = 0, x"),
+        "x = 2 {a ≠ 0}; more roots in ℂ, not listed; for a = 0: every x"
+    );
+    assert_eq!(
+        solved_text("a*x^6 = 64*a, x"),
+        "x = -2 {a ≠ 0} or x = 2 {a ≠ 0}; more roots in ℂ, not listed; for a = 0: every x"
+    );
     // a root that isn't exact stays, as a fraction power, and with a symbol too
     assert_eq!(
         solved_text("a*x^4 = 2*a, x"),
-        "x = -2^(1/4) {a ≠ 0} or x = 2^(1/4) {a ≠ 0}; for a = 0: every x"
+        "x = -2^(1/4) {a ≠ 0} or x = 2^(1/4) {a ≠ 0}; more roots in ℂ, not listed; for a = 0: every x"
     );
 }
 

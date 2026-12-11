@@ -724,3 +724,7 @@ screenshot `editor_solve_rows`.
 parameters (`a*d - b*c = 0`), for `x = …` with the parameter in a leftover as a
 condition on the answer (`a*x = b` at a = 0: "every x where b = 0"), and cases for the
 guards of C4d's `{a ≠ 0}` inside a family.
+
+## The non-real roots of an undone power, as built (2026-12-10)
+
+Found: `solve(x^3 = 2)` and `eigen([[0,0,2],[1,0,0],[0,1,0]])` listed the real root only, with no word of the other two. **The cause:** the polynomial path finds no root of x^3 - 2 (it is `unsolved`), so `by_undoing` answers instead, and undoing a power u^k = t gives the real roots only; nothing carried the fact that k roots exist in the complex plane. Decision 4 says an answer that found only some says so. **The fix:** `isolate`s `power()` flags `|k| >= 3` (unless t is 0); `Isolated`, `Solutions` and `Eigen` carry `unlisted_non_real`, and the answer ends `; more roots in ℂ, not listed` (`UNLISTED_NON_REAL`, one home) after the real roots; with no real root, "no real solutions" already says it. It applies to every power the undoing path meets, parameters too (`x^3 = a`, `a*x^4 = 2*a`). Not done: listing them (r*(-1 ± √3*i)/2 for k = 3 is easy, other k need cos(2π/k) forms; a follow-up if wanted). Tests: `undoing_a_power_says_the_other_roots_exist` (solve.rs), `a_real_cube_root_eigenvalue_says_the_complex_pair_exists` (eigen.rs); the existing expectations that print such an answer gained the note.

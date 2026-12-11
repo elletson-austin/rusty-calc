@@ -156,6 +156,10 @@ fn eigen_math(found: &Eigen, shown: &Shown) -> Math {
             parts.extend([lambda(), Math::atom(AtomKind::Relation, "="), from_expr(value, &shown.vectors)]);
         }
     }
+    if found.unlisted_non_real && !found.pairs.is_empty() {
+        separate(&mut parts);
+        parts.push(text(mathcore::UNLISTED_NON_REAL));
+    }
     if !found.unsolved.is_empty() {
         separate(&mut parts);
         parts.push(text("not solved exactly: "));

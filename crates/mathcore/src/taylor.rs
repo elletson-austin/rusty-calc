@@ -253,11 +253,25 @@ fn add_to_sum(sum: Option<Expr>, term: Expr, negative: bool) -> Expr {
     }
 }
 
-/// Whether `e` is written as a negative (a negative number or `-…`), and what's left.
+/// Whether `e` is written as a negative, and what's left. The sign of a product or quotient
+/// sits on its first factor (`-sin(1)/2` is `Div(Neg(sin(1)), 2)`), so that is looked at
+/// too: a term whose sign is hidden there would print as `+ -sin(1)/2*…` instead of `- …`.
+/// (The printer must keep `a + -b` as written: it prints what parses back to the same tree.)
 fn split_sign(e: Expr) -> (bool, Expr) {
     match e {
         Expr::Num(n) if n.is_negative() => (true, Expr::Num(-n)),
         Expr::Neg(inner) => (true, *inner),
+        Expr::Bin(op @ (BinOp::Mul | BinOp::Div), left, right) => {
+            let (negative, magnitude) = split_sign(*left);
+            if !negative {
+                return (false, Expr::Bin(op, Box::new(magnitude), right));
+            }
+            // a factor that was just the sign (`-1*y`) leaves the other side alone
+            if op == BinOp::Mul && matches!(&magnitude, Expr::Num(n) if n.is_int(1)) {
+                return (true, *right);
+            }
+            (true, Expr::Bin(op, Box::new(magnitude), right))
+        }
         other => (false, other),
     }
 }

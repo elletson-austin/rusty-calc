@@ -61,6 +61,9 @@ pub struct Eigen {
     pub pairs: Vec<Eigenpair>,
     /// The eigenvalues that aren't real: exact, as `solve` prints them.
     pub non_real: Vec<Expr>,
+    /// More eigenvalues in ℂ exist than are listed (the real root of λ³ = 2 came from
+    /// undoing the power; `Solutions::unlisted_non_real`).
+    pub unlisted_non_real: bool,
     /// Factors of the characteristic polynomial with no exact method (each `= 0`).
     pub unsolved: Vec<Expr>,
     /// What the matrix's entries (or the eigenvalues) hold under.
@@ -136,6 +139,7 @@ pub fn eigen(matrix: &Matrix, name: &str) -> Result<Eigen> {
         size: n,
         pairs,
         non_real: solved.non_real.iter().map(plain).collect(),
+        unlisted_non_real: solved.unlisted_non_real,
         unsolved: solved.unsolved,
         conditions,
     })
@@ -344,6 +348,9 @@ impl fmt::Display for Eigen {
                 (true, false) => format!("in ℂ: {listed}"),
                 (false, _) => format!("{text}; in ℂ also: {listed}"),
             };
+        }
+        if self.unlisted_non_real && !self.pairs.is_empty() {
+            text.push_str(&format!("; {}", crate::cas::solve::UNLISTED_NON_REAL));
         }
         if !self.unsolved.is_empty() {
             if !text.is_empty() {

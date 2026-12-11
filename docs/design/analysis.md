@@ -94,8 +94,11 @@ beside `1/6*x^3`. Standing alone a constant term keeps the convention (`0.5 - (x
 …`). `add_term` now writes an exact non-integer coefficient p/q in front of a power as
 `p*power/q` (`power/q` for p = 1): `x^2/2 + x^3/6`, `(x - 1)^2/4`. Symbolic coefficients
 (`e/2*(x - 1)^2`) are unchanged. Test: `exact_fractions_print_as_fractions_not_decimals`.
-Not touched: a negative symbolic coefficient prints `+ -sin(1)/2*(x - 1)^2` (`split_sign`
-doesn't see the sign inside a quotient).
+A negative symbolic coefficient printed `+ -sin(1)/2*(x - 1)^2`: cause, `split_sign` looked
+only at the top node, but the sign of a quotient or product sits on its first factor
+(`Div(Neg(sin(1)), 2)`). Fixed there (it now looks down the first factors); the printer is
+right to keep `a + -b` (it prints what parses back to the same tree). Test:
+`a_negative_symbolic_coefficient_subtracts`.
 
 **7d. Piecewise.** A new `Expr` variant holding the pieces: `Vec<(Condition, Expr)>` and
 an optional otherwise (the conditions are the guards' `Condition`, comparisons and sets
