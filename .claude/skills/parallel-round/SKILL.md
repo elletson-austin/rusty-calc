@@ -52,6 +52,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
    - the property tests it added or changed, at `PROPTEST_CASES=20000`, run by name
    - **not** the full tier, and **not** the whole 20,000-case proptest run
    - pipe test output through `grep -E "test result|FAILED|panicked"`; never let whole logs into its context
+   - long runs in the foreground (a timeout of up to 10 min) or `run_in_background` alone, never an `until … sleep` loop waiting on a file: round 17's C stacked three identical ones despite "no sleep timers", and each woke it again
    - screenshot tests only if the UI or render changed
    - tests for any new math
 6. **Machine notes.**
