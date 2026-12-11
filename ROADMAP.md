@@ -5,16 +5,18 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-10)
+## Start here (as of 2026-12-11)
 
-**Next:** round 17, drafted (C4j cases, I3g e^(atan x), test time, and R3 from R3d3 on as its own opus agent; memory's parallel-rounds). R3 is
-full O3, built by one opus builder,
-stage by stage (`r3-typed-results.md`: R3a–R3h, then the small bugs by their root causes).
-Most recent (2026-12-11): R3d2, a gradient is the arrows of ∇f (`PlotKind::Gradient` gone).
+**Next:** round 18, designed (memory's parallel-rounds): C4k solve follow-ups, the possible
+bugs + cheaper slow proptests, I3h residues of degree 3+ over a tower, UI polish. R3 (one
+opus builder, `r3-typed-results.md`) resumes in round 19 at R3d5 (the user's R3d4 answers),
+then R3f.
+Most recent (round 17, 2026-12-11): C4j nested cases, I3g e^(atan x), cube roots in ℂ, test
+times, R3d3–R3e.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4i done (special cases after the main answer). Next: a second level of
-  cases; roots in x that depend on parameters. Open: exact integers of 16–38 digits in full?
+- **C, the CAS:** C4j done (cases nest, 3 levels). Next: C4k (systems' second level, a
+  parameter in a denominator); roots in x that depend on parameters. Open: 16–38 digits?
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals.
   Next: div/curl over many points (the bare `jacobian(F)` row done, round 12).
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
@@ -25,15 +27,16 @@ What each front offers next, alphabetically (details under "Fronts"):
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
   decided (I3e1, I3e2); exps decided, one over ℚ(x) (I3f1) and anywhere in a tower (I3f2);
-  the plan done; its slow proofs of "none" fixed. When wanted: e^(atan x) read in as a
-  monomial, residues of degree 3 over a tower (those still take the slow route).
-- **R, the model:** R3 decided 2026-12-10 (`r3-typed-results.md`); R3a–R3c, R3d1–R3d2 done. Next: R3d3.
+  the plan done; its slow proofs of "none" fixed; I3g e^(atan x) a monomial (round 17).
+  Next: I3h, residues of degree 3+ over a tower (a rootsum; `Undecided::Residues` today).
+- **R, the model:** R3 decided 2026-12-10 (`r3-typed-results.md`); R3a–R3e done (R3d4 the
+  audit, answered). Next: R3d5 (no outline/∫∫ note; arrows on z = 0; "+" guards a search), R3f.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
   exact critical points (round 14), Lagrange multipliers exact (round 15). Next: R3;
   more than two variables.
 - **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
   open items (rounds 14, 15: equal scales, #151617, focus incl. parametric curves).
-  Next: focus for ODE solutions and contours.
+  Next: focus for ODE solutions and contours; legend spacing; empty long sums say why.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -65,7 +68,11 @@ details are.
   solved over ℚ, the rest by C4f's formulas or listed unsolved; "C4h as built"). Next:
   roots in x that depend on parameters (`x = b` in a cubic: multivariate factoring);
   a second level of cases (C4i done 2026-12-05, round 15: `cas/solve_cases.rs`, one level,
-  at most 8 cases; equality guards are its cases; "C4i as built").
+  at most 8 cases; equality guards are its cases; "C4i as built"). Done 2026-12-11, round
+  17: C4j, cases nest (3 levels, 8 in all), several-parameter guards are cases, a leftover
+  equation among the parameters is its own case; a cube's two non-real roots listed
+  ("C4j as built"; "Listed for k = 3"). Next: C4k, systems' second level, a parameter in a
+  system's denominator, a root whose guard is false dropped.
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -237,6 +244,11 @@ details are.
   point's `dot` line is dragged and its definition rewritten; `vectors-matrices.md`).
 - Done 2026-12-03: the `plot f` / `contour f` shortcut, as the row `z = f(x, y)`, refused
   when f ignores a parameter (the user's choice; `editor.md`, "as built").
+- R3 (`r3-typed-results.md`): R3a–R3d2 done 2026-12-10/11; round 17 (2026-12-11): R3d3 a
+  tangent drawn whole (guards on its line), R3d4 the audit (the user's answers: no floor
+  outline or ∫∫ note, arrows on z = 0, "+" writes a search's guards, contours stay
+  automatic), R3e ODEs (time from the text, a named field is a system, range 0 to 10).
+  Next: R3d5 (building those answers), R3f parametric surfaces, R3g, R3h.
 - Touches: every crate.
 
 **S: Course steps** (deadline: next semester's linear algebra, ODE and analysis courses)

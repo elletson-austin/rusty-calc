@@ -373,6 +373,13 @@ The questions:
   as a tangent's; a bare line searches the view. (3) Always the line's guards, none meaning
   the default box. Recommended: (2).
 
+**The user's answers (2026-12-11):** (A) neither: a restricted surface (a guarded tangent
+plane too) draws no outline on the floor and no `∫∫ = …` note. (B) keep: a contour's
+interval stays automatic, `every n` overrides it. (C) the plane z = 0, the same for every
+field. (D) the "+" menu writes guards for the search, as a tangent's line has. Also: one
+equation's default range from t0 to t0 + 10 (R3e's choice 3) is right. **R3d5** builds A, C
+and D, before R3f.
+
 ## R3e as built (2026-12-11): ODEs, time from the text, fields as systems
 
 - **The time is read from the text** (`ode.rs`, `time_of`): after the rates are parsed and

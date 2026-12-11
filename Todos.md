@@ -115,8 +115,20 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       (row 2 − 2·row 1 is 0 = 1). C4g's fraction-free elimination multiplies by the pivot a,
       so the leftover row is `a`, not 1; the case a = 0 needs its own elimination.
       `x + y = a, 2x + 2y = 3` (leftover `3 - 2a`) is right.
-- [ ] C4i's next cases: a second level (`a*x + y = 1, 2*a*x + 2*y = b`; `x + y = a,
-      x + y = b`, still "can't state yet"), guards in several parameters (`a*d - b*c ≠ 0`)
+- [x] C4j (round 17): one equation's cases nest (`a*x = b`: `for a = 0: (no solutions;
+      for b = 0: every x)`), guards in several parameters (`a*d - b*c ≠ 0`) are cases, a
+      leftover equation among the parameters is its own case; drawn nested in the app
+- [ ] C4k: systems' second level (`a*x + y = 1, 2*a*x + 2*y = b`; `x + y = a, x + y = b`,
+      still "can't state yet"); a root whose guard is decided false is kept
+      (`solve((b*c/d*d - b*c)*x = e, x)` gives `x = e/0 {0 ≠ 0}`; drop it in `still_open`)
+- [x] `solve(x^3 = 2)` lists its two non-real roots, r·(−1 ± √3·i)/2 (round 17); k ≥ 4
+      keeps the "not listed" note
+- [ ] `solve`: list the non-real roots of other powers (cos(2π/k) forms), if wanted
+- [ ] The four slowest 20k properties (62% of the 58-minute one-by-one run;
+      organization.md "Property test times"): cheaper generators (the user, 2026-12-11)
+- [ ] Legend: a solution's entry has no space before "from" (`y' = x - yfrom(0,3)`)
+- [ ] A tangent row's display column shows the graph's formula with the guards, not the
+      plane (`tangent z = (x^2+y^2)/8 at (2, 4)`; seen in round 17's screenshots)
 - [ ] Exact Lagrange: the degenerate second-order case says "test fails" (the numeric
       search compares neighbours); more than two variables
 - [ ] Found by round 13's coverage tests, not wrong answers (2026-12-05): not integrated:
@@ -257,8 +269,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [x] I3f2: exps anywhere in a tower ("e^e^x has no elementary antiderivative"; the RDE
         and its parametric form over towers; of random derivatives of two-level towers with
         an exp SIN finds 30%, Risch the rest)
-  - [ ] An exp related to an atan level read in as a new monomial (e^(atan x) is
-        `Undecided::Relation` now; "I3f2 as built"), if wanted
+  - [x] An exp related to an atan level read in as a new monomial (I3g, round 17:
+        ∫e^(atan x)/(1+x²) = e^(atan x), ∫e^(atan x) proved none; "I3g as built")
   - [x] Slow proofs of "none": x·ln(x)·eˣ·(eˣ¹¹ + 5)/(e¹²ˣ − 3e⁷ˣ + 2) took 10 s in
         release; the residue criterion now works r out at points first, under 0.04 s
         (2026-12-03, "Found by the code review"); O8g's stress test holds it
