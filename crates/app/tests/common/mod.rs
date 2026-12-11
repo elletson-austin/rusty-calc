@@ -16,3 +16,42 @@ pub fn type_command(harness: &mut Harness<'static, CalcApp>, line: &str) {
     harness.key_press(Key::Enter);
     harness.run();
 }
+
+/// One GPU device for every GPU test in this process, made by the first one to ask; each
+/// harness gets a fresh egui renderer on it (`WgpuSetup::Existing`). One device is what
+/// lets the tests run at once: with DirectX 12, several devices made at once crashed the
+/// driver, so they used to take turns.
+///
+/// The device is the real GPU (discrete, else integrated), which draws the suite ~10×
+/// faster than egui_kittest's default software rasterizer (screens.rs: 40 s, not 8 min).
+/// `SCREENS_SOFTWARE=1` asks for the software one, the same on every machine; it's slow
+/// enough that tests sharing it time out, so run it with `--test-threads=1`.
+pub fn shared_gpu() -> eframe::egui_wgpu::WgpuSetup {
+    use eframe::egui_wgpu::{RendererOptions, WgpuSetup, WgpuSetupExisting};
+    use eframe::wgpu::DeviceType;
+    static DEVICE: std::sync::OnceLock<WgpuSetupExisting> = std::sync::OnceLock::new();
+    let existing = DEVICE.get_or_init(|| {
+        let mut setup = egui_kittest::wgpu::default_wgpu_setup();
+        if std::env::var_os("SCREENS_SOFTWARE").is_none()
+            && let WgpuSetup::CreateNew(new) = &mut setup
+        {
+            new.native_adapter_selector = Some(std::sync::Arc::new(|adapters, _surface| {
+                let mut list: Vec<_> = adapters.iter().collect();
+                list.sort_by_key(|a| match a.get_info().device_type {
+                    DeviceType::DiscreteGpu => 0,
+                    DeviceType::IntegratedGpu => 1,
+                    DeviceType::Other | DeviceType::VirtualGpu | DeviceType::Cpu => 2,
+                });
+                list.first().map(|a| (*a).clone()).ok_or_else(|| "No adapter found".to_owned())
+            }));
+        }
+        let state = egui_kittest::wgpu::create_render_state(setup, RendererOptions::PREDICTABLE);
+        WgpuSetupExisting {
+            instance: state.instance,
+            adapter: state.adapter,
+            device: state.device,
+            queue: state.queue,
+        }
+    });
+    WgpuSetup::Existing(existing.clone())
+}

@@ -6,6 +6,7 @@
 //!
 //! These need a GPU, so they only run when asked:
 //!     cargo test -p rusty-calc --test screens -- --ignored
+//! all at once, on one device shared by every test: the real GPU (`common::shared_gpu`).
 
 mod common;
 
@@ -20,15 +21,6 @@ use rusty_calc::app::Tab;
 
 const SCALES: [f32; 2] = [1.0, 1.5];
 
-/// One GPU test at a time. With wgpu's DirectX 12 backend (the default on Windows here),
-/// creating several devices at once crashes the test process with an access violation
-/// inside the driver; Vulkan doesn't. The app itself only ever creates one device.
-static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Hold this for the whole test. (A failed test poisons the lock; the next one carries on.)
-fn gpu_turn() -> std::sync::MutexGuard<'static, ()> {
-    ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 const BLUE: Color = document::actions::PALETTE[0]; // the first two palette colors
 const RED: Color = document::actions::PALETTE[1];
 
@@ -36,7 +28,7 @@ fn gpu_harness(scale: f32) -> Harness<'static, CalcApp> {
     let harness = Harness::builder()
         .with_size(egui::vec2(1280.0, 800.0))
         .with_pixels_per_point(scale)
-        .wgpu()
+        .wgpu_setup(common::shared_gpu())
         .build_eframe(|cc| CalcApp::new(cc));
     assert!(harness.state().viewport.has_gpu(), "the harness should hand the app its GPU");
     harness
@@ -144,7 +136,6 @@ fn assert_all_plots_visible(harness: &Harness<'static, CalcApp>, shot: &Shot) {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn every_plot_is_drawn_in_2d() {
-    let _turn = gpu_turn();
     // In the Python version the last-drawn plot used to vanish (Qt corrupted its vertex array).
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
@@ -157,7 +148,6 @@ fn every_plot_is_drawn_in_2d() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_xy_view_is_not_mirrored() {
-    let _turn = gpu_turn();
     // y = x runs from bottom-left to top-right; nothing in the other two quadrants
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
@@ -178,7 +168,6 @@ fn the_xy_view_is_not_mirrored() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_xz_view_has_z_up_and_x_right() {
-    let _turn = gpu_turn();
     // The first Python camera drew xz and yz mirrored relative to their labels.
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
@@ -194,7 +183,6 @@ fn the_xz_view_has_z_up_and_x_right() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn hover_readout_draws_a_box_and_a_dot_on_the_curve() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["view xy", "y = x^2/4", "contour z = x^2 + y^2"]);
@@ -231,7 +219,6 @@ fn hover_readout_draws_a_box_and_a_dot_on_the_curve() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn contour_in_3d() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["contour z = x^2 + y^2"]);
@@ -245,7 +232,6 @@ fn contour_in_3d() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn parametric_helix_and_circle() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["(cos(t), sin(t), t/4) for t from 0 to 6*pi"]);
@@ -263,7 +249,6 @@ fn parametric_helix_and_circle() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn surface_and_contour_together() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let empty = shot(&mut harness, "3d_empty", scale).spread();
@@ -277,7 +262,6 @@ fn surface_and_contour_together() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_scaled_box_still_looks_like_a_cube() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         // the same surface stretched twice as tall in y, drawn at half the scale: the same
         // picture as the default box (the PNGs are compared by eye; the corners exactly in
@@ -300,7 +284,6 @@ fn a_scaled_box_still_looks_like_a_cube() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn ranges_then_back_to_3d() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(
@@ -316,7 +299,6 @@ fn ranges_then_back_to_3d() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn tour() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(
@@ -369,7 +351,6 @@ fn tour() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn resizing_and_switching_views_with_many_plots() {
-    let _turn = gpu_turn();
     let mut harness = gpu_harness(1.0);
     for i in 0..40 {
         harness.state_mut().session.run_command(&format!("y = sin(x + {i})*{}", 1 + i % 5));
@@ -420,7 +401,6 @@ fn drawn_above(shot: &Shot, rows: usize) -> usize {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_3d_box_cuts_plots_off_at_its_walls() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         // the bowl rises to z = 200, far above the default box's lid at z = 10
@@ -449,7 +429,6 @@ fn the_3d_box_cuts_plots_off_at_its_walls() {
 #[ignore = "needs a GPU; run with --ignored"]
 fn contours_of_a_steep_surface_show_in_3d() {
     // the todo's example: the levels used to float up to z = 180, out of view
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["contour z = x^2 + y^2"]);
@@ -463,7 +442,6 @@ fn contours_of_a_steep_surface_show_in_3d() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_tangent_plane_touches_its_surface() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         // at (2, 4) the plane faces the default camera (at (4, -2) it's seen almost edge-on)
@@ -495,7 +473,6 @@ fn a_tangent_plane_touches_its_surface() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn points_tangent_lines_and_hidden_plots_in_2d() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(
@@ -541,7 +518,6 @@ fn points_tangent_lines_and_hidden_plots_in_2d() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn points_and_vectors_are_dots_and_arrows() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         for (indent, text) in
@@ -587,7 +563,6 @@ fn points_and_vectors_are_dots_and_arrows() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn contour_levels_are_labelled() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["contour z = x^2 + y^2 every 2", "view xy", "range x -4 4", "range y -3 3"]);
@@ -607,7 +582,6 @@ fn contour_levels_are_labelled() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_axes_are_numbered_at_every_whole_number() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["view xy", "range x -8 8", "range y -6 6", "y = 3sin(x)", "y = x^2/4 - 5"]);
@@ -639,7 +613,6 @@ fn the_axes_are_numbered_at_every_whole_number() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_contour_is_filled_with_a_colorbar() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["view xy", "range x -8 8", "range y -8 8", "contour z = x^2 + y^2 every 2"]);
@@ -669,7 +642,6 @@ fn a_contour_is_filled_with_a_colorbar() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_hovered_curve_is_focused_and_marked() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["view xy", "range x -8 8", "range y -6 6", "y = 3sin(x)", "y = x^2/4 - 5"]);
@@ -710,7 +682,6 @@ fn the_hovered_curve_is_focused_and_marked() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_hovered_parametric_curve_is_focused_and_marked() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["view xy", "range x -4 4", "range y -4 4", "(3cos(t), 2sin(t))"]);
@@ -746,7 +717,6 @@ fn a_hovered_parametric_curve_is_focused_and_marked() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_circle_is_round_unless_the_view_stretches() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["view xy", "range x -4 4", "range y -4 4", "(3cos(t), 3sin(t))"]);
@@ -782,7 +752,6 @@ fn a_circle_is_round_unless_the_view_stretches() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_background_is_151617() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["view xy", "y = sin(x)"]);
@@ -803,7 +772,6 @@ fn the_background_is_151617() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_3d_box_has_ticks_on_the_walls_facing_the_camera() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["z = x*y/10", "range z -5 5"]);
@@ -834,7 +802,6 @@ fn the_3d_box_has_ticks_on_the_walls_facing_the_camera() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn plots_restricted_to_regions() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["plot z = (x^2 - y^2)/5 {x^2 + y^2 <= 36}{y >= 0}"]);
@@ -858,7 +825,6 @@ fn plots_restricted_to_regions() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_surface_coloured_by_height() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["plot z = (x^2 - y^2)/10 colormap"]);
@@ -879,7 +845,6 @@ fn a_surface_coloured_by_height() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn hessdet_as_contours() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["hessdet z = x^3 - 3x*y^2 every 40", "view xy", "range x -3 3", "range y -2 2"]);
@@ -908,7 +873,6 @@ fn hessdet_as_contours() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn critical_points_on_the_surface_and_the_contours() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "z = x^3 - 3x + y^2\n    contour\n    critical points\n";
@@ -927,7 +891,6 @@ fn critical_points_on_the_surface_and_the_contours() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn extrema_on_a_constraint_curve() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "z = x + y\n    extrema on x^2 + y^2 = 1\n";
@@ -946,7 +909,6 @@ fn extrema_on_a_constraint_curve() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn exact_families_are_drawn_over_the_view() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "z = sin(x)*sin(y)\n    contour\n    critical points\n";
@@ -969,7 +931,6 @@ fn exact_families_are_drawn_over_the_view() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn gradient_arrows_cross_the_contours() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(
@@ -997,7 +958,6 @@ fn gradient_arrows_cross_the_contours() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn ode_solutions_from_their_points() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "x' = y, y' = -x\n    from (1, 0)\n    from (0, 2) for t from 0 to 20 method euler step 0.1\n\
@@ -1025,7 +985,6 @@ fn ode_solutions_from_their_points() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn slope_fields_and_arrows() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "y' = x - y\n    slopes\n    from (0, 3)\n    from (0, -1)\n";
@@ -1051,7 +1010,6 @@ fn slope_fields_and_arrows() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_pendulums_phase_plane() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "y'' = -sin(y)\n    slopes phase\n    from (0, 2, 0) phase\n    from (0, -pi, 2.2) phase\n\
@@ -1069,7 +1027,6 @@ fn a_pendulums_phase_plane() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_lorenz_preset_on_the_gpu() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         harness.state_mut().session.apply(|doc| document::actions::add_preset(doc, document::Preset::Lorenz));
@@ -1126,7 +1083,6 @@ fn play(harness: &mut Harness<'static, CalcApp>, frames: usize) {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn particles_under_any_system() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "x' = y, y' = -x - 0.3*y\n    particles 3000 step 0.05\n";
@@ -1165,7 +1121,6 @@ fn particles_under_any_system() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_vector_fields_arrows_in_3d() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "F(x, y, z) = (-y, x, 0.3*z)\n    arrows density 8\n";
@@ -1197,7 +1152,6 @@ fn a_vector_fields_arrows_in_3d() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_plain_plot_is_the_types_default() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file =
@@ -1218,7 +1172,6 @@ fn a_plain_plot_is_the_types_default() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_system_in_space_draws_arrows() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "y' = y-xy/z,x'=2z/x,z'=z-x^-1/2\n    arrows\n";
@@ -1242,7 +1195,6 @@ fn type_new_line(harness: &mut Harness<'static, CalcApp>, text: &str) {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_rows_are_colored_and_their_messages_legible() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["a = 2", "f(x) = a*sin(x) + (x^2)/(1 + (x - 1)^2)", "plot y = f(x) + 2.5"]);
@@ -1262,7 +1214,6 @@ fn the_rows_are_colored_and_their_messages_legible() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_display_column_shows_each_row_as_written_by_hand() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "a = 2\nf(x) = 1/(1 + x^2)\nS = sum(1/n^2, n, 1, 10)\nF(x, y, z) = (-y, x, 0)\n\
@@ -1286,7 +1237,6 @@ fn the_display_column_shows_each_row_as_written_by_hand() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_legends_formulas_are_typeset() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         run(
@@ -1308,7 +1258,6 @@ fn the_legends_formulas_are_typeset() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn worked_out_rows_show_their_answers() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file =
@@ -1329,7 +1278,6 @@ fn worked_out_rows_show_their_answers() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_long_answer_wraps_in_the_display_column() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "y = taylor(e^x, x, 0, 12)\nexpand((a + b + c + d)^4)\nx^2 = 4\n";
@@ -1344,7 +1292,6 @@ fn a_long_answer_wraps_in_the_display_column() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn constant_rows_show_their_values() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "theta = 2\nsin(theta)\na = 2\na + 1\nf(x) = x^2\nf(3)\nb = sin(a)*f(2)\n";
@@ -1359,7 +1306,6 @@ fn constant_rows_show_their_values() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn greek_names_show_as_their_letters() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "omega = 2\nr(theta) = 1 + cos(theta)\ndiff(sin(theta)^2, theta)\n\
@@ -1381,7 +1327,6 @@ fn greek_names_show_as_their_letters() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn solve_rows_show_their_answers() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "f(x) = x^2 - 2\nsolve(f(x) = 0, x)\nsolve(sin(x) = 1/2, x)\nsolve(t^2 = 4, t)\n\
@@ -1448,7 +1393,6 @@ fn first_plot_color(harness: &Harness<'static, CalcApp>) -> Color {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_shear_moves_the_grid() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let (harness, shot, plan) =
             matrix_scene(scale, "A = [[1, 1], [0, 1]]\n    plot\n", "2d_matrix_shear");
@@ -1464,7 +1408,6 @@ fn a_shear_moves_the_grid() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_rotation_turns_the_grid_and_a_singular_matrix_collapses_it() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         // a quarter turn: î to (0, 1), ĵ to (-1, 0); the lattice maps onto itself
         let (harness, shot, plan) =
@@ -1485,7 +1428,6 @@ fn a_rotation_turns_the_grid_and_a_singular_matrix_collapses_it() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn a_morph_is_halfway_between_the_identity_and_the_matrix() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let file = "s = 0.5\nA = [[2, 0], [0, 4]]\n    morph s\n";
         let (harness, shot, plan) = matrix_scene(scale, file, "2d_matrix_morph_half");
@@ -1500,7 +1442,6 @@ fn a_morph_is_halfway_between_the_identity_and_the_matrix() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn eigen_lines_are_drawn_through_the_origin_and_complex_ones_are_said() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let (harness, shot, plan) =
             matrix_scene(scale, "A = [[2, 1], [1, 2]]\n    eigen\n", "2d_matrix_eigen");
@@ -1521,7 +1462,6 @@ fn eigen_lines_are_drawn_through_the_origin_and_complex_ones_are_said() {
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn the_display_column_shows_eigen() {
-    let _turn = gpu_turn();
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "A = [[2, 1], [1, 2]]\neigen(A)\nR = [[0, -1], [1, 0]]\neigen(R)\neigen([[0, 0, 2], [1, 0, 0], [0, 1, 0]])\n";
