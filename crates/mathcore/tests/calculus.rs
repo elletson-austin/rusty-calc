@@ -248,6 +248,11 @@ fn substitute_renames_a_bound_variable_that_would_capture() {
         "rootsum(u^2 + 1, u, u*z)"
     );
     assert_eq!(substitute(&p("sum(k*x, k, 1, 3)"), "x", &p("k")).unwrap().to_string(), "sum(u*k, u, 1, 3)");
+    // x → t into ∫₀¹ exp(x·t²) dt (held: no elementary antiderivative) must not become
+    // ∫₀¹ exp(t³) dt (O9f C: it did, while the others
+    // renamed)
+    let integral = substitute(&p("integrate(exp(x*t^2), t, 0, 1)"), "x", &p("t")).unwrap();
+    assert_eq!(integral.to_string(), "integrate(exp(t*u^2), u, 0, 1)");
     // the bound variable itself isn't replaced
     assert_eq!(substitute(&p("rootsum(z^2+1, z, z*x)"), "z", &p("5")).unwrap(), p("rootsum(z^2+1, z, z*x)"));
 }

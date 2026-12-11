@@ -525,21 +525,16 @@ pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
         Expr::Var(_) => expr.clone(),
         Expr::Diff(_, _) if !free_vars(expr).contains(var) => expr.clone(),
         Expr::Diff(_, _) => sub_in(&expand_calculus(expr)?)?,
-        Expr::Integrate { f, var: t, lo, hi } => Expr::Integrate {
-            // t is bound inside the integrand: an outer t is a different variable
-            f: Box::new(if t == var { Expr::clone(f) } else { sub_in(f)? }),
-            var: t.clone(),
-            lo: Box::new(sub_in(lo)?),
-            hi: Box::new(sub_in(hi)?),
-        },
         // z is bound: an outer z is a different variable
         Expr::RootSum { var: z, .. } if z == var => expr.clone(),
         Expr::RootSum { poly, var: z, body } => {
             let (poly, z, body) = renamed_apart(poly, z, body, &free_vars(value))?;
             Expr::RootSum { poly: Box::new(sub_in(&poly)?), var: z, body: Box::new(sub_in(&body)?) }
         }
-        // the bound variable can be captured: renamed as in substitute_all
-        Expr::Sum { .. } => substitute_all(expr, &BTreeMap::from([(var.to_string(), value.clone())]))?,
+        // the bound variable can be captured: renamed as in substitute_all (O9f C)
+        Expr::Integrate { .. } | Expr::Sum { .. } => {
+            substitute_all(expr, &BTreeMap::from([(var.to_string(), value.clone())]))?
+        }
         Expr::Neg(_)
         | Expr::Bin(..)
         | Expr::Call(..)
