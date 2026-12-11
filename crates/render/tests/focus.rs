@@ -1,8 +1,10 @@
 //! Hover focus in 2D: the curve under the cursor, and its marks.
 
+use document::PlotKind;
 use document::{ObjectId, Plane, Plot};
 use mathcore::parse_equation;
-use render::focus::{MAX_MARKS_PER_KIND, MarkKind, curve_under_cursor, focus_marks};
+use render::focus::{MAX_MARKS_PER_KIND, MarkKind, contour_under_cursor, curve_under_cursor, focus_marks};
+use render::{Region, Shape, focus_mesh, level_segments};
 
 fn graph(text: &str) -> Plot {
     Plot::graph(parse_equation(text).unwrap(), [1.0, 0.0, 0.0]).unwrap()
@@ -164,4 +166,76 @@ fn a_parametric_curve_is_the_one_under_the_cursor() {
     assert_eq!(curve_under_cursor(doc.plots(), XY, (0.5, -1.0), pixel), None);
     // the line is still found
     assert_eq!(curve_under_cursor(doc.plots(), XY, (-3.0, -3.05), pixel), Some(ids[1]));
+}
+
+fn solution(system: &str, from: &str) -> Plot {
+    let defs = mathcore::Definitions::default();
+    let system = mathcore::parse_ode_with(system, &defs).unwrap();
+    Plot::solution(mathcore::parse_solution_with(&system, from, &defs).unwrap(), [1.0, 0.0, 0.0]).unwrap()
+}
+
+/// Some plot's id (the tests give plots their own, outside a document).
+fn an_id() -> ObjectId {
+    let doc = document::actions::add_plot(&document::Document::default(), "y = x", None).doc;
+    doc.plots().next().map(|(id, _)| id).unwrap()
+}
+
+const PLANE: Region = Region::Plane { plane: Plane::Xy, h_range: (-3.0, 3.0), v_range: (-3.0, 3.0) };
+
+fn lines_of(mesh: Option<render::Mesh>) -> Vec<render::LineVertex> {
+    match mesh {
+        Some(render::Mesh { shape: Shape::Lines(vertices), .. }) => vertices,
+        other => panic!("expected lines, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_ode_solution_is_the_one_under_the_cursor() {
+    // the oscillator from (1, 0) is the unit circle
+    let circle = solution("x' = y, y' = -x", "(1, 0)");
+    let (id, pixel) = (an_id(), (0.02, 0.02));
+    assert_eq!(curve_under_cursor([(id, &circle)], XY, (0.0, 1.05), pixel), Some(id));
+    assert_eq!(curve_under_cursor([(id, &circle)], XY, (-1.0, 0.04), pixel), Some(id));
+    // inside the circle, and in a plane it is not drawn in
+    assert_eq!(curve_under_cursor([(id, &circle)], XY, (0.0, 0.0), pixel), None);
+    assert_eq!(curve_under_cursor([(id, &circle)], Plane::Xz, (0.0, 1.0), pixel), None);
+    // a three-variable system is 3D only
+    let helix = solution("x' = -y, y' = x, z' = 1", "(1, 0, 0)");
+    assert_eq!(curve_under_cursor([(id, &helix)], XY, (1.0, 0.0), pixel), None);
+    // one equation: y' = y from (0, 1) is e^t
+    let growth = solution("y' = y", "(0, 1)");
+    assert_eq!(curve_under_cursor([(id, &growth)], XY, (1.0, std::f64::consts::E + 0.02), pixel), Some(id));
+    // no marks; its focus is its own line, brighter and wider
+    assert!(focus_marks(&circle, [], XY, H, V).is_empty());
+    let (focused, plain) =
+        (lines_of(focus_mesh(&circle, PLANE)), lines_of(render::plot_mesh(&circle, PLANE)));
+    assert_eq!(focused.len(), plain.len());
+    assert!(focused[0].width > plain[0].width && focused[0].color[1] > plain[0].color[1]);
+}
+
+fn contour(text: &str) -> Plot {
+    Plot::new(
+        parse_equation(text).unwrap(),
+        [0.0, 0.0, 1.0],
+        PlotKind::Contour { interval: Some(1.0), bold: None },
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_contour_is_the_one_under_the_cursor_near_a_level_line() {
+    // z = x^2 + y^2 every 1: circles of radius 1, sqrt 2, sqrt 3, ... around the origin
+    let bowl = contour("z = x^2 + y^2");
+    let (id, pixel) = (an_id(), (0.02, 0.02));
+    let lines = level_segments(&bowl, PLANE);
+    assert!(!lines.is_empty());
+    assert_eq!(contour_under_cursor([(id, &lines)], (1.0, 0.05), pixel), Some(id));
+    // between the radius-1 and radius-sqrt(2) circles, far from both at this scale
+    assert_eq!(contour_under_cursor([(id, &lines)], (1.2, 0.0), pixel), None);
+    // its focus is the level lines, all white and wide enough to see
+    let focused = lines_of(focus_mesh(&bowl, PLANE));
+    assert!(focused.iter().all(|v| v.color == [1.0; 3] && v.width >= 1.3 * render::FOCUS_WIDTH_FACTOR));
+    // nothing for a contour in 3D, or a graph
+    assert!(level_segments(&bowl, Region::ThreeD(render::DEFAULT_BOUNDS)).is_empty());
+    assert!(level_segments(&graph("y = x"), PLANE).is_empty());
 }

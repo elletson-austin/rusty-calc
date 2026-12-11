@@ -310,9 +310,16 @@ impl Frame {
     #[must_use]
     pub fn with_focus(mut self, doc: &Document, id: ObjectId) -> Frame {
         if let Some(plot) = doc.plot(id) {
+            // a contour's lines were sampled over the window, not the view: the same here
+            let window = self.window.filter(|_| matches!(plot.kind(), PlotKind::Contour { .. }));
+            let region = window.map_or(self.region, |w| Region::Plane {
+                plane: w.plane,
+                h_range: w.h_range,
+                v_range: w.v_range,
+            });
             self.items.push(DrawItem {
                 key: Key::Focus,
-                signature: Signature::Focus { plot: Box::new(plot.clone()), region: self.region },
+                signature: Signature::Focus { plot: Box::new(plot.clone()), region },
             });
         }
         self

@@ -17,7 +17,7 @@ use super::{
     BOLD, CONTOUR_SAMPLES, LineVertex, Mesh, Region, Shape, SurfaceVertex, fits_f32, line_vertex, to_f32,
 };
 use crate::colormap::colormap;
-use document::{Color, Plot};
+use document::{Color, Plot, PlotKind};
 use mathcore::{
     ANY_VALUE, Axis, ContourLevel, FieldSamples, MAX_LEVELS, Point, contour_levels_within, including_level,
 };
@@ -28,7 +28,7 @@ const THIN_LINE: Color = [0.0; 3];
 const INDEX_LINE: Color = [0.96; 3];
 /// Their widths, in line widths.
 const THIN_WIDTH: f32 = 0.5;
-const INDEX_WIDTH: f32 = 1.3;
+pub(super) const INDEX_WIDTH: f32 = 1.3;
 
 /// A contour's values on its plane: the samples, the levels, and where the inputs land.
 struct Field {
@@ -215,6 +215,34 @@ pub(super) fn lines_over_bands(
     }
     let labels = level_labels(&index_levels, region, field.output.index(), INDEX_LINE);
     (!vertices.is_empty()).then_some(Mesh { shape: Shape::Lines(vertices), labels, note: None })
+}
+
+/// The most level-line segments `level_segments` gives (a hover test walks them all).
+pub const MAX_LEVEL_SEGMENTS: usize = 200_000;
+
+/// Every level line of a contour in a 2D region (the lines `lines_over_bands` draws), as
+/// segments in the plane's own (horizontal, vertical) coordinates: what hover focus measures
+/// the cursor against. Empty in 3D, for a plot not flat in the plane, or with no levels; at
+/// most `MAX_LEVEL_SEGMENTS`.
+#[must_use]
+pub fn level_segments(plot: &Plot, region: Region) -> Vec<[(f64, f64); 2]> {
+    let PlotKind::Contour { interval, bold } = plot.kind() else { return Vec::new() };
+    let Region::Plane { plane, .. } = region else { return Vec::new() };
+    let Some(field) = field(plot, interval, region) else { return Vec::new() };
+    let (h, v, _) = plane.axes();
+    let FieldSamples { u, v: grid_v, values } = &field.samples;
+    let levels = including_level(field.levels.clone(), bold, values.values(), ANY_VALUE);
+    let mut segments = Vec::new();
+    'levels: for &level in &levels {
+        for [p, q] in marching_squares(values, u, grid_v, level) {
+            let ends = [field.point(p[0], p[1]), field.point(q[0], q[1])];
+            segments.push(ends.map(|e| (e[h.index()], e[v.index()])));
+            if segments.len() == MAX_LEVEL_SEGMENTS {
+                break 'levels;
+            }
+        }
+    }
+    segments
 }
 
 /// What a colorbar shows: the colour of each band and the value range it covers.

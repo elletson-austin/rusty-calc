@@ -1,4 +1,5 @@
-//! Focus on hover in a 2D view (docs/design/view-2d.md, board C): which curve is under the
+//! Focus on hover in a 2D view (docs/design/view-2d.md, board C): which curve (or ODE solution,
+//! or contour) is under the
 //! cursor, and the marks on it: its zeros, its extrema, and where it crosses the other
 //! curves. Pure: same arguments, same answer.
 //!
@@ -83,25 +84,65 @@ fn plane_samples(curve: &Parametric, plane: Plane) -> (Vec<PlanePoint>, bool) {
     (points, closed)
 }
 
-/// How far, in points, the cursor is from the curve's polyline (`pixel`: a point in world units).
+/// How far, in points, the cursor is from the segment `a`-`b` (`pixel`: a point in world
+/// units); `None` when an end isn't finite.
+fn distance_to_segment(a: PlanePoint, b: PlanePoint, cursor: PlanePoint, pixel: (f64, f64)) -> Option<f64> {
+    let scaled = |p: PlanePoint| ((p.0 - cursor.0) / pixel.0, (p.1 - cursor.1) / pixel.1);
+    let (a, b) = (scaled(a), scaled(b));
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length_squared = dx * dx + dy * dy;
+    // the nearest point of the segment to the cursor (the origin here)
+    let along =
+        if length_squared > 0.0 { (-(a.0 * dx + a.1 * dy) / length_squared).clamp(0.0, 1.0) } else { 0.0 };
+    let distance = (a.0 + along * dx).hypot(a.1 + along * dy);
+    distance.is_finite().then_some(distance)
+}
+
+/// How far, in points, the cursor is from the curve's polyline.
 fn distance_to_polyline(points: &[PlanePoint], cursor: PlanePoint, pixel: (f64, f64)) -> f64 {
-    let scaled = |p: &PlanePoint| ((p.0 - cursor.0) / pixel.0, (p.1 - cursor.1) / pixel.1);
     points
         .windows(2)
-        .filter_map(|w| {
-            let (a, b) = (scaled(&w[0]), scaled(&w[1]));
-            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-            let length_squared = dx * dx + dy * dy;
-            // the nearest point of the segment to the cursor (the origin here)
-            let along = if length_squared > 0.0 {
-                (-(a.0 * dx + a.1 * dy) / length_squared).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let distance = (a.0 + along * dx).hypot(a.1 + along * dy);
-            distance.is_finite().then_some(distance)
-        })
+        .filter_map(|w| distance_to_segment(w[0], w[1], cursor, pixel))
         .fold(f64::INFINITY, f64::min)
+}
+
+/// The points of an ODE solution drawn in `plane` (only the xy view, and only a one-equation
+/// or two-variable system, which lie flat there: `solution_mesh`'s own test), at most
+/// `MAX_STEPS` of them.
+fn solution_samples(plot: &Plot, plane: Plane) -> Option<Vec<PlanePoint>> {
+    if !matches!(plot.kind(), PlotKind::Solution) || plane != Plane::Xy || region_test(plot).is_some() {
+        return None;
+    }
+    let solution = plot.solution_of()?;
+    let system = solution.system();
+    (system.is_one_equation() || system.dimension() == 2)
+        .then(|| solution.points().iter().map(|p| (p[0], p[1])).collect())
+}
+
+/// A contour's level lines, in the plane's own coordinates (`level_segments`, over the
+/// sampling window the lines are drawn from): what `contour_under_cursor` measures. The app
+/// keeps these between frames: they are a `CONTOUR_SAMPLES` squared sampling to make.
+pub type LevelLines = Vec<[PlanePoint; 2]>;
+
+/// The contour whose level line passes within `HOVER_REACH` points of the cursor, the
+/// nearest if several. `pixel` as for `curve_under_cursor`.
+#[must_use]
+pub fn contour_under_cursor<'a>(
+    contours: impl IntoIterator<Item = (ObjectId, &'a LevelLines)>,
+    cursor: PlanePoint,
+    pixel: (f64, f64),
+) -> Option<ObjectId> {
+    let mut best: Option<(f64, ObjectId)> = None;
+    for (id, lines) in contours {
+        let distance = lines
+            .iter()
+            .filter_map(|[a, b]| distance_to_segment(*a, *b, cursor, pixel))
+            .fold(f64::INFINITY, f64::min);
+        if distance <= HOVER_REACH && best.is_none_or(|(d, _)| distance < d) {
+            best = Some((distance, id));
+        }
+    }
+    best.map(|(_, id)| id)
 }
 
 /// The curve nearest the cursor, if one passes within `HOVER_REACH` points. `pixel` is the size
@@ -120,6 +161,13 @@ pub fn curve_under_cursor<'a>(
     for (id, plot) in plots {
         if let Some(curve) = plain_parametric(plot, plane) {
             let distance = distance_to_polyline(&plane_samples(curve, plane).0, cursor, pixel);
+            if distance <= HOVER_REACH && best.is_none_or(|(d, _)| distance < d) {
+                best = Some((distance, id));
+            }
+            continue;
+        }
+        if let Some(points) = solution_samples(plot, plane) {
+            let distance = distance_to_polyline(&points, cursor, pixel);
             if distance <= HOVER_REACH && best.is_none_or(|(d, _)| distance < d) {
                 best = Some((distance, id));
             }

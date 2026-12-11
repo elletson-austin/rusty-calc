@@ -711,6 +711,60 @@ fn a_hovered_parametric_curve_is_focused_and_marked() {
     }
 }
 
+/// An ODE solution is focused like a graph (brighter, wider), and so is a contour, whose level
+/// lines turn white and wide (`focus_solution_*.png`, `focus_contour_*.png`). The legend's
+/// solution entry has its space before "from" (`focus_solution_on`, top right).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_hovered_solution_and_contour_are_focused() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "y' = x - y\n    from (0, 3)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -5 5", "range y -4 4"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        let plan = render::frame(
+            harness.state().session.doc(),
+            harness.state().viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let at = |p: [f64; 3]| {
+            let (x, y) = plan.world_to_screen(p).expect("in view");
+            egui::pos2(rect.left() + x as f32, rect.top() + y as f32)
+        };
+        harness.hover_at(egui::pos2(rect.left() + 5.0, rect.bottom() + 20.0));
+        let before = shot(&mut harness, "focus_solution_off", scale);
+        // y' = x - y from (0, 3): y = x - 1 + 4e^-x; at x = 1, y = 4/e
+        harness.hover_at(at([1.0, 4.0 / std::f64::consts::E, 0.0]));
+        let after = shot(&mut harness, "focus_solution_on", scale);
+        let (_, solution) = harness.state().session.doc().plots().next().expect("the solution");
+        let lit = solution.color().map(|c| c + (1.0 - c) * 0.45);
+        assert!(after.count_in(lit, (0.0, 0.0, 1.0, 1.0)) > before.count_in(lit, (0.0, 0.0, 1.0, 1.0)));
+
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["view xy", "range x -4 4", "range y -4 4", "contour z = x^2 + y^2"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        let plan = render::frame(
+            harness.state().session.doc(),
+            harness.state().viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let at = |p: [f64; 3]| {
+            let (x, y) = plan.world_to_screen(p).expect("in view");
+            egui::pos2(rect.left() + x as f32, rect.top() + y as f32)
+        };
+        harness.hover_at(egui::pos2(rect.left() + 5.0, rect.bottom() + 20.0));
+        let before = shot(&mut harness, "focus_contour_off", scale);
+        // on a level line: the levels are every 10 here, so z = 10 is the circle of radius sqrt(10)
+        harness.hover_at(at([10.0_f64.sqrt(), 0.0, 0.0]));
+        let after = shot(&mut harness, "focus_contour_on", scale);
+        let white = |s: &Shot| s.count_in([1.0; 3], (0.0, 0.0, 1.0, 1.0));
+        assert!(white(&after) > white(&before) + after.visible(100.0), "white, wider level lines");
+    }
+}
+
 /// Equal scales (view-2d.md, "Equal scales"): with ranges that don't fit the window's shape the
 /// view widens one of them, so a circle is round; `range stretch` stretches them to fit
 /// (`equal_scales_*.png`, `stretched_*.png`).

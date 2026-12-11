@@ -78,6 +78,7 @@ pub struct Viewport {
     flows: Flows,
     /// The hovered curve's marks, kept while nothing they depend on changes.
     focus: focus::FocusMarks,
+    contour_hover: focus::ContourHover,
     /// The filled contour's colorbar, kept while the plot and the sampling window stay.
     colorbar: colorbar::ColorbarCache,
 }
@@ -95,6 +96,7 @@ impl Viewport {
             rect: None,
             flows: Flows::default(),
             focus: focus::FocusMarks::default(),
+            contour_hover: focus::ContourHover::default(),
             colorbar: colorbar::ColorbarCache::default(),
         }
     }
@@ -265,7 +267,14 @@ impl Viewport {
                     let pixel = (f64::from(pixel.x), f64::from(pixel.y));
                     let cursor = plane_point(pixel, (width, height), h_range, v_range);
                     let points = ((h_range.1 - h_range.0) / width, (v_range.1 - v_range.0) / height);
-                    render::focus::curve_under_cursor(doc.visible_plots(), plane, cursor, points)
+                    render::focus::curve_under_cursor(doc.visible_plots(), plane, cursor, points).or_else(
+                        || {
+                            // a contour's level line, over the window its lines were drawn from
+                            plan.window.and_then(|window| {
+                                self.contour_hover.under_cursor(doc, window, cursor, points)
+                            })
+                        },
+                    )
                 })
             }
             Region::Plane { .. } | Region::ThreeD(_) => None,

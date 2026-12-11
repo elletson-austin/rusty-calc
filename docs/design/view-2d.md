@@ -125,7 +125,7 @@ name labels, tick numbers on 5-unit lines. Test: `screens.rs` `the_legends_formu
   Curve, one input, unrestricted, evaluation cost at most `COST_LIMIT` = 2000) whose
   perpendicular distance to the cursor is least and within `HOVER_REACH` = 8 points; the
   slope comes from `Equation::gradient_at`, so steep parts are caught from the side.
-  ODE solutions and contours: not focusable yet (parametric curves are, see the U bundle).
+  ODE solutions and contours: see "Solutions and contours take focus" below.
 - **Drawn** as one more draw item (`Key::Focus`, `Signature::Focus`, `Frame::with_focus`,
   appended last): `focus_mesh` is the plot's own mesh with colour moved 45% to white and
   width x1.7 (`FOCUS_WIDTH_FACTOR`), no labels.
@@ -242,3 +242,23 @@ root-find per component pair); an ODE solution or a contour is still not focusab
 Tests: `render/tests/focus.rs` (circle, an open parabola, the view's edge and a curve out of
 the plane, the cursor), screenshot `a_hovered_parametric_curve_is_focused_and_marked`
 (`focus_parametric_*.png`).
+
+## Solutions and contours take focus (round 18, as built)
+
+**ODE solutions** are polylines like parametric curves: `curve_under_cursor` measures the
+cursor against the solution's own points (`solution.points()`, at most `MAX_STEPS`), only in
+the xy view and only for a one-equation or two-variable system (`solution_mesh`'s test). Drawn
+by the same `focus_mesh`. No marks (it has no zeros or extrema to find: the points are the
+answer).
+
+**Contours** are filled bands in a 2D view, so their focus is their level lines: `focus_mesh`
+draws `contour_lines_mesh` all white and at least an index line wide (x `FOCUS_WIDTH_FACTOR`),
+over the sampling window the lines were drawn from (`Frame::with_focus` takes the window's
+region for a contour). Hover: `level_segments` (the same grid, levels and marching squares as
+the drawn lines) gives the segments in the plane's coordinates, and `contour_under_cursor`
+finds the contour with a line within `HOVER_REACH` points. A contour fills the view and
+sampling it is `CONTOUR_SAMPLES` squared, so the app keeps the segments between frames
+(`viewport/focus.rs`, `ContourHover`: recomputed when a visible contour or the window
+changes) and asks only after no curve was found. No marks. Tests: `render/tests/focus.rs`;
+screenshot `a_hovered_solution_and_contour_are_focused` (`focus_solution_*.png`,
+`focus_contour_*.png`). **Left out:** a solution's or contour's crossings with other curves.
