@@ -72,8 +72,9 @@ const LABEL_WORDS: [&str; 10] =
     ["contour", "gradient", "tangent", "hessdet", "critical", "extrema", "arrow", "grid", "morph", "eigen"];
 
 /// What a label has after its formula, upright: a field's words (`F arrows normed`, `x' = y,
-/// y' = -x slopes`), a tangent's point (`tangent y = x^2 at 2`: `at` isn't a·t).
-const TRAILING_WORDS: [&str; 4] = [" arrows", " slopes", " particles", " at "];
+/// y' = -x slopes`), a tangent's point (`tangent y = x^2 at 2`: `at` isn't a·t), a
+/// solution's start (`y' = x - y from (0, 3)`).
+const TRAILING_WORDS: [&str; 5] = [" arrows", " slopes", " particles", " at ", " from "];
 
 /// A legend row's label as math: the kind's word upright, then the formula as the display
 /// column would write it (read against `doc`'s definitions). What doesn't read stays text.
@@ -326,6 +327,8 @@ mod tests {
         assert_eq!(flat(&label_math(&doc, "y = x^2/4")), "y={x^2}/{4}");
         // a tangent's point after its formula, `at` a word, not a·t
         assert_eq!(flat(&label_math(&doc, "tangent y = x^2/4 at 2")), "tangent y={x^2}/{4} at 2");
+        // a solution's start is words after the formula, not a product `y·from(0,3)`
+        assert_eq!(flat(&label_math(&doc, "y' = x - y from (0, 3)")), "y'=x−y from (0, 3)");
         // what doesn't read stays as it was, and a count row is text
         assert_eq!(flat(&label_math(&doc, "… and 3 more")), "… and 3 more");
     }
