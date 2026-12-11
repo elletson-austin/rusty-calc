@@ -8,6 +8,7 @@
 
 pub(crate) mod convert;
 pub(crate) mod exponential;
+mod extension;
 pub(crate) mod hermite;
 pub(crate) mod levels;
 pub(crate) mod log_part;

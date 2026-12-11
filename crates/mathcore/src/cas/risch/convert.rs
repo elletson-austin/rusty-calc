@@ -61,9 +61,6 @@ pub enum Undecided {
     /// A Risch differential equation whose degree bound needs a cancellation this doesn't decide
     /// (a leading coefficient that may be a logarithmic derivative, I3f2).
     Cancellation,
-    /// A log part over a tower whose residues are roots of degree 3 or more (constants: it
-    /// exists, but a `rootsum` of logs of polynomials in a ln or atan isn't written yet).
-    Residues,
     /// Past a bound: the tower's height, a power, or the numbers.
     TooBig,
 }
@@ -92,12 +89,6 @@ impl fmt::Display for Undecided {
                 write!(
                     f,
                     "a Risch differential equation on the way has a case that isn't decided (a cancellation)"
-                )
-            }
-            Undecided::Residues => {
-                write!(
-                    f,
-                    "its log part needs the roots of a polynomial of degree 3 or more, which aren't written yet over ln and atan"
                 )
             }
             Undecided::TooBig => write!(f, "it's past the Risch algorithm's bounds"),

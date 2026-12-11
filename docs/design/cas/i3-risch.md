@@ -1032,3 +1032,40 @@ e^(atan x)(x² + x + 4)/(5(x² + 1)), e^(x + atan x), cosh(atan x)/(1 + x²).
 - **Left:** an atan over an exp over an atan (atan(e^(atan x))) is read as before; no
   case is known to fail. The property still accepts `Relation` (other relations the tower
   reading can't decide).
+
+## I3h as built (2026-12-11)
+
+A log part whose Rothstein–Trager residues are the roots c of an irreducible factor of
+degree m ≥ 3 is now an answer (before: `Undecided::Residues`, which is gone), over ln, atan
+and exp levels alike: `log_part.rs`'s `root_sum`.
+
+- **The number field.** `risch/extension.rs`, `Extended`: a `Field` of polynomials in c over
+  the tower K, reduced modulo p (monic, irreducible over ℚ), carrying p as `Surd` carries its
+  w. It is a field because ℚ is algebraically closed in a tower (each level is transcendental),
+  so p stays irreducible over K and every nonzero number inverts by `half_gcdex` against p.
+  `Poly<Extended>` then gives `monic_gcd`, with `Poly`'s own work bounds (`charge`), so no
+  new loop: the gcd of d and a − c·Dd, G(c), is Euclid over K(c).
+- **The term.** `rootsum(p(z), z, z*ln(G(z)))`, G(z) written as Σⱼ zʲ·Gⱼ with Gⱼ ∈ K[t]
+  (`to_expr` of each). The log is `ln`, not `ln|…|`: G(c) is complex at a complex root, and
+  the evaluator takes real parts (I3c2's choice, as `rational.rs`'s `root_sum`); written
+  with `abs` the derivative carried `sign` guards. Σ c·deg G is −p's second coefficient
+  times deg G (the roots' sum), for the part of the integrand in K (`LogPart::degrees`); G has
+  the same degree at every root (they're conjugate), so `covered` adds m·deg G.
+- **Candidates from points** (`Where::Points`) are now taken too (the enum is gone): the
+  argument that the gα's degrees adding up to deg d proves every residue is constant holds for
+  a root of a degree-3 factor as it did for a rational one, and a wrong candidate has G = 1
+  (no term), so `covered` falls short and r over K decides as before.
+- **Not checked at run time:** the `Σ α·Dg/g = a/d + degrees·η` assertion that the rational
+  roots have is skipped when a rootsum is present (it would need K(c) arithmetic on the
+  derivative); the tests differentiate the answers instead.
+- **Evaluation.** `numeric/root_sum.rs` takes only `ln` of a polynomial in z and one input,
+  so an answer whose coefficients hold ln x, eˣ or atan x (any tower one) differentiates
+  (`diff` of a RootSum) but can't be plotted or evaluated yet. Tests therefore compare D(F)
+  with the integrand with the tower's symbols as inputs (`rootsum_integral` in
+  tests/integrate.rs: D(F)'s body is rational in z, x, L, E, A). The 1/(x·(ln³x − ln x − 1)) of
+  the task is found by the substitution u = ln x as `rootsum(z^3 - z - 1, z, -ln(-z + ln(x))*(6*z^2 - 9*z - 4)/23)`
+  (SIN's, through I3c2), not through this path.
+- **Examples** (each differentiated back): Σ c·ln(ln x − c·x) over c³ − c − 1 (built from
+  its derivative, 2t + 3x − 2t² − 3xt over t³ − x²t − x³), and the same with eˣ and with atan x;
+  1/(x(ln³x + ln x + 1)) → `rootsum(z^3 - 3*z/31 - 1/31, z, z*ln(…))`; 1/(e³ˣ − eˣ − 1) →
+  `-x + rootsum(z^3 - z^2 + 9*z/23 - 1/23, z, z*ln(…))`.

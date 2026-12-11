@@ -336,7 +336,7 @@ fn never_none_for_a_derivative(text: &str) -> Result<(), TestCaseError> {
             }
         }
         Decided::Undecided(why) => prop_assert!(
-            matches!(why, Undecided::TooBig | Undecided::Residues | Undecided::Relation),
+            matches!(why, Undecided::TooBig | Undecided::Relation),
             "∫ {} (D of {}): {}",
             f,
             text,

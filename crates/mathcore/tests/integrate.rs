@@ -218,11 +218,59 @@ fn not_found_says_why_when_outside_what_risch_decides() {
         assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
         assert!(message.contains(why), "{text}: {message}");
     }
-    // read into a tower, but not decided yet: residues of degree 3 over a ln, which I3e2 leaves
-    assert!(message("1/(x*ln(x)^3 + x*ln(x) + x)").ends_with(
-        "undecided because its log part needs the roots of a polynomial of degree 3 or more, which \
-         aren't written yet over ln and atan)"
-    ));
+}
+
+/// ∫ f dx for f over a tower (its ln x, eˣ or atan x), printed, whose answer holds a
+/// `rootsum` (I3h): the answer's body can't be evaluated (ln of a polynomial in z with ln x
+/// in a coefficient), so D of it is compared with f where the tower's symbols are inputs:
+/// L = ln x, E = eˣ, A = atan x. Both sides are rational in those, and in z, which the
+/// evaluator sums over the roots.
+fn rootsum_integral(text: &str) -> String {
+    let f = p(text);
+    let found = antiderivative(&f, "x").unwrap_or_else(|e| panic!("∫ {text}: {e}")).result;
+    let swap = |s: String| {
+        s.replace("e^(3*x)", "E^3")
+            .replace("e^(2*x)", "E^2")
+            .replace("e^x", "E")
+            .replace("atan(x)", "A")
+            .replace("ln(x)", "L")
+    };
+    let (back, f_text) = (swap(diff(&found, "x").unwrap().to_string()), swap(f.to_string()));
+    let names = ["x", "L", "E", "A"];
+    let (back, f_at) = (compile(&p(&back), &names).unwrap(), compile(&p(&f_text), &names).unwrap());
+    for x in [0.37_f64, 0.61, 1.7] {
+        let point = [x, x.ln(), x.exp(), x.atan()];
+        assert_close(back.eval(&point), f_at.eval(&point), 1e-11, 1e-11);
+    }
+    found.to_string()
+}
+
+#[test]
+fn residues_of_degree_three_over_a_tower_are_a_rootsum() {
+    // I3h: a log part whose residues are the roots of an irreducible cubic, Σ c·ln G(c) with
+    // G = gcd(d, a − c·Dd) over ℚ(x, ln x)(c); before, undecided
+    // Σ c·ln(ln x − c·x) over c³ − c − 1 = 0, built by hand: its derivative's numerator
+    // 2t + 3x − 2t² − 3xt over t³ − x²t − x³
+    let found = rootsum_integral("(2*ln(x) + 3*x - 2*ln(x)^2 - 3*x*ln(x))/(ln(x)^3 - x^2*ln(x) - x^3)");
+    assert_eq!(found, "rootsum(z^3 - z - 1, z, z*ln(-x*z + ln(x)))");
+    // the same over eˣ and over atan x
+    let found = rootsum_integral("(2*x*e^(2*x) + 3*x^2*e^x - 2*e^(2*x) - 3*x*e^x)/(e^(3*x) - x^2*e^x - x^3)");
+    assert_eq!(found, "rootsum(z^3 - z - 1, z, z*ln(-x*z + e^x))");
+    let found = rootsum_integral(
+        "((2*x*atan(x) + 3*x^2)/(1 + x^2) - 2*atan(x)^2 - 3*x*atan(x))/(atan(x)^3 - x^2*atan(x) - x^3)",
+    );
+    assert_eq!(found, "rootsum(z^3 - z - 1, z, z*ln(-x*z + atan(x)))");
+    // residues that aren't whole constants at the roots: a root of z³ − 3z/31 − 1/31 whose
+    // ln has the rest of the cubic in its coefficients
+    let found = rootsum_integral("1/(x*ln(x)^3 + x*ln(x) + x)");
+    assert!(found.starts_with("rootsum(z^3 - 3*z/31 - 1/31, z, z*ln("), "{found}");
+    // over eˣ the log part's degrees add to the part left in K: −x beside the rootsum
+    let found = rootsum_integral("1/(e^(3*x) - e^x - 1)");
+    assert!(found.starts_with("-x + rootsum(z^3 - z^2 + 9*z/23 - 1/23, z,"), "{found}");
+    rootsum_integral("e^x/(e^(3*x) - e^x - 1)");
+    // a cubic with no rational root and no constant residues is still proved to have none
+    let message = antiderivative(&p("1/(ln(x)^3 - x*ln(x) - 1)"), "x").unwrap_err().message;
+    assert!(message.contains("no elementary antiderivative"), "{message}");
 }
 
 #[test]

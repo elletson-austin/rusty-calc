@@ -25,9 +25,10 @@
 //! Liouville's theorem over K covers it): "none" one level down is "none" here.
 //!
 //! The residues are rational, or the two roots of a quadratic (written with √w, or as real
-//! logs and atans by Rioboo's conversion when complex, as I3c does over ℚ(x)); roots of
-//! degree 3 or more are undecided (`Undecided::Residues`): a `rootsum` of a log of a
-//! polynomial in t isn't one `rootsum` can evaluate yet.
+//! logs and atans by Rioboo's conversion when complex, as I3c does over ℚ(x)); the roots of a
+//! factor of degree 3 or more are a `rootsum` of c·ln G(c), G over K(c) (`extension.rs`, I3h:
+//! its body can't be evaluated numerically yet: the ln of a polynomial in c with t in its
+//! coefficients).
 
 use crate::cas::integrate::{add, integrate_poly, poly_expr, rational};
 use crate::cas::poly::{MAX_POLY_DEGREE, Poly};

@@ -13,15 +13,19 @@
 //! n·Du·tⁿ). So Σ α·D(gα)/gα = a/d + (Σ α·deg gα)·η, and that sum, `LogPart::degrees`, is for
 //! the caller to take off the part of the integrand in K.
 
-use crate::cas::integrate::{add, mul, rational, sqrt_of};
+use std::collections::BTreeSet;
+
+use crate::cas::calculus::fresh_name;
+use crate::cas::integrate::{add, mul, poly_expr, rational, sqrt_of};
 use crate::cas::poly::Poly;
 use crate::cas::risch::convert::{Undecided, bounded, to_expr};
+use crate::cas::risch::extension::Extended;
 use crate::cas::risch::levels::Levels;
 use crate::cas::risch::rational::{TRIAL_LIMIT, ln_abs, log_to_atan};
 use crate::cas::risch::surd::Surd;
 use crate::cas::risch::tower::{Tower, point};
 use crate::exact::{Field, Rational};
-use crate::lang::expr::Expr;
+use crate::lang::expr::{BinOp, Expr, Func, Var};
 
 /// The log part of ∫ a/d: its terms, Σ α·ln gα written out, and Σ α·deg gα (the module's
 /// comment), whose product with η is the part of Σ α·D(gα)/gα that isn't a/d.
@@ -38,7 +42,7 @@ pub struct LogPart {
 /// exactly what it stands for up to K (D(g)/g of a monic g is deg(g)·η plus a proper
 /// fraction with residue 1 at each root of g, and those roots are where a/d has residue α),
 /// which is checked when every root is rational; a quadratic's two roots by `quadratic`.
-/// `Err(Residues)` for a factor of degree 3 or more.
+/// A factor of degree 3 or more is a `rootsum` over its roots (`root_sum`, I3h).
 ///
 /// r is first worked out at points of the tower (`at_points`), where its resultants are
 /// over ℚ: r there differing from point to point proves the residues aren't constants (not
@@ -64,7 +68,7 @@ pub fn log_part(
     match at_points(a, d, &dd)? {
         AtPoints::Differ => return Ok(None),
         AtPoints::Same(r) => {
-            if let Some(found) = logs_from(levels, k, [a, d, &dd], &r, Where::Points)? {
+            if let Some(found) = logs_from(levels, k, [a, d, &dd], &r)? {
                 return Ok(Some(found));
             }
         }
@@ -73,26 +77,16 @@ pub fn log_part(
     let Some(r) = residues_over_k(a, d, &dd)? else { return Ok(None) };
     // with r over K the roots' gα always add up to d: `None` would be a bug (not reached),
     // so not a wrong answer either
-    bounded(logs_from(levels, k, [a, d, &dd], &r, Where::OverK)?.map(Some))
-}
-
-/// Where `logs_from`'s r was worked out: at points of the tower (candidates for the
-/// residues) or over K (r itself, up to a number of K).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Where {
-    Points,
-    OverK,
+    bounded(logs_from(levels, k, [a, d, &dd], &r)?.map(Some))
 }
 
 /// The log part from r's roots (`log_part`'s comment), or `Ok(None)` when the roots' gα
-/// don't add up to d; for r from points, also when a factor has degree 3 or more (r over K
-/// decides those).
+/// don't add up to d (r from points: candidates that weren't all the residues).
 fn logs_from(
     levels: &Levels,
     k: usize,
     [a, d, dd]: [&Poly<Tower>; 3],
     r: &Poly,
-    from: Where,
 ) -> Result<Option<LogPart>, Undecided> {
     let gcd_at = |alpha: &Rational| -> Result<Poly<Tower>, Undecided> {
         let alpha_dd = bounded(dd.checked_scale(&Tower::Number(alpha.clone())))?;
@@ -117,10 +111,11 @@ fn logs_from(
                 }
             },
             _ => {
-                return match from {
-                    Where::Points => Ok(None),
-                    Where::OverK => Err(Undecided::Residues),
-                };
+                let Pair { terms: sum, degrees: sum_degrees, n } = root_sum(levels, k, [a, d, dd], &factor)?;
+                terms.extend(sum);
+                degrees = bounded(degrees.checked_add(&sum_degrees))?;
+                covered += factor.degree().map_or(0, |m| m * n);
+                continue;
             }
         };
         for alpha in roots {
@@ -364,6 +359,56 @@ fn quadratic(levels: &Levels, k: usize, [a, d, dd]: [&Poly<Tower>; 3], p: &Poly)
     Ok(Pair { terms, degrees, n })
 }
 
+/// Σ c·ln G(c) over the roots c of p (irreducible over ℚ, degree 3 or more) as a `rootsum`
+/// (decision 6, I3h): G(c) = gcd(d, a − c·Dd) worked out over K(c) (`Extended`), monic, its
+/// coefficients polynomials in c over K, reduced modulo p. Σ c·deg G is (the sum of p's
+/// roots)·n, and G has the same degree n at every root (they're conjugate). An n of 0
+/// (none of p's roots is a residue: only candidates from points) gives no term.
+fn root_sum(levels: &Levels, k: usize, [a, d, dd]: [&Poly<Tower>; 3], p: &Poly) -> Result<Pair, Undecided> {
+    let p = bounded(p.monic())?;
+    let m = bounded(p.degree())?;
+    let c = bounded(Extended::root_of(&p))?;
+    let lift = |q: &Poly<Tower>| bounded(Poly::new(q.coeffs().iter().map(|e| c.lift(e.clone())).collect()));
+    let a_minus = bounded(lift(a)?.checked_sub(&bounded(lift(dd)?.checked_scale(&c))?))?;
+    let g = bounded(lift(d)?.monic_gcd(&a_minus))?;
+    let n = bounded(g.degree())?;
+    if n == 0 {
+        return Ok(Pair { terms: Vec::new(), degrees: Rational::ZERO, n });
+    }
+    // the roots add up to −(p's second coefficient)
+    let degrees =
+        bounded((-&p.coeffs()[m - 1]).checked_mul(&Rational::integer(bounded(i128::try_from(n).ok())?)))?;
+    // G = Σ_j c^j·G_j, each G_j a polynomial in t over K
+    let z = if levels.x() == "z" {
+        bounded(fresh_name(&BTreeSet::from([levels.x().to_string()])).ok())?
+    } else {
+        Var::literal("z")
+    };
+    let mut inside: Option<Expr> = None;
+    for j in 0..m {
+        let part = bounded(Poly::new(
+            g.coeffs()
+                .iter()
+                .map(|e| e.v.coeffs().get(j).cloned().unwrap_or(Tower::Number(Rational::ZERO)))
+                .collect(),
+        ))?;
+        if part.is_zero() {
+            continue;
+        }
+        let shown = to_expr(levels, &bounded(Tower::poly(k, part))?);
+        let power = Expr::bin(BinOp::Pow, Expr::Var(z.clone()), Expr::int(bounded(i64::try_from(j).ok())?));
+        let term = if j == 0 { shown } else { mul(power, shown) };
+        inside = Some(match inside {
+            None => term,
+            Some(sum) => add(sum, term),
+        });
+    }
+    let body = mul(Expr::Var(z.clone()), Expr::call(Func::Ln, bounded(inside)?));
+    let poly = bounded(poly_expr(&p, z.as_str()))?;
+    let term = Expr::RootSum { poly: Box::new(poly), var: z, body: Box::new(body) };
+    Ok(Pair { terms: vec![term], degrees, n })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,7 +450,7 @@ mod tests {
         let differ = matches!(at_points(&a, &d, &dd).unwrap(), AtPoints::Differ);
         let found = log_part(levels, k, &a, &d).unwrap().map(|l| (l.terms, l.degrees));
         let over_k = match residues_over_k(&a, &d, &dd).unwrap() {
-            Some(r) => logs_from(levels, k, [&a, &d, &dd], &r, Where::OverK).unwrap(),
+            Some(r) => logs_from(levels, k, [&a, &d, &dd], &r).unwrap(),
             None => None,
         };
         assert_eq!(found, over_k.map(|l| (l.terms, l.degrees)), "points and over K differ");
