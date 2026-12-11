@@ -10,7 +10,7 @@ use crate::cas::risch::levels::Levels;
 use crate::cas::risch::tower::Tower;
 use crate::cas::simplify::simplify;
 use crate::exact::Field;
-use crate::lang::expr::{Expr, Func};
+use crate::lang::expr::{BinOp, Expr, Func};
 use crate::numeric::compile::compile;
 use crate::work_out::parse;
 
@@ -45,11 +45,38 @@ fn same_values(f: &Expr, g: &Expr, text: &str) -> usize {
         let x = -2.95 + 0.1 * f64::from(i) + 0.0123;
         let (a, b) = (cf.eval(&[x]), cg.eval(&[x]));
         if a.is_finite() && b.is_finite() && a.abs() < 1e12 && !ill_conditioned(f, x) {
-            assert!((a - b).abs() <= 1e-9 * (1.0 + a.abs()), "{text} at x = {x}: {a} vs {g} = {b}");
+            // terms ~10¹¹ that cancelled to a value ~1 carry rounding of 10⁻⁵ (the 20 000-case
+            // run, 2026-12-03: e^(x²) at x = −2.94 is 5600, cubed in the derivative): what
+            // the biggest term allows is allowed too
+            let noise = 1e-14 * magnitude(f, x).max(magnitude(g, x));
+            assert!((a - b).abs() <= 1e-9 * (1.0 + a.abs()) + noise, "{text} at x = {x}: {a} vs {g} = {b}");
             compared += 1;
         }
     }
     compared
+}
+
+/// The size of the biggest term of a sum in `e` at x: how big the parts that cancelled were
+/// (the same idea as `magnitude` in tests/properties.rs, which this lib-internal test
+/// module can't reach). Sums take the biggest term, products multiply, a quotient divides
+/// by the divisor's value, an exponential scales by its argument's size; anything else is
+/// its value.
+fn magnitude(e: &Expr, x: f64) -> f64 {
+    let value_of = |e: &Expr| compile(e, &["x"]).unwrap().eval(&[x]).abs();
+    match e {
+        Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => magnitude(a, x).max(magnitude(b, x)),
+        Expr::Neg(a) | Expr::Guarded(a, _) => magnitude(a, x),
+        Expr::Bin(BinOp::Mul, a, b) => magnitude(a, x) * magnitude(b, x),
+        Expr::Bin(BinOp::Div, a, b) => magnitude(a, x) / value_of(b),
+        Expr::Call(Func::Exp, a) => value_of(e) * magnitude(a, x).max(1.0),
+        Expr::Bin(BinOp::Pow, a, p) if matches!(**p, Expr::Num(_)) => {
+            // an error δ in the base moves a^p by about |p|·|a|^(p−1)·δ
+            let (base, p) = (value_of(a), value_of(p));
+            let spread = p * base.powf(p - 1.0) * magnitude(a, x);
+            if spread.is_finite() { value_of(e).max(spread) } else { value_of(e) }
+        }
+        _ => value_of(e),
+    }
 }
 
 /// Whether f has an atanh or acoth whose argument is within 10⁻⁵ of ±1 at x: there its
@@ -327,7 +354,7 @@ fn never_none_for_a_derivative(text: &str) -> Result<(), TestCaseError> {
             // otherwise. Floats alone failed a right answer: at x = −0.0377 its terms near
             // 10⁹ cancelled, leaving 8 digits (the 20 000-case run, I3e2; the case is a seed)
             let back = crate::cas::calculus::diff(&found, "x").unwrap();
-            let difference = Expr::bin(crate::lang::expr::BinOp::Sub, back.clone(), f.clone());
+            let difference = Expr::bin(BinOp::Sub, back.clone(), f.clone());
             match to_tower(&difference, "x") {
                 Ok((_, t)) => prop_assert!(t.is_zero(), "∫ {} = {}: D of it isn't the integrand", f, found),
                 Err(_) => {
@@ -422,4 +449,12 @@ fn tall_towers_end_at_the_bounds() {
     let four = (0..4).fold("x".to_string(), |u, _| shapes[1](&u));
     let (levels, _) = to_tower(&parse(&four).unwrap(), "x").unwrap_or_else(|why| panic!("{four}: {why}"));
     assert_eq!(levels.top(), 5, "{four}: x and four lns");
+}
+
+/// The 2026-12-03 failure: its derivative has terms near 10¹¹ at x = −2.94 that cancel to 0.47,
+/// so floats agree to 7 digits only (`same_values` allows for the size of the terms).
+#[test]
+fn cancelling_terms_are_allowed_for() {
+    let text = "(1 + ln(e^(x^2) + 1))*(x + ln(e^(x^2) + 1)^2)/(ln(e^(x^2) + 1) + e^(x^2))";
+    never_none_for_a_derivative(text).unwrap();
 }
