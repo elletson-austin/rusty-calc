@@ -307,6 +307,9 @@ mod tests {
         // C4j: a case with cases of its own is set in parentheses, none of it dropped
         let nested = flat(&math(&["solve(a*x = b, x)"], 0));
         assert!(nested.ends_with("; for a=0: (no solutions; for b=0: every x)"), "{nested}");
+        // C4k: so is a system's
+        let system = flat(&math(&["solve(x + y + z = a, x + y + z = b, x + y + z = c, x, y, z)"], 0));
+        assert!(system.contains("; for a=b: (no solutions; for b=c: "), "{system}");
     }
 
     #[test]

@@ -155,12 +155,25 @@ fn with_cases(solutions: &Solutions, vectors: &BTreeSet<String>) -> Vec<Math> {
 }
 
 fn system(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Math {
+    Math::row(system_with_cases(solutions, vectors)).capped()
+}
+
+/// A system's answer and its cases; a case with cases of its own is set in parentheses, as
+/// for one equation (`with_cases`; C4k). Bounded: mathcore nests cases at most
+/// `MAX_LEVELS` deep.
+fn system_with_cases(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Vec<Math> {
     let mut parts = system_parts(solutions.main(), vectors);
     for case in solutions.cases() {
         parts.extend(case_lead(&case.parameter, &case.value, vectors));
-        parts.extend(system_parts(&case.answer, vectors));
+        if case.answer.cases().is_empty() {
+            parts.extend(system_parts(&case.answer, vectors));
+        } else {
+            parts.push(words("("));
+            parts.extend(system_with_cases(&case.answer, vectors));
+            parts.push(words(")"));
+        }
     }
-    Math::row(parts).capped()
+    parts
 }
 
 /// `; for a = 0: ` before a case's answer.
