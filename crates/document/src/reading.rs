@@ -234,7 +234,17 @@ const BAR_COMMANDS: [&str; 17] = [
     "undo", "redo", "new", "open", "save",
 ];
 
-const INDENTED_USAGE: &str = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen";
+/// The words an indented drawing line reads that aren't commands' words (`RESERVED_NAMES`):
+/// the editor colors them as keywords on an indented line (`critical points`, `extrema on`,
+/// `particles speed seed 3`). Not reserved: `dot(F, G)` is a function and `on`, `seed` may be
+/// names elsewhere. A test checks every word of `INDENTED_USAGE` and `PARTICLES_USAGE` is
+/// here or reserved. `rk` is the letters of `rk2` and `rk4` (the colorer reads a run of
+/// letters apart from the digits after it).
+pub const LINE_WORDS: [&str; 11] =
+    ["points", "on", "phase", "density", "dot", "speed", "trails", "method", "seed", "euler", "rk"];
+
+/// What an indented line can say: every form, so its words are the line language's (`LINE_WORDS`).
+pub const INDENTED_USAGE: &str = "an indented line draws its formula: plot [colormap], contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [density n] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen";
 
 /// What a `lorenz` line in the editor says: the preset is a command (Step 5e5).
 pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";

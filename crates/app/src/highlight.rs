@@ -28,10 +28,12 @@ pub fn color(kind: Kind) -> Option<Color32> {
     }
 }
 
-/// `text` as one colored line. `error` is the character position of a parse error.
+/// `text` as one colored line. `indented`: a drawing line (`syntax::colorize`). `error` is
+/// the character position of a parse error.
 pub fn layout_job(
     text: &str,
     names: &Names,
+    indented: bool,
     error: Option<usize>,
     font: &egui::FontId,
     plain: Color32,
@@ -43,7 +45,7 @@ pub fn layout_job(
     job.wrap.max_rows = 1;
     job.break_on_newline = false;
     job.keep_trailing_whitespace = true;
-    for span in colorize(text, names, error) {
+    for span in colorize(text, names, indented, error) {
         let piece: String = chars[span.range].iter().collect();
         let format = egui::TextFormat {
             font_id: font.clone(),

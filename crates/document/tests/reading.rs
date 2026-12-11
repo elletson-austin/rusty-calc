@@ -189,8 +189,8 @@ fn blank_lines_and_comments_dont_end_a_block() {
 #[test]
 fn an_indented_line_says_how_to_draw() {
     let r = read_texts(&["z = x*y", "    z = x", "    shade"]);
-    let expected = "an indented line draws its formula: plot, contour [every n], tangent at (a, b), \
-                    gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen";
+    let expected = "an indented line draws its formula: plot [colormap], contour [every n], tangent at (a, b), \
+                    gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [density n] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen";
     assert_eq!(error(&r, 1), expected);
     assert_eq!(error(&r, 2), expected);
 }
@@ -575,4 +575,23 @@ fn rows_and_definitions_are_typed() {
         None,
     ];
     assert_eq!(types, expected.map(|t| t.map(str::to_string)));
+}
+
+/// Every word a drawing line reads is a command's word or a line word, so the editor colors
+/// it as a keyword (`critical points` once had `points` colored as π·n·t·s). Placeholders
+/// (one letter: `n`, `a`, `Q`) aren't words of the language.
+#[test]
+fn every_word_of_a_drawing_line_is_known() {
+    use document::actions::RESERVED_NAMES;
+    use document::reading::{INDENTED_USAGE, LINE_WORDS};
+    let usage = INDENTED_USAGE.split_once(':').expect("a usage line").1;
+    let particles = document::PARTICLES_USAGE.split_once(':').expect("a usage line").1;
+    for text in [usage, particles] {
+        for word in text.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| w.len() > 1) {
+            assert!(
+                RESERVED_NAMES.contains(&word) || LINE_WORDS.contains(&word),
+                "{word} is read on a drawing line: add it to LINE_WORDS"
+            );
+        }
+    }
 }

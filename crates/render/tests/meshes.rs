@@ -601,18 +601,19 @@ fn gradient_arrows_point_uphill_across_the_contours() {
     };
     assert!(labels.is_empty(), "a field of arrows isn't named at an end");
     let arrows = shafts(&vertices);
-    // one per grid cell, but none at the middle cell's center: the origin, where ∇f = 0
-    assert_eq!(arrows.len(), 15 * 15 - 1);
+    // at (k + ½)·0.5 along each axis (0.5: the round step near 6/15), 12 × 12; none is the
+    // origin, where ∇f = 0
+    assert_eq!(arrows.len(), 12 * 12);
     for ([tx, ty], [hx, hy]) in &arrows {
         let (dx, dy) = (hx - tx, hy - ty);
         let cross = tx * dy - ty * dx; // parallel to (x, y) …
         let dot = tx * dx + ty * dy; // … and away from the origin
         assert!(cross.abs() < 1e-4 && dot > 0.0, "({tx}, {ty}) → ({dx}, {dy})");
     }
-    // scaled: the steepest (the corners) is 0.9 of a grid space (6/15) long, the rest shorter
+    // scaled: the steepest (the corners) is 0.9 of a grid space (0.5) long, the rest shorter
     let lengths: Vec<f32> = arrows.iter().map(|(t, h)| (h[0] - t[0]).hypot(h[1] - t[1])).collect();
     let longest = lengths.iter().copied().fold(0.0, f32::max);
-    assert!((longest - 0.9 * 6.0 / 15.0).abs() < 1e-5, "{longest}");
+    assert!((longest - 0.9 * 0.5).abs() < 1e-5, "{longest}");
     assert!(lengths.iter().any(|l| *l < longest / 5.0), "near the bottom, short arrows");
 }
 
@@ -622,7 +623,7 @@ fn normed_arrows_are_all_one_length() {
     let vertices = lines(plot_mesh(&gradient("z = x^2 + y^2", true), region));
     for (t, h) in shafts(&vertices) {
         let length = (h[0] - t[0]).hypot(h[1] - t[1]);
-        assert!((length - 0.8 * 6.0 / 15.0).abs() < 1e-5, "{length}");
+        assert!((length - 0.8 * 0.5).abs() < 1e-5, "{length}");
     }
 }
 
@@ -1049,7 +1050,8 @@ fn a_systems_arrows_go_around_the_center() {
     };
     assert!(labels.is_empty(), "a field isn't named at an end");
     let arrows = shafts(&vertices);
-    assert_eq!(arrows.len(), 20 * 20, "cell centers miss the origin on an even grid");
+    // at (k + ½)·0.2 (the round step near 6/20): 30 × 30, none at the origin
+    assert_eq!(arrows.len(), 30 * 30, "the places (k + ½)·step miss the origin");
     for ([tx, ty], [hx, hy]) in &arrows {
         let (dx, dy) = (hx - tx, hy - ty);
         assert!((tx * dx + ty * dy).abs() < 1e-4, "perpendicular at ({tx}, {ty})");
@@ -1062,8 +1064,9 @@ fn slopes_are_one_length_along_the_slope() {
     // y' = x - y: each segment centered on its grid point, of slope x - y there
     let region = plane(Plane::Xy, (-4.0, 4.0), (-2.0, 2.0));
     let vertices = lines(plot_mesh(&field("y' = x - y", PlotKind::Slopes), region));
-    assert_eq!(vertices.len(), 2 * 20 * 20);
-    let (du, dv) = (8.0 / 20.0, 4.0 / 20.0);
+    // round steps near 8/20 and 4/20: 0.5 and 0.2, so 16 × 20 segments
+    assert_eq!(vertices.len(), 2 * 16 * 20);
+    let (du, dv) = (0.5, 0.2);
     for pair in vertices.chunks(2) {
         let ([ax, ay, az], [bx, by, _]) = (pair[0].position, pair[1].position);
         let (x, y) = ((ax + bx) / 2.0, (ay + by) / 2.0);
@@ -1083,7 +1086,7 @@ fn a_field_is_drawn_in_xy_and_at_z_0_in_3d() {
     assert!(vertices.iter().all(|v| v.position[2] == 0.0), "where its solutions are");
     assert_eq!(plot_mesh(&slopes, plane(Plane::Xz, (-1.0, 1.0), (-1.0, 1.0))), None);
     // where the slope isn't defined, no segment: sqrt(x) for x < 0 (the nearest centers
-    // to the left are at x = -0.15, whose segments would reach past -0.2)
+    // to the left are at x = -0.1, whose segments would reach past -0.2)
     let vertices = lines(plot_mesh(
         &field("y' = sqrt(x)", PlotKind::Slopes),
         plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0)),
@@ -1101,7 +1104,7 @@ fn a_phase_plane_shows_y_and_y_prime() {
     // its field (y', -y) turns clockwise around the center, perpendicular to (y, y')
     let arrows =
         shafts(&lines(plot_mesh(&field_in("y'' = -y", PlotKind::Arrows { normed: false }, true), xy)));
-    assert_eq!(arrows.len(), 20 * 20);
+    assert_eq!(arrows.len(), 30 * 30);
     for ([tx, ty], [hx, hy]) in &arrows {
         let (dx, dy) = (hx - tx, hy - ty);
         assert!((tx * dx + ty * dy).abs() < 1e-4 && tx * dy - ty * dx < 0.0, "at ({tx}, {ty})");
@@ -1153,4 +1156,30 @@ fn a_vector_is_an_arrow_of_its_own_length_from_the_origin_or_from_a_point() {
     let vertices = lines(plot_mesh(&to_p, XY));
     assert_eq!(vertices[0].position, [1.0, 1.0, 0.0]);
     assert!(vertices[1].position.iter().zip([3.0, 4.0, 0.0]).all(|(a, b)| close(*a, b, 1e-4)));
+}
+
+/// In a 2D view a field's arrows are at fixed points of the plane: dragging the view moves
+/// the view, not the arrows (the user saw a gradient's arrows slide with a drag). Where two
+/// views overlap, they have the same arrows, at the same places.
+#[test]
+fn arrows_stay_put_when_the_view_is_dragged() {
+    let tails = |plot: &Plot, h: (f64, f64), v: (f64, f64)| -> Vec<[i64; 2]> {
+        let region = plane(Plane::Xy, h, v);
+        let mut found: Vec<[i64; 2]> = shafts(&lines(plot_mesh(plot, region)))
+            .into_iter()
+            // inside the part both views show
+            .filter(|([x, y], _)| (-2.0..=2.6).contains(x) && (-2.0..=2.6).contains(y))
+            .map(|([x, y], _)| [(x * 1000.0).round() as i64, (y * 1000.0).round() as i64])
+            .collect();
+        found.sort_unstable();
+        found
+    };
+    for plot in
+        [gradient("z = x^2 + y^2", false), field("x' = -y, y' = x", PlotKind::Arrows { normed: false })]
+    {
+        let before = tails(&plot, (-3.0, 3.0), (-3.0, 3.0));
+        let dragged = tails(&plot, (-2.63, 3.37), (-2.41, 3.59));
+        assert!(!before.is_empty());
+        assert_eq!(before, dragged, "{}", plot.text());
+    }
 }

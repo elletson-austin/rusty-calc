@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use document::actions::RESERVED_NAMES;
+use document::reading::LINE_WORDS;
 use mathcore::{Tok, tokenize_with};
 
 /// Words that are keywords on top of the commands' `RESERVED_NAMES`: the vector-calculus
@@ -53,12 +54,12 @@ pub struct Names {
 
 /// The text cut into spans that cover it end to end, in order. `error` is a character
 /// position to underline: the word or character at it.
-pub fn colorize(text: &str, names: &Names, error: Option<usize>) -> Vec<Span> {
+pub fn colorize(text: &str, names: &Names, indented: bool, error: Option<usize>) -> Vec<Span> {
     let chars: Vec<char> = text.chars().collect();
     let mut spans = if text.starts_with('#') {
         vec![Span { range: 0..chars.len(), kind: Kind::Comment, underline: false }]
     } else {
-        scan(&chars, names)
+        scan(&chars, names, indented)
     };
     if let Some(at) = error {
         underline(&mut spans, at.min(chars.len().saturating_sub(1)));
@@ -87,7 +88,7 @@ fn underline(spans: &mut Vec<Span>, at: usize) {
     }
 }
 
-fn scan(chars: &[char], names: &Names) -> Vec<Span> {
+fn scan(chars: &[char], names: &Names, indented: bool) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
     let mut open: Vec<char> = Vec::new();
     let mut i = 0;
@@ -96,7 +97,7 @@ fn scan(chars: &[char], names: &Names) -> Vec<Span> {
         if ch.is_alphabetic() {
             let end = run_end(chars, i, char::is_alphabetic);
             let called = chars[end..].iter().find(|c| !c.is_whitespace()) == Some(&'(');
-            word(&chars[i..end], i, called, names, &mut spans);
+            word(&chars[i..end], i, called, indented, names, &mut spans);
             i = end;
         } else if ch.is_ascii_digit() || (ch == '.' && chars.get(i + 1).is_some_and(char::is_ascii_digit)) {
             let end = run_end(chars, i, |c| c.is_ascii_digit() || c == '.');
@@ -139,11 +140,14 @@ fn push(spans: &mut Vec<Span>, range: Range<usize>, kind: Kind) {
 
 /// A run of letters starting at `start`: a command's word whole, or split into names by
 /// the tokenizer (`sinx` is `sin` and `x`).
+/// `indented`: a drawing line, where `LINE_WORDS` are keywords too (`critical points`), unless
+/// called (`dot(F, G)` is the function).
 /// `called`: a `(` follows, so `gamma` is the function, not the letter (as the tokenizer reads
 /// the whole line).
-fn word(run: &[char], start: usize, called: bool, names: &Names, spans: &mut Vec<Span>) {
+fn word(run: &[char], start: usize, called: bool, indented: bool, names: &Names, spans: &mut Vec<Span>) {
     let text: String = run.iter().collect();
-    if RESERVED_NAMES.contains(&text.as_str()) || MORE_KEYWORDS.contains(&text.as_str()) {
+    let line_word = indented && !called && LINE_WORDS.contains(&text.as_str());
+    if line_word || RESERVED_NAMES.contains(&text.as_str()) || MORE_KEYWORDS.contains(&text.as_str()) {
         push(spans, start..start + run.len(), Kind::Keyword);
         return;
     }
@@ -204,7 +208,10 @@ mod tests {
 
     fn kinds(text: &str, names: &Names) -> Vec<(String, Kind)> {
         let chars: Vec<char> = text.chars().collect();
-        colorize(text, names, None).into_iter().map(|s| (chars[s.range].iter().collect(), s.kind)).collect()
+        colorize(text, names, false, None)
+            .into_iter()
+            .map(|s| (chars[s.range].iter().collect(), s.kind))
+            .collect()
     }
 
     fn names(variables: &[&str], functions: &[&str]) -> Names {
@@ -218,7 +225,7 @@ mod tests {
     fn spans_cover_the_text_end_to_end() {
         for text in ["", "plot y = sin(x) + 2.5*a", "f(x) = (x+1)^2 {x != 0}", "# a note", "αβ ≤ 3"] {
             let n = text.chars().count();
-            let spans = colorize(text, &names(&["a"], &["f"]), Some(2));
+            let spans = colorize(text, &names(&["a"], &["f"]), false, Some(2));
             let mut at = 0;
             for span in &spans {
                 assert_eq!(span.range.start, at, "{text:?}");
@@ -302,7 +309,7 @@ mod tests {
     #[test]
     fn the_error_position_is_underlined() {
         let text = "2 + * 3";
-        let spans = colorize(text, &Names::default(), Some(4));
+        let spans = colorize(text, &Names::default(), false, Some(4));
         let marked: Vec<_> = spans.iter().filter(|s| s.underline).collect();
         assert_eq!(marked.len(), 1);
         assert_eq!(marked[0].range, 4..5);
@@ -310,7 +317,7 @@ mod tests {
 
     #[test]
     fn an_error_in_a_word_underlines_the_word() {
-        let spans = colorize("1 + sin", &Names::default(), Some(5));
+        let spans = colorize("1 + sin", &Names::default(), false, Some(5));
         let marked: Vec<_> = spans.iter().filter(|s| s.underline).collect();
         assert_eq!(marked.len(), 1);
         assert_eq!(marked[0].range, 4..7);
@@ -318,7 +325,29 @@ mod tests {
 
     #[test]
     fn an_error_past_the_end_underlines_the_last_character() {
-        let spans = colorize("2 +", &Names::default(), Some(9));
+        let spans = colorize("2 +", &Names::default(), false, Some(9));
         assert!(spans.last().is_some_and(|s| s.underline && s.range == (2..3)));
+    }
+
+    /// The words of a drawing line are keywords there (`points` was π·n·t·s), and only
+    /// there, and not when called: `dot(F, G)` is a function.
+    #[test]
+    fn a_drawing_lines_words_are_keywords() {
+        let indented = |text: &str| -> Vec<(String, Kind)> {
+            let chars: Vec<char> = text.chars().collect();
+            colorize(text, &Names::default(), true, None)
+                .into_iter()
+                .filter(|s| s.kind != Kind::Plain)
+                .map(|s| (chars[s.range].iter().collect(), s.kind))
+                .collect()
+        };
+        let keywords = |text: &str| indented(text).iter().all(|(_, k)| *k == Kind::Keyword);
+        assert!(keywords("critical points"));
+        assert!(keywords("extrema on"));
+        assert!(keywords("particles speed trails method euler phase"));
+        assert!(keywords("arrows normed density"));
+        assert_eq!(indented("plot dot(x, y)")[1], ("dot".to_string(), Kind::Function));
+        // on a row, `points` is still read as a formula
+        assert!(!kinds("points", &Names::default()).iter().any(|(_, k)| *k == Kind::Keyword));
     }
 }

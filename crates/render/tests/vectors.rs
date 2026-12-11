@@ -93,7 +93,8 @@ fn a_field_in_the_plane_is_flat_like_a_gradient() {
     let plot = arrows("G(x, y) = (-y, x)", "arrows");
     let region = Region::Plane { plane: Plane::Xy, h_range: (-3.0, 3.0), v_range: (-3.0, 3.0) };
     let v = vertices(plot_mesh(&plot, region));
-    assert_eq!(v.len(), (15 * 15 - 1) * 6);
+    // at (k + ½)·0.5 (the round step near 6/15), 12 × 12, none at the origin where G = 0
+    assert_eq!(v.len(), 12 * 12 * 6);
     assert!(v.iter().all(|vertex| vertex.position[2] == 0.0 && vertex.color == [1.0, 0.0, 0.0]));
     // in 3D, on the floor of the box
     let v = vertices(plot_mesh(&plot, BOX));

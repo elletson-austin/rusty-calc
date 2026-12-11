@@ -6,7 +6,7 @@ use super::{
     curve_axis_in_plane, fits_f32, line_vertex, lines, span,
 };
 use document::{Plane, Plot, PlotKind, VectorArrows};
-use mathcore::{Axis, Grid, Point, linspace};
+use mathcore::{Axis, Grid, Point, linspace, nice_spacing};
 
 /// How long arrows are, in grid spaces: the steepest one when scaled, every one when normed.
 pub const GRADIENT_LONGEST: f64 = 0.9;
@@ -23,6 +23,45 @@ fn cell_centers(n: usize, ranges: (Range, Range)) -> Vec<(f64, f64)> {
     (0..n * n)
         .map(|i| (ranges.0.0 + du * ((i % n) as f64 + 0.5), ranges.1.0 + dv * ((i / n) as f64 + 0.5)))
         .collect()
+}
+
+/// Where a field's arrows go, and the grid's spacing along u and v.
+struct Tails {
+    centers: Vec<(f64, f64)>,
+    du: f64,
+    dv: f64,
+}
+
+/// The arrows' places over `ranges`, about `n` along each axis. In 3D, the centers of an n×n
+/// grid of cells filling the box. In a 2D view, fixed points of the plane, so dragging the
+/// view moves the view, not the arrows: along each axis a round step near span/n (1, 2 or
+/// 5 × 10ᵏ, `nice_spacing`, the same for every pan of one zoom) and the centers (k + ½)·step
+/// that are in view. At most `2n + 2` along an axis (a round step is over 2/3 of span/n).
+fn tails(n: usize, ranges: (Range, Range), region: Region) -> Tails {
+    match region {
+        Region::ThreeD(_) => Tails {
+            centers: cell_centers(n, ranges),
+            du: span(ranges.0) / n as f64,
+            dv: span(ranges.1) / n as f64,
+        },
+        Region::Plane { .. } => {
+            let along = |range: Range| {
+                let step = nice_spacing(span(range), n);
+                if !(step.is_finite() && step > 0.0) {
+                    return (Vec::new(), 1.0);
+                }
+                let first = (range.0 / step - 0.5).ceil();
+                let places: Vec<f64> = (0..2 * n + 2)
+                    .map(|k| (first + k as f64 + 0.5) * step)
+                    .take_while(|&p| p <= range.1)
+                    .collect();
+                (places, step)
+            };
+            let ((us, du), (vs, dv)) = (along(ranges.0), along(ranges.1));
+            let centers = vs.iter().flat_map(|&v| us.iter().map(move |&u| (u, v))).collect();
+            Tails { centers, du, dv }
+        }
+    }
 }
 
 /// One arrow: its shaft and head strokes as vertex pairs, and how long its vector was.
@@ -121,7 +160,7 @@ pub(super) fn gradient_mesh(plot: &Plot, normed: bool, region: Region) -> Option
         }
     };
     let n = GRADIENT_SAMPLES;
-    let tails = cell_centers(n, ranges);
+    let Tails { centers: tails, du, dv } = tails(n, ranges, region);
     // by dual numbers (D1): no derivative formula is built
     let slopes: Vec<(f64, f64)> = tails
         .iter()
@@ -130,7 +169,7 @@ pub(super) fn gradient_mesh(plot: &Plot, normed: bool, region: Region) -> Option
             _ => unreachable!("a Plot with PlotKind::Gradient has 2 inputs"),
         })
         .collect();
-    let spacing = (span(ranges.0) / n as f64).min(span(ranges.1) / n as f64);
+    let spacing = du.min(dv);
     let place = |u: f64, v: f64| {
         let mut p = [0.0; 3];
         p[a.index()] = u;
@@ -157,10 +196,9 @@ pub(super) fn field_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         Region::Plane { .. } => return None,
     };
     let n = FIELD_SAMPLES;
-    let centers = cell_centers(n, ranges);
+    let Tails { centers, du, dv } = tails(n, ranges, region);
     let vectors: Vec<(f64, f64)> = centers.iter().map(|&(x, y)| field.at(x, y)).collect();
     let place = |x: f64, y: f64| [x, y, 0.0];
-    let (du, dv) = (span(ranges.0) / n as f64, span(ranges.1) / n as f64);
     let vertices = match plot.kind() {
         PlotKind::Arrows { normed } => arrows(&centers, &vectors, normed, du.min(dv), place),
         PlotKind::Slopes => {
@@ -203,16 +241,15 @@ fn vector_mesh(plot: &Plot, arrows: &VectorArrows, region: Region) -> Option<Mes
             Region::Plane { plane: Plane::Xy, h_range, v_range } => ((h_range, v_range), 0.0),
             Region::Plane { .. } => return None,
         };
-        let tails = cell_centers(n, ranges);
-        let vectors: Vec<(f64, f64)> = tails
+        let Tails { centers, du, dv } = tails(n, ranges, region);
+        let vectors: Vec<(f64, f64)> = centers
             .iter()
             .map(|&(x, y)| {
                 let [fx, fy, _] = field.at(&[x, y]);
                 (fx, fy)
             })
             .collect();
-        let spacing = (span(ranges.0) / n as f64).min(span(ranges.1) / n as f64);
-        return lines(&arrows_of(&tails, &vectors, normed, spacing, height), plot.color());
+        return lines(&arrows_of(&centers, &vectors, normed, du.min(dv), height), plot.color());
     }
     let Region::ThreeD(bounds) = region else {
         let note =

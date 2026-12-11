@@ -42,6 +42,10 @@ impl Default for ParticleOptions {
     }
 }
 
+/// Every form of a `particles` line.
+pub const PARTICLES_USAGE: &str =
+    "Usage: particles [n] [speed] [trails [k]] [method euler|rk2|rk4] [step h] [seed s] [phase]";
+
 /// The trail length `trails` alone means.
 pub const DEFAULT_TRAIL: u32 = 16;
 
@@ -49,10 +53,7 @@ impl ParticleOptions {
     /// The words after `particles`, in any order and case, each once; `Err` says what's
     /// wrong (a usage line, or the bound a number broke).
     pub fn read(rest: &str) -> std::result::Result<ParticleOptions, String> {
-        let usage = || {
-            "Usage: particles [n] [speed] [trails [k]] [method euler|rk2|rk4] [step h] [seed s] [phase]"
-                .to_string()
-        };
+        let usage = || PARTICLES_USAGE.to_string();
         let mut options = ParticleOptions::default();
         let mut seen: Vec<String> = Vec::new();
         let words: Vec<&str> = rest.split_whitespace().collect();

@@ -163,7 +163,7 @@ impl Editor {
                 ui.add_sized([NUMBER_WIDTH, 18.0], egui::Label::new(number));
                 gutter(ui, row, &mut todo);
                 ui.add_space(INDENT_WIDTH * f32::from(row.indent));
-                let mut colored = colored_layouter(&names, row_error(row).and(row.error_at));
+                let mut colored = colored_layouter(&names, row.indent > 0, row_error(row).and(row.error_at));
                 let spacing = ui.spacing().item_spacing.x;
                 if !row.drawable && !in_column {
                     ui.add(line_box(&mut text, id, &mut colored)).accessible_name(line_name(index + 1));
@@ -228,7 +228,7 @@ impl Editor {
             let number = egui::RichText::new((rows.len() + 1).to_string()).monospace().weak();
             ui.add_sized([NUMBER_WIDTH, 18.0], egui::Label::new(number));
             ui.add_space(GUTTER_WIDTH);
-            let mut colored = colored_layouter(&names, None);
+            let mut colored = colored_layouter(&names, false, None);
             ui.add(line_box(&mut self.slot, id, &mut colored).hint_text(SLOT_HINT))
                 .accessible_name(SLOT_NAME);
         });
@@ -435,17 +435,26 @@ fn text_id(line: Option<ObjectId>) -> egui::Id {
 
 type Layouter<'a> = dyn FnMut(&egui::Ui, &dyn egui::TextBuffer, f32) -> Arc<egui::Galley> + 'a;
 
-/// How a row's text is laid out: colored by `syntax`, with a parse error's position
+/// How a row's text is laid out: colored by `syntax` (`indented`: a drawing line, whose words
+/// are keywords), with a parse error's position
 /// underlined.
 fn colored_layouter(
     names: &Names,
+    indented: bool,
     error: Option<usize>,
 ) -> impl FnMut(&egui::Ui, &dyn egui::TextBuffer, f32) -> Arc<egui::Galley> + '_ {
     move |ui, text, _wrap_width| {
         let font = egui::TextStyle::Monospace.resolve(ui.style());
         let line_height = ui.fonts_mut(|f| f.row_height(&font)) + ui.spacing().extra_text_line_spacing;
-        let job =
-            highlight::layout_job(text.as_str(), names, error, &font, ui.visuals().text_color(), line_height);
+        let job = highlight::layout_job(
+            text.as_str(),
+            names,
+            indented,
+            error,
+            &font,
+            ui.visuals().text_color(),
+            line_height,
+        );
         ui.fonts_mut(|f| f.layout_job(job))
     }
 }
