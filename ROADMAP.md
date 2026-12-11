@@ -228,8 +228,9 @@ details are.
     for `render/src/meshes/` (7 files).
 - O9, architecture for the long horizon (2026-12-06; organization.md, "O9"): accepted,
   not designed: O9a one answer type `Verdict<T>`, O9b completeness measured, O9c
-  mathcore's top level, O9d one module per command. Undecided: O9e objects inside or
-  beside `Expr`, O9f `Expr`'s duties.
+  mathcore's top level, O9d one module per command. Decided 2026-12-10: O9e `Expr`
+  stays a scalar (other types beside it); O9f `Condition` in its own file (done), binding
+  in one home with a no-capture property (next), "none found" goes to `Verdict` (with O9a).
 - Touches: the docs, the Cargo workspace, tests.
 
 **R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`

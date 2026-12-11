@@ -6,6 +6,7 @@
 
 pub(crate) mod analysis;
 pub(crate) mod components;
+pub(crate) mod condition;
 pub(crate) mod error;
 pub(crate) mod expr;
 pub(crate) mod func;

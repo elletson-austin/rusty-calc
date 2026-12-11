@@ -642,7 +642,7 @@ are out because `x1` reads as `x·1`: such a name could never be printed and rea
 - Tests: `var_names_of_a_parsed_expression_are_valid` and `var_new_never_panics` in
   `tests/properties.rs`.
 
-## O9: architecture for the long horizon (discussed 2026-12-06)
+## O9: architecture for the long horizon (discussed 2026-12-06; O9e, O9f decided 2026-12-10)
 
 From a conversation about where the project goes (motive: completeness, `cas/decisions.md`
 decision 4: three kinds of answer, four reasons for "can't tell"). None designed yet.
@@ -664,7 +664,29 @@ decision 4: three kinds of answer, four reasons for "can't tell"). None designed
   `constrained_extrema.rs` already are), so `commands.rs` becomes a thin table; the
   document crate's files are near the 800-line cap.
 
-**Undecided (the user, 2026-12-06: "mark this as undecided"):**
+**Decided (the user, 2026-12-10, accepting the recommendations):**
+- O9e: **`Expr` stays a scalar.** A kind of object goes inside `Expr` only when its value
+  is a scalar, of type X → ℝ (or ℂ) in R3's types (`types.rs`); anything of another type
+  goes beside it, as a container of `Expr`s: shaped values (vectors, matrices, as today),
+  sets and intervals, logic formulas, sequences. This replaces the proposed test (`diff`,
+  `compile` and `simplify` all meaningful), which a matrix passes. `Integrate`, `Sum` and
+  `RootSum` are inside: each is one number.
+- O9f A: `Expr` keeps only "the user wrote an integral". "None was found" is O9a's
+  `Verdict<Expr>` (found; none, with Risch's proof; can't tell, with the reason), which
+  carries the held integral to show and to compute numerically. A follows from O9a.
+- O9f B: `Condition` in its own file now (`lang/condition.rs`, with `Rel`), used by
+  `Guarded` and `Piecewise`. When `or` arrives (`{x < 0 or x > 1}`) it becomes a logic
+  formula, beside `Expr` by O9e. Quantifiers (CAD, Tarski) wait until something needs them.
+- O9f C: three binders, not four: `Diff` binds nothing (in `diff(f, x)` x stays free, and
+  substitution expands it first). `Integrate`, `Sum` and `RootSum` stay three variants (they
+  mean different things; exhaustive matches want them apart), with **binding in one home**:
+  one function giving a binder's variable, the parts it binds and the parts it doesn't,
+  used by `free_vars`, `substitute`, `substitute_all` and `bound_vars`, and a property
+  that substitution never captures, for each binder. Found while checking: `substitute`
+  into an `Integrate` didn't rename on capture (x → t in ∫₀¹ x·t dt gave ∫₀¹ t·t dt)
+  while the others did.
+
+**Was undecided (2026-12-06), as discussed then:**
 - O9e: new kinds of object inside `Expr` or beside it (as matrices and points are). A
   proposed test: inside only if `diff`, `compile` and `simplify` all have a meaning for it.
 - O9f: `Expr`'s duties. Today: the hub (17 files match every variant), what is plotted,
