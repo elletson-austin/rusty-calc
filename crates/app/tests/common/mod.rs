@@ -26,6 +26,10 @@ pub fn type_command(harness: &mut Harness<'static, CalcApp>, line: &str) {
 /// faster than egui_kittest's default software rasterizer (screens.rs: 40 s, not 8 min).
 /// `SCREENS_SOFTWARE=1` asks for the software one, the same on every machine; it's slow
 /// enough that tests sharing it time out, so run it with `--test-threads=1`.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test-only switch: SCREENS_SOFTWARE=1 asks for the software rasterizer; the app itself reads no environment here"
+)]
 pub fn shared_gpu() -> eframe::egui_wgpu::WgpuSetup {
     use eframe::egui_wgpu::{RendererOptions, WgpuSetup, WgpuSetupExisting};
     use eframe::wgpu::DeviceType;
