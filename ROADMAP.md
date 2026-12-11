@@ -5,9 +5,10 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-05)
+## Start here (as of 2026-12-10)
 
-**Next:** R3 typed results; C4i's second level of cases; more variables for Lagrange.
+**Next:** R3, full O3, built by the main session alone, stage by stage, no parallel round
+(`r3-typed-results.md`: stages R3a–R3h, then the small bugs by their root causes).
 Most recent (2026-12-05), round 15: exact Lagrange multipliers and exact points drawn
 (`constrained-extrema.md`), C4i special cases of a solve with parameters (`c4-solving.md`),
 polish: typed Greek, 2D equal scales, #151617, parametric focus (`view-2d.md`).
@@ -27,7 +28,7 @@ What each front offers next, alphabetically (details under "Fronts"):
   decided (I3e1, I3e2); exps decided, one over ℚ(x) (I3f1) and anywhere in a tower (I3f2);
   the plan done; its slow proofs of "none" fixed. When wanted: e^(atan x) read in as a
   monomial, residues of degree 3 over a tower (those still take the slow route).
-- **R, the model:** R3 typed results, with Step 9.
+- **R, the model:** R3 decided 2026-12-10 (`r3-typed-results.md`), next.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
   exact critical points (round 14), Lagrange multipliers exact (round 15). Next: R3;
   more than two variables.

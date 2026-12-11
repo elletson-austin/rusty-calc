@@ -8,6 +8,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | File | What | Front | Status |
 |---|---|---|---|
 | [the-model.md](the-model.md) | Revision R: operations vs plotting; a type is a shape (n, m); stages R1–R3 | R | decided; R1 built |
+| [r3-typed-results.md](r3-typed-results.md) | R3: O3 built: one `Type` per value, styles checked by type, operations as rules on shapes, `PlotKind` as a style, ODE systems as fields, parametric surfaces, types under rows; the rule "a line draws its value in its style, and nothing else" | R | decided 2026-12-10 |
 | [editor.md](editor.md) | R1's decisions, the editor, R1 plan, E1 and E3 designs | R | built |
 | [file-format.md](file-format.md) | Step 2's command scripts (superseded) and E2: a file is the editor's lines | R | built |
 | [frames-cameras.md](frames-cameras.md) | Step 3: frame plan and cameras as data | — | built |

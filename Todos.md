@@ -15,7 +15,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       arrows). Functions are defined once. In stages:
   - [x] R1: one function, many plots (the editor: R1a, E1–E4)
   - [x] R2: named points (9c: a point's `dot` is dragged, its definition rewritten)
-  - [ ] R3: typed results (with Step 9)
+  - [ ] R3: typed results, full O3 (decided 2026-12-10, docs/design/r3-typed-results.md)
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
 - [ ] O7–O8, the code review of 2026-12-02 (docs/design/organization.md, "O7 and O8";
       the list in ROADMAP.md, front O): ratchet tests (CLAUDE.md's length, file length,
