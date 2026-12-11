@@ -10,8 +10,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 **Next:** R3 (one opus builder, `r3-typed-results.md`) at R3d5 (the user's R3d4 answers),
 then R3f; round 19 not designed yet.
 Most recent (round 18, 2026-12-11): C4k systems' cases nest, I3h rootsums over a tower,
-the possible bugs closed, the four slowest 20k properties ~4× cheaper, focus for ODE
-solutions and contours.
+the possible bugs closed, focus for ODE solutions and contours; 2D contours are level lines
+again (no bands).
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4k done (systems' cases nest). Next: `0*x = e` (holds at e = 0);

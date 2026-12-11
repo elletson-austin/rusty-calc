@@ -127,8 +127,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] `solve(x^3 = 2)` lists its two non-real roots, r·(−1 ± √3·i)/2 (round 17); k ≥ 4
       keeps the "not listed" note
 - [ ] `solve`: list the non-real roots of other powers (cos(2π/k) forms), if wanted
-- [x] (round 18: cheaper generators, 2154 s → ~480 s; organization.md) The four slowest 20k properties (62% of the 58-minute one-by-one run;
-      organization.md "Property test times"): cheaper generators (the user, 2026-12-11)
+- [x] The four slowest 20k properties: the user kept the hard inputs (quartic surfaces,
+      degree 5–6 rational functions) with fewer cases (round 18; 2154 s → 1820 s)
+- [ ] Why a few inputs of those four take minutes each (the time is in them, not in the
+      number of cases; organization.md "Fewer cases, not smaller inputs")
 - [x] Legend: a solution's entry has no space before "from" (`y' = x - yfrom(0,3)`; round 18)
 - [ ] Legend: a solution's value at the cursor shows "–" where the curve is drawn
       (`y' = x - y from (0, 3)` at x = 1; seen in round 18's screenshot)
