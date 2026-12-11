@@ -265,3 +265,5 @@ overflow i128.
       200 000 cases, fresh seeds three times; a planted bug (guards dropped) was caught.
       Stress: `meaning` on every deepest shape. Parity tests unchanged; screenshots
       unaffected (nothing drawn changes).
+
+**`canon_reads_back_as_itself` and `{n in Z}` (found by the property, fixed 2026-12-10).** `sec(pi*s) {s in Z}` canonicalizes to the atom (-1)^s, which exists only where s is known to be whole; `Canon` holds the value and the guard travels apart (as a `Piece::Integer`, kept by `simplify`). So `to_expr` alone prints `(-1)^s`, which reads back as a plain power: not a lost guard in the printer or parser (`simplify(...)` prints `(-1)^s {s in Z}` and reads back as itself) but a property that read a guard-relative form back without its guard. The property now reads back under the same whole-number guards; `parity_forms_need_their_guard_to_read_back` (canon.rs) pins the contract.

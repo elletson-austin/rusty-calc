@@ -238,3 +238,25 @@ fn canonical_forms_read_back_as_themselves() {
         assert_eq!(canonical(&printed), printed, "{text}");
     }
 }
+
+/// C4c: `sec(pi*s) {s in Z}` is (-1)^s, an atom that exists only where s is known to be a
+/// whole number. The canonical form holds the value and the guard travels apart, so the
+/// printed form alone reads back as a different atom: it must be read back under the same
+/// guard. Where answers are shown (`simplify`, which keeps the guard as a piece) the guard
+/// is printed and the answer reads back as itself.
+#[test]
+fn parity_forms_need_their_guard_to_read_back() {
+    for text in ["sec(pi*s) {s in Z}", "cos(pi*s) {s in Z}", "(-1)^(s + 1) {s in Z}", "cos(pi*s)*x {s in Z}"]
+    {
+        let c = canon(text);
+        let printed = c.to_expr().unwrap().to_string();
+        // alone, the print is an ordinary power of -1 (not the parity atom)
+        assert_ne!(Canon::of(&p(&printed)), Some(c.clone()), "{text} printed as {printed}");
+        // with its guard, it is the same form
+        assert_eq!(Canon::of(&p(&format!("{printed} {{s in Z}}"))), Some(c), "{text}");
+        // what is shown keeps the guard, and shows the same thing again
+        let shown = mathcore::simplify(&p(text)).to_expr().to_string();
+        assert!(shown.contains("{s in Z}"), "{text} simplified to {shown}");
+        assert_eq!(mathcore::simplify(&p(&shown)).to_expr().to_string(), shown, "{text}");
+    }
+}

@@ -984,6 +984,11 @@ proptest! {
         let Some(c) = canonical(&e) else { return Ok(()) };
         let printed = c.to_expr().expect("small trees print").to_string();
         let again = parse(&printed).map_err(|err| TestCaseError::fail(format!("{e} printed as {printed}: {err}")))?;
+        // a canonical form is relative to the whole-number guards it was built under:
+        // sec(π·s) {s in Z} is (−1)^s, which only means the atom (−1)ˢ where s ∈ ℤ is
+        // known. The form holds the value; the guards travel apart (simplify's pieces),
+        // so reading it back says them again (`parity_forms_need_their_guard_to_read_back`)
+        let again = Expr::guarded(again, whole_guards(&e));
         // reading works out an integral it can (C3): when canonicalizing made one exact (its
         // integrand 0/0 became 0), the reading is that integral's value, not the node
         if integrals(&again) < integrals(&c.to_expr().expect("small trees print")) {
@@ -1947,6 +1952,12 @@ proptest! {
 }
 
 /// How many `integrate(…)` nodes `e` has.
+/// The `{n in Z}` guards at the top of `e`, the ones Canon reads (C4c).
+fn whole_guards(e: &Expr) -> Vec<Condition> {
+    let Expr::Guarded(_, conditions) = e else { return Vec::new() };
+    conditions.iter().filter(|c| matches!(c, Condition::Integer(Expr::Var(_)))).cloned().collect()
+}
+
 fn integrals(e: &Expr) -> usize {
     let here = usize::from(matches!(e, Expr::Integrate { .. }));
     here + mathcore::children(e).into_iter().map(integrals).sum::<usize>()
