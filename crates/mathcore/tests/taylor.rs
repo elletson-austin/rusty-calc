@@ -167,6 +167,25 @@ fn a_function_whose_slope_is_a_fraction_has_its_terms_from_the_slope() {
     assert_close(f.eval(&[1.5]), 0.5 - 0.25 + 0.0625, 1e-15, 0.0);
 }
 
+/// The sign of a term sits on its first factor when the coefficient is a quotient or product
+/// (`-sin(1)/2` is `(-sin(1))/2`): it must still subtract, never print `+ -…`.
+#[test]
+fn a_negative_symbolic_coefficient_subtracts() {
+    assert_eq!(shown("taylor(sin(x), x, 1, 2)"), "sin(1) + cos(1)*(x - 1) - sin(1)/2*(x - 1)^2");
+    assert_eq!(shown("taylor(cos(x), x, 1, 2)"), "cos(1) - sin(1)*(x - 1) - cos(1)/2*(x - 1)^2");
+    for text in [
+        "taylor(sin(x), x, 2, 5)",
+        "taylor(cos(x), x, 3, 5)",
+        "taylor(y*cos(x), x, 1, 4)",
+        "taylor(-sin(x)*y, x, 1, 3)",
+        "taylor(ln(x), x, 2, 4)",
+        "taylor(e^(-x), x, 1, 4)",
+    ] {
+        let printed = shown(text);
+        assert!(!printed.contains("+ -"), "{text}: {printed}");
+    }
+}
+
 #[test]
 fn the_order_limit_holds_for_a_direct_call_too() {
     let e = taylor(&parse("e^x").unwrap(), "x", &mathcore::Expr::int(0), MAX_TAYLOR_ORDER as usize + 1)
