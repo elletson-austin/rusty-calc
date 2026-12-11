@@ -98,7 +98,7 @@ fn the_plot_reads_a_surface_and_keeps_it() {
 #[test]
 fn the_plot_needs_a_surface() {
     let err = parse_hessdet_with("y = x^2", &Definitions::default()).unwrap_err().to_string();
-    assert_eq!(err, "hessdet needs a surface (two inputs); 'y = x^2' has 1");
+    assert_eq!(err, "hessdet needs a function ℝ² → ℝ; 'y = x^2' is ℝ → ℝ");
     assert!(parse_hessdet_with("z = q*x", &Definitions::default()).is_err());
 }
 

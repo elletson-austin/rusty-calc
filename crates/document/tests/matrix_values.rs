@@ -49,7 +49,7 @@ fn a_bad_matrix_is_an_error_on_its_line_and_its_users() {
     assert!(matches!(&r[0].item, Item::Error(m) if m.contains("same length")), "{:?}", r[0].item);
     assert!(matches!(&r[1].item, Item::Error(m) if m.contains("error")), "{:?}", r[1].item);
     assert!(
-        matches!(&r[3].item, Item::Error(m) if m.contains("C (2×2) times a 1×3 matrix")),
+        matches!(&r[3].item, Item::Error(m) if m == "a product needs C's columns to be the matrix's rows; C is ℝ^(2×2), the matrix is ℝ^(1×3)"),
         "{:?}",
         r[3].item
     );

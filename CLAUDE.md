@@ -107,7 +107,9 @@ mathcore              Pure math, the heart of the program.            [done]
                                vector (9a), field_ops (9b), shaped (9c),
                                matrix (9d), eigen (9f); jacobian and
                                derivative_paths (D2: both paths, the table
-                               that picks); `F(…).x` by lang/components.rs
+                               that picks); `F(…).x` by lang/components.rs;
+                               types and rules (R3: a type per value, the
+                               one table of what each operation gives)
                       No dependencies.
 ```
 

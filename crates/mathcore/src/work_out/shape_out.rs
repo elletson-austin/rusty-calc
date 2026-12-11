@@ -21,7 +21,9 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, MAX_DEPTH, depth, lift_guards};
 use crate::lang::syntax::Syntax;
 use crate::matrix::{Labels, Matrix};
+use crate::rules::{Argument, TypeRule, result_type};
 use crate::shaped::{Shaped, Tag, negated, scaled, scaled_by, sum, unit_vector};
+use crate::types::{Space, Type};
 
 /// The words that take a matrix (Step 9d): `det` and `rank` give a number, the others a matrix.
 pub(crate) const MATRIX_FUNCTIONS: [&str; 5] = ["det", "inverse", "transpose", "rref", "rank"];
@@ -202,9 +204,15 @@ impl WorkOut<'_> {
 
     /// A defined matrix, by name; `None` for any other name.
     #[inline(never)]
-    pub(crate) fn matrix_name(&self, name: &str, pos: usize) -> Result<Option<Matrix>> {
+    pub(crate) fn matrix_name(&mut self, name: &str, pos: usize) -> Result<Option<Matrix>> {
         if self.defs.matrix(name).is_some() && self.defs.is_broken(name) {
             return Err(MathError::at(format!("uses {name}, which has an error"), pos));
+        }
+        // a Jacobian's variables are this value's inputs too (`T = transpose(J)`, R3b)
+        for var in self.defs.matrix_inputs(name) {
+            if !self.inputs.contains(var) {
+                self.inputs.push(var.clone());
+            }
         }
         Ok(self.defs.matrix(name).cloned())
     }
@@ -253,6 +261,7 @@ impl WorkOut<'_> {
     fn arithmetic(&mut self, op: BinOp, left: &Syntax, right: &Syntax) -> Result<Value> {
         let a = self.value(left)?;
         let b = self.value(right)?;
+        fits(op, &a, &b, left, right)?;
         if matches!(a, Value::Matrix(_)) || matches!(b, Value::Matrix(_)) {
             let (l, r) = (name_of(left), name_of(right));
             return combine_matrix(op, a, b, Labels { left: l.as_deref(), right: r.as_deref() });
@@ -260,6 +269,39 @@ impl WorkOut<'_> {
         combine(op, a, b)
     }
 
+    /// The arguments of a call of the function `name`, at a point of its input by the
+    /// table's rule (`f(1, 2)`, or `f(P)` for a point P, spread into its coordinates). A
+    /// name that isn't a function (a vector field) is left to `Definitions::call` to say so.
+    #[inline(never)]
+    pub(crate) fn call_arguments(&mut self, name: &str, args: &[Syntax], pos: usize) -> Result<Vec<Expr>> {
+        let (values, point) = match args {
+            [one] if needs_shape(one, self.defs) => {
+                let value = self.value(one)?;
+                let point = argument(&value, one);
+                let values = match value {
+                    Value::Shaped(shaped) => shaped.parts().to_vec(),
+                    Value::Scalar(expr) => vec![expr],
+                    // no function takes a matrix yet (R3g): the table says so below
+                    Value::Matrix(_) => Vec::new(),
+                };
+                (values, point)
+            }
+            [..] => {
+                let values = self.all(args)?;
+                let point = Argument::new(None, Type::value(Space::reals(values.len())));
+                let point = if values.len() > 1 { point.as_a("point") } else { point };
+                (values, point)
+            }
+        };
+        let shown = crate::lang::components::visible_name(name);
+        // a component `G(…).x` is called as `Gˣ(…)`: the message is about G
+        let typed = if shown == name { self.defs.type_of(name) } else { self.defs.type_of(shown) };
+        if let (Some(function), Some(_)) = (typed, self.defs.function_as(name, self.constants)) {
+            result_type(TypeRule::Evaluate, &[Argument::new(Some(shown), function), point])
+                .map_err(|m| MathError::at(m.to_string(), pos))?;
+        }
+        Ok(values)
+    }
     /// `det(A)`, `inverse(A)`, `transpose(A)`, `rref(A)`, `rank(A)`.
     #[inline(never)]
     fn matrix_function(&mut self, name: &str, args: &[Syntax], pos: usize) -> Result<Value> {
@@ -269,11 +311,11 @@ impl WorkOut<'_> {
                 pos,
             ));
         };
-        let Value::Matrix(matrix) = self.value(arg)? else {
-            return Err(MathError::at(
-                format!("{name}() takes a matrix, and {} isn't one", label(arg, "this")),
-                pos,
-            ));
+        let value = self.value(arg)?;
+        result_type(matrix_rule(name), &[argument(&value, arg)])
+            .map_err(|m| MathError::at(m.to_string(), pos))?;
+        let Value::Matrix(matrix) = value else {
+            unreachable!("the table checked {name}'s operand: a matrix")
         };
         let shown = label(arg, "the matrix");
         // only the words of MATRIX_FUNCTIONS are sent here: `rref` is the last of them
@@ -312,12 +354,15 @@ impl WorkOut<'_> {
                     Operand::Vector { vars, parts } if vars.is_empty() => {
                         Shaped::new(Tag::Vector, parts).map(Value::Shaped)
                     }
-                    Operand::Vector { .. } => Err(MathError::at(
-                        format!(
-                            "{name}() gives a vector field, not a point or vector: name it, G(x, y, z) = {name}(…)"
-                        ),
-                        pos,
-                    )),
+                    Operand::Vector { vars, .. } => {
+                        let vars = vars.join(", ");
+                        Err(MathError::at(
+                            format!(
+                                "{name}(…) is a field in {vars}: name its variables, g({vars}) = {name}(…)"
+                            ),
+                            pos,
+                        ))
+                    }
                 }
             }
             None => self.expr(syntax).map(Value::Scalar),
@@ -391,7 +436,7 @@ fn label(syntax: &Syntax, fallback: &str) -> String {
 }
 
 /// `syntax`'s name, when it is one: a message names an operand that has a name.
-fn name_of(syntax: &Syntax) -> Option<String> {
+pub(crate) fn name_of(syntax: &Syntax) -> Option<String> {
     match syntax {
         Syntax::Name { name, .. } => Some(crate::lang::components::visible_name(name).to_string()),
         Syntax::Num(_)
@@ -507,5 +552,64 @@ fn combine(op: BinOp, left: Value, right: Value) -> Result<Value> {
                 Err(MathError::new(format!("a number can't be divided by or raised to a {}", word(&b))))
             }
         },
+    }
+}
+
+/// Whether `a op b` fits, by the one table's rule (R3b): `+` a sum, `-` a difference, `*` and
+/// dividing by a number a product. Two numbers always fit; dividing by or raising to a
+/// shaped value isn't a rule on shapes (`combine` says what to write instead). Out of the
+/// recursive frame of `value`.
+#[inline(never)]
+fn fits(op: BinOp, a: &Value, b: &Value, left: &Syntax, right: &Syntax) -> Result<()> {
+    if let (Value::Scalar(_), Value::Scalar(_)) = (a, b) {
+        return Ok(());
+    }
+    let rule = match (op, b) {
+        (BinOp::Add, _) => TypeRule::Sum,
+        (BinOp::Sub, _) => TypeRule::Difference,
+        (BinOp::Mul, _) | (BinOp::Div, Value::Scalar(_)) => TypeRule::Product,
+        (BinOp::Div, Value::Shaped(_) | Value::Matrix(_)) | (BinOp::Pow, _) => return Ok(()),
+    };
+    // a point in the plane is the one at z = 0 in space (decision 6): sums pad it
+    let longest = [a, b]
+        .iter()
+        .filter_map(|v| match v {
+            Value::Shaped(shaped) => Some(shaped.dimension()),
+            Value::Scalar(_) | Value::Matrix(_) => None,
+        })
+        .max();
+    let arg = |value: &Value, syntax: &Syntax| {
+        let mut arg = argument(value, syntax);
+        if let (Value::Shaped(_), Some(n), false) = (value, longest, rule == TypeRule::Product) {
+            arg.ty = Type::value(Space::reals(n).over(arg.ty.output().set));
+        }
+        arg
+    };
+    let args = [arg(a, left), arg(b, right)];
+    result_type(rule, &args)?;
+    Ok(())
+}
+
+/// `value`, written as `syntax`, as an operand of a rule: its type, its name, and its word
+/// ("point" for a point).
+fn argument(value: &Value, syntax: &Syntax) -> Argument {
+    match value {
+        Value::Scalar(_) => Argument::new(name_of(syntax).as_deref(), Type::value(Space::REAL)),
+        Value::Shaped(shaped) => {
+            Argument::new(name_of(syntax).as_deref(), shaped.ty()).as_a(shaped.tag().word())
+        }
+        Value::Matrix(matrix) => Argument::new(name_of(syntax).as_deref(), matrix.ty(0)),
+    }
+}
+
+/// The rule of a matrix function, one of `MATRIX_FUNCTIONS`.
+fn matrix_rule(name: &str) -> TypeRule {
+    match name {
+        "det" => TypeRule::Det,
+        "rank" => TypeRule::Rank,
+        "inverse" => TypeRule::Inverse,
+        "transpose" => TypeRule::Transpose,
+        "rref" => TypeRule::Rref,
+        other => unreachable!("only MATRIX_FUNCTIONS' words are matrix functions, not {other}"),
     }
 }

@@ -131,9 +131,17 @@ fn dot_cross_and_norm_work_on_constant_vectors() {
 #[test]
 fn a_point_or_vector_is_not_a_number() {
     let d = defs(&["P = (2, 1)", "v = vector(1, 2)"]);
-    for text in ["P + 1", "v*v", "v^2", "1/v", "2 - P"] {
+    // by the rules' table (R3b): what each operand is
+    assert_eq!(error("P + 1", &d), "a sum needs two values of the same shape; P is ℝ², the number is ℝ");
+    assert_eq!(
+        error("2 - P", &d),
+        "a difference needs two values of the same shape; the number is ℝ, P is ℝ²"
+    );
+    assert!(error("v*v", &d).contains("(for two vectors: dot(v, v), cross(v, v)); v is ℝ²"));
+    // not rules on shapes: what to write instead
+    for text in ["v^2", "1/v"] {
         let e = error(text, &d);
-        assert!(e.contains("point") || e.contains("vector"), "{text}: {e}");
+        assert!(e.contains("vector"), "{text}: {e}");
     }
     let e = parse_with("sin(P)", &d).unwrap_err().message;
     assert!(e.contains("point") && e.contains("not a number"), "{e}");

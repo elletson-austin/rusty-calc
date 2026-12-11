@@ -30,9 +30,11 @@ use std::fmt;
 use crate::axis::Axis;
 
 use crate::defined::{Constants, Definitions, Resolved, constant_value};
-use crate::lang::components::{component_name, rewrite_values, split_tuple, vector_operation, visible_name};
+use crate::lang::components::{
+    component_name, operation_operand, rewrite_values, split_tuple, vector_operation, visible_name,
+};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{Constant, free_vars};
+use crate::lang::expr::{Constant, Expr, free_vars};
 use crate::lang::greek::{greek_name, spell_greek};
 
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
@@ -268,6 +270,9 @@ impl Definitions {
         if defs.len() > MAX_DEFINITIONS {
             return Err(MathError::new(format!("At most {MAX_DEFINITIONS} definitions")));
         }
+        // values.md, decision 10, as in `resolve_each`
+        let inherited = inheriting_parameters(defs);
+        let defs = &inherited[..];
         let mut by_name: BTreeMap<&str, &Definition> = BTreeMap::new();
         for def in defs {
             if by_name.insert(&def.name, def).is_some() {
@@ -311,7 +316,8 @@ impl Definitions {
         for problem in problems.iter_mut().skip(MAX_DEFINITIONS) {
             *problem = Some(Problem::TooMany);
         }
-        let considered = &defs[..defs.len().min(MAX_DEFINITIONS)];
+        let inherited = inheriting_parameters(&defs[..defs.len().min(MAX_DEFINITIONS)]);
+        let considered = &inherited[..];
 
         // the first definition of each name is the one that counts
         let mut first: BTreeMap<&str, usize> = BTreeMap::new();
@@ -417,7 +423,9 @@ impl Definitions {
         let body = if def.params.is_empty() {
             // a constant: a number, or a point or vector (Step 9c)
             match parse_value_and_inputs(&def.body, self, &params)? {
-                (Value::Scalar(body), _) => body,
+                (Value::Scalar(body), inputs) if inputs.is_empty() => body,
+                // a number of a Jacobian's (`D = det(J)`) is a function of its inputs, as J is
+                (Value::Scalar(body), inputs) => return self.function_of_inputs(def, body, inputs),
                 (Value::Shaped(shaped), _) => return Ok(Resolved::Shaped(constant(shaped)?)),
                 // any matrix is constant but a Jacobian, a matrix of formulas in the variables
                 // it took partials in (D2), which are its inputs (R3a)
@@ -447,6 +455,23 @@ impl Definitions {
         Ok(Resolved::Function { params: def.params.clone(), body, naming_constants })
     }
 
+    /// `def`, with no parameters, worked out to `body` in `inputs` (the variables of the
+    /// Jacobians it used, R3a): a function of them, in that order, as its rule says
+    /// (`det` keeps its operand's input, R3b).
+    fn function_of_inputs(&self, def: &Definition, body: Expr, inputs: Vec<String>) -> Result<Resolved> {
+        let params: BTreeSet<String> = inputs.iter().cloned().collect();
+        let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
+        if !stray.is_empty() {
+            return Err(MathError::new(format!(
+                "unknown variable(s) {}: {} is in {} only",
+                stray.join(", "),
+                def.name,
+                inputs.join(", ")
+            )));
+        }
+        let naming_constants = parse_keeping(&def.body, self, &params, Constants::Names)?;
+        Ok(Resolved::Function { params: inputs, body, naming_constants })
+    }
     /// A vector field (Step 9a): ℝ² → ℝ² or ℝ³ → ℝ³, one scalar formula per component, each
     /// worked out like a function's body.
     fn resolve_vector(
@@ -481,6 +506,34 @@ impl Definitions {
     }
 }
 
+/// `defs`, each one with no parameters whose body is a field operation on a name taking
+/// that name's parameters, in order (values.md, decision 10: `g = grad(f)` with
+/// `f(x, y) = …` is `g(x, y) = grad(f)`). Explicit through f's definition, never guessed. A
+/// chain (`h = curl(g)`, `g = grad(f)`) takes one link a round, at most one round a
+/// definition; the first definition of a name is the one that counts, as in `resolve_each`.
+fn inheriting_parameters(defs: &[Definition]) -> Vec<Definition> {
+    let mut defs = defs.to_vec();
+    for _round in 0..defs.len() {
+        let mut params: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for def in &defs {
+            params.entry(def.name.clone()).or_insert_with(|| def.params.clone());
+        }
+        let mut changed = false;
+        for def in &mut defs {
+            let from = operation_operand(&def.body).and_then(|name| params.get(name));
+            if let (true, Some(from)) = (def.params.is_empty(), from)
+                && !from.is_empty()
+            {
+                def.params.clone_from(from);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    defs
+}
 /// A way from definition `start` round to itself, through definitions with no problem
 /// (`[start, …, start]`), if there is one. Breadth first, so it's a shortest one, and by
 /// index, so it's always the same one. At most `MAX_DEFINITIONS` nodes are visited.

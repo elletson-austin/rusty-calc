@@ -263,7 +263,9 @@ impl WorkOut<'_> {
             operands.push(self.operand(arg)?);
         }
         Self::pad_constants(op, &mut operands);
-        let result = apply(op, operands, self.axes.as_deref()).map_err(|e| MathError::at(e.message, pos))?;
+        let names: Vec<Option<String>> = args.iter().map(shape_out::name_of).collect();
+        let result =
+            apply(op, operands, &names, self.axes.as_deref()).map_err(|e| MathError::at(e.message, pos))?;
         let nodes = match &result {
             Operand::Scalar { expr, .. } => size(expr),
             Operand::Vector { parts, .. } => parts.iter().map(size).sum(),
@@ -385,7 +387,7 @@ impl WorkOut<'_> {
             let name = crate::lang::components::visible_name(name);
             return Err(MathError::at(format!("uses {name}, which has an error"), pos));
         }
-        let args = self.all(args)?;
+        let args = self.call_arguments(name, args, pos)?;
         let result = self.defs.call(name, args, pos, self.constants)?;
         self.inlined = self.inlined.saturating_add(size(&result));
         if self.inlined > MAX_SIZE {

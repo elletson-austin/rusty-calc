@@ -3,10 +3,10 @@
 mod common;
 
 use mathcore::{
-    BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, ModP, Number,
-    Poly, PolyFactors, Problem, Rational, Rel, Shape, Space, Type, Var, compile, diff, free_vars, graph_of,
-    parse, parse_definition, parse_naming_constants, parse_with, simplify, simplify_keeping_form,
-    solve_equation, solve_linear,
+    Argument, BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, ModP,
+    Number, Poly, PolyFactors, Problem, Rational, Rel, Space, Type, TypeRule, Var, compile, diff, free_vars,
+    graph_of, parse, parse_definition, parse_naming_constants, parse_with, result_type, simplify,
+    simplify_keeping_form, solve_equation, solve_linear,
 };
 use proptest::prelude::*;
 
@@ -422,9 +422,10 @@ proptest! {
         }
     }
 
-    /// A result's type is its operation's rule applied to its operands' types (R3a): ∇ takes
-    /// ℝⁿ → ℝ to ℝⁿ → ℝⁿ, the Jacobian ℝⁿ → ℝᵐ to ℝⁿ → ℝ^(m×n) (ℝ is m = 1), a product of an
-    /// r×k and a k×c matrix is r×c. For random bodies, so no body's shape leaks into a type.
+    /// A result's type is its rule's in the one table (R3a, R3b), from its operands' types:
+    /// ∇, div, curl, the Jacobian, det and transpose of a Jacobian, a matrix product, and a
+    /// named result taking its operand's parameters (decision 10). For random bodies, so no
+    /// body's shape leaks into a type.
     #[test]
     fn an_operations_result_type_is_its_rule(
         f in smooth_expr(), p in smooth_expr(), q in smooth_expr(),
@@ -440,8 +441,13 @@ proptest! {
             format!("f({params}) = {f}"),
             format!("F({params}) = ({p}, {q}{third})"),
             format!("g({params}) = grad(f)"),
+            "h = grad(f)".to_string(),
+            "dv = div(F)".to_string(),
+            "c = curl(F)".to_string(),
             "J = jacobian(F)".to_string(),
             "K = jacobian(f)".to_string(),
+            "D = det(J)".to_string(),
+            "T = transpose(K)".to_string(),
             format!("A = {}", matrix(r, k)),
             format!("B = {}", matrix(k, c)),
             "C = A*B".to_string(),
@@ -449,22 +455,21 @@ proptest! {
         let parsed: Vec<Definition> = lines.iter().map(|l| parse_definition(l).unwrap()).collect();
         let defs = Definitions::new(&parsed).unwrap();
         let ty = |name: &str| defs.type_of(name).unwrap();
-        let (f_ty, field) = (ty("f"), ty("F"));
-        prop_assert_eq!(f_ty.clone(), Type::map(Space::reals(n), Space::REAL));
-        prop_assert_eq!(field.clone(), Type::map(Space::reals(n), Space::reals(n)));
-        // the rules, from the operands' types
-        prop_assert_eq!(ty("g"), Type::map(f_ty.input()[0], Space::reals(f_ty.input_count())));
-        let jacobian = |of: &Type| {
-            let m = of.output().shape.count();
-            Type::map(of.input()[0], Space::real_matrices(m, of.input_count()))
+        prop_assert_eq!(ty("f"), Type::map(Space::reals(n), Space::REAL));
+        prop_assert_eq!(ty("F"), Type::map(Space::reals(n), Space::reals(n)));
+        let rule = |rule: TypeRule, names: &[&str]| {
+            let args: Vec<Argument> = names.iter().map(|name| Argument::new(Some(name), ty(name))).collect();
+            result_type(rule, &args).unwrap()
         };
-        prop_assert_eq!(ty("J"), jacobian(&field));
-        prop_assert_eq!(ty("K"), jacobian(&f_ty));
-        let (a, b) = (ty("A"), ty("B"));
-        let (Shape::Matrix { rows, .. }, Shape::Matrix { columns, .. }) = (a.output().shape, b.output().shape) else {
-            return Err(TestCaseError::fail("A and B are matrices"));
-        };
-        prop_assert_eq!(ty("C"), Type::value(Space::real_matrices(rows, columns)));
+        prop_assert_eq!(ty("g"), rule(TypeRule::Grad, &["f"]));
+        prop_assert_eq!(ty("h"), rule(TypeRule::Grad, &["f"]));
+        prop_assert_eq!(ty("dv"), rule(TypeRule::Div, &["F"]));
+        prop_assert_eq!(ty("c"), rule(TypeRule::Curl, &["F"]));
+        prop_assert_eq!(ty("J"), rule(TypeRule::Jacobian, &["F"]));
+        prop_assert_eq!(ty("K"), rule(TypeRule::Jacobian, &["f"]));
+        prop_assert_eq!(ty("D"), rule(TypeRule::Det, &["J"]));
+        prop_assert_eq!(ty("T"), rule(TypeRule::Transpose, &["K"]));
+        prop_assert_eq!(ty("C"), rule(TypeRule::Product, &["A", "B"]));
     }
 
     /// Mixed partials are equal (Clairaut), for smooth functions.

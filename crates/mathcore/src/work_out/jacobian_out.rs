@@ -24,7 +24,8 @@ use crate::lang::expr::{Expr, MAX_SIZE, free_vars, size};
 use crate::lang::syntax::Syntax;
 use crate::lang::tokenizer::UNIT_VECTORS;
 use crate::matrix::Matrix;
-use crate::work_out::shape_out::Value;
+use crate::rules::{Argument, TypeRule, result_type};
+use crate::work_out::shape_out::{Value, name_of};
 
 const USAGE: &str = "jacobian() is written jacobian(F) for a vector field or function F, \
                      jacobian(F, x, y), or jacobian(f1, f2, x, y) for formulas and their variables";
@@ -92,7 +93,10 @@ impl WorkOut<'_> {
                 pos,
             ));
         }
-        match self.operand(arg)? {
+        let operand = self.operand(arg)?;
+        let typed = Argument::new(name_of(arg).as_deref(), operand.ty(None));
+        result_type(TypeRule::Jacobian, &[typed]).map_err(|m| MathError::at(m.to_string(), pos))?;
+        match operand {
             Operand::Vector { vars, parts } => Ok((parts, vars)),
             Operand::Scalar { vars, expr } => Ok((vec![expr], vars)),
         }

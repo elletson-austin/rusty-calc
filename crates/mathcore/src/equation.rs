@@ -12,6 +12,8 @@ use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::{Compiled, compile};
+use crate::rules::Argument;
+use crate::types::{Space, Type};
 use crate::work_out::parse_with;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +30,21 @@ pub struct Equation {
 }
 
 impl Equation {
+    /// Its type (R3a): ℝⁿ → ℝ in its n inputs, a value ℝ with none (`y = 3`).
+    #[must_use]
+    pub fn ty(&self) -> Type {
+        match self.inputs.len() {
+            0 => Type::value(Space::REAL),
+            n => Type::map(Space::reals(n), Space::REAL),
+        }
+    }
+
+    /// It as an operand of a rule, named by its text in quotes.
+    #[must_use]
+    pub(crate) fn argument(&self) -> Argument {
+        Argument::new(Some(&format!("'{}'", self.text)), self.ty()).as_a("graph")
+    }
+
     /// The output value at one point: one argument per input, in `inputs` order.
     #[must_use]
     pub fn eval(&self, args: &[f64]) -> f64 {

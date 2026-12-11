@@ -48,7 +48,7 @@ fn bad_tangents_are_refused() {
     for (line, message) in [
         ("tangent", "Usage: tangent <surface> at (a, b)"),
         ("tangent z = x^2 + y^2", "tangent z = x^2 + y^2 at (1, 2)"),
-        ("tangent y = x^2 at (1, 2)", "The point is 1 number, x = a"),
+        ("tangent y = x^2 at (1, 2)", "tangent needs a point of ℝ; 'y = x^2' is ℝ → ℝ, the point is ℝ²"),
         ("tangent z = sqrt(x^2 + y^2) at (0, 0)", "isn't differentiable at (0, 0)"),
     ] {
         let outcome = commands::run(&Document::default(), line);

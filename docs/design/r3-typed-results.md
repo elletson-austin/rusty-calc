@@ -161,3 +161,43 @@ there, a test for the cause (not only the case).
     The first version worked the body out inside `lower`'s `match`, and the stress test
     `the_hessian_determinant_of_the_deepest_expressions_fits_half_the_stack` overflowed:
     the temporary grew every level's frame. It's out of line now (`lower_sum_over_roots`).
+
+## R3b as built (2026-12-10)
+
+- **`mathcore/src/rules.rs`** (rank 1 of the top layer): `TypeRule` (grad, div, curl,
+  jacobian, norm, dot, cross, det, rank, inverse, transpose, rref, product, sum,
+  difference, evaluate, tangent, hessdet), `Argument` (a type, a name if it has one, and a
+  word for its kind), `result_type(rule, args) -> Result<Type, Mismatch>` (the one table;
+  its header lists every rule), `Mismatch` (decision 9's message, `From` it a `MathError`).
+  `Operation`, `Operand` and `Rule` were taken in mathcore (D2's paths, field_ops, quadrature),
+  hence `TypeRule` and `Argument`.
+- **The message form:** "`<operation>` needs `<what fits>`; `<each operand>` is `<type>`",
+  e.g. "div needs a field ℝⁿ → ℝⁿ; f is ℝ² → ℝ". The operation is written `A*B` (both
+  operands named), `f(…)` (a named function at a point), else by its name. An operand
+  without a name is called by its kind ("the matrix is ℝ^(3×3)", "the point is ℝ³"; "the
+  first matrix" when two are alike); one said twice is said once (`w*w`). A hint stays
+  where the old messages had one, in the "needs" part: "the matrix first: A*v", "(to
+  multiply them: A*P)", "(for two vectors: dot(w, w), cross(w, w))", "a point of ℝ²".
+- **Who asks the table:** `field_ops::apply` (grad, div, curl, norm, dot, cross; the
+  shape checks after it became `unreachable!`), `shape_out`'s arithmetic (`fits`: + − ×
+  and ÷ by a number; ÷ by and ^ of a shaped value aren't rules on shapes and keep their
+  messages), its matrix functions (det, rank, inverse, transpose, rref), `jacobian(F)`'s
+  operand, a call of a function at a point (`call_arguments`), `tangent` and `hessdet`
+  (`Equation::ty` and `Equation::argument`). What a method can't do stays its own message
+  (grad in 2 or 3 variables only; a singular matrix's inverse).
+- **New on the way:** `f(P)` for a point P is f at P's coordinates (it was refused);
+  `f(1, 2, 3)` for f(x, y) says "f(…) needs a point of ℝ²; f is ℝ² → ℝ, the point is ℝ³".
+- **Decision 10, a named result takes its operand's parameters:** `g = grad(f)`,
+  `c = curl(F)`, `dv = div(F)`, `n = nabla f`, and chains (`h = curl(c)`), by
+  `inheriting_parameters` in `definitions.rs` before resolving (in `resolve_each` and
+  `Definitions::new`): only when the whole body is one field operation on a name
+  (`components::operation_operand`); a formula (`g = grad(x*y)`) has none to take, and
+  says "grad(…) is a field in x, y: name its variables, g(x, y) = grad(…)".
+- **Found by the property** (`an_operations_result_type_is_its_rule`, now checking each
+  result against `result_type` itself): a Jacobian's inputs were lost through a name
+  (`T = transpose(K)` was refused as a constant matrix using x): `matrix_name` now adds
+  them to the value's inputs; and a number of a Jacobian (`D = det(J)`) was refused as a
+  constant using variables: it is a function of J's inputs now (`function_of_inputs`).
+- No regression line changed; about twenty test expectations moved to the new form
+  (tests/field_ops.rs, matrix.rs, shaped.rs, tangent.rs, hessdet.rs, definitions.rs, and
+  document's field_operations.rs, matrix_values.rs, tangent.rs, hessdet.rs).

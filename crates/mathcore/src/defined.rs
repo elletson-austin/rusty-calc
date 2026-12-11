@@ -238,6 +238,21 @@ impl Definitions {
         }
     }
 
+    /// The variables a matrix is in: a Jacobian's inputs, none for any other (R3a).
+    #[must_use]
+    pub(crate) fn matrix_inputs(&self, name: &str) -> &[String] {
+        match self.resolved.get(name) {
+            Some(Resolved::Matrix { inputs, .. }) => inputs,
+            Some(
+                Resolved::Constant(_)
+                | Resolved::Function { .. }
+                | Resolved::Vector { .. }
+                | Resolved::Shaped(_),
+            )
+            | None => &[],
+        }
+    }
+
     /// The point or vector `name`, if it is one.
     #[must_use]
     pub fn shaped(&self, name: &str) -> Option<&Shaped> {

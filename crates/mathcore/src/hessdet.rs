@@ -17,8 +17,9 @@ use crate::cas::calculus::{diff, hessian_det};
 use crate::cas::simplify::simplify;
 use crate::defined::Definitions;
 use crate::equation::{Equation, equation_over, parse_equation_with};
-use crate::lang::error::{MathError, Result};
+use crate::lang::error::Result;
 use crate::numeric::compile::{Compiled, compile};
+use crate::rules::{TypeRule, result_type};
 
 /// A surface and its Hessian determinant, for the `hessdet <surface>` plot.
 #[derive(Debug, Clone, PartialEq)]
@@ -86,12 +87,9 @@ impl Hessdet {
 pub fn parse_hessdet_with(text: &str, defs: &Definitions) -> Result<Hessdet> {
     let text = text.trim();
     let surface = parse_equation_with(text, defs)?;
+    result_type(TypeRule::Hessdet, &[surface.argument()])?;
     let [a, b] = surface.inputs[..] else {
-        return Err(MathError::new(format!(
-            "hessdet needs a surface (two inputs); '{}' has {}",
-            surface.text,
-            surface.inputs.len()
-        )));
+        unreachable!("the table checked hessdet's surface: ℝ² → ℝ")
     };
     let d_expr = hessian_det(&surface.expr, a.name(), b.name())?;
     let d_shown = simplify(&d_expr).to_string();

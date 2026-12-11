@@ -100,9 +100,15 @@ fn a_tangent_plane_plot() {
 fn bad_tangent_plots() {
     for (bad, message) in [
         ("z = x^2 + y^2", "tangent z = x^2 + y^2 at (1, 2)"),
-        ("z = x^2 + y^2 at 1", "is 2 numbers"),
-        ("z = x^2 + y^2 at (1, 2, 3)", "2 numbers"),
-        ("y = 3 at (1, 2)", "has no input"),
+        ("z = x^2 + y^2 at 1", "tangent needs a point of ℝ²; 'z = x^2 + y^2' is ℝ² → ℝ, the number is ℝ"),
+        (
+            "z = x^2 + y^2 at (1, 2, 3)",
+            "tangent needs a point of ℝ²; 'z = x^2 + y^2' is ℝ² → ℝ, the point is ℝ³",
+        ),
+        (
+            "y = 3 at (1, 2)",
+            "tangent needs a function ℝⁿ → ℝ and a point of ℝⁿ; 'y = 3' is ℝ, the point is ℝ²",
+        ),
         ("z = x^2 + y^2 at (x, 2)", "the point has to be numbers"),
         ("z = sqrt(x^2 + y^2) at (0, 0)", "isn't differentiable at (0, 0)"),
     ] {
@@ -160,9 +166,9 @@ fn a_tangent_line_plot() {
 #[test]
 fn bad_tangent_lines() {
     for (bad, message) in [
-        ("y = x^2 at (1, 2)", "is 1 number"),
-        ("z = x*y at 1", "is 2 numbers"),
-        ("y = 3 at 1", "has no input"),
+        ("y = x^2 at (1, 2)", "tangent needs a point of ℝ; 'y = x^2' is ℝ → ℝ, the point is ℝ²"),
+        ("z = x*y at 1", "tangent needs a point of ℝ²; 'z = x*y' is ℝ² → ℝ, the number is ℝ"),
+        ("y = 3 at 1", "tangent needs a function ℝⁿ → ℝ and a point of ℝⁿ; 'y = 3' is ℝ"),
         ("y = sqrt(x) at 0", "isn't differentiable at x = 0"),
     ] {
         let err = parse_tangent_with(bad, &Definitions::default()).unwrap_err().to_string();

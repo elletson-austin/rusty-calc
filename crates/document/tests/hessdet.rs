@@ -59,7 +59,7 @@ fn the_command_refuses_a_curve() {
         messages(&out),
         [(
             Level::Error,
-            "Can't plot 'y = x^2': hessdet needs a surface (two inputs); 'y = x^2' has 1".to_string()
+            "Can't plot 'y = x^2': hessdet needs a function ℝ² → ℝ; 'y = x^2' is ℝ → ℝ".to_string()
         )]
     );
     assert!(out.doc.entries().is_empty());
@@ -81,7 +81,7 @@ fn an_indented_hessdet_follows_its_row_and_its_sliders() {
 #[test]
 fn an_indented_hessdet_needs_a_surface_row() {
     let (d, ids) = doc(&["y = x^2", "    hessdet", "(cos(t), sin(t))", "    hessdet"]);
-    assert_eq!(error_of(&d, ids[1]), "hessdet needs a surface (two inputs); 'y = x^2' has 1");
+    assert_eq!(error_of(&d, ids[1]), "hessdet needs a function ℝ² → ℝ; 'y = x^2' is ℝ → ℝ");
     assert_eq!(error_of(&d, ids[3]), "line 3 is a curve or a point: it can only be plotted (plot)");
 }
 

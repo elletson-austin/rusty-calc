@@ -60,7 +60,7 @@ fn a_bare_operation_row_draws_nothing_and_says_so() {
     assert!(matches!(r[2].item, Item::Function(_) | Item::Plot(_)), "{:?}", r[2].item);
     let r = readings(&["F(x, y, z) = (x, y, z)", "nabla F"]);
     let Item::Error(message) = &r[1].item else { panic!("{:?}", r[1].item) };
-    assert!(message.contains("needs a scalar") || message.contains("grad()"), "{message}");
+    assert_eq!(message, "grad needs a function ℝⁿ → ℝ; F is ℝ³ → ℝ³ (at position 0)");
 }
 
 #[test]
@@ -80,4 +80,13 @@ fn the_plus_menu_is_offered_on_an_operation_field() {
     // a bare `curl(F)` names a field: nothing draws it
     let (d, ids) = doc(&["F(x, y, z) = (-y, x, z)", "curl(F)"]);
     assert!(!document::vector_rows::is_drawable_row(&d, ids[1]));
+}
+
+#[test]
+fn a_named_result_takes_its_operands_parameters() {
+    // values.md, decision 10 (R3b): g = ∇f in f's x, y
+    let r = readings(&["f(x, y) = x^2*y", "g = grad(f)", "g(3, 2).x"]);
+    assert!(!matches!(r[1].item, Item::Error(_)), "{:?}", r[1].item);
+    assert_eq!(r[1].ty.as_ref().map(ToString::to_string).as_deref(), Some("ℝ² → ℝ²"));
+    assert!(!matches!(r[2].item, Item::Error(_)), "{:?}", r[2].item);
 }

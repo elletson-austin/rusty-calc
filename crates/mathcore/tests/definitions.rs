@@ -149,9 +149,9 @@ fn cycles_are_named() {
 fn wrong_argument_counts() {
     let d = defs(&["g(x, y) = x*y"]);
     let message = parse_with("g(1)", &d).unwrap_err().message;
-    assert_eq!(message, "g() takes 2 argument(s), not 1");
+    assert_eq!(message, "g(…) needs a point of ℝ²; g is ℝ² → ℝ, the number is ℝ");
     let nested = defs_error(&["g(x, y) = x*y", "f(x) = g(x)"]);
-    assert_eq!(nested, "In f: g() takes 2 argument(s), not 1 (at position 0)");
+    assert_eq!(nested, "In f: g(…) needs a point of ℝ²; g is ℝ² → ℝ, the number is ℝ (at position 0)");
 }
 
 #[test]

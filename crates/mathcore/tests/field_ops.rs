@@ -158,14 +158,22 @@ fn wrong_shapes_have_clear_messages() {
     assert!(e.contains("grad() gives a vector field"), "{e}");
     // dimensions
     let e = error("dot(F, G)", &d);
-    assert!(e.contains("same dimension") && e.contains("2") && e.contains("3"), "{e}");
+    assert!(
+        e.contains(
+            "dot needs two vectors or fields of one size, in the same variables; F is ℝ² → ℝ², G is ℝ³ → ℝ³"
+        ),
+        "{e}"
+    );
     let e = error("cross(F, F)", &d);
-    assert!(e.contains("cross() is for fields in 3 dimensions"), "{e}");
+    assert!(
+        e.contains("cross needs two vectors or fields in ℝ³, in the same variables; F is ℝ² → ℝ²"),
+        "{e}"
+    );
     // a scalar where a field is needed, and the reverse
     let e = error("div(f)", &d);
-    assert!(e.contains("div() needs a vector field"), "{e}");
+    assert!(e.contains("div needs a field ℝⁿ → ℝⁿ; f is ℝ² → ℝ"), "{e}");
     let e = error("grad(F)", &d);
-    assert!(e.contains("grad() needs a scalar"), "{e}");
+    assert!(e.contains("grad needs a function ℝⁿ → ℝ; F is ℝ² → ℝ²"), "{e}");
     // the number of arguments
     let e = error("dot(F)", &d);
     assert!(e.contains("takes 2 argument(s), not 1"), "{e}");
@@ -181,7 +189,7 @@ fn wrong_shapes_have_clear_messages() {
     assert!(e.contains("scalar"), "{e}");
     // an undefined name is not a field
     let e = error("div(W)", &d);
-    assert!(e.contains("needs a vector field"), "{e}");
+    assert!(e.contains("div needs a field ℝⁿ → ℝⁿ"), "{e}");
 }
 
 #[test]
@@ -226,8 +234,8 @@ fn a_definition_that_is_an_operation_says_what_it_got_wrong() {
         problem("G(x, y, z) = curl(F)")
     );
     // grad takes a scalar; cross needs three components; a letter that isn't a parameter
-    assert!(problem("G(x, y, z) = grad(F)").contains("grad() needs a scalar function or formula"));
-    assert!(problem("G(x, y) = cross(F, F)").contains("cross() is for fields in 3 dimensions"));
+    assert!(problem("G(x, y, z) = grad(F)").contains("grad needs a function ℝⁿ → ℝ; F is ℝ² → ℝ²"));
+    assert!(problem("G(x, y) = cross(F, F)").contains("cross needs two vectors or fields in ℝ³"));
     assert!(problem("g(x, y) = grad(x*y*w)").contains("also uses w"));
     // a definition that uses one with an error says so
     let (_, problems) = defs_each(&["bad(x, y) = x + w", "g(x, y) = grad(bad)"]);
@@ -248,4 +256,49 @@ fn how_many_components_an_operation_gives() {
     // a number-valued operation is not one at all
     assert!(mathcore::vector_operation_value("norm(curl(B))", &d).is_none());
     assert!(mathcore::vector_operation_value("x + 1", &d).is_none());
+}
+
+// ---- R3b: a named result inherits its inputs (values.md, decision 10) -------------------
+
+#[test]
+fn a_named_result_takes_its_operands_parameters() {
+    let d = defs(&[
+        "f(x, y) = x^2*y",
+        "g = grad(f)",
+        "F(x, y, z) = (y*z, x*z, 0)",
+        "c = curl(F)",
+        "h = curl(c)",
+        "dv = div(F)",
+        "n = nabla f",
+    ]);
+    // g = ∇f in f's x, y: (2xy, x²)
+    assert_eq!(field_at("g", &d, &[3.0, 2.0]), [12.0, 9.0, 0.0]);
+    assert_eq!(field_at("n", &d, &[3.0, 2.0]), [12.0, 9.0, 0.0]);
+    assert_eq!(d.type_of("g").unwrap().to_string(), "ℝ² → ℝ²");
+    // through a chain: c = curl F = (-x, y, 0), h = curl c = 0
+    assert_eq!(field_at("c", &d, &[2.0, 3.0, 5.0]), [-2.0, 3.0, 0.0]);
+    assert_eq!(field_at("h", &d, &[2.0, 3.0, 5.0]), [0.0, 0.0, 0.0]);
+    // a scalar result is a function: div F = 0 + 0 + 0
+    assert_eq!(d.type_of("dv").unwrap().to_string(), "ℝ³ → ℝ");
+    assert_eq!(value("dv(1, 2, 3)", &d, &[]), 0.0);
+    // used as any field is
+    assert_eq!(value("g(3, 2).x", &d, &[]), 12.0);
+}
+
+#[test]
+fn only_a_named_operand_gives_parameters() {
+    // a formula has no parameters to take: still a constant using variables
+    let (_, problems) = defs_each(&["g = grad(x*y)"]);
+    let e = problems[0].clone().expect("x*y has no parameters");
+    assert!(e.contains("grad(…) is a field in x, y: name its variables, g(x, y) = grad(…)"), "{e}");
+}
+
+#[test]
+fn a_number_of_a_jacobian_is_a_function_of_its_inputs() {
+    // det keeps its operand's input (R3b): D = det(J) is ℝ² → ℝ, as J is ℝ² → ℝ^(2×2)
+    let d = defs(&["F(x, y) = (x^2, x*y)", "J = jacobian(F)", "D = det(J)", "w = D(1, 3)"]);
+    assert_eq!(d.type_of("D").unwrap().to_string(), "ℝ² → ℝ");
+    // det [[2x, 0], [y, x]] = 2x²
+    assert_eq!(value("D(3, 1)", &d, &[]), 18.0);
+    assert_eq!(value("w", &d, &[]), 2.0);
 }

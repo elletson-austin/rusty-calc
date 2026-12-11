@@ -157,15 +157,15 @@ fn entries_are_counted_from_one() {
 fn a_shape_mismatch_names_both_shapes() {
     let d =
         defs(&["A = [[1, 2], [3, 4]]", "C = [[1, 2, 3], [4, 5, 6]]", "v = vector(1, 2, 3)", "P = (1, 2)"]);
-    assert_eq!(error("C*A", &d), "C*A needs C's columns = A's rows: 2×3 times 2×2");
-    assert_eq!(error("A + C", &d), "A + C needs two matrices of the same shape: 2×2 and 2×3");
-    assert_eq!(error("A*v", &d), "A*v needs A's columns = v's size: 2×2 times a 3-entry v");
-    assert!(error("v*A", &d).contains("a matrix goes first"));
-    assert!(error("A + 1", &d).contains("can't be added"));
-    assert!(error("A + P", &d).contains("A*P"));
-    assert!(error("det(C)", &d).contains("needs a square matrix, and C is 2×3"));
+    assert_eq!(error("C*A", &d), "C*A needs C's columns to be A's rows; C is ℝ^(2×3), A is ℝ^(2×2)");
+    assert_eq!(error("A + C", &d), "A + C needs two values of the same shape; A is ℝ^(2×2), C is ℝ^(2×3)");
+    assert_eq!(error("A*v", &d), "A*v needs A's columns to be v's size; A is ℝ^(2×2), v is ℝ³");
+    assert_eq!(error("v*A", &d), "v*A needs the matrix first: A*v; v is ℝ³, A is ℝ^(2×2)");
+    assert_eq!(error("A + 1", &d), "a sum needs two values of the same shape; A is ℝ^(2×2), the number is ℝ");
+    assert!(error("A + P", &d).contains("(to multiply them: A*P)"));
+    assert_eq!(error("det(C)", &d), "det needs a square matrix ℝ^(n×n); C is ℝ^(2×3)");
     assert!(error("inverse(C)", &d).contains("square"));
-    assert!(error("det(3)", &d).contains("takes a matrix"));
+    assert_eq!(error("det(3)", &d), "det needs a square matrix ℝ^(n×n); the number is ℝ");
     assert!(error("det(A, A)", &d).contains("takes one matrix"));
     assert_eq!(error("inverse([[1, 2], [2, 4]])", &d), "the matrix has no inverse: its determinant is 0");
 }
@@ -175,14 +175,32 @@ fn an_operand_that_is_not_a_name_is_named_by_its_kind() {
     let d = defs(&["A = [[1, 2], [3, 4]]", "C = [[1, 2, 3], [4, 5, 6]]", "v = vector(1, 2, 3)"]);
     assert_eq!(
         error("[[1, 0, 0], [0, 2, 0], [0, 0, 3]]*vector(1, 2)", &d),
-        "a 3×3 matrix times a vector with 2 entries: the vector needs 3"
+        "a product needs the matrix's columns to be the vector's size; the matrix is ℝ^(3×3), the vector is ℝ²"
     );
-    assert_eq!(error("A*(1, 2, 3)", &d), "A (2×2) times a point with 3 entries: the point needs 2");
-    assert_eq!(error("[[1, 2], [3, 4]]*v", &d), "a 2×2 matrix times v (3 entries): the vector needs 2");
-    assert_eq!(error("C*[[1, 2], [3, 4]]", &d), "C (2×3) times a 2×2 matrix: the second needs 3 rows");
-    assert_eq!(error("[[1, 2]] + A", &d), "a 1×2 matrix + A (2×2) needs two matrices of the same shape");
-    assert_eq!(error("(1, 2)*A", &d), "a point times a matrix isn't defined: a matrix goes first, A*point");
-    assert_eq!(error("vector(1, 2) + A", &d), "a matrix and a vector go together only as A*vector");
+    assert_eq!(
+        error("A*(1, 2, 3)", &d),
+        "a product needs A's columns to be the point's size; A is ℝ^(2×2), the point is ℝ³"
+    );
+    assert_eq!(
+        error("[[1, 2], [3, 4]]*v", &d),
+        "a product needs the matrix's columns to be v's size; the matrix is ℝ^(2×2), v is ℝ³"
+    );
+    assert_eq!(
+        error("C*[[1, 2], [3, 4]]", &d),
+        "a product needs C's columns to be the matrix's rows; C is ℝ^(2×3), the matrix is ℝ^(2×2)"
+    );
+    assert_eq!(
+        error("[[1, 2]] + A", &d),
+        "a sum needs two values of the same shape; the matrix is ℝ^(1×2), A is ℝ^(2×2)"
+    );
+    assert_eq!(
+        error("(1, 2)*A", &d),
+        "a product needs the matrix first: A*point; the point is ℝ², A is ℝ^(2×2)"
+    );
+    assert_eq!(
+        error("vector(1, 2) + A", &d),
+        "a sum needs two values of the same shape (to multiply them: A*vector); the vector is ℝ², A is ℝ^(2×2)"
+    );
 }
 
 #[test]
@@ -238,7 +256,7 @@ fn a_matrix_power_that_cannot_be_worked_out_is_a_message() {
 #[test]
 fn a_matrix_is_not_a_number() {
     let d = defs(&["A = [[1, 2], [3, 4]]"]);
-    assert!(error("A + 1", &d).contains("matrix"));
+    assert!(error("A + 1", &d).contains("A is ℝ^(2×2), the number is ℝ"));
     assert!(parse_with("A", &d).unwrap_err().message.contains("A is a 2×2 matrix, not a number"));
     assert!(parse_with("[[1, 2]]", &d).unwrap_err().message.contains("matrix"));
     assert!(parse_with("2*A + x", &d).is_err());
@@ -358,14 +376,16 @@ fn what_is_not_a_matrix_or_not_a_vector_is_said_so_in_arithmetic() {
     // a matrix entry that isn't a number
     assert!(error("[[1, (1, 2)]]", &d).starts_with("a matrix's entries are numbers or formulas:"));
     // a number and a matrix
-    assert_eq!(error("3 + A", &d), "a number can't be added to or taken from a matrix");
+    assert_eq!(error("3 + A", &d), "a sum needs two values of the same shape; the number is ℝ, A is ℝ^(2×2)");
     assert_eq!(error("3/A", &d), "a number can't be divided by or raised to a matrix: use inverse(A)");
     assert_eq!(error("2^A", &d), "a number can't be divided by or raised to a matrix: use inverse(A)");
     // two vectors
     assert_eq!(error("v/w", &d), "a vector can't be divided by or raised to a vector");
     assert_eq!(error("v^w", &d), "a vector can't be divided by or raised to a vector");
     // a vector field is not a vector, and a matrix is not a field's argument
-    assert!(error("grad(f)", &d).contains("gives a vector field, not a point or vector"));
+    assert!(
+        error("grad(f)", &d).contains("grad(…) is a field in x, y: name its variables, g(x, y) = grad(…)")
+    );
     assert_eq!(error("grad(A)", &d), "a matrix isn't a vector: use A*v, or A[1, 2] for an entry");
 }
 

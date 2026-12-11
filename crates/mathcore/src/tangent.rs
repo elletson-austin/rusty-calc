@@ -7,6 +7,8 @@ use crate::equation::{Equation, parse_equation_with};
 use crate::lang::components::split_tuple;
 use crate::lang::error::{MathError, Result};
 use crate::linearization::{linear_expr, number, value_and_slopes};
+use crate::rules::{Argument, TypeRule, result_type};
+use crate::types::{Space, Type};
 use crate::work_out::parse_with;
 
 const USAGE: &str = "A tangent is written: tangent z = x^2 + y^2 at (1, 2), or tangent y = x^2 at 1";
@@ -78,20 +80,9 @@ pub fn parse_tangent_with(text: &str, defs: &Definitions) -> Result<Tangent> {
     };
     let surface = parse_equation_with(surface_text, defs)?;
     let inputs = &surface.inputs;
-    if inputs.is_empty() {
-        return Err(MathError::new(format!(
-            "'{}' has no input variable, so it has no tangent to draw at a point",
-            surface.text
-        )));
-    }
-    if coords.len() != inputs.len() {
-        let names: Vec<&str> = inputs.iter().map(|a| a.name()).collect();
-        let (count, written) = match names[..] {
-            [one] => ("1 number".to_string(), format!("{one} = a")),
-            _ => (format!("{} numbers", names.len()), format!("({})", names.join(", "))),
-        };
-        return Err(MathError::new(format!("The point is {count}, {written}; this has {}", coords.len())));
-    }
+    let point = Argument::new(None, Type::value(Space::reals(coords.len())));
+    let point = if coords.len() > 1 { point.as_a("point") } else { point };
+    result_type(TypeRule::Tangent, &[surface.argument(), point])?;
     let point = coords.iter().map(|c| number(&parse_with(c, defs)?)).collect::<Result<Vec<f64>>>()?;
     let names: Vec<&str> = inputs.iter().map(|a| a.name()).collect();
     let (height, slopes) = value_and_slopes(&surface.expr, &names, &point)?;

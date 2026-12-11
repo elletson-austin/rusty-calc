@@ -73,6 +73,29 @@ pub(crate) fn vector_operation(body: &str) -> Option<&'static str> {
     }
 }
 
+/// The name a field operation is taken of, when `body` is one such operation on a name and
+/// nothing else: `f` in `grad(f)`, `nabla f` and `dot(F, G)` (its first operand). A
+/// definition with no parameters of this body takes that name's (values.md, decision 10:
+/// `g = grad(f)`). Not `jacobian`, whose matrix keeps its inputs itself (R3a).
+pub(crate) fn operation_operand(body: &str) -> Option<&str> {
+    let body = body.trim();
+    let word: String = body.chars().take_while(char::is_ascii_alphabetic).collect();
+    let rest = body[word.len()..].trim_start();
+    let is_name = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '\'');
+    if word == "nabla" {
+        return is_name(rest).then_some(rest);
+    }
+    if !OPERATIONS.contains(&word.as_str()) || word == "jacobian" {
+        return None;
+    }
+    let inner = rest.strip_prefix('(')?.strip_suffix(')')?;
+    // one call: no parenthesis inside (an operand that is a name has none)
+    if inner.contains(['(', ')']) {
+        return None;
+    }
+    let first = inner.split(',').next()?.trim();
+    is_name(first).then_some(first)
+}
 /// `text` with the operands of field operations marked and the words that stand for one
 /// operation written as it (Step 9b): `div(F)` → `div(Fᵛ)` for each name that is a defined
 /// function (`functions`, vector fields among them), `nabla f` → `grad(fᵛ)`, and `|F|` with F

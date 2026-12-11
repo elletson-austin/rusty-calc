@@ -51,6 +51,7 @@ mod meaning;
 mod ode;
 mod parametric;
 mod restrict;
+mod rules;
 mod sampling;
 mod settled;
 mod shaped;
@@ -153,6 +154,7 @@ pub use restrict::{
     CompiledRestriction, MAX_COMPARISONS, MAX_RESTRICTIONS, Restriction, parse_restrictions,
     split_restrictions,
 };
+pub use rules::{Argument, Mismatch, TypeRule, result_type};
 pub use sampling::{
     ContourLevel, FieldSamples, Segment3, sample_contours, sample_curve, sample_field, sample_parametric,
     sample_surface,
