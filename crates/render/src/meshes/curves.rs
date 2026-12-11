@@ -109,18 +109,18 @@ pub(super) fn parametric_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 
 /// An ODE's solution from its point (Step 5b, docs/design/odes.md), joined step to step:
 /// in 3D, and in the xy view when it lies flat there (one equation, whose points are
-/// (x, y(x)), or a system of two variables). One equation without a range of its own runs
-/// across the x range shown. A blow-up ends it where the steps stopped being finite.
+/// (time, y), or a system of two variables). Its range is its own (R3e: never the view's).
+/// A blow-up ends it where the steps stopped being finite.
 pub(super) fn solution_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let solution = plot.solution_of().expect("a Plot with PlotKind::Solution has a solution");
     let system = solution.system();
-    let flat = system.independent() == "x" || system.dimension() == 2;
-    let x_range = match region {
-        Region::ThreeD(bounds) => bounds[0],
-        Region::Plane { plane: Plane::Xy, h_range, .. } if flat => h_range,
+    let flat = system.is_one_equation() || system.dimension() == 2;
+    match region {
+        Region::ThreeD(_) => {}
+        Region::Plane { plane: Plane::Xy, .. } if flat => {}
         Region::Plane { .. } => return None,
-    };
-    let points = solution.points(x_range);
+    }
+    let points = solution.points();
     let segments: Vec<Point> = points.windows(2).flat_map(|w| [w[0], w[1]]).collect();
     wide_lines(&segments, plot.color(), curve_width(region))
 }

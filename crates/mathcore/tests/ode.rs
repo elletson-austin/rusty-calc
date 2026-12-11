@@ -26,16 +26,27 @@ fn reading_prime_notation() {
     let s = ode("x' = y, y' = -x");
     assert_eq!(s.state(), ["x", "y"]);
     assert_eq!(s.independent(), "t");
-    // one equation in y is in x, as in a course's y' = f(x, y)
+    assert!(!s.is_one_equation());
+    // the time is read from the text (R3e, decision 7): the variable on the right that is
+    // neither a state variable nor a constant, t when there's none
     let s = ode("y' = x - y");
     assert_eq!(s.state(), ["y"]);
     assert_eq!(s.independent(), "x");
+    assert!(s.is_one_equation());
+    assert_eq!(ode("y' = t*y").independent(), "t");
+    assert_eq!(ode("y' = -y").independent(), "t");
+    assert_eq!(ode("x' = -x").state(), ["x"], "one equation in any name");
     // higher order: the state is y and its derivatives below the highest
     let s = ode("y'' = -y - 0.5*y'");
     assert_eq!(s.state(), ["y", "y'"]);
-    assert_eq!(s.independent(), "x");
+    assert_eq!(s.independent(), "t");
+    assert_eq!(ode("y'' = -y + cos(x)").independent(), "x");
     let s = ode("x' = sin(t)*y, y' = -x, z' = x*y");
     assert_eq!(s.state(), ["x", "y", "z"]);
+    assert!(s.uses_time());
+    // a constant isn't the time
+    let defs = Definitions::new(&[parse_definition("k = 2").unwrap()]).unwrap();
+    assert_eq!(parse_ode_with("y' = k*x*y", &defs).unwrap().independent(), "x");
     // what's a system and what isn't
     assert!(is_ode("x' = y, y' = -x"));
     assert!(is_ode("  y'' = -y"));
@@ -46,7 +57,6 @@ fn reading_prime_notation() {
 
 #[test]
 fn what_isnt_a_system() {
-    assert!(refused("x' = -x").contains("y'"), "{}", refused("x' = -x"));
     assert!(
         refused("x' = y, y' = z, z' = w, w' = x").contains("3"),
         "{}",
@@ -54,7 +64,12 @@ fn what_isnt_a_system() {
     );
     assert!(refused("x'' = -x, y'' = -y").contains("3"), "{}", refused("x'' = -x, y'' = -y"));
     assert!(refused("x' = y, x' = 2").contains("twice"), "{}", refused("x' = y, x' = 2"));
-    assert!(refused("x' = y, y' = a").contains("a"), "{}", refused("x' = y, y' = a"));
+    // two variables besides the state: one is the time, the other should be a constant
+    let two = refused("y' = x*t*y");
+    assert_eq!(
+        two,
+        "t and x are on the right, besides the state: one is the time, so define the other as a constant (x = 1)"
+    );
     assert!(refused("y'' = y''").contains("y''"), "{}", refused("y'' = y''"));
     assert!(refused("t' = 1, y' = t").contains("t"), "{}", refused("t' = 1, y' = t"));
     assert!(refused("x' = y, y'").contains("="), "{}", refused("x' = y, y'"));
@@ -174,7 +189,7 @@ fn solution_refused(system: &str, from: &str) -> String {
 fn a_system_starts_at_its_point() {
     // the oscillator from (1, 0): the unit circle, t from 0 to 10 by default, step 0.01
     let s = solution("x' = y, y' = -x", "(1, 0)");
-    let points = s.points((-10.0, 10.0));
+    let points = s.points();
     assert_eq!(points.len(), 1001);
     assert_eq!(points[0], [1.0, 0.0, 0.0]);
     for p in &points {
@@ -183,35 +198,41 @@ fn a_system_starts_at_its_point() {
     }
     // its own range, method and step, in any order
     let s = solution("x' = y, y' = -x", "(1, 0) for t from 0 to pi step 0.1 method euler");
-    let points = s.points((-10.0, 10.0));
+    let points = s.points();
     assert_eq!(points.len(), 33); // ⌈π/0.1⌉ = 32 steps of π/32, and the start
     assert_eq!(s.method(), Method::Euler);
     let last = points.last().unwrap();
     assert!(last[0] < -1.0, "Euler spirals out: {last:?}");
     // three state variables: in 3D
     let s = solution("x' = -y, y' = x, z' = 1", "(1, 0, 0) for t from 0 to 1");
-    assert_close(s.points((-10.0, 10.0)).last().unwrap()[2], 1.0, 0.0, 1e-12);
+    assert_close(s.points().last().unwrap()[2], 1.0, 0.0, 1e-12);
 }
 
 #[test]
-fn one_equation_crosses_the_view() {
-    // y' = y from (0, 1) is e^x, both ways from x = 0 to the view's edges
+fn one_equation_runs_from_its_start() {
+    // y' = y from (0, 1) is e^t, from t = 0 to 10 (R3e, decision 7: never the view's range)
     let s = solution("y' = y", "(0, 1)");
-    let points = s.points((-2.0, 3.0));
+    assert_eq!(s.range(), (0.0, 10.0));
+    let points = s.points();
+    assert_eq!(points[0], [0.0, 1.0, 0.0]);
+    assert_close(points.last().unwrap()[0], 10.0, 0.0, 1e-9);
+    // from its own start, forward: (2, 1) runs t from 2 to 12
+    assert_eq!(solution("y' = y", "(2, 1)").range(), (2.0, 12.0));
+    // a range of its own, both ways from the start
+    let s = solution("y' = y", "(0, 1) for t from -2 to 3");
+    let points = s.points();
     assert_close(points.first().unwrap()[0], -2.0, 0.0, 1e-9);
     assert_close(points.last().unwrap()[0], 3.0, 0.0, 1e-9);
     for p in &points {
         assert_close(p[1], p[0].exp(), 1e-8, 0.0);
     }
-    assert!(points.windows(2).all(|w| w[0][0] < w[1][0]), "in order along x");
-    // a range of its own instead of the view's
-    let s = solution("y' = y", "(0, 1) for x from -1 to 1");
-    let points = s.points((-100.0, 100.0));
-    assert_close(points.first().unwrap()[0], -1.0, 0.0, 1e-9);
-    assert_close(points.last().unwrap()[0], 1.0, 0.0, 1e-9);
-    // second order: (x0, y0, y0'); y'' = -y from (0, 0, 1) is sin(x)
-    let s = solution("y'' = -y", "(0, 0, 1)");
-    for p in s.points((-3.0, 3.0)) {
+    assert!(points.windows(2).all(|w| w[0][0] < w[1][0]), "in order along t");
+    // in x when x is on the right
+    let s = solution("y' = x*y", "(0, 1) for x from -1 to 1");
+    assert_close(s.points().last().unwrap()[1], 0.5f64.exp(), 1e-8, 0.0);
+    // second order: (t0, y0, y0'); y'' = -y from (0, 0, 1) is sin(t)
+    let s = solution("y'' = -y", "(0, 0, 1) for t from -3 to 3");
+    for p in s.points() {
         assert_close(p[1], p[0].sin(), 0.0, 1e-8);
     }
 }
@@ -223,7 +244,7 @@ fn what_a_from_line_refuses() {
         "{}",
         solution_refused("x' = y, y' = -x", "(1, 0, 0)")
     );
-    assert!(solution_refused("y' = y", "(1)").contains("(x0, y0)"), "{}", solution_refused("y' = y", "(1)"));
+    assert!(solution_refused("y' = y", "(1)").contains("(t0, y0)"), "{}", solution_refused("y' = y", "(1)"));
     assert!(
         solution_refused("x' = y, y' = -x", "1, 0").contains("("),
         "{}",
@@ -233,7 +254,7 @@ fn what_a_from_line_refuses() {
     assert!(solution_refused("x' = y, y' = -x", "(1, 0) step 0").contains("step"));
     assert!(solution_refused("x' = y, y' = -x", "(1, 0) step 1e-9").contains("steps"));
     assert!(solution_refused("x' = y, y' = -x", "(1, 0) for x from 0 to 1").contains("variable is t"));
-    assert!(solution_refused("y' = y", "(0, 1) for t from 0 to 1").contains("variable is x"));
+    assert!(solution_refused("y' = x*y", "(0, 1) for t from 0 to 1").contains("variable is x"));
     assert!(solution_refused("x' = y, y' = -x", "(a, 0)").contains("numbers"));
 }
 
@@ -300,15 +321,15 @@ fn a_phase_solution_is_drawn_as_y_and_y_prime() {
     // y'' = -y from y(0) = 2, y'(0) = 0: y = 2cos(x), y' = -2sin(x), the circle of radius 2
     let s = solution("y'' = -y", "(0, 2, 0) phase");
     assert!(s.is_phase());
-    let points = s.points((-100.0, 100.0));
+    let points = s.points();
     assert_eq!(points[0], [2.0, 0.0, 0.0]);
     for p in &points {
         assert_close(p[0].hypot(p[1]), 2.0, 0.0, 1e-8);
     }
-    // its own range doesn't follow the view: x from x0 to x0 + 10 unless given
+    // t from t0 to t0 + 10 unless given
     assert_eq!(points.len(), 1001);
-    let s = solution("y'' = -y", "(0, 2, 0) for x from 0 to pi phase step 0.1");
-    let last = *s.points((-1.0, 1.0)).last().unwrap();
+    let s = solution("y'' = -y", "(0, 2, 0) for t from 0 to pi phase step 0.1");
+    let last = *s.points().last().unwrap();
     assert_close(last[0], -2.0, 0.0, 1e-4); // y(π) = -2
     // without phase, the same line is the graph y(x)
     let s = solution("y'' = -y", "(0, 2, 0)");
@@ -356,16 +377,14 @@ fn a_solutions_settings_and_how_many_steps_it_may_take() {
     let from = |system: &str, line: &str| mathcore::parse_solution_with(&ode(system), line, &defs).unwrap();
     // a system: t from 0 to 10 by 0.01 (rk4) unless said; 10 / 0.1 = 100 steps
     let s = from("x' = y, y' = -x", "(1, 0) step 0.1");
-    assert_eq!((s.method(), s.step(), s.follows_the_view()), (Method::Rk4, 0.1, false));
+    assert_eq!((s.method(), s.step(), s.range()), (Method::Rk4, 0.1, (0.0, 10.0)));
     assert_eq!(s.max_steps(), 100);
-    // one equation with no range follows the view, up to VIEW_STEPS each way
+    // one equation with no range: from its start, 10 forward (R3e), 1000 steps of 0.01
     let s = from("y' = y", "(0, 1)");
-    assert!(s.follows_the_view());
     assert_eq!(s.step(), mathcore::DEFAULT_STEP);
-    assert_eq!(s.max_steps(), 2 * mathcore::VIEW_STEPS);
-    // a range of its own from x0 = 0: (0 - -1)/0.5 = 2 steps back and (2 - 0)/0.5 = 4 forward
-    let s = from("y' = y", "(0, 1) for x from -1 to 2 step 0.5");
-    assert!(!s.follows_the_view());
+    assert_eq!(s.max_steps(), 1000);
+    // a range of its own from t0 = 0: (0 - -1)/0.5 = 2 steps back and (2 - 0)/0.5 = 4 forward
+    let s = from("y' = y", "(0, 1) for t from -1 to 2 step 0.5");
     assert_eq!(s.max_steps(), 6);
 }
 
@@ -415,4 +434,36 @@ fn a_system_in_x_y_z_is_a_field_in_space() {
     // other names: which is which axis isn't said
     let named = system_field(&ode("u' = v, v' = w, w' = u")).unwrap_err();
     assert!(named.to_string().contains("u, v, w"), "{named}");
+}
+
+// ---- a named field is a system (R3e, decision 7) ------------------------------------------
+
+#[test]
+fn a_named_field_is_the_system_of_its_components() {
+    let defs = Definitions::new(&[
+        parse_definition("k = 2").unwrap(),
+        parse_definition("F(x, y) = (y, -k*x)").unwrap(),
+    ])
+    .unwrap();
+    let s = mathcore::system_of("F", &defs).unwrap();
+    assert_eq!(
+        (s.text.as_str(), s.state(), s.independent()),
+        ("F", &["x".to_string(), "y".to_string()][..], "t")
+    );
+    assert!(!s.is_one_equation() && !s.uses_time());
+    let rates: Vec<String> = s.rates().iter().map(ToString::to_string).collect();
+    assert_eq!(rates, ["y", "-2*x"]);
+    // it steps as the same system written in prime notation
+    let written = parse_ode_with("x' = y, y' = -2*x", &defs).unwrap();
+    let a = end(&s, Method::Rk4, 0.0, &[1.0, 0.0], 1.0, 100);
+    let b = end(&written, Method::Rk4, 0.0, &[1.0, 0.0], 1.0, 100);
+    assert_eq!(a, b);
+    // a solution from a point, its field in the plane, its particles' flow
+    let from = mathcore::parse_solution_with(&s, "(1, 0)", &defs).unwrap();
+    assert_eq!(from.range(), (0.0, 10.0));
+    assert_eq!(mathcore::plane_field(&s, false).unwrap().at(1.0, 2.0), (2.0, -2.0));
+    assert!(mathcore::particle_flow(&s, false).is_ok());
+    // anything else is read as prime notation
+    assert_eq!(mathcore::system_of("x' = y, y' = -x", &defs).unwrap().state(), ["x", "y"]);
+    assert!(mathcore::system_of("G", &defs).is_err());
 }

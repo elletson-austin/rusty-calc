@@ -120,7 +120,8 @@ fn show_prints_a_vector_and_components_work_in_formulas() {
 #[test]
 fn the_plus_menu_offers_arrows_on_a_working_vector_row() {
     let (d, ids) = doc(&["F(x, y, z) = (x, y, z)", "a = 2", "H(x, y) = (x, q)"]);
-    assert_eq!(subplot_choices(&d, ids[0]), [Subplot::Arrows]);
+    // a field in space: its arrows, and a system's solutions and particles (R3e)
+    assert_eq!(subplot_choices(&d, ids[0]), [Subplot::From, Subplot::Arrows, Subplot::Particles]);
     assert_eq!(subplot_choices(&d, ids[1]), []);
     assert_eq!(subplot_choices(&d, ids[2]), []);
     let out = add_subplot(&d, ids[0], Subplot::Arrows);

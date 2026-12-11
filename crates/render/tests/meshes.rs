@@ -1052,12 +1052,13 @@ fn a_solution_is_drawn_step_to_step() {
 }
 
 #[test]
-fn one_equations_solution_spans_the_view() {
+fn one_equations_solution_runs_its_own_range_not_the_views() {
+    // from its start, t from 0 to 10 (R3e, decision 7), whatever the view shows
     let growth = solution("y' = y", "(0, 1)");
     let vertices = lines(plot_mesh(&growth, plane(Plane::Xy, (-3.0, 2.0), (-1.0, 8.0))));
     let xs: Vec<f32> = vertices.iter().map(|v| v.position[0]).collect();
     assert!(
-        close(xs[0], -3.0, 1e-4) && close(*xs.last().unwrap(), 2.0, 1e-4),
+        close(xs[0], 0.0, 1e-4) && close(*xs.last().unwrap(), 10.0, 1e-4),
         "{} … {}",
         xs[0],
         xs.last().unwrap()

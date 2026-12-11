@@ -114,8 +114,8 @@ pub use numeric::ticks::nice_spacing;
 pub use numeric::wgsl::MAX_WGSL_NODES;
 pub use ode::{
     Cloud, DEFAULT_RANGE, DEFAULT_STEP, MAX_PARTICLES, MAX_STATE, OdeSystem, ParticleFlow, PlaneField,
-    Solution, VIEW_STEPS, is_ode, parse_ode_with, parse_solution_with, particle_flow, plane_field,
-    seed_points, system_field,
+    Solution, is_ode, parse_ode_with, parse_solution_with, particle_flow, plane_field, seed_points,
+    system_field, system_of,
 };
 pub use solve::{Answer, NumericRoots, solve_in, solve_with};
 

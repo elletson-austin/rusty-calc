@@ -212,8 +212,8 @@ fn field_line(plot: &Plot, field: &PlaneField, plane: Plane, x: f64, y: f64) -> 
     let system = field.system();
     let shown = if !(fx.is_finite() && fy.is_finite()) {
         None
-    } else if system.independent() == "x" && !field.is_phase() {
-        Some(format!("y' = {}", significant(fy)))
+    } else if system.is_one_equation() && !field.is_phase() {
+        Some(format!("{}' = {}", system.state()[0], significant(fy)))
     } else {
         let s = system.state();
         Some(format!("({}', {}') = ({}, {})", s[0], s[1], significant(fx), significant(fy)))

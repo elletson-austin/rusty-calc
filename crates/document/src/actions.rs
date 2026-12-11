@@ -735,8 +735,10 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
     if way == Subplot::Morph {
         return crate::subplots::morph_line(doc, index, next_color(doc));
     }
+    // a solution's line writes its range, in the system's time (R3e, decision 7)
+    let range = if way == Subplot::From { crate::subplots::range_words(doc, line) } else { String::new() };
     way.candidates().iter().find_map(|text| {
-        let (new_doc, id) = doc.insert_line(index, Line::new(1, *text, next_color(doc)));
+        let (new_doc, id) = doc.insert_line(index, Line::new(1, format!("{text}{range}"), next_color(doc)));
         let reading = new_doc.reading_of(id)?;
         if !matches!(reading.item, Item::Plot(_)) || reading.warning.is_some() {
             return None;

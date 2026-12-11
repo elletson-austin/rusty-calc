@@ -372,3 +372,36 @@ The questions:
   "+" menu writes guards for the search, `critical points {-10 <= x <= 10}{-10 <= y <= 10}`,
   as a tangent's; a bare line searches the view. (3) Always the line's guards, none meaning
   the default box. Recommended: (2).
+
+## R3e as built (2026-12-11): ODEs, time from the text, fields as systems
+
+- **The time is read from the text** (`ode.rs`, `time_of`): after the rates are parsed and
+  the constants inlined, the free variables that aren't state are counted. None: t (and t
+  can't then be a state: `t' = 1, y' = t` stays refused). One: it. Two or more: "t and x
+  are on the right, besides the state: one is the time, so define the other as a
+  constant (x = 1)". A primed name left over (`y' = y''`) keeps its own message. "One
+  equation must be in y" is gone with the convention: `x' = -x` is one equation in t.
+  `OdeSystem` knows `is_one_equation()` (drawn as (time, y), the old `independent() ==
+  "x"` test everywhere: render's solution mesh and readout, document's `in_space`) and
+  `uses_time()`.
+- **Changed answers, on purpose:** `y'' = -y` is now in t (was x); `y' = y` from (0, 1)
+  is t from 0 to 10. A second-order equation's messages say t: "phase draws … uses t".
+- **A named field is a system** (`system_of(text, defs)`): a name in `defs.vectors()` is
+  read as the system of its components, its inputs the state, the time from `time_of` (a
+  field has none on its right unless one of its constants is called t), `text` the name;
+  anything else goes to `parse_ode_with`. `reading.rs`'s refusal ("draws a system's
+  solutions so far, not a named field's") is gone, and `from`/`slopes`/`particles` (and a
+  phase or a 3D field's arrows) all go through `system_of`. `g = grad(f)` then `from (1, 1)`
+  draws a gradient flow line. The "+" menu offers a field the same lines as a system
+  (`[From, Arrows, Slopes, Particles]` in the plane, `[From, Arrows, Particles]` in space).
+- **The fixed range** (`ode/solution.rs`, split out of `ode.rs` at the 800-line cap):
+  `Solution::range` is no longer optional and `points()` takes no view. A system without a
+  range runs t over `DEFAULT_RANGE` = (0, 10) from its point. One equation `(t0, y0)` runs
+  t0 to t0 + 10, forward (my choice: decision 7 says "t from 0 to 10, the same for every
+  system", but one equation's start carries its own time; starting at 0 when t0 = 2 would
+  step backwards from the start, so it's "10 from the start"). `VIEW_STEPS` and
+  `follows_the_view` are gone; `PlotKind::Solution`'s cost is `2 * MAX_STEPS`.
+- **The "+" menu writes the range** (`subplots::range_words`): `from (0, 1) for x from 0
+  to 10` under `y' = x - y`, `from (0, 1, 0) for t from 0 to 10` under `y'' = -y`.
+- **Not done here:** "a system is typed and checked by the same table" (decision 7's
+  second point) beyond what R3c already did; a system's `ℝ × ℝⁿ → ℝⁿ` type shows with R3h.

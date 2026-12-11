@@ -6,8 +6,8 @@
 
 use mathcore::{
     ConstrainedSurface, Definitions, Equation, Hessdet, MathError, Parametric, PlaneField, Restriction,
-    Result, Solution, Tag, Tangent, is_parametric, parse_equation_with, parse_hessdet_with, parse_ode_with,
-    parse_parametric_with, parse_solution_with, parse_tangent_with, plane_field, vector_field,
+    Result, Solution, Tag, Tangent, is_parametric, parse_equation_with, parse_hessdet_with,
+    parse_parametric_with, parse_solution_with, parse_tangent_with, plane_field, system_of, vector_field,
 };
 
 pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
@@ -667,7 +667,7 @@ impl Plot {
             // a new system, from the same point
             PlotKind::Solution => {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
-                let system = parse_ode_with(text, defs)?;
+                let system = system_of(text, defs)?;
                 Plot::solution(parse_solution_with(&system, from, defs)?, self.color)?
             }
             // another graph's ∇f
@@ -682,7 +682,7 @@ impl Plot {
             PlotKind::Arrows { .. } | PlotKind::Slopes => {
                 let phase =
                     self.field_of().expect("a Plot with PlotKind::Arrows or Slopes has a field").is_phase();
-                Plot::field(plane_field(&parse_ode_with(text, defs)?, phase)?, self.color, self.kind)?
+                Plot::field(plane_field(&system_of(text, defs)?, phase)?, self.color, self.kind)?
             }
             // an arrow is always a named point's or vector's, taken care of above
             PlotKind::Arrow => {
@@ -694,7 +694,7 @@ impl Plot {
             // a new system, the same particles
             PlotKind::Particles => {
                 let options = self.particles_of().expect("a Plot with PlotKind::Particles has them").options;
-                Plot::particles(&parse_ode_with(text, defs)?, options, self.color)?
+                Plot::particles(&system_of(text, defs)?, options, self.color)?
             }
         };
         Ok(plot)

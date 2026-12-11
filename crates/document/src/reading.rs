@@ -21,8 +21,8 @@
 
 use mathcore::{
     Definition, Definitions, MathError, Problem, Type, formula_type, is_definition, is_ode, is_parametric,
-    meaning, parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions,
-    parse_solution_with, parse_tangent_with, plane_field, split_restrictions, split_tangent_text,
+    meaning, parse_equation_with, parse_hessdet_with, parse_restrictions, parse_solution_with,
+    parse_tangent_with, plane_field, split_restrictions, split_tangent_text, system_of,
 };
 
 mod blocks;
@@ -183,13 +183,7 @@ pub(crate) fn draw(
             formula.trim()
         )));
     }
-    if field_style && named_field && !matches!(style, Style::Arrows { .. }) {
-        return Err(MathError::new(format!(
-            "{} draws a system's solutions so far, not a named field's: write {} as a system, x' = …, y' = …",
-            style.short_form_word(),
-            formula.trim()
-        )));
-    }
+    // a named field draws as the system it is (R3e, decision 7): `system_of`
     match style {
         Style::Plot { colormap: false } => Plot::from_text(formula, defs, color),
         Style::Plot { colormap: true } => {
@@ -217,7 +211,7 @@ pub(crate) fn draw(
         Style::Critical => Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Critical),
         Style::Extrema { on } => Plot::extrema(&parse_equation_with(formula, defs)?, on, defs, color),
         Style::Solution { from } => {
-            let system = parse_ode_with(formula, defs)?;
+            let system = system_of(formula, defs)?;
             Plot::solution(parse_solution_with(&system, from, defs)?, color)
         }
         // a vector field's name draws that field (Step 9a), and so does a system in x, y, z
@@ -231,14 +225,14 @@ pub(crate) fn draw(
             Err(MathError::new("density is for a vector field's arrows, F(x, y) = (…, …)"))
         }
         Style::Arrows { normed, phase, density: None } => Plot::field(
-            plane_field(&parse_ode_with(formula, defs)?, *phase)?,
+            plane_field(&system_of(formula, defs)?, *phase)?,
             color,
             PlotKind::Arrows { normed: *normed },
         ),
         Style::Slopes { phase } => {
-            Plot::field(plane_field(&parse_ode_with(formula, defs)?, *phase)?, color, PlotKind::Slopes)
+            Plot::field(plane_field(&system_of(formula, defs)?, *phase)?, color, PlotKind::Slopes)
         }
-        Style::Particles(options) => Plot::particles(&parse_ode_with(formula, defs)?, *options, color),
+        Style::Particles(options) => Plot::particles(&system_of(formula, defs)?, *options, color),
         // a named point, vector or matrix (Steps 9c, 9e), taken care of at the top
         Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen => {
             crate::shaped_plot::draw_shaped(formula, style, defs, color)

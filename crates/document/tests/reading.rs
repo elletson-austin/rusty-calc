@@ -353,7 +353,7 @@ fn a_system_is_drawn_by_its_from_lines() {
 #[test]
 fn systems_and_from_lines_say_whats_wrong() {
     let r = read_texts(&[
-        "x' = y, y' = q",
+        "x' = y*q, y' = t",
         "x' = y, y' = -x",
         "    plot",
         "    from (1, 2, 3)",
@@ -361,7 +361,8 @@ fn systems_and_from_lines_say_whats_wrong() {
         "z = x*y",
         "    from (1, 2)",
     ]);
-    assert!(error(&r, 0).contains("q"), "{}", error(&r, 0));
+    // two variables besides the state: which is the time? (R3e, decision 7)
+    assert!(error(&r, 0).contains("q and t are on the right"), "{}", error(&r, 0));
     // a plain plot is the type's default: a system's arrows (R3c)
     assert_eq!(kind(&r, 2), PlotKind::Arrows { normed: false });
     assert!(error(&r, 3).contains("2 numbers"), "{}", error(&r, 3));
@@ -603,4 +604,26 @@ fn every_word_of_a_drawing_line_is_known() {
             );
         }
     }
+}
+
+#[test]
+fn a_named_field_draws_as_a_system() {
+    // R3e (decision 7): a field takes from, slopes and particles, as a system does; the
+    // gradient's flow lines come free
+    let r = read_texts(&[
+        "F(x, y) = (y, -x)",
+        "    from (1, 0)",
+        "    slopes",
+        "    particles",
+        "f(x, y) = x^2 + y^2",
+        "g = grad(f)",
+        "    from (1, 1) for t from 0 to 1",
+        "y' = x*t*y",
+    ]);
+    assert_eq!(kind(&r, 1), PlotKind::Solution);
+    assert_eq!(kind(&r, 2), PlotKind::Slopes);
+    assert_eq!(kind(&r, 3), PlotKind::Particles);
+    assert_eq!(kind(&r, 6), PlotKind::Solution);
+    // two variables besides the state: the time is one, the other a constant
+    assert!(error(&r, 7).contains("t and x are on the right"), "{}", error(&r, 7));
 }

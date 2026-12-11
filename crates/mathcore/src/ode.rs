@@ -1,12 +1,16 @@
 //! ODE systems in prime notation (Step 5a, docs/design/odes.md, decision 1), read into an
-//! `OdeSystem`: its state, its independent variable and its rates, compiled for stepping
-//! (`numeric/ode.rs`).
+//! `OdeSystem`: its state, its time and its rates, compiled for stepping (`numeric/ode.rs`).
 //!
 //! ```text
 //! x' = y, y' = -x          state (x, y), in t         rates (y, −x)
 //! y' = x - y               state (y), in x            a course's y′ = f(x, y)
-//! y'' = -y - 0.5*y'        state (y, y′), in x        rates (y′, −y − 0.5·y′)
+//! y' = t*y                 state (y), in t
+//! y'' = -y - 0.5*y'        state (y, y′), in t        rates (y′, −y − 0.5·y′)
 //! ```
+//!
+//! The time is read from the text (R3e, decision 7): the variable on the right that is
+//! neither a state variable nor a constant; with none, t; with two, an error naming them.
+//! A named vector field `F(x, y) = (…)` is a system too (`system_of`): x′ = F₁, y′ = F₂.
 //!
 //! An equation of order k gives k state variables, the name and its derivatives below the
 //! k-th (`y'` is a variable to the tokenizer). At most 3 in all: they're drawn on the axes.
@@ -17,10 +21,10 @@ use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::compile;
-use crate::numeric::ode::{MAX_STEPS, Method, Rates};
+use crate::numeric::ode::{Method, Rates};
 use crate::numeric::random::Random;
 use crate::numeric::wgsl::{wgsl_rates, wgsl_slope_rates};
-use crate::parametric::{number_in, range_texts_in, split_tuple};
+use crate::parametric::split_tuple;
 use crate::vector::VectorField;
 use crate::work_out::{parse_naming_constants, parse_with};
 
@@ -30,10 +34,13 @@ pub const MAX_STATE: usize = 3;
 /// A system s′ = f(t, s), read from prime notation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OdeSystem {
-    /// As typed.
+    /// As typed (a named field's name).
     pub text: String,
     state: Vec<String>,
     independent: String,
+    /// One equation (of any order), drawn over (time, its state): `y' = x - y`'s solutions
+    /// are graphs y(x), its field a course's slope field. A system's are in its state.
+    one_equation: bool,
     rates: Vec<Expr>,
     compiled: Rates,
     /// The rates read again with each defined constant left as its name, for the GPU's text
@@ -48,10 +55,23 @@ impl OdeSystem {
         &self.state
     }
 
-    /// `t` for a system, `x` for one equation in y.
+    /// The time, read from the text (R3e): `x` for `y' = x - y`, `t` for `y' = t*y` and for
+    /// a system or an equation with no time on the right.
     #[must_use]
     pub fn independent(&self) -> &str {
         &self.independent
+    }
+
+    /// Whether it's one equation (of any order), drawn over (time, its state).
+    #[must_use]
+    pub fn is_one_equation(&self) -> bool {
+        self.one_equation
+    }
+
+    /// Whether the rates use the time: then the field changes as time goes.
+    #[must_use]
+    pub fn uses_time(&self) -> bool {
+        self.rates.iter().any(|rate| free_vars(rate).contains(&self.independent))
     }
 
     /// The rate of each state variable, with definitions inlined.
@@ -214,7 +234,12 @@ fn naming_constants(
         rates.extend((1..order).map(|j| Expr::var(&nth(name, j))));
         rates.push(parse_naming_constants(rhs, defs)?);
     }
-    // what's free beyond the inputs is the constants (unknown names were refused already)
+    named_rates(rates, defs, inputs)
+}
+
+/// `rates`, written with constants as names, and the constants they use with their values:
+/// what's free beyond `inputs` (unknown names were refused already).
+fn named_rates(rates: Vec<Expr>, defs: &Definitions, inputs: &[&str]) -> Result<NamedRates> {
     let names: BTreeSet<String> =
         rates.iter().flat_map(free_vars).filter(|v| !inputs.contains(&v.as_str())).collect();
     let mut constants = Vec::with_capacity(names.len());
@@ -225,7 +250,9 @@ fn naming_constants(
     Ok(NamedRates { rates, constants })
 }
 
-/// Reads `x' = f, y' = g[, z' = h]`, inlining `defs`.
+/// Reads `x' = f, y' = g[, z' = h]`, inlining `defs`. The time is the variable on the right
+/// that is neither a state variable nor a constant (R3e, decision 7): `y' = x - y` is in x,
+/// `y' = t*y` in t; none, t; two, an error naming them.
 pub fn parse_ode_with(text: &str, defs: &Definitions) -> Result<OdeSystem> {
     let text = text.trim();
     // the equations, split at the commas outside parentheses
@@ -250,22 +277,8 @@ pub fn parse_ode_with(text: &str, defs: &Definitions) -> Result<OdeSystem> {
             "a system has at most {MAX_STATE} state variables (they're drawn on the axes); this has {size}"
         )));
     }
-    let independent = match equations.as_slice() {
-        [('y', ..)] => "x",
-        [_] => {
-            return Err(MathError::new(
-                "one equation is written in y, as y' = f(x, y); a system has two or three",
-            ));
-        }
-        _ => "t",
-    };
     let mut state = Vec::new();
     for &(name, order, _) in &equations {
-        if name.to_string() == independent {
-            return Err(MathError::new(format!(
-                "{independent} is the independent variable here, so {name}' can't be given"
-            )));
-        }
         if defs.order().iter().any(|d| *d == name.to_string()) {
             return Err(MathError::new(format!("{name} is defined, so it can't be a state variable")));
         }
@@ -274,22 +287,11 @@ pub fn parse_ode_with(text: &str, defs: &Definitions) -> Result<OdeSystem> {
     let mut rates = Vec::new();
     for &(name, order, rhs) in &equations {
         rates.extend((1..order).map(|j| Expr::var(&nth(name, j))));
-        let rate = parse_with(rhs, defs)?;
-        let unknown: Vec<String> =
-            free_vars(&rate).into_iter().filter(|v| v != independent && !state.contains(v)).collect();
-        if !unknown.is_empty() {
-            let known: Vec<&str> =
-                std::iter::once(independent).chain(state.iter().map(String::as_str)).collect();
-            return Err(MathError::new(format!(
-                "unknown variable(s) {} in {}': this system uses {}",
-                unknown.join(", "),
-                nth(name, order),
-                known.join(", ")
-            )));
-        }
-        rates.push(rate);
+        rates.push(parse_with(rhs, defs)?);
     }
-    let inputs: Vec<&str> = std::iter::once(independent).chain(state.iter().map(String::as_str)).collect();
+    let independent = time_of(&rates, &state)?;
+    let inputs: Vec<&str> =
+        std::iter::once(independent.as_str()).chain(state.iter().map(String::as_str)).collect();
     let compiled = rates.iter().map(|r| compile(r, &inputs)).collect::<Result<Vec<_>>>()?;
     // read with names where that works out; where it doesn't (a symbolic constant can grow
     // an `expand` past its limit), the values stay in the text, as before G4
@@ -298,7 +300,70 @@ pub fn parse_ode_with(text: &str, defs: &Definitions) -> Result<OdeSystem> {
     Ok(OdeSystem {
         text: text.to_string(),
         state,
-        independent: independent.to_string(),
+        independent,
+        one_equation: equations.len() == 1,
+        rates,
+        compiled: Rates::new(compiled),
+        named,
+    })
+}
+
+/// The time of a system with these `rates` (constants inlined) over `state`: the variable
+/// on the right that isn't a state variable; t when there's none.
+fn time_of(rates: &[Expr], state: &[String]) -> Result<String> {
+    let others: BTreeSet<String> = rates.iter().flat_map(free_vars).filter(|v| !state.contains(v)).collect();
+    if let Some(primed) = others.iter().find(|v| v.contains('\'')) {
+        return Err(MathError::new(format!(
+            "{primed} isn't a variable of this system ({}), and a derivative can't be its time",
+            state.join(", ")
+        )));
+    }
+    match others.len() {
+        0 if state.iter().any(|s| s == "t") => Err(MathError::new(
+            "t is the time when none is on the right, so t' can't be given: name the state otherwise",
+        )),
+        0 => Ok("t".to_string()),
+        1 => Ok(others.into_iter().next().expect("one")),
+        _ => {
+            let names: Vec<String> = others.into_iter().collect();
+            Err(MathError::new(format!(
+                "{} are on the right, besides the state: one is the time, so define the other as a constant ({} = 1)",
+                names.join(" and "),
+                names[names.len() - 1]
+            )))
+        }
+    }
+}
+
+/// The system `text` is: prime notation (`x' = y, y' = -x`), or a named vector field's
+/// (R3e, decision 7: `F(x, y) = (…)` is x′ = F₁, y′ = F₂ in t), so a field takes `from`,
+/// `slopes` and `particles` as a system does.
+pub fn system_of(text: &str, defs: &Definitions) -> Result<OdeSystem> {
+    let name = text.trim();
+    let (Some((params, parts)), Some((_, named))) =
+        (defs.vector(name), defs.vector_as(name, crate::defined::Constants::Names))
+    else {
+        return parse_ode_with(text, defs);
+    };
+    let state: Vec<String> = params.to_vec();
+    if state.len() > MAX_STATE {
+        return Err(MathError::new(format!(
+            "{name} has {} variables; a system at most {MAX_STATE}",
+            state.len()
+        )));
+    }
+    let rates: Vec<Expr> = parts.into_iter().cloned().collect();
+    let independent = time_of(&rates, &state)?;
+    let inputs: Vec<&str> =
+        std::iter::once(independent.as_str()).chain(state.iter().map(String::as_str)).collect();
+    let compiled = rates.iter().map(|r| compile(r, &inputs)).collect::<Result<Vec<_>>>()?;
+    let named = named_rates(named.into_iter().cloned().collect(), defs, &inputs)
+        .unwrap_or_else(|_| NamedRates { rates: rates.clone(), constants: Vec::new() });
+    Ok(OdeSystem {
+        text: name.to_string(),
+        state,
+        independent,
+        one_equation: false,
         rates,
         compiled: Rates::new(compiled),
         named,
@@ -369,22 +434,21 @@ impl PlaneField {
 
 /// The field of `system` in the plane, or in its phase plane when `phase` (5d).
 ///
-/// Without `phase`: one first-order equation y′ = f(x, y) (its field is (1, f), a course's
-/// slope field), or a system of two variables that doesn't use t (F = (f, g)). With it: a
-/// second-order equation y″ = f(y, y′) that doesn't use x, F = (y′, f). Refused, saying
-/// why: three variables, second order without `phase`, a system that uses t or a phase
-/// plane that uses x (their fields change as they go), and `phase` on anything but second
-/// order.
+/// Without `phase`: one first-order equation y′ = f(x, y) (its field is (1, f) over (time,
+/// y), a course's slope field), or a system of two variables that doesn't use its time
+/// (F = (f, g)). With it: a second-order equation y″ = f(y, y′) that doesn't use its time,
+/// F = (y′, f). Refused, saying why: three variables, second order without `phase`, a
+/// system or a phase plane that uses its time (their fields change as they go), and
+/// `phase` on anything but second order.
 pub fn plane_field(system: &OdeSystem, phase: bool) -> Result<PlaneField> {
     let n = system.dimension();
-    let one_equation = system.independent() == "x";
-    let uses = |var: &str| system.rates.iter().any(|rate| free_vars(rate).contains(var));
-    let of = match (one_equation, n, phase) {
+    let time = system.independent();
+    let of = match (system.is_one_equation(), n, phase) {
         (true, 2, true) => {
-            if uses("x") {
-                return Err(MathError::new(
-                    "this equation uses x, so its phase field changes with x: draw its solutions with from (x0, y0, y0') phase",
-                ));
+            if system.uses_time() {
+                return Err(MathError::new(format!(
+                    "this equation uses {time}, so its phase field changes with {time}: draw its solutions with from ({time}0, y0, y0') phase"
+                )));
             }
             FieldOf::Phase
         }
@@ -401,10 +465,10 @@ pub fn plane_field(system: &OdeSystem, phase: bool) -> Result<PlaneField> {
             )));
         }
         (false, 2, false) => {
-            if uses("t") {
-                return Err(MathError::new(
-                    "this system uses t, so its field changes with time: draw its solutions with from (a, b)",
-                ));
+            if system.uses_time() {
+                return Err(MathError::new(format!(
+                    "this system uses {time}, so its field changes with time: draw its solutions with from (a, b)"
+                )));
             }
             FieldOf::System
         }
@@ -486,18 +550,18 @@ impl ParticleFlow {
 }
 
 /// The flow of `system`'s particles, in its phase plane when `phase`. Refused, saying why:
-/// second order without `phase` (a graph y(x) doesn't flow), a phase plane that uses x,
-/// `phase` on anything but second order, an equation of order 3, or rates the GPU can't
-/// run (gamma, an integral, …).
+/// second order without `phase` (a graph y(x) doesn't flow), a phase plane that uses its
+/// time, `phase` on anything but second order, an equation of order 3, or rates the GPU
+/// can't run (gamma, an integral, …).
 pub fn particle_flow(system: &OdeSystem, phase: bool) -> Result<ParticleFlow> {
     let n = system.dimension();
-    let one_equation = system.independent() == "x";
-    let of = match (one_equation, n, phase) {
+    let time = system.independent();
+    let of = match (system.is_one_equation(), n, phase) {
         (true, 2, true) => {
-            if system.rates.iter().any(|rate| free_vars(rate).contains("x")) {
-                return Err(MathError::new(
-                    "this equation uses x, so its phase plane changes with x: particles can't flow in it",
-                ));
+            if system.uses_time() {
+                return Err(MathError::new(format!(
+                    "this equation uses {time}, so its phase plane changes with {time}: particles can't flow in it"
+                )));
             }
             FlowOf::Phase
         }
@@ -533,206 +597,9 @@ pub fn particle_flow(system: &OdeSystem, phase: bool) -> Result<ParticleFlow> {
 /// What `phase` is for, when it's used on something else.
 const PHASE_USAGE: &str = "phase draws a second-order equation y'' = … in its (y, y') plane";
 
-// ---- solutions: `from` lines (Step 5b) ----------------------------------------------
+mod solution;
 
-/// The step size h when none is given.
-pub const DEFAULT_STEP: f64 = 0.01;
-/// A system's t range when none is given.
-pub const DEFAULT_RANGE: (f64, f64) = (0.0, 10.0);
-/// The most steps one equation takes each way across the view, without a range of its own:
-/// zoomed far out, the curve stops there (at h = 0.01, 200 units from its start).
-pub const VIEW_STEPS: usize = 20_000;
-
-/// One solution of a system, from an indented line `from (…) [for t from a to b]
-/// [method euler|rk2|rk4] [step h] [phase]` (docs/design/odes.md, the drawing styles):
-///
-/// - a **system** (in t) starts at the point, its state at t = a, and goes to t = b
-///   (0 to 10 unless given; b < a goes backwards);
-/// - **one equation** (in x) starts at (x0, y0[, y0′]) and goes both ways from x0 to the
-///   ends of its range: the view's x range unless `for x from a to b` is given.
-/// - with **`phase`** (a second-order equation, 5d), the same solution is drawn as (y, y')
-///   in its phase plane, x from x0 to x0 + 10 unless `for x from a to b` is given (the
-///   view's x range means nothing there: the screen's x axis is y).
-///
-/// h is the step size (0.01 unless given), the h of "Euler with h = 0.1": the same however
-/// the view moves. Each stretch takes ⌈length/h⌉ equal steps, so it ends exactly at its end.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Solution {
-    /// The `from` line's text after `from`.
-    pub text: String,
-    system: OdeSystem,
-    /// The independent variable's value at the start.
-    at: f64,
-    start: Vec<f64>,
-    range: Option<(f64, f64)>,
-    method: Method,
-    step: f64,
-    /// Drawn in the phase plane, (y, y'): only for a second-order equation.
-    phase: bool,
-}
-
-impl Solution {
-    #[must_use]
-    pub fn system(&self) -> &OdeSystem {
-        &self.system
-    }
-
-    #[must_use]
-    pub fn method(&self) -> Method {
-        self.method
-    }
-
-    /// The step size h.
-    #[must_use]
-    pub fn step(&self) -> f64 {
-        self.step
-    }
-
-    /// Whether it's drawn in the phase plane (5d), as (y, y').
-    #[must_use]
-    pub fn is_phase(&self) -> bool {
-        self.phase
-    }
-
-    /// Whether its range is the view's: one equation with no `for x from …`.
-    #[must_use]
-    pub fn follows_the_view(&self) -> bool {
-        self.range.is_none() && self.system.independent() == "x"
-    }
-
-    /// How many steps drawing it takes at most, for a cost check: the most a view-wide
-    /// stretch can take is `VIEW_STEPS` each way.
-    #[must_use]
-    pub fn max_steps(&self) -> usize {
-        match self.range {
-            Some((a, b)) => steps_for(self.at, a, self.step) + steps_for(self.at, b, self.step),
-            None if self.follows_the_view() => 2 * VIEW_STEPS,
-            None => unreachable!("a system always has a range"),
-        }
-    }
-
-    /// The points of the curve, ending early where the solution blows up. A system's state
-    /// is the point ((x, y) at z = 0 for two variables); one equation's is (x, y(x), 0), or
-    /// (y, y', 0) in the phase plane.
-    /// `view` is the x range shown, for one equation without a range of its own.
-    #[must_use]
-    pub fn points(&self, view: (f64, f64)) -> Vec<[f64; 3]> {
-        let as_point = |(t, s): &(f64, Vec<f64>)| -> [f64; 3] {
-            if self.phase {
-                [s[0], s[1], 0.0]
-            } else if self.system.independent() == "x" {
-                [*t, s[0], 0.0]
-            } else {
-                [s[0], s[1], s.get(2).copied().unwrap_or(0.0)]
-            }
-        };
-        let stretch = |to: f64| -> Vec<(f64, Vec<f64>)> {
-            let steps = steps_for(self.at, to, self.step).min(if self.follows_the_view() {
-                VIEW_STEPS
-            } else {
-                MAX_STEPS
-            });
-            if steps == 0 {
-                return vec![(self.at, self.start.clone())];
-            }
-            // checked when read: the start fits, the steps are within the limits
-            self.system.trajectory(self.method, self.at, &self.start, to, steps).unwrap_or_default()
-        };
-        if self.system.independent() == "x" {
-            let (lo, hi) = self.range.unwrap_or(view);
-            let mut back: Vec<[f64; 3]> = stretch(lo.min(self.at)).iter().map(as_point).collect();
-            back.reverse();
-            let ahead = stretch(hi.max(self.at));
-            back.extend(ahead.iter().skip(1).map(as_point));
-            back
-        } else {
-            let (_, b) = self.range.expect("a system always has a range");
-            stretch(b).iter().map(as_point).collect()
-        }
-    }
-}
-
-/// ⌈|to − from|/h⌉: the steps from one end to the other (0 when they're the same).
-fn steps_for(from: f64, to: f64, h: f64) -> usize {
-    let n = ((to - from).abs() / h).ceil();
-    if n >= MAX_STEPS as f64 { MAX_STEPS + 1 } else { n as usize }
-}
-
-/// Reads a `from` line's text after `from`, for `system`, inlining `defs`.
-pub fn parse_solution_with(system: &OdeSystem, text: &str, defs: &Definitions) -> Result<Solution> {
-    let text = text.trim();
-    let one_equation = system.independent() == "x";
-    let shape = if one_equation {
-        let derivatives: Vec<String> = system.state().iter().skip(1).map(|s| format!("{s}0")).collect();
-        let tail = derivatives.iter().map(|d| format!(", {d}")).collect::<String>();
-        format!("(x0, y0{tail})")
-    } else {
-        let names: Vec<String> = system.state().iter().map(|s| format!("{s}0")).collect();
-        format!("({})", names.join(", "))
-    };
-    let usage = || MathError::new(format!("a solution starts at a point: from {shape}"));
-    let (parts, rest) = split_tuple(text).ok_or_else(usage)?;
-    let wanted = system.dimension() + usize::from(one_equation);
-    if parts.len() != wanted {
-        return Err(MathError::new(format!("this starting point has {wanted} numbers: from {shape}")));
-    }
-    let numbers =
-        parts.iter().map(|p| number_in(p, defs, "a starting point")).collect::<Result<Vec<f64>>>()?;
-
-    // the options, in any order: method m, step h, phase; what's left is the range
-    let (mut method, mut step, mut phase, mut range_words) = (Method::Rk4, DEFAULT_STEP, false, Vec::new());
-    let mut words = rest.split_whitespace();
-    while let Some(word) = words.next() {
-        if word.eq_ignore_ascii_case("method") {
-            let name = words.next().unwrap_or("");
-            method = Method::from_name(name).ok_or_else(|| {
-                let all: Vec<&str> = Method::ALL.iter().map(|m| m.name()).collect();
-                MathError::new(format!("the methods are {}, not '{name}'", all.join(", ")))
-            })?;
-        } else if word.eq_ignore_ascii_case("step") {
-            step = number_in(words.next().unwrap_or(""), defs, "the step")?;
-            if step <= 0.0 {
-                return Err(MathError::new("the step has to be more than 0"));
-            }
-        } else if word.eq_ignore_ascii_case("phase") {
-            if phase {
-                return Err(MathError::new("phase is written once"));
-            }
-            phase = true;
-        } else {
-            range_words.push(word);
-        }
-    }
-    if phase && !(one_equation && system.dimension() == 2) {
-        return Err(MathError::new(PHASE_USAGE));
-    }
-    let var = system.independent();
-    let whose = if one_equation { "One equation's" } else { "A system's" };
-    let range = match range_texts_in(&range_words.join(" "), var, whose)? {
-        Some((lo, hi)) => {
-            let what = format!("{var}'s range");
-            Some((number_in(&lo, defs, &what)?, number_in(&hi, defs, &what)?))
-        }
-        // the phase plane's x axis is y, so x's range can't be the view's
-        None if phase => Some((numbers[0], numbers[0] + (DEFAULT_RANGE.1 - DEFAULT_RANGE.0))),
-        None if one_equation => None,
-        None => Some(DEFAULT_RANGE),
-    };
-    let (at, start) = if one_equation {
-        (numbers[0], numbers[1..].to_vec())
-    } else {
-        (range.expect("a system has a range").0, numbers)
-    };
-    // a range of its own is checked here; the view's is capped at MAX_STEPS when drawn
-    if let Some((a, b)) = range
-        && (steps_for(at, a, step) > MAX_STEPS || steps_for(at, b, step) > MAX_STEPS)
-    {
-        return Err(MathError::new(format!(
-            "that's more than {MAX_STEPS} steps: a larger step, or a shorter range"
-        )));
-    }
-    Ok(Solution { text: text.to_string(), system: system.clone(), at, start, range, method, step, phase })
-}
+pub use solution::{DEFAULT_RANGE, DEFAULT_STEP, Solution, parse_solution_with};
 
 /// A system of three equations in x, y, z, with no time on the right, as the field it is
 /// (ℝ³ → ℝ³, R3c): drawn by arrows like `F(x, y, z) = (…)`. The rates in the axes' order,

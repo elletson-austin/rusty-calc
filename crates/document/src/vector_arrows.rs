@@ -41,6 +41,6 @@ pub(crate) fn arrows_field(formula: &str, defs: &Definitions) -> Option<Result<V
     }
     let system = parse_ode_with(formula, defs).ok()?;
     // one equation of order 3 has three state variables too, but no field in space
-    let in_space = system.dimension() == 3 && system.independent() != "x";
+    let in_space = system.dimension() == 3 && !system.is_one_equation();
     in_space.then(|| system_field(&system))
 }

@@ -139,7 +139,9 @@ fn a_differential_equation_is_drawn_from_a_point_or_as_its_field() {
     assert_eq!(subplot_choices(&d, ids[3]), [From, Particles]);
     assert_eq!(subplot_choices(&d, ids[4]), [From, Arrows, Particles]);
     let out = add_subplot(&d, ids[2], From);
-    assert_eq!(texts(&out.doc)[3], "    from (0, 1, 0)", "y(0) = 1, y'(0) = 0");
+    // the range written in the system's own time (R3e, decision 7)
+    assert_eq!(texts(&out.doc)[3], "    from (0, 1, 0) for t from 0 to 10", "y(0) = 1, y'(0) = 0");
+    assert_eq!(texts(&add_subplot(&d, ids[1], From).doc)[2], "    from (0, 1) for x from 0 to 10");
     let out = add_subplot(&d, ids[1], Slopes);
     assert_eq!(texts(&out.doc)[2], "    slopes");
     assert!(matches!(out.doc.reading_of(out.value.unwrap()).unwrap().item, Item::Plot(_)));

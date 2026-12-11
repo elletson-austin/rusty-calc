@@ -1,7 +1,7 @@
 //! What kind of drawing a plot is (its style, R3d), the kinds' names and their costs.
 //! Moved out of plot.rs to keep it under the length cap.
 
-use mathcore::VIEW_STEPS;
+use mathcore::MAX_STEPS;
 
 use super::{CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, SURFACE_SAMPLES};
 
@@ -111,9 +111,9 @@ impl PlotKind {
             PlotKind::Point | PlotKind::Arrow | PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => 1,
             PlotKind::Surface { .. } => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
-            // one equation across the view at most; `Plot::solution` checks each solution's
+            // the most a solution steps each way; `Plot::solution` checks each solution's
             // own steps times its method's stages
-            PlotKind::Solution => 2 * VIEW_STEPS,
+            PlotKind::Solution => 2 * MAX_STEPS,
             PlotKind::Arrows { .. } | PlotKind::Slopes => FIELD_SAMPLES * FIELD_SAMPLES,
             // stepped on the GPU, never sampled on the CPU
             // Critical, Extrema: `Plot::new` and `Plot::extrema` check the search

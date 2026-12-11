@@ -3,6 +3,7 @@
 //! decide which fit a row.
 
 use crate::document::{Document, ObjectId, Slider};
+use crate::format::tidy;
 use crate::plot::Color;
 use crate::reading::{Item, Line};
 
@@ -155,4 +156,23 @@ pub(crate) fn same_as_another(doc: &Document, line: &Line, way: Subplot) -> bool
         Some(crate::styles::Drawn::Point) => way == Subplot::Dot && !definition,
         Some(_) | None => false,
     }
+}
+
+/// What the "+" menu writes after a `from` line's point (R3e, decision 7): the default range
+/// in the system's own time, ` for t from 0 to 10` (` for x from 0 to 10` for y' = x - y), so
+/// the range is on the line. Empty where the row isn't a system.
+pub(crate) fn range_words(doc: &Document, line: &Line) -> String {
+    let formula = match crate::reading::shape_of(line) {
+        crate::reading::Shape::Definition(d) => d.name().to_string(),
+        crate::reading::Shape::Function(formula) => formula,
+        crate::reading::Shape::Blank
+        | crate::reading::Shape::Comment
+        | crate::reading::Shape::Row { .. }
+        | crate::reading::Shape::Solve(_)
+        | crate::reading::Shape::Indented { .. }
+        | crate::reading::Shape::Error(_) => return String::new(),
+    };
+    let Ok(system) = mathcore::system_of(&formula, doc.resolved()) else { return String::new() };
+    let (from, to) = mathcore::DEFAULT_RANGE;
+    format!(" for {} from {} to {}", system.independent(), tidy(from), tidy(to))
 }

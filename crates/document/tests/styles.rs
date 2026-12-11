@@ -118,7 +118,9 @@ fn the_plus_menu_offers_a_default_once() {
         .fold(Document::default(), |doc, text| insert_line(&doc, usize::MAX, 0, text).doc);
     let ids: Vec<ObjectId> = doc.entries().iter().map(|e| e.id).collect();
     // `plot` would draw the arrows again
-    assert_eq!(subplot_choices(&doc, ids[0]), [Subplot::Arrows]);
+    // `plot` would draw the arrows again; a field takes a system's lines (R3e)
+    let field_ways = [Subplot::From, Subplot::Arrows, Subplot::Slopes, Subplot::Particles];
+    assert_eq!(subplot_choices(&doc, ids[0]), field_ways);
     assert!(!subplot_choices(&doc, ids[1]).contains(&Subplot::Plot));
 }
 
