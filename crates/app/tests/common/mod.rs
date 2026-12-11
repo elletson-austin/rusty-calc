@@ -28,7 +28,7 @@ pub fn type_command(harness: &mut Harness<'static, CalcApp>, line: &str) {
 /// enough that tests sharing it time out, so run it with `--test-threads=1`.
 #[allow(
     clippy::disallowed_methods,
-    reason = "a test-only switch: SCREENS_SOFTWARE=1 asks for the software rasterizer; the app itself reads no environment here"
+    reason = "which GPU the tests use is the environment's say (SCREENS_SOFTWARE, WGPU_POWER_PREF), as the app's own choice is"
 )]
 pub fn shared_gpu() -> eframe::egui_wgpu::WgpuSetup {
     use eframe::egui_wgpu::{RendererOptions, WgpuSetup, WgpuSetupExisting};
@@ -41,10 +41,12 @@ pub fn shared_gpu() -> eframe::egui_wgpu::WgpuSetup {
         {
             new.native_adapter_selector = Some(std::sync::Arc::new(|adapters, _surface| {
                 let mut list: Vec<_> = adapters.iter().collect();
-                list.sort_by_key(|a| match a.get_info().device_type {
-                    DeviceType::DiscreteGpu => 0,
-                    DeviceType::IntegratedGpu => 1,
-                    DeviceType::Other | DeviceType::VirtualGpu | DeviceType::Cpu => 2,
+                // `WGPU_POWER_PREF=low` (perf.rs) wants the integrated GPU first, as the app does
+                let low = std::env::var("WGPU_POWER_PREF").is_ok_and(|v| v.eq_ignore_ascii_case("low"));
+                list.sort_by_key(|a| match (a.get_info().device_type, low) {
+                    (DeviceType::DiscreteGpu, false) | (DeviceType::IntegratedGpu, true) => 0,
+                    (DeviceType::IntegratedGpu, false) | (DeviceType::DiscreteGpu, true) => 1,
+                    (DeviceType::Other | DeviceType::VirtualGpu | DeviceType::Cpu, _) => 2,
                 });
                 list.first().map(|a| (*a).clone()).ok_or_else(|| "No adapter found".to_owned())
             }));

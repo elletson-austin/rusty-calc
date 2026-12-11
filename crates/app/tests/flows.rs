@@ -4,6 +4,10 @@
 //!
 //! These need a GPU, so they only run when asked:
 //!     cargo test -p rusty-calc --test flows -- --ignored
+//! all at once, on one device shared by every test: the real GPU (`common::shared_gpu`;
+//! `SCREENS_SOFTWARE=1` with `--test-threads=1` asks for the software rasterizer).
+
+mod common;
 
 use eframe::egui_wgpu::RenderState;
 use egui_kittest::Harness;
@@ -11,17 +15,10 @@ use mathcore::{Definitions, Method, OdeSystem, parse_ode_with};
 use rusty_calc::CalcApp;
 use rusty_calc::viewport::{StepParams, method_index, step_on_gpu};
 
-/// One GPU test at a time (DX12 crashes when several create devices at once: screens.rs).
-static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn gpu_turn() -> std::sync::MutexGuard<'static, ()> {
-    ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// The app's own GPU device, through the test harness.
 fn render_state() -> (Harness<'static, CalcApp>, RenderState) {
     let mut state = None;
-    let harness = Harness::builder().wgpu().build_eframe(|cc| {
+    let harness = Harness::builder().wgpu_setup(common::shared_gpu()).build_eframe(|cc| {
         state = cc.wgpu_render_state.clone();
         CalcApp::new(cc)
     });
@@ -110,7 +107,6 @@ fn rates_against_cpu(
 #[test]
 #[ignore = "needs a GPU"]
 fn every_method_steps_as_mathcore_does() {
-    let _turn = gpu_turn();
     let (_harness, state) = render_state();
     let oscillator = ode("x' = y, y' = -x");
     let starts: Vec<[f64; 3]> =
@@ -132,7 +128,6 @@ fn every_method_steps_as_mathcore_does() {
 #[test]
 #[ignore = "needs a GPU"]
 fn lorenz_steps_as_mathcore_does_until_chaos_parts_them() {
-    let _turn = gpu_turn();
     let (_harness, state) = render_state();
     let lorenz = ode("x' = 10*(y - x), y' = x*(28 - z) - y, z' = x*y - 2.667*z");
     let starts: Vec<[f64; 3]> = (0..512).map(|i| [1.0 + i as f64 * 0.01, 1.0, 20.0]).collect();
@@ -145,7 +140,6 @@ fn lorenz_steps_as_mathcore_does_until_chaos_parts_them() {
 #[ignore = "needs a GPU"]
 fn constants_read_from_their_buffer_step_as_their_values_do() {
     // G4: a particles line's rates read the sliders from a buffer; the CPU has them inlined
-    let _turn = gpu_turn();
     let (_harness, state) = render_state();
     let lorenz = "x' = sigma*(y - x), y' = x*(rho - z) - y, z' = x*y - f(z)";
     let starts: Vec<[f64; 3]> = (0..512).map(|i| [1.0 + i as f64 * 0.01, 1.0, 20.0]).collect();
@@ -177,7 +171,6 @@ fn constants_read_from_their_buffer_step_as_their_values_do() {
 #[test]
 #[ignore = "needs a GPU"]
 fn a_particle_leaving_the_box_starts_again() {
-    let _turn = gpu_turn();
     let (_harness, state) = render_state();
     // x' = 1: from x = 0 in the box −1..1, it leaves after 1 time unit
     let rates = ode("x' = 1, y' = 0").wgsl_rates().unwrap();
@@ -207,7 +200,6 @@ fn a_particle_leaving_the_box_starts_again() {
 #[ignore = "needs a GPU"]
 fn speed_and_trails() {
     // Step 5e3: with `speed`, a particle's w is its speed; `trails` keep its last positions
-    let _turn = gpu_turn();
     let (_harness, state) = render_state();
     let rates = ode("x' = y, y' = -x").wgsl_rates().unwrap();
     let starts = [[3.0, 0.0, 0.0, 1.0], [0.0, 0.5, 0.0, 1.0]];
@@ -248,7 +240,6 @@ fn a_start_the_flow_leaves_at_once_doesnt_hold_a_particle_still() {
     // own start it leaves within every frame. Back at its own start each time, it sat still
     // (2.7% of the Lorenz preset's particles did); now it takes another start, a different
     // one each frame, and moves.
-    let _turn = gpu_turn();
     let (_harness, state) = render_state();
     let rates = ode("x' = 1, y' = 0").wgsl_rates().unwrap();
     let starts = [[0.0, 0.0, 0.0, 1.0], [0.2, 0.1, 0.0, 1.0], [0.95, 0.2, 0.0, 1.0]];

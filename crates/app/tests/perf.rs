@@ -3,9 +3,9 @@
 //!
 //!     cargo test -p rusty-calc --test perf -- --ignored --nocapture --test-threads=1
 //!
-//! It runs on the GPU the app gets (the discrete one); `WGPU_POWER_PREF=low` measures the
-//! integrated one. The results, 2026-11-25 and 26, are in docs/design/odes.md ("5e4 as
-//! built").
+//! It runs on the GPU the app gets (the discrete one, `common::shared_gpu`);
+//! `WGPU_POWER_PREF=low` measures the integrated one. The results, 2026-11-25 and 26, are in
+//! docs/design/odes.md ("5e4 as built").
 //!
 //! In a debug build on purpose: it's the one the user runs.
 #![allow(
@@ -14,6 +14,8 @@
     clippy::disallowed_macros,
     reason = "measuring time and printing it is the point of these tests; nothing here is the app"
 )]
+
+mod common;
 
 use std::time::{Duration, Instant};
 
@@ -24,7 +26,9 @@ use mathcore::{Cloud, Definitions, Method, parse_definition, parse_ode_with, see
 use rusty_calc::CalcApp;
 use rusty_calc::viewport::{FlowBench, Look, StepParams, method_index, shift_of};
 
-/// One GPU test at a time (DX12 crashes when several create devices at once: screens.rs).
+/// One GPU test at a time, so measurements don't overlap (`--test-threads=1` does the same;
+/// this keeps a forgotten flag from spoiling the numbers). The device itself is shared
+/// (`common::shared_gpu`, made once; DX12 crashes when several are created at once).
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn gpu_turn() -> std::sync::MutexGuard<'static, ()> {
@@ -34,17 +38,17 @@ fn gpu_turn() -> std::sync::MutexGuard<'static, ()> {
 const LORENZ: &str = "x' = 10*(y - x), y' = x*(28 - z) - y, z' = x*y - 2.667*z";
 const BOX: [(f64, f64); 3] = [(-30.0, 30.0), (-30.0, 30.0), (0.0, 60.0)];
 
-/// The app on the GPU the app itself gets: eframe's setup (high performance, the discrete
-/// GPU), not egui_kittest's default, which prefers a software rasterizer (Windows' "Basic
-/// Render Driver") so its snapshots match everywhere. Measured on that, drawing 100,000
-/// particles took 36 ms: the CPU drawing them (5e4, found).
+/// The app on the GPU the app itself gets: the real one (`common::shared_gpu`: the discrete
+/// GPU, the integrated one with `WGPU_POWER_PREF=low`), not egui_kittest's default, which
+/// prefers a software rasterizer (Windows' "Basic Render Driver") so its snapshots match
+/// everywhere. Measured on that, drawing 100,000 particles took 36 ms: the CPU drawing them
+/// (5e4, found).
 fn harness() -> (Harness<'static, CalcApp>, RenderState) {
     let mut state = None;
-    let setup = eframe::egui_wgpu::WgpuSetup::CreateNew(
-        eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle(),
-    );
-    let harness =
-        Harness::builder().with_size(egui::vec2(1280.0, 800.0)).wgpu_setup(setup).build_eframe(|cc| {
+    let harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .wgpu_setup(common::shared_gpu())
+        .build_eframe(|cc| {
             state = cc.wgpu_render_state.clone();
             CalcApp::new(cc)
         });
