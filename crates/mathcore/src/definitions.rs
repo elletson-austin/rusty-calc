@@ -36,7 +36,7 @@ use crate::lang::expr::{Constant, free_vars};
 use crate::lang::greek::{greek_name, spell_greek};
 
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
-use crate::work_out::shape_out::{Value, constant, constant_matrix, parse_value};
+use crate::work_out::shape_out::{Value, constant, constant_matrix, parse_value_and_inputs};
 use crate::work_out::{parse_in, parse_keeping, vector_operation_parts};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
@@ -416,14 +416,15 @@ impl Definitions {
         }
         let body = if def.params.is_empty() {
             // a constant: a number, or a point or vector (Step 9c)
-            match parse_value(&def.body, self, &params)? {
-                Value::Scalar(body) => body,
-                Value::Shaped(shaped) => return Ok(Resolved::Shaped(constant(shaped)?)),
-                // a Jacobian is a matrix of formulas in its variables (D2); any other is constant
-                Value::Matrix(matrix) if def.body.contains("jacobian") => {
-                    return Ok(Resolved::Matrix(matrix));
+            match parse_value_and_inputs(&def.body, self, &params)? {
+                (Value::Scalar(body), _) => body,
+                (Value::Shaped(shaped), _) => return Ok(Resolved::Shaped(constant(shaped)?)),
+                // any matrix is constant but a Jacobian, a matrix of formulas in the variables
+                // it took partials in (D2), which are its inputs (R3a)
+                (Value::Matrix(matrix), inputs) if inputs.is_empty() => {
+                    return Ok(Resolved::Matrix { matrix: constant_matrix(matrix)?, inputs });
                 }
-                Value::Matrix(matrix) => return Ok(Resolved::Matrix(constant_matrix(matrix)?)),
+                (Value::Matrix(matrix), inputs) => return Ok(Resolved::Matrix { matrix, inputs }),
             }
         } else {
             parse_in(&def.body, self, &params)?

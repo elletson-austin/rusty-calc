@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use crate::cas::calculus::substitute_all;
 use crate::derivative_paths::{
-    Operation, Shape, Where, curl_formula, divergence_formula, gradient_formula, path,
+    Operation, Where, Workload, curl_formula, divergence_formula, gradient_formula, path,
 };
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, Func};
@@ -98,7 +98,7 @@ pub(crate) fn apply(op: FieldOp, args: Vec<Operand>, axes: Option<&[String]>) ->
     match (op, second) {
         (FieldOp::Div, _) => {
             let (vars, parts) = vector(name, first)?;
-            let way = path(Operation::Divergence, Where::Formula, Shape::of(&parts, vars.len()));
+            let way = path(Operation::Divergence, Where::Formula, Workload::of(&parts, vars.len()));
             let expr = divergence_formula(&parts, &vars, way)?;
             Ok(Operand::Scalar { vars, expr })
         }
@@ -140,7 +140,7 @@ fn two_fields(op: FieldOp, a: Operand, b: Operand) -> Result<Operand> {
 
 /// The curl: a vector in ℝ³, the scalar Q_x − P_y in ℝ² (decision 2).
 fn curl(vars: Vec<String>, parts: &[Expr]) -> Result<Operand> {
-    let way = path(Operation::Curl, Where::Formula, Shape::of(parts, vars.len()));
+    let way = path(Operation::Curl, Where::Formula, Workload::of(parts, vars.len()));
     let mut components = curl_formula(parts, &vars, way)?;
     // the plane's curl is the one scalar Q_x − P_y, space's three components a field
     if components.len() == 1 {
@@ -191,7 +191,8 @@ fn gradient(arg: Operand, axes: Option<&[String]>) -> Result<Operand> {
             if vars.is_empty() { "none".to_string() } else { vars.join(", ") }
         )));
     }
-    let way = path(Operation::Gradient, Where::Formula, Shape::of(std::slice::from_ref(&expr), vars.len()));
+    let way =
+        path(Operation::Gradient, Where::Formula, Workload::of(std::slice::from_ref(&expr), vars.len()));
     let parts = gradient_formula(&expr, &vars, way)?;
     Ok(Operand::Vector { vars, parts })
 }

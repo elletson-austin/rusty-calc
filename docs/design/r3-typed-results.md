@@ -1,8 +1,8 @@
 # R3: typed results (O3 built)
 
-Status: decided 2026-12-10, not built · Front: R (and S: next semester's courses) · Touches: mathcore (a `Type` for every value; operations as rules on shapes; parametric surfaces; shaped inputs), document (styles checked against types; `PlotKind` becomes a style; ODE systems as fields; the `types` setting), render (parametric surfaces, `contour bold`), typeset (types in math notation), app (the type caption under a row, the "+" menu writing defaults)
+Status: decided 2026-12-10; R3a built · Front: R (and S: next semester's courses) · Touches: mathcore (a `Type` for every value; operations as rules on shapes; parametric surfaces; shaped inputs), document (styles checked against types; `PlotKind` becomes a style; ODE systems as fields; the `types` setting), render (parametric surfaces, `contour bold`), typeset (types in math notation), app (the type caption under a row, the "+" menu writing defaults)
 Dates: decided 2026-12-10 (the user, in menus and their own words, at the start of winter break)
-Checked by: nothing yet (a design only).
+Checked by: R3a: `mathcore/tests/types.rs`, `properties.rs` (`an_operations_result_type_is_its_rule`), `document/tests/reading.rs` (`rows_and_definitions_are_typed`).
 
 Revision R's stage R3 (`the-model.md`), which builds O3 (`values.md`, decisions 1–19): a
 value's type is a space → a space, a drawing is a value plus a style, the type decides
@@ -111,3 +111,53 @@ After R3, the same session: **the known small bugs, by their root causes, not pa
 `taylor` printing `+ -sin(1)/2*(x - 1)^2`; the ℂ pair missing (no note) from
 `eigen([[0,0,2],[1,0,0],[0,1,0]])` and `solve(x^3 = 2)`. Each: find why, say it, fix
 there, a test for the cause (not only the case).
+
+## R3a as built (2026-12-10)
+
+- **`mathcore/src/types.rs`** (rank 0 of the top layer): `NumberSet` (ℤ, ℝ, ℂ), `Shape`
+  (`Scalar`, `Vector(n)` with n ≥ 2, `Matrix { rows, columns }`; `Shape::vector(1)` is
+  `Scalar`, so equal spaces are one value), `Space` (a set raised to a shape) and `Type`
+  (`input: Vec<Space>`, a product, empty for a value; `output: Space`). `Display` writes
+  class notation: `ℝ² → ℝ`, `ℝ × ℝ² → ℝ²`, `ℝ^(2×2)`; a value is its space alone (the
+  caption adds `∈`, R3h). ℂ where `i` survives simplifying (`set_of`: (i·x)² is ℝ).
+- **Every resolved value has a type:** `Resolved::ty()`, public as
+  `Definitions::type_of(name)`; `Shaped::ty()`, `Matrix::ty(inputs)`. A function's input is
+  its parameters, used or not (`f(x, y) = x` is ℝ² → ℝ).
+- **A Jacobian keeps its inputs** (values.md, decision 10): `WorkOut` records the variables
+  of every `jacobian` it takes (`inputs`), `parse_value_and_inputs` returns them, and
+  `Resolved::Matrix { matrix, inputs }` holds them. So `J = jacobian(F)` is ℝ² → ℝ^(2×2)
+  even for a linear F, whose J has number entries. This replaced the test
+  `def.body.contains("jacobian")` that decided whether a matrix may hold variables.
+- **Rows get theirs when read:** `typing::formula_type(text, defs)` types a bare row the
+  way `document`'s bare rows read it (a system, a field operation, a curve or point, a
+  value, an equation), and `LineReading.ty` holds a definition's or formula row's type;
+  drawing lines, errors and answers have none. An equation in at most one axis is ℝ → ℝ
+  (`y = 3` is drawn as a line); a system with its time variable on the right is
+  `ℝ × ℝⁿ → ℝⁿ` (today's time variable: x for one equation, t for a system; R3e reads it
+  from the text).
+- **Checked by:** `mathcore/tests/types.rs` (definitions, rows, printing),
+  `properties.rs`'s `an_operations_result_type_is_its_rule` (∇, Jacobian and matrix
+  product types from their operands' types, for random bodies and sizes), and
+  `document/tests/reading.rs`'s `rows_and_definitions_are_typed`.
+- **Found, for later stages:**
+  - `g = grad(f)` (values.md decision 10, a name holding a field without parameters) is
+    refused today ("name it, G(x, y, z) = grad(…)"); `g(x, y) = grad(f)` works. For R3b,
+    where an operation's result is typed by its rule and can be named as it is.
+  - D2's cost struct `derivative_paths::Shape` is now `Workload`, so that "shape" means a
+    value's shape everywhere, as values.md uses it.
+  - `reading.rs` passed the 800-line cap; `Style` moved to `reading/style.rs` (R3c
+    reworks it).
+  - `mathcore/src/lib.rs`'s module doc had its arrows double-encoded since `ff205bf`
+    (`â†’` for →): restored.
+  - A bare row is parsed twice per read (its check, then its type). Not measured as a
+    cost; R3c's one reading of a row should give both.
+  - The full tier found a bug of I3c2's, not R3's (it fails on `main` too):
+    `exact_definite_integrals_match_numeric` drew ∫ atan((x + sin(1))²) dx, whose root
+    sum has sin(1) in an ln, and the root-sum evaluator refused it ("not sin"). Cause: it
+    lowers only + − × ÷, powers and ln, and refused every function call, even one of no
+    variable, which is a number. Fixed where it is lowered (`compile.rs`'s
+    `numbers_worked_out`: a call of no variable is worked out to its number first);
+    `tests/rootsum.rs`'s `a_function_of_no_variable_in_the_body_is_a_number`.
+    The first version worked the body out inside `lower`'s `match`, and the stress test
+    `the_hessian_determinant_of_the_deepest_expressions_fits_half_the_stack` overflowed:
+    the temporary grew every level's frame. It's out of line now (`lower_sum_over_roots`).

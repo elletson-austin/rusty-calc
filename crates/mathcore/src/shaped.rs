@@ -18,6 +18,7 @@ use crate::lang::expr::{BinOp, Expr};
 use crate::lang::tokenizer::UNIT_VECTORS;
 use crate::numeric::compile::compile;
 use crate::settled::{check_divisor, settled};
+use crate::types::{Space, Type, set_of};
 
 /// Whether a value is a point or a vector: how it is written says (decision 3), and drawing
 /// is the reason it matters.
@@ -76,6 +77,12 @@ impl Shaped {
     #[must_use]
     pub fn dimension(&self) -> usize {
         self.parts.len()
+    }
+
+    /// Its type (R3a): ℝ² or ℝ³ (ℂ if `i` is left in it), a value.
+    #[must_use]
+    pub fn ty(&self) -> Type {
+        Type::value(Space::reals(self.dimension()).over(set_of(&self.parts)))
     }
 
     /// The same entries under another tag: `vector(P)`, and a vector drawn as a dot.

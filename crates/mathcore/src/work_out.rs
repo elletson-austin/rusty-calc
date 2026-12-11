@@ -63,7 +63,7 @@ pub(crate) fn parse_keeping(
     constants: Constants,
 ) -> Result<Expr> {
     let syntax = read_text(text, defs, params)?;
-    let expr = WorkOut { defs, constants, inlined: 0, axes: None }.expr(&syntax)?;
+    let expr = WorkOut { defs, constants, inlined: 0, inputs: Vec::new(), axes: None }.expr(&syntax)?;
     checked(&expr)?;
     // conditions written (or worked out) anywhere go to the top, where they print once
     Ok(lift_guards(&expr))
@@ -94,13 +94,18 @@ fn checked(expr: &Expr) -> Result<()> {
 /// of the vector field it gives (Step 9b): what a bare row of one is, which names it and
 /// draws nothing. `None` when `text` isn't one; `Some(Err)` when it is but doesn't work out.
 pub(crate) fn vector_operation_value(text: &str, defs: &Definitions) -> Option<Result<usize>> {
+    Some(vector_operation_shape(text, defs)?.map(|(_, outputs)| outputs))
+}
+
+/// `vector_operation_value`, with how many variables the field is in: (inputs, outputs).
+pub(crate) fn vector_operation_shape(text: &str, defs: &Definitions) -> Option<Result<(usize, usize)>> {
     crate::lang::components::vector_operation(text)?;
     let worked = read_text(text, defs, &BTreeSet::new()).and_then(|syntax| {
-        let mut work = WorkOut { defs, constants: Constants::Values, inlined: 0, axes: None };
+        let mut work = WorkOut::values(defs);
         work.operand(&syntax)
     });
     Some(worked.and_then(|operand| match operand {
-        Operand::Vector { parts, .. } => Ok(parts.len()),
+        Operand::Vector { vars, parts } => Ok((vars.len(), parts.len())),
         Operand::Scalar { .. } => Err(MathError::new(format!("{text} is a scalar, not a vector field"))),
     }))
 }
@@ -118,7 +123,8 @@ pub(crate) fn vector_operation_parts(
     let syntax = read_text(body, defs, &names)?;
     let mut both = Vec::with_capacity(2);
     for constants in [Constants::Values, Constants::Names] {
-        let mut work = WorkOut { defs, constants, inlined: 0, axes: Some(params.to_vec()) };
+        let mut work =
+            WorkOut { defs, constants, inlined: 0, inputs: Vec::new(), axes: Some(params.to_vec()) };
         let parts = match work.operand(&syntax)? {
             Operand::Vector { vars, parts } if vars.len() == params.len() => {
                 // the field's variables, written as the definition's parameters
@@ -176,12 +182,17 @@ pub(crate) struct WorkOut<'a> {
     /// Nodes added by writing out calls to defined functions, so far. Bounded by `MAX_SIZE`:
     /// each call is checked on its own, and this stops many calls adding up.
     inlined: usize,
+    /// The variables of every `jacobian` taken so far, in order of first use: what a matrix
+    /// of formulas is a function of (R3a: `J = jacobian(F)` is ℝ² → ℝ^(2×2) even when F is
+    /// linear and J's entries are numbers; decision 10 of values.md, a result inherits its
+    /// inputs).
+    pub(crate) inputs: Vec<String>,
 }
 
 impl<'a> WorkOut<'a> {
     /// A worker that puts each constant's value in (what every plot and the CAS read).
     pub(crate) fn values(defs: &'a Definitions) -> WorkOut<'a> {
-        WorkOut { defs, constants: Constants::Values, inlined: 0, axes: None }
+        WorkOut { defs, constants: Constants::Values, inlined: 0, inputs: Vec::new(), axes: None }
     }
 }
 
@@ -615,7 +626,7 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
                 let way = crate::derivative_paths::path(
                     crate::derivative_paths::Operation::HessianDeterminant,
                     crate::derivative_paths::Where::Formula,
-                    crate::derivative_paths::Shape::of(std::slice::from_ref(&f), 2),
+                    crate::derivative_paths::Workload::of(std::slice::from_ref(&f), 2),
                 );
                 crate::derivative_paths::hessian_det_formula(&f, a.as_str(), b.as_str(), way)
                     .map_err(|e| MathError::at(e.message, pos))
@@ -694,7 +705,7 @@ mod tests {
         // -3 and 1/3 are numbers, also when a constant's value makes them so
         let defs = Definitions::default();
         let expr = |text: &str| {
-            WorkOut { defs: &defs, constants: Constants::Values, inlined: 0, axes: None }
+            WorkOut { defs: &defs, constants: Constants::Values, inlined: 0, inputs: Vec::new(), axes: None }
                 .expr(&read(text, &BTreeSet::new(), &BTreeSet::new()).unwrap())
                 .unwrap()
         };

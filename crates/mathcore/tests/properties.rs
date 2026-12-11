@@ -4,9 +4,9 @@ mod common;
 
 use mathcore::{
     BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, ModP, Number,
-    Poly, PolyFactors, Problem, Rational, Rel, Var, compile, diff, free_vars, graph_of, parse,
-    parse_definition, parse_naming_constants, parse_with, simplify, simplify_keeping_form, solve_equation,
-    solve_linear,
+    Poly, PolyFactors, Problem, Rational, Rel, Shape, Space, Type, Var, compile, diff, free_vars, graph_of,
+    parse, parse_definition, parse_naming_constants, parse_with, simplify, simplify_keeping_form,
+    solve_equation, solve_linear,
 };
 use proptest::prelude::*;
 
@@ -420,6 +420,51 @@ proptest! {
         } else {
             prop_assert!(Definitions::new(&defs).is_err(), "{:?}", texts);
         }
+    }
+
+    /// A result's type is its operation's rule applied to its operands' types (R3a): ∇ takes
+    /// ℝⁿ → ℝ to ℝⁿ → ℝⁿ, the Jacobian ℝⁿ → ℝᵐ to ℝⁿ → ℝ^(m×n) (ℝ is m = 1), a product of an
+    /// r×k and a k×c matrix is r×c. For random bodies, so no body's shape leaks into a type.
+    #[test]
+    fn an_operations_result_type_is_its_rule(
+        f in smooth_expr(), p in smooth_expr(), q in smooth_expr(),
+        three in any::<bool>(), (r, k, c) in (1usize..4, 1usize..4, 1usize..4),
+    ) {
+        let (params, n) = if three { ("x, y, z", 3) } else { ("x, y", 2) };
+        let third = if three { ", 1" } else { "" };
+        let matrix = |rows: usize, columns: usize| {
+            let row = format!("[{}]", vec!["1"; columns].join(", "));
+            format!("[{}]", vec![row; rows].join(", "))
+        };
+        let lines = [
+            format!("f({params}) = {f}"),
+            format!("F({params}) = ({p}, {q}{third})"),
+            format!("g({params}) = grad(f)"),
+            "J = jacobian(F)".to_string(),
+            "K = jacobian(f)".to_string(),
+            format!("A = {}", matrix(r, k)),
+            format!("B = {}", matrix(k, c)),
+            "C = A*B".to_string(),
+        ];
+        let parsed: Vec<Definition> = lines.iter().map(|l| parse_definition(l).unwrap()).collect();
+        let defs = Definitions::new(&parsed).unwrap();
+        let ty = |name: &str| defs.type_of(name).unwrap();
+        let (f_ty, field) = (ty("f"), ty("F"));
+        prop_assert_eq!(f_ty.clone(), Type::map(Space::reals(n), Space::REAL));
+        prop_assert_eq!(field.clone(), Type::map(Space::reals(n), Space::reals(n)));
+        // the rules, from the operands' types
+        prop_assert_eq!(ty("g"), Type::map(f_ty.input()[0], Space::reals(f_ty.input_count())));
+        let jacobian = |of: &Type| {
+            let m = of.output().shape.count();
+            Type::map(of.input()[0], Space::real_matrices(m, of.input_count()))
+        };
+        prop_assert_eq!(ty("J"), jacobian(&field));
+        prop_assert_eq!(ty("K"), jacobian(&f_ty));
+        let (a, b) = (ty("A"), ty("B"));
+        let (Shape::Matrix { rows, .. }, Shape::Matrix { columns, .. }) = (a.output().shape, b.output().shape) else {
+            return Err(TestCaseError::fail("A and B are matrices"));
+        };
+        prop_assert_eq!(ty("C"), Type::value(Space::real_matrices(rows, columns)));
     }
 
     /// Mixed partials are equal (Clairaut), for smooth functions.

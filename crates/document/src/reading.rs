@@ -20,18 +20,20 @@
 //! ```
 
 use mathcore::{
-    Definition, Definitions, MathError, Problem, is_definition, is_ode, is_parametric, meaning,
-    parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions, parse_solution_with,
-    parse_tangent_with, plane_field, split_restrictions, split_tangent_text, vector_field,
+    Definition, Definitions, MathError, Problem, Type, formula_type, is_definition, is_ode, is_parametric,
+    meaning, parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions,
+    parse_solution_with, parse_tangent_with, plane_field, split_restrictions, split_tangent_text,
+    vector_field,
 };
 
 mod blocks;
+mod style;
 pub(crate) use blocks::{block_of, row_of, rows};
+pub(crate) use style::Style;
 
 use crate::actions::checked_definition;
 use crate::commands::{self, Command};
 use crate::document::Slider;
-use crate::format::shortest;
 use crate::line_words::{arrow_words, contour_interval, field_words};
 use crate::particle_options::ParticleOptions;
 use crate::plot::{Color, Plot, PlotKind};
@@ -95,6 +97,10 @@ pub struct LineReading {
     /// formula it was parsed from), for underlining. `None`: no error, or one with no
     /// position, or one blamed on another line's definition.
     pub error_at: Option<usize>,
+    /// The value's type, for a definition or a formula row that has one (R3a: `f : ℝ² → ℝ`,
+    /// `P ∈ ℝ²`). `None` for a line that draws (decision 8 of R3: drawing lines show none),
+    /// a line with an error, and a formula that is only an answer.
+    pub ty: Option<Type>,
 }
 
 /// A parse error's position in the line's `text`. `formula` is the part that was parsed
@@ -129,105 +135,6 @@ impl Reading {
     #[must_use]
     pub fn lines(&self) -> &[LineReading] {
         &self.lines
-    }
-}
-
-/// How a line draws a formula: the part of a plot line that isn't the formula.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Style {
-    /// Its graph; a surface coloured by height when `colormap`.
-    Plot {
-        colormap: bool,
-    },
-    Contour {
-        interval: Option<f64>,
-    },
-    /// The point, as typed after `at`: `(1, 2)` or `1`.
-    Tangent {
-        at: String,
-    },
-    Gradient {
-        normed: bool,
-    },
-    /// The Hessian determinant's level curves.
-    Hessdet {
-        interval: Option<f64>,
-    },
-    /// Dots at the surface's critical points, each labelled max, min or saddle.
-    Critical,
-    /// The constraint curve and dots at the surface's extrema on it: the equation after `on`.
-    Extrema {
-        on: String,
-    },
-    /// An ODE's solution: the `from` line's text after `from` (`(1, 0) for t from 0 to 5`).
-    Solution {
-        from: String,
-    },
-    /// An ODE's field as arrows (Step 5c).
-    Arrows {
-        normed: bool,
-        /// In the phase plane (5d).
-        phase: bool,
-        /// Arrows along each side of a vector field's grid (Step 9a): `density 5`.
-        density: Option<u32>,
-    },
-    /// An ODE's field as slopes (Step 5c).
-    Slopes {
-        phase: bool,
-    },
-    /// An ODE's particles, moving (Step 5e3).
-    Particles(ParticleOptions),
-    /// A point or vector as a labelled dot (Step 9c); a named point's is draggable (R2).
-    Dot,
-    /// A point or vector as an arrow, from the origin or from `from`'s point (Step 9c).
-    Arrow {
-        from: Option<String>,
-    },
-    /// A matrix's grid at (1 − t)I + tA, `t` the name of a constant (Step 9e).
-    Morph {
-        t: String,
-    },
-    /// A matrix's real eigenvector lines (Step 9f).
-    Eigen,
-}
-
-impl Style {
-    /// The line's first word: `contour`, `arrow`, `morph`.
-    pub(crate) fn short_form_word(&self) -> String {
-        self.short_form().split_whitespace().next().unwrap_or_default().to_string()
-    }
-
-    /// The indented line that draws a row's formula this way: `contour every 5`.
-    fn short_form(&self) -> String {
-        match self {
-            Style::Plot { colormap: false } => "plot".to_string(),
-            Style::Plot { colormap: true } => "plot colormap".to_string(),
-            Style::Contour { interval: None } => "contour".to_string(),
-            Style::Contour { interval: Some(i) } => format!("contour every {}", shortest(*i)),
-            Style::Tangent { at } => format!("tangent at {at}"),
-            Style::Gradient { normed: false } => "gradient".to_string(),
-            Style::Gradient { normed: true } => "gradient normed".to_string(),
-            Style::Hessdet { interval: None } => "hessdet".to_string(),
-            Style::Hessdet { interval: Some(i) } => format!("hessdet every {}", shortest(*i)),
-            Style::Critical => "critical points".to_string(),
-            Style::Extrema { on } => format!("extrema on {on}"),
-            Style::Solution { from } => format!("from {from}"),
-            Style::Arrows { normed, phase, density } => {
-                format!(
-                    "arrows{}{}{}",
-                    if *normed { " normed" } else { "" },
-                    density.map_or(String::new(), |n| format!(" density {n}")),
-                    if *phase { " phase" } else { "" }
-                )
-            }
-            Style::Slopes { phase } => format!("slopes{}", if *phase { " phase" } else { "" }),
-            Style::Particles(options) => format!("particles{}", options.words()),
-            Style::Dot => "dot".to_string(),
-            Style::Arrow { from: None } => "arrow".to_string(),
-            Style::Arrow { from: Some(from) } => format!("arrow from {from}"),
-            Style::Morph { t } => format!("morph {t}"),
-            Style::Eigen => "eigen".to_string(),
-        }
     }
 }
 
@@ -436,7 +343,12 @@ pub fn read(lines: &[Line]) -> Reading {
             }
             (item, _) => (item, warning),
         };
-        readings.push(LineReading { item, warning, error_at });
+        let ty = match &item {
+            Item::Definition(definition) => resolved.type_of(definition.name()),
+            Item::Function(formula) => formula_type(formula, &resolved).ok(),
+            Item::Blank | Item::Comment | Item::Solve { .. } | Item::Plot(_) | Item::Error(_) => None,
+        };
+        readings.push(LineReading { item, warning, error_at, ty });
     }
     Reading { resolved, lines: readings }
 }

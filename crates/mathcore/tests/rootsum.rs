@@ -92,3 +92,19 @@ fn more_of_what_cannot_be_evaluated() {
         assert!(message.contains(why), "{text}: {message}");
     }
 }
+
+/// A function of no variable in the body is a number, however it is written (found by
+/// `exact_definite_integrals_match_numeric` at 20 000 cases: ∫ atan((x + sin(1))²) dx has
+/// sin(1) in its root sum's ln, which the evaluator refused as "not sin").
+#[test]
+fn a_function_of_no_variable_in_the_body_is_a_number() {
+    let s = 1f64.sin();
+    // Σ (z + sin 1)² over ±i: (i + s)² + (−i + s)² = 2s² − 2
+    assert_close(value("rootsum(z^2 + 1, z, (z + sin(1))^2)"), 2.0 * s * s - 2.0, 0.0, 1e-13);
+    // in an ln of x, as the Risch algorithm writes it
+    let f = compile(&p("rootsum(z^2 - 2, z, ln(x + sin(1)*z))"), &["x"]).unwrap();
+    let expected = ((3.0 + s * 2f64.sqrt()) * (3.0 - s * 2f64.sqrt())).ln();
+    assert_close(f.eval(&[3.0]), expected, 1e-13, 0.0);
+    // still refused where it depends on the root or on x
+    assert!(compile(&p("rootsum(z^2 + 1, z, sin(z))"), &[]).is_err());
+}

@@ -88,7 +88,7 @@ pub enum Path {
 
 /// What the choice depends on, besides the operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Shape {
+pub struct Workload {
     /// How many variables (n).
     pub variables: usize,
     /// The nodes of the formulas worked on, added up.
@@ -101,24 +101,24 @@ pub struct Shape {
 /// (measured, 2026-12-05: equal near 700-900, the table in `path`; 512 stays on the safe side).
 pub const POINT_CROSSOVER: usize = 512;
 
-impl Shape {
-    /// The same shape, for values at `points` points.
+impl Workload {
+    /// The same workload, for values at `points` points.
     #[must_use]
-    pub fn at_points(self, points: usize) -> Shape {
-        Shape { points, ..self }
+    pub fn at_points(self, points: usize) -> Workload {
+        Workload { points, ..self }
     }
 
-    /// The shape of `parts` in `n` variables.
+    /// The workload of `parts` in `n` variables.
     #[must_use]
-    pub fn of(parts: &[Expr], variables: usize) -> Shape {
-        Shape { variables, size: parts.iter().map(size).sum(), points: 1 }
+    pub fn of(parts: &[Expr], variables: usize) -> Workload {
+        Workload { variables, size: parts.iter().map(size).sum(), points: 1 }
     }
 }
 
-/// The way to take `op` as a `at`, for a function of `shape`. The one table: each row says
+/// The way to take `op` as a `at`, for a function of `shape` (its workload). The one table: each row says
 /// what set it. Every pair is named, so a new operation can't be left out.
 #[must_use]
-pub fn path(op: Operation, at: Where, shape: Shape) -> Path {
+pub fn path(op: Operation, at: Where, shape: Workload) -> Path {
     // only the point rows of a gradient, directional and tangent depend on the shape, on the
     // number of points; size and variables found no crossover (derivatives.md, "D2 as built")
     let few_points = shape.points <= POINT_CROSSOVER;

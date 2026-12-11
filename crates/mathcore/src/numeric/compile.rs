@@ -157,7 +157,7 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
             *slot_count = (*slot_count).max(slot + 1);
             Node::Integrate { f: f?, slot, lo, hi }
         }
-        Expr::RootSum { poly, var, body } => Node::RootSum(Box::new(lower_root_sum(poly, var, body, scope)?)),
+        Expr::RootSum { poly, var, body } => lower_sum_over_roots(poly, var, body, scope)?,
         Expr::Sum { kind, f, var, lo, hi } => lower_sum(*kind, [f, lo, hi], var, scope, slot_count)?,
         Expr::Piecewise { pieces, otherwise } => {
             lower_piecewise(pieces, otherwise.as_deref(), scope, slot_count)?
@@ -512,4 +512,39 @@ fn check_cost(check: &Check) -> f64 {
         Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) => node_cost(e),
         Check::Compare(sides, _) => sides.iter().map(node_cost).sum(),
     }
+}
+
+/// `body` with each function call that uses no variable (`sin(1)`, `e^2` written `exp(2)`)
+/// worked out to its number, and whether `body` uses no variable at all. A root sum's body
+/// may hold only + − × ÷, whole powers and ln (`root_sum.rs`); a number is one, whatever
+/// wrote it, so `∫ atan((x + sin(1))²) dx`, whose root sum has sin(1) in it, evaluates.
+/// Depth is bounded by `MAX_DEPTH`, like every tree.
+#[inline(never)]
+fn numbers_worked_out(body: &Expr) -> Result<(Expr, bool)> {
+    if let Expr::Var(_) = body {
+        return Ok((body.clone(), false));
+    }
+    let mut parts = Vec::new();
+    let mut constant = true;
+    for child in crate::lang::expr::children(body) {
+        let (part, part_constant) = numbers_worked_out(child)?;
+        constant &= part_constant;
+        parts.push(part);
+    }
+    // a bound variable (a sum's, an integral's) is free inside, not outside: ask the node
+    let constant = constant && free_vars(body).is_empty();
+    let rebuilt = body.with_children(parts);
+    if constant && matches!(rebuilt, Expr::Call(..) | Expr::Call2(..)) {
+        let value = compile(&rebuilt, &[])?.eval(&[]);
+        return Ok((Expr::Num(crate::lang::number::Number::Approx(value)), true));
+    }
+    Ok((rebuilt, constant))
+}
+
+/// A root sum, lowered with its body's numbers worked out (`numbers_worked_out`). Out of
+/// `lower`'s frame, which every level of a tree takes.
+#[inline(never)]
+fn lower_sum_over_roots(poly: &Expr, var: &Var, body: &Expr, scope: &[String]) -> Result<Node> {
+    let body = numbers_worked_out(body)?.0;
+    Ok(Node::RootSum(Box::new(lower_root_sum(poly, var, &body, scope)?)))
 }

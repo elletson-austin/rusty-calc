@@ -74,19 +74,30 @@ fn may_be_shaped(syntax: &Syntax, defs: &Definitions) -> bool {
 /// `text` worked out as a value, against `defs`, with `params` read as variables too. A
 /// formula is read as it always is.
 pub(crate) fn parse_value(text: &str, defs: &Definitions, params: &BTreeSet<String>) -> Result<Value> {
+    parse_value_and_inputs(text, defs, params).map(|(value, _)| value)
+}
+
+/// `parse_value`, and the variables of every `jacobian` it took, in order of first use (what
+/// a matrix of formulas is a function of: R3a).
+pub(crate) fn parse_value_and_inputs(
+    text: &str,
+    defs: &Definitions,
+    params: &BTreeSet<String>,
+) -> Result<(Value, Vec<String>)> {
     let syntax = read_text(text, defs, params)?;
     let mut work = WorkOut::values(defs);
     let value =
         if may_be_shaped(&syntax, defs) { work.value(&syntax)? } else { Value::Scalar(work.expr(&syntax)?) };
-    match value {
+    let value = match value {
         Value::Scalar(expr) => {
             if depth(&expr) > MAX_DEPTH {
                 return Err(MathError::new(format!("nested too deeply (more than {MAX_DEPTH} levels)")));
             }
-            Ok(Value::Scalar(lift_guards(&expr)))
+            Value::Scalar(lift_guards(&expr))
         }
-        value @ (Value::Shaped(_) | Value::Matrix(_)) => Ok(value),
-    }
+        value @ (Value::Shaped(_) | Value::Matrix(_)) => value,
+    };
+    Ok((value, work.inputs))
 }
 
 /// `text` as a point or vector, if it is one: `Ok(None)` for a formula (or a matrix), and an

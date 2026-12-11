@@ -43,6 +43,11 @@ impl WorkOut<'_> {
             (self.parts_in(leading, &variables).map_err(at)?, variables)
         };
         let matrix = Matrix::jacobian(&parts, &vars).map_err(at)?;
+        for var in vars {
+            if !self.inputs.contains(&var) {
+                self.inputs.push(var);
+            }
+        }
         let nodes: usize = matrix.rows().iter().flatten().map(size).sum();
         self.inlined = self.inlined.saturating_add(nodes);
         if self.inlined > MAX_SIZE {

@@ -543,3 +543,36 @@ fn a_parse_error_knows_its_position_in_the_row() {
     let r = read_texts(&["a = 1 +", "y = a"]);
     assert_eq!(r[1].error_at, None);
 }
+
+/// Each line's type (R3a): definitions and formula rows have one; drawing lines, errors
+/// and answers don't.
+#[test]
+fn rows_and_definitions_are_typed() {
+    let readings = read_texts(&[
+        "a = 2",
+        "f(x, y) = x*y + a",
+        "z = x^2 + y^2",
+        "    contour",
+        "(cos(t), sin(t))",
+        "P = (1, 2)",
+        "x' = y, y' = -x",
+        "    arrows",
+        "b = 1 +",
+        "# a note",
+    ]);
+    let types: Vec<Option<String>> =
+        readings.iter().map(|r| r.ty.as_ref().map(ToString::to_string)).collect();
+    let expected = [
+        Some("ℝ"),
+        Some("ℝ² → ℝ"),
+        Some("ℝ² → ℝ"),
+        None,
+        Some("ℝ → ℝ²"),
+        Some("ℝ²"),
+        Some("ℝ² → ℝ²"),
+        None,
+        None,
+        None,
+    ];
+    assert_eq!(types, expected.map(|t| t.map(str::to_string)));
+}

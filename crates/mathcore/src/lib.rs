@@ -1,12 +1,12 @@
 //! The pure math core: where the math the user needs gets done. No UI, no GPU, no state:
-//! every function maps input â†’ output.
+//! every function maps input → output.
 //!
 //! ```text
-//! text â”€â”€parseâ”€â”€â–¶ Expr â”€â”€diff/simplifyâ”€â”€â–¶ Expr â”€â”€compileâ”€â”€â–¶ Compiled (eval at a point)
-//!      (parse = read â”€â”€â–¶ Syntax, what was written â”€â”€work_outâ”€â”€â–¶ Expr, what it means)
-//! text â”€â”€parse_equationâ”€â”€â–¶ Equation â”€â”€sample_curve/sample_surfaceâ”€â”€â–¶ points
-//!                                    â”€â”€sample_contoursâ”€â”€â–¶ level-curve segments
-//! text â”€â”€parse_parametric_withâ”€â”€â–¶ Parametric â”€â”€sample_parametricâ”€â”€â–¶ points
+//! text ──parse──▶ Expr ──diff/simplify──▶ Expr ──compile──▶ Compiled (eval at a point)
+//!      (parse = read ──▶ Syntax, what was written ──work_out──▶ Expr, what it means)
+//! text ──parse_equation──▶ Equation ──sample_curve/sample_surface──▶ points
+//!                                    ──sample_contours──▶ level-curve segments
+//! text ──parse_parametric_with──▶ Parametric ──sample_parametric──▶ points
 //! ```
 //!
 //! One crate, its concerns in folders (docs/design/organization.md, O6), each using only
@@ -21,7 +21,7 @@
 //! exact/    Integer, Rational
 //! ```
 //!
-//! Rules (see CLAUDE.md): same input â†’ same output; nothing is mutated; every input
+//! Rules (see CLAUDE.md): same input → same output; nothing is mutated; every input
 //! is a parameter (`diff(expr, var)` never guesses the variable); bad user input is a
 //! `MathError`, never a panic.
 
@@ -55,6 +55,8 @@ mod sampling;
 mod settled;
 mod shaped;
 mod taylor;
+mod types;
+mod typing;
 
 #[cfg(test)]
 mod risch_checks;
@@ -134,9 +136,9 @@ pub use definitions::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
 pub use derivative_paths::{
-    CompiledPartials, Operation, POINT_CROSSOVER, Path, Shape, Where, curl_at, curl_formula, directional_at,
-    divergence_at, divergence_formula, gradient_at, gradient_formula, hessian_det_formula, hessian_formula,
-    path, tangent_at,
+    CompiledPartials, Operation, POINT_CROSSOVER, Path, Where, Workload, curl_at, curl_formula,
+    directional_at, divergence_at, divergence_formula, gradient_at, gradient_formula, hessian_det_formula,
+    hessian_formula, path, tangent_at,
 };
 pub use eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
 pub use equation::{Equation, graph_of, parse_equation, parse_equation_with};
@@ -158,6 +160,8 @@ pub use sampling::{
 pub use shaped::{Shaped, Tag};
 pub use tangent::{Tangent, parse_tangent_with, split_tangent_text};
 pub use taylor::{MAX_TAYLOR_ORDER, taylor};
+pub use types::{NumberSet, Shape, Space, Type};
+pub use typing::formula_type;
 pub use vector::{VectorField, vector_call, vector_field, vector_operation_value};
 pub use work_out::shape_out::{parse_matrix, parse_shaped};
 pub use work_out::{parse, parse_naming_constants, parse_with};

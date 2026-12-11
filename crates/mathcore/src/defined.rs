@@ -18,6 +18,7 @@ use crate::lang::tokenizer::{Tok, tokenize_with};
 use crate::matrix::Matrix;
 use crate::numeric::compile::compile;
 use crate::shaped::Shaped;
+use crate::types::{Space, Type, set_of};
 
 /// A constant's value from its worked-out body: exact when its arithmetic is (`a = 1/3`,
 /// `a = 0.1 + 0.2`), otherwise the approximate value (`a = sqrt(2)`, `a = 2*pi`). A body
@@ -79,8 +80,31 @@ pub(crate) enum Resolved {
     /// a constant of its own, under `component_name` (so `P.x` is a number like any other).
     Shaped(Shaped),
     /// A matrix `A = [[1, 2], [3, 4]]` (Step 9d). Its entries are numbers (constants worked
-    /// out); `A[1, 2]` is read by the parser as an entry.
-    Matrix(Matrix),
+    /// out); `A[1, 2]` is read by the parser as an entry. A Jacobian's are formulas in
+    /// `inputs`, the variables it took partials in (empty for any other matrix: R3a).
+    Matrix {
+        matrix: Matrix,
+        inputs: Vec<String>,
+    },
+}
+
+impl Resolved {
+    /// Its type (R3a, `types.rs`): a constant's is its value's space; a function's,
+    /// field's or Jacobian's input is its parameters (or variables), in order.
+    pub(crate) fn ty(&self) -> Type {
+        match self {
+            Resolved::Constant(_) => Type::value(Space::REAL),
+            Resolved::Function { params, body, .. } => {
+                Type::map(Space::reals(params.len()), Space::REAL.over(set_of([body])))
+            }
+            Resolved::Vector { params, parts } => Type::map(
+                Space::reals(params.len()),
+                Space::reals(parts.len()).over(set_of(parts.iter().map(|(body, _)| body))),
+            ),
+            Resolved::Shaped(shaped) => shaped.ty(),
+            Resolved::Matrix { matrix, inputs } => matrix.ty(inputs.len()),
+        }
+    }
 }
 
 /// A set of definitions, resolved and ready to inline. Empty by default.
@@ -120,7 +144,7 @@ impl Definitions {
                     }
                 }
             }
-            Resolved::Matrix(matrix) => {
+            Resolved::Matrix { matrix, .. } => {
                 self.constants.insert(name.to_string());
                 self.matrices.insert(name.to_string(), (matrix.row_count(), matrix.column_count()));
             }
@@ -164,9 +188,10 @@ impl Definitions {
                     .map(|(body, naming)| if constants == Constants::Values { body } else { naming })
                     .collect(),
             )),
-            Resolved::Constant(_) | Resolved::Function { .. } | Resolved::Shaped(_) | Resolved::Matrix(_) => {
-                None
-            }
+            Resolved::Constant(_)
+            | Resolved::Function { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix { .. } => None,
         }
     }
 
@@ -176,9 +201,10 @@ impl Definitions {
             Resolved::Function { params, body, naming_constants } => {
                 Some((params, if constants == Constants::Values { body } else { naming_constants }))
             }
-            Resolved::Constant(_) | Resolved::Vector { .. } | Resolved::Shaped(_) | Resolved::Matrix(_) => {
-                None
-            }
+            Resolved::Constant(_)
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix { .. } => None,
         }
     }
 
@@ -204,7 +230,7 @@ impl Definitions {
     #[must_use]
     pub fn matrix(&self, name: &str) -> Option<&Matrix> {
         match self.resolved.get(name)? {
-            Resolved::Matrix(matrix) => Some(matrix),
+            Resolved::Matrix { matrix, .. } => Some(matrix),
             Resolved::Constant(_)
             | Resolved::Function { .. }
             | Resolved::Vector { .. }
@@ -220,8 +246,15 @@ impl Definitions {
             Resolved::Constant(_)
             | Resolved::Function { .. }
             | Resolved::Vector { .. }
-            | Resolved::Matrix(_) => None,
+            | Resolved::Matrix { .. } => None,
         }
+    }
+
+    /// The type of the defined name `name` (R3a): `f : ℝ² → ℝ`, `P ∈ ℝ²`. `None` if it isn't
+    /// defined, or is broken.
+    #[must_use]
+    pub fn type_of(&self, name: &str) -> Option<Type> {
+        self.resolved.get(name).map(Resolved::ty)
     }
 
     /// The broken names (see `resolve_each`) that `text` uses, in name order: an expression
@@ -271,7 +304,7 @@ impl Definitions {
             Resolved::Function { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
-            | Resolved::Matrix(_) => None,
+            | Resolved::Matrix { .. } => None,
         }
     }
 
@@ -280,9 +313,10 @@ impl Definitions {
     pub(crate) fn function(&self, name: &str) -> Option<(&[String], &Expr)> {
         match self.resolved.get(name)? {
             Resolved::Function { params, body, .. } => Some((params, body)),
-            Resolved::Constant(_) | Resolved::Vector { .. } | Resolved::Shaped(_) | Resolved::Matrix(_) => {
-                None
-            }
+            Resolved::Constant(_)
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix { .. } => None,
         }
     }
 

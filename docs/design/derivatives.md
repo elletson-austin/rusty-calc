@@ -150,7 +150,7 @@ picks, a benchmark that sets the table.
   `MAX_JACOBIAN_NODES` = `MAX_SIZE`: refused with "too big", never waited for) and `at`
   (J(p) by one dual pass per output). `Matrix::jacobian` makes it a matrix value with every
   entry's guards collected. `derivative_paths.rs`: `Operation`, `Path::{Direct, Jacobian}`,
-  `Shape { variables, size, points }`, the `path` table (every operation × formula/point
+  `Workload { variables, size, points }` (named `Shape` until R3a, which gave that word to a value's shape), the `path` table (every operation × formula/point
   named, no `_` arm), and both paths of each operation (`gradient_formula`,
   `divergence_formula`, `curl_formula`, `hessian_formula`, `hessian_det_formula`;
   `gradient_at`, `directional_at`, `tangent_at`, `divergence_at`, `curl_at`).

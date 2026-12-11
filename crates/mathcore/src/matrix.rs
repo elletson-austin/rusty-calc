@@ -26,6 +26,7 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, mentions, size};
 use crate::lang::syntax::MAX_MATRIX;
 use crate::settled::{check_divisor, settled};
+use crate::types::{Space, Type, set_of};
 
 /// An m × n matrix of scalar entries, 1 to `MAX_MATRIX` each way, and the conditions its
 /// entries hold under (`inverse`'s `{det ≠ 0}`).
@@ -142,6 +143,15 @@ impl Matrix {
     #[must_use]
     pub fn column_count(&self) -> usize {
         self.rows[0].len()
+    }
+
+    /// Its type (R3a): a value ℝ^(m×n), or, for a Jacobian, a map of the `inputs` variables
+    /// it took partials in (as many as there are: 0 for any other matrix).
+    #[must_use]
+    pub fn ty(&self, inputs: usize) -> Type {
+        let output = Space::real_matrices(self.row_count(), self.column_count())
+            .over(set_of(self.rows.iter().flatten()));
+        if inputs == 0 { Type::value(output) } else { Type::map(Space::reals(inputs), output) }
     }
 
     /// The conditions the entries hold under: `{a*d - b*c ≠ 0}` for a symbolic inverse.
