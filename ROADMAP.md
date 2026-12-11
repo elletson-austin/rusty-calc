@@ -224,6 +224,10 @@ details are.
       files exist).
   - Also done 2026-12-03: O7f (22 `_ =>` arms named; 7 on `Tok` and `Func` kept), O7c
     for `render/src/meshes/` (7 files).
+- O9, architecture for the long horizon (2026-12-06; organization.md, "O9"): accepted,
+  not designed: O9a one answer type `Verdict<T>`, O9b completeness measured, O9c
+  mathcore's top level, O9d one module per command. Undecided: O9e objects inside or
+  beside `Expr`, O9f `Expr`'s duties.
 - Touches: the docs, the Cargo workspace, tests.
 
 **R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`

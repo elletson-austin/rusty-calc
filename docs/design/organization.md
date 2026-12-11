@@ -641,3 +641,37 @@ are out because `x1` reads as `x·1`: such a name could never be printed and rea
   `y'`, Risch's `z`) all passed.
 - Tests: `var_names_of_a_parsed_expression_are_valid` and `var_new_never_panics` in
   `tests/properties.rs`.
+
+## O9: architecture for the long horizon (discussed 2026-12-06)
+
+From a conversation about where the project goes (motive: completeness, `cas/decisions.md`
+decision 4: three kinds of answer, four reasons for "can't tell"). None designed yet.
+
+**Accepted by the user:**
+- O9a: one answer type, `Verdict<T>`: found (exact or approximate; all of them or only
+  those found), none (with its proof), can't tell (with its reason). Replaces the
+  per-feature shapes (`Undecided`, `Decided`, `SystemSolutions`, `ConstrainedVerdict`,
+  hessdet's `Verdict`, `solve`'s `Answer`, `NumericRoots`, `ExactCritical`) and the
+  answer wording written twice (`cas/solve.rs` and the app's `solved_math.rs`).
+- O9b: completeness measured per area (decision 4's reasons over the property tests'
+  questions). Open: a test whose count may only fall, or a report of the reasons each run
+  (recommended).
+- O9c: mathcore's flat top level (31 files): feature pairs (`critical`/`critical_exact`,
+  `constrained`/`constrained_exact`, `matrix`/`matrix_numbers`) and two `solve.rs` (the
+  top's numeric one and `cas/solve.rs`). How far to go (a rename, or folders per
+  feature) is still to be asked.
+- O9d: one module per command (as `steps.rs`, `critical_points.rs`,
+  `constrained_extrema.rs` already are), so `commands.rs` becomes a thin table; the
+  document crate's files are near the 800-line cap.
+
+**Undecided (the user, 2026-12-06: "mark this as undecided"):**
+- O9e: new kinds of object inside `Expr` or beside it (as matrices and points are). A
+  proposed test: inside only if `diff`, `compile` and `simplify` all have a meaning for it.
+- O9f: `Expr`'s duties. Today: the hub (17 files match every variant), what is plotted,
+  the domain (guards), exactness, held questions (`Diff`, `Integrate`, `Sum`), answers
+  with no other form (`RootSum`), the source for printing. Three tensions:
+  A. value or question: a held `Integrate` means both "the user wrote an integral" and
+  "none was found"; `Verdict` could take the second. B. `Condition` will want and/or/not
+  and quantifiers (CAD, Tarski), becoming its own type. C. four binders (`Diff`,
+  `Integrate`, `Sum`, `RootSum`): keep four variants, or one; either way the binding
+  rules (substitution, free variables) should have one home (not checked yet).

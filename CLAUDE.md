@@ -132,6 +132,13 @@ mathcore              Pure math, the heart of the program.            [done]
   `must_use_candidate` and `return_self_not_must_use` (workspace lints) enforce it in
   mathcore, render and document; the app opts out. A deliberate drop is `let _ =` with a
   comment (O8e).
+- **Every answer is one of three kinds; no opinion in the math** (the user's rule,
+  2026-12-06; `cas/decisions.md`, decision 4). (1) **The answer**: exact, or approximate
+  and marked so. (2) **"None"**, only when proven (Risch's "no elementary antiderivative",
+  an equation reduced to a contradiction). (3) **"Can't tell"**, saying why (outside the
+  method's scope, a work limit, an undecided guard; decision 4's four reasons:
+  undecidable, unknown, too costly, outside the scope). A search that found nothing is
+  "none found", not "none"; a search that found some says "found", not that they're all.
 - **Bad user input is a `MathError`, never a panic.** Panics (`expect`, `assert!`,
   `unreachable!`) are only for bugs in our own code, with a message saying which invariant broke.
 - **Make bad states unrepresentable.** Prefer an enum variant over a string or a runtime

@@ -24,6 +24,20 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       budgets on CLAUDE.md and "Start here" (O8a); 2026-12-04: no import cycles (O7b),
       the parity tests became regression tests (O8i)
 
+- [ ] The three kinds of answer (CLAUDE.md rule, `cas/decisions.md` decision 4, 2026-12-06):
+      bring the found-but-not-proven-complete messages in line. Seen so far: numeric
+      `solve` prints "roots in a ≤ x ≤ b, approximate: …" (`mathcore/src/solve.rs`), and
+      numeric critical points print "critical points in …:" (`document/src/critical_points.rs`);
+      both should say "found" (constrained extrema and the "none found" cases already do).
+      Then audit every message that states an answer.
+- [ ] Every "can't tell" names its reason (decision 4's four: undecidable, unknown, too
+      costly, outside the scope). Start with Risch's `Undecided` (`cas/risch/convert.rs`);
+      a first reading: `Trig`, `Root`, `InverseWithRoot`, `Function`, `Letter`, `Relation`,
+      `Cancellation`, `Residues` are outside the scope; `TooBig` too costly; `Constant`
+      outside the scope or unknown (π alone is decidable, π with e is open); `Approximate`
+      outside the scope (an f64 can't be zero-tested). None is undecidable today. Then
+      `integrate`'s "undecided because", `solve`'s unsolved parts, kept guards.
+
 ## Multivariable calculus (this semester)
 - [x] Contour / level curves of a surface: `contour z = x^2 + y^2`
 - [x] Contours at a set interval (`every 5`), settable per contour in the plot list

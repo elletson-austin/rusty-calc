@@ -10,11 +10,12 @@ What Track C is, the three decisions every CAS step builds on (simplify with gua
 
 mathcore already has a small computer algebra system's core: an expression tree, symbolic
 `diff`, `simplify`, `substitute`, user functions inlined while parsing, `linearize`. This track
-grows it for the fun of it: pick up an item whenever it's interesting. Nothing else waits on
-it, and none of it is required to be complete ("haphazard" is fine), but each item still
-follows the rules (tests first, properties, bounded loops).
+grows it out of passion, toward completeness (the user, 2026-12-06): each area is taken
+as far as a decision procedure goes inside a stated scope, as I3 did for integration,
+whether or not a course needs it. Nothing else waits on it. Each item follows the rules
+(tests first, properties, bounded loops) and decision 4 (three kinds of answer).
 
-### Track C decisions (the CAS discussion, 2026-11-22; the user accepted all three)
+### Track C decisions (the CAS discussion, 2026-11-22; the user accepted all three; decision 4 added 2026-12-06)
 
 1. **Domain policy: simplify freely, but remember what was cancelled.** The canonical form
    cancels like a textbook (x/x → 1), and the result carries **guards**: the pieces of the
@@ -34,6 +35,47 @@ follows the rules (tests first, properties, bounded loops).
    (chosen over a `~0.1` prefix: it works on any expression, `approx(1/3)`).
 3. **Start with C1 and the random-point oracle.** Readable printing (hessdet's D,
    `show diff(…)`) comes immediately, and every later item builds on the canonical form.
+
+### Decision 4: three kinds of answer (the user's rule, 2026-12-06)
+
+"Strip the opinion out of math." It applies to every answer the program gives, numeric
+ones included, not only the CAS. Every answer is exactly one of:
+
+1. **The answer.** Exact, or approximate and marked as approximate (`Number::Approx`,
+   "≈", ", approximate"). An approximate answer says what it covers: roots *found* in a
+   range, not *the* roots in it, unless that they are all of them is proven.
+2. **"None", only when proven.** A proof inside a decision procedure: Risch's "has no
+   elementary antiderivative" (I3), an equation or system reduced to a contradiction
+   (C4), "no critical points, exact" when the exact system is solved completely.
+3. **"Can't tell", with the reason.** Outside the method's scope, a work limit reached,
+   a guard that can't be decided, a numeric search that found nothing ("no roots found in
+   …"). Where it can, it says which: SIN's "no antiderivative found … undecided because …"
+   is the model.
+
+**Why "can't tell": four reasons.** Completeness can't mean never saying "can't tell":
+some questions are proven undecidable. It means every "can't tell" names its reason, one of:
+
+- **Undecidable**: no algorithm can decide it, proven. Zero-equivalence of expressions
+  with x, π, ln 2, sin, exp and |·| (Richardson 1968); whole-number solutions of
+  polynomial equations (Hilbert's 10th, Matiyasevich 1970).
+- **Unknown**: it depends on an open problem. Whether e + π is rational; zero tests of
+  constants mixing π, e and logs (Schanuel's conjecture).
+- **Too costly**: decidable, but a work limit was reached (`TooBig`, the ~40 limits of
+  O8g; CAD and Gröbner bases are decidable and can be doubly exponential).
+- **Outside the scope**: decidable, but not built here (yet). Tan and roots in Risch
+  (I3 decisions 1–2), parameters' roots in C4.
+
+**Undecidable and unknown must name their source** (the user, 2026-12-06): the theorem
+(`Undecidable(Theorem::Richardson)`) or the open problem (`Unknown(OpenProblem::Schanuel)`),
+from a short list where each entry cites its paper. The honest reasons cost something to
+claim; the lazy ones (too costly, outside the scope) stay visible.
+
+Within a stated scope, an area is **complete** when its only "can't tell"s are
+undecidable or unknown; too costly and outside the scope are the to-do list.
+
+A heuristic's failure is never reported as kind 2. Decision 7 of `i3-risch.md` (constants
+decided exactly, else "undecided", never a wrong "none") was the first instance of this
+rule; it now holds everywhere.
 
 **The random-point oracle** (the tests' judge for every CAS item). Whether an expression is
 zero can't be decided in general (Richardson's theorem), but evaluating it at random points
