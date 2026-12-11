@@ -140,7 +140,7 @@ fn parameters_in_systems() {
     const P: &[(&str, i64)] = &[("a", 2), ("b", 3), ("c", 5), ("d", -7), ("y", 4), ("z", 6)];
     assert_eq!(
         solved_at("a*x + y = 1, x - y = b, x, y", P),
-        "x = (b + 1)/(a + 1), y = (-a*b + 1)/(a + 1) {a + 1 ≠ 0}"
+        "x = (b + 1)/(a + 1), y = (-a*b + 1)/(a + 1) {a + 1 ≠ 0}; for a = -1: (no solutions; for b = -1: x = -1 + y; y free)"
     );
     // a number pivot is preferred: no guard when the numbers decide
     assert_eq!(solved_at("x + y = a, x - y = 1, x, y", P), "x = (a + 1)/2, y = (a - 1)/2");
@@ -161,9 +161,14 @@ fn parameters_in_systems() {
     assert_eq!(solved_at("x + a*y = 1, x + a*y = 2, x, y", P), "no solutions");
     // a parameter in a row 0 = c is an equation among the parameters: C4i makes its value a case
     assert_eq!(solved_at("x + y = a, x + y = 1, x, y", P), "no solutions; for a = 1: x = 1 - y; y free");
-    // ... and one that has no one value to put in (two parameters) is said, not guessed
-    let e = refused("x + y = a, x + y = b, x, y");
-    assert!(e.contains("only where") && e.contains("= 0"), "{e}");
+    // ... and with two parameters it is solved for the first (C4k: `for a = b`)
+    assert_eq!(solved("x + y = a, x + y = b, x, y"), "no solutions; for a = b: x = b - y; y free");
+    // the leftover has a case at b = 2, the pivot a one at a = 0, and each has its own (C4k)
+    assert_eq!(
+        solved("a*x + y = 1, 2*a*x + 2*y = b, x, y"),
+        "no solutions; for a = 0: (no solutions; for b = 2: y = 1; x free); \
+         for b = 2: (x = (-y + 1)/a; y free {a ≠ 0}; for a = 0: y = 1; x free)"
+    );
     // the domain of the equations as written still counts
     assert_eq!(solved_at("a*x/x + y = 2, x = 1, x, y", P), "x = 1, y = -a + 2");
     // a parameter in a denominator is cleared (C4k): `{a ≠ 0}` is the domain's, and a = 0 is

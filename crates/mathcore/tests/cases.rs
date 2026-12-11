@@ -118,3 +118,29 @@ fn a_parameter_in_a_systems_denominator_is_cleared() {
     assert_eq!(solved("x/0 + y = 1, x - y = 2, x, y"), "no solutions");
     assert_eq!(solved("x/0 = 1, x"), "no solutions");
 }
+
+/// C4k: a system's cases nest like an equation's. The leftover `0 = a*(b - 2)` has a case at
+/// b = 2, the pivot a one at a = 0, and each splits again on the other parameter. A leftover
+/// with two parameters (`a - b`) is solved for the first, as a guard's value is.
+#[test]
+fn a_systems_cases_have_cases_of_their_own() {
+    assert_eq!(
+        solved("a*x + y = 1, 2*a*x + 2*y = b, x, y"),
+        "no solutions; for a = 0: (no solutions; for b = 2: y = 1; x free); \
+         for b = 2: (x = (-y + 1)/a; y free {a ≠ 0}; for a = 0: y = 1; x free)"
+    );
+    assert_eq!(solved("x + y = a, x + y = b, x, y"), "no solutions; for a = b: x = b - y; y free");
+    // two leftover rows: each factor is a case, and what it leaves is one again
+    assert_eq!(
+        solved("x + y + z = a, x + y + z = b, x + y + z = c, x, y, z"),
+        "no solutions; for a = b: (no solutions; for b = c: x = c - y - z; y, z free); \
+         for a = c: (no solutions; for b = c: x = c - y - z; y, z free)"
+    );
+}
+
+/// C4k: at the deepest level a leftover is the old refusal, said, never a wrong answer.
+#[test]
+fn a_system_too_deep_for_its_cases_says_so() {
+    let e = solve("a*x + b*y = c, 2*a*x + 2*b*y = d, x, y").expect_err("four levels");
+    assert!(e.message.contains("can't state yet"), "{e}");
+}

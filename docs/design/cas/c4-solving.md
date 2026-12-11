@@ -792,3 +792,51 @@ twelve two-parameter sums).
 `d = 0` branch of a several-parameter value, cases for the guards of C4d's `{a ≠ 0}` inside a
 family, a leftover with factors (`a*b = 0` as its own condition is split into factors, but a
 sum like `a^2 + b^2 = 0` is "can't state").
+
+## C4k as built (2026-12-11)
+
+Three follow-ups in `cas/solve.rs`, `cas/system.rs` and `cas/solve_cases.rs`.
+
+- **A root whose guard is decided false is dropped.** `solve((b*c/d*d - b*c)*x = e, x)` said
+  `x = e/0 {0 ≠ 0}`. **Why `0 ≠ 0`:** the guard is the coefficient of x, `b*c/d*d - b*c`, which
+  Canon leaves unreduced (it doesn't cancel `d/d` inside the product), so `decided` saw a
+  variable and called it open; `by_undoing` then simplified the case's conditions for
+  printing (`own`), and the same coefficient became the literal `0`, never decided again. The
+  fix is one helper, `decided_simplified` (`decided`, and when it can't tell, `decided` of the
+  condition simplified; the condition itself stays as written), used in `still_open`,
+  `add_formula_roots`, and on the conditions `by_undoing` has built. A root whose condition
+  is decided false is dropped; if undoing drops every root that way it gives the equation
+  up (`Ok(None)`), so the other ways say what is left: `x doesn't occur in -e = 0: it holds
+  for every x when -e is 0, for none otherwise`, an error ("can't tell"), not "no
+  solutions" (it holds where e = 0). Same helper: `x/0 = 1` was `every x {0 ≠ 0}`, now no
+  solutions (the domain decided false in the `p = 0` branch); a system whose domain is
+  decided false (`x/0 + y = 1, …`) is `no solutions`, where it said "isn't linear".
+  **Not fixed (existing):** `solve(0*x = e, x)` says "no solutions" (it holds where e = 0).
+- **A parameter in a system's denominator.** `symbolic_row` multiplies each row by the
+  parameter factors that have a negative power in it, to the highest one (`x/a + y = 1` is
+  `x + a*y = a`); an unknown in a denominator is still "isn't linear". The `{a ≠ 0}` is the
+  domain's, which was already collected. The cleared factor is also a special value, so the
+  answer ends `for a = 0: no solutions` (the substituted system is defined nowhere):
+  `solve(x/a + y = 1, x - y = 2, x, y)` is `x = 3*a/(a + 1), y = (a - 2)/(a + 1) {a + 1 ≠ 0}{a ≠ 0};
+  for a = -1: no solutions; for a = 0: no solutions`. `x/a + y = 1, x/a + y = 2` is `no
+  solutions` (its leftover is `a`, the denominator itself).
+- **A system's second level.** A system's cases nest as an equation's (C4j): `Depth { level,
+  budget }` replaces `split: bool` in `solve_checked`/`with_cases`; the budget is
+  `MAX_CASES` cases in all, `MAX_LEVELS` deep, one home with the equations' constants.
+  `Nested` for `SystemSolutions` is "is a `Cases`", so a nested answer prints in parentheses.
+  A leftover row's factors may have several parameters and are solved for the first they can
+  be (`system_values`, `values_within(…, several = true)`): `x + y = a, x + y = b` is `no
+  solutions; for a = b: x = b - y; y free`. A determinant's factors keep one-parameter
+  values only (`a*d - b*c` makes no case in a system, as before). `a*x + y = 1, 2*a*x + 2*y =
+  b` is `no solutions; for a = 0: (no solutions; for b = 2: y = 1; x free); for b = 2: (x =
+  (-y + 1)/a; y free {a ≠ 0}; for a = 0: y = 1; x free)`. The answers of C4i's tests that
+  had a case dropped for being unsolvable at one level now have it: `a*x + y = 1, x - y = b`
+  ends `; for a = -1: (no solutions; for b = -1: x = -1 + y; y free)`.
+- **Where it stops, said:** a case that still has a leftover at the deepest level
+  (`a*x + b*y = c, 2*a*x + 2*b*y = d`: a = 0, then b = 0, then c = 0, then d) stays the old
+  error, "solutions only where …, an equation in its parameters that solve can't state yet".
+- **The app must follow** (`solved_math.rs`, systems): a system's case with cases of its own
+  must recurse like an equation's (the app side was not changed here).
+
+**Tests:** `tests/cases.rs` (the dropped root; the denominator; the second level),
+`systems.rs` (new expectations), `properties.rs`.

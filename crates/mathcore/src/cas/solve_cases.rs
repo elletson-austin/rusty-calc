@@ -15,7 +15,7 @@
 //! `MAX_CASES` cases in all. A guard with several parameters (`a*d - b*c ≠ 0`) is a case
 //! for one of them (`for a = b*c/d {d ≠ 0}`, with the guard of the value shown); when no
 //! parameter can be solved for exactly, it stays the guard alone, and so does a case
-//! whose solving fails. A system's cases are one level (the system's answer isn't nested).
+//! whose solving fails. A system's cases nest the same way (C4k, `Depth`).
 
 use std::fmt;
 
@@ -48,7 +48,7 @@ pub trait Nested {
 
 impl Nested for SystemSolutions {
     fn has_cases(&self) -> bool {
-        false
+        matches!(self, SystemSolutions::Cases { .. })
     }
 }
 
@@ -69,17 +69,12 @@ impl<T: fmt::Display + Nested> fmt::Display for Case<T> {
 }
 
 /// The values of one parameter that make one of `zeros` 0, and whether that is all of
-/// them: each expression with exactly one variable that isn't in `unknowns` has its exact
-/// real roots found (`a + 1`: -1; `a^2 - 1`: -1 and 1); one with several parameters, an
-/// unknown in it, or a root that isn't an exact number leaves the answer incomplete. At
-/// most `MAX_CASES`, each (parameter, value) once, in the order found.
-#[must_use]
-pub(crate) fn special_values(zeros: &[Expr], unknowns: &[String]) -> (Vec<(String, Expr)>, bool) {
-    values_within(zeros, unknowns, MAX_CASES, false)
-}
-
-/// `special_values` with room for `limit` values, and with `several`: an expression with
-/// several parameters is solved for the first one it can be (`a*d - b*c`: `a = b*c/d {d ≠ 0}`,
+/// them, with room for `limit` values: each expression with exactly one variable that isn't in
+/// `unknowns` has its exact real roots found (`a + 1`: -1; `a^2 - 1`: -1 and 1); one with
+/// several parameters, an unknown in it, or a root that isn't an exact number leaves the
+/// answer incomplete, each (parameter, value) once, in the order found. With `several`, an
+/// expression with several parameters is solved for the first one it can be (`a*d - b*c`:
+/// `a = b*c/d {d ≠ 0}`,
 /// kept guarded: the value of a case says where it holds). Such a root leaves the answer
 /// incomplete: where its guard fails (`d = 0`) is no case.
 #[must_use]
@@ -328,29 +323,74 @@ fn case_answer(
     Ok(answer)
 }
 
+/// Where a system's answer sits in the nesting of cases (C4k): its level (0 is the main
+/// answer) and the cases left to spend, `MAX_CASES` in all levels together, as an
+/// equation's (C4j). A system solved without one is a case at the deepest level, or one the
+/// caller wants without cases.
+pub(crate) struct Depth<'a> {
+    pub level: usize,
+    pub budget: &'a mut usize,
+}
+
+/// The special values of a system's parameters, and whether that is all of them: those that
+/// make one of `zeros` 0 (the determinant's factors, a denominator), each of one parameter
+/// as `special_values`; and those of the factors of a leftover row 0 = c (`leftover`), which
+/// may have several parameters, solved for the first they can be (`a - b`: `a = b`), since
+/// the system has solutions exactly where such a factor is 0. At most `MAX_CASES`.
+#[must_use]
+pub(crate) fn system_values(
+    zeros: &[Expr],
+    leftover: &[Expr],
+    unknowns: &[String],
+) -> (Vec<(String, Expr)>, bool) {
+    let (mut found, mut complete) = values_within(zeros, unknowns, MAX_CASES, false);
+    let (more, all) = values_within(leftover, unknowns, MAX_CASES, true);
+    complete &= all;
+    for value in more {
+        if found.len() >= MAX_CASES {
+            complete = false;
+        } else if !found.contains(&value) {
+            found.push(value);
+        }
+    }
+    (found, complete)
+}
+
 /// `main`, a system's generic answer, with the special cases of its parameters (C4i): each
-/// value of one parameter that makes one of `zeros` 0 (the factors of the elimination's
-/// determinant, and of a leftover row), the system with it put in solved the plain way. A
-/// case that can't be solved (a parameter left in a leftover row) is left out, or an error
-/// when `strict` (a "no solutions" main answer is exact only if every case is known); so is
-/// a "no solutions" case under a main answer that says so already.
+/// value of one parameter that makes one of `zeros` or `leftover` 0 (`system_values`: the
+/// factors of the elimination's determinant, and of a leftover row), the system with it put
+/// in solved again, and its own cases in turn (C4k: at most `MAX_LEVELS` deep, the budget
+/// of `depth` in all). A case that can't be solved (a parameter left in a leftover row that
+/// can't be stated) is left out, or an error when `strict` (a "no solutions" main answer is
+/// exact only if every case is known); so is a "no solutions" case under a main answer that
+/// says so already.
 pub(crate) fn with_cases(
     main: SystemSolutions,
     strict: bool,
-    zeros: &[Expr],
+    (zeros, leftover): (&[Expr], &[Expr]),
     equations: &[(Expr, Expr)],
     unknowns: &[String],
+    depth: Depth<'_>,
 ) -> Result<SystemSolutions> {
-    let (values, _) = special_values(zeros, unknowns);
+    let (values, _) = system_values(zeros, leftover, unknowns);
+    let Depth { level, budget } = depth;
     let mut cases = Vec::new();
     for (parameter, value) in values {
+        if *budget == 0 {
+            if strict {
+                return Err(MathError::new("solve: too many special cases"));
+            }
+            break;
+        }
+        *budget -= 1;
         let put = |e: &Expr| substitute(e, &parameter, put_in(&value));
         let mut put_in = Vec::with_capacity(equations.len());
         for (lhs, rhs) in equations {
             put_in.push((put(lhs)?, put(rhs)?));
         }
+        let inner = (level + 1 < MAX_LEVELS).then(|| Depth { level: level + 1, budget: &mut *budget });
         // a case that fails to solve is not an answer: the guard alone says what it says
-        let Ok(answer) = solve_checked(&put_in, unknowns, false) else {
+        let Ok(answer) = solve_checked(&put_in, unknowns, inner) else {
             if strict {
                 return Err(MathError::new("solve: a special case of its parameters can't be solved"));
             }

@@ -26,7 +26,7 @@ use crate::cas::isolate::coefficients::is_zero;
 use crate::cas::linear::{elimination_work, reduce, solve_linear};
 use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::{decided_simplified, quotient, shorter, still_open};
-use crate::cas::solve_cases::{Case, special_values, with_cases};
+use crate::cas::solve_cases::{Case, Depth, MAX_CASES, system_values, with_cases};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Var, free_vars, mentions};
@@ -84,15 +84,17 @@ impl SystemSolutions {
 /// coefficients, has approximate numbers, more than `MAX_SYSTEM` equations or unknowns, or
 /// numbers too big.
 pub fn solve_system(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<SystemSolutions> {
-    solve_checked(equations, unknowns, true)
+    let mut budget = MAX_CASES;
+    solve_checked(equations, unknowns, Some(Depth { level: 0, budget: &mut budget }))
 }
 
-/// `solve_system`; `split` says whether a system with parameters gets its special cases
-/// (C4i). A case itself is solved without: one level.
+/// `solve_system`; `depth` says whether a system with parameters gets its special cases
+/// (C4i), and where it is in their nesting (C4k): `None` for an answer that has none (a case
+/// at the deepest level).
 pub(crate) fn solve_checked(
     equations: &[(Expr, Expr)],
     unknowns: &[String],
-    split: bool,
+    depth: Option<Depth<'_>>,
 ) -> Result<SystemSolutions> {
     for unknown in unknowns {
         Var::new(unknown)?;
@@ -103,7 +105,7 @@ pub(crate) fn solve_checked(
         )));
     }
     if equations.iter().any(|(lhs, rhs)| !parameters(lhs, rhs, unknowns).is_empty()) {
-        return solve_symbolic(equations, unknowns, split);
+        return solve_symbolic(equations, unknowns, depth);
     }
     let too_big = || MathError::new("solve: the numbers got too big");
     let atoms: Vec<Canon> =
@@ -176,12 +178,16 @@ fn add_domain(difference: &Expr, conditions: &mut Vec<Condition>) -> Result<()> 
 /// [A | b] of canonical forms goes to the fraction-free elimination; where the determinant
 /// D of its pivot columns isn't 0, every pivot unknown is (b − Σ a·free)/D, which the
 /// answer's guards say (`{a + 1 ≠ 0}`, one for each irreducible factor of D). Where D is 0
-/// the generic answer says nothing, and (C4i, `split`) the special values of one parameter
+/// the generic answer says nothing, and (C4i, `depth`) the special values of one parameter
 /// follow it as cases (`solve_cases.rs`). Rows left with 0 = c: c a nonzero number is "no
 /// solutions"; a c with parameters gives solutions only where a factor of c that D lacks is
 /// 0: those values are cases, and the generic answer is "no solutions"; an error where a
-/// factor can't be solved for, or in a case itself (`split` false: one level).
-fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String], split: bool) -> Result<SystemSolutions> {
+/// factor can't be solved for, or in a case at the deepest level (no `depth`).
+fn solve_symbolic(
+    equations: &[(Expr, Expr)],
+    unknowns: &[String],
+    depth: Option<Depth<'_>>,
+) -> Result<SystemSolutions> {
     let too_big = || MathError::new("solve: the numbers got too big");
     if equations.len() > MAX_ROWS || unknowns.len() >= MAX_COLUMNS {
         return Err(MathError::new(format!(
@@ -221,6 +227,8 @@ fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String], split: bool) 
         }
     }
     let mut leftover: Option<Expr> = None;
+    // the factors of the leftover rows: the system has solutions only where one is 0
+    let mut leftover_zeros: Vec<Expr> = Vec::new();
     for row in &reduced.rows[k..] {
         match row[n].exact_number() {
             Some(q) if q.is_zero() => {}
@@ -229,8 +237,8 @@ fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String], split: bool) 
                 leftover.get_or_insert(row[n].to_expr().ok_or_else(too_big)?);
                 for f in parameter_factors(&row[n])? {
                     let f = f.to_expr().ok_or_else(too_big)?;
-                    if !zeros.contains(&f) {
-                        zeros.push(f);
+                    if !leftover_zeros.contains(&f) {
+                        leftover_zeros.push(f);
                     }
                 }
             }
@@ -238,7 +246,10 @@ fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String], split: bool) 
     }
     let Some(c) = leftover else {
         let main = pivot_answer(&reduced, unknowns, conditions, n)?;
-        return if split { with_cases(main, false, &zeros, equations, unknowns) } else { Ok(main) };
+        return match depth {
+            Some(depth) => with_cases(main, false, (&zeros, &[]), equations, unknowns, depth),
+            None => Ok(main),
+        };
     };
     // solutions only where some factor of c is 0 (and the pivots' D isn't): each such value
     // is a case, solved with it put in; every other value has none
@@ -248,15 +259,14 @@ fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String], split: bool) 
              parameters that solve can't state yet"
         ))
     };
-    if !split {
-        return Err(unstated());
-    }
-    let (_, complete) = special_values(&zeros, unknowns);
+    let Some(depth) = depth else { return Err(unstated()) };
+    let (_, complete) = system_values(&zeros, &leftover_zeros, unknowns);
     if !complete {
         return Err(unstated());
     }
     // the generic "no solutions" is exact only if every value that could differ is a case
-    with_cases(SystemSolutions::NoSolution, true, &zeros, equations, unknowns).map_err(|_| unstated())
+    with_cases(SystemSolutions::NoSolution, true, (&zeros, &leftover_zeros), equations, unknowns, depth)
+        .map_err(|_| unstated())
 }
 
 /// The irreducible factors of `c` that aren't numbers: where c is 0 is where one is.
