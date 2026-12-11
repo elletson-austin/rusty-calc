@@ -304,6 +304,9 @@ mod tests {
         assert!(none.starts_with("no solutions; for a=") && none.ends_with("y free"), "{none}");
         let guard = flat(&math(&["solve(a*x + y = 1, x - y = 2, x, y)"], 0));
         assert!(guard.ends_with("; for a=−1: no solutions"), "{guard}");
+        // C4j: a case with cases of its own is set in parentheses, none of it dropped
+        let nested = flat(&math(&["solve(a*x = b, x)"], 0));
+        assert!(nested.ends_with("; for a=0: (no solutions; for b=0: every x)"), "{nested}");
     }
 
     #[test]

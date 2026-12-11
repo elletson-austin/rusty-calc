@@ -133,12 +133,25 @@ fn equation_parts(solutions: &Solutions, vectors: &BTreeSet<String>) -> Vec<Math
 
 /// The generic answer, then each special case of its parameters (C4i), `; for a = 0: …`.
 fn equation(solutions: &Solutions, vectors: &BTreeSet<String>) -> Math {
+    Math::row(with_cases(solutions, vectors)).capped()
+}
+
+/// An answer and its cases; a case with cases of its own is set in parentheses, as
+/// `Case`'s `Display` prints it (C4j: `for a = 0: (no solutions; for b = 0: every x)`).
+/// Bounded: mathcore nests cases at most `MAX_LEVELS` deep.
+fn with_cases(solutions: &Solutions, vectors: &BTreeSet<String>) -> Vec<Math> {
     let mut parts = equation_parts(solutions, vectors);
     for case in &solutions.cases {
         parts.extend(case_lead(&case.parameter, &case.value, vectors));
-        parts.extend(equation_parts(&case.answer, vectors));
+        if case.answer.cases.is_empty() {
+            parts.extend(equation_parts(&case.answer, vectors));
+        } else {
+            parts.push(words("("));
+            parts.extend(with_cases(&case.answer, vectors));
+            parts.push(words(")"));
+        }
     }
-    Math::row(parts).capped()
+    parts
 }
 
 fn system(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Math {
