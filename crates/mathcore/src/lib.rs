@@ -164,6 +164,6 @@ pub use tangent::{Tangent, parse_tangent_with, split_tangent_text};
 pub use taylor::{MAX_TAYLOR_ORDER, taylor};
 pub use types::{NumberSet, Shape, Space, Type};
 pub use typing::formula_type;
-pub use vector::{VectorField, vector_call, vector_field, vector_operation_value};
+pub use vector::{VectorField, gradient_field, vector_call, vector_field, vector_operation_value};
 pub use work_out::shape_out::{parse_matrix, parse_shaped};
 pub use work_out::{field_operation, parse, parse_naming_constants, parse_with};

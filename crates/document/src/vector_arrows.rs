@@ -1,7 +1,8 @@
 //! The arrows of a vector field `F(x, y)` or `F(x, y, z)` (Step 9a, docs/design/vectors.md),
-//! drawn as `PlotKind::Arrows`. Moved out of plot.rs to keep that file from growing.
+//! drawn as `PlotKind::Arrows`, and of a `gradient` line's ∇f (R3d2). Moved out of plot.rs
+//! to keep that file from growing.
 
-use mathcore::{Definitions, Result, VectorField, parse_ode_with, system_field, vector_field};
+use mathcore::{Definitions, Equation, Result, VectorField, parse_ode_with, system_field, vector_field};
 
 use crate::plot::GRADIENT_SAMPLES;
 
@@ -10,6 +11,9 @@ pub struct VectorArrows {
     pub field: VectorField,
     /// Arrows along each side of the grid; `None`: `default_density`.
     pub density: Option<u32>,
+    /// The graph whose gradient the field is, for a `gradient` line: its text, what a
+    /// restriction may use (`{x > 0}`, `{z < 1}`), the readout's numbers.
+    pub graph: Option<Equation>,
 }
 
 /// The fewest and most arrows along a side of a vector field's grid (a 3D grid is the cube

@@ -269,3 +269,49 @@ tangent, R3d4 the audit of every style.
   and plot.rs (743) left the exemption list, which is empty now.
 - No regression line changed (a message that would have, `'lots' isn't a number`, was
   kept by giving `level_words`'s error its usage word apart).
+
+## R3d2 as built (2026-12-11): a gradient is the arrows of ∇f
+
+- **`PlotKind::Gradient` is gone.** A `gradient` line draws as `PlotKind::Arrows` of a
+  `VectorField`, ∇f, made by `mathcore::gradient_field(eq)`: one arrow path for named
+  fields, systems in space and gradients (render's `gradient_mesh` was deleted;
+  `vector_mesh` lays a two-input field on its own axes, so x = f(y, z)'s arrows are in the
+  yz view and on the floor below x). `VectorArrows.graph` is the graph it's the gradient
+  of: its text, `Plot::name()` (`gradient`), its label, what `{…}` may use, the readout's
+  `∇ = (…)`. `Plot::restricted_graph()` is the one home of "which graph a restriction
+  reads" (plot.rs and render's `region_test` both use it).
+- **∇f is found by dual numbers at each point, not as a formula.** A `VectorField` is its
+  axes plus either compiled components or `GradientOf(f)`: `diff` has no rule for `min`,
+  and `gradient z = min(x, y)` has drawn since D1; building ∇f's formula would have lost
+  it. The new property `a_gradient_fields_arrows_are_the_partials_at_each_point` checks the
+  field against `diff`'s partials (the Direct path), over either pair of axes.
+- `Plot::new(eq, Arrows)` refuses with a pointer to `gradient` (it said "A arrows needs
+  input variable(s)"). Nothing changed on screen; no regression line changed.
+
+## R3d3, planned (2026-12-11): a tangent drawn whole, its guards on the line
+
+Worked out before the round-17 pause; nothing built yet.
+
+- **The kind goes, the source stays** (hessdet's pattern): a tangent plane draws as
+  `PlotKind::Surface`, a tangent line as `PlotKind::Curve`, of `Source::Tangent`'s
+  `plane` equation, over the whole box (or view). `Plot::name()` gives `tangent`;
+  `restricted_graph()` gives the plane, so `{…}` works on a tangent (it's refused today:
+  "a tangent has its point").
+- **The dot stays.** It's the handle of the `at (…)` written on the line, which dragging
+  moves (`move_tangent_point`, picking.rs `handle_position`/`dragged_point`); decision 4
+  keeps dragging. Note it in R3d4's audit.
+- **Guards written by the line that makes a tangent plane** (decision 4), around the point,
+  in the surface's own inputs (y, z for x = f(y, z)): the "+" menu (`subplot_line`: after a
+  candidate reads as a tangent plane, append them) and `add_tangent` (the command). A
+  coordinate that's a number n gives `{n - H <= v <= n + H}` as numbers; one written
+  otherwise (`a`) gives `{a - H <= v <= a + H}`, so a slider carries the patch. H = 4
+  matches today's patch in the default box (`TANGENT_PATCH` 0.4 of the side 20). A tangent
+  line gets none (it's drawn across the box today). A typed `tangent at (1, 2)` with no
+  guards is the whole plane: what the line says.
+- **Dragging a literal point recenters its guards:** a group `{lo <= v <= hi}` of numbers,
+  v an input, centered on the old coordinate, is moved by the drag, keeping its width;
+  other groups stay. In a new module (actions.rs is at 741 of 800 lines).
+- Touches: document (plot.rs, kind.rs, actions.rs, subplots.rs, reading.rs, the new
+  module), render (meshes: `tangent_mesh` becomes the surface/curve path plus the dot;
+  readout, legend, picking), app (editor.rs, viewport/mod.rs use `tangent_plane()`).
+  Screenshots: `a_tangent_plane_touches_its_surface`, `points_tangent_lines_and_hidden_plots_in_2d`.

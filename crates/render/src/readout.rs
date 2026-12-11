@@ -57,8 +57,9 @@ pub fn readout<'a>(
         let key = match plot.kind() {
             // a hessdet's D isn't its surface's value (R3d: drawn as a contour)
             PlotKind::Contour { .. } if plot.hessdet_of().is_some() => plot.label(),
-            PlotKind::Gradient { .. }
-            | PlotKind::Critical
+            // nor is a gradient's ∇f (R3d2: drawn as arrows)
+            PlotKind::Arrows { .. } if plot.gradient_of().is_some() => plot.label(),
+            PlotKind::Critical
             | PlotKind::Extrema
             | PlotKind::Solution
             | PlotKind::Particles
@@ -144,16 +145,17 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         return field_line(plot, field, plane, h, v);
     }
     if let Some(arrows) = plot.vector_of() {
-        // F(x, y) at the cursor, in the xy view where its arrows are; a field of three
-        // inputs has no point here
+        // F at the cursor, in the view of its two inputs where its arrows are (xy for
+        // F(x, y), the graph's inputs for a gradient); a field of three inputs has no point
+        // here
         let field = &arrows.field;
-        if plane != Plane::Xy || field.dimension() != 2 {
-            return None;
-        }
-        let [fx, fy, _] = field.at(&[h, v]);
-        let shown =
-            (fx.is_finite() && fy.is_finite()).then(|| format!("({}, {})", significant(fx), significant(fy)));
-        return Some(Reading::same(plot, field.name().to_string(), shown));
+        let [a, b] = field.axes() else { return None };
+        let [fa, fb, _] = field.at(&[at(*a)?, at(*b)?]);
+        let shown = (fa.is_finite() && fb.is_finite()).then(|| (significant(fa), significant(fb)));
+        return Some(match arrows.graph {
+            Some(_) => Reading::same(plot, plot.label(), shown.map(|(a, b)| format!("∇ = ({a}, {b})"))),
+            None => Reading::same(plot, field.name().to_string(), shown.map(|(a, b)| format!("({a}, {b})"))),
+        });
     }
     // A parametric curve has no single value at the cursor (a circle has two at most x),
     // so it has no line.
@@ -183,15 +185,6 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         PlotKind::Surface { .. } | PlotKind::Contour { .. } => {
             let args = [at(eq.inputs[0])?, at(eq.inputs[1])?];
             line(eq.eval(&args), None)
-        }
-        PlotKind::Gradient { .. } => {
-            let args = [at(eq.inputs[0])?, at(eq.inputs[1])?];
-            let [gu, gv] = eq.gradient_at(&args)[..] else {
-                unreachable!("a Plot with PlotKind::Gradient has 2 inputs")
-            };
-            let shown = (gu.is_finite() && gv.is_finite())
-                .then(|| format!("∇ = ({}, {})", significant(gu), significant(gv)));
-            Some(Reading::same(plot, plot.label(), shown))
         }
         PlotKind::Parametric
         | PlotKind::Point

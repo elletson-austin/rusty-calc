@@ -2,7 +2,9 @@
 //! of plot.rs, which is over its length cap. A child module of `plot`, so it sees the private
 //! `Source` and the fields of `Plot`.
 
-use mathcore::{MathError, PlaneField, Result, Solution, VectorField, particle_flow};
+use mathcore::{
+    Equation, MathError, PlaneField, Result, Solution, VectorField, gradient_field, particle_flow,
+};
 
 use super::{Color, MAX_PLOT_COST, Plot, PlotKind, Restriction, Source, check_cost};
 use crate::particle_options::{ParticleOptions, Particles};
@@ -109,16 +111,33 @@ impl Plot {
                 DENSITY_RANGE.0, DENSITY_RANGE.1
             )));
         }
-        let source = Box::new(VectorArrows { field, density });
-        let evaluations = (source.grid() as f64).powi(source.field.dimension() as i32);
-        if evaluations * source.field.cost() > MAX_PLOT_COST {
+        Plot::arrows_of(VectorArrows { field, density, graph: None }, normed, color)
+    }
+
+    /// A `gradient` line (R3d2): the arrows of ∇f, the field of `graph`'s partials (in its
+    /// two inputs), `normed` or scaled to |∇f|.
+    pub fn gradient(graph: Equation, normed: bool, color: Color) -> Result<Plot> {
+        let field = gradient_field(&graph)?;
+        Plot::arrows_of(VectorArrows { field, density: None, graph: Some(graph) }, normed, color)
+    }
+
+    /// `arrows` drawn, if it isn't too slow to draw.
+    pub(super) fn arrows_of(arrows: VectorArrows, normed: bool, color: Color) -> Result<Plot> {
+        let evaluations = (arrows.grid() as f64).powi(arrows.field.dimension() as i32);
+        if evaluations * arrows.field.cost() > MAX_PLOT_COST {
+            let what = arrows.graph.as_ref().map_or(arrows.field.name(), |graph| &graph.text);
             return Err(MathError::new(format!(
-                "{} is too slow to draw as arrows: try a smaller density",
-                source.field.name()
+                "{what} is too slow to draw as arrows: try a smaller density"
             )));
         }
-        let kind = PlotKind::Arrows { normed };
-        Ok(Plot { source: Source::Vector(source), color, kind, restriction: Restriction::default() })
+        let (source, kind) = (Source::Vector(Box::new(arrows)), PlotKind::Arrows { normed });
+        Ok(Plot { source, color, kind, restriction: Restriction::default() })
+    }
+
+    /// The graph whose ∇f a `gradient` line draws.
+    #[must_use]
+    pub fn gradient_of(&self) -> Option<&Equation> {
+        self.vector_of()?.graph.as_ref()
     }
 
     /// The vector field's arrows, for `PlotKind::Arrows` of a vector field.

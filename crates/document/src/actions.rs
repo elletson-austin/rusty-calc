@@ -401,15 +401,13 @@ pub fn add_gradient(
     color: Option<Color>,
 ) -> Outcome<Option<ObjectId>> {
     let target = meaning(text);
-    let existing = doc
-        .plots()
-        .find(|(_, p)| matches!(p.kind(), PlotKind::Gradient { .. }) && meaning(p.text()) == target);
+    let existing = doc.plots().find(|(_, p)| p.gradient_of().is_some() && meaning(p.text()) == target);
     if let Some((id, _)) = existing {
         return set_gradient_normed(doc, id, normed);
     }
     let line = format!("gradient {}{}", text.trim(), if normed { " normed" } else { "" });
     add(doc, text, color, line, |color| {
-        Plot::new(parse_equation_with(text, doc.resolved())?, color, PlotKind::Gradient { normed })
+        Plot::gradient(parse_equation_with(text, doc.resolved())?, normed, color)
     })
 }
 
@@ -419,7 +417,7 @@ pub fn set_gradient_normed(doc: &Document, id: ObjectId, normed: bool) -> Outcom
     let Some(plot) = doc.plot(id) else {
         return fail(doc, "That plot no longer exists.");
     };
-    let PlotKind::Gradient { normed: current } = plot.kind() else {
+    let (Some(_), PlotKind::Arrows { normed: current }) = (plot.gradient_of(), plot.kind()) else {
         return fail(doc, format!("{} is a {}, not a gradient field.", plot.text(), plot.name()));
     };
     if normed == current {

@@ -275,11 +275,11 @@ fn hidden_plots_are_saved_hidden() {
 #[test]
 fn gradient_fields() {
     let mut session = run(&["gradient z = x^2 + y^2"]);
-    assert_eq!(kinds(&session), [PlotKind::Gradient { normed: false }]);
+    assert_eq!(kinds(&session), [PlotKind::Arrows { normed: false }]);
     assert_eq!(last_message(&session), "Plotted z = x^2 + y^2 (gradient)");
     // asking again with normed switches its arrows, rather than adding another
     session.run_command("gradient z=x^2+y^2 normed");
-    assert_eq!(kinds(&session), [PlotKind::Gradient { normed: true }]);
+    assert_eq!(kinds(&session), [PlotKind::Arrows { normed: true }]);
     assert_eq!(last_message(&session), "Gradient of z = x^2 + y^2: arrows all one length");
     // saved with it
     let script = document::to_script(session.doc());
@@ -298,5 +298,5 @@ fn bad_gradient_fields() {
 fn a_gradient_diff_cannot_take_is_drawn() {
     // dual numbers (D1) differentiate min where diff refuses: once "Can't draw the gradient"
     let session = run(&["gradient z = min(x, y)"]);
-    assert_eq!(kinds(&session), [PlotKind::Gradient { normed: false }]);
+    assert_eq!(kinds(&session), [PlotKind::Arrows { normed: false }]);
 }

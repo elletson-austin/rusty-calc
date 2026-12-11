@@ -110,11 +110,9 @@ fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
         PlotKind::Curve => {
             plot.equation().and_then(|eq| curve_axis_in_plane(eq, plane)).is_some_and(|axis| axis == v_axis)
         }
-        PlotKind::Surface { .. }
-        | PlotKind::Contour { .. }
-        | PlotKind::Gradient { .. }
-        | PlotKind::Arrows { .. }
-        | PlotKind::Slopes => true,
+        PlotKind::Surface { .. } | PlotKind::Contour { .. } | PlotKind::Arrows { .. } | PlotKind::Slopes => {
+            true
+        }
         PlotKind::Parametric
         | PlotKind::Point
         | PlotKind::Arrow

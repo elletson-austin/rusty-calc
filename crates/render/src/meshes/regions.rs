@@ -15,10 +15,7 @@ pub(crate) fn region_test(plot: &Plot) -> Option<impl Fn(Point) -> f64> {
     }
     let vars = plot.restriction_vars()?;
     let compiled = restriction.compile(&vars).ok()?;
-    let graph = match plot.hessdet_of() {
-        Some(hessdet) => hessdet.surface.clone(),
-        None => plot.equation()?.clone(),
-    };
+    let graph = plot.restricted_graph()?.clone();
     let uses_output = restriction.uses().iter().any(|v| v == graph.output.name());
     Some(move |p: Point| {
         let mut args: Vec<f64> = graph.inputs.iter().map(|a| p[a.index()]).collect();
@@ -125,10 +122,7 @@ fn clip_triangle(t: [SurfaceVertex; 3], ms: [f64; 3]) -> Vec<SurfaceVertex> {
 #[must_use]
 pub fn outline_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let m = region_test(plot)?;
-    let graph = match plot.hessdet_of() {
-        Some(hessdet) => &hessdet.surface,
-        None => plot.equation()?,
-    };
+    let graph = plot.restricted_graph()?.clone();
     let [a, b] = graph.inputs[..] else { return None };
     let (ranges, height) = match region {
         Region::ThreeD(bounds) => ((bounds[a.index()], bounds[b.index()]), bounds[graph.output.index()].0),

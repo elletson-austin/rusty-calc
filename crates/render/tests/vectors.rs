@@ -122,3 +122,26 @@ fn hovering_gives_the_field_at_the_cursor() {
     let three = arrows("F(x, y, z) = (x, y, z)", "arrows");
     assert_eq!(readout([&three], Plane::Xy, (1.0, 3.0), 0.01).len(), 1);
 }
+
+#[test]
+fn a_gradient_line_draws_the_arrows_of_its_grad_field() {
+    // R3d2: `gradient` under a graph draws ∇f as arrows, the same ones a field written
+    // out as ∇f draws: f = x²y - y³/3, ∇f = (2xy, x² - y²)
+    let gradient = arrows("z = x^2*y - y^3/3", "gradient");
+    let field = arrows("G(x, y) = (2*x*y, x^2 - y^2)", "arrows");
+    let xy = Region::Plane { plane: Plane::Xy, h_range: (-3.0, 3.0), v_range: (-3.0, 3.0) };
+    for region in [xy, BOX] {
+        let (a, b) = (vertices(plot_mesh(&gradient, region)), vertices(plot_mesh(&field, region)));
+        assert!(!a.is_empty() && a.len() == b.len());
+        for (p, q) in a.iter().zip(&b) {
+            assert!(p.position.iter().zip(q.position).all(|(s, t)| (s - t).abs() < 1e-4), "{p:?} {q:?}");
+        }
+    }
+    // a graph over other inputs: its arrows in their view, on the floor below its output
+    let sideways = arrows("x = y*z", "gradient");
+    let yz = Region::Plane { plane: Plane::Yz, h_range: (-3.0, 3.0), v_range: (-3.0, 3.0) };
+    let v = vertices(plot_mesh(&sideways, yz));
+    assert!(!v.is_empty() && v.iter().all(|vertex| vertex.position[0] == 0.0));
+    assert!(vertices(plot_mesh(&sideways, BOX)).iter().all(|vertex| vertex.position[0] == -10.0));
+    assert_eq!(plot_mesh(&sideways, xy), None);
+}

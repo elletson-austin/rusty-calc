@@ -10,10 +10,12 @@
 //! The text side, `.x` and the hidden component functions, is `lang/components.rs`.
 //! text is rewritten before it.
 
+use crate::axis::Axis;
 use crate::defined::Definitions;
+use crate::equation::Equation;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
-use crate::numeric::compile::{Compiled, compile};
+use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 
 /// If `text` is one call of a vector field, `F(1, 2, 3)`, as a whole: its name and how many
 /// components it has. What `show` prints as a vector.
@@ -52,12 +54,23 @@ pub fn vector_operation_value(text: &str, defs: &Definitions) -> Option<Result<u
 }
 
 /// A vector field ready to draw: ℝ² → ℝ² in x, y, or ℝ³ → ℝ³ in x, y, z, one compiled
-/// component each.
+/// component each; or ∇f of a graph, in its two inputs (y, z for x = f(y, z)).
 #[derive(Debug, Clone, PartialEq)]
 pub struct VectorField {
     name: String,
-    components: Vec<Expr>,
-    compiled: Vec<Compiled>,
+    /// The inputs, and the directions of the components, in order.
+    axes: Vec<Axis>,
+    values: Values,
+}
+
+/// How a field's value at a point is found.
+#[derive(Debug, Clone, PartialEq)]
+enum Values {
+    /// One compiled function per component.
+    Components(Vec<Compiled>),
+    /// ∇ of one compiled function, by dual numbers at each point (D1): no formula is built,
+    /// so it draws where `diff` has no rule (`min`), as the gradient arrows always did.
+    GradientOf(Compiled),
 }
 
 impl VectorField {
@@ -67,27 +80,48 @@ impl VectorField {
         &self.name
     }
 
+    /// The axes of its inputs, which are its components' directions: x, y (, z) for a
+    /// named field.
+    #[must_use]
+    pub fn axes(&self) -> &[Axis] {
+        &self.axes
+    }
+
     /// How many inputs and components: 2 or 3.
     #[must_use]
     pub fn dimension(&self) -> usize {
-        self.components.len()
+        self.axes.len()
     }
 
-    /// F at `point` (its first `dimension()` numbers), as (x, y, z) with 0 for a plane
-    /// field's z. A component is NaN where it's undefined.
+    /// F at `point` (one number per axis, in `axes()` order): its components in that
+    /// order, then 0 for a plane field's third. A component is NaN where it's undefined
+    /// (for a gradient: where f has no partial, a kink).
     #[must_use]
     pub fn at(&self, point: &[f64]) -> [f64; 3] {
         let mut value = [0.0; 3];
-        for (slot, component) in value.iter_mut().zip(&self.compiled) {
-            *slot = component.eval(point);
+        match &self.values {
+            Values::Components(compiled) => {
+                for (slot, component) in value.iter_mut().zip(compiled) {
+                    *slot = component.eval(point);
+                }
+            }
+            Values::GradientOf(f) => {
+                for (slot, partial) in value.iter_mut().zip(f.gradient_at(point)) {
+                    *slot = partial;
+                }
+            }
         }
         value
     }
 
-    /// How many nodes one evaluation of F visits.
+    /// How many nodes one evaluation of F visits: a gradient's one dual-number pass per
+    /// input, each worth `DUAL_COST` evaluations of f.
     #[must_use]
     pub fn cost(&self) -> f64 {
-        self.compiled.iter().map(Compiled::cost).sum()
+        match &self.values {
+            Values::Components(compiled) => compiled.iter().map(Compiled::cost).sum(),
+            Values::GradientOf(f) => f.cost() * DUAL_COST * self.axes.len() as f64,
+        }
     }
 }
 
@@ -111,8 +145,28 @@ pub fn vector_field(name: &str, defs: &Definitions) -> Result<VectorField> {
 /// A field from its components, in x, y (two) or x, y, z (three): `name` is what it was
 /// written as (a field's name, or a system's text).
 pub(crate) fn from_components(name: &str, components: Vec<Expr>) -> Result<VectorField> {
-    let axes = ["x", "y", "z"];
-    let count = components.len().min(axes.len());
-    let compiled = components.iter().map(|c| compile(c, &axes[..count])).collect::<Result<Vec<_>>>()?;
-    Ok(VectorField { name: name.to_string(), components, compiled })
+    let axes = [Axis::X, Axis::Y, Axis::Z];
+    let axes = axes[..components.len().min(axes.len())].to_vec();
+    let names: Vec<&str> = axes.iter().map(|a| a.name()).collect();
+    let compiled = components.iter().map(|c| compile(c, &names)).collect::<Result<Vec<_>>>()?;
+    Ok(VectorField { name: name.to_string(), axes, values: Values::Components(compiled) })
+}
+
+/// ∇f of a graph `eq` (z = f(x, y), or over any two axes: x = f(y, z)) as a field (R3d2: a
+/// `gradient` line is the arrows of ∇f), in the equation's inputs: its partials at each
+/// point by dual numbers, as `Equation::gradient_at` (D1). Named `∇f`.
+///
+/// # Errors
+/// Not two inputs.
+pub fn gradient_field(eq: &Equation) -> Result<VectorField> {
+    if eq.inputs.len() != 2 {
+        return Err(MathError::new(format!(
+            "A gradient needs 2 input variable(s); '{}' has {}",
+            eq.text,
+            eq.inputs.len()
+        )));
+    }
+    let names: Vec<&str> = eq.inputs.iter().map(|a| a.name()).collect();
+    let f = compile(&eq.expr, &names)?;
+    Ok(VectorField { name: "∇f".to_string(), axes: eq.inputs.clone(), values: Values::GradientOf(f) })
 }

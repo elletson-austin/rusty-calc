@@ -3318,3 +3318,28 @@ proptest! {
         prop_assert_eq!(found.points[0].outcomes[0].verdict, mathcore::Verdict::Min);
     }
 }
+
+proptest! {
+    /// A `gradient` line's arrows are ∇f (R3d2): the field `gradient_field` makes (dual
+    /// numbers at each point, D1) is what `diff`'s partials give there, for a graph over
+    /// any two axes, its components along the graph's inputs.
+    #[test]
+    fn a_gradient_fields_arrows_are_the_partials_at_each_point(
+        f in smooth_expr(), x in -1.5f64..1.5, y in -1.5f64..1.5, sideways in any::<bool>(),
+    ) {
+        // a graph over two inputs (a gradient field is of no other), sideways: x = f(y, z)
+        let a = Expr::bin(BinOp::Add, f, Expr::bin(BinOp::Mul, Expr::var("x"), Expr::var("y")));
+        let moved = [("x".to_string(), Expr::var("y")), ("y".to_string(), Expr::var("z"))].into_iter().collect();
+        let text = if sideways { format!("x = {}", mathcore::substitute_all(&a, &moved).unwrap()) } else { format!("z = {a}") };
+        let eq = mathcore::parse_equation(&text).unwrap();
+        let field = mathcore::gradient_field(&eq).unwrap();
+        prop_assert_eq!(field.axes(), &eq.inputs[..]);
+        let names: Vec<&str> = eq.inputs.iter().map(|a| a.name()).collect();
+        let by_diff = mathcore::gradient_at(&eq.expr, &names, &[x, y], mathcore::Path::Direct).unwrap();
+        let at = field.at(&[x, y]);
+        for (d, f) in by_diff.iter().zip(at) {
+            prop_assume!(d.is_finite() && d.abs() < 1e6);
+            prop_assert!((d - f).abs() <= 1e-9 * (1.0 + d.abs()), "{}: diff {:?}, field {:?}", text, by_diff, at);
+        }
+    }
+}

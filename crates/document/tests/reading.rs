@@ -82,8 +82,8 @@ fn a_bare_formula_draws_nothing_and_its_indented_lines_draw_it() {
     assert_eq!(kind(&r, 3), PlotKind::Contour { interval: Some(2.0), bold: None });
     assert_eq!(kind(&r, 4), PlotKind::Contour { interval: None, bold: None });
     assert_eq!(kind(&r, 5), PlotKind::Tangent);
-    assert_eq!(kind(&r, 6), PlotKind::Gradient { normed: true });
-    assert_eq!(kind(&r, 7), PlotKind::Gradient { normed: false });
+    assert_eq!(kind(&r, 6), PlotKind::Arrows { normed: true });
+    assert_eq!(kind(&r, 7), PlotKind::Arrows { normed: false });
     // each is exactly the plot typing its long form makes
     assert_eq!(plot_text(&r, 2), "z = x^2 + y^2");
     assert_eq!(plot_text(&r, 5), "z = x^2 + y^2 at (1, 2)");
@@ -103,7 +103,7 @@ fn the_shorthand_rows_draw_themselves() {
     assert_eq!(kind(&r, 0), PlotKind::Curve); // z = x^2 has one input: a curve in xz
     assert_eq!(kind(&r, 1), PlotKind::Contour { interval: Some(5.0), bold: None });
     assert_eq!(kind(&r, 2), PlotKind::Tangent);
-    assert_eq!(kind(&r, 3), PlotKind::Gradient { normed: true });
+    assert_eq!(kind(&r, 3), PlotKind::Arrows { normed: true });
     assert_eq!(kind(&r, 4), PlotKind::Parametric);
     assert_eq!(kind(&r, 5), PlotKind::Point);
 }

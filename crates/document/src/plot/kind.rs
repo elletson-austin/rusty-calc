@@ -1,11 +1,9 @@
 //! What kind of drawing a plot is (its style, R3d), the kinds' names and their costs.
 //! Moved out of plot.rs to keep it under the length cap.
 
-use mathcore::{DUAL_COST, VIEW_STEPS};
+use mathcore::VIEW_STEPS;
 
-use super::{
-    CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, GRADIENT_SAMPLES, SURFACE_SAMPLES, TANGENT_SAMPLES,
-};
+use super::{CONTOUR_SAMPLES, CURVE_SAMPLES, FIELD_SAMPLES, SURFACE_SAMPLES, TANGENT_SAMPLES};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PlotKind {
@@ -27,10 +25,6 @@ pub enum PlotKind {
     /// `tangent z = x^2 + y^2 at (1, 2)`: a patch of the tangent plane around the point, and
     /// a dot there (3D only).
     Tangent,
-    /// `gradient z = x^2 + y^2`: arrows of ∇f = (∂f/∂x, ∂f/∂y) on a grid, in the 2D view
-    /// of the inputs and on the 3D box's floor. Scaled to |∇f| (the longest one grid space
-    /// long), or all the same length when `normed`.
-    Gradient { normed: bool },
     /// `critical points` under `z = f(x, y)`: dots where ∇f = 0 in the view, each labelled
     /// max, min or saddle (docs/design/critical-points.md). The search runs when the mesh is
     /// built, over the region drawn.
@@ -45,7 +39,9 @@ pub enum PlotKind {
     Solution,
     /// `arrows` under `x' = y, y' = -x`: the system's field F(x, y) as arrows on a grid
     /// (Step 5c), scaled to |F| (the longest one grid space long), or all the same length
-    /// when `normed`. In the xy view, and at z = 0 in 3D, where its solutions lie.
+    /// when `normed`. In the xy view, and at z = 0 in 3D, where its solutions lie. Also a
+    /// vector field's (Step 9a), and a `gradient` line's: ∇f's, over its graph's inputs, on
+    /// the 3D box's floor below its output (R3d2).
     Arrows { normed: bool },
     /// `slopes` under `y' = x - y`: the field's direction as short segments of one length
     /// on a grid (Step 5c): a course's slope field, or a system's direction field.
@@ -68,14 +64,13 @@ pub enum PlotKind {
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it (`Plot::NAMES` adds the
     /// operations' names, which since R3d are no kinds').
-    pub const NAMES: [&str; 17] = [
+    pub const NAMES: [&str; 16] = [
         "curve",
         "surface",
         "contour",
         "parametric",
         "tangent",
         "point",
-        "gradient",
         "critical",
         "extrema",
         "solution",
@@ -97,7 +92,6 @@ impl PlotKind {
             PlotKind::Parametric => "parametric",
             PlotKind::Point => "point",
             PlotKind::Tangent => "tangent",
-            PlotKind::Gradient { .. } => "gradient",
             PlotKind::Critical => "critical",
             PlotKind::Extrema => "extrema",
             PlotKind::Solution => "solution",
@@ -111,7 +105,6 @@ impl PlotKind {
         }
     }
 
-    /// How many evaluations drawing this kind of plot takes: one per point, a gradient's
     /// dual-number passes counted at `DUAL_COST` each.
     #[must_use]
     pub fn points(&self) -> usize {
@@ -122,8 +115,6 @@ impl PlotKind {
             PlotKind::Surface { .. } => SURFACE_SAMPLES * SURFACE_SAMPLES,
             PlotKind::Contour { .. } => CONTOUR_SAMPLES * CONTOUR_SAMPLES,
             PlotKind::Tangent => TANGENT_SAMPLES * TANGENT_SAMPLES,
-            // two dual-number passes per arrow (D1), each worth DUAL_COST evaluations
-            PlotKind::Gradient { .. } => 2 * DUAL_COST as usize * GRADIENT_SAMPLES * GRADIENT_SAMPLES,
             // one equation across the view at most; `Plot::solution` checks each solution's
             // own steps times its method's stages
             PlotKind::Solution => 2 * VIEW_STEPS,
@@ -139,10 +130,7 @@ impl PlotKind {
     pub(super) fn allowed_inputs(&self) -> &'static [usize] {
         match self {
             PlotKind::Curve => &[0, 1],
-            PlotKind::Surface { .. }
-            | PlotKind::Contour { .. }
-            | PlotKind::Gradient { .. }
-            | PlotKind::Critical => &[2],
+            PlotKind::Surface { .. } | PlotKind::Contour { .. } | PlotKind::Critical => &[2],
             PlotKind::Parametric
             | PlotKind::Point
             | PlotKind::Tangent

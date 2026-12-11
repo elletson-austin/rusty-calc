@@ -210,9 +210,7 @@ pub(crate) fn draw(
         Style::Tangent { at } => {
             Plot::tangent(parse_tangent_with(&format!("{formula} at {at}"), defs)?, color)
         }
-        Style::Gradient { normed } => {
-            Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Gradient { normed: *normed })
-        }
+        Style::Gradient { normed } => Plot::gradient(parse_equation_with(formula, defs)?, *normed, color),
         Style::Hessdet { interval, bold } => {
             Plot::hessdet(parse_hessdet_with(formula, defs)?, color, *interval, *bold)
         }

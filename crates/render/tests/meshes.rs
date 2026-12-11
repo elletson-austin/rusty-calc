@@ -577,7 +577,7 @@ fn a_tangent_line_crosses_the_view_where_its_curve_shows() {
 // ---- gradient fields ----
 
 fn gradient(text: &str, normed: bool) -> Plot {
-    Plot::new(parse_equation(text).unwrap(), RED, PlotKind::Gradient { normed }).unwrap()
+    Plot::gradient(parse_equation(text).unwrap(), normed, RED).unwrap()
 }
 
 /// Each arrow's shaft: (tail, tip), as (x, y) pairs (the shaft, then 2 head strokes).

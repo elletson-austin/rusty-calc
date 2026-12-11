@@ -2,8 +2,8 @@
 
 use super::surfaces::{Paint, height_color, triangles};
 use super::{
-    FIELD_SAMPLES, GRADIENT_SAMPLES, Label, Mesh, Place, Range, Region, Shape, TANGENT_SAMPLES,
-    curve_axis_in_plane, fits_f32, line_vertex, lines, span,
+    FIELD_SAMPLES, Label, Mesh, Place, Range, Region, Shape, TANGENT_SAMPLES, curve_axis_in_plane, fits_f32,
+    line_vertex, lines, span,
 };
 use document::{Plane, Plot, PlotKind, VectorArrows};
 use mathcore::{Axis, Grid, Point, linspace, nice_spacing};
@@ -140,46 +140,6 @@ fn arrows(
         .collect()
 }
 
-/// Arrows of ∇f = (∂f/∂u, ∂f/∂v) on a `GRADIENT_SAMPLES`² grid over the inputs u, v: each
-/// arrow's tail at the center of its cell, pointing uphill. Scaled to |∇f| (the steepest
-/// `GRADIENT_LONGEST` of a grid space long), or all `GRADIENT_NORMED` long when `normed`.
-/// Where ∇f is undefined or zero, no arrow.
-///
-/// In the 2D view of the inputs (xy for z = f(x, y)) they're flat, across what's visible;
-/// in 3D they lie on the box's floor below the output axis, across the box.
-pub(super) fn gradient_mesh(plot: &Plot, normed: bool, region: Region) -> Option<Mesh> {
-    let eq = plot.equation().expect("a Plot with PlotKind::Gradient has an equation");
-    let [a, b] = eq.inputs[..] else { unreachable!("a Plot with PlotKind::Gradient has 2 inputs") };
-    let (ranges, height) = match region {
-        Region::ThreeD(bounds) => ((bounds[a.index()], bounds[b.index()]), bounds[eq.output.index()].0),
-        Region::Plane { plane, h_range, v_range } => {
-            let (h_axis, v_axis, _) = plane.axes();
-            let visible =
-                |axis: Axis| if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) };
-            ((visible(a)?, visible(b)?), 0.0)
-        }
-    };
-    let n = GRADIENT_SAMPLES;
-    let Tails { centers: tails, du, dv } = tails(n, ranges, region);
-    // by dual numbers (D1): no derivative formula is built
-    let slopes: Vec<(f64, f64)> = tails
-        .iter()
-        .map(|&(u, v)| match eq.gradient_at(&[u, v])[..] {
-            [gu, gv] => (gu, gv),
-            _ => unreachable!("a Plot with PlotKind::Gradient has 2 inputs"),
-        })
-        .collect();
-    let spacing = du.min(dv);
-    let place = |u: f64, v: f64| {
-        let mut p = [0.0; 3];
-        p[a.index()] = u;
-        p[b.index()] = v;
-        p[eq.output.index()] = height;
-        p
-    };
-    lines(&arrows(&tails, &slopes, normed, spacing, place), plot.color())
-}
-
 /// An ODE's field F(x, y) in the plane (Step 5c, docs/design/odes.md) on a
 /// `FIELD_SAMPLES`² grid: as arrows (like a gradient's), or as `Slopes`, segments of
 /// F's direction centered on each grid point, all `SLOPE_LENGTH` grid spaces long. Where
@@ -232,24 +192,36 @@ pub(super) fn field_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 ///
 /// Scaled to |F| (the longest one grid space long), or all one length when `normed`; none
 /// where F is undefined or zero.
-fn vector_mesh(plot: &Plot, arrows: &VectorArrows, region: Region) -> Option<Mesh> {
+fn vector_mesh(plot: &Plot, drawn: &VectorArrows, region: Region) -> Option<Mesh> {
     let normed = matches!(plot.kind(), PlotKind::Arrows { normed: true });
-    let (field, n) = (&arrows.field, arrows.grid());
-    if field.dimension() == 2 {
+    let (field, n) = (&drawn.field, drawn.grid());
+    if let [a, b] = *field.axes() {
+        // the third axis: where the arrows lie (the box's floor below it, 0 in a view)
+        let out = Axis::ALL.into_iter().find(|&c| c != a && c != b).expect("two axes leave a third");
         let (ranges, height) = match region {
-            Region::ThreeD(bounds) => ((bounds[0], bounds[1]), bounds[2].0),
-            Region::Plane { plane: Plane::Xy, h_range, v_range } => ((h_range, v_range), 0.0),
-            Region::Plane { .. } => return None,
+            Region::ThreeD(bounds) => ((bounds[a.index()], bounds[b.index()]), bounds[out.index()].0),
+            Region::Plane { plane, h_range, v_range } => {
+                let (h_axis, v_axis, _) = plane.axes();
+                let visible = |axis: Axis| {
+                    if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) }
+                };
+                ((visible(a)?, visible(b)?), 0.0)
+            }
         };
         let Tails { centers, du, dv } = tails(n, ranges, region);
         let vectors: Vec<(f64, f64)> = centers
             .iter()
-            .map(|&(x, y)| {
-                let [fx, fy, _] = field.at(&[x, y]);
-                (fx, fy)
+            .map(|&(u, v)| {
+                let [fu, fv, _] = field.at(&[u, v]);
+                (fu, fv)
             })
             .collect();
-        return lines(&arrows_of(&centers, &vectors, normed, du.min(dv), height), plot.color());
+        let place = |u: f64, v: f64| {
+            let mut p = [0.0; 3];
+            (p[a.index()], p[b.index()], p[out.index()]) = (u, v, height);
+            p
+        };
+        return lines(&arrows(&centers, &vectors, normed, du.min(dv), place), plot.color());
     }
     let Region::ThreeD(bounds) = region else {
         let note =
@@ -280,17 +252,6 @@ fn vector_mesh(plot: &Plot, arrows: &VectorArrows, region: Region) -> Option<Mes
         );
     }
     (!vertices.is_empty()).then(|| Mesh { shape: Shape::Lines(vertices), labels: Vec::new(), note: None })
-}
-
-/// The flat arrows of F(x, y) as vertices in space, on the plane z = `height`.
-fn arrows_of(
-    tails: &[(f64, f64)],
-    vectors: &[(f64, f64)],
-    normed: bool,
-    spacing: f64,
-    height: f64,
-) -> Vec<Point> {
-    arrows(tails, vectors, normed, spacing, |x, y| [x, y, height])
 }
 
 // ---- points ---------------------------------------------------------------------------

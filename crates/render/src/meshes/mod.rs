@@ -40,7 +40,7 @@ use contours::contour_mesh;
 use critical::critical_mesh;
 use curves::{curve_mesh, parametric_mesh, solution_mesh};
 use extrema::extrema_mesh;
-use fields::{arrow_mesh, field_mesh, gradient_mesh, point_mesh, tangent_mesh};
+use fields::{arrow_mesh, field_mesh, point_mesh, tangent_mesh};
 use matrices::{eigen_mesh, matrix_mesh};
 use regions::restricted;
 use surfaces::surface_mesh;
@@ -200,7 +200,6 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Tangent => tangent_mesh(plot, region),
         PlotKind::Point => point_mesh(plot, region),
         PlotKind::Arrow => arrow_mesh(plot, region),
-        PlotKind::Gradient { normed } => gradient_mesh(plot, normed, region),
         PlotKind::Critical => critical_mesh(plot, region),
         PlotKind::Extrema => extrema_mesh(plot, region),
         PlotKind::Solution => solution_mesh(plot, region),
@@ -211,7 +210,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Eigen => eigen_mesh(plot, region),
     }?;
     if let Some(m) = region_test(plot) {
-        mesh = restricted(mesh, &m, matches!(plot.kind(), PlotKind::Gradient { .. }))?;
+        mesh = restricted(mesh, &m, matches!(plot.kind(), PlotKind::Arrows { .. }))?;
     }
     // (a plot's name in a 2D view is a row of the legend, not a label at the end of its
     // curve: legend.rs)

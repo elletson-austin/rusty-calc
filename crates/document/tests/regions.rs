@@ -58,7 +58,7 @@ fn every_way_of_drawing_a_function_takes_one() {
     assert!(inside(&d, ids[1], &[0.5, 0.5, 0.25]) && !inside(&d, ids[1], &[-0.5, 0.5, 0.0]));
     assert_eq!(d.plot(ids[2]).unwrap().kind(), PlotKind::Contour { interval: Some(5.0), bold: None });
     assert!(!inside(&d, ids[2], &[1.0, -1.0, -1.0]));
-    assert_eq!(d.plot(ids[3]).unwrap().kind(), PlotKind::Gradient { normed: true });
+    assert_eq!(d.plot(ids[3]).unwrap().kind(), PlotKind::Arrows { normed: true });
     assert!(inside(&d, ids[4], &[3.0, 0.0, 0.0]) && !inside(&d, ids[4], &[3.0, 2.0, 6.0]));
     // the output can be used: z = xy above the floor
     assert!(inside(&d, ids[5], &[2.0, 3.0, 6.0]) && !inside(&d, ids[5], &[2.0, -3.0, -6.0]));

@@ -7,10 +7,10 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-10)
 
-**Next:** R3d2, the gradient as arrows of ∇f (R3d in four parts; old files not converted). R3 is
+**Next:** R3d3, a tangent drawn whole with its guards on the line (R3d in four parts). R3 is
 full O3, built by the main session alone,
 stage by stage (`r3-typed-results.md`: R3a–R3h, then the small bugs by their root causes).
-Most recent (2026-12-11): R3d1, hessdet drawn as D's contours, `contour bold c` for any function.
+Most recent (2026-12-11): R3d2, a gradient is the arrows of ∇f (`PlotKind::Gradient` gone).
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4i done (special cases after the main answer). Next: a second level of
@@ -27,7 +27,7 @@ What each front offers next, alphabetically (details under "Fronts"):
   decided (I3e1, I3e2); exps decided, one over ℚ(x) (I3f1) and anywhere in a tower (I3f2);
   the plan done; its slow proofs of "none" fixed. When wanted: e^(atan x) read in as a
   monomial, residues of degree 3 over a tower (those still take the slow route).
-- **R, the model:** R3 decided 2026-12-10 (`r3-typed-results.md`); R3a–R3c, R3d1 done. Next: R3d2.
+- **R, the model:** R3 decided 2026-12-10 (`r3-typed-results.md`); R3a–R3c, R3d1–R3d2 done. Next: R3d3.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
   exact critical points (round 14), Lagrange multipliers exact (round 15). Next: R3;
   more than two variables.

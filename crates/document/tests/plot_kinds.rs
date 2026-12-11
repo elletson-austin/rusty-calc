@@ -49,7 +49,6 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
         PlotKind::Parametric,
         PlotKind::Tangent,
         PlotKind::Point,
-        PlotKind::Gradient { normed: false },
         PlotKind::Critical,
         PlotKind::Extrema,
         PlotKind::Solution,
@@ -65,7 +64,7 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
     assert_eq!(names, PlotKind::NAMES);
     // a plot's names: its kind's, or its operation's (R3d)
     assert_eq!(Plot::NAMES[..PlotKind::NAMES.len()], PlotKind::NAMES);
-    assert_eq!(Plot::NAMES[PlotKind::NAMES.len()..], ["hessdet"]);
+    assert_eq!(Plot::NAMES[PlotKind::NAMES.len()..], ["hessdet", "gradient"]);
     assert_eq!(PlotKind::Curve.points(), 2 * CURVE_SAMPLES - 1);
     assert_eq!(PlotKind::Parametric.points(), 2 * CURVE_SAMPLES - 1);
     assert_eq!(PlotKind::Surface { colormap: true }.points(), SURFACE_SAMPLES * SURFACE_SAMPLES);
@@ -81,7 +80,6 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
     assert_eq!(PlotKind::Critical.points(), 0);
     assert_eq!(PlotKind::Extrema.points(), 0);
     assert!(PlotKind::Solution.points() > 0);
-    assert!(PlotKind::Gradient { normed: false }.points() > SURFACE_SAMPLES);
 }
 
 #[test]
@@ -94,9 +92,11 @@ fn an_equation_is_refused_by_the_kinds_made_from_other_things() {
     // the input count is checked against the kind
     let message = err(Plot::new(eq(), RED, PlotKind::Curve));
     assert!(message.contains("A curve needs 0 or 1 input variable(s)"), "{message}");
-    let message =
-        err(Plot::new(parse_equation("y = x").expect("parses"), RED, PlotKind::Gradient { normed: false }));
+    // a gradient is ∇f's arrows (R3d2), of a graph over two inputs
+    let message = err(Plot::gradient(parse_equation("y = x").expect("parses"), false, RED));
     assert!(message.contains("A gradient needs 2 input variable(s)"), "{message}");
+    let message = err(Plot::new(eq(), RED, PlotKind::Arrows { normed: false }));
+    assert!(message.contains("gradient z = x*y draws"), "{message}");
     // a point is a list with no t
     let defs = Definitions::default();
     let curve = mathcore::parse_parametric_with("(cos(t), sin(t))", &defs).expect("parses");

@@ -89,7 +89,6 @@ impl Plot {
         "parametric",
         "tangent",
         "point",
-        "gradient",
         "critical",
         "extrema",
         "solution",
@@ -101,6 +100,7 @@ impl Plot {
         "morph",
         "eigen",
         "hessdet",
+        "gradient",
     ];
 
     /// A plot of `kind`, if the equation fits it.
@@ -116,6 +116,12 @@ impl Plot {
         if kind == PlotKind::Tangent {
             return Err(MathError::new(format!(
                 "A tangent plane needs a point: tangent {} at (1, 2)",
+                equation.text
+            )));
+        }
+        if let PlotKind::Arrows { .. } = kind {
+            return Err(MathError::new(format!(
+                "Arrows draw a vector field; '{}' is a function: gradient {0} draws ∇f's",
                 equation.text
             )));
         }
@@ -344,24 +350,29 @@ impl Plot {
     /// a surface above the floor). `None` for kinds that can't be restricted.
     #[must_use]
     pub fn restriction_vars(&self) -> Option<Vec<&'static str>> {
-        let graph = match &self.source {
-            Source::Equation(equation) => equation,
-            Source::Hessdet(hessdet) => &hessdet.surface,
+        let graph = self.restricted_graph()?;
+        let mut vars: Vec<&'static str> = graph.inputs.iter().map(|a| a.name()).collect();
+        vars.push(graph.output.name());
+        Some(vars)
+    }
+
+    /// The graph whose variables a restriction uses: the equation's, a hessdet's surface,
+    /// the graph a gradient is of. `None` for the plots that can't be restricted.
+    #[must_use]
+    pub fn restricted_graph(&self) -> Option<&Equation> {
+        match &self.source {
+            Source::Equation(equation) => Some(equation),
+            Source::Hessdet(hessdet) => Some(&hessdet.surface),
+            Source::Vector(arrows) => arrows.graph.as_ref(),
             Source::Parametric(_)
             | Source::Tangent(_)
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
-            | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => {
-                return None;
-            }
-        };
-        let mut vars: Vec<&'static str> = graph.inputs.iter().map(|a| a.name()).collect();
-        vars.push(graph.output.name());
-        Some(vars)
+            | Source::Particles(_) => None,
+        }
     }
 
     /// This plot drawn only over `restriction` (Desmos-style `{…}`). A tangent (which has
@@ -392,10 +403,16 @@ impl Plot {
     }
 
     /// The plot's name, as `remove` and `hide` take it and messages say it: its operation's
-    /// word (`hessdet`), else its kind's (`contour`).
+    /// word (`hessdet`, `gradient`), else its kind's (`contour`).
     #[must_use]
     pub fn name(&self) -> &'static str {
-        if self.hessdet_of().is_some() { "hessdet" } else { self.kind.name() }
+        if self.hessdet_of().is_some() {
+            "hessdet"
+        } else if self.gradient_of().is_some() {
+            "gradient"
+        } else {
+            self.kind.name()
+        }
     }
 
     /// The surface and its Hessian determinant, for a hessdet line.
@@ -464,7 +481,7 @@ impl Plot {
             // its system's: the formula row it draws
             Source::Solution(solution) => &solution.system().text,
             Source::Field(field) => &field.system().text,
-            Source::Vector(arrows) => arrows.field.name(),
+            Source::Vector(arrows) => arrows.graph.as_ref().map_or(arrows.field.name(), |graph| &graph.text),
             Source::Shaped(draw) => &draw.name,
             Source::Matrix(draw) => &draw.name,
             Source::Particles(particles) => &particles.flow.system().text,
@@ -515,7 +532,6 @@ impl Plot {
                 | PlotKind::Parametric
                 | PlotKind::Point
                 | PlotKind::Tangent
-                | PlotKind::Gradient { .. }
                 | PlotKind::Critical
                 | PlotKind::Extrema
                 | PlotKind::Solution
@@ -556,7 +572,7 @@ impl Plot {
             Source::Field(field) => Plot::field(PlaneField::clone(field), self.color, kind)?,
             Source::Vector(arrows) => match kind {
                 PlotKind::Arrows { normed } => {
-                    Plot::vector_arrows(arrows.field.clone(), normed, arrows.density, self.color)?
+                    Plot::arrows_of(VectorArrows::clone(arrows), normed, self.color)?
                 }
                 PlotKind::Curve
                 | PlotKind::Surface { .. }
@@ -564,7 +580,6 @@ impl Plot {
                 | PlotKind::Parametric
                 | PlotKind::Point
                 | PlotKind::Tangent
-                | PlotKind::Gradient { .. }
                 | PlotKind::Critical
                 | PlotKind::Extrema
                 | PlotKind::Solution
@@ -627,7 +642,7 @@ impl Plot {
             PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
                 Plot::from_text(text, defs, self.color)?
             }
-            PlotKind::Contour { .. } | PlotKind::Gradient { .. } | PlotKind::Critical => {
+            PlotKind::Contour { .. } | PlotKind::Critical => {
                 Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?
             }
             PlotKind::Tangent => Plot::tangent(parse_tangent_with(text, defs)?, self.color)?,
@@ -642,6 +657,10 @@ impl Plot {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
                 let system = parse_ode_with(text, defs)?;
                 Plot::solution(parse_solution_with(&system, from, defs)?, self.color)?
+            }
+            // another graph's ∇f
+            PlotKind::Arrows { normed } if self.gradient_of().is_some() => {
+                Plot::gradient(parse_equation_with(text, defs)?, normed, self.color)?
             }
             PlotKind::Arrows { normed } if let Some(arrows) = self.vector_of() => {
                 let field = crate::vector_arrows::arrows_field(text, defs)
@@ -678,7 +697,6 @@ impl Plot {
                 self.text().to_string()
             }
             PlotKind::Contour { .. } => format!("{} {}", self.name(), self.text()),
-            PlotKind::Gradient { .. } => format!("gradient {}", self.text()),
             PlotKind::Tangent => format!("tangent {}", self.text()),
             PlotKind::Critical => format!("critical {}", self.text()),
             PlotKind::Extrema => {
@@ -689,6 +707,7 @@ impl Plot {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
                 format!("{} from {from}", self.text())
             }
+            PlotKind::Arrows { .. } if self.gradient_of().is_some() => format!("gradient {}", self.text()),
             // as the system's block writes them: the row, then the indented line
             PlotKind::Arrows { normed } => {
                 let normed = if normed { " normed" } else { "" };
