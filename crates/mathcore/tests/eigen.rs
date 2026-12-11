@@ -156,6 +156,13 @@ fn a_real_cube_root_eigenvalue_has_its_eigenvector_from_the_adjugate() {
 }
 
 #[test]
+fn a_real_cube_root_eigenvalue_says_the_complex_pair_exists() {
+    // λ³ = 2 has two more roots in ℂ; eigen shows `solve`'s answer, so it says so too
+    let text = eigen("eigen([[0, 0, 2], [1, 0, 0], [0, 1, 0]])");
+    assert!(text.ends_with("; more roots in ℂ, not listed"), "{text}");
+}
+
+#[test]
 fn repeated_eigenvalues_give_as_many_vectors_as_there_are_independent_ones() {
     // a Jordan block has one direction; the identity has all of them
     assert_eq!(eigen("eigen([[2, 1, 0], [0, 2, 1], [0, 0, 2]])"), "λ = 2: vector(1, 0, 0)");

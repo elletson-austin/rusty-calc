@@ -57,6 +57,9 @@ pub(crate) struct Isolated {
     /// Whether a case was dropped only because its answer would have to be non-real
     /// (sin(u) = 2, e^u = −1): roots in ℂ may exist, and weren't looked for.
     pub not_real: bool,
+    /// Whether a power u^k = t (|k| ≥ 3) was undone: it has k roots in ℂ and undoing gives
+    /// the real ones, so the answer must say the rest exist (non-real, not listed).
+    pub unlisted_non_real: bool,
 }
 
 /// x = `root`, where `conditions` hold (those that couldn't be decided). `root` has the
@@ -83,6 +86,7 @@ pub(crate) fn isolate(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Option<Isolated
         integer: None,
         guards: Vec::new(),
         not_real: false,
+        unlisted_non_real: false,
     };
     // each step goes one level down the tree: at most as many steps as it has levels
     for _ in 0..depth(node) {
@@ -297,6 +301,7 @@ fn apply(found: &mut Isolated, undo: &Undo, x: &str) -> Result<bool> {
         let mut needs = Needs::default();
         let next = undo_one(undo, case.root, n.as_deref(), &mut needs);
         found.not_real |= needs.not_real;
+        found.unlisted_non_real |= needs.unlisted_non_real && !needs.fails;
         if needs.fails {
             continue;
         }
@@ -353,6 +358,7 @@ struct Needs {
     open: Vec<Condition>,
     fails: bool,
     not_real: bool,
+    unlisted_non_real: bool,
 }
 
 impl Needs {
@@ -473,6 +479,8 @@ fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condition>)> {
         t
     };
     let k = k.unsigned_abs();
+    // k roots in ℂ, and below only the real ones: unless t is 0 (all of them are)
+    needs.unlisted_non_real |= k >= 3 && sign(&t) != Some(Ordering::Equal);
     let root = |t: Expr| {
         if k == 1 {
             t
