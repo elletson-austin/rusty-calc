@@ -187,7 +187,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] view-2d.md's open items: curve width 2.5 pt, axis numbers with a halo, filled
       contour bands with a colorbar, focus on hover (round 14)
 - [x] The #151617 background; focus for parametric curves (round 15)
-- [x] Focus for ODE solutions and contours (round 18; a contour's level lines)
+- [x] Focus for ODE solutions and contours (round 18; a contour's one level line under the cursor)
+- [x] 2D contours are level lines again: the filled bands and colorbar removed (the user, 2026-12-11)
 - [ ] Crossings across orientations; parametric curves'
       crossings with other curves
 - [x] Greek letters typed as characters (round 15): `θ = 2`, `sin(θ)` read as `theta`

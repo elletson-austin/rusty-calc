@@ -143,48 +143,21 @@ name labels, tick numbers on 5-unit lines. Test: `screens.rs` `the_legends_formu
 - Tests: `render/tests/focus.rs`; `screens.rs` `the_hovered_curve_is_focused_and_marked`
   (`focus_*.png`: off, on, the other curve, a sideways curve).
 
-## Filled contours as built (board D)
+## Filled contours: built (board D, round 14), then removed (2026-12-11)
 
-In a 2D view a contour is filled bands plus level lines plus a colorbar; 3D contours, and
-hessdets in 2D, are unchanged (lines).
+Round 14 drew a 2D contour as filled bands in a colour map (viridis), with white labelled
+index lines and a colorbar. That style was picked *for* the user from the mockups, not by
+them; on 2026-12-11 they turned it down ("that sort of heatmap I don't like"; it also sampled
+the grid three times per window: bands, lines, colorbar). Removed: `meshes/bands.rs`,
+`colormap.rs`, the app's `viewport/colorbar.rs`, the `ContourLines` draw item, and the
+bands-under-the-grid ordering in `frame`.
 
-- **Band method: triangles clipped against the levels** (`render/src/meshes/bands.rs`).
-  The values are `mathcore::sample_field` (new; `sample_contours` uses it too), the same
-  `CONTOUR_SAMPLES` squared grid the lines come from. Each cell is two triangles, the
-  function linear over each; a triangle is clipped against `value >= lower` and
-  `value <= upper` for each band it touches (at most `MAX_LEVELS + 1`), and the pieces are
-  fanned into triangles. The alternative, per-cell colours, would be blocky (cells are about
-  7 points). Band edges meet the level curves; an edge's crossing is always worked out from
-  its lower end, so neighbouring bands share vertices exactly (no cracks). Bounded: fixed
-  grid, fixed levels. The mesh is `Shape::Triangles` of `SurfaceVertex` with a **zero
-  normal**, which `fs_surface` (shaders.wgsl) draws as the plain colour, unlit; no new
-  pipeline.
-- **Items.** The bands are the plot's own item (`Key::Plot`), drawn **before the grid**, so
-  the grid and axes show faintly over them; the lines are a second item
-  (`Key::ContourLines`, `Signature::ContourLines`, `contour_lines_mesh`) after it. The
-  widened-interval note rides on the bands. Restrictions clip both. The plot's own colour
-  now appears only in the legend's swatch; with several contours the later covers the
-  earlier.
-- **Lines.** Index lines (bright 0.96, 1.3 wide, labelled with `level_labels`, as before)
-  are the levels at multiples of 10 intervals when there are 20 levels or more, of 5 from
-  10, of 2 from 4, else all; the others are thin (0.5) black. The interval is the gap
-  between the first two levels, so the index levels are round numbers (0, 10, 20 ...).
-- **Colour map** (`render/src/colormap.rs`, the one place for its constants): viridis from
-  9 stops, starting 6% in so the lowest band is not the background's colour. Band k of n
-  gets `colormap(k / (n - 1))`: colours are by band, so equal steps in colour.
-- **Colorbar** (`render::colorbar` pure, painted by `app/src/viewport/colorbar.rs`): a
-  strip at the view's bottom right (above the horizontal axis name, under the legend), one
-  block per band, heights in proportion to the values each covers, the least value at the
-  foot and the greatest at the top (4 significant digits). It is for the last visible
-  contour and is computed over the **sampling window** (1.5 views wide, as the bands are),
-  so its extremes are the window's, a little wider than the view's; cached by plot and
-  window. It samples the field a third time, only when the plot or window changes.
-- Cost: bands and lines each sample the grid (14400 evaluations) when the window changes;
-  a frame while panning inside the window rebuilds nothing.
-- Tests: `render/tests/bands.rs` (area tiles the view exactly, one colour per band rising,
-  unlit normals, index lines, colorbar, yz plane); `screens.rs`
-  `a_contour_is_filled_with_a_colorbar` (`filled_contour_*.png`, `_curve_`, `_yz_`).
-  `meshes.rs` contour tests moved to `contour_lines_mesh` where they read lines.
+A contour in a 2D view is again what it is in 3D, flattened: `contour_mesh`'s level lines in
+the plot's colour, the `bold` level bold, each level labelled where there's room
+(`level_labels`), over the sampling window. One sampling (`sample_contours`) per window.
+Tests: `render/tests/meshes.rs` (flat, labelled, restricted), `screens.rs`
+`a_contour_is_level_lines_in_2d` (`contour_2d_*.png`: the background shows between the
+lines).
 
 ## WASD in 2D (as built)
 
@@ -251,12 +224,13 @@ the xy view and only for a one-equation or two-variable system (`solution_mesh`'
 by the same `focus_mesh`. No marks (it has no zeros or extrema to find: the points are the
 answer).
 
-**Contours** are filled bands in a 2D view, so their focus is their level lines: `focus_mesh`
-draws `contour_lines_mesh` all white and at least an index line wide (x `FOCUS_WIDTH_FACTOR`),
-over the sampling window the lines were drawn from (`Frame::with_focus` takes the window's
-region for a contour). Hover: `level_segments` (the same grid, levels and marching squares as
-the drawn lines) gives the segments in the plane's coordinates, and `contour_under_cursor`
-finds the contour with a line within `HOVER_REACH` points. A contour fills the view and
+**Contours**: the focus is the **one level line under the cursor** (the user, 2026-12-11; the
+first version lit every level white): `focus_mesh(plot, region, Some(level))` draws that level
+alone (`contours::level_mesh`), lightened and widened like a curve, over the sampling window
+the lines were drawn from (`Frame::with_focus(doc, id, level)` takes the window's region for a
+contour). Hover: `level_lines` (the same `sample_contours` call as the drawn lines) gives each
+level's value and segments in the plane's coordinates, and `contour_under_cursor` gives the
+contour and the level with a segment within `HOVER_REACH` points. A contour fills the view and
 sampling it is `CONTOUR_SAMPLES` squared, so the app keeps the segments between frames
 (`viewport/focus.rs`, `ContourHover`: recomputed when a visible contour or the window
 changes) and asks only after no curve was found. No marks. Tests: `render/tests/focus.rs`;

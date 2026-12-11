@@ -303,10 +303,7 @@ fn contour_in_3d_floats_at_each_level() {
 
 #[test]
 fn contour_in_its_plane_is_flat_and_uses_visible_range() {
-    let mesh = render::contour_lines_mesh(
-        &contour("z = x^2 + y^2", Some(1.0)),
-        plane(Plane::Xy, (-1.2, 1.2), (-1.2, 1.2)),
-    );
+    let mesh = plot_mesh(&contour("z = x^2 + y^2", Some(1.0)), plane(Plane::Xy, (-1.2, 1.2), (-1.2, 1.2)));
     let vertices = lines(mesh);
     let sqrt2 = std::f32::consts::SQRT_2;
     let mut on_unit_circle = 0;
@@ -673,8 +670,7 @@ fn a_hessdet_is_ds_level_curves_with_the_bold_level_its_line_says() {
     // z = x³ - 3x (+ y²): D = 6x·2 - 0 = 12x, so its levels are vertical lines x = c/12,
     // and D = 0 is the y axis: bold when the line says `bold 0`, and only then
     let region = plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0));
-    let vertices =
-        lines(render::contour_lines_mesh(&bold_hessdet("z = x^3 - 3x + y^2", Some(6.0), Some(0.0)), region));
+    let vertices = lines(plot_mesh(&bold_hessdet("z = x^3 - 3x + y^2", Some(6.0), Some(0.0)), region));
     assert!(vertices.iter().all(|v| v.position[2] == 0.0), "flat in the plane");
     let bold: Vec<&LineVertex> = vertices.iter().filter(|v| v.width == render::BOLD).collect();
     assert!(!bold.is_empty(), "D = 0 is drawn");
@@ -684,18 +680,16 @@ fn a_hessdet_is_ds_level_curves_with_the_bold_level_its_line_says() {
         let level = 12.0 * v.position[0];
         assert!((level / 6.0 - (level / 6.0).round()).abs() < 1e-3 && level.abs() > 1.0, "{level}");
     }
-    // a bare hessdet bolds nothing; its filled bands are a contour's
+    // a bare hessdet bolds nothing
     let plain = hessdet("z = x^3 - 3x + y^2", Some(6.0));
-    assert!(lines(render::contour_lines_mesh(&plain, region)).iter().all(|v| v.width != render::BOLD));
-    assert!(matches!(plot_mesh(&plain, region), Some(Mesh { shape: Shape::Triangles(_), .. })), "bands");
+    assert!(lines(plot_mesh(&plain, region)).iter().all(|v| v.width != render::BOLD));
 }
 
 #[test]
 fn a_bold_level_between_the_levels_is_drawn_too() {
     // D = 12x every 6, bold 3: x = 1/4, not one of the levels, drawn bold among them
     let region = plane(Plane::Xy, (-2.0, 2.0), (-2.0, 2.0));
-    let vertices =
-        lines(render::contour_lines_mesh(&bold_hessdet("z = x^3 - 3x + y^2", Some(6.0), Some(3.0)), region));
+    let vertices = lines(plot_mesh(&bold_hessdet("z = x^3 - 3x + y^2", Some(6.0), Some(3.0)), region));
     let bold: Vec<&LineVertex> = vertices.iter().filter(|v| v.width == render::BOLD).collect();
     assert!(!bold.is_empty() && bold.iter().all(|v| (v.position[0] - 0.25).abs() < 1e-3));
     // in 3D, at its height, like the others
@@ -783,21 +777,20 @@ fn level_labels(mesh: &Mesh) -> Vec<&Label> {
 #[test]
 fn contour_levels_are_labelled_on_their_curves_in_2d() {
     let region = plane(Plane::Xy, (-4.0, 4.0), (-4.0, 4.0));
-    // levels every 1 up to 32: 31 of them, so every 10th (10, 20, 30) is an index line,
-    // and only those are labelled
-    let mesh = render::contour_lines_mesh(&contour("z = x^2 + y^2", Some(1.0)), region).unwrap();
+    // levels every 1 up to 32, each labelled where there's room, in the plot's colour
+    let mesh = plot_mesh(&contour("z = x^2 + y^2", Some(1.0)), region).unwrap();
     let labels = level_labels(&mesh);
-    assert!(!labels.is_empty(), "{labels:?}"); // (20 and 30 are past the middle of the window)
+    assert!(!labels.is_empty(), "{labels:?}");
     let mut seen = Vec::new();
     for label in &labels {
         let level: f64 = label.text.parse().unwrap();
-        assert!(level > 0.0 && level % 10.0 == 0.0, "an index level's value: {}", label.text);
+        assert!(level > 0.0 && level.fract() == 0.0, "a level's value: {}", label.text);
         assert!(!seen.contains(&level), "each level once");
         seen.push(level);
         let [x, y, z] = label.anchor;
         assert!(((x * x + y * y) - level).abs() < 0.1 * level, "on its curve: {label:?}");
         assert!(x.abs() < 3.7 && y.abs() < 3.7 && z == 0.0, "inside the view, flat: {label:?}");
-        assert!(label.color.iter().all(|c| *c > 0.9), "light, over the bands");
+        assert_eq!(label.color, RED, "the plot's colour");
     }
     // not crowded: every two are well apart (a twelfth of the region: about an eighth of the
     // view, which is two thirds of the sampling window)
@@ -818,9 +811,9 @@ fn contour_levels_arent_labelled_in_3d() {
 
 #[test]
 fn a_hessdets_levels_are_labelled_too_the_bold_one_included() {
-    // D = 12x: vertical lines x = level/12, over its bands (the lines are their own mesh)
+    // D = 12x: vertical lines x = level/12
     let plot = bold_hessdet("z = x^3 - 3x + y^2", Some(12.0), Some(0.0));
-    let mesh = render::contour_lines_mesh(&plot, plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))).unwrap();
+    let mesh = plot_mesh(&plot, plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))).unwrap();
     let texts: Vec<&str> = level_labels(&mesh).iter().map(|l| l.text.as_str()).collect();
     assert!(texts.contains(&"0"), "{texts:?}");
     for label in level_labels(&mesh) {
@@ -1001,13 +994,10 @@ fn a_restriction_can_use_the_output() {
 fn restricted_contours_and_arrows_stay_inside() {
     let region = plane(Plane::Xy, (-4.0, 4.0), (-4.0, 4.0));
     let plot = drawn("z = x^2 + y^2", "contour every 2 {y >= 0}");
-    let mesh = render::contour_lines_mesh(&plot, region).unwrap();
+    let mesh = plot_mesh(&plot, region).unwrap();
     let Shape::Lines(vertices) = &mesh.shape else { panic!() };
     assert!(vertices.iter().all(|v| v.position[1] >= -1e-4));
     assert!(mesh.labels.iter().all(|l| l.anchor[1] >= 0.0), "labels too");
-    // the filled bands are cut at the region's edge too
-    let Some(Mesh { shape: Shape::Triangles(bands), .. }) = plot_mesh(&plot, region) else { panic!() };
-    assert!(!bands.is_empty() && bands.iter().all(|v| v.position[1] >= -1e-4));
     // arrows whole, each kept by where its tail is
     let arrows = lines(plot_mesh(&drawn("z = x^2 + y^2", "gradient {x > 0}"), region));
     assert_eq!(arrows.len() % 6, 0, "whole arrows");

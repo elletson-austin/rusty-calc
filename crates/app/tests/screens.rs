@@ -115,15 +115,8 @@ impl Shot {
 
 /// Every plot's color shows up on screen.
 fn assert_all_plots_visible(harness: &Harness<'static, CalcApp>, shot: &Shot) {
-    let flat = matches!(harness.state().viewport.camera(), Camera::Flat(_));
     for (_, plot) in harness.state().session.doc().plots() {
-        // a contour in a 2D view is filled bands in the colour map's colours, not the plot's
-        // colour: look for coloured (not grey) pixels
-        let count = if flat && matches!(plot.kind(), document::PlotKind::Contour { .. }) {
-            shot.pixels.iter().filter(|p| p.iter().max().unwrap() - p.iter().min().unwrap() > 60).count()
-        } else {
-            shot.count(plot.color())
-        };
+        let count = shot.count(plot.color());
         assert!(
             count > shot.visible(30.0),
             "{} '{}' isn't on screen ({count} pixels)",
@@ -607,33 +600,29 @@ fn the_axes_are_numbered_at_every_whole_number() {
     }
 }
 
-/// Contours as filled bands with labelled index lines, and a colorbar in the corner. The
-/// PNGs are the check: `filled_contour_*.png` (z of x and y), `filled_contour_yz_*.png` (x of
-/// y and z, in the yz view), `filled_contour_curve_*.png` (a curve drawn over the bands).
+/// Contours in a 2D view are level lines in the plot's colour, labelled with their values: no
+/// filled bands, no colorbar (the user, 2026-12-11). The PNGs are the check: `contour_2d_*.png`
+/// (z of x and y), `contour_2d_curve_*.png` (with a curve), `contour_2d_yz_*.png` (x of y and
+/// z, in the yz view).
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
-fn a_contour_is_filled_with_a_colorbar() {
+fn a_contour_is_level_lines_in_2d() {
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
-        run(&mut harness, &["view xy", "range x -8 8", "range y -8 8", "contour z = x^2 + y^2 every 2"]);
-        let filled = shot(&mut harness, "filled_contour", scale);
-        let viridis_start = render::colormap::colormap(0.0);
-        // the middle of the view is the lowest band: viridis's dark purple
-        let (cx, cy) = (filled.width / 2 + 3, filled.height / 2 + 3);
-        let centre = filled.at(cx, cy).map(i32::from);
-        let want = viridis_start.map(|c| (c * 255.0).round() as i32);
-        assert!((0..3).all(|k| (centre[k] - want[k]).abs() < 40), "centre {centre:?}, want {want:?}");
-        // the colorbar in the bottom right shows the top of the map (yellow)
-        let yellow = filled.count_in([0.992, 0.906, 0.145], (0.8, 0.45, 1.0, 1.0));
-        assert!(yellow > filled.visible(15.0), "the colorbar's top block ({yellow} pixels)");
-        // many colours: the bands are not one flat fill
-        assert!(filled.spread() > 20.0);
+        run(&mut harness, &["view xy", "range x -8 8", "range y -8 8", "contour z = x^2 + y^2 every 8"]);
+        let lines = shot(&mut harness, "contour_2d", scale);
+        assert_all_plots_visible(&harness, &lines);
+        // the background shows between the lines: the middle of the view (inside the first
+        // circle, radius sqrt(8)) is the background's colour, not a fill
+        let (cx, cy) = (lines.width / 2 + 3, lines.height / 2 + 3);
+        let centre = lines.at(cx, cy).map(i32::from);
+        assert!(centre.iter().all(|c| *c < 60), "the background at the centre: {centre:?}");
 
-        // a curve over the bands, and the same in another plane with other variables
         run(&mut harness, &["y = x/2"]);
-        shot(&mut harness, "filled_contour_curve", scale);
+        let with_curve = shot(&mut harness, "contour_2d_curve", scale);
+        assert_all_plots_visible(&harness, &with_curve);
         run(&mut harness, &["view yz", "contour x = y*z every 4"]);
-        shot(&mut harness, "filled_contour_yz", scale);
+        shot(&mut harness, "contour_2d_yz", scale);
     }
 }
 
@@ -711,8 +700,8 @@ fn a_hovered_parametric_curve_is_focused_and_marked() {
     }
 }
 
-/// An ODE solution is focused like a graph (brighter, wider), and so is a contour, whose level
-/// lines turn white and wide (`focus_solution_*.png`, `focus_contour_*.png`). The legend's
+/// An ODE solution is focused like a graph (brighter, wider), and so is a contour's one level
+/// line under the cursor (`focus_solution_*.png`, `focus_contour_*.png`). The legend's
 /// solution entry has its space before "from" (`focus_solution_on`, top right).
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
@@ -743,7 +732,7 @@ fn a_hovered_solution_and_contour_are_focused() {
         assert!(after.count_in(lit, (0.0, 0.0, 1.0, 1.0)) > before.count_in(lit, (0.0, 0.0, 1.0, 1.0)));
 
         let mut harness = gpu_harness(scale);
-        run(&mut harness, &["view xy", "range x -4 4", "range y -4 4", "contour z = x^2 + y^2"]);
+        run(&mut harness, &["view xy", "range x -4 4", "range y -4 4", "contour z = x^2 + y^2 every 4"]);
         let rect = harness.state().viewport.rect().expect("drawn");
         let plan = render::frame(
             harness.state().session.doc(),
@@ -757,11 +746,27 @@ fn a_hovered_solution_and_contour_are_focused() {
         };
         harness.hover_at(egui::pos2(rect.left() + 5.0, rect.bottom() + 20.0));
         let before = shot(&mut harness, "focus_contour_off", scale);
-        // on a level line: the levels are every 10 here, so z = 10 is the circle of radius sqrt(10)
-        harness.hover_at(at([10.0_f64.sqrt(), 0.0, 0.0]));
+        // on a level line: z = 4 is the circle of radius 2; only that one lights up (the user,
+        // 2026-12-11), not z = 8 (radius sqrt(8)) or z = 12 (radius sqrt(12))
+        harness.hover_at(at([2.0, 0.0, 0.0]));
         let after = shot(&mut harness, "focus_contour_on", scale);
-        let white = |s: &Shot| s.count_in([1.0; 3], (0.0, 0.0, 1.0, 1.0));
-        assert!(white(&after) > white(&before) + after.visible(100.0), "white, wider level lines");
+        let (_, bowl) = harness.state().session.doc().plots().next().expect("the contour");
+        let lit = bowl.color().map(|c| c + (1.0 - c) * 0.45);
+        // lit pixels within 6 points of `p` (a shot is the viewport alone: from its corner)
+        let near = |s: &Shot, p: egui::Pos2| {
+            let (w, h, r) = (s.width as f32, s.height as f32, 6.0 * scale);
+            let (x, y) = ((p.x - rect.left()) * scale, (p.y - rect.top()) * scale);
+            s.count_in(lit, ((x - r) / w, (y - r) / h, (x + r) / w, (y + r) / h))
+        };
+        // at 45° below the x axis, clear of the axes and the labels: the same circle away from
+        // the cursor, and the next two circles
+        let diagonal = |r: f64| at([r / 2.0_f64.sqrt(), -r / 2.0_f64.sqrt(), 0.0]);
+        let hovered = diagonal(2.0);
+        let others = [diagonal(8.0_f64.sqrt()), diagonal(12.0_f64.sqrt())];
+        assert!(near(&after, hovered) > near(&before, hovered) + 3, "the hovered level line is lit");
+        for p in others {
+            assert_eq!(near(&after, p), near(&before, p), "another level line stays as it was");
+        }
     }
 }
 
@@ -894,7 +899,7 @@ fn a_surface_coloured_by_height() {
 }
 
 /// The second derivative test's picture, drawn as any function's contours are (R3d,
-/// decision 5): the monkey saddle's D = -36x² - 36y² as filled bands, then a D whose zero
+/// decision 5): the monkey saddle's D = -36x² - 36y² as level lines, then a D whose zero
 /// is a line (D = 12x), with `bold 0` written on its line: x = 0 bold.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
@@ -906,10 +911,10 @@ fn hessdet_as_contours() {
         assert_all_plots_visible(&harness, &flat);
         run(&mut harness, &["remove hessdet z = x^3 - 3x*y^2", "hessdet z = x^3 - 3x + y^2 every 6 bold 0"]);
         let zero = shot(&mut harness, "2d_hessdet_zero_line", scale);
-        // the bold line x = 0 runs down the view's middle, bright like an index line
-        let bright = document::rgb(245, 245, 245);
-        let middle = zero.count_in(bright, (0.48, 0.2, 0.52, 0.9));
-        let beside = zero.count_in(bright, (0.38, 0.2, 0.42, 0.9));
+        // the bold line x = 0 runs down the view's middle, wider than the other levels
+        let (_, d) = harness.state().session.doc().plots().next().expect("the hessdet");
+        let middle = zero.count_in(d.color(), (0.48, 0.2, 0.52, 0.9));
+        let beside = zero.count_in(d.color(), (0.38, 0.2, 0.42, 0.9));
         assert!(middle > beside + zero.visible(40.0), "x = 0 bold: {middle} against {beside}");
         run(&mut harness, &["view 3d"]);
         let shot3 = shot(&mut harness, "3d_hessdet", scale);

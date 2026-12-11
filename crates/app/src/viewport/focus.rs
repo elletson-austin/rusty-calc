@@ -7,7 +7,7 @@
 use document::{Document, ObjectId, Plane, Plot, PlotKind};
 use eframe::egui::{self, Color32, FontId, Pos2, Stroke};
 use render::focus::{LevelLines, Mark, MarkKind, contour_under_cursor, focus_marks};
-use render::{Range, Region, SampleWindow, level_segments};
+use render::{Range, Region, SampleWindow, level_lines};
 
 use super::overlay::{PlaneToScreen, color32, with_halo};
 
@@ -104,14 +104,14 @@ pub struct ContourHover {
 }
 
 impl ContourHover {
-    /// The contour whose level line is within reach of `cursor`, if any.
+    /// The contour and its level line within reach of `cursor`, if any: (the plot, the value).
     pub fn under_cursor(
         &mut self,
         doc: &Document,
         window: SampleWindow,
         cursor: render::PlanePoint,
         pixel: (f64, f64),
-    ) -> Option<ObjectId> {
+    ) -> Option<(ObjectId, f64)> {
         let contours: Vec<(ObjectId, Plot)> = doc
             .visible_plots()
             .filter(|(_, p)| matches!(p.kind(), PlotKind::Contour { .. }))
@@ -124,7 +124,7 @@ impl ContourHover {
         if self.cached.as_ref().is_none_or(|(k, _)| *k != key) {
             let region =
                 Region::Plane { plane: window.plane, h_range: window.h_range, v_range: window.v_range };
-            let lines = key.contours.iter().map(|(id, p)| (*id, level_segments(p, region))).collect();
+            let lines = key.contours.iter().map(|(id, p)| (*id, level_lines(p, region))).collect();
             self.cached = Some((key, lines));
         }
         let (_, lines) = self.cached.as_ref()?;

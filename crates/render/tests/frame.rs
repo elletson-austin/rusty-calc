@@ -209,7 +209,7 @@ fn flat(doc: &Document) -> Camera2D {
 
 /// The signature of the plot drawn `n`th (after the grid).
 fn signature(plan: &render::Frame, n: usize) -> Signature {
-    // the n-th plot's own item (a 2D contour's bands come before the grid, its lines after)
+    // the n-th plot's own item
     let mut own = plan.items.iter().filter(|item| matches!(item.key, Key::Plot(_)));
     own.nth(n).expect("that many plots").signature.clone()
 }

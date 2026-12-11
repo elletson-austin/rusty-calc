@@ -4,7 +4,7 @@ use document::PlotKind;
 use document::{ObjectId, Plane, Plot};
 use mathcore::parse_equation;
 use render::focus::{MAX_MARKS_PER_KIND, MarkKind, contour_under_cursor, curve_under_cursor, focus_marks};
-use render::{Region, Shape, focus_mesh, level_segments};
+use render::{Region, Shape, focus_mesh, level_lines};
 
 fn graph(text: &str) -> Plot {
     Plot::graph(parse_equation(text).unwrap(), [1.0, 0.0, 0.0]).unwrap()
@@ -208,7 +208,7 @@ fn an_ode_solution_is_the_one_under_the_cursor() {
     // no marks; its focus is its own line, brighter and wider
     assert!(focus_marks(&circle, [], XY, H, V).is_empty());
     let (focused, plain) =
-        (lines_of(focus_mesh(&circle, PLANE)), lines_of(render::plot_mesh(&circle, PLANE)));
+        (lines_of(focus_mesh(&circle, PLANE, None)), lines_of(render::plot_mesh(&circle, PLANE)));
     assert_eq!(focused.len(), plain.len());
     assert!(focused[0].width > plain[0].width && focused[0].color[1] > plain[0].color[1]);
 }
@@ -227,15 +227,24 @@ fn a_contour_is_the_one_under_the_cursor_near_a_level_line() {
     // z = x^2 + y^2 every 1: circles of radius 1, sqrt 2, sqrt 3, ... around the origin
     let bowl = contour("z = x^2 + y^2");
     let (id, pixel) = (an_id(), (0.02, 0.02));
-    let lines = level_segments(&bowl, PLANE);
+    let lines = level_lines(&bowl, PLANE);
     assert!(!lines.is_empty());
-    assert_eq!(contour_under_cursor([(id, &lines)], (1.0, 0.05), pixel), Some(id));
+    // the level under the cursor is found, with its value: the radius-1 circle is z = 1,
+    // the radius-sqrt(2) one z = 2
+    assert_eq!(contour_under_cursor([(id, &lines)], (1.0, 0.05), pixel), Some((id, 1.0)));
+    assert_eq!(contour_under_cursor([(id, &lines)], (0.0, 1.41), pixel), Some((id, 2.0)));
     // between the radius-1 and radius-sqrt(2) circles, far from both at this scale
     assert_eq!(contour_under_cursor([(id, &lines)], (1.2, 0.0), pixel), None);
-    // its focus is the level lines, all white and wide enough to see
-    let focused = lines_of(focus_mesh(&bowl, PLANE));
-    assert!(focused.iter().all(|v| v.color == [1.0; 3] && v.width >= 1.3 * render::FOCUS_WIDTH_FACTOR));
+    // its focus is that one level line only (the user, 2026-12-11), brighter and wider: every
+    // point of it is at radius 1
+    let focused = lines_of(focus_mesh(&bowl, PLANE, Some(1.0)));
+    let plain = lines_of(render::plot_mesh(&bowl, PLANE));
+    assert!(!focused.is_empty() && focused.len() < plain.len() / 4, "{} of {}", focused.len(), plain.len());
+    assert!(focused.iter().all(|v| (v.position[0].hypot(v.position[1]) - 1.0).abs() < 0.02));
+    assert!(focused[0].width > plain[0].width && focused[0].color[0] > plain[0].color[0]);
+    // a level that isn't drawn has no focus
+    assert!(focus_mesh(&bowl, PLANE, Some(1.5)).is_none());
     // nothing for a contour in 3D, or a graph
-    assert!(level_segments(&bowl, Region::ThreeD(render::DEFAULT_BOUNDS)).is_empty());
-    assert!(level_segments(&graph("y = x"), PLANE).is_empty());
+    assert!(level_lines(&bowl, Region::ThreeD(render::DEFAULT_BOUNDS)).is_empty());
+    assert!(level_lines(&graph("y = x"), PLANE).is_empty());
 }

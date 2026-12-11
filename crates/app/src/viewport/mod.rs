@@ -24,7 +24,6 @@
 //! ```
 
 mod cache;
-mod colorbar;
 mod flows;
 mod focus;
 mod gpu;
@@ -79,8 +78,6 @@ pub struct Viewport {
     /// The hovered curve's marks, kept while nothing they depend on changes.
     focus: focus::FocusMarks,
     contour_hover: focus::ContourHover,
-    /// The filled contour's colorbar, kept while the plot and the sampling window stay.
-    colorbar: colorbar::ColorbarCache,
 }
 
 impl Viewport {
@@ -97,7 +94,6 @@ impl Viewport {
             flows: Flows::default(),
             focus: focus::FocusMarks::default(),
             contour_hover: focus::ContourHover::default(),
-            colorbar: colorbar::ColorbarCache::default(),
         }
     }
 
@@ -259,28 +255,30 @@ impl Viewport {
         let plan = frame_with_window(doc, self.camera, width, height, self.window);
         self.window = plan.window;
         // hover focus: the curve under the cursor is drawn again, brighter and wider (not
-        // while a handle is being dragged)
-        let focused = match plan.region {
+        // while a handle is being dragged); of a contour, the one level line under it
+        let focused: Option<(ObjectId, Option<f64>)> = match plan.region {
             Region::Plane { plane, h_range, v_range } if self.held.is_none() => {
                 response.hover_pos().and_then(|pos| {
                     let pixel = pos - rect.min;
                     let pixel = (f64::from(pixel.x), f64::from(pixel.y));
                     let cursor = plane_point(pixel, (width, height), h_range, v_range);
                     let points = ((h_range.1 - h_range.0) / width, (v_range.1 - v_range.0) / height);
-                    render::focus::curve_under_cursor(doc.visible_plots(), plane, cursor, points).or_else(
-                        || {
+                    render::focus::curve_under_cursor(doc.visible_plots(), plane, cursor, points)
+                        .map(|id| (id, None))
+                        .or_else(|| {
                             // a contour's level line, over the window its lines were drawn from
-                            plan.window.and_then(|window| {
-                                self.contour_hover.under_cursor(doc, window, cursor, points)
-                            })
-                        },
-                    )
+                            plan.window
+                                .and_then(|window| {
+                                    self.contour_hover.under_cursor(doc, window, cursor, points)
+                                })
+                                .map(|(id, level)| (id, Some(level)))
+                        })
                 })
             }
             Region::Plane { .. } | Region::ThreeD(_) => None,
         };
         let plan = match focused {
-            Some(id) => plan.with_focus(doc, id),
+            Some((id, level)) => plan.with_focus(doc, id, level),
             None => plan,
         };
 
@@ -366,12 +364,7 @@ impl Viewport {
                 });
                 let panel = read_legend(drawn.map(|(_, p)| p), plane, cursor);
                 legend::legend(&painter, PlaneToScreen { rect, h_range, v_range }, &panel, doc);
-                if let Some(window) = plan.window
-                    && let Some((_, bar)) = self.colorbar.bar(doc, window)
-                {
-                    colorbar::paint(&painter, rect, bar);
-                }
-                if let Some(id) = focused {
+                if let Some((id, _)) = focused {
                     let marks = self.focus.marks(doc, id, plane, h_range, v_range);
                     let color = doc.plot(id).map_or([1.0; 3], document::Plot::color);
                     focus::paint(&painter, PlaneToScreen { rect, h_range, v_range }, marks, color);

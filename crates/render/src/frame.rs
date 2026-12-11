@@ -10,8 +10,8 @@ use mathcore::Point;
 use crate::camera::Camera;
 use crate::integral::integral_note;
 use crate::meshes::{
-    Bounds, Mesh, NearWalls, Range, Region, Shape, axes_mesh, contour_lines_mesh, focus_mesh, grid_mesh,
-    near_walls, outline_mesh, plot_mesh,
+    Bounds, Mesh, NearWalls, Range, Region, Shape, axes_mesh, focus_mesh, grid_mesh, near_walls,
+    outline_mesh, plot_mesh,
 };
 
 /// What a mesh is of: the GPU cache's key.
@@ -22,8 +22,6 @@ pub enum Key {
     Plot(ObjectId),
     /// A restricted plot's region's outline (drawn after the plot).
     Outline(ObjectId),
-    /// A contour's level lines over its filled bands (2D).
-    ContourLines(ObjectId),
     /// The hovered curve, drawn again brighter and wider over the others.
     Focus,
     /// A restricted graph's integral over its region: no drawing, only a note.
@@ -62,15 +60,12 @@ pub enum Signature {
         plot: Box<Plot>,
         region: Region,
     },
-    /// A contour's level lines over its bands (`contour_lines_mesh`).
-    ContourLines {
-        plot: Box<Plot>,
-        region: Region,
-    },
-    /// The hovered curve, brighter and wider (`focus_mesh`).
+    /// The hovered curve, brighter and wider (`focus_mesh`): of a contour, the one level
+    /// line under the cursor.
     Focus {
         plot: Box<Plot>,
         region: Region,
+        level: Option<f64>,
     },
 }
 
@@ -86,8 +81,7 @@ impl Signature {
             }
             Signature::Plot { plot, region } => plot_mesh(plot, *region),
             Signature::Outline { plot, region } => outline_mesh(plot, *region),
-            Signature::ContourLines { plot, region } => contour_lines_mesh(plot, *region),
-            Signature::Focus { plot, region } => focus_mesh(plot, *region),
+            Signature::Focus { plot, region, level } => focus_mesh(plot, *region, *level),
             Signature::Integral { plot, bounds } => integral_note(plot, *bounds).map(|note| Mesh {
                 shape: Shape::Lines(Vec::new()),
                 labels: Vec::new(),
@@ -251,23 +245,9 @@ pub fn frame_with_window(
                 key: Key::Integral(id),
                 signature: Signature::Integral { plot: Box::new(plot.clone()), bounds: doc.view().bounds() },
             });
-        // a contour in a 2D view: filled bands under the grid, then their level lines
-        let filled =
-            matches!(plot.kind(), PlotKind::Contour { .. }) && matches!(region, Region::Plane { .. });
-        let lines = filled.then(|| DrawItem {
-            key: Key::ContourLines(id),
-            signature: Signature::ContourLines { plot: Box::new(plot.clone()), region },
-        });
-        std::iter::once((filled, item))
-            .chain(lines.into_iter().chain(outline).chain(integral).map(|item| (false, item)))
+        std::iter::once(item).chain(outline).chain(integral)
     });
-    let (bands, over): (Vec<_>, Vec<_>) = plots.partition(|(under, _)| *under);
-    let items = bands
-        .into_iter()
-        .map(|(_, item)| item)
-        .chain(std::iter::once(background))
-        .chain(over.into_iter().map(|(_, item)| item))
-        .collect();
+    let items = std::iter::once(background).chain(plots).collect();
     let light = match region {
         Region::ThreeD(bounds) => light_for(drawn_bounds(bounds, scale.to_array())),
         Region::Plane { .. } => eye, // nothing in 2D is lit
@@ -305,10 +285,11 @@ pub fn light_for(bounds: Bounds) -> DVec3 {
 }
 
 impl Frame {
-    /// This frame with the plot `id` drawn again on top, brighter and wider (hover focus).
-    /// Nothing is added if the document has no such plot.
+    /// This frame with the plot `id` drawn again on top, brighter and wider (hover focus);
+    /// of a contour, only its level line `level` (`level_lines`' value). Nothing is added if
+    /// the document has no such plot.
     #[must_use]
-    pub fn with_focus(mut self, doc: &Document, id: ObjectId) -> Frame {
+    pub fn with_focus(mut self, doc: &Document, id: ObjectId, level: Option<f64>) -> Frame {
         if let Some(plot) = doc.plot(id) {
             // a contour's lines were sampled over the window, not the view: the same here
             let window = self.window.filter(|_| matches!(plot.kind(), PlotKind::Contour { .. }));
@@ -319,7 +300,7 @@ impl Frame {
             });
             self.items.push(DrawItem {
                 key: Key::Focus,
-                signature: Signature::Focus { plot: Box::new(plot.clone()), region },
+                signature: Signature::Focus { plot: Box::new(plot.clone()), region, level },
             });
         }
         self

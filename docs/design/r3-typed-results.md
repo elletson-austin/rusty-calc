@@ -342,7 +342,7 @@ draws beyond its value, and the verdict. **Fine** needs nothing; **R3e** is deci
 | `plot colormap` | coloured from the box's bottom to its top (the camera's z range), a colorbar | fine: the colorbar shows the scale |
 | `{…}` on any graph | its region's outline on the floor (3D) or in the plane; `∫∫ = …` (`∫ = …`) noted under the line | **ask** (A): neither is on the line; a guarded tangent shows both (R3d3) |
 | `contour` | no `every`: an interval picked from the values in the view, so it changes as the view moves | **ask** (B) |
-| `contour` (2D) | filled bands; index lines labelled; two contours stack, the last on top | fine: the style's look (bands are what a contour map is) |
+| `contour` (2D) | filled bands; index lines labelled; two contours stack, the last on top | fine then; since 2026-12-11 level lines in the plot's colour, the bands removed (the user; view-2d.md) |
 | `contour bold c`, `hessdet bold 0` | | fine (R3d1) |
 | `tangent at (…)` | the dot (the handle of the point on the line); the plane's equation noted | fine (R3d3; the note is text, the value worked out) |
 | `gradient` | arrows on a 15×15 grid of the view, the longest one grid space; in 3D on the box's floor below the output | **ask** (C): the floor is the camera's |

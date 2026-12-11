@@ -3,7 +3,7 @@
 use super::{
     BOLD, CONTOUR_SAMPLES, Label, LineVertex, Mesh, Place, Range, Region, Shape, fits_f32, line_vertex, span,
 };
-use document::{Color, Plot, format_g};
+use document::{Color, Plot, PlotKind, format_g};
 use mathcore::{ANY_VALUE, Axis, ContourLevel, MAX_LEVELS, Point, sample_contours};
 
 /// Level curves, the level `bold` bold. In 3D each one floats at its height c; in the 2D
@@ -15,10 +15,91 @@ pub(super) fn contour_mesh(
     bold: Option<f64>,
     region: Region,
 ) -> Option<Mesh> {
-    // in a 2D view they are filled bands (bands.rs), with their lines a separate item
-    if let Region::Plane { .. } = region {
-        return super::bands::bands_mesh(plot, interval, region);
+    let (levels, output) = contour_levels(plot, interval, bold, region)?;
+    let flat = matches!(region, Region::Plane { .. });
+    let mut kept = Vec::new();
+    for level in &levels {
+        let width = if Some(level.level) == bold { BOLD } else { 1.0 };
+        kept.extend(level_vertices(level, flat, output, width, plot.color()));
     }
+    let mut mesh = (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))?;
+    mesh.labels = level_labels(&levels, region, output, plot.color());
+    mesh.note = widened(interval, &levels);
+    Some(mesh)
+}
+
+/// The one level line `level` of a contour (as `level_lines` gave it), unlabelled, in the
+/// plot's colour: what hover focus draws over it. `None` if the plot isn't a contour or has
+/// no such level here.
+pub(super) fn level_mesh(plot: &Plot, level: f64, region: Region) -> Option<Mesh> {
+    let PlotKind::Contour { interval, bold } = plot.kind() else { return None };
+    let (levels, output) = contour_levels(plot, interval, bold, region)?;
+    let flat = matches!(region, Region::Plane { .. });
+    let found = levels.iter().find(|l| l.level == level)?;
+    let width = if Some(level) == bold { BOLD } else { 1.0 };
+    let kept = level_vertices(found, flat, output, width, plot.color());
+    (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))
+}
+
+/// The most level-line segments `level_lines` gives (a hover test walks them all).
+pub const MAX_LEVEL_SEGMENTS: usize = 200_000;
+
+/// A contour's level lines in a 2D region (the ones `contour_mesh` draws there), each its
+/// value and its segments in the plane's own (horizontal, vertical) coordinates: what hover
+/// focus measures the cursor against. Empty in 3D, for a plot not flat in the plane, or with
+/// no levels; at most `MAX_LEVEL_SEGMENTS` segments in all.
+#[must_use]
+pub fn level_lines(plot: &Plot, region: Region) -> crate::focus::LevelLines {
+    let PlotKind::Contour { interval, bold } = plot.kind() else { return Vec::new() };
+    let Region::Plane { plane, .. } = region else { return Vec::new() };
+    let Some((levels, _)) = contour_levels(plot, interval, bold, region) else { return Vec::new() };
+    let (h, v, _) = plane.axes();
+    let mut lines = Vec::new();
+    let mut count = 0;
+    for level in levels {
+        let take = level.segments.len().min(MAX_LEVEL_SEGMENTS - count);
+        count += take;
+        let segments =
+            level.segments[..take].iter().map(|s| s.map(|e| (e[h.index()], e[v.index()]))).collect();
+        lines.push((level.level, segments));
+        if count == MAX_LEVEL_SEGMENTS {
+            break;
+        }
+    }
+    lines
+}
+
+/// One level's segments as line vertices, flattened into the plane in a 2D view.
+fn level_vertices(
+    level: &ContourLevel,
+    flat: bool,
+    output: usize,
+    width: f32,
+    color: Color,
+) -> Vec<LineVertex> {
+    let mut kept = Vec::new();
+    for segment in &level.segments {
+        let ends = segment.map(|mut p| {
+            if flat {
+                p[output] = 0.0; // flatten into the plane
+            }
+            p
+        });
+        if ends.iter().all(fits_f32) {
+            kept.extend(ends.map(|p| LineVertex { width, ..line_vertex(p, color) }));
+        }
+    }
+    kept
+}
+
+/// A contour's levels over `region` (in 3D, those within the box's height), and the index
+/// of the output's axis.
+fn contour_levels(
+    plot: &Plot,
+    interval: Option<f64>,
+    bold: Option<f64>,
+    region: Region,
+) -> Option<(Vec<ContourLevel>, usize)> {
     let eq = plot.function().expect("a Plot with PlotKind::Contour has a function to draw");
     // the inputs' ranges, and the values whose levels can show
     let (ranges, within) = match region {
@@ -39,26 +120,7 @@ pub(super) fn contour_mesh(
 
     let levels = sample_contours(eq, ranges, interval, bold, within, CONTOUR_SAMPLES)
         .expect("a Plot with PlotKind::Contour has 2 inputs");
-    let flat = matches!(region, Region::Plane { .. });
-    let mut kept = Vec::new();
-    for level in &levels {
-        let width = if Some(level.level) == bold { BOLD } else { 1.0 };
-        for segment in &level.segments {
-            let ends = segment.map(|mut p| {
-                if flat {
-                    p[eq.output.index()] = 0.0; // flatten into the plane
-                }
-                p
-            });
-            if ends.iter().all(fits_f32) {
-                kept.extend(ends.map(|p| LineVertex { width, ..line_vertex(p, plot.color()) }));
-            }
-        }
-    }
-    let mut mesh = (!kept.is_empty()).then(|| Mesh::new(Shape::Lines(kept)))?;
-    mesh.labels = level_labels(&levels, region, eq.output.index(), plot.color());
-    mesh.note = widened(interval, &levels);
-    Some(mesh)
+    Some((levels, eq.output.index()))
 }
 
 /// Each level's value, written once on its curve, in a 2D view (in 3D the heights show
@@ -67,12 +129,7 @@ pub(super) fn contour_mesh(
 /// is the sampling window, `frame::SampleWindow`, 1.5 views wide.) A level with no
 /// such point is left unlabelled, so labels never crowd. Levels are placed in order, and
 /// at most `LABEL_CANDIDATES` points of each are tried, so the work is bounded.
-pub(super) fn level_labels(
-    levels: &[ContourLevel],
-    region: Region,
-    output: usize,
-    color: Color,
-) -> Vec<Label> {
+fn level_labels(levels: &[ContourLevel], region: Region, output: usize, color: Color) -> Vec<Label> {
     const LABEL_CANDIDATES: usize = 400;
     let Region::Plane { plane, h_range, v_range } = region else { return Vec::new() };
     let (h_axis, v_axis, _) = plane.axes();
@@ -113,7 +170,7 @@ pub(super) fn level_labels(
 /// When the levels drawn are further apart than `interval` asked (the levels were capped at
 /// `MAX_LEVELS`), a note saying so: "every 0.01 is too fine here: drawn every 1 (at most 50 levels)". (No arrows: egui's
 /// fonts have no →.).
-pub(super) fn widened(interval: Option<f64>, levels: &[ContourLevel]) -> Option<String> {
+fn widened(interval: Option<f64>, levels: &[ContourLevel]) -> Option<String> {
     let asked = interval?;
     let [first, second, ..] = levels else { return None };
     let drawn = second.level - first.level;

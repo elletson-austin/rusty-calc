@@ -119,30 +119,33 @@ fn solution_samples(plot: &Plot, plane: Plane) -> Option<Vec<PlanePoint>> {
         .then(|| solution.points().iter().map(|p| (p[0], p[1])).collect())
 }
 
-/// A contour's level lines, in the plane's own coordinates (`level_segments`, over the
-/// sampling window the lines are drawn from): what `contour_under_cursor` measures. The app
-/// keeps these between frames: they are a `CONTOUR_SAMPLES` squared sampling to make.
-pub type LevelLines = Vec<[PlanePoint; 2]>;
+/// A contour's level lines, each its value and its segments in the plane's own coordinates
+/// (`level_lines`, over the sampling window the lines are drawn from): what
+/// `contour_under_cursor` measures. The app keeps these between frames: they are a
+/// `CONTOUR_SAMPLES` squared sampling to make.
+pub type LevelLines = Vec<(f64, Vec<[PlanePoint; 2]>)>;
 
-/// The contour whose level line passes within `HOVER_REACH` points of the cursor, the
-/// nearest if several. `pixel` as for `curve_under_cursor`.
+/// The contour and its level line passing within `HOVER_REACH` points of the cursor, the
+/// nearest if several: (the plot, the line's value). `pixel` as for `curve_under_cursor`.
 #[must_use]
 pub fn contour_under_cursor<'a>(
     contours: impl IntoIterator<Item = (ObjectId, &'a LevelLines)>,
     cursor: PlanePoint,
     pixel: (f64, f64),
-) -> Option<ObjectId> {
-    let mut best: Option<(f64, ObjectId)> = None;
+) -> Option<(ObjectId, f64)> {
+    let mut best: Option<(f64, (ObjectId, f64))> = None;
     for (id, lines) in contours {
-        let distance = lines
-            .iter()
-            .filter_map(|[a, b]| distance_to_segment(*a, *b, cursor, pixel))
-            .fold(f64::INFINITY, f64::min);
-        if distance <= HOVER_REACH && best.is_none_or(|(d, _)| distance < d) {
-            best = Some((distance, id));
+        for (level, segments) in lines {
+            let distance = segments
+                .iter()
+                .filter_map(|[a, b]| distance_to_segment(*a, *b, cursor, pixel))
+                .fold(f64::INFINITY, f64::min);
+            if distance <= HOVER_REACH && best.is_none_or(|(d, _)| distance < d) {
+                best = Some((distance, (id, *level)));
+            }
         }
     }
-    best.map(|(_, id)| id)
+    best.map(|(_, found)| found)
 }
 
 /// The curve nearest the cursor, if one passes within `HOVER_REACH` points. `pixel` is the size

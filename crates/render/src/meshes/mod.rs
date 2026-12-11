@@ -21,7 +21,6 @@
 //! was public in the single file is re-exported here, so paths didn't change.
 
 mod axes;
-mod bands;
 mod contours;
 mod critical;
 mod curves;
@@ -46,7 +45,7 @@ use regions::restricted;
 use surfaces::surface_mesh;
 
 pub use axes::{BOX_EDGES, NearWalls, axes_mesh, near_walls};
-pub use bands::{Colorbar, MAX_LEVEL_SEGMENTS, colorbar, level_segments};
+pub use contours::{MAX_LEVEL_SEGMENTS, level_lines};
 pub use curves::curve_axis_in_plane;
 pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, point_shown};
 pub use grid::{GridLevel, grid_mesh, grid_number, label_values};
@@ -216,38 +215,30 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     Some(mesh)
 }
 
-/// The level lines drawn over a contour's filled bands in a 2D region (`bands.rs`): the thin
-/// ones and the labelled index lines. `None` for anything else.
-#[must_use]
-pub fn contour_lines_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    let PlotKind::Contour { interval, bold } = plot.kind() else { return None };
-    let mesh = bands::lines_over_bands(plot, interval, bold, region)?;
-    match region_test(plot) {
-        Some(m) => restricted(mesh, &m, false),
-        None => Some(mesh),
-    }
-}
-
 /// How much wider the hovered curve is drawn, and how far its color moves toward white.
 pub const FOCUS_WIDTH_FACTOR: f32 = 1.7;
 const FOCUS_LIGHTEN: f32 = 0.45;
 
 /// The plot's mesh drawn as the focused curve: brighter and wider, with no labels. Drawn over
-/// the plot's own mesh.
+/// the plot's own mesh. For a contour, `level` picks the one level line under the cursor
+/// (`level_lines`' value; the user, 2026-12-11: never all of them); `None` focuses the whole
+/// plot.
 #[must_use]
-pub fn focus_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
-    // a contour in a 2D view is bands: its focus is its level lines (the thin ones, drawn
-    // dark and fine, all white and at least as wide as an index line), `region` being the
-    // sampling window
-    let contour_in_plane =
-        matches!(plot.kind(), PlotKind::Contour { .. }) && matches!(region, Region::Plane { .. });
-    let mut mesh =
-        if contour_in_plane { contour_lines_mesh(plot, region)? } else { plot_mesh(plot, region)? };
+pub fn focus_mesh(plot: &Plot, region: Region, level: Option<f64>) -> Option<Mesh> {
+    let mut mesh = match level {
+        Some(level) => {
+            let mesh = contours::level_mesh(plot, level, region)?;
+            match region_test(plot) {
+                Some(m) => restricted(mesh, &m, false)?,
+                None => mesh,
+            }
+        }
+        None => plot_mesh(plot, region)?,
+    };
     let Shape::Lines(vertices) = &mut mesh.shape else { return None };
     for v in vertices.iter_mut() {
-        v.color = if contour_in_plane { [1.0; 3] } else { v.color.map(|c| c + (1.0 - c) * FOCUS_LIGHTEN) };
-        v.width =
-            if contour_in_plane { v.width.max(bands::INDEX_WIDTH) } else { v.width } * FOCUS_WIDTH_FACTOR;
+        v.color = v.color.map(|c| c + (1.0 - c) * FOCUS_LIGHTEN);
+        v.width *= FOCUS_WIDTH_FACTOR;
     }
     mesh.labels.clear();
     mesh.note = None;
