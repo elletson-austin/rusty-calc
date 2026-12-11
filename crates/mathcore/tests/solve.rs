@@ -343,7 +343,7 @@ fn negative_powers_are_undone_through_the_reciprocal() {
     );
     assert_eq!(
         solved_text("x^3 = a, x"),
-        "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}; more roots in ℂ, not listed"
+        "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}; in ℂ also: x = (-a)^(1/3)*(1 + i*sqrt(3))/2 {a < 0} or x = -(-a)^(1/3)*(-1 + i*sqrt(3))/2 {a < 0} or x = a^(1/3)*(-1 - sqrt(3)*i)/2 {a ≥ 0} or x = a^(1/3)*(-1 + i*sqrt(3))/2 {a ≥ 0}"
     );
     assert_eq!(solved_text("sqrt(x) = a, x"), "x = a^2 {a ≥ 0}");
 }
@@ -362,32 +362,90 @@ fn bases_that_cant_be_undone() {
 fn powers_without_a_formula() {
     // the polynomial path finds no root of x³ − 2; undoing gives its real one
     // (a cube has three roots in ℂ: the answer says the other two exist, not listed)
-    assert_eq!(undone("x^3 = 2, x"), "x = 2^(1/3); more roots in ℂ, not listed");
+    assert_eq!(
+        undone("x^3 = 2, x"),
+        "x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + i*sqrt(3))/2"
+    );
     // an exact fractional exponent prints as a fraction, 2^(1/4), not 2^0.25
     assert_eq!(undone("x^4 = 2, x"), "x = -2^(1/4) or x = 2^(1/4); more roots in ℂ, not listed");
-    assert_eq!(undone("(2x + 1)^3 = 5, x"), "x = (5^(1/3) - 1)/2; more roots in ℂ, not listed");
+    assert_eq!(
+        undone("(2x + 1)^3 = 5, x"),
+        "x = (5^(1/3) - 1)/2; in ℂ also: x = -(5^(1/3)*(1 + i*sqrt(3)) + 2)/4 or x = (5^(1/3)*(-1 + i*sqrt(3)) - 2)/4"
+    );
 }
 
 /// Undoing a power u^k = t (|k| ≥ 3) finds its real roots; the other roots are in ℂ. The
 /// answer said nothing of them (`solve(x^3 = 2)` was `x = 2^(1/3)`, as if it were the only
 /// root, against decision 4): the cause was that the undoing path knew only what it found.
 /// Any power it undoes now says so, whatever the equation around it, and where it lists
-/// every root, or none is real, it doesn't repeat itself.
+/// every root, or none is real, it doesn't repeat itself. A cube lists its pair (below).
 #[test]
 fn undoing_a_power_says_the_other_roots_exist() {
     let note = "more roots in ℂ, not listed";
-    for args in
-        ["x^3 = 2, x", "x^5 = 7, x", "x^4 = 3, x", "x^-3 = 2, x", "(x + 1)^3 = 2, x", "2*x^3 - 1 = 0, x"]
-    {
+    for args in ["x^5 = 7, x", "x^4 = 3, x", "x^-5 = 2, x", "(x + 1)^5 = 2, x", "2*x^5 - 1 = 0, x"] {
         assert!(solved_text(args).contains(note), "{args}: {}", solved_text(args));
     }
-    // the squares, whose two roots are both listed (or both non-real), and the rest that list
-    // every root in ℂ by factoring, say nothing more
-    for args in ["x^2 = 2, x", "x^3 = 8, x", "x^3 = 1, x", "x^4 = 16, x", "x^2 = -1, x", "x^4 = -16, x"] {
+    // a cube with a step after it that isn't plain algebra (the pair would need a function of
+    // a non-real number), or before it that has a family or a guard: some roots are listed
+    // (or none), so the answer says it left the rest out
+    for args in ["(x^3 + 1)^3 = 2, x", "sin(x)^3 = 1/2, x", "sin(x^3) = 1/2, x"] {
+        assert!(solved_text(args).contains(note), "{args}: {}", solved_text(args));
+    }
+    // the squares, whose two roots are both listed (or both non-real), the cubes, which list
+    // the pair, and the rest that list every root in ℂ by factoring, say nothing more
+    for args in [
+        "x^2 = 2, x",
+        "x^3 = 8, x",
+        "x^3 = 1, x",
+        "x^4 = 16, x",
+        "x^2 = -1, x",
+        "x^4 = -16, x",
+        "x^3 = 2, x",
+        "x^-3 = 2, x",
+        "(x + 1)^3 = 2, x",
+        "2*x^3 - 1 = 0, x",
+    ] {
         assert!(!solved_text(args).contains(note), "{args}: {}", solved_text(args));
     }
     // a power of 0 has only 0
     assert!(!solved_text("x^3 = 0, x").contains(note));
+}
+
+/// The cube roots of an undone cube are listed, r·(−1 ± √3·i)/2 for the real root r
+/// ("listed for k = 3, as built").
+#[test]
+fn a_cube_lists_its_two_roots_in_complex_numbers() {
+    // each is the real root times a cube root of 1 (the real root's cube is the radical the
+    // rest of the algebra can't reduce, so it's the pair's factors that are checked)
+    for sign in ["-", "+"] {
+        let omega = p(&format!("((-1 {sign} sqrt(3)*i)/2)^3"));
+        assert_eq!(simplify(&expand(&omega).unwrap()).expr, Expr::int(1), "{sign}");
+    }
+    assert_eq!(
+        solved_text("x^3 = 2, x"),
+        "x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + i*sqrt(3))/2"
+    );
+    // a negative number: its real root is negative, and the pair is ordered by imaginary part
+    assert_eq!(
+        solved_text("x^3 = -2, x"),
+        "x = -2^(1/3); in ℂ also: x = -2^(1/3)*(-1 + i*sqrt(3))/2 or x = 2^(1/3)*(1 + i*sqrt(3))/2"
+    );
+    // plain steps on either side of the power carry the pair along
+    assert_eq!(
+        solved_text("5 - x^3 = 2, x"),
+        "x = 3^(1/3); in ℂ also: x = 3^(1/3)*(-1 - sqrt(3)*i)/2 or x = 3^(1/3)*(-1 + i*sqrt(3))/2"
+    );
+    assert_eq!(
+        solved_text("(2x + 1)^3 = 5, x"),
+        "x = (5^(1/3) - 1)/2; in ℂ also: x = -(5^(1/3)*(1 + i*sqrt(3)) + 2)/4 or x = (5^(1/3)*(-1 + i*sqrt(3)) - 2)/4"
+    );
+    // a parameter: each root keeps the conditions of its real root
+    assert_eq!(
+        solved_text("x^3 = a, x"),
+        "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}; in ℂ also: x = (-a)^(1/3)*(1 + i*sqrt(3))/2 {a < 0} or x = -(-a)^(1/3)*(-1 + i*sqrt(3))/2 {a < 0} or x = a^(1/3)*(-1 - sqrt(3)*i)/2 {a ≥ 0} or x = a^(1/3)*(-1 + i*sqrt(3))/2 {a ≥ 0}"
+    );
+    // 0 is its own cube root
+    assert_eq!(solved_text("x^3 = 0, x"), "x = 0");
 }
 
 /// Todos' "possible bug" (2026-12-05): with a parameter the polynomial path is not taken, so
@@ -404,7 +462,7 @@ fn an_exact_root_of_a_perfect_power_is_reduced() {
     );
     assert_eq!(
         solved_text("a*x^3 - 8*a = 0, x"),
-        "x = 2 {a ≠ 0}; more roots in ℂ, not listed; for a = 0: every x"
+        "x = 2 {a ≠ 0}; in ℂ also: x = -1 - i*sqrt(3) {a ≠ 0} or x = -1 + i*sqrt(3) {a ≠ 0}; for a = 0: every x"
     );
     assert_eq!(
         solved_text("a*x^6 = 64*a, x"),

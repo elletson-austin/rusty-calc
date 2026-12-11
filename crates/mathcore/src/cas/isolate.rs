@@ -21,12 +21,14 @@
 
 mod angles;
 pub(crate) mod coefficients;
+mod power;
 
 use std::cmp::Ordering;
 
 use angles::{
     acos_of, asin_of, atan_of, cos_of, cosine_at, multiple_of_pi, sin_of, sine_at, tan_of, tangent_at,
 };
+use power::power;
 
 use crate::cas::canon::Canon;
 use crate::cas::simplify::{decided, simplify};
@@ -60,6 +62,9 @@ pub(crate) struct Isolated {
     /// Whether a power u^k = t (|k| ≥ 3) was undone: it has k roots in ℂ and undoing gives
     /// the real ones, so the answer must say the rest exist (non-real, not listed).
     pub unlisted_non_real: bool,
+    /// The roots in ℂ that aren't real, which are listed for the cube roots of a number
+    /// (r·(−1 ± √3i)/2: `power`) and carried through the plain steps after it.
+    pub non_real: Vec<Case>,
 }
 
 /// x = `root`, where `conditions` hold (those that couldn't be decided). `root` has the
@@ -87,12 +92,18 @@ pub(crate) fn isolate(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Option<Isolated
         guards: Vec::new(),
         not_real: false,
         unlisted_non_real: false,
+        non_real: Vec::new(),
     };
     // each step goes one level down the tree: at most as many steps as it has levels
     for _ in 0..depth(node) {
         if let Expr::Var(name) = node
             && name == x
         {
+            // a guard in braces on the way would have to be checked at each non-real root
+            if !found.guards.is_empty() && !found.non_real.is_empty() {
+                found.non_real.clear();
+                found.unlisted_non_real = true;
+            }
             return Ok(Some(found));
         }
         let Some((undos, next)) = undoing(node, x, &mut found.guards) else { return Ok(None) };
@@ -297,35 +308,68 @@ fn apply(found: &mut Isolated, undo: &Undo, x: &str) -> Result<bool> {
     }
     let n = found.integer.clone();
     let mut cases = Vec::new();
+    let mut non_real = Vec::new();
     for case in std::mem::take(&mut found.cases) {
         let mut needs = Needs::default();
-        let next = undo_one(undo, case.root, n.as_deref(), &mut needs);
+        let next = undo_one(undo, case.root.clone(), n.as_deref(), &mut needs);
         found.not_real |= needs.not_real;
         found.unlisted_non_real |= needs.unlisted_non_real && !needs.fails;
         if needs.fails {
             continue;
         }
         for (root, own) in next {
-            // a case's own condition (t < 0 for −(−t)^(1/3)) is a sign, and fails only for
-            // a t known not to be real (t = i)
-            if own.iter().any(|c| decided(c) == Some(false)) {
-                found.not_real = true;
-                continue;
+            match settled(&case, &needs, root, own)? {
+                Some(settled) => cases.push(settled),
+                // a case's own condition (t < 0 for −(−t)^(1/3)) is a sign, and fails only
+                // for a t known not to be real (t = i)
+                None => found.not_real = true,
             }
-            let own: Vec<Condition> = own.into_iter().filter(|c| decided(c).is_none()).collect();
-            let root = fold(root);
-            if depth(&root) > MAX_DEPTH {
-                return Err(MathError::new("solve: the answer got too deep"));
+        }
+        // the cube roots in ℂ of a power that was undone: only with a plain answer to
+        // carry them (no family in n, which the pair would need its own of)
+        if found.integer.is_some() && !needs.complex.is_empty() {
+            found.unlisted_non_real = true;
+        } else {
+            for (root, own) in std::mem::take(&mut needs.complex) {
+                non_real.extend(settled(&case, &needs, root, own)?);
             }
-            let mut conditions = case.conditions.clone();
-            for c in needs.open.iter().chain(&own) {
-                if !conditions.contains(c) {
-                    conditions.push(c.clone());
-                }
-            }
-            cases.push(Case { root, conditions });
         }
     }
+    // the non-real roots listed so far go through the same step when it's plain algebra
+    // (adding, multiplying by a number: i stays i); any other step would need a function of
+    // a non-real number, which isn't worked out: they're dropped and the answer says so
+    for case in std::mem::take(&mut found.non_real) {
+        let mut needs = Needs::default();
+        let next = match undo {
+            Undo::Minus(_)
+            | Undo::Plus(_)
+            | Undo::From(_)
+            | Undo::Negate
+            | Undo::Over(_)
+            | Undo::Times(_) => undo_one(undo, case.root.clone(), None, &mut needs),
+            Undo::Into(_)
+            | Undo::Power(_)
+            | Undo::Root(_)
+            | Undo::Cube
+            | Undo::Exponential(_)
+            | Undo::Log
+            | Undo::Abs
+            | Undo::Periodic(_)
+            | Undo::Inverse(_) => {
+                found.unlisted_non_real = true;
+                break;
+            }
+        };
+        for (root, own) in next {
+            non_real.extend(settled(&case, &needs, root, own)?);
+        }
+    }
+    // (a power in the step just taken starts its own list; once some roots were dropped,
+    // the list is left incomplete on purpose and stops)
+    if found.unlisted_non_real {
+        non_real.clear();
+    }
+    found.non_real = non_real;
     if cases.len() > MAX_CASES {
         return Err(MathError::new(format!("solve: more than {MAX_CASES} cases")));
     }
@@ -352,6 +396,26 @@ fn apply(found: &mut Isolated, undo: &Undo, x: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// One new case of `case` after a step (`needs`: the conditions it left open) with the
+/// step's `root` and its own conditions; `None` when one of those is decided false.
+fn settled(case: &Case, needs: &Needs, root: Expr, own: Vec<Condition>) -> Result<Option<Case>> {
+    if own.iter().any(|c| decided(c) == Some(false)) {
+        return Ok(None);
+    }
+    let own: Vec<Condition> = own.into_iter().filter(|c| decided(c).is_none()).collect();
+    let root = fold(root);
+    if depth(&root) > MAX_DEPTH {
+        return Err(MathError::new("solve: the answer got too deep"));
+    }
+    let mut conditions = case.conditions.clone();
+    for c in needs.open.iter().chain(&own) {
+        if !conditions.contains(c) {
+            conditions.push(c.clone());
+        }
+    }
+    Ok(Some(Case { root, conditions }))
+}
+
 /// The conditions one case's step needs, decided as they come.
 #[derive(Debug, Default)]
 struct Needs {
@@ -359,6 +423,9 @@ struct Needs {
     fails: bool,
     not_real: bool,
     unlisted_non_real: bool,
+    /// The non-real roots a step lists beside its real ones (`power`), each with its own
+    /// conditions.
+    complex: Vec<(Expr, Vec<Condition>)>,
 }
 
 impl Needs {
@@ -465,44 +532,6 @@ fn plus_or_minus(t: Expr, r: Expr, needs: &mut Needs, real: bool) -> Vec<(Expr, 
             }
             vec![(Expr::negate(r.clone()), Vec::new()), (r, Vec::new())]
         }
-    }
-}
-
-/// u^k = t undone: k < 0 is (1/u)^|k| (t ≠ 0); an even k gives ±t^(1/k), an odd one the
-/// real root, t^(1/k) or −(−t)^(1/k) by t's sign (both, each under its sign, when that
-/// isn't known).
-fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condition>)> {
-    let t = if k < 0 {
-        needs.need(Condition::NonZero(t.clone()));
-        fold(div(Expr::int(1), t))
-    } else {
-        t
-    };
-    let k = k.unsigned_abs();
-    // k roots in ℂ, and below only the real ones: unless t is 0 (all of them are)
-    needs.unlisted_non_real |= k >= 3 && sign(&t) != Some(Ordering::Equal);
-    let root = |t: Expr| {
-        if k == 1 {
-            t
-        } else if k == 2 {
-            Expr::call(Func::Sqrt, t)
-        } else {
-            Expr::bin(BinOp::Pow, t, number(Rational::new(1, i128::from(k)).expect("k ≥ 1")))
-        }
-    };
-    if k.is_multiple_of(2) {
-        let r = root(t.clone());
-        return plus_or_minus(t, r, needs, true);
-    }
-    let negative_root = |t: Expr| Expr::negate(root(fold(Expr::negate(t))));
-    match sign(&t) {
-        Some(Ordering::Less) => vec![(negative_root(t), Vec::new())],
-        Some(Ordering::Equal | Ordering::Greater) => vec![(root(t), Vec::new())],
-        None if k == 1 => vec![(t, Vec::new())],
-        None => vec![
-            (negative_root(t.clone()), vec![compare(t.clone(), Rel::Less, Expr::int(0))]),
-            (root(t.clone()), vec![compare(t, Rel::GreaterEq, Expr::int(0))]),
-        ],
     }
 }
 

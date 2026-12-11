@@ -265,6 +265,21 @@ fn by_undoing(
             list.push(root);
         }
     }
+    // the non-real roots of undone cubes (`isolate` keeps them only when no guard is on the
+    // way and there's no family, so they're plain, each under its own open conditions)
+    for case in found.non_real {
+        let (value, _) = finished(&case.root, None)?;
+        let mut all: Vec<Condition> = case.conditions.iter().cloned().map(tidy).collect();
+        for c in &constant {
+            if !all.contains(c) {
+                all.push(c.clone());
+            }
+        }
+        let root = Expr::guarded(value, all);
+        if !solutions.non_real.contains(&root) {
+            solutions.non_real.push(root);
+        }
+    }
     Ok(Some(solutions))
 }
 

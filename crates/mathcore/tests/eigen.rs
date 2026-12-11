@@ -157,9 +157,10 @@ fn a_real_cube_root_eigenvalue_has_its_eigenvector_from_the_adjugate() {
 
 #[test]
 fn a_real_cube_root_eigenvalue_says_the_complex_pair_exists() {
-    // λ³ = 2 has two more roots in ℂ; eigen shows `solve`'s answer, so it says so too
+    // λ³ = 2 has two more roots in ℂ; eigen shows `solve`'s answer, so it lists them too
     let text = eigen("eigen([[0, 0, 2], [1, 0, 0], [0, 1, 0]])");
-    assert!(text.ends_with("; more roots in ℂ, not listed"), "{text}");
+    assert!(text.contains("in ℂ also: λ = 2^(1/3)*(-1 - sqrt(3)*i)/2"), "{text}");
+    assert!(!text.contains("not listed"), "{text}");
 }
 
 #[test]
