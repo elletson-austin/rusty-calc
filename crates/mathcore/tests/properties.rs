@@ -3343,3 +3343,110 @@ proptest! {
         }
     }
 }
+
+// ---- C4j: nested cases of an equation in two parameters ----
+
+/// Coefficients of an equation with parameters a and b: how it's typed, and its value there.
+type TwoParameters = (&'static str, fn(i128, i128) -> i128);
+const AB_ENTRIES: [TwoParameters; 8] = [
+    ("0", |_, _| 0),
+    ("1", |_, _| 1),
+    ("a", |a, _| a),
+    ("b", |_, b| b),
+    ("a - b", |a, b| a - b),
+    ("a + b - 1", |a, b| a + b - 1),
+    ("a*b", |a, b| a * b),
+    ("a*b - 2", |a, b| a * b - 2),
+];
+
+/// What `answer` says at (a, b), as the printed answer of the equation typed with those
+/// numbers, or `None` where it says nothing (a guard that fails with no case for it). It
+/// goes through the cases like a reader: the main answer where its guards hold, else the
+/// case whose parameter has that value (and whose own guard holds), inside it again.
+fn says_at(answer: &mathcore::Solutions, a: i128, b: i128, depth: usize) -> Option<String> {
+    let put = |e: &Expr| -> Expr {
+        let e = mathcore::substitute(e, "a", &Expr::int(i64::try_from(a).unwrap())).unwrap();
+        simplify(&mathcore::substitute(&e, "b", &Expr::int(i64::try_from(b).unwrap())).unwrap()).expr
+    };
+    let holds = |guards: &[Condition]| {
+        guards.iter().all(|c| match c {
+            Condition::NonZero(e) => put(e) != Expr::int(0),
+            other => panic!("unexpected condition {other}"),
+        })
+    };
+    assert!(depth <= 4, "cases nest deeper than MAX_LEVELS");
+    if answer.everything.is_some() {
+        return Some("every x".to_string());
+    }
+    if !answer.roots.is_empty() {
+        let mut shown = Vec::new();
+        for root in &answer.roots {
+            match root {
+                Expr::Guarded(value, guards) if holds(guards) => {
+                    shown.push(format!("x = {}", put(value.as_ref())))
+                }
+                Expr::Guarded(..) => {
+                    shown.clear();
+                    break;
+                }
+                other => shown.push(format!("x = {}", put(other))),
+            }
+        }
+        if !shown.is_empty() {
+            return Some(shown.join(" or "));
+        }
+    }
+    for case in &answer.cases {
+        let (value, guards) = match &case.value {
+            Expr::Guarded(value, guards) => (value.as_ref(), guards.as_slice()),
+            other => (other, &[][..]),
+        };
+        let here = if case.parameter == "a" { a } else { b };
+        if holds(guards) && put(value) == Expr::int(i64::try_from(here).unwrap()) {
+            return says_at(&case.answer, a, b, depth + 1);
+        }
+    }
+    // no root and no case that applies: "no solutions" only if nothing guarded was left out
+    answer.roots.is_empty().then(|| "no solutions".to_string())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 8, ..ProptestConfig::default() })]
+    /// C4j: `p*x + q = r` (one unknown, coefficients in a and b from `AB_ENTRIES`). At each
+    /// whole (a, b), reading the answer through its main roots and its nested cases gives
+    /// what the equation typed with those numbers gives (`every x`, `no solutions`, or its
+    /// root); where the answer says nothing (a guard with no case) is allowed.
+    #[test]
+    fn nested_cases_agree_with_the_substituted_equation(
+        entries in prop::collection::vec(0usize..AB_ENTRIES.len(), 3),
+        points in prop::collection::vec((-3i128..=3, -3i128..=3), 6),
+    ) {
+        let typed = |k: usize, at: Option<(i128, i128)>| match at {
+            Some((a, b)) => format!("({})", (AB_ENTRIES[entries[k]].1)(a, b)),
+            None => format!("({})", AB_ENTRIES[entries[k]].0),
+        };
+        let text = |at: Option<(i128, i128)>| {
+            format!("solve({}*x + {} = {}, x)", typed(0, at), typed(1, at), typed(2, at))
+        };
+        let symbolic = text(None);
+        let Ok(mathcore::Answer::Equation(answer)) = mathcore::solve_with(&symbolic, &Definitions::default()) else {
+            return Ok(());
+        };
+        for (a, b) in points {
+            let numeric = text(Some((a, b)));
+            let Ok(mathcore::Answer::Equation(there)) = mathcore::solve_with(&numeric, &Definitions::default()) else {
+                continue;
+            };
+            let expected = if there.everything.is_some() {
+                "every x".to_string()
+            } else if there.roots.is_empty() {
+                "no solutions".to_string()
+            } else {
+                there.roots.iter().map(|r| format!("x = {}", simplify(r).expr)).collect::<Vec<_>>().join(" or ")
+            };
+            if let Some(said) = says_at(&answer, a, b, 1) {
+                prop_assert_eq!(said, expected, "{} at a = {}, b = {}: {}", symbolic, a, b, answer);
+            }
+        }
+    }
+}

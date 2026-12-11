@@ -312,7 +312,7 @@ fn quadratics_with_parameters_follow_the_formula() {
     // x = (-b ± √(b² - 4ac))/(2a), a ≠ 0 and the discriminant ≥ 0
     assert_eq!(
         solved_text("a*x^2 + b*x + c = 0, x"),
-        "x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}; for a = 0: x = -c/b {b ≠ 0}"
+        "x = (-b - sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0} or x = (-b + sqrt(b^2 - 4*a*c))/(2*a) {a ≠ 0}{b^2 - 4*a*c ≥ 0}; for a = 0: (x = -c/b {b ≠ 0}; for b = 0: (no solutions; for c = 0: every x))"
     );
     // (x + 1)² = a: x = -1 ± √a, written as (-2 ± √(4a))/2
     assert_eq!(

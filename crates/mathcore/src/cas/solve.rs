@@ -89,7 +89,7 @@ pub fn gave_up(error: &MathError) -> bool {
 /// The roots of lhs = rhs in `x`, which must be the only variable. Exact: see the module.
 pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
     let mut found = solve_plain(lhs, rhs, x)?;
-    found.cases = equation_cases(lhs, rhs, x, &found);
+    found.cases = equation_cases(lhs, rhs, x, &found)?;
     Ok(found)
 }
 

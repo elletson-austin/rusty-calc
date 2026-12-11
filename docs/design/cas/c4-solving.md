@@ -720,11 +720,65 @@ caught: a case solved at value + 1) and `parameters_in_systems_agree_with_the_su
 `display_math.rs` (`a_solve_row_sets_the_special_cases_after_the_answer`) and the
 screenshot `editor_solve_rows`.
 
-**Not done:** a second level of cases (two parameters), cases for factors with several
-parameters (`a*d - b*c = 0`), for `x = …` with the parameter in a leftover as a
-condition on the answer (`a*x = b` at a = 0: "every x where b = 0"), and cases for the
-guards of C4d's `{a ≠ 0}` inside a family.
+**Not done:** cases for the guards of C4d's `{a ≠ 0}` inside a family. (A second level,
+several-parameter factors and a leftover as a condition were done in C4j, below.)
 
 ## The non-real roots of an undone power, as built (2026-12-10)
 
 Found: `solve(x^3 = 2)` and `eigen([[0,0,2],[1,0,0],[0,1,0]])` listed the real root only, with no word of the other two. **The cause:** the polynomial path finds no root of x^3 - 2 (it is `unsolved`), so `by_undoing` answers instead, and undoing a power u^k = t gives the real roots only; nothing carried the fact that k roots exist in the complex plane. Decision 4 says an answer that found only some says so. **The fix:** `isolate`s `power()` flags `|k| >= 3` (unless t is 0); `Isolated`, `Solutions` and `Eigen` carry `unlisted_non_real`, and the answer ends `; more roots in ℂ, not listed` (`UNLISTED_NON_REAL`, one home) after the real roots; with no real root, "no real solutions" already says it. It applies to every power the undoing path meets, parameters too (`x^3 = a`, `a*x^4 = 2*a`). Not done: listing them (r*(-1 ± √3*i)/2 for k = 3 is easy, other k need cos(2π/k) forms; a follow-up if wanted). Tests: `undoing_a_power_says_the_other_roots_exist` (solve.rs), `a_real_cube_root_eigenvalue_says_the_complex_pair_exists` (eigen.rs); the existing expectations that print such an answer gained the note.
+
+## C4j as built (2026-12-11)
+
+More cases for an equation's `solve` (`cas/solve_cases.rs`; systems are as C4i left them).
+
+- **Second level, and a third.** A case's answer has cases of its own (`Solutions.cases` was
+  already a `Vec<Case<Solutions>>`; nothing renamed). `a*x = b` is `x = b/a {a ≠ 0}; for a = 0:
+  (no solutions; for b = 0: every x)`; the quadratic ends `for a = 0: (x = -c/b {b ≠ 0}; for
+  b = 0: (no solutions; for c = 0: every x))`. **Bounds:** `MAX_LEVELS` = 3 deep (three, so the
+  quadratic reaches its constant) and `MAX_CASES` = 8 cases *in all*, every level together (a
+  budget passed down; each case spends one before it is solved). **Printing:** a case that has
+  cases of its own prints its answer in parentheses (`Case`'s `Display`, through the trait
+  `Nested`), so `; for b = 0` is not read as a sibling of `for a = 0`. A value of a nested case
+  is never one its enclosing case excludes (`assumed`: the `≠ 0` of an enclosing value's guard).
+- **A leftover as a condition (item 3).** `a*x = b` at a = 0 is `0 = b`, an equation among the
+  parameters: "no solutions" except where it holds, so its cases are the values that make it
+  hold (`for b = 0: every x`; `a*x + b = c`: `for b = c: every x`). It is stated only when
+  *every* such value is a case (`values_within` says it found them all); else the case is
+  left out (the guard alone). No new `Condition` was made (`Rel` has no `=`, and every match on
+  it is in typeset and the app); "every x where b = 0" is the nested case instead.
+  The same for an equation with no x left at the top (`0*x + a + b = 2`): `no solutions; for a
+  = 2 - b: every x`, where it said "no solutions" (wrong where a + b = 2); when the values
+  can't all be found, `solve_equation` is now an error ("an equation among the parameters,
+  which solve can't state yet"), not "no solutions".
+- **Factors with several parameters (item 2).** `a*d - b*c ≠ 0` is a case for the first
+  parameter (in name order) that the factor has exactly one exact root for, kept with its
+  guard: `for a = b*c/d {d ≠ 0}`. The case puts the value in and simplifies both sides (so
+  `b*c/d*d - b*c` is seen as 0). The `d = 0` branch of such a value is not a case, so it
+  leaves the answer incomplete (the guard still says nothing is claimed there). When no
+  parameter solves exactly (`a^2 + b^2 ≠ 0`) it stays the guard alone: that *is* "the
+  condition". A product guard `a*b ≠ 0` splits into its factors (`for a = 0`, `for b = 0`).
+- **Systems unchanged:** their cases are one level, one parameter (a system's answer has no
+  nested answers). `a*x + y = 1, 2*a*x + 2*y = b` is still the old refusal.
+- **Found, not fixed:** `solve((b*c/d*d - b*c)*x = e, x)` says `x = e/0 {0 ≠ 0}; for d = 0: no
+  solutions`: the coefficient is 0 given d ≠ 0 but isn't seen as 0 (Canon doesn't cancel d/d
+  inside the product), and the root's guard `0 ≠ 0` is decided false yet kept. Wrong before
+  this step too (it is the equation typed by hand); the cases reach it only through a
+  simplified value, which avoids it.
+- **The app must follow** (`solved_math.rs`, `equation()`): it sets a case's answer with
+  `equation_parts` and drops the answer's own cases, so a nested answer would show as its main
+  part only (`for a = 0: no solutions`, losing `for b = 0: every x`). It needs to recurse on
+  `case.answer.cases`, in parentheses when there are some.
+
+**Tests:** `tests/cases.rs` (six: the leftover as a case, the quadratic's three levels, the
+multi-parameter guard, no exact value, an unstatable condition refused, the bound);
+`parameters.rs` and `solve.rs` (nine expectations gained cases on purpose); property
+`nested_cases_agree_with_the_substituted_equation` (`p*x + q = r` with coefficients from eight
+expressions in a, b; read through the main roots and nested cases at whole (a, b), it equals
+the equation typed with those numbers; it caught the top-level `0*x + a + b - 1 = 1` saying "no
+solutions"); stress `special_cases_are_bounded` (a quintic with six parameters, a product of
+twelve two-parameter sums).
+
+**Not done:** systems with a second level of cases (`a*x + y = 1, 2*a*x + 2*y = b`), the
+`d = 0` branch of a several-parameter value, cases for the guards of C4d's `{a ≠ 0}` inside a
+family, a leftover with factors (`a*b = 0` as its own condition is split into factors, but a
+sum like `a^2 + b^2 = 0` is "can't state").

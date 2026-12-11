@@ -9,10 +9,13 @@
 //! ```
 //!
 //! A case is the equation (or system) with one parameter's value put in and solved again,
-//! the plain way. One level only: what a case's own parameters need isn't split again
-//! (`for a = 0: x = -c/b {b ≠ 0}`). A guard whose roots can't be found exactly (it has
-//! several parameters, or no exact root) stays the guard alone; so does a case whose
-//! solving fails (`x` gone from the equation: `0 = b`).
+//! the plain way. An equation's case may split again on the parameters its own answer
+//! needs (C4j): `a*x = b` is `x = b/a {a ≠ 0}; for a = 0: (no solutions; for b = 0: every
+//! x)`, a case nested in a case printing in parentheses. At most `MAX_LEVELS` deep and
+//! `MAX_CASES` cases in all. A guard with several parameters (`a*d - b*c ≠ 0`) is a case
+//! for one of them (`for a = b*c/d {d ≠ 0}`, with the guard of the value shown); when no
+//! parameter can be solved for exactly, it stays the guard alone, and so does a case
+//! whose solving fails. A system's cases are one level (the system's answer isn't nested).
 
 use std::fmt;
 
@@ -23,8 +26,12 @@ use crate::cas::system::{SystemSolutions, solve_checked};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, free_vars};
 
-/// The most special values one answer lists: a guard of many factors is a long answer.
+/// The most special values one answer lists, all levels together: a guard of many factors
+/// is a long answer.
 pub(crate) const MAX_CASES: usize = 8;
+
+/// How deep cases nest: `for a = 0: (…; for b = 0: (…; for c = 0: …))`, the quadratic's.
+pub(crate) const MAX_LEVELS: usize = 3;
 
 /// A special value of one parameter and what the problem has there: `for a = 0: x = 0`.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,9 +41,30 @@ pub struct Case<T> {
     pub answer: T,
 }
 
-impl<T: fmt::Display> fmt::Display for Case<T> {
+/// An answer that may have cases of its own, so its case prints with parentheses.
+pub trait Nested {
+    fn has_cases(&self) -> bool;
+}
+
+impl Nested for SystemSolutions {
+    fn has_cases(&self) -> bool {
+        false
+    }
+}
+
+impl Nested for Solutions {
+    fn has_cases(&self) -> bool {
+        !self.cases.is_empty()
+    }
+}
+
+impl<T: fmt::Display + Nested> fmt::Display for Case<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "for {} = {}: {}", self.parameter, self.value, self.answer)
+        if self.answer.has_cases() {
+            write!(f, "for {} = {}: ({})", self.parameter, self.value, self.answer)
+        } else {
+            write!(f, "for {} = {}: {}", self.parameter, self.value, self.answer)
+        }
     }
 }
 
@@ -47,18 +75,52 @@ impl<T: fmt::Display> fmt::Display for Case<T> {
 /// most `MAX_CASES`, each (parameter, value) once, in the order found.
 #[must_use]
 pub(crate) fn special_values(zeros: &[Expr], unknowns: &[String]) -> (Vec<(String, Expr)>, bool) {
+    values_within(zeros, unknowns, MAX_CASES, false)
+}
+
+/// `special_values` with room for `limit` values, and with `several`: an expression with
+/// several parameters is solved for the first one it can be (`a*d - b*c`: `a = b*c/d {d ≠ 0}`,
+/// kept guarded: the value of a case says where it holds). Such a root leaves the answer
+/// incomplete: where its guard fails (`d = 0`) is no case.
+#[must_use]
+fn values_within(
+    zeros: &[Expr],
+    unknowns: &[String],
+    limit: usize,
+    several: bool,
+) -> (Vec<(String, Expr)>, bool) {
     let mut found: Vec<(String, Expr)> = Vec::new();
     let mut complete = true;
+    // a product is 0 where a factor is (`a*b`: a = 0, b = 0), each factor its own zero
+    let split: Vec<Expr>;
+    let zeros = if several {
+        split = zeros.iter().flat_map(factors_of_product).collect();
+        &split[..]
+    } else {
+        zeros
+    };
     for zero in zeros {
         let vars = free_vars(zero);
         if vars.iter().any(|v| unknowns.contains(v)) {
             complete = false;
             continue;
         }
+        if vars.len() > 1 {
+            let solved = if several { solved_for_one(zero, &vars) } else { None };
+            match solved {
+                Some((p, root)) if found.len() < limit => {
+                    complete &= !matches!(root, Expr::Guarded(..));
+                    if !found.contains(&(p.clone(), root.clone())) {
+                        found.push((p, root));
+                    }
+                }
+                Some(_) | None => complete = false,
+            }
+            continue;
+        }
         let mut parameters = vars.into_iter();
-        let (Some(p), None) = (parameters.next(), parameters.next()) else {
-            // a number is never 0 here, several parameters have no one value to put in
-            complete &= free_vars(zero).is_empty();
+        let Some(p) = parameters.next() else {
+            // a number is never 0 here
             continue;
         };
         let roots = match solve_plain(zero, &Expr::int(0), &p) {
@@ -69,7 +131,7 @@ pub(crate) fn special_values(zeros: &[Expr], unknowns: &[String]) -> (Vec<(Strin
             }
         };
         for root in roots {
-            if matches!(root, Expr::Guarded(..)) || !free_vars(&root).is_empty() || found.len() >= MAX_CASES {
+            if matches!(root, Expr::Guarded(..)) || !free_vars(&root).is_empty() || found.len() >= limit {
                 complete = false;
             } else if !found.contains(&(p.clone(), root.clone())) {
                 found.push((p.clone(), root));
@@ -77,6 +139,59 @@ pub(crate) fn special_values(zeros: &[Expr], unknowns: &[String]) -> (Vec<(Strin
         }
     }
     (found, complete)
+}
+
+/// The factors of a product, `a*b*(c + 1)`: `a`, `b`, `c + 1`; anything else is its own
+/// (at most `MAX_CASES` of them: more would be cut off by the limit anyway).
+fn factors_of_product(zero: &Expr) -> Vec<Expr> {
+    let mut factors = Vec::new();
+    let mut pending = vec![zero];
+    while let Some(e) = pending.pop() {
+        if let Expr::Bin(BinOp::Mul, a, b) = e
+            && factors.len() + pending.len() < MAX_CASES
+        {
+            pending.push(b);
+            pending.push(a);
+        } else {
+            factors.push(e.clone());
+        }
+    }
+    factors
+}
+
+/// The first parameter (in name order) `zero = 0` has exactly one exact root for, and that
+/// root: `a*d - b*c` gives `a`, `b*c/d {d ≠ 0}`. A root whose guard isn't only `≠ 0`, or
+/// that still has the parameter in it, doesn't count.
+fn solved_for_one(zero: &Expr, vars: &std::collections::BTreeSet<String>) -> Option<(String, Expr)> {
+    for p in vars {
+        let Ok(s) = solve_plain(zero, &Expr::int(0), p) else { continue };
+        if !s.unsolved.is_empty() || !s.families.is_empty() || s.everything.is_some() || s.roots.len() != 1 {
+            continue;
+        }
+        let root = s.roots.into_iter().next()?;
+        let (value, guards) = match &root {
+            Expr::Guarded(value, guards) => (value.as_ref(), guards.as_slice()),
+            other => (other, &[][..]),
+        };
+        if free_vars(value).contains(p) || !guards.iter().all(|g| matches!(g, Condition::NonZero(_))) {
+            continue;
+        }
+        return Some((p.clone(), root));
+    }
+    None
+}
+
+/// What a case's value puts in: the value, without the guard it is shown with.
+fn put_in(value: &Expr) -> &Expr {
+    match value {
+        Expr::Guarded(inner, _) => inner,
+        other => other,
+    }
+}
+
+/// The `≠ 0` expressions a guarded value is under.
+fn guard_zeros(value: &Expr) -> Vec<Expr> {
+    nonzero_guards(std::slice::from_ref(value))
 }
 
 /// The expressions that the roots' guards say aren't 0, each once.
@@ -97,35 +212,120 @@ fn nonzero_guards(roots: &[Expr]) -> Vec<Expr> {
 
 /// The special cases of the equation lhs = rhs in `x`, whose generic answer is `found`: for
 /// each value of a parameter that makes a `≠ 0` guard of a root fail, the equation with it
-/// put in, solved the plain way. A case that can't be solved (x gone: `0 = b`) is left out.
-#[must_use]
-pub(crate) fn equation_cases(lhs: &Expr, rhs: &Expr, x: &str, found: &Solutions) -> Vec<Case<Solutions>> {
-    let zeros = nonzero_guards(&found.roots);
-    let (values, _) = special_values(&zeros, &[x.to_string()]);
+/// put in, solved the plain way, and that answer's own cases in turn (C4j: at most
+/// `MAX_LEVELS` deep, `MAX_CASES` cases in all). A case that can't be solved is left out.
+///
+/// An equation with no `x` in it and parameters (`a + b = 2`) holds for every x where they
+/// say so and has no solutions elsewhere: its cases are the values that make it hold, and
+/// when they can't all be found it is an error ("can't tell"), not "no solutions".
+pub(crate) fn equation_cases(
+    lhs: &Expr,
+    rhs: &Expr,
+    x: &str,
+    found: &Solutions,
+) -> Result<Vec<Case<Solutions>>> {
+    let mut budget = MAX_CASES;
+    let residual = simplify(&Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone())).expr;
+    let left = free_vars(&residual);
+    if !left.is_empty() && !left.contains(x) && found.roots.is_empty() && found.everything.is_none() {
+        let (values, complete) =
+            values_within(std::slice::from_ref(&residual), &[x.to_string()], budget, true);
+        if !complete || values.is_empty() {
+            return Err(MathError::new(format!(
+                "solve: {residual} = 0 is an equation among the parameters, which solve can't state yet"
+            )));
+        }
+        let mut cases = Vec::new();
+        for (parameter, value) in values {
+            let answer = case_answer(lhs, rhs, x, (&parameter, &value), &[], 1, &mut budget)?;
+            cases.push(Case { parameter, value, answer });
+        }
+        return Ok(cases);
+    }
+    Ok(cases_for(lhs, rhs, x, &nonzero_guards(&found.roots), &[], 1, &mut budget))
+}
+
+/// The cases, at nesting `level`, of the values that make one of `zeros` 0, except those
+/// the value of an enclosing case already excludes (`assumed`: that case holds only where
+/// they aren't 0, so a case at 0 there would contradict it).
+fn cases_for(
+    lhs: &Expr,
+    rhs: &Expr,
+    x: &str,
+    zeros: &[Expr],
+    assumed: &[Expr],
+    level: usize,
+    budget: &mut usize,
+) -> Vec<Case<Solutions>> {
+    let zeros: Vec<Expr> = zeros.iter().filter(|z| !assumed.contains(z)).cloned().collect();
+    let (values, _) = values_within(&zeros, &[x.to_string()], *budget, true);
     let mut cases = Vec::new();
     for (parameter, value) in values {
         // a case that fails to solve is not an answer: the guard alone says what it says
-        let solved = substitute(lhs, &parameter, &value)
-            .and_then(|l| substitute(rhs, &parameter, &value).map(|r| (l, r)))
-            .and_then(|(l, r)| {
-                // x gone and parameters left (`0 = b`) is an equation among them: a case that
-                // is "none unless b = 0" is not "no solutions", so it isn't stated
-                let difference = Expr::bin(BinOp::Sub, l.clone(), r.clone());
-                // x/0 = b: defined nowhere
-                if domain(&difference).is_some_and(|d| d.iter().any(|c| decided(c) == Some(false))) {
-                    return Ok(Solutions::none(x));
-                }
-                let left = free_vars(&simplify(&difference).expr);
-                if !left.is_empty() && !left.contains(x) {
-                    return Err(MathError::new("solve: a case that is an equation in the parameters"));
-                }
-                solve_plain(&l, &r, x)
-            });
-        if let Ok(answer) = solved {
+        if let Ok(answer) = case_answer(lhs, rhs, x, (&parameter, &value), assumed, level, budget) {
             cases.push(Case { parameter, value, answer });
         }
     }
     cases
+}
+
+/// The answer of lhs = rhs with `case` (a parameter and its value) put in, one case of the
+/// level `level`. When `x` is gone and parameters are left (`0 = b`) the equation is among
+/// them: no solutions, except where they hold, which are its cases (`for b = 0: every x`)
+/// when every such value can be found; else an error, the guard alone.
+fn case_answer(
+    lhs: &Expr,
+    rhs: &Expr,
+    x: &str,
+    case: (&str, &Expr),
+    assumed: &[Expr],
+    level: usize,
+    budget: &mut usize,
+) -> Result<Solutions> {
+    if *budget == 0 {
+        return Err(MathError::new("solve: too many special cases"));
+    }
+    *budget -= 1;
+    let (parameter, value) = case;
+    let mut l = substitute(lhs, parameter, put_in(value))?;
+    let mut r = substitute(rhs, parameter, put_in(value))?;
+    if !free_vars(put_in(value)).is_empty() {
+        // a value with parameters leaves sums that cancel (`b*c/d*d - b*c`): simplified,
+        // so a coefficient that is 0 is seen as 0
+        l = simplify(&l).expr;
+        r = simplify(&r).expr;
+    }
+    let difference = Expr::bin(BinOp::Sub, l.clone(), r.clone());
+    // x/0 = b: defined nowhere
+    if domain(&difference).is_some_and(|d| d.iter().any(|c| decided(c) == Some(false))) {
+        return Ok(Solutions::none(x));
+    }
+    let mut assumed = assumed.to_vec();
+    assumed.extend(guard_zeros(value));
+    let residual = simplify(&difference).expr;
+    let left = free_vars(&residual);
+    if !left.is_empty() && !left.contains(x) {
+        if level >= MAX_LEVELS {
+            return Err(MathError::new("solve: a case that is an equation in the parameters"));
+        }
+        // an equation among the parameters: it holds where they say, and nowhere else is
+        // "no solutions" only if every such value is a case
+        let (values, complete) = values_within(&[residual], &[x.to_string()], *budget, true);
+        if !complete || values.is_empty() {
+            return Err(MathError::new("solve: a case that is an equation in the parameters"));
+        }
+        let mut answer = Solutions::none(x);
+        for (p, v) in values {
+            let inner = case_answer(&l, &r, x, (&p, &v), &assumed, level + 1, budget)?;
+            answer.cases.push(Case { parameter: p, value: v, answer: inner });
+        }
+        return Ok(answer);
+    }
+    let mut answer = solve_plain(&l, &r, x)?;
+    if level < MAX_LEVELS {
+        answer.cases = cases_for(&l, &r, x, &nonzero_guards(&answer.roots), &assumed, level + 1, budget);
+    }
+    Ok(answer)
 }
 
 /// `main`, a system's generic answer, with the special cases of its parameters (C4i): each
@@ -144,7 +344,7 @@ pub(crate) fn with_cases(
     let (values, _) = special_values(zeros, unknowns);
     let mut cases = Vec::new();
     for (parameter, value) in values {
-        let put = |e: &Expr| substitute(e, &parameter, &value);
+        let put = |e: &Expr| substitute(e, &parameter, put_in(&value));
         let mut put_in = Vec::with_capacity(equations.len());
         for (lhs, rhs) in equations {
             put_in.push((put(lhs)?, put(rhs)?));

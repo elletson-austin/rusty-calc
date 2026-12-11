@@ -1096,6 +1096,14 @@ fn special_cases_are_bounded() {
         let answer = run(format!("solve(({}) * x + y = 1, x - y = 2, x, y)", deepest_accepted(make)));
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()));
     }
+    // C4j: cases inside cases, 8 in all, MAX_LEVELS deep: a polynomial whose every
+    // coefficient is a parameter, and a product of factors with several parameters
+    let text = run("solve(a*x^5 + b*x^4 + c*x^3 + d*x^2 + e2*x + f = 0, x)".to_string());
+    let text = text.unwrap_or_else(|e| e.to_string());
+    assert!(text.matches("; for ").count() <= 8, "{text}");
+    let product = (0..12).map(|k| format!("(a{k} + b{k})")).collect::<Vec<_>>().join("*");
+    let text = run(format!("solve({product}*x = c, x)")).unwrap_or_else(|e| e.to_string());
+    assert!(text.matches("; for ").count() <= 8, "{text}");
 }
 
 #[test]

@@ -29,3 +29,62 @@ fn a_leftover_row_that_is_a_pivot_multiple_means_no_solutions() {
 fn a_leftover_row_that_is_a_parameter_equation_gives_its_case() {
     assert_eq!(solved("x + y = a, 2x + 2y = 3, x, y"), "no solutions; for a = 1.5: x = 1.5 - y; y free");
 }
+
+/// C4j: a case's answer may split on another parameter. `a*x = b` at a = 0 is `0 = b`: no
+/// solutions, except where b = 0 (every x). A case inside a case prints in parentheses.
+#[test]
+fn a_leftover_equation_in_the_parameters_is_a_case_of_its_own() {
+    assert_eq!(solved("a*x = b, x"), "x = b/a {a ≠ 0}; for a = 0: (no solutions; for b = 0: every x)");
+    // the condition may have two parameters: it is solved for one
+    assert_eq!(
+        solved("a*x + b = c, x"),
+        "x = (c - b)/a {a ≠ 0}; for a = 0: (no solutions; for b = c: every x)"
+    );
+    // x cancels out (0*x): it holds for every x where its parameters say so
+    assert_eq!(solved("0*x + a + b = 2, x"), "no solutions; for a = 2 - b: every x");
+}
+
+/// The quadratic ends where nothing is left: a = 0, then b = 0, then c = 0.
+#[test]
+fn the_quadratic_splits_down_to_the_constant() {
+    let text = solved("a*x^2 + b*x + c = 0, x");
+    assert!(
+        text.ends_with("for a = 0: (x = -c/b {b ≠ 0}; for b = 0: (no solutions; for c = 0: every x))"),
+        "{text}"
+    );
+}
+
+/// A guard with several parameters is a case for one of them, shown with its own guard; the
+/// d = 0 branch of that value is not a case (the answer doesn't claim it).
+#[test]
+fn a_guard_of_several_parameters_is_a_case_for_one() {
+    assert_eq!(
+        solved("(a*d - b*c)*x = 1, x"),
+        "x = 1/(a*d - b*c) {a*d - b*c ≠ 0}; for a = b*c/d {d ≠ 0}: no solutions"
+    );
+    assert_eq!(
+        solved("a*b*x = c, x"),
+        "x = c/(a*b) {a*b ≠ 0}; for a = 0: (no solutions; for c = 0: every x); for b = 0: (no solutions; for c = 0: every x)"
+    );
+}
+
+/// No parameter of the guard can be solved for exactly: it stays the guard alone.
+#[test]
+fn a_guard_with_no_exact_value_stays_the_guard() {
+    assert_eq!(solved("(a^2 + b^2)*x = 1, x"), "x = 1/(a^2 + b^2) {a^2 + b^2 ≠ 0}");
+}
+
+/// A condition on the parameters that can't be found whole is "can't tell", never "no
+/// solutions": `a^2 + b^2 = 0` has solutions in a and b (a = b = 0), not found here.
+#[test]
+fn an_equation_among_parameters_that_cant_be_stated_is_refused() {
+    let error = solve("0*x + a^2 + b^2 = 1, x").expect_err("a condition solve can't state");
+    assert!(error.to_string().contains("among the parameters"), "{error}");
+}
+
+/// Cases nest at most MAX_LEVELS deep, and 8 cases in all.
+#[test]
+fn nested_cases_are_bounded() {
+    let text = solved("a*x^3 + b*x^2 + c*x + d = 0, x");
+    assert!(text.matches("; for ").count() <= 8, "{text}");
+}
