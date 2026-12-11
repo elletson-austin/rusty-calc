@@ -107,7 +107,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Piecewise functions, Desmos's braces `{x < 0: -x, x}` (7d)
 - [x] `taylor` of rational functions to order 20 (and of f with f′ rational: atan,
       ln(1 + x)) by exact power-series division (round 6)
-- [ ] A sum past 100,000 terms says why it has no value (today the plot is just empty there)
+- [x] A sum past 100,000 terms says why it has no value (round 18: constant bounds already
+      did; a plot with a sum whose bounds move is refused, and now says that's why)
 - [ ] Numeric roots as dots on the plot; the app's camera x range into `solve`
 - [ ] Closed forms for sums (Σk, geometric); antiderivatives of piecewise functions
 - [x] Bug (found 2026-12-05 by round 13's coverage tests; fixed in round 15, C4i): `solve(a*x + y = 1,
@@ -118,15 +119,19 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] C4j (round 17): one equation's cases nest (`a*x = b`: `for a = 0: (no solutions;
       for b = 0: every x)`), guards in several parameters (`a*d - b*c ≠ 0`) are cases, a
       leftover equation among the parameters is its own case; drawn nested in the app
-- [ ] C4k: systems' second level (`a*x + y = 1, 2*a*x + 2*y = b`; `x + y = a, x + y = b`,
-      still "can't state yet"); a root whose guard is decided false is kept
-      (`solve((b*c/d*d - b*c)*x = e, x)` gives `x = e/0 {0 ≠ 0}`; drop it in `still_open`)
+- [x] C4k (round 18): systems' cases nest (`x + y = a, x + y = b` → `no solutions; for
+      a = b: x = b - y; y free`), drawn nested in the app; a root whose guard is decided
+      false is dropped (`solve((b*c/d*d - b*c)*x = e, x)` no longer gives `x = e/0 {0 ≠ 0}`)
+- [ ] `solve(0*x = e, x)` says "no solutions", though every x solves it when e = 0
+      (`solve_plain`; found in round 18)
 - [x] `solve(x^3 = 2)` lists its two non-real roots, r·(−1 ± √3·i)/2 (round 17); k ≥ 4
       keeps the "not listed" note
 - [ ] `solve`: list the non-real roots of other powers (cos(2π/k) forms), if wanted
-- [ ] The four slowest 20k properties (62% of the 58-minute one-by-one run;
+- [x] (round 18: cheaper generators, 2154 s → ~480 s; organization.md) The four slowest 20k properties (62% of the 58-minute one-by-one run;
       organization.md "Property test times"): cheaper generators (the user, 2026-12-11)
-- [ ] Legend: a solution's entry has no space before "from" (`y' = x - yfrom(0,3)`)
+- [x] Legend: a solution's entry has no space before "from" (`y' = x - yfrom(0,3)`; round 18)
+- [ ] Legend: a solution's value at the cursor shows "–" where the curve is drawn
+      (`y' = x - y from (0, 3)` at x = 1; seen in round 18's screenshot)
 - [ ] A tangent row's display column shows the graph's formula with the guards, not the
       plane (`tangent z = (x^2+y^2)/8 at (2, 4)`; seen in round 17's screenshots)
 - [ ] Exact Lagrange: the degenerate second-order case says "test fails" (the numeric
@@ -137,15 +142,15 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       guard `{0 < 5 < pi}` undecided; `x^-3 = 8` keeps undecided `≠ 0` guards on its ℂ roots;
       `eigen` of [[0,0,2],[1,0,0],[0,1,0]] (and `solve(x^3 = 2)`) lists only the real root,
       no note of the ℂ pair; `Matrix::new` accepts an unsimplified `1/0` entry.
-- [ ] Possible bug (found 2026-12-05 in round 10's review, also on main 413760b, not
+- [x] (round 18: already fixed, `an_exact_root_of_a_perfect_power_is_reduced`) Possible bug (found 2026-12-05 in round 10's review, also on main 413760b, not
       looked into): `solve(a*x^4 - a = 0, x)` is `x = -1^0.25 or x = 1^0.25 {a ≠ 0}` and
       `a*x^4 - 16*a = 0` gives `16^0.25`: C4d's isolation leaves c^(1/4) unreduced (Canon
       makes 16^(1/4) = 2 elsewhere?); `x^4 - 1 = 0` without a parameter is right.
-- [ ] Possible bug (found 2026-12-04 in round 5's 20k proptests, also on main f807271, not
+- [x] (round 18: already fixed, adbeab1) Possible bug (found 2026-12-04 in round 5's 20k proptests, also on main f807271, not
       looked into): `canon_reads_back_as_itself` fails on `sec(pi*s) {s in Z}`: Canon
       makes it `(-1)^s` (C4c) and prints it without the `{s in Z}` guard, so reading it back
       differs. Seed `063786dbc…` dropped from properties.proptest-regressions.
-- [ ] Possible bug (found 2026-12-03, not looked into): risch_checks'
+- [x] (round 18: cancellation, ~10¹¹ terms; the allowance counts the terms' size) Possible bug (found 2026-12-03, not looked into): risch_checks'
       `derivatives_with_exps_in_towers_are_never_proved_to_have_none` failed once on
       `(1 + ln(e^(x^2) + 1))·(x + ln(e^(x^2) + 1)^2)/(ln(e^(x^2) + 1) + e^(x^2))`: values
       ~10¹¹ near x = −2.94, 1.5·10⁻⁸ apart against a 10⁻⁹ allowance (likely the tolerance,
@@ -167,7 +172,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       (docs/design/display.md; round 8), and the legend's formulas typeset
 - [x] `|F|` on a vector field shown as ‖F⃗‖ in the display column (since round 8)
 - [x] `taylor` prints `x^2/2` beside `x^3/6` (round 9; the coefficients were exact)
-- [ ] `taylor`: a negative symbolic coefficient prints `+ -sin(1)/2*(x - 1)^2`
+- [x] (already fixed, 4ca9bb1) `taylor`: a negative symbolic coefficient prints `+ -sin(1)/2*(x - 1)^2`
 - [x] The `typeset` crate: display tree, Syntax/Expr → Math, layout (round 7)
 - [x] A bundled math font (STIX Two Math), so ℝ, ∇, ⚠, ‖, î show; JetBrains Mono for rows
 - [x] Syntax coloring in the rows; a parse error's span underlined
@@ -182,7 +187,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] view-2d.md's open items: curve width 2.5 pt, axis numbers with a halo, filled
       contour bands with a colorbar, focus on hover (round 14)
 - [x] The #151617 background; focus for parametric curves (round 15)
-- [ ] Crossings across orientations; focus for ODE solutions and contours; parametric curves'
+- [x] Focus for ODE solutions and contours (round 18; a contour's level lines)
+- [ ] Crossings across orientations; parametric curves'
       crossings with other curves
 - [x] Greek letters typed as characters (round 15): `θ = 2`, `sin(θ)` read as `theta`
 - [x] 2D equal scales by default, so circles are round; `range stretch` turns it off (round 15)
@@ -203,7 +209,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       symbolic coefficients, `solve(a*x = b, x)` → `x = b/a {a ≠ 0}` (round 8)
 - [x] `solve`: parameters in linear systems (C4g, round 9: `cas/fraction_free.rs`,
       Bareiss over Canon; guards: the determinant's factors ≠ 0)
-- [ ] `solve`: a parameter in a system's denominator (cleared with `{a ≠ 0}`); a leftover
+- [x] (C4k, round 18) `solve`: a parameter in a system's denominator (cleared with `{a ≠ 0}`); a leftover
       `0 = c(a)` row as an equality guard `{a = 1}` (an error today)
 - [x] `solve`: degree 3 and up with parameters (C4h, round 10: `a*x^3 + x = 0`,
       `a*x^3 - a*x = 0`; the rest listed unsolved)
@@ -232,7 +238,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       angles (sin 2x·cos 3x); each rule cites Stewart by section
 - [x] The six trig functions at multiples of π/2 exactly (sin(π) = 0, tan(π/2) left undefined),
       so ∫₀^π sin²x prints `pi/2` (2026-11-30, canon.rs `trig_at_quarter_turn`)
-- [ ] Possible bug (found 2026-12-03, not looked into): `trig_powers_are_found` failed once in
+- [x] (round 18: cancellation near csc's pole; compared by the terms' size) Possible bug (found 2026-12-03, not looked into): `trig_powers_are_found` failed once in
       the 20 000-case run: ∫ cos(3x + 2)²·(1/sin(3x + 2)) at x = 0.3805487214021297, the
       derivative −18687.8784 vs −18687.8803 (1e-7 relative, just over the tolerance), near a
       pole of csc. Probably cancellation between csc and cot terms (as in
@@ -261,8 +267,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [x] I3e2: towers of ln and atan ("ln(ln(x)) has no elementary antiderivative";
         x·ln(ln x)'s derivative found; quadratic residues as logs with √w or atans; of
         random derivatives of two-level towers SIN finds 26%, Risch the rest)
-  - [ ] Residues of degree 3 or more over a tower (a `rootsum` of logs of polynomials in a
-        ln or atan), if wanted
+  - [x] Residues of degree 3 or more over a tower (a `rootsum` of logs of polynomials in a
+        ln, atan or exp; I3h, round 18, "I3h as built")
+  - [ ] Evaluate (and so plot) a rootsum whose body has ln x, eˣ or atan x in its
+        coefficients (`numeric/root_sum.rs`; I3h's answers differentiate but don't evaluate)
   - [x] I3f1: one exp over ℚ(x) decided ("e^x^2 has no elementary antiderivative"; the
         Risch differential equation over ℚ(x); of random derivatives in that case SIN finds
         48%, Risch the rest)

@@ -7,16 +7,15 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-11)
 
-**Next:** round 18, designed (memory's parallel-rounds): C4k solve follow-ups, the possible
-bugs + cheaper slow proptests, I3h residues of degree 3+ over a tower, UI polish. R3 (one
-opus builder, `r3-typed-results.md`) resumes in round 19 at R3d5 (the user's R3d4 answers),
-then R3f.
-Most recent (round 17, 2026-12-11): C4j nested cases, I3g e^(atan x), cube roots in ℂ, test
-times, R3d3–R3e.
+**Next:** R3 (one opus builder, `r3-typed-results.md`) at R3d5 (the user's R3d4 answers),
+then R3f; round 19 not designed yet.
+Most recent (round 18, 2026-12-11): C4k systems' cases nest, I3h rootsums over a tower,
+the possible bugs closed, the four slowest 20k properties ~4× cheaper, focus for ODE
+solutions and contours.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4j done (cases nest, 3 levels). Next: C4k (systems' second level, a
-  parameter in a denominator); roots in x that depend on parameters. Open: 16–38 digits?
+- **C, the CAS:** C4k done (systems' cases nest). Next: `0*x = e` (holds at e = 0);
+  roots in x that depend on parameters. Open: 16–38 digits?
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals.
   Next: div/curl over many points (the bare `jacobian(F)` row done, round 12).
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
@@ -27,16 +26,17 @@ What each front offers next, alphabetically (details under "Fronts"):
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
   decided (I3e1, I3e2); exps decided, one over ℚ(x) (I3f1) and anywhere in a tower (I3f2);
-  the plan done; its slow proofs of "none" fixed; I3g e^(atan x) a monomial (round 17).
-  Next: I3h, residues of degree 3+ over a tower (a rootsum; `Undecided::Residues` today).
+  the plan done; its slow proofs of "none" fixed; I3g e^(atan x) a monomial (round 17);
+  I3h residues of degree 3+ over a tower are a rootsum (round 18, `risch/extension.rs`).
+  Next: evaluate such a rootsum (its body has ln x, eˣ, atan x in its coefficients).
 - **R, the model:** R3 decided 2026-12-10 (`r3-typed-results.md`); R3a–R3e done (R3d4 the
   audit, answered). Next: R3d5 (no outline/∫∫ note; arrows on z = 0; "+" guards a search), R3f.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
   exact critical points (round 14), Lagrange multipliers exact (round 15). Next: R3;
   more than two variables.
 - **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
-  open items (rounds 14, 15: equal scales, #151617, focus incl. parametric curves).
-  Next: focus for ODE solutions and contours; legend spacing; empty long sums say why.
+  open items (rounds 14, 15, 18: equal scales, #151617, focus on every 2D curve and
+  contour). Next: a solution's legend value at the cursor (shows "–"); crossings.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -71,8 +71,9 @@ details are.
   at most 8 cases; equality guards are its cases; "C4i as built"). Done 2026-12-11, round
   17: C4j, cases nest (3 levels, 8 in all), several-parameter guards are cases, a leftover
   equation among the parameters is its own case; a cube's two non-real roots listed
-  ("C4j as built"; "Listed for k = 3"). Next: C4k, systems' second level, a parameter in a
-  system's denominator, a root whose guard is false dropped.
+  ("C4j as built"; "Listed for k = 3"). Done 2026-12-11, round 18: C4k, a root whose
+  guard is decided false dropped, a parameter in a system's denominator cleared (its
+  value a case), systems' cases nest as equations' do ("C4k as built").
 - Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
   π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
   choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
@@ -143,7 +144,9 @@ details are.
   one ln or atan over ℚ(x) decided ("I3e1 as built"), and I3e2, any tower of ln and atan
   ("I3e2 as built"); I3f1, one exp over ℚ(x) ("I3f1 as built"). Done 2026-12-03: I3f2, exps
   anywhere in a tower ("I3f2 as built"). That is the whole plan
-  (tan and roots out of scope).
+  (tan and roots out of scope). After it: I3g, e^(atan x) a monomial (round 17); I3h,
+  residues of degree 3+ over a tower a rootsum over K(c) (round 18, "I3h as built").
+  Next: evaluating those rootsums numerically (`numeric/root_sum.rs`).
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
@@ -287,8 +290,10 @@ details are.
 - Done (round 9): vectors as columns (with 9c); `|F|` as ‖F⃗‖ (already, via round 8's
   `rewrite_fields`; a test); `taylor`'s exact fractions print `x^2/2`, not `0.5*x^2`.
 - Done (round 15): typed Greek characters, 2D equal scales (`range equal|stretch`),
-  #151617, focus on parametric curves (`view-2d.md`, `display.md`). Next: `view-2d.md`'s
-  "Still open".
+  #151617, focus on parametric curves (`view-2d.md`, `display.md`).
+- Done (round 18): a solution's legend entry spaced before "from"; focus for ODE
+  solutions and contours (a contour's level lines; `view-2d.md`); a plot refused for a
+  sum with moving bounds says so. Next: `view-2d.md`'s "Still open".
 - Open: the `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
   M6d; front G may take it).
