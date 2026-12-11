@@ -327,3 +327,48 @@ tangent, R3d4 the audit of every style.
 - On screen: the 3D patch looks as before (plus the outline and the note above); a tangent
   line in 2D as before. Old files' `tangent … at (…)` lines without guards draw the whole
   plane (old files aren't converted). No regression line changed.
+
+## R3d4, the audit (2026-12-11): every style against decision 3
+
+Decision 3: a line draws its value in its style and nothing else; a default is fine when it
+is a neutral value a word overrides; it is an opinion when the drawing adds something unseen
+or depends on something not on the line (the camera, a convention). Each style, what it
+draws beyond its value, and the verdict. **Fine** needs nothing; **R3e** is decided there;
+**ask** is a question for the user (options and a recommendation in the round's report).
+
+| Line | Beyond its value | Verdict |
+|---|---|---|
+| `plot` (curve, surface) | drawn over the view or box | fine: the function is everywhere, the view a window |
+| `plot colormap` | coloured from the box's bottom to its top (the camera's z range), a colorbar | fine: the colorbar shows the scale |
+| `{…}` on any graph | its region's outline on the floor (3D) or in the plane; `∫∫ = …` (`∫ = …`) noted under the line | **ask** (A): neither is on the line; a guarded tangent shows both (R3d3) |
+| `contour` | no `every`: an interval picked from the values in the view, so it changes as the view moves | **ask** (B) |
+| `contour` (2D) | filled bands; index lines labelled; two contours stack, the last on top | fine: the style's look (bands are what a contour map is) |
+| `contour bold c`, `hessdet bold 0` | | fine (R3d1) |
+| `tangent at (…)` | the dot (the handle of the point on the line); the plane's equation noted | fine (R3d3; the note is text, the value worked out) |
+| `gradient` | arrows on a 15×15 grid of the view, the longest one grid space; in 3D on the box's floor below the output | **ask** (C): the floor is the camera's |
+| `critical points` | searched in the view or box: points appear and go as it moves | **ask** (D) |
+| `extrema on g = c` | the curve g = c (on the line); searched in the view | **ask** (D) |
+| `from (…)` | one equation runs across the view's x range | **R3e** (decision 7: t from 0 to 10) |
+| `arrows`, `slopes` | a 20×20 grid of the view; scaled to the view's longest; at z = 0 in 3D | fine: `normed`/`density` are the words (decision 7 keeps them) |
+| `particles` | options on the line; seeded in the view or box | fine: decision 7 keeps particles' options |
+| `dot`, `arrow` | the name at the dot or tip | fine: the name is on the line above |
+| `plot` (matrix) | the grey grid, the moved one, î and ĵ's arrows | fine: the grid moved is the value drawn |
+| `morph s` | the "+" menu defines `s = 0.5` with a slider | fine: written on a line (decision 3's own example) |
+| `eigen` | λ beside each real line; complex eigenvalues draw nothing, with a note | fine |
+
+The questions:
+
+- **(A) a restriction's extras.** (1) Keep both: a region is drawn with its outline, and an
+  integral over it is a fact about the line (today). (2) The outline only in 2D, where it
+  is the region's edge on the plane drawn; no outline on the 3D floor. (3) Neither unless a
+  word asks (`{…} outline`, `integral`). Recommended: (2), and the `∫∫` note kept (a note is
+  text, not a drawing; it's the value of the line's own region).
+- **(B) contour's automatic interval.** (1) Keep: `every n` overrides it. (2) The "+" menu
+  writes the interval it would pick now (`contour every 2`), as `hessdet bold 0`; a bare
+  `contour` stays automatic. (3) A fixed default (every 1). Recommended: (2).
+- **(C) a gradient's arrows in 3D.** (1) The box's floor (today). (2) The plane z = 0, where
+  a vector field's and a system's arrows lie. Recommended: (2), the same for every field.
+- **(D) where critical points and extrema are searched.** (1) The view (today). (2) The
+  "+" menu writes guards for the search, `critical points {-10 <= x <= 10}{-10 <= y <= 10}`,
+  as a tangent's; a bare line searches the view. (3) Always the line's guards, none meaning
+  the default box. Recommended: (2).
