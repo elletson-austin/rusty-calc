@@ -224,20 +224,7 @@ proptest! {
     fn trig_powers_are_found(
         family in 0usize..5, m in 0i64..9, n in 0i64..9, a in 1i64..4, b in -2i64..3, x in 0.1f64..1.4,
     ) {
-        let (f, g) = [("sin", "cos"), ("tan", "sec"), ("cot", "csc"), ("sin", "1/cos"), ("cos", "1/sin")][family];
-        let u = format!("({a}x + {b})");
-        let text = format!("{f}{u}^{m} * ({g}{u})^{n}");
-        let integrand = parse(&text).unwrap();
-        let found = mathcore::antiderivative(&integrand, "x");
-        prop_assert!(found.is_ok(), "∫ {}: not found", text);
-        let back = diff(&found.unwrap().result, "x").unwrap();
-        let expected = compile(&integrand, &["x"]).unwrap().eval(&[x]);
-        let got = compile(&back, &["x"]).unwrap().eval(&[x]);
-        // near a pole (sec⁸ at π/2), skipped, not rejected: proptest gives up after 1024
-        if !(expected.is_finite() && expected.abs() < 1e6) {
-            return Ok(());
-        }
-        prop_assert!((got - expected).abs() <= 1e-7 * (1.0 + expected.abs()), "∫ {}: derivative {} vs {}", text, got, expected);
+        check_trig_power(family, m, n, a, b, x)?;
     }
 
     /// An exact definite integral (C3, decision 5) equals the numeric one. The interval is
@@ -3449,4 +3436,41 @@ proptest! {
             }
         }
     }
+}
+
+/// One case of `trig_powers_are_found`. Near a pole the derivative of the answer is a sum of
+/// huge terms that cancel (`magnitude`): ∫ cos²u/sin u = (cos u − ln|csc u + cot u|)/3 has
+/// the derivative (csc²u + csc u·cot u)/(csc u + cot u) = csc u, and at u = 3x + 2 within
+/// 6·10⁻⁵ of π the numerator is 2.6·10⁸ over a divisor of 3·10⁻⁵, so ~10¹³ with rounding of
+/// ~10⁻³ in a value of 1.9·10⁴: 1·10⁻⁷ relative (the 20 000-case run, 2026-12-03).
+fn check_trig_power(family: usize, m: i64, n: i64, a: i64, b: i64, x: f64) -> Result<(), TestCaseError> {
+    let (f, g) = [("sin", "cos"), ("tan", "sec"), ("cot", "csc"), ("sin", "1/cos"), ("cos", "1/sin")][family];
+    let u = format!("({a}x + {b})");
+    let text = format!("{f}{u}^{m} * ({g}{u})^{n}");
+    let integrand = parse(&text).unwrap();
+    let found = mathcore::antiderivative(&integrand, "x");
+    prop_assert!(found.is_ok(), "∫ {}: not found", text);
+    let back = diff(&found.unwrap().result, "x").unwrap();
+    let expected = compile(&integrand, &["x"]).unwrap().eval(&[x]);
+    let got = compile(&back, &["x"]).unwrap().eval(&[x]);
+    // near a pole (sec⁸ at π/2), skipped, not rejected: proptest gives up after 1024
+    if !(expected.is_finite() && expected.abs() < 1e6) {
+        return Ok(());
+    }
+    let noise = 1e-14 * magnitude(&back, x, 0.0);
+    prop_assert!(
+        (got - expected).abs() <= 1e-7 * (1.0 + expected.abs()) + noise,
+        "∫ {}: derivative {} vs {}",
+        text,
+        got,
+        expected
+    );
+    Ok(())
+}
+
+/// The case of the 20 000-case run that failed (family 4, m = 2, n = 1, a = 3, b = 2): the
+/// cancellation near a pole of csc is allowed for, by the size of the terms that cancelled.
+#[test]
+fn trig_powers_near_a_pole_are_compared_by_the_size_of_their_terms() {
+    check_trig_power(4, 2, 1, 3, 2, 0.380_548_721_402_129_7).unwrap();
 }
