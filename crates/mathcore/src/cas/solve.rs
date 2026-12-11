@@ -118,6 +118,10 @@ pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> 
     };
     let mut solutions = Solutions::none(x);
     if p.is_zero() {
+        // every x where the domain holds: nowhere when a condition is decided false (`x/0`)
+        if conditions.iter().any(|c| decided_simplified(c) == Some(false)) {
+            return Ok(solutions);
+        }
         solutions.everything = Some(conditions);
         return Ok(solutions);
     }

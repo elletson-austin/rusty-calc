@@ -25,7 +25,7 @@ use crate::cas::fraction_free::{MAX_COLUMNS, MAX_ROWS, Reduced, reduce as elimin
 use crate::cas::isolate::coefficients::is_zero;
 use crate::cas::linear::{elimination_work, reduce, solve_linear};
 use crate::cas::simplify::{domain, simplify};
-use crate::cas::solve::{quotient, shorter, still_open};
+use crate::cas::solve::{decided_simplified, quotient, shorter, still_open};
 use crate::cas::solve_cases::{Case, special_values, with_cases};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
@@ -115,6 +115,10 @@ pub(crate) fn solve_checked(
     for (lhs, right) in equations {
         let difference = Expr::bin(BinOp::Sub, lhs.clone(), right.clone());
         add_domain(&difference, &mut conditions)?;
+        // an equation defined nowhere (`x/0 + y = 1`, a case of `x/a + y = 1`) has no solutions
+        if conditions.iter().any(|c| decided_simplified(c) == Some(false)) {
+            return Ok(SystemSolutions::NoSolution);
+        }
         let canon = Canon::of(&difference).ok_or_else(too_big)?.expanded_on_top().map_err(|_| too_big())?;
         let (mut row, constant) = match row_of(&canon, &atoms) {
             Row::Linear(row, constant) => (row, constant),
@@ -190,6 +194,7 @@ fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String], split: bool) 
     let n = unknowns.len();
     let mut conditions: Vec<Condition> = Vec::new();
     let mut matrix: Vec<Vec<Canon>> = Vec::with_capacity(equations.len());
+    let mut denominators: Vec<Canon> = Vec::new();
     for (lhs, right) in equations {
         let difference = Expr::bin(BinOp::Sub, lhs.clone(), right.clone());
         if mentions(&difference, Constant::I) {
@@ -197,7 +202,7 @@ fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String], split: bool) 
         }
         add_domain(&difference, &mut conditions)?;
         let canon = Canon::of(&difference).ok_or_else(too_big)?.expanded_on_top().map_err(|_| too_big())?;
-        matrix.push(symbolic_row(&canon, &atoms, unknowns, &difference)?);
+        matrix.push(symbolic_row(&canon, &atoms, unknowns, &difference, &mut denominators)?);
     }
     let reduced = eliminate(&matrix, n).map_err(|e| MathError::new(format!("solve: {e}")))?;
     let k = reduced.pivots.len();
@@ -207,6 +212,14 @@ fn solve_symbolic(equations: &[(Expr, Expr)], unknowns: &[String], split: bool) 
     let determinant_factors = parameter_factors(&reduced.determinant)?;
     let mut zeros: Vec<Expr> =
         determinant_factors.iter().map(|f| f.to_expr().ok_or_else(too_big)).collect::<Result<_>>()?;
+    // a parameter cleared from a denominator is a special value too: the system is defined
+    // nowhere there (`{a ≠ 0}` in the answer, `for a = 0: no solutions` after it)
+    for d in &denominators {
+        let d = d.to_expr().ok_or_else(too_big)?;
+        if !zeros.contains(&d) {
+            zeros.push(d);
+        }
+    }
     let mut leftover: Option<Expr> = None;
     for row in &reduced.rows[k..] {
         match row[n].exact_number() {
@@ -303,12 +316,14 @@ fn pivot_answer(
 /// One equation's row as canonical forms, [c₁ … cₙ | b] with c₁x₁ + … + cₙxₙ = b: each term
 /// of `canon` (multiplied out) is a number times one unknown to the first power times
 /// anything without the unknowns (a parameter's expression), or without an unknown at all
-/// (it goes to b, its sign changed).
+/// (it goes to b, its sign changed). The parameters cleared from denominators are added to
+/// `denominators`.
 fn symbolic_row(
     canon: &Canon,
     atoms: &[Canon],
     unknowns: &[String],
     difference: &Expr,
+    denominators: &mut Vec<Canon>,
 ) -> Result<Vec<Canon>> {
     let too_big = || MathError::new("solve: the numbers got too big");
     let not_linear = || {
@@ -320,12 +335,30 @@ fn symbolic_row(
     };
     let n = unknowns.len();
     let mut columns: Vec<Vec<Canon>> = vec![Vec::new(); n + 1];
-    for (c, factors) in canon.term_views() {
+    let views = canon.term_views();
+    // a parameter in a denominator (`x/a`) is cleared: the row is multiplied by it to the
+    // highest negative power it has in any term, so every entry is a polynomial (C4k). An
+    // unknown in a denominator stays "not linear".
+    let mut clear: Vec<(Canon, i64)> = Vec::new();
+    for (_, factors) in &views {
+        for (f, k) in factors.iter().filter(|(f, k)| *k < 0 && !atoms.contains(f)) {
+            match clear.iter_mut().find(|(g, _)| g == f) {
+                Some((_, m)) => *m = (*m).max(-k),
+                None => clear.push((f.clone(), -k)),
+            }
+        }
+    }
+    for (f, _) in &clear {
+        if !denominators.contains(f) {
+            denominators.push(f.clone());
+        }
+    }
+    for (c, factors) in views {
         let Number::Exact(q) = c else {
             return Err(MathError::new("solve needs exact numbers (numeric roots are for later)"));
         };
         let mut column = n;
-        let mut rest = Vec::new();
+        let mut rest: Vec<(Canon, i64)> = clear.clone();
         for (f, k) in factors {
             let unknown = atoms.iter().position(|a| *a == f);
             if let Some(i) = unknown

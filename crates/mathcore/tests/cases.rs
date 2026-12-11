@@ -103,3 +103,18 @@ fn a_root_whose_guard_is_decided_false_is_dropped() {
         assert!(message.message.contains("holds for every x when -e is 0"), "{input}: {message}");
     }
 }
+
+/// C4k: a parameter in a system's denominator is cleared; where it is 0 the system is
+/// defined nowhere, a case of its own. A system defined nowhere has no solutions, and so
+/// has an equation (`x/0 = 1` said "every x {0 ≠ 0}").
+#[test]
+fn a_parameter_in_a_systems_denominator_is_cleared() {
+    assert_eq!(
+        solved("x/a + y = 1, x - y = 2, x, y"),
+        "x = 3*a/(a + 1), y = (a - 2)/(a + 1) {a + 1 ≠ 0}{a ≠ 0}; for a = -1: no solutions; for a = 0: no solutions"
+    );
+    // a leftover that is the denominator itself is a value the system is undefined at
+    assert_eq!(solved("x/a + y = 1, x/a + y = 2, x, y"), "no solutions");
+    assert_eq!(solved("x/0 + y = 1, x - y = 2, x, y"), "no solutions");
+    assert_eq!(solved("x/0 = 1, x"), "no solutions");
+}

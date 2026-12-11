@@ -166,8 +166,15 @@ fn parameters_in_systems() {
     assert!(e.contains("only where") && e.contains("= 0"), "{e}");
     // the domain of the equations as written still counts
     assert_eq!(solved_at("a*x/x + y = 2, x = 1, x, y", P), "x = 1, y = -a + 2");
-    // refused: a parameter in a denominator, i, approximate numbers, other nonlinear terms
-    assert!(refused("x/a + y = 1, x - y = 0, x, y").contains("denominator"));
+    // a parameter in a denominator is cleared (C4k): `{a ≠ 0}` is the domain's, and a = 0 is
+    // a case (defined nowhere)
+    assert_eq!(
+        solved_at("x/a + y = 1, x - y = 2, x, y", P),
+        "x = 3*a/(a + 1), y = (a - 2)/(a + 1) {a + 1 ≠ 0}{a ≠ 0}; for a = -1: no solutions; for a = 0: no solutions"
+    );
+    // a denominator with the unknown in it is still refused
+    assert!(refused("x/y + y = 1, x - y = 0, x, y").contains("isn't linear"));
+    // refused: i, approximate numbers, other nonlinear terms
     assert!(refused("i*a*x = 1, x + y = 0, x, y").contains("i"));
     assert!(refused("a*x*y = 1, x + y = 0, x, y").contains("isn't linear"));
     assert!(refused("a*x^2 + y = 1, x + y = 0, x, y").contains("isn't linear"));
