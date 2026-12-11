@@ -75,7 +75,17 @@ fn magnitude(e: &Expr, x: f64) -> f64 {
             let spread = p * base.powf(p - 1.0) * magnitude(a, x);
             if spread.is_finite() { value_of(e).max(spread) } else { value_of(e) }
         }
-        _ => value_of(e),
+        Expr::Bin(BinOp::Pow, ..)
+        | Expr::Call(..)
+        | Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. } => value_of(e),
     }
 }
 
