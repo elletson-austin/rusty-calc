@@ -146,12 +146,50 @@ pub(crate) fn draw(
     defs: &Definitions,
     color: Color,
 ) -> Result<Plot, MathError> {
-    // a named point, vector or matrix is drawn by name, whatever line it is under (Steps 9c, 9e)
-    if defs.shaped(formula).is_some()
+    // the style against the value's type, a plain `plot` as its default (R3c)
+    let ty = crate::styles::type_of(formula, defs);
+    let style = &match &ty {
+        Some(ty) => {
+            let who = if defs.type_of(formula.trim()).is_some() {
+                formula.trim().to_string()
+            } else {
+                format!("'{}'", formula.trim())
+            };
+            crate::styles::check(style, ty, &who, None).map_err(MathError::new)?
+        }
+        None => style.clone(),
+    };
+    // a point typed as coordinates, `(1, 2)`, plotted as a curve list is (draggable by its text)
+    let literal = is_parametric(formula) && matches!(style, Style::Plot { .. });
+    let point =
+        !literal && ty.as_ref().is_some_and(|ty| crate::styles::drawn(ty) == crate::styles::Drawn::Point);
+    // a point, vector or matrix, named or written (`P + v`), whatever line it is under
+    // (Steps 9c, 9e)
+    if point
+        || defs.shaped(formula).is_some()
         || defs.matrix(formula).is_some()
         || matches!(style, Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen)
     {
         return crate::shaped_plot::draw_shaped(formula, style, defs, color);
+    }
+    let field_style = matches!(
+        style,
+        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_)
+    );
+    let named_field = defs.vectors().contains_key(formula.trim());
+    if field_style && !named_field && !is_ode(formula) {
+        return Err(MathError::new(format!(
+            "{} draws a system or a named field: name it, g = {}, and draw g",
+            style.short_form_word(),
+            formula.trim()
+        )));
+    }
+    if field_style && named_field && !matches!(style, Style::Arrows { .. }) {
+        return Err(MathError::new(format!(
+            "{} draws a system's solutions so far, not a named field's: write {} as a system, x' = …, y' = …",
+            style.short_form_word(),
+            formula.trim()
+        )));
     }
     match style {
         Style::Plot { colormap: false } => Plot::from_text(formula, defs, color),
@@ -415,51 +453,16 @@ fn read_indented(
             Some(format!("plots its own formula, not line {n}'s, so it won't follow edits to line {n}")),
         ),
     };
-    if is_parametric(formula) && !matches!(style, Style::Plot { .. }) {
-        return error(format!("line {n} is a curve or a point: it can only be plotted (plot)"));
-    }
-    let ode_style = matches!(
-        style,
-        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_)
-    );
-    if own.is_none() && (defs.shaped(row_formula).is_some() || defs.matrix(row_formula).is_some()) {
-        return match draw(formula, style, defs, color) {
-            Ok(plot) => (Item::Plot(Box::new(plot)), warning),
-            Err(e) => error(explain(e, formula)),
-        };
-    }
-    if matches!(style, Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen) {
-        let what = if matches!(style, Style::Morph { .. } | Style::Eigen) {
-            "a matrix"
-        } else {
-            "a point or a vector"
-        };
-        return error(format!("{} draws {what}; line {n} isn't one", style.short_form_word()));
-    }
-    if own.is_none() && defs.vectors().contains_key(row_formula) {
-        if !matches!(style, Style::Arrows { .. }) {
-            let name = row_formula;
-            return error(format!(
-                "line {n} is a vector field: draw {name} with arrows [normed] [density n]"
-            ));
-        }
-        return match draw(formula, style, defs, color) {
-            Ok(plot) => (Item::Plot(Box::new(plot)), warning),
-            Err(e) => error(explain(e, formula)),
-        };
-    }
-    match (is_ode(formula), ode_style) {
-        (true, false) => {
-            return error(format!(
-                "line {n} is a differential equation: draw it with from (a, b), arrows, slopes or particles"
-            ));
-        }
-        (false, true) => {
-            let word = style.short_form();
-            let word = word.split_whitespace().next().unwrap_or_default();
-            return error(format!("{word} draws a differential equation; line {n} isn't one"));
-        }
-        (true, true) | (false, false) => {}
+    // the style against the type of what it draws (R3c): the one check, naming the value
+    let (ty, who, line) = match (own, &shapes[row]) {
+        (Some(own), _) => (crate::styles::type_of(own, defs), format!("'{own}'"), None),
+        (None, Shape::Definition(d)) => (defs.type_of(d.name()), d.name().to_string(), Some(n)),
+        (None, _) => (crate::styles::type_of(row_formula, defs), format!("line {n}"), None),
+    };
+    if let Some(ty) = ty
+        && let Err(message) = crate::styles::check(style, &ty, &who, line)
+    {
+        return error(message);
     }
     match draw(formula, style, defs, color) {
         Ok(plot) => (Item::Plot(Box::new(plot)), warning),

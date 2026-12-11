@@ -57,7 +57,8 @@ pub(crate) fn draw_shaped(name: &str, style: &Style, defs: &Definitions, color: 
             }
         };
     }
-    let Some(value) = defs.shaped(name) else {
+    // named, or written out (`P + v`, R3c)
+    let Some(value) = defs.shaped(name).cloned().or_else(|| parse_shaped(name, defs).ok().flatten()) else {
         return Err(if matches!(style, Style::Morph { .. } | Style::Eigen) {
             MathError::new(format!("{} draws a matrix; {name} isn't one", style.short_form_word()))
         } else {
@@ -96,20 +97,30 @@ pub(crate) fn draw_shaped(name: &str, style: &Style, defs: &Definitions, color: 
 /// What a point or vector's drawing line shows: its value, read when the line was.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShapedDraw {
-    /// The definition's name: its label, and the line dragging rewrites.
+    /// The definition's name, or the value as written: its label, and the line dragging
+    /// rewrites when it's `named`.
     pub name: String,
     pub value: Shaped,
     /// An arrow's `from`: its text as typed, and its value (a point).
     pub from: Option<(String, Shaped)>,
+    /// Whether it is a defined point's (draggable), not a value written out (`P + v`).
+    pub named: bool,
 }
 
 impl ShapedDraw {
     /// A drawing of the point or vector `name`, with an arrow's `from` text if it has one.
     pub fn read(name: &str, from: Option<&str>, defs: &Definitions) -> Result<ShapedDraw> {
-        let Some(value) = defs.shaped(name) else {
-            return Err(MathError::new(format!(
-                "{name} isn't a point or a vector: define it first, like {name} = (2, 1) or {name} = vector(2, 1)"
-            )));
+        // a named one, or one written out (`P + v`, `(1, 2)`: R3c), which can't be dragged
+        let (value, named) = match defs.shaped(name) {
+            Some(value) => (value.clone(), true),
+            None => match parse_shaped(name, defs) {
+                Ok(Some(value)) => (value, false),
+                Ok(None) | Err(_) => {
+                    return Err(MathError::new(format!(
+                        "{name} isn't a point or a vector: define it first, like {name} = (2, 1) or {name} = vector(2, 1)"
+                    )));
+                }
+            },
         };
         if value.position().is_none() {
             return Err(MathError::new(format!(
@@ -131,7 +142,7 @@ impl ShapedDraw {
                 Some((text.to_string(), origin))
             }
         };
-        Ok(ShapedDraw { name: name.to_string(), value: value.clone(), from })
+        Ok(ShapedDraw { name: name.to_string(), value, from, named })
     }
 
     /// This drawing as a plot of `kind` would have it: a dot has no `from`; only a dot and an

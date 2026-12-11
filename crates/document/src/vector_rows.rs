@@ -2,8 +2,8 @@
 //! which rows can be drawn with `arrows`. Pure, like every action.
 
 use mathcore::{
-    Definitions, Matrix, Shaped, Tag, eigen_call, parse_matrix, parse_shaped, vector_call,
-    vector_operation_value,
+    Definitions, Expr, Matrix, Shaped, Tag, eigen_call, field_operation, parse_matrix, parse_shaped,
+    vector_call, vector_operation_value,
 };
 
 use crate::actions::{self, Outcome};
@@ -35,6 +35,13 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Ok(None) => {}
         Err(e) => return actions::fail(doc, e.to_string()),
     }
+    // a field operation (R3c): `show curl(F)` → `vector(-1, -1, -1)`, its components worked out
+    if let Some(field) = field_operation(text, doc.resolved()) {
+        return match field {
+            Ok((_, parts)) => show_parts(doc, text, &parts, "vector"),
+            Err(e) => actions::fail(doc, e.to_string()),
+        };
+    }
     let Some((name, count)) = vector_call(text, doc.resolved()) else { return actions::show(doc, text) };
     let call = text.trim();
     let arguments = call[name.len()..].trim_start();
@@ -52,20 +59,11 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
 
 /// A point as `(3, 3)` and a vector as `vector(3, 3)`, each coordinate worked out by `show`.
 fn show_shaped(doc: &Document, text: &str, shaped: &Shaped) -> Outcome<Option<String>> {
-    let mut values = Vec::with_capacity(shaped.dimension());
-    for part in shaped.parts() {
-        let shown = actions::show(doc, &part.to_string());
-        match shown.value {
-            Some(value) => values.push(value),
-            None => return shown,
-        }
-    }
-    let list = values.join(", ");
-    let value = match shaped.tag() {
-        Tag::Point => format!("({list})"),
-        Tag::Vector => format!("vector({list})"),
+    let word = match shaped.tag() {
+        Tag::Point => "",
+        Tag::Vector => "vector",
     };
-    actions::done(doc.clone(), Some(value.clone()), format!("{} = {value}", text.trim()))
+    show_parts(doc, text, shaped.parts(), word)
 }
 
 /// A matrix as nested rows, `[[1, 2], [3, 4]]`, each entry worked out by `show`, and the
@@ -143,4 +141,19 @@ pub fn is_vector_row(doc: &Document, row: ObjectId) -> bool {
             doc.reading_of(row).map(|reading| &reading.item),
             Some(Item::Definition(definition)) if doc.resolved().vectors().contains_key(definition.name())
         )
+}
+
+/// `text = word(…)`: each of `parts` worked out by `show`, written `word(a, b)` (a point's
+/// word is empty: `(a, b)`).
+fn show_parts(doc: &Document, text: &str, parts: &[Expr], word: &str) -> Outcome<Option<String>> {
+    let mut values = Vec::with_capacity(parts.len());
+    for part in parts {
+        let shown = actions::show(doc, &part.to_string());
+        match shown.value {
+            Some(value) => values.push(value),
+            None => return shown,
+        }
+    }
+    let written = format!("{word}({})", values.join(", "));
+    actions::done(doc.clone(), Some(written.clone()), format!("{} = {written}", text.trim()))
 }

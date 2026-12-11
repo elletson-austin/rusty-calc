@@ -9,7 +9,7 @@
 //! A*B, jacobian(F)           ℝ^(2×2), ℝ² → ℝ^(2×2)
 //! grad(f), curl(F)           ℝ² → ℝ², ℝ³ → ℝ³
 //! x' = y, y' = -x            ℝ² → ℝ²        a system: its state to its rates
-//! y' = t*y                   ℝ × ℝ → ℝ      time on the right is kept apart (decision 7)
+//! y' = t*y, y' = -y            ℝ × ℝ → ℝ      time apart: on the right, or one equation (R3c)
 //! ```
 //!
 //! Read the same way `document`'s bare rows are, so the type is of what the row draws. A
@@ -34,7 +34,10 @@ pub fn formula_type(text: &str, defs: &Definitions) -> Result<Type> {
         let system = parse_ode_with(text, defs)?;
         let state = Space::reals(system.dimension());
         let time = system.independent();
-        let timed = system.rates().iter().any(|rate| free_vars(rate).contains(time));
+        // one equation keeps time apart always: its solutions and slopes are drawn over
+        // (time, state), and ℝ → ℝ is a graph's type (R3c)
+        let timed =
+            system.dimension() == 1 || system.rates().iter().any(|rate| free_vars(rate).contains(time));
         let output = state.over(set_of(system.rates()));
         return Ok(if timed {
             Type::from_product(vec![Space::REAL, state], output)

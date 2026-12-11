@@ -33,6 +33,7 @@ mod session;
 mod shaped_plot;
 mod solve_rows;
 mod steps;
+mod styles;
 mod subplots;
 mod vector_arrows;
 pub mod vector_rows;

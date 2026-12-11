@@ -166,4 +166,4 @@ pub use types::{NumberSet, Shape, Space, Type};
 pub use typing::formula_type;
 pub use vector::{VectorField, vector_call, vector_field, vector_operation_value};
 pub use work_out::shape_out::{parse_matrix, parse_shaped};
-pub use work_out::{parse, parse_naming_constants, parse_with};
+pub use work_out::{field_operation, parse, parse_naming_constants, parse_with};

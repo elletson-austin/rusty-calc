@@ -97,8 +97,16 @@ fn arrow_from_a_written_point_and_its_mistakes() {
 #[test]
 fn the_wrong_line_under_a_value_or_the_wrong_value_under_a_line() {
     let r = readings(&["P = (2, 1)", "    contour", "    arrows", "z = x^2", "    dot", "    plot"]);
-    assert!(matches!(&r[1].item, Item::Error(m) if m.contains("dot or arrow")), "{:?}", r[1].item);
-    assert!(matches!(&r[2].item, Item::Error(m) if m.contains("dot or arrow")), "{:?}", r[2].item);
+    assert!(
+        matches!(&r[1].item, Item::Error(m) if m.ends_with("P is ℝ² (line 1). It draws as: dot, arrow [from Q]")),
+        "{:?}",
+        r[1].item
+    );
+    assert!(
+        matches!(&r[2].item, Item::Error(m) if m.ends_with("P is ℝ² (line 1). It draws as: dot, arrow [from Q]")),
+        "{:?}",
+        r[2].item
+    );
     assert!(
         matches!(&r[4].item, Item::Error(m) if m.contains("draws a point or a vector")),
         "{:?}",

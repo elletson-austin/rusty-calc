@@ -302,7 +302,9 @@ impl Plot {
         match (&self.source, self.kind) {
             (Source::Parametric(list), PlotKind::Point) => list.fixed_point(),
             // a named point's dot can be dragged (R2); a vector's can't
-            (Source::Shaped(draw), PlotKind::Point) if draw.tag() == Tag::Point => Some(draw.dot_at()),
+            (Source::Shaped(draw), PlotKind::Point) if draw.tag() == Tag::Point && draw.named => {
+                Some(draw.dot_at())
+            }
             _ => None,
         }
     }

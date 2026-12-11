@@ -1192,6 +1192,27 @@ fn a_vector_fields_arrows_in_3d() {
     }
 }
 
+/// R3c: a plain `plot` draws a value in its type's default style: `g = grad(f)` (which takes
+/// f's parameters, R3b) as arrows, and a point written out (`P + v`) as a dot.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_plain_plot_is_the_types_default() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file =
+            "f(x, y) = x^2 - y^2\ng = grad(f)\n    plot\nP = (1, 1)\nv = vector(1, -2)\nP + v\n    dot\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -4 4", "range y -3 3"]);
+        let shot = shot(&mut harness, "2d_plot_by_type", scale);
+        let doc = harness.state().session.doc();
+        let kinds: Vec<document::PlotKind> = doc.plots().map(|(_, p)| p.kind()).collect();
+        assert_eq!(kinds, [document::PlotKind::Arrows { normed: false }, document::PlotKind::Point]);
+        let (_, arrows) = doc.plots().next().expect("the arrows");
+        assert!(shot.count(arrows.color()) > shot.visible(400.0), "{}", shot.count(arrows.color()));
+    }
+}
+
 /// Type a line into the editor's empty slot (so an error line can exist).
 fn type_new_line(harness: &mut Harness<'static, CalcApp>, text: &str) {
     harness.get_by_label(rusty_calc::editor::SLOT_NAME).click();

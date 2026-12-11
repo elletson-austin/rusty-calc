@@ -15,7 +15,10 @@ use crate::document::Document;
 pub(crate) fn function_row(doc: &Document, text: &str) -> Result<String, String> {
     let name = text.trim();
     let defs = doc.resolved();
-    if !defs.order().iter().any(|defined| defined == name) || defs.value(name).is_some() {
+    // a field, a point or a matrix is drawn by its name, in its type's default (R3c)
+    let drawn_by_name =
+        defs.vectors().contains_key(name) || defs.shaped(name).is_some() || defs.matrix(name).is_some();
+    if !defs.order().iter().any(|defined| defined == name) || defs.value(name).is_some() || drawn_by_name {
         return Ok(text.to_string());
     }
     let graph = graph_of(name, defs).map_err(|e| e.to_string())?;

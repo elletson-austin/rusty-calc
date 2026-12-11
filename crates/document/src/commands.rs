@@ -27,6 +27,7 @@ use crate::view::ViewMode;
 
 pub const HELP: &str = "Commands:
   plot <equation>          plot a curve or surface: plot z = sin(x)*cos(y)
+  plot <value>             any value in its default style: plot g (arrows), plot P + v (a dot)
   <equation>               anything that isn't a command is plotted: y = x^2
   (cos(t), sin(t), t/4)    a parametric curve (2 or 3 parts), t from 0 to 2*pi;
     ... for t from 0 to 4*pi   or over another range

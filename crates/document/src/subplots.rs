@@ -132,3 +132,26 @@ pub(crate) fn morph_line(doc: &Document, index: usize, color: Color) -> Option<(
     let reading = both.reading_of(id)?;
     (matches!(reading.item, Item::Plot(_)) && reading.warning.is_none()).then_some((both, id))
 }
+
+/// Whether the "+" menu leaves `way` out for the row `line` because another way it offers
+/// draws the same (R3c): a plain `plot` under a field is its arrows (offered as `arrows`),
+/// and `dot` under a point typed as coordinates is its plain `plot` (which can be dragged).
+pub(crate) fn same_as_another(doc: &Document, line: &Line, way: Subplot) -> bool {
+    let defs = doc.resolved();
+    let ty = match crate::reading::shape_of(line) {
+        crate::reading::Shape::Definition(d) => defs.type_of(d.name()),
+        crate::reading::Shape::Function(formula) => crate::styles::type_of(&formula, defs),
+        crate::reading::Shape::Blank
+        | crate::reading::Shape::Comment
+        | crate::reading::Shape::Row { .. }
+        | crate::reading::Shape::Solve(_)
+        | crate::reading::Shape::Indented { .. }
+        | crate::reading::Shape::Error(_) => None,
+    };
+    let definition = matches!(crate::reading::shape_of(line), crate::reading::Shape::Definition(_));
+    match ty.map(|ty| crate::styles::drawn(&ty)) {
+        Some(crate::styles::Drawn::Field) => way == Subplot::Plot,
+        Some(crate::styles::Drawn::Point) => way == Subplot::Dot && !definition,
+        Some(_) | None => false,
+    }
+}

@@ -99,13 +99,20 @@ pub(crate) fn vector_operation_value(text: &str, defs: &Definitions) -> Option<R
 
 /// `vector_operation_value`, with how many variables the field is in: (inputs, outputs).
 pub(crate) fn vector_operation_shape(text: &str, defs: &Definitions) -> Option<Result<(usize, usize)>> {
+    Some(field_operation(text, defs)?.map(|(vars, parts)| (vars.len(), parts.len())))
+}
+
+/// A formula that is one operation giving a vector field (`curl(F)`, `grad(f)`), worked
+/// out: its variables and its components (`show curl(F)`, R3c). `None` when it isn't one.
+#[must_use]
+pub fn field_operation(text: &str, defs: &Definitions) -> Option<Result<(Vec<String>, Vec<Expr>)>> {
     crate::lang::components::vector_operation(text)?;
     let worked = read_text(text, defs, &BTreeSet::new()).and_then(|syntax| {
         let mut work = WorkOut::values(defs);
         work.operand(&syntax)
     });
     Some(worked.and_then(|operand| match operand {
-        Operand::Vector { vars, parts } => Ok((vars.len(), parts.len())),
+        Operand::Vector { vars, parts } => Ok((vars, parts)),
         Operand::Scalar { .. } => Err(MathError::new(format!("{text} is a scalar, not a vector field"))),
     }))
 }

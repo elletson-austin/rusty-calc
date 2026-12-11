@@ -39,7 +39,8 @@ fn a_curve_can_be_plotted_or_have_a_tangent() {
 fn a_parametric_curve_or_a_point_can_only_be_plotted() {
     let (d, ids) = doc(&["(cos(t), sin(t))", "(1, 2)"]);
     assert_eq!(subplot_choices(&d, ids[0]), [Plot]);
-    assert_eq!(subplot_choices(&d, ids[1]), [Plot]);
+    // a point typed as coordinates: its plain plot is its dot (draggable), and it can be an arrow (R3c)
+    assert_eq!(subplot_choices(&d, ids[1]), [Plot, Subplot::Arrow]);
 }
 
 #[test]

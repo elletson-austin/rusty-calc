@@ -49,10 +49,13 @@ fn a_row_can_say_colormap_too() {
 #[test]
 fn only_a_surface_has_a_colormap() {
     let (d, ids) = doc(&["y = x^2", "    plot colormap", "(cos(t), sin(t))", "    plot colormap"]);
-    assert_eq!(error_of(&d, ids[1]), "colormap colours a surface by height; 'y = x^2' is a curve");
+    assert_eq!(
+        error_of(&d, ids[1]),
+        "plot colormap draws a function ℝ² → ℝ; line 1 is ℝ → ℝ. It draws as: plot, tangent at a"
+    );
     assert_eq!(
         error_of(&d, ids[3]),
-        "colormap colours a surface by height; '(cos(t), sin(t))' is a parametric"
+        "plot colormap draws a function ℝ² → ℝ; line 3 is ℝ → ℝ². It draws as: plot"
     );
     let out = commands::run(&Document::default(), "plot y = x^2 colormap");
     assert_eq!(out.messages[0].level, Level::Error);

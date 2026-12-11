@@ -200,7 +200,7 @@ fn a_parametric_curve_or_point_can_only_be_plotted() {
     let r = read_texts(&["(cos(t), sin(t))", "    plot", "    contour", "(1, 2)", "    plot"]);
     assert!(matches!(r[0].item, Item::Function(_)));
     assert_eq!(kind(&r, 1), PlotKind::Parametric);
-    assert_eq!(error(&r, 2), "line 1 is a curve or a point: it can only be plotted (plot)");
+    assert_eq!(error(&r, 2), "contour draws a function ℝ² → ℝ; line 1 is ℝ → ℝ². It draws as: plot");
     assert_eq!(kind(&r, 4), PlotKind::Point);
 }
 
@@ -210,7 +210,11 @@ fn a_bad_line_doesnt_stop_the_others() {
     assert_eq!(kind(&r, 0), PlotKind::Curve);
     assert!(matches!(r[1].item, Item::Error(_)));
     assert_eq!(kind(&r, 2), PlotKind::Curve);
-    assert!(error(&r, 3).contains("needs 2 input"), "{}", error(&r, 3));
+    assert!(
+        error(&r, 3).starts_with("contour draws a function ℝ² → ℝ; 'y = x' is ℝ → ℝ"),
+        "{}",
+        error(&r, 3)
+    );
 }
 
 #[test]
@@ -358,10 +362,15 @@ fn systems_and_from_lines_say_whats_wrong() {
         "    from (1, 2)",
     ]);
     assert!(error(&r, 0).contains("q"), "{}", error(&r, 0));
-    assert!(error(&r, 2).contains("differential equation"), "{}", error(&r, 2));
+    // a plain plot is the type's default: a system's arrows (R3c)
+    assert_eq!(kind(&r, 2), PlotKind::Arrows { normed: false });
     assert!(error(&r, 3).contains("2 numbers"), "{}", error(&r, 3));
     assert!(error(&r, 4).contains("from (a, b)"), "{}", error(&r, 4));
-    assert!(error(&r, 6).contains("isn't one"), "{}", error(&r, 6));
+    assert!(
+        error(&r, 6).starts_with("from draws a field ℝⁿ → ℝⁿ or a system; line 6 is ℝ² → ℝ."),
+        "{}",
+        error(&r, 6)
+    );
 }
 
 #[test]
@@ -408,7 +417,7 @@ fn fields_say_whats_wrong() {
     ]);
     assert!(error(&r, 1).contains("changes with time"), "{}", error(&r, 1));
     assert!(error(&r, 3).contains("second-order"), "{}", error(&r, 3));
-    assert_eq!(error(&r, 5), "arrows draws a differential equation; line 5 isn't one");
+    assert!(error(&r, 5).starts_with("arrows draws a field ℝⁿ → ℝⁿ or a system; line 5 is ℝ² → ℝ."));
     assert!(error(&r, 7).contains("Usage: arrows [normed]"), "{}", error(&r, 7));
     assert!(error(&r, 8).contains("can't be restricted"), "{}", error(&r, 8));
 }
@@ -528,7 +537,7 @@ fn particles_say_whats_wrong() {
     assert!(error(&r, 8).contains("can't be restricted"), "{}", error(&r, 8));
     assert!(error(&r, 10).contains("particles phase"), "{}", error(&r, 10));
     assert!(error(&r, 12).contains("gamma"), "{}", error(&r, 12));
-    assert_eq!(error(&r, 14), "particles draws a differential equation; line 14 isn't one");
+    assert!(error(&r, 14).starts_with("particles draws a field ℝⁿ → ℝⁿ or a system; line 14 is ℝ² → ℝ."));
 }
 
 /// Where a parse error is, in the row's own text (characters), however the line is written.

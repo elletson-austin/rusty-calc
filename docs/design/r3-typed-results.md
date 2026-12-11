@@ -201,3 +201,35 @@ there, a test for the cause (not only the case).
 - No regression line changed; about twenty test expectations moved to the new form
   (tests/field_ops.rs, matrix.rs, shaped.rs, tangent.rs, hessdet.rs, definitions.rs, and
   document's field_operations.rs, matrix_values.rs, tangent.rs, hessdet.rs).
+
+## R3c as built (2026-12-10)
+
+- **`document/src/styles.rs`**: `Drawn` (graph, surface, curve, point, field, matrix,
+  number, undrawn), `drawn(type)` (decision 12's table read from the type), each one's
+  styles (`Drawn::styles`, the default first), and `check(style, type, who, line)`, the
+  one check: decision 9's form, "contour draws a function ℝ² → ℝ; g is ℝ² → ℝ² (line 2).
+  It draws as: arrows, from (a, b), slopes, particles". `who` is the name with its line,
+  `'formula'` for one written on the indented line, else "line n". It replaced
+  `read_indented`'s scattered checks (parametric only plotted, ode styles, dot/arrow/morph/
+  eigen, a field's arrows only) and `draw`'s.
+- **A plain `plot` is the type's default:** a field or a system draws its arrows, a point
+  its dot, a matrix its grid. The "+" menu then leaves out a way that draws the same as
+  another (`subplots::same_as_another`: `plot` under a field; `dot` under coordinates
+  typed on a row, whose `plot` is the draggable dot).
+- **Points written out** (`P + v`, `2*P`) are drawn through `draw_shaped` like named ones
+  (`ShapedDraw.named`); only a named point, or coordinates typed on a row, can be dragged
+  (there is a definition to rewrite).
+- **`plot <name>`** draws any value by its default (`plot g` → "Plotted g (arrows)",
+  `plot P + v`); a constant's name still plots as the graph y = a (`styles::type_of`
+  reads a number's name as its row does).
+- **`show curl(F)`** writes the field out component by component (`vector(-1, -1, -1)`)
+  through `mathcore::field_operation`, which `vector_operation_shape` uses too.
+- **Found:** one equation `y' = -y` typed as ℝ → ℝ (a graph), so `tangent` was offered
+  under it: an equation of one state now keeps time apart (ℝ × ℝ → ℝ, `typing.rs`), like a
+  system with time on the right. The legend read `g arrows` as the product g·arrows: a
+  field's trailing words are now upright (`display_math::TRAILING_WORDS`).
+- **Left for R3e:** `from`, `slopes` and `particles` under a named field (only `arrows`
+  draws one; the others say "write g as a system").
+- No regression line changed; test expectations moved to the new message in colormap.rs,
+  hessdet.rs, matrix_drawing.rs, reading.rs, shaped_values.rs, subplots.rs, vectors.rs;
+  new: document/tests/styles.rs, screens.rs `a_plain_plot_is_the_types_default`.

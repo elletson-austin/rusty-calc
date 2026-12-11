@@ -83,8 +83,12 @@ fn a_bad_density_or_shape_is_a_message() {
     assert!(error(&r, 2).contains("from 2 to 20"));
     assert!(error(&r, 3).contains("Usage: arrows"));
     assert!(error(&r, 4).contains("arrows draws a differential equation") || !error(&r, 4).is_empty());
-    assert!(error(&r, 5).contains("vector field"), "{}", error(&r, 5));
-    assert!(error(&r, 6).contains("vector field"));
+    // a plain plot is a field's default, its arrows; contour isn't a field's style (R3c)
+    assert_eq!(plot(&r, 5).kind(), PlotKind::Arrows { normed: false });
+    assert_eq!(
+        error(&r, 6),
+        "contour draws a function ℝ² → ℝ; F is ℝ² → ℝ² (line 1). It draws as: arrows, from (a, b), slopes, particles"
+    );
     assert!(error(&r, 8).contains("must be x, y"), "{}", error(&r, 8));
 }
 

@@ -71,6 +71,9 @@ fn flatten(math: &Math, out: &mut Vec<Math>) {
 const LABEL_WORDS: [&str; 10] =
     ["contour", "gradient", "tangent", "hessdet", "critical", "extrema", "arrow", "grid", "morph", "eigen"];
 
+/// The words a field's label ends with (`F arrows normed`, `x' = y, y' = -x slopes`).
+const TRAILING_WORDS: [&str; 3] = ["arrows", "slopes", "particles"];
+
 /// A legend row's label as math: the kind's word upright, then the formula as the display
 /// column would write it (read against `doc`'s definitions). What doesn't read stays text.
 pub fn label_math(doc: &document::Document, label: &str) -> Math {
@@ -78,7 +81,15 @@ pub fn label_math(doc: &document::Document, label: &str) -> Math {
         Some((word, rest)) if LABEL_WORDS.contains(&word) => (Some(word), rest),
         Some(_) | None => (None, label),
     };
-    let math = math_of(&doc.display_of_text(formula));
+    // a field's words come after it (`g arrows normed`): upright, not read as a product
+    let tail =
+        TRAILING_WORDS.iter().find_map(|w| formula.find(&format!(" {w}")).map(|at| formula.split_at(at)));
+    let math = match tail {
+        Some((formula, words)) => {
+            Math::row(vec![math_of(&doc.display_of_text(formula)), Math::atom(AtomKind::Upright, words)])
+        }
+        None => math_of(&doc.display_of_text(formula)),
+    };
     match word {
         Some(word) => Math::row(vec![Math::atom(AtomKind::Upright, &format!("{word} ")), math]).capped(),
         None => math,

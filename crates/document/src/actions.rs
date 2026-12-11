@@ -90,7 +90,10 @@ fn nothing<T>(doc: &Document, value: T) -> Outcome<T> {
 #[must_use]
 pub fn add_plot(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
     let line = format!("plot {}", text.trim());
-    add(doc, text, color, line, |color| Plot::from_text(text, doc.resolved(), color))
+    // a plain plot is its type's default drawing (R3c): a field's arrows, a point's dot
+    add(doc, text, color, line, |color| {
+        crate::reading::draw(text, &Style::Plot { colormap: false }, doc.resolved(), color)
+    })
 }
 
 /// Plot a surface coloured by height (`plot <surface> colormap`). Refused for anything but a
@@ -697,6 +700,9 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
             .is_some_and(|l| matches!(shape_of(l), Shape::Indented { style: Style::Plot { .. }, own: None }))
     });
     if way == Subplot::Plot && plotted_below {
+        return None;
+    }
+    if crate::subplots::same_as_another(doc, line, way) {
         return None;
     }
     let last = block.last().copied().unwrap_or(row);

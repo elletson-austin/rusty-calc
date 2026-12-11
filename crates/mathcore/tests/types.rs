@@ -109,6 +109,7 @@ fn rows_have_types() {
         ("x' = y, y' = -x", "ℝ² → ℝ²"),
         ("y'' = -y", "ℝ² → ℝ²"),
         ("y' = x - y", "ℝ × ℝ → ℝ"),
+        ("y' = -y", "ℝ × ℝ → ℝ"),
         ("x' = y, y' = -x + sin(t)", "ℝ × ℝ² → ℝ²"),
     ];
     for (text, ty) in expected {

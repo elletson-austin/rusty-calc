@@ -127,13 +127,17 @@ fn complex_eigenvalues_and_a_whole_plane_of_eigenvectors_are_said_on_the_line() 
 #[test]
 fn morph_and_eigen_draw_only_a_matrix() {
     let r = readings(&["P = (2, 1)", "    eigen", "    morph s", "f(x) = x", "    eigen", "    dot"]);
-    assert!(error_of(&r[1]).contains("draws a matrix"), "{}", error_of(&r[1]));
-    assert!(error_of(&r[2]).contains("draws a matrix"), "{}", error_of(&r[2]));
+    assert!(error_of(&r[1]).starts_with("eigen draws a square matrix, ℝ^(2×2) or ℝ^(3×3); P is ℝ² (line 1)"));
+    assert!(error_of(&r[2]).starts_with("morph draws a square matrix"), "{}", error_of(&r[2]));
     assert!(matches!(&r[4].item, Item::Error(_)), "{:?}", r[4].item);
     // and a matrix is not a point
     let r = readings(&["A = [[1, 0], [0, 1]]", "    dot", "    arrow", "    contour"]);
     for line in &r[1..] {
-        assert!(error_of(line).contains("is a matrix"), "{}", error_of(line));
+        assert!(
+            error_of(line).contains("A is ℝ^(2×2) (line 1). It draws as: plot, morph s, eigen"),
+            "{}",
+            error_of(line)
+        );
     }
 }
 
