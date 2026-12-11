@@ -24,8 +24,9 @@ use crate::cas::factor::factors_of;
 use crate::cas::fraction_free::{MAX_COLUMNS, MAX_ROWS, Reduced, reduce as eliminate};
 use crate::cas::isolate::coefficients::is_zero;
 use crate::cas::linear::{elimination_work, reduce, solve_linear};
+use crate::cas::simplify::decided;
 use crate::cas::simplify::{domain, simplify};
-use crate::cas::solve::{decided_simplified, quotient, shorter, still_open};
+use crate::cas::solve::{quotient, shorter, still_open};
 use crate::cas::solve_cases::{Case, Depth, MAX_CASES, system_values, with_cases};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
@@ -118,7 +119,7 @@ pub(crate) fn solve_checked(
         let difference = Expr::bin(BinOp::Sub, lhs.clone(), right.clone());
         add_domain(&difference, &mut conditions)?;
         // an equation defined nowhere (`x/0 + y = 1`, a case of `x/a + y = 1`) has no solutions
-        if conditions.iter().any(|c| decided_simplified(c) == Some(false)) {
+        if conditions.iter().any(|c| decided(c) == Some(false)) {
             return Ok(SystemSolutions::NoSolution);
         }
         let canon = Canon::of(&difference).ok_or_else(too_big)?.expanded_on_top().map_err(|_| too_big())?;
