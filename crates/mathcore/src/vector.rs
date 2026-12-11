@@ -105,8 +105,14 @@ pub fn vector_field(name: &str, defs: &Definitions) -> Result<VectorField> {
             params.join(", ")
         )));
     }
-    let components: Vec<Expr> = parts.into_iter().cloned().collect();
-    let compiled =
-        components.iter().map(|c| compile(c, &axes[..params.len()])).collect::<Result<Vec<_>>>()?;
+    from_components(name, parts.into_iter().cloned().collect())
+}
+
+/// A field from its components, in x, y (two) or x, y, z (three): `name` is what it was
+/// written as (a field's name, or a system's text).
+pub(crate) fn from_components(name: &str, components: Vec<Expr>) -> Result<VectorField> {
+    let axes = ["x", "y", "z"];
+    let count = components.len().min(axes.len());
+    let compiled = components.iter().map(|c| compile(c, &axes[..count])).collect::<Result<Vec<_>>>()?;
     Ok(VectorField { name: name.to_string(), components, compiled })
 }

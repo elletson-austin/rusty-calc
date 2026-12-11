@@ -23,7 +23,6 @@ use mathcore::{
     Definition, Definitions, MathError, Problem, Type, formula_type, is_definition, is_ode, is_parametric,
     meaning, parse_equation_with, parse_hessdet_with, parse_ode_with, parse_restrictions,
     parse_solution_with, parse_tangent_with, plane_field, split_restrictions, split_tangent_text,
-    vector_field,
 };
 
 mod blocks;
@@ -220,9 +219,12 @@ pub(crate) fn draw(
             let system = parse_ode_with(formula, defs)?;
             Plot::solution(parse_solution_with(&system, from, defs)?, color)
         }
-        // a vector field's name draws that field (Step 9a); anything else is a system
-        Style::Arrows { normed, phase: false, density } if defs.vectors().contains_key(formula) => {
-            Plot::vector_arrows(vector_field(formula, defs)?, *normed, *density, color)
+        // a vector field's name draws that field (Step 9a), and so does a system in x, y, z
+        // (R3c); anything else is a system in the plane
+        Style::Arrows { normed, phase: false, density }
+            if let Some(field) = crate::vector_arrows::arrows_field(formula, defs) =>
+        {
+            Plot::vector_arrows(field?, *normed, *density, color)
         }
         Style::Arrows { density: Some(_), .. } => {
             Err(MathError::new("density is for a vector field's arrows, F(x, y) = (…, …)"))

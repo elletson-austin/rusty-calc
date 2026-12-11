@@ -753,7 +753,9 @@ impl Plot {
                 Plot::solution(parse_solution_with(&system, from, defs)?, self.color)?
             }
             PlotKind::Arrows { normed } if let Some(arrows) = self.vector_of() => {
-                Plot::vector_arrows(vector_field(text.trim(), defs)?, normed, arrows.density, self.color)?
+                let field = crate::vector_arrows::arrows_field(text, defs)
+                    .unwrap_or_else(|| vector_field(text.trim(), defs))?;
+                Plot::vector_arrows(field, normed, arrows.density, self.color)?
             }
             PlotKind::Arrows { .. } | PlotKind::Slopes => {
                 let phase =

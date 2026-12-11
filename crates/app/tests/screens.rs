@@ -1213,6 +1213,23 @@ fn a_plain_plot_is_the_types_default() {
     }
 }
 
+/// R3c: a system of three equations in x, y, z with no time on the right is a field in
+/// space, drawn by arrows like `F(x, y, z)` (the user's line, as typed).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_system_in_space_draws_arrows() {
+    let _turn = gpu_turn();
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "y' = y-xy/z,x'=2z/x,z'=z-x^-1/2\n    arrows\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view 3d"]);
+        let shot = shot(&mut harness, "3d_system_arrows", scale);
+        let dark = document::rgb(68, 1, 84);
+        assert!(shot.count(dark) > shot.visible(20.0), "the shortest arrows: {}", shot.count(dark));
+    }
+}
+
 /// Type a line into the editor's empty slot (so an error line can exist).
 fn type_new_line(harness: &mut Harness<'static, CalcApp>, text: &str) {
     harness.get_by_label(rusty_calc::editor::SLOT_NAME).click();

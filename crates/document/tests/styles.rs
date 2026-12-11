@@ -121,3 +121,16 @@ fn the_plus_menu_offers_a_default_once() {
     assert_eq!(subplot_choices(&doc, ids[0]), [Subplot::Arrows]);
     assert!(!subplot_choices(&doc, ids[1]).contains(&Subplot::Plot));
 }
+
+#[test]
+fn a_system_in_space_draws_its_arrows() {
+    // the user's line, as typed: three equations in x, y, z, in any order
+    let r =
+        readings(&["y' = y-xy/z,x'=2z/x,z'=z-x^-1/2", "    arrows", "    arrows density 5", "    slopes"]);
+    assert_eq!(kind(&r, 1), PlotKind::Arrows { normed: false });
+    assert_eq!(kind(&r, 2), PlotKind::Arrows { normed: false });
+    assert_eq!(error(&r, 3), "arrows draw a system of 2 or 3 variables, slopes one of 2; this has 3");
+    // with time on the right there's no one field to draw
+    let r = readings(&["x' = y, y' = z, z' = t", "    arrows"]);
+    assert!(error(&r, 1).contains("uses t"), "{}", error(&r, 1));
+}

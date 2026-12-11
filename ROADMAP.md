@@ -7,8 +7,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-10)
 
-**Next:** R3d, `PlotKind` becomes a style (old files convert on load: confirm with the user
-first). R3 is full O3, built by the main session alone,
+**Next:** R3d, `PlotKind` becomes a style (old files not converted, the user's call). R3 is
+full O3, built by the main session alone,
 stage by stage (`r3-typed-results.md`: R3a–R3h, then the small bugs by their root causes).
 Most recent (2026-12-10): R3c, styles by type (`styles.rs`: one check, decision 9's message; a
 plain `plot` is the type's default; `plot g`, `show curl(F)`).

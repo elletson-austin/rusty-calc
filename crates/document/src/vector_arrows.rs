@@ -1,7 +1,7 @@
 //! The arrows of a vector field `F(x, y)` or `F(x, y, z)` (Step 9a, docs/design/vectors.md),
 //! drawn as `PlotKind::Arrows`. Moved out of plot.rs to keep that file from growing.
 
-use mathcore::VectorField;
+use mathcore::{Definitions, Result, VectorField, parse_ode_with, system_field, vector_field};
 
 use crate::plot::GRADIENT_SAMPLES;
 
@@ -26,4 +26,17 @@ impl VectorArrows {
         let default = if self.field.dimension() == 3 { FIELD_DENSITY_3D } else { GRADIENT_SAMPLES as u32 };
         self.density.unwrap_or(default) as usize
     }
+}
+
+/// The field `arrows` draws for `formula` by `VectorArrows`: a vector field's name, or a
+/// system of three equations in x, y, z (R3c). `None`: neither, so a system in the plane
+/// (`PlaneField`) or an error there.
+pub(crate) fn arrows_field(formula: &str, defs: &Definitions) -> Option<Result<VectorField>> {
+    if defs.vectors().contains_key(formula.trim()) {
+        return Some(vector_field(formula.trim(), defs));
+    }
+    let system = parse_ode_with(formula, defs).ok()?;
+    // one equation of order 3 has three state variables too, but no field in space
+    let in_space = system.dimension() == 3 && system.independent() != "x";
+    in_space.then(|| system_field(&system))
 }

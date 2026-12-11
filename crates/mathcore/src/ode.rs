@@ -21,6 +21,7 @@ use crate::numeric::ode::{MAX_STEPS, Method, Rates};
 use crate::numeric::random::Random;
 use crate::numeric::wgsl::{wgsl_rates, wgsl_slope_rates};
 use crate::parametric::{number_in, range_texts_in, split_tuple};
+use crate::vector::VectorField;
 use crate::work_out::{parse_naming_constants, parse_with};
 
 /// The most state variables a system has.
@@ -409,7 +410,7 @@ pub fn plane_field(system: &OdeSystem, phase: bool) -> Result<PlaneField> {
         }
         (false, _, false) => {
             return Err(MathError::new(format!(
-                "arrows and slopes draw a field in the plane: a system of 2 variables; this has {n}"
+                "arrows draw a system of 2 or 3 variables, slopes one of 2; this has {n}"
             )));
         }
     };
@@ -731,4 +732,33 @@ pub fn parse_solution_with(system: &OdeSystem, text: &str, defs: &Definitions) -
         )));
     }
     Ok(Solution { text: text.to_string(), system: system.clone(), at, start, range, method, step, phase })
+}
+
+/// A system of three equations in x, y, z, with no time on the right, as the field it is
+/// (ℝ³ → ℝ³, R3c): drawn by arrows like `F(x, y, z) = (…)`. The rates in the axes' order,
+/// whatever order the equations were written in.
+///
+/// # Errors
+/// Not three equations of x, y, z, or one uses the time.
+pub fn system_field(system: &OdeSystem) -> Result<VectorField> {
+    let axes = ["x", "y", "z"];
+    let mut state: Vec<&str> = system.state().iter().map(String::as_str).collect();
+    state.sort_unstable();
+    if state != axes {
+        return Err(MathError::new(format!(
+            "arrows draw a system in x, y (or x, y, z): this one's variables are {}",
+            system.state().join(", ")
+        )));
+    }
+    let time = system.independent();
+    if system.rates().iter().any(|r| free_vars(r).contains(time)) {
+        return Err(MathError::new(format!(
+            "this system uses {time}, so its field changes with time: draw its solutions with from (a, b, c)"
+        )));
+    }
+    let rate_of = |axis: &str| {
+        let at = system.state().iter().position(|s| s == axis).expect("the state is x, y, z: checked above");
+        system.rates()[at].clone()
+    };
+    crate::vector::from_components(&system.text, axes.iter().map(|a| rate_of(a)).collect())
 }

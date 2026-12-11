@@ -130,10 +130,10 @@ fn a_differential_equation_is_drawn_from_a_point_or_as_its_field() {
     assert_eq!(subplot_choices(&d, ids[2]), [From, Arrows, Slopes, Particles]);
     assert_eq!(texts(&add_subplot(&d, ids[2], Particles).doc)[3], "    particles phase");
     assert_eq!(texts(&add_subplot(&d, ids[2], Arrows).doc)[3], "    arrows phase");
-    // no field in the plane: only solutions, from a point of the right size
-    // a system that uses t, or of three variables: no field, but particles (5e3)
+    // a system that uses t has no one field: only solutions and particles (5e3); one of
+    // three variables x, y, z is a field in space, drawn by arrows (R3c)
     assert_eq!(subplot_choices(&d, ids[3]), [From, Particles]);
-    assert_eq!(subplot_choices(&d, ids[4]), [From, Particles]);
+    assert_eq!(subplot_choices(&d, ids[4]), [From, Arrows, Particles]);
     let out = add_subplot(&d, ids[2], From);
     assert_eq!(texts(&out.doc)[3], "    from (0, 1, 0)", "y(0) = 1, y'(0) = 0");
     let out = add_subplot(&d, ids[1], Slopes);

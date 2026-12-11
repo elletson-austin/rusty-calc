@@ -4,7 +4,7 @@
 mod common;
 
 use common::assert_close;
-use mathcore::{Definitions, Method, OdeSystem, is_ode, parse_definition, parse_ode_with};
+use mathcore::{Definitions, Method, OdeSystem, is_ode, parse_definition, parse_ode_with, system_field};
 
 fn ode(text: &str) -> OdeSystem {
     parse_ode_with(text, &Definitions::default()).unwrap_or_else(|e| panic!("{text}: {e}"))
@@ -399,4 +399,20 @@ fn rk4_follows_a_pendulum_close_to_energy_conservation() {
         let energy = state[1] * state[1] / 2.0 - state[0].cos();
         assert_close(energy, -(1f64.cos()), 0.0, 1e-9);
     }
+}
+
+#[test]
+fn a_system_in_x_y_z_is_a_field_in_space() {
+    // R3c: whatever order the equations come in, the field's components are x', y', z'
+    let field = system_field(&ode("y' = y - x*y/z, x' = 2*z/x, z' = z - 1/x")).expect("a field");
+    let at = field.at(&[1.0, 2.0, 4.0]);
+    assert_close(at[0], 8.0, 1e-12, 1e-12);
+    assert_close(at[1], 1.5, 1e-12, 1e-12);
+    assert_close(at[2], 3.0, 1e-12, 1e-12);
+    // time on the right: the field changes as it goes
+    let timed = system_field(&ode("x' = y, y' = z, z' = t")).unwrap_err();
+    assert!(timed.to_string().contains("uses t"), "{timed}");
+    // other names: which is which axis isn't said
+    let named = system_field(&ode("u' = v, v' = w, w' = u")).unwrap_err();
+    assert!(named.to_string().contains("u, v, w"), "{named}");
 }

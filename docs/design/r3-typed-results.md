@@ -90,8 +90,8 @@ they slot in later.
 - **R3d, `PlotKind` becomes a style, and the rule's audit.** Gradient, Tangent, Hessdet
   become operations; decisions 4 and 5 (tangent guards, `contour bold c`, `hessdet bold
   0`); every style listed with any hidden decision and its fix (recorded here). Old files
-  keep opening: a line whose look would change converts once on load to the explicit form
-  (as an old `lorenz` line did in 5e5); confirm with the user before building it.
+  are not converted (the user, 2026-12-10: "dont worry about old files for now"): a line
+  whose look changes simply draws the new way; a conversion on load can come later.
 - **R3e, ODEs** (decision 7). Systems as typed fields, time from the text, fields with
   `from`/`slopes`/`particles`, the fixed default range; the GPU flow tests
   (`--test flows -- --ignored`) after any change near `ode.rs`.
@@ -228,6 +228,12 @@ there, a test for the cause (not only the case).
   under it: an equation of one state now keeps time apart (ℝ × ℝ → ℝ, `typing.rs`), like a
   system with time on the right. The legend read `g arrows` as the product g·arrows: a
   field's trailing words are now upright (`display_math::TRAILING_WORDS`).
+- **A system in space draws arrows** (the user's report, after R3c): `arrows` under three
+  equations in x, y, z with no time on the right drew nothing ("a field in the plane: a
+  system of 2 variables"), though its type was ℝ³ → ℝ³ and a named `F(x, y, z)` had 3D
+  arrows. `ode::system_field` makes it the same `VectorField` (components in the axes'
+  order, whatever order the equations came in); `vector_arrows::arrows_field` is the one
+  lookup, read and redrawn. `slopes` stays in the plane.
 - **Left for R3e:** `from`, `slopes` and `particles` under a named field (only `arrows`
   draws one; the others say "write g as a system").
 - No regression line changed; test expectations moved to the new message in colormap.rs,
