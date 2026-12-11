@@ -822,3 +822,16 @@ Each test of `crates/mathcore/tests/properties.rs` alone, `PROPTEST_CASES=20000`
 | number_folding_agrees_with_f64 | 0.1 |
 
 Four tests are 62% of the time (2154 s): `exact_critical_points_make_the_gradient_zero` (658 s), `every_rational_function_is_integrated` (596 s), `rational_functions_are_integrated` (529 s) and `poly_factor_overflow_is_never_wrong` (371 s). The next seven (70-130 s) take about 730 s, and the other 104 together about 610 s. Cutting a test's cases or strength is the user's call, not made here; the ways to shorten the four are cheaper generators (smaller degrees and coefficients for the rational-function and critical-point inputs, which the properties draw wide) or splitting each into a cheap broad property and a deep one run only in the 20,000-case pass.
+
+### Cheaper generators for the four slow ones (2026-12-11)
+
+The same properties, the same case counts, smaller inputs (`crates/mathcore/tests/properties.rs`). Same command, one test at a time; the machine was shared with other agents again (the new times are noisy by up to about 1.5x too).
+
+| Test | Before (s) | After (s) | The generator now |
+|---|---:|---:|---|
+| exact_critical_points_make_the_gradient_zero | 657.6 | 176.1 | cubic surfaces (i + j ≤ 3, 10 coefficients) in −2..2; was quartics (15) in −3..3 |
+| every_rational_function_is_integrated | 596.4 | 105.1 | `light_poly(5)`: degree ≤ 4, coefficients in −5..5, denominators ≤ 3; was `small_poly` (degree ≤ 6, −9..9, denominators ≤ 5) |
+| rational_functions_are_integrated | 528.7 | 119.9 | numerator `light_poly(4)` (degree ≤ 3), pieces' powers 1..2 (was 1..3) |
+| poly_factor_overflow_is_never_wrong | 371.4 | 82.5 | `wide_quadratic`: degree ≤ 2, coefficients as wide as before (was degree ≤ 4); degree ≤ 3 took 174 s |
+
+What is lost: quartic surfaces (the exact search is still tried on cubics, whose gradients are two conics), degree-5 and 6 rational functions and cubes of a factor in a denominator, cubic and quartic factoring with coefficients near i128's edge (`poly_factors_multiply_back` and the planted-root properties still factor those, with small coefficients). The first still takes about 3 minutes: shortening it more means fewer cases or linear-only surfaces, the user's call.

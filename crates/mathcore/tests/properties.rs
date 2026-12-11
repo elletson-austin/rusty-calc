@@ -1347,10 +1347,30 @@ fn coefficient() -> impl Strategy<Value = Rational> {
 fn small_poly() -> impl Strategy<Value = Poly> {
     prop::collection::vec(coefficient(), 0..8).prop_map(|c| Poly::new(c).unwrap())
 }
+/// Polynomials of at most `terms` coefficients (degree below `terms`) in −5..5, with denominators up to 3, for the
+/// Polynomials of fewer than `terms` + 1 coefficients (degree up to `terms` − 1; 5 gives 4) in −5..5 and denominators up to 3, for the
+/// properties where a whole integration (or more) is done per case: the same shapes as
+/// `small_poly`, smaller, since the cost of Risch's integration grows steeply with degree
+/// and coefficient size (organization.md, "Property test times").
+fn light_poly(terms: usize) -> impl Strategy<Value = Poly> {
+    let coefficient = prop_oneof![
+        3 => (-5i128..6).prop_map(Rational::integer),
+        1 => (-5i128..6, 1i128..4).prop_map(|(n, d)| Rational::new(n, d).unwrap()),
+    ];
+    prop::collection::vec(coefficient, 0..=terms).prop_map(|c| Poly::new(c).unwrap())
+}
 
 /// Polynomials with coefficients anywhere in i128's range: where overflow happens.
 fn wide_poly() -> impl Strategy<Value = Poly> {
     prop::collection::vec(prop_oneof![coefficient(), i128_rational()], 0..6)
+        .prop_map(|c| Poly::new(c).unwrap())
+}
+
+/// `wide_poly` of degree up to 2: factoring is what costs, and it grows steeply with the
+/// degree where the coefficients are huge; overflow in the multiplications and the
+/// division is as likely at degree 2 (organization.md, "Property test times").
+fn wide_quadratic() -> impl Strategy<Value = Poly> {
+    prop::collection::vec(prop_oneof![coefficient(), i128_rational()], 0..4)
         .prop_map(|c| Poly::new(c).unwrap())
 }
 
@@ -1642,7 +1662,7 @@ proptest! {
     /// With coefficients anywhere in i128's range, factoring answers, and what it answers
     /// multiplies back to p wherever that can be worked out.
     #[test]
-    fn poly_factor_overflow_is_never_wrong(a in wide_poly()) {
+    fn poly_factor_overflow_is_never_wrong(a in wide_quadratic()) {
         if let Some(f) = a.factor()
             && let Some(back) = multiply_back(&f)
         {
@@ -2548,7 +2568,7 @@ proptest! {
     /// Every rational function (I3c2: with `rootsum` where ln and atan don't reach) is
     /// integrated, and the answer, root sums and all, differentiates back.
     #[test]
-    fn every_rational_function_is_integrated(numerator in small_poly(), denominator in small_poly(), x in -2.0f64..2.0) {
+    fn every_rational_function_is_integrated(numerator in light_poly(5), denominator in light_poly(5), x in -2.0f64..2.0) {
         if denominator.degree().is_none_or(|d| d == 0) {
             return Ok(());
         }
@@ -2576,8 +2596,8 @@ proptest! {
     /// quadratic factors is integrated, and the answer differentiates back.
     #[test]
     fn rational_functions_are_integrated(
-        numerator in small_poly(),
-        pieces in prop::collection::vec((-3i128..4, 0i128..5, prop::bool::ANY, 1u32..4), 1..3),
+        numerator in light_poly(4),
+        pieces in prop::collection::vec((-3i128..4, 0i128..5, prop::bool::ANY, 1u32..3), 1..3),
         x in -2.0f64..2.0,
     ) {
         // Q = Π (x − r)^k or (x² + b·x + c)^k: every residue is rational or quadratic over ℚ,
@@ -3254,12 +3274,14 @@ proptest! {
     }
 }
 
-/// A polynomial surface from a coefficient for each x^i·y^j, i + j ≤ 4.
+/// A polynomial surface from a coefficient for each x^i·y^j, i + j ≤ 3 (cubics: the exact
+/// search solves a system of two conics at worst, where quartics took 658 s a 20 000-case
+/// run; organization.md, "Property test times").
 fn polynomial_surface(coefficients: &[i64]) -> String {
     let mut terms = Vec::new();
     let mut at = 0;
-    for i in 0..=4 {
-        for j in 0..=(4 - i) {
+    for i in 0..=3 {
+        for j in 0..=(3 - i) {
             let c = coefficients[at % coefficients.len()];
             at += 1;
             if c != 0 {
@@ -3275,7 +3297,7 @@ proptest! {
     /// polynomial surface, each point makes both partials 0 (to 1e-9, evaluated in floats from
     /// the exact coordinates), and the answer is deterministic.
     #[test]
-    fn exact_critical_points_make_the_gradient_zero(coefficients in prop::collection::vec(-3i64..4, 15)) {
+    fn exact_critical_points_make_the_gradient_zero(coefficients in prop::collection::vec(-2i64..3, 10)) {
         let text = polynomial_surface(&coefficients);
         let f = parse(&text).unwrap();
         let surface = mathcore::parse_equation(&format!("z = {text}")).unwrap();
