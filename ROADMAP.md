@@ -7,8 +7,10 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-11)
 
-**Next:** round 19, designed (the plan in the coordinator's memory, "parallel-rounds"):
-R3 (opus) from R3d5 on; `0*x = e` and the slow inputs (C); div/curl at many points (D).
+**Next:** round 19 running (R3 (opus) from R3d5 on; `0*x = e` and the slow inputs (C);
+div/curl at many points (D)); round 20 designed (the coordinator's memory,
+"parallel-rounds"): what's left of R3 (opus); I3i, rootsums over a tower evaluated;
+guards decided by intervals with rational ends. Equilibria after R3.
 Most recent (round 18, 2026-12-11): C4k systems' cases nest, I3h rootsums over a tower,
 the possible bugs closed, focus for ODE solutions and contours; 2D contours are level lines
 again (no bands).
