@@ -194,9 +194,8 @@ variables, F of 62 to 381 nodes, `cargo test --release -p rusty-calc --test perf
   built once and then 2 to 3x faster per point, and break even near 700 to 900 points
   (`POINT_CROSSOVER` = 512, on the safe side). The render crate's grids (`eq.gradient_at`,
   duals) are tens to hundreds of points, on the right side of it; nothing there changed.
-  (3) div and curl at many points have no built-once Direct (`CompiledPartials` is for a
-  gradient), so the table says Jacobian at any count: unmeasured past 1 point, to revisit if
-  an arrow grid of them appears. (4) `hessdet` and the Hessian have no J path at a point.
+  (3) div and curl at many points: built once since round 19 (D2b below), crossover 256 points
+  (`FIELD_POINT_CROSSOVER`). (4) `hessdet` and the Hessian have no J path at a point.
 - **Stack.** The J path of `hessdet` and the Hessian is no deeper than the direct one (the
   same `diff`s side by side, never J of a J's text), and `stress.rs`
   `the_jacobian_path_of_the_hessian_determinant_fits_half_the_stack` runs it with
