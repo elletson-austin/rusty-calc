@@ -144,3 +144,18 @@ fn a_system_too_deep_for_its_cases_says_so() {
     let e = solve("a*x + b*y = c, 2*a*x + 2*b*y = d, x, y").expect_err("four levels");
     assert!(e.message.contains("can't state yet"), "{e}");
 }
+
+/// A zero coefficient keeps the parameter on the right as a case: `0*x = b` has no solutions
+/// except where b = 0 (every x). (The Todos line wrote `0*x = e`, but `e` is Euler's number:
+/// that equation really has no solutions.)
+#[test]
+fn a_zero_coefficient_leaves_the_right_side_as_a_case() {
+    assert_eq!(solved("0*x = b, x"), "no solutions; for b = 0: every x");
+    assert_eq!(solved("0*x = b^2, x"), "no solutions; for b = 0: every x");
+    assert_eq!(solved("0*x = b*c, x"), "no solutions; for b = 0: every x; for c = 0: every x");
+    assert_eq!(solved("0*x = 0, x"), "every x");
+    assert_eq!(solved("0*x = c - c, x"), "every x");
+    // e is the constant: -e is never 0
+    assert_eq!(solved("0*x = e, x"), "no solutions");
+    assert_eq!(solved("a*x = e, x"), "x = e/a {a ≠ 0}; for a = 0: no solutions");
+}

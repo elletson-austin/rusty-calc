@@ -840,3 +840,15 @@ Three follow-ups in `cas/solve.rs`, `cas/system.rs` and `cas/solve_cases.rs`.
 
 **Tests:** `tests/cases.rs` (the dropped root; the denominator; the second level),
 `systems.rs` (new expectations), `properties.rs`.
+
+## 0*x = e as built (round 19, 2026-12-11)
+
+Nothing needed fixing: the Todos line was a false alarm. `e` is Euler's number, so
+`solve(0*x = e, x)` is rightly `no solutions` (−e is never 0). With a parameter, C4j's
+`equation_cases` already gave the case: `solve(0*x = b, x)` is `no solutions; for b = 0:
+every x`, `0*x = b*c` has a case for each factor, `0*x = 0` and `0*x = c - c` are `every x`,
+and `a*x = e` is unchanged. Tests: `a_zero_coefficient_leaves_the_right_side_as_a_case`
+(tests/cases.rs) and four `solve` lines in the regression list (a new `solve; args` kind).
+Found on the side: `solve(x - x = e, x)` is the error "x doesn't occur in -e = 0: it holds
+for every x when -e is 0, for none otherwise", where `0*x = e` says "no solutions"; when
+the leftover is a decided nonzero constant that could say "no solutions" too (not changed).

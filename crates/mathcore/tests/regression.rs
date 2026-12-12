@@ -11,7 +11,9 @@
 //! When an answer changes on purpose, edit its line in `expected.txt` (one line per case,
 //! in order, comments and blank lines of `cases.txt` skipped) and say why in the commit.
 
-use mathcore::{MAX_LEVELS, compile, contour_levels, diff, expand_calculus, parse, simplify};
+use mathcore::{
+    Definitions, MAX_LEVELS, compile, contour_levels, diff, expand_calculus, parse, simplify, solve_with,
+};
 
 fn rust_answer(fields: &[&str]) -> String {
     let answer = match fields {
@@ -28,6 +30,9 @@ fn rust_answer(fields: &[&str]) -> String {
             let interval = if *interval == "auto" { None } else { Some(interval.parse().unwrap()) };
             let levels = contour_levels(&span, interval, MAX_LEVELS);
             Ok(levels.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>().join(","))
+        }
+        ["solve", args] => {
+            solve_with(&format!("solve({args})"), &Definitions::default()).map(|a| a.to_string())
         }
         other => panic!("unknown case: {other:?}"),
     };

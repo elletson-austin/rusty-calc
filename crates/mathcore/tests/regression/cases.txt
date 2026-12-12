@@ -4,6 +4,7 @@
 #   show; expr                    → simplify(expand_calculus(expr)), as text
 #   eval; expr; inputs; values    → the value at a point (inputs "-" = none)
 #   levels; lo,hi; interval|auto  → contour levels for values spanning lo..hi
+#   solve; args                   → the answer of solve(args), printed
 # After changing this file, add or remove the matching line in expected.txt.
 
 diff; x^3; x
@@ -138,3 +139,8 @@ levels; 3,3; auto
 levels; -7.3,-0.2; 0.5
 levels; 0,1; 0.3
 levels; 0,10; 1e-6
+
+solve; 0*x = b, x
+solve; 0*x = 0, x
+solve; 0*x = e, x
+solve; a*x = b, x
