@@ -16,6 +16,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [x] R1: one function, many plots (the editor: R1a, E1–E4)
   - [x] R2: named points (9c: a point's `dot` is dragged, its definition rewritten)
   - [ ] R3: typed results, full O3 (decided 2026-12-10, docs/design/r3-typed-results.md)
+    - [x] R3d5, R3f parametric surfaces, R3h type captions + `types on|off` (round 19)
+    - [ ] R3g shaped inputs (answers in r3-typed-results.md); named `S(u, v)` surfaces
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
 - [ ] O7–O8, the code review of 2026-12-02 (docs/design/organization.md, "O7 and O8";
       the list in ROADMAP.md, front O): ratchet tests (CLAUDE.md's length, file length,
@@ -122,15 +124,17 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] C4k (round 18): systems' cases nest (`x + y = a, x + y = b` → `no solutions; for
       a = b: x = b - y; y free`), drawn nested in the app; a root whose guard is decided
       false is dropped (`solve((b*c/d*d - b*c)*x = e, x)` no longer gives `x = e/0 {0 ≠ 0}`)
-- [ ] `solve(0*x = e, x)` says "no solutions", though every x solves it when e = 0
+- [x] `solve(0*x = e, x)`: a false alarm (`e` is Euler's number); `0*x = b` gives `no
+      solutions; for b = 0: every x` (round 19, tested)
       (`solve_plain`; found in round 18)
 - [x] `solve(x^3 = 2)` lists its two non-real roots, r·(−1 ± √3·i)/2 (round 17); k ≥ 4
       keeps the "not listed" note
 - [ ] `solve`: list the non-real roots of other powers (cos(2π/k) forms), if wanted
 - [x] The four slowest 20k properties: the user kept the hard inputs (quartic surfaces,
       degree 5–6 rational functions) with fewer cases (round 18; 2154 s → 1820 s)
-- [ ] Why a few inputs of those four take minutes each (the time is in them, not in the
-      number of cases; organization.md "Fewer cases, not smaller inputs")
+- [x] Why those four took minutes: no slow inputs; PROPTEST_CASES overrode their divisors.
+      Now `proptest_divided!` (uses proptest's hidden `proptest_helper!`: an upgrade may
+      break it); 1508 s to 199 s (round 19, organization.md)
 - [x] Legend: a solution's entry has no space before "from" (`y' = x - yfrom(0,3)`; round 18)
 - [ ] Legend: a solution's value at the cursor shows "–" where the curve is drawn
       (`y' = x - y from (0, 3)` at x = 1; seen in round 18's screenshot)
@@ -304,7 +308,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] D2: `jacobian(F)`; a J path beside each derivative operation, the faster chosen by benchmark and re-measured each round (derivatives.md, decision 6; round 11)
 - [x] A bare `jacobian(F)` row shows its matrix in the display column (round 12)
 - [x] hessdet's J path prints as the direct path does: it took f_ba from its own diff (round 12; derivatives.md, "U bundle")
-- [ ] div and curl at many points: no built-once Direct path; unmeasured past one point
+- [x] div and curl at many points: built once past 256 points (D2b, round 19; derivatives.md)
 
 ## Long-term ideas (not designed; the user's, 2026-12-11)
 - [ ] Notebook-style documents: prose and headings between rows, sections (perhaps each

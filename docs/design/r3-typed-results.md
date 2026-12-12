@@ -99,7 +99,9 @@ they slot in later.
   screenshots.
 - **R3g, shaped inputs** (O3 decision 7): R(θ) : ℝ → ℝ^(2×2) (evaluated to a matrix,
   `R(pi/4)*v`), f(A) for a matrix A, the top layer naming A's entries as scalars so
-  `Expr` never sees a matrix. What ℝ → ℝ^(2×2) draws, if anything: ask.
+  `Expr` never sees a matrix. **The user's answers (2026-12-11):** ℝ → ℝ^(2×2) draws
+  nothing (evaluated only, with its caption; a style may come later); f(A)'s shape comes
+  from the call site (`f([[1, 2], [3, 4]])`, caption `f : ℝ^(n×n) → ℝ`), no new syntax.
 - **R3h, types in the app** (decision 8): the caption line, `types on|off` (a `Command`,
   `HELP`, `RESERVED_NAMES`, the settings section, the round-trip properties);
   screenshots, looked at.

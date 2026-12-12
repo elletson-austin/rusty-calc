@@ -7,17 +7,16 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-11)
 
-**Next:** round 19 running; round 20 designed (memory, "parallel-rounds"): rest of R3
-(opus), I3i, guards by rational intervals. Equilibria after R3.
-Most recent (round 18, 2026-12-11): C4k systems' cases nest, I3h rootsums over a tower,
-the possible bugs closed, focus for ODE solutions and contours; 2D contours are level lines
-again (no bands).
+**Next:** round 20, designed (memory, "parallel-rounds"): R3g (opus), I3i, guards by
+rational intervals. Equilibria after R3.
+Most recent (round 19, 2026-12-11): R3d5, R3f parametric surfaces, R3h type captions;
+D2b div/curl at many points; the 20k proptests' divisors now apply (1508 s to 199 s).
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** C4k done (systems' cases nest). Next: `0*x = e` (holds at e = 0);
   roots in x that depend on parameters. Open: 16–38 digits?
-- **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals.
-  Next: div/curl over many points (the bare `jacobian(F)` row done, round 12).
+- **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals;
+  D2b (round 19): div/curl past 256 points built once. Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** the 2026-12-02 review's O7/O8 items done (O8j is `cargo
@@ -30,7 +29,7 @@ What each front offers next, alphabetically (details under "Fronts"):
   I3h residues of degree 3+ over a tower are a rootsum (round 18, `risch/extension.rs`).
   Next: evaluate such a rootsum (its body has ln x, eˣ, atan x in its coefficients).
 - **R, the model:** R3 decided 2026-12-10 (`r3-typed-results.md`); R3a–R3e done (R3d4 the
-  audit, answered). Next: R3d5 (no outline/∫∫ note; arrows on z = 0; "+" guards a search), R3f.
+  audit, answered), R3d5, R3f, R3h (round 19). Next: R3g.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
   exact critical points (round 14), Lagrange multipliers exact (round 15). Next: R3;
   more than two variables.
@@ -251,7 +250,9 @@ details are.
   tangent drawn whole (guards on its line), R3d4 the audit (the user's answers: no floor
   outline or ∫∫ note, arrows on z = 0, "+" writes a search's guards, contours stay
   automatic), R3e ODEs (time from the text, a named field is a system, range 0 to 10).
-  Next: R3d5 (building those answers), R3f parametric surfaces, R3g, R3h.
+  Round 19: R3d5 (those answers built), R3f parametric surfaces (u, v), R3h type captions
+  and `types on|off`. Next: R3g (the user's answers: R(t) is evaluated only; f(A)'s shape
+  from the call site), named `S(u, v)` surfaces.
 - Touches: every crate.
 
 **S: Course steps** (deadline: next semester's linear algebra, ODE and analysis courses)
