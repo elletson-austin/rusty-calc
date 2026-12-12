@@ -3581,3 +3581,24 @@ proptest! {
         }
     }
 }
+
+/// I3i: the evaluated rootsum over a tower differentiates to its integrand, at random points
+/// (the complex logs' branches never make the answer jump).
+fn tower_rootsum_derivative() -> &'static (mathcore::Compiled, mathcore::Compiled) {
+    static CELL: std::sync::OnceLock<(mathcore::Compiled, mathcore::Compiled)> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| {
+        let f = parse("(2*ln(x) + 3*x - 2*ln(x)^2 - 3*x*ln(x))/(ln(x)^3 - x^2*ln(x) - x^3)").unwrap();
+        let found = mathcore::antiderivative(&f, "x").unwrap().result;
+        (compile(&diff(&found, "x").unwrap(), &["x"]).unwrap(), compile(&f, &["x"]).unwrap())
+    })
+}
+
+proptest! {
+    #[test]
+    fn rootsum_over_a_tower_differentiates_to_its_integrand(x in 0.05f64..8.0) {
+        let (d_f, f) = tower_rootsum_derivative();
+        let (got, want) = (d_f.eval(&[x]), f.eval(&[x]));
+        prop_assume!(want.is_finite() && want.abs() < 1e6);
+        prop_assert!((got - want).abs() <= 1e-8 * (1.0 + want.abs()), "x = {}: {} vs {}", x, got, want);
+    }
+}

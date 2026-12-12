@@ -74,7 +74,7 @@ pub(crate) enum Node {
         hi: Box<Node>,
     },
     /// Σ over the roots of a polynomial (I3c2, `root_sum.rs`).
-    RootSum(Box<RootSumNode>),
+    RootSum(Box<CompiledRootSum>),
     /// The terms of f for the whole numbers from ⌊lo⌋ to ⌊hi⌋, added or multiplied, the
     /// variable in `slot` (7a). `terms` is how many there are when both bounds are constants.
     Sum {
@@ -393,7 +393,7 @@ pub(super) fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
             S::apply2(*func, a, b)
         }
         Node::Integrate { f, slot, lo, hi } => integrate(f, *slot, lo, hi, slots),
-        Node::RootSum(sum) => eval_root_sum(sum, slots),
+        Node::RootSum(sum) => eval_compiled_root_sum(sum, slots),
         Node::Sum { kind, f, slot, lo, hi, .. } => eval_sum(*kind, f, *slot, lo, hi, slots),
         Node::Piecewise { pieces, otherwise } => eval_piecewise(pieces, otherwise.as_deref(), slots),
         Node::Guarded(value, checks) => {
@@ -491,7 +491,9 @@ fn node_cost(node: &Node) -> f64 {
         Node::Integrate { f, lo, hi, .. } => {
             1.0 + node_cost(lo) + node_cost(hi) + NODE_COUNT as f64 * node_cost(f)
         }
-        Node::RootSum(sum) => root_sum_cost(sum),
+        Node::RootSum(sum) => {
+            root_sum_cost(&sum.sum) + sum.atoms.iter().map(|a| node_cost(&a.node)).sum::<f64>()
+        }
         // the term cap when the bounds move with the point (a short range costs less, the
         // worst case is what counts)
         Node::Sum { f, lo, hi, terms, .. } => {
@@ -546,5 +548,46 @@ fn numbers_worked_out(body: &Expr) -> Result<(Expr, bool)> {
 #[inline(never)]
 fn lower_sum_over_roots(poly: &Expr, var: &Var, body: &Expr, scope: &[String]) -> Result<Node> {
     let body = numbers_worked_out(body)?.0;
-    Ok(Node::RootSum(Box::new(lower_root_sum(poly, var, &body, scope)?)))
+    let inputs: Vec<&str> = scope.iter().map(String::as_str).collect();
+    let value_at = |g: &Expr, input: &str, x: f64| -> Result<f64> {
+        let f = compile(g, &inputs)?;
+        let mut slots = vec![0.0; f.slot_count];
+        let slot = scope.iter().rposition(|v| v == input).expect("the input is in scope");
+        slots[slot] = x;
+        Ok(eval_node(&f.root, &mut slots))
+    };
+    let sum = lower_root_sum(poly, var, &body, scope, &value_at)?;
+    let mut atoms = Vec::new();
+    for atom in sum.atoms() {
+        let f = compile(atom, &inputs)?;
+        atoms.push(AtomNode { node: f.root, slot_count: f.slot_count });
+    }
+    Ok(Node::RootSum(Box::new(CompiledRootSum { sum, atoms })))
+}
+
+/// A `rootsum`, with its atoms (functions of the inputs alone, I3i) compiled: their values at
+/// a point go to `eval_root_sum`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CompiledRootSum {
+    sum: RootSumNode,
+    atoms: Vec<AtomNode>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct AtomNode {
+    node: Node,
+    slot_count: usize,
+}
+
+fn eval_compiled_root_sum<S: Scalar>(compiled: &CompiledRootSum, slots: &mut [S]) -> S {
+    let values: Vec<S> = compiled
+        .atoms
+        .iter()
+        .map(|a| {
+            let mut scratch = slots.to_vec();
+            scratch.resize(a.slot_count.max(slots.len()), S::constant(0.0));
+            eval_node(&a.node, &mut scratch)
+        })
+        .collect();
+    eval_root_sum(&compiled.sum, slots, &values)
 }

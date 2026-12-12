@@ -1252,7 +1252,8 @@ fn root_sums_at_the_limits() {
         let f = compile(&top, &["x"]).expect("64 roots, each with an ln of degree 64");
         assert!(f.eval(&[0.5]).is_finite());
         assert!(compile(&parse("rootsum(z^65 + z + 1, z, z)").unwrap(), &["x"]).is_err());
-        assert!(compile(&parse("rootsum(z^2 + 1, z, ln(x^65 - z))").unwrap(), &["x"]).is_err());
+        // x^65 has no z and is past the whole powers expanded: an atom now (I3i), so ln(w - z) in w
+        assert!(compile(&parse("rootsum(z^2 + 1, z, ln(x^65 - z))").unwrap(), &["x"]).is_ok());
         assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     });
 }
@@ -1767,4 +1768,21 @@ fn exact_constrained_extrema_of_hostile_surfaces_answer_or_refuse_on_half_the_st
             });
         }
     }
+}
+
+#[test]
+fn root_sums_over_a_tower_are_bounded() {
+    // I3i: an ln of z and three functions at once: the monomials are counted and capped, the
+    // branch is shown continuous or refused, never a hang
+    on_small_stack(60, || {
+        let start = std::time::Instant::now();
+        for text in [
+            "rootsum(z^3 - z - 1, z, z*ln((x + z)^4*(ln(x) + z)^4*(atan(x) + z)^4))",
+            "rootsum(z^3 - z - 1, z, z*ln((x + z)^2*(ln(x) + z)^2*(atan(x) + z)^2*(e^x + z)^2))",
+            "rootsum(z^3 - z - 1, z, z*ln(ln(x)*x*z + atan(x)*z^2 + e^x))",
+        ] {
+            let _ = compile(&parse(text).unwrap(), &["x"]).map(|f| f.eval(&[0.5]));
+        }
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    });
 }

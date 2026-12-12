@@ -1069,3 +1069,35 @@ and exp levels alike: `log_part.rs`'s `root_sum`.
   its derivative, 2t + 3x − 2t² − 3xt over t³ − x²t − x³), and the same with eˣ and with atan x;
   1/(x(ln³x + ln x + 1)) → `rootsum(z^3 - 3*z/31 - 1/31, z, z*ln(…))`; 1/(e³ˣ − eˣ − 1) →
   `-x + rootsum(z^3 - z^2 + 9*z/23 - 1/23, z, z*ln(…))`.
+
+## I3i as built (2026-12-12)
+
+`numeric/root_sum.rs` evaluates (so plots) the rootsums over a tower that I3h produces,
+`Σ c·ln(ln x − c·x)`, the eˣ and atan x versions, and `1/(x(ln³x + ln x + 1))`'s: tests in
+`tests/rootsum_tower.rs`, which compare the evaluated answer's compiled derivative and a
+central difference with the integrand, and walk 2000 samples of an interval checking that
+neighbours differ by no more than the integrand's slope allows (no jump of a branch).
+
+- **Atoms.** A part of the body with no z that holds more than + − × ÷, whole powers, numbers and
+  inputs (`ln x`, `eˣ`, `atan x`, `sum(…)`, a power past 64) is an *atom*: compiled by
+  `compile.rs` like any expression, its value found once per point and handed to
+  `eval_root_sum` (`CompiledRootSum`; root_sum.rs can't import compile.rs, `layers.rs`). So
+  coefficients like `ln x` in the body, and `ln(1/x)`, evaluate; before they were refused.
+- **One generator.** An ln whose argument is a polynomial in z and one *generator* w (an input or
+  an atom) is the old formula with w for x: the roots of S(α, ·) in w, and
+  `ln|w − r| + i(atan((w − a)/b) − sign(b)π/2)`, continuous in w, so in x. This covers
+  1/(x(ln³x + ln x + 1)), 1/(e³ˣ − eˣ − 1), e^x/(…) and the substitution route's answers.
+- **Several generators** (x and ln x in `ln(ln x − c·x)`) have no closed form. The principal log is
+  used where it is *provably continuous* (`show_continuous`): per root α, Im S(α, ·) is one
+  monomial b·m(x) (every other coefficient real), m's factors being x, ln x, atan x or eˣ (zeros
+  0, 1, 0, none), and at each zero of m inside the domain (x > 0 if an ln x is there) Re S > 0
+  (or S = 0 there: a log singularity of the answer anyway). Then S(α, x) never meets the
+  negative reals. Otherwise compiling says "the branch of its ln can't be shown continuous
+  (why)": several imaginary terms, a factor whose zeros aren't known, several inputs, a
+  crossing. A wrong number is never given. The three tower examples above pass the proof; the
+  general case (an unwound log along the path) is the open part.
+- **Real.** The sum takes real parts over all the roots, conjugate pairs adding to a real
+  number; the imaginary parts aren't summed, so nothing is checked at run time.
+- **Limits.** At most three generators in one ln, at most 64² monomials, degree ≤ 64 in each.
+- **What changed in old tests:** `ln(z*x*y)` now says "several inputs"; `sum(…)` and `ln(1/x)` in
+  a body (no z) evaluate; stress's `x^65` in an ln is an atom, so evaluates.

@@ -52,7 +52,8 @@ fn what_cannot_be_evaluated_says_so() {
         ("rootsum((z - 1)^2, z, z)", "repeated root"),
         ("rootsum(z^2 + x, z, z)", "polynomial in its variable"),
         ("rootsum(2, z, z)", "no roots"),
-        ("rootsum(z^3 + 1, z, ln(z*x*y))", "ln of more than one variable"),
+        // two inputs in one ln: its branch can't be shown continuous (I3i; was "more than one variable")
+        ("rootsum(z^3 + 1, z, ln(z*x*y))", "several inputs"),
     ] {
         let found = compile(&p(text), &["x", "y"]).map(|_| ());
         let message = found.expect_err(text).message;
@@ -82,10 +83,8 @@ fn more_of_what_cannot_be_evaluated() {
         ("rootsum(z^2 - 2, z, min(z, 1))", "not min"),
         ("rootsum(z^2 - 2, z, abs(z))", "not abs"),
         ("rootsum(z^2 - 2, z, rootsum(w^2 - 1, w, w*z))", "not rootsum"),
-        ("rootsum(z^2 - 2, z, sum(k, k, 1, 3))", "not sum"),
         ("rootsum(z^70 - 2, z, z)", "degree above 64"),
         ("rootsum(z^2 - 2, z, ln(0*z))", "ln of 0"),
-        ("rootsum(z^2 - 2, z, ln(1/x))", "isn't a polynomial in its variable"),
         ("rootsum(z^2 - 2, z, i)", "imaginary unit"),
     ] {
         let message = compile(&p(text), &["x"]).map(|_| ()).expect_err(text).message;
@@ -107,4 +106,21 @@ fn a_function_of_no_variable_in_the_body_is_a_number() {
     assert_close(f.eval(&[3.0]), expected, 1e-13, 0.0);
     // still refused where it depends on the root or on x
     assert!(compile(&p("rootsum(z^2 + 1, z, sin(z))"), &[]).is_err());
+}
+
+#[test]
+fn a_part_without_the_root_may_hold_any_function() {
+    // I3i: a sum, ln x, eˣ with no z in it is an atom, worked out once per point
+    assert_close(value("rootsum(z^2 - 2, z, sum(k, k, 1, 3))"), 12.0, 1e-14, 0.0);
+    let f = compile(&p("rootsum(z^2 - 2, z, z^2*ln(x) + e^x)"), &["x"]).unwrap();
+    assert_close(f.eval(&[2.0]), 4.0 * 2f64.ln() + 2.0 * 2f64.exp(), 1e-13, 0.0);
+    // but not a function of the root
+    assert!(compile(&p("rootsum(z^2 - 2, z, sin(z)*ln(x))"), &["x"]).is_err());
+}
+
+#[test]
+fn ln_of_a_function_of_x_alone_is_an_atom() {
+    // was refused as "isn't a polynomial in its variable": ln(1/x) has no z
+    let f = compile(&p("rootsum(z^2 - 2, z, ln(1/x))"), &["x"]).unwrap();
+    assert_close(f.eval(&[2.0]), -2.0 * 2f64.ln(), 1e-13, 0.0);
 }
