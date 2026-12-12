@@ -83,7 +83,7 @@ pub use cas::stationary::{
 };
 pub use cas::system::{MAX_SYSTEM, MAX_SYSTEM_WORK, SystemSolutions, solve_system};
 pub use cas::trig_integrals::MAX_TRIG_POWER;
-pub use exact::{Field, Integer, MAX_BITS, ModP, Rational};
+pub use exact::{Field, Integer, Interval, MAX_BITS, ModP, Precision, Rational};
 pub use lang::components::{MARK as FIELD_MARK, component_name, rewrite_fields, rewrite_values};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{

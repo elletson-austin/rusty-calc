@@ -246,9 +246,12 @@ fn open_conditions_stay() {
         undone("sin(e^x) = 1/2, x"),
         "x = ln(2*pi*n + pi/6) {2*pi*n + pi/6 > 0} or x = ln(2*pi*n + 5*pi/6) {2*pi*n + 5*pi/6 > 0} {n in Z}"
     );
-    // π − 4 < 0, but Canon doesn't know the sign of a + b·π yet
-    assert_eq!(solved_text("sqrt(x) = pi - 4, x"), "x = (pi - 4)^2 {pi - 4 ≥ 0}");
-    assert_eq!(solved_text("asin(x) = 1/2, x"), "x = sin(0.5) {-pi/2 ≤ 0.5 ≤ pi/2}");
+    // π − 4 < 0, decided by an interval (Canon doesn't know the sign of a + b·π): the root
+    // fails its guard, so there are none
+    assert_eq!(solved_text("sqrt(x) = pi - 4, x"), "no solutions");
+    assert_eq!(solved_text("sqrt(x) = pi - 3, x"), "x = (pi - 3)^2");
+    // -π/2 ≤ 0.5 ≤ π/2 is decided by the intervals, so no guard is left
+    assert_eq!(solved_text("asin(x) = 1/2, x"), "x = sin(0.5)");
 }
 
 #[test]

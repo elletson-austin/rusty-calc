@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::cas::canon::{Canon, Piece, add_implied};
+use crate::cas::enclose;
 use crate::cas::poly::Poly;
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, free_vars, size};
 use crate::lang::number::Number;
@@ -216,7 +217,7 @@ fn lost(before: &BTreeSet<Piece>, result: &Expr) -> Option<Vec<Condition>> {
 }
 
 /// A piece as the condition it means (`None` if it doesn't print).
-fn condition_of(piece: &Piece) -> Option<Condition> {
+pub(crate) fn condition_of(piece: &Piece) -> Option<Condition> {
     Some(match piece {
         Piece::NonZero(c) => Condition::NonZero(c.to_expr()?),
         Piece::Defined(c) => defined(c.to_expr()?),
@@ -334,17 +335,19 @@ fn always_holds(guard: &Condition) -> bool {
 
 /// Whether a guard with no variables holds (`Some(true)`) or fails (`Some(false)`), worked
 /// out exactly, by the sign Canon knows (`Canon::exact_sign`: exact numbers and terms like
-/// 2π); `a < b` is decided by the sign of a − b. `None` when it has variables, or a sign
-/// that isn't known exactly (sin(1) ≠ 0, π − 3 > 0): such a guard is kept, which is never
+/// 2π); `a < b` is decided by the sign of a − b. Where Canon doesn't know it (sin(1) ≠ 0,
+/// π − 3 > 0), by an interval with rational ends around the value (`enclose.rs`): decided
+/// when 0 isn't inside. `None` when it has variables, or the interval keeps 0 (a value too
+/// close to 0 to tell, or not exactly 0 by a proof): such a guard is kept, which is never
 /// wrong, only wordy. Not decided in floats (O2): f64 says sin(π) ≠ 0, and
-/// `sin(pi)/sin(pi)` lost its guard. Deciding more by intervals with rational ends is a
-/// later Track C step. A number known not to be real (`Canon::is_non_real`, C4b) isn't 0,
-/// and a comparison of one fails: an order is only for real numbers.
+/// `sin(pi)/sin(pi)` lost its guard. A number known not to be real (`Canon::is_non_real`,
+/// C4b) isn't 0, and a comparison of one fails: an order is only for real numbers.
 pub(crate) fn decided(guard: &Condition) -> Option<bool> {
     if guard.exprs().iter().any(|e| !free_vars(e).is_empty()) {
         return None;
     }
-    let sign = |e: &Expr| Canon::of(e)?.exact_sign();
+    // exactly where Canon knows it, else by an interval around the value (`enclose.rs`)
+    let sign = |e: &Expr| Canon::of(e).and_then(|c| c.exact_sign()).or_else(|| enclose::sign(e));
     // a + b·i with b ≠ 0 (C4b): not 0, and not to be compared
     let non_real = |e: &Expr| Canon::of(e).is_some_and(|c| c.is_non_real());
     match guard {
@@ -359,7 +362,7 @@ pub(crate) fn decided(guard: &Condition) -> Option<bool> {
             Some(all)
         }
         // a number is defined; anything else here is a call kept as it is (tan(π/2))
-        Condition::Defined(e) => sign(e).map(|_| true),
+        Condition::Defined(e) => sign(e).map(|_| true).or_else(|| enclose::is_defined(e).then_some(true)),
         // an exact number is whole or not; π and √2 aren't decided (C4c)
         Condition::Integer(e) => Canon::of(e)?.exact_number().map(|q| q.is_integer()),
     }

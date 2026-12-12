@@ -8,11 +8,13 @@
 
 mod field;
 mod integer;
+mod interval;
 mod modp;
 mod nat;
 mod rational;
 
 pub use field::Field;
 pub use integer::{Integer, MAX_BITS};
+pub use interval::{Interval, Precision};
 pub use modp::{ModP, mul_mod, pow_mod};
 pub use rational::Rational;

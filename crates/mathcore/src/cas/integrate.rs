@@ -28,16 +28,17 @@
 use crate::cas::apart::apart;
 use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
 use crate::cas::canon::{Canon, Piece};
+use crate::cas::enclose;
 use crate::cas::factor::over_one_denominator;
 use crate::cas::poly::Poly;
 use crate::cas::quadratic_power::quadratic_power;
 use crate::cas::risch::rational::integrate_rational;
 use crate::cas::risch::{Decided, decide};
-use crate::cas::simplify::simplify;
+use crate::cas::simplify::{condition_of, simplify};
 use crate::cas::trig_integrals::{product_to_sum, trig_power};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Constant, Expr, Func, Var, free_vars, size};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Var, free_vars, size};
 use crate::lang::number::Number;
 
 /// How deep u-substitution and parts may call the integrator again.
@@ -150,11 +151,14 @@ pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
 /// 5): f is defined everywhere (it has no piece that must be defined, so it's continuous on
 /// any [lo, hi]), and so is the answer (∫₀¹ sin(x·t) dt = (1 − cos x)/x is right only for
 /// x ≠ 0, where the integral is 0 at x = 0). `None` otherwise: the caller keeps the numeric
-/// integral.
+/// integral. Also where f has pieces that must be defined (1/t: t ≠ 0) but they all hold
+/// over [lo, hi], bounds that are numbers: an interval around each piece with t as the whole
+/// range keeps off the failing values (`enclose::holds_between`: ∫₁² 1/t = ln 2, where
+/// ∫₋₁¹ 1/t stays numeric).
 #[must_use]
 pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Option<Expr> {
     Var::new(t).ok()?;
-    if !defined_everywhere(f) {
+    if !defined_everywhere(f) && !defined_between(f, t, lo, hi) {
         return None;
     }
     let antiderivative = antiderivative(f, t).ok()?.result;
@@ -168,15 +172,31 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Option<Expr> {
 /// with no variable (x/2 notes 2 ≠ 0) is the same at every point, so it can't make an
 /// answer wrong on part of an interval.
 fn defined_everywhere(e: &Expr) -> bool {
+    varying_pieces(e).is_some_and(|pieces| pieces.is_empty())
+}
+
+/// The pieces of `e` that have a variable (what must be defined at some points and not
+/// others); `None` when `e` has no canonical form or is guarded.
+fn varying_pieces(e: &Expr) -> Option<Vec<Piece>> {
     let mut pieces = std::collections::BTreeSet::new();
     let has_variables = |c: &Canon| c.to_expr().is_none_or(|e| !free_vars(&e).is_empty());
     let varies = |piece: &Piece| match piece {
         Piece::NonZero(c) | Piece::Defined(c) | Piece::Integer(c) => has_variables(c),
         Piece::Holds(sides, _) => sides.iter().any(has_variables),
     };
-    Canon::of_noting(e, &mut pieces).is_some()
-        && !pieces.iter().any(varies)
-        && !matches!(e, Expr::Guarded(..))
+    Canon::of_noting(e, &mut pieces)?;
+    if matches!(e, Expr::Guarded(..)) {
+        return None;
+    }
+    Some(pieces.into_iter().filter(|piece| varies(piece)).collect())
+}
+
+/// Whether every piece of `f` that has a variable holds at every `t` from `lo` to `hi`
+/// (decision 5's "deciding [a, b] avoids the trouble", by the intervals of `enclose`).
+fn defined_between(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
+    let Some(pieces) = varying_pieces(f) else { return false };
+    let conditions: Option<Vec<Condition>> = pieces.iter().map(condition_of).collect();
+    conditions.is_some_and(|conditions| enclose::holds_between(&conditions, t, lo, hi))
 }
 
 /// A factor of a term and its whole power: (x + 1)⁻¹ is (x + 1, −1).

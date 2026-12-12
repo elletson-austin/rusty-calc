@@ -346,6 +346,12 @@ pub(crate) fn add_formula_roots(
     match c {
         [] | [_] => {
             let at = c.first().map(shown).transpose()?.unwrap_or_else(|| number(0));
+            // x is gone, and what's left is a constant decided not 0 (`x - x = e`): a
+            // contradiction, proven, so "none" (decision 4's second kind), as `0*x = e`
+            // is. A constant not decided (it may be 0) is "can't tell", the error.
+            if decided(&Condition::NonZero(at.clone())) == Some(true) {
+                return Ok(());
+            }
             return Err(MathError::new(format!(
                 "solve: {x} doesn't occur in {at} = 0: it holds for every {x} when {at} is 0, for none otherwise"
             )));

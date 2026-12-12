@@ -89,18 +89,19 @@ fn nested_cases_are_bounded() {
     assert!(text.matches("; for ").count() <= 8, "{text}");
 }
 
+/// (k, not e: e is Euler's number, a constant decided nonzero, so `0 = e` has no solutions.)
 /// C4k: a root whose guard is decided false is dropped. The coefficient of x in
 /// `(b*c/d*d - b*c)*x = e` is 0 where d ≠ 0 (Canon leaves it unreduced, simplifying makes it
-/// `0`), so undoing's root `e/0 {0 ≠ 0}` is no root. What is left is `0 = e`, an equation
-/// among the parameters, said so rather than "no solutions" (it holds where e = 0).
+/// `0`), so undoing's root `k/0 {0 ≠ 0}` is no root. What is left is `0 = k`, an equation
+/// among the parameters, said so rather than "no solutions" (it holds where k = 0).
 #[test]
 fn a_root_whose_guard_is_decided_false_is_dropped() {
-    for input in ["(b*c/d*d - b*c)*x = e, x", "(d/d - 1)*x = e, x"] {
+    for input in ["(b*c/d*d - b*c)*x = k, x", "(d/d - 1)*x = k, x"] {
         let answer = solve(input).map(|a| a.to_string());
         let shown = format!("{answer:?}");
         assert!(!shown.contains("0 ≠ 0") && !shown.contains("e/0"), "{input}: {shown}");
-        let message = answer.expect_err("0 = e is not a root of anything");
-        assert!(message.message.contains("holds for every x when -e is 0"), "{input}: {message}");
+        let message = answer.expect_err("0 = k is not a root of anything");
+        assert!(message.message.contains("holds for every x when -k is 0"), "{input}: {message}");
     }
 }
 

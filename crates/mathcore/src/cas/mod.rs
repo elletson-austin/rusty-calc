@@ -10,6 +10,7 @@
 pub(crate) mod apart;
 pub(crate) mod calculus;
 pub(crate) mod canon;
+pub(crate) mod enclose;
 pub(crate) mod factor;
 pub(crate) mod fraction_free;
 pub(crate) mod integrate;

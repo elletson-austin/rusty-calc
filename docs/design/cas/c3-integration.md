@@ -163,3 +163,48 @@ arguments are read there with `split_tuple` and `parse_with` (the Command holds 
 answer is not parsed from `integrate`'s worked-out result, which has lost the integrand), so
 the one-variable rule of `integrate(f)` is written twice (here and in `work_out.rs`). Steps
 are in recording order, outermost method first.
+
+## Intervals as built (2026-12-12)
+
+Guards with no variables (`sin(1) ≠ 0`, `π − 3 > 0`) were decided only where `Canon::exact_sign`
+knew the sign; the rest were kept. They are now decided by an interval with rational ends
+when `exact_sign` can't, and the same intervals decide decision 5's definite integral.
+
+- **`exact/interval.rs`**: `Interval` {lo, hi: `Rational`} and `Precision(bits)`, whose methods
+  are the operations: `add`, `sub`, `mul`, `recip`, `div`, `pow` (whole k), `abs`, `sqrt`,
+  `exp`, `ln`, `atan`, `sin`, `cos`, `pi`. Every result's ends are rounded outward to `bits`
+  significant bits (an end over twice that size is cut: down for lo, up for hi), so sizes are
+  bounded where fractions would grow without limit. Everything returns `None` instead of a
+  wrong or unbounded answer. `Integer::sqrt_floor` (the one floor root, next to
+  `sqrt_exact`) is what `sqrt` scales a fraction up for.
+- **The series, each with its remainder bound** (all stop when the bound is under 2^-bits;
+  `MAX_TERMS` = 4000): exp, sin, cos sum yᵏ/k! and the tail from term n on is at most
+  2·uⁿ/n! once n + 1 ≥ 2u (u = the largest |y|); atan and atanh sum y^(2k+1)/(2k+1), tail at
+  most 2·u^(2n+1) for u ≤ 1/2. π is Machin (16·atan(1/5) − 4·atan(1/239)), ln 2 = 2·atanh(1/3).
+  `exp` halves the argument to ≤ 1/2 and squares back (extra bits for the squarings; |x| ≤ 1024,
+  past that `None`); `ln q` writes q = y·2^m (y in (1/2, 2)) and sums atanh((y − 1)/(y + 1)),
+  |argument| < 1/3, plus m·ln 2; `atan q` halves twice with t/(1 + √(1 + t²)) (q > 1 goes
+  through π/2 − atan(1/q)); `sin`/`cos` subtract k·π/2 (|k| ≤ 2²⁰, else `None`; an
+  interval wider than 1 is [−1, 1]) and sum the series for |r| ≲ 1.3. exp, ln, atan are
+  monotone, so an interval's value is from its two ends.
+- **`cas/enclose.rs`**: `Expr` → `Interval` (numbers, π, e, + − × ÷, whole and real powers,
+  min/max, and the calls sin cos tan cot sec csc exp ln log sqrt atan abs sinh cosh tanh asin
+  acos; anything else, or a variable, or `i`, is `None`). `sign(e)` tries 64, 128 and 256 bits
+  and answers when 0 is outside the interval, else `None`: "can't tell", the guard kept. It never
+  answers "equal": an interval can't prove a value is 0 (sin²1 + cos²1 − 1 keeps its guard).
+  `simplify::decided` asks `Canon::exact_sign` first, then `enclose::sign`; a `Defined` guard
+  is also true when the enclosure exists at all (so `tan(π/2)`, whose cos holds 0, stays).
+- **The definite integral** (`integrate::definite`): when f has pieces with `t` that must be
+  defined (1/t: t ≠ 0), they are checked over the whole range of the bounds (`enclose::holds_between`:
+  each side enclosed with `t` as the hull of the two bounds' intervals; `≠ 0` and `<`/`>` need
+  the interval to keep off 0, `≤`/`≥` may touch). Number bounds only (a bound with a variable
+  is not enclosed, so it stays numeric). Then F(b) − F(a) as before, which must come out
+  unguarded. ∫₁² 1/x = ln 2, ∫₋₂⁻¹ 1/x = −ln 2, ∫₀¹ tan = −ln|cos 1|; ∫₋₁¹ 1/x, ∫₀¹ 1/x,
+  ∫₃⁴ 1/(x − π), ∫₀² tan stay numeric. `Canon` got `|q|` for an exact number (`abs(2)` is 2),
+  what F(2) − F(1) = ln|2| − ln|1| needed to print as ln 2.
+- **`solve(x - x = e, x)`** (decision 4: a proven contradiction is "none"): the equation with
+  no x left and a constant decided nonzero (`cas/solve.rs`, `add_formula_roots`) is "no
+  solutions", as `0*x = e` was (e is Euler's number; `solve(x - x = sin(1), x)` too). A constant
+  not decided keeps the error; so does one with parameters (`x - x = a`).
+- **Found:** `tests/cases.rs` used `e` as a parameter in `(d/d - 1)*x = e`; it is Euler's
+  number, so it now says "no solutions", and the test uses `k`.

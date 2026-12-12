@@ -6,7 +6,7 @@ use super::*;
 
 /// f(arg) as an exact number, where it's one by an identity: f(0) for the functions that
 /// are 0 or 1 there (what F(b) − F(a) leaves when a bound is 0: sin(0), cos(0), e⁰), and
-/// ln(1) = 0, ln(e) = 1 (log is the natural log here too: d/dx eˣ once printed ln(e)·eˣ),
+/// |q| for an exact number q, ln(1) = 0, ln(e) = 1 (log is the natural log here too: d/dx eˣ once printed ln(e)·eˣ),
 /// and the six trig functions at multiples of π/2 (`trig_at_quarter_turn`: sin(π) = 0,
 /// what F(π) − F(0) leaves). Every one is defined there, so no condition is lost
 /// (tan(π/2) stays as it is). `None` for everything else.
@@ -26,11 +26,16 @@ pub(super) fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
         | Func::Atanh
         | Func::Sqrt
         | Func::Cbrt
-        | Func::Abs
         | Func::Sign
         | Func::Floor
         | Func::Ceil
         | Func::Erf => is(0).then_some(zero),
+        // |q| for an exact number (what ∫₁² 1/x leaves: ln|2| − ln|1|)
+        Func::Abs => match arg.as_number() {
+            Some(Number::Exact(q)) if q.signum() < 0 => Some(Number::Exact(-q)),
+            Some(number @ Number::Exact(_)) => Some(number.clone()),
+            Some(Number::Approx(_)) | None => None,
+        },
         Func::Cosh | Func::Exp | Func::Sech | Func::Erfc | Func::Factorial => is(0).then_some(one),
         // no identity used here (some have values elsewhere: acos(1) = 0, Γ(1) = 1)
         Func::Acos

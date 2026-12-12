@@ -94,6 +94,10 @@ reading and working out, inside today's crate, same behavior) and O2b (the move 
 3. **The CAS's floats are fixed inside O2**, not accepted: `always_holds` and `meaning`
    become exact first, so the compiler enforces "the CAS never touches floats" from the
    day the crates exist (`cas` would not depend on `numeric`).
+   **As built (2026-12-12):** `always_holds` became exact in O2a (Canon's `exact_sign`); what
+   it couldn't tell (sin(1) ≠ 0, π − 3 > 0) is now decided by intervals with rational ends,
+   `exact/interval.rs` and `cas/enclose.rs`, still no floats (c3-integration.md, "Intervals as
+   built").
 
 **O5 as built** (2026-11-24). Measured first (debug, warm, 20 cores): `cargo test` took
 ~57 s, and three stress tests set the wall time: mathcore's deepest expressions (27 s),

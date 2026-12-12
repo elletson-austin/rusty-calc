@@ -686,8 +686,21 @@ fn definite_integrals_are_exact_where_f_is_defined_everywhere() {
     assert_eq!(p("integrate(x^2, x, 0, 1)").to_string(), "1/3");
     assert_eq!(p("integrate(cos(t), t, 0, x)").to_string(), "sin(x)");
     assert_eq!(p("integrate(t*x, t, 0, 1)").to_string(), "x/2");
-    // f undefined somewhere (1/t at 0): numeric, though ln 2 is right here
-    assert!(matches!(p("integrate(1/t, t, 1, 2)"), Expr::Integrate { .. }));
+    // f undefined somewhere (1/t at 0) but not on [1, 2]: exact too, since the intervals of
+    // `enclose` keep off the hole (C3 decision 5, "Intervals as built")
+    assert_eq!(p("integrate(1/t, t, 1, 2)").to_string(), "ln(2)");
+    assert_eq!(p("integrate(1/t, t, -2, -1)").to_string(), "-ln(2)");
+    assert_eq!(p("integrate(1/t, t, 2, 1)").to_string(), "-ln(2)");
+    assert_eq!(p("integrate(tan(t), t, 0, 1)").to_string(), "-ln(abs(cos(1)))");
+    // the hole inside [a, b], at an end or at a number the bounds only enclose: numeric
+    assert!(matches!(p("integrate(1/t, t, -1, 1)"), Expr::Integrate { .. }));
+    assert!(matches!(p("integrate(1/t, t, 0, 1)"), Expr::Integrate { .. }));
+    assert!(matches!(p("integrate(1/(t - pi), t, 3, 4)"), Expr::Integrate { .. }));
+    assert!(matches!(p("integrate(tan(t), t, 0, 2)"), Expr::Integrate { .. }));
+    assert!(matches!(p("integrate(1/sqrt(t), t, 0, 1)"), Expr::Integrate { .. }));
+    // a bound with a variable: the hole can't be ruled out
+    assert!(matches!(p("integrate(1/t, t, 1, x)"), Expr::Integrate { .. }));
+    assert_eq!(p("integrate(1/(t - pi), t, 4, 5)").to_string(), "ln(abs(pi - 5)) - ln(abs(pi - 4))");
     // ∫₋₁¹ 1/x² diverges: F(1) − F(−1) = −2 would be wrong
     assert!(matches!(p("integrate(1/x^2, x, -1, 1)"), Expr::Integrate { .. }));
     // f is, but the answer isn't: (1 − cos x)/x has a hole at 0 the integral doesn't

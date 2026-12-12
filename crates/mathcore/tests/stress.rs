@@ -225,11 +225,12 @@ fn repeated_derivatives_stop_before_they_explode() {
 
 #[test]
 fn nested_integrals_have_a_cost_limit() {
-    // √: not defined everywhere, so these stay numeric when read (C3; x + a would be exact)
+    // √|v|: no antiderivative is found, so these stay numeric when read (C3; x + a, and √v, whose
+    // guard holds on [0, 1], are exact)
     let nest = |levels: usize| {
         let mut text = "x".to_string();
         for v in ["a", "b", "c", "d", "f"].iter().take(levels) {
-            text = format!("integrate({text} + sqrt({v}), {v}, 0, 1)");
+            text = format!("integrate({text} + sqrt(abs({v})), {v}, 0, 1)");
         }
         text
     };
@@ -1823,5 +1824,35 @@ fn shaped_calls_of_hostile_arguments_answer_or_refuse_on_half_the_stack() {
                 assert!(depth(&e) <= MAX_DEPTH);
             }
         });
+    }
+}
+
+#[test]
+fn interval_guards_have_a_cost_limit() {
+    // the guards of constants are decided by intervals (cas/enclose.rs), whose series cost
+    // more than the exact signs: the deepest nests of sin, exp, ln and atan, and a long sum
+    // of them, on a 1 MB stack, quickly (an expression with too many series is "can't tell")
+    let shapes: [fn(usize) -> String; 5] = [
+        |n| format!("{}1{}", "sin(".repeat(n), ")"),
+        |n| format!("{}1{}", "ln(1 + ".repeat(n), ")"),
+        |n| format!("{}1{}", "atan(".repeat(n), ")"),
+        |n| format!("{}1{}", "exp(1/".repeat(n), ")"),
+        |n| (1..=n).map(|k| format!("sin({k})")).collect::<Vec<_>>().join(" + "),
+    ];
+    for make in shapes {
+        let guarded = deepest_accepted(|n| {
+            let text = make(n);
+            format!("x*(({text}) - 7)/(x*(({text}) - 7))")
+        });
+        let integrated = deepest_accepted(|n| {
+            let text = make(n);
+            format!("integrate(1/(t + 1) + ({text}) - ({text}), t, 1, 2)")
+        });
+        let shown = guarded.chars().take(40).collect::<String>();
+        let simplified =
+            on_small_stack(60, move || mathcore::simplify(&parse(&guarded).unwrap()).to_string());
+        assert!(!simplified.is_empty(), "{shown}");
+        let integral = on_small_stack(60, move || parse(&integrated).map(|e| e.to_string()));
+        assert!(integral.is_ok(), "{shown}");
     }
 }

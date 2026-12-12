@@ -1,0 +1,256 @@
+//! Guards with no variables decided by intervals with rational ends (docs/design/cas/
+//! c3-integration.md, "Intervals as built"; organization.md, "O2 discussion": the CAS has no
+//! floats). `Canon::exact_sign` knows the sign of an exact number and of terms like 2π;
+//! what it can't tell (π − 3 > 0, sin(1) ≠ 0) is enclosed here: an expression is worked
+//! out as an `Interval` (`exact::interval`), at a few growing precisions, and has a sign
+//! when 0 isn't inside. 0 inside at every precision is "can't tell" (`None`), and the guard
+//! is kept, as it always was. Nothing here says "equal": an interval can't prove a value is 0.
+//!
+//! The same evaluation, with one variable standing for an interval, tells whether a piece a
+//! function must have defined holds all over [a, b] (`holds_between`), for the exact
+//! definite integral (C3, decision 5).
+
+use std::cmp::Ordering;
+
+use crate::exact::{Interval, Precision, Rational};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, Rel, children};
+use crate::lang::number::Number;
+
+/// The precisions (significant bits of an interval's ends) tried in turn: a guard that 0 is
+/// still inside at the last is "can't tell". Three, so the work is bounded.
+const LEVELS: [u64; 3] = [64, 128, 256];
+
+/// The most expensive nodes (a series each: sin, exp, ln, π, a real power, …) in one expression
+/// that is enclosed; one with more is "can't tell". Nested logs of logs would otherwise cost
+/// seconds a guard (organization.md: expensive work has a cost limit; `tests/stress.rs`).
+const MAX_SERIES: usize = 6;
+
+/// The variable that stands for an interval, if any: (name, its range).
+type Env<'a> = Option<(&'a str, &'a Interval)>;
+
+/// The sign of `e`, a real number with no variables, when an interval around it excludes
+/// 0; `None` when it has variables, isn't a real number we can enclose, or is too close to 0
+/// to tell. Never `Equal`.
+#[must_use]
+pub(crate) fn sign(e: &Expr) -> Option<Ordering> {
+    if series(e) > MAX_SERIES {
+        return None;
+    }
+    LEVELS.iter().find_map(|&bits| value(e, Precision::new(bits), None)?.sign())
+}
+
+/// Whether `e` (no variables) can be worked out as a real number: nothing in it divides by
+/// something that may be 0, takes the log or root of something that may be negative, …
+#[must_use]
+pub(crate) fn is_defined(e: &Expr) -> bool {
+    series(e) <= MAX_SERIES && LEVELS.iter().any(|&bits| value(e, Precision::new(bits), None).is_some())
+}
+
+/// Whether every condition holds at every point of the range of `t` from `lo` to `hi`
+/// (bounds with no variables, in either order): each of its sides enclosed with `t` as that
+/// whole range. A condition that only touches (x ≥ 0 over [0, 1]) is allowed where it's
+/// not strict; a `≠ 0` or a `>` needs the interval to keep off 0.
+#[must_use]
+pub(crate) fn holds_between(conditions: &[Condition], t: &str, lo: &Expr, hi: &Expr) -> bool {
+    let costly = conditions.iter().flat_map(Condition::exprs).chain([lo, hi]).any(|e| series(e) > MAX_SERIES);
+    if costly {
+        return false;
+    }
+    LEVELS.iter().any(|&bits| {
+        let precision = Precision::new(bits);
+        let (Some(a), Some(b)) = (value(lo, precision, None), value(hi, precision, None)) else {
+            return false;
+        };
+        let range = a.hull(&b);
+        conditions.iter().all(|c| holds_on(c, precision, Some((t, &range))))
+    })
+}
+
+fn holds_on(condition: &Condition, p: Precision, env: Env) -> bool {
+    match condition {
+        Condition::NonZero(e) => value(e, p, env).is_some_and(|v| v.sign().is_some()),
+        Condition::Defined(e) => value(e, p, env).is_some(),
+        Condition::Compare { sides, ops } => sides.windows(2).zip(ops).all(|(pair, op)| {
+            let (Some(a), Some(b)) = (value(&pair[0], p, env), value(&pair[1], p, env)) else {
+                return false;
+            };
+            let Some(difference) = p.sub(&a, &b) else { return false };
+            let (lo, hi) = (difference.lo().signum(), difference.hi().signum());
+            match op {
+                Rel::Greater => lo > 0,
+                Rel::GreaterEq => lo >= 0,
+                Rel::Less => hi < 0,
+                Rel::LessEq => hi <= 0,
+            }
+        }),
+        // whole numbers aren't enclosed
+        Condition::Integer(_) => false,
+    }
+}
+
+/// An interval around the real value of `e`, or `None` (a variable not in `env`, a function
+/// we have no enclosure for, a division that may be by 0, …).
+fn value(e: &Expr, p: Precision, env: Env) -> Option<Interval> {
+    match e {
+        Expr::Num(Number::Exact(q)) => Some(Interval::point(q.clone())),
+        Expr::Num(Number::Approx(_)) => None,
+        Expr::Const(Constant::Pi) => p.pi(),
+        Expr::Const(Constant::E) => p.exp(&Interval::point(Rational::ONE)),
+        Expr::Const(Constant::I) => None,
+        Expr::Var(v) => env.filter(|(name, _)| *name == v.as_str()).map(|(_, range)| range.clone()),
+        Expr::Neg(a) => Some(value(a, p, env)?.neg()),
+        Expr::Bin(op, a, b) => binary(*op, a, b, p, env),
+        Expr::Call(f, a) => call(*f, &value(a, p, env)?, p),
+        Expr::Call2(f, a, b) => call2(*f, &value(a, p, env)?, &value(b, p, env)?),
+        Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => None,
+    }
+}
+
+fn binary(op: BinOp, a: &Expr, b: &Expr, p: Precision, env: Env) -> Option<Interval> {
+    let (a, b) = (value(a, p, env)?, value(b, p, env)?);
+    match op {
+        BinOp::Add => p.add(&a, &b),
+        BinOp::Sub => p.sub(&a, &b),
+        BinOp::Mul => p.mul(&a, &b),
+        BinOp::Div => p.div(&a, &b),
+        BinOp::Pow => power(&a, &b, p),
+    }
+}
+
+/// aᵇ: a whole b is repeated multiplication (any a); otherwise e^(b·ln a) for a > 0.
+fn power(a: &Interval, b: &Interval, p: Precision) -> Option<Interval> {
+    if b.lo() == b.hi()
+        && let Some(k) = b.lo().to_integer().and_then(|k| k.to_i64())
+    {
+        return p.pow(a, k);
+    }
+    p.exp(&p.mul(b, &p.ln(a)?)?)
+}
+
+fn call(f: Func, a: &Interval, p: Precision) -> Option<Interval> {
+    match f {
+        Func::Sin => p.sin(a),
+        Func::Cos => p.cos(a),
+        Func::Tan => p.div(&p.sin(a)?, &p.cos(a)?),
+        Func::Cot => p.div(&p.cos(a)?, &p.sin(a)?),
+        Func::Sec => p.recip(&p.cos(a)?),
+        Func::Csc => p.recip(&p.sin(a)?),
+        Func::Exp => p.exp(a),
+        Func::Ln | Func::Log => p.ln(a),
+        Func::Sqrt => p.sqrt(a),
+        Func::Atan => p.atan(a),
+        Func::Abs => Some(p.abs(a)),
+        Func::Sinh => sinh(a, p),
+        Func::Cosh => cosh(a, p),
+        Func::Tanh => tanh(a, p),
+        Func::Asin | Func::Acos => inverse_sine(f, a, p),
+        Func::Acot
+        | Func::Asinh
+        | Func::Acosh
+        | Func::Atanh
+        | Func::Asec
+        | Func::Acsc
+        | Func::Sech
+        | Func::Csch
+        | Func::Coth
+        | Func::Asech
+        | Func::Acsch
+        | Func::Acoth
+        | Func::Cbrt
+        | Func::Floor
+        | Func::Ceil
+        | Func::Sign
+        | Func::Gamma
+        | Func::Lgamma
+        | Func::Digamma
+        | Func::Factorial
+        | Func::Erf
+        | Func::Erfc => None,
+    }
+}
+
+/// eᵃ and e⁻ᵃ.
+fn exp_pair(a: &Interval, p: Precision) -> Option<(Interval, Interval)> {
+    let up = p.exp(a)?;
+    let down = p.recip(&up)?;
+    Some((up, down))
+}
+
+fn half() -> Option<Interval> {
+    Some(Interval::point(Rational::ONE.checked_div(&Rational::integer(2))?))
+}
+
+fn sinh(a: &Interval, p: Precision) -> Option<Interval> {
+    let (up, down) = exp_pair(a, p)?;
+    p.mul(&p.sub(&up, &down)?, &half()?)
+}
+
+fn cosh(a: &Interval, p: Precision) -> Option<Interval> {
+    let (up, down) = exp_pair(a, p)?;
+    p.mul(&p.add(&up, &down)?, &half()?)
+}
+
+fn tanh(a: &Interval, p: Precision) -> Option<Interval> {
+    let (up, down) = exp_pair(a, p)?;
+    p.div(&p.sub(&up, &down)?, &p.add(&up, &down)?)
+}
+
+/// asin a = atan(a/√(1 − a²)) and acos a = π/2 − asin a, for −1 < a < 1 strictly.
+fn inverse_sine(f: Func, a: &Interval, p: Precision) -> Option<Interval> {
+    let one = Interval::point(Rational::ONE);
+    let inside = p.sub(&one, &p.pow(a, 2)?)?;
+    inside.sign().filter(|s| s.is_gt())?;
+    let asin = p.atan(&p.div(a, &p.sqrt(&inside)?)?)?;
+    if f == Func::Asin {
+        return Some(asin);
+    }
+    let half_pi = p.mul(&p.pi()?, &Interval::point(Rational::ONE.checked_div(&Rational::integer(2))?))?;
+    p.sub(&half_pi, &asin)
+}
+
+fn call2(f: Func2, a: &Interval, b: &Interval) -> Option<Interval> {
+    match f {
+        Func2::Min => Some(a.min(b)),
+        Func2::Max => Some(a.max(b)),
+        Func2::Polygamma | Func2::Beta | Func2::BesselJ => None,
+    }
+}
+
+/// How many nodes of `e` take a series (`MAX_SERIES`): π, e, a call that isn't `sqrt`,
+/// `abs`, `min` or `max`, and a power that isn't by a whole number. Stops counting past the
+/// limit.
+fn series(e: &Expr) -> usize {
+    let own = match e {
+        Expr::Const(Constant::Pi | Constant::E) => 1,
+        Expr::Call(Func::Sqrt | Func::Abs, _) => 0,
+        Expr::Call(..) => 1,
+        Expr::Bin(BinOp::Pow, _, exponent) => {
+            usize::from(!matches!(&**exponent, Expr::Num(Number::Exact(q)) if q.is_integer()))
+        }
+        Expr::Num(_)
+        | Expr::Const(Constant::I)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => 0,
+    };
+    let mut total = own;
+    for child in children(e) {
+        if total > MAX_SERIES {
+            break;
+        }
+        total += series(child);
+    }
+    total
+}

@@ -324,6 +324,18 @@ impl Integer {
         (nat::cmp(&nat::mul(&root, &root), n) == Ordering::Equal).then(|| Integer::from_parts(false, root))
     }
 
+    /// ⌊√self⌋, for a number ≥ 0 (8 → 2); `None` for a negative one. The one floor root: the
+    /// interval square root (`Precision::sqrt`) scales a fraction up and takes this.
+    #[must_use]
+    pub fn sqrt_floor(&self) -> Option<Integer> {
+        if self.signum() < 0 {
+            return None;
+        }
+        let mut buf = [0];
+        let n = self.view(&mut buf).1;
+        Some(Integer::from_parts(false, floor_sqrt(n)))
+    }
+
     /// The whole `k`th root, if this is a perfect `k`th power (16 is one for k = 4); `None`
     /// for a negative number, k = 0 or a number that isn't. Newton's iteration from a
     /// power of two above the root, at most `bits/k + 2` steps, each bounded like a division.

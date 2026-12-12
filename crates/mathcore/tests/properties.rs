@@ -3,10 +3,10 @@
 mod common;
 
 use mathcore::{
-    Argument, BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer, ModP,
-    Number, Poly, PolyFactors, Problem, Rational, Rel, Space, Type, TypeRule, Var, compile, diff, free_vars,
-    graph_of, parse, parse_definition, parse_naming_constants, parse_with, result_type, simplify,
-    simplify_keeping_form, solve_equation, solve_linear,
+    Argument, BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer,
+    Interval, ModP, Number, Poly, PolyFactors, Precision, Problem, Rational, Rel, Space, Type, TypeRule, Var,
+    compile, diff, free_vars, graph_of, parse, parse_definition, parse_naming_constants, parse_with,
+    result_type, simplify, simplify_keeping_form, solve_equation, solve_linear,
 };
 use proptest::prelude::*;
 
@@ -3635,5 +3635,100 @@ proptest! {
         let q = mathcore::parse_matrix(&format!("Q({k})"), &defs).unwrap().unwrap();
         let entry = |r: usize, c: usize| mathcore::compile(&q.rows()[r][c], &[]).unwrap().eval(&[]);
         prop_assert_eq!([entry(0, 0), entry(0, 1), entry(1, 0), entry(1, 1)], [f64::from(k), 1.0, 0.0, f64::from(k * k)]);
+    }
+}
+
+// ---- intervals with rational ends (docs/design/cas/c3-integration.md, "Intervals as built") ----
+
+/// An enclosure is narrow and holds `want` (an f64 result, good to a few ulps).
+fn encloses(name: &str, got: Option<Interval>, want: f64, bits: u64, at: f64) -> Result<(), TestCaseError> {
+    let Some(got) = got else { return Err(TestCaseError::fail(format!("{name}: no enclosure"))) };
+    let (lo, hi) = (got.lo().to_f64(), got.hi().to_f64());
+    // f64's error in `want`, and in the argument it was given (at, rounded from the fraction)
+    let slack = 1e-12 * (1.0 + want.abs()) + 4e-16 * at.abs();
+    prop_assert!(lo <= hi, "{name}: {lo} > {hi}");
+    prop_assert!(lo - slack <= want && want <= hi + slack, "{name}: {want} not in [{lo}, {hi}]");
+    let exact_width = got.hi().checked_sub(got.lo()).map_or(f64::INFINITY, |w| w.to_f64());
+    let narrow = exact_width <= 2f64.powi(-(bits as i32) + 6) * (1.0 + want.abs());
+    prop_assert!(narrow, "{name}: [{lo}, {hi}] is wide for {bits} bits");
+    Ok(())
+}
+
+proptest_divided! { 8;
+    /// The enclosure of f(r) for a fraction r (and for a short interval from r) holds the f64
+    /// value of f, and is narrow: sin, cos, atan far from 0, exp and ln in range.
+    #[test]
+    fn interval_enclosures_hold_the_f64_values(
+        n in -400_000i128..400_000, d in 1i128..1000, m in 1i128..400_000, bits in 64u64..128,
+    ) {
+        let at = Precision::new(bits);
+        let r = Rational::new(n, d).unwrap();
+        let x = r.to_f64();
+        let point = Interval::point(r.clone());
+        encloses("sin", at.sin(&point), x.sin(), bits, x)?;
+        encloses("cos", at.cos(&point), x.cos(), bits, x)?;
+        encloses("atan", at.atan(&point), x.atan(), bits, x)?;
+        // a short interval from r: holds the value at its middle
+        let short = Interval::new(r.clone(), r.checked_add(&Rational::new(1, 100).unwrap()).unwrap()).unwrap();
+        let middle = x + 0.005;
+        for (name, got, want) in [
+            ("sin of an interval", at.sin(&short), middle.sin()),
+            ("cos of an interval", at.cos(&short), middle.cos()),
+            ("atan of an interval", at.atan(&short), middle.atan()),
+        ] {
+            let got = got.expect("an enclosure");
+            let (lo, hi) = (got.lo().to_f64(), got.hi().to_f64());
+            prop_assert!(lo - 1e-12 <= want && want <= hi + 1e-12, "{name}: {want} not in [{lo}, {hi}]");
+        }
+        // exp for |r| ≤ 40, ln for r > 0
+        let small = Rational::new(n % 4000, d + 100).unwrap();
+        encloses("exp", at.exp(&Interval::point(small.clone())), small.to_f64().exp(), bits, 0.0)?;
+        let positive = Rational::new(m, d).unwrap();
+        encloses("ln", at.ln(&Interval::point(positive.clone())), positive.to_f64().ln(), bits, 0.0)?;
+        encloses("sqrt", at.sqrt(&Interval::point(positive.clone())), positive.to_f64().sqrt(), bits, 0.0)?;
+    }
+
+    /// Identities that hold exactly must hold in the enclosures: they contain the exact value
+    /// (a rigorous enclosure never misses it): sin² + cos² = 1, eʳ·e⁻ʳ = 1, ln(eʳ) = r,
+    /// (√r)² = r, tan(atan r) = r.
+    #[test]
+    fn interval_enclosures_keep_the_exact_identities(
+        n in -3000i128..3000, d in 1i128..100, bits in 64u64..128,
+    ) {
+        let at = Precision::new(bits);
+        let r = Rational::new(n, d).unwrap();
+        let a = Interval::point(r.clone());
+        let (s, c) = (at.sin(&a).unwrap(), at.cos(&a).unwrap());
+        let sum = at.add(&at.pow(&s, 2).unwrap(), &at.pow(&c, 2).unwrap()).unwrap();
+        prop_assert!(sum.contains(&Rational::ONE), "sin² + cos² of {r}");
+        let small = Rational::new(n % 600, d + 10).unwrap();
+        let b = Interval::point(small.clone());
+        let product = at.mul(&at.exp(&b).unwrap(), &at.exp(&b.neg()).unwrap()).unwrap();
+        prop_assert!(product.contains(&Rational::ONE), "e^r·e^-r of {small}");
+        prop_assert!(at.ln(&at.exp(&b).unwrap()).unwrap().contains(&small), "ln(e^r) of {small}");
+        let square = Rational::new(n * n, d).unwrap();
+        let root = at.sqrt(&Interval::point(square.clone())).unwrap();
+        prop_assert!(at.pow(&root, 2).unwrap().contains(&square), "(√r)² of {square}");
+        // atan undoes tan within (−π/2, π/2): tan = sin/cos of a number in (−1, 1)
+        let unit = Rational::new(n % 1000, 1000).unwrap();
+        let u = Interval::point(unit.clone());
+        let t = at.div(&at.sin(&u).unwrap(), &at.cos(&u).unwrap()).unwrap();
+        prop_assert!(at.atan(&t).unwrap().contains(&unit), "atan(tan r) of {unit}");
+    }
+
+    /// More bits, a narrower enclosure that still holds the narrower one's value.
+    #[test]
+    fn interval_enclosures_narrow_with_more_bits(n in -2000i128..2000, d in 1i128..50) {
+        let r = Interval::point(Rational::new(n, d).unwrap());
+        let (coarse, fine) = (Precision::new(64), Precision::new(192));
+        for (a, b) in [
+            (coarse.sin(&r).unwrap(), fine.sin(&r).unwrap()),
+            (coarse.atan(&r).unwrap(), fine.atan(&r).unwrap()),
+            (coarse.exp(&Interval::point(Rational::new(n % 50, d).unwrap())).unwrap(),
+             fine.exp(&Interval::point(Rational::new(n % 50, d).unwrap())).unwrap()),
+        ] {
+            let (wa, wb) = (a.hi().checked_sub(a.lo()).unwrap(), b.hi().checked_sub(b.lo()).unwrap());
+            prop_assert!(wb < wa || wa == Rational::ZERO, "{wb} vs {wa}");
+        }
     }
 }
