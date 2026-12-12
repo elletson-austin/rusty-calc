@@ -7,8 +7,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-11)
 
-**Next:** round 20, designed (memory, "parallel-rounds"): R3g (opus), I3i, guards by
-rational intervals. Equilibria after R3.
+**Next:** round 20 running (R3g, I3i, interval guards); round 21 designed (memory): R3's
+rest then equilibria (opus), UI leftovers, exact definite integrals.
 Most recent (round 19, 2026-12-11): R3d5, R3f parametric surfaces, R3h type captions;
 D2b div/curl at many points; the 20k proptests' divisors now apply (1508 s to 199 s).
 What each front offers next, alphabetically (details under "Fronts"):
