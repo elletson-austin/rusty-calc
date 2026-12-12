@@ -148,7 +148,7 @@ fn the_row_offers_it_only_for_a_surface() {
     doc = curve.doc;
     assert!(subplot_choices(&doc, surface.value).contains(&Subplot::Critical));
     assert!(!subplot_choices(&doc, curve.value).contains(&Subplot::Critical));
-    let added = add_subplot(&doc, surface.value, Subplot::Critical);
+    let added = add_subplot(&doc, surface.value, Subplot::Critical, [document::DEFAULT_RANGE; 3]);
     let id = added.value.expect("added");
     // R3d5 (the user's answer (D)): the search's guards on the line, the box's ranges
     assert_eq!(added.doc.line(id).unwrap().text, "critical points {-10 <= x <= 10}{-10 <= y <= 10}");
@@ -168,4 +168,21 @@ fn a_search_too_slow_to_run_is_refused() {
     let _ = id;
     let reading = out.doc.reading_of(out.value).unwrap();
     assert!(matches!(reading.item, Item::Error(ref m) if m.contains("too slow")), "{:?}", reading.item);
+}
+
+#[test]
+fn the_search_guards_are_the_ranges_of_the_view_showing() {
+    // the user (2026-12-12): "+" writes the ranges shown when it's clicked (a 2D view's,
+    // the 3D box's), rounded out to short numbers, once, as text
+    let surface = insert_line(&Document::default(), usize::MAX, 0, "z = x*y");
+    let shown = [(-13.27, 12.84), (-4.2, 4.6), (-10.0, 10.0)];
+    let added = add_subplot(&surface.doc, surface.value, Subplot::Critical, shown);
+    let id = added.value.expect("added");
+    assert_eq!(added.doc.line(id).unwrap().text, "critical points {-14 <= x <= 13}{-4.2 <= y <= 4.6}");
+    // a surface in other axes: y = f(x, z) searches x and z
+    let other = insert_line(&Document::default(), usize::MAX, 0, "y = x*z");
+    let shown = [(0.0, 1.5), (-10.0, 10.0), (-0.25, 0.25)];
+    let added = add_subplot(&other.doc, other.value, Subplot::Critical, shown);
+    let id = added.value.expect("added");
+    assert_eq!(added.doc.line(id).unwrap().text, "critical points {0 <= x <= 1.5}{-0.25 <= z <= 0.25}");
 }

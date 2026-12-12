@@ -2,7 +2,8 @@
 //! are, as `types.rs` writes it. A definition's type is `Definitions::type_of`.
 //!
 //! ```text
-//! y = sin(x), x = y^2, 3     ℝ → ℝ          a graph (an equation in at most one axis)
+//! y = sin(x), x = y^2, y = 3 ℝ → ℝ          a graph (an equation in at most one axis)
+//! sin(a), f(3), 3            ℝ              a constant row: its value (still drawn as y = c)
 //! z = x^2 + y^2, x*y         ℝ² → ℝ         an equation in two axes
 //! (cos(t), sin(t))           ℝ → ℝ²         a curve in t
 //! (u, v, u*v)                ℝ² → ℝ³        a surface in u and v (R3f)
@@ -72,7 +73,16 @@ pub fn formula_type(text: &str, defs: &Definitions) -> Result<Type> {
     match parse_value_and_inputs(text, defs, &BTreeSet::new())? {
         (Value::Shaped(shaped), _) => Ok(constant(shaped)?.ty()),
         (Value::Matrix(matrix), inputs) => Ok(matrix.ty(inputs.len())),
-        (Value::Scalar(_), _) => equation_type(text, defs),
+        (Value::Scalar(_), _) => {
+            // a constant row (`sin(theta)`, `f(3)`) is its value: ℝ (the user, 2026-12-12).
+            // It still draws as the graph y = c (`document`'s styles read a number so).
+            let equation = parse_equation_with(text, defs)?;
+            if equation.inputs.is_empty() {
+                Ok(Type::value(Space::REAL.over(set_of([&equation.expr]))))
+            } else {
+                equation_type(text, defs)
+            }
+        }
     }
 }
 

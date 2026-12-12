@@ -142,8 +142,16 @@ impl Editor {
         self.has_focus
     }
 
-    /// `notes`: what the viewport said about how each plot was drawn (see `Viewport::notes`).
-    pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session, notes: &BTreeMap<ObjectId, String>) {
+    /// `notes`: what the viewport said about how each plot was drawn (see `Viewport::notes`);
+    /// `shown`: the range of each axis the view shows (`Viewport::shown_ranges`), which the
+    /// "+" menu writes a search's guards from.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &mut Session,
+        notes: &BTreeMap<ObjectId, String>,
+        shown: [(f64, f64); 3],
+    ) {
         let rows = rows(session, notes);
         let names = defined_names(session);
         let column = display_column_width(ui);
@@ -242,7 +250,7 @@ impl Editor {
         self.has_focus = has_focus;
         let line_at = |i: usize| rows.get(i).map(|r| r.id);
         for item in todo {
-            self.carry_out(item, session, &line_at);
+            self.carry_out(item, session, &line_at, shown);
         }
     }
 
@@ -265,7 +273,13 @@ impl Editor {
         }
     }
 
-    fn carry_out(&mut self, todo: Todo, session: &mut Session, line_at: &impl Fn(usize) -> Option<ObjectId>) {
+    fn carry_out(
+        &mut self,
+        todo: Todo,
+        session: &mut Session,
+        line_at: &impl Fn(usize) -> Option<ObjectId>,
+        shown: [(f64, f64); 3],
+    ) {
         match todo {
             Todo::Focus(id) => {
                 self.typing = None;
@@ -353,7 +367,9 @@ impl Editor {
             }
             Todo::AddSubplot(row, way) => {
                 self.typing = None;
-                let Some(new) = session.apply(|doc| actions::add_subplot(doc, row, way)) else { return };
+                let Some(new) = session.apply(|doc| actions::add_subplot(doc, row, way, shown)) else {
+                    return;
+                };
                 let text = session.doc().line(new).map_or(String::new(), |l| l.text.clone());
                 let end = text.chars().count();
                 let (from, to) = point_of(&text).unwrap_or((end, end));

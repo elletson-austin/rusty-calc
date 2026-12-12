@@ -130,7 +130,7 @@ fn the_plus_menu_offers_dot_and_arrow_under_a_point() {
     let choices = subplot_choices(&d, ids[0]);
     assert!(choices.contains(&Subplot::Dot) && choices.contains(&Subplot::Arrow), "{choices:?}");
     assert!(!choices.contains(&Subplot::Contour) && !choices.contains(&Subplot::Arrows), "{choices:?}");
-    let added = add_subplot(&d, ids[0], Subplot::Arrow);
+    let added = add_subplot(&d, ids[0], Subplot::Arrow, [document::DEFAULT_RANGE; 3]);
     let id = added.value.expect("an arrow line");
     assert_eq!(added.doc.line(id).unwrap().text, "arrow");
     assert_eq!(added.doc.plot(id).unwrap().kind(), PlotKind::Arrow);

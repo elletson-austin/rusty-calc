@@ -696,15 +696,25 @@ pub use crate::subplots::Subplot;
 /// plot with no warning. So these rules live in one place, `reading.rs`.
 #[must_use]
 pub fn subplot_choices(doc: &Document, row: ObjectId) -> Vec<Subplot> {
-    Subplot::ALL.into_iter().filter(|&way| subplot_line(doc, row, way).is_some()).collect()
+    // a search's guards don't decide whether it's offered: the box's ranges will do
+    let shown = doc.view().bounds();
+    Subplot::ALL.into_iter().filter(|&way| subplot_line(doc, row, way, shown).is_some()).collect()
 }
 
 /// Draw row `row` another way (`way`): an indented line at the end of its block, with the
 /// next palette color. Quiet, like the editor's other line actions. The value is the new
-/// line's id, or `None` (and no change) if the row can't be drawn that way.
+/// line's id, or `None` (and no change) if the row can't be drawn that way. `shown` is the
+/// range of each axis (x, y, z) in the view showing when "+" is clicked (in 2D the view's,
+/// in 3D the box's): a search's guards are written from it, once, as text (the user,
+/// 2026-12-12); they don't follow the view later.
 #[must_use]
-pub fn add_subplot(doc: &Document, row: ObjectId, way: Subplot) -> Outcome<Option<ObjectId>> {
-    match subplot_line(doc, row, way) {
+pub fn add_subplot(
+    doc: &Document,
+    row: ObjectId,
+    way: Subplot,
+    shown: [(f64, f64); 3],
+) -> Outcome<Option<ObjectId>> {
+    match subplot_line(doc, row, way, shown) {
         Some((new_doc, id)) => quietly(new_doc, Some(id)),
         None => quietly(doc.clone(), None),
     }
@@ -713,7 +723,12 @@ pub fn add_subplot(doc: &Document, row: ObjectId, way: Subplot) -> Outcome<Optio
 /// The document with row `row` drawn `way`, and the new line's id: the first of the way's
 /// candidate lines that reads as a plot with no warning. `None` if none does, if the row
 /// isn't a working formula row, or for `plot` when a `plot` line is already under it.
-fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document, ObjectId)> {
+fn subplot_line(
+    doc: &Document,
+    row: ObjectId,
+    way: Subplot,
+    shown: [(f64, f64); 3],
+) -> Option<(Document, ObjectId)> {
     let line = doc.line(row)?;
     let is_formula_row = line.indent == 0 && crate::vector_rows::is_drawable_row(doc, row);
     if !is_formula_row {
@@ -746,7 +761,7 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
         // a tangent plane's line gets its guards (R3d3, decision 4), a search's (R3d5)
         let new_doc = match way {
             Subplot::Tangent => crate::guards::with_guards(new_doc, id)?,
-            Subplot::Critical | Subplot::Extrema => crate::guards::with_search_guards(new_doc, id)?,
+            Subplot::Critical | Subplot::Extrema => crate::guards::with_search_guards(new_doc, id, shown)?,
             Subplot::Plot
             | Subplot::Contour
             | Subplot::Gradient

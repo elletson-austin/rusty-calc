@@ -78,6 +78,8 @@ pub struct Viewport {
     /// The hovered curve's marks, kept while nothing they depend on changes.
     focus: focus::FocusMarks,
     contour_hover: focus::ContourHover,
+    /// What the view showed last frame: the "+" menu writes a search's guards from it.
+    shown: Option<Region>,
 }
 
 impl Viewport {
@@ -94,6 +96,7 @@ impl Viewport {
             flows: Flows::default(),
             focus: focus::FocusMarks::default(),
             contour_hover: focus::ContourHover::default(),
+            shown: None,
         }
     }
 
@@ -178,6 +181,19 @@ impl Viewport {
         self.cache.notes()
     }
 
+    /// The range of each axis the view shows (as of its last frame), for the "+" menu's
+    /// search guards: in 3D the box's; in 2D the view's two axes, the third the box's. The
+    /// box's alone before a 2D frame of the document's plane was drawn.
+    pub fn shown_ranges(&self, doc: &document::Document) -> [(f64, f64); 3] {
+        let bounds = doc.view().bounds();
+        if let (Some(region @ Region::Plane { plane, .. }), Some(now)) = (self.shown, doc.view().plane())
+            && plane == now
+        {
+            return render::shown_ranges(region, bounds);
+        }
+        bounds
+    }
+
     /// The camera used last frame.
     pub fn camera(&self) -> Camera {
         self.camera
@@ -254,6 +270,7 @@ impl Viewport {
         let doc = session.doc();
         let plan = frame_with_window(doc, self.camera, width, height, self.window);
         self.window = plan.window;
+        self.shown = Some(plan.region);
         // hover focus: the curve under the cursor is drawn again, brighter and wider (not
         // while a handle is being dragged); of a contour, the one level line under it
         let focused: Option<(ObjectId, Option<f64>)> = match plan.region {

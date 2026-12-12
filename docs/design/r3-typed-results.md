@@ -416,6 +416,27 @@ and D, before R3f.
   none, as decided for the menu); a guard that isn't linear in one variable (a disk) only
   filters, the search keeping the view's range.
 - No regression line changed.
+- **Changed 2026-12-12 (the user's answers to round 19's choices):**
+  - **(A) reversed: restricted lines show their outline and their ∫∫ note again**, curves
+    and surfaces both, a guarded tangent too. Seeing them gone, the user wanted them back:
+    the outline and the note are what a region on a line is for. `frame` lists
+    `Key::Outline` (a restricted plot of two inputs) and `Key::Integral` (a restricted
+    curve or surface) again, as before R3d5. **A search's guards stay undrawn**
+    (`frame.rs`'s `bounds_a_search`: `critical points` and `extrema`): they bound a
+    search, not a plot, and the "+" menu writes them on every search, so 2D would fill
+    with squares. Tests: render `frame.rs`'s `a_restricted_plot_brings_its_outline_and_integral`,
+    `a_searchs_guards_are_not_drawn`, `a_guarded_tangent_plane_brings_its_outline_and_integral`;
+    screens' `plots_restricted_to_regions` (the outline on the floor, looked at).
+  - **(D)'s guards are the view's showing when "+" is clicked**, not always the box's: the
+    2D view's ranges in 2D, the 3D box's in 3D, written once as text (they don't follow
+    the view later). `actions::add_subplot` takes `shown`, each axis's range (the app's
+    `Viewport::shown_ranges`, through render's `shown_ranges`: a 2D view's two axes, the
+    box's for the third); `subplot_choices` tries the box's (the guards don't decide what's
+    offered). A panned view's ends are rounded out to a tenth of the width's order of
+    magnitude (`guards::rounded_out`: (-13.27, 12.84) is `{-14 <= x <= 13}`), so the line
+    reads short and covers what was shown. Tests: document `critical.rs`'s
+    `the_search_guards_are_the_ranges_of_the_view_showing`, app `ui.rs`'s
+    `the_plus_writes_a_searchs_guards_from_the_view_showing`.
 
 ## R3h as built (2026-12-11): types in the app
 
@@ -444,6 +465,13 @@ Built before R3g (independent of it; R3g waits on two questions, below its stage
   off`/`on`), `script.rs` (written only when off; round trips; the generator's `types
   on|off`), `parse.rs` (both words, and `command()`); screens' `typed_rows_show_their_types`
   (`editor_types_on`, `editor_types_off`, looked at). No regression line changed.
+- **Changed 2026-12-12 (the user's answer to round 19's choice (b)):** a constant formula
+  row (`sin(theta)`, `f(3)`, `3`) is captioned `ℝ`, the type of its value, not `ℝ → ℝ`.
+  `formula_type` gives a bare scalar of no input the value type ℝ (an equation, `y = 3`,
+  stays ℝ → ℝ: it's in an axis); `styles::type_of` reads any number (a constant's name, a
+  constant row) as the graph y = c, ℝ → ℝ, so it still plots as a horizontal line and "+"
+  offers it `plot` as before. Tests: mathcore `types.rs`'s `rows_have_types`, document
+  `display.rs`'s `a_constant_row_is_captioned_with_its_values_type`.
 
 ## R3f as built (2026-12-11): parametric surfaces
 

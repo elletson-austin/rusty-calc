@@ -20,7 +20,7 @@
 //! `y' = -y` keeps time apart, ℝ × ℝ → ℝ). Whether a method draws every value a style fits
 //! is the drawing's own message (a 4×4 matrix, a named field's `from` until R3e).
 
-use mathcore::{Definitions, NumberSet, Shape, Type, formula_type};
+use mathcore::{Definitions, NumberSet, Shape, Space, Type, formula_type};
 
 use crate::reading::Style;
 
@@ -161,9 +161,10 @@ pub(crate) fn check(style: &Style, ty: &Type, who: &str, line: Option<usize>) ->
 /// The type of what `formula` draws: a defined name's, or the formula's as a row reads it.
 /// `None` when it doesn't read (drawing it says why).
 pub(crate) fn type_of(formula: &str, defs: &Definitions) -> Option<Type> {
-    // a constant's name reads as its row does, the graph y = a
-    let named = defs.type_of(formula.trim()).filter(|ty| drawn(ty) != Drawn::Number);
-    named.or_else(|| formula_type(formula, defs).ok())
+    // a number (a constant's name, a constant row: typed ℝ, its caption) draws as the
+    // graph y = c, ℝ → ℝ
+    let ty = defs.type_of(formula.trim()).or_else(|| formula_type(formula, defs).ok())?;
+    Some(if drawn(&ty) == Drawn::Number { Type::map(Space::REAL, ty.output()) } else { ty })
 }
 
 /// How a message names `style`: its first word, `plot colormap` in full (a plain `plot`

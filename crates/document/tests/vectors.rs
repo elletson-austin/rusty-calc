@@ -124,7 +124,7 @@ fn the_plus_menu_offers_arrows_on_a_working_vector_row() {
     assert_eq!(subplot_choices(&d, ids[0]), [Subplot::From, Subplot::Arrows, Subplot::Particles]);
     assert_eq!(subplot_choices(&d, ids[1]), []);
     assert_eq!(subplot_choices(&d, ids[2]), []);
-    let out = add_subplot(&d, ids[0], Subplot::Arrows);
+    let out = add_subplot(&d, ids[0], Subplot::Arrows, [document::DEFAULT_RANGE; 3]);
     let new = out.value.expect("the line is added");
     assert_eq!(out.doc.line(new).unwrap().text, "arrows");
     assert!(matches!(out.doc.reading_of(new).unwrap().item, Item::Plot(_)));

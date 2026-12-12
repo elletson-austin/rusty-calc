@@ -96,6 +96,10 @@ fn rows_have_types() {
         ("y = sin(x)", "ℝ → ℝ"),
         ("x = y^2", "ℝ → ℝ"),
         ("y = 3", "ℝ → ℝ"),
+        // a constant row is its value's type (the user, 2026-12-12); it still plots as y = c
+        ("sin(a)", "ℝ"),
+        ("f(3, a)", "ℝ"),
+        ("3", "ℝ"),
         ("z = x^2 + a*y^2", "ℝ² → ℝ"),
         ("x*y", "ℝ² → ℝ"),
         ("z = f(x, y)", "ℝ² → ℝ"),

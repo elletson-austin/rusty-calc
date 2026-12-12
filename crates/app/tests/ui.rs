@@ -937,3 +937,35 @@ fn a_hidden_plot_still_counts_as_drawn_by_its_line() {
     assert_eq!(doc.plots().count(), 1);
     assert_eq!(doc.visible_plots().count(), 0);
 }
+
+#[test]
+fn the_plus_writes_a_searchs_guards_from_the_view_showing() {
+    // the user (2026-12-12): in 2D the view's ranges, in 3D the box's, written once
+    let mut harness = harness();
+    type_command(&mut harness, "view xy");
+    type_command(&mut harness, "range x -2 2");
+    type_command(&mut harness, "range y -3 3");
+    type_command(&mut harness, "range stretch");
+    type_command(&mut harness, "z = x*y");
+    harness.run();
+    let row = harness.get_by_label(&line_name(1)).rect();
+    harness.hover_at(row.center());
+    harness.run();
+    harness.get_by_label(&plus_name(1)).click();
+    harness.run();
+    harness.get_by_label("critical points").click();
+    harness.run();
+    assert_eq!(lines(&harness)[1], "    critical points {-2 <= x <= 2}{-3 <= y <= 3}");
+    // in 3D, the box's
+    type_command(&mut harness, "view 3d");
+    type_command(&mut harness, "range x -5 5");
+    harness.run();
+    let row = harness.get_by_label(&line_name(1)).rect();
+    harness.hover_at(row.center());
+    harness.run();
+    harness.get_by_label(&plus_name(1)).click();
+    harness.run();
+    harness.get_by_label("extrema").click();
+    harness.run();
+    assert!(lines(&harness)[2].ends_with("{-5 <= x <= 5}{-10 <= y <= 10}"), "{:?}", lines(&harness));
+}

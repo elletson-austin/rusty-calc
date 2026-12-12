@@ -398,3 +398,23 @@ fn an_indented_line_shows_nothing_beside_it() {
     assert_eq!(display(&["z = x*y", "    plot"], 1), Display::Nothing);
     assert_eq!(display(&["z = x*y", "    contour z = x + y"], 1), Display::Nothing);
 }
+
+#[test]
+fn a_constant_row_is_captioned_with_its_values_type() {
+    // the user (2026-12-12): `sin(theta)` and `f(3)` are numbers, ℝ, not ℝ → ℝ; they
+    // still plot as the horizontal line y = c, and "+" offers a graph's styles
+    let texts = ["theta = 2", "sin(theta)", "    plot", "f(s) = s^2", "f(3)", "    plot", "y = 3", "sin(x)"];
+    let (doc, ids) = doc_of(&texts);
+    let captions: Vec<Option<String>> =
+        ids.iter().map(|id| document::display::type_caption(&doc, *id)).collect();
+    let expected =
+        [Some("θ ∈ ℝ"), Some("ℝ"), None, Some("f : ℝ → ℝ"), Some("ℝ"), None, Some("ℝ → ℝ"), Some("ℝ → ℝ")];
+    assert_eq!(captions, expected.map(|c| c.map(str::to_string)));
+    let curves = doc.plots().filter(|(_, plot)| plot.kind() == document::PlotKind::Curve).count();
+    assert_eq!(curves, 2, "each constant's plot, as y = c");
+    // and "+" offers it `plot`, as for y = 3 (a graph of a constant)
+    let (bare, rows) = doc_of(&["f(s) = s^2", "f(3)", "y = 3"]);
+    let choices = document::actions::subplot_choices(&bare, rows[1]);
+    assert_eq!(choices, document::actions::subplot_choices(&bare, rows[2]));
+    assert_eq!(choices, [document::actions::Subplot::Plot]);
+}

@@ -145,7 +145,7 @@ fn morph_and_eigen_draw_only_a_matrix() {
 fn the_plus_menu_offers_a_matrix_its_drawings() {
     let (d, ids) = doc(&["A = [[2, 1], [1, 3]]"]);
     assert_eq!(subplot_choices(&d, ids[0]), [Subplot::Plot, Subplot::Morph, Subplot::Eigen]);
-    let d = add_subplot(&d, ids[0], Subplot::Plot).doc;
+    let d = add_subplot(&d, ids[0], Subplot::Plot, [document::DEFAULT_RANGE; 3]).doc;
     assert!(!subplot_choices(&d, ids[0]).contains(&Subplot::Plot));
     let (d, ids) = doc(&["B = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]"]);
     assert_eq!(subplot_choices(&d, ids[0]), [Subplot::Plot, Subplot::Morph, Subplot::Eigen]);
@@ -155,7 +155,7 @@ fn the_plus_menu_offers_a_matrix_its_drawings() {
 #[test]
 fn morph_from_the_menu_defines_its_constant_with_a_slider_from_0_to_1() {
     let (d, ids) = doc(&["A = [[2, 1], [1, 3]]"]);
-    let out = add_subplot(&d, ids[0], Subplot::Morph);
+    let out = add_subplot(&d, ids[0], Subplot::Morph, [document::DEFAULT_RANGE; 3]);
     let id = out.value.expect("a morph line");
     let d = out.doc;
     assert_eq!(d.line(id).unwrap().text, "morph s");
@@ -167,15 +167,15 @@ fn morph_from_the_menu_defines_its_constant_with_a_slider_from_0_to_1() {
     assert_eq!(d.plot(id).unwrap().kind(), PlotKind::Morph);
     // a second morph under another matrix names another constant: s is taken
     let (d, ids) = doc(&["A = [[2, 1], [1, 3]]", "B = [[1, 1], [0, 1]]"]);
-    let d = add_subplot(&d, ids[0], Subplot::Morph).doc;
-    let out = add_subplot(&d, ids[1], Subplot::Morph);
+    let d = add_subplot(&d, ids[0], Subplot::Morph, [document::DEFAULT_RANGE; 3]).doc;
+    let out = add_subplot(&d, ids[1], Subplot::Morph, [document::DEFAULT_RANGE; 3]);
     assert_eq!(out.doc.line(out.value.unwrap()).unwrap().text, "morph m");
 }
 
 #[test]
 fn a_line_that_already_uses_the_name_keeps_it() {
     let (d, ids) = doc(&["f(x) = s*x", "A = [[2, 1], [1, 3]]"]);
-    let out = add_subplot(&d, ids[1], Subplot::Morph);
+    let out = add_subplot(&d, ids[1], Subplot::Morph, [document::DEFAULT_RANGE; 3]);
     assert_eq!(out.doc.line(out.value.unwrap()).unwrap().text, "morph m");
 }
 

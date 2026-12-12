@@ -51,27 +51,45 @@ pub(crate) fn with_guards(doc: Document, id: ObjectId) -> Option<Document> {
 }
 
 /// `doc` with the guards of the search line `id` (`critical points`, `extrema on …`)
-/// written at its end: the box's range of each input of its surface,
+/// written at its end: the range `shown` has of each input of its surface (the view showing
+/// when "+" was clicked: the 2D view's, or the 3D box's; the user, 2026-12-12),
 /// `{-10 <= x <= 10}{-10 <= y <= 10}` in the default box (R3d5). `None` if the guarded
 /// line doesn't draw.
 #[must_use]
-pub(crate) fn with_search_guards(doc: Document, id: ObjectId) -> Option<Document> {
+pub(crate) fn with_search_guards(doc: Document, id: ObjectId, shown: [(f64, f64); 3]) -> Option<Document> {
     let plot = doc.plot(id)?;
     // extrema: the surface they're found on; critical points: the surface itself
     let inputs = match plot.extrema_of() {
         Some(search) => search.inputs.to_vec(),
         None => plot.equation()?.inputs.clone(),
     };
-    let bounds = doc.view().bounds();
     let guards: String = inputs
         .iter()
         .map(|axis| {
-            let (lo, hi) = bounds[axis.index()];
+            let (lo, hi) = rounded_out(shown[axis.index()]);
             format!("{{{} <= {axis} <= {}}}", tidy(lo), tidy(hi))
         })
         .collect();
     let guarded = doc.with_line_text(id, &format!("{} {guards}", doc.line(id)?.text.trim()))?;
     matches!(guarded.reading_of(id)?.item, Item::Plot(_)).then_some(guarded)
+}
+
+/// A range widened to the next multiple, on each side, of a step a tenth of its width's
+/// order of magnitude (a panned 2D view's (-13.27…, 12.84…) is (-14, 13)), so guards
+/// written from it read short and cover at least what was shown. A range already on
+/// such steps (the box's (-10, 10)) is kept.
+fn rounded_out((lo, hi): (f64, f64)) -> (f64, f64) {
+    let width = hi - lo;
+    if !(width.is_finite() && width > 0.0) {
+        return (lo, hi);
+    }
+    let step = 10f64.powf(width.log10().floor() - 1.0);
+    // a hair of tolerance, so (-10, 10) isn't widened by a rounding error
+    let snap = |x: f64, round: fn(f64) -> f64| {
+        let steps = x / step;
+        if (steps - steps.round()).abs() < 1e-9 { steps.round() * step } else { round(steps) * step }
+    };
+    (snap(lo, f64::floor), snap(hi, f64::ceil))
 }
 
 /// `region` (a line's `{…}` groups) after its tangent's point moved from `from` to `to`

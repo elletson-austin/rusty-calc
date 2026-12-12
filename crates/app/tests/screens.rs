@@ -857,7 +857,7 @@ fn the_3d_box_has_ticks_on_the_walls_facing_the_camera() {
 }
 
 /// Plots restricted to regions (Desmos-style `{…}`): a surface over a half disk with the
-/// region's piece and nothing else (no outline on the floor, R3d5), and in 2D a piece of a
+/// region's outline on the floor (back since 2026-12-12, the user), and in 2D a piece of a
 /// curve and contours over y >= 0.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
@@ -866,9 +866,9 @@ fn plots_restricted_to_regions() {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["plot z = (x^2 - y^2)/5 {x^2 + y^2 <= 36}{y >= 0}"]);
         let solid = shot(&mut harness, "3d_region", scale);
-        // the floor below the surface, where the region's outline was drawn before R3d5
+        // the floor below the surface: the region's outline (the user, 2026-12-12)
         let floor = solid.count_in(BLUE, (0.43, 0.69, 0.6, 0.74));
-        assert!(floor < solid.visible(20.0), "no outline on the floor: {floor}");
+        assert!(floor > solid.visible(20.0), "the outline on the floor: {floor}");
         run(
             &mut harness,
             &[
@@ -1370,7 +1370,7 @@ fn typed_rows_show_their_types() {
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "a = 2\nf(x, y) = x*y\ng = grad(f)\n    arrows\nP = (1, 2)\nA = [[1, 2], [3, 4]]\n\
-                    x' = y, y' = -x\ny' = t*y\nz = x^2 + y^2\n(u, v, u*v)\n";
+                    x' = y, y' = -x\ny' = t*y\nz = x^2 + y^2\n(u, v, u*v)\nsin(a)\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         harness.run();
         let doc = harness.state().session.doc();
@@ -1379,6 +1379,7 @@ fn typed_rows_show_their_types() {
         assert_eq!(captions[1].as_deref(), Some("f : ℝ² → ℝ"));
         assert_eq!(captions[3], None, "a drawing line shows none");
         assert_eq!(captions[6].as_deref(), Some("ℝ² → ℝ²"));
+        assert_eq!(captions[10].as_deref(), Some("ℝ"), "a constant row is its value (2026-12-12)");
         harness.run();
         shot(&mut harness, "editor_types_on", scale);
         harness.state_mut().session.run_command("types off");

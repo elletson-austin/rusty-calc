@@ -107,7 +107,7 @@ fn the_plus_offers_it_only_for_surfaces() {
     assert!(subplot_choices(&d, ids[0]).contains(&Subplot::Hessdet));
     assert!(!subplot_choices(&d, ids[1]).contains(&Subplot::Hessdet));
     assert!(subplot_choices(&d, ids[2]).contains(&Subplot::Hessdet), "over y and z");
-    let out = add_subplot(&d, ids[0], Subplot::Hessdet);
+    let out = add_subplot(&d, ids[0], Subplot::Hessdet, [document::DEFAULT_RANGE; 3]);
     assert_eq!(texts(&out.doc)[..2], ["z = x*y", "    hessdet bold 0"]);
     assert_eq!(d_at(&out.doc, out.value.unwrap(), 0.0, 0.0), -1.0);
 }
@@ -133,7 +133,7 @@ fn hessdet_cant_be_a_name() {
 fn the_bold_level_is_a_word_on_the_line() {
     // R3d, decision 5: the "+" menu writes `hessdet bold 0`; a bare `hessdet` bolds nothing
     let (d, ids) = doc(&["z = x^3 - 3x*y^2"]);
-    let out = add_subplot(&d, ids[0], Subplot::Hessdet);
+    let out = add_subplot(&d, ids[0], Subplot::Hessdet, [document::DEFAULT_RANGE; 3]);
     assert_eq!(texts(&out.doc), ["z = x^3 - 3x*y^2", "    hessdet bold 0"]);
     let (_, plot) = out.doc.plots().next().unwrap();
     assert_eq!(plot.kind(), PlotKind::Contour { interval: None, bold: Some(0.0) });
