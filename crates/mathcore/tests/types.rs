@@ -134,3 +134,11 @@ fn spaces_print_as_in_class() {
     assert_eq!(Shape::vector(1), Shape::Scalar);
     assert_eq!(Shape::Matrix { rows: 2, columns: 3 }.count(), 6);
 }
+
+#[test]
+fn a_list_in_u_and_v_is_a_surface() {
+    // R3f, decision 6: ℝ² → ℝ³; a list in t alone stays a curve
+    assert_eq!(row("(cos(u)*sin(v), sin(u)*sin(v), cos(v))", &[]), "ℝ² → ℝ³");
+    assert_eq!(row("(u, v, u*v) for u from 0 to 1", &[]), "ℝ² → ℝ³");
+    assert_eq!(row("(cos(t), sin(t), t)", &[]), "ℝ → ℝ³");
+}

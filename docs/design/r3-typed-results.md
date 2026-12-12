@@ -415,6 +415,39 @@ and D, before R3f.
   filters, the search keeping the view's range.
 - No regression line changed.
 
+## R3f as built (2026-12-11): parametric surfaces
+
+- **mathcore `parametric.rs`:** `ParametricSurface` (three components in u and v, `u_range`,
+  `v_range`, `point(u, v)`), and `Tuple`, what a list draws: `parse_tuple_with` reads a
+  surface when a component uses u or v (after constants are inlined) or the range names
+  them (`for u from …`), else a curve or a point as before (`parse_parametric_with`).
+  Ranges: `for u from a to b, v from c to d`, either alone keeping the other's default, the
+  default `DEFAULT_T_RANGE` (0 to 2π) for each, its one home. `sample_parametric_surface`
+  samples the uv square (u along the columns). Typed ℝ² → ℝ³ (`typing.rs`).
+- **document:** `Source::ParametricSurface`, drawn as `PlotKind::Surface { colormap }`
+  (the kind is how it's drawn: shaded like any surface, or coloured by height with
+  `plot colormap`); `Plot::parametric_surface`, `parametric_surface_of`. `styles.rs` has
+  `Drawn::ParametricSurface` (ℝ² → ℝ³: `plot`, `plot colormap`); `contour` under one says
+  "contour draws a function ℝ² → ℝ; line 1 is ℝ² → ℝ³. It draws as: plot, plot colormap".
+  It can't be restricted ("a parametric surface has its u and v ranges"); that arm of
+  `with_restriction`'s match was a `_ =>` and is exhaustive now. `with_kind` and
+  `with_text` moved to `plot/changes.rs` (plot.rs passed the 800-line cap).
+- **render:** `surface_mesh` draws it over the uv square with `triangles`, the one surface
+  mesh code; the box's clip planes cut it as they cut any surface; nothing in 2D.
+- **Display, found on the way:** a list with a range was set as a product (`(cos t, sin t,
+  t/4) f·o·r·t·f·r·o·m·0·t·o·6π`, a curve's too, since Step 4f). The range is now set as
+  its guards, `(…), 0 ≤ t ≤ 6π` (`range_as_guards`, display.rs).
+- **Choices:** u or v defined as a constant is a number, as any constant (`(u, 1)` with
+  `u = 3` is a point); a list in u alone (`(cos(u), sin(u), 1)`) is a surface, degenerate
+  as the user wrote it; two components in u and v are refused ("has 3 components").
+- **Not done:** a named `S(u, v) = (…, …, …)` is still refused ("only vector fields with as
+  many of each are built so far"): decision 6 is the list on a row; naming one is R3g's
+  ground (shaped values with inputs) or later.
+- Tests: mathcore `parametric.rs`, `types.rs`, `properties.rs`'s
+  `a_parametric_surface_is_sampled_over_its_uv_square`; document `parametric.rs`,
+  `display.rs`; render `meshes.rs`; screens' `parametric_surfaces` (a sphere inside a torus
+  coloured by height). No regression line changed.
+
 ## R3e as built (2026-12-11): ODEs, time from the text, fields as systems
 
 - **The time is read from the text** (`ode.rs`, `time_of`): after the rates are parsed and

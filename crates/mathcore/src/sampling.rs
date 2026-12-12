@@ -8,7 +8,7 @@ use crate::equation::Equation;
 use crate::lang::error::{MathError, Result};
 use crate::numeric::contours::{MAX_LEVELS, contour_levels_within, including_level, marching_squares};
 use crate::numeric::grid::{Grid, linspace};
-use crate::parametric::Parametric;
+use crate::parametric::{Parametric, ParametricSurface};
 
 /// Sample a 0- or 1-input equation at `n` points across `domain`.
 ///
@@ -41,6 +41,17 @@ pub fn sample_curve(eq: &Equation, domain: (f64, f64), n: usize, along: Option<A
 #[must_use]
 pub fn sample_parametric(curve: &Parametric, n: usize) -> Vec<Point> {
     linspace(curve.t_range.0, curve.t_range.1, n).into_iter().map(|t| curve.point(t)).collect()
+}
+
+/// Sample a parametric surface on an n×n grid over its uv square: u along the columns, v
+/// along the rows (R3f).
+#[must_use]
+pub fn sample_parametric_surface(surface: &ParametricSurface, n: usize) -> Grid<Point> {
+    let (u, v) = (
+        linspace(surface.u_range.0, surface.u_range.1, n),
+        linspace(surface.v_range.0, surface.v_range.1, n),
+    );
+    Grid::from_fn(n, n, |row, col| surface.point(u[col], v[row]))
 }
 
 /// Sample a 2-input equation on an n×n grid.

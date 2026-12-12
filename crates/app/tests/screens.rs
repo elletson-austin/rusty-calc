@@ -901,6 +901,32 @@ fn a_surface_coloured_by_height() {
     }
 }
 
+/// Parametric surfaces (R3f, decision 6): a sphere in u and v, shaded like any surface,
+/// inside a torus coloured by height.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn parametric_surfaces() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(
+            &mut harness,
+            &[
+                "(4*cos(u)*sin(v), 4*sin(u)*sin(v), 4*cos(v)) for v from 0 to pi",
+                "plot ((7 + 2*cos(v))*cos(u), (7 + 2*cos(v))*sin(u), 2*sin(v)) colormap",
+            ],
+        );
+        let shot = shot(&mut harness, "3d_parametric_surfaces", scale);
+        // the sphere in the middle, shaded blue (the first palette colour, lit)
+        let bluish = shot
+            .pixels
+            .iter()
+            .filter(|[r, g, b]| *b > 120 && i32::from(*b) > i32::from(*r) + 40 && *g > *r)
+            .count();
+        assert!(bluish > shot.visible(2000.0), "the sphere: {bluish}");
+        assert!(shot.spread() > 10.0);
+    }
+}
+
 /// The second derivative test's picture, drawn as any function's contours are (R3d,
 /// decision 5): the monkey saddle's D = -36x² - 36y² as level lines, then a D whose zero
 /// is a line (D = 12x), with `bold 0` written on its line: x = 0 bold.

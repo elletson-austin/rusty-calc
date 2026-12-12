@@ -39,6 +39,7 @@ impl Plot {
             Source::Solution(solution) => Some(solution),
             Source::Equation(_)
             | Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Extrema(_)
@@ -84,6 +85,7 @@ impl Plot {
             Source::Particles(particles) => Some(particles),
             Source::Equation(_)
             | Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Extrema(_)
@@ -147,6 +149,7 @@ impl Plot {
             Source::Vector(arrows) => Some(arrows),
             Source::Equation(_)
             | Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Extrema(_)
@@ -179,6 +182,7 @@ impl Plot {
             Source::Field(field) => Some(field),
             Source::Equation(_)
             | Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Extrema(_)

@@ -149,7 +149,10 @@ pub use jacobian::{MAX_JACOBIAN_NODES, at as jacobian_at, partials as jacobian_p
 pub use linearization::linearize;
 pub use matrix::Matrix;
 pub use meaning::{Meaning, meaning};
-pub use parametric::{DEFAULT_T_RANGE, Parametric, is_parametric, parse_parametric_with, split_tuple};
+pub use parametric::{
+    DEFAULT_T_RANGE, Parametric, ParametricSurface, Tuple, is_parametric, parse_parametric_with,
+    parse_tuple_with, range_as_guards, split_tuple,
+};
 pub use restrict::{
     CompiledRestriction, MAX_COMPARISONS, MAX_RESTRICTIONS, Restriction, parse_restrictions,
     split_restrictions,
@@ -157,7 +160,7 @@ pub use restrict::{
 pub use rules::{Argument, Mismatch, TypeRule, result_type};
 pub use sampling::{
     ContourLevel, FieldSamples, Segment3, sample_contours, sample_curve, sample_field, sample_parametric,
-    sample_surface,
+    sample_parametric_surface, sample_surface,
 };
 pub use shaped::{Shaped, Tag};
 pub use tangent::{Tangent, parse_tangent_with, split_tangent_text};

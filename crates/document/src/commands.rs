@@ -32,6 +32,8 @@ pub const HELP: &str = "Commands:
   <equation>               anything that isn't a command is plotted: y = x^2
   (cos(t), sin(t), t/4)    a parametric curve (2 or 3 parts), t from 0 to 2*pi;
     ... for t from 0 to 4*pi   or over another range
+  (u, v, u*v)              a parametric surface in u and v, each from 0 to 2*pi;
+    ... for u from 0 to 1, v from 0 to pi   or over others
   a = 2, f(x) = x^2 + a    define a constant or a function; use them in plots: y = f(x) - a
   slider a 0 5 [step 0.1]  set the range of a constant's slider (Definitions tab)
   plot <eq> color #ff8800  ... in a color of your choice (contour too)

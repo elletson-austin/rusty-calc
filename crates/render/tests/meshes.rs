@@ -1216,3 +1216,32 @@ fn arrows_stay_put_when_the_view_is_dragged() {
         assert_eq!(before, dragged, "{}", plot.text());
     }
 }
+
+// ---- parametric surfaces (R3f): a mesh over the uv square ----
+
+#[test]
+fn a_parametric_surface_is_a_mesh_over_its_uv_square() {
+    let surface =
+        |text: &str| match mathcore::parse_tuple_with(text, &mathcore::Definitions::default()).unwrap() {
+            mathcore::Tuple::Surface(s) => s,
+            mathcore::Tuple::Curve(_) => panic!("a surface"),
+        };
+    let sphere =
+        Plot::parametric_surface(surface("(3*cos(u)*sin(v), 3*sin(u)*sin(v), 3*cos(v))"), false, RED)
+            .expect("plots");
+    let vertices = triangles_of(plot_mesh(&sphere, Region::ThreeD(DEFAULT_BOUNDS)));
+    let n = render::meshes::SURFACE_SAMPLES;
+    assert_eq!(vertices.len(), (n - 1) * (n - 1) * 6, "two triangles per cell");
+    for v in &vertices {
+        let r = v.position.iter().map(|c| c * c).sum::<f32>().sqrt();
+        assert!(close(r, 3.0, 1e-4), "on the sphere of radius 3: {r}");
+        assert_eq!(v.color, RED);
+    }
+    // coloured by height: the bottom of the box to its top, as z = f(x, y) is
+    let tall = Plot::parametric_surface(surface("(u, v, 2*v - 10) for v from 0 to 10"), true, RED).unwrap();
+    let vertices = triangles_of(plot_mesh(&tall, Region::ThreeD(DEFAULT_BOUNDS)));
+    let lowest = vertices.iter().min_by(|a, b| a.position[2].total_cmp(&b.position[2])).unwrap();
+    assert_eq!(lowest.color, render::height_color(0.0));
+    // no flat picture, as any surface
+    assert_eq!(plot_mesh(&sphere, plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))), None);
+}

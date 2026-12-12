@@ -147,3 +147,49 @@ fn dragging_a_slider_through_values_the_range_refuses() {
     session.undo();
     assert_eq!(end(&session), 3.0, "one undo restores the start of the drag");
 }
+
+// ---- parametric surfaces (R3f, decision 6) ----
+
+#[test]
+fn a_list_in_u_and_v_plots_a_surface() {
+    let outcome = commands::run(&Document::default(), "(cos(u)*sin(v), sin(u)*sin(v), cos(v))");
+    assert_eq!(texts(&outcome), ["Plotted (cos(u)*sin(v), sin(u)*sin(v), cos(v)) (surface)"]);
+    let (_, plot) = only_plot(&outcome.doc);
+    assert_eq!(plot.kind(), PlotKind::Surface { colormap: false });
+    assert_eq!(plot.function(), None, "no z = f(x, y)");
+    let surface = plot.parametric_surface_of().expect("a parametric surface");
+    assert_eq!(surface.v_range, (0.0, std::f64::consts::TAU));
+    // coloured by height, and saved and opened as typed
+    let doc = run(&["(u, v, u*v) for u from -1 to 1, v from -1 to 1 colormap"]);
+    let script = to_script(&doc);
+    let loaded = load_script(&Document::default(), &script);
+    assert!(errors(&loaded).is_empty(), "{:?}", texts(&loaded));
+    assert_eq!(to_script(&loaded.doc), script);
+    assert_eq!(only_plot(&loaded.doc).1.kind(), PlotKind::Surface { colormap: true });
+}
+
+#[test]
+fn a_surface_draws_as_a_surface_and_nothing_else() {
+    let lines = |texts: &[&str]| {
+        texts.iter().fold(Document::default(), |doc, text| {
+            let indent = u8::from(text.starts_with("    "));
+            actions::insert_line(&doc, usize::MAX, indent, text.trim()).doc
+        })
+    };
+    let doc = lines(&["(u, v, u*v)", "    plot colormap", "    contour"]);
+    let ids: Vec<ObjectId> = doc.entries().iter().map(|e| e.id).collect();
+    let item = |i: usize| doc.reading_of(ids[i]).unwrap().item.clone();
+    assert!(
+        matches!(item(1), document::reading::Item::Plot(p) if p.kind() == PlotKind::Surface { colormap: true })
+    );
+    let document::reading::Item::Error(message) = item(2) else { panic!("contour is refused") };
+    assert_eq!(
+        message,
+        "contour draws a function ℝ² → ℝ; line 1 is ℝ² → ℝ³. It draws as: plot, plot colormap"
+    );
+    // its ranges are its own: no restriction
+    let doc = lines(&["(u, v, u*v)", "    plot {x >= 0}"]);
+    let reading = doc.reading_of(doc.entries()[1].id).unwrap();
+    let document::reading::Item::Error(message) = &reading.item else { panic!("refused: {reading:?}") };
+    assert!(message.contains("a parametric surface has its u and v ranges"), "{message}");
+}

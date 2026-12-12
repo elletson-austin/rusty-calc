@@ -6,14 +6,14 @@
 
 use mathcore::{
     ConstrainedSurface, Definitions, Equation, Expr, Hessdet, MAX_SUM_TERMS, MathError, Parametric,
-    PlaneField, Restriction, Result, Solution, Tag, Tangent, children, free_vars, is_parametric,
-    parse_equation_with, parse_hessdet_with, parse_parametric_with, parse_solution_with, parse_tangent_with,
-    plane_field, system_of, vector_field,
+    ParametricSurface, PlaneField, Restriction, Result, Solution, Tag, Tangent, Tuple, children, free_vars,
+    is_parametric, parse_equation_with, parse_tuple_with,
 };
 
 pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
 use crate::format::format_g;
-use crate::matrix_plot::{MatrixDraw, MatrixView};
+use crate::matrix_plot::MatrixDraw;
+mod changes;
 mod kind;
 mod systems;
 
@@ -48,6 +48,8 @@ pub const MAX_PLOT_COST: f64 = 20_000_000.0;
 enum Source {
     Equation(Equation),
     Parametric(Parametric),
+    /// Boxed: a parametric surface in u and v (R3f), drawn as a surface over its uv square.
+    ParametricSurface(Box<ParametricSurface>),
     /// Boxed: two equations make it much bigger than the others, and every Plot is this size.
     Tangent(Box<Tangent>),
     /// Boxed, like a tangent: the surface and its D.
@@ -186,6 +188,7 @@ impl Plot {
             Source::Shaped(draw) => Some(draw),
             Source::Equation(_)
             | Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Extrema(_)
@@ -204,6 +207,7 @@ impl Plot {
             Source::Matrix(draw) => Some(draw),
             Source::Equation(_)
             | Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Extrema(_)
@@ -282,6 +286,7 @@ impl Plot {
             Source::Extrema(search) => Some(search),
             Source::Equation(_)
             | Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Solution(_)
@@ -302,18 +307,48 @@ impl Plot {
     }
 
     /// What typing `text` plots, read against `defs`: a parametric curve for a list like
-    /// `(cos(t), sin(t))`, a point for a list with no t (`(1, 2, 3)`), otherwise the graph
-    /// of the equation.
+    /// `(cos(t), sin(t))`, a point for a list with no t (`(1, 2, 3)`), a parametric surface
+    /// for a list in u and v (R3f), otherwise the graph of the equation.
     pub fn from_text(text: &str, defs: &Definitions, color: Color) -> Result<Plot> {
-        if is_parametric(text) {
-            let list = parse_parametric_with(text, defs)?;
-            if list.fixed_point().is_some() {
-                Plot::point(list, color)
-            } else {
-                Plot::parametric(list, color)
-            }
-        } else {
-            Plot::graph(parse_equation_with(text, defs)?, color)
+        if !is_parametric(text) {
+            return Plot::graph(parse_equation_with(text, defs)?, color);
+        }
+        match parse_tuple_with(text, defs)? {
+            Tuple::Curve(list) if list.fixed_point().is_some() => Plot::point(list, color),
+            Tuple::Curve(curve) => Plot::parametric(curve, color),
+            Tuple::Surface(surface) => Plot::parametric_surface(surface, false, color),
+        }
+    }
+
+    /// A parametric surface (R3f), drawn as a surface over its uv square, in its colour or
+    /// coloured by height (`colormap`), if it isn't too slow to draw.
+    pub fn parametric_surface(surface: ParametricSurface, colormap: bool, color: Color) -> Result<Plot> {
+        let kind = PlotKind::Surface { colormap };
+        check_cost(&surface.text, kind, surface.cost_per_point(), &surface.components)?;
+        Ok(Plot {
+            source: Source::ParametricSurface(Box::new(surface)),
+            color,
+            kind,
+            restriction: Restriction::default(),
+        })
+    }
+
+    /// The surface, for a parametric surface (R3f).
+    #[must_use]
+    pub fn parametric_surface_of(&self) -> Option<&ParametricSurface> {
+        match &self.source {
+            Source::ParametricSurface(surface) => Some(surface),
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Extrema(_)
+            | Source::Solution(_)
+            | Source::Field(_)
+            | Source::Vector(_)
+            | Source::Shaped(_)
+            | Source::Matrix(_)
+            | Source::Particles(_) => None,
         }
     }
 
@@ -324,6 +359,7 @@ impl Plot {
         match &self.source {
             Source::Equation(equation) => Some(equation),
             Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Extrema(_)
@@ -366,6 +402,7 @@ impl Plot {
             Source::Vector(arrows) => arrows.graph.as_ref(),
             Source::Extrema(search) => Some(&search.surface),
             Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Shaped(_)
@@ -385,7 +422,13 @@ impl Plot {
                 PlotKind::Arrows { .. } | PlotKind::Slopes => "a field fills the view",
                 PlotKind::Particles => "particles fill the box",
                 PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => "a matrix moves the whole plane",
-                _ => "a point is one point",
+                PlotKind::Surface { .. } => {
+                    "a parametric surface has its u and v ranges (for u from a to b, v from c to d)"
+                }
+                PlotKind::Point | PlotKind::Arrow => "a point is one point",
+                PlotKind::Curve | PlotKind::Contour { .. } | PlotKind::Critical | PlotKind::Extrema => {
+                    unreachable!("a {} always has a graph to restrict", self.kind.name())
+                }
             };
             return Err(MathError::new(format!("{why}; it can't be restricted")));
         };
@@ -402,6 +445,7 @@ impl Plot {
             Source::Tangent(tangent) => Some(&tangent.plane),
             Source::Hessdet(hessdet) => Some(&hessdet.d),
             Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
@@ -434,6 +478,7 @@ impl Plot {
             Source::Hessdet(hessdet) => Some(hessdet),
             Source::Equation(_)
             | Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Extrema(_)
             | Source::Solution(_)
@@ -452,6 +497,7 @@ impl Plot {
             Source::Tangent(tangent) => Some(tangent),
             Source::Equation(_)
             | Source::Parametric(_)
+            | Source::ParametricSurface(_)
             | Source::Hessdet(_)
             | Source::Extrema(_)
             | Source::Solution(_)
@@ -468,6 +514,7 @@ impl Plot {
     pub fn parametric_curve(&self) -> Option<&Parametric> {
         match &self.source {
             Source::Equation(_)
+            | Source::ParametricSurface(_)
             | Source::Tangent(_)
             | Source::Hessdet(_)
             | Source::Extrema(_)
@@ -487,6 +534,7 @@ impl Plot {
         match &self.source {
             Source::Equation(equation) => &equation.text,
             Source::Parametric(curve) => &curve.text,
+            Source::ParametricSurface(surface) => &surface.text,
             Source::Tangent(tangent) => &tangent.text,
             Source::Hessdet(hessdet) => &hessdet.text,
             Source::Extrema(search) => &search.surface.text,
@@ -508,197 +556,6 @@ impl Plot {
     #[must_use]
     pub fn kind(&self) -> PlotKind {
         self.kind
-    }
-
-    /// The same plot with a different kind (e.g. a new contour interval), if it fits.
-    pub fn with_kind(&self, kind: PlotKind) -> Result<Plot> {
-        let plot = match &self.source {
-            Source::Equation(equation) => Plot::new(equation.clone(), self.color, kind)?,
-            Source::Parametric(curve) if kind == PlotKind::Parametric => {
-                Plot::parametric(curve.clone(), self.color)?
-            }
-            Source::Parametric(list) if kind == PlotKind::Point => Plot::point(list.clone(), self.color)?,
-            Source::Parametric(curve) => {
-                return Err(MathError::new(format!(
-                    "'{}' is a parametric curve; it can't be drawn as a {}",
-                    curve.text,
-                    kind.name()
-                )));
-            }
-            Source::Tangent(tangent) if kind == self.kind => {
-                Plot::tangent(Tangent::clone(tangent), self.color)?
-            }
-            Source::Tangent(tangent) => {
-                return Err(MathError::new(format!(
-                    "'{}' is a tangent; it can't be drawn as a {}",
-                    tangent.text,
-                    kind.name()
-                )));
-            }
-            Source::Hessdet(hessdet) => match kind {
-                PlotKind::Contour { interval, bold } => {
-                    Plot::hessdet(Hessdet::clone(hessdet), self.color, interval, bold)?
-                }
-                PlotKind::Curve
-                | PlotKind::Surface { .. }
-                | PlotKind::Parametric
-                | PlotKind::Point
-                | PlotKind::Critical
-                | PlotKind::Extrema
-                | PlotKind::Solution
-                | PlotKind::Arrows { .. }
-                | PlotKind::Slopes
-                | PlotKind::Particles
-                | PlotKind::Arrow
-                | PlotKind::Grid
-                | PlotKind::Morph
-                | PlotKind::Eigen => {
-                    return Err(MathError::new(format!(
-                        "'{}' is a hessdet; it can't be drawn as a {}",
-                        hessdet.text,
-                        kind.name()
-                    )));
-                }
-            },
-            Source::Extrema(_) if kind == PlotKind::Extrema => self.clone(),
-            Source::Extrema(search) => {
-                return Err(MathError::new(format!(
-                    "'{}' on {} is a constrained extremum; it can't be drawn as a {}",
-                    search.surface.text,
-                    search.constraint,
-                    kind.name()
-                )));
-            }
-            Source::Solution(solution) if kind == PlotKind::Solution => {
-                Plot::solution(Solution::clone(solution), self.color)?
-            }
-            Source::Solution(solution) => {
-                return Err(MathError::new(format!(
-                    "'{}' is a differential equation; it can't be drawn as a {}",
-                    solution.system().text,
-                    kind.name()
-                )));
-            }
-            // `Plot::field` refuses kinds other than arrows and slopes
-            Source::Field(field) => Plot::field(PlaneField::clone(field), self.color, kind)?,
-            Source::Vector(arrows) => match kind {
-                PlotKind::Arrows { normed } => {
-                    Plot::arrows_of(VectorArrows::clone(arrows), normed, self.color)?
-                }
-                PlotKind::Curve
-                | PlotKind::Surface { .. }
-                | PlotKind::Contour { .. }
-                | PlotKind::Parametric
-                | PlotKind::Point
-                | PlotKind::Critical
-                | PlotKind::Extrema
-                | PlotKind::Solution
-                | PlotKind::Slopes
-                | PlotKind::Particles
-                | PlotKind::Arrow
-                | PlotKind::Grid
-                | PlotKind::Morph
-                | PlotKind::Eigen => {
-                    return Err(MathError::new(format!(
-                        "{} is a vector field; it can only be drawn as arrows",
-                        arrows.field.name()
-                    )));
-                }
-            },
-            Source::Shaped(draw) => Plot::of_shaped(draw.drawn_as(kind)?, kind, self.color),
-            Source::Matrix(_) if kind == self.kind => self.clone(),
-            Source::Matrix(draw) => {
-                return Err(MathError::new(format!(
-                    "{} is a matrix; it can't be drawn as a {}",
-                    draw.name,
-                    kind.name()
-                )));
-            }
-            Source::Particles(_) if kind == PlotKind::Particles => self.clone(),
-            Source::Particles(particles) => {
-                return Err(MathError::new(format!(
-                    "'{}' is a differential equation's particles; they can't be drawn as a {}",
-                    particles.flow.system().text,
-                    kind.name()
-                )));
-            }
-        };
-        Ok(plot)
-    }
-
-    /// This plot with the text `text`, read against `defs`, keeping its color.
-    /// Curves, surfaces and parametric curves turn into each other (each is just what
-    /// typing the text plots); a contour stays a contour, so it fails if the equation
-    /// stops having 2 inputs, and a tangent plane stays one (`<surface> at (a, b)`).
-    pub fn with_text(&self, text: &str, defs: &Definitions) -> Result<Plot> {
-        if let Some(draw) = self.shaped_of() {
-            // another named point or vector, drawn the same way
-            let from = draw.from.as_ref().map(|(text, _)| text.as_str());
-            return Plot::shaped(text.trim(), self.kind, from, defs, self.color);
-        }
-        if let Some(draw) = self.matrix_of() {
-            // another matrix, drawn the same way
-            let slider = match &draw.view {
-                MatrixView::Morph { slider, .. } => Some(slider.as_str()),
-                MatrixView::Grid | MatrixView::Eigen { .. } => None,
-            };
-            return Plot::matrix(text.trim(), self.kind, slider, defs, self.color);
-        }
-        if let (Some(_), PlotKind::Contour { interval, bold }) = (self.hessdet_of(), self.kind) {
-            // another surface's D, drawn the same way
-            return Plot::hessdet(parse_hessdet_with(text, defs)?, self.color, interval, bold);
-        }
-        if self.tangent_plane().is_some() {
-            // another graph's tangent, or the same one at another point
-            return Plot::tangent(parse_tangent_with(text, defs)?, self.color);
-        }
-        let plot = match self.kind {
-            PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
-                Plot::from_text(text, defs, self.color)?
-            }
-            PlotKind::Contour { .. } | PlotKind::Critical => {
-                Plot::new(parse_equation_with(text, defs)?, self.color, self.kind)?
-            }
-            // a new surface, the same constraint
-            PlotKind::Extrema => {
-                let constraint =
-                    &self.extrema_of().expect("a Plot with PlotKind::Extrema has a search").constraint;
-                Plot::extrema(&parse_equation_with(text, defs)?, constraint, defs, self.color)?
-            }
-            // a new system, from the same point
-            PlotKind::Solution => {
-                let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
-                let system = system_of(text, defs)?;
-                Plot::solution(parse_solution_with(&system, from, defs)?, self.color)?
-            }
-            // another graph's ∇f
-            PlotKind::Arrows { normed } if self.gradient_of().is_some() => {
-                Plot::gradient(parse_equation_with(text, defs)?, normed, self.color)?
-            }
-            PlotKind::Arrows { normed } if let Some(arrows) = self.vector_of() => {
-                let field = crate::vector_arrows::arrows_field(text, defs)
-                    .unwrap_or_else(|| vector_field(text.trim(), defs))?;
-                Plot::vector_arrows(field, normed, arrows.density, self.color)?
-            }
-            PlotKind::Arrows { .. } | PlotKind::Slopes => {
-                let phase =
-                    self.field_of().expect("a Plot with PlotKind::Arrows or Slopes has a field").is_phase();
-                Plot::field(plane_field(&system_of(text, defs)?, phase)?, self.color, self.kind)?
-            }
-            // an arrow is always a named point's or vector's, taken care of above
-            PlotKind::Arrow => {
-                return Err(MathError::new("an arrow draws a point or vector: arrow under P = (2, 1)"));
-            }
-            PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => {
-                return Err(MathError::new("a matrix's drawing is a line under it: plot, morph s or eigen"));
-            }
-            // a new system, the same particles
-            PlotKind::Particles => {
-                let options = self.particles_of().expect("a Plot with PlotKind::Particles has them").options;
-                Plot::particles(&system_of(text, defs)?, options, self.color)?
-            }
-        };
-        Ok(plot)
     }
 
     /// How commands and messages name this plot: `y = x^2`, or `contour z = x*y` for a

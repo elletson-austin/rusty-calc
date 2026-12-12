@@ -110,6 +110,139 @@ pub fn parse_parametric_with(text: &str, defs: &Definitions) -> Result<Parametri
     Ok(Parametric { text: text.to_string(), components, t_range, ranged, compiled })
 }
 
+/// A parametric surface (R3f, decision 6): `(cos(u)*sin(v), sin(u)*sin(v), cos(v))`, a
+/// point of ℝ³ for each (u, v) of its square, u and v each from 0 to 2π unless `for u from
+/// a to b, v from c to d` says otherwise (either alone keeps the other's default).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParametricSurface {
+    /// What the user typed.
+    pub text: String,
+    /// x(u, v), y(u, v), z(u, v).
+    pub components: Vec<Expr>,
+    pub u_range: (f64, f64),
+    pub v_range: (f64, f64),
+    compiled: Vec<Compiled>,
+}
+
+impl ParametricSurface {
+    /// The point at (u, v). NaN where it's undefined.
+    #[must_use]
+    pub fn point(&self, u: f64, v: f64) -> Point {
+        let mut point = [0.0; 3];
+        for (coordinate, component) in point.iter_mut().zip(&self.compiled) {
+            *coordinate = component.eval(&[u, v]);
+        }
+        point
+    }
+
+    /// How many nodes one point visits (all components together).
+    pub fn cost_per_point(&self) -> f64 {
+        self.compiled.iter().map(Compiled::cost).sum()
+    }
+}
+
+/// A list read as what it draws: a curve in t (or a point, with no t), or a surface in u
+/// and v (R3f).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tuple {
+    Curve(Parametric),
+    Surface(ParametricSurface),
+}
+
+/// The names of a parametric surface's parameters, in the order its points take them.
+const SURFACE_PARAMETERS: [&str; 2] = ["u", "v"];
+
+/// Reads a list (`is_parametric`), inlining `defs`: a surface when its components use u or
+/// v, or its range names them (`for u from …`); else a curve or a point
+/// (`parse_parametric_with`).
+pub fn parse_tuple_with(text: &str, defs: &Definitions) -> Result<Tuple> {
+    let text = text.trim();
+    let Some((parts, rest)) = split_tuple(text) else {
+        return parse_parametric_with(text, defs).map(Tuple::Curve);
+    };
+    let ranged_in_uv = ["for u ", "for v "].iter().any(|start| rest.starts_with(start));
+    let uses_uv = parts.iter().any(|part| {
+        parse_with(part, defs)
+            .is_ok_and(|e| free_vars(&e).iter().any(|v| SURFACE_PARAMETERS.contains(&v.as_str())))
+    });
+    if !(ranged_in_uv || uses_uv) {
+        return parse_parametric_with(text, defs).map(Tuple::Curve);
+    }
+    if parts.len() != 3 {
+        return Err(MathError::new(format!(
+            "A parametric surface in u and v has 3 components (x, y and z), not {}",
+            parts.len()
+        )));
+    }
+    let mut components = Vec::with_capacity(3);
+    let mut compiled = Vec::with_capacity(3);
+    for (part, axis) in parts.iter().zip(Axis::ALL) {
+        let in_component = |e: MathError| MathError::new(format!("In the {axis} component: {e}"));
+        let expr = parse_with(part, defs).map_err(in_component)?;
+        let others: Vec<String> =
+            free_vars(&expr).into_iter().filter(|v| !SURFACE_PARAMETERS.contains(&v.as_str())).collect();
+        if !others.is_empty() {
+            return Err(MathError::new(format!(
+                "A parametric surface's variables are u and v; the {axis} component uses {}",
+                others.join(", ")
+            )));
+        }
+        compiled.push(compile(&expr, &SURFACE_PARAMETERS).map_err(in_component)?);
+        components.push(expr);
+    }
+    let (u_range, v_range) = surface_ranges(rest, defs)?;
+    Ok(Tuple::Surface(ParametricSurface { text: text.to_string(), components, u_range, v_range, compiled }))
+}
+
+/// A list's range written as guards, for the display: `for t from 0 to 6*pi` →
+/// `{0 <= t <= 6*pi}`, `for u from 0 to 1, v from 0 to pi` → `{0 <= u <= 1}{0 <= v <= pi}`,
+/// so it's set as math (`0 ≤ t ≤ 6π`) and not a product f·o·r. `None` if it isn't one.
+#[must_use]
+pub fn range_as_guards(rest: &str) -> Option<String> {
+    let after_for = rest.strip_prefix("for ")?;
+    let mut guards = String::new();
+    for piece in after_for.split(',').map(str::trim) {
+        let var = piece.split_whitespace().next()?;
+        let (lo, hi) = range_texts_in(&format!("for {piece}"), var, "").ok()??;
+        guards.push_str(&format!("{{{lo} <= {var} <= {hi}}}"));
+    }
+    Some(guards)
+}
+
+/// `""` (both from 0 to 2π) or `for u from a to b, v from c to d`, either part alone.
+fn surface_ranges(rest: &str, defs: &Definitions) -> Result<((f64, f64), (f64, f64))> {
+    let usage = || MathError::new("Write the ranges as: for u from 0 to 2*pi, v from 0 to pi");
+    let mut ranges = [None, None];
+    if !rest.is_empty() {
+        let after_for = rest.strip_prefix("for ").ok_or_else(usage)?;
+        let pieces: Vec<&str> = after_for.split(',').map(str::trim).collect();
+        if pieces.len() > 2 {
+            return Err(usage());
+        }
+        for piece in pieces {
+            let var = piece.split_whitespace().next().ok_or_else(usage)?;
+            let Some(i) = SURFACE_PARAMETERS.iter().position(|p| *p == var) else {
+                return Err(MathError::new(format!(
+                    "A parametric surface's variables are u and v, not '{var}'"
+                )));
+            };
+            if ranges[i].is_some() {
+                return Err(MathError::new(format!("{var}'s range is written twice")));
+            }
+            let whose = "A parametric surface's";
+            let (lo, hi) = range_texts_in(&format!("for {piece}"), var, whose)?.ok_or_else(usage)?;
+            let what = format!("{var}'s range");
+            let (lo, hi) = (number_in(&lo, defs, &what)?, number_in(&hi, defs, &what)?);
+            if lo >= hi {
+                return Err(MathError::new(format!("{var} has to go from a smaller number to a larger one")));
+            }
+            ranges[i] = Some((lo, hi));
+        }
+    }
+    let default = (bound(DEFAULT_T_RANGE.0, defs)?, bound(DEFAULT_T_RANGE.1, defs)?);
+    Ok((ranges[0].unwrap_or(default), ranges[1].unwrap_or(default)))
+}
+
 /// `""` (the default range) or `for t from <a> to <b>`.
 fn parse_range(rest: &str, defs: &Definitions) -> Result<(f64, f64)> {
     let (lo, hi) = match range_texts(rest)? {

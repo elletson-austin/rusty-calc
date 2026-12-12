@@ -3544,3 +3544,40 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    /// R3f: a list whose components use u or v is a surface ℝ² → ℝ³ over its uv square:
+    /// its sampled grid's corners are its points at the square's corners, u along the
+    /// columns and v along the rows, whatever the ranges.
+    #[test]
+    fn a_parametric_surface_is_sampled_over_its_uv_square(
+        a in -5i32..=5, b in -5i32..=5, c in -5i32..=5,
+        u0 in -10i32..10, du in 1i32..10, v0 in -10i32..10, dv in 1i32..10,
+    ) {
+        let text = format!(
+            "({a}*u + v, sin({b}*v) + u, {c}*u*v) for u from {u0} to {}, v from {v0} to {}",
+            u0 + du,
+            v0 + dv
+        );
+        let defs = mathcore::Definitions::default();
+        let Ok(mathcore::Tuple::Surface(surface)) = mathcore::parse_tuple_with(&text, &defs) else {
+            return Err(TestCaseError::fail(format!("{text} isn't a surface")));
+        };
+        prop_assert_eq!(mathcore::formula_type(&text, &defs).unwrap().to_string(), "ℝ² → ℝ³");
+        let n = 5;
+        let grid = mathcore::sample_parametric_surface(&surface, n);
+        let (u1, v1) = (f64::from(u0 + du), f64::from(v0 + dv));
+        let (u0, v0) = (f64::from(u0), f64::from(v0));
+        for (row, col, u, v) in [(0, 0, u0, v0), (0, n - 1, u1, v0), (n - 1, 0, u0, v1), (n - 1, n - 1, u1, v1)] {
+            let expected = [
+                f64::from(a) * u + v,
+                (f64::from(b) * v).sin() + u,
+                f64::from(c) * u * v,
+            ];
+            let got = grid.get(row, col);
+            for k in 0..3 {
+                prop_assert!((got[k] - expected[k]).abs() <= 1e-9 * (1.0 + expected[k].abs()), "{}: {:?} vs {:?}", text, got, expected);
+            }
+        }
+    }
+}

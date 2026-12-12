@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
     Answer, Definition, Definitions, Eigen, Expr, FIELD_MARK, Matrix, Number, Simplified, Syntax, Tag,
-    compile, component_name, eigen_call, expand_calculus, free_vars, parse_with, read_syntax, rewrite_values,
-    simplify, simplify_keeping_form, split_tuple,
+    compile, component_name, eigen_call, expand_calculus, free_vars, parse_with, range_as_guards,
+    read_syntax, rewrite_values, simplify, simplify_keeping_form, split_tuple,
 };
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -439,6 +439,16 @@ fn written(text: &str, names: &Names, params: &[String]) -> Written {
             Some(parts) => Written::Tuple(parts),
             None => Written::Text(text.trim().to_string()),
         };
+    }
+    // a curve's or surface's range is set as its guards, `(…), 0 ≤ t ≤ 6π` (R3f)
+    if let Some((parts, rest)) = split_tuple(text)
+        && parts.len() > 1
+        && let Some(guards) = range_as_guards(rest)
+    {
+        let tuple = &text.trim()[..text.trim().len() - rest.len()];
+        if let Some(syntax) = read_syntax_of(&format!("{} {guards}", tuple.trim()), names, params) {
+            return Written::Formula(syntax);
+        }
     }
     match read_syntax_of(text, names, params) {
         Some(syntax) => Written::Formula(syntax),

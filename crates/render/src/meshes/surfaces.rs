@@ -1,19 +1,28 @@
-//! Surfaces z = f(x, y): shaded triangles, plain or colored by height.
+//! Surfaces z = f(x, y) and parametric surfaces over their uv square (R3f): shaded
+//! triangles, plain or colored by height.
 
 use super::{Mesh, Range, Region, SURFACE_SAMPLES, Shape, SurfaceVertex, fits_f32, to_f32};
 use document::{Color, Plot, PlotKind};
-use mathcore::{Grid, Point, sample_surface};
+use mathcore::{Grid, Point, sample_parametric_surface, sample_surface};
 
 pub(super) fn surface_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let Region::ThreeD(bounds) = region else {
         return None; // a surface has no flat picture; use a contour for that
     };
     let n = SURFACE_SAMPLES;
+    let colormap = matches!(plot.kind(), PlotKind::Surface { colormap: true });
+    if let Some(surface) = plot.parametric_surface_of() {
+        // R3f: a mesh over its uv square, shaded like any surface; the box clips it
+        let paint =
+            if colormap { Paint::Height { axis: 2, range: bounds[2] } } else { Paint::Plain(plot.color()) };
+        let grid = sample_parametric_surface(surface, n);
+        return triangles(&grid, n, paint).map(|vertices| Mesh::new(Shape::Triangles(vertices)));
+    }
     let eq = plot.function().expect("a Plot with PlotKind::Surface has a function");
     let [a, b] = eq.inputs[..] else { unreachable!("a Plot with PlotKind::Surface has 2 inputs") };
     let grid = sample_surface(eq, bounds[a.index()], bounds[b.index()], n)
         .expect("a Plot with PlotKind::Surface has 2 inputs");
-    let paint = if matches!(plot.kind(), PlotKind::Surface { colormap: true }) {
+    let paint = if colormap {
         Paint::Height { axis: eq.output.index(), range: bounds[eq.output.index()] }
     } else {
         Paint::Plain(plot.color())

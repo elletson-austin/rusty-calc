@@ -8,6 +8,8 @@
 //! ℝ² → ℝ                        surface    plot, plot colormap, contour, tangent at (a, b),
 //!                                          gradient, hessdet, critical points, extrema on g = c
 //! ℝ → ℝ², ℝ³                    curve      plot
+//! ℝ² → ℝ³                       parametric plot, plot colormap (R3f: a surface over its uv
+//!                               surface    square)
 //! ℝ², ℝ³                        point      dot (plot), arrow [from Q]
 //! ℝⁿ → ℝⁿ, ℝ × ℝⁿ → ℝⁿ (n ≤ 3)  field      arrows (plot), from (a, b), slopes, particles
 //! ℝ^(2×2), ℝ^(3×3)              matrix     plot, morph s, eigen
@@ -28,6 +30,8 @@ pub(crate) enum Drawn {
     Graph,
     Surface,
     Curve,
+    /// A parametric surface ℝ² → ℝ³ (R3f).
+    ParametricSurface,
     Point,
     Field,
     Matrix,
@@ -56,6 +60,7 @@ pub(crate) fn drawn(ty: &Type) -> Drawn {
         ([input], Shape::Vector(n)) if small(n) => match input.shape {
             Shape::Scalar => Drawn::Curve,
             Shape::Vector(m) if m == n => Drawn::Field,
+            Shape::Vector(2) if n == 3 => Drawn::ParametricSurface,
             Shape::Vector(_) | Shape::Matrix { .. } => Drawn::Undrawn,
         },
         // time kept apart: a system with time on the right, or one equation
@@ -82,6 +87,7 @@ impl Drawn {
                 "extrema on g = c",
             ],
             Drawn::Curve => &["plot"],
+            Drawn::ParametricSurface => &["plot", "plot colormap"],
             Drawn::Point => &["dot", "arrow [from Q]"],
             Drawn::Field => &["arrows", "from (a, b)", "slopes", "particles"],
             Drawn::Matrix => &["plot", "morph s", "eigen"],
@@ -94,11 +100,21 @@ impl Drawn {
 fn draws(style: &Style) -> (&'static [Drawn], &'static str) {
     match style {
         Style::Plot { colormap: false } => (
-            &[Drawn::Graph, Drawn::Surface, Drawn::Curve, Drawn::Point, Drawn::Field, Drawn::Matrix],
+            &[
+                Drawn::Graph,
+                Drawn::Surface,
+                Drawn::Curve,
+                Drawn::ParametricSurface,
+                Drawn::Point,
+                Drawn::Field,
+                Drawn::Matrix,
+            ],
             "anything with a drawing",
         ),
-        Style::Plot { colormap: true }
-        | Style::Contour { .. }
+        Style::Plot { colormap: true } => {
+            (&[Drawn::Surface, Drawn::ParametricSurface], "a function ℝ² → ℝ or a surface ℝ² → ℝ³")
+        }
+        Style::Contour { .. }
         | Style::Gradient { .. }
         | Style::Hessdet { .. }
         | Style::Critical
@@ -124,7 +140,13 @@ pub(crate) fn check(style: &Style, ty: &Type, who: &str, line: Option<usize>) ->
         let rest = match kind {
             Drawn::Number => "A number is shown on its line".to_string(),
             Drawn::Undrawn => "It has no drawing yet".to_string(),
-            Drawn::Graph | Drawn::Surface | Drawn::Curve | Drawn::Point | Drawn::Field | Drawn::Matrix => {
+            Drawn::Graph
+            | Drawn::Surface
+            | Drawn::Curve
+            | Drawn::ParametricSurface
+            | Drawn::Point
+            | Drawn::Field
+            | Drawn::Matrix => {
                 format!("It draws as: {}", kind.styles().join(", "))
             }
         };

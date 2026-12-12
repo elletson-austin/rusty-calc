@@ -51,11 +51,11 @@ fn only_a_surface_has_a_colormap() {
     let (d, ids) = doc(&["y = x^2", "    plot colormap", "(cos(t), sin(t))", "    plot colormap"]);
     assert_eq!(
         error_of(&d, ids[1]),
-        "plot colormap draws a function ℝ² → ℝ; line 1 is ℝ → ℝ. It draws as: plot, tangent at a"
+        "plot colormap draws a function ℝ² → ℝ or a surface ℝ² → ℝ³; line 1 is ℝ → ℝ. It draws as: plot, tangent at a"
     );
     assert_eq!(
         error_of(&d, ids[3]),
-        "plot colormap draws a function ℝ² → ℝ; line 3 is ℝ → ℝ². It draws as: plot"
+        "plot colormap draws a function ℝ² → ℝ or a surface ℝ² → ℝ³; line 3 is ℝ → ℝ². It draws as: plot"
     );
     let out = commands::run(&Document::default(), "plot y = x^2 colormap");
     assert_eq!(out.messages[0].level, Level::Error);

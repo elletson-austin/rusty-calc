@@ -327,3 +327,19 @@ fn a_row_whose_value_is_a_constant_shows_it() {
     assert_eq!(value(&["a = 2", "sin(x)"]), None);
     assert_eq!(value(&["a = 2", "sqrt(-1)"]), None);
 }
+
+#[test]
+fn a_lists_range_is_shown_as_its_guards() {
+    // R3f: `for t from 0 to 6*pi` is set as 0 ≤ t ≤ 6π after the list, not as a product
+    for (text, vars) in [
+        ("(cos(t), sin(t), t/4) for t from 0 to 6*pi", &["t"][..]),
+        ("(u, v, u*v) for u from 0 to 1, v from 0 to pi", &["u", "v"][..]),
+    ] {
+        let written = shown(&[text], 0).written;
+        let [Written::Formula(Syntax::Guarded(tuple, conditions))] = &written[..] else {
+            panic!("{text}: {written:?}")
+        };
+        assert!(matches!(**tuple, Syntax::Tuple(_)), "{text}: {tuple:?}");
+        assert_eq!(conditions.len(), vars.len(), "{text}: one guard per range");
+    }
+}
