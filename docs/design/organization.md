@@ -847,3 +847,35 @@ so cutting cases mostly trades away coverage, and the times vary run to run with
 monsters are drawn. Shortening these further means finding those inputs and seeing why one
 integration (or one exact critical-point search) takes minutes: a work limit that is too
 high, or a slow step worth fixing.
+
+### Why a few inputs take minutes (round 19, 2026-12-11)
+
+**There are no such inputs; the "fewer cases" never applied under `PROPTEST_CASES`.** Each of
+the four was run alone at `PROPTEST_CASES=20000` (release, the four at once on one machine)
+with a temporary guard timing every case (not committed). The slowest single case of each:
+`exact_critical_points_make_the_gradient_zero` 0.80 s, `every_rational_function_is_integrated`
+0.84 s, `rational_functions_are_integrated` 1.94 s, `poly_factor_overflow_is_never_wrong`
+under 0.5 s. Cases over half a second: 8, 22, 55 and 0, adding up to 5, 14 and 43 s. The time
+is the number of cases: each test ran **about 20,000 cases**, not the 2,500 / 156 / 5,000
+that round 18 wrote down, at 10-30 ms a case.
+
+**Cause.** The `proptest!` macro applies `contextualize_config` to a test's own config
+(`#![proptest_config(ProptestConfig { cases: default().cases / 128, .. })]`) and that lets
+`PROPTEST_CASES` override `cases` again. So the divisor works only in the fast tier (256 / 128
+= 2) and does nothing at 20,000 (checked: `PROPTEST_CASES=256` ran about 256 cases of
+`every_rational_function_is_integrated`). The round 18 numbers ("3.4 s a case", "a few inputs
+take minutes") came from reading a total as if it were 156 cases. Nothing in `cas/` is slow
+enough to bound or speed up: the worst case is 1.9 s.
+
+| Test | Cases run | Slowest case (s) | Total (s, four at once) | Before (round 18, s) |
+|---|---:|---:|---:|---:|
+| exact_critical_points_make_the_gradient_zero | 20,000 | 0.80 | 548 | 618 |
+| every_rational_function_is_integrated | 20,000 | 0.84 | 382 | 473 |
+| rational_functions_are_integrated | 20,000 | 1.94 | 342 | 444 |
+| poly_factor_overflow_is_never_wrong | 20,000 | < 0.5 | 236 | 285 |
+
+No code changed, so these are the same tests measured again (the totals differ by machine
+load). **Open (the user's call):** to get the intended share of cases at 20,000, the four
+need a count that the environment doesn't override (a hand-built `TestRunner::new(Config {
+cases, .. })`, which skips `contextualize_config`, or skipping all but every 128th case
+inside the test body); with it they would take about 20, 3, 3 and 60 s.
