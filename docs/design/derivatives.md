@@ -182,8 +182,8 @@ variables, F of 62 to 381 nodes, `cargo test --release -p rusty-calc --test perf
 | ∇f | Direct | Jacobian up to 512 points, else Direct | formula J/D 0.94 to 1.04: a tie, Direct keeps today's form. Point: J = D at about 700 to 900 points; at 1 point J 5 to 38 µs, D 360 to 2200 (it must `diff` and compile); at 100 points J 0.2 to 0.3x, at 1000 1.1 to 1.4x, at 10000 1.9 to 3.2x |
 | directional | Direct | same rule | one point: J 7 to 33 µs, D 400 to 2100 |
 | tangent | Direct | same rule | one point: J 9 to 59 µs, D 410 to 2200 |
-| div | Direct | Jacobian | formula J/D 1.25 to 2.3x (J makes n² diffs, Direct n); one point J 9 to 96 µs, D 450 to 2600 |
-| curl | Direct | Jacobian | formula J/D 1.06 to 2.15x; one point J 9 to 83 µs, D 250 to 4400 |
+| div | Direct | Jacobian up to 256 points, else Direct | formula J/D 1.25 to 2.3x (J makes n² diffs, Direct n); one point J 9 to 96 µs, D 450 to 2600; many points: D2b below |
+| curl | Direct | Jacobian up to 256 points, else Direct | formula J/D 1.06 to 2.15x; one point J 9 to 83 µs, D 250 to 4400; many points: D2b below |
 | Hessian | Direct | Direct | formula J/D 1.27 to 2.0x; no point path (needs duals of duals) |
 | `hessdet` | Direct | Direct | formula J/D 1.06 to 1.41x |
 
@@ -211,6 +211,48 @@ variables, F of 62 to 381 nodes, `cargo test --release -p rusty-calc --test perf
   hessdet's J-path form (traced: see "U bundle" below). The round's benchmark kept every
   row of the path table (hessdet formula J/D 1.08 to 1.41x; one curl formula case at 0.93x,
   a tie, so Direct stays).
+
+## D2b as built (round 19, 2026-12-11)
+
+div and curl at many points get a built-once Direct path, as a gradient had.
+
+- **Code.** `CompiledPartials` (`derivative_paths.rs`) is now the compiled partials an
+  operation needs, built by `new(f, vars)` (a gradient's n), `divergence(parts, vars)` (the n
+  diagonal ∂Fᵢ/∂xᵢ) or `curl(parts, vars)` (the off-diagonal ones: 2 in the plane, 6 in space;
+  nothing else is differentiated), and `at(point)` gives what it was built for: the gradient,
+  `[div F]`, or curl's components. `divergence_at` and `curl_at` with `Path::Direct` use it
+  too (the private per-entry `PointPartials` is gone), so there is one home. They now refuse
+  a divergence of a field whose component count differs from the variables' (before, it took
+  the diagonal of the shorter side); no caller did that.
+- **Measured** (microseconds, whole cost: build plus N points; release, 2026-12-11,
+  `cargo test --release -p rusty-calc --test perf -- --ignored --nocapture derivative_paths
+  --test-threads=1`). J = duals (each output compiled once, its whole row of J(p) per
+  point); the ratio is J/Direct, so under 1 means duals win.
+
+| field (nodes) | op | 1 pt | 10 | 100 | 1000 | 10000 |
+|---|---|---|---|---|---|---|
+| n=2, 62 | div | 0.05x | 0.05 | 0.36 | 1.79 | 3.29 |
+| n=2, 62 | curl | 0.04 | 0.10 | 0.57 | 2.49 | 4.37 |
+| n=2, 254 | div | 0.02 | 0.05 | 0.31 | 1.68 | 1.91 |
+| n=2, 254 | curl | 0.03 | 0.08 | 0.52 | 3.00 | 5.23 |
+| n=3, 93 | div | 0.05 | 0.13 | 0.82 | 3.87 | 7.01 |
+| n=3, 93 | curl | 0.03 | 0.06 | 0.39 | 1.96 | 3.44 |
+| n=3, 381 | div | 0.06 | 0.11 | 0.70 | 4.12 | 8.18 |
+| n=3, 381 | curl | 0.02 | 0.05 | 0.37 | 1.93 | 3.66 |
+| n=4, 252 | div | 0.05 | 0.15 | 0.92 | 4.85 | 9.85 |
+
+- **Found.** Break-even is 100 points (n = 4 div) to 450 (n = 2, 254 nodes div), earlier than
+  a gradient's 700 to 900: duals take a whole row of J per output, n² dual passes, where
+  Direct evaluates n (div) or 2 to 6 (curl) formulas, and its build (n to 6 `diff`s plus
+  compiles, 200 to 2200 µs) is paid back sooner. Past 1000 points Direct is 1.7 to 9.9x
+  faster. `FIELD_POINT_CROSSOVER` = 256, between the extremes (at 256 points the worst case
+  loses about 1.5x one way, the best about 2x the other); `path` uses it for div and curl at a
+  point, as `POINT_CROSSOVER` for the rest. Nothing in render takes div or curl at a grid
+  yet, so no caller changed.
+- **Checked by:** `tests/derivative_paths.rs` (path selection by count, built-once partials
+  equal the single-point path), `properties.rs` `compiled_div_and_curl_agree_with_duals`.
+- **Open:** the J path of a div computes all n² partials where the diagonal's n dual passes
+  would do; a leaner dual path would move the crossover up (not built).
 
 ## D1 as built (2026-11-25)
 

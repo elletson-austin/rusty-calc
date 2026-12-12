@@ -101,6 +101,12 @@ pub struct Workload {
 /// (measured, 2026-12-05: equal near 700-900, the table in `path`; 512 stays on the safe side).
 pub const POINT_CROSSOVER: usize = 512;
 
+/// The same for div and curl: their built-once partials (the n diagonal ones, or the off-diagonal
+/// ones) cost more to build per point saved than a gradient's, since duals do a whole row of J
+/// per output; break-even measured at 100 to 450 points (2026-12-11, the table in `path`), 256
+/// between.
+pub const FIELD_POINT_CROSSOVER: usize = 256;
+
 impl Workload {
     /// The same workload, for values at `points` points.
     #[must_use]
@@ -133,8 +139,10 @@ pub fn path(op: Operation, at: Where, shape: Workload) -> Path {
         (Operation::HessianDeterminant, Where::Formula) => Path::Direct,
         // Points: duals (D1), nothing to build, against compiling each derivative formula,
         // built once: duals win up to ~700 points (0.2-0.3x the time at 100, 1.1-1.4x at 1000,
-        // 2-3x at 10000: perf.rs `derivative_paths`, release, 2026-12-05). div and curl have no
-        // built-once Direct for many points, so duals always (25-100x at one point).
+        // 2-3x at 10000: perf.rs `derivative_paths`, release, 2026-12-05). div and curl have a
+        // built-once Direct too (`CompiledPartials::divergence`, `::curl`, D2b), which breaks even
+        // earlier, at 100 to 450 points (J/D 0.02-0.06x at 1 point, 0.3-0.9x at 100, 1.9-9.9x
+        // at 1000 to 10000: 2026-12-11).
         (Operation::Gradient | Operation::Directional | Operation::Tangent, Where::Point) => {
             if few_points {
                 Path::Jacobian
@@ -142,8 +150,13 @@ pub fn path(op: Operation, at: Where, shape: Workload) -> Path {
                 Path::Direct
             }
         }
-        (Operation::Divergence, Where::Point) => Path::Jacobian,
-        (Operation::Curl, Where::Point) => Path::Jacobian,
+        (Operation::Divergence | Operation::Curl, Where::Point) => {
+            if shape.points <= FIELD_POINT_CROSSOVER {
+                Path::Jacobian
+            } else {
+                Path::Direct
+            }
+        }
         // one way only: a derivative as a formula has no J path that isn't the same code (a
         // directional derivative is J·u of numbers, and a tangent is numbers at a point), and
         // second derivatives at a point would need duals of duals (not built)
@@ -267,53 +280,84 @@ pub fn hessian_det_formula(f: &Expr, a: &str, b: &str, path: Path) -> Result<Exp
     }
 }
 
-/// ∂f/∂vars at `point`, each compiled from `diff`: the way before duals (D1), and the
-/// `Direct` path of every operation at a point. Built once for many points (an arrow grid).
+/// What a `CompiledPartials` gives at a point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reads {
+    /// ∇f: every ∂f/∂varᵢ.
+    Gradient,
+    /// div F: the one sum of the n diagonal partials.
+    Divergence,
+    /// curl F: the components of `curl_at` (one in ℝ², three in ℝ³) from the off-diagonal ones.
+    Curl,
+}
+
+/// The partials an operation needs, each compiled from `diff`: the way before duals (D1), and
+/// the `Direct` path of every operation at a point. Built once for many points (an arrow
+/// grid): a gradient's n partials, a divergence's n diagonal ones, a curl's off-diagonal ones
+/// (2 in the plane, 6 in space: nothing else is differentiated).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledPartials {
-    partials: Vec<Compiled>,
+    reads: Reads,
+    /// The (output i, variable j) of each compiled partial, in the order `at` uses them.
+    partials: Vec<((usize, usize), Compiled)>,
+}
+
+/// The off-diagonal partials (i, j) of a curl in `n` components, in the order `curl_at` reads
+/// them: 3D is (∂₂F₃ − ∂₃F₂, ∂₃F₁ − ∂₁F₃, ∂₁F₂ − ∂₂F₁) and 2D is ∂₁F₂ − ∂₂F₁.
+fn curl_entries(n: usize) -> &'static [(usize, usize)] {
+    if n == 3 { &[(2, 1), (1, 2), (0, 2), (2, 0), (1, 0), (0, 1)] } else { &[(1, 0), (0, 1)] }
 }
 
 impl CompiledPartials {
+    fn build(
+        reads: Reads,
+        parts: &[Expr],
+        vars: &[&str],
+        entries: &[(usize, usize)],
+    ) -> Result<CompiledPartials> {
+        let partials = entries
+            .iter()
+            .map(|&(i, j)| Ok(((i, j), compile(&diff(&parts[i], vars[j])?, vars)?)))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(CompiledPartials { reads, partials })
+    }
+
     /// The compiled ∂f/∂varᵢ, in `vars`' order. An error where `diff` refuses (`min`, `max`).
     pub fn new(f: &Expr, vars: &[&str]) -> Result<CompiledPartials> {
-        let names: Vec<String> = vars.iter().map(ToString::to_string).collect();
-        let partials = names.iter().map(|v| compile(&diff(f, v)?, vars)).collect::<Result<Vec<_>>>()?;
-        Ok(CompiledPartials { partials })
+        let entries: Vec<(usize, usize)> = (0..vars.len()).map(|j| (0, j)).collect();
+        CompiledPartials::build(Reads::Gradient, std::slice::from_ref(f), vars, &entries)
     }
 
-    /// Every partial at `point`.
+    /// The compiled ∂Fᵢ/∂varᵢ of a field, for `at` to give div F. An error where `diff`
+    /// refuses, or when F doesn't have one component per variable.
+    pub fn divergence(parts: &[Expr], vars: &[&str]) -> Result<CompiledPartials> {
+        if parts.len() != vars.len() {
+            return Err(MathError::new("div needs a vector field with one component per variable"));
+        }
+        let entries: Vec<(usize, usize)> = (0..vars.len()).map(|i| (i, i)).collect();
+        CompiledPartials::build(Reads::Divergence, parts, vars, &entries)
+    }
+
+    /// The compiled off-diagonal ∂Fᵢ/∂varⱼ of a field in 2 or 3 variables, for `at` to give
+    /// curl F.
+    pub fn curl(parts: &[Expr], vars: &[&str]) -> Result<CompiledPartials> {
+        let n = parts.len();
+        if n != vars.len() || !(2..=3).contains(&n) {
+            return Err(MathError::new("curl needs a vector field of 2 or 3 components"));
+        }
+        CompiledPartials::build(Reads::Curl, parts, vars, curl_entries(n))
+    }
+
+    /// What it was built for, at `point`: the gradient's n partials, `[div F]`, or curl F's
+    /// components (as `gradient_at`, `divergence_at` and `curl_at` give them).
     #[must_use]
     pub fn at(&self, point: &[f64]) -> Vec<f64> {
-        self.partials.iter().map(|p| p.eval(point)).collect()
-    }
-}
-
-/// ∂partsᵢ/∂varsⱼ at a point, by a path: the whole of J(p) by duals first for
-/// `Path::Jacobian`, one compiled derivative formula each for `Path::Direct`.
-struct PointPartials<'a> {
-    parts: &'a [Expr],
-    vars: &'a [&'a str],
-    point: &'a [f64],
-    rows: Option<Vec<Vec<f64>>>,
-}
-
-impl<'a> PointPartials<'a> {
-    fn new(parts: &'a [Expr], vars: &'a [&'a str], point: &'a [f64], path: Path) -> Result<Self> {
-        if point.len() != vars.len() {
-            return Err(MathError::new("a point has one coordinate per variable"));
-        }
-        let rows = match path {
-            Path::Direct => None,
-            Path::Jacobian => Some(jacobian::at(parts, vars, point)?),
-        };
-        Ok(PointPartials { parts, vars, point, rows })
-    }
-
-    fn get(&self, i: usize, j: usize) -> Result<f64> {
-        match &self.rows {
-            Some(rows) => Ok(rows[i][j]),
-            None => Ok(compile(&diff(&self.parts[i], self.vars[j])?, self.vars)?.eval(self.point)),
+        let values: Vec<f64> = self.partials.iter().map(|(_, p)| p.eval(point)).collect();
+        match self.reads {
+            Reads::Gradient => values,
+            Reads::Divergence => vec![values.iter().sum()],
+            // the entries come in pairs (plus, minus): ∂ᵢFⱼ − ∂ⱼFᵢ in `curl_entries`' order
+            Reads::Curl => values.chunks(2).map(|pair| pair[0] - pair[1]).collect(),
         }
     }
 }
@@ -347,24 +391,45 @@ pub fn directional_at(f: &Expr, vars: &[&str], point: &[f64], direction: &[f64],
     }
 }
 
-/// div F at p: the trace of J(p) (`Direct` takes only the diagonal).
+/// The point must have one coordinate per variable.
+fn check_point(vars: &[&str], point: &[f64]) -> Result<()> {
+    if point.len() == vars.len() {
+        Ok(())
+    } else {
+        Err(MathError::new("a point has one coordinate per variable"))
+    }
+}
+
+/// div F at p: the trace of J(p) (`Direct` takes only the diagonal). For many points build
+/// `CompiledPartials::divergence` once instead.
 pub fn divergence_at(parts: &[Expr], vars: &[&str], point: &[f64], path: Path) -> Result<f64> {
-    let partials = PointPartials::new(parts, vars, point, path)?;
-    (0..parts.len().min(vars.len())).map(|i| partials.get(i, i)).sum()
+    check_point(vars, point)?;
+    match path {
+        Path::Jacobian => {
+            let grid = jacobian::at(parts, vars, point)?;
+            Ok((0..parts.len().min(vars.len())).map(|i| grid[i][i]).sum())
+        }
+        Path::Direct => Ok(CompiledPartials::divergence(parts, vars)?.at(point)[0]),
+    }
 }
 
 /// curl F at p: one number in ℝ², three in ℝ³, from the entries of J(p) (`Direct` takes
-/// only the off-diagonal ones).
+/// only the off-diagonal ones). For many points build `CompiledPartials::curl` once instead.
 pub fn curl_at(parts: &[Expr], vars: &[&str], point: &[f64], path: Path) -> Result<Vec<f64>> {
     let n = parts.len();
     if n != vars.len() || !(2..=3).contains(&n) {
         return Err(MathError::new("curl needs a vector field of 2 or 3 components"));
     }
-    let partials = PointPartials::new(parts, vars, point, path)?;
-    let d = |i: usize, j: usize| partials.get(i, j);
-    Ok(if n == 3 {
-        vec![d(2, 1)? - d(1, 2)?, d(0, 2)? - d(2, 0)?, d(1, 0)? - d(0, 1)?]
-    } else {
-        vec![d(1, 0)? - d(0, 1)?]
-    })
+    check_point(vars, point)?;
+    match path {
+        Path::Jacobian => {
+            let d = jacobian::at(parts, vars, point)?;
+            Ok(if n == 3 {
+                vec![d[2][1] - d[1][2], d[0][2] - d[2][0], d[1][0] - d[0][1]]
+            } else {
+                vec![d[1][0] - d[0][1]]
+            })
+        }
+        Path::Direct => Ok(CompiledPartials::curl(parts, vars)?.at(point)),
+    }
 }

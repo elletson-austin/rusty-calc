@@ -471,7 +471,7 @@ fn derivative_paths() {
             );
         }
         // an arrow grid: the whole cost, building (diff + compile, or compile) and N points
-        for count in [10usize, 100, 1000, 10000] {
+        for count in [1usize, 10, 100, 1000, 10000] {
             let grid: Vec<Vec<f64>> =
                 (0..count).map(|k| point.iter().map(|p| p + k as f64 * 1e-4).collect()).collect();
             row(
@@ -489,6 +489,43 @@ fn derivative_paths() {
                     }
                 }),
             );
+            // div and curl: compiled partials built once (Direct) against duals (J: each
+            // output compiled once, then its whole row of J(p) per point)
+            let by_duals = || -> Vec<mathcore::Compiled> {
+                parts.iter().map(|part| mathcore::compile(part, &vars).unwrap()).collect()
+            };
+            row(
+                &format!("divergence, {count} points"),
+                micros(runs, || {
+                    let compiled = mathcore::CompiledPartials::divergence(&parts, &vars).unwrap();
+                    for p in &grid {
+                        std::hint::black_box(compiled.at(p));
+                    }
+                }),
+                micros(runs, || {
+                    let rows = by_duals();
+                    for p in &grid {
+                        std::hint::black_box(rows.iter().map(|r| r.gradient_at(p)).collect::<Vec<_>>());
+                    }
+                }),
+            );
+            if n == 2 || n == 3 {
+                row(
+                    &format!("curl, {count} points"),
+                    micros(runs, || {
+                        let compiled = mathcore::CompiledPartials::curl(&parts, &vars).unwrap();
+                        for p in &grid {
+                            std::hint::black_box(compiled.at(p));
+                        }
+                    }),
+                    micros(runs, || {
+                        let rows = by_duals();
+                        for p in &grid {
+                            std::hint::black_box(rows.iter().map(|r| r.gradient_at(p)).collect::<Vec<_>>());
+                        }
+                    }),
+                );
+            }
         }
     }
 }

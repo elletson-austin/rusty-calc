@@ -3516,3 +3516,31 @@ fn check_trig_power(family: usize, m: i64, n: i64, a: i64, b: i64, x: f64) -> Re
 fn trig_powers_near_a_pole_are_compared_by_the_size_of_their_terms() {
     check_trig_power(4, 2, 1, 3, 2, 0.380_548_721_402_129_7).unwrap();
 }
+
+proptest! {
+    /// div and curl built once for many points (`CompiledPartials`, the Direct path) give the
+    /// same numbers as duals (the Jacobian path) at random points.
+    #[test]
+    fn compiled_div_and_curl_agree_with_duals(
+        a in smooth_expr(), b in smooth_expr(), c in smooth_expr(),
+        x in -1.5f64..1.5, y in -1.5f64..1.5, z in -1.5f64..1.5,
+    ) {
+        use mathcore::{CompiledPartials, Path};
+        let same = |p: f64, q: f64| (p.is_nan() && q.is_nan()) || p == q || (p - q).abs() <= 1e-9 * (1.0 + p.abs().max(q.abs()));
+        let plane = [a.clone(), b.clone()];
+        let space = [a, b, c];
+        for (parts, names, point) in [
+            (&plane[..], vec!["x", "y"], vec![x, y]),
+            (&space[..], vec!["x", "y", "z"], vec![x, y, z]),
+        ] {
+            let div = CompiledPartials::divergence(parts, &names).unwrap();
+            let curl = CompiledPartials::curl(parts, &names).unwrap();
+            let by_duals_div = mathcore::divergence_at(parts, &names, &point, Path::Jacobian).unwrap();
+            prop_assert!(same(div.at(&point)[0], by_duals_div), "div {:?}: {:?} {}", parts, div.at(&point), by_duals_div);
+            let by_duals_curl = mathcore::curl_at(parts, &names, &point, Path::Jacobian).unwrap();
+            let built = curl.at(&point);
+            prop_assert!(built.len() == by_duals_curl.len() && built.iter().zip(&by_duals_curl).all(|(p, q)| same(*p, *q)),
+                "curl {:?}: {:?} {:?}", parts, built, by_duals_curl);
+        }
+    }
+}

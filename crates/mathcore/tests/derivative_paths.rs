@@ -169,12 +169,36 @@ fn values_at_a_point_use_duals_until_many_points_make_compiled_partials_pay() {
         let many = shape.at_points(mathcore::POINT_CROSSOVER + 1);
         assert_eq!(path(op, Where::Point, many), Path::Direct, "{}", op.name());
     }
-    // div and curl at a point: duals at any count (no built-once Direct to compare)
-    let many = shape.at_points(100_000);
-    assert_eq!(path(Operation::Divergence, Where::Point, many), Path::Jacobian);
-    assert_eq!(path(Operation::Curl, Where::Point, many), Path::Jacobian);
+    // div and curl at points: their own, earlier crossover
+    let n = mathcore::FIELD_POINT_CROSSOVER;
+    for op in [Operation::Divergence, Operation::Curl] {
+        assert_eq!(path(op, Where::Point, shape.at_points(1)), Path::Jacobian, "{}", op.name());
+        assert_eq!(path(op, Where::Point, shape.at_points(n)), Path::Jacobian, "{}", op.name());
+        assert_eq!(path(op, Where::Point, shape.at_points(n + 1)), Path::Direct, "{}", op.name());
+        assert_eq!(path(op, Where::Point, shape.at_points(100_000)), Path::Direct, "{}", op.name());
+    }
 }
 
+#[test]
+fn partials_built_once_for_div_and_curl_match_the_single_point_paths() {
+    let names = ["x", "y", "z"];
+    let field = exprs(&["y*z + x^2", "x*sin(z)", "exp(x*y)"]);
+    let div = mathcore::CompiledPartials::divergence(&field, &names).unwrap();
+    let curl = mathcore::CompiledPartials::curl(&field, &names).unwrap();
+    for point in [[0.7, -1.3, 0.4], [0.0, 2.0, -1.0], [1.5, 0.5, 0.25]] {
+        let d = divergence_at(&field, &names, &point, Path::Jacobian).unwrap();
+        assert!(close(div.at(&point)[0], d), "{:?} {d}", div.at(&point));
+        let c = curl_at(&field, &names, &point, Path::Jacobian).unwrap();
+        assert!(curl.at(&point).iter().zip(&c).all(|(p, q)| close(*p, *q)), "{:?} {c:?}", curl.at(&point));
+    }
+    // the plane: one component
+    let plane = exprs(&["x*y", "x^2 - y"]);
+    let curl2 = mathcore::CompiledPartials::curl(&plane, &["x", "y"]).unwrap();
+    assert_eq!(curl2.at(&[2.0, 3.0]), vec![4.0 - 2.0]);
+    // shapes it refuses
+    assert!(mathcore::CompiledPartials::curl(&exprs(&["x"]), &["x"]).is_err());
+    assert!(mathcore::CompiledPartials::divergence(&plane, &["x"]).is_err());
+}
 // ---- coverage round (O8j) ---------------------------------------------------------------
 
 #[test]
