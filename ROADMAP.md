@@ -7,8 +7,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-11)
 
-**Next:** R3 (one opus builder, `r3-typed-results.md`) at R3d5 (the user's R3d4 answers),
-then R3f; round 19 not designed yet.
+**Next:** round 19, designed (the plan in the coordinator's memory, "parallel-rounds"):
+R3 (opus) from R3d5 on; `0*x = e` and the slow inputs (C); div/curl at many points (D).
 Most recent (round 18, 2026-12-11): C4k systems' cases nest, I3h rootsums over a tower,
 the possible bugs closed, focus for ODE solutions and contours; 2D contours are level lines
 again (no bands).
