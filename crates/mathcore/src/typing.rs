@@ -67,6 +67,10 @@ pub fn formula_type(text: &str, defs: &Definitions) -> Result<Type> {
             }
         });
     }
+    // R3g: a named surface's name, with its range (`S for u from 0 to pi`)
+    if let Some(surface) = crate::parametric::parse_named_surface(text, defs) {
+        return Ok(Type::map(Space::reals(2), Space::reals(3).over(set_of(&surface?.components))));
+    }
     if text.contains('=') {
         return equation_type(text, defs);
     }

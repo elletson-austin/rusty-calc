@@ -29,6 +29,7 @@ use crate::lang::tokenizer::UNIT_VECTORS;
 use crate::linearization::tangent_call;
 use crate::numeric::compile::compile;
 
+pub(crate) mod call_out;
 mod jacobian_out;
 pub(crate) mod shape_out;
 
@@ -393,6 +394,9 @@ impl WorkOut<'_> {
         if self.defs.is_broken(name) {
             let name = crate::lang::components::visible_name(name);
             return Err(MathError::at(format!("uses {name}, which has an error"), pos));
+        }
+        if self.defs.of_matrices(name).is_some() {
+            return self.of_matrices_call(name, args, pos); // R3g: f(A) = det(A)
         }
         let args = self.call_arguments(name, args, pos)?;
         let result = self.defs.call(name, args, pos, self.constants)?;

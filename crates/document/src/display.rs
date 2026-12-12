@@ -152,9 +152,10 @@ fn shown_name(name: &str) -> String {
     }
 }
 
-/// The names shown with an arrow: every vector field, and every defined vector (not point).
+/// The names shown with an arrow: every vector field (not a named surface, R3g), and every
+/// defined vector (not point).
 fn vector_names(defs: &Definitions) -> BTreeSet<String> {
-    let fields = defs.vectors().keys().cloned();
+    let fields = defs.vectors().keys().filter(|n| defs.surface(n).is_none()).cloned();
     let vectors = defs.points().keys().filter(|n| defs.shaped(n).is_some_and(|s| s.tag() == Tag::Vector));
     fields.chain(vectors.cloned()).collect()
 }
@@ -268,7 +269,8 @@ fn vectors_as_columns(
     defs: &Definitions,
 ) -> (Vec<Written>, Option<Worked>) {
     let name = definition.name();
-    if defs.vectors().contains_key(name) {
+    // a field's components in a column; a named surface's stay a list, its points' (R3g)
+    if defs.vectors().contains_key(name) && defs.surface(name).is_none() {
         let result = result.map(|worked| match worked {
             Worked::Tuple(parts) => Worked::Column(parts),
             other @ (Worked::Formula(_)

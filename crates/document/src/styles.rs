@@ -55,19 +55,23 @@ pub(crate) fn drawn(ty: &Type) -> Drawn {
         ([input], Shape::Scalar) => match input.shape {
             Shape::Scalar => Drawn::Graph,
             Shape::Vector(2) => Drawn::Surface,
-            Shape::Vector(_) | Shape::Matrix { .. } => Drawn::Undrawn,
+            Shape::Vector(_) | Shape::Matrix { .. } | Shape::SquareMatrix => Drawn::Undrawn,
         },
         ([input], Shape::Vector(n)) if small(n) => match input.shape {
             Shape::Scalar => Drawn::Curve,
             Shape::Vector(m) if m == n => Drawn::Field,
             Shape::Vector(2) if n == 3 => Drawn::ParametricSurface,
-            Shape::Vector(_) | Shape::Matrix { .. } => Drawn::Undrawn,
+            Shape::Vector(_) | Shape::Matrix { .. } | Shape::SquareMatrix => Drawn::Undrawn,
         },
         // time kept apart: a system with time on the right, or one equation
-        ([time, state], _) if time.shape == Shape::Scalar && *state == output && state.shape.count() <= 3 => {
+        ([time, state], _)
+            if time.shape == Shape::Scalar
+                && *state == output
+                && state.shape.count().is_some_and(|n| n <= 3) =>
+        {
             Drawn::Field
         }
-        (_, Shape::Scalar | Shape::Vector(_) | Shape::Matrix { .. }) => Drawn::Undrawn,
+        (_, Shape::Scalar | Shape::Vector(_) | Shape::Matrix { .. } | Shape::SquareMatrix) => Drawn::Undrawn,
     }
 }
 

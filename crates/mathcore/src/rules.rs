@@ -167,7 +167,7 @@ fn kind_word(ty: &Type) -> &'static str {
     match (ty.is_value(), ty.output().shape) {
         (true, Shape::Scalar) => "number",
         (true, Shape::Vector(_)) => "vector",
-        (_, Shape::Matrix { .. }) => "matrix",
+        (_, Shape::Matrix { .. } | Shape::SquareMatrix) => "matrix",
         (false, Shape::Scalar) => "function",
         (false, Shape::Vector(_)) if field(ty).is_some() => "field",
         (false, Shape::Vector(_)) => "map",
@@ -226,7 +226,7 @@ pub fn result_type(operation: TypeRule, operands: &[Argument]) -> Result<Type, M
         TypeRule::Curl => match field(a).map(|input| input.shape) {
             Some(Shape::Vector(3)) => Ok(a.clone()),
             Some(Shape::Vector(2)) => Ok(keeping_input(a, Space::REAL)),
-            Some(Shape::Scalar | Shape::Vector(_) | Shape::Matrix { .. }) | None => {
+            Some(Shape::Scalar | Shape::Vector(_) | Shape::Matrix { .. } | Shape::SquareMatrix) | None => {
                 fail("a field ℝ² → ℝ² or ℝ³ → ℝ³")
             }
         },
@@ -234,12 +234,15 @@ pub fn result_type(operation: TypeRule, operands: &[Argument]) -> Result<Type, M
             let ([input], Shape::Scalar | Shape::Vector(_)) = (a.input(), a.output().shape) else {
                 return fail("a map ℝⁿ → ℝᵐ");
             };
-            let entries = Space::real_matrices(a.output().shape.count(), input.shape.count());
+            let (Some(rows), Some(columns)) = (a.output().shape.count(), input.shape.count()) else {
+                return fail("a map ℝⁿ → ℝᵐ");
+            };
+            let entries = Space::real_matrices(rows, columns);
             Ok(Type::map(*input, entries.over(a.output().set)))
         }
         TypeRule::Norm => match a.output().shape {
             Shape::Vector(_) => Ok(keeping_input(a, Space::REAL)),
-            Shape::Scalar | Shape::Matrix { .. } => fail("a vector or a field"),
+            Shape::Scalar | Shape::Matrix { .. } | Shape::SquareMatrix => fail("a vector or a field"),
         },
         TypeRule::Dot => match (joined_input(a, b), same_vectors(a, b)) {
             (Some(input), Some(_)) => Ok(Type::from_product(input, Space::REAL.over(a.output().set))),
@@ -284,8 +287,11 @@ pub fn result_type(operation: TypeRule, operands: &[Argument]) -> Result<Type, M
             let ([input], true) = (a.input(), b.is_value()) else {
                 return fail("a map ℝⁿ → Y and a point of ℝⁿ");
             };
-            if b.output() == *input {
+            // a function of a square matrix takes one of any size (R3g)
+            if b.output().set == input.set && input.shape.admits(b.output().shape) {
                 Ok(Type::value(a.output()))
+            } else if input.shape == Shape::SquareMatrix {
+                Err(mismatch(format!("a square matrix {input}")))
             } else {
                 Err(mismatch(format!("a point of {input}")))
             }
@@ -297,7 +303,9 @@ pub fn result_type(operation: TypeRule, operands: &[Argument]) -> Result<Type, M
         },
         TypeRule::Hessdet => match scalar_map(a).map(|input| input.shape) {
             Some(Shape::Vector(2)) => Ok(a.clone()),
-            Some(Shape::Scalar | Shape::Vector(_) | Shape::Matrix { .. }) | None => fail("a function ℝ² → ℝ"),
+            Some(Shape::Scalar | Shape::Vector(_) | Shape::Matrix { .. } | Shape::SquareMatrix) | None => {
+                fail("a function ℝ² → ℝ")
+            }
         },
     }
 }
@@ -403,6 +411,10 @@ fn product(a: &Type, b: &Type) -> Result<Type, Needs> {
         (Shape::Vector(_), Shape::Matrix { .. }) => {
             return Err(|o| format!("the matrix first: {}*{}", written_as(o, 1), written_as(o, 0)));
         }
+        // a square matrix of each call's size is only ever a function's input (R3g)
+        (Shape::SquareMatrix, _) | (_, Shape::SquareMatrix) => {
+            return Err(|_| "values of known sizes".to_string());
+        }
         (Shape::Vector(_), Shape::Vector(_)) => {
             return Err(|o| {
                 let (u, v) = (written_as(o, 0), written_as(o, 1));
@@ -432,9 +444,10 @@ fn sum_needs(operands: &[Argument]) -> String {
                 written_as(operands, 0),
             )
         }
-        (Some(Shape::Scalar | Shape::Vector(_) | Shape::Matrix { .. }) | None, Some(_) | None) => {
-            "two values of the same shape".to_string()
-        }
+        (
+            Some(Shape::Scalar | Shape::Vector(_) | Shape::Matrix { .. } | Shape::SquareMatrix) | None,
+            Some(_) | None,
+        ) => "two values of the same shape".to_string(),
     }
 }
 

@@ -428,6 +428,17 @@ fn read_indented(
         Shape::Definition(d) if defs.shaped(d.name()).is_some() || defs.matrix(d.name()).is_some() => {
             (d.name(), None)
         }
+        // a value of a type nothing draws (R3g: R : ℝ → ℝ^(2×2), f : ℝ^(n×n) → ℝ) says so
+        Shape::Definition(d)
+            if let Some(ty) = defs.type_of(d.name())
+                && crate::styles::drawn(&ty) == crate::styles::Drawn::Undrawn =>
+        {
+            return error(format!(
+                "{} is {ty} (line {n}): nothing draws it; use it in a formula, {}(…)",
+                d.name(),
+                d.name()
+            ));
+        }
         Shape::Definition(_) => {
             return error(format!("an indented line belongs under a formula (line {n} is a definition)"));
         }

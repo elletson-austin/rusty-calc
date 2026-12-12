@@ -134,9 +134,9 @@ fn spaces_print_as_in_class() {
     assert_eq!(Space::REAL.over(NumberSet::Integers).to_string(), "ℤ");
     let timed = Type::from_product(vec![Space::REAL, Space::reals(2)], Space::reals(2));
     assert_eq!(timed.to_string(), "ℝ × ℝ² → ℝ²");
-    assert_eq!(timed.input_count(), 3);
+    assert_eq!(timed.input_count(), Some(3));
     assert_eq!(Shape::vector(1), Shape::Scalar);
-    assert_eq!(Shape::Matrix { rows: 2, columns: 3 }.count(), 6);
+    assert_eq!(Shape::Matrix { rows: 2, columns: 3 }.count(), Some(6));
 }
 
 #[test]

@@ -56,9 +56,10 @@ pub(crate) fn needs_shape(syntax: &Syntax, defs: &Definitions) -> bool {
         Syntax::Neg(operand) => needs_shape(operand, defs),
         Syntax::Bin(_, left, right) => needs_shape(left, defs) || needs_shape(right, defs),
         Syntax::Call { name, .. } => name == "vector" || is_matrix_word(name),
+        // R3g: a function giving a matrix, a named surface
+        Syntax::UserCall { name, .. } => defs.matrix_function(name).is_some() || defs.surface(name).is_some(),
         Syntax::Num(_)
         | Syntax::Const(_)
-        | Syntax::UserCall { .. }
         | Syntax::Factorial(_)
         | Syntax::Abs(_)
         | Syntax::Guarded(..)
@@ -172,6 +173,13 @@ impl WorkOut<'_> {
             Syntax::Neg(operand) => self.negation(operand),
             Syntax::Bin(op, left, right) => self.arithmetic(*op, left, right),
             Syntax::Call { name, args, pos } => self.call_value(syntax, name, args, *pos),
+            // R3g: a function giving a matrix, a named surface
+            Syntax::UserCall { name, args, pos } if self.defs.matrix_function(name).is_some() => {
+                self.matrix_function_call(name, args, *pos)
+            }
+            Syntax::UserCall { name, args, pos } if self.defs.surface(name).is_some() => {
+                self.surface_call(name, args, *pos)
+            }
             Syntax::Num(_)
             | Syntax::Const(_)
             | Syntax::UserCall { .. }
@@ -281,7 +289,8 @@ impl WorkOut<'_> {
                 let values = match value {
                     Value::Shaped(shaped) => shaped.parts().to_vec(),
                     Value::Scalar(expr) => vec![expr],
-                    // no function takes a matrix yet (R3g): the table says so below
+                    // a function of matrices is called by `of_matrices_call` (R3g); any other
+                    // takes no matrix: the table says so below
                     Value::Matrix(_) => Vec::new(),
                 };
                 (values, point)
@@ -296,7 +305,11 @@ impl WorkOut<'_> {
         let shown = crate::lang::components::visible_name(name);
         // a component `G(…).x` is called as `Gˣ(…)`: the message is about G
         let typed = if shown == name { self.defs.type_of(name) } else { self.defs.type_of(shown) };
-        if let (Some(function), Some(_)) = (typed, self.defs.function_as(name, self.constants)) {
+        // a function, and (R3g) one giving a matrix or a named surface: a field says it itself
+        let checked = self.defs.function_as(name, self.constants).is_some()
+            || self.defs.matrix_function(name).is_some()
+            || self.defs.surface(name).is_some();
+        if let (Some(function), true) = (typed, checked) {
             result_type(TypeRule::Evaluate, &[Argument::new(Some(shown), function), point])
                 .map_err(|m| MathError::at(m.to_string(), pos))?;
         }

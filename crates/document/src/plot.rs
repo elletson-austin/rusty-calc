@@ -310,6 +310,10 @@ impl Plot {
     /// `(cos(t), sin(t))`, a point for a list with no t (`(1, 2, 3)`), a parametric surface
     /// for a list in u and v (R3f), otherwise the graph of the equation.
     pub fn from_text(text: &str, defs: &Definitions, color: Color) -> Result<Plot> {
+        // a named surface's name draws the surface (R3g)
+        if let Some(surface) = mathcore::parse_named_surface(text, defs) {
+            return Plot::parametric_surface(surface?, false, color);
+        }
         if !is_parametric(text) {
             return Plot::graph(parse_equation_with(text, defs)?, color);
         }

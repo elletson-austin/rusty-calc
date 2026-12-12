@@ -1786,3 +1786,42 @@ fn root_sums_over_a_tower_are_bounded() {
         assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     });
 }
+
+#[test]
+fn shaped_calls_of_hostile_arguments_answer_or_refuse_on_half_the_stack() {
+    // R3g: a function of a matrix at the largest matrix of formulas, a function giving a
+    // matrix at a deep argument, a named surface at one, and calls inside calls
+    let big: Vec<String> = (0..8)
+        .map(|r| {
+            format!(
+                "[{}]",
+                (0..8).map(|c| format!("x^{} + {}", (r + c) % 5, r * c)).collect::<Vec<_>>().join(", ")
+            )
+        })
+        .collect();
+    let big = format!("[{}]", big.join(", "));
+    let deep = format!("{}x{}", "sin(".repeat(60), ")".repeat(60));
+    let calls = [
+        format!("f({big})"),
+        format!("g({big}, {deep})"),
+        format!("det(R({deep}))"),
+        format!("f(R({deep}))"),
+        format!("S({deep}, {deep}).z"),
+        format!("f(R(f(R({deep}))))"),
+    ];
+    for call in calls {
+        on_stack(1 << 19, 20, move || {
+            let lines = [
+                "f(A) = det(A) + A[1, 1]",
+                "g(A, s) = s*det(A)",
+                "R(theta) = [[cos(theta), -sin(theta)], [sin(theta), cos(theta)]]",
+                "S(u, v) = (u*v, sin(u), cos(v))",
+            ];
+            let parsed: Vec<_> = lines.iter().map(|l| mathcore::parse_definition(l).unwrap()).collect();
+            let defs = mathcore::Definitions::new(&parsed).unwrap();
+            if let Ok(e) = mathcore::parse_with(&call, &defs) {
+                assert!(depth(&e) <= MAX_DEPTH);
+            }
+        });
+    }
+}

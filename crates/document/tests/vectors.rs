@@ -100,8 +100,12 @@ fn density_under_a_differential_equation_is_refused() {
 
 #[test]
 fn other_shapes_are_errors_on_the_definition() {
-    let r = readings(&["F(x, y) = (x, y, 0)"]);
+    let r = readings(&["F(x, y) = (x, y, 0, 1)", "G(x, y, z) = (x, y)"]);
     assert!(error(&r, 0).contains("only vector fields with as many"), "{}", error(&r, 0));
+    assert!(error(&r, 1).contains("only vector fields with as many"), "{}", error(&r, 1));
+    // two parameters and three components is a surface (R3g), not a field
+    let r = readings(&["F(x, y) = (x, y, 0)"]);
+    assert!(matches!(r[0].item, Item::Definition(_)), "{:?}", r[0].item);
 }
 
 #[test]

@@ -55,7 +55,9 @@ fn a_vector_field_in_a_scalar_formula_is_a_type_error() {
 
 #[test]
 fn other_shapes_say_what_isnt_built() {
-    let (_, problems) = defs_each(&["F(x, y) = (x, y, 1)", "H(x) = (x, 2)", "S(x, y, z, w) = (x, y, z, w)"]);
+    // (two parameters and three components is a named surface since R3g)
+    let (_, problems) =
+        defs_each(&["F(x, y) = (x, y, 1, 0)", "H(x) = (x, 2)", "S(x, y, z, w) = (x, y, z, w)"]);
     for problem in problems {
         let message = problem.expect("not a vector field yet");
         assert!(message.contains("only vector fields with as many"), "{message}");

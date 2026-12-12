@@ -3602,3 +3602,38 @@ proptest! {
         prop_assert!((got - want).abs() <= 1e-8 * (1.0 + want.abs()), "x = {}: {} vs {}", x, got, want);
     }
 }
+
+proptest! {
+    /// R3g: a function of a matrix takes its size from the call: `f(M)` is its body with M
+    /// in for A, for any square M of any size, and a variable in M (`s`) stays M's; a
+    /// function giving a matrix (`Q(s)`), called, is its entries at the argument.
+    #[test]
+    fn a_shaped_call_is_its_body_with_the_argument_put_in(
+        n in 1usize..=4, entries in proptest::collection::vec(-9i32..=9, 16), k in -5i32..=5,
+    ) {
+        let rows: Vec<String> = (0..n)
+            .map(|r| {
+                let row: Vec<String> = (0..n)
+                    .map(|c| if r == c && r == 0 { format!("s + {}", entries[0]) } else { entries[r * 4 + c].to_string() })
+                    .collect();
+                format!("[{}]", row.join(", "))
+            })
+            .collect();
+        let m = format!("[{}]", rows.join(", "));
+        let lines = ["f(A, s) = s*A[1, 1] + det(A)", "Q(s) = [[s, 1], [0, s^2]]"];
+        let parsed: Vec<_> = lines.iter().map(|l| mathcore::parse_definition(l).unwrap()).collect();
+        let defs = mathcore::Definitions::new(&parsed).unwrap();
+        prop_assert_eq!(defs.type_of("f").unwrap().to_string(), "ℝ^(n×n) × ℝ → ℝ");
+        let called = mathcore::parse_with(&format!("f({m}, {k})"), &defs).unwrap();
+        let written = mathcore::parse_with(&format!("{k}*({m})[1, 1] + det({m})"), &mathcore::Definitions::default());
+        // compared by value at a few s: both are polynomials in s
+        let written = written.unwrap();
+        for s in [-1.5, 0.0, 2.0] {
+            let at = |e: &mathcore::Expr| mathcore::compile(e, &["s"]).unwrap().eval(&[s]);
+            prop_assert!((at(&called) - at(&written)).abs() <= 1e-9 * (1.0 + at(&written).abs()), "{}", m);
+        }
+        let q = mathcore::parse_matrix(&format!("Q({k})"), &defs).unwrap().unwrap();
+        let entry = |r: usize, c: usize| mathcore::compile(&q.rows()[r][c], &[]).unwrap().eval(&[]);
+        prop_assert_eq!([entry(0, 0), entry(0, 1), entry(1, 0), entry(1, 1)], [f64::from(k), 1.0, 0.0, f64::from(k * k)]);
+    }
+}

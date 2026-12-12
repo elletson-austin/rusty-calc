@@ -927,6 +927,37 @@ fn parametric_surfaces() {
     }
 }
 
+/// Shaped inputs (R3g): a rotation R(θ) : ℝ → ℝ^(2×2) draws nothing (its caption, and its
+/// value used in `R(pi/4)*v`), a function of a matrix takes its size from the call
+/// (`f : ℝ^(n×n) → ℝ`), and a named surface S(a, b) draws as its list in u and v. The PNG
+/// is the check for the captions (open it).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn shaped_inputs() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "R(theta) = [[cos(theta), -sin(theta)], [sin(theta), cos(theta)]]\nv = vector(4, 0)\n\
+                    w = R(pi/4)*v\nf(A) = det(A)\nf([[1, 2], [3, 4]])\n\
+                    S(a, b) = (4*cos(a)*sin(b), 4*sin(a)*sin(b), 4*cos(b))\n    plot\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        harness.run();
+        let doc = harness.state().session.doc();
+        let captions: Vec<Option<String>> =
+            doc.entries().iter().map(|e| document::display::type_caption(doc, e.id)).collect();
+        assert_eq!(captions[0].as_deref(), Some("R : ℝ → ℝ^(2×2)"));
+        assert_eq!(captions[3].as_deref(), Some("f : ℝ^(n×n) → ℝ"));
+        assert_eq!(captions[5].as_deref(), Some("S : ℝ² → ℝ³"));
+        assert_eq!(doc.plots().count(), 1, "only the surface draws");
+        let shot = shot(&mut harness, "3d_shaped_inputs", scale);
+        let bluish = shot
+            .pixels
+            .iter()
+            .filter(|[r, g, b]| *b > 120 && i32::from(*b) > i32::from(*r) + 40 && *g > *r)
+            .count();
+        assert!(bluish > shot.visible(2000.0), "the sphere: {bluish}");
+    }
+}
+
 /// The second derivative test's picture, drawn as any function's contours are (R3d,
 /// decision 5): the monkey saddle's D = -36x² - 36y² as level lines, then a D whose zero
 /// is a line (D = 12x), with `bold 0` written on its line: x = 0 bold.

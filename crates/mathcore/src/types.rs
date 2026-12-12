@@ -52,6 +52,9 @@ pub enum Shape {
     Vector(usize),
     /// rows × columns.
     Matrix { rows: usize, columns: usize },
+    /// n × n, n given by each call: the input of a function of a matrix (R3g, `f(A) =
+    /// det(A)` is ℝ^(n×n) → ℝ; `f([[1, 2], [3, 4]])` gives n = 2). Never a value's shape.
+    SquareMatrix,
 }
 
 impl Shape {
@@ -70,13 +73,26 @@ impl Shape {
         }
     }
 
-    /// How many numbers it holds.
+    /// How many numbers it holds; `None` for a square matrix whose size each call gives.
     #[must_use]
-    pub fn count(self) -> usize {
+    pub fn count(self) -> Option<usize> {
         match self {
-            Shape::Scalar => 1,
-            Shape::Vector(n) => n,
-            Shape::Matrix { rows, columns } => rows * columns,
+            Shape::Scalar => Some(1),
+            Shape::Vector(n) => Some(n),
+            Shape::Matrix { rows, columns } => Some(rows * columns),
+            Shape::SquareMatrix => None,
+        }
+    }
+
+    /// Whether a value of shape `given` can go where this shape is asked for: the same
+    /// shape, or any square matrix for `SquareMatrix` (R3g).
+    #[must_use]
+    pub fn admits(self, given: Shape) -> bool {
+        match (self, given) {
+            (Shape::SquareMatrix, Shape::Matrix { rows, columns }) => rows == columns,
+            (Shape::Scalar | Shape::Vector(_) | Shape::Matrix { .. } | Shape::SquareMatrix, _) => {
+                self == given
+            }
         }
     }
 }
@@ -120,6 +136,7 @@ impl fmt::Display for Space {
             Shape::Scalar => write!(f, "{set}"),
             Shape::Vector(n) => write!(f, "{set}{}", superscript(n)),
             Shape::Matrix { rows, columns } => write!(f, "{set}^({rows}×{columns})"),
+            Shape::SquareMatrix => write!(f, "{set}^(n×n)"),
         }
     }
 }
@@ -174,9 +191,10 @@ impl Type {
         self.input.is_empty()
     }
 
-    /// How many numbers go in (all input spaces together): 2 for ℝ², 3 for ℝ × ℝ².
+    /// How many numbers go in (all input spaces together): 2 for ℝ², 3 for ℝ × ℝ²; `None`
+    /// when a square matrix's size comes from each call (R3g).
     #[must_use]
-    pub fn input_count(&self) -> usize {
+    pub fn input_count(&self) -> Option<usize> {
         self.input.iter().map(|space| space.shape.count()).sum()
     }
 }

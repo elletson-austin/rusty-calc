@@ -38,7 +38,8 @@ use crate::lang::expr::{Constant, Expr, free_vars};
 use crate::lang::greek::{greek_name, spell_greek};
 
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
-use crate::work_out::shape_out::{Value, constant, constant_matrix, parse_value_and_inputs};
+use crate::work_out::call_out::of_matrices_parameters;
+use crate::work_out::shape_out::{Value, constant, constant_matrix, parse_value, parse_value_and_inputs};
 use crate::work_out::{parse_in, parse_keeping, vector_operation_parts};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
@@ -435,7 +436,17 @@ impl Definitions {
                 (Value::Matrix(matrix), inputs) => return Ok(Resolved::Matrix { matrix, inputs }),
             }
         } else {
-            parse_in(&def.body, self, &params)?
+            // R3g: a function of matrices (`f(A) = det(A)`), or one giving a matrix
+            if let Some(kinds) = of_matrices_parameters(&def.name, &def.body, &def.params, self)? {
+                return Ok(Resolved::OfMatrices { params: kinds, body: def.body.clone() });
+            }
+            match parse_in(&def.body, self, &params) {
+                Ok(body) => body,
+                Err(e) => match parse_value(&def.body, self, &params) {
+                    Ok(Value::Matrix(matrix)) => return matrix_function(def, matrix),
+                    Ok(Value::Scalar(_) | Value::Shaped(_)) | Err(_) => return Err(e),
+                },
+            }
         };
         let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
         if !stray.is_empty() {
@@ -481,10 +492,13 @@ impl Definitions {
         params: &BTreeSet<String>,
     ) -> Result<Resolved> {
         let (name, k) = (&def.name, def.params.len());
-        if !(2..=3).contains(&k) || texts.len() != k {
+        // a vector field, or (R3g) a surface: two parameters, three components
+        let surface = k == 2 && texts.len() == 3;
+        if !surface && (!(2..=3).contains(&k) || texts.len() != k) {
             return Err(MathError::new(format!(
                 "{name} has {k} parameter(s) and {} component(s): only vector fields with as many of each, \
-                 2 or 3 (F(x, y) = (…, …), F(x, y, z) = (…, …, …)), are built so far",
+                 2 or 3 (F(x, y) = (…, …), F(x, y, z) = (…, …, …)), and surfaces in two \
+                 (S(u, v) = (…, …, …)) are built so far",
                 texts.len()
             )));
         }
@@ -504,6 +518,21 @@ impl Definitions {
         }
         Ok(Resolved::Vector { params: def.params.clone(), parts })
     }
+}
+
+/// `def`, a function whose body worked out to `matrix` (R3g, `R(theta) = [[…]]`): a function
+/// giving a matrix, its entries in its parameters only.
+fn matrix_function(def: &Definition, matrix: crate::matrix::Matrix) -> Result<Resolved> {
+    let stray: BTreeSet<String> =
+        matrix.rows().iter().flatten().flat_map(free_vars).filter(|v| !def.params.contains(v)).collect();
+    if !stray.is_empty() {
+        let stray: Vec<String> = stray.into_iter().collect();
+        return Err(MathError::new(format!(
+            "unknown variable(s) {}: a function uses only its parameters",
+            stray.join(", ")
+        )));
+    }
+    Ok(Resolved::MatrixFunction { params: def.params.clone(), matrix })
 }
 
 /// `defs`, each one with no parameters whose body is a field operation on a name taking

@@ -18,7 +18,7 @@ use crate::lang::tokenizer::{Tok, tokenize_with};
 use crate::matrix::Matrix;
 use crate::numeric::compile::compile;
 use crate::shaped::Shaped;
-use crate::types::{Space, Type, set_of};
+use crate::types::{NumberSet, Shape, Space, Type, set_of};
 
 /// A constant's value from its worked-out body: exact when its arithmetic is (`a = 1/3`,
 /// `a = 0.1 + 0.2`), otherwise the approximate value (`a = sqrt(2)`, `a = 2*pi`). A body
@@ -86,6 +86,29 @@ pub(crate) enum Resolved {
         matrix: Matrix,
         inputs: Vec<String>,
     },
+    /// A function giving a matrix, `R(theta) = [[cos(theta), -sin(theta)], [sin(theta),
+    /// cos(theta)]]` (R3g): its parameters and its entries, formulas in them. Called, it is
+    /// a matrix (`R(pi/4)*v`); it draws nothing (the user, 2026-12-11).
+    MatrixFunction {
+        params: Vec<String>,
+        matrix: Matrix,
+    },
+    /// A function of matrices, `f(A) = det(A)` (R3g): its parameters, each a number or a
+    /// square matrix whose size each call gives, and its body as typed. A call works the
+    /// body out for its matrices' sizes, naming their entries as numbers (`of_matrices.rs`),
+    /// so `Expr` never holds a matrix. Gives a number.
+    OfMatrices {
+        params: Vec<(String, Input)>,
+        body: String,
+    },
+}
+
+/// What a parameter of a function of matrices (`Resolved::OfMatrices`) takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Input {
+    Number,
+    /// A square matrix, its size from the call: `A` in `f(A) = det(A)`.
+    SquareMatrix,
 }
 
 impl Resolved {
@@ -103,6 +126,20 @@ impl Resolved {
             ),
             Resolved::Shaped(shaped) => shaped.ty(),
             Resolved::Matrix { matrix, inputs } => matrix.ty(inputs.len()),
+            Resolved::MatrixFunction { params, matrix } => {
+                Type::map(Space::reals(params.len()), matrix.ty(0).output())
+            }
+            // ℝ^(n×n) → ℝ: each matrix's size is the call's
+            Resolved::OfMatrices { params, .. } => Type::from_product(
+                params
+                    .iter()
+                    .map(|(_, input)| match input {
+                        Input::Number => Space::REAL,
+                        Input::SquareMatrix => Space { set: NumberSet::Reals, shape: Shape::SquareMatrix },
+                    })
+                    .collect(),
+                Space::REAL,
+            ),
         }
     }
 }
@@ -151,7 +188,7 @@ impl Definitions {
             Resolved::Constant(_) => {
                 self.constants.insert(name.to_string());
             }
-            Resolved::Function { .. } => {
+            Resolved::Function { .. } | Resolved::MatrixFunction { .. } | Resolved::OfMatrices { .. } => {
                 self.functions.insert(name.to_string());
             }
             Resolved::Vector { params, parts } => {
@@ -191,7 +228,9 @@ impl Definitions {
             Resolved::Constant(_)
             | Resolved::Function { .. }
             | Resolved::Shaped(_)
-            | Resolved::Matrix { .. } => None,
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. }
+            | Resolved::OfMatrices { .. } => None,
         }
     }
 
@@ -204,7 +243,9 @@ impl Definitions {
             Resolved::Constant(_)
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
-            | Resolved::Matrix { .. } => None,
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. }
+            | Resolved::OfMatrices { .. } => None,
         }
     }
 
@@ -234,7 +275,9 @@ impl Definitions {
             Resolved::Constant(_)
             | Resolved::Function { .. }
             | Resolved::Vector { .. }
-            | Resolved::Shaped(_) => None,
+            | Resolved::Shaped(_)
+            | Resolved::MatrixFunction { .. }
+            | Resolved::OfMatrices { .. } => None,
         }
     }
 
@@ -247,10 +290,46 @@ impl Definitions {
                 Resolved::Constant(_)
                 | Resolved::Function { .. }
                 | Resolved::Vector { .. }
-                | Resolved::Shaped(_),
+                | Resolved::Shaped(_)
+                | Resolved::MatrixFunction { .. }
+                | Resolved::OfMatrices { .. },
             )
             | None => &[],
         }
+    }
+
+    /// A function giving a matrix (R3g, `R(theta) = [[…]]`): its parameters and its matrix
+    /// of formulas in them.
+    pub(crate) fn matrix_function(&self, name: &str) -> Option<(&[String], &Matrix)> {
+        match self.resolved.get(name)? {
+            Resolved::MatrixFunction { params, matrix } => Some((params, matrix)),
+            Resolved::Constant(_)
+            | Resolved::Function { .. }
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix { .. }
+            | Resolved::OfMatrices { .. } => None,
+        }
+    }
+
+    /// A function of matrices (R3g, `f(A) = det(A)`): its parameters and its body as typed.
+    pub(crate) fn of_matrices(&self, name: &str) -> Option<(&[(String, Input)], &str)> {
+        match self.resolved.get(name)? {
+            Resolved::OfMatrices { params, body } => Some((params, body)),
+            Resolved::Constant(_)
+            | Resolved::Function { .. }
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. } => None,
+        }
+    }
+
+    /// A named surface (R3g, `S(u, v) = (…, …, …)`): its two parameters and its three
+    /// components, each in them. A vector field has as many components as parameters.
+    #[must_use]
+    pub fn surface(&self, name: &str) -> Option<(&[String], Vec<&Expr>)> {
+        self.vector(name).filter(|(params, parts)| params.len() == 2 && parts.len() == 3)
     }
 
     /// The point or vector `name`, if it is one.
@@ -261,7 +340,9 @@ impl Definitions {
             Resolved::Constant(_)
             | Resolved::Function { .. }
             | Resolved::Vector { .. }
-            | Resolved::Matrix { .. } => None,
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. }
+            | Resolved::OfMatrices { .. } => None,
         }
     }
 
@@ -319,7 +400,9 @@ impl Definitions {
             Resolved::Function { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
-            | Resolved::Matrix { .. } => None,
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. }
+            | Resolved::OfMatrices { .. } => None,
         }
     }
 
@@ -331,7 +414,9 @@ impl Definitions {
             Resolved::Constant(_)
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
-            | Resolved::Matrix { .. } => None,
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. }
+            | Resolved::OfMatrices { .. } => None,
         }
     }
 
@@ -349,8 +434,12 @@ impl Definitions {
     pub(crate) fn call(&self, name: &str, args: Vec<Expr>, pos: usize, constants: Constants) -> Result<Expr> {
         let Some(Resolved::Function { params, body, naming_constants }) = self.resolved.get(name) else {
             return Err(MathError::at(
-                if self.vectors.contains_key(name) {
+                if self.surface(name).is_some() {
+                    format!("{name}(…) is a point on a surface; use {name}(…).x for a coordinate")
+                } else if self.vectors.contains_key(name) {
                     format!("{name} is a vector field; use {name}(…).x")
+                } else if self.matrix_function(name).is_some() {
+                    format!("{name}(…) is a matrix, not a number: use {name}(…)*v, or det({name}(…))")
                 } else {
                     format!("Unknown function {name}()")
                 },
@@ -383,7 +472,7 @@ impl Definitions {
 
 /// How many times `name` appears in `expr` (bound or free: an upper bound on what
 /// substituting it copies).
-fn occurrences(expr: &Expr, name: &str) -> usize {
+pub(crate) fn occurrences(expr: &Expr, name: &str) -> usize {
     match expr {
         Expr::Var(v) => usize::from(v == name),
         Expr::Num(_)

@@ -150,8 +150,8 @@ pub use linearization::linearize;
 pub use matrix::Matrix;
 pub use meaning::{Meaning, meaning};
 pub use parametric::{
-    DEFAULT_T_RANGE, Parametric, ParametricSurface, Tuple, is_parametric, parse_parametric_with,
-    parse_tuple_with, range_as_guards, split_tuple,
+    DEFAULT_T_RANGE, Parametric, ParametricSurface, Tuple, is_parametric, parse_named_surface,
+    parse_parametric_with, parse_tuple_with, range_as_guards, split_tuple,
 };
 pub use restrict::{
     CompiledRestriction, MAX_COMPARISONS, MAX_RESTRICTIONS, Restriction, parse_restrictions,

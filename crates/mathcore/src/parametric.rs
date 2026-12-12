@@ -9,7 +9,10 @@
 //! The parameter is always `t`, which can't be defined, so no definition can shadow it.
 //! The bounds are expressions with no variables (`2*pi`, or a defined constant).
 
+use std::collections::BTreeMap;
+
 use crate::axis::{Axis, Point};
+use crate::cas::calculus::substitute_all;
 use crate::defined::Definitions;
 pub use crate::lang::components::split_tuple;
 use crate::lang::error::{MathError, Result};
@@ -74,6 +77,30 @@ impl Parametric {
 #[must_use]
 pub fn is_parametric(text: &str) -> bool {
     split_tuple(text).is_some_and(|(parts, _)| parts.len() > 1)
+}
+
+/// A named surface's name (R3g, `S(u, v) = (…, …, …)`), alone or with its range (`S for u
+/// from 0 to pi`), read as the surface it names: its components with its two parameters
+/// renamed u and v (whatever its definition calls them, and whatever u and v are defined
+/// as elsewhere), its text kept as written. `None` if `text` doesn't name one.
+pub fn parse_named_surface(text: &str, defs: &Definitions) -> Option<Result<ParametricSurface>> {
+    let text = text.trim();
+    let (name, rest) = text.split_once(' ').unwrap_or((text, ""));
+    let (params, parts) = defs.surface(name)?;
+    let renamed: BTreeMap<String, Expr> =
+        params.iter().cloned().zip(SURFACE_PARAMETERS.map(Expr::var)).collect();
+    let surface = || -> Result<ParametricSurface> {
+        let mut components = Vec::with_capacity(3);
+        let mut compiled = Vec::with_capacity(3);
+        for part in &parts {
+            let component = substitute_all(part, &renamed)?;
+            compiled.push(compile(&component, &SURFACE_PARAMETERS)?);
+            components.push(component);
+        }
+        let (u_range, v_range) = surface_ranges(rest.trim(), defs)?;
+        Ok(ParametricSurface { text: text.to_string(), components, u_range, v_range, compiled })
+    };
+    Some(surface())
 }
 
 /// Reads a parametric curve, inlining `defs` (see `parse_with`).

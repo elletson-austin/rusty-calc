@@ -1,6 +1,6 @@
 # R3: typed results (O3 built)
 
-Status: decided 2026-12-10; R3a built · Front: R (and S: next semester's courses) · Touches: mathcore (a `Type` for every value; operations as rules on shapes; parametric surfaces; shaped inputs), document (styles checked against types; `PlotKind` becomes a style; ODE systems as fields; the `types` setting), render (parametric surfaces, `contour bold`), typeset (types in math notation), app (the type caption under a row, the "+" menu writing defaults)
+Status: decided 2026-12-10; R3a–R3h built (R3g 2026-12-12) · Front: R (and S: next semester's courses) · Touches: mathcore (a `Type` for every value; operations as rules on shapes; parametric surfaces; shaped inputs), document (styles checked against types; `PlotKind` becomes a style; ODE systems as fields; the `types` setting), render (parametric surfaces, `contour bold`), typeset (types in math notation), app (the type caption under a row, the "+" menu writing defaults)
 Dates: decided 2026-12-10 (the user, in menus and their own words, at the start of winter break)
 Checked by: R3a: `mathcore/tests/types.rs`, `properties.rs` (`an_operations_result_type_is_its_rule`), `document/tests/reading.rs` (`rows_and_definitions_are_typed`).
 
@@ -538,3 +538,59 @@ Built before R3g (independent of it; R3g waits on two questions, below its stage
   to 10` under `y' = x - y`, `from (0, 1, 0) for t from 0 to 10` under `y'' = -y`.
 - **Not done here:** "a system is typed and checked by the same table" (decision 7's
   second point) beyond what R3c already did; a system's `ℝ × ℝⁿ → ℝⁿ` type shows with R3h.
+
+## R3g as built (2026-12-12): shaped inputs
+
+The user's answers (2026-12-11), built as given; the last stage of R3.
+
+- **A function giving a matrix**, `R(theta) = [[cos(theta), -sin(theta)], [sin(theta),
+  cos(theta)]]`: `Resolved::MatrixFunction { params, matrix }`, typed ℝ → ℝ^(2×2) (ℝⁿ →
+  ℝ^(m×k) for n parameters). Read when a function's body doesn't work out as a number but
+  does as a matrix (`definitions.rs`, `matrix_function`); its name is a function's, so
+  `R(…)` is a call. Called where a value may stand (`shape_out`'s `needs_shape` and
+  `value`), it is its matrix with the arguments put in (`call_out.rs`,
+  `matrix_function_call`): `R(pi/2)*v` → `vector(0, 1)`, `M = R(pi)` is a constant
+  matrix, `det(R(1))` a number. Where a number is wanted it says "R(…) is a matrix, not a
+  number: use R(…)*v, or det(R(…))". **It draws nothing**: its type is undrawn
+  (`styles::drawn`), so "+" offers nothing and a line under it says "R is ℝ → ℝ^(2×2)
+  (line 1): nothing draws it; use it in a formula, R(…)" (`reading.rs`: any definition of
+  an undrawn type).
+- **A function of a matrix, its shape from the call**, `f(A) = det(A)`:
+  `Resolved::OfMatrices { params, body }`, each parameter a number or a square matrix
+  (`Input`), the body kept as typed. A parameter is a matrix when the body takes an entry
+  of it (`A[1, 2]`) or a matrix word of it (`det(A)`, `inverse`, `transpose`, `rref`,
+  `rank`): read from the body as written (`call_out::matrix_parameters`), never guessed
+  from use. Typed `f : ℝ^(n×n) → ℝ` by a new shape, `Shape::SquareMatrix` (n × n, n from
+  each call; only ever an input); `g(A, s) = s*det(A)` is ℝ^(n×n) × ℝ → ℝ. A call
+  (`of_matrices_call`, from `write_out`) takes each matrix argument's size, defines the
+  parameter for that call only as the n × n matrix of hidden entry names (`Aᵐab` for row
+  1, column 2: letters, so variables), works the body out to a formula in those names
+  (`Expr` never holds a matrix), and puts every argument and entry in at once (so `g([[s,
+  1], [0, s]], 2)` keeps the argument's s apart from the parameter s). Checked once when
+  defined, at a trial size (2, or the largest entry the body takes).
+  `f([[1, 2], [3, 4]])` → -2, `f([[1, 2, 3]])` → "f(…) needs a square matrix ℝ^(n×n) for
+  A; the argument is ℝ^(1×3)", `y = f([[x, 1], [1, x]])` is the graph of x² - 1.
+- **Named surfaces**, `S(u, v) = (…, …, …)`: `resolve_vector` takes two parameters and
+  three components (it refused them, "only vector fields with as many of each"); a
+  `Resolved::Vector` still, so `S(…).x` is a component call as a field's, typed ℝ² → ℝ³
+  (`Drawn::ParametricSurface`: `plot`, `plot colormap`). `Definitions::surface(name)`
+  tells it from a field. Its name draws it (`parametric::parse_named_surface`, through
+  `Plot::from_text` and `formula_type`): its components with its parameters renamed u and
+  v, whatever its definition calls them or u and v are defined as elsewhere, over the uv
+  square, `S for u from 0 to pi` as a list's range. Called, `S(0, pi/2)` is a point
+  (`surface_call`, a value) and `P = S(0, pi/2)` a defined point. Its definition shows as
+  a list, not a column, and its name without an arrow (`display.rs`).
+- **Choices:** a function of a matrix gives a number only, so far ("k(…) of a matrix gives
+  a number so far", for `k(A) = transpose(A)`): its output's size would depend on n;
+  `F(1, 2)` of a vector field is still refused (only a surface's call is a value: making
+  it a vector changes its message, left for the user); a named surface's range words name
+  u and v, its definition's own names aren't read there.
+- **Changed tests, on purpose:** `F(x, y) = (x, y, 0)` was refused as a field of the wrong
+  size; it is a surface now (document `vectors.rs`, mathcore `vector.rs` use four
+  components for the refusal). `Shape::count` and `Type::input_count` return `Option`
+  (a square matrix's count is the call's).
+- Tests: mathcore `shaped_inputs.rs`, `properties.rs`'s
+  `a_shaped_call_is_its_body_with_the_argument_put_in`, `stress.rs`'s
+  `shaped_calls_of_hostile_arguments_answer_or_refuse_on_half_the_stack`; document
+  `shaped_inputs.rs`; screens' `shaped_inputs` (`3d_shaped_inputs`: the captions, the
+  sphere, nothing drawn for R, looked at). No regression line changed.
