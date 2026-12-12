@@ -305,3 +305,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] A bare `jacobian(F)` row shows its matrix in the display column (round 12)
 - [x] hessdet's J path prints as the direct path does: it took f_ba from its own diff (round 12; derivatives.md, "U bundle")
 - [ ] div and curl at many points: no built-once Direct path; unmeasured past one point
+
+## Long-term ideas (not designed; the user's, 2026-12-11)
+- [ ] Notebook-style documents: prose and headings between rows, sections (perhaps each
+      with its own scope and view), export of a homework set (LaTeX/Markdown/PDF). Builds
+      on today's `#` comment lines. Only an idea: design it when the user asks.
