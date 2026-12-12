@@ -10,6 +10,35 @@ use mathcore::{
 };
 use proptest::prelude::*;
 
+/// The default config with its cases divided by `divisor` (at least 1), taken after
+/// `PROPTEST_CASES` is read. `proptest!` applies the environment over a test's own config, so
+/// `cases: default().cases / 128` in a `proptest_config` was undone at 20,000 cases
+/// (organization.md, "Why a few inputs take minutes").
+fn divided(divisor: u32) -> ProptestConfig {
+    let mut config = ProptestConfig::default();
+    config.cases = (config.cases / divisor).max(1);
+    config
+}
+
+/// `proptest!` for tests that run a share of the cases: `proptest_divided! { 128; fn … }`
+/// runs `cases / 128` (`divided`); the rest is `proptest!`'s (shrinking, regressions file).
+macro_rules! proptest_divided {
+    ($divisor:expr;
+     $(
+        $(#[$meta:meta])*
+        fn $test_name:ident($($parm:pat in $strategy:expr),+ $(,)?) $body:block
+    )*) => {
+        $(
+            $(#[$meta])*
+            fn $test_name() {
+                let mut config = divided($divisor);
+                config.test_name = Some(concat!(module_path!(), "::", stringify!($test_name)));
+                proptest::proptest_helper!(@_BODY config ($($parm in $strategy),+) [] $body);
+            }
+        )*
+    };
+}
+
 /// Single-letter variable names (not `e`, which reads as Euler's number).
 fn var_name() -> impl Strategy<Value = Var> {
     prop::sample::select(vec!["a", "b", "s", "t", "x", "y", "z"]).prop_map(Var::literal)
@@ -1641,10 +1670,9 @@ proptest! {
 
 }
 
-proptest! {
+proptest_divided! { 4;
     // a quarter of the cases: factoring degree-6 polynomials with i128-wide coefficients is
     // slow (the user, 2026-12-11: complex inputs, fewer cases; organization.md)
-    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 4, ..ProptestConfig::default() })]
 
     /// With coefficients anywhere in i128's range, factoring answers, and what it answers
     /// multiplies back to p wherever that can be worked out.
@@ -2550,11 +2578,10 @@ proptest! {
 }
 // ---- the Risch algorithm (I3c): a 128th of the cases, each a whole integration ----
 
-proptest! {
+proptest_divided! { 128;
     // about 1 s a case in release (degree up to 6 over degree up to 6): 2 in the fast tier,
     // 156 in the 20 000 run (the user, 2026-12-11: complex inputs, fewer cases;
     // organization.md, "Property test times")
-    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 128, ..ProptestConfig::default() })]
 
     /// Every rational function (I3c2: with `rootsum` where ln and atan don't reach) is
     /// integrated, and the answer, root sums and all, differentiates back.
@@ -3281,10 +3308,9 @@ fn polynomial_surface(coefficients: &[i64]) -> String {
     if terms.is_empty() { "0".to_string() } else { terms.join(" + ") }
 }
 
-proptest! {
+proptest_divided! { 8;
     // an eighth of the cases: quartic surfaces' exact search is slow (the user, 2026-12-11:
     // complex inputs, fewer cases; organization.md, "Property test times")
-    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 8, ..ProptestConfig::default() })]
 
     /// Exact critical points are critical: wherever the exact method answers for a random
     /// polynomial surface, each point makes both partials 0 (to 1e-9, evaluated in floats from
@@ -3414,8 +3440,7 @@ fn says_at(answer: &mathcore::Solutions, a: i128, b: i128, depth: usize) -> Opti
     answer.roots.is_empty().then(|| "no solutions".to_string())
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 8, ..ProptestConfig::default() })]
+proptest_divided! { 8;
     /// C4j: `p*x + q = r` (one unknown, coefficients in a and b from `AB_ENTRIES`). At each
     /// whole (a, b), reading the answer through its main roots and its nested cases gives
     /// what the equation typed with those numbers gives (`every x`, `no solutions`, or its

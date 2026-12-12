@@ -867,15 +867,22 @@ that round 18 wrote down, at 10-30 ms a case.
 take minutes") came from reading a total as if it were 156 cases. Nothing in `cas/` is slow
 enough to bound or speed up: the worst case is 1.9 s.
 
-| Test | Cases run | Slowest case (s) | Total (s, four at once) | Before (round 18, s) |
-|---|---:|---:|---:|---:|
-| exact_critical_points_make_the_gradient_zero | 20,000 | 0.80 | 548 | 618 |
-| every_rational_function_is_integrated | 20,000 | 0.84 | 382 | 473 |
-| rational_functions_are_integrated | 20,000 | 1.94 | 342 | 444 |
-| poly_factor_overflow_is_never_wrong | 20,000 | < 0.5 | 236 | 285 |
+**The fix** (`properties.rs`): `proptest_divided! { 128; fn … }` is `proptest!` for a test that
+runs a share of the cases; `divided(n)` takes `ProptestConfig::default()` (which has read
+`PROPTEST_CASES`) and divides `cases` after that, and the macro hands the config straight to
+`proptest!`'s own body (`proptest_helper!`), so shrinking, the `.proptest-regressions` file
+and the test names are as before. The four blocks use it with their divisors (4, 8, 8, 128;
+neither the divisors nor the generators changed). Counted with a temporary `eprintln!` per
+case: at `PROPTEST_CASES=20000` the cases run are 2569, 225, 225 and 5069, that is the share
+(2,500, 156, 156, 5,000) plus the 69 saved failing inputs of the regressions file that
+proptest replays first; at 256 they are 101, 71, 71 and 133 (32, 2, 2, 64 + 69).
 
-No code changed, so these are the same tests measured again (the totals differ by machine
-load). **Open (the user's call):** to get the intended share of cases at 20,000, the four
-need a count that the environment doesn't override (a hand-built `TestRunner::new(Config {
-cases, .. })`, which skips `contextualize_config`, or skipping all but every 128th case
-inside the test body); with it they would take about 20, 3, 3 and 60 s.
+| Test | Cases at 20,000 | Slowest case (s) | Before (s, four at once, every case run) | After (s, alone, release) |
+|---|---:|---:|---:|---:|
+| exact_critical_points_make_the_gradient_zero | 2,569 | 0.80 | 548 | 88 |
+| every_rational_function_is_integrated | 225 | 0.84 | 382 | 6 |
+| rational_functions_are_integrated | 225 | 1.94 | 342 | 6 |
+| poly_factor_overflow_is_never_wrong | 5,069 | < 0.5 | 236 | 99 |
+
+The four now take 199 s together instead of 1,508 s. Round 18's own column (618, 473, 444,
+285 s) was measured the same way as "before" here: all 20,000 cases ran.
