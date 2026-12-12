@@ -3,11 +3,11 @@
 //! constrained-extrema.md). A mesh like the others, built when the plot or the region
 //! changes (the frame's cache); in 2D the region is the sampling window.
 
-use super::{Label, Mesh, Place, Region, Shape, lines, point_shown};
+use super::{Label, Mesh, Place, Region, Shape, lines, point_shown, search_ranges};
 use document::{Plot, format_g};
 use mathcore::{
-    Axis, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, MAX_CONSTRAINED_POINTS, Point,
-    SingularPoint, constrained_word,
+    ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, MAX_CONSTRAINED_POINTS, Point, SingularPoint,
+    constrained_word,
 };
 
 /// The constraint curve, on the surface in 3D (at (x, y, f(x, y))) and flat in the plane in
@@ -16,15 +16,7 @@ use mathcore::{
 pub(super) fn extrema_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let search = plot.extrema_of().expect("a Plot with PlotKind::Extrema has a search");
     let [a, b] = search.inputs;
-    let (x, y) = match region {
-        Region::ThreeD(bounds) => (bounds[a.index()], bounds[b.index()]),
-        Region::Plane { plane, h_range, v_range } => {
-            let (h_axis, v_axis, _) = plane.axes();
-            let visible =
-                |axis: Axis| if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) };
-            (visible(a)?, visible(b)?)
-        }
-    };
+    let (x, y) = search_ranges(plot, search.inputs, region)?;
     // the exact points inside the window when the equations can be solved exactly (families
     // enumerated over it), else the numeric search
     let exact = search.exact().ok().and_then(|e| search.exact_in_window(&e, x, y).ok());

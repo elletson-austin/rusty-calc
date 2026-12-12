@@ -1,7 +1,11 @@
-//! A tangent plane's guards (R3d3, decision 4): a tangent is the whole plane, and the line
-//! that makes one writes guards around its point, `{-3 <= x <= 5}{-2 <= y <= 6}`, so it
+//! Guards the "+" menu writes on a line, so what the drawing depends on is on the line
+//! (decision 3). A tangent plane's (R3d3, decision 4): a tangent is the whole plane, and the
+//! line that makes one writes guards around its point, `{-3 <= x <= 5}{-2 <= y <= 6}`, so it
 //! looks like a patch and the guards can be edited or deleted. Dragging the point moves
-//! the guards written around it. Moved out of actions.rs, which is near its length cap.
+//! the guards written around it. A search's (R3d5, the user's answer (D) to the audit):
+//! `critical points` and `extrema on …` get the box's ranges of their inputs,
+//! `{-10 <= x <= 10}{-10 <= y <= 10}`, and search there, not in the view. Moved out of
+//! actions.rs, which is near its length cap.
 
 use mathcore::{Axis, Tangent, split_restrictions, split_tangent_text};
 
@@ -42,6 +46,30 @@ pub(crate) fn with_guards(doc: Document, id: ObjectId) -> Option<Document> {
         return Some(doc);
     };
     let Some(guards) = guards(tangent, &coords) else { return Some(doc) };
+    let guarded = doc.with_line_text(id, &format!("{} {guards}", doc.line(id)?.text.trim()))?;
+    matches!(guarded.reading_of(id)?.item, Item::Plot(_)).then_some(guarded)
+}
+
+/// `doc` with the guards of the search line `id` (`critical points`, `extrema on …`)
+/// written at its end: the box's range of each input of its surface,
+/// `{-10 <= x <= 10}{-10 <= y <= 10}` in the default box (R3d5). `None` if the guarded
+/// line doesn't draw.
+#[must_use]
+pub(crate) fn with_search_guards(doc: Document, id: ObjectId) -> Option<Document> {
+    let plot = doc.plot(id)?;
+    // extrema: the surface they're found on; critical points: the surface itself
+    let inputs = match plot.extrema_of() {
+        Some(search) => search.inputs.to_vec(),
+        None => plot.equation()?.inputs.clone(),
+    };
+    let bounds = doc.view().bounds();
+    let guards: String = inputs
+        .iter()
+        .map(|axis| {
+            let (lo, hi) = bounds[axis.index()];
+            format!("{{{} <= {axis} <= {}}}", tidy(lo), tidy(hi))
+        })
+        .collect();
     let guarded = doc.with_line_text(id, &format!("{} {guards}", doc.line(id)?.text.trim()))?;
     matches!(guarded.reading_of(id)?.item, Item::Plot(_)).then_some(guarded)
 }

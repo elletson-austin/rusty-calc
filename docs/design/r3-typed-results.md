@@ -380,6 +380,41 @@ field. (D) the "+" menu writes guards for the search, as a tangent's line has. A
 equation's default range from t0 to t0 + 10 (R3e's choice 3) is right. **R3d5** builds A, C
 and D, before R3f.
 
+## R3d5 as built (2026-12-11): the audit's answers
+
+- **(A) a restriction draws its piece and nothing else.** `frame` lists one item per plot:
+  `Key::Outline`, `Key::Integral` and their `Signature`s are gone, so no plot draws its
+  region's outline (on the 3D floor or in a 2D view) and none notes `∫∫ = …` or `∫ = …`.
+  Read as option (3) of the question, "neither unless a word asks", for every restricted
+  line, curves included (the answer is written about surfaces; the outline had to go in 2D
+  too, or the guards (D) writes would draw a square around every guarded search).
+  `outline_mesh` and `integral_note` stay, tested, for a word that asks (`integral`); no
+  word was built. Test: render `frame.rs`'s `a_restricted_plot_draws_its_piece_and_nothing_else`,
+  screens' `plots_restricted_to_regions` (the floor where the outline was is empty).
+- **(C) every field's arrows in 3D lie where the third axis is 0** (`fields.rs`'s
+  `vector_mesh`): a gradient's and a named two-input field's as a system's already did; the
+  arrows of `x = y*z`'s gradient lie on x = 0. Tests moved from "on the floor" (-10) to 0
+  in render `meshes.rs` and `vectors.rs`.
+- **(D) the "+" menu writes a search's guards:** `critical points {-10 <= x <= 10}{-10 <= y
+  <= 10}`, `extrema on x^2 + y^2 = 1 {-10 <= x <= 10}{-10 <= y <= 10}`: the 3D box's range of
+  each input of the surface (`guards::with_search_guards`; `tangent_guards.rs` became
+  `guards.rs`, a line's guards of either kind). A bare line still searches the view. The
+  guards bound the search, not only what's kept: `Restriction::interval_of(var)` (mathcore)
+  reads the interval the comparisons in one variable put on it (linear ones, by `diff`: a
+  slope that's a number), and render's `search_ranges` (critical and extrema meshes, one
+  home) searches it in place of the view's range when both ends are there; "no critical
+  points found in -1 ≤ x ≤ 1, …" names the guards. Extrema can be restricted now
+  (`restricted_graph` is the surface they're found on; "extrema are found in the view" is
+  gone), and their curve is clipped to the guards too.
+- **Found:** `restricted` dropped a mesh that had only a note, so a restricted search that
+  found nothing said nothing; the note is kept now.
+- (B) unchanged, as answered. One equation's range t0..t0 + 10 stays (R3e).
+- Choices: the guards are the 3D box's ranges (a setting saved in the file, not the
+  camera), written by the "+" menu only (the `critical points` command bar line writes
+  none, as decided for the menu); a guard that isn't linear in one variable (a disk) only
+  filters, the search keeping the view's range.
+- No regression line changed.
+
 ## R3e as built (2026-12-11): ODEs, time from the text, fields as systems
 
 - **The time is read from the text** (`ode.rs`, `time_of`): after the rates are parsed and

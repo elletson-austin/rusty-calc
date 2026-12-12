@@ -96,9 +96,9 @@ fn a_field_in_the_plane_is_flat_like_a_gradient() {
     // at (k + ½)·0.5 (the round step near 6/15), 12 × 12, none at the origin where G = 0
     assert_eq!(v.len(), 12 * 12 * 6);
     assert!(v.iter().all(|vertex| vertex.position[2] == 0.0 && vertex.color == [1.0, 0.0, 0.0]));
-    // in 3D, on the floor of the box
+    // in 3D, on the plane z = 0 (R3d5, the user's answer (C))
     let v = vertices(plot_mesh(&plot, BOX));
-    assert!(v.iter().all(|vertex| vertex.position[2] == -10.0));
+    assert!(v.iter().all(|vertex| vertex.position[2] == 0.0));
     // and in no other plane
     let xz = Region::Plane { plane: Plane::Xz, h_range: (-3.0, 3.0), v_range: (-3.0, 3.0) };
     assert_eq!(plot_mesh(&plot, xz), None);
@@ -137,11 +137,11 @@ fn a_gradient_line_draws_the_arrows_of_its_grad_field() {
             assert!(p.position.iter().zip(q.position).all(|(s, t)| (s - t).abs() < 1e-4), "{p:?} {q:?}");
         }
     }
-    // a graph over other inputs: its arrows in their view, on the floor below its output
+    // a graph over other inputs: its arrows in their view, on the plane x = 0 in 3D
     let sideways = arrows("x = y*z", "gradient");
     let yz = Region::Plane { plane: Plane::Yz, h_range: (-3.0, 3.0), v_range: (-3.0, 3.0) };
     let v = vertices(plot_mesh(&sideways, yz));
     assert!(!v.is_empty() && v.iter().all(|vertex| vertex.position[0] == 0.0));
-    assert!(vertices(plot_mesh(&sideways, BOX)).iter().all(|vertex| vertex.position[0] == -10.0));
+    assert!(vertices(plot_mesh(&sideways, BOX)).iter().all(|vertex| vertex.position[0] == 0.0));
     assert_eq!(plot_mesh(&sideways, xy), None);
 }

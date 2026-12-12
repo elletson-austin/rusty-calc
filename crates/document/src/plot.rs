@@ -354,7 +354,8 @@ impl Plot {
     }
 
     /// The graph whose variables a restriction uses: the equation's, a tangent's line or
-    /// plane, a hessdet's surface, the graph a gradient is of. `None` for the plots that
+    /// plane, a hessdet's surface, the graph a gradient is of, the surface extrema are found
+    /// on (R3d5: its guards bound the search). `None` for the plots that
     /// can't be restricted.
     #[must_use]
     pub fn restricted_graph(&self) -> Option<&Equation> {
@@ -363,8 +364,8 @@ impl Plot {
             Source::Tangent(tangent) => Some(&tangent.plane),
             Source::Hessdet(hessdet) => Some(&hessdet.surface),
             Source::Vector(arrows) => arrows.graph.as_ref(),
+            Source::Extrema(search) => Some(&search.surface),
             Source::Parametric(_)
-            | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Field(_)
             | Source::Shaped(_)
@@ -383,7 +384,6 @@ impl Plot {
                 PlotKind::Solution => "a solution has its range (for t from a to b)",
                 PlotKind::Arrows { .. } | PlotKind::Slopes => "a field fills the view",
                 PlotKind::Particles => "particles fill the box",
-                PlotKind::Extrema => "extrema are found in the view",
                 PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => "a matrix moves the whole plane",
                 _ => "a point is one point",
             };

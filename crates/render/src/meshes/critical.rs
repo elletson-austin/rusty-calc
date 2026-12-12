@@ -3,29 +3,19 @@
 //! changes (the frame's cache), never every frame; in 2D the region is the sampling window,
 //! so panning inside it doesn't search again.
 
-use super::{Label, Mesh, Place, Region, Shape, point_shown};
+use super::{Label, Mesh, Place, Region, Shape, point_shown, search_ranges};
 use document::{Plot, format_g};
-use mathcore::{
-    Axis, CriticalPoint, CriticalPoints, CriticalSurface, MAX_CRITICAL_POINTS, Point, verdict_word,
-};
+use mathcore::{CriticalPoint, CriticalPoints, CriticalSurface, MAX_CRITICAL_POINTS, Point, verdict_word};
 
 /// Dots on the surface (3D, at (x, y, f(x, y))) or on the contours (2D, flat in the plane),
-/// each labelled `max`, `min`, `saddle` or `test fails`. The search covers the region's
-/// range of each input. With nothing to show in the region, the mesh says so in its note.
+/// each labelled `max`, `min`, `saddle` or `test fails`. The search covers the line's guards
+/// (`search_ranges`), else the region's range of each input. With nothing to show, the note says so.
 pub(super) fn critical_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let surface = plot.equation().expect("a Plot with PlotKind::Critical has an equation");
     // a surface the partials can't be worked out for is refused when the plot is made
     let search = CriticalSurface::new(surface).ok()?;
     let [a, b] = search.inputs;
-    let (x, y) = match region {
-        Region::ThreeD(bounds) => (bounds[a.index()], bounds[b.index()]),
-        Region::Plane { plane, h_range, v_range } => {
-            let (h_axis, v_axis, _) = plane.axes();
-            let visible =
-                |axis: Axis| if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) };
-            (visible(a)?, visible(b)?)
-        }
-    };
+    let (x, y) = search_ranges(plot, search.inputs, region)?;
     // the exact points inside the window when ∇f = 0 can be solved exactly (families
     // enumerated over it), else the numeric search
     let exact = search.exact().ok().and_then(|e| search.exact_in_window(&e, x, y).ok());

@@ -644,9 +644,9 @@ fn normed_arrows_are_all_one_length() {
 }
 
 #[test]
-fn gradient_arrows_lie_on_the_box_floor_in_3d_and_only_in_their_plane() {
+fn gradient_arrows_lie_on_z_0_in_3d_and_only_in_their_plane() {
     let vertices = lines(plot_mesh(&gradient("z = x*y", false), Region::ThreeD(DEFAULT_BOUNDS)));
-    assert!(vertices.iter().all(|v| v.position[2] == -10.0), "on the floor");
+    assert!(vertices.iter().all(|v| v.position[2] == 0.0), "on z = 0 (R3d5)");
     assert_eq!(plot_mesh(&gradient("z = x*y", false), plane(Plane::Xz, (-1.0, 1.0), (-1.0, 1.0))), None);
     // where ∇f is undefined, no arrow: sqrt(x) has none for x < 0
     let vertices =

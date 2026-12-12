@@ -167,3 +167,24 @@ fn unicode_comparisons_read_like_ascii_ones() {
     let b = parse_restrictions("{0 <= x <= 1}", &none()).unwrap();
     assert_eq!(a.conditions(), b.conditions());
 }
+
+#[test]
+fn an_interval_is_read_from_the_comparisons_of_one_variable_alone() {
+    // R3d5: a search covers its line's guards when they bound each input on both sides
+    let interval =
+        |text: &str, var: &str| parse_restrictions(text, &defs(&["a = 3"])).unwrap().interval_of(var);
+    assert_eq!(interval("{-10 <= x <= 10}{-10 <= y <= 10}", "x"), Some((-10.0, 10.0)));
+    assert_eq!(interval("{-10 <= x <= 10}{-2 <= y <= 6}", "y"), Some((-2.0, 6.0)));
+    // the tightest of each side, in any form a line writes: reversed, scaled, constants
+    assert_eq!(interval("{x >= 0}{x <= 5}{2*x <= 8}", "x"), Some((0.0, 4.0)));
+    assert_eq!(interval("{a - 4 <= x <= a + 4}", "x"), Some((-1.0, 7.0)));
+    assert_eq!(interval("{10 >= x}{x > -1}", "x"), Some((-1.0, 10.0)));
+    // one side only, nothing left, another variable, or not as written: none
+    assert_eq!(interval("{x >= 0}", "x"), None);
+    assert_eq!(interval("{x >= 5}{x <= 1}", "x"), None);
+    assert_eq!(interval("{0 <= y <= 1}", "x"), None);
+    assert_eq!(interval("{x^2 + y^2 <= 1}", "x"), None);
+    assert_eq!(interval("{x^2 <= 4}", "x"), None);
+    // holes bound nothing
+    assert_eq!(interval("{x ≠ 0}", "x"), None);
+}

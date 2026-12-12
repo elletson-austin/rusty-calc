@@ -197,7 +197,7 @@ pub fn add_restricted(doc: &Document, command: &Command, region: &str) -> Outcom
 pub fn add_tangent(doc: &Document, text: &str, color: Option<Color>) -> Outcome<Option<ObjectId>> {
     let tangent = parse_tangent_with(text, doc.resolved());
     let guards = (tangent.as_ref().ok().zip(split_tangent_text(text)))
-        .and_then(|(tangent, (_, coords))| crate::tangent_guards::guards(tangent, &coords));
+        .and_then(|(tangent, (_, coords))| crate::guards::guards(tangent, &coords));
     let line = match guards {
         Some(guards) => format!("tangent {} {guards}", text.trim()),
         None => format!("tangent {}", text.trim()),
@@ -300,7 +300,7 @@ pub fn move_tangent_point(doc: &Document, id: ObjectId, point: &[f64]) -> Outcom
                 *point = at;
             }
         })?;
-        crate::tangent_guards::recenter_line(&moved, id, &literal_axes, &from, &to)
+        crate::guards::recenter_line(&moved, id, &literal_axes, &from, &to)
     };
     let moved = move_coordinates(doc, &coords, point, axes, apply, id);
     let shown: Vec<String> = point.iter().map(|c| tidy(*c)).collect();
@@ -743,9 +743,23 @@ fn subplot_line(doc: &Document, row: ObjectId, way: Subplot) -> Option<(Document
         if !matches!(reading.item, Item::Plot(_)) || reading.warning.is_some() {
             return None;
         }
-        // a tangent plane's line gets its guards (R3d3, decision 4)
-        let new_doc =
-            if way == Subplot::Tangent { crate::tangent_guards::with_guards(new_doc, id)? } else { new_doc };
+        // a tangent plane's line gets its guards (R3d3, decision 4), a search's (R3d5)
+        let new_doc = match way {
+            Subplot::Tangent => crate::guards::with_guards(new_doc, id)?,
+            Subplot::Critical | Subplot::Extrema => crate::guards::with_search_guards(new_doc, id)?,
+            Subplot::Plot
+            | Subplot::Contour
+            | Subplot::Gradient
+            | Subplot::Hessdet
+            | Subplot::From
+            | Subplot::Arrows
+            | Subplot::Slopes
+            | Subplot::Particles
+            | Subplot::Dot
+            | Subplot::Arrow
+            | Subplot::Morph
+            | Subplot::Eigen => new_doc,
+        };
         Some((new_doc, id))
     })
 }

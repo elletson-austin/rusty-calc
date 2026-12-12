@@ -140,7 +140,8 @@ fn the_row_offers_it_only_for_a_surface() {
     assert!(!subplot_choices(&doc, curve.value).contains(&Subplot::Extrema));
     let added = add_subplot(&doc, surface.value, Subplot::Extrema);
     let id = added.value.expect("added");
-    assert_eq!(added.doc.line(id).unwrap().text, "extrema on x^2 + y^2 = 1");
+    // R3d5 (the user's answer (D)): the search's guards on the line, the box's ranges
+    assert_eq!(added.doc.line(id).unwrap().text, "extrema on x^2 + y^2 = 1 {-10 <= x <= 10}{-10 <= y <= 10}");
     assert_eq!(Subplot::Extrema.name(), "extrema");
 }
 
@@ -151,7 +152,7 @@ fn a_surface_over_other_axes_gets_a_constraint_over_them() {
     doc = surface.doc;
     let added = add_subplot(&doc, surface.value, Subplot::Extrema);
     let id = added.value.expect("added");
-    assert_eq!(added.doc.line(id).unwrap().text, "extrema on y^2 + z^2 = 1");
+    assert_eq!(added.doc.line(id).unwrap().text, "extrema on y^2 + z^2 = 1 {-10 <= y <= 10}{-10 <= z <= 10}");
 }
 
 #[test]

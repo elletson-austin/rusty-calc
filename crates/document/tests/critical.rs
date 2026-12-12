@@ -150,7 +150,8 @@ fn the_row_offers_it_only_for_a_surface() {
     assert!(!subplot_choices(&doc, curve.value).contains(&Subplot::Critical));
     let added = add_subplot(&doc, surface.value, Subplot::Critical);
     let id = added.value.expect("added");
-    assert_eq!(added.doc.line(id).unwrap().text, "critical points");
+    // R3d5 (the user's answer (D)): the search's guards on the line, the box's ranges
+    assert_eq!(added.doc.line(id).unwrap().text, "critical points {-10 <= x <= 10}{-10 <= y <= 10}");
     assert_eq!(Subplot::Critical.name(), "critical points");
 }
 

@@ -88,3 +88,19 @@ fn a_cusp_is_labelled_singular() {
     let mesh = plot_mesh(&plot, xy).expect("a mesh");
     assert!(words(&mesh.labels).contains(&"singular".to_string()));
 }
+
+#[test]
+fn extrema_take_guards_and_search_inside_them() {
+    // R3d5 (the user's answer (D)): an extrema line can be guarded, and its guards bound the
+    // search and the curve drawn; the half x ≥ 0 keeps the max at (√½, √½) only
+    let guards =
+        mathcore::parse_restrictions("{0 <= x <= 2}{-2 <= y <= 2}", &Definitions::default()).unwrap();
+    let plot = extrema("z = x + y", "x^2 + y^2 = 1").with_restriction(guards).expect("extrema take guards");
+    let mesh = plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)).expect("a mesh");
+    assert_eq!(words(&mesh.labels), ["max"]);
+    let Shape::Lines(vertices) = &mesh.shape else { panic!("lines") };
+    assert!(
+        !vertices.is_empty() && vertices.iter().all(|v| v.position[0] >= -1e-6),
+        "the curve's right half"
+    );
+}

@@ -182,8 +182,8 @@ pub(super) fn field_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 /// A vector field's arrows (Step 9a, docs/design/vectors.md), on a grid of `grid()` arrows a
 /// side, tails at the cells' centers.
 ///
-/// - F(x, y): like a gradient's arrows, in the plane of the xy view and on the box's floor
-///   in 3D, one color.
+/// - F(x, y): in the plane of its two axes: in their 2D view, and in 3D where the third
+///   axis is 0 (R3d5, the user's answer (C): every field's arrows, a gradient's too), one color.
 /// - F(x, y, z): a grid filling the box, in 3D only, each arrow colored by |F| from the
 ///   smallest on the grid to the largest. In a 2D view a note says where to see it.
 ///
@@ -193,16 +193,15 @@ fn vector_mesh(plot: &Plot, drawn: &VectorArrows, region: Region) -> Option<Mesh
     let normed = matches!(plot.kind(), PlotKind::Arrows { normed: true });
     let (field, n) = (&drawn.field, drawn.grid());
     if let [a, b] = *field.axes() {
-        // the third axis: where the arrows lie (the box's floor below it, 0 in a view)
-        let out = Axis::ALL.into_iter().find(|&c| c != a && c != b).expect("two axes leave a third");
-        let (ranges, height) = match region {
-            Region::ThreeD(bounds) => ((bounds[a.index()], bounds[b.index()]), bounds[out.index()].0),
+        // the third axis is 0 where the arrows lie, in 3D as in a view (R3d5)
+        let ranges = match region {
+            Region::ThreeD(bounds) => (bounds[a.index()], bounds[b.index()]),
             Region::Plane { plane, h_range, v_range } => {
                 let (h_axis, v_axis, _) = plane.axes();
                 let visible = |axis: Axis| {
                     if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) }
                 };
-                ((visible(a)?, visible(b)?), 0.0)
+                (visible(a)?, visible(b)?)
             }
         };
         let Tails { centers, du, dv } = tails(n, ranges, region);
@@ -215,7 +214,7 @@ fn vector_mesh(plot: &Plot, drawn: &VectorArrows, region: Region) -> Option<Mesh
             .collect();
         let place = |u: f64, v: f64| {
             let mut p = [0.0; 3];
-            (p[a.index()], p[b.index()], p[out.index()]) = (u, v, height);
+            (p[a.index()], p[b.index()]) = (u, v);
             p
         };
         return lines(&arrows(&centers, &vectors, normed, du.min(dv), place), plot.color());

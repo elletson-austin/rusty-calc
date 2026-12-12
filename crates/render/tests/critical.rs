@@ -97,3 +97,22 @@ fn the_restriction_leaves_out_the_dots_outside_it() {
     let mesh = plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)).expect("a mesh");
     assert_eq!(words(&mesh.labels), ["min"]);
 }
+
+#[test]
+fn the_search_covers_the_lines_guards_not_the_view() {
+    // R3d5 (the user's answer (D)): `critical points {…}{…}` searches its guards
+    let restricted = |text: &str, guards: &str| {
+        let restriction = mathcore::parse_restrictions(guards, &mathcore::Definitions::default()).unwrap();
+        critical(text).with_restriction(restriction).unwrap()
+    };
+    // the minimum at (5, 0) is outside the 2D window but inside the guards: found
+    let plot = restricted("z = (x - 5)^2 + y^2", "{4 <= x <= 6}{-1 <= y <= 1}");
+    let window = Region::Plane { plane: Plane::Xy, h_range: (-3.0, 3.0), v_range: (-3.0, 3.0) };
+    let mesh = plot_mesh(&plot, window).expect("a mesh");
+    assert_eq!(dots(&mesh.labels), [[5.0, 0.0, 0.0]]);
+    // and nothing found says the guards' ranges
+    let plot = restricted("z = (x - 5)^2 + y^2", "{-1 <= x <= 1}{-2 <= y <= 2}");
+    let mesh = plot_mesh(&plot, Region::ThreeD(DEFAULT_BOUNDS)).expect("a mesh");
+    assert!(mesh.labels.is_empty());
+    assert_eq!(mesh.note.as_deref(), Some("no critical points found in -1 ≤ x ≤ 1, -2 ≤ y ≤ 2"));
+}

@@ -857,7 +857,8 @@ fn the_3d_box_has_ticks_on_the_walls_facing_the_camera() {
 }
 
 /// Plots restricted to regions (Desmos-style `{…}`): a surface over a half disk with the
-/// region's outline on the floor, and in 2D a piece of a curve and contours over y >= 0.
+/// region's piece and nothing else (no outline on the floor, R3d5), and in 2D a piece of a
+/// curve and contours over y >= 0.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn plots_restricted_to_regions() {
@@ -865,7 +866,9 @@ fn plots_restricted_to_regions() {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["plot z = (x^2 - y^2)/5 {x^2 + y^2 <= 36}{y >= 0}"]);
         let solid = shot(&mut harness, "3d_region", scale);
-        assert!(solid.count(BLUE) > solid.visible(400.0), "the outline on the floor: {}", solid.count(BLUE));
+        // the floor below the surface, where the region's outline was drawn before R3d5
+        let floor = solid.count_in(BLUE, (0.43, 0.69, 0.6, 0.74));
+        assert!(floor < solid.visible(20.0), "no outline on the floor: {floor}");
         run(
             &mut harness,
             &[
@@ -1004,7 +1007,7 @@ fn gradient_arrows_cross_the_contours() {
         );
         let flat = shot(&mut harness, "2d_gradient_field", scale);
         assert!(flat.count(RED) > flat.visible(400.0), "the arrows: {}", flat.count(RED));
-        // and the 3D picture: on the box's floor, normed
+        // and the 3D picture: on the plane z = 0 (R3d5), normed
         run(&mut harness, &["gradient z = x^2 + y^2 normed", "view 3d"]);
         let shot3 = shot(&mut harness, "3d_gradient_field_normed", scale);
         assert!(shot3.count(RED) > shot3.visible(400.0), "the arrows in 3D: {}", shot3.count(RED));

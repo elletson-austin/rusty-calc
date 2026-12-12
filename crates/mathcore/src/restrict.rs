@@ -19,6 +19,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::cas::calculus::diff;
 use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, MAX_DEPTH, depth, free_vars};
@@ -83,6 +84,40 @@ impl Restriction {
     #[must_use]
     pub fn has_region(&self) -> bool {
         !self.conditions.is_empty()
+    }
+
+    /// The interval its comparisons put on `var` alone, if they bound it on both sides: each
+    /// comparison in `var` only and linear in it (`{lo <= x <= hi}` is `lo - x ≤ 0` and
+    /// `x - hi ≤ 0`; `{a - 4 <= x}` with `a` defined) bounds one side, the tightest each
+    /// side wins. Other comparisons are left out (a disk bounds x too, but not as written).
+    /// `None` without both sides, or if they leave nothing (lo ≥ hi). What a search over a
+    /// restricted plot covers (R3d5: critical points and extrema search their guards).
+    #[must_use]
+    pub fn interval_of(&self, var: &str) -> Option<(f64, f64)> {
+        let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        for g in &self.conditions {
+            let vars = free_vars(g);
+            if vars.len() != 1 || !vars.contains(var) {
+                continue;
+            }
+            // linear: g's slope in var is a number s ≠ 0, and g = s·(var − root)
+            let Ok(slope) = diff(g, var) else { continue };
+            if !free_vars(&slope).is_empty() {
+                continue;
+            }
+            let (Ok(slope), Ok(g)) = (compile(&slope, &[]), compile(g, &[var])) else { continue };
+            let (s, at_zero) = (slope.eval(&[]), g.eval(&[0.0]));
+            let root = -at_zero / s;
+            if !(root.is_finite() && s != 0.0) {
+                continue;
+            }
+            if s > 0.0 {
+                hi = hi.min(root); // var ≤ root
+            } else {
+                lo = lo.max(root); // var ≥ root
+            }
+        }
+        (lo.is_finite() && hi.is_finite() && lo < hi).then_some((lo, hi))
     }
 
     /// The variables it uses, in order.

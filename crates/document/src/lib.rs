@@ -22,6 +22,7 @@ pub mod display;
 mod document;
 mod format;
 mod function_shortcut;
+mod guards;
 mod line_words;
 mod matrix_plot;
 mod particle_options;
@@ -35,7 +36,6 @@ mod solve_rows;
 mod steps;
 mod styles;
 mod subplots;
-mod tangent_guards;
 mod vector_arrows;
 pub mod vector_rows;
 mod view;
@@ -45,6 +45,7 @@ pub use commands::FileCommand;
 
 pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, Slider};
 pub use format::{format_g, shortest, tidy};
+pub use guards::TANGENT_GUARD;
 pub use matrix_plot::{MatrixDraw, MatrixView};
 pub use particle_options::{MAX_TRAIL, MAX_TRAIL_POSITIONS, PARTICLES_USAGE, ParticleOptions, Particles};
 pub use plot::{
@@ -54,6 +55,5 @@ pub use plot::{
 pub use presets::{LORENZ_SYSTEM, LorenzSettings, Preset};
 pub use script::{load_script, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};
-pub use tangent_guards::TANGENT_GUARD;
 pub use vector_arrows::{DENSITY_RANGE, FIELD_DENSITY_3D, VectorArrows};
 pub use view::{DEFAULT_RANGE, Plane, ViewMode, ViewState};

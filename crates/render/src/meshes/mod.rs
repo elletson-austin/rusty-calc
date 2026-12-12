@@ -51,6 +51,7 @@ pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, point_shown};
 pub use grid::{GridLevel, grid_mesh, grid_number, label_values};
 pub use regions::outline_mesh;
 pub(crate) use regions::region_test;
+use regions::search_ranges;
 pub use surfaces::height_color;
 
 /// (lowest, highest) along one axis.

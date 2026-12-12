@@ -1,6 +1,6 @@
 //! Regions (M6d): a plot's restriction, its clipping and its outline.
 
-use super::{CONTOUR_SAMPLES, LineVertex, Mesh, Region, Shape, SurfaceVertex, lines};
+use super::{CONTOUR_SAMPLES, LineVertex, Mesh, Range, Region, Shape, SurfaceVertex, lines};
 use document::Plot;
 use mathcore::{Axis, Grid, Point, linspace, marching_squares};
 
@@ -28,7 +28,8 @@ pub(crate) fn region_test(plot: &Plot) -> Option<impl Fn(Point) -> f64> {
 /// `mesh` with only what's inside `m ≤ 0`: line segments cut where they cross, triangles
 /// clipped along it (so the edge is clean, not stepped), labels left out when their anchor
 /// is outside. Gradient arrows (`arrows`: six vertices each) are kept whole, by their tail.
-/// `None` if nothing's left.
+/// The note stays.
+/// `None` if nothing's left, not even a note.
 pub(super) fn restricted(mesh: Mesh, m: &impl Fn(Point) -> f64, arrows: bool) -> Option<Mesh> {
     let at = |v: [f32; 3]| m(v.map(f64::from));
     let shape = match mesh.shape {
@@ -62,7 +63,8 @@ pub(super) fn restricted(mesh: Mesh, m: &impl Fn(Point) -> f64, arrows: bool) ->
         Shape::Triangles(v) => v.is_empty(),
         Shape::Grid(v) => v.is_empty(),
     };
-    (!empty || !labels.is_empty()).then_some(Mesh { shape, labels, note: mesh.note })
+    // a note alone is kept: "no critical points found in …" says what the search covered
+    (!empty || !labels.is_empty() || mesh.note.is_some()).then_some(Mesh { shape, labels, note: mesh.note })
 }
 
 /// Where along a → b the region's edge is, from m at each end (one ≤ 0, the other > 0):
@@ -152,4 +154,23 @@ pub fn outline_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         .flat_map(|[p, q]| [place(p[0], p[1]), place(q[0], q[1])])
         .collect();
     lines(&vertices, plot.color())
+}
+
+/// The ranges a search over a plot's inputs `a` and `b` covers (critical points, extrema):
+/// each input's guards when the line's restriction bounds it on both sides
+/// (`{-10 <= x <= 10}`, which the "+" menu writes: R3d5, the user's answer (D)), else the
+/// region's range of it (the box in 3D, the sampling window in 2D). `None` in a 2D view that
+/// doesn't show both inputs.
+pub(super) fn search_ranges(plot: &Plot, [a, b]: [Axis; 2], region: Region) -> Option<(Range, Range)> {
+    let (x, y) = match region {
+        Region::ThreeD(bounds) => (bounds[a.index()], bounds[b.index()]),
+        Region::Plane { plane, h_range, v_range } => {
+            let (h_axis, v_axis, _) = plane.axes();
+            let visible =
+                |axis: Axis| if axis == h_axis { Some(h_range) } else { (axis == v_axis).then_some(v_range) };
+            (visible(a)?, visible(b)?)
+        }
+    };
+    let guard = |axis: Axis, range: Range| plot.restriction().interval_of(axis.name()).unwrap_or(range);
+    Some((guard(a, x), guard(b, y)))
 }

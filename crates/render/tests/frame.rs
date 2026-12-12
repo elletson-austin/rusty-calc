@@ -278,12 +278,10 @@ fn orbiting_to_the_far_side_moves_the_ticks_to_the_walls_facing_it() {
 }
 
 #[test]
-fn a_restricted_surface_brings_its_outline() {
-    let d = doc(&["z = x*y", "plot z = x*y {x^2 + y^2 <= 1}"]);
+fn a_restricted_plot_draws_its_piece_and_nothing_else() {
+    // R3d5 (the user's answer (A)): no outline of the region, no integral note
+    let d = doc(&["z = x*y", "plot z = x*y {x^2 + y^2 <= 1}", "y = x^2 {0 <= x <= 1}"]);
     let keys: Vec<Key> = plan(&d).items.iter().map(|i| i.key).collect();
     let ids: Vec<_> = d.plots().map(|(id, _)| id).collect();
-    assert_eq!(
-        keys,
-        [Key::Axes, Key::Plot(ids[0]), Key::Plot(ids[1]), Key::Outline(ids[1]), Key::Integral(ids[1])]
-    );
+    assert_eq!(keys, [Key::Axes, Key::Plot(ids[0]), Key::Plot(ids[1]), Key::Plot(ids[2])]);
 }
