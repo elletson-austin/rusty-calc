@@ -314,3 +314,14 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] Notebook-style documents: prose and headings between rows, sections (perhaps each
       with its own scope and view), export of a homework set (LaTeX/Markdown/PDF). Builds
       on today's `#` comment lines. Only an idea: design it when the user asks.
+
+## For the user to decide (raise at the next round's start)
+- [ ] R3d5 (round 19): "no outline or ∫∫ note" applies to every restricted line, curves
+      too (else the "+" search guards would draw squares in 2D). Keep?
+- [ ] R3h (round 19): a constant formula row (`sin(theta)`, `f(3)`) is captioned `ℝ → ℝ`,
+      since it plots as a horizontal line. Keep, or caption it as a number?
+- [ ] R3d5 (round 19): the "+" menu's search guards are the 3D box's ranges (±10 by
+      default) even in the 2D view. Keep, or use the 2D view's ranges there?
+- [ ] Found in round 19: `solve(x - x = e, x)` is an error ("it holds for every x when -e
+      is 0"), while `0*x = e` says "no solutions"; a constant decided nonzero could say
+      "no solutions" there too.
