@@ -89,6 +89,9 @@ pub struct ViewState {
     /// Whether the 2D views stretch fixed ranges to fill the window. Off by default: a unit
     /// is the same length on both axes (the view widens a range to fill the window).
     stretch_2d: bool,
+    /// Whether the editor's caption with each typed row's type is hidden (`types off`; R3h,
+    /// decision 8): shown by default.
+    types_hidden: bool,
 }
 
 impl ViewState {
@@ -159,6 +162,18 @@ impl ViewState {
     #[must_use]
     pub fn stretched(&self) -> bool {
         self.stretch_2d
+    }
+
+    /// Whether each typed row shows its type under it (`types on`, the default).
+    #[must_use]
+    pub fn types_shown(&self) -> bool {
+        !self.types_hidden
+    }
+
+    /// This view with the types shown (true) or hidden (false).
+    #[must_use]
+    pub fn with_types_shown(&self, shown: bool) -> ViewState {
+        ViewState { types_hidden: !shown, ..self.clone() }
     }
 
     /// This view with equal scales in 2D (true) or stretched ranges (false).

@@ -133,6 +133,17 @@ pub fn set_equal_scales(doc: &Document, equal: bool) -> Outcome {
     done(doc.with_view(doc.view().with_equal_scales(equal)), (), message)
 }
 
+/// `types on` / `types off` (R3h, decision 8): whether each typed row shows its type under
+/// it, `f : ℝ² → ℝ`. Saved with the view.
+#[must_use]
+pub fn set_types(doc: &Document, shown: bool) -> Outcome {
+    if doc.view().types_shown() == shown {
+        return nothing(doc, ());
+    }
+    let message = if shown { "Each row shows its type." } else { "Types are hidden." };
+    done(doc.with_view(doc.view().with_types_shown(shown)), (), message)
+}
+
 /// The View tab's row for one axis of the 3D box: its walls and its scale, as one change
 /// (one undo step). What's unchanged isn't set again; nothing changes if either is refused.
 #[must_use]

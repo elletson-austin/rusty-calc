@@ -415,6 +415,34 @@ and D, before R3f.
   filters, the search keeping the view's range.
 - No regression line changed.
 
+## R3h as built (2026-12-11): types in the app
+
+Built before R3g (independent of it; R3g waits on two questions, below its stage line).
+
+- **document:** `display::type_caption(doc, id)`, the caption's one home: a definition
+  with inputs is `f : ℝ² → ℝ`, one without is `P ∈ ℝ²` / `a ∈ ℝ` / `A ∈ ℝ^(2×2)`, a
+  formula row its type alone (`ℝ² → ℝ`, a system's `ℝ × ℝ → ℝ`, a list in u and v
+  `ℝ² → ℝ³`). It reads `LineReading::ty`, so a drawing line, an error, a comment and an
+  answer (`solve(…)`) show none, as R3a set. `None` under `types off`.
+- **The setting:** `types on | off`, `Command::Types(bool)` (parse, `Display`,
+  `run_command`, `HELP`, `RESERVED_NAMES`), the pure action `actions::set_types`; it lives
+  in `ViewState` (`types_shown`, `with_types_shown`) beside `range stretch`, the other
+  display setting saved with the view, so `same_content` and undo cover it with no new
+  code. Only `types off` is written after the settings marker (on is the default; a file
+  from before opens with types on); `load_script` accepts it there.
+- **app:** `display_column::show` takes the caption and sets it under the display, 13 px
+  in a grey of 135 (the display is 222), the name italic, the rest upright, a matrix's
+  shape raised (`ℝ^(2×2)` drawn as ℝ with 2×2 above it); the row grows by the caption's
+  height. `editor.rs`'s `Row` carries it.
+- **Choices:** a formula row's caption has no name (only definitions have one); the
+  caption is in the display column, under the display, not under the text, so the editor
+  column stays the text as typed; the command's message is "Each row shows its type." /
+  "Types are hidden.".
+- Tests: document `display.rs` (`a_typed_row_has_its_type_as_a_caption`, with `types
+  off`/`on`), `script.rs` (written only when off; round trips; the generator's `types
+  on|off`), `parse.rs` (both words, and `command()`); screens' `typed_rows_show_their_types`
+  (`editor_types_on`, `editor_types_off`, looked at). No regression line changed.
+
 ## R3f as built (2026-12-11): parametric surfaces
 
 - **mathcore `parametric.rs`:** `ParametricSurface` (three components in u and v, `u_range`,

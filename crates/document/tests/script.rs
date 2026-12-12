@@ -229,6 +229,8 @@ fn typed_commands_round_trip() {
         &["range y -20 20", "scale y 2", "scale z 0.125", "view xy"], // scales hold in any view
         &["view xy", "range stretch", "range x -1 1"],
         &["range stretch", "range equal", "range stretch"],
+        &["types off"],
+        &["types off", "types on", "types off", "view xy"],
         &["x^2", "hide x^2", "clear"],
         &["y = x color #123456", "x^2"],
     ] {
@@ -302,7 +304,7 @@ fn only_settings_go_in_the_settings_section() {
     assert_eq!(
         errors(&out),
         [
-            "line 4: only view, range, scale and slider settings go after the settings line",
+            "line 4: only view, range, scale, slider and types settings go after the settings line",
             "line 5: Unknown view 'nowhere'. Use 3d, xy, xz, or yz.",
             "line 6: Nothing is named q. Define it first: q = 1",
         ]
@@ -475,6 +477,7 @@ fn command() -> impl Strategy<Value = String> {
             .prop_map(|(axis, lo, hi)| format!("range {axis} {lo} {hi}")),
         Just("range auto".to_string()),
         prop::sample::select(vec!["range equal", "range stretch"]).prop_map(str::to_string),
+        prop::sample::select(vec!["types on", "types off"]).prop_map(str::to_string),
         (prop::sample::select(vec!["x", "y", "z"]), number())
             .prop_map(|(axis, s)| format!("scale {axis} {s}")),
         // definitions, which plots above use
@@ -601,4 +604,16 @@ fn an_old_lorenz_line_opens_as_the_preset() {
     // and an indented `lorenz` stays a line with an error
     let out = load("z = x*y\n    lorenz\n");
     assert_eq!(out.doc.entries().len(), 2);
+}
+
+#[test]
+fn only_hidden_types_are_written_because_shown_is_the_default() {
+    // R3h, decision 8: `types on | off`, saved in the settings section
+    assert!(!to_script(&build(&["types on"])).contains("types"));
+    let hidden = build(&["types off"]);
+    assert!(to_script(&hidden).ends_with(&format!("{SETTINGS_MARKER}\nview 3d\ntypes off\n")));
+    assert!(!hidden.view().types_shown());
+    assert_round_trip(&hidden);
+    // a file written before the setting existed shows them
+    assert!(load("x^2\n").doc.view().types_shown());
 }

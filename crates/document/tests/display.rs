@@ -343,3 +343,52 @@ fn a_lists_range_is_shown_as_its_guards() {
         assert_eq!(conditions.len(), vars.len(), "{text}: one guard per range");
     }
 }
+
+#[test]
+fn a_typed_row_has_its_type_as_a_caption() {
+    // R3h, decision 8: class notation under each typed row; drawing lines show none
+    let texts = [
+        "a = 2",
+        "f(x, y) = x*y",
+        "g = grad(f)",
+        "    arrows",
+        "P = (1, 2)",
+        "A = [[1, 2], [3, 4]]",
+        "x' = y, y' = -x",
+        "y' = t*y",
+        "z = x^2 + y^2",
+        "# a comment",
+        "J = jacobian(g)",
+    ];
+    let (doc, ids) = doc_of(&texts);
+    let captions: Vec<Option<String>> =
+        ids.iter().map(|id| document::display::type_caption(&doc, *id)).collect();
+    let expected = [
+        Some("a ∈ ℝ"),
+        Some("f : ℝ² → ℝ"),
+        Some("g : ℝ² → ℝ²"),
+        None,
+        Some("P ∈ ℝ²"),
+        Some("A ∈ ℝ^(2×2)"),
+        Some("ℝ² → ℝ²"),
+        Some("ℝ × ℝ → ℝ"),
+        Some("ℝ² → ℝ"),
+        None,
+        Some("J : ℝ² → ℝ^(2×2)"),
+    ];
+    assert_eq!(captions, expected.map(|c| c.map(str::to_string)));
+    // `types off` hides every one, `types on` brings them back
+    let off = document::commands::run(&doc, "types off").doc;
+    assert!(ids.iter().all(|id| document::display::type_caption(&off, *id).is_none()));
+    let on = document::commands::run(&off, "types on");
+    assert_eq!(document::display::type_caption(&on.doc, ids[1]).as_deref(), Some("f : ℝ² → ℝ"));
+    assert_eq!(on.messages[0].text, "Each row shows its type.");
+}
+
+#[test]
+fn a_greek_name_is_its_letter_in_the_caption() {
+    // as the display column sets it: `theta = 2` is θ = 2, so θ ∈ ℝ
+    let (doc, ids) = doc_of(&["theta = 2", "alpha(x) = x^2"]);
+    assert_eq!(document::display::type_caption(&doc, ids[0]).as_deref(), Some("θ ∈ ℝ"));
+    assert_eq!(document::display::type_caption(&doc, ids[1]).as_deref(), Some("α : ℝ → ℝ"));
+}

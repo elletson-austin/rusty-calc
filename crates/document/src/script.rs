@@ -106,7 +106,10 @@ fn view_commands(view: &ViewState) -> Vec<Command> {
     }
     // the box's scales hold in any view
     commands.extend(view.box_scales().map(|(axis, scale)| Command::Scale { axis, scale }));
-    // equal scales are the default, so only stretching is written
+    // types shown and equal scales are the defaults, so only hiding and stretching are written
+    if !view.types_shown() {
+        commands.push(Command::Types(false));
+    }
     if view.stretched() {
         commands.push(Command::EqualScales(false));
     }
@@ -182,7 +185,8 @@ pub fn load_script(doc: &Document, text: &str) -> Outcome<bool> {
                 | Command::AutoRange
                 | Command::EqualScales(_)
                 | Command::Scale { .. }
-                | Command::Slider { .. }),
+                | Command::Slider { .. }
+                | Command::Types(_)),
             ) => {
                 let outcome = commands::run_command(&current, command);
                 current = outcome.doc;
@@ -191,7 +195,7 @@ pub fn load_script(doc: &Document, text: &str) -> Outcome<bool> {
             }
             Ok(_) => {
                 errors.push(format!(
-                    "line {number}: only view, range, scale and slider settings go after the settings line"
+                    "line {number}: only view, range, scale, slider and types settings go after the settings line"
                 ));
             }
             Err(commands::ParseError::Message(message)) => errors.push(format!("line {number}: {message}")),

@@ -66,6 +66,7 @@ pub const HELP: &str = "Commands:
                            (plots are cut off at its walls; range auto to undo)
   range equal | stretch    2D views: one unit the same length on both axes (the default; the
                            range widens to fill the window), or stretched to fit exact ranges
+  types on | off           show each row's type under it (the default), or hide them
   scale <axis> <s>         draw the 3D box range/s long along an axis
                            (range y -20 20 and scale y 2: still a cube; range auto undoes it)
   undo, redo               undo or redo the last change
@@ -204,6 +205,9 @@ pub enum Command {
     /// `range equal` (true, the default) or `range stretch` (false): whether a 2D view draws
     /// one unit the same length on both axes, or stretches fixed ranges to fit the window
     EqualScales(bool),
+    /// `types on` (true, the default) or `types off`: whether each typed row shows its type
+    /// under it (R3h, decision 8)
+    Types(bool),
     /// `scale <axis> <s>`: the 3D box drawn `range / s` long along the axis (drawing only)
     Scale {
         axis: Axis,
@@ -288,6 +292,7 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Range { axis, lo, hi } => actions::set_range(doc, axis, lo, hi),
         Command::AutoRange => actions::auto_range(doc),
         Command::EqualScales(equal) => actions::set_equal_scales(doc, equal),
+        Command::Types(shown) => actions::set_types(doc, shown),
         Command::Scale { axis, scale } => actions::set_scale(doc, axis, scale),
     }
 }
@@ -361,6 +366,7 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         "view" => parse_view(rest),
         "range" => parse_range(rest),
         "scale" => parse_scale(rest),
+        "types" => parse_types(rest),
         // reached from a file, or from a session without an app around it
         name @ ("undo" | "redo" | "new" | "open" | "save") => {
             usage(&format!("'{name}' only works in the command bar."))
@@ -426,6 +432,8 @@ impl fmt::Display for Command {
             Command::AutoRange => f.write_str("range auto"),
             Command::EqualScales(true) => f.write_str("range equal"),
             Command::EqualScales(false) => f.write_str("range stretch"),
+            Command::Types(true) => f.write_str("types on"),
+            Command::Types(false) => f.write_str("types off"),
             Command::Scale { axis, scale } => write!(f, "scale {axis} {}", shortest(*scale)),
         }
     }
@@ -667,4 +675,14 @@ fn parse_gradient(rest: &str) -> Result<Command, ParseError> {
         return message_err("Usage: gradient <equation> [normed]");
     }
     Ok(Command::Gradient { equation: equation.to_string(), normed, color })
+}
+
+/// `types on | off` (R3h).
+fn parse_types(rest: &str) -> Result<Command, ParseError> {
+    let word = rest.to_lowercase();
+    if word == "on" || word == "off" {
+        Ok(Command::Types(word == "on"))
+    } else {
+        message_err("Usage: types on | off")
+    }
 }

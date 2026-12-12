@@ -100,6 +100,9 @@ struct Row {
     note: Option<String>,
     /// What the view said about how it drew the line's plot: a widened contour interval.
     drawn: Option<String>,
+    /// The row's type, under its display (R3h): `f : ℝ² → ℝ`; `None` when it has none or
+    /// `types off` hides it.
+    caption: Option<String>,
     /// What the display column shows beside the row.
     display: Display,
 }
@@ -177,7 +180,7 @@ impl Editor {
                 let spot = ui.allocate_exact_size(egui::vec2(PLUS_WIDTH, 18.0), egui::Sense::hover()).0;
                 if in_column {
                     let cell = egui::Id::unique(("display", row.id));
-                    if display_column::show(ui, cell, column, &row.display) {
+                    if display_column::show(ui, cell, column, &row.display, row.caption.as_deref()) {
                         todo.push(Todo::Focus(row.id));
                     }
                 }
@@ -393,6 +396,7 @@ fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
                 warning: reading.warning.clone(),
                 note,
                 drawn: notes.get(&entry.id).cloned(),
+                caption: document::display::type_caption(doc, entry.id),
                 display: doc.display_of(entry.id).cloned().unwrap_or(Display::Nothing),
             }
         })

@@ -5,7 +5,7 @@
 use document::display::Display;
 use eframe::egui;
 
-use typeset::{Layout, Math};
+use typeset::{AtomKind, Layout, Math};
 
 use crate::display_math::{math_of, pieces_of};
 use crate::messages::{self, Severity};
@@ -19,6 +19,9 @@ const PAD: f32 = 3.0;
 pub const MIN_HEIGHT: f32 = 18.0;
 /// The display's ink: lighter than the rows' own text, so the math stands out beside it.
 const DISPLAY_COLOR: egui::Color32 = egui::Color32::from_gray(222);
+/// A row's type caption (R3h): smaller, in a quiet grey, so the display stays what's read.
+const CAPTION_SIZE: f32 = 13.0;
+const CAPTION_COLOR: egui::Color32 = egui::Color32::from_gray(135);
 
 /// How far the lines after the first are indented, the space between lines, and the most
 /// lines a display is wrapped to (the last holds the rest, shrunk or clipped).
@@ -68,8 +71,10 @@ pub fn has_cell(display: &Display) -> bool {
     }
 }
 
-/// Draws the cell, `width` wide. True when a display was clicked (the row takes the cursor).
-pub fn show(ui: &mut egui::Ui, id: egui::Id, width: f32, display: &Display) -> bool {
+/// Draws the cell, `width` wide, with the row's type `caption` under its display when it has
+/// one (R3h, decision 8: `f : ℝ² → ℝ`, small and grey). True when a display was clicked (the
+/// row takes the cursor).
+pub fn show(ui: &mut egui::Ui, id: egui::Id, width: f32, display: &Display, caption: Option<&str>) -> bool {
     match display {
         Display::Nothing => false,
         Display::Error(message) => {
@@ -82,8 +87,13 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, width: f32, display: &Display) -> b
         Display::Shown(shown) => {
             let typeface = Typeface::math();
             let lines = wrapped(&typeface, &math_of(shown), width - 2.0 * PAD);
+            let caption = caption.map(|text| {
+                let math = caption_math(text);
+                typeface.layout_within(&math, CAPTION_SIZE, CAPTION_SIZE, width - 2.0 * PAD)
+            });
             let text_height: f32 = lines.iter().map(Layout::height).sum::<f32>()
-                + LINE_GAP * (lines.len().saturating_sub(1)) as f32;
+                + LINE_GAP * (lines.len().saturating_sub(1)) as f32
+                + caption.as_ref().map_or(0.0, |c| c.height() + LINE_GAP);
             let height = (text_height + 2.0 * PAD).max(MIN_HEIGHT);
             let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
             if ui.is_rect_visible(rect) {
@@ -99,8 +109,36 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, width: f32, display: &Display) -> b
                     );
                     top += line.height() + LINE_GAP;
                 }
+                if let Some(caption) = &caption {
+                    typeface.paint(&painter, egui::pos2(rect.left() + PAD, top), caption, CAPTION_COLOR);
+                }
             }
             response.on_hover_cursor(egui::CursorIcon::Text).clicked()
         }
     }
+}
+
+/// A type caption as math: the name italic (`f`, before ` : ` or ` ∈ `), the rest upright,
+/// and a matrix's shape raised, ℝ^(2×2) as ℝ with 2×2 above it.
+fn caption_math(text: &str) -> Math {
+    let mut parts = Vec::new();
+    let mut rest = text;
+    if let Some(at) = [" : ", " ∈ "].iter().find_map(|sign| rest.find(sign)) {
+        parts.push(Math::atom(AtomKind::Ident, &rest[..at]));
+        rest = &rest[at..];
+    }
+    // each `^(…)` raises what's in it over the letter before it (bounded by the text's length)
+    while let Some(at) = rest.find("^(") {
+        let Some(close) = rest[at..].find(')').map(|c| at + c) else { break };
+        let mut before = rest[..at].chars();
+        let base = before.next_back().map(String::from).unwrap_or_default();
+        parts.push(Math::atom(AtomKind::Upright, before.as_str()));
+        parts.push(Math::superscript(
+            Math::atom(AtomKind::Upright, &base),
+            Math::atom(AtomKind::Upright, &rest[at + 2..close]),
+        ));
+        rest = &rest[close + 1..];
+    }
+    parts.push(Math::atom(AtomKind::Upright, rest));
+    Math::row(parts)
 }

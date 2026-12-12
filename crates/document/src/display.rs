@@ -117,6 +117,41 @@ pub(crate) fn shown_text(reading: &Reading, text: &str) -> Shown {
     Shown { written, result: None, vectors }
 }
 
+/// The caption under a typed row (R3h, decision 8), in class notation: `f : ℝ² → ℝ` for a
+/// named function, `P ∈ ℝ²` for a named value, the type alone for a formula row (`ℝ² → ℝ`, a
+/// system's `ℝ × ℝ² → ℝ²`). `None` for a line without a type (drawing lines, errors, blank
+/// lines) and when `types off` hides them.
+#[must_use]
+pub fn type_caption(doc: &crate::Document, id: crate::ObjectId) -> Option<String> {
+    if !doc.view().types_shown() {
+        return None;
+    }
+    let reading = doc.reading_of(id)?;
+    let ty = reading.ty.as_ref()?;
+    Some(match &reading.item {
+        Item::Definition(definition) if ty.input().is_empty() => {
+            format!("{} ∈ {ty}", shown_name(definition.name()))
+        }
+        Item::Definition(definition) => format!("{} : {ty}", shown_name(definition.name())),
+        Item::Function(_)
+        | Item::Plot(_)
+        | Item::Solve { .. }
+        | Item::Error(_)
+        | Item::Blank
+        | Item::Comment => ty.to_string(),
+    })
+}
+
+/// A name as the display column sets it: a Greek name as its letter (`theta` is θ), its
+/// primes kept.
+fn shown_name(name: &str) -> String {
+    let letters = name.trim_end_matches('\'');
+    match mathcore::greek_letter(letters) {
+        Some(letter) => format!("{letter}{}", &name[letters.len()..]),
+        None => name.to_string(),
+    }
+}
+
 /// The names shown with an arrow: every vector field, and every defined vector (not point).
 fn vector_names(defs: &Definitions) -> BTreeSet<String> {
     let fields = defs.vectors().keys().cloned();

@@ -1361,6 +1361,32 @@ fn worked_out_rows_show_their_answers() {
     }
 }
 
+/// Each typed row shows its type under its display (R3h, decision 8), small and grey:
+/// `f : ℝ² → ℝ`, `P ∈ ℝ²`, `A ∈ ℝ^(2×2)`, a system's `ℝ² → ℝ²`; drawing lines show none.
+/// `types off` hides them. The PNGs are the check.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn typed_rows_show_their_types() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "a = 2\nf(x, y) = x*y\ng = grad(f)\n    arrows\nP = (1, 2)\nA = [[1, 2], [3, 4]]\n\
+                    x' = y, y' = -x\ny' = t*y\nz = x^2 + y^2\n(u, v, u*v)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        harness.run();
+        let doc = harness.state().session.doc();
+        let captions: Vec<Option<String>> =
+            doc.entries().iter().map(|e| document::display::type_caption(doc, e.id)).collect();
+        assert_eq!(captions[1].as_deref(), Some("f : ℝ² → ℝ"));
+        assert_eq!(captions[3], None, "a drawing line shows none");
+        assert_eq!(captions[6].as_deref(), Some("ℝ² → ℝ²"));
+        harness.run();
+        shot(&mut harness, "editor_types_on", scale);
+        harness.state_mut().session.run_command("types off");
+        harness.run();
+        shot(&mut harness, "editor_types_off", scale);
+    }
+}
+
 /// A long answer wraps in the display column instead of running past it: broken before a
 /// `+` or `=`, the later lines indented. The PNG is the check (open it).
 #[test]
