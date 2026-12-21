@@ -220,8 +220,9 @@ fn hundreds_of_plots_then_undo_them_all() {
 #[test]
 fn plots_too_slow_to_draw_are_refused_with_a_reason() {
     let mut session = Session::new();
-    // √a: not defined everywhere, so these stay numeric (C3; a*b*c*x*y would be exact, x*y/8)
-    session.run_command("z = integrate(integrate(integrate(sqrt(a)*b*c*x*y, a, 0, 1), b, 0, 1), c, 0, 1)");
+    // sin(a²bcxy) has no elementary antiderivative in a, so all three stay numeric (C3; since
+    // round 20, √a·b·c·x·y would be exact too, x*y/6: √a is defined on [0, 1])
+    session.run_command("z = integrate(integrate(integrate(sin(a^2*b*c*x*y), a, 0, 1), b, 0, 1), c, 0, 1)");
     assert_eq!(session.doc().plots().count(), 0);
     assert!(session.log().last().unwrap().text.contains("too slow to draw"));
     // the same expression as a single value is fine
@@ -321,7 +322,7 @@ fn odes_draw_everywhere_and_slow_fields_are_refused() {
     });
     assert!(doc.plots().count() >= 15, "{} plots", doc.plots().count());
     // a field whose rates are too slow to evaluate on its grid
-    let slow = "integrate(integrate(integrate(sqrt(a)*b*c*x*y, a, 0, 1), b, 0, 1), c, 0, 1)";
+    let slow = "integrate(integrate(integrate(sin(a^2*b*c*x*y), a, 0, 1), b, 0, 1), c, 0, 1)";
     let file = format!("x' = {slow}, y' = 1\n    arrows\n");
     let doc = on_small_stack(60, move || document::load_script(&Document::default(), &file).doc);
     let items: Vec<_> = doc.entries().iter().filter_map(|e| doc.reading_of(e.id)).map(|r| &r.item).collect();
