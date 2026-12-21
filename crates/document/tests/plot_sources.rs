@@ -68,6 +68,7 @@ fn a_named_point_must_exist_and_be_drawn_as_a_dot_or_arrow() {
     let dot = arrow.with_kind(PlotKind::Point).expect("fits");
     assert_eq!(dot.position(), Some([3.0, 4.0, 0.0]));
     assert_eq!(dot.dot_position(), dot.position());
+    assert!(dot.shaped_of().is_some_and(|d| d.from.is_none()), "a dot has no from");
 }
 
 #[test]
@@ -159,4 +160,11 @@ fn reading_a_plot_item_gives_the_same_plot() {
     let reading = read(&lines);
     let items: Vec<bool> = reading.lines().iter().map(|r| matches!(r.item, Item::Plot(_))).collect();
     assert_eq!(items, [true, false]);
+}
+
+#[test]
+fn an_arrow_from_something_that_isnt_a_point_is_refused() {
+    let defs = defs_of(&["v = vector(3, 4)"]);
+    let message = err(Plot::shaped("v", PlotKind::Arrow, Some("(ln(0), 1)"), &defs, RED));
+    assert!(message.starts_with("arrow from needs a point"), "{message}");
 }

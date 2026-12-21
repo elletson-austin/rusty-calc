@@ -226,8 +226,9 @@ details are.
       answers; `KNOWN_DIFFERENCES` and the Python scripts gone ("O8i as built").
     - O8j: done as a command 2026-12-05 (round 12): `cargo mutants-all` (aliases in
       `.cargo/config.toml`; 7,761 mutants, ~2–3 days at -j 3; gaps in
-      `target/mutants/mutants.out/missed.txt`; `cargo mutants-again` after adding tests). Not
-      yet run in full; a partial agent run on `exact/modp.rs` is unmerged (616a049).
+      `target/mutants/mutants.out/missed.txt`; `cargo mutants-again` after adding tests). Run
+      in full 2026-12-20 (whole workspace); mathcore's and document's gaps tested ("O8j as
+      built"); render, typeset and app's not yet.
     - O8k: done 2026-12-03: a "Checked by" line in 19 design files (not c4-solving,
       c3-integration, i2-trig-powers, editor, analysis' tests yet; no test that the named
       files exist).

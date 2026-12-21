@@ -299,3 +299,25 @@ impl Session {
         self.log.drain(..excess);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `saved` only keeps scenes an undo or redo step can reach (mutation testing, O8j: no
+    /// public method shows it).
+    #[test]
+    fn unreachable_scenes_are_forgotten() {
+        let mut session = Session::new();
+        for _ in 0..5 {
+            session.start_scene(None, crate::actions::new_document);
+            session.run_command("x^2");
+        }
+        assert_eq!(session.saved.len(), 5, "every scene is still reachable by undo");
+        for _ in 0..10 {
+            session.undo();
+        }
+        session.run_command("y = 3"); // clears redo: the later scenes are gone
+        assert_eq!(session.saved.len(), 1);
+    }
+}

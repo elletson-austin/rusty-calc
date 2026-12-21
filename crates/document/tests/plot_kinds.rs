@@ -359,3 +359,26 @@ fn labels_name_each_kind_as_its_line_is_written() {
     assert_eq!(label(&["P = (1, 2)", "    arrow"]), "arrow P");
     assert_eq!(label(&["A = [[2, 1], [1, 3]]", "    plot"]), "grid A");
 }
+
+#[test]
+fn a_solution_counts_its_most_steps_each_way() {
+    assert_eq!(PlotKind::Solution.points(), 2 * mathcore::MAX_STEPS);
+}
+
+/// A constrained extremum is drawn only as itself.
+#[test]
+fn extrema_are_drawn_only_as_extrema() {
+    let (extrema, _) = one(&["z = x*y", "    extrema on x^2 + y^2 = 2"]);
+    assert_eq!(extrema.kind(), PlotKind::Extrema);
+    assert_eq!(extrema.with_kind(PlotKind::Extrema).expect("same").kind(), PlotKind::Extrema);
+    let message = err(extrema.with_kind(PlotKind::Critical));
+    assert!(message.ends_with("is a constrained extremum; it can't be drawn as a critical"), "{message}");
+}
+
+#[test]
+fn a_bold_level_is_a_number() {
+    let (surface, _) = one(&["contour z = x*y"]);
+    let message = err(surface.with_kind(PlotKind::Contour { interval: None, bold: Some(f64::NAN) }));
+    assert_eq!(message, "The bold level must be a number, not nan");
+    assert!(surface.with_kind(PlotKind::Contour { interval: None, bold: Some(0.0) }).is_ok());
+}

@@ -107,11 +107,11 @@ impl MatrixDraw {
     }
 }
 
-/// The value of the constant `name`, which `morph` follows.
+/// The value of the constant `name`, which `morph` follows (finite: `Definitions` refuses a
+/// constant that isn't).
 fn constant(name: &str, defs: &Definitions) -> Result<f64> {
     match defs.value(name) {
-        Some(value) if value.to_f64().is_finite() => Ok(value.to_f64()),
-        Some(_) => Err(MathError::new(format!("{name} isn't a finite number"))),
+        Some(value) => Ok(value.to_f64()),
         None => Err(MathError::new(format!(
             "{name} isn't a constant with a number in it: add a line {name} = 0.5, which gets a slider (morph {name} follows it)"
         ))),

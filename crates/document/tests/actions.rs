@@ -515,7 +515,14 @@ fn steps_prints_each_step_then_the_answer() {
     assert!(out.messages[0].text.starts_with("1. by parts with u = x"), "{:?}", out.messages);
     assert_eq!(out.messages.last().unwrap().text, "∫ x*e^x dx = x*e^x - e^x");
     // what isn't an antiderivative request, and what isn't found, are errors
-    for bad in ["steps", "steps x^2", "steps integrate(x^2, x, 0, 1)", "steps integrate(sin(x)/x, x)"] {
+    for bad in [
+        "steps",
+        "steps x^2",
+        "steps integrate(x^2, x, 0, 1)",
+        "steps integrate(x^2, x) + 1",
+        "steps integrate()",
+        "steps integrate(sin(x)/x, x)",
+    ] {
         let out = document::commands::run(&doc, bad);
         assert!(!errors(&out).is_empty(), "{bad}: {:?}", out.messages);
     }
@@ -536,4 +543,46 @@ fn solve_is_a_command_with_definitions() {
 fn a_system_typed_in_the_command_bar_points_at_the_editor() {
     let out = document::commands::run(&Document::default(), "x' = y, y' = -x");
     assert!(errors(&out).iter().any(|e| e.contains("editor")), "{:?}", out.messages);
+}
+
+/// "Back to automatic ranges" only when there are ranges to drop: in 2D the 2D ranges, in
+/// 3D the box's walls or scales.
+#[test]
+fn auto_range_without_ranges_changes_nothing() {
+    let doc = Document::default();
+    let out = auto_range(&doc);
+    assert!(out.messages.is_empty(), "{:?}", out.messages);
+    let scaled_flat = set_view(&set_scale(&doc, Axis::X, 2.0).doc, ViewMode::Plane(Plane::Xy)).doc;
+    let out = auto_range(&scaled_flat);
+    assert!(out.messages.is_empty(), "a 2D view doesn't use the box's scales: {:?}", out.messages);
+    let ranged_flat = set_range(&set_view(&doc, ViewMode::Plane(Plane::Xy)).doc, Axis::X, 0.0, 1.0).doc;
+    assert_eq!(auto_range(&ranged_flat).messages.len(), 1);
+}
+
+#[test]
+fn ranges_must_be_finite_within_reach_and_wide_enough() {
+    let doc = Document::default();
+    let refused = |lo: f64, hi: f64| {
+        let out = set_range(&doc, Axis::X, lo, hi);
+        assert_eq!(out.doc, doc, "[{lo}, {hi}]");
+        errors(&out).first().map(|e| e.to_string()).unwrap_or_default()
+    };
+    for (lo, hi) in [(f64::NAN, 1.0), (0.0, f64::NAN), (f64::NEG_INFINITY, 1.0), (0.0, f64::INFINITY)] {
+        assert_eq!(refused(lo, hi), "Ranges must be finite numbers.", "[{lo}, {hi}]");
+    }
+    assert!(refused(0.0, 2e30).starts_with("That range is too wide"));
+    assert!(refused(-2e30, 0.0).starts_with("That range is too wide"));
+    // narrower than a millionth of the larger end (or of 1) blurs in 32-bit floats
+    assert!(refused(1e6, 1e6 + 0.5).starts_with("That range is too narrow to draw"));
+    assert!(refused(0.0, 1e-7).starts_with("That range is too narrow to draw"));
+    assert_eq!(errors(&set_range(&doc, Axis::X, 0.0, 1e-6)), Vec::<&str>::new(), "exactly the narrowest");
+    assert_eq!(errors(&set_range(&doc, Axis::X, 1e6, 1e6 + 2.0)), Vec::<&str>::new());
+}
+
+#[test]
+fn a_refused_box_row_leaves_a_2d_view_as_it_was() {
+    let flat = set_view(&Document::default(), ViewMode::Plane(Plane::Xy)).doc;
+    let bad = set_box_axis(&flat, Axis::Z, (5.0, 1.0), 1.0);
+    assert_eq!(errors(&bad).len(), 1);
+    assert_eq!(bad.doc, flat);
 }

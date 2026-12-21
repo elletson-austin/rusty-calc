@@ -178,3 +178,37 @@ fn a_line_that_already_uses_the_name_keeps_it() {
     let out = add_subplot(&d, ids[1], Subplot::Morph);
     assert_eq!(out.doc.line(out.value.unwrap()).unwrap().text, "morph m");
 }
+
+/// Only 2×2 and 3×3 are drawn; a 3×3's eigen line waits for the 3D view, saying so.
+#[test]
+fn matrices_past_3x3_or_below_2x2_are_not_drawn() {
+    let r = readings(&[
+        "D = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]",
+        "    plot",
+        "B = [[2, 0, 0], [0, 3, 0], [0, 0, 4]]",
+        "    eigen",
+    ]);
+    assert!(error_of(&r[1]).contains("4×4"), "{}", error_of(&r[1]));
+    let big = plot_of(&r[3]).matrix_of().expect("a 3×3 matrix's eigen line is a plot with a note");
+    assert_eq!(big.view, MatrixView::Eigen { lines: Vec::new() });
+    assert!(big.note.as_deref().is_some_and(|n| n.contains("3×3")), "{:?}", big.note);
+}
+
+#[test]
+fn the_scale_note_names_the_eigenvalue() {
+    let r = readings(&["S = [[2.5, 0], [0, 2.5]]", "    eigen"]);
+    let note = plot_of(&r[1]).matrix_of().unwrap().note.clone().unwrap();
+    assert_eq!(note, "every direction is an eigenvector of S (λ = 2.5): it only scales the plane");
+}
+
+#[test]
+fn morph_from_the_menu_writes_its_constant_after_its_line() {
+    let (d, ids) = doc(&["A = [[2, 1], [1, 3]]", "    plot", "y = x"]);
+    let d = add_subplot(&d, ids[0], Subplot::Morph).doc;
+    let texts: Vec<String> = d
+        .entries()
+        .iter()
+        .map(|e| format!("{}{}", "    ".repeat(e.line.indent.into()), e.line.text))
+        .collect();
+    assert_eq!(texts, ["A = [[2, 1], [1, 3]]", "    plot", "    morph s", "s = 0.5", "y = x"]);
+}

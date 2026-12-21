@@ -886,3 +886,20 @@ proptest replays first; at 256 they are 101, 71, 71 and 133 (32, 2, 2, 64 + 69).
 
 The four now take 199 s together instead of 1,508 s. Round 18's own column (618, 473, 444,
 285 s) was measured the same way as "before" here: all 20,000 cases ran.
+
+**O8j as built (2026-12-20).** The first full run, over the whole workspace (14,884 mutants,
+~79 h at -j 3, commit 81e0fe3; report in `target/mutants/mutants.out/`). Caught or timed
+out, by crate: mathcore 98.9% (85 missed), document 90% (136), render 78% (473), typeset 47%
+(287), app 34% (705: GPU and UI code only the ignored screenshot tests reach). mathcore's 85
+were all `constrained.rs`: `classify`'s second-order test Q was never checked, because the
+neighbour comparison behind it gives the right verdict anyway. Q, the neighbour verdict and
+the unit tangent are now functions of their own with unit tests against hand values.
+document's real gaps got tests (Session's log and redo, `same_content`, `splice` ids, each
+drawing word's usage message, `styles::drawn`'s table and edges, slider and range limits,
+the old `lorenz` line, cost limits). Two checks no input could fail are gone (`set_range`'s
+finite width, `matrix_plot::constant`'s finite value: `Definitions` refuses a non-finite
+constant). Left as they are, changing nothing observable: `>` vs `>=` on float cost limits,
+`level_words`' `b > e` (two words never share a position), the tangent's sign (both
+directions are tried). A recheck of the changed files was stopped at 25 of 327; its misses
+were those, the vector/point column guards in `display.rs` and `display_of`'s indent guard
+(likely redundant). render, typeset and app not yet looked at.

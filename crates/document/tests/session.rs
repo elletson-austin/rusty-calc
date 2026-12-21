@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use document::actions::{add_plot, edit_plot, new_document};
 use document::reading::Line;
-use document::{Document, Level, MAX_HISTORY, Session, load_script, rgb, to_script};
+use document::{Document, Level, MAX_HISTORY, MAX_LOG, Session, load_script, rgb, to_script};
 
 fn texts(session: &Session) -> Vec<String> {
     session.doc().plots().map(|(_, p)| p.text().to_string()).collect()
@@ -266,4 +266,71 @@ fn a_drag_that_starts_with_no_change_still_gets_its_step() {
     slide_through(&mut session, drag, &[2.0, 3.0]); // the first step changes nothing
     session.undo();
     assert_eq!(a(&session), "a = 2");
+}
+
+fn new_messages(session: &Session, from: usize) -> Vec<&str> {
+    session.log()[from..].iter().map(|m| m.text.as_str()).collect()
+}
+
+#[test]
+fn a_drag_step_that_changed_nothing_still_has_its_message_replaced() {
+    let mut session = Session::new();
+    session.run_command("a = 2");
+    let logged = session.log().len();
+    let drag = session.begin_gesture();
+    slide_through(&mut session, drag, &[f64::NAN, 3.0]); // an error, then a change
+    assert_eq!(new_messages(&session, logged), ["a = 3"], "the error was this drag's last step");
+}
+
+#[test]
+fn a_new_drag_keeps_the_last_drags_messages() {
+    let mut session = Session::new();
+    session.run_command("a = 2");
+    let logged = session.log().len();
+    let first = session.begin_gesture();
+    slide_through(&mut session, first, &[f64::NAN]);
+    let second = session.begin_gesture();
+    slide_through(&mut session, second, &[3.0]);
+    let new = new_messages(&session, logged);
+    assert_eq!(new.len(), 2, "{new:?}");
+    assert_eq!(new[1], "a = 3");
+}
+
+#[test]
+fn redo_is_offered_only_after_an_undo() {
+    let mut session = Session::new();
+    assert!(!session.can_redo());
+    session.run_command("x^2");
+    assert!(!session.can_redo());
+    session.undo();
+    assert!(session.can_redo());
+    session.redo();
+    assert!(!session.can_redo());
+}
+
+#[test]
+fn errors_and_info_are_logged_with_their_level() {
+    let mut session = Session::new();
+    session.error("can't read hw3.calc");
+    session.info("hello");
+    let last: Vec<(Level, &str)> = session.log().iter().map(|m| (m.level, m.text.as_str())).collect();
+    assert_eq!(last, [(Level::Error, "can't read hw3.calc"), (Level::Info, "hello")]);
+}
+
+#[test]
+fn the_log_is_capped() {
+    let mut session = Session::new();
+    for i in 0..MAX_LOG + 5 {
+        session.info(&format!("{i}"));
+    }
+    session.error("last");
+    session.run_command("x^2");
+    assert_eq!(session.log().len(), MAX_LOG);
+    assert_eq!(session.log().last().unwrap().text, "Plotted x^2 (curve)");
+    let drag = session.begin_gesture();
+    session.run_command("a = 2");
+    slide_through(&mut session, drag, &[3.0]);
+    assert_eq!(session.log().len(), MAX_LOG);
+    session.start_scene(None, new_document);
+    assert!(session.log().len() <= MAX_LOG);
 }

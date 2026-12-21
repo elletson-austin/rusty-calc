@@ -125,3 +125,39 @@ fn numeric_range(group: &str, axis: Axis) -> Option<(f64, f64)> {
     }
     Some((lo.parse().ok()?, hi.parse().ok()?))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_group_centered_on_the_old_point_moves_with_it() {
+        let x = [Axis::X];
+        assert_eq!(recentered("{0 <= x <= 2}", &x, &[1.0], &[5.0]).as_deref(), Some("{4 <= x <= 6}"));
+        assert_eq!(recentered("{0 ≤ x ≤ 2} ", &x, &[1.0], &[5.0]).as_deref(), Some("{4 <= x <= 6}"));
+        // not centered there, or around another axis, or not numbers: nothing moved
+        assert_eq!(recentered("{0 <= x <= 2}", &x, &[1.5], &[5.0]), None);
+        assert_eq!(recentered("{0 <= y <= 2}", &x, &[1.0], &[5.0]), None);
+        assert_eq!(recentered("{a <= x <= 2}", &x, &[1.0], &[5.0]), None);
+        assert_eq!(recentered("{0 <= x <= 1 <= 2}", &x, &[0.5], &[5.0]), None);
+        // a group that doesn't move is kept as written beside one that does
+        let xy = [Axis::X, Axis::Y];
+        assert_eq!(
+            recentered("{0 <= x <= 2}{y > 0}", &xy, &[1.0, 0.0], &[2.0, 0.0]).as_deref(),
+            Some("{1 <= x <= 3}{y > 0}")
+        );
+        // something after the groups that isn't one: refused
+        assert_eq!(recentered("{0 <= x <= 2} junk", &x, &[1.0], &[5.0]), None);
+    }
+
+    /// "Centered" allows rounding: 1e-9 of (1 + |the point|), no more.
+    #[test]
+    fn centered_allows_only_rounding() {
+        let x = [Axis::X];
+        let moved = |region: &str, old: f64| recentered(region, &x, &[old], &[old + 1.0]).is_some();
+        assert!(moved("{999999 <= x <= 1000001.0001}", 1e6), "1e-4 off at 1e6 is rounding");
+        assert!(!moved("{999999 <= x <= 1000001.01}", 1e6));
+        assert!(moved("{-1 <= x <= 1.0000000002}", 0.0), "1e-10 off at 0 is rounding");
+        assert!(!moved("{-1 <= x <= 1.00000001}", 0.0));
+    }
+}

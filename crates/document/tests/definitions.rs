@@ -321,3 +321,42 @@ fn a_slider_range_stays_while_the_constant_is_a_number() {
     let back = commands::run(&expression, "a = 1").doc;
     assert_eq!(slider_of(&back, "a").unwrap().hi(), 10.0);
 }
+
+/// A formula row and a `solve` row count as lines that work, like plots: a change that
+/// would break one is refused, naming it.
+#[test]
+fn a_change_that_would_break_a_formula_row_or_a_solve_is_refused() {
+    use document::reading::{Item, Line};
+    let doc = run(&["f(x) = x"]);
+    for row in ["z = f(x)*y", "solve(f(x) = 1, x)"] {
+        let (with_row, id) = doc.push_line(Line::new(0, row, document::rgb(0, 0, 0)));
+        let item = &with_row.reading_of(id).unwrap().item;
+        assert!(matches!(item, Item::Function(_) | Item::Solve { .. }), "{row}: {item:?}");
+        let message = refused(&with_row, "f(x, y) = x");
+        assert!(message.starts_with(&format!("Can't change f: {row} would stop working")), "{message}");
+    }
+}
+
+/// A slider goes as far as a range may reach, ±1e30, and no further.
+#[test]
+fn a_slider_stops_at_the_farthest_coordinate() {
+    let doc = run(&["a = 2"]);
+    let (id, _) = doc.definition_named("a").unwrap();
+    let reach = "a must be a number within ±1e+30.";
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 2e30, -2e30] {
+        assert_eq!(errors(&actions::slide(&doc, id, value)), [reach], "{value}");
+    }
+    assert_eq!(texts(&actions::slide(&doc, id, 1e30)), ["a = 1e30"]);
+    assert_eq!(texts(&actions::slide(&doc, id, -1e30)), ["a = -1e30"]);
+}
+
+/// Setting a slider to the range another constant's slider has still sets it.
+#[test]
+fn a_slider_range_is_set_whatever_the_other_sliders_are() {
+    let doc = run(&["a = 2", "b = 2", "slider b 0 5"]);
+    let outcome = commands::run(&doc, "slider a 0 5");
+    assert_eq!(texts(&outcome), ["Slider a: 0 to 5, step 0.05"]);
+    // the same range again: nothing to do
+    let again = commands::run(&outcome.doc, "slider a 0 5");
+    assert!(again.messages.is_empty() && again.doc == outcome.doc);
+}

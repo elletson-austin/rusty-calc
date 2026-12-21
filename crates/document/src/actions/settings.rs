@@ -91,7 +91,8 @@ pub fn set_range(doc: &Document, axis: Axis, lo: f64, hi: f64) -> Outcome {
     if lo >= hi {
         return fail(doc, "The minimum must be less than the maximum.");
     }
-    if !(hi - lo).is_finite() || lo.abs().max(hi.abs()) > MAX_COORDINATE {
+    // (both ends within reach, so the width is finite too)
+    if lo.abs().max(hi.abs()) > MAX_COORDINATE {
         return fail(
             doc,
             format!("That range is too wide: keep it within ±{}.", format_g(MAX_COORDINATE, 3)),

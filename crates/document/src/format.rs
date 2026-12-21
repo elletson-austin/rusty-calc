@@ -54,7 +54,7 @@ fn trim_zeros(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::format_g;
+    use super::{format_g, tidy};
 
     #[test]
     fn matches_python() {
@@ -77,8 +77,17 @@ mod tests {
             (2.0 / 3.0, 10, "0.6666666667"),
             (f64::NAN, 6, "nan"),
             (f64::NEG_INFINITY, 6, "-inf"),
+            (f64::INFINITY, 6, "inf"),
         ] {
             assert_eq!(format_g(x, sig), expected, "{x} to {sig} digits");
         }
+    }
+
+    #[test]
+    fn tidy_rounds_to_twelve_digits_and_has_no_negative_zero() {
+        assert_eq!(tidy(0.1 + 0.2), "0.3");
+        assert_eq!(tidy(-0.0), "0");
+        assert_eq!(tidy(-1e-20), "-1e-20");
+        assert_eq!(tidy(1.0 / 3.0), "0.333333333333");
     }
 }

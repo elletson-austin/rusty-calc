@@ -119,3 +119,42 @@ fn the_curve_is_drawn() {
         }
     }
 }
+
+#[test]
+fn f_and_g_are_evaluated_at_a_point() {
+    let surface = parse_equation("z = x*y + 1").unwrap();
+    let c = ConstrainedSurface::new(&surface, "x^2 + y = 3", &Definitions::default()).unwrap();
+    assert_eq!(c.value([2.0, 5.0]), 11.0);
+    // g = lhs − rhs
+    assert_eq!(c.constraint_value([2.0, 5.0]), 6.0);
+    assert_eq!(c.constraint_value([1.0, 2.0]), 0.0);
+}
+
+/// The neighbours along the curve are a step of the larger side away: a narrow range in
+/// one input doesn't shrink it (a step too small to see x⁴ grow gives "test fails").
+#[test]
+fn the_neighbour_step_follows_the_larger_side() {
+    let search = |f: &str, constraint: &str, x, y| {
+        let surface = parse_equation(f).unwrap();
+        ConstrainedSurface::new(&surface, constraint, &Definitions::default()).unwrap().find(x, y).unwrap()
+    };
+    let wide_x = search("z = x^4 + y", "y = 0", (-10.0, 10.0), (-0.01, 0.01));
+    assert_eq!(wide_x.points.len(), 1, "{wide_x:?}");
+    assert_eq!(wide_x.points[0].verdict, ConstrainedVerdict::Min);
+    let wide_y = search("z = y^4 + x", "x = 0", (-0.01, 0.01), (-10.0, 10.0));
+    assert_eq!(wide_y.points.len(), 1, "{wide_y:?}");
+    assert_eq!(wide_y.points[0].verdict, ConstrainedVerdict::Min);
+}
+
+/// λ is read from the larger component of ∇g: the other may be 0, and 0/0 is no λ.
+#[test]
+fn lambda_comes_from_the_larger_component_of_the_constraints_gradient() {
+    // ∇g = (0, 2), ∇f = (0, 1) at the origin: λ = 1/2
+    let found = find("z = x^4 + y", "2*y = 0");
+    assert_eq!(found.points.len(), 1, "{found:?}");
+    assert!(close(found.points[0].lambda, 0.5), "{found:?}");
+    // ∇g = (3, 0), ∇f = (1, 0): λ = 1/3
+    let found = find("z = x + y^4", "3*x = 0");
+    assert_eq!(found.points.len(), 1, "{found:?}");
+    assert!(close(found.points[0].lambda, 1.0 / 3.0), "{found:?}");
+}

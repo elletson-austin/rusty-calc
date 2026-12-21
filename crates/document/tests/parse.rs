@@ -220,3 +220,17 @@ proptest! {
         prop_assert_eq!(parse(&line), Ok(cmd), "printed as {:?}", line);
     }
 }
+
+/// A command word alone, or with words it doesn't take, says how it's used.
+#[test]
+fn a_command_without_what_it_needs_says_how_its_used() {
+    assert_eq!(message(""), "Type a command or an equation (try: help)");
+    assert_eq!(message("   "), "Type a command or an equation (try: help)");
+    assert_eq!(message("show"), "Usage: show <expression>");
+    assert_eq!(message("steps"), "Usage: steps integrate(f, x)");
+    assert_eq!(parsed("lorenz"), Command::Add(Preset::Lorenz));
+    // only the bare word is the preset; and only `set lorenz …` is the old Lorenz setting
+    assert!(matches!(parsed("lorenz rho 20"), Command::Plot { .. }));
+    assert!(matches!(parsed("set x 1"), Command::Plot { .. }));
+    assert!(message("set Lorenz rho 20").contains("Lorenz attractor"));
+}

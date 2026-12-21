@@ -647,3 +647,110 @@ fn a_sum_with_moving_bounds_says_why_it_is_too_slow_to_draw() {
     let r = read_texts(&["y = x*sum(1, n, 1, 200000)"]);
     assert_eq!(error(&r, 0), "sum(…) from 1 to 200000 has 200000 terms; the most is 100000");
 }
+
+/// Each drawing word with the wrong words after it says how that word is used, not the
+/// general list, and a near miss (`tangent atlas`, `extrema onx`) isn't taken for the word.
+#[test]
+fn each_drawing_word_says_how_it_is_used() {
+    let r = read_texts(&[
+        "z = x*y",
+        "    tangent",
+        "    tangent atlas",
+        "    tangent z = x^2",
+        "    critical",
+        "    critical spots",
+        "    extrema onx^2 = 1",
+        "    extrema on x",
+        "add sigma",
+    ]);
+    assert_eq!(error(&r, 1), "Usage: tangent at (a, b)");
+    assert_eq!(error(&r, 2), "Usage: tangent <surface> at (a, b)");
+    assert_eq!(error(&r, 3), "Usage: tangent <surface> at (a, b)");
+    for i in [4, 5] {
+        assert_eq!(error(&r, i), "Usage: critical points, under a surface z = f(x, y)", "line {}", i + 1);
+    }
+    for i in [6, 7] {
+        assert!(
+            error(&r, i).starts_with("Usage: extrema on g(x, y) = c"),
+            "line {}: {}",
+            i + 1,
+            error(&r, i)
+        );
+    }
+    assert_eq!(error(&r, 8), "'add' is a command: type it in the command bar");
+
+    let r = read_texts(&[
+        "A = [[1, 2], [3, 4]]",
+        "    morph",
+        "    morph s t",
+        "    morph s_1",
+        "    eigen vectors",
+        "P = (1, 2)",
+        "    arrow fromage",
+        "    arrow from",
+    ]);
+    assert!(error(&r, 1).starts_with("Usage: morph s"), "{}", error(&r, 1));
+    assert!(error(&r, 2).starts_with("Usage: morph s"), "{}", error(&r, 2));
+    // a name with an underscore is a morph line (whose name is then checked)
+    assert!(!matches!(&r[3].item, Item::Error(m) if m.starts_with("Usage")), "{:?}", r[3].item);
+    assert_eq!(error(&r, 4), "Usage: eigen, under a 2×2 matrix");
+    for i in [6, 7] {
+        assert!(error(&r, i).starts_with("Usage: arrow [from Q]"), "line {}: {}", i + 1, error(&r, i));
+    }
+}
+
+/// An indented line with a formula of its own draws that formula; `gradient` with its own
+/// formula is a gradient of it, not a normed gradient of the row's.
+#[test]
+fn an_indented_gradient_or_tangent_can_have_its_own_formula() {
+    let r =
+        read_texts(&["z = x*y", "    gradient z = x^2 + y", "    gradient NORMED", "    critical Points"]);
+    assert_eq!(kind(&r, 1), PlotKind::Arrows { normed: false });
+    assert_eq!(plot_text(&r, 1), "z = x^2 + y");
+    assert_eq!(kind(&r, 2), PlotKind::Arrows { normed: true });
+    assert_eq!(plot_text(&r, 2), "z = x*y");
+    assert_eq!(kind(&r, 3), PlotKind::Critical);
+}
+
+/// A solution's cost is its steps × its method's stages × one evaluation of the rates:
+/// 50000 steps of a 40-term sum draw by Euler (one stage) but not by RK4 (four).
+#[test]
+fn a_solutions_cost_counts_its_methods_stages() {
+    let solution = |method: &str| {
+        read_texts(&[
+            "y' = sum(sin(n*y), n, 1, 40)",
+            &format!("    from (0, 1) for t from 0 to 10 method {method} step 0.0002"),
+        ])
+    };
+    assert_eq!(kind(&solution("euler"), 1), PlotKind::Solution);
+    assert!(error(&solution("rk4"), 1).starts_with("this solution is too slow to draw: about 41 million"));
+}
+
+/// Arrows cost one evaluation of the field per grid point: a dense grid of a heavy field is
+/// too slow, a sparse one draws.
+#[test]
+fn arrows_cost_counts_their_grid() {
+    let field = "F(x, y, z) = (sum(sin(n*x), n, 1, 20000), y, z)";
+    assert_eq!(
+        error(&read_texts(&[field, "    arrows"]), 1),
+        "F is too slow to draw as arrows: try a smaller density"
+    );
+    assert!(matches!(kind(&read_texts(&[field, "    arrows density 2"]), 1), PlotKind::Arrows { .. }));
+}
+
+#[test]
+fn a_seed_takes_its_number_and_trails_may_fill_the_limit() {
+    let r = read_texts(&[
+        "x' = y, y' = -x",
+        "    particles seed 3",
+        "    particles 250000 trails 16",
+        "    particles 250001 trails 16",
+        "    particles fast",
+    ]);
+    let seeded = particles_of(&r, 1).options;
+    assert_eq!((seeded.seed, seeded.count), (3, document::ParticleOptions::default().count));
+    // 250000 × 16 is exactly the 4000000 trail positions allowed
+    assert_eq!(particles_of(&r, 2).options.count, 250_000);
+    assert!(error(&r, 3).contains("trail positions"), "{}", error(&r, 3));
+    assert!(error(&r, 4).starts_with("Usage: particles"), "{}", error(&r, 4));
+}

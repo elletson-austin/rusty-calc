@@ -188,3 +188,54 @@ fn word(style: &Style) -> String {
         | Style::Eigen => style.short_form_word(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mathcore::Space;
+
+    /// The table at the top of this file, case by case, and the sizes just past each edge
+    /// (mutation testing, O8j: a guard forced to `true` passed every reading test).
+    #[test]
+    fn each_type_is_drawn_as_the_table_says() {
+        let r = Space::reals;
+        let value = |s: Space| drawn(&Type::value(s));
+        let map = |i: Space, o: Space| drawn(&Type::map(i, o));
+        assert_eq!(value(Space::REAL), Drawn::Number);
+        assert_eq!(value(r(2)), Drawn::Point);
+        assert_eq!(value(r(3)), Drawn::Point);
+        assert_eq!(value(r(4)), Drawn::Undrawn);
+        assert_eq!(value(Space::real_matrices(2, 2)), Drawn::Matrix);
+        assert_eq!(value(Space::real_matrices(3, 3)), Drawn::Matrix);
+        assert_eq!(value(Space::real_matrices(4, 4)), Drawn::Undrawn);
+        assert_eq!(value(Space::real_matrices(2, 3)), Drawn::Undrawn);
+        assert_eq!(map(Space::REAL, Space::REAL), Drawn::Graph);
+        assert_eq!(map(r(2), Space::REAL), Drawn::Surface);
+        assert_eq!(map(r(3), Space::REAL), Drawn::Undrawn);
+        assert_eq!(map(Space::REAL, r(2)), Drawn::Curve);
+        assert_eq!(map(Space::REAL, r(3)), Drawn::Curve);
+        assert_eq!(map(Space::REAL, r(4)), Drawn::Undrawn);
+        assert_eq!(map(r(2), r(2)), Drawn::Field);
+        assert_eq!(map(r(3), r(3)), Drawn::Field);
+        assert_eq!(map(r(3), r(2)), Drawn::Undrawn);
+        assert_eq!(map(r(2), r(3)), Drawn::ParametricSurface);
+        assert_eq!(map(r(4), r(4)), Drawn::Undrawn);
+        let complex = Space::REAL.over(NumberSet::Complexes);
+        assert_eq!(map(complex, complex), Drawn::Undrawn);
+        assert_eq!(map(Space::REAL, complex), Drawn::Undrawn);
+        assert_eq!(map(complex, Space::REAL), Drawn::Undrawn);
+    }
+
+    #[test]
+    fn a_system_keeps_time_apart_up_to_three_states() {
+        let r = Space::reals;
+        let system =
+            |time: Space, state: Space, out: Space| drawn(&Type::from_product(vec![time, state], out));
+        assert_eq!(system(Space::REAL, Space::REAL, Space::REAL), Drawn::Field);
+        assert_eq!(system(Space::REAL, r(3), r(3)), Drawn::Field);
+        assert_eq!(system(Space::REAL, r(4), r(4)), Drawn::Undrawn);
+        assert_eq!(system(r(2), r(2), r(2)), Drawn::Undrawn, "time is one number");
+        assert_eq!(system(Space::REAL, r(2), r(3)), Drawn::Undrawn, "the state is what comes out");
+        assert_eq!(system(Space::REAL, r(3), r(2)), Drawn::Undrawn);
+    }
+}

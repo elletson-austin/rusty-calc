@@ -305,3 +305,72 @@ fn pasting_several_lines_makes_lines() {
     let out = paste(&d, ids[1], 0, "b");
     assert_eq!(texts(&out.doc)[1], "ba = 2");
 }
+
+#[test]
+fn pasting_one_line_puts_the_cursor_after_it() {
+    use document::actions::paste;
+    let (d, ids) = doc(&["a = 2"]);
+    let out = paste(&d, ids[0], 4, "1 +");
+    assert_eq!(texts(&out.doc), ["a = 1 +2"]);
+    assert_eq!(out.value, Some((ids[0], 7)));
+}
+
+/// A line split into several keeps its id for the first; the others get new ids, and the
+/// next line added gets one past them (never reused).
+#[test]
+fn split_lines_get_fresh_ids() {
+    use document::actions::paste;
+    let (d, ids) = doc(&["a = 2", "b = 3"]);
+    let out = paste(&d, ids[0], 5, "\nc = 4\nd = 5");
+    let all: Vec<ObjectId> = out.doc.entries().iter().map(|e| e.id).collect();
+    assert_eq!(all.len(), 4);
+    assert_eq!(all[0], ids[0]);
+    assert_eq!(all[3], ids[1]);
+    let after = insert_line(&out.doc, usize::MAX, 0, "e = 6");
+    let mut every: Vec<ObjectId> = after.doc.entries().iter().map(|e| e.id).collect();
+    every.sort();
+    every.dedup();
+    assert_eq!(every.len(), 5, "{every:?}");
+    assert!(ids.iter().all(|id| *id < after.value), "new ids come after the old");
+    assert!(all.iter().all(|id| *id < after.value), "and after the split's");
+}
+
+#[test]
+fn an_indented_line_belongs_to_the_row_above_it() {
+    let (d, ids) = doc(&["z = x*y", "    plot", "y = x", "", "    plot"]);
+    assert_eq!(d.row_of(ids[1]), Some(ids[0]));
+    assert_eq!(d.row_of(ids[4]), Some(ids[2]), "a blank line doesn't end a block");
+    assert_eq!(d.block(ids[2]), [ids[4]]);
+}
+
+/// A tangent dragged to where its surface has none is refused with the line's own error.
+#[test]
+fn a_tangent_dragged_off_its_surface_says_why() {
+    let (d, ids) = doc(&["z = sqrt(x) + y", "    tangent at (1, 2)"]);
+    let out = move_tangent_point(&d, ids[1], &[-1.0, 2.0]);
+    let errors = errors(&out);
+    assert_eq!(errors.len(), 1);
+    assert_ne!(errors[0], "That plot no longer exists.");
+    assert_eq!(out.doc, d);
+}
+
+/// A restricted plot that doesn't read is refused with the line's own error.
+#[test]
+fn a_restricted_plot_that_doesnt_read_says_why() {
+    let out = commands::run(&Document::default(), "plot y = q*x {0 <= x <= 2}");
+    let errors = errors(&out);
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].starts_with("Can't plot 'plot y = q*x {0 <= x <= 2}': "), "{}", errors[0]);
+}
+
+/// A curve's tangent point is written as typed: `at 2` stays bare, `at (2)` keeps its
+/// parentheses.
+#[test]
+fn editing_a_curves_tangent_keeps_how_its_point_is_written() {
+    let (d, ids) = doc(&["y = x^2", "    tangent at 1"]);
+    let out = edit_plot(&d, ids[1], "y = x^3 at 2");
+    assert_eq!(errors(&out), Vec::<String>::new());
+    assert_eq!(texts(&out.doc), ["y = x^3", "    tangent at 2"]);
+    let out = edit_plot(&d, ids[1], "y = x^3 at (2)");
+    assert_eq!(texts(&out.doc), ["y = x^3", "    tangent at (2)"]);
+}

@@ -218,36 +218,64 @@ impl ConstrainedSurface {
         g_scale: f64,
         side: f64,
     ) -> ConstrainedVerdict {
-        let (hf, hg) = (local.hess_f, local.hess_g);
-        let [gx, gy] = local.grad_g;
-        let lxx = hf[0][0] - lambda * hg[0][0];
-        let lxy = 0.5 * (hf[0][1] + hf[1][0]) - lambda * 0.5 * (hg[0][1] + hg[1][0]);
-        let lyy = hf[1][1] - lambda * hg[1][1];
-        let q = lxx * gy * gy - 2.0 * lxy * gx * gy + lyy * gx * gx;
-        let own = (lxx.abs() + 2.0 * lxy.abs() + lyy.abs()) * (gx * gx + gy * gy);
-        if q.is_finite() && q.abs() > FLAT * own {
-            return if q > 0.0 { ConstrainedVerdict::Min } else { ConstrainedVerdict::Max };
+        if let Some(verdict) = second_order(local, lambda) {
+            return verdict;
         }
-        let norm = gx.hypot(gy);
+        let t = unit_tangent(local.grad_g);
         let value = self.f.eval(&at);
-        let tolerance = 1e-12 * (1.0 + value.abs());
         let along = |sign: f64| {
-            let t = [-gy / norm, gx / norm];
             let step = sign * NEIGHBOUR * side;
             let near = problem.onto_curve([at[0] + step * t[0], at[1] + step * t[1]], 1e-9 * g_scale)?;
             Some(self.f.eval(&near) - value)
         };
         let (Some(a), Some(b)) = (along(1.0), along(-1.0)) else { return ConstrainedVerdict::Fails };
-        if a > tolerance && b > tolerance {
-            ConstrainedVerdict::Min
-        } else if a < -tolerance && b < -tolerance {
-            ConstrainedVerdict::Max
-        } else if (a > tolerance && b < -tolerance) || (a < -tolerance && b > tolerance) {
-            ConstrainedVerdict::Neither
-        } else {
-            ConstrainedVerdict::Fails
-        }
+        by_neighbours(a, b, value)
     }
+}
+
+/// The curve's direction at a point where its normal is `grad_g` (not zero), of length 1.
+fn unit_tangent([gx, gy]: [f64; 2]) -> [f64; 2] {
+    let norm = gx.hypot(gy);
+    [-gy / norm, gx / norm]
+}
+
+/// The verdict from how much f rises at the two neighbours (`a`, `b`) of a point where it
+/// is `value`: both up a min, both down a max, one each neither. A change under 1e-12 of f's
+/// size is rounding, which says nothing: the test fails.
+fn by_neighbours(a: f64, b: f64, value: f64) -> ConstrainedVerdict {
+    let tolerance = 1e-12 * (1.0 + value.abs());
+    if a > tolerance && b > tolerance {
+        ConstrainedVerdict::Min
+    } else if a < -tolerance && b < -tolerance {
+        ConstrainedVerdict::Max
+    } else if (a > tolerance && b < -tolerance) || (a < -tolerance && b > tolerance) {
+        ConstrainedVerdict::Neither
+    } else {
+        ConstrainedVerdict::Fails
+    }
+}
+
+/// Q, the Hessian of f − λg applied to the tangent (−g_y, g_x), and the size of its terms
+/// (what Q is "zero" next to). The Hessians are symmetrized first.
+fn bordered_q(local: &Local, lambda: f64) -> (f64, f64) {
+    let (hf, hg) = (local.hess_f, local.hess_g);
+    let [gx, gy] = local.grad_g;
+    let lxx = hf[0][0] - lambda * hg[0][0];
+    let lxy = 0.5 * (hf[0][1] + hf[1][0]) - lambda * 0.5 * (hg[0][1] + hg[1][0]);
+    let lyy = hf[1][1] - lambda * hg[1][1];
+    let q = lxx * gy * gy - 2.0 * lxy * gx * gy + lyy * gx * gx;
+    let own = (lxx.abs() + 2.0 * lxy.abs() + lyy.abs()) * (gx * gx + gy * gy);
+    (q, own)
+}
+
+/// The second-order test alone: Q > 0 a minimum, Q < 0 a maximum, `None` when Q is too
+/// small next to its terms (or not finite) to say.
+fn second_order(local: &Local, lambda: f64) -> Option<ConstrainedVerdict> {
+    let (q, own) = bordered_q(local, lambda);
+    if !(q.is_finite() && q.abs() > FLAT * own) {
+        return None;
+    }
+    Some(if q > 0.0 { ConstrainedVerdict::Min } else { ConstrainedVerdict::Max })
 }
 
 /// How a verdict reads in a list of extrema.
@@ -258,5 +286,79 @@ pub fn constrained_word(verdict: ConstrainedVerdict) -> &'static str {
         ConstrainedVerdict::Min => "min",
         ConstrainedVerdict::Neither => "neither",
         ConstrainedVerdict::Fails => "test fails",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local(hess_f: [[f64; 2]; 2], hess_g: [[f64; 2]; 2], grad_g: [f64; 2]) -> Local {
+        Local { grad_f: [0.0; 2], hess_f, grad_g, hess_g, g: 0.0, h: 0.0, dh: [0.0; 2] }
+    }
+
+    /// `classify` falls back on f at the neighbours when Q says nothing, and that fallback
+    /// gives the right verdict on its own, so the search tests can't see a wrong Q
+    /// (mutation testing, O8j): Q is checked here against a hand computation.
+    #[test]
+    fn q_is_the_bordered_hessian_on_the_tangent() {
+        // L = f − g/4 with asymmetric Hessians (symmetrized): lxx = 1/2, lxy = 5/2,
+        // lyy = 7/4; Q = lxx·3² − 2·lxy·2·3 + lyy·2² = −37/2; own = (1/2 + 5 + 7/4)·13
+        let at = local([[1.0, 2.0], [4.0, 3.0]], [[2.0, 1.0], [3.0, 5.0]], [2.0, 3.0]);
+        assert_eq!(bordered_q(&at, 0.25), (-18.5, 94.25));
+        assert_eq!(second_order(&at, 0.25), Some(ConstrainedVerdict::Max));
+        let bowl = local([[2.0, 0.0], [0.0, 2.0]], [[0.0; 2]; 2], [1.0, 1.0]);
+        assert_eq!(second_order(&bowl, 1.0), Some(ConstrainedVerdict::Min));
+    }
+
+    #[test]
+    fn a_q_small_next_to_its_terms_says_nothing() {
+        // ∇g = (0, 1): Q = lxx, tiny next to lyy
+        let flat = local([[1e-10, 0.0], [0.0, 1.0]], [[0.0; 2]; 2], [0.0, 1.0]);
+        assert_eq!(second_order(&flat, 0.0), None);
+        let nan = local([[f64::NAN, 0.0], [0.0, 1.0]], [[0.0; 2]; 2], [0.0, 1.0]);
+        assert_eq!(second_order(&nan, 0.0), None);
+    }
+
+    #[test]
+    fn the_tangent_is_a_unit_vector_across_the_normal() {
+        for grad in [[3.0, 4.0], [0.0, 2.0], [-5.0, 0.5], [1e-9, -3e-9]] {
+            let t = unit_tangent(grad);
+            assert!((t[0].hypot(t[1]) - 1.0).abs() < 1e-15, "{grad:?}: {t:?}");
+            assert!((t[0] * grad[0] + t[1] * grad[1]).abs() < 1e-15 * grad[0].hypot(grad[1]), "{grad:?}");
+        }
+        assert_eq!(unit_tangent([3.0, 4.0]), [-0.8, 0.6]);
+    }
+
+    /// Changes under 1e-12 of (1 + |f|) are rounding: they decide nothing.
+    #[test]
+    fn neighbours_decide_only_past_the_rounding() {
+        use ConstrainedVerdict::{Fails, Max, Min, Neither};
+        assert_eq!(by_neighbours(1e-6, 2e-6, 0.0), Min);
+        assert_eq!(by_neighbours(-1e-6, -2e-6, 0.0), Max);
+        assert_eq!(by_neighbours(1e-6, -2e-6, 0.0), Neither);
+        assert_eq!(by_neighbours(-1e-6, 2e-6, 0.0), Neither);
+        // one side flat: the test fails
+        assert_eq!(by_neighbours(1e-6, 0.0, 0.0), Fails);
+        assert_eq!(by_neighbours(0.0, -1e-6, 0.0), Fails);
+        // the rounding scales with f: 1e-11 is a rise at f = 1, rounding at f = 1e6
+        assert_eq!(by_neighbours(1e-11, 1e-11, 1.0), Min);
+        assert_eq!(by_neighbours(1e-11, 1e-11, 1e6), Fails);
+        assert_eq!(by_neighbours(-1e-11, -1e-11, -1e6), Fails);
+        assert_eq!(by_neighbours(5e-13, 5e-13, 0.0), Fails);
+        assert_eq!(by_neighbours(2e-12, 2e-12, 0.0), Min);
+        assert_eq!(by_neighbours(1.5e-12, 1.5e-12, 1.0), Fails);
+    }
+
+    /// The estimate: seeds × typical steps × eight dual passes × the partials' mean cost.
+    #[test]
+    fn the_cost_is_seeds_times_steps_times_the_partials() {
+        let surface = crate::equation::parse_equation("z = x^3*y + sin(y)").unwrap();
+        let c = ConstrainedSurface::new(&surface, "x^2 + y = 1", &Definitions::default()).unwrap();
+        let costs = [c.fx.cost(), c.fy.cost(), c.gx.cost(), c.gy.cost()];
+        assert!(costs[0] != costs[1] && costs[2] != costs[3], "{costs:?}");
+        let mean = costs.iter().sum::<f64>() / 4.0;
+        let seeds = (SEEDS_PER_SIDE * SEEDS_PER_SIDE * TYPICAL_ITERATIONS) as f64;
+        assert_eq!(c.cost(), seeds * 8.0 * DUAL_COST * mean);
     }
 }

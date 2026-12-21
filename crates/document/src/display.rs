@@ -504,3 +504,49 @@ fn read_syntax_of(text: &str, names: &Names, params: &[String]) -> Option<Syntax
     }
     read_syntax(&text, &variables, &names.functions).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sides_split_at_the_lines_own_equals_signs() {
+        assert_eq!(sides("z = x^2 + y"), ["z ", " x^2 + y"]);
+        assert_eq!(sides("a = b = c"), ["a ", " b ", " c"]);
+        // not inside brackets or braces
+        assert_eq!(sides("y = f(t = 1) {x = 0}"), ["y ", " f(t = 1) {x = 0}"]);
+        assert_eq!(sides("y = (a, (b = 1), c)"), ["y ", " (a, (b = 1), c)"]);
+        // not part of a longer relation
+        for text in ["x <= 1", "x >= 1", "x != 1", "x == 1", "x ≤= 1"] {
+            assert_eq!(sides(text), [text], "{text}");
+        }
+        // a stray closing bracket doesn't make the depth go below 0
+        assert_eq!(sides(") = 1"), [") ", " 1"]);
+    }
+
+    #[test]
+    fn a_form_is_asked_for_by_one_call_as_a_whole() {
+        assert!(asks_for_a_form("factor(x^2 - 1)"));
+        assert!(asks_for_a_form(" expand(((u + 1))^2) "));
+        assert!(asks_for_a_form("apart(1/((x - 1)*(x + 1)))"));
+        assert!(!asks_for_a_form("factor(x) + 1"));
+        assert!(!asks_for_a_form("factor(x)*expand(y)"));
+        assert!(!asks_for_a_form("factor((x)"));
+        assert!(!asks_for_a_form("simplify(x)"));
+    }
+
+    #[test]
+    fn an_operation_anywhere_in_a_formula_counts() {
+        let has = |text: &str| {
+            let names = BTreeSet::from(["f".to_string()]);
+            has_operation(&read_syntax(text, &BTreeSet::new(), &names).expect(text))
+        };
+        assert!(has("diff(x^2, x) + 1"));
+        assert!(has("1 + diff(x^2, x)"));
+        assert!(has("{x < 0: diff(x^2, x), x}"));
+        assert!(has("{x < 0: x, diff(x^2, x)}"));
+        assert!(has("-|f(expand(x))|"));
+        assert!(!has("{x < 0: x, x^2}"));
+        assert!(!has("sin(x) + f(x)"));
+    }
+}

@@ -392,3 +392,9 @@ fn a_greek_name_is_its_letter_in_the_caption() {
     assert_eq!(document::display::type_caption(&doc, ids[0]).as_deref(), Some("θ ∈ ℝ"));
     assert_eq!(document::display::type_caption(&doc, ids[1]).as_deref(), Some("α : ℝ → ℝ"));
 }
+
+#[test]
+fn an_indented_line_shows_nothing_beside_it() {
+    assert_eq!(display(&["z = x*y", "    plot"], 1), Display::Nothing);
+    assert_eq!(display(&["z = x*y", "    contour z = x + y"], 1), Display::Nothing);
+}

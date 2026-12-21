@@ -617,3 +617,29 @@ fn only_hidden_types_are_written_because_shown_is_the_default() {
     // a file written before the setting existed shows them
     assert!(load("x^2\n").doc.view().types_shown());
 }
+
+#[test]
+fn a_file_at_the_line_limit_opens() {
+    let out = load(&"# nothing\n".repeat(MAX_LINES));
+    assert!(out.value, "{:?}", errors(&out));
+}
+
+#[test]
+fn exactly_ten_lines_with_errors_are_all_listed() {
+    let out = load(&"plot y = (\n".repeat(10));
+    assert_eq!(infos(&out), ["10 lines have errors: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10."]);
+}
+
+/// Same content: the same plots in order (hidden alike), definitions and view, whatever
+/// the ids. A difference in any one of them is a different document.
+#[test]
+fn same_content_compares_plots_definitions_and_view() {
+    let a = build(&["a = 2", "b = 1", "y = a*x", "remove b"]);
+    let b = build(&["b = 1", "a = 2", "y = a*x", "remove b"]);
+    assert!(a.same_content(&b), "ids aside");
+    let c = build(&["a = 2", "c = 1", "y = a*x"]);
+    assert!(c.same_content(&build(&["c = 1", "a = 2", "y = a*x"])), "definitions in any order");
+    assert!(!a.same_content(&build(&["a = 3", "y = a*x"])), "a definition differs");
+    assert!(!a.same_content(&build(&["a = 2", "y = a*x + 1"])), "a plot differs");
+    assert!(!a.same_content(&build(&["a = 2", "y = a*x", "view xy"])), "the view differs");
+}

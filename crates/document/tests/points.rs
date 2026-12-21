@@ -80,3 +80,14 @@ fn a_drag_is_one_undo_step_and_saved_as_typed() {
     session.undo();
     assert_eq!(session.doc().plot(id).unwrap().position(), Some([1.0, 2.0, 3.0]));
 }
+
+/// A drag that would slide a constant past what it may be is refused with the slider's
+/// reason, and nothing moves.
+#[test]
+fn a_drag_too_far_says_why() {
+    let doc = run(&["a = 1", "(a, 0)"]);
+    let (id, _) = doc.plots().next().unwrap();
+    let outcome = move_point(&doc, id, [2e30, 1.0, 0.0]);
+    assert_eq!(errors(&outcome), ["a must be a number within ±1e+30."]);
+    assert_eq!(outcome.doc, doc);
+}
