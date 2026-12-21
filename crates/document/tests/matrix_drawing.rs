@@ -204,7 +204,7 @@ fn the_scale_note_names_the_eigenvalue() {
 #[test]
 fn morph_from_the_menu_writes_its_constant_after_its_line() {
     let (d, ids) = doc(&["A = [[2, 1], [1, 3]]", "    plot", "y = x"]);
-    let d = add_subplot(&d, ids[0], Subplot::Morph).doc;
+    let d = add_subplot(&d, ids[0], Subplot::Morph, [document::DEFAULT_RANGE; 3]).doc;
     let texts: Vec<String> = d
         .entries()
         .iter()
