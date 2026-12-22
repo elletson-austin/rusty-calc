@@ -3949,3 +3949,54 @@ proptest! {
         }
     }
 }
+
+// ---- a polynomial times trig powers, and sec·csc (I2, i2-trig-powers.md) ----
+
+/// ∫ f is found, and its derivative is f at a few points (skipped near a pole; the noise of
+/// terms that cancel is allowed for, as in `check_trig_power`).
+fn found_and_differentiates_back(text: &str) -> Result<(), TestCaseError> {
+    let integrand = parse(text).unwrap();
+    let found = mathcore::antiderivative(&integrand, "x");
+    prop_assert!(found.is_ok(), "∫ {}: not found", text);
+    let back = diff(&found.unwrap().result, "x").unwrap();
+    let (f, g) = (compile(&integrand, &["x"]).unwrap(), compile(&back, &["x"]).unwrap());
+    for x in [0.13, 0.71, 1.29, -2.4, 3.8] {
+        let (expected, got) = (f.eval(&[x]), g.eval(&[x]));
+        if !(expected.is_finite() && expected.abs() < 1e6) {
+            continue;
+        }
+        let noise = 1e-14 * magnitude(&back, x, 0.0);
+        prop_assert!(
+            (got - expected).abs() <= 1e-7 * (1.0 + expected.abs()) + noise,
+            "∫ {}: derivative {} vs {} at {}",
+            text,
+            got,
+            expected,
+            x
+        );
+    }
+    Ok(())
+}
+
+proptest! {
+    /// Every polynomial (degree < 4) times sinᵐ(ax + c)·cosⁿ(bx) (m, n < 5, a and b
+    /// fractions of either sign) is found: at most 13 waves, within `trig_sum`'s bound.
+    #[test]
+    fn polynomials_times_trig_powers_are_found(
+        coefficients in proptest::collection::vec(-3i64..4, 1..5),
+        m in 0i64..5, n in 0i64..5,
+        a in -4i64..5, b in -4i64..5, over in 1i64..4, c in -2i64..3,
+    ) {
+        prop_assume!(a != 0 && b != 0);
+        let terms: Vec<String> = coefficients.iter().enumerate().map(|(k, c)| format!("({c})*x^{k}")).collect();
+        let p = terms.join(" + ");
+        let text = format!("({p}) * sin(({a})*x/{over} + ({c}))^{m} * cos(({b})*x)^{n}");
+        found_and_differentiates_back(&text)?;
+    }
+
+    /// Every cscᵐsecⁿ (m, n from 1 to 8) of a linear argument is found.
+    #[test]
+    fn sec_csc_powers_are_found(m in 1i64..9, n in 1i64..9, a in 1i64..4, b in -2i64..3) {
+        found_and_differentiates_back(&format!("csc({a}x + ({b}))^{m} * sec({a}x + ({b}))^{n}"))?;
+    }
+}

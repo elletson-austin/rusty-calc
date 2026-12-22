@@ -11,13 +11,23 @@
 //! q < 0 ≤ p ≤ −q     ∫ tanᵐsecⁿ        m = p, n = −q − p
 //! p < 0 ≤ q ≤ −p     ∫ cotᵐcscⁿ        m = q, n = −p − q
 //! q < 0 < −q < p     sin's rule lowers p until p ≤ −q, then tan·sec (and the mirror for cot)
-//! p, q < 0           not found (sec·csc)
+//! p, q < 0           ∫ cscᵐsecⁿ        m = −p, n = −q (sec·csc is ln|tan|)
 //! ```
 //!
 //! The reductions are loops, not calls back into the integrator: the answer is a sum of
 //! terms, each the last remaining integral's coefficient times a power product.
+//!
+//! What that leaves, a polynomial times sines and cosines and products of several angles'
+//! powers, is `trig_sum`: the product written as a sum of single sines or cosines by the
+//! product-to-sum identities, then each term by parts.
 
-use crate::cas::integrate::{Factor, add, call_table, div, linear, mul, power_of, rational};
+use std::collections::BTreeMap;
+
+use crate::cas::canon::expand;
+use crate::cas::integrate::{
+    Factor, add, call_table, div, integrate_poly, linear, mul, poly_expr, poly_in, power_of, rational,
+};
+use crate::cas::poly::Poly;
 use crate::exact::Rational;
 use crate::lang::expr::{BinOp, Expr, Func};
 
@@ -25,9 +35,17 @@ use crate::lang::expr::{BinOp, Expr, Func};
 /// about two dozen terms); past it, not found.
 pub const MAX_TRIG_POWER: i64 = 24;
 
+/// The largest answer `trig_sum` writes: its frequencies times (the polynomial's degree
+/// plus one). Each is a term or two of the answer, and a sum of much more than this is deeper
+/// than `MAX_DEPTH` allows.
+const MAX_TRIG_SUM_TERMS: usize = 64;
+
+/// The largest degree of the polynomial `trig_sum` takes by parts.
+const MAX_TRIG_PARTS_DEGREE: usize = 12;
+
 /// ∫ Π fᵢ(u)^kᵢ dx for trig functions fᵢ of one u = ax + b, with the family it was reduced
 /// in (for `Step::Reduction`). `None` when a factor isn't one, a power is past
-/// `MAX_TRIG_POWER`, or sec·csc remains (p and q both negative).
+/// `MAX_TRIG_POWER` (for sec·csc, also the sum of one function's powers).
 pub(super) fn trig_power(factors: &[Factor], x: &str) -> Option<(Expr, &'static str)> {
     let (u, mut p, mut q) = sin_cos_powers(factors)?;
     let (a, _) = linear(&u, x)?;
@@ -52,7 +70,12 @@ pub(super) fn trig_power(factors: &[Factor], x: &str) -> Option<(Expr, &'static 
         sum.tan_sec(q, -p - q, Pair::COT_CSC)?;
         "cotᵐcscⁿ"
     } else {
-        return None;
+        // both reciprocals: sin²'s bound on each, as the sum of several factors' powers
+        if -p > MAX_TRIG_POWER || -q > MAX_TRIG_POWER {
+            return None;
+        }
+        sum.csc_sec(-p, -q)?;
+        "cscᵐsecⁿ"
     };
     Some((div(sum.total()?, rational(a)), family))
 }
@@ -84,6 +107,163 @@ pub(super) fn product_to_sum(factors: &[Factor], x: &str) -> Option<Expr> {
         _ => return None,
     };
     Some(div(sum, Expr::int(2)))
+}
+
+/// A sum of sines, or of cosines, of linear arguments: Σ c·sin(ax + b) when `odd`, else
+/// Σ c·cos(ax + b), as (a, b) → c. Each argument is written once, with (a, b) ≥ (0, 0)
+/// (sin is odd, cos even); (0, 0) is the constant term.
+struct Waves {
+    odd: bool,
+    terms: BTreeMap<(Rational, Rational), Rational>,
+}
+
+impl Waves {
+    /// The constant 1 = cos 0.
+    fn one() -> Waves {
+        let zero = (Rational::ZERO, Rational::ZERO);
+        Waves { odd: false, terms: BTreeMap::from([(zero, Rational::ONE)]) }
+    }
+
+    /// This times sin(ax + b) (`sine`) or cos(ax + b), by
+    ///   cos A cos B = ½[cos(A + B) + cos(A − B)]    sin A cos B = ½[sin(A + B) + sin(A − B)]
+    ///   cos A sin B = ½[sin(A + B) − sin(A − B)]    sin A sin B = ½[cos(A − B) − cos(A + B)]
+    /// `None` past `limit` arguments.
+    fn times(&self, sine: bool, (a, b): &(Rational, Rational), limit: usize) -> Option<Waves> {
+        let odd = self.odd != sine;
+        let half = Rational::new(1, 2)?;
+        let mut product = Waves { odd, terms: BTreeMap::new() };
+        for ((c, d), k) in &self.terms {
+            let k = k.checked_mul(&half)?;
+            let sum = if self.odd && sine { -&k } else { k.clone() };
+            let difference = if !self.odd && sine { -&k } else { k };
+            product.add((c.checked_add(a)?, d.checked_add(b)?), sum)?;
+            product.add((c.checked_sub(a)?, d.checked_sub(b)?), difference)?;
+            if product.terms.len() > limit {
+                return None;
+            }
+        }
+        Some(product)
+    }
+
+    fn add(&mut self, (mut a, mut b): (Rational, Rational), mut k: Rational) -> Option<()> {
+        let negative = a.signum() < 0 || (a.is_zero() && b.signum() < 0);
+        if negative {
+            (a, b) = (-a, -b);
+            if self.odd {
+                k = -k;
+            }
+        }
+        if self.odd && a.is_zero() && b.is_zero() {
+            return Some(()); // sin 0
+        }
+        let key = (a, b);
+        let total = match self.terms.get(&key) {
+            Some(before) => before.checked_add(&k)?,
+            None => k,
+        };
+        if total.is_zero() {
+            self.terms.remove(&key);
+        } else {
+            self.terms.insert(key, total);
+        }
+        Some(())
+    }
+}
+
+/// ∫ P(x)·Π sin(aᵢx + bᵢ)^kᵢ·cos(cⱼx + dⱼ)^lⱼ dx for a polynomial P of degree at most
+/// `MAX_TRIG_PARTS_DEGREE` (perhaps 1) with exact coefficients, and whole positive powers
+/// of sin and cos of linear arguments with exact ones: the powers written as a sum of
+/// waves (power reduction and product-to-sum), then each times P by parts. With whether P
+/// needed parts. `None` when the integrand isn't that, a power is past `MAX_TRIG_POWER`
+/// (all of them together past twice that), or the answer would pass `MAX_TRIG_SUM_TERMS`;
+/// also for a single sine or cosine, the table's and `parts`'s.
+pub(super) fn trig_sum(factors: &[Factor], x: &str) -> Option<(Expr, bool)> {
+    let mut trig = Vec::new();
+    let mut rest = Expr::int(1);
+    let mut powers = 0;
+    for (base, k) in factors {
+        let Expr::Call(func @ (Func::Sin | Func::Cos), u) = base else {
+            rest = mul(rest, power_of(base.clone(), *k));
+            continue;
+        };
+        if !(1..=MAX_TRIG_POWER).contains(k) {
+            return None;
+        }
+        powers += k;
+        if powers > 2 * MAX_TRIG_POWER {
+            return None;
+        }
+        trig.push((*func == Func::Sin, linear(u, x)?, *k));
+    }
+    // nothing to rewrite in one sine or cosine: the table's, or `parts`'s
+    if trig.is_empty() || matches!(trig[..], [(_, _, 1)]) {
+        return None;
+    }
+    // (x + 1)² is multiplied out to be read as a polynomial
+    let p = poly_in(&expand(&rest).ok()?, x)?;
+    let degree = p.degree()?;
+    if degree > MAX_TRIG_PARTS_DEGREE {
+        return None;
+    }
+    let limit = MAX_TRIG_SUM_TERMS / (degree + 1);
+    let mut waves = Waves::one();
+    for (sine, argument, k) in trig {
+        for _ in 0..k {
+            waves = waves.times(sine, &argument, limit)?;
+        }
+    }
+    let mut terms = Vec::new();
+    for ((a, b), c) in &waves.terms {
+        integrate_wave(&p, waves.odd, (a, b), c, x, &mut terms)?;
+    }
+    // every wave can cancel (sin(x)·cos(x) − …), leaving ∫ 0
+    let result = terms.into_iter().reduce(add).unwrap_or_else(|| Expr::int(0));
+    Some((result, degree > 0))
+}
+
+/// Adds ∫ c·P(x)·sin(ax + b) dx (`odd`) or ∫ c·P(x)·cos(ax + b) dx to `terms`. By parts
+/// until P is gone (the tabular method): with U = P/a − P″/a³ + … and V = P′/a² − P‴/a⁴ +
+/// …, ∫ P cos = U sin + V cos and ∫ P sin = −U cos + V sin. For a = 0 the wave is a
+/// constant.
+fn integrate_wave(
+    p: &Poly,
+    odd: bool,
+    (a, b): (&Rational, &Rational),
+    c: &Rational,
+    x: &str,
+    terms: &mut Vec<Expr>,
+) -> Option<()> {
+    let func = if odd { Func::Sin } else { Func::Cos };
+    if a.is_zero() {
+        let q = poly_expr(&integrate_poly(p)?.checked_scale(c)?, x)?;
+        let constant = b.is_zero().then(|| Expr::int(1));
+        terms.push(mul(q, constant.unwrap_or_else(|| Expr::call(func, rational(b.clone())))));
+        return Some(());
+    }
+    let (mut u, mut v) = (Poly::new(Vec::new())?, Poly::new(Vec::new())?);
+    let inverse = a.recip()?;
+    let (mut derivative, mut scale, mut k) = (p.clone(), inverse.clone(), 0);
+    while !derivative.is_zero() {
+        let term = derivative.checked_scale(&if k % 4 < 2 { scale.clone() } else { -&scale })?;
+        let into = if k % 2 == 0 { &mut u } else { &mut v };
+        *into = into.checked_add(&term)?;
+        derivative = derivative.derivative()?;
+        scale = scale.checked_mul(&inverse)?;
+        k += 1;
+    }
+    let argument = add(mul(rational(a.clone()), Expr::var(x)), rational(b.clone()));
+    let wave = |f: Func| Expr::call(f, argument.clone());
+    let parts = if odd {
+        [(u.checked_scale(&-c)?, Func::Cos), (v.checked_scale(c)?, Func::Sin)]
+    } else {
+        [(u.checked_scale(c)?, Func::Sin), (v.checked_scale(c)?, Func::Cos)]
+    };
+    for (poly, f) in parts {
+        if !poly.is_zero() {
+            terms.push(mul(poly_expr(&poly, x)?, wave(f)));
+        }
+    }
+    Some(())
 }
 
 /// The factors as sinᵖ(u)·cosᵠ(u), all of one argument u: (u, p, q).
@@ -201,6 +381,40 @@ impl Terms {
             (0, 1) => call_table(pair.sec, 1, &self.u)?.0,
             // (sec u)′ = sec u·tan u, (csc u)′ = −csc u·cot u
             _ => mul(rational(Rational::integer(pair.sign)), Expr::call(pair.sec, self.u.clone())),
+        };
+        self.end(end)
+    }
+
+    /// ∫ cscᵐsecⁿ, m, n ≥ 1 (sec·csc): lower n, then m, to 1 or 0 (the two sin/cos rules
+    /// solved for the integral with the higher reciprocal power: the design file).
+    ///   ∫ cscᵐsecⁿ = cscᵐ⁻¹secⁿ⁻¹/(n−1) + (m+n−2)/(n−1) ∫ cscᵐsecⁿ⁻²    (n ≥ 2)
+    ///   ∫ cscᵐsecⁿ = −cscᵐ⁻¹secⁿ⁻¹/(m−1) + (m+n−2)/(m−1) ∫ cscᵐ⁻²secⁿ   (m ≥ 2)
+    fn csc_sec(&mut self, mut m: i64, mut n: i64) -> Option<()> {
+        while m >= 2 || n >= 2 {
+            let lower_sec = n >= 2;
+            let (sign, over) = if lower_sec { (1, i128::from(n - 1)) } else { (-1, i128::from(m - 1)) };
+            // sec⁻¹ is cos: n can be 0 here; m is at least 1 while n is lowered, 2 after
+            let sec = if n >= 1 { (Func::Sec, n - 1) } else { (Func::Cos, 1) };
+            self.term(Rational::new(sign, over)?, (Func::Csc, m - 1), sec)?;
+            self.next(Rational::new(i128::from(m + n - 2), over)?)?;
+            if lower_sec {
+                n -= 2;
+            } else {
+                m -= 2;
+            }
+            if self.scale.is_zero() {
+                return Some(());
+            }
+        }
+        // m and n are each 0 or 1 now
+        let end = match (m == 1, n == 1) {
+            // ∫ sec·csc = ∫ (tan + cot) = ln|tan|
+            (true, true) => {
+                Expr::call(Func::Ln, Expr::call(Func::Abs, Expr::call(Func::Tan, self.u.clone())))
+            }
+            (true, false) => call_table(Func::Csc, 1, &self.u)?.0,
+            (false, true) => call_table(Func::Sec, 1, &self.u)?.0,
+            (false, false) => self.ax.clone(),
         };
         self.end(end)
     }

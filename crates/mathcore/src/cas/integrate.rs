@@ -12,6 +12,7 @@
 //! ∫ sin²x, ∫ tan³x, …     trig powers by reduction formulas (I2, `trig_integrals`)
 //! ∫ sin 2x·cos 3x         two angles, product-to-sum (I2)
 //! ∫ P·eˣ, ∫ P·ln x, …     by parts
+//! ∫ P·sin²x, ∫ sin²2x·cos 3x  a sum of single sines and cosines (I2, `trig_sum`)
 //! ∫ p/q, any              the Risch algorithm's rational case (I3c, `risch::rational`)
 //! ```
 //!
@@ -38,7 +39,7 @@ use crate::cas::quadratic_power::quadratic_power;
 use crate::cas::risch::rational::integrate_rational;
 use crate::cas::risch::{Decided, decide};
 use crate::cas::simplify::simplify;
-use crate::cas::trig_integrals::{product_to_sum, trig_power};
+use crate::cas::trig_integrals::{product_to_sum, trig_power, trig_sum};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Constant, Expr, Func, Var, children, free_vars, size};
@@ -85,6 +86,9 @@ pub enum Step {
     /// Two angles' product as a sum (sin A cos B = ½[sin(A − B) + sin(A + B)], …), then
     /// each term (I2).
     ProductToSum,
+    /// Powers and products of sines and cosines written as a sum of single ones, then each
+    /// term, by parts when a polynomial multiplies them.
+    TrigSum { by_parts: bool },
     /// A rational function by the Risch algorithm's rational case (I3c): Hermite reduction,
     /// then Lazard–Rioboo–Trager, written with real ln and atan.
     Risch,
@@ -104,6 +108,10 @@ impl std::fmt::Display for Step {
             Step::Parts { u, dv } => write!(f, "by parts with u = {u}, dv = {dv} dx"),
             Step::Reduction(family) => write!(f, "reduction formula for {family}"),
             Step::ProductToSum => f.write_str("product of two angles as a sum"),
+            Step::TrigSum { by_parts } => {
+                f.write_str("powers and products of sines and cosines as a sum, then each term")?;
+                f.write_str(if *by_parts { " by parts" } else { "" })
+            }
             Step::Risch => f.write_str("the Risch algorithm (Hermite reduction, then the log part)"),
         }
     }
@@ -255,6 +263,11 @@ impl Integrator {
         if let Some(found) = self.attempt(|_| polynomial(&whole, x)) {
             return Some(found);
         }
+        // a polynomial times powers of sines and cosines, before `expanded` splits the
+        // polynomial into terms that would each be answered differently
+        if let Some(found) = self.attempt(|_| sum_of_waves(factors, x, true)) {
+            return Some(found);
+        }
         if let Some(found) = self.attempt(|work| work.expanded(factors, &whole, x)) {
             return Some(found);
         }
@@ -273,6 +286,9 @@ impl Integrator {
             return Some(found);
         }
         if let Some(found) = self.attempt(|work| work.parts(factors, x)) {
+            return Some(found);
+        }
+        if let Some(found) = self.attempt(|_| sum_of_waves(factors, x, false)) {
             return Some(found);
         }
         if !self.risch {
@@ -404,6 +420,13 @@ impl Integrator {
         }
         terms.into_iter().reduce(add)
     }
+}
+
+/// `trig_integrals::trig_sum` as a method, when `parts_only` only where a polynomial
+/// multiplies the trig powers.
+fn sum_of_waves(factors: &[Factor], x: &str, parts_only: bool) -> Option<(Expr, Step)> {
+    let (result, by_parts) = trig_sum(factors, x)?;
+    (by_parts || !parts_only).then_some((result, Step::TrigSum { by_parts }))
 }
 
 /// The table: one factor, base^k, its argument linear in x. Returns the antiderivative

@@ -1991,5 +1991,45 @@ fn matrix_valued_calls_of_hostile_matrices_answer_or_refuse_on_half_the_stack() 
                 assert!(depth(&e) <= MAX_DEPTH);
             }
         });
+}
+
+#[test]
+fn trig_sums_and_sec_csc_at_the_bounds() {
+    // I2 beyond §7.2 on a 1 MB stack: the largest sums of waves (and their derivatives),
+    // and what's past a bound is not found, quickly
+    let top = MAX_TRIG_POWER;
+    let many: Vec<String> = (1..40).map(|k| format!("sin({k}x)")).collect();
+    for text in [
+        format!("x*sin(x)^{top}*cos(x)^{top}"),
+        format!("sin(x)^{top}*cos(2x)^{top}"),
+        "x^12*sin(x)^7".to_owned(),
+        "x^12*sin(x + 1)^3*cos(x/7)".to_owned(),
+        "(x + 1)^12*cos(x)^6".to_owned(),
+        format!("csc(x)^{top}*sec(x)^{top}"),
+        format!("csc(3x + 1)^{top}*sec(3x + 1)"),
+        "x^12*sin(10^300*x)^2".to_owned(),
+        "x^3*sin(x/10^300)^4*cos(10^300*x)^4".to_owned(),
+    ] {
+        let line = format!("integrate({text}, x)");
+        let answered = on_small_stack(60, move || {
+            let found = parse(&line).ok()?;
+            diff(&found, "x").ok().map(|d| size(&d))
+        });
+        assert!(answered.is_some(), "{text}");
+    }
+    for text in [
+        format!("x*sin(x)^{}", top + 1),
+        format!("csc(x)^{}*sec(x)", top + 1),
+        format!("sin(x)^{top}*cos(x*7)^{top}*cos(x*101)^{top}"),
+        "x^13*sin(x)^2".to_owned(),
+        "(x + 1)^12*cos(x)^8".to_owned(), // 5 waves × 13 is past the 64
+        "x^100000*sin(x)^2".to_owned(),
+        "(x + 1)^1000000*sin(x)^2".to_owned(),
+        "((x^2 + 1)^900 + 1)^900*sin(x)^2".to_owned(),
+        format!("x*{}", many.join("*")),
+    ] {
+        let line = format!("integrate({text}, x)");
+        let refused = on_small_stack(60, move || parse(&line).is_err());
+        assert!(refused, "{text}");
     }
 }

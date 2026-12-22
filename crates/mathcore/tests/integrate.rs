@@ -189,7 +189,7 @@ fn products_by_parts_and_expansion() {
 #[test]
 fn not_found_says_so() {
     // decision 3: these methods can't tell "none exists" from "not found", and say which
-    for text in ["sin(x)/x", "sec(x)*csc(x)^3", "x*sin(x)^2"] {
+    for text in ["sin(x)/x", "sec(x)*sec(2x)", "x*tan(x)"] {
         let message = antiderivative(&p(text), "x").unwrap_err().message;
         assert!(message.contains("no antiderivative found"), "{text}: {message}");
         assert!(message.contains("it may have none in elementary functions"), "{text}: {message}");
@@ -769,6 +769,84 @@ fn trig_powers_have_exact_definite_integrals() {
     assert_eq!(p("integrate(cos(x)^3, x, 0, pi/2)").to_string(), "2/3");
     assert_eq!(p("integrate(sin(2x)*cos(3x), x, 0, pi)").to_string(), "-0.8"); // −4/5
     assert_eq!(p("integrate(sin(x)^4, x, 0, 2pi)").to_string(), "3*pi/4");
+}
+
+#[test]
+fn polynomials_times_trig_powers() {
+    // I2, beyond §7.2: the powers as a sum of single sines and cosines (power reduction,
+    // product-to-sum), then each term by parts; `integral` differentiates each back
+    assert_eq!(integral("x*sin(x)^2"), "(2*x^2 - 2*x*sin(2*x) - cos(2*x))/8");
+    assert_eq!(integral("x*sin(x)*cos(x)"), "-(2*x*cos(2*x) - sin(2*x))/8");
+    assert_eq!(integral("x^2*cos(x)^2"), "x^3/6 + x^2*sin(2*x)/4 + x*cos(2*x)/4 - sin(2*x)/8");
+    assert_eq!(integral("x*sin(x + 1)^2"), "(2*x^2 - 2*x*sin(2*x + 2) - cos(2*x + 2))/8");
+    // a polynomial written as a power stays one polynomial
+    assert_eq!(
+        integral("(x + 1)^2*sin(x)^2"),
+        "(2*x^3 + 6*x^2 + 6*x - 3*sin(2*x)*(2*x^2 + 4*x + 1)/2 - 3*cos(2*x)*(x + 1))/12"
+    );
+    for text in ["x*cos(x)^3", "x^5*sin(x)^4", "x*sin(2x + 1)*cos(x/2)", "(x^2 - 3)*sin(x/3)^2*cos(2x)^3"] {
+        integral(text);
+    }
+    // a sum times two sines or cosines, and constants in front
+    integral("x*sin(x)^2 + sin(2x)^2*cos(3x)");
+    integral("3*y*x*sin(x)^2");
+}
+
+#[test]
+fn powers_at_different_frequencies() {
+    assert_eq!(integral("sin(2x)^2*cos(3x)"), "-sin(x)/4 + sin(3*x)/6 - sin(7*x)/28");
+    assert_eq!(integral("sin(x)*sin(2x)*sin(3x)"), "-cos(2*x)/8 - cos(4*x)/16 + cos(6*x)/24");
+    assert_eq!(integral("cos(x)^2*cos(2x)"), "(4*x + 4*sin(2*x) + sin(4*x))/16");
+    assert_eq!(integral("sin(x/2)^2*cos(x/3)"), "3*(8*sin(x/3) - 2*sin(2*x/3) - sin(4*x/3))/16");
+    for text in ["sin(3x)^4*cos(5x)^3", "cos(x + 1)^2*sin(2x - 3)^3", "sin(x)^24*cos(2x)^2"] {
+        integral(text);
+    }
+}
+
+#[test]
+fn sec_csc_by_reduction() {
+    // ∫ sec·csc = ∫ (tan + cot) = ln|tan|; higher powers come down to it, or to sec or csc
+    assert_eq!(integral("sec(x)*csc(x)"), "ln(abs(tan(x)))");
+    assert_eq!(integral("1/(sin(x)*cos(x))"), "ln(abs(tan(x)))");
+    assert_eq!(integral("sec(x)^3*csc(x)"), "sec(x)^2/2 + ln(abs(tan(x)))");
+    assert_eq!(integral("sec(x)*csc(x)^3"), "-csc(x)^2/2 + ln(abs(tan(x)))");
+    assert_eq!(integral("sec(x)^2*csc(x)^2"), "-2*cos(x)*csc(x) + sec(x)*csc(x)");
+    for text in ["sec(x)^4*csc(x)^3", "sec(3x + 1)*csc(3x + 1)^2", "1/(sin(x)^4*cos(x)^4)"] {
+        integral(text);
+    }
+}
+
+#[test]
+fn trig_sum_steps_and_definite_integrals() {
+    let steps = antiderivative(&p("x*sin(x)^2"), "x").unwrap().steps;
+    assert_eq!(steps, [Step::TrigSum { by_parts: true }]);
+    assert_eq!(
+        steps[0].to_string(),
+        "powers and products of sines and cosines as a sum, then each term by parts"
+    );
+    let steps = antiderivative(&p("sin(2x)^2*cos(3x)"), "x").unwrap().steps;
+    assert_eq!(steps, [Step::TrigSum { by_parts: false }]);
+    let steps = antiderivative(&p("sec(x)*csc(x)"), "x").unwrap().steps;
+    assert_eq!(steps, [Step::Reduction("cscᵐsecⁿ")]);
+    // defined everywhere, so exact (C3's decision 5)
+    assert_eq!(p("integrate(x*sin(x)^2, x, 0, pi)").to_string(), "pi^2/4");
+    assert_eq!(p("integrate(sin(x)^2*cos(2x), x, 0, pi)").to_string(), "-pi/4");
+}
+
+#[test]
+fn what_the_trig_sum_leaves() {
+    // no rule: a tangent times a polynomial, two angles under a reciprocal, an argument
+    // without an exact slope, and a polynomial or a power past the bounds
+    for text in [
+        "x*tan(x)^2*sec(x)",
+        "sec(x)^2*csc(2x)",
+        "x*sin(pi*x)^2",
+        "x^13*sin(x)^2",
+        "x*sin(x)^25",
+        "sec(x)^25*csc(x)",
+    ] {
+        assert!(antiderivative(&p(text), "x").is_err(), "∫ {text} is outside the rules");
+    }
 }
 
 #[test]

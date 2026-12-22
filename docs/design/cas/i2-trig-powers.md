@@ -117,7 +117,54 @@ Found:
   where it was `1 {sin(pi) ≠ 0}`. No parity test covered it.
 - Not found yet: x·sin²x (parts would need the reduction first), powers of two angles
   (sin²2x·cos 3x), sec·csc (both negative; the design's choice). Todos.
+  All three are found now: "Beyond I2, as built", below.
 - Tests: a §7.2 table in `tests/integrate.rs` (each answer differentiated back); a property
   (`trig_powers_are_found`: every sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ, sinᵐ/cosⁿ, cosᵐ/sinⁿ,
   m, n < 9, of a linear argument, is found and differentiates back) in place of
   re-measuring the random integrands' share; stress: the bound in each family.
+
+## Beyond I2, as built (2026-12-22)
+
+What I2 left (x·sin²x, sin²2x·cos 3x, sec·csc), all in `cas/trig_integrals.rs`.
+
+**sec·csc** (p, q < 0 in the table above): `trig_power` now integrates ∫ cscᵐsecⁿ
+(`Step::Reduction("cscᵐsecⁿ")`), m, n ≤ `MAX_TRIG_POWER`, by the two sin/cos rules solved
+for the integral with the higher reciprocal power:
+
+| Rule | Valid for |
+|---|---|
+| ∫ cscᵐsecⁿ = cscᵐ⁻¹secⁿ⁻¹/(n−1) + (m+n−2)/(n−1) ∫ cscᵐsecⁿ⁻² | n ≥ 2, m ≥ 0 |
+| ∫ cscᵐsecⁿ = −cscᵐ⁻¹secⁿ⁻¹/(m−1) + (m+n−2)/(m−1) ∫ cscᵐ⁻²secⁿ | m ≥ 2, n ≥ 0 |
+| ∫ sec·csc = ∫ (tan + cot) = ln\|tan\| (by 1 = sin² + cos²) | the end case |
+
+(sec⁻¹ is cos.) So ∫ sec x csc x = ln|tan x|, ∫ sec³x csc x = sec²x/2 + ln|tan x|.
+
+**`trig_sum`**: a polynomial P times sinᵏ(ax + b)·cosˡ(cx + d)·…, any number of factors,
+a to d exact. The product is written as a sum of sines, or of cosines, one linear argument
+each, by multiplying in one factor at a time with the product-to-sum identities (which is
+power reduction: sin²x = (1 − cos 2x)/2), keeping (a, b) → coefficient in a `BTreeMap`. Then
+each wave times P by parts, in closed form: with U = P/a − P″/a³ + … and V = P′/a² − P‴/a⁴ +
+…, ∫ P cos = U sin + V cos and ∫ P sin = −U cos + V sin; a = 0 integrates P alone. Step:
+`Step::TrigSum { by_parts }`. No recursion into the integrator.
+
+- **Answers are in multiple angles** (∫ x sin²x = (2x² − 2x sin 2x − cos 2x)/8), unlike
+  decision 2's powers of the same functions for one angle, which is unchanged: with a
+  polynomial the textbook route is the half-angle one, and at several angles there is no
+  "same function" to keep.
+- **Where it sits:** with a polynomial, before `expanded` (so (x + 1)²·sin²x stays one
+  polynomial and one method; none of these was found before); without one, after `parts`,
+  so `trig_power`, `product_to_sum` and u-substitution answer what they did before. A single
+  sine or cosine to the first power is left to the table and `parts`.
+- **Bounds:** each power ≤ 24, all together ≤ 48; P of degree ≤ 12; waves × (degree + 1) ≤
+  64 (`MAX_TRIG_SUM_TERMS`: a longer sum is deeper than `MAX_DEPTH` allows the canonical
+  form). So x¹²·sin⁷x is found and (x + 1)¹²·cos⁸x (5 waves × 13) isn't.
+- **Still not found**, falling to the Risch algorithm, which doesn't decide trig functions,
+  so "can't tell": past the bounds; a polynomial times tan, sec, cot or csc (x·sec²x, though
+  elementary; x·tan x is not); tan, sec, … or negative powers at several angles
+  (sec x·sec 2x, sin 3x/cos x); arguments without exact slope and shift (sin πx, sin ax);
+  a polynomial with irrational or symbolic coefficients that stay with x (constants in front
+  are taken out first); trig with eˣ or ln (eˣ sin²x); the hyperbolic mirror.
+- **Tests:** `tests/integrate.rs`, four functions from `polynomials_times_trig_powers`;
+  properties `polynomials_times_trig_powers_are_found` and `sec_csc_powers_are_found`;
+  stress `trig_sums_and_sec_csc_at_the_bounds`; six regression lines. Two examples in
+  `not_found_says_so` are found now and were replaced (sec·sec 2x, x·tan x).

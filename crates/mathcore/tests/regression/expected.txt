@@ -139,3 +139,9 @@ pi*sqrt(3)/3
 -rootsum(z^3 + z + 1, z, ln(-z)*(6*z^2 - 9*z + 4)/31) + rootsum(z^3 + z + 1, z, ln(-z + 1)*(6*z^2 - 9*z + 4)/31)
 0.6303193224124082
 integrate(1/x, x, -1, 1)
+(2*x^2 - 2*x*sin(2*x) - cos(2*x))/8
+-sin(x)/4 + sin(3*x)/6 - sin(7*x)/28
+ln(abs(tan(x)))
+sec(x)^2/2 + ln(abs(tan(x)))
+(2*x^3 + 6*x^2 + 6*x - 3*sin(2*x)*(2*x^2 + 4*x + 1)/2 - 3*cos(2*x)*(x + 1))/12
+pi^2/4
