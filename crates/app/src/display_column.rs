@@ -7,7 +7,7 @@ use eframe::egui;
 
 use typeset::{AtomKind, Layout, Math};
 
-use crate::display_math::{math_of, pieces_of};
+use crate::display_math::{list_rows, math_of, pieces_of};
 use crate::messages::{self, Severity};
 use crate::typeset_paint::Typeface;
 
@@ -86,12 +86,22 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, width: f32, display: &Display, capt
         }
         Display::Shown(shown) => {
             let typeface = Typeface::math();
-            let lines = wrapped(&typeface, &math_of(shown), width - 2.0 * PAD);
+            // a list (an `equilibria` line's points) starts each row on a line of its own;
+            // a row's own wrapped lines are indented under it
+            let rows = list_rows(shown).unwrap_or_else(|| vec![math_of(shown)]);
+            let lines: Vec<(Layout, bool)> = rows
+                .iter()
+                .flat_map(|row| {
+                    let lines = wrapped(&typeface, row, width - 2.0 * PAD);
+                    lines.into_iter().enumerate().map(|(i, line)| (line, i > 0))
+                })
+                .take(MAX_LINES)
+                .collect();
             let caption = caption.map(|text| {
                 let math = caption_math(text);
                 typeface.layout_within(&math, CAPTION_SIZE, CAPTION_SIZE, width - 2.0 * PAD)
             });
-            let text_height: f32 = lines.iter().map(Layout::height).sum::<f32>()
+            let text_height: f32 = lines.iter().map(|(line, _)| line.height()).sum::<f32>()
                 + LINE_GAP * (lines.len().saturating_sub(1)) as f32
                 + caption.as_ref().map_or(0.0, |c| c.height() + LINE_GAP);
             let height = (text_height + 2.0 * PAD).max(MIN_HEIGHT);
@@ -99,8 +109,8 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, width: f32, display: &Display, capt
             if ui.is_rect_visible(rect) {
                 let painter = ui.painter().with_clip_rect(rect);
                 let mut top = rect.top() + (height - text_height) / 2.0;
-                for (i, line) in lines.iter().enumerate() {
-                    let indent = if i == 0 { 0.0 } else { INDENT };
+                for (line, indented) in &lines {
+                    let indent = if *indented { INDENT } else { 0.0 };
                     typeface.paint(
                         &painter,
                         egui::pos2(rect.left() + PAD + indent, top),

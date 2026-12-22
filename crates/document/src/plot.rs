@@ -5,9 +5,9 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    ConstrainedSurface, Definitions, Equation, Expr, Hessdet, MAX_SUM_TERMS, MathError, Parametric,
-    ParametricSurface, PlaneField, Restriction, Result, Solution, Tag, Tangent, Tuple, children, free_vars,
-    is_parametric, parse_equation_with, parse_tuple_with,
+    ConstrainedSurface, Definitions, Equation, Equilibria, Expr, Hessdet, MAX_SUM_TERMS, MathError,
+    Parametric, ParametricSurface, PlaneField, Restriction, Result, Solution, Tag, Tangent, Tuple, children,
+    free_vars, is_parametric, parse_equation_with, parse_tuple_with,
 };
 
 pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
@@ -68,6 +68,8 @@ enum Source {
     Shaped(Box<ShapedDraw>),
     /// Boxed: a matrix drawn as a moved grid, a morph or its eigenvector lines (Steps 9e, 9f).
     Matrix(Box<MatrixDraw>),
+    /// Boxed: a system in the plane and its compiled rates, for its equilibria.
+    Equilibria(Box<Equilibria>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,7 +84,7 @@ pub struct Plot {
 impl Plot {
     /// Every name `Plot::name` gives, as `remove` and `hide` take them: each kind's
     /// (`PlotKind::NAMES`), then each operation's that draws as a kind (R3d).
-    pub const NAMES: [&str; 18] = [
+    pub const NAMES: [&str; 19] = [
         "curve",
         "surface",
         "contour",
@@ -98,6 +100,7 @@ impl Plot {
         "grid",
         "morph",
         "eigen",
+        "equilibria",
         "hessdet",
         "gradient",
         "tangent",
@@ -196,7 +199,8 @@ impl Plot {
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -215,7 +219,8 @@ impl Plot {
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -294,7 +299,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -352,7 +358,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -372,7 +379,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -411,7 +419,8 @@ impl Plot {
             | Source::Field(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -430,6 +439,7 @@ impl Plot {
                     "a parametric surface has its u and v ranges (for u from a to b, v from c to d)"
                 }
                 PlotKind::Point | PlotKind::Arrow => "a point is one point",
+                PlotKind::Equilibria => "equilibria are found in the view, or over the whole plane",
                 PlotKind::Curve | PlotKind::Contour { .. } | PlotKind::Critical | PlotKind::Extrema => {
                     unreachable!("a {} always has a graph to restrict", self.kind.name())
                 }
@@ -456,7 +466,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -490,7 +501,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -509,7 +521,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -527,7 +540,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
     }
@@ -549,6 +563,7 @@ impl Plot {
             Source::Shaped(draw) => &draw.name,
             Source::Matrix(draw) => &draw.name,
             Source::Particles(particles) => &particles.flow.system().text,
+            Source::Equilibria(equilibria) => equilibria.text(),
         }
     }
 
@@ -575,6 +590,7 @@ impl Plot {
             }
             PlotKind::Contour { .. } => format!("{} {}", self.name(), self.text()),
             PlotKind::Critical => format!("critical {}", self.text()),
+            PlotKind::Equilibria => format!("{} equilibria", self.text()),
             PlotKind::Extrema => {
                 let search = self.extrema_of().expect("a Plot with PlotKind::Extrema has a search");
                 format!("extrema {}", search.constraint)

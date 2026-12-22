@@ -3,7 +3,7 @@
 //! `Source` and the fields of `Plot`.
 
 use mathcore::{
-    Equation, MathError, PlaneField, Result, Solution, VectorField, gradient_field, particle_flow,
+    Equation, Equilibria, MathError, PlaneField, Result, Solution, VectorField, gradient_field, particle_flow,
 };
 
 use super::{Color, MAX_PLOT_COST, Plot, PlotKind, Restriction, Source, check_cost};
@@ -47,7 +47,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -78,6 +79,40 @@ impl Plot {
         })
     }
 
+    /// A system's equilibria (docs/design/equilibria.md): a system of two variables that
+    /// doesn't use its time, refused when its numeric search would be too slow to run on
+    /// every change of the view.
+    pub fn equilibria(system: &mathcore::OdeSystem, color: Color) -> Result<Plot> {
+        let equilibria = Equilibria::new(system)?;
+        crate::equilibria_rows::check_search(&equilibria)?;
+        Ok(Plot {
+            source: Source::Equilibria(Box::new(equilibria)),
+            color,
+            kind: PlotKind::Equilibria,
+            restriction: Restriction::default(),
+        })
+    }
+
+    /// The system in the plane, for `PlotKind::Equilibria`.
+    #[must_use]
+    pub fn equilibria_of(&self) -> Option<&Equilibria> {
+        match &self.source {
+            Source::Equilibria(equilibria) => Some(equilibria),
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::ParametricSurface(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Extrema(_)
+            | Source::Solution(_)
+            | Source::Field(_)
+            | Source::Particles(_)
+            | Source::Vector(_)
+            | Source::Shaped(_)
+            | Source::Matrix(_) => None,
+        }
+    }
+
     /// The flow and its options, for `PlotKind::Particles`.
     #[must_use]
     pub fn particles_of(&self) -> Option<&Particles> {
@@ -93,7 +128,8 @@ impl Plot {
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
-            | Source::Matrix(_) => None,
+            | Source::Matrix(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -157,7 +193,8 @@ impl Plot {
             | Source::Field(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Particles(_) => None,
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
         }
     }
 
@@ -190,7 +227,8 @@ impl Plot {
             | Source::Particles(_)
             | Source::Vector(_)
             | Source::Shaped(_)
-            | Source::Matrix(_) => None,
+            | Source::Matrix(_)
+            | Source::Equilibria(_) => None,
         }
     }
 }

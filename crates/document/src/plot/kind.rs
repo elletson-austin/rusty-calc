@@ -58,12 +58,16 @@ pub enum PlotKind {
     Morph,
     /// `eigen` under a 2×2 matrix (Step 9f): its real eigenvector lines, each with its λ.
     Eigen,
+    /// `equilibria` under a system of two variables: a dot at each equilibrium, labelled by
+    /// its type (docs/design/equilibria.md). Exact over the plane where F = 0 can be solved,
+    /// else searched over the region drawn. Built by `Plot::equilibria`.
+    Equilibria,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it (`Plot::NAMES` adds the
     /// operations' names, which since R3d are no kinds').
-    pub const NAMES: [&str; 15] = [
+    pub const NAMES: [&str; 16] = [
         "curve",
         "surface",
         "contour",
@@ -79,6 +83,7 @@ impl PlotKind {
         "grid",
         "morph",
         "eigen",
+        "equilibria",
     ];
 
     #[must_use]
@@ -99,6 +104,7 @@ impl PlotKind {
             PlotKind::Grid => "grid",
             PlotKind::Morph => "morph",
             PlotKind::Eigen => "eigen",
+            PlotKind::Equilibria => "equilibria",
         }
     }
 
@@ -117,7 +123,7 @@ impl PlotKind {
             PlotKind::Arrows { .. } | PlotKind::Slopes => FIELD_SAMPLES * FIELD_SAMPLES,
             // stepped on the GPU, never sampled on the CPU
             // Critical, Extrema: `Plot::new` and `Plot::extrema` check the search
-            PlotKind::Particles | PlotKind::Critical | PlotKind::Extrema => 0,
+            PlotKind::Particles | PlotKind::Critical | PlotKind::Extrema | PlotKind::Equilibria => 0,
         }
     }
 
@@ -137,7 +143,8 @@ impl PlotKind {
             | PlotKind::Arrow
             | PlotKind::Grid
             | PlotKind::Morph
-            | PlotKind::Eigen => &[],
+            | PlotKind::Eigen
+            | PlotKind::Equilibria => &[],
         }
     }
 }

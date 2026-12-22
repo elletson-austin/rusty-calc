@@ -87,7 +87,7 @@ fn a_bad_density_or_shape_is_a_message() {
     assert_eq!(plot(&r, 5).kind(), PlotKind::Arrows { normed: false });
     assert_eq!(
         error(&r, 6),
-        "contour draws a function ℝ² → ℝ; F is ℝ² → ℝ² (line 1). It draws as: arrows, from (a, b), slopes, particles"
+        "contour draws a function ℝ² → ℝ; F is ℝ² → ℝ² (line 1). It draws as: arrows, from (a, b), slopes, particles, equilibria"
     );
     assert!(error(&r, 8).contains("must be x, y"), "{}", error(&r, 8));
 }

@@ -56,6 +56,7 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
         PlotKind::Grid,
         PlotKind::Morph,
         PlotKind::Eigen,
+        PlotKind::Equilibria,
     ];
     let names: Vec<&str> = kinds.iter().map(PlotKind::name).collect();
     assert_eq!(names, PlotKind::NAMES);
@@ -75,6 +76,7 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
     assert_eq!(PlotKind::Particles.points(), 0);
     assert_eq!(PlotKind::Critical.points(), 0);
     assert_eq!(PlotKind::Extrema.points(), 0);
+    assert_eq!(PlotKind::Equilibria.points(), 0);
     assert!(PlotKind::Solution.points() > 0);
 }
 

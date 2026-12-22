@@ -200,6 +200,12 @@ fn command() -> impl Strategy<Value = Command> {
         prop::sample::select(vec!["critical(f)", "critical(x^3 - 3x + y^2)", "critical(z = x^2 - y^2)"])
             .prop_map(|text| Command::Critical(text.to_string())),
         prop::sample::select(vec![
+            "equilibria(x' = y, y' = -x)",
+            "equilibria(F)",
+            "equilibria(x' = y, y' = x - x^3 - 0.2y)"
+        ])
+        .prop_map(|text| Command::Equilibria(text.to_string())),
+        prop::sample::select(vec![
             "extrema(f, x^2 + y^2 = 1)",
             "extrema(x*y, x + y = 2)",
             "extrema(z = x + y, y = x^2)"

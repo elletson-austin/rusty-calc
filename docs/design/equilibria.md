@@ -67,4 +67,34 @@ numeric), D2's Jacobian (`derivatives.md`), 9f's `eigen` (`vectors-matrices.md`)
 
 ## As built
 
-(Filled in stage by stage below.)
+**The operation (mathcore, `equilibria.rs`).** `Equilibria::new(&OdeSystem)` takes a planar
+autonomous system: two state variables, or a second-order equation in its phase plane
+(`[y, y']`). Three variables (Lorenz) and systems that use t are refused "so far". `exact()`
+solves P = Q = 0 with `solve_stationary` (isolation, then resultants), the same as critical
+points. Families keep their index names, and `exact_in_window` enumerates them over a range.
+`find(x, y)` runs the numeric search (`find_stationary`, Newton from 17×17 seeds) and says
+"found". Kinds come from the signs of det J, tr J and tr² − 4 det. A repeated eigenvalue
+counts as a node. Purely imaginary eigenvalues are "linear center: can't tell", and det = 0
+is "degenerate: can't tell", each with its reason. `directions` and `separatrices` are
+there already for the next stages. Separatrices are bounded by `MAX_SEPARATRIX_STEPS` per
+branch and `MAX_SEPARATRIX_SADDLES`.
+
+Found while building it: simplify does not reduce `sqrt(u)^2` for a positive radical u
+(`sqrt(sqrt(2)+1)^2`). So the exact-zero property asks for exactly 0 only at rational
+points, and for rounding elsewhere.
+
+**The line and the command (document, render, app).** `equilibria` is a `Style`, a
+`PlotKind`, a `Subplot` and a plot `Source`. It is offered by "+" under any planar
+autonomous system or named field (`Drawn::Field`). `equilibria(F)` is a command, as
+`critical(f)` is, and it searches over the view's ranges. The display column lists the
+points one per row: point, kind and eigenvalues, `=` when exact and `≈` when found. The
+search there runs over `DEFAULT_RANGE`, because displays are cached without the view. The
+mesh draws a dot per point, colored by kind, with the kind written above it in the line's
+color. The colors are saddle #f0954b, stable #4fd1a5, unstable #e8615a, and grey for
+can't tell. In 2D the dots cover the sampling window, as critical points do. In 3D they
+lie at z = 0.
+
+A named field in other names (`G(p, q)`) draws its equilibria with p across and q up, as
+a phase plane does, though `arrows` still asks for a field in x and y (R3e). A family's
+kinds are listed as "stable spiral …; or saddle …" without saying which index gives which.
+`critical points` does the same.

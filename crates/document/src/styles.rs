@@ -11,7 +11,8 @@
 //! ℝ² → ℝ³                       parametric plot, plot colormap (R3f: a surface over its uv
 //!                               surface    square)
 //! ℝ², ℝ³                        point      dot (plot), arrow [from Q]
-//! ℝⁿ → ℝⁿ, ℝ × ℝⁿ → ℝⁿ (n ≤ 3)  field      arrows (plot), from (a, b), slopes, particles
+//! ℝⁿ → ℝⁿ, ℝ × ℝⁿ → ℝⁿ (n ≤ 3)  field      arrows (plot), from (a, b), slopes, particles,
+//!                                          equilibria
 //! ℝ^(2×2), ℝ^(3×3)              matrix     plot, morph s, eigen
 //! ℝ                             number     none: shown on its line
 //! ```
@@ -93,7 +94,7 @@ impl Drawn {
             Drawn::Curve => &["plot"],
             Drawn::ParametricSurface => &["plot", "plot colormap"],
             Drawn::Point => &["dot", "arrow [from Q]"],
-            Drawn::Field => &["arrows", "from (a, b)", "slopes", "particles"],
+            Drawn::Field => &["arrows", "from (a, b)", "slopes", "particles", "equilibria"],
             Drawn::Matrix => &["plot", "morph s", "eigen"],
             Drawn::Number | Drawn::Undrawn => &[],
         }
@@ -124,9 +125,11 @@ fn draws(style: &Style) -> (&'static [Drawn], &'static str) {
         | Style::Critical
         | Style::Extrema { .. } => (&[Drawn::Surface], "a function ℝ² → ℝ"),
         Style::Tangent { .. } => (&[Drawn::Graph, Drawn::Surface], "a function ℝ → ℝ or ℝ² → ℝ"),
-        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_) => {
-            (&[Drawn::Field], "a field ℝⁿ → ℝⁿ or a system")
-        }
+        Style::Solution { .. }
+        | Style::Arrows { .. }
+        | Style::Slopes { .. }
+        | Style::Particles(_)
+        | Style::Equilibria => (&[Drawn::Field], "a field ℝⁿ → ℝⁿ or a system"),
         Style::Dot | Style::Arrow { .. } => (&[Drawn::Point], "a point or a vector, ℝ² or ℝ³"),
         Style::Morph { .. } | Style::Eigen => (&[Drawn::Matrix], "a square matrix, ℝ^(2×2) or ℝ^(3×3)"),
     }
@@ -190,7 +193,8 @@ fn word(style: &Style) -> String {
         | Style::Dot
         | Style::Arrow { .. }
         | Style::Morph { .. }
-        | Style::Eigen => style.short_form_word(),
+        | Style::Eigen
+        | Style::Equilibria => style.short_form_word(),
     }
 }
 

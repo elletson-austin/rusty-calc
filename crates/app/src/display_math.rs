@@ -5,7 +5,7 @@
 //! written [y, taylor(…)] + result   y = T₃[eˣ](0) = 1 + x + x²/2 + x³/6
 //! ```
 
-use document::display::{Shown, Worked, Written};
+use document::display::{EquilibriaList, Shown, Worked, Written};
 use mathcore::Eigen;
 use typeset::{AtomKind, Math, from_expr, from_syntax};
 
@@ -74,7 +74,7 @@ const LABEL_WORDS: [&str; 10] =
 /// What a label has after its formula, upright: a field's words (`F arrows normed`, `x' = y,
 /// y' = -x slopes`), a tangent's point (`tangent y = x^2 at 2`: `at` isn't a·t), a
 /// solution's start (`y' = x - y from (0, 3)`).
-const TRAILING_WORDS: [&str; 5] = [" arrows", " slopes", " particles", " at ", " from "];
+const TRAILING_WORDS: [&str; 6] = [" arrows", " slopes", " particles", " equilibria", " at ", " from "];
 
 /// A legend row's label as math: the kind's word upright, then the formula as the display
 /// column would write it (read against `doc`'s definitions). What doesn't read stays text.
@@ -115,6 +115,7 @@ fn worked(result: &Worked, shown: &Shown) -> Math {
         Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Column(parts) => Math::column(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Eigen(found) => eigen_math(found, shown),
+        Worked::Equilibria(listed) => equilibria_math(listed, shown),
         Worked::Matrix(matrix) => {
             let rows = matrix
                 .rows()
@@ -187,6 +188,89 @@ fn eigen_math(found: &Eigen, shown: &Shown) -> Math {
         parts.push(text(&format!(" {condition}")));
     }
     Math::row(parts)
+}
+
+/// The rows of a result that is a list, each on lines of its own in the display column: an
+/// `equilibria` line's points (equilibria.md, decision 5). `None` for anything else.
+#[must_use]
+pub fn list_rows(shown: &Shown) -> Option<Vec<Math>> {
+    match &shown.result {
+        Some(Worked::Equilibria(listed)) if shown.written.is_empty() => {
+            Some(equilibria_rows(listed, shown).into_iter().map(Math::capped).collect())
+        }
+        Some(_) | None => None,
+    }
+}
+
+/// An `equilibria` line's list as one row (`math_of`): its rows, separated by semicolons.
+fn equilibria_math(listed: &EquilibriaList, shown: &Shown) -> Math {
+    let mut parts = Vec::new();
+    for (i, row) in equilibria_rows(listed, shown).into_iter().enumerate() {
+        if i > 0 {
+            parts.push(Math::atom(AtomKind::Upright, "; "));
+        }
+        parts.push(row);
+    }
+    Math::row(parts)
+}
+
+/// One row per point, its type and its eigenvalues, `(x, y) = (0, 0): saddle, λ = −1, 1`; a
+/// search's list starts with the range it covered and writes `≈`.
+fn equilibria_rows(listed: &EquilibriaList, shown: &Shown) -> Vec<Math> {
+    let text = |s: &str| Math::atom(AtomKind::Upright, s);
+    let names =
+        |names: &[String; 2]| Math::tuple(names.iter().map(|n| Math::atom(AtomKind::Ident, n)).collect());
+    let lambda = || Math::atom(AtomKind::Ident, "λ");
+    match listed {
+        EquilibriaList::Exact { names: state, found } => {
+            if found.points.is_empty() {
+                return vec![text("no equilibria (exact)")];
+            }
+            let mut rows = Vec::with_capacity(found.points.len());
+            for point in &found.points {
+                let mut parts = vec![
+                    names(state),
+                    Math::atom(AtomKind::Relation, "="),
+                    Math::tuple(point.at.iter().map(|e| from_expr(e, &shown.vectors)).collect()),
+                ];
+                if !point.indices.is_empty() {
+                    parts.push(text(&format!(" {{{} ∈ ℤ}}", point.indices.join(", "))));
+                }
+                for (j, outcome) in point.outcomes.iter().enumerate() {
+                    parts.push(text(if j == 0 { ": " } else { "; or " }));
+                    parts.push(text(&document::equilibria_rows::kind_words(outcome.kind)));
+                    parts.push(text(", "));
+                    parts.extend([lambda(), Math::atom(AtomKind::Relation, "=")]);
+                    for (k, value) in
+                        document::equilibria_rows::eigenvalues(&outcome.eigen).iter().enumerate()
+                    {
+                        if k > 0 {
+                            parts.push(text(", "));
+                        }
+                        parts.push(from_expr(value, &shown.vectors));
+                    }
+                }
+                rows.push(Math::row(parts));
+            }
+            rows
+        }
+        EquilibriaList::Found { names: state, found, eigenvalues, .. } => {
+            let mut rows = vec![text(&document::equilibria_rows::header(listed))];
+            for (point, values) in found.points.iter().zip(eigenvalues) {
+                let at = point.at.map(|v| Math::atom(AtomKind::Number, &document::format_g(v, 6)));
+                rows.push(Math::row(vec![
+                    names(state),
+                    Math::atom(AtomKind::Relation, "≈"),
+                    Math::tuple(at.to_vec()),
+                    text(&format!(": {}, ", document::equilibria_rows::kind_words(point.kind))),
+                    lambda(),
+                    Math::atom(AtomKind::Relation, "≈"),
+                    text(&document::equilibria_rows::approximate_eigenvalues(*values)),
+                ]));
+            }
+            rows
+        }
+    }
 }
 
 #[cfg(test)]

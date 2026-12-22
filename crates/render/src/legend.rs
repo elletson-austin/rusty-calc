@@ -122,6 +122,7 @@ fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
         | PlotKind::Particles
         | PlotKind::Grid
         | PlotKind::Morph
-        | PlotKind::Eigen => false,
+        | PlotKind::Eigen
+        | PlotKind::Equilibria => false,
     }
 }

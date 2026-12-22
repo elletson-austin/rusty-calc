@@ -16,9 +16,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
-    Answer, Definition, Definitions, Eigen, Expr, FIELD_MARK, Matrix, Number, Simplified, Syntax, Tag,
-    compile, component_name, eigen_call, expand_calculus, free_vars, parse_with, range_as_guards,
-    read_syntax, rewrite_values, simplify, simplify_keeping_form, split_tuple,
+    Answer, Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK, FoundEquilibria, Matrix,
+    Number, Simplified, Syntax, Tag, compile, component_name, eigen_call, expand_calculus, free_vars,
+    parse_with, range_as_guards, read_syntax, rewrite_values, simplify, simplify_keeping_form, split_tuple,
 };
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -73,6 +73,25 @@ pub enum Worked {
     Solved(Answer),
     /// What `eigen(A)` found: each eigenvalue with its vectors (Step 9f).
     Eigen(Eigen),
+    /// What an `equilibria` line lists (docs/design/equilibria.md). A row with this has no
+    /// `written` sides.
+    Equilibria(EquilibriaList),
+}
+
+/// A system's equilibria, as an `equilibria` line lists them.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EquilibriaList {
+    /// Exact, over the whole plane. `names` are the state variables.
+    Exact { names: [String; 2], found: ExactEquilibria },
+    /// Found by the search in `range` (the first state variable's, then the second's):
+    /// approximate, and only what was found. `eigenvalues` (real part, imaginary part) for
+    /// each point.
+    Found {
+        names: [String; 2],
+        range: [(f64, f64); 2],
+        found: FoundEquilibria,
+        eigenvalues: Vec<[(f64, f64); 2]>,
+    },
 }
 
 /// The words that are worked out while the line is read: a line using one shows its result.
@@ -220,6 +239,14 @@ fn display_of(
             shown(written, result)
         }
         Item::Solve { answer, .. } => shown(Vec::new(), Some(Worked::Solved((**answer).clone()))),
+        // an `equilibria` line lists its points (equilibria.md, decision 5): exact, or found
+        // over the default range (the display is the document's, so not the view's)
+        Item::Plot(plot) if let Some(equilibria) = plot.equilibria_of() => {
+            match crate::equilibria_rows::list(equilibria, crate::DEFAULT_RANGE, crate::DEFAULT_RANGE) {
+                Ok(listed) => shown(Vec::new(), Some(Worked::Equilibria(listed))),
+                Err(message) => Display::Error(message.to_string()),
+            }
+        }
         Item::Plot(_) if line.indent > 0 => Display::Nothing,
         Item::Plot(_) => match shape_of(line) {
             Shape::Row { formula, .. } => {
@@ -277,7 +304,8 @@ fn vectors_as_columns(
             | Worked::Column(_)
             | Worked::Matrix(_)
             | Worked::Solved(_)
-            | Worked::Eigen(_)) => other,
+            | Worked::Eigen(_)
+            | Worked::Equilibria(_)) => other,
         });
         if let Written::Tuple(parts) = &written[1] {
             written[1] = Written::Column(parts.clone());

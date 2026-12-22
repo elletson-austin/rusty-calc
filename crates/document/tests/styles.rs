@@ -45,7 +45,7 @@ fn a_style_that_doesnt_fit_names_both_types_and_what_does() {
     let r = readings(&["f(x, y) = x*y", "g = grad(f)", "    contour", "y = sin(x)", "    from (1, 0)"]);
     assert_eq!(
         error(&r, 2),
-        "contour draws a function ℝ² → ℝ; g is ℝ² → ℝ² (line 2). It draws as: arrows, from (a, b), slopes, particles"
+        "contour draws a function ℝ² → ℝ; g is ℝ² → ℝ² (line 2). It draws as: arrows, from (a, b), slopes, particles, equilibria"
     );
     assert_eq!(
         error(&r, 4),
@@ -118,8 +118,9 @@ fn the_plus_menu_offers_a_default_once() {
         .fold(Document::default(), |doc, text| insert_line(&doc, usize::MAX, 0, text).doc);
     let ids: Vec<ObjectId> = doc.entries().iter().map(|e| e.id).collect();
     // `plot` would draw the arrows again
-    // `plot` would draw the arrows again; a field takes a system's lines (R3e)
-    let field_ways = [Subplot::From, Subplot::Arrows, Subplot::Slopes, Subplot::Particles];
+    // `plot` would draw the arrows again; a field takes a system's lines (R3e), and its equilibria
+    let field_ways =
+        [Subplot::From, Subplot::Arrows, Subplot::Slopes, Subplot::Particles, Subplot::Equilibria];
     assert_eq!(subplot_choices(&doc, ids[0]), field_ways);
     assert!(!subplot_choices(&doc, ids[1]).contains(&Subplot::Plot));
 }

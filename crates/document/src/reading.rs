@@ -173,7 +173,11 @@ pub(crate) fn draw(
     }
     let field_style = matches!(
         style,
-        Style::Solution { .. } | Style::Arrows { .. } | Style::Slopes { .. } | Style::Particles(_)
+        Style::Solution { .. }
+            | Style::Arrows { .. }
+            | Style::Slopes { .. }
+            | Style::Particles(_)
+            | Style::Equilibria
     );
     let named_field = defs.vectors().contains_key(formula.trim());
     if field_style && !named_field && !is_ode(formula) {
@@ -233,6 +237,7 @@ pub(crate) fn draw(
             Plot::field(plane_field(&system_of(formula, defs)?, *phase)?, color, PlotKind::Slopes)
         }
         Style::Particles(options) => Plot::particles(&system_of(formula, defs)?, *options, color),
+        Style::Equilibria => Plot::equilibria(&system_of(formula, defs)?, color),
         // a named point, vector or matrix (Steps 9c, 9e), taken care of at the top
         Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen => {
             crate::shaped_plot::draw_shaped(formula, style, defs, color)
@@ -279,7 +284,7 @@ pub const LINE_WORDS: [&str; 11] =
     ["points", "on", "phase", "density", "dot", "speed", "trails", "method", "seed", "euler", "rk"];
 
 /// What an indented line can say: every form, so its words are the line language's (`LINE_WORDS`).
-pub const INDENTED_USAGE: &str = "an indented line draws its formula: plot [colormap], contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [density n] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen";
+pub const INDENTED_USAGE: &str = "an indented line draws its formula: plot [colormap], contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [density n] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen, equilibria";
 
 /// What a `lorenz` line in the editor says: the preset is a command (Step 5e5).
 pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";
@@ -511,7 +516,8 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         | Style::Dot
         | Style::Arrow { .. }
         | Style::Morph { .. }
-        | Style::Eigen => style.short_form(),
+        | Style::Eigen
+        | Style::Equilibria => style.short_form(),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -721,6 +727,10 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
         "morph" => Shape::Error("Usage: morph s, under a 2×2 matrix; s a constant (a slider from 0 to 1)".to_string()),
         "eigen" if rest.is_empty() => Shape::Indented { style: Style::Eigen, own: None },
         "eigen" => Shape::Error("Usage: eigen, under a 2×2 matrix".to_string()),
+        "equilibria" if rest.is_empty() => Shape::Indented { style: Style::Equilibria, own: None },
+        "equilibria" => Shape::Error(
+            "Usage: equilibria, under a system of two variables (x' = y, y' = -x) or a named field".to_string(),
+        ),
         "particles" => match ParticleOptions::read(rest) {
             Ok(options) => Shape::Indented { style: Style::Particles(options), own: None },
             Err(message) => Shape::Error(message),

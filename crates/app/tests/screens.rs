@@ -1124,6 +1124,35 @@ fn slope_fields_and_arrows() {
     }
 }
 
+/// Equilibria (docs/design/equilibria.md) on damped Duffing: a saddle at the origin and two
+/// stable spirals, each a dot colored by its type with its type above it, and the list in
+/// the display column; then a named field in p and q (a damped pendulum's saddles and
+/// spirals, a family over the view; arrows draw only a field in x and y, R3e).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn equilibria_dots_and_labels() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "x' = y, y' = x - x^3 - 0.2y\n    arrows normed\n    equilibria\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -2 2", "range y -1.5 1.5"]);
+        let flat = shot(&mut harness, "2d_equilibria", scale);
+        assert_all_plots_visible(&harness, &flat);
+        let colors = [render::meshes::SADDLE_COLOR, render::meshes::STABLE_COLOR];
+        for color in colors {
+            assert!(flat.count(color) > flat.visible(10.0), "a dot of {color:?}");
+        }
+        let file = "G(p, q) = (q, -sin(p) - q/5)\n    equilibria\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -7 7", "range y -4 4"]);
+        let named = shot(&mut harness, "2d_equilibria_named_field", scale);
+        assert_all_plots_visible(&harness, &named);
+        for color in colors {
+            assert!(named.count(color) > named.visible(10.0), "a dot of {color:?}");
+        }
+    }
+}
+
 /// Step 5d: the pendulum y'' = -sin(y) in its phase plane (y across, y' up): its field,
 /// a swing that rocks back and forth (a closed curve) and one that goes over the top.
 #[test]

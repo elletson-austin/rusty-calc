@@ -20,6 +20,7 @@ mod constrained_extrema;
 mod critical_points;
 pub mod display;
 mod document;
+pub mod equilibria_rows;
 mod format;
 mod function_shortcut;
 mod guards;

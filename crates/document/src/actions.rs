@@ -773,7 +773,8 @@ fn subplot_line(
             | Subplot::Dot
             | Subplot::Arrow
             | Subplot::Morph
-            | Subplot::Eigen => new_doc,
+            | Subplot::Eigen
+            | Subplot::Equilibria => new_doc,
         };
         Some((new_doc, id))
     })

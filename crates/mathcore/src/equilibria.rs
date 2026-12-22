@@ -192,7 +192,7 @@ pub struct Separatrix {
 }
 
 /// A system in the plane, ready to have its equilibria found.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Equilibria {
     /// The two state variables, in the order the points give them.
     pub names: [String; 2],

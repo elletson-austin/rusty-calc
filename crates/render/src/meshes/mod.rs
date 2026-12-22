@@ -24,6 +24,7 @@ mod axes;
 mod contours;
 mod critical;
 mod curves;
+mod equilibria;
 mod extrema;
 mod fields;
 mod grid;
@@ -38,6 +39,8 @@ use mathcore::Point;
 use contours::contour_mesh;
 use critical::critical_mesh;
 use curves::{curve_mesh, parametric_mesh, solution_mesh};
+use equilibria::equilibria_mesh;
+pub use equilibria::{SADDLE_COLOR, STABLE_COLOR, UNDECIDED_COLOR, UNSTABLE_COLOR, kind_color};
 use extrema::extrema_mesh;
 use fields::{arrow_mesh, field_mesh, point_mesh, tangent_dot};
 use matrices::{eigen_mesh, matrix_mesh};
@@ -205,6 +208,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Particles => None,
         PlotKind::Grid | PlotKind::Morph => matrix_mesh(plot, region),
         PlotKind::Eigen => eigen_mesh(plot, region),
+        PlotKind::Equilibria => equilibria_mesh(plot, region),
     }?;
     // a tangent's dot, the handle of the point on its line (R3d3)
     mesh.labels.extend(tangent_dot(plot, region));

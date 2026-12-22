@@ -36,10 +36,12 @@ pub enum Subplot {
     Morph,
     /// A 2×2 matrix's eigenvector lines (Step 9f).
     Eigen,
+    /// A system's equilibria, each a dot labelled by its type (docs/design/equilibria.md).
+    Equilibria,
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 15] = [
+    pub const ALL: [Subplot; 16] = [
         Subplot::Plot,
         Subplot::Contour,
         Subplot::Gradient,
@@ -55,6 +57,7 @@ impl Subplot {
         Subplot::Arrow,
         Subplot::Morph,
         Subplot::Eigen,
+        Subplot::Equilibria,
     ];
 
     /// The menu's word for it, which is also how its line starts.
@@ -76,6 +79,7 @@ impl Subplot {
             Subplot::Arrow => "arrow",
             Subplot::Morph => "morph",
             Subplot::Eigen => "eigen",
+            Subplot::Equilibria => "equilibria",
         }
     }
 
@@ -105,6 +109,7 @@ impl Subplot {
             // `morph s` is written by `morph_line`, which names its constant
             Subplot::Morph => &[],
             Subplot::Eigen => &["eigen"],
+            Subplot::Equilibria => &["equilibria"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }

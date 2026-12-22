@@ -65,6 +65,8 @@ pub(crate) enum Style {
     },
     /// A matrix's real eigenvector lines (Step 9f).
     Eigen,
+    /// A system's equilibria: dots, each labelled by its type (docs/design/equilibria.md).
+    Equilibria,
 }
 
 impl Style {
@@ -101,6 +103,7 @@ impl Style {
             Style::Arrow { from: Some(from) } => format!("arrow from {from}"),
             Style::Morph { t } => format!("morph {t}"),
             Style::Eigen => "eigen".to_string(),
+            Style::Equilibria => "equilibria".to_string(),
         }
     }
 }

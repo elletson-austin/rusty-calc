@@ -130,11 +130,11 @@ fn a_differential_equation_is_drawn_from_a_point_or_as_its_field() {
     // Step 5c: a system in the plane offers its solution and its field, and nothing else
     let (d, ids) =
         doc(&["x' = y, y' = -x", "y' = x - y", "y'' = -y", "x' = y, y' = -x + t", "x' = y, y' = z, z' = -x"]);
-    use Subplot::{Arrows, From, Particles, Slopes};
-    assert_eq!(subplot_choices(&d, ids[0]), [From, Arrows, Slopes, Particles]);
+    use Subplot::{Arrows, Equilibria, From, Particles, Slopes};
+    assert_eq!(subplot_choices(&d, ids[0]), [From, Arrows, Slopes, Particles, Equilibria]);
     assert_eq!(subplot_choices(&d, ids[1]), [From, Arrows, Slopes, Particles]);
     // a second-order equation's field is in its phase plane (5d)
-    assert_eq!(subplot_choices(&d, ids[2]), [From, Arrows, Slopes, Particles]);
+    assert_eq!(subplot_choices(&d, ids[2]), [From, Arrows, Slopes, Particles, Equilibria]);
     assert_eq!(
         texts(&add_subplot(&d, ids[2], Particles, [document::DEFAULT_RANGE; 3]).doc)[3],
         "    particles phase"
