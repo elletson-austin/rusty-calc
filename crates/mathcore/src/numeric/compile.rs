@@ -19,7 +19,7 @@ use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, SumKind, Var, 
 use crate::lang::number::Number;
 
 use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
-use crate::numeric::root_sum::{RootSumNode, eval_root_sum, lower_root_sum, root_sum_cost};
+use crate::numeric::root_sum::{Range, RootSumNode, eval_root_sum, lower_root_sum, root_sum_cost};
 use crate::numeric::scalar::Scalar;
 
 /// The most node evaluations one point may take. Each nested `integrate()` multiplies its
@@ -556,12 +556,20 @@ fn lower_sum_over_roots(poly: &Expr, var: &Var, body: &Expr, scope: &[String]) -
         slots[slot] = x;
         Ok(eval_node(&f.root, &mut slots))
     };
-    let sum = lower_root_sum(poly, var, &body, scope, &value_at)?;
+    let mut sum = lower_root_sum(poly, var, &body, scope, &value_at)?;
     let mut atoms = Vec::new();
     for atom in sum.atoms() {
         let f = compile(atom, &inputs)?;
         atoms.push(AtomNode { node: f.root, slot_count: f.slot_count });
     }
+    // the atoms over a range of one input (I3i: a log's argument followed along it)
+    let sizes: Vec<usize> = atoms.iter().map(|a| node_cost(&a.node) as usize).collect();
+    let bounds = |i: usize, slot: usize, x: Range| {
+        let mut ranges = vec![Range::constant(0.0); atoms[i].slot_count.max(scope.len())];
+        ranges[slot] = x;
+        eval_node(&atoms[i].node, &mut ranges)
+    };
+    sum.unwind(&sizes, &bounds)?;
     Ok(Node::RootSum(Box::new(CompiledRootSum { sum, atoms })))
 }
 

@@ -30,9 +30,16 @@
 //!    continuous: for each α, S(α, ·)'s imaginary part is a single monomial b·m(x) (every
 //!    other coefficient real), where m's factors are x, ln x, atan x or eˣ, whose zeros are
 //!    known (0, 1, 0, none), and at each zero of m inside the atoms' domain Re S > 0, so the
-//!    curve S(α, x) never meets the negative reals. Otherwise it's an error when compiling,
-//!    saying that the branch can't be shown continuous.
+//!    curve S(α, x) never meets the negative reals.
+//!
+//! 3. *Several generators, not shown continuous* (ln(ln x − α·(x + atan x))): the argument of
+//!    S(α, x) is followed along the line from base points (`unwind.rs`). It needs one input,
+//!    and atoms the evaluator can bound on an interval (+ − × ÷, powers, ln, exp, atan, sqrt,
+//!    abs); otherwise it's an error when compiling, saying why the branch can't be told.
 
+mod unwind;
+
+use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use crate::cas::calculus::{diff, substitute};
@@ -44,6 +51,9 @@ use crate::lang::expr::{BinOp, Constant, Expr, Func, Var, children, free_vars};
 use crate::numeric::complex::Complex;
 use crate::numeric::roots::{MAX_ROOTS_DEGREE, roots};
 use crate::numeric::scalar::Scalar;
+
+pub(crate) use unwind::Range;
+use unwind::{Boxed, Stopped, Table, Work, bounded};
 
 /// A root sum, compiled: the roots, the atoms, and the body to evaluate at each root.
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +71,83 @@ impl RootSumNode {
     pub(crate) fn atoms(&self) -> &[Expr] {
         &self.atoms
     }
+    /// The most units of work all the paths of one root sum take when compiling: a unit is
+    /// a node of an atom or a term of S, once over a step.
+    const UNWIND_WORK: usize = 4_000_000;
+
+    /// Follows the argument of each ln that needs it (module doc, 3). `bounds(i, slot, x)`
+    /// is atom i with the input in `slot` over the range x, and `sizes[i]` its nodes. An
+    /// error where no path starts, or the work runs out.
+    pub(crate) fn unwind(
+        &mut self,
+        sizes: &[usize],
+        bounds: &dyn Fn(usize, usize, Range) -> Range,
+    ) -> Result<()> {
+        unwind_node(&mut self.body, sizes, bounds, &mut Work(Self::UNWIND_WORK))
+    }
+}
+
+fn unwind_node(
+    node: &mut CNode,
+    sizes: &[usize],
+    bounds: &dyn Fn(usize, usize, Range) -> Range,
+    work: &mut Work,
+) -> Result<()> {
+    match node {
+        CNode::Const(_) | CNode::Root | CNode::Slot(_) | CNode::Atom(_) => Ok(()),
+        CNode::Neg(a) | CNode::Pow(a, _) => unwind_node(a, sizes, bounds, work),
+        CNode::Bin(_, a, b) => {
+            unwind_node(a, sizes, bounds, work)?;
+            unwind_node(b, sizes, bounds, work)
+        }
+        CNode::Ln(at) => {
+            for ln in at {
+                match ln {
+                    LnAt::Constant(_) | LnAt::One { .. } | LnAt::Many { .. } => {}
+                    LnAt::Unwound { atoms, terms, slot, table } => {
+                        let s = |a: f64, b: f64| {
+                            let x = Range::between(a, b);
+                            let values: Vec<Range> = atoms.iter().map(|&i| bounds(i, *slot, x)).collect();
+                            Boxed::sum(terms.iter().map(|(e, c)| (*c, product(e, |w| values[w]))))
+                        };
+                        let cost = terms.len() + atoms.iter().map(|&i| sizes[i]).sum::<usize>();
+                        *table = Table::build(&s, cost, work).map_err(|stopped| {
+                            MathError::new(match stopped {
+                                Stopped::Nowhere => {
+                                    "rootsum can't be evaluated: can't tell the branch of its ln (its argument is 0, too near 0 or can't be bounded wherever a path would start)"
+                                }
+                                Stopped::TooCostly => {
+                                    "rootsum can't be evaluated: can't tell the branch of its ln, following its argument is too costly"
+                                }
+                            })
+                        })?;
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Π wᵢ^eᵢ, `value(i)` the i-th generator of the ln.
+fn product<S: Scalar>(exponents: &[usize], value: impl Fn(usize) -> S) -> S {
+    let mut product = S::constant(1.0);
+    for (i, &e) in exponents.iter().enumerate() {
+        for _ in 0..e {
+            product = product * value(i);
+        }
+    }
+    product
+}
+
+/// S(α, x), from the generators' values.
+fn polynomial<S: Scalar>(which: &[usize], terms: &[(Vec<usize>, Complex<f64>)], atoms: &[S]) -> Complex<S> {
+    let mut value = Complex::real(S::constant(0.0));
+    for (exponents, c) in terms {
+        let product = product(exponents, |i| atoms[which[i]]);
+        value = value + Complex::new(S::constant(c.re) * product, S::constant(c.im) * product);
+    }
+    value
 }
 
 /// The body, lowered: like `Node`, complex-valued.
@@ -91,6 +178,9 @@ enum LnAt {
     One { atom: usize, ln_lead: Complex<f64>, roots: Vec<Complex<f64>> },
     /// S(α, ·) = Σ c·Πᵢ wᵢ^eᵢ, with the principal log (shown continuous when compiling).
     Many { atoms: Vec<usize>, terms: Vec<(Vec<usize>, Complex<f64>)> },
+    /// The same S, with its argument followed along the input in `slot` (module doc, 3):
+    /// `table` is filled by `RootSumNode::unwind`, once the atoms are compiled.
+    Unwound { atoms: Vec<usize>, terms: Vec<(Vec<usize>, Complex<f64>)>, slot: usize, table: Table },
 }
 
 /// Below this, a root's imaginary part counts as 0 (relative to its size).
@@ -317,11 +407,30 @@ impl Lowering<'_> {
                     roots(&values).ok_or_else(|| cannot("an ln whose polynomial's roots weren't found"))?;
                 Ok(LnAt::One { atom: atoms[0], ln_lead: lead.ln(), roots })
             }
-            2.. => {
-                self.show_continuous(generators, &terms)?;
-                Ok(LnAt::Many { atoms: atoms.to_vec(), terms })
-            }
+            2.. => Ok(self.several(generators, atoms, terms)?),
         }
+    }
+
+    /// S in several generators: the principal log where it's shown continuous, else its
+    /// argument followed along their one input, when the path can bound them; else why the
+    /// principal log can't be trusted.
+    fn several(
+        &self,
+        generators: &[Expr],
+        atoms: &[usize],
+        terms: Vec<(Vec<usize>, Complex<f64>)>,
+    ) -> Result<LnAt> {
+        let atoms = atoms.to_vec();
+        let Err(unshown) = self.show_continuous(generators, &terms) else {
+            return Ok(LnAt::Many { atoms, terms });
+        };
+        let inputs: BTreeSet<String> = generators.iter().flat_map(free_vars).collect();
+        let (Some(input), 1) = (inputs.first(), inputs.len()) else { return Err(unshown) };
+        if !generators.iter().all(boundable) {
+            return Err(unshown);
+        }
+        let slot = self.slot(input);
+        Ok(LnAt::Unwound { atoms, terms, slot, table: Table::default() })
     }
 
     /// Checks that S(α, ·) = Σ c·Πwᵢ^eᵢ never meets the negative reals (module doc, 2).
@@ -372,11 +481,8 @@ impl Lowering<'_> {
             if value.re.is_nan() || value.im.is_nan() {
                 continue; // outside the domain
             }
-            if value.abs() <= 1e-9 * size {
-                continue; // S = 0 there: a log singularity of the answer, as a real root of S is
-            }
             if value.re <= 1e-9 * size {
-                return Err(undecided("it crosses the negative reals"));
+                return Err(undecided("it reaches 0 or the negative reals"));
             }
         }
         Ok(())
@@ -399,6 +505,23 @@ fn is_plain(e: &Expr) -> bool {
         | Expr::Piecewise { .. }
         | Expr::Guarded(..) => false,
     }
+}
+
+/// Whether the evaluator on ranges bounds `g`: + − × ÷, powers, and the functions
+/// `unwind.rs` knows.
+fn boundable(g: &Expr) -> bool {
+    let own = match g {
+        Expr::Num(_) | Expr::Const(_) | Expr::Var(_) | Expr::Neg(_) | Expr::Bin(..) => true,
+        Expr::Call(f, _) => bounded(*f),
+        Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => false,
+    };
+    own && children(g).into_iter().all(boundable)
 }
 
 /// Where the generator `g` is 0: `Some(Some(x))` at x, `Some(None)` nowhere, `None` unknown.
@@ -524,18 +647,9 @@ fn eval_c<S: Scalar>(node: &CNode, j: usize, roots: &[Complex<f64>], slots: &[S]
         CNode::Ln(at) => match &at[j] {
             LnAt::Constant(c) => Complex::constant(*c),
             LnAt::One { atom, ln_lead, roots } => continuous_ln(*ln_lead, roots, atoms[*atom]),
-            LnAt::Many { atoms: which, terms } => {
-                let mut value = Complex::real(S::constant(0.0));
-                for (exponents, c) in terms {
-                    let mut product = S::constant(1.0);
-                    for (&w, &e) in which.iter().zip(exponents) {
-                        for _ in 0..e {
-                            product = product * atoms[w];
-                        }
-                    }
-                    value = value + Complex::new(S::constant(c.re) * product, S::constant(c.im) * product);
-                }
-                principal_ln(value)
+            LnAt::Many { atoms: which, terms } => principal_ln(polynomial(which, terms, atoms)),
+            LnAt::Unwound { atoms: which, terms, slot, table } => {
+                unwound_ln(table, slots[*slot], polynomial(which, terms, atoms))
             }
         },
     }
@@ -556,6 +670,18 @@ fn continuous_ln<S: Scalar>(ln_lead: Complex<f64>, roots: &[Complex<f64>], w: S)
         value = value + Complex::new(modulus, arg);
     }
     value
+}
+
+/// ln of `s` = S(x) on the branch `table` followed (module doc, 3): undefined where no path
+/// reached x. The argument is the knot's, turned by the principal Arg of S against its
+/// direction there, which carries the derivative.
+fn unwound_ln<S: Scalar>(table: &Table, x: S, s: Complex<S>) -> Complex<S> {
+    let Some(knot) = table.knot(x.value()) else {
+        return Complex::new(S::undefined(), S::undefined());
+    };
+    let against = Complex::constant(Complex::new(knot.direction.re, -knot.direction.im));
+    let modulus = principal_ln(s).re;
+    Complex::new(modulus, S::constant(knot.theta) + principal_ln(s * against).im)
 }
 
 /// The principal logarithm, with derivatives: ln|g| + i·arg g, arg by the half angle
@@ -592,6 +718,7 @@ fn c_cost(node: &CNode) -> f64 {
                     LnAt::Constant(_) => 0,
                     LnAt::One { roots, .. } => roots.len(),
                     LnAt::Many { terms, .. } => terms.len() * 2,
+                    LnAt::Unwound { terms, .. } => terms.len() * 2 + 8,
                 })
                 .max()
                 .unwrap_or(0) as f64

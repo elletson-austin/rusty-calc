@@ -1874,3 +1874,25 @@ fn exact_definite_integrals_of_hostile_denominators_are_bounded() {
         assert!(answered.is_ok(), "{f}");
     }
 }
+
+#[test]
+fn unwound_logs_of_hostile_arguments_answer_or_refuse() {
+    // I3i: the argument of each ln is followed when compiling, under one work limit: high
+    // degree, many terms, many logs, atoms that overflow or turn fast
+    on_small_stack(120, || {
+        let start = std::time::Instant::now();
+        let many: Vec<String> = (1..40).map(|k| format!("z*ln(ln(x) + z*(x - {k}) + z^2*atan(x))")).collect();
+        for text in [
+            "rootsum(z^64 + z + 1, z, z*ln(ln(x) - z*(x + atan(x))))".to_owned(),
+            "rootsum(z^3 - z - 1, z, z*ln((ln(x) + z*x + atan(x))^12))".to_owned(),
+            "rootsum(z^3 - z - 1, z, z*ln(e^(e^(e^x)) - z*(x + atan(x))))".to_owned(),
+            "rootsum(z^3 - z - 1, z, z*ln((x - 1)^40 - z*ln(x)^40))".to_owned(),
+            format!("rootsum(z^12 + z + 1, z, {})", many.join(" + ")),
+        ] {
+            if let Ok(f) = compile(&parse(&text).unwrap(), &["x"]) {
+                let _ = f.eval(&[0.5]);
+            }
+        }
+        assert!(start.elapsed().as_secs() < 90, "{:?}", start.elapsed());
+    });
+}

@@ -1101,3 +1101,42 @@ neighbours differ by no more than the integrand's slope allows (no jump of a bra
 - **Limits.** At most three generators in one ln, at most 64² monomials, degree ≤ 64 in each.
 - **What changed in old tests:** `ln(z*x*y)` now says "several inputs"; `sum(…)` and `ln(1/x)` in
   a body (no z) evaluate; stress's `x^65` in an ln is an atom, so evaluates.
+
+## I3i mixed generators as built (2026-12-21)
+
+A rootsum whose ln mixes several functions of x (`ln(ln x − α(x + atan x))`) evaluates where
+the principal log can't be shown continuous: the argument of S(α, x) is followed along the
+line (`numeric/root_sum/unwind.rs`). The proof of I3i stays first, so its answers are as
+they were.
+
+- **A step is certified, not sampled.** A step [a, b] is taken only when the box holding
+  S([a, b]) is off 0: it then lies in a half-plane, so arg turns by less than π and the turn
+  is Arg(S(b)/S(a)). No crossing of the negative reals can be missed. The box comes from the
+  evaluator itself run on `Range`, an outward-rounded f64 interval implementing `Scalar`
+  (+ − × ÷, powers, ln, exp, atan, sqrt, abs; `exact::Interval` is rational and would have
+  needed its own walk over `Expr`). A step whose box holds 0 is halved.
+- **Done once, when compiling.** The walks' knots (x, S's direction, arg) are kept; a value
+  at x is the knot below's arg turned by Arg of S(x) against it (which carries the dual's
+  derivative). So F(x) depends on x alone, and evaluating costs a binary search.
+- **Base points.** ±1, ±1/2, ±2, ±1/32, ±8, ±64, ±1024, in that order, each skipped if an
+  earlier walk reached it; a walk that reaches a neighbouring run is joined to it on one
+  branch. Separate domains (beyond a singularity) get their own constants.
+- **A zero of S is stepped over** where S points the same way or the opposite one just past
+  it (S ≈ a(x − x₀)ᵏ): arg carries on with that sign dropped, the branch of ln|x − x₀|. So
+  where the singularities of the logs cancel (g = ln x, h = x − 1 at 1: Σα = 0) the plot is
+  continuous. Closer to 0 than about 1e-12 counts as 0. Any other turn isn't stepped over.
+- **Found: the proven case jumped.** I3i took "S = 0 where Im S = 0" as continuous; it isn't
+  for a complex α: ln(x − α·atan x) at 0 (the integrand of g = x, h = atan x, continuous
+  there) jumped by 3.5 in the plot. Such a zero is now followed like the rest.
+- **Three kinds.** Where no walk reaches (outside the atoms' domain, past a zero that isn't
+  stepped over, |x| ≥ 1e12, where an atom overflows) the value is NaN. Compiling fails with
+  "can't tell the branch of its ln" when nothing is reached or the work runs out; with "can't
+  be shown continuous (why)", as before, for several inputs or an atom with no interval
+  bound (sin, sum, …).
+- **Limits.** 4·10⁶ units of work (atom nodes and terms, per step tried) for all the lns of a
+  rootsum; 2¹⁵ steps tried a direction from a base point; the least step 1e-13·(1 + |x|).
+  Expanded powers lose digits near a zero (the box widens by dependency and the steps
+  shrink): ln((ln x − α(x − 2))⁴) takes 6000 knots where the first power takes about 100.
+- **Tests.** `tests/rootsum_tower.rs` (Σα ln(g − αh) with g, h in different functions, whose
+  derivative is written out rationally), a property (F(b) − F(a) = ∫ of the derivative,
+  which holds no ln) and a stress case.

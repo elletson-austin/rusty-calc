@@ -83,13 +83,6 @@ fn a_rootsum_typed_by_hand_is_real_and_continuous() {
 }
 
 #[test]
-fn a_branch_that_cannot_be_shown_continuous_is_refused_with_a_reason() {
-    // the imaginary part of x² + z·x + z² ... has several terms: can't tell, not a wrong number
-    let e = compile(&p("rootsum(z^3 - z - 1, z, ln(z*x*ln(x) + z^2 + x + 1))"), &["x"]).unwrap_err();
-    assert!(e.message.contains("continuous"), "{}", e.message);
-}
-
-#[test]
 fn atan_over_negative_x_and_the_substitution_route() {
     check(
         "((2*x*atan(x) + 3*x^2)/(1 + x^2) - 2*atan(x)^2 - 3*x*atan(x))/(atan(x)^3 - x^2*atan(x) - x^3)",
@@ -98,4 +91,91 @@ fn atan_over_negative_x_and_the_substitution_route() {
     );
     // I3c2's route (u = ln x): a single ln x in the log's argument
     check("1/(x*(ln(x)^3 - ln(x) - 1))", &[0.5, 2.0, 5.0], (0.05, 3.5));
+}
+
+#[test]
+fn a_branch_that_cannot_be_told_is_refused_with_a_reason() {
+    // several terms in the imaginary part, and no way to follow the argument: sin has no
+    // bound over a step, and a second input leaves no line to follow
+    for (text, inputs) in [
+        ("rootsum(z^3 - z - 1, z, ln(z*x*sin(x) + z^2 + x + 1))", vec!["x"]),
+        ("rootsum(z^3 - z - 1, z, ln(z*y*ln(x) + z^2 + x + 1))", vec!["x", "y"]),
+    ] {
+        let e = compile(&p(text), &inputs).unwrap_err();
+        assert!(e.message.contains("continuous"), "{}", e.message);
+    }
+    // the argument is defined nowhere a path would start
+    let e = compile(&p("rootsum(z^3 - z - 1, z, ln(z*ln(-1 - x^2) + z^2*ln(-2 - x^2) + x))"), &["x"])
+        .unwrap_err();
+    assert!(e.message.contains("can't tell the branch"), "{}", e.message);
+}
+
+/// Σ α·ln(g − α·h) over the roots of z³ − z − 1 differentiates to
+/// (g′(2g + 3h)h − h′(2g² + 3gh))/(g³ − gh² − h³): that integrand, for g and h in different
+/// functions of x, so that the log's argument mixes them (refused before the unwound log).
+fn mixed(g: &str, dg: &str, h: &str, dh: &str) -> String {
+    format!(
+        "(({dg})*(2*({g}) + 3*({h}))*({h}) - ({dh})*(2*({g})^2 + 3*({g})*({h})))/(({g})^3 - ({g})*({h})^2 - ({h})^3)"
+    )
+}
+
+#[test]
+fn two_terms_in_the_imaginary_part() {
+    // Im(ln x − α(x + atan x)) has x and atan x
+    check(&mixed("ln(x)", "1/x", "x + atan(x)", "1 + 1/(1 + x^2)"), &[0.5, 2.0, 4.0], (0.02, 8.0));
+    check(&mixed("ln(x)", "1/x", "x - 1", "1"), &[0.5, 2.0, 4.0], (0.02, 8.0));
+    check(&mixed("x", "1", "e^x + x", "e^x + 1"), &[-3.0, 0.5, 2.0], (-6.0, 6.0));
+}
+
+#[test]
+fn an_argument_that_crosses_the_negative_reals() {
+    // at x = 1 (where ln x = 0) each is a negative number: the principal log would jump there
+    check(&mixed("x - 2", "1", "ln(x)", "1/x"), &[0.5, 2.0, 4.0], (0.02, 8.0));
+    check(&mixed("-x", "-1", "ln(x)", "1/x"), &[0.5, 2.0, 4.0], (0.02, 8.0));
+    check(&mixed("atan(x) - 1", "1/(1 + x^2)", "x", "1"), &[-3.0, 0.5, 2.0], (-6.0, 6.0));
+    check(&mixed("e^x", "e^x", "x + 1", "1"), &[-3.0, 0.5, 2.0], (-6.0, 6.0));
+}
+
+#[test]
+fn an_argument_that_winds_more_than_once() {
+    // ln((ln x − α(x − 2))⁴) turns four times as far: it differs from 4·ln(…) by a constant
+    let four = compile(&p("rootsum(z^3 - z - 1, z, z*ln((ln(x) - z*(x - 2))^4))"), &["x"]).unwrap();
+    let one = compile(&p("4*rootsum(z^3 - z - 1, z, z*ln(ln(x) - z*(x - 2)))"), &["x"]).unwrap();
+    let constant = four.eval(&[1.0]) - one.eval(&[1.0]);
+    for i in 1..=2000 {
+        let x = 0.004 * f64::from(i);
+        // the real root's ln has a singularity where ln x = α(x − 2), near 2.768, where S⁴
+        // written out loses its digits
+        if (x - 2.768).abs() < 0.05 {
+            continue;
+        }
+        let (a, b) = (four.eval(&[x]), one.eval(&[x]));
+        assert_close(a - b, constant, 1e-6, 1e-6);
+    }
+    // the far ends of the domain are reached
+    for x in [1e-9, 1e-3, 1e3, 1e9] {
+        assert!(four.eval(&[x]).is_finite(), "{x}");
+    }
+}
+
+#[test]
+fn a_value_depends_on_x_alone() {
+    // the same number whatever order the points come in, and from a fresh compile; NaN
+    // outside the atoms' domain
+    let text = "rootsum(z^3 - z - 1, z, z*ln(x - 2 - z*ln(x)))";
+    let (f, g) = (compile(&p(text), &["x"]).unwrap(), compile(&p(text), &["x"]).unwrap());
+    let points = [7.5, 0.01, 1.0, 1.0001, 300.0, 0.3];
+    let forward: Vec<f64> = points.iter().map(|&x| f.eval(&[x])).collect();
+    let backward: Vec<f64> = points.iter().rev().map(|&x| g.eval(&[x])).collect();
+    assert!(forward.iter().zip(backward.iter().rev()).all(|(a, b)| a.to_bits() == b.to_bits()));
+    assert!(f.eval(&[-1.0]).is_nan() && f.eval(&[0.0]).is_nan());
+}
+
+#[test]
+fn a_zero_of_the_argument_where_the_logs_cancel_is_stepped_over() {
+    // at x = 1, g = h = 0: every ln has a singularity, the sum none (the roots add to 0).
+    // At x = 0, the same for g = x, h = atan x, and for h = x, g = atan x
+    check(&mixed("ln(x)", "1/x", "x - 1", "1"), &[0.5, 2.0], (0.6, 1.503));
+    check(&mixed("x", "1", "atan(x)", "1/(1 + x^2)"), &[-2.0, 2.0], (-3.0, 3.003));
+    check(&mixed("atan(x)", "1/(1 + x^2)", "x", "1"), &[-2.0, 2.0], (-3.0, 3.003));
 }

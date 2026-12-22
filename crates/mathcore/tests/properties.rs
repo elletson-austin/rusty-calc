@@ -3789,3 +3789,42 @@ proptest! {
         prop_assert!((value - numeric).abs() <= 1e-7 * (1.0 + numeric.abs()), "∫ {} from {} by {}: exact {} = {} vs {}", f, a, w, exact, value, numeric);
     }
 }
+
+// ---- the unwound log (I3i, mixed generators; docs/design/cas/i3-risch.md) ----
+
+/// Simpson's rule with n (even) intervals.
+fn simpson(f: &mathcore::Compiled, a: f64, b: f64, n: u32) -> f64 {
+    let h = (b - a) / f64::from(n);
+    let mut sum = f.eval(&[a]) + f.eval(&[b]);
+    for i in 1..n {
+        sum += f64::from(2 + 2 * (i % 2)) * f.eval(&[a + h * f64::from(i)]);
+    }
+    sum * h / 3.0
+}
+
+proptest! {
+    /// A rootsum whose ln mixes ln x, x and atan x changes over [a, b] by the integral of its
+    /// derivative (which has no ln, so no branch): the logs' arguments are followed, never
+    /// cut. Skipped where the integral doesn't settle (a singularity in [a, b]).
+    #[test]
+    fn an_unwound_rootsum_changes_by_the_integral_of_its_derivative(
+        b in -3i32..=3, c in -3i32..=3, d in -3i32..=3, e in -2i32..=2,
+        a in 0.1f64..5.0, width in 0.05f64..3.0,
+    ) {
+        let text = format!(
+            "rootsum(z^3 - z - 1, z, z*ln(ln(x) + z*({b}*x + {c}*atan(x) + {d}) + {e}*z^2*x))"
+        );
+        let found = parse(&text).unwrap();
+        // refused only where it can't be told: nowhere off 0
+        let Ok(big_f) = compile(&found, &["x"]) else { return Ok(()) };
+        let derivative = compile(&diff(&found, "x").unwrap(), &["x"]).unwrap();
+        let end = a + width;
+        let (coarse, fine) = (simpson(&derivative, a, end, 1000), simpson(&derivative, a, end, 2000));
+        let unsettled = (coarse - fine).abs();
+        if unsettled.is_nan() || unsettled > 1e-9 * (1.0 + fine.abs()) {
+            return Ok(());
+        }
+        let change = big_f.eval(&[end]) - big_f.eval(&[a]);
+        prop_assert!((change - fine).abs() <= 1e-6 * (1.0 + fine.abs()), "{}: {} vs {} on [{}, {}]", text, change, fine, a, end);
+    }
+}
