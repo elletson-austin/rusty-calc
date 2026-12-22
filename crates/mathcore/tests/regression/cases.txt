@@ -158,3 +158,5 @@ show; integrate(x*sin(x)^2, x, 0, pi)
 show; sin(x)^2 + cos(x)^2
 show; sin(x)^4 - cos(x)^4
 show; (1 - cos(x)^2)/sin(x)
+show; ln(2) + ln(3)
+show; integrate(1/(x^2 - 1), x, 2, 3)

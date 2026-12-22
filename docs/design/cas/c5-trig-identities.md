@@ -63,3 +63,23 @@ to `cos(x)^3/3 - cos(x)`, hence decision 2's second half.
 
 Checked by: `mathcore/tests/simplify.rs` (the C5 section), `properties.rs`
 (`trig_identities_keep_the_value`), `stress.rs` (`trig_identities_are_bounded`).
+
+## Logs of exact numbers
+
+Added the same day: `∫₂³ 1/(x² − 1)` printed `-ln(1/3)/2 + ln(0.5)/2`; it's `ln(1.5)/2`.
+The same place as the trig identity (`cas/logs.rs`, called from `identities.rs`'s walk).
+
+**Normal form** (chosen while building, for the user's review): the terms of a sum that are an
+exact fraction times ln r, r an exact positive number, become one term g·ln P: g the gcd of
+the fractions, P the product of the rᵢ^(aᵢ/g), and P ≥ 1 (the sign goes to g). So
+`ln(2)/2 + ln(3)/3` is `ln(72)/6`, `ln(2) - ln(3)` is `-ln(1.5)`, `ln(8) - 3*ln(2)` is 0.
+`log` is the natural log here, so it combines too and prints as `ln`.
+
+Left apart: a single log (`3*ln(2)`, `ln(1/3)`), logs of anything with a variable (ln x +
+ln y isn't ln(xy) where both are negative) or of a number that isn't an exact positive one,
+a coefficient that isn't an exact number (`x*ln(2) + x*ln(3)`, `pi*ln(2)`), and past the
+bounds: 32 terms, exponents to 64, P about 64 bits (so the number printed stays readable).
+
+Checked by: `simplify.rs` (the logs section), `properties.rs`
+(`combined_logs_keep_the_value`), `stress.rs` (`combining_logs_is_bounded`), regression
+lines; one answer in `integrate.rs` changed to `ln(1.5)/2`.

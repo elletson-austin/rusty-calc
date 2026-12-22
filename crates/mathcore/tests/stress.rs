@@ -2056,3 +2056,22 @@ fn trig_identities_are_bounded() {
         }
     });
 }
+
+#[test]
+fn combining_logs_is_bounded() {
+    // many logs, coprime denominators, huge arguments and coefficients: combined or left
+    // apart, quickly
+    on_small_stack(60, || {
+        let many: Vec<String> = (2..99).map(|k| format!("ln({k})/{k}")).collect();
+        for text in [
+            many.join(" + "),
+            "ln(10^300 + 1)*64 + ln(3)".to_owned(),
+            "ln(2)/(10^300 + 1) + ln(3)".to_owned(),
+            "10^300*ln(2) - 10^300*ln(3)".to_owned(),
+        ] {
+            if let Ok(e) = parse(&text) {
+                let _ = mathcore::simplify(&e);
+            }
+        }
+    });
+}

@@ -4047,3 +4047,26 @@ proptest! {
         prop_assert_eq!(&simplify(&once).expr, &once, "{}", text);
     }
 }
+
+proptest! {
+    /// A sum of fractions times logs of positive fractions, combined or left apart, keeps
+    /// its value, and simplifying it again changes nothing.
+    #[test]
+    fn combined_logs_keep_the_value(
+        terms in prop::collection::vec((-6i32..=6, 1i32..=6, 1i32..=40, 1i32..=40), 1..6),
+    ) {
+        let text = terms
+            .iter()
+            .map(|(a, b, p, q)| format!("({a}/{b})*ln({p}/{q})"))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let expected: f64 = terms
+            .iter()
+            .map(|&(a, b, p, q)| f64::from(a) / f64::from(b) * (f64::from(p) / f64::from(q)).ln())
+            .sum();
+        let once = simplify(&parse(&text).unwrap()).expr;
+        let found = compile(&once, &[]).unwrap().eval(&[]);
+        prop_assert!((found - expected).abs() <= 1e-9 * (1.0 + expected.abs()), "{} → {}: {} vs {}", text, once, found, expected);
+        prop_assert_eq!(&simplify(&once).expr, &once, "{}", text);
+    }
+}

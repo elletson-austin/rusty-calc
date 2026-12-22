@@ -242,3 +242,36 @@ fn simplifying_a_reduced_form_again_changes_nothing() {
     let text = format!("(sin(x) + cos(2*y))*(sin(x) - cos(2*y)) + {zero}");
     assert_eq!(s(&text), "sin(x)^2 - cos(2*y)^2");
 }
+
+// ---- logs of exact numbers combine ----
+
+#[test]
+fn logs_of_positive_numbers_combine() {
+    assert_eq!(s("ln(2) + ln(3)"), "ln(6)");
+    assert_eq!(s("ln(0.5)/2 - ln(1/3)/2"), "ln(1.5)/2");
+    assert_eq!(s("ln(2) - ln(3)"), "-ln(1.5)");
+    assert_eq!(s("x + ln(2) + ln(3)"), "x + ln(6)");
+    assert_eq!(s("ln(8) - 3*ln(2)"), "0");
+    assert_eq!(s("ln(1/2) + ln(1/3)"), "-ln(6)");
+    assert_eq!(s("ln(2)/2 + ln(3)/3"), "ln(72)/6");
+    assert_eq!(s("log(2) + ln(5)"), "ln(10)");
+    assert_eq!(s("x*(ln(2) + ln(3))"), "x*ln(6)");
+}
+
+#[test]
+fn other_logs_stay_apart() {
+    for same in [
+        "ln(x) + ln(2)",
+        "ln(x) + ln(y)",
+        "3*ln(2)",
+        "ln(-2) + ln(-3)",
+        "ln(2)*ln(3) + ln(5)",
+        "ln(2) + pi*ln(3)",
+        // past the bounds: the power of 2 would be 1000
+        "1000*ln(2) + ln(3)",
+    ] {
+        let e = parse(same).unwrap();
+        let found = simplify(&e).expr;
+        assert!(found.to_string().matches("ln").count() == same.matches("ln").count(), "{same} → {found}");
+    }
+}

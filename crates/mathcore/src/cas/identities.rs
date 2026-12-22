@@ -1,5 +1,6 @@
 //! Identities simplify applies on top of the canonical form
-//! (docs/design/cas/c5-trig-identities.md): sin²u + cos²u = 1.
+//! (docs/design/cas/c5-trig-identities.md): sin²u + cos²u = 1, and logs of exact numbers
+//! combined (`logs.rs`).
 //!
 //! sin u and cos u are two variables s and c of a polynomial, reduced modulo s² + c² − 1:
 //! c² → 1 − s² (the form in s) or s² → 1 − c² (the form in c). A form is taken only where
@@ -21,6 +22,7 @@
 use std::collections::BTreeMap;
 
 use crate::cas::canon::Canon;
+use crate::cas::logs;
 use crate::lang::expr::{BinOp, Expr, Func, children, size};
 use crate::lang::number::Number;
 
@@ -39,7 +41,7 @@ const MAX_ROUNDS: usize = 4;
 
 /// `e` with the identities applied where that makes it smaller; `None` when nothing does.
 pub(crate) fn applied(e: &Expr) -> Option<Expr> {
-    if !has_trig(e) {
+    if !has_work(e) {
         return None;
     }
     let mut left = MAX_SITES;
@@ -56,6 +58,12 @@ pub(crate) fn applied(e: &Expr) -> Option<Expr> {
 /// ln(x + sin²x + cos²x) is the one on ln(x + 1).
 pub(crate) fn canon(c: &Canon) -> Canon {
     c.to_expr().and_then(|e| applied(&e)).and_then(|e| Canon::of(&e)).unwrap_or_else(|| c.clone())
+}
+
+/// Whether there is anything an identity could apply to: a sine, a cosine or a log.
+fn has_work(e: &Expr) -> bool {
+    matches!(e, Expr::Call(Func::Sin | Func::Cos | Func::Ln | Func::Log, _))
+        || children(e).into_iter().any(has_work)
 }
 
 fn has_trig(e: &Expr) -> bool {
@@ -91,11 +99,17 @@ fn walk(e: &Expr, left: &mut usize) -> Expr {
 /// One sum (or product), reduced where that makes it smaller.
 #[inline(never)]
 fn site(e: Expr, left: &mut usize) -> Expr {
-    if *left == 0 || !has_trig(&e) {
+    if *left == 0 || !has_work(&e) {
         return e;
     }
     *left -= 1;
     let mut best = e;
+    if let Some(found) = Canon::of(&best).and_then(|c| logs::combined(&c)).and_then(|c| c.to_expr()) {
+        best = found;
+    }
+    if !has_trig(&best) {
+        return best;
+    }
     for _ in 0..MAX_ROUNDS {
         match smaller(&best) {
             Some(found) => best = found,
