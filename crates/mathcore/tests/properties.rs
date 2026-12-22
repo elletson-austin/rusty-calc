@@ -3828,3 +3828,75 @@ proptest! {
         prop_assert!((change - fine).abs() <= 1e-6 * (1.0 + fine.abs()), "{}: {} vs {} on [{}, {}]", text, change, fine, a, end);
     }
 }
+
+// Equilibria (docs/design/equilibria.md): every equilibrium found makes F = 0, exactly for
+// the exact ones and to rounding for the numeric search's; the answer is deterministic.
+
+/// c0 + c1·x + c2·y + c3·x² + c4·x·y + c5·y², from six coefficients.
+fn quadratic_rate(c: &[i64]) -> String {
+    let monomials = ["1", "x", "y", "x^2", "x*y", "y^2"];
+    let terms: Vec<String> =
+        c.iter().zip(monomials).filter(|(c, _)| **c != 0).map(|(c, m)| format!("({c})*{m}")).collect();
+    if terms.is_empty() { "0".to_string() } else { terms.join(" + ") }
+}
+
+proptest_divided! { 8;
+    // an eighth of the cases: the exact solve of two quadratics is the slow part
+
+    /// Exact equilibria are equilibria: each point of a random quadratic system's exact answer,
+    /// put in both rates, simplifies to exactly 0 (and evaluates within rounding of 0).
+    #[test]
+    fn exact_equilibria_make_the_field_zero_exactly(c in prop::collection::vec(-3i64..4, 12)) {
+        let (p, q) = (quadratic_rate(&c[..6]), quadratic_rate(&c[6..]));
+        let text = format!("x' = {p}, y' = {q}");
+        let system = mathcore::parse_ode_with(&text, &Definitions::default()).unwrap();
+        let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return Ok(()) };
+        if let Ok(found) = equilibria.exact() {
+            prop_assert_eq!(&equilibria.exact().unwrap(), &found);
+            for point in &found.points {
+                prop_assert!(point.indices.is_empty(), "{}: a family in a polynomial system", text);
+                let values: std::collections::BTreeMap<String, Expr> =
+                    [("x".to_string(), point.at[0].clone()), ("y".to_string(), point.at[1].clone())].into();
+                // exactly 0 where the point is rational; where it has radicals `simplify`
+                // can't always show it (√(√2 + 1)² stays), so it's 0 to rounding there
+                let rational = point.at.iter().all(|c| matches!(simplify(c).expr, Expr::Num(Number::Exact(_))));
+                for rate in system.rates() {
+                    let there = simplify(&mathcore::substitute_all(rate, &values).unwrap()).expr;
+                    let float = compile(&there, &[]).unwrap().eval(&[]);
+                    if rational {
+                        prop_assert_eq!(&there, &Expr::int(0), "{}: {} at {:?}", text, rate, point.at);
+                    } else {
+                        prop_assert!(float.abs() < 1e-9, "{}: {} at {:?} is {} (≈ {})", text, rate, point.at, there, float);
+                    }
+                }
+            }
+        }
+    }
+}
+
+proptest! {
+    /// The numeric search's equilibria are in the range, and F is near 0 there: within the
+    /// search's own test (1e-7 of 1 + |F| at its seed, `find_critical.rs`), which a bound on
+    /// |F| over the square stands for (|c| times the largest monomial, plus sin's 1/7).
+    #[test]
+    fn found_equilibria_are_in_the_range_where_the_field_is_zero(
+        c in prop::collection::vec(-3i64..4, 12), lo in -6.0f64..0.0, width in 1.0f64..12.0,
+    ) {
+        let (p, q) = (quadratic_rate(&c[..6]), quadratic_rate(&c[6..]));
+        let text = format!("x' = {p} + sin(x)/7, y' = {q}");
+        let system = mathcore::parse_ode_with(&text, &Definitions::default()).unwrap();
+        let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return Ok(()) };
+        let range = (lo, lo + width);
+        let found = equilibria.find(range, range).unwrap();
+        let (fp, fq) = (compile(&system.rates()[0], &["x", "y"]).unwrap(), compile(&system.rates()[1], &["x", "y"]).unwrap());
+        let largest = range.0.abs().max(range.1.abs()).max(1.0).powi(2);
+        let bound = |c: &[i64]| 1.0 + c.iter().map(|c| c.unsigned_abs() as f64).sum::<f64>() * largest + 1.0 / 7.0;
+        for point in &found.points {
+            let [x, y] = point.at;
+            prop_assert!(x >= range.0 && x <= range.1 && y >= range.0 && y <= range.1, "{}: {:?}", text, point.at);
+            let tolerance = 1.01e-7 * (bound(&c[..6]) + bound(&c[6..]));
+            prop_assert!(fp.eval(&point.at).abs() <= tolerance, "{}: x' at {:?}", text, point.at);
+            prop_assert!(fq.eval(&point.at).abs() <= tolerance, "{}: y' at {:?}", text, point.at);
+        }
+    }
+}

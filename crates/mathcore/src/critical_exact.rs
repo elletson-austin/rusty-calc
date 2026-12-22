@@ -76,12 +76,19 @@ impl ExactCritical {
     /// pair of factors needed solving (no critical points at all).
     #[must_use]
     pub fn method(&self) -> &'static str {
-        match (self.isolation, self.resultants) {
-            (true, true) => "isolation and resultants",
-            (true, false) => "isolation",
-            (false, true) => "resultants",
-            (false, false) => "",
-        }
+        method_words(self.isolation, self.resultants)
+    }
+}
+
+/// The exact method in words, from which of `cas/stationary.rs`'s two answered: shared by
+/// critical points and equilibria (`equilibria.rs`).
+#[must_use]
+pub(crate) fn method_words(isolation: bool, resultants: bool) -> &'static str {
+    match (isolation, resultants) {
+        (true, true) => "isolation and resultants",
+        (true, false) => "isolation",
+        (false, true) => "resultants",
+        (false, false) => "",
     }
 }
 

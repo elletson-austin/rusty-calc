@@ -73,3 +73,5 @@ cc 739bc8eff5d68aee69ff0dcca7029a4b105a650a3e976de2001cf42b90d00543 # shrinks to
 cc 0f897c28caf78a43aa39aeda4461a0dcb8c9d6b30281803918c27b3b25017072 # shrinks to a = Call(Sin, Bin(Mul, Call(Atan, Var("x")), Neg(Var("y")))), b = Num(Exact(Rational { num: Integer(Small(0)), den: Integer(Small(1)) })), x = 0.0, y = 0.0, u = 0.0, v = 0.0
 cc a43217b29dc10e10bc4eb4f6e1bc865b7836781dc6dda27d0df8ecebf3814a64 # shrinks to c = [-1, -3, -1, -3, -2, 0], r = 0.5297463293718264
 cc 60aa49bd4bc8f202a0341f1d2d4ead36e032a1d681ed17b29a7bcc8b2aa30799 # shrinks to f = Call(Atan, Bin(Pow, Bin(Add, Var(Var("x")), Call(Sin, Num(Exact(Rational { num: Integer(Small(1)), den: Integer(Small(1)) })))), Num(Exact(Rational { num: Integer(Small(2)), den: Integer(Small(1)) })))), lo = 0.0, width = 0.4936221013694953, y = 0.0
+cc 2ea9a21c30d2fa886b18ae378f5ea8033dd55433e579566e89ea61a312b4e6e1 # shrinks to c = [-1, 0, -2, 0, 0, 1, 0, 0, -1, 1, 0, 0]
+cc f4cbea6137da9e0e7308825ba860f51bb426653b9a734722d89a879b8774b30f # shrinks to c = [0, -1, 1, 1, 3, -1, 0, 0, 0, 3, 0, 1], lo = -4.417640051168753, width = 9.150505620002027

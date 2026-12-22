@@ -1896,3 +1896,43 @@ fn unwound_logs_of_hostile_arguments_answer_or_refuse() {
         assert!(start.elapsed().as_secs() < 90, "{:?}", start.elapsed());
     });
 }
+
+#[test]
+fn equilibria_of_hostile_systems_answer_or_refuse_on_half_the_stack() {
+    // the exact solve over its caps, deep nesting, many points, a family; the search, the
+    // directions and the separatrices of each, all bounded (equilibria.md)
+    let high = (0..=9).map(|k| format!("x^{k}*y^{}", 9 - k)).collect::<Vec<_>>().join(" + ");
+    let factors = (1..=12).map(|k| format!("(x + {k}*y)")).collect::<Vec<_>>().join("*");
+    let deep = format!("{}x*y{}", "sin(".repeat(60), ")".repeat(60));
+    let many = "(x^2 - 1)*(x^2 - 4)*(x^2 - 9)".to_string();
+    let systems = vec![
+        format!("x' = {high}, y' = x - y"),
+        format!("x' = {factors}, y' = x^2 - 1"),
+        format!("x' = {deep}, y' = y - x"),
+        format!("x' = {many}, y' = (y^2 - 1)*(y^2 - 4)*(y^2 - 9)"),
+        "x' = sin(x)*sin(y), y' = cos(x*y)".to_string(),
+        "x' = y, y' = -sin(x) - y/10".to_string(),
+        "x' = 1e300*x, y' = -1e300*y".to_string(),
+    ];
+    for text in systems {
+        on_stack(1 << 19, 30, move || {
+            let Ok(system) = mathcore::parse_ode_with(&text, &mathcore::Definitions::default()) else {
+                return;
+            };
+            let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return };
+            let window = (-10.0, 10.0);
+            if let Ok(exact) = equilibria.exact() {
+                let _ = equilibria.exact_in_window(&exact, window, window);
+            }
+            if let Ok(found) = equilibria.find(window, window) {
+                let at: Vec<[f64; 2]> = found.points.iter().map(|p| p.at).collect();
+                for p in at.iter().take(mathcore::MAX_SEPARATRIX_SADDLES) {
+                    let _ = equilibria.directions(*p);
+                    for branch in equilibria.separatrices(*p, &at, window, window) {
+                        assert!(branch.points.len() <= mathcore::MAX_SEPARATRIX_STEPS + 2);
+                    }
+                }
+            }
+        });
+    }
+}

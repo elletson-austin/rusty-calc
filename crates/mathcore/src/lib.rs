@@ -40,6 +40,7 @@ mod definitions;
 mod derivative_paths;
 mod eigen;
 mod equation;
+mod equilibria;
 mod exact_points;
 mod field_ops;
 mod hessdet;
@@ -143,6 +144,10 @@ pub use derivative_paths::{
 };
 pub use eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
 pub use equation::{Equation, graph_of, parse_equation, parse_equation_with};
+pub use equilibria::{
+    Direction, Equilibria, EquilibriumKind, ExactEquilibria, ExactEquilibrium, ExactEquilibriumOutcome,
+    FoundEquilibria, FoundEquilibrium, MAX_SEPARATRIX_SADDLES, MAX_SEPARATRIX_STEPS, Separatrix, Stability,
+};
 pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS};
 pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
 pub use jacobian::{MAX_JACOBIAN_NODES, at as jacobian_at, partials as jacobian_partials};
