@@ -87,3 +87,46 @@ fn too_many_plots_end_in_a_summary_row() {
     assert_eq!(legend.rows.len(), MAX_LEGEND_ROWS + 1);
     assert_eq!(legend.rows.last().unwrap().formula, "… and 3 more");
 }
+
+fn solutions(lines: &[&str]) -> document::Document {
+    let file = lines.join("\n");
+    let doc = document::load_script(&document::Document::default(), &file).doc;
+    assert!(doc.plots().count() > 0, "{file}");
+    doc
+}
+
+#[test]
+fn a_solution_has_its_value_at_the_cursor_inside_its_range() {
+    // u' = u from (0, 1), forward over its default 10: u = e^x
+    let doc = solutions(&["u' = u", "    from (0, 1)"]);
+    let plots: Vec<&Plot> =
+        doc.visible_plots().map(|(_, p)| p).filter(|p| p.kind() == PlotKind::Solution).collect();
+    assert_eq!(plots.len(), 1);
+    let at = |h: f64| legend(plots.iter().copied(), Plane::Xy, Some(((h, 0.0), 0.01)));
+    let inside = at(1.0);
+    assert_eq!(inside.header.as_deref(), Some("x = 1.00"));
+    assert_eq!(inside.rows[0].value.as_deref(), Some("2.7183"));
+    let (h, v) = inside.rows[0].marker.expect("a dot on the curve");
+    assert!(h == 1.0 && (v - 1.0_f64.exp()).abs() < 1e-4, "{v}");
+    // before its start, and past its end: nothing is drawn there
+    for h in [-1.0, 10.5] {
+        assert_eq!(at(h).rows[0].value.as_deref(), Some(NO_VALUE), "{h}");
+        assert_eq!(at(h).rows[0].marker, None);
+    }
+    // not a graph in the other planes
+    let other = legend(plots.iter().copied(), Plane::Xz, Some(((1.0, 0.0), 0.01)));
+    assert_eq!(other.rows[0].value.as_deref(), Some(NO_VALUE));
+}
+
+#[test]
+fn a_system_and_a_phase_plane_have_no_one_value() {
+    for lines in
+        [["x' = -y", "y' = x", "    from (1, 0)"].as_slice(), &["y'' = -y", "    from (0, 1, 0) phase"]]
+    {
+        let doc = solutions(lines);
+        let plots = doc.visible_plots().map(|(_, p)| p).filter(|p| p.kind() == PlotKind::Solution);
+        let panel = legend(plots, Plane::Xy, Some(((0.5, 0.0), 0.01)));
+        assert_eq!(panel.rows.len(), 1, "{lines:?}");
+        assert_eq!(panel.rows[0].value.as_deref(), Some(NO_VALUE), "{lines:?}");
+    }
+}

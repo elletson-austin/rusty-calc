@@ -236,3 +236,16 @@ sampling it is `CONTOUR_SAMPLES` squared, so the app keeps the segments between 
 changes) and asks only after no curve was found. No marks. Tests: `render/tests/focus.rs`;
 screenshot `a_hovered_solution_and_contour_are_focused` (`focus_solution_*.png`,
 `focus_contour_*.png`). **Left out:** a solution's or contour's crossings with other curves.
+
+## A solution's value in the legend (round 22, as built)
+
+The legend's row for an ODE solution read "—" beside a drawn curve: a solution has no
+`Equation`, so `readout::reading_at` gave nothing. `solution_line` now reads the sampled
+polyline at the cursor's x (linear between its two points, as drawn), with the dot on the
+curve. Only a graph over the horizontal axis has a value: one equation (first order, or
+second order without `phase`) in the xy view. A phase plane and a system's (x(t), y(t))
+keep "—", like a parametric curve; so does x outside what was sampled (past the range, or
+after a blow-up). The solution is stepped again on each repaint while the cursor is over the
+view (at most what drawing it costs, `MAX_PLOT_COST`); nothing is kept. Tests:
+`render/tests/legend.rs`; screenshot `the_legend_reads_a_solution_at_the_cursor`
+(`legend_solution_*.png`).

@@ -159,6 +159,10 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
             None => Reading::same(plot, field.name().to_string(), shown.map(|(a, b)| format!("({a}, {b})"))),
         });
     }
+    // a solution is its sampled points, not an equation
+    if matches!(plot.kind(), PlotKind::Solution) {
+        return solution_line(plot, plane, h);
+    }
     // A parametric curve has no single value at the cursor (a circle has two at most x),
     // so it has no line.
     let eq = plot.function()?;
@@ -205,6 +209,45 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         | PlotKind::Eigenvectors
         | PlotKind::Separatrices => None,
     }
+}
+
+/// A solution's value at the cursor's time (the xy view, where it's drawn): one equation's
+/// y at x = h, between the two sampled points around it, as the curve is drawn. `None`
+/// outside what was sampled (past its range, or where it blew up), and for what isn't a
+/// graph over the horizontal axis: a phase plane, a system's (x(t), y(t)).
+///
+/// Stepped again on each call, at most what drawing it costs (`MAX_PLOT_COST`).
+fn solution_line(plot: &Plot, plane: Plane, h: f64) -> Option<Reading> {
+    let solution = plot.solution_of()?;
+    let system = solution.system();
+    if !matches!(plane, Plane::Xy) || !system.is_one_equation() || solution.is_phase() {
+        return None;
+    }
+    let value = value_between(&solution.points(), h)?;
+    let number = significant(value);
+    Some(Reading {
+        name: plot.text().to_string(),
+        shown: Some(format!("{} = {number}", system.state()[0])),
+        value: Some(number),
+        color: plot.color(),
+        marker: Some((h, value)),
+    })
+}
+
+/// The polyline's height at `h`: on the first segment spanning it, interpolated.
+fn value_between(points: &[[f64; 3]], h: f64) -> Option<f64> {
+    if let [only] = points {
+        return (only[0] == h).then_some(only[1]);
+    }
+    points.windows(2).find_map(|w| {
+        let (a, b) = (w[0], w[1]);
+        if !(a[0].min(b[0]) <= h && h <= a[0].max(b[0])) {
+            return None;
+        }
+        let along = if b[0] == a[0] { 0.0 } else { (h - a[0]) / (b[0] - a[0]) };
+        let value = a[1] + along * (b[1] - a[1]);
+        value.is_finite().then_some(value)
+    })
 }
 
 /// An ODE's field at the cursor (Step 5c), in the xy view where it's drawn: y' for one

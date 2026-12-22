@@ -1712,3 +1712,31 @@ fn the_display_column_shows_eigen() {
         }
     }
 }
+
+/// The legend's row for an ODE solution has its value at the cursor (`legend_solution_*.png`,
+/// top right): u' = x − u from (0, 3) is u = x − 1 + 4e^(−x), so 1.4715 at x = 1.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_legend_reads_a_solution_at_the_cursor() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "u' = x - u\n    from (0, 3)\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -5 5", "range y -4 4"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        let plan = render::frame(
+            harness.state().session.doc(),
+            harness.state().viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        // the cursor at x = 1, below the curve
+        let (x, y) = plan.world_to_screen([1.0, -2.0, 0.0]).expect("in view");
+        harness.hover_at(egui::pos2(rect.left() + x as f32, rect.top() + y as f32));
+        let shot = shot(&mut harness, "legend_solution", scale);
+        // the legend's dot on the curve at x = 1
+        let value = 4.0 * (-1.0_f64).exp();
+        let color = first_plot_color(&harness);
+        assert!(drawn_at(&shot, &plan, [1.0, value, 0.0], color, 5), "a dot on the solution");
+    }
+}
