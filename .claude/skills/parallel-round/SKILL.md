@@ -123,7 +123,13 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
   `tests/layers.rs`'s rank array, the end of properties.rs and stress.rs): keep both. The
   files are CRLF, so a multi-line regex misses; strip the marker lines one by one. When
   both sides end at the same closing `}`, git puts it after the conflict: put one back
-  between the two blocks.
+  between the two blocks. How many braces go back depends on the nesting (round 22: a
+  script that put one back each time dropped a `for` loop's `}`), so compile the test
+  file (`--no-run`) after every resolution. Filter test output with `^error` too:
+  `error\[` misses "unclosed delimiter", and a full tier that didn't compile looked clean.
+- A slowdown can show only in the full tier's stress tests (round 22: C5 in `simplify`
+  took a hessdet stress case from 47 to 75 s of its 60): find it by restoring that
+  branch's source files alone over the combined tree, and send it back to its agent.
 - If the expensive checks fail, find the branch at fault by running that one test at each branch's commit in the scratch worktree, then fix it or leave that branch out.
 - After a lint or attribute branch, run `cargo clippy --fix --allow-dirty --all-targets --all-features -p mathcore -p document -p render` for the functions the other branches added, and commit that separately.
 - A branch that only reaches main after a later round's checks is fine. Don't run a second full pass for one late branch: include it in the next round.
