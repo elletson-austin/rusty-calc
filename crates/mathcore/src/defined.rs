@@ -96,10 +96,12 @@ pub(crate) enum Resolved {
     /// A function of matrices, `f(A) = det(A)` (R3g): its parameters, each a number or a
     /// square matrix whose size each call gives, and its body as typed. A call works the
     /// body out for its matrices' sizes, naming their entries as numbers (`of_matrices.rs`),
-    /// so `Expr` never holds a matrix. Gives a number.
+    /// so `Expr` never holds a matrix. Gives a number, or a square matrix the size of
+    /// its matrices (`g(A) = transpose(A)*A`).
     OfMatrices {
         params: Vec<(String, Input)>,
         body: String,
+        gives: Gives,
     },
 }
 
@@ -108,6 +110,17 @@ pub(crate) enum Resolved {
 pub(crate) enum Input {
     Number,
     /// A square matrix, its size from the call: `A` in `f(A) = det(A)`.
+    SquareMatrix,
+}
+
+/// A function of matrices' parameters, each with what it takes.
+pub(crate) type MatrixParameters = Vec<(String, Input)>;
+
+/// What a function of matrices (`Resolved::OfMatrices`) gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gives {
+    Number,
+    /// A square matrix the size of its matrix arguments: `g(A) = transpose(A)*A`.
     SquareMatrix,
 }
 
@@ -129,8 +142,8 @@ impl Resolved {
             Resolved::MatrixFunction { params, matrix } => {
                 Type::map(Space::reals(params.len()), matrix.ty(0).output())
             }
-            // ℝ^(n×n) → ℝ: each matrix's size is the call's
-            Resolved::OfMatrices { params, .. } => Type::from_product(
+            // ℝ^(n×n) → ℝ or ℝ^(n×n): each matrix's size is the call's
+            Resolved::OfMatrices { params, gives, .. } => Type::from_product(
                 params
                     .iter()
                     .map(|(_, input)| match input {
@@ -138,7 +151,10 @@ impl Resolved {
                         Input::SquareMatrix => Space { set: NumberSet::Reals, shape: Shape::SquareMatrix },
                     })
                     .collect(),
-                Space::REAL,
+                match gives {
+                    Gives::Number => Space::REAL,
+                    Gives::SquareMatrix => Space { set: NumberSet::Reals, shape: Shape::SquareMatrix },
+                },
             ),
         }
     }
@@ -312,10 +328,24 @@ impl Definitions {
         }
     }
 
+    /// What the function of matrices `name` gives: a number or a square matrix (`None` for
+    /// any other name).
+    pub(crate) fn of_matrices_gives(&self, name: &str) -> Option<Gives> {
+        match self.resolved.get(name)? {
+            Resolved::OfMatrices { gives, .. } => Some(*gives),
+            Resolved::Constant(_)
+            | Resolved::Function { .. }
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. } => None,
+        }
+    }
+
     /// A function of matrices (R3g, `f(A) = det(A)`): its parameters and its body as typed.
     pub(crate) fn of_matrices(&self, name: &str) -> Option<(&[(String, Input)], &str)> {
         match self.resolved.get(name)? {
-            Resolved::OfMatrices { params, body } => Some((params, body)),
+            Resolved::OfMatrices { params, body, .. } => Some((params, body)),
             Resolved::Constant(_)
             | Resolved::Function { .. }
             | Resolved::Vector { .. }

@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::defined::{Constants, Definitions};
+use crate::defined::{Constants, Definitions, Gives};
 use crate::field_ops::{FieldOp, Operand, apply};
 use crate::lang::analysis::sum_call;
 use crate::lang::components::{MARK, marked_name, rewrite_values};
@@ -395,8 +395,14 @@ impl WorkOut<'_> {
             let name = crate::lang::components::visible_name(name);
             return Err(MathError::at(format!("uses {name}, which has an error"), pos));
         }
-        if self.defs.of_matrices(name).is_some() {
-            return self.of_matrices_call(name, args, pos); // R3g: f(A) = det(A)
+        match self.defs.of_matrices_gives(name) {
+            Some(Gives::Number) => return self.of_matrices_call(name, args, pos), // R3g: f(A) = det(A)
+            Some(Gives::SquareMatrix) => {
+                let message =
+                    format!("{name}(…) is a matrix, not a number: use {name}(…)*v, or det({name}(…))");
+                return Err(MathError::at(message, pos));
+            }
+            None => {}
         }
         let args = self.call_arguments(name, args, pos)?;
         let result = self.defs.call(name, args, pos, self.constants)?;

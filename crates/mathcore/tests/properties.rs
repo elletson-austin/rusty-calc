@@ -3923,3 +3923,29 @@ proptest! {
         prop_assert_eq!(number(&value.parts()[1]), a * b - c);
     }
 }
+
+proptest! {
+    /// A function of a matrix giving a square matrix (`g(A) = transpose(A)*A + t*A`) takes
+    /// its size from the call: `g(M, t)` is the matrix its body writes with M in for A, for
+    /// any square M of size 1 to 4.
+    #[test]
+    fn a_matrix_functions_call_is_its_body_with_the_matrix_put_in(
+        n in 1usize..=4, entries in proptest::collection::vec(-9i32..=9, 16), t in -5i32..=5,
+    ) {
+        let rows: Vec<String> = (0..n)
+            .map(|r| format!("[{}]", (0..n).map(|c| entries[r * 4 + c].to_string()).collect::<Vec<_>>().join(", ")))
+            .collect();
+        let m = format!("[{}]", rows.join(", "));
+        let parsed = [mathcore::parse_definition("g(A, t) = transpose(A)*A + t*A").unwrap()];
+        let defs = mathcore::Definitions::new(&parsed).unwrap();
+        prop_assert_eq!(defs.type_of("g").unwrap().to_string(), "ℝ^(n×n) × ℝ → ℝ^(n×n)");
+        let called = mathcore::parse_matrix(&format!("g({m}, {t})"), &defs).unwrap().unwrap();
+        let none = mathcore::Definitions::default();
+        let written = mathcore::parse_matrix(&format!("transpose({m})*{m} + {t}*{m}"), &none).unwrap().unwrap();
+        let number = |e: &mathcore::Expr| mathcore::compile(e, &[]).unwrap().eval(&[]);
+        prop_assert_eq!(called.row_count(), n);
+        for (a, b) in called.rows().iter().flatten().zip(written.rows().iter().flatten()) {
+            prop_assert_eq!(number(a), number(b));
+        }
+    }
+}

@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::shape_out::{MATRIX_FUNCTIONS, Value, parse_value};
 use super::{WorkOut, parse_keeping, read_text};
 use crate::cas::calculus::substitute_all;
-use crate::defined::{Definitions, Input, Resolved, occurrences};
+use crate::defined::{Definitions, Gives, Input, MatrixParameters, Resolved, occurrences};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 use crate::lang::syntax::{MAX_MATRIX, Syntax, SyntaxCondition};
@@ -167,14 +167,15 @@ fn condition_uses(
 
 /// `name(params) = body` as a function of matrices, when the body uses some parameters as
 /// matrices (`matrix_parameters`): each parameter's kind. Checked once here by working the
-/// body out at a trial size (2, or the largest entry it takes), which must give a number
-/// in the parameters alone. `None` for an ordinary function.
+/// body out at a trial size (2, or the largest entry it takes), which must give a number,
+/// or a square matrix the size of its matrices (all one size), in the parameters alone.
+/// `None` for an ordinary function.
 pub(crate) fn of_matrices_parameters(
     name: &str,
     body: &str,
     params: &[String],
     defs: &Definitions,
-) -> Result<Option<Vec<(String, Input)>>> {
+) -> Result<Option<(MatrixParameters, Gives)>> {
     // only a body with an entry or a matrix word can use a parameter as a matrix: the
     // others aren't read twice
     if !body.contains('[') && !MATRIX_FUNCTIONS.iter().any(|word| body.contains(word)) {
@@ -187,31 +188,38 @@ pub(crate) fn of_matrices_parameters(
     // the reader takes entries up to MAX_MATRIX only, so every size here names its entries
     let local = with_matrix_parameters(defs, &sizes)?;
     let numbers: BTreeSet<String> = params.iter().filter(|p| !sizes.contains_key(*p)).cloned().collect();
-    let worked = match parse_value(body, &local, &numbers)? {
-        Value::Scalar(expr) => expr,
-        Value::Shaped(_) | Value::Matrix(_) => {
-            return Err(MathError::new(format!(
-                "{name}(…) of a matrix gives a number so far (det, an entry A[1, 2]), not a point or a matrix"
-            )));
+    let one_size = sizes.values().next().copied().filter(|n| sizes.values().all(|m| m == n));
+    let refused = || {
+        MathError::new(format!(
+            "{name}(…) of a matrix gives a number or a square matrix its size so far (det(A), transpose(A)*A), not a point or another matrix"
+        ))
+    };
+    let (worked, gives): (Vec<Expr>, Gives) = match parse_value(body, &local, &numbers)? {
+        Value::Scalar(expr) => (vec![expr], Gives::Number),
+        Value::Matrix(matrix)
+            if one_size.is_some_and(|n| matrix.row_count() == n && matrix.column_count() == n) =>
+        {
+            (matrix.rows().iter().flatten().cloned().collect(), Gives::SquareMatrix)
         }
+        Value::Shaped(_) | Value::Matrix(_) => return Err(refused()),
     };
     let hidden: BTreeSet<String> = sizes
         .iter()
         .flat_map(|(param, &n)| (0..n).flat_map(move |r| (0..n).map(move |c| entry_name(param, r, c))))
         .collect();
-    let stray: Vec<String> =
-        free_vars(&worked).into_iter().filter(|v| !numbers.contains(v) && !hidden.contains(v)).collect();
+    let stray: BTreeSet<String> =
+        worked.iter().flat_map(free_vars).filter(|v| !numbers.contains(v) && !hidden.contains(v)).collect();
     if !stray.is_empty() {
         return Err(MathError::new(format!(
             "unknown variable(s) {}: a function uses only its parameters",
-            stray.join(", ")
+            stray.into_iter().collect::<Vec<_>>().join(", ")
         )));
     }
     let kinds = params
         .iter()
         .map(|p| (p.clone(), if sizes.contains_key(p) { Input::SquareMatrix } else { Input::Number }))
         .collect();
-    Ok(Some(kinds))
+    Ok(Some((kinds, gives)))
 }
 
 impl WorkOut<'_> {
@@ -221,6 +229,53 @@ impl WorkOut<'_> {
     /// is never taken for a parameter).
     #[inline(never)]
     pub(crate) fn of_matrices_call(&mut self, name: &str, args: &[Syntax], pos: usize) -> Result<Expr> {
+        let (body, local, numbers, values) = self.of_matrices_setup(name, args, pos)?;
+        let worked = parse_keeping(&body, &local, &numbers, self.constants)
+            .map_err(|e| MathError::at(format!("In {name}(…): {}", e.message), pos))?;
+        self.put_in(name, &worked, &values, pos)
+    }
+
+    /// `g(…)` of a function of matrices giving a square matrix (`g(A) = transpose(A)*A`):
+    /// as `of_matrices_call`, each entry of the matrix the body works out to.
+    #[inline(never)]
+    pub(crate) fn of_matrices_matrix_call(
+        &mut self,
+        name: &str,
+        args: &[Syntax],
+        pos: usize,
+    ) -> Result<Value> {
+        let (body, local, numbers, values) = self.of_matrices_setup(name, args, pos)?;
+        let in_body = |e: MathError| MathError::at(format!("In {name}(…): {}", e.message), pos);
+        let syntax = read_text(&body, &local, &numbers).map_err(in_body)?;
+        let mut work =
+            WorkOut { defs: &local, constants: self.constants, inlined: 0, inputs: Vec::new(), axes: None };
+        let Value::Matrix(matrix) = work.value(&syntax).map_err(in_body)? else {
+            return Err(MathError::at(
+                format!("In {name}(…): it gives a square matrix, and this isn't one"),
+                pos,
+            ));
+        };
+        let mut rows = Vec::with_capacity(matrix.row_count());
+        for row in matrix.rows() {
+            let mut worked = Vec::with_capacity(row.len());
+            for entry in row {
+                worked.push(self.put_in(name, entry, &values, pos)?);
+            }
+            rows.push(worked);
+        }
+        Matrix::new(rows).map(Value::Matrix)
+    }
+
+    /// What a call of a function of matrices needs: its body, the definitions with its
+    /// matrices' entries named at the call's sizes, its number parameters, and the values
+    /// to put in (the numbers', and each entry's for its hidden name).
+    #[allow(clippy::type_complexity)] // four plain values, used once each by the two calls
+    fn of_matrices_setup(
+        &mut self,
+        name: &str,
+        args: &[Syntax],
+        pos: usize,
+    ) -> Result<(String, Definitions, BTreeSet<String>, BTreeMap<String, Expr>)> {
         let (params, body) =
             self.defs.of_matrices(name).expect("the caller checked it is a function of matrices");
         let (params, body) = (params.to_vec(), body.to_string());
@@ -263,9 +318,7 @@ impl WorkOut<'_> {
         let local = with_matrix_parameters(self.defs, &sizes)?;
         let numbers: BTreeSet<String> =
             params.iter().filter(|(_, input)| *input == Input::Number).map(|(p, _)| p.clone()).collect();
-        let worked = parse_keeping(&body, &local, &numbers, self.constants)
-            .map_err(|e| MathError::at(format!("In {name}(…): {}", e.message), pos))?;
-        self.put_in(name, &worked, &values, pos)
+        Ok((body, local, numbers, values))
     }
 
     /// `R(…)` of a function giving a matrix (R3g): its matrix with the arguments put in.

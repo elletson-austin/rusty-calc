@@ -1959,3 +1959,37 @@ fn field_values_at_hostile_points_answer_or_refuse_on_half_the_stack() {
         });
     }
 }
+
+#[test]
+fn matrix_valued_calls_of_hostile_matrices_answer_or_refuse_on_half_the_stack() {
+    // a function of a matrix giving a matrix: at the largest matrix of formulas, at deep
+    // entries, and called on its own value
+    let big: Vec<String> = (0..8)
+        .map(|r| {
+            format!(
+                "[{}]",
+                (0..8).map(|c| format!("x^{} + {}", (r + c) % 5, r * c)).collect::<Vec<_>>().join(", ")
+            )
+        })
+        .collect();
+    let big = format!("[{}]", big.join(", "));
+    let deep = format!("{}x{}", "sin(".repeat(60), ")".repeat(60));
+    let calls = [
+        format!("g({big})"),
+        format!("g([[{deep}, 1], [0, {deep}]])"),
+        format!("g(g(g([[{deep}, 1], [2, x]])))"),
+        format!("det(g({big}))"),
+    ];
+    for call in calls {
+        on_stack(1 << 19, 20, move || {
+            let parsed = [mathcore::parse_definition("g(A) = transpose(A)*A").unwrap()];
+            let defs = mathcore::Definitions::new(&parsed).unwrap();
+            if let Ok(Some(matrix)) = mathcore::parse_matrix(&call, &defs) {
+                assert!(matrix.rows().iter().flatten().all(|e| depth(e) <= MAX_DEPTH));
+            }
+            if let Ok(e) = mathcore::parse_with(&call, &defs) {
+                assert!(depth(&e) <= MAX_DEPTH);
+            }
+        });
+    }
+}

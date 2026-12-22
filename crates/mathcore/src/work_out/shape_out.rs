@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use super::{WorkOut, fraction, negated as negated_scalar, read_text};
-use crate::defined::Definitions;
+use crate::defined::{Definitions, Gives};
 use crate::field_ops::{FieldOp, Operand};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, MAX_DEPTH, depth, lift_guards};
@@ -57,7 +57,11 @@ pub(crate) fn needs_shape(syntax: &Syntax, defs: &Definitions) -> bool {
         Syntax::Bin(_, left, right) => needs_shape(left, defs) || needs_shape(right, defs),
         Syntax::Call { name, .. } => name == "vector" || is_matrix_word(name),
         // R3g: a function giving a matrix, a named surface
-        Syntax::UserCall { name, .. } => defs.matrix_function(name).is_some() || defs.vector(name).is_some(),
+        Syntax::UserCall { name, .. } => {
+            defs.matrix_function(name).is_some()
+                || defs.vector(name).is_some()
+                || defs.of_matrices_gives(name) == Some(Gives::SquareMatrix)
+        }
         Syntax::Num(_)
         | Syntax::Const(_)
         | Syntax::Factorial(_)
@@ -176,6 +180,11 @@ impl WorkOut<'_> {
             // R3g: a function giving a matrix, a named surface
             Syntax::UserCall { name, args, pos } if self.defs.matrix_function(name).is_some() => {
                 self.matrix_function_call(name, args, *pos)
+            }
+            Syntax::UserCall { name, args, pos }
+                if self.defs.of_matrices_gives(name) == Some(Gives::SquareMatrix) =>
+            {
+                self.of_matrices_matrix_call(name, args, *pos)
             }
             Syntax::UserCall { name, args, pos } if self.defs.vector(name).is_some() => {
                 self.vector_function_call(name, args, *pos)

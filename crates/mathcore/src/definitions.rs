@@ -437,8 +437,8 @@ impl Definitions {
             }
         } else {
             // R3g: a function of matrices (`f(A) = det(A)`), or one giving a matrix
-            if let Some(kinds) = of_matrices_parameters(&def.name, &def.body, &def.params, self)? {
-                return Ok(Resolved::OfMatrices { params: kinds, body: def.body.clone() });
+            if let Some((kinds, gives)) = of_matrices_parameters(&def.name, &def.body, &def.params, self)? {
+                return Ok(Resolved::OfMatrices { params: kinds, body: def.body.clone(), gives });
             }
             match parse_in(&def.body, self, &params) {
                 Ok(body) => body,

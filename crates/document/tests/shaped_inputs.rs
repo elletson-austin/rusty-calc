@@ -83,3 +83,19 @@ fn a_named_surface_draws_as_its_list_in_u_and_v() {
     let Item::Error(message) = &d.reading_of(ids[1]).unwrap().item else { panic!("an error") };
     assert!(message.contains("S is ℝ² → ℝ³ (line 1). It draws as: plot, plot colormap"), "{message}");
 }
+
+#[test]
+fn a_function_of_a_matrix_giving_a_matrix_is_typed_and_shown() {
+    let (d, ids) = doc(&[
+        "g(A) = transpose(A)*A",
+        "g([[1, 2], [3, 4]])",
+        "B = g([[1, 1], [0, 1]])",
+        "det(g([[1, 2], [3, 4]]))",
+    ]);
+    let expected = [Some("g : ℝ^(n×n) → ℝ^(n×n)"), Some("ℝ^(2×2)"), Some("B ∈ ℝ^(2×2)"), Some("ℝ")];
+    assert_eq!(captions(&d, &ids), expected.map(|c| c.map(str::to_string)));
+    for id in &ids {
+        assert!(!matches!(d.reading_of(*id).unwrap().item, Item::Error(_)), "{:?}", d.reading_of(*id));
+    }
+    assert_eq!(show(&d, "det(B)").value.as_deref(), Some("1"));
+}

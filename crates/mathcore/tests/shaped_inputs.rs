@@ -87,9 +87,10 @@ fn a_function_of_a_matrix_says_what_doesnt_fit() {
     let error = parse_with("h([[1, 2], [3, 4]])", &d).unwrap_err().to_string();
     assert!(error.contains("In h(…)") && error.contains("no entry A[3, 3]"), "{error}");
     assert_eq!(worked("h([[1, 0, 0], [0, 1, 0], [0, 0, 7]])", &d), Expr::int(7));
-    // only a number comes out, so far; and only its parameters go in
-    let error = refused(&["k(A) = transpose(A)"]);
-    assert!(error.contains("gives a number so far"), "{error}");
+    // a number or a square matrix its size comes out, so far (a 1×1 matrix of a
+    // 2×2 doesn't); and only its parameters go in
+    let error = refused(&["k(A) = [[A[1, 1]]]"]);
+    assert!(error.contains("gives a number or a square matrix its size so far"), "{error}");
     let error = refused(&["k(A) = det(A) + q"]);
     assert!(error.contains("unknown variable(s) q"), "{error}");
     let error = refused(&["k(A) = A[9, 1]"]); // the reader says it
@@ -146,4 +147,29 @@ fn a_fields_value_at_a_point_is_a_vector() {
     // the wrong number of arguments says so
     let error = parse_shaped("F(1, 2, 3)", &d).unwrap_err().to_string();
     assert!(error.contains("F"), "{error}");
+}
+
+#[test]
+fn a_function_of_a_matrix_can_give_a_square_matrix_its_size() {
+    // g(A) = transpose(A)*A: ℝ^(n×n) → ℝ^(n×n), its size taken from the call as f(A)'s
+    let d = defs(&["g(A) = transpose(A)*A", "s(A, t) = A + t*transpose(A)", "f(A) = det(A)"]);
+    assert_eq!(ty(&d, "g"), "ℝ^(n×n) → ℝ^(n×n)");
+    assert_eq!(ty(&d, "s"), "ℝ^(n×n) × ℝ → ℝ^(n×n)");
+    let entries = |text: &str| -> Vec<Vec<Expr>> {
+        let m = parse_matrix(text, &d).unwrap_or_else(|e| panic!("{text}: {e}")).expect("a matrix");
+        m.rows().iter().map(|row| row.iter().map(|e| simplify(e).expr).collect()).collect()
+    };
+    let int = Expr::int;
+    assert_eq!(entries("g([[1, 2], [3, 4]])"), [[int(10), int(14)], [int(14), int(20)]]);
+    assert_eq!(entries("g([[1, 0, 0], [0, 2, 0], [0, 0, 3]])")[2][2], int(9), "any size");
+    assert_eq!(entries("s([[0, 1], [0, 0]], 2)"), [[int(0), int(1)], [int(2), int(0)]]);
+    // a matrix value: inside det, a function of matrices, and matrix products
+    assert_eq!(worked("det(g([[1, 2], [3, 4]]))", &d), int(4));
+    assert_eq!(worked("f(g([[1, 2], [3, 4]]))", &d), int(4));
+    assert_eq!(entries("g([[1, 2], [3, 4]])*[[1, 0], [0, 0]]"), [[int(10), int(0)], [int(14), int(0)]]);
+    // in a scalar formula it says it's a matrix; a non-square argument says what it needs
+    let error = parse_with("g([[1, 2], [3, 4]]) + 1", &d).unwrap_err().to_string();
+    assert!(error.contains("g(…) is a matrix, not a number"), "{error}");
+    let error = parse_matrix("g([[1, 2, 3]])", &d).unwrap_err().to_string();
+    assert!(error.contains("needs a square matrix ℝ^(n×n) for A"), "{error}");
 }

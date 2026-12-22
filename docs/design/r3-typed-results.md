@@ -615,3 +615,29 @@ The user's answers (2026-12-11), built as given; the last stage of R3.
   `properties.rs`'s `a_fields_call_is_the_vector_of_its_component_calls`, `stress.rs`'s
   `field_values_at_hostile_points_answer_or_refuse_on_half_the_stack`; document
   `vectors.rs`'s `a_fields_value_at_a_point_is_a_vector_to_define_and_draw`.
+
+## R3g follow-up as built (2026-12-22): matrix → matrix functions
+
+- A function of matrices may now give a square matrix the size of its matrices:
+  `g(A) = transpose(A)*A` is typed `ℝ^(n×n) → ℝ^(n×n)`, and `s(A, t) = A + t*transpose(A)`
+  is `ℝ^(n×n) × ℝ → ℝ^(n×n)`. Its size comes from the call, as with `f(A) = det(A)`.
+  `Resolved::OfMatrices` gained `gives: Gives { Number, SquareMatrix }`. At definition,
+  the trial-size check accepts a matrix only when every matrix parameter has one size n
+  and the result is n×n. Anything else (`k(A) = [[A[1, 1]]]`) is refused: "gives a number
+  or a square matrix its size so far".
+- `of_matrices_matrix_call` gives the call's matrix (`WorkOut::value`, `needs_shape`), so
+  `g(M)`, `det(g(M))`, `f(g(M))`, `g(M)*N` and `B = g(M)` all work. In a scalar formula it
+  says "g(…) is a matrix, not a number: use g(…)*v, or det(g(…))", as a function giving a
+  matrix does. Nothing draws one (Undrawn, like `f(A)`).
+- **Not built: `g(A) = A*A` itself.** A body is read as a function of matrices only when
+  it shows a parameter is one (an entry `A[1, 2]` or a matrix word: `det`, `transpose`,
+  …). `A*A` gives no such sign, so `g` stays `ℝ → ℝ`, and `g([[1, 2], [3, 4]])` says "g(…)
+  needs a point of ℝ; g is ℝ → ℝ, the matrix is ℝ^(2×2)". Making it work is a design
+  question for the user: see the round-21 report.
+- Changed test, on purpose: mathcore `shaped_inputs.rs`'s refusal case is now
+  `k(A) = [[A[1, 1]]]` (`k(A) = transpose(A)` is accepted).
+- Tests: mathcore `shaped_inputs.rs`'s
+  `a_function_of_a_matrix_can_give_a_square_matrix_its_size`, `properties.rs`'s
+  `a_matrix_functions_call_is_its_body_with_the_matrix_put_in`, `stress.rs`'s
+  `matrix_valued_calls_of_hostile_matrices_answer_or_refuse_on_half_the_stack`; document
+  `shaped_inputs.rs`'s `a_function_of_a_matrix_giving_a_matrix_is_typed_and_shown`.
