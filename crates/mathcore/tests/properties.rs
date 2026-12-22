@@ -3732,3 +3732,60 @@ proptest_divided! { 8;
         }
     }
 }
+
+proptest! {
+    /// The exact definite integral of a rational function (C3, decision 5) equals
+    /// quadrature, and is given whenever the denominator has no real root near [a, b]: a
+    /// product of quadratics and linears, some with roots, on a random interval.
+    #[test]
+    fn exact_definite_integrals_of_rational_functions(
+        factors in prop::collection::vec((-3i64..4, -3i64..4, any::<bool>()), 1..3),
+        top in prop::collection::vec(-4i64..5, 1..4),
+        lo in -12i64..12, width in 1i64..10,
+    ) {
+        let x = || Expr::var("x");
+        // x² + bx + c, or x + c
+        let factor = |&(b, c, square): &(i64, i64, bool)| {
+            let linear = Expr::bin(BinOp::Add, x(), Expr::int(c));
+            if !square {
+                return linear;
+            }
+            let squared = Expr::bin(BinOp::Pow, x(), Expr::int(2));
+            Expr::bin(BinOp::Add, squared, Expr::bin(BinOp::Add, Expr::bin(BinOp::Mul, Expr::int(b), x()), Expr::int(c)))
+        };
+        let denominator = factors.iter().map(factor).reduce(|a, b| Expr::bin(BinOp::Mul, a, b)).expect("one factor");
+        let numerator = top
+            .iter()
+            .enumerate()
+            .map(|(k, &c)| Expr::bin(BinOp::Mul, Expr::int(c), Expr::bin(BinOp::Pow, x(), Expr::int(k as i64))))
+            .reduce(|a, b| Expr::bin(BinOp::Add, a, b))
+            .expect("one term");
+        let f = Expr::bin(BinOp::Div, numerator, denominator.clone());
+        let bound = |n: i64| Expr::Num(Number::Exact(Rational::new(n.into(), 4).unwrap()));
+        let found = mathcore::definite(&f, "x", &bound(lo), &bound(lo + width));
+        // the smallest |denominator| on a fine grid, and whether it changes sign
+        let (a, w) = (lo as f64 / 4.0, width as f64 / 4.0);
+        let d = compile(&denominator, &["x"]).unwrap();
+        let values: Vec<f64> = (0..=4000).map(|i| d.eval(&[a + w * f64::from(i) / 4000.0])).collect();
+        let smallest = values.iter().fold(f64::INFINITY, |m, v| m.min(v.abs()));
+        let changes = values.windows(2).any(|p| p[0] * p[1] < 0.0);
+        if changes || values.contains(&0.0) {
+            prop_assert!(found.is_none(), "∫ {} over a pole: {:?}", f, found.map(|e| e.to_string()));
+            return Ok(());
+        }
+        // away from 0 it has no real root (a double root could hide between grid points)
+        if smallest < 0.05 {
+            return Ok(());
+        }
+        let exact = found.ok_or_else(|| TestCaseError::fail(format!("∫ {f} from {a} by {w}: not exact")))?;
+        let piece = |k: u32| Expr::Integrate {
+            f: Box::new(f.clone()),
+            var: Var::literal("x"),
+            lo: Box::new(Expr::Num(Number::from_f64(a + w * f64::from(k) / 16.0))),
+            hi: Box::new(Expr::Num(Number::from_f64(a + w * f64::from(k + 1) / 16.0))),
+        };
+        let numeric: f64 = (0..16).map(|k| compile(&piece(k), &[]).unwrap().eval(&[])).sum();
+        let value = compile(&exact, &[]).unwrap().eval(&[]);
+        prop_assert!((value - numeric).abs() <= 1e-7 * (1.0 + numeric.abs()), "∫ {} from {} by {}: exact {} = {} vs {}", f, a, w, exact, value, numeric);
+    }
+}

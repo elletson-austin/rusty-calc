@@ -208,3 +208,26 @@ when `exact_sign` can't, and the same intervals decide decision 5's definite int
   not decided keeps the error; so does one with parameters (`x - x = a`).
 - **Found:** `tests/cases.rs` used `e` as a parameter in `(d/d - 1)*x = e`; it is Euler's
   number, so it now says "no solutions", and the test uses `k`.
+
+## Exact definite integrals of rational functions, as built (2026-12-21)
+
+Round 20's intervals already made most of these exact (∫₀¹ 1/(1 + x²)² printed as
+`atan(1)/2 + 0.25`). What was missing or unsure, and now is (`cas/integrate/definite.rs`,
+where `definite` moved for the file cap):
+
+- **F is checked too, not only f.** F's pieces must hold over [a, b] as f's must (an
+  atan(p/q) jumps where q = 0, which f needn't). F's guard is f's own, already checked.
+- **Root sums:** one is let through only if it can't jump: over the roots z of a polynomial
+  with no real root in [a, b], x only inside ln(x − z) (the rational case's form, I3c2).
+  For a z that isn't real x − z never crosses ln's cut; for a real one outside [a, b] it
+  keeps one sign, and the constant imaginary part cancels. So ∫₀¹ 1/(x³ + x + 1) is exact
+  (two `rootsum`s) and ∫₋₁⁰ stays numeric. Over a tower (logs of polynomials in ln x or
+  eˣ) a root sum isn't shown continuous and stays numeric.
+- **Sturm's theorem where the intervals can't tell** (`real_roots::has_root_between`, used
+  by `enclose::holds_between`): each x of x² − x + 1 is its own interval, so over [−1, 1]
+  it was [0, 3] and ∫₋₁¹ 1/(x² − x + 1) stayed numeric; it's π√3/3. For `≠ 0`, `>`, `<`
+  and |g| > 0 of a rational function of t with exact coefficients, over the hull of the
+  bounds. Degree at most 64 and the chain's `Poly::work` at most 100 000, else "can't tell".
+  Pieces with irrational coefficients are still the intervals' alone.
+- **atan at textbook angles is written out** (π/8 + 1/4, π/4, 2π/3), through `isolate`:
+  the u with tan u = v, at n = 0. So simplify and `show` still keep `atan(1)`.

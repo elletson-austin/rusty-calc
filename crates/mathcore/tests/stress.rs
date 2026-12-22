@@ -1856,3 +1856,21 @@ fn interval_guards_have_a_cost_limit() {
         assert!(integral.is_ok(), "{shown}");
     }
 }
+
+#[test]
+fn exact_definite_integrals_of_hostile_denominators_are_bounded() {
+    // where the intervals can't tell, Sturm's theorem is asked (cas/real_roots.rs), whose
+    // chain grows with the degree and the coefficients: bounded, and the line stays numeric
+    for f in [
+        "1/(x^64 - x + 1)",
+        "1/(x^65 - x + 1)",
+        "1/(x^1000 - x + 1)",
+        "1/(x^24 - 123456789123456789*x + 987654321987654321)",
+        "1/((x^2 - x + 1)^12*(x^2 + x + 1)^12)",
+        "1/(x^2 - 10^300*x + 10^600)",
+    ] {
+        let line = format!("integrate({f}, x, -1, 1)");
+        let answered = on_small_stack(60, move || parse(&line).map(|e| e.to_string()));
+        assert!(answered.is_ok(), "{f}");
+    }
+}

@@ -865,3 +865,73 @@ fn risch_reads_an_exp_of_an_atan_as_a_monomial() {
         assert_eq!(message, format!("{shown} has no elementary antiderivative"), "{text}");
     }
 }
+
+/// The exact ∫ₐᵇ f dx, printed, after checking it against quadrature (8 pieces of the
+/// 64-node rule) of f.
+fn definite_of(text: &str, lo: &str, hi: &str) -> String {
+    let (f, a, b) = (p(text), p(lo), p(hi));
+    let exact = mathcore::definite(&f, "x", &a, &b).unwrap_or_else(|| panic!("{text} on [{lo}, {hi}]"));
+    let value = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
+    let (a, b) = (value(&a), value(&b));
+    let width = (b - a) / 8.0;
+    let numeric: f64 = (0..8)
+        .map(|k| {
+            let piece = Expr::Integrate {
+                f: Box::new(f.clone()),
+                var: mathcore::Var::new("x").unwrap(),
+                lo: Box::new(Expr::Num(mathcore::Number::from_f64(a + width * f64::from(k)))),
+                hi: Box::new(Expr::Num(mathcore::Number::from_f64(a + width * f64::from(k + 1)))),
+            };
+            value(&piece)
+        })
+        .sum();
+    assert_close(value(&exact), numeric, 1e-10, 1e-12);
+    exact.to_string()
+}
+
+#[test]
+fn definite_integrals_of_rational_functions() {
+    assert_eq!(definite_of("1/(1 + x^2)^2", "0", "1"), "pi/8 + 0.25");
+    assert_eq!(p("integrate(1/(1 + x^2)^2, x, 0, 1)").to_string(), "pi/8 + 0.25");
+    assert_eq!(definite_of("1/(1 + x^2)", "0", "1"), "pi/4");
+    assert_eq!(definite_of("1/(x^2 + 1)", "-sqrt(3)", "sqrt(3)"), "2*pi/3");
+    assert_eq!(definite_of("(x^4 + 1)/(x^2 + 1)", "-1", "1"), "pi - 4/3");
+    assert_eq!(definite_of("1/(x^2 - 1)", "2", "3"), "-ln(1/3)/2 + ln(0.5)/2"); // ln(3/2)/2
+    // x² − x + 1 is [0, 3] to the intervals over [−1, 1]: Sturm's theorem says no root
+    assert_eq!(definite_of("1/(x^2 - x + 1)", "-1", "1"), "pi*sqrt(3)/3");
+    assert_eq!(definite_of("1/(x^2 - x + 1)", "1", "-1"), "-pi*sqrt(3)/3");
+    definite_of("(2x + 1)/(x^4 - x + 1)", "-2", "2");
+    definite_of("1/(x^2 - 2)", "0", "1");
+    definite_of("x^3/(x^6 + 1)", "0", "2");
+    // close to a pole, but outside [a, b]
+    definite_of("1/(x^2 - 2)", "0", "7/5");
+}
+
+#[test]
+fn definite_integrals_with_root_sums_that_cant_jump() {
+    // roots z of the denominator, x only in ln(x − z): continuous where the real roots are
+    // outside [a, b], to either side
+    let found = definite_of("1/(x^3 + x + 1)", "0", "1");
+    assert!(found.contains("rootsum"), "{found}");
+    definite_of("1/(x^3 + x + 1)", "-3", "-2"); // the real root −0.68 above
+    definite_of("1/(x^3 - x - 5)", "0", "1"); // and 1.90
+    definite_of("1/(x^4 + 1)", "-4", "4");
+    definite_of("1/(x^6 + 1)", "0", "1");
+    definite_of("(x^2 + 3)/(x^4 + 1)", "-5", "5");
+}
+
+#[test]
+fn definite_integrals_over_a_pole_stay_numeric() {
+    for (f, lo, hi) in [
+        ("1/x", "-1", "1"),
+        ("1/(x^2 - 2)", "1", "2"),
+        ("1/(x^2 - 2)", "0", "sqrt(2)"),
+        ("1/(x - 1)^2", "0", "1"),
+        ("1/(x^3 + x + 1)", "-1", "0"),
+        ("1/(x^2 - x - 1)", "-1", "1"),
+        ("(x - 1)/(x^2 - 1)", "0", "2"), // the hole at 1 that cancels
+        ("1/(x^2 - x + 1 - 1)", "-1", "2"),
+    ] {
+        assert_eq!(mathcore::definite(&p(f), "x", &p(lo), &p(hi)), None, "{f} on [{lo}, {hi}]");
+    }
+}

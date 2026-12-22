@@ -134,3 +134,8 @@ no solutions; for b = 0: every x
 every x
 no solutions
 x = b/a {a ≠ 0}; for a = 0: (no solutions; for b = 0: every x)
+pi/8 + 0.25
+pi*sqrt(3)/3
+-rootsum(z^3 + z + 1, z, ln(-z)*(6*z^2 - 9*z + 4)/31) + rootsum(z^3 + z + 1, z, ln(-z + 1)*(6*z^2 - 9*z + 4)/31)
+0.6303193224124082
+integrate(1/x, x, -1, 1)

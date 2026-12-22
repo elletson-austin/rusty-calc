@@ -12,6 +12,10 @@
 
 use std::cmp::Ordering;
 
+use crate::cas::canon::Canon;
+use crate::cas::factor::over_one_denominator;
+use crate::cas::poly::Poly;
+use crate::cas::real_roots::has_root_between;
 use crate::exact::{Interval, Precision, Rational};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, Rel, children};
 use crate::lang::number::Number;
@@ -49,21 +53,68 @@ pub(crate) fn is_defined(e: &Expr) -> bool {
 /// Whether every condition holds at every point of the range of `t` from `lo` to `hi`
 /// (bounds with no variables, in either order): each of its sides enclosed with `t` as that
 /// whole range. A condition that only touches (x ≥ 0 over [0, 1]) is allowed where it's
-/// not strict; a `≠ 0` or a `>` needs the interval to keep off 0.
+/// not strict; a `≠ 0` or a `>` needs the interval to keep off 0. Where the interval can't
+/// tell (x² − x + 1 over [−1, 1] is [0, 3] to it, each x on its own), a strict condition on
+/// a rational function of t is decided by Sturm's theorem (`holds_by_roots`).
 #[must_use]
 pub(crate) fn holds_between(conditions: &[Condition], t: &str, lo: &Expr, hi: &Expr) -> bool {
-    let costly = conditions.iter().flat_map(Condition::exprs).chain([lo, hi]).any(|e| series(e) > MAX_SERIES);
-    if costly {
-        return false;
-    }
-    LEVELS.iter().any(|&bits| {
-        let precision = Precision::new(bits);
-        let (Some(a), Some(b)) = (value(lo, precision, None), value(hi, precision, None)) else {
-            return false;
-        };
-        let range = a.hull(&b);
-        conditions.iter().all(|c| holds_on(c, precision, Some((t, &range))))
+    conditions.iter().all(|c| {
+        let costly = c.exprs().into_iter().chain([lo, hi]).any(|e| series(e) > MAX_SERIES);
+        !costly
+            && (LEVELS.iter().any(|&bits| {
+                let p = Precision::new(bits);
+                range_of(lo, hi, p).is_some_and(|range| holds_on(c, p, Some((t, &range))))
+            }) || holds_by_roots(c, t, lo, hi))
     })
+}
+
+/// The hull of the two bounds' intervals.
+fn range_of(lo: &Expr, hi: &Expr, p: Precision) -> Option<Interval> {
+    Some(value(lo, p, None)?.hull(&value(hi, p, None)?))
+}
+
+/// A `≠ 0`, `>` or `<` whose sides are rational functions of `t` with exact coefficients:
+/// no root (of numerator or denominator) from `lo` to `hi` means one sign all along, which
+/// is then read at `lo`. Over the hull of the bounds' intervals at the finest precision, so
+/// a bound that isn't a fraction (π) can only make it "can't tell" for a root very near it.
+/// `false` for anything else.
+fn holds_by_roots(condition: &Condition, t: &str, lo: &Expr, hi: &Expr) -> bool {
+    let Some(&bits) = LEVELS.last() else { return false };
+    let p = Precision::new(bits);
+    let Some(range) = range_of(lo, hi, p) else { return false };
+    match condition {
+        Condition::NonZero(e) => keeps_off_zero(e, t, &range),
+        Condition::Compare { sides, ops } => sides.windows(2).zip(ops).all(|(pair, op)| {
+            let (greater, less) = match op {
+                Rel::Greater => (&pair[0], &pair[1]),
+                Rel::Less => (&pair[1], &pair[0]),
+                Rel::GreaterEq | Rel::LessEq => return false,
+            };
+            // |g| > 0 is g ≠ 0 (what ln(abs(g)) needs)
+            if let Expr::Call(Func::Abs, g) = greater
+                && matches!(less, Expr::Num(n) if n.is_int(0))
+            {
+                return keeps_off_zero(g, t, &range);
+            }
+            let difference = Expr::bin(BinOp::Sub, greater.clone(), less.clone());
+            let at = Interval::point(range.lo().clone());
+            keeps_off_zero(&difference, t, &range)
+                && value(&difference, p, Some((t, &at))).and_then(|v| v.sign()).is_some_and(Ordering::is_gt)
+        }),
+        Condition::Defined(_) | Condition::Integer(_) => false,
+    }
+}
+
+/// Whether `e` is a rational function of `t` with neither a root nor a pole in `range`.
+fn keeps_off_zero(e: &Expr, t: &str, range: &Interval) -> bool {
+    let no_root = |part: Canon| {
+        let x = Canon::of(&Expr::var(t));
+        part.to_expr()
+            .and_then(|part| Poly::of(&Canon::of(&part)?, &x?))
+            .and_then(|poly| has_root_between(&poly, range.lo(), range.hi()))
+            == Some(false)
+    };
+    Canon::of(e).and_then(|c| over_one_denominator(&c)).is_some_and(|(num, den)| no_root(num) && no_root(den))
 }
 
 fn holds_on(condition: &Condition, p: Precision, env: Env) -> bool {

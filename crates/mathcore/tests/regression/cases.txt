@@ -144,3 +144,8 @@ solve; 0*x = b, x
 solve; 0*x = 0, x
 solve; 0*x = e, x
 solve; a*x = b, x
+show; integrate(1/(1 + x^2)^2, x, 0, 1)
+show; integrate(1/(x^2 - x + 1), x, -1, 1)
+show; integrate(1/(x^3 + x + 1), x, 0, 1)
+eval; integrate(1/(x^3 + x + 1), x, 0, 1); -; -
+show; integrate(1/x, x, -1, 1)
