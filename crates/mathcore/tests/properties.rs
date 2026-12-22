@@ -3952,6 +3952,12 @@ proptest! {
 
 // ---- a polynomial times trig powers, and sec·csc (I2, i2-trig-powers.md) ----
 
+/// A whole number from −n to n but 0 (built, not filtered: rejects add up over 20 000
+/// cases).
+fn nonzero(n: i64) -> impl Strategy<Value = i64> {
+    (-n..n).prop_map(|a| if a < 0 { a } else { a + 1 })
+}
+
 /// ∫ f is found, and its derivative is f at a few points (skipped near a pole; the noise of
 /// terms that cancel is allowed for, as in `check_trig_power`).
 fn found_and_differentiates_back(text: &str) -> Result<(), TestCaseError> {
@@ -3985,9 +3991,8 @@ proptest! {
     fn polynomials_times_trig_powers_are_found(
         coefficients in proptest::collection::vec(-3i64..4, 1..5),
         m in 0i64..5, n in 0i64..5,
-        a in -4i64..5, b in -4i64..5, over in 1i64..4, c in -2i64..3,
+        a in nonzero(4), b in nonzero(4), over in 1i64..4, c in -2i64..3,
     ) {
-        prop_assume!(a != 0 && b != 0);
         let terms: Vec<String> = coefficients.iter().enumerate().map(|(k, c)| format!("({c})*x^{k}")).collect();
         let p = terms.join(" + ");
         let text = format!("({p}) * sin(({a})*x/{over} + ({c}))^{m} * cos(({b})*x)^{n}");
