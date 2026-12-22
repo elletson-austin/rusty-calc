@@ -30,13 +30,14 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [critical-points.md](critical-points.md) | Critical points of z = f(x, y): `critical(f)` exact first (isolation, resultants), else numeric in the view; a `critical points` subplot (dots labelled max/min/saddle) | S | built |
 | [display.md](display.md) | The display column: each row typeset as written by hand beside it (written form, then result); symbols typed as names (`nabla`, `theta`, `vec`, `ihat`), vectors with arrows by type, matrices `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`; the `typeset` crate; math font, syntax coloring, readable messages | U | decided |
 | [view-2d.md](view-2d.md) | The 2D view's look: grey three-level graph paper, a top-right legend merged with the readout, axis numbers with a halo, 2.5 pt curves, filled contour bands with a colorbar, focus on hover | U | built |
-| [equilibria.md](equilibria.md) | Equilibria of a system: `equilibria(F)` and an `equilibria` line (dots labelled by type, exact then numeric, classified by J's eigenvalues, linear centers "can't tell"); `eigenvectors` and `separatrices` lines one level deeper | S | decided 2026-12-21; being built |
+| [equilibria.md](equilibria.md) | Equilibria of a system: `equilibria(F)` and an `equilibria` line (dots labelled by type, exact then numeric, classified by J's eigenvalues, linear centers "can't tell"); `eigenvectors` and `separatrices` lines one level deeper | S | built (round 21) |
 | [cas/decisions.md](cas/decisions.md) | Track C: what it is, its three decisions, reading | C | decided |
 | [cas/c1-canon.md](cas/c1-canon.md) | C1: `Rational`, `Number` in `Expr`, `Canon`, `simplify` with guards, `meaning` | C | built |
 | [cas/c2-polynomials.md](cas/c2-polynomials.md) | C2: expand, `Poly`, factor, cancelling, `apart`; decisions 1–12 | C | built |
 | [cas/c3-integration.md](cas/c3-integration.md) | C3: antiderivatives (`integrate(f, x)`), exact definite integrals where f is defined everywhere, SIN's methods | I (from C) | built |
 | [cas/i2-trig-powers.md](cas/i2-trig-powers.md) | I2: trig powers by reduction formulas (sinᵐcosⁿ, tanᵐsecⁿ, cotᵐcscⁿ), product-to-sum; each rule cites Stewart | I | built |
 | [cas/i3-risch.md](cas/i3-risch.md) | I3: the Risch algorithm, the fallback that decides (rational functions, exp and ln towers; no tan, no roots); bigints, `Poly<K>`, `RootSum`; stages I3a–I3f | I | decided; I3a–I3f built (bigints, `Poly<K>`, rational functions, the tower, ln and atan, exp) |
+| [cas/c5-trig-identities.md](cas/c5-trig-identities.md) | C5: the identities simplify applies (sin² + cos² = 1 by polynomial reduction; logs of exact numbers combine) | C | built (round 22) |
 | [cas/c4-solving.md](cas/c4-solving.md) | C4: `solve(x^2 = 2, x)`, exact first; ℂ roots noted; families with `{n ∈ ℤ}`; linear systems; owns `solve` (7c adds numeric roots inside it) | C | decided; C4a–C4d built |
 | [cas/domain.md](cas/domain.md) | C2c′: the domain in the tree, `Expr::Guarded` | C | built |
 

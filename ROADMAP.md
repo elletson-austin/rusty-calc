@@ -5,37 +5,37 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-20)
+## Start here (as of 2026-12-22)
 
-**Next:** round 21 drafted (memory): equilibria then F(1, 2) and g(A) = A*A (opus), exact
-definite integrals, I3i mixed generators; then UI leftovers once equilibria is merged.
-Most recent (round 20, merged 2026-12-20): R3g shaped inputs (R3 done); I3i rootsums
-over a tower evaluate; guards decided by intervals, so ∫₁² 1/x = ln 2; O8j's first full run.
+**Next:** an extreme code review of rounds 21–22 (the user's); then the open questions in
+Todos ("For the user to decide").
+Most recent (rounds 21–22, merged 2026-12-22): equilibria with eigenvectors and
+separatrices; F(1, 2) a vector; g(A) = A*A; exact definite rationals; unwound rootsum logs;
+trig powers beyond I2; C5 (sin² + cos² = 1, logs combine); 20k proptests 1097 → 280 s.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4k done (systems' cases nest); guards decided by intervals (round 20).
-  Next: roots in x that depend on parameters. Open: 16–38 digits?
+- **C, the CAS:** guards decided by intervals (round 20); C5 trig identities and logs of
+  numbers combine (round 22, `cas/c5-trig-identities.md`). Next: roots in x that depend
+  on parameters; C5's open questions (double angles, tan²/sec²). Open: 16–38 digits?
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals;
   D2b (round 19): div/curl past 256 points built once. Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** the 2026-12-02 review's O7/O8 items done; O8j's first full run
   (2026-12-20): mathcore's and document's gaps tested, render/typeset/app's not yet.
-- **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
-  the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
-  functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
-  decided (I3e1, I3e2); exps decided, one over ℚ(x) (I3f1) and anywhere in a tower (I3f2);
-  the plan done; its slow proofs of "none" fixed; I3g e^(atan x) a monomial (round 17);
-  I3h residues of degree 3+ over a tower are a rootsum (round 18, `risch/extension.rs`);
-  I3i such rootsums evaluate (round 20). Next: exact definite integrals (round 21).
-- **R, the model:** R3 done (round 20, R3g its last step; `r3-typed-results.md`). Next:
-  none planned.
+- **I, integration:** I2 and its sequel (round 22); I3 the Risch algorithm through I3i
+  (`cas/i3-risch.md`: rationals, ln/atan/exp towers, rootsums evaluated, unwound logs);
+  exact definite rationals (round 21). Next: a polynomial times sec²/tan² by parts.
+- **R, the model:** R3 done (round 20); a field's value a vector and matrix → matrix
+  functions, shape from the call site (round 21). Next: none planned.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
-  exact critical points (round 14), Lagrange multipliers exact (round 15). Next:
-  equilibria (round 21); more than two variables.
+  exact critical points (round 14), Lagrange multipliers exact (round 15); equilibria,
+  eigenvectors, separatrices (round 21, `equilibria.md`). Next: 3D systems; more than
+  two variables.
 - **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
   open items (rounds 14, 15, 18: equal scales, #151617, focus on every 2D curve and
-  contour). Next: a solution's legend value at the cursor (shows "–"); crossings.
+  contour); a solution's legend value, tangent rows' planes, crossings of either
+  orientation and parametric curves (round 22). Next: none planned.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.

@@ -189,7 +189,8 @@ mathcore              Pure math, the heart of the program.            [done]
   Stage R1 is done: a new way to draw a function is a subplot style, an indented line
   under a formula row, offered by the row's "+" (`actions::Subplot`); `hessdet` (M5) is
   the model: an operation in mathcore, written out while parsing as a function
-  (`hessdet(f, x, y)`), plus a plot kind holding its own data, like a tangent.
+  (`hessdet(f, x, y)`), plus a plot kind holding its own data, like a tangent. A line
+  may be indented twice only under `equilibria` (`reading/nested.rs`, `MAX_INDENT`).
 
 - New one-argument math function: a `Func` variant in `lang/expr.rs`, plus its entry in
   `Func::ALL` and `name()`. The compiler then points at the two other places to update:

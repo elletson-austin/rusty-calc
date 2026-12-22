@@ -137,9 +137,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       Now `proptest_divided!` (uses proptest's hidden `proptest_helper!`: an upgrade may
       break it); 1508 s to 199 s (round 19, organization.md)
 - [x] Legend: a solution's entry has no space before "from" (`y' = x - yfrom(0,3)`; round 18)
-- [ ] Legend: a solution's value at the cursor shows "–" where the curve is drawn
+- [x] Legend: a solution's value at the cursor shows "–" where the curve is drawn
       (`y' = x - y from (0, 3)` at x = 1; seen in round 18's screenshot)
-- [ ] A tangent row's display column shows the graph's formula with the guards, not the
+- [x] A tangent row's display column shows the graph's formula with the guards, not the
       plane (`tangent z = (x^2+y^2)/8 at (2, 4)`; seen in round 17's screenshots)
 - [ ] Exact Lagrange: the degenerate second-order case says "test fails" (the numeric
       search compares neighbours); more than two variables
@@ -196,7 +196,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] The #151617 background; focus for parametric curves (round 15)
 - [x] Focus for ODE solutions and contours (round 18; a contour's one level line under the cursor)
 - [x] 2D contours are level lines again: the filled bands and colorbar removed (the user, 2026-12-11)
-- [ ] Crossings across orientations; parametric curves'
+- [x] Crossings across orientations; parametric curves'
       crossings with other curves
 - [x] Greek letters typed as characters (round 15): `θ = 2`, `sin(θ)` read as `theta`
 - [x] 2D equal scales by default, so circles are round; `range stretch` turns it off (round 15)
@@ -227,7 +227,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       (numbers.md)
 - [ ] Decide: print exact integers of 16–38 digits in full (`2^100` prints
       `1.267650600228229401496703205376e30` today, C1's convention)
-- [ ] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
+- [x] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
 - [x] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0): round 20,
       `exact/interval.rs` and `cas/enclose.rs` (a type of its own in the CAS, not the
       evaluator's `Scalar`; c3-integration.md)
@@ -253,7 +253,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       pole of csc. Probably cancellation between csc and cot terms (as in
       `every_rational_function_is_integrated`, now allowed for by `magnitude`), but not
       checked against the commit before C4b's Canon changes. Seed: family = 4, m = 2, n = 1, a = 3, b = 2.
-- [ ] Trig powers beyond I2: x·sin²x (parts after reduction), sin²(2x)·cos(3x), sec·csc
+- [x] Trig powers beyond I2: x·sin²x (parts after reduction), sin²(2x)·cos(3x), sec·csc
 - [x] A quadratic to a power: 1/(ax² + bx + c)ⁿ, by the reduction formula
 - [x] Show the steps: `steps integrate(f, x)`
 - [x] Exact ∫₁² 1/x = ln 2: f undefined only outside [a, b], with the interval bounds above
@@ -267,7 +267,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [x] I3c1: rational functions by Hermite and Lazard–Rioboo–Trager, ln/atan when the
         resultant splits over ℚ into factors of degree 1 and 2 (∫ 1/(1 + x²)²)
   - [x] I3c2: `Expr::RootSum` for the rest (∫ 1/(x³ + x + 1))
-  - [ ] Exact definite integrals of rational functions (∫₀¹ 1/(1 + x²)² stays numeric: C3's
+  - [x] Exact definite integrals of rational functions (∫₀¹ 1/(1 + x²)² stays numeric: C3's
         decision 5 takes only integrands with no division by x)
   - [x] I3d: the tower (integrands as rational functions of x, ln, exp and atan, each new
         by the structure theorems); "may have none" says why when it's outside the scope
@@ -282,7 +282,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [x] Evaluate (and so plot) a rootsum whose body has ln x, eˣ or atan x in its
         coefficients (I3i, round 20: atoms, one generator; several only where the branch
         is shown continuous, "I3i as built")
-  - [ ] A rootsum's log over several generators in general (an unwound log along the path)
+  - [x] A rootsum's log over several generators in general (an unwound log along the path)
   - [x] I3f1: one exp over ℚ(x) decided ("e^x^2 has no elementary antiderivative"; the
         Risch differential equation over ℚ(x); of random derivatives in that case SIN finds
         48%, Risch the rest)
@@ -330,8 +330,20 @@ restricted lines; a constant row captioned ℝ; "+" search guards from the showi
       round 21). R3g has ℝ → matrix and matrix → ℝ only.
 - [ ] Round 20, unexplained: the interval enclosures' `MAX_SERIES = 6` is a sharp cliff
       (fewer terms and guards stop being decided); not investigated.
-- [ ] Round 20: I3i refuses a rootsum's ln mixing generators unless its branch is shown
+- [x] Round 20: I3i refuses a rootsum's ln mixing generators unless its branch is shown
       continuous ("the branch of its ln can't be shown continuous"); the general case is
       an unwound log along the path. Build it (2026-12-21; round 21).
 - [x] Round 21: equilibria whose linearization is a center say "linear center: can't
       tell", with the reason (2026-12-21)
+- [ ] Round 21: eigenvector and separatrix lines use fixed orange/blue (the mockup's), so
+      their legend swatch (the line's colour) doesn't match. Follow the line's colour?
+- [ ] Round 21: a family's equilibrium kinds print "stable spiral …; or saddle …" without
+      which index gives which (critical points do the same)
+- [ ] Round 22, C5's open questions: double angles and sin(−x) = −sin x; 1 + tan² = sec²
+      and cosh² − sinh² = 1; reduce a whole quotient (cos²x/(1 − sin x) = 1 + sin x);
+      a lone `ln(1/3)` as `-ln(3)`; `x*ln(2) + x*ln(3)` → `x*ln(6)`
+- [ ] Possible gaps found in rounds 21–22: simplify leaves `sqrt(u)^2` for a radical u;
+      the typesetter drops parentheses in `1 + (x - 2)`; `ln(3/2)` prints `ln(1.5)`;
+      a polynomial times sec²/tan² (x·sec²x) not integrated; tests/layers.rs doesn't rank
+      files in numeric/ subfolders; the hessdet stress test's ln(ln(…)) shape is near its
+      60 s limit (48 s of it, debug)
