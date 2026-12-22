@@ -189,8 +189,9 @@ when `exact_sign` can't, and the same intervals decide decision 5's definite int
   monotone, so an interval's value is from its two ends.
 - **`cas/enclose.rs`**: `Expr` → `Interval` (numbers, π, e, + − × ÷, whole and real powers,
   min/max, and the calls sin cos tan cot sec csc exp ln log sqrt atan abs sinh cosh tanh asin
-  acos; anything else, or a variable, or `i`, is `None`). `sign(e)` tries 64, 128 and 256 bits
-  and answers when 0 is outside the interval, else `None`: "can't tell", the guard kept. It never
+  acos; anything else, or a variable, or `i`, is `None`). `sign(e)` tries 32, 64, 128 and 256 bits
+  and answers when 0 is outside the interval, else `None`: "can't tell", the guard kept. A failure
+  no precision can mend (a variable; `ln` of an interval nowhere over 0) stops at the first. It never
   answers "equal": an interval can't prove a value is 0 (sin²1 + cos²1 − 1 keeps its guard).
   `simplify::decided` asks `Canon::exact_sign` first, then `enclose::sign`; a `Defined` guard
   is also true when the enclosure exists at all (so `tan(π/2)`, whose cos holds 0, stays).

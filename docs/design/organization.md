@@ -891,6 +891,43 @@ proptest replays first; at 256 they are 101, 71, 71 and 133 (32, 2, 2, 64 + 69).
 The four now take 199 s together instead of 1,508 s. Round 18's own column (618, 473, 444,
 285 s) was measured the same way as "before" here: all 20,000 cases ran.
 
+### Guards enclosed by intervals (round 21, 2026-12-22)
+
+The 20,000-case run went from 186 s after round 19 to 1097 s after round 20. Each test was
+timed alone on both sides: the growth was round 20's guards decided by intervals (73224b5),
+in the tests whose inputs have constant guards. Nothing was wrong in the answers; an
+enclosure was slow, in four ways, each fixed where it arose (no generator, case count or
+property changed, and every decided answer stays decided):
+
+- **A gcd by Euclid on every dyadic fraction.** An interval's ends are n/2^k, and reducing
+  one ran hundreds of bignum divisions. `Integer::gcd` answers a power of two by counting
+  twos.
+- **Three precisions for what none can decide.** ln of −1 or asin of 1.46 failed at 64 bits
+  and was worked out again at 128 and 256, where it costs ten times as much. A failure that's
+  proven (`enclose::Fail::Never`: a variable, or an interval wholly outside the domain) stops.
+- **Both ends of a single number.** `exp`, `ln` and `atan` of an exact number summed the same
+  series twice (`Precision::from_ends`).
+- **A first try at 64 bits.** Most guards are far from 0; 32 bits is now tried first
+  (`enclose::LEVELS`), about three times as fast where the guard is decided.
+
+`PROPTEST_RNG_SEED=7`, `PROPTEST_CASES=20000`, release, each test alone (s; "head" was run
+six at once, the others one at a time, so read the sizes):
+
+| Test | Before round 20 | After round 20 | Fixed |
+|---|---:|---:|---:|
+| solve_undoes_to_a_planted_root | 29 | 965 (no seed) | 101 |
+| meaning_ignores_how_its_written | 17 | 190 (no seed) | 27 |
+| whole_number_rules_keep_the_value | 6 | 151 (no seed) | 11 |
+| meaning_ignores_order | 26 | 147 (no seed) | 34 |
+| analysis_nodes_print_and_read_back | 19 | 112 | 48 |
+| meaning_is_the_simplified_form | 8 | 31 (no seed) | 10 |
+| printing_round_trips | 6 | 12 | 11 |
+| the whole run | 186 | 1097 | 179 |
+
+What's left over "before" is work that wasn't done then: guards that are now decided, and
+in the random-expression tests `definite` integrating what it refused at once. The new round
+20 and 21 properties take 1 to 80 s each, under the slowest old ones.
+
 **O8j as built (2026-12-20).** The first full run, over the whole workspace (14,884 mutants,
 ~79 h at -j 3, commit 81e0fe3; report in `target/mutants/mutants.out/`). Caught or timed
 out, by crate: mathcore 98.9% (85 missed), document 90% (136), render 78% (473), typeset 47%

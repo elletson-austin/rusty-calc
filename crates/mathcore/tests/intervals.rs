@@ -151,3 +151,26 @@ fn a_constant_decided_nonzero_leaves_no_solutions() {
     assert!(solved("solve(x - x = a, x)").contains("holds for every x when -a is 0"));
     assert!(solved("solve(x - x = atan(1) - pi/4, x)").starts_with("error:"));
 }
+
+/// What lets a guard stop at the first precision: a power of a number that's nowhere over 0
+/// has no value when its exponent is surely not whole.
+#[test]
+fn an_interval_with_no_whole_number_in_it() {
+    let between = |lo: &str, hi: &str| Interval::new(q(lo), q(hi)).unwrap().holds_no_whole_number();
+    assert!(between("2.1", "2.9"));
+    assert!(between("-0.9", "-0.1"));
+    assert!(!between("2.1", "3"));
+    assert!(!between("2", "2.5"));
+    assert!(!between("-0.5", "0.5"));
+    assert!(!between("-3", "-3"));
+}
+
+/// Outside a function's domain (asin of 1.46, a negative number to tan(−2)) stays "can't
+/// tell": the guard is kept, as before the finer precisions were skipped for these.
+#[test]
+fn a_guard_outside_a_domain_is_kept() {
+    for a in ["asin(pi^(1/3))", "(-1)^tan(-2)", "ln(sin(4))", "sqrt(sin(4))"] {
+        let kept = simplified(&format!("{a}/{a}"));
+        assert_eq!(kept, format!("1 {{{a} ≠ 0}}"));
+    }
+}

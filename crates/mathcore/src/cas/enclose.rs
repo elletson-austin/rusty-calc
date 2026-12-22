@@ -21,8 +21,9 @@ use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, Rel, chil
 use crate::lang::number::Number;
 
 /// The precisions (significant bits of an interval's ends) tried in turn: a guard that 0 is
-/// still inside at the last is "can't tell". Three, so the work is bounded.
-const LEVELS: [u64; 3] = [64, 128, 256];
+/// still inside at the last is "can't tell". Four, so the work is bounded; the first is cheap and
+/// decides most (a third the time of starting at 64: organization.md, "Property test times").
+const LEVELS: [u64; 4] = [32, 64, 128, 256];
 
 /// The most expensive nodes (a series each: sin, exp, ln, π, a real power, …) in one expression
 /// that is enclosed; one with more is "can't tell". Nested logs of logs would otherwise cost
@@ -32,6 +33,39 @@ const MAX_SERIES: usize = 6;
 /// The variable that stands for an interval, if any: (name, its range).
 type Env<'a> = Option<(&'a str, &'a Interval)>;
 
+/// Why an expression has no interval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fail {
+    /// At no precision: a variable, a function with no enclosure, or a value proven outside a
+    /// function's domain (ln of an interval that's nowhere over 0; every enclosure holds the
+    /// true value, so a finer one isn't over 0 either). The finer levels aren't tried.
+    Never,
+    /// A finer precision might do it: a divisor or an argument too close to the edge to tell,
+    /// a size or work limit.
+    Maybe,
+}
+
+/// `found`, or a failure a finer precision might mend.
+fn maybe(found: Option<Interval>) -> Result<Interval, Fail> {
+    found.ok_or(Fail::Maybe)
+}
+
+/// `e` at the coarsest of `LEVELS` where `decided` gets an answer from its interval.
+fn at_some_level<T>(e: &Expr, decided: impl Fn(Interval) -> Option<T>) -> Option<T> {
+    for bits in LEVELS {
+        match value(e, Precision::new(bits), None) {
+            Ok(v) => {
+                if let Some(answer) = decided(v) {
+                    return Some(answer);
+                }
+            }
+            Err(Fail::Never) => return None,
+            Err(Fail::Maybe) => {}
+        }
+    }
+    None
+}
+
 /// The sign of `e`, a real number with no variables, when an interval around it excludes
 /// 0; `None` when it has variables, isn't a real number we can enclose, or is too close to 0
 /// to tell. Never `Equal`.
@@ -40,14 +74,14 @@ pub(crate) fn sign(e: &Expr) -> Option<Ordering> {
     if series(e) > MAX_SERIES {
         return None;
     }
-    LEVELS.iter().find_map(|&bits| value(e, Precision::new(bits), None)?.sign())
+    at_some_level(e, |v| v.sign())
 }
 
 /// Whether `e` (no variables) can be worked out as a real number: nothing in it divides by
 /// something that may be 0, takes the log or root of something that may be negative, …
 #[must_use]
 pub(crate) fn is_defined(e: &Expr) -> bool {
-    series(e) <= MAX_SERIES && LEVELS.iter().any(|&bits| value(e, Precision::new(bits), None).is_some())
+    series(e) <= MAX_SERIES && at_some_level(e, |_| Some(())).is_some()
 }
 
 /// Whether every condition holds at every point of the range of `t` from `lo` to `hi`
@@ -70,7 +104,7 @@ pub(crate) fn holds_between(conditions: &[Condition], t: &str, lo: &Expr, hi: &E
 
 /// The hull of the two bounds' intervals.
 fn range_of(lo: &Expr, hi: &Expr, p: Precision) -> Option<Interval> {
-    Some(value(lo, p, None)?.hull(&value(hi, p, None)?))
+    Some(value(lo, p, None).ok()?.hull(&value(hi, p, None).ok()?))
 }
 
 /// A `≠ 0`, `>` or `<` whose sides are rational functions of `t` with exact coefficients:
@@ -99,7 +133,10 @@ fn holds_by_roots(condition: &Condition, t: &str, lo: &Expr, hi: &Expr) -> bool 
             let difference = Expr::bin(BinOp::Sub, greater.clone(), less.clone());
             let at = Interval::point(range.lo().clone());
             keeps_off_zero(&difference, t, &range)
-                && value(&difference, p, Some((t, &at))).and_then(|v| v.sign()).is_some_and(Ordering::is_gt)
+                && value(&difference, p, Some((t, &at)))
+                    .ok()
+                    .and_then(|v| v.sign())
+                    .is_some_and(Ordering::is_gt)
         }),
         Condition::Defined(_) | Condition::Integer(_) => false,
     }
@@ -119,10 +156,10 @@ fn keeps_off_zero(e: &Expr, t: &str, range: &Interval) -> bool {
 
 fn holds_on(condition: &Condition, p: Precision, env: Env) -> bool {
     match condition {
-        Condition::NonZero(e) => value(e, p, env).is_some_and(|v| v.sign().is_some()),
-        Condition::Defined(e) => value(e, p, env).is_some(),
+        Condition::NonZero(e) => value(e, p, env).is_ok_and(|v| v.sign().is_some()),
+        Condition::Defined(e) => value(e, p, env).is_ok(),
         Condition::Compare { sides, ops } => sides.windows(2).zip(ops).all(|(pair, op)| {
-            let (Some(a), Some(b)) = (value(&pair[0], p, env), value(&pair[1], p, env)) else {
+            let (Ok(a), Ok(b)) = (value(&pair[0], p, env), value(&pair[1], p, env)) else {
                 return false;
             };
             let Some(difference) = p.sub(&a, &b) else { return false };
@@ -139,17 +176,19 @@ fn holds_on(condition: &Condition, p: Precision, env: Env) -> bool {
     }
 }
 
-/// An interval around the real value of `e`, or `None` (a variable not in `env`, a function
-/// we have no enclosure for, a division that may be by 0, …).
-fn value(e: &Expr, p: Precision, env: Env) -> Option<Interval> {
+/// An interval around the real value of `e`, or why there is none (a variable not in `env`, a
+/// function we have no enclosure for, a division that may be by 0, …: `Fail`).
+fn value(e: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
     match e {
-        Expr::Num(Number::Exact(q)) => Some(Interval::point(q.clone())),
-        Expr::Num(Number::Approx(_)) => None,
-        Expr::Const(Constant::Pi) => p.pi(),
-        Expr::Const(Constant::E) => p.exp(&Interval::point(Rational::ONE)),
-        Expr::Const(Constant::I) => None,
-        Expr::Var(v) => env.filter(|(name, _)| *name == v.as_str()).map(|(_, range)| range.clone()),
-        Expr::Neg(a) => Some(value(a, p, env)?.neg()),
+        Expr::Num(Number::Exact(q)) => Ok(Interval::point(q.clone())),
+        Expr::Num(Number::Approx(_)) => Err(Fail::Never),
+        Expr::Const(Constant::Pi) => maybe(p.pi()),
+        Expr::Const(Constant::E) => maybe(p.exp(&Interval::point(Rational::ONE))),
+        Expr::Const(Constant::I) => Err(Fail::Never),
+        Expr::Var(v) => {
+            env.filter(|(name, _)| *name == v.as_str()).map(|(_, range)| range.clone()).ok_or(Fail::Never)
+        }
+        Expr::Neg(a) => Ok(value(a, p, env)?.neg()),
         Expr::Bin(op, a, b) => binary(*op, a, b, p, env),
         Expr::Call(f, a) => call(*f, &value(a, p, env)?, p),
         Expr::Call2(f, a, b) => call2(*f, &value(a, p, env)?, &value(b, p, env)?),
@@ -158,39 +197,45 @@ fn value(e: &Expr, p: Precision, env: Env) -> Option<Interval> {
         | Expr::RootSum { .. }
         | Expr::Sum { .. }
         | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => None,
+        | Expr::Guarded(..) => Err(Fail::Never),
     }
 }
 
-fn binary(op: BinOp, a: &Expr, b: &Expr, p: Precision, env: Env) -> Option<Interval> {
+fn binary(op: BinOp, a: &Expr, b: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
     let (a, b) = (value(a, p, env)?, value(b, p, env)?);
     match op {
-        BinOp::Add => p.add(&a, &b),
-        BinOp::Sub => p.sub(&a, &b),
-        BinOp::Mul => p.mul(&a, &b),
-        BinOp::Div => p.div(&a, &b),
+        BinOp::Add => maybe(p.add(&a, &b)),
+        BinOp::Sub => maybe(p.sub(&a, &b)),
+        BinOp::Mul => maybe(p.mul(&a, &b)),
+        BinOp::Div => maybe(p.div(&a, &b)),
         BinOp::Pow => power(&a, &b, p),
     }
 }
 
-/// aᵇ: a whole b is repeated multiplication (any a); otherwise e^(b·ln a) for a > 0.
-fn power(a: &Interval, b: &Interval, p: Precision) -> Option<Interval> {
+/// aᵇ: a whole b is repeated multiplication (any a); otherwise e^(b·ln a) for a > 0. An a
+/// that's nowhere over 0 with a b that's surely not whole ((−1)^tan(−2)) has no value at any
+/// precision.
+fn power(a: &Interval, b: &Interval, p: Precision) -> Result<Interval, Fail> {
     if b.lo() == b.hi()
         && let Some(k) = b.lo().to_integer().and_then(|k| k.to_i64())
     {
-        return p.pow(a, k);
+        return maybe(p.pow(a, k));
     }
-    p.exp(&p.mul(b, &p.ln(a)?)?)
+    let Some(log) = p.ln(a) else {
+        let never = a.hi().signum() <= 0 && b.holds_no_whole_number();
+        return Err(if never { Fail::Never } else { Fail::Maybe });
+    };
+    maybe(p.mul(b, &log).and_then(|product| p.exp(&product)))
 }
 
-fn call(f: Func, a: &Interval, p: Precision) -> Option<Interval> {
-    match f {
+fn call(f: Func, a: &Interval, p: Precision) -> Result<Interval, Fail> {
+    let found = match f {
         Func::Sin => p.sin(a),
         Func::Cos => p.cos(a),
-        Func::Tan => p.div(&p.sin(a)?, &p.cos(a)?),
-        Func::Cot => p.div(&p.cos(a)?, &p.sin(a)?),
-        Func::Sec => p.recip(&p.cos(a)?),
-        Func::Csc => p.recip(&p.sin(a)?),
+        Func::Tan => p.sin(a).zip(p.cos(a)).and_then(|(s, c)| p.div(&s, &c)),
+        Func::Cot => p.cos(a).zip(p.sin(a)).and_then(|(c, s)| p.div(&c, &s)),
+        Func::Sec => p.cos(a).and_then(|c| p.recip(&c)),
+        Func::Csc => p.sin(a).and_then(|s| p.recip(&s)),
         Func::Exp => p.exp(a),
         Func::Ln | Func::Log => p.ln(a),
         Func::Sqrt => p.sqrt(a),
@@ -221,7 +266,19 @@ fn call(f: Func, a: &Interval, p: Precision) -> Option<Interval> {
         | Func::Digamma
         | Func::Factorial
         | Func::Erf
-        | Func::Erfc => None,
+        | Func::Erfc => return Err(Fail::Never),
+    };
+    found.ok_or_else(|| if outside_domain(f, a) { Fail::Never } else { Fail::Maybe })
+}
+
+/// Whether every number in `a` is outside f's domain (as far as `call` can fail by it).
+fn outside_domain(f: Func, a: &Interval) -> bool {
+    if matches!(f, Func::Ln | Func::Log) {
+        a.hi().signum() <= 0
+    } else if f == Func::Sqrt {
+        a.hi().signum() < 0
+    } else {
+        matches!(f, Func::Asin | Func::Acos) && (*a.lo() >= Rational::ONE || *a.hi() <= -&Rational::ONE)
     }
 }
 
@@ -264,11 +321,11 @@ fn inverse_sine(f: Func, a: &Interval, p: Precision) -> Option<Interval> {
     p.sub(&half_pi, &asin)
 }
 
-fn call2(f: Func2, a: &Interval, b: &Interval) -> Option<Interval> {
+fn call2(f: Func2, a: &Interval, b: &Interval) -> Result<Interval, Fail> {
     match f {
-        Func2::Min => Some(a.min(b)),
-        Func2::Max => Some(a.max(b)),
-        Func2::Polygamma | Func2::Beta | Func2::BesselJ => None,
+        Func2::Min => Ok(a.min(b)),
+        Func2::Max => Ok(a.max(b)),
+        Func2::Polygamma | Func2::Beta | Func2::BesselJ => Err(Fail::Never),
     }
 }
 

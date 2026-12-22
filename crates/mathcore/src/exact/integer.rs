@@ -50,6 +50,19 @@ fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
     a
 }
 
+/// gcd(a, b) when a is a power of two, 2^i, and b isn't 0: 2^min(i, b's trailing zeros).
+fn power_of_two_gcd(a: &[u64], b: &[u64]) -> Option<u64> {
+    let (&top, low) = a.split_last()?;
+    if !top.is_power_of_two() || low.iter().any(|&limb| limb != 0) {
+        return None;
+    }
+    let zeros = |m: &[u64]| {
+        let (i, limb) = m.iter().enumerate().find(|(_, limb)| **limb != 0)?;
+        Some(64 * i as u64 + u64::from(limb.trailing_zeros()))
+    };
+    Some(zeros(a)?.min(zeros(b)?))
+}
+
 impl Integer {
     pub const ZERO: Integer = Integer(Repr::Small(0));
     pub const ONE: Integer = Integer(Repr::Small(1));
@@ -256,6 +269,14 @@ impl Integer {
     pub fn gcd(&self, other: &Integer) -> Integer {
         let (mut buf_a, mut buf_b) = ([0], [0]);
         let (mut a, mut b) = (self.view(&mut buf_a).1.to_vec(), other.view(&mut buf_b).1.to_vec());
+        // with a power of two, the answer is a shift: the ends of an interval are all such
+        // fractions, and Euclid's hundreds of divisions on them made a ln at 256 bits take
+        // 90 ms (organization.md, "Property test times")
+        if let Some(k) = power_of_two_gcd(&a, &b).or_else(|| power_of_two_gcd(&b, &a)) {
+            let mut magnitude = vec![0; usize::try_from(k / 64).expect("no more limbs than a number has")];
+            magnitude.push(1 << (k % 64));
+            return Integer::from_parts(false, magnitude);
+        }
         // each two rounds at least halve the larger number
         let rounds = 2 * nat::bits(&a).max(nat::bits(&b)) + 2;
         for _ in 0..=rounds {

@@ -112,6 +112,13 @@ fn gcd_is_of_the_magnitudes() {
     let b = two_to(200).checked_mul(&n(9)).unwrap();
     assert_eq!(a.gcd(&b), two_to(200).checked_mul(&n(3)).unwrap());
     assert_eq!(a.gcd(&Integer::ZERO), a);
+    // a power of two takes a shortcut: the fewer twos of the pair
+    assert_eq!(two_to(200).gcd(&n(-12)), n(4));
+    assert_eq!(n(-12).gcd(&two_to(200)), n(4));
+    assert_eq!(two_to(70).gcd(&two_to(130)), two_to(70));
+    assert_eq!(two_to(200).gcd(&n(9)), n(1));
+    assert_eq!(two_to(200).gcd(&Integer::ZERO), two_to(200));
+    assert_eq!(n(1).gcd(&n(10)), n(1));
 }
 
 #[test]

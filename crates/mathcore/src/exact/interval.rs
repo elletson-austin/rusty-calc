@@ -105,6 +105,12 @@ impl Interval {
         Interval { lo: self.lo.clone().max(other.lo.clone()), hi: self.hi.clone().max(other.hi.clone()) }
     }
 
+    /// Whether no whole number is in it: the largest one that isn't over `hi` is under `lo`.
+    #[must_use]
+    pub fn holds_no_whole_number(&self) -> bool {
+        floor(&self.hi).is_some_and(|whole| Rational::from(whole) < self.lo)
+    }
+
     /// The largest absolute value of a number in it.
     fn magnitude(&self) -> Rational {
         let (lo, hi) = (self.lo.signum(), self.hi.signum());
@@ -422,10 +428,20 @@ impl Precision {
         if r.signum() < 0 { self.recip(&value) } else { self.rounded(&value) }
     }
 
+    /// A monotone rising function's value on a, from its values at the two ends: one of them
+    /// worked out when a is a single number (exp(−6), ln 2: most of a guard's calls).
+    fn from_ends(a: &Interval, at: impl Fn(&Rational) -> Option<Interval>) -> Option<Interval> {
+        let low = at(&a.lo)?;
+        if a.lo == a.hi {
+            return Some(low);
+        }
+        Some(Interval { lo: low.lo, hi: at(&a.hi)?.hi })
+    }
+
     /// eᵃ.
     #[must_use]
     pub fn exp(self, a: &Interval) -> Option<Interval> {
-        Some(Interval { lo: self.exp_point(&a.lo)?.lo, hi: self.exp_point(&a.hi)?.hi })
+        Precision::from_ends(a, |q| self.exp_point(q))
     }
 
     /// ln 2 = 2·atanh(1/3).
@@ -458,7 +474,7 @@ impl Precision {
     #[must_use]
     pub fn ln(self, a: &Interval) -> Option<Interval> {
         a.sign().filter(|s| s.is_gt())?;
-        Some(Interval { lo: self.ln_point(&a.lo)?.lo, hi: self.ln_point(&a.hi)?.hi })
+        Precision::from_ends(a, |q| self.ln_point(q))
     }
 
     /// atan q: the odd function; for q > 1, π/2 − atan(1/q); for q ≤ 1 the half-angle
@@ -490,7 +506,7 @@ impl Precision {
     /// atan a.
     #[must_use]
     pub fn atan(self, a: &Interval) -> Option<Interval> {
-        Some(Interval { lo: self.atan_point(&a.lo)?.lo, hi: self.atan_point(&a.hi)?.hi })
+        Precision::from_ends(a, |q| self.atan_point(q))
     }
 
     /// sin a, or cos a when `cosine`. A wide interval is [−1, 1]. Otherwise a = r + k·π/2
