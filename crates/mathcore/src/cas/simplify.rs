@@ -23,6 +23,7 @@ use std::fmt;
 
 use crate::cas::canon::{Canon, Piece, add_implied};
 use crate::cas::enclose;
+use crate::cas::identities;
 use crate::cas::poly::Poly;
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, free_vars, size};
 use crate::lang::number::Number;
@@ -80,16 +81,39 @@ fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
     let mut before = BTreeSet::new();
     let canon = Canon::of_noting(expr, &mut before)?;
     let canon = cancelled(&canon).unwrap_or(canon);
-    let mut result = canon.to_expr()?;
+    let mut result = smallest(&canon, form)?;
+    // sin² + cos² = 1 where that's smaller still (C5); not for a line that asks for a form.
+    // What's left is cancelled and weighed against its expanded form again.
+    if form == Form::Smallest {
+        for _ in 0..MAX_REDUCTIONS {
+            let Some(reduced) = identities::applied(&result) else { break };
+            let canon = Canon::of(&reduced)?;
+            let canon = cancelled(&canon).unwrap_or(canon);
+            let again = smallest(&canon, form)?;
+            if again == result {
+                break;
+            }
+            result = again;
+        }
+    }
+    let guards = lost(&before, &result)?;
+    Some(Simplified { expr: result, guards })
+}
+
+/// The most times the identities are applied, each followed by cancelling and expanding.
+const MAX_REDUCTIONS: usize = 4;
+
+/// `canon` as an expression, or its expanded form when that's allowed and strictly smaller.
+fn smallest(canon: &Canon, form: Form) -> Option<Expr> {
+    let result = canon.to_expr()?;
     if form == Form::Smallest
         && let Ok(expanded) = canon.expanded()
         && let Some(expanded) = expanded.to_expr()
         && size(&expanded) < size(&result)
     {
-        result = expanded;
+        return Some(expanded);
     }
-    let guards = lost(&before, &result)?;
-    Some(Simplified { expr: result, guards })
+    Some(result)
 }
 
 // ---- cancelling common factors (C2d) ----------------------------------------
@@ -241,11 +265,15 @@ fn fails_everywhere(c: &Condition) -> bool {
 /// the pieces it still has, and the guards print in lowest terms.
 fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2]) -> BTreeSet<Piece> {
     let said_nonzero = |c: &Canon| both.iter().any(|set| set.contains(&Piece::NonZero(c.clone())));
-    let expanded = |c: &Canon| c.expanded().unwrap_or_else(|_| c.clone());
+    // with the identities applied first (C5), then multiplied out
+    let expanded = |c: &Canon| {
+        let c = identities::canon(c);
+        c.expanded().unwrap_or(c)
+    };
     let mut all = BTreeSet::new();
     for piece in pieces {
         match piece {
-            Piece::NonZero(c) => match crate::cas::factor::factors_of(c) {
+            Piece::NonZero(c) => match crate::cas::factor::factors_of(&identities::canon(c)) {
                 Some(factors) => all.extend(factors.into_iter().map(Piece::NonZero)),
                 None => {
                     all.insert(Piece::NonZero(expanded(c)));

@@ -186,3 +186,59 @@ fn square_roots_of_fractions_are_exact() {
     assert_eq!(s("ln(3 - 2*sqrt(2)) - ln(3 - 2*sqrt(2))"), "0");
     assert_eq!(s("ln(2*sqrt(2) - 3) - ln(2*sqrt(2) - 3)"), "0 {2*sqrt(2) - 3 > 0}");
 }
+
+// ---- trig identities (C5; docs/design/cas/c5-trig-identities.md) ----
+
+#[test]
+fn sin_squared_plus_cos_squared_is_one() {
+    assert_eq!(s("sin(x)^2 + cos(x)^2"), "1");
+    assert_eq!(s("cos(2*x)^2 + sin(x + x)^2"), "1");
+    assert_eq!(s("3*sin(x)^2 + 3*cos(x)^2 + y"), "y + 3");
+    assert_eq!(s("x*sin(t)^2 + x*cos(t)^2"), "x");
+    assert_eq!(s("sin(x)^2 + cos(x)^2 - 1"), "0");
+    assert_eq!(s("(x + 1)^5*(sin(x)^2 + cos(x)^2)"), "(x + 1)^5");
+    assert_eq!(s("ln(x + sin(x)^2 + cos(x)^2)"), "ln(x + 1)");
+    assert_eq!(s("sqrt(sin(x*y)^2 + cos(x*y)^2)"), "1");
+    assert_eq!(s("(sin(x)^2 + cos(x)^2)*(sin(y)^2 + cos(y)^2)"), "1");
+}
+
+#[test]
+fn smaller_forms_are_taken() {
+    assert_eq!(s("1 - sin(x)^2"), "cos(x)^2");
+    assert_eq!(s("1 - cos(x)^2"), "sin(x)^2");
+    assert_eq!(s("sin(x)^4 - cos(x)^4"), "2*sin(x)^2 - 1");
+    assert_eq!(s("(1 - cos(x)^2)/sin(x)"), "sin(x) {sin(x) ≠ 0}");
+}
+
+#[test]
+fn what_is_not_smaller_is_left_alone() {
+    for same in [
+        "sin(x)^2",
+        "cos(x)^2",
+        "sin(x)^2 - cos(x)^2",
+        "sin(x)^2 + cos(y)^2",
+        "sin(2*x)^2 + cos(x)^2",
+        "sin(x)*cos(x)",
+        "tan(x)^2 + 1",
+        "cosh(x)^2 - sinh(x)^2",
+    ] {
+        let e = parse(same).unwrap();
+        assert_eq!(s(same), simplify(&e).expr.to_string());
+        assert_eq!(simplify(&e).expr, simplify(&simplify(&e).expr).expr, "{same}");
+    }
+    assert_eq!(s("sin(x)^2 + cos(y)^2"), "sin(x)^2 + cos(y)^2");
+}
+
+#[test]
+fn a_denominator_that_is_one_needs_no_guard() {
+    assert_eq!(s("1/(sin(x)^2 + cos(x)^2)"), "1");
+    assert_eq!(s("y/(sin(x)^2 + cos(x)^2) - y"), "0");
+}
+
+/// What's left after a term reduces to 0 is weighed against its expanded form again.
+#[test]
+fn simplifying_a_reduced_form_again_changes_nothing() {
+    let zero = "2*sin(x)*(sin(x)^2 + cos(x)^2 - 1)";
+    let text = format!("(sin(x) + cos(2*y))*(sin(x) - cos(2*y)) + {zero}");
+    assert_eq!(s(&text), "sin(x)^2 - cos(2*y)^2");
+}

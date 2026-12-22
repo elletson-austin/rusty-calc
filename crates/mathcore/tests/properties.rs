@@ -4005,3 +4005,45 @@ proptest! {
         found_and_differentiates_back(&format!("csc({a}x + ({b}))^{m} * sec({a}x + ({b}))^{n}"))?;
     }
 }
+
+// ---- trig identities (C5; docs/design/cas/c5-trig-identities.md) ----
+
+/// Polynomials in x and the sines and cosines of x and 2y, with whole coefficients, as
+/// text: sums, products and squares, three deep.
+fn trig_polynomial() -> impl Strategy<Value = String> {
+    let leaf = prop_oneof![
+        Just("sin(x)".to_owned()),
+        Just("cos(x)".to_owned()),
+        Just("sin(2*y)".to_owned()),
+        Just("cos(2*y)".to_owned()),
+        Just("x".to_owned()),
+        (1i32..=3).prop_map(|n| n.to_string()),
+    ];
+    leaf.prop_recursive(3, 16, 2, |inner| {
+        prop_oneof![
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} + {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} - {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("{a}*{b}")),
+            inner.prop_map(|a| format!("({a})^2")),
+        ]
+    })
+}
+
+proptest! {
+    /// p + q·(sin²x + cos²x − 1) simplified has p + q·0's value, simplifying it again changes
+    /// nothing, and q·(sin²x + cos²x − 1) alone is 0.
+    #[test]
+    fn trig_identities_keep_the_value(
+        p in trig_polynomial(), q in trig_polynomial(), x in -3.0f64..3.0, y in -3.0f64..3.0,
+    ) {
+        let zero = format!("({q})*(sin(x)^2 + cos(x)^2 - 1)");
+        prop_assert_eq!(simplify(&parse(&zero).unwrap()).to_string(), "0", "{}", zero);
+        let text = format!("{p} + {zero}");
+        let before = compile(&parse(&text).unwrap(), &["x", "y"]).unwrap().eval(&[x, y]);
+        let once = simplify(&parse(&text).unwrap()).expr;
+        let after = compile(&once, &["x", "y"]).unwrap().eval(&[x, y]);
+        let scale = compile(&parse(&p).unwrap(), &["x", "y"]).unwrap().eval(&[x, y]).abs();
+        prop_assert!((before - after).abs() <= 1e-6 * (1.0 + scale), "{} → {}: {} vs {}", text, once, before, after);
+        prop_assert_eq!(&simplify(&once).expr, &once, "{}", text);
+    }
+}

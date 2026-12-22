@@ -145,3 +145,6 @@ ln(abs(tan(x)))
 sec(x)^2/2 + ln(abs(tan(x)))
 (2*x^3 + 6*x^2 + 6*x - 3*sin(2*x)*(2*x^2 + 4*x + 1)/2 - 3*cos(2*x)*(x + 1))/12
 pi^2/4
+1
+2*sin(x)^2 - 1
+sin(x) {sin(x) ≠ 0}

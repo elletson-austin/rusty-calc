@@ -2033,3 +2033,26 @@ fn trig_sums_and_sec_csc_at_the_bounds() {
         assert!(refused, "{text}");
     }
 }
+
+#[test]
+fn trig_identities_are_bounded() {
+    // C5: many arguments, high powers, many sites, deep nesting: an answer (reduced or as
+    // written) quickly, on a small stack
+    on_small_stack(120, || {
+        let squares: Vec<String> = (1..60).map(|k| format!("sin({k}*x)^2 + cos({k}*x)^2")).collect();
+        let sites: Vec<String> = (1..100).map(|k| format!("sqrt(1 - sin(x + {k})^2)")).collect();
+        let deep = deepest_accepted(|n| format!("{}x{}", "sin(1 - ".repeat(n), ")^2".repeat(n)));
+        for text in [
+            "cos(x)^100000 - sin(x)^100000".to_owned(),
+            "cos(x)^32*cos(y)^32*cos(z)^32 + sin(x)^2".to_owned(),
+            "(sin(x) + cos(x) + sin(y) + cos(y))^12".to_owned(),
+            format!("({})/({})", squares.join(" + "), squares.join(" + ")),
+            sites.join(" + "),
+            deep,
+        ] {
+            if let Ok(e) = parse(&text) {
+                let _ = mathcore::simplify(&e);
+            }
+        }
+    });
+}

@@ -155,3 +155,6 @@ show; integrate(sec(x)*csc(x), x)
 show; integrate(sec(x)^3*csc(x), x)
 show; integrate((x + 1)^2*sin(x)^2, x)
 show; integrate(x*sin(x)^2, x, 0, pi)
+show; sin(x)^2 + cos(x)^2
+show; sin(x)^4 - cos(x)^4
+show; (1 - cos(x)^2)/sin(x)

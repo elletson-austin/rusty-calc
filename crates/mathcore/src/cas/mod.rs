@@ -13,6 +13,7 @@ pub(crate) mod canon;
 pub(crate) mod enclose;
 pub(crate) mod factor;
 pub(crate) mod fraction_free;
+pub(crate) mod identities;
 pub(crate) mod integrate;
 pub(crate) mod isolate;
 pub(crate) mod linear;
