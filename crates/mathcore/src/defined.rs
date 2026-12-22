@@ -179,9 +179,36 @@ pub struct Definitions {
     pub(crate) points: BTreeMap<String, usize>,
     /// Matrices (Step 9d), resolved, and their (rows, columns).
     pub(crate) matrices: BTreeMap<String, (usize, usize)>,
+    /// Each ordinary function's body as typed: a call with a square matrix for a parameter
+    /// works it out again with that parameter a matrix (R3g, the shape from the call site).
+    pub(crate) bodies: BTreeMap<String, String>,
 }
 
 impl Definitions {
+    /// Keeps a definition's body as typed when it resolved to an ordinary function of its
+    /// parameters (`bodies`).
+    pub(crate) fn note_body(&mut self, name: &str, def_params: &[String], body: &str) {
+        if !def_params.is_empty()
+            && matches!(self.resolved.get(name), Some(Resolved::Function { params, .. }) if params.as_slice() == def_params)
+        {
+            self.bodies.insert(name.to_string(), body.to_string());
+        }
+    }
+
+    /// An ordinary function's parameters and its body as typed (`bodies`).
+    pub(crate) fn function_body(&self, name: &str) -> Option<(&[String], &str)> {
+        let body = self.bodies.get(name)?;
+        match self.resolved.get(name)? {
+            Resolved::Function { params, .. } => Some((params, body)),
+            Resolved::Constant(_)
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. }
+            | Resolved::OfMatrices { .. } => None,
+        }
+    }
+
     /// Records `value` as `name`'s: in the set of its kind of name, and for a vector field
     /// also its components, each a function.
     pub(crate) fn add(&mut self, name: &str, value: Resolved) {

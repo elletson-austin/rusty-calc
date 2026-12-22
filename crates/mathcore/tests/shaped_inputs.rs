@@ -173,3 +173,29 @@ fn a_function_of_a_matrix_can_give_a_square_matrix_its_size() {
     let error = parse_matrix("g([[1, 2, 3]])", &d).unwrap_err().to_string();
     assert!(error.contains("needs a square matrix ℝ^(n×n) for A"), "{error}");
 }
+
+#[test]
+fn an_ordinary_function_takes_a_matrixs_shape_from_the_call_site() {
+    // R3g (the user, 2026-12-11): g(A) = A*A shows no matrix in its body, so it's typed
+    // ℝ → ℝ; called with a square matrix, its body is worked out with A that matrix
+    let d = defs(&["g(A) = A*A", "s(A, t) = t*A + A^2", "h(A) = sin(A)", "k(A) = A + 1", "q(A) = A*A"]);
+    assert_eq!(ty(&d, "g"), "ℝ → ℝ");
+    assert_eq!(worked("g(3)", &d), Expr::int(9));
+    let entries = |text: &str| -> Vec<Vec<Expr>> {
+        let m = parse_matrix(text, &d).unwrap_or_else(|e| panic!("{text}: {e}")).expect("a matrix");
+        m.rows().iter().map(|row| row.iter().map(|e| simplify(e).expr).collect()).collect()
+    };
+    let int = Expr::int;
+    assert_eq!(entries("g([[1, 2], [3, 4]])"), [[int(7), int(10)], [int(15), int(22)]]);
+    assert_eq!(entries("g([[0, 1, 0], [0, 0, 1], [0, 0, 0]])")[0][2], int(1), "any size");
+    assert_eq!(entries("s([[1, 0], [0, 2]], 3)"), [[int(4), int(0)], [int(0), int(10)]]);
+    assert_eq!(worked("det(g([[1, 2], [3, 4]]))", &d), int(4));
+    assert_eq!(entries("q(g([[1, 1], [0, 1]]))"), [[int(1), int(4)], [int(0), int(1)]]);
+    // a body that doesn't work for a matrix says why, at the call
+    let error = parse_matrix("h([[1, 2], [3, 4]])", &d).unwrap_err().to_string();
+    assert!(error.contains("In h(…)"), "{error}");
+    let error = parse_matrix("k([[1, 2], [3, 4]])", &d).unwrap_err().to_string();
+    assert!(error.contains("In k(…)"), "{error}");
+    let error = parse_matrix("g([[1, 2, 3]])", &d).unwrap_err().to_string();
+    assert!(error.contains("takes a number or a square matrix for A; the argument is ℝ^(1×3)"), "{error}");
+}

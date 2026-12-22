@@ -298,6 +298,7 @@ impl Definitions {
             let def = by_name[name.as_str()];
             let value = resolved.resolve(def).map_err(|e| MathError::new(format!("In {name}: {e}")))?;
             resolved.add(name, value);
+            resolved.note_body(name, def.params(), def.body());
         }
         resolved.order = order;
         Ok(resolved)
@@ -380,6 +381,7 @@ impl Definitions {
             match resolved.resolve(&considered[i]) {
                 Ok(value) => {
                     resolved.add(name, value);
+                    resolved.note_body(name, considered[i].params(), considered[i].body());
                     resolved.order.push(name.clone());
                 }
                 Err(e) => problems[i] = Some(Problem::Invalid(e)),

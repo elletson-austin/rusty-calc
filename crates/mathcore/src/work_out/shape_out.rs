@@ -57,10 +57,12 @@ pub(crate) fn needs_shape(syntax: &Syntax, defs: &Definitions) -> bool {
         Syntax::Bin(_, left, right) => needs_shape(left, defs) || needs_shape(right, defs),
         Syntax::Call { name, .. } => name == "vector" || is_matrix_word(name),
         // R3g: a function giving a matrix, a named surface
-        Syntax::UserCall { name, .. } => {
+        Syntax::UserCall { name, args, .. } => {
             defs.matrix_function(name).is_some()
                 || defs.vector(name).is_some()
                 || defs.of_matrices_gives(name) == Some(Gives::SquareMatrix)
+                // an ordinary function at a matrix: the shape from the call site (R3g)
+                || (defs.function_body(name).is_some() && args.iter().any(|a| needs_shape(a, defs)))
         }
         Syntax::Num(_)
         | Syntax::Const(_)
@@ -188,6 +190,15 @@ impl WorkOut<'_> {
             }
             Syntax::UserCall { name, args, pos } if self.defs.vector(name).is_some() => {
                 self.vector_function_call(name, args, *pos)
+            }
+            Syntax::UserCall { name, args, pos }
+                if self.defs.function_body(name).is_some()
+                    && args.iter().any(|a| needs_shape(a, self.defs)) =>
+            {
+                match self.call_site_matrix_call(name, args, *pos)? {
+                    Some(value) => Ok(value),
+                    None => self.expr(syntax).map(Value::Scalar),
+                }
             }
             Syntax::Num(_)
             | Syntax::Const(_)

@@ -99,3 +99,14 @@ fn a_function_of_a_matrix_giving_a_matrix_is_typed_and_shown() {
     }
     assert_eq!(show(&d, "det(B)").value.as_deref(), Some("1"));
 }
+
+#[test]
+fn an_ordinary_function_at_a_matrix_is_worked_out_as_one() {
+    let (d, ids) = doc(&["g(A) = A*A", "g([[1, 2], [3, 4]])", "h(A) = sin(A)", "h([[1, 2], [3, 4]])"]);
+    let expected = [Some("g : ℝ → ℝ"), Some("ℝ^(2×2)"), Some("h : ℝ → ℝ"), None];
+    assert_eq!(captions(&d, &ids), expected.map(|c| c.map(str::to_string)));
+    assert!(!matches!(d.reading_of(ids[1]).unwrap().item, Item::Error(_)), "{:?}", d.reading_of(ids[1]));
+    let Item::Error(message) = &d.reading_of(ids[3]).unwrap().item else { panic!("an error") };
+    assert!(message.contains("In h(…)"), "{message}");
+    assert_eq!(show(&d, "det(g([[1, 2], [3, 4]]))").value.as_deref(), Some("4"));
+}

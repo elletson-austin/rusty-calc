@@ -404,6 +404,21 @@ impl WorkOut<'_> {
             }
             None => {}
         }
+        // an ordinary function at a matrix (R3g: the shape from the call site)
+        if self.defs.function_body(name).is_some()
+            && args.iter().any(|a| shape_out::needs_shape(a, self.defs))
+            && let Some(value) = self.call_site_matrix_call(name, args, pos)?
+        {
+            return match value {
+                Value::Scalar(expr) => Ok(expr),
+                Value::Matrix(_) | Value::Shaped(_) => Err(MathError::at(
+                    format!(
+                        "{name}(…) of a matrix is a matrix here, not a number: use det({name}(…)), or {name}(…) on a row of its own"
+                    ),
+                    pos,
+                )),
+            };
+        }
         let args = self.call_arguments(name, args, pos)?;
         let result = self.defs.call(name, args, pos, self.constants)?;
         self.inlined = self.inlined.saturating_add(size(&result));

@@ -266,6 +266,87 @@ impl WorkOut<'_> {
         Matrix::new(rows).map(Value::Matrix)
     }
 
+    /// `g(…)` of an ordinary function (`g(A) = A*A`) with a square matrix among its
+    /// arguments (R3g: a matrix's shape comes from the call site): its body worked out again
+    /// with each such parameter that matrix, at its size, so `g([[1, 2], [3, 4]])` is
+    /// `[[7, 10], [15, 22]]`; a body that doesn't work for a matrix says why (`In g(…): …`).
+    /// `None` with no matrix argument (or a point or vector among them): the usual call.
+    #[inline(never)]
+    pub(crate) fn call_site_matrix_call(
+        &mut self,
+        name: &str,
+        args: &[Syntax],
+        pos: usize,
+    ) -> Result<Option<Value>> {
+        let (params, body) = self.defs.function_body(name).expect("the caller checked it has a body");
+        let (params, body) = (params.to_vec(), body.to_string());
+        if args.len() != params.len() {
+            return Ok(None);
+        }
+        let mut arguments = Vec::with_capacity(args.len());
+        for arg in args {
+            arguments.push(self.value(arg)?);
+        }
+        let usual = arguments.iter().any(|v| matches!(v, Value::Shaped(_)))
+            || !arguments.iter().any(|v| matches!(v, Value::Matrix(_)));
+        if usual {
+            return Ok(None);
+        }
+        let mut values: BTreeMap<String, Expr> = BTreeMap::new();
+        let mut sizes: BTreeMap<String, usize> = BTreeMap::new();
+        for (argument, param) in arguments.into_iter().zip(&params) {
+            match argument {
+                Value::Scalar(expr) => {
+                    values.insert(param.clone(), expr);
+                }
+                Value::Matrix(matrix) if matrix.row_count() == matrix.column_count() => {
+                    for (r, row) in matrix.rows().iter().enumerate() {
+                        for (c, entry) in row.iter().enumerate() {
+                            values.insert(entry_name(param, r, c), entry.clone());
+                        }
+                    }
+                    sizes.insert(param.clone(), matrix.row_count());
+                }
+                Value::Matrix(matrix) => {
+                    let ty = matrix.ty(0);
+                    let message = format!(
+                        "{name}(…) takes a number or a square matrix for {param}; the argument is {ty}"
+                    );
+                    return Err(MathError::at(message, pos));
+                }
+                Value::Shaped(_) => unreachable!("a point or vector argument took the usual call above"),
+            }
+        }
+        let local = with_matrix_parameters(self.defs, &sizes)?;
+        let numbers: BTreeSet<String> = params.iter().filter(|p| !sizes.contains_key(*p)).cloned().collect();
+        let in_body = |e: MathError| MathError::at(format!("In {name}(…): {}", e.message), pos);
+        let read = read_text(&body, &local, &numbers).map_err(in_body)?;
+        let mut work =
+            WorkOut { defs: &local, constants: self.constants, inlined: 0, inputs: Vec::new(), axes: None };
+        let value = match work.value(&read).map_err(in_body)? {
+            Value::Scalar(expr) => self.put_in(name, &expr, &values, pos).map(Value::Scalar),
+            Value::Matrix(matrix) => {
+                let mut rows = Vec::with_capacity(matrix.row_count());
+                for row in matrix.rows() {
+                    let mut worked = Vec::with_capacity(row.len());
+                    for entry in row {
+                        worked.push(self.put_in(name, entry, &values, pos)?);
+                    }
+                    rows.push(worked);
+                }
+                Matrix::new(rows).map(Value::Matrix)
+            }
+            Value::Shaped(shaped) => {
+                let mut parts = Vec::with_capacity(shaped.parts().len());
+                for part in shaped.parts() {
+                    parts.push(self.put_in(name, part, &values, pos)?);
+                }
+                Shaped::new(shaped.tag(), parts).map(Value::Shaped)
+            }
+        };
+        value.map(Some)
+    }
+
     /// What a call of a function of matrices needs: its body, the definitions with its
     /// matrices' entries named at the call's sizes, its number parameters, and the values
     /// to put in (the numbers', and each entry's for its hidden name).

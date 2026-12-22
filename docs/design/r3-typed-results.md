@@ -629,15 +629,25 @@ The user's answers (2026-12-11), built as given; the last stage of R3.
   `g(M)`, `det(g(M))`, `f(g(M))`, `g(M)*N` and `B = g(M)` all work. In a scalar formula it
   says "g(…) is a matrix, not a number: use g(…)*v, or det(g(…))", as a function giving a
   matrix does. Nothing draws one (Undrawn, like `f(A)`).
-- **Not built: `g(A) = A*A` itself.** A body is read as a function of matrices only when
-  it shows a parameter is one (an entry `A[1, 2]` or a matrix word: `det`, `transpose`,
-  …). `A*A` gives no such sign, so `g` stays `ℝ → ℝ`, and `g([[1, 2], [3, 4]])` says "g(…)
-  needs a point of ℝ; g is ℝ → ℝ, the matrix is ℝ^(2×2)". Making it work is a design
-  question for the user: see the round-21 report.
+- **`g(A) = A*A`: the shape from the call site** (the user, R3g 2026-12-11; built after
+  the coordinator relayed the decision). `Definitions::bodies` keeps each ordinary
+  function's body as typed. A call with a square matrix argument
+  (`call_site_matrix_call`) works the body out again with that parameter as the matrix,
+  at its size, through the `value` path and the scalar `write_out` path alike:
+  `g([[1, 2], [3, 4]])` is `[[7, 10], [15, 22]]`, `det(g(M))` is a number, `g(3)` is
+  still 9. A body that fails for a matrix says so at the call: `h(A) = sin(A)` gives "In
+  h(…): A is a 2×2 matrix, not a number: …", and `A + 1` is refused the same way. A
+  non-square argument says "takes a number or a square matrix for A". A point or vector
+  argument takes the usual call (its messages unchanged). Choice: the caption stays
+  what the body shows (`g : ℝ → ℝ`); the matrix reading is the call's, and a row
+  `g([[1, 2], [3, 4]])` is captioned `ℝ^(2×2)`.
 - Changed test, on purpose: mathcore `shaped_inputs.rs`'s refusal case is now
   `k(A) = [[A[1, 1]]]` (`k(A) = transpose(A)` is accepted).
 - Tests: mathcore `shaped_inputs.rs`'s
   `a_function_of_a_matrix_can_give_a_square_matrix_its_size`, `properties.rs`'s
   `a_matrix_functions_call_is_its_body_with_the_matrix_put_in`, `stress.rs`'s
   `matrix_valued_calls_of_hostile_matrices_answer_or_refuse_on_half_the_stack`; document
-  `shaped_inputs.rs`'s `a_function_of_a_matrix_giving_a_matrix_is_typed_and_shown`.
+  `shaped_inputs.rs`'s `a_function_of_a_matrix_giving_a_matrix_is_typed_and_shown`; for the
+  call site, mathcore `an_ordinary_function_takes_a_matrixs_shape_from_the_call_site`,
+  stress `ordinary_functions_at_hostile_matrices_answer_or_refuse_on_half_the_stack`,
+  document `an_ordinary_function_at_a_matrix_is_worked_out_as_one`.
