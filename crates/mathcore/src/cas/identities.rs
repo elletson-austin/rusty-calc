@@ -38,6 +38,10 @@ const MAX_REDUCED_TERMS: usize = 500;
 const MAX_REDUCED_POWER: i64 = 32;
 /// The most times one sum is reduced again (each time strictly smaller).
 const MAX_ROUNDS: usize = 4;
+/// The largest sum (in nodes) that's looked at, and the largest guard's piece: each look is
+/// work in proportion to the size, at every level of a deep nest.
+const MAX_SITE_NODES: usize = 1_000;
+const MAX_PIECE_NODES: usize = 200;
 
 /// `e` with the identities applied where that makes it smaller; `None` when nothing does.
 pub(crate) fn applied(e: &Expr) -> Option<Expr> {
@@ -57,13 +61,68 @@ pub(crate) fn applied(e: &Expr) -> Option<Expr> {
 /// `c` with the identities applied: what a guard's piece is compared by, so a condition on
 /// ln(x + sin²x + cos²x) is the one on ln(x + 1).
 pub(crate) fn canon(c: &Canon) -> Canon {
-    c.to_expr().and_then(|e| applied(&e)).and_then(|e| Canon::of(&e)).unwrap_or_else(|| c.clone())
+    c.to_expr()
+        .filter(|e| size(e) <= MAX_PIECE_NODES)
+        .and_then(|e| applied(&e))
+        .and_then(|e| Canon::of(&e))
+        .unwrap_or_else(|| c.clone())
 }
 
-/// Whether there is anything an identity could apply to: a sine, a cosine or a log.
-fn has_work(e: &Expr) -> bool {
-    matches!(e, Expr::Call(Func::Sin | Func::Cos | Func::Ln | Func::Log, _))
-        || children(e).into_iter().any(has_work)
+/// Whether there's anything an identity could apply to. A sine or cosine that can be
+/// squared once multiplied out (two calls, or one under a power), or two logs of numbers to
+/// combine. A necessary condition, found in one walk: a deep nest of ln x or sin x has
+/// none, and costs nothing more than before.
+pub(crate) fn has_work(e: &Expr) -> bool {
+    let mut seen = Seen::default();
+    let _ = seen.scan(e, false); // whether it has a variable: only logs' arguments ask
+    seen.trig >= 2 || seen.powered || seen.number_logs >= 2
+}
+
+/// What `has_work` counts.
+#[derive(Default)]
+struct Seen {
+    trig: usize,
+    /// A sine or cosine under a power, with no call in between.
+    powered: bool,
+    number_logs: usize,
+}
+
+impl Seen {
+    /// Counts what's in `e`; whether it has a variable.
+    fn scan(&mut self, e: &Expr, under_power: bool) -> bool {
+        match e {
+            Expr::Var(_) => true,
+            Expr::Bin(op, a, b) => {
+                let base = self.scan(a, under_power || *op == BinOp::Pow);
+                let other = self.scan(b, under_power && *op != BinOp::Pow);
+                base || other
+            }
+            Expr::Neg(a) => self.scan(a, under_power),
+            Expr::Call(f, a) => {
+                let variable = self.scan(a, false);
+                if matches!(f, Func::Sin | Func::Cos) {
+                    self.trig += 1;
+                    self.powered |= under_power;
+                }
+                if matches!(f, Func::Ln | Func::Log) && !variable {
+                    self.number_logs += 1;
+                }
+                variable
+            }
+            Expr::Num(_)
+            | Expr::Const(_)
+            | Expr::Call2(..)
+            | Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Sum { .. }
+            | Expr::Piecewise { .. }
+            | Expr::Guarded(..) => {
+                // every child counted: no `any`, which would stop at the first variable
+                children(e).into_iter().fold(false, |found, child| self.scan(child, false) | found)
+            }
+        }
+    }
 }
 
 fn has_trig(e: &Expr) -> bool {
@@ -99,7 +158,7 @@ fn walk(e: &Expr, left: &mut usize) -> Expr {
 /// One sum (or product), reduced where that makes it smaller.
 #[inline(never)]
 fn site(e: Expr, left: &mut usize) -> Expr {
-    if *left == 0 || !has_work(&e) {
+    if *left == 0 || !has_work(&e) || size(&e) > MAX_SITE_NODES {
         return e;
     }
     *left -= 1;

@@ -96,7 +96,7 @@ fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
             result = again;
         }
     }
-    let guards = lost(&before, &result)?;
+    let guards = lost(&before, &result, identities::has_work(expr))?;
     Some(Simplified { expr: result, guards })
 }
 
@@ -205,7 +205,9 @@ fn the_atom(f: &Canon) -> Option<Canon> {
 /// `result` as it is when that can't be worked out.
 pub(crate) fn keeping_domain(input: &Expr, result: Expr) -> Expr {
     let mut before = BTreeSet::new();
-    match Canon::of_noting(input, &mut before).and_then(|_| lost(&before, &result)) {
+    match Canon::of_noting(input, &mut before)
+        .and_then(|_| lost(&before, &result, identities::has_work(input)))
+    {
         Some(conditions) => Expr::guarded(result, conditions),
         None => result,
     }
@@ -217,16 +219,19 @@ pub(crate) fn keeping_domain(input: &Expr, result: Expr) -> Expr {
 pub(crate) fn domain(expr: &Expr) -> Option<Vec<Condition>> {
     let mut pieces = BTreeSet::new();
     Canon::of_noting(expr, &mut pieces)?;
-    lost(&pieces, &Expr::int(0)) // a number needs nothing, so every piece is lost
+    lost(&pieces, &Expr::int(0), identities::has_work(expr)) // a number needs nothing, so every piece is lost
 }
 
-/// The pieces in `before` that `result` doesn't need, as conditions.
-fn lost(before: &BTreeSet<Piece>, result: &Expr) -> Option<Vec<Condition>> {
+/// The pieces in `before` that `result` doesn't need, as conditions. `identities`: whether the
+/// input has anything an identity could apply to (`identities::has_work`), so its pieces are
+/// compared with them applied.
+fn lost(before: &BTreeSet<Piece>, result: &Expr, identities: bool) -> Option<Vec<Condition>> {
     let mut after = BTreeSet::new();
     Canon::of_noting(result, &mut after)?;
     add_implied(&mut after);
     // a nonzero piece already says it's defined: such a defined piece is dropped first
-    let (before, after) = (normalized(before, [before, &after]), normalized(&after, [before, &after]));
+    let both = [before, &after];
+    let (before, after) = (normalized(before, both, identities), normalized(&after, both, identities));
     // a result with no value anywhere (1/0) needs no condition that says so again
     let nowhere = after.iter().any(|p| condition_of(p).is_some_and(|c| fails_everywhere(&c)));
     let mut guards = Vec::new();
@@ -263,17 +268,18 @@ fn fails_everywhere(c: &Condition) -> bool {
 /// x² − 1 ≠ 0 is x − 1 ≠ 0 and x + 1 ≠ 0), anything else multiplied out (the piece
 /// ((x + 1)²)^(1/2) is (x² + 2x + 1)^(1/2)). So a result that was expanded or factored keeps
 /// the pieces it still has, and the guards print in lowest terms.
-fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2]) -> BTreeSet<Piece> {
+fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2], reducible: bool) -> BTreeSet<Piece> {
+    let reduced = |c: &Canon| if reducible { identities::canon(c) } else { c.clone() };
     let said_nonzero = |c: &Canon| both.iter().any(|set| set.contains(&Piece::NonZero(c.clone())));
     // with the identities applied first (C5), then multiplied out
     let expanded = |c: &Canon| {
-        let c = identities::canon(c);
+        let c = reduced(c);
         c.expanded().unwrap_or(c)
     };
     let mut all = BTreeSet::new();
     for piece in pieces {
         match piece {
-            Piece::NonZero(c) => match crate::cas::factor::factors_of(&identities::canon(c)) {
+            Piece::NonZero(c) => match crate::cas::factor::factors_of(&reduced(c)) {
                 Some(factors) => all.extend(factors.into_iter().map(Piece::NonZero)),
                 None => {
                     all.insert(Piece::NonZero(expanded(c)));

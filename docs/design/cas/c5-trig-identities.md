@@ -83,3 +83,12 @@ bounds: 32 terms, exponents to 64, P about 64 bits (so the number printed stays 
 Checked by: `simplify.rs` (the logs section), `properties.rs`
 (`combined_logs_keep_the_value`), `stress.rs` (`combining_logs_is_bounded`), regression
 lines; one answer in `integrate.rs` changed to `ln(1.5)/2`.
+
+**Cost on deep nests** (found by the full tier's
+`the_jacobian_path_of_the_hessian_determinant_fits_half_the_stack` after the merge): every
+`ln` counted as something to do, so on a nest of 97 logs each guard's piece was walked and
+looked at again at every level of every derivative (16 s → 26 s per call, past the test's
+60 s). Now `identities::has_work` asks in one walk whether anything can apply at all (two
+sines or cosines, or one under a power, or two logs of numbers); when the input has nothing,
+neither the result nor the guards' pieces are touched. And a sum past 1000 nodes, or a
+guard's piece past 200, is left as it is.
