@@ -594,3 +594,24 @@ The user's answers (2026-12-11), built as given; the last stage of R3.
   `shaped_calls_of_hostile_arguments_answer_or_refuse_on_half_the_stack`; document
   `shaped_inputs.rs`; screens' `shaped_inputs` (`3d_shaped_inputs`: the captions, the
   sphere, nothing drawn for R, looked at). No regression line changed.
+
+## R3g follow-up as built (2026-12-22): a field's value is a vector
+
+- `F(1, 2)` of a vector field is now a vector, as `S(0, pi/2)` of a named surface is a
+  point. The user decided this in the round-21 brief, which closes R3g's "left for the
+  user". `WorkOut::vector_function_call` (it was `surface_call`) covers any
+  `Resolved::Vector`. A field (as many components as parameters) gives `Tag::Vector`;
+  a surface, or anything else with a different count, gives `Tag::Point`. `needs_shape`
+  and the argument check take any vector-valued function. So `v = F(1, 2)` is a defined
+  vector (`v ∈ ℝ²`, drawn by `arrow`), `F(2, 1) + vector(1, 1)` is vector arithmetic,
+  and `show F(1, 2, 3)` prints `vector(1, 4, 9)`.
+- Unchanged: `F(1, 2) + 1` still says "F is a vector field; use F(…).x". It is read as a
+  scalar formula there, and the scalar reader's message wins. `show F(a, 1, 1)` with a
+  symbolic argument still prints the component list `(a, 2, 1)` (the show path's own
+  component-by-component call).
+- Changed tests, on purpose: document `vectors.rs` and `field_operations.rs` now expect
+  `show F(1, 2, 3)` and `show G(1, 2, 3)` to print `vector(…)`.
+- Tests: mathcore `shaped_inputs.rs`'s `a_fields_value_at_a_point_is_a_vector`,
+  `properties.rs`'s `a_fields_call_is_the_vector_of_its_component_calls`, `stress.rs`'s
+  `field_values_at_hostile_points_answer_or_refuse_on_half_the_stack`; document
+  `vectors.rs`'s `a_fields_value_at_a_point_is_a_vector_to_define_and_draw`.

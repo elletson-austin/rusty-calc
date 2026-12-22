@@ -286,18 +286,20 @@ impl WorkOut<'_> {
         Matrix::new(rows).map(Value::Matrix)
     }
 
-    /// `S(…)` of a named surface (R3g): the point on it at the arguments.
+    /// `S(…)` of a named surface (R3g): the point on it at the arguments; `F(…)` of a vector
+    /// field, its value there, a vector (as many components as parameters).
     #[inline(never)]
-    pub(crate) fn surface_call(&mut self, name: &str, args: &[Syntax], pos: usize) -> Result<Value> {
+    pub(crate) fn vector_function_call(&mut self, name: &str, args: &[Syntax], pos: usize) -> Result<Value> {
         let values = self.call_arguments(name, args, pos)?;
-        let (params, parts) = self.defs.surface(name).expect("the caller checked it is a named surface");
+        let (params, parts) = self.defs.vector(name).expect("the caller checked it gives a vector");
+        let tag = if params.len() == parts.len() { Tag::Vector } else { Tag::Point };
         let parts: Vec<Expr> = parts.into_iter().cloned().collect();
         let values = arguments_for(name, params, values, pos)?;
         let mut point = Vec::with_capacity(parts.len());
         for part in &parts {
             point.push(self.put_in(name, part, &values, pos)?);
         }
-        Shaped::new(Tag::Point, point).map(Value::Shaped)
+        Shaped::new(tag, point).map(Value::Shaped)
     }
 
     /// `body` with `values` put in, refused before it's built if it would be too large, and

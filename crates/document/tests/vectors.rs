@@ -111,7 +111,8 @@ fn other_shapes_are_errors_on_the_definition() {
 #[test]
 fn show_prints_a_vector_and_components_work_in_formulas() {
     let (d, _) = doc(&["F(x, y, z) = (x, y*2, z^2)"]);
-    assert_eq!(show(&d, "F(1, 2, 3)").value.as_deref(), Some("(1, 4, 9)"));
+    // a field's value at a point is a vector (R3g follow-up), as `vector(…)` writes one
+    assert_eq!(show(&d, "F(1, 2, 3)").value.as_deref(), Some("vector(1, 4, 9)"));
     assert_eq!(show(&d, "F(1, 2, 3).y").value.as_deref(), Some("4"));
     assert_eq!(show(&d, "2*F(1, 2, 3).x + F(0, 0, 2).z").value.as_deref(), Some("6"));
     let out = show(&d, "F(1, 2, 3) + 1");
@@ -140,4 +141,15 @@ fn editing_the_definition_changes_the_arrows() {
     let broken = document::actions::set_line_text(&d, ids[0], "F(x, y) = (x, q)").doc;
     let reading = broken.reading_of(ids[1]).unwrap();
     assert!(matches!(reading.item, Item::Error(_)), "{:?}", reading.item);
+}
+
+#[test]
+fn a_fields_value_at_a_point_is_a_vector_to_define_and_draw() {
+    // F(1, 2) of a field is a vector, as S(0, pi/2) of a named surface is a point
+    let (d, ids) = doc(&["F(x, y) = (y, x - x^3)", "v = F(1, 2)", "    arrow", "F(2, 1) + vector(1, 1)"]);
+    assert!(matches!(d.reading_of(ids[1]).unwrap().item, Item::Definition(_)));
+    assert_eq!(d.reading_of(ids[1]).unwrap().ty.as_ref().map(ToString::to_string).as_deref(), Some("ℝ²"));
+    assert_eq!(d.plot(ids[2]).map(document::Plot::kind), Some(PlotKind::Arrow));
+    assert_eq!(show(&d, "v").value.as_deref(), Some("vector(2, 0)"));
+    assert!(!matches!(d.reading_of(ids[3]).unwrap().item, Item::Error(_)), "{:?}", d.reading_of(ids[3]));
 }

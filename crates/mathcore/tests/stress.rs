@@ -1936,3 +1936,26 @@ fn equilibria_of_hostile_systems_answer_or_refuse_on_half_the_stack() {
         });
     }
 }
+
+#[test]
+fn field_values_at_hostile_points_answer_or_refuse_on_half_the_stack() {
+    // a field's value at a point is a vector: at deep arguments, inside vector arithmetic,
+    // and at a point that is itself a field's value
+    let deep = format!("{}x{}", "sin(".repeat(60), ")".repeat(60));
+    let calls = [
+        format!("F({deep}, {deep})"),
+        format!("F({deep}, 1) + F(1, {deep})"),
+        format!("F(F(1, {deep}).x, F({deep}, 2).y)"),
+        format!("G({deep}, {deep}, {deep})"),
+    ];
+    for call in calls {
+        on_stack(1 << 19, 20, move || {
+            let lines = ["F(x, y) = (x*y, sin(x) + y^3)", "G(x, y, z) = (y*z, -x, z^2)"];
+            let parsed: Vec<_> = lines.iter().map(|l| mathcore::parse_definition(l).unwrap()).collect();
+            let defs = mathcore::Definitions::new(&parsed).unwrap();
+            if let Ok(Some(value)) = mathcore::parse_shaped(&call, &defs) {
+                assert!(value.parts().iter().all(|p| depth(p) <= MAX_DEPTH));
+            }
+        });
+    }
+}

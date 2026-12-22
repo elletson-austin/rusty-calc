@@ -47,7 +47,7 @@ fn grad_draws_as_arrows_too() {
 #[test]
 fn show_works_on_the_result_and_its_components() {
     let (d, _) = doc(&["F(x, y, z) = (-y, x, z)", "G(x, y, z) = curl(F)", "w(x, y, z) = div(F) + |F|"]);
-    assert_eq!(show(&d, "G(1, 2, 3)").value.as_deref(), Some("(0, 0, 2)"));
+    assert_eq!(show(&d, "G(1, 2, 3)").value.as_deref(), Some("vector(0, 0, 2)"));
     assert_eq!(show(&d, "G(1, 2, 3).z").value.as_deref(), Some("2"));
     assert_eq!(show(&d, "w(0, 3, 4)").value.as_deref(), Some("6"));
 }

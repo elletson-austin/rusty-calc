@@ -125,3 +125,25 @@ fn a_named_surfaces_parameters_are_its_own_whatever_u_and_v_are() {
     let [x, y, z] = surface.point(2.0, 5.0);
     assert_eq!((x, y, z), (2.0, 5.0, 10.0));
 }
+
+#[test]
+fn a_fields_value_at_a_point_is_a_vector() {
+    // as S(0, pi/2) of a named surface is a point (R3g's follow-up, the user's call)
+    let d = defs(&["F(x, y) = (y, x - x^3)", "G(x, y, z) = (-y, x, z^2)", "v = F(1, 2)"]);
+    let value = parse_shaped("F(2, 1)", &d).unwrap().expect("a vector");
+    assert_eq!(value.tag(), mathcore::Tag::Vector);
+    let parts: Vec<Expr> = value.parts().iter().map(|p| simplify(p).expr).collect();
+    assert_eq!(parts, [Expr::int(1), Expr::int(-6)]);
+    let value = parse_shaped("G(1, 2, 3)", &d).unwrap().expect("a vector");
+    assert_eq!(value.parts().len(), 3);
+    assert_eq!(ty(&d, "v"), "ℝ²");
+    assert_eq!(d.shaped("v").map(mathcore::Shaped::tag), Some(mathcore::Tag::Vector));
+    // vector arithmetic with it, and its components
+    let sum = parse_shaped("F(1, 2) + vector(1, 1)", &d).unwrap().expect("a vector");
+    let parts: Vec<Expr> = sum.parts().iter().map(|p| simplify(p).expr).collect();
+    assert_eq!(parts, [Expr::int(3), Expr::int(1)]);
+    assert_eq!(worked("F(1, 2).x", &d), Expr::int(2));
+    // the wrong number of arguments says so
+    let error = parse_shaped("F(1, 2, 3)", &d).unwrap_err().to_string();
+    assert!(error.contains("F"), "{error}");
+}

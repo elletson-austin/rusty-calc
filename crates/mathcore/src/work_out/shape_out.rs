@@ -57,7 +57,7 @@ pub(crate) fn needs_shape(syntax: &Syntax, defs: &Definitions) -> bool {
         Syntax::Bin(_, left, right) => needs_shape(left, defs) || needs_shape(right, defs),
         Syntax::Call { name, .. } => name == "vector" || is_matrix_word(name),
         // R3g: a function giving a matrix, a named surface
-        Syntax::UserCall { name, .. } => defs.matrix_function(name).is_some() || defs.surface(name).is_some(),
+        Syntax::UserCall { name, .. } => defs.matrix_function(name).is_some() || defs.vector(name).is_some(),
         Syntax::Num(_)
         | Syntax::Const(_)
         | Syntax::Factorial(_)
@@ -177,8 +177,8 @@ impl WorkOut<'_> {
             Syntax::UserCall { name, args, pos } if self.defs.matrix_function(name).is_some() => {
                 self.matrix_function_call(name, args, *pos)
             }
-            Syntax::UserCall { name, args, pos } if self.defs.surface(name).is_some() => {
-                self.surface_call(name, args, *pos)
+            Syntax::UserCall { name, args, pos } if self.defs.vector(name).is_some() => {
+                self.vector_function_call(name, args, *pos)
             }
             Syntax::Num(_)
             | Syntax::Const(_)
@@ -305,10 +305,10 @@ impl WorkOut<'_> {
         let shown = crate::lang::components::visible_name(name);
         // a component `G(…).x` is called as `Gˣ(…)`: the message is about G
         let typed = if shown == name { self.defs.type_of(name) } else { self.defs.type_of(shown) };
-        // a function, and (R3g) one giving a matrix or a named surface: a field says it itself
+        // a function, and (R3g) one giving a matrix, a named surface or a field
         let checked = self.defs.function_as(name, self.constants).is_some()
             || self.defs.matrix_function(name).is_some()
-            || self.defs.surface(name).is_some();
+            || self.defs.vector(name).is_some();
         if let (Some(function), true) = (typed, checked) {
             result_type(TypeRule::Evaluate, &[Argument::new(Some(shown), function), point])
                 .map_err(|m| MathError::at(m.to_string(), pos))?;

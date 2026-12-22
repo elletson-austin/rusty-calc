@@ -3900,3 +3900,26 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    /// A field's value at a point is a vector (R3g's follow-up): `F(a, b)`'s parts are its
+    /// components `F(a, b).x`, `F(a, b).y`, each the body with a and b put in.
+    #[test]
+    fn a_fields_call_is_the_vector_of_its_component_calls(
+        a in -9i32..=9, b in -9i32..=9, c in -5i32..=5,
+    ) {
+        let lines = [format!("F(x, y) = ({c}*x + y^2, x*y - {c})")];
+        let parsed: Vec<_> = lines.iter().map(|l| mathcore::parse_definition(l).unwrap()).collect();
+        let defs = mathcore::Definitions::new(&parsed).unwrap();
+        let value = mathcore::parse_shaped(&format!("F({a}, {b})"), &defs).unwrap().expect("a vector");
+        prop_assert_eq!(value.tag(), mathcore::Tag::Vector);
+        let number = |e: &mathcore::Expr| mathcore::compile(e, &[]).unwrap().eval(&[]);
+        for (part, axis) in value.parts().iter().zip(["x", "y"]) {
+            let component = mathcore::parse_with(&format!("F({a}, {b}).{axis}"), &defs).unwrap();
+            prop_assert_eq!(number(part), number(&component));
+        }
+        let (a, b, c) = (f64::from(a), f64::from(b), f64::from(c));
+        prop_assert_eq!(number(&value.parts()[0]), c * a + b * b);
+        prop_assert_eq!(number(&value.parts()[1]), a * b - c);
+    }
+}
