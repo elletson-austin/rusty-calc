@@ -330,3 +330,12 @@ defines `theta` and `theta = 2` then `sin(θ)` works. Error positions stay the t
 characters'. Tests: `parser.rs` `greek_characters_are_their_spelled_names` (every letter
 against its name), `display.rs` `a_row_whose_value_is_a_constant_shows_it` (`θ = 2`, `sin(θ)`
 shows 0.909297, in all three mixes). No property test: the loop over the table covers all.
+
+## A tangent row shows its plane (round 22, as built)
+
+`tangent z = (x^2 + y^2)/8 at (2, 4) {…}` showed the graph it touches, with the guards.
+The column now shows what the line draws: the plane (or a curve's tangent line) as the
+editor's note writes it, `z = 2.5 + 0.5(x − 2) + y − 4`, then the line's guards. An indented
+`tangent at …` still shows nothing, like every line that draws the row above (its note has
+the plane). Tests: `document/tests/tangent.rs`; screenshot `a_tangent_rows_display_is_its_plane`
+(`display_column_tangent_*.png`).

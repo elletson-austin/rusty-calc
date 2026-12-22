@@ -1740,3 +1740,22 @@ fn the_legend_reads_a_solution_at_the_cursor() {
         assert!(drawn_at(&shot, &plan, [1.0, value, 0.0], color, 5), "a dot on the solution");
     }
 }
+
+/// A tangent row's display column shows the plane (or line) it draws, with its guards, not
+/// the graph it touches (`display_column_tangent_*.png`; the check is the picture).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_tangent_rows_display_is_its_plane() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "tangent z = (x^2 + y^2)/8 at (2, 4) {-2 <= x <= 6}{0 <= y <= 8}\n\
+                    tangent y = x^2/4 at 2\na = 1\ntangent x = y^2/4 at a\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        let _ = shot(&mut harness, "display_column_tangent", scale);
+        let doc = harness.state().session.doc();
+        for entry in doc.entries() {
+            let read = doc.reading_of(entry.id).expect("every line is read");
+            assert!(!matches!(read.item, document::reading::Item::Error(_)), "{:?}", read.item);
+        }
+    }
+}

@@ -11,6 +11,7 @@
 //!     plot                    Nothing: the row above shows it
 //! # notes                     Nothing
 //! z = f(x, q)                 Error: the message, shown in the column
+//! tangent z = x^2 at (1, 2)   Shown: written [z, its plane], with the line's guards
 //! ```
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -251,8 +252,10 @@ fn display_of(
             }
         }
         Item::Plot(_) if line.indent > 0 => Display::Nothing,
-        Item::Plot(_) => match shape_of(line) {
+        Item::Plot(plot) => match shape_of(line) {
             Shape::Row { formula, .. } => {
+                // a tangent row shows the line or plane it draws, not its graph
+                let formula = plot.tangent_plane().map_or(formula, |t| t.plane.text.clone());
                 // a restriction belongs to the last side: `y = x^2 {x > 0}`
                 let formula = match region_of(line) {
                     Some(region) => format!("{formula} {region}"),

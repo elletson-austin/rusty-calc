@@ -260,3 +260,30 @@ fn dragging_a_literal_point_moves_its_guards() {
     assert_eq!(line_text(&moved, id), "tangent z = x*y at (a, 3) {a - 4 <= x <= a + 4}{-1 <= y <= 7}");
     assert_eq!(moved.definition_named("a").unwrap().1.number(), Some(2.0));
 }
+
+/// The display of the line `tangent` draws is that of its plane typed out.
+#[test]
+fn a_tangent_rows_display_is_its_plane_and_guards() {
+    let written = |doc: &Document| {
+        let (id, _) = only_plot(doc);
+        match doc.display_of(id) {
+            Some(document::display::Display::Shown(shown)) => (shown.written.clone(), shown.result.clone()),
+            other => panic!("a display, not {other:?}"),
+        }
+    };
+    let cases = [
+        // a plane with the guards the line has
+        (
+            "tangent z = (x^2 + y^2)/8 at (2, 4) {-2 <= x <= 6}",
+            "z = 2.5 + 0.5*(x - 2) + (y - 4) {-2 <= x <= 6}",
+        ),
+        ("tangent y = x^2 at 1", "y = 1 + 2*(x - 1)"),
+        // a curve in y
+        ("tangent x = y^2 at 1", "x = 1 + 2*(y - 1)"),
+    ];
+    for (tangent, plane) in cases {
+        let doc = run(&[tangent]);
+        assert_eq!(written(&doc), written(&run(&[&format!("plot {plane}")])), "{tangent}");
+        assert_eq!(written(&doc).0.len(), 2, "{tangent}");
+    }
+}
