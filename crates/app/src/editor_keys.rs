@@ -78,7 +78,9 @@ pub fn edit_for(key: Key, lines: &[LineShape], caret: Caret) -> Option<Edit> {
         },
         // in the slot, Tab starts the line the slot stands for, indented, as typing starts one
         Key::Tab if slot => Some(Edit::StartLine { indent: 1 }),
-        Key::Tab => shape.map(|s| Edit::SetIndent { line, indent: (s.indent + 1).min(1) }),
+        Key::Tab => {
+            shape.map(|s| Edit::SetIndent { line, indent: (s.indent + 1).min(document::reading::MAX_INDENT) })
+        }
         Key::ShiftTab => shape.map(|s| Edit::SetIndent { line, indent: s.indent.saturating_sub(1) }),
         Key::Up => {
             let above = line.min(lines.len()).checked_sub(1)?;
@@ -145,7 +147,11 @@ mod tests {
     #[test]
     fn tab_indents_once_and_shift_tab_outdents() {
         assert_eq!(edit(Key::Tab, at(1, 3)), Some(Edit::SetIndent { line: 1, indent: 1 }));
-        assert_eq!(edit(Key::Tab, at(2, 0)), Some(Edit::SetIndent { line: 2, indent: 1 }), "at most once");
+        assert_eq!(
+            edit(Key::Tab, at(2, 0)),
+            Some(Edit::SetIndent { line: 2, indent: 2 }),
+            "twice: under equilibria"
+        );
         assert_eq!(edit(Key::ShiftTab, at(2, 0)), Some(Edit::SetIndent { line: 2, indent: 0 }));
         assert_eq!(edit(Key::ShiftTab, at(0, 0)), Some(Edit::SetIndent { line: 0, indent: 0 }));
         assert_eq!(edit(Key::Tab, at(3, 0)), Some(Edit::StartLine { indent: 1 }), "the slot starts a line");

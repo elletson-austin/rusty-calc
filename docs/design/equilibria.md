@@ -98,3 +98,17 @@ A named field in other names (`G(p, q)`) draws its equilibria with p across and 
 a phase plane does, though `arrows` still asks for a field in x and y (R3e). A family's
 kinds are listed as "stable spiral …; or saddle …" without saying which index gives which.
 `critical points` does the same.
+
+**Eigenvector lines (indent 2).** A line may now be indented twice (`MAX_INDENT = 2`,
+`reading/nested.rs`). A line indented twice adds to the nearest line indented once above
+it, and that line must be an `equilibria` line that draws. `eigenvectors` is the one such
+line so far. Anywhere else it says where it goes, and a twice-indented `arrows` gives the
+usage message. Tab goes up to 2. Removing an `equilibria` line takes its twice-indented
+lines with it, as a row takes its block. The row's "+" offers `eigenvectors` when the block
+has an `equilibria` line and doesn't draw them yet, and writes the line right under it at
+indent 2. The mesh draws a line through each equilibrium with real eigenvalues, along
+each eigenvector, a sixth of the view's smaller side each way: unstable solid #f0954b,
+stable dashed #5aa8ff (14 pieces, every other one drawn). Spirals and centers have none.
+These are the mockup's fixed colors, not the line's, so the legend's swatch (the line's
+color) doesn't match them. Only the `equilibria` line lists the points; its twice-indented
+lines show nothing in the display column.

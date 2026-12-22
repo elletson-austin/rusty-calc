@@ -241,7 +241,10 @@ fn display_of(
         Item::Solve { answer, .. } => shown(Vec::new(), Some(Worked::Solved((**answer).clone()))),
         // an `equilibria` line lists its points (equilibria.md, decision 5): exact, or found
         // over the default range (the display is the document's, so not the view's)
-        Item::Plot(plot) if let Some(equilibria) = plot.equilibria_of() => {
+        Item::Plot(plot)
+            if plot.kind() == crate::PlotKind::Equilibria
+                && let Some(equilibria) = plot.equilibria_of() =>
+        {
             match crate::equilibria_rows::list(equilibria, crate::DEFAULT_RANGE, crate::DEFAULT_RANGE) {
                 Ok(listed) => shown(Vec::new(), Some(Worked::Equilibria(listed))),
                 Err(message) => Display::Error(message.to_string()),

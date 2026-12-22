@@ -129,7 +129,8 @@ fn draws(style: &Style) -> (&'static [Drawn], &'static str) {
         | Style::Arrows { .. }
         | Style::Slopes { .. }
         | Style::Particles(_)
-        | Style::Equilibria => (&[Drawn::Field], "a field ℝⁿ → ℝⁿ or a system"),
+        | Style::Equilibria
+        | Style::Eigenvectors => (&[Drawn::Field], "a field ℝⁿ → ℝⁿ or a system"),
         Style::Dot | Style::Arrow { .. } => (&[Drawn::Point], "a point or a vector, ℝ² or ℝ³"),
         Style::Morph { .. } | Style::Eigen => (&[Drawn::Matrix], "a square matrix, ℝ^(2×2) or ℝ^(3×3)"),
     }
@@ -194,7 +195,8 @@ fn word(style: &Style) -> String {
         | Style::Arrow { .. }
         | Style::Morph { .. }
         | Style::Eigen
-        | Style::Equilibria => style.short_form_word(),
+        | Style::Equilibria
+        | Style::Eigenvectors => style.short_form_word(),
     }
 }
 

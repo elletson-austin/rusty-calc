@@ -38,10 +38,13 @@ pub enum Subplot {
     Eigen,
     /// A system's equilibria, each a dot labelled by its type (docs/design/equilibria.md).
     Equilibria,
+    /// The eigenvector lines through each equilibrium: a line indented twice, under the
+    /// row's `equilibria` line (docs/design/equilibria.md).
+    Eigenvectors,
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 16] = [
+    pub const ALL: [Subplot; 17] = [
         Subplot::Plot,
         Subplot::Contour,
         Subplot::Gradient,
@@ -58,6 +61,7 @@ impl Subplot {
         Subplot::Morph,
         Subplot::Eigen,
         Subplot::Equilibria,
+        Subplot::Eigenvectors,
     ];
 
     /// The menu's word for it, which is also how its line starts.
@@ -80,6 +84,7 @@ impl Subplot {
             Subplot::Morph => "morph",
             Subplot::Eigen => "eigen",
             Subplot::Equilibria => "equilibria",
+            Subplot::Eigenvectors => "eigenvectors",
         }
     }
 
@@ -110,6 +115,7 @@ impl Subplot {
             Subplot::Morph => &[],
             Subplot::Eigen => &["eigen"],
             Subplot::Equilibria => &["equilibria"],
+            Subplot::Eigenvectors => &["eigenvectors"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }
@@ -180,4 +186,49 @@ pub(crate) fn range_words(doc: &Document, line: &Line) -> String {
     let Ok(system) = mathcore::system_of(&formula, doc.resolved()) else { return String::new() };
     let (from, to) = mathcore::DEFAULT_RANGE;
     format!(" for {} from {} to {}", system.independent(), tidy(from), tidy(to))
+}
+
+impl Subplot {
+    /// Whether its line goes under another indented line, indented twice: the ways that add
+    /// to a row's `equilibria` line.
+    #[must_use]
+    pub fn is_nested(self) -> bool {
+        match self {
+            Subplot::Eigenvectors => true,
+            Subplot::Plot
+            | Subplot::Contour
+            | Subplot::Gradient
+            | Subplot::Tangent
+            | Subplot::Hessdet
+            | Subplot::Critical
+            | Subplot::Extrema
+            | Subplot::From
+            | Subplot::Arrows
+            | Subplot::Slopes
+            | Subplot::Particles
+            | Subplot::Dot
+            | Subplot::Arrow
+            | Subplot::Morph
+            | Subplot::Eigen
+            | Subplot::Equilibria => false,
+        }
+    }
+}
+
+/// Where a nested way's line goes in a row's block (`block`, its lines' ids): right after
+/// the block's first `equilibria` line and the lines already indented under it. `None` if
+/// the block has no `equilibria` line, or one of those lines already says `way`.
+pub(crate) fn nested_index(doc: &Document, block: &[ObjectId], way: Subplot) -> Option<usize> {
+    use crate::reading::{Shape, Style, shape_of};
+    let line = |id: &ObjectId| doc.line(*id).expect("a block's lines exist");
+    let parent = block.iter().position(|id| {
+        line(id).indent == 1
+            && matches!(shape_of(line(id)), Shape::Indented { style: Style::Equilibria, own: None })
+    })?;
+    let under: Vec<&ObjectId> = block[parent + 1..].iter().take_while(|id| line(id).indent >= 2).collect();
+    if under.iter().any(|id| line(id).text.trim().eq_ignore_ascii_case(way.name())) {
+        return None;
+    }
+    let last = under.last().copied().unwrap_or(&block[parent]);
+    Some(doc.entries().iter().position(|e| e.id == *last)? + 1)
 }

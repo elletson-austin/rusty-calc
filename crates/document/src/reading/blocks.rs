@@ -29,3 +29,14 @@ pub(crate) fn block_of(lines: &[Line], i: usize) -> Vec<usize> {
     let rows = rows(lines);
     (i + 1..lines.len()).filter(|&j| lines[j].indent > 0 && rows[j] == Some(i)).collect()
 }
+
+/// The lines indented twice under line `i` (indented once): those after it, up to the next
+/// line that isn't indented twice, blank or a comment.
+pub(crate) fn nested_under(lines: &[Line], i: usize) -> Vec<usize> {
+    let ends = |l: &Line| {
+        let text = l.text.trim();
+        l.indent < 2 && !text.is_empty() && !text.starts_with('#')
+    };
+    let end = (i + 1..lines.len()).find(|&j| ends(&lines[j])).unwrap_or(lines.len());
+    (i + 1..end).filter(|&j| lines[j].indent >= 2).collect()
+}

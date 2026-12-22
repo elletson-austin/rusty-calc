@@ -177,7 +177,9 @@ fn an_indented_line_needs_a_plot_above_it() {
     assert_eq!(error(&r, 0), "an indented line belongs under a formula");
     assert_eq!(error(&r, 2), "an indented line belongs under a formula (line 2 is a definition)");
     assert_eq!(error(&r, 4), "line 4 has an error");
-    assert_eq!(error(&r, 6), "a line can be indented only once, under a formula");
+    assert_eq!(error(&r, 6), document::reading::NESTED_USAGE);
+    let r = read_texts(&["z = x*y", "            plot"]);
+    assert_eq!(error(&r, 1), "a line can be indented at most twice");
 }
 
 #[test]

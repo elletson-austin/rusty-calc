@@ -123,6 +123,7 @@ fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
         | PlotKind::Grid
         | PlotKind::Morph
         | PlotKind::Eigen
-        | PlotKind::Equilibria => false,
+        | PlotKind::Equilibria
+        | PlotKind::Eigenvectors => false,
     }
 }

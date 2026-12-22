@@ -3,7 +3,7 @@
 //! built when the plot or the region changes (the frame's cache); in 2D the region is the
 //! sampling window, so panning inside it doesn't search again.
 
-use super::{Label, Mesh, Place, Range, Region, Shape, point_shown};
+use super::{Label, LineVertex, Mesh, Place, Range, Region, Shape, line_vertex, point_shown};
 use document::{Color, Plane, Plot, format_g};
 use mathcore::{Equilibria, EquilibriumKind, FoundEquilibrium, MAX_CRITICAL_POINTS, Point, Stability};
 
@@ -96,4 +96,53 @@ pub(super) fn equilibria_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         })
     };
     Some(Mesh { shape: Shape::Lines(Vec::new()), labels, note })
+}
+
+/// An unstable direction's color (solid) and a stable one's (dashed): the mockup's (B, C).
+pub const UNSTABLE_DIRECTION: Color = SADDLE_COLOR;
+pub const STABLE_DIRECTION: Color = [90.0 / 255.0, 168.0 / 255.0, 1.0];
+
+/// Dashes along a stable line: this many pieces, every other one drawn.
+const DASHES: usize = 14;
+
+/// A segment from `a` to `b` in the state plane, solid or dashed, as line vertices.
+pub(super) fn segment(vertices: &mut Vec<LineVertex>, a: [f64; 2], b: [f64; 2], stable: bool) {
+    let color = if stable { STABLE_DIRECTION } else { UNSTABLE_DIRECTION };
+    let at = |s: f64| flat([a[0] + s * (b[0] - a[0]), a[1] + s * (b[1] - a[1])]);
+    if stable {
+        for k in (0..DASHES).step_by(2) {
+            let (s0, s1) = (k as f64 / DASHES as f64, (k + 1) as f64 / DASHES as f64);
+            vertices.extend([at(s0), at(s1)].map(|p| line_vertex(p, color)));
+        }
+    } else {
+        vertices.extend([at(0.0), at(1.0)].map(|p| line_vertex(p, color)));
+    }
+}
+
+/// `eigenvectors` under an `equilibria` line: through each equilibrium with real
+/// eigenvalues, a line along each eigenvector, unstable (λ > 0) solid orange, stable
+/// (λ < 0) dashed blue, reaching a sixth of the view's smaller side each way. A spiral or a
+/// center has none.
+pub(super) fn eigenvectors_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let equilibria = plot.equilibria_of().expect("a Plot with PlotKind::Eigenvectors has its system");
+    let (x, y) = state_ranges(region)?;
+    let (points, _, _) = equilibria_in(equilibria, x, y)?;
+    let reach = (x.1 - x.0).min(y.1 - y.0) / 6.0;
+    let mut vertices = Vec::new();
+    for point in &points {
+        if !point_shown(flat(point.at), region) {
+            continue;
+        }
+        for direction in equilibria.directions(point.at) {
+            let [u, v] = direction.vector;
+            let length = u.hypot(v);
+            if !(length > 0.0 && length.is_finite()) || direction.value == 0.0 {
+                continue;
+            }
+            let (du, dv) = (reach * u / length, reach * v / length);
+            let [a, b] = point.at;
+            segment(&mut vertices, [a - du, b - dv], [a + du, b + dv], direction.value < 0.0);
+        }
+    }
+    Some(Mesh { shape: Shape::Lines(vertices), labels: Vec::new(), note: None })
 }

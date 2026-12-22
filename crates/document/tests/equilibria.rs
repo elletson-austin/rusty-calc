@@ -127,3 +127,58 @@ fn the_row_offers_it_for_a_planar_system_and_plus_writes_the_line() {
     assert_eq!(out.doc.line(id).unwrap().text, "equilibria");
     assert_eq!(out.doc.line(id).unwrap().indent, 1);
 }
+
+#[test]
+fn eigenvectors_go_under_an_equilibria_line_indented_twice() {
+    let (doc, ids) = doc_of(&[(0, DUFFING), (1, "equilibria"), (2, "eigenvectors"), (1, "arrows")]);
+    let plot = doc.plot(ids[2]).expect("it draws");
+    assert_eq!(plot.kind(), PlotKind::Eigenvectors);
+    assert_eq!(plot.label(), format!("{DUFFING} eigenvectors"));
+    assert!(doc.reading_of(ids[2]).unwrap().warning.is_none());
+    assert_eq!(doc.plot(ids[3]).map(document::Plot::kind), Some(PlotKind::Arrows { normed: false }));
+    // anywhere else, it says where it goes
+    for (lines, why) in [
+        (&[(0, DUFFING), (1, "eigenvectors")][..], "goes under an equilibria line, indented once more"),
+        (&[(0, DUFFING), (1, "arrows"), (2, "eigenvectors")][..], "line 2 isn't one"),
+        (&[(0, DUFFING), (2, "eigenvectors")][..], "goes under an equilibria line, indented once more"),
+        (&[(0, "z = x*y"), (1, "equilibria"), (2, "eigenvectors")][..], "line 2 has an error"),
+        (
+            &[(0, DUFFING), (1, "equilibria"), (2, "arrows")][..],
+            "a line indented twice adds to the equilibria line",
+        ),
+    ] {
+        let (doc, ids) = doc_of(lines);
+        let last = *ids.last().unwrap();
+        match &doc.reading_of(last).unwrap().item {
+            Item::Error(message) => assert!(message.contains(why), "{lines:?}: {message}"),
+            other => panic!("{lines:?}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn plus_writes_eigenvectors_under_the_equilibria_line_once() {
+    let (doc, ids) = doc_of(&[(0, DUFFING), (1, "equilibria"), (1, "arrows")]);
+    assert!(subplot_choices(&doc, ids[0]).contains(&Subplot::Eigenvectors));
+    let out = add_subplot(&doc, ids[0], Subplot::Eigenvectors, [(-10.0, 10.0); 3]);
+    let id = out.value.expect("written");
+    let lines: Vec<(u8, String)> =
+        out.doc.entries().iter().map(|e| (e.line.indent, e.line.text.clone())).collect();
+    assert_eq!(lines[2], (2, "eigenvectors".to_string()), "right under equilibria: {lines:?}");
+    assert_eq!(out.doc.plot(id).map(document::Plot::kind), Some(PlotKind::Eigenvectors));
+    assert!(!subplot_choices(&out.doc, ids[0]).contains(&Subplot::Eigenvectors), "once");
+    // no equilibria line, no eigenvectors
+    let (doc, ids) = doc_of(&[(0, DUFFING), (1, "arrows")]);
+    assert!(!subplot_choices(&doc, ids[0]).contains(&Subplot::Eigenvectors));
+    // removing the equilibria line takes its eigenvectors with it, not the arrows
+    let removed = document::actions::remove_line(&out.doc, ids[1]).doc;
+    let left: Vec<String> = removed.entries().iter().map(|e| e.line.text.clone()).collect();
+    assert_eq!(left, [DUFFING, "arrows"]);
+}
+
+#[test]
+fn only_the_equilibria_line_lists_them() {
+    let (doc, ids) = doc_of(&[(0, DUFFING), (1, "equilibria"), (2, "eigenvectors")]);
+    assert!(matches!(doc.display_of(ids[1]), Some(Display::Shown(_))));
+    assert!(matches!(doc.display_of(ids[2]), Some(Display::Nothing)), "{:?}", doc.display_of(ids[2]));
+}

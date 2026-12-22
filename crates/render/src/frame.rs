@@ -224,7 +224,11 @@ pub fn frame_with_window(
     let plots = doc.visible_plots().flat_map(|(id, plot)| {
         let region = match (plot.kind(), window) {
             (
-                PlotKind::Contour { .. } | PlotKind::Critical | PlotKind::Extrema | PlotKind::Equilibria,
+                PlotKind::Contour { .. }
+                | PlotKind::Critical
+                | PlotKind::Extrema
+                | PlotKind::Equilibria
+                | PlotKind::Eigenvectors,
                 Some(w),
             ) => Region::Plane { plane: w.plane, h_range: w.h_range, v_range: w.v_range },
             _ => region,
@@ -341,7 +345,8 @@ fn bounds_a_search(kind: PlotKind) -> bool {
         | PlotKind::Grid
         | PlotKind::Morph
         | PlotKind::Eigen
-        | PlotKind::Equilibria => false,
+        | PlotKind::Equilibria
+        | PlotKind::Eigenvectors => false,
     }
 }
 

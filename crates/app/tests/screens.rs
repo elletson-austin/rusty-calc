@@ -1153,6 +1153,32 @@ fn equilibria_dots_and_labels() {
     }
 }
 
+/// Equilibria's eigenvector lines on damped Duffing (the mockup's B): through the saddle,
+/// its unstable direction solid orange and its stable one dashed blue; the spirals have none.
+/// Then the same in a phase plane, y'' = y - y^3 - 0.2y' (names y and y').
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn equilibria_eigenvector_lines() {
+    use render::meshes::{STABLE_DIRECTION, UNSTABLE_DIRECTION};
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "x' = y, y' = x - x^3 - 0.2y\n    arrows normed\n    equilibria\n        eigenvectors\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -2 2", "range y -1.5 1.5"]);
+        let flat = shot(&mut harness, "2d_equilibria_eigenvectors", scale);
+        // around the saddle at the origin (the middle of the view)
+        let middle = (0.3, 0.3, 0.7, 0.7);
+        assert!(flat.count_in(UNSTABLE_DIRECTION, middle) > flat.visible(40.0), "the unstable line");
+        assert!(flat.count_in(STABLE_DIRECTION, middle) > flat.visible(20.0), "the stable line, dashed");
+        let file = "y'' = y - y^3 - 0.2y'\n    equilibria\n        eigenvectors\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -2 2", "range y -1.5 1.5"]);
+        let phase = shot(&mut harness, "2d_equilibria_eigenvectors_phase", scale);
+        assert!(phase.count_in(UNSTABLE_DIRECTION, middle) > phase.visible(40.0), "the unstable line");
+        assert!(phase.count_in(STABLE_DIRECTION, middle) > phase.visible(20.0), "the stable line, dashed");
+    }
+}
+
 /// Step 5d: the pendulum y'' = -sin(y) in its phase plane (y across, y' up): its field,
 /// a swing that rocks back and forth (a closed curve) and one that goes over the top.
 #[test]

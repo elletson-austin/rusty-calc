@@ -62,12 +62,15 @@ pub enum PlotKind {
     /// its type (docs/design/equilibria.md). Exact over the plane where F = 0 can be solved,
     /// else searched over the region drawn. Built by `Plot::equilibria`.
     Equilibria,
+    /// `eigenvectors` under an `equilibria` line: the eigenvector lines through each
+    /// equilibrium with real eigenvalues, unstable solid orange, stable dashed blue.
+    Eigenvectors,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it (`Plot::NAMES` adds the
     /// operations' names, which since R3d are no kinds').
-    pub const NAMES: [&str; 16] = [
+    pub const NAMES: [&str; 17] = [
         "curve",
         "surface",
         "contour",
@@ -84,6 +87,7 @@ impl PlotKind {
         "morph",
         "eigen",
         "equilibria",
+        "eigenvectors",
     ];
 
     #[must_use]
@@ -105,6 +109,7 @@ impl PlotKind {
             PlotKind::Morph => "morph",
             PlotKind::Eigen => "eigen",
             PlotKind::Equilibria => "equilibria",
+            PlotKind::Eigenvectors => "eigenvectors",
         }
     }
 
@@ -123,7 +128,11 @@ impl PlotKind {
             PlotKind::Arrows { .. } | PlotKind::Slopes => FIELD_SAMPLES * FIELD_SAMPLES,
             // stepped on the GPU, never sampled on the CPU
             // Critical, Extrema: `Plot::new` and `Plot::extrema` check the search
-            PlotKind::Particles | PlotKind::Critical | PlotKind::Extrema | PlotKind::Equilibria => 0,
+            PlotKind::Particles
+            | PlotKind::Critical
+            | PlotKind::Extrema
+            | PlotKind::Equilibria
+            | PlotKind::Eigenvectors => 0,
         }
     }
 
@@ -144,7 +153,8 @@ impl PlotKind {
             | PlotKind::Grid
             | PlotKind::Morph
             | PlotKind::Eigen
-            | PlotKind::Equilibria => &[],
+            | PlotKind::Equilibria
+            | PlotKind::Eigenvectors => &[],
         }
     }
 }

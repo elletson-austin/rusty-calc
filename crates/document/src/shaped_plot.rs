@@ -52,6 +52,7 @@ pub(crate) fn draw_shaped(name: &str, style: &Style, defs: &Definitions, color: 
             | Style::Slopes { .. }
             | Style::Particles(_)
             | Style::Equilibria
+            | Style::Eigenvectors
             | Style::Dot
             | Style::Arrow { .. } => {
                 Err(MathError::new(format!("{name} is a matrix: draw it with plot, morph s or eigen")))
@@ -84,7 +85,8 @@ pub(crate) fn draw_shaped(name: &str, style: &Style, defs: &Definitions, color: 
         | Style::Arrows { .. }
         | Style::Slopes { .. }
         | Style::Particles(_)
-        | Style::Equilibria => Err(MathError::new(format!(
+        | Style::Equilibria
+        | Style::Eigenvectors => Err(MathError::new(format!(
             "{name} is a {}: draw it with dot or arrow [from Q]",
             value.tag().word()
         ))),
@@ -166,7 +168,8 @@ impl ShapedDraw {
             | PlotKind::Grid
             | PlotKind::Morph
             | PlotKind::Eigen
-            | PlotKind::Equilibria => Err(MathError::new(format!(
+            | PlotKind::Equilibria
+            | PlotKind::Eigenvectors => Err(MathError::new(format!(
                 "{} is a {}; it can be drawn as a dot or an arrow",
                 self.name,
                 self.tag().word()

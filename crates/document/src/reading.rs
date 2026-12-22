@@ -26,8 +26,11 @@ use mathcore::{
 };
 
 mod blocks;
+mod nested;
 mod style;
-pub(crate) use blocks::{block_of, row_of, rows};
+pub(crate) use blocks::{block_of, nested_under, row_of, rows};
+pub use nested::{MAX_INDENT, NESTED_USAGE};
+use nested::{nested_problem, nested_shape, parents};
 pub(crate) use style::Style;
 
 use crate::actions::checked_definition;
@@ -178,6 +181,7 @@ pub(crate) fn draw(
             | Style::Slopes { .. }
             | Style::Particles(_)
             | Style::Equilibria
+            | Style::Eigenvectors
     );
     let named_field = defs.vectors().contains_key(formula.trim());
     if field_style && !named_field && !is_ode(formula) {
@@ -238,6 +242,9 @@ pub(crate) fn draw(
         }
         Style::Particles(options) => Plot::particles(&system_of(formula, defs)?, *options, color),
         Style::Equilibria => Plot::equilibria(&system_of(formula, defs)?, color),
+        Style::Eigenvectors => {
+            Plot::equilibria(&system_of(formula, defs)?, color)?.with_kind(PlotKind::Eigenvectors)
+        }
         // a named point, vector or matrix (Steps 9c, 9e), taken care of at the top
         Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen => {
             crate::shaped_plot::draw_shaped(formula, style, defs, color)
@@ -293,6 +300,7 @@ pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command ba
 #[must_use]
 pub fn read(lines: &[Line]) -> Reading {
     let rows = rows(lines);
+    let parents = parents(lines);
     let shapes: Vec<Shape> =
         lines
             .iter()
@@ -368,6 +376,12 @@ pub fn read(lines: &[Line]) -> Reading {
                     }
                 };
                 (item, None)
+            }
+            Shape::Indented { style, .. }
+                if line.indent == 2
+                    && let Some(message) = nested_problem(style, parents[i], &shapes, &readings) =>
+            {
+                (Item::Error(message), None)
             }
             Shape::Indented { style, own } => read_indented(
                 rows[i],
@@ -517,7 +531,8 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         | Style::Arrow { .. }
         | Style::Morph { .. }
         | Style::Eigen
-        | Style::Equilibria => style.short_form(),
+        | Style::Equilibria
+        | Style::Eigenvectors => style.short_form(),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -553,8 +568,8 @@ pub(crate) fn shape_of(line: &Line) -> Shape {
     if text.starts_with('#') {
         return Shape::Comment;
     }
-    if line.indent >= 2 {
-        return Shape::Error("a line can be indented only once, under a formula".to_string());
+    if line.indent > MAX_INDENT {
+        return Shape::Error("a line can be indented at most twice".to_string());
     }
     // a restriction (`{…}` at the end) is read apart (`region_of`), and only a drawing line
     // takes one; on a formula or a definition, the braces are its own conditions, part of
@@ -591,6 +606,9 @@ fn shape_of_text(text: &str, indent: u8) -> Shape {
     let (word, rest) = (word.to_lowercase(), rest.trim());
     if indent == 1 {
         return indented_shape(&word, rest);
+    }
+    if indent == 2 {
+        return nested_shape(&word, rest);
     }
     match word.as_str() {
         // `solve(x^2 = 2, x)` has an `=`, but it's no definition: a row of its own
@@ -735,6 +753,7 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Ok(options) => Shape::Indented { style: Style::Particles(options), own: None },
             Err(message) => Shape::Error(message),
         },
+        "eigenvectors" => Shape::Error(format!("{word} goes under an equilibria line, indented once more")),
         _ => usage(),
     }
 }

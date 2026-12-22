@@ -22,10 +22,10 @@ pub fn set_line_text(doc: &Document, id: ObjectId, text: &str) -> Outcome {
 }
 
 /// Insert a line at `index` (past the end: at the end), indented `indent` levels (at most
-/// 1), with the next palette color. The value is its id.
+/// `MAX_INDENT`), with the next palette color. The value is its id.
 #[must_use]
 pub fn insert_line(doc: &Document, index: usize, indent: u8, text: &str) -> Outcome<ObjectId> {
-    let line = Line::new(indent.min(1), text, next_color(doc));
+    let line = Line::new(indent.min(crate::reading::MAX_INDENT), text, next_color(doc));
     let (new_doc, id) = doc.insert_line(index, line);
     quietly(new_doc, id)
 }
@@ -39,13 +39,13 @@ pub fn remove_line(doc: &Document, id: ObjectId) -> Outcome {
     }
 }
 
-/// Indent line `id` (Tab: 1) or outdent it (Shift+Tab: 0). A line is indented at most once.
+/// Indent line `id` (Tab) or outdent it (Shift+Tab), to `indent` levels, at most `MAX_INDENT`.
 #[must_use]
 pub fn set_indent(doc: &Document, id: ObjectId, indent: u8) -> Outcome {
     let Some(line) = doc.line(id) else {
         return fail(doc, "That line no longer exists.");
     };
-    let line = Line { indent: indent.min(1), ..line.clone() };
+    let line = Line { indent: indent.min(crate::reading::MAX_INDENT), ..line.clone() };
     quietly(doc.with_line(id, line).expect("the line exists"), ())
 }
 

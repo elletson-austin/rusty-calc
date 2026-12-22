@@ -221,12 +221,19 @@ impl Document {
     }
 
     /// A new document without line `id`, and without the lines indented under it (a row
-    /// takes its block with it). `None` if there's no such line.
+    /// takes its block with it, an `equilibria` line the lines indented twice under it).
+    /// `None` if there's no such line.
     #[must_use]
     pub fn remove_line(&self, id: ObjectId) -> Option<Document> {
         let index = self.index_of(id)?;
         let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
-        let block = if lines[index].indent == 0 { block_of(&lines, index) } else { Vec::new() };
+        let block = if lines[index].indent == 0 {
+            block_of(&lines, index)
+        } else if lines[index].indent == 1 {
+            crate::reading::nested_under(&lines, index)
+        } else {
+            Vec::new()
+        };
         let entries = self
             .entries
             .iter()

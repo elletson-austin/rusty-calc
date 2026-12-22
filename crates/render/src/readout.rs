@@ -66,7 +66,8 @@ pub fn readout<'a>(
             | PlotKind::Grid
             | PlotKind::Morph
             | PlotKind::Eigen
-            | PlotKind::Equilibria => {
+            | PlotKind::Equilibria
+            | PlotKind::Eigenvectors => {
                 plot.label()
             }
             PlotKind::Curve
@@ -199,7 +200,8 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         | PlotKind::Grid
         | PlotKind::Morph
         | PlotKind::Eigen
-        | PlotKind::Equilibria => None,
+        | PlotKind::Equilibria
+        | PlotKind::Eigenvectors => None,
     }
 }
 

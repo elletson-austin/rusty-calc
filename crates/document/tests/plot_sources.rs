@@ -149,7 +149,8 @@ fn the_subplot_menu_words_are_the_names_of_the_lines() {
             "arrow",
             "morph",
             "eigen",
-            "equilibria"
+            "equilibria",
+            "eigenvectors"
         ]
     );
 }

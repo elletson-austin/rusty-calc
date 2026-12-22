@@ -45,7 +45,8 @@ impl Plot {
                 | PlotKind::Grid
                 | PlotKind::Morph
                 | PlotKind::Eigen
-                | PlotKind::Equilibria => {
+                | PlotKind::Equilibria
+                | PlotKind::Eigenvectors => {
                     return Err(MathError::new(format!(
                         "'{}' is a parametric surface; it can't be drawn as a {}",
                         surface.text,
@@ -81,7 +82,8 @@ impl Plot {
                 | PlotKind::Grid
                 | PlotKind::Morph
                 | PlotKind::Eigen
-                | PlotKind::Equilibria => {
+                | PlotKind::Equilibria
+                | PlotKind::Eigenvectors => {
                     return Err(MathError::new(format!(
                         "'{}' is a hessdet; it can't be drawn as a {}",
                         hessdet.text,
@@ -128,7 +130,8 @@ impl Plot {
                 | PlotKind::Grid
                 | PlotKind::Morph
                 | PlotKind::Eigen
-                | PlotKind::Equilibria => {
+                | PlotKind::Equilibria
+                | PlotKind::Eigenvectors => {
                     return Err(MathError::new(format!(
                         "{} is a vector field; it can only be drawn as arrows",
                         arrows.field.name()
@@ -152,7 +155,9 @@ impl Plot {
                     kind.name()
                 )));
             }
-            Source::Equilibria(_) if kind == PlotKind::Equilibria => self.clone(),
+            Source::Equilibria(_) if matches!(kind, PlotKind::Equilibria | PlotKind::Eigenvectors) => {
+                Plot { kind, ..self.clone() }
+            }
             Source::Equilibria(equilibria) => {
                 return Err(MathError::new(format!(
                     "'{}''s equilibria can't be drawn as a {}",
@@ -236,7 +241,9 @@ impl Plot {
                 Plot::particles(&system_of(text, defs)?, options, self.color)?
             }
             // a new system's equilibria
-            PlotKind::Equilibria => Plot::equilibria(&system_of(text, defs)?, self.color)?,
+            PlotKind::Equilibria | PlotKind::Eigenvectors => {
+                Plot::equilibria(&system_of(text, defs)?, self.color)?.with_kind(self.kind)?
+            }
         };
         Ok(plot)
     }

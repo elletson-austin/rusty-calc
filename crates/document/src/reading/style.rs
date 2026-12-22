@@ -67,6 +67,9 @@ pub(crate) enum Style {
     Eigen,
     /// A system's equilibria: dots, each labelled by its type (docs/design/equilibria.md).
     Equilibria,
+    /// Under an `equilibria` line, indented once more: each saddle's and node's eigenvector
+    /// lines, unstable solid and stable dashed (docs/design/equilibria.md).
+    Eigenvectors,
 }
 
 impl Style {
@@ -104,6 +107,7 @@ impl Style {
             Style::Morph { t } => format!("morph {t}"),
             Style::Eigen => "eigen".to_string(),
             Style::Equilibria => "equilibria".to_string(),
+            Style::Eigenvectors => "eigenvectors".to_string(),
         }
     }
 }
