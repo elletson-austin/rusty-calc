@@ -1759,3 +1759,50 @@ fn a_tangent_rows_display_is_its_plane() {
         }
     }
 }
+
+/// The hovered curve's crossings with a graph of the other direction and with a parametric
+/// curve are ringed (`crossings_graph_*.png`: y = x over x = y²/4; `crossings_parametric_*.png`:
+/// an ellipse over y = x/2 and x = y²/2 − 2; `crossings_loops_*.png`: two parametric circles).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn crossings_across_directions_and_of_parametric_curves_are_marked() {
+    type Scene = (&'static str, &'static [&'static str], [f64; 2], &'static [[f64; 2]]);
+    let scenes: [Scene; 3] = [
+        ("crossings_graph", &["y = x", "x = y^2/4"], [2.0, 2.0], &[[4.0, 4.0]]),
+        (
+            "crossings_parametric",
+            &["(3cos(t), 2sin(t))", "y = x/2", "x = y^2/2 - 2"],
+            [3.0, 0.0],
+            // the ellipse on the line: x = ±3/√(1 + 9/16)
+            &[[2.4, 1.2], [-2.4, -1.2]],
+        ),
+        (
+            "crossings_loops",
+            &["(2cos(t), 2sin(t))", "(2 + 2cos(t), 2sin(t))"],
+            [-2.0, 0.0],
+            &[[1.0, 1.732_050_807_568_877_2], [1.0, -1.732_050_807_568_877_2]],
+        ),
+    ];
+    for scale in SCALES {
+        for (name, lines, on_curve, crossings) in scenes {
+            let mut harness = gpu_harness(scale);
+            run(&mut harness, &["view xy", "range x -6 6", "range y -5 5"]);
+            run(&mut harness, lines);
+            let rect = harness.state().viewport.rect().expect("drawn");
+            let plan = render::frame(
+                harness.state().session.doc(),
+                harness.state().viewport.camera(),
+                f64::from(rect.width()),
+                f64::from(rect.height()),
+            );
+            let (x, y) = plan.world_to_screen([on_curve[0], on_curve[1], 0.0]).expect("in view");
+            harness.hover_at(egui::pos2(rect.left() + x as f32, rect.top() + y as f32));
+            let shot = shot(&mut harness, name, scale);
+            // each ring is white round a dark middle
+            for p in crossings {
+                let point = [p[0], p[1], 0.0];
+                assert!(drawn_at(&shot, &plan, point, [1.0, 1.0, 1.0], 8), "{name}: a ring at {p:?}");
+            }
+        }
+    }
+}

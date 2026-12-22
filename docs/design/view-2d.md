@@ -249,3 +249,26 @@ after a blow-up). The solution is stepped again on each repaint while the cursor
 view (at most what drawing it costs, `MAX_PLOT_COST`); nothing is kept. Tests:
 `render/tests/legend.rs`; screenshot `the_legend_reads_a_solution_at_the_cursor`
 (`legend_solution_*.png`).
+
+## Crossings across orientations and of parametric curves (round 22, as built)
+
+The hovered curve's rings now include where it meets any other visible curve of the plane: a
+graph in either direction (y = f(x) with x = g(y)) or a parametric curve, and a hovered
+parametric curve has rings too (`render/src/focus/crossings.rs`). The marks look as before.
+- **One side a graph** x_out = g(x_in): the other curve is walked by its own parameter s (its
+  input, or t) and the crossings are the roots of P_out(s) − g(P_in(s)), composed with
+  `substitute` and searched by `find_roots` (so touches count and poles don't). The same two
+  graphs of one direction give the old f − g. A composition past 200 000 nodes, `MAX_DEPTH`
+  or 4 x `COST_LIMIT` is left out.
+- **Two parametric curves** meet at different t: their 512-point polylines' segments are
+  intersected (261 000 pairs a curve pair) and each hit refined by Newton's method on
+  P(t) = Q(u) (30 steps, central differences); a hit that doesn't reach a common point (the
+  chord across a pole) is dropped. More than 50 hits, or equal components, is one curve
+  written twice: nothing marked.
+- Curves that coincide anywhere (more than 50 roots) are skipped, as before.
+- A crossing at a point already marked as a zero or extremum keeps that mark.
+- **Left out:** a touch of two parametric curves that don't cross (their chords needn't
+  meet); a parametric curve's crossings with itself; ODE solutions and contours.
+- Tests: `render/tests/focus.rs`, `stress.rs` `crossings_of_hostile_curves_are_bounded`;
+  screenshot `crossings_across_directions_and_of_parametric_curves_are_marked`
+  (`crossings_*.png`).

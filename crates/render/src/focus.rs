@@ -3,16 +3,21 @@
 //! cursor, and the marks on it: its zeros, its extrema, and where it crosses the other
 //! curves. Pure: same arguments, same answer.
 //!
-//! The work is numeric and bounded: each of the (at most `MAX_CROSSING_CURVES` + 2) searches
-//! is mathcore's `find_roots` over the visible range (4001 evaluations), and a curve whose
-//! evaluation costs more than `COST_LIMIT` nodes is left out. The app calls `focus_marks`
+//! The work is numeric and bounded: the hovered curve's own searches and one per other curve
+//! (at most `MAX_CROSSING_CURVES`; `focus/crossings.rs`) are mathcore's `find_roots` (4001
+//! evaluations), two parametric curves a `PARAMETRIC_SAMPLES` squared test of segments; a curve
+//! whose evaluation costs more than `COST_LIMIT` nodes is left out. The app calls `focus_marks`
 //! when the hovered curve or the view changes, not every frame.
 
+mod crossings;
+
 use document::{ObjectId, Plane, Plot, PlotKind, format_g};
-use mathcore::{BinOp, Compiled, Expr, Parametric, compile, diff, find_roots};
+use mathcore::{Axis, Compiled, Equation, Parametric, compile, diff, find_roots};
 
 use crate::meshes::{Range, curve_axis_in_plane, region_test};
 use crate::readout::PlanePoint;
+
+use crossings::{Crossable, crossings};
 
 /// The most marks of each kind on the hovered curve.
 pub const MAX_MARKS_PER_KIND: usize = 8;
@@ -200,9 +205,50 @@ pub fn curve_under_cursor<'a>(
     best.map(|(_, id)| id)
 }
 
+/// `plot` as something that can be crossed, if it is a curve of `plane`.
+fn crossable(plot: &Plot, plane: Plane) -> Option<Crossable<'_>> {
+    if let Some(curve) = plain_parametric(plot, plane) {
+        return Some(Crossable::Path(curve));
+    }
+    Some(Crossable::Graph(plot.function()?, plain_curve(plot, plane)?))
+}
+
+/// Whether the two are one graph written twice: they cross nowhere and everywhere.
+fn same_graph(a: Crossable, b: Crossable) -> bool {
+    matches!((a, b), (Crossable::Graph(f, i), Crossable::Graph(g, j)) if i == j && f.expr == g.expr)
+}
+
+/// Adds a mark at `point`, unless it is undefined, outside the ranges, or at a point already
+/// marked.
+fn add_mark(
+    marks: &mut Vec<Mark>,
+    ranges: (Range, Range),
+    kind: MarkKind,
+    p: PlanePoint,
+    label: String,
+) -> bool {
+    let ((h_lo, h_hi), (v_lo, v_hi)) = ranges;
+    let same = |m: &Mark| {
+        (m.point.0 - p.0).abs() <= 1e-9 * (1.0 + p.0.abs())
+            && (m.point.1 - p.1).abs() <= 1e-9 * (1.0 + p.1.abs())
+    };
+    let inside = (h_lo..=h_hi).contains(&p.0) && (v_lo..=v_hi).contains(&p.1);
+    if inside && p.0.is_finite() && p.1.is_finite() && !marks.iter().any(same) {
+        marks.push(Mark { kind, point: p, label });
+        true
+    } else {
+        false
+    }
+}
+
+fn text(p: PlanePoint) -> String {
+    format!("({}, {})", number(p.0), number(p.1))
+}
+
 /// The marks on `target` over the visible ranges: zeros, maxima and minima, and crossings with
-/// each of `others` (curves of the same plane, in the same direction). Zeros first, then
-/// extrema, then crossings, each kind capped; only points inside both ranges.
+/// each of `others` (the curves of the same plane, graphs in either direction and parametric
+/// curves). Zeros first (a graph's) or extrema first (a parametric curve's), crossings last,
+/// each kind capped; only points inside both ranges.
 #[must_use]
 pub fn focus_marks<'a>(
     target: &Plot,
@@ -211,41 +257,46 @@ pub fn focus_marks<'a>(
     h_range: Range,
     v_range: Range,
 ) -> Vec<Mark> {
-    if let Some(curve) = plain_parametric(target, plane) {
-        return parametric_marks(curve, plane, h_range, v_range);
+    let Some(hovered) = crossable(target, plane) else { return Vec::new() };
+    let ranges = (h_range, v_range);
+    let mut marks = match hovered {
+        Crossable::Graph(eq, input) => graph_marks(eq, input, plane, ranges),
+        Crossable::Path(curve) => parametric_marks(curve, plane, ranges),
+    };
+    for other in others.into_iter().filter_map(|p| crossable(p, plane)).take(MAX_CROSSING_CURVES) {
+        if same_graph(hovered, other) {
+            continue;
+        }
+        let Some(points) = crossings(hovered, other, plane, h_range, v_range) else { continue };
+        let mut kept = 0;
+        for p in points {
+            if kept == MAX_MARKS_PER_KIND {
+                break;
+            }
+            if add_mark(&mut marks, ranges, MarkKind::Crossing, p, text(p)) {
+                kept += 1;
+            }
+        }
     }
-    let Some(input_axis) = plain_curve(target, plane) else { return Vec::new() };
-    let eq = target.function().expect("a plain curve has a function");
+    marks
+}
+
+/// A graph's zeros, maxima and minima over the view's range of its input.
+fn graph_marks(eq: &Equation, input_axis: Axis, plane: Plane, ranges: (Range, Range)) -> Vec<Mark> {
     let (h_axis, _, _) = plane.axes();
-    let along = if input_axis == h_axis { h_range } else { v_range };
+    let along = if input_axis == h_axis { ranges.0 } else { ranges.1 };
     let name = input_axis.name();
     let plane_point = |input: f64, output: f64| -> PlanePoint {
         if input_axis == h_axis { (input, output) } else { (output, input) }
     };
-    let inside =
-        |p: PlanePoint| (h_range.0..=h_range.1).contains(&p.0) && (v_range.0..=v_range.1).contains(&p.1);
     let value_at = |x: f64| eq.eval(&[x]);
-    let text = |p: PlanePoint| format!("({}, {})", number(p.0), number(p.1));
     let mut marks: Vec<Mark> = Vec::new();
-    let add = |marks: &mut Vec<Mark>, kind: MarkKind, point: PlanePoint, label: String, input: f64| {
-        let near = |m: &Mark| {
-            let m_input = if input_axis == h_axis { m.point.0 } else { m.point.1 };
-            (m_input - input).abs() <= 1e-9 * (1.0 + input.abs())
-        };
-        if inside(point) && point.0.is_finite() && point.1.is_finite() && !marks.iter().any(near) {
-            marks.push(Mark { kind, point, label });
-            true
-        } else {
-            false
-        }
-    };
-
     if !eq.inputs.is_empty() {
         let Ok(f) = compile(&eq.expr, &[name]) else { return marks };
         // zeros
         for x in roots(&f, along).into_iter().take(MAX_MARKS_PER_KIND) {
             let p = plane_point(x, 0.0);
-            add(&mut marks, MarkKind::Zero, p, text(p), x);
+            add_mark(&mut marks, ranges, MarkKind::Zero, p, text(p));
         }
         // extrema: where the derivative is zero and the curve turns
         if let Ok(derivative) = diff(&eq.expr, name)
@@ -267,36 +318,9 @@ pub fn focus_marks<'a>(
                 };
                 let p = plane_point(x, y);
                 let word = if kind == MarkKind::Maximum { "max" } else { "min" };
-                if add(&mut marks, kind, p, format!("{word} {}", text(p)), x) {
+                if add_mark(&mut marks, ranges, kind, p, format!("{word} {}", text(p))) {
                     kept += 1;
                 }
-            }
-        }
-    }
-    // crossings with the other curves: where f - g = 0
-    for other in others.into_iter().take(MAX_CROSSING_CURVES) {
-        let (Some(other_axis), Some(other_eq)) = (plain_curve(other, plane), other.function()) else {
-            continue;
-        };
-        if other_axis != input_axis || other_eq.output != eq.output || other_eq.expr == eq.expr {
-            continue;
-        }
-        let difference = Expr::bin(BinOp::Sub, eq.expr.clone(), other_eq.expr.clone());
-        let Ok(g) = compile(&difference, &[name]) else { continue };
-        let Some(scan) = find_roots(&g, along.0, along.1) else { continue };
-        if scan.truncated {
-            continue; // the curves coincide somewhere: no single point to mark
-        }
-        let args = |x: f64| if eq.inputs.is_empty() { Vec::new() } else { vec![x] };
-        let mut kept = 0;
-        for x in scan.roots {
-            if kept == MAX_MARKS_PER_KIND {
-                break;
-            }
-            let y = eq.eval(&args(x));
-            let p = plane_point(x, y);
-            if add(&mut marks, MarkKind::Crossing, p, text(p), x) {
-                kept += 1;
             }
         }
     }
@@ -305,34 +329,18 @@ pub fn focus_marks<'a>(
 
 /// The marks on a parametric curve over its t range, inside the view: where it turns along
 /// each axis of the plane (the extrema of x(t) and of y(t): `max y (0, 1)`, `min x (-1, 0)`),
-/// then where it crosses an axis (x(t) = 0, y(t) = 0), and no crossings with other curves
-/// (two parametric curves meet at different t, which has no single search). A crossing at
-/// the same point as an extremum is that extremum. At most `MAX_MARKS_PER_KIND` extrema per
-/// component and crossings per axis; a closed curve wraps t, so its start is not an end.
-fn parametric_marks(curve: &Parametric, plane: Plane, h_range: Range, v_range: Range) -> Vec<Mark> {
+/// then where it crosses an axis (x(t) = 0, y(t) = 0). A crossing at the same point as an
+/// extremum is that extremum. At most `MAX_MARKS_PER_KIND` extrema per component and zeros
+/// per axis; a closed curve wraps t, so its start is not an end.
+fn parametric_marks(curve: &Parametric, plane: Plane, ranges: (Range, Range)) -> Vec<Mark> {
     let (h, v, _) = plane.axes();
     let (lo, hi) = curve.t_range;
     let closed = plane_samples(curve, plane).1;
-    let inside =
-        |p: PlanePoint| (h_range.0..=h_range.1).contains(&p.0) && (v_range.0..=v_range.1).contains(&p.1);
     let at = |t: f64| {
         let point = curve.point(t);
         (point[h.index()], point[v.index()])
     };
-    let text = |p: PlanePoint| format!("({}, {})", number(p.0), number(p.1));
     let mut marks: Vec<Mark> = Vec::new();
-    let add = |marks: &mut Vec<Mark>, kind: MarkKind, p: PlanePoint, label: String| {
-        let same = |m: &Mark| {
-            (m.point.0 - p.0).abs() <= 1e-9 * (1.0 + p.0.abs())
-                && (m.point.1 - p.1).abs() <= 1e-9 * (1.0 + p.1.abs())
-        };
-        if inside(p) && p.0.is_finite() && p.1.is_finite() && !marks.iter().any(same) {
-            marks.push(Mark { kind, point: p, label });
-            true
-        } else {
-            false
-        }
-    };
     let delta = (hi - lo) * 1e-4;
     // t's neighbour beyond `t`: wrapped round on a closed curve, none past an open end
     let neighbour = |t: f64| -> Option<f64> {
@@ -365,7 +373,7 @@ fn parametric_marks(curve: &Parametric, plane: Plane, h_range: Range, v_range: R
             };
             let p = at(t);
             let word = if kind == MarkKind::Maximum { "max" } else { "min" };
-            if add(&mut marks, kind, p, format!("{word} {name} {}", text(p))) {
+            if add_mark(&mut marks, ranges, kind, p, format!("{word} {name} {}", text(p))) {
                 kept += 1;
             }
         }
@@ -374,7 +382,7 @@ fn parametric_marks(curve: &Parametric, plane: Plane, h_range: Range, v_range: R
         let Ok(f) = compile(&curve.components[axis.index()], &["t"]) else { continue };
         for t in roots(&f, curve.t_range).into_iter().take(MAX_MARKS_PER_KIND) {
             let p = at(t);
-            add(&mut marks, MarkKind::Zero, p, text(p));
+            add_mark(&mut marks, ranges, MarkKind::Zero, p, text(p));
         }
     }
     marks

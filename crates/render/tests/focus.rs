@@ -248,3 +248,84 @@ fn a_contour_is_the_one_under_the_cursor_near_a_level_line() {
     assert!(level_lines(&bowl, Region::ThreeD(render::DEFAULT_BOUNDS)).is_empty());
     assert!(level_lines(&graph("y = x"), PLANE).is_empty());
 }
+
+/// A parametric curve `(x(t), y(t))`, with its range if the text has one.
+fn path(text: &str) -> Plot {
+    let curve = mathcore::parse_parametric_with(text, &mathcore::Definitions::default());
+    Plot::parametric(curve.expect(text), [0.0, 0.0, 1.0]).unwrap()
+}
+
+/// The crossings marked on `target` with `other`, sorted by x then y.
+fn crossings(target: &Plot, other: &Plot, plane: Plane) -> Vec<(f64, f64)> {
+    let marks = focus_marks(target, [other], plane, H, V);
+    let mut points = marked(&marks, MarkKind::Crossing);
+    let rough = |x: f64| (x * 1e6).round();
+    points.sort_by(|a, b| rough(a.0).total_cmp(&rough(b.0)).then(rough(a.1).total_cmp(&rough(b.1))));
+    points
+}
+
+/// Both ways round, the crossings are these.
+fn cross_at(a: &Plot, b: &Plot, plane: Plane, expected: &[(f64, f64)]) {
+    for (target, other) in [(a, b), (b, a)] {
+        let got = crossings(target, other, plane);
+        assert_eq!(got.len(), expected.len(), "{} on {}: {got:?}", other.label(), target.label());
+        for (g, e) in got.iter().zip(expected) {
+            assert!(near(g.0, e.0) && near(g.1, e.1), "{} on {}: {got:?}", other.label(), target.label());
+        }
+    }
+}
+
+#[test]
+fn graphs_of_different_directions_cross() {
+    // y = x^3 and its mirror (the origin is each one's zero, so it keeps that mark)
+    cross_at(&graph("y = x^3"), &graph("x = y^3"), XY, &[(-1.0, -1.0), (1.0, 1.0)]);
+    cross_at(&graph("y = x"), &graph("x = y^2/4"), XY, &[(4.0, 4.0)]);
+    // a constant in each direction
+    cross_at(&graph("y = 3"), &graph("x = -2"), XY, &[(-2.0, 3.0)]);
+    // another plane, other names: z of x against x of z
+    cross_at(&graph("z = x"), &graph("x = z^2/4"), Plane::Xz, &[(4.0, 4.0)]);
+    // the same curve written the other way round runs along it: nothing to mark
+    cross_at(&graph("y = x^3"), &graph("x = cbrt(y)"), XY, &[]);
+    // across a pole there is no crossing: 1/x meets x = y only twice
+    cross_at(&graph("y = 1/x"), &graph("x = y"), XY, &[(-1.0, -1.0), (1.0, 1.0)]);
+}
+
+#[test]
+fn parametric_curves_cross_graphs() {
+    let circle = path("(2cos(t), 2sin(t))");
+    let r = std::f64::consts::SQRT_2;
+    cross_at(&circle, &graph("y = x"), XY, &[(-r, -r), (r, r)]);
+    let h = 3.0_f64.sqrt();
+    cross_at(&circle, &graph("x = 1"), XY, &[(1.0, -h), (1.0, h)]);
+    // a touch counts (on the circle that point is its max y, and keeps that mark)
+    let touch = crossings(&graph("y = 2"), &circle, XY);
+    assert!(touch.len() == 1 && near(touch[0].0, 0.0) && near(touch[0].1, 2.0), "{touch:?}");
+    assert!(crossings(&circle, &graph("y = 2"), XY).is_empty());
+    cross_at(&circle, &graph("y = 5"), XY, &[]);
+}
+
+#[test]
+fn parametric_curves_cross_each_other() {
+    let circle = path("(2cos(t), 2sin(t))");
+    let h = 3.0_f64.sqrt();
+    cross_at(&circle, &path("(2 + 2cos(t), 2sin(t))"), XY, &[(1.0, -h), (1.0, h)]);
+    cross_at(&circle, &path("(t, 1) for t from -5 to 5"), XY, &[(-h, 1.0), (h, 1.0)]);
+    // the same circle, however it is walked: nothing to mark
+    cross_at(&circle, &path("(2cos(t), 2sin(t))"), XY, &[]);
+    cross_at(&circle, &path("(2cos(t + 0.3), 2sin(t + 0.3))"), XY, &[]);
+    cross_at(&circle, &path("(2cos(t), -2sin(t))"), XY, &[]);
+    // the chord across a pole is not a crossing
+    cross_at(
+        &path("(t, 1/t) for t from -5 to 5"),
+        &path("(t, 0.1t) for t from -5 to 5"),
+        XY,
+        &[(-10.0_f64.sqrt(), -10.0_f64.sqrt() / 10.0), (10.0_f64.sqrt(), 10.0_f64.sqrt() / 10.0)],
+    );
+}
+
+#[test]
+fn crossings_with_each_other_curve_are_capped() {
+    let circle = path("(4cos(t), 4sin(t))");
+    let marks = focus_marks(&circle, [&graph("y = sin(20x)")], XY, H, V);
+    assert!(marked(&marks, MarkKind::Crossing).len() <= MAX_MARKS_PER_KIND);
+}

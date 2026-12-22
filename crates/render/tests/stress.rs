@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use document::{Document, MAX_LOG, Plane, Plot, PlotKind, Session};
 use mathcore::parse_equation;
+use render::focus::{MAX_CROSSING_CURVES, MAX_MARKS_PER_KIND, focus_marks};
 use render::meshes::MAX_GRID_LINES;
 use render::{Camera2D, Camera3D, DEFAULT_BOUNDS, Mesh, Region, Shape, grid_mesh, plot_mesh, readout};
 
@@ -343,4 +344,34 @@ fn critical_points_of_hostile_surfaces_draw_finite_dots() {
         doc
     });
     assert!(doc.plots().filter(|(_, p)| p.kind() == PlotKind::Critical).count() >= 6);
+}
+
+/// Crossing the deepest and most repetitive curves: the walked curve is copied into the other,
+/// which is refused past a size and a depth, and coinciding curves give no flood of marks.
+#[test]
+fn crossings_of_hostile_curves_are_bounded() {
+    on_small_stack(120, || {
+        let deep = |v: &str| format!("{}{v}{}", "sin(".repeat(90), ")".repeat(90));
+        let wide = |v: &str| vec![v; 400].join("+");
+        let lines = [
+            format!("y = {}", deep("x")),
+            format!("x = {}", deep("y")),
+            format!("y = {}", wide("x")),
+            format!("x = {}", wide("y")),
+            format!("({}, {})", deep("t"), wide("t")),
+            "(cos(500t), sin(499t))".to_string(),
+            "(cos(499t), sin(500t))".to_string(),
+            "y = sin(1/x)".to_string(),
+        ];
+        let doc = lines
+            .iter()
+            .fold(Document::default(), |doc, line| document::actions::add_plot(&doc, line, None).doc);
+        let plots: Vec<Plot> = doc.plots().map(|(_, p)| p.clone()).collect();
+        assert!(plots.len() >= 5, "{} drawn", plots.len());
+        for (i, target) in plots.iter().enumerate() {
+            let others = plots.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, p)| p);
+            let marks = focus_marks(target, others, Plane::Xy, (-10.0, 10.0), (-6.0, 6.0));
+            assert!(marks.len() <= (3 + MAX_CROSSING_CURVES) * MAX_MARKS_PER_KIND * 2, "{}", marks.len());
+        }
+    });
 }
