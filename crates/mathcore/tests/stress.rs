@@ -1991,6 +1991,7 @@ fn matrix_valued_calls_of_hostile_matrices_answer_or_refuse_on_half_the_stack() 
                 assert!(depth(&e) <= MAX_DEPTH);
             }
         });
+    }
 }
 
 #[test]
