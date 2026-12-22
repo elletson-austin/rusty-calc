@@ -228,7 +228,8 @@ pub fn frame_with_window(
                 | PlotKind::Critical
                 | PlotKind::Extrema
                 | PlotKind::Equilibria
-                | PlotKind::Eigenvectors,
+                | PlotKind::Eigenvectors
+                | PlotKind::Separatrices,
                 Some(w),
             ) => Region::Plane { plane: w.plane, h_range: w.h_range, v_range: w.v_range },
             _ => region,
@@ -346,7 +347,8 @@ fn bounds_a_search(kind: PlotKind) -> bool {
         | PlotKind::Morph
         | PlotKind::Eigen
         | PlotKind::Equilibria
-        | PlotKind::Eigenvectors => false,
+        | PlotKind::Eigenvectors
+        | PlotKind::Separatrices => false,
     }
 }
 

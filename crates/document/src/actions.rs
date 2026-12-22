@@ -780,7 +780,8 @@ fn subplot_line(
             | Subplot::Morph
             | Subplot::Eigen
             | Subplot::Equilibria
-            | Subplot::Eigenvectors => new_doc,
+            | Subplot::Eigenvectors
+            | Subplot::Separatrices => new_doc,
         };
         Some((new_doc, id))
     })

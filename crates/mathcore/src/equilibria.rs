@@ -53,6 +53,9 @@ const TYPICAL_ITERATIONS: usize = 10;
 const FLAT: f64 = 1e-8;
 /// Steps along a separatrix: this fraction of the window's larger side each.
 const STEPS_PER_SIDE: f64 = 300.0;
+/// The longest a separatrix step may go, in steps of the usual length: a longer one is a
+/// jump (a stiff step or a blow-up), and ends the branch.
+const MAX_JUMP: f64 = 10.0;
 
 /// Stable (trajectories near it go in) or unstable (they leave).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -429,6 +432,8 @@ impl Equilibria {
             return Vec::new();
         }
         let ds = side / STEPS_PER_SIDE;
+        let fastest = directions.iter().map(|d| d.value.abs()).fold(0.0, f64::max);
+        let max_dt = 0.2 / fastest;
         let pad = 0.05 * side;
         let inside =
             |s: [f64; 2]| s[0] >= x.0 - pad && s[0] <= x.1 + pad && s[1] >= y.0 - pad && s[1] <= y.1 + pad;
@@ -444,22 +449,31 @@ impl Equilibria {
                 ];
                 let mut points = vec![saddle, start];
                 let mut s = start;
-                for step in 0..MAX_SEPARATRIX_STEPS {
+                // whether it has gone well away from the saddle: only then does coming back end it
+                let mut left = false;
+                for _ in 0..MAX_SEPARATRIX_STEPS {
                     let speed = self.p.eval(&s).hypot(self.q.eval(&s));
                     if !(speed.is_finite() && speed > 0.0) {
                         break;
                     }
-                    // near the saddle the speed is tiny: no step longer than the window's
-                    // side in time, so leaving it takes a bounded number of steps
-                    let dt = forward * (ds / speed).min(side);
+                    // near the saddle the speed is tiny: no step longer than a fifth of the
+                    // saddle's fastest time scale, so each step there grows the distance by
+                    // at most e^0.2 and RK4 stays stable; leaving takes about 25 steps
+                    let dt = forward * (ds / speed).min(max_dt);
                     let mut state = s;
                     self.system.step_all(Method::Rk4, 0.0, &mut state, dt);
                     if !state.iter().all(|v| v.is_finite()) {
                         break;
                     }
+                    // a step that jumped (stiff, or blowing up) ends the branch: never a
+                    // straight line across the window that the system didn't take
+                    if (state[0] - s[0]).hypot(state[1] - s[1]) > MAX_JUMP * ds {
+                        break;
+                    }
                     s = state;
                     points.push(s);
-                    if !inside(s) || others.iter().any(|&p| near(s, p)) || (step > 20 && near(s, saddle)) {
+                    left = left || (s[0] - saddle[0]).hypot(s[1] - saddle[1]) > 4.0 * ds;
+                    if !inside(s) || others.iter().any(|&p| near(s, p)) || (left && near(s, saddle)) {
                         break;
                     }
                 }

@@ -58,6 +58,7 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
         PlotKind::Eigen,
         PlotKind::Equilibria,
         PlotKind::Eigenvectors,
+        PlotKind::Separatrices,
     ];
     let names: Vec<&str> = kinds.iter().map(PlotKind::name).collect();
     assert_eq!(names, PlotKind::NAMES);
@@ -79,6 +80,7 @@ fn kind_names_match_the_list_and_costs_follow_the_samples() {
     assert_eq!(PlotKind::Extrema.points(), 0);
     assert_eq!(PlotKind::Equilibria.points(), 0);
     assert_eq!(PlotKind::Eigenvectors.points(), 0);
+    assert_eq!(PlotKind::Separatrices.points(), 0);
     assert!(PlotKind::Solution.points() > 0);
 }
 

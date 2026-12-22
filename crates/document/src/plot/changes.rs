@@ -46,7 +46,8 @@ impl Plot {
                 | PlotKind::Morph
                 | PlotKind::Eigen
                 | PlotKind::Equilibria
-                | PlotKind::Eigenvectors => {
+                | PlotKind::Eigenvectors
+                | PlotKind::Separatrices => {
                     return Err(MathError::new(format!(
                         "'{}' is a parametric surface; it can't be drawn as a {}",
                         surface.text,
@@ -83,7 +84,8 @@ impl Plot {
                 | PlotKind::Morph
                 | PlotKind::Eigen
                 | PlotKind::Equilibria
-                | PlotKind::Eigenvectors => {
+                | PlotKind::Eigenvectors
+                | PlotKind::Separatrices => {
                     return Err(MathError::new(format!(
                         "'{}' is a hessdet; it can't be drawn as a {}",
                         hessdet.text,
@@ -131,7 +133,8 @@ impl Plot {
                 | PlotKind::Morph
                 | PlotKind::Eigen
                 | PlotKind::Equilibria
-                | PlotKind::Eigenvectors => {
+                | PlotKind::Eigenvectors
+                | PlotKind::Separatrices => {
                     return Err(MathError::new(format!(
                         "{} is a vector field; it can only be drawn as arrows",
                         arrows.field.name()
@@ -154,6 +157,10 @@ impl Plot {
                     particles.flow.system().text,
                     kind.name()
                 )));
+            }
+            Source::Equilibria(equilibria) if kind == PlotKind::Separatrices => {
+                crate::equilibria_rows::check_separatrices(equilibria)?;
+                Plot { kind, ..self.clone() }
             }
             Source::Equilibria(_) if matches!(kind, PlotKind::Equilibria | PlotKind::Eigenvectors) => {
                 Plot { kind, ..self.clone() }
@@ -241,7 +248,7 @@ impl Plot {
                 Plot::particles(&system_of(text, defs)?, options, self.color)?
             }
             // a new system's equilibria
-            PlotKind::Equilibria | PlotKind::Eigenvectors => {
+            PlotKind::Equilibria | PlotKind::Eigenvectors | PlotKind::Separatrices => {
                 Plot::equilibria(&system_of(text, defs)?, self.color)?.with_kind(self.kind)?
             }
         };

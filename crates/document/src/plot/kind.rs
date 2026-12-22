@@ -65,12 +65,15 @@ pub enum PlotKind {
     /// `eigenvectors` under an `equilibria` line: the eigenvector lines through each
     /// equilibrium with real eigenvalues, unstable solid orange, stable dashed blue.
     Eigenvectors,
+    /// `separatrices` under an `equilibria` line: the curves into and out of each saddle,
+    /// unstable solid orange, stable dashed blue.
+    Separatrices,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it (`Plot::NAMES` adds the
     /// operations' names, which since R3d are no kinds').
-    pub const NAMES: [&str; 17] = [
+    pub const NAMES: [&str; 18] = [
         "curve",
         "surface",
         "contour",
@@ -88,6 +91,7 @@ impl PlotKind {
         "eigen",
         "equilibria",
         "eigenvectors",
+        "separatrices",
     ];
 
     #[must_use]
@@ -110,6 +114,7 @@ impl PlotKind {
             PlotKind::Eigen => "eigen",
             PlotKind::Equilibria => "equilibria",
             PlotKind::Eigenvectors => "eigenvectors",
+            PlotKind::Separatrices => "separatrices",
         }
     }
 
@@ -132,7 +137,8 @@ impl PlotKind {
             | PlotKind::Critical
             | PlotKind::Extrema
             | PlotKind::Equilibria
-            | PlotKind::Eigenvectors => 0,
+            | PlotKind::Eigenvectors
+            | PlotKind::Separatrices => 0,
         }
     }
 
@@ -154,7 +160,8 @@ impl PlotKind {
             | PlotKind::Morph
             | PlotKind::Eigen
             | PlotKind::Equilibria
-            | PlotKind::Eigenvectors => &[],
+            | PlotKind::Eigenvectors
+            | PlotKind::Separatrices => &[],
         }
     }
 }

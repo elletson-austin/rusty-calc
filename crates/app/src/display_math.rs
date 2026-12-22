@@ -74,8 +74,8 @@ const LABEL_WORDS: [&str; 10] =
 /// What a label has after its formula, upright: a field's words (`F arrows normed`, `x' = y,
 /// y' = -x slopes`), a tangent's point (`tangent y = x^2 at 2`: `at` isn't a·t), a
 /// solution's start (`y' = x - y from (0, 3)`).
-const TRAILING_WORDS: [&str; 7] =
-    [" arrows", " slopes", " particles", " equilibria", " eigenvectors", " at ", " from "];
+const TRAILING_WORDS: [&str; 8] =
+    [" arrows", " slopes", " particles", " equilibria", " eigenvectors", " separatrices", " at ", " from "];
 
 /// A legend row's label as math: the kind's word upright, then the formula as the display
 /// column would write it (read against `doc`'s definitions). What doesn't read stays text.

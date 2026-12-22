@@ -182,6 +182,7 @@ pub(crate) fn draw(
             | Style::Particles(_)
             | Style::Equilibria
             | Style::Eigenvectors
+            | Style::Separatrices
     );
     let named_field = defs.vectors().contains_key(formula.trim());
     if field_style && !named_field && !is_ode(formula) {
@@ -244,6 +245,9 @@ pub(crate) fn draw(
         Style::Equilibria => Plot::equilibria(&system_of(formula, defs)?, color),
         Style::Eigenvectors => {
             Plot::equilibria(&system_of(formula, defs)?, color)?.with_kind(PlotKind::Eigenvectors)
+        }
+        Style::Separatrices => {
+            Plot::equilibria(&system_of(formula, defs)?, color)?.with_kind(PlotKind::Separatrices)
         }
         // a named point, vector or matrix (Steps 9c, 9e), taken care of at the top
         Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen => {
@@ -532,7 +536,8 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         | Style::Morph { .. }
         | Style::Eigen
         | Style::Equilibria
-        | Style::Eigenvectors => style.short_form(),
+        | Style::Eigenvectors
+        | Style::Separatrices => style.short_form(),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),
@@ -753,7 +758,7 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
             Ok(options) => Shape::Indented { style: Style::Particles(options), own: None },
             Err(message) => Shape::Error(message),
         },
-        "eigenvectors" => Shape::Error(format!("{word} goes under an equilibria line, indented once more")),
+        "eigenvectors" | "separatrices" => Shape::Error(format!("{word} goes under an equilibria line, indented once more")),
         _ => usage(),
     }
 }

@@ -70,6 +70,9 @@ pub(crate) enum Style {
     /// Under an `equilibria` line, indented once more: each saddle's and node's eigenvector
     /// lines, unstable solid and stable dashed (docs/design/equilibria.md).
     Eigenvectors,
+    /// Under an `equilibria` line, indented once more: each saddle's separatrices, traced
+    /// from it, the unstable ones solid and the stable ones dashed.
+    Separatrices,
 }
 
 impl Style {
@@ -108,6 +111,7 @@ impl Style {
             Style::Eigen => "eigen".to_string(),
             Style::Equilibria => "equilibria".to_string(),
             Style::Eigenvectors => "eigenvectors".to_string(),
+            Style::Separatrices => "separatrices".to_string(),
         }
     }
 }

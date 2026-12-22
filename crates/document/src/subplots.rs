@@ -41,10 +41,12 @@ pub enum Subplot {
     /// The eigenvector lines through each equilibrium: a line indented twice, under the
     /// row's `equilibria` line (docs/design/equilibria.md).
     Eigenvectors,
+    /// Each saddle's separatrices: a line indented twice, under the row's `equilibria` line.
+    Separatrices,
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 17] = [
+    pub const ALL: [Subplot; 18] = [
         Subplot::Plot,
         Subplot::Contour,
         Subplot::Gradient,
@@ -62,6 +64,7 @@ impl Subplot {
         Subplot::Eigen,
         Subplot::Equilibria,
         Subplot::Eigenvectors,
+        Subplot::Separatrices,
     ];
 
     /// The menu's word for it, which is also how its line starts.
@@ -85,6 +88,7 @@ impl Subplot {
             Subplot::Eigen => "eigen",
             Subplot::Equilibria => "equilibria",
             Subplot::Eigenvectors => "eigenvectors",
+            Subplot::Separatrices => "separatrices",
         }
     }
 
@@ -116,6 +120,7 @@ impl Subplot {
             Subplot::Eigen => &["eigen"],
             Subplot::Equilibria => &["equilibria"],
             Subplot::Eigenvectors => &["eigenvectors"],
+            Subplot::Separatrices => &["separatrices"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }
@@ -194,7 +199,7 @@ impl Subplot {
     #[must_use]
     pub fn is_nested(self) -> bool {
         match self {
-            Subplot::Eigenvectors => true,
+            Subplot::Eigenvectors | Subplot::Separatrices => true,
             Subplot::Plot
             | Subplot::Contour
             | Subplot::Gradient

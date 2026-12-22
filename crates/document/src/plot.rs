@@ -84,7 +84,7 @@ pub struct Plot {
 impl Plot {
     /// Every name `Plot::name` gives, as `remove` and `hide` take them: each kind's
     /// (`PlotKind::NAMES`), then each operation's that draws as a kind (R3d).
-    pub const NAMES: [&str; 20] = [
+    pub const NAMES: [&str; 21] = [
         "curve",
         "surface",
         "contour",
@@ -102,6 +102,7 @@ impl Plot {
         "eigen",
         "equilibria",
         "eigenvectors",
+        "separatrices",
         "hessdet",
         "gradient",
         "tangent",
@@ -440,7 +441,7 @@ impl Plot {
                     "a parametric surface has its u and v ranges (for u from a to b, v from c to d)"
                 }
                 PlotKind::Point | PlotKind::Arrow => "a point is one point",
-                PlotKind::Equilibria | PlotKind::Eigenvectors => {
+                PlotKind::Equilibria | PlotKind::Eigenvectors | PlotKind::Separatrices => {
                     "equilibria are found in the view, or over the whole plane"
                 }
                 PlotKind::Curve | PlotKind::Contour { .. } | PlotKind::Critical | PlotKind::Extrema => {
@@ -595,6 +596,7 @@ impl Plot {
             PlotKind::Critical => format!("critical {}", self.text()),
             PlotKind::Equilibria => format!("{} equilibria", self.text()),
             PlotKind::Eigenvectors => format!("{} eigenvectors", self.text()),
+            PlotKind::Separatrices => format!("{} separatrices", self.text()),
             PlotKind::Extrema => {
                 let search = self.extrema_of().expect("a Plot with PlotKind::Extrema has a search");
                 format!("extrema {}", search.constraint)

@@ -67,7 +67,8 @@ pub fn readout<'a>(
             | PlotKind::Morph
             | PlotKind::Eigen
             | PlotKind::Equilibria
-            | PlotKind::Eigenvectors => {
+            | PlotKind::Eigenvectors
+            | PlotKind::Separatrices => {
                 plot.label()
             }
             PlotKind::Curve
@@ -201,7 +202,8 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         | PlotKind::Morph
         | PlotKind::Eigen
         | PlotKind::Equilibria
-        | PlotKind::Eigenvectors => None,
+        | PlotKind::Eigenvectors
+        | PlotKind::Separatrices => None,
     }
 }
 

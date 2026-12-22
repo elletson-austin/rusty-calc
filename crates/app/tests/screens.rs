@@ -1179,6 +1179,43 @@ fn equilibria_eigenvector_lines() {
     }
 }
 
+/// Equilibria's separatrices on damped Duffing (the mockup's C): the saddle's unstable
+/// branches (solid orange) curl into the two spirals, its stable ones (dashed blue) come in
+/// from the edges. Then a damped pendulum in p and q: a separatrix at each saddle of the family.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn equilibria_separatrices() {
+    use render::meshes::{STABLE_DIRECTION, UNSTABLE_DIRECTION};
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "x' = y, y' = x - x^3 - 0.2y\n    arrows normed\n    equilibria\n        eigenvectors\n        \
+                    separatrices\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -2 2", "range y -1.5 1.5"]);
+        let flat = shot(&mut harness, "2d_equilibria_separatrices", scale);
+        // the unstable branches reach the spirals, near the left and right of the view
+        for side in [(0.05, 0.2, 0.3, 0.8), (0.7, 0.2, 0.95, 0.8)] {
+            assert!(
+                flat.count_in(UNSTABLE_DIRECTION, side) > flat.visible(40.0),
+                "an unstable branch in {side:?}"
+            );
+        }
+        // the stable branches reach the top and bottom edges
+        for edge in [(0.0, 0.0, 1.0, 0.15), (0.0, 0.85, 1.0, 1.0)] {
+            assert!(
+                flat.count_in(STABLE_DIRECTION, edge) > flat.visible(10.0),
+                "a stable branch in {edge:?}"
+            );
+        }
+        let file = "G(p, q) = (q, -sin(p) - q/5)\n    equilibria\n        separatrices\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -7 7", "range y -4 4"]);
+        let named = shot(&mut harness, "2d_equilibria_separatrices_named", scale);
+        assert!(named.count(UNSTABLE_DIRECTION) > named.visible(200.0));
+        assert!(named.count(STABLE_DIRECTION) > named.visible(100.0));
+    }
+}
+
 /// Step 5d: the pendulum y'' = -sin(y) in its phase plane (y across, y' up): its field,
 /// a swing that rocks back and forth (a closed curve) and one that goes over the top.
 #[test]

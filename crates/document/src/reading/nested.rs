@@ -8,13 +8,16 @@ use super::{Item, Line, LineReading, Shape, Style};
 pub const MAX_INDENT: u8 = 2;
 
 /// What a line indented twice can say: it adds to the `equilibria` line above it.
-pub const NESTED_USAGE: &str = "a line indented twice adds to the equilibria line above it: eigenvectors";
+pub const NESTED_USAGE: &str =
+    "a line indented twice adds to the equilibria line above it: eigenvectors, separatrices";
 
 /// A line indented twice: it adds to the `equilibria` line it's under (`read` checks that it
 /// is), drawing the same system's equilibria another way.
 pub(super) fn nested_shape(word: &str, rest: &str) -> Shape {
     if word == "eigenvectors" && rest.is_empty() {
         Shape::Indented { style: Style::Eigenvectors, own: None }
+    } else if word == "separatrices" && rest.is_empty() {
+        Shape::Indented { style: Style::Separatrices, own: None }
     } else {
         Shape::Error(NESTED_USAGE.to_string())
     }

@@ -188,3 +188,29 @@ fn eigen_directions_and_separatrices_of_a_saddle() {
     // not a saddle: none
     assert!(s.separatrices([1.0, 0.0], &others, (-2.0, 2.0), (-1.5, 1.5)).is_empty());
 }
+
+#[test]
+fn a_damped_pendulums_separatrices_are_smooth_and_end_in_its_spirals() {
+    // the saddle's speed is tiny near it, and the window is wide: the first steps once
+    // jumped across the window (dt capped only by the window's side)
+    let s = system("p' = q, q' = -sin(p) - q/5");
+    let pi = std::f64::consts::PI;
+    let others = [[0.0, 0.0], [-2.0 * pi, 0.0], [pi, 0.0], [-3.0 * pi, 0.0]];
+    let (x, y) = ((-21.0, 21.0), (-12.0, 12.0));
+    let branches = s.separatrices([-pi, 0.0], &others, x, y);
+    assert_eq!(branches.len(), 4);
+    let ds = 42.0 / 300.0;
+    for branch in &branches {
+        assert!(branch.points.len() > 50, "it leaves the saddle: {} points", branch.points.len());
+        for pair in branch.points.windows(2) {
+            let step = (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]);
+            assert!(step <= 10.0 * ds, "a step of {step}");
+        }
+        let end = *branch.points.last().unwrap();
+        if !branch.stable {
+            let near_spiral =
+                [[0.0, 0.0], [-2.0 * pi, 0.0]].iter().any(|p| (end[0] - p[0]).hypot(end[1] - p[1]) < 0.5);
+            assert!(near_spiral, "an unstable branch ends in a spiral, not at {end:?}");
+        }
+    }
+}

@@ -211,3 +211,18 @@ fn read_call(doc: &Document, text: &str) -> Result<Equilibria, String> {
     let system = system_of(&system, doc.resolved()).map_err(|e| e.to_string())?;
     Equilibria::new(&system).map_err(|e| e.to_string())
 }
+
+/// Refuses a system whose separatrices would be too slow to trace on every change of the
+/// view: each saddle's four branches, at most `MAX_SEPARATRIX_STEPS` steps each.
+pub(crate) fn check_separatrices(equilibria: &Equilibria) -> mathcore::Result<()> {
+    let cost = equilibria.separatrix_cost();
+    if cost > MAX_PLOT_COST {
+        return Err(mathcore::MathError::new(format!(
+            "'{}' is too slow to trace separatrices for: about {:.0} million evaluations (the limit is {:.0} million)",
+            equilibria.text(),
+            cost / 1e6,
+            MAX_PLOT_COST / 1e6
+        )));
+    }
+    Ok(())
+}

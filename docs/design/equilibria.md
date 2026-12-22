@@ -112,3 +112,17 @@ stable dashed #5aa8ff (14 pieces, every other one drawn). Spirals and centers ha
 These are the mockup's fixed colors, not the line's, so the legend's swatch (the line's
 color) doesn't match them. Only the `equilibria` line lists the points; its twice-indented
 lines show nothing in the display column.
+
+**Separatrices.** `separatrices`, indented twice under `equilibria`, is the second nested
+line. "+" writes it after the lines already under `equilibria`. It traces each saddle's
+four branches in the region, at most `MAX_SEPARATRIX_SADDLES` saddles: unstable solid
+#f0954b, stable dashed #5aa8ff (6 steps on, 6 off). A system whose separatrices would
+cost more than `MAX_PLOT_COST` is refused in `with_kind`, so retyping the system checks
+it as well. Found while drawing the damped pendulum: near the saddle the speed is tiny,
+and the old cap on a step's time (the window's side) let the first RK4 step jump across
+the plane. A step's time is now capped at a fifth of the saddle's fastest time scale
+(0.2/max|λ|). A step that still moves more than 10 usual steps ends its branch, so no
+straight line the system didn't take is ever drawn. Coming back to the saddle ends a
+branch only after it has gone more than 4 steps away. Damped Duffing's stable branches
+wind outward over the whole view, as they should (backward in time the damping pumps
+energy in), so the view gets busy with dashes.

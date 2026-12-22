@@ -5,7 +5,10 @@
 
 use super::{Label, LineVertex, Mesh, Place, Range, Region, Shape, line_vertex, point_shown};
 use document::{Color, Plane, Plot, format_g};
-use mathcore::{Equilibria, EquilibriumKind, FoundEquilibrium, MAX_CRITICAL_POINTS, Point, Stability};
+use mathcore::{
+    Equilibria, EquilibriumKind, FoundEquilibrium, MAX_CRITICAL_POINTS, MAX_SEPARATRIX_SADDLES, Point,
+    Stability,
+};
 
 /// The dot colors by type (the mockup's, decision 5): a saddle orange, the stable ones
 /// green, the unstable ones red, the ones that can't be told grey.
@@ -142,6 +145,36 @@ pub(super) fn eigenvectors_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
             let (du, dv) = (reach * u / length, reach * v / length);
             let [a, b] = point.at;
             segment(&mut vertices, [a - du, b - dv], [a + du, b + dv], direction.value < 0.0);
+        }
+    }
+    Some(Mesh { shape: Shape::Lines(vertices), labels: Vec::new(), note: None })
+}
+
+/// Steps of a stable separatrix per dash (and per gap): its steps are all about the same
+/// length, a 300th of the window's side.
+const STEPS_PER_DASH: usize = 6;
+
+/// `separatrices` under an `equilibria` line: each saddle's four branches in the region,
+/// unstable solid orange, stable dashed blue (the mockup's C). At most
+/// `MAX_SEPARATRIX_SADDLES` saddles are traced.
+pub(super) fn separatrices_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
+    let equilibria = plot.equilibria_of().expect("a Plot with PlotKind::Separatrices has its system");
+    let (x, y) = state_ranges(region)?;
+    let (points, _, _) = equilibria_in(equilibria, x, y)?;
+    let at: Vec<[f64; 2]> = points.iter().map(|p| p.at).collect();
+    let saddles =
+        points.iter().filter(|p| p.kind == EquilibriumKind::Saddle && point_shown(flat(p.at), region));
+    let mut vertices = Vec::new();
+    for saddle in saddles.take(MAX_SEPARATRIX_SADDLES) {
+        let others: Vec<[f64; 2]> = at.iter().copied().filter(|&p| p != saddle.at).collect();
+        for branch in equilibria.separatrices(saddle.at, &others, x, y) {
+            let color = if branch.stable { STABLE_DIRECTION } else { UNSTABLE_DIRECTION };
+            for (k, pair) in branch.points.windows(2).enumerate() {
+                if branch.stable && (k / STEPS_PER_DASH) % 2 == 1 {
+                    continue;
+                }
+                vertices.extend([flat(pair[0]), flat(pair[1])].map(|p| line_vertex(p, color)));
+            }
         }
     }
     Some(Mesh { shape: Shape::Lines(vertices), labels: Vec::new(), note: None })

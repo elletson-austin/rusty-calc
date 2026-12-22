@@ -182,3 +182,21 @@ fn only_the_equilibria_line_lists_them() {
     assert!(matches!(doc.display_of(ids[1]), Some(Display::Shown(_))));
     assert!(matches!(doc.display_of(ids[2]), Some(Display::Nothing)), "{:?}", doc.display_of(ids[2]));
 }
+
+#[test]
+fn separatrices_go_under_an_equilibria_line_too() {
+    let (doc, ids) = doc_of(&[(0, DUFFING), (1, "equilibria"), (2, "eigenvectors"), (2, "separatrices")]);
+    let plot = doc.plot(ids[3]).expect("it draws");
+    assert_eq!(plot.kind(), PlotKind::Separatrices);
+    assert_eq!(plot.label(), format!("{DUFFING} separatrices"));
+    let (doc, ids) = doc_of(&[(0, DUFFING), (1, "separatrices")]);
+    assert!(
+        matches!(&doc.reading_of(ids[1]).unwrap().item, Item::Error(m) if m.contains("indented once more"))
+    );
+    // "+" writes it after the eigenvectors line, under equilibria
+    let (doc, ids) = doc_of(&[(0, DUFFING), (1, "equilibria"), (2, "eigenvectors"), (1, "arrows")]);
+    let out = add_subplot(&doc, ids[0], Subplot::Separatrices, [(-10.0, 10.0); 3]);
+    let lines: Vec<(u8, String)> =
+        out.doc.entries().iter().map(|e| (e.line.indent, e.line.text.clone())).collect();
+    assert_eq!(lines[3], (2, "separatrices".to_string()), "{lines:?}");
+}
