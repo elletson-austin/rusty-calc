@@ -5,34 +5,34 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-11)
+## Start here (as of 2026-12-20)
 
-**Next:** round 20 running (R3g, I3i, interval guards); round 21 designed (memory): R3's
-rest then equilibria (opus), UI leftovers, exact definite integrals.
-Most recent (round 19, 2026-12-11): R3d5, R3f parametric surfaces, R3h type captions;
-D2b div/curl at many points; the 20k proptests' divisors now apply (1508 s to 199 s).
+**Next:** round 21 drafted (memory): equilibria then F(1, 2) and g(A) = A*A (opus), exact
+definite integrals, I3i mixed generators; then UI leftovers once equilibria is merged.
+Most recent (round 20, merged 2026-12-20): R3g shaped inputs (R3 done); I3i rootsums
+over a tower evaluate; guards decided by intervals, so ∫₁² 1/x = ln 2; O8j's first full run.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** C4k done (systems' cases nest). Next: `0*x = e` (holds at e = 0);
-  roots in x that depend on parameters. Open: 16–38 digits?
+- **C, the CAS:** C4k done (systems' cases nest); guards decided by intervals (round 20).
+  Next: roots in x that depend on parameters. Open: 16–38 digits?
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals;
   D2b (round 19): div/curl past 256 points built once. Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
-- **O, organization:** the 2026-12-02 review's O7/O8 items done (O8j is `cargo
-  mutants-all`, run when idle); coverage 92.9% of lines (round 13, `cargo llvm-cov`).
+- **O, organization:** the 2026-12-02 review's O7/O8 items done; O8j's first full run
+  (2026-12-20): mathcore's and document's gaps tested, render/typeset/app's not yet.
 - **I, integration:** I2 done; 1/Qⁿ and a `steps` command done (round 4); I3
   the Risch algorithm (decided 2026-11-29, `cas/i3-risch.md`): I3a–I3d done, rational
   functions decided, the tower read with reasons when undecided; I3e towers of ln and atan
   decided (I3e1, I3e2); exps decided, one over ℚ(x) (I3f1) and anywhere in a tower (I3f2);
   the plan done; its slow proofs of "none" fixed; I3g e^(atan x) a monomial (round 17);
-  I3h residues of degree 3+ over a tower are a rootsum (round 18, `risch/extension.rs`).
-  Next: evaluate such a rootsum (its body has ln x, eˣ, atan x in its coefficients).
-- **R, the model:** R3 decided 2026-12-10 (`r3-typed-results.md`); R3a–R3e done (R3d4 the
-  audit, answered), R3d5, R3f, R3h (round 19). Next: R3g.
+  I3h residues of degree 3+ over a tower are a rootsum (round 18, `risch/extension.rs`);
+  I3i such rootsums evaluate (round 20). Next: exact definite integrals (round 21).
+- **R, the model:** R3 done (round 20, R3g its last step; `r3-typed-results.md`). Next:
+  none planned.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
-  exact critical points (round 14), Lagrange multipliers exact (round 15). Next: R3;
-  more than two variables.
+  exact critical points (round 14), Lagrange multipliers exact (round 15). Next:
+  equilibria (round 21); more than two variables.
 - **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
   open items (rounds 14, 15, 18: equal scales, #151617, focus on every 2D curve and
   contour). Next: a solution's legend value at the cursor (shows "–"); crossings.
@@ -73,10 +73,9 @@ details are.
   ("C4j as built"; "Listed for k = 3"). Done 2026-12-11, round 18: C4k, a root whose
   guard is decided false dropped, a parameter in a system's denominator cleared (its
   value a case), systems' cases nest as equations' do ("C4k as built").
-- Later: deciding guards with no variables by intervals with rational ends (sin(1) ≠ 0,
-  π − 3 > 0), so fewer are kept; today they're decided exactly or kept (O2, the user's
-  choice; organization.md, "O2: the CAS's floats"). The same bounds would let a definite
-  integral be exact where f is undefined only outside [a, b] (∫₁² 1/x = ln 2; C3 decision 5).
+- Done 2026-12-20, round 20: guards with no variables decided by intervals with rational
+  ends (sin(1) ≠ 0, π − 3 > 0; `exact/interval.rs`, `cas/enclose.rs`, tried at 64/128/256
+  bits after `Canon::exact_sign`), so fewer are kept; `solve(x - x = e)` is no solutions.
 - Done 2026-11-24, planned by O4 (`numbers.md`): O4b `Poly::gcd` and O4c `solve_linear`
   modulo primes (`modular.rs`), so the gcd no longer overflows near degree 8 and `apart`
   splits 20 distinct roots (15 overflowed). Not Bareiss, which can't reach that on i128; see
@@ -128,8 +127,9 @@ details are.
   product-to-sum for two angles (`cas/trig_integrals.rs`). Not the hyperbolic mirror.
 - Done 2026-12-03: 1/(ax² + bx + c)ⁿ by the reduction formula (n ≤ 16,
   `cas/quadratic_power.rs`); `steps integrate(f, x)` (`document/src/steps.rs`).
-- Next, when wanted: exact definite integrals where f is undefined only outside [a, b] (∫₁² 1/x = ln 2), with
-  Track C's interval bounds.
+- Done 2026-12-20, round 20: exact definite integrals where f is undefined only outside
+  [a, b] (∫₁² 1/x = ln 2), by the interval decider (c3-integration.md). Next (round 21):
+  ∫₀¹ 1/(1 + x²)² = π/8 + 1/4, still numeric.
 - Then: I3, the Risch algorithm (`i3-risch.md`, decided 2026-11-29): the fallback after
   SIN that finds the antiderivative or proves there's none, for rational functions and
   towers of exp and ln (scope revised 2026-11-29: no tan, no roots, where every system but
@@ -145,7 +145,8 @@ details are.
   anywhere in a tower ("I3f2 as built"). That is the whole plan
   (tan and roots out of scope). After it: I3g, e^(atan x) a monomial (round 17); I3h,
   residues of degree 3+ over a tower a rootsum over K(c) (round 18, "I3h as built").
-  Next: evaluating those rootsums numerically (`numeric/root_sum.rs`).
+  Done 2026-12-20, round 20: I3i, those rootsums evaluate (`numeric/root_sum.rs`: atoms,
+  one generator; several only where the branch is shown continuous; "I3i as built").
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
@@ -252,8 +253,10 @@ details are.
   outline or ∫∫ note, arrows on z = 0, "+" writes a search's guards, contours stay
   automatic), R3e ODEs (time from the text, a named field is a system, range 0 to 10).
   Round 19: R3d5 (those answers built), R3f parametric surfaces (u, v), R3h type captions
-  and `types on|off`. Next: R3g (the user's answers: R(t) is evaluated only; f(A)'s shape
-  from the call site), named `S(u, v)` surfaces.
+  and `types on|off`. Round 20: R3g, so **R3 is done**: `R(θ) : ℝ → ℝ^(2×2)` evaluated,
+  not drawn; `f(A) = det(A)` typed ℝ^(n×n) → ℝ by its call; named `S(u, v)` surfaces;
+  and round 19's answers (region extras back, a constant row is ℝ, "+" search guards from
+  the showing view). Next: none planned; open questions in Todos.md.
 - Touches: every crate.
 
 **S: Course steps** (deadline: next semester's linear algebra, ODE and analysis courses)

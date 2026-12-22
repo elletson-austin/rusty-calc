@@ -15,9 +15,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       arrows). Functions are defined once. In stages:
   - [x] R1: one function, many plots (the editor: R1a, E1–E4)
   - [x] R2: named points (9c: a point's `dot` is dragged, its definition rewritten)
-  - [ ] R3: typed results, full O3 (decided 2026-12-10, docs/design/r3-typed-results.md)
+  - [x] R3: typed results, full O3 (decided 2026-12-10, docs/design/r3-typed-results.md)
     - [x] R3d5, R3f parametric surfaces, R3h type captions + `types on|off` (round 19)
-    - [ ] R3g shaped inputs (answers in r3-typed-results.md); named `S(u, v)` surfaces
+    - [x] R3g shaped inputs: `R(θ) : ℝ → ℝ^(2×2)` (evaluated, not drawn), `f(A) = det(A)`
+          typed ℝ^(n×n) → ℝ by the call, named `S(u, v)` surfaces (round 20)
 - [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
 - [ ] O7–O8, the code review of 2026-12-02 (docs/design/organization.md, "O7 and O8";
       the list in ROADMAP.md, front O): ratchet tests (CLAUDE.md's length, file length,
@@ -227,9 +228,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] Decide: print exact integers of 16–38 digits in full (`2^100` prints
       `1.267650600228229401496703205376e30` today, C1's convention)
 - [ ] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
-- [ ] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0): an
-      `Interval` number type for the evaluator's `Scalar` trait (as `Dual` is), so any
-      expression gets bounds from the same code; also guaranteed bounds for plots
+- [x] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0): round 20,
+      `exact/interval.rs` and `cas/enclose.rs` (a type of its own in the CAS, not the
+      evaluator's `Scalar`; c3-integration.md)
+- [ ] Guaranteed bounds for plots by intervals (the evaluator's side of the item above)
 - [x] Big integers: exact numbers up to 2^32768 (I3a, cas/i3-risch.md)
 - [x] Arithmetic modulo a prime as a field: `ModP` (exact/modp.rs), so the modular
       solver is Gauss–Jordan over `ModP` and the modular gcd is `Poly<ModP>::monic_gcd`,
@@ -254,7 +256,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] Trig powers beyond I2: x·sin²x (parts after reduction), sin²(2x)·cos(3x), sec·csc
 - [x] A quadratic to a power: 1/(ax² + bx + c)ⁿ, by the reduction formula
 - [x] Show the steps: `steps integrate(f, x)`
-- [ ] Exact ∫₁² 1/x = ln 2: f undefined only outside [a, b], with the interval bounds above
+- [x] Exact ∫₁² 1/x = ln 2: f undefined only outside [a, b], with the interval bounds above
+      (round 20)
 - [ ] The Risch algorithm (I3, docs/design/cas/i3-risch.md): the fallback after SIN that
       finds the antiderivative or proves there's none, for rational functions and towers
       of exp and ln (no tan, no roots)
@@ -276,8 +279,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
         random derivatives of two-level towers SIN finds 26%, Risch the rest)
   - [x] Residues of degree 3 or more over a tower (a `rootsum` of logs of polynomials in a
         ln, atan or exp; I3h, round 18, "I3h as built")
-  - [ ] Evaluate (and so plot) a rootsum whose body has ln x, eˣ or atan x in its
-        coefficients (`numeric/root_sum.rs`; I3h's answers differentiate but don't evaluate)
+  - [x] Evaluate (and so plot) a rootsum whose body has ln x, eˣ or atan x in its
+        coefficients (I3i, round 20: atoms, one generator; several only where the branch
+        is shown continuous, "I3i as built")
+  - [ ] A rootsum's log over several generators in general (an unwound log along the path)
   - [x] I3f1: one exp over ℚ(x) decided ("e^x^2 has no elementary antiderivative"; the
         Risch differential equation over ℚ(x); of random derivatives in that case SIN finds
         48%, Risch the rest)
@@ -316,12 +321,17 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       on today's `#` comment lines. Only an idea: design it when the user asks.
 
 ## For the user to decide (raise at the next round's start)
-- [ ] R3d5 (round 19): "no outline or ∫∫ note" applies to every restricted line, curves
-      too (else the "+" search guards would draw squares in 2D). Keep?
-- [ ] R3h (round 19): a constant formula row (`sin(theta)`, `f(3)`) is captioned `ℝ → ℝ`,
-      since it plots as a horizontal line. Keep, or caption it as a number?
-- [ ] R3d5 (round 19): the "+" menu's search guards are the 3D box's ranges (±10 by
-      default) even in the 2D view. Keep, or use the 2D view's ranges there?
-- [ ] Found in round 19: `solve(x - x = e, x)` is an error ("it holds for every x when -e
-      is 0"), while `0*x = e` says "no solutions"; a constant decided nonzero could say
-      "no solutions" there too.
+(Round 19's four, answered 2026-12-12, built in round 20: outline and ∫∫ note back on
+restricted lines; a constant row captioned ℝ; "+" search guards from the showing view;
+`x - x = e` says no solutions.)
+- [x] Round 20: should `F(1, 2)` of a named field be a vector (a value), as `S(0, pi/2)`
+      of a named surface is a point? Yes (2026-12-21; round 21)
+- [x] Round 20: functions from matrices to matrices (`g(A) = A*A`)? Yes (2026-12-21;
+      round 21). R3g has ℝ → matrix and matrix → ℝ only.
+- [ ] Round 20, unexplained: the interval enclosures' `MAX_SERIES = 6` is a sharp cliff
+      (fewer terms and guards stop being decided); not investigated.
+- [ ] Round 20: I3i refuses a rootsum's ln mixing generators unless its branch is shown
+      continuous ("the branch of its ln can't be shown continuous"); the general case is
+      an unwound log along the path. Build it (2026-12-21; round 21).
+- [x] Round 21: equilibria whose linearization is a center say "linear center: can't
+      tell", with the reason (2026-12-21)

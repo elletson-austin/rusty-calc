@@ -84,16 +84,17 @@ mathcore              Pure math, the heart of the program.            [done]
                       (tests/layers.rs): the top ← numeric/ ← cas/ ←
                       lang/ ← exact/. Per-file maps: organization.md,
                       "O7a as built"; the Risch files: cas/i3-risch.md.
-                      exact/   Integer, Rational, ModP, Field: the only
-                               code that knows what's inside a number
-                               (numbers.md; I3a, I3b)
+                      exact/   Integer, Rational, ModP, Field, Interval:
+                               the only code that knows what's inside a
+                               number (numbers.md; I3a, I3b)
                       lang/    Expr, Func, Number, tokenizer, parser
                                (text → Syntax, what was written)
                       cas/     exact symbolic work: Canon (c1-canon.md),
                                Poly, factor, apart, simplify, diff,
                                integrate (C3), solve (C4; cases), mpoly,
                                modular, fraction_free, resultant and
-                               stationary (∇f = 0 exactly), real_roots
+                               stationary (∇f = 0), real_roots, enclose
+                               (guards decided by intervals)
                       cas/risch/  the Risch algorithm (I3, i3-risch.md)
                       numeric/ compile, sample, contours, dual numbers,
                                roots, quadrature, special, ode, wgsl
