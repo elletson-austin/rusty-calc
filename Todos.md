@@ -142,7 +142,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] A tangent row's display column shows the graph's formula with the guards, not the
       plane (`tangent z = (x^2+y^2)/8 at (2, 4)`; seen in round 17's screenshots)
 - [ ] Exact Lagrange: the degenerate second-order case says "test fails" (the numeric
-      search compares neighbours); more than two variables
+      search compares neighbours) (more than two variables: done, round 24, a command)
+- [ ] 3-variable `critical(f)` / `extrema(f, g = c)` as editor rows: answer in the display
+      column like `solve(` rows, dots in the 3D box (the user's choice, 2026-12-23)
 - [ ] Found by round 13's coverage tests, not wrong answers (2026-12-05): not integrated:
       `e^x*x^2*e^(-x)` ("past the Risch algorithm's bounds", it's x³/3), `1/(2x+1)^(1/2)`
       (while `(3x+2)^(-1/2)` is), `sqrt(1-x^2)`, `x*sec(x)^2`. `acot(x) = 5` keeps a false
@@ -340,8 +342,8 @@ restricted lines; a constant row captioned ℝ; "+" search guards from the showi
       (2026-12-22; round 24's S3)
 - [x] Round 21: a family's equilibrium kinds print "stable spiral …; or saddle …" without
       which index gives which (critical points do the same). Leave as is (2026-12-22)
-- [ ] Round 22, C5's open questions: double angles and sin(−x) = −sin x (picked
-      2026-12-22, round 24's P); not picked: 1 + tan² = sec² and cosh² − sinh² = 1;
+- [ ] Round 22, C5's open questions: double angles and sin(−x) = −sin x (done, round
+      24); not picked: 1 + tan² = sec² and cosh² − sinh² = 1;
       reduce a whole quotient (cos²x/(1 − sin x) = 1 + sin x); a lone `ln(1/3)` as
       `-ln(3)`; `x*ln(2) + x*ln(3)` → `x*ln(6)`
 - [ ] Round 23 (O9a): should a "can't tell" show as an answer row with its reason, instead
@@ -351,9 +353,23 @@ restricted lines; a constant row captioned ℝ; "+" search guards from the showi
       kinds. `tests/completeness.rs` adds ~3 s to the fast tier: fine, or behind slow-tests?
 - [ ] Round 23 (O9f C): should a root sum whose body holds a `sum` be evaluable? Today
       `compile` refuses it with a clear error.
-- [ ] Possible gaps found in rounds 21–22: simplify leaves `sqrt(u)^2` for a radical u;
+- [x] (round 24, P: all fixed; `1 + (x - 2)` is the typesetter's convention, harmless)
+      Possible gaps found in rounds 21–22: simplify leaves `sqrt(u)^2` for a radical u;
       the typesetter drops parentheses in `1 + (x - 2)`; `ln(3/2)` prints `ln(1.5)`;
       a polynomial times sec²/tan² (x·sec²x) not integrated; tests/layers.rs doesn't rank
       files in numeric/ subfolders; the hessdet stress test's ln(ln(…)) shape is near its
       60 s limit (48 s of it, debug); `solve(x^3 = 2, x)`'s two non-real roots print
       `(−1 − √3i)` and `(−1 + i√3)`, i on different sides (seen round 23, also before)
+- [ ] Round 24 (S4): extrema that form a curve (x² + y² on the unit sphere: the equator)
+      can't be told exactly, and the search then lists up to 100 points along it, each
+      "test fails". Say "can't tell: the extrema form a curve" instead? (Recommended.)
+- [ ] Round 24 (S3): with no exact answer the display column searches −10..10 and ignores
+      the view (as in 2D); in space it can miss points the 3D box shows. Follow the box?
+      Draw a 3D saddle's 2-D stable/unstable manifolds as surfaces?
+- [ ] Round 24 (P): parity for sec, csc, cot too? The typesetter shows `x^(1/4)` as
+      `x^0.25` (text shows the fraction): match? `sqrt(x)^3` → `x*sqrt(x)`, `cbrt(x)^3` → x?
+      The typesetter shows `1 - (-x)*y` as `1−−xy` (older). Identities rebuild Canon
+      without `{n in Z}` guards, so parity skips a (−1)ⁿ (older gap).
+- [ ] Round 24: the 20k release properties went 190 → 465 s (146 tests). P said
+      `polynomial_trig_parts_differentiate_back` takes over 60 s at 20k; time the new ones
+      (P's three, S4's three, S3's four) and divide the slow ones (`proptest_divided!`).

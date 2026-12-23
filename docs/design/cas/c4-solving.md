@@ -729,7 +729,7 @@ Found: `solve(x^3 = 2)` and `eigen([[0,0,2],[1,0,0],[0,1,0]])` listed the real r
 
 ### Listed for k = 3, as built (2026-12-11)
 
-`solve(x^3 = 2)` is now `x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + i*sqrt(3))/2`: for k = 3 the pair r·(−1 ± √3·i)/2 is listed beside the real root r, in the answer's `non_real` (C4b's "in ℂ also:" form), and `eigen` shows the same. Other k (|k| ≥ 4, odd or even) keep the note `; more roots in ℂ, not listed`.
+`solve(x^3 = 2)` is now `x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + sqrt(3)*i)/2` (round 24: i after the radical in both): for k = 3 the pair r·(−1 ± √3·i)/2 is listed beside the real root r, in the answer's `non_real` (C4b's "in ℂ also:" form), and `eigen` shows the same. Other k (|k| ≥ 4, odd or even) keep the note `; more roots in ℂ, not listed`.
 
 **How.** `power()` (now `cas/isolate/power.rs`, since isolate.rs hit the 800-line cap) gives each real root of a cube, with its conditions, two roots `r·(−1 ∓ √3·i)/2` in `Needs::complex`; `apply` collects them into `Isolated::non_real`, and `by_undoing` (solve.rs) moves them to `Solutions::non_real`. A parameter keeps the conditions of its real root (`x^3 = a`: four non-real roots, two under `{a < 0}` and two under `{a ≥ 0}`); `x^3 = 0` has no pair. The pair is ordered by imaginary part (for t < 0 the real root is negative, so the + form comes first); with an unknown sign the order is the cases' order.
 

@@ -5,18 +5,19 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-22)
+## Start here (as of 2026-12-23)
 
-**Next:** round 24 (S3 3-variable equilibria, S4 more than two variables, P polish);
-the open questions in Todos ("For the user to decide").
-Most recent (round 23, merged 2026-12-22): O9 finished: one answer type `Verdict<T>`
-(O9a), a completeness report (O9b), mathcore's top in folders (O9c), one module per
-command (O9d), binders' rules in one home (O9f C; a capture bug fixed).
+**Next:** 3-variable critical points and extrema as editor rows (the user's choice:
+answers in the display column, dots in the 3D box); the open questions in Todos.
+Most recent (round 24, merged 2026-12-23): equilibria of 3-variable systems (Lorenz:
+saddle, saddle-foci); critical(f) and Lagrange in x, y, z (commands); C5 parity and
+double angles; (√u)² = u; x·sec²x by parts; lines in their row's colour.
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** guards decided by intervals (round 20); C5 trig identities and logs of
-  numbers combine (round 22, `cas/c5-trig-identities.md`). Next: roots in x that depend
-  on parameters; C5's open questions (double angles, tan²/sec²). Open: 16–38 digits?
+  numbers combine (round 22, `cas/c5-trig-identities.md`); parity, double angles,
+  (√u)² (round 24). Next: roots in x that depend on parameters; C5's tan²/sec².
+  Open: 16–38 digits?
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals;
   D2b (round 19): div/curl past 256 points built once. Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
@@ -25,13 +26,13 @@ What each front offers next, alphabetically (details under "Fronts"):
   "O9"). Next: O8j's render/typeset/app gaps; O9b's weak areas (constrained, equilibria).
 - **I, integration:** I2 and its sequel (round 22); I3 the Risch algorithm through I3i
   (`cas/i3-risch.md`: rationals, ln/atan/exp towers, rootsums evaluated, unwound logs);
-  exact definite rationals (round 21). Next: a polynomial times sec²/tan² by parts.
+  exact definite rationals (round 21); polynomial × trig powers by parts (round 24).
 - **R, the model:** R3 done (round 20); a field's value a vector and matrix → matrix
   functions, shape from the call site (round 21). Next: none planned.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
   exact critical points (round 14), Lagrange multipliers exact (round 15); equilibria,
-  eigenvectors, separatrices (round 21, `equilibria.md`). Next: 3D systems; more than
-  two variables.
+  eigenvectors, separatrices (round 21, `equilibria.md`); 3-variable systems' equilibria
+  and critical points and Lagrange in x, y, z (round 24). Next: those as editor rows.
 - **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
   open items (rounds 14, 15, 18: equal scales, #151617, focus on every 2D curve and
   contour); a solution's legend value, tangent rows' planes, crossings of either
