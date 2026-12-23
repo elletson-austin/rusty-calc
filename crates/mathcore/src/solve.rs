@@ -9,6 +9,7 @@ use std::fmt;
 use crate::cas::calculus::expand_calculus;
 use crate::cas::solve::{Solutions, solve_equation};
 use crate::cas::system::{SystemSolutions, solve_system};
+use crate::cas::words::{Piece, verdict_pieces};
 use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, Var, format_number, free_vars};
@@ -65,6 +66,18 @@ fn shortened(value: f64) -> String {
     let rounded: f64 = format!("{value:.9e}").parse().unwrap_or(value);
     // a root that is zero to rounding reads as 0, not −0
     format_number(if rounded == 0.0 { 0.0 } else { rounded })
+}
+
+/// The answer's pieces (O9a stage 3, `cas/words.rs`): an equation's or a system's as
+/// words and values; numeric roots, "none" and "can't tell" as their words.
+#[must_use]
+pub fn solved_pieces(answer: &Verdict<Solved>) -> Vec<Piece> {
+    verdict_pieces(answer, |solved| match solved {
+        Solved::Equation(solutions) => solutions.pieces(),
+        Solved::System(solutions) => solutions.pieces(),
+        // the numbers are approximate and few: words, with the range it searched
+        Solved::Numeric(roots) => vec![Piece::Words(roots.to_string())],
+    })
 }
 
 impl fmt::Display for Solved {

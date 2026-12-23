@@ -17,8 +17,6 @@
 //! the equations as written (x/x + y = 2 needs x ≠ 0) is checked at the answer, like a
 //! single equation's (`solve::still_open`).
 
-use std::fmt;
-
 use crate::cas::canon::Canon;
 use crate::cas::factor::factors_of;
 use crate::cas::fraction_free::{MAX_COLUMNS, MAX_ROWS, Reduced, reduce as eliminate};
@@ -520,30 +518,4 @@ fn linear_expr(value: &[Rational], unknowns: &[String]) -> Option<Expr> {
 /// c·x, or x when c is 1.
 fn times(c: Expr, x: &str) -> Expr {
     if c == Expr::int(1) { Expr::var(x) } else { Expr::bin(BinOp::Mul, c, Expr::var(x)) }
-}
-
-/// `x = 2, y = 1`; `x = 1 - y; y free`; `y = 1; x free {x ≠ 0}`; `no solutions`.
-impl fmt::Display for SystemSolutions {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SystemSolutions::Cases { main, cases } => {
-                write!(f, "{main}")?;
-                cases.iter().try_for_each(|case| write!(f, "; {case}"))
-            }
-            SystemSolutions::Solved { values, free, conditions } => {
-                let mut parts: Vec<String> = Vec::new();
-                if !values.is_empty() {
-                    parts.push(
-                        values.iter().map(|(x, v)| format!("{x} = {v}")).collect::<Vec<_>>().join(", "),
-                    );
-                }
-                if !free.is_empty() {
-                    parts.push(format!("{} free", free.join(", ")));
-                }
-                let braces: String = conditions.iter().map(Condition::to_string).collect();
-                let text = parts.join("; ");
-                if braces.is_empty() { f.write_str(&text) } else { write!(f, "{text} {braces}") }
-            }
-        }
-    }
 }

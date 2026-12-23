@@ -86,6 +86,7 @@ pub use cas::stationary::{
 };
 pub use cas::system::{MAX_SYSTEM, MAX_SYSTEM_WORK, SystemSolutions, solve_system};
 pub use cas::trig_integrals::MAX_TRIG_POWER;
+pub use cas::words::Piece;
 pub use exact::{Field, Integer, Interval, MAX_BITS, ModP, Precision, Rational};
 pub use lang::components::{MARK as FIELD_MARK, component_name, rewrite_fields, rewrite_values};
 pub use lang::error::{MathError, Result};
@@ -124,7 +125,7 @@ pub use ode::{
     Solution, is_ode, parse_ode_with, parse_solution_with, particle_flow, plane_field, seed_points,
     system_field, system_of,
 };
-pub use solve::{NumericRoots, Solved, solve_in, solve_with};
+pub use solve::{NumericRoots, Solved, solve_in, solve_with, solved_pieces};
 
 pub use axis::{Axis, Point};
 pub use constrained::{

@@ -25,7 +25,6 @@
 //! roots to take later inside the same `solve` (decision 1).
 
 use std::cmp::Ordering;
-use std::fmt;
 
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
@@ -40,10 +39,7 @@ use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, Var, free_vars, size};
 use crate::lang::number::Number;
-use crate::lang::verdict::{
-    CantTell, Coverage, Exactness, Found, Methods, NO_REAL_SOLUTIONS, NO_SOLUTIONS, Proof, Stop, Stopped,
-    Verdict,
-};
+use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Methods, Proof, Stop, Stopped, Verdict};
 
 /// What `solve` found: the exact real roots, or that every value solves, plus what it
 /// couldn't solve and how many roots aren't real.
@@ -645,63 +641,4 @@ fn quadratic_roots(f: &Poly) -> Option<Vec<Root>> {
     }
     let m = Rational::from(m);
     Some(vec![Root { r: r.clone(), s: -&s, m: m.clone(), imaginary }, Root { r, s, m, imaginary }])
-}
-
-/// The answer as it's printed: `x = -sqrt(2) or x = sqrt(2)`, `every x {x ≠ 0}`,
-/// `x = 1; not solved exactly: x^3 - x - 1 = 0`, and the non-real roots after the real
-/// ones (decision 6): `no real solutions; in ℂ: x = -i or x = i`,
-/// `x = 1; in ℂ also: x = (-1 - sqrt(3)*i)/2 or x = (-1 + sqrt(3)*i)/2`.
-impl fmt::Display for Solutions {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let x = &self.unknown;
-        if let Some(conditions) = &self.everything {
-            return write!(f, "every {}", Expr::guarded(Expr::var(x), conditions.clone()));
-        }
-        let listed =
-            |roots: &[Expr]| roots.iter().map(|r| format!("{x} = {r}")).collect::<Vec<_>>().join(" or ");
-        let mut text = listed(&self.roots);
-        if let Some(Expr::Guarded(_, own)) = self.families.first() {
-            // the families share their {n in Z}, printed once after the last
-            let integer = own.last().expect("a guard has conditions").clone();
-            let without = |family: &Expr| match family {
-                Expr::Guarded(value, own) => {
-                    Expr::guarded((**value).clone(), own.iter().filter(|c| **c != integer).cloned().collect())
-                }
-                other => other.clone(),
-            };
-            let families: Vec<Expr> = self.families.iter().map(without).collect();
-            let families = format!("{} {integer}", listed(&families));
-            text = if text.is_empty() { families } else { format!("{text} or {families}") };
-        }
-        if !self.non_real.is_empty() {
-            text = match (self.roots.is_empty(), self.unsolved.is_empty()) {
-                (true, true) => format!("no real solutions; in ℂ: {}", listed(&self.non_real)),
-                // the unsolved factor may have real roots
-                (true, false) => format!("in ℂ: {}", listed(&self.non_real)),
-                (false, _) => format!("{text}; in ℂ also: {}", listed(&self.non_real)),
-            };
-        } else if text.is_empty() && self.unsolved.is_empty() {
-            text = if self.not_real { NO_REAL_SOLUTIONS } else { NO_SOLUTIONS }.to_string();
-        }
-        // (with no real root found, "no real solutions" already says roots in ℂ weren't looked for)
-        if self.unlisted_non_real && !(self.roots.is_empty() && self.families.is_empty()) {
-            text.push_str("; ");
-            text.push_str(UNLISTED_NON_REAL);
-        }
-        if !self.unsolved.is_empty() {
-            if !text.is_empty() {
-                text.push_str("; ");
-            }
-            let factors: Vec<String> = self.unsolved.iter().map(|u| format!("{u} = 0")).collect();
-            text.push_str(&format!("not solved exactly: {}", factors.join(", ")));
-            // C4h: with parameters in it there are no numeric roots to fall back on
-            if self.unsolved.iter().any(|u| free_vars(u).iter().any(|v| v != x)) {
-                text.push_str(" (numeric roots need values for the parameters)");
-            }
-        }
-        for case in &self.cases {
-            text.push_str(&format!("; {case}"));
-        }
-        f.write_str(&text)
-    }
 }

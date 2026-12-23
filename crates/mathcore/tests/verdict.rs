@@ -1,0 +1,111 @@
+//! O9a: every answer is found, none or can't tell, with a reason (docs/design/verdict.md;
+//! CLAUDE.md, "Every answer is one of three kinds"). Each producer's seams: what is "none"
+//! (proven only), what is can't tell, and that a search that found nothing never says none.
+
+use mathcore::{
+    Coverage, Definitions, Exactness, Methods, Proof, Reason, Solved, Verdict, antiderivative,
+    antiderivative_verdict, definite, parse, solve_equation, solve_system, solve_with, solved_pieces,
+};
+
+fn p(text: &str) -> mathcore::Expr {
+    parse(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+fn side(eq: &str) -> (mathcore::Expr, mathcore::Expr) {
+    let (l, r) = eq.split_once('=').expect("an equation");
+    (p(l), p(r))
+}
+
+#[test]
+fn risch_proves_none_and_finds_the_rest() {
+    let none = antiderivative_verdict(&p("e^(x^2)"), "x").unwrap();
+    assert!(matches!(none, Verdict::None(Proof::Risch)), "{none:?}");
+    // the message the user sees says the proof
+    let message = antiderivative(&p("e^(x^2)"), "x").unwrap_err().message;
+    assert!(message.contains("no elementary antiderivative"), "{message}");
+    let found = antiderivative_verdict(&p("x*e^x"), "x").unwrap();
+    let Verdict::Found(found) = found else { panic!("x*e^x: {found:?}") };
+    assert_eq!((found.exactness, found.coverage), (Exactness::Exact, Coverage::All));
+}
+
+#[test]
+fn a_definite_integral_is_never_none() {
+    // no elementary F: can't tell (a numeric value is another question), never "none"
+    let answer = definite(&p("e^(x^2)"), "x", &p("0"), &p("1"));
+    let Verdict::CantTell(why) = &answer else { panic!("{answer:?}") };
+    assert!(why.detail.contains("no elementary antiderivative"), "{}", why.detail);
+    assert!(definite(&p("x^2"), "x", &p("0"), &p("3")).into_found().is_some());
+}
+
+#[test]
+fn a_contradiction_is_none() {
+    let answer = solve_system(&[side("x + y = 1"), side("x + y = 2")], &["x".into(), "y".into()]).unwrap();
+    assert!(matches!(answer, Verdict::None(Proof::Contradiction)), "{answer:?}");
+    assert_eq!(answer.to_string(), "no solutions");
+}
+
+#[test]
+fn a_system_outside_the_method_is_cant_tell_and_shown_as_before() {
+    let answer = solve_system(&[side("x*y = 1"), side("x + y = 3")], &["x".into(), "y".into()]).unwrap();
+    let Verdict::CantTell(why) = &answer else { panic!("{answer:?}") };
+    assert_eq!(why.reason, Reason::OutsideScope);
+    // the solve row shows the same words as the error it was before O9a
+    let error = solve_with("solve(x*y = 1, x + y = 3, x, y)", &Definitions::default()).unwrap_err();
+    assert_eq!(error.message, why.detail);
+}
+
+#[test]
+fn an_equation_with_no_real_roots_is_none_only_when_proven() {
+    let complex = solve_equation(&p("x^2"), &p("-1 - x^2"), "x").unwrap();
+    // x² = −1 − x² has its roots in ℂ, listed: found
+    assert!(complex.found().is_some(), "{complex:?}");
+    let contradiction = solve_equation(&p("x + 1"), &p("x"), "x").unwrap();
+    assert!(matches!(contradiction, Verdict::None(_)), "{contradiction:?}");
+    assert_eq!(contradiction.to_string(), "no solutions");
+}
+
+#[test]
+fn numeric_roots_are_approximate_and_only_some() {
+    let answer = solve_with("solve(cos(x) = x, x, -5, 5)", &Definitions::default()).unwrap();
+    let Verdict::Found(found) = &answer else { panic!("{answer:?}") };
+    assert_eq!(found.exactness, Exactness::Approximate);
+    assert!(matches!(found.coverage, Coverage::Some(_)), "a search never proves it saw all");
+    assert!(matches!(found.value, Solved::Numeric(_)));
+}
+
+#[test]
+fn a_search_that_found_nothing_is_not_none() {
+    let answer = solve_with("solve(e^x = x - 3, x, -5, 5)", &Definitions::default()).unwrap();
+    let Verdict::CantTell(why) = &answer else { panic!("none found is can't tell: {answer:?}") };
+    assert_eq!(why.reason, Reason::OutsideScope);
+    assert_eq!(answer.to_string(), "no roots found in -5 ≤ x ≤ 5, approximate");
+}
+
+#[test]
+fn the_pieces_are_the_printed_answer() {
+    for text in [
+        "solve(x^2 = 2, x)",
+        "solve(sin(x) = 1/2, x)",
+        "solve(x^2 = -1, x)",
+        "solve(x^5 - x - 1 = 0, x)",
+        "solve(a*x = 1, x)",
+        "solve(x + y = 3, x - y = 1, x, y)",
+        "solve(x + y = a, 2x + 2y = 3, x, y)",
+        "solve(x + y = 1, x)",
+        "solve(x + 1 = x, x)",
+        "solve(cos(x) = x, x, -5, 5)",
+    ] {
+        let answer = solve_with(text, &Definitions::default()).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let joined: String = solved_pieces(&answer).iter().map(ToString::to_string).collect();
+        assert_eq!(joined, answer.to_string(), "{text}");
+    }
+}
+
+#[test]
+fn methods_name_what_was_used() {
+    assert_eq!(Methods { isolation: true, resultants: true }.words(), "isolation and resultants");
+    assert_eq!(Methods { isolation: false, resultants: true }.after_exact(), " (resultants)");
+    assert_eq!(Methods::default().after_exact(), "");
+    assert_eq!(Proof::Exhausted(Methods::default()).to_string(), "no solutions");
+    assert_eq!(Proof::NotReal.to_string(), "no real solutions");
+}

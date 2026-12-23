@@ -4193,3 +4193,35 @@ proptest! {
         check_no_capture(&binder, &x, u.as_ref(), at)?;
     }
 }
+
+// ---- O9a: one answer type ----
+
+proptest! {
+    /// O9a stage 3: a solve answer's pieces, joined, are its printed answer (the words live
+    /// in one home, `cas/words.rs`; the app sets the same pieces as math), and a found answer
+    /// lists something or says it is only some.
+    #[test]
+    fn solve_pieces_are_the_printed_answer(
+        picks in prop::array::uniform3(0usize..COEFFICIENTS.len()),
+        system in any::<bool>(),
+    ) {
+        let [p2, p1, p0] = picks.map(|k| COEFFICIENTS[k]);
+        let text = if system {
+            format!("solve(({p2})*x + ({p1})*y = 1, x - y = {p0}, x, y)")
+        } else {
+            format!("solve(({p2})*x^2 + ({p1})*x + ({p0}) = 0, x)")
+        };
+        let Ok(answer) = mathcore::solve_with(&text, &Definitions::default()) else { return Ok(()) };
+        let joined: String = mathcore::solved_pieces(&answer).iter().map(ToString::to_string).collect();
+        prop_assert_eq!(&joined, &answer.to_string(), "{}", text);
+        if let mathcore::Verdict::Found(found) = &answer
+            && let mathcore::Solved::Equation(s) = &found.value
+            && found.coverage == mathcore::Coverage::All
+        {
+            let listed = !(s.roots.is_empty() && s.families.is_empty() && s.non_real.is_empty())
+                || s.everything.is_some()
+                || !s.cases.is_empty();
+            prop_assert!(listed, "{}: found nothing, yet all of them", text);
+        }
+    }
+}

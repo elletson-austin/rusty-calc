@@ -17,8 +17,6 @@
 //! parameter can be solved for exactly, it stays the guard alone, and so does a case
 //! whose solving fails. A system's cases nest the same way (C4k, `Depth`).
 
-use std::fmt;
-
 use crate::cas::calculus::substitute;
 use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve::{Solutions, judge, solve_plain};
@@ -66,16 +64,6 @@ impl Nested for Solutions {
 impl<T: Nested> Nested for Verdict<T> {
     fn has_cases(&self) -> bool {
         self.found().is_some_and(Nested::has_cases)
-    }
-}
-
-impl<T: fmt::Display + Nested> fmt::Display for Case<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.answer.has_cases() {
-            write!(f, "for {} = {}: ({})", self.parameter, self.value, self.answer)
-        } else {
-            write!(f, "for {} = {}: {}", self.parameter, self.value, self.answer)
-        }
     }
 }
 
