@@ -92,3 +92,18 @@ derivative, named constant vectors and points.
 `show curl(F)` in space already wrote the vector out (R3c). In the plane the curl is a
 scalar, and `show` said "curl(F) is a scalar, not a vector field"; now it is `show`'s like
 `div(F)`: `curl(F) = 2*x + 1` (`document/src/vector_rows.rs`).
+
+## A scalar operation in a definition's own names (2026-12-23)
+
+`d(u, v) = div(F)` with F(x, y) said "unknown variable(s) x, y" (`norm` too; a divergence
+that came out a number went through). A vector result was already renamed
+(`G(a, b, c) = curl(F)`); now a scalar one is too: `div`, `norm`, `dot` and the plane's
+`curl` of a named field, in a whole body, a formula or a component
+(`work_out/field_out.rs`, `in_parameters`).
+
+- **By position**, as the vector case and a call are: the field's k-th variable is the k-th
+  parameter, so `p(y, x) = div(F)` is div F at (y, x), where it was read by name before.
+- With another number of parameters the field's names must be among them
+  (`w(x, y, z) = div(F)` of F(x, y) still reads); else an error naming the variables.
+- A formula's variables are its own: `norm(grad(u*v))` isn't renamed.
+- `work_out.rs` passed the 800-line cap: the field operations moved to `work_out/field_out.rs`.

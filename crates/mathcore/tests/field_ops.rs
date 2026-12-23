@@ -302,3 +302,36 @@ fn a_number_of_a_jacobian_is_a_function_of_its_inputs() {
     assert_eq!(value("D(3, 1)", &d, &[]), 18.0);
     assert_eq!(value("w", &d, &[]), 2.0);
 }
+
+/// A scalar operation in a definition with its own parameter names is written in them, the
+/// field's k-th variable as the k-th parameter (as a vector result's components are).
+#[test]
+fn a_scalar_operation_takes_the_definitions_parameter_names() {
+    let d = defs(&[
+        "F(x, y) = (x^2, x*y)",
+        "d(u, v) = div(F)",
+        "c(s, t) = curl(F) + s",
+        "n(u, v) = norm(F)",
+        "p(y, x) = div(F)",
+        "q(u, v) = dot(F, F)",
+        "g(u, v) = norm(grad(u*v))",
+        "h(v, u) = norm(grad(u^2*v))",
+        "w(x, y, z) = div(F)",
+        "G(u, v) = (div(F), v)",
+    ]);
+    let at = |text: &str| mathcore::parse_with(text, &d).unwrap().to_string();
+    assert_eq!(at("d(u, v)"), "3*u");
+    assert_eq!(at("c(s, t)"), "t + s");
+    assert_eq!(at("n(u, v)"), "sqrt(u^4 + u^2*v^2)");
+    // by position, not by name
+    assert_eq!(at("p(y, x)"), "3*y");
+    assert_eq!(at("q(u, v)"), "u^4 + u^2*v^2");
+    // a formula's own variables are left alone
+    assert_eq!(at("g(u, v)"), "sqrt(u^2 + v^2)");
+    assert_eq!(at("h(v, u)"), "sqrt(u^4 + 4*u^2*v^2)");
+    assert_eq!(at("w(x, y, z)"), "3*x");
+    assert_eq!(at("G(u, v).x"), "3*u");
+    let (_, problems) = defs_each(&["F(x, y) = (x^2, x*y)", "k(t) = div(F)"]);
+    let message = problems[1].clone().unwrap_or_default();
+    assert!(message.contains("div() here is a function of x, y (2)"), "{message}");
+}

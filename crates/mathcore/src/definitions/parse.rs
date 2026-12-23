@@ -40,7 +40,7 @@ use crate::lang::greek::{greek_name, spell_greek};
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
 use crate::work_out::call_out::of_matrices_parameters;
 use crate::work_out::shape_out::{Value, constant, constant_matrix, parse_value, parse_value_and_inputs};
-use crate::work_out::{parse_in, parse_keeping, vector_operation_parts};
+use crate::work_out::{parse_body, parse_keeping, vector_operation_parts};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
 /// so this keeps tokenizing fast.
@@ -442,7 +442,7 @@ impl Definitions {
             if let Some((kinds, gives)) = of_matrices_parameters(&def.name, &def.body, &def.params, self)? {
                 return Ok(Resolved::OfMatrices { params: kinds, body: def.body.clone(), gives });
             }
-            match parse_in(&def.body, self, &params) {
+            match parse_body(&def.body, self, &def.params, Constants::Values) {
                 Ok(body) => body,
                 Err(e) => match parse_value(&def.body, self, &params) {
                     Ok(Value::Matrix(matrix)) => return matrix_function(def, matrix),
@@ -464,7 +464,7 @@ impl Definitions {
             // approximate value (`a = sqrt(2)`, `a = 2*pi`)
             return Ok(Resolved::Constant(constant_value(&body, &def.body)?));
         }
-        let naming_constants = parse_keeping(&def.body, self, &params, Constants::Names)?;
+        let naming_constants = parse_body(&def.body, self, &def.params, Constants::Names)?;
         Ok(Resolved::Function { params: def.params.clone(), body, naming_constants })
     }
 
@@ -507,7 +507,7 @@ impl Definitions {
         let mut parts = Vec::with_capacity(k);
         for (text, axis) in texts.iter().zip(["x", "y", "z"]) {
             let in_component = |e: MathError| MathError::new(format!("In {name}'s {axis} component: {e}"));
-            let body = parse_in(text, self, params).map_err(in_component)?;
+            let body = parse_body(text, self, &def.params, Constants::Values).map_err(in_component)?;
             let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
             if !stray.is_empty() {
                 return Err(in_component(MathError::new(format!(
@@ -515,7 +515,7 @@ impl Definitions {
                     stray.join(", ")
                 ))));
             }
-            let naming = parse_keeping(text, self, params, Constants::Names).map_err(in_component)?;
+            let naming = parse_body(text, self, &def.params, Constants::Names).map_err(in_component)?;
             parts.push((body, naming));
         }
         Ok(Resolved::Vector { params: def.params.clone(), parts })

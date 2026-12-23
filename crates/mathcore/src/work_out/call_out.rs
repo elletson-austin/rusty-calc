@@ -247,8 +247,14 @@ impl WorkOut<'_> {
         let (body, local, numbers, values) = self.of_matrices_setup(name, args, pos)?;
         let in_body = |e: MathError| MathError::at(format!("In {name}(…): {}", e.message), pos);
         let syntax = read_text(&body, &local, &numbers).map_err(in_body)?;
-        let mut work =
-            WorkOut { defs: &local, constants: self.constants, inlined: 0, inputs: Vec::new(), axes: None };
+        let mut work = WorkOut {
+            defs: &local,
+            constants: self.constants,
+            inlined: 0,
+            inputs: Vec::new(),
+            axes: None,
+            params: Vec::new(),
+        };
         let Value::Matrix(matrix) = work.value(&syntax).map_err(in_body)? else {
             return Err(MathError::at(
                 format!("In {name}(…): it gives a square matrix, and this isn't one"),
@@ -321,8 +327,14 @@ impl WorkOut<'_> {
         let numbers: BTreeSet<String> = params.iter().filter(|p| !sizes.contains_key(*p)).cloned().collect();
         let in_body = |e: MathError| MathError::at(format!("In {name}(…): {}", e.message), pos);
         let read = read_text(&body, &local, &numbers).map_err(in_body)?;
-        let mut work =
-            WorkOut { defs: &local, constants: self.constants, inlined: 0, inputs: Vec::new(), axes: None };
+        let mut work = WorkOut {
+            defs: &local,
+            constants: self.constants,
+            inlined: 0,
+            inputs: Vec::new(),
+            axes: None,
+            params: Vec::new(),
+        };
         let value = match work.value(&read).map_err(in_body)? {
             Value::Scalar(expr) => self.put_in(name, &expr, &values, pos).map(Value::Scalar),
             Value::Matrix(matrix) => {
