@@ -2226,3 +2226,26 @@ fn constrained_extrema_of_hostile_functions_of_three_variables_are_bounded() {
         }
     }
 }
+
+// ---- sums of rational terms (cas/rational.rs) ----
+
+/// Terms over denominators past what's put together, and near it: an answer, quickly, on
+/// the small stack.
+#[test]
+fn rational_sums_are_bounded() {
+    on_small_stack(60, || {
+        // too deep to read is an error, not this test's business
+        let s = |text: &str| parse(text).map(|e| simplify(&e).to_string()).unwrap_or_default();
+        let sum = |term: &dyn Fn(u32) -> String, n: u32| (1..=n).map(term).collect::<Vec<_>>().join(" + ");
+        // more terms, and more factors, than are combined
+        assert!(!s(&sum(&|k| format!("x/(x - {k})"), 90)).is_empty());
+        assert!(!s(&sum(&|k| format!("{k}/(x - 1)^{k}"), 30)).is_empty());
+        // at the limit, with big numerators
+        assert!(!s(&sum(&|k| format!("(x + y + z + {k})^8/(x - {k})"), 12)).is_empty());
+        // a high power below, dividing many times
+        assert!(!s("(x - 1)^12/(x - 1)^12 + 1/(x - 1)^12 - 1/(x - 1)^12").is_empty());
+        // a big denominator in many symbols, cancelling
+        let d = sum(&|k| format!("a{}*b{}", "'".repeat(k as usize), "'".repeat(k as usize)), 12);
+        assert!(s(&format!("a'*b'/({d}) + ({d} - a'*b')/({d})")).starts_with('1'));
+    });
+}

@@ -22,6 +22,7 @@ pub(crate) mod modular;
 pub(crate) mod mpoly;
 pub(crate) mod poly;
 pub(crate) mod quadratic_power;
+pub(crate) mod rational;
 pub(crate) mod real_roots;
 pub(crate) mod resultant;
 pub(crate) mod risch;

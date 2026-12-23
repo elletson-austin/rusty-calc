@@ -419,3 +419,18 @@ fn badly_written_matrices_and_entries_say_how_to_write_them() {
     assert!(error("A[1.5, 1]", &d).contains("whole numbers from 1 to 8"), "{}", error("A[1.5, 1]", &d));
     assert!(error("A[x, 1]", &d).contains("A[row, column]"), "{}", error("A[x, 1]", &d));
 }
+
+/// A matrix of symbols times its inverse is I, the determinant's condition kept
+/// (`simplify` puts an entry's terms over one denominator).
+#[test]
+fn a_matrix_of_symbols_times_its_inverse_is_the_identity() {
+    let d = Definitions::default();
+    let a = "[[a, b], [c, d]]";
+    let identity = "[[1, 0], [0, 1]] {a*d - b*c ≠ 0}";
+    assert_eq!(m(&format!("{a}*inverse({a})"), &d), identity);
+    assert_eq!(m(&format!("inverse({a})*{a}"), &d), identity);
+    let b = "[[x, 1], [1, x]]";
+    assert_eq!(m(&format!("inverse({b})*{b}"), &d), "[[1, 0], [0, 1]] {x - 1 ≠ 0} {x + 1 ≠ 0}");
+    let c = "[[a, b, c], [d, e, f], [g, h, k]]";
+    assert!(m(&format!("{c}*inverse({c})"), &d).starts_with("[[1, 0, 0], [0, 1, 0], [0, 0, 1]] {"));
+}

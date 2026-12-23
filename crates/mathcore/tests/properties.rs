@@ -4542,3 +4542,42 @@ proptest_divided! { 4;
         }
     }
 }
+
+// ---- sums of rational terms (cas/rational.rs) ----
+
+/// The denominators a random rational term is over: a few, so that terms share them.
+const DENOMINATORS: [&str; 5] = ["x - 1", "x + 1", "x + y", "x^2 - 1", "x*y - 2"];
+
+/// (a·x + b·y + c)/d, d one of `DENOMINATORS` to a power.
+fn rational_term() -> impl Strategy<Value = Expr> {
+    (-3i64..4, -3i64..4, -3i64..4, 0..DENOMINATORS.len(), 1u32..3).prop_map(|(a, b, c, d, k)| {
+        parse(&format!("({a}*x + {b}*y + {c})/({})^{k}", DENOMINATORS[d])).unwrap()
+    })
+}
+
+proptest! {
+    /// A sum of rational terms, one of them planted to cancel (p·d/d written in two parts),
+    /// simplifies to the same value wherever the sum is defined.
+    #[test]
+    fn a_rational_sum_keeps_its_value(
+        terms in prop::collection::vec(rational_term(), 1..4),
+        d in 0..DENOMINATORS.len(),
+        c in -3i64..4,
+        x in -3.0f64..3.0,
+        y in -3.0f64..3.0,
+    ) {
+        let d = DENOMINATORS[d];
+        let planted = parse(&format!("(({d})*x - {c})/({d}) + {c}/({d})")).unwrap();
+        let e = terms.into_iter().fold(planted, |sum, t| Expr::bin(BinOp::Add, sum, t));
+        // away from every pole, where the floats are good for a few digits
+        let poles = [x - 1.0, x + 1.0, x + y, x * y - 2.0];
+        if poles.iter().any(|p| p.abs() < 0.1) {
+            return Ok(());
+        }
+        let after = simplify(&e).expr;
+        let (before, value) = (value_at(&e, x, y), value_at(&after, x, y));
+        let size = magnitude(&e, x, y).max(magnitude(&after, x, y));
+        prop_assert!((before - value).abs() <= 1e-9 * (1.0 + before.abs()) + 1e-11 * size,
+            "{} → {}: {} vs {}", e, after, before, value);
+    }
+}

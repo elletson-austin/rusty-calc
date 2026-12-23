@@ -169,7 +169,7 @@ fn charge(work: &mut usize, weight: usize, a: &MPoly, b: &MPoly) -> Result<()> {
 
 /// Every entry as a polynomial in the atoms found in them all: the atoms (each a canonical
 /// form alone), and the entries as `MPoly`s in that many variables.
-fn polynomials(matrix: &[Vec<Canon>]) -> Result<(Vec<Canon>, Vec<Vec<MPoly>>)> {
+pub(crate) fn polynomials(matrix: &[Vec<Canon>]) -> Result<(Vec<Canon>, Vec<Vec<MPoly>>)> {
     let mut atoms: Vec<Canon> = Vec::new();
     let mut read = Vec::with_capacity(matrix.len());
     for row in matrix {
@@ -221,7 +221,7 @@ fn polynomials(matrix: &[Vec<Canon>]) -> Result<(Vec<Canon>, Vec<Vec<MPoly>>)> {
 }
 
 /// A polynomial back as a canonical form.
-fn canon_of(poly: &MPoly, atoms: &[Canon]) -> Result<Canon> {
+pub(crate) fn canon_of(poly: &MPoly, atoms: &[Canon]) -> Result<Canon> {
     let mut parts = Vec::new();
     for (m, c) in poly.terms() {
         let factors: Vec<(Canon, i64)> =

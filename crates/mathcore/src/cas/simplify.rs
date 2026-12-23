@@ -25,6 +25,7 @@ use crate::cas::canon::{Canon, Piece, add_implied};
 use crate::cas::enclose;
 use crate::cas::identities;
 use crate::cas::poly::Poly;
+use crate::cas::rational;
 use crate::exact::Rational;
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, free_vars, size};
 use crate::lang::number::Number;
@@ -82,7 +83,7 @@ fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
     let mut before = BTreeSet::new();
     let canon = Canon::of_noting(expr, &mut before)?;
     let canon = cancelled(&canon).unwrap_or(canon);
-    let mut result = smallest(&canon, form)?;
+    let mut result = weighed(&canon, form)?;
     // sin² + cos² = 1 where that's smaller still (C5); not for a line that asks for a form.
     // What's left is cancelled and weighed against its expanded form again.
     if form == Form::Smallest {
@@ -90,7 +91,7 @@ fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
             let Some(reduced) = identities::applied(&result) else { break };
             let canon = Canon::of(&reduced)?;
             let canon = cancelled(&canon).unwrap_or(canon);
-            let again = smallest(&canon, form)?;
+            let again = weighed(&canon, form)?;
             if again == result {
                 break;
             }
@@ -103,6 +104,20 @@ fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
 
 /// The most times the identities are applied, each followed by cancelling and expanding.
 const MAX_REDUCTIONS: usize = 4;
+
+/// `smallest`, or the form over one denominator where something cancels there and that's
+/// smaller still (`x/(x - 1) - 1/(x - 1)` is 1); not for a line that asks for a form.
+fn weighed(canon: &Canon, form: Form) -> Option<Expr> {
+    let result = smallest(canon, form)?;
+    if form == Form::Smallest
+        && let Some(combined) = rational::combined(canon)
+        && let Some(combined) = smallest(&combined, form)
+        && size(&combined) < size(&result)
+    {
+        return Some(combined);
+    }
+    Some(result)
+}
 
 /// `canon` as an expression, or its expanded form when that's allowed and strictly smaller.
 fn smallest(canon: &Canon, form: Form) -> Option<Expr> {

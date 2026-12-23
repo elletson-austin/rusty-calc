@@ -69,6 +69,13 @@ pub(crate) fn factors_of(c: &Canon) -> Option<Vec<Canon>> {
     Some(factors)
 }
 
+/// `c` as a number times irreducible factors with their powers (what `factor` finds): for
+/// `rational.rs`, which needs each factor's multiplicity. `None` when `c` can't be factored.
+pub(crate) fn irreducible_powers(c: &Canon) -> Option<(Rational, Vec<(Canon, i64)>)> {
+    let found = factored(c).ok()?;
+    Some((found.c, found.factors))
+}
+
 /// A product being built: c times each factor to its power. Every factor is an atom alone
 /// or a sum with whole coprime coefficients whose first term is positive, so the same factor
 /// found twice is the same canonical form.
@@ -188,7 +195,7 @@ pub(crate) fn over_one_denominator(c: &Canon) -> Option<(Canon, Canon)> {
 /// so that a denominator meets its own factor and cancels in the product
 /// (1/(x + 1) · (x + 1)(x − 1) is x − 1), before anything is multiplied out (which would
 /// spread x + 1 into terms that can't meet it). `None` when that's too big.
-fn cleared(views: &[TermView], denominators: &[(Canon, i64)]) -> Option<Canon> {
+pub(crate) fn cleared(views: &[TermView], denominators: &[(Canon, i64)]) -> Option<Canon> {
     let mut parts = Vec::new();
     for (c, factors) in views {
         let mut all = factors.clone();
@@ -200,7 +207,7 @@ fn cleared(views: &[TermView], denominators: &[(Canon, i64)]) -> Option<Canon> {
 
 /// Each factor that appears in any term, with its lowest power over all terms (0 where a
 /// term doesn't have it).
-fn lowest_powers(views: &[TermView]) -> BTreeMap<Canon, i64> {
+pub(crate) fn lowest_powers(views: &[TermView]) -> BTreeMap<Canon, i64> {
     let mut lows = BTreeMap::new();
     for (_, factors) in views {
         for (f, _) in factors {

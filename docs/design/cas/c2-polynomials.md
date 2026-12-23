@@ -508,3 +508,25 @@ no longer skip a gcd that gives up (small inputs must answer); new `gcd_agrees_w
 the gcd: each caught by several tests. No check of the gcd: caught only by the
 unlucky-prime example (random small inputs never meet an unlucky prime). Dropping the
 "degree 0 means 1" shortcut is caught by nothing, rightly: it only saves time.
+
+## Rational sums as built (2026-12-23)
+
+`cas/rational.rs`, called by `simplify` (`weighed`, `Form::Smallest` only). Before,
+`x/(x - 1) - 1/(x - 1)` stayed as written, and `A*inverse(A)` of symbols wasn't I.
+
+- **What it does.** Each denominator of a sum is split into irreducible factors with their
+  powers (`factor::irreducible_powers`); the terms go over their lowest common multiple
+  (`factor::cleared`, what `over_one_denominator` uses); the numerator is divided by each
+  factor as often as it goes in (`MPoly::div_exact` over the atoms as independent symbols,
+  `fraction_free`'s reading). So no multivariate gcd: a factor that `factor` can't split
+  further is cancelled whole or not at all.
+- **Only when something cancels** (and only when the result is smaller, as decision 6):
+  `1/(x - 1) - 1/(x + 1)`, `1/x + 1/y` and `apart`'s output stay as they are.
+- **The domain** is `simplify`'s guards as before: the cancelled factor's `≠ 0` is missing
+  from the result, so it's printed; a factor still below the bar needs no guard.
+- **Where it reaches.** The sum that is the whole, and the sums its terms are products of,
+  one level down (`y + y*(x/(x - 1) - 1/(x - 1))` is `2*y {x - 1 ≠ 0}`). Not nested
+  fractions (`1/(1 + 1/x)`), not approximate coefficients, not a single fraction in several
+  variables (`(x^2 - y^2)/(x - y)` stays: that's one term, not a sum).
+- **Bounds.** 32 terms, 12 denominator factors (with powers), 500 numerator terms; past them
+  the sum stays. Stress `rational_sums_are_bounded`, property `a_rational_sum_keeps_its_value`.

@@ -315,3 +315,29 @@ fn double_angles_where_they_simplify() {
     assert_eq!(s("cos(2*x) + 1"), "cos(2*x) + 1");
     assert_eq!(s("sin(2*x) + sin(x)"), "sin(x) + sin(2*x)");
 }
+
+/// Terms over denominators are put together where something then cancels (rational.rs).
+#[test]
+fn rational_sums_cancel_over_one_denominator() {
+    assert_eq!(s("x/(x - 1) - 1/(x - 1)"), "1 {x - 1 ≠ 0}");
+    assert_eq!(s("x^2/(x + 1) - 1/(x + 1)"), "x - 1 {x + 1 ≠ 0}");
+    assert_eq!(s("x/(x^2 - 1) + 1/(x^2 - 1)"), "1/(x - 1) {x + 1 ≠ 0}");
+    assert_eq!(s("x/(1 - x) - 1/(1 - x)"), "-1 {x - 1 ≠ 0}");
+    assert_eq!(s("a*d/(a*d - b*c) - b*c/(a*d - b*c)"), "1 {a*d - b*c ≠ 0}");
+    assert_eq!(s("(x + y)/(x*y) - 1/x - 1/y"), "0 {x ≠ 0}{y ≠ 0}");
+    // in a factor, one level down
+    assert_eq!(s("2*(x/(x - 1) - 1/(x - 1))"), "2 {x - 1 ≠ 0}");
+    assert_eq!(s("y + y*(x/(x - 1) - 1/(x - 1))"), "2*y {x - 1 ≠ 0}");
+    // the hole is still in the result: no guard
+    assert_eq!(s("x/(x - 1)^2 - 1/(x - 1)^2"), "1/(x - 1)");
+}
+
+/// Nothing cancels: the sum stays as it was written, and a line asking for a form keeps it.
+#[test]
+fn rational_sums_with_nothing_to_cancel_stay() {
+    assert_eq!(s("1/(x - 1) - 1/(x + 1)"), "1/(x - 1) - 1/(x + 1)");
+    assert_eq!(s("1/x + 1/y"), "1/x + 1/y");
+    assert_eq!(s("x/(x - 1)^2 + 1/(x - 1)"), "1/(x - 1) + x/(x - 1)^2");
+    let kept = mathcore::simplify_keeping_form(&parse("x/(x - 1) - 1/(x - 1)").unwrap());
+    assert_eq!(kept.to_string(), "x/(x - 1) - 1/(x - 1)");
+}
