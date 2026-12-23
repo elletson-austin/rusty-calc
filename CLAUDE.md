@@ -94,8 +94,8 @@ mathcore              Pure math, the heart of the program.            [done]
                                (text → Syntax, what was written)
                       cas/     exact symbolic work: Canon (c1-canon.md),
                                Poly, factor, apart, simplify (rational
-                               sums: rational.rs), diff,
-                               integrate (C3), solve (C4; cases), mpoly,
+                               sums: rational.rs), diff, integrate (C3),
+                               solve (C4; cases), mpoly, mfactor (C4l),
                                modular, fraction_free, resultant and
                                stationary (∇f = 0), real_roots, enclose
                                (guards decided by intervals)

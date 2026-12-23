@@ -148,28 +148,43 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       search compares neighbours) (more than two variables: done, round 24, a command)
 - [x] (round 25, E) 3-variable `critical(f)` / `extrema(f, g = c)` as editor rows: answer in the display
       column like `solve(` rows, dots in the 3D box (the user's choice, 2026-12-23)
-- [ ] Long answers in the display column shrink and are clipped at its right edge
+- [x] (round 26: words break after `,` `;` `:` and before "or"; a cell holds 48 lines) Long answers in the display column shrink and are clipped at its right edge
       (`solve` roots, "found in …" headers, a center's can't tell): wrap them (E recommends)
-- [ ] `solve(floor(x) = 2, x)` lists sample points along the step: say the roots form an
+- [x] (round 26; `critical/curves.rs`, `Item::Unanswered`) `solve(floor(x) = 2, x)` lists sample points along the step: say the roots form an
       interval (as extrema forming a curve do); curves of critical points (no constraint)
       are still listed as points; `integrate` refusals are still ⚠ errors (`MathError`s)
-- [ ] Possible bug (round 25, T's 20k run, not looked into): `critical_points_are_in_the_range_with_a_small_gradient`
+- [ ] Left by round 26's D: curves of critical points of x, y, z still read "none found";
+      `(x-y)^3` (all-zero Hessian, a line along neither axis) likely not detected; a
+      definition whose integral has no answer is still "uses g, which has an error" to
+      its users (change the wording?); plot rows of an unanswered integral are errors
+- [ ] Equilibria's point labels in the 2D view overlap when points are close
+      (screenshot `editor_long_solve_wraps`: "linear center: can't tell" over "saddle")
+- [ ] Integrals of cbrt are written as fractional powers and lose x < 0 (the table and
+      `one_base`; older than round 26, found by F reading, not fixed); answers like
+      `sqrt(3)*(2/3 - x)^(1/2)` carry an awkward constant
+- [ ] Round 26 choices to confirm (the user): odd sinh/cosh powers are integrated as a
+      polynomial in sinh or cosh, not by I2 decision 2's reductions (which give
+      `(sinh cosh² + 2 sinh)/3`); nested fractions unfold only when not bigger and in
+      expressions of at most 60 nodes (`MAX_UNNEST_NODES`: a towers stress case went
+      3.9 → 87 s); `1/(1+1/x)` keeps `{x ≠ 0}` only (the result's own denominator states
+      `x + 1 ≠ 0`)
+- [x] (round 26: unsettled Newton runs were kept; `a_triple_critical_point_is_one_point`) Possible bug (round 25, T's 20k run, not looked into): `critical_points_are_in_the_range_with_a_small_gradient`
       failed once: z = x³ + 2y³ + x²y + 2xy² + 2x² + y² + x − y, range −5.85..1.19, a saddle at
       (−1.00309, 0.00309) with gradient 2.8e-5 > the bound ~9.5e-6; maybe a double critical
       point where Newton is slow. Seed `cc a0fd0a1bdfeed8e1991ee2a3b48b69cc739a90ba72494da7b2794fe0d5cbdeeb`
       (not kept in properties.proptest-regressions)
-- [ ] Possible bug (round 25's 20k run; also fails on 29f509d, so older; not looked into):
+- [x] (round 26: the property leaves out ill-conditioned components) Possible bug (round 25's 20k run; also fails on 29f509d, so older; not looked into):
       `compiled_div_and_curl_agree_with_duals` with F = (0, sin(exp((−5x)²)), 0) at
       x ≈ 1.0991: the two curls are 6.13e14 and 5.75e14 (cos of e³⁰ ≈ 1e13 is ill-conditioned;
       the property may need to skip such inputs). Seed `09ea050a…` dropped from the regressions file
-- [ ] Integrals of hyperbolic powers (sinhᵐcoshⁿ): since round 25's cosh² − sinh² = 1,
+- [x] (round 26: `trig_integrals.rs`, `one_base.rs`) Integrals of hyperbolic powers (sinhᵐcoshⁿ): since round 25's cosh² − sinh² = 1,
       `∫(1 + sinh²x)·cosh x` is cosh³x and comes out in exponentials (was sinh³/3 + sinh);
       Y recommends extending `trig_integrals.rs`. Also `√((2x+1)ⁿ)·polynomial`
 - [ ] `cargo mutants` over render after round 25's O8j tests, for real kill counts (M's estimate
       70–80% of ~510); left: typeset, `regions.rs`, `readout.rs`, `curves.rs`, `extrema.rs`, app widgets
 - [ ] Found by round 13's coverage tests, not wrong answers (2026-12-05): not integrated:
-      `e^x*x^2*e^(-x)` ("past the Risch algorithm's bounds", it's x³/3), `1/(2x+1)^(1/2)`
-      (while `(3x+2)^(-1/2)` is), `sqrt(1-x^2)`, `x*sec(x)^2`. `acot(x) = 5` keeps a false
+      `e^x*x^2*e^(-x)` ("past the Risch algorithm's bounds", it's x³/3), (`1/(2x+1)^(1/2)`:
+      done, round 26), `sqrt(1-x^2)`, `x*sec(x)^2`. `acot(x) = 5` keeps a false
       guard `{0 < 5 < pi}` undecided; `x^-3 = 8` keeps undecided `≠ 0` guards on its ℂ roots;
       `eigen` of [[0,0,2],[1,0,0],[0,1,0]] (and `solve(x^3 = 2)`) lists only the real root,
       no note of the ℂ pair; `Matrix::new` accepts an unsimplified `1/0` entry.
@@ -245,7 +260,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `0 = c(a)` row as an equality guard `{a = 1}` (an error today)
 - [x] `solve`: degree 3 and up with parameters (C4h, round 10: `a*x^3 + x = 0`,
       `a*x^3 - a*x = 0`; the rest listed unsolved)
-- [ ] `solve`: roots in x that depend on parameters in a cubic (`(x - b)*(x^3 + …)`:
+- [x] (round 26, C4l: `cas/mfactor.rs`; factors of degree ≥ 3 in x not yet) `solve`: roots in x that depend on parameters in a cubic (`(x - b)*(x^3 + …)`:
       multivariate factoring)
 - [x] Exact integers past ~15 digits print as floats: fixed by I3a, checked in round 6
       (numbers.md)

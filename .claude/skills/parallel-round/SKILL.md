@@ -135,6 +135,15 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
 - A slowdown can show only in the full tier's stress tests (round 22: C5 in `simplify`
   took a hessdet stress case from 47 to 75 s of its 60): find it by restoring that
   branch's source files alone over the combined tree, and send it back to its agent.
+  Round 26: two stress timeouts, each found by running the pair at main and at each
+  branch's tip in the scratch worktree (main passing rules out load), and both agents
+  fixed theirs at the cause. Also check simplify's idempotence: F's cancel left a fraction
+  a second pass finished (`roots_of_powers_keep_the_value`, 20k only).
+- `link.exe` exit 1102 (out of memory) while an agent's `cargo mutants` or other builds
+  run: the full tier with `-j 4` (or `-j 2` for the app's binaries) links; not a code bug.
+- Check `git status` before a `git checkout` in the scratch worktree: a failed proptest
+  writes its seed to `properties.proptest-regressions` and the checkout is refused, so a
+  "main" run silently ran the merge result (round 26).
 - If the expensive checks fail, find the branch at fault by running that one test at each branch's commit in the scratch worktree, then fix it or leave that branch out.
 - After a lint or attribute branch, run `cargo clippy --fix --allow-dirty --all-targets --all-features -p mathcore -p document -p render` for the functions the other branches added, and commit that separately.
 - A branch that only reaches main after a later round's checks is fine. Don't run a second full pass for one late branch: include it in the next round.

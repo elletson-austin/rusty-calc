@@ -7,21 +7,21 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-23)
 
-**Next:** the open questions in Todos (long display answers wrapped; sinhᵐcoshⁿ). Most recent (round 25, merged 2026-12-23): 3-variable critical/extrema as editor rows;
-numeric searches follow the view; extrema forming a curve and solve refusals say can't
-tell as answer rows; rational sums cancel (A·A⁻¹ = I); 1 + tan² = sec², cosh² − sinh²
-= 1, sec/csc/cot parity, √(x³) = x√x; 20k properties 465 → 144 s; O8j render tests.
+**Next:** the open questions in Todos. Most recent (round 26, merged 2026-12-23): roots in
+x that depend on parameters (C4l, `cas/mfactor.rs`); fractions in several variables cancel,
+nested ones unfold; ∫sinhᵐcoshⁿ, ∫P(x)·(ax+b)^r; long display answers wrap; integrals,
+intervals of roots and curves of critical points answer can't tell; O8j typeset tests.
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** guards by intervals (round 20); C5 identities (`cas/c5-trig-identities.md`:
-  rounds 22, 24, 25); rational sums cancel (round 25, `cas/rational.rs`). Next: roots in
-  x that depend on parameters. Open: 16–38 digits?
+  rounds 22, 24, 25); rational sums cancel (rounds 25, 26); C4l (round 26). Next: Hensel
+  lifting for parameter factors of degree ≥ 3. Open: 16–38 digits?
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals;
   D2b (round 19): div/curl past 256 points built once. Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** O7/O8 done; O9 done (round 23: `verdict.md`, organization.md
-  "O9"). Next: O8j's typeset gaps (render/app: round 25); O9b's weak areas.
+  "O9"). O8j tests: render, app (round 25), typeset (26). Next: O9b's weak areas.
 - **I, integration:** I2 and its sequel (round 22); I3 the Risch algorithm through I3i
   (`cas/i3-risch.md`: rationals, ln/atan/exp towers, rootsums evaluated, unwound logs);
   exact definite rationals (round 21); polynomial × trig powers by parts (round 24).
@@ -30,11 +30,11 @@ What each front offers next, alphabetically (details under "Fronts"):
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
   exact critical points (round 14), Lagrange multipliers exact (round 15); equilibria,
   eigenvectors, separatrices (round 21, `equilibria.md`); all in x, y, z (round 24), as
-  editor rows following the view (round 25). Next: none planned.
+  editor rows following the view (round 25). Next: curves of critical points in x, y, z.
 - **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
   open items (rounds 14, 15, 18: equal scales, #151617, focus on every 2D curve and
   contour); a solution's legend value, tangent rows' planes, crossings of either
-  orientation and parametric curves (round 22). Next: wrap long display answers.
+  orientation and parametric curves (round 22); long answers wrap (26). Next: none planned.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -63,8 +63,10 @@ details are.
   elimination over Canon through `MPoly`, the one home 9d reuses; guards: the
   determinant's factors ≠ 0; "C4g as built"). Done 2026-12-05: C4h, degree 3 and up with
   parameters (`cas/solve_parameters.rs`: the gcd in x of the parameters' monomial groups
-  solved over ℚ, the rest by C4f's formulas or listed unsolved; "C4h as built"). Next:
-  roots in x that depend on parameters (`x = b` in a cubic: multivariate factoring);
+  solved over ℚ, the rest by C4f's formulas or listed unsolved; "C4h as built"). Done
+  2026-12-23, round 26: C4l, roots in x that depend on parameters (`cas/mfactor.rs`,
+  Kronecker's method over the parameters, factors of degree 1 and 2 in x, each proven by
+  exact division; "C4l as built"); next there: Hensel lifting for degree ≥ 3. Next:
   a second level of cases (C4i done 2026-12-05, round 15: `cas/solve_cases.rs`, one level,
   at most 8 cases; equality guards are its cases; "C4i as built"). Done 2026-12-11, round
   17: C4j, cases nest (3 levels, 8 in all), several-parameter guards are cases, a leftover
