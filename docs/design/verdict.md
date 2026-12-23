@@ -1,6 +1,6 @@
 # One answer type: `Verdict<T>` (O9a, with O9f A and O9b)
 
-Status: designed 2026-12-22; building · Front: O · Touches: mathcore (lang/verdict.rs, cas/risch/, cas/integrate.rs, cas/solve*.rs, cas/system.rs, cas/stationary.rs, the top's solve.rs, hessdet.rs, critical*.rs, constrained*.rs, equilibria.rs, exact_points.rs, work_out.rs), document (the rows that show answers), app (solved_math.rs), render (the exact points it draws)
+Status: done 2026-12-22 (O9a, O9f A, O9b) · Front: O · Touches: mathcore (lang/verdict.rs, cas/risch/, cas/integrate.rs, cas/solve*.rs, cas/system.rs, cas/stationary.rs, cas/words.rs, the top's solve.rs, hessdet.rs, critical*.rs, constrained*.rs, equilibria.rs, exact_points.rs, work_out.rs), document (the rows that show answers), app (solved_math.rs), render (the exact points it draws)
 Dates: accepted 2026-12-06 (O9a), 2026-12-10 (O9f A), 2026-12-22 (O9b: a report); designed 2026-12-22
 Checked by: `mathcore/tests/verdict.rs`; the regression tests (printed answers unchanged); `mathcore/tests/completeness.rs` (O9b's report)
 
@@ -118,3 +118,54 @@ critical, constrained), a fixed seeded set of the property tests' kinds of quest
 printed table: found (exact / approximate × all / some), none, can't tell by reason. It
 fails only on a panic or a malformed verdict (a `Found` with nothing in it and coverage
 `All`, a `CantTell` with no detail). Not a ratchet (the user, 2026-12-22).
+
+## O9a as built (2026-12-22)
+
+Built in four commits, as staged: the type with Risch and the integrals; the second
+derivative tests and the exact points; solve (equations, systems, cases, numeric); the
+words in one home with O9b. No printed answer changed: every regression line holds.
+
+What differs from the design:
+- **Integrals.** `antiderivative` still returns `Result<Integrated>` with the message the
+  user sees ("… has no elementary antiderivative", or why it couldn't tell), made in that
+  one place; `antiderivative_verdict` is the verdict beside it. There is no
+  `integral_message`: `work_out` and `steps` already called `antiderivative`, so the
+  message had one home.
+- **Constructors.** `Verdict::approximate(v)` takes no coverage (it is `All`);
+  `Verdict::found_as(v, exactness)` is for a classification whose signs were decided one
+  way or the other; a `Coverage::Some` is built as a `Found` literal (numeric roots,
+  `cas/solve.rs`'s `judge`).
+- **Errors kept as errors.** In `cas/solve.rs` "numbers too big", the parameter refusals,
+  a case that is an equation in the parameters and "too many special cases" stay
+  `MathError`s: as can't tell they would send more equations to the numeric search, a
+  visible change. A system's refusals are can't tell (nothing searches after them).
+- **The numeric "no roots found in …"** is the one can't-tell that reaches a solve row
+  (as words, as before); every other one of the exact methods becomes the error it was in
+  `solve.rs`'s `as_before`.
+- **The pieces** have two more than designed: `Zero(Expr)` (`factor = 0`, an unsolved
+  factor) and `Whole(Expr)` (the families' whole number: ` {n in Z}` as text, `, n ∈ ℤ` as
+  math). Text and math differed there already; `Whole` keeps both. The pieces are in
+  `cas/words.rs` (which also holds `Display` for `Solutions` and `SystemSolutions`);
+  `solved_pieces(&Verdict<Solved>)` in the top's `solve.rs` is what the app calls. The app's
+  `solved_math.rs` (210 → 63 lines) only sets each piece; an answer of one piece of words
+  (numeric roots, "none", why) is set as those words alone, as before.
+- **Equilibria's "none"** is shown in the document as an empty exact list (the row's
+  words, "no equilibria, exact", were already that), rebuilt from the proof's `Methods`.
+- `display.rs`'s `Worked::Solved` holds a `Box<Verdict<Solved>>` (clippy's
+  `large_enum_variant`: a found value now carries its coverage).
+
+Found:
+- `Display for Solutions` and the app disagreed when an answer had families, non-real
+  roots and no plain roots: the text said "no real solutions; in ℂ: …" and dropped the
+  families. The pieces follow the app (the families, then "; in ℂ also: …"). It is not
+  reachable today (solve can't factor `sin(x)*(x^2 + 1)`), so no line changed.
+- The search that found nothing was the only "can't tell" shown as an answer; a property
+  (`numeric_roots_are_roots_in_range`) had read it as found with no roots, and now checks
+  that it says "no roots found in" and is never "none".
+- O9b's first table (organization.md, "O9b as built"): no method claims Undecidable or
+  Unknown yet; every can't-tell is outside the scope, none too costly at these sizes.
+
+Checked by `mathcore/tests/verdict.rs` (each producer's seams: Risch's none, a definite
+integral never none, a contradiction, a nonlinear system's can't tell and its unchanged
+error, numeric roots approximate and only some, none found not none, the pieces) and the
+property `solve_pieces_are_the_printed_answer`.

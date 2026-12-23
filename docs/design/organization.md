@@ -649,7 +649,8 @@ are out because `x1` reads as `x·1`: such a name could never be printed and rea
 ## O9: architecture for the long horizon (discussed 2026-12-06; O9e, O9f decided 2026-12-10)
 
 From a conversation about where the project goes (motive: completeness, `cas/decisions.md`
-decision 4: three kinds of answer, four reasons for "can't tell"). None designed yet.
+decision 4: three kinds of answer, four reasons for "can't tell"). O9a and O9b are built
+(`verdict.md`), O9d and O9f C too (below); O9c is still to be asked.
 
 **Accepted by the user:**
 - O9a: one answer type, `Verdict<T>`: found (exact or approximate; all of them or only
@@ -657,9 +658,11 @@ decision 4: three kinds of answer, four reasons for "can't tell"). None designed
   per-feature shapes (`Undecided`, `Decided`, `SystemSolutions`, `ConstrainedVerdict`,
   hessdet's `Verdict`, `solve`'s `Answer`, `NumericRoots`, `ExactCritical`) and the
   answer wording written twice (`cas/solve.rs` and the app's `solved_math.rs`).
+  **Built 2026-12-22** (`verdict.md`, "O9a as built"): `lang/verdict.rs`; the wording in
+  one home, `cas/words.rs`.
 - O9b: completeness measured per area (decision 4's reasons over the property tests'
   questions). Open: a test whose count may only fall, or a report of the reasons each run
-  (recommended).
+  (recommended). **Decided 2026-12-22: a report; built** ("O9b as built", below).
 - O9c: mathcore's flat top level (31 files): feature pairs (`critical`/`critical_exact`,
   `constrained`/`constrained_exact`, `matrix`/`matrix_numbers`) and two `solve.rs` (the
   top's numeric one and `cas/solve.rs`). How far to go (a rename, or folders per
@@ -714,6 +717,37 @@ gradient, tangent, the color), `levels` (contour, hessdet), `remove` (remove, hi
 `solve(…)`, `critical(…)`, `equilibria(…)`, `extrema(…)`). The questions' answers stay in
 their own modules. `RESERVED_NAMES` stays in `actions/definitions.rs`. No behaviour change:
 the wildcard arms in the moved parsers became `if let` / `let else` (the ratchet, O8c).
+
+**O9b as built (2026-12-22):** `mathcore/tests/completeness.rs` asks each area a fixed set
+of the property tests' kinds of question (drawn from one seed) and prints how each was
+answered; it fails only on a panic or a malformed verdict (a `Found` holding nothing with
+coverage `All`, a can't-tell with no words). Not a ratchet: the counts may go either way.
+It is in the fast tier (~3 s in a debug build); see the table with
+`cargo test -p mathcore --test completeness -- --nocapture`. "solve" is the exact methods
+alone (`solve_equation`); "solve, range" is `solve(…, x, -5, 5)`, which searches
+numerically where they can't tell; "error" is a `MathError` (bad input, or a refusal
+kept as an error). The first table:
+
+| area          | exact, all | exact, some | approx, all | approx, some | none | undecidable | unknown | too costly | outside scope | error | total |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| solve         |         40 |           7 |           0 |            0 |    0 |           0 |       0 |          0 |            13 |     0 |    60 |
+| solve, range  |         19 |           1 |           0 |            7 |    0 |           0 |       0 |          0 |             3 |     0 |    30 |
+| systems       |         21 |           0 |           0 |            0 |    2 |           0 |       0 |          0 |            17 |     0 |    40 |
+| integrate     |         23 |           0 |           0 |            0 |    9 |           0 |       0 |          0 |             8 |     0 |    40 |
+| definite      |         16 |           0 |           0 |            0 |    0 |           0 |       0 |          0 |            24 |     0 |    40 |
+| critical      |         16 |           0 |           0 |            0 |    2 |           0 |       0 |          0 |             6 |     0 |    24 |
+| constrained   |          2 |           0 |           0 |            0 |    0 |           0 |       0 |          0 |            14 |     0 |    16 |
+| equilibria    |          0 |           0 |           0 |            0 |    5 |           0 |       0 |          0 |            11 |     0 |    16 |
+
+Read: no method yet says "undecidable" or "unknown" (Richardson's and Schanuel's reasons
+exist in the type, unused); every can't-tell is outside the scope. The weakest areas are
+constrained extrema and equilibria of random quadratics (31 of the can't-tells, with
+critical points, are "a factor with no exact roots": the exact search lists only points
+whose coordinates it can write), definite integrals (half "not shown continuous", half
+"no elementary antiderivative"), nonlinear systems (`solve_system` is linear only) and
+`e^(bx) = c + ax` (Lambert W). A quintic is "exact, some": its factor is left unsolved.
+"approx, all" is empty by design: a numeric
+search never proves it saw every root.
 
 **Was undecided (2026-12-06), as discussed then:**
 - O9e: new kinds of object inside `Expr` or beside it (as matrices and points are). A
