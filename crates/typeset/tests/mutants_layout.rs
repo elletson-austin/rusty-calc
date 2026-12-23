@@ -99,6 +99,7 @@ fn displays() -> Vec<(&'static str, Math)> {
             ]),
         ),
         ("grid", Math::Grid(vec![vec![a("a"), a("b")], vec![a("c"), a("d")]])),
+        ("matrix past the largest parentheses", Math::Matrix((0..12).map(|_| vec![a("m")]).collect())),
         ("empty matrix", Math::Matrix(Vec::new())),
         ("parentheses", Math::fenced(Fence::Paren, a("x"))),
         ("bars round a fraction", Math::fenced(Fence::Bar, half())),

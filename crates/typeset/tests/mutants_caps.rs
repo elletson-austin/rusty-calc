@@ -264,3 +264,26 @@ fn names_with_subscripts_and_hidden_coordinates() {
     assert_eq!(shown("a_"), "a_");
     assert_eq!(shown("_a"), "_a");
 }
+
+#[test]
+fn a_product_brackets_a_sum_on_its_right_and_not_a_product() {
+    assert_eq!(written("2*(y + z)"), "2(y+z)");
+    assert_eq!(written("x*(y*z)"), "xyz");
+}
+
+/// A difference that starts with a negated factor takes its parentheses after a sign.
+#[test]
+fn a_difference_after_a_sign_brackets_its_negated_first_factor() {
+    assert_eq!(written("a + ((-x)*y - z)"), "a+(−x)y−z");
+}
+
+/// Only a logarithm's argument and a power's exponent are turned into fractions.
+#[test]
+fn other_exact_numbers_stay_decimals() {
+    let e = |f: fn(Expr) -> Expr| {
+        let half = mathcore::parse("1.5").expect("parses");
+        flat(&from_expr(&f(half), &BTreeSet::new()))
+    };
+    assert_eq!(e(|n| Expr::call(Func::Sin, n)), "sin_1.5");
+    assert_eq!(e(|n| Expr::bin(BinOp::Mul, x(), n)), "x·1.5");
+}
