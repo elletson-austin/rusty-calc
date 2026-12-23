@@ -3535,31 +3535,86 @@ fn trig_powers_near_a_pole_are_compared_by_the_size_of_their_terms() {
     check_trig_power(4, 2, 1, 3, 2, 0.380_548_721_402_129_7).unwrap();
 }
 
+/// Two answers that count as the same number.
+fn same_partial(p: f64, q: f64) -> bool {
+    (p.is_nan() && q.is_nan()) || p == q || (p - q).abs() <= 1e-9 * (1.0 + p.abs().max(q.abs()))
+}
+
+/// The divergence, then the curl's components, of `parts` at `point`: built once for many
+/// points (the Direct path), and by duals (the Jacobian path).
+fn div_and_curl(parts: &[Expr], names: &[&str], point: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    use mathcore::{CompiledPartials, Path};
+    let div = CompiledPartials::divergence(parts, names).unwrap();
+    let curl = CompiledPartials::curl(parts, names).unwrap();
+    let mut built = div.at(point);
+    built.extend(curl.at(point));
+    let mut duals = vec![mathcore::divergence_at(parts, names, point, Path::Jacobian).unwrap()];
+    duals.extend(mathcore::curl_at(parts, names, point, Path::Jacobian).unwrap());
+    (built, duals)
+}
+
+/// Compares the two paths component by component, leaving out the ill-conditioned ones: those
+/// where either path's own answer moves when the point moves by a few units in the last place,
+/// so that no two ways of rounding need agree (the cosine of e³⁰ ≈ 10¹³). Returns how many
+/// components were compared and how many left out.
+fn check_div_and_curl(
+    parts: &[Expr],
+    names: &[&str],
+    point: &[f64],
+) -> Result<(usize, usize), TestCaseError> {
+    let (built, duals) = div_and_curl(parts, names, point);
+    prop_assert_eq!(built.len(), duals.len(), "{:?}", parts);
+    let mut steady = vec![true; built.len()];
+    for ulps in [-16.0, -4.0, -1.0, 1.0, 4.0, 16.0] {
+        let near: Vec<f64> = point.iter().map(|v| v * (1.0 + ulps * f64::EPSILON)).collect();
+        let (near_built, near_duals) = div_and_curl(parts, names, &near);
+        for (k, steady) in steady.iter_mut().enumerate() {
+            *steady &= same_partial(built[k], near_built[k]) && same_partial(duals[k], near_duals[k]);
+        }
+    }
+    for k in (0..built.len()).filter(|&k| steady[k]) {
+        // component 0 is the divergence, the others the curl's
+        prop_assert!(
+            same_partial(built[k], duals[k]),
+            "{:?} at {:?}, component {}: {} {}",
+            parts,
+            point,
+            k,
+            built[k],
+            duals[k]
+        );
+    }
+    let compared = steady.iter().filter(|s| **s).count();
+    Ok((compared, built.len() - compared))
+}
+
+/// The failure of round 25's 20 000-case run: F = (0, sin(exp((−5x)²)), 0) near x = 1.0991
+/// has the cosine of e³⁰ ≈ 10¹³ in its curl, which is left out; the same field at x = 0.5 is
+/// compared in full.
+#[test]
+fn an_ill_conditioned_curl_is_left_out_and_a_well_conditioned_one_compared() {
+    let f = [Expr::int(0), parse("sin(exp((-5*x)^2))").unwrap(), Expr::int(0)];
+    let names = ["x", "y", "z"];
+    // the divergence (0) and the x and y curls (0) are steady, the z curl is not
+    assert_eq!(check_div_and_curl(&f, &names, &[1.0991, 0.3, 0.2]).unwrap(), (3, 1));
+    assert_eq!(check_div_and_curl(&f, &names, &[0.5, 0.3, 0.2]).unwrap(), (4, 0));
+    assert_eq!(check_div_and_curl(&f[..2], &names[..2], &[1.0991, 0.3]).unwrap(), (1, 1));
+    assert_eq!(check_div_and_curl(&f[..2], &names[..2], &[0.5, 0.3]).unwrap(), (2, 0));
+}
+
 proptest! {
     /// div and curl built once for many points (`CompiledPartials`, the Direct path) give the
-    /// same numbers as duals (the Jacobian path) at random points.
+    /// same numbers as duals (the Jacobian path) at random points, where rounding decides
+    /// neither (`check_div_and_curl`).
     #[test]
     fn compiled_div_and_curl_agree_with_duals(
         a in smooth_expr(), b in smooth_expr(), c in smooth_expr(),
         x in -1.5f64..1.5, y in -1.5f64..1.5, z in -1.5f64..1.5,
     ) {
-        use mathcore::{CompiledPartials, Path};
-        let same = |p: f64, q: f64| (p.is_nan() && q.is_nan()) || p == q || (p - q).abs() <= 1e-9 * (1.0 + p.abs().max(q.abs()));
         let plane = [a.clone(), b.clone()];
         let space = [a, b, c];
-        for (parts, names, point) in [
-            (&plane[..], vec!["x", "y"], vec![x, y]),
-            (&space[..], vec!["x", "y", "z"], vec![x, y, z]),
-        ] {
-            let div = CompiledPartials::divergence(parts, &names).unwrap();
-            let curl = CompiledPartials::curl(parts, &names).unwrap();
-            let by_duals_div = mathcore::divergence_at(parts, &names, &point, Path::Jacobian).unwrap();
-            prop_assert!(same(div.at(&point)[0], by_duals_div), "div {:?}: {:?} {}", parts, div.at(&point), by_duals_div);
-            let by_duals_curl = mathcore::curl_at(parts, &names, &point, Path::Jacobian).unwrap();
-            let built = curl.at(&point);
-            prop_assert!(built.len() == by_duals_curl.len() && built.iter().zip(&by_duals_curl).all(|(p, q)| same(*p, *q)),
-                "curl {:?}: {:?} {:?}", parts, built, by_duals_curl);
-        }
+        check_div_and_curl(&plane, &["x", "y"], &[x, y])?;
+        check_div_and_curl(&space, &["x", "y", "z"], &[x, y, z])?;
     }
 }
 
