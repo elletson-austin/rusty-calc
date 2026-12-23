@@ -852,3 +852,57 @@ and `a*x = e` is unchanged. Tests: `a_zero_coefficient_leaves_the_right_side_as_
 Found on the side: `solve(x - x = e, x)` is the error "x doesn't occur in -e = 0: it holds
 for every x when -e is 0, for none otherwise", where `0*x = e` says "no solutions"; when
 the leftover is a decided nonzero constant that could say "no solutions" too (not changed).
+
+## C4l: roots that depend on parameters (design, 2026-12-23)
+
+**The gap.** C4h finds a factor in x only when its coefficients are rational numbers (the
+gcd `g` of the groups by monomial), and takes the roots of h = p/g only for degree ≤ 2.
+`(a*x - 1)*(x^2 + b)` (h of degree 3, no content in x) and `(x - a)(x - b)(x - c)` expanded
+are "not solved exactly", though each has a factor `u·x − v` with u, v polynomials in the
+parameters. (`x^3 - b*x^2 + x - b` was found already: its groups by monomial have the
+gcd x² + 1, and h = x − b is linear.)
+
+**Method: Kronecker's, over the parameters.** p ∈ ℚ[params][x], made primitive (whole
+coefficients). By Gauss's lemma a factor f of p primitive in x is in ℤ[params][x], and
+for any integer t, f(t) divides p(t) in ℤ[params]. A factor of degree d in x is
+determined by its values at d + 1 integers (0, 1, −1: as `split_off_quadratics` does for
+numbers). So, for d = 1 then 2 (while the degree left allows it):
+1. Roots 0, 1, −1 of p are divided out first (so p(0), p(1), p(−1) are not 0).
+2. Each value p(t) is a polynomial in the parameters: its divisors are the integer
+   divisors of its content (`factor.rs`'s `divisors`, made `pub(crate)`) times products of the powers of its
+   irreducible factors. **Those factors come from the same search one variable down**
+   (`partial_factors`): a polynomial in several parameters is searched for a factor of
+   degree 1 or 2 in each of its variables in turn (content in the variable by `MPoly::gcd`
+   first), a polynomial in one variable is `Poly::factor`'s. The recursion ends because
+   every level has one variable fewer. What no search splits is taken as irreducible,
+   which can only leave candidates out, never add a false one.
+3. Each choice of divisors (A of p(0), ±B of p(1), and for d = 2 ±V of p(−1)) is one
+   candidate f = A + (B − A)x (d = 1) or A + ((U − V)/2)x + ((U + V)/2 − A)x² (d = 2);
+   it must have the degree and its lead must divide p's lead in x (cheap), and then
+   `MPoly::div_exact` decides. **A factor is "found" only by that exact division.** Found
+   factors divide out (repeatedly: multiplicities), the search restarts on the quotient.
+4. Content in x that depends on the parameters (κ = gcd of the coefficients, by
+   `MPoly::gcd`) is taken off first. Its factors become `{≠ 0}` guards on every root
+   (where κ = 0 the equation is 0 = 0), as C4h does for degree 0.
+
+**Where it plugs in.** `high_degree` (`solve_parameters.rs`): after C4h's content in x,
+if h (`rest`) still has degree ≥ 3, h is read as an `MPoly` (atoms of the parameters, x
+last: `fraction_free::polynomials`), `mfactor::low_degree_factors` splits it, and each
+factor of degree 1 or 2 goes to `add_formula_roots` with its Canon coefficients (so guards
+are C4f's, `{u ≠ 0}`); what remains of degree ≥ 3 is listed unsolved, as before.
+
+**Bounds** (a bound counts exact numbers' size; nothing overflows to stop it).
+`MAX_VARS` = 8 (x and 7 atoms), degree in any searched variable ≤ 64, at most
+`MAX_DIVISORS` = 256 divisors of one value, and one shared work budget `MAX_WORK` = 2·10⁶
+units per solve: each candidate costs the terms of the polynomials it builds, each
+division the product of the terms of dividend and divisor; `MPoly`'s 10⁴ terms still
+applies. A value with more divisors, a gcd that doesn't fit, or an empty budget ends that
+search: the factors found so far stay (each proven), and what is left over is the
+existing "not solved exactly" (decision 4: "none found", not "none"). Nothing decided
+becomes undecided: the answers that exist today are produced by the code before this one.
+
+**No user choice needed.** Alternatives weighed: lifting (Hensel/Wang), which finds
+factors of any degree but needs a univariate factoring into irreducibles (ours has only
+linear and quadratic factors); interpolating factors of p(t₀, …) at integer points, which
+has to match factors across points. Kronecker's is the simplest that is complete for
+linear and quadratic factors in x and uses only what exists.
