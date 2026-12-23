@@ -150,7 +150,8 @@ cubic unsolved (Lorenz's C±), and then the list gives them as numbers, `λ ≈ 
 (`Eigenvalues::Approximate`), beside the exact point. Lorenz is exact: the origin with
 quadratic surds, C± = (±6√2, ±6√2, 27) with numbers.
 
-**Else the search** (`find_zeros3`, `numeric/find_critical.rs`): Newton from 11³ seeds in the
+**Else the search** (`find_in_space`, `numeric/find_space.rs`, shared with critical points in
+space): Newton from 9³ seeds in the
 3D box, J by dual numbers. It classifies from the eigenvalues as numbers (`eigenvalues3`,
 `matrix/eigen.rs`: repeated roots from the derivative's zeros, else bisection for one root
 and the quadratic left over).

@@ -8,7 +8,8 @@
 //!                               (`cas/stationary.rs`); can't tell when no exact method
 //!                               answers
 //! .find(ranges)                 the numeric search in a box, one range per variable
-//!                               (`numeric/find_critical.rs`: Newton on F, whose Jacobian is J):
+//!                               (`numeric/find_critical.rs` in the plane, `find_space.rs` in
+//!                               space: Newton on F, whose Jacobian is J):
 //!                               found, never "all"
 //! .exact_in_window(&exact, ranges) an exact answer's points inside a window, families enumerated
 //! .directions(at)               J's real eigenvectors at a point, as numbers (for drawing)
@@ -51,9 +52,8 @@ use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
 use crate::matrix::eigen::{Eigen, eigen, eigenvalues3};
 use crate::matrix::value::Matrix;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
-use crate::numeric::find_critical::{
-    SEEDS_PER_SIDE, SEEDS_PER_SIDE_3, derivatives, derivatives3, find_stationary, find_zeros3,
-};
+use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
+use crate::numeric::find_space::{self, find_in_space, values_and_jacobian};
 use crate::numeric::ode::Method;
 use crate::ode::OdeSystem;
 pub use kind::{EquilibriumKind, Stability, UnstableDimension};
@@ -337,7 +337,7 @@ impl Equilibria {
             }
             // three rates, three directions each
             Rates::Space([f, g, h]) => {
-                let seeds = (SEEDS_PER_SIDE_3 * SEEDS_PER_SIDE_3 * SEEDS_PER_SIDE_3) as f64;
+                let seeds = find_space::SEEDS_PER_SIDE.pow(3) as f64;
                 seeds * TYPICAL_ITERATIONS as f64 * 3.0 * DUAL_COST * (f.cost() + g.cost() + h.cost())
             }
         }
@@ -371,13 +371,19 @@ impl Equilibria {
             }
             Rates::Space(rates) => {
                 let &[x, y, z] = ranges else { return Err(bad()) };
-                let scan = find_zeros3(rates, [x, y, z]).ok_or_else(bad)?;
+                let ranges = [x, y, z];
+                let scan = find_in_space(rates, ranges).ok_or_else(bad)?;
                 let points = scan
                     .points
                     .iter()
-                    .map(|at| FoundEquilibrium {
-                        at: at.to_vec(),
-                        kind: self.classify_numeric(at, scan.jacobian_scale),
+                    .map(|at| {
+                        // one on a wall settles within rounding of it, either side: it is in
+                        // the box, and drawn
+                        let at: [f64; 3] = std::array::from_fn(|i| at[i].clamp(ranges[i].0, ranges[i].1));
+                        FoundEquilibrium {
+                            at: at.to_vec(),
+                            kind: self.classify_numeric(&at, scan.jacobian_scale),
+                        }
                     })
                     .collect();
                 Ok(FoundEquilibria { points, truncated: scan.truncated })
@@ -482,5 +488,5 @@ fn jacobian2([p, q]: &[Compiled; 2], at: &[f64]) -> [[f64; 2]; 2] {
 #[must_use]
 fn jacobian3(rates: &[Compiled; 3], at: &[f64]) -> [[f64; 3]; 3] {
     let Ok(at) = <[f64; 3]>::try_from(at) else { return [[f64::NAN; 3]; 3] };
-    derivatives3(rates, at).1
+    values_and_jacobian(rates, at).1
 }
