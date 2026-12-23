@@ -210,8 +210,8 @@ fn roots_that_depend_on_the_parameters_are_found() {
         solved("(x^2 - a)*(x^2 - b) = 0, x"),
         "x = -sqrt(a) {a ≥ 0} or x = sqrt(a) {a ≥ 0} or x = -sqrt(b) {b ≥ 0} or x = sqrt(b) {b ≥ 0}"
     );
-    assert_eq!(solved("(x^2 - a^2)*(x^2 - b^2) = 0, x"), "x = a or x = -a or x = b or x = -b");
-    assert_eq!(solved("x^4 - a^2*x^2 = 0, x"), "x = 0 or x = a or x = -a");
+    assert_eq!(solved("(x^2 - a^2)*(x^2 - b^2) = 0, x"), "x = -a or x = a or x = -b or x = b");
+    assert_eq!(solved("x^4 - a^2*x^2 = 0, x"), "x = 0 or x = -a or x = a");
     // a content in the parameters is a guard on every root
     assert_eq!(
         solved("(a + 1)*(x - a)*(x^2 + b) = 0, x"),
@@ -230,5 +230,19 @@ fn roots_that_depend_on_the_parameters_are_found() {
     );
     assert!(
         solved("x^3 - (a + b)*x^2 + (a*b - 1)*x + a + b - a*b + 1 = 0, x").starts_with("not solved exactly")
+    );
+}
+
+#[test]
+fn a_quadratic_in_one_parameter_still_splits_in_another() {
+    // (b·x − v)(x² + v)(x − v), v = 2a − c: the value at 1, (b − v)(1 + v), is a quadratic
+    // in a with no factor in a, and was once taken whole, so b·x − v was missed
+    let found = solved(
+        "8*a^3 - 4*a^2*b*x - 12*a^2*c + 4*a^2*x^2 - 4*a^2*x + 4*a*b*c*x - 2*a*b*x^3 + 2*a*b*x^2 + 6*a*c^2 - 4*a*c*x^2 + 4*a*c*x - 2*a*x^3 - b*c^2*x + b*c*x^3 - b*c*x^2 + b*x^4 - c^3 + c^2*x^2 - c^2*x + c*x^3 = 0, x",
+    );
+    assert!(
+        found.starts_with("x = (2*a - c)/b {b ≠ 0} or x = 2*a - c")
+            || found.starts_with("x = 2*a - c or x = (2*a - c)/b {b ≠ 0}"),
+        "{found}"
     );
 }

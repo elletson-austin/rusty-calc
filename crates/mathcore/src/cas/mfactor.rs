@@ -12,7 +12,10 @@
 //! 0, 1, −1: so each choice of divisors of p(0), p(1) (and p(−1)) is one candidate, kept
 //! when `MPoly::div_exact` says it divides. The divisors of a value p(t), a polynomial in
 //! the others, come from the same search one variable down (`partial_factors`); a
-//! polynomial in one variable is `Poly::factor`'s. What nothing splits is taken as
+//! polynomial in one variable is searched the same way (its values are numbers, divided
+//! by `factor.rs`'s `divisors`). Before any divisors are tried, q is read modulo a prime at
+//! numbers for the other variables (`Sample`): with no factor of degree d there, it has
+//! none, and with one, only the divisors that agree with it are tried. What nothing splits is taken as
 //! irreducible, which can only leave candidates out: every factor returned divides.
 //!
 //! Bounded: at most `MAX_VARS` variables, degree `MAX_DEGREE` in a variable searched, at
@@ -21,10 +24,12 @@
 //! terms of both). Past a bound the search ends with what it has found: never a false
 //! factor, only fewer.
 
+use std::collections::BTreeMap;
+
 use crate::cas::factor::divisors;
 use crate::cas::mpoly::MPoly;
 use crate::cas::poly::Poly;
-use crate::exact::{Integer, Rational};
+use crate::exact::{Field, Integer, ModP, Rational};
 
 /// The most variables (x and the atoms of the parameters).
 pub(crate) const MAX_VARS: usize = 8;
@@ -154,63 +159,210 @@ fn one_of(vars: usize) -> MPoly {
     MPoly::constant(vars, Rational::ONE)
 }
 
-/// A factor of degree `d` in `var` of `q` (whose values at 0, 1, −1 aren't 0), or `None`.
-fn search(q: &MPoly, var: usize, d: usize, budget: &mut Budget) -> Option<MPoly> {
-    let points: &[i64] = if d == 1 { &[0, 1] } else { &[0, 1, -1] };
-    let mut options: Vec<Vec<MPoly>> = Vec::new();
-    for &t in points {
-        options.push(divisor_polys(&value_at(q, var, t)?, budget)?);
+/// Numbers the other variables are given to see q as a polynomial in one (`Sample`), and
+/// the prime it is then read modulo: nothing grows there, and trying every factor of
+/// degree 1 or 2 is cheap (at most PRIME² of them).
+const SAMPLES: [[u64; MAX_VARS]; 3] =
+    [[2, 3, 5, 7, 11, 13, 17, 19], [98, 5, 94, 2, 96, 3, 99, 7], [23, 72, 31, 64, 41, 58, 47, 48]];
+const PRIME: u64 = 101;
+
+/// q with numbers for the other variables, modulo `PRIME`. A factor f of q with whole
+/// coefficients stays one there, of the same degree (q's lead isn't 0, so neither is
+/// f's): f is a number times one of the monic factors g of that degree, and so
+/// f(t) = f(0)·g(t)/g(0) there. That is what every candidate must agree with, and where q
+/// has no such g, q has no such f.
+struct Sample {
+    numbers: [u64; MAX_VARS],
+    /// (g(0), g(1), g(−1)) of each monic g of degree d dividing q here.
+    factors: Vec<[ModP; 3]>,
+    /// q at the other numbers: a candidate must divide it there too, which rejects almost
+    /// every false one before the division in all the variables (that one can run long
+    /// before it fails).
+    checks: Vec<([u64; MAX_VARS], Poly<ModP>)>,
+}
+
+impl Sample {
+    /// At the first numbers where q keeps its degree and isn't 0 at 0, 1 or −1. `None`
+    /// when there are none, or the work is spent.
+    fn of(q: &MPoly, var: usize, d: usize, budget: &mut Budget) -> Option<Sample> {
+        let degree = q.degree_in(var) as usize;
+        for numbers in SAMPLES {
+            if !budget.spend(size(q)) {
+                return None;
+            }
+            let at = reduced(q, var, &numbers)?;
+            let points = [0, 1, PRIME - 1].map(|t| ModP::new(t, PRIME));
+            if at.degree() != Some(degree) || points.iter().any(|t| at.eval(t).is_none_or(|v| v.is_zero())) {
+                continue;
+            }
+            // every monic g of degree d: x + c, or x² + bx + c
+            let tried = if d == 1 { PRIME } else { PRIME * PRIME };
+            if !budget.spend(usize::try_from(tried).ok()?) {
+                return None;
+            }
+            let mut factors = Vec::new();
+            for n in 0..tried {
+                let (c, b) = (ModP::new(n % PRIME, PRIME), ModP::new(n / PRIME, PRIME));
+                let one = ModP::new(1, PRIME);
+                let g = Poly::new(if d == 1 { vec![c, one] } else { vec![c, b, one] })?;
+                if at.div_rem(&g)?.1.is_zero() {
+                    let values = [g.eval(&points[0])?, g.eval(&points[1])?, g.eval(&points[2])?];
+                    // g(0) isn't 0: q(0) isn't
+                    factors.push(values);
+                }
+            }
+            let mut checks = Vec::new();
+            for other in SAMPLES.into_iter().filter(|&other| other != numbers) {
+                checks.push((other, reduced(q, var, &other)?));
+            }
+            return Some(Sample { numbers, factors, checks });
+        }
+        None
     }
+
+    /// The number a polynomial in the other variables is here.
+    fn value(&self, p: &MPoly, var: usize) -> Option<ModP> {
+        p.terms().try_fold(ModP::new(0, PRIME), |sum, (m, c)| Some(sum + residue(m, c, var, &self.numbers)?))
+    }
+}
+
+/// A term's value modulo `PRIME`, `var` left out. `None` for a fraction over a multiple of
+/// the prime.
+fn residue(m: &[u32], c: &Rational, var: usize, numbers: &[u64; MAX_VARS]) -> Option<ModP> {
+    let mut value = ModP::of(c.numer(), PRIME) * ModP::of(c.denom(), PRIME).inverse()?;
+    for (v, (&k, &number)) in m.iter().zip(numbers).enumerate() {
+        if v != var && k > 0 {
+            value = value * ModP::new(number, PRIME).power(i64::from(k))?;
+        }
+    }
+    Some(value)
+}
+
+/// q with the other variables given `numbers`, modulo `PRIME`.
+fn reduced(q: &MPoly, var: usize, numbers: &[u64; MAX_VARS]) -> Option<Poly<ModP>> {
+    let mut coefficients = vec![ModP::new(0, PRIME); q.degree_in(var) as usize + 1];
+    for (m, c) in q.terms() {
+        let k = m[var] as usize;
+        coefficients[k] = coefficients[k] + residue(m, c, var, numbers)?;
+    }
+    Poly::new(coefficients)
+}
+
+impl Sample {
+    /// Whether the polynomial with these coefficients (lowest first) divides q at each of
+    /// the other numbers. A factor of q does.
+    fn passes(&self, var: usize, coefficients: &[&MPoly]) -> Option<bool> {
+        for (numbers, q) in &self.checks {
+            let mut values = Vec::with_capacity(coefficients.len());
+            for c in coefficients {
+                let mut sum = ModP::new(0, PRIME);
+                for (m, c) in c.terms() {
+                    sum = sum + residue(m, c, var, numbers)?;
+                }
+                values.push(sum);
+            }
+            let f = Poly::new(values)?;
+            let divides = if f.is_zero() { q.is_zero() } else { q.div_rem(&f)?.1.is_zero() };
+            if !divides {
+                return Some(false);
+            }
+        }
+        Some(true)
+    }
+}
+
+/// The divisors of q(t), with both signs, by their number at the sample.
+fn by_value(
+    divisors: &[MPoly],
+    sample: &Sample,
+    var: usize,
+    budget: &mut Budget,
+) -> Option<BTreeMap<u64, Vec<MPoly>>> {
+    let mut map: BTreeMap<u64, Vec<MPoly>> = BTreeMap::new();
+    for p in divisors {
+        if !budget.spend(size(p).saturating_mul(2)) {
+            return None;
+        }
+        let value = sample.value(p, var)?;
+        map.entry(value.value()).or_default().push(p.clone());
+        map.entry((ModP::new(0, PRIME) - value).value()).or_default().push(p.negate());
+    }
+    Some(map)
+}
+
+/// A factor of degree `d` in `var` of `q` (whose values at 0, 1, −1 aren't 0), or `None`.
+/// The divisor A of q(0) is chosen freely; a factor g of q at the sample then fixes what
+/// the values at 1 (and −1) are there, A·g(t)/g(0), so only the divisors with those
+/// numbers are tried. Where q has no factor of degree d at the sample, nothing is.
+fn search(q: &MPoly, var: usize, d: usize, budget: &mut Budget) -> Option<MPoly> {
+    let sample = Sample::of(q, var, d, budget)?;
+    if sample.factors.is_empty() {
+        return None;
+    }
+    let first = divisor_polys(&value_at(q, var, 0)?, budget)?;
+    let at_one = by_value(&divisor_polys(&value_at(q, var, 1)?, budget)?, &sample, var, budget)?;
+    let at_minus_one = if d == 2 {
+        by_value(&divisor_polys(&value_at(q, var, -1)?, budget)?, &sample, var, budget)?
+    } else {
+        BTreeMap::new()
+    };
     let lead = q.powers_of(var).pop()?;
     let half = Rational::ONE.checked_div(&Rational::integer(2))?;
-    let signs = [Rational::ONE, Rational::integer(-1)];
-    for a in &options[0] {
-        for b in &options[1] {
-            for s in &signs {
-                let b_signed = b.checked_scale(s)?;
+    let none = Vec::new();
+    for a in &first {
+        let a_there = sample.value(a, var)?;
+        for g in &sample.factors {
+            if !budget.spend(size(a)) {
+                return None;
+            }
+            // A·g(t)/g(0), the value f must have at t
+            let scale = a_there * g[0].inverse()?;
+            let ones = at_one.get(&(scale * g[1]).value()).unwrap_or(&none);
+            let minus_ones =
+                if d == 2 { at_minus_one.get(&(scale * g[2]).value()).unwrap_or(&none) } else { &none };
+            for u in ones {
                 if d == 1 {
-                    let slope = b_signed.checked_sub(a)?;
-                    if slope.is_zero() {
-                        continue;
-                    }
-                    if !budget.spend(size(a) + size(&slope) + size(&lead)) {
-                        return None;
-                    }
-                    if lead.div_exact(&slope).is_none() {
-                        continue;
-                    }
-                    let f = a.checked_add(&slope.times_power(var, 1)?)?;
-                    if divides(q, &f, budget)? {
+                    let slope = u.checked_sub(a)?;
+                    if let Some(f) = candidate(q, var, &lead, &sample, &[a, &slope], budget)? {
                         return Some(f);
                     }
-                } else {
-                    for c in &options[2] {
-                        for s2 in &signs {
-                            let v = c.checked_scale(s2)?;
-                            let linear = b_signed.checked_sub(&v)?.checked_scale(&half)?;
-                            let square = b_signed.checked_add(&v)?.checked_scale(&half)?.checked_sub(a)?;
-                            if square.is_zero() {
-                                continue;
-                            }
-                            if !budget.spend(size(a) + size(&linear) + size(&square)) {
-                                return None;
-                            }
-                            if lead.div_exact(&square).is_none() {
-                                continue;
-                            }
-                            let f = a
-                                .checked_add(&linear.times_power(var, 1)?)?
-                                .checked_add(&square.times_power(var, 2)?)?;
-                            if divides(q, &f, budget)? {
-                                return Some(f);
-                            }
-                        }
+                    continue;
+                }
+                for v in minus_ones {
+                    let linear = u.checked_sub(v)?.checked_scale(&half)?;
+                    let square = u.checked_add(v)?.checked_scale(&half)?.checked_sub(a)?;
+                    if let Some(f) = candidate(q, var, &lead, &sample, &[a, &linear, &square], budget)? {
+                        return Some(f);
                     }
                 }
             }
         }
     }
     None
+}
+
+/// The polynomial in `var` with these coefficients, lowest first, if it divides q. The
+/// outer `None`: the work is spent, or a number too big.
+fn candidate(
+    q: &MPoly,
+    var: usize,
+    lead: &MPoly,
+    sample: &Sample,
+    coefficients: &[&MPoly],
+    budget: &mut Budget,
+) -> Option<Option<MPoly>> {
+    let top = *coefficients.last()?;
+    if !budget.spend(coefficients.iter().map(|c| size(c)).sum::<usize>() + size(lead)) {
+        return None;
+    }
+    if top.is_zero() || !sample.passes(var, coefficients)? || lead.div_exact(top).is_none() {
+        return Some(None);
+    }
+    let mut f = MPoly::zero(q.vars());
+    for (k, c) in coefficients.iter().enumerate() {
+        f = f.checked_add(&c.times_power(var, u32::try_from(k).ok()?)?)?;
+    }
+    Some(divides(q, &f, budget)?.then_some(f))
 }
 
 /// Whether `f` divides `q` exactly; `None` when the work is spent.
@@ -256,9 +408,17 @@ fn divisor_polys(value: &MPoly, budget: &mut Budget) -> Option<Vec<MPoly>> {
     Some(all)
 }
 
+/// Whether the split found a factor besides the polynomial itself: a quadratic in one
+/// variable with no factor there is given back as its own factor, and it may still split
+/// in another variable (4a² − 4ac + c² + 2a − c + … in a, not in b).
+fn split_something(s: &Split) -> bool {
+    let itself = s.rest.is_constant() && matches!(s.factors[..], [(_, 1)]);
+    !s.content.is_constant() || !(s.factors.is_empty() || itself)
+}
+
 /// The factors of `q` found (each primitive with its multiplicity; a number is no factor):
 /// monomials, then factors of degree 1 and 2 in each variable in turn, and a polynomial
-/// in one variable by `Poly::factor`. Whatever isn't split is one factor. `None` only on
+/// Whatever isn't split is one factor. `None` only on
 /// overflow. `searched` is the variables already found to have none.
 fn partial_factors(q: &MPoly, budget: &mut Budget, searched: u32) -> Option<Vec<(MPoly, u32)>> {
     let (_, mut q) = q.primitive()?;
@@ -276,24 +436,6 @@ fn partial_factors(q: &MPoly, budget: &mut Budget, searched: u32) -> Option<Vec<
         return Some(out);
     }
     let present: Vec<usize> = (0..vars).filter(|&v| q.degree_in(v) > 0).collect();
-    if let [v] = present[..] {
-        if q.degree_in(v) <= MAX_DEGREE {
-            let coefficients: Vec<Rational> =
-                q.powers_of(v).iter().map(|c| c.lead().map_or(Rational::ZERO, |(_, c)| c.clone())).collect();
-            if let Some(found) = Poly::new(coefficients).and_then(|p| p.factor()) {
-                for (f, k) in found.factors {
-                    let mut sum = MPoly::zero(vars);
-                    for (i, c) in f.coeffs().iter().enumerate() {
-                        sum = sum.checked_add(&unit(vars, v, u32::try_from(i).ok()?).checked_scale(c)?)?;
-                    }
-                    add_factor(&mut out, &sum, k)?;
-                }
-                return Some(out);
-            }
-        }
-        add_factor(&mut out, &q, 1)?;
-        return Some(out);
-    }
     let mut searched = searched;
     for &v in &present {
         if searched & (1 << v) != 0 || q.degree_in(v) > MAX_DEGREE || budget.left == 0 {
@@ -301,7 +443,7 @@ fn partial_factors(q: &MPoly, budget: &mut Budget, searched: u32) -> Option<Vec<
         }
         let split = split_in(&q, v, budget);
         if let Some(s) = split
-            && (!s.content.is_constant() || !s.factors.is_empty())
+            && split_something(&s)
         {
             for (f, k) in s.factors {
                 add_factor(&mut out, &f, k)?;

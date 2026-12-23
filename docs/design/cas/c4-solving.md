@@ -873,7 +873,7 @@ numbers). So, for d = 1 then 2 (while the degree left allows it):
    irreducible factors. **Those factors come from the same search one variable down**
    (`partial_factors`): a polynomial in several parameters is searched for a factor of
    degree 1 or 2 in each of its variables in turn (content in the variable by `MPoly::gcd`
-   first), a polynomial in one variable is `Poly::factor`'s. The recursion ends because
+   first), a polynomial in one variable too (first written with `Poly::factor`: see the end). The recursion ends because
    every level has one variable fewer. What no search splits is taken as irreducible,
    which can only leave candidates out, never add a false one.
 3. Each choice of divisors (A of p(0), ±B of p(1), and for d = 2 ±V of p(−1)) is one
@@ -920,7 +920,7 @@ every x`). `x^3 + a*x + b` is still "not solved exactly" (no factor of degree 1 
 **As designed**, in `cas/mfactor.rs` (new): `low_degree_factors(p, var) -> Split { content,
 factors, rest }`, Kronecker's method over the other variables (design above), every factor
 found by `MPoly::div_exact`; `partial_factors` is the recursion one variable down (monomials,
-then degree 1 and 2 in each variable, a single variable by `Poly::factor`). Plugged into
+then degree 1 and 2 in each variable). Plugged into
 `high_degree` (`parametric_split`): h = p/g read as an `MPoly` through
 `fraction_free::polynomials`/`canon_of` (the atoms of the parameters, x last), each factor's
 coefficients to `add_formula_roots`.
@@ -953,3 +953,28 @@ solver's `rest` of degree ≥ 3 is still unsolved.
 ((u·x − v)(x² + w)(x − r) from 12 expressions in a, b, c, 20,000 cases); stress
 `roots_that_depend_on_parameters_are_bounded` (up to 12 parameters, big contents, many
 divisors, degree 16, powers up to 64), 0.7 s debug.
+
+**The search's cost (same day, after review).** C4l first made the full tier's
+`constrained_extrema_of_hostile_functions_of_three_variables_are_bounded` time out: the
+constrained solver asks for roots of degree 7 and 8 equations with two parameters (debug: a
+product of eight linear forms with sin(x) + y + z = 0, 9.8 s before C4l, 98 s with it, one
+call up to 18 s). Nearly all of it was `Poly::factor` on the values p(t), polynomials in one
+variable with huge coefficients (its rational roots and quadratic factors); `MAX_WORK`
+didn't count it. Two changes:
+- **One variable is searched like several** (no `Poly::factor` in `mfactor.rs`): the same
+  pruned Kronecker search, its values numbers.
+- **`Sample`: q read modulo 101 at numbers for the other variables.** A factor of degree d
+  stays one there, so with no monic factor of degree d (all 101 or 101² of them are tried)
+  there is none to look for; with some, only divisors with A·g(t)/g(0) at t are paired, and a
+  candidate must also divide q at two other sets of numbers before the division in all the
+  variables. A necessary condition, so no factor is lost by it.
+
+After: 20 s for that input (the factors now found give the constrained solver more to do),
+9 s and 4 s for its neighbors (0.9 s and 2.1 s before C4l). The roots of a few answers print
+in another order (`(x^2 - a^2)*(x^2 - b^2)`: `-a, a, -b, b`).
+
+**A missed factor, found by the 20,000 cases and fixed.** A polynomial in several parameters
+that is a quadratic in one, with no factor in it, was taken whole, though it splits in
+another (`(2a - c - b)(1 + 2a - c)` in a, b, c): the divisors it gave were too few and
+`b·x - v` was not found. Now only a real split ends the walk over the variables
+(`split_something`); the case is in `parameters.rs` and the proptest regressions file.
