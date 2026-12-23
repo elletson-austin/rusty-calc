@@ -84,15 +84,15 @@ pub enum Worked {
 #[derive(Debug, Clone, PartialEq)]
 pub enum EquilibriaList {
     /// Exact, over the whole plane. `names` are the state variables.
-    Exact { names: [String; 2], found: ExactEquilibria },
+    Exact { names: Vec<String>, found: ExactEquilibria },
     /// Found by the search in `range` (the first state variable's, then the second's):
     /// approximate, and only what was found. `eigenvalues` (real part, imaginary part) for
     /// each point.
     Found {
-        names: [String; 2],
-        range: [(f64, f64); 2],
+        names: Vec<String>,
+        range: Vec<(f64, f64)>,
         found: FoundEquilibria,
-        eigenvalues: Vec<[(f64, f64); 2]>,
+        eigenvalues: Vec<Vec<(f64, f64)>>,
     },
 }
 
@@ -247,7 +247,8 @@ fn display_of(
             if plot.kind() == crate::PlotKind::Equilibria
                 && let Some(equilibria) = plot.equilibria_of() =>
         {
-            match crate::equilibria_rows::list(equilibria, crate::DEFAULT_RANGE, crate::DEFAULT_RANGE) {
+            let ranges = vec![crate::DEFAULT_RANGE; equilibria.dimension()];
+            match crate::equilibria_rows::list(equilibria, &ranges) {
                 Ok(listed) => shown(Vec::new(), Some(Worked::Equilibria(listed))),
                 Err(message) => Display::Error(message.to_string()),
             }

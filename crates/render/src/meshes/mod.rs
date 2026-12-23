@@ -39,10 +39,7 @@ use mathcore::Point;
 use contours::contour_mesh;
 use critical::critical_mesh;
 use curves::{curve_mesh, parametric_mesh, solution_mesh};
-pub use equilibria::{
-    SADDLE_COLOR, STABLE_COLOR, STABLE_DIRECTION, UNDECIDED_COLOR, UNSTABLE_COLOR, UNSTABLE_DIRECTION,
-    kind_color,
-};
+pub use equilibria::{SADDLE_COLOR, STABLE_COLOR, UNDECIDED_COLOR, UNSTABLE_COLOR, kind_color, stable_shade};
 use equilibria::{eigenvectors_mesh, equilibria_mesh, separatrices_mesh};
 use extrema::extrema_mesh;
 use fields::{arrow_mesh, field_mesh, point_mesh, tangent_dot};

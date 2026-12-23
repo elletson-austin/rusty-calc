@@ -146,7 +146,7 @@ fn a_differential_equation_is_drawn_from_a_point_or_as_its_field() {
     // a system that uses t has no one field: only solutions and particles (5e3); one of
     // three variables x, y, z is a field in space, drawn by arrows (R3c)
     assert_eq!(subplot_choices(&d, ids[3]), [From, Particles]);
-    assert_eq!(subplot_choices(&d, ids[4]), [From, Arrows, Particles]);
+    assert_eq!(subplot_choices(&d, ids[4]), [From, Arrows, Particles, Equilibria]);
     let out = add_subplot(&d, ids[2], From, [document::DEFAULT_RANGE; 3]);
     // the range written in the system's own time (R3e, decision 7)
     assert_eq!(texts(&out.doc)[3], "    from (0, 1, 0) for t from 0 to 10", "y(0) = 1, y'(0) = 0");

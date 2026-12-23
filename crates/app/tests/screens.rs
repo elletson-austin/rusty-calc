@@ -1124,6 +1124,12 @@ fn slope_fields_and_arrows() {
     }
 }
 
+/// The color of the first plot of `kind`: its line's, which its drawing follows.
+fn color_of(harness: &Harness<'static, CalcApp>, kind: document::PlotKind) -> document::Color {
+    let doc = harness.state().session.doc();
+    doc.plots().find(|(_, p)| p.kind() == kind).expect("a plot of that kind").1.color()
+}
+
 /// Equilibria (docs/design/equilibria.md) on damped Duffing: a saddle at the origin and two
 /// stable spirals, each a dot colored by its type with its type above it, and the list in
 /// the display column; then a named field in p and q (a damped pendulum's saddles and
@@ -1154,38 +1160,45 @@ fn equilibria_dots_and_labels() {
 }
 
 /// Equilibria's eigenvector lines on damped Duffing (the mockup's B): through the saddle,
-/// its unstable direction solid orange and its stable one dashed blue; the spirals have none.
+/// its unstable direction solid in the line's color, its stable one dashed and lighter; the
+/// spirals have none.
 /// Then the same in a phase plane, y'' = y - y^3 - 0.2y' (names y and y').
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn equilibria_eigenvector_lines() {
-    use render::meshes::{STABLE_DIRECTION, UNSTABLE_DIRECTION};
+    use document::PlotKind;
+    use render::meshes::stable_shade;
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "x' = y, y' = x - x^3 - 0.2y\n    arrows normed\n    equilibria\n        eigenvectors\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         run(&mut harness, &["view xy", "range x -2 2", "range y -1.5 1.5"]);
         let flat = shot(&mut harness, "2d_equilibria_eigenvectors", scale);
-        // around the saddle at the origin (the middle of the view)
+        // around the saddle at the origin (the middle of the view): the line's own color,
+        // solid for the unstable direction and a lighter shade for the stable one
+        let row = color_of(&harness, PlotKind::Eigenvectors);
         let middle = (0.3, 0.3, 0.7, 0.7);
-        assert!(flat.count_in(UNSTABLE_DIRECTION, middle) > flat.visible(40.0), "the unstable line");
-        assert!(flat.count_in(STABLE_DIRECTION, middle) > flat.visible(20.0), "the stable line, dashed");
+        assert!(flat.count_in(row, middle) > flat.visible(40.0), "the unstable line");
+        assert!(flat.count_in(stable_shade(row), middle) > flat.visible(20.0), "the stable line, dashed");
         let file = "y'' = y - y^3 - 0.2y'\n    equilibria\n        eigenvectors\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         run(&mut harness, &["view xy", "range x -2 2", "range y -1.5 1.5"]);
         let phase = shot(&mut harness, "2d_equilibria_eigenvectors_phase", scale);
-        assert!(phase.count_in(UNSTABLE_DIRECTION, middle) > phase.visible(40.0), "the unstable line");
-        assert!(phase.count_in(STABLE_DIRECTION, middle) > phase.visible(20.0), "the stable line, dashed");
+        let row = color_of(&harness, PlotKind::Eigenvectors);
+        assert!(phase.count_in(row, middle) > phase.visible(40.0), "the unstable line");
+        assert!(phase.count_in(stable_shade(row), middle) > phase.visible(20.0), "the stable line, dashed");
     }
 }
 
 /// Equilibria's separatrices on damped Duffing (the mockup's C): the saddle's unstable
-/// branches (solid orange) curl into the two spirals, its stable ones (dashed blue) come in
-/// from the edges. Then a damped pendulum in p and q: a separatrix at each saddle of the family.
+/// branches (solid, the line's color) curl into the two spirals, its stable ones (dashed,
+/// lighter) come in from the edges. Then a damped pendulum in p and q: a separatrix at each
+/// saddle of the family.
 #[test]
 #[ignore = "needs a GPU; run with --ignored"]
 fn equilibria_separatrices() {
-    use render::meshes::{STABLE_DIRECTION, UNSTABLE_DIRECTION};
+    use document::PlotKind;
+    use render::meshes::stable_shade;
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "x' = y, y' = x - x^3 - 0.2y\n    arrows normed\n    equilibria\n        eigenvectors\n        \
@@ -1193,17 +1206,15 @@ fn equilibria_separatrices() {
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         run(&mut harness, &["view xy", "range x -2 2", "range y -1.5 1.5"]);
         let flat = shot(&mut harness, "2d_equilibria_separatrices", scale);
+        let row = color_of(&harness, PlotKind::Separatrices);
         // the unstable branches reach the spirals, near the left and right of the view
         for side in [(0.05, 0.2, 0.3, 0.8), (0.7, 0.2, 0.95, 0.8)] {
-            assert!(
-                flat.count_in(UNSTABLE_DIRECTION, side) > flat.visible(40.0),
-                "an unstable branch in {side:?}"
-            );
+            assert!(flat.count_in(row, side) > flat.visible(40.0), "an unstable branch in {side:?}");
         }
         // the stable branches reach the top and bottom edges
         for edge in [(0.0, 0.0, 1.0, 0.15), (0.0, 0.85, 1.0, 1.0)] {
             assert!(
-                flat.count_in(STABLE_DIRECTION, edge) > flat.visible(10.0),
+                flat.count_in(stable_shade(row), edge) > flat.visible(10.0),
                 "a stable branch in {edge:?}"
             );
         }
@@ -1211,8 +1222,42 @@ fn equilibria_separatrices() {
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         run(&mut harness, &["view xy", "range x -7 7", "range y -4 4"]);
         let named = shot(&mut harness, "2d_equilibria_separatrices_named", scale);
-        assert!(named.count(UNSTABLE_DIRECTION) > named.visible(200.0));
-        assert!(named.count(STABLE_DIRECTION) > named.visible(100.0));
+        let row = color_of(&harness, PlotKind::Separatrices);
+        assert!(named.count(row) > named.visible(200.0));
+        assert!(named.count(stable_shade(row)) > named.visible(100.0));
+    }
+}
+
+/// Equilibria in space (the Lorenz system, s = 10, r = 28, b = 8/3): the origin a saddle
+/// and C± saddle-foci, their dots and types in the 3D box, the eigenvector lines, the
+/// origin's unstable manifold and the stable curves of C±; then r = 0.5, one stable node.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn lorenz_equilibria_in_space() {
+    use document::PlotKind;
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let lorenz = "x' = 10*(y - x), y' = x*(28 - z) - y, z' = x*y - (8/3)*z\n    equilibria\n";
+        let scene = ["view 3d", "range x -30 30", "range y -30 30", "range z -5 50"];
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, lorenz));
+        run(&mut harness, &scene);
+        let dots = shot(&mut harness, "3d_equilibria_lorenz", scale);
+        assert!(dots.count(render::meshes::SADDLE_COLOR) > dots.visible(20.0), "the dots");
+        let file = format!("{lorenz}        eigenvectors\n");
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, &file));
+        run(&mut harness, &scene);
+        let lines = shot(&mut harness, "3d_equilibria_lorenz_eigenvectors", scale);
+        assert!(lines.count(color_of(&harness, PlotKind::Eigenvectors)) > lines.visible(40.0));
+        let file = format!("{lorenz}        separatrices\n");
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, &file));
+        run(&mut harness, &scene);
+        let traced = shot(&mut harness, "3d_equilibria_lorenz_separatrices", scale);
+        assert!(traced.count(color_of(&harness, PlotKind::Separatrices)) > traced.visible(200.0));
+        let calm = "x' = 10*(y - x), y' = x*(0.5 - z) - y, z' = x*y - (8/3)*z\n    equilibria\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, calm));
+        run(&mut harness, &["view 3d"]);
+        let node = shot(&mut harness, "3d_equilibria_stable_node", scale);
+        assert!(node.count(render::meshes::STABLE_COLOR) > node.visible(10.0), "the dot");
     }
 }
 

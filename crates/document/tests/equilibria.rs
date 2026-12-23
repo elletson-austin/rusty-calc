@@ -66,7 +66,7 @@ fn a_named_field_works_and_the_search_says_found() {
 }
 
 #[test]
-fn what_is_not_a_planar_system_is_refused_without_changing_anything() {
+fn what_is_not_a_system_of_two_or_three_is_refused_without_changing_anything() {
     let mut s = Session::default();
     for bad in
         ["equilibria(y' = y)", "equilibria(x' = y, y' = -x + t)", "equilibria()", "equilibria(z = x*y)"]
@@ -100,9 +100,8 @@ fn the_equilibria_line_goes_under_a_system_and_lists_them() {
 fn the_line_is_refused_under_what_it_does_not_draw() {
     for (row, why) in [
         ("z = x*y", "equilibria draws a field"),
-        ("y' = y", "two variables"),
+        ("y' = y", "two or three variables"),
         ("x' = y, y' = -x + t", "uses t"),
-        ("x' = y, y' = z, z' = -x", "two variables"),
     ] {
         let (doc, ids) = doc_of(&[(0, row), (1, "equilibria")]);
         match &doc.reading_of(ids[1]).unwrap().item {
@@ -117,10 +116,10 @@ fn the_line_is_refused_under_what_it_does_not_draw() {
 }
 
 #[test]
-fn the_row_offers_it_for_a_planar_system_and_plus_writes_the_line() {
+fn the_row_offers_it_for_a_system_in_the_plane_or_space_and_plus_writes_the_line() {
     let (doc, ids) = doc_of(&[(0, DUFFING), (0, "x' = y, y' = z, z' = -x"), (0, "z = x*y")]);
     assert!(subplot_choices(&doc, ids[0]).contains(&Subplot::Equilibria));
-    assert!(!subplot_choices(&doc, ids[1]).contains(&Subplot::Equilibria));
+    assert!(subplot_choices(&doc, ids[1]).contains(&Subplot::Equilibria));
     assert!(!subplot_choices(&doc, ids[2]).contains(&Subplot::Equilibria));
     let out = add_subplot(&doc, ids[0], Subplot::Equilibria, [(-10.0, 10.0); 3]);
     let id = out.value.expect("written");
@@ -199,4 +198,22 @@ fn separatrices_go_under_an_equilibria_line_too() {
     let lines: Vec<(u8, String)> =
         out.doc.entries().iter().map(|e| (e.line.indent, e.line.text.clone())).collect();
     assert_eq!(lines[3], (2, "separatrices".to_string()), "{lines:?}");
+}
+
+const LORENZ: &str = "x' = 10*(y - x), y' = x*(28 - z) - y, z' = x*y - (8/3)*z";
+
+#[test]
+fn a_system_in_space_lists_its_equilibria_and_their_types() {
+    let (doc, ids) = doc_of(&[(0, LORENZ), (1, "equilibria"), (2, "eigenvectors"), (2, "separatrices")]);
+    for id in &ids[1..] {
+        assert!(doc.plot(*id).is_some(), "{:?}", doc.reading_of(*id).unwrap().item);
+    }
+    // the command searches the 3D box; one that reaches z = 27 holds C±
+    let session = run(&["view 3d", "range x -30 30", "range y -30 30", "range z -5 50"]);
+    let lines = printed(&session, &format!("equilibria({LORENZ})")).join("\n");
+    assert!(
+        lines.contains("(x, y, z) ≈ (0, 0, 0): saddle (1-D unstable); λ ≈ -22.8277, -2.66667, 11.8277"),
+        "{lines}"
+    );
+    assert!(lines.contains("saddle-focus (2-D unstable); λ ≈ -13.8546, 0.0939556 ± 10.1945i"), "{lines}");
 }

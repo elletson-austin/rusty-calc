@@ -95,7 +95,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   critical(f)              the critical points of a surface f(x, y) in the view: (x, y), f, and
     ... max, min, saddle or test fails (D = 0); approximate: critical(x^3 - 3x + y^2)
   equilibria(F)            a system's equilibria (F = 0) and their types by J's eigenvalues: saddle,
-    ... node, spiral (stable or not); exact where it can be: equilibria(x' = y, y' = x - x^3 - 0.2y);
+    ... node, spiral (stable or not; in x, y, z focus-node, saddle-focus); exact in the plane where
+    ... it can be: equilibria(x' = y, y' = x - x^3 - 0.2y); in x, y, z found numerically;
     ... an indented equilibria under the system draws them
   extrema(f, g = c)        f's maxima and minima on the curve g = c in the view (Lagrange: (x, y), f, λ);
     ... approximate: extrema(x + y, x^2 + y^2 = 1); an indented extrema on x^2 + y^2 = 1 draws them

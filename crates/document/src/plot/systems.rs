@@ -79,7 +79,7 @@ impl Plot {
         })
     }
 
-    /// A system's equilibria (docs/design/equilibria.md): a system of two variables that
+    /// A system's equilibria (docs/design/equilibria.md): a system of two or three variables that
     /// doesn't use its time, refused when its numeric search would be too slow to run on
     /// every change of the view.
     pub fn equilibria(system: &mathcore::OdeSystem, color: Color) -> Result<Plot> {
@@ -93,7 +93,7 @@ impl Plot {
         })
     }
 
-    /// The system in the plane, for `PlotKind::Equilibria`.
+    /// The system, for `PlotKind::Equilibria`.
     #[must_use]
     pub fn equilibria_of(&self) -> Option<&Equilibria> {
         match &self.source {

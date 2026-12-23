@@ -752,7 +752,7 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
         "eigen" => Shape::Error("Usage: eigen, under a 2×2 matrix".to_string()),
         "equilibria" if rest.is_empty() => Shape::Indented { style: Style::Equilibria, own: None },
         "equilibria" => Shape::Error(
-            "Usage: equilibria, under a system of two variables (x' = y, y' = -x) or a named field".to_string(),
+            "Usage: equilibria, under a system of two or three variables (x' = y, y' = -x) or a named field".to_string(),
         ),
         "particles" => match ParticleOptions::read(rest) {
             Ok(options) => Shape::Indented { style: Style::Particles(options), own: None },

@@ -2,8 +2,8 @@
 //! `solve_stationary` can, else the numeric search; each classified by J's eigenvalues.
 
 use mathcore::{
-    Definitions, Equilibria, EquilibriumKind, ExactEquilibria, Stability, parse_definition, parse_ode_with,
-    system_of,
+    Definitions, Equilibria, EquilibriumKind, ExactEquilibria, Stability, UnstableDimension,
+    parse_definition, parse_ode_with, system_of,
 };
 
 const WINDOW: (f64, f64) = (-10.0, 10.0);
@@ -88,7 +88,7 @@ fn a_pendulum_has_families_of_saddles_and_centers() {
     assert!(kinds.contains(&EquilibriumKind::LinearCenter), "{kinds:?}");
     // in a window the family is enumerated, each point classified at its own index
     let s = system("x' = y, y' = -sin(x)");
-    let (points, cut) = s.exact_in_window(&found, (-4.0, 4.0), (-1.0, 1.0)).unwrap();
+    let (points, cut) = s.exact_in_window(&found, &[(-4.0, 4.0), (-1.0, 1.0)]).unwrap();
     assert!(!cut);
     let at: Vec<(f64, EquilibriumKind)> = points.iter().map(|p| (p.at[0], p.kind)).collect();
     assert_eq!(at.len(), 3, "{at:?}");
@@ -127,7 +127,7 @@ fn the_numeric_search_finds_and_classifies() {
     // no exact method for x' = y, y' = cos(x) - x/3 - y (cos x = x/3 has no formula)
     let s = system("x' = y, y' = cos(x) - x/3 - y");
     assert!(matches!(s.exact(), Ok(mathcore::Verdict::CantTell(_))));
-    let found = s.find(WINDOW, WINDOW).unwrap();
+    let found = s.find(&[WINDOW, WINDOW]).unwrap();
     assert!(!found.points.is_empty());
     for p in &found.points {
         assert!(p.at[1].abs() < 1e-9, "{p:?}");
@@ -136,15 +136,15 @@ fn the_numeric_search_finds_and_classifies() {
     // the same classification as the exact one where both answer
     let duffing = system("x' = y, y' = x - x^3 - 0.2y");
     let numeric: Vec<EquilibriumKind> =
-        duffing.find((-2.0, 2.0), (-2.0, 2.0)).unwrap().points.iter().map(|p| p.kind).collect();
+        duffing.find(&[(-2.0, 2.0), (-2.0, 2.0)]).unwrap().points.iter().map(|p| p.kind).collect();
     let (exact, _) = duffing
-        .exact_in_window(&duffing.exact().unwrap().into_found().unwrap(), (-2.0, 2.0), (-2.0, 2.0))
+        .exact_in_window(&duffing.exact().unwrap().into_found().unwrap(), &[(-2.0, 2.0), (-2.0, 2.0)])
         .unwrap();
     let exact: Vec<EquilibriumKind> = exact.iter().map(|p| p.kind).collect();
     assert_eq!(numeric, exact);
     // a linear center numerically too
     let center = system("x' = y, y' = -x");
-    assert_eq!(center.find(WINDOW, WINDOW).unwrap().points[0].kind, EquilibriumKind::LinearCenter);
+    assert_eq!(center.find(&[WINDOW, WINDOW]).unwrap().points[0].kind, EquilibriumKind::LinearCenter);
 }
 
 #[test]
@@ -155,28 +155,27 @@ fn what_has_no_equilibria_or_is_not_a_planar_system_says_so() {
         Equilibria::new(&ode).err().map(|e| e.to_string()).unwrap_or_default()
     };
     assert!(refused("x' = y, y' = -x + t").contains("uses t"));
-    assert!(refused("y' = y").contains("two variables"));
-    assert!(refused("x' = y, y' = z, z' = x").contains("two variables"));
+    assert!(refused("y' = y").contains("two or three variables"));
     // a bad range is an error, not a panic
-    assert!(system("x' = y, y' = -x").find((1.0, 0.0), WINDOW).is_err());
+    assert!(system("x' = y, y' = -x").find(&[(1.0, 0.0), WINDOW]).is_err());
 }
 
 #[test]
 fn eigen_directions_and_separatrices_of_a_saddle() {
     let s = system("x' = y, y' = x - x^3 - 0.2y");
-    let directions = s.directions([0.0, 0.0]);
+    let directions = s.directions(&[0.0, 0.0]);
     assert_eq!(directions.len(), 2);
     for d in &directions {
         // J v = λ v
-        let j = s.jacobian_at([0.0, 0.0]);
+        let j = s.jacobian_at(&[0.0, 0.0]);
         let jv =
             [j[0][0] * d.vector[0] + j[0][1] * d.vector[1], j[1][0] * d.vector[0] + j[1][1] * d.vector[1]];
         assert!((jv[0] - d.value * d.vector[0]).abs() < 1e-9 && (jv[1] - d.value * d.vector[1]).abs() < 1e-9);
     }
     // a spiral has no real directions
-    assert!(s.directions([1.0, 0.0]).is_empty());
-    let others = [[-1.0, 0.0], [1.0, 0.0]];
-    let branches = s.separatrices([0.0, 0.0], &others, (-2.0, 2.0), (-1.5, 1.5));
+    assert!(s.directions(&[1.0, 0.0]).is_empty());
+    let others = [vec![-1.0, 0.0], vec![1.0, 0.0]];
+    let branches = s.separatrices(&[0.0, 0.0], &others, &[(-2.0, 2.0), (-1.5, 1.5)]);
     assert_eq!(branches.len(), 4);
     assert_eq!(branches.iter().filter(|b| b.stable).count(), 2);
     for b in &branches {
@@ -184,7 +183,7 @@ fn eigen_directions_and_separatrices_of_a_saddle() {
         assert!(b.points.len() <= mathcore::MAX_SEPARATRIX_STEPS + 2);
         // the unstable branches end at a spiral (damped: they wind into it); the stable ones
         // come from outside the window
-        let end = *b.points.last().unwrap();
+        let end = b.points.last().unwrap();
         if !b.stable {
             let to_spiral =
                 others.iter().map(|p| (end[0] - p[0]).hypot(end[1] - p[1])).fold(f64::MAX, f64::min);
@@ -192,7 +191,7 @@ fn eigen_directions_and_separatrices_of_a_saddle() {
         }
     }
     // not a saddle: none
-    assert!(s.separatrices([1.0, 0.0], &others, (-2.0, 2.0), (-1.5, 1.5)).is_empty());
+    assert!(s.separatrices(&[1.0, 0.0], &others, &[(-2.0, 2.0), (-1.5, 1.5)]).is_empty());
 }
 
 #[test]
@@ -201,9 +200,9 @@ fn a_damped_pendulums_separatrices_are_smooth_and_end_in_its_spirals() {
     // jumped across the window (dt capped only by the window's side)
     let s = system("p' = q, q' = -sin(p) - q/5");
     let pi = std::f64::consts::PI;
-    let others = [[0.0, 0.0], [-2.0 * pi, 0.0], [pi, 0.0], [-3.0 * pi, 0.0]];
-    let (x, y) = ((-21.0, 21.0), (-12.0, 12.0));
-    let branches = s.separatrices([-pi, 0.0], &others, x, y);
+    let others = [[0.0, 0.0], [-2.0 * pi, 0.0], [pi, 0.0], [-3.0 * pi, 0.0]].map(|p: [f64; 2]| p.to_vec());
+    let ranges = [(-21.0, 21.0), (-12.0, 12.0)];
+    let branches = s.separatrices(&[-pi, 0.0], &others, &ranges);
     assert_eq!(branches.len(), 4);
     let ds = 42.0 / 300.0;
     for branch in &branches {
@@ -212,11 +211,114 @@ fn a_damped_pendulums_separatrices_are_smooth_and_end_in_its_spirals() {
             let step = (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]);
             assert!(step <= 10.0 * ds, "a step of {step}");
         }
-        let end = *branch.points.last().unwrap();
+        let end = branch.points.last().unwrap();
         if !branch.stable {
             let near_spiral =
                 [[0.0, 0.0], [-2.0 * pi, 0.0]].iter().any(|p| (end[0] - p[0]).hypot(end[1] - p[1]) < 0.5);
             assert!(near_spiral, "an unstable branch ends in a spiral, not at {end:?}");
+        }
+    }
+}
+
+// ---- three variables ------------------------------------------------------------------
+
+const LORENZ: &str = "x' = 10*(y - x), y' = x*(28 - z) - y, z' = x*y - (8/3)*z";
+const BOX: [(f64, f64); 3] = [(-30.0, 30.0), (-30.0, 30.0), (-5.0, 50.0)];
+
+fn found(text: &str, ranges: &[(f64, f64)]) -> Vec<(Vec<f64>, EquilibriumKind)> {
+    system(text).find(ranges).unwrap().points.into_iter().map(|p| (p.at, p.kind)).collect()
+}
+
+#[test]
+fn lorenz_has_a_saddle_between_two_saddle_foci() {
+    // Strogatz §9.2: the origin a saddle with a one-dimensional unstable manifold, C± =
+    // (±√(b(r − 1)), ±√(b(r − 1)), r − 1) with a two-dimensional one for r = 28
+    let points = found(LORENZ, &BOX);
+    let c = (8.0f64 / 3.0 * 27.0).sqrt();
+    let expected = [
+        ([-c, -c, 27.0], EquilibriumKind::SaddleFocus(UnstableDimension::Two)),
+        ([0.0, 0.0, 0.0], EquilibriumKind::SpaceSaddle(UnstableDimension::One)),
+        ([c, c, 27.0], EquilibriumKind::SaddleFocus(UnstableDimension::Two)),
+    ];
+    assert_eq!(points.len(), 3, "{points:?}");
+    for ((at, kind), (want, want_kind)) in points.iter().zip(expected) {
+        assert!(at.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9), "{at:?} {want:?}");
+        assert_eq!(*kind, want_kind, "{at:?}");
+    }
+    // the origin's eigenvalues: −b, and (−(σ+1) ± √((σ+1)² + 4σ(r−1)))/2
+    let values = system(LORENZ).eigenvalues_at(&[0.0, 0.0, 0.0]);
+    let root = (121.0f64 + 40.0 * 27.0).sqrt();
+    let want = [(-11.0 - root) / 2.0, -8.0 / 3.0, (-11.0 + root) / 2.0];
+    for ((re, im), want) in values.iter().zip(want) {
+        assert!((re - want).abs() < 1e-9 && *im == 0.0, "{values:?}");
+    }
+    // below r = 1 the origin is all there is, and stable
+    let calm = found("x' = 10*(y - x), y' = x*(0.5 - z) - y, z' = x*y - (8/3)*z", &BOX);
+    assert_eq!(calm, [(vec![0.0, 0.0, 0.0], EquilibriumKind::Node(Stability::Stable))]);
+}
+
+#[test]
+fn every_kind_in_space_is_told_by_its_eigenvalues() {
+    use EquilibriumKind::{Degenerate, FocusNode, ImaginaryPair, Node, SaddleFocus, SpaceSaddle};
+    use Stability::{Stable, Unstable};
+    use UnstableDimension::{One, Two};
+    let cube = [(-2.0, 2.0); 3];
+    let cases = [
+        ("x' = -x, y' = -2y, z' = -3z", Node(Stable)),
+        ("x' = x, y' = 2y, z' = 3z", Node(Unstable)),
+        // repeated: J = -I, and a Jordan block
+        ("x' = -x, y' = -y, z' = -z", Node(Stable)),
+        ("x' = -x + y, y' = -y + z, z' = -z", Node(Stable)),
+        ("x' = -x + y, y' = -x - y, z' = -z", FocusNode(Stable)),
+        ("x' = x + y, y' = -x + y, z' = 2z", FocusNode(Unstable)),
+        ("x' = x, y' = -y, z' = -2z", SpaceSaddle(One)),
+        ("x' = x, y' = 2y, z' = -z", SpaceSaddle(Two)),
+        ("x' = -x + y, y' = -x - y, z' = z", SaddleFocus(One)),
+        ("x' = x + y, y' = -x + y, z' = -z", SaddleFocus(Two)),
+        ("x' = y, y' = -x, z' = -z", ImaginaryPair),
+        ("x' = x, y' = y, z' = -z^3", Degenerate),
+    ];
+    for (text, kind) in cases {
+        let points = found(text, &cube);
+        assert_eq!(points.len(), 1, "{text}: {points:?}");
+        assert_eq!(points[0].1, kind, "{text}");
+    }
+    assert_eq!(ImaginaryPair.label(), "imaginary pair: can't tell");
+    assert!(ImaginaryPair.reason().is_some_and(|r| r.contains("doesn't decide")));
+}
+
+#[test]
+fn a_third_order_equation_has_equilibria_in_its_phase_space() {
+    let s = system("y''' = -y'' - 2y' - y + y^3");
+    assert_eq!(s.names, ["y", "y'", "y''"]);
+    let at: Vec<f64> = s.find(&[(-2.0, 2.0); 3]).unwrap().points.iter().map(|p| p.at[0]).collect();
+    assert_eq!(at.len(), 3, "{at:?}");
+}
+
+#[test]
+fn a_saddle_in_space_has_its_one_dimensional_manifold_traced() {
+    let s = system(LORENZ);
+    let points = s.find(&BOX).unwrap().points;
+    let others: Vec<Vec<f64>> = vec![points[0].at.clone(), points[2].at.clone()];
+    // the origin: the unstable manifold is the curve (both branches go out along it)
+    let branches = s.separatrices(&[0.0, 0.0, 0.0], &others, &BOX);
+    assert_eq!(branches.len(), 2);
+    for b in &branches {
+        assert!(!b.stable);
+        assert!(b.points.len() > 100 && b.points.len() <= mathcore::MAX_SEPARATRIX_STEPS + 2);
+    }
+    // C+: the unstable manifold is a surface, so the curve traced is the stable one
+    let branches = s.separatrices(&points[2].at, &others[..1], &BOX);
+    assert_eq!(branches.len(), 2);
+    assert!(branches.iter().all(|b| b.stable));
+    // J v = λ v at the origin
+    let j = s.jacobian_at(&[0.0, 0.0, 0.0]);
+    let directions = s.directions(&[0.0, 0.0, 0.0]);
+    assert_eq!(directions.len(), 3);
+    for d in directions {
+        for (row, v) in j.iter().zip(&d.vector) {
+            let jv: f64 = row.iter().zip(&d.vector).map(|(a, b)| a * b).sum();
+            assert!((jv - d.value * v).abs() < 1e-9, "{d:?}");
         }
     }
 }

@@ -220,7 +220,7 @@ fn equilibria_math(listed: &EquilibriaList, shown: &Shown) -> Math {
 fn equilibria_rows(listed: &EquilibriaList, shown: &Shown) -> Vec<Math> {
     let text = |s: &str| Math::atom(AtomKind::Upright, s);
     let names =
-        |names: &[String; 2]| Math::tuple(names.iter().map(|n| Math::atom(AtomKind::Ident, n)).collect());
+        |names: &[String]| Math::tuple(names.iter().map(|n| Math::atom(AtomKind::Ident, n)).collect());
     let lambda = || Math::atom(AtomKind::Ident, "λ");
     match listed {
         EquilibriaList::Exact { names: state, found } => {
@@ -258,15 +258,19 @@ fn equilibria_rows(listed: &EquilibriaList, shown: &Shown) -> Vec<Math> {
         EquilibriaList::Found { names: state, found, eigenvalues, .. } => {
             let mut rows = vec![text(&document::equilibria_rows::header(listed))];
             for (point, values) in found.points.iter().zip(eigenvalues) {
-                let at = point.at.map(|v| Math::atom(AtomKind::Number, &document::format_g(v, 6)));
+                let at: Vec<Math> = point
+                    .at
+                    .iter()
+                    .map(|&v| Math::atom(AtomKind::Number, &document::format_g(v, 6)))
+                    .collect();
                 rows.push(Math::row(vec![
                     names(state),
                     Math::atom(AtomKind::Relation, "≈"),
-                    Math::tuple(at.to_vec()),
+                    Math::tuple(at),
                     text(&format!(": {}, ", document::equilibria_rows::kind_words(point.kind))),
                     lambda(),
                     Math::atom(AtomKind::Relation, "≈"),
-                    text(&document::equilibria_rows::approximate_eigenvalues(*values)),
+                    text(&document::equilibria_rows::approximate_eigenvalues(values)),
                 ]));
             }
             rows

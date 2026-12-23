@@ -136,6 +136,7 @@ pub use derivatives::taylor::{MAX_TAYLOR_ORDER, taylor};
 pub use equilibria::{
     Direction, Equilibria, EquilibriumKind, ExactEquilibria, ExactEquilibrium, ExactEquilibriumOutcome,
     FoundEquilibria, FoundEquilibrium, MAX_SEPARATRIX_SADDLES, MAX_SEPARATRIX_STEPS, Separatrix, Stability,
+    UnstableDimension,
 };
 pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS};
 pub use matrix::eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};

@@ -1920,15 +1920,15 @@ fn equilibria_of_hostile_systems_answer_or_refuse_on_half_the_stack() {
                 return;
             };
             let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return };
-            let window = (-10.0, 10.0);
+            let ranges = vec![(-10.0, 10.0); equilibria.dimension()];
             if let Some(exact) = equilibria.exact().ok().and_then(mathcore::Verdict::into_found) {
-                let _ = equilibria.exact_in_window(&exact, window, window);
+                let _ = equilibria.exact_in_window(&exact, &ranges);
             }
-            if let Ok(found) = equilibria.find(window, window) {
-                let at: Vec<[f64; 2]> = found.points.iter().map(|p| p.at).collect();
+            if let Ok(found) = equilibria.find(&ranges) {
+                let at: Vec<Vec<f64>> = found.points.iter().map(|p| p.at.clone()).collect();
                 for p in at.iter().take(mathcore::MAX_SEPARATRIX_SADDLES) {
-                    let _ = equilibria.directions(*p);
-                    for branch in equilibria.separatrices(*p, &at, window, window) {
+                    let _ = equilibria.directions(p);
+                    for branch in equilibria.separatrices(p, &at, &ranges) {
                         assert!(branch.points.len() <= mathcore::MAX_SEPARATRIX_STEPS + 2);
                     }
                 }
@@ -2107,6 +2107,39 @@ fn ordinary_functions_at_hostile_matrices_answer_or_refuse_on_half_the_stack() {
             }
             if let Ok(e) = mathcore::parse_with(&call, &defs) {
                 assert!(depth(&e) <= MAX_DEPTH);
+            }
+        });
+    }
+}
+
+#[test]
+fn equilibria_of_hostile_systems_in_space_answer_or_refuse_on_half_the_stack() {
+    // as in the plane: deep rates, many points, a line of equilibria, entries at the ends of
+    // the floats; the search, the directions and the separatrices, all bounded
+    let deep = format!("{}x*y*z{}", "sin(".repeat(60), ")".repeat(60));
+    let systems = vec![
+        format!("x' = {deep}, y' = y - x, z' = z - y"),
+        "x' = sin(x), y' = sin(y), z' = sin(z)".to_string(),
+        "x' = x - y, y' = y - x, z' = z".to_string(),
+        "x' = 1e300*x, y' = -1e300*y, z' = 1e-300*z".to_string(),
+        "x' = 0, y' = 0, z' = 0".to_string(),
+        "x' = x^2000 - 1, y' = y/0, z' = z".to_string(),
+    ];
+    for text in systems {
+        on_stack(1 << 19, 60, move || {
+            let Ok(system) = mathcore::parse_ode_with(&text, &mathcore::Definitions::default()) else {
+                return;
+            };
+            let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return };
+            let ranges = [(-10.0, 10.0); 3];
+            let _ = equilibria.exact();
+            let Ok(found) = equilibria.find(&ranges) else { return };
+            let at: Vec<Vec<f64>> = found.points.iter().map(|p| p.at.clone()).collect();
+            for p in at.iter().take(mathcore::MAX_SEPARATRIX_SADDLES) {
+                let _ = equilibria.directions(p);
+                for branch in equilibria.separatrices(p, &at, &ranges) {
+                    assert!(branch.points.len() <= mathcore::MAX_SEPARATRIX_STEPS + 2);
+                }
             }
         });
     }

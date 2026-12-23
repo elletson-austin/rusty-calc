@@ -58,7 +58,7 @@ pub enum PlotKind {
     Morph,
     /// `eigen` under a 2×2 matrix (Step 9f): its real eigenvector lines, each with its λ.
     Eigen,
-    /// `equilibria` under a system of two variables: a dot at each equilibrium, labelled by
+    /// `equilibria` under a system of two or three variables: a dot at each equilibrium, labelled by
     /// its type (docs/design/equilibria.md). Exact over the plane where F = 0 can be solved,
     /// else searched over the region drawn. Built by `Plot::equilibria`.
     Equilibria,

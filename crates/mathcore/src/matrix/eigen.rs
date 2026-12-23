@@ -374,3 +374,136 @@ impl fmt::Display for Eigen {
         f.write_str(&text)
     }
 }
+
+// ---- a 3×3 matrix of numbers (equilibria in space, docs/design/equilibria.md) ----------
+
+/// Bisection steps for the cubic's real root: enough to reach two adjacent floats.
+const MAX_BISECTIONS: usize = 200;
+/// A value this small, in a matrix scaled to entries of at most 1, is rounding.
+const ROUNDING: f64 = 1e-13;
+/// A cross product of two rows of A − λI this short (entries scaled to at most 1) says the
+/// rows are parallel: the rank is at most 1.
+const PARALLEL: f64 = 1e-7;
+
+/// The largest entry's size; 1 for the zero matrix.
+fn entry_size(m: &[[f64; 3]; 3]) -> f64 {
+    let size = m.iter().flatten().fold(0.0f64, |s, e| s.max(e.abs()));
+    if size > 0.0 { size } else { 1.0 }
+}
+
+/// The eigenvalues of a 3×3 matrix of numbers, (real part, imaginary part) each: the real
+/// ones first, smallest first, then a complex pair with its negative imaginary part first.
+/// All NaN when an entry isn't finite.
+///
+/// The roots of λ³ − T λ² + M λ − D (trace, principal minors, determinant), on the matrix
+/// scaled to entries of at most 1: a repeated root from the derivative's zeros (where it
+/// is exact to rounding), else one real root by bisection and the other two from the
+/// quadratic left over.
+#[must_use]
+pub fn eigenvalues3(matrix: &[[f64; 3]; 3]) -> [(f64, f64); 3] {
+    if !matrix.iter().flatten().all(|e| e.is_finite()) {
+        return [(f64::NAN, 0.0); 3];
+    }
+    let size = entry_size(matrix);
+    let m = matrix.map(|row| row.map(|e| e / size));
+    let minor = |i: usize, j: usize| m[i][i] * m[j][j] - m[i][j] * m[j][i];
+    let determinant = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    // λ³ + a λ² + b λ + c
+    let a = -(m[0][0] + m[1][1] + m[2][2]);
+    let b = minor(0, 1) + minor(0, 2) + minor(1, 2);
+    let c = -determinant;
+    cubic_roots(a, b, c).map(|(re, im)| (re * size, im * size))
+}
+
+/// The roots of x³ + a x² + b x + c, in `eigenvalues3`'s order.
+fn cubic_roots(a: f64, b: f64, c: f64) -> [(f64, f64); 3] {
+    let p = |x: f64| ((x + a) * x + b) * x + c;
+    let sorted = |mut roots: [f64; 3]| {
+        roots.sort_by(f64::total_cmp);
+        roots.map(|r| (r, 0.0))
+    };
+    // a repeated root is a root of p′ = 3x² + 2a x + b too
+    let spread = a * a - 3.0 * b;
+    if spread.abs() <= ROUNDING {
+        let x = -a / 3.0;
+        if p(x).abs() <= ROUNDING {
+            return sorted([x; 3]);
+        }
+    } else if spread > 0.0 {
+        for x in [(-a - spread.sqrt()) / 3.0, (-a + spread.sqrt()) / 3.0] {
+            if p(x).abs() <= ROUNDING {
+                return sorted([x, x, -a - 2.0 * x]);
+            }
+        }
+    }
+    // Cauchy's bound: p(−bound) < 0 < p(bound)
+    let bound = 1.0 + a.abs().max(b.abs()).max(c.abs());
+    let (mut lo, mut hi) = (-bound, bound);
+    for _ in 0..MAX_BISECTIONS {
+        let middle = 0.5 * (lo + hi);
+        if middle <= lo || middle >= hi {
+            break;
+        }
+        if p(middle) < 0.0 {
+            lo = middle;
+        } else {
+            hi = middle;
+        }
+    }
+    let r = 0.5 * (lo + hi);
+    // x² + s x + q is what (x − r) leaves
+    let s = a + r;
+    let q = b + r * s;
+    let discriminant = s * s - 4.0 * q;
+    if discriminant >= 0.0 {
+        // the root away from cancellation, then the other from the product
+        let far = -0.5 * (s + discriminant.sqrt().copysign(s));
+        let near = if far == 0.0 { 0.0 } else { q / far };
+        sorted([r, far, near])
+    } else {
+        let (re, im) = (-0.5 * s, 0.5 * (-discriminant).sqrt());
+        [(r, 0.0), (re, -im), (re, im)]
+    }
+}
+
+/// Unit vectors spanning the eigenvectors of the real eigenvalue `value` of a 3×3 matrix of
+/// numbers: one for a line, two for a plane, the three axes when the matrix is `value`·I.
+#[must_use]
+pub fn eigenvectors3(matrix: &[[f64; 3]; 3], value: f64) -> Vec<[f64; 3]> {
+    if !(matrix.iter().flatten().all(|e| e.is_finite()) && value.is_finite()) {
+        return Vec::new();
+    }
+    let size = entry_size(matrix).max(value.abs());
+    let mut rows = matrix.map(|row| row.map(|e| e / size));
+    for (i, row) in rows.iter_mut().enumerate() {
+        row[i] -= value / size;
+    }
+    let cross = |u: [f64; 3], v: [f64; 3]| {
+        [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+    };
+    let length = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let unit = |v: [f64; 3]| {
+        let n = length(v);
+        v.map(|e| e / n)
+    };
+    let longest = |vectors: [[f64; 3]; 3]| {
+        vectors.into_iter().fold([0.0; 3], |best, v| if length(v) > length(best) { v } else { best })
+    };
+    // two independent rows: the eigenvector is at right angles to both
+    let across = longest([cross(rows[0], rows[1]), cross(rows[0], rows[2]), cross(rows[1], rows[2])]);
+    if length(across) > PARALLEL {
+        return vec![unit(across)];
+    }
+    let row = longest(rows);
+    if length(row) <= PARALLEL {
+        return vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    }
+    // rank 1: the plane at right angles to the row, from the axis least along it
+    let least = (0..3).min_by(|&i, &j| row[i].abs().total_cmp(&row[j].abs())).unwrap_or(0);
+    let mut axis = [0.0; 3];
+    axis[least] = 1.0;
+    let first = unit(cross(row, axis));
+    vec![first, unit(cross(row, first))]
+}

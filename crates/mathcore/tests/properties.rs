@@ -3892,12 +3892,12 @@ proptest! {
         let system = mathcore::parse_ode_with(&text, &Definitions::default()).unwrap();
         let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return Ok(()) };
         let range = (lo, lo + width);
-        let found = equilibria.find(range, range).unwrap();
+        let found = equilibria.find(&[range, range]).unwrap();
         let (fp, fq) = (compile(&system.rates()[0], &["x", "y"]).unwrap(), compile(&system.rates()[1], &["x", "y"]).unwrap());
         let largest = range.0.abs().max(range.1.abs()).max(1.0).powi(2);
         let bound = |c: &[i64]| 1.0 + c.iter().map(|c| c.unsigned_abs() as f64).sum::<f64>() * largest + 1.0 / 7.0;
         for point in &found.points {
-            let [x, y] = point.at;
+            let [x, y] = point.at[..] else { unreachable!() };
             prop_assert!(x >= range.0 && x <= range.1 && y >= range.0 && y <= range.1, "{}: {:?}", text, point.at);
             let tolerance = 1.01e-7 * (bound(&c[..6]) + bound(&c[6..]));
             prop_assert!(fp.eval(&point.at).abs() <= tolerance, "{}: x' at {:?}", text, point.at);
@@ -4222,6 +4222,114 @@ proptest! {
                 || s.everything.is_some()
                 || !s.cases.is_empty();
             prop_assert!(listed, "{}: found nothing, yet all of them", text);
+        }
+    }
+}
+
+// Equilibria in space (equilibria.md, "as built": three variables).
+
+/// The kind a linear system's origin has, from whole numbers alone (det ≠ 0): T, M and D of
+/// λ³ − T λ² + M λ − D, by Routh–Hurwitz, and the cubic's discriminant for a complex pair.
+fn kind_of_linear(t: i64, m: i64, d: i64) -> mathcore::EquilibriumKind {
+    use mathcore::EquilibriumKind::{FocusNode, ImaginaryPair, Node, SaddleFocus, SpaceSaddle};
+    use mathcore::Stability::{Stable, Unstable};
+    use mathcore::UnstableDimension::{One, Two};
+    if m > 0 && t * m == d {
+        return ImaginaryPair;
+    }
+    let positive = match d < 0 {
+        true if t < 0 && t * m - d < 0 => 0,
+        true => 2,
+        false if t > 0 && t * m - d > 0 => 3,
+        false => 1,
+    };
+    let (a, b, c) = (-t, m, -d);
+    let pair = a * a * b * b - 4 * b * b * b - 4 * a * a * a * c - 27 * c * c + 18 * a * b * c < 0;
+    match (positive, pair) {
+        (0, false) => Node(Stable),
+        (0, true) => FocusNode(Stable),
+        (3, false) => Node(Unstable),
+        (3, true) => FocusNode(Unstable),
+        (1, false) => SpaceSaddle(One),
+        (1, true) => SaddleFocus(One),
+        (_, false) => SpaceSaddle(Two),
+        (_, true) => SaddleFocus(Two),
+    }
+}
+
+proptest! {
+    /// A linear system in space, x′ = A·x with det A ≠ 0: the search finds the origin, its
+    /// kind is the one the whole numbers give, the eigenvalues add up to the trace and
+    /// multiply to the determinant, and each direction has J·v = λ·v.
+    #[test]
+    fn linear_equilibria_in_space_have_the_kind_and_eigenpairs_of_their_matrix(
+        a in prop::collection::vec(-3i64..4, 9),
+    ) {
+        let m = |i: usize, j: usize| a[3 * i + j];
+        let minor = |i: usize, j: usize| m(i, i) * m(j, j) - m(i, j) * m(j, i);
+        let t = m(0, 0) + m(1, 1) + m(2, 2);
+        let principal = minor(0, 1) + minor(0, 2) + minor(1, 2);
+        let d = m(0, 0) * (m(1, 1) * m(2, 2) - m(1, 2) * m(2, 1))
+            - m(0, 1) * (m(1, 0) * m(2, 2) - m(1, 2) * m(2, 0))
+            + m(0, 2) * (m(1, 0) * m(2, 1) - m(1, 1) * m(2, 0));
+        if d == 0 {
+            return Ok(()); // no isolated equilibrium
+        }
+        let rate = |i: usize| format!("({})*x + ({})*y + ({})*z", m(i, 0), m(i, 1), m(i, 2));
+        let text = format!("x' = {}, y' = {}, z' = {}", rate(0), rate(1), rate(2));
+        let system = mathcore::parse_ode_with(&text, &Definitions::default()).unwrap();
+        let equilibria = mathcore::Equilibria::new(&system).unwrap();
+        let found = equilibria.find(&[(-2.0, 3.0); 3]).unwrap();
+        prop_assert_eq!(found.points.len(), 1, "{}", text);
+        let at = &found.points[0].at;
+        prop_assert!(at.iter().all(|c| c.abs() < 1e-9), "{}: {:?}", text, at);
+        prop_assert_eq!(found.points[0].kind, kind_of_linear(t, principal, d), "{}", text);
+
+        let values = equilibria.eigenvalues_at(at);
+        let sum: f64 = values.iter().map(|v| v.0).sum();
+        prop_assert!((sum - t as f64).abs() < 1e-6, "{}: {:?}", text, values);
+        let product = values.iter().fold((1.0f64, 0.0f64), |(re, im), &(a, b)| {
+            (re * a - im * b, re * b + im * a)
+        });
+        prop_assert!((product.0 - d as f64).abs() < 1e-6 && product.1.abs() < 1e-6, "{}: {:?}", text, values);
+
+        let j = equilibria.jacobian_at(at);
+        let directions = equilibria.directions(at);
+        prop_assert!(!directions.is_empty(), "{}: a cubic has a real root", text);
+        for direction in directions {
+            let v = &direction.vector;
+            prop_assert!((v.iter().map(|x| x * x).sum::<f64>() - 1.0).abs() < 1e-9);
+            for (row, x) in j.iter().zip(v) {
+                let jv: f64 = row.iter().zip(v).map(|(a, b)| a * b).sum();
+                prop_assert!((jv - direction.value * x).abs() < 1e-6, "{}: {:?}", text, direction);
+            }
+        }
+    }
+
+    /// The numeric search's equilibria in space are in the box, and F is near 0 there, within
+    /// the search's own test (as in the plane).
+    #[test]
+    fn found_equilibria_in_space_are_in_the_box_where_the_field_is_zero(
+        c in prop::collection::vec(-3i64..4, 12),
+    ) {
+        let text = format!(
+            "x' = ({})*x^2 + ({})*y + ({})*z + ({}), y' = ({})*x + ({})*y*z + ({}) + sin(z)/7, \
+             z' = ({})*z + ({})*x*y + ({})*y^2 + ({})*x + ({})",
+            c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11]
+        );
+        let system = mathcore::parse_ode_with(&text, &Definitions::default()).unwrap();
+        let equilibria = mathcore::Equilibria::new(&system).unwrap();
+        let ranges = [(-4.0, 4.0); 3];
+        let found = equilibria.find(&ranges).unwrap();
+        prop_assert_eq!(&equilibria.find(&ranges).unwrap(), &found);
+        // each rate is at most four terms of |c| ≤ 3 times a monomial ≤ 16, plus sin's 1/7
+        let tolerance = 1.01e-7 * (1.0 + 4.0 * 3.0 * 16.0 + 1.0);
+        for point in &found.points {
+            prop_assert!(point.at.iter().all(|v| (-4.0..=4.0).contains(v)), "{}: {:?}", text, point.at);
+            for rate in system.rates() {
+                let value = compile(rate, &["x", "y", "z"]).unwrap().eval(&point.at);
+                prop_assert!(value.abs() <= tolerance, "{}: {} at {:?}", text, value, point.at);
+            }
         }
     }
 }
