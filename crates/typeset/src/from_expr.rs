@@ -103,7 +103,27 @@ fn binary(ctx: &mut Ctx, op: BinOp, left: &Expr, right: &Expr, depth: usize) -> 
         return build::sub(l, r);
     }
     let l = convert(ctx, left, depth + 1);
-    let r = convert(ctx, right, depth + 1);
+    // an exact exponent that isn't whole is its fraction, as it prints: x^(1/4), not x^0.25
+    let fraction = match right {
+        Expr::Num(n) if op == BinOp::Pow => n.fraction_text(),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => None,
+    };
+    let r = match fraction {
+        Some(text) => build::written(&text),
+        None => convert(ctx, right, depth + 1),
+    };
     match op {
         BinOp::Add => build::add(l, r),
         BinOp::Sub => build::sub(l, r),

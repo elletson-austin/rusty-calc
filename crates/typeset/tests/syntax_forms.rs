@@ -118,3 +118,20 @@ fn tuples_matrices_entries_guards_and_pieces() {
         ("{x < 0: -x, x}", "cases{−x if x<0; x if otherwise}"),
     ]);
 }
+
+/// A negated factor after a sign takes parentheses: never two signs in a row.
+#[test]
+fn a_sign_before_a_negated_factor_takes_parentheses() {
+    check(&[
+        ("-x*y", "−xy"),
+        ("1 - (-x)*y", "1−(−x)y"),
+        ("1 + (-x)*y", "1+(−x)y"),
+        ("1 - (-x)*y*z", "1−(−x)yz"),
+        ("1 - ((-x)*y + z)", "1−(−xy+z)"),
+        ("z + ((-x)*y + 1)", "z+(−x)y+1"),
+        ("-((-x)*y)", "−(−x)y"),
+        ("-(-x)", "−(−x)"),
+        ("1 - (-x)", "1−(−x)"),
+        ("1 - (-x)*sin(t)*z", "1−(−x) sin(t) z"),
+    ]);
+}

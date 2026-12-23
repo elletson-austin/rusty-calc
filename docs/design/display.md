@@ -339,3 +339,11 @@ editor's note writes it, `z = 2.5 + 0.5(x − 2) + y − 4`, then the line's gua
 `tangent at …` still shows nothing, like every line that draws the row above (its note has
 the plane). Tests: `document/tests/tangent.rs`; screenshot `a_tangent_rows_display_is_its_plane`
 (`display_column_tangent_*.png`).
+
+## Signs and exponents (round 25)
+
+The column shows what was written, so a negated factor after a sign keeps its parentheses:
+`1 - (-x)*y` is 1 − (−x)y, never 1 − −xy; −(−x) likewise. Alone it stays −xy. In a worked-out
+result an exact exponent that isn't whole is its fraction (x^(¼), as a small stacked
+fraction), as the text prints it; not a fourth root, since no convention here asks for one.
+An exponent the user typed as `0.25` shows as typed.

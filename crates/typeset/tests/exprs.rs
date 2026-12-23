@@ -99,3 +99,12 @@ fn exprs_show_a_logs_exact_argument_as_a_fraction() {
     assert_eq!(shown("ln(1.5)"), "ln({3}/{2})");
     assert_eq!(shown("ln(x)"), "ln x");
 }
+
+/// An exact exponent is its fraction, as it prints as text: x^(1/4), not x^0.25.
+#[test]
+fn an_exponent_is_shown_as_its_fraction() {
+    assert_eq!(shown("x^(1/4)"), "x^{{1}/{4}}");
+    assert_eq!(shown("x^(-3/2)"), "x^{−{3}/{2}}");
+    assert_eq!(shown("x^0.5"), "x^{{1}/{2}}");
+    assert_eq!(shown("x^approx(0.5)"), "x^{0.5}");
+}

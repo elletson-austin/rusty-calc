@@ -25,11 +25,14 @@ pub(crate) struct Piece {
     /// (`sin(t)*t` as `sin tt`), so a factor, an exponent or a `!` after it takes this one,
     /// `sin(t) t`.
     pub closed: Option<Box<Math>>,
+    /// The same piece as it's shown after a sign, when it starts with a negated factor:
+    /// `(-x)*y` alone is −xy, and after `1 −` it is (−x)y, never 1 − −xy.
+    pub signed: Option<Box<Piece>>,
 }
 
 impl Piece {
     pub(crate) fn new(math: Math, prec: u8) -> Piece {
-        Piece { math, prec, closed: None }
+        Piece { math, prec, closed: None, signed: None }
     }
 
     /// This piece's display with nothing open on its right, for something to follow it.
@@ -180,13 +183,33 @@ pub(crate) fn minus() -> Math {
     symbol("−")
 }
 
-pub(crate) fn add(left: Piece, right: Piece) -> Piece {
-    Piece::new(row_of(vec![left.math, op("+"), wrapped(right, ADD)]), ADD)
+/// `piece` as it's written right after a sign: one that would start with a second sign
+/// takes parentheses, around the negated factor. A sum is wrapped or not by the caller.
+fn after_sign(piece: Piece) -> Piece {
+    match piece.signed {
+        Some(signed) => *signed,
+        None if piece.prec == NEG => Piece::new(wrapped(piece, ATOM), ATOM),
+        None => piece,
+    }
 }
 
-pub(crate) fn sub(left: Piece, right: Piece) -> Piece {
-    let right = if right.prec <= ADD || right.prec == NEG { wrapped(right, ATOM) } else { right.math };
-    Piece::new(row_of(vec![left.math, op("−"), right]), ADD)
+pub(crate) fn add(mut left: Piece, right: Piece) -> Piece {
+    let right = after_sign(right);
+    let signed = left.signed.take().map(|l| Box::new(add(*l, right.clone())));
+    let math = row_of(vec![left.math, op("+"), wrapped(right, ADD)]);
+    Piece { signed, ..Piece::new(math, ADD) }
+}
+
+pub(crate) fn sub(mut left: Piece, right: Piece) -> Piece {
+    // a sum, or a negation, goes in parentheses whole
+    let right = if right.prec <= ADD || right.prec == NEG {
+        Piece::new(wrapped(right, ATOM), ATOM)
+    } else {
+        after_sign(right)
+    };
+    let signed = left.signed.take().map(|l| Box::new(sub(*l, right.clone())));
+    let math = row_of(vec![left.math, op("−"), right.math]);
+    Piece { signed, ..Piece::new(math, ADD) }
 }
 
 /// Whether a display's first (or last) leaf is of this kind.
@@ -222,7 +245,13 @@ fn is_word(atom: &crate::math::Atom) -> bool {
 
 /// `a·b`: written side by side, with a dot where two numbers would run together, and a thin
 /// space beside a function's name.
-pub(crate) fn mul(left: Piece, right: Piece) -> Piece {
+pub(crate) fn mul(mut left: Piece, right: Piece) -> Piece {
+    // what this product looks like after a sign: its first factor in parentheses if negated
+    let signed_left = match left.signed.take() {
+        Some(signed) => Some(*signed),
+        None => (left.prec == NEG).then(|| after_sign(left.clone())),
+    };
+    let signed = signed_left.map(|l| Box::new(mul(l, right.clone())));
     // a call closed to make room (`sin(t) t`) keeps a space, as `sin t` had one
     let was_open = left.closed.is_some() && left.prec >= MUL;
     let left = wrapped(left.closed(), MUL);
@@ -243,7 +272,7 @@ pub(crate) fn mul(left: Piece, right: Piece) -> Piece {
     };
     // `x sin t` is still open on its right, as `sin t` is
     let closed = right_closed.filter(|_| right_bare).map(|c| Box::new(product(*c)));
-    Piece { closed, ..Piece::new(product(right), MUL) }
+    Piece { closed, signed, ..Piece::new(product(right), MUL) }
 }
 
 pub(crate) fn div(left: Piece, right: Piece) -> Piece {
@@ -255,6 +284,8 @@ pub(crate) fn pow(base: Piece, exponent: Piece) -> Piece {
 }
 
 pub(crate) fn neg(operand: Piece) -> Piece {
+    // −(−x), and −(−x)y: never two signs in a row
+    let operand = if operand.prec >= MUL { after_sign(operand) } else { operand };
     let closed = operand.closed.clone().filter(|_| operand.prec >= MUL);
     let negated = |math: Math| row_of(vec![minus(), math]);
     let closed = closed.map(|c| Box::new(negated(*c)));
