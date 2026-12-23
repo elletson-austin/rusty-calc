@@ -4673,8 +4673,8 @@ proptest! {
     }
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 16, ..ProptestConfig::default() })]
+proptest_divided! {
+    16;
 
     /// f a function of the circle's own equation is constant on it: the extrema form a
     /// curve and none is listed. f = x on the same circle has its two points and no curve.
