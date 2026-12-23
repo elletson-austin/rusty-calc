@@ -1080,3 +1080,15 @@ tell). Not looked at: `regions.rs`, `readout.rs`, `curves.rs`, `extrema.rs`, the
 widgets and viewport, typeset. **Found** (test ignored in `app/tests/mutants_text.rs`):
 `syntax::word` leaves the second of two run-together names uncolored (`xy`, `xsin(x)`),
 because the tokenizer's implicit `*` shares its position.
+
+**O8j typeset as built (2026-12-23).** Tests only (`crates/typeset/tests/mutants_layout.rs`,
+`layout_numbers.txt`, `mutants_caps.rs`). The layout's numbers are held whole: every glyph,
+rule and stroke of 39 displays, with metrics in which each character has its own size. The
+rest: the depth cap through every kind of child of `Expr` and `Syntax`, the node and display
+caps at their exact values, `atom_count` and `depth_up_to` per variant, the forms of a product
+and a difference, names with subscripts. `cargo mutants -p typeset` (21 min at -j 3): 631
+mutants, 77 unviable, 547 of the other 554 caught (was 47% on the full run), 7 left, all
+equivalent: `Boxed::put`'s width (every caller sets the width afterwards), `fraction`'s two
+`max`es against the bar (the numerator and denominator already reach past it, three
+mutants), `scripts`' `room < want` against `<=` (adds 0), a grid's ascent before centering
+(always 0), and an accent mark's descent (never the lowest thing).
