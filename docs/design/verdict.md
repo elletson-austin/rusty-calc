@@ -95,12 +95,12 @@ antiderivative is not held: it is the verdict's message, as today.
 
 ## What the user sees
 
-Nothing changes in this step. Where a can't-tell was an error, it is still shown as that
-error with the same words (the top `solve_in` turns a can't-tell of the exact methods
+In O9a nothing changed: where a can't-tell was an error, it was still shown as that
+error with the same words (the top `solve_in` turned a can't-tell of the exact methods
 that no numeric search follows into `Err` with the detail, in one place, so the command
-bar and the solve rows behave as before); where it was an answer ("no roots found in …"),
-it is still that answer. Showing every can't-tell as an answer rather than ⚠ is a
-question for the user.
+bar and the solve rows behaved as before); where it was an answer ("no roots found in …"),
+it was still that answer. Since 2026-12-23 (the user's decision) a `solve` can't-tell is an
+answer row too, its reason after "can't tell: "; `integrate`'s refusals are still errors.
 
 ## The answer's words in one home (stage 3)
 

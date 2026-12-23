@@ -35,8 +35,8 @@ fn the_view_is_the_default_range() {
 
 #[test]
 fn without_any_range_the_exact_refusal_stands() {
-    let error = shown("solve(cos(x) = x, x)", None).unwrap_err();
-    assert!(error.contains("exactly yet"), "{error}");
+    let said = shown("solve(cos(x) = x, x)", None).unwrap();
+    assert!(said.contains("can't") && said.contains("exactly yet"), "{said}");
 }
 
 #[test]
@@ -82,7 +82,8 @@ fn the_range_is_checked() {
     assert!(shown("solve(cos(x) = x, x, 5, -5)", None).unwrap_err().contains("run up"));
     assert!(shown("solve(cos(x) = x, x, 1, 1)", None).unwrap_err().contains("run up"));
     // names are not numbers: three unknowns are still a system
-    assert!(shown("solve(cos(x) = x, x, y, z)", None).is_err());
+    let system = shown("solve(cos(x) = x, x, y, z)", None).unwrap();
+    assert!(system.contains("can't"), "{system}");
 }
 
 #[test]

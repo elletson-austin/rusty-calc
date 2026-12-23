@@ -10,7 +10,7 @@ use mathcore::{
 };
 
 fn solve(args: &str) -> mathcore::Result<Verdict<Solved>> {
-    solve_with(&format!("solve({args})"), &Definitions::default())
+    common::refusing(solve_with(&format!("solve({args})"), &Definitions::default()))
 }
 
 /// `solve(args)` for a system, printed. Also checks that the values make every equation

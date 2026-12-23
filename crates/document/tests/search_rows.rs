@@ -147,3 +147,31 @@ fn an_exact_answer_does_not_follow_the_view() {
         assert_eq!(seen.display_of(id), doc.display_of(id));
     }
 }
+
+/// Extrema along a curve are "can't tell" with that as the reason, not a list of points.
+#[test]
+fn extrema_along_a_curve_are_said_not_listed() {
+    let out = document::commands::run(&Document::default(), "extrema(x^2 + y^2, x^2 + y^2 = 1)");
+    let said: Vec<&str> = out.messages.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(
+        said,
+        ["can't tell: the extrema form a curve: z ≈ 1 all along it, on x^2 + y^2 = 1 in \
+          -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate"]
+    );
+    // in space, the equator beside the two poles
+    let (doc, ids) = build(&["extrema(x^2 + y^2 + 0*z, x^2 + y^2 + z^2 = 1)"]);
+    let found = list(&doc, ids[0]);
+    assert_eq!(found.rows.len(), 3, "{:?}", found.lines());
+    assert_eq!(found.lines()[2], "can't tell: some extrema form a curve or a surface: f ≈ 1 all along it");
+    let dots = doc.plot(ids[0]).unwrap().space_of().unwrap().dots([(-10.0, 10.0); 3]);
+    assert_eq!(dots.dots.len(), 2, "{dots:?}");
+    assert!(dots.note.unwrap().starts_with("can't tell"));
+}
+
+/// A `solve` row that can't tell answers with its reason: it's no error line.
+#[test]
+fn a_solve_row_that_cant_tell_answers_with_why() {
+    let (doc, ids) = build(&["solve(x*y = 1, x + y = 3, x, y)"]);
+    let said = format!("{:?}", doc.display_of(ids[0]));
+    assert!(said.contains("CantTell") && said.contains("can't"), "{said}");
+}

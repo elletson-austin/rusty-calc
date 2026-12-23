@@ -222,3 +222,15 @@ pub fn equation_of(
         Ok(mathcore::Verdict::Found(_) | mathcore::Verdict::CantTell(_)) | Err(_) => None,
     }
 }
+
+/// A solve that can't tell, as the refusal these tests read: since 2026-12-23 it's an answer
+/// with its reason, not an error.
+#[allow(dead_code)]
+pub fn refusing(
+    answer: mathcore::Result<mathcore::Verdict<mathcore::Solved>>,
+) -> mathcore::Result<mathcore::Verdict<mathcore::Solved>> {
+    match answer {
+        Ok(mathcore::Verdict::CantTell(why)) => Err(mathcore::MathError::new(why.detail)),
+        other => other,
+    }
+}

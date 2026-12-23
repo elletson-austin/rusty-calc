@@ -7,7 +7,7 @@ mod common;
 use mathcore::{Definitions, Solved, Verdict, solve_with};
 
 fn solve(args: &str) -> mathcore::Result<Verdict<Solved>> {
-    solve_with(&format!("solve({args})"), &Definitions::default())
+    common::refusing(solve_with(&format!("solve({args})"), &Definitions::default()))
 }
 
 /// `solve(args)`, printed.

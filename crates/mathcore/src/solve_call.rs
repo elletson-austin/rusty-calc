@@ -158,7 +158,7 @@ pub fn solve_in(text: &str, defs: &Definitions, view: Option<(f64, f64)>) -> Res
                 let (lhs, rhs) = sides(equation)?;
                 sided.push((side(lhs)?, side(rhs)?));
             }
-            as_before(solve_system(&sided, &names)?.map(Solved::System))
+            Ok(said(solve_system(&sided, &names)?.map(Solved::System)))
         }
     }
 }
@@ -192,7 +192,7 @@ fn equation_answer(
     match (solve_equation(&lhs, &rhs, unknown)?, range) {
         (Verdict::Found(found), Some(range)) if !found.value.unsolved.is_empty() => numeric(range),
         (Verdict::CantTell(_), Some(range)) => numeric(range),
-        (verdict, _) => as_before(verdict.map(Solved::Equation)),
+        (verdict, _) => Ok(said(verdict.map(Solved::Equation))),
     }
 }
 
@@ -217,13 +217,17 @@ fn numeric_verdict(roots: NumericRoots) -> Verdict<Solved> {
     })
 }
 
-/// The exact methods' can't-tell, where no numeric search follows, is shown as the error it
-/// was before O9a, with the same words: whether to show it as an answer instead is the user's
-/// call (docs/design/verdict.md, "What the user sees"). The one place this is decided.
-fn as_before(verdict: Verdict<Solved>) -> Result<Verdict<Solved>> {
+/// The exact methods' can't-tell, where no numeric search follows, is an answer like any
+/// other (the user, 2026-12-23): its reason is what's shown, and it says it can't tell.
+fn said(verdict: Verdict<Solved>) -> Verdict<Solved> {
     match verdict {
-        Verdict::CantTell(why) => Err(MathError::new(why.detail)),
-        found_or_none @ (Verdict::Found(_) | Verdict::None(_)) => Ok(found_or_none),
+        Verdict::CantTell(mut why) => {
+            if !why.detail.contains("can't") {
+                why.detail = format!("can't tell: {}", why.detail);
+            }
+            Verdict::CantTell(why)
+        }
+        found_or_none @ (Verdict::Found(_) | Verdict::None(_)) => found_or_none,
     }
 }
 

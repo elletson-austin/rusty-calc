@@ -10,7 +10,7 @@ use mathcore::{
 };
 
 fn solve(args: &str) -> mathcore::Result<Solutions> {
-    let answer = solve_with(&format!("solve({args})"), &Definitions::default());
+    let answer = common::refusing(solve_with(&format!("solve({args})"), &Definitions::default()));
     let x = args.rsplit(',').next().expect("an unknown").trim();
     match &answer {
         Err(e) => Err(e.clone()),

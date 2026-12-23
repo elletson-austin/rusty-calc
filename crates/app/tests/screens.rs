@@ -1895,3 +1895,16 @@ fn numeric_answers_say_the_range_the_view_shows() {
     let Some(mathcore::Solved::Numeric(roots)) = answer.found() else { panic!("numeric roots") };
     assert_eq!((roots.lo, roots.hi), seen[0]);
 }
+
+/// What can't be told is an answer beside its line, with why, not a warning marker.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn cant_tell_answers_are_rows_with_their_reason() {
+    let mut harness = gpu_harness(1.0);
+    let file = "solve(x*y = 1, x + y = 3, x, y)\nsolve(floor(x) = 2, x)\n\
+                extrema(x^2 + y^2 + 0*z, x^2 + y^2 + z^2 = 1)\n";
+    harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+    run(&mut harness, &["view 3d"]);
+    let shot = shot(&mut harness, "cant_tell_rows", 1.0);
+    assert!(shot.pixels.len() > 1);
+}

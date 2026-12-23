@@ -45,13 +45,14 @@ fn a_contradiction_is_none() {
 }
 
 #[test]
-fn a_system_outside_the_method_is_cant_tell_and_shown_as_before() {
+fn a_system_outside_the_method_is_cant_tell_and_answers_with_why() {
     let answer = solve_system(&[side("x*y = 1"), side("x + y = 3")], &["x".into(), "y".into()]).unwrap();
     let Verdict::CantTell(why) = &answer else { panic!("{answer:?}") };
     assert_eq!(why.reason, Reason::OutsideScope);
-    // the solve row shows the same words as the error it was before O9a
-    let error = solve_with("solve(x*y = 1, x + y = 3, x, y)", &Definitions::default()).unwrap_err();
-    assert_eq!(error.message, why.detail);
+    // the solve row answers with the reason, not an error (stage 4)
+    let said = solve_with("solve(x*y = 1, x + y = 3, x, y)", &Definitions::default()).unwrap();
+    let Verdict::CantTell(said) = &said else { panic!("{said:?}") };
+    assert!(said.detail.contains("can't") && said.detail.ends_with(&why.detail), "{}", said.detail);
 }
 
 #[test]
