@@ -304,6 +304,11 @@ impl std::ops::Neg for Rational {
 impl Ord for Rational {
     /// By value: a/b against c/d is a·d against c·b, the denominators being positive.
     fn cmp(&self, other: &Rational) -> Ordering {
+        // one denominator (whole numbers, mostly): no products to work out. Every canonical
+        // form compares its numbers, so this is on the path of every sorted set of them
+        if self.den == other.den {
+            return self.num.cmp(&other.num);
+        }
         self.num.mul_unbounded(&other.den).cmp(&other.num.mul_unbounded(&self.den))
     }
 }

@@ -6,6 +6,14 @@ use super::Product;
 
 impl Ord for Product {
     fn cmp(&self, other: &Product) -> Ordering {
+        // one atom to the first power each, the shape of every nest of calls: the atoms'
+        // order, without walking the maps
+        if self.0.len() == 1
+            && other.0.len() == 1
+            && let (Some((x, &1)), Some((y, &1))) = (self.0.first_key_value(), other.0.first_key_value())
+        {
+            return x.cmp(y);
+        }
         // a term with no denominator before one with
         let below = |p: &Product| p.0.values().any(|&k| k < 0);
         match (below(self), below(other)) {
