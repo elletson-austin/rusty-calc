@@ -123,7 +123,7 @@ const TOP_EXEMPT: [(&str, &str); 0] = [];
 const FEATURES: [&str; 8] =
     ["constrained", "critical", "definitions", "derivatives", "matrix", "plot", "types", "vectors"];
 
-const NUMERIC_RANKS: [(&str, u32); 17] = [
+const NUMERIC_RANKS: [(&str, u32); 18] = [
     ("grid", 1),
     ("ticks", 1),
     ("random", 1),
@@ -133,6 +133,7 @@ const NUMERIC_RANKS: [(&str, u32); 17] = [
     ("scalar", 2),
     ("complex", 3),
     ("roots", 4),
+    ("root_sum::unwind", 4),
     ("root_sum", 5),
     ("compile", 6),
     ("dual", 7),
@@ -156,7 +157,8 @@ fn word(text: &str) -> &str {
 fn ranked_files(dir: &Path, features: &[&str]) -> Vec<(String, std::path::PathBuf)> {
     let mut files = Vec::new();
     for folder in std::iter::once("").chain(features.iter().copied()) {
-        for entry in std::fs::read_dir(dir.join(folder)).expect("the folder exists") {
+        let inside = dir.join(folder.replace("::", "/"));
+        for entry in std::fs::read_dir(inside).expect("the folder exists") {
             let path = entry.expect("a readable entry").path();
             if path.is_dir() || path.extension().is_none_or(|e| e != "rs") {
                 continue;
@@ -178,6 +180,24 @@ fn ranked_files(dir: &Path, features: &[&str]) -> Vec<(String, std::path::PathBu
     files
 }
 
+/// The subfolders of `dir`, as module paths (`root_sum`), however deep.
+fn subfolders(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut left = vec![String::new()];
+    while let Some(folder) = left.pop() {
+        for entry in std::fs::read_dir(dir.join(folder.replace("::", "/"))).expect("the folder exists") {
+            let path = entry.expect("a readable entry").path();
+            if path.is_dir() {
+                let name = path.file_name().and_then(|s| s.to_str()).expect("a folder name");
+                let name = if folder.is_empty() { name.to_owned() } else { format!("{folder}::{name}") };
+                found.push(name.clone());
+                left.push(name);
+            }
+        }
+    }
+    found
+}
+
 /// Every edge (from, to) between the ranked files of `dir`, and the ranks check: panics on a
 /// file without a rank, an unreadable import.
 fn file_edges(
@@ -196,10 +216,16 @@ fn file_edges(
             path.display()
         );
         let source = std::fs::read_to_string(&path).expect("a readable file");
-        // a relative path would reach a file of the folder unseen
+        // a folder beside a file of its name (`root_sum.rs`, `root_sum/`) holds that file's
+        // insides: the file uses them (it declares them), so it ranks above them
+        let parent = stem.rsplit_once("::").map(|(p, _)| p).filter(|p| ranks.iter().any(|(n, _)| n == p));
+        if let Some(parent) = parent {
+            edges.push((parent.to_owned(), stem.clone()));
+        }
+        // a relative path would reach a file of the folder (or the parent) unseen
+        let globs = if parent.is_some() { 0 } else { source.matches("use super::*;").count() };
         assert!(
-            !stem.contains("::")
-                || source.matches("super::").count() == source.matches("use super::*;").count(),
+            !stem.contains("::") || source.matches("super::").count() == globs,
             "{} reaches a file with `super::`: write `crate::…`",
             path.display()
         );
@@ -208,7 +234,12 @@ fn file_edges(
             let mut name = word(rest).to_owned();
             if features.contains(&name.as_str()) {
                 rest = rest[name.len()..].strip_prefix("::").unwrap_or_default();
-                name = format!("{name}::{}", word(rest));
+                let inside = format!("{name}::{}", word(rest));
+                // `root_sum::Range` is an item of root_sum.rs, not a file in root_sum/
+                let is_file = |n: &str| ranks.iter().any(|(ranked, _)| *ranked == n);
+                if !is_file(&name) || is_file(&inside) {
+                    name = inside;
+                }
             }
             assert!(
                 !name.is_empty() && !name.ends_with("::"),
@@ -273,5 +304,8 @@ fn top_level_files_import_only_lower_ranks() {
 
 #[test]
 fn numeric_files_import_only_lower_ranks() {
-    check_ranks("numeric", "crate::numeric::", &NUMERIC_RANKS, &NUMERIC_EXEMPT, &[], &[]);
+    let numeric = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("numeric");
+    let folders = subfolders(&numeric);
+    let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
+    check_ranks("numeric", "crate::numeric::", &NUMERIC_RANKS, &NUMERIC_EXEMPT, &folders, &[]);
 }
