@@ -138,6 +138,8 @@ fn newton(f: &[Compiled; 3], start: [f64; 3], g0: f64, ranges: [(f64, f64); 3]) 
         return None;
     }
     let mut p = start;
+    // how far the last step went: a run cut off while still moving has not found anything
+    let mut moved = 0.0;
     for _ in 0..MAX_ITERATIONS {
         let (g, j) = values_and_jacobian(f, p);
         if !(g.iter().all(|c| c.is_finite()) && j.iter().flatten().all(|c| c.is_finite())) {
@@ -152,11 +154,14 @@ fn newton(f: &[Compiled; 3], start: [f64; 3], g0: f64, ranges: [(f64, f64); 3]) 
             return None;
         }
         p = next;
+        moved = size([step[0], step[1], step[2]]);
         if step.iter().zip(p).all(|(s, c)| s.abs() <= SETTLED * (1.0 + c.abs())) {
             break;
         }
     }
     let (g, _) = values_and_jacobian(f, p);
     let left = size(g);
-    (left.is_finite() && left <= SMALL_GRADIENT * (1.0 + g0) && inside(p, 1e-9)).then_some((p, left))
+    let side = size(ranges.map(|(lo, hi)| hi - lo));
+    (moved <= MERGE * side && left.is_finite() && left <= SMALL_GRADIENT * (1.0 + g0) && inside(p, 1e-9))
+        .then_some((p, left))
 }

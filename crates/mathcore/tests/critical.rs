@@ -118,3 +118,23 @@ fn a_line_of_critical_points_is_not_found() {
     // seed lands exactly on the line, where the gradient is exactly 0: that is a point found)
     assert!(find_in("z = x^2 + 0*y", (-3.3, 5.0), RANGE).points.is_empty());
 }
+
+/// (−1, 0) is a triple root of ∇f = 0 here, which floating point can only place to about
+/// 1e-5: runs still moving when their steps ran out were kept for a small gradient (next to
+/// their seed's), and the one point came out as a spray of saddles along the flat direction,
+/// some 3e-3 away with a gradient of 3e-5 (round 25's 20k run).
+#[test]
+fn a_triple_critical_point_is_one_point() {
+    let text = "z = x^3 + 2y^3 + x^2*y + 2x*y^2 + 2x^2 + y^2 + x - y";
+    let search = mathcore::CriticalSurface::new(&mathcore::parse_equation(text).unwrap()).unwrap();
+    for (lo, hi) in [(-5.85, 1.19), (-5.8, 1.2), (-6.0, 1.0), (-5.0, 5.0), (-2.0, 1.0)] {
+        let found = search.find((lo, hi), (lo, hi)).unwrap();
+        let at: Vec<[f64; 2]> = found.points.iter().map(|p| p.at).collect();
+        assert_eq!(at.len(), 2, "{lo}..{hi}: {at:?}");
+        assert!((at[0][0] + 1.0).abs() < 1e-4 && at[0][1].abs() < 1e-4, "{lo}..{hi}: {at:?}");
+        assert!(
+            (at[1][0] + 1.0 / 3.0).abs() < 1e-9 && (at[1][1] - 1.0 / 3.0).abs() < 1e-9,
+            "{lo}..{hi}: {at:?}"
+        );
+    }
+}

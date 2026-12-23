@@ -179,3 +179,24 @@ fn hostile_vector_fields_and_arrows_answer_quickly() {
     assert!(matches!(&readings.lines()[1].item, Item::Error(m) if m.contains("from 2 to 20")));
     assert!(matches!(&readings.lines()[2].item, Item::Error(_)));
 }
+
+#[test]
+fn hostile_unanswered_integrals_and_flat_searches_answer_on_a_small_stack() {
+    // round 26: many refused integrals in one row, a deep one, an unclosed one, and a flat
+    // surface whose critical points are looked for from every seed
+    let many = vec!["integrate(e^(x^2), x)"; 20].join(" + ");
+    let deep = format!("integrate({}e^(x^2){}, x)", "(".repeat(150), ")".repeat(150));
+    let lines = vec![
+        many,
+        deep,
+        "integrate(".repeat(400),
+        format!("g(u) = integrate(e^(u^2), u) + {}", vec!["g(u)"; 200].join(" + ")),
+        "z = (x - y)^2 + 0*sin(sin(sin(sin(sin(x*y)))))".to_string(),
+        "    critical points".to_string(),
+        "solve(floor(x) + floor(sin(1000x)) = 2, x)".to_string(),
+    ];
+    let lines: Vec<Line> =
+        lines.iter().map(|t| Line::new(u8::from(t.starts_with(' ')), t.trim(), RED)).collect();
+    let readings = on_small_stack(60, move || read(&lines));
+    assert!(matches!(readings.lines()[0].item, Item::Unanswered(_)));
+}

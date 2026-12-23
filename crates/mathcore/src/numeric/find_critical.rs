@@ -5,7 +5,8 @@
 //! passes, `Compiled::eval_jvp`: the partials are compiled by the caller), started from a
 //! fixed grid of seeds at the centres of `SEEDS_PER_SIDE`² equal cells. A run that leaves
 //! the rectangle (padded by its own size), meets a singular Jacobian or a NaN, or hasn't
-//! settled within `MAX_ITERATIONS` is dropped. A run that settles is kept when it lies in
+//! settled within `MAX_ITERATIONS` (its last step longer than the distance two points are
+//! merged within) is dropped. A run that settles is kept when it lies in
 //! the rectangle and its gradient is small next to its seed's; near-duplicates are merged.
 //!
 //! Bounded: `SEEDS_PER_SIDE`² runs of at most `MAX_ITERATIONS` steps, at most `MAX_POINTS`
@@ -134,6 +135,8 @@ fn newton(
         return None;
     }
     let mut p = start;
+    // how far the last step went: a run cut off while still moving has not found anything
+    let mut moved = 0.0;
     for _ in 0..MAX_ITERATIONS {
         let (g, h) = derivatives(fx, fy, p);
         let det = h[0][0] * h[1][1] - h[0][1] * h[1][0];
@@ -153,12 +156,16 @@ fn newton(
             return None;
         }
         p = next;
+        moved = size(step);
         if step[0].abs() <= SETTLED * (1.0 + p[0].abs()) && step[1].abs() <= SETTLED * (1.0 + p[1].abs()) {
             break;
         }
     }
     let (g, _) = derivatives(fx, fy, p);
     let gradient = size(g);
-    (gradient.is_finite() && gradient <= SMALL_GRADIENT * (1.0 + g0) && inside(p, 1e-9))
-        .then_some((p, gradient))
+    (moved <= MERGE * wx.max(wy)
+        && gradient.is_finite()
+        && gradient <= SMALL_GRADIENT * (1.0 + g0)
+        && inside(p, 1e-9))
+    .then_some((p, gradient))
 }

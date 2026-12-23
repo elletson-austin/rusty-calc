@@ -125,3 +125,14 @@ corrected back across it, and is on a curve if ∇f stays 0 to rounding and f th
 across the flat direction and looked at too. The `critical points` line's note says the
 same. Not covered: functions of three variables (a curve there is still "none found"), and a
 curve whose Hessian is wholly 0 and runs along neither axis (`(x − y)^3`).
+
+## A run cut off while moving (round 26, as built)
+
+The 20k run's saddle with a gradient of 3e-5: `x³ + 2y³ + x²y + 2xy² + 2x² + y² + x − y` has a
+triple root of ∇f at (−1, 0), which floating point places to about 1e-5, and Newton approaches
+it linearly. A run whose 60 steps ran out was still kept if its gradient was below 1e-7 of its
+seed's, which for a far seed allows 4e-5, so the one point was listed about ten times along the
+flat direction. The module's own rule ("hasn't settled is dropped") is now enforced: the last
+step must be shorter than the distance two points are merged within (`find_critical.rs`, and
+`find_space.rs` likewise). Test `a_triple_critical_point_is_one_point`; the seed is in
+`properties.proptest-regressions`.
