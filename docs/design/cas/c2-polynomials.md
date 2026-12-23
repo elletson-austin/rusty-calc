@@ -552,6 +552,9 @@ x*y/(x*y + y^2)       →  x/(x + y)       {y ≠ 0}
 - **Nested fractions** (`unnested`): a sum with a denominator inside it, below the bar (or
   above a bar that has something under it), goes over one denominator, which moves to the
   other side; inner fractions first, 8 deep at most. The bounds of a rational sum apply.
+  Only in an expression of at most 60 nodes (`MAX_UNNEST_NODES`): unfolding multiplies
+  out, and without the bound the integrator, which simplifies a deep nest many times over,
+  went from 4 s to 87 s on one of `towers_at_their_limits_stop_quickly`'s.
 - **Only when it's no bigger** (the user's rule that simplifying never gives something
   bigger than the written form, `the_smaller_form_is_never_bigger`):
   `1/(1/x + 1/y + 1/z)` stays, since `x*y*z/(x*y + x*z + y*z)` is longer. Not for

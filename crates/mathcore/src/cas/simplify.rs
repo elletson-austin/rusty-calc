@@ -105,12 +105,17 @@ fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
 /// The most times the identities are applied, each followed by cancelling and expanding.
 const MAX_REDUCTIONS: usize = 4;
 
+/// The largest expression (in nodes) whose nested fractions are unfolded: unfolding multiplies
+/// out, and the integrator simplifies deep nests many times over.
+const MAX_UNNEST_NODES: usize = 60;
+
 /// `smallest`, or the form over one denominator where something cancels there and that's
 /// smaller still (`x/(x - 1) - 1/(x - 1)` is 1), or with its nested fractions written as one
 /// where that's no bigger (`1/(1 + 1/x)` is `x/(x + 1)`); not for a line that asks for a form.
 fn weighed(canon: &Canon, form: Form) -> Option<Expr> {
     let result = combined_or_smallest(canon, form)?;
     if form == Form::Smallest
+        && size(&result) <= MAX_UNNEST_NODES
         && let Some(flat) = rational::unnested(canon)
     {
         let flat = cancelled(&flat).unwrap_or(flat);
