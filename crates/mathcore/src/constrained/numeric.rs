@@ -18,7 +18,7 @@
 use crate::cas::calculus::diff;
 pub use crate::constrained::exact::{CurveExtremum, curve_test_fails};
 use crate::constrained::exact::{
-    DrawnConstrained, ExactConstrained, constrained_in_window, exact_constrained,
+    DrawnConstrained, ExactConstrained, constrained_in_window, constraint_expr, exact_constrained,
 };
 use crate::definitions::set::Definitions;
 use crate::lang::error::{MathError, Result};
@@ -30,7 +30,6 @@ use crate::numeric::find_constrained::{ConstrainedScan, Local, Problem, SEEDS_PE
 use crate::numeric::grid::{Grid, linspace};
 use crate::plot::axis::Axis;
 use crate::plot::equation::Equation;
-use crate::work_out::parse_with;
 
 /// Q is "zero" below this fraction of the size of its terms.
 const FLAT: f64 = 1e-8;
@@ -99,14 +98,8 @@ impl ConstrainedSurface {
         };
         let names = [a.name(), b.name()];
         let constraint = constraint.trim();
-        let usage = || {
-            MathError::new(format!("the constraint is an equation like g({a}, {b}) = c, not '{constraint}'"))
-        };
-        let (lhs, rhs) = constraint.split_once('=').ok_or_else(usage)?;
-        if rhs.contains('=') || lhs.trim().is_empty() || rhs.trim().is_empty() {
-            return Err(usage());
-        }
-        let expr = parse_with(&format!("({}) - ({})", lhs.trim(), rhs.trim()), defs)?;
+        let usage = format!("the constraint is an equation like g({a}, {b}) = c, not '{constraint}'");
+        let expr = constraint_expr(constraint, defs, &usage)?;
         if let Some(other) = free_vars(&expr).iter().find(|v| !names.contains(&v.as_str())) {
             return Err(MathError::new(format!(
                 "the constraint '{constraint}' uses {other}, but the surface's inputs are {a} and {b}"

@@ -64,3 +64,12 @@ error: Usage: extrema(f, g = c), where f is a surface z = f(x, y) or the name of
 info: solve(a*x = 1, x): x = 1/a {a ≠ 0}; for a = 0: no solutions
 info: solve(a*x + y = 1, 2*a*x + 2*y = 3, x, y): no solutions
 info: solve(x + y = a, 2x + 2y = 3, x, y): no solutions; for a = 1.5: x = 1.5 - y; y free
+info: critical points, exact (isolation):
+info: (x, y, z) = (-1, -1, 1), f = 1: saddle
+info: (x, y, z) = (-1, 1, -1), f = 1: saddle
+info: (x, y, z) = (0, 0, 0), f = 0: min
+info: (x, y, z) = (1, -1, -1), f = 1: saddle
+info: (x, y, z) = (1, 1, 1), f = 1: saddle
+info: extrema on x^2 + y^2 + z^2 = 1, exact (isolation):
+info: (x, y, z) = (-sqrt(3)/3, -sqrt(3)/3, -sqrt(3)/3), f = -sqrt(3), λ = -sqrt(3)/2: min
+info: (x, y, z) = (sqrt(3)/3, sqrt(3)/3, sqrt(3)/3), f = sqrt(3), λ = sqrt(3)/2: max

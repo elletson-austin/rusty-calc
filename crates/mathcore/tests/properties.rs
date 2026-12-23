@@ -4369,3 +4369,84 @@ proptest_divided! { 4;
         }
     }
 }
+
+// The second derivative test in three variables: a quadratic with a planted critical point
+// and Hessian R·diag(a, b, c)·Rᵀ for a rotation R has the eigenvalues a, b, c.
+proptest_divided! { 4;
+    #[test]
+    fn a_planted_critical_point_in_space_is_classified_by_its_eigenvalues(
+        eigenvalues in prop::array::uniform3(-3i32..4),
+        at in prop::array::uniform3(-3i32..4),
+    ) {
+        let [a, b, c] = eigenvalues;
+        let [p, q, r] = at;
+        // u, v, w are the offsets turned by the orthogonal directions (1, 2, 2), (2, 1, -2),
+        // (2, -2, 1), each of length 3
+        let u = format!("((x - ({p})) + 2*(y - ({q})) + 2*(z - ({r})))");
+        let v = format!("(2*(x - ({p})) + (y - ({q})) - 2*(z - ({r})))");
+        let w = format!("(2*(x - ({p})) - 2*(y - ({q})) + (z - ({r})))");
+        let text = format!("({a})*{u}^2 + ({b})*{v}^2 + ({c})*{w}^2");
+        let search = mathcore::CriticalVolume::new(&parse(&text).unwrap(), ["x", "y", "z"]).unwrap();
+        let answer = search.exact().unwrap();
+        if eigenvalues.contains(&0) {
+            // a line, a plane or all of space: never one point's verdict
+            prop_assert!(answer.found().is_none(), "{}: {:?}", text, answer);
+            return Ok(());
+        }
+        let found = answer.into_found().unwrap();
+        prop_assert_eq!(found.points.len(), 1);
+        let expected = if eigenvalues.iter().all(|&e| e > 0) {
+            mathcore::Extremum::Min
+        } else if eigenvalues.iter().all(|&e| e < 0) {
+            mathcore::Extremum::Max
+        } else {
+            mathcore::Extremum::Saddle
+        };
+        prop_assert_eq!(&found.points[0].at, &[Expr::int(p.into()), Expr::int(q.into()), Expr::int(r.into())]);
+        prop_assert_eq!(found.points[0].outcomes[0].verdict.found(), Some(&expected));
+        let numeric = search.find([(-5.0, 5.0); 3]).unwrap();
+        prop_assert_eq!(numeric.points.len(), 1, "{}: {:?}", text, numeric);
+        prop_assert_eq!(numeric.points[0].verdict.found(), Some(&expected));
+    }
+}
+
+// Lagrange in three variables (docs/design/constrained-extrema.md, "Three variables").
+proptest_divided! { 4;
+    /// A linear function on an ellipsoid has one minimum and one maximum: exactly, on the
+    /// surface, with ∇f = λ∇g; and the numeric search finds the same two.
+    #[test]
+    fn a_linear_function_on_an_ellipsoid_has_a_min_and_a_max(
+        c in prop::array::uniform3(prop_oneof![-3i32..0, 1i32..4]),
+        q in prop::array::uniform3(1i32..4),
+    ) {
+        let f = format!("({})*x + ({})*y + ({})*z", c[0], c[1], c[2]);
+        let g = format!("{}x^2 + {}y^2 + {}z^2 = 1", q[0], q[1], q[2]);
+        let search = mathcore::ConstrainedVolume::read(&f, &g, &mathcore::Definitions::default()).unwrap().unwrap();
+        let found = search.exact().unwrap().into_found().unwrap();
+        prop_assert_eq!(found.points.len(), 2, "{} on {}: {:?}", f, g, found);
+        let mut verdicts = Vec::new();
+        for p in &found.points {
+            let at: Vec<f64> = p.at.iter().map(|c| compile(c, &[]).unwrap().eval(&[])).collect();
+            let on: f64 = (0..3).map(|i| f64::from(q[i]) * at[i] * at[i]).sum();
+            prop_assert!((on - 1.0).abs() < 1e-9, "{} on {}: {:?}", f, g, at);
+            let mathcore::ConstrainedKind::Regular { lambda, verdict } = &p.outcomes[0].kind else {
+                return Err(TestCaseError::fail("singular on an ellipsoid"));
+            };
+            let l = compile(lambda, &[]).unwrap().eval(&[]);
+            for i in 0..3 {
+                prop_assert!((f64::from(c[i]) - l * 2.0 * f64::from(q[i]) * at[i]).abs() < 1e-8);
+            }
+            verdicts.push((verdict.found().copied(), at));
+        }
+        let value = |at: &[f64]| (0..3).map(|i| f64::from(c[i]) * at[i]).sum::<f64>();
+        verdicts.sort_by(|a, b| value(&a.1).total_cmp(&value(&b.1)));
+        prop_assert_eq!(verdicts[0].0, Some(mathcore::CurveExtremum::Min));
+        prop_assert_eq!(verdicts[1].0, Some(mathcore::CurveExtremum::Max));
+        let numeric = search.find([(-3.0, 3.0); 3]).unwrap();
+        prop_assert_eq!(numeric.points.len(), 2, "{} on {}: {:?}", f, g, numeric);
+        for p in &numeric.points {
+            let same = verdicts.iter().find(|v| (0..3).all(|i| (v.1[i] - p.at[i]).abs() < 1e-6));
+            prop_assert!(same.is_some_and(|v| v.0 == p.verdict.found().copied()), "{:?}", numeric);
+        }
+    }
+}

@@ -21,11 +21,11 @@ pub const MAX_ITERATIONS: usize = 60;
 /// Most points reported.
 pub const MAX_POINTS: usize = 100;
 /// Two points closer than this fraction of the rectangle's larger side are one.
-const MERGE: f64 = 1e-5;
+pub(crate) const MERGE: f64 = 1e-5;
 /// A step shorter than this (relative to the point) is settled.
-const SETTLED: f64 = 1e-13;
+pub(crate) const SETTLED: f64 = 1e-13;
 /// A settled run is kept when its gradient is below this fraction of 1 + its seed's.
-const SMALL_GRADIENT: f64 = 1e-7;
+pub(crate) const SMALL_GRADIENT: f64 = 1e-7;
 
 /// The points found, sorted by x then y, and whether more than `MAX_POINTS` were found;
 /// plus the Hessian's typical size over the rectangle, for judging "D ≈ 0".

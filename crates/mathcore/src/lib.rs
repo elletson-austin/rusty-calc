@@ -116,11 +116,17 @@ pub use constrained::numeric::{
     CURVE_SAMPLES, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, CurveExtremum, SingularPoint,
     constrained_word, curve_test_fails,
 };
+pub use constrained::space::{
+    ConstrainedVolume, ExactConstrainedSpace, ExactSpaceExtremum, SpaceExtrema, SpaceExtremum,
+};
 pub use critical::exact::{
     DrawnPoint, ExactCritical, ExactOutcome, ExactPoint, INDEX_TRIES, exact_critical, exact_in_window,
 };
 pub use critical::hessdet::{Extremum, Hessdet, if_critical, parse_hessdet_with, test_fails};
 pub use critical::numeric::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
+pub use critical::space::{
+    CriticalVolume, ExactCriticalSpace, ExactSpacePoint, SpaceOutcome, SpacePoint, SpacePoints,
+};
 pub use definitions::parse::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };

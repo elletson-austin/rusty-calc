@@ -64,7 +64,7 @@ It reuses critical-points.md's search machinery (`find_critical::derivatives`,
   "neither", x⁴ degenerate min), property `constrained_points_are_on_the_curve_with_parallel_gradients`,
   stress `constrained_extrema_of_hostile_surfaces_and_constraints`, document/tests/extrema.rs
   and a regression case, render/tests/extrema.rs, screens `extrema_on_a_constraint_curve`.
-- **Next.** More than two variables (a bordered Hessian proper). The exact version is below.
+- **Next.** More than two variables: built, see "Three variables". The exact version is below.
 
 ## Exact extrema (built 2026-12-05)
 
@@ -127,5 +127,26 @@ after isolation fails (`sin x + sin y = 1`), a candidate can't be decided, a cap
   document/tests/extrema.rs and the regression log (the two old `extrema(` lines now print the
   exact form on purpose; two lines added: a family and a numeric fall-through),
   render/tests/{extrema,critical}.rs, screens `exact_families_are_drawn_over_the_view`.
-- **Not done.** Exact neighbour comparison at a degenerate point; more than two variables;
+- **Not done.** Exact neighbour comparison at a degenerate point;
   caching the exact solve between mesh rebuilds (it runs again each time the region changes).
+
+## Three variables (built 2026-12-23)
+
+`extrema(f, g = c)` in x, y, z: when f is a function of three axes, or f or the constraint
+uses all three (so `extrema(x + y, z = 1)` is still refused as before). Checked against
+Stewart §14.8.
+
+- **Exact** (`constrained/space.rs`): ∇f × ∇g = 0 (all three components, so no pivot is
+  assumed) with g = 0, four equations in `solve_stationary3`. λ = f_k/g_k for the first
+  g_k ≠ 0; ∇g = 0 is a singular point, listed apart. λ is not an unknown: eliminating it
+  first leaves equations linear in one unknown far more often.
+- **Numeric** (`numeric/find_constrained_space.rs`): Newton on (∇f − λ∇g, g) in (x, y, z, λ)
+  from 729 seeds moved onto the surface.
+- **Test.** The bordered Hessian's, said on the tangent plane: with g_k ≠ 0,
+  v_i = g_k e_i − g_i e_k for the other two i give a basis, M_ij = v_iᵀ (H_f − λH_g) v_j.
+  det M < 0: neither; det M > 0: min where M_ii > 0, else max; det M = 0: test fails. This is
+  the sign test on the bordered Hessian's last two leading minors, without needing the
+  variables reordered so that the first border entry is not 0.
+- **Known limits.** A curve of extrema (x² + y² on the unit sphere: the equator) can't be told
+  exactly, and the numeric search lists points along it up to its cap, each "test fails". No
+  neighbour comparison where the test fails. No `extrema on` line draws these.
