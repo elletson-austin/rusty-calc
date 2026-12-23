@@ -77,7 +77,7 @@ fn the_check_sees_a_path_that_reaches_up() {
 /// their module path. `lib.rs` re-exports everything and is the top. A feature folder's
 /// `mod.rs` only declares its files, so it has no rank. `ode/solution.rs` and `work_out/`
 /// are the insides of `ode.rs` and `work_out.rs` and count as them.
-const TOP_RANKS: [(&str, u32); 35] = [
+const TOP_RANKS: [(&str, u32); 36] = [
     ("types::value", 0),
     ("settled", 0),
     ("derivatives::jacobian", 0),
@@ -104,6 +104,7 @@ const TOP_RANKS: [(&str, u32); 35] = [
     ("exact_points", 8),
     ("constrained::exact", 9),
     ("critical::numeric", 10),
+    ("critical::space", 9),
     ("equilibria", 10),
     ("constrained::numeric", 10),
     ("plot::meaning", 8),
@@ -123,7 +124,7 @@ const TOP_EXEMPT: [(&str, &str); 0] = [];
 const FEATURES: [&str; 8] =
     ["constrained", "critical", "definitions", "derivatives", "matrix", "plot", "types", "vectors"];
 
-const NUMERIC_RANKS: [(&str, u32); 17] = [
+const NUMERIC_RANKS: [(&str, u32); 18] = [
     ("grid", 1),
     ("ticks", 1),
     ("random", 1),
@@ -138,6 +139,7 @@ const NUMERIC_RANKS: [(&str, u32); 17] = [
     ("dual", 7),
     ("find_constrained", 8),
     ("find_critical", 7),
+    ("find_space", 8),
     ("find_roots", 7),
     ("wgsl", 7),
     ("ode", 7),

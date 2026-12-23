@@ -7,10 +7,14 @@
 //! min`, over the whole plane), else over the view's ranges, `(x, y) ≈ (0, 0), z ≈ 1: max`,
 //! after a line that says the range and that the answer is approximate. Nothing in the
 //! document changes.
+//!
+//! A function of three variables (`f(x, y, z)`, or an expression in x, y and z) is answered
+//! the same way, over all of space or the view's box: `(x, y, z) = (1, 1, 1), f = 1: saddle`.
+//! There is nothing to draw it under, so there is no `critical points` line for it.
 
 use mathcore::{
-    CriticalPoints, CriticalSurface, Equation, ExactCritical, MAX_CRITICAL_POINTS, Verdict,
-    parse_equation_with, split_tuple, verdict_word,
+    Axis, CriticalPoints, CriticalSurface, CriticalVolume, Equation, ExactCritical, ExactCriticalSpace,
+    MAX_CRITICAL_POINTS, Verdict, parse_equation_with, split_tuple, verdict_word,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -43,6 +47,11 @@ pub(crate) fn check_search(surface: &Equation) -> mathcore::Result<()> {
 /// point; the value is those lines joined, for tests and scripts.
 #[must_use]
 pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
+    match read_volume(doc, text) {
+        Ok(Some((search, name))) => return in_space(doc, &search, &name),
+        Ok(None) => {}
+        Err(why) => return fail(doc, why),
+    }
     let (surface, search) = match read_call(doc, text) {
         Ok(read) => read,
         Err(why) => return fail(doc, why),
@@ -85,6 +94,86 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));
     Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
+}
+
+/// `critical(f)` of a function of three variables: one line per point, as for a surface but
+/// over a box; `name` names the value.
+fn in_space(doc: &Document, search: &CriticalVolume, name: &str) -> Outcome<Option<String>> {
+    let info = |text: String| Message { level: Level::Info, text };
+    let answered = |header: String, lines: Vec<String>| {
+        let mut messages = vec![info(header)];
+        messages.extend(lines.iter().cloned().map(info));
+        Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
+    };
+    match search.exact() {
+        Ok(Verdict::Found(exact)) => {
+            let found = &exact.value;
+            let many = if found.infinite() { ", infinitely many" } else { "" };
+            let header = format!("critical points, exact{}{many}:", found.methods.after_exact());
+            return answered(header, space_lines(found, name));
+        }
+        Ok(Verdict::None(proof)) => {
+            let header = format!("no critical points, exact{}", proof.methods().after_exact());
+            return answered(header, Vec::new());
+        }
+        Ok(Verdict::CantTell(_)) | Err(_) => {}
+    }
+    if search.cost() > MAX_PLOT_COST {
+        return fail(doc, format!("critical points: too slow to search, {name} is too long"));
+    }
+    let ranges = Axis::ALL.map(|a| doc.view().range_in(a));
+    let found = match search.find(ranges) {
+        Ok(found) => found,
+        Err(e) => return fail(doc, e.to_string()),
+    };
+    let range: Vec<String> = Axis::ALL
+        .iter()
+        .zip(ranges)
+        .map(|(a, (lo, hi))| format!("{} ≤ {a} ≤ {}", format_g(lo, DIGITS), format_g(hi, DIGITS)))
+        .collect();
+    let range = format!("{}, approximate", range.join(", "));
+    let header = if found.points.is_empty() {
+        format!("no critical points found in {range}")
+    } else {
+        format!("critical points in {range}:")
+    };
+    let number = |v: f64| format_g(v, DIGITS);
+    let mut lines: Vec<String> = found
+        .points
+        .iter()
+        .map(|p| {
+            let [x, y, z] = p.at.map(number);
+            format!("(x, y, z) ≈ ({x}, {y}, {z}), {name} ≈ {}: {}", number(p.value), verdict_word(&p.verdict))
+        })
+        .collect();
+    if found.truncated {
+        lines.push(format!(
+            "more than {MAX_CRITICAL_POINTS} found: these are the first {MAX_CRITICAL_POINTS}"
+        ));
+    }
+    answered(header, lines)
+}
+
+/// One line per exact point in space, as `exact_lines`.
+fn space_lines(found: &ExactCriticalSpace, name: &str) -> Vec<String> {
+    found
+        .points
+        .iter()
+        .map(|p| {
+            let family = if p.indices.is_empty() {
+                String::new()
+            } else {
+                format!(" {{{} in Z}}", p.indices.join(", "))
+            };
+            let outcomes: Vec<String> = p
+                .outcomes
+                .iter()
+                .map(|o| format!("{name} = {}: {}", o.value, verdict_word(&o.verdict)))
+                .collect();
+            let [x, y, z] = &p.at;
+            format!("(x, y, z) = ({x}, {y}, {z}){family}, {}", outcomes.join(", or "))
+        })
+        .collect()
 }
 
 /// The line before an exact answer, saying how it was found: `critical points, exact
@@ -167,4 +256,18 @@ fn read_call(doc: &Document, text: &str) -> Result<(Equation, CriticalSurface), 
     let surface = parse_equation_with(&row, doc.resolved()).map_err(|e| e.to_string())?;
     let search = CriticalSurface::new(&surface).map_err(|e| e.to_string())?;
     Ok((surface, search))
+}
+
+/// `critical(f)`'s f where it has three variables, and what to call its value.
+fn read_volume(doc: &Document, text: &str) -> Result<Option<(CriticalVolume, String)>, String> {
+    let Some((args, rest)) = text.trim().strip_prefix("critical").and_then(split_tuple) else {
+        return Ok(None);
+    };
+    if !rest.is_empty() || args.len() != 1 {
+        return Ok(None);
+    }
+    let text = args[0].trim();
+    let found = CriticalVolume::read(text, doc.resolved()).map_err(|e| e.to_string())?;
+    let named = doc.resolved().order().iter().any(|defined| defined == text);
+    Ok(found.map(|search| (search, if named { text.to_string() } else { "f".to_string() })))
 }

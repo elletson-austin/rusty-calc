@@ -14,6 +14,7 @@ pub(crate) mod dual;
 pub(crate) mod find_constrained;
 pub(crate) mod find_critical;
 pub(crate) mod find_roots;
+pub(crate) mod find_space;
 pub(crate) mod grid;
 pub(crate) mod ode;
 pub(crate) mod quadrature;

@@ -4255,3 +4255,43 @@ proptest_divided! { 4;
         }
     }
 }
+
+// The second derivative test in three variables: a quadratic with a planted critical point
+// and Hessian R·diag(a, b, c)·Rᵀ for a rotation R has the eigenvalues a, b, c.
+proptest_divided! { 4;
+    #[test]
+    fn a_planted_critical_point_in_space_is_classified_by_its_eigenvalues(
+        eigenvalues in prop::array::uniform3(-3i32..4),
+        at in prop::array::uniform3(-3i32..4),
+    ) {
+        let [a, b, c] = eigenvalues;
+        let [p, q, r] = at;
+        // u, v, w are the offsets turned by the orthogonal directions (1, 2, 2), (2, 1, -2),
+        // (2, -2, 1), each of length 3
+        let u = format!("((x - ({p})) + 2*(y - ({q})) + 2*(z - ({r})))");
+        let v = format!("(2*(x - ({p})) + (y - ({q})) - 2*(z - ({r})))");
+        let w = format!("(2*(x - ({p})) - 2*(y - ({q})) + (z - ({r})))");
+        let text = format!("({a})*{u}^2 + ({b})*{v}^2 + ({c})*{w}^2");
+        let search = mathcore::CriticalVolume::new(&parse(&text).unwrap(), ["x", "y", "z"]).unwrap();
+        let answer = search.exact().unwrap();
+        if eigenvalues.contains(&0) {
+            // a line, a plane or all of space: never one point's verdict
+            prop_assert!(answer.found().is_none(), "{}: {:?}", text, answer);
+            return Ok(());
+        }
+        let found = answer.into_found().unwrap();
+        prop_assert_eq!(found.points.len(), 1);
+        let expected = if eigenvalues.iter().all(|&e| e > 0) {
+            mathcore::Extremum::Min
+        } else if eigenvalues.iter().all(|&e| e < 0) {
+            mathcore::Extremum::Max
+        } else {
+            mathcore::Extremum::Saddle
+        };
+        prop_assert_eq!(&found.points[0].at, &[Expr::int(p.into()), Expr::int(q.into()), Expr::int(r.into())]);
+        prop_assert_eq!(found.points[0].outcomes[0].verdict.found(), Some(&expected));
+        let numeric = search.find([(-5.0, 5.0); 3]).unwrap();
+        prop_assert_eq!(numeric.points.len(), 1, "{}: {:?}", text, numeric);
+        prop_assert_eq!(numeric.points[0].verdict.found(), Some(&expected));
+    }
+}

@@ -2146,3 +2146,23 @@ fn exact_solutions_in_three_unknowns_answer_or_refuse_on_half_the_stack() {
         }
     }
 }
+
+#[test]
+fn critical_points_of_hostile_functions_of_three_variables_are_bounded() {
+    let many = format!("{}0", "sin(x*y*z) + ".repeat(200));
+    let deep = format!("{}x*y*z{}", "sin(".repeat(60), ")".repeat(60));
+    let factors = (1..=8).map(|k| format!("(x + {k}*y + z)")).collect::<Vec<_>>().join("*");
+    for text in [many, deep, factors, "x^200*y^200*z^200".to_string(), "sin(x)*sin(y)*sin(z)".to_string()] {
+        on_stack(1 << 19, 60, move || {
+            if let Ok(e) = parse(&text)
+                && let Ok(search) = mathcore::CriticalVolume::new(&e, ["x", "y", "z"])
+            {
+                let _ = search.exact();
+                // the document refuses a search past its cost limit
+                if search.cost() < 1e8 {
+                    let _ = search.find([(-10.0, 10.0); 3]);
+                }
+            }
+        });
+    }
+}
