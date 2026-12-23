@@ -99,10 +99,28 @@ pub(super) fn term(c: Number, product: &Product, printed: Vec<Built>, signed: bo
     if !one(&bottom) {
         downs.push(leaf(bottom));
     }
-    for (&k, base) in product.0.values().zip(printed) {
+    // i after the radicals of numbers, as a root is written (C4: `sqrt(3)*i`), though
+    // constants come before calls in the atoms' order
+    let is_radical = |a: &Atom| matches!(a, Atom::Call(Func::Sqrt, u) if u.as_number().is_some());
+    let radicals = product.0.keys().filter(|a| is_radical(a)).count();
+    let (mut seen, mut held) = (0, None);
+    for ((atom, &k), base) in product.0.iter().zip(printed) {
         let factor = power_of(base, k.unsigned_abs())?;
-        if k > 0 { ups.push(factor) } else { downs.push(factor) }
+        if radicals > 0 && k > 0 && *atom == Atom::Const(Constant::I) {
+            held = Some(factor);
+            continue;
+        }
+        if k > 0 {
+            ups.push(factor)
+        } else {
+            downs.push(factor)
+        }
+        seen += usize::from(is_radical(atom));
+        if seen == radicals {
+            ups.extend(held.take());
+        }
     }
+    ups.extend(held);
     if ups.is_empty() {
         ups.push(leaf(Expr::int(1)));
     }

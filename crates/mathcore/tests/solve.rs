@@ -347,7 +347,7 @@ fn negative_powers_are_undone_through_the_reciprocal() {
     );
     assert_eq!(
         solved_text("x^3 = a, x"),
-        "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}; in ℂ also: x = (-a)^(1/3)*(1 + i*sqrt(3))/2 {a < 0} or x = -(-a)^(1/3)*(-1 + i*sqrt(3))/2 {a < 0} or x = a^(1/3)*(-1 - sqrt(3)*i)/2 {a ≥ 0} or x = a^(1/3)*(-1 + i*sqrt(3))/2 {a ≥ 0}"
+        "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}; in ℂ also: x = (-a)^(1/3)*(1 + sqrt(3)*i)/2 {a < 0} or x = -(-a)^(1/3)*(-1 + sqrt(3)*i)/2 {a < 0} or x = a^(1/3)*(-1 - sqrt(3)*i)/2 {a ≥ 0} or x = a^(1/3)*(-1 + sqrt(3)*i)/2 {a ≥ 0}"
     );
     assert_eq!(solved_text("sqrt(x) = a, x"), "x = a^2 {a ≥ 0}");
 }
@@ -368,13 +368,13 @@ fn powers_without_a_formula() {
     // (a cube has three roots in ℂ: the answer says the other two exist, not listed)
     assert_eq!(
         undone("x^3 = 2, x"),
-        "x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + i*sqrt(3))/2"
+        "x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + sqrt(3)*i)/2"
     );
     // an exact fractional exponent prints as a fraction, 2^(1/4), not 2^0.25
     assert_eq!(undone("x^4 = 2, x"), "x = -2^(1/4) or x = 2^(1/4); more roots in ℂ, not listed");
     assert_eq!(
         undone("(2x + 1)^3 = 5, x"),
-        "x = (5^(1/3) - 1)/2; in ℂ also: x = -(5^(1/3)*(1 + i*sqrt(3)) + 2)/4 or x = (5^(1/3)*(-1 + i*sqrt(3)) - 2)/4"
+        "x = (5^(1/3) - 1)/2; in ℂ also: x = -(5^(1/3)*(1 + sqrt(3)*i) + 2)/4 or x = (5^(1/3)*(-1 + sqrt(3)*i) - 2)/4"
     );
 }
 
@@ -427,26 +427,26 @@ fn a_cube_lists_its_two_roots_in_complex_numbers() {
     }
     assert_eq!(
         solved_text("x^3 = 2, x"),
-        "x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + i*sqrt(3))/2"
+        "x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + sqrt(3)*i)/2"
     );
     // a negative number: its real root is negative, and the pair is ordered by imaginary part
     assert_eq!(
         solved_text("x^3 = -2, x"),
-        "x = -2^(1/3); in ℂ also: x = -2^(1/3)*(-1 + i*sqrt(3))/2 or x = 2^(1/3)*(1 + i*sqrt(3))/2"
+        "x = -2^(1/3); in ℂ also: x = -2^(1/3)*(-1 + sqrt(3)*i)/2 or x = 2^(1/3)*(1 + sqrt(3)*i)/2"
     );
     // plain steps on either side of the power carry the pair along
     assert_eq!(
         solved_text("5 - x^3 = 2, x"),
-        "x = 3^(1/3); in ℂ also: x = 3^(1/3)*(-1 - sqrt(3)*i)/2 or x = 3^(1/3)*(-1 + i*sqrt(3))/2"
+        "x = 3^(1/3); in ℂ also: x = 3^(1/3)*(-1 - sqrt(3)*i)/2 or x = 3^(1/3)*(-1 + sqrt(3)*i)/2"
     );
     assert_eq!(
         solved_text("(2x + 1)^3 = 5, x"),
-        "x = (5^(1/3) - 1)/2; in ℂ also: x = -(5^(1/3)*(1 + i*sqrt(3)) + 2)/4 or x = (5^(1/3)*(-1 + i*sqrt(3)) - 2)/4"
+        "x = (5^(1/3) - 1)/2; in ℂ also: x = -(5^(1/3)*(1 + sqrt(3)*i) + 2)/4 or x = (5^(1/3)*(-1 + sqrt(3)*i) - 2)/4"
     );
     // a parameter: each root keeps the conditions of its real root
     assert_eq!(
         solved_text("x^3 = a, x"),
-        "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}; in ℂ also: x = (-a)^(1/3)*(1 + i*sqrt(3))/2 {a < 0} or x = -(-a)^(1/3)*(-1 + i*sqrt(3))/2 {a < 0} or x = a^(1/3)*(-1 - sqrt(3)*i)/2 {a ≥ 0} or x = a^(1/3)*(-1 + i*sqrt(3))/2 {a ≥ 0}"
+        "x = -(-a)^(1/3) {a < 0} or x = a^(1/3) {a ≥ 0}; in ℂ also: x = (-a)^(1/3)*(1 + sqrt(3)*i)/2 {a < 0} or x = -(-a)^(1/3)*(-1 + sqrt(3)*i)/2 {a < 0} or x = a^(1/3)*(-1 - sqrt(3)*i)/2 {a ≥ 0} or x = a^(1/3)*(-1 + sqrt(3)*i)/2 {a ≥ 0}"
     );
     // 0 is its own cube root
     assert_eq!(solved_text("x^3 = 0, x"), "x = 0");
@@ -466,7 +466,7 @@ fn an_exact_root_of_a_perfect_power_is_reduced() {
     );
     assert_eq!(
         solved_text("a*x^3 - 8*a = 0, x"),
-        "x = 2 {a ≠ 0}; in ℂ also: x = -1 - i*sqrt(3) {a ≠ 0} or x = -1 + i*sqrt(3) {a ≠ 0}; for a = 0: every x"
+        "x = 2 {a ≠ 0}; in ℂ also: x = -1 - sqrt(3)*i {a ≠ 0} or x = -1 + sqrt(3)*i {a ≠ 0}; for a = 0: every x"
     );
     assert_eq!(
         solved_text("a*x^6 = 64*a, x"),
