@@ -18,6 +18,7 @@ pub(crate) mod integrate;
 pub(crate) mod isolate;
 pub(crate) mod linear;
 pub(crate) mod logs;
+pub(crate) mod mfactor;
 pub(crate) mod modular;
 pub(crate) mod mpoly;
 pub(crate) mod poly;

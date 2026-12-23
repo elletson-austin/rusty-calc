@@ -183,7 +183,9 @@ fn lambda_is_the_unknown_and_cannot_be_an_entry() {
 
 #[test]
 fn a_cubic_with_letters_that_has_no_exact_roots_is_reported_unsolved() {
-    let text = eigen("eigen([[a, 1, 0], [1, a, 0], [0, 0, a]])");
+    // a companion matrix (a cubic with no factor in λ); [[a, 1, 0], [1, a, 0], [0, 0, a]] had one
+    // since C4l: its eigenvalues are a, a - 1, a + 1
+    let text = eigen("eigen([[0, 0, a], [1, 0, b], [0, 1, c]])");
     assert!(text.contains("not solved exactly:"), "{text}");
     assert!(text.ends_with("= 0"), "{text}");
     assert!(!text.contains("vector("), "{text}");
@@ -199,4 +201,11 @@ fn a_defined_matrix_is_read_by_name() {
     assert!(found.contains("sqrt(33)"), "{found}");
     // the same as spelled out
     assert_eq!(found, eigen("eigen([[1, 2], [3, 4]])"));
+}
+
+#[test]
+fn eigenvalues_that_depend_on_the_letters_are_found() {
+    // C4l: λ³ - 3aλ² + (3a² - 1)λ - a³ + a = (λ - a)(λ - a - 1)(λ - a + 1)
+    let text = eigen("eigen([[a, 1, 0], [1, a, 0], [0, 0, a]])");
+    assert!(text.contains("λ = a:") && text.contains("λ = a - 1:") && text.contains("λ = a + 1:"), "{text}");
 }

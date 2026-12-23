@@ -600,7 +600,7 @@ impl Ends {
 /// The positive divisors of n ≠ 0, smallest first: all of them for |n| up to
 /// `TRIAL_LIMIT`², and only those up to `TRIAL_LIMIT` past it (fewer past 128 bits, whose
 /// divisions take longer: `Integer::trial_limit`).
-fn divisors(n: Integer, trial: u64) -> Vec<Integer> {
+pub(crate) fn divisors(n: Integer, trial: u64) -> Vec<Integer> {
     let n = n.abs();
     let limit = n.trial_limit(trial);
     // the divisors are small, so they're plain numbers (I3a: an Integer per step was most

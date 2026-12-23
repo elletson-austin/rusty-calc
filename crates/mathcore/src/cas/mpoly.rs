@@ -64,6 +64,11 @@ impl<K: Field> MPoly<K> {
         self.terms.is_empty()
     }
 
+    /// How many variables (the length of every monomial).
+    pub fn vars(&self) -> usize {
+        self.vars
+    }
+
     /// The leading term (lexicographically highest); `None` for 0.
     pub fn lead(&self) -> Option<(&Monomial, &K)> {
         self.terms.last_key_value()

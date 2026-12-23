@@ -2348,3 +2348,32 @@ fn polynomials_times_roots_are_bounded() {
         }
     });
 }
+
+#[test]
+fn roots_that_depend_on_parameters_are_bounded() {
+    // C4l: Kronecker's search over the parameters is bounded in variables, degree, divisors
+    // and work; each of these is an answer or a MathError, on half the stack, in time
+    let product = |n: usize| (0..n).map(|i| format!("(x - p{i})")).collect::<Vec<_>>().join("*");
+    let spread = (0..40).map(|i| format!("p{i}*x^{}", i % 14 + 3)).collect::<Vec<_>>().join(" + ");
+    let cases = [
+        // one parameter per factor, up to past MAX_VARS
+        format!("solve({} = 0, x)", product(4)),
+        format!("solve({} = 0, x)", product(7)),
+        format!("solve({} = 0, x)", product(12)),
+        // each factor has several parameters and a big integer content
+        "solve((720720*a*x - 5040*b)*(x^2 + 360360*c)*(x - 1441440*d) = 0, x)".to_string(),
+        "solve(((a+b+c+d)*x - (a-b)*(c-d))*(x^2 - (a*b+c*d))*(x^3 - a*b*c*d) = 0, x)".to_string(),
+        // a value with very many divisors, a degree-16 polynomial with parameters everywhere
+        "solve((a*b*c*d*e*f)^6*(x^3 + a*x + 1)*(x^2 - 1) = 0, x)".to_string(),
+        format!("solve({spread} = 0, x)"),
+        "solve(a*x^16 + b*x^8 + c*x^4 + d*x^2 + e*x + f = 0, x)".to_string(),
+        "solve((x^2 - a^64)*(x^2 - b^64)*(x - c^30) = 0, x)".to_string(),
+    ];
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}

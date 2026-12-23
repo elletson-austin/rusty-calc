@@ -28,7 +28,10 @@ use std::collections::BTreeMap;
 
 use crate::cas::canon::Canon;
 use crate::cas::factor::factors_of;
+use crate::cas::fraction_free::{canon_of, polynomials};
 use crate::cas::isolate::coefficients::is_zero;
+use crate::cas::mfactor::{MAX_VARS, low_degree_factors};
+use crate::cas::mpoly::MPoly;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::decided;
 use crate::cas::solve::{Solutions, add_formula_roots, nonzero, rational_roots};
@@ -73,10 +76,30 @@ pub(crate) fn high_degree(
             }
         }
     }
+    // h of degree 3 or more: factors in x with coefficients that depend on the parameters (C4l)
+    let split = if rest.len() > 2 { parametric_split(&rest, unknown)? } else { None };
+    if let Some(split) = &split {
+        for need in &split.content_nonzero {
+            if !extra.contains(need) {
+                extra.push(need.clone());
+            }
+        }
+    }
     if g.degree().is_some_and(|d| d >= 1) {
         rational_roots(&g, unknown, x, conditions, &extra, &mut solutions)?;
     }
-    if rest.len() > 3 {
+    if let Some(split) = split {
+        for coefficients in &split.low {
+            let before = solutions.roots.len();
+            add_formula_roots(coefficients, x, conditions, &mut solutions)?;
+            for root in &mut solutions.roots[before..] {
+                *root = Expr::guarded(root.clone(), split.content_nonzero.clone());
+            }
+        }
+        if !split.rest.is_empty() {
+            solutions.unsolved.push(written(&split.rest, x)?);
+        }
+    } else if rest.len() > 3 {
         solutions.unsolved.push(written(&rest, x)?);
     } else if rest.len() >= 2 {
         add_formula_roots(&rest, x, conditions, &mut solutions)?;
@@ -163,4 +186,68 @@ fn written(c: &[Canon], x: &str) -> Result<Expr> {
         });
     }
     sum.ok_or_else(too_big)
+}
+
+/// What `mfactor` found in h (C4l): the factors of degree 1 and 2 in x as coefficients
+/// (lowest power first), what's left of degree 3 or more (empty if nothing is), and the
+/// `≠ 0` conditions of h's content in the parameters (where it is 0 the equation is
+/// 0 = 0, so every root holds only where it isn't).
+struct ParametricSplit {
+    low: Vec<Vec<Canon>>,
+    rest: Vec<Canon>,
+    content_nonzero: Vec<Condition>,
+}
+
+/// h (coefficients without x, degree 3 or more) split by `mfactor::low_degree_factors`;
+/// `None` when no factor is found, h can't be read as a polynomial in the atoms of the
+/// parameters, or it is past the bounds (then h is left to be listed unsolved, as C4h did).
+fn parametric_split(h: &[Canon], unknown: &Canon) -> Result<Option<ParametricSplit>> {
+    let too_big = || MathError::new("solve: the numbers got too big");
+    let Ok((atoms, entries)) = polynomials(&[h.to_vec()]) else { return Ok(None) };
+    let vars = atoms.len() + 1;
+    if vars > MAX_VARS || atoms.contains(unknown) {
+        return Ok(None);
+    }
+    // h as a polynomial in the atoms, x last
+    let mut p = MPoly::zero(vars);
+    for (k, c) in entries[0].iter().enumerate() {
+        let k = u32::try_from(k).map_err(|_| too_big())?;
+        for (m, q) in c.terms() {
+            let mut m = m.clone();
+            m.push(k);
+            p = p.checked_add(&MPoly::term(m, q.clone())).ok_or_else(too_big)?;
+        }
+    }
+    if p.is_zero() {
+        return Ok(None);
+    }
+    let Some(split) = low_degree_factors(&p, vars - 1) else { return Ok(None) };
+    // h itself as its one factor (a quadratic nothing splits) is left to C4f's formulas
+    let whole = split.factors.len() == 1 && split.rest.degree_in(vars - 1) == 0 && {
+        split.factors[0].0.degree_in(vars - 1) as usize == h.len() - 1
+    };
+    if split.factors.is_empty() || whole {
+        return Ok(None);
+    }
+    let coefficients = |f: &MPoly| -> Result<Vec<Canon>> {
+        f.powers_of(vars - 1).iter().map(|c| canon_of(c, &atoms)).collect()
+    };
+    let mut low = Vec::new();
+    for (f, _) in &split.factors {
+        low.push(coefficients(f)?);
+    }
+    let rest = if split.rest.degree_in(vars - 1) == 0 { Vec::new() } else { coefficients(&split.rest)? };
+    let mut content_nonzero = Vec::new();
+    if !split.content.is_constant() {
+        let content = canon_of(&split.content, &atoms)?;
+        for factor in factors_of(&content).ok_or_else(too_big)? {
+            if factor.exact_number().is_none() {
+                let need = nonzero(&factor)?;
+                if decided(&need) != Some(true) && !content_nonzero.contains(&need) {
+                    content_nonzero.push(need);
+                }
+            }
+        }
+    }
+    Ok(Some(ParametricSplit { low, rest, content_nonzero }))
 }

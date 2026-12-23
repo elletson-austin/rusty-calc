@@ -4866,3 +4866,42 @@ proptest! {
             "∫ {} = {}: {} vs {} at {}", f, found.result, got, expected, x);
     }
 }
+
+proptest! {
+    /// Roots in x that depend on the parameters (C4l): for `(u*x - v)*(x^2 + w)*(x - r)` with
+    /// u, v, w, r expressions in a, b, c, multiplied out, every root the answer gives (at
+    /// whole values of the parameters; NaN where a guard fails) makes the polynomial 0, and
+    /// v/u is among them wherever u isn't 0 and the polynomial isn't 0 for every x: the
+    /// factor is found by exact division, so no guard can fail there.
+    #[test]
+    fn factors_with_parameters_in_both_coefficients_are_found(
+        u in 0..COEFFICIENTS.len() - 1, // the last, "0", is left out
+        picks in prop::collection::vec(0..COEFFICIENTS.len(), 3),
+        params in prop::collection::vec(-4i32..=4, 3),
+    ) {
+        let [u, v, w, r] = [COEFFICIENTS[u], COEFFICIENTS[picks[0]], COEFFICIENTS[picks[1]], COEFFICIENTS[picks[2]]];
+        let text = format!("(({u})*x - ({v}))*(x^2 + ({w}))*(x - ({r}))");
+        let expanded = mathcore::expand(&parse(&text).unwrap()).unwrap();
+        let found = common::solutions(solve_equation(&expanded, &parse("0").unwrap(), "x"), "x");
+        let params: Vec<f64> = params.iter().map(|&v| f64::from(v)).collect();
+        let value = |text: &str| compile(&parse(text).unwrap(), &["a", "b", "c"]).unwrap().eval(&params);
+        let (vu, vv, vw, vr) = (value(u), value(v), value(w), value(r));
+        let values: Vec<f64> = found
+            .roots
+            .iter()
+            .map(|root| compile(root, &["a", "b", "c"]).unwrap().eval(&params))
+            .filter(|v| !v.is_nan())
+            .collect();
+        for x in &values {
+            let residual = (vu * x - vv) * (x * x + vw) * (x - vr);
+            prop_assert!(residual.abs() < 1e-8 * (1.0 + x.abs().powi(4)), "{text} at {params:?}: x = {x} gives {residual}");
+        }
+        let zero_everywhere = vu == 0.0 && vv == 0.0;
+        if vu != 0.0 && !zero_everywhere {
+            prop_assert!(
+                values.iter().any(|x| (x - vv / vu).abs() < 1e-8 * (1.0 + (vv / vu).abs())),
+                "{text} at {params:?}: no root {} in {}", vv / vu, found
+            );
+        }
+    }
+}

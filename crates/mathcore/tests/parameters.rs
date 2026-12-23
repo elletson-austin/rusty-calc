@@ -187,3 +187,48 @@ fn degree_three_and_up_with_parameters() {
         "x = 1; not solved exactly: 1 + b*x + a*x^3 = 0 (numeric roots need values for the parameters)"
     );
 }
+
+#[test]
+fn roots_that_depend_on_the_parameters_are_found() {
+    // C4l: factors u·x − v with u, v polynomials in the parameters, found by Kronecker's
+    // method and proven by exact division
+    assert_eq!(solved("x^3 - b*x^2 + x - b = 0, x"), "x = b; in ℂ also: x = -i or x = i");
+    // (x − a)(x − b)(x + 1): the quadratic is split, so no discriminant guard
+    assert_eq!(solved("(x - a)*(x - b)*(x + 1) = 0, x"), "x = -1 or x = a or x = b");
+    assert_eq!(
+        solved("x^3 - (a + b + c)*x^2 + (a*b + a*c + b*c)*x - a*b*c = 0, x"),
+        "x = a or x = b or x = c"
+    );
+    // (a·x − 1)(x² + b): the root 1/a needs a ≠ 0, and a = 0 is a case of its own
+    assert_eq!(
+        solved("(a*x - 1)*(x^2 + b) = 0, x"),
+        "x = 1/a {a ≠ 0} or x = -sqrt(-b) {-b ≥ 0} or x = sqrt(-b) {-b ≥ 0}; \
+         for a = 0: x = -sqrt(-b) {-b ≥ 0} or x = sqrt(-b) {-b ≥ 0}"
+    );
+    // a quartic in two quadratics with parameters
+    assert_eq!(
+        solved("(x^2 - a)*(x^2 - b) = 0, x"),
+        "x = -sqrt(a) {a ≥ 0} or x = sqrt(a) {a ≥ 0} or x = -sqrt(b) {b ≥ 0} or x = sqrt(b) {b ≥ 0}"
+    );
+    assert_eq!(solved("(x^2 - a^2)*(x^2 - b^2) = 0, x"), "x = a or x = -a or x = b or x = -b");
+    assert_eq!(solved("x^4 - a^2*x^2 = 0, x"), "x = 0 or x = a or x = -a");
+    // a content in the parameters is a guard on every root
+    assert_eq!(
+        solved("(a + 1)*(x - a)*(x^2 + b) = 0, x"),
+        "x = a {a + 1 ≠ 0} or x = -sqrt(-b) {-b ≥ 0}{a + 1 ≠ 0} or x = sqrt(-b) {-b ≥ 0}{a + 1 ≠ 0}; for a = -1: every x"
+    );
+    // the eigenvalue cubic of [[a, 1, 0], [1, a, 0], [0, 0, a]]
+    assert_eq!(solved("x^3 - 3*a*x^2 + (3*a^2 - 1)*x - a^3 + a = 0, x"), "x = a or x = a - 1 or x = a + 1");
+    // no factor of degree 1 or 2 in x: not solved, and no false factor
+    assert_eq!(
+        solved("x^3 + a*x + b = 0, x"),
+        "not solved exactly: b + a*x + x^3 = 0 (numeric roots need values for the parameters)"
+    );
+    assert_eq!(
+        solved("(x^2 + a)*(x^2 + b) = 0, x"),
+        "x = -sqrt(-a) {-a ≥ 0} or x = sqrt(-a) {-a ≥ 0} or x = -sqrt(-b) {-b ≥ 0} or x = sqrt(-b) {-b ≥ 0}"
+    );
+    assert!(
+        solved("x^3 - (a + b)*x^2 + (a*b - 1)*x + a + b - a*b + 1 = 0, x").starts_with("not solved exactly")
+    );
+}

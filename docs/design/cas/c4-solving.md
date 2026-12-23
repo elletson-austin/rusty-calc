@@ -906,3 +906,50 @@ factors of any degree but needs a univariate factoring into irreducibles (ours h
 linear and quadratic factors); interpolating factors of p(t₀, …) at integer points, which
 has to match factors across points. Kronecker's is the simplest that is complete for
 linear and quadratic factors in x and uses only what exists.
+
+## C4l as built (2026-12-23)
+
+`solve((a*x - 1)*(x^2 + b) = 0, x)` is `x = 1/a {a ≠ 0} or x = -sqrt(-b) {-b ≥ 0} or x =
+sqrt(-b) {-b ≥ 0}; for a = 0: x = -sqrt(-b) {-b ≥ 0} or …`; `(x - a)*(x - b)*(x + 1)` is
+`x = -1 or x = a or x = b` (it was the quadratic formula with `sqrt((a + b)^2 - 4*a*b)` and
+a guard `≥ 0`); `x^3 - (a + b + c)*x^2 + … - a*b*c` is `x = a or x = b or x = c`;
+`(x^2 - a^2)*(x^2 - b^2)` is `x = a or x = -a or x = b or x = -b`; a content in the parameters
+is a guard on each root (`(a + 1)*(x - a)*(x^2 + b)`: `x = a {a + 1 ≠ 0} …; for a = -1:
+every x`). `x^3 + a*x + b` is still "not solved exactly" (no factor of degree 1 or 2 in x).
+
+**As designed**, in `cas/mfactor.rs` (new): `low_degree_factors(p, var) -> Split { content,
+factors, rest }`, Kronecker's method over the other variables (design above), every factor
+found by `MPoly::div_exact`; `partial_factors` is the recursion one variable down (monomials,
+then degree 1 and 2 in each variable, a single variable by `Poly::factor`). Plugged into
+`high_degree` (`parametric_split`): h = p/g read as an `MPoly` through
+`fraction_free::polynomials`/`canon_of` (the atoms of the parameters, x last), each factor's
+coefficients to `add_formula_roots`.
+
+**What differs from the design.**
+- It also runs on h of **degree 2** (`rest.len() > 2`, not `> 3`): `(x - a)*(x - b)` is better
+  as two roots than as the formula. When the quadratic is its own only factor, the old formula
+  path is kept (`whole`), so no earlier answer changed except where a factor was found.
+- The content's guards also go to the roots of g (the rational factors), not only to those
+  of h (`extra`), since where the content is 0 every x solves.
+- `x^3 - b*x^2 + x - b` (the example in the brief) was already found by C4h: the groups by
+  monomial have the gcd x² + 1 and h = x − b is linear. The cases above are the new ones.
+- `factor.rs`'s `divisors` is now `pub(crate)` (one home for divisors of an integer), and
+  `MPoly::vars()` was added; nothing else of `MPoly` changed (`gcd` untouched).
+- Bounds as designed: `MAX_VARS` 8, `MAX_DEGREE` 64 per variable, `MAX_DIVISORS` 256,
+  `MAX_WORK` 2·10⁶. Past one, what was found stays and the rest is "not solved exactly". The
+  budget is per `low_degree_factors` call, shared by all its nested searches.
+
+**Found.** An eigenvalue cubic with a letter (`eigen([[a, 1, 0], [1, a, 0], [0, 0, a]])`) was
+listed "not solved exactly" and now has λ = a, a - 1, a + 1: `eigen.rs`'s test for the unsolved
+case now uses a companion matrix (`[[0, 0, a], [1, 0, b], [0, 1, c]]`, an irreducible cubic).
+Not done: factors of degree 3 or more in x (they would need an irreducible univariate
+factoring beyond `Poly::factor`'s linear and quadratic ones: Hensel lifting), and the
+solver's `rest` of degree ≥ 3 is still unsolved.
+
+**Tests:** `parameters.rs` `roots_that_depend_on_the_parameters_are_found`; `mfactor.rs`
+(`linear_factors_with_parameters_are_found`, `what_has_no_factor_gets_none`,
+`a_content_in_the_parameters_is_taken_off`, the bounds, property
+`the_factors_found_multiply_back`); property `factors_with_parameters_in_both_coefficients_are_found`
+((u·x − v)(x² + w)(x − r) from 12 expressions in a, b, c, 20,000 cases); stress
+`roots_that_depend_on_parameters_are_bounded` (up to 12 parameters, big contents, many
+divisors, degree 16, powers up to 64), 0.7 s debug.
