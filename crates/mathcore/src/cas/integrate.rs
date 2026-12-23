@@ -34,6 +34,7 @@ use crate::cas::apart::apart;
 use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
 use crate::cas::canon::Canon;
 use crate::cas::factor::over_one_denominator;
+use crate::cas::identities::radicand;
 use crate::cas::poly::Poly;
 use crate::cas::quadratic_power::quadratic_power;
 use crate::cas::risch::decide;
@@ -388,8 +389,16 @@ impl Integrator {
                 continue;
             }
             self.substitution_work = self.substitution_work.checked_sub(size(whole) + size(&du))?;
-            let over = simplify(&Expr::bin(BinOp::Div, whole.clone(), du)).expr;
-            let in_t = replace(&over, &u, &Expr::Var(t.clone()));
+            // a root is named t before simplifying: its square would simplify to what's
+            // under it, which is no longer written in u
+            let name = Expr::Var(t.clone());
+            let (top, bottom) = if radicand(&u).is_some() {
+                (replace(whole, &u, &name), replace(&du, &u, &name))
+            } else {
+                (whole.clone(), du)
+            };
+            let over = simplify(&Expr::bin(BinOp::Div, top, bottom)).expr;
+            let in_t = replace(&over, &u, &name);
             if depends_on(&in_t, x) {
                 continue;
             }

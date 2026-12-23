@@ -4076,6 +4076,40 @@ proptest! {
     }
 }
 
+/// Sums and products of x and square roots, squared.
+fn root_polynomial() -> impl Strategy<Value = String> {
+    let leaf = prop_oneof![
+        Just("sqrt(x)".to_owned()),
+        Just("sqrt(x + y)".to_owned()),
+        Just("sqrt(sqrt(x) + 1)".to_owned()),
+        Just("y^(1/2)".to_owned()),
+        Just("x".to_owned()),
+        (1i32..=3).prop_map(|n| n.to_string()),
+    ];
+    leaf.prop_recursive(3, 16, 2, |inner| {
+        prop_oneof![
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} + {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("{a}*{b}")),
+            inner.clone().prop_map(|a| format!("({a})^2")),
+            inner.prop_map(|a| format!("sqrt({a})^2")),
+        ]
+    })
+}
+
+proptest! {
+    /// Squares of roots written without the root (C5): the same value wherever the input has
+    /// one, the conditions hold there, and simplifying again changes nothing.
+    #[test]
+    fn squared_roots_keep_the_value(p in root_polynomial(), x in 0.0f64..3.0, y in 0.0f64..3.0) {
+        let text = format!("sqrt({p})^2 - {p}/2");
+        let before = compile(&parse(&text).unwrap(), &["x", "y"]).unwrap().eval(&[x, y]);
+        let once = simplify(&parse(&text).unwrap());
+        let after = compile(&once.to_expr(), &["x", "y"]).unwrap().eval(&[x, y]);
+        prop_assert!((before - after).abs() <= 1e-9 * (1.0 + before.abs()), "{} → {}: {} vs {}", text, once, before, after);
+        prop_assert_eq!(&simplify(&once.expr).expr, &once.expr, "{}", text);
+    }
+}
+
 // ---- binding (O9f C) --------------------------------------------------------------
 
 /// Small polynomials in `names` and whole numbers.

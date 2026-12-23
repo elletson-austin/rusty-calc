@@ -1,5 +1,5 @@
 //! Identities simplify applies on top of the canonical form
-//! (docs/design/cas/c5-trig-identities.md): sin²u + cos²u = 1, and logs of exact numbers
+//! (docs/design/cas/c5-trig-identities.md): sin²u + cos²u = 1, (√u)² = u, and logs of exact numbers
 //! combined (`logs.rs`).
 //!
 //! sin u and cos u are two variables s and c of a polynomial, reduced modulo s² + c² − 1:
@@ -10,6 +10,7 @@
 //! sin(x)^2 + cos(x)^2  →  1
 //! 1 - sin(x)^2         →  cos(x)^2
 //! sin(x)^4 - cos(x)^4  →  2*sin(x)^2 - 1
+//! sqrt(x)^2            →  x   {x ≥ 0}
 //! ```
 //!
 //! Each value is unchanged wherever the input has one; what a rewrite cancels becomes a
@@ -23,7 +24,9 @@ use std::collections::BTreeMap;
 
 use crate::cas::canon::Canon;
 use crate::cas::logs;
-use crate::lang::expr::{BinOp, Expr, Func, children, size};
+use crate::cas::simplify;
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, children, size};
+use crate::lang::func::Constant;
 use crate::lang::number::Number;
 
 /// The most sums one expression has reduced (the whole, and those inside calls, products,
@@ -69,13 +72,14 @@ pub(crate) fn canon(c: &Canon) -> Canon {
 }
 
 /// Whether there's anything an identity could apply to. A sine or cosine that can be
-/// squared once multiplied out (two calls, or one under a power), or two logs of numbers to
+/// squared once multiplied out (two calls, or one under a power), a square root likewise, or
+/// two logs of numbers to
 /// combine. A necessary condition, found in one walk: a deep nest of ln x or sin x has
 /// none, and costs nothing more than before.
 pub(crate) fn has_work(e: &Expr) -> bool {
     let mut seen = Seen::default();
     let _ = seen.scan(e, false); // whether it has a variable: only logs' arguments ask
-    seen.trig >= 2 || seen.powered || seen.number_logs >= 2
+    seen.trig >= 2 || seen.powered || seen.roots >= 2 || seen.root_powered || seen.number_logs >= 2
 }
 
 /// What `has_work` counts.
@@ -84,6 +88,9 @@ struct Seen {
     trig: usize,
     /// A sine or cosine under a power, with no call in between.
     powered: bool,
+    roots: usize,
+    /// A square root under a power.
+    root_powered: bool,
     number_logs: usize,
 }
 
@@ -93,6 +100,10 @@ impl Seen {
         match e {
             Expr::Var(_) => true,
             Expr::Bin(op, a, b) => {
+                if radicand(e).is_some() {
+                    self.roots += 1;
+                    self.root_powered |= under_power;
+                }
                 let base = self.scan(a, under_power || *op == BinOp::Pow);
                 let other = self.scan(b, under_power && *op != BinOp::Pow);
                 base || other
@@ -103,6 +114,10 @@ impl Seen {
                 if matches!(f, Func::Sin | Func::Cos) {
                     self.trig += 1;
                     self.powered |= under_power;
+                }
+                if *f == Func::Sqrt {
+                    self.roots += 1;
+                    self.root_powered |= under_power;
                 }
                 if matches!(f, Func::Ln | Func::Log) && !variable {
                     self.number_logs += 1;
@@ -166,6 +181,9 @@ fn site(e: Expr, left: &mut usize) -> Expr {
     if let Some(found) = Canon::of(&best).and_then(|c| logs::combined(&c)).and_then(|c| c.to_expr()) {
         best = found;
     }
+    if let Some(found) = unrooted(&best) {
+        best = found;
+    }
     if !has_trig(&best) {
         return best;
     }
@@ -176,6 +194,66 @@ fn site(e: Expr, left: &mut usize) -> Expr {
         }
     }
     best
+}
+
+/// u, when `e` is √u (written `sqrt(u)` or `u^(1/2)`).
+pub(crate) fn radicand(e: &Expr) -> Option<&Expr> {
+    match e {
+        Expr::Call(Func::Sqrt, u) => Some(u),
+        Expr::Bin(BinOp::Pow, u, k) => {
+            matches!(&**k, Expr::Num(n) if n.fraction_text().as_deref() == Some("1/2")).then_some(u)
+        }
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => None,
+    }
+}
+
+/// `e` with every even power of a square root written without it: (√u)^(2n) is uⁿ wherever
+/// √u has a value, and `simplify`'s guards keep u ≥ 0. Not for a u with i in it, or one
+/// that is certainly negative: no order, or nothing anywhere to say the guard about. `None`
+/// when there's no such power.
+#[inline(never)]
+fn unrooted(e: &Expr) -> Option<Expr> {
+    let mut terms = Vec::new();
+    let mut changed = false;
+    for (coefficient, factors) in Canon::of(e)?.term_views() {
+        let mut new = Vec::new();
+        for (f, k) in factors {
+            let root = (k % 2 == 0 && f.is_polynomial_atom()).then(|| f.to_expr()).flatten();
+            match root.as_ref().and_then(radicand).filter(|u| may_be_squared(u)) {
+                Some(u) => {
+                    changed = true;
+                    new.push((Canon::of(u)?, k / 2));
+                }
+                None => new.push((f, k)),
+            }
+        }
+        terms.push(Canon::product(coefficient, &new)?);
+    }
+    if !changed {
+        return None;
+    }
+    Canon::sum(&terms)?.to_expr()
+}
+
+fn may_be_squared(u: &Expr) -> bool {
+    let at_least_0 = Condition::Compare { sides: vec![u.clone(), Expr::int(0)], ops: vec![Rel::GreaterEq] };
+    !has_i(u) && simplify::decided(&at_least_0) != Some(false)
+}
+
+fn has_i(e: &Expr) -> bool {
+    matches!(e, Expr::Const(Constant::I)) || children(e).into_iter().any(has_i)
 }
 
 /// The smallest of the reductions of `e`, if one is smaller than it: every argument in the

@@ -92,3 +92,14 @@ looked at again at every level of every derivative (16 s → 26 s per call, past
 sines or cosines, or one under a power, or two logs of numbers); when the input has nothing,
 neither the result nor the guards' pieces are touched. And a sum past 1000 nodes, or a
 guard's piece past 200, is left as it is.
+
+## Squares of square roots
+
+Added 2026-12-22 (a gap found in rounds 21–22): `simplify` left `sqrt(x)^2`. It's x wherever
+√x has a value, so an even power of `sqrt(u)` or `u^(1/2)` is written without the root, and
+the guards keep u ≥ 0 (`x {x ≥ 0}`). Odd powers stay. Not for a u with i in it, or a number
+known to be negative (`sqrt(-1)^2`). A guard √v ≥ 0 beside v ≥ 0 says nothing and is dropped
+(`sqrt(sqrt(x))^2` is `sqrt(x)`). u-substitution names a root u = √v before simplifying the
+integrand over u′, or (√v)² would turn into v and hide u.
+
+Checked by: `simplify.rs`, `properties.rs` (`squared_roots_keep_the_value`).

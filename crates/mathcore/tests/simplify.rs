@@ -178,9 +178,10 @@ fn square_roots_of_fractions_are_exact() {
     assert_eq!(s("sqrt(2)*sqrt(8)"), "4");
     assert_eq!(s("sqrt(2)^3"), "2*sqrt(2)");
     assert_eq!(s("sqrt(12)/4"), "sqrt(3)/2");
-    // different radicals stay apart; a variable's root is untouched (√x² is |x|)
+    // different radicals stay apart (√x² is |x|, not x: untouched)
     assert_eq!(s("sqrt(2)*sqrt(3)"), "sqrt(2)*sqrt(3)");
-    assert_eq!(s("sqrt(x)^2"), "sqrt(x)^2");
+    // (sqrt(x))² is x, where x ≥ 0 (C5)
+    assert_eq!(s("sqrt(x)^2"), "x {x ≥ 0}");
     // the sign of a + b√m is known exactly, so these guards are decided
     assert_eq!(s("(1 - sqrt(2))/(1 - sqrt(2))"), "1");
     assert_eq!(s("ln(3 - 2*sqrt(2)) - ln(3 - 2*sqrt(2))"), "0");

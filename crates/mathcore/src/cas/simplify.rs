@@ -25,6 +25,7 @@ use crate::cas::canon::{Canon, Piece, add_implied};
 use crate::cas::enclose;
 use crate::cas::identities;
 use crate::cas::poly::Poly;
+use crate::exact::Rational;
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, free_vars, size};
 use crate::lang::number::Number;
 
@@ -237,12 +238,26 @@ fn lost(before: &BTreeSet<Piece>, result: &Expr, identities: bool) -> Option<Vec
     let mut guards = Vec::new();
     for piece in before.difference(&after) {
         let guard = condition_of(piece)?;
-        let redundant = always_holds(&guard) || (nowhere && fails_everywhere(&guard));
+        // √v ≥ 0 says nothing beside v ≥ 0 (what a (√√x)² leaves)
+        let redundant = always_holds(&guard)
+            || (nowhere && fails_everywhere(&guard))
+            || root_at_least_0(piece).is_some_and(|p| before.contains(&p) || after.contains(&p));
         if !redundant && !guards.contains(&guard) {
             guards.push(guard);
         }
     }
     Some(guards)
+}
+
+/// For the piece √v ≥ 0, the piece v ≥ 0, which says it already.
+fn root_at_least_0(piece: &Piece) -> Option<Piece> {
+    let Piece::Holds(sides, ops) = piece else { return None };
+    let [root, zero] = &sides[..] else { return None };
+    if ops[..] != [Rel::GreaterEq] || zero.exact_number() != Some(Rational::ZERO) {
+        return None;
+    }
+    let Expr::Call(Func::Sqrt, v) = root.to_expr()? else { return None };
+    Some(Piece::Holds(vec![Canon::of(&v)?, zero.clone()], ops.clone()))
 }
 
 /// A piece as the condition it means (`None` if it doesn't print).
