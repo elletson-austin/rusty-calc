@@ -444,6 +444,11 @@ impl Integrator {
         let (trig, rest): (Vec<Factor>, Vec<Factor>) =
             factors.iter().cloned().partition(|(base, _)| is_trig(base));
         let times = |fs: &[Factor]| fs.iter().map(|(base, k)| power_of(base.clone(), *k)).reduce(mul);
+        // sines and cosines alone are `trig_sum`'s, with its bounds
+        let waves = |(base, k): &Factor| *k > 0 && matches!(base, Expr::Call(Func::Sin | Func::Cos, _));
+        if trig.iter().all(waves) {
+            return None;
+        }
         let (dv, u) = (times(&trig)?, times(&rest)?);
         let p = poly_in(&u, x)?;
         if !p.degree().is_some_and(|d| (1..=MAX_TRIG_PARTS_DEGREE).contains(&d)) {
