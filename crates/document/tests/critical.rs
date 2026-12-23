@@ -81,7 +81,9 @@ fn no_critical_points_is_an_exact_answer_too() {
 #[test]
 fn a_curve_of_critical_points_falls_to_the_numeric_search() {
     let lines = printed(&Session::default(), "critical(x^2*y^2)");
-    assert!(lines[0].starts_with("critical points found in -10 ≤ x ≤ 10"), "{lines:?}");
+    // both axes: said, not listed (it was the points the seeds landed on)
+    let why = "can't tell: the critical points form a curve: z ≈ 0 all along it, in -10 ≤ x ≤ 10";
+    assert!(lines.len() == 1 && lines[0].starts_with(why), "{lines:?}");
 }
 
 #[test]
