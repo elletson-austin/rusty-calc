@@ -276,3 +276,42 @@ fn other_logs_stay_apart() {
         assert!(found.to_string().matches("ln").count() == same.matches("ln").count(), "{same} → {found}");
     }
 }
+
+#[test]
+fn an_identity_beside_a_division_by_zero_ends() {
+    // the 0 kept as a factor is its own only term: the degree once recursed into it forever
+    assert_eq!(s("cos(x)^2/0"), "cos(x)^2/0");
+    let _ = s("(cos(x)/0)^2 + sin(x)^2/0");
+    let _ = s("(cos(x - 1)/(cos(x - 1) - cos(1 - x)))^2");
+}
+
+// ---- parity and double angles (C5) ----
+
+#[test]
+fn sine_and_tangent_are_odd_and_cosine_even() {
+    assert_eq!(s("sin(-x)"), "-sin(x)");
+    assert_eq!(s("cos(-x)"), "cos(x)");
+    assert_eq!(s("tan(-x)"), "-tan(x)");
+    assert_eq!(s("cos(-2*x - 1)"), "cos(2*x + 1)");
+    assert_eq!(s("sin(-x) + sin(x)"), "0");
+    // an argument that only starts negative is negated where its negative is there too
+    assert_eq!(s("sin(1 - x)"), "sin(-x + 1)");
+    assert_eq!(s("sin(1 - x) + sin(x - 1)"), "0");
+    assert_eq!(s("cos(x - 1) - cos(1 - x)"), "0");
+    // a minus that only shows once worked out
+    assert_eq!(s("sin(cos(pi)*x) + sin(x)"), "0");
+}
+
+#[test]
+fn double_angles_where_they_simplify() {
+    assert_eq!(s("sin(2*x) - 2*sin(x)*cos(x)"), "0");
+    assert_eq!(s("cos(2*x) - cos(x)^2 + sin(x)^2"), "0");
+    assert_eq!(s("sin(2*x)/sin(x)"), "2*cos(x) {sin(x) ≠ 0}");
+    assert_eq!(s("cos(2*x) + 2*sin(x)^2"), "1");
+    assert_eq!(s("(1 - cos(2*x))/sin(x)"), "2*sin(x) {sin(x) ≠ 0}");
+    assert_eq!(s("sin(2*x + 2) - 2*sin(x + 1)*cos(x + 1)"), "0");
+    // alone, or where writing it out only grows, it stays
+    assert_eq!(s("sin(2*x)"), "sin(2*x)");
+    assert_eq!(s("cos(2*x) + 1"), "cos(2*x) + 1");
+    assert_eq!(s("sin(2*x) + sin(x)"), "sin(x) + sin(2*x)");
+}

@@ -765,7 +765,8 @@ fn products_of_two_angles() {
     // Stewart §7.2's product-to-sum identities, the difference's slope kept positive
     assert_eq!(integral("sin(2x)*cos(3x)"), "(5*cos(x) - cos(5*x))/10");
     assert_eq!(integral("cos(3x)*sin(2x)"), "(5*cos(x) - cos(5*x))/10");
-    assert_eq!(integral("sin(x)*sin(2x)"), "(3*sin(x) - sin(3*x))/6");
+    // sin 2x = 2 sin x·cos x (C5) makes this a u-substitution: the same function
+    assert_eq!(integral("sin(x)*sin(2x)"), "2*sin(x)^3/3");
     assert_eq!(integral("cos(x)*cos(3x + 1)"), "(2*sin(2*x + 1) + sin(4*x + 1))/8");
 }
 

@@ -49,7 +49,7 @@ identities is 0 in that form, so it's always found (within the bounds).
 
 ## Open questions
 
-- Double angles (sin 2x = 2 sin x·cos x) and parity (sin(−x) = −sin x).
+- Double angles and parity: built, below.
 - tan, sec, cot, csc: left alone (1 + tan²x isn't sec²x here). sinh and cosh likewise
   (cosh² − sinh² = 1 is the same reduction with a sign).
 - A quotient isn't reduced as a whole: `cos(x)^2/(1 - sin(x))` stays, though it's
@@ -103,3 +103,26 @@ known to be negative (`sqrt(-1)^2`). A guard √v ≥ 0 beside v ≥ 0 says noth
 integrand over u′, or (√v)² would turn into v and hide u.
 
 Checked by: `simplify.rs`, `properties.rs` (`squared_roots_keep_the_value`).
+
+## Parity and double angles
+
+Added 2026-12-23 (the user's picks of 2026-12-22), both in `cas/identities.rs`.
+
+**Parity.** sin(−u) = −sin u, cos(−u) = cos u, tan(−u) = −tan u. Taken whether or not it's
+shorter. An argument negative as a whole (every term, the number too) is negated; one that
+only starts negative (1 − x) only where its negative is also an argument, so
+`sin(1 - x) + sin(x - 1)` is 0 and `sin(1 - x)` alone keeps its argument. Not where the
+expression has a (−1)ⁿ, which Canon writes by the `{n in Z}` guards that aren't at hand.
+sec, csc, cot are left as they are.
+
+**Double angles.** Where a sum has sin 2u or cos 2u *and* sin u or cos u, a second candidate
+writes them in u (2 sin u cos u; cos² u − sin² u), then the Pythagorean choices apply to it.
+It's taken if shorter with neither more terms nor a higher degree, so it may tie in both
+(`sin(2*x)/sin(x)` is `2*cos(x) {sin(x) ≠ 0}`). tan 2u is left.
+
+**What this changed.** u-substitution simplifies the integrand over u′, so
+∫ sin x·sin 2x is now `2*sin(x)^3/3` (was `(3*sin(x) - sin(3*x))/6`). A crash found on the
+way, older than this: an identity beside a division by zero (`cos(x)^2/0`) recursed without
+end in the degree count.
+
+Checked by: `simplify.rs`, `properties.rs` (`parity_and_double_angles_keep_the_value`).

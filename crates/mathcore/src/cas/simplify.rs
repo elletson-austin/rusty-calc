@@ -309,7 +309,8 @@ fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2], reducible: 
             // meets the same condition written in braces
             Piece::Defined(c) if said_nonzero(c) => {}
             Piece::Defined(c) => {
-                let c = expanded(c);
+                // −tan(x) (tan(−x), by parity) is defined where tan(x) is
+                let c = unsigned(expanded(c));
                 let comparison = c.to_expr().and_then(|e| match defined(e) {
                     Condition::Compare { sides, ops } => {
                         let sides = sides.iter().map(Canon::of).collect::<Option<Vec<Canon>>>()?;
@@ -328,6 +329,15 @@ fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2], reducible: 
         }
     }
     all
+}
+
+/// `c` without its sign, when it's one term: for a piece that must only be defined.
+fn unsigned(c: Canon) -> Canon {
+    let views = c.term_views();
+    match &views[..] {
+        [(k, factors)] if k.is_int(-1) => Canon::product(Number::int(1), factors).unwrap_or(c),
+        _other => c,
+    }
 }
 
 /// Where `e` (a call or power defined only for some arguments) is defined: the comparison

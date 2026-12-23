@@ -4129,6 +4129,41 @@ proptest! {
     }
 }
 
+/// Sums, products and quotients of sines, cosines and tangents at angles that are each
+/// other's doubles and negatives.
+fn angle_expression() -> impl Strategy<Value = String> {
+    let call = (
+        prop::sample::select(vec!["sin", "cos", "tan"]),
+        prop::sample::select(vec!["x", "-x", "2*x", "-2*x", "4*x", "1 - x", "x - 1", "2 - 2*x", "-x/2"]),
+    )
+        .prop_map(|(f, u)| format!("{f}({u})"));
+    let leaf = prop_oneof![5 => call, 1 => (1i32..=3).prop_map(|n| n.to_string())];
+    leaf.prop_recursive(3, 12, 2, |inner| {
+        prop_oneof![
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} + {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} - {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("{a}*{b}")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("{a}/{b}")),
+            inner.prop_map(|a| format!("({a})^2")),
+        ]
+    })
+}
+
+proptest! {
+    /// Parity and double angles (C5) keep the value, and simplifying again changes nothing.
+    #[test]
+    fn parity_and_double_angles_keep_the_value(text in angle_expression(), x in 0.1f64..0.7) {
+        let parsed = parse(&text).unwrap();
+        let before = compile(&parsed, &["x"]).unwrap().eval(&[x]);
+        let once = simplify(&parsed).expr;
+        let after = compile(&once, &["x"]).unwrap().eval(&[x]);
+        if before.is_finite() && before.abs() < 1e6 {
+            prop_assert!((before - after).abs() <= 1e-6 * (1.0 + before.abs()), "{} → {}: {} vs {}", text, once, before, after);
+        }
+        prop_assert_eq!(&simplify(&once).expr, &once, "{}", text);
+    }
+}
+
 // ---- binding (O9f C) --------------------------------------------------------------
 
 /// Small polynomials in `names` and whole numbers.

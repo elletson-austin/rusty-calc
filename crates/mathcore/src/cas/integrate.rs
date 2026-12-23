@@ -455,6 +455,11 @@ impl Integrator {
             return None;
         }
         let (g, _) = trig_power(&trig, x)?;
+        // a logarithm in G is never integrated again: ∫ ln|cos x| goes back by parts to
+        // ∫ x·tan x, round and round, and neither is elementary
+        if has_log(&g) {
+            return None;
+        }
         let product = mul(poly_expr(&p.derivative()?, x)?, g.clone());
         let remaining = simplify(&crate::cas::canon::expand(&product).ok()?).expr;
         let integral = self.integrate(&remaining, x)?;
@@ -672,6 +677,10 @@ fn repeats(g: &Expr, x: &str) -> bool {
         Expr::Call(Func::Exp | Func::Sin | Func::Cos | Func::Sinh | Func::Cosh, u) => linear(u, x).is_some(),
         _ => false,
     }
+}
+
+fn has_log(e: &Expr) -> bool {
+    matches!(e, Expr::Call(Func::Ln, _)) || children(e).into_iter().any(has_log)
 }
 
 /// Whether g is one of the six circular functions, which `trig_power` takes.

@@ -20,12 +20,13 @@
 //! terms after expanding (itself under expanding's work limit) and `MAX_ARGUMENTS`
 //! arguments, powers up to `MAX_REDUCED_POWER`, `MAX_ROUNDS` times.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cas::canon::Canon;
 use crate::cas::logs;
 use crate::cas::simplify;
-use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, children, size};
+use crate::exact::Rational;
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, children, free_vars, size};
 use crate::lang::func::Constant;
 use crate::lang::number::Number;
 
@@ -51,14 +52,107 @@ pub(crate) fn applied(e: &Expr) -> Option<Expr> {
     if !has_work(e) {
         return None;
     }
+    // parity first, taken as it is: −sin x is no shorter than sin(−x)
+    let reflected = parity(e).unwrap_or_else(|| e.clone());
     let mut left = MAX_SITES;
-    let found = walk(e, &mut left);
+    let found = walk(&reflected, &mut left);
     let found = site(found, &mut left);
-    if found == *e {
+    let smaller = (found != reflected)
+        .then(|| Canon::of(&found).and_then(|c| c.to_expr()))
+        .flatten()
+        .filter(|found| size(found) < size(&reflected));
+    let found = smaller.unwrap_or(reflected);
+    (found != *e).then_some(found)
+}
+
+// ---- parity ---------------------------------------------------------------------------
+
+/// sin(−u) = −sin u, cos(−u) = cos u, tan(−u) = −tan u: an argument that's negative as a
+/// whole (−x, −2x − 1) is negated, and so is one that only starts negative (1 − x) where
+/// its negative is an argument too, so the two meet. `None` when nothing changes, and where
+/// there's a (−1)ⁿ: Canon writes it by the `{n in Z}` guards, which aren't here.
+fn parity(e: &Expr) -> Option<Expr> {
+    if has_alternating_sign(e) {
         return None;
     }
-    let found = Canon::of(&found)?.to_expr()?;
-    (size(&found) < size(e)).then_some(found)
+    let mut arguments = BTreeSet::new();
+    collect_arguments(e, &mut arguments);
+    let found = reflected(e, &arguments);
+    (found != *e).then(|| Canon::of(&found)?.to_expr()).flatten()
+}
+
+fn has_alternating_sign(e: &Expr) -> bool {
+    let minus_one = |b: &Expr| matches!(b, Expr::Num(n) if n.is_int(-1));
+    matches!(e, Expr::Bin(BinOp::Pow, b, k) if minus_one(b) && !matches!(**k, Expr::Num(_)))
+        || children(e).into_iter().any(has_alternating_sign)
+}
+
+fn has_parity(f: Func) -> bool {
+    matches!(f, Func::Sin | Func::Cos | Func::Tan)
+}
+
+fn collect_arguments(e: &Expr, into: &mut BTreeSet<Canon>) {
+    if let Expr::Call(f, u) = e
+        && has_parity(*f)
+        && let Some(u) = Canon::of(u)
+    {
+        into.insert(u);
+    }
+    for child in children(e) {
+        collect_arguments(child, into);
+    }
+}
+
+/// `e` with every argument that should be negated, inside first. A small frame: the work
+/// is in `reflect`.
+fn reflected(e: &Expr, arguments: &BTreeSet<Canon>) -> Expr {
+    let parts = children(e).into_iter().map(|child| reflected(child, arguments)).collect();
+    reflect(e.with_children(parts), arguments)
+}
+
+#[inline(never)]
+fn reflect(e: Expr, arguments: &BTreeSet<Canon>) -> Expr {
+    let Expr::Call(f, u) = &e else { return e };
+    if !has_parity(*f) {
+        return e;
+    }
+    let written = u;
+    let negated = Canon::of(u).and_then(|u| {
+        let views = u.term_views();
+        let negative = |(c, _): &(Number, Vec<(Canon, i64)>)| c.is_negative();
+        let leads = views.first().is_some_and(negative);
+        let whole = leads && views.iter().all(negative);
+        // negated as a sum, term by term: −u as a product would print (x + 2)/2
+        let other = Canon::of(&Expr::negate((**written).clone()))?;
+        (whole || (leads && arguments.contains(&other))).then(|| other.to_expr()).flatten()
+    });
+    match negated {
+        Some(v) if *f == Func::Cos => Expr::call(*f, v),
+        Some(v) => Expr::negate(Expr::call(*f, v)),
+        None => e,
+    }
+}
+
+/// Whether `u` has a minus where an argument's sign is decided (not inside its calls).
+fn has_minus(u: &Expr) -> bool {
+    match u {
+        Expr::Neg(_) | Expr::Bin(BinOp::Sub, ..) => true,
+        Expr::Num(n) => n.is_negative(),
+        // a number written as a call: cos(pi) is −1
+        Expr::Call(..) => free_vars(u).is_empty(),
+        Expr::Bin(BinOp::Add | BinOp::Mul | BinOp::Div, a, b) => has_minus(a) || has_minus(b),
+        // i·i is −1, and so is a power of a negative number
+        Expr::Const(c) => *c == Constant::I,
+        Expr::Bin(BinOp::Pow, base, _) => has_minus(base),
+        Expr::Var(_)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => false,
+    }
 }
 
 /// `c` with the identities applied: what a guard's piece is compared by, so a condition on
@@ -79,7 +173,12 @@ pub(crate) fn canon(c: &Canon) -> Canon {
 pub(crate) fn has_work(e: &Expr) -> bool {
     let mut seen = Seen::default();
     let _ = seen.scan(e, false); // whether it has a variable: only logs' arguments ask
-    seen.trig >= 2 || seen.powered || seen.roots >= 2 || seen.root_powered || seen.number_logs >= 2
+    seen.negated
+        || seen.trig >= 2
+        || seen.powered
+        || seen.roots >= 2
+        || seen.root_powered
+        || seen.number_logs >= 2
 }
 
 /// What `has_work` counts.
@@ -87,6 +186,8 @@ pub(crate) fn has_work(e: &Expr) -> bool {
 struct Seen {
     trig: usize,
     /// A sine or cosine under a power, with no call in between.
+    /// A sine, cosine or tangent of an argument with a minus in it.
+    negated: bool,
     powered: bool,
     roots: usize,
     /// A square root under a power.
@@ -111,6 +212,7 @@ impl Seen {
             Expr::Neg(a) => self.scan(a, under_power),
             Expr::Call(f, a) => {
                 let variable = self.scan(a, false);
+                self.negated |= has_parity(*f) && has_minus(a);
                 if matches!(f, Func::Sin | Func::Cos) {
                     self.trig += 1;
                     self.powered |= under_power;
@@ -274,27 +376,25 @@ fn smaller(e: &Expr) -> Option<Expr> {
     if trig.term_views().len() > MAX_REDUCED_TERMS {
         return None;
     }
-    let replacements = replacements(&trig)?;
-    let mut choices: Vec<Vec<&Replacement>> = vec![Vec::new(), Vec::new()];
-    for pair in &replacements {
-        choices[0].push(&pair[0]);
-        choices[1].push(&pair[1]);
-    }
-    if replacements.len() > 1 {
-        choices.extend(replacements.iter().flatten().map(|r| vec![r]));
-    }
     let before = Measure::of(&Canon::of(e)?)?;
     let mut best: Option<(Measure, usize, Expr)> = None;
-    for choice in choices {
-        let Some(sum) = replaced(&trig, &choice).and_then(|reduced| Canon::sum(&[rest.clone(), reduced]))
-        else {
-            continue;
-        };
-        let (Some(measure), Some(found)) = (Measure::of(&sum), sum.to_expr()) else { continue };
-        let nodes = size(&found);
-        let better = measure.simpler_than(before) && nodes < size(e);
-        if better && best.as_ref().is_none_or(|(m, n, _)| (measure, nodes) < (*m, *n)) {
-            best = Some((measure, nodes, found));
+    // as written, and with the double angles that meet their half written in it (where
+    // that's no worse in either measure, and shorter)
+    let doubled = doubled(&trig);
+    for (sum, halved) in [(Some(&trig), false), (doubled.as_ref(), true)] {
+        let Some(sum) = sum else { continue };
+        for choice in choices(sum, halved)? {
+            let Some(whole) = replaced(sum, &choice).and_then(|reduced| Canon::sum(&[rest.clone(), reduced]))
+            else {
+                continue;
+            };
+            let (Some(measure), Some(found)) = (Measure::of(&whole), whole.to_expr()) else { continue };
+            let nodes = size(&found);
+            let simpler = if halved { measure.no_worse_than(before) } else { measure.simpler_than(before) };
+            let better = simpler && nodes < size(e);
+            if better && best.as_ref().is_none_or(|(m, n, _)| (measure, nodes) < (*m, *n)) {
+                best = Some((measure, nodes, found));
+            }
         }
     }
     best.map(|(_, _, found)| found)
@@ -318,6 +418,10 @@ impl Measure {
         Some(Measure { terms, degree: degree(sum)? })
     }
 
+    fn no_worse_than(self, other: Measure) -> bool {
+        self.terms <= other.terms && self.degree <= other.degree
+    }
+
     fn simpler_than(self, other: Measure) -> bool {
         self != other && self.terms <= other.terms && self.degree <= other.degree
     }
@@ -331,8 +435,11 @@ fn degree(sum: &Canon) -> Option<i64> {
         for (f, k) in factors {
             let one = if f.is_polynomial_atom() {
                 i64::from(matches!(f.to_expr()?, Expr::Call(Func::Sin | Func::Cos, _)))
-            } else {
+            } else if f.term_views().len() > 1 {
                 degree(&f)?
+            } else {
+                // a number that stays a power (the 0 of x/0): its own only factor
+                0
             };
             total = total.saturating_add(one.saturating_mul(k.max(0)));
         }
@@ -341,7 +448,82 @@ fn degree(sum: &Canon) -> Option<i64> {
     Some(most)
 }
 
+/// The ways to replace squares in `sum`: every argument in the form in s, every one in the
+/// form in c, and (with several) one argument alone; `as_it_is` also none at all.
+fn choices(sum: &Canon, as_it_is: bool) -> Option<Vec<Vec<Replacement>>> {
+    let replacements = replacements(sum)?;
+    let mut choices: Vec<Vec<Replacement>> = Vec::new();
+    if as_it_is {
+        choices.push(Vec::new());
+    }
+    if !replacements.is_empty() {
+        let (in_s, in_c) = replacements.iter().map(|[s, c]| (s.clone(), c.clone())).unzip();
+        choices.extend([in_s, in_c]);
+    }
+    if replacements.len() > 1 {
+        choices.extend(replacements.into_iter().flatten().map(|r| vec![r]));
+    }
+    Some(choices)
+}
+
+/// `sum` with sin 2u as 2·sin u·cos u and cos 2u as cos² u − sin² u, multiplied out, for
+/// the u that are arguments of a sine or cosine in it already. `None` when there are none,
+/// or past expanding's limits.
+fn doubled(sum: &Canon) -> Option<Canon> {
+    let mut arguments = BTreeSet::new();
+    for (_, factors) in sum.term_views() {
+        for (f, _) in &factors {
+            if f.is_polynomial_atom()
+                && let Expr::Call(Func::Sin | Func::Cos, u) = f.to_expr()?
+            {
+                arguments.insert(Canon::of(&u)?.expanded_on_top().ok()?);
+            }
+        }
+    }
+    let (mut terms, mut changed, mut found) = (Vec::new(), false, 0);
+    for (coefficient, factors) in sum.term_views() {
+        let mut new = Vec::new();
+        for (f, k) in factors {
+            match double_angle(&f, &arguments) {
+                Some(written) if found < MAX_ARGUMENTS && k.unsigned_abs() <= MAX_ARGUMENTS as u64 => {
+                    (changed, found) = (true, found + 1);
+                    new.push((written, k));
+                }
+                Some(_) | None => new.push((f, k)),
+            }
+        }
+        terms.push(Canon::product(coefficient, &new)?);
+    }
+    if !changed {
+        return None;
+    }
+    Canon::sum(&terms)?.expanded_on_top().ok()
+}
+
+/// sin 2u or cos 2u written in u, when `f` is one and u is in `arguments`.
+fn double_angle(f: &Canon, arguments: &BTreeSet<Canon>) -> Option<Canon> {
+    if !f.is_polynomial_atom() {
+        return None;
+    }
+    let Expr::Call(func @ (Func::Sin | Func::Cos), v) = f.to_expr()? else { return None };
+    let half = Number::Exact(Rational::new(1, 2)?);
+    let u = Canon::product(half, &[(Canon::of(&v)?, 1)])?.expanded_on_top().ok()?;
+    if !arguments.contains(&u) {
+        return None;
+    }
+    let u = u.to_expr()?;
+    let sin = Canon::of(&Expr::call(Func::Sin, u.clone()))?;
+    let cos = Canon::of(&Expr::call(Func::Cos, u))?;
+    if func == Func::Sin {
+        Canon::product(Number::int(2), &[(sin, 1), (cos, 1)])
+    } else {
+        let minus_square = Canon::product(Number::int(-1), &[(sin, 2)])?;
+        Canon::sum(&[Canon::product(Number::int(1), &[(cos, 2)])?, minus_square])
+    }
+}
+
 /// One rewrite: `square`² is `is`, so cos² u is 1 − sin² u.
+#[derive(Clone)]
 struct Replacement {
     square: Canon,
     is: Canon,
@@ -375,12 +557,12 @@ fn replacements(sum: &Canon) -> Option<Vec<[Replacement; 2]>> {
             Replacement { square: sin, is: without_sin },
         ]);
     }
-    (!all.is_empty()).then_some(all)
+    Some(all)
 }
 
 /// `sum` with each replacement's squares replaced, multiplied out. `None` past expanding's
 /// limits. A negative power (1/cos²) stays.
-fn replaced(sum: &Canon, choice: &[&Replacement]) -> Option<Canon> {
+fn replaced(sum: &Canon, choice: &[Replacement]) -> Option<Canon> {
     let mut terms = Vec::new();
     for (coefficient, factors) in sum.term_views() {
         let mut new = Vec::new();
