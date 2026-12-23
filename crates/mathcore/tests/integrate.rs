@@ -166,6 +166,22 @@ fn inverse_square_root_of_a_quadratic() {
 }
 
 #[test]
+fn polynomials_times_trig_powers_by_parts() {
+    // each answer is differentiated back by `integral`
+    assert_eq!(integral("x*sec(x)^2"), "x*tan(x) + ln(abs(cos(x)))");
+    assert_eq!(integral("x*tan(x)^2"), "-x^2/2 + x*tan(x) + ln(abs(cos(x)))");
+    assert_eq!(integral("x*csc(x)^2"), "-x*cot(x) + ln(abs(sin(x)))");
+    assert_eq!(integral("x*sec(x)*tan(x)"), "x*sec(x) - ln(abs(tan(x) + sec(x)))");
+    for f in ["(3x+1)*sec(2x+1)^2", "x*sec(x)^4", "x*tan(x)^4", "x*cot(x)^2", "x*tan(x)^3*sec(x)^2"] {
+        let _ = integral(f); // only the check matters
+    }
+    // these aren't elementary (∫ x·tan x is left over)
+    for f in ["x^2*sec(x)^2", "x*sec(x)^3", "x*tan(x)"] {
+        assert!(antiderivative(&p(f), "x").is_err(), "{f}");
+    }
+}
+
+#[test]
 fn roots_of_a_function_by_substitution() {
     assert_eq!(integral("sqrt(sin(x))*cos(x)"), "2*sqrt(sin(x))^3/3");
     assert_eq!(integral("cbrt(sin(x))*cos(x)"), "3*cbrt(sin(x))^4/4");

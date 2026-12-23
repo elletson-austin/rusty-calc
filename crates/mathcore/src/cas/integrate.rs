@@ -13,6 +13,7 @@
 //! ∫ sin 2x·cos 3x         two angles, product-to-sum (I2)
 //! ∫ P·eˣ, ∫ P·ln x, …     by parts
 //! ∫ P·sin²x, ∫ sin²2x·cos 3x  a sum of single sines and cosines (I2, `trig_sum`)
+//! ∫ P·sec²x, ∫ P·tan²x    by parts, G = ∫ of the trig powers
 //! ∫ p/q, any              the Risch algorithm's rational case (I3c, `risch::rational`)
 //! ```
 //!
@@ -40,7 +41,7 @@ use crate::cas::quadratic_power::quadratic_power;
 use crate::cas::risch::decide;
 use crate::cas::risch::rational::integrate_rational;
 use crate::cas::simplify::simplify;
-use crate::cas::trig_integrals::{product_to_sum, trig_power, trig_sum};
+use crate::cas::trig_integrals::{MAX_TRIG_PARTS_DEGREE, product_to_sum, trig_power, trig_sum};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Constant, Expr, Func, Var, children, free_vars, size};
@@ -307,6 +308,9 @@ impl Integrator {
         if let Some(found) = self.attempt(|work| work.parts(factors, x)) {
             return Some(found);
         }
+        if let Some(found) = self.attempt(|work| work.trig_parts(factors, x)) {
+            return Some(found);
+        }
         if let Some(found) = self.attempt(|_| sum_of_waves(factors, x, false)) {
             return Some(found);
         }
@@ -431,6 +435,26 @@ impl Integrator {
         let integral = self.integrate(&remaining, x)?;
         let result = Expr::bin(BinOp::Sub, mul(g.clone(), q_expr), integral);
         Some((result, Step::Parts { u: g.clone(), dv: p_expr }))
+    }
+
+    /// By parts with u a polynomial P (not a constant) and dv the trig powers, G = ∫ dv by
+    /// `trig_power`: ∫ P·g = P·G − ∫ P′·G. ∫ x·sec²x = x·tan x + ln|cos x|. Found only
+    /// where P′·G is (∫ x²·sec²x leaves ∫ x·tan x, which isn't elementary).
+    fn trig_parts(&mut self, factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
+        let (trig, rest): (Vec<Factor>, Vec<Factor>) =
+            factors.iter().cloned().partition(|(base, _)| is_trig(base));
+        let times = |fs: &[Factor]| fs.iter().map(|(base, k)| power_of(base.clone(), *k)).reduce(mul);
+        let (dv, u) = (times(&trig)?, times(&rest)?);
+        let p = poly_in(&u, x)?;
+        if !p.degree().is_some_and(|d| (1..=MAX_TRIG_PARTS_DEGREE).contains(&d)) {
+            return None;
+        }
+        let (g, _) = trig_power(&trig, x)?;
+        let product = mul(poly_expr(&p.derivative()?, x)?, g.clone());
+        let remaining = simplify(&crate::cas::canon::expand(&product).ok()?).expr;
+        let integral = self.integrate(&remaining, x)?;
+        let result = Expr::bin(BinOp::Sub, mul(u.clone(), g), integral);
+        Some((result, Step::Parts { u, dv }))
     }
 
     /// Σ (−1)ᵏ P⁽ᵏ⁾·Gₖ₊₁ for a g whose antiderivatives come back to its own kind.
@@ -643,6 +667,11 @@ fn repeats(g: &Expr, x: &str) -> bool {
         Expr::Call(Func::Exp | Func::Sin | Func::Cos | Func::Sinh | Func::Cosh, u) => linear(u, x).is_some(),
         _ => false,
     }
+}
+
+/// Whether g is one of the six circular functions, which `trig_power` takes.
+fn is_trig(g: &Expr) -> bool {
+    matches!(g, Expr::Call(Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot, _))
 }
 
 /// Whether g is a function by-parts takes as u: ln, atan, asin, acos, atanh.

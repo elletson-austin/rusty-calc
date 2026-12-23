@@ -41,7 +41,7 @@ pub const MAX_TRIG_POWER: i64 = 24;
 const MAX_TRIG_SUM_TERMS: usize = 64;
 
 /// The largest degree of the polynomial `trig_sum` takes by parts.
-const MAX_TRIG_PARTS_DEGREE: usize = 12;
+pub(super) const MAX_TRIG_PARTS_DEGREE: usize = 12;
 
 /// ∫ Π fᵢ(u)^kᵢ dx for trig functions fᵢ of one u = ax + b, with the family it was reduced
 /// in (for `Step::Reduction`). `None` when a factor isn't one, a power is past

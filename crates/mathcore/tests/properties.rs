@@ -4110,6 +4110,25 @@ proptest! {
     }
 }
 
+proptest! {
+    /// (ax + b) times an even power of tan or sec of a linear argument, by parts: the
+    /// answer's derivative is the integrand.
+    #[test]
+    fn polynomial_trig_parts_differentiate_back(
+        a in 1i32..=4, b in -3i32..=3, k in 1i32..=3, c in -2i32..=2,
+        f in prop::sample::select(vec!["sec(U)^2", "tan(U)^2", "csc(U)^2", "cot(U)^2", "sec(U)^4", "tan(U)^4"]),
+        x in 0.1f64..0.5,
+    ) {
+        let text = format!("({a}*x + {b})*{}", f.replace('U', &format!("({k}*x + {c}/7)")));
+        let integrand = parse(&text).unwrap();
+        let found = mathcore::antiderivative(&integrand, "x").unwrap().result;
+        let slope = compile(&diff(&found, "x").unwrap(), &["x"]).unwrap().eval(&[x]);
+        let value = compile(&integrand, &["x"]).unwrap().eval(&[x]);
+        prop_assume!(value.is_finite() && value.abs() < 1e3);
+        prop_assert!((slope - value).abs() <= 1e-6 * (1.0 + value.abs()), "{} → {}: {} vs {}", text, found, slope, value);
+    }
+}
+
 // ---- binding (O9f C) --------------------------------------------------------------
 
 /// Small polynomials in `names` and whole numbers.

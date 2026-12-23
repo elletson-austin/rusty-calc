@@ -232,3 +232,15 @@ where `definite` moved for the file cap):
   Pieces with irrational coefficients are still the intervals' alone.
 - **atan at textbook angles is written out** (π/8 + 1/4, π/4, 2π/3), through `isolate`:
   the u with tan u = v, at n = 0. So simplify and `show` still keep `atan(1)`.
+
+## By parts with trig powers
+
+Added 2026-12-22 (a gap found in rounds 21–22): `x*sec(x)^2` wasn't integrated. u is a
+polynomial P of degree 1 to 12, dv the trig factors (powers of the six circular functions of
+one linear argument), G = ∫ dv by the reduction formulas (I2), and ∫ P·g = P·G − ∫ P′·G with
+the last integral integrated as usual: `x*tan(x) + ln(abs(cos(x)))`. Found only where ∫ P′·G
+is: x·tan²x, x·sec⁴x, x·sec x·tan x yes; x²·sec²x, x·tan x, x·sec³x leave an integral that
+isn't elementary. Hyperbolic ones (x·sech²x) aren't taken: ∫ tanh isn't in the table.
+
+Checked by: `integrate.rs` (`polynomials_times_trig_powers_by_parts`), `properties.rs`
+(`polynomial_trig_parts_differentiate_back`).
