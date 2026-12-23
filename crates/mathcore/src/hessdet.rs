@@ -11,13 +11,12 @@
 //! maximum (f_aa < 0), and D = 0 says nothing. Away from critical points, D's sign says
 //! what a critical point *would* be there: the plot shows those regions.
 
-use std::fmt;
-
 use crate::cas::calculus::{diff, hessian_det};
 use crate::cas::simplify::simplify;
 use crate::defined::Definitions;
 use crate::equation::{Equation, equation_over, parse_equation_with};
 use crate::lang::error::Result;
+use crate::lang::verdict::{CantTell, Verdict};
 use crate::numeric::compile::{Compiled, compile};
 use crate::rules::{TypeRule, result_type};
 
@@ -37,52 +36,57 @@ pub struct Hessdet {
     f_aa: Compiled,
 }
 
-/// What the second derivative test says at a point, if the point is critical.
+/// What the second derivative test says a critical point is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Verdict {
+pub enum Extremum {
     /// D < 0.
     Saddle,
     /// D > 0 and f_aa > 0.
     Min,
     /// D > 0 and f_aa < 0.
     Max,
-    /// D = 0 (or D > 0 with f_aa = 0, which can't happen for real numbers but can in
-    /// floating point): the test says nothing.
-    Fails,
 }
 
-impl fmt::Display for Verdict {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Verdict::Saddle => "saddle if critical",
-            Verdict::Min => "min if critical",
-            Verdict::Max => "max if critical",
-            Verdict::Fails => "test fails",
-        })
+/// The test's answer at a point (O9a): an extremum, or can't tell where D = 0 (or D > 0 with
+/// f_aa = 0, which can't happen for real numbers but can in floating point): the test says
+/// nothing there, and no higher-order test is built.
+#[must_use]
+pub fn test_fails() -> Verdict<Extremum> {
+    Verdict::CantTell(CantTell::outside_scope("the second derivative test fails: D = 0"))
+}
+
+/// How the plot's readout says the test's answer: `min if critical`, `test fails`.
+#[must_use]
+pub fn if_critical(verdict: &Verdict<Extremum>) -> &'static str {
+    match verdict.found() {
+        Some(Extremum::Saddle) => "saddle if critical",
+        Some(Extremum::Min) => "min if critical",
+        Some(Extremum::Max) => "max if critical",
+        None => "test fails",
     }
 }
 
 impl Hessdet {
-    /// The test's verdict at `inputs` (one per input of the surface), or `None` where D or
-    /// f_aa isn't a number.
+    /// The test's answer at `inputs` (one per input of the surface), approximate (in floating
+    /// point), or `None` where D or f_aa isn't a number.
     #[must_use]
-    pub fn verdict(&self, inputs: &[f64]) -> Option<Verdict> {
+    pub fn verdict(&self, inputs: &[f64]) -> Option<Verdict<Extremum>> {
         let (d, faa) = (self.d.eval(inputs), self.f_aa.eval(inputs));
         if !(d.is_finite() && faa.is_finite()) {
             return None;
         }
-        Some(if d < 0.0 {
-            Verdict::Saddle
+        let found = if d < 0.0 {
+            Extremum::Saddle
         } else if d == 0.0 || faa == 0.0 {
-            Verdict::Fails
+            return Some(test_fails());
         } else if faa > 0.0 {
-            Verdict::Min
+            Extremum::Min
         } else {
-            Verdict::Max
-        })
+            Extremum::Max
+        };
+        Some(Verdict::approximate(found))
     }
 }
-
 /// Reads `hessdet <surface>`'s surface, against `defs`: D in the surface's two inputs.
 pub fn parse_hessdet_with(text: &str, defs: &Definitions) -> Result<Hessdet> {
     let text = text.trim();

@@ -7,7 +7,7 @@ use super::{Label, Mesh, Place, Region, Shape, lines, point_shown, search_ranges
 use document::{Plot, format_g};
 use mathcore::{
     ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, MAX_CONSTRAINED_POINTS, Point, SingularPoint,
-    constrained_word,
+    Verdict, constrained_word,
 };
 
 /// The constraint curve, on the surface in 3D (at (x, y, f(x, y))) and flat in the plane in
@@ -18,14 +18,18 @@ pub(super) fn extrema_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let [a, b] = search.inputs;
     let (x, y) = search_ranges(plot, search.inputs, region)?;
     // the exact points inside the window when the equations can be solved exactly (families
-    // enumerated over it), else the numeric search
-    let exact = search.exact().ok().and_then(|e| search.exact_in_window(&e, x, y).ok());
+    // enumerated over it), none when it proves there are none, else the numeric search
+    let exact = match search.exact() {
+        Ok(Verdict::Found(found)) => search.exact_in_window(&found.value, x, y).ok(),
+        Ok(Verdict::None(_)) => Some((Vec::new(), false)),
+        Ok(Verdict::CantTell(_)) | Err(_) => None,
+    };
     let found = match &exact {
         Some((points, cut)) => ConstrainedExtrema {
             points: points
                 .iter()
                 .filter_map(|p| {
-                    p.verdict.map(|verdict| ConstrainedPoint {
+                    p.verdict.clone().map(|verdict| ConstrainedPoint {
                         at: p.at,
                         value: p.value,
                         lambda: 0.0,
@@ -72,7 +76,7 @@ pub(super) fn extrema_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         }
     };
     for point in &found.points {
-        dot(point.at, constrained_word(point.verdict));
+        dot(point.at, constrained_word(&point.verdict));
     }
     for SingularPoint { at, .. } in &found.singular {
         dot(*at, "singular");

@@ -9,7 +9,8 @@ fn close(actual: f64, expected: f64) {
     assert_close(actual, expected, 1e-9, 1e-9);
 }
 use mathcore::{
-    Axis, Definitions, Verdict, compile, diff, hessian_det, parse, parse_definition, parse_hessdet_with,
+    Axis, Definitions, Extremum, Verdict, compile, diff, hessian_det, if_critical, parse, parse_definition,
+    parse_hessdet_with, test_fails,
 };
 use proptest::prelude::*;
 
@@ -106,17 +107,21 @@ fn the_plot_needs_a_surface() {
 fn the_verdict_is_the_second_derivative_test() {
     let none = Definitions::default();
     let bowl = parse_hessdet_with("z = x^2 + y^2", &none).unwrap();
-    assert_eq!(bowl.verdict(&[0.0, 0.0]), Some(Verdict::Min));
+    assert_eq!(bowl.verdict(&[0.0, 0.0]).as_ref().and_then(Verdict::found), Some(&Extremum::Min));
     let cap = parse_hessdet_with("z = -x^2 - y^2", &none).unwrap();
-    assert_eq!(cap.verdict(&[0.0, 0.0]), Some(Verdict::Max));
+    assert_eq!(cap.verdict(&[0.0, 0.0]).as_ref().and_then(Verdict::found), Some(&Extremum::Max));
     let saddle = parse_hessdet_with("z = x^2 - y^2", &none).unwrap();
-    assert_eq!(saddle.verdict(&[3.0, 1.0]), Some(Verdict::Saddle));
+    assert_eq!(saddle.verdict(&[3.0, 1.0]).as_ref().and_then(Verdict::found), Some(&Extremum::Saddle));
     let monkey = parse_hessdet_with("z = x^3 - 3x*y^2", &none).unwrap();
-    assert_eq!(monkey.verdict(&[0.0, 0.0]), Some(Verdict::Fails), "D = 0: the test says nothing");
+    assert_eq!(
+        monkey.verdict(&[0.0, 0.0]).as_ref().map(if_critical),
+        Some("test fails"),
+        "D = 0: the test says nothing"
+    );
     let root = parse_hessdet_with("z = sqrt(x) + y^2", &none).unwrap();
     assert_eq!(root.verdict(&[-1.0, 0.0]), None, "undefined there");
-    assert_eq!(Verdict::Saddle.to_string(), "saddle if critical");
-    assert_eq!(Verdict::Fails.to_string(), "test fails");
+    assert_eq!(if_critical(&Verdict::approximate(Extremum::Saddle)), "saddle if critical");
+    assert_eq!(if_critical(&test_fails()), "test fails");
 }
 
 /// Smooth functions of x and y built from a few pieces.

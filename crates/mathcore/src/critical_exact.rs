@@ -30,17 +30,18 @@ use crate::cas::simplify::simplify;
 use crate::cas::stationary::{MAX_STATIONARY_POINTS, index_names, solve_stationary};
 pub use crate::exact_points::INDEX_TRIES;
 use crate::exact_points::{
-    conditions_of, defined_at, in_window, indices_of, ordered, outcomes_at, place, sign,
+    conditions_of, defined_at, every_point, in_window, indices_of, ordered, outcomes_at, place, sign_how,
 };
-use crate::hessdet::Verdict;
-use crate::lang::error::{MathError, Result};
+use crate::hessdet::{Extremum, test_fails};
+use crate::lang::error::Result;
 use crate::lang::expr::{BinOp, Expr};
+use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
 
 /// What the test says at one point of a family (or the only point), and f's value there.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExactOutcome {
     pub value: Expr,
-    pub verdict: Verdict,
+    pub verdict: Verdict<Extremum>,
 }
 
 /// One critical point, or a family of them.
@@ -59,10 +60,8 @@ pub struct ExactPoint {
 pub struct ExactCritical {
     /// Single points by their coordinates, then the families.
     pub points: Vec<ExactPoint>,
-    /// Isolation found some of them (see `cas/stationary.rs`).
-    pub isolation: bool,
-    /// Resultants found some of them.
-    pub resultants: bool,
+    /// Which of `cas/stationary.rs`'s methods found them.
+    pub methods: Methods,
 }
 
 impl ExactCritical {
@@ -76,25 +75,22 @@ impl ExactCritical {
     /// pair of factors needed solving (no critical points at all).
     #[must_use]
     pub fn method(&self) -> &'static str {
-        method_words(self.isolation, self.resultants)
+        self.methods.words()
     }
 }
 
-/// The exact method in words, from which of `cas/stationary.rs`'s two answered: shared by
-/// critical points and equilibria (`equilibria.rs`).
-#[must_use]
-pub(crate) fn method_words(isolation: bool, resultants: bool) -> &'static str {
-    match (isolation, resultants) {
-        (true, true) => "isolation and resultants",
-        (true, false) => "isolation",
-        (false, true) => "resultants",
-        (false, false) => "",
-    }
+/// The critical points of `f` in the unknowns `names`, exactly (O9a): found, every one;
+/// none, proven; or can't tell when no exact method answers (the numeric search then does).
+/// An error for bad input.
+pub fn exact_critical(f: &Expr, names: [&str; 2]) -> Result<Verdict<ExactCritical>> {
+    Stop::into_verdict(critical_points(f, names), |found| {
+        let (empty, methods) = (found.points.is_empty(), found.methods);
+        every_point(found, empty, methods)
+    })
 }
 
-/// The critical points of `f` in the unknowns `names`, exactly. An error when no exact method
-/// answers; the numeric search then does.
-pub fn exact_critical(f: &Expr, names: [&str; 2]) -> Result<ExactCritical> {
+/// `exact_critical`, before it is a verdict.
+fn critical_points(f: &Expr, names: [&str; 2]) -> Stopped<ExactCritical> {
     let [x, y] = names;
     let (fx, fy) = (diff(f, x)?, diff(f, y)?);
     let hessian = hessian_of(f, names)?;
@@ -112,17 +108,16 @@ pub fn exact_critical(f: &Expr, names: [&str; 2]) -> Result<ExactCritical> {
     }
     let points = ordered(points)?;
     if points.len() > MAX_STATIONARY_POINTS {
-        return Err(MathError::new("too many critical points to list"));
+        return Err(CantTell::too_costly("too many critical points to list").into());
     }
-    Ok(ExactCritical { points, isolation: stationary.isolation, resultants: stationary.resultants })
+    Ok(ExactCritical { points, methods: stationary.methods })
 }
-
 /// A critical point to draw: where, f there, and the verdict, in floating point.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DrawnPoint {
     pub at: [f64; 2],
     pub value: f64,
-    pub verdict: Verdict,
+    pub verdict: Verdict<Extremum>,
 }
 
 /// The points of `found` (the answer of `exact_critical(f, names)`) inside `x` × `y`: single
@@ -168,14 +163,21 @@ fn classify(f: &Expr, hessian: &[Expr; 3], at: &BTreeMap<String, Expr>) -> Resul
     let product = Expr::bin(BinOp::Mul, fxx.clone(), fyy);
     let square = Expr::bin(BinOp::Mul, fxy.clone(), fxy);
     let d = simplify(&Expr::bin(BinOp::Sub, product, square)).expr;
-    let verdict = match sign(&d)? {
-        Ordering::Less => Verdict::Saddle,
-        Ordering::Equal => Verdict::Fails,
-        Ordering::Greater => match sign(&fxx)? {
-            Ordering::Greater => Verdict::Min,
-            Ordering::Less => Verdict::Max,
-            Ordering::Equal => Verdict::Fails,
-        },
+    // exact where each sign it took was decided exactly, approximate where one was in
+    // floating point
+    let (d_sign, d_how) = sign_how(&d)?;
+    let verdict = match d_sign {
+        Ordering::Less => Verdict::found_as(Extremum::Saddle, d_how),
+        Ordering::Equal => test_fails(),
+        Ordering::Greater => {
+            let (faa_sign, faa_how) = sign_how(&fxx)?;
+            let how = d_how.and(faa_how);
+            match faa_sign {
+                Ordering::Greater => Verdict::found_as(Extremum::Min, how),
+                Ordering::Less => Verdict::found_as(Extremum::Max, how),
+                Ordering::Equal => test_fails(),
+            }
+        }
     };
     Ok(ExactOutcome { value: there(f)?, verdict })
 }

@@ -1,7 +1,7 @@
 //! Lagrange multipliers, numerically (docs/design/constrained-extrema.md):
 //! `ConstrainedSurface`, the search over a range and the second-order condition.
 
-use mathcore::{ConstrainedExtrema, ConstrainedSurface, ConstrainedVerdict, Definitions, parse_equation};
+use mathcore::{ConstrainedExtrema, ConstrainedSurface, CurveExtremum, Definitions, parse_equation};
 
 const RANGE: (f64, f64) = (-10.0, 10.0);
 
@@ -17,8 +17,11 @@ fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-8
 }
 
-fn has(found: &ConstrainedExtrema, at: [f64; 2], verdict: ConstrainedVerdict) -> bool {
-    found.points.iter().any(|p| close(p.at[0], at[0]) && close(p.at[1], at[1]) && p.verdict == verdict)
+fn has(found: &ConstrainedExtrema, at: [f64; 2], verdict: CurveExtremum) -> bool {
+    found
+        .points
+        .iter()
+        .any(|p| close(p.at[0], at[0]) && close(p.at[1], at[1]) && p.verdict.found() == Some(&verdict))
 }
 
 #[test]
@@ -26,9 +29,9 @@ fn a_line_on_the_unit_circle() {
     let found = find("z = x + y", "x^2 + y^2 = 1");
     let h = std::f64::consts::FRAC_1_SQRT_2;
     assert_eq!(found.points.len(), 2, "{found:?}");
-    assert!(has(&found, [h, h], ConstrainedVerdict::Max));
-    assert!(has(&found, [-h, -h], ConstrainedVerdict::Min));
-    let max = found.points.iter().find(|p| p.verdict == ConstrainedVerdict::Max).unwrap();
+    assert!(has(&found, [h, h], CurveExtremum::Max));
+    assert!(has(&found, [-h, -h], CurveExtremum::Min));
+    let max = found.points.iter().find(|p| p.verdict.found() == Some(&CurveExtremum::Max)).unwrap();
     assert!(close(max.value, 2.0f64.sqrt()));
     assert!(close(max.lambda, 2.0f64.sqrt() / 2.0));
     assert!(found.singular.is_empty());
@@ -38,10 +41,10 @@ fn a_line_on_the_unit_circle() {
 fn a_product_on_a_circle() {
     let found = find("z = x*y", "x^2 + y^2 = 2");
     assert_eq!(found.points.len(), 4, "{found:?}");
-    assert!(has(&found, [1.0, 1.0], ConstrainedVerdict::Max));
-    assert!(has(&found, [-1.0, -1.0], ConstrainedVerdict::Max));
-    assert!(has(&found, [1.0, -1.0], ConstrainedVerdict::Min));
-    assert!(has(&found, [-1.0, 1.0], ConstrainedVerdict::Min));
+    assert!(has(&found, [1.0, 1.0], CurveExtremum::Max));
+    assert!(has(&found, [-1.0, -1.0], CurveExtremum::Max));
+    assert!(has(&found, [1.0, -1.0], CurveExtremum::Min));
+    assert!(has(&found, [-1.0, 1.0], CurveExtremum::Min));
     for p in &found.points {
         // ∇f = λ∇g with g = x² + y²: (y, x) = λ(2x, 2y), so λ = xy/2·... = ±1/2
         assert!(close(p.lambda, 0.5 * p.value.signum()), "{p:?}");
@@ -52,7 +55,7 @@ fn a_product_on_a_circle() {
 fn a_bowl_on_a_line() {
     let found = find("z = x^2 + y^2", "x + y = 1");
     assert_eq!(found.points.len(), 1, "{found:?}");
-    assert!(has(&found, [0.5, 0.5], ConstrainedVerdict::Min));
+    assert!(has(&found, [0.5, 0.5], CurveExtremum::Min));
     assert!(close(found.points[0].value, 0.5));
     assert!(close(found.points[0].lambda, 1.0));
 }
@@ -82,14 +85,14 @@ fn a_flat_inflection_is_neither() {
     // on y = 0, f = x^3 + y has ∇f = (3x², 1), ∇g = (0, 1): h = 3x² = 0 at x = 0, an inflection
     let found = find("z = x^3 + y", "y = 0");
     assert_eq!(found.points.len(), 1, "{found:?}");
-    assert_eq!(found.points[0].verdict, ConstrainedVerdict::Neither);
+    assert_eq!(found.points[0].verdict.found(), Some(&CurveExtremum::Neither));
 }
 
 #[test]
 fn a_degenerate_minimum_is_still_a_minimum() {
     let found = find("z = x^4 + y", "y = 0");
     assert_eq!(found.points.len(), 1, "{found:?}");
-    assert_eq!(found.points[0].verdict, ConstrainedVerdict::Min);
+    assert_eq!(found.points[0].verdict.found(), Some(&CurveExtremum::Min));
 }
 
 #[test]
@@ -140,10 +143,10 @@ fn the_neighbour_step_follows_the_larger_side() {
     };
     let wide_x = search("z = x^4 + y", "y = 0", (-10.0, 10.0), (-0.01, 0.01));
     assert_eq!(wide_x.points.len(), 1, "{wide_x:?}");
-    assert_eq!(wide_x.points[0].verdict, ConstrainedVerdict::Min);
+    assert_eq!(wide_x.points[0].verdict.found(), Some(&CurveExtremum::Min));
     let wide_y = search("z = y^4 + x", "x = 0", (-0.01, 0.01), (-10.0, 10.0));
     assert_eq!(wide_y.points.len(), 1, "{wide_y:?}");
-    assert_eq!(wide_y.points[0].verdict, ConstrainedVerdict::Min);
+    assert_eq!(wide_y.points[0].verdict.found(), Some(&CurveExtremum::Min));
 }
 
 /// λ is read from the larger component of ∇g: the other may be 0, and 0/0 is no λ.

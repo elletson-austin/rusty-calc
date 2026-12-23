@@ -26,28 +26,34 @@ use crate::cas::calculus::{diff, substitute_all};
 use crate::cas::simplify::simplify;
 use crate::cas::stationary::{MAX_STATIONARY_POINTS, index_names, solve_stationary};
 use crate::exact_points::{
-    MAX_WINDOW_POINTS, conditions_of, defined_at, in_window, indices_of, numeric, ordered, outcomes_at,
-    place, sign,
+    MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_window, indices_of, numeric, ordered,
+    outcomes_at, place, sign, sign_how,
 };
-use crate::lang::error::{MathError, Result};
+use crate::lang::error::Result;
 use crate::lang::expr::{BinOp, Expr};
+use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
 
-/// What the second-order condition says at a point of the curve.
+/// What the second-order condition says a point of the curve is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConstrainedVerdict {
+pub enum CurveExtremum {
     Max,
     Min,
     /// f is higher on one side along the curve and lower on the other.
     Neither,
-    /// Neither test could tell (f is flat along the curve to rounding).
-    Fails,
+}
+
+/// The test's answer where neither test could tell (O9a): f is flat along the curve to
+/// rounding, or Q = 0, and no higher-order test is built.
+#[must_use]
+pub fn curve_test_fails() -> Verdict<CurveExtremum> {
+    Verdict::CantTell(CantTell::outside_scope("the second-order test along the curve fails: Q = 0"))
 }
 
 /// A point of the curve, regular or singular.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConstrainedKind {
     /// ∇f = λ∇g there, and the test's verdict.
-    Regular { lambda: Expr, verdict: ConstrainedVerdict },
+    Regular { lambda: Expr, verdict: Verdict<CurveExtremum> },
     /// ∇g = 0 (a cusp, a crossing): Lagrange doesn't apply.
     Singular,
 }
@@ -75,8 +81,8 @@ pub struct ExactConstrainedPoint {
 pub struct ExactConstrained {
     /// Single points by their coordinates, then the families.
     pub points: Vec<ExactConstrainedPoint>,
-    pub isolation: bool,
-    pub resultants: bool,
+    /// Which of `cas/stationary.rs`'s methods found them.
+    pub methods: Methods,
 }
 
 impl ExactConstrained {
@@ -89,12 +95,7 @@ impl ExactConstrained {
     /// The method that answered, in words, or "" when no pair needed solving.
     #[must_use]
     pub fn method(&self) -> &'static str {
-        match (self.isolation, self.resultants) {
-            (true, true) => "isolation and resultants",
-            (true, false) => "isolation",
-            (false, true) => "resultants",
-            (false, false) => "",
-        }
+        self.methods.words()
     }
 }
 
@@ -134,8 +135,17 @@ fn sub(a: Expr, b: Expr) -> Expr {
 }
 
 /// The points of the curve g = 0 where f has a constrained extremum candidate, in the unknowns
-/// `names`, exactly. An error when no exact method answers; the numeric search then does.
-pub fn exact_constrained(f: &Expr, g: &Expr, names: [&str; 2]) -> Result<ExactConstrained> {
+/// `names`, exactly (O9a): found, every one; none, proven; or can't tell when no exact method
+/// answers (the numeric search then does). An error for bad input.
+pub fn exact_constrained(f: &Expr, g: &Expr, names: [&str; 2]) -> Result<Verdict<ExactConstrained>> {
+    Stop::into_verdict(constrained_points(f, g, names), |found| {
+        let (empty, methods) = (found.points.is_empty(), found.methods);
+        every_point(found, empty, methods)
+    })
+}
+
+/// `exact_constrained`, before it is a verdict.
+fn constrained_points(f: &Expr, g: &Expr, names: [&str; 2]) -> Stopped<ExactConstrained> {
     let d = Derivatives::of(f, g, names)?;
     let h = sub(mul(&d.fx, &d.gy), mul(&d.fy, &d.gx));
     let stationary = solve_stationary(&h, g, names)?;
@@ -152,18 +162,18 @@ pub fn exact_constrained(f: &Expr, g: &Expr, names: [&str; 2]) -> Result<ExactCo
     }
     let points = ordered(points)?;
     if points.len() > MAX_STATIONARY_POINTS {
-        return Err(MathError::new("too many points to list"));
+        return Err(CantTell::too_costly("too many points to list").into());
     }
-    Ok(ExactConstrained { points, isolation: stationary.isolation, resultants: stationary.resultants })
+    Ok(ExactConstrained { points, methods: stationary.methods })
 }
 
 /// A point to draw: where, f there, and the verdict (`None` for a singular point of the
 /// constraint), in floating point.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DrawnConstrained {
     pub at: [f64; 2],
     pub value: f64,
-    pub verdict: Option<ConstrainedVerdict>,
+    pub verdict: Option<Verdict<CurveExtremum>>,
 }
 
 /// The points of `found` (the answer of `exact_constrained(f, g, names)`) inside `x` × `y`:
@@ -220,10 +230,12 @@ fn classify(d: &Derivatives, at: &BTreeMap<String, Expr>) -> Result<ExactConstra
         sub(mul(&lxx, &mul(&gy, &gy)), mul(&two, &mul(&lxy, &mul(&gx, &gy)))),
         Expr::negate(mul(&lyy, &mul(&gx, &gx))),
     );
-    let verdict = match sign(&simplify(&q).expr)? {
-        Ordering::Greater => ConstrainedVerdict::Min,
-        Ordering::Less => ConstrainedVerdict::Max,
-        Ordering::Equal => ConstrainedVerdict::Fails,
+    // exact where Q's sign was decided exactly (the multiplier's signs only pick a formula)
+    let (q_sign, how) = sign_how(&simplify(&q).expr)?;
+    let verdict = match q_sign {
+        Ordering::Greater => Verdict::found_as(CurveExtremum::Min, how),
+        Ordering::Less => Verdict::found_as(CurveExtremum::Max, how),
+        Ordering::Equal => curve_test_fails(),
     };
     Ok(ExactConstrainedOutcome { value, kind: ConstrainedKind::Regular { lambda, verdict } })
 }

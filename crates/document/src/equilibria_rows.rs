@@ -7,7 +7,8 @@
 //! search never says it has them all). Nothing in the document changes.
 
 use mathcore::{
-    Axis, Eigen, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, split_tuple, system_of,
+    Axis, Eigen, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict, split_tuple,
+    system_of,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -41,8 +42,18 @@ pub(crate) fn list(
     y: (f64, f64),
 ) -> mathcore::Result<EquilibriaList> {
     let names = equilibria.names.clone();
-    if let Ok(found) = equilibria.exact() {
-        return Ok(EquilibriaList::Exact { names, found });
+    // exact first: found, or none (proven), which lists no points under its exact header;
+    // when the exact method can't tell, the search
+    match equilibria.exact() {
+        Ok(Verdict::Found(found)) => return Ok(EquilibriaList::Exact { names, found: found.value }),
+        Ok(Verdict::None(proof)) => {
+            let methods = proof.methods();
+            return Ok(EquilibriaList::Exact {
+                names,
+                found: ExactEquilibria { points: Vec::new(), methods },
+            });
+        }
+        Ok(Verdict::CantTell(_)) | Err(_) => {}
     }
     let found = equilibria.find(x, y)?;
     let eigenvalues = found.points.iter().map(|p| equilibria.eigenvalues_at(p.at)).collect();

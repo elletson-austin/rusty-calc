@@ -1761,7 +1761,7 @@ fn exact_constrained_extrema_of_hostile_surfaces_answer_or_refuse_on_half_the_st
                 if let Ok(e) = parse_equation(&format!("z = {text}"))
                     && let Ok(search) =
                         mathcore::ConstrainedSurface::new(&e, &constraint, &mathcore::Definitions::default())
-                    && let Ok(found) = search.exact()
+                    && let Some(found) = search.exact().ok().and_then(mathcore::Verdict::into_found)
                 {
                     assert!(found.points.len() <= mathcore::MAX_STATIONARY_POINTS);
                     let _ = search.exact_in_window(&found, (-10.0, 10.0), (-10.0, 10.0));
@@ -1921,7 +1921,7 @@ fn equilibria_of_hostile_systems_answer_or_refuse_on_half_the_stack() {
             };
             let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return };
             let window = (-10.0, 10.0);
-            if let Ok(exact) = equilibria.exact() {
+            if let Some(exact) = equilibria.exact().ok().and_then(mathcore::Verdict::into_found) {
                 let _ = equilibria.exact_in_window(&exact, window, window);
             }
             if let Ok(found) = equilibria.find(window, window) {

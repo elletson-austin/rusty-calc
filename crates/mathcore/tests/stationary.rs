@@ -2,23 +2,35 @@
 //! resultants, and ∇f = 0 solved by isolation and resultants.
 
 use mathcore::{
-    CriticalSurface, ExactCritical, Expr, Verdict, diff, expand, parse, parse_equation, resultant, simplify,
-    solve_stationary,
+    CriticalSurface, ExactCritical, Expr, Extremum, Verdict, diff, expand, parse, parse_equation, resultant,
+    simplify, solve_stationary,
 };
 
-fn exact(f: &str) -> mathcore::Result<ExactCritical> {
-    CriticalSurface::new(&parse_equation(&format!("z = {f}")).unwrap()).unwrap().exact()
+fn exact(f: &str) -> Verdict<ExactCritical> {
+    CriticalSurface::new(&parse_equation(&format!("z = {f}")).unwrap()).unwrap().exact().unwrap()
+}
+
+/// The critical points found, every one.
+fn found(f: &str) -> ExactCritical {
+    match exact(f) {
+        Verdict::Found(found) => found.value,
+        other => panic!("{f}: {other:?}"),
+    }
+}
+
+/// The test's answer as a word: `Max`, or `Fails` where it can't tell.
+fn word(verdict: &Verdict<Extremum>) -> String {
+    verdict.found().map_or("Fails".to_string(), |v| format!("{v:?}"))
 }
 
 /// Each point as `(x, y) verdicts`, in the order given.
 fn points(f: &str) -> Vec<String> {
-    exact(f)
-        .unwrap_or_else(|e| panic!("{f}: {e}"))
+    found(f)
         .points
         .iter()
         .map(|p| {
             let words: Vec<String> =
-                p.outcomes.iter().map(|o| format!("{} {:?}", o.value, o.verdict)).collect();
+                p.outcomes.iter().map(|o| format!("{} {}", o.value, word(&o.verdict))).collect();
             format!("({}, {}) {}", p.at[0], p.at[1], words.join("/"))
         })
         .collect()
@@ -59,7 +71,7 @@ fn a_resultant_over_the_degree_limit_is_refused() {
 #[test]
 fn a_cubic_with_a_saddle_and_a_minimum() {
     assert_eq!(points("x^3 - 3*x*y + y^3"), ["(0, 0) 0 Saddle", "(1, 1) -1 Min"]);
-    assert_eq!(exact("x^3 - 3*x*y + y^3").unwrap().method(), "isolation");
+    assert_eq!(found("x^3 - 3*x*y + y^3").method(), "isolation");
 }
 
 #[test]
@@ -74,43 +86,46 @@ fn x4_y4_minus_4xy_has_three_points() {
 
 #[test]
 fn resultants_solve_what_isolation_cannot() {
-    let found = exact("x^3*y + x*y^3 - x*y").unwrap();
-    assert!(found.resultants && found.isolation);
+    let found = found("x^3*y + x*y^3 - x*y");
+    assert!(found.methods.resultants && found.methods.isolation);
     assert_eq!(found.points.len(), 9);
     let at_half =
         found.points.iter().find(|p| p.at[0] == parse("0.5").unwrap() && p.at[1] == parse("-0.5").unwrap());
     let at_half = at_half.expect("(1/2, -1/2) is critical");
-    assert_eq!(at_half.outcomes[0].verdict, Verdict::Max);
+    assert_eq!(at_half.outcomes[0].verdict.found(), Some(&Extremum::Max));
 }
 
 #[test]
 fn sine_times_sine_is_two_families() {
-    let found = exact("sin(x)*sin(y)").unwrap();
+    let found = found("sin(x)*sin(y)");
     assert!(found.infinite());
     assert_eq!(found.points.len(), 2);
     assert_eq!(found.points[0].indices, ["k", "m"]);
     // maxima and minima alternate in the indices; the saddles are one
-    let verdicts: Vec<Verdict> = found.points[1].outcomes.iter().map(|o| o.verdict).collect();
-    assert_eq!(verdicts, [Verdict::Max, Verdict::Min]);
+    let verdicts: Vec<String> = found.points[1].outcomes.iter().map(|o| word(&o.verdict)).collect();
+    assert_eq!(verdicts, ["Max", "Min"]);
     assert_eq!(found.points[0].outcomes.len(), 1);
 }
 
 #[test]
 fn a_product_times_a_gaussian_is_exact() {
     // x·y·e^(−x²−y²): the factors split, the exponential is never 0
-    let found = exact("x*y*exp(-x^2 - y^2)").unwrap();
+    let found = found("x*y*exp(-x^2 - y^2)");
     assert_eq!(found.points.len(), 5);
-    assert_eq!(found.points.iter().filter(|p| p.outcomes[0].verdict == Verdict::Saddle).count(), 1);
+    assert_eq!(
+        found.points.iter().filter(|p| p.outcomes[0].verdict.found() == Some(&Extremum::Saddle)).count(),
+        1
+    );
 }
 
 #[test]
 fn what_has_no_exact_method_is_an_error() {
     // a curve of critical points
-    assert!(exact("x^2*y^2").is_err());
+    assert!(matches!(exact("x^2*y^2"), Verdict::CantTell(_)));
     // x twice in a sine
-    assert!(exact("x^2 + y^2 - 2*x + sin(x*y)/10").is_err());
+    assert!(matches!(exact("x^2 + y^2 - 2*x + sin(x*y)/10"), Verdict::CantTell(_)));
     // an irreducible cubic in the one-variable step
-    assert!(exact("x^3 + y^3 - 3*x*y + x^2").is_err());
+    assert!(matches!(exact("x^3 + y^3 - 3*x*y + x^2"), Verdict::CantTell(_)));
     // a parameter
     let f = parse("a*x^2 + y^2").unwrap();
     assert!(solve_stationary(&diff(&f, "x").unwrap(), &diff(&f, "y").unwrap(), ["x", "y"]).is_err());
@@ -118,9 +133,9 @@ fn what_has_no_exact_method_is_an_error() {
 
 #[test]
 fn no_critical_points_is_an_answer() {
-    assert!(exact("x + y").unwrap().points.is_empty());
+    assert!(matches!(exact("x + y"), Verdict::None(_)));
     // the one stationary point is outside the domain
-    assert!(exact("1/(x^2 + y^2)").unwrap().points.is_empty());
+    assert!(matches!(exact("1/(x^2 + y^2)"), Verdict::None(_)));
 }
 
 #[test]

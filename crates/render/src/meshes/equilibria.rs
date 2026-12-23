@@ -7,7 +7,7 @@ use super::{Label, LineVertex, Mesh, Place, Range, Region, Shape, line_vertex, p
 use document::{Color, Plane, Plot, format_g};
 use mathcore::{
     Equilibria, EquilibriumKind, FoundEquilibrium, MAX_CRITICAL_POINTS, MAX_SEPARATRIX_SADDLES, Point,
-    Stability,
+    Stability, Verdict,
 };
 
 /// The dot colors by type (the mockup's, decision 5): a saddle orange, the stable ones
@@ -47,7 +47,12 @@ pub(super) fn equilibria_in(
     x: Range,
     y: Range,
 ) -> Option<(Vec<FoundEquilibrium>, bool, bool)> {
-    match equilibria.exact().ok().and_then(|e| equilibria.exact_in_window(&e, x, y).ok()) {
+    let exact = match equilibria.exact() {
+        Ok(Verdict::Found(found)) => equilibria.exact_in_window(&found.value, x, y).ok(),
+        Ok(Verdict::None(_)) => Some((Vec::new(), false)),
+        Ok(Verdict::CantTell(_)) | Err(_) => None,
+    };
+    match exact {
         Some((points, cut)) => Some((points, cut, false)),
         None => {
             let found = equilibria.find(x, y).ok()?;

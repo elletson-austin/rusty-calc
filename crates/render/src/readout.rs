@@ -10,7 +10,7 @@
 //! ```
 
 use document::{Color, Plane, Plot, PlotKind, format_g};
-use mathcore::{Axis, PlaneField};
+use mathcore::{Axis, PlaneField, if_critical};
 
 use crate::meshes::{Range, curve_axis_in_plane, region_test};
 
@@ -138,7 +138,9 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         let args = [at(hessdet.d.inputs[0])?, at(hessdet.d.inputs[1])?];
         let d = hessdet.d.eval(&args);
         let shown = match hessdet.verdict(&args) {
-            Some(verdict) if d.is_finite() => Some(format!("D = {},  {verdict}", significant(d))),
+            Some(verdict) if d.is_finite() => {
+                Some(format!("D = {},  {}", significant(d), if_critical(&verdict)))
+            }
             _ => None,
         };
         return Some(Reading::same(plot, plot.label(), shown));

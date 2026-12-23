@@ -3018,8 +3018,8 @@ proptest! {
         let constraint = format!("x^2 + {}x*y + {}y^2 + {}x = {r}", k[0], k[1].abs() + 1, k[2]);
         let surface = mathcore::parse_equation(&f).unwrap();
         let search = mathcore::ConstrainedSurface::new(&surface, &constraint, &mathcore::Definitions::default()).unwrap();
-        if let Ok(found) = search.exact() {
-            prop_assert_eq!(&search.exact().unwrap(), &found);
+        if let Some(found) = search.exact().ok().and_then(mathcore::Verdict::into_found) {
+            prop_assert_eq!(&search.exact().unwrap().into_found(), &Some(found.clone()));
             let g = parse(&format!("x^2 + {}x*y + {}y^2 + {}x - {r}", k[0], k[1].abs() + 1, k[2])).unwrap();
             let names = ["x", "y"];
             let value = |e: &mathcore::Expr, at: &[f64]| compile(e, &names).unwrap().eval(at);
@@ -3087,10 +3087,10 @@ proptest! {
             .find((-10.0, 10.0), (-10.0, 10.0))
             .unwrap();
         prop_assert_eq!(found.points.len(), 1, "{}", text);
-        let point = found.points[0];
+        let point = found.points[0].clone();
         prop_assert!((point.at[0] - p).abs() < 1e-6 && (point.at[1] - q).abs() < 1e-6, "{point:?} for {text}");
-        let want = if up { mathcore::Verdict::Min } else { mathcore::Verdict::Max };
-        prop_assert_eq!(point.verdict, want);
+        let want = if up { mathcore::Extremum::Min } else { mathcore::Extremum::Max };
+        prop_assert_eq!(point.verdict.found(), Some(&want));
         prop_assert!((point.value - f64::from(k)).abs() < 1e-6);
     }
 }
@@ -3321,8 +3321,8 @@ proptest_divided! { 8;
         let f = parse(&text).unwrap();
         let surface = mathcore::parse_equation(&format!("z = {text}")).unwrap();
         let search = mathcore::CriticalSurface::new(&surface).unwrap();
-        if let Ok(found) = search.exact() {
-            prop_assert_eq!(&search.exact().unwrap(), &found);
+        if let Some(found) = search.exact().ok().and_then(mathcore::Verdict::into_found) {
+            prop_assert_eq!(&search.exact().unwrap().into_found(), &Some(found.clone()));
             let fx = compile(&diff(&f, "x").unwrap(), &["x", "y"]).unwrap();
             let fy = compile(&diff(&f, "y").unwrap(), &["x", "y"]).unwrap();
             for p in &found.points {
@@ -3342,10 +3342,10 @@ proptest! {
     #[test]
     fn a_planted_exact_minimum_is_found(a in -9i64..10, b in -9i64..10, p in 1i64..5, q in 1i64..5) {
         let surface = mathcore::parse_equation(&format!("z = {p}*(x - ({a}))^2 + {q}*(y - ({b}))^2")).unwrap();
-        let found = mathcore::CriticalSurface::new(&surface).unwrap().exact().unwrap();
+        let found = mathcore::CriticalSurface::new(&surface).unwrap().exact().unwrap().into_found().unwrap();
         prop_assert_eq!(found.points.len(), 1);
         prop_assert_eq!(&found.points[0].at, &[Expr::int(a), Expr::int(b)]);
-        prop_assert_eq!(found.points[0].outcomes[0].verdict, mathcore::Verdict::Min);
+        prop_assert_eq!(found.points[0].outcomes[0].verdict.found(), Some(&mathcore::Extremum::Min));
     }
 }
 
@@ -3851,8 +3851,8 @@ proptest_divided! { 8;
         let text = format!("x' = {p}, y' = {q}");
         let system = mathcore::parse_ode_with(&text, &Definitions::default()).unwrap();
         let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return Ok(()) };
-        if let Ok(found) = equilibria.exact() {
-            prop_assert_eq!(&equilibria.exact().unwrap(), &found);
+        if let Some(found) = equilibria.exact().ok().and_then(mathcore::Verdict::into_found) {
+            prop_assert_eq!(&equilibria.exact().unwrap().into_found(), &Some(found.clone()));
             for point in &found.points {
                 prop_assert!(point.indices.is_empty(), "{}: a family in a polynomial system", text);
                 let values: std::collections::BTreeMap<String, Expr> =

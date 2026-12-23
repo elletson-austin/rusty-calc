@@ -46,6 +46,17 @@ pub enum Exactness {
     Approximate,
 }
 
+impl Exactness {
+    /// The less exact of two: exact only if both are.
+    #[must_use]
+    pub fn and(self, other: Exactness) -> Exactness {
+        match (self, other) {
+            (Exactness::Exact, Exactness::Exact) => Exactness::Exact,
+            (Exactness::Approximate, _) | (_, Exactness::Approximate) => Exactness::Approximate,
+        }
+    }
+}
+
 /// Whether a found answer is all of them, or only those found.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Coverage {
@@ -88,6 +99,16 @@ impl Methods {
             (true, false) => "isolation",
             (false, true) => "resultants",
             (false, false) => "",
+        }
+    }
+
+    /// The methods in parentheses after "exact", with a space before: ` (isolation)`, or ""
+    /// for neither (`no critical points, exact`).
+    #[must_use]
+    pub fn after_exact(self) -> String {
+        match self.words() {
+            "" => String::new(),
+            words => format!(" ({words})"),
         }
     }
 }
@@ -153,6 +174,18 @@ impl<T> Verdict<T> {
         Verdict::Found(Found { value, exactness: Exactness::Exact, coverage: Coverage::All })
     }
 
+    /// Found, approximate (in floating point), and the whole answer: one value, not a list.
+    #[must_use]
+    pub fn approximate(value: T) -> Verdict<T> {
+        Verdict::Found(Found { value, exactness: Exactness::Approximate, coverage: Coverage::All })
+    }
+
+    /// Found, exact or approximate as `exactness` says, and the whole answer.
+    #[must_use]
+    pub fn found_as(value: T, exactness: Exactness) -> Verdict<T> {
+        Verdict::Found(Found { value, exactness, coverage: Coverage::All })
+    }
+
     /// The found value, if found.
     #[must_use]
     pub fn found(&self) -> Option<&T> {
@@ -180,6 +213,17 @@ impl<T> Verdict<T> {
             }
             Verdict::None(proof) => Verdict::None(proof),
             Verdict::CantTell(why) => Verdict::CantTell(why),
+        }
+    }
+}
+
+impl Proof {
+    /// The exact methods it took (`Exhausted`'s); none for the other proofs.
+    #[must_use]
+    pub fn methods(self) -> Methods {
+        match self {
+            Proof::Exhausted(methods) => methods,
+            Proof::Risch | Proof::Contradiction | Proof::NotReal => Methods::default(),
         }
     }
 }

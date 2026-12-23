@@ -9,8 +9,8 @@
 //! document changes.
 
 use mathcore::{
-    CriticalPoints, CriticalSurface, Equation, ExactCritical, MAX_CRITICAL_POINTS, parse_equation_with,
-    split_tuple, verdict_word,
+    CriticalPoints, CriticalSurface, Equation, ExactCritical, MAX_CRITICAL_POINTS, Verdict,
+    parse_equation_with, split_tuple, verdict_word,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -48,13 +48,21 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Err(why) => return fail(doc, why),
     };
     let [a, b] = search.inputs;
-    // exact first, over the whole plane; when no exact method answers, the numeric search
-    if let Ok(exact) = search.exact() {
-        let lines = exact_lines(&surface, &exact, [a.name(), b.name()]);
-        let info = |text: String| Message { level: Level::Info, text };
-        let mut messages = vec![info(exact_header(&exact))];
-        messages.extend(lines.iter().cloned().map(info));
-        return Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) };
+    // exact first, over the whole plane: found, or none (proven); when the exact method
+    // can't tell, the numeric search
+    let info = |text: String| Message { level: Level::Info, text };
+    match search.exact() {
+        Ok(Verdict::Found(exact)) => {
+            let lines = exact_lines(&surface, &exact.value, [a.name(), b.name()]);
+            let mut messages = vec![info(exact_header(&exact.value))];
+            messages.extend(lines.iter().cloned().map(info));
+            return Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) };
+        }
+        Ok(Verdict::None(proof)) => {
+            let messages = vec![info(format!("no critical points, exact{}", proof.methods().after_exact()))];
+            return Outcome { doc: doc.clone(), messages, value: Some(String::new()) };
+        }
+        Ok(Verdict::CantTell(_)) | Err(_) => {}
     }
     let (x, y) = (doc.view().range_in(a), doc.view().range_in(b));
     let found = match search.find(x, y) {
@@ -74,23 +82,16 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
     } else {
         format!("critical points in {range}:")
     };
-    let info = |text: String| Message { level: Level::Info, text };
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));
     Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
 }
 
 /// The line before an exact answer, saying how it was found: `critical points, exact
-/// (isolation):`, `critical points, exact (resultants), infinitely many:`, `no critical
-/// points, exact`.
+/// (isolation):`, `critical points, exact (resultants), infinitely many:`.
 fn exact_header(found: &ExactCritical) -> String {
-    let how = match found.method() {
-        "" => String::new(),
-        method => format!(" ({method})"),
-    };
-    if found.points.is_empty() {
-        format!("no critical points, exact{how}")
-    } else if found.infinite() {
+    let how = found.methods.after_exact();
+    if found.infinite() {
         format!("critical points, exact{how}, infinitely many:")
     } else {
         format!("critical points, exact{how}:")
@@ -113,7 +114,7 @@ fn exact_lines(surface: &Equation, found: &ExactCritical, names: [&str; 2]) -> V
             let outcomes: Vec<String> = p
                 .outcomes
                 .iter()
-                .map(|o| format!("{} = {}: {}", surface.output, o.value, verdict_word(o.verdict)))
+                .map(|o| format!("{} = {}: {}", surface.output, o.value, verdict_word(&o.verdict)))
                 .collect();
             format!(
                 "({}, {}) = ({}, {}){family}, {}",
@@ -143,7 +144,7 @@ fn point_lines(surface: &Equation, found: &CriticalPoints, names: [&str; 2]) -> 
                 number(p.at[1]),
                 surface.output,
                 number(p.value),
-                verdict_word(p.verdict)
+                verdict_word(&p.verdict)
             )
         })
         .collect();

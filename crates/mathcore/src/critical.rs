@@ -15,9 +15,10 @@ use crate::axis::Axis;
 use crate::cas::calculus::diff;
 use crate::critical_exact::{DrawnPoint, ExactCritical, exact_critical, exact_in_window};
 use crate::equation::Equation;
-use crate::hessdet::Verdict;
+use crate::hessdet::{Extremum, test_fails};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
+use crate::lang::verdict::Verdict;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
 
@@ -40,13 +41,13 @@ pub struct CriticalSurface {
 }
 
 /// One critical point: where, the surface's height there, and what the test says.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CriticalPoint {
     /// (first input, second input).
     pub at: [f64; 2],
     pub value: f64,
-    /// `Fails` is "test fails": D ≈ 0.
-    pub verdict: Verdict,
+    /// Approximate; can't tell ("test fails") where D ≈ 0.
+    pub verdict: Verdict<Extremum>,
 }
 
 /// The points found, sorted by the first input then the second.
@@ -75,9 +76,9 @@ impl CriticalSurface {
     }
 
     /// Every critical point, exactly and over the whole plane (not a range), found by
-    /// isolation or resultants and classified with exact numbers: `critical_exact.rs`. An
-    /// error when no exact method answers; `find` is the numeric search then.
-    pub fn exact(&self) -> Result<ExactCritical> {
+    /// isolation or resultants and classified with exact numbers: `critical_exact.rs`.
+    /// Can't tell when no exact method answers; `find` is the numeric search then.
+    pub fn exact(&self) -> Result<Verdict<ExactCritical>> {
         exact_critical(&self.expr, [self.inputs[0].name(), self.inputs[1].name()])
     }
 
@@ -121,30 +122,30 @@ impl CriticalSurface {
     /// The second derivative test at `at`: D < 0 a saddle; D > 0 a minimum (f_aa > 0) or a
     /// maximum; D within rounding of 0 (next to the Hessian's typical size) the test
     /// fails.
-    fn classify(&self, at: [f64; 2], scale: f64) -> Verdict {
+    fn classify(&self, at: [f64; 2], scale: f64) -> Verdict<Extremum> {
         let (_, h) = derivatives(&self.fx, &self.fy, at);
         let (faa, fab, fbb) = (h[0][0], 0.5 * (h[0][1] + h[1][0]), h[1][1]);
         let d = faa * fbb - fab * fab;
         let own = faa.abs().max(fab.abs()).max(fbb.abs());
         if !d.is_finite() || d.abs() <= FLAT * scale.max(own).powi(2) {
-            Verdict::Fails
+            test_fails()
         } else if d < 0.0 {
-            Verdict::Saddle
+            Verdict::approximate(Extremum::Saddle)
         } else if faa + fbb > 0.0 {
-            Verdict::Min
+            Verdict::approximate(Extremum::Min)
         } else {
-            Verdict::Max
+            Verdict::approximate(Extremum::Max)
         }
     }
 }
 
 /// How a verdict reads in a list of critical points.
 #[must_use]
-pub fn verdict_word(verdict: Verdict) -> &'static str {
-    match verdict {
-        Verdict::Saddle => "saddle",
-        Verdict::Min => "min",
-        Verdict::Max => "max",
-        Verdict::Fails => "test fails",
+pub fn verdict_word(verdict: &Verdict<Extremum>) -> &'static str {
+    match verdict.found() {
+        Some(Extremum::Saddle) => "saddle",
+        Some(Extremum::Min) => "min",
+        Some(Extremum::Max) => "max",
+        None => "test fails",
     }
 }

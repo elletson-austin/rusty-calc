@@ -14,7 +14,10 @@ fn system(text: &str) -> Equilibria {
 }
 
 fn exact(text: &str) -> ExactEquilibria {
-    system(text).exact().unwrap_or_else(|e| panic!("{text}: {e}"))
+    match system(text).exact() {
+        Ok(mathcore::Verdict::Found(found)) => found.value,
+        other => panic!("{text}: {other:?}"),
+    }
 }
 
 /// The exact points as text with their kinds: `(0, 0): saddle`.
@@ -99,7 +102,7 @@ fn a_pendulum_has_families_of_saddles_and_centers() {
 fn a_second_order_equation_is_seen_in_its_phase_plane() {
     let s = system("y'' = -y - 0.5y'");
     assert_eq!(s.names, ["y", "y'"]);
-    let found = s.exact().unwrap();
+    let found = s.exact().unwrap().into_found().unwrap();
     assert_eq!(found.points.len(), 1);
     assert_eq!(found.points[0].outcomes[0].kind, EquilibriumKind::Spiral(Stability::Stable));
 }
@@ -111,7 +114,8 @@ fn a_named_field_is_a_system_and_other_names_work() {
     assert!(problems.iter().all(Option::is_none));
     let s = Equilibria::new(&system_of("F", &defs).unwrap()).unwrap();
     assert_eq!(s.names, ["u", "v"]);
-    let kinds: Vec<EquilibriumKind> = s.exact().unwrap().points.iter().map(|p| p.outcomes[0].kind).collect();
+    let kinds: Vec<EquilibriumKind> =
+        s.exact().unwrap().into_found().unwrap().points.iter().map(|p| p.outcomes[0].kind).collect();
     assert_eq!(
         kinds,
         [EquilibriumKind::LinearCenter, EquilibriumKind::Saddle, EquilibriumKind::LinearCenter]
@@ -122,7 +126,7 @@ fn a_named_field_is_a_system_and_other_names_work() {
 fn the_numeric_search_finds_and_classifies() {
     // no exact method for x' = y, y' = cos(x) - x/3 - y (cos x = x/3 has no formula)
     let s = system("x' = y, y' = cos(x) - x/3 - y");
-    assert!(s.exact().is_err());
+    assert!(matches!(s.exact(), Ok(mathcore::Verdict::CantTell(_))));
     let found = s.find(WINDOW, WINDOW).unwrap();
     assert!(!found.points.is_empty());
     for p in &found.points {
@@ -133,7 +137,9 @@ fn the_numeric_search_finds_and_classifies() {
     let duffing = system("x' = y, y' = x - x^3 - 0.2y");
     let numeric: Vec<EquilibriumKind> =
         duffing.find((-2.0, 2.0), (-2.0, 2.0)).unwrap().points.iter().map(|p| p.kind).collect();
-    let (exact, _) = duffing.exact_in_window(&duffing.exact().unwrap(), (-2.0, 2.0), (-2.0, 2.0)).unwrap();
+    let (exact, _) = duffing
+        .exact_in_window(&duffing.exact().unwrap().into_found().unwrap(), (-2.0, 2.0), (-2.0, 2.0))
+        .unwrap();
     let exact: Vec<EquilibriumKind> = exact.iter().map(|p| p.kind).collect();
     assert_eq!(numeric, exact);
     // a linear center numerically too
@@ -143,7 +149,7 @@ fn the_numeric_search_finds_and_classifies() {
 
 #[test]
 fn what_has_no_equilibria_or_is_not_a_planar_system_says_so() {
-    assert!(exact("x' = 1, y' = x").points.is_empty());
+    assert!(matches!(system("x' = 1, y' = x").exact(), Ok(mathcore::Verdict::None(_))));
     let refused = |text: &str| {
         let ode = parse_ode_with(text, &Definitions::default()).unwrap();
         Equilibria::new(&ode).err().map(|e| e.to_string()).unwrap_or_default()

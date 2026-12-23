@@ -1,7 +1,10 @@
 //! Critical points of a surface (docs/design/critical-points.md): `CriticalSurface`, the
 //! search over a range and the second derivative test.
 
-use mathcore::{CriticalPoints, CriticalSurface, MAX_CRITICAL_POINTS, Verdict, parse_equation, verdict_word};
+use mathcore::{
+    CriticalPoints, CriticalSurface, Extremum, MAX_CRITICAL_POINTS, Verdict, parse_equation, test_fails,
+    verdict_word,
+};
 
 const RANGE: (f64, f64) = (-10.0, 10.0);
 
@@ -21,8 +24,8 @@ fn close(a: f64, b: f64) -> bool {
 fn a_bowl_has_one_minimum() {
     let found = find("z = x^2 + y^2");
     assert_eq!(found.points.len(), 1);
-    let p = found.points[0];
-    assert_eq!((p.at, p.value, p.verdict), ([0.0, 0.0], 0.0, Verdict::Min));
+    let p = &found.points[0];
+    assert_eq!((p.at, p.value, p.verdict.found()), ([0.0, 0.0], 0.0, Some(&Extremum::Min)));
     assert!(!found.truncated);
 }
 
@@ -31,15 +34,15 @@ fn a_dome_has_one_maximum() {
     let found = find("z = 1 - x^2 - y^2");
     assert_eq!(found.points.len(), 1);
     assert_eq!((found.points[0].at, found.points[0].value), ([0.0, 0.0], 1.0));
-    assert_eq!(found.points[0].verdict, Verdict::Max);
+    assert_eq!(found.points[0].verdict.found(), Some(&Extremum::Max));
 }
 
 #[test]
 fn a_saddle_is_a_saddle() {
     let found = find("z = x^2 - y^2");
     assert_eq!(found.points.len(), 1);
-    assert_eq!(found.points[0].verdict, Verdict::Saddle);
-    assert_eq!(verdict_word(Verdict::Saddle), "saddle");
+    assert_eq!(found.points[0].verdict.found(), Some(&Extremum::Saddle));
+    assert_eq!(verdict_word(&Verdict::approximate(Extremum::Saddle)), "saddle");
 }
 
 #[test]
@@ -47,20 +50,20 @@ fn x4_plus_y4_has_a_critical_point_the_test_cannot_classify() {
     let found = find("z = x^4 + y^4");
     assert_eq!(found.points.len(), 1);
     assert_eq!(found.points[0].at, [0.0, 0.0]);
-    assert_eq!(found.points[0].verdict, Verdict::Fails);
-    assert_eq!(verdict_word(Verdict::Fails), "test fails");
+    assert_eq!(found.points[0].verdict.found(), None);
+    assert_eq!(verdict_word(&test_fails()), "test fails");
 }
 
 #[test]
 fn a_cubic_in_x_has_a_minimum_and_a_saddle() {
     let found = find("z = x^3 - 3x + y^2");
     assert_eq!(found.points.len(), 2);
-    let (saddle, min) = (found.points[0], found.points[1]);
+    let (saddle, min) = (&found.points[0], &found.points[1]);
     assert!(close(saddle.at[0], -1.0) && close(saddle.at[1], 0.0), "{saddle:?}");
-    assert_eq!(saddle.verdict, Verdict::Saddle);
+    assert_eq!(saddle.verdict.found(), Some(&Extremum::Saddle));
     assert!(close(saddle.value, 2.0));
     assert!(close(min.at[0], 1.0) && close(min.at[1], 0.0), "{min:?}");
-    assert_eq!(min.verdict, Verdict::Min);
+    assert_eq!(min.verdict.found(), Some(&Extremum::Min));
     assert!(close(min.value, -2.0));
 }
 
@@ -69,7 +72,7 @@ fn only_points_in_the_range_are_reported() {
     // the saddle at x = -1 is left of this range
     let found = find_in("z = x^3 - 3x + y^2", (0.0, 5.0), RANGE);
     assert_eq!(found.points.len(), 1);
-    assert_eq!(found.points[0].verdict, Verdict::Min);
+    assert_eq!(found.points[0].verdict.found(), Some(&Extremum::Min));
     // a range with nothing in it
     assert!(find_in("z = x^2 + y^2", (1.0, 2.0), (1.0, 2.0)).points.is_empty());
 }
@@ -86,8 +89,8 @@ fn a_periodic_surface_has_a_grid_of_them_and_says_when_it_stops() {
     assert!(found.points.len() > 20);
     assert!(found.points.len() <= MAX_CRITICAL_POINTS);
     // mixed: maxima, minima and saddles all show up
-    for want in [Verdict::Max, Verdict::Min, Verdict::Saddle] {
-        assert!(found.points.iter().any(|p| p.verdict == want), "no {want:?}");
+    for want in [Extremum::Max, Extremum::Min, Extremum::Saddle] {
+        assert!(found.points.iter().any(|p| p.verdict.found() == Some(&want)), "no {want:?}");
     }
     let many = find_in("z = sin(x)*sin(y)", (-100.0, 100.0), (-100.0, 100.0));
     assert!(many.points.len() <= MAX_CRITICAL_POINTS);

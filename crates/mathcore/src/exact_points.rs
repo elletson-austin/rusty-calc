@@ -17,6 +17,7 @@ use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::still_open;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Condition, Expr, free_vars};
+use crate::lang::verdict::{CantTell, Exactness, Methods, Proof, Stopped, Verdict};
 use crate::numeric::compile::compile;
 
 /// The indices of a family are tried at the whole numbers 0 up to this (not included).
@@ -40,13 +41,13 @@ pub(crate) fn conditions_of(exprs: &[&Expr]) -> Result<Vec<Condition>> {
 }
 
 /// Whether the point is where the conditions hold: every one decided true. `false` when one
-/// is decided false; an error when one can't be decided.
+/// is decided false; can't tell when one can't be decided.
 pub(crate) fn defined_at(
     conditions: &[Condition],
     names: [&str; 2],
     at: &[Expr; 2],
     indices: &[String; 2],
-) -> Result<bool> {
+) -> Stopped<bool> {
     let mut open = conditions.to_vec();
     for side in 0..2 {
         let family = free_vars(&at[side]).contains(&indices[side]).then_some(indices[side].as_str());
@@ -58,7 +59,7 @@ pub(crate) fn defined_at(
     if open.is_empty() {
         Ok(true)
     } else {
-        Err(MathError::new("can't tell whether a point is where the function is defined"))
+        Err(CantTell::outside_scope("can't tell whether a point is where the function is defined").into())
     }
 }
 
@@ -116,17 +117,23 @@ pub(crate) fn outcomes_at<T: PartialEq>(
 /// The sign of a number: exactly when the CAS can tell, else by floating point (|v| < 1e-10
 /// is 0). An error for a value that isn't a finite real number.
 pub(crate) fn sign(e: &Expr) -> Result<Ordering> {
+    sign_how(e).map(|(sign, _)| sign)
+}
+
+/// The sign of a number, and whether it was decided exactly or in floating point.
+pub(crate) fn sign_how(e: &Expr) -> Result<(Ordering, Exactness)> {
     if let Some(exact) = Canon::of(e).and_then(|c| c.exact_sign()) {
-        return Ok(exact);
+        return Ok((exact, Exactness::Exact));
     }
     let v = numeric(e, &[])?;
-    Ok(if v.abs() < 1e-10 {
+    let sign = if v.abs() < 1e-10 {
         Ordering::Equal
     } else if v < 0.0 {
         Ordering::Less
     } else {
         Ordering::Greater
-    })
+    };
+    Ok((sign, Exactness::Approximate))
 }
 
 /// A number (an expression with no variables, but the indices, taken as 0) in floating
@@ -210,4 +217,12 @@ pub(crate) fn in_window(
         found.push(Shown { assignment, at: p });
     }
     Ok((found, false))
+}
+
+/// An exact method's points as an answer (O9a): found, every one (the method gives them
+/// all); none, proven by it, when there are none. Shared by critical points, constrained
+/// extrema and equilibria.
+#[must_use]
+pub(crate) fn every_point<T>(found: T, empty: bool, methods: Methods) -> Verdict<T> {
+    if empty { Verdict::None(Proof::Exhausted(methods)) } else { Verdict::exact(found) }
 }

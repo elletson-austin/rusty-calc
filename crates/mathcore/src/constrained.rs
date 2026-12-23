@@ -17,7 +17,7 @@
 
 use crate::axis::Axis;
 use crate::cas::calculus::diff;
-pub use crate::constrained_exact::ConstrainedVerdict;
+pub use crate::constrained_exact::{CurveExtremum, curve_test_fails};
 use crate::constrained_exact::{
     DrawnConstrained, ExactConstrained, constrained_in_window, exact_constrained,
 };
@@ -25,6 +25,7 @@ use crate::defined::Definitions;
 use crate::equation::Equation;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
+use crate::lang::verdict::Verdict;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::contours::{Segment2, marching_squares};
 use crate::numeric::find_constrained::{ConstrainedScan, Local, Problem, SEEDS_PER_SIDE, find_constrained};
@@ -60,12 +61,13 @@ pub struct ConstrainedSurface {
 }
 
 /// One extremum candidate: where, f there, λ (∇f = λ∇g), and the verdict.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ConstrainedPoint {
     pub at: [f64; 2],
     pub value: f64,
     pub lambda: f64,
-    pub verdict: ConstrainedVerdict,
+    /// Approximate; can't tell ("test fails") where neither test could.
+    pub verdict: Verdict<CurveExtremum>,
 }
 
 /// A point of the curve where ∇g = 0 (a cusp, a crossing): Lagrange doesn't apply there.
@@ -126,9 +128,9 @@ impl ConstrainedSurface {
 
     /// Every extremum candidate on the curve, exactly and over the whole plane (not a range),
     /// found by isolation or resultants and classified with exact numbers:
-    /// `constrained_exact.rs`. An error when no exact method answers; `find` is the numeric
+    /// `constrained_exact.rs`. Can't tell when no exact method answers; `find` is the numeric
     /// search then.
-    pub fn exact(&self) -> Result<ExactConstrained> {
+    pub fn exact(&self) -> Result<Verdict<ExactConstrained>> {
         exact_constrained(&self.surface.expr, &self.expr, self.names())
     }
 
@@ -217,9 +219,10 @@ impl ConstrainedSurface {
         lambda: f64,
         g_scale: f64,
         side: f64,
-    ) -> ConstrainedVerdict {
-        if let Some(verdict) = second_order(local, lambda) {
-            return verdict;
+    ) -> Verdict<CurveExtremum> {
+        let found = |kind: Option<CurveExtremum>| kind.map_or_else(curve_test_fails, Verdict::approximate);
+        if let Some(kind) = second_order(local, lambda) {
+            return found(Some(kind));
         }
         let t = unit_tangent(local.grad_g);
         let value = self.f.eval(&at);
@@ -228,8 +231,8 @@ impl ConstrainedSurface {
             let near = problem.onto_curve([at[0] + step * t[0], at[1] + step * t[1]], 1e-9 * g_scale)?;
             Some(self.f.eval(&near) - value)
         };
-        let (Some(a), Some(b)) = (along(1.0), along(-1.0)) else { return ConstrainedVerdict::Fails };
-        by_neighbours(a, b, value)
+        let (Some(a), Some(b)) = (along(1.0), along(-1.0)) else { return found(None) };
+        found(by_neighbours(a, b, value))
     }
 }
 
@@ -241,17 +244,17 @@ fn unit_tangent([gx, gy]: [f64; 2]) -> [f64; 2] {
 
 /// The verdict from how much f rises at the two neighbours (`a`, `b`) of a point where it
 /// is `value`: both up a min, both down a max, one each neither. A change under 1e-12 of f's
-/// size is rounding, which says nothing: the test fails.
-fn by_neighbours(a: f64, b: f64, value: f64) -> ConstrainedVerdict {
+/// size is rounding, which says nothing: the test fails (`None`).
+fn by_neighbours(a: f64, b: f64, value: f64) -> Option<CurveExtremum> {
     let tolerance = 1e-12 * (1.0 + value.abs());
     if a > tolerance && b > tolerance {
-        ConstrainedVerdict::Min
+        Some(CurveExtremum::Min)
     } else if a < -tolerance && b < -tolerance {
-        ConstrainedVerdict::Max
+        Some(CurveExtremum::Max)
     } else if (a > tolerance && b < -tolerance) || (a < -tolerance && b > tolerance) {
-        ConstrainedVerdict::Neither
+        Some(CurveExtremum::Neither)
     } else {
-        ConstrainedVerdict::Fails
+        None
     }
 }
 
@@ -270,22 +273,22 @@ fn bordered_q(local: &Local, lambda: f64) -> (f64, f64) {
 
 /// The second-order test alone: Q > 0 a minimum, Q < 0 a maximum, `None` when Q is too
 /// small next to its terms (or not finite) to say.
-fn second_order(local: &Local, lambda: f64) -> Option<ConstrainedVerdict> {
+fn second_order(local: &Local, lambda: f64) -> Option<CurveExtremum> {
     let (q, own) = bordered_q(local, lambda);
     if !(q.is_finite() && q.abs() > FLAT * own) {
         return None;
     }
-    Some(if q > 0.0 { ConstrainedVerdict::Min } else { ConstrainedVerdict::Max })
+    Some(if q > 0.0 { CurveExtremum::Min } else { CurveExtremum::Max })
 }
 
 /// How a verdict reads in a list of extrema.
 #[must_use]
-pub fn constrained_word(verdict: ConstrainedVerdict) -> &'static str {
-    match verdict {
-        ConstrainedVerdict::Max => "max",
-        ConstrainedVerdict::Min => "min",
-        ConstrainedVerdict::Neither => "neither",
-        ConstrainedVerdict::Fails => "test fails",
+pub fn constrained_word(verdict: &Verdict<CurveExtremum>) -> &'static str {
+    match verdict.found() {
+        Some(CurveExtremum::Max) => "max",
+        Some(CurveExtremum::Min) => "min",
+        Some(CurveExtremum::Neither) => "neither",
+        None => "test fails",
     }
 }
 
@@ -306,9 +309,9 @@ mod tests {
         // lyy = 7/4; Q = lxx·3² − 2·lxy·2·3 + lyy·2² = −37/2; own = (1/2 + 5 + 7/4)·13
         let at = local([[1.0, 2.0], [4.0, 3.0]], [[2.0, 1.0], [3.0, 5.0]], [2.0, 3.0]);
         assert_eq!(bordered_q(&at, 0.25), (-18.5, 94.25));
-        assert_eq!(second_order(&at, 0.25), Some(ConstrainedVerdict::Max));
+        assert_eq!(second_order(&at, 0.25), Some(CurveExtremum::Max));
         let bowl = local([[2.0, 0.0], [0.0, 2.0]], [[0.0; 2]; 2], [1.0, 1.0]);
-        assert_eq!(second_order(&bowl, 1.0), Some(ConstrainedVerdict::Min));
+        assert_eq!(second_order(&bowl, 1.0), Some(CurveExtremum::Min));
     }
 
     #[test]
@@ -333,21 +336,21 @@ mod tests {
     /// Changes under 1e-12 of (1 + |f|) are rounding: they decide nothing.
     #[test]
     fn neighbours_decide_only_past_the_rounding() {
-        use ConstrainedVerdict::{Fails, Max, Min, Neither};
-        assert_eq!(by_neighbours(1e-6, 2e-6, 0.0), Min);
-        assert_eq!(by_neighbours(-1e-6, -2e-6, 0.0), Max);
-        assert_eq!(by_neighbours(1e-6, -2e-6, 0.0), Neither);
-        assert_eq!(by_neighbours(-1e-6, 2e-6, 0.0), Neither);
+        use CurveExtremum::{Max, Min, Neither};
+        assert_eq!(by_neighbours(1e-6, 2e-6, 0.0), Some(Min));
+        assert_eq!(by_neighbours(-1e-6, -2e-6, 0.0), Some(Max));
+        assert_eq!(by_neighbours(1e-6, -2e-6, 0.0), Some(Neither));
+        assert_eq!(by_neighbours(-1e-6, 2e-6, 0.0), Some(Neither));
         // one side flat: the test fails
-        assert_eq!(by_neighbours(1e-6, 0.0, 0.0), Fails);
-        assert_eq!(by_neighbours(0.0, -1e-6, 0.0), Fails);
+        assert_eq!(by_neighbours(1e-6, 0.0, 0.0), None);
+        assert_eq!(by_neighbours(0.0, -1e-6, 0.0), None);
         // the rounding scales with f: 1e-11 is a rise at f = 1, rounding at f = 1e6
-        assert_eq!(by_neighbours(1e-11, 1e-11, 1.0), Min);
-        assert_eq!(by_neighbours(1e-11, 1e-11, 1e6), Fails);
-        assert_eq!(by_neighbours(-1e-11, -1e-11, -1e6), Fails);
-        assert_eq!(by_neighbours(5e-13, 5e-13, 0.0), Fails);
-        assert_eq!(by_neighbours(2e-12, 2e-12, 0.0), Min);
-        assert_eq!(by_neighbours(1.5e-12, 1.5e-12, 1.0), Fails);
+        assert_eq!(by_neighbours(1e-11, 1e-11, 1.0), Some(Min));
+        assert_eq!(by_neighbours(1e-11, 1e-11, 1e6), None);
+        assert_eq!(by_neighbours(-1e-11, -1e-11, -1e6), None);
+        assert_eq!(by_neighbours(5e-13, 5e-13, 0.0), None);
+        assert_eq!(by_neighbours(2e-12, 2e-12, 0.0), Some(Min));
+        assert_eq!(by_neighbours(1.5e-12, 1.5e-12, 1.0), None);
     }
 
     /// The estimate: seeds × typical steps × eight dual passes × the partials' mean cost.

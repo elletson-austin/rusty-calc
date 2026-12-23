@@ -100,7 +100,7 @@ pub use lang::syntax::{Syntax, SyntaxCondition};
 pub use lang::tokenizer::{Tok, Token, UNIT_VECTORS, function_names, tokenize, tokenize_with};
 pub use lang::verdict::{
     CantTell, Coverage, Exactness, Found, Methods, NO_REAL_SOLUTIONS, NO_SOLUTIONS, OpenProblem, Proof,
-    Reason, Theorem,
+    Reason, Theorem, Verdict,
 };
 pub use numeric::compile::{Compiled, DUAL_COST, MAX_COST, MAX_SUM_TERMS, compile};
 pub use numeric::contours::{
@@ -128,8 +128,8 @@ pub use solve::{Answer, NumericRoots, solve_in, solve_with};
 
 pub use axis::{Axis, Point};
 pub use constrained::{
-    CURVE_SAMPLES, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, ConstrainedVerdict,
-    SingularPoint, constrained_word,
+    CURVE_SAMPLES, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, CurveExtremum, SingularPoint,
+    constrained_word, curve_test_fails,
 };
 pub use constrained_exact::{
     ConstrainedKind, DrawnConstrained, ExactConstrained, ExactConstrainedOutcome, ExactConstrainedPoint,
@@ -155,7 +155,7 @@ pub use equilibria::{
     FoundEquilibria, FoundEquilibrium, MAX_SEPARATRIX_SADDLES, MAX_SEPARATRIX_STEPS, Separatrix, Stability,
 };
 pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS};
-pub use hessdet::{Hessdet, Verdict, parse_hessdet_with};
+pub use hessdet::{Extremum, Hessdet, if_critical, parse_hessdet_with, test_fails};
 pub use jacobian::{MAX_JACOBIAN_NODES, at as jacobian_at, partials as jacobian_partials};
 pub use linearization::linearize;
 pub use matrix::Matrix;

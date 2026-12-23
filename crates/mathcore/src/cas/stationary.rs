@@ -14,8 +14,8 @@
 //!                  for x and for y, each pair tried exactly in both polynomials
 //! ```
 //!
-//! An error says "no exact method here": the numeric search then answers. That is also what
-//! comes of a curve of solutions (a factor in both p and q, a root that makes the other
+//! Can't tell (a `Stop`, O9a) says "no exact method here": the numeric search then answers.
+//! That is also what comes of a curve of solutions (a factor in both p and q, a root that makes the other
 //! equation vanish for every value of the second unknown), a factor with no formula for its
 //! roots, a candidate whose value can't be decided exactly, or work past a limit.
 //!
@@ -39,8 +39,9 @@ use crate::cas::real_roots::real_root_count;
 use crate::cas::resultant::resultant_canon;
 use crate::cas::simplify::simplify;
 use crate::cas::solve::{solve_equation, unguarded};
-use crate::lang::error::{MathError, Result};
+use crate::lang::error::MathError;
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, free_vars};
+use crate::lang::verdict::{CantTell, Methods, Stop, Stopped};
 
 /// The most factors each of p and q may have (so at most the square of it pairs).
 pub const MAX_FACTORS: usize = 8;
@@ -57,10 +58,8 @@ pub struct Stationary {
     /// (x, y) of each point, exact. A family has a free whole number in it (`m` for x, `k`
     /// for y; names not among the unknowns): infinitely many points.
     pub points: Vec<[Expr; 2]>,
-    /// Some pair was solved by isolation.
-    pub isolation: bool,
-    /// Some pair was solved by resultants.
-    pub resultants: bool,
+    /// Which methods solved some pair.
+    pub methods: Methods,
 }
 
 /// The whole-number names a family may use, for x and for y: the first ones that aren't an
@@ -84,28 +83,43 @@ struct Unknowns<'a> {
 }
 
 /// The points where p = 0 and q = 0, `names` the two unknowns (the only variables). See the
-/// module; an error means no exact method answered.
-pub fn solve_stationary(p: &Expr, q: &Expr, names: [&str; 2]) -> Result<Stationary> {
+/// module. An error for names that aren't two unknowns, or equations with other variables;
+/// can't tell when no exact method answered (an error on the way counts as that too: the
+/// method didn't answer).
+pub fn solve_stationary(p: &Expr, q: &Expr, names: [&str; 2]) -> Stopped<Stationary> {
     if names[0] == names[1] || names.contains(&"n") {
-        return Err(MathError::new("stationary points need two different unknowns, neither called n"));
+        return Err(CantTell::outside_scope(
+            "stationary points need two different unknowns, neither called n",
+        )
+        .into());
     }
     for e in [p, q] {
         if free_vars(e).iter().any(|v| !names.contains(&v.as_str())) {
-            return Err(MathError::new("stationary points need equations in the two unknowns only"));
+            return Err(MathError::new("stationary points need equations in the two unknowns only").into());
         }
     }
     let unknowns = Unknowns { names, indices: index_names(names) };
+    solve_pairs(p, q, &unknowns).map_err(|stop| match stop {
+        Stop::Error(e) => CantTell::outside_scope(e.message).into(),
+        Stop::CantTell(why) => Stop::CantTell(why),
+    })
+}
+
+/// `solve_stationary` past its checks of the input.
+fn solve_pairs(p: &Expr, q: &Expr, unknowns: &Unknowns<'_>) -> Stopped<Stationary> {
     let (fp, fq) = (factors(p)?, factors(q)?);
-    let mut out = Stationary { points: Vec::new(), isolation: false, resultants: false };
+    let mut out = Stationary { points: Vec::new(), methods: Methods::default() };
     for g in &fp {
         for h in &fq {
             if g == h {
-                return Err(MathError::new("a factor of both equations: a curve of solutions"));
+                return Err(
+                    CantTell::outside_scope("a factor of both equations: a curve of solutions").into()
+                );
             }
-            let (points, method) = solve_pair(g, h, &unknowns)?;
+            let (points, method) = solve_pair(g, h, unknowns)?;
             match method {
-                Method::Isolation => out.isolation = true,
-                Method::Resultants => out.resultants = true,
+                Method::Isolation => out.methods.isolation = true,
+                Method::Resultants => out.methods.resultants = true,
             }
             for point in points {
                 if !out.points.contains(&point) {
@@ -113,28 +127,28 @@ pub fn solve_stationary(p: &Expr, q: &Expr, names: [&str; 2]) -> Result<Stationa
                 }
             }
             if out.points.len() > MAX_STATIONARY_POINTS {
-                return Err(MathError::new("too many points to list"));
+                return Err(CantTell::too_costly("too many points to list").into());
             }
         }
     }
     Ok(out)
 }
 
-fn too_big() -> MathError {
-    MathError::new("the numbers got too big")
+fn too_big() -> Stop {
+    CantTell::too_costly("the numbers got too big").into()
 }
 
 /// The irreducible factors of `e`'s numerator that can be 0 (none that are a number, and not
 /// e^u): their product's zeros are `e`'s. An error when `e` is 0 everywhere (a curve), more than
 /// `MAX_FACTORS`, or isn't exact.
-fn factors(e: &Expr) -> Result<Vec<Expr>> {
+fn factors(e: &Expr) -> Stopped<Vec<Expr>> {
     let canon = Canon::of(e).ok_or_else(too_big)?;
     let (top, _) = over_one_denominator(&canon).ok_or_else(too_big)?;
     if top.term_views().iter().any(|(n, _)| !n.is_exact()) {
-        return Err(MathError::new("exact critical points need exact numbers"));
+        return Err(CantTell::outside_scope("exact critical points need exact numbers").into());
     }
     if is_zero(&top) {
-        return Err(MathError::new("an equation that holds everywhere: a curve of solutions"));
+        return Err(CantTell::outside_scope("an equation that holds everywhere: a curve of solutions").into());
     }
     let mut found = Vec::new();
     for factor in factors_of(&top).ok_or_else(too_big)? {
@@ -144,7 +158,7 @@ fn factors(e: &Expr) -> Result<Vec<Expr>> {
         }
     }
     if found.len() > MAX_FACTORS {
-        return Err(MathError::new("too many factors to solve exactly"));
+        return Err(CantTell::too_costly("too many factors to solve exactly").into());
     }
     Ok(found)
 }
@@ -160,7 +174,7 @@ fn mentions_var(e: &Expr, v: &str) -> bool {
 }
 
 /// The points where g = h = 0, and how they were found.
-fn solve_pair(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Result<(Vec<[Expr; 2]>, Method)> {
+fn solve_pair(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<(Vec<[Expr; 2]>, Method)> {
     let [x, y] = u.names;
     let in_x_only = |e: &Expr| !mentions_var(e, y);
     let in_y_only = |e: &Expr| !mentions_var(e, x);
@@ -188,23 +202,23 @@ fn solve_pair(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Result<(Vec<[Expr; 2]>, M
 /// The roots of `e` in `v`, exact, as expressions (a family in the whole number `index`).
 /// An error when `e` isn't solved completely and plainly: a factor left unsolved, every
 /// value a solution, or a root that holds only under conditions.
-fn solve_one(e: &Expr, v: &str, index: &str) -> Result<Vec<Expr>> {
+fn solve_one(e: &Expr, v: &str, index: &str) -> Stopped<Vec<Expr>> {
     let solved = solve_equation(e, &Expr::int(0), v)?;
     if solved.everything.is_some() {
-        return Err(MathError::new("every value is a root"));
+        return Err(CantTell::outside_scope("every value is a root").into());
     }
     // a factor with no formula is harmless when it has no real root (Sturm: x⁴ + 1)
     let atom = Canon::of(&Expr::var(v)).ok_or_else(too_big)?;
     for factor in &solved.unsolved {
         let poly = Canon::of(factor).and_then(|c| Poly::of(&c, &atom));
         if poly.and_then(|p| real_root_count(&p)) != Some(0) {
-            return Err(MathError::new("a factor with no exact roots"));
+            return Err(CantTell::outside_scope("a factor with no exact roots").into());
         }
     }
     let mut roots = Vec::new();
     for root in solved.roots {
         if matches!(root, Expr::Guarded(..)) {
-            return Err(MathError::new("a root that holds under conditions"));
+            return Err(CantTell::outside_scope("a root that holds under conditions").into());
         }
         roots.push(root);
     }
@@ -212,7 +226,7 @@ fn solve_one(e: &Expr, v: &str, index: &str) -> Result<Vec<Expr>> {
     for family in solved.families {
         let (value, conditions) = unguarded(family);
         if conditions != whole {
-            return Err(MathError::new("a family that holds under conditions"));
+            return Err(CantTell::outside_scope("a family that holds under conditions").into());
         }
         roots.push(substitute(&value, "n", &Expr::var(index))?);
     }
@@ -220,7 +234,7 @@ fn solve_one(e: &Expr, v: &str, index: &str) -> Result<Vec<Expr>> {
 }
 
 /// Whether `e` (no variables) is 0: `Some(true)`, nonzero `Some(false)`, or not decided.
-fn is_zero_exactly(e: &Expr) -> Result<Option<bool>> {
+fn is_zero_exactly(e: &Expr) -> Stopped<Option<bool>> {
     let simple = simplify(&expand(e)?).expr;
     if simple == Expr::int(0) {
         return Ok(Some(true));
@@ -230,17 +244,21 @@ fn is_zero_exactly(e: &Expr) -> Result<Option<bool>> {
 
 /// Ok when g and h (both in `v` alone) have no root in common; an error when they do (the
 /// other unknown is then free) or it can't be told.
-fn no_common_root(g: &Expr, h: &Expr, v: &str, index: &str) -> Result<()> {
+fn no_common_root(g: &Expr, h: &Expr, v: &str, index: &str) -> Stopped<()> {
     for root in solve_one(g, v, index)? {
         let at_root = substitute(h, v, &root)?;
         let tried: Vec<Expr> = if mentions_var(&root, index) {
-            (0..FAMILY_SAMPLES).map(|k| substitute(&at_root, index, &Expr::int(k))).collect::<Result<_>>()?
+            (0..FAMILY_SAMPLES)
+                .map(|k| substitute(&at_root, index, &Expr::int(k)))
+                .collect::<Result<_, MathError>>()?
         } else {
             vec![at_root]
         };
         for value in tried {
             if is_zero_exactly(&value)? != Some(false) {
-                return Err(MathError::new("a root of both: a curve of solutions, or undecided"));
+                return Err(
+                    CantTell::outside_scope("a root of both: a curve of solutions, or undecided").into()
+                );
             }
         }
     }
@@ -249,7 +267,7 @@ fn no_common_root(g: &Expr, h: &Expr, v: &str, index: &str) -> Result<()> {
 
 /// Isolation: one of g, h solved for one unknown (the other a parameter), the roots put in
 /// the other, which is then in one unknown. `None` when no order of the four works.
-fn by_isolation(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Result<Option<Vec<[Expr; 2]>>> {
+fn by_isolation(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<Option<Vec<[Expr; 2]>>> {
     for (a, b) in [(g, h), (h, g)] {
         for (side, v) in u.names.iter().enumerate() {
             if !mentions_var(a, v) {
@@ -265,23 +283,25 @@ fn by_isolation(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Result<Option<Vec<[Expr
 
 /// `a` solved for the unknown `side` (0 is x), its roots put in `b`, which is solved for
 /// the other unknown.
-fn isolate_in(a: &Expr, b: &Expr, side: usize, u: &Unknowns<'_>) -> Result<Vec<[Expr; 2]>> {
+fn isolate_in(a: &Expr, b: &Expr, side: usize, u: &Unknowns<'_>) -> Stopped<Vec<[Expr; 2]>> {
     let (v, w) = (u.names[side], u.names[1 - side]);
     let solved = solve_equation(a, &Expr::int(0), v)?;
     if solved.everything.is_some() || !solved.unsolved.is_empty() || !solved.families.is_empty() {
-        return Err(MathError::new("no plain roots"));
+        return Err(CantTell::outside_scope("no plain roots").into());
     }
     let mut points = Vec::new();
     for root in solved.roots {
         if matches!(root, Expr::Guarded(..)) {
-            return Err(MathError::new("a root that holds under conditions"));
+            return Err(CantTell::outside_scope("a root that holds under conditions").into());
         }
         let in_w = simplify(&substitute(b, v, &root)?).expr;
         if !mentions_var(&in_w, w) {
             // b doesn't depend on w there: 0 for every w is a curve, nonzero no point
             match is_zero_exactly(&in_w)? {
                 Some(false) => continue,
-                Some(true) | None => return Err(MathError::new("a curve of solutions, or undecided")),
+                Some(true) | None => {
+                    return Err(CantTell::outside_scope("a curve of solutions, or undecided").into());
+                }
             }
         }
         for value in solve_one(&in_w, w, &u.indices[1 - side])? {
@@ -294,14 +314,14 @@ fn isolate_in(a: &Expr, b: &Expr, side: usize, u: &Unknowns<'_>) -> Result<Vec<[
 
 /// `top` as a polynomial in the two unknowns: multiplied out, a whole-number power of each
 /// atom, no function of them.
-fn polynomial(e: &Expr, names: [&str; 2]) -> Result<Canon> {
+fn polynomial(e: &Expr, names: [&str; 2]) -> Stopped<Canon> {
     let top = Canon::of(e).ok_or_else(too_big)?.expanded_on_top().map_err(|_| too_big())?;
     for (_, factors) in top.term_views() {
         for (atom, k) in factors {
             let own = atom.to_expr().ok_or_else(too_big)?;
             let named = names.iter().any(|n| own == Expr::var(n));
             if !named || k <= 0 {
-                return Err(MathError::new("resultants need polynomials in the two unknowns"));
+                return Err(CantTell::outside_scope("resultants need polynomials in the two unknowns").into());
             }
         }
     }
@@ -310,7 +330,7 @@ fn polynomial(e: &Expr, names: [&str; 2]) -> Result<Canon> {
 
 /// Resultants: the candidates are the roots of Res_y(g, h) (for x) and of Res_x(g, h) (for
 /// y), every pair tried exactly in g and h.
-fn by_resultants(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Result<Vec<[Expr; 2]>> {
+fn by_resultants(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<Vec<[Expr; 2]>> {
     let [x, y] = u.names;
     let (gc, hc) = (polynomial(g, u.names)?, polynomial(h, u.names)?);
     let atom = |v: &str| Canon::of(&Expr::var(v)).ok_or_else(too_big);
@@ -319,9 +339,9 @@ fn by_resultants(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Result<Vec<[Expr; 2]>>
         resultant_canon(&gc, &hc, &atom(x)?, x)?, // the polynomial in y
     );
     if is_zero(&rx) || is_zero(&ry) {
-        return Err(MathError::new("the resultant is 0: a curve of solutions"));
+        return Err(CantTell::outside_scope("the resultant is 0: a curve of solutions").into());
     }
-    let roots = |r: &Canon, v: &str, index: &str| -> Result<Vec<Expr>> {
+    let roots = |r: &Canon, v: &str, index: &str| -> Stopped<Vec<Expr>> {
         let e = r.to_expr().ok_or_else(too_big)?;
         if free_vars(&e).is_empty() {
             return Ok(Vec::new()); // a nonzero number
@@ -330,7 +350,7 @@ fn by_resultants(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Result<Vec<[Expr; 2]>>
     };
     let (xs, ys) = (roots(&rx, x, &u.indices[0])?, roots(&ry, y, &u.indices[1])?);
     if xs.len() * ys.len() > MAX_CANDIDATES {
-        return Err(MathError::new("too many candidate points"));
+        return Err(CantTell::too_costly("too many candidate points").into());
     }
     let mut points = Vec::new();
     for px in &xs {
@@ -342,7 +362,9 @@ fn by_resultants(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Result<Vec<[Expr; 2]>>
                 match is_zero_exactly(&substitute_all(e, &at)?)? {
                     Some(true) => {}
                     Some(false) => both = false,
-                    None => return Err(MathError::new("a candidate point that can't be decided")),
+                    None => {
+                        return Err(CantTell::outside_scope("a candidate point that can't be decided").into());
+                    }
                 }
             }
             if both {

@@ -10,7 +10,7 @@
 
 use mathcore::{
     ConstrainedExtrema, ConstrainedKind, ConstrainedSurface, Equation, ExactConstrained,
-    MAX_CONSTRAINED_POINTS, constrained_word, parse_equation_with, split_tuple,
+    MAX_CONSTRAINED_POINTS, Verdict, constrained_word, parse_equation_with, split_tuple,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -47,13 +47,22 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Err(why) => return fail(doc, why),
     };
     let [a, b] = search.inputs;
-    // exact first, over the whole plane; when no exact method answers, the numeric search
-    if let Ok(exact) = search.exact() {
-        let lines = exact_lines(&surface, &exact, [a.name(), b.name()]);
-        let info = |text: String| Message { level: Level::Info, text };
-        let mut messages = vec![info(exact_header(&exact, &search.constraint))];
-        messages.extend(lines.iter().cloned().map(info));
-        return Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) };
+    // exact first, over the whole plane: found, or none (proven); when the exact method
+    // can't tell, the numeric search
+    let info = |text: String| Message { level: Level::Info, text };
+    match search.exact() {
+        Ok(Verdict::Found(exact)) => {
+            let lines = exact_lines(&surface, &exact.value, [a.name(), b.name()]);
+            let mut messages = vec![info(exact_header(&exact.value, &search.constraint))];
+            messages.extend(lines.iter().cloned().map(info));
+            return Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) };
+        }
+        Ok(Verdict::None(proof)) => {
+            let how = proof.methods().after_exact();
+            let messages = vec![info(format!("no extrema on {}, exact{how}", search.constraint))];
+            return Outcome { doc: doc.clone(), messages, value: Some(String::new()) };
+        }
+        Ok(Verdict::CantTell(_)) | Err(_) => {}
     }
     let (x, y) = (doc.view().range_in(a), doc.view().range_in(b));
     let found = match search.find(x, y) {
@@ -73,22 +82,16 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
     } else {
         format!("extrema on {} in {range}:", search.constraint)
     };
-    let info = |text: String| Message { level: Level::Info, text };
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));
     Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
 }
 
 /// The line before an exact answer, saying how it was found: `extrema on x^2 + y^2 = 1,
-/// exact (isolation):`, `…, exact (resultants), infinitely many:`, `no extrema on …, exact`.
+/// exact (isolation):`, `…, exact (resultants), infinitely many:`.
 fn exact_header(found: &ExactConstrained, constraint: &str) -> String {
-    let how = match found.method() {
-        "" => String::new(),
-        method => format!(" ({method})"),
-    };
-    if found.points.is_empty() {
-        format!("no extrema on {constraint}, exact{how}")
-    } else if found.infinite() {
+    let how = found.methods.after_exact();
+    if found.infinite() {
         format!("extrema on {constraint}, exact{how}, infinitely many:")
     } else {
         format!("extrema on {constraint}, exact{how}:")
@@ -117,7 +120,7 @@ fn exact_lines(surface: &Equation, found: &ExactConstrained, names: [&str; 2]) -
                             "{} = {}, λ = {lambda}: {}",
                             surface.output,
                             o.value,
-                            constrained_word(*verdict)
+                            constrained_word(verdict)
                         )
                     }
                     ConstrainedKind::Singular => format!(
@@ -153,7 +156,7 @@ fn point_lines(surface: &Equation, found: &ConstrainedExtrema, names: [&str; 2])
                 surface.output,
                 number(p.value),
                 number(p.lambda),
-                constrained_word(p.verdict)
+                constrained_word(&p.verdict)
             )
         })
         .collect();

@@ -29,14 +29,15 @@ use std::collections::BTreeMap;
 use crate::cas::calculus::substitute_all;
 use crate::cas::simplify::simplify;
 use crate::cas::stationary::{MAX_STATIONARY_POINTS, solve_stationary};
-use crate::critical_exact::method_words;
 use crate::eigen::{Eigen, eigen};
 use crate::exact_points::{
-    MAX_WINDOW_POINTS, conditions_of, defined_at, in_window, indices_of, ordered, outcomes_at, place, sign,
+    MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_window, indices_of, ordered, outcomes_at,
+    place, sign,
 };
 use crate::jacobian::partials;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr};
+use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
 use crate::matrix::Matrix;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
@@ -146,8 +147,8 @@ pub struct ExactEquilibrium {
 pub struct ExactEquilibria {
     /// Single points by their coordinates, then the families.
     pub points: Vec<ExactEquilibrium>,
-    pub isolation: bool,
-    pub resultants: bool,
+    /// Which of `cas/stationary.rs`'s methods found them.
+    pub methods: Methods,
 }
 
 impl ExactEquilibria {
@@ -157,10 +158,10 @@ impl ExactEquilibria {
         self.points.iter().any(|p| !p.indices.is_empty())
     }
 
-    /// The method that answered, in words (`critical_exact::method_words`).
+    /// The method that answered, in words.
     #[must_use]
     pub fn method(&self) -> &'static str {
-        method_words(self.isolation, self.resultants)
+        self.methods.words()
     }
 }
 
@@ -241,9 +242,18 @@ impl Equilibria {
     }
 
     /// Every equilibrium, exactly and over the whole plane: F = 0 by `solve_stationary`,
-    /// points where F isn't defined left out, each classified exactly. An error when no
-    /// exact method answers; `find` is the numeric search then.
-    pub fn exact(&self) -> Result<ExactEquilibria> {
+    /// points where F isn't defined left out, each classified exactly (O9a): found, every one;
+    /// none, proven; can't tell when no exact method answers (`find` is the numeric search
+    /// then). An error for bad input.
+    pub fn exact(&self) -> Result<Verdict<ExactEquilibria>> {
+        Stop::into_verdict(self.exact_points(), |found| {
+            let (empty, methods) = (found.points.is_empty(), found.methods);
+            every_point(found, empty, methods)
+        })
+    }
+
+    /// `exact`, before it is a verdict.
+    fn exact_points(&self) -> Stopped<ExactEquilibria> {
         let names = self.name_refs();
         let stationary = solve_stationary(&self.rates[0], &self.rates[1], names)?;
         let conditions = conditions_of(&[&self.rates[0], &self.rates[1]])?;
@@ -260,9 +270,9 @@ impl Equilibria {
         }
         let points = ordered(points)?;
         if points.len() > MAX_STATIONARY_POINTS {
-            return Err(MathError::new("too many equilibria to list"));
+            return Err(CantTell::too_costly("too many equilibria to list").into());
         }
-        Ok(ExactEquilibria { points, isolation: stationary.isolation, resultants: stationary.resultants })
+        Ok(ExactEquilibria { points, methods: stationary.methods })
     }
 
     /// The points of `found` (from `exact`) inside `x` × `y`, in floating point, each
