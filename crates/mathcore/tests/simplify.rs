@@ -399,3 +399,16 @@ fn nested_fractions_are_written_as_one() {
     // over one denominator it would be bigger: as it is
     assert_eq!(s("1/(1/x + 1/y + 1/z)"), "1/(1/x + 1/y + 1/z)");
 }
+
+/// The gcd in several variables meets (2x - 1) as an atom and x inside it: what it leaves
+/// is a fraction in x alone, which one simplify must cancel too.
+#[test]
+fn a_cancellation_across_atoms_is_finished_at_once() {
+    let text = "(cbrt((2*x - 1)^2)^(3) + sqrt((2*x - 1)^2)^(4))*cbrt((2*x - 1)^6)^(-1)";
+    let before = parse(text).unwrap();
+    let once = simplify(&before);
+    assert_eq!(once.expr.to_string(), "4*x^2 - 4*x + 2");
+    assert_eq!(simplify(&once.expr).expr, once.expr);
+    let value = |e| compile(e, &["x"]).unwrap().eval(&[1.7]);
+    assert!((value(&before) - value(&once.expr)).abs() < 1e-9);
+}

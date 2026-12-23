@@ -183,11 +183,17 @@ fn cancelled(c: &Canon) -> Option<Canon> {
 }
 
 /// One term's factors with each atom's common part cancelled, then what's common in several
-/// variables (`rational::common_cancelled`); `None` if nothing is.
+/// variables (`rational::common_cancelled`), and one atom again in what that leaves; `None` if
+/// nothing is.
 fn cancelled_term(factors: &[(Canon, i64)]) -> Option<Vec<(Canon, i64)>> {
     let one = cancelled_one_atom(factors);
     let several = rational::common_cancelled(one.as_deref().unwrap_or(factors));
-    several.or(one)
+    // its quotients can be a one-variable fraction that the first pass couldn't see, written
+    // there in another atom ((2x - 1)^4 over (2x - 1)^2 multiplied out is a cubic over 2x - 1)
+    match several {
+        Some(several) => cancelled_one_atom(&several).or(Some(several)),
+        None => one,
+    }
 }
 
 /// One term's factors with each atom's common part cancelled, or `None` if none does.
