@@ -86,3 +86,9 @@ one per component, like `hessdet` (O3's decision 3: operations go component by c
 
 Vector arithmetic (F + G, c·F), line and surface integrals, the Jacobian as D2's one
 derivative, named constant vectors and points.
+
+## `show` of the plane's curl (2026-12-23)
+
+`show curl(F)` in space already wrote the vector out (R3c). In the plane the curl is a
+scalar, and `show` said "curl(F) is a scalar, not a vector field"; now it is `show`'s like
+`div(F)`: `curl(F) = 2*x + 1` (`document/src/vector_rows.rs`).

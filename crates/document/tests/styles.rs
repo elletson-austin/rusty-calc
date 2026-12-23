@@ -137,3 +137,13 @@ fn a_system_in_space_draws_its_arrows() {
     let r = readings(&["x' = y, y' = z, z' = t", "    arrows"]);
     assert!(error(&r, 1).contains("uses t"), "{}", error(&r, 1));
 }
+
+/// The plane's curl is a scalar, and `show` writes it as it does `div`'s.
+#[test]
+fn show_writes_the_plane_curl_as_a_number() {
+    let doc = run(&Document::default(), &["F(x, y) = (-y, x^2)", "f(x, y) = x*y"]);
+    assert_eq!(last_message(&doc, "show curl(F)"), "curl(F) = 2*x + 1");
+    assert_eq!(last_message(&doc, "show div(F)"), "div(F) = 0");
+    // an operand it can't be taken of is still said
+    assert!(last_message(&doc, "show curl(f)").starts_with("curl needs"));
+}

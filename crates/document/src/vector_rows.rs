@@ -39,7 +39,11 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
     if let Some(field) = field_operation(text, doc.resolved()) {
         return match field {
             Ok((_, parts)) => show_parts(doc, text, &parts, "vector"),
-            Err(e) => actions::fail(doc, e.to_string()),
+            // the plane's curl is a scalar: `show curl(F)` is `show`'s, as `show div(F)` is
+            Err(e) => {
+                let scalar = actions::show(doc, text);
+                if scalar.value.is_some() { scalar } else { actions::fail(doc, e.to_string()) }
+            }
         };
     }
     let Some((name, count)) = vector_call(text, doc.resolved()) else { return actions::show(doc, text) };
