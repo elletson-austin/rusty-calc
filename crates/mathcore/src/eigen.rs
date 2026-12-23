@@ -21,12 +21,13 @@ use std::fmt;
 
 use crate::cas::calculus::substitute;
 use crate::cas::canon::Canon;
-use crate::cas::solve::solve_equation;
+use crate::cas::solve::{Solutions, solve_equation};
 use crate::defined::Definitions;
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, free_vars, size};
 use crate::lang::number::Number;
+use crate::lang::verdict::Verdict;
 use crate::matrix::Matrix;
 use crate::numeric::compile::compile;
 use crate::settled::settled;
@@ -103,7 +104,12 @@ pub fn eigen(matrix: &Matrix, name: &str) -> Result<Eigen> {
         Expr::Guarded(value, _) => *value,
         value => value,
     };
-    let solved = solve_equation(&polynomial, &Expr::int(0), LAMBDA)?;
+    // the characteristic polynomial's roots; none is no eigenvalues; can't tell is the error it was
+    let solved = match solve_equation(&polynomial, &Expr::int(0), LAMBDA)? {
+        Verdict::Found(found) => found.value,
+        Verdict::None(_) => Solutions::none(LAMBDA),
+        Verdict::CantTell(why) => return Err(MathError::new(why.detail)),
+    };
     let mut conditions = matrix.conditions().to_vec();
     let mut pairs = Vec::with_capacity(solved.roots.len());
     let mut adjugate: Option<Vec<Vec<Expr>>> = None;

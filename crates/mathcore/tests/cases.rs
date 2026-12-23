@@ -4,9 +4,9 @@
 
 mod common;
 
-use mathcore::{Answer, Definitions, solve_with};
+use mathcore::{Definitions, Solved, Verdict, solve_with};
 
-fn solve(args: &str) -> mathcore::Result<Answer> {
+fn solve(args: &str) -> mathcore::Result<Verdict<Solved>> {
     solve_with(&format!("solve({args})"), &Definitions::default())
 }
 

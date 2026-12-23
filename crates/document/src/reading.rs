@@ -80,7 +80,7 @@ pub enum Item {
     /// display column shows the answer.
     Solve {
         call: String,
-        answer: Box<mathcore::Answer>,
+        answer: Box<mathcore::Verdict<mathcore::Solved>>,
     },
     /// A line that draws: a shorthand row (`plot z = x^2`, `contour z = … every 5`) or an
     /// indented line (`plot`, `contour 5`, `tangent at (1, 2)`).

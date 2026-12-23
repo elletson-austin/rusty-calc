@@ -166,3 +166,59 @@ pub fn resultant_by_sylvester(a: &Poly, b: &Poly) -> Rational {
     let (m, n) = (a.degree().unwrap(), b.degree().unwrap());
     determinant([shifted_rows(a, n, m + n), shifted_rows(b, m, m + n)].concat())
 }
+
+/// What `solve_equation` found, its roots listed (O9a): none as nothing listed. Panics on an
+/// error or a can't-tell, saying which.
+pub fn solutions(
+    answer: mathcore::Result<mathcore::Verdict<mathcore::Solutions>>,
+    x: &str,
+) -> mathcore::Solutions {
+    match answer {
+        Ok(mathcore::Verdict::Found(found)) => found.value,
+        Ok(mathcore::Verdict::None(proof)) => mathcore::Solutions {
+            unknown: x.to_string(),
+            roots: Vec::new(),
+            everything: None,
+            unsolved: Vec::new(),
+            non_real: Vec::new(),
+            families: Vec::new(),
+            not_real: proof == mathcore::Proof::NotReal,
+            unlisted_non_real: false,
+            cases: Vec::new(),
+        },
+        other => panic!("solving for {x}: {other:?}"),
+    }
+}
+
+/// A solve's system answer (found or none), if it is one.
+pub fn system_of(
+    answer: &mathcore::Result<mathcore::Verdict<mathcore::Solved>>,
+) -> Option<mathcore::Verdict<mathcore::SystemSolutions>> {
+    match answer {
+        Ok(mathcore::Verdict::Found(mathcore::Found {
+            value: mathcore::Solved::System(s),
+            exactness,
+            coverage,
+        })) => Some(mathcore::Verdict::Found(mathcore::Found {
+            value: s.clone(),
+            exactness: *exactness,
+            coverage: coverage.clone(),
+        })),
+        Ok(mathcore::Verdict::None(proof)) => Some(mathcore::Verdict::None(*proof)),
+        Ok(mathcore::Verdict::Found(_) | mathcore::Verdict::CantTell(_)) | Err(_) => None,
+    }
+}
+
+/// A solve's one-equation answer, its roots listed (none as nothing listed), if it is one.
+pub fn equation_of(
+    answer: &mathcore::Result<mathcore::Verdict<mathcore::Solved>>,
+    x: &str,
+) -> Option<mathcore::Solutions> {
+    match answer {
+        Ok(mathcore::Verdict::Found(mathcore::Found { value: mathcore::Solved::Equation(s), .. })) => {
+            Some(s.clone())
+        }
+        Ok(mathcore::Verdict::None(proof)) => Some(solutions(Ok(mathcore::Verdict::None(*proof)), x)),
+        Ok(mathcore::Verdict::Found(_) | mathcore::Verdict::CantTell(_)) | Err(_) => None,
+    }
+}

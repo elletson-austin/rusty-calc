@@ -124,7 +124,7 @@ pub use ode::{
     Solution, is_ode, parse_ode_with, parse_solution_with, particle_flow, plane_field, seed_points,
     system_field, system_of,
 };
-pub use solve::{Answer, NumericRoots, solve_in, solve_with};
+pub use solve::{NumericRoots, Solved, solve_in, solve_with};
 
 pub use axis::{Axis, Point};
 pub use constrained::{

@@ -5,19 +5,23 @@
 mod common;
 
 use common::p;
-use mathcore::{Answer, Definitions, Expr, SystemSolutions, expand, simplify, solve_with, substitute};
+use mathcore::{
+    Definitions, Expr, Solved, SystemSolutions, Verdict, expand, simplify, solve_with, substitute,
+};
 
-fn solve(args: &str) -> mathcore::Result<Answer> {
+fn solve(args: &str) -> mathcore::Result<Verdict<Solved>> {
     solve_with(&format!("solve({args})"), &Definitions::default())
 }
 
 /// `solve(args)` for a system, printed. Also checks that the values make every equation
 /// hold exactly, whatever the free unknowns are.
 fn solved(args: &str) -> String {
-    let Answer::System(found) = solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}")) else {
-        panic!("solve({args}) isn't a system")
-    };
-    if let SystemSolutions::Solved { values, .. } = &found {
+    let answer = solve(args);
+    if let Err(e) = &answer {
+        panic!("solve({args}): {e}");
+    }
+    let Some(found) = common::system_of(&answer) else { panic!("solve({args}) isn't a system") };
+    if let Some(SystemSolutions::Solved { values, .. }) = found.found() {
         for equation in args.split(',').filter(|a| a.contains('=')) {
             let (lhs, rhs) = equation.split_once('=').expect("an equation");
             let mut at = p(&format!("({lhs}) - ({rhs})"));
@@ -34,10 +38,12 @@ fn solved(args: &str) -> String {
 /// so the equations are checked at whole values of the parameters and the free unknowns
 /// (`points`), where the guards hold, exactly: then each equation is a number, 0.
 fn solved_at(args: &str, points: &[(&str, i64)]) -> String {
-    let Answer::System(found) = solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}")) else {
-        panic!("solve({args}) isn't a system")
-    };
-    if let SystemSolutions::Solved { values, conditions, .. } = &found {
+    let answer = solve(args);
+    if let Err(e) = &answer {
+        panic!("solve({args}): {e}");
+    }
+    let Some(found) = common::system_of(&answer) else { panic!("solve({args}) isn't a system") };
+    if let Some(SystemSolutions::Solved { values, conditions, .. }) = found.found() {
         let put = |mut e: Expr| {
             for (v, k) in points {
                 e = substitute(&e, v, &Expr::int(*k)).unwrap();

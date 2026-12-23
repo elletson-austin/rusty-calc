@@ -1,7 +1,7 @@
 //! 7c: `solve` falls back on numeric roots in a range when its exact methods give up
 //! (docs/design/analysis.md, decision 4).
 
-use mathcore::{Answer, Definitions, parse_definition, solve_in, solve_with};
+use mathcore::{Definitions, Solved, parse_definition, solve_in, solve_with};
 
 fn shown(text: &str, view: Option<(f64, f64)>) -> Result<String, String> {
     solve_in(text, &Definitions::default(), view).map(|a| a.to_string()).map_err(|e| e.message)
@@ -86,7 +86,7 @@ fn the_range_is_checked() {
 fn bounds_may_be_constants() {
     let defs = Definitions::new(&[parse_definition("a = 2").unwrap()]).unwrap();
     let answer = solve_with("solve(cos(x) = x, x, -a*pi, a*pi)", &defs).unwrap();
-    let Answer::Numeric(found) = answer else { panic!("numeric roots") };
+    let Some(Solved::Numeric(found)) = answer.into_found() else { panic!("numeric roots") };
     assert_eq!(found.roots.len(), 1);
     assert!((found.roots[0] - 0.739_085_133_215_160_6).abs() < 1e-13);
 }
@@ -100,7 +100,8 @@ fn every_root_found_is_a_root_in_range() {
         ("e^x = 5*x", -2.0, 5.0),
     ] {
         let text = format!("solve({equation}, x, {lo}, {hi})");
-        let Answer::Numeric(found) = solve_with(&text, &Definitions::default()).unwrap() else {
+        let Some(Solved::Numeric(found)) = solve_with(&text, &Definitions::default()).unwrap().into_found()
+        else {
             panic!("{text}: not numeric");
         };
         let (l, r) = equation.split_once('=').unwrap();

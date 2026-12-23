@@ -10,16 +10,22 @@
 
 use std::collections::BTreeSet;
 
-use mathcore::{Answer, Condition, Expr, Solutions, SystemSolutions};
+use mathcore::{Condition, Expr, Solutions, Solved, SystemSolutions, Verdict};
 use typeset::{AtomKind, Math, from_expr};
 
-/// The answer, as one row of math.
-pub fn solved_math(answer: &Answer, vectors: &BTreeSet<String>) -> Math {
+/// The answer, as one row of math: what was found, "none" in the proof's words, or why it
+/// can't tell. Only a numeric search's "no roots found in …" reaches here as can't tell: the
+/// exact methods' is an error before (mathcore's `solve_in`).
+pub fn solved_math(answer: &Verdict<Solved>, vectors: &BTreeSet<String>) -> Math {
     match answer {
-        Answer::Equation(solutions) => equation(solutions, vectors),
-        Answer::System(solutions) => system(solutions, vectors),
-        // the numbers are approximate and few: the answer's own words, with the range it searched
-        Answer::Numeric(roots) => words(&roots.to_string()),
+        Verdict::Found(found) => match &found.value {
+            Solved::Equation(solutions) => equation(solutions, vectors),
+            Solved::System(solutions) => system(solutions, vectors),
+            // the numbers are approximate and few: the answer's own words, with the range it searched
+            Solved::Numeric(roots) => words(&roots.to_string()),
+        },
+        Verdict::None(proof) => words(&proof.to_string()),
+        Verdict::CantTell(why) => words(&why.detail),
     }
 }
 
@@ -143,25 +149,30 @@ fn with_cases(solutions: &Solutions, vectors: &BTreeSet<String>) -> Vec<Math> {
     let mut parts = equation_parts(solutions, vectors);
     for case in &solutions.cases {
         parts.extend(case_lead(&case.parameter, &case.value, vectors));
-        if case.answer.cases.is_empty() {
-            parts.extend(equation_parts(&case.answer, vectors));
-        } else {
-            parts.push(words("("));
-            parts.extend(with_cases(&case.answer, vectors));
-            parts.push(words(")"));
+        match &case.answer {
+            Verdict::Found(found) if found.value.cases.is_empty() => {
+                parts.extend(equation_parts(&found.value, vectors))
+            }
+            Verdict::Found(found) => {
+                parts.push(words("("));
+                parts.extend(with_cases(&found.value, vectors));
+                parts.push(words(")"));
+            }
+            Verdict::None(proof) => parts.push(words(&proof.to_string())),
+            Verdict::CantTell(why) => parts.push(words(&why.detail)),
         }
     }
     parts
 }
 
 fn system(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Math {
-    Math::row(system_with_cases(solutions, vectors)).capped()
+    Math::row(system_with_cases(&Verdict::exact(solutions.clone()), vectors)).capped()
 }
 
 /// A system's answer and its cases; a case with cases of its own is set in parentheses, as
 /// for one equation (`with_cases`; C4k). Bounded: mathcore nests cases at most
 /// `MAX_LEVELS` deep.
-fn system_with_cases(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Vec<Math> {
+fn system_with_cases(solutions: &Verdict<SystemSolutions>, vectors: &BTreeSet<String>) -> Vec<Math> {
     let mut parts = system_parts(solutions.main(), vectors);
     for case in solutions.cases() {
         parts.extend(case_lead(&case.parameter, &case.value, vectors));
@@ -181,10 +192,15 @@ fn case_lead(parameter: &str, value: &Expr, vectors: &BTreeSet<String>) -> Vec<M
     vec![words("; for "), equals(parameter, value, vectors), words(": ")]
 }
 
-fn system_parts(solutions: &SystemSolutions, vectors: &BTreeSet<String>) -> Vec<Math> {
-    let SystemSolutions::Solved { values, free, conditions } = solutions else {
-        // `NoSolution`; a `Cases` is split by `system` into its main answer and its cases
-        return vec![words("no solutions")];
+fn system_parts(solutions: &Verdict<SystemSolutions>, vectors: &BTreeSet<String>) -> Vec<Math> {
+    let found = match solutions {
+        Verdict::Found(found) => &found.value,
+        Verdict::None(proof) => return vec![words(&proof.to_string())],
+        Verdict::CantTell(why) => return vec![words(&why.detail)],
+    };
+    let SystemSolutions::Solved { values, free, conditions } = found else {
+        // a `Cases` is split by `system` into its main answer and its cases
+        return Vec::new();
     };
     let mut parts: Vec<Math> = Vec::new();
     for (i, (name, value)) in values.iter().enumerate() {

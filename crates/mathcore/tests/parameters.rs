@@ -5,14 +5,16 @@
 mod common;
 
 use common::p;
-use mathcore::{Answer, Definitions, Solutions, parse_definition, solve_with};
+use mathcore::{Definitions, Solutions, parse_definition, solve_with};
 
 fn solve(args: &str) -> mathcore::Result<Solutions> {
-    solve_with(&format!("solve({args})"), &Definitions::default()).map(|answer| match answer {
-        Answer::Equation(solutions) => solutions,
-        Answer::System(system) => panic!("solve({args}) is one equation, not the system {system}"),
-        Answer::Numeric(roots) => panic!("solve({args}) is exact here, not {roots}"),
-    })
+    let answer = solve_with(&format!("solve({args})"), &Definitions::default());
+    let x = args.rsplit(',').next().expect("an unknown").trim();
+    match &answer {
+        Err(e) => Err(e.clone()),
+        Ok(verdict) => Ok(common::equation_of(&answer, x)
+            .unwrap_or_else(|| panic!("solve({args}) is one equation solved exactly, not {verdict}"))),
+    }
 }
 
 /// `solve(args)`, printed, after checking that each root makes the equation hold at some

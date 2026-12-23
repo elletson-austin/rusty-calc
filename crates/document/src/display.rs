@@ -17,9 +17,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
-    Answer, Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK, FoundEquilibria, Matrix,
-    Number, Simplified, Syntax, Tag, compile, component_name, eigen_call, expand_calculus, free_vars,
-    parse_with, range_as_guards, read_syntax, rewrite_values, simplify, simplify_keeping_form, split_tuple,
+    Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK, FoundEquilibria, Matrix, Number,
+    Simplified, Solved, Syntax, Tag, Verdict, compile, component_name, eigen_call, expand_calculus,
+    free_vars, parse_with, range_as_guards, read_syntax, rewrite_values, simplify, simplify_keeping_form,
+    split_tuple,
 };
 
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -71,7 +72,7 @@ pub enum Worked {
     Matrix(Matrix),
     /// What a `solve(…)` row found: the roots, families or system as values, for the app to
     /// typeset (display.md, "solve rows"). A row with this has no `written` sides.
-    Solved(Answer),
+    Solved(Box<Verdict<Solved>>),
     /// What `eigen(A)` found: each eigenvalue with its vectors (Step 9f).
     Eigen(Eigen),
     /// What an `equilibria` line lists (docs/design/equilibria.md). A row with this has no
@@ -239,7 +240,7 @@ fn display_of(
             let result = texts.last().zip(written.last()).and_then(|(t, w)| formula_result(t, w, defs));
             shown(written, result)
         }
-        Item::Solve { answer, .. } => shown(Vec::new(), Some(Worked::Solved((**answer).clone()))),
+        Item::Solve { answer, .. } => shown(Vec::new(), Some(Worked::Solved(answer.clone()))),
         // an `equilibria` line lists its points (equilibria.md, decision 5): exact, or found
         // over the default range (the display is the document's, so not the view's)
         Item::Plot(plot)

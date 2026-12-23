@@ -38,7 +38,7 @@ use crate::cas::poly::Poly;
 use crate::cas::real_roots::real_root_count;
 use crate::cas::resultant::resultant_canon;
 use crate::cas::simplify::simplify;
-use crate::cas::solve::{solve_equation, unguarded};
+use crate::cas::solve::{equation_solutions, unguarded};
 use crate::lang::error::MathError;
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, free_vars};
 use crate::lang::verdict::{CantTell, Methods, Stop, Stopped};
@@ -203,7 +203,7 @@ fn solve_pair(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<(Vec<[Expr; 2]>, 
 /// An error when `e` isn't solved completely and plainly: a factor left unsolved, every
 /// value a solution, or a root that holds only under conditions.
 fn solve_one(e: &Expr, v: &str, index: &str) -> Stopped<Vec<Expr>> {
-    let solved = solve_equation(e, &Expr::int(0), v)?;
+    let solved = equation_solutions(e, &Expr::int(0), v)?;
     if solved.everything.is_some() {
         return Err(CantTell::outside_scope("every value is a root").into());
     }
@@ -285,7 +285,7 @@ fn by_isolation(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<Option<Vec<[Exp
 /// the other unknown.
 fn isolate_in(a: &Expr, b: &Expr, side: usize, u: &Unknowns<'_>) -> Stopped<Vec<[Expr; 2]>> {
     let (v, w) = (u.names[side], u.names[1 - side]);
-    let solved = solve_equation(a, &Expr::int(0), v)?;
+    let solved = equation_solutions(a, &Expr::int(0), v)?;
     if solved.everything.is_some() || !solved.unsolved.is_empty() || !solved.families.is_empty() {
         return Err(CantTell::outside_scope("no plain roots").into());
     }

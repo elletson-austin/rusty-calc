@@ -2102,7 +2102,7 @@ proptest! {
     fn solve_finds_planted_roots((p, planted, quadratic, non_real) in solvable_poly()) {
         let x = Canon::of(&Expr::var("x")).unwrap();
         let Some(f) = p.to_canon(&x).and_then(|c| c.to_expr()) else { return Ok(()) };
-        let found = solve_equation(&f, &Expr::int(0), "x").unwrap();
+        let found = common::solutions(solve_equation(&f, &Expr::int(0), "x"), "x");
         prop_assert!(found.unsolved.is_empty(), "{f}: {found}");
         // the non-real ones too (C4b): exact, through i² = −1
         for root in found.roots.iter().chain(&found.non_real) {
@@ -2166,7 +2166,7 @@ proptest! {
         }
         let (lhs, rhs) = (parse(&f).unwrap(), parse(&at).unwrap());
         let target = compile(&rhs, &[]).unwrap().eval(&[]);
-        let found = solve_equation(&lhs, &rhs, "x").unwrap_or_else(|e| panic!("{f} = {at}: {e}"));
+        let found = common::solutions(solve_equation(&lhs, &rhs, "x"), "x");
         let g = compile(&lhs, &["x"]).unwrap();
         let close = |a: f64, b: f64, scale: f64| (a - b).abs() <= 1e-7 * (1.0 + scale);
         // x0 among the values, their conditions aside: one undecided, ln(tan(atan(1))) ≥ 0,
@@ -2213,7 +2213,7 @@ proptest! {
         // x must occur
         prop_assume!(p2 != "0" || p1 != "0");
         let (lhs, rhs) = (parse(&format!("({p2})*x^2 + ({p1})*x + ({p0})")).unwrap(), parse("0").unwrap());
-        let found = solve_equation(&lhs, &rhs, "x").unwrap_or_else(|e| panic!("{p2}, {p1}, {p0}: {e}"));
+        let found = common::solutions(solve_equation(&lhs, &rhs, "x"), "x");
         let params: Vec<f64> = params.iter().map(|&v| f64::from(v)).collect();
         let value = |text: &str| compile(&parse(text).unwrap(), &["a", "b", "c"]).unwrap().eval(&params);
         let (a2, a1, a0) = (value(p2), value(p1), value(p0));
@@ -2262,8 +2262,7 @@ proptest! {
     ) {
         let [p2, p1, p0] = [COEFFICIENTS[lead], COEFFICIENTS[picks[0]], COEFFICIENTS[picks[1]]];
         let text = format!("(x - ({r}))*(({p2})*x^2 + ({p1})*x + ({p0}))");
-        let found = solve_equation(&parse(&text).unwrap(), &parse("0").unwrap(), "x")
-            .unwrap_or_else(|e| panic!("{text}: {e}"));
+        let found = common::solutions(solve_equation(&parse(&text).unwrap(), &parse("0").unwrap(), "x"), "x");
         let params: Vec<f64> = params.iter().map(|&v| f64::from(v)).collect();
         let value = |text: &str| compile(&parse(text).unwrap(), &["a", "b", "c"]).unwrap().eval(&params);
         let (a2, a1, a0) = (value(p2), value(p1), value(p0));
@@ -2373,7 +2372,7 @@ proptest! {
         let equations: Vec<String> = rows.iter().map(|row| format!("{} = {}", left(row), right(row))).collect();
         let text = format!("solve({}, {})", equations.join(", "), unknowns.join(", "));
         let answer = mathcore::solve_with(&text, &Definitions::default()).unwrap_or_else(|e| panic!("{text}: {e}"));
-        let mathcore::Answer::System(mathcore::SystemSolutions::Solved { values, free, conditions }) = answer else {
+        let Some(mathcore::Solved::System(mathcore::SystemSolutions::Solved { values, free, conditions })) = answer.found().cloned() else {
             return Err(TestCaseError::fail(format!("{text}: {answer}")));
         };
         prop_assert!(conditions.is_empty(), "{}", text);
@@ -2451,7 +2450,7 @@ proptest! {
             let rhs: Vec<Rational> = (0..n).map(|i| value(9 + i)).collect();
             let Some(solution) = solve_linear(&rows, &rhs) else { continue };
             // a unique solution here: the answer, if it holds here, is it
-            let Ok(mathcore::Answer::System(found)) = &answer else { continue };
+            let Some(found) = common::system_of(&answer) else { continue };
             // a special value of a parameter (C4i) has its own answer, checked below
             let is_special = found.cases().iter().any(|case| {
                 let at = if case.parameter == "a" { a } else { b };
@@ -2460,7 +2459,7 @@ proptest! {
             if is_special {
                 continue;
             }
-            let mathcore::SystemSolutions::Solved { values: found, free, conditions } = found.main() else {
+            let Some(mathcore::SystemSolutions::Solved { values: found, free, conditions }) = found.main().found() else {
                 // "no solutions" for a system with one at (a, b): only if a guard of the
                 // answer fails here is that allowed; but no guard exists on this answer
                 return Err(TestCaseError::fail(format!("{text}: no solutions, yet a = {a}, b = {b} has one")));
@@ -2528,12 +2527,12 @@ proptest! {
             format!("solve({}, {})", equations.join(", "), unknowns.join(", "))
         };
         let symbolic = text(None);
-        let Ok(mathcore::Answer::System(answer)) = mathcore::solve_with(&symbolic, &Definitions::default()) else {
+        let Some(answer) = common::system_of(&mathcore::solve_with(&symbolic, &Definitions::default())) else {
             return Ok(());
         };
         for a in values {
             let numeric = text(Some(a));
-            let Ok(mathcore::Answer::System(there)) = mathcore::solve_with(&numeric, &Definitions::default()) else {
+            let Some(there) = common::system_of(&mathcore::solve_with(&numeric, &Definitions::default())) else {
                 continue;
             };
             let special = answer.cases().iter().find(|case| {
@@ -2550,11 +2549,11 @@ proptest! {
                 }
                 simplify(&e).expr
             };
-            match answer.main() {
-                mathcore::SystemSolutions::NoSolution => {
-                    prop_assert_eq!(&there, &mathcore::SystemSolutions::NoSolution, "{} at a = {}", symbolic, a);
+            match answer.main().found() {
+                None => {
+                    prop_assert!(matches!(there, mathcore::Verdict::None(_)), "{} at a = {}: {}", symbolic, a, there);
                 }
-                mathcore::SystemSolutions::Solved { values: found, free, conditions } => {
+                Some(mathcore::SystemSolutions::Solved { values: found, free, conditions }) => {
                     let holds = conditions.iter().all(|c| match c {
                         Condition::NonZero(e) => put(e, &[]) != Expr::int(0),
                         other => panic!("{symbolic}: unexpected condition {other}"),
@@ -2562,7 +2561,7 @@ proptest! {
                     if !holds {
                         continue;
                     }
-                    let mathcore::SystemSolutions::Solved { values: expected, free: expected_free, .. } = &there else {
+                    let Some(mathcore::SystemSolutions::Solved { values: expected, free: expected_free, .. }) = there.found() else {
                         return Err(TestCaseError::fail(format!("{symbolic} at a = {a}: {there}")));
                     };
                     prop_assert_eq!(free, expected_free, "{} at a = {}", symbolic, a);
@@ -2571,7 +2570,7 @@ proptest! {
                         prop_assert_eq!(put(v, free), put(w, free), "{} at a = {}: {}", symbolic, a, x);
                     }
                 }
-                mathcore::SystemSolutions::Cases { .. } => unreachable!("main is never Cases"),
+                Some(mathcore::SystemSolutions::Cases { .. }) => unreachable!("main is never Cases"),
             }
         }
     }
@@ -2739,11 +2738,17 @@ proptest! {
         let text = format!("solve({equation}, x, -{half_width}, {half_width})");
         let answer = mathcore::solve_with(&text, &Definitions::default()).unwrap();
         // (b = 2 would cancel the x/2: sin(a*x) = c is exact, and comes first)
-        let mathcore::Answer::Numeric(found) = answer.clone() else {
-            return Err(TestCaseError::fail(format!("{text}: not numeric: {answer}")));
-        };
         let named = format!("-{half_width} ≤ x ≤ {half_width}, approximate");
         prop_assert!(answer.to_string().contains(&named), "{}", answer);
+        // none found is can't tell (O9a, decision 4), never "none"
+        if let mathcore::Verdict::CantTell(why) = &answer {
+            prop_assert!(why.detail.starts_with("no roots found in"), "{}: {}", text, why.detail);
+            return Ok(());
+        }
+        let Some(mathcore::Solved::Numeric(found)) = answer.found().cloned() else {
+            return Err(TestCaseError::fail(format!("{text}: not numeric: {answer}")));
+        };
+        prop_assert!(!found.roots.is_empty(), "{}: found, yet no roots", text);
         let f = compile(&parse(&format!("sin({a}*x) + x/2 - ({b}*x/4 + {c})")).unwrap(), &["x"]).unwrap();
         for r in &found.roots {
             prop_assert!(r.abs() <= half_width as f64, "{}: {} out of range", text, r);
@@ -3433,7 +3438,7 @@ fn says_at(answer: &mathcore::Solutions, a: i128, b: i128, depth: usize) -> Opti
         };
         let here = if case.parameter == "a" { a } else { b };
         if holds(guards) && put(value) == Expr::int(i64::try_from(here).unwrap()) {
-            return says_at(&case.answer, a, b, depth + 1);
+            return says_at(&common::solutions(Ok(case.answer.clone()), "x"), a, b, depth + 1);
         }
     }
     // no root and no case that applies: "no solutions" only if nothing guarded was left out
@@ -3458,12 +3463,12 @@ proptest_divided! { 8;
             format!("solve({}*x + {} = {}, x)", typed(0, at), typed(1, at), typed(2, at))
         };
         let symbolic = text(None);
-        let Ok(mathcore::Answer::Equation(answer)) = mathcore::solve_with(&symbolic, &Definitions::default()) else {
+        let Some(answer) = common::equation_of(&mathcore::solve_with(&symbolic, &Definitions::default()), "x") else {
             return Ok(());
         };
         for (a, b) in points {
             let numeric = text(Some((a, b)));
-            let Ok(mathcore::Answer::Equation(there)) = mathcore::solve_with(&numeric, &Definitions::default()) else {
+            let Some(there) = common::equation_of(&mathcore::solve_with(&numeric, &Definitions::default()), "x") else {
                 continue;
             };
             let expected = if there.everything.is_some() {

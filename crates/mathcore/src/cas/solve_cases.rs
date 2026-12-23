@@ -21,10 +21,11 @@ use std::fmt;
 
 use crate::cas::calculus::substitute;
 use crate::cas::simplify::{decided, domain, simplify};
-use crate::cas::solve::{Solutions, solve_plain};
+use crate::cas::solve::{Solutions, judge, solve_plain};
 use crate::cas::system::{SystemSolutions, solve_checked};
-use crate::lang::error::{MathError, Result};
+use crate::lang::error::MathError;
 use crate::lang::expr::{BinOp, Condition, Expr, free_vars};
+use crate::lang::verdict::{Stopped, Verdict};
 
 /// The most special values one answer lists, all levels together: a guard of many factors
 /// is a long answer.
@@ -48,13 +49,23 @@ pub trait Nested {
 
 impl Nested for SystemSolutions {
     fn has_cases(&self) -> bool {
-        matches!(self, SystemSolutions::Cases { .. })
+        match self {
+            SystemSolutions::Cases { .. } => true,
+            SystemSolutions::Solved { .. } => false,
+        }
     }
 }
 
 impl Nested for Solutions {
     fn has_cases(&self) -> bool {
         !self.cases.is_empty()
+    }
+}
+
+/// A case's answer is a verdict (O9a): only a found one has cases.
+impl<T: Nested> Nested for Verdict<T> {
+    fn has_cases(&self) -> bool {
+        self.found().is_some_and(Nested::has_cases)
     }
 }
 
@@ -218,7 +229,7 @@ pub(crate) fn equation_cases(
     rhs: &Expr,
     x: &str,
     found: &Solutions,
-) -> Result<Vec<Case<Solutions>>> {
+) -> Stopped<Vec<Case<Verdict<Solutions>>>> {
     let mut budget = MAX_CASES;
     let residual = simplify(&Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone())).expr;
     let left = free_vars(&residual);
@@ -228,12 +239,13 @@ pub(crate) fn equation_cases(
         if !complete || values.is_empty() {
             return Err(MathError::new(format!(
                 "solve: {residual} = 0 is an equation among the parameters, which solve can't state yet"
-            )));
+            ))
+            .into());
         }
         let mut cases = Vec::new();
         for (parameter, value) in values {
             let answer = case_answer(lhs, rhs, x, (&parameter, &value), &[], 1, &mut budget)?;
-            cases.push(Case { parameter, value, answer });
+            cases.push(Case { parameter, value, answer: judge(answer) });
         }
         return Ok(cases);
     }
@@ -251,14 +263,14 @@ fn cases_for(
     assumed: &[Expr],
     level: usize,
     budget: &mut usize,
-) -> Vec<Case<Solutions>> {
+) -> Vec<Case<Verdict<Solutions>>> {
     let zeros: Vec<Expr> = zeros.iter().filter(|z| !assumed.contains(z)).cloned().collect();
     let (values, _) = values_within(&zeros, &[x.to_string()], *budget, true);
     let mut cases = Vec::new();
     for (parameter, value) in values {
         // a case that fails to solve is not an answer: the guard alone says what it says
         if let Ok(answer) = case_answer(lhs, rhs, x, (&parameter, &value), assumed, level, budget) {
-            cases.push(Case { parameter, value, answer });
+            cases.push(Case { parameter, value, answer: judge(answer) });
         }
     }
     cases
@@ -276,9 +288,9 @@ fn case_answer(
     assumed: &[Expr],
     level: usize,
     budget: &mut usize,
-) -> Result<Solutions> {
+) -> Stopped<Solutions> {
     if *budget == 0 {
-        return Err(MathError::new("solve: too many special cases"));
+        return Err(MathError::new("solve: too many special cases").into());
     }
     *budget -= 1;
     let (parameter, value) = case;
@@ -301,18 +313,18 @@ fn case_answer(
     let left = free_vars(&residual);
     if !left.is_empty() && !left.contains(x) {
         if level >= MAX_LEVELS {
-            return Err(MathError::new("solve: a case that is an equation in the parameters"));
+            return Err(MathError::new("solve: a case that is an equation in the parameters").into());
         }
         // an equation among the parameters: it holds where they say, and nowhere else is
         // "no solutions" only if every such value is a case
         let (values, complete) = values_within(&[residual], &[x.to_string()], *budget, true);
         if !complete || values.is_empty() {
-            return Err(MathError::new("solve: a case that is an equation in the parameters"));
+            return Err(MathError::new("solve: a case that is an equation in the parameters").into());
         }
         let mut answer = Solutions::none(x);
         for (p, v) in values {
             let inner = case_answer(&l, &r, x, (&p, &v), &assumed, level + 1, budget)?;
-            answer.cases.push(Case { parameter: p, value: v, answer: inner });
+            answer.cases.push(Case { parameter: p, value: v, answer: judge(inner) });
         }
         return Ok(answer);
     }
@@ -365,20 +377,20 @@ pub(crate) fn system_values(
 /// exact only if every case is known); so is a "no solutions" case under a main answer that
 /// says so already.
 pub(crate) fn with_cases(
-    main: SystemSolutions,
+    main: Verdict<SystemSolutions>,
     strict: bool,
     (zeros, leftover): (&[Expr], &[Expr]),
     equations: &[(Expr, Expr)],
     unknowns: &[String],
     depth: Depth<'_>,
-) -> Result<SystemSolutions> {
+) -> Stopped<Verdict<SystemSolutions>> {
     let (values, _) = system_values(zeros, leftover, unknowns);
     let Depth { level, budget } = depth;
     let mut cases = Vec::new();
     for (parameter, value) in values {
         if *budget == 0 {
             if strict {
-                return Err(MathError::new("solve: too many special cases"));
+                return Err(MathError::new("solve: too many special cases").into());
             }
             break;
         }
@@ -392,11 +404,11 @@ pub(crate) fn with_cases(
         // a case that fails to solve is not an answer: the guard alone says what it says
         let Ok(answer) = solve_checked(&put_in, unknowns, inner) else {
             if strict {
-                return Err(MathError::new("solve: a special case of its parameters can't be solved"));
+                return Err(MathError::new("solve: a special case of its parameters can't be solved").into());
             }
             continue;
         };
-        if main == SystemSolutions::NoSolution && answer == main {
+        if matches!(main, Verdict::None(_)) && matches!(answer, Verdict::None(_)) {
             continue;
         }
         cases.push(Case { parameter, value, answer });
@@ -404,5 +416,5 @@ pub(crate) fn with_cases(
     if cases.is_empty() {
         return Ok(main);
     }
-    Ok(SystemSolutions::Cases { main: Box::new(main), cases })
+    Ok(Verdict::exact(SystemSolutions::Cases { main: Box::new(main), cases }))
 }

@@ -3,7 +3,7 @@
 //! shows in the display column. Solved with `solve_in`, as the command bar's `solve` is,
 //! against the editor's resolved definitions.
 
-use mathcore::{Answer, Definitions, MathError, solve_in, split_tuple};
+use mathcore::{Definitions, MathError, Solved, Verdict, solve_in, split_tuple};
 
 use crate::DEFAULT_RANGE;
 use crate::reading::Item;
@@ -17,7 +17,7 @@ pub(crate) fn is_solve_call(text: &str) -> bool {
 
 /// The answer of the call `text`. Reading doesn't see the view, so a numeric search with no
 /// range written in the call covers `DEFAULT_RANGE`.
-fn answer(text: &str, resolved: &Definitions) -> Result<Answer, MathError> {
+fn answer(text: &str, resolved: &Definitions) -> Result<Verdict<Solved>, MathError> {
     let call = format!("solve{}", &text.trim()[5..]);
     solve_in(&call, resolved, Some(DEFAULT_RANGE))
 }

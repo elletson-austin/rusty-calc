@@ -7,11 +7,12 @@
 use std::fmt;
 
 use crate::cas::calculus::expand_calculus;
-use crate::cas::solve::{Solutions, gave_up, solve_equation};
+use crate::cas::solve::{Solutions, solve_equation};
 use crate::cas::system::{SystemSolutions, solve_system};
 use crate::defined::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, Var, format_number, free_vars};
+use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Verdict};
 use crate::numeric::compile::compile;
 use crate::numeric::find_roots::find_roots;
 use crate::parametric::split_tuple;
@@ -20,10 +21,11 @@ use crate::work_out::{parse, parse_with};
 const USAGE: &str = "solve takes an equation and its unknown: solve(x^2 = 2, x), \
                      or equations and their unknowns: solve(x + y = 3, x - y = 1, x, y)";
 
-/// What `solve(…)` answers: one equation's roots, a system's solutions (C4e), or an
-/// equation's numeric roots in a range, where the exact methods gave up (7c).
+/// What `solve(…)` found (O9a: the value of a found verdict): one equation's roots, a
+/// system's solutions (C4e), or an equation's numeric roots in a range, where the exact
+/// methods gave up (7c).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Answer {
+pub enum Solved {
     Equation(Solutions),
     System(SystemSolutions),
     Numeric(NumericRoots),
@@ -65,19 +67,19 @@ fn shortened(value: f64) -> String {
     format_number(if rounded == 0.0 { 0.0 } else { rounded })
 }
 
-impl fmt::Display for Answer {
+impl fmt::Display for Solved {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Answer::Equation(solutions) => solutions.fmt(f),
-            Answer::System(solutions) => solutions.fmt(f),
-            Answer::Numeric(roots) => roots.fmt(f),
+            Solved::Equation(solutions) => solutions.fmt(f),
+            Solved::System(solutions) => solutions.fmt(f),
+            Solved::Numeric(roots) => roots.fmt(f),
         }
     }
 }
 
 /// `solve_in` with no view to search when the exact methods give up (and a range written
 /// in the call still searched).
-pub fn solve_with(text: &str, defs: &Definitions) -> Result<Answer> {
+pub fn solve_with(text: &str, defs: &Definitions) -> Result<Verdict<Solved>> {
     solve_in(text, defs, None)
 }
 
@@ -89,7 +91,7 @@ pub fn solve_with(text: &str, defs: &Definitions) -> Result<Answer> {
 /// numerically, in the range written in the call, `solve(cos(x) = x, x, -5, 5)`, else in
 /// `view` (the x range of the current view); with neither, the exact answer's refusal
 /// stands. The range is an argument: mathcore reads no state.
-pub fn solve_in(text: &str, defs: &Definitions, view: Option<(f64, f64)>) -> Result<Answer> {
+pub fn solve_in(text: &str, defs: &Definitions, view: Option<(f64, f64)>) -> Result<Verdict<Solved>> {
     let text = text.trim();
     let args = text
         .strip_prefix("solve")
@@ -143,7 +145,7 @@ pub fn solve_in(text: &str, defs: &Definitions, view: Option<(f64, f64)>) -> Res
                 let (lhs, rhs) = sides(equation)?;
                 sided.push((side(lhs)?, side(rhs)?));
             }
-            solve_system(&sided, &names).map(Answer::System)
+            as_before(solve_system(&sided, &names)?.map(Solved::System))
         }
     }
 }
@@ -155,17 +157,17 @@ fn equation_answer(
     unknown: &str,
     range: Option<(f64, f64)>,
     defs: &Definitions,
-) -> Result<Answer> {
+) -> Result<Verdict<Solved>> {
     let unknown = unknown_name(unknown, defs)?;
     let (lhs, rhs) = sides(equation)?;
     let side = |s: &str| parse_with(s, defs).and_then(|e| expand_calculus(&e));
     let (lhs, rhs) = (side(lhs)?, side(rhs)?);
-    let numeric = |range: (f64, f64)| -> Result<Answer> {
+    let numeric = |range: (f64, f64)| -> Result<Verdict<Solved>> {
         let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());
         let f = compile(&difference, &[unknown])?;
         let scan = find_roots(&f, range.0, range.1)
             .ok_or_else(|| MathError::new("solve's range has to be finite"))?;
-        Ok(Answer::Numeric(NumericRoots {
+        Ok(numeric_verdict(NumericRoots {
             unknown: unknown.to_string(),
             lo: range.0,
             hi: range.1,
@@ -173,11 +175,42 @@ fn equation_answer(
             truncated: scan.truncated,
         }))
     };
-    match (solve_equation(&lhs, &rhs, unknown), range) {
-        (Ok(found), Some(range)) if !found.unsolved.is_empty() => numeric(range),
-        (Ok(found), _) => Ok(Answer::Equation(found)),
-        (Err(e), Some(range)) if gave_up(&e) => numeric(range),
-        (Err(e), _) => Err(e),
+    // where the exact methods can't tell, or leave a factor unsolved, a range is searched
+    match (solve_equation(&lhs, &rhs, unknown)?, range) {
+        (Verdict::Found(found), Some(range)) if !found.value.unsolved.is_empty() => numeric(range),
+        (Verdict::CantTell(_), Some(range)) => numeric(range),
+        (verdict, _) => as_before(verdict.map(Solved::Equation)),
+    }
+}
+
+/// A numeric search's roots as a verdict (decision 4): found, approximate, and only those
+/// the search saw (it never proves it saw all); none found is can't tell, not "none".
+#[must_use]
+fn numeric_verdict(roots: NumericRoots) -> Verdict<Solved> {
+    if roots.roots.is_empty() {
+        return Verdict::CantTell(CantTell::outside_scope(roots.to_string()));
+    }
+    let why = if roots.truncated {
+        CantTell::too_costly(format!("more than {} roots: the first ones are listed", roots.roots.len()))
+    } else {
+        CantTell::outside_scope(
+            "a numeric search finds the roots it sees: one where the sign doesn't change, or between samples, can be missed",
+        )
+    };
+    Verdict::Found(Found {
+        value: Solved::Numeric(roots),
+        exactness: Exactness::Approximate,
+        coverage: Coverage::Some(why),
+    })
+}
+
+/// The exact methods' can't-tell, where no numeric search follows, is shown as the error it
+/// was before O9a, with the same words: whether to show it as an answer instead is the user's
+/// call (docs/design/verdict.md, "What the user sees"). The one place this is decided.
+fn as_before(verdict: Verdict<Solved>) -> Result<Verdict<Solved>> {
+    match verdict {
+        Verdict::CantTell(why) => Err(MathError::new(why.detail)),
+        found_or_none @ (Verdict::Found(_) | Verdict::None(_)) => Ok(found_or_none),
     }
 }
 

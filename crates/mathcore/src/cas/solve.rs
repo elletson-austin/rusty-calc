@@ -40,6 +40,10 @@ use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, Var, free_vars, size};
 use crate::lang::number::Number;
+use crate::lang::verdict::{
+    CantTell, Coverage, Exactness, Found, Methods, NO_REAL_SOLUTIONS, NO_SOLUTIONS, Proof, Stop, Stopped,
+    Verdict,
+};
 
 /// What `solve` found: the exact real roots, or that every value solves, plus what it
 /// couldn't solve and how many roots aren't real.
@@ -72,29 +76,50 @@ pub struct Solutions {
     /// The special values of one parameter (C4i): where a root's guard `{a ≠ 0}` fails,
     /// the equation with that value put in and solved again, one level only (the answer of
     /// a case has none of its own). Printed after the answer: `for a = 0: no solutions`.
-    pub cases: Vec<Case<Solutions>>,
+    pub cases: Vec<Case<Verdict<Solutions>>>,
 }
 
 /// What an answer says after the real roots of a power u^k = t it undid (`unlisted_non_real`).
 pub const UNLISTED_NON_REAL: &str = "more roots in ℂ, not listed";
 
-/// Whether `error` is solve giving up on the exact methods (an equation it has no method
-/// for, or approximate numbers), which a numeric search may still answer (7c), as against
-/// a refusal of the input itself (a parameter, numbers too big).
-#[must_use]
-pub fn gave_up(error: &MathError) -> bool {
-    error.message.contains("exactly yet") || error.message.starts_with("solve needs exact numbers")
+/// The roots of lhs = rhs in `x`, which must be the only variable (O9a): found, exact; none,
+/// proven; or can't tell, when no exact method solves it or it has approximate numbers (a
+/// numeric search may still answer, 7c). An error for bad input. See the module.
+pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Verdict<Solutions>> {
+    Stop::into_verdict(equation_solutions(lhs, rhs, x), judge)
 }
 
-/// The roots of lhs = rhs in `x`, which must be the only variable. Exact: see the module.
-pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
+/// `solve_equation`, before it is a verdict: what a method that goes on with the roots
+/// (`stationary.rs`) reads, where none is an empty list.
+pub(crate) fn equation_solutions(lhs: &Expr, rhs: &Expr, x: &str) -> Stopped<Solutions> {
     let mut found = solve_plain(lhs, rhs, x)?;
     found.cases = equation_cases(lhs, rhs, x, &found)?;
     Ok(found)
 }
 
+/// An equation's answer as a verdict: none, proven, when it lists nothing (no roots, no
+/// families, nothing in ℂ, no factor left unsolved and no special cases); else found, exact,
+/// all of them unless a factor was left unsolved or a power's non-real roots weren't listed.
+#[must_use]
+pub(crate) fn judge(s: Solutions) -> Verdict<Solutions> {
+    let listed =
+        !s.roots.is_empty() || !s.non_real.is_empty() || !s.families.is_empty() || s.everything.is_some();
+    if !listed && s.unsolved.is_empty() && s.cases.is_empty() {
+        return Verdict::None(if s.not_real { Proof::NotReal } else { Proof::Exhausted(Methods::default()) });
+    }
+    let coverage = if !s.unsolved.is_empty() {
+        let factors: Vec<String> = s.unsolved.iter().map(|u| format!("{u} = 0")).collect();
+        Coverage::Some(CantTell::outside_scope(format!("not solved exactly: {}", factors.join(", "))))
+    } else if s.unlisted_non_real {
+        Coverage::Some(CantTell::outside_scope(UNLISTED_NON_REAL))
+    } else {
+        Coverage::All
+    };
+    Verdict::Found(Found { value: s, exactness: Exactness::Exact, coverage })
+}
+
 /// `solve_equation` without the special cases of its parameters (C4i): the generic answer.
-pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> {
+pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Stopped<Solutions> {
     Var::new(x)?;
     let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());
     let too_big = || MathError::new("solve: the numbers got too big");
@@ -102,7 +127,7 @@ pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> 
     let canon = Canon::of(&difference).ok_or_else(too_big)?;
     let (top, _) = over_one_denominator(&canon).ok_or_else(too_big)?;
     if top.term_views().iter().any(|(n, _)| !n.is_exact()) {
-        return Err(MathError::new("solve needs exact numbers (numeric roots are for later)"));
+        return Err(CantTell::outside_scope("solve needs exact numbers (numeric roots are for later)").into());
     }
     let unknown = Canon::of(&Expr::var(x)).expect("a variable has a canonical form");
     let Some(p) = Poly::of(&top, &unknown) else {
@@ -114,7 +139,7 @@ pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Solutions> 
             return Ok(found);
         }
         let shown = simplify(&difference).expr;
-        return Err(MathError::new(format!("solve can't solve {shown} = 0 exactly yet")));
+        return Err(CantTell::outside_scope(format!("solve can't solve {shown} = 0 exactly yet")).into());
     };
     let mut solutions = Solutions::none(x);
     if p.is_zero() {
@@ -656,7 +681,7 @@ impl fmt::Display for Solutions {
                 (false, _) => format!("{text}; in ℂ also: {}", listed(&self.non_real)),
             };
         } else if text.is_empty() && self.unsolved.is_empty() {
-            text = if self.not_real { "no real solutions" } else { "no solutions" }.to_string();
+            text = if self.not_real { NO_REAL_SOLUTIONS } else { NO_SOLUTIONS }.to_string();
         }
         // (with no real root found, "no real solutions" already says roots in ℂ weren't looked for)
         if self.unlisted_non_real && !(self.roots.is_empty() && self.families.is_empty()) {

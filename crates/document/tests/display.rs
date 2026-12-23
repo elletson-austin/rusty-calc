@@ -223,11 +223,16 @@ fn an_operation_in_any_variable_shows_its_answer() {
     );
 }
 
+/// What a solve row found, if it found something (O9a).
+fn solved(result: Option<Worked>) -> Option<mathcore::Solved> {
+    if let Some(Worked::Solved(answer)) = result { answer.into_found() } else { None }
+}
+
 #[test]
 fn a_solve_row_shows_its_answer_and_draws_nothing() {
     let shown = shown(&["solve(sin(x) = 1/2, x)"], 0);
     assert!(shown.written.is_empty());
-    let Some(Worked::Solved(mathcore::Answer::Equation(solutions))) = shown.result else {
+    let Some(mathcore::Solved::Equation(solutions)) = solved(shown.result.clone()) else {
         panic!("not an exact answer: {:?}", shown.result)
     };
     assert_eq!(solutions.unknown, "x");
@@ -238,48 +243,46 @@ fn a_solve_row_shows_its_answer_and_draws_nothing() {
 
 #[test]
 fn a_solve_row_sees_the_definitions_and_other_unknowns() {
-    let Some(Worked::Solved(mathcore::Answer::Equation(s))) =
-        shown(&["f(x) = x^2 - 4", "solve(f(x) = 0, x)"], 1).result
+    let Some(mathcore::Solved::Equation(s)) =
+        solved(shown(&["f(x) = x^2 - 4", "solve(f(x) = 0, x)"], 1).result)
     else {
         panic!("f was not seen")
     };
     assert_eq!(s.roots.len(), 2);
-    let Some(Worked::Solved(mathcore::Answer::Equation(s))) = shown(&["solve(t^2 = 4, t)"], 0).result else {
+    let Some(mathcore::Solved::Equation(s)) = solved(shown(&["solve(t^2 = 4, t)"], 0).result) else {
         panic!("t")
     };
     assert_eq!((s.unknown.as_str(), s.roots.len()), ("t", 2));
     assert!(matches!(
-        shown(&["solve(x + y = 3, x - y = 1, x, y)"], 0).result,
-        Some(Worked::Solved(mathcore::Answer::System(_)))
+        solved(shown(&["solve(x + y = 3, x - y = 1, x, y)"], 0).result),
+        Some(mathcore::Solved::System(_))
     ));
 }
 
 /// C4i: the answer a solve row holds carries its special cases (the app sets them as math).
 #[test]
 fn a_solve_row_keeps_the_special_cases_of_its_parameters() {
-    let Some(Worked::Solved(mathcore::Answer::Equation(s))) = shown(&["solve(a*x = 1, x)"], 0).result else {
+    let Some(mathcore::Solved::Equation(s)) = solved(shown(&["solve(a*x = 1, x)"], 0).result) else {
         panic!("not an equation's answer")
     };
     assert_eq!(s.cases.len(), 1);
     assert_eq!((s.cases[0].parameter.as_str(), s.cases[0].value.to_string()), ("a", "0".to_string()));
-    let Some(Worked::Solved(mathcore::Answer::System(s))) =
-        shown(&["solve(x + y = a, 2x + 2y = 3, x, y)"], 0).result
+    let Some(mathcore::Solved::System(s)) = solved(shown(&["solve(x + y = a, 2x + 2y = 3, x, y)"], 0).result)
     else {
         panic!("not a system's answer")
     };
-    assert_eq!(s.cases().len(), 1);
-    assert_eq!(s.main(), &mathcore::SystemSolutions::NoSolution);
+    let mathcore::SystemSolutions::Cases { main, cases } = s else { panic!("no cases: {s}") };
+    assert_eq!(cases.len(), 1);
+    assert!(matches!(*main, mathcore::Verdict::None(_)), "{main}");
 }
 
 #[test]
 fn a_solve_row_searches_the_default_range_or_the_one_it_names() {
-    let Some(Worked::Solved(mathcore::Answer::Numeric(roots))) = shown(&["solve(cos(x) = x, x)"], 0).result
-    else {
+    let Some(mathcore::Solved::Numeric(roots)) = solved(shown(&["solve(cos(x) = x, x)"], 0).result) else {
         panic!("not numeric")
     };
     assert_eq!((roots.lo, roots.hi), (-10.0, 10.0));
-    let Some(Worked::Solved(mathcore::Answer::Numeric(roots))) =
-        shown(&["solve(cos(x) = x, x, -5, 5)"], 0).result
+    let Some(mathcore::Solved::Numeric(roots)) = solved(shown(&["solve(cos(x) = x, x, -5, 5)"], 0).result)
     else {
         panic!("not numeric")
     };
