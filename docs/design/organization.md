@@ -1029,3 +1029,21 @@ constant). Left as they are, changing nothing observable: `>` vs `>=` on float c
 directions are tried). A recheck of the changed files was stopped at 25 of 327; its misses
 were those, the vector/point column guards in `display.rs` and `display_of`'s indent guard
 (likely redundant). render, typeset and app not yet looked at.
+
+**O8j round 25 as built (2026-12-23).** The first pass over render's and the app's pure
+survivors, tests only (`crates/{render,app}/tests/mutants_*.rs`). Survivors of the full run
+targeted (kills are by construction of the tests; only `focus.rs` was spot-checked, on a
+partial run, and its misses got tests): render `focus.rs` 109, `meshes/fields.rs` 96,
+`integral.rs` 57, `meshes/matrices.rs` 49, `picking.rs` 48, `camera.rs` 24, `surfaces.rs` 20,
+`contours.rs` 19, `grid.rs` 15, `axes.rs` 12, `meshes/mod.rs` 7, `frame.rs` 6; app
+`syntax.rs` 14, `display_math.rs` 14 (`eigen_math`), `highlight.rs` 7, `messages.rs` 5,
+`files.rs` 11. Equivalent, so left: float `>` vs `>=` at an exact threshold (tiny
+determinants and lengths, `ray_at`'s guards, the levels' 1.5); the NaN guards behind a filter
+that drops NaN anyway (`arrow_list`, slopes, `arrow_strokes`); `head_sides` at exactly 0.9;
+the tolerance that says a parametric curve closes (`* span` or `/ span`); a parametric
+plot's restriction test (none can be written); `integral.rs`'s leaf count and split margin
+(cost only); the file dialogs and the two font family names (nothing a test can call or
+tell). Not looked at: `regions.rs`, `readout.rs`, `curves.rs`, `extrema.rs`, the app's
+widgets and viewport, typeset. **Found** (test ignored in `app/tests/mutants_text.rs`):
+`syntax::word` leaves the second of two run-together names uncolored (`xy`, `xsin(x)`),
+because the tokenizer's implicit `*` shares its position.
