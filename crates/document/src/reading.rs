@@ -20,18 +20,21 @@
 //! ```
 
 use mathcore::{
-    Definition, Definitions, MathError, Problem, Type, formula_type, is_definition, is_ode, is_parametric,
-    meaning, parse_equation_with, parse_hessdet_with, parse_restrictions, parse_solution_with,
+    Definition, Definitions, MathError, Problem, Refusal, Type, formula_type, is_definition, is_ode,
+    is_parametric, meaning, parse_equation_with, parse_hessdet_with, parse_restrictions, parse_solution_with,
     parse_tangent_with, plane_field, split_restrictions, split_tangent_text, system_of,
 };
 
 mod blocks;
 mod nested;
 mod style;
+mod unanswered;
 pub(crate) use blocks::{block_of, nested_under, row_of, rows};
 pub use nested::{MAX_INDENT, NESTED_USAGE};
 use nested::{nested_problem, nested_shape, parents};
 pub(crate) use style::Style;
+
+use unanswered::unanswered;
 
 use crate::actions::checked_definition;
 use crate::commands::{self, Command};
@@ -86,6 +89,9 @@ pub enum Item {
     /// indented line (`plot`, `contour 5`, `tangent at (1, 2)`).
     /// Boxed: a plot holds several expressions, far bigger than the other items.
     Plot(Box<Plot>),
+    /// A formula or definition with an `integrate` that has no answer: the display column
+    /// says so (none, proven, or can't tell and why). No ⚠: it is an answer.
+    Unanswered(Refusal),
     /// What's wrong with the line, for the ⚠ in the gutter. It draws nothing.
     Error(String),
 }
@@ -414,10 +420,19 @@ pub fn read(lines: &[Line]) -> Reading {
             }
             (item, _) => (item, warning),
         };
+        let item = unanswered(shape, item, &resolved);
+        if matches!(item, Item::Unanswered(_)) {
+            error_at = None;
+        }
         let ty = match &item {
             Item::Definition(definition) => resolved.type_of(definition.name()),
             Item::Function(formula) => formula_type(formula, &resolved).ok(),
-            Item::Blank | Item::Comment | Item::Solve { .. } | Item::Plot(_) | Item::Error(_) => None,
+            Item::Blank
+            | Item::Comment
+            | Item::Solve { .. }
+            | Item::Plot(_)
+            | Item::Unanswered(_)
+            | Item::Error(_) => None,
         };
         readings.push(LineReading { item, warning, error_at, ty });
     }
@@ -442,6 +457,9 @@ fn read_indented(
         return error("an indented line belongs under a formula".to_string());
     };
     let n = row + 1;
+    if matches!(readings[row].item, Item::Unanswered(_)) {
+        return error(format!("line {n} has no value to draw: see its answer"));
+    }
     if matches!(readings[row].item, Item::Error(_)) {
         return error(format!("line {n} has an error"));
     }

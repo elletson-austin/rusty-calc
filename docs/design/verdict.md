@@ -169,3 +169,16 @@ Checked by `mathcore/tests/verdict.rs` (each producer's seams: Risch's none, a d
 integral never none, a contradiction, a nonlinear system's can't tell and its unchanged
 error, numeric roots approximate and only some, none found not none, the pieces) and the
 property `solve_pieces_are_the_printed_answer`.
+
+## Integrals with no answer on their rows (round 26, as built)
+
+`integrate(sin(t)/sqrt(t), t)` on a row, or as a definition's body, answers in the display
+column instead of a ⚠: "e^u^2 has no elementary antiderivative" (none, proven) or "can't
+tell: no antiderivative found for … (… undecided because …)". The parser still returns the
+`MathError`; when a formula or definition row fails, `work_out::integral_refusal` works each
+`integrate` call in it out again (at most 8) and, where its words are the error's, the line
+reads `Item::Unanswered(Refusal)` (`Worked::Unanswered`). Actions still refuse such a line
+(`Item::failure`); a drawing row (`plot y = integrate(…)`) and the lines under an unanswered
+row are errors, since they ask for a value. A definition that is unanswered is still a broken
+name to what uses it ("uses g, which has an error on line n"). The command bar's `show` still
+prints the sentence as an error.

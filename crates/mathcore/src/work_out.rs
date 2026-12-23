@@ -12,14 +12,19 @@
 //! while reading. `diff` and `integrate` stay in the tree (`Expr::Diff`, `Expr::Integrate`).
 
 use std::collections::BTreeSet;
+use std::fmt;
+
+use crate::cas::integrate::antiderivative_verdict;
+use crate::lang::verdict::{CantTell, Verdict};
 
 use crate::definitions::set::{Constants, Definitions, Gives};
 use crate::derivatives::linearization::tangent_call;
 use crate::lang::analysis::sum_call;
-use crate::lang::components::{MARK, rewrite_values};
+use crate::lang::components::{MARK, rewrite_values, split_tuple};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
-    BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, Var, depth, lift_guards, size,
+    BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, Var, depth, free_vars, lift_guards,
+    size,
 };
 use crate::lang::number::Number;
 use crate::lang::parser::{TOO_DEEP, read};
@@ -36,6 +41,55 @@ pub(crate) mod shape_out;
 pub use field_out::field_operation;
 pub(crate) use field_out::{vector_operation_parts, vector_operation_shape, vector_operation_value};
 use shape_out::{Value, is_matrix_word};
+
+/// Why a formula has no value: an integral in it has no answer (`integrate`'s refusal is
+/// an answer of its own, not bad input).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Refusal {
+    /// No elementary antiderivative, proven by the Risch algorithm: the sentence saying so.
+    None(String),
+    /// No antiderivative was found, and why it can't be told.
+    CantTell(CantTell),
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refusal::None(sentence) => f.write_str(sentence),
+            Refusal::CantTell(why) => write!(f, "can't tell: {}", why.detail),
+        }
+    }
+}
+
+/// The most `integrate` calls of a formula looked at for a refusal.
+const MAX_INTEGRALS: usize = 8;
+
+/// The refusal behind the error `message`, when it is that of an antiderivative written in
+/// `text` (a formula in the parameters `params`): each `integrate(f)` or `integrate(f, x)`
+/// in it is worked out again and its words compared. `None` for any other error. Bounded:
+/// `MAX_INTEGRALS` calls, each within the integrator's own limits.
+#[must_use]
+pub fn integral_refusal(text: &str, params: &[String], defs: &Definitions, message: &str) -> Option<Refusal> {
+    let params: BTreeSet<String> = params.iter().cloned().collect();
+    let calls = text.match_indices("integrate").take(MAX_INTEGRALS);
+    calls.filter_map(|(at, word)| split_tuple(&text[at + word.len()..])).find_map(|(args, _)| {
+        let f = parse_in(args.first()?, defs, &params).ok()?;
+        let x = match args.get(1) {
+            Some(x) if args.len() == 2 => x.trim().to_string(),
+            None => free_vars(&f).into_iter().next().filter(|_| free_vars(&f).len() == 1)?,
+            Some(_) => return None,
+        };
+        let (words, refusal) = match antiderivative_verdict(&f, &x).ok()? {
+            Verdict::Found(_) => return None,
+            Verdict::None(proof) => {
+                let sentence = format!("{f} has {proof}");
+                (sentence.clone(), Refusal::None(sentence))
+            }
+            Verdict::CantTell(why) => (why.detail.clone(), Refusal::CantTell(why)),
+        };
+        message.contains(&words).then_some(refusal)
+    })
+}
 
 /// Parses `text` with only the built-in names.
 pub fn parse(text: &str) -> Result<Expr> {

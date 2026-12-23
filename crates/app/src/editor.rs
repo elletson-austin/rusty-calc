@@ -399,7 +399,8 @@ fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
                 | Item::Comment
                 | Item::Definition(_)
                 | Item::Function(_)
-                | Item::Solve { .. } => (Mark::None, None),
+                | Item::Solve { .. }
+                | Item::Unanswered(_) => (Mark::None, None),
             };
             // a `critical(…)` row draws itself: nothing to add under it
             let drawable = line.indent == 0

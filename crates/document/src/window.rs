@@ -42,7 +42,12 @@ pub(crate) fn follows_view(display: &Display) -> bool {
         Some(Worked::Points(list)) => list.searched,
         Some(Worked::Equilibria(list)) => matches!(list, EquilibriaList::Found { .. }),
         Some(
-            Worked::Formula(_) | Worked::Tuple(_) | Worked::Column(_) | Worked::Matrix(_) | Worked::Eigen(_),
+            Worked::Formula(_)
+            | Worked::Tuple(_)
+            | Worked::Column(_)
+            | Worked::Matrix(_)
+            | Worked::Eigen(_)
+            | Worked::Unanswered(_),
         )
         | None => false,
     }

@@ -170,4 +170,4 @@ pub use types::value::{NumberSet, Shape, Space, Type};
 pub use vectors::field::{VectorField, gradient_field, vector_call, vector_field, vector_operation_value};
 pub use vectors::shaped::{Shaped, Tag};
 pub use work_out::shape_out::{parse_matrix, parse_shaped};
-pub use work_out::{field_operation, parse, parse_naming_constants, parse_with};
+pub use work_out::{Refusal, field_operation, integral_refusal, parse, parse_naming_constants, parse_with};

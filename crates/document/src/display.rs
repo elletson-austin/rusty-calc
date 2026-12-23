@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
     Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK, FoundEquilibria, Matrix, Number,
-    Simplified, Solved, Syntax, Tag, Verdict, compile, component_name, eigen_call, expand_calculus,
+    Refusal, Simplified, Solved, Syntax, Tag, Verdict, compile, component_name, eigen_call, expand_calculus,
     free_vars, parse_with, range_as_guards, read_syntax, rewrite_values, simplify, simplify_keeping_form,
     split_tuple,
 };
@@ -75,6 +75,9 @@ pub enum Worked {
     /// What a `solve(…)` row found: the roots, families or system as values, for the app to
     /// typeset (display.md, "solve rows"). A row with this has no `written` sides.
     Solved(Box<Verdict<Solved>>),
+    /// An `integrate` with no answer: none (proven) or can't tell, in words. A row with
+    /// this has no `written` sides.
+    Unanswered(Refusal),
     /// What `eigen(A)` found: each eigenvalue with its vectors (Step 9f).
     Eigen(Eigen),
     /// The points of a `critical(…)` or `extrema(…)` row (space_search.rs). A row with this
@@ -188,6 +191,7 @@ pub fn type_caption(doc: &crate::Document, id: crate::ObjectId) -> Option<String
         Item::Function(_)
         | Item::Plot(_)
         | Item::Solve { .. }
+        | Item::Unanswered(_)
         | Item::Error(_)
         | Item::Blank
         | Item::Comment => ty.to_string(),
@@ -260,6 +264,7 @@ fn display_of(
         Item::Blank | Item::Comment => Display::Nothing,
         Item::Error(_) if line.text.trim().is_empty() => Display::Nothing,
         Item::Error(message) => Display::Error(message.clone()),
+        Item::Unanswered(refusal) => shown(Vec::new(), Some(Worked::Unanswered(refusal.clone()))),
         Item::Definition(definition) => {
             let written = definition_sides(definition, names);
             let result = result_of(definition, &written[1], definition.body(), defs);
@@ -358,6 +363,7 @@ fn vectors_as_columns(
             | Worked::Column(_)
             | Worked::Matrix(_)
             | Worked::Solved(_)
+            | Worked::Unanswered(_)
             | Worked::Eigen(_)
             | Worked::Points(_)
             | Worked::Equilibria(_)) => other,

@@ -559,10 +559,7 @@ impl Document {
                     Item::Solve { call, .. } => call.clone(),
                     _ => return None,
                 };
-                match &changed.reading_of(e.id)?.item {
-                    Item::Error(message) => Some((label, message.clone())),
-                    _ => None,
-                }
+                changed.reading_of(e.id)?.item.failure().map(|message| (label, message))
             })
             .collect();
         if broken.is_empty() { Ok(changed) } else { Err(Rejected::Plots(broken)) }

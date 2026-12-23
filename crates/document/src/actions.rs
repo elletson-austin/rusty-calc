@@ -184,7 +184,9 @@ pub fn add_restricted(doc: &Document, command: &Command, region: &str) -> Outcom
             let message = format!("Plotted {} {region} ({})", plot.text(), plot.name());
             done(new_doc, Some(id), message)
         }
-        Some(Item::Error(message)) => fail(doc, format!("Can't plot '{line}': {message}")),
+        Some(item) if let Some(message) = item.failure() => {
+            fail(doc, format!("Can't plot '{line}': {message}"))
+        }
         _ => fail(doc, format!("Can't plot '{line}'.")),
     }
 }
@@ -262,7 +264,7 @@ fn restyle(doc: &Document, id: ObjectId, change: impl FnOnce(&mut Style)) -> Opt
 fn still_drawn(changed: Document, id: ObjectId) -> Result<Document, String> {
     match changed.reading_of(id).map(|r| &r.item) {
         Some(Item::Plot(_)) => Ok(changed),
-        Some(Item::Error(message)) => Err(message.clone()),
+        Some(item) if let Some(message) = item.failure() => Err(message),
         _ => Err("That plot no longer exists.".to_string()),
     }
 }
@@ -565,10 +567,7 @@ pub fn edit_plot(doc: &Document, id: ObjectId, text: &str) -> Outcome<Option<Obj
         return fail(doc, "That plot no longer exists.");
     };
     // the line that holds the formula reports its own error first
-    let owner_error = formula_line(doc, id).and_then(|(owner, _)| match &changed.reading_of(owner)?.item {
-        Item::Error(message) => Some(message.clone()),
-        _ => None,
-    });
+    let owner_error = formula_line(doc, id).and_then(|(owner, _)| changed.reading_of(owner)?.item.failure());
     if let Some(message) = owner_error {
         return refuse(message);
     }

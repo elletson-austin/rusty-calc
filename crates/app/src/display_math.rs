@@ -152,6 +152,7 @@ fn worked(result: &Worked, shown: &Shown) -> Math {
         Worked::Solved(answer) => crate::solved_math::solved_math(answer, &shown.vectors),
         Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Column(parts) => Math::column(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
+        Worked::Unanswered(refusal) => Math::atom(AtomKind::Upright, &refusal.to_string()),
         Worked::Eigen(found) => eigen_math(found, shown),
         Worked::Points(list) => joined(points_rows(list, shown)),
         Worked::Equilibria(listed) => joined(equilibria_rows(listed, shown)),

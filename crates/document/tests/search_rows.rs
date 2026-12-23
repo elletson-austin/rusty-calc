@@ -175,3 +175,29 @@ fn a_solve_row_that_cant_tell_answers_with_why() {
     let said = format!("{:?}", doc.display_of(ids[0]));
     assert!(said.contains("CantTell") && said.contains("can't"), "{said}");
 }
+
+/// An `integrate` with no answer is an answer on its row: none with its proof's words, or
+/// can't tell with why. Not a ⚠, and what a line under it needs says there's no value.
+#[test]
+fn an_integral_with_no_answer_is_said_on_its_row() {
+    let file = "integrate(e^(t^2), t)\nintegrate(sin(x)/sqrt(x), x)\n    plot\n\
+                g(u) = integrate(e^(u^2), u)\nintegrate(x^2, x)\nintegrate(e^(x^2))\n\
+                plot y = integrate(e^(x^2), x)\n";
+    let doc = document::load_script(&Document::default(), file).doc;
+    let ids: Vec<_> = doc.entries().iter().map(|e| e.id).collect();
+    let said = |i: usize| match doc.display_of(ids[i]) {
+        Some(Display::Shown(shown)) => match &shown.result {
+            Some(Worked::Unanswered(refusal)) => refusal.to_string(),
+            other => format!("{other:?}"),
+        },
+        other => format!("{other:?}"),
+    };
+    assert_eq!(said(0), "e^t^2 has no elementary antiderivative");
+    assert!(said(1).starts_with("can't tell: no antiderivative found for "), "{}", said(1));
+    assert!(said(3).ends_with("has no elementary antiderivative"), "{}", said(3));
+    assert!(said(5).ends_with("has no elementary antiderivative"), "{}", said(5));
+    // a line under it, and a drawing row, are still errors: they ask for a value
+    for i in [2, 6] {
+        assert!(matches!(doc.display_of(ids[i]), Some(Display::Error(_))), "{i}: {}", said(i));
+    }
+}
