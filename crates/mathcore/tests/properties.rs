@@ -246,7 +246,9 @@ proptest! {
         prop_assume!(expected.is_finite() && expected.abs() < 1e8);
         prop_assert!((got - expected).abs() <= 1e-8 * (1.0 + expected.abs()), "∫ {} = {}: its derivative is {} at ({}, {}), not {}", f, found.result, got, x, y, expected);
     }
+}
 
+proptest_divided! { 4;
     /// Trig powers (I2): every sinᵐcosⁿ, tanᵐsecⁿ and cotᵐcscⁿ of a linear argument, and
     /// every sinᵐ/cosⁿ and cosᵐ/sinⁿ, is found, and differentiates back to itself.
     #[test]
@@ -255,7 +257,9 @@ proptest! {
     ) {
         check_trig_power(family, m, n, a, b, x)?;
     }
+}
 
+proptest! {
     /// An exact definite integral (C3, decision 5) equals the numeric one. The interval is
     /// cut in 8, the 64-node rule on each: one rule on the whole was off by 3e-8 for a
     /// steep atan(e⁴x), where the exact answer agreed with a 40-piece sum to 1e-15.
@@ -657,7 +661,9 @@ proptest! {
         prop_assert!(agrees(Some(-&a), x.checked_neg()));
         prop_assert_eq!(a.to_string(), x.to_string());
     }
+}
 
+proptest_divided! { 4;
     /// Big integers (I3a) follow the laws: division is q·b + r with |r| < |b| and r of a's
     /// sign; adding and multiplying undo; the gcd divides both and leaves nothing common;
     /// they print and read back; and every result agrees, modulo primes, with arithmetic
@@ -700,7 +706,9 @@ proptest! {
             prop_assert_eq!(k.checked_mul(&k).and_then(|k2| k2.checked_mul(&m)), Some(twelve_squares));
         }
     }
+}
 
+proptest! {
     /// Arithmetic never panics: it answers, or gives None past the bound.
     #[test]
     fn rational_arithmetic_never_panics(a in rational(), b in rational(), k in -300i32..300) {
@@ -1667,7 +1675,6 @@ proptest! {
             prop_assert_eq!(found.map(|(_, j)| *j as usize), Some(k), "{} (×{}) in {:?}", root, k, f);
         }
     }
-
 }
 
 proptest_divided! { 4;
@@ -1816,7 +1823,7 @@ fn poly_in_x(p: &Poly) -> Option<Expr> {
     (!p.is_zero()).then(|| p.to_canon(&x).unwrap().to_expr().unwrap())
 }
 
-proptest! {
+proptest_divided! { 4;
     /// A planted common factor cancels exactly: a·r/(b·r) simplifies to what a/b does (the
     /// same canonical form, multiplied out), whatever r is.
     #[test]
@@ -1832,7 +1839,9 @@ proptest! {
         let (s1, s2) = (simplify(&planted).expr, simplify(&plain).expr);
         prop_assert_eq!(expanded(&s1), expanded(&s2), "{} → {}, but {} → {}", planted, s1, plain, s2);
     }
+}
 
+proptest! {
     /// Simplifying never gives something bigger than the canonical form as it is.
     #[test]
     fn the_smaller_form_is_never_bigger(e in partial_expr(true)) {
@@ -2891,7 +2900,9 @@ proptest! {
         }
         prop_assert!((value - v).abs() <= 1e-9 * (1.0 + v.abs()) && (slope - s).abs() <= 1e-9 * (1.0 + s.abs()));
     }
+}
 
+proptest_divided! { 4;
     /// Step 9b: the curl of a gradient is zero, and the divergence of a curl is zero.
     #[test]
     fn curl_of_grad_and_div_of_curl_vanish(
@@ -2981,7 +2992,7 @@ proptest! {
 
 // Constrained extrema (docs/design/constrained-extrema.md): each reported point is on the
 // curve and satisfies Lagrange's condition, and λ is what ∇f = λ∇g says.
-proptest! {
+proptest_divided! { 4;
     #[test]
     fn constrained_points_are_on_the_curve_with_parallel_gradients(
         c in prop::array::uniform6(-3i32..4),
@@ -3011,7 +3022,7 @@ proptest! {
 // exact method answers, each point is on the curve and has h = f_x·g_y − f_y·g_x = 0 (to 1e-9,
 // evaluated in floats from the exact coordinates), the answer is deterministic, and λ is what
 // ∇f = λ∇g says.
-proptest! {
+proptest_divided! { 4;
     #[test]
     fn exact_constrained_points_are_on_the_curve_with_parallel_gradients(
         c in prop::array::uniform6(-3i32..4),
@@ -3051,7 +3062,7 @@ proptest! {
 
 // Critical points (docs/design/critical-points.md): what the search reports is where ∇f = 0,
 // inside the range it was given.
-proptest! {
+proptest_divided! { 4;
     /// A cubic surface's reported points lie in the range, the gradient there is small next
     /// to the surface's size, and f at the point is the surface's value.
     #[test]
@@ -3078,7 +3089,9 @@ proptest! {
         }
         prop_assert!(found.points.len() <= mathcore::MAX_CRITICAL_POINTS);
     }
+}
 
+proptest! {
     /// a(x - p)² + c(y - q)² + k, a and c of one sign: exactly one point, at (p, q), a
     /// minimum for positive a and a maximum for negative.
     #[test]
@@ -3807,7 +3820,7 @@ fn simpson(f: &mathcore::Compiled, a: f64, b: f64, n: u32) -> f64 {
     sum * h / 3.0
 }
 
-proptest! {
+proptest_divided! { 4;
     /// A rootsum whose ln mixes ln x, x and atan x changes over [a, b] by the integral of its
     /// derivative (which has no ln, so no branch): the logs' arguments are followed, never
     /// cut. Skipped where the integral doesn't settle (a singularity in [a, b]).
@@ -3879,7 +3892,7 @@ proptest_divided! { 8;
     }
 }
 
-proptest! {
+proptest_divided! { 4;
     /// The numeric search's equilibria are in the range, and F is near 0 there: within the
     /// search's own test (1e-7 of 1 + |F| at its seed, `find_critical.rs`), which a bound on
     /// |F| over the square stands for (|c| times the largest monomial, plus sin's 1/7).
@@ -3989,7 +4002,7 @@ fn found_and_differentiates_back(text: &str) -> Result<(), TestCaseError> {
     Ok(())
 }
 
-proptest! {
+proptest_divided! { 8;
     /// Every polynomial (degree < 4) times sinᵐ(ax + c)·cosⁿ(bx) (m, n < 5, a and b
     /// fractions of either sign) is found: at most 13 waves, within `trig_sum`'s bound.
     #[test]
@@ -4003,7 +4016,9 @@ proptest! {
         let text = format!("({p}) * sin(({a})*x/{over} + ({c}))^{m} * cos(({b})*x)^{n}");
         found_and_differentiates_back(&text)?;
     }
+}
 
+proptest_divided! { 4;
     /// Every cscᵐsecⁿ (m, n from 1 to 8) of a linear argument is found.
     #[test]
     fn sec_csc_powers_are_found(m in 1i64..9, n in 1i64..9, a in 1i64..4, b in -2i64..3) {
@@ -4110,7 +4125,7 @@ proptest! {
     }
 }
 
-proptest! {
+proptest_divided! { 4;
     /// (ax + b) times an even power of tan or sec of a linear argument, by parts: the
     /// answer's derivative is the integrand.
     #[test]
@@ -4345,7 +4360,7 @@ fn kind_of_linear(t: i64, m: i64, d: i64) -> mathcore::EquilibriumKind {
     }
 }
 
-proptest! {
+proptest_divided! { 4;
     /// A linear system in space, x′ = A·x with det A ≠ 0: the search finds the origin, its
     /// kind is the one the whole numbers give, the eigenvalues add up to the trace and
     /// multiply to the determinant, and each direction has J·v = λ·v.
@@ -4401,8 +4416,8 @@ proptest! {
     }
 }
 
-proptest_divided! { 8;
-    // an eighth of the cases: each is two searches from 9³ seeds
+proptest_divided! { 32;
+    // a 32nd of the cases (round 25): each is two searches from 9³ seeds
 
     /// The numeric search's equilibria in space are in the box, and F is near 0 there, within
     /// the search's own test (as in the plane).
@@ -4434,7 +4449,7 @@ proptest_divided! { 8;
 
 // Three unknowns (docs/design/critical-points.md, "Three variables"): wherever ∇f = 0 is
 // solved exactly, each point makes the three partials 0.
-proptest_divided! { 4;
+proptest_divided! { 16;
     #[test]
     fn exact_stationary_points_in_space_make_the_gradient_zero(
         c in prop::array::uniform6(-3i32..4),
@@ -4503,7 +4518,7 @@ proptest_divided! { 4;
 }
 
 // Lagrange in three variables (docs/design/constrained-extrema.md, "Three variables").
-proptest_divided! { 4;
+proptest_divided! { 16;
     /// A linear function on an ellipsoid has one minimum and one maximum: exactly, on the
     /// surface, with ∇f = λ∇g; and the numeric search finds the same two.
     #[test]

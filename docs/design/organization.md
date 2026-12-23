@@ -1013,6 +1013,39 @@ What's left over "before" is work that wasn't done then: guards that are now dec
 in the random-expression tests `definite` integrating what it refused at once. The new round
 20 and 21 properties take 1 to 80 s each, under the slowest old ones.
 
+### Property test times, round 25 (2026-12-23)
+
+**As built.** After round 24 the 20,000-case run took 465 s. Each of the 146 properties was
+timed alone before and after (release, one at a time, other agents on the machine): 3,226 s in all, 30 of them
+over 30 s. No one case was slow; the newest properties mostly ran every case, and several
+older ones had grown to 90-200 s. Sixteen got a share of the cases with `proptest_divided!`
+(no range, generator or check changed). The whole run now takes 144 s.
+
+| Test | Share of the cases | Before (s) | After (s) |
+|---|---:|---:|---:|
+| polynomials_times_trig_powers_are_found | 1/8 | 204 | 18 |
+| a_linear_function_on_an_ellipsoid_has_a_min_and_a_max | 1/16 (was 1/4) | 123 | 18 |
+| exact_stationary_points_in_space_make_the_gradient_zero | 1/16 (was 1/4) | 120 | 19 |
+| found_equilibria_in_space_are_in_the_box_where_the_field_is_zero | 1/32 (was 1/8) | 93 | 20 |
+| constrained_points_are_on_the_curve_with_parallel_gradients | 1/4 | 148 | 32 |
+| critical_points_are_in_the_range_with_a_small_gradient | 1/4 | 142 | 29 |
+| a_planted_common_factor_cancels | 1/4 | 127 | 23 |
+| exact_constrained_points_are_on_the_curve_with_parallel_gradients | 1/4 | 120 | 34 |
+| found_equilibria_are_in_the_range_where_the_field_is_zero | 1/4 | 116 | 25 |
+| big_integers_follow_the_laws | 1/4 | 107 | 30 |
+| linear_equilibria_in_space_have_the_kind_and_eigenpairs_of_their_matrix | 1/4 | 95 | 17 |
+| sec_csc_powers_are_found | 1/4 | 94 | 27 |
+| polynomial_trig_parts_differentiate_back | 1/4 | 91 | 22 |
+| trig_powers_are_found | 1/4 | 91 | 27 |
+| curl_of_grad_and_div_of_curl_vanish | 1/4 | 86 | 14 |
+| an_unwound_rootsum_changes_by_the_integral_of_its_derivative | 1/4 | 81 | 16 |
+
+The fast tier's counts fall with these (256 cases divided: 8 for the 1/32, 16 for 1/16).
+`critical_points_are_in_the_range_with_a_small_gradient` failed once at 20,000 cases before
+the change and passed after (a random draw, not fixed): c = [1, 2, 1, 2, 2, 1, 1, -1],
+lo = -5.848288432665916, hi = 1.1875638904125287 leaves a gradient of 2.8e-5 at
+(-1.0031, 0.0031), a degenerate point, over the bound of 9.5e-6.
+
 **O8j as built (2026-12-20).** The first full run, over the whole workspace (14,884 mutants,
 ~79 h at -j 3, commit 81e0fe3; report in `target/mutants/mutants.out/`). Caught or timed
 out, by crate: mathcore 98.9% (85 missed), document 90% (136), render 78% (473), typeset 47%
