@@ -1,8 +1,6 @@
 # rusty-calc
 
-A personal math workbench: plot curves and surfaces, take partial derivatives and integrals,
-and watch differential equations run. It's The Calcutorium (`../the-calcutorium`, Python),
-rewritten in Rust with eframe and wgpu.
+A personal math workbench: The CAS included is a personal project for me, it is the CAS that may be stupid but it never lies about what it doesn't know and can not prove. I am doing this because I need somewhere for my claude pro subscription to go and this is a very interesting seemingly endless hole to throw my tokens at.
 
 Status: the math core (`crates/mathcore`), the document layer (`crates/document`: plots,
 view, actions, commands, undo) and the pure half of rendering (`crates/render`: meshes,
