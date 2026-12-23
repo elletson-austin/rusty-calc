@@ -17,13 +17,16 @@
 //! The reductions are loops, not calls back into the integrator: the answer is a sum of
 //! terms, each the last remaining integral's coefficient times a power product.
 //!
+//! sinhᵐcoshⁿ (m, n ≥ 0) is `sinh_cosh`: a polynomial in sinh or cosh when a power is odd,
+//! else the two reductions with cosh² = 1 + sinh².
+//!
 //! What that leaves, a polynomial times sines and cosines and products of several angles'
 //! powers, is `trig_sum`: the product written as a sum of single sines or cosines by the
 //! product-to-sum identities, then each term by parts.
 
 use std::collections::BTreeMap;
 
-use crate::cas::canon::expand;
+use crate::cas::canon::{Canon, expand};
 use crate::cas::integrate::{
     Factor, add, call_table, div, integrate_poly, linear, mul, poly_expr, poly_in, power_of, rational,
 };
@@ -47,6 +50,9 @@ pub(super) const MAX_TRIG_PARTS_DEGREE: usize = 12;
 /// in (for `Step::Reduction`). `None` when a factor isn't one, a power is past
 /// `MAX_TRIG_POWER` (for sec·csc, also the sum of one function's powers).
 pub(super) fn trig_power(factors: &[Factor], x: &str) -> Option<(Expr, &'static str)> {
+    if let Some(found) = sinh_cosh(factors, x) {
+        return Some(found);
+    }
     let (u, mut p, mut q) = sin_cos_powers(factors)?;
     let (a, _) = linear(&u, x)?;
     let ax = mul(rational(a.clone()), Expr::var(x));
@@ -78,6 +84,53 @@ pub(super) fn trig_power(factors: &[Factor], x: &str) -> Option<(Expr, &'static 
         "cscᵐsecⁿ"
     };
     Some((div(sum.total()?, rational(a)), family))
+}
+
+/// ∫ sinhᵐcoshⁿ, m, n ≥ 0 (not both 0), of one u = ax + b (the design file). With one power
+/// odd, what u = sinh or u = cosh gives, by cosh² = 1 + sinh² (∫ cosh³ is
+/// sinh³/3 + sinh); with both even, sin and cos's reductions. `None` for anything else, or
+/// a power past `MAX_TRIG_POWER`.
+fn sinh_cosh(factors: &[Factor], x: &str) -> Option<(Expr, &'static str)> {
+    let mut argument: Option<&Expr> = None;
+    let (mut m, mut n) = (0, 0);
+    for (base, k) in factors {
+        let Expr::Call(func @ (Func::Sinh | Func::Cosh), u) = base else { return None };
+        if argument.is_some_and(|seen| seen != &**u) || !(1..=MAX_TRIG_POWER).contains(k) {
+            return None;
+        }
+        argument = Some(u);
+        *(if *func == Func::Sinh { &mut m } else { &mut n }) += k;
+    }
+    let u = argument?.clone();
+    let (a, _) = linear(&u, x)?;
+    if m > MAX_TRIG_POWER || n > MAX_TRIG_POWER {
+        return None;
+    }
+    let integral = if n % 2 == 1 {
+        odd_power(Func::Sinh, &u, m, n, 1)?
+    } else if m % 2 == 1 {
+        odd_power(Func::Cosh, &u, n, m, -1)?
+    } else {
+        let ax = mul(rational(a.clone()), Expr::var(x));
+        let mut sum = Terms { scale: Rational::ONE, terms: Vec::new(), u, ax };
+        sum.sinh_cosh(m, n)?;
+        sum.total()?
+    };
+    Some((div(integral, rational(a)), "sinhᵐcoshⁿ"))
+}
+
+/// ∫ fᵖ·gᵠ du for q odd, where g = f′ and g² = f² + `sign` (sinh and cosh, or cosh and
+/// sinh): ∫ tᵖ·(t² + sign)^((q − 1)/2) dt at t = f(u), a polynomial.
+fn odd_power(f: Func, u: &Expr, p: i64, q: i64, sign: i128) -> Option<Expr> {
+    let square = Poly::new(vec![Rational::integer(sign), Rational::ZERO, Rational::ONE])?;
+    let mut coefficients = vec![Rational::ZERO; usize::try_from(p).ok()?];
+    coefficients.push(Rational::ONE);
+    let mut product = Poly::new(coefficients)?;
+    for _ in 0..(q - 1) / 2 {
+        product = product.checked_mul(&square)?;
+    }
+    let atom = Canon::of(&Expr::call(f, u.clone()))?;
+    integrate_poly(&product)?.to_canon(&atom)?.to_expr()
 }
 
 /// The product of two sines or cosines of different linear arguments A and B as a sum
@@ -316,6 +369,26 @@ struct Terms {
 }
 
 impl Terms {
+    /// ∫ sinhᵐcoshⁿ, m, n ≥ 0 both even: lower m, then n, to ∫ du.
+    ///   ∫ sinhᵐcoshⁿ = sinhᵐ⁻¹coshⁿ⁺¹/(m+n) − (m−1)/(m+n) ∫ sinhᵐ⁻²coshⁿ   (m ≥ 2)
+    ///   ∫ sinhᵐcoshⁿ = sinhᵐ⁺¹coshⁿ⁻¹/(m+n) + (n−1)/(m+n) ∫ sinhᵐcoshⁿ⁻²   (n ≥ 2)
+    fn sinh_cosh(&mut self, mut m: i64, mut n: i64) -> Option<()> {
+        while m >= 2 || n >= 2 {
+            let over = i128::from(m + n);
+            if m >= 2 {
+                self.term(Rational::new(1, over)?, (Func::Sinh, m - 1), (Func::Cosh, n + 1))?;
+                self.next(Rational::new(-i128::from(m - 1), over)?)?;
+                m -= 2;
+            } else {
+                self.term(Rational::new(1, over)?, (Func::Sinh, m + 1), (Func::Cosh, n - 1))?;
+                self.next(Rational::new(i128::from(n - 1), over)?)?;
+                n -= 2;
+            }
+        }
+        // ∫ du = u, less its constant b
+        self.end(self.ax.clone())
+    }
+
     /// ∫ sinᵐcosⁿ, m, n ≥ 0: lower m, then n, to the end cases.
     fn sin_cos(&mut self, mut m: i64, mut n: i64) -> Option<()> {
         while m >= 2 || n >= 2 {

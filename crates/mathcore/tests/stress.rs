@@ -2304,3 +2304,26 @@ fn multivariable_cancelling_and_nested_fractions_are_bounded() {
         assert!(!s(&format!("1/({powers})^50")).is_empty());
     });
 }
+
+// ---- powers of sinh and cosh (cas/trig_integrals.rs) ----
+
+#[test]
+fn sinh_cosh_powers_at_the_bounds() {
+    // the longest polynomials and reductions on a 1 MB stack; past the bound, an answer or
+    // none, quickly
+    let top = MAX_TRIG_POWER;
+    for text in [
+        format!("sinh(x)^{top}*cosh(x)^{top}"),
+        format!("sinh(x)^{}*cosh(x)^{top}", top - 1),
+        format!("sinh(3x + 1)^{top}*cosh(3x + 1)^{}", top - 1),
+        format!("cosh(x)^{}", top + 1),
+        "sinh(x)^100000*cosh(x)".to_owned(),
+    ] {
+        let line = format!("integrate({text}, x)");
+        let answered = on_small_stack(60, move || {
+            let found = parse(&line).ok()?;
+            diff(&found, "x").ok().map(|d| size(&d))
+        });
+        let _ = answered;
+    }
+}

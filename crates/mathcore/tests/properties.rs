@@ -4816,3 +4816,23 @@ proptest! {
         prop_assert!((before - value).abs() <= 1e-7 * (1.0 + before.abs()), "{} → {}: {} vs {}", text, after, before, value);
     }
 }
+
+// ---- powers of sinh and cosh (cas/trig_integrals.rs) ----
+
+proptest_divided! { 4;
+    /// Every sinhᵐcoshⁿ of a linear argument is found, and differentiates back to itself.
+    #[test]
+    fn sinh_cosh_powers_are_found(
+        m in 0i64..9, n in 0i64..9, a in 1i64..3, b in -2i64..3, x in -0.8f64..0.8,
+    ) {
+        let f = parse(&format!("sinh({a}*x + {b})^{m}*cosh({a}*x + {b})^{n}")).unwrap();
+        let found = mathcore::antiderivative(&f, "x").unwrap();
+        let back = diff(&found.result, "x").unwrap();
+        let expected = compile(&f, &["x"]).unwrap().eval(&[x]);
+        let got = compile(&back, &["x"]).unwrap().eval(&[x]);
+        // the terms of the answer are far larger than the integrand where it's small
+        let size = (f64::from(a as i32) * x.abs() + f64::from(b.unsigned_abs() as u32)).cosh().powi((m + n) as i32);
+        prop_assert!((got - expected).abs() <= 1e-8 * (1.0 + expected.abs()) + 1e-11 * size,
+            "∫ {} = {}: {} vs {}", f, found.result, got, expected);
+    }
+}

@@ -1031,3 +1031,17 @@ fn definite_integrals_over_a_pole_stay_numeric() {
         assert_eq!(mathcore::definite(&p(f), "x", &p(lo), &p(hi)).into_found(), None, "{f} on [{lo}, {hi}]");
     }
 }
+
+#[test]
+fn powers_of_sinh_and_cosh() {
+    // one power odd: a polynomial in sinh or cosh
+    assert_eq!(integral("(1 + sinh(x)^2)*cosh(x)"), "sinh(x)^3/3 + sinh(x)");
+    assert_eq!(integral("sinh(x)^3"), "cosh(x)^3/3 - cosh(x)");
+    assert_eq!(integral("sinh(x)^4*cosh(x)^3"), "sinh(x)^7/7 + sinh(x)^5/5");
+    assert_eq!(integral("sinh(2x + 1)^5"), "cosh(2*x + 1)^5/10 - cosh(2*x + 1)^3/3 + cosh(2*x + 1)/2");
+    // both even: the reductions
+    assert_eq!(integral("sinh(x)^2"), "-(x - sinh(x)*cosh(x))/2");
+    assert_eq!(integral("cosh(x)^2"), "(x + sinh(x)*cosh(x))/2");
+    integral("sinh(x)^2*cosh(x)^2");
+    integral("cosh(x/2)^6");
+}

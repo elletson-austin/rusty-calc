@@ -163,8 +163,29 @@ each wave times P by parts, in closed form: with U = P/a − P″/a³ + … and 
   elementary; x·tan x is not); tan, sec, … or negative powers at several angles
   (sec x·sec 2x, sin 3x/cos x); arguments without exact slope and shift (sin πx, sin ax);
   a polynomial with irrational or symbolic coefficients that stay with x (constants in front
-  are taken out first); trig with eˣ or ln (eˣ sin²x); the hyperbolic mirror.
+  are taken out first); trig with eˣ or ln (eˣ sin²x); the hyperbolic mirror (built below).
 - **Tests:** `tests/integrate.rs`, four functions from `polynomials_times_trig_powers`;
   properties `polynomials_times_trig_powers_are_found` and `sec_csc_powers_are_found`;
   stress `trig_sums_and_sec_csc_at_the_bounds`; six regression lines. Two examples in
   `not_found_says_so` are found now and were replaced (sec·sec 2x, x·tan x).
+
+## sinhᵐcoshⁿ, as built (2026-12-23)
+
+Decision 1 left the hyperbolic mirror out; since `simplify` took cosh² − sinh² = 1
+(C5), (1 + sinh²x)·cosh x is cosh³x, which u = sinh x no longer sees, and its integral came
+out in exponentials. `sinh_cosh` in `cas/trig_integrals.rs`, through `trig_power`
+(`Step::Reduction("sinhᵐcoshⁿ")`), m, n ≥ 0, ≤ `MAX_TRIG_POWER`, one linear argument.
+
+| Case | What's done |
+|---|---|
+| n odd | ∫ tᵐ(1 + t²)^((n−1)/2) dt at t = sinh u (`odd_power`) |
+| else m odd | ∫ tⁿ(t² − 1)^((m−1)/2) dt at t = cosh u |
+| both even | sinhᵐcoshⁿ = sinhᵐ⁻¹coshⁿ⁺¹/(m+n) − (m−1)/(m+n) ∫ sinhᵐ⁻²coshⁿ, then sinhᵐ⁺¹coshⁿ⁻¹/(m+n) + (n−1)/(m+n) ∫ sinhᵐcoshⁿ⁻² |
+
+(Derived as the sin/cos rules above, with cosh² = 1 + sinh².)
+
+- **Odd powers differ from decision 2's sin and cos** (which reduce them too): the reduction
+  gives ∫ cosh³x as (sinh x·cosh²x + 2 sinh x)/3, which `simplify` doesn't bring to
+  sinh³x/3 + sinh x, the answer u = sinh x gave before C5.
+- u-substitution runs first, so ∫ sinh x·cosh x is still sinh²x/2.
+- Not done: tanh, sech, coth, csch powers, and negative powers.
