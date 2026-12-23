@@ -617,7 +617,7 @@ impl Plot {
                 format!("{} particles{}", self.text(), options.words())
             }
             PlotKind::Arrow => {
-                let from = self.shaped_of().map(ShapedDraw::from_words).unwrap_or_default();
+                let from = self.shaped_of().map(ShapedDraw::origin_words).unwrap_or_default();
                 format!("arrow {}{from}", self.text())
             }
             PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => {

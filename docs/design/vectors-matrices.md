@@ -274,4 +274,4 @@ here too, as a drawing; its operation `eigen(A)` is 9f).
 - `plot P + v` and `plot w` (`w = P + v`) already drew, since R3c (a typed command, or an
   indented `plot`); now pinned by `document/tests/shaped_values.rs`.
 - An arrow's legend label says where it starts: `arrow v from P`, the `from` text as typed
-  (`ShapedDraw::from_words`). The legend sets `from …` upright (`TRAILING_WORDS`).
+  (`ShapedDraw::origin_words`). The legend sets `from …` upright (`TRAILING_WORDS`).
