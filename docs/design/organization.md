@@ -706,6 +706,15 @@ decision 4: three kinds of answer, four reasons for "can't tell"). None designed
   whenever any value did). `fresh_name` also skips `i`, which reads as the constant.
 - Found: a root sum whose body holds a `sum` can't be evaluated (`compile` refuses it).
 
+**O9d as built (2026-12-22):** `commands.rs` (700 → 444 lines, 119 of them `HELP`) is the
+table: `Command`, the dispatch of `parse`, `Display` and `run_command`, and the file
+commands (which the app runs). Its families are in `document/src/commands/`: `plot` (plot,
+gradient, tangent, the color), `levels` (contour, hessdet), `remove` (remove, hide,
+`Removal`), `slider`, `view` (view, range, scale, types), `preset`, `calls` (the start of
+`solve(…)`, `critical(…)`, `equilibria(…)`, `extrema(…)`). The questions' answers stay in
+their own modules. `RESERVED_NAMES` stays in `actions/definitions.rs`. No behaviour change:
+the wildcard arms in the moved parsers became `if let` / `let else` (the ratchet, O8c).
+
 **Was undecided (2026-12-06), as discussed then:**
 - O9e: new kinds of object inside `Expr` or beside it (as matrices and points are). A
   proposed test: inside only if `diff`, `compile` and `simplify` all have a meaning for it.
