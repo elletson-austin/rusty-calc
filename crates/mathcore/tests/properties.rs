@@ -4905,3 +4905,24 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    /// (a·x + b·y + c)² + k is critical all along a line: no point is listed, and the
+    /// reason says the value there. A degenerate point on its own stays a point.
+    #[test]
+    fn a_line_of_critical_points_is_said_not_listed(
+        a in -4i32..5, b in 1i32..5, c in -5.0f64..5.0, k in -5i32..5,
+    ) {
+        let text = format!("z = ({a}x + {b}y + {c})^2 + {k}");
+        let surface = mathcore::parse_equation(&text).unwrap();
+        let search = mathcore::CriticalSurface::new(&surface).unwrap();
+        let found = search.find((-10.0, 10.0), (-10.0, 10.0)).unwrap();
+        prop_assert!(found.points.is_empty(), "{text}: {:?}", found.points);
+        let why = found.curves.reason("z", true).map(|why| why.detail);
+        prop_assert_eq!(why, Some(format!("the critical points form a curve: z ≈ {k} all along it")), "{}", text);
+        let alone = format!("z = ({a}x + {b}y)^4 + (x - {c})^4 + {k}");
+        let surface = mathcore::parse_equation(&alone).unwrap();
+        let found = mathcore::CriticalSurface::new(&surface).unwrap().find((-10.0, 10.0), (-10.0, 10.0)).unwrap();
+        prop_assert!(found.curves.reason("z", false).is_none(), "{alone}: {:?}", found.curves);
+    }
+}

@@ -12,13 +12,15 @@
 //! first to solve ∇f = 0 exactly (`critical_exact.rs`), over the whole plane.
 
 use crate::cas::calculus::diff;
+use crate::constrained::curves::{add_value, curve_of_critical_points, is_known};
+use crate::critical::curves::{Along, Flats};
 use crate::critical::exact::{DrawnPoint, ExactCritical, exact_critical, exact_in_window};
 use crate::critical::hessdet::{Extremum, test_fails};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
-use crate::lang::verdict::Verdict;
+use crate::lang::verdict::{CantTell, Verdict};
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
-use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
+use crate::numeric::find_critical::{MAX_POINTS, SEEDS_PER_SIDE, derivatives, find_every_stationary};
 use crate::plot::axis::Axis;
 use crate::plot::equation::Equation;
 
@@ -56,6 +58,53 @@ pub struct CriticalPoints {
     pub points: Vec<CriticalPoint>,
     /// More were found than are kept (`find_critical::MAX_POINTS`).
     pub truncated: bool,
+    /// The curves of critical points met: their points aren't in `points`.
+    pub curves: CriticalCurves,
+}
+
+/// The curves of critical points a search met: what f is along them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CriticalCurves {
+    values: Vec<f64>,
+    /// Whether one of them is a whole region (f constant around a point).
+    region: bool,
+}
+
+impl CriticalCurves {
+    /// Why the critical points can't all be listed, if they can't: `name` is what f's value
+    /// is called, `all` whether no point is left to list.
+    #[must_use]
+    pub fn reason(&self, name: &str, all: bool) -> Option<CantTell> {
+        (!self.values.is_empty()).then(|| curve_of_critical_points(name, &self.values, self.region, all))
+    }
+
+    /// Whether `at` is on a curve, noted if so.
+    fn takes(&mut self, flats: &Flats<'_>, at: [f64; 2]) -> bool {
+        let Some(along) = flats.along(at) else { return false };
+        add_value(&mut self.values, flats.f.eval(&at));
+        self.region |= along == Along::Region;
+        true
+    }
+
+    /// The seeds where the Hessian is singular, where the search's Newton can't run (x²:
+    /// singular everywhere), each settled across its flat direction and looked at.
+    fn look_from_seeds(&mut self, flats: &Flats<'_>, x: (f64, f64), y: (f64, f64)) {
+        let seed = |(lo, hi): (f64, f64), i: usize| lo + (i as f64 + 0.5) / SEEDS_PER_SIDE as f64 * (hi - lo);
+        let inside = |(lo, hi): (f64, f64), v: f64| (lo..=hi).contains(&v);
+        for j in 0..SEEDS_PER_SIDE {
+            for i in 0..SEEDS_PER_SIDE {
+                let start = [seed(x, i), seed(y, j)];
+                if flats.is_degenerate(start)
+                    && let Some(at) = flats.settle(start)
+                    && inside(x, at[0])
+                    && inside(y, at[1])
+                    && !is_known(&self.values, flats.f.eval(&at))
+                {
+                    let _ = self.takes(flats, at); // noted when it is on a curve
+                }
+            }
+        }
+    }
 }
 
 impl CriticalSurface {
@@ -104,19 +153,30 @@ impl CriticalSurface {
     /// The critical points with the first input in `x` and the second in `y`. An error if
     /// a range isn't a finite interval.
     pub fn find(&self, x: (f64, f64), y: (f64, f64)) -> Result<CriticalPoints> {
-        let scan = find_stationary(&self.fx, &self.fy, x, y).ok_or_else(|| {
+        let scan = find_every_stationary(&self.fx, &self.fy, x, y).ok_or_else(|| {
             MathError::new("critical points need finite ranges, each with its lower end below its upper")
         })?;
-        let points = scan
-            .points
+        let flats = Flats {
+            f: &self.f,
+            fx: &self.fx,
+            fy: &self.fy,
+            scale: scan.hessian_scale,
+            side: (x.1 - x.0).max(y.1 - y.0),
+        };
+        let mut curves = CriticalCurves::default();
+        let kept: Vec<[f64; 2]> =
+            scan.points.iter().copied().filter(|&at| !curves.takes(&flats, at)).collect();
+        curves.look_from_seeds(&flats, x, y);
+        let points = kept
             .iter()
+            .take(MAX_POINTS)
             .map(|&at| CriticalPoint {
                 at,
                 value: self.f.eval(&at),
                 verdict: self.classify(at, scan.hessian_scale),
             })
             .collect();
-        Ok(CriticalPoints { points, truncated: scan.truncated })
+        Ok(CriticalPoints { points, truncated: kept.len() > MAX_POINTS, curves })
     }
 
     /// The second derivative test at `at`: D < 0 a saddle; D > 0 a minimum (f_aa > 0) or a

@@ -124,7 +124,7 @@ pub use critical::exact::{
     DrawnPoint, ExactCritical, ExactOutcome, ExactPoint, INDEX_TRIES, exact_critical, exact_in_window,
 };
 pub use critical::hessdet::{Extremum, Hessdet, if_critical, parse_hessdet_with, test_fails};
-pub use critical::numeric::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
+pub use critical::numeric::{CriticalCurves, CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
 pub use critical::space::{
     CriticalVolume, ExactCriticalSpace, ExactSpacePoint, SpaceOutcome, SpacePoint, SpacePoints,
 };

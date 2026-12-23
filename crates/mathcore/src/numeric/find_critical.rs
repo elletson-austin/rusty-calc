@@ -53,9 +53,24 @@ fn size(v: [f64; 2]) -> f64 {
 }
 
 /// The critical points of the surface whose partials are `fx` and `fy` (two inputs each),
-/// in `x` × `y`. `None` if a range isn't a finite interval (`lo < hi`).
+/// in `x` × `y`, at most `MAX_POINTS`. `None` if a range isn't a finite interval (`lo < hi`).
 #[must_use]
 pub fn find_stationary(fx: &Compiled, fy: &Compiled, x: (f64, f64), y: (f64, f64)) -> Option<StationaryScan> {
+    let mut scan = find_every_stationary(fx, fy, x, y)?;
+    scan.truncated = scan.points.len() > MAX_POINTS;
+    scan.points.truncate(MAX_POINTS);
+    Some(scan)
+}
+
+/// `find_stationary` without the cut: a point per seed at most (`SEEDS_PER_SIDE`²), for a
+/// caller that takes some off the list first.
+#[must_use]
+pub(crate) fn find_every_stationary(
+    fx: &Compiled,
+    fy: &Compiled,
+    x: (f64, f64),
+    y: (f64, f64),
+) -> Option<StationaryScan> {
     let valid = |(lo, hi): (f64, f64)| lo.is_finite() && hi.is_finite() && lo < hi;
     if !(valid(x) && valid(y)) {
         return None;
@@ -92,11 +107,13 @@ pub fn find_stationary(fx: &Compiled, fy: &Compiled, x: (f64, f64), y: (f64, f64
         }
     }
     points.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]).then(a.0[1].total_cmp(&b.0[1])));
-    let truncated = points.len() > MAX_POINTS;
-    points.truncate(MAX_POINTS);
     scales.sort_by(f64::total_cmp);
     let hessian_scale = scales.get(scales.len() / 2).copied().unwrap_or(0.0);
-    Some(StationaryScan { points: points.into_iter().map(|(p, _)| p).collect(), truncated, hessian_scale })
+    Some(StationaryScan {
+        points: points.into_iter().map(|(p, _)| p).collect(),
+        truncated: false,
+        hessian_scale,
+    })
 }
 
 /// One run from `start`: the point it settles at inside the rectangle and the gradient

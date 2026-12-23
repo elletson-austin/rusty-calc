@@ -6,7 +6,8 @@
 use super::{Label, Mesh, Place, Region, Shape, point_shown, search_ranges};
 use document::{Plot, format_g};
 use mathcore::{
-    CriticalPoint, CriticalPoints, CriticalSurface, MAX_CRITICAL_POINTS, Point, Verdict, verdict_word,
+    CriticalCurves, CriticalPoint, CriticalPoints, CriticalSurface, MAX_CRITICAL_POINTS, Point, Verdict,
+    verdict_word,
 };
 
 /// Dots on the surface (3D, at (x, y, f(x, y))) or on the contours (2D, flat in the plane),
@@ -32,6 +33,7 @@ pub(super) fn critical_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
                 .map(|p| CriticalPoint { at: p.at, value: p.value, verdict: p.verdict.clone() })
                 .collect(),
             truncated: *cut,
+            curves: CriticalCurves::default(),
         },
         None => search.find(x, y).ok()?,
     };
@@ -51,7 +53,10 @@ pub(super) fn critical_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         let text = verdict_word(&point.verdict).to_string();
         labels.push(Label { text, anchor: at, color: plot.color(), place: Place::AboveLeft });
     }
-    let note = if found.points.is_empty() {
+    let curve = found.curves.reason(&surface.output.to_string(), found.points.is_empty());
+    let note = if let Some(why) = curve {
+        Some(format!("can't tell: {}", why.detail))
+    } else if found.points.is_empty() {
         Some(format!(
             "no critical points found in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}{approximate}",
             format_g(x.0, 6),

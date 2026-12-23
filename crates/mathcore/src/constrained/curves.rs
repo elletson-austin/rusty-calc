@@ -41,13 +41,28 @@ pub(crate) fn add_value(values: &mut Vec<f64>, value: f64) {
 /// every point found is on one.
 #[must_use]
 pub fn curve_of_extrema(name: &str, values: &[f64], shape: &str, all: bool) -> CantTell {
+    let which = if all { "the extrema form" } else { "some extrema form" };
+    CantTell::outside_scope(format!("{which} {shape}: {name} ≈ {} all along it", listed(values)))
+}
+
+/// The same for critical points, which may also fill a `region`.
+#[must_use]
+pub(crate) fn curve_of_critical_points(name: &str, values: &[f64], region: bool, all: bool) -> CantTell {
+    let some = if all { "the" } else { "some" };
+    let (shape, how) = if region { ("fill a region", "over it") } else { ("form a curve", "along it") };
+    let values = listed(values);
+    CantTell::outside_scope(format!("{some} critical points {shape}: {name} ≈ {values} all {how}"))
+}
+
+/// The values of f along the curves, to six digits, with "or" between.
+fn listed(values: &[f64]) -> String {
     let values: Vec<String> = values
         .iter()
         .map(|v| {
             let rounded: f64 = format!("{v:.5e}").parse().unwrap_or(*v);
-            (rounded + 0.0).to_string()
+            // 0 to rounding reads as 0
+            if v.abs() < 1e-12 { "0".to_string() } else { (rounded + 0.0).to_string() }
         })
         .collect();
-    let which = if all { "the extrema form" } else { "some extrema form" };
-    CantTell::outside_scope(format!("{which} {shape}: {name} ≈ {} all along it", values.join(" or ")))
+    values.join(" or ")
 }

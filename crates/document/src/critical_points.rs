@@ -87,11 +87,16 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
         format_g(y.0, DIGITS),
         format_g(y.1, DIGITS)
     );
-    let lines = point_lines(&surface, &found, [a.name(), b.name()]);
-    let header = if found.points.is_empty() {
-        format!("no critical points found in {range}")
-    } else {
-        format!("critical points found in {range}:")
+    let mut lines = point_lines(&surface, &found, [a.name(), b.name()]);
+    let none = found.points.is_empty();
+    let header = match found.curves.reason(&surface.output.to_string(), none) {
+        Some(why) if none => format!("can't tell: {}, in {range}", why.detail),
+        None if none => format!("no critical points found in {range}"),
+        Some(why) => {
+            lines.push(format!("can't tell: {}", why.detail));
+            format!("critical points found in {range}:")
+        }
+        None => format!("critical points found in {range}:"),
     };
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));

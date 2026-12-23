@@ -112,3 +112,16 @@ eigenvalue form of the second derivative test.
 - A numeric search covers what the views show (in space the 3D box), and its header says
   "found in …" (`document/window.rs`; constrained-extrema.md, the same date).
 - Not built: telling curves of critical points apart (the extrema on a constraint are).
+
+## Curves of critical points (round 26, as built)
+
+`critical(x^2)` as a surface, `(x − y)²`, `(y − x²)²`: the planar numeric search says "can't
+tell: the critical points form a curve: z ≈ 0 all along it" ("fill a region" for a constant;
+"some critical points …" beside isolated ones, which stay listed). It used to find nothing
+(a singular Hessian stops Newton), or list points along a circle. `critical/curves.rs`: a
+point whose Hessian has a flat direction is stepped 1% and 3% of the range's side along it,
+corrected back across it, and is on a curve if ∇f stays 0 to rounding and f the same
+(`constrained/curves.rs`'s steps and words). Seeds whose Hessian is singular are settled
+across the flat direction and looked at too. The `critical points` line's note says the
+same. Not covered: functions of three variables (a curve there is still "none found"), and a
+curve whose Hessian is wholly 0 and runs along neither axis (`(x − y)^3`).

@@ -218,3 +218,36 @@ fn roots_along_an_interval_are_said_not_listed() {
         "solve((floor(x) - 2)*(x + 5) = 0, x): roots found in -10 ≤ x ≤ 10, approximate: x ≈ -5; can't tell: some roots form an interval"
     );
 }
+
+/// A curve of critical points is "can't tell" with that as the reason, not points along it;
+/// isolated points beside one are still listed.
+#[test]
+fn a_curve_of_critical_points_is_said_not_listed() {
+    let said = |call: &str| {
+        let out = document::commands::run(&Document::default(), call);
+        out.messages.iter().map(|m| m.text.clone()).collect::<Vec<_>>().join(" | ")
+    };
+    for (call, value) in [
+        ("critical(z = x^2 + 0y)", "0"),
+        ("critical(z = (x - y)^2)", "0"),
+        ("critical(z = (y - x^2)^2)", "0"),
+        ("critical(z = x^3 + 0y)", "0"),
+        ("critical(z = (x*y)^2)", "0"),
+    ] {
+        let why = format!("can't tell: the critical points form a curve: z ≈ {value} all along it, in ");
+        assert!(
+            said(call).starts_with(&format!("{call}: {why}")) || said(call).starts_with(&why),
+            "{}",
+            said(call)
+        );
+    }
+    let ring = said("critical(z = (x^2 + y^2 - 1)^2)");
+    assert!(ring.contains("(x, y) ≈ (0, 0), z ≈ 1: max"), "{ring}");
+    assert!(ring.ends_with("can't tell: some critical points form a curve: z ≈ 0 all along it"), "{ring}");
+    assert_eq!(ring.matches("(x, y)").count(), 1, "{ring}");
+    assert!(said("critical(z = 0x + 0y)").contains("the critical points fill a region"));
+    // a degenerate point on its own is a point
+    for call in ["critical(z = x^4 + y^4)", "critical(z = x^4 + y^2)"] {
+        assert!(said(call).ends_with("(x, y) = (0, 0), z = 0: test fails"), "{}", said(call));
+    }
+}
