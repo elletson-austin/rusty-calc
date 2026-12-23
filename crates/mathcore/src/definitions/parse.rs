@@ -27,9 +27,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::axis::Axis;
+use crate::plot::axis::Axis;
 
-use crate::defined::{Constants, Definitions, Resolved, constant_value};
+use crate::definitions::set::{Constants, Definitions, Resolved, constant_value};
 use crate::lang::components::{
     component_name, operation_operand, rewrite_values, split_tuple, vector_operation, visible_name,
 };
@@ -524,7 +524,7 @@ impl Definitions {
 
 /// `def`, a function whose body worked out to `matrix` (R3g, `R(theta) = [[…]]`): a function
 /// giving a matrix, its entries in its parameters only.
-fn matrix_function(def: &Definition, matrix: crate::matrix::Matrix) -> Result<Resolved> {
+fn matrix_function(def: &Definition, matrix: crate::matrix::value::Matrix) -> Result<Resolved> {
     let stray: BTreeSet<String> =
         matrix.rows().iter().flatten().flat_map(free_vars).filter(|v| !def.params.contains(v)).collect();
     if !stray.is_empty() {

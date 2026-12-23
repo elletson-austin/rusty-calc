@@ -49,7 +49,7 @@ one per component, like `hessdet` (O3's decision 3: operations go component by c
 
 ## Step 9b as built (2026-12-04)
 
-- **Where.** `mathcore/src/field_ops.rs` (rank 0 among the top files; pure: `FieldOp`,
+- **Where.** `mathcore/src/vectors/operations.rs` (rank 0 among the top files; pure: `FieldOp`,
   `Operand::{Vector, Scalar}`, `apply`) is the mathematics, each partial from `diff`, each
   component simplified, size and depth checked. `work_out.rs` finds the operands.
 - **Operands without touching the grammar.** Before reading, `lang/components.rs`'s

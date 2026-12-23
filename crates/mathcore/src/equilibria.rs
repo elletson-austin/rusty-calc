@@ -29,16 +29,16 @@ use std::collections::BTreeMap;
 use crate::cas::calculus::substitute_all;
 use crate::cas::simplify::simplify;
 use crate::cas::stationary::{MAX_STATIONARY_POINTS, solve_stationary};
-use crate::eigen::{Eigen, eigen};
+use crate::derivatives::jacobian::partials;
 use crate::exact_points::{
     MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_window, indices_of, ordered, outcomes_at,
     place, sign,
 };
-use crate::jacobian::partials;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr};
 use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
-use crate::matrix::Matrix;
+use crate::matrix::eigen::{Eigen, eigen};
+use crate::matrix::value::Matrix;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
 use crate::numeric::ode::Method;

@@ -41,7 +41,7 @@ It reuses critical-points.md's search machinery (`find_critical::derivatives`,
 ## As built (2026-12-05)
 
 - **Files.** `mathcore/src/numeric/find_constrained.rs` (rank 8: it uses find_critical),
-  `mathcore/src/constrained.rs` (top, rank 9: `ConstrainedSurface::new(&Equation, "g = c",
+  `mathcore/src/constrained/numeric.rs` (top, rank 9: `ConstrainedSurface::new(&Equation, "g = c",
   &Definitions)`, `.find(x, y)`, `.curve(x, y)` by marching squares at level 0, `.cost()`),
   `document/src/constrained_extrema.rs`, `render/src/meshes/extrema.rs`.
 - **Output.** `extrema(x + y, x^2 + y^2 = 1)` prints `extrema on x^2 + y^2 = 1 in -10 ≤ x ≤
@@ -98,13 +98,13 @@ after isolation fails (`sin x + sin y = 1`), a candidate can't be decided, a cap
 
 ### As built
 
-- **Files.** `mathcore/src/constrained_exact.rs` (top, rank 9: `exact_constrained(f, g, names)`,
+- **Files.** `mathcore/src/constrained/exact.rs` (top, rank 9: `exact_constrained(f, g, names)`,
   `constrained_in_window`, `ExactConstrained`), `ConstrainedSurface::exact()` and
-  `.exact_in_window()`. What it shares with `critical_exact.rs` went to **`exact_points.rs`**
+  `.exact_in_window()`. What it shares with `critical/exact.rs` went to **`exact_points.rs`**
   (rank 8: the domain check, family indices and their assignments, `sign`, `numeric`, the
   ordering, `in_window`), a generic `outcomes_at` taking the classifier, so there is one copy.
   `constrained` moved to rank 10 (it holds `ConstrainedVerdict`, now defined in
-  `constrained_exact.rs` and re-exported), `lib` stays 11.
+  `constrained/exact.rs` and re-exported), `lib` stays 11.
 - **Output.** `extrema(x + y, x^2 + y^2 = 1)` prints `extrema on x^2 + y^2 = 1, exact
   (isolation):`, `(x, y) = (sqrt(2)/2, sqrt(2)/2), z = sqrt(2), λ = sqrt(2)/2: max` and the min.
   x²y on x² + y² = 3 (isolation and resultants) gives max 2 at (±√2, 1), λ = 1; min −2 at

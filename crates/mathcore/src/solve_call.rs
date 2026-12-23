@@ -10,13 +10,13 @@ use crate::cas::calculus::expand_calculus;
 use crate::cas::solve::{Solutions, solve_equation};
 use crate::cas::system::{SystemSolutions, solve_system};
 use crate::cas::words::{Piece, verdict_pieces};
-use crate::defined::Definitions;
+use crate::definitions::set::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, Var, format_number, free_vars};
 use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Verdict};
 use crate::numeric::compile::compile;
 use crate::numeric::find_roots::find_roots;
-use crate::parametric::split_tuple;
+use crate::plot::parametric::split_tuple;
 use crate::work_out::{parse, parse_with};
 
 const USAGE: &str = "solve takes an equation and its unknown: solve(x^2 = 2, x), \

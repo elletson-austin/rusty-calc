@@ -1,7 +1,7 @@
 //! A matrix of constants as numbers (Step 9e), for drawing it: the entries evaluated.
 
 use crate::lang::error::{MathError, Result};
-use crate::matrix::Matrix;
+use crate::matrix::value::Matrix;
 use crate::numeric::compile::compile;
 
 impl Matrix {

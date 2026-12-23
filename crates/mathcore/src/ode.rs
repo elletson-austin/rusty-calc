@@ -17,15 +17,15 @@
 
 use std::collections::BTreeSet;
 
-use crate::defined::Definitions;
+use crate::definitions::set::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::compile;
 use crate::numeric::ode::{Method, Rates};
 use crate::numeric::random::Random;
 use crate::numeric::wgsl::{wgsl_rates, wgsl_slope_rates};
-use crate::parametric::split_tuple;
-use crate::vector::VectorField;
+use crate::plot::parametric::split_tuple;
+use crate::vectors::field::VectorField;
 use crate::work_out::{parse_naming_constants, parse_with};
 
 /// The most state variables a system has.
@@ -341,7 +341,7 @@ fn time_of(rates: &[Expr], state: &[String]) -> Result<String> {
 pub fn system_of(text: &str, defs: &Definitions) -> Result<OdeSystem> {
     let name = text.trim();
     let (Some((params, parts)), Some((_, named))) =
-        (defs.vector(name), defs.vector_as(name, crate::defined::Constants::Names))
+        (defs.vector(name), defs.vector_as(name, crate::definitions::set::Constants::Names))
     else {
         return parse_ode_with(text, defs);
     };
@@ -627,5 +627,5 @@ pub fn system_field(system: &OdeSystem) -> Result<VectorField> {
         let at = system.state().iter().position(|s| s == axis).expect("the state is x, y, z: checked above");
         system.rates()[at].clone()
     };
-    crate::vector::from_components(&system.text, axes.iter().map(|a| rate_of(a)).collect())
+    crate::vectors::field::from_components(&system.text, axes.iter().map(|a| rate_of(a)).collect())
 }

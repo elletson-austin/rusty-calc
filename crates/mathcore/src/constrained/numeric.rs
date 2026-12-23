@@ -15,14 +15,12 @@
 //! compared at the two neighbours along the curve (both higher: min, both lower: max,
 //! one each: neither).
 
-use crate::axis::Axis;
 use crate::cas::calculus::diff;
-pub use crate::constrained_exact::{CurveExtremum, curve_test_fails};
-use crate::constrained_exact::{
+pub use crate::constrained::exact::{CurveExtremum, curve_test_fails};
+use crate::constrained::exact::{
     DrawnConstrained, ExactConstrained, constrained_in_window, exact_constrained,
 };
-use crate::defined::Definitions;
-use crate::equation::Equation;
+use crate::definitions::set::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::lang::verdict::Verdict;
@@ -30,6 +28,8 @@ use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::contours::{Segment2, marching_squares};
 use crate::numeric::find_constrained::{ConstrainedScan, Local, Problem, SEEDS_PER_SIDE, find_constrained};
 use crate::numeric::grid::{Grid, linspace};
+use crate::plot::axis::Axis;
+use crate::plot::equation::Equation;
 use crate::work_out::parse_with;
 
 /// Q is "zero" below this fraction of the size of its terms.
@@ -356,7 +356,7 @@ mod tests {
     /// The estimate: seeds × typical steps × eight dual passes × the partials' mean cost.
     #[test]
     fn the_cost_is_seeds_times_steps_times_the_partials() {
-        let surface = crate::equation::parse_equation("z = x^3*y + sin(y)").unwrap();
+        let surface = crate::plot::equation::parse_equation("z = x^3*y + sin(y)").unwrap();
         let c = ConstrainedSurface::new(&surface, "x^2 + y = 1", &Definitions::default()).unwrap();
         let costs = [c.fx.cost(), c.fy.cost(), c.gx.cost(), c.gy.cost()];
         assert!(costs[0] != costs[1] && costs[2] != costs[3], "{costs:?}");

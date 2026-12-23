@@ -2,13 +2,13 @@
 //! equation (parse_tangent_with). The linearization itself, `linearize` and the written-out
 //! `tangent(f, a)`, is in `linearization.rs` (O7b).
 
-use crate::defined::Definitions;
-use crate::equation::{Equation, equation_over, parse_equation_with};
+use crate::definitions::set::Definitions;
+use crate::derivatives::linearization::{linear_expr, number, value_and_slopes};
 use crate::lang::components::split_tuple;
 use crate::lang::error::{MathError, Result};
-use crate::linearization::{linear_expr, number, value_and_slopes};
-use crate::rules::{Argument, TypeRule, result_type};
-use crate::types::{Space, Type};
+use crate::plot::equation::{Equation, equation_over, parse_equation_with};
+use crate::types::rules::{Argument, TypeRule, result_type};
+use crate::types::value::{Space, Type};
 use crate::work_out::parse_with;
 
 const USAGE: &str = "A tangent is written: tangent z = x^2 + y^2 at (1, 2), or tangent y = x^2 at 1";

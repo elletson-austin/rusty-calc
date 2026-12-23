@@ -20,13 +20,13 @@
 
 use std::collections::BTreeSet;
 
-use crate::defined::Definitions;
-use crate::equation::parse_equation_with;
+use crate::definitions::set::Definitions;
 use crate::lang::error::Result;
 use crate::lang::expr::free_vars;
 use crate::ode::{is_ode, parse_ode_with};
-use crate::parametric::{Tuple, is_parametric, parse_tuple_with};
-use crate::types::{Space, Type, set_of};
+use crate::plot::equation::parse_equation_with;
+use crate::plot::parametric::{Tuple, is_parametric, parse_tuple_with};
+use crate::types::value::{Space, Type, set_of};
 use crate::work_out::shape_out::{Value, constant, parse_value_and_inputs};
 use crate::work_out::vector_operation_shape;
 
@@ -68,7 +68,7 @@ pub fn formula_type(text: &str, defs: &Definitions) -> Result<Type> {
         });
     }
     // R3g: a named surface's name, with its range (`S for u from 0 to pi`)
-    if let Some(surface) = crate::parametric::parse_named_surface(text, defs) {
+    if let Some(surface) = crate::plot::parametric::parse_named_surface(text, defs) {
         return Ok(Type::map(Space::reals(2), Space::reals(3).over(set_of(&surface?.components))));
     }
     if text.contains('=') {

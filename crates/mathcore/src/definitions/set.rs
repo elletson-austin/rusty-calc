@@ -15,10 +15,10 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, MAX_DEPTH, MAX_SIZE, depth, size};
 use crate::lang::number::Number;
 use crate::lang::tokenizer::{Tok, tokenize_with};
-use crate::matrix::Matrix;
+use crate::matrix::value::Matrix;
 use crate::numeric::compile::compile;
-use crate::shaped::Shaped;
-use crate::types::{NumberSet, Shape, Space, Type, set_of};
+use crate::types::value::{NumberSet, Shape, Space, Type, set_of};
+use crate::vectors::shaped::Shaped;
 
 /// A constant's value from its worked-out body: exact when its arithmetic is (`a = 1/3`,
 /// `a = 0.1 + 0.2`), otherwise the approximate value (`a = sqrt(2)`, `a = 2*pi`). A body

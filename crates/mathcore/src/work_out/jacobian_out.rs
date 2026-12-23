@@ -16,15 +16,15 @@ use std::collections::BTreeMap;
 
 use super::WorkOut;
 use crate::cas::calculus::substitute_all;
-use crate::field_ops::FieldOp;
-use crate::field_ops::Operand;
 use crate::lang::components::marked_name;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, MAX_SIZE, free_vars, size};
 use crate::lang::syntax::Syntax;
 use crate::lang::tokenizer::UNIT_VECTORS;
-use crate::matrix::Matrix;
-use crate::rules::{Argument, TypeRule, result_type};
+use crate::matrix::value::Matrix;
+use crate::types::rules::{Argument, TypeRule, result_type};
+use crate::vectors::operations::FieldOp;
+use crate::vectors::operations::Operand;
 use crate::work_out::shape_out::{Value, name_of};
 
 const USAGE: &str = "jacobian() is written jacobian(F) for a vector field or function F, \

@@ -15,15 +15,15 @@
 use std::collections::BTreeSet;
 
 use super::{WorkOut, fraction, negated as negated_scalar, read_text};
-use crate::defined::{Definitions, Gives};
-use crate::field_ops::{FieldOp, Operand};
+use crate::definitions::set::{Definitions, Gives};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, MAX_DEPTH, depth, lift_guards};
 use crate::lang::syntax::Syntax;
-use crate::matrix::{Labels, Matrix};
-use crate::rules::{Argument, TypeRule, result_type};
-use crate::shaped::{Shaped, Tag, negated, scaled, scaled_by, sum, unit_vector};
-use crate::types::{Space, Type};
+use crate::matrix::value::{Labels, Matrix};
+use crate::types::rules::{Argument, TypeRule, result_type};
+use crate::types::value::{Space, Type};
+use crate::vectors::operations::{FieldOp, Operand};
+use crate::vectors::shaped::{Shaped, Tag, negated, scaled, scaled_by, sum, unit_vector};
 
 /// The words that take a matrix (Step 9d): `det` and `rank` give a number, the others a matrix.
 pub(crate) const MATRIX_FUNCTIONS: [&str; 5] = ["det", "inverse", "transpose", "rref", "rank"];

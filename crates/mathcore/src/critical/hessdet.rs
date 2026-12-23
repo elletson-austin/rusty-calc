@@ -13,12 +13,12 @@
 
 use crate::cas::calculus::{diff, hessian_det};
 use crate::cas::simplify::simplify;
-use crate::defined::Definitions;
-use crate::equation::{Equation, equation_over, parse_equation_with};
+use crate::definitions::set::Definitions;
 use crate::lang::error::Result;
 use crate::lang::verdict::{CantTell, Verdict};
 use crate::numeric::compile::{Compiled, compile};
-use crate::rules::{TypeRule, result_type};
+use crate::plot::equation::{Equation, equation_over, parse_equation_with};
+use crate::types::rules::{TypeRule, result_type};
 
 /// A surface and its Hessian determinant, for the `hessdet <surface>` plot.
 #[derive(Debug, Clone, PartialEq)]

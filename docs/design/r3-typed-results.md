@@ -116,7 +116,7 @@ there, a test for the cause (not only the case).
 
 ## R3a as built (2026-12-10)
 
-- **`mathcore/src/types.rs`** (rank 0 of the top layer): `NumberSet` (ℤ, ℝ, ℂ), `Shape`
+- **`mathcore/src/types/value.rs`** (rank 0 of the top layer): `NumberSet` (ℤ, ℝ, ℂ), `Shape`
   (`Scalar`, `Vector(n)` with n ≥ 2, `Matrix { rows, columns }`; `Shape::vector(1)` is
   `Scalar`, so equal spaces are one value), `Space` (a set raised to a shape) and `Type`
   (`input: Vec<Space>`, a product, empty for a value; `output: Space`). `Display` writes
@@ -166,7 +166,7 @@ there, a test for the cause (not only the case).
 
 ## R3b as built (2026-12-10)
 
-- **`mathcore/src/rules.rs`** (rank 1 of the top layer): `TypeRule` (grad, div, curl,
+- **`mathcore/src/types/rules.rs`** (rank 1 of the top layer): `TypeRule` (grad, div, curl,
   jacobian, norm, dot, cross, det, rank, inverse, transpose, rref, product, sum,
   difference, evaluate, tangent, hessdet), `Argument` (a type, a name if it has one, and a
   word for its kind), `result_type(rule, args) -> Result<Type, Mismatch>` (the one table;

@@ -15,12 +15,12 @@
 //! changes. A text that needs the definitions to read at all (a defined function with
 //! several arguments, `f(x, 2)`) is compared as its text without spaces.
 
-use crate::axis::Axis;
 use crate::cas::canon::expand;
 use crate::cas::simplify::{Simplified, simplify};
-use crate::equation::infer_output;
 use crate::lang::expr::{Expr, free_vars};
-use crate::parametric::{DEFAULT_T_RANGE, is_parametric, range_texts, split_tuple};
+use crate::plot::axis::Axis;
+use crate::plot::equation::infer_output;
+use crate::plot::parametric::{DEFAULT_T_RANGE, is_parametric, range_texts, split_tuple};
 use crate::work_out::parse;
 
 #[derive(Debug, Clone, PartialEq)]

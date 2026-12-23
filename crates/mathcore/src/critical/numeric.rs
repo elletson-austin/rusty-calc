@@ -11,16 +11,16 @@
 //! numeric and approximate; the range is an argument, never guessed. `.exact()` tries
 //! first to solve ∇f = 0 exactly (`critical_exact.rs`), over the whole plane.
 
-use crate::axis::Axis;
 use crate::cas::calculus::diff;
-use crate::critical_exact::{DrawnPoint, ExactCritical, exact_critical, exact_in_window};
-use crate::equation::Equation;
-use crate::hessdet::{Extremum, test_fails};
+use crate::critical::exact::{DrawnPoint, ExactCritical, exact_critical, exact_in_window};
+use crate::critical::hessdet::{Extremum, test_fails};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
 use crate::lang::verdict::Verdict;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
+use crate::plot::axis::Axis;
+use crate::plot::equation::Equation;
 
 /// A Hessian whose determinant is below this fraction of the scale squared "is zero": the
 /// test says nothing there.

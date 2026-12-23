@@ -18,7 +18,7 @@ use crate::lang::expr::{BinOp, Expr};
 use crate::lang::tokenizer::UNIT_VECTORS;
 use crate::numeric::compile::compile;
 use crate::settled::{check_divisor, settled};
-use crate::types::{Space, Type, set_of};
+use crate::types::value::{Space, Type, set_of};
 
 /// Whether a value is a point or a vector: how it is written says (decision 3), and drawing
 /// is the reason it matters.

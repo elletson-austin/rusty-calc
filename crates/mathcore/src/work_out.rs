@@ -13,8 +13,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::defined::{Constants, Definitions, Gives};
-use crate::field_ops::{FieldOp, Operand, apply};
+use crate::definitions::set::{Constants, Definitions, Gives};
+use crate::derivatives::linearization::tangent_call;
 use crate::lang::analysis::sum_call;
 use crate::lang::components::{MARK, marked_name, rewrite_values};
 use crate::lang::error::{MathError, Result};
@@ -26,8 +26,8 @@ use crate::lang::number::Number;
 use crate::lang::parser::{TOO_DEEP, read};
 use crate::lang::syntax::{Syntax, SyntaxCondition};
 use crate::lang::tokenizer::UNIT_VECTORS;
-use crate::linearization::tangent_call;
 use crate::numeric::compile::compile;
+use crate::vectors::operations::{FieldOp, Operand, apply};
 
 pub(crate) mod call_out;
 mod jacobian_out;
@@ -661,12 +661,12 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
         // written out now, like tangent(): the variables are always written in the call
         return match <[Expr; 3]>::try_from(args) {
             Ok([f, Expr::Var(a), Expr::Var(b)]) => {
-                let way = crate::derivative_paths::path(
-                    crate::derivative_paths::Operation::HessianDeterminant,
-                    crate::derivative_paths::Where::Formula,
-                    crate::derivative_paths::Workload::of(std::slice::from_ref(&f), 2),
+                let way = crate::derivatives::paths::path(
+                    crate::derivatives::paths::Operation::HessianDeterminant,
+                    crate::derivatives::paths::Where::Formula,
+                    crate::derivatives::paths::Workload::of(std::slice::from_ref(&f), 2),
                 );
-                crate::derivative_paths::hessian_det_formula(&f, a.as_str(), b.as_str(), way)
+                crate::derivatives::paths::hessian_det_formula(&f, a.as_str(), b.as_str(), way)
                     .map_err(|e| MathError::at(e.message, pos))
             }
             _ => {
@@ -676,7 +676,7 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
     }
     if name == "taylor" {
         // written out now, like hessdet(): the compiler and diff never see it
-        return crate::taylor::taylor_call(&args).map_err(|e| MathError::at(e.message, pos));
+        return crate::derivatives::taylor::taylor_call(&args).map_err(|e| MathError::at(e.message, pos));
     }
     if name == "integrate" {
         return integrate_call(args, pos);

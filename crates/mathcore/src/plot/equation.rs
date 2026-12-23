@@ -7,13 +7,13 @@
 //!   - 0 or 1 input → y (or x if the input is y: `"y^2"` means x = y^2)
 //!   - 2 inputs → the remaining axis (`"x*y"` means z = x*y)
 
-use crate::axis::Axis;
-use crate::defined::Definitions;
+use crate::definitions::set::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::{Compiled, compile};
-use crate::rules::Argument;
-use crate::types::{Space, Type};
+use crate::plot::axis::Axis;
+use crate::types::rules::Argument;
+use crate::types::value::{Space, Type};
 use crate::work_out::parse_with;
 
 #[derive(Debug, Clone, PartialEq)]

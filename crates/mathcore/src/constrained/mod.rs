@@ -1,0 +1,4 @@
+//! Extrema on a constraint curve, numeric and exact.
+
+pub(crate) mod exact;
+pub(crate) mod numeric;

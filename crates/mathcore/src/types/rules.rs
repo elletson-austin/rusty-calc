@@ -30,7 +30,7 @@
 
 use std::fmt;
 
-use crate::types::{NumberSet, Shape, Space, Type};
+use crate::types::value::{NumberSet, Shape, Space, Type};
 
 /// An operation the table has a rule for: the rule's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

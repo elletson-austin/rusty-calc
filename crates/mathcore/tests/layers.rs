@@ -6,7 +6,7 @@
 use std::path::Path;
 
 /// Each folder, and what it may use besides itself. The top (the files directly in `src/`)
-/// may use everything.
+/// and the feature folders (`FEATURES`) may use everything.
 const LAYERS: [(&str, &[&str]); 4] = [
     ("exact", &[]),
     ("lang", &["exact"]),
@@ -68,53 +68,60 @@ fn the_check_sees_a_path_that_reaches_up() {
 }
 
 // O8d: ranks inside a layer. The folders above are checked by `LAYERS`; this checks the
-// files within the top, and within `numeric/`, where the folder rule can't see a cycle.
+// files of the top (in `src/` or a feature folder), and within `numeric/`, where the folder rule can't see a cycle.
 // A file may import (`crate::…`) only files of lower rank. Ranks come from the imports
 // as they are; the exemption lists (edges that go up or sideways) are empty since O7b,
 // and stay so: an edge that goes up is moved down, never listed. A list may only shrink.
 
-/// The files directly in `src/`. `lib.rs` re-exports everything and is the top.
+/// The top: the files directly in `src/`, and those of the feature folders (O9c), named by
+/// their module path. `lib.rs` re-exports everything and is the top. A feature folder's
+/// `mod.rs` only declares its files, so it has no rank. `ode/solution.rs` and `work_out/`
+/// are the insides of `ode.rs` and `work_out.rs` and count as them.
 const TOP_RANKS: [(&str, u32); 35] = [
-    ("types", 0),
+    ("types::value", 0),
     ("settled", 0),
-    ("jacobian", 0),
-    ("derivative_paths", 1),
-    ("field_ops", 2),
-    ("taylor", 0),
-    ("axis", 0),
-    ("shaped", 1),
-    ("matrix", 1),
-    ("defined", 2),
-    ("eigen", 4),
-    ("matrix_numbers", 2),
-    ("linearization", 0),
+    ("derivatives::jacobian", 0),
+    ("derivatives::paths", 1),
+    ("vectors::operations", 2),
+    ("derivatives::taylor", 0),
+    ("plot::axis", 0),
+    ("vectors::shaped", 1),
+    ("matrix::value", 1),
+    ("definitions::set", 2),
+    ("matrix::eigen", 4),
+    ("matrix::numbers", 2),
+    ("derivatives::linearization", 0),
     ("work_out", 3),
-    ("definitions", 4),
-    ("equation", 5),
-    ("vector", 6),
-    ("parametric", 6),
-    ("sampling", 7),
-    ("tangent", 8),
-    ("restrict", 8),
-    ("hessdet", 8),
-    ("critical_exact", 9),
+    ("definitions::parse", 4),
+    ("plot::equation", 5),
+    ("vectors::field", 6),
+    ("plot::parametric", 6),
+    ("plot::sampling", 7),
+    ("plot::tangent", 8),
+    ("plot::restrict", 8),
+    ("critical::hessdet", 8),
+    ("critical::exact", 9),
     ("exact_points", 8),
-    ("constrained_exact", 9),
-    ("critical", 10),
+    ("constrained::exact", 9),
+    ("critical::numeric", 10),
     ("equilibria", 10),
-    ("constrained", 10),
-    ("meaning", 8),
-    ("solve", 8),
+    ("constrained::numeric", 10),
+    ("plot::meaning", 8),
+    ("solve_call", 8),
     ("ode", 8),
     ("risch_checks", 8),
-    ("typing", 9),
-    ("rules", 1),
+    ("types::formula", 9),
+    ("types::rules", 1),
     ("lib", 11),
 ];
 
 /// (from, to): `from` imports `to`, which is not of lower rank. Remove a line when the
 /// import goes; never add one (give the file a better rank, or move the code).
 const TOP_EXEMPT: [(&str, &str); 0] = [];
+
+/// The folders of `src/` that group the top's files by feature.
+const FEATURES: [&str; 8] =
+    ["constrained", "critical", "definitions", "derivatives", "matrix", "plot", "types", "vectors"];
 
 const NUMERIC_RANKS: [(&str, u32); 17] = [
     ("grid", 1),
@@ -138,30 +145,50 @@ const NUMERIC_RANKS: [(&str, u32); 17] = [
 
 const NUMERIC_EXEMPT: [(&str, &str); 0] = [];
 
-/// The names `source` reaches with `prefix` + name (`crate::` or `crate::numeric::`).
-fn names_after(source: &str, prefix: &str) -> Vec<String> {
-    let mut found: Vec<String> = source
-        .match_indices(prefix)
-        .map(|(at, _)| {
-            let rest = &source[at + prefix.len()..];
-            rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect()
-        })
-        .collect();
-    found.sort();
-    found.dedup();
-    found
+/// The identifier `text` starts with.
+fn word(text: &str) -> &str {
+    let end = text.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+    &text[..end.unwrap_or(text.len())]
 }
 
-/// Every edge (from, to) between files of `dir` (`.rs` files directly in it, `mod.rs`
-/// left out), and the ranks check: panics on a file without a rank, an unreadable import.
-fn file_edges(dir: &Path, prefix: &str, ranks: &[(&str, u32)], folders: &[&str]) -> Vec<(String, String)> {
-    let mut edges = Vec::new();
-    for entry in std::fs::read_dir(dir).expect("the folder exists") {
-        let path = entry.expect("a readable entry").path();
-        let stem = path.file_stem().and_then(|s| s.to_str()).expect("a file name").to_owned();
-        if path.is_dir() || path.extension().is_none_or(|e| e != "rs") || stem == "mod" {
-            continue;
+/// Every `.rs` file of `dir` and of its feature folders, under its module path (`plot::axis`).
+/// `mod.rs` is left out, after checking that it imports nothing.
+fn ranked_files(dir: &Path, features: &[&str]) -> Vec<(String, std::path::PathBuf)> {
+    let mut files = Vec::new();
+    for folder in std::iter::once("").chain(features.iter().copied()) {
+        for entry in std::fs::read_dir(dir.join(folder)).expect("the folder exists") {
+            let path = entry.expect("a readable entry").path();
+            if path.is_dir() || path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let stem = path.file_stem().and_then(|s| s.to_str()).expect("a file name");
+            if stem == "mod" {
+                let source = std::fs::read_to_string(&path).expect("a readable file");
+                assert!(
+                    folder.is_empty() || !source.contains("use "),
+                    "{} only declares its files",
+                    path.display()
+                );
+                continue;
+            }
+            let name = if folder.is_empty() { stem.to_owned() } else { format!("{folder}::{stem}") };
+            files.push((name, path));
         }
+    }
+    files
+}
+
+/// Every edge (from, to) between the ranked files of `dir`, and the ranks check: panics on a
+/// file without a rank, an unreadable import.
+fn file_edges(
+    dir: &Path,
+    prefix: &str,
+    ranks: &[(&str, u32)],
+    features: &[&str],
+    skipped: &[&str],
+) -> Vec<(String, String)> {
+    let mut edges = Vec::new();
+    for (stem, path) in ranked_files(dir, features) {
         assert!(
             ranks.iter().any(|(name, _)| *name == stem),
             "{} has no rank: add it to the ranks in tests/layers.rs, above the files it imports \
@@ -169,13 +196,26 @@ fn file_edges(dir: &Path, prefix: &str, ranks: &[(&str, u32)], folders: &[&str])
             path.display()
         );
         let source = std::fs::read_to_string(&path).expect("a readable file");
-        for name in names_after(&source, prefix) {
+        // a relative path would reach a file of the folder unseen
+        assert!(
+            !stem.contains("::")
+                || source.matches("super::").count() == source.matches("use super::*;").count(),
+            "{} reaches a file with `super::`: write `crate::…`",
+            path.display()
+        );
+        for (at, _) in source.match_indices(prefix) {
+            let mut rest = &source[at + prefix.len()..];
+            let mut name = word(rest).to_owned();
+            if features.contains(&name.as_str()) {
+                rest = rest[name.len()..].strip_prefix("::").unwrap_or_default();
+                name = format!("{name}::{}", word(rest));
+            }
             assert!(
-                !name.is_empty(),
-                "{} has a `{prefix}{{…}}` import, which layers.rs can't read: write one `use` per module",
+                !name.is_empty() && !name.ends_with("::"),
+                "{} has a `{prefix}…{{…}}` import, which layers.rs can't read: write one `use` per module",
                 path.display()
             );
-            if name == stem || folders.contains(&name.as_str()) {
+            if name == stem || skipped.contains(&name.as_str()) {
                 continue;
             }
             assert!(
@@ -193,9 +233,16 @@ fn rank_of(ranks: &[(&str, u32)], name: &str) -> u32 {
     ranks.iter().find(|(n, _)| *n == name).map(|(_, r)| *r).expect("a ranked file")
 }
 
-fn check_ranks(dir: &str, prefix: &str, ranks: &[(&str, u32)], exempt: &[(&str, &str)], folders: &[&str]) {
+fn check_ranks(
+    dir: &str,
+    prefix: &str,
+    ranks: &[(&str, u32)],
+    exempt: &[(&str, &str)],
+    features: &[&str],
+    skipped: &[&str],
+) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(dir);
-    let edges = file_edges(&path, prefix, ranks, folders);
+    let edges = file_edges(&path, prefix, ranks, features, skipped);
     for (from, to) in &edges {
         let listed = exempt.iter().any(|(f, t)| f == from && t == to);
         assert!(
@@ -213,17 +260,18 @@ fn check_ranks(dir: &str, prefix: &str, ranks: &[(&str, u32)], exempt: &[(&str, 
         );
     }
     for (name, _) in ranks {
-        assert!(path.join(format!("{name}.rs")).exists(), "{name} is ranked but is not a file of {dir}/");
+        let file = format!("{}.rs", name.replace("::", "/"));
+        assert!(path.join(file).exists(), "{name} is ranked but is not a file of {dir}/");
     }
 }
 
 #[test]
 fn top_level_files_import_only_lower_ranks() {
-    let folders = ["cas", "exact", "lang", "numeric"];
-    check_ranks("", "crate::", &TOP_RANKS, &TOP_EXEMPT, &folders);
+    let skipped = ["cas", "exact", "lang", "numeric"];
+    check_ranks("", "crate::", &TOP_RANKS, &TOP_EXEMPT, &FEATURES, &skipped);
 }
 
 #[test]
 fn numeric_files_import_only_lower_ranks() {
-    check_ranks("numeric", "crate::numeric::", &NUMERIC_RANKS, &NUMERIC_EXEMPT, &[]);
+    check_ranks("numeric", "crate::numeric::", &NUMERIC_RANKS, &NUMERIC_EXEMPT, &[], &[]);
 }

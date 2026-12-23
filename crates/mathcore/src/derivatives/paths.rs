@@ -18,7 +18,7 @@
 //! where a path would print a different (equal) form, that row stays `Direct`.
 
 use crate::cas::calculus::{diff, hessian_det};
-use crate::jacobian;
+use crate::derivatives::jacobian;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, size};
 use crate::numeric::compile::{Compiled, compile};

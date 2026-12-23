@@ -2,10 +2,10 @@
 //! camera's). Moved out of ode.rs, which reached its length cap.
 
 use super::{OdeSystem, PHASE_USAGE};
-use crate::defined::Definitions;
+use crate::definitions::set::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::numeric::ode::{MAX_STEPS, Method};
-use crate::parametric::{number_in, range_texts_in, split_tuple};
+use crate::plot::parametric::{number_in, range_texts_in, split_tuple};
 
 /// The step size h when none is given.
 pub const DEFAULT_STEP: f64 = 0.01;

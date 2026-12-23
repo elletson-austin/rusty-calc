@@ -17,12 +17,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::shape_out::{MATRIX_FUNCTIONS, Value, parse_value};
 use super::{WorkOut, parse_keeping, read_text};
 use crate::cas::calculus::substitute_all;
-use crate::defined::{Definitions, Gives, Input, MatrixParameters, Resolved, occurrences};
+use crate::definitions::set::{Definitions, Gives, Input, MatrixParameters, Resolved, occurrences};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, MAX_DEPTH, MAX_SIZE, depth, free_vars, size};
 use crate::lang::syntax::{MAX_MATRIX, Syntax, SyntaxCondition};
-use crate::matrix::Matrix;
-use crate::shaped::{Shaped, Tag};
+use crate::matrix::value::Matrix;
+use crate::vectors::shaped::{Shaped, Tag};
 
 /// The letters that name an entry's row and column in its hidden name: one per index up to
 /// `MAX_MATRIX`.

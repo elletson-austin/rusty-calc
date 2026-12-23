@@ -28,11 +28,11 @@ use std::collections::BTreeMap;
 use crate::cas::calculus::{diff, substitute_all};
 use crate::cas::simplify::simplify;
 use crate::cas::stationary::{MAX_STATIONARY_POINTS, index_names, solve_stationary};
+use crate::critical::hessdet::{Extremum, test_fails};
 pub use crate::exact_points::INDEX_TRIES;
 use crate::exact_points::{
     conditions_of, defined_at, every_point, in_window, indices_of, ordered, outcomes_at, place, sign_how,
 };
-use crate::hessdet::{Extremum, test_fails};
 use crate::lang::error::Result;
 use crate::lang::expr::{BinOp, Expr};
 use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};

@@ -1,6 +1,6 @@
 # Derivatives: dual numbers, and the Jacobian chosen by measurement
 
-Status: D1 (dual numbers) built; D2 (the Jacobian) built 2026-12-05: `jacobian(…)` and a J path for every derivative, chosen per operation by measurement (decision 6), except the display-column row (see "D2 as built") · Front: D · Touches: mathcore (numeric/compile.rs, numeric/dual.rs, cas/calculus.rs, equation.rs, tangent.rs), render (gradient arrows, readout)
+Status: D1 (dual numbers) built; D2 (the Jacobian) built 2026-12-05: `jacobian(…)` and a J path for every derivative, chosen per operation by measurement (decision 6), except the display-column row (see "D2 as built") · Front: D · Touches: mathcore (numeric/compile.rs, numeric/dual.rs, cas/calculus.rs, plot/equation.rs, plot/tangent.rs), render (gradient arrows, readout)
 Dates: decided 2026-11-24/25
 Checked by: `mathcore/tests/dual.rs`, `derivative_paths.rs`, `calculus.rs` (`derivatives_match_finite_differences`), `compile.rs`, `equation.rs`; `properties.rs` (`dual_numbers_agree_with_diff`, `diff_matches_finite_differences`, `mixed_partials_commute`); `stress.rs` (the stack of `hessdet` and parsing, "derivative's stack"). `derivative_paths.rs`, `properties.rs` (`derivative_paths_agree`), `stress.rs` (`the_jacobian_path_of_the_hessian_determinant_fits_half_the_stack`), `document/tests/matrix_values.rs` (D2).
 
@@ -146,7 +146,7 @@ J of a field ℝ² → ℝ² is ℝ² → ℝ^(2×2)). The operations it unifies
 Built as decision 6 revised it: a J path beside every derivative operation, one table that
 picks, a benchmark that sets the table.
 
-- **Code.** `mathcore/src/jacobian.rs`: `partials` (the raw grid of `diff`s, bounded by
+- **Code.** `mathcore/src/derivatives/jacobian.rs`: `partials` (the raw grid of `diff`s, bounded by
   `MAX_JACOBIAN_NODES` = `MAX_SIZE`: refused with "too big", never waited for) and `at`
   (J(p) by one dual pass per output). `Matrix::jacobian` makes it a matrix value with every
   entry's guards collected. `derivative_paths.rs`: `Operation`, `Path::{Direct, Jacobian}`,

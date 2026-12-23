@@ -26,7 +26,7 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, mentions, size};
 use crate::lang::syntax::MAX_MATRIX;
 use crate::settled::{check_divisor, settled};
-use crate::types::{Space, Type, set_of};
+use crate::types::value::{Space, Type, set_of};
 
 /// An m × n matrix of scalar entries, 1 to `MAX_MATRIX` each way, and the conditions its
 /// entries hold under (`inverse`'s `{det ≠ 0}`).
@@ -124,7 +124,7 @@ impl Matrix {
         if parts.is_empty() || vars.is_empty() {
             return Err(MathError::new("jacobian needs at least one function and one variable"));
         }
-        Matrix::new(crate::jacobian::partials(parts, vars)?)
+        Matrix::new(crate::derivatives::jacobian::partials(parts, vars)?)
     }
 
     /// The rows, each a list of entries.

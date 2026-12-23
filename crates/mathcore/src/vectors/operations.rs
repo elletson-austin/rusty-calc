@@ -16,14 +16,14 @@
 use std::collections::BTreeMap;
 
 use crate::cas::calculus::substitute_all;
-use crate::derivative_paths::{
+use crate::derivatives::paths::{
     Operation, Where, Workload, curl_formula, divergence_formula, gradient_formula, path,
 };
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, Func};
-use crate::rules::{Argument, TypeRule, result_type};
 use crate::settled::{settled, sum_of};
-use crate::types::{Space, Type};
+use crate::types::rules::{Argument, TypeRule, result_type};
+use crate::types::value::{Space, Type};
 
 /// The operations, in the order `HELP` lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

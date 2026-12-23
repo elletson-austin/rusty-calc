@@ -11,13 +11,13 @@
 
 use std::collections::BTreeMap;
 
-use crate::axis::{Axis, Point};
 use crate::cas::calculus::substitute_all;
-use crate::defined::Definitions;
+use crate::definitions::set::Definitions;
 pub use crate::lang::components::split_tuple;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
 use crate::numeric::compile::{Compiled, compile};
+use crate::plot::axis::{Axis, Point};
 use crate::work_out::parse_with;
 
 /// t's range when none is given. Most coursework curves (circles, helices, cycloids)

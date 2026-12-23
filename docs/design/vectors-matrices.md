@@ -91,7 +91,7 @@ Chosen by Claude as recommended, the user not objecting (change freely):
 
 Built in four commits; what differs from the design, and what was found:
 
-- **Shapes.** `mathcore/src/shaped.rs`: `Shaped { tag: Tag{Point, Vector}, parts }`, 2 or 3
+- **Shapes.** `mathcore/src/vectors/shaped.rs`: `Shaped { tag: Tag{Point, Vector}, parts }`, 2 or 3
   entries, each settled by `field_ops::settled`; above `Expr`. `work_out/shape_out.rs` reads
   a value (`WorkOut::value`, `parse_shaped`); `needs_shape` decides when. The scalar path
   `expr()` is unchanged and says "not a number" for a tuple, a hat or a shaped name.
@@ -137,7 +137,7 @@ operations of the design but `eigen`. Drawing one is 9e: a matrix definition row
   and 8 columns (lang/syntax.rs); the stress case holds 8×8 matrices of symbols to the half
   stack. `det`, `inverse`, `transpose`, `rref`, `rank` are function words (the tokenizer's
   `CALCULUS`) and reserved names.
-- **Values.** `mathcore/src/matrix.rs` (top, rank 1): `Matrix { rows, conditions }`, entries
+- **Values.** `mathcore/src/matrix/value.rs` (top, rank 1): `Matrix { rows, conditions }`, entries
   settled like a point's coordinates; `Value::Matrix` in `work_out/shape_out.rs`;
   `Resolved::Matrix`, `Definitions::matrix(name)`, `matrices()`. A defined matrix is constant
   (sliders substitute their value). `parse_matrix(text, defs)` is the public reading (letters
@@ -207,7 +207,7 @@ here too, as a drawing; its operation `eigen(A)` is 9f).
   matrix is its default drawing, the moved grid (`PlotKind::Grid`); `morph s` is `PlotKind::Morph`,
   `eigen` is `PlotKind::Eigen`. All three are `Source::Matrix(MatrixDraw)`
   (`document/src/matrix_plot.rs`): the entries as numbers (`Matrix::numbers`, new in
-  `mathcore/src/matrix_numbers.rs`), the view (`Grid`, `Morph { slider, t }`, `Eigen { lines }`) and
+  `mathcore/src/matrix/numbers.rs`), the view (`Grid`, `Morph { slider, t }`, `Eigen { lines }`) and
   a `note`. `draw_shaped` moved from `reading.rs` to `shaped_plot.rs` (reading.rs was at its cap)
   and now covers matrices. `morph` and `eigen` and `grid` are reserved names (the kind names).
 - **`morph s`, not `morph t`.** `t` is one of the four variable names (`x y z t`) and can't be

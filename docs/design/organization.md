@@ -650,7 +650,7 @@ are out because `x1` reads as `x·1`: such a name could never be printed and rea
 
 From a conversation about where the project goes (motive: completeness, `cas/decisions.md`
 decision 4: three kinds of answer, four reasons for "can't tell"). O9a and O9b are built
-(`verdict.md`), O9d and O9f C too (below); O9c is still to be asked.
+(`verdict.md`), O9c, O9d and O9f C too (below).
 
 **Accepted by the user:**
 - O9a: one answer type, `Verdict<T>`: found (exact or approximate; all of them or only
@@ -666,7 +666,7 @@ decision 4: three kinds of answer, four reasons for "can't tell"). O9a and O9b a
 - O9c: mathcore's flat top level (31 files): feature pairs (`critical`/`critical_exact`,
   `constrained`/`constrained_exact`, `matrix`/`matrix_numbers`) and two `solve.rs` (the
   top's numeric one and `cas/solve.rs`). How far to go (a rename, or folders per
-  feature) is still to be asked.
+  feature) is still to be asked. **Decided 2026-12-22: folders per feature; built** ("O9c as built").
 - O9d: one module per command (as `steps.rs`, `critical_points.rs`,
   `constrained_extrema.rs` already are), so `commands.rs` becomes a thin table; the
   document crate's files are near the 800-line cap.
@@ -748,6 +748,32 @@ whose coordinates it can write), definite integrals (half "not shown continuous"
 `e^(bx) = c + ax` (Lambert W). A quintic is "exact, some": its factor is left unsolved.
 "approx, all" is empty by design: a numeric
 search never proves it saw every root.
+
+**O9c as built (2026-12-22):** folders per feature at mathcore's top (the user's choice). A
+mechanical move; `lib.rs`'s public names are unchanged. This replaces the flat map of the top
+in "O7a as built". Each `mod.rs` only declares its files, so every import names the file.
+
+| folder (`mathcore/src/`) | files (the old name where it changed) |
+|---|---|
+| `plot/` | `axis`, `equation`, `parametric`, `restrict`, `tangent`, `sampling`, `meaning` |
+| `definitions/` | `set` (`defined.rs`), `parse` (`definitions.rs`) |
+| `types/` | `value` (`types.rs`), `rules`, `formula` (`typing.rs`) |
+| `derivatives/` | `jacobian`, `paths` (`derivative_paths.rs`), `linearization`, `taylor` |
+| `vectors/` | `shaped`, `field` (`vector.rs`), `operations` (`field_ops.rs`) |
+| `matrix/` | `value` (`matrix.rs`), `numbers` (`matrix_numbers.rs`), `eigen` |
+| `critical/` | `numeric` (`critical.rs`), `exact` (`critical_exact.rs`), `hessdet` |
+| `constrained/` | `numeric` (`constrained.rs`), `exact` (`constrained_exact.rs`) |
+
+Left at the top: `work_out` and `ode` (a file with its own subfolder already), `equilibria`
+(one file for both its methods), `exact_points` (shared by critical, constrained and
+equilibria), `settled` (the lowest helper, used by several folders), `solve_call`
+(`solve.rs`, renamed so it isn't taken for `cas/solve.rs`) and `risch_checks` (tests).
+
+`tests/layers.rs` ranks files by module path (`plot::axis`), with the ranks they had and no
+exemptions; it rejects `super::` and grouped `crate::folder::{…}` imports in a feature
+folder, which it couldn't follow. The ranks are per file, not per folder: seen as wholes,
+folders import each other both ways (`definitions/parse` uses `work_out`, which uses
+`definitions/set`, which holds `matrix/value`), as the files did before.
 
 **Was undecided (2026-12-06), as discussed then:**
 - O9e: new kinds of object inside `Expr` or beside it (as matrices and points are). A

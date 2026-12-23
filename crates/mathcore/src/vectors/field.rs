@@ -10,12 +10,12 @@
 //! The text side, `.x` and the hidden component functions, is `lang/components.rs`.
 //! text is rewritten before it.
 
-use crate::axis::Axis;
-use crate::defined::Definitions;
-use crate::equation::Equation;
+use crate::definitions::set::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
+use crate::plot::axis::Axis;
+use crate::plot::equation::Equation;
 
 /// If `text` is one call of a vector field, `F(1, 2, 3)`, as a whole: its name and how many
 /// components it has. What `show` prints as a vector.

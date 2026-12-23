@@ -55,7 +55,7 @@ inlined (a slider works: the line is worked out again when it moves), 0 ≤ n �
 variable only; the multivariable Taylor polynomial waits for Step 9. Plotted beside f
 like any function; the error f − taylor is an ordinary expression.
 
-**7b as built (2026-12-04).** `mathcore/src/taylor.rs` (top, rank 0 in `tests/layers.rs`:
+**7b as built (2026-12-04).** `mathcore/src/derivatives/taylor.rs` (top, rank 0 in `tests/layers.rs`:
 it imports nothing above `cas/` and `numeric/`, so `work_out` may import it without an
 exemption); `work_out.rs` only dispatches. Coefficient k is `diff` applied k times, put
 at a (`substitute`), divided by k! and simplified; the sum is built as a tree, not
@@ -120,7 +120,7 @@ curves are `solve(f = g, x)`. Dots on the plot: later. Interval arithmetic's gua
 `roots in -5 ≤ x ≤ 5, approximate: x ≈ 0.7390851332` (ten significant digits; `no roots
 found in 1 ≤ x ≤ 3, approximate` when the search sees none). The root finder is
 `numeric/find_roots.rs` (rank 3 in `tests/layers.rs`; `find_roots(&Compiled, lo, hi)`),
-the fallback is wired in the top-level `solve.rs` (`solve_in(text, defs, view)`;
+the fallback is wired in the top-level `solve_call.rs` (`solve_in(text, defs, view)`;
 `solve_with` is `solve_in` with no view), so `cas/` never uses `numeric/`. It samples
 4001 points; bisects each sign change (60 halvings) and polishes by Newton on
 `eval_jvp`'s slope while it stays in the bracket; drops a "root" whose value did not come

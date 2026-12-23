@@ -13,8 +13,8 @@
 //! the ones listed after it:
 //!
 //! ```text
-//! (top)     work_out, definitions, equation, parametric, restrict, tangent, hessdet, critical,
-//!           meaning, sampling: what the user asks for, using the pieces below
+//! (top)     work_out, and a folder per feature (definitions/, plot/, critical/, constrained/,
+//!           derivatives/, vectors/, matrix/, types/): what the user asks for, using the pieces below
 //! numeric/  compile, quadrature, special, grid, ticks, contours (the levels)
 //! cas/      canon, simplify, factor, poly, apart, linear, modular, calculus
 //! lang/     error, number, expr, tokenizer, syntax, parser
@@ -30,41 +30,22 @@ mod exact;
 mod lang;
 mod numeric;
 
-mod axis;
 mod constrained;
-mod constrained_exact;
 mod critical;
-mod critical_exact;
-mod defined;
 mod definitions;
-mod derivative_paths;
-mod eigen;
-mod equation;
+mod derivatives;
 mod equilibria;
 mod exact_points;
-mod field_ops;
-mod hessdet;
-mod jacobian;
-mod linearization;
 mod matrix;
-mod matrix_numbers;
-mod meaning;
 mod ode;
-mod parametric;
-mod restrict;
-mod rules;
-mod sampling;
+mod plot;
 mod settled;
-mod shaped;
-mod taylor;
+mod solve_call;
 mod types;
-mod typing;
+mod vectors;
 
 #[cfg(test)]
 mod risch_checks;
-mod solve;
-mod tangent;
-mod vector;
 mod work_out;
 
 pub use cas::apart::{MAX_APART_DEGREE, apart};
@@ -125,60 +106,60 @@ pub use ode::{
     Solution, is_ode, parse_ode_with, parse_solution_with, particle_flow, plane_field, seed_points,
     system_field, system_of,
 };
-pub use solve::{NumericRoots, Solved, solve_in, solve_with, solved_pieces};
+pub use solve_call::{NumericRoots, Solved, solve_in, solve_with, solved_pieces};
 
-pub use axis::{Axis, Point};
-pub use constrained::{
-    CURVE_SAMPLES, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, CurveExtremum, SingularPoint,
-    constrained_word, curve_test_fails,
-};
-pub use constrained_exact::{
+pub use constrained::exact::{
     ConstrainedKind, DrawnConstrained, ExactConstrained, ExactConstrainedOutcome, ExactConstrainedPoint,
     exact_constrained,
 };
-pub use critical::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
-pub use critical_exact::{
+pub use constrained::numeric::{
+    CURVE_SAMPLES, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, CurveExtremum, SingularPoint,
+    constrained_word, curve_test_fails,
+};
+pub use critical::exact::{
     DrawnPoint, ExactCritical, ExactOutcome, ExactPoint, INDEX_TRIES, exact_critical, exact_in_window,
 };
-pub use defined::Definitions;
-pub use definitions::{
+pub use critical::hessdet::{Extremum, Hessdet, if_critical, parse_hessdet_with, test_fails};
+pub use critical::numeric::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
+pub use definitions::parse::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
-pub use derivative_paths::{
+pub use definitions::set::Definitions;
+pub use derivatives::jacobian::{MAX_JACOBIAN_NODES, at as jacobian_at, partials as jacobian_partials};
+pub use derivatives::linearization::linearize;
+pub use derivatives::paths::{
     CompiledPartials, FIELD_POINT_CROSSOVER, Operation, POINT_CROSSOVER, Path, Where, Workload, curl_at,
     curl_formula, directional_at, divergence_at, divergence_formula, gradient_at, gradient_formula,
     hessian_det_formula, hessian_formula, path, tangent_at,
 };
-pub use eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
-pub use equation::{Equation, graph_of, parse_equation, parse_equation_with};
+pub use derivatives::taylor::{MAX_TAYLOR_ORDER, taylor};
 pub use equilibria::{
     Direction, Equilibria, EquilibriumKind, ExactEquilibria, ExactEquilibrium, ExactEquilibriumOutcome,
     FoundEquilibria, FoundEquilibrium, MAX_SEPARATRIX_SADDLES, MAX_SEPARATRIX_STEPS, Separatrix, Stability,
 };
 pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS};
-pub use hessdet::{Extremum, Hessdet, if_critical, parse_hessdet_with, test_fails};
-pub use jacobian::{MAX_JACOBIAN_NODES, at as jacobian_at, partials as jacobian_partials};
-pub use linearization::linearize;
-pub use matrix::Matrix;
-pub use meaning::{Meaning, meaning};
-pub use parametric::{
+pub use matrix::eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
+pub use matrix::value::Matrix;
+pub use plot::axis::{Axis, Point};
+pub use plot::equation::{Equation, graph_of, parse_equation, parse_equation_with};
+pub use plot::meaning::{Meaning, meaning};
+pub use plot::parametric::{
     DEFAULT_T_RANGE, Parametric, ParametricSurface, Tuple, is_parametric, parse_named_surface,
     parse_parametric_with, parse_tuple_with, range_as_guards, split_tuple,
 };
-pub use restrict::{
+pub use plot::restrict::{
     CompiledRestriction, MAX_COMPARISONS, MAX_RESTRICTIONS, Restriction, parse_restrictions,
     split_restrictions,
 };
-pub use rules::{Argument, Mismatch, TypeRule, result_type};
-pub use sampling::{
+pub use plot::sampling::{
     ContourLevel, FieldSamples, Segment3, sample_contours, sample_curve, sample_field, sample_parametric,
     sample_parametric_surface, sample_surface,
 };
-pub use shaped::{Shaped, Tag};
-pub use tangent::{Tangent, parse_tangent_with, split_tangent_text};
-pub use taylor::{MAX_TAYLOR_ORDER, taylor};
-pub use types::{NumberSet, Shape, Space, Type};
-pub use typing::formula_type;
-pub use vector::{VectorField, gradient_field, vector_call, vector_field, vector_operation_value};
+pub use plot::tangent::{Tangent, parse_tangent_with, split_tangent_text};
+pub use types::formula::formula_type;
+pub use types::rules::{Argument, Mismatch, TypeRule, result_type};
+pub use types::value::{NumberSet, Shape, Space, Type};
+pub use vectors::field::{VectorField, gradient_field, vector_call, vector_field, vector_operation_value};
+pub use vectors::shaped::{Shaped, Tag};
 pub use work_out::shape_out::{parse_matrix, parse_shaped};
 pub use work_out::{field_operation, parse, parse_naming_constants, parse_with};

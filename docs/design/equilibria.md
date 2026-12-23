@@ -1,6 +1,6 @@
 # Equilibria of a system
 
-Status: decided (2026-12-11, 2026-12-21); being built (round 21) · Front: S (ODEs, with R) · Touches: mathcore (the top: `equilibria.rs`, reusing `cas/stationary.rs`, `numeric/find_critical.rs`, `jacobian.rs`, `eigen.rs`, `exact_points.rs`), document (the `equilibria` line and its deeper lines, the `equilibria(…)` command, help), render (dots, labels, eigenvector lines, separatrices), app (the row's "+" menu, the display column)
+Status: decided (2026-12-11, 2026-12-21); being built (round 21) · Front: S (ODEs, with R) · Touches: mathcore (the top: `equilibria.rs`, reusing `cas/stationary.rs`, `numeric/find_critical.rs`, `derivatives/jacobian.rs`, `matrix/eigen.rs`, `exact_points.rs`), document (the `equilibria` line and its deeper lines, the `equilibria(…)` command, help), render (dots, labels, eigenvector lines, separatrices), app (the row's "+" menu, the display column)
 Dates: decided by the user 2026-12-11 (written both ways, classification) and 2026-12-21 (linear centers, the mockup's three levels)
 
 The equilibria of a system x′ = f(x, y), y′ = g(x, y): the points where F = (f, g) = 0,

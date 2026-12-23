@@ -1,6 +1,6 @@
 # One answer type: `Verdict<T>` (O9a, with O9f A and O9b)
 
-Status: done 2026-12-22 (O9a, O9f A, O9b) · Front: O · Touches: mathcore (lang/verdict.rs, cas/risch/, cas/integrate.rs, cas/solve*.rs, cas/system.rs, cas/stationary.rs, cas/words.rs, the top's solve.rs, hessdet.rs, critical*.rs, constrained*.rs, equilibria.rs, exact_points.rs, work_out.rs), document (the rows that show answers), app (solved_math.rs), render (the exact points it draws)
+Status: done 2026-12-22 (O9a, O9f A, O9b) · Front: O · Touches: mathcore (lang/verdict.rs, cas/risch/, cas/integrate.rs, cas/solve*.rs, cas/system.rs, cas/stationary.rs, cas/words.rs, the top's solve_call.rs, critical/, constrained/, equilibria.rs, exact_points.rs, work_out.rs), document (the rows that show answers), app (solved_math.rs), render (the exact points it draws)
 Dates: accepted 2026-12-06 (O9a), 2026-12-10 (O9f A), 2026-12-22 (O9b: a report); designed 2026-12-22
 Checked by: `mathcore/tests/verdict.rs`; the regression tests (printed answers unchanged); `mathcore/tests/completeness.rs` (O9b's report)
 
@@ -146,7 +146,7 @@ What differs from the design:
   factor) and `Whole(Expr)` (the families' whole number: ` {n in Z}` as text, `, n ∈ ℤ` as
   math). Text and math differed there already; `Whole` keeps both. The pieces are in
   `cas/words.rs` (which also holds `Display` for `Solutions` and `SystemSolutions`);
-  `solved_pieces(&Verdict<Solved>)` in the top's `solve.rs` is what the app calls. The app's
+  `solved_pieces(&Verdict<Solved>)` in the top's `solve_call.rs` is what the app calls. The app's
   `solved_math.rs` (210 → 63 lines) only sets each piece; an answer of one piece of words
   (numeric roots, "none", why) is set as those words alone, as before.
 - **Equilibria's "none"** is shown in the document as an empty exact list (the row's
