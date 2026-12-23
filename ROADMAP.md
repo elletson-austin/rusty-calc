@@ -7,11 +7,11 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-22)
 
-**Next:** an extreme code review of rounds 21–22 (the user's); then the open questions in
-Todos ("For the user to decide").
-Most recent (rounds 21–22, merged 2026-12-22): equilibria with eigenvectors and
-separatrices; F(1, 2) a vector; g(A) = A*A; exact definite rationals; unwound rootsum logs;
-trig powers beyond I2; C5 (sin² + cos² = 1, logs combine); 20k proptests 1097 → 280 s.
+**Next:** round 24 (S3 3-variable equilibria, S4 more than two variables, P polish);
+the open questions in Todos ("For the user to decide").
+Most recent (round 23, merged 2026-12-22): O9 finished: one answer type `Verdict<T>`
+(O9a), a completeness report (O9b), mathcore's top in folders (O9c), one module per
+command (O9d), binders' rules in one home (O9f C; a capture bug fixed).
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** guards decided by intervals (round 20); C5 trig identities and logs of
@@ -21,8 +21,8 @@ What each front offers next, alphabetically (details under "Fronts"):
   D2b (round 19): div/curl past 256 points built once. Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
-- **O, organization:** the 2026-12-02 review's O7/O8 items done; O8j's first full run
-  (2026-12-20): mathcore's and document's gaps tested, render/typeset/app's not yet.
+- **O, organization:** O7/O8 done; O9 done (round 23: `verdict.md`, organization.md
+  "O9"). Next: O8j's render/typeset/app gaps; O9b's weak areas (constrained, equilibria).
 - **I, integration:** I2 and its sequel (round 22); I3 the Risch algorithm through I3i
   (`cas/i3-risch.md`: rationals, ln/atan/exp towers, rootsums evaluated, unwound logs);
   exact definite rationals (round 21). Next: a polynomial times sec²/tan² by parts.
@@ -240,6 +240,10 @@ details are.
   mathcore's top level, O9d one module per command. Decided 2026-12-10: O9e `Expr`
   stays a scalar (other types beside it); O9f `Condition` in its own file (done), binding
   in one home with a no-capture property (next), "none found" goes to `Verdict` (with O9a).
+  Done 2026-12-22, round 23: O9a with O9f A
+  (`verdict.md`: `lang/verdict.rs`, solve's words in `cas/words.rs`), O9b (a report each
+  run, the user's choice: `tests/completeness.rs`), O9c (folders per feature, the user's
+  choice; "O9c as built"), O9d (`commands/`), O9f C (`lang/binding.rs`).
 - Touches: the docs, the Cargo workspace, tests.
 
 **R: The model, operations vs plotting** (the user's design) → `docs/design/the-model.md`

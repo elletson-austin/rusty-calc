@@ -33,7 +33,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       numeric critical points print "critical points in …:" (`document/src/critical_points.rs`);
       both should say "found" (constrained extrema and the "none found" cases already do).
       Then audit every message that states an answer.
-- [ ] Every "can't tell" names its reason (decision 4's four: undecidable, unknown, too
+- [x] (round 23, O9a: `Verdict`'s `Reason`; `verdict.md`) Every "can't tell" names its reason (decision 4's four: undecidable, unknown, too
       costly, outside the scope). Start with Risch's `Undecided` (`cas/risch/convert.rs`);
       a first reading: `Trig`, `Root`, `InverseWithRoot`, `Function`, `Letter`, `Relation`,
       `Cancellation`, `Residues` are outside the scope; `TooBig` too costly; `Constant`
@@ -335,15 +335,25 @@ restricted lines; a constant row captioned ℝ; "+" search guards from the showi
       an unwound log along the path. Build it (2026-12-21; round 21).
 - [x] Round 21: equilibria whose linearization is a center say "linear center: can't
       tell", with the reason (2026-12-21)
-- [ ] Round 21: eigenvector and separatrix lines use fixed orange/blue (the mockup's), so
-      their legend swatch (the line's colour) doesn't match. Follow the line's colour?
-- [ ] Round 21: a family's equilibrium kinds print "stable spiral …; or saddle …" without
-      which index gives which (critical points do the same)
-- [ ] Round 22, C5's open questions: double angles and sin(−x) = −sin x; 1 + tan² = sec²
-      and cosh² − sinh² = 1; reduce a whole quotient (cos²x/(1 − sin x) = 1 + sin x);
-      a lone `ln(1/3)` as `-ln(3)`; `x*ln(2) + x*ln(3)` → `x*ln(6)`
+- [x] Round 21: eigenvector and separatrix lines use fixed orange/blue (the mockup's), so
+      their legend swatch (the line's colour) doesn't match. Follow the line's colour? Yes
+      (2026-12-22; round 24's S3)
+- [x] Round 21: a family's equilibrium kinds print "stable spiral …; or saddle …" without
+      which index gives which (critical points do the same). Leave as is (2026-12-22)
+- [ ] Round 22, C5's open questions: double angles and sin(−x) = −sin x (picked
+      2026-12-22, round 24's P); not picked: 1 + tan² = sec² and cosh² − sinh² = 1;
+      reduce a whole quotient (cos²x/(1 − sin x) = 1 + sin x); a lone `ln(1/3)` as
+      `-ln(3)`; `x*ln(2) + x*ln(3)` → `x*ln(6)`
+- [ ] Round 23 (O9a): should a "can't tell" show as an answer row with its reason, instead
+      of today's ⚠ error? (A recommends yes, later.) Should solve's refusals still errors
+      ("numbers too big", parameter refusals, "too many special cases") become can't tell,
+      with a wider numeric fallback? Not migrated: equilibria's `LinearCenter`/`Degenerate`
+      kinds. `tests/completeness.rs` adds ~3 s to the fast tier: fine, or behind slow-tests?
+- [ ] Round 23 (O9f C): should a root sum whose body holds a `sum` be evaluable? Today
+      `compile` refuses it with a clear error.
 - [ ] Possible gaps found in rounds 21–22: simplify leaves `sqrt(u)^2` for a radical u;
       the typesetter drops parentheses in `1 + (x - 2)`; `ln(3/2)` prints `ln(1.5)`;
       a polynomial times sec²/tan² (x·sec²x) not integrated; tests/layers.rs doesn't rank
       files in numeric/ subfolders; the hessdet stress test's ln(ln(…)) shape is near its
-      60 s limit (48 s of it, debug)
+      60 s limit (48 s of it, debug); `solve(x^3 = 2, x)`'s two non-real roots print
+      `(−1 − √3i)` and `(−1 + i√3)`, i on different sides (seen round 23, also before)

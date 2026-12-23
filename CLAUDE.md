@@ -83,7 +83,10 @@ mathcore              Pure math, the heart of the program.            [done]
                       O6), each using only those below it
                       (tests/layers.rs): the top ← numeric/ ← cas/ ←
                       lang/ ← exact/. Per-file maps: organization.md,
-                      "O7a as built"; the Risch files: cas/i3-risch.md.
+                      "O7a as built" (the top: "O9c as built"); the
+                      Risch files: cas/i3-risch.md. Every answer is a
+                      Verdict<T> (lang/verdict.rs, O9a: found / none /
+                      can't tell); binders' rules in lang/binding.rs.
                       exact/   Integer, Rational, ModP, Field, Interval:
                                the only code that knows what's inside a
                                number (numbers.md; I3a, I3b)
@@ -100,18 +103,16 @@ mathcore              Pure math, the heart of the program.            [done]
                                roots, quadrature, special, ode, wgsl
                       the top  work_out.rs gives Syntax its meaning (an
                                Expr: definitions inlined; expand, factor,
-                               apart, approx, tangent, hessdet, taylor
-                               worked out); definitions, equation,
-                               parametric, restrict, meaning, critical
-                               (+ critical_exact, exact_points), constrained
-                               (+ constrained_exact: Lagrange),
-                               solve, sampling; shaped values above Expr:
-                               vector (9a), field_ops (9b), shaped (9c),
-                               matrix (9d), eigen (9f); jacobian and
-                               derivative_paths (D2: both paths, the table
-                               that picks); `F(…).x` by lang/components.rs;
-                               types and rules (R3: a type per value, the
-                               one table of what each operation gives)
+                               apart, approx, tangent, hessdet, taylor);
+                               a folder per feature (O9c): definitions/,
+                               plot/ (equation, parametric, restrict,
+                               sampling, meaning, tangent), types/ (R3),
+                               derivatives/ (D2: both paths, the table
+                               that picks), vectors/ and matrix/ (shaped
+                               values above Expr), critical/ and
+                               constrained/ (numeric + exact); ode,
+                               equilibria, exact_points, solve_call;
+                               `F(…).x` by lang/components.rs
                       No dependencies.
 ```
 
@@ -218,7 +219,8 @@ mathcore              Pure math, the heart of the program.            [done]
   panics on a bad one), so a public function taking a name as `&str` checks it first.
 - Regression cases: a line in `mathcore/tests/regression/cases.txt` and its answer in
   `expected.txt` (document: `commands.txt` and `expected_log.txt`).
-- New command: a `Command` variant in `crates/document/src/commands.rs`. The compiler points at
+- New command: a `Command` variant in `crates/document/src/commands.rs` (the table; its
+  reading and printing go in its family's module under `commands/`, O9d). The compiler points at
   `Display` (printing it back) and `run_command` (calling a pure action in `actions.rs`);
   reading it in `parse` is up to you, and `command()` in `tests/parse.rs` checks the two agree,
   so add the variant there. Add it to `HELP` and `RESERVED_NAMES` (a test checks they match).

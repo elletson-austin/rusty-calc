@@ -21,7 +21,8 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [numbers.md](numbers.md) | O4: exact integers and fractions; one `Integer` type, better gcd and elimination; bigints (built in I3a) | O, C | built (O4a–O4c, I3a) |
 | [derivatives.md](derivatives.md) | D1 dual numbers (derivatives at points, one direction per pass); D2 the Jacobian beside every derivative, chosen by measurement (decision 6) | D | D1 and D2 built |
 | [values.md](values.md) | O3: what a value is: a space → a space (field^shape each side); complex in `Expr`, shapes above; naming, styles, type errors | O | decided |
-| [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests, mathcore's concerns in folders; O7a map of mathcore's files | O | O1–O6 done; O7–O8 open |
+| [organization.md](organization.md) | Track O: docs as a map, split mathcore, values, numbers, tiered tests, mathcore's concerns in folders; O7a map of mathcore's files; O9 (O9c map of the top) | O | O1–O9 done |
+| [verdict.md](verdict.md) | O9a: one answer type `Verdict<T>` (found / none / can't tell with its reason); O9f A held integrals; O9b the completeness report | O | done |
 | [analysis.md](analysis.md) | Step 7: `sum`/`product` (bounds may be the plot variable), `taylor` in powers of (x − a), piecewise in Desmos's braces, numeric roots in `solve` | S | done |
 | [vectors.md](vectors.md) | Step 9a: vector functions `F(x, y, z) = (x, y, z)`, their values, arrows in 2D and 3D (grid, colored by \|F\|, `normed`) | S | done |
 | [field-operations.md](field-operations.md) | Step 9b: `div`, `curl` (scalar in 2D), `grad`, `norm`, `dot`, `cross`, and `∇·F`, `∇×F`, `∇f`, `\|F\|`, `F·G`, `F×G`; results defined like 9a | S | built |
