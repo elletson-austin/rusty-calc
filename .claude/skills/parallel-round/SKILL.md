@@ -51,7 +51,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
    - any stress cases it added: `cargo test -p <crate> --all-features --test stress <name>`
    - the property tests it added or changed, at `PROPTEST_CASES=20000`, run by name
    - **not** the full tier, and **not** the whole 20,000-case proptest run
-   - pipe test output through `grep -E "test result|FAILED|panicked"`; never let whole logs into its context
+   - pipe test output through `grep -E "^error|test result|FAILED|panicked"`; never let whole logs into its context
    - long runs in the foreground (a timeout of up to 10 min) or `run_in_background` alone, never an `until … sleep` loop waiting on a file: round 17's C stacked three identical ones despite "no sleep timers", and each woke it again
    - screenshot tests only if the UI or render changed
    - tests for any new math
@@ -109,11 +109,11 @@ git -C $R worktree add --detach .claude/worktrees/check-round main
 mkdir -p .claude/worktrees/check-round/crates/app/tests/output   # gitignored; screenshots fail without it
 # in that worktree, for each reviewed branch in the announced order:
 git cherry-pick <branch>      # or git merge --ff-only for the first, if based on main
-cargo clippy --all-targets --all-features -- -D warnings 2>&1 | tail -1 && cargo test 2>&1 | grep -E "FAILED|panicked"
+cargo clippy --all-targets --all-features -- -D warnings 2>&1 | tail -1 && cargo test 2>&1 | grep -E "^error|FAILED|panicked"
 # once all are in (lint branches last, then their clippy --fix), the expensive checks, once:
 cargo fmt --check
-cargo test --workspace --all-features 2>&1 | grep -E "FAILED|panicked|test result: F"
-PROPTEST_CASES=20000 cargo test --release --test properties 2>&1 | grep -E "test result|FAILED|Test failed"   # 6–11 min
+cargo test --workspace --all-features 2>&1 | grep -E "^error|FAILED|panicked|test result: F"
+PROPTEST_CASES=20000 cargo test --release --test properties 2>&1 | grep -E "^error|test result|FAILED|Test failed"   # 6–11 min
 # the derivative paths' benchmark (decision 6, derivatives.md "D2 as built"): compare with the
 # recorded numbers; a row of the path table changes when its winner does (record it there)
 git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
@@ -124,9 +124,12 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
   files are CRLF, so a multi-line regex misses; strip the marker lines one by one. When
   both sides end at the same closing `}`, git puts it after the conflict: put one back
   between the two blocks. How many braces go back depends on the nesting (round 22: a
-  script that put one back each time dropped a `for` loop's `}`), so compile the test
-  file (`--no-run`) after every resolution. Filter test output with `^error` too:
-  `error\[` misses "unclosed delimiter", and a full tier that didn't compile looked clean.
+  script that put one back each time dropped a `for` loop's `}`), so compile after every
+  resolution: `cargo test --no-run --all-features -p <crate> 2>&1 | grep -E "^error"`
+  (empty means it compiled). `--all-features` matters: every `tests/stress.rs` needs
+  `slow-tests`, so without it cargo skips stress.rs and says `Finished`. Every filter
+  above includes `^error` for this reason: `error\[` misses "unclosed delimiter", and a
+  full tier that didn't compile looked clean (round 22).
 - A slowdown can show only in the full tier's stress tests (round 22: C5 in `simplify`
   took a hessdet stress case from 47 to 75 s of its 60): find it by restoring that
   branch's source files alone over the combined tree, and send it back to its agent.
