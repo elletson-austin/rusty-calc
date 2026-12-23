@@ -93,7 +93,8 @@ mathcore              Pure math, the heart of the program.            [done]
                       lang/    Expr, Func, Number, tokenizer, parser
                                (text → Syntax, what was written)
                       cas/     exact symbolic work: Canon (c1-canon.md),
-                               Poly, factor, apart, simplify, diff,
+                               Poly, factor, apart, simplify (rational
+                               sums: rational.rs), diff,
                                integrate (C3), solve (C4; cases), mpoly,
                                modular, fraction_free, resultant and
                                stationary (∇f = 0), real_roots, enclose

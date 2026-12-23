@@ -24,6 +24,8 @@ The user talks only to you, the coordinator. You split the work, brief one workt
 
 - Pick tasks from ROADMAP.md's "Start here", or take the user's choice.
 - For each task, grep the enums and functions it will change. Tasks that touch the same functions go **one after another**, never at once.
+- Name the **owner** of any helper two agents might both need, in both briefs (round 24: S3 and S4 each wrote the same 3D Newton search; round 25's E was told `find_space.rs` owns it, and reused it).
+- Each agent appends its properties and stress cases at the end of the same files, so expect a conflict at each in the scratch worktree: keep both, close the earlier block between them (round 25: L, Y and E all added `proptest!` blocks at the end of properties.rs).
 - Broad mechanical tasks (lints, attributes, renames) can run alongside others, but they merge **last**.
 - Run **2–3 agents at most.** Three cargo builds at once double every timing, and stress tests near their limit used to time out (`growing_coefficients_end_in_overflow_not_a_wrong_answer` took 17–19 s of its 20 s under load; every stress timeout is 60 s since 2026-12-03, the user's call).
 - Prefer fewer, bigger tasks. Each agent pays its own startup cost (instructions, design docs), so two steps that touch the same files go to one agent, one after the other.

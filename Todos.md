@@ -59,14 +59,15 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       (round 14, constrained-extrema.md)
 - [x] Lagrange multipliers exact (through the resultant solver); the critical points
       subplot drawing exact points (round 15)
-- [ ] `critical(f)` and `solve` search the live camera's x/y range (today the view's
-      fixed ranges, else ±10)
+- [x] (round 25, E) `critical(f)` and `solve` search the live camera's x/y range (3D
+      searches the box); a numeric answer says "found in …" (the user's call, 2026-12-23)
 - [x] Vector fields `F(x, y, z) = (x, y, z)`: values (`show F(1, 2, 3)`), `F(…).x`, and
       `arrows [normed] [density n]` in 2D and 3D (Step 9a, `docs/design/vectors.md`)
 - [x] Field operations: div, curl, grad/`nabla f`, norm/|F|, dot, cross (Step 9b,
       round 6, docs/design/field-operations.md)
-- [ ] `show curl(F)` (show of a vector operation); `d(u, v) = div(F)` renaming F's
-      variables inside a scalar formula
+- [x] (round 25, L) `show curl(F)` (show of a vector operation); `d(u, v) = div(F)` renaming F's
+      variables inside a scalar formula (by position, like `G(a, b, c) = curl(F)`)
+- [ ] `show 2*curl(G)`: vector arithmetic on fields (field-operations.md, "Later")
 - [x] `plot f` / `contour f` for a defined f(x, y)
 - [x] Tangent plane to a surface at a point: `tangent z = f at (a, b)`, and `tangent(f, a[, b])`
 - [x] Tangent line to a curve: `tangent y = x^2 at 1`
@@ -89,10 +90,12 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [x] The display column wraps long answers at top-level +, −, =, commas (round 12)
   - [x] `A^n` and `A^-n` (round 11)
   - [x] `A/0`, `v/0`, `P/0` are a "division by zero" error (round 12)
-  - [ ] Symbolic `A*inverse(A)` isn't simplified to the identity (simplify can't prove
-        `x/(x - 1) - 1/(x - 1) = 1`)
-  - [ ] `plot P + v` for a named shaped value (only `dot`/`arrow` lines draw); the
-        arrow's legend label with `from Q`
+  - [x] (round 25, L: `cas/rational.rs`) Symbolic `A*inverse(A)` is the identity
+        (`x/(x - 1) - 1/(x - 1)` is `1 {x - 1 ≠ 0}`)
+  - [ ] A single multivariable fraction cancels: `(x^2 - y^2)/(x - y)` (L recommends,
+        later; changes printed answers); nested fractions `1/(1 + 1/x)`
+  - [x] (round 25, L) `plot P + v` for a named shaped value (it already worked); the
+        arrow's legend label `arrow v from P`
   - [ ] A generic `Matrix<K>` (determinant, inverse, row reduction, rank written once):
         `Matrix<Rational>` for exact answers (`rref`), `Matrix<f64>` for numeric ones,
         `Matrix<ModP>` for the modular methods; D2's Jacobian builds on it
@@ -143,8 +146,27 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       plane (`tangent z = (x^2+y^2)/8 at (2, 4)`; seen in round 17's screenshots)
 - [ ] Exact Lagrange: the degenerate second-order case says "test fails" (the numeric
       search compares neighbours) (more than two variables: done, round 24, a command)
-- [ ] 3-variable `critical(f)` / `extrema(f, g = c)` as editor rows: answer in the display
+- [x] (round 25, E) 3-variable `critical(f)` / `extrema(f, g = c)` as editor rows: answer in the display
       column like `solve(` rows, dots in the 3D box (the user's choice, 2026-12-23)
+- [ ] Long answers in the display column shrink and are clipped at its right edge
+      (`solve` roots, "found in …" headers, a center's can't tell): wrap them (E recommends)
+- [ ] `solve(floor(x) = 2, x)` lists sample points along the step: say the roots form an
+      interval (as extrema forming a curve do); curves of critical points (no constraint)
+      are still listed as points; `integrate` refusals are still ⚠ errors (`MathError`s)
+- [ ] Possible bug (round 25, T's 20k run, not looked into): `critical_points_are_in_the_range_with_a_small_gradient`
+      failed once: z = x³ + 2y³ + x²y + 2xy² + 2x² + y² + x − y, range −5.85..1.19, a saddle at
+      (−1.00309, 0.00309) with gradient 2.8e-5 > the bound ~9.5e-6; maybe a double critical
+      point where Newton is slow. Seed `cc a0fd0a1bdfeed8e1991ee2a3b48b69cc739a90ba72494da7b2794fe0d5cbdeeb`
+      (not kept in properties.proptest-regressions)
+- [ ] Possible bug (round 25's 20k run; also fails on 29f509d, so older; not looked into):
+      `compiled_div_and_curl_agree_with_duals` with F = (0, sin(exp((−5x)²)), 0) at
+      x ≈ 1.0991: the two curls are 6.13e14 and 5.75e14 (cos of e³⁰ ≈ 1e13 is ill-conditioned;
+      the property may need to skip such inputs). Seed `09ea050a…` dropped from the regressions file
+- [ ] Integrals of hyperbolic powers (sinhᵐcoshⁿ): since round 25's cosh² − sinh² = 1,
+      `∫(1 + sinh²x)·cosh x` is cosh³x and comes out in exponentials (was sinh³/3 + sinh);
+      Y recommends extending `trig_integrals.rs`. Also `√((2x+1)ⁿ)·polynomial`
+- [ ] `cargo mutants` over render after round 25's O8j tests, for real kill counts (M's estimate
+      70–80% of ~510); left: typeset, `regions.rs`, `readout.rs`, `curves.rs`, `extrema.rs`, app widgets
 - [ ] Found by round 13's coverage tests, not wrong answers (2026-12-05): not integrated:
       `e^x*x^2*e^(-x)` ("past the Risch algorithm's bounds", it's x³/3), `1/(2x+1)^(1/2)`
       (while `(3x+2)^(-1/2)` is), `sqrt(1-x^2)`, `x*sec(x)^2`. `acot(x) = 5` keeps a false
@@ -343,11 +365,11 @@ restricted lines; a constant row captioned ℝ; "+" search guards from the showi
 - [x] Round 21: a family's equilibrium kinds print "stable spiral …; or saddle …" without
       which index gives which (critical points do the same). Leave as is (2026-12-22)
 - [ ] Round 22, C5's open questions: double angles and sin(−x) = −sin x (done, round
-      24); not picked: 1 + tan² = sec² and cosh² − sinh² = 1;
+      24); 1 + tan² = sec² and cosh² − sinh² = 1 (done, round 25);
       reduce a whole quotient (cos²x/(1 − sin x) = 1 + sin x); a lone `ln(1/3)` as
       `-ln(3)`; `x*ln(2) + x*ln(3)` → `x*ln(6)`
 - [ ] Round 23 (O9a): should a "can't tell" show as an answer row with its reason, instead
-      of today's ⚠ error? (A recommends yes, later.) Should solve's refusals still errors
+      of today's ⚠ error? (Yes, the user's call 2026-12-23; built for `solve` rows in round 25.) Should solve's refusals still errors
       ("numbers too big", parameter refusals, "too many special cases") become can't tell,
       with a wider numeric fallback? Not migrated: equilibria's `LinearCenter`/`Degenerate`
       kinds. `tests/completeness.rs` adds ~3 s to the fast tier: fine, or behind slow-tests?
@@ -360,16 +382,17 @@ restricted lines; a constant row captioned ℝ; "+" search guards from the showi
       files in numeric/ subfolders; the hessdet stress test's ln(ln(…)) shape is near its
       60 s limit (48 s of it, debug); `solve(x^3 = 2, x)`'s two non-real roots print
       `(−1 − √3i)` and `(−1 + i√3)`, i on different sides (seen round 23, also before)
-- [ ] Round 24 (S4): extrema that form a curve (x² + y² on the unit sphere: the equator)
-      can't be told exactly, and the search then lists up to 100 points along it, each
-      "test fails". Say "can't tell: the extrema form a curve" instead? (Recommended.)
-- [ ] Round 24 (S3): with no exact answer the display column searches −10..10 and ignores
-      the view (as in 2D); in space it can miss points the 3D box shows. Follow the box?
-      Draw a 3D saddle's 2-D stable/unstable manifolds as surfaces?
-- [ ] Round 24 (P): parity for sec, csc, cot too? The typesetter shows `x^(1/4)` as
-      `x^0.25` (text shows the fraction): match? `sqrt(x)^3` → `x*sqrt(x)`, `cbrt(x)^3` → x?
-      The typesetter shows `1 - (-x)*y` as `1−−xy` (older). Identities rebuild Canon
-      without `{n in Z}` guards, so parity skips a (−1)ⁿ (older gap).
-- [ ] Round 24: the 20k release properties went 190 → 465 s (146 tests). P said
-      `polynomial_trig_parts_differentiate_back` takes over 60 s at 20k; time the new ones
-      (P's three, S4's three, S3's four) and divide the slow ones (`proptest_divided!`).
+- [x] (round 25, E: yes, the user's call 2026-12-23) Round 24 (S4): extrema that form a
+      curve say "can't tell: the extrema form a curve: f ≈ 1 all along it"
+- [x] (round 25, E: follow the box, the user's call) Round 24 (S3): the display column's
+      searches follow the view. Open: draw a 3D saddle's 2-D stable/unstable manifolds?
+- [x] (round 25, Y: all four done) Round 24 (P): parity for sec, csc, cot; `x^(1/4)` shown
+      as a fraction exponent; `sqrt(x^3)` → `x*sqrt(x)`, `cbrt(x)^3` → x; `1 − (−x)y`.
+      Still open: identities rebuild Canon without `{n in Z}` guards, so parity skips a
+      (−1)ⁿ; `sqrt(x^5)` stays (x²√x is bigger; Y recommends keeping it);
+      `sec(1-x) - sec(x-1)` is 0 with two equivalent `defined` conditions (wordy)
+- [x] (round 25, T: 465 → 144 s; 16 slow properties take a share of the cases, from ¼
+      down to 1/32, so the fast tier runs as few as 8 cases of those) Round 24: the 20k
+      release properties went 190 → 465 s
+- [x] (round 25: fixed at merge, `syntax::word`) The editor left the second of two
+      run-together names uncolored (`xy`, `xsin(x)`); found by M's mutation tests

@@ -7,23 +7,21 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-23)
 
-**Next:** 3-variable critical points and extrema as editor rows (the user's choice:
-answers in the display column, dots in the 3D box); the open questions in Todos.
-Most recent (round 24, merged 2026-12-23): equilibria of 3-variable systems (Lorenz:
-saddle, saddle-foci); critical(f) and Lagrange in x, y, z (commands); C5 parity and
-double angles; (√u)² = u; x·sec²x by parts; lines in their row's colour.
+**Next:** the open questions in Todos (long display answers wrapped; sinhᵐcoshⁿ). Most recent (round 25, merged 2026-12-23): 3-variable critical/extrema as editor rows;
+numeric searches follow the view; extrema forming a curve and solve refusals say can't
+tell as answer rows; rational sums cancel (A·A⁻¹ = I); 1 + tan² = sec², cosh² − sinh²
+= 1, sec/csc/cot parity, √(x³) = x√x; 20k properties 465 → 144 s; O8j render tests.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** guards decided by intervals (round 20); C5 trig identities and logs of
-  numbers combine (round 22, `cas/c5-trig-identities.md`); parity, double angles,
-  (√u)² (round 24). Next: roots in x that depend on parameters; C5's tan²/sec².
-  Open: 16–38 digits?
+- **C, the CAS:** guards by intervals (round 20); C5 identities (`cas/c5-trig-identities.md`:
+  rounds 22, 24, 25); rational sums cancel (round 25, `cas/rational.rs`). Next: roots in
+  x that depend on parameters. Open: 16–38 digits?
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals;
   D2b (round 19): div/curl past 256 points built once. Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** O7/O8 done; O9 done (round 23: `verdict.md`, organization.md
-  "O9"). Next: O8j's render/typeset/app gaps; O9b's weak areas (constrained, equilibria).
+  "O9"). Next: O8j's typeset gaps (render/app: round 25); O9b's weak areas.
 - **I, integration:** I2 and its sequel (round 22); I3 the Risch algorithm through I3i
   (`cas/i3-risch.md`: rationals, ln/atan/exp towers, rootsums evaluated, unwound logs);
   exact definite rationals (round 21); polynomial × trig powers by parts (round 24).
@@ -31,12 +29,12 @@ What each front offers next, alphabetically (details under "Fronts"):
   functions, shape from the call site (round 21). Next: none planned.
 - **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
   exact critical points (round 14), Lagrange multipliers exact (round 15); equilibria,
-  eigenvectors, separatrices (round 21, `equilibria.md`); 3-variable systems' equilibria
-  and critical points and Lagrange in x, y, z (round 24). Next: those as editor rows.
+  eigenvectors, separatrices (round 21, `equilibria.md`); all in x, y, z (round 24), as
+  editor rows following the view (round 25). Next: none planned.
 - **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
   open items (rounds 14, 15, 18: equal scales, #151617, focus on every 2D curve and
   contour); a solution's legend value, tangent rows' planes, crossings of either
-  orientation and parametric curves (round 22). Next: none planned.
+  orientation and parametric curves (round 22). Next: wrap long display answers.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
