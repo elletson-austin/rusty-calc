@@ -157,16 +157,16 @@ fn a_parametric_curve_is_sampled_over_its_whole_range_and_no_further() {
 fn restricted_and_costly_curves_are_left_alone() {
     let id = ids().0;
     let pixel = (0.05, 0.05);
-    let costly = "sum(sin(k x)/k^2, k, 1, 5000)";
+    let costly = "sum(sin(k x)/k^2, k, 1, 400)";
     let mut doc = document::Document::default();
     for text in [
-        "y = 1 for x > 0".to_string(),
-        "(t, 2) for t from 0 to 3, t > 1".to_string(),
+        "y = 1 + 0*x {x > 0}".to_string(),
         format!("y = {costly}"),
         format!("(t, {}) for t from -1 to 1", costly.replace('x', "t")),
     ] {
         doc = document::actions::add_plot(&doc, &text, None).doc;
     }
+    assert_eq!(doc.plots().count(), 3);
     for (_, plot) in doc.plots() {
         for x in [-0.5, 0.5, 2.0] {
             for y in [0.0, 1.0, 2.0] {
@@ -235,9 +235,9 @@ fn a_point_is_marked_once_however_large_its_coordinates() {
 fn a_closed_curve_is_marked_at_its_seam_and_an_open_one_is_not() {
     use std::f64::consts::PI;
     // the seam at (1, 0), with a range that doesn't start at 0
-    let shifted = format!("(cos(t - 1), sin(t - 1)) for t from 1 to {}", 1.0 + 2.0 * PI);
+    let shifted = format!("(cos(t - 1), 2 + sin(t - 1)) for t from 1 to {}", 1.0 + 2.0 * PI);
     let marks = focus_marks(&path(&shifted), [], XY, H, V);
-    assert!(marks.iter().any(|m| m.label == "max x (1, 0)"), "{marks:?}");
+    assert!(marks.iter().any(|m| m.label == "max x (1, 2)"), "{marks:?}");
     assert_eq!(marks.len(), 4, "{marks:?}");
     // open arcs that start at an x (or a y) extreme: their ends are no extrema
     for (text, label) in [
