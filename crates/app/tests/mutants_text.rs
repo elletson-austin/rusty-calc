@@ -42,10 +42,9 @@ fn a_function_before_its_argument_is_a_function() {
     check("sinx", &Names::default(), &[("sin", Function), ("x", Variable)]);
 }
 
-/// Escalated: the tokenizer's implicit `*` shares the next token's position, and `word` gives
-/// the letters to the `*` (Plain), so the second name of a run is left uncolored.
+/// The tokenizer's implicit `*` shares the next token's position; `word` once gave the letters
+/// to the `*` (Plain), leaving the second name of a run uncolored (round 25).
 #[test]
-#[ignore = "bug in syntax::word: the second of two multiplied names is colored plain"]
 fn letters_run_together_are_cut_into_their_names() {
     use Kind::{Bracket, Function, Name, Number, Variable};
     let none = Names::default();

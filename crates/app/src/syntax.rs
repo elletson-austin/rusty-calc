@@ -156,9 +156,16 @@ fn word(run: &[char], start: usize, called: bool, indented: bool, names: &Names,
         push(spans, start..start + run.len(), Kind::Plain);
         return;
     };
-    // a token reaches the next one's position (the tokenizer's implicit `*` shares one)
+    // a token reaches the next one's position; the tokenizer's implicit `*` shares the next
+    // token's position, so it's dropped and the letters go to that token (`xy`'s `y`)
     let mut at = 0;
     let tokens: Vec<_> = tokens.iter().filter(|t| !matches!(t.tok, Tok::Eof) && t.pos < run.len()).collect();
+    let tokens: Vec<_> = tokens
+        .iter()
+        .enumerate()
+        .filter(|&(n, t)| tokens.get(n + 1).is_none_or(|next| next.pos != t.pos))
+        .map(|(_, t)| *t)
+        .collect();
     for (n, token) in tokens.iter().enumerate() {
         let from = token.pos.max(at);
         let to = tokens.iter().skip(n + 1).map(|t| t.pos).find(|&p| p > from).unwrap_or(run.len());
