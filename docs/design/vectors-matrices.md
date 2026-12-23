@@ -268,3 +268,10 @@ here too, as a drawing; its operation `eigen(A)` is 9f).
   to 0 (`0.0`, `sin(0)`). A divisor with variables is not known to be 0. Called by
   `shaped::scaled` and `Matrix::scaled`; `x/0` of plain numbers is unchanged (it is `fraction`).
 - Tests: `matrix.rs` and `shaped.rs` (`dividing_a_*_by_zero_*`).
+
+## `plot` of a named value, and `from` in the legend (2026-12-23)
+
+- `plot P + v` and `plot w` (`w = P + v`) already drew, since R3c (a typed command, or an
+  indented `plot`); now pinned by `document/tests/shaped_values.rs`.
+- An arrow's legend label says where it starts: `arrow v from P`, the `from` text as typed
+  (`ShapedDraw::from_words`). The legend sets `from …` upright (`TRAILING_WORDS`).

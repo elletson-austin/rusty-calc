@@ -180,6 +180,12 @@ impl ShapedDraw {
         }
     }
 
+    /// ` from Q`, what an arrow's legend label says after its name; empty without a `from`.
+    #[must_use]
+    pub fn from_words(&self) -> String {
+        self.from.as_ref().map_or_else(String::new, |(text, _)| format!(" from {text}"))
+    }
+
     /// Where an arrow starts: the origin, or its `from` point (3 coordinates, z = 0 in the
     /// plane).
     #[must_use]

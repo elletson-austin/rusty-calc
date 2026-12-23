@@ -289,7 +289,7 @@ fn with_text_on_vectors_points_and_matrices_rereads_the_name() {
     assert_eq!(dot.with_text(" P ", &defs).expect("fits").text(), "P");
     let (arrow, defs) = plots_with_defs(&["P = (1, 2)", "v = (3, 4)", "    arrow from P"]);
     assert_eq!(arrow.kind(), PlotKind::Arrow);
-    assert_eq!(arrow.with_text("v", &defs).expect("fits").label(), "arrow v");
+    assert_eq!(arrow.with_text("v", &defs).expect("fits").label(), "arrow v from P");
 
     let (grid, defs) = plots_with_defs(&["A = [[2, 1], [1, 3]]", "B = [[1, 0], [0, 2]]", "    plot"]);
     assert_eq!(grid.with_text("B", &defs).expect("fits").text(), "B");

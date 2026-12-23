@@ -6,7 +6,7 @@ use document::actions::{Subplot, add_subplot, insert_line, move_point, slide, su
 use document::display::{Display, Worked, Written};
 use document::reading::{Item, Line, LineReading, read};
 use document::vector_rows::show;
-use document::{Document, ObjectId, PlotKind};
+use document::{Document, ObjectId, PlotKind, commands};
 
 fn readings(texts: &[&str]) -> Vec<LineReading> {
     let lines: Vec<Line> = texts
@@ -74,7 +74,7 @@ fn dot_and_arrow_lines_draw_a_named_value() {
     // a vector from P: its tip is P + v
     let from = plot_of(&r[4]).shaped_of().unwrap();
     assert_eq!((from.tail(), from.tip()), ([2.0, 1.0, 0.0], [3.0, 3.0, 0.0]));
-    assert_eq!(plot_of(&r[4]).label(), "arrow v");
+    assert_eq!(plot_of(&r[4]).label(), "arrow v from P");
     // a vector's dot is at its tip and can't be dragged
     let vector_dot = plot_of(&r[5]);
     assert_eq!((vector_dot.dot_position(), vector_dot.position()), (Some([1.0, 2.0, 0.0]), None));
@@ -219,4 +219,28 @@ fn the_display_writes_a_vector_as_a_column_and_a_point_as_a_tuple() {
     let hats = shown(&["w = 2*ihat + jhat"], 0);
     assert!(matches!(&hats.result, Some(Worked::Column(parts)) if parts.len() == 2), "{:?}", hats.result);
     assert!(hats.vectors.contains("w"));
+}
+
+/// `plot P + v` and `plot w` with w named draw the value; an arrow's legend label says where
+/// it starts.
+#[test]
+fn a_point_plus_a_vector_plots_and_an_arrow_says_where_from() {
+    let r = readings(&[
+        "P = (1, 2)",
+        "v = vector(1, 1)",
+        "w = P + v",
+        "    plot",
+        "    arrow from (0, 1)",
+        "v + v",
+        "    arrow from w",
+    ]);
+    assert_eq!((plot_of(&r[3]).kind(), plot_of(&r[3]).label().as_str()), (PlotKind::Point, "w"));
+    assert_eq!(plot_of(&r[4]).label(), "arrow w from (0, 1)");
+    assert_eq!(plot_of(&r[6]).label(), "arrow v + v from w");
+    let mut doc = Document::default();
+    for line in ["P = (1, 2)", "v = vector(1, 1)"] {
+        doc = commands::run(&doc, line).doc;
+    }
+    let message = commands::run(&doc, "plot P + v").messages.pop().map(|m| m.text);
+    assert_eq!(message.as_deref(), Some("Plotted P + v (point)"));
 }
