@@ -1,6 +1,6 @@
 # rusty-calc
 
-A personal math workbench: The CAS included is a personal project for me, it is the CAS that may be stupid but it never lies about what it doesn't know and can not prove. I am doing this because I need somewhere for my claude pro subscription to go and this is a very interesting seemingly endless hole to throw my tokens at.
+A personal math workbench: The CAS included is a personal project for me, it is the CAS that may be stupid but it never lies about what it doesn't know and can not prove. I am doing this because I need somewhere for my claude pro subscription to go and this is a very interesting seemingly endless hole to throw my tokens at. I do not have the pressure of any commercial gain nor any pressure from my peers since I believe no one will ever even see this project but one thing that I think is interesting is that I can just outright try stuff other projects won't. I can say outright that a computation is too costly instead of giving a wrong answer. It doesn't need to seem powerful it just needs to tell me the truth and I don't really care about anything else. 
 
 Status: the math core (`crates/mathcore`), the document layer (`crates/document`: plots,
 view, actions, commands, undo) and the pure half of rendering (`crates/render`: meshes,
