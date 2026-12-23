@@ -1,13 +1,14 @@
 //! The exact definite integral (C3, decision 5; docs/design/cas/c3-integration.md): F(b) −
 //! F(a) where f and F are sure to be continuous from a to b.
 
-use super::{antiderivative, depends_on, replace, var};
+use super::{antiderivative_verdict, depends_on, replace, var};
 use crate::cas::calculus::substitute;
 use crate::cas::canon::{Canon, Piece};
 use crate::cas::enclose;
 use crate::cas::isolate::isolate;
 use crate::cas::simplify::{condition_of, simplify};
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Var, children, free_vars};
+use crate::lang::verdict::{CantTell, Verdict};
 
 /// ∫ from lo to hi of f dt exactly, F(hi) − F(lo), where that's sure to be right (decision
 /// 5): f and F are continuous from lo to hi. f either has no piece that must be defined
@@ -17,15 +18,32 @@ use crate::lang::expr::{BinOp, Condition, Expr, Func, Var, children, free_vars};
 /// The same for F's pieces (an atan(p/q) jumps where q = 0), and a root sum in F must be
 /// one that can't jump (`root_sums_continuous`). And the answer must be defined everywhere
 /// (∫₀¹ sin(x·t) dt = (1 − cos x)/x is right only for x ≠ 0, where the integral is 0 at
-/// x = 0). `None` otherwise: the caller keeps the numeric integral. An atan at a textbook
-/// angle is written out (atan(1) = π/4).
+/// x = 0). Can't tell otherwise, and why (O9a, O9f A): the caller keeps the user's integral,
+/// computed numerically. An atan at a textbook angle is written out (atan(1) = π/4). Never
+/// "none": a definite integral of a continuous function has a value, found or not.
 #[must_use]
-pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Option<Expr> {
-    Var::new(t).ok()?;
-    if !defined_everywhere(f) && !defined_between(f, t, lo, hi) {
-        return None;
+pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
+    let not_continuous = |what: &str| {
+        Verdict::CantTell(CantTell::outside_scope(format!(
+            "{what} isn't shown continuous from {lo} to {hi}, so F(b) − F(a) may not be the integral"
+        )))
+    };
+    if let Err(e) = Var::new(t) {
+        return Verdict::CantTell(CantTell::outside_scope(e.message));
     }
-    let antiderivative = antiderivative(f, t).ok()?.result;
+    if !defined_everywhere(f) && !defined_between(f, t, lo, hi) {
+        return not_continuous("the integrand");
+    }
+    let antiderivative = match antiderivative_verdict(f, t) {
+        Ok(Verdict::Found(found)) => found.value.result,
+        Ok(Verdict::None(proof)) => {
+            return Verdict::CantTell(CantTell::outside_scope(format!(
+                "{proof}, so no F(b) − F(a): the value is a number with no elementary form found"
+            )));
+        }
+        Ok(Verdict::CantTell(why)) => return Verdict::CantTell(why),
+        Err(e) => return Verdict::CantTell(CantTell::outside_scope(e.message)),
+    };
     // F's root sums are judged on their own (their ln(t − z) has no value to a real z above t)
     // the guard on F is f's own, checked above
     let unguarded = match &antiderivative {
@@ -34,16 +52,26 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Option<Expr> {
     };
     let rest = without_root_sums(unguarded);
     if !defined_everywhere(&rest) && !defined_between(&rest, t, lo, hi) {
-        return None;
+        return not_continuous("the antiderivative");
     }
     if !root_sums_continuous(&antiderivative, t, lo, hi) {
-        return None;
+        return not_continuous("a root sum in the antiderivative");
     }
-    let at = |bound: &Expr| substitute(&antiderivative, t, bound).ok();
-    let exact = simplify(&Expr::bin(BinOp::Sub, at(hi)?, at(lo)?)).to_expr();
+    let at = |bound: &Expr| substitute(&antiderivative, t, bound);
+    let (at_hi, at_lo) = match (at(hi), at(lo)) {
+        (Ok(at_hi), Ok(at_lo)) => (at_hi, at_lo),
+        (Err(e), _) | (_, Err(e)) => return Verdict::CantTell(CantTell::outside_scope(e.message)),
+    };
+    let exact = simplify(&Expr::bin(BinOp::Sub, at_hi, at_lo)).to_expr();
     let written = atan_values(&exact);
     let exact = if written == exact { exact } else { simplify(&written).to_expr() };
-    defined_everywhere(&exact).then_some(exact)
+    if defined_everywhere(&exact) {
+        Verdict::exact(exact)
+    } else {
+        Verdict::CantTell(CantTell::outside_scope(format!(
+            "F(b) − F(a) = {exact} holds only where it is defined, and the integral may differ elsewhere"
+        )))
+    }
 }
 
 /// Whether every root sum in F is continuous in `t` from `lo` to `hi`: one over the

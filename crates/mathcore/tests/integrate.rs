@@ -948,7 +948,8 @@ fn risch_reads_an_exp_of_an_atan_as_a_monomial() {
 /// 64-node rule) of f.
 fn definite_of(text: &str, lo: &str, hi: &str) -> String {
     let (f, a, b) = (p(text), p(lo), p(hi));
-    let exact = mathcore::definite(&f, "x", &a, &b).unwrap_or_else(|| panic!("{text} on [{lo}, {hi}]"));
+    let exact =
+        mathcore::definite(&f, "x", &a, &b).into_found().unwrap_or_else(|| panic!("{text} on [{lo}, {hi}]"));
     let value = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
     let (a, b) = (value(&a), value(&b));
     let width = (b - a) / 8.0;
@@ -1010,6 +1011,6 @@ fn definite_integrals_over_a_pole_stay_numeric() {
         ("(x - 1)/(x^2 - 1)", "0", "2"), // the hole at 1 that cancels
         ("1/(x^2 - x + 1 - 1)", "-1", "2"),
     ] {
-        assert_eq!(mathcore::definite(&p(f), "x", &p(lo), &p(hi)), None, "{f} on [{lo}, {hi}]");
+        assert_eq!(mathcore::definite(&p(f), "x", &p(lo), &p(hi)).into_found(), None, "{f} on [{lo}, {hi}]");
     }
 }

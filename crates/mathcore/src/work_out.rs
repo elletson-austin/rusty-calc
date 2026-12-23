@@ -555,11 +555,15 @@ fn integrate_call(args: Vec<Expr>, pos: usize) -> Result<Expr> {
     match &args[..] {
         [f, lo_hi @ ..] if lo_hi.len() == 3 => {
             let [Expr::Var(t), lo, hi] = lo_hi else { return Err(MathError::at(usage, pos)) };
-            Ok(crate::cas::integrate::definite(f, t.as_str(), lo, hi).unwrap_or_else(|| Expr::Integrate {
-                f: Box::new(f.clone()),
-                var: t.clone(),
-                lo: Box::new(lo.clone()),
-                hi: Box::new(hi.clone()),
+            // the exact value where one is found (O9f A); else the integral the user wrote, kept
+            // as written and computed numerically when compiled
+            Ok(crate::cas::integrate::definite(f, t.as_str(), lo, hi).into_found().unwrap_or_else(|| {
+                Expr::Integrate {
+                    f: Box::new(f.clone()),
+                    var: t.clone(),
+                    lo: Box::new(lo.clone()),
+                    hi: Box::new(hi.clone()),
+                }
             }))
         }
         [f, Expr::Var(x)] => antiderivative(f, x.as_str()),

@@ -24,33 +24,28 @@ pub(crate) mod tower;
 use crate::cas::risch::convert::{Undecided, to_tower};
 use crate::cas::risch::primitive::integrate_tower;
 use crate::lang::expr::Expr;
+use crate::lang::verdict::{Proof, Verdict};
 
-/// What the Risch algorithm decides about ∫ f dx.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Decided {
-    /// An antiderivative.
-    Found(Expr),
-    /// Proved: no elementary antiderivative.
-    None,
-    /// Outside what's decided so far, and why.
-    Undecided(Undecided),
+/// What the Risch algorithm decides about ∫ f dx (O9a, docs/design/verdict.md): an
+/// antiderivative, exact; none, by its proof; or can't tell, `Undecided`'s reason.
+#[must_use]
+pub fn decide(f: &Expr, x: &str) -> Verdict<Expr> {
+    match decided(f, x) {
+        Ok(Some(found)) => Verdict::exact(found),
+        Ok(None) => Verdict::None(Proof::Risch),
+        Err(why) => Verdict::CantTell(why.cant_tell()),
+    }
 }
 
 /// ∫ f dx, decided where it can be: f read into a tower (I3d), then integrated level by
 /// level from its top (I3e): a ln or atan is decided, an exp that the integrand reaches is
 /// I3f's. A rational function of x reaching here was past I3c's bounds (the integrator runs
-/// I3c itself).
-pub fn decide(f: &Expr, x: &str) -> Decided {
-    let (levels, t) = match to_tower(f, x) {
-        Ok(read) => read,
-        Err(why) => return Decided::Undecided(why),
-    };
+/// I3c itself). `Ok(None)`: proved, no elementary antiderivative; `Err`: why it's undecided,
+/// precisely (what `decide` and the checks of `risch_checks.rs` read).
+pub(crate) fn decided(f: &Expr, x: &str) -> Result<Option<Expr>, Undecided> {
+    let (levels, t) = to_tower(f, x)?;
     if t.level() <= 1 {
-        return Decided::Undecided(Undecided::TooBig);
+        return Err(Undecided::TooBig);
     }
-    match integrate_tower(&levels, &t) {
-        Ok(Some(found)) => Decided::Found(found),
-        Ok(None) => Decided::None,
-        Err(why) => Decided::Undecided(why),
-    }
+    integrate_tower(&levels, &t)
 }

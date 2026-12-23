@@ -30,6 +30,7 @@ use crate::cas::risch::tower::Tower;
 use crate::exact::{Field, Rational};
 use crate::lang::expr::{BinOp, Constant, Expr, Func, free_vars};
 use crate::lang::number::Number;
+use crate::lang::verdict::{CantTell, Reason};
 
 /// How many times reading may start over with an exp's argument divided.
 const MAX_RESTARTS: usize = 2 * MAX_TOWER;
@@ -63,6 +64,33 @@ pub enum Undecided {
     Cancellation,
     /// Past a bound: the tower's height, a power, or the numbers.
     TooBig,
+}
+
+impl Undecided {
+    /// Which of decision 4's reasons this is: past a bound is too costly; everything else
+    /// is decidable but not built here (the tan case, algebraic integrands, constants that
+    /// aren't rational, a relation or a cancellation not handled: i3-risch.md's decisions).
+    #[must_use]
+    pub fn reason(&self) -> Reason {
+        match self {
+            Undecided::TooBig => Reason::TooCostly,
+            Undecided::Trig(_)
+            | Undecided::Root
+            | Undecided::InverseWithRoot(_)
+            | Undecided::Constant(_)
+            | Undecided::Letter(_)
+            | Undecided::Approximate
+            | Undecided::Function(_)
+            | Undecided::Relation
+            | Undecided::Cancellation => Reason::OutsideScope,
+        }
+    }
+
+    /// As a can't-tell: the reason, and this clause as its detail.
+    #[must_use]
+    pub fn cant_tell(&self) -> CantTell {
+        CantTell { reason: self.reason(), detail: self.to_string() }
+    }
 }
 
 /// The reason, as a clause after "undecided because" in the integrator's message.

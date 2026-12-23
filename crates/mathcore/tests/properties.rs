@@ -122,7 +122,7 @@ fn unguarded_expr() -> impl Strategy<Value = Expr> + Clone {
             // what reading `integrate(f, t, a, b)` gives: exact where it can be (C3), else
             // the integral, worked out numerically when compiled
             (inner.clone(), var_name(), inner.clone(), inner).prop_map(|(f, var, lo, hi)| {
-                mathcore::definite(&f, var.as_str(), &lo, &hi).unwrap_or(Expr::Integrate {
+                mathcore::definite(&f, var.as_str(), &lo, &hi).into_found().unwrap_or(Expr::Integrate {
                     f: Box::new(f),
                     var,
                     lo: Box::new(lo),
@@ -266,7 +266,7 @@ proptest! {
             return Ok(());
         }
         let at = |s: f64| Expr::Num(Number::from_f64(lo + width * s));
-        let Some(exact) = mathcore::definite(&f, "x", &at(0.0), &at(1.0)) else { return Ok(()) };
+        let Some(exact) = mathcore::definite(&f, "x", &at(0.0), &at(1.0)).into_found() else { return Ok(()) };
         let piece = |k: u32| Expr::Integrate {
             f: Box::new(f.clone()),
             var: Var::literal("x"),
@@ -3762,7 +3762,7 @@ proptest! {
             .expect("one term");
         let f = Expr::bin(BinOp::Div, numerator, denominator.clone());
         let bound = |n: i64| Expr::Num(Number::Exact(Rational::new(n.into(), 4).unwrap()));
-        let found = mathcore::definite(&f, "x", &bound(lo), &bound(lo + width));
+        let found = mathcore::definite(&f, "x", &bound(lo), &bound(lo + width)).into_found();
         // the smallest |denominator| on a fine grid, and whether it changes sign
         let (a, w) = (lo as f64 / 4.0, width as f64 / 4.0);
         let d = compile(&denominator, &["x"]).unwrap();

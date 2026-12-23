@@ -71,7 +71,9 @@ pub use cas::apart::{MAX_APART_DEGREE, apart};
 pub use cas::calculus::{diff, expand_calculus, hessian_det, substitute, substitute_all};
 pub use cas::canon::{Canon, expand};
 pub use cas::factor::{PolyFactors, factor};
-pub use cas::integrate::{Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, definite};
+pub use cas::integrate::{
+    Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, antiderivative_verdict, definite,
+};
 pub use cas::linear::{MAX_UNKNOWNS, elimination_work, nullspace, solve_linear};
 pub use cas::poly::{MAX_POLY_DEGREE, MAX_SEQUENCE_WORK, Poly, SquareFree, Subresultants};
 pub use cas::resultant::{MAX_SYLVESTER, resultant};
@@ -96,6 +98,10 @@ pub use lang::number::Number;
 pub use lang::parser::{MAX_LENGTH, read as read_syntax};
 pub use lang::syntax::{Syntax, SyntaxCondition};
 pub use lang::tokenizer::{Tok, Token, UNIT_VECTORS, function_names, tokenize, tokenize_with};
+pub use lang::verdict::{
+    CantTell, Coverage, Exactness, Found, Methods, NO_REAL_SOLUTIONS, NO_SOLUTIONS, OpenProblem, Proof,
+    Reason, Theorem,
+};
 pub use numeric::compile::{Compiled, DUAL_COST, MAX_COST, MAX_SUM_TERMS, compile};
 pub use numeric::contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, MAX_LEVELS, Segment2, contour_levels, contour_levels_within,

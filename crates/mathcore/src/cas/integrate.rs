@@ -36,14 +36,15 @@ use crate::cas::canon::Canon;
 use crate::cas::factor::over_one_denominator;
 use crate::cas::poly::Poly;
 use crate::cas::quadratic_power::quadratic_power;
+use crate::cas::risch::decide;
 use crate::cas::risch::rational::integrate_rational;
-use crate::cas::risch::{Decided, decide};
 use crate::cas::simplify::simplify;
 use crate::cas::trig_integrals::{product_to_sum, trig_power, trig_sum};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Constant, Expr, Func, Var, children, free_vars, size};
 use crate::lang::number::Number;
+use crate::lang::verdict::{CantTell, Verdict};
 
 /// How deep u-substitution and parts may call the integrator again.
 pub const MAX_INTEGRATE_DEPTH: usize = 6;
@@ -124,9 +125,22 @@ pub struct Integrated {
     pub steps: Vec<Step>,
 }
 
-/// An antiderivative of `f` in `x`, simplified, keeping the conditions `f` had (C2c′: ∫ x/x
-/// is `x {x ≠ 0}`). Other variables are constants. An error when no method finds one.
+/// An antiderivative of `f` in `x`, or the message the user sees when there's none to give
+/// (`integrate(f, x)` and `steps`): "… has no elementary antiderivative" (proven), or "no
+/// antiderivative found for … (… undecided because …)". The words are made here only.
 pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
+    match antiderivative_verdict(f, x)? {
+        Verdict::Found(found) => Ok(found.value),
+        Verdict::None(proof) => Err(MathError::new(format!("{f} has {proof}"))),
+        Verdict::CantTell(why) => Err(MathError::new(why.detail)),
+    }
+}
+
+/// An antiderivative of `f` in `x` (O9a: a verdict), simplified, keeping the conditions `f`
+/// had (C2c′: ∫ x/x is `x {x ≠ 0}`). Other variables are constants. Found, exact; none,
+/// proven by the Risch algorithm; or can't tell, why (SIN's methods found none and the
+/// Risch algorithm doesn't decide it). An error for bad input.
+pub fn antiderivative_verdict(f: &Expr, x: &str) -> Result<Verdict<Integrated>> {
     Var::new(x)?;
     let integrand = simplify(&expand_calculus(f)?);
     let mut work = Integrator {
@@ -142,20 +156,24 @@ pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
     let found = match work.integrate_or_risch(&integrand.expr, x) {
         Some(found) => found,
         None => match decide(&integrand.expr, x) {
-            Decided::Found(found) => {
+            Verdict::Found(found) => {
                 work.steps = vec![Step::Risch];
-                found
+                found.value
             }
-            Decided::None => return Err(MathError::new(format!("{f} has no elementary antiderivative"))),
-            Decided::Undecided(why) => {
-                return Err(MathError::new(format!(
-                    "no antiderivative found for {f} (it may have none in elementary functions; undecided because {why})"
-                )));
+            Verdict::None(proof) => return Ok(Verdict::None(proof)),
+            Verdict::CantTell(why) => {
+                return Ok(Verdict::CantTell(CantTell {
+                    reason: why.reason,
+                    detail: format!(
+                        "no antiderivative found for {f} (it may have none in elementary functions; undecided because {})",
+                        why.detail
+                    ),
+                }));
             }
         },
     };
     let result = Expr::guarded(simplify(&found).to_expr(), integrand.guards);
-    Ok(Integrated { result, steps: work.steps })
+    Ok(Verdict::exact(Integrated { result, steps: work.steps }))
 }
 
 /// A factor of a term and its whole power: (x + 1)⁻¹ is (x + 1, −1).

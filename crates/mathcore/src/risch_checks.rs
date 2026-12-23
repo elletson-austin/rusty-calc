@@ -4,8 +4,8 @@
 
 use proptest::prelude::*;
 
-use crate::cas::risch::Decided;
 use crate::cas::risch::convert::{Undecided, to_expr, to_tower};
+use crate::cas::risch::decided;
 use crate::cas::risch::levels::Levels;
 use crate::cas::risch::tower::Tower;
 use crate::cas::simplify::simplify;
@@ -355,11 +355,11 @@ fn never_none_for_a_derivative(text: &str) -> Result<(), TestCaseError> {
     let big_f = parse(text).unwrap();
     let Ok(f) = crate::cas::calculus::diff(&big_f, "x") else { return Ok(()) };
     let f = simplify(&f).expr;
-    match crate::cas::risch::decide(&f, "x") {
-        Decided::None => {
+    match decided(&f, "x") {
+        Ok(None) => {
             prop_assert!(false, "∫ {} was proved to have none: it's the derivative of {}", f, text)
         }
-        Decided::Found(found) => {
+        Ok(Some(found)) => {
             // exactly where D(F) − f reads into a tower (it must be 0 there); floats
             // otherwise. Floats alone failed a right answer: at x = −0.0377 its terms near
             // 10⁹ cancelled, leaving 8 digits (the 20 000-case run, I3e2; the case is a seed)
@@ -372,7 +372,7 @@ fn never_none_for_a_derivative(text: &str) -> Result<(), TestCaseError> {
                 }
             }
         }
-        Decided::Undecided(why) => prop_assert!(
+        Err(why) => prop_assert!(
             matches!(why, Undecided::TooBig | Undecided::Relation),
             "∫ {} (D of {}): {}",
             f,
