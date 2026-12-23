@@ -4311,6 +4311,10 @@ proptest! {
             }
         }
     }
+}
+
+proptest_divided! { 8;
+    // an eighth of the cases: each is two searches from 9³ seeds
 
     /// The numeric search's equilibria in space are in the box, and F is near 0 there, within
     /// the search's own test (as in the plane).
