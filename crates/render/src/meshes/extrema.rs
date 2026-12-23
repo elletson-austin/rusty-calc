@@ -7,7 +7,7 @@ use super::{Label, Mesh, Place, Region, Shape, lines, point_shown, search_ranges
 use document::{Plot, format_g};
 use mathcore::{
     ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, MAX_CONSTRAINED_POINTS, Point, SingularPoint,
-    Verdict, constrained_word,
+    Verdict, constrained_word, curve_of_extrema,
 };
 
 /// The constraint curve, on the surface in 3D (at (x, y, f(x, y))) and flat in the plane in
@@ -26,6 +26,7 @@ pub(super) fn extrema_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     };
     let found = match &exact {
         Some((points, cut)) => ConstrainedExtrema {
+            curves: Vec::new(),
             points: points
                 .iter()
                 .filter_map(|p| {
@@ -82,24 +83,24 @@ pub(super) fn extrema_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         dot(*at, "singular");
     }
     let approximate = if exact.is_some() { "" } else { ", approximate" };
-    mesh.note = note(
-        search,
-        (found.points.is_empty(), found.singular.is_empty(), found.truncated),
-        (x, y),
-        approximate,
-    );
+    mesh.note = note(search, &found, (x, y), approximate);
     Some(mesh)
 }
 
 /// What to tell the user about the search: nothing found, or the list cut.
 fn note(
     search: &ConstrainedSurface,
-    (no_points, no_singular, truncated): (bool, bool, bool),
+    found: &ConstrainedExtrema,
     (x, y): ((f64, f64), (f64, f64)),
     approximate: &str,
 ) -> Option<String> {
     let [a, b] = search.inputs;
-    if no_points && no_singular {
+    let none = found.points.is_empty() && found.singular.is_empty();
+    if !found.curves.is_empty() {
+        let name = search.surface.output.to_string();
+        let why = curve_of_extrema(&name, &found.curves, "a curve", none);
+        Some(format!("can't tell: {}", why.detail))
+    } else if none {
         Some(format!(
             "no extrema found on {} in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}{approximate}",
             search.constraint,
@@ -109,7 +110,7 @@ fn note(
             format_g(y.1, 6)
         ))
     } else {
-        truncated.then(|| {
+        found.truncated.then(|| {
             format!(
                 "more than {MAX_CONSTRAINED_POINTS} extrema: the first {MAX_CONSTRAINED_POINTS} are shown"
             )

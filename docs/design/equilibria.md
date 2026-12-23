@@ -166,3 +166,9 @@ and the stable curves of C±.
 
 `equilibria.rs` passed the 800-line cap: the kinds and the exact classification are in
 `equilibria/kind.rs`, eigenvectors and tracing in `equilibria/trace.rs`.
+
+## As built: following the view (2026-12-23)
+
+A planar system's equilibria search the range the 2D view shows, a system in space the 3D
+box (`document/window.rs`; constrained-extrema.md, the same date). `solve(…)`'s numeric roots
+do the same over the x range. The header says the range.

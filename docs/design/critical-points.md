@@ -103,3 +103,12 @@ eigenvalue form of the second derivative test.
 - **Not done.** Resultants in three unknowns (a case where no equation has unconditional
   roots, like a sphere against two other curved surfaces, is can't tell and goes numeric);
   dots in the 3D box; an editor row that shows the list in the display column.
+
+## As built: rows and the view (2026-12-23)
+
+- `critical(f)` in x, y, z is an editor row (`document/space_search.rs`): the list in the
+  display column, the points as dots in the 3D box. In the plane it stays the
+  `critical points` line or the command.
+- A numeric search covers what the views show (in space the 3D box), and its header says
+  "found in …" (`document/window.rs`; constrained-extrema.md, the same date).
+- Not built: telling curves of critical points apart (the extrema on a constraint are).

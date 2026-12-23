@@ -173,3 +173,53 @@ fn the_exact_points_of_space_extrema_inside_a_box() {
     assert_eq!((half.points[0].value, half.points[0].lambda), (3.0, 0.5));
     assert!(half.singular.is_empty() && !half.truncated);
 }
+
+/// Extrema along a curve are not a list of points: the numeric search takes them off and
+/// says f's value on the curve. A degenerate extremum on its own stays a point.
+#[test]
+fn curves_of_extrema_are_told_from_points() {
+    use mathcore::{ConstrainedSurface, parse_equation};
+    let defs = mathcore::Definitions::default();
+    let plane = |f: &str, g: &str| {
+        let surface = parse_equation(&format!("z = {f}")).unwrap();
+        ConstrainedSurface::new(&surface, g, &defs).unwrap().find((-10.0, 10.0), (-10.0, 10.0)).unwrap()
+    };
+    for (f, g, value) in [
+        ("x^2 + y^2", "x^2 + y^2 = 1", 1.0),
+        ("x^2 + y^2 + (x^2 + y^2 - 1)*x", "x^2 + y^2 = 1", 1.0),
+        ("(x^2 + y^2 - 4)^2 + 0*x", "x^2 + y^2 = 4", 0.0),
+        ("x + 0*y", "x = 2", 2.0),
+    ] {
+        let found = plane(f, g);
+        assert!(found.points.is_empty(), "{f} on {g}: {:?}", found.points);
+        assert_eq!(found.curves.len(), 1, "{f} on {g}: {:?}", found.curves);
+        assert!((found.curves[0] - value).abs() < 1e-9, "{f} on {g}: {:?}", found.curves);
+    }
+    // isolated, degenerate or not
+    for (f, g) in [("x^4 + y", "y = 0"), ("x + y", "x^2 + y^2 = 1"), ("x^2*y^2", "x^2 + y^2 = 1")] {
+        let found = plane(f, g);
+        assert!(found.curves.is_empty() && !found.points.is_empty(), "{f} on {g}: {found:?}");
+    }
+
+    let space = |f: &str, g: &str| {
+        let search = mathcore::ConstrainedVolume::read(f, g, &defs).unwrap().unwrap();
+        search.find([(-10.0, 10.0); 3]).unwrap()
+    };
+    let sphere = "x^2 + y^2 + z^2 = 1";
+    // the equator's maxima form a curve, the poles are minima on their own
+    let found = space("x^2 + y^2 + 0*z", sphere);
+    assert_eq!(found.curves.len(), 1, "{:?}", found.curves);
+    assert!((found.curves[0] - 1.0).abs() < 1e-9);
+    assert_eq!(found.points.len(), 2, "{:?}", found.points);
+    // a tilted circle: neither the steps nor the projection land on it by symmetry
+    let found = space("(x + y + z)^2", sphere);
+    assert_eq!(found.curves.len(), 1, "{found:?}");
+    assert!(found.curves[0].abs() < 1e-9 && found.points.len() == 2, "{found:?}");
+    // f constant on the whole surface
+    let found = space("x^2 + y^2 + z^2", sphere);
+    assert!(found.points.is_empty() && found.curves.len() == 1, "{found:?}");
+    for (f, g) in [("x + y + z", sphere), ("x^4 + y^4 + z", "z = 0")] {
+        let found = space(f, g);
+        assert!(found.curves.is_empty() && !found.points.is_empty(), "{f} on {g}: {found:?}");
+    }
+}

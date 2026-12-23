@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 use crate::cas::calculus::{diff, substitute_all};
 use crate::cas::simplify::simplify;
 use crate::cas::stationary::{MAX_STATIONARY_POINTS, index_names3, solve_stationary3};
+use crate::constrained::curves::{STEPS, add_value, is_known, same_value};
 use crate::constrained::exact::{
     ConstrainedKind, CurveExtremum, ExactConstrainedOutcome, constraint_expr, curve_test_fails,
 };
@@ -37,7 +38,9 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, free_vars};
 use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
-use crate::numeric::find_constrained_space::{SurfaceProblem, find_on_surface};
+use crate::numeric::find_constrained_space::{
+    Multiplied, SurfaceProblem, find_on_surface, onto_stationary, stationary_seeds,
+};
 use crate::numeric::find_space::{SEEDS_PER_SIDE, values_and_jacobian};
 use crate::work_out::parse_with;
 
@@ -89,6 +92,8 @@ pub struct SpaceExtrema {
     pub points: Vec<SpaceExtremum>,
     /// Where ∇g = 0 on the surface: (where, f there).
     pub singular: Vec<([f64; 3], f64)>,
+    /// f on the curves (or surfaces) of extrema found: their points are not listed.
+    pub curves: Vec<f64>,
     pub truncated: bool,
 }
 
@@ -173,7 +178,8 @@ impl ConstrainedVolume {
         ranges: [(f64, f64); 3],
     ) -> Result<SpaceExtrema> {
         let d = Derivatives::of(&self.f_expr, &self.g_expr)?;
-        let mut drawn = SpaceExtrema { points: Vec::new(), singular: Vec::new(), truncated: false };
+        let mut drawn =
+            SpaceExtrema { points: Vec::new(), singular: Vec::new(), curves: Vec::new(), truncated: false };
         for point in &found.points {
             let (shown, more) = in_box(&point.at, &point.indices, &ranges)?;
             drawn.truncated |= more;
@@ -240,7 +246,7 @@ impl ConstrainedVolume {
         let scan = find_on_surface(&problem, ranges).ok_or_else(|| {
             MathError::new("extrema need finite ranges, each with its lower end below its upper")
         })?;
-        let points = scan
+        let points: Vec<SpaceExtremum> = scan
             .points
             .iter()
             .map(|p| SpaceExtremum {
@@ -251,7 +257,96 @@ impl ConstrainedVolume {
             })
             .collect();
         let singular = scan.singular.iter().map(|&p| (p, self.f.eval(&p))).collect();
-        Ok(SpaceExtrema { points, singular, truncated: scan.truncated })
+        let side = ranges.iter().fold(0.0f64, |m, (lo, hi)| m.max(hi - lo));
+        let mut curves = Vec::new();
+        for seed in stationary_seeds(&problem, ranges) {
+            // a curve already recorded needs no second proof
+            if !is_known(&curves, self.f.eval(&seed.at))
+                && let Some(value) = self.on_curve_of_extrema(&problem, seed, side)
+            {
+                add_value(&mut curves, value);
+            }
+        }
+        let mut kept = Vec::new();
+        for point in points {
+            let at = Multiplied { at: point.at, lambda: point.lambda };
+            match self.on_curve_of_extrema(&problem, at, side) {
+                Some(value) => add_value(&mut curves, value),
+                None => kept.push(point),
+            }
+        }
+        Ok(SpaceExtrema { points: kept, singular, curves, truncated: scan.truncated })
+    }
+
+    /// f's value at `at` if the extrema go on from there (`curves.rs`): a curve, or a
+    /// surface, of points with Lagrange's condition and the same f. Looked for only where the
+    /// second-order test is degenerate along the surface (`flat_direction`).
+    fn on_curve_of_extrema(&self, problem: &SurfaceProblem<'_>, at: Multiplied, side: f64) -> Option<f64> {
+        // the search's point is only as near the surface as its tolerance: judge from one nearer
+        let at = Multiplied { at: onto_stationary(problem, at.at)?, lambda: at.lambda };
+        let direction = self.flat_direction(at)?;
+        let value = self.f.eval(&at.at);
+        let (df, _) = values_and_jacobian(&self.grad_f, at.at);
+        let slope = df[0].hypot(df[1]).hypot(df[2]);
+        let same = |sign: f64, step: f64| {
+            let d = sign * step * side;
+            let next = std::array::from_fn(|i| at.at[i] + d * direction[i]);
+            onto_stationary(problem, next).is_some_and(|q| {
+                let moved = (q[0] - at.at[0]).hypot(q[1] - at.at[1]).hypot(q[2] - at.at[2]);
+                moved >= 0.5 * d.abs() && same_value(value, self.f.eval(&q), slope, moved)
+            })
+        };
+        [1.0, -1.0].into_iter().any(|sign| STEPS.iter().all(|&step| same(sign, step))).then_some(value)
+    }
+
+    /// A direction of the surface, of length 1, along which f − λg has no second derivative
+    /// (to rounding); `None` where there is none, and so no curve goes on from the point.
+    fn flat_direction(&self, point: Multiplied) -> Option<[f64; 3]> {
+        let (_, hf) = values_and_jacobian(&self.grad_f, point.at);
+        let (dg, hg) = values_and_jacobian(&self.grad_g, point.at);
+        let norm = dg[0].hypot(dg[1]).hypot(dg[2]);
+        if !(norm.is_finite() && norm > 0.0) {
+            return None;
+        }
+        let n = dg.map(|c| c / norm);
+        // the tangent plane's basis: u across the axis n leans on least, v across both
+        let mut least = 0;
+        for k in 1..3 {
+            if n[k].abs() < n[least].abs() {
+                least = k;
+            }
+        }
+        let axis: [f64; 3] = std::array::from_fn(|i| f64::from(u8::from(i == least)));
+        let cross = |a: [f64; 3], b: [f64; 3]| {
+            [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        };
+        let u = cross(n, axis);
+        let length = u[0].hypot(u[1]).hypot(u[2]);
+        let u = u.map(|c| c / length);
+        let v = cross(n, u);
+        let l = |a: [f64; 3], b: [f64; 3]| {
+            (0..3)
+                .flat_map(|i| (0..3).map(move |k| (i, k)))
+                .map(|(i, k)| a[i] * (hf[i][k] - point.lambda * hg[i][k]) * b[k])
+                .sum::<f64>()
+        };
+        let (a, b, c) = (l(u, u), l(u, v), l(v, v));
+        let largest = |h: &[[f64; 3]; 3]| h.iter().flatten().fold(0.0f64, |m, e| m.max(e.abs()));
+        let unit = largest(&hf) + point.lambda.abs() * largest(&hg);
+        // the eigenvalue of [[a, b], [b, c]] nearer 0, and its eigenvector
+        let (mean, half) = (0.5 * (a + c), (0.5 * (a - c)).hypot(b));
+        let small = if mean >= 0.0 { mean - half } else { mean + half };
+        if !(small.is_finite() && small.abs() <= 1e-6 * unit) {
+            return None;
+        }
+        let (first, second) = ((b, small - a), (small - c, b));
+        let (x, y) = if first.0.hypot(first.1) >= second.0.hypot(second.1) { first } else { second };
+        let size = x.hypot(y);
+        // both eigenvalues the same: every direction is one
+        if size <= 1e-6 * unit {
+            return Some(u);
+        }
+        Some(std::array::from_fn(|i| (x * u[i] + y * v[i]) / size))
     }
 
     /// The second-order test at a point of the numeric search.

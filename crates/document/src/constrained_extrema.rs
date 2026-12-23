@@ -14,7 +14,7 @@
 use mathcore::{
     ConstrainedExtrema, ConstrainedKind, ConstrainedSurface, ConstrainedVolume, Equation, ExactConstrained,
     ExactConstrainedOutcome, ExactConstrainedSpace, MAX_CONSTRAINED_POINTS, Verdict, constrained_word,
-    parse_equation_with, split_tuple,
+    curve_of_extrema, parse_equation_with, split_tuple,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -24,7 +24,7 @@ use crate::format::format_g;
 use crate::function_shortcut::function_row;
 use crate::plot::MAX_PLOT_COST;
 use crate::points_list::{Cell, PointList, words, xyz};
-use crate::space_search::{box_words, kind_words, value_name};
+use crate::space_search::{SPACE_CURVE, box_words, kind_words, value_name};
 
 const USAGE: &str = "Usage: extrema(f, g = c), where f is a surface z = f(x, y) or the name of f(x, y), and g = c a constraint like x^2 + y^2 = 1";
 /// Significant digits in a printed coordinate, height or multiplier.
@@ -88,12 +88,18 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
         format_g(y.0, DIGITS),
         format_g(y.1, DIGITS)
     );
-    let lines = point_lines(&surface, &found, [a.name(), b.name()]);
-    let header = if found.points.is_empty() && found.singular.is_empty() {
-        format!("no extrema found on {} in {range}", search.constraint)
-    } else {
-        format!("extrema on {} found in {range}:", search.constraint)
+    let mut lines = point_lines(&surface, &found, [a.name(), b.name()]);
+    let none = found.points.is_empty() && found.singular.is_empty();
+    let curve = (!found.curves.is_empty())
+        .then(|| curve_of_extrema(&surface.output.to_string(), &found.curves, "a curve", none));
+    let header = match &curve {
+        Some(why) if none => format!("can't tell: {}, on {} in {range}", why.detail, search.constraint),
+        None if none => format!("no extrema found on {} in {range}", search.constraint),
+        None | Some(_) => format!("extrema on {} found in {range}:", search.constraint),
     };
+    if let Some(why) = curve.filter(|_| !none) {
+        lines.push(format!("can't tell: {}", why.detail));
+    }
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));
     Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
@@ -136,7 +142,11 @@ pub(crate) fn space_list(
     }
     let found = search.find(ranges).map_err(|e| e.to_string())?;
     let range = format!("{}, approximate", box_words(ranges));
-    let header = if found.points.is_empty() && found.singular.is_empty() {
+    let none = found.points.is_empty() && found.singular.is_empty();
+    let curve = (!found.curves.is_empty()).then(|| curve_of_extrema(name, &found.curves, SPACE_CURVE, none));
+    let header = if let Some(why) = curve.as_ref().filter(|_| none) {
+        format!("can't tell: {}, on {on} in {range}", why.detail)
+    } else if none {
         format!("no extrema found on {on} in {range}")
     } else {
         format!("extrema on {on} found in {range}:")
@@ -161,6 +171,9 @@ pub(crate) fn space_list(
         row.push(words(": singular point of the constraint (its gradient is 0)"));
         row
     }));
+    if let Some(why) = curve.filter(|_| !none) {
+        rows.push(vec![words(format!("can't tell: {}", why.detail))]);
+    }
     if found.truncated {
         rows.push(vec![words(format!(
             "more than {MAX_CONSTRAINED_POINTS} found: these are the first {MAX_CONSTRAINED_POINTS}"

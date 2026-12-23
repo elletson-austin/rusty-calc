@@ -108,6 +108,7 @@ pub use ode::{
 };
 pub use solve_call::{NumericRoots, Solved, solve_in, solve_with, solved_pieces};
 
+pub use constrained::curves::curve_of_extrema;
 pub use constrained::exact::{
     ConstrainedKind, DrawnConstrained, ExactConstrained, ExactConstrainedOutcome, ExactConstrainedPoint,
     exact_constrained,

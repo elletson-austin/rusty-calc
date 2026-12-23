@@ -147,6 +147,34 @@ Stewart §14.8.
   det M < 0: neither; det M > 0: min where M_ii > 0, else max; det M = 0: test fails. This is
   the sign test on the bordered Hessian's last two leading minors, without needing the
   variables reordered so that the first border entry is not 0.
-- **Known limits.** A curve of extrema (x² + y² on the unit sphere: the equator) can't be told
-  exactly, and the numeric search lists points along it up to its cap, each "test fails". No
+- **Known limits.** (A curve of extrema: since told apart, see below.) The exact search can't tell a curve
+  such as x² + y² on the unit sphere's equator. No
   neighbour comparison where the test fails. No `extrema on` line draws these.
+
+## Curves of extrema (built 2026-12-23)
+
+The known limit above, for the numeric search (`constrained/curves.rs`). Where f keeps its
+value along the constraint (in space: along the set where Lagrange's condition holds), the
+points aren't listed; the answer is "can't tell: the extrema form a curve: z ≈ 1 all along
+it" (in space "a curve or a surface"), or, beside isolated points, "some extrema form …".
+
+- **The check.** From a point, step along the constraint's tangent (in space: along the
+  tangent direction in which f − λg has no second derivative) by 1% and 3% of the range's
+  side, move back onto the constraint (the stationary set), and require half the step's
+  distance covered and f the same to rounding (`same_value`). Both steps, on one side.
+- **Every point is checked**, whatever its test said: on x² + y² + (x² + y² − 1)x the
+  neighbour test calls rounding noise a minimum.
+- **Seeds too.** The seeds moved onto the constraint are checked, since Newton may settle on
+  no point of a curve (the planar search then used to say "none found").
+- **Not covered.** A curve whose whole length is under half a percent of the range; a set the
+  exact search handles (it gives families or gives up, and the numeric one then runs).
+
+## As built: rows and the view (2026-12-23)
+
+- `extrema(f, g = c)` with f or g in x, y, z is an editor row (`document/space_search.rs`):
+  the list in the display column (`points_list.rs`), the points as dots in the 3D box
+  (`render/meshes/space.rs`). In the plane it stays the `extrema on g = c` line.
+- Numeric searches follow the view (`document/window.rs`): the app reports what the camera
+  shows once it's at rest (`Session::see`, no undo step), and the planar searches cover
+  that, the ones in space the 3D box. A numeric answer says "found in …". Exact answers are
+  over everything.

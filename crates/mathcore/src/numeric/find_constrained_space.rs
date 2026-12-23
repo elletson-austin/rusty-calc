@@ -18,6 +18,8 @@ use crate::numeric::find_space::{SEEDS_PER_SIDE, find_in_space, linear_step, val
 
 /// A regular point this close to a singular one (a fraction of the box's longest side) is it.
 const NEAR_SINGULAR: f64 = 1e-4;
+/// Projections that judge whether f is constant ask this much closer than the search.
+const FINE: f64 = 1e-4;
 
 /// g and the partials of f and g (three inputs each).
 #[derive(Debug, Clone, Copy)]
@@ -191,4 +193,91 @@ fn newton(
         && problem.g.eval(&p).abs() <= tolerance
         && inside(p, 1e-9))
     .then_some(Multiplied { at: p, lambda })
+}
+
+/// The seeds of a search, moved onto the surface, where Lagrange's condition holds already:
+/// on a surface along which f is constant every one is, and Newton's method has nothing to
+/// settle on. For telling such an answer apart (`constrained/curves.rs`), not for listing.
+#[must_use]
+pub fn stationary_seeds(problem: &SurfaceProblem<'_>, ranges: [(f64, f64); 3]) -> Vec<Multiplied> {
+    let widths = ranges.map(|(lo, hi)| hi - lo);
+    let seed = |a: usize, i: usize| ranges[a].0 + (i as f64 + 0.5) / SEEDS_PER_SIDE as f64 * widths[a];
+    let inside = |p: [f64; 3]| p.iter().zip(ranges).all(|(&c, (lo, hi))| c >= lo && c <= hi);
+    (0..SEEDS_PER_SIDE.pow(3))
+        .filter_map(|n| {
+            let start = [
+                seed(0, n % SEEDS_PER_SIDE),
+                seed(1, n / SEEDS_PER_SIDE % SEEDS_PER_SIDE),
+                seed(2, n / SEEDS_PER_SIDE.pow(2)),
+            ];
+            let at = onto_surface(problem, start, ON_CURVE * FINE)?;
+            let lambda = fitted_lambda(problem, at)?;
+            let (left, terms) = condition(problem, at, lambda);
+            (inside(at) && left <= ON_CURVE * (1.0 + terms)).then_some(Multiplied { at, lambda })
+        })
+        .collect()
+}
+
+/// The λ that fits ∇f ≈ λ∇g best at `p`, where ∇g isn't 0.
+fn fitted_lambda(problem: &SurfaceProblem<'_>, p: [f64; 3]) -> Option<f64> {
+    let (df, _) = values_and_jacobian(problem.grad_f, p);
+    let (dg, _) = values_and_jacobian(problem.grad_g, p);
+    let norm: f64 = dg.iter().map(|c| c * c).sum();
+    let lambda = df.iter().zip(dg).map(|(a, b)| a * b).sum::<f64>() / norm;
+    lambda.is_finite().then_some(lambda)
+}
+
+/// The largest component of ∇f − λ∇g at `p`, and the size of its terms.
+fn condition(problem: &SurfaceProblem<'_>, p: [f64; 3], lambda: f64) -> (f64, f64) {
+    let (df, _) = values_and_jacobian(problem.grad_f, p);
+    let (dg, _) = values_and_jacobian(problem.grad_g, p);
+    let left = (0..3).fold(0.0f64, |m, i| m.max((df[i] - lambda * dg[i]).abs()));
+    (left, size(&df) + (lambda * size(&dg)).abs())
+}
+
+/// A point near `start` where ∇f = λ∇g and g = 0, when such points may form a curve or a
+/// surface: Gauss-Newton, damped, since the Jacobian is singular along it.
+#[must_use]
+pub fn onto_stationary(problem: &SurfaceProblem<'_>, start: [f64; 3]) -> Option<[f64; 3]> {
+    let mut p = onto_surface(problem, start, ON_CURVE * FINE)?;
+    let mut lambda = fitted_lambda(problem, p)?;
+    for _ in 0..MAX_ITERATIONS {
+        let (df, hf) = values_and_jacobian(problem.grad_f, p);
+        let (dg, hg) = values_and_jacobian(problem.grad_g, p);
+        let mut rows: Vec<([f64; 4], f64)> = (0..3)
+            .map(|i| {
+                let h = |k: usize| hf[i][k] - lambda * hg[i][k];
+                ([h(0), h(1), h(2), -dg[i]], df[i] - lambda * dg[i])
+            })
+            .collect();
+        rows.push(([dg[0], dg[1], dg[2], 0.0], problem.g.eval(&p)));
+        // (JᵀJ + μI)·step = Jᵀ·residual
+        let mut normal = vec![vec![0.0; 4]; 4];
+        let mut right = vec![0.0; 4];
+        for (row, residual) in &rows {
+            for a in 0..4 {
+                right[a] += row[a] * residual;
+                for b in 0..4 {
+                    normal[a][b] += row[a] * row[b];
+                }
+            }
+        }
+        let largest = (0..4).fold(0.0f64, |m, a| m.max(normal[a][a]));
+        for (a, row) in normal.iter_mut().enumerate() {
+            row[a] += 1e-12 * largest + f64::MIN_POSITIVE;
+        }
+        if !right.iter().chain(normal.iter().flatten()).all(|c| c.is_finite()) {
+            return None;
+        }
+        let step = linear_step(normal, right)?;
+        for (c, s) in p.iter_mut().zip(&step) {
+            *c -= s;
+        }
+        lambda -= step[3];
+        if (0..3).all(|k| step[k].abs() <= SETTLED * (1.0 + p[k].abs())) {
+            break;
+        }
+    }
+    let (left, terms) = condition(problem, p, lambda);
+    (left <= SMALL_GRADIENT * (1.0 + terms) && problem.g.eval(&p).abs() <= ON_CURVE).then_some(p)
 }

@@ -16,6 +16,7 @@
 //! one each: neither).
 
 use crate::cas::calculus::diff;
+use crate::constrained::curves::{STEPS, add_value, is_known, same_value};
 pub use crate::constrained::exact::{CurveExtremum, curve_test_fails};
 use crate::constrained::exact::{
     DrawnConstrained, ExactConstrained, constrained_in_window, constraint_expr, exact_constrained,
@@ -26,7 +27,9 @@ use crate::lang::expr::{Expr, free_vars};
 use crate::lang::verdict::Verdict;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::contours::{Segment2, marching_squares};
-use crate::numeric::find_constrained::{ConstrainedScan, Local, Problem, SEEDS_PER_SIDE, find_constrained};
+use crate::numeric::find_constrained::{
+    ConstrainedScan, Local, ON_CURVE, Problem, SEEDS_PER_SIDE, find_constrained,
+};
 use crate::numeric::grid::{Grid, linspace};
 use crate::plot::axis::Axis;
 use crate::plot::equation::Equation;
@@ -35,6 +38,9 @@ use crate::plot::equation::Equation;
 const FLAT: f64 = 1e-8;
 /// How far along the curve the neighbours are, as a fraction of the larger side.
 const NEIGHBOUR: f64 = 1e-3;
+/// The steps along a curve of extrema are moved back onto the constraint this much closer
+/// than the search asks, so that the projection's own error says nothing about f.
+const FINE: f64 = 1e-4;
 /// Typical Newton steps per seed, for the cost estimate.
 const TYPICAL_ITERATIONS: usize = 10;
 /// Cells per side of the grid the constraint curve is drawn from.
@@ -81,6 +87,8 @@ pub struct SingularPoint {
 pub struct ConstrainedExtrema {
     pub points: Vec<ConstrainedPoint>,
     pub singular: Vec<SingularPoint>,
+    /// f on the curves of extrema found (`curves.rs`): their points are not listed.
+    pub curves: Vec<f64>,
     /// More were found than are kept (`find_constrained::MAX_POINTS`).
     pub truncated: bool,
 }
@@ -183,7 +191,7 @@ impl ConstrainedSurface {
             MathError::new("extrema need finite ranges, each with its lower end below its upper")
         })?;
         let side = (x.1 - x.0).max(y.1 - y.0);
-        let points = scan
+        let points: Vec<ConstrainedPoint> = scan
             .points
             .iter()
             .filter_map(|&at| {
@@ -200,7 +208,62 @@ impl ConstrainedSurface {
             .collect();
         let singular =
             scan.singular.iter().map(|&at| SingularPoint { at, value: self.f.eval(&at) }).collect();
-        Ok(ConstrainedExtrema { points, singular, truncated: scan.truncated })
+        let mut curves = self.curves_from_seeds(&problem, x, y, scan.g_scale);
+        let mut kept = Vec::new();
+        for point in points {
+            // whatever the test said: on a curve its neighbours differ only by rounding
+            match self.on_curve_of_extrema(&problem, point.at, scan.g_scale, side) {
+                Some(value) => add_value(&mut curves, value),
+                None => kept.push(point),
+            }
+        }
+        Ok(ConstrainedExtrema { points: kept, singular, curves, truncated: scan.truncated })
+    }
+
+    /// f's value at `at`, a point of the curve, if f keeps it along the curve from there
+    /// (`curves.rs`): `at` is then one of a curve of extrema.
+    fn on_curve_of_extrema(&self, problem: &Problem, at: [f64; 2], g_scale: f64, side: f64) -> Option<f64> {
+        // the search's point is only as near the curve as its tolerance: judge from one nearer
+        let at = problem.onto_curve(at, FINE * ON_CURVE * g_scale)?;
+        let local = problem.local(at)?;
+        if local.grad_g == [0.0; 2] {
+            return None;
+        }
+        let t = unit_tangent(local.grad_g);
+        let value = self.f.eval(&at);
+        let slope = local.grad_f[0].hypot(local.grad_f[1]);
+        let same = |sign: f64, step: f64| {
+            let d = sign * step * side;
+            let next = [at[0] + d * t[0], at[1] + d * t[1]];
+            let near = problem.onto_curve(next, FINE * ON_CURVE * g_scale);
+            near.is_some_and(|q| {
+                let moved = (q[0] - at[0]).hypot(q[1] - at[1]);
+                moved >= 0.5 * d.abs() && same_value(value, self.f.eval(&q), slope, moved)
+            })
+        };
+        [1.0, -1.0].into_iter().any(|sign| STEPS.iter().all(|&step| same(sign, step))).then_some(value)
+    }
+
+    /// The values f takes on curves of extrema through the seeds moved onto the curve (on
+    /// such a curve h is 0 everywhere, and the search may settle on no point of it).
+    fn curves_from_seeds(&self, problem: &Problem, x: (f64, f64), y: (f64, f64), g_scale: f64) -> Vec<f64> {
+        let side = (x.1 - x.0).max(y.1 - y.0);
+        let seed = |r: (f64, f64), i: usize| r.0 + (i as f64 + 0.5) / SEEDS_PER_SIDE as f64 * (r.1 - r.0);
+        let inside = |p: [f64; 2]| (x.0..=x.1).contains(&p[0]) && (y.0..=y.1).contains(&p[1]);
+        let mut values = Vec::new();
+        for j in 0..SEEDS_PER_SIDE {
+            for i in 0..SEEDS_PER_SIDE {
+                let on = problem.onto_curve([seed(x, i), seed(y, j)], FINE * ON_CURVE * g_scale);
+                if let Some(value) = on
+                    // a curve already recorded needs no second proof
+                    .filter(|&p| inside(p) && !is_known(&values, self.f.eval(&p)))
+                    .and_then(|p| self.on_curve_of_extrema(problem, p, g_scale, side))
+                {
+                    add_value(&mut values, value);
+                }
+            }
+        }
+        values
     }
 
     /// Q > 0 min, Q < 0 max; Q ≈ 0: compare f at the neighbours along the curve.

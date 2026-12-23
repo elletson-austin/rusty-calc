@@ -4672,3 +4672,29 @@ proptest! {
         prop_assert_eq!(&simplify(&once.expr).expr, &once.expr, "{}", text);
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 16, ..ProptestConfig::default() })]
+
+    /// f a function of the circle's own equation is constant on it: the extrema form a
+    /// curve and none is listed. f = x on the same circle has its two points and no curve.
+    #[test]
+    fn a_function_constant_on_the_constraint_has_no_points_only_a_curve(
+        a in -4i32..=4, b in -4i32..=4, r in 1i32..=4, k in -3i32..=3, c in -5i32..=5,
+    ) {
+        let defs = mathcore::Definitions::default();
+        let circle = format!("(x - ({a}))^2 + (y - ({b}))^2");
+        let g = format!("{circle} = {}", r * r);
+        let found = |f: String| {
+            let surface = mathcore::parse_equation(&format!("z = {f}")).unwrap();
+            let search = mathcore::ConstrainedSurface::new(&surface, &g, &defs).unwrap();
+            search.find((-10.0, 10.0), (-10.0, 10.0)).unwrap()
+        };
+        let flat = found(format!("{k}*({circle}) + x*({circle} - {}) + ({c})", r * r));
+        prop_assert!(flat.points.is_empty(), "{:?}", flat.points);
+        prop_assert_eq!(flat.curves.len(), 1, "{:?}", flat.curves);
+        prop_assert!((flat.curves[0] - f64::from(k * r * r + c)).abs() < 1e-6, "{:?}", flat.curves);
+        let apart = found("x + 0*y".to_string());
+        prop_assert!(apart.curves.is_empty() && apart.points.len() == 2, "{:?}", apart);
+    }
+}

@@ -5,7 +5,7 @@
 
 use mathcore::{
     Axis, ConstrainedKind, ConstrainedVolume, CriticalVolume, Definitions, MathError, Verdict,
-    constrained_word, split_tuple, verdict_word,
+    constrained_word, curve_of_extrema, split_tuple, verdict_word,
 };
 
 use crate::plot::{Color, Plot};
@@ -162,9 +162,12 @@ const SINGULAR: &str = "singular";
 fn extrema_dots(search: &ConstrainedVolume, ranges: [(f64, f64); 3]) -> Result<Dots, String> {
     let exact = match search.exact() {
         Ok(Verdict::Found(found)) => search.exact_in_box(&found.value, ranges).ok(),
-        Ok(Verdict::None(_)) => {
-            Some(mathcore::SpaceExtrema { points: Vec::new(), singular: Vec::new(), truncated: false })
-        }
+        Ok(Verdict::None(_)) => Some(mathcore::SpaceExtrema {
+            points: Vec::new(),
+            singular: Vec::new(),
+            curves: Vec::new(),
+            truncated: false,
+        }),
         Ok(Verdict::CantTell(_)) | Err(_) => None,
     };
     let proven = exact.is_some();
@@ -179,9 +182,17 @@ fn extrema_dots(search: &ConstrainedVolume, ranges: [(f64, f64); 3]) -> Result<D
     };
     let mut dots: Vec<_> = found.points.iter().map(|p| (p.at, constrained_word(&p.verdict))).collect();
     dots.extend(found.singular.iter().map(|&(at, _)| (at, SINGULAR)));
-    let note = note_for(dots.len(), found.truncated, proven, "extrema", ranges);
+    let note = if found.curves.is_empty() {
+        note_for(dots.len(), found.truncated, proven, "extrema", ranges)
+    } else {
+        let why = curve_of_extrema("f", &found.curves, SPACE_CURVE, dots.is_empty());
+        Some(format!("can't tell: {}", why.detail))
+    };
     Ok((dots, note))
 }
+
+/// What extrema that aren't apart from each other make in space.
+pub(crate) const SPACE_CURVE: &str = "a curve or a surface";
 
 /// What a point of an exact answer is, as words: `: max`, or the singular point's sentence.
 pub(crate) fn kind_words(kind: &ConstrainedKind) -> String {
