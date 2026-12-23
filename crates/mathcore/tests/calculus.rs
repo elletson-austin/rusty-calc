@@ -281,3 +281,17 @@ fn substitute_all_replaces_together_and_avoids_capture() {
     .unwrap();
     assert_eq!(k, p("rootsum(z^2 - 2, z, z*5)"));
 }
+
+#[test]
+fn a_renamed_bound_variable_isnt_replaced_by_a_value_for_its_new_name() {
+    use std::collections::BTreeMap;
+    // x → t renames ∫₀¹ x·t dt's t to u, the first free name, and u has a value of its own
+    let values = BTreeMap::from([("x".to_string(), p("t")), ("u".to_string(), p("5"))]);
+    for (text, expected) in [
+        ("integrate(exp(x*t^2), t, 0, u)", "integrate(exp(t*u^2), u, 0, 5)"),
+        ("sum(x*t, t, 0, u)", "sum(t*u, u, 0, 5)"),
+        ("rootsum(t^2 - 2, t, x*t)", "rootsum(u^2 - 2, u, t*u)"),
+    ] {
+        assert_eq!(substitute_all(&p(text), &values).unwrap().to_string(), expected, "{text}");
+    }
+}

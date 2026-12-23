@@ -690,6 +690,22 @@ decision 4: three kinds of answer, four reasons for "can't tell"). None designed
   into an `Integrate` didn't rename on capture (x → t in ∫₀¹ x·t dt gave ∫₀¹ t·t dt)
   while the others did.
 
+**O9f C as built (2026-12-22):**
+- `lang/binding.rs`: `binder(expr) -> Option<Binder { var, inside, outside }>` (exhaustive
+  over `Expr`; the parts, `inside` then `outside`, are the node's children in order) and
+  `rebound(expr, var, parts)`, the node with a new variable and parts. `free_vars`,
+  `bound_vars` and substitution read the rule from there. `lift_guards` keeps its own
+  per-node rules (where a condition goes is about guards, not binding).
+- `substitute` is now `substitute_all` of one name, so there is one substitution.
+- The capture found while designing (x → t into an integral) had been fixed already, on
+  2026-12-10. Another was left: renaming and substituting were two passes, so a value for
+  the new name replaced the renamed variable (x → t, u → 5 gave ∫₀⁵ exp(t·5²) du). The
+  renaming now goes into the map of values, one pass. The properties
+  `substituting_into_*_never_captures` (integral, sum, root sum) fail on the old code.
+- A root sum's z is now renamed only when a value that is really put in holds z (before:
+  whenever any value did). `fresh_name` also skips `i`, which reads as the constant.
+- Found: a root sum whose body holds a `sum` can't be evaluated (`compile` refuses it).
+
 **Was undecided (2026-12-06), as discussed then:**
 - O9e: new kinds of object inside `Expr` or beside it (as matrices and points are). A
   proposed test: inside only if `diff`, `compile` and `simplify` all have a meaning for it.

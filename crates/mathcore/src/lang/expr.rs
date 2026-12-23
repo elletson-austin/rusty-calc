@@ -19,6 +19,7 @@ use std::fmt;
 
 pub use crate::lang::analysis::SumKind;
 use crate::lang::analysis::{Shape, piecewise_lifted, piecewise_text, sum_lifted};
+use crate::lang::binding::{Binder, binder};
 pub use crate::lang::condition::{Condition, Rel};
 pub use crate::lang::func::{Constant, Func, Func2};
 use crate::lang::number::Number;
@@ -366,36 +367,26 @@ pub fn free_vars(expr: &Expr) -> BTreeSet<String> {
 }
 
 fn collect_free_vars(expr: &Expr, vars: &mut BTreeSet<String>) {
-    match expr {
-        Expr::Num(_) | Expr::Const(_) => {}
-        Expr::Var(name) => {
-            vars.insert(name.as_str().to_string());
+    if let Expr::Var(name) = expr {
+        vars.insert(name.as_str().to_string());
+        return;
+    }
+    // what a binder binds in is in lang/binding.rs
+    if let Some(Binder { var, inside, outside }) = binder(expr) {
+        let mut inner = BTreeSet::new();
+        for part in inside {
+            collect_free_vars(part, &mut inner);
         }
-        Expr::Integrate { f, var, lo, hi } | Expr::Sum { f, var, lo, hi, .. } => {
-            let mut inner = free_vars(f);
-            inner.remove(var.as_str());
-            vars.extend(inner);
-            collect_free_vars(lo, vars);
-            collect_free_vars(hi, vars);
+        inner.remove(var.as_str());
+        vars.extend(inner);
+        for part in outside {
+            collect_free_vars(part, vars);
         }
-        Expr::RootSum { poly, var, body } => {
-            let mut inner = free_vars(poly);
-            inner.extend(free_vars(body));
-            inner.remove(var.as_str());
-            vars.extend(inner);
-        }
-        // the conditions count: x^0 {x ≠ 0} depends on x (it has no value at 0)
-        Expr::Neg(_)
-        | Expr::Bin(..)
-        | Expr::Call(..)
-        | Expr::Call2(..)
-        | Expr::Diff(..)
-        | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => {
-            for child in children(expr) {
-                collect_free_vars(child, vars);
-            }
-        }
+        return;
+    }
+    // the conditions count: x^0 {x ≠ 0} depends on x (it has no value at 0)
+    for child in children(expr) {
+        collect_free_vars(child, vars);
     }
 }
 

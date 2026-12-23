@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cas::simplify::simplify_keeping_holes;
+use crate::lang::binding::{Binder, binder, rebound};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, Var, children, depth,
@@ -513,91 +514,56 @@ fn each_child(expr: &Expr, mut f: impl FnMut(&Expr) -> Result<Expr>) -> Result<E
     Ok(expr.with_children(parts))
 }
 
-/// Replace every free occurrence of `var` with `value`.
-///
-/// `diff(f, x)` can't be substituted into before it's worked out (∂/∂x of f at x = 3
-/// isn't ∂/∂x of f(3)), so those are expanded first, which can fail.
+/// Replace every free occurrence of `var` with `value`: `substitute_all` of the one name.
 pub fn substitute(expr: &Expr, var: &str, value: &Expr) -> Result<Expr> {
-    let sub_in = |e: &Expr| substitute(e, var, value);
-    Ok(match expr {
-        Expr::Num(_) | Expr::Const(_) => expr.clone(),
-        Expr::Var(name) if name == var => value.clone(),
-        Expr::Var(_) => expr.clone(),
-        Expr::Diff(_, _) if !free_vars(expr).contains(var) => expr.clone(),
-        Expr::Diff(_, _) => sub_in(&expand_calculus(expr)?)?,
-        // z is bound: an outer z is a different variable
-        Expr::RootSum { var: z, .. } if z == var => expr.clone(),
-        Expr::RootSum { poly, var: z, body } => {
-            let (poly, z, body) = renamed_apart(poly, z, body, &free_vars(value))?;
-            Expr::RootSum { poly: Box::new(sub_in(&poly)?), var: z, body: Box::new(sub_in(&body)?) }
-        }
-        // the bound variable can be captured: renamed as in substitute_all (O9f C)
-        Expr::Integrate { .. } | Expr::Sum { .. } => {
-            substitute_all(expr, &BTreeMap::from([(var.to_string(), value.clone())]))?
-        }
-        Expr::Neg(_)
-        | Expr::Bin(..)
-        | Expr::Call(..)
-        | Expr::Call2(..)
-        | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => each_child(expr, sub_in)?,
-    })
+    substitute_all(expr, &BTreeMap::from([(var.to_string(), value.clone())]))
 }
 
-/// A root sum's variable z renamed when `avoid` (the free variables of what's put in)
-/// holds it, so nothing substituted is captured by it: with x → z,
-/// `rootsum(z^2 + 1, z, z*x)` becomes `rootsum(u^2 + 1, u, u*z)`.
+/// `substitute_all` into a node that binds a variable (lang/binding.rs says where). The
+/// parts it binds don't see an outer variable of its name; it's renamed first when a value
+/// put in there would be captured by it. The renaming goes in with the values, all at once,
+/// so a value for the new name never touches it. Out of `substitute_all`'s frame.
 #[inline(never)]
-fn renamed_apart(poly: &Expr, z: &Var, body: &Expr, avoid: &BTreeSet<String>) -> Result<(Expr, Var, Expr)> {
-    if !avoid.contains(z.as_str()) {
-        return Ok((poly.clone(), z.clone(), body.clone()));
-    }
-    let mut taken = avoid.clone();
-    taken.extend(free_vars(poly));
-    taken.extend(free_vars(body));
-    bound_vars(poly, &mut taken);
-    bound_vars(body, &mut taken);
-    let fresh = fresh_name(&taken)?;
-    let to = Expr::Var(fresh.clone());
-    Ok((substitute(poly, z.as_str(), &to)?, fresh, substitute(body, z.as_str(), &to)?))
-}
-
-/// `substitute_all` into something with a bound variable `t` (an integral's, a sum's): the
-/// integrand and the bounds put in, `t` renamed first when a value would be captured by it.
-/// Out of `substitute_all`'s frame.
-#[inline(never)]
-fn substitute_bound(
-    f: &Expr,
-    t: &Var,
-    lo: &Expr,
-    hi: &Expr,
-    values: &BTreeMap<String, Expr>,
-) -> Result<(Expr, Var, Expr, Expr)> {
+fn substitute_bound(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Expr> {
+    let Binder { var, inside, outside } = binder(expr).expect("called on a binder");
     let mut inner = values.clone();
-    inner.remove(t.as_str()); // t is bound inside the integrand: an outer t is a different variable
-    let used = free_vars(f);
+    inner.remove(var.as_str()); // bound: an outer variable of this name is a different one
+    let used: BTreeSet<String> = inside.iter().flat_map(|part| free_vars(part)).collect();
     let captured =
-        inner.iter().any(|(name, value)| used.contains(name) && free_vars(value).contains(t.as_str()));
-    let (f, t) = if captured {
+        inner.iter().any(|(name, value)| used.contains(name) && free_vars(value).contains(var.as_str()));
+    let var = if captured {
         let mut taken = used;
-        bound_vars(f, &mut taken);
+        for part in &inside {
+            bound_vars(part, &mut taken);
+        }
         for value in inner.values() {
             taken.extend(free_vars(value));
         }
         let fresh = fresh_name(&taken)?;
-        let renamed = substitute(f, t.as_str(), &Expr::Var(fresh.clone()))?;
-        (renamed, fresh)
+        inner.insert(var.as_str().to_string(), Expr::Var(fresh.clone()));
+        fresh
     } else {
-        (f.clone(), t.clone())
+        var.clone()
     };
-    Ok((substitute_all(&f, &inner)?, t, substitute_all(lo, values)?, substitute_all(hi, values)?))
+    let mut parts = Vec::new();
+    for part in inside {
+        parts.push(substitute_all(part, &inner)?);
+    }
+    for part in outside {
+        parts.push(substitute_all(part, values)?);
+    }
+    Ok(rebound(expr, var, parts))
 }
 
 /// Replace every free occurrence of each name in `values` with its value, all at once:
 /// with x → y and y → x, `x - y` becomes `y - x`.
 ///
-/// An integral's bound variable is renamed when a value would be captured by it: with
-/// x → t, `integrate(x*t, t, 0, 1)` becomes `integrate(t*u, u, 0, 1)`, not `∫ t*t dt`.
+/// A bound variable (an integral's, a sum's, a root sum's) is renamed when a value would be
+/// captured by it: with x → t, `integrate(x*t, t, 0, 1)` becomes `integrate(t*u, u, 0, 1)`,
+/// not `∫ t*t dt`.
+///
+/// `diff(f, x)` can't be substituted into before it's worked out (∂/∂x of f at x = 3
+/// isn't ∂/∂x of f(3)), so those are expanded first, which can fail.
 pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Expr> {
     let sub_in = |e: &Expr| substitute_all(e, values);
     Ok(match expr {
@@ -605,25 +571,7 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
         Expr::Var(name) => values.get(name.as_str()).cloned().unwrap_or_else(|| expr.clone()),
         Expr::Diff(_, _) if free_vars(expr).iter().all(|v| !values.contains_key(v)) => expr.clone(),
         Expr::Diff(_, _) => sub_in(&expand_calculus(expr)?)?,
-        Expr::Integrate { f, var: t, lo, hi } => {
-            let (f, var, lo, hi) = substitute_bound(f, t, lo, hi, values)?;
-            Expr::Integrate { f: Box::new(f), var, lo: Box::new(lo), hi: Box::new(hi) }
-        }
-        Expr::Sum { kind, f, var: t, lo, hi } => {
-            let (f, var, lo, hi) = substitute_bound(f, t, lo, hi, values)?;
-            Expr::Sum { kind: *kind, f: Box::new(f), var, lo: Box::new(lo), hi: Box::new(hi) }
-        }
-        Expr::RootSum { poly, var: z, body } => {
-            let mut inner = values.clone();
-            inner.remove(z.as_str()); // bound: an outer z is a different variable
-            let avoid: BTreeSet<String> = inner.values().flat_map(free_vars).collect();
-            let (poly, z, body) = renamed_apart(poly, z, body, &avoid)?;
-            Expr::RootSum {
-                poly: Box::new(substitute_all(&poly, &inner)?),
-                var: z,
-                body: Box::new(substitute_all(&body, &inner)?),
-            }
-        }
+        Expr::Integrate { .. } | Expr::Sum { .. } | Expr::RootSum { .. } => substitute_bound(expr, values)?,
         Expr::Neg(_)
         | Expr::Bin(..)
         | Expr::Call(..)
@@ -633,19 +581,20 @@ pub fn substitute_all(expr: &Expr, values: &BTreeMap<String, Expr>) -> Result<Ex
     })
 }
 
-/// Adds the variables bound by integrals anywhere in `expr`.
+/// Adds the variables bound anywhere in `expr`.
 fn bound_vars(expr: &Expr, names: &mut BTreeSet<String>) {
-    if let Expr::Integrate { var, .. } | Expr::RootSum { var, .. } | Expr::Sum { var, .. } = expr {
-        names.insert(var.as_str().to_string());
+    if let Some(binder) = binder(expr) {
+        names.insert(binder.var.as_str().to_string());
     }
     for part in children(expr) {
         bound_vars(part, names);
     }
 }
 
-/// A one-letter variable name not in `taken` (and not `e`, which reads as the constant).
+/// A one-letter variable name not in `taken` (and not `e` or `i`, which read as the
+/// constants).
 pub(crate) fn fresh_name(taken: &BTreeSet<String>) -> Result<Var> {
-    "uvwsrqponmlkjihgfdcbaUVWSRQPONMLKJIHGFDCBA"
+    "uvwsrqponmlkjhgfdcbaUVWSRQPONMLKJIHGFDCBA"
         .chars()
         .map(|c| c.to_string())
         .find(|name| !taken.contains(name))
