@@ -2144,3 +2144,38 @@ fn equilibria_of_hostile_systems_in_space_answer_or_refuse_on_half_the_stack() {
         });
     }
 }
+
+#[test]
+fn exact_solutions_in_three_unknowns_answer_or_refuse_on_half_the_stack() {
+    // high degrees, many factors in every equation (many cases), deep nesting, a family; with
+    // three equations and with four
+    let high = (0..=9).map(|k| format!("x^{k}*y^{}*z", 9 - k)).collect::<Vec<_>>().join(" + ");
+    let factors = (1..=8).map(|k| format!("(x + {k}*y + z)")).collect::<Vec<_>>().join("*");
+    let deep = format!("{}x*y*z{}", "sin(".repeat(60), ")".repeat(60));
+    let equations = [
+        high.clone(),
+        factors.clone(),
+        deep,
+        "(x^2 - 1)*(y^2 - 4)*(z^2 - 9)".to_string(),
+        "sin(x)*cos(y) - z".to_string(),
+        "x^2 + y^2 + z^2 - 1".to_string(),
+        "x*y - z^200".to_string(),
+    ];
+    // each with itself and with the next, not every pair: a run takes seconds in a debug build
+    for (i, a) in equations.iter().enumerate() {
+        for b in [a, &equations[(i + 1) % equations.len()]] {
+            for count in [3, 4] {
+                let (a, b) = (a.clone(), b.clone());
+                on_stack(1 << 19, 60, move || {
+                    let read: Vec<mathcore::Expr> = [a.as_str(), b.as_str(), "x + y - z", "x - y"][..count]
+                        .iter()
+                        .filter_map(|t| parse(t).ok())
+                        .collect();
+                    if let Ok(found) = mathcore::solve_stationary3(&read, ["x", "y", "z"]) {
+                        assert!(found.points.len() <= mathcore::MAX_STATIONARY_POINTS);
+                    }
+                });
+            }
+        }
+    }
+}

@@ -62,8 +62,8 @@ pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use cas::solve::{Solutions, UNLISTED_NON_REAL, solve_equation};
 pub use cas::solve_cases::Case;
 pub use cas::stationary::{
-    FAMILY_SAMPLES, MAX_CANDIDATES, MAX_FACTORS, MAX_STATIONARY_POINTS, Stationary, index_names,
-    solve_stationary,
+    FAMILY_SAMPLES, MAX_CANDIDATES, MAX_CASES, MAX_EQUATIONS, MAX_FACTORS, MAX_STATIONARY_POINTS, Stationary,
+    Stationary3, index_names, index_names3, solve_stationary, solve_stationary3,
 };
 pub use cas::system::{MAX_SYSTEM, MAX_SYSTEM_WORK, SystemSolutions, solve_system};
 pub use cas::trig_integrals::MAX_TRIG_POWER;
