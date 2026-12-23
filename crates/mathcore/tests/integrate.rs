@@ -276,10 +276,10 @@ fn residues_of_degree_three_over_a_tower_are_a_rootsum() {
         "((2*x*atan(x) + 3*x^2)/(1 + x^2) - 2*atan(x)^2 - 3*x*atan(x))/(atan(x)^3 - x^2*atan(x) - x^3)",
     );
     assert_eq!(found, "rootsum(z^3 - z - 1, z, z*ln(-x*z + atan(x)))");
-    // residues that aren't whole constants at the roots: a root of z³ − 3z/31 − 1/31 whose
-    // ln has the rest of the cubic in its coefficients
+    // residues that aren't whole constants at the roots
+    // u = ln x (x cancels out of du⁻¹ and the denominator), then the rational case in u
     let found = rootsum_integral("1/(x*ln(x)^3 + x*ln(x) + x)");
-    assert!(found.starts_with("rootsum(z^3 - 3*z/31 - 1/31, z, z*ln("), "{found}");
+    assert_eq!(found, "rootsum(z^3 + z + 1, z, ln(-z + ln(x))*(6*z^2 - 9*z + 4)/31)");
     // over eˣ the log part's degrees add to the part left in K: −x beside the rootsum
     let found = rootsum_integral("1/(e^(3*x) - e^x - 1)");
     assert!(found.starts_with("-x + rootsum(z^3 - z^2 + 9*z/23 - 1/23, z,"), "{found}");

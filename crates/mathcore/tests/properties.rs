@@ -4753,3 +4753,66 @@ proptest_divided! {
         prop_assert!(apart.curves.is_empty() && apart.points.len() == 2, "{:?}", apart);
     }
 }
+
+// ---- common factors in several variables, and nested fractions (cas/rational.rs) ----
+
+const FACTORS: [&str; 6] = ["x - y", "x + y", "x*y - 2", "x^2 + y", "y - 1", "x + 2*y + 1"];
+
+proptest! {
+    /// (a·c)/(b·c) with both sides multiplied out simplifies to the same value wherever
+    /// it's defined: c cancels, and nothing else changes.
+    #[test]
+    fn a_cancelled_fraction_in_two_variables_keeps_its_value(
+        a in 0..FACTORS.len(),
+        b in 0..FACTORS.len(),
+        c in 0..FACTORS.len(),
+        x in -3.0f64..3.0,
+        y in -3.0f64..3.0,
+    ) {
+        let (a, b, c) = (FACTORS[a], FACTORS[b], FACTORS[c]);
+        let side = |f: &str| mathcore::expand(&parse(&format!("({f})*({c})")).unwrap()).unwrap();
+        let e = Expr::bin(BinOp::Div, side(a), side(b));
+        if value_at(&parse(b).unwrap(), x, y).abs() < 0.1 || value_at(&parse(c).unwrap(), x, y).abs() < 0.1 {
+            return Ok(());
+        }
+        let after = simplify(&e);
+        let (before, value) = (value_at(&e, x, y), value_at(&after.to_expr(), x, y));
+        prop_assert!((before - value).abs() <= 1e-9 * (1.0 + before.abs()), "{} → {}: {} vs {}", e, after, before, value);
+        // c cancels, and where it is no longer below the bar a condition says so
+        let expected = simplify(&parse(&format!("({a})/({b})")).unwrap()).expr;
+        if a != b {
+            prop_assert!(mathcore::size(&after.expr) <= mathcore::size(&e), "{} → {}", e, after);
+            prop_assert!((value - value_at(&expected, x, y)).abs() <= 1e-9 * (1.0 + value.abs()), "{} → {}", e, after);
+        }
+        prop_assert!(!after.guards.is_empty() || (b == c && a != b), "{} → {}", e, after);
+    }
+
+    /// A fraction inside a fraction keeps its value wherever the written one has one, and
+    /// is defined nowhere more.
+    #[test]
+    fn a_nested_fraction_keeps_its_value(
+        a in 0..FACTORS.len(),
+        b in 0..FACTORS.len(),
+        c in -2i64..3,
+        shape in 0usize..4,
+        x in -3.0f64..3.0,
+        y in -3.0f64..3.0,
+    ) {
+        let (a, b) = (FACTORS[a], FACTORS[b]);
+        let text = match shape {
+            0 => format!("1/({c} + ({a})/({b}))"),
+            1 => format!("({c} + 1/({a}))/({c} - 1/({b}))"),
+            2 => format!("1/(1/({a}) + 1/({b}))"),
+            _ => format!("x/(y + 1/(1 + ({c})/({a})))"),
+        };
+        let e = parse(&text).unwrap();
+        let before = value_at(&e, x, y);
+        let small = [a, b].iter().any(|f| value_at(&parse(f).unwrap(), x, y).abs() < 0.1);
+        if small || !before.is_finite() || before.abs() > 1e3 {
+            return Ok(());
+        }
+        let after = simplify(&e);
+        let value = value_at(&after.to_expr(), x, y);
+        prop_assert!((before - value).abs() <= 1e-7 * (1.0 + before.abs()), "{} → {}: {} vs {}", text, after, before, value);
+    }
+}

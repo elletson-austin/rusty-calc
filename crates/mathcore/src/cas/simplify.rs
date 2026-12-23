@@ -106,8 +106,26 @@ fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
 const MAX_REDUCTIONS: usize = 4;
 
 /// `smallest`, or the form over one denominator where something cancels there and that's
-/// smaller still (`x/(x - 1) - 1/(x - 1)` is 1); not for a line that asks for a form.
+/// smaller still (`x/(x - 1) - 1/(x - 1)` is 1), or with its nested fractions written as one
+/// where that's no bigger (`1/(1 + 1/x)` is `x/(x + 1)`); not for a line that asks for a form.
 fn weighed(canon: &Canon, form: Form) -> Option<Expr> {
+    let result = combined_or_smallest(canon, form)?;
+    if form == Form::Smallest
+        && let Some(flat) = rational::unnested(canon)
+    {
+        let flat = cancelled(&flat).unwrap_or(flat);
+        if let Some(flat) = combined_or_smallest(&flat, form)
+            && size(&flat) <= size(&result)
+        {
+            return Some(flat);
+        }
+    }
+    Some(result)
+}
+
+/// `smallest`, or the sum over one denominator where something cancels there and that's
+/// smaller still.
+fn combined_or_smallest(canon: &Canon, form: Form) -> Option<Expr> {
     let result = smallest(canon, form)?;
     if form == Form::Smallest
         && let Some(combined) = rational::combined(canon)
@@ -159,8 +177,16 @@ fn cancelled(c: &Canon) -> Option<Canon> {
     Canon::sum(&terms)
 }
 
-/// One term's factors with each atom's common part cancelled, or `None` if none does.
+/// One term's factors with each atom's common part cancelled, then what's common in several
+/// variables (`rational::common_cancelled`); `None` if nothing is.
 fn cancelled_term(factors: &[(Canon, i64)]) -> Option<Vec<(Canon, i64)>> {
+    let one = cancelled_one_atom(factors);
+    let several = rational::common_cancelled(one.as_deref().unwrap_or(factors));
+    several.or(one)
+}
+
+/// One term's factors with each atom's common part cancelled, or `None` if none does.
+fn cancelled_one_atom(factors: &[(Canon, i64)]) -> Option<Vec<(Canon, i64)>> {
     // each factor that is a polynomial in one atom, by that atom
     let mut by_atom: BTreeMap<Canon, Vec<usize>> = BTreeMap::new();
     for (i, (f, _)) in factors.iter().enumerate() {

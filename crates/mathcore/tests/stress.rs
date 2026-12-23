@@ -2277,3 +2277,30 @@ fn pythagorean_pairs_and_roots_are_bounded() {
         }
     });
 }
+
+// ---- common factors in several variables, and nested fractions (cas/rational.rs) ----
+
+/// Big gcds and deep nests of fractions: an answer, quickly, on the small stack.
+#[test]
+fn multivariable_cancelling_and_nested_fractions_are_bounded() {
+    on_small_stack(60, || {
+        let s = |text: &str| parse(text).map(|e| simplify(&e).to_string()).unwrap_or_default();
+        // past the terms and the degrees a gcd is tried at
+        assert!(!s("(x^40 - y^40)/(x - y)").is_empty());
+        assert!(!s("(a + b + c + d + f + g)^8/(a + b + c)").is_empty());
+        assert!(!s("(x + y)^30*(x - y)^30/((x + y)^29*(x^2 - y^2))").is_empty());
+        // many factors on both sides
+        let product = |sign: &str| (1..40).map(|k| format!("(x {sign} {k}*y)")).collect::<Vec<_>>().join("*");
+        assert!(!s(&format!("{}/({})", product("+"), product("-"))).is_empty());
+        // fractions inside fractions, as deep as they parse, and wide
+        let mut nest = "x".to_owned();
+        while parse(&format!("1/(1 + 1/({nest}))")).is_ok() && nest.len() < 2_000 {
+            nest = format!("1/(1 + 1/({nest}))");
+        }
+        assert!(!s(&nest).is_empty());
+        let wide = (1..80).map(|k| format!("1/(x + {k})")).collect::<Vec<_>>().join(" + ");
+        assert!(!s(&format!("1/({wide})")).is_empty());
+        let powers = (1..20).map(|k| format!("1/x^{k}")).collect::<Vec<_>>().join(" + ");
+        assert!(!s(&format!("1/({powers})^50")).is_empty());
+    });
+}

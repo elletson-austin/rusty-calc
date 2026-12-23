@@ -134,8 +134,11 @@ fn common_polynomial_factors_cancel_with_a_guard() {
     // nothing in common: as before
     assert_eq!(s("(x^2 + 1)/(x - 1)"), "(x^2 + 1)/(x - 1)");
     assert_eq!(s("(x + 1)/(y + 1)"), "(x + 1)/(y + 1)");
-    // two atoms: the homogeneous case isn't built (docs/design/cas/c2-polynomials.md, "C2d as built")
-    assert_eq!(s("(x^2 - y^2)/(x - y)"), "(x^2 - y^2)/(x - y)");
+    // two atoms or more: the gcd in several variables (c2-polynomials.md)
+    assert_eq!(s("(x^2 - y^2)/(x - y)"), "x + y {x - y ≠ 0}");
+    assert_eq!(s("x*y/(x*y + y^2)"), "x/(x + y) {y ≠ 0}");
+    assert_eq!(s("(x^2 + 2*x*y + y^2)/(x^2 - y^2)"), "(x + y)/(x - y) {x + y ≠ 0}");
+    assert_eq!(s("(x*y + y)/(x + 1)"), "y {x + 1 ≠ 0}");
 }
 
 #[test]
@@ -380,4 +383,19 @@ fn what_comes_out_of_a_root() {
     for same in ["sqrt(x^5)", "sqrt(x)^3", "cbrt(x)^4", "sqrt(x^2)", "sqrt(x^6)"] {
         assert_eq!(s(same), same);
     }
+}
+
+// ---- nested fractions ---------------------------------------------------------
+
+#[test]
+fn nested_fractions_are_written_as_one() {
+    assert_eq!(s("1/(1 + 1/x)"), "x/(x + 1) {x ≠ 0}");
+    assert_eq!(s("(1 + 1/x)/(1 - 1/x)"), "(x + 1)/(x - 1) {x ≠ 0}");
+    assert_eq!(s("1/(1/x + 1/y)"), "x*y/(x + y) {x ≠ 0}{y ≠ 0}");
+    assert_eq!(s("1/(x + 1/x)"), "x/(x^2 + 1) {x ≠ 0}");
+    assert_eq!(s("1/(1 + 1/(1 + 1/x))"), "(x + 1)/(2*x + 1) {x ≠ 0}{x + 1 ≠ 0}");
+    assert_eq!(s("(1/x + 1/y)/(x + y)"), "1/(x*y) {x + y ≠ 0}");
+    assert_eq!(s("-y/(x^2*(1 + y^2/x^2))"), "-y/(x^2 + y^2) {x ≠ 0}");
+    // over one denominator it would be bigger: as it is
+    assert_eq!(s("1/(1/x + 1/y + 1/z)"), "1/(1/x + 1/y + 1/z)");
 }

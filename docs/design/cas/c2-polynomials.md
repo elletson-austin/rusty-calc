@@ -526,7 +526,37 @@ unlucky-prime example (random small inputs never meet an unlucky prime). Droppin
   from the result, so it's printed; a factor still below the bar needs no guard.
 - **Where it reaches.** The sum that is the whole, and the sums its terms are products of,
   one level down (`y + y*(x/(x - 1) - 1/(x - 1))` is `2*y {x - 1 ≠ 0}`). Not nested
-  fractions (`1/(1 + 1/x)`), not approximate coefficients, not a single fraction in several
-  variables (`(x^2 - y^2)/(x - y)` stays: that's one term, not a sum).
+  fractions (below), not approximate coefficients, not a single fraction in several
+  variables (`(x^2 - y^2)/(x - y)` is one term, not a sum: below).
 - **Bounds.** 32 terms, 12 denominator factors (with powers), 500 numerator terms; past them
   the sum stays. Stress `rational_sums_are_bounded`, property `a_rational_sum_keeps_its_value`.
+
+## One fraction in several variables, and nested fractions, as built (2026-12-23)
+
+Both in `cas/rational.rs`, called by `simplify`.
+
+```text
+(x^2 - y^2)/(x - y)   →  x + y           {x - y ≠ 0}
+x*y/(x*y + y^2)       →  x/(x + y)       {y ≠ 0}
+1/(1 + 1/x)           →  x/(x + 1)       {x ≠ 0}
+(1/x + 1/y)/(x + y)   →  1/(x*y)         {x + y ≠ 0}
+```
+
+- **Several variables** (`common_cancelled`, after the one-atom `Poly` path in
+  `cancelled_term`): `MPoly::gcd` of one factor above the bar and one below, the atoms as
+  independent symbols, until no pair shares anything. Only a pair whose denominator is a
+  sum and that has two atoms or more. Factors with nothing in common keep their written
+  form; u^a/d^b with g = gcd(u, d) is g^(a − b)·(u/g)^a/(d/g)^b.
+- **Bounds.** 32 tries a term, 64 terms a side, (degree + 1) over the variables at most
+  4096; past them nothing cancels.
+- **Nested fractions** (`unnested`): a sum with a denominator inside it, below the bar (or
+  above a bar that has something under it), goes over one denominator, which moves to the
+  other side; inner fractions first, 8 deep at most. The bounds of a rational sum apply.
+- **Only when it's no bigger** (the user's rule that simplifying never gives something
+  bigger than the written form, `the_smaller_form_is_never_bigger`):
+  `1/(1/x + 1/y + 1/z)` stays, since `x*y*z/(x*y + x*z + y*z)` is longer. Not for
+  `factor(…)` and `expand(…)` lines (`unnested`; the gcd applies there too).
+- **The domain** is `simplify`'s guards as before. A factor still below the bar needs no
+  guard: `1/(1 + 1/x)` says `{x ≠ 0}` only, since x/(x + 1) has no value at −1 anyway.
+- **Seen elsewhere:** ∫ 1/(x·ln³x + x·ln x + x) is now found by u = ln x (x cancels
+  against du), so its rootsum is z³ + z + 1's.
