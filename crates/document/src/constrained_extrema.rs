@@ -12,9 +12,9 @@
 //! `(x, y, z) = (…), f = 1, λ = 0.5: max`. No `extrema on` line draws these.
 
 use mathcore::{
-    Axis, ConstrainedExtrema, ConstrainedKind, ConstrainedSurface, ConstrainedVolume, Equation,
-    ExactConstrained, ExactConstrainedOutcome, ExactConstrainedSpace, MAX_CONSTRAINED_POINTS, Verdict,
-    constrained_word, parse_equation_with, split_tuple,
+    ConstrainedExtrema, ConstrainedKind, ConstrainedSurface, ConstrainedVolume, Equation, ExactConstrained,
+    ExactConstrainedOutcome, ExactConstrainedSpace, MAX_CONSTRAINED_POINTS, Verdict, constrained_word,
+    parse_equation_with, split_tuple,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -76,7 +76,7 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
         }
         Ok(Verdict::CantTell(_)) | Err(_) => {}
     }
-    let (x, y) = (doc.view().range_in(a), doc.view().range_in(b));
+    let (x, y) = (doc.window().view[a.index()], doc.window().view[b.index()]);
     let found = match search.find(x, y) {
         Ok(found) => found,
         Err(e) => return fail(doc, e.to_string()),
@@ -92,7 +92,7 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
     let header = if found.points.is_empty() && found.singular.is_empty() {
         format!("no extrema found on {} in {range}", search.constraint)
     } else {
-        format!("extrema on {} in {range}:", search.constraint)
+        format!("extrema on {} found in {range}:", search.constraint)
     };
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));
@@ -102,7 +102,7 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
 /// `extrema(f, g = c)` in three variables: one line per point, as for a surface but over a
 /// box; `name` names f's value.
 fn in_space(doc: &Document, search: &ConstrainedVolume, name: &str) -> Outcome<Option<String>> {
-    let ranges = Axis::ALL.map(|a| doc.view().range_in(a));
+    let ranges = doc.window().bounds;
     match space_list(search, name, ranges) {
         Ok(list) => answered(doc, &list),
         Err(why) => fail(doc, why),
@@ -116,7 +116,7 @@ pub(crate) fn space_list(
     name: &str,
     ranges: [(f64, f64); 3],
 ) -> Result<PointList, String> {
-    let list = |header: String, rows: Vec<Vec<Cell>>| Ok(PointList { header, rows });
+    let list = |header: String, rows: Vec<Vec<Cell>>| Ok(PointList { header, rows, searched: false });
     let on = &search.constraint;
     match search.exact() {
         Ok(Verdict::Found(exact)) => {
@@ -139,7 +139,7 @@ pub(crate) fn space_list(
     let header = if found.points.is_empty() && found.singular.is_empty() {
         format!("no extrema found on {on} in {range}")
     } else {
-        format!("extrema on {on} in {range}:")
+        format!("extrema on {on} found in {range}:")
     };
     let number = |v: f64| words(format_g(v, DIGITS));
     let at = |p: [f64; 3]| [xyz(), Cell::Relation('≈'), Cell::Tuple(p.map(number).to_vec())];
@@ -166,7 +166,7 @@ pub(crate) fn space_list(
             "more than {MAX_CONSTRAINED_POINTS} found: these are the first {MAX_CONSTRAINED_POINTS}"
         ))]);
     }
-    list(header, rows)
+    Ok(PointList { header, rows, searched: true })
 }
 
 /// One row per exact point in space, as `exact_lines`.

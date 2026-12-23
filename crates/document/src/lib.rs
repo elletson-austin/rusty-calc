@@ -42,6 +42,7 @@ mod subplots;
 mod vector_arrows;
 pub mod vector_rows;
 mod view;
+mod window;
 
 pub use actions::{Level, Message, Outcome};
 pub use commands::FileCommand;

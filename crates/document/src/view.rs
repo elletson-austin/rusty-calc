@@ -222,16 +222,10 @@ impl ViewState {
         new
     }
 
-    /// The x range the current view shows, as far as the document knows: the fixed one
-    /// (`range x -5 5`: the 2D range in a 2D view, the box's wall in 3D), else
-    /// `DEFAULT_RANGE`. (An auto-fitted or panned camera lives in the app.) `solve` searches
-    /// it for numeric roots (7c).
-    #[must_use]
-    pub fn x_range(&self) -> (f64, f64) {
-        self.range_in(Axis::X)
-    }
-
-    /// `x_range` for any axis: what `critical(f)` searches (the surface's two inputs).
+    /// The range of `axis` the current view shows, as far as the view state knows: the
+    /// fixed one (`range x -5 5`: the 2D range in a 2D view, the box's wall in 3D), else
+    /// `DEFAULT_RANGE`. (An auto-fitted or panned camera lives in the app, which tells the
+    /// document what it shows: window.rs.)
     #[must_use]
     pub fn range_in(&self, axis: Axis) -> (f64, f64) {
         self.current().get(&axis).copied().unwrap_or(DEFAULT_RANGE)

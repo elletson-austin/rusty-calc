@@ -36,7 +36,7 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
 /// changes (C4 decision 2: a printed answer).
 #[must_use]
 pub fn solve(doc: &Document, text: &str) -> Outcome<Option<String>> {
-    match solve_in(text, doc.resolved(), Some(doc.view().x_range())) {
+    match solve_in(text, doc.resolved(), Some(doc.window().view[0])) {
         Err(e) => fail(doc, e.to_string()),
         Ok(solutions) => {
             let answer = solutions.to_string();

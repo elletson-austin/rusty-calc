@@ -199,9 +199,27 @@ impl CalcApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.viewport.show(ui, &mut self.session));
+        self.report_view(&ctx);
 
         self.show_unsaved_prompt(&ctx);
         self.update_title(&ctx);
+    }
+
+    /// Tell the document what the views show, so its searches follow them (`solve`'s
+    /// numeric roots, planar critical points and equilibria). Not while the view is being
+    /// moved (a button, a key or the wheel): a search each frame of a pan would stall it.
+    fn report_view(&mut self, ctx: &egui::Context) {
+        let moving = ctx.input(|i| {
+            i.pointer.any_down()
+                || !i.keys_down.is_empty()
+                || i.smooth_scroll_delta() != egui::Vec2::ZERO
+                || i.zoom_delta() != 1.0
+        });
+        let shown = self.viewport.shown_ranges(self.session.doc());
+        // the editor was drawn before this: draw it again with the new answers
+        if !moving && self.session.see(shown) {
+            ctx.request_repaint();
+        }
     }
 
     /// The Editor tab: the lines, scrolling, and the Interactive panel under them while

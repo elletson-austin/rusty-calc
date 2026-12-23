@@ -81,7 +81,7 @@ fn no_critical_points_is_an_exact_answer_too() {
 #[test]
 fn a_curve_of_critical_points_falls_to_the_numeric_search() {
     let lines = printed(&Session::default(), "critical(x^2*y^2)");
-    assert!(lines[0].starts_with("critical points in -10 ≤ x ≤ 10"), "{lines:?}");
+    assert!(lines[0].starts_with("critical points found in -10 ≤ x ≤ 10"), "{lines:?}");
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn critical_takes_an_expression_or_an_equation_and_uses_the_views_range() {
     // the view is 3D here: the ranges above are the 2D ones (view xy), so use the box's
     let s = run_in(&s, &["view xy", "range x 0 5", "range y -1 1"]);
     let lines = printed(&s, &format!("critical({HARD})"));
-    assert_eq!(lines[0], "critical points in 0 ≤ x ≤ 5, -1 ≤ y ≤ 1, approximate:");
+    assert_eq!(lines[0], "critical points found in 0 ≤ x ≤ 5, -1 ≤ y ≤ 1, approximate:");
     assert!(lines[1].starts_with("(x, y) ≈ (1.0"), "{lines:?}");
     assert!(lines[1].ends_with(": min"), "{lines:?}");
     assert_eq!(lines.len(), 2);

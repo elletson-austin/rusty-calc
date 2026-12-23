@@ -108,6 +108,19 @@ impl Session {
         &self.log
     }
 
+    /// The views show `shown` (x, y, z): the rows that search what's shown are answered over
+    /// it. Not a change to the document: no undo step, nothing to save. True when some row
+    /// now shows something else.
+    pub fn see(&mut self, shown: [(f64, f64); 3]) -> bool {
+        if self.doc.is_seeing(shown) {
+            return false;
+        }
+        let seen = self.doc.seeing(shown);
+        let changed = seen.displays_differ(&self.doc);
+        self.doc = seen;
+        changed
+    }
+
     /// Run a pure action on the current document, keep its result, log its messages,
     /// and return its value:
     ///

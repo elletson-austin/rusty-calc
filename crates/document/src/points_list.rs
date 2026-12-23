@@ -27,6 +27,8 @@ pub enum Cell {
 pub struct PointList {
     pub header: String,
     pub rows: Vec<Vec<Cell>>,
+    /// Whether a numeric search found them, in a range (else exactly, over everything).
+    pub searched: bool,
 }
 
 impl PointList {

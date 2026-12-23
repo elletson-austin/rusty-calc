@@ -25,6 +25,7 @@ use mathcore::{
 
 use crate::points_list::PointList;
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
+use crate::window::{Window, follows_view, searched};
 
 /// What a row shows beside it.
 #[derive(Debug, Clone, PartialEq)]
@@ -121,14 +122,40 @@ const OPERATIONS: [&str; 15] = [
 
 /// The display of every line, in order.
 #[must_use]
-pub(crate) fn displays(lines: &[Line], reading: &Reading) -> Vec<Display> {
+pub(crate) fn displays(lines: &[Line], reading: &Reading, window: &Window) -> Vec<Display> {
     let defs = reading.resolved();
     let names = Names::of(reading);
     let vectors = vector_names(defs);
     lines
         .iter()
         .zip(reading.lines())
-        .map(|(line, read)| display_of(line, &read.item, defs, &names, &vectors))
+        .map(|(line, read)| display_of(line, &read.item, defs, &names, &vectors, window))
+        .collect()
+}
+
+/// `old`, with the rows whose answer follows the view worked out again over `window`; the
+/// rest are kept (an exact answer is the same over every range).
+#[must_use]
+pub(crate) fn displays_again(
+    lines: &[Line],
+    reading: &Reading,
+    old: &[Display],
+    window: &Window,
+) -> Vec<Display> {
+    let defs = reading.resolved();
+    let names = Names::of(reading);
+    let vectors = vector_names(defs);
+    lines
+        .iter()
+        .zip(reading.lines())
+        .zip(old)
+        .map(|((line, read), display)| {
+            if follows_view(display) {
+                display_of(line, &read.item, defs, &names, &vectors, window)
+            } else {
+                display.clone()
+            }
+        })
         .collect()
 }
 
@@ -224,6 +251,7 @@ fn display_of(
     defs: &Definitions,
     names: &Names,
     vectors: &BTreeSet<String>,
+    window: &Window,
 ) -> Display {
     let shown = |written: Vec<Written>, result: Option<Worked>| {
         Display::Shown(Shown { written, result, vectors: vectors.clone() })
@@ -244,21 +272,27 @@ fn display_of(
             let result = texts.last().zip(written.last()).and_then(|(t, w)| formula_result(t, w, defs));
             shown(written, result)
         }
-        Item::Solve { answer, .. } => shown(Vec::new(), Some(Worked::Solved(answer.clone()))),
-        // a `critical(…)` or `extrema(…)` row lists its points (space_search.rs)
-        Item::Plot(plot) if let Some(space) = plot.space_of() => {
-            match space.list([crate::DEFAULT_RANGE; 3]) {
-                Ok(list) => shown(Vec::new(), Some(Worked::Points(list))),
-                Err(message) => Display::Error(message),
-            }
+        // the reading searched the default range: another view's is searched again
+        Item::Solve { call, answer } => {
+            let range = window.view[0];
+            let again = (searched(answer) && range != crate::DEFAULT_RANGE)
+                .then(|| crate::solve_rows::answer(call, defs, range).ok())
+                .flatten();
+            shown(Vec::new(), Some(Worked::Solved(again.map_or_else(|| answer.clone(), Box::new))))
         }
+        // a `critical(…)` or `extrema(…)` row lists its points (space_search.rs)
+        Item::Plot(plot) if let Some(space) = plot.space_of() => match space.list(window.bounds) {
+            Ok(list) => shown(Vec::new(), Some(Worked::Points(list))),
+            Err(message) => Display::Error(message),
+        },
         // an `equilibria` line lists its points (equilibria.md, decision 5): exact, or found
-        // over the default range (the display is the document's, so not the view's)
+        // over what the view shows, the 3D box for a system in space
         Item::Plot(plot)
             if plot.kind() == crate::PlotKind::Equilibria
                 && let Some(equilibria) = plot.equilibria_of() =>
         {
-            let ranges = vec![crate::DEFAULT_RANGE; equilibria.dimension()];
+            let ranges =
+                if equilibria.dimension() == 2 { window.view[..2].to_vec() } else { window.bounds.to_vec() };
             match crate::equilibria_rows::list(equilibria, &ranges) {
                 Ok(listed) => shown(Vec::new(), Some(Worked::Equilibria(listed))),
                 Err(message) => Display::Error(message.to_string()),

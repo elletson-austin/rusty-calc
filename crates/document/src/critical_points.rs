@@ -13,7 +13,7 @@
 //! There is nothing to draw it under, so there is no `critical points` line for it.
 
 use mathcore::{
-    Axis, CriticalPoints, CriticalSurface, CriticalVolume, Equation, ExactCritical, ExactCriticalSpace,
+    CriticalPoints, CriticalSurface, CriticalVolume, Equation, ExactCritical, ExactCriticalSpace,
     MAX_CRITICAL_POINTS, Verdict, parse_equation_with, split_tuple, verdict_word,
 };
 
@@ -75,7 +75,7 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
         }
         Ok(Verdict::CantTell(_)) | Err(_) => {}
     }
-    let (x, y) = (doc.view().range_in(a), doc.view().range_in(b));
+    let (x, y) = (doc.window().view[a.index()], doc.window().view[b.index()]);
     let found = match search.find(x, y) {
         Ok(found) => found,
         Err(e) => return fail(doc, e.to_string()),
@@ -91,7 +91,7 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
     let header = if found.points.is_empty() {
         format!("no critical points found in {range}")
     } else {
-        format!("critical points in {range}:")
+        format!("critical points found in {range}:")
     };
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));
@@ -101,7 +101,7 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
 /// `critical(f)` of a function of three variables: one line per point, as for a surface but
 /// over a box; `name` names the value.
 fn in_space(doc: &Document, search: &CriticalVolume, name: &str) -> Outcome<Option<String>> {
-    let ranges = Axis::ALL.map(|a| doc.view().range_in(a));
+    let ranges = doc.window().bounds;
     match space_list(search, name, ranges) {
         Ok(list) => answered(doc, &list),
         Err(why) => fail(doc, why),
@@ -115,7 +115,7 @@ pub(crate) fn space_list(
     name: &str,
     ranges: [(f64, f64); 3],
 ) -> Result<PointList, String> {
-    let list = |header: String, rows: Vec<Vec<Cell>>| Ok(PointList { header, rows });
+    let list = |header: String, rows: Vec<Vec<Cell>>| Ok(PointList { header, rows, searched: false });
     match search.exact() {
         Ok(Verdict::Found(exact)) => {
             let found = &exact.value;
@@ -137,7 +137,7 @@ pub(crate) fn space_list(
     let header = if found.points.is_empty() {
         format!("no critical points found in {range}")
     } else {
-        format!("critical points in {range}:")
+        format!("critical points found in {range}:")
     };
     let number = |v: f64| words(format_g(v, DIGITS));
     let mut rows: Vec<Vec<Cell>> = found
@@ -161,7 +161,7 @@ pub(crate) fn space_list(
             "more than {MAX_CRITICAL_POINTS} found: these are the first {MAX_CRITICAL_POINTS}"
         ))]);
     }
-    list(header, rows)
+    Ok(PointList { header, rows, searched: true })
 }
 
 /// One row per exact point in space, as `exact_lines`.

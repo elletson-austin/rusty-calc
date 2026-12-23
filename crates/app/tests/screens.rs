@@ -1873,3 +1873,25 @@ fn critical_and_extrema_rows_in_space() {
         assert!(extrema.count([0.0, 0xcc as f32 / 255.0, 1.0]) > extrema.visible(20.0), "the dots");
     }
 }
+
+/// Numeric searches follow the camera: a `solve` row and a planar system's equilibria say
+/// the range the 2D view shows, which the app tells the document.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn numeric_answers_say_the_range_the_view_shows() {
+    use document::display::{Display, Worked};
+    let mut harness = gpu_harness(1.0);
+    let file = "solve(cos(x) = x/10, x)\nx' = y, y' = cos(x) - x/10\n    equilibria\n";
+    harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+    run(&mut harness, &["view xy", "range x -3 3", "range y -2 2"]);
+    let shot = shot(&mut harness, "2d_searched_rows", 1.0);
+    assert!(shot.pixels.len() > 1);
+    let doc = harness.state().session.doc();
+    let seen = harness.state().viewport.shown_ranges(doc);
+    assert!(seen[0].0 <= -3.0 && seen[0].1 >= 3.0, "{seen:?}");
+    let id = doc.entries()[0].id;
+    let Some(Display::Shown(shown)) = doc.display_of(id) else { panic!("the solve row answers") };
+    let Some(Worked::Solved(answer)) = &shown.result else { panic!("an answer") };
+    let Some(mathcore::Solved::Numeric(roots)) = answer.found() else { panic!("numeric roots") };
+    assert_eq!((roots.lo, roots.hi), seen[0]);
+}

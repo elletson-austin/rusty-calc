@@ -53,7 +53,7 @@ impl fmt::Display for NumericRoots {
             return write!(f, "no roots found in {range}, approximate");
         }
         let listed: Vec<String> = self.roots.iter().map(|r| format!("{x} ≈ {}", shortened(*r))).collect();
-        write!(f, "roots in {range}, approximate: {}", listed.join(" or "))?;
+        write!(f, "roots found in {range}, approximate: {}", listed.join(" or "))?;
         if self.truncated {
             write!(f, " (the first {} of more)", self.roots.len())?;
         }

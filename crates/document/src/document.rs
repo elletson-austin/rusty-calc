@@ -13,10 +13,11 @@ use std::collections::BTreeMap;
 
 use mathcore::{Definition, Definitions, MathError};
 
-use crate::display::{Display, Shown, displays, shown_text};
+use crate::display::{Display, Shown, displays, displays_again, shown_text};
 use crate::plot::Plot;
 use crate::reading::{Item, Line, LineReading, Reading, block_of, read};
 use crate::view::ViewState;
+use crate::window::Window;
 
 /// Names one line of a document. Ids are never reused, even after a remove.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -110,7 +111,9 @@ pub enum Rejected {
     Plots(Vec<(String, String)>),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// Equal when the lines and the view are: what the views show (`seen`) is the screen's, not
+/// the document's, and what hangs on it is worked out from these.
+#[derive(Debug, Clone)]
 pub struct Document {
     /// The editor's lines, in order.
     entries: Vec<Entry>,
@@ -119,8 +122,17 @@ pub struct Document {
     /// What each line shows in the display column, one per entry: made with `reading`, by
     /// `with_entries` only, so always in step.
     displays: Vec<Display>,
+    /// What the views show, as the app last told (window.rs); `None` before it has.
+    seen: Option<[(f64, f64); 3]>,
     view: ViewState,
     next_id: u64,
+}
+
+impl PartialEq for Document {
+    fn eq(&self, other: &Document) -> bool {
+        // the reading and the displays follow from these (and `seen`)
+        self.entries == other.entries && self.view == other.view && self.next_id == other.next_id
+    }
 }
 
 impl Default for Document {
@@ -129,6 +141,7 @@ impl Default for Document {
             entries: Vec::new(),
             reading: Reading::default(),
             displays: Vec::new(),
+            seen: None,
             view: ViewState::default(),
             next_id: 1,
         }
@@ -161,6 +174,19 @@ impl Document {
     pub fn display_of(&self, id: ObjectId) -> Option<&Display> {
         let index = self.index_of(id)?;
         self.displays.get(index)
+    }
+
+    /// Whether the views were last seen showing `shown`.
+    #[must_use]
+    pub(crate) fn is_seeing(&self, shown: [(f64, f64); 3]) -> bool {
+        self.seen == Some(shown)
+    }
+
+    /// Whether some row shows something else than in `other` (`==` leaves out what the
+    /// views show, and so what hangs on it).
+    #[must_use]
+    pub(crate) fn displays_differ(&self, other: &Document) -> bool {
+        self.displays != other.displays
     }
 
     /// `text` (a plot's label) as it would be written, read against this document's
@@ -298,7 +324,8 @@ impl Document {
         let lines: Vec<Line> = entries.iter().map(|e| e.line.clone()).collect();
         let reading = read(&lines);
         Document {
-            displays: displays(&lines, &reading),
+            displays: displays(&lines, &reading, &self.window()),
+            seen: self.seen,
             reading,
             entries,
             view: self.view.clone(),
@@ -313,9 +340,40 @@ impl Document {
         &self.view
     }
 
+    /// A change of view (a `range` typed, another mode) also forgets what was last seen: the
+    /// app tells again from the new view.
     #[must_use]
     pub fn with_view(&self, view: ViewState) -> Document {
-        Document { view, ..self.clone() }
+        if view == self.view {
+            return self.clone();
+        }
+        Document { view, seen: None, ..self.clone() }.searched_again(self.window())
+    }
+
+    /// This document with the views showing `shown` (x, y, z): the rows that search what's
+    /// shown (`solve`'s numeric roots, planar equilibria) are answered over it.
+    #[must_use]
+    pub fn seeing(&self, shown: [(f64, f64); 3]) -> Document {
+        if self.is_seeing(shown) {
+            return self.clone();
+        }
+        Document { seen: Some(shown), ..self.clone() }.searched_again(self.window())
+    }
+
+    /// The ranges the numeric searches cover: in the plane what the views show, in space the
+    /// 3D box.
+    pub(crate) fn window(&self) -> Window {
+        Window::of(&self.view, self.seen)
+    }
+
+    /// This document, whose displays were made over `before`, with the searched rows
+    /// answered over its own window.
+    fn searched_again(mut self, before: Window) -> Document {
+        if before != self.window() {
+            let lines: Vec<Line> = self.entries.iter().map(|e| e.line.clone()).collect();
+            self.displays = displays_again(&lines, &self.reading, &self.displays, &self.window());
+        }
+        self
     }
 
     /// Each line with its id and what it means, in order.

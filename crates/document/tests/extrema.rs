@@ -29,7 +29,7 @@ fn extrema_prints_a_line_per_point_with_lambda() {
 #[test]
 fn a_constraint_with_no_exact_method_falls_through_to_the_numeric_search() {
     let lines = printed(&Session::default(), "extrema(x + y, sin(x) + sin(y) = 1)");
-    assert!(lines[0].starts_with("extrema on sin(x) + sin(y) = 1 in -10 ≤ x ≤ 10"), "{lines:?}");
+    assert!(lines[0].starts_with("extrema on sin(x) + sin(y) = 1 found in -10 ≤ x ≤ 10"), "{lines:?}");
     assert!(lines[0].ends_with("approximate:"), "{lines:?}");
     assert!(lines[1].contains(" ≈ "), "{lines:?}");
 }

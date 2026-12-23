@@ -7,8 +7,8 @@
 //! search never says it has them all). Nothing in the document changes.
 
 use mathcore::{
-    Axis, Eigen, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict,
-    split_tuple, system_of,
+    Eigen, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict, split_tuple,
+    system_of,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -57,15 +57,11 @@ pub(crate) fn list(equilibria: &Equilibria, ranges: &[(f64, f64)]) -> mathcore::
     Ok(EquilibriaList::Found { names, range: ranges.to_vec(), found, eigenvalues })
 }
 
-/// The ranges `equilibria(…)` searches: the view's x and y for a system in the plane, the
-/// 3D view's box for one in space.
+/// The ranges `equilibria(…)` searches: what the views show of x and y for a system in the
+/// plane, the 3D box for one in space.
 fn view_ranges(doc: &Document, equilibria: &Equilibria) -> Vec<(f64, f64)> {
-    let view = doc.view();
-    if equilibria.dimension() == 2 {
-        vec![view.range_in(Axis::X), view.range_in(Axis::Y)]
-    } else {
-        view.bounds().to_vec()
-    }
+    let window = doc.window();
+    if equilibria.dimension() == 2 { window.view[..2].to_vec() } else { window.bounds.to_vec() }
 }
 
 /// `text` is the whole call, `equilibria(F)`. One info message for the header, then one per

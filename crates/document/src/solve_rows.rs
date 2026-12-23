@@ -15,17 +15,22 @@ pub(crate) fn is_solve_call(text: &str) -> bool {
         && split_tuple(&text[5..]).is_some_and(|(_, rest)| rest.is_empty())
 }
 
-/// The answer of the call `text`. Reading doesn't see the view, so a numeric search with no
-/// range written in the call covers `DEFAULT_RANGE`.
-fn answer(text: &str, resolved: &Definitions) -> Result<Verdict<Solved>, MathError> {
+/// The answer of the call `text`, a numeric search with no range written in the call
+/// covering `range`. The reading takes `DEFAULT_RANGE` (it does not see the view); the
+/// display searches what the view shows (window.rs).
+pub(crate) fn answer(
+    text: &str,
+    resolved: &Definitions,
+    range: (f64, f64),
+) -> Result<Verdict<Solved>, MathError> {
     let call = format!("solve{}", &text.trim()[5..]);
-    solve_in(&call, resolved, Some(DEFAULT_RANGE))
+    solve_in(&call, resolved, Some(range))
 }
 
 /// The row's item: the answer, or the message for its ⚠ (`explain` blames a broken
 /// definition by its line, as for any row).
 pub(crate) fn item(call: &str, resolved: &Definitions, explain: &dyn Fn(MathError, &str) -> String) -> Item {
-    match answer(call, resolved) {
+    match answer(call, resolved, DEFAULT_RANGE) {
         Ok(answer) => Item::Solve { call: call.to_string(), answer: Box::new(answer) },
         Err(e) => Item::Error(explain(e, call)),
     }

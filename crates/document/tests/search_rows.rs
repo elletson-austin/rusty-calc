@@ -94,3 +94,56 @@ fn a_row_keeps_its_color_and_hiding_in_a_file() {
     assert_eq!(to_script(&opened), script);
     assert!(matches!(opened.reading_of(opened.entries()[0].id).unwrap().item, Item::Plot(_)));
 }
+
+/// The numeric searches follow what the views show (`Session::see`, and `range`), and the
+/// answer says the range.
+#[test]
+fn numeric_searches_follow_the_view() {
+    let mut session = document::Session::new();
+    for line in ["solve(cos(x) = x/10, x)", "x' = y, y' = cos(x) - x/10", "    equilibria"] {
+        let indent = u8::from(line.starts_with(' '));
+        session.apply(|doc| {
+            let line = Line::new(indent, line.trim(), [1.0, 0.0, 0.0]);
+            let (doc, _) = doc.push_line(line);
+            document::Outcome { doc, messages: Vec::new(), value: () }
+        });
+    }
+    let answers = |doc: &Document| {
+        doc.entries().iter().map(|e| format!("{:?}", doc.display_of(e.id))).collect::<Vec<_>>()
+    };
+    let before = answers(session.doc());
+    assert!(before[0].contains("lo: -10.0, hi: 10.0"), "{}", before[0]);
+    assert!(before[2].contains("range: [(-10.0, 10.0), (-10.0, 10.0)]"), "{}", before[2]);
+    let unsaved = session.has_unsaved_changes();
+
+    let shown = [(0.0, 2.0), (-1.0, 1.0), (-10.0, 10.0)];
+    assert!(session.see(shown));
+    let seen = answers(session.doc());
+    assert!(seen[0].contains("lo: 0.0, hi: 2.0"), "{}", seen[0]);
+    assert!(seen[2].contains("range: [(0.0, 2.0), (-1.0, 1.0)]"), "{}", seen[2]);
+    assert!(!session.see(shown), "the same view again changes nothing");
+    assert_eq!(session.has_unsaved_changes(), unsaved);
+    // the command bar searches it too
+    session.run_command("solve(cos(x) = x/10, x)");
+    let said = &session.log().last().unwrap().text;
+    assert!(said.contains("roots found in 0 ≤ x ≤ 2, approximate"), "{said}");
+
+    // a `range` typed forgets what was seen: it's the new range that's searched
+    session.run_command("view xy");
+    session.run_command("range x -3 3");
+    let ranged = answers(session.doc());
+    assert!(ranged[0].contains("lo: -3.0, hi: 3.0"), "{}", ranged[0]);
+    // undo steps over views, never over what was seen
+    session.undo();
+    assert!(answers(session.doc())[0].contains("lo: -10.0"), "{}", answers(session.doc())[0]);
+}
+
+/// An exact answer is over everything, whatever the view.
+#[test]
+fn an_exact_answer_does_not_follow_the_view() {
+    let (doc, ids) = build(&["solve(x^2 = 400, x)", "critical(x^2 + y^2 + z^2)"]);
+    let seen = doc.seeing([(0.0, 1.0); 3]);
+    for id in ids {
+        assert_eq!(seen.display_of(id), doc.display_of(id));
+    }
+}
