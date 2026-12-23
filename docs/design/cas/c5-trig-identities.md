@@ -50,8 +50,7 @@ identities is 0 in that form, so it's always found (within the bounds).
 ## Open questions
 
 - Double angles and parity: built, below.
-- tan, sec, cot, csc: left alone (1 + tan²x isn't sec²x here). sinh and cosh likewise
-  (cosh² − sinh² = 1 is the same reduction with a sign).
+- The other Pythagorean pairs: built (round 25, below).
 - A quotient isn't reduced as a whole: `cos(x)^2/(1 - sin(x))` stays, though it's
   1 + sin x.
 
@@ -113,7 +112,7 @@ shorter. An argument negative as a whole (every term, the number too) is negated
 only starts negative (1 − x) only where its negative is also an argument, so
 `sin(1 - x) + sin(x - 1)` is 0 and `sin(1 - x)` alone keeps its argument. Not where the
 expression has a (−1)ⁿ, which Canon writes by the `{n in Z}` guards that aren't at hand.
-sec, csc, cot are left as they are.
+sec, csc, cot followed in round 25 (below).
 
 **Double angles.** Where a sum has sin 2u or cos 2u *and* sin u or cos u, a second candidate
 writes them in u (2 sin u cos u; cos² u − sin² u), then the Pythagorean choices apply to it.
@@ -126,3 +125,33 @@ way, older than this: an identity beside a division by zero (`cos(x)^2/0`) recur
 end in the degree count.
 
 Checked by: `simplify.rs`, `properties.rs` (`parity_and_double_angles_keep_the_value`).
+
+## The other pairs, and roots of powers (round 25)
+
+**Pairs.** The same reduction over `FAMILIES`, each c² = 1 ± s²: (sin, cos), (tan, sec),
+(cot, csc), (sinh, cosh). So 1 + tan²u is sec²u, sec²u − 1 is tan²u, csc²u − cot²u is 1,
+cosh²u − sinh²u is 1. `degree` counts all of them. tan and sec are defined at the same
+places (so are cot and csc): when a rewrite loses both, or loses tan beside sec, only one
+condition is kept (`said_by_twin`, the one hook in `simplify.rs`). sech² + tanh² = 1 isn't
+done.
+
+**Parity** also for sec (even), csc and cot (odd).
+
+**Roots of powers.** √(u^m), m odd, is u^((m−1)/2)·√u (both sides need u ≥ 0; `note` writes
+the condition as √u's, so it prints `{x ≥ 0}`); ∛(u^m) is u^(m div 3)·∛(u^(m mod 3));
+(∛u)^(3k) is uᵏ. Taken as written when no bigger (√(x³) is x√x), since `simplify` never
+gives something bigger: √(x⁵) stays, and x²√x − √(x⁵) is 0 all the same. √(x²) and √(x⁶)
+stay (|x|). (√u)³ and (∛u)⁴ stay as written ("odd powers stay"), but are read as u·√u
+where that shortens the whole, so (√x)³ − x√x is 0. A root that stays is only written
+beside u when u has no root of its own: u appears twice, and nested roots would double at
+every level (found by the stress case: 30 levels of √(…³) took 150 s).
+
+**What this changed in the integrator.** It takes u·√u (u linear) as one power (`one_base`),
+or ∫(√x)³ would have been lost; it names a cube root before simplifying in a substitution,
+as a square root. The integrand is simplified first, so ∫(1 + tan²)/(1 + tan²)-like
+integrands are now found (1/(1 + tan²x), 1/(cosh²x − sinh²x)). Worse: ∫(1 + sinh²x)·cosh x
+is ∫cosh³x, answered in exponentials (correct; was sinh³/3 + sinh), because there is no
+rule for powers of sinh and cosh; ∫cosh³x always was.
+
+Checked by: `simplify.rs`, `properties.rs` (`pythagorean_pairs_keep_the_value`,
+`roots_of_powers_keep_the_value`), `stress.rs` (`pythagorean_pairs_and_roots_are_bounded`).

@@ -2249,3 +2249,31 @@ fn rational_sums_are_bounded() {
         assert!(s(&format!("a'*b'/({d}) + ({d} - a'*b')/({d})")).starts_with('1'));
     });
 }
+
+#[test]
+fn pythagorean_pairs_and_roots_are_bounded() {
+    // many pairs and sites, high powers under roots, deep nests of both: an answer quickly,
+    // on a small stack
+    on_small_stack(120, || {
+        let pairs: Vec<String> =
+            (1..40).map(|k| format!("sec({k}*x)^2 - tan({k}*x)^2 + cosh({k}*x)^2")).collect();
+        let roots: Vec<String> = (1..100).map(|k| format!("sqrt((x + {k})^3) + cbrt(x^{k})")).collect();
+        let deep = deepest_accepted(|n| format!("{}x{}", "sqrt(".repeat(n), "^3)".repeat(n)));
+        let cubes = deepest_accepted(|n| format!("{}x{}", "cbrt(".repeat(n), ")^3".repeat(n)));
+        let secants = deepest_accepted(|n| format!("{}x{}", "sec(".repeat(n), ")^2".repeat(n)));
+        for text in [
+            "sec(x)^100000 - tan(x)^100000".to_owned(),
+            "cosh(x)^32*sec(y)^32*csc(z)^32 + tan(x)^2".to_owned(),
+            "sqrt(x^999999999999) + cbrt(x)^999999999999".to_owned(),
+            pairs.join(" + "),
+            roots.join(" + "),
+            deep,
+            cubes,
+            secants,
+        ] {
+            if let Ok(e) = parse(&text) {
+                let _ = mathcore::simplify(&e);
+            }
+        }
+    });
+}

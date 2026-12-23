@@ -260,6 +260,7 @@ fn lost(before: &BTreeSet<Piece>, result: &Expr, identities: bool) -> Option<Vec
         let guard = condition_of(piece)?;
         // √v ≥ 0 says nothing beside v ≥ 0 (what a (√√x)² leaves)
         let redundant = always_holds(&guard)
+            || identities::said_by_twin(piece, &before, &after)
             || (nowhere && fails_everywhere(&guard))
             || root_at_least_0(piece).is_some_and(|p| before.contains(&p) || after.contains(&p));
         if !redundant && !guards.contains(&guard) {

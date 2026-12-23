@@ -4555,6 +4555,31 @@ fn rational_term() -> impl Strategy<Value = Expr> {
     })
 }
 
+// ---- the other Pythagorean pairs, and roots of powers ----
+
+/// Sums and products of x and the functions of one pair, at angles that are each other's
+/// negatives.
+fn pair_expression() -> impl Strategy<Value = String> {
+    let pair = prop::sample::select(vec![("tan", "sec"), ("cot", "csc"), ("sinh", "cosh")]);
+    pair.prop_flat_map(|(s, c)| {
+        let call = (prop::sample::select(vec![s, c]), prop::sample::select(vec!["x", "-x", "2*x"]))
+            .prop_map(|(f, u)| format!("{f}({u})"));
+        let leaf = prop_oneof![
+            4 => call.clone(),
+            3 => call.prop_map(|f| format!("{f}^2")),
+            1 => (1i32..=3).prop_map(|n| n.to_string()),
+        ];
+        leaf.prop_recursive(3, 12, 2, |inner| {
+            prop_oneof![
+                (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} + {b})")),
+                (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} - {b})")),
+                (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("{a}*{b}")),
+                inner.prop_map(|a| format!("({a})^2")),
+            ]
+        })
+    })
+}
+
 proptest! {
     /// A sum of rational terms, one of them planted to cancel (p·d/d written in two parts),
     /// simplifies to the same value wherever the sum is defined.
@@ -4579,5 +4604,56 @@ proptest! {
         let size = magnitude(&e, x, y).max(magnitude(&after, x, y));
         prop_assert!((before - value).abs() <= 1e-9 * (1.0 + before.abs()) + 1e-11 * size,
             "{} → {}: {} vs {}", e, after, before, value);
+    }
+
+    /// 1 + tan² = sec², 1 + cot² = csc², cosh² − sinh² = 1 and the parity of sec, csc, cot
+    /// keep the value, the conditions hold there, and simplifying again changes nothing.
+    #[test]
+    fn pythagorean_pairs_keep_the_value(text in pair_expression(), x in 0.1f64..0.7) {
+        let parsed = parse(&text).unwrap();
+        let before = compile(&parsed, &["x"]).unwrap().eval(&[x]);
+        let once = simplify(&parsed);
+        let after = compile(&once.to_expr(), &["x"]).unwrap().eval(&[x]);
+        if before.is_finite() && before.abs() < 1e4 {
+            prop_assert!((before - after).abs() <= 1e-6 * (1.0 + before.abs()), "{} → {}: {} vs {}", text, once, before, after);
+        }
+        prop_assert_eq!(&simplify(&once.expr).expr, &once.expr, "{}", text);
+    }
+}
+
+/// Sums and products of square and cube roots of powers, and of the roots' own powers.
+fn root_of_power() -> impl Strategy<Value = String> {
+    let leaf = (
+        prop::sample::select(vec!["sqrt", "cbrt"]),
+        prop::sample::select(vec!["x", "x + 1", "2*x - 1", "x*y"]),
+        1i32..=7,
+        prop::sample::select(vec![1i32, 2, 3, 4, 6, -1, -3]),
+    )
+        .prop_map(|(f, u, m, k)| format!("{f}(({u})^{m})^({k})"));
+    let leaf = prop_oneof![5 => leaf, 1 => Just("x".to_owned()), 1 => Just("sqrt(x)".to_owned())];
+    leaf.prop_recursive(2, 6, 2, |inner| {
+        prop_oneof![
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} + {b})")),
+            (inner.clone(), inner).prop_map(|(a, b)| format!("{a}*{b}")),
+        ]
+    })
+}
+
+proptest! {
+    /// √(u³) = u√u and (∛u)³ = u: the same value wherever the input has one (negative x
+    /// too, for cube roots), no value gained where it had none, and simplifying again
+    /// changes nothing.
+    #[test]
+    fn roots_of_powers_keep_the_value(text in root_of_power(), x in -2.0f64..2.0, y in -2.0f64..2.0) {
+        let parsed = parse(&text).unwrap();
+        let before = compile(&parsed, &["x", "y"]).unwrap().eval(&[x, y]);
+        let once = simplify(&parsed);
+        let after = compile(&once.to_expr(), &["x", "y"]).unwrap().eval(&[x, y]);
+        if before.is_finite() && before.abs() < 1e6 {
+            prop_assert!((before - after).abs() <= 1e-7 * (1.0 + before.abs()), "{} → {} at {}, {}: {} vs {}", text, once, x, y, before, after);
+        } else if before.is_nan() {
+            prop_assert!(!after.is_finite(), "{} → {} at {}, {}: {}", text, once, x, y, after);
+        }
+        prop_assert_eq!(&simplify(&once.expr).expr, &once.expr, "{}", text);
     }
 }

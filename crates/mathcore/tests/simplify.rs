@@ -220,8 +220,8 @@ fn what_is_not_smaller_is_left_alone() {
         "sin(x)^2 + cos(y)^2",
         "sin(2*x)^2 + cos(x)^2",
         "sin(x)*cos(x)",
-        "tan(x)^2 + 1",
-        "cosh(x)^2 - sinh(x)^2",
+        "tan(x)^2",
+        "cosh(x)^2 + sinh(x)^2",
     ] {
         let e = parse(same).unwrap();
         assert_eq!(s(same), simplify(&e).expr.to_string());
@@ -340,4 +340,44 @@ fn rational_sums_with_nothing_to_cancel_stay() {
     assert_eq!(s("x/(x - 1)^2 + 1/(x - 1)"), "1/(x - 1) + x/(x - 1)^2");
     let kept = mathcore::simplify_keeping_form(&parse("x/(x - 1) - 1/(x - 1)").unwrap());
     assert_eq!(kept.to_string(), "x/(x - 1) - 1/(x - 1)");
+}
+
+// ---- the other Pythagorean pairs, parity of sec, csc, cot, and roots of powers ----
+
+#[test]
+fn tan_sec_cot_csc_and_the_hyperbolic_pair() {
+    assert_eq!(s("1 + tan(x)^2"), "sec(x)^2");
+    assert_eq!(s("sec(x)^2 - 1"), "tan(x)^2");
+    assert_eq!(s("sec(x)^2 - tan(x)^2"), "1 {sec(x) defined}");
+    assert_eq!(s("1 + cot(x)^2"), "csc(x)^2");
+    assert_eq!(s("csc(x)^2 - cot(x)^2"), "1 {csc(x) defined}");
+    assert_eq!(s("cosh(x)^2 - sinh(x)^2"), "1");
+    assert_eq!(s("1 + sinh(x)^2"), "cosh(x)^2");
+    assert_eq!(s("cosh(x)^2 - 1"), "sinh(x)^2");
+    assert_eq!(s("(sec(x) - 1)*(sec(x) + 1)"), "tan(x)^2");
+}
+
+#[test]
+fn sec_is_even_and_csc_and_cot_are_odd() {
+    assert_eq!(s("sec(-x)"), "sec(x)");
+    assert_eq!(s("csc(-x)"), "-csc(x)");
+    assert_eq!(s("cot(-2*x)"), "-cot(2*x)");
+    assert_eq!(s("cot(-2*x)*cot(2*x)"), "-cot(2*x)^2");
+}
+
+#[test]
+fn what_comes_out_of_a_root() {
+    assert_eq!(s("sqrt(x^3)"), "x*sqrt(x)");
+    assert_eq!(s("sqrt(x^5) - x^2*sqrt(x)"), "0 {x ≥ 0}");
+    assert_eq!(s("sqrt((2*x + 1)^3) - (2*x + 1)*sqrt(2*x + 1)"), "0 {2*x + 1 ≥ 0}");
+    assert_eq!(s("sqrt(x^3) - x*sqrt(x)"), "0 {x ≥ 0}");
+    assert_eq!(s("sqrt(x)^3 - x*sqrt(x)"), "0 {x ≥ 0}");
+    assert_eq!(s("cbrt(x)^3"), "x");
+    assert_eq!(s("cbrt(x^3)"), "x");
+    assert_eq!(s("cbrt(x^4)"), "x*cbrt(x)");
+    assert_eq!(s("cbrt(x)^(-3)"), "1/x");
+    // what would be bigger stays as written, as do odd powers of a root; and |x| isn't x
+    for same in ["sqrt(x^5)", "sqrt(x)^3", "cbrt(x)^4", "sqrt(x^2)", "sqrt(x^6)"] {
+        assert_eq!(s(same), same);
+    }
 }

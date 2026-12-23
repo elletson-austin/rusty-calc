@@ -1,16 +1,21 @@
 //! Identities simplify applies on top of the canonical form
-//! (docs/design/cas/c5-trig-identities.md): sin²u + cos²u = 1, (√u)² = u, and logs of exact numbers
-//! combined (`logs.rs`).
+//! (docs/design/cas/c5-trig-identities.md): the Pythagorean identities (sin² + cos² = 1,
+//! sec² − tan² = 1, csc² − cot² = 1, cosh² − sinh² = 1), parity, double angles, roots of
+//! powers ((√u)² = u, √(u³) = u√u, (∛u)³ = u), and logs of exact numbers combined
+//! (`logs.rs`).
 //!
-//! sin u and cos u are two variables s and c of a polynomial, reduced modulo s² + c² − 1:
-//! c² → 1 − s² (the form in s) or s² → 1 − c² (the form in c). A form is taken only where
-//! it's shorter and has fewer terms or a lower degree in sin and cos (neither more):
+//! In a Pythagorean pair the two functions of u are two variables s and c of a polynomial
+//! with c² = 1 ± s², reduced to the form in s (c² replaced) or in c (s² replaced). A form
+//! is taken only where it's shorter and has fewer terms or a lower degree in these
+//! functions (neither more):
 //!
 //! ```text
 //! sin(x)^2 + cos(x)^2  →  1
-//! 1 - sin(x)^2         →  cos(x)^2
+//! 1 + tan(x)^2         →  sec(x)^2   {tan(x) defined}
 //! sin(x)^4 - cos(x)^4  →  2*sin(x)^2 - 1
-//! sqrt(x)^2            →  x   {x ≥ 0}
+//! sqrt(x)^2            →  x          {x ≥ 0}
+//! sqrt(x^3)            →  x*sqrt(x)
+//! cbrt(x)^3            →  x
 //! ```
 //!
 //! Each value is unchanged wherever the input has one; what a rewrite cancels becomes a
@@ -22,7 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::cas::canon::Canon;
+use crate::cas::canon::{Canon, Piece};
 use crate::cas::logs;
 use crate::cas::simplify;
 use crate::exact::Rational;
@@ -33,11 +38,11 @@ use crate::lang::number::Number;
 /// The most sums one expression has reduced (the whole, and those inside calls, products,
 /// quotients and powers).
 const MAX_SITES: usize = 64;
-/// The most arguments u of sin u and cos u reduced in one sum.
+/// The most arguments u of a Pythagorean pair reduced in one sum.
 const MAX_ARGUMENTS: usize = 8;
 /// The most terms of a sum (multiplied out) that's reduced.
 const MAX_REDUCED_TERMS: usize = 500;
-/// The highest power of sin u or cos u replaced: (1 − s²)^16 has coefficients of a few
+/// The highest power replaced: (1 − s²)^16 has coefficients of a few
 /// digits.
 const MAX_REDUCED_POWER: i64 = 32;
 /// The most times one sum is reduced again (each time strictly smaller).
@@ -52,8 +57,16 @@ pub(crate) fn applied(e: &Expr) -> Option<Expr> {
     if !has_work(e) {
         return None;
     }
-    // parity first, taken as it is: −sin x is no shorter than sin(−x)
+    // parity and roots first: −sin x is taken though no shorter than sin(−x), and x·√x
+    // though no shorter than √(x³). A root's rewrite that's bigger (x²·√x for √(x⁵)) isn't.
     let reflected = parity(e).unwrap_or_else(|| e.clone());
+    let found = rooted(&reflected);
+    let reflected = if found == reflected {
+        reflected
+    } else {
+        let found = Canon::of(&found)?.to_expr()?;
+        if size(&found) <= size(&reflected) { found } else { reflected }
+    };
     let mut left = MAX_SITES;
     let found = walk(&reflected, &mut left);
     let found = site(found, &mut left);
@@ -67,7 +80,7 @@ pub(crate) fn applied(e: &Expr) -> Option<Expr> {
 
 // ---- parity ---------------------------------------------------------------------------
 
-/// sin(−u) = −sin u, cos(−u) = cos u, tan(−u) = −tan u: an argument that's negative as a
+/// cos and sec are even, sin, csc, tan and cot odd: an argument that's negative as a
 /// whole (−x, −2x − 1) is negated, and so is one that only starts negative (1 − x) where
 /// its negative is an argument too, so the two meet. `None` when nothing changes, and where
 /// there's a (−1)ⁿ: Canon writes it by the `{n in Z}` guards, which aren't here.
@@ -88,7 +101,11 @@ fn has_alternating_sign(e: &Expr) -> bool {
 }
 
 fn has_parity(f: Func) -> bool {
-    matches!(f, Func::Sin | Func::Cos | Func::Tan)
+    matches!(f, Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot)
+}
+
+fn is_even(f: Func) -> bool {
+    matches!(f, Func::Cos | Func::Sec)
 }
 
 fn collect_arguments(e: &Expr, into: &mut BTreeSet<Canon>) {
@@ -127,7 +144,7 @@ fn reflect(e: Expr, arguments: &BTreeSet<Canon>) -> Expr {
         (whole || (leads && arguments.contains(&other))).then(|| other.to_expr()).flatten()
     });
     match negated {
-        Some(v) if *f == Func::Cos => Expr::call(*f, v),
+        Some(v) if is_even(*f) => Expr::call(*f, v),
         Some(v) => Expr::negate(Expr::call(*f, v)),
         None => e,
     }
@@ -165,32 +182,38 @@ pub(crate) fn canon(c: &Canon) -> Canon {
         .unwrap_or_else(|| c.clone())
 }
 
-/// Whether there's anything an identity could apply to. A sine or cosine that can be
-/// squared once multiplied out (two calls, or one under a power), a square root likewise, or
-/// two logs of numbers to
-/// combine. A necessary condition, found in one walk: a deep nest of ln x or sin x has
-/// none, and costs nothing more than before.
+/// Whether there's anything an identity could apply to. A function of a Pythagorean pair
+/// that can be squared once multiplied out (two calls, or one under a power), a root
+/// likewise or of a power, parity's minus, or two logs of numbers to combine. A necessary
+/// condition, found in one walk: a deep nest of ln x has none, and costs nothing more than
+/// before.
 pub(crate) fn has_work(e: &Expr) -> bool {
     let mut seen = Seen::default();
     let _ = seen.scan(e, false); // whether it has a variable: only logs' arguments ask
     seen.negated
         || seen.trig >= 2
+        || seen.others.iter().any(|&n| n >= 2)
         || seen.powered
         || seen.roots >= 2
         || seen.root_powered
         || seen.number_logs >= 2
 }
 
+/// The functions counted one by one: they meet only their own pair.
+const COUNTED_ALONE: [Func; 6] = [Func::Tan, Func::Sec, Func::Cot, Func::Csc, Func::Sinh, Func::Cosh];
+
 /// What `has_work` counts.
 #[derive(Default)]
 struct Seen {
+    /// Sines and cosines, counted together: a double angle makes one of the other.
     trig: usize,
-    /// A sine or cosine under a power, with no call in between.
-    /// A sine, cosine or tangent of an argument with a minus in it.
+    others: [usize; COUNTED_ALONE.len()],
+    /// A function with parity, of an argument with a minus in it.
     negated: bool,
+    /// A function of a Pythagorean pair under a power, with no call in between.
     powered: bool,
     roots: usize,
-    /// A square root under a power.
+    /// A root under a power, or of a power that comes out of it.
     root_powered: bool,
     number_logs: usize,
 }
@@ -212,15 +235,7 @@ impl Seen {
             Expr::Neg(a) => self.scan(a, under_power),
             Expr::Call(f, a) => {
                 let variable = self.scan(a, false);
-                self.negated |= has_parity(*f) && has_minus(a);
-                if matches!(f, Func::Sin | Func::Cos) {
-                    self.trig += 1;
-                    self.powered |= under_power;
-                }
-                if *f == Func::Sqrt {
-                    self.roots += 1;
-                    self.root_powered |= under_power;
-                }
+                self.call(*f, a, under_power);
                 if matches!(f, Func::Ln | Func::Log) && !variable {
                     self.number_logs += 1;
                 }
@@ -240,10 +255,66 @@ impl Seen {
             }
         }
     }
+
+    fn call(&mut self, f: Func, a: &Expr, under_power: bool) {
+        self.negated |= has_parity(f) && has_minus(a);
+        if matches!(f, Func::Sin | Func::Cos) {
+            self.trig += 1;
+            self.powered |= under_power;
+        }
+        if let Some(i) = COUNTED_ALONE.iter().position(|&g| g == f) {
+            self.others[i] += 1;
+            self.powered |= under_power;
+        }
+        if matches!(f, Func::Sqrt | Func::Cbrt) {
+            self.roots += 1;
+            self.root_powered |= under_power || whole_power(a).is_some_and(|(_, m)| m >= 2);
+        }
+    }
 }
 
-fn has_trig(e: &Expr) -> bool {
-    matches!(e, Expr::Call(Func::Sin | Func::Cos, _)) || children(e).into_iter().any(has_trig)
+/// w and m, when `e` is w^m with m an exact whole number above 1.
+pub(crate) fn whole_power(e: &Expr) -> Option<(&Expr, i64)> {
+    let Expr::Bin(BinOp::Pow, w, m) = e else { return None };
+    let Expr::Num(m) = &**m else { return None };
+    let m = m.exact_integer()?.to_i64()?;
+    (m > 1).then_some((&**w, m))
+}
+
+/// The Pythagorean pairs (s, c, σ): c² = 1 + σ·s², and so s² = σ·c² − σ.
+const FAMILIES: [(Func, Func, i64); 4] = [
+    (Func::Sin, Func::Cos, -1),
+    (Func::Tan, Func::Sec, 1),
+    (Func::Cot, Func::Csc, 1),
+    (Func::Sinh, Func::Cosh, 1),
+];
+
+/// Which of `FAMILIES` f is in.
+fn family(f: Func) -> Option<usize> {
+    FAMILIES.iter().position(|&(s, c, _)| f == s || f == c)
+}
+
+fn has_pair(e: &Expr) -> bool {
+    matches!(e, Expr::Call(f, _) if family(*f).is_some()) || children(e).into_iter().any(has_pair)
+}
+
+/// Functions defined at the same places, tan u and sec u (cos u ≠ 0), cot u and csc u
+/// (sin u ≠ 0): the one whose condition goes, its twin, and whether it goes when both do.
+const TWINS: [(Func, Func, bool); 4] = [
+    (Func::Tan, Func::Sec, true),
+    (Func::Cot, Func::Csc, true),
+    (Func::Sec, Func::Tan, false),
+    (Func::Csc, Func::Cot, false),
+];
+
+/// Whether `piece` needs no condition because its twin's says the same (`TWINS`). Of a pair
+/// lost together, sec's and csc's condition stays.
+pub(crate) fn said_by_twin(piece: &Piece, before: &BTreeSet<Piece>, after: &BTreeSet<Piece>) -> bool {
+    let Piece::Defined(c) = piece else { return false };
+    let Some(Expr::Call(f, u)) = c.to_expr() else { return false };
+    let Some(&(_, twin, goes)) = TWINS.iter().find(|&&(g, ..)| g == f) else { return false };
+    let Some(twin) = Canon::of(&Expr::Call(twin, u)).map(Piece::Defined) else { return false };
+    after.contains(&twin) || (goes && before.contains(&twin))
 }
 
 /// `e` with every sum inside a call, product, quotient or power reduced. A small frame: the
@@ -283,10 +354,11 @@ fn site(e: Expr, left: &mut usize) -> Expr {
     if let Some(found) = Canon::of(&best).and_then(|c| logs::combined(&c)).and_then(|c| c.to_expr()) {
         best = found;
     }
+    // (√u)³ as u·√u, taken only where the whole gets shorter for it
     if let Some(found) = unrooted(&best) {
         best = found;
     }
-    if !has_trig(&best) {
+    if !has_pair(&best) {
         return best;
     }
     for _ in 0..MAX_ROUNDS {
@@ -321,10 +393,50 @@ pub(crate) fn radicand(e: &Expr) -> Option<&Expr> {
     }
 }
 
-/// `e` with every even power of a square root written without it: (√u)^(2n) is uⁿ wherever
-/// √u has a value, and `simplify`'s guards keep u ≥ 0. Not for a u with i in it, or one
-/// that is certainly negative: no order, or nothing anywhere to say the guard about. `None`
-/// when there's no such power.
+/// `e` with what comes out of its roots written outside them (`without_root`), inside
+/// first. Not inside sums, pieces, derivatives, integrals or guarded parts, as `walk`. A
+/// small frame: the work is in `unroot`.
+fn rooted(e: &Expr) -> Expr {
+    match e {
+        Expr::Neg(_) | Expr::Bin(..) | Expr::Call(..) | Expr::Call2(..) => {
+            unroot(e.with_children(children(e).into_iter().map(rooted).collect()))
+        }
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => e.clone(),
+    }
+}
+
+/// `e` itself, when it's no root or power of one that something comes out of.
+#[inline(never)]
+fn unroot(e: Expr) -> Expr {
+    let (atom, k) = match whole_power(&e) {
+        Some((w, k)) if is_root(w) => (w, k),
+        Some(_) | None if is_root(&e) => (&e, 1),
+        Some(_) | None => return e,
+    };
+    let found =
+        without_root(atom, k, false).and_then(|factors| Canon::product(Number::int(1), &factors)?.to_expr());
+    found.filter(|found| size(found) <= size(&e)).unwrap_or(e)
+}
+
+fn has_root(e: &Expr) -> bool {
+    is_root(e) || children(e).into_iter().any(has_root)
+}
+
+/// √u or ∛u.
+pub(crate) fn is_root(e: &Expr) -> bool {
+    radicand(e).is_some() || matches!(e, Expr::Call(Func::Cbrt, _))
+}
+
+/// `e` with every root's power in its terms reduced, (√u)³ as u·√u too: for `site`, which
+/// keeps it only where the whole gets shorter. `None` when nothing changes.
 #[inline(never)]
 fn unrooted(e: &Expr) -> Option<Expr> {
     let mut terms = Vec::new();
@@ -332,11 +444,11 @@ fn unrooted(e: &Expr) -> Option<Expr> {
     for (coefficient, factors) in Canon::of(e)?.term_views() {
         let mut new = Vec::new();
         for (f, k) in factors {
-            let root = (k % 2 == 0 && f.is_polynomial_atom()).then(|| f.to_expr()).flatten();
-            match root.as_ref().and_then(radicand).filter(|u| may_be_squared(u)) {
-                Some(u) => {
+            let atom = f.is_polynomial_atom().then(|| f.to_expr()).flatten();
+            match atom.and_then(|atom| without_root(&atom, k, true)) {
+                Some(parts) => {
                     changed = true;
-                    new.push((Canon::of(u)?, k / 2));
+                    new.extend(parts);
                 }
                 None => new.push((f, k)),
             }
@@ -349,12 +461,52 @@ fn unrooted(e: &Expr) -> Option<Expr> {
     Canon::sum(&terms)?.to_expr()
 }
 
+/// The factors of atom^k, when `atom` is a square or cube root ⁿ√u that something comes
+/// out of. A power under it: ⁿ√(w^m) is w^(m div n)·ⁿ√(w^(m mod n)), for a square root
+/// only with m odd (both sides need w ≥ 0; √(w²) is |w|, left as it is), for a cube root
+/// always. The root's own power: (ⁿ√v)^k is v^(k div n)·(ⁿ√v)^(k mod n), where the root's
+/// condition on v stays as a guard; only when n divides k (the root goes) unless `any`,
+/// which also writes (√u)³ as u·√u. Not for a u with i in it, or a square root of what's
+/// certainly negative: no order, or nothing anywhere to say the guard about.
+fn without_root(atom: &Expr, k: i64, any: bool) -> Option<Vec<(Canon, i64)>> {
+    let (u, n, func) = match (radicand(atom), atom) {
+        (Some(u), _) => (u, 2, Func::Sqrt),
+        (None, Expr::Call(Func::Cbrt, u)) => (&**u, 3, Func::Cbrt),
+        (None, _) => return None,
+    };
+    if has_i(u) || (func == Func::Sqrt && !may_be_squared(u)) {
+        return None;
+    }
+    let under = whole_power(u).filter(|&(_, m)| m >= n && (n == 3 || m % 2 == 1));
+    let (w, m) = under.unwrap_or((u, 1));
+    let (out, left) = (m / n, m % n);
+    let taken = if any || k % n == 0 { k / n } else { 0 };
+    if out == 0 && taken == 0 {
+        return None;
+    }
+    // what comes out beside a root that stays writes w twice: only for a w with no root of
+    // its own, or nested roots would double at every level
+    if left != 0 && k != n * taken && has_root(w) {
+        return None;
+    }
+    let mut factors = vec![(Canon::of(w)?, out.checked_mul(k)?)];
+    // a whole power under the root comes all the way out: cbrt(w^6) is w^2
+    if left == 0 {
+        return Some(factors);
+    }
+    let under_root = if left == 1 { w.clone() } else { Expr::bin(BinOp::Pow, w.clone(), Expr::int(left)) };
+    let root = if out == 0 { atom.clone() } else { Expr::call(func, under_root) };
+    factors.push((Canon::of(w)?, left.checked_mul(taken)?));
+    factors.push((Canon::of(&root)?, k - n * taken));
+    Some(factors)
+}
+
 fn may_be_squared(u: &Expr) -> bool {
     let at_least_0 = Condition::Compare { sides: vec![u.clone(), Expr::int(0)], ops: vec![Rel::GreaterEq] };
     !has_i(u) && simplify::decided(&at_least_0) != Some(false)
 }
 
-fn has_i(e: &Expr) -> bool {
+pub(crate) fn has_i(e: &Expr) -> bool {
     matches!(e, Expr::Const(Constant::I)) || children(e).into_iter().any(has_i)
 }
 
@@ -366,7 +518,7 @@ fn smaller(e: &Expr) -> Option<Expr> {
     for (coefficient, factors) in Canon::of(e)?.term_views() {
         let mut has = false;
         for (f, _) in &factors {
-            has |= has_trig(&f.to_expr()?);
+            has |= has_pair(&f.to_expr()?);
         }
         let term = Canon::product(coefficient, &factors)?;
         if has { trig.push(term) } else { rest.push(term) }
@@ -401,7 +553,7 @@ fn smaller(e: &Expr) -> Option<Expr> {
 }
 
 /// What makes one form simpler than another, besides being shorter: fewer terms, or a lower
-/// degree in sines and cosines, and neither more. So cos² − sin² isn't rewritten as
+/// degree in these functions, and neither more. So cos² − sin² isn't rewritten as
 /// 1 − 2sin², which is only shorter to write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Measure {
@@ -427,14 +579,14 @@ impl Measure {
     }
 }
 
-/// The highest degree in sines and cosines of a term (a factor below the bar counts 0).
+/// The highest degree in the Pythagorean pairs' functions of a term (a factor below the bar counts 0).
 fn degree(sum: &Canon) -> Option<i64> {
     let mut most = 0;
     for (_, factors) in sum.term_views() {
         let mut total: i64 = 0;
         for (f, k) in factors {
             let one = if f.is_polynomial_atom() {
-                i64::from(matches!(f.to_expr()?, Expr::Call(Func::Sin | Func::Cos, _)))
+                i64::from(matches!(f.to_expr()?, Expr::Call(g, _) if family(g).is_some()))
             } else if f.term_views().len() > 1 {
                 degree(&f)?
             } else {
@@ -529,33 +681,33 @@ struct Replacement {
     is: Canon,
 }
 
-/// For each argument u with a square (or higher power) of sin u or cos u in `sum`: cos² u
-/// replaced (the form in s), and sin² u replaced (the form in c).
+/// For each argument u of a Pythagorean pair with a square (or higher power) of one of its
+/// functions in `sum`: c² replaced (the form in s), and s² replaced (the form in c).
 fn replacements(sum: &Canon) -> Option<Vec<[Replacement; 2]>> {
-    let mut arguments: BTreeMap<Canon, Expr> = BTreeMap::new();
+    let mut arguments: BTreeMap<(usize, Canon), Expr> = BTreeMap::new();
     for (_, factors) in sum.term_views() {
         for (f, k) in factors {
             if k >= 2
                 && f.is_polynomial_atom()
-                && let Expr::Call(Func::Sin | Func::Cos, u) = f.to_expr()?
+                && let Expr::Call(func, u) = f.to_expr()?
+                && let Some(pair) = family(func)
             {
-                arguments.insert(Canon::of(&u)?, *u);
+                arguments.insert((pair, Canon::of(&u)?), *u);
             }
         }
     }
     let mut all = Vec::new();
-    for u in arguments.into_values().take(MAX_ARGUMENTS) {
-        let sin = Canon::of(&Expr::call(Func::Sin, u.clone()))?;
-        let cos = Canon::of(&Expr::call(Func::Cos, u))?;
-        let one_minus = |g: &Canon| {
-            let square = Canon::product(Number::int(-1), &[(g.clone(), 2)])?;
-            Canon::sum(&[Canon::product(Number::int(1), &[])?, square])
+    for ((pair, _), u) in arguments.into_iter().take(MAX_ARGUMENTS) {
+        let (s, c, sign) = FAMILIES[pair];
+        let s = Canon::of(&Expr::call(s, u.clone()))?;
+        let c = Canon::of(&Expr::call(c, u))?;
+        // a + b·g²
+        let square_plus = |a: i64, b: i64, g: &Canon| {
+            let square = Canon::product(Number::int(b), &[(g.clone(), 2)])?;
+            Canon::sum(&[Canon::product(Number::int(a), &[])?, square])
         };
-        let (without_sin, without_cos) = (one_minus(&cos)?, one_minus(&sin)?);
-        all.push([
-            Replacement { square: cos, is: without_cos },
-            Replacement { square: sin, is: without_sin },
-        ]);
+        let (c_squared, s_squared) = (square_plus(1, sign, &s)?, square_plus(-sign, sign, &c)?);
+        all.push([Replacement { square: c, is: c_squared }, Replacement { square: s, is: s_squared }]);
     }
     Some(all)
 }

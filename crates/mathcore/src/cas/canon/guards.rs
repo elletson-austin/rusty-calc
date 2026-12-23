@@ -1,6 +1,7 @@
 //! Combining canonical parts back into a form, and the guards (Pieces) an expression implies.
 
 use super::*;
+use crate::cas::identities;
 
 /// The canonical form of one node, from its children's (in `children`'s order). Out of
 /// `walk`'s frame, which every level of a tree takes.
@@ -77,7 +78,13 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
                 pieces.insert(Piece::Defined(value));
             }
             None => {
-                pieces.insert(alone(Atom::Call(*f, child(0))));
+                // √(w³) needs what √w needs, so that's what is noted: the two sides of
+                // √(w³) = w√w then ask the same
+                let arg = match odd_power_base(&parts[0]) {
+                    Some(base) if *f == Func::Sqrt => Box::new(base),
+                    Some(_) | None => child(0),
+                };
+                pieces.insert(alone(Atom::Call(*f, arg)));
             }
         },
         Expr::Call2(Func2::Min | Func2::Max, ..) => {}
@@ -126,6 +133,20 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
     }
 }
 
+/// w, when `s` prints as w^m for an odd m above 1, with no i in w: what `identities` takes
+/// out of a square root. The one-atom check keeps the printing for where it can matter.
+#[inline(never)]
+fn odd_power_base(s: &Canon) -> Option<Canon> {
+    let [(product, _)] = s.terms.iter().collect::<Vec<_>>()[..] else { return None };
+    let [(_, &m)] = product.0.iter().collect::<Vec<_>>()[..] else { return None };
+    if !is_zero(&s.constant) || m < 3 || m % 2 == 0 {
+        return None;
+    }
+    let printed = s.to_expr()?;
+    let (w, _) = identities::whole_power(&printed)?;
+    (!identities::has_i(w)).then(|| Canon::of(w)).flatten()
+}
+
 /// Notes that `s` must not be 0: each of its factors (a sum that is one factor is noted
 /// as itself, with its leading coefficient taken out, since that doesn't change where it's
 /// 0). A number is noted too; `simplify` drops the ones that aren't 0.
@@ -138,6 +159,11 @@ pub(super) fn nonzero(s: &Canon, pieces: &mut BTreeSet<Piece>) {
         pieces.insert(Piece::NonZero(match a {
             Atom::Group(sum) => *sum,
             Atom::Parity(_) => continue, // ±1 (C4c)
+            // ∛u ≠ 0 where u ≠ 0
+            Atom::Call(Func::Cbrt, u) => {
+                nonzero(&u, pieces);
+                continue;
+            }
             a => atom(a),
         }));
     }

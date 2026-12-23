@@ -28,14 +28,16 @@
 //! spends from a budget.
 
 mod definite;
+mod one_base;
 
 pub use definite::definite;
+use one_base::one_base;
 
 use crate::cas::apart::apart;
 use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
 use crate::cas::canon::Canon;
 use crate::cas::factor::over_one_denominator;
-use crate::cas::identities::radicand;
+use crate::cas::identities::is_root;
 use crate::cas::poly::Poly;
 use crate::cas::quadratic_power::quadratic_power;
 use crate::cas::risch::decide;
@@ -271,6 +273,9 @@ impl Integrator {
             return Some(found);
         }
         let whole = factors.iter().map(|(base, k)| power_of(base.clone(), *k)).reduce(mul)?;
+        if let Some(found) = self.attempt(|_| one_base(factors, x)) {
+            return Some(found);
+        }
         if let Some(found) = self.attempt(|_| quadratic(factors, x)) {
             return Some(found);
         }
@@ -396,7 +401,7 @@ impl Integrator {
             // a root is named t before simplifying: its square would simplify to what's
             // under it, which is no longer written in u
             let name = Expr::Var(t.clone());
-            let (top, bottom) = if radicand(&u).is_some() {
+            let (top, bottom) = if is_root(&u) {
                 (replace(whole, &u, &name), replace(&du, &u, &name))
             } else {
                 (whole.clone(), du)
