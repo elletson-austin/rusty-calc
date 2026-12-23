@@ -1,4 +1,4 @@
-//! Two equations in two unknowns, solved exactly (docs/design/critical-points.md, "Exact
+//! Equations in two unknowns (or three: `solve_stationary3`, below), solved exactly (docs/design/critical-points.md, "Exact
 //! critical points"): where p(x, y) = 0 and q(x, y) = 0, for ∇f = 0 (`critical_exact.rs`) and
 //! for Lagrange's h = 0 with g = 0 (`constrained_exact.rs`): any two equations in two unknowns.
 //!
@@ -25,6 +25,13 @@
 //! not a proof, which holds for the periodic functions a family comes from, whose values
 //! repeat with a short period in the index.
 //!
+//! Three unknowns (up to four equations: ∇f = 0 in space, F = 0 of three rates, Lagrange's
+//! three cross products with the constraint): a factor is taken from each equation, one
+//! equation of the case is solved for one unknown, and what is left is in two unknowns,
+//! solved as above with the remaining equations checked at its points. At most `MAX_CASES`
+//! cases, and `MAX_STATIONARY_POINTS` points. No resultants in three unknowns: a case where
+//! no equation has roots that hold unconditionally is can't tell.
+//!
 //! Never numeric (O2). Bounded: at most `MAX_FACTORS` factors each, `MAX_CANDIDATES` pairs of
 //! roots in the resultant step, `MAX_STATIONARY_POINTS` points in all.
 
@@ -41,7 +48,7 @@ use crate::cas::simplify::simplify;
 use crate::cas::solve::{equation_solutions, unguarded};
 use crate::lang::error::MathError;
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, free_vars};
-use crate::lang::verdict::{CantTell, Methods, Stop, Stopped};
+use crate::lang::verdict::{CantTell, Methods, Reason, Stop, Stopped};
 
 /// The most factors each of p and q may have (so at most the square of it pairs).
 pub const MAX_FACTORS: usize = 8;
@@ -142,13 +149,20 @@ fn too_big() -> Stop {
 /// e^u): their product's zeros are `e`'s. An error when `e` is 0 everywhere (a curve), more than
 /// `MAX_FACTORS`, or isn't exact.
 fn factors(e: &Expr) -> Stopped<Vec<Expr>> {
+    factors_unless_zero(e)?.ok_or_else(|| {
+        CantTell::outside_scope("an equation that holds everywhere: a curve of solutions").into()
+    })
+}
+
+/// `factors`, `None` when `e` is 0 everywhere.
+fn factors_unless_zero(e: &Expr) -> Stopped<Option<Vec<Expr>>> {
     let canon = Canon::of(e).ok_or_else(too_big)?;
     let (top, _) = over_one_denominator(&canon).ok_or_else(too_big)?;
     if top.term_views().iter().any(|(n, _)| !n.is_exact()) {
         return Err(CantTell::outside_scope("exact critical points need exact numbers").into());
     }
     if is_zero(&top) {
-        return Err(CantTell::outside_scope("an equation that holds everywhere: a curve of solutions").into());
+        return Ok(None);
     }
     let mut found = Vec::new();
     for factor in factors_of(&top).ok_or_else(too_big)? {
@@ -160,7 +174,7 @@ fn factors(e: &Expr) -> Stopped<Vec<Expr>> {
     if found.len() > MAX_FACTORS {
         return Err(CantTell::too_costly("too many factors to solve exactly").into());
     }
-    Ok(found)
+    Ok(Some(found))
 }
 
 /// e^u, which is 0 nowhere.
@@ -285,15 +299,8 @@ fn by_isolation(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<Option<Vec<[Exp
 /// the other unknown.
 fn isolate_in(a: &Expr, b: &Expr, side: usize, u: &Unknowns<'_>) -> Stopped<Vec<[Expr; 2]>> {
     let (v, w) = (u.names[side], u.names[1 - side]);
-    let solved = equation_solutions(a, &Expr::int(0), v)?;
-    if solved.everything.is_some() || !solved.unsolved.is_empty() || !solved.families.is_empty() {
-        return Err(CantTell::outside_scope("no plain roots").into());
-    }
     let mut points = Vec::new();
-    for root in solved.roots {
-        if matches!(root, Expr::Guarded(..)) {
-            return Err(CantTell::outside_scope("a root that holds under conditions").into());
-        }
+    for root in plain_roots(a, v)? {
         let in_w = simplify(&substitute(b, v, &root)?).expr;
         if !mentions_var(&in_w, w) {
             // b doesn't depend on w there: 0 for every w is a curve, nonzero no point
@@ -373,4 +380,321 @@ fn by_resultants(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<Vec<[Expr; 2]>
         }
     }
     Ok(points)
+}
+
+// --- Three unknowns ---
+
+/// The most equations a three-unknown system may have (Lagrange's three cross products and
+/// the constraint).
+pub const MAX_EQUATIONS: usize = 4;
+/// The most cases (a factor chosen from each equation) tried at one level.
+pub const MAX_CASES: usize = 64;
+
+/// The solutions of equations in three unknowns, as `Stationary` is for two.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stationary3 {
+    /// (x, y, z) of each point, exact; families have their whole numbers in them.
+    pub points: Vec<[Expr; 3]>,
+    /// Which methods solved some case.
+    pub methods: Methods,
+}
+
+/// The whole-number names a family may use, for x, y and z.
+#[must_use]
+pub fn index_names3(names: [&str; 3]) -> [String; 3] {
+    let mut free = ["m", "k", "j", "l", "p", "q", "r"].into_iter().filter(|c| !names.contains(c));
+    let mut next = || free.next().expect("seven names, three unknowns").to_string();
+    [next(), next(), next()]
+}
+
+/// The points where every one of `equations` (each read as `e = 0`; at most
+/// `MAX_EQUATIONS`) holds, in three unknowns. A product is 0 where a factor is, so a factor
+/// is taken from each equation; in each such case one equation is solved for one unknown
+/// (roots that hold under no conditions only), the roots put in the others, and what is left
+/// is in two unknowns: a pair of them is solved as `solve_stationary` does, the rest
+/// checked at its points. An equation that holds everywhere (h = 0 identically) is dropped.
+/// Errors and can't tells as for `solve_stationary`.
+pub fn solve_stationary3(equations: &[Expr], names: [&str; 3]) -> Stopped<Stationary3> {
+    let [x, y, z] = names;
+    if x == y || y == z || x == z || names.contains(&"n") {
+        return Err(CantTell::outside_scope(
+            "stationary points need three different unknowns, none called n",
+        )
+        .into());
+    }
+    if equations.len() > MAX_EQUATIONS {
+        return Err(CantTell::too_costly("too many equations to solve exactly").into());
+    }
+    for e in equations {
+        if free_vars(e).iter().any(|v| !names.contains(&v.as_str())) {
+            return Err(MathError::new("stationary points need equations in the three unknowns only").into());
+        }
+    }
+    solve_triples(equations, names).map_err(|stop| match stop {
+        Stop::Error(e) => CantTell::outside_scope(e.message).into(),
+        Stop::CantTell(why) => Stop::CantTell(why),
+    })
+}
+
+/// `solve_stationary3` past its checks of the input.
+fn solve_triples(equations: &[Expr], names: [&str; 3]) -> Stopped<Stationary3> {
+    let indices = index_names3(names);
+    let mut methods = Methods::default();
+    let mut points: Vec<[Expr; 3]> = Vec::new();
+    for case in cases(equations)? {
+        for point in solve_case3(&case, names, &indices, &mut methods)? {
+            if !points.contains(&point) {
+                points.push(point);
+            }
+        }
+        if points.len() > MAX_STATIONARY_POINTS {
+            return Err(CantTell::too_costly("too many points to list").into());
+        }
+    }
+    Ok(Stationary3 { points, methods })
+}
+
+/// The cases of a system: one factor from each equation, no factor twice in a case and no
+/// case twice. No case at all when an equation holds nowhere; an equation that holds
+/// everywhere takes no part.
+fn cases(equations: &[Expr]) -> Stopped<Vec<Vec<Expr>>> {
+    let mut cases: Vec<Vec<Expr>> = vec![Vec::new()];
+    for e in equations {
+        let factors = if free_vars(e).is_empty() {
+            match is_zero_exactly(e)? {
+                Some(true) => continue,
+                Some(false) => return Ok(Vec::new()),
+                None => return Err(CantTell::outside_scope("a number that can't be decided").into()),
+            }
+        } else {
+            match factors_unless_zero(e)? {
+                Some(factors) => factors,
+                None => continue,
+            }
+        };
+        let mut next: Vec<Vec<Expr>> = Vec::new();
+        for case in &cases {
+            for factor in &factors {
+                let mut with = case.clone();
+                if !with.contains(factor) {
+                    with.push(factor.clone());
+                }
+                if !next.contains(&with) {
+                    next.push(with);
+                }
+                if next.len() > MAX_CASES {
+                    return Err(CantTell::too_costly("too many cases to solve exactly").into());
+                }
+            }
+        }
+        cases = next;
+    }
+    Ok(cases)
+}
+
+/// Whether an equation of the case in one unknown has no real root at all: the case holds
+/// nowhere.
+fn holds_nowhere(case: &[Expr], names: &[&str], index: &str) -> bool {
+    case.iter().any(|e| {
+        let vars = free_vars(e);
+        let mine: Vec<&&str> = names.iter().filter(|v| vars.contains(**v)).collect();
+        matches!(mine[..], [v] if solve_one(e, v, index).is_ok_and(|roots| roots.is_empty()))
+    })
+}
+
+/// Keeps a too-costly reason over the others: what to say when no way of solving worked.
+fn worse(kept: Option<Stop>, new: Stop) -> Option<Stop> {
+    let too_costly = |s: &Stop| matches!(s, Stop::CantTell(why) if why.reason == Reason::TooCostly);
+    match kept {
+        Some(old) if too_costly(&old) || !too_costly(&new) => Some(old),
+        Some(_) | None => Some(new),
+    }
+}
+
+/// The points of one case (irreducible equations, no two the same) in three unknowns.
+fn solve_case3(
+    case: &[Expr],
+    names: [&str; 3],
+    indices: &[String; 3],
+    methods: &mut Methods,
+) -> Stopped<Vec<[Expr; 3]>> {
+    if holds_nowhere(case, &names, &indices[0]) {
+        return Ok(Vec::new());
+    }
+    if case.len() < 3 {
+        return Err(CantTell::outside_scope("fewer equations than unknowns: a curve of solutions").into());
+    }
+    // the equations in fewest unknowns first
+    let unknowns_in = |e: &Expr| names.iter().filter(|v| mentions_var(e, v)).count();
+    let mut order: Vec<usize> = (0..case.len()).collect();
+    order.sort_by_key(|&i| unknowns_in(&case[i]));
+    let mut why = None;
+    for at in order {
+        for (side, v) in names.iter().enumerate() {
+            if !mentions_var(&case[at], v) {
+                continue;
+            }
+            let mut tried = *methods;
+            match isolate_of_three(case, at, side, names, indices, &mut tried) {
+                Ok(points) => {
+                    *methods = tried;
+                    methods.isolation = true;
+                    return Ok(points);
+                }
+                Err(stop) => why = worse(why, stop),
+            }
+        }
+    }
+    Err(why.unwrap_or_else(|| CantTell::outside_scope("no equation solves for an unknown").into()))
+}
+
+/// `case[at]` solved for the unknown `side`, its roots put in the others, which are then in
+/// the other two unknowns.
+fn isolate_of_three(
+    case: &[Expr],
+    at: usize,
+    side: usize,
+    names: [&str; 3],
+    indices: &[String; 3],
+    methods: &mut Methods,
+) -> Stopped<Vec<[Expr; 3]>> {
+    let v = names[side];
+    let others: Vec<usize> = (0..3).filter(|&i| i != side).collect();
+    let pair = Unknowns {
+        names: [names[others[0]], names[others[1]]],
+        indices: [indices[others[0]].clone(), indices[others[1]].clone()],
+    };
+    let a = &case[at];
+    // in v alone the roots are numbers (or families); else they must hold unconditionally
+    let alone = !pair.names.iter().any(|w| mentions_var(a, w));
+    let roots = if alone { solve_one(a, v, &indices[side])? } else { plain_roots(a, v)? };
+    let mut points = Vec::new();
+    for root in roots {
+        let family = mentions_var(&root, &indices[side]);
+        let mut rest = Vec::new();
+        for (i, e) in case.iter().enumerate() {
+            if i == at {
+                continue;
+            }
+            if mentions_var(e, v) {
+                if family {
+                    return Err(CantTell::outside_scope("a family of roots inside another equation").into());
+                }
+                rest.push(simplify(&substitute(e, v, &root)?).expr);
+            } else {
+                rest.push(e.clone());
+            }
+        }
+        for [first, second] in solve_reduced(&rest, &pair, methods)? {
+            let values: BTreeMap<String, Expr> =
+                [(pair.names[0].to_string(), first.clone()), (pair.names[1].to_string(), second.clone())]
+                    .into_iter()
+                    .collect();
+            let own = if pair.names.iter().any(|w| mentions_var(&root, w)) {
+                simplify(&substitute_all(&root, &values)?).expr
+            } else {
+                root.clone()
+            };
+            let mut point = [own.clone(), own.clone(), own];
+            point[others[0]] = first;
+            point[others[1]] = second;
+            points.push(point);
+            if points.len() > MAX_STATIONARY_POINTS {
+                return Err(CantTell::too_costly("too many points to list").into());
+            }
+        }
+    }
+    Ok(points)
+}
+
+/// Any number of equations in two unknowns: a pair of each case solved, the others checked at
+/// its points.
+fn solve_reduced(equations: &[Expr], u: &Unknowns<'_>, methods: &mut Methods) -> Stopped<Vec<[Expr; 2]>> {
+    let mut points: Vec<[Expr; 2]> = Vec::new();
+    for case in cases(equations)? {
+        if holds_nowhere(&case, &u.names, &u.indices[0]) {
+            continue;
+        }
+        if case.len() < 2 {
+            return Err(CantTell::outside_scope("fewer equations than unknowns: a curve of solutions").into());
+        }
+        let mut solved = None;
+        let mut why = None;
+        'pairs: for i in 0..case.len() {
+            for j in i + 1..case.len() {
+                match solve_pair(&case[i], &case[j], u) {
+                    Ok((found, method)) => {
+                        solved = Some((found, method, i, j));
+                        break 'pairs;
+                    }
+                    Err(stop) => why = worse(why, stop),
+                }
+            }
+        }
+        let Some((found, method, i, j)) = solved else {
+            return Err(why.unwrap_or_else(|| CantTell::outside_scope("no pair could be solved").into()));
+        };
+        match method {
+            Method::Isolation => methods.isolation = true,
+            Method::Resultants => methods.resultants = true,
+        }
+        'points: for point in found {
+            for (k, e) in case.iter().enumerate() {
+                if k != i && k != j && !holds_at(e, &point, u)? {
+                    continue 'points;
+                }
+            }
+            if !points.contains(&point) {
+                points.push(point);
+            }
+        }
+        if points.len() > MAX_STATIONARY_POINTS {
+            return Err(CantTell::too_costly("too many points to list").into());
+        }
+    }
+    Ok(points)
+}
+
+/// Whether e = 0 at a point, or for a family at the whole numbers 0 up to `FAMILY_SAMPLES`
+/// of each of its indices: the same answer at each, else can't tell.
+fn holds_at(e: &Expr, point: &[Expr; 2], u: &Unknowns<'_>) -> Stopped<bool> {
+    let values: BTreeMap<String, Expr> =
+        [(u.names[0].to_string(), point[0].clone()), (u.names[1].to_string(), point[1].clone())]
+            .into_iter()
+            .collect();
+    let mut tried = vec![substitute_all(e, &values)?];
+    for index in &u.indices {
+        if !point.iter().any(|p| mentions_var(p, index)) {
+            continue;
+        }
+        let mut next = Vec::new();
+        for t in &tried {
+            for k in 0..FAMILY_SAMPLES {
+                next.push(substitute(t, index, &Expr::int(k))?);
+            }
+        }
+        tried = next;
+    }
+    let mut answer = None;
+    for t in tried {
+        let here = is_zero_exactly(&t)?;
+        if here.is_none() || answer.is_some_and(|a| Some(a) != here) {
+            return Err(CantTell::outside_scope("an equation that can't be decided at a point").into());
+        }
+        answer = here;
+    }
+    Ok(answer == Some(true))
+}
+
+/// The roots of `e` in `v`, the other names parameters, when all of them are plain: none
+/// conditional, none a family, no factor left unsolved.
+fn plain_roots(e: &Expr, v: &str) -> Stopped<Vec<Expr>> {
+    let solved = equation_solutions(e, &Expr::int(0), v)?;
+    if solved.everything.is_some() || !solved.unsolved.is_empty() || !solved.families.is_empty() {
+        return Err(CantTell::outside_scope("no plain roots").into());
+    }
+    if solved.roots.iter().any(|r| matches!(r, Expr::Guarded(..))) {
+        return Err(CantTell::outside_scope("a root that holds under conditions").into());
+    }
+    Ok(solved.roots)
 }

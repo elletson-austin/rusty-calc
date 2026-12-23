@@ -4225,3 +4225,33 @@ proptest! {
         }
     }
 }
+
+// Three unknowns (docs/design/critical-points.md, "Three variables"): wherever ∇f = 0 is
+// solved exactly, each point makes the three partials 0.
+proptest_divided! { 4;
+    #[test]
+    fn exact_stationary_points_in_space_make_the_gradient_zero(
+        c in prop::array::uniform6(-3i32..4),
+        cross in prop::array::uniform3(-1i32..2),
+        cubic in -2i32..3,
+    ) {
+        let text = format!(
+            "({})*x^2 + ({})*y^2 + ({})*z^2 + ({})*x + ({})*y + ({})*z + ({})*x*y + ({})*x*z + ({})*y*z + ({cubic})*x*y*z",
+            c[0], c[1], c[2], c[3], c[4], c[5], cross[0], cross[1], cross[2],
+        );
+        let f = parse(&text).unwrap();
+        let names = ["x", "y", "z"];
+        let partials: Vec<mathcore::Expr> = names.iter().map(|v| diff(&f, v).unwrap()).collect();
+        if let Ok(found) = mathcore::solve_stationary3(&partials, names) {
+            prop_assert_eq!(&mathcore::solve_stationary3(&partials, names).unwrap(), &found);
+            for p in &found.points {
+                let at: Vec<f64> = p.iter().map(|c| compile(c, &[]).unwrap().eval(&[])).collect();
+                let scale = 1.0 + at.iter().map(|v| v.abs().powi(2)).sum::<f64>();
+                for g in &partials {
+                    let value = compile(g, &names).unwrap().eval(&at);
+                    prop_assert!(value.abs() < 1e-9 * scale, "{}: {} = {} at {:?}", text, g, value, at);
+                }
+            }
+        }
+    }
+}

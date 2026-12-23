@@ -1,5 +1,5 @@
 //! What exact critical points and exact constrained extrema share (`critical_exact.rs`,
-//! `constrained_exact.rs`): the points of a two-unknown solution, kept where the function is
+//! `constrained_exact.rs`): the points of a two- or three-unknown solution, kept where the function is
 //! defined, classified at each assignment of a family's indices, signed exactly or by floating
 //! point, and put in order for printing.
 //!
@@ -42,14 +42,15 @@ pub(crate) fn conditions_of(exprs: &[&Expr]) -> Result<Vec<Condition>> {
 
 /// Whether the point is where the conditions hold: every one decided true. `false` when one
 /// is decided false; can't tell when one can't be decided.
-pub(crate) fn defined_at(
+pub(crate) fn defined_at<'a>(
     conditions: &[Condition],
-    names: [&str; 2],
-    at: &[Expr; 2],
-    indices: &[String; 2],
+    names: impl AsRef<[&'a str]>,
+    at: &[Expr],
+    indices: &[String],
 ) -> Stopped<bool> {
     let mut open = conditions.to_vec();
-    for side in 0..2 {
+    let names = names.as_ref();
+    for side in 0..at.len() {
         let family = free_vars(&at[side]).contains(&indices[side]).then_some(indices[side].as_str());
         match still_open(&open, names[side], &at[side], family)? {
             Some(rest) => open = rest,
@@ -84,12 +85,13 @@ pub(crate) fn index_assignments(indices: &[String]) -> Vec<BTreeMap<String, Expr
 }
 
 /// The coordinates of `at` with `assignment` put in, as a map from each unknown's name.
-pub(crate) fn place(
-    names: [&str; 2],
-    at: &[Expr; 2],
+pub(crate) fn place<'a>(
+    names: impl AsRef<[&'a str]>,
+    at: &[Expr],
     assignment: &BTreeMap<String, Expr>,
 ) -> Result<BTreeMap<String, Expr>> {
     names
+        .as_ref()
         .iter()
         .zip(at)
         .map(|(n, e)| Ok((n.to_string(), simplify(&substitute_all(e, assignment)?).expr)))
@@ -98,9 +100,9 @@ pub(crate) fn place(
 
 /// What `classify` says at the point, or for a family at each assignment of its indices, the
 /// different answers in order.
-pub(crate) fn outcomes_at<T: PartialEq>(
-    names: [&str; 2],
-    at: &[Expr; 2],
+pub(crate) fn outcomes_at<'a, T: PartialEq>(
+    names: impl AsRef<[&'a str]> + Copy,
+    at: &[Expr],
     indices: &[String],
     classify: impl Fn(&BTreeMap<String, Expr>) -> Result<T>,
 ) -> Result<Vec<T>> {
@@ -146,7 +148,7 @@ pub(crate) fn numeric(e: &Expr, indices: &[String]) -> Result<f64> {
 
 /// The free names of a point's coordinates: the indices of a family (none for a point).
 #[must_use]
-pub(crate) fn indices_of(at: &[Expr; 2]) -> Vec<String> {
+pub(crate) fn indices_of(at: &[Expr]) -> Vec<String> {
     let mut found: Vec<String> = at.iter().flat_map(free_vars).collect();
     found.sort();
     found.dedup();
@@ -154,14 +156,18 @@ pub(crate) fn indices_of(at: &[Expr; 2]) -> Vec<String> {
 }
 
 /// Puts points in order: single points by their coordinates, then the families.
-pub(crate) fn ordered<T>(points: Vec<(T, [Expr; 2], Vec<String>)>) -> Result<Vec<T>> {
-    let mut keyed: Vec<(bool, [f64; 2], T)> = Vec::with_capacity(points.len());
+pub(crate) fn ordered<T, P: AsRef<[Expr]>>(points: Vec<(T, P, Vec<String>)>) -> Result<Vec<T>> {
+    let mut keyed: Vec<(bool, Vec<f64>, T)> = Vec::with_capacity(points.len());
     for (value, at, indices) in points {
         // + 0.0: so that -0 and 0 are one place in the order
-        let key = [numeric(&at[0], &indices)? + 0.0, numeric(&at[1], &indices)? + 0.0];
+        let key =
+            at.as_ref().iter().map(|c| Ok(numeric(c, &indices)? + 0.0)).collect::<Result<Vec<f64>>>()?;
         keyed.push((!indices.is_empty(), key, value));
     }
-    keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1[0].total_cmp(&b.1[0])).then(a.1[1].total_cmp(&b.1[1])));
+    keyed.sort_by(|a, b| {
+        let coordinates = a.1.iter().zip(&b.1).map(|(p, q)| p.total_cmp(q));
+        coordinates.fold(a.0.cmp(&b.0), std::cmp::Ordering::then)
+    });
     Ok(keyed.into_iter().map(|(_, _, v)| v).collect())
 }
 
@@ -170,6 +176,9 @@ pub(crate) fn ordered<T>(points: Vec<(T, [Expr; 2], Vec<String>)>) -> Result<Vec
 pub const INDEX_WINDOW: i64 = 100;
 /// The most points one window shows.
 pub const MAX_WINDOW_POINTS: usize = 100;
+/// The most assignments of indices tried for one family: with three indices each runs over
+/// less than `INDEX_WINDOW` (−17 … 17), and the list counts as cut.
+const MAX_TUPLES: usize = 201 * 201;
 
 /// One point of an exact answer inside a window: the values of its indices, and where it is.
 pub(crate) struct Shown {
@@ -177,25 +186,50 @@ pub(crate) struct Shown {
     pub at: [f64; 2],
 }
 
-/// The points of one exact answer inside `x` × `y`: a single point is kept when it's inside,
-/// a family is enumerated over its indices -`INDEX_WINDOW` … `INDEX_WINDOW`. `true` when more
-/// than `MAX_WINDOW_POINTS` were found (the rest are dropped). Only what to draw, not part
-/// of any answer.
+/// The points of one exact answer inside `x` × `y`, as `in_box`.
 pub(crate) fn in_window(
     at: &[Expr; 2],
     indices: &[String],
     x: (f64, f64),
     y: (f64, f64),
 ) -> Result<(Vec<Shown>, bool)> {
-    let inside = |p: [f64; 2]| p[0] >= x.0 && p[0] <= x.1 && p[1] >= y.0 && p[1] <= y.1;
+    let (found, cut) = in_box(at, indices, &[x, y])?;
+    let shown = found.into_iter().map(|s| Shown { assignment: s.assignment, at: [s.at[0], s.at[1]] });
+    Ok((shown.collect(), cut))
+}
+
+/// `Shown` with any number of coordinates.
+pub(crate) struct ShownInBox {
+    pub assignment: BTreeMap<String, Expr>,
+    pub at: Vec<f64>,
+}
+
+/// The points of one exact answer inside a box, `ranges` one for each coordinate: a single
+/// point is kept when it's inside, a family is enumerated over its indices. `true` when more
+/// than `MAX_WINDOW_POINTS` were found (the rest are dropped) or not every index was tried
+/// (`MAX_TUPLES`). Only what to draw, not part of any answer.
+pub(crate) fn in_box(
+    at: &[Expr],
+    indices: &[String],
+    ranges: &[(f64, f64)],
+) -> Result<(Vec<ShownInBox>, bool)> {
+    let inside = |p: &[f64]| p.iter().zip(ranges).all(|(v, r)| *v >= r.0 && *v <= r.1);
     let names: Vec<&str> = indices.iter().map(String::as_str).collect();
-    let (cx, cy) = (compile(&at[0], &names)?, compile(&at[1], &names)?);
+    let coordinates = at.iter().map(|c| compile(c, &names)).collect::<Result<Vec<_>>>()?;
+    let mut half = INDEX_WINDOW;
+    let tuples_of = |half: i64| {
+        indices.iter().fold(1usize, |n, _| n.saturating_mul(usize::try_from(2 * half + 1).unwrap_or(1)))
+    };
+    while half > 1 && tuples_of(half) > MAX_TUPLES {
+        half -= 1;
+    }
+    let narrowed = half < INDEX_WINDOW;
     let mut tuples: Vec<Vec<i64>> = vec![Vec::new()];
     for _ in indices {
         tuples = tuples
             .into_iter()
             .flat_map(|t| {
-                (-INDEX_WINDOW..=INDEX_WINDOW).map(move |k| {
+                (-half..=half).map(move |k| {
                     let mut with = t.clone();
                     with.push(k);
                     with
@@ -206,17 +240,17 @@ pub(crate) fn in_window(
     let mut found = Vec::new();
     for tuple in tuples {
         let values: Vec<f64> = tuple.iter().map(|&k| k as f64).collect();
-        let p = [cx.eval(&values), cy.eval(&values)];
-        if !inside(p) {
+        let p: Vec<f64> = coordinates.iter().map(|c| c.eval(&values)).collect();
+        if !inside(&p) {
             continue;
         }
         if found.len() == MAX_WINDOW_POINTS {
             return Ok((found, true));
         }
         let assignment = indices.iter().cloned().zip(tuple.iter().map(|&k| Expr::int(k))).collect();
-        found.push(Shown { assignment, at: p });
+        found.push(ShownInBox { assignment, at: p });
     }
-    Ok((found, false))
+    Ok((found, narrowed))
 }
 
 /// An exact method's points as an answer (O9a): found, every one (the method gives them
