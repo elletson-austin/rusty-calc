@@ -1,5 +1,6 @@
-//! Typed commands: text → `Command` → action. This file only translates; the work happens
-//! in actions.rs.
+//! Typed commands: text → `Command` → action. These files only translate; the work happens
+//! in actions.rs and the answers' modules. This file is the table: the `Command` enum and
+//! where each command is read, printed and run; each family's module is in `commands/` (O9d).
 //!
 //! ```text
 //! line ──parse──▶ Command ──run──▶ action(&doc, …) → Outcome
@@ -15,14 +16,21 @@
 
 use std::fmt;
 
+mod calls;
+mod levels;
+mod plot;
+mod preset;
+mod remove;
+mod slider;
+mod view;
+
 use mathcore::{Axis, Definition, is_definition, is_ode, split_restrictions};
+
+pub use remove::Removal;
 
 use crate::actions::{self, Outcome};
 use crate::document::Document;
-use crate::format::shortest;
-use crate::function_shortcut::function_row;
-use crate::line_words::{level_words, written_levels};
-use crate::plot::{Color, Plot, color_from_hex, color_to_hex};
+use crate::plot::Color;
 use crate::presets::Preset;
 use crate::view::ViewMode;
 
@@ -221,17 +229,6 @@ pub enum Command {
     },
 }
 
-/// What `remove` removes.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Removal {
-    /// `remove <text>`: the definition with that name, or else the plot with that text.
-    Named(String),
-    /// `remove curve|surface|contour|parametric <text>`
-    Plot { kind: &'static str, equation: String },
-    /// `remove lorenz`
-    Preset(Preset),
-}
-
 /// Why a line isn't a command.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ParseError {
@@ -260,32 +257,20 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         Command::Restricted { command, region } => {
             actions::add_restricted(doc, &command, &region).discard_value()
         }
-        Command::Plot { equation, colormap, color } => match function_row(doc, &equation) {
-            Err(why) => error(doc, &why),
-            Ok(row) if colormap => actions::add_colormap(doc, &row, color).discard_value(),
-            Ok(row) => actions::add_plot(doc, &row, color).discard_value(),
-        },
+        Command::Plot { equation, colormap, color } => plot::run(doc, &equation, colormap, color),
         Command::Gradient { equation, normed, color } => {
             actions::add_gradient(doc, &equation, normed, color).discard_value()
         }
-        Command::Contour { equation, interval, bold, color } => match function_row(doc, &equation) {
-            Err(why) => error(doc, &why),
-            Ok(row) => actions::add_contour(doc, &row, interval, bold, color).discard_value(),
-        },
+        Command::Contour { equation, interval, bold, color } => {
+            levels::run_contour(doc, &equation, interval, bold, color)
+        }
         Command::Tangent { text, color } => actions::add_tangent(doc, &text, color).discard_value(),
         Command::Hessdet { equation, interval, bold, color } => {
             actions::add_hessdet(doc, &equation, interval, bold, color).discard_value()
         }
         Command::Define(definition) => actions::define_parsed(doc, definition).discard_value(),
         Command::Slider { name, lo, hi, step } => actions::set_slider(doc, &name, lo, hi, step),
-        Command::Remove(Removal::Named(text)) => match doc.definition_named(&text) {
-            Some((id, _)) => actions::remove_definition(doc, id),
-            None => actions::remove_plot_by_text(doc, &text, None),
-        },
-        Command::Remove(Removal::Plot { kind, equation }) => {
-            actions::remove_plot_by_text(doc, &equation, Some(kind))
-        }
-        Command::Remove(Removal::Preset(preset)) => actions::remove_preset(doc, preset),
+        Command::Remove(removal) => remove::run(doc, removal),
         Command::Hide { hidden, kind, text } => actions::set_hidden_by_text(doc, &text, kind, hidden),
         Command::Clear => actions::clear(doc),
         Command::Show(text) => crate::vector_rows::show(doc, &text).discard_value(),
@@ -318,119 +303,76 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             | Command::Tangent { .. } => {
                 Ok(Command::Restricted { command: Box::new(command), region: region.to_string() })
             }
-            _ => Err(ParseError::Message(
-                "a restriction goes at the end of a plot: plot y = x^2 {0 <= x <= 2}".to_string(),
-            )),
+            _ => message_err("a restriction goes at the end of a plot: plot y = x^2 {0 <= x <= 2}"),
         };
     }
-    // `solve(x^2 = 2, x)` has an `=`, but it's no definition (C4)
-    if line.get(..6).is_some_and(|start| start.eq_ignore_ascii_case("solve(")) {
-        return Ok(Command::Solve(format!("solve{}", &line[5..])));
-    }
-    // `critical(x^2 + y^2)`: the surface may have an `=` too (`critical(z = f(x, y))`)
-    if line.get(..9).is_some_and(|start| start.eq_ignore_ascii_case("critical(")) {
-        return Ok(Command::Critical(format!("critical{}", &line[8..])));
-    }
-    // `equilibria(x' = y, y' = -x)`: a system has its `=`s
-    if line.get(..11).is_some_and(|start| start.eq_ignore_ascii_case("equilibria(")) {
-        return Ok(Command::Equilibria(format!("equilibria{}", &line[10..])));
-    }
-    // `extrema(x + y, x^2 + y^2 = 1)`: the constraint has an `=` too
-    if line.get(..8).is_some_and(|start| start.eq_ignore_ascii_case("extrema(")) {
-        return Ok(Command::Extrema(format!("extrema{}", &line[7..])));
+    // before definitions: a call may hold an `=`
+    if let Some(command) = calls::parse(line) {
+        return Ok(command);
     }
     let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
-    let usage = |text: &str| Err(ParseError::Message(text.to_string()));
     match name.to_lowercase().as_str() {
-        "" => usage("Type a command or an equation (try: help)"),
+        "" => message_err("Type a command or an equation (try: help)"),
         "help" => Ok(Command::Help),
-        "plot" if rest.is_empty() => usage("Usage: plot <equation>"),
-        "plot" => parse_plot(rest),
-        "contour" => parse_contour(rest),
-        "gradient" => parse_gradient(rest),
-        "hessdet" => parse_hessdet(rest),
-        "tangent" if rest.is_empty() => usage("Usage: tangent <surface> at (a, b)"),
-        "tangent" => {
-            let (text, color) = split_color(rest)?;
-            Ok(Command::Tangent { text: text.trim().to_string(), color })
-        }
-        "slider" => parse_slider(rest),
-        "remove" => parse_remove(rest),
-        "hide" => parse_hide(rest, true),
-        "unhide" => parse_hide(rest, false),
+        "plot" if rest.is_empty() => message_err("Usage: plot <equation>"),
+        "plot" => plot::parse(rest),
+        "contour" => levels::parse_contour(rest),
+        "gradient" => plot::parse_gradient(rest),
+        "hessdet" => levels::parse_hessdet(rest),
+        "tangent" => plot::parse_tangent(rest),
+        "slider" => slider::parse(rest),
+        "remove" => remove::parse(rest),
+        "hide" => remove::parse_hide(rest, true),
+        "unhide" => remove::parse_hide(rest, false),
         "clear" => Ok(Command::Clear),
-        "show" if rest.is_empty() => usage("Usage: show <expression>"),
+        "show" if rest.is_empty() => message_err("Usage: show <expression>"),
         "show" => Ok(Command::Show(rest.to_string())),
-        "steps" if rest.is_empty() => usage("Usage: steps integrate(f, x)"),
+        "steps" if rest.is_empty() => message_err("Usage: steps integrate(f, x)"),
         "steps" => Ok(Command::Steps(rest.to_string())),
-        "add" => parse_add(rest),
-        // the Lorenz demo's settings were `set lorenz rho 20`; it's a preset now (5e5)
-        "set" if rest.to_lowercase().starts_with("lorenz") => usage(
-            "the Lorenz attractor's settings are its lines now: its constants sigma, rho and b (with sliders), and its particles line",
-        ),
+        "add" => preset::parse_add(rest),
+        "set" if rest.to_lowercase().starts_with("lorenz") => preset::old_setting(),
         "lorenz" if rest.is_empty() => Ok(Command::Add(Preset::Lorenz)),
-        "preset" => match Preset::from_name(rest) {
-            Some(preset) => Ok(Command::Add(preset)),
-            None => usage("Usage: preset lorenz"),
-        },
-        "view" => parse_view(rest),
-        "range" => parse_range(rest),
-        "scale" => parse_scale(rest),
-        "types" => parse_types(rest),
+        "preset" => preset::parse(rest),
+        "view" => view::parse(rest),
+        "range" => view::parse_range(rest),
+        "scale" => view::parse_scale(rest),
+        "types" => view::parse_types(rest),
         // reached from a file, or from a session without an app around it
         name @ ("undo" | "redo" | "new" | "open" | "save") => {
-            usage(&format!("'{name}' only works in the command bar."))
+            message_err(format!("'{name}' only works in the command bar."))
         }
-        _ if is_ode(line) => usage(
+        _ if is_ode(line) => message_err(
             "a differential equation goes in the editor, with lines under it that draw it: from (1, 0), arrows, slopes, particles",
         ),
         _ if is_definition(line) => {
             actions::checked_definition(line).map(Command::Define).map_err(ParseError::Message)
         }
-        _ => parse_plot(line), // not a command or a definition: an equation
+        _ => plot::parse(line), // not a command or a definition: an equation
     }
 }
 
 /// The line that reads back as this command.
 impl fmt::Display for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let color =
-            |color: &Option<Color>| color.map(|c| format!(" color {}", color_to_hex(c))).unwrap_or_default();
         match self {
             Command::Help => f.write_str("help"),
             Command::Restricted { command, region } => write!(f, "{command} {region}"),
-            Command::Plot { equation, colormap, color: c } => {
-                write!(f, "plot {equation}{}{}", if *colormap { " colormap" } else { "" }, color(c))
+            Command::Plot { equation, colormap, color } => plot::write(f, equation, *colormap, *color),
+            Command::Gradient { equation, normed, color } => {
+                plot::write_gradient(f, equation, *normed, *color)
             }
-            Command::Gradient { equation, normed, color: c } => {
-                write!(f, "gradient {equation}{}{}", if *normed { " normed" } else { "" }, color(c))
+            Command::Contour { equation, interval, bold, color } => {
+                levels::write(f, "contour", equation, *interval, *bold, *color)
             }
-            Command::Contour { equation, interval, bold, color: c } => {
-                write!(f, "contour {equation}{}{}", written_levels(*interval, *bold), color(c))
-            }
-            Command::Tangent { text, color: c } => write!(f, "tangent {text}{}", color(c)),
-            Command::Hessdet { equation, interval, bold, color: c } => {
-                write!(f, "hessdet {equation}{}{}", written_levels(*interval, *bold), color(c))
+            Command::Tangent { text, color } => plot::write_tangent(f, text, *color),
+            Command::Hessdet { equation, interval, bold, color } => {
+                levels::write(f, "hessdet", equation, *interval, *bold, *color)
             }
             Command::Define(definition) => write!(f, "{definition}"),
-            Command::Slider { name, lo, hi, step } => {
-                write!(f, "slider {name} {} {}", shortest(*lo), shortest(*hi))?;
-                match step {
-                    Some(step) => write!(f, " step {}", shortest(*step)),
-                    None => Ok(()),
-                }
-            }
-            Command::Remove(Removal::Named(text)) => write!(f, "remove {text}"),
-            Command::Remove(Removal::Plot { kind, equation }) => write!(f, "remove {kind} {equation}"),
-            Command::Remove(Removal::Preset(preset)) => write!(f, "remove {}", preset.name()),
-            Command::Hide { hidden, kind, text } => {
-                let verb = if *hidden { "hide" } else { "unhide" };
-                match kind {
-                    Some(kind) => write!(f, "{verb} {kind} {text}"),
-                    None => write!(f, "{verb} {text}"),
-                }
-            }
+            Command::Slider { name, lo, hi, step } => slider::write(f, name, *lo, *hi, *step),
+            Command::Remove(removal) => remove::write(f, removal),
+            Command::Hide { hidden, kind, text } => remove::write_hide(f, *hidden, *kind, text),
             Command::Clear => f.write_str("clear"),
             Command::Show(text) => write!(f, "show {text}"),
             Command::Solve(text) => f.write_str(text),
@@ -439,14 +381,14 @@ impl fmt::Display for Command {
             Command::Equilibria(text) => f.write_str(text),
             Command::Extrema(text) => f.write_str(text),
             Command::Add(preset) => f.write_str(preset.name()),
-            Command::View(mode) => write!(f, "view {}", mode.name()),
-            Command::Range { axis, lo, hi } => write!(f, "range {axis} {} {}", shortest(*lo), shortest(*hi)),
+            Command::View(mode) => view::write(f, *mode),
+            Command::Range { axis, lo, hi } => view::write_range(f, *axis, *lo, *hi),
             Command::AutoRange => f.write_str("range auto"),
             Command::EqualScales(true) => f.write_str("range equal"),
             Command::EqualScales(false) => f.write_str("range stretch"),
             Command::Types(true) => f.write_str("types on"),
             Command::Types(false) => f.write_str("types off"),
-            Command::Scale { axis, scale } => write!(f, "scale {axis} {}", shortest(*scale)),
+            Command::Scale { axis, scale } => view::write_scale(f, *axis, *scale),
         }
     }
 }
@@ -499,202 +441,4 @@ fn message(doc: &Document, level: actions::Level, text: &str) -> Outcome {
 
 fn message_err<T>(text: impl Into<String>) -> Result<T, ParseError> {
     Err(ParseError::Message(text.into()))
-}
-
-/// `<equation> [colormap] [color #rrggbb]`
-fn parse_plot(rest: &str) -> Result<Command, ParseError> {
-    let (equation, color) = split_color(rest)?;
-    let equation = equation.trim();
-    let (equation, colormap) = match equation.rsplit_once(char::is_whitespace) {
-        Some((before, word)) if word.eq_ignore_ascii_case("colormap") => (before.trim(), true),
-        _ => (equation, false),
-    };
-    Ok(Command::Plot { equation: equation.to_string(), colormap, color })
-}
-
-/// Split a trailing `color #rrggbb` off a command: (the rest, the color if there was one).
-fn split_color(rest: &str) -> Result<(&str, Option<Color>), ParseError> {
-    let Some((before, hex)) = rest.rsplit_once(" color ") else {
-        return Ok((rest, None));
-    };
-    match color_from_hex(hex.trim()) {
-        Some(color) => Ok((before, Some(color))),
-        None => message_err(format!("'{}' isn't a color. Use #rrggbb, like color #5c9efa.", hex.trim())),
-    }
-}
-
-/// `contour <equation> [every <interval|auto>] [bold <level>] [color #rrggbb]`
-fn parse_contour(rest: &str) -> Result<Command, ParseError> {
-    let (equation, interval, bold, color) = parse_levels("contour", rest)?;
-    Ok(Command::Contour { equation, interval, bold, color })
-}
-
-/// `hessdet <surface> [every <interval|auto>] [bold <level>] [color #rrggbb]`
-fn parse_hessdet(rest: &str) -> Result<Command, ParseError> {
-    let (equation, interval, bold, color) = parse_levels("hessdet", rest)?;
-    Ok(Command::Hessdet { equation, interval, bold, color })
-}
-
-/// What `contour` and `hessdet` share, `<equation> [every <interval|auto>] [bold <level>]
-/// [color #rrggbb]`: the equation, the interval (`None`: auto), the bold level and the color.
-type Levels = (String, Option<f64>, Option<f64>, Option<Color>);
-
-fn parse_levels(word: &str, rest: &str) -> Result<Levels, ParseError> {
-    let (rest, color) = split_color(rest)?;
-    let (equation, interval, bold) = match level_words(rest) {
-        Ok(read) => read,
-        Err((why, written)) => return message_err(format!("{why}. Usage: {word} <equation> {written}")),
-    };
-    if equation.is_empty() {
-        return message_err(format!("Usage: {word} <equation> [every <number>] [bold <level>]"));
-    }
-    Ok((equation, interval, bold, color))
-}
-
-/// `slider <name> <min> <max> [step <size>]`
-fn parse_slider(rest: &str) -> Result<Command, ParseError> {
-    let usage = || message_err("Usage: slider <name> <min> <max> [step <size>]");
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    let (name, numbers, step) = match words[..] {
-        [name, lo, hi] => (name, [lo, hi], None),
-        [name, lo, hi, step_word, step] if step_word.eq_ignore_ascii_case("step") => {
-            (name, [lo, hi], Some(step))
-        }
-        _ => return usage(),
-    };
-    let number = |text: &str| {
-        text.parse::<f64>().map_err(|_| ParseError::Message(format!("'{text}' isn't a number.")))
-    };
-    let step = step.map(number).transpose()?;
-    Ok(Command::Slider { name: name.to_string(), lo: number(numbers[0])?, hi: number(numbers[1])?, step })
-}
-
-/// `remove [curve|surface|contour] <equation>`, `remove <name>` or `remove lorenz`
-fn parse_remove(rest: &str) -> Result<Command, ParseError> {
-    if let Some(preset) = Preset::from_name(rest) {
-        return Ok(Command::Remove(Removal::Preset(preset)));
-    }
-    let (first, after) = rest.split_once(' ').unwrap_or((rest, ""));
-    let first = first.to_lowercase();
-    if let Some(kind) = Plot::NAMES.iter().find(|k| **k == first)
-        && !after.trim().is_empty()
-    {
-        Ok(Command::Remove(Removal::Plot { kind, equation: after.trim().to_string() }))
-    } else if !rest.is_empty() {
-        Ok(Command::Remove(Removal::Named(rest.to_string())))
-    } else {
-        message_err("Usage: remove [curve|surface|contour] <equation>   or   remove lorenz")
-    }
-}
-
-/// `add lorenz`
-fn parse_add(rest: &str) -> Result<Command, ParseError> {
-    match Preset::from_name(rest) {
-        Some(preset) => Ok(Command::Add(preset)),
-        None => {
-            let names: Vec<&str> = Preset::ALL.iter().map(|p| p.name()).collect();
-            message_err(format!("Usage: add {}   (to plot, use: plot <equation>)", names.join(" | ")))
-        }
-    }
-}
-
-/// `view 3d | xy | xz | yz` (`view 2d xy` works too; `view 2d` alone means xy)
-fn parse_view(rest: &str) -> Result<Command, ParseError> {
-    let rest = rest.to_lowercase();
-    let mut words: Vec<&str> = rest.split_whitespace().collect();
-    if words.first() == Some(&"2d") {
-        words.remove(0);
-        if words.is_empty() {
-            words.push("xy");
-        }
-    }
-    match words[..] {
-        [word] => match ViewMode::from_name(word) {
-            Some(mode) => Ok(Command::View(mode)),
-            None => message_err(format!("Unknown view '{word}'. Use 3d, xy, xz, or yz.")),
-        },
-        _ => message_err("Usage: view 3d | xy | xz | yz"),
-    }
-}
-
-/// `range <axis> <min> <max>` or `range auto`
-fn parse_range(rest: &str) -> Result<Command, ParseError> {
-    let rest = rest.to_lowercase();
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    if words == ["auto"] {
-        return Ok(Command::AutoRange);
-    }
-    if words == ["equal"] || words == ["stretch"] {
-        return Ok(Command::EqualScales(words == ["equal"]));
-    }
-    let usage =
-        || message_err("Usage: range <x|y|z> <min> <max>   or   range auto   or   range equal | stretch");
-    let [axis, lo, hi] = words[..] else {
-        return usage();
-    };
-    let (Ok(lo), Ok(hi)) = (lo.parse::<f64>(), hi.parse::<f64>()) else {
-        return usage();
-    };
-    match Axis::from_name(axis) {
-        Some(axis) => Ok(Command::Range { axis, lo, hi }),
-        None => message_err(format!("Unknown axis '{axis}'. Use x, y, or z.")),
-    }
-}
-
-/// `scale <axis> <s>`
-fn parse_scale(rest: &str) -> Result<Command, ParseError> {
-    let rest = rest.to_lowercase();
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    let usage = || message_err("Usage: scale <x|y|z> <s>   (the 3D box drawn range/s long; 1 undoes it)");
-    let [axis, scale] = words[..] else {
-        return usage();
-    };
-    let Ok(scale) = scale.parse::<f64>() else {
-        return usage();
-    };
-    match Axis::from_name(axis) {
-        Some(axis) => Ok(Command::Scale { axis, scale }),
-        None => message_err(format!("Unknown axis '{axis}'. Use x, y, or z.")),
-    }
-}
-
-/// `hide [curve|surface|contour|parametric|tangent] <plot>`, or `unhide …`.
-fn parse_hide(rest: &str, hidden: bool) -> Result<Command, ParseError> {
-    let rest = rest.trim();
-    if rest.is_empty() {
-        let verb = if hidden { "hide" } else { "unhide" };
-        return message_err(format!("Usage: {verb} [curve|surface|contour|parametric|tangent] <plot>"));
-    }
-    let (first, after) = rest.split_once(' ').unwrap_or((rest, ""));
-    let first = first.to_lowercase();
-    match Plot::NAMES.iter().find(|k| **k == first) {
-        Some(kind) if !after.trim().is_empty() => {
-            Ok(Command::Hide { hidden, kind: Some(kind), text: after.trim().to_string() })
-        }
-        _ => Ok(Command::Hide { hidden, kind: None, text: rest.to_string() }),
-    }
-}
-
-/// `gradient <equation> [normed] [color #rrggbb]`
-fn parse_gradient(rest: &str) -> Result<Command, ParseError> {
-    let (rest, color) = split_color(rest)?;
-    let rest = rest.trim();
-    let (equation, normed) = match rest.rsplit_once(' ') {
-        Some((before, word)) if word.eq_ignore_ascii_case("normed") => (before.trim(), true),
-        _ => (rest, false),
-    };
-    if equation.is_empty() {
-        return message_err("Usage: gradient <equation> [normed]");
-    }
-    Ok(Command::Gradient { equation: equation.to_string(), normed, color })
-}
-
-/// `types on | off` (R3h).
-fn parse_types(rest: &str) -> Result<Command, ParseError> {
-    let word = rest.to_lowercase();
-    if word == "on" || word == "off" {
-        Ok(Command::Types(word == "on"))
-    } else {
-        message_err("Usage: types on | off")
-    }
 }

@@ -4070,3 +4070,121 @@ proptest! {
         prop_assert_eq!(&simplify(&once).expr, &once, "{}", text);
     }
 }
+
+// ---- binding (O9f C) --------------------------------------------------------------
+
+/// Small polynomials in `names` and whole numbers.
+fn polynomial_in(names: &'static [&'static str]) -> impl Strategy<Value = Expr> + Clone {
+    let leaf = prop_oneof![
+        1 => (-2i64..3).prop_map(Expr::int),
+        3 => prop::sample::select(names.to_vec()).prop_map(Expr::var),
+    ];
+    leaf.prop_recursive(3, 8, 2, |inner| {
+        (prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul]), inner.clone(), inner)
+            .prop_map(|(op, a, b)| Expr::bin(op, a, b))
+    })
+}
+
+/// What a binder of t binds: a polynomial in x, y, t and u, sometimes plus a sum over u
+/// inside it (u being the first name a renaming picks).
+fn bound_body() -> impl Strategy<Value = Expr> {
+    let plain = polynomial_in(&["x", "y", "t", "u"]);
+    let inner = polynomial_in(&["x", "t", "u"]).prop_map(|f| Expr::Sum {
+        kind: mathcore::SumKind::Sum,
+        f: Box::new(f),
+        var: Var::literal("u"),
+        lo: Box::new(Expr::int(0)),
+        hi: Box::new(Expr::int(2)),
+    });
+    (plain, prop::option::of(inner)).prop_map(|(a, b)| match b {
+        Some(b) => Expr::bin(BinOp::Add, a, b),
+        None => a,
+    })
+}
+
+/// What's put in for x and, sometimes, for u: polynomials that use the bound variable's
+/// name t, and the name it's likely renamed to.
+fn put_in() -> impl Strategy<Value = (Expr, Option<Expr>)> {
+    let value = || polynomial_in(&["t", "u", "y"]);
+    (value(), prop::option::of(value()))
+}
+
+/// Substituting into `binder` (which binds t; free x, y, u) means evaluating it where x
+/// and u have the values put in: nothing put in is captured by a binder.
+fn check_no_capture(
+    binder: &Expr,
+    x: &Expr,
+    u: Option<&Expr>,
+    at: [f64; 3],
+) -> std::result::Result<(), TestCaseError> {
+    let names = ["t", "u", "y"];
+    let put = match u {
+        Some(u) => mathcore::substitute_all(
+            binder,
+            &[("x".to_string(), x.clone()), ("u".to_string(), u.clone())].into(),
+        ),
+        None => mathcore::substitute(binder, "x", x),
+    }
+    .unwrap();
+    let value = |e: &Expr| compile(e, &names).unwrap().eval(&at);
+    let (x_at, u_at) = (value(x), u.map_or(at[1], value));
+    let expected = compile(binder, &["x", "u", "y"]).unwrap().eval(&[x_at, u_at, at[2]]);
+    let found = value(&put);
+    prop_assert!(
+        (found - expected).abs() <= 1e-6 * (1.0 + expected.abs()),
+        "{binder} with x = {x}, u = {u:?} gave {put}: {found}, not {expected}"
+    );
+    Ok(())
+}
+
+fn point() -> impl Strategy<Value = [f64; 3]> {
+    [-1.2f64..1.2, -1.2f64..1.2, -1.2f64..1.2]
+}
+
+proptest! {
+    /// Substitution into an integral never captures.
+    #[test]
+    fn substituting_into_an_integral_never_captures(
+        f in bound_body(), hi in polynomial_in(&["x", "u", "y"]), (x, u) in put_in(), at in point()
+    ) {
+        let binder = Expr::Integrate {
+            f: Box::new(f),
+            var: Var::literal("t"),
+            lo: Box::new(Expr::int(0)),
+            hi: Box::new(hi.clone()),
+        };
+        // the bound goes into quadrature: keep the range where it's accurate
+        let value = |e: &Expr| compile(e, &["t", "u", "y"]).unwrap().eval(&at);
+        let (x_at, u_at) = (value(&x), u.as_ref().map_or(at[1], value));
+        let limit = compile(&hi, &["x", "u", "y"]).unwrap().eval(&[x_at, u_at, at[2]]);
+        prop_assume!(limit.abs() < 10.0);
+        check_no_capture(&binder, &x, u.as_ref(), at)?;
+    }
+
+    /// Substitution into a sum never captures.
+    #[test]
+    fn substituting_into_a_sum_never_captures(f in bound_body(), (x, u) in put_in(), at in point()) {
+        let binder = Expr::Sum {
+            kind: mathcore::SumKind::Sum,
+            f: Box::new(f),
+            var: Var::literal("t"),
+            lo: Box::new(Expr::int(0)),
+            hi: Box::new(Expr::int(3)),
+        };
+        check_no_capture(&binder, &x, u.as_ref(), at)?;
+    }
+
+    /// Substitution into a root sum never captures. (No sum inside: a root sum's body
+    /// can't be evaluated with one.)
+    #[test]
+    fn substituting_into_a_root_sum_never_captures(
+        body in polynomial_in(&["x", "y", "t", "u"]), (x, u) in put_in(), at in point()) {
+        let t = Expr::var("t");
+        let binder = Expr::RootSum {
+            poly: Box::new(Expr::bin(BinOp::Sub, Expr::bin(BinOp::Pow, t, Expr::int(2)), Expr::int(2))),
+            var: Var::literal("t"),
+            body: Box::new(body),
+        };
+        check_no_capture(&binder, &x, u.as_ref(), at)?;
+    }
+}
