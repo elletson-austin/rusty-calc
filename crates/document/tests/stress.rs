@@ -184,13 +184,13 @@ fn hostile_vector_fields_and_arrows_answer_quickly() {
 fn hostile_unanswered_integrals_and_flat_searches_answer_on_a_small_stack() {
     // round 26: many refused integrals in one row, a deep one, an unclosed one, and a flat
     // surface whose critical points are looked for from every seed
-    let many = vec!["integrate(e^(x^2), x)"; 20].join(" + ");
+    let many = ["integrate(e^(x^2), x)"; 20].join(" + ");
     let deep = format!("integrate({}e^(x^2){}, x)", "(".repeat(150), ")".repeat(150));
-    let lines = vec![
+    let lines = [
         many,
         deep,
         "integrate(".repeat(400),
-        format!("g(u) = integrate(e^(u^2), u) + {}", vec!["g(u)"; 200].join(" + ")),
+        format!("g(u) = integrate(e^(u^2), u) + {}", ["g(u)"; 200].join(" + ")),
         "z = (x - y)^2 + 0*sin(sin(sin(sin(sin(x*y)))))".to_string(),
         "    critical points".to_string(),
         "solve(floor(x) + floor(sin(1000x)) = 2, x)".to_string(),
