@@ -4,9 +4,9 @@
 //! ```text
 //! Equilibria::new(&system)      a system of two or three variables that doesn't use its time
 //!                               (or one equation of the second or third order, in (y, y′, …))
-//! .exact()                      every equilibrium, exactly, over the whole plane
+//! .exact()                      every equilibrium, exactly, over the whole plane or space
 //!                               (`cas/stationary.rs`); can't tell when no exact method
-//!                               answers, and in space (so far)
+//!                               answers
 //! .find(ranges)                 the numeric search in a box, one range per variable
 //!                               (`numeric/find_critical.rs`: Newton on F, whose Jacobian is J):
 //!                               found, never "all"
@@ -20,7 +20,7 @@
 //! point. det < 0: a saddle; det = 0: degenerate (an eigenvalue 0); det > 0 and tr = 0: a
 //! linear center, which the linearization doesn't decide (decision 4: "can't tell", with the
 //! reason); otherwise a node (real eigenvalues, tr² − 4 det ≥ 0) or a spiral, stable when
-//! tr < 0. The eigenvalues listed are `eigen`'s.
+//! tr < 0. The eigenvalues listed are `eigen`'s, or numbers where it has no exact form.
 //!
 //! In space, by the eigenvalues (Strogatz, "Nonlinear Dynamics and Chaos"; Kuznetsov,
 //! "Elements of Applied Bifurcation Theory", §2.2): all real parts of one sign, a node, or a
@@ -34,18 +34,21 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use crate::cas::calculus::substitute_all;
-use crate::cas::simplify::simplify;
-use crate::cas::stationary::{MAX_STATIONARY_POINTS, solve_stationary};
+mod kind;
+mod trace;
+
+use crate::cas::stationary::{
+    MAX_STATIONARY_POINTS, index_names, index_names3, solve_stationary, solve_stationary3,
+};
 use crate::derivatives::jacobian::partials;
 use crate::exact_points::{
-    MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_window, indices_of, ordered, outcomes_at,
-    place, sign,
+    MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_box, indices_of, numeric, ordered,
+    outcomes_at, place,
 };
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Expr};
+use crate::lang::expr::Expr;
 use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
-use crate::matrix::eigen::{Eigen, eigen, eigenvalues3, eigenvectors3};
+use crate::matrix::eigen::{Eigen, eigen, eigenvalues3};
 use crate::matrix::value::Matrix;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_critical::{
@@ -53,6 +56,9 @@ use crate::numeric::find_critical::{
 };
 use crate::numeric::ode::Method;
 use crate::ode::OdeSystem;
+pub use kind::{EquilibriumKind, Stability, UnstableDimension};
+use kind::{jacobian_there, kind_exact};
+pub use trace::{Direction, Separatrix};
 
 /// The most steps one branch of a separatrix takes.
 pub const MAX_SEPARATRIX_STEPS: usize = 2000;
@@ -69,131 +75,27 @@ const STEPS_PER_SIDE: f64 = 300.0;
 /// jump (a stiff step or a blow-up), and ends the branch.
 const MAX_JUMP: f64 = 10.0;
 
-/// Stable (trajectories near it go in) or unstable (they leave).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stability {
-    Stable,
-    Unstable,
+/// J's eigenvalues at an exact point: exact where `eigen` gives them all, else (a cubic with
+/// no rational root) as numbers, marked so where they're shown.
+#[derive(Debug, Clone)]
+pub enum Eigenvalues {
+    /// J's eigenvalues (and eigenvectors) there, exact.
+    Exact(Eigen),
+    /// (real part, imaginary part) each, as `Equilibria::eigenvalues_at` gives them.
+    Approximate(Vec<(f64, f64)>),
 }
 
-/// The dimension of a saddle's unstable manifold in space: how many of J's eigenvalues have
-/// a positive real part (the other 3 − that many are stable).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnstableDimension {
-    One,
-    Two,
-}
-
-/// What J's eigenvalues say about an equilibrium.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EquilibriumKind {
-    /// In the plane: real eigenvalues of opposite signs.
-    Saddle,
-    /// Real eigenvalues of one sign (a repeated one too).
-    Node(Stability),
-    /// In the plane: complex eigenvalues, their real part not 0.
-    Spiral(Stability),
-    /// In space: a complex pair, and all three real parts of one sign.
-    FocusNode(Stability),
-    /// In space: real eigenvalues of both signs.
-    SpaceSaddle(UnstableDimension),
-    /// In space: a complex pair and a real eigenvalue of the other sign than its real part.
-    SaddleFocus(UnstableDimension),
-    /// In the plane: purely imaginary eigenvalues, a center of the linearization, which
-    /// doesn't decide what the system does (decision 4).
-    LinearCenter,
-    /// In space: two eigenvalues purely imaginary; the linearization doesn't decide either.
-    ImaginaryPair,
-    /// An eigenvalue 0: the linearization doesn't decide either.
-    Degenerate,
-}
-
-impl EquilibriumKind {
-    /// The label beside its dot and in its list: `saddle`, `stable spiral`, `saddle-focus
-    /// (2-D unstable)`, `linear center: can't tell`.
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        use UnstableDimension::{One, Two};
-        match self {
-            EquilibriumKind::Saddle => "saddle",
-            EquilibriumKind::Node(Stability::Stable) => "stable node",
-            EquilibriumKind::Node(Stability::Unstable) => "unstable node",
-            EquilibriumKind::Spiral(Stability::Stable) => "stable spiral",
-            EquilibriumKind::Spiral(Stability::Unstable) => "unstable spiral",
-            EquilibriumKind::FocusNode(Stability::Stable) => "stable focus-node",
-            EquilibriumKind::FocusNode(Stability::Unstable) => "unstable focus-node",
-            EquilibriumKind::SpaceSaddle(One) => "saddle (1-D unstable)",
-            EquilibriumKind::SpaceSaddle(Two) => "saddle (2-D unstable)",
-            EquilibriumKind::SaddleFocus(One) => "saddle-focus (1-D unstable)",
-            EquilibriumKind::SaddleFocus(Two) => "saddle-focus (2-D unstable)",
-            EquilibriumKind::LinearCenter => "linear center: can't tell",
-            EquilibriumKind::ImaginaryPair => "imaginary pair: can't tell",
-            EquilibriumKind::Degenerate => "degenerate: can't tell",
-        }
-    }
-
-    /// Why it can't be told, for those that can't (said with the label in a list).
-    #[must_use]
-    pub fn reason(self) -> Option<&'static str> {
-        match self {
-            EquilibriumKind::LinearCenter => Some(
-                "the eigenvalues are purely imaginary, so the linearization doesn't decide: the nonlinear terms make it a center or a spiral",
-            ),
-            EquilibriumKind::ImaginaryPair => Some(
-                "two eigenvalues are purely imaginary, so the linearization doesn't decide what the system does",
-            ),
-            EquilibriumKind::Degenerate => Some("an eigenvalue is 0, so the linearization doesn't decide"),
-            EquilibriumKind::Saddle
-            | EquilibriumKind::Node(_)
-            | EquilibriumKind::Spiral(_)
-            | EquilibriumKind::FocusNode(_)
-            | EquilibriumKind::SpaceSaddle(_)
-            | EquilibriumKind::SaddleFocus(_) => None,
-        }
-    }
-
-    /// Whether it has a one-dimensional manifold apart from the rest, which
-    /// `separatrices` traces.
-    #[must_use]
-    pub fn has_separatrices(self) -> bool {
-        match self {
-            EquilibriumKind::Saddle | EquilibriumKind::SpaceSaddle(_) | EquilibriumKind::SaddleFocus(_) => {
-                true
+/// Numbers within rounding of each other are one outcome of a family.
+impl PartialEq for Eigenvalues {
+    fn eq(&self, other: &Eigenvalues) -> bool {
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs());
+        match (self, other) {
+            (Eigenvalues::Exact(a), Eigenvalues::Exact(b)) => a == b,
+            (Eigenvalues::Approximate(a), Eigenvalues::Approximate(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a.0, b.0) && near(a.1, b.1))
             }
-            EquilibriumKind::Node(_)
-            | EquilibriumKind::Spiral(_)
-            | EquilibriumKind::FocusNode(_)
-            | EquilibriumKind::LinearCenter
-            | EquilibriumKind::ImaginaryPair
-            | EquilibriumKind::Degenerate => false,
-        }
-    }
-
-    /// In the plane, from the signs of det J, tr J and tr² − 4 det.
-    #[must_use]
-    fn of(det: Ordering, trace: Ordering, discriminant: Ordering) -> EquilibriumKind {
-        let stability = if trace == Ordering::Less { Stability::Stable } else { Stability::Unstable };
-        match (det, trace, discriminant) {
-            (Ordering::Less, _, _) => EquilibriumKind::Saddle,
-            (Ordering::Equal, _, _) => EquilibriumKind::Degenerate,
-            (Ordering::Greater, Ordering::Equal, _) => EquilibriumKind::LinearCenter,
-            (Ordering::Greater, _, Ordering::Less) => EquilibriumKind::Spiral(stability),
-            (Ordering::Greater, _, Ordering::Equal | Ordering::Greater) => EquilibriumKind::Node(stability),
-        }
-    }
-
-    /// In space, for a hyperbolic point: from how many real parts are positive (more than
-    /// three is three) and whether there is a complex pair.
-    #[must_use]
-    fn in_space(positive: usize, pair: bool) -> EquilibriumKind {
-        use UnstableDimension::{One, Two};
-        let node = |s| if pair { EquilibriumKind::FocusNode(s) } else { EquilibriumKind::Node(s) };
-        let saddle = |d| if pair { EquilibriumKind::SaddleFocus(d) } else { EquilibriumKind::SpaceSaddle(d) };
-        match positive {
-            0 => node(Stability::Stable),
-            1 => saddle(One),
-            2 => saddle(Two),
-            3.. => node(Stability::Unstable),
+            (Eigenvalues::Exact(_), Eigenvalues::Approximate(_))
+            | (Eigenvalues::Approximate(_), Eigenvalues::Exact(_)) => false,
         }
     }
 }
@@ -201,9 +103,10 @@ impl EquilibriumKind {
 /// What J says at one exact point (or one point of a family): its kind and eigenvalues.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExactEquilibriumOutcome {
+    /// Decided from the signs of J's characteristic polynomial's parts, so it's told even
+    /// where the eigenvalues have no exact form.
     pub kind: EquilibriumKind,
-    /// J's eigenvalues (and eigenvectors) there, exact.
-    pub eigen: Eigen,
+    pub eigen: Eigenvalues,
 }
 
 /// One equilibrium, or a family of them.
@@ -254,21 +157,6 @@ pub struct FoundEquilibria {
     pub points: Vec<FoundEquilibrium>,
     /// More were found than are kept.
     pub truncated: bool,
-}
-
-/// A real eigenvalue of J at a point and an eigenvector of it (unit length), as numbers.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Direction {
-    pub value: f64,
-    pub vector: Vec<f64>,
-}
-
-/// One branch of a saddle's separatrix: the points from the saddle out, and whether it is
-/// the stable manifold (trajectories on it go into the saddle) or the unstable one.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Separatrix {
-    pub points: Vec<Vec<f64>>,
-    pub stable: bool,
 }
 
 /// The rates, compiled, in as many variables as there are: what tells the plane from space.
@@ -329,7 +217,8 @@ impl Equilibria {
         self.names.len()
     }
 
-    /// Every equilibrium, exactly and over the whole plane: F = 0 by `solve_stationary`,
+    /// Every equilibrium, exactly and over the whole plane or space: F = 0 by
+    /// `solve_stationary` or `solve_stationary3`,
     /// points where F isn't defined left out, each classified exactly (O9a): found, every one;
     /// none, proven; can't tell when no exact method answers (`find` is the numeric search
     /// then). An error for bad input.
@@ -342,62 +231,94 @@ impl Equilibria {
 
     /// `exact`, before it is a verdict.
     fn exact_points(&self) -> Stopped<ExactEquilibria> {
+        let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
+        let names = names.as_slice();
         let rates = self.system.rates();
-        let ([a, b], [p, q]) = (self.names.as_slice(), rates) else {
-            return Err(
-                CantTell::outside_scope("equilibria of three variables aren't solved exactly yet").into()
-            );
+        let (stationary, indices, methods) = match (names, rates) {
+            (&[a, b], [p, q]) => {
+                let found = solve_stationary(p, q, [a, b])?;
+                let points: Vec<Vec<Expr>> = found.points.into_iter().map(Vec::from).collect();
+                (points, index_names([a, b]).to_vec(), found.methods)
+            }
+            (&[a, b, c], _) => {
+                let found = solve_stationary3(rates, [a, b, c])?;
+                let points = found.points.into_iter().map(Vec::from).collect();
+                (points, index_names3([a, b, c]).to_vec(), found.methods)
+            }
+            // `new` made two or three of each
+            (_, _) => return Err(CantTell::outside_scope("not two or three equations").into()),
         };
-        let names = [a.as_str(), b.as_str()];
-        let stationary = solve_stationary(p, q, names)?;
-        let conditions = conditions_of(&[p, q])?;
-        let indices = crate::cas::stationary::index_names(names);
+        let conditions = conditions_of(&rates.iter().collect::<Vec<_>>())?;
         let jacobian = self.jacobian()?;
         let mut points = Vec::new();
-        for at in stationary.points {
+        for at in stationary {
             if !defined_at(&conditions, names, &at, &indices)? {
                 continue;
             }
             let found = indices_of(&at);
-            let outcomes = outcomes_at(names, &at, &found, |here| classify_exact(&jacobian, here))?;
-            let point = ExactEquilibrium { at: at.to_vec(), indices: found.clone(), outcomes };
+            let outcomes = outcomes_at(names, &at, &found, |here| self.classify_exact(&jacobian, here))?;
+            let point = ExactEquilibrium { at: at.clone(), indices: found.clone(), outcomes };
             points.push((point, at, found));
         }
         let points = ordered(points)?;
         if points.len() > MAX_STATIONARY_POINTS {
             return Err(CantTell::too_costly("too many equilibria to list").into());
         }
-        Ok(ExactEquilibria { points, methods: stationary.methods })
+        Ok(ExactEquilibria { points, methods })
+    }
+
+    /// J's kind and eigenvalues at one exact point.
+    fn classify_exact(
+        &self,
+        jacobian: &[Vec<Expr>],
+        at: &BTreeMap<String, Expr>,
+    ) -> Result<ExactEquilibriumOutcome> {
+        let rows = jacobian_there(jacobian, at)?;
+        let kind = kind_exact(&rows)?;
+        // every eigenvalue exactly, or else all of them as numbers
+        let exact =
+            eigen(&Matrix::new(rows)?, "J").ok().filter(|e| e.unsolved.is_empty() && !e.unlisted_non_real);
+        let eigen = match exact {
+            Some(eigen) => Eigenvalues::Exact(eigen),
+            None => {
+                let point = self
+                    .names
+                    .iter()
+                    .map(|n| at.get(n).map_or(Ok(f64::NAN), |e| numeric(e, &[])))
+                    .collect::<Result<Vec<f64>>>()?;
+                Eigenvalues::Approximate(self.eigenvalues_at(&point))
+            }
+        };
+        Ok(ExactEquilibriumOutcome { kind, eigen })
     }
 
     /// The points of `found` (from `exact`) inside `ranges` (one per variable), in floating
     /// point, each classified exactly at its own indices; `true` when the list was cut at
-    /// `MAX_WINDOW_POINTS`.
+    /// `MAX_WINDOW_POINTS`, or not every index of a family was tried.
     pub fn exact_in_window(
         &self,
         found: &ExactEquilibria,
         ranges: &[(f64, f64)],
     ) -> Result<(Vec<FoundEquilibrium>, bool)> {
-        let ([a, b], &[x, y]) = (self.names.as_slice(), ranges) else {
-            // `exact` answers in the plane only, so there's nothing to show in space
-            return Ok((Vec::new(), false));
-        };
-        let names = [a.as_str(), b.as_str()];
+        let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
+        let names = names.as_slice();
+        if ranges.len() != names.len() {
+            return Err(MathError::new("equilibria need one range for each variable"));
+        }
         let jacobian = self.jacobian()?;
         let mut drawn = Vec::new();
         let mut cut = false;
         for point in &found.points {
-            let Ok(at) = <&[Expr; 2]>::try_from(point.at.as_slice()) else { continue };
-            let (shown, more) = in_window(at, &point.indices, x, y)?;
+            let (shown, more) = in_box(&point.at, &point.indices, ranges)?;
             cut |= more;
             for s in shown {
-                let here = place(names, at, &s.assignment)?;
                 let kind = if point.indices.is_empty() && point.outcomes.len() == 1 {
                     point.outcomes[0].kind
                 } else {
-                    classify_exact(&jacobian, &here)?.kind
+                    let here = place(names, &point.at, &s.assignment)?;
+                    kind_exact(&jacobian_there(&jacobian, &here)?)?
                 };
-                drawn.push(FoundEquilibrium { at: s.at.to_vec(), kind });
+                drawn.push(FoundEquilibrium { at: s.at, kind });
             }
         }
         cut |= drawn.len() > MAX_WINDOW_POINTS;
@@ -544,142 +465,6 @@ impl Equilibria {
         }
     }
 
-    /// J's real eigenvalues at `at` and unit eigenvectors of each, as numbers: none for a
-    /// complex pair, two or three where an eigenvalue has a plane of eigenvectors or all of
-    /// space (the axes stand for them).
-    #[must_use]
-    pub fn directions(&self, at: &[f64]) -> Vec<Direction> {
-        let values = self.eigenvalues_at(at);
-        if !values.iter().all(|&(re, im)| re.is_finite() && im.is_finite()) {
-            return Vec::new();
-        }
-        let j = self.jacobian_at(at);
-        let size = j.iter().flatten().fold(0.0f64, |m, e| m.max(e.abs())).max(f64::MIN_POSITIVE);
-        let mut real: Vec<f64> = Vec::new();
-        for &(re, im) in &values {
-            if im == 0.0 && real.last().is_none_or(|&last| (re - last).abs() > 1e-12 * size) {
-                real.push(re);
-            }
-        }
-        match &self.compiled {
-            Rates::Plane(_) => plane_directions(&j, size, &real),
-            Rates::Space(rates) => {
-                let j = jacobian3(rates, at);
-                real.iter()
-                    .flat_map(|&value| {
-                        eigenvectors3(&j, value)
-                            .into_iter()
-                            .map(move |v| Direction { value, vector: v.to_vec() })
-                    })
-                    .collect()
-            }
-        }
-    }
-
-    /// The eigenvalues whose manifold `separatrices` traces at a saddle: a real one whose
-    /// sign no other eigenvalue's real part has (both of a planar saddle's; in space the one
-    /// that makes the one-dimensional manifold).
-    #[must_use]
-    fn lone_directions(&self, saddle: &[f64]) -> Vec<Direction> {
-        let values = self.eigenvalues_at(saddle);
-        // every real part away from 0, and both signs among them
-        let positive = values.iter().filter(|&&(re, _)| re > 0.0).count();
-        let negative = values.iter().filter(|&&(re, _)| re < 0.0).count();
-        if positive == 0 || negative == 0 || positive + negative != values.len() {
-            return Vec::new();
-        }
-        self.directions(saddle)
-            .into_iter()
-            .filter(|d| if d.value > 0.0 { positive == 1 } else { negative == 1 })
-            .collect()
-    }
-
-    /// The separatrices of the saddle at `saddle`: from just off it along each eigenvector
-    /// whose manifold is a curve (`lone_directions`), both ways, the unstable branches
-    /// stepped forward in time and the stable ones backward, until a branch leaves `ranges`
-    /// (padded a little), comes near one of `others` (or back to the saddle), stalls, stops
-    /// being finite or has taken `MAX_SEPARATRIX_STEPS` steps. Each step goes about the same
-    /// distance (a 300th of the window's largest side): its time is that distance over the
-    /// speed there. Empty where `saddle` isn't a saddle. A saddle's two-dimensional manifold
-    /// in space isn't traced.
-    #[must_use]
-    pub fn separatrices(
-        &self,
-        saddle: &[f64],
-        others: &[Vec<f64>],
-        ranges: &[(f64, f64)],
-    ) -> Vec<Separatrix> {
-        if saddle.len() != self.dimension() || ranges.len() != self.dimension() {
-            return Vec::new();
-        }
-        let side = ranges.iter().fold(0.0f64, |m, r| m.max(r.1 - r.0));
-        if !(side.is_finite() && side > 0.0) {
-            return Vec::new();
-        }
-        let directions = self.lone_directions(saddle);
-        let ds = side / STEPS_PER_SIDE;
-        let fastest = self.eigenvalues_at(saddle).iter().map(|&(re, im)| re.hypot(im)).fold(0.0, f64::max);
-        let max_dt = 0.2 / fastest;
-        let pad = 0.05 * side;
-        let inside = |s: &[f64]| s.iter().zip(ranges).all(|(&v, r)| v >= r.0 - pad && v <= r.1 + pad);
-        let distance = |s: &[f64], p: &[f64]| s.iter().zip(p).fold(0.0f64, |d, (a, b)| d.hypot(a - b));
-        let mut branches = Vec::with_capacity(4);
-        for direction in &directions {
-            let stable = direction.value < 0.0;
-            let forward = if stable { -1.0 } else { 1.0 };
-            for side_sign in [1.0, -1.0] {
-                let mut s: Vec<f64> = saddle
-                    .iter()
-                    .zip(&direction.vector)
-                    .map(|(at, v)| at + side_sign * 0.01 * ds * v)
-                    .collect();
-                let mut points = vec![saddle.to_vec(), s.clone()];
-                // whether it has gone well away from the saddle: only then does coming back end it
-                let mut left = false;
-                for _ in 0..MAX_SEPARATRIX_STEPS {
-                    let speed = self.speed(&s);
-                    if !(speed.is_finite() && speed > 0.0) {
-                        break;
-                    }
-                    // near the saddle the speed is tiny: no step longer than a fifth of the
-                    // saddle's fastest time scale, so each step there grows the distance by
-                    // at most e^0.2 and RK4 stays stable; leaving takes about 25 steps
-                    let dt = forward * (ds / speed).min(max_dt);
-                    let mut state = s.clone();
-                    self.system.step_all(Method::Rk4, 0.0, &mut state, dt);
-                    if !state.iter().all(|v| v.is_finite()) {
-                        break;
-                    }
-                    // a step that jumped (stiff, or blowing up) ends the branch: never a
-                    // straight line across the window that the system didn't take
-                    if distance(&state, &s) > MAX_JUMP * ds {
-                        break;
-                    }
-                    s = state;
-                    points.push(s.clone());
-                    left = left || distance(&s, saddle) > 4.0 * ds;
-                    if !inside(&s)
-                        || others.iter().any(|p| distance(&s, p) < 2.0 * ds)
-                        || (left && distance(&s, saddle) < 2.0 * ds)
-                    {
-                        break;
-                    }
-                }
-                branches.push(Separatrix { points, stable });
-            }
-        }
-        branches
-    }
-
-    /// |F| at `at`.
-    #[must_use]
-    fn speed(&self, at: &[f64]) -> f64 {
-        match &self.compiled {
-            Rates::Plane([p, q]) => p.eval(at).hypot(q.eval(at)),
-            Rates::Space([f, g, h]) => f.eval(at).hypot(g.eval(at)).hypot(h.eval(at)),
-        }
-    }
-
     /// J in the state variables, exact (each entry `diff`'s, with its guards).
     fn jacobian(&self) -> Result<Vec<Vec<Expr>>> {
         partials(self.system.rates(), &self.names)
@@ -698,57 +483,4 @@ fn jacobian2([p, q]: &[Compiled; 2], at: &[f64]) -> [[f64; 2]; 2] {
 fn jacobian3(rates: &[Compiled; 3], at: &[f64]) -> [[f64; 3]; 3] {
     let Ok(at) = <[f64; 3]>::try_from(at) else { return [[f64::NAN; 3]; 3] };
     derivatives3(rates, at).1
-}
-
-/// A 2×2 J's eigenvectors for its real eigenvalues `real`: where J is a multiple of the
-/// identity, the two axes.
-#[must_use]
-fn plane_directions(j: &[Vec<f64>], size: f64, real: &[f64]) -> Vec<Direction> {
-    let unit = |v: [f64; 2]| -> Option<Vec<f64>> {
-        let n = v[0].hypot(v[1]);
-        (n > 1e-9 * size && n.is_finite()).then(|| vec![v[0] / n, v[1] / n])
-    };
-    let mut found = Vec::new();
-    for &value in real {
-        // a row of J − λI is (a − λ, b); a vector it sends to 0 is (b, λ − a): the longer
-        // of the two rows' choices
-        let first = [j[0][1], value - j[0][0]];
-        let second = [value - j[1][1], j[1][0]];
-        let longer = if first[0].hypot(first[1]) >= second[0].hypot(second[1]) { first } else { second };
-        match unit(longer) {
-            Some(vector) => found.push(Direction { value, vector }),
-            // J = λI: every direction is an eigenvector; the axes stand for them
-            None => {
-                found.push(Direction { value, vector: vec![1.0, 0.0] });
-                found.push(Direction { value, vector: vec![0.0, 1.0] });
-            }
-        }
-    }
-    found
-}
-
-/// J's kind and eigenvalues at one exact point.
-fn classify_exact(jacobian: &[Vec<Expr>], at: &BTreeMap<String, Expr>) -> Result<ExactEquilibriumOutcome> {
-    let there = |e: &Expr| -> Result<Expr> { Ok(simplify(&substitute_all(e, at)?).expr) };
-    let rows: Vec<Vec<Expr>> = jacobian
-        .iter()
-        .map(|row| row.iter().map(there).collect::<Result<Vec<_>>>())
-        .collect::<Result<_>>()?;
-    let [[a, b], [c, d]] = [[&rows[0][0], &rows[0][1]], [&rows[1][0], &rows[1][1]]];
-    let trace = simplify(&Expr::bin(BinOp::Add, a.clone(), d.clone())).expr;
-    let det = simplify(&Expr::bin(
-        BinOp::Sub,
-        Expr::bin(BinOp::Mul, a.clone(), d.clone()),
-        Expr::bin(BinOp::Mul, b.clone(), c.clone()),
-    ))
-    .expr;
-    let discriminant = simplify(&Expr::bin(
-        BinOp::Sub,
-        Expr::bin(BinOp::Mul, trace.clone(), trace.clone()),
-        Expr::bin(BinOp::Mul, Expr::int(4), det.clone()),
-    ))
-    .expr;
-    let kind = EquilibriumKind::of(sign(&det)?, sign(&trace)?, sign(&discriminant)?);
-    let eigen = eigen(&Matrix::new(rows)?, "J")?;
-    Ok(ExactEquilibriumOutcome { kind, eigen })
 }

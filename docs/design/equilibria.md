@@ -109,8 +109,8 @@ has an `equilibria` line and doesn't draw them yet, and writes the line right un
 indent 2. The mesh draws a line through each equilibrium with real eigenvalues, along
 each eigenvector, a sixth of the view's smaller side each way: unstable solid #f0954b,
 stable dashed #5aa8ff (14 pieces, every other one drawn). Spirals and centers have none.
-These are the mockup's fixed colors, not the line's, so the legend's swatch (the line's
-color) doesn't match them. Only the `equilibria` line lists the points; its twice-indented
+(Those were the mockup's fixed colors; since 2026-12-22 the lines follow their line's color,
+see "Three variables" below.) Only the `equilibria` line lists the points; its twice-indented
 lines show nothing in the display column.
 
 **Separatrices.** `separatrices`, indented twice under `equilibria`, is the second nested
@@ -126,3 +126,42 @@ straight line the system didn't take is ever drawn. Coming back to the saddle en
 branch only after it has gone more than 4 steps away. Damped Duffing's stable branches
 wind outward over the whole view, as they should (backward in time the damping pumps
 energy in), so the view gets busy with dashes.
+
+## As built: three variables (2026-12-22)
+
+**Decided (the user, 2026-12-22):** eigenvector and separatrix lines follow the line's colour
+(unstable solid in it, stable dashed and halfway to white), in the plane too, so the legend's
+swatch matches. This replaces the fixed orange and blue above. The dots keep their colours by
+kind.
+
+**Kinds** (Strogatz; Kuznetsov, "Elements of Applied Bifurcation Theory", §2.2): `stable
+node` and `unstable node` (all real parts of one sign, no complex pair), `stable focus-node`
+and `unstable focus-node` (with a pair), `saddle (1-D unstable)`, `saddle (2-D unstable)`,
+`saddle-focus (1-D unstable)`, `saddle-focus (2-D unstable)` (mixed signs; the number is the
+unstable manifold's dimension), and two that can't be told: `degenerate` (an eigenvalue 0)
+and `imaginary pair` (two eigenvalues on the imaginary axis).
+
+**Exact first, as in the plane.** F = 0 by `solve_stationary3` (critical-points.md, "Three
+variables"). The kind is decided from signs alone (`equilibria/kind.rs`): for
+λ³ − T λ² + M λ − D, Routh–Hurwitz counts the positive real parts, a pair is on the axis
+exactly when M > 0 and T·M = D, and the discriminant tells a complex pair. So a point is
+classified even where its eigenvalues have no exact form: `eigen` leaves an irreducible
+cubic unsolved (Lorenz's C±), and then the list gives them as numbers, `λ ≈ …`
+(`Eigenvalues::Approximate`), beside the exact point. Lorenz is exact: the origin with
+quadratic surds, C± = (±6√2, ±6√2, 27) with numbers.
+
+**Else the search** (`find_zeros3`, `numeric/find_critical.rs`): Newton from 11³ seeds in the
+3D box, J by dual numbers. It classifies from the eigenvalues as numbers (`eigenvalues3`,
+`matrix/eigen.rs`: repeated roots from the derivative's zeros, else bisection for one root
+and the quadratic left over).
+
+**Drawn** in the 3D box only (a 2D view shows nothing of a system in space). The display
+column's search, when there's no exact answer, is over `DEFAULT_RANGE`, as in the plane; the
+`equilibria(…)` command searches the view's box. `separatrices` traces the one-dimensional
+manifold of a saddle or saddle-focus (two branches, stable or unstable, whichever is the
+curve). The two-dimensional manifold, a surface, isn't traced. For Lorenz at r = 28 that is
+the origin's unstable curve (it winds out around C±, which looks like a filled disc there)
+and the stable curves of C±.
+
+`equilibria.rs` passed the 800-line cap: the kinds and the exact classification are in
+`equilibria/kind.rs`, eigenvectors and tracing in `equilibria/trace.rs`.

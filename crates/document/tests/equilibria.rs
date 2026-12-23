@@ -208,12 +208,31 @@ fn a_system_in_space_lists_its_equilibria_and_their_types() {
     for id in &ids[1..] {
         assert!(doc.plot(*id).is_some(), "{:?}", doc.reading_of(*id).unwrap().item);
     }
-    // the command searches the 3D box; one that reaches z = 27 holds C±
-    let session = run(&["view 3d", "range x -30 30", "range y -30 30", "range z -5 50"]);
+    // the command solves exactly, over all of space: C± are outside the default box, and
+    // their eigenvalues (a cubic's) are numbers
+    let session = run(&[]);
     let lines = printed(&session, &format!("equilibria({LORENZ})")).join("\n");
+    assert!(lines.starts_with("equilibria, exact (isolation):"), "{lines}");
     assert!(
-        lines.contains("(x, y, z) ≈ (0, 0, 0): saddle (1-D unstable); λ ≈ -22.8277, -2.66667, 11.8277"),
+        lines.contains("(x, y, z) = (0, 0, 0): saddle (1-D unstable); λ = (-11 - sqrt(1201))/2, -8/3"),
         "{lines}"
     );
-    assert!(lines.contains("saddle-focus (2-D unstable); λ ≈ -13.8546, 0.0939556 ± 10.1945i"), "{lines}");
+    assert!(
+        lines.contains(
+            "(x, y, z) = (6*sqrt(2), 6*sqrt(2), 27): saddle-focus (2-D unstable); λ ≈ -13.8546, 0.0939556 ± 10.1945i"
+        ),
+        "{lines}"
+    );
+}
+
+#[test]
+fn a_system_in_space_with_no_exact_method_is_searched_in_the_box() {
+    let system = "x' = y, y' = z, z' = cos(x) - x - y - z";
+    let session = run(&["view 3d", "range x -3 3", "range y -3 3", "range z -3 3"]);
+    let lines = printed(&session, &format!("equilibria({system})")).join("\n");
+    assert!(
+        lines.starts_with("equilibria found in -3 ≤ x ≤ 3, -3 ≤ y ≤ 3, -3 ≤ z ≤ 3, approximate:"),
+        "{lines}"
+    );
+    assert!(lines.contains("(x, y, z) ≈ (0.739085, 0, 0):"), "{lines}");
 }

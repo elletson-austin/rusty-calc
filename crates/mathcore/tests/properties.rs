@@ -4285,6 +4285,12 @@ proptest! {
         prop_assert!(at.iter().all(|c| c.abs() < 1e-9), "{}: {:?}", text, at);
         prop_assert_eq!(found.points[0].kind, kind_of_linear(t, principal, d), "{}", text);
 
+        // the exact answer is the origin too, with the same kind from its signs
+        let exact = equilibria.exact().unwrap().into_found().expect("a linear system");
+        prop_assert_eq!(exact.points.len(), 1, "{}", text);
+        prop_assert!(exact.points[0].at.iter().all(|c| *c == Expr::int(0)), "{}", text);
+        prop_assert_eq!(exact.points[0].outcomes[0].kind, found.points[0].kind, "{}", text);
+
         let values = equilibria.eigenvalues_at(at);
         let sum: f64 = values.iter().map(|v| v.0).sum();
         prop_assert!((sum - t as f64).abs() < 1e-6, "{}: {:?}", text, values);

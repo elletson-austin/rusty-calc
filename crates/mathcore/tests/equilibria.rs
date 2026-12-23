@@ -2,8 +2,8 @@
 //! `solve_stationary` can, else the numeric search; each classified by J's eigenvalues.
 
 use mathcore::{
-    Definitions, Equilibria, EquilibriumKind, ExactEquilibria, Stability, UnstableDimension,
-    parse_definition, parse_ode_with, system_of,
+    Definitions, Eigen, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, ExactEquilibriumOutcome,
+    Stability, UnstableDimension, parse_definition, parse_ode_with, system_of,
 };
 
 const WINDOW: (f64, f64) = (-10.0, 10.0);
@@ -17,6 +17,14 @@ fn exact(text: &str) -> ExactEquilibria {
     match system(text).exact() {
         Ok(mathcore::Verdict::Found(found)) => found.value,
         other => panic!("{text}: {other:?}"),
+    }
+}
+
+/// An outcome's eigenvalues, which are exact here.
+fn exact_eigen(outcome: &ExactEquilibriumOutcome) -> &Eigen {
+    match &outcome.eigen {
+        Eigenvalues::Exact(eigen) => eigen,
+        Eigenvalues::Approximate(values) => panic!("not exact: {values:?}"),
     }
 }
 
@@ -42,10 +50,10 @@ fn damped_duffing_has_a_saddle_and_two_stable_spirals() {
     let found = exact("x' = y, y' = x - x^3 - 0.2y");
     assert_eq!(found.method(), "isolation");
     // the saddle's eigenvalues are real, of opposite signs; the spirals' complex
-    let saddle = &found.points[1].outcomes[0].eigen;
+    let saddle = exact_eigen(&found.points[1].outcomes[0]);
     assert_eq!(saddle.pairs.len(), 2);
     assert!(saddle.non_real.is_empty());
-    let spiral = &found.points[0].outcomes[0].eigen;
+    let spiral = exact_eigen(&found.points[0].outcomes[0]);
     assert!(spiral.pairs.is_empty());
     assert_eq!(spiral.non_real.len(), 2);
 }
@@ -70,7 +78,7 @@ fn a_linear_center_cannot_be_told() {
     assert_eq!(outcome.kind, EquilibriumKind::LinearCenter);
     assert_eq!(outcome.kind.label(), "linear center: can't tell");
     assert!(outcome.kind.reason().is_some_and(|r| r.contains("doesn't decide")));
-    assert_eq!(outcome.eigen.non_real.len(), 2);
+    assert_eq!(exact_eigen(outcome).non_real.len(), 2);
     // x' = y, y' = -x^3 - its linearization is degenerate: an eigenvalue 0
     let degenerate = exact("x' = y, y' = -x^3").points[0].outcomes[0].kind;
     assert_eq!(degenerate, EquilibriumKind::Degenerate);
@@ -321,4 +329,63 @@ fn a_saddle_in_space_has_its_one_dimensional_manifold_traced() {
             assert!((jv - d.value * v).abs() < 1e-9, "{d:?}");
         }
     }
+}
+
+#[test]
+fn lorenz_is_solved_exactly_over_all_of_space() {
+    let found = exact(LORENZ);
+    assert_eq!(found.method(), "isolation");
+    let listed: Vec<String> = listed(LORENZ);
+    assert_eq!(listed.len(), 3, "{listed:?}");
+    let points: Vec<(String, EquilibriumKind)> = found
+        .points
+        .iter()
+        .map(|p| (format!("{}, {}, {}", p.at[0], p.at[1], p.at[2]), p.outcomes[0].kind))
+        .collect();
+    assert_eq!(
+        points,
+        [
+            ("-6*sqrt(2), -6*sqrt(2), 27".to_string(), EquilibriumKind::SaddleFocus(UnstableDimension::Two)),
+            ("0, 0, 0".to_string(), EquilibriumKind::SpaceSaddle(UnstableDimension::One)),
+            ("6*sqrt(2), 6*sqrt(2), 27".to_string(), EquilibriumKind::SaddleFocus(UnstableDimension::Two)),
+        ]
+    );
+    // the origin's eigenvalues are quadratic surds; C±'s are a cubic's, so numbers
+    assert_eq!(exact_eigen(&found.points[1].outcomes[0]).pairs.len(), 3);
+    let Eigenvalues::Approximate(values) = &found.points[2].outcomes[0].eigen else { panic!() };
+    assert!((values[0].0 + 13.854_578).abs() < 1e-5 && (values[1].1.abs() - 10.194_505).abs() < 1e-5);
+    // the window keeps them with their kinds
+    let (drawn, cut) = system(LORENZ).exact_in_window(&found, &BOX).unwrap();
+    assert!(!cut);
+    let kinds: Vec<EquilibriumKind> = drawn.iter().map(|p| p.kind).collect();
+    let numeric: Vec<EquilibriumKind> =
+        system(LORENZ).find(&BOX).unwrap().points.iter().map(|p| p.kind).collect();
+    assert_eq!(kinds, numeric);
+}
+
+#[test]
+fn the_exact_kind_in_space_is_the_searchs() {
+    for text in [
+        "x' = x - y*z, y' = y - x*z, z' = z - x*y",
+        "x' = x*(1-x-y), y' = y*(1-y-z), z' = z*(1-z-x)",
+        "x' = y - x, y' = x*(2 - z) - y, z' = x*y - z",
+        "x' = y, y' = z, z' = -z - 2y - x + x^3",
+    ] {
+        let s = system(text);
+        let found = s.exact().unwrap().into_found().unwrap_or_else(|| panic!("{text}"));
+        let box3 = [(-3.0, 3.0); 3];
+        let (drawn, _) = s.exact_in_window(&found, &box3).unwrap();
+        let searched = s.find(&box3).unwrap().points;
+        assert_eq!(drawn.len(), searched.len(), "{text}");
+        for p in &searched {
+            let same = drawn.iter().find(|q| q.at.iter().zip(&p.at).all(|(a, b)| (a - b).abs() < 1e-6));
+            assert_eq!(same.map(|q| q.kind), Some(p.kind), "{text}: {:?}", p.at);
+        }
+    }
+    // a family in three indices
+    let waves = exact("x' = sin(y), y' = sin(z), z' = sin(x)");
+    assert!(waves.infinite());
+    assert_eq!(waves.points[0].indices.len(), 3);
+    // no exact method: can't tell, and the search answers
+    assert!(matches!(system("x' = y, y' = z, z' = cos(x) - x").exact(), Ok(mathcore::Verdict::CantTell(_))));
 }

@@ -6,7 +6,7 @@
 //! ```
 
 use document::display::{EquilibriaList, Shown, Worked, Written};
-use mathcore::Eigen;
+use mathcore::{Eigen, Eigenvalues};
 use typeset::{AtomKind, Math, from_expr, from_syntax};
 
 /// The whole line, capped (`Math::TooBig` past the caps; layout then says so).
@@ -241,14 +241,22 @@ fn equilibria_rows(listed: &EquilibriaList, shown: &Shown) -> Vec<Math> {
                     parts.push(text(if j == 0 { ": " } else { "; or " }));
                     parts.push(text(&document::equilibria_rows::kind_words(outcome.kind)));
                     parts.push(text(", "));
-                    parts.extend([lambda(), Math::atom(AtomKind::Relation, "=")]);
-                    for (k, value) in
-                        document::equilibria_rows::eigenvalues(&outcome.eigen).iter().enumerate()
-                    {
-                        if k > 0 {
-                            parts.push(text(", "));
+                    match &outcome.eigen {
+                        Eigenvalues::Exact(eigen) => {
+                            parts.extend([lambda(), Math::atom(AtomKind::Relation, "=")]);
+                            let values = document::equilibria_rows::eigenvalues(eigen);
+                            for (k, value) in values.iter().enumerate() {
+                                if k > 0 {
+                                    parts.push(text(", "));
+                                }
+                                parts.push(from_expr(value, &shown.vectors));
+                            }
                         }
-                        parts.push(from_expr(value, &shown.vectors));
+                        Eigenvalues::Approximate(values) => parts.extend([
+                            lambda(),
+                            Math::atom(AtomKind::Relation, "≈"),
+                            text(&document::equilibria_rows::approximate_eigenvalues(values)),
+                        ]),
                     }
                 }
                 rows.push(Math::row(parts));

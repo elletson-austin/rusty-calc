@@ -105,10 +105,10 @@ pub(super) fn equilibria_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
             .map(|(name, r)| format!("{} ≤ {name} ≤ {}", format_g(r.0, 6), format_g(r.1, 6)))
             .collect();
         Some(format!("no equilibria{found} in {}{approximate}", ranges.join(", ")))
+    } else if points.len() >= MAX_CRITICAL_POINTS && cut {
+        Some(format!("more than {MAX_CRITICAL_POINTS} equilibria: the first {MAX_CRITICAL_POINTS} are shown"))
     } else {
-        cut.then(|| {
-            format!("more than {MAX_CRITICAL_POINTS} equilibria: the first {MAX_CRITICAL_POINTS} are shown")
-        })
+        cut.then(|| "a family of equilibria: not every one in the box may be shown".to_string())
     };
     Some(Mesh { shape: Shape::Lines(Vec::new()), labels, note })
 }

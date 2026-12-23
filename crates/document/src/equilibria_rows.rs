@@ -7,8 +7,8 @@
 //! search never says it has them all). Nothing in the document changes.
 
 use mathcore::{
-    Axis, Eigen, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict, split_tuple,
-    system_of,
+    Axis, Eigen, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict,
+    split_tuple, system_of,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -132,10 +132,23 @@ pub fn kind_words(kind: EquilibriumKind) -> String {
     }
 }
 
-/// The eigenvalues of an exact outcome, as `eigen` found them: the real ones, then the others.
+/// The eigenvalues `eigen` found exactly: the real ones, then the others.
 #[must_use]
 pub fn eigenvalues(eigen: &Eigen) -> Vec<mathcore::Expr> {
     eigen.pairs.iter().map(|p| p.value.clone()).chain(eigen.non_real.iter().cloned()).collect()
+}
+
+/// An exact point's eigenvalues as a list says them: `λ = -1, 1`, or `λ ≈ …` for those with
+/// no exact form.
+#[must_use]
+pub fn eigenvalue_words(values: &Eigenvalues) -> String {
+    match values {
+        Eigenvalues::Exact(eigen) => {
+            let values: Vec<String> = eigenvalues(eigen).iter().map(ToString::to_string).collect();
+            format!("λ = {}", values.join(", "))
+        }
+        Eigenvalues::Approximate(values) => format!("λ ≈ {}", approximate_eigenvalues(values)),
+    }
 }
 
 /// One line per equilibrium: `(x, y) = (0, 0): saddle; λ = -1, 1`; a family with its whole
@@ -155,11 +168,7 @@ pub fn lines(listed: &EquilibriaList) -> Vec<String> {
                 let outcomes: Vec<String> = p
                     .outcomes
                     .iter()
-                    .map(|o| {
-                        let values: Vec<String> =
-                            eigenvalues(&o.eigen).iter().map(ToString::to_string).collect();
-                        format!("{}; λ = {}", kind_words(o.kind), values.join(", "))
-                    })
+                    .map(|o| format!("{}; {}", kind_words(o.kind), eigenvalue_words(&o.eigen)))
                     .collect();
                 format!("{} = {}{family}: {}", tuple(names), tuple(&p.at), outcomes.join(", or "))
             })
