@@ -5,7 +5,8 @@ use glam::{DVec3, DVec4};
 use mathcore::parse_equation;
 use render::{
     Camera, Camera2D, Camera3D, Cameras, GridLevel, GridVertex, Mesh, NearWalls, Place, Projection, Region,
-    Shape, axes_mesh, focus_mesh, frame, grid_mesh, height_color, level_lines, near_walls, plot_mesh, widened,
+    Shape, axes_mesh, focus_mesh, frame, grid_mesh, height_color, level_lines, near_walls, plot_mesh,
+    widened,
 };
 
 const RED: [f32; 3] = [1.0, 0.0, 0.0];
@@ -135,12 +136,8 @@ fn a_grid_keeps_the_shorter_sides_step_until_it_would_need_too_many_lines() {
     assert!(close(at[1] - at[0], 0.2), "{}", at.len());
     // the longer side gets its own numbers only past the limit
     let labels = |h: (f64, f64)| {
-        let values: Vec<f64> = across(h)
-            .labels
-            .iter()
-            .filter(|l| l.place == Place::AxisH)
-            .map(|l| l.anchor[0])
-            .collect();
+        let values: Vec<f64> =
+            across(h).labels.iter().filter(|l| l.place == Place::AxisH).map(|l| l.anchor[0]).collect();
         values[1] - values[0]
     };
     assert!(close(labels((0.0, 400.0)), 5.0), "{}", labels((0.0, 400.0)));

@@ -152,8 +152,10 @@ fn in_a_view_the_arrows_are_the_half_steps_in_range() {
         at.sort_by(f64::total_cmp);
         at.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
         let step = mathcore::nice_spacing(range.1 - range.0, 5);
-        let expected: Vec<f64> =
-            (-100..100).map(|k| (f64::from(k) + 0.5) * step).filter(|p| (range.0..=range.1).contains(p)).collect();
+        let expected: Vec<f64> = (-100..100)
+            .map(|k| (f64::from(k) + 0.5) * step)
+            .filter(|p| (range.0..=range.1).contains(p))
+            .collect();
         assert_eq!(at.len(), expected.len(), "{at:?} {expected:?}");
         assert!(at.iter().zip(&expected).all(|(a, b)| close(*a, *b)), "{at:?} {expected:?}");
     }

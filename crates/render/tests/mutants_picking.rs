@@ -107,7 +107,7 @@ fn a_dragged_point_in_a_view_is_rounded_to_the_views_pixels() {
     let plan = plan(&doc);
     let (id, _) = doc.plots().next().unwrap();
     let (h, v) = ranges(&plan);
-    let (x, y) = (3.141_592_6, -2.718_281_8);
+    let (x, y) = (3.456_789, -2.345_678);
     let to = plan.world_to_screen([x, y, 0.0]).unwrap();
     let expected = [round_for_view(x, h.1 - h.0), round_for_view(y, v.1 - v.0), 0.0];
     assert_ne!(expected[0], x);

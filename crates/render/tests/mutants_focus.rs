@@ -2,9 +2,7 @@
 
 use document::{ObjectId, Plane, Plot};
 use mathcore::{Definitions, parse_equation, parse_ode_with, parse_parametric_with, parse_solution_with};
-use render::focus::{
-    LevelLines, Mark, MarkKind, contour_under_cursor, curve_under_cursor, focus_marks,
-};
+use render::focus::{LevelLines, Mark, MarkKind, contour_under_cursor, curve_under_cursor, focus_marks};
 
 const XY: Plane = Plane::Xy;
 const H: (f64, f64) = (-5.0, 5.0);
