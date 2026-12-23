@@ -2327,3 +2327,24 @@ fn sinh_cosh_powers_at_the_bounds() {
         let _ = answered;
     }
 }
+
+// ---- polynomials times roots of a linear argument (cas/integrate/one_base.rs) ----
+
+#[test]
+fn polynomials_times_roots_are_bounded() {
+    on_small_stack(60, || {
+        for text in [
+            "x^24*sqrt(2x + 1)",
+            "x^25*sqrt(2x + 1)",
+            "(x + 1)^24*sqrt(10^300*x + 7)",
+            "(x^2 + 1)^100000*sqrt(x)",
+            "x*sqrt((2x + 1)^999999999999)",
+            "sqrt(x + 1)^999999999999",
+            "x^24*(x/10^300 + 1)^(1/1000000007)",
+        ] {
+            if let Ok(e) = parse(&format!("integrate({text}, x)")) {
+                let _ = diff(&e, "x").map(|d| size(&d));
+            }
+        }
+    });
+}

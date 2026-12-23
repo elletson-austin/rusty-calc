@@ -1045,3 +1045,20 @@ fn powers_of_sinh_and_cosh() {
     integral("sinh(x)^2*cosh(x)^2");
     integral("cosh(x/2)^6");
 }
+
+#[test]
+fn polynomials_times_roots_of_a_linear_argument() {
+    // u = ax + b
+    assert_eq!(integral("x*sqrt(2x + 1)"), "-(2*x + 1)^(3/2)/6 + (2*x + 1)^(5/2)/10");
+    assert_eq!(integral("1/(2x + 1)^(1/2)"), "(2*x + 1)^(1/2)");
+    assert_eq!(integral("x*sqrt((2x + 1)^3)"), "-(2*x + 1)^(5/2)/10 + (2*x + 1)^(7/2)/14");
+    integral("x/sqrt(2x + 1)");
+    integral("sqrt((2x + 1)^5)*x^2");
+    integral("(x^2 + 1)*sqrt(3 - x)");
+    integral("x^2/(2 - x/5)^(3/2)");
+    integral("x/(2x + 1)^(2/3)");
+    // past the degree taken, and symbolic: not this method's
+    for f in ["x^30*sqrt(x + 1)", "x^2*sqrt(x + a)"] {
+        assert!(antiderivative(&p(f), "x").is_err(), "{f}");
+    }
+}

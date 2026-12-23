@@ -7,6 +7,7 @@
 //! ∫ 1/Q, ∫ x/Q            a quadratic Q: atan or ln, by completing the square
 //! ∫ 1/Qⁿ, n ≥ 2          a quadratic to a power: the reduction formula (`quadratic_power`)
 //! ∫ polynomial            term by term
+//! ∫ P·(ax + b)^r          P written in u = ax + b (r not whole)
 //! ∫ p/q                   partial fractions (`apart`), then the table
 //! ∫ g(u)·u′               u-substitution (derivative-divides)
 //! ∫ sin²x, ∫ tan³x, …     trig powers by reduction formulas (I2, `trig_integrals`)
@@ -31,7 +32,7 @@ mod definite;
 mod one_base;
 
 pub use definite::definite;
-use one_base::one_base;
+use one_base::{linear_root, one_base};
 
 use crate::cas::apart::apart;
 use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
@@ -286,6 +287,10 @@ impl Integrator {
             return Some(found);
         }
         if let Some(found) = self.attempt(|_| polynomial(&whole, x)) {
+            return Some(found);
+        }
+        // likewise a polynomial times a root of a linear u
+        if let Some(found) = self.attempt(|_| linear_root(factors, x)) {
             return Some(found);
         }
         // a polynomial times powers of sines and cosines, before `expanded` splits the

@@ -4836,3 +4836,33 @@ proptest_divided! { 4;
             "∫ {} = {}: {} vs {}", f, found.result, got, expected);
     }
 }
+
+// ---- polynomials times roots of a linear argument (cas/integrate/one_base.rs) ----
+
+proptest! {
+    /// ∫ P(x)·(ax + b)^(k/2) is found and differentiates back to itself.
+    #[test]
+    fn polynomials_times_half_powers_are_found(
+        c in prop::collection::vec(-3i64..4, 1..5),
+        a in prop::sample::select(vec![-3i64, -2, -1, 1, 2, 3]),
+        b in -3i64..4,
+        k in prop::sample::select(vec![-3i64, -1, 1, 3, 5]),
+        written in 0usize..2,
+        t in 0.2f64..2.0,
+    ) {
+        let terms: Vec<String> = c.iter().enumerate().map(|(n, c)| format!("({c})*x^{n}")).collect();
+        let root = match written {
+            0 => format!("({a}*x + ({b}))^({k}/2)"),
+            _ => format!("sqrt(({a}*x + ({b}))^({k}))"),
+        };
+        let f = parse(&format!("({})*{root}", terms.join(" + "))).unwrap();
+        // where ax + b = t > 0
+        let x = (t - f64::from(b as i32)) / f64::from(a as i32);
+        let found = mathcore::antiderivative(&f, "x").unwrap();
+        let back = diff(&found.result, "x").unwrap();
+        let expected = compile(&f, &["x"]).unwrap().eval(&[x]);
+        let got = compile(&back, &["x"]).unwrap().eval(&[x]);
+        prop_assert!((got - expected).abs() <= 1e-7 * (1.0 + expected.abs()),
+            "∫ {} = {}: {} vs {} at {}", f, found.result, got, expected, x);
+    }
+}

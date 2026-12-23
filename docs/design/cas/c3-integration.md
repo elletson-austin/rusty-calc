@@ -244,3 +244,24 @@ isn't elementary. Hyperbolic ones (x·sech²x) aren't taken: ∫ tanh isn't in t
 
 Checked by: `integrate.rs` (`polynomials_times_trig_powers_by_parts`), `properties.rs`
 (`polynomial_trig_parts_differentiate_back`).
+
+## Polynomials times roots of a linear u, as built (2026-12-23)
+
+`linear_root` in `cas/integrate/one_base.rs`: ∫ P(x)·(ax + b)^r for a polynomial P with
+exact coefficients and r not whole, by u = ax + b: P((u − b)/a) = Σ cₖuᵏ, then
+∫ = Σ cₖu^(k+r+1)/((k + r + 1)·a).
+
+```text
+∫ x·√(2x + 1)     →  -(2x + 1)^(3/2)/6 + (2x + 1)^(5/2)/10
+∫ 1/(2x + 1)^(1/2)  →  (2x + 1)^(1/2)
+```
+
+- A root is √u, u^(p/q), or √(uⁿ) with n odd (u^(n/2): both have values where u ≥ 0).
+  `one_base` reads them the same way. Multiples of u among the factors add to r.
+- `1/(2x + 1)^(1/2)` failed because the table takes a power written u^r only to the first
+  power, and this is that power to −1.
+- **Not `cbrt`:** u^(4/3) has no value where u < 0, and ∛u has one, so P·∛u isn't taken.
+  (The table and `one_base` do write ∛u's integral as a fractional power, losing u < 0:
+  found here, not changed.)
+- P of degree ≤ 24 (`MAX_ROOT_DEGREE`). Symbolic coefficients (x²·√(x + a)) aren't taken.
+- It runs before `expanded`, so (x + 1)²·√(x + 2) stays one substitution.
