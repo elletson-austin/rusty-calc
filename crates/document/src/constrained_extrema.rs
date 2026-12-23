@@ -7,10 +7,14 @@
 //! approximate (or, when the equations can be solved exactly, `(x, y) = (√2/2, √2/2), z = √2,
 //! λ = √2/2: max` over the whole plane). Points where g's gradient is 0 are listed apart. Nothing in the document
 //! changes.
+//!
+//! With f or the constraint in x, y and z it is answered over all of space or the view's box:
+//! `(x, y, z) = (…), f = 1, λ = 0.5: max`. No `extrema on` line draws these.
 
 use mathcore::{
-    ConstrainedExtrema, ConstrainedKind, ConstrainedSurface, Equation, ExactConstrained,
-    MAX_CONSTRAINED_POINTS, Verdict, constrained_word, parse_equation_with, split_tuple,
+    Axis, ConstrainedExtrema, ConstrainedKind, ConstrainedSurface, ConstrainedVolume, Equation,
+    ExactConstrained, ExactConstrainedOutcome, ExactConstrainedSpace, MAX_CONSTRAINED_POINTS, Verdict,
+    constrained_word, parse_equation_with, split_tuple,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -42,6 +46,11 @@ pub(crate) fn check_cost(search: &ConstrainedSurface) -> mathcore::Result<()> {
 /// per point; the value is those lines joined, for tests and scripts.
 #[must_use]
 pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
+    match read_volume(doc, text) {
+        Ok(Some((search, name))) => return in_space(doc, &search, &name),
+        Ok(None) => {}
+        Err(why) => return fail(doc, why),
+    }
     let (surface, search) = match read_call(doc, text) {
         Ok(read) => read,
         Err(why) => return fail(doc, why),
@@ -87,6 +96,107 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
     Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
 }
 
+/// `extrema(f, g = c)` in three variables: one line per point, as for a surface but over a
+/// box; `name` names f's value.
+fn in_space(doc: &Document, search: &ConstrainedVolume, name: &str) -> Outcome<Option<String>> {
+    let info = |text: String| Message { level: Level::Info, text };
+    let answered = |header: String, lines: Vec<String>| {
+        let mut messages = vec![info(header)];
+        messages.extend(lines.iter().cloned().map(info));
+        Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
+    };
+    let on = &search.constraint;
+    match search.exact() {
+        Ok(Verdict::Found(exact)) => {
+            let found = &exact.value;
+            let many = if found.infinite() { ", infinitely many" } else { "" };
+            let header = format!("extrema on {on}, exact{}{many}:", found.methods.after_exact());
+            return answered(header, space_lines(found, name));
+        }
+        Ok(Verdict::None(proof)) => {
+            let header = format!("no extrema on {on}, exact{}", proof.methods().after_exact());
+            return answered(header, Vec::new());
+        }
+        Ok(Verdict::CantTell(_)) | Err(_) => {}
+    }
+    if search.cost() > MAX_PLOT_COST {
+        return fail(doc, format!("extrema on {on}: too slow to search, {name} and g are too long"));
+    }
+    let ranges = Axis::ALL.map(|a| doc.view().range_in(a));
+    let found = match search.find(ranges) {
+        Ok(found) => found,
+        Err(e) => return fail(doc, e.to_string()),
+    };
+    let range: Vec<String> = Axis::ALL
+        .iter()
+        .zip(ranges)
+        .map(|(a, (lo, hi))| format!("{} ≤ {a} ≤ {}", format_g(lo, DIGITS), format_g(hi, DIGITS)))
+        .collect();
+    let range = format!("{}, approximate", range.join(", "));
+    let header = if found.points.is_empty() && found.singular.is_empty() {
+        format!("no extrema found on {on} in {range}")
+    } else {
+        format!("extrema on {on} in {range}:")
+    };
+    let number = |v: f64| format_g(v, DIGITS);
+    let at = |p: [f64; 3]| {
+        let [x, y, z] = p.map(number);
+        format!("(x, y, z) ≈ ({x}, {y}, {z})")
+    };
+    let mut lines: Vec<String> = found
+        .points
+        .iter()
+        .map(|p| {
+            format!(
+                "{}, {name} ≈ {}, λ ≈ {}: {}",
+                at(p.at),
+                number(p.value),
+                number(p.lambda),
+                constrained_word(&p.verdict)
+            )
+        })
+        .collect();
+    lines.extend(found.singular.iter().map(|&(p, value)| {
+        format!("{}, {name} ≈ {}: singular point of the constraint (its gradient is 0)", at(p), number(value))
+    }));
+    if found.truncated {
+        lines.push(format!(
+            "more than {MAX_CONSTRAINED_POINTS} found: these are the first {MAX_CONSTRAINED_POINTS}"
+        ));
+    }
+    answered(header, lines)
+}
+
+/// One line per exact point in space, as `exact_lines`.
+fn space_lines(found: &ExactConstrainedSpace, name: &str) -> Vec<String> {
+    found
+        .points
+        .iter()
+        .map(|p| {
+            let family = if p.indices.is_empty() {
+                String::new()
+            } else {
+                format!(" {{{} in Z}}", p.indices.join(", "))
+            };
+            let outcomes: Vec<String> = p.outcomes.iter().map(|o| outcome_words(name, o)).collect();
+            let [x, y, z] = &p.at;
+            format!("(x, y, z) = ({x}, {y}, {z}){family}, {}", outcomes.join(", or "))
+        })
+        .collect()
+}
+
+/// f's value at an exact point and what the point is: `z = 2, λ = 0.5: max`.
+fn outcome_words(name: &str, o: &ExactConstrainedOutcome) -> String {
+    match &o.kind {
+        ConstrainedKind::Regular { lambda, verdict } => {
+            format!("{name} = {}, λ = {lambda}: {}", o.value, constrained_word(verdict))
+        }
+        ConstrainedKind::Singular => {
+            format!("{name} = {}: singular point of the constraint (its gradient is 0)", o.value)
+        }
+    }
+}
+
 /// The line before an exact answer, saying how it was found: `extrema on x^2 + y^2 = 1,
 /// exact (isolation):`, `…, exact (resultants), infinitely many:`.
 fn exact_header(found: &ExactConstrained, constraint: &str) -> String {
@@ -111,24 +221,8 @@ fn exact_lines(surface: &Equation, found: &ExactConstrained, names: [&str; 2]) -
             } else {
                 format!(" {{{} in Z}}", p.indices.join(", "))
             };
-            let outcomes: Vec<String> = p
-                .outcomes
-                .iter()
-                .map(|o| match &o.kind {
-                    ConstrainedKind::Regular { lambda, verdict } => {
-                        format!(
-                            "{} = {}, λ = {lambda}: {}",
-                            surface.output,
-                            o.value,
-                            constrained_word(verdict)
-                        )
-                    }
-                    ConstrainedKind::Singular => format!(
-                        "{} = {}: singular point of the constraint (its gradient is 0)",
-                        surface.output, o.value
-                    ),
-                })
-                .collect();
+            let outcomes: Vec<String> =
+                p.outcomes.iter().map(|o| outcome_words(&surface.output.to_string(), o)).collect();
             format!(
                 "({}, {}) = ({}, {}){family}, {}",
                 names[0],
@@ -187,4 +281,18 @@ fn read_call(doc: &Document, text: &str) -> Result<(Equation, ConstrainedSurface
     let surface = parse_equation_with(&row, doc.resolved()).map_err(|e| e.to_string())?;
     let search = ConstrainedSurface::new(&surface, args[1], doc.resolved()).map_err(|e| e.to_string())?;
     Ok((surface, search))
+}
+
+/// `extrema(f, g = c)` where it is in three variables, and what to call f's value.
+fn read_volume(doc: &Document, text: &str) -> Result<Option<(ConstrainedVolume, String)>, String> {
+    let Some((args, rest)) = text.trim().strip_prefix("extrema").and_then(split_tuple) else {
+        return Ok(None);
+    };
+    if !rest.is_empty() || args.len() != 2 {
+        return Ok(None);
+    }
+    let name = args[0].trim();
+    let found = ConstrainedVolume::read(name, args[1], doc.resolved()).map_err(|e| e.to_string())?;
+    let named = doc.resolved().order().iter().any(|defined| defined == name);
+    Ok(found.map(|search| (search, if named { name.to_string() } else { "f".to_string() })))
 }

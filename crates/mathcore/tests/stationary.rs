@@ -3,7 +3,7 @@
 
 use mathcore::{
     CriticalSurface, ExactCritical, Expr, Extremum, Verdict, diff, expand, parse, parse_equation, resultant,
-    simplify, solve_stationary,
+    simplify, solve_stationary, solve_stationary3,
 };
 
 fn exact(f: &str) -> Verdict<ExactCritical> {
@@ -141,4 +141,49 @@ fn no_critical_points_is_an_answer() {
 #[test]
 fn a_test_that_fails_says_so() {
     assert_eq!(points("x^4 + y^4"), ["(0, 0) 0 Fails"]);
+}
+
+/// The solutions of equations in x, y, z, as `(x, y, z)` texts in sorted order.
+fn triples(equations: &[&str]) -> Vec<String> {
+    let equations: Vec<Expr> = equations.iter().map(|e| parse(e).unwrap()).collect();
+    let mut found: Vec<String> = solve_stationary3(&equations, ["x", "y", "z"])
+        .unwrap_or_else(|why| panic!("{equations:?}: {why:?}"))
+        .points
+        .iter()
+        .map(|[x, y, z]| format!("({x}, {y}, {z})"))
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn three_equations_in_three_unknowns() {
+    // ∇(x² + y² + z² − 2xyz) = 0: the origin and four points (±1 each, product 1)
+    let found = triples(&["2*x - 2*y*z", "2*y - 2*x*z", "2*z - 2*x*y"]);
+    assert_eq!(found, ["(-1, -1, 1)", "(-1, 1, -1)", "(0, 0, 0)", "(1, -1, -1)", "(1, 1, 1)"]);
+    // linear
+    assert_eq!(triples(&["x + y + z - 6", "x - y", "z - 2*y + 1"]), ["(1.75, 1.75, 2.5)"]);
+    // no solutions, and unknowns apart
+    assert!(triples(&["x^2 + 1", "y - 1", "z - 1"]).is_empty());
+    assert_eq!(triples(&["x^2 - 1", "y - x", "z^2 - 4*z"]).len(), 4);
+}
+
+#[test]
+fn four_equations_the_fourth_is_checked() {
+    // Lagrange for x + y + z on the unit sphere: the three cross products and the sphere
+    let found = triples(&["2*z - 2*y", "2*z - 2*x", "2*y - 2*x", "x^2 + y^2 + z^2 - 1"]);
+    assert_eq!(found.len(), 2, "{found:?}");
+    // xy on the sphere: the factors of y² − x² split into cases
+    let found = triples(&["2*y^2 - 2*x^2", "2*y*z", "-2*x*z", "x^2 + y^2 + z^2 - 1"]);
+    assert_eq!(found.len(), 6, "{found:?}");
+    // an equation that holds everywhere takes no part
+    assert_eq!(triples(&["0", "x - 1", "y - 2", "z - 3"]), ["(1, 2, 3)"]);
+}
+
+#[test]
+fn a_curve_of_solutions_cannot_be_told() {
+    for equations in [["x - y", "y - x", "z"], ["x*y", "x*z", "y*z"]] {
+        let equations: Vec<Expr> = equations.iter().map(|e| parse(e).unwrap()).collect();
+        assert!(solve_stationary3(&equations, ["x", "y", "z"]).is_err(), "{equations:?}");
+    }
 }

@@ -186,3 +186,21 @@ fn the_search_guards_are_the_ranges_of_the_view_showing() {
     let id = added.value.expect("added");
     assert_eq!(added.doc.line(id).unwrap().text, "critical points {0 <= x <= 1.5}{-0.25 <= z <= 0.25}");
 }
+
+#[test]
+fn critical_answers_a_function_of_three_variables() {
+    let s = run(&["f(x, y, z) = x^2 + y^2 + z^2 - 2x*y*z"]);
+    let lines = printed(&s, "critical(f)");
+    assert_eq!(lines[0], "critical points, exact (isolation):");
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    assert!(lines.contains(&"(x, y, z) = (0, 0, 0), f = 0: min".to_string()), "{lines:?}");
+    assert!(lines.contains(&"(x, y, z) = (1, 1, 1), f = 1: saddle".to_string()), "{lines:?}");
+    // the parameters in another order keep their meaning; an expression is named f
+    let s = run(&["g(z, y, x) = x^2 + y^2 - z^2 - 2z"]);
+    assert_eq!(printed(&s, "critical(g)")[1], "(x, y, z) = (0, 0, -1), g = 1: saddle");
+    assert_eq!(printed(&s, "critical(x^2 + y^2 + z^2)")[1], "(x, y, z) = (0, 0, 0), f = 0: min");
+    // no exact method: the search over the view's box, said to be approximate
+    let lines = printed(&s, "critical(x^2 + y^2 + z^2 - 2z + sin(x*z)/10)");
+    assert!(lines[0].ends_with("-10 ≤ z ≤ 10, approximate:"), "{lines:?}");
+    assert!(lines[1].starts_with("(x, y, z) ≈ ("), "{lines:?}");
+}

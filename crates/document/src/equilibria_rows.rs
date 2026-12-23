@@ -3,12 +3,12 @@
 //!
 //! `equilibria(x' = y, y' = -x)` prints one line per equilibrium: exactly when F = 0 can be
 //! solved (`equilibria, exact (isolation):` then `(x, y) = (0, 0): linear center: can't tell
-//! (…); λ = -i, i`), else over the view's x and y ranges, approximate and "found" (a
+//! (…); λ = -i, i`), else over the view's ranges (the 3D box's for three variables), approximate and "found" (a
 //! search never says it has them all). Nothing in the document changes.
 
 use mathcore::{
-    Axis, Eigen, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict, split_tuple,
-    system_of,
+    Axis, Eigen, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict,
+    split_tuple, system_of,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -18,7 +18,7 @@ use crate::format::format_g;
 use crate::plot::MAX_PLOT_COST;
 
 const USAGE: &str =
-    "Usage: equilibria(F), where F is a system of two variables (x' = y, y' = -x) or a named field";
+    "Usage: equilibria(F), where F is a system of two or three variables (x' = y, y' = -x) or a named field";
 /// Significant digits in a printed coordinate or eigenvalue.
 const DIGITS: usize = 6;
 
@@ -35,12 +35,9 @@ pub(crate) fn check_search(equilibria: &Equilibria) -> mathcore::Result<()> {
     Ok(())
 }
 
-/// What `equilibria` lists: the exact answer, or the search over `x` × `y`.
-pub(crate) fn list(
-    equilibria: &Equilibria,
-    x: (f64, f64),
-    y: (f64, f64),
-) -> mathcore::Result<EquilibriaList> {
+/// What `equilibria` lists: the exact answer, or the search over `ranges` (one per state
+/// variable).
+pub(crate) fn list(equilibria: &Equilibria, ranges: &[(f64, f64)]) -> mathcore::Result<EquilibriaList> {
     let names = equilibria.names.clone();
     // exact first: found, or none (proven), which lists no points under its exact header;
     // when the exact method can't tell, the search
@@ -55,9 +52,20 @@ pub(crate) fn list(
         }
         Ok(Verdict::CantTell(_)) | Err(_) => {}
     }
-    let found = equilibria.find(x, y)?;
-    let eigenvalues = found.points.iter().map(|p| equilibria.eigenvalues_at(p.at)).collect();
-    Ok(EquilibriaList::Found { names, range: [x, y], found, eigenvalues })
+    let found = equilibria.find(ranges)?;
+    let eigenvalues = found.points.iter().map(|p| equilibria.eigenvalues_at(&p.at)).collect();
+    Ok(EquilibriaList::Found { names, range: ranges.to_vec(), found, eigenvalues })
+}
+
+/// The ranges `equilibria(…)` searches: the view's x and y for a system in the plane, the
+/// 3D view's box for one in space.
+fn view_ranges(doc: &Document, equilibria: &Equilibria) -> Vec<(f64, f64)> {
+    let view = doc.view();
+    if equilibria.dimension() == 2 {
+        vec![view.range_in(Axis::X), view.range_in(Axis::Y)]
+    } else {
+        view.bounds().to_vec()
+    }
 }
 
 /// `text` is the whole call, `equilibria(F)`. One info message for the header, then one per
@@ -68,8 +76,7 @@ pub fn equilibria(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Ok(read) => read,
         Err(why) => return fail(doc, why),
     };
-    let (x, y) = (doc.view().range_in(Axis::X), doc.view().range_in(Axis::Y));
-    let listed = match list(&equilibria, x, y) {
+    let listed = match list(&equilibria, &view_ranges(doc, &equilibria)) {
         Ok(listed) => listed,
         Err(e) => return fail(doc, e.to_string()),
     };
@@ -86,16 +93,13 @@ pub fn equilibria(doc: &Document, text: &str) -> Outcome<Option<String>> {
 pub fn header(listed: &EquilibriaList) -> String {
     match listed {
         EquilibriaList::Exact { found, .. } => exact_header(found),
-        EquilibriaList::Found { names, range: [x, y], found, .. } => {
-            let range = format!(
-                "{} ≤ {} ≤ {}, {} ≤ {} ≤ {}, approximate",
-                format_g(x.0, DIGITS),
-                names[0],
-                format_g(x.1, DIGITS),
-                format_g(y.0, DIGITS),
-                names[1],
-                format_g(y.1, DIGITS)
-            );
+        EquilibriaList::Found { names, range, found, .. } => {
+            let ranges: Vec<String> = names
+                .iter()
+                .zip(range)
+                .map(|(name, r)| format!("{} ≤ {name} ≤ {}", format_g(r.0, DIGITS), format_g(r.1, DIGITS)))
+                .collect();
+            let range = format!("{}, approximate", ranges.join(", "));
             if found.points.is_empty() {
                 format!("no equilibria found in {range}")
             } else {
@@ -128,10 +132,23 @@ pub fn kind_words(kind: EquilibriumKind) -> String {
     }
 }
 
-/// The eigenvalues of an exact outcome, as `eigen` found them: the real ones, then the others.
+/// The eigenvalues `eigen` found exactly: the real ones, then the others.
 #[must_use]
 pub fn eigenvalues(eigen: &Eigen) -> Vec<mathcore::Expr> {
     eigen.pairs.iter().map(|p| p.value.clone()).chain(eigen.non_real.iter().cloned()).collect()
+}
+
+/// An exact point's eigenvalues as a list says them: `λ = -1, 1`, or `λ ≈ …` for those with
+/// no exact form.
+#[must_use]
+pub fn eigenvalue_words(values: &Eigenvalues) -> String {
+    match values {
+        Eigenvalues::Exact(eigen) => {
+            let values: Vec<String> = eigenvalues(eigen).iter().map(ToString::to_string).collect();
+            format!("λ = {}", values.join(", "))
+        }
+        Eigenvalues::Approximate(values) => format!("λ ≈ {}", approximate_eigenvalues(values)),
+    }
 }
 
 /// One line per equilibrium: `(x, y) = (0, 0): saddle; λ = -1, 1`; a family with its whole
@@ -151,41 +168,35 @@ pub fn lines(listed: &EquilibriaList) -> Vec<String> {
                 let outcomes: Vec<String> = p
                     .outcomes
                     .iter()
-                    .map(|o| {
-                        let values: Vec<String> =
-                            eigenvalues(&o.eigen).iter().map(ToString::to_string).collect();
-                        format!("{}; λ = {}", kind_words(o.kind), values.join(", "))
-                    })
+                    .map(|o| format!("{}; {}", kind_words(o.kind), eigenvalue_words(&o.eigen)))
                     .collect();
-                format!(
-                    "({}, {}) = ({}, {}){family}: {}",
-                    names[0],
-                    names[1],
-                    p.at[0],
-                    p.at[1],
-                    outcomes.join(", or ")
-                )
+                format!("{} = {}{family}: {}", tuple(names), tuple(&p.at), outcomes.join(", or "))
             })
             .collect(),
         EquilibriaList::Found { names, found, eigenvalues, .. } => found_lines(names, found, eigenvalues),
     }
 }
 
-fn found_lines(names: &[String; 2], found: &FoundEquilibria, eigenvalues: &[[(f64, f64); 2]]) -> Vec<String> {
+/// `(a, b, c)`.
+fn tuple<T: std::fmt::Display>(parts: &[T]) -> String {
+    let parts: Vec<String> = parts.iter().map(ToString::to_string).collect();
+    format!("({})", parts.join(", "))
+}
+
+fn found_lines(names: &[String], found: &FoundEquilibria, eigenvalues: &[Vec<(f64, f64)>]) -> Vec<String> {
     let number = |v: f64| format_g(v, DIGITS);
     let mut lines: Vec<String> = found
         .points
         .iter()
         .zip(eigenvalues)
         .map(|(p, values)| {
+            let at: Vec<String> = p.at.iter().map(|&v| number(v)).collect();
             format!(
-                "({}, {}) ≈ ({}, {}): {}; λ ≈ {}",
-                names[0],
-                names[1],
-                number(p.at[0]),
-                number(p.at[1]),
+                "{} ≈ {}: {}; λ ≈ {}",
+                tuple(names),
+                tuple(&at),
                 kind_words(p.kind),
-                approximate_eigenvalues(*values)
+                approximate_eigenvalues(values)
             )
         })
         .collect();
@@ -199,16 +210,18 @@ fn found_lines(names: &[String; 2], found: &FoundEquilibria, eigenvalues: &[[(f6
     lines
 }
 
-/// Two eigenvalues as numbers: `-1, 2`, or `-0.1 ± 1.4i` for a complex pair.
+/// Eigenvalues as numbers, the real ones then the complex pair: `-1, 2`, `-0.1 ± 1.4i`,
+/// `-13.8546, 0.0939556 ± 10.1945i`.
 #[must_use]
-pub fn approximate_eigenvalues(values: [(f64, f64); 2]) -> String {
+pub fn approximate_eigenvalues(values: &[(f64, f64)]) -> String {
     let number = |v: f64| format_g(v, DIGITS);
-    let [(a, i), (b, _)] = values;
-    if i == 0.0 {
-        format!("{}, {}", number(a), number(b))
-    } else {
-        format!("{} ± {}i", number(a), number(i.abs()))
-    }
+    // a pair is listed once, at its member with the positive imaginary part
+    let words: Vec<String> = values
+        .iter()
+        .filter(|&&(_, i)| i >= 0.0)
+        .map(|&(a, i)| if i == 0.0 { number(a) } else { format!("{} ± {}i", number(a), number(i)) })
+        .collect();
+    words.join(", ")
 }
 
 /// The system of `equilibria(F)`, ready.

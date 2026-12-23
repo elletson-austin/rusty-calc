@@ -1920,15 +1920,15 @@ fn equilibria_of_hostile_systems_answer_or_refuse_on_half_the_stack() {
                 return;
             };
             let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return };
-            let window = (-10.0, 10.0);
+            let ranges = vec![(-10.0, 10.0); equilibria.dimension()];
             if let Some(exact) = equilibria.exact().ok().and_then(mathcore::Verdict::into_found) {
-                let _ = equilibria.exact_in_window(&exact, window, window);
+                let _ = equilibria.exact_in_window(&exact, &ranges);
             }
-            if let Ok(found) = equilibria.find(window, window) {
-                let at: Vec<[f64; 2]> = found.points.iter().map(|p| p.at).collect();
+            if let Ok(found) = equilibria.find(&ranges) {
+                let at: Vec<Vec<f64>> = found.points.iter().map(|p| p.at.clone()).collect();
                 for p in at.iter().take(mathcore::MAX_SEPARATRIX_SADDLES) {
-                    let _ = equilibria.directions(*p);
-                    for branch in equilibria.separatrices(*p, &at, window, window) {
+                    let _ = equilibria.directions(p);
+                    for branch in equilibria.separatrices(p, &at, &ranges) {
                         assert!(branch.points.len() <= mathcore::MAX_SEPARATRIX_STEPS + 2);
                     }
                 }
@@ -2109,5 +2109,120 @@ fn ordinary_functions_at_hostile_matrices_answer_or_refuse_on_half_the_stack() {
                 assert!(depth(&e) <= MAX_DEPTH);
             }
         });
+    }
+}
+
+#[test]
+fn equilibria_of_hostile_systems_in_space_answer_or_refuse_on_half_the_stack() {
+    // as in the plane: deep rates, many points, a line of equilibria, entries at the ends of
+    // the floats; the search, the directions and the separatrices, all bounded
+    let deep = format!("{}x*y*z{}", "sin(".repeat(60), ")".repeat(60));
+    let systems = vec![
+        format!("x' = {deep}, y' = y - x, z' = z - y"),
+        "x' = sin(x), y' = sin(y), z' = sin(z)".to_string(),
+        "x' = x - y, y' = y - x, z' = z".to_string(),
+        "x' = 1e300*x, y' = -1e300*y, z' = 1e-300*z".to_string(),
+        "x' = 0, y' = 0, z' = 0".to_string(),
+        "x' = x^2000 - 1, y' = y/0, z' = z".to_string(),
+    ];
+    for text in systems {
+        on_stack(1 << 19, 60, move || {
+            let Ok(system) = mathcore::parse_ode_with(&text, &mathcore::Definitions::default()) else {
+                return;
+            };
+            let Ok(equilibria) = mathcore::Equilibria::new(&system) else { return };
+            let ranges = [(-10.0, 10.0); 3];
+            let _ = equilibria.exact();
+            let Ok(found) = equilibria.find(&ranges) else { return };
+            let at: Vec<Vec<f64>> = found.points.iter().map(|p| p.at.clone()).collect();
+            for p in at.iter().take(mathcore::MAX_SEPARATRIX_SADDLES) {
+                let _ = equilibria.directions(p);
+                for branch in equilibria.separatrices(p, &at, &ranges) {
+                    assert!(branch.points.len() <= mathcore::MAX_SEPARATRIX_STEPS + 2);
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn exact_solutions_in_three_unknowns_answer_or_refuse_on_half_the_stack() {
+    // high degrees, many factors in every equation (many cases), deep nesting, a family; with
+    // three equations and with four
+    let high = (0..=9).map(|k| format!("x^{k}*y^{}*z", 9 - k)).collect::<Vec<_>>().join(" + ");
+    let factors = (1..=8).map(|k| format!("(x + {k}*y + z)")).collect::<Vec<_>>().join("*");
+    let deep = format!("{}x*y*z{}", "sin(".repeat(60), ")".repeat(60));
+    let equations = [
+        high.clone(),
+        factors.clone(),
+        deep,
+        "(x^2 - 1)*(y^2 - 4)*(z^2 - 9)".to_string(),
+        "sin(x)*cos(y) - z".to_string(),
+        "x^2 + y^2 + z^2 - 1".to_string(),
+        "x*y - z^200".to_string(),
+    ];
+    // each with itself and with the next, not every pair: a run takes seconds in a debug build
+    for (i, a) in equations.iter().enumerate() {
+        for b in [a, &equations[(i + 1) % equations.len()]] {
+            for count in [3, 4] {
+                let (a, b) = (a.clone(), b.clone());
+                on_stack(1 << 19, 60, move || {
+                    let read: Vec<mathcore::Expr> = [a.as_str(), b.as_str(), "x + y - z", "x - y"][..count]
+                        .iter()
+                        .filter_map(|t| parse(t).ok())
+                        .collect();
+                    if let Ok(found) = mathcore::solve_stationary3(&read, ["x", "y", "z"]) {
+                        assert!(found.points.len() <= mathcore::MAX_STATIONARY_POINTS);
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn critical_points_of_hostile_functions_of_three_variables_are_bounded() {
+    let many = format!("{}0", "sin(x*y*z) + ".repeat(200));
+    let deep = format!("{}x*y*z{}", "sin(".repeat(60), ")".repeat(60));
+    let factors = (1..=8).map(|k| format!("(x + {k}*y + z)")).collect::<Vec<_>>().join("*");
+    for text in [many, deep, factors, "x^200*y^200*z^200".to_string(), "sin(x)*sin(y)*sin(z)".to_string()] {
+        on_stack(1 << 19, 60, move || {
+            if let Ok(e) = parse(&text)
+                && let Ok(search) = mathcore::CriticalVolume::new(&e, ["x", "y", "z"])
+            {
+                let _ = search.exact();
+                // the document refuses a search past its cost limit
+                if search.cost() < 1e8 {
+                    let _ = search.find([(-10.0, 10.0); 3]);
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn constrained_extrema_of_hostile_functions_of_three_variables_are_bounded() {
+    let deep = format!("{}x*y*z{}", "sin(".repeat(60), ")".repeat(60));
+    let factors = (1..=8).map(|k| format!("(x + {k}*y + z)")).collect::<Vec<_>>().join("*");
+    let surfaces = [deep, factors, "x^200*y^200*z^200".to_string(), "x*y*z".to_string()];
+    let constraints = [
+        "x^2 + y^2 + z^2 = 1".to_string(),
+        "x*y*z = 0".to_string(),
+        "x^7*y + y^7*z + z^7*x = 1".to_string(),
+        "sin(x) + y + z = 0".to_string(),
+    ];
+    for f in &surfaces {
+        for g in &constraints {
+            let (f, g) = (f.clone(), g.clone());
+            on_stack(1 << 19, 60, move || {
+                let defs = mathcore::Definitions::default();
+                if let Ok(Some(search)) = mathcore::ConstrainedVolume::read(&f, &g, &defs) {
+                    let _ = search.exact();
+                    if search.cost() < 1e8 {
+                        let _ = search.find([(-10.0, 10.0); 3]);
+                    }
+                }
+            });
+        }
     }
 }

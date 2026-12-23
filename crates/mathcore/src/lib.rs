@@ -62,8 +62,8 @@ pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use cas::solve::{Solutions, UNLISTED_NON_REAL, solve_equation};
 pub use cas::solve_cases::Case;
 pub use cas::stationary::{
-    FAMILY_SAMPLES, MAX_CANDIDATES, MAX_FACTORS, MAX_STATIONARY_POINTS, Stationary, index_names,
-    solve_stationary,
+    FAMILY_SAMPLES, MAX_CANDIDATES, MAX_CASES, MAX_EQUATIONS, MAX_FACTORS, MAX_STATIONARY_POINTS, Stationary,
+    Stationary3, index_names, index_names3, solve_stationary, solve_stationary3,
 };
 pub use cas::system::{MAX_SYSTEM, MAX_SYSTEM_WORK, SystemSolutions, solve_system};
 pub use cas::trig_integrals::MAX_TRIG_POWER;
@@ -116,11 +116,17 @@ pub use constrained::numeric::{
     CURVE_SAMPLES, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, CurveExtremum, SingularPoint,
     constrained_word, curve_test_fails,
 };
+pub use constrained::space::{
+    ConstrainedVolume, ExactConstrainedSpace, ExactSpaceExtremum, SpaceExtrema, SpaceExtremum,
+};
 pub use critical::exact::{
     DrawnPoint, ExactCritical, ExactOutcome, ExactPoint, INDEX_TRIES, exact_critical, exact_in_window,
 };
 pub use critical::hessdet::{Extremum, Hessdet, if_critical, parse_hessdet_with, test_fails};
 pub use critical::numeric::{CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
+pub use critical::space::{
+    CriticalVolume, ExactCriticalSpace, ExactSpacePoint, SpaceOutcome, SpacePoint, SpacePoints,
+};
 pub use definitions::parse::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
@@ -134,8 +140,9 @@ pub use derivatives::paths::{
 };
 pub use derivatives::taylor::{MAX_TAYLOR_ORDER, taylor};
 pub use equilibria::{
-    Direction, Equilibria, EquilibriumKind, ExactEquilibria, ExactEquilibrium, ExactEquilibriumOutcome,
-    FoundEquilibria, FoundEquilibrium, MAX_SEPARATRIX_SADDLES, MAX_SEPARATRIX_STEPS, Separatrix, Stability,
+    Direction, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, ExactEquilibrium,
+    ExactEquilibriumOutcome, FoundEquilibria, FoundEquilibrium, MAX_SEPARATRIX_SADDLES, MAX_SEPARATRIX_STEPS,
+    Separatrix, Stability, UnstableDimension,
 };
 pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS};
 pub use matrix::eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
