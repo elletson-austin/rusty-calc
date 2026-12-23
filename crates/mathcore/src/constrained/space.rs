@@ -30,7 +30,8 @@ use crate::constrained::exact::{
 };
 use crate::definitions::set::Definitions;
 use crate::exact_points::{
-    conditions_of, defined_at, every_point, indices_of, ordered, outcomes_at, sign, sign_how,
+    MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_box, indices_of, numeric, ordered,
+    outcomes_at, place, sign, sign_how,
 };
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, free_vars};
@@ -92,7 +93,7 @@ pub struct SpaceExtrema {
 }
 
 /// f, the constraint g = lhs − rhs, and their partials, compiled.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ConstrainedVolume {
     /// The constraint as typed.
     pub constraint: String,
@@ -162,6 +163,40 @@ impl ConstrainedVolume {
             let (empty, methods) = (found.points.is_empty(), found.methods);
             every_point(found, empty, methods)
         })
+    }
+
+    /// The points of an exact answer inside `ranges` (x, y, z), in floating point (what to
+    /// draw), each classified at its own indices.
+    pub fn exact_in_box(
+        &self,
+        found: &ExactConstrainedSpace,
+        ranges: [(f64, f64); 3],
+    ) -> Result<SpaceExtrema> {
+        let d = Derivatives::of(&self.f_expr, &self.g_expr)?;
+        let mut drawn = SpaceExtrema { points: Vec::new(), singular: Vec::new(), truncated: false };
+        for point in &found.points {
+            let (shown, more) = in_box(&point.at, &point.indices, &ranges)?;
+            drawn.truncated |= more;
+            for s in shown {
+                let outcome = match &point.outcomes[..] {
+                    [one] if point.indices.is_empty() => one.clone(),
+                    [] | [_, ..] => classify(&d, &place(NAMES, &point.at, &s.assignment)?)?,
+                };
+                let at = [s.at[0], s.at[1], s.at[2]];
+                let value = numeric(&outcome.value, &[])?;
+                match outcome.kind {
+                    ConstrainedKind::Singular => drawn.singular.push((at, value)),
+                    ConstrainedKind::Regular { lambda, verdict } => {
+                        let lambda = numeric(&lambda, &[])?;
+                        drawn.points.push(SpaceExtremum { at, value, lambda, verdict });
+                    }
+                }
+            }
+        }
+        drawn.truncated |= drawn.points.len() > MAX_WINDOW_POINTS || drawn.singular.len() > MAX_WINDOW_POINTS;
+        drawn.points.truncate(MAX_WINDOW_POINTS);
+        drawn.singular.truncate(MAX_WINDOW_POINTS);
+        Ok(drawn)
     }
 
     /// `exact`, before it is a verdict.

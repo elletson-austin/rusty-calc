@@ -159,6 +159,7 @@ fn every_kind_of_line_round_trips() {
         &["gradient z = x*y normed", "tangent y = x^2 at 1"],
         &["plot y = (", "    contour z = x*y", "view xy", "a = 1/", "        plot"], // errors, kept
         &["plot y = x  ", "  trailing and leading spaces in the text"],
+        &["critical(x^2 + y^2 + z^2)", "extrema(x + y + z, x^2 + y^2 + z^2 = 1)", "critical(x)"],
     ] {
         assert_round_trip(&lines(texts));
     }

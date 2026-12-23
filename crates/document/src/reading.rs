@@ -270,6 +270,8 @@ pub(crate) enum Shape {
     Function(String),
     /// A row that is one `solve(…)` call.
     Solve(String),
+    /// A row that is one `critical(…)` or `extrema(…)` call, as typed.
+    Space(String),
     /// An indented drawing line: how it draws, and a formula if it writes its own.
     Indented {
         style: Style,
@@ -371,6 +373,7 @@ pub fn read(lines: &[Line]) -> Reading {
                 (item, None)
             }
             Shape::Solve(call) => (crate::solve_rows::item(call, &resolved, &explain), None),
+            Shape::Space(call) => (crate::space_search::item(call, &resolved, line.color, &explain), None),
             Shape::Row { formula, style } => {
                 let item = match draw(formula, style, &resolved, line.color) {
                     Ok(plot) => Item::Plot(Box::new(plot)),
@@ -466,6 +469,7 @@ fn read_indented(
             return error(format!("an indented line belongs under a formula (line {n} is a definition)"));
         }
         Shape::Solve(_) => return error(format!("line {n} is a solve: it has an answer, nothing to draw")),
+        Shape::Space(_) => return error(format!("line {n} lists its points and draws them itself")),
         Shape::Blank | Shape::Comment | Shape::Indented { .. } | Shape::Error(_) => {
             unreachable!("the row is none of these, or has an error")
         }
@@ -544,7 +548,12 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         Shape::Row { formula, style } => Some(row(formula, style)),
         Shape::Indented { style, own: None } => Some(style.short_form()),
         Shape::Indented { style, own: Some(formula) } => Some(row(formula, style)),
-        Shape::Blank | Shape::Comment | Shape::Definition(_) | Shape::Solve(_) | Shape::Error(_) => None,
+        Shape::Blank
+        | Shape::Comment
+        | Shape::Definition(_)
+        | Shape::Solve(_)
+        | Shape::Space(_)
+        | Shape::Error(_) => None,
     }
 }
 
@@ -583,7 +592,7 @@ pub(crate) fn shape_of(line: &Line) -> Shape {
     let shape = shape_of_text(bare, line.indent);
     match (&shape, region) {
         (_, None) | (Shape::Row { .. } | Shape::Indented { .. } | Shape::Error(_), Some(_)) => shape,
-        (Shape::Function(_) | Shape::Definition(_) | Shape::Solve(_), Some(_)) => {
+        (Shape::Function(_) | Shape::Definition(_) | Shape::Solve(_) | Shape::Space(_), Some(_)) => {
             shape_of_text(text, line.indent)
         }
         (Shape::Blank | Shape::Comment, Some(region)) => {
@@ -618,6 +627,8 @@ fn shape_of_text(text: &str, indent: u8) -> Shape {
     match word.as_str() {
         // `solve(x^2 = 2, x)` has an `=`, but it's no definition: a row of its own
         _ if crate::solve_rows::is_solve_call(text) => Shape::Solve(text.to_string()),
+        // `extrema(f, g = c)` has an `=` too
+        _ if crate::space_search::is_space_call(text) => Shape::Space(text.to_string()),
         "plot" | "contour" | "tangent" | "gradient" | "hessdet" => row_shape(text),
         // a preset writes several lines: run it from the command bar (5e5, decision 9)
         "lorenz" | "preset" => Shape::Error(PRESET_HINT.to_string()),

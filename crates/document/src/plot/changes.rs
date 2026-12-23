@@ -158,6 +158,14 @@ impl Plot {
                     kind.name()
                 )));
             }
+            Source::Space(_) if kind == self.kind => self.clone(),
+            Source::Space(space) => {
+                return Err(MathError::new(format!(
+                    "'{}' lists points; it can't be drawn as a {}",
+                    space.text,
+                    kind.name()
+                )));
+            }
             Source::Equilibria(equilibria) if kind == PlotKind::Separatrices => {
                 crate::equilibria_rows::check_separatrices(equilibria)?;
                 Plot { kind, ..self.clone() }
@@ -181,6 +189,9 @@ impl Plot {
     /// typing the text plots); a contour stays a contour, so it fails if the equation
     /// stops having 2 inputs, and a tangent plane stays one (`<surface> at (a, b)`).
     pub fn with_text(&self, text: &str, defs: &Definitions) -> Result<Plot> {
+        if self.space_of().is_some() {
+            return Err(MathError::new("edit the line itself to change its search"));
+        }
         if let Some(draw) = self.shaped_of() {
             // another named point or vector, drawn the same way
             let from = draw.from.as_ref().map(|(text, _)| text.as_str());

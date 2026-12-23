@@ -23,6 +23,7 @@ use mathcore::{
     split_tuple,
 };
 
+use crate::points_list::PointList;
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
 
 /// What a row shows beside it.
@@ -75,6 +76,9 @@ pub enum Worked {
     Solved(Box<Verdict<Solved>>),
     /// What `eigen(A)` found: each eigenvalue with its vectors (Step 9f).
     Eigen(Eigen),
+    /// The points of a `critical(…)` or `extrema(…)` row (space_search.rs). A row with this
+    /// has no `written` sides.
+    Points(PointList),
     /// What an `equilibria` line lists (docs/design/equilibria.md). A row with this has no
     /// `written` sides.
     Equilibria(EquilibriaList),
@@ -241,6 +245,13 @@ fn display_of(
             shown(written, result)
         }
         Item::Solve { answer, .. } => shown(Vec::new(), Some(Worked::Solved(answer.clone()))),
+        // a `critical(…)` or `extrema(…)` row lists its points (space_search.rs)
+        Item::Plot(plot) if let Some(space) = plot.space_of() => {
+            match space.list([crate::DEFAULT_RANGE; 3]) {
+                Ok(list) => shown(Vec::new(), Some(Worked::Points(list))),
+                Err(message) => Display::Error(message),
+            }
+        }
         // an `equilibria` line lists its points (equilibria.md, decision 5): exact, or found
         // over the default range (the display is the document's, so not the view's)
         Item::Plot(plot)
@@ -272,6 +283,7 @@ fn display_of(
             | Shape::Definition(_)
             | Shape::Function(_)
             | Shape::Solve(_)
+            | Shape::Space(_)
             | Shape::Indented { .. }
             | Shape::Error(_) => Display::Nothing,
         },
@@ -313,6 +325,7 @@ fn vectors_as_columns(
             | Worked::Matrix(_)
             | Worked::Solved(_)
             | Worked::Eigen(_)
+            | Worked::Points(_)
             | Worked::Equilibria(_)) => other,
         });
         if let Written::Tuple(parts) = &written[1] {

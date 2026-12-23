@@ -80,7 +80,7 @@ pub fn to_script(doc: &Document) -> String {
 /// only those are written with their style. Decided by how the line is written, not by
 /// whether it works now, so a line with an error keeps its color and hiding.
 fn draws(line: &Line) -> bool {
-    matches!(shape_of(line), Shape::Row { .. } | Shape::Indented { .. })
+    matches!(shape_of(line), Shape::Row { .. } | Shape::Indented { .. } | Shape::Space(_))
 }
 
 /// `view …`, plus a `range` per manual range. `range` sets the ranges of the view it's

@@ -6,6 +6,7 @@
 //! ```
 
 use document::display::{EquilibriaList, Shown, Worked, Written};
+use document::{Cell, PointList};
 use mathcore::{Eigen, Eigenvalues};
 use typeset::{AtomKind, Math, from_expr, from_syntax};
 
@@ -116,7 +117,8 @@ fn worked(result: &Worked, shown: &Shown) -> Math {
         Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Column(parts) => Math::column(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Eigen(found) => eigen_math(found, shown),
-        Worked::Equilibria(listed) => equilibria_math(listed, shown),
+        Worked::Points(list) => joined(points_rows(list, shown)),
+        Worked::Equilibria(listed) => joined(equilibria_rows(listed, shown)),
         Worked::Matrix(matrix) => {
             let rows = matrix
                 .rows()
@@ -192,27 +194,46 @@ fn eigen_math(found: &Eigen, shown: &Shown) -> Math {
 }
 
 /// The rows of a result that is a list, each on lines of its own in the display column: an
-/// `equilibria` line's points (equilibria.md, decision 5). `None` for anything else.
+/// `equilibria` line's points (equilibria.md, decision 5) and a `critical(…)` or
+/// `extrema(…)` row's. `None` for anything else.
 #[must_use]
 pub fn list_rows(shown: &Shown) -> Option<Vec<Math>> {
-    match &shown.result {
-        Some(Worked::Equilibria(listed)) if shown.written.is_empty() => {
-            Some(equilibria_rows(listed, shown).into_iter().map(Math::capped).collect())
-        }
-        Some(_) | None => None,
-    }
+    let rows = match &shown.result {
+        Some(Worked::Equilibria(listed)) if shown.written.is_empty() => equilibria_rows(listed, shown),
+        Some(Worked::Points(list)) if shown.written.is_empty() => points_rows(list, shown),
+        Some(_) | None => return None,
+    };
+    Some(rows.into_iter().map(Math::capped).collect())
 }
 
-/// An `equilibria` line's list as one row (`math_of`): its rows, separated by semicolons.
-fn equilibria_math(listed: &EquilibriaList, shown: &Shown) -> Math {
+/// A list as one row (`math_of`): its rows, separated by semicolons.
+fn joined(rows: Vec<Math>) -> Math {
     let mut parts = Vec::new();
-    for (i, row) in equilibria_rows(listed, shown).into_iter().enumerate() {
+    for (i, row) in rows.into_iter().enumerate() {
         if i > 0 {
             parts.push(Math::atom(AtomKind::Upright, "; "));
         }
         parts.push(row);
     }
     Math::row(parts)
+}
+
+/// A point list's header, then a row per point.
+fn points_rows(list: &PointList, shown: &Shown) -> Vec<Math> {
+    let mut rows = vec![Math::atom(AtomKind::Upright, &list.header)];
+    rows.extend(list.rows.iter().map(|row| Math::row(row.iter().map(|c| cell_math(c, shown)).collect())));
+    rows
+}
+
+fn cell_math(cell: &Cell, shown: &Shown) -> Math {
+    match cell {
+        Cell::Words(text) => Math::atom(AtomKind::Upright, text),
+        Cell::Name(name) => Math::atom(AtomKind::Ident, name),
+        Cell::Relation(sign) => Math::atom(AtomKind::Relation, &sign.to_string()),
+        Cell::Formula(expr) => from_expr(expr, &shown.vectors),
+        Cell::Tuple(parts) => Math::tuple(parts.iter().map(|c| cell_math(c, shown)).collect()),
+        Cell::Family(indices) => Math::atom(AtomKind::Upright, &format!(" {{{} ∈ ℤ}}", indices.join(", "))),
+    }
 }
 
 /// One row per point, its type and its eigenvalues, `(x, y) = (0, 0): saddle, λ = −1, 1`; a

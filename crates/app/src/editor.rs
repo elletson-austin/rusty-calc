@@ -401,7 +401,10 @@ fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
                 | Item::Function(_)
                 | Item::Solve { .. } => (Mark::None, None),
             };
-            let drawable = line.indent == 0 && document::vector_rows::is_drawable_row(doc, entry.id);
+            // a `critical(…)` row draws itself: nothing to add under it
+            let drawable = line.indent == 0
+                && document::vector_rows::is_drawable_row(doc, entry.id)
+                && doc.plot(entry.id).is_none_or(|p| p.space_of().is_none());
             Row {
                 id: entry.id,
                 indent: line.indent,

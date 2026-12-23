@@ -95,13 +95,14 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   critical(f)              the critical points of f(x, y) or f(x, y, z) in the view: the point, f, and
     ... max, min, saddle or test fails; approximate where not exact: critical(x^3 - 3x + y^2),
     ... critical(x^2 + y^2 + z^2 - 2x*y*z)
+    ... in x, y, z also as a line of its own: the list beside it, the points as dots in the box
   equilibria(F)            a system's equilibria (F = 0) and their types by J's eigenvalues: saddle,
     ... node, spiral (stable or not; in x, y, z focus-node, saddle-focus); exact in the plane where
     ... it can be: equilibria(x' = y, y' = x - x^3 - 0.2y); in x, y, z found numerically;
     ... an indented equilibria under the system draws them
   extrema(f, g = c)        f's maxima and minima on the curve g = c in the view (Lagrange: (x, y), f, λ);
     ... approximate: extrema(x + y, x^2 + y^2 = 1); an indented extrema on x^2 + y^2 = 1 draws them
-    ... in x, y, z too: extrema(x + y + z, x^2 + y^2 + z^2 = 1)
+    ... in x, y, z too: extrema(x + y + z, x^2 + y^2 + z^2 = 1); also as a line
   taylor(f, x, a, n)       f's Taylor polynomial around x = a to order n (at most 20), in powers of (x - a)
   expand(f)                f multiplied out: expand((x + 1)^2) is x^2 + 2*x + 1
   factor(f)                f factored over the fractions: factor(x^2 - 1) is (x - 1)*(x + 1)

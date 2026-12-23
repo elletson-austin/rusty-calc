@@ -157,3 +157,19 @@ fn the_window_holds_only_the_points_in_view() {
         assert!((p.at[0].sin() + p.at[1]).abs() < 1e-12);
     }
 }
+
+/// In space: an exact answer's points inside a box, a singular point apart.
+#[test]
+fn the_exact_points_of_space_extrema_inside_a_box() {
+    let defs = mathcore::Definitions::default();
+    let search =
+        mathcore::ConstrainedVolume::read("x + y + z", "x^2 + y^2 + z^2 = 3", &defs).unwrap().unwrap();
+    let mathcore::Verdict::Found(found) = search.exact().unwrap() else { panic!("exact") };
+    let all = search.exact_in_box(&found.value, [(-2.0, 2.0); 3]).unwrap();
+    let at: Vec<[f64; 3]> = all.points.iter().map(|p| p.at).collect();
+    assert_eq!(at, [[-1.0; 3], [1.0; 3]]);
+    let half = search.exact_in_box(&found.value, [(0.0, 2.0); 3]).unwrap();
+    assert_eq!(half.points.len(), 1);
+    assert_eq!((half.points[0].value, half.points[0].lambda), (3.0, 0.5));
+    assert!(half.singular.is_empty() && !half.truncated);
+}

@@ -28,12 +28,14 @@ mod line_words;
 mod matrix_plot;
 mod particle_options;
 mod plot;
+mod points_list;
 pub mod presets;
 pub mod reading;
 pub mod script;
 mod session;
 mod shaped_plot;
 mod solve_rows;
+mod space_search;
 mod steps;
 mod styles;
 mod subplots;
@@ -53,8 +55,10 @@ pub use plot::{
     CONTOUR_SAMPLES, CURVE_SAMPLES, Color, FIELD_SAMPLES, GRADIENT_SAMPLES, MAX_PLOT_COST, Plot, PlotKind,
     SURFACE_SAMPLES, color_from_hex, color_to_hex, rgb,
 };
+pub use points_list::{Cell, PointList};
 pub use presets::{LORENZ_SYSTEM, LorenzSettings, Preset};
 pub use script::{load_script, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};
+pub use space_search::{SpaceDots, SpacePlot, SpaceSearch};
 pub use vector_arrows::{DENSITY_RANGE, FIELD_DENSITY_3D, VectorArrows};
 pub use view::{DEFAULT_RANGE, Plane, ViewMode, ViewState};

@@ -22,6 +22,8 @@ use crate::document::Document;
 use crate::format::format_g;
 use crate::function_shortcut::function_row;
 use crate::plot::MAX_PLOT_COST;
+use crate::points_list::{Cell, PointList, words, xyz};
+use crate::space_search::{box_words, value_name};
 
 const USAGE: &str = "Usage: critical(f), where f is a surface z = f(x, y) or the name of f(x, y)";
 /// Significant digits in a printed coordinate or height.
@@ -99,79 +101,90 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
 /// `critical(f)` of a function of three variables: one line per point, as for a surface but
 /// over a box; `name` names the value.
 fn in_space(doc: &Document, search: &CriticalVolume, name: &str) -> Outcome<Option<String>> {
-    let info = |text: String| Message { level: Level::Info, text };
-    let answered = |header: String, lines: Vec<String>| {
-        let mut messages = vec![info(header)];
-        messages.extend(lines.iter().cloned().map(info));
-        Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
-    };
+    let ranges = Axis::ALL.map(|a| doc.view().range_in(a));
+    match space_list(search, name, ranges) {
+        Ok(list) => answered(doc, &list),
+        Err(why) => fail(doc, why),
+    }
+}
+
+/// The critical points of a function of three variables: exact over all of space, else
+/// searched in the box `ranges`.
+pub(crate) fn space_list(
+    search: &CriticalVolume,
+    name: &str,
+    ranges: [(f64, f64); 3],
+) -> Result<PointList, String> {
+    let list = |header: String, rows: Vec<Vec<Cell>>| Ok(PointList { header, rows });
     match search.exact() {
         Ok(Verdict::Found(exact)) => {
             let found = &exact.value;
             let many = if found.infinite() { ", infinitely many" } else { "" };
             let header = format!("critical points, exact{}{many}:", found.methods.after_exact());
-            return answered(header, space_lines(found, name));
+            return list(header, space_rows(found, name));
         }
         Ok(Verdict::None(proof)) => {
             let header = format!("no critical points, exact{}", proof.methods().after_exact());
-            return answered(header, Vec::new());
+            return list(header, Vec::new());
         }
         Ok(Verdict::CantTell(_)) | Err(_) => {}
     }
     if search.cost() > MAX_PLOT_COST {
-        return fail(doc, format!("critical points: too slow to search, {name} is too long"));
+        return Err(format!("critical points: too slow to search, {name} is too long"));
     }
-    let ranges = Axis::ALL.map(|a| doc.view().range_in(a));
-    let found = match search.find(ranges) {
-        Ok(found) => found,
-        Err(e) => return fail(doc, e.to_string()),
-    };
-    let range: Vec<String> = Axis::ALL
-        .iter()
-        .zip(ranges)
-        .map(|(a, (lo, hi))| format!("{} ≤ {a} ≤ {}", format_g(lo, DIGITS), format_g(hi, DIGITS)))
-        .collect();
-    let range = format!("{}, approximate", range.join(", "));
+    let found = search.find(ranges).map_err(|e| e.to_string())?;
+    let range = format!("{}, approximate", box_words(ranges));
     let header = if found.points.is_empty() {
         format!("no critical points found in {range}")
     } else {
         format!("critical points in {range}:")
     };
-    let number = |v: f64| format_g(v, DIGITS);
-    let mut lines: Vec<String> = found
+    let number = |v: f64| words(format_g(v, DIGITS));
+    let mut rows: Vec<Vec<Cell>> = found
         .points
         .iter()
         .map(|p| {
-            let [x, y, z] = p.at.map(number);
-            format!("(x, y, z) ≈ ({x}, {y}, {z}), {name} ≈ {}: {}", number(p.value), verdict_word(&p.verdict))
+            vec![
+                xyz(),
+                Cell::Relation('≈'),
+                Cell::Tuple(p.at.map(number).to_vec()),
+                words(", "),
+                Cell::Name(name.to_string()),
+                Cell::Relation('≈'),
+                number(p.value),
+                words(format!(": {}", verdict_word(&p.verdict))),
+            ]
         })
         .collect();
     if found.truncated {
-        lines.push(format!(
+        rows.push(vec![words(format!(
             "more than {MAX_CRITICAL_POINTS} found: these are the first {MAX_CRITICAL_POINTS}"
-        ));
+        ))]);
     }
-    answered(header, lines)
+    list(header, rows)
 }
 
-/// One line per exact point in space, as `exact_lines`.
-fn space_lines(found: &ExactCriticalSpace, name: &str) -> Vec<String> {
+/// One row per exact point in space, as `exact_lines`.
+fn space_rows(found: &ExactCriticalSpace, name: &str) -> Vec<Vec<Cell>> {
     found
         .points
         .iter()
         .map(|p| {
-            let family = if p.indices.is_empty() {
-                String::new()
-            } else {
-                format!(" {{{} in Z}}", p.indices.join(", "))
-            };
-            let outcomes: Vec<String> = p
-                .outcomes
-                .iter()
-                .map(|o| format!("{name} = {}: {}", o.value, verdict_word(&o.verdict)))
-                .collect();
-            let [x, y, z] = &p.at;
-            format!("(x, y, z) = ({x}, {y}, {z}){family}, {}", outcomes.join(", or "))
+            let at = p.at.iter().cloned().map(Cell::Formula).collect();
+            let mut row = vec![xyz(), Cell::Relation('='), Cell::Tuple(at)];
+            if !p.indices.is_empty() {
+                row.push(Cell::Family(p.indices.clone()));
+            }
+            for (i, o) in p.outcomes.iter().enumerate() {
+                row.extend([
+                    words(if i == 0 { ", " } else { ", or " }),
+                    Cell::Name(name.to_string()),
+                    Cell::Relation('='),
+                    Cell::Formula(o.value.clone()),
+                    words(format!(": {}", verdict_word(&o.verdict))),
+                ]);
+            }
+            row
         })
         .collect()
 }
@@ -268,6 +281,14 @@ fn read_volume(doc: &Document, text: &str) -> Result<Option<(CriticalVolume, Str
     }
     let text = args[0].trim();
     let found = CriticalVolume::read(text, doc.resolved()).map_err(|e| e.to_string())?;
-    let named = doc.resolved().order().iter().any(|defined| defined == text);
-    Ok(found.map(|search| (search, if named { text.to_string() } else { "f".to_string() })))
+    Ok(found.map(|search| (search, value_name(text, doc.resolved()))))
+}
+
+/// A list as the command bar prints it: its header, then a line per point.
+pub(crate) fn answered(doc: &Document, list: &PointList) -> Outcome<Option<String>> {
+    let info = |text: String| Message { level: Level::Info, text };
+    let lines = list.lines();
+    let mut messages = vec![info(list.header.clone())];
+    messages.extend(lines.iter().cloned().map(info));
+    Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
 }

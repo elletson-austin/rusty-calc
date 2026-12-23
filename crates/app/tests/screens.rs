@@ -1851,3 +1851,25 @@ fn crossings_across_directions_and_of_parametric_curves_are_marked() {
         }
     }
 }
+
+/// `critical(f)` and `extrema(f, g = c)` rows in x, y and z: their lists in the display
+/// column and their points as dots, each with its word, in the 3D box.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn critical_and_extrema_rows_in_space() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let scene = ["view 3d", "range x -3 3", "range y -3 3", "range z -3 3"];
+        let file = "f(x, y, z) = x^3 - 3x + y^2 + z^2\ncritical(f) color #ff8800\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &scene);
+        let critical = shot(&mut harness, "3d_critical_row", scale);
+        assert!(critical.count([1.0, 0x88 as f32 / 255.0, 0.0]) > critical.visible(20.0), "the dots");
+
+        let file = "extrema(x + y + z, x^2 + y^2 + z^2 = 3) color #00ccff\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &scene);
+        let extrema = shot(&mut harness, "3d_extrema_row", scale);
+        assert!(extrema.count([0.0, 0xcc as f32 / 255.0, 1.0]) > extrema.visible(20.0), "the dots");
+    }
+}

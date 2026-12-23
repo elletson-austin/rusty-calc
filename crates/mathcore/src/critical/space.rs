@@ -24,7 +24,8 @@ use crate::cas::stationary::{MAX_STATIONARY_POINTS, index_names3, solve_stationa
 use crate::critical::hessdet::{Extremum, test_fails};
 use crate::definitions::set::Definitions;
 use crate::exact_points::{
-    conditions_of, defined_at, every_point, indices_of, ordered, outcomes_at, sign_how,
+    MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_box, indices_of, numeric, ordered,
+    outcomes_at, place, sign_how,
 };
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, free_vars};
@@ -89,7 +90,7 @@ pub struct SpacePoints {
 }
 
 /// A function of three variables and its gradient, ready to search.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CriticalVolume {
     names: [String; 3],
     expr: Expr,
@@ -145,18 +146,53 @@ impl CriticalVolume {
         })
     }
 
-    /// `exact`, before it is a verdict.
-    fn exact_points(&self) -> Stopped<ExactCriticalSpace> {
+    /// The points of an exact answer inside `ranges` (x, y, z), in floating point (what to
+    /// draw), each classified at its own indices; `true` when the list was cut.
+    pub fn exact_in_box(
+        &self,
+        found: &ExactCriticalSpace,
+        ranges: [(f64, f64); 3],
+    ) -> Result<(Vec<SpacePoint>, bool)> {
         let names = self.name_refs();
+        let (_, hessian) = self.partials()?;
+        let mut drawn = Vec::new();
+        let mut cut = false;
+        for point in &found.points {
+            let (shown, more) = in_box(&point.at, &point.indices, &ranges)?;
+            cut |= more;
+            for s in shown {
+                let outcome = match &point.outcomes[..] {
+                    [one] if point.indices.is_empty() => one.clone(),
+                    [] | [_, ..] => classify(&self.expr, &hessian, &place(names, &point.at, &s.assignment)?)?,
+                };
+                let at = [s.at[0], s.at[1], s.at[2]];
+                let value = numeric(&outcome.value, &[])?;
+                drawn.push(SpacePoint { at, value, verdict: outcome.verdict });
+            }
+        }
+        cut |= drawn.len() > MAX_WINDOW_POINTS;
+        drawn.truncate(MAX_WINDOW_POINTS);
+        Ok((drawn, cut))
+    }
+
+    /// f's gradient and Hessian, written out.
+    fn partials(&self) -> Result<([Expr; 3], [[Expr; 3]; 3])> {
+        let [x, y, z] = self.name_refs();
         let f = &self.expr;
-        let [x, y, z] = names;
         let (fx, fy, fz) = (diff(f, x)?, diff(f, y)?, diff(f, z)?);
         let hessian = [
             [diff(&fx, x)?, diff(&fx, y)?, diff(&fx, z)?],
             [diff(&fy, x)?, diff(&fy, y)?, diff(&fy, z)?],
             [diff(&fz, x)?, diff(&fz, y)?, diff(&fz, z)?],
         ];
-        let gradient = [fx, fy, fz];
+        Ok(([fx, fy, fz], hessian))
+    }
+
+    /// `exact`, before it is a verdict.
+    fn exact_points(&self) -> Stopped<ExactCriticalSpace> {
+        let names = self.name_refs();
+        let f = &self.expr;
+        let (gradient, hessian) = self.partials()?;
         let stationary = solve_stationary3(&gradient, names)?;
         let [fx, fy, fz] = &gradient;
         let conditions = conditions_of(&[f, fx, fy, fz])?;

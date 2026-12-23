@@ -18,10 +18,13 @@ use mathcore::{
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
+use crate::critical_points::answered;
 use crate::document::Document;
 use crate::format::format_g;
 use crate::function_shortcut::function_row;
 use crate::plot::MAX_PLOT_COST;
+use crate::points_list::{Cell, PointList, words, xyz};
+use crate::space_search::{box_words, kind_words, value_name};
 
 const USAGE: &str = "Usage: extrema(f, g = c), where f is a surface z = f(x, y) or the name of f(x, y), and g = c a constraint like x^2 + y^2 = 1";
 /// Significant digits in a printed coordinate, height or multiplier.
@@ -99,88 +102,97 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
 /// `extrema(f, g = c)` in three variables: one line per point, as for a surface but over a
 /// box; `name` names f's value.
 fn in_space(doc: &Document, search: &ConstrainedVolume, name: &str) -> Outcome<Option<String>> {
-    let info = |text: String| Message { level: Level::Info, text };
-    let answered = |header: String, lines: Vec<String>| {
-        let mut messages = vec![info(header)];
-        messages.extend(lines.iter().cloned().map(info));
-        Outcome { doc: doc.clone(), messages, value: Some(lines.join("\n")) }
-    };
+    let ranges = Axis::ALL.map(|a| doc.view().range_in(a));
+    match space_list(search, name, ranges) {
+        Ok(list) => answered(doc, &list),
+        Err(why) => fail(doc, why),
+    }
+}
+
+/// The constrained extrema in x, y and z: exact over all of space, else searched in the box
+/// `ranges`.
+pub(crate) fn space_list(
+    search: &ConstrainedVolume,
+    name: &str,
+    ranges: [(f64, f64); 3],
+) -> Result<PointList, String> {
+    let list = |header: String, rows: Vec<Vec<Cell>>| Ok(PointList { header, rows });
     let on = &search.constraint;
     match search.exact() {
         Ok(Verdict::Found(exact)) => {
             let found = &exact.value;
             let many = if found.infinite() { ", infinitely many" } else { "" };
             let header = format!("extrema on {on}, exact{}{many}:", found.methods.after_exact());
-            return answered(header, space_lines(found, name));
+            return list(header, space_rows(found, name));
         }
         Ok(Verdict::None(proof)) => {
             let header = format!("no extrema on {on}, exact{}", proof.methods().after_exact());
-            return answered(header, Vec::new());
+            return list(header, Vec::new());
         }
         Ok(Verdict::CantTell(_)) | Err(_) => {}
     }
     if search.cost() > MAX_PLOT_COST {
-        return fail(doc, format!("extrema on {on}: too slow to search, {name} and g are too long"));
+        return Err(format!("extrema on {on}: too slow to search, {name} and g are too long"));
     }
-    let ranges = Axis::ALL.map(|a| doc.view().range_in(a));
-    let found = match search.find(ranges) {
-        Ok(found) => found,
-        Err(e) => return fail(doc, e.to_string()),
-    };
-    let range: Vec<String> = Axis::ALL
-        .iter()
-        .zip(ranges)
-        .map(|(a, (lo, hi))| format!("{} ≤ {a} ≤ {}", format_g(lo, DIGITS), format_g(hi, DIGITS)))
-        .collect();
-    let range = format!("{}, approximate", range.join(", "));
+    let found = search.find(ranges).map_err(|e| e.to_string())?;
+    let range = format!("{}, approximate", box_words(ranges));
     let header = if found.points.is_empty() && found.singular.is_empty() {
         format!("no extrema found on {on} in {range}")
     } else {
         format!("extrema on {on} in {range}:")
     };
-    let number = |v: f64| format_g(v, DIGITS);
-    let at = |p: [f64; 3]| {
-        let [x, y, z] = p.map(number);
-        format!("(x, y, z) ≈ ({x}, {y}, {z})")
-    };
-    let mut lines: Vec<String> = found
+    let number = |v: f64| words(format_g(v, DIGITS));
+    let at = |p: [f64; 3]| [xyz(), Cell::Relation('≈'), Cell::Tuple(p.map(number).to_vec())];
+    let value = |v: f64| [words(", "), Cell::Name(name.to_string()), Cell::Relation('≈'), number(v)];
+    let mut rows: Vec<Vec<Cell>> = found
         .points
         .iter()
         .map(|p| {
-            format!(
-                "{}, {name} ≈ {}, λ ≈ {}: {}",
-                at(p.at),
-                number(p.value),
-                number(p.lambda),
-                constrained_word(&p.verdict)
-            )
+            let mut row = at(p.at).to_vec();
+            row.extend(value(p.value));
+            row.extend([words(", λ"), Cell::Relation('≈'), number(p.lambda)]);
+            row.push(words(format!(": {}", constrained_word(&p.verdict))));
+            row
         })
         .collect();
-    lines.extend(found.singular.iter().map(|&(p, value)| {
-        format!("{}, {name} ≈ {}: singular point of the constraint (its gradient is 0)", at(p), number(value))
+    rows.extend(found.singular.iter().map(|&(p, v)| {
+        let mut row = at(p).to_vec();
+        row.extend(value(v));
+        row.push(words(": singular point of the constraint (its gradient is 0)"));
+        row
     }));
     if found.truncated {
-        lines.push(format!(
+        rows.push(vec![words(format!(
             "more than {MAX_CONSTRAINED_POINTS} found: these are the first {MAX_CONSTRAINED_POINTS}"
-        ));
+        ))]);
     }
-    answered(header, lines)
+    list(header, rows)
 }
 
-/// One line per exact point in space, as `exact_lines`.
-fn space_lines(found: &ExactConstrainedSpace, name: &str) -> Vec<String> {
+/// One row per exact point in space, as `exact_lines`.
+fn space_rows(found: &ExactConstrainedSpace, name: &str) -> Vec<Vec<Cell>> {
     found
         .points
         .iter()
         .map(|p| {
-            let family = if p.indices.is_empty() {
-                String::new()
-            } else {
-                format!(" {{{} in Z}}", p.indices.join(", "))
-            };
-            let outcomes: Vec<String> = p.outcomes.iter().map(|o| outcome_words(name, o)).collect();
-            let [x, y, z] = &p.at;
-            format!("(x, y, z) = ({x}, {y}, {z}){family}, {}", outcomes.join(", or "))
+            let at = p.at.iter().cloned().map(Cell::Formula).collect();
+            let mut row = vec![xyz(), Cell::Relation('='), Cell::Tuple(at)];
+            if !p.indices.is_empty() {
+                row.push(Cell::Family(p.indices.clone()));
+            }
+            for (i, o) in p.outcomes.iter().enumerate() {
+                row.extend([
+                    words(if i == 0 { ", " } else { ", or " }),
+                    Cell::Name(name.to_string()),
+                    Cell::Relation('='),
+                    Cell::Formula(o.value.clone()),
+                ]);
+                if let ConstrainedKind::Regular { lambda, .. } = &o.kind {
+                    row.extend([words(", λ"), Cell::Relation('='), Cell::Formula(lambda.clone())]);
+                }
+                row.push(words(kind_words(&o.kind)));
+            }
+            row
         })
         .collect()
 }
@@ -293,6 +305,5 @@ fn read_volume(doc: &Document, text: &str) -> Result<Option<(ConstrainedVolume, 
     }
     let name = args[0].trim();
     let found = ConstrainedVolume::read(name, args[1], doc.resolved()).map_err(|e| e.to_string())?;
-    let named = doc.resolved().order().iter().any(|defined| defined == name);
-    Ok(found.map(|search| (search, if named { name.to_string() } else { "f".to_string() })))
+    Ok(found.map(|search| (search, value_name(name, doc.resolved()))))
 }

@@ -30,6 +30,7 @@ mod fields;
 mod grid;
 mod matrices;
 mod regions;
+mod space;
 mod surfaces;
 
 use bytemuck::{Pod, Zeroable};
@@ -45,6 +46,7 @@ use extrema::extrema_mesh;
 use fields::{arrow_mesh, field_mesh, point_mesh, tangent_dot};
 use matrices::{eigen_mesh, matrix_mesh};
 use regions::restricted;
+use space::space_mesh;
 use surfaces::surface_mesh;
 
 pub use axes::{BOX_EDGES, NearWalls, axes_mesh, near_walls};
@@ -200,6 +202,9 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Parametric => parametric_mesh(plot, region),
         PlotKind::Point => point_mesh(plot, region),
         PlotKind::Arrow => arrow_mesh(plot, region),
+        PlotKind::Critical | PlotKind::Extrema if let Some(space) = plot.space_of() => {
+            space_mesh(space, plot.color(), region)
+        }
         PlotKind::Critical => critical_mesh(plot, region),
         PlotKind::Extrema => extrema_mesh(plot, region),
         PlotKind::Solution => solution_mesh(plot, region),

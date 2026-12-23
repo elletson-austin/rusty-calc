@@ -1,0 +1,192 @@
+//! A row that is one `critical(f)` or `extrema(f, g = c)` call with f or the constraint in
+//! x, y and z (docs/design/critical-points.md and constrained-extrema.md, "Editor rows"):
+//! its answer shows in the display column, as a `solve(…)` row's does, and its points are
+//! dots in the 3D box. Pure; the box is an argument.
+
+use mathcore::{
+    Axis, ConstrainedKind, ConstrainedVolume, CriticalVolume, Definitions, MathError, Verdict,
+    constrained_word, split_tuple, verdict_word,
+};
+
+use crate::plot::{Color, Plot};
+use crate::points_list::PointList;
+use crate::reading::Item;
+
+/// What the search is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpaceSearch {
+    Critical(Box<CriticalVolume>),
+    Extrema(Box<ConstrainedVolume>),
+}
+
+/// The line's search and the words it uses.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpacePlot {
+    /// The whole call, as typed.
+    pub text: String,
+    /// What the value of f is called: its name, else `f`.
+    pub name: String,
+    pub search: SpaceSearch,
+}
+
+/// The points to draw, each with its word, and what to say when there's none.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpaceDots {
+    pub dots: Vec<([f64; 3], &'static str)>,
+    pub note: Option<String>,
+}
+
+const USAGE: &str = "a line reads critical(f) or extrema(f, g = c) with f or g in x, y and z; in the plane write `critical points` or `extrema on g = c` under the surface, or type the call in the command bar";
+
+/// Whether `text` is, as a whole, one `critical(…)` or `extrema(…)` call.
+pub(crate) fn is_space_call(text: &str) -> bool {
+    let text = text.trim();
+    ["critical", "extrema"]
+        .iter()
+        .any(|word| text.strip_prefix(word).and_then(split_tuple).is_some_and(|(_, rest)| rest.is_empty()))
+}
+
+/// f's name: `name` if it's defined, else `f`.
+pub(crate) fn value_name(name: &str, defs: &Definitions) -> String {
+    let name = name.trim();
+    if defs.order().iter().any(|defined| defined == name) { name.to_string() } else { "f".to_string() }
+}
+
+/// The call `text`, ready to search, or what's wrong with it.
+fn read(text: &str, defs: &Definitions) -> Result<SpacePlot, MathError> {
+    let text = text.trim();
+    let mut found = None;
+    if let Some((args, _)) = text.strip_prefix("critical").and_then(split_tuple) {
+        if let [f] = args.as_slice() {
+            found = CriticalVolume::read(f, defs)?
+                .map(|search| (value_name(f, defs), SpaceSearch::Critical(Box::new(search))));
+        }
+    } else if let Some((args, _)) = text.strip_prefix("extrema").and_then(split_tuple)
+        && let [f, g] = args.as_slice()
+    {
+        found = ConstrainedVolume::read(f, g, defs)?
+            .map(|search| (value_name(f, defs), SpaceSearch::Extrema(Box::new(search))));
+    }
+    let (name, search) = found.ok_or_else(|| MathError::new(USAGE))?;
+    Ok(SpacePlot { text: text.to_string(), name, search })
+}
+
+/// The row's item: a plot of its points, or the message for its ⚠.
+pub(crate) fn item(
+    text: &str,
+    defs: &Definitions,
+    color: Color,
+    explain: &dyn Fn(MathError, &str) -> String,
+) -> Item {
+    match read(text, defs) {
+        Ok(space) => Item::Plot(Box::new(Plot::space(space, color))),
+        Err(e) => Item::Error(explain(e, text)),
+    }
+}
+
+impl SpacePlot {
+    /// The answer: exact over all of space, else searched in the box `ranges`.
+    pub(crate) fn list(&self, ranges: [(f64, f64); 3]) -> Result<PointList, String> {
+        match &self.search {
+            SpaceSearch::Critical(search) => crate::critical_points::space_list(search, &self.name, ranges),
+            SpaceSearch::Extrema(search) => {
+                crate::constrained_extrema::space_list(search, &self.name, ranges)
+            }
+        }
+    }
+
+    /// The points inside the box `ranges`, to draw.
+    #[must_use]
+    pub fn dots(&self, ranges: [(f64, f64); 3]) -> SpaceDots {
+        let dots = match &self.search {
+            SpaceSearch::Critical(search) => critical_dots(search, ranges),
+            SpaceSearch::Extrema(search) => extrema_dots(search, ranges),
+        };
+        match dots {
+            Ok((dots, note)) => SpaceDots { dots, note },
+            Err(why) => SpaceDots { dots: Vec::new(), note: Some(why) },
+        }
+    }
+}
+
+type Dots = (Vec<([f64; 3], &'static str)>, Option<String>);
+
+/// The box as words, `-10 ≤ x ≤ 10, …`.
+pub(crate) fn box_words(ranges: [(f64, f64); 3]) -> String {
+    let ranges: Vec<String> = Axis::ALL
+        .iter()
+        .zip(ranges)
+        .map(|(a, (lo, hi))| {
+            let number = |v| crate::format::format_g(v, 6);
+            format!("{} ≤ {a} ≤ {}", number(lo), number(hi))
+        })
+        .collect();
+    ranges.join(", ")
+}
+
+/// What the note says when there's no dot to show: none proven, or none found.
+fn note_for(dots: usize, cut: bool, proven: bool, what: &str, ranges: [(f64, f64); 3]) -> Option<String> {
+    if dots == 0 {
+        let found = if proven { "" } else { " found" };
+        let how = if proven { ", exact" } else { ", approximate" };
+        return Some(format!("no {what}{found} in {}{how}", box_words(ranges)));
+    }
+    cut.then(|| format!("not every one of the {what} in the box may be shown"))
+}
+
+fn critical_dots(search: &CriticalVolume, ranges: [(f64, f64); 3]) -> Result<Dots, String> {
+    let exact = match search.exact() {
+        Ok(Verdict::Found(found)) => search.exact_in_box(&found.value, ranges).ok(),
+        Ok(Verdict::None(_)) => Some((Vec::new(), false)),
+        Ok(Verdict::CantTell(_)) | Err(_) => None,
+    };
+    let proven = exact.is_some();
+    let (points, cut) = match exact {
+        Some(found) => found,
+        None => {
+            if search.cost() > crate::plot::MAX_PLOT_COST {
+                return Err("too slow to search for critical points".to_string());
+            }
+            let found = search.find(ranges).map_err(|e| e.to_string())?;
+            (found.points, found.truncated)
+        }
+    };
+    let dots: Vec<_> = points.iter().map(|p| (p.at, verdict_word(&p.verdict))).collect();
+    let note = note_for(dots.len(), cut, proven, "critical points", ranges);
+    Ok((dots, note))
+}
+
+/// The word a singular point of the constraint is labelled with.
+const SINGULAR: &str = "singular";
+
+fn extrema_dots(search: &ConstrainedVolume, ranges: [(f64, f64); 3]) -> Result<Dots, String> {
+    let exact = match search.exact() {
+        Ok(Verdict::Found(found)) => search.exact_in_box(&found.value, ranges).ok(),
+        Ok(Verdict::None(_)) => {
+            Some(mathcore::SpaceExtrema { points: Vec::new(), singular: Vec::new(), truncated: false })
+        }
+        Ok(Verdict::CantTell(_)) | Err(_) => None,
+    };
+    let proven = exact.is_some();
+    let found = match exact {
+        Some(found) => found,
+        None => {
+            if search.cost() > crate::plot::MAX_PLOT_COST {
+                return Err("too slow to search for extrema".to_string());
+            }
+            search.find(ranges).map_err(|e| e.to_string())?
+        }
+    };
+    let mut dots: Vec<_> = found.points.iter().map(|p| (p.at, constrained_word(&p.verdict))).collect();
+    dots.extend(found.singular.iter().map(|&(at, _)| (at, SINGULAR)));
+    let note = note_for(dots.len(), found.truncated, proven, "extrema", ranges);
+    Ok((dots, note))
+}
+
+/// What a point of an exact answer is, as words: `: max`, or the singular point's sentence.
+pub(crate) fn kind_words(kind: &ConstrainedKind) -> String {
+    match kind {
+        ConstrainedKind::Regular { verdict, .. } => format!(": {}", constrained_word(verdict)),
+        ConstrainedKind::Singular => ": singular point of the constraint (its gradient is 0)".to_string(),
+    }
+}

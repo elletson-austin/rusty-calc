@@ -21,6 +21,7 @@ pub use kind::PlotKind;
 
 use crate::particle_options::Particles;
 use crate::shaped_plot::ShapedDraw;
+use crate::space_search::{SpacePlot, SpaceSearch};
 use crate::vector_arrows::VectorArrows;
 
 // How finely each kind of plot is sampled. The renderer draws with these; plots are
@@ -68,6 +69,8 @@ enum Source {
     Shaped(Box<ShapedDraw>),
     /// Boxed: a matrix drawn as a moved grid, a morph or its eigenvector lines (Steps 9e, 9f).
     Matrix(Box<MatrixDraw>),
+    /// Boxed: a `critical(…)` or `extrema(…)` row in x, y and z (space_search.rs).
+    Space(Box<SpacePlot>),
     /// Boxed: a system in the plane and its compiled rates, for its equilibria.
     Equilibria(Box<Equilibria>),
 }
@@ -202,7 +205,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
         }
     }
 
@@ -222,7 +226,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
         }
     }
 
@@ -273,6 +278,36 @@ impl Plot {
         })
     }
 
+    /// The points of a `critical(…)` or `extrema(…)` row in x, y and z, in the 3D box.
+    pub(crate) fn space(space: SpacePlot, color: Color) -> Plot {
+        let kind = match space.search {
+            SpaceSearch::Critical(_) => PlotKind::Critical,
+            SpaceSearch::Extrema(_) => PlotKind::Extrema,
+        };
+        Plot { source: Source::Space(Box::new(space)), color, kind, restriction: Restriction::default() }
+    }
+
+    /// The search of a `critical(…)` or `extrema(…)` row in x, y and z.
+    #[must_use]
+    pub fn space_of(&self) -> Option<&SpacePlot> {
+        match &self.source {
+            Source::Space(space) => Some(space),
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::ParametricSurface(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Extrema(_)
+            | Source::Solution(_)
+            | Source::Field(_)
+            | Source::Vector(_)
+            | Source::Shaped(_)
+            | Source::Matrix(_)
+            | Source::Particles(_)
+            | Source::Equilibria(_) => None,
+        }
+    }
+
     /// A surface's extrema on a constraint curve (`x^2 + y^2 = 1`), refused when the search
     /// is too slow to run on every change of the view.
     pub fn extrema(surface: &Equation, constraint: &str, defs: &Definitions, color: Color) -> Result<Plot> {
@@ -302,7 +337,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
         }
     }
 
@@ -361,7 +397,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
         }
     }
 
@@ -382,7 +419,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
         }
     }
 
@@ -422,7 +460,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
         }
     }
 
@@ -443,6 +482,9 @@ impl Plot {
                 PlotKind::Point | PlotKind::Arrow => "a point is one point",
                 PlotKind::Equilibria | PlotKind::Eigenvectors | PlotKind::Separatrices => {
                     "equilibria are found in the view, or over the whole plane"
+                }
+                PlotKind::Critical | PlotKind::Extrema if self.space_of().is_some() => {
+                    "the search fills the box"
                 }
                 PlotKind::Curve | PlotKind::Contour { .. } | PlotKind::Critical | PlotKind::Extrema => {
                     unreachable!("a {} always has a graph to restrict", self.kind.name())
@@ -471,7 +513,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
         }
     }
 
@@ -506,7 +549,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
         }
     }
 
@@ -526,7 +570,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
         }
     }
 
@@ -545,7 +590,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
     }
@@ -568,6 +614,7 @@ impl Plot {
             Source::Matrix(draw) => &draw.name,
             Source::Particles(particles) => &particles.flow.system().text,
             Source::Equilibria(equilibria) => equilibria.text(),
+            Source::Space(space) => &space.text,
         }
     }
 
@@ -585,6 +632,9 @@ impl Plot {
     /// contour (whose text could also be a surface).
     #[must_use]
     pub fn label(&self) -> String {
+        if let Some(space) = self.space_of() {
+            return space.text.clone();
+        }
         match self.kind {
             PlotKind::Curve | PlotKind::Surface { .. } if self.tangent_plane().is_some() => {
                 format!("tangent {}", self.text())

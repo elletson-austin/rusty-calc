@@ -163,6 +163,7 @@ pub(crate) fn same_as_another(doc: &Document, line: &Line, way: Subplot) -> bool
         | crate::reading::Shape::Comment
         | crate::reading::Shape::Row { .. }
         | crate::reading::Shape::Solve(_)
+        | crate::reading::Shape::Space(_)
         | crate::reading::Shape::Indented { .. }
         | crate::reading::Shape::Error(_) => None,
     };
@@ -185,6 +186,7 @@ pub(crate) fn range_words(doc: &Document, line: &Line) -> String {
         | crate::reading::Shape::Comment
         | crate::reading::Shape::Row { .. }
         | crate::reading::Shape::Solve(_)
+        | crate::reading::Shape::Space(_)
         | crate::reading::Shape::Indented { .. }
         | crate::reading::Shape::Error(_) => return String::new(),
     };
