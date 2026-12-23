@@ -25,13 +25,15 @@ use std::collections::BTreeMap;
 use crate::cas::calculus::{diff, substitute_all};
 use crate::cas::simplify::simplify;
 use crate::cas::stationary::{MAX_STATIONARY_POINTS, index_names, solve_stationary};
+use crate::definitions::set::Definitions;
 use crate::exact_points::{
     MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_window, indices_of, numeric, ordered,
     outcomes_at, place, sign, sign_how,
 };
-use crate::lang::error::Result;
+use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr};
 use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
+use crate::work_out::parse_with;
 
 /// What the second-order condition says a point of the curve is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +99,17 @@ impl ExactConstrained {
     pub fn method(&self) -> &'static str {
         self.methods.words()
     }
+}
+
+/// g = lhs − rhs of a constraint typed `lhs = rhs`,; `usage`
+/// is the message for anything that isn't an equation.
+pub(crate) fn constraint_expr(constraint: &str, defs: &Definitions, usage: &str) -> Result<Expr> {
+    let usage = || MathError::new(usage);
+    let (lhs, rhs) = constraint.split_once('=').ok_or_else(usage)?;
+    if rhs.contains('=') || lhs.trim().is_empty() || rhs.trim().is_empty() {
+        return Err(usage());
+    }
+    parse_with(&format!("({}) - ({})", lhs.trim(), rhs.trim()), defs)
 }
 
 /// f, g and their first and second partials.

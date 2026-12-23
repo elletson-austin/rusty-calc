@@ -70,3 +70,6 @@ info: (x, y, z) = (-1, 1, -1), f = 1: saddle
 info: (x, y, z) = (0, 0, 0), f = 0: min
 info: (x, y, z) = (1, -1, -1), f = 1: saddle
 info: (x, y, z) = (1, 1, 1), f = 1: saddle
+info: extrema on x^2 + y^2 + z^2 = 1, exact (isolation):
+info: (x, y, z) = (-sqrt(3)/3, -sqrt(3)/3, -sqrt(3)/3), f = -sqrt(3), λ = -sqrt(3)/2: min
+info: (x, y, z) = (sqrt(3)/3, sqrt(3)/3, sqrt(3)/3), f = sqrt(3), λ = sqrt(3)/2: max

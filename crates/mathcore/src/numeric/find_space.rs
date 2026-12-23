@@ -45,27 +45,29 @@ fn size(v: [f64; 3]) -> f64 {
     v[0].abs().max(v[1].abs()).max(v[2].abs())
 }
 
-/// J·step = g, by elimination with partial pivoting; `None` for a singular J.
-fn newton_step(mut j: [[f64; 3]; 3], mut g: [f64; 3]) -> Option<[f64; 3]> {
-    for column in 0..3 {
-        let pivot = (column..3).max_by(|&a, &b| j[a][column].abs().total_cmp(&j[b][column].abs()))?;
+/// J·step = g for a square system (`j`'s rows, as long as `g`), by elimination with partial
+/// pivoting; `None` for a singular J or a step that isn't finite.
+pub(crate) fn linear_step(mut j: Vec<Vec<f64>>, mut g: Vec<f64>) -> Option<Vec<f64>> {
+    let n = g.len();
+    for column in 0..n {
+        let pivot = (column..n).max_by(|&a, &b| j[a][column].abs().total_cmp(&j[b][column].abs()))?;
         if j[pivot][column] == 0.0 {
             return None;
         }
         j.swap(column, pivot);
         g.swap(column, pivot);
-        for row in column + 1..3 {
+        for row in column + 1..n {
             let factor = j[row][column] / j[column][column];
-            let upper = j[column];
+            let upper = j[column].clone();
             for (entry, above) in j[row].iter_mut().zip(upper) {
                 *entry -= factor * above;
             }
             g[row] -= factor * g[column];
         }
     }
-    let mut step = [0.0; 3];
-    for row in (0..3).rev() {
-        let known: f64 = (row + 1..3).map(|k| j[row][k] * step[k]).sum();
+    let mut step = vec![0.0; n];
+    for row in (0..n).rev() {
+        let known: f64 = (row + 1..n).map(|k| j[row][k] * step[k]).sum();
         step[row] = (g[row] - known) / j[row][row];
     }
     step.iter().all(|c| c.is_finite()).then_some(step)
@@ -144,7 +146,7 @@ fn newton(f: &[Compiled; 3], start: [f64; 3], g0: f64, ranges: [(f64, f64); 3]) 
         if size(g) == 0.0 {
             return inside(p, 1e-9).then_some((p, 0.0));
         }
-        let step = newton_step(j, g)?;
+        let step = linear_step(j.map(|row| row.to_vec()).to_vec(), g.to_vec())?;
         let next = [p[0] - step[0], p[1] - step[1], p[2] - step[2]];
         if !(next.iter().all(|c| c.is_finite()) && inside(next, 1.0)) {
             return None;

@@ -100,6 +100,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
     ... an indented equilibria under the system draws them
   extrema(f, g = c)        f's maxima and minima on the curve g = c in the view (Lagrange: (x, y), f, λ);
     ... approximate: extrema(x + y, x^2 + y^2 = 1); an indented extrema on x^2 + y^2 = 1 draws them
+    ... in x, y, z too: extrema(x + y + z, x^2 + y^2 + z^2 = 1)
   taylor(f, x, a, n)       f's Taylor polynomial around x = a to order n (at most 20), in powers of (x - a)
   expand(f)                f multiplied out: expand((x + 1)^2) is x^2 + 2*x + 1
   factor(f)                f factored over the fractions: factor(x^2 - 1) is (x - 1)*(x + 1)

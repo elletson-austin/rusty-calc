@@ -2166,3 +2166,30 @@ fn critical_points_of_hostile_functions_of_three_variables_are_bounded() {
         });
     }
 }
+
+#[test]
+fn constrained_extrema_of_hostile_functions_of_three_variables_are_bounded() {
+    let deep = format!("{}x*y*z{}", "sin(".repeat(60), ")".repeat(60));
+    let factors = (1..=8).map(|k| format!("(x + {k}*y + z)")).collect::<Vec<_>>().join("*");
+    let surfaces = [deep, factors, "x^200*y^200*z^200".to_string(), "x*y*z".to_string()];
+    let constraints = [
+        "x^2 + y^2 + z^2 = 1".to_string(),
+        "x*y*z = 0".to_string(),
+        "x^7*y + y^7*z + z^7*x = 1".to_string(),
+        "sin(x) + y + z = 0".to_string(),
+    ];
+    for f in &surfaces {
+        for g in &constraints {
+            let (f, g) = (f.clone(), g.clone());
+            on_stack(1 << 19, 60, move || {
+                let defs = mathcore::Definitions::default();
+                if let Ok(Some(search)) = mathcore::ConstrainedVolume::read(&f, &g, &defs) {
+                    let _ = search.exact();
+                    if search.cost() < 1e8 {
+                        let _ = search.find([(-10.0, 10.0); 3]);
+                    }
+                }
+            });
+        }
+    }
+}

@@ -174,3 +174,22 @@ fn a_search_too_slow_to_run_is_refused() {
     let id = doc.entries()[1].id;
     assert!(matches!(doc.reading_of(id).unwrap().item, Item::Error(ref m) if m.contains("too slow")));
 }
+
+#[test]
+fn extrema_answers_three_variables() {
+    let printed = |command: &str| -> Vec<String> {
+        let mut session = document::Session::default();
+        session.run_command(command);
+        session.log().iter().filter(|m| m.level == document::Level::Info).map(|m| m.text.clone()).collect()
+    };
+    let lines = printed("extrema(x + y + z, x^2 + y^2 + z^2 = 1)");
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(lines[0].starts_with("extrema on x^2 + y^2 + z^2 = 1, exact"), "{lines:?}");
+    assert!(lines[1].ends_with(": min") && lines[2].ends_with(": max"), "{lines:?}");
+    // f in two variables, a constraint in three
+    assert_eq!(printed("extrema(x + y, x^2 + y^2 + z^2 = 1)").len(), 3);
+    assert_eq!(
+        printed("extrema(x^2 + y^2 + z^2, x*y*z = 0)").first().map(|l| l.starts_with("extrema")),
+        Some(true)
+    );
+}

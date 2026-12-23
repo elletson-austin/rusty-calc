@@ -74,3 +74,32 @@ Choices: (a) over the **whole plane**, not the view's range (an exact answer is 
 - `critical(f)` in `document/src/critical_points.rs` tries `exact()` first. The existing document tests that printed `≈` for a polynomial surface now print the exact lines; the range test uses a surface with no exact method (`x² + y² − 2x + sin(xy)/10`). Regression log: two lines added for `critical(…)`.
 - **The subplot draws the exact points** (changed the same day, with constrained-extrema.md's "Exact extrema"): those inside the sampling window, a family enumerated over its indices −100 … 100 (`exact_points.rs`, `INDEX_WINDOW`; at most 100 points shown, the note says when cut), each classified exactly at its own indices (`critical_exact::exact_in_window`, `CriticalSurface::exact_in_window`); the numeric search draws when no exact method answers, and only then does the note say "approximate". The code shared with the extrema (the domain check, the family indices, signs, ordering) moved to `exact_points.rs`.
 - Not done: parameters (sliders) in f, non-real roots, a rigorous family check.
+
+## Three variables (built 2026-12-23)
+
+`critical(f)` for f(x, y, z): a function of three axes (its parameters in any order) or an
+expression in all of x, y and z. Checked against Stewart §14.7 (two variables) and the
+eigenvalue form of the second derivative test.
+
+- **Exact** (`cas/stationary.rs`, `solve_stationary3(equations, [x, y, z])`): up to four
+  equations. A factor is taken from each (at most `MAX_CASES` = 64 cases); in a case, one
+  equation is solved for one unknown (only roots that hold unconditionally; the equations in
+  fewest unknowns first), the roots go into the others, and what is left is in two unknowns:
+  a pair goes to the two-unknown solver, the other equations are checked at its points.
+  An equation that is 0 everywhere takes no part. The two-unknown answers are untouched.
+  It returns arrays of 3 (`Stationary3`), a type of its own rather than a Vec: the callers
+  know how many unknowns they have, and `equilibria.rs` keeps the two-unknown type.
+- **Numeric** (`numeric/find_space.rs`): Newton from 9³ = 729 seeds in the view's box, the
+  2D search's tolerances. The command refuses a search past `MAX_PLOT_COST`.
+- **Test** (`critical/space.rs`): the Hessian is symmetric, so Descartes' rule on its
+  characteristic polynomial λ³ − tλ² + sλ − d counts the positive and negative eigenvalues
+  exactly from the signs of t (trace), s (principal minors) and d (determinant), with no
+  eigenvalues worked out. Both signs present: saddle, even with a zero among them (the
+  brief said "a zero: the test fails"; indefinite with a zero is still provably a saddle).
+  All of one sign: min or max. A zero and the rest of one sign: test fails.
+- **Shown** as the command's lines only: `(x, y, z) = (1, 1, 1), f = 1: saddle`. There is no
+  subplot: a row `f(x, y, z) = …` draws nothing, so there is no row to put `critical points`
+  under (open, below).
+- **Not done.** Resultants in three unknowns (a case where no equation has unconditional
+  roots, like a sphere against two other curved surfaces, is can't tell and goes numeric);
+  dots in the 3D box; an editor row that shows the list in the display column.

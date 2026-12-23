@@ -116,6 +116,9 @@ pub use constrained::numeric::{
     CURVE_SAMPLES, ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, CurveExtremum, SingularPoint,
     constrained_word, curve_test_fails,
 };
+pub use constrained::space::{
+    ConstrainedVolume, ExactConstrainedSpace, ExactSpaceExtremum, SpaceExtrema, SpaceExtremum,
+};
 pub use critical::exact::{
     DrawnPoint, ExactCritical, ExactOutcome, ExactPoint, INDEX_TRIES, exact_critical, exact_in_window,
 };
