@@ -43,6 +43,8 @@ pub struct NumericRoots {
     pub roots: Vec<f64>,
     /// Whether there were more than `MAX_ROOTS` (the first ones are listed).
     pub truncated: bool,
+    /// Whether the equation also holds all along one or more intervals, not listed.
+    pub interval: bool,
 }
 
 impl fmt::Display for NumericRoots {
@@ -50,12 +52,19 @@ impl fmt::Display for NumericRoots {
         let x = &self.unknown;
         let range = format!("{} ≤ {x} ≤ {}", six_digits(self.lo), six_digits(self.hi));
         if self.roots.is_empty() {
-            return write!(f, "no roots found in {range}, approximate");
+            return if self.interval {
+                write!(f, "can't tell: the roots form an interval in {range}")
+            } else {
+                write!(f, "no roots found in {range}, approximate")
+            };
         }
         let listed: Vec<String> = self.roots.iter().map(|r| format!("{x} ≈ {}", shortened(*r))).collect();
         write!(f, "roots found in {range}, approximate: {}", listed.join(" or "))?;
         if self.truncated {
             write!(f, " (the first {} of more)", self.roots.len())?;
+        }
+        if self.interval {
+            write!(f, "; can't tell: some roots form an interval")?;
         }
         Ok(())
     }
@@ -192,6 +201,7 @@ fn equation_answer(
             hi: range.1,
             roots: scan.roots,
             truncated: scan.truncated,
+            interval: scan.interval,
         }))
     };
     // where the exact methods can't tell, or leave a factor unsolved, a range is searched
@@ -209,7 +219,9 @@ fn numeric_verdict(roots: NumericRoots) -> Verdict<Solved> {
     if roots.roots.is_empty() {
         return Verdict::CantTell(CantTell::outside_scope(roots.to_string()));
     }
-    let why = if roots.truncated {
+    let why = if roots.interval {
+        CantTell::outside_scope("some roots form an interval: they aren't listed")
+    } else if roots.truncated {
         CantTell::too_costly(format!("more than {} roots: the first ones are listed", roots.roots.len()))
     } else {
         CantTell::outside_scope(

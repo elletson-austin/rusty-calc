@@ -56,3 +56,22 @@ fn a_bad_range_is_none() {
     assert!(find_roots(&f, 2.0, 1.0).is_none());
     assert!(find_roots(&f, 0.0, f64::INFINITY).is_none());
 }
+
+/// A stretch where f is 0 is told apart from roots: its samples aren't listed, the isolated
+/// roots beside it are, and a root of high order (small, but sloping) is still one.
+#[test]
+fn an_interval_of_roots_is_said_not_listed() {
+    let scan = |text: &str| {
+        let f = compile(&p(text), &["x"]).unwrap();
+        find_roots(&f, -10.0, 10.0).unwrap()
+    };
+    for text in ["floor(x) - 2", "abs(x - 1) + abs(x + 1) - 2", "max(x, 0)"] {
+        let found = scan(text);
+        assert!(found.interval && found.roots.is_empty(), "{text}: {found:?}");
+    }
+    let mixed = scan("(floor(x) - 2)*(x + 5)");
+    assert!(mixed.interval && mixed.roots == [-5.0], "{mixed:?}");
+    for text in ["(cos(x) - x)^10", "x^20", "sin(5x)", "floor(x) - 0.5"] {
+        assert!(!scan(text).interval, "{text}");
+    }
+}

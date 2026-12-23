@@ -201,3 +201,20 @@ fn an_integral_with_no_answer_is_said_on_its_row() {
         assert!(matches!(doc.display_of(ids[i]), Some(Display::Error(_))), "{i}: {}", said(i));
     }
 }
+
+/// Roots that fill an interval are "can't tell" with that as the reason, not samples of it.
+#[test]
+fn roots_along_an_interval_are_said_not_listed() {
+    let said = |call: &str| {
+        let out = document::commands::run(&Document::default(), call);
+        out.messages.iter().map(|m| m.text.clone()).collect::<Vec<_>>().join(" | ")
+    };
+    assert_eq!(
+        said("solve(floor(t) = 2, t)"),
+        "solve(floor(t) = 2, t): can't tell: the roots form an interval in -10 ≤ t ≤ 10"
+    );
+    assert_eq!(
+        said("solve((floor(x) - 2)*(x + 5) = 0, x)"),
+        "solve((floor(x) - 2)*(x + 5) = 0, x): roots found in -10 ≤ x ≤ 10, approximate: x ≈ -5; can't tell: some roots form an interval"
+    );
+}

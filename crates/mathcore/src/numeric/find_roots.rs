@@ -15,6 +15,9 @@
 //! `MAX_ROOTS` roots kept. Approximate by nature: a root needs a sample either side of it,
 //! so two roots closer than a grid step with no dip to show it, or a touching root of
 //! f = xÂ² + 1e-12, can be missed or kept (that is what "approximate" in the answer says).
+//!
+//! Where f is 0 all along a stretch (`floor(x) − 2`), its samples are not listed as roots:
+//! `interval` says there is one. A stretch shorter than a grid step is one root or none.
 
 use crate::numeric::compile::Compiled;
 use crate::numeric::grid::linspace;
@@ -32,6 +35,26 @@ const NEWTON_STEPS: usize = 8;
 pub struct RootScan {
     pub roots: Vec<f64>,
     pub truncated: bool,
+    /// f is 0 all along one or more stretches of the range; the roots there aren't listed.
+    pub interval: bool,
+}
+
+/// A sample where f is 0 to the last bits: what an interval of roots is made of.
+const ZERO: f64 = 8.0 * f64::EPSILON;
+
+/// Which of the samples' gaps are part of an interval of roots: f is 0 at both ends and
+/// keeps that value between them (0 halfway, with no slope there). A root of high order is
+/// small at many samples but slopes between them; a step (`floor(x) − 2`) doesn't.
+fn flat_gaps(f: &Compiled, xs: &[f64], ys: &[f64]) -> Vec<bool> {
+    xs.windows(2)
+        .zip(ys.windows(2))
+        .map(|(x, y)| {
+            y.iter().all(|v| v.abs() <= ZERO) && {
+                let (value, slope) = f.eval_jvp(&[0.5 * (x[0] + x[1])], &[1.0]);
+                value.abs() <= ZERO && slope == 0.0
+            }
+        })
+        .collect()
 }
 
 /// The real roots of the one-input `f` in `lo..=hi`. `None` if the range isn't a finite
@@ -43,6 +66,7 @@ pub fn find_roots(f: &Compiled, lo: f64, hi: f64) -> Option<RootScan> {
     }
     let xs = linspace(lo, hi, SAMPLES);
     let ys: Vec<f64> = xs.iter().map(|&x| f.eval(&[x])).collect();
+    let flat = flat_gaps(f, &xs, &ys);
     let mut found: Vec<f64> = Vec::new();
     for i in 0..xs.len() {
         if ys[i] == 0.0 {
@@ -55,12 +79,19 @@ pub fn find_roots(f: &Compiled, lo: f64, hi: f64) -> Option<RootScan> {
             found.extend(touching(f, [xs[i - 1], xs[i], xs[i + 1]], [ys[i - 1], ys[i], ys[i + 1]]));
         }
     }
+    // no point of an interval of roots is a root to list
+    let on_interval = |r: &f64| {
+        let after = xs.partition_point(|x| x < r);
+        let touches = |gap: usize| flat.get(gap) == Some(&true) && xs[gap] <= *r && *r <= xs[gap + 1];
+        touches(after) || after.checked_sub(1).is_some_and(touches)
+    };
+    found.retain(|r| !on_interval(r));
     found.sort_by(f64::total_cmp);
     // the same root seen from both sides, a touching root and its neighbours
     found.dedup_by(|a, b| (*a - *b).abs() <= 1e-9 * (1.0 + b.abs()));
     let truncated = found.len() > MAX_ROOTS;
     found.truncate(MAX_ROOTS);
-    Some(RootScan { roots: found, truncated })
+    Some(RootScan { roots: found, truncated, interval: flat.contains(&true) })
 }
 
 /// The root in `[a, b]` where f goes from `fa` to `fb` (opposite signs): bisected, then
