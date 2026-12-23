@@ -278,8 +278,12 @@ pub(crate) fn arguments(args: Vec<Piece>) -> Math {
 
 /// A number: digits, a stacked fraction for `1/3`, `m × 10ⁿ` for `1e20`; `approx(x)` shows x.
 pub(crate) fn number(n: &Number) -> Piece {
-    let text = n.to_string();
-    let text = text.strip_prefix("approx(").and_then(|t| t.strip_suffix(')')).unwrap_or(&text);
+    written(&n.to_string())
+}
+
+/// A number as `number` shows it, from its text (`3/2`, `-1.5e-7`).
+pub(crate) fn written(text: &str) -> Piece {
+    let text = text.strip_prefix("approx(").and_then(|t| t.strip_suffix(')')).unwrap_or(text);
     let (negative, digits) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text),

@@ -152,6 +152,16 @@ impl Number {
         }
     }
 
+    /// An exact number that isn't whole, written as its fraction (`3/2`, not `1.5`): how it
+    /// prints where a decimal would read as a measurement, in an exponent or a logarithm.
+    #[must_use]
+    pub fn fraction_text(&self) -> Option<String> {
+        match self {
+            Number::Exact(q) if !q.is_integer() => Some(q.to_string()),
+            Number::Exact(_) | Number::Approx(_) => None,
+        }
+    }
+
     /// Whether this prints with a `/` (`1/3`), so it needs parentheses where a division
     /// would.
     pub(crate) fn prints_as_fraction(&self) -> bool {

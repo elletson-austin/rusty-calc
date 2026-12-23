@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use mathcore::{BinOp, Condition, Expr};
+use mathcore::{BinOp, Condition, Expr, Func};
 
 use crate::build::{self, Cond, Ctx, Piece};
 use crate::calls;
@@ -26,7 +26,27 @@ fn convert(ctx: &mut Ctx, expr: &Expr, depth: usize) -> Piece {
         Expr::Var(name) => ctx.name(name.as_str(), false),
         Expr::Neg(inner) => build::neg(go(ctx, inner, depth)),
         Expr::Bin(op, left, right) => binary(ctx, *op, left, right, depth),
-        Expr::Call(func, arg) => calls::call(func.name(), vec![go(ctx, arg, depth)]),
+        // an exact number in a logarithm is its fraction, as it prints: ln(3/2), not ln(1.5)
+        Expr::Call(func, arg) => {
+            let shown = go(ctx, arg, depth);
+            let fraction = match &**arg {
+                Expr::Num(n) if matches!(func, Func::Ln | Func::Log) => n.fraction_text(),
+                Expr::Num(_)
+                | Expr::Const(_)
+                | Expr::Var(_)
+                | Expr::Neg(_)
+                | Expr::Bin(..)
+                | Expr::Call(..)
+                | Expr::Call2(..)
+                | Expr::Diff(..)
+                | Expr::Integrate { .. }
+                | Expr::RootSum { .. }
+                | Expr::Sum { .. }
+                | Expr::Piecewise { .. }
+                | Expr::Guarded(..) => None,
+            };
+            calls::call(func.name(), vec![fraction.map_or(shown, |t| build::written(&t))])
+        }
         Expr::Call2(func, a, b) => {
             let args = vec![go(ctx, a, depth), go(ctx, b, depth)];
             calls::call(func.name(), args)

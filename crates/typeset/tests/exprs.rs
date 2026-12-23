@@ -93,3 +93,9 @@ fn exprs_show_rootsum_integrals_and_vectors() {
     let shown = flat(&from_expr(&i, &none));
     assert!(shown.contains('∫'), "{shown}");
 }
+
+#[test]
+fn exprs_show_a_logs_exact_argument_as_a_fraction() {
+    assert_eq!(shown("ln(1.5)"), "ln({3}/{2})");
+    assert_eq!(shown("ln(x)"), "ln x");
+}

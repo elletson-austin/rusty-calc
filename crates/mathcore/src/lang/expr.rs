@@ -429,11 +429,9 @@ pub(crate) fn to_text(expr: &Expr, parent_prec: u8) -> String {
             let (left, right) = if *op == BinOp::Pow {
                 // an exact fractional exponent is a fraction, `x^(1/4)`, even where it has a
                 // finite decimal: `x^0.25` reads as a measurement, not as a root
-                let exponent = match &**right {
-                    Expr::Num(Number::Exact(q)) if !q.is_integer() => {
-                        format!("({}/{})", q.numer(), q.denom())
-                    }
-                    other => to_text(other, prec),
+                let exponent = match fraction(right) {
+                    Some(text) => format!("({text})"),
+                    None => to_text(right, prec),
                 };
                 (to_text(left, prec + 1), exponent) // right-associative
             } else {
@@ -449,6 +447,10 @@ pub(crate) fn to_text(expr: &Expr, parent_prec: u8) -> String {
         Expr::Call(Func::Factorial, arg) => {
             let nested = matches!(**arg, Expr::Call(Func::Factorial, _));
             format!("{}!", wrap(to_text(arg, POSTFIX_PRECEDENCE), nested))
+        }
+        // an exact number in a logarithm is its fraction too: `ln(3/2)`, not `ln(1.5)`
+        Expr::Call(func @ (Func::Ln | Func::Log), arg) => {
+            format!("{}({})", func.name(), fraction(arg).unwrap_or_else(|| to_text(arg, 0)))
         }
         Expr::Call(func, arg) => format!("{}({})", func.name(), to_text(arg, 0)),
         Expr::Call2(func, a, b) => format!("{}({}, {})", func.name(), to_text(a, 0), to_text(b, 0)),
@@ -469,6 +471,13 @@ pub(crate) fn to_text(expr: &Expr, parent_prec: u8) -> String {
             wrap(guarded_text(to_text(value, 0), conditions), parent_prec > 0)
         }
     }
+}
+
+/// The fraction of an exact number that isn't whole (`Number::fraction_text`). Out of
+/// `to_text`'s frame.
+#[inline(never)]
+fn fraction(expr: &Expr) -> Option<String> {
+    if let Expr::Num(n) = expr { n.fraction_text() } else { None }
 }
 
 /// `value {…}{…}`. Out of `to_text`'s frame, which every level of a tree takes.

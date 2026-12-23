@@ -248,8 +248,8 @@ fn simplifying_a_reduced_form_again_changes_nothing() {
 #[test]
 fn logs_of_positive_numbers_combine() {
     assert_eq!(s("ln(2) + ln(3)"), "ln(6)");
-    assert_eq!(s("ln(0.5)/2 - ln(1/3)/2"), "ln(1.5)/2");
-    assert_eq!(s("ln(2) - ln(3)"), "-ln(1.5)");
+    assert_eq!(s("ln(0.5)/2 - ln(1/3)/2"), "ln(3/2)/2");
+    assert_eq!(s("ln(2) - ln(3)"), "-ln(3/2)");
     assert_eq!(s("x + ln(2) + ln(3)"), "x + ln(6)");
     assert_eq!(s("ln(8) - 3*ln(2)"), "0");
     assert_eq!(s("ln(1/2) + ln(1/3)"), "-ln(6)");

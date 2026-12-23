@@ -975,7 +975,7 @@ fn definite_integrals_of_rational_functions() {
     assert_eq!(definite_of("1/(1 + x^2)", "0", "1"), "pi/4");
     assert_eq!(definite_of("1/(x^2 + 1)", "-sqrt(3)", "sqrt(3)"), "2*pi/3");
     assert_eq!(definite_of("(x^4 + 1)/(x^2 + 1)", "-1", "1"), "pi - 4/3");
-    assert_eq!(definite_of("1/(x^2 - 1)", "2", "3"), "ln(1.5)/2"); // ln(3/2)/2
+    assert_eq!(definite_of("1/(x^2 - 1)", "2", "3"), "ln(3/2)/2");
     // x² − x + 1 is [0, 3] to the intervals over [−1, 1]: Sturm's theorem says no root
     assert_eq!(definite_of("1/(x^2 - x + 1)", "-1", "1"), "pi*sqrt(3)/3");
     assert_eq!(definite_of("1/(x^2 - x + 1)", "1", "-1"), "-pi*sqrt(3)/3");

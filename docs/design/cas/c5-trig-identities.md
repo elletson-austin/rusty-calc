@@ -66,13 +66,13 @@ Checked by: `mathcore/tests/simplify.rs` (the C5 section), `properties.rs`
 
 ## Logs of exact numbers
 
-Added the same day: `∫₂³ 1/(x² − 1)` printed `-ln(1/3)/2 + ln(0.5)/2`; it's `ln(1.5)/2`.
+Added the same day: `∫₂³ 1/(x² − 1)` printed `-ln(1/3)/2 + ln(0.5)/2`; it's `ln(3/2)/2` (a log's exact argument prints as a fraction).
 The same place as the trig identity (`cas/logs.rs`, called from `identities.rs`'s walk).
 
 **Normal form** (chosen while building, for the user's review): the terms of a sum that are an
 exact fraction times ln r, r an exact positive number, become one term g·ln P: g the gcd of
 the fractions, P the product of the rᵢ^(aᵢ/g), and P ≥ 1 (the sign goes to g). So
-`ln(2)/2 + ln(3)/3` is `ln(72)/6`, `ln(2) - ln(3)` is `-ln(1.5)`, `ln(8) - 3*ln(2)` is 0.
+`ln(2)/2 + ln(3)/3` is `ln(72)/6`, `ln(2) - ln(3)` is `-ln(3/2)`, `ln(8) - 3*ln(2)` is 0.
 `log` is the natural log here, so it combines too and prints as `ln`.
 
 Left apart: a single log (`3*ln(2)`, `ln(1/3)`), logs of anything with a variable (ln x +
@@ -82,7 +82,7 @@ bounds: 32 terms, exponents to 64, P about 64 bits (so the number printed stays 
 
 Checked by: `simplify.rs` (the logs section), `properties.rs`
 (`combined_logs_keep_the_value`), `stress.rs` (`combining_logs_is_bounded`), regression
-lines; one answer in `integrate.rs` changed to `ln(1.5)/2`.
+lines; one answer in `integrate.rs` changed to `ln(3/2)/2`.
 
 **Cost on deep nests** (found by the full tier's
 `the_jacobian_path_of_the_hessian_determinant_fits_half_the_stack` after the merge): every
