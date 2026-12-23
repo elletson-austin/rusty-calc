@@ -43,12 +43,13 @@ pub fn pieces_of(math: &Math) -> Vec<Math> {
         let breaks_before = matches!(
             &part,
             Math::Atom(atom) if matches!(atom.kind, AtomKind::Operator | AtomKind::Relation)
-                && matches!(atom.text.as_str(), "+" | "\u{2212}" | "-" | "=" | "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2260}")
+                && matches!(atom.text.as_str(), "+" | "\u{2212}" | "-" | "=" | "\u{2248}" | "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2260}")
+                || atom.kind == AtomKind::Upright && atom.text.starts_with("or ")
         );
         let breaks_after = matches!(
             &part,
             Math::Atom(atom) if matches!(atom.kind, AtomKind::Punct | AtomKind::Upright)
-                && (atom.text.trim_end().ends_with(',') || atom.text.trim_end().ends_with(';'))
+                && atom.text.trim_end().ends_with([',', ';', ':'])
         );
         if pieces.is_empty() || breaks_before || after_break {
             pieces.push(Vec::new());
@@ -64,8 +65,43 @@ pub fn pieces_of(math: &Math) -> Vec<Math> {
 fn flatten(math: &Math, out: &mut Vec<Math>) {
     match math {
         Math::Row(parts) => parts.iter().for_each(|p| flatten(p, out)),
+        // words are one atom: cut into phrases, so a sentence can break between them
+        Math::Atom(atom) if atom.kind == AtomKind::Upright => {
+            out.extend(phrases(&atom.text).map(|p| Math::atom(AtomKind::Upright, p)));
+        }
         other => out.push(other.clone()),
     }
+}
+
+/// `text` cut after a comma, semicolon or colon and before the word "or";
+/// the parts joined are `text`.
+fn phrases(text: &str) -> impl Iterator<Item = &str> {
+    let mut cuts = vec![0];
+    for (at, _) in text.match_indices(' ') {
+        let (before, after) = (&text[..at], &text[at + 1..]);
+        if before.ends_with([',', ';', ':']) || after.starts_with("or ") {
+            cuts.push(at + 1);
+        }
+    }
+    cuts.push(text.len());
+    cuts.into_iter().collect::<Vec<_>>().windows(2).map(|w| &text[w[0]..w[1]]).collect::<Vec<_>>().into_iter()
+}
+
+/// A piece too wide for a line of its own cut into its words (a long sentence, or the
+/// terms of a polynomial written out in words): each word with the space after it.
+#[must_use]
+pub fn words_of(piece: &Math) -> Vec<Math> {
+    let mut parts = Vec::new();
+    flatten(piece, &mut parts);
+    parts
+        .into_iter()
+        .flat_map(|part| match part {
+            Math::Atom(atom) if atom.kind == AtomKind::Upright => {
+                atom.text.split_inclusive(' ').map(|word| Math::atom(AtomKind::Upright, word)).collect()
+            }
+            other => vec![other],
+        })
+        .collect()
 }
 
 /// The words a plot's label starts with when it isn't a plain graph (`contour z = x*y`).
@@ -386,6 +422,15 @@ mod tests {
             pieces_of(&math(&["solve(x + y = 3, x - y = 1, x, y)"], 0)).iter().map(flat).collect();
         assert!(pieces.iter().any(|p| p.ends_with(',')), "{pieces:?}");
         assert_eq!(pieces_of(&Math::atom(AtomKind::Ident, "x")).len(), 1);
+    }
+
+    #[test]
+    fn a_sentence_breaks_at_its_commas_colons_and_ors_and_at_last_between_words() {
+        let words = Math::atom(AtomKind::Upright, "roots found, approximate: x ≈ 1 or x ≈ 2");
+        let phrases: Vec<String> = pieces_of(&words).iter().map(flat).collect();
+        assert_eq!(phrases, ["roots found, ", "approximate: ", "x ≈ 1 ", "or x ≈ 2"]);
+        let singles: Vec<String> = words_of(&pieces_of(&words)[0]).iter().map(flat).collect();
+        assert_eq!(singles, ["roots ", "found, "]);
     }
 
     #[test]

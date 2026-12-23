@@ -347,3 +347,14 @@ The column shows what was written, so a negated factor after a sign keeps its pa
 result an exact exponent that isn't whole is its fraction (x^(¼), as a small stacked
 fraction), as the text prints it; not a fourth root, since no convention here asks for one.
 An exponent the user typed as `0.25` shows as typed.
+
+## Wrapping words (round 26, as built)
+
+Solve answers that are words (numeric roots, can't tell), a list's "found in" header and a
+point's sentence were one upright atom, so they shrank and clipped. `display_math::pieces_of`
+now cuts upright words after a comma, semicolon or colon and before "or" (and before `≈`
+between cells); a piece too wide for an indented line is cut between its words (`words_of`),
+in the same `display_column::wrapped`. A cell holds at most 48 lines (`MAX_CELL_LINES`, a
+list's rows together; it was 12, which a wrapped list reached after a few points); a row
+still wraps to at most 12. A numeric answer's range prints to six digits (the view's ends
+printed with 17). Screenshot `a_long_solve_answer_wraps`.

@@ -48,7 +48,7 @@ pub struct NumericRoots {
 impl fmt::Display for NumericRoots {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let x = &self.unknown;
-        let range = format!("{} ≤ {x} ≤ {}", format_number(self.lo), format_number(self.hi));
+        let range = format!("{} ≤ {x} ≤ {}", six_digits(self.lo), six_digits(self.hi));
         if self.roots.is_empty() {
             return write!(f, "no roots found in {range}, approximate");
         }
@@ -59,6 +59,12 @@ impl fmt::Display for NumericRoots {
         }
         Ok(())
     }
+}
+
+/// An end of the searched range to six significant digits, as the point lists print theirs
+/// (a view's ends have all of an f64's digits).
+fn six_digits(value: f64) -> String {
+    format_number(format!("{value:.5e}").parse().unwrap_or(value))
 }
 
 /// `value` to ten significant digits, as short as it goes (`0.7390851332`, `-3`, `1e-20`).

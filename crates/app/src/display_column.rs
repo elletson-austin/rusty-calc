@@ -7,7 +7,7 @@ use eframe::egui;
 
 use typeset::{AtomKind, Layout, Math};
 
-use crate::display_math::{list_rows, math_of, pieces_of};
+use crate::display_math::{list_rows, math_of, pieces_of, words_of};
 use crate::messages::{self, Severity};
 use crate::typeset_paint::Typeface;
 
@@ -28,20 +28,38 @@ const CAPTION_COLOR: egui::Color32 = egui::Color32::from_gray(135);
 const INDENT: f32 = 18.0;
 const LINE_GAP: f32 = 4.0;
 const MAX_LINES: usize = 12;
+/// The most lines a cell holds: a list is many displays, each wrapped to `MAX_LINES`.
+const MAX_CELL_LINES: usize = 48;
 
 /// `math` laid out in `width`: on one line when it fits, else broken between its pieces
-/// (`pieces_of`: before `+`, `−`, `=`, after commas), each line filled as far as it goes.
+/// (`pieces_of`: before `+`, `−`, `=`, after commas; a sentence too long for a line between
+/// its words), each line filled as far as it goes.
 /// A piece too wide for a line alone shrinks to `MIN_SIZE`, then clips (the old behavior).
 fn wrapped(typeface: &Typeface, math: &Math, width: f32) -> Vec<Layout> {
     let whole = typeface.layout(math, TEXT_SIZE);
-    let pieces = pieces_of(math);
-    if whole.width <= width || pieces.len() < 2 {
+    if whole.width <= width {
+        return vec![whole];
+    }
+    // the pieces and their widths; one too wide for an indented line of its own is cut into
+    // its words, when it has some (a sentence; a header's numbers)
+    let mut pieces = Vec::new();
+    for piece in pieces_of(math) {
+        let piece_width = typeface.layout(&piece, TEXT_SIZE).width;
+        if piece_width <= width - INDENT {
+            pieces.push((piece, piece_width));
+        } else {
+            pieces.extend(words_of(&piece).into_iter().map(|word| {
+                let width = typeface.layout(&word, TEXT_SIZE).width;
+                (word, width)
+            }));
+        }
+    }
+    if pieces.len() < 2 {
         return vec![typeface.layout_within(math, TEXT_SIZE, MIN_SIZE, width)];
     }
     let mut lines: Vec<Vec<Math>> = vec![Vec::new()];
     let mut filled = 0.0_f32;
-    for piece in pieces {
-        let piece_width = typeface.layout(&piece, TEXT_SIZE).width;
+    for (piece, piece_width) in pieces {
         let room = if lines.len() == 1 { width } else { width - INDENT };
         let can_break = !lines.last().is_some_and(Vec::is_empty) && lines.len() < MAX_LINES;
         if can_break && filled + piece_width > room {
@@ -95,7 +113,7 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, width: f32, display: &Display, capt
                     let lines = wrapped(&typeface, row, width - 2.0 * PAD);
                     lines.into_iter().enumerate().map(|(i, line)| (line, i > 0))
                 })
-                .take(MAX_LINES)
+                .take(MAX_CELL_LINES)
                 .collect();
             let caption = caption.map(|text| {
                 let math = caption_math(text);

@@ -1908,3 +1908,18 @@ fn cant_tell_answers_are_rows_with_their_reason() {
     let shot = shot(&mut harness, "cant_tell_rows", 1.0);
     assert!(shot.pixels.len() > 1);
 }
+
+/// A long `solve` answer, a searched one's "found in" line and a point's can't tell wrap at
+/// their commas, "or"s and signs, a sentence with none between its words.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_long_solve_answer_wraps() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "solve(cos(t) = t/10, t)\nsolve(x^4 - 10x^2 + 1 = 0, x)\n\
+                    solve(u*v = 1, u + v = 3, u, v)\nu' = v, v' = cos(u) - u/10\n    equilibria\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy"]);
+        shot(&mut harness, "editor_long_solve_wraps", scale);
+    }
+}
