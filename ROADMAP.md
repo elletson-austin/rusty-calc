@@ -19,7 +19,7 @@ What each front offers next, alphabetically (details under "Fronts"):
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
   non-answer giving a true reason. Next: V-reason's audit, then V1 interval Newton.
 - **D, derivatives:** D2 (round 11), D2b (round 19); D3–D5 (2026-12-23): floor/ceil
-  guarded, min/max differentiate, `implicitdiff`. Next: second-order duals, measured first.
+  guarded, min/max differentiate, `implicitdiff`. Next: D6, root sums whose polynomial moves.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** O7/O8 done; O9 done (round 23: `verdict.md`, organization.md
@@ -109,10 +109,12 @@ details are.
   - **D5**: implicit differentiation, `implicitdiff(F, x, y)` = −F_x/F_y guarded by
     F_y ≠ 0 (the implicit function theorem's own condition), written out while parsing like
     `hessdet`; `derivatives/implicit.rs`, `tests/implicit.rs`.
-- Next: second-order duals (hessdet's values without the symbolic form; also truncated
-  Taylor, which a series engine needs), measured first as D2 was. Open: `Dual<Interval>`
-  for V1 and the layering it raises; a root sum whose polynomial moves (the same theorem as
-  D5); derivatives of shaped values, for the linear algebra course.
+- Next: **D6**, a root sum whose polynomial moves — `diff_root_sum` refuses it today ("its
+  roots move"), where D5's own theorem gives it: p(t, x) = 0 defines t(x), so
+  dt/dx = -p_x/p_t and d/dx of the sum is the sum of f_x + f_t·(-p_x/p_t). Not second-order
+  duals (the user's call, 2026-12-23): off this front's path for now. Also open:
+  `Dual<Interval>` for V1 and the layering it raises (`confidence.md` §5); derivatives of
+  shaped values (d/dθ of R(θ), Jacobi's formula), for the linear algebra course.
 - Touches: mathcore (numeric/, cas/calculus.rs, lang/condition.rs, derivatives/), render
   (arrows, readout), typeset (`∉ ℤ`), app (the editor's colouring).
 

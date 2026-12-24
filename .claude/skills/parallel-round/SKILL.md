@@ -7,9 +7,18 @@ description: Run a round of parallel work on rusty-calc. Claude coordinates; wor
 
 The user talks only to you, the coordinator. You split the work, brief one worktree subagent per task, review and test each branch, and merge to main **once the gates pass, without asking**. Then you give one summary. Ask the user only about real design questions. Built from round 1 (2026-12-03: C4b, the Risch speed-up and O8e, all merged). Each rule below fixes something that cost time then.
 
+## 0. The machine
+
+Linux (Arch), repo at `/home/DoubleAA/Coding/GitHub/rusty-calc`. This skill was written on
+a Windows machine and the platform facts were corrected on 2026-12-23; anything still
+reading as Windows-only is marked so. The GPU is an RX 9070 XT on RADV — its "not a
+conformant Vulkan implementation" line on every GPU test run is Mesa's and is harmless.
+`crates/app/tests/output/` is gitignored and `screens.rs` makes it now, so a fresh
+worktree no longer fails every screenshot test.
+
 ## 1. Before starting agents
 
-- The session's folder must be the repo root, `C:\Coding\vibecoded-slop\rusty-calc`, or `isolation: "worktree"` fails (the parent folder isn't a git repo). A command that ends outside the repo resets the folder, so `cd` back right before each spawn.
+- The session's folder must be the repo root, `/home/DoubleAA/Coding/GitHub/rusty-calc`, or `isolation: "worktree"` fails (the parent folder isn't a git repo). A command that ends outside the repo resets the folder, so `cd` back right before each spawn.
 - Commit all outstanding work. Worktrees won't see uncommitted changes.
 - Worktrees start at **`origin/main`**, not local main (round 6: all three began at the
   last push, a round behind). Push main first, with the user's OK, or tell each agent in
@@ -58,7 +67,8 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
    - screenshot tests only if the UI or render changed
    - tests for any new math
 6. **Machine notes.**
-   - There's no Python here.
+   - `python3` is here and is the tidy way to do a multi-file edit; it was not on the
+     Windows machine this skill was written on, where several notes below come from.
    - Bash heredocs mangle Rust, so use Write/Edit.
    - Scratch tests go in `crates/mathcore/tests/zz_scratch.rs` and are deleted before committing. The public API: `mathcore::{parse, diff, compile, antiderivative}`.
    - clippy.toml bans clocks, so temporary timing code must never be committed.
@@ -106,7 +116,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 The expensive checks run **once per round**, on everything combined, and only here. The agents ran just the fast ones.
 
 ```
-R=/c/Coding/vibecoded-slop/rusty-calc
+R=/home/DoubleAA/Coding/GitHub/rusty-calc
 git -C $R worktree add --detach .claude/worktrees/check-round main
 mkdir -p .claude/worktrees/check-round/crates/app/tests/output   # gitignored; screenshots fail without it
 # in that worktree, for each reviewed branch in the announced order:
@@ -123,7 +133,8 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
 
 - Conflicts are mostly two branches appending at the same place (HELP, `mod` lines,
   `tests/layers.rs`'s rank array, the end of properties.rs and stress.rs): keep both. The
-  files are CRLF, so a multi-line regex misses; strip the marker lines one by one. When
+  files were CRLF on the old Windows machine, where a multi-line regex missed them; they
+  are LF now, so a script can take a whole conflict at once. When
   both sides end at the same closing `}`, git puts it after the conflict: put one back
   between the two blocks. How many braces go back depends on the nesting (round 22: a
   script that put one back each time dropped a `for` loop's `}`), so compile after every
@@ -139,15 +150,16 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
   branch's tip in the scratch worktree (main passing rules out load), and both agents
   fixed theirs at the cause. Also check simplify's idempotence: F's cancel left a fraction
   a second pass finished (`roots_of_powers_keep_the_value`, 20k only).
-- `link.exe` exit 1102 (out of memory) while an agent's `cargo mutants` or other builds
-  run: the full tier with `-j 4` (or `-j 2` for the app's binaries) links; not a code bug.
+- (Windows only, kept for the record) `link.exe` exit 1102 (out of memory) while an
+  agent's `cargo mutants` or other builds run: the full tier with `-j 4` (or `-j 2` for
+  the app's binaries) links; not a code bug.
 - Check `git status` before a `git checkout` in the scratch worktree: a failed proptest
   writes its seed to `properties.proptest-regressions` and the checkout is refused, so a
   "main" run silently ran the merge result (round 26).
 - If the expensive checks fail, find the branch at fault by running that one test at each branch's commit in the scratch worktree, then fix it or leave that branch out.
 - After a lint or attribute branch, run `cargo clippy --fix --allow-dirty --all-targets --all-features -p mathcore -p document -p render` for the functions the other branches added, and commit that separately.
 - A branch that only reaches main after a later round's checks is fine. Don't run a second full pass for one late branch: include it in the next round.
-- Afterwards, remove your `check-*` worktrees, from the repo root: `cd` into the scratch worktree moves the session there, and Windows then refuses the removal ("Permission denied", leaving a half-removed folder for `git worktree prune` and `rm -rf`). The `agent-*` worktrees are locked by Claude Code, which cleans them up, so don't force-remove them.
+- Afterwards, remove your `check-*` worktrees, from the repo root: `cd` into the scratch worktree moves the session there, and on Windows the removal was then refused ("Permission denied", leaving a half-removed folder for `git worktree prune` and `rm -rf`); on Linux it works, but running it from the root is still the habit to keep. The `agent-*` worktrees are locked by Claude Code, which cleans them up, so don't force-remove them.
 - Stage named paths only. Never use `git add -A` or `.`, because `.ua/` and `graphify-out/` are untracked.
 
 ## 7. A failure during the merge checks
