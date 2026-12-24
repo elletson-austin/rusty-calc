@@ -366,12 +366,13 @@ fn by_resultants(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<Vec<[Expr; 2]>
                 [(x.to_string(), px.clone()), (y.to_string(), py.clone())].into_iter().collect();
             let mut both = true;
             for e in [g, h] {
-                match is_zero_exactly(&substitute_all(e, &at)?)? {
+                let value = substitute_all(e, &at)?;
+                match is_zero_exactly(&value)? {
                     Some(true) => {}
                     Some(false) => both = false,
-                    None => {
-                        return Err(CantTell::outside_scope("a candidate point that can't be decided").into());
-                    }
+                    // A candidate point stands or falls on whether the equation is 0
+                    // there: the reason is that zero test's (§4.4).
+                    None => return Err(CantTell::cannot_decide_zero(&value).into()),
                 }
             }
             if both {
@@ -464,7 +465,7 @@ fn cases(equations: &[Expr]) -> Stopped<Vec<Vec<Expr>>> {
             match is_zero_exactly(e)? {
                 Some(true) => continue,
                 Some(false) => return Ok(Vec::new()),
-                None => return Err(CantTell::outside_scope("a number that can't be decided").into()),
+                None => return Err(CantTell::cannot_decide_zero(e).into()),
             }
         } else {
             match factors_unless_zero(e)? {
@@ -677,11 +678,17 @@ fn holds_at(e: &Expr, point: &[Expr; 2], u: &Unknowns<'_>) -> Stopped<bool> {
     }
     let mut answer = None;
     for t in tried {
-        let here = is_zero_exactly(&t)?;
-        if here.is_none() || answer.is_some_and(|a| Some(a) != here) {
-            return Err(CantTell::outside_scope("an equation that can't be decided at a point").into());
+        // Two different failures, so two different reasons: a zero test nothing can
+        // settle (§4.4), or samples of a family that disagree, which is only unbuilt.
+        let Some(here) = is_zero_exactly(&t)? else {
+            return Err(CantTell::cannot_decide_zero(&t).into());
+        };
+        if answer.is_some_and(|a| a != here) {
+            return Err(
+                CantTell::outside_scope("a family that holds at some of its whole numbers only").into()
+            );
         }
-        answer = here;
+        answer = Some(here);
     }
     Ok(answer == Some(true))
 }

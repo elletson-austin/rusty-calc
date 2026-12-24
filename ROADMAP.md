@@ -16,6 +16,8 @@ What each front offers next, alphabetically (details under "Fronts"):
 - **C, the CAS:** guards by intervals (round 20); C5 identities (`cas/c5-trig-identities.md`:
   rounds 22, 24, 25); rational sums cancel (rounds 25, 26); C4l (round 26). Next: Hensel
   lifting for parameter factors of degree ≥ 3. Open: 16–38 digits?
+- **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
+  non-answer giving a true reason. Next: V-reason's audit, then V1 interval Newton.
 - **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals;
   D2b (round 19): div/curl past 256 points built once. Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
@@ -376,3 +378,35 @@ write-up is `vectors-matrices.md` (decided 2026-12-04): slices 9c–9f, then D2.
 lines, dragging a named point ("9c as built"). 9d done 2026-12-05 (round 10): matrices
 as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B`, `A*v`,
 `det`, `inverse`, `transpose`, `rref`, `rank`, `A[i, j]`; "9d as built"). Next: 9e.
+
+**V: Confidence in an answer** (opened 2026-12-23, the user) → `docs/design/confidence.md`
+- What it is: every answer the program gives is one it has checked, and every question it
+  cannot answer comes back with a true, specific reason. Extends O9a's `Verdict` from "says
+  which kind it is" to "has been checked" and "is telling the truth about why". Formal
+  methods only where they are cheap; the scope fence is `confidence.md` §6 (no proof
+  kernel, no CAD past two variables, no verifying mathcore itself).
+- Three legs: **soundness**, re-checking an answer against its input with simpler code than
+  produced it (`diff` checks Risch's antiderivative, factors multiply back, substitution
+  checks roots, critical points, Lagrange points and equilibria — the catalogue is §3, and
+  `cas/modular.rs` already practises it for unlucky primes); **completeness**, V1 interval
+  Newton/Krawczyk turning numeric roots from "found some" into `Coverage::All` (§5, mostly
+  built already: `enclose.rs` evaluates over intervals, `calculus.rs` gives f′, Sturm gives
+  an independent count); **honesty**, auditing O9a's reasons for coverage and truthfulness
+  (§4, half built; O9b's report is the metric).
+- The answer type itself: `verdict-structure.md` (four defects, and where reasons die on
+  the way out). Measured 2026-12-23: `Reason::Undecidable`/`Unknown` are never constructed,
+  so a Richardson-class question is told "not built here (yet)", which is false; 79 refusals
+  carry a free-text `detail: String`; 41 `Option`-returning answer paths in `cas/`.
+- Done 2026-12-23: `Undecidable`/`Unknown` reachable. `CantTell::cannot_decide_zero` picks
+  a zero test's reason from what the number is built from (Richardson's class; Schanuel for
+  exp/ln or π with e; decidable-but-unbuilt for the algebraic, π alone and e alone), used by
+  `stationary.rs`'s three "can't be decided" sites. Before it a Richardson-class question
+  was told "decidable, but not built here (yet)", every word of which was false
+  ("4.4 as built"). Gap left: Γ, erf, Bessel, floor, inverse trig have no procedure and no
+  theorem, so they keep `OutsideScope`.
+- Next: the refusals file (refusals as specified test data: the net, and the metric — a
+  line moving to the answers file is "more solved", a sharper reason is "better reasons"),
+  then `Rigour`; V1 (`cas/certify.rs`) after.
+- Open (the user's call): checks at runtime or in the suite only; a failed check panics or
+  degrades to `CantTell`; whether `simplify` is refuting-only forever (Richardson).
+- Touches: mathcore (every module that answers), document (the rows that show reasons).

@@ -1,0 +1,331 @@
+# Front V: confidence in an answer, and honesty when there isn't one
+
+Status: front opened 2026-12-23 (the user) · Front: V · Touches: mathcore (every module that answers), document (the rows that show answers and reasons)
+Dates: opened 2026-12-23; V1 accepted in principle 2026-12-23
+Checked by: nothing yet. V1 would be checked by a new `mathcore/tests/certify.rs`; the
+checks of §3 by `mathcore/tests/properties.rs` and each feature's own file; §4's coverage
+by `mathcore/tests/completeness.rs` (O9b's report, which becomes this front's metric).
+
+The front that makes answers trustworthy. Two halves, from the user's statement of it
+(§1): **every answer the program gives should be one it has checked**, and **every
+question it cannot answer should come back with a true and specific reason**. The means
+are whatever is cheap — formal methods where they happen to be cheap and useful, ordinary
+re-checking everywhere else, which is most places.
+
+Extends [verdict.md](verdict.md) (O9a, which built the answer type) from "every answer
+says which kind it is" to "every answer of the first kind has been checked, and every
+answer of the third kind is telling the truth about why".
+
+## 1. What this front is (the user, 2026-12-23)
+
+> "I want a new front **verdict** that focuses on verification of an answer, or the reason
+> as to why the program cannot produce an answer. … I want it where it is cheap to get it
+> and where it is useful. … I want to have the utmost of confidence as to what the program
+> answers and I want it to be honest when it can't get an answer."
+
+And, explicitly, what this front is **not**:
+
+> "Formal verification is kind of an endless hole that will limit the scope to an extreme
+> degree. … I do not want it to be the heart of the program. … Horse-shoeing formal
+> verification into parts of mathcore I feel might help confidence in the answers but it is
+> not the end goal."
+
+**Correction to an earlier draft of this file** (which was at `cas/verification.md` and is
+deleted): it recorded "formal verification is the heart of this project" as the direction.
+That was a misreading and the user has withdrawn the phrasing. Formal verification is a
+**technique used where it is cheap**, not the goal; the goal is confidence and honesty.
+The scope fence is §6, and it exists because the earlier draft did not have one.
+
+### The three legs
+
+Separating these keeps the front cheap, because they have very different costs:
+
+| Leg | The claim | Cost |
+|---|---|---|
+| **Soundness** (§3) | every answer shown is right | **cheap** — almost free, and mostly not built |
+| **Completeness** (§5) | the answers shown are all of them | moderate — V1 buys it for roots |
+| **Honesty** (§4) | every non-answer says truly why | cheap — O9a built the type; coverage is the work |
+
+Soundness is the bulk of the value and nearly all of the bargain. It comes first.
+
+## 2. Why this is cheap: check the answer, not the method
+
+The distinction that keeps this front from becoming the endless hole:
+
+- **A priori** — prove the *method* always correct, or decide a question that is
+  undecidable in general. Unbounded effort, and the thing the user is right to refuse.
+- **A posteriori** — check *this particular answer* against *this particular input*, with
+  code simpler than the code that produced it. Bounded, per-answer, and usually trivial.
+
+Front V is a posteriori. §6 fences off the rest.
+
+**The bargain, in one line: the hardest algorithm in the project has the cheapest check.**
+`cas/risch/` is sixteen files implementing a decision procedure; verifying its answer is
+`diff` of the result, `simplify`, and compare to the integrand. `cas/calculus.rs` and
+`cas/simplify.rs` already exist. That ratio — sixteen files to produce, two calls to
+check — is what the whole front trades on, and it recurs almost everywhere.
+
+**The model is already in the repo.** `cas/modular.rs` says it about itself:
+
+> "A rebuilt number is only a candidate. Each caller checks its candidate exactly against
+> its input (the gcd divides both, the solution solves the system), so an unlucky prime …
+> can make an answer slower or `None`, never wrong."
+
+That is exactly this front, already practised in one place for one reason (unlucky
+primes). Front V is that discipline made general and deliberate, and the fact that it was
+arrived at independently under pressure is good evidence it is the right shape.
+
+### Two tiers of check, which must not be confused
+
+- **Certifying** — passing proves the answer right. Differentiating an antiderivative,
+  multiplying factors back, substituting a root. These may run on every answer and may be
+  reported to the user.
+- **Refuting** — passing proves nothing; failing proves a bug. Random evaluation at sample
+  points, agreement with numeric quadrature, the two derivative paths (D2) agreeing.
+  **These belong in the test suite, never in a claim to the user.**
+
+Keeping the tiers apart is itself part of the honesty: a refuting check that is reported as
+if it certified would be the project telling its own kind of lie.
+
+## 3. V-check: soundness, by re-checking every answer against its input
+
+The catalogue, ordered by how good the bargain is. "Already" marks what the code does
+today, mostly for other reasons.
+
+| Answer | Produced by | Checked by | Cost | Today |
+|---|---|---|---|---|
+| antiderivative | `cas/risch/` (16 files), `integrate.rs` | `diff`, then `simplify` to 0 | trivial | — |
+| factorization | `factor.rs`, `Poly::factor` | multiply the factors, compare | trivial | — |
+| partial fractions | `apart.rs` | recombine over one denominator | trivial | — |
+| exact roots | `solve.rs`, `isolate.rs`, C4a–C4k | substitute, `Canon` to 0 | trivial | partly |
+| linear system solution | `linear.rs`, `fraction_free.rs` | substitute into the equations | trivial | **already** |
+| polynomial gcd | `poly.rs` + `modular.rs` | divides both; degree maximal | cheap | **already** |
+| multivariate gcd | `mpoly.rs` | divides both | cheap | **already** |
+| critical points | `stationary.rs` | substitute into ∇f | trivial | partly |
+| eigenvalue / eigenvector | `matrix/`, `eigen.rs` | A·v − λ·v = 0 | trivial | — |
+| Lagrange points | `constrained/` | substitute into ∇f = λ∇g, g = c | trivial | — |
+| equilibria | `equilibria.rs` | substitute into F | trivial | partly |
+| series / Taylor | `derivatives/taylor.rs` | the other derivative path (D2, duals) | cheap, **refuting** | — |
+| exact definite integral | C3 | numeric quadrature agrees | cheap, **refuting** | — |
+| simplify / an identity | `canon.rs`, `identities.rs` | evaluate both at sample points mod p | cheap, **refuting** | — |
+| numeric roots | `numeric/find_roots.rs` | Krawczyk (§5) | moderate | — |
+
+Several observations fall out of writing this down:
+
+- **Most of the column is trivial and absent.** The checks that cost almost nothing are
+  mostly not performed, while the one place that does perform them (`modular.rs`) built the
+  discipline for an unrelated reason. That gap is the front's opening move.
+- **Substitution is the workhorse.** Roots, critical points, Lagrange points, equilibria
+  and linear solutions all check by substituting and reducing to 0 — one helper, used six
+  times, which is the "one home per helper" rule arriving on schedule.
+- **`simplify` is the hard one.** Its answer is an expression claimed *equal* to another,
+  and proving two expressions equal is the undecidable case (Richardson). So `simplify`
+  gets a refuting check only, forever, and that limit should be written down rather than
+  discovered. The guards (`Expr::Guarded`) are what make even the refuting version subtle,
+  since the two sides need only agree where both are defined.
+- **D2 is a free refuting check and is already built.** Two independent derivative paths
+  exist (`derivatives/`, formulas and duals) and the table that picks between them. Having
+  them cross-check on every test is nearly free and covers the most-used code in mathcore.
+
+### Where a check runs, and what a failure means
+
+Two decisions, both the user's (§7):
+
+**When.** Either on every answer at runtime (so every answer a user sees was checked — the
+trivial checks cost less than typesetting the answer does), or in the test suite only
+(zero runtime cost, catches bugs, certifies nothing for the user). Recommendation:
+**runtime for the certifying checks, suite-only for the refuting ones.** The cost is real
+but small and bounded, and "every answer on screen was checked" is the whole point of the
+front.
+
+**On failure.** A certifying check that fails means our code has a bug, and CLAUDE.md's
+rule is that our bugs are panics. But panicking mid-session in a workbench is poor
+behaviour for something that has a correct alternative available. Recommendation:
+**degrade to `CantTell` with "the answer did not check out" as the reason, and fail loudly
+in tests.** The user never sees a wrong answer, the session survives, and the bug is
+caught by the suite rather than by the user's afternoon. This is the one place where the
+front slightly bends an existing rule and it should be an explicit decision.
+
+### What checking does not buy
+
+A check confirms **soundness**, never **completeness**. Substituting a root proves that
+root is a root; it says nothing about whether others were missed. `Coverage` is untouched
+by §3 and is §5's business. Conflating the two would be the most natural way to make this
+front dishonest, so it is stated here.
+
+## 4. V-reason: honesty when there is no answer
+
+O9a built the type and round 23 filled in the reasons; round 25 made a `solve` that can't
+tell answer its row with the reason instead of an error. What is left is **coverage and
+truthfulness**, which is audit work rather than algorithm work:
+
+- **Every refusal path reaches a reason.** Not an error whose words are recognised later
+  (`gave_up` matched on words before O9a); a reason chosen where the refusal happens.
+  Todos already lists the known stragglers: numeric `solve`'s and numeric critical points'
+  wording, `solve`'s remaining errors ("numbers too big", parameter refusals, "too many
+  special cases"), and `equilibria`'s `LinearCenter`/`Degenerate`.
+- **The reason is the true one.** The failure mode to hunt is a refusal that says
+  "outside the scope" when the real cause was a work limit, or vice versa — a plausible
+  reason that misdescribes what happened is worse than no reason, because it is believed.
+  This wants a test per refusal path, which is the kind of thing mutation testing is
+  actually good at finding (O8j).
+- **`Reason::Undecidable` has no inhabitant today** (`verdict.md` notes this). Either
+  something genuinely undecidable gets reported as such, or the variant is honest only in
+  being unused. Richardson's theorem on `simplify` (§3) is the natural first inhabitant,
+  and it needs no new machinery — only the admission, where two expressions cannot be
+  compared, that the general problem is undecidable rather than merely unimplemented.
+- **O9b's completeness report becomes the front's metric.** "What fraction of answers are
+  `CantTell`, under which reason" is the number that should fall, and unlike a feature
+  checklist it cannot be gamed by adding features that do not work.
+
+This leg is cheap, is more than half built, and is the part that most directly delivers
+what the user asked for. It should probably run *before* V1.
+
+## 5. V1: interval Newton / Krawczyk — completeness for roots
+
+The one formal method that is cheap here, because most of it is already written for other
+reasons. Accepted in principle 2026-12-23.
+
+### What it proves
+
+For a box X and continuously differentiable f, with x̂ the midpoint of X and c an
+approximation to f′(x̂):
+
+```text
+K(X) = x̂ − f(x̂)/c + (1 − f′(X)/c)·(X − x̂)
+```
+
+- **K(X) ⊆ int(X)** ⟹ f has **exactly one** zero in X, and it is in K(X).
+- **K(X) ∩ X = ∅** ⟹ f has **no** zero in X.
+- otherwise: undecided at this box and precision — split, refine, or stop.
+
+**Krawczyk rather than plain interval Newton**, which is `N(X) = x̂ − f(x̂)/f′(X)`: that
+needs `0 ∉ f′(X)` and otherwise wants extended interval division. Krawczyk divides only by
+the *point* c, so a derivative straddling zero gives a weaker enclosure instead of a
+failure. `Interval` has no division-by-zero story and correctly never will.
+
+### What is already built
+
+- **f′ symbolically** — `cas/calculus.rs`'s `derivative_of`.
+- **Interval evaluation of an expression, with a variable standing for an interval** —
+  `cas/enclose.rs` already does this for `holds_between` (C3, decision 5). This is the
+  interval extension f(X) that Krawczyk needs, and it is the part that is usually the
+  whole project.
+- **`exact/interval.rs`** — rational endpoints at arbitrary bit `Precision`, with `pi`,
+  `exp`, `ln`, `atan`, `sin`, `cos`, `sqrt`, `pow`, `sign`, `hull`.
+- **Sturm** (`cas/real_roots.rs`) — an independent root count to check against.
+- **`Poly::square_free`** — what makes the polynomial case total; see below.
+
+New is one file: the operator, the bisection loop, and the bookkeeping that turns certified
+boxes into a `Verdict`.
+
+### What it changes
+
+`numeric/find_roots.rs` says in its own header that it is "approximate by nature", and
+numeric `solve` returns `Found { Approximate, Coverage::Some(…) }`. After V1, a search of
+[a, b] can return `Coverage::All`:
+
+> Bisect [a, b]. Every discarded box was discarded because Krawczyk **proved** no root
+> is in it. Every kept box was kept because it **proved** exactly one is. When no
+> undecided box remains, the roots found are all the roots in [a, b] — a theorem.
+
+`Exactness` stays `Approximate` (enclosures, not closed forms) while `Coverage` becomes
+`All`. That `Verdict` already separates those two axes, so the upgrade needs no new
+variant, is a good sign about O9a's design.
+
+The same operator does the same for `find_critical.rs`, `find_constrained.rs` and
+`equilibria.rs` once the n-dimensional form (with the Jacobian, which D2 computes) exists.
+
+### Where it lives
+
+`cas/certify.rs`. It uses `exact/interval.rs`, `cas/calculus.rs` and `cas/enclose.rs`, all
+at or below its level, so `tests/layers.rs` stays satisfied and "the CAS never uses
+`numeric/`" holds. `numeric/find_roots.rs` then calls *down* into it, since `numeric/` sits
+above `cas/` in the tower.
+
+### What it cannot do
+
+- **A multiple root cannot be certified.** f′ vanishes there, so no box satisfies
+  K(X) ⊆ int(X); the method is uniqueness-or-nothing. For polynomials this is already
+  solved — take `Poly::square_free` first and the roots are simple, so **the polynomial
+  case is total**. For a transcendental f with a tangential root there is no such trick:
+  `CantTell`, reason "a root of even order can't be separated".
+- **It never proves a value is zero.** `enclose.rs` says the same of itself.
+- **`Coverage::All` is always relative to the searched region** — "all the roots in
+  a ≤ x ≤ b", never "all the roots". The display column already words searches this way.
+
+### Bounds and tests
+
+Bounded like every loop over user input: a cap on bisections, on boxes, and a precision
+ladder (the 64/128/256 bits `enclose.rs` already uses), with `Poly::work`-style accounting
+so a hostile input becomes `CantTell(TooCostly)` after a bounded amount of work.
+
+Tests first, as for all math. **Properties:** a certified box contains a sign change;
+certified boxes are disjoint; the certified count equals Sturm's for squarefree
+polynomials (two independent methods agreeing is the real check); more precision never
+changes a decided verdict, only an undecided one. **Regression:** the existing numeric-root
+cases, with coverage now `All` — changed on purpose, with the commit saying why.
+**Stress:** a root on a box boundary, a double root, two roots 2⁻⁸⁰ apart, a function whose
+interval extension is hopelessly wide (overestimation defeating the method), and the
+precision ladder hitting its cap.
+
+### Sketch
+
+```rust
+/// What a box was proved to hold.
+pub enum Certified {
+    /// Exactly one zero, enclosed here (K(X) ⊆ int(X)).
+    OneRoot(Interval),
+    /// No zero in the box (K(X) ∩ X = ∅).
+    NoRoot,
+    /// Undecided at this precision and width.
+    Unknown,
+}
+```
+
+with `certify(f: &Expr, var: Var, x: &Interval, p: Precision) -> Result<Certified>` as the
+one-variable entry and `roots_in(f, var, a, b, limits) -> Verdict<Vec<Interval>>` as the
+loop that makes an answer of it.
+
+## 6. Not in this front, and why
+
+The fence. Each of these was considered and is out of scope; recorded so the question does
+not have to be reopened, and so the front cannot drift into them.
+
+- **CAD / real quantifier elimination beyond two variables.** Doubly exponential, and
+  implementations die on delineability, curtains and well-orientedness. The one- and
+  two-variable case may be worth a measured spike later because it would decide polynomial
+  guards, but it is not part of V and is not a commitment.
+- **Zero testing conditional on Schanuel's conjecture.** Deep logic, and the payoff is a
+  handful of constants. The honest `Reason::Undecidable` of §4 gets the same benefit for
+  none of the cost.
+- **A proof kernel / the de Bruijn criterion.** A small trusted verifier re-checking
+  witnesses from an untrusted engine is how proof assistants earn trust, and it is the
+  endless hole the user named. §3's per-answer checks already give most of the confidence
+  for a fraction of the effort. **Do not build a kernel.**
+- **Proving mathcore itself correct** (Rust verification tooling, Kani, Creusot, refinement
+  types). A priori verification of the method, which is the thing this front is defined
+  against.
+- **Machine-checked theorems about arbitrary propositions.** A different project, and one
+  that would eat this one.
+- **Galois groups, Kovacic, WZ certificates, validated ODE integration.** All genuinely
+  attractive and all *produce* answers rather than check them — so they belong to fronts C,
+  I and S on their own merits, not to V. They were listed in the deleted draft as
+  verification work; that was a category error. If they arrive, V checks their answers like
+  anything else.
+
+## 7. Open questions for the user
+
+1. **Runtime or suite-only** for the certifying checks (§3)? Leaning runtime for the
+   trivial ones — "every answer on screen was checked" is the front's point, and the cost
+   is below typesetting.
+2. **A failed certifying check: panic (CLAUDE.md's rule for our own bugs) or degrade to
+   `CantTell` and fail loudly in tests?** Leaning degrade. This bends an existing rule and
+   so wants an explicit call.
+3. **Order:** V-reason's audit (§4, cheap, half built, most directly what was asked) before
+   V1 (§5, more interesting)? Leaning §4 first, then the §3 substitution helper, then V1.
+4. **Is `simplify`'s refuting-only check acceptable forever** (§3), with Richardson's
+   theorem recorded as the reason? It is the one answer in the project that cannot be
+   certified, and saying so plainly is itself a V-reason result.
+5. **Does V own `exact/interval.rs`** going forward, or does it stay with C where it was
+   built for guards?

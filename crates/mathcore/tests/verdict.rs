@@ -3,8 +3,9 @@
 //! (proven only), what is can't tell, and that a search that found nothing never says none.
 
 use mathcore::{
-    Coverage, Definitions, Exactness, Methods, Proof, Reason, Solved, Verdict, antiderivative,
-    antiderivative_verdict, definite, parse, solve_equation, solve_system, solve_with, solved_pieces,
+    Coverage, Definitions, Exactness, Methods, OpenProblem, Proof, Reason, Solved, Theorem, Verdict,
+    antiderivative, antiderivative_verdict, definite, parse, solve_equation, solve_system, solve_with,
+    solved_pieces,
 };
 
 fn p(text: &str) -> mathcore::Expr {
@@ -109,4 +110,60 @@ fn methods_name_what_was_used() {
     assert_eq!(Methods::default().after_exact(), "");
     assert_eq!(Proof::Exhausted(Methods::default()).to_string(), "no solutions");
     assert_eq!(Proof::NotReal.to_string(), "no real solutions");
+}
+
+// --- Why a zero test can't be decided (verdict-structure.md §4.4) -------------------
+//
+// `CantTell::cannot_decide_zero` picks the reason from what the constant is built from.
+// Before it, every one of these said `OutsideScope`, documented as "decidable, but not
+// built here (yet)" — false for the first two groups, which no implementation can decide.
+
+/// The reason `cannot_decide_zero` gives for the constant written in `text`.
+fn why(text: &str) -> Reason {
+    mathcore::CantTell::cannot_decide_zero(&p(text)).reason
+}
+
+#[test]
+fn trig_and_abs_zero_tests_are_undecidable_by_richardson() {
+    for text in ["sin(1) - 1/2", "cos(pi/7) + 1", "|ln(2) - 1| - 1", "sin(e) + tan(pi/5)"] {
+        assert_eq!(why(text), Reason::Undecidable(Theorem::Richardson), "{text}");
+    }
+}
+
+#[test]
+fn exp_and_log_zero_tests_wait_on_schanuel() {
+    // exp or ln of anything, or π and e in the same expression: decidable only if
+    // Schanuel's conjecture holds (Macintyre and Wilkie).
+    for text in ["e^e - 15", "ln(2) + ln(3) - ln(6)", "pi - e", "sinh(1) - 1", "2^pi - 8"] {
+        assert_eq!(why(text), Reason::Unknown(OpenProblem::Schanuel), "{text}");
+    }
+}
+
+#[test]
+fn algebraic_zero_tests_are_only_unbuilt() {
+    // Real algebraic numbers are decidable (Sturm, and `cas/real_roots.rs` is already
+    // here); π alone and e alone are too, since both are known transcendental. So
+    // "not built here (yet)" is the true reason for these, and stays.
+    // e^2 is in Q(e) and e is transcendental (Hermite); 2^sqrt(2) is transcendental by
+    // Gelfond and Schneider. Both are decided, just not here.
+    for text in ["2^(1/2) - 1", "pi^2 - 9", "e^2 - 7", "2^(2^(1/2)) - 3", "1/3 - 2/7"] {
+        assert_eq!(why(text), Reason::OutsideScope, "{text}");
+    }
+}
+
+#[test]
+fn richardson_wins_over_the_weaker_reasons() {
+    // A superset of an undecidable class is undecidable, so one sin settles it however
+    // much else the expression holds.
+    let mixed = why("sin(1) + gamma(1/3) + e^2 + 2^(1/2)");
+    assert_eq!(mixed, Reason::Undecidable(Theorem::Richardson), "{mixed:?}");
+}
+
+#[test]
+fn every_zero_test_reason_says_what_it_is_about() {
+    // The words name the test, so a row never shows a bare reason.
+    for text in ["sin(1) - 1/2", "pi - e", "2^(1/2) - 1"] {
+        let detail = mathcore::CantTell::cannot_decide_zero(&p(text)).detail;
+        assert!(detail.contains("zero"), "{text}: {detail}");
+    }
 }

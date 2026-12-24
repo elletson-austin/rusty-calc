@@ -19,6 +19,7 @@
 use std::fmt;
 
 use crate::lang::error::{MathError, Result};
+use crate::lang::expr::{BinOp, Constant, Expr, Func, Func2, children};
 
 /// An answer: found, none (proven), or can't tell (and why).
 #[derive(Debug, Clone, PartialEq)]
@@ -164,6 +165,158 @@ impl CantTell {
     #[must_use]
     pub fn too_costly(detail: impl Into<String>) -> CantTell {
         CantTell { reason: Reason::TooCostly, detail: detail.into() }
+    }
+
+    /// Why a zero test of `e` (a number: no variables) can't be decided, from what the
+    /// number is built from (`docs/design/verdict-structure.md`, §4.4). "Is this zero?" is
+    /// the constant problem, and which of the three reasons is the true one depends on the
+    /// class:
+    ///
+    /// ```text
+    /// sin(1) − 1/2        undecidable (Richardson)   no implementation can decide it
+    /// π − e               unknown (Schanuel)         decidable only if the conjecture holds
+    /// √2 − 1, π² − 9      outside the scope          decidable; Sturm would do it
+    /// ```
+    ///
+    /// Before this, all three said "outside the scope", documented as *decidable, but not
+    /// built here (yet)* — true only of the third.
+    #[must_use]
+    pub fn cannot_decide_zero(e: &Expr) -> CantTell {
+        let uses = Uses::of(e);
+        let (reason, why) = if uses.richardson {
+            // A superset of an undecidable class is undecidable, so this outranks the rest.
+            (Reason::Undecidable(Theorem::Richardson), "no method can decide it")
+        } else if uses.unknown_class {
+            // Γ, erf, Bessel, floor, inverse trig: no decision procedure is known, and no
+            // theorem names it either. "Not built" is the least wrong of the four.
+            (Reason::OutsideScope, "deciding it isn't built here")
+        } else if uses.exp_log || (uses.pi && uses.e) {
+            (Reason::Unknown(OpenProblem::Schanuel), "deciding it waits on Schanuel's conjecture")
+        } else {
+            // Rationals, roots, and π or e alone: a decidable test that isn't built yet.
+            (Reason::OutsideScope, "deciding it exactly isn't built here")
+        };
+        CantTell { reason, detail: format!("whether this is zero: {why}") }
+    }
+}
+
+/// Which kinds of function a number is built from, for `cannot_decide_zero`.
+#[derive(Default)]
+struct Uses {
+    pi: bool,
+    e: bool,
+    /// exp, ln, log, and the hyperbolics, which are exp and ln written another way.
+    exp_log: bool,
+    /// sin, cos, tan (and sec, csc, cot) or |·|: with π, ln 2 and exp, Richardson's class.
+    richardson: bool,
+    /// Outside every class above and below: Γ, erf, Bessel, floor, inverse trig.
+    unknown_class: bool,
+}
+
+impl Uses {
+    /// What `e` is built from.
+    fn of(e: &Expr) -> Uses {
+        let mut uses = Uses::default();
+        uses.walk(e);
+        uses
+    }
+
+    /// Whether nothing above the rationals and their roots is used: an algebraic number,
+    /// whose sign is decidable (Sturm).
+    fn algebraic(&self) -> bool {
+        !(self.pi || self.e || self.exp_log || self.richardson || self.unknown_class)
+    }
+
+    /// Note everything `e` is built from. One `&Expr` and five flags per level, and every
+    /// tree is at most `MAX_DEPTH` deep (`derivatives.md`, "derivative's stack": nothing
+    /// heavy goes in a recursive frame).
+    fn walk(&mut self, e: &Expr) {
+        match e {
+            Expr::Const(Constant::Pi) => self.pi = true,
+            Expr::Const(Constant::E) => self.e = true,
+            // i is no real number: a zero test of it is not this question at all.
+            Expr::Const(Constant::I) => self.unknown_class = true,
+            Expr::Call(f, _) => self.note(*f),
+            // min and max are decided by their arguments; the rest are their own class.
+            Expr::Call2(f, _, _) => match f {
+                Func2::Min | Func2::Max => {}
+                Func2::Polygamma | Func2::Beta | Func2::BesselJ => self.unknown_class = true,
+            },
+            // A number holding one of these is past what any of the three reasons says.
+            Expr::Diff(_, _) | Expr::Integrate { .. } | Expr::RootSum { .. } | Expr::Sum { .. } => {
+                self.unknown_class = true;
+            }
+            // aᵇ is e^(b·ln a) unless b is algebraic, where the power stays algebraic over
+            // the base (√2, π², 2^√2 by Gelfond and Schneider). A transcendental exponent
+            // (e^e, 2^π) is an exp and a ln, and so waits on Schanuel.
+            Expr::Bin(BinOp::Pow, base, exponent) => {
+                let of_exponent = Uses::of(exponent);
+                if !of_exponent.algebraic() {
+                    self.exp_log = true;
+                }
+                self.merge(&of_exponent);
+                self.walk(base);
+                return;
+            }
+            Expr::Num(_) | Expr::Var(_) | Expr::Neg(_) | Expr::Bin(_, _, _) => {}
+            Expr::Piecewise { .. } | Expr::Guarded(_, _) => {}
+        }
+        for child in children(e) {
+            self.walk(child);
+        }
+    }
+
+    /// Everything `other` uses, used here too.
+    fn merge(&mut self, other: &Uses) {
+        self.pi |= other.pi;
+        self.e |= other.e;
+        self.exp_log |= other.exp_log;
+        self.richardson |= other.richardson;
+        self.unknown_class |= other.unknown_class;
+    }
+
+    /// Note one function's class.
+    fn note(&mut self, f: Func) {
+        match f {
+            // Richardson's class: zero-equivalence with these is undecidable.
+            Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot | Func::Abs => {
+                self.richardson = true;
+            }
+            // exp and ln, including the hyperbolics and their inverses, which are both.
+            Func::Exp
+            | Func::Log
+            | Func::Ln
+            | Func::Sinh
+            | Func::Cosh
+            | Func::Tanh
+            | Func::Sech
+            | Func::Csch
+            | Func::Coth
+            | Func::Asinh
+            | Func::Acosh
+            | Func::Atanh
+            | Func::Asech
+            | Func::Acsch
+            | Func::Acoth => self.exp_log = true,
+            // Roots are algebraic: a real algebraic number's sign is decidable (Sturm).
+            Func::Sqrt | Func::Cbrt => {}
+            // No class above covers these, and no theorem names them.
+            Func::Asin
+            | Func::Acos
+            | Func::Atan
+            | Func::Asec
+            | Func::Acsc
+            | Func::Acot
+            | Func::Floor
+            | Func::Ceil
+            | Func::Sign
+            | Func::Gamma
+            | Func::Lgamma
+            | Func::Digamma
+            | Func::Factorial
+            | Func::Erf
+            | Func::Erfc => self.unknown_class = true,
+        }
     }
 }
 
