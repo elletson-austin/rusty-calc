@@ -47,9 +47,12 @@ pub enum OpenProblem { Schanuel }
   unsolved). "All" is the claim that needs proof.
 - `CantTell::detail` is the words that say why, as the user reads them: today's message
   (`Undecided`'s clause, solve's "can't solve … exactly yet"). The reason is what O9b counts.
-- `Undecidable` and `Unknown` name their source (decision 4); nothing claims them yet:
-  every can't-tell today is too costly or outside the scope, honestly. They are in the type
-  so the first honest claim has its place.
+- `Undecidable` and `Unknown` name their source (decision 4). Since "4.4 as built"
+  (2026-12-23) `CantTell::cannot_decide_zero` claims them: `Undecidable(Richardson)` when the
+  expression is in Richardson's undecidable class, `Unknown(Schanuel)` when deciding it waits
+  on Schanuel's conjecture. It is called from three places in `cas/stationary.rs` — though
+  round 27's refusals file could not construct an input that reaches those three, so they are
+  claimed in code and unconfirmed from the outside (`tests/refusals.rs`'s inventory).
 - `Display for Verdict<T: Display>`: the value, the proof's words (`no solutions`,
   `no real solutions`, `no elementary antiderivative`), or the detail.
 - Constructors: `Verdict::exact(v)`, `Verdict::approximate(v, coverage)`,

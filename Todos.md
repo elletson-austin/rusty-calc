@@ -153,7 +153,11 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] (round 26; `critical/curves.rs`, `Item::Unanswered`) `solve(floor(x) = 2, x)` lists sample points along the step: say the roots form an
       interval (as extrema forming a curve do); curves of critical points (no constraint)
       are still listed as points; `integrate` refusals are still ⚠ errors (`MathError`s)
-- [ ] Left by round 26's D: curves of critical points of x, y, z still read "none found";
+- [ ] Left by round 26's D: curves of critical points of x, y, z read "none found" (done,
+      round 27: a curve, and a surface, both answered — a 2D surface and a wholly flat 3D
+      spot share the "fill a region" wording, since the search samples directions and can't
+      always tell them apart; a third wording would need a shared edit to
+      `constrained/curves.rs`, so it is the user's call);
       `(x-y)^3` (all-zero Hessian, a line along neither axis) likely not detected; a
       definition whose integral has no answer is still "uses g, which has an error" to
       its users (change the wording?); plot rows of an unanswered integral are errors
@@ -168,6 +172,27 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       expressions of at most 60 nodes (`MAX_UNNEST_NODES`: a towers stress case went
       3.9 → 87 s); `1/(1+1/x)` keeps `{x ≠ 0}` only (the result's own denominator states
       `x + 1 ≠ 0`)
+- [ ] Found by round 27's refusals file, not fixed: `cas/stationary.rs`'s `no_common_root`
+      has the defect its sibling `holds_at` was already fixed for in "4.4 as built" — one
+      message, "a root of both: a curve of solutions, or undecided", covers both a *proven*
+      shared root (`OutsideScope`, right) and a zero test nothing settled (which should get
+      `CantTell::cannot_decide_zero`'s finer reason). `holds_at`'s own comment says "Two
+      different failures, so two different reasons". Reached by `x' = sin(x),
+      y' = sin(x) - sin(1)`; the wording is held in `tests/refusals/`.
+- [ ] Found by round 27, not fixed: `matrix/eigen.rs:111` turns a `CantTell` into a bare
+      `MathError` (`Verdict::CantTell(why) => Err(MathError::new(why.detail))`), so the
+      `Reason` is discarded and the result is indistinguishable from bad user input
+      (`eigen([[approx(0.5), 1], [0, 1]])`). An instance of verdict-structure.md §5.1,
+      "reasons die at the boundaries"; `eigen` has no `Verdict` in its signature to put it back.
+- [ ] Found by round 27, not fixed: parsing deeply nested text costs superlinearly — one
+      `ln(1 + ln(1 + … 1))` 46 deep takes ~1.5 s to parse (27 ms at 10), and a search that
+      parses at every depth on the way up sums to ~20 s. Shown not to be `MAX_SERIES`'s
+      doing (same with it back at 6), so it is `lang/parser.rs`, pre-existing and unmeasured
+      before `interval_guards_have_a_cost_limit` was repaired to nest for real.
+- [ ] Found by round 27: two refusal strings in `equilibria.rs` ("not two or three
+      equations", "too many equilibria to list") look unreachable — `new` already guarantees
+      two or three, and the point cap is enforced upstream before the list can only shrink.
+      Inert, not false. Delete them, or make them `unreachable!()` with a comment? The user's call.
 - [x] (round 26: unsettled Newton runs were kept; `a_triple_critical_point_is_one_point`) Possible bug (round 25, T's 20k run, not looked into): `critical_points_are_in_the_range_with_a_small_gradient`
       failed once: z = x³ + 2y³ + x²y + 2xy² + 2x² + y² + x − y, range −5.85..1.19, a saddle at
       (−1.00309, 0.00309) with gradient 2.8e-5 > the bound ~9.5e-6; maybe a double critical
@@ -367,8 +392,13 @@ restricted lines; a constant row captioned ℝ; "+" search guards from the showi
       of a named surface is a point? Yes (2026-12-21; round 21)
 - [x] Round 20: functions from matrices to matrices (`g(A) = A*A`)? Yes (2026-12-21;
       round 21). R3g has ℝ → matrix and matrix → ℝ only.
-- [ ] Round 20, unexplained: the interval enclosures' `MAX_SERIES = 6` is a sharp cliff
-      (fewer terms and guards stop being decided); not investigated.
+- [x] Round 20, unexplained: the interval enclosures' `MAX_SERIES = 6` is a sharp cliff
+      (fewer terms and guards stop being decided). Investigated, round 27: it is an
+      admission cutoff counting *nodes* that need a series, not a precision knob — both
+      call sites refuse the whole enclosure above it, so a refused guard is cheaper than a
+      decided one. The 6 was calibrated before round 21 made every precision level 5–6×
+      cheaper; raised to 16 against measured cost (`cas/c3-integration.md`, "MAX_SERIES as
+      built"). A flat sum of calls is cheap at any count; deep *nesting* is what costs.
 - [x] Round 20: I3i refuses a rootsum's ln mixing generators unless its branch is shown
       continuous ("the branch of its ln can't be shown continuous"); the general case is
       an unwound log along the path. Build it (2026-12-21; round 21).

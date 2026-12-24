@@ -178,7 +178,9 @@ mathcore              Pure math, the heart of the program.            [done]
   test. New invariants get a property test in `crates/mathcore/tests/properties.rs`.
 - **The regression tests hold today's answers** (`tests/regression.rs` in mathcore,
   document, render; the Python parity tests until O8i). Changing one on purpose means
-  editing its line in `tests/regression/` and saying why in the commit.
+  editing its line in `tests/regression/` and saying why in the commit. **`tests/refusals.rs`
+  holds today's reasons** the same way (front V §7): a line leaving it, because the case is
+  solved now or its reason got sharper, is the progress metric.
 - Edit files with the Edit/Write tools, not PowerShell string replacement (it corrupts UTF-8
   like `×` and `→`).
 

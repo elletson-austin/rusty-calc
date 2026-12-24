@@ -7,36 +7,28 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-23)
 
-**Next:** the open questions in Todos. Most recent (round 26, merged 2026-12-23): roots in
-x that depend on parameters (C4l, `cas/mfactor.rs`); fractions in several variables cancel,
-nested ones unfold; ∫sinhᵐcoshⁿ, ∫P(x)·(ax+b)^r; long display answers wrap; integrals,
-intervals of roots and curves of critical points answer can't tell; O8j typeset tests.
+**Next:** the open questions in Todos. Most recent (round 27, merged 2026-12-23): factors of
+degree 3 and up in x with parameters (C4l, the sample split mod a prime); root sums whose
+polynomial moves (D6); `MAX_SERIES` explained and raised 6 → 16, so more guards decide;
+curves and surfaces of critical points in x, y, z; the refusals file, a ratchet of 42 reasons.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** guards by intervals (round 20); C5 identities (`cas/c5-trig-identities.md`:
-  rounds 22, 24, 25); rational sums cancel (rounds 25, 26); C4l (round 26). Next: Hensel
-  lifting for parameter factors of degree ≥ 3. Open: 16–38 digits?
+- **C, the CAS:** most recent, C4l's factors of degree 3 and up in x, and the `MAX_SERIES`
+  cliff explained (27). Next: a cubic/quartic formula, the user's call — C4l finds such
+  factors now, but nothing solves them. Open: 16–38 digits?
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
-  non-answer giving a true reason. Next: V-reason's audit, then V1 interval Newton.
-- **D, derivatives:** D2 (round 11), D2b (round 19); D3–D5 (2026-12-23): floor/ceil
-  guarded, min/max differentiate, `implicitdiff`. Next: D6, root sums whose polynomial moves.
+  non-answer giving a true reason. Most recent, the refusals file (27, §7: 42 reasons held
+  as data; it found one false). Next: `Rigour` (§4.1), then `Cause`; V1 interval Newton.
+- **D, derivatives:** most recent, D6, root sums whose polynomial moves (27). Next:
+  derivatives of shaped values.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
-- **O, organization:** O7/O8 done; O9 done (round 23: `verdict.md`, organization.md
-  "O9"). O8j tests: render, app (round 25), typeset (26). Next: O9b's weak areas.
-- **I, integration:** I2 and its sequel (round 22); I3 the Risch algorithm through I3i
-  (`cas/i3-risch.md`: rationals, ln/atan/exp towers, rootsums evaluated, unwound logs);
-  exact definite rationals (round 21); polynomial × trig powers by parts (round 24).
-- **R, the model:** R3 done (round 20); a field's value a vector and matrix → matrix
-  functions, shape from the call site (round 21). Next: none planned.
-- **S, course steps** (before next semester): Steps 5, 7, 9 and critical points done;
-  exact critical points (round 14), Lagrange multipliers exact (round 15); equilibria,
-  eigenvectors, separatrices (round 21, `equilibria.md`); all in x, y, z (round 24), as
-  editor rows following the view (round 25). Next: curves of critical points in x, y, z.
-- **U, polish:** the display column (round 8, wraps since round 12); the 2D view's
-  open items (rounds 14, 15, 18: equal scales, #151617, focus on every 2D curve and
-  contour); a solution's legend value, tangent rows' planes, crossings of either
-  orientation and parametric curves (round 22); long answers wrap (26). Next: none planned.
+- **O, organization:** O7/O8/O9 done; O8j tests through typeset (26). Next: O9b's weak areas.
+- **I, integration:** most recent, polynomial × trig powers by parts (24). Next: none planned.
+- **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
+- **S, course steps** (before next semester): most recent, curves and surfaces of critical
+  points in x, y, z (27). Next: none planned.
+- **U, polish:** most recent, long answers wrap (26). Next: none planned.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -68,7 +60,12 @@ details are.
   solved over ℚ, the rest by C4f's formulas or listed unsolved; "C4h as built"). Done
   2026-12-23, round 26: C4l, roots in x that depend on parameters (`cas/mfactor.rs`,
   Kronecker's method over the parameters, factors of degree 1 and 2 in x, each proven by
-  exact division; "C4l as built"); next there: Hensel lifting for degree ≥ 3. Next:
+  exact division; "C4l as built"); its factors of degree 3 and up done 2026-12-23, round 27
+  (the sample split into its irreducibles mod a prime — distinct-degree then equal-degree
+  factoring in `cas/modular.rs` — and Lagrange interpolation through the sample points;
+  `MAX_FACTOR_DEGREE` 6, a scope cap. Such a factor joins `rest` unsolved: there is still
+  no formula past degree 2, so a lone irreducible cubic reads "not solved exactly").
+  Next:
   a second level of cases (C4i done 2026-12-05, round 15: `cas/solve_cases.rs`, one level,
   at most 8 cases; equality guards are its cases; "C4i as built"). Done 2026-12-11, round
   17: C4j, cases nest (3 levels, 8 in all), several-parameter guards are cases, a leftover
