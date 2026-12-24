@@ -1,0 +1,86 @@
+# Refusal cases; tests/refusals.rs compares the results with expected.txt (one line per
+# case). Front V, step 1 (docs/design/verdict-structure.md, §7): every line here is an input
+# that reaches a reachable `CantTell` (or, where noted, a `Verdict::None` or a `MathError`
+# that a `CantTell` was converted into) through the public API. A refactor that silently
+# changes a reason or a detail string shows as a diff here; a line moving to `regression/`
+# because the case is now solved is "more solved", exactly as verdict-structure.md §7 asks.
+#
+# Fields separated by ";":
+#   solve_with; command                 -> solve_with(command, &Definitions::default())
+#   solve_eq; lhs; rhs; var             -> solve_equation(lhs, rhs, var)
+#   system; eq1; eq2; unknowns          -> solve_system([eq1, eq2], unknowns.split(','))
+#   system_big                          -> solve_system of a generated 32x32 linear system
+#                                          (every coefficient 1e300): no fields, a fixed case
+#   definite; expr; var; lo; hi         -> definite(expr, var, lo, hi)
+#   integrate; expr                     -> antiderivative_verdict(expr, "x")
+#   equilibria; ode                     -> Equilibria::new(parse_ode_with(ode)).exact()
+#   stationary3; e1,e2,...; x,y,z       -> solve_stationary3([e1, e2, ...], [x, y, z])
+#                                          (Stop isn't exported: matched by its Debug text)
+#   hessdet; surface; xlo,xhi; ylo,yhi  -> CriticalSurface::new(surface).find((xlo,xhi),(ylo,hi)):
+#                                          the first point whose test verdict can't tell
+#   eigen; matrix                       -> eigen(matrix, "A"): a CantTell's reason discarded
+#                                          into a bare MathError (matrix/eigen.rs:111)
+
+# --- solve_call.rs: the numeric fallback after the exact methods (solve_with) -------------
+solve_with; solve(x^5 - x + 1 = 0, x, -0.1, 0.1)
+solve_with; solve(abs(x) - x = 0, x, -5, 5)
+solve_with; solve((x+3)*(abs(x) - x) = 0, x, -5, 5)
+solve_with; solve(sin(100*x) - x/1000000 = 0, x, -5, 5)
+solve_with; solve(x^5 - x + 1 = 0, x, -5, 5)
+
+# --- cas/solve.rs: the exact methods (solve_equation) --------------------------------------
+solve_eq; x^5 - x + 1; 0; x
+solve_eq; approx(0.5)*x; 1; x
+
+# --- cas/system.rs: solve_system -----------------------------------------------------------
+system; approx(0.5)*x + y = 1; x - y = 0; x,y
+system; x*y + y = 1; x - y = 0; x,y
+system; a*x + i*y = 1; x - y = 0; x,y
+system; approx(0.5)*x + a*y = 1; x - y = 0; x,y
+system; a*x*y + y = 1; x - y = 0; x,y
+system_big
+system; a*x = 1; 0*x = sin(a); x
+
+# --- cas/integrate/definite.rs: definite -----------------------------------------------
+definite; 1/t; t; -1; 1
+definite; e^(t^2); t; 0; 1
+definite; abs(sin(t))*t; t; -1; 1
+definite; t^2; 2bad; 0; 1
+definite; sin(x*t); t; 0; 1
+definite; (2*ln(t)+3*t-2*ln(t)^2-3*t*ln(t))/(ln(t)^3-t^2*ln(t)-t^3); t; 1; 1.2
+
+# --- cas/risch: antiderivative_verdict, one input per `Undecided` reason ------------------
+integrate; sin(x)/x
+integrate; sqrt(x)*e^x
+integrate; asin(x)/x
+integrate; 2^(x^2)
+integrate; e^(a*x^2)
+integrate; gamma(x)
+integrate; e^(approx(0.5)*x)/(x+1)
+integrate; ln(ln(ln(ln(ln(ln(ln(ln(ln(x+2)+2)+2)+2)+2)+2)+2)+2)+2)
+integrate; x/(atan(1/x) + atan(x))
+
+# --- cas/stationary.rs, via equilibria.rs: Equilibria::new(...).exact() -------------------
+equilibria; x' = x*(x-1), y' = x*(y-1)
+equilibria; x' = 0*x, y' = x-y
+equilibria; x' = approx(0.5)*x, y' = x-y
+equilibria; x' = x^5 - x - 1, y' = y
+equilibria; x' = x*y - sin(x), y' = x + y - 1
+equilibria; n' = n, m' = m^2 - 1
+equilibria; x' = x*(x^2-1)*(x^2-4)*(x^2-9)*(x^2-16), y' = y
+equilibria; x' = (x^2-2)*(x^2-3)*(x^2-5)*(x^2-7)*(x^2-11), y' = (y^2-2)*(y^2-3)*(y^2-5)*(y^2-7)*(y^2-11)
+
+# --- cas/stationary.rs, the ambiguous zero-test/curve site (no_common_root) --------------
+# `holds_at` (nearby in the same file) was split in two by §4.4's "4.4 as built" note; this
+# sibling function still conflates "proven curve" with "zero test undecided" (the audit).
+equilibria; x' = sin(x), y' = sin(x) - sin(1)
+
+# --- cas/stationary.rs, three unknowns (solve_stationary3 directly; Stop isn't exported) --
+stationary3; x+y+z-1,x-y+z-2,x+y-z-3,x-y-z-4,x+2*y+3*z-5; x,y,z
+stationary3; n^2+y^2+z^2-1,n-y,n-z; n,y,z
+
+# --- critical/hessdet.rs: the second derivative test at a monkey saddle -------------------
+hessdet; z = x^3 - 3*x*y^2; -1,1; -1,1
+
+# --- matrix/eigen.rs: a CantTell's reason discarded into a bare MathError (the audit) ------
+eigen; [[approx(0.5), 1], [0, 1]]

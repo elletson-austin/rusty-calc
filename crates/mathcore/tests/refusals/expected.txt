@@ -1,0 +1,42 @@
+OutsideScope: no roots found in -0.1 ≤ x ≤ 0.1, approximate
+OutsideScope: can't tell: the roots form an interval in -5 ≤ x ≤ 5
+found, some: OutsideScope: some roots form an interval: they aren't listed
+found, some: TooCostly: more than 50 roots: the first ones are listed
+found, some: OutsideScope: a numeric search finds the roots it sees: one where the sign doesn't change, or between samples, can be missed
+found, some: OutsideScope: not solved exactly: x^5 - x + 1 = 0
+OutsideScope: solve needs exact numbers (numeric roots are for later)
+OutsideScope: solve needs exact numbers (numeric roots are for later)
+OutsideScope: solve can't solve this system exactly yet: x*y + y - 1 = 0 isn't linear in x, y with rational coefficients
+OutsideScope: solve: parameters with i in a system aren't solved yet
+OutsideScope: solve needs exact numbers (numeric roots are for later)
+OutsideScope: solve can't solve this system exactly yet: a*x*y + y - 1 = 0 isn't linear in x, y
+TooCostly: solve: the numbers are too big to solve this system exactly
+OutsideScope: solve: this system has solutions only where a*sin(a) = 0, an equation in its parameters that solve can't state yet
+OutsideScope: the integrand isn't shown continuous from -1 to 1, so F(b) − F(a) may not be the integral
+OutsideScope: no elementary antiderivative, so no F(b) − F(a): the value is a number with no elementary form found
+OutsideScope: no antiderivative found for abs(sin(t))*t (it may have none in elementary functions; undecided because abs isn't one of ln, exp and atan)
+OutsideScope: '2bad' isn't a variable name (letters, then primes)
+OutsideScope: the antiderivative isn't shown continuous from 0 to 1, so F(b) − F(a) may not be the integral
+OutsideScope: a root sum in the antiderivative isn't shown continuous from 1 to 1.2, so F(b) − F(a) may not be the integral
+OutsideScope: no antiderivative found for sin(x)/x (it may have none in elementary functions; undecided because sin is a trig function, and those aren't decided yet)
+OutsideScope: no antiderivative found for sqrt(x)*e^x (it may have none in elementary functions; undecided because roots aren't decided)
+OutsideScope: no antiderivative found for asin(x)/x (it may have none in elementary functions; undecided because asin's derivative has a root, and roots aren't decided)
+OutsideScope: no antiderivative found for 2^x^2 (it may have none in elementary functions; undecided because the constant ln(2) isn't rational, and only rational constants are decided)
+OutsideScope: no antiderivative found for e^(a*x^2) (it may have none in elementary functions; undecided because the letter a is a constant, and only rational constants are decided)
+OutsideScope: no antiderivative found for gamma(x) (it may have none in elementary functions; undecided because gamma isn't one of ln, exp and atan)
+OutsideScope: no antiderivative found for e^(approx(0.5)*x)/(x + 1) (it may have none in elementary functions; undecided because approximate numbers aren't decided, only exact ones)
+TooCostly: no antiderivative found for ln(ln(ln(ln(ln(ln(ln(ln(ln(x + 2) + 2) + 2) + 2) + 2) + 2) + 2) + 2) + 2) (it may have none in elementary functions; undecided because it's past the Risch algorithm's bounds)
+TooCostly: no antiderivative found for x/(atan(1/x) + atan(x)) (it may have none in elementary functions; undecided because a relation between its ln, exp and atan parts wasn't decided)
+OutsideScope: a factor of both equations: a curve of solutions
+OutsideScope: an equation that holds everywhere: a curve of solutions
+OutsideScope: exact critical points need exact numbers
+OutsideScope: a factor with no exact roots
+OutsideScope: resultants need polynomials in the two unknowns
+OutsideScope: stationary points need two different unknowns, neither called n
+TooCostly: too many factors to solve exactly
+TooCostly: too many points to list
+OutsideScope: a root of both: a curve of solutions, or undecided
+Err(CantTell(CantTell { reason: TooCostly, detail: "too many equations to solve exactly" }))
+Err(CantTell(CantTell { reason: OutsideScope, detail: "stationary points need three different unknowns, none called n" }))
+OutsideScope: the second derivative test fails: D = 0
+error: solve needs exact numbers (numeric roots are for later)

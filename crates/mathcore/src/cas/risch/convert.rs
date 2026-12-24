@@ -67,13 +67,16 @@ pub enum Undecided {
 }
 
 impl Undecided {
-    /// Which of decision 4's reasons this is: past a bound is too costly; everything else
-    /// is decidable but not built here (the tan case, algebraic integrands, constants that
-    /// aren't rational, a relation or a cancellation not handled: i3-risch.md's decisions).
+    /// Which of decision 4's reasons this is: past a bound, or a relation the structure
+    /// theorem couldn't settle in its own tries (`cas/risch/structure.rs`'s
+    /// `Relation::Undecided`: "the points were singular every time, or the numbers got past
+    /// a bound" — a work limit, not a missing feature), is too costly; everything else is
+    /// decidable but not built here (the tan case, algebraic integrands, constants that
+    /// aren't rational, a cancellation not handled: i3-risch.md's decisions).
     #[must_use]
     pub fn reason(&self) -> Reason {
         match self {
-            Undecided::TooBig => Reason::TooCostly,
+            Undecided::TooBig | Undecided::Relation => Reason::TooCostly,
             Undecided::Trig(_)
             | Undecided::Root
             | Undecided::InverseWithRoot(_)
@@ -81,7 +84,6 @@ impl Undecided {
             | Undecided::Letter(_)
             | Undecided::Approximate
             | Undecided::Function(_)
-            | Undecided::Relation
             | Undecided::Cancellation => Reason::OutsideScope,
         }
     }

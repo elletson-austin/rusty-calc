@@ -1,9 +1,9 @@
 # The structure of an answer: what `Verdict` must carry
 
-Status: assessed 2026-12-23; §4.4 built 2026-12-23, the rest not decided · Front: V (restructures what O9a built in [verdict.md](verdict.md), front O) · Touches: mathcore (`lang/verdict.rs` and every module that answers), document (the rows that show answers and reasons)
+Status: assessed 2026-12-23; §4.4 and §7 built 2026-12-23, the rest not decided · Front: V (restructures what O9a built in [verdict.md](verdict.md), front O) · Touches: mathcore (`lang/verdict.rs` and every module that answers), document (the rows that show answers and reasons)
 Dates: assessed 2026-12-23
 Checked by: §4.4 by `mathcore/tests/verdict.rs` (the five zero-test reason tests). §7's
-net would be a new `mathcore/tests/refusals.rs`; §1's
+net is `mathcore/tests/refusals.rs` (42 cases, "7 as built"); §1's
 measurements are greps and the commands are given, so they can be re-run against any later
 state of the tree.
 
@@ -401,6 +401,73 @@ It also gives `tests/completeness.rs` (O9b) the thing it lacks. That report is g
 from a seed and is explicitly not a ratchet (the user, 2026-12-22) — good for a snapshot of
 *shape*, but it cannot notice a reason turning false. The refusals file is the ratchet,
 and the report stays the summary.
+
+### 7 as built (2026-12-23, round 27)
+
+`mathcore/tests/refusals.rs` plus `refusals/cases.txt` and `refusals/expected.txt`, in
+`regression.rs`'s style exactly: one input per line, one answer per line, text matched
+exactly. 42 cases, grouped by entry point (`solve_with`, `solve_equation`, `solve_system`,
+`definite`, `antiderivative_verdict`, `Equilibria::exact` as the vehicle for
+`cas/stationary.rs`, `solve_stationary3` directly, `CriticalSurface::find`, `eigen`), each
+run against the real public API — no hand-fed `CantTell` construction, which would lock in
+wording nobody can reach. Every line was produced by running the case and copying its
+output, not by predicting it: several predicted inputs came back `Found` instead (a
+numeric search's "some roots form an interval" and "not solved exactly" live inside
+`Coverage::Some` of a `Found`, not top-level `CantTell` — `verdict_line`'s match has a
+branch for that the first draft didn't).
+
+**What's false, found by writing the net down (the round's headline):** `cas/stationary.rs`'s
+`no_common_root` still has the exact defect "4.4 as built" fixed in its sibling `holds_at` in
+the same file: one message, `"a root of both: a curve of solutions, or undecided"`, covers
+both "proven: a shared root, so a curve" and "a zero test nothing can settle" — the latter
+should be `CantTell::cannot_decide_zero`'s finer reason (here, `Undecidable(Richardson)`,
+since the sample substitutes `sin(1)`). `holds_at` already shows the fix (its comment: "Two
+different failures, so two different reasons"); `no_common_root` wasn't touched when that
+split was made. Input: `solve_stationary(sin(x), sin(x) - sin(1), ["x", "y"])`. Not fixed
+here (`cas/stationary.rs` is another agent's file this round); captured verbatim and
+reported.
+
+A second, smaller one found outside `stationary.rs` and fixed on the spot (the fence's
+exception: flatly wrong, one line, no other agent's file): `cas/risch/convert.rs`'s
+`Undecided::Relation` mapped to `Reason::OutsideScope` ("decidable, but not built here
+yet"). Its own doc comment on `Relation::Undecided` (`cas/risch/structure.rs`) says why it
+arises: "the points were singular every time, or the numbers got past a bound" — a work
+limit, `Reason::TooCostly`'s own definition, not a missing feature. Moved it to join
+`TooBig` in the `TooCostly` arm of `Undecided::reason`; the `Display` wording (used as the
+detail, unchanged) already reads as a bound anyway ("a relation … wasn't decided"), so no
+wording changed, only which of the four reasons it is filed under. Confirmed reachable with
+`x/(atan(1/x) + atan(x))`.
+
+**Inert, not false:** two sites read like they can never fire from a parsed input (checked,
+not fixed — deleting dead refusal text is the user's call): `equilibria.rs`'s "not two or
+three equations" sits behind a count `Equilibria::new` already enforces; its "too many
+equilibria to list" is behind a cap `solve_stationary`/`solve_stationary3` already enforce
+upstream, with the list only shrinking after. `matrix/eigen.rs:111` is a live site but not a
+`CantTell` by the time it reaches a caller: `Verdict::CantTell(why) => return
+Err(MathError::new(why.detail))` discards `why.reason` entirely, so `eigen`'s refusal is
+indistinguishable from bad input (§5.1's "reasons die at the boundaries", confirmed in the
+source, not fixed: `eigen`'s signature has no `Verdict` to put it back in).
+
+**Unreached, not dead** (tried against a real input, found none): `Undecided::Cancellation`
+(five rational/exponential integrands tried, all either integrate or prove `None(Risch)`);
+`cas/stationary.rs`'s three `cannot_decide_zero` call sites (reaching the specific "can't
+decide this constant's sign" branch needs a resultant or isolation candidate whose
+coordinate is exactly such a constant, past what a few tries constructed; three attempted
+systems gave "a factor with no exact roots" or the common-factor message instead); the
+`cas/stationary.rs` sites behind `constrained/exact.rs`, `constrained/space.rs`,
+`critical/exact.rs`, `critical/space.rs`, `critical/numeric.rs` and `exact_points.rs` (not
+attempted this round: reaching them needs a real surface/constraint pair through
+`ConstrainedSurface`/`CriticalSurface`'s `.exact()`, not a hand-fed call —
+`constrained/curves.rs`'s `curve_of_extrema` was tried that way and excluded for exactly
+that reason: its wording is confirmed, but no end-to-end input was found, so it stays out
+rather than lock in untested wording). A fuller pass through those six files is open work,
+not this step's.
+
+`solve_stationary3`'s two cases are matched by `Debug` text, not `verdict_line`'s
+reason/detail shape: `Stop`/`Stopped` aren't re-exported from the crate root, and a `pub
+use` to tidy one test file isn't worth widening mathcore's public API (the fence holds: no
+type change). The two-unknown equivalents of both messages are in the file in their normal
+shape, so coverage isn't lost, only one case's legibility.
 
 ## 8. Order
 
