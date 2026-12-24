@@ -19,29 +19,38 @@ solve. This one is about the shape of the answer, not about producing more of th
 
 ## 1. Three measurements
 
-Taken 2026-12-23 against `crates/mathcore`. Re-runnable:
+Taken 2026-12-23 against `crates/mathcore`, before §4.4 was built and before round 26
+landed. Re-runnable, and **re-taken below** — two of the three have already moved, which is
+§7's argument arriving early: a number nobody re-checks is a number that quietly goes wrong.
 
 ```bash
-# Reasons that are declared but never constructed
-grep -rn "Reason::Undecidable\|Reason::Unknown\|Theorem::\|OpenProblem::" src/ \
-  | grep -v "lang/verdict.rs:"          # → 0 hits in src/
+# Zero tests that reach a reason rather than guessing one (§4.4)
+grep -rn "cannot_decide_zero" src/ | grep -v "lang/verdict.rs:" | wc -l
 
 # Refusals carrying free text
-grep -rno "outside_scope(\|too_costly(\|CantTell {" src/ | wc -l    # → 79
+grep -rno "outside_scope(\|too_costly(\|CantTell {" src/ | wc -l
 
 # Answer paths that can only say "no", not "no, because"
-grep -rn "fn .*-> Option<Expr>\|fn .*-> Option<Poly" src/cas/*.rs | wc -l   # → 41
+grep -rn "fn .*-> Option<Expr>\|fn .*-> Option<Poly" src/cas/*.rs | wc -l
 ```
 
-| | Count | What it means |
-|---|---|---|
-| `Undecidable` / `Unknown` constructed in `src/` | **0** | §4.4 — the type promises more honesty than the code delivers |
-| `CantTell` sites carrying `detail: String` | **79** | §4.2 — the part that actually tells the user is untyped |
-| `Option`-returning answer paths in `cas/` | **41** (candidates) | §5.1 — each one a place a reason can die |
+| | At the assessment | After §4.4 and round 26 | What it means |
+|---|---|---|---|
+| `Undecidable` / `Unknown` reachable | **no** (0 constructors anywhere in `src/`) | **yes**, from 3 sites | §4.4 — *built*; see "4.4 as built" |
+| `CantTell` sites carrying `detail: String` | **79** | **82** | §4.2 — the part that actually tells the user is untyped, and growing |
+| `Option`-returning answer paths in `cas/` | **41** (candidates) | **44** | §5.1 — each one a place a reason can die |
 
-`Theorem::Richardson`, `Theorem::Matiyasevich` and `OpenProblem::Schanuel` are defined in
-`lang/verdict.rs`, cited to their original papers, and matched in `tests/completeness.rs`
-to label report columns. Nothing in `src/` ever builds one.
+Round 26 added three of each while this file was being written. Neither number is a defect
+on its own — the work that added them was right to — but both grow with every round, which
+is the case for §4.2 and §5.1 being done sooner rather than later.
+
+On the first row: `Theorem::Richardson`, `Theorem::Matiyasevich` and
+`OpenProblem::Schanuel` were defined in `lang/verdict.rs`, cited to their original papers,
+and matched in `tests/completeness.rs` to label the report's columns, while nothing in
+`src/` ever built one. `CantTell::cannot_decide_zero` now does, from three sites in
+`cas/stationary.rs`. Note the first grep excludes `lang/verdict.rs` because the one
+constructor lives there: counting constructions *including* that file would always have
+read as non-zero and hidden the original defect.
 
 ## 2. The position (the user, 2026-12-23)
 
