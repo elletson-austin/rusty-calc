@@ -1013,6 +1013,34 @@ What's left over "before" is work that wasn't done then: guards that are now dec
 in the random-expression tests `definite` integrating what it refused at once. The new round
 20 and 21 properties take 1 to 80 s each, under the slowest old ones.
 
+### The GPU tests on Linux (2026-12-23)
+
+Three repairs, all pre-existing and none to do with what they were found alongside. The
+screenshot tests failed 66 of 66 on this machine, and the cause was none of the things it
+looked like (the RADV "not a conformant Vulkan implementation" warning is Mesa's and is
+harmless; it is printed straight to stderr and no `MESA_LOG_*` setting silences it).
+
+1. **`tests/output/` is gitignored, so a fresh checkout has no such folder** and
+   `image.save` failed with `NotFound` — reported as "tests/output is writable", which sent
+   the search the wrong way. `shot` now makes the folder.
+2. **Two or three of the 66 then failed per run, a different pair each time**, with
+   `BadAccess` from inside `wgpu_hal::gles::egl`. wgpu's GL backend enumerates the same
+   GPUs a second time through EGL, and an EGL context may only be current on one thread at
+   a time, so a parallel run races. `shared_gpu` now asks for `Backends::PRIMARY` (Vulkan,
+   Metal, DX12 — not GL), which is what the app uses anyway. Four consecutive runs green
+   after it; the adapter sort by `DeviceType` never excluded a backend, only ranked
+   device kinds.
+3. **`files.rs`'s path tests assumed Windows.** `C:/math` is an absolute path only there;
+   everywhere else it is relative, so `calc_path` rightly put it inside the folder and the
+   assertions failed. The tests now build a root for the platform, and the `..` case says
+   which behaviour it expects and why: `std::path::absolute` folds `..` away on Windows,
+   while POSIX keeps it, since `a/../b` and `b` are different files when `a` is a symlink.
+   Both name the same file, so the app is right either way.
+
+The lesson worth keeping: a test's `expect` message is a claim about the failure, and two
+of these three were found slowly because the message named a cause ("is writable") that
+was not the real one.
+
 ### Property test times, round 25 (2026-12-23)
 
 **As built.** After round 24 the 20,000-case run took 465 s. Each of the 146 properties was

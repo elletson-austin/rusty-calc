@@ -301,7 +301,7 @@ pub(super) fn arrow_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let (tail, tip) = (draw.tail(), draw.tip());
     let along = [0, 1, 2].map(|i| tip[i] - tail[i]);
     let length = (along[0] * along[0] + along[1] * along[1] + along[2] * along[2]).sqrt();
-    if !(length.is_finite() && length > 0.0) || !fits_f32(&tail) || !fits_f32(&tip) {
+    if !(length.is_finite() && length > 0.0 && fits_f32(&tail) && fits_f32(&tip)) {
         return None;
     }
     if let Region::Plane { plane, .. } = region {

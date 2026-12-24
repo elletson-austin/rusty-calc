@@ -90,19 +90,44 @@ fn dialog(folder: &Path) -> rfd::FileDialog {
 mod tests {
     use super::*;
 
+    /// `rest` under a root that is absolute on this platform. A drive letter is absolute
+    /// only on Windows (`C:/math` is a *relative* path everywhere else, so `calc_path`
+    /// would rightly put it in the folder), and these tests are about what `calc_path`
+    /// does with an absolute one.
+    fn root(rest: &str) -> PathBuf {
+        PathBuf::from(if cfg!(windows) { format!("C:/{rest}") } else { format!("/{rest}") })
+    }
+
     #[test]
     fn calc_is_added_only_without_an_extension() {
-        let folder = Path::new("C:/math");
-        assert_eq!(calc_path("hw3", folder), Path::new("C:/math/hw3.calc"));
-        assert_eq!(calc_path("hw3.calc", folder), Path::new("C:/math/hw3.calc"));
-        assert_eq!(calc_path("notes.txt", folder), Path::new("C:/math/notes.txt"));
+        let folder = root("math");
+        assert_eq!(calc_path("hw3", &folder), root("math/hw3.calc"));
+        assert_eq!(calc_path("hw3.calc", &folder), root("math/hw3.calc"));
+        assert_eq!(calc_path("notes.txt", &folder), root("math/notes.txt"));
     }
 
     #[test]
     fn relative_paths_go_in_the_folder_and_absolute_ones_stay() {
-        let folder = Path::new("C:/math/calc3");
-        assert_eq!(calc_path("week2/hw3", folder), Path::new("C:/math/calc3/week2/hw3.calc"));
-        assert_eq!(calc_path("../linalg/hw1", folder), Path::new("C:/math/linalg/hw1.calc"));
-        assert_eq!(calc_path("D:/other/hw3", folder), Path::new("D:/other/hw3.calc"));
+        let folder = root("math/calc3");
+        assert_eq!(calc_path("week2/hw3", &folder), root("math/calc3/week2/hw3.calc"));
+        // an absolute path is kept as it is, folder or no folder (another drive on Windows)
+        let (elsewhere, kept) = if cfg!(windows) {
+            ("D:/other/hw3", "D:/other/hw3.calc")
+        } else {
+            ("/other/hw3", "/other/hw3.calc")
+        };
+        assert_eq!(calc_path(elsewhere, &folder), PathBuf::from(kept));
+    }
+
+    #[test]
+    fn going_up_is_normalised_only_where_the_platform_can() {
+        // `std::path::absolute` folds `..` away on Windows; POSIX keeps it, because
+        // `a/../b` and `b` are different files when `a` is a symlink. Both spellings name
+        // the same file here, so the app is right either way — but it is a real difference
+        // and the test says which it is rather than assuming one platform.
+        let up = calc_path("../linalg/hw1", &root("math/calc3"));
+        let expected =
+            if cfg!(windows) { root("math/linalg/hw1.calc") } else { root("math/calc3/../linalg/hw1.calc") };
+        assert_eq!(up, expected);
     }
 }

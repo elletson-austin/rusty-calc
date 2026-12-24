@@ -39,6 +39,12 @@ pub fn shared_gpu() -> eframe::egui_wgpu::WgpuSetup {
         if std::env::var_os("SCREENS_SOFTWARE").is_none()
             && let WgpuSetup::CreateNew(new) = &mut setup
         {
+            // Only the primary backends (Vulkan, Metal, DX12): not GL. wgpu's GL backend
+            // enumerates the same GPUs again through EGL, and an EGL context can only be
+            // current on one thread at a time, so a parallel run would fail two or three
+            // tests of the 66 with `BadAccess` from inside `wgpu_hal::gles::egl` — a
+            // different pair each run. The app itself never uses GL either.
+            new.instance_descriptor.backends = eframe::wgpu::Backends::PRIMARY;
             new.native_adapter_selector = Some(std::sync::Arc::new(|adapters, _surface| {
                 let mut list: Vec<_> = adapters.iter().collect();
                 // `WGPU_POWER_PREF=low` (perf.rs) wants the integrated GPU first, as the app does

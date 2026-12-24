@@ -53,8 +53,10 @@ struct Shot {
 fn shot(harness: &mut Harness<'static, CalcApp>, name: &str, scale: f32) -> Shot {
     harness.run();
     let image = harness.render().expect("rendering needs a GPU");
-    let path = format!("{}/tests/output/{name}_{scale}x.png", env!("CARGO_MANIFEST_DIR"));
-    image.save(path).expect("tests/output is writable");
+    // tests/output/ is gitignored, so a fresh checkout has no such folder: make it.
+    let folder = format!("{}/tests/output", env!("CARGO_MANIFEST_DIR"));
+    std::fs::create_dir_all(&folder).expect("tests/output can be made");
+    image.save(format!("{folder}/{name}_{scale}x.png")).expect("tests/output is writable");
 
     let (image_width, _) = image.dimensions();
     let raw = image.into_raw(); // RGBA, row by row
