@@ -108,10 +108,23 @@ fn a_sum_prints_and_reads_back() {
     prints_back("2*sum(n, n, 1, 3) + product(m, m, 1, 2)^2");
 }
 
+/// `sums.rs` (Step 7a, "later" in the design, built now): a sum whose bounds are symbolic
+/// (here `x`, which `n`'s count can't be taken without) gets its closed form where one is
+/// found (Gauss's Σn = x(x+1)/2 here, so the duplicate combines and expands): no longer an
+/// atom. Before this it printed as `2*sum(n, n, 1, x)`.
 #[test]
-fn a_sum_is_an_atom_for_the_canonical_form() {
+fn a_sum_with_a_symbolic_bound_becomes_its_closed_form() {
     let e = parse("sum(n, n, 1, x) + sum(n, n, 1, x)").unwrap();
-    assert_eq!(mathcore::simplify(&e).expr.to_string(), "2*sum(n, n, 1, x)");
+    assert_eq!(mathcore::simplify(&e).expr.to_string(), "x^2 + x");
+}
+
+/// A sum whose body has no closed form found for it (here `sin`, outside this file's
+/// scope: not a whole-number power of the index or a base to its power) stays an atom for
+/// the canonical form, same as before, even with a symbolic bound.
+#[test]
+fn a_sum_with_no_closed_form_found_is_still_an_atom() {
+    let e = parse("sum(sin(n), n, 1, x) + sum(sin(n), n, 1, x)").unwrap();
+    assert_eq!(mathcore::simplify(&e).expr.to_string(), "2*sum(sin(n), n, 1, x)");
 }
 
 #[test]

@@ -32,6 +32,7 @@ pub(crate) mod solve;
 pub(crate) mod solve_cases;
 pub(crate) mod solve_parameters;
 pub(crate) mod stationary;
+pub(crate) mod sums;
 pub(crate) mod system;
 pub(crate) mod trig_integrals;
 pub(crate) mod words;

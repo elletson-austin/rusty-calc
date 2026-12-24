@@ -2481,3 +2481,19 @@ fn nested_series_guards_stay_fast_up_to_max_series() {
         }
     }
 }
+
+#[test]
+fn a_sum_past_max_terms_or_max_power_refuses_quickly() {
+    // cas/sums.rs: MAX_TERMS bounds the additive terms a closed form is searched for, and
+    // MAX_POWER bounds the power of the index Faulhaber's formula is built for; a sum with a
+    // symbolic bound, past either, must refuse (leave the sum as it is) quickly, not hang or
+    // build an enormous Bernoulli-number formula.
+    let many_terms = vec!["k"; 40].join(" + "); // over MAX_TERMS (32), under the parser's own MAX_DEPTH
+    let high_power = "k^500".to_string();
+    for body in [many_terms, high_power] {
+        let text = format!("sum({body}, k, 1, n) + sum({body}, k, 1, n)");
+        let shown = text.chars().take(50).collect::<String>();
+        let simplified = on_small_stack(10, move || mathcore::simplify(&parse(&text).unwrap()).to_string());
+        assert!(simplified.contains("sum("), "{shown}: expected no closed form, got {simplified}");
+    }
+}

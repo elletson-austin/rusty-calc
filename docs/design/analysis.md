@@ -44,8 +44,9 @@ bounds are constants. `diff` goes inside (with respect to anything but `var`; a 
 depends on the variable is a step function, so the derivative of the sum is the sum of
 derivatives wherever it's defined, and the jumps are where `floor(b)` jumps). Canon treats
 it as an atom. Dual numbers: termwise. The GPU refuses it at first (`numeric/wgsl.rs`, G1:
-"written for the GPU or refused"). Symbolic closed forms (Σk = n(n+1)/2, geometric sums)
-are later, a CAS step of their own. Empty ranges: a sum of none is 0, a product of none 1.
+"written for the GPU or refused"). Symbolic closed forms (Σk = n(n+1)/2, geometric sums):
+built, "Closed forms for sums, as built" below. Empty ranges: a sum of none is 0, a
+product of none 1.
 
 **7b. `taylor(f, x, a, n)`.** Worked out while parsing, like `hessdet`: no new `Expr`
 variant. Σₖ f⁽ᵏ⁾(a)/k! · (x − a)ᵏ for k = 0..n, each derivative from `diff`, each
@@ -174,6 +175,53 @@ expr.rs for O8b). Differences from the design and what was found:
   deepest `hessdet` at half the stack needs it (stress.rs, `shapes`).
 - `substitute_all` shares one helper for a bound variable (`substitute_bound`) between
   integrals and sums.
+
+## Closed forms for sums, as built (2026-12-24)
+
+`cas/sums.rs` (new file, rank: folder-only, `cas/` may use `exact/` and `lang/`): `closed_form(f,
+var, lo, hi) -> Verdict<Expr>`, a linear combination of a body free of the index
+(`b - a + 1` times it), Σ varᵖ for a whole p up to `MAX_POWER` = 10 (Faulhaber's formula,
+from the Bernoulli numbers' defining recurrence Σⱼ C(m+1, j) Bⱼ = 0, built with `Integer`
+and `Rational` only), and Σ rᵛᵃʳ for r free of the index (geometric; r = 1 is a separate
+case when r is a literal number, else the formula's own `/(r - 1)` carries the r ≠ 1
+restriction the way `x/x`'s does — no explicit guard needed once that division stays
+visible, though `closed_form` adds one anyway for a symbolic r, redundant but harmless:
+Canon drops it). `MAX_POWER` = 10: an analysis course's sums (k, k², k³, k⁴) are far below
+it, and a higher one is Gosper's algorithm's job, not a bigger table. `MAX_TERMS` = 32
+bounds the body's additive terms. Telescoping, hypergeometric terms and Gosper's algorithm
+are out of scope; a term `split_term` doesn't recognize (a function of the index, two
+factors that both use it, a rational function of it, a non-whole or too-high power) is
+`CantTell::outside_scope`, never `None` (decision 4: not finding one here doesn't prove
+there isn't one).
+
+**Where it's applied**: `cas::sums::rewrite`, called from `cas/simplify.rs`'s `simplified`,
+before canonicalizing. It rewrites a `sum(f, var, lo, hi)` only where `lo` or `hi` has a
+free variable (can't be counted); one with whole-number bounds is untouched, so today's
+counted answer (`numeric/compile.rs`) never churns. `rewrite` walks the whole tree
+(`with_children`/`children`, as `decided_pieces` does for pieces), with a quick `has_sum`
+refusal first so simplifying something with no sum in it costs nothing extra.
+`SumKind::Product` is left alone everywhere (out of scope). `rewrite`'s own output is the
+unsimplified formula (`n*(n+1)/2`-shaped); what a line shows is that put through the rest
+of `simplified`'s pipeline, which may expand or factor it further (whichever has fewer
+nodes, C2 decision 6) — `sum(k, k, 1, n)` shows as `n^2/2 + n/2`, not `n*(n+1)/2`.
+
+**Found**: a pre-existing test, `a_sum_is_an_atom_for_the_canonical_form`
+(`tests/analysis.rs`), asserted the old behavior directly (`sum(n, n, 1, x) + sum(n, n, 1,
+x)` stayed `2*sum(n, n, 1, x)`); it's now two tests, one showing the new closed form
+(`x^2 + x`) and one showing a sum with no closed form found is still an atom, same as
+before. This is the change the task set out to make, not a regression.
+
+**Known limitation**: the closed form is the telescoping identity F(hi) − F(lo − 1), which
+equals the counted sum only for lo ≤ hi (an empty range, hi = lo − 1, still gives 0, but
+hi further below lo − 1 gives the signed identity, not 7a's "a sum of none is 0"). Not
+guarded against: ordinary use (a plot's staircase, a defined function of n) always has
+lo ≤ hi.
+
+**Not done**: telescoping, hypergeometric terms, Gosper's algorithm (the obvious next
+step, for sums a whole-number power and a geometric term can't cover: harmonic sums,
+1/(k(k+1)), binomial coefficients); `work_out.rs` doesn't gain a named operation for this
+(the call site is `simplify.rs` alone, reversible if a named operation turns out to be
+wanted); `SumKind::Product`'s own closed forms (Γ-function style) are untouched.
 
 ## 7d as built (2026-12-04)
 

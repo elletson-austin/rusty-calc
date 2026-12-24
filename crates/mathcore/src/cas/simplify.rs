@@ -80,6 +80,10 @@ pub(crate) fn simplify_keeping_holes(expr: Expr) -> Expr {
 }
 
 fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
+    // A sum with a symbolic bound (one with a free variable: it can't be counted) becomes
+    // its closed form where `sums::closed_form` finds one (cas/sums.rs, Step 7a's "later");
+    // one with whole-number bounds is untouched, so its counted answer never churns.
+    let expr = &crate::cas::sums::rewrite(expr);
     let expr = &decided_pieces(expr);
     let mut before = BTreeSet::new();
     let canon = Canon::of_noting(expr, &mut before)?;

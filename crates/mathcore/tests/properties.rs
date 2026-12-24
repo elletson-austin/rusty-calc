@@ -5051,3 +5051,45 @@ proptest! {
         prop_assert!((a - b).abs() <= 1e-6 * (1.0 + a.abs()), "t = {}: direct {} vs Jacobi {}", t, a, b);
     }
 }
+
+proptest! {
+    /// `cas/sums.rs` (Step 7a's closed forms, built now): `sum(body, k, lo, n)` with `n`
+    /// symbolic simplifies to a closed form (no `Sum` node left for every body here); at a
+    /// concrete n it matches `sum(body, k, lo, n)` counted the old way (literal bounds,
+    /// still an atom, evaluated term by term). Covers a body free of the index, Σk, Σk²,
+    /// Σk³ (Faulhaber), Σ(coef)^k including coef = 1 (geometric, the r = 1 case), and a
+    /// linear combination of two of these.
+    #[test]
+    fn a_sums_closed_form_matches_counting(
+        body_choice in 0..5i32, coef in 1i32..4, lo in 0i64..4, extra in 0u32..7,
+    ) {
+        let hi = lo + i64::from(extra);
+        let body = match body_choice {
+            0 => "k".to_string(),
+            1 => "k^2".to_string(),
+            2 => "k^3".to_string(),
+            3 => format!("{coef}^k"),
+            4 => format!("k + {coef}*k^2"),
+            _ => unreachable!("body_choice is 0..5"),
+        };
+        let symbolic = parse(&format!("sum({body}, k, {lo}, n)")).unwrap();
+        let closed = simplify(&symbolic).expr;
+        prop_assert!(!closed.to_string().contains("sum("), "{body} from {lo} to n: no closed form, stayed {closed}");
+        let closed_value = compile(&closed, &["n"]).unwrap().eval(&[hi as f64]);
+        let counted = parse(&format!("sum({body}, k, {lo}, {hi})")).unwrap();
+        let counted_value = compile(&counted, &[]).unwrap().eval(&[]);
+        prop_assert!(
+            (closed_value - counted_value).abs() < 1e-6 * (1.0 + counted_value.abs()),
+            "sum({body}, k, {lo}, n) at n = {hi}: closed form gives {closed_value}, counting gives {counted_value}"
+        );
+    }
+
+    /// A body this doesn't recognize (`sin(k)`, outside the scope: not a whole-number power
+    /// of the index or a base to its power) is left as the sum, not guessed at.
+    #[test]
+    fn a_sum_with_no_closed_form_stays_a_sum(lo in 0i64..4) {
+        let symbolic = parse(&format!("sum(sin(k), k, {lo}, n)")).unwrap();
+        let closed = simplify(&symbolic).expr;
+        prop_assert!(closed.to_string().contains("sum("), "sin(k) from {lo} to n: expected no closed form, got {closed}");
+    }
+}
