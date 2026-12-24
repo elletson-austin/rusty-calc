@@ -27,7 +27,7 @@ use crate::cas::identities;
 use crate::cas::poly::Poly;
 use crate::cas::rational;
 use crate::exact::Rational;
-use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, free_vars, size};
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, children, free_vars, size};
 use crate::lang::number::Number;
 
 /// An expression simplified, and what it must still satisfy to mean the same as before.
@@ -80,6 +80,7 @@ pub(crate) fn simplify_keeping_holes(expr: Expr) -> Expr {
 }
 
 fn simplified(expr: &Expr, form: Form) -> Option<Simplified> {
+    let expr = &decided_pieces(expr);
     let mut before = BTreeSet::new();
     let canon = Canon::of_noting(expr, &mut before)?;
     let canon = cancelled(&canon).unwrap_or(canon);
@@ -328,6 +329,7 @@ pub(crate) fn condition_of(piece: &Piece) -> Option<Condition> {
             ops: ops.clone(),
         },
         Piece::Integer(c) => Condition::Integer(c.to_expr()?),
+        Piece::NotInteger(c) => Condition::NotInteger(c.to_expr()?),
     })
 }
 
@@ -369,7 +371,10 @@ fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2], reducible: 
                         let sides = sides.iter().map(Canon::of).collect::<Option<Vec<Canon>>>()?;
                         Some(Piece::Holds(sides.iter().map(expanded).collect(), ops))
                     }
-                    Condition::NonZero(_) | Condition::Defined(_) | Condition::Integer(_) => None,
+                    Condition::NonZero(_)
+                    | Condition::Defined(_)
+                    | Condition::Integer(_)
+                    | Condition::NotInteger(_) => None,
                 });
                 all.insert(comparison.unwrap_or(Piece::Defined(c)));
             }
@@ -378,6 +383,9 @@ fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2], reducible: 
             }
             Piece::Integer(c) => {
                 all.insert(Piece::Integer(expanded(c)));
+            }
+            Piece::NotInteger(c) => {
+                all.insert(Piece::NotInteger(expanded(c)));
             }
         }
     }
@@ -442,6 +450,37 @@ fn defined(e: Expr) -> Condition {
         | Expr::Sum { .. }
         | Expr::Piecewise { .. }
         | Expr::Guarded(..) => Condition::Defined(e),
+    }
+}
+
+/// `expr` with every piecewise whose conditions hold no variables replaced by the branch
+/// that holds (or its `otherwise`). A piecewise is an atom to `Canon`, so without this a
+/// decided one survives simplifying: `taylor` of a `min` printed `{1 < 0: 1, 0 < 1: 0}*x`
+/// where `0*x` was meant (D4 made min and max differentiate to a piecewise).
+///
+/// A piecewise where no branch holds and there is no `otherwise` has no value anywhere, and
+/// there is nothing to reduce it to, so it stays as it is. Conditions with a variable are
+/// left alone: `decided` answers `None` for them, as it always has.
+fn decided_pieces(expr: &Expr) -> Expr {
+    let rebuilt = expr.with_children(children(expr).into_iter().map(decided_pieces).collect());
+    let Expr::Piecewise { pieces, otherwise } = &rebuilt else { return rebuilt };
+    let mut holds = None;
+    for (condition, value) in pieces {
+        match decided(condition) {
+            // the first that holds wins, as the evaluator takes them in order
+            Some(true) => {
+                holds = Some(value.clone());
+                break;
+            }
+            Some(false) => {}
+            // a condition with a variable: nothing here is decided
+            None => return rebuilt,
+        }
+    }
+    match holds.or_else(|| otherwise.as_deref().cloned()) {
+        Some(value) => value,
+        // none holds and no otherwise: no value anywhere, and no simpler way to say it
+        None => rebuilt,
     }
 }
 
@@ -518,6 +557,7 @@ pub(crate) fn decided(guard: &Condition) -> Option<bool> {
         Condition::Defined(e) => sign(e).map(|_| true).or_else(|| enclose::is_defined(e).then_some(true)),
         // an exact number is whole or not; π and √2 aren't decided (C4c)
         Condition::Integer(e) => Canon::of(e)?.exact_number().map(|q| q.is_integer()),
+        Condition::NotInteger(e) => Canon::of(e)?.exact_number().map(|q| !q.is_integer()),
     }
 }
 

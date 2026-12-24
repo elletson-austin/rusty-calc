@@ -325,3 +325,95 @@ stack pointer in every function of `cas/`, `lang/` and `numeric/` (temporary cod
   symmetric where the second partials are continuous), so both print alike; the property
   `derivative_paths_agree` now compares the text. The Hessian's own J path still prints f_ba
   its own way (equal by value, never the printed form: the table keeps it Direct).
+
+## D3, D4, D5 (the user's call 2026-12-23): the symbolic gaps closed
+
+Three things `diff` could not do that it should have, found by probing it against cases
+that ought to work. None needed a new method — two needed something the *answer type*
+could not say, and one needed a theorem written down.
+
+### D3 as built: a jump has no derivative in the symbolic path either
+
+Decision 5 says "at a kink or jump there is no derivative, **in both paths**", and that was
+true of one path. `diff(floor(x))` was a bare `0`, claiming a derivative at every whole
+number; `numeric/dual.rs` gave NaN there and said why in a comment — *"decision 5; `diff`
+can't say it"* — while decision 5 itself recorded the cause: *"their formula stays 0:
+'x is not a whole number' has no condition yet"*.
+
+So the gap was in `Condition`, not in the calculus. `Condition::NotInteger(Expr)` is the
+negation of `Integer`, and the only negation: a condition says what must hold, and nothing
+else has needed a "not". Now `diff(floor(x))` is `0 {x not in Z}`, `diff(floor(2*x))` is
+`0 {2*x not in Z}` — the guard sits on the argument, where the jumps are.
+
+It reached fourteen sites, every one found by the compiler (no `_ =>` arms on our own
+enums, O7/O8): `Piece::NotInteger` in `Canon`, `Check::NotInteger` in the evaluator and in
+WGSL, `ConditionKind::NotInteger`, the interval decision (`Interval::holds_no_whole_number`
+already existed), `simplify`'s `decided`, the typesetter's `x ∉ ℤ`, a `Tok::NotIn` from the
+words `not in` and from `∉` so a printed guard reads back, and the editor's colouring. Two
+regression answers changed on purpose (`diff; floor(x); x` and `ceil`).
+
+### D4 as built: min and max differentiate to a piecewise
+
+D1 gave the duals min and max *because* `diff` refused them (decision 2), but the answer
+was always expressible: `diff` already differentiates a `Piecewise` branch by branch, so
+
+```text
+diff(min(x, x^2), x)   {x < x^2: 1, x^2 < x: 2*x}
+diff(max(x, 1), x)     {1 < x: 1, x < 1: 0}
+```
+
+with no piece covering the tie and no `otherwise`, which is how a piecewise says "no value
+here" — decision 5's kink, in the formula as well as in the duals.
+
+One exception, which the dual path already made: **where both sides change alike there is a
+derivative even at a tie**, since whichever side is taken has the same rate. `diff` returns
+the bare rate when the two derivatives are the same expression, so `min(x + 1, x + 1)` is 1
+rather than a piecewise with a hole in it.
+
+Two consequences found by the suite, both improvements:
+
+- `hessdet(max(x, y), x, y)` used to be refused; it is now `0` guarded by the piecewise
+  being defined — 0 off the crease, no value on x = y. Correct: max is piecewise linear.
+- `taylor` of a min or max used to be refused and now works, which exposed two gaps that
+  had nothing to do with D4 and made its output unreadable (`{1 < 0: 1, 0 < 1: 0}*x` where
+  `0*x` was meant). Both fixed: **a piecewise whose conditions hold no variables is
+  decided** (`simplify::decided_pieces`, a pre-pass, since a piecewise is an atom to
+  `Canon`), and **min and max of two exact numbers are one of them** (folded in
+  `canon/guards.rs`, where `Call2` becomes an atom). `taylor(max(x, 1), x, 0, 2)` is now 1.
+
+### D5 as built: implicit differentiation
+
+`implicitdiff(F, x, y)` is dy/dx on the curve F(x, y) = 0, by the implicit function
+theorem: differentiating F(x, y(x)) = 0 gives F_x + F_y·y′ = 0, so **dy/dx = −F_x/F_y**,
+guarded by F_y ≠ 0 — which is what the theorem asks for, carried as a `Condition` (C2c′)
+rather than assumed. Written out while parsing, like `hessdet`, so `diff` and the compiler
+never see a call. `derivatives/implicit.rs`, checked by `tests/implicit.rs`.
+
+```text
+implicitdiff(x^2 + y^2 - 1, x, y)     -x/y            the unit circle
+implicitdiff(x^3 + y^3 - 3*x*y, x, y) (x^2 - y)/(x - y^2)   the folium
+implicitdiff(x^2 + y^2 - 1, y, x)     -y/x            dx/dy, the other way round
+```
+
+F is what is 0, written without an `=`, as `solve`'s one-argument form reads it. (`solve`
+splits its own text on `=`; inside a call there is no such token, so an equation form would
+need the parser, not this.)
+
+**The guard usually disappears, and that is right.** `−F_x/F_y` has F_y under the bar
+already, so the guard says what the expression says, and `simplify` drops a guard the
+result still implies — hence `-x/y`, not `-x/y {y ≠ 0}`. It earns its keep exactly when
+something cancels: for F = (x − y)², F_x and F_y share 2(x − y), the quotient is 1, and
+without the guard the answer would claim to hold along the whole curve.
+
+### What is still open on this front
+
+- Reverse mode, and second-order duals: `numeric/dual.rs` is first order, `f64`, one
+  direction per pass. A second-order dual would give `hessdet` its values without the
+  symbolic form whose frames are the stack problem below; it is also truncated Taylor
+  arithmetic, which is what a series engine needs. Measured first, as D2 was.
+- `Dual<Interval>` for front V's V1 — and the layering question it raises: `numeric/dual.rs`
+  sits *above* `cas/`, so `cas/certify.rs` cannot use it (`confidence.md` §5).
+- A root sum whose polynomial holds the variable is still refused ("its roots move"), where
+  the same implicit function theorem D5 uses would give it: dt/dx = −p_x/p_t.
+- Derivatives of shaped values as values (d/dθ of R(θ) : ℝ → ℝ^(2×2), Jacobi's formula for
+  d/dt det(A(t))), for next semester's linear algebra.

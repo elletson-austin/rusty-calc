@@ -364,6 +364,7 @@ impl WorkOut<'_> {
             }
             SyntaxCondition::Defined(e) => Condition::Defined(self.expr(e)?),
             SyntaxCondition::Integer(e) => Condition::Integer(self.expr(e)?),
+            SyntaxCondition::NotInteger(e) => Condition::NotInteger(self.expr(e)?),
             SyntaxCondition::Compare { sides, ops } => {
                 Condition::Compare { sides: self.all(sides)?, ops: ops.clone() }
             }
@@ -590,6 +591,14 @@ fn build_call(name: &str, args: Vec<Expr>, pos: usize) -> Result<Expr> {
                 Err(MathError::at("hessdet() is written hessdet(f, x, y): f_xx·f_yy − f_xy² in x and y", pos))
             }
         };
+    }
+    if name == "implicitdiff" {
+        // written out now, like hessdet(): the variables are always written in the call
+        let Ok([f, Expr::Var(a), Expr::Var(b)]) = <[Expr; 3]>::try_from(args) else {
+            return Err(MathError::at(crate::derivatives::implicit::USAGE, pos));
+        };
+        return crate::derivatives::implicit::implicit_slope(&f, a.as_str(), b.as_str())
+            .map_err(|e| MathError::at(e.message, pos));
     }
     if name == "taylor" {
         // written out now, like hessdet(): the compiler and diff never see it

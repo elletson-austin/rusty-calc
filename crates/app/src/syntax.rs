@@ -186,7 +186,7 @@ fn kind_of(tok: &Tok, names: &Names) -> Kind {
         Tok::Variable(_) => Kind::Variable,
         Tok::Function(_) => Kind::Function,
         Tok::UserFunction(_) => Kind::Name,
-        Tok::Defined | Tok::In => Kind::Keyword,
+        Tok::Defined | Tok::In | Tok::NotIn => Kind::Keyword,
         Tok::Plus
         | Tok::Minus
         | Tok::Star

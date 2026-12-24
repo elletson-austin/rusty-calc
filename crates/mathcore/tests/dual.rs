@@ -97,8 +97,9 @@ fn a_zeroth_power_does_not_move() {
 }
 
 #[test]
-fn min_and_max_where_diff_refuses() {
-    assert!(diff(&p("min(x, 1)"), "x").is_err());
+fn min_and_max_by_duals_and_by_diff() {
+    // `diff` refused these until D4; now both paths answer, and agree (D4's tests below)
+    assert_eq!(diff(&p("min(x, 1)"), "x").unwrap().to_string(), "{x < 1: 1, 1 < x: 0}");
     assert_eq!((slope("min(x, 1)", 0.5), slope("min(x, 1)", 2.0)), (1.0, 0.0));
     assert_eq!((slope("max(x^2, 1)", 2.0), slope("max(x^2, 1)", 0.5)), (4.0, 0.0));
     // a tie is a kink, unless both sides change alike
@@ -122,4 +123,64 @@ fn conditions_are_checked_on_the_value() {
     assert_eq!(f("x^2 {x > 0}", &["x"]).eval_jvp(&[3.0], &[1.0]), (9.0, 6.0));
     let (value, slope) = f("x^2 {x > 0}", &["x"]).eval_jvp(&[-3.0], &[1.0]);
     assert!(value.is_nan() && slope.is_nan());
+}
+
+// --- D3: a jump has no derivative in the symbolic path either ---------------------
+
+/// `floor` and `ceil` are flat between whole numbers and jump at them, so their
+/// derivative is 0 off ℤ and has no value on it. The dual path said so from the start
+/// (NaN at a whole number); `diff` could not, because "x is not a whole number" had no
+/// condition (decision 5's own note). `Condition::NotInteger` says it, so both paths
+/// agree — before this, `diff(floor(x))` was a bare 0, claiming a derivative at every
+/// whole number.
+#[test]
+fn a_jump_has_no_derivative_in_either_path() {
+    assert_eq!(diff(&p("floor(x)"), "x").unwrap().to_string(), "0 {x not in Z}");
+    assert_eq!(diff(&p("ceil(x)"), "x").unwrap().to_string(), "0 {x not in Z}");
+    // the condition is on the argument, as the jump is
+    assert_eq!(diff(&p("floor(2*x)"), "x").unwrap().to_string(), "0 {2*x not in Z}");
+    assert_eq!(diff(&p("floor(x^2)"), "x").unwrap().to_string(), "0 {x^2 not in Z}");
+}
+
+/// What the guard means, where the dual path already had it: no value on ℤ, 0 off it.
+#[test]
+fn the_jump_guard_agrees_with_the_dual_path() {
+    let formula = diff(&p("floor(x)"), "x").unwrap();
+    let compiled = compile(&formula, &["x"]).unwrap();
+    for whole in [-2.0, -1.0, 0.0, 1.0, 3.0] {
+        assert!(compiled.eval(&[whole]).is_nan(), "no derivative at {whole}");
+    }
+    for between in [-1.5, 0.25, 2.75] {
+        assert_eq!(compiled.eval(&[between]), 0.0, "flat at {between}");
+    }
+}
+
+// --- D4: min and max differentiate to a piecewise ---------------------------------
+
+/// `diff` refused `min` and `max` (so only the dual path had them, D1), yet the answer is
+/// a piecewise one that `diff` already knows how to build: min(a, b) follows whichever
+/// side is smaller, and has no derivative where they meet (decision 5's kink).
+#[test]
+fn min_and_max_differentiate_to_a_piecewise() {
+    assert_eq!(diff(&p("min(x, x^2)"), "x").unwrap().to_string(), "{x < x^2: 1, x^2 < x: 2*x}");
+    assert_eq!(diff(&p("max(x, x^2)"), "x").unwrap().to_string(), "{x^2 < x: 1, x < x^2: 2*x}");
+    // a side that doesn't move is still a side
+    assert_eq!(diff(&p("max(x, 1)"), "x").unwrap().to_string(), "{1 < x: 1, x < 1: 0}");
+}
+
+/// The piecewise answer agrees with the dual path, including having no value at the kink.
+#[test]
+fn the_min_derivative_agrees_with_the_dual_path() {
+    let formula = diff(&p("min(x, x^2)"), "x").unwrap();
+    let by_formula = compile(&formula, &["x"]).unwrap();
+    let by_duals = compile(&p("min(x, x^2)"), &["x"]).unwrap();
+    for x in [-2.0, -0.5, 0.25, 0.75, 2.0, 3.0] {
+        let (a, b) = (by_formula.eval(&[x]), by_duals.eval_jvp(&[x], &[1.0]).1);
+        assert!((a - b).abs() < 1e-12, "min′ at {x}: {a} vs {b}");
+    }
+    // x = 0 and x = 1 are kinks: neither path has a derivative there
+    for kink in [0.0, 1.0] {
+        assert!(by_formula.eval(&[kink]).is_nan(), "formula at {kink}");
+        assert!(by_duals.eval_jvp(&[kink], &[1.0]).1.is_nan(), "duals at {kink}");
+    }
 }

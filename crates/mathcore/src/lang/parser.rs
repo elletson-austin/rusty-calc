@@ -257,13 +257,16 @@ impl Parser {
                 self.advance();
                 Ok(SyntaxCondition::Defined(first))
             }
-            Tok::In => {
+            Tok::In | Tok::NotIn => {
+                let negated = current.tok == Tok::NotIn;
                 self.advance();
                 let set = self.advance();
                 match &set.tok {
-                    Tok::Variable(name) if name == "Z" || name == "ℤ" => {
-                        Ok(SyntaxCondition::Integer(first))
-                    }
+                    Tok::Variable(name) if name == "Z" || name == "ℤ" => Ok(if negated {
+                        SyntaxCondition::NotInteger(first)
+                    } else {
+                        SyntaxCondition::Integer(first)
+                    }),
                     _ => Err(MathError::at(SET_USAGE, set.pos)),
                 }
             }

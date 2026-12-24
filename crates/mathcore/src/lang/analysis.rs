@@ -66,6 +66,7 @@ pub(crate) enum ConditionKind {
     NonZero,
     Defined,
     Integer,
+    NotInteger,
     Compare(Vec<Rel>),
 }
 
@@ -75,6 +76,7 @@ impl ConditionKind {
             Condition::NonZero(_) => ConditionKind::NonZero,
             Condition::Defined(_) => ConditionKind::Defined,
             Condition::Integer(_) => ConditionKind::Integer,
+            Condition::NotInteger(_) => ConditionKind::NotInteger,
             Condition::Compare { ops, .. } => ConditionKind::Compare(ops.clone()),
         }
     }
@@ -82,7 +84,10 @@ impl ConditionKind {
     /// How many expressions the condition holds.
     fn sides(&self) -> usize {
         match self {
-            ConditionKind::NonZero | ConditionKind::Defined | ConditionKind::Integer => 1,
+            ConditionKind::NonZero
+            | ConditionKind::Defined
+            | ConditionKind::Integer
+            | ConditionKind::NotInteger => 1,
             ConditionKind::Compare(ops) => ops.len() + 1,
         }
     }
@@ -92,6 +97,7 @@ impl ConditionKind {
             ConditionKind::NonZero => Condition::NonZero(exprs.remove(0)),
             ConditionKind::Defined => Condition::Defined(exprs.remove(0)),
             ConditionKind::Integer => Condition::Integer(exprs.remove(0)),
+            ConditionKind::NotInteger => Condition::NotInteger(exprs.remove(0)),
             ConditionKind::Compare(ops) => Condition::Compare { sides: exprs, ops: ops.clone() },
         }
     }

@@ -90,8 +90,16 @@ fn bad_input_is_a_clear_error() {
     // no Taylor polynomial where f or a derivative isn't a number
     assert!(refused("taylor(sqrt(x), x, 0, 1)").contains("no derivative of order 1 at x = 0"));
     assert!(refused("taylor(ln(x), x, 0, 1)").contains("isn't defined at x = 0"));
-    // what diff refuses
-    assert!(parse("taylor(max(x, 1), x, 0, 2)").is_err());
+    // what diff refuses: polygamma's order, not min and max any more (D4)
+    assert!(refused("taylor(polygamma(x, 2), x, 1, 1)").contains("polygamma()"));
+}
+
+/// Since D4 min and max have a derivative, so they have a Taylor polynomial: near 0,
+/// max(x, 1) is the constant 1, and its derivative terms vanish.
+#[test]
+fn min_and_max_have_a_taylor_polynomial() {
+    assert_eq!(parse("taylor(max(x, 1), x, 0, 2)").unwrap().to_string(), "1");
+    assert_eq!(parse("taylor(min(x, x^2), x, 2, 1)").unwrap().to_string(), "2 + (x - 2)");
 }
 
 #[test]

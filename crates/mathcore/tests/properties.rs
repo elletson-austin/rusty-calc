@@ -1278,6 +1278,10 @@ fn guard_holds(guard: &Condition, x: f64, y: f64) -> bool {
             let v = value(e);
             v.is_finite() && v == v.trunc()
         }
+        Condition::NotInteger(e) => {
+            let v = value(e);
+            v.is_finite() && v != v.trunc()
+        }
         Condition::Compare { sides, ops } => sides.windows(2).zip(ops).all(|(pair, op)| {
             let (a, b) = (value(&pair[0]), value(&pair[1]));
             match op {

@@ -259,6 +259,10 @@ impl Writer {
                 let e = self.node(e)?;
                 Ok(format!("(rc_finite({e}) && floor({e}) == {e})"))
             }
+            Check::NotInteger(e) => {
+                let e = self.node(e)?;
+                Ok(format!("(rc_finite({e}) && floor({e}) != {e})"))
+            }
             Check::Compare(sides, ops) => {
                 let mut values = Vec::with_capacity(sides.len());
                 for side in sides {

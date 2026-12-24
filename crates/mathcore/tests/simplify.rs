@@ -445,3 +445,34 @@ fn an_odd_power_and_a_negative_square_keep_their_guards() {
     assert_eq!(s("sqrt(-x^2)^2"), "-x^2 {-x^2 ≥ 0}");
     assert_eq!(s("sqrt(x^2 - 1)^2"), "x^2 - 1 {x^2 - 1 ≥ 0}");
 }
+
+/// A piecewise whose conditions hold no variables is decided: the branch that holds is the
+/// value. Without this, `taylor` of a `min` or `max` (whose derivative is a piecewise since
+/// D4) printed its conditions unevaluated at the point — `{1 < 0: 1, 0 < 1: 0}*x` where
+/// `0*x` was meant.
+#[test]
+fn a_piecewise_with_no_variables_in_its_conditions_is_decided() {
+    assert_eq!(s("{1 < 0: 1, 0 < 1: 5}"), "5");
+    assert_eq!(s("{0 < 1: 2 + 3}"), "5");
+    assert_eq!(s("{1 < 0: 1, 2 < 1: 5, 7}"), "7"); // none holds: the otherwise
+    // inside a larger expression, and more than one level deep
+    assert_eq!(s("x*{1 < 0: 1, 0 < 1: 0} + 1"), "1");
+    // a condition with a variable is left alone, as are the branches' own variables
+    assert_eq!(s("{x < 0: -x, 0 <= x: x}"), "{x < 0: -x, 0 ≤ x: x}");
+    assert_eq!(s("{0 < 1: x^2 - x^2}"), "0");
+    // no branch holds and no otherwise: no value, so nothing to reduce to
+    assert_eq!(s("{1 < 0: 1}"), "{1 < 0: 1}");
+}
+
+/// `min` and `max` of two exact numbers are one of them: nothing is undecided there. Left
+/// unfolded, `taylor(max(x, 1), x, 0, 2)` printed `max(0, 1)` where 1 was meant.
+#[test]
+fn min_and_max_of_exact_numbers_are_one_of_them() {
+    assert_eq!(s("max(0, 1)"), "1");
+    assert_eq!(s("min(0, 1)"), "0");
+    assert_eq!(s("max(-3/2, -5/2)"), "-1.5"); // as -3/2 alone prints
+    assert_eq!(s("min(2, 2)"), "2");
+    // a variable, or a number that isn't exact, is still an atom
+    assert_eq!(s("max(x, 1)"), "max(x, 1)");
+    assert_eq!(s("max(pi, 1)"), "max(pi, 1)");
+}

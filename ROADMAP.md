@@ -18,8 +18,8 @@ What each front offers next, alphabetically (details under "Fronts"):
   lifting for parameter factors of degree ≥ 3. Open: 16–38 digits?
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
   non-answer giving a true reason. Next: V-reason's audit, then V1 interval Newton.
-- **D, derivatives:** D2 done (round 11): formulas Direct, values at points by duals;
-  D2b (round 19): div/curl past 256 points built once. Next: none planned.
+- **D, derivatives:** D2 (round 11), D2b (round 19); D3–D5 (2026-12-23): floor/ceil
+  guarded, min/max differentiate, `implicitdiff`. Next: second-order duals, measured first.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** O7/O8 done; O9 done (round 23: `verdict.md`, organization.md
@@ -93,7 +93,28 @@ details are.
 - D2: done 2026-12-05 (round 11): `jacobian(F)`, a Direct and a Jacobian path for every
   derivative operation, chosen by `derivative_paths::path` from the benchmark (formulas
   Direct; values at points by duals up to 512 points); rerun each round ("D2 as built").
-- Touches: mathcore (numeric/, cas/calculus.rs), render (arrows, readout).
+- Done 2026-12-23 (the user's call), the symbolic gaps, found by probing `diff` against
+  cases that ought to work ("D3, D4, D5 as built"):
+  - **D3**: a jump has no derivative in the symbolic path either. `diff(floor(x))` was a
+    bare 0, claiming one at every whole number, while the duals gave NaN there; decision 5
+    had recorded the cause ("'x is not a whole number' has no condition yet"). The gap was
+    in `Condition`, not the calculus: `Condition::NotInteger` (printed `{x not in Z}`,
+    typeset `x ∉ ℤ`, read back from `not in` and `∉`) reached 14 sites, each found by the
+    compiler. Two regression answers changed on purpose.
+  - **D4**: min and max differentiate to a piecewise, which `diff` could already build —
+    `{x < x^2: 1, x^2 < x: 2*x}`, with no value where the sides meet unless both change
+    alike. `hessdet(max(x, y))` and `taylor` of a min now work. Two gaps that surfaced with
+    it, fixed: a piecewise whose conditions hold no variables is decided
+    (`simplify::decided_pieces`), and min/max of two exact numbers fold.
+  - **D5**: implicit differentiation, `implicitdiff(F, x, y)` = −F_x/F_y guarded by
+    F_y ≠ 0 (the implicit function theorem's own condition), written out while parsing like
+    `hessdet`; `derivatives/implicit.rs`, `tests/implicit.rs`.
+- Next: second-order duals (hessdet's values without the symbolic form; also truncated
+  Taylor, which a series engine needs), measured first as D2 was. Open: `Dual<Interval>`
+  for V1 and the layering it raises; a root sum whose polynomial moves (the same theorem as
+  D5); derivatives of shaped values, for the linear algebra course.
+- Touches: mathcore (numeric/, cas/calculus.rs, lang/condition.rs, derivatives/), render
+  (arrows, readout), typeset (`∉ ℤ`), app (the editor's colouring).
 
 **F: Special functions** → `docs/design/special-functions.md`
 - Done: all of Step 6. 6a gamma family, 6b `x!`, 6e the trig family, 6c `erf`/`erfc`

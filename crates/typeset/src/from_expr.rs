@@ -139,6 +139,7 @@ fn condition(ctx: &mut Ctx, condition: &Condition, depth: usize) -> Math {
         Condition::NonZero(e) => Cond::NotEqual(show(e), Math::atom(crate::math::AtomKind::Number, "0")),
         Condition::Defined(e) => Cond::Defined(show(e)),
         Condition::Integer(e) => Cond::Integer(show(e)),
+        Condition::NotInteger(e) => Cond::NotInteger(show(e)),
         Condition::Compare { sides, ops } => Cond::Compare(sides.iter().map(show).collect(), ops.clone()),
     })
 }

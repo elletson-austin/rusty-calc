@@ -74,6 +74,8 @@ pub enum SyntaxCondition {
     Compare { sides: Vec<Syntax>, ops: Vec<Rel> },
     /// `{n in Z}` or `{n ∈ ℤ}` (C4c).
     Integer(Syntax),
+    /// `{x not in Z}` or `{x ∉ ℤ}` (D3): not a whole number.
+    NotInteger(Syntax),
 }
 
 impl Syntax {

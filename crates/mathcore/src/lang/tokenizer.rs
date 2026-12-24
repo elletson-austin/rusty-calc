@@ -10,11 +10,12 @@ use crate::lang::number::Number;
 
 /// Names that aren't in `Func` or `Func2` but are still written like functions: the ones
 /// worked out while parsing.
-const CALCULUS: [&str; 26] = [
+const CALCULUS: [&str; 27] = [
     "diff",
     "integrate",
     "tangent",
     "hessdet",
+    "implicitdiff",
     "taylor",
     "approx",
     "expand",
@@ -95,6 +96,8 @@ pub enum Tok {
     Rel(Rel),
     /// `!=` or `≠`.
     NotEq,
+    /// `not in` (or ∉), inside braces only: `{x not in Z}` (D3).
+    NotIn,
     /// The word `defined`, in a condition: `{tan(x) defined}`.
     Defined,
     /// `∈`, or the word `in` alone inside braces: `{n in Z}` (C4c).
@@ -130,6 +133,7 @@ impl fmt::Display for Tok {
             Tok::NotEq => f.write_str("≠"),
             Tok::Defined => f.write_str("defined"),
             Tok::In => f.write_str("in"),
+            Tok::NotIn => f.write_str("not in"),
             Tok::Eof => f.write_str("end of input"),
         }
     }
@@ -166,6 +170,7 @@ fn single_char(ch: char) -> Option<Tok> {
         '≥' => Tok::Rel(Rel::GreaterEq),
         '≠' => Tok::NotEq,
         '∈' => Tok::In,
+        '∉' => Tok::NotIn,
         _ => return None,
     })
 }
@@ -207,6 +212,9 @@ pub fn tokenize_with(
             i += 1;
         } else if ch.is_ascii_digit() || (ch == '.' && next.is_some_and(|c| c.is_ascii_digit())) {
             i = read_number(&chars, i, &mut tokens)?;
+        } else if let Some(after) = (braces > 0).then(|| not_in_at(&chars, i)).flatten() {
+            tokens.push(Token { tok: Tok::NotIn, pos: i });
+            i = after;
         } else if braces > 0 && is_word_in(&chars, i) {
             tokens.push(Token { tok: Tok::In, pos: i });
             i += 2;
@@ -244,6 +252,21 @@ pub fn tokenize_with(
 
 /// Whether the word `in` stands alone at `i`: no letter, digit or prime right before or
 /// after it (`{n in Z}`, but not `{sin(x) > 0}` or `{xin > 0}`).
+/// Where `not in` ends when it starts at `i` (any spacing between the two words, and
+/// `notin` with none): `{x not in Z}` read back, as `in` is (D3).
+fn not_in_at(chars: &[char], i: usize) -> Option<usize> {
+    let part_of_word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '\'');
+    if part_of_word(i.checked_sub(1).and_then(|j| chars.get(j))) {
+        return None;
+    }
+    let ['n', 'o', 't'] = chars.get(i..i + 3)? else { return None };
+    let mut j = i + 3;
+    while chars.get(j).is_some_and(|c| c.is_whitespace()) {
+        j += 1;
+    }
+    is_word_in(chars, j).then_some(j + 2)
+}
+
 fn is_word_in(chars: &[char], i: usize) -> bool {
     let part_of_word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '\'');
     chars.get(i) == Some(&'i')

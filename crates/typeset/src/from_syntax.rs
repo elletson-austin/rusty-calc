@@ -101,6 +101,7 @@ fn condition(ctx: &mut Ctx, condition: &SyntaxCondition, depth: usize) -> Math {
         SyntaxCondition::NotEqual(a, b) => Cond::NotEqual(show(a), show(b)),
         SyntaxCondition::Defined(e) => Cond::Defined(show(e)),
         SyntaxCondition::Integer(e) => Cond::Integer(show(e)),
+        SyntaxCondition::NotInteger(e) => Cond::NotInteger(show(e)),
         SyntaxCondition::Compare { sides, ops } => {
             Cond::Compare(sides.iter().map(show).collect(), ops.clone())
         }

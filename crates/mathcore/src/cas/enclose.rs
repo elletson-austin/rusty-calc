@@ -118,6 +118,8 @@ fn holds_by_roots(condition: &Condition, t: &str, lo: &Expr, hi: &Expr) -> bool 
     let Some(range) = range_of(lo, hi, p) else { return false };
     match condition {
         Condition::NonZero(e) => keeps_off_zero(e, t, &range),
+        // whether a range of t misses ℤ everywhere isn't a question about its roots
+        Condition::NotInteger(_) => false,
         Condition::Compare { sides, ops } => sides.windows(2).zip(ops).all(|(pair, op)| {
             let (greater, less) = match op {
                 Rel::Greater => (&pair[0], &pair[1]),
@@ -158,6 +160,8 @@ fn holds_on(condition: &Condition, p: Precision, env: Env) -> bool {
     match condition {
         Condition::NonZero(e) => value(e, p, env).is_ok_and(|v| v.sign().is_some()),
         Condition::Defined(e) => value(e, p, env).is_ok(),
+        // not a whole number: true when the whole enclosure sits between two of them
+        Condition::NotInteger(e) => value(e, p, env).is_ok_and(|v| v.holds_no_whole_number()),
         Condition::Compare { sides, ops } => sides.windows(2).zip(ops).all(|(pair, op)| {
             let (Ok(a), Ok(b)) = (value(&pair[0], p, env), value(&pair[1], p, env)) else {
                 return false;

@@ -120,6 +120,8 @@ pub(crate) enum Piece {
     Holds(Vec<Canon>, Vec<Rel>),
     /// A whole number: a guard's `{n in Z}` (C4c).
     Integer(Canon),
+    /// *Not* a whole number: a guard's `{x not in Z}`, where floor and ceil are flat (D3).
+    NotInteger(Canon),
 }
 
 /// The variables known to be whole numbers: those the `{n in Z}` guards at the top of the

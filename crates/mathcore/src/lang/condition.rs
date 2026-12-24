@@ -24,6 +24,10 @@ pub enum Condition {
     /// until the app has a font with ℤ (egui's default fonts don't: front U's math font).
     /// Canon reads it when it's a variable: sin(π·n) = 0, cos(π·n) = (−1)ⁿ.
     Integer(Expr),
+    /// `{x not in Z}` (x ∉ ℤ): *not* a whole number — where `floor` and `ceil` are flat and
+    /// so have a derivative (D3, derivatives.md decision 5). The negation of `Integer`, and
+    /// the only one: a condition says what must hold, and nothing else needs a "not".
+    NotInteger(Expr),
 }
 
 /// A comparison in a `Condition::Compare` chain.
@@ -70,7 +74,10 @@ impl Condition {
     #[must_use]
     pub fn exprs(&self) -> Vec<&Expr> {
         match self {
-            Condition::NonZero(e) | Condition::Defined(e) | Condition::Integer(e) => vec![e],
+            Condition::NonZero(e)
+            | Condition::Defined(e)
+            | Condition::Integer(e)
+            | Condition::NotInteger(e) => vec![e],
             Condition::Compare { sides, .. } => sides.iter().collect(),
         }
     }
@@ -82,6 +89,7 @@ impl Condition {
             Condition::NonZero(e) => Condition::NonZero(f(e)),
             Condition::Defined(e) => Condition::Defined(f(e)),
             Condition::Integer(e) => Condition::Integer(f(e)),
+            Condition::NotInteger(e) => Condition::NotInteger(f(e)),
             Condition::Compare { sides, ops } => {
                 Condition::Compare { sides: sides.iter().map(f).collect(), ops: ops.clone() }
             }
@@ -96,7 +104,7 @@ impl Condition {
     }
 }
 
-/// `{x ≠ 0}`, `{-1 ≤ x ≤ 1}`, `{tan(x) defined}`, `{n in Z}`.
+/// `{x ≠ 0}`, `{-1 ≤ x ≤ 1}`, `{tan(x) defined}`, `{n in Z}`, `{x not in Z}`.
 impl fmt::Display for Condition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{{{}}}", self.inside())
@@ -112,6 +120,7 @@ impl Condition {
             Condition::NonZero(e) => format!("{e} ≠ 0"),
             Condition::Defined(e) => format!("{e} defined"),
             Condition::Integer(e) => format!("{e} in Z"),
+            Condition::NotInteger(e) => format!("{e} not in Z"),
             Condition::Compare { sides, ops } => {
                 let mut text = sides[0].to_string();
                 for (op, side) in ops.iter().zip(&sides[1..]) {

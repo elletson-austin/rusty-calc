@@ -165,10 +165,16 @@ fn fundamental_theorem_of_calculus() {
     assert_eq!(d("integrate(t^2, t, 0, x)", "x"), "x^2");
 }
 
+/// Until D4 `diff` refused min and max; now it gives the piecewise one, with no value
+/// where the two sides meet (a kink, decision 5) unless both change alike.
 #[test]
-fn min_and_max_have_no_derivative() {
-    assert!(diff(&p("max(x, 1)"), "x").unwrap_err().message.contains("max()"));
-    assert_eq!(d("max(y, 1)", "x"), "0"); // but they're constant in other variables
+fn min_and_max_follow_whichever_side_is_taken() {
+    assert_eq!(d("max(x, 1)", "x"), "{1 < x: 1, x < 1: 0}");
+    assert_eq!(d("min(x, 1)", "x"), "{x < 1: 1, 1 < x: 0}");
+    assert_eq!(d("max(y, 1)", "x"), "0"); // constant in other variables, as before
+    assert_eq!(d("min(x + 1, x + 1)", "x"), "1"); // both sides change alike: no kink
+    // polygamma's order is still no place for a derivative
+    assert!(diff(&p("polygamma(x, 2)"), "x").unwrap_err().message.contains("polygamma()"));
 }
 
 #[test]

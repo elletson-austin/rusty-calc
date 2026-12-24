@@ -102,6 +102,8 @@ pub(crate) enum Check {
     Compare(Vec<Node>, Vec<Rel>),
     /// A whole number (C4c).
     Integer(Node),
+    /// Not a whole number: where floor and ceil are flat, so have a derivative (D3).
+    NotInteger(Node),
 }
 
 /// Compile `expr` into a function of `inputs`, in that order.
@@ -268,6 +270,7 @@ fn lower_checks(
             Condition::NonZero(e) => Check::NonZero(go(e, scope)?),
             Condition::Defined(e) => Check::Defined(go(e, scope)?),
             Condition::Integer(e) => Check::Integer(go(e, scope)?),
+            Condition::NotInteger(e) => Check::NotInteger(go(e, scope)?),
             Condition::Compare { sides, ops } => {
                 Check::Compare(sides.iter().map(|e| go(e, scope)).collect::<Result<_>>()?, ops.clone())
             }
@@ -471,6 +474,10 @@ fn passes<S: Scalar>(check: &Check, slots: &mut [S]) -> bool {
             let v = eval_node(e, slots).value();
             v.is_finite() && v == v.trunc()
         }
+        Check::NotInteger(e) => {
+            let v = eval_node(e, slots).value();
+            v.is_finite() && v != v.trunc()
+        }
         Check::Compare(sides, ops) => {
             let values: Vec<f64> = sides.iter().map(|e| eval_node(e, slots).value()).collect();
             values.windows(2).zip(ops).all(|(pair, op)| op.holds(pair[0], pair[1]))
@@ -511,7 +518,7 @@ fn node_cost(node: &Node) -> f64 {
 
 fn check_cost(check: &Check) -> f64 {
     match check {
-        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) => node_cost(e),
+        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) | Check::NotInteger(e) => node_cost(e),
         Check::Compare(sides, _) => sides.iter().map(node_cost).sum(),
     }
 }

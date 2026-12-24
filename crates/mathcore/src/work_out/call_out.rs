@@ -160,7 +160,9 @@ fn condition_uses(
             matrix_uses(a, params, found);
             matrix_uses(b, params, found);
         }
-        SyntaxCondition::Defined(a) | SyntaxCondition::Integer(a) => matrix_uses(a, params, found),
+        SyntaxCondition::Defined(a) | SyntaxCondition::Integer(a) | SyntaxCondition::NotInteger(a) => {
+            matrix_uses(a, params, found)
+        }
         SyntaxCondition::Compare { sides, .. } => sides.iter().for_each(|s| matrix_uses(s, params, found)),
     }
 }

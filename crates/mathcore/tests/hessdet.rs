@@ -51,7 +51,15 @@ fn the_variables_are_the_ones_given() {
 fn refusals() {
     let err = hessian_det(&p("x^2"), "x", "x").unwrap_err().to_string();
     assert_eq!(err, "hessdet needs two different variables, not x twice");
-    assert!(hessian_det(&p("max(x, y)"), "x", "y").is_err(), "what diff refuses");
+    // max is piecewise linear, so since D4 its Hessian is 0 off the crease and has no
+    // value on it (x = y), where max has no second derivative. It used to be refused.
+    let crease = hessian_det(&p("max(x, y)"), "x", "y").unwrap();
+    let at = compile(&crease, &["x", "y"]).unwrap();
+    close(at.eval(&[1.0, 2.0]), 0.0);
+    close(at.eval(&[2.0, 1.0]), 0.0);
+    assert!(at.eval(&[1.0, 1.0]).is_nan(), "no second derivative along x = y");
+    // polygamma's order is still no place for a derivative
+    assert!(hessian_det(&p("polygamma(x, y)"), "x", "y").is_err(), "what diff refuses");
 }
 
 #[test]

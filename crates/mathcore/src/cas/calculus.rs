@@ -6,7 +6,7 @@ use crate::cas::simplify::simplify_keeping_holes;
 use crate::lang::binding::{Binder, binder, rebound};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
-    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, Var, children, depth,
+    BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, SumKind, Var, children, depth,
     free_vars, size,
 };
 use crate::lang::number::Number;
@@ -87,9 +87,10 @@ fn derivative_of(func: Func, u: &Expr) -> Expr {
         // except at u = 0, where neither has one
         Func::Abs => Expr::guarded(call(Func::Sign, u()), vec![Condition::NonZero(u())]),
         Func::Sign => Expr::guarded(num(0), vec![Condition::NonZero(u())]),
-        // 0 except at a jump (a whole number), which no condition says yet: duals give NaN
-        // there (numeric/dual.rs)
-        Func::Floor | Func::Ceil => num(0),
+        // 0 except at a jump, where neither has a derivative: flat between whole numbers,
+        // so the guard is that u is not one (D3). Duals said so from the start
+        // (numeric/dual.rs gives NaN there); `Condition::NotInteger` is how `diff` says it.
+        Func::Floor | Func::Ceil => Expr::guarded(num(0), vec![Condition::NotInteger(u())]),
         // Γ′ = Γ·ψ, (ln|Γ|)′ = ψ, ψ′ = ψ⁽¹⁾
         Func::Gamma => mul(call(Func::Gamma, u()), call(Func::Digamma, u())),
         Func::Lgamma => call(Func::Digamma, u()),
@@ -346,8 +347,48 @@ fn two_argument_rule(expr: &Expr, func: Func2, a: &Expr, b: &Expr, var: &str) ->
         }
         Func2::Beta => diff_beta(expr, a, b, var),
         Func2::BesselJ => diff_bessel_j(a, b, var),
-        Func2::Min | Func2::Max | Func2::Polygamma => Err(cant_differentiate(func, var)),
+        Func2::Min | Func2::Max => diff_min_max(func, a, b, var),
+        Func2::Polygamma => Err(cant_differentiate(func, var)),
     }
+}
+
+/// d/dvar of min(a, b) or max(a, b) (D4): whichever side is taken, differentiated, as a
+/// piecewise on which side that is. Where the two are equal there is no derivative — a
+/// kink (decision 5) — so no piece covers it and there is no `otherwise`, which is how a
+/// piecewise says "no value here". The dual path has said the same from the start
+/// (`numeric/dual.rs`: NaN where the sides are equal); this is `diff` saying it, so a
+/// formula and a value at a point agree, and min/max are no longer the one place where
+/// only one path has an answer.
+///
+/// ```text
+/// diff(min(x, x^2), x)   {x < x^2: 1, x^2 < x: 2*x}
+/// diff(max(x, 1), x)     {1 < x: 1, x < 1: 0}
+/// ```
+#[inline(never)]
+fn diff_min_max(func: Func2, a: &Expr, b: &Expr, var: &str) -> Result<Expr> {
+    let (first, second) = match func {
+        // min takes a where a < b; max takes a where b < a
+        Func2::Min => (a, b),
+        Func2::Max => (b, a),
+        Func2::Polygamma | Func2::Beta | Func2::BesselJ => {
+            return Err(cant_differentiate(func, var));
+        }
+    };
+    let (da, db) = (derivative(a, var)?, derivative(b, var)?);
+    // Where both sides change alike there is a derivative even at a tie, since whichever
+    // side is taken has the same rate (min(x + 1, x + 1), and min(x, x + 1) too): no
+    // piecewise, and no hole. The dual path makes the same exception.
+    if da == db {
+        return Ok(da);
+    }
+    let less = |left: &Expr, right: &Expr| Condition::Compare {
+        sides: vec![left.clone(), right.clone()],
+        ops: vec![Rel::Less],
+    };
+    Ok(Expr::Piecewise {
+        pieces: vec![(less(first, second), da), (less(second, first), db)],
+        otherwise: None,
+    })
 }
 
 /// d/dvar of a `diff(…)` inside: worked out first, then differentiated.

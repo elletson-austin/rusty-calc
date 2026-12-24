@@ -37,7 +37,33 @@ pub(super) fn combine(expr: &Expr, parts: Vec<Canon>, integers: &Integers) -> Op
                 None => call(*f, arg),
             }
         }
-        Expr::Call2(f, ..) => atom(Atom::Call2(*f, next(), next())),
+        Expr::Call2(f, ..) => {
+            let (a, b) = (next(), next());
+            // min and max of two exact numbers are one of them; anything else is an atom
+            let exact_pair = match (a.as_number(), b.as_number()) {
+                (Some(x), Some(y)) if x.is_exact() && y.is_exact() => Some((x, y)),
+                (Some(_) | None, _) => None,
+            };
+            match (f, exact_pair) {
+                (Func2::Min, Some((x, y))) => {
+                    if x <= y {
+                        *a
+                    } else {
+                        *b
+                    }
+                }
+                (Func2::Max, Some((x, y))) => {
+                    if y <= x {
+                        *a
+                    } else {
+                        *b
+                    }
+                }
+                (Func2::Min | Func2::Max, None) | (Func2::Polygamma | Func2::Beta | Func2::BesselJ, _) => {
+                    atom(Atom::Call2(*f, a, b))
+                }
+            }
+        }
         Expr::Diff(_, var) => atom(Atom::Diff(next(), var.clone())),
         Expr::Integrate { var, .. } => {
             atom(Atom::Integrate { f: next(), var: var.clone(), lo: next(), hi: next() })
@@ -126,6 +152,9 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
                     }
                     Condition::Integer(_) => {
                         pieces.insert(Piece::Integer(mine[0].clone()));
+                    }
+                    Condition::NotInteger(_) => {
+                        pieces.insert(Piece::NotInteger(mine[0].clone()));
                     }
                 }
             }

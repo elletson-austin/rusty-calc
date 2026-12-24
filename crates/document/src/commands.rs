@@ -92,6 +92,7 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   besselJ(n, x)            Bessel function J_n, for whole n (drum modes: zeros of J_n)
   tangent(f, a[, b])       f's tangent line at x = a, or plane at (a, b), as an expression
   hessdet(f, x, y)         f_xx*f_yy - f_xy^2 in x and y, as an expression
+  implicitdiff(F, x, y)    dy/dx on the curve F(x, y) = 0: -F_x/F_y, where F_y isn't 0
   critical(f)              the critical points of f(x, y) or f(x, y, z) in the view: the point, f, and
     ... max, min, saddle or test fails; approximate where not exact: critical(x^3 - 3x + y^2),
     ... critical(x^2 + y^2 + z^2 - 2x*y*z)

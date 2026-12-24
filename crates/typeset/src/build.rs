@@ -358,6 +358,7 @@ pub(crate) enum Cond {
     Defined(Math),
     Compare(Vec<Math>, Vec<Rel>),
     Integer(Math),
+    NotInteger(Math),
 }
 
 fn relation(text: &str) -> Math {
@@ -369,6 +370,7 @@ pub(crate) fn condition(cond: Cond) -> Math {
         Cond::NotEqual(a, b) => row_of(vec![a, relation("≠"), b]),
         Cond::Defined(e) => row_of(vec![e, Math::Space, Math::atom(AtomKind::Upright, "defined")]),
         Cond::Integer(e) => row_of(vec![e, relation("∈"), Math::atom(AtomKind::Upright, "ℤ")]),
+        Cond::NotInteger(e) => row_of(vec![e, relation("∉"), Math::atom(AtomKind::Upright, "ℤ")]),
         Cond::Compare(sides, ops) => {
             let mut parts = Vec::new();
             for (i, side) in sides.into_iter().enumerate() {
