@@ -189,9 +189,11 @@ fn written(c: &[Canon], x: &str) -> Result<Expr> {
 }
 
 /// What `mfactor` found in h (C4l): the factors of degree 1 and 2 in x as coefficients
-/// (lowest power first), what's left of degree 3 or more (empty if nothing is), and the
-/// `≠ 0` conditions of h's content in the parameters (where it is 0 the equation is
-/// 0 = 0, so every root holds only where it isn't).
+/// (lowest power first), the formula can use; what's left of degree 3 or more, each such
+/// factor `mfactor` found (C4l's "as built") multiplied back in, since there's no formula
+/// past degree 2 either way (empty if nothing is left); and the `≠ 0` conditions of h's
+/// content in the parameters (where it is 0 the equation is 0 = 0, so every root holds only
+/// where it isn't).
 struct ParametricSplit {
     low: Vec<Vec<Canon>>,
     rest: Vec<Canon>,
@@ -222,21 +224,35 @@ fn parametric_split(h: &[Canon], unknown: &Canon) -> Result<Option<ParametricSpl
         return Ok(None);
     }
     let Some(split) = low_degree_factors(&p, vars - 1) else { return Ok(None) };
+    // `add_formula_roots` only has a formula to degree 2: a factor of degree 3 or more
+    // (C4l's as built, found by Hensel's family of algorithms over the sample mod a prime)
+    // joins `rest` instead, same as one the search never split
+    let mut rest = split.rest;
+    let mut low_factors = Vec::new();
+    for (f, k) in split.factors {
+        if f.degree_in(vars - 1) <= 2 {
+            low_factors.push((f, k));
+        } else {
+            for _ in 0..k {
+                rest = rest.checked_mul(&f).ok_or_else(too_big)?;
+            }
+        }
+    }
     // h itself as its one factor (a quadratic nothing splits) is left to C4f's formulas
-    let whole = split.factors.len() == 1 && split.rest.degree_in(vars - 1) == 0 && {
-        split.factors[0].0.degree_in(vars - 1) as usize == h.len() - 1
+    let whole = low_factors.len() == 1 && rest.degree_in(vars - 1) == 0 && {
+        low_factors[0].1 == 1 && low_factors[0].0.degree_in(vars - 1) as usize == h.len() - 1
     };
-    if split.factors.is_empty() || whole {
+    if low_factors.is_empty() || whole {
         return Ok(None);
     }
     let coefficients = |f: &MPoly| -> Result<Vec<Canon>> {
         f.powers_of(vars - 1).iter().map(|c| canon_of(c, &atoms)).collect()
     };
     let mut low = Vec::new();
-    for (f, _) in &split.factors {
+    for (f, _) in &low_factors {
         low.push(coefficients(f)?);
     }
-    let rest = if split.rest.degree_in(vars - 1) == 0 { Vec::new() } else { coefficients(&split.rest)? };
+    let rest = if rest.degree_in(vars - 1) == 0 { Vec::new() } else { coefficients(&rest)? };
     let mut content_nonzero = Vec::new();
     if !split.content.is_constant() {
         let content = canon_of(&split.content, &atoms)?;

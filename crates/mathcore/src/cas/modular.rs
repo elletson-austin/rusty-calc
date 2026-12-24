@@ -17,11 +17,126 @@
 //! Residues are `ModP`s (exact/modp.rs), below p < 2³¹. Rebuilt numbers are
 //! `Integer`s and this file only uses their methods, so it doesn't know how they're stored.
 
-use crate::exact::{Integer, ModP, Rational, mul_mod, pow_mod};
+use crate::cas::poly::Poly;
+use crate::exact::{Field, Integer, ModP, Rational, mul_mod, pow_mod};
 
 /// The most primes one gcd or solve tries, lucky or not. Four of them (about 2¹²⁴) are as
 /// much as an `Integer` holds, so the rest are spares for unlucky ones.
 pub const MAX_PRIMES: usize = 16;
+
+/// The most steps `distinct_degree_factors` and `equal_degree_factors` take together, one
+/// call's worth (a Frobenius power, or one trial polynomial): far more than a degree up to
+/// `mfactor::MAX_DEGREE` and a prime the size of `mfactor::PRIME` ever need (in practice,
+/// every input tried here splits within a few tries: p odd makes about half the choices
+/// work). Past it, `None`: the caller's sample is unlucky, not wrong.
+const MAX_STEPS: usize = 4_096;
+
+/// base^k mod h, reducing by h after every multiplication, for k ≥ 0 (however large):
+/// the Frobenius power x^p (`distinct_degree_factors`) and Cantor–Zassenhaus's exponent
+/// (pᵉ − 1)/2 (`equal_degree_factors`) don't fit a u64 past p near 2³¹ or e past a handful.
+/// `None` only were h to be the zero or a constant polynomial (never, here).
+fn pow_mod_poly(base: &Poly<ModP>, k: &Integer, h: &Poly<ModP>) -> Option<Poly<ModP>> {
+    let mut result = Poly::constant(h.lead()?.one());
+    let mut base = base.div_rem(h)?.1;
+    let mut k = k.clone();
+    while !k.is_zero() {
+        if !k.is_even() {
+            result = result.checked_mul(&base)?.div_rem(h)?.1;
+        }
+        base = base.checked_mul(&base)?.div_rem(h)?.1;
+        k = k.checked_div_rem(&Integer::from(2i64))?.0;
+    }
+    Some(result)
+}
+
+/// The distinct-degree factorization of a monic, squarefree `f` over F_p (von zur Gathen
+/// and Shoup): for each degree e that divides it, with a factor, the product of all its
+/// monic irreducible factors of that degree, e increasing. qₑ = x^(p^e) mod h is worked out
+/// by repeated p-th powering of the one before ((y mod h)^p ≡ yᵖ mod h, so applying that e
+/// times gives x^(p^e) mod h without p^e itself, which doesn't fit a u64 past e in the
+/// dozens): gcd(qₑ − x, h) then holds exactly the roots whose degree divides e, so dividing
+/// the degrees already taken out of h leaves exactly the degree-e ones; what's left once no
+/// smaller degree divides it (2·(e + 1) past its own degree) is one irreducible factor,
+/// whatever its degree (the base case `mfactor`'s Sample needs: a polynomial no search
+/// mod p splits is left whole, feeding Kronecker's search over the integers as any other
+/// found factor would).
+///
+/// `None` past `MAX_STEPS` degrees tried, or on overflow (`f` not monic, or some coefficient
+/// not reduced to its field, are bugs in the caller: not checked here).
+pub(crate) fn distinct_degree_factors(f: &Poly<ModP>) -> Option<Vec<(Poly<ModP>, usize)>> {
+    let lead = f.lead()?;
+    let p = Integer::from(lead.prime() as i64);
+    let x = Poly::new(vec![lead.zero(), lead.one()])?;
+    let mut h = f.clone();
+    let mut q = x.div_rem(&h)?.1;
+    let mut result = Vec::new();
+    let mut e = 0usize;
+    for _ in 0..MAX_STEPS {
+        let Some(degree) = h.degree().filter(|&d| d >= 1) else { break };
+        if 2 * (e + 1) > degree {
+            break;
+        }
+        e += 1;
+        q = pow_mod_poly(&q, &p, &h)?;
+        let g = q.checked_sub(&x)?.monic_gcd(&h)?;
+        if g.degree().is_some_and(|dg| dg >= 1) {
+            h = h.exact_quotient(&g)?;
+            q = q.div_rem(&h)?.1;
+            result.push((g, e));
+        }
+    }
+    if let Some(d) = h.degree().filter(|&d| d >= 1) {
+        result.push((h, d));
+    }
+    Some(result)
+}
+
+/// Splits `h` (monic, a product of one or more irreducible factors over F_p, each of
+/// degree exactly `e`) into those factors, by Cantor–Zassenhaus: for p odd (every prime
+/// used here but 2), x + c stands in for the "random" polynomial the textbook algorithm
+/// draws (no clock or RNG: `clippy.toml` bans both for anything mathcore touches, and
+/// nothing here needs true randomness, only enough different tries), and
+/// gcd((x + c)^((pᵉ − 1)/2) − 1, piece) splits a piece with more than one factor about half
+/// the time it's tried, for almost any c. `None` past `MAX_STEPS` tries altogether, or when
+/// some piece has no working c within those tries (an unlucky prime, the same as elsewhere
+/// here: the caller's sample is skipped, not a wrong answer).
+pub(crate) fn equal_degree_factors(h: &Poly<ModP>, e: usize) -> Option<Vec<Poly<ModP>>> {
+    let p = h.lead()?.prime();
+    let exponent = Integer::from(p as i64)
+        .checked_pow(u32::try_from(e).ok()?)?
+        .checked_sub(&Integer::from(1i64))?
+        .checked_div_rem(&Integer::from(2i64))?
+        .0;
+    let mut queue = vec![h.clone()];
+    let mut result = Vec::new();
+    let mut steps = 0usize;
+    while let Some(piece) = queue.pop() {
+        let Some(degree) = piece.degree() else { continue };
+        if degree == e {
+            result.push(piece);
+            continue;
+        }
+        let mut split = None;
+        for c in 0..p {
+            steps += 1;
+            if steps > MAX_STEPS {
+                return None;
+            }
+            let r = Poly::new(vec![ModP::new(c, p), ModP::new(1, p)])?;
+            let power = pow_mod_poly(&r, &exponent, &piece)?;
+            let shifted = power.checked_sub(&Poly::constant(ModP::new(1, p)))?;
+            let g = shifted.monic_gcd(&piece)?;
+            if g.degree().is_some_and(|dg| dg >= 1 && dg < degree) {
+                split = Some(g);
+                break;
+            }
+        }
+        let g = split?;
+        queue.push(piece.exact_quotient(&g)?);
+        queue.push(g);
+    }
+    Some(result)
+}
 
 /// The primes below 2³¹, largest first (the first is 2³¹ − 1).
 pub fn primes() -> impl Iterator<Item = u64> {
@@ -141,6 +256,44 @@ impl Crt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn modp(n: i64, p: u64) -> ModP {
+        ModP::of(&Integer::from(n), p)
+    }
+
+    fn poly(coeffs: &[i64], p: u64) -> Poly<ModP> {
+        Poly::new(coeffs.iter().map(|&c| modp(c, p)).collect()).unwrap()
+    }
+
+    /// Every factor found multiplies back to `f`, and each has the degree `distinct_degree`
+    /// said its group would (`equal_degree` only ever splits one of those groups).
+    #[test]
+    fn distinct_and_equal_degree_split_a_product_of_known_pieces() {
+        let p = 11;
+        // four distinct linear factors: one group of degree 1, with four pieces in it
+        let linear = [poly(&[0, 1], p), poly(&[-1, 1], p), poly(&[-2, 1], p), poly(&[-3, 1], p)];
+        let f = linear.iter().skip(1).fold(linear[0].clone(), |a, b| a.checked_mul(b).unwrap());
+        let groups = distinct_degree_factors(&f).unwrap();
+        assert_eq!(groups.iter().map(|(_, e)| *e).collect::<Vec<_>>(), vec![1]);
+        let mut pieces = equal_degree_factors(&groups[0].0, 1).unwrap();
+        assert_eq!(pieces.len(), 4, "{pieces:?}");
+        pieces.sort_by_key(|q| q.coeffs()[0].value());
+        for (found, root) in pieces.iter().zip([0, 3, 2, 1]) {
+            assert_eq!(found, &poly(&[-root, 1], p).monic().unwrap());
+        }
+        let product = pieces.iter().fold(Poly::constant(modp(1, p)), |a, b| a.checked_mul(b).unwrap());
+        assert_eq!(product, f);
+
+        // one linear group (two roots) and one irreducible quadratic (11 ≡ 3 mod 4, so
+        // x² + 1 has no root): distinct_degree must not merge the two groups, and
+        // equal_degree must leave the quadratic whole
+        let quadratic = poly(&[1, 0, 1], p);
+        let mixed = linear[0].checked_mul(&linear[1]).unwrap().checked_mul(&quadratic).unwrap();
+        let groups = distinct_degree_factors(&mixed).unwrap();
+        assert_eq!(groups.iter().map(|(_, e)| *e).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(equal_degree_factors(&groups[0].0, 1).unwrap().len(), 2);
+        assert_eq!(equal_degree_factors(&groups[1].0, 2).unwrap(), vec![quadratic]);
+    }
 
     /// Primality by trial division: the oracle for Miller–Rabin.
     fn by_trial_division(n: u64) -> bool {

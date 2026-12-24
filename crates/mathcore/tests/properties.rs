@@ -4911,6 +4911,43 @@ proptest! {
 }
 
 proptest! {
+    /// Roots that are themselves cubics in one parameter (C4l, the round that added degree
+    /// 3 and up to `mfactor`'s search): for `(x - (a³ + p))·(x - (k·a³ + q))`, multiplied
+    /// out, every root solve gives (at whole values of a; NaN where a guard fails) makes
+    /// the polynomial 0, and both planted roots are among them. Finding either needs its
+    /// value at x = 0, (a³ + p)·(k·a³ + q), split into its two cubic-in-a factors first —
+    /// which only this round's extension of `partial_factors` (degree 3, not only
+    /// Kronecker's search in x) does; without it the pair is left as one quadratic factor,
+    /// solved by the discriminant formula instead (still correct, just not what this checks).
+    #[test]
+    fn a_product_of_cubics_in_one_parameter_is_found(
+        k in 1i32..=3, p in -4i32..=4, q in -4i32..=4, a in -3i32..=3,
+    ) {
+        let text = format!("(x - (a^3 + ({p})))*(x - ({k}*a^3 + ({q})))");
+        let expanded = mathcore::expand(&parse(&text).unwrap()).unwrap();
+        let found = common::solutions(solve_equation(&expanded, &parse("0").unwrap(), "x"), "x");
+        let a = f64::from(a);
+        let (c1, c2) = (a.powi(3) + f64::from(p), f64::from(k) * a.powi(3) + f64::from(q));
+        let values: Vec<f64> = found
+            .roots
+            .iter()
+            .map(|root| compile(root, &["a"]).unwrap().eval(&[a]))
+            .filter(|v| !v.is_nan())
+            .collect();
+        for x in &values {
+            let residual = (x - c1) * (x - c2);
+            prop_assert!(residual.abs() < 1e-6 * (1.0 + x.abs().powi(2)), "{text} at a = {a}: x = {x} gives {residual}");
+        }
+        for root in [c1, c2] {
+            prop_assert!(
+                values.iter().any(|x| (x - root).abs() < 1e-6 * (1.0 + root.abs())),
+                "{text} at a = {a}: no root near {root} in {}", found
+            );
+        }
+    }
+}
+
+proptest! {
     /// (a·x + b·y + c)² + k is critical all along a line: no point is listed, and the
     /// reason says the value there. A degenerate point on its own stays a point.
     #[test]

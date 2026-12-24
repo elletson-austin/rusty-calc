@@ -2377,3 +2377,27 @@ fn roots_that_depend_on_parameters_are_bounded() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
 }
+
+#[test]
+fn factors_of_degree_three_and_up_with_parameters_are_bounded() {
+    // C4l's degree 3 and up (`mfactor::monic_factors_of_degree`, `subset_products`): a
+    // product of many cubics in one parameter, which only distinct- and equal-degree
+    // factorization mod a prime can split apart (brute force would be the prime cubed and
+    // up); a degree-16 factor in x on top of that; and a cofactor with no low-degree factor
+    // at all, which must stay unsolved rather than spend the whole budget looking.
+    let cubics = (0..10).map(|i| format!("(x - (a^3 + {i}))")).collect::<Vec<_>>().join("*");
+    let cases = [
+        format!("solve({cubics} = 0, x)"),
+        format!("solve({cubics}*(x^16 - b) = 0, x)"),
+        format!("solve({cubics}*(x^5 + x + a) = 0, x)"),
+        // many parameters, each its own cubic, past MAX_VARS once expanded
+        "solve((x - (a^3 + 1))*(x - (b^3 + 2))*(x - (c^3 + 3))*(x - (d^3 + 4)) = 0, x)".to_string(),
+    ];
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}

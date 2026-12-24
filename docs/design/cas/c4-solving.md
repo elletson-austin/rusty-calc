@@ -978,3 +978,65 @@ that is a quadratic in one, with no factor in it, was taken whole, though it spl
 another (`(2a - c - b)(1 + 2a - c)` in a, b, c): the divisors it gave were too few and
 `b·x - v` was not found. Now only a real split ends the walk over the variables
 (`split_something`); the case is in `parameters.rs` and the proptest regressions file.
+
+## C4l as built, degree 3 and up (round 27, 2026-12-23)
+
+**The gap closed.** `(x - (a^3 - 2))*(x - (2*a^3 - 7)) = 0` is now `x = a^3 - 2 or
+x = 2*a^3 - 7`, not the discriminant formula (`sqrt(a^6 - 10*a^3 + 25)`, which Canon can't
+tell is a perfect square): finding either root needs its value at x = 0,
+`(a^3 - 2)*(2*a^3 - 7)`, split into its two cubic-in-a factors, which `partial_factors`
+could not do before (it tried degree 1 and 2 in each variable, so two irreducible cubics
+multiplying together stayed one candidate, too big to be either root alone). A factor of
+degree 3 or more in x itself is also found now: `(x - b)*(x - (a^3 - 2))*(x - (2*a^3 - 7))`
+= 0 (expanded) is `x = b or x = a^3 - 2 or x = 2*a^3 - 7`; `(x^3 - a)*(x - b) = 0` was
+already `x = b; not solved exactly: a - x^3 = 0` (x − b alone was enough), and
+`(x^3 - a)*(x^3 - b) = 0` finds one cubic factor and leaves the other as `rest` (a lone
+cubic has no formula either way, so this isn't a new answer, only a cleaner one
+internally).
+
+**How.** Kronecker's method (the design above) generalizes past degree 2 the same way for
+any degree d: the d + 1 points are 0, 1, −1, 2, −2, … (`sample_points`), and the candidate
+through them is built by Lagrange interpolation (`interpolate`) instead of the degree 1 and
+2 formulas written out by hand. What changes underneath is `Sample`: for degree 1 and 2,
+trying every monic polynomial of that degree modulo the prime is cheap (at most PRIME² of
+them), but for degree 3 and up it's the prime cubed and more, too many. Instead, the
+sample is split into its own irreducible factors modulo the prime
+(`modular::distinct_degree_factors`, then `equal_degree_factors` on a group with more than
+one factor of its degree — distinct- and equal-degree factorization, the textbook's
+Hensel's-family of algorithms up to but not including the lifting step itself, since a
+candidate here is only ever matched by its number modulo the prime, never rebuilt from
+it), and every product of those factors with the right degree is tried
+(`monic_factors_of_degree`, `subset_products`), bounded by `MAX_DIVISORS` as the other
+divisor lists in this file are. The two new functions in `modular.rs` (its home for
+modular work; `cas/modular.rs` as built) are generic: a monic, squarefree `Poly<ModP>` in,
+its irreducible factors (grouped by degree, then split within a group) out, each bounded by
+its own small step count (`MAX_STEPS`), independent of `mfactor`'s shared work budget (that
+budget still charges a cost for calling them, an estimate, not their exact step count: a
+small open choice, not a decided promise).
+
+**Bounds.** A new `MAX_FACTOR_DEGREE` (6) caps the degree looked for, a scope choice (not a
+hard limit the algorithm needs): the search's own cost is no longer the brute-force
+PRIME^d it would otherwise be, but recombining divisors at d + 1 points still grows with d,
+and the C4l cost note below shows this search already came close to a timeout once. 6 was
+chosen to clear degree 3 (the ask) with headroom, measured against the two tests the first
+round of C4l's cost note names: `constrained_extrema_of_hostile_functions_of_three_variables_are_bounded`
+went from 29.5 s before this round to 39.5 s after (debug, all cases; no case alone is
+close to its own 60 s timeout), and a new stress case with ten cubics in one parameter
+multiplied together, plus a degree-16 factor on top, stays under 10 s. Past `MAX_WORK` the
+search still ends with what it has found, as before: never a false factor, only fewer, and
+a lone cubic or higher that nothing splits is correctly "not solved exactly" either way,
+since there is still no formula past degree 2 (`add_formula_roots`).
+
+**What differs from the design.** `solve_parameters.rs`'s `parametric_split` used to pass
+every factor `mfactor` found straight to `add_formula_roots`, which only has a formula to
+degree 2 (`unreachable!` past that, by design, since C4l's original search never found
+degree 3 or more); now a factor of degree 3 or more found there joins `rest` instead (it
+still gets multiplied back in, so `rest` is exactly as complete as before this round, just
+sometimes assembled from fewer, found pieces internally).
+
+**Tests:** `mfactor.rs`'s own tests (`a_linear_factor_in_x_is_found_despite_a_cubic_cofactor`,
+`two_cubic_factors_in_x_leave_one_of_them_as_rest`,
+`a_product_of_two_cubics_in_one_parameter_is_split_apart`); `modular.rs`'s
+`distinct_and_equal_degree_split_a_product_of_known_pieces`; property
+`a_product_of_cubics_in_one_parameter_is_found` (properties.rs, 20,000 cases); stress
+`factors_of_degree_three_and_up_with_parameters_are_bounded`.
