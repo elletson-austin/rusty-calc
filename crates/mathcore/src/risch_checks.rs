@@ -8,7 +8,7 @@ use crate::cas::risch::convert::{Undecided, to_expr, to_tower};
 use crate::cas::risch::decided;
 use crate::cas::risch::levels::Levels;
 use crate::cas::risch::tower::Tower;
-use crate::cas::simplify::simplify;
+use crate::cas::simplify::{decided as guard_decided, simplify};
 use crate::exact::Field;
 use crate::lang::expr::{BinOp, Expr, Func};
 use crate::numeric::compile::compile;
@@ -349,10 +349,44 @@ fn exp_tower_function() -> impl Strategy<Value = String> {
     })
 }
 
+/// Whether `e` divides by an exact 0 anywhere: what is left of `x/(e^u − e^u)` once the
+/// denominator cancels (`x/0`). Such an expression has no value at any point, so it is no
+/// function to take the derivative of. Both spellings: a division, and a negative power.
+fn divides_by_zero(e: &Expr) -> bool {
+    let zero = |b: &Expr| matches!(b, Expr::Num(n) if n.is_exact() && n.is_int(0));
+    let here = match e {
+        Expr::Bin(BinOp::Div, _, b) => zero(b),
+        Expr::Bin(BinOp::Pow, b, p) => zero(b) && matches!(&**p, Expr::Num(n) if n.is_negative()),
+        Expr::Bin(BinOp::Add | BinOp::Sub | BinOp::Mul, _, _)
+        | Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => false,
+    };
+    here || crate::lang::expr::children(e).into_iter().any(divides_by_zero)
+}
+
 /// D of `text` given to the Risch algorithm: never "none", and what's found differentiates
 /// back (the property below, for one symbol and for two).
 fn never_none_for_a_derivative(text: &str) -> Result<(), TestCaseError> {
     let big_f = parse(text).unwrap();
+    // The generator composes text, so it can divide by something that cancels to 0
+    // (x/(e^u − e^u), found at 20k cases: the case is a seed). Such an F is no function at
+    // all — it simplifies to 0 guarded by {0 ≠ 0} — so its "derivative" is only what is
+    // left of it, and Risch proving *that* has no antiderivative is right, not a
+    // counterexample. This property has nothing to say about it.
+    let whole = simplify(&big_f);
+    if divides_by_zero(&whole.expr) || whole.guards.iter().any(|g| guard_decided(g) == Some(false)) {
+        return Ok(());
+    }
     let Ok(f) = crate::cas::calculus::diff(&big_f, "x") else { return Ok(()) };
     let f = simplify(&f).expr;
     match decided(&f, "x") {

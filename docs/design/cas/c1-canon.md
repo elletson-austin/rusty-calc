@@ -267,3 +267,24 @@ overflow i128.
       unaffected (nothing drawn changes).
 
 **`canon_reads_back_as_itself` and `{n in Z}` (found by the property, fixed 2026-12-10).** `sec(pi*s) {s in Z}` canonicalizes to the atom (-1)^s, which exists only where s is known to be whole; `Canon` holds the value and the guard travels apart (as a `Piece::Integer`, kept by `simplify`). So `to_expr` alone prints `(-1)^s`, which reads back as a plain power: not a lost guard in the printer or parser (`simplify(...)` prints `(-1)^s {s in Z}` and reads back as itself) but a property that read a guard-relative form back without its guard. The property now reads back under the same whole-number guards; `parity_forms_need_their_guard_to_read_back` (canon.rs) pins the contract.
+
+**A guard that every real value satisfies is dropped (found by the property, fixed 2026-12-23).**
+`sqrt((x + 1)^6)` needs `(x + 1)^6 ≥ 0`, which every real x satisfies — an even power of a
+real number is never negative. Kept, that guard was expanded to its monomials, and the
+expansion is catastrophic in f64 near x = −1: `(x + 1)^6` is 1.4e−15 at
+x = −0.996672673301474 while `x⁶ + 6x⁵ + 15x⁴ + 20x³ + 15x² + 6x + 1` cancels into rounding
+noise that comes out *negative*. The guard then read false and a correct answer evaluated to
+NaN (`roots_of_powers_keep_the_value` at 20 000 cases; the case is a seed).
+
+The lesson is sharper than the bug. A guard that cannot be decided is kept, which
+`enclose.rs` already notes is "never wrong, only wordy" — but a guard that is decided
+**wrongly** is the one thing an answer may never do, and keeping an undecidable-looking
+guard is not free when its printed form is numerically worse than the form it came from.
+
+`simplify::every_value_satisfies` now proves such a guard true from the shape of the
+polynomial in it: `p ≥ 0` where p's square-free parts (`Poly::square_free`) all have even
+multiplicity and the content is positive, so p = c·q² with c > 0. Sufficient only, never a
+refutation — a factor of odd multiplicity may still keep a sign (x² + 1 never turns), and
+such a p is simply kept, as before. One variable, and `Poly` bounds the degree, so the work
+is bounded. `sqrt(x^3)` keeps `{x ≥ 0}`, `sqrt(-x^2)` keeps its guard, and `sqrt(x^2 - 1)`
+keeps `{x^2 - 1 ≥ 0}` (`tests/simplify.rs`).

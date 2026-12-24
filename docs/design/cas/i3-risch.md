@@ -1140,3 +1140,21 @@ they were.
 - **Tests.** `tests/rootsum_tower.rs` (Σα ln(g − αh) with g, h in different functions, whose
   derivative is written out rationally), a property (F(b) − F(a) = ∫ of the derivative,
   which holds no ln) and a stress case.
+
+**The never-none property had a false premise (found by the property, fixed 2026-12-23).**
+`derivatives_with_one_exp_are_never_proved_to_have_none` builds an F, differentiates it, and
+asserts Risch never proves the result has no elementary antiderivative — F being one by
+construction. But the generator composes *text*, so it can divide by something that cancels
+to zero: `(1 + x + x/(e^u − e^u))·1/(e^u + 2)`, found at 20 000 cases (the case is a seed,
+and shrinking found a second shape with `ln(e^u + 1)` in place of the fraction).
+
+Such an F is no function at all. `x/(e^u − e^u)` simplifies to `x/0`, which has no value
+anywhere, so differentiating F gives only what is left of it — and Risch proving *that* has
+no elementary antiderivative is **right**. The counterexample was the test's, not the
+algorithm's.
+
+`never_none_for_a_derivative` now skips an F that is nowhere defined, by either spelling the
+collapse can take: a division by an exact 0 left in the simplified F (`divides_by_zero`), or
+a guard decided false (`{0 ≠ 0}`, which is what is left when the whole product collapses to
+0 instead). Both seeds are kept and now pass by being skipped, which is the honest outcome:
+the property has nothing to say about an input that is not a function.

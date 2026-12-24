@@ -412,3 +412,36 @@ fn a_cancellation_across_atoms_is_finished_at_once() {
     let value = |e| compile(e, &["x"]).unwrap().eval(&[1.7]);
     assert!((value(&before) - value(&once.expr)).abs() < 1e-9);
 }
+
+/// A guard that every real value satisfies is dropped, not kept and then misjudged.
+/// `sqrt(u)` needs u ≥ 0; where u is an even power, every real x satisfies it. Kept, the
+/// guard was expanded to its monomials, and near x = −1 that expansion is catastrophic in
+/// f64 — `(x + 1)^6` is 1.4e−15 there while its monomials cancel into rounding noise that
+/// can come out negative. The guard then read false and a correct answer became NaN.
+/// Found by `roots_of_powers_keep_the_value` at 20k cases.
+#[test]
+fn a_guard_an_even_power_always_satisfies_is_dropped() {
+    assert_eq!(s("sqrt((x + 1)^6)^2"), "(x + 1)^6");
+    assert_eq!(s("sqrt(x^2)^2"), "x^2");
+    assert_eq!(s("sqrt((x^2 + 1)^4)^2"), "(x^2 + 1)^4");
+    // the value survives where the guard used to fail
+    let text = "sqrt((x + 1)^6)^(2)*cbrt((x)^1)^(1)*cbrt((x)^1)^(1)";
+    let (before, once) = (parse(text).unwrap(), simplify(&parse(text).unwrap()));
+    let at = |e: &mathcore::Expr, x| compile(e, &["x"]).unwrap().eval(&[x]);
+    for x in [-0.996_672_673_301_474, -1.0, -0.5, 0.0, 2.0] {
+        let (a, b) = (at(&before, x), at(&once.to_expr(), x));
+        assert!(a.is_finite() && b.is_finite() || a.is_nan() && !b.is_finite(), "at {x}: {a} vs {b}");
+        if a.is_finite() {
+            assert!((a - b).abs() <= 1e-7 * (1.0 + a.abs()), "at {x}: {a} vs {b}");
+        }
+    }
+}
+
+/// An odd power keeps its guard: `sqrt(x^3)` really is undefined below 0, so nothing here
+/// may drop it. Nor may a negative multiple of a square (−x² ≥ 0 holds only at 0).
+#[test]
+fn an_odd_power_and_a_negative_square_keep_their_guards() {
+    assert_eq!(s("sqrt(x^3)^2"), "x^3 {x ≥ 0}"); // x³ ≥ 0 reduces to x ≥ 0 already
+    assert_eq!(s("sqrt(-x^2)^2"), "-x^2 {-x^2 ≥ 0}");
+    assert_eq!(s("sqrt(x^2 - 1)^2"), "x^2 - 1 {x^2 - 1 ≥ 0}");
+}

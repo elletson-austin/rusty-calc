@@ -78,3 +78,4 @@ cc f4cbea6137da9e0e7308825ba860f51bb426653b9a734722d89a879b8774b30f # shrinks to
 cc e060fae9c4c8545d4a044ba6fe9d6138c35f500f2ad707f13d314088ab5e6f6d # shrinks to c = [-1, 1, 0, 0, -1, 1, -1, 0, -3, -1, 3, -2]
 cc a0fd0a1bdfeed8e1991ee2a3b48b69cc739a90ba72494da7b2794fe0d5cbdeeb
 cc ea2b20ff88d20b8a9c2a155ae6dcd698b27fc6345d2c79cd638abb2ded23b2bf # shrinks to u = 1, picks = [5, 5, 5], params = [0, -1, 1]
+cc bae982745d629302543b32aefc641fdb568b5e8a5f166a68db3b672414be15fd # shrinks to text = "sqrt((x + 1)^6)^(2)*cbrt((x)^1)^(1)*cbrt((x)^1)^(1)", x = -0.996672673301474, y = 0.0

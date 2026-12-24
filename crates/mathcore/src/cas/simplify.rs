@@ -445,9 +445,45 @@ fn defined(e: Expr) -> Condition {
     }
 }
 
-/// A guard with no variables that holds (sqrt(2) is defined, 2 ≠ 0, 1 < 2): no condition.
+/// A guard that holds: one with no variables worked out exactly (sqrt(2) is defined, 2 ≠ 0,
+/// 1 < 2), or one that every real value satisfies by its shape (`every_value_satisfies`).
 fn always_holds(guard: &Condition) -> bool {
-    decided(guard) == Some(true)
+    decided(guard) == Some(true) || every_value_satisfies(guard)
+}
+
+/// Whether every real value of its variables satisfies `guard`, from the shape of the
+/// polynomial in it: `p ≥ 0` where p is a positive multiple of a square, since an even power
+/// of a real number is never negative. `sqrt((x + 1)^6)` is the case that matters — its
+/// guard (x + 1)^6 ≥ 0 is true for every x, so keeping it is not merely wordy:
+///
+/// A kept guard is expanded to its monomials, and near x = −1 that expansion is
+/// catastrophic in f64. (x + 1)^6 is 1.4e−15 there while x⁶ + 6x⁵ + ⋯ + 1 cancels into
+/// rounding noise that can come out *negative*, so the guard read false and a correct
+/// answer became NaN (`tests/simplify.rs`, found by `roots_of_powers_keep_the_value` at 20k
+/// cases). A guard that cannot be decided is kept, which is only wordy; a guard that is
+/// decided *wrongly* is the one thing an answer may never do.
+///
+/// Only sufficient, never a refutation: p's square-free parts (`Poly::square_free`) must all
+/// have even multiplicity, so p = c·q², with a positive c. A factor of odd multiplicity may
+/// still keep a sign (x² + 1 never turns), and such a p is simply kept. One variable only,
+/// and `Poly` bounds the degree, so the work is bounded.
+fn every_value_satisfies(guard: &Condition) -> bool {
+    let Condition::Compare { sides, ops } = guard else { return false };
+    let ([left, right], [Rel::GreaterEq]) = (sides.as_slice(), ops.as_slice()) else { return false };
+    if !matches!(right, Expr::Num(n) if n.is_exact() && n.is_int(0)) {
+        return false;
+    }
+    let names = free_vars(left);
+    let [var] = names.iter().map(String::as_str).collect::<Vec<_>>()[..] else { return false };
+    // the name came out of an Expr, so it is already a name
+    let (Some(canon), Some(x)) = (Canon::of(left), Canon::of(&Expr::var(var))) else {
+        return false;
+    };
+    let Some(p) = Poly::of(&canon, &x) else { return false };
+    let Some(square_free) = p.square_free() else { return false };
+    // parts[i] holds the factors of multiplicity i + 1; one that no root has is 1
+    square_free.content.signum() > 0
+        && square_free.parts.iter().enumerate().all(|(i, part)| (i + 1) % 2 == 0 || part.degree() == Some(0))
 }
 
 /// Whether a guard with no variables holds (`Some(true)`) or fails (`Some(false)`), worked
