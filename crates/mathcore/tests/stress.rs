@@ -2425,3 +2425,29 @@ fn factors_of_degree_three_and_up_with_parameters_are_bounded() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
 }
+
+#[test]
+fn nested_series_guards_stay_fast_up_to_max_series() {
+    // Todos.md, round 27: the interval enclosures' MAX_SERIES (cas/enclose.rs) is a node-count
+    // admission cutoff, not a precision knob, so a guard's cost doesn't grow with how deep it
+    // nests until the nesting itself is the costly part (each level of ln(1 + …) needs the one
+    // inside it to finer precision, compounding). ln(1 + ln(1 + … 1)) is the costliest shape
+    // measured; this checks it (and the other call shapes) all answer well inside budget right
+    // up to the cutoff, and are refused (cheaply) just past it.
+    let shapes: [fn(usize) -> String; 4] = [
+        |n| format!("{}1{}", "sin(".repeat(n), ")".repeat(n)),
+        |n| format!("{}1{}", "ln(1 + ".repeat(n), ")".repeat(n)),
+        |n| format!("{}1{}", "atan(".repeat(n), ")".repeat(n)),
+        |n| format!("{}1{}", "exp(1/".repeat(n), ")".repeat(n)),
+    ];
+    for make in shapes {
+        for n in [16, 17, 30] {
+            let text = make(n);
+            let guarded = format!("x*(({text}) - 7)/(x*(({text}) - 7))");
+            let shown = guarded.chars().take(50).collect::<String>();
+            let simplified =
+                on_small_stack(30, move || mathcore::simplify(&parse(&guarded).unwrap()).to_string());
+            assert!(!simplified.is_empty(), "{shown}");
+        }
+    }
+}

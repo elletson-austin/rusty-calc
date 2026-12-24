@@ -26,9 +26,18 @@ use crate::lang::number::Number;
 const LEVELS: [u64; 4] = [32, 64, 128, 256];
 
 /// The most expensive nodes (a series each: sin, exp, ln, π, a real power, …) in one expression
-/// that is enclosed; one with more is "can't tell". Nested logs of logs would otherwise cost
-/// seconds a guard (organization.md: expensive work has a cost limit; `tests/stress.rs`).
-const MAX_SERIES: usize = 6;
+/// that is enclosed; one with more is "can't tell": an admission cutoff, not a precision knob
+/// (`series` counts nodes, not Taylor terms). A flat sum of calls is cheap regardless of count
+/// (each independent, no compounding); what actually costs seconds is a deep *nesting* of the
+/// same costly node (ln(1 + ln(1 + …)), repeated non-integer powers), since each wrap needs the
+/// one inside it to finer precision, compounding. At 16, measured the worst found shape
+/// (ln(1 + ln(1 + … 1)) 16 deep, the deepest the guard ever is before the sign is decided,
+/// i.e. never, so every one of `LEVELS` runs) costs under 80 ms (debug); it only passes 1 s
+/// past about 50 (organization.md, "MAX_SERIES as built"). 6 (round 20) predated the interval
+/// speedup of round 21 (organization.md, "Guards enclosed by intervals"), which made every
+/// level about 5-6× cheaper; this is 16 measured against today's cost, not that one's
+/// (docs/design/cas/c3-integration.md, "MAX_SERIES as built", round 27).
+const MAX_SERIES: usize = 16;
 
 /// The variable that stands for an interval, if any: (name, its range).
 type Env<'a> = Option<(&'a str, &'a Interval)>;

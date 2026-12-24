@@ -265,3 +265,57 @@ exact coefficients and r not whole, by u = ax + b: P((u − b)/a) = Σ cₖuᵏ,
   found here, not changed.)
 - P of degree ≤ 24 (`MAX_ROOT_DEGREE`). Symbolic coefficients (x²·√(x + a)) aren't taken.
 - It runs before `expanded`, so (x + 1)²·√(x + 2) stays one substitution.
+
+## MAX_SERIES as built (round 27, 2026-12-23)
+
+Todos.md, round 20: `MAX_SERIES = 6` (`cas/enclose.rs`) was "a sharp cliff (fewer terms and
+guards stop being decided); not investigated." Measured (debug, mathcore alone, a 1 MB stack
+where noted):
+
+- **It is an admission cutoff, not a precision knob.** `series(e)` counts *nodes* that take a
+  series (π, e, a call other than `sqrt`/`abs`/`min`/`max`, a non-integer power), not Taylor
+  terms; `sign` and `is_defined` refuse the whole enclosure when the count is over the limit,
+  before trying any precision. A refused guard is *cheaper* than a decided one (no `LEVELS` to
+  try), so the cliff is about which guards are even attempted, not a budget that silently grows
+  with precision.
+- **A flat sum of independent calls is cheap at any count tried.** `sin(1) + cos(1) + ... `
+  summed to 10 terms, the never-decided case (the worst: every one of `LEVELS` runs), cost under
+  2 ms at 256 bits; at 100 terms, under 9 ms. What actually costs seconds is a deep *nesting* of
+  the same costly node — `ln(1 + ln(1 + … 1))`, or a repeated non-integer power — since each
+  wrap needs the one inside it to finer precision (`GUARD_BITS` compounding), and a repeated
+  non-integer power additionally blows up in magnitude (`1.1^1.3` repeated is doubly exponential
+  in the nesting depth). Measured the worst shape found, `ln(1 + ln(1 + …))`, never decided
+  (so every level of `LEVELS` runs): 37 ms at depth 10, 77 ms at 16, 124 ms at 20, 306 ms at 30,
+  850 ms at 46 (the deepest `MAX_DEPTH = 100` parses for that shape); a repeated non-integer
+  power is worse per level but hits `MAX_EXP_ARGUMENT` and refuses (cheaply) by depth ≈ 36.
+  Nowhere near seconds until nesting is several times `MAX_SERIES`'s old value of 6, let alone
+  its new one.
+- **6 predated the speedup.** `MAX_SERIES` was added in round 20 (73224b5); round 21's "guards'
+  intervals made cheap" (85ec816, this file's "By parts" neighbor's sibling commit) made every
+  level about 5-6× cheaper afterward. 6 was calibrated to the pre-speedup cost, not today's.
+- **Raised to 16**, with a 5× margin under the measurements above (worst found shape at 16 is
+  77 ms, debug; nothing resembling "seconds" before depth ≈ 40). This decides real guards that
+  combine several transcendental terms (`tests/intervals.rs`,
+  `a_guard_with_more_than_six_series_nodes_is_now_decided`) that round 20's 6 refused outright,
+  while keeping comfortable room before the deep-nesting cost curve (superlinear, not
+  catastrophic) becomes a real concern. Past 16 the guard is still kept, cheaply
+  (`a_guard_with_too_many_series_nodes_is_still_kept`); the cliff moved, it didn't disappear —
+  nothing bounds the node count of a guard's constant subexpressions other than this cutoff and
+  `MAX_DEPTH` itself, and a cutoff of *some* size is the right call, not its removal.
+- **A caution for whoever revisits this:** two calls summed can look independent and not be —
+  `ln(2) + ln(3)` is one node to `enclose::sign` after Canon rewrites it to `ln(6)`, and
+  `asin(x) + acos(x)` likewise collapses by its own identity. A test meant to exercise N
+  *independent* series nodes needs N genuinely different functions (or arguments that share no
+  identity), or Canon quietly hands back a smaller count than the test intends.
+- **Escalated, not this file's fix:** a coordinator lead about
+  `definite((2*ln(t)+3*t-2*ln(t)^2-3*t*ln(t))/(ln(t)^3-t^2*ln(t)-t^3), t, 1, 1.2)` refusing as
+  "a root sum in the antiderivative isn't shown continuous" turned out to be unrelated to this
+  budget: `enclose::holds_between` correctly decides `t^3 - t - 1 ≠ 0` over `[1, 1.2]` (checked
+  directly), so the root polynomial's own continuity check passes. The refusal is
+  `cas/integrate/definite.rs`'s `root_sums_continuous`, whose second check assumes a root sum's
+  body holds `ln(t − z)` (true for the rational case, `risch::rational::root_sum`); this
+  antiderivative is `Σ z·ln(ln(t) − t·z)` over roots of `z³ − z − 1` (a genuine tower case, the
+  `ln t` generator, not the rational one), whose `ln` argument doesn't match that shape, so the
+  pattern-replace is a no-op and the body still "depends on t". That is the documented scope of
+  `root_sums_continuous` ("logs of polynomials in ln t or eᵗ, over a tower, isn't shown
+  continuous"), not a bug and not `enclose`'s.

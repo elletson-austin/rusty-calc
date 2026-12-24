@@ -174,3 +174,53 @@ fn a_guard_outside_a_domain_is_kept() {
         assert_eq!(kept, format!("1 {{{a} ≠ 0}}"));
     }
 }
+
+/// `MAX_SERIES` (cas/enclose.rs) is a node-count admission cutoff, not a precision knob: a
+/// flat sum of this many independent calls is cheap regardless of count, so round 20's limit
+/// of 6 (set before round 21's interval speedup, organization.md "MAX_SERIES as built") was
+/// refusing guards that cost under a millisecond. At 16, a sum of 7-10 calls (more than the
+/// old cutoff ever allowed) is now decided.
+#[test]
+fn a_guard_with_more_than_six_series_nodes_is_now_decided() {
+    let sum = |calls: &[&str]| calls.join(" + ");
+    let seven = sum(&["sin(1)", "cos(1)", "tan(1)", "cot(1)", "sec(1)", "csc(1)", "exp(1)"]);
+    let ten = sum(&[
+        "sin(1)", "cos(1)", "tan(1)", "cot(1)", "sec(1)", "csc(1)", "exp(1)", "ln(2)", "atan(1)", "sinh(1)",
+    ]);
+    for guard in [seven, ten] {
+        assert_eq!(simplified(&format!("({guard})/({guard})")), "1", "{guard}");
+    }
+}
+
+/// Past `MAX_SERIES`, the guard is still kept: the cutoff moved, it didn't disappear. A sum
+/// of 17 independent calls (one more than the limit) is refused outright, cheaply, the same
+/// way a sum of 7 was refused at the old limit of 6. Each call is a different function (no
+/// two logs, and asin and acos of different arguments) so Canon can't merge any pair of them
+/// into one node by an identity (ln a + ln b = ln(ab); asin x + acos x = π/2) before
+/// `enclose::sign` ever counts them.
+#[test]
+fn a_guard_with_too_many_series_nodes_is_still_kept() {
+    let calls = [
+        "pi",
+        "e",
+        "sin(1)",
+        "cos(1)",
+        "tan(1)",
+        "asin(0.3)",
+        "acos(0.6)",
+        "atan(1)",
+        "sinh(1)",
+        "cosh(1)",
+        "tanh(1)",
+        "sec(1)",
+        "csc(1)",
+        "cot(1)",
+        "exp(1)",
+        "ln(2)",
+        "2^(1/3)",
+    ];
+    assert_eq!(calls.len(), 17);
+    let guard = calls.join(" + ");
+    let kept = simplified(&format!("({guard})/({guard})"));
+    assert!(kept.contains('≠'), "{kept}");
+}
