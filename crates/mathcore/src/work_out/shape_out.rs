@@ -55,7 +55,9 @@ pub(crate) fn needs_shape(syntax: &Syntax, defs: &Definitions) -> bool {
         }
         Syntax::Neg(operand) => needs_shape(operand, defs),
         Syntax::Bin(_, left, right) => needs_shape(left, defs) || needs_shape(right, defs),
-        Syntax::Call { name, .. } => name == "vector" || is_matrix_word(name),
+        Syntax::Call { name, args, .. } => {
+            name == "vector" || is_matrix_word(name) || (name == "diff" && is_matrix_diff(args, defs))
+        }
         // R3g: a function giving a matrix, a named surface
         Syntax::UserCall { name, args, .. } => {
             defs.matrix_function(name).is_some()
@@ -71,6 +73,23 @@ pub(crate) fn needs_shape(syntax: &Syntax, defs: &Definitions) -> bool {
         | Syntax::Guarded(..)
         | Syntax::Piecewise { .. } => false,
     }
+}
+
+/// Whether `diff(…)`'s arguments open with the (marked) name of a function giving a matrix
+/// (R(θ) : ℝ → ℝ^(2×2), the open item in derivatives.md): checked before the arguments are
+/// read as numbers, so `diff(R, t)` doesn't fail by trying to read `R` as a formula.
+/// `lang/components.rs`'s `rewrite_operands` marks `diff`'s first argument the same way
+/// `div(F)`'s is (`OPERATIONS`), so the reader accepts the bare name; `matrix_name_of` undoes
+/// the mark.
+fn is_matrix_diff(args: &[Syntax], defs: &Definitions) -> bool {
+    matches!(args.first(), Some(Syntax::Name { name, .. }) if matrix_name_of(name, defs).is_some())
+}
+
+/// `name`, unmarked, if it names a function giving a matrix: `None` for any other name
+/// (including one that isn't marked at all, which a plain `diff(f(x), x)` never is).
+fn matrix_name_of<'a>(name: &'a str, defs: &Definitions) -> Option<&'a str> {
+    let name = crate::lang::components::marked_name(name)?;
+    defs.matrix_function(name).is_some().then_some(name)
 }
 
 /// Whether `syntax` may be a point or vector: `needs_shape`, or a field operation's call
@@ -366,6 +385,41 @@ impl WorkOut<'_> {
         worked.map_err(|e| MathError::at(e.message, pos))
     }
 
+    /// `diff(R, t)`: the entrywise derivative of a function giving a matrix, as a value
+    /// (the open item in derivatives.md: d/dθ of R(θ) : ℝ → ℝ^(2×2)). `t` must be one of
+    /// `R`'s own parameters, written out, never guessed: a partial derivative can still
+    /// depend on the others, so the result is typed by all of `R`'s parameters, not just `t`.
+    #[inline(never)]
+    fn matrix_diff_call(&mut self, args: &[Syntax], pos: usize) -> Result<Value> {
+        let usage = || {
+            MathError::at(
+                "diff(R, t) of a function giving a matrix needs R and one of its parameters, t",
+                pos,
+            )
+        };
+        let [Syntax::Name { name, .. }, Syntax::Name { name: var, .. }] = args else { return Err(usage()) };
+        let Some(name) = matrix_name_of(name, self.defs) else { return Err(usage()) };
+        let Some((params, matrix)) = self.defs.matrix_function(name) else {
+            unreachable!("matrix_name_of just checked {name} gives a matrix")
+        };
+        if !params.iter().any(|p| p == var) {
+            return Err(MathError::at(
+                format!(
+                    "diff({name}, {var}) needs {var} to be one of {name}'s parameters ({})",
+                    params.join(", ")
+                ),
+                pos,
+            ));
+        }
+        let derivative = matrix.entrywise_diff(var).map_err(|e| MathError::at(e.message, pos))?;
+        for p in params {
+            if !self.inputs.contains(p) {
+                self.inputs.push(p.clone());
+            }
+        }
+        Ok(Value::Matrix(derivative))
+    }
+
     /// A call: `vector(…)`, a matrix function, a field operation on constants, or an
     /// ordinary function.
     #[inline(never)]
@@ -378,6 +432,9 @@ impl WorkOut<'_> {
         }
         if MATRIX_FUNCTIONS.contains(&name) {
             return self.matrix_function(name, args, pos);
+        }
+        if name == "diff" && is_matrix_diff(args, self.defs) {
+            return self.matrix_diff_call(args, pos);
         }
         match FieldOp::from_name(name) {
             Some(op) => {

@@ -5007,3 +5007,47 @@ proptest! {
         prop_assert!(found2.shapes.reason("f", false).is_none(), "{alone}: {:?}", found2.shapes);
     }
 }
+
+/// A smooth expression in one variable, `x` (`smooth_expr` above, without `y`): matrix
+/// entries for `jacobis_formula_agrees_with_the_expanded_determinant`, below.
+fn smooth_expr_in_x() -> impl Strategy<Value = Expr> {
+    let leaf = prop_oneof![(-5i64..5).prop_map(Expr::int), Just(Expr::var("x"))];
+    leaf.prop_recursive(2, 8, 2, |inner| {
+        prop_oneof![
+            inner.clone().prop_map(Expr::negate),
+            (prop::sample::select(vec![BinOp::Add, BinOp::Sub, BinOp::Mul]), inner.clone(), inner.clone())
+                .prop_map(|(op, a, b)| Expr::bin(op, a, b)),
+            (inner.clone(), 0i64..3).prop_map(|(a, n)| Expr::bin(BinOp::Pow, a, Expr::int(n))),
+            (prop::sample::select(vec![Func::Sin, Func::Cos, Func::Exp]), inner)
+                .prop_map(|(f, a)| Expr::call(f, a)),
+        ]
+    })
+}
+
+proptest! {
+    /// Jacobi's formula, d/dt det A = tr(adj(A)·A′) (the open item in derivatives.md): for a
+    /// random 2×2 or 3×3 matrix of smooth functions of x (standing for t), it agrees with
+    /// expanding the determinant first and differentiating that formula directly, at a
+    /// point. The two symbolic routes needn't print alike ("hessdet's J path form" in
+    /// derivatives.md), so this is `matrix.rs`'s example-based check, randomized.
+    #[test]
+    fn jacobis_formula_agrees_with_the_expanded_determinant(
+        two_by_two in prop::bool::ANY, entries in prop::collection::vec(smooth_expr_in_x(), 9), t in -1.3f64..1.3,
+    ) {
+        let n = if two_by_two { 2 } else { 3 };
+        let rows: Vec<Vec<Expr>> = entries[..n * n].chunks(n).map(<[Expr]>::to_vec).collect();
+        let Ok(matrix) = mathcore::Matrix::new(rows) else { return Ok(()) };
+        // `determinant` is pub(crate): the text path through `det(…)` is the public one
+        let Ok(det_formula) = parse_with(&format!("det({matrix})"), &Definitions::default()) else {
+            return Ok(());
+        };
+        let Ok(direct) = diff(&det_formula, "x") else { return Ok(()) };
+        let Ok(jacobi) = matrix.determinant_derivative("x", "A") else { return Ok(()) };
+        let (Ok(direct_fn), Ok(jacobi_fn)) = (compile(&direct, &["x"]), compile(&jacobi, &["x"])) else {
+            return Ok(());
+        };
+        let (a, b) = (direct_fn.eval(&[t]), jacobi_fn.eval(&[t]));
+        prop_assume!(a.is_finite() && b.is_finite() && a.abs() < 1e8);
+        prop_assert!((a - b).abs() <= 1e-6 * (1.0 + a.abs()), "t = {}: direct {} vs Jacobi {}", t, a, b);
+    }
+}

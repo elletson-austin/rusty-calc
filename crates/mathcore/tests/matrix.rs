@@ -1,6 +1,9 @@
 //! Step 9d: matrices as values (docs/design/vectors-matrices.md, decisions 1, 2, 4).
 
-use mathcore::{Definition, Definitions, parse_definition, parse_matrix, parse_shaped, parse_with};
+use mathcore::{
+    Definition, Definitions, compile, expand_calculus, parse_definition, parse_matrix, parse_shaped,
+    parse_with,
+};
 
 fn defs(texts: &[&str]) -> Definitions {
     let list: Vec<Definition> = texts.iter().map(|t| parse_definition(t).unwrap()).collect();
@@ -433,4 +436,39 @@ fn a_matrix_of_symbols_times_its_inverse_is_the_identity() {
     assert_eq!(m(&format!("inverse({b})*{b}"), &d), "[[1, 0], [0, 1]] {x - 1 ≠ 0} {x + 1 ≠ 0}");
     let c = "[[a, b, c], [d, e, f], [g, h, k]]";
     assert!(m(&format!("{c}*inverse({c})"), &d).starts_with("[[1, 0, 0], [0, 1, 0], [0, 0, 1]] {"));
+}
+
+/// Jacobi's formula, d/dt det A = tr(adj(A)·A′) (the open item in derivatives.md): checked
+/// against expanding the determinant first and differentiating that formula directly, for
+/// a 2×2 and a 3×3 of varied functions of t, not just numbers. The two paths' cofactor
+/// expansions needn't print alike (as two `diff`s of the same mixed partial needn't,
+/// "hessdet's J path form" above), so this compares both at sample points rather than by
+/// text, as `rootsum.rs` and the dual numbers do. The adjugate form needs no guard that A
+/// is invertible (unlike det(A)·tr(A⁻¹A′)): `determinant_derivative` never adds a condition
+/// that the direct path doesn't also need.
+#[test]
+fn jacobis_formula_agrees_with_the_expanded_determinant() {
+    let d = Definitions::default();
+    let points = [-2.3, -1.0, -0.4, 0.0, 0.7, 1.0, 2.1, 3.5];
+    let agrees = |text: &str| {
+        let matrix = parse_matrix(text, &d).unwrap_or_else(|e| panic!("{text}: {e}")).expect("a matrix");
+        let direct =
+            parse_with(&format!("diff(det({text}), t)"), &d).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let direct = expand_calculus(&direct).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let jacobi = matrix.determinant_derivative("t", "A").unwrap_or_else(|e| panic!("{text}: {e}"));
+        assert!(matrix.conditions().is_empty(), "{text}: no guard expected, got {:?}", matrix.conditions());
+        let direct = compile(&direct, &["t"]).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let jacobi = compile(&jacobi, &["t"]).unwrap_or_else(|e| panic!("{text}: {e}"));
+        for &t in &points {
+            let (by_direct, by_jacobi) = (direct.eval(&[t]), jacobi.eval(&[t]));
+            assert!(
+                (by_direct - by_jacobi).abs() < 1e-8,
+                "{text} at t = {t}: expanding first gives {by_direct}, Jacobi's formula {by_jacobi}"
+            );
+        }
+    };
+    agrees("[[t, t^2], [sin(t), cos(t)]]");
+    agrees("[[t^2, 1], [3, t]]");
+    agrees("[[t, t^2, 1], [1, t, t^2], [t^2, 1, t]]");
+    agrees("[[sin(t), cos(t), t], [t, sin(t), cos(t)], [cos(t), t, sin(t)]]");
 }

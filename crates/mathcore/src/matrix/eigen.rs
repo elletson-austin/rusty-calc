@@ -218,35 +218,25 @@ fn null_space(matrix: &Matrix) -> Result<Vec<Vec<Expr>>> {
     Ok(basis)
 }
 
-/// The adjugate of A − λI, λ a symbol: entry (i, j) is (−1)^(i+j) times the minor that leaves
-/// out row j and column i. Where A − λI has rank n − 1 every nonzero column of it is an
-/// eigenvector.
+/// The adjugate of A − λI, λ a symbol, as a plain grid (its guards dropped: λ is a symbol
+/// standing for a value yet to be substituted, not a parameter the result should carry a
+/// condition on). Where A − λI has rank n − 1 every nonzero column of it is an eigenvector.
+/// `Matrix::adjugate` is the one home of the cofactor loop (also Jacobi's formula's).
 fn adjugate_of(matrix: &Matrix, name: &str) -> Result<Vec<Vec<Expr>>> {
-    let n = matrix.row_count();
-    if n == 1 {
-        return Ok(vec![vec![Expr::int(1)]]);
-    }
     let generic = shifted(matrix, &Expr::var(LAMBDA))?;
-    let mut adjugate = vec![vec![Expr::int(0); n]; n];
-    for (i, adjugate_row) in adjugate.iter_mut().enumerate() {
-        for (j, entry) in adjugate_row.iter_mut().enumerate() {
-            let rows: Vec<Vec<Expr>> = generic
-                .rows()
-                .iter()
-                .enumerate()
-                .filter(|(r, _)| *r != j)
-                .map(|(_, row)| {
-                    row.iter().enumerate().filter(|(c, _)| *c != i).map(|(_, e)| e.clone()).collect()
+    let adjugate = generic.adjugate(name)?;
+    Ok(adjugate
+        .rows()
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|entry| match entry.clone() {
+                    Expr::Guarded(value, _) => *value,
+                    value => value,
                 })
-                .collect();
-            let minor = match Matrix::new(rows)?.determinant(name)? {
-                Expr::Guarded(value, _) => *value,
-                value => value,
-            };
-            *entry = if (i + j) % 2 == 0 { minor } else { Expr::negate(minor) };
-        }
-    }
-    Ok(adjugate)
+                .collect()
+        })
+        .collect())
 }
 
 /// An eigenvector of the eigenvalue `value` from the adjugate: its simplest nonzero column,

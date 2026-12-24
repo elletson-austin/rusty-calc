@@ -199,3 +199,35 @@ fn an_ordinary_function_takes_a_matrixs_shape_from_the_call_site() {
     let error = parse_matrix("g([[1, 2, 3]])", &d).unwrap_err().to_string();
     assert!(error.contains("takes a number or a square matrix for A; the argument is ℝ^(1×3)"), "{error}");
 }
+
+#[test]
+fn diff_of_a_function_giving_a_matrix_is_entrywise() {
+    // the open item in derivatives.md: d/dθ of R(θ) : ℝ → ℝ^(2×2)
+    let d = defs(&[ROTATION]);
+    let entries = |text: &str, d: &Definitions| -> Vec<Vec<Expr>> {
+        let m = parse_matrix(text, d).unwrap_or_else(|e| panic!("{text}: {e}")).expect("a matrix");
+        m.rows().iter().map(|row| row.iter().map(|e| simplify(e).expr).collect()).collect()
+    };
+    let at = |text: &str| simplify(&parse_with(text, &d).unwrap()).expr;
+    let (neg_sin, neg_cos, cos) = (at("-sin(theta)"), at("-cos(theta)"), at("cos(theta)"));
+    assert_eq!(
+        entries("diff(R, theta)", &d),
+        [[neg_sin.clone(), neg_cos], [cos, neg_sin]],
+        "d/dθ of each entry, arranged like R"
+    );
+    // named, it is typed ℝ → ℝ^(2×2) like R itself: a partial can still depend on the other
+    // parameters, so its inputs are all of R's, not just the one `diff` was taken in
+    let named = defs(&["W(a, b) = [[a*b, a], [b, a + b]]", "dW = diff(W, a)"]);
+    assert_eq!(ty(&named, "dW"), "ℝ² → ℝ^(2×2)");
+    let b = simplify(&parse_with("b", &named).unwrap()).expr;
+    let int = Expr::int;
+    assert_eq!(entries("dW", &named), [[b, int(1)], [int(0), int(1)]]);
+}
+
+#[test]
+fn diff_of_a_matrix_function_needs_one_of_its_own_parameters() {
+    // never guessed: `s` isn't R's parameter, so this is refused rather than taken as 0
+    let d = defs(&[ROTATION]);
+    let error = parse_matrix("diff(R, s)", &d).unwrap_err().to_string();
+    assert!(error.contains("diff(R, s) needs s to be one of R's parameters (theta)"), "{error}");
+}

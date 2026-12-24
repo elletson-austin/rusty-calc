@@ -31,8 +31,13 @@ pub(crate) fn visible_name(name: &str) -> &str {
 /// so the reader accepts it and `work_out` knows it means the field (or function) itself.
 pub const MARK: char = 'ᵛ';
 
-/// The words that take fields: the built-in names of `field_ops.rs`.
-const OPERATIONS: [&str; 7] = ["div", "curl", "grad", "norm", "dot", "cross", "jacobian"];
+/// The words that take fields: the built-in names of `field_ops.rs`, and `diff` (the open
+/// item in derivatives.md: `diff(R, t)` for a function `R` giving a matrix, entrywise,
+/// needs `R`'s bare name marked the same way `div(F)`'s is, so the reader accepts it rather
+/// than expecting a call; `work_out/shape_out.rs`'s `WorkOut::matrix_diff_call` is the only
+/// place that reads a marked name after `diff`, so an ordinary `diff(f(x), x)` (a call, not
+/// a bare name) is unaffected).
+const OPERATIONS: [&str; 8] = ["div", "curl", "grad", "norm", "dot", "cross", "jacobian", "diff"];
 
 /// The name `operand` marks (`Fᵛ` is F), if it's a marked operand.
 #[must_use]
@@ -85,7 +90,9 @@ pub(crate) fn operation_operand(body: &str) -> Option<&str> {
     if word == "nabla" {
         return is_name(rest).then_some(rest);
     }
-    if !OPERATIONS.contains(&word.as_str()) || word == "jacobian" {
+    // jacobian keeps its own inputs (R3a); diff always names its variable as a second
+    // argument, never inherits one name's parameters as its own
+    if !OPERATIONS.contains(&word.as_str()) || word == "jacobian" || word == "diff" {
         return None;
     }
     let inner = rest.strip_prefix('(')?.strip_suffix(')')?;

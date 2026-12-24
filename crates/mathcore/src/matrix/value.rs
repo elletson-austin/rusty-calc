@@ -374,6 +374,77 @@ impl Matrix {
         Matrix::with_conditions(rows, conditions)
     }
 
+    /// The trace of a square matrix: the sum of its diagonal entries, simplified, under the
+    /// matrix's own conditions.
+    pub(crate) fn trace(&self, name: &str) -> Result<Expr> {
+        self.need_square("trace", name)?;
+        let sum = (1..self.row_count())
+            .fold(self.rows[0][0].clone(), |acc, i| Expr::bin(BinOp::Add, acc, self.rows[i][i].clone()));
+        Ok(Expr::guarded(settled(sum)?, self.conditions.clone()))
+    }
+
+    /// The adjugate of a square matrix: entry (i, j) is (−1)^(i+j) times the minor that
+    /// leaves out row j and column i. `adj(A)·A = det(A)·I` even where A has no inverse
+    /// (det A = 0), which is why Jacobi's formula (`determinant_derivative`, below) is
+    /// written with it rather than with the inverse. The one home of eigenvectors
+    /// (`eigen.rs`'s `adjugate_of`, the adjugate of A − λI) calls this on the shifted matrix
+    /// rather than repeating the cofactor loop.
+    pub(crate) fn adjugate(&self, name: &str) -> Result<Matrix> {
+        self.need_square("adjugate", name)?;
+        let n = self.row_count();
+        if n == 1 {
+            return Matrix::with_conditions(vec![vec![Expr::int(1)]], self.conditions.clone());
+        }
+        let mut rows = vec![vec![Expr::int(0); n]; n];
+        for (i, row) in rows.iter_mut().enumerate() {
+            for (j, entry) in row.iter_mut().enumerate() {
+                let minor_rows: Vec<Vec<Expr>> = self
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(r, _)| *r != j)
+                    .map(|(_, row)| {
+                        row.iter().enumerate().filter(|(c, _)| *c != i).map(|(_, e)| e.clone()).collect()
+                    })
+                    .collect();
+                let minor = Matrix::new(minor_rows)?.determinant(name)?;
+                *entry = if (i + j) % 2 == 0 { minor } else { Expr::negate(minor) };
+            }
+        }
+        Matrix::with_conditions(rows, self.conditions.clone())
+    }
+
+    /// The entrywise derivative of a matrix of formulas in `var` (the open item in
+    /// derivatives.md: d/dθ of R(θ) : ℝ → ℝ^(2×2)): `diff` on every entry. The calculus
+    /// stays `diff`'s one home (`cas/calculus.rs`); this only arranges its answers into the
+    /// matrix shape, as `jacobian` arranges a vector's.
+    pub(crate) fn entrywise_diff(&self, var: &str) -> Result<Matrix> {
+        let mut rows = Vec::with_capacity(self.row_count());
+        for row in &self.rows {
+            let mut entries = Vec::with_capacity(row.len());
+            for entry in row {
+                entries.push(crate::cas::calculus::diff(entry, var)?);
+            }
+            rows.push(entries);
+        }
+        Matrix::with_conditions(rows, self.conditions.clone())
+    }
+
+    /// Jacobi's formula, d/dt det A = tr(adj(A)·A′) (the open item in derivatives.md): the
+    /// adjugate form, which needs no guard that A is invertible, unlike the equivalent
+    /// det(A)·tr(A⁻¹A′). Checked against expanding the determinant and differentiating that
+    /// formula directly (`tests/matrix.rs`'s `jacobis_formula_agrees_with_the_expanded_determinant`).
+    /// `pub`, not `pub(crate)` like the other matrix arithmetic: it has no spelling in the
+    /// document language yet (derivatives.md's "as built" note), so a test can only reach
+    /// it as a library call.
+    pub fn determinant_derivative(&self, var: &str, name: &str) -> Result<Expr> {
+        self.need_square("the determinant's derivative", name)?;
+        let adjugate = self.adjugate(name)?;
+        let derivative = self.entrywise_diff(var)?;
+        let product = adjugate.product(&derivative, Labels { left: None, right: None })?;
+        product.trace(name)
+    }
+
     /// `self^n` for a square matrix and a whole `n` (`exponent`, a scalar): `A^0` is the
     /// identity, `A^n` repeated squaring, `A^-1` the inverse and `A^-n` the inverse's `n`th
     /// power. A symbolic or fractional exponent, a non-square matrix and `|n|` over

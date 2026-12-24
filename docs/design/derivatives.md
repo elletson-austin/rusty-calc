@@ -484,6 +484,66 @@ more than the undifferentiated root sum could; checked instead by substituting a
 of small test polynomials into the per-root formula and comparing to the sum's value by hand
 (Vieta's formulas), in `tests/rootsum.rs`.
 
+### D7 as built (2026-12-24): derivatives of shaped values, entrywise and Jacobi's formula
+
+The open item for next semester's linear algebra, in two pieces.
+
+- **A function giving a matrix differentiates entrywise.** `diff(R, t)` for `R(θ) =
+  [[cos(θ), -sin(θ)], [sin(θ), cos(θ)]]` is the matrix of each entry's `diff`, typed
+  ℝ → ℝ^(2×2) like `R` itself: `[[-sin(θ), -cos(θ)], [cos(θ), -sin(θ)]]`. `t` must be one
+  of `R`'s own parameters, written out, never guessed (a wrong name says which parameters
+  there are); the result is typed by *all* of `R`'s parameters, not just the one `diff`
+  was taken in, since a partial derivative can still depend on the others
+  (`W(a, b) = [[a*b, a], [b, a + b]]`, `diff(W, a)` is ℝ² → ℝ^(2×2), `[[b, 1], [0, 1]]`).
+  **Spelling.** `jacobian(F)` already reads a bare field or function name (its own
+  variables become J's); `det`, `inverse`, `transpose`, `rref`, `rank`, `A[i, j]` read an
+  already-built `Matrix` value. `diff(R, t)` sits between them: like `jacobian(F)`, it
+  takes `R`'s bare name (not a call `R(θ)`, which would substitute a value and lose the
+  function); like `diff(f, x)` everywhere else, the variable is a required, explicit
+  second argument (never the one-argument guessed form `jacobian(F)` allows, since a
+  derivative's variable is never guessed, CLAUDE.md). **Where it lives.** The reading is
+  `work_out/shape_out.rs`'s `WorkOut::matrix_diff_call` (beside `matrix_function`, which
+  reads `det`/`inverse`/…), dispatched from `call_value` and `needs_shape` the same way
+  `jacobian` is. The arithmetic is `Matrix::entrywise_diff` (`matrix/value.rs`, beside
+  `jacobian`): `diff` on every entry, `cas/calculus.rs` still the one home of the calculus.
+  **The parser needed one line.** `R`'s bare name, read without a call, only parses because
+  `lang/components.rs`'s `rewrite_operands` already marks a bare function's name after
+  `div`, `grad`, `jacobian`, … (`OPERATIONS`) so the reader accepts a name instead of
+  expecting `(`; `diff` joined that list (`OPERATIONS`, now 8 words), and `operation_operand`
+  (a separate, narrower use of the same list, for `g = div(F)`'s own kind of inheritance)
+  excludes `diff` the same way it already excludes `jacobian`, since `diff` always names
+  its variable explicitly rather than inheriting one.
+- **Jacobi's formula**, d/dt det A = tr(adj(A)·A′): `Matrix::determinant_derivative`
+  (`matrix/value.rs`), built from two new matrix operations also added there —
+  `Matrix::trace` and `Matrix::adjugate` (entry (i, j) the cofactor of (j, i); `adj(A)·A =
+  det(A)·I` even where det A = 0, which is why this form was chosen over the equivalent
+  det(A)·tr(A⁻¹A′): no invertibility guard, matching the task's steer). **One home.**
+  `eigen.rs`'s `adjugate_of` (the adjugate of A − λI, for eigenvectors) already computed a
+  general cofactor adjugate and only needed the shift applied first; it now calls
+  `Matrix::adjugate` on the shifted matrix instead of its own copy of the cofactor loop
+  (25 lines became 6), dropping the guard on the result as it always did (λ is a symbol
+  standing for a value substituted later, not a parameter of its own).
+  **No document spelling yet.** Nothing in the language calls Jacobi's formula: it is
+  `pub` (unlike the rest of `Matrix`'s arithmetic, which is `pub(crate)`) purely so a test
+  can reach it, and is checked against expanding the determinant first and differentiating
+  that formula directly — `tests/matrix.rs`'s `jacobis_formula_agrees_with_the_expanded_
+  determinant` (four examples, 2×2 and 3×3, trig and polynomial) and `properties.rs`'s
+  property of the same name (random 2×2 or 3×3 matrices of smooth functions of one
+  variable). Both compare at sample points, not by printed text: the two symbolic routes
+  (cofactor-expanding the determinant vs. the adjugate-and-trace route) needn't print
+  alike any more than J(∇f)'s two orders of a mixed partial did ("hessdet's J path form",
+  above) — found the same way, by a text-equality assertion failing on `6*t^5 - 6*t^2` vs.
+  `6*t*(t^4 - t)`, equal by value. **Open:** whether `diff(det(A), t)` should pick this path
+  automatically (D2's "each operation gets both paths, chosen by measurement" would call for
+  a benchmark against expanding the determinant and differentiating it directly, the way
+  gradient/div/curl/Hessian/hessdet all do), or whether a named word (`jacobi(A, t)`?) is
+  clearer — left for the user, since it is a real design choice, not a detail.
+- **Changed:** `lang/components.rs`'s `OPERATIONS` (8 words, `operation_operand`'s guard).
+- Tests: mathcore `shaped_inputs.rs`'s `diff_of_a_function_giving_a_matrix_is_entrywise`,
+  `diff_of_a_matrix_function_needs_one_of_its_own_parameters`; `matrix.rs`'s
+  `jacobis_formula_agrees_with_the_expanded_determinant`; `properties.rs`'s property of the
+  same name.
+
 ### What is still open on this front
 
 - Reverse mode, and second-order duals: `numeric/dual.rs` is first order, `f64`, one
@@ -496,5 +556,6 @@ of small test polynomials into the per-root formula and comparing to the sum's v
   built, above): `numeric/root_sum.rs` finds roots once, at compile time, and would need to
   re-find them per evaluation — a question about what a root sum promises, not a derivative
   rule.
-- Derivatives of shaped values as values (d/dθ of R(θ) : ℝ → ℝ^(2×2), Jacobi's formula for
-  d/dt det(A(t))), for next semester's linear algebra.
+- Whether `diff(det(A), t)` should take Jacobi's formula's path automatically (D7 as built,
+  above), and whether Jacobi's formula wants a name of its own in the document language; a
+  vector- or point-valued function's derivative (only a matrix-valued one is built).
