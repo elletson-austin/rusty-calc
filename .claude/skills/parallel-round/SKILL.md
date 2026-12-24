@@ -62,7 +62,8 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 3. **When to decide, when to stop, when to escalate.** Where the docs leave a small detail open, choose and list the choice in the report. A real design question: stop, commit what's sound, and report the options with a recommendation. **A problem it can't solve** (a derivation it isn't sure of, a test failing for a reason it can't find, an algorithm that won't fit the bounds): don't guess and don't weaken a test to pass. Commit what's sound, then report it at once under "Escalated": what was tried, what failed (the input, the output, the test), and what it suspects. Say in the brief that escalating is expected, not a failure. Performance work: measure first; a fix at the cause is fine; a new cutoff that turns a decided answer into "undecided" is not, without the user.
 4. **Boundaries.**
    - The files it owns, and the files the other agents own.
-   - The exact minimal edits allowed in shared files.
+   - The exact minimal edits allowed in shared files. **Say that "append only" is about merge conflicts, not a fence against repairs**: round 27's D found that four of five shapes in an existing stress test closed one paren instead of `n`, so they had only ever parsed at n=1 and the test had never nested — and left it unfixed because the brief said append only. A repair inside an existing function body doesn't collide with appends at the end of the file.
+   - Name design-file sections by what they contain, and tell the agent to **grep and overrule a wrong pointer**: round 27's brief sent the intervals work to `c4-solving.md`, where the section does not exist (it is in `c3-integration.md`); the agent checked, placed it right, and flagged it.
    - **Never edit ROADMAP.md, Todos.md, CLAUDE.md or docs/design/README.md.** Write the "as built" note only in its own design file.
    - Needing a private helper from a file it doesn't own (a `pub` or a `pub use`): escalate, never copy it (round 8's A copied mathcore's field rewrite into document, with an unbounded recursion; the coordinator exported the original at merge).
 5. **Done means (the agent's share; the coordinator runs the expensive checks once, section 6):**
@@ -74,6 +75,8 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
    - **not** the full tier, and **not** the whole 20,000-case proptest run
    - pipe test output through `grep -E "^error|test result|FAILED|panicked"`; never let whole logs into its context
    - long runs in the foreground (a timeout of up to 10 min) or `run_in_background` alone, never an `until … sleep` loop waiting on a file: round 17's C stacked three identical ones despite "no sleep timers", and each woke it again
+   - **commit before waiting on any gate.** Round 27's E held 11 files uncommitted for a 20k property run and then sat idle on a background job that had already ended; uncommitted work is the one thing a round cannot recover from. A gate still outstanding is reported as outstanding — the coordinator runs it over the whole combined tree anyway.
+   - **no subagents, no forks.** A fork reports to **main**, not to the agent that spawned it, so the parent waits for a report that never comes while the coordinator gets it twice. Round 27's A spent ~190k tokens that way and left nothing on disk; its survey had to be relayed back by hand.
    - screenshot tests only if the UI or render changed
    - tests for any new math
 6. **Machine notes.**
@@ -96,6 +99,8 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 - **An escalation** (a report's "Escalated" part) is yours to solve, on Opus: read only the code and the failing case it names, work out the answer (the derivation, the cause), and send it back with `SendMessage` to that agent, which still has its context, to build and test. Fix it yourself in the scratch worktree only when the answer is a few lines. A design question goes to the user, as before. Round 4's B stopped on one and was resumed this way.
 
 - A notification that an agent is "waiting on its own background work" is interim. Say so in one line, and don't act on it.
+- **A "finished" notification is not evidence that work exists.** Check the worktree before believing it: `git -C .claude/worktrees/agent-<id> log --oneline -1` and `git status --short`. Round 27 had two agents report finished with nothing committed — one waiting on a fork's report that had been delivered to the coordinator, one waiting on a proptest that had already ended. For the second, `ps -eo etimes,args | grep cargo` and the mtimes under its `target/` showed nothing was running; both were recovered with `SendMessage`, telling the agent what the machine actually showed.
+- **Reclaim each agent's `target/` as it finishes**, not only before the round: five worktrees held ~100 GB in round 27 and the disk went from 151 GB free to 52 GB with two agents still building. Confirm the branch is committed and the tree clean first, then `rm -rf .claude/worktrees/agent-<id>/target`. The scratch worktree needs room for a release build too.
 - Once an agent's report is in and its work is committed, stop it (`TaskStop`): agents
   left waiting on their own proptest runs or `sleep` timers wake again and again, each
   wake paid for (round 14: one woke ~15 times). The merge checks run their tests anyway.
