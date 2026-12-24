@@ -2349,6 +2349,30 @@ fn polynomials_times_roots_are_bounded() {
     });
 }
 
+// ---- a root sum whose polynomial moves, at and past the resultant's degree limit (D6, derivatives.md) ----
+
+#[test]
+fn a_moving_root_sums_repeated_root_check_is_bounded() {
+    // degree 6 in z: deg(p) + deg(p_z) = 11, just under MAX_SYLVESTER (12) — the worst
+    // resultant `diff_moving_root_sum` will still compute, with several parameters and large
+    // coefficients so the elimination has real work to do (one more parameter here hits
+    // `fraction_free`'s own entry-size limit instead, a different, earlier bound)
+    let at_the_edge = "rootsum(z^6 + a*z^5 + b*z^4 + c*z^3 + x*999999999999999*z \
+                        + 123456789012345, z, z)";
+    on_small_stack(60, move || {
+        let d = diff(&parse(at_the_edge).unwrap(), "x");
+        assert!(d.is_ok(), "{at_the_edge}: {d:?}");
+    });
+    // degree 7: deg(p) + deg(p_z) = 13, over MAX_SYLVESTER — refused quickly by the degree
+    // check itself, never attempting the elimination past the limit
+    let past_the_edge = "rootsum(z^7 + a*z^6 + b*z^5 + c*z^4 + x*999999999999999*z \
+                          + 123456789012345, z, z)";
+    on_small_stack(60, move || {
+        let e = diff(&parse(past_the_edge).unwrap(), "x").unwrap_err();
+        assert!(e.to_string().contains("couldn't be checked"), "{e}");
+    });
+}
+
 #[test]
 fn roots_that_depend_on_parameters_are_bounded() {
     // C4l: Kronecker's search over the parameters is bounded in variables, degree, divisors

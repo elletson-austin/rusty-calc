@@ -251,7 +251,25 @@ fn diff_root_sum(poly: &Expr, z: &Var, body: &Expr, var: &str) -> Result<Expr> {
 fn diff_moving_root_sum(poly: &Expr, z: &Var, body: &Expr, var: &str) -> Result<Expr> {
     let (px, pz) = (derivative(poly, var)?, derivative(poly, z.as_str())?);
     let (fx, fz) = (derivative(body, var)?, derivative(body, z.as_str())?);
-    let not_repeated = crate::cas::resultant::resultant(poly, &pz, z.as_str())?;
+    // Whether p has no repeated root in z, everywhere: res(p, p_z, z) ≠ 0. The resultant
+    // itself has a work limit (Sylvester matrix rows = the two degrees added, MAX_SYLVESTER);
+    // past it, the honest answer is that the check couldn't be done, about the root sum, not
+    // about a matrix.
+    let not_repeated = crate::cas::resultant::resultant(poly, &pz, z.as_str()).map_err(|e| {
+        MathError::new(format!(
+            "can't differentiate a root sum in {var}: whether its polynomial has a repeated \
+             root in {z} couldn't be checked ({e})"
+        ))
+    })?;
+    // Decided false (no x left to make it otherwise): p has a repeated root in z for every
+    // value of var, so the theorem never applies here, not "can't tell" (C4k: a guard
+    // decided false is resolved, not printed).
+    if crate::cas::simplify::decided(&Condition::NonZero(not_repeated.clone())) == Some(false) {
+        return Err(MathError::new(format!(
+            "can't differentiate a root sum in {var}: its polynomial has a repeated root in \
+             {z} for every {var} (the implicit function theorem needs a simple root)"
+        )));
+    }
     let rate = neg(div(px, pz));
     let new_body = add(fx, mul(fz, rate));
     let sum = Expr::RootSum { poly: Box::new(poly.clone()), var: z.clone(), body: Box::new(new_body) };

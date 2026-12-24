@@ -433,9 +433,45 @@ out as `0 + 2*z^1*1*(-((0 - 1)/(2*z^1*1 - 0)))`, not `-1`. p has *some* repeated
 where p and p_z share one, i.e. where `resultant(p, p_z, z)` (`cas/resultant.rs`,
 critical-points.md) is 0 — and that expression has no z left in it, so it can guard the whole
 root sum from outside, the same way `implicitdiff` carries F_y ≠ 0 (C2c′): not assumed away,
-and this time simplifiable too. A repeated root is exactly where the theorem doesn't apply,
-never guessed at: `rootsum((z - x)^2, z, z)`'s derivative is guarded by `0 ≠ 0` (always a
-double root), which is "can't tell" — in fact "never" — stated plainly rather than hidden.
+and this time simplifiable too. res(p, p_z, z) ≠ 0 says *every* root is simple, which is what
+a sum over all of them needs, and it catches a vanishing leading coefficient too — for
+p = x·z² + z + 1, the guard comes out x·(4x − 1) ≠ 0, excluding x = 0, where a root runs off
+to infinity, not only a genuinely repeated one.
+
+**A repeated root everywhere is refused, not guarded.** `rootsum((z - x)^2, z, z)`'s p is a
+double root for every x — `resultant` decides this exactly (it comes out literally 0, no x
+left to make it otherwise) — and a guard that can never hold is not one of the three kinds
+of answer (decision 4): it is an answer carrying a contradiction, not a "can't tell". C4k's
+precedent (a guard decided false is resolved, not printed) applies here too, so `diff`
+refuses instead, naming the cause:
+
+```text
+can't differentiate a root sum in x: its polynomial has a repeated root in z for every x
+(the implicit function theorem needs a simple root)
+```
+
+**The resultant itself has a work limit, and this step's real reach is small.** Checking for
+a repeated root needs `resultant(p, p_z, z)`, a Sylvester matrix of deg(p) + deg(p_z) rows —
+2d − 1 for a degree-d p — bounded by `MAX_SYLVESTER` (12 rows). Since 2d − 1 is odd, the
+matrix is never actually at the cap; d ≤ 6 fits (11 rows), d ≥ 7 (13 rows) never does. **So
+every moving root sum of degree 7 or more is refused**, regardless of how simple its roots
+are — the real ceiling this step added, not a hypothetical one. `fraction_free::reduce`'s
+own entry-size limit can refuse a degree-6 case too, well before the row cap, once there are
+enough symbolic parameters in p's coefficients (`tests/stress.rs`'s
+`a_moving_root_sums_repeated_root_check_is_bounded` finds three parameters the most a degree-
+6, several-big-coefficient case can carry before that limit bites). Both failures are a
+`MathError` from `resultant`, not a wrong answer, and `diff_moving_root_sum` re-words both
+into one sentence about the root sum rather than a matrix:
+
+```text
+can't differentiate a root sum in x: whether its polynomial has a repeated root in z
+couldn't be checked (resultant: the degrees in z (7 and 6) are over the limit (they may add
+up to 12))
+```
+
+(The inner message is `resultant`'s own, kept for detail; `coefficients_of`'s separate
+`MAX_DEGREE = 16` limit can also surface here with a misleading reason for a degree ≥ 17
+polynomial — a pre-existing finding recorded for front V, not changed by this step.)
 
 **Still refused, unrelated to this step:** evaluating a root sum whose polynomial holds a
 free variable at all, moving or not (`rootsum(z^2 + x, z, z)` without a `diff`). The
