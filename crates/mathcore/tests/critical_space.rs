@@ -83,6 +83,44 @@ fn the_numeric_search_finds_and_classifies() {
 }
 
 #[test]
+fn a_line_of_critical_points_in_space_is_a_curve_not_listed() {
+    // x² + y²: the z-axis is critical throughout, z free; the Jacobian is singular
+    // everywhere, so the regular search finds nothing and only the curve settling does.
+    let found = volume("x^2 + y^2").find([(-10.0, 10.0); 3]).unwrap();
+    assert!(found.points.is_empty(), "{found:?}");
+    let why = found.shapes.reason("f", true).map(|w| w.detail);
+    assert_eq!(why, Some("the critical points form a curve: f ≈ 0 all along it".to_string()));
+}
+
+#[test]
+fn a_plane_of_critical_points_in_space_fills_a_region() {
+    // (x - y)²: critical on the whole plane x = y (z free too), a 2D surface in 3-space.
+    let found = volume("(x - y)^2").find([(-10.0, 10.0); 3]).unwrap();
+    assert!(found.points.is_empty(), "{found:?}");
+    let why = found.shapes.reason("f", true).map(|w| w.detail);
+    assert_eq!(why, Some("the critical points fill a region: f ≈ 0 all over it".to_string()));
+}
+
+#[test]
+fn a_curve_beside_isolated_points_is_said_apart_from_them() {
+    // (y - x²)² + z²: critical along y = x², z = 0 (a curve), x free; a genuinely isolated
+    // degenerate point stays listed and isn't claimed to be on the curve.
+    let found = volume("(y - x^2)^2 + z^2").find([(-3.0, 3.0); 3]).unwrap();
+    assert!(found.points.is_empty(), "{found:?}");
+    let why = found.shapes.reason("f", true).map(|w| w.detail);
+    assert_eq!(why, Some("the critical points form a curve: f ≈ 0 all along it".to_string()));
+}
+
+#[test]
+fn an_isolated_degenerate_point_in_space_is_not_claimed_as_a_curve() {
+    // x⁴ + y⁴ + z⁴: the origin's Hessian is 0, same as all along a curve, but f rises away
+    // from it in every direction, so it stays a listed point, not a curve.
+    let found = volume("x^4 + y^4 + z^4").find([(-3.0, 3.0); 3]).unwrap();
+    assert_eq!(found.points.len(), 1, "{found:?}");
+    assert!(found.shapes.reason("f", false).is_none(), "{:?}", found.shapes);
+}
+
+#[test]
 fn a_function_or_an_expression_in_three_variables_is_read() {
     let defs = Definitions::default();
     assert!(CriticalVolume::read("x*y*z", &defs).unwrap().is_some());

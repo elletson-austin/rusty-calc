@@ -2373,6 +2373,36 @@ fn a_moving_root_sums_repeated_root_check_is_bounded() {
     });
 }
 
+/// Curves and surfaces of critical points in three variables (round 27, front S): huge,
+/// tiny and wild ranges, and a function whose Hessian is 0 everywhere (every seed looks
+/// degenerate), come back in time with a bounded answer, never a crash or a hang.
+#[test]
+fn curves_of_critical_points_in_space_are_bounded() {
+    let surfaces = [
+        "x^2 + y^2",                       // a curve (the z-axis)
+        "(x - y)^2",                       // a surface (the plane x = y)
+        "(x - y)^2 + (y - z)^2",           // a curve (the line x = y = z)
+        "1e200*(x - y)^2",                 // the same surface, huge curvature
+        "1e-200*(x^2 + y^2)",              // the same curve, tiny curvature
+        "0*x*y*z",                         // f constant everywhere: a region, not a curve
+        "sin(x*1e6)^2 + cos(y*1e6)^2 - 1", // wild, often near-flat, never provably a curve
+        "x^4 + y^4 + z^4",                 // isolated and degenerate, not a curve
+    ];
+    for text in surfaces {
+        let Ok(e) = parse(text) else { continue };
+        let Ok(search) = mathcore::CriticalVolume::new(&e, ["x", "y", "z"]) else { continue };
+        for range in [(-10.0, 10.0), (-1e300, 1e300), (1e-300, 2e-300), (-1e15, 1e15)] {
+            let search = search.clone();
+            on_small_stack(60, move || {
+                if let Ok(found) = search.find([range; 3]) {
+                    assert!(found.points.len() <= mathcore::MAX_CRITICAL_POINTS, "{text} on {range:?}");
+                    let _ = found.shapes.reason("f", found.points.is_empty()); // never panics
+                }
+            });
+        }
+    }
+}
+
 #[test]
 fn roots_that_depend_on_parameters_are_bounded() {
     // C4l: Kronecker's search over the parameters is bounded in variables, degree, divisors

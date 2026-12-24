@@ -73,10 +73,21 @@ pub(crate) fn linear_step(mut j: Vec<Vec<f64>>, mut g: Vec<f64>) -> Option<Vec<f
     step.iter().all(|c| c.is_finite()).then_some(step)
 }
 
-/// The points of `ranges` (x, y, z) where the three of `f` are 0. `None` if a range isn't a
-/// finite interval (`lo < hi`).
+/// The points of `ranges` (x, y, z) where the three of `f` are 0, at most `MAX_POINTS`.
+/// `None` if a range isn't a finite interval (`lo < hi`).
 #[must_use]
 pub fn find_in_space(f: &[Compiled; 3], ranges: [(f64, f64); 3]) -> Option<SpaceScan> {
+    let mut scan = find_every_in_space(f, ranges)?;
+    scan.truncated = scan.points.len() > MAX_POINTS;
+    scan.points.truncate(MAX_POINTS);
+    Some(scan)
+}
+
+/// `find_in_space` without the cut: a point per seed at most (`SEEDS_PER_SIDE`³), for a
+/// caller that takes some off the list first (a curve or surface of critical points,
+/// `critical::curves::Flats3`, the 3D partner of `find_critical::find_every_stationary`).
+#[must_use]
+pub(crate) fn find_every_in_space(f: &[Compiled; 3], ranges: [(f64, f64); 3]) -> Option<SpaceScan> {
     let valid = |(lo, hi): (f64, f64)| lo.is_finite() && hi.is_finite() && lo < hi;
     if !ranges.iter().all(|&r| valid(r)) {
         return None;
@@ -121,11 +132,9 @@ pub fn find_in_space(f: &[Compiled; 3], ranges: [(f64, f64); 3]) -> Option<Space
         }
     }
     points.sort_by(|a, b| order(&a.0, &b.0));
-    let truncated = points.len() > MAX_POINTS;
-    points.truncate(MAX_POINTS);
     scales.sort_by(f64::total_cmp);
     let jacobian_scale = scales.get(scales.len() / 2).copied().unwrap_or(0.0);
-    Some(SpaceScan { points: points.into_iter().map(|(p, _)| p).collect(), truncated, jacobian_scale })
+    Some(SpaceScan { points: points.into_iter().map(|(p, _)| p).collect(), truncated: false, jacobian_scale })
 }
 
 /// One run from `start`: the point it settles at inside the box and |f| there, or `None`.

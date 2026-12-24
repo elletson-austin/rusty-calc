@@ -136,3 +136,50 @@ flat direction. The module's own rule ("hasn't settled is dropped") is now enfor
 step must be shorter than the distance two points are merged within (`find_critical.rs`, and
 `find_space.rs` likewise). Test `a_triple_critical_point_is_one_point`; the seed is in
 `properties.proptest-regressions`.
+
+## Curves and surfaces of critical points in space (round 27, as built)
+
+The gap round 26 left: `critical(x^2 + y^2)` (the z-axis critical throughout) or
+`critical((x - y)^2)` (the whole plane x = y) used to find nothing numerically (a singular
+Jacobian stops Newton everywhere on the flat set) or list spurious points. Now both say
+"can't tell", with the reason naming what f is there: `the critical points form a curve: f ≈
+0 all along it` for the z-axis, `the critical points fill a region: f ≈ 0 all over it` for
+the plane. A 3×3 Hessian can be flat in one dimension (a curve) or two (a surface), unlike
+the plane's single flat direction, so `critical/curves.rs` gained a 3D partner alongside the
+2D one it already had: `Flats3` finds the Hessian's eigenvalues and eigenvectors (a closed
+form for a symmetric 3×3, `eigen3`: Smith's trigonometric solution of the characteristic
+cubic for the values, a cross product of two rows of `H − λI` for each eigenvector, completed
+by Gram-Schmidt when an eigenvalue repeats and a cross product alone can't find its whole
+eigenspace), then steps along each flat eigenvector (or, when the whole Hessian is flat, the
+three coordinate axes) the same 1%-and-3%-of-the-range way as the plane, corrected back using
+whatever curvature is left. One flat direction that goes on is `Along::Curve`; two or three
+is `Along::Region` — **the wording does not tell a true 2D surface from a fully
+three-dimensional flat spot**, reusing the plane's "fill a region" phrasing for both (round
+26 already uses it for a constant function; a surface is at least as much "more than a line"),
+since the search cannot always tell the two apart and a wrong guess would be worse than the
+honest "more than a curve." The four phrasings, verbatim: `the critical points form a curve: f
+≈ 0 all along it`; `some critical points form a curve: f ≈ 0 all along it` (beside points left
+listed); `the critical points fill a region: f ≈ 0 all over it`; `some critical points fill a
+region: f ≈ 0 all over it`. Reused unchanged: `constrained::curves::curve_of_critical_points`
+(the planar wording function already took a `region: bool`, so a surface and a volume both
+pass `true`) and `STEPS`/`same_value`/`add_value`/`is_known`.
+
+`critical::space::SpaceCurves` is the 3D partner of `critical::numeric::CriticalCurves`:
+`CriticalVolume::find` filters the regular search's points through it first (a point on a
+curve or surface is taken off the list and its value recorded), then settles every one of
+the `SEEDS_PER_SIDE`³ = 729 seeds across its flat direction(s) and looks at those too, the
+way the plane's `look_from_seeds` does. `numeric/find_space.rs` gained `find_every_in_space`
+(untruncated), the 3D partner of `find_critical::find_every_stationary`, so curve points can
+be taken off the list before `MAX_POINTS` is applied — the same reason the plane needed its
+own untruncated search. `document/critical_points.rs`'s `space_list` (the `critical(f)`
+command) and `space_search.rs`'s `critical_dots` (the editor row) both now read
+`found.shapes.reason(...)`, the same way their 2D counterparts already read `found.curves`.
+
+Checked: `x^2 + y^2` (a curve, the z-axis), `(x - y)^2` (a surface, the plane x = y),
+`(y - x^2)^2 + z^2` (a curve beside the test's existing isolated point, `x^4 + y^4 + z^4`,
+which stays listed and unclaimed). Property tests generalise round 26's: a plane
+`(ax + by + cz + d)² + k` and a line `(x − a)² + (y − b)² + k`, each with an isolated quartic
+point left alone. Not done: telling a surface from a genuinely three-dimensional flat spot in
+the wording (open, above); a curve or surface whose Hessian is wholly 0 and runs along none
+of the coordinate axes or their pairwise diagonals (the plane's own open question,
+`(x − y)^3`, carried over unexamined in 3D).

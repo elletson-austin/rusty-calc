@@ -107,7 +107,7 @@ const TOP_RANKS: [(&str, u32); 40] = [
     ("constrained::curves", 8),
     ("constrained::exact", 9),
     ("critical::numeric", 10),
-    ("critical::space", 9),
+    ("critical::space", 10),
     ("equilibria", 10),
     ("constrained::numeric", 10),
     ("constrained::space", 10),

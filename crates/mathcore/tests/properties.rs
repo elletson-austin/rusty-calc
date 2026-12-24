@@ -4967,3 +4967,43 @@ proptest! {
         prop_assert!(found.curves.reason("z", false).is_none(), "{alone}: {:?}", found.curves);
     }
 }
+
+proptest! {
+    /// (a·x + b·y + c·z + d)² + k is critical all along a plane in 3-space (round 27, front
+    /// S): no point is listed, and the reason says the value there, the plane's two flat
+    /// directions worded like the 2D "region" (`constrained/curves.rs`'s wording, reused
+    /// for a surface too since the search can't always tell the two apart).
+    #[test]
+    fn a_plane_of_critical_points_in_space_is_said_not_listed(
+        a in -4i32..5, b in 1i32..5, c in -4i32..5, d in -5.0f64..5.0, k in -5i32..5,
+    ) {
+        let text = format!("({a}x + {b}y + {c}z + ({d}))^2 + {k}");
+        let e = parse(&text).unwrap();
+        let search = mathcore::CriticalVolume::new(&e, ["x", "y", "z"]).unwrap();
+        let found = search.find([(-10.0, 10.0); 3]).unwrap();
+        prop_assert!(found.points.is_empty(), "{text}: {:?}", found.points);
+        let why = found.shapes.reason("f", true).map(|why| why.detail);
+        prop_assert_eq!(why, Some(format!("the critical points fill a region: f ≈ {k} all over it")), "{}", text);
+    }
+
+    /// (x − a)² + (y − b)² + k is critical all along a line, the vertical through (a, b), z
+    /// free: no point is listed, and the reason says it is a curve. A degenerate point on
+    /// its own (x⁴, y⁴, z⁴ all at once) stays a point, not claimed as part of it.
+    #[test]
+    fn a_line_of_critical_points_in_space_is_said_not_listed(
+        a in -5.0f64..5.0, b in -5.0f64..5.0, k in -5i32..5,
+    ) {
+        let text = format!("(x - ({a}))^2 + (y - ({b}))^2 + {k}");
+        let e = parse(&text).unwrap();
+        let search = mathcore::CriticalVolume::new(&e, ["x", "y", "z"]).unwrap();
+        let found = search.find([(-10.0, 10.0); 3]).unwrap();
+        prop_assert!(found.points.is_empty(), "{text}: {:?}", found.points);
+        let why = found.shapes.reason("f", true).map(|why| why.detail);
+        prop_assert_eq!(why, Some(format!("the critical points form a curve: f ≈ {k} all along it")), "{}", text);
+        let alone = format!("(x - ({a}))^4 + (y - ({b}))^4 + z^4 + {k}");
+        let e2 = parse(&alone).unwrap();
+        let search2 = mathcore::CriticalVolume::new(&e2, ["x", "y", "z"]).unwrap();
+        let found2 = search2.find([(-10.0, 10.0); 3]).unwrap();
+        prop_assert!(found2.shapes.reason("f", false).is_none(), "{alone}: {:?}", found2.shapes);
+    }
+}

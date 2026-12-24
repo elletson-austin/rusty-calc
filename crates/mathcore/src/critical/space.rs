@@ -21,6 +21,8 @@ use std::collections::BTreeMap;
 use crate::cas::calculus::{diff, substitute_all};
 use crate::cas::simplify::simplify;
 use crate::cas::stationary::{MAX_STATIONARY_POINTS, index_names3, solve_stationary3};
+use crate::constrained::curves::{add_value, curve_of_critical_points, is_known};
+use crate::critical::curves::{Along, Flats3};
 use crate::critical::hessdet::{Extremum, test_fails};
 use crate::definitions::set::Definitions;
 use crate::exact_points::{
@@ -31,7 +33,8 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, free_vars};
 use crate::lang::verdict::{CantTell, Exactness, Methods, Stop, Stopped, Verdict};
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
-use crate::numeric::find_space::{SEEDS_PER_SIDE, find_in_space, values_and_jacobian};
+use crate::numeric::find_critical::MAX_POINTS;
+use crate::numeric::find_space::{SEEDS_PER_SIDE, find_every_in_space, values_and_jacobian};
 use crate::work_out::parse_with;
 
 /// A coefficient of the (scaled) characteristic polynomial this close to 0 "is zero".
@@ -87,6 +90,60 @@ pub struct SpacePoints {
     pub points: Vec<SpacePoint>,
     /// More were found than are kept (`find_critical::MAX_POINTS`).
     pub truncated: bool,
+    /// The curves and surfaces of critical points the search met: their points aren't in
+    /// `points`.
+    pub shapes: SpaceCurves,
+}
+
+/// The curves and surfaces of critical points a 3D search met: what f is along them
+/// (`critical::curves::Flats3`, the 2D `CriticalCurves`'s partner).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SpaceCurves {
+    values: Vec<f64>,
+    /// Whether one of them fills a region: a surface (two flat directions) or a fully
+    /// three-dimensional flat spot (three), told from a one-dimensional curve the same way
+    /// as in the plane (`Along::Region` vs `Along::Curve`), but not told apart from each
+    /// other.
+    region: bool,
+}
+
+impl SpaceCurves {
+    /// Why the critical points can't all be listed, if they can't: `name` is what f's value
+    /// is called, `all` whether no point is left to list.
+    #[must_use]
+    pub fn reason(&self, name: &str, all: bool) -> Option<CantTell> {
+        (!self.values.is_empty()).then(|| curve_of_critical_points(name, &self.values, self.region, all))
+    }
+
+    /// Whether `at` is on a curve or surface, noted if so.
+    fn takes(&mut self, flats: &Flats3<'_>, at: [f64; 3]) -> bool {
+        let Some(along) = flats.along(at) else { return false };
+        add_value(&mut self.values, flats.f.eval(&at));
+        self.region |= along == Along::Region;
+        true
+    }
+
+    /// The seeds where the Jacobian is singular, where the search's Newton can't run (x²: a
+    /// plane of critical points, singular everywhere), each settled across its flat
+    /// direction(s) and looked at.
+    fn look_from_seeds(&mut self, flats: &Flats3<'_>, ranges: [(f64, f64); 3]) {
+        let seed = |(lo, hi): (f64, f64), i: usize| lo + (i as f64 + 0.5) / SEEDS_PER_SIDE as f64 * (hi - lo);
+        let inside = |(lo, hi): (f64, f64), v: f64| (lo..=hi).contains(&v);
+        for k in 0..SEEDS_PER_SIDE {
+            for j in 0..SEEDS_PER_SIDE {
+                for i in 0..SEEDS_PER_SIDE {
+                    let start = [seed(ranges[0], i), seed(ranges[1], j), seed(ranges[2], k)];
+                    if flats.is_degenerate(start)
+                        && let Some(at) = flats.settle(start)
+                        && ranges.iter().zip(at).all(|(&r, v)| inside(r, v))
+                        && !is_known(&self.values, flats.f.eval(&at))
+                    {
+                        let _ = self.takes(flats, at); // noted when it is on a curve or surface
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// A function of three variables and its gradient, ready to search.
@@ -224,12 +281,18 @@ impl CriticalVolume {
     /// The critical points in the box `ranges` (one range for each variable). An error if a
     /// range isn't a finite interval.
     pub fn find(&self, ranges: [(f64, f64); 3]) -> Result<SpacePoints> {
-        let scan = find_in_space(&self.gradient, ranges).ok_or_else(|| {
+        let scan = find_every_in_space(&self.gradient, ranges).ok_or_else(|| {
             MathError::new("critical points need finite ranges, each with its lower end below its upper")
         })?;
-        let points = scan
-            .points
+        let side = ranges.iter().fold(0.0f64, |m, &(lo, hi)| m.max(hi - lo));
+        let flats = Flats3 { f: &self.f, gradient: &self.gradient, scale: scan.jacobian_scale, side };
+        let mut shapes = SpaceCurves::default();
+        let kept: Vec<[f64; 3]> =
+            scan.points.iter().copied().filter(|&at| !shapes.takes(&flats, at)).collect();
+        shapes.look_from_seeds(&flats, ranges);
+        let points = kept
             .iter()
+            .take(MAX_POINTS)
             .map(|&at| {
                 let (_, hessian) = values_and_jacobian(&self.gradient, at);
                 SpacePoint {
@@ -239,7 +302,7 @@ impl CriticalVolume {
                 }
             })
             .collect();
-        Ok(SpacePoints { points, truncated: scan.truncated })
+        Ok(SpacePoints { points, truncated: kept.len() > MAX_POINTS, shapes })
     }
 }
 

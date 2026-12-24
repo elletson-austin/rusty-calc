@@ -141,18 +141,22 @@ fn critical_dots(search: &CriticalVolume, ranges: [(f64, f64); 3]) -> Result<Dot
         Ok(Verdict::CantTell(_)) | Err(_) => None,
     };
     let proven = exact.is_some();
-    let (points, cut) = match exact {
-        Some(found) => found,
+    let (points, cut, shape_note) = match exact {
+        Some((points, cut)) => (points, cut, None),
         None => {
             if search.cost() > crate::plot::MAX_PLOT_COST {
                 return Err("too slow to search for critical points".to_string());
             }
             let found = search.find(ranges).map_err(|e| e.to_string())?;
-            (found.points, found.truncated)
+            let why = found.shapes.reason("f", found.points.is_empty());
+            (found.points, found.truncated, why)
         }
     };
     let dots: Vec<_> = points.iter().map(|p| (p.at, verdict_word(&p.verdict))).collect();
-    let note = note_for(dots.len(), cut, proven, "critical points", ranges);
+    let note = match shape_note {
+        Some(why) => Some(format!("can't tell: {}", why.detail)),
+        None => note_for(dots.len(), cut, proven, "critical points", ranges),
+    };
     Ok((dots, note))
 }
 

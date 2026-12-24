@@ -139,11 +139,7 @@ pub(crate) fn space_list(
     }
     let found = search.find(ranges).map_err(|e| e.to_string())?;
     let range = format!("{}, approximate", box_words(ranges));
-    let header = if found.points.is_empty() {
-        format!("no critical points found in {range}")
-    } else {
-        format!("critical points found in {range}:")
-    };
+    let none = found.points.is_empty();
     let number = |v: f64| words(format_g(v, DIGITS));
     let mut rows: Vec<Vec<Cell>> = found
         .points
@@ -161,6 +157,15 @@ pub(crate) fn space_list(
             ]
         })
         .collect();
+    let header = match found.shapes.reason(name, none) {
+        Some(why) if none => format!("can't tell: {}, in {range}", why.detail),
+        None if none => format!("no critical points found in {range}"),
+        Some(why) => {
+            rows.push(vec![words(format!("can't tell: {}", why.detail))]);
+            format!("critical points found in {range}:")
+        }
+        None => format!("critical points found in {range}:"),
+    };
     if found.truncated {
         rows.push(vec![words(format!(
             "more than {MAX_CRITICAL_POINTS} found: these are the first {MAX_CRITICAL_POINTS}"

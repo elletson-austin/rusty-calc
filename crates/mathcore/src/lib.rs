@@ -126,7 +126,7 @@ pub use critical::exact::{
 pub use critical::hessdet::{Extremum, Hessdet, if_critical, parse_hessdet_with, test_fails};
 pub use critical::numeric::{CriticalCurves, CriticalPoint, CriticalPoints, CriticalSurface, verdict_word};
 pub use critical::space::{
-    CriticalVolume, ExactCriticalSpace, ExactSpacePoint, SpaceOutcome, SpacePoint, SpacePoints,
+    CriticalVolume, ExactCriticalSpace, ExactSpacePoint, SpaceCurves, SpaceOutcome, SpacePoint, SpacePoints,
 };
 pub use definitions::parse::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
