@@ -405,6 +405,49 @@ result still implies — hence `-x/y`, not `-x/y {y ≠ 0}`. It earns its keep e
 something cancels: for F = (x − y)², F_x and F_y share 2(x − y), the quotient is 1, and
 without the guard the answer would claim to hold along the whole curve.
 
+### D6 as built: the derivative of a root sum whose polynomial moves
+
+A root sum Σ_{p(z)=0} f(z, x) whose p holds x used to be refused ("its roots move"): each
+root is really z(x), and the old code didn't say how it moves. It does, by the same implicit
+function theorem D5 uses: differentiating p(z(x), x) = 0 gives p_z·z′ + p_x = 0, so
+**z′ = −p_x/p_z**, and the chain rule turns d/dx f(z(x), x) into **f_x + f_z·z′**, at every
+root — again a sum over the same p, since the roots themselves haven't changed, only how
+each one moves.
+
+```text
+diff(rootsum(z^2 - z - x, z, z^2), x)   rootsum(-x + z^2 - z, z, 2*z/(2*z - 1)) {4*x + 1 ≠ 0}
+diff(rootsum(z^2 + x, z, z^2), x)       rootsum(x + z^2, z, -1) {x ≠ 0}
+diff(rootsum(z^3 - x, z, z^2), x)       rootsum(-x + z^3, z, 2/(3*z)) {x ≠ 0}
+```
+
+`cas/calculus.rs`'s `diff_moving_root_sum`, reached from `diff_root_sum` when the polynomial
+depends on the differentiation variable (`derivative`'s dispatch is unchanged, as
+"derivative's stack" asks: this is its own function, not a new arm in the big match).
+
+**The guard isn't p_z ≠ 0.** The theorem needs a simple root, which is p_z ≠ 0 *at that
+root* — but a root is bound (`z`), and `cas/canon.rs`'s `Canon::walk` treats a root sum as
+opaque the moment anything inside it holds a guard (`holds_a_guard`, I3c2: a root sum's own
+conditions are about one complex root, dropped rather than lifted). Wrapping the per-term
+answer in a guard on `z` would have made the whole sum unsimplifiable — the arithmetic came
+out as `0 + 2*z^1*1*(-((0 - 1)/(2*z^1*1 - 0)))`, not `-1`. p has *some* repeated root exactly
+where p and p_z share one, i.e. where `resultant(p, p_z, z)` (`cas/resultant.rs`,
+critical-points.md) is 0 — and that expression has no z left in it, so it can guard the whole
+root sum from outside, the same way `implicitdiff` carries F_y ≠ 0 (C2c′): not assumed away,
+and this time simplifiable too. A repeated root is exactly where the theorem doesn't apply,
+never guessed at: `rootsum((z - x)^2, z, z)`'s derivative is guarded by `0 ≠ 0` (always a
+double root), which is "can't tell" — in fact "never" — stated plainly rather than hidden.
+
+**Still refused, unrelated to this step:** evaluating a root sum whose polynomial holds a
+free variable at all, moving or not (`rootsum(z^2 + x, z, z)` without a `diff`). The
+evaluator (`numeric/root_sum.rs`'s `lower_root_sum`) finds p's roots once, at compile time,
+from exact rational coefficients; a moving p's roots aren't known until x is. Teaching it to
+re-find roots per evaluation is a question about what a root sum promises numerically, not a
+derivative rule, and is out of this step's scope. So `diff` now gives the moving case a
+symbolic answer where it used to refuse, but that answer can't be compiled to a number any
+more than the undifferentiated root sum could; checked instead by substituting actual roots
+of small test polynomials into the per-root formula and comparing to the sum's value by hand
+(Vieta's formulas), in `tests/rootsum.rs`.
+
 ### What is still open on this front
 
 - Reverse mode, and second-order duals: `numeric/dual.rs` is first order, `f64`, one
@@ -413,7 +456,9 @@ without the guard the answer would claim to hold along the whole curve.
   arithmetic, which is what a series engine needs. Measured first, as D2 was.
 - `Dual<Interval>` for front V's V1 — and the layering question it raises: `numeric/dual.rs`
   sits *above* `cas/`, so `cas/certify.rs` cannot use it (`confidence.md` §5).
-- A root sum whose polynomial holds the variable is still refused ("its roots move"), where
-  the same implicit function theorem D5 uses would give it: dt/dx = −p_x/p_t.
+- Whether a root sum whose polynomial moves should be evaluable numerically at all (D6 as
+  built, above): `numeric/root_sum.rs` finds roots once, at compile time, and would need to
+  re-find them per evaluation — a question about what a root sum promises, not a derivative
+  rule.
 - Derivatives of shaped values as values (d/dθ of R(θ) : ℝ → ℝ^(2×2), Jacobi's formula for
   d/dt det(A(t))), for next semester's linear algebra.

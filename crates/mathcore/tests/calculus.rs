@@ -237,14 +237,22 @@ fn derivative_of_a_root_sum_whose_polynomial_is_free_of_the_variable() {
 }
 
 #[test]
-fn a_root_sum_whose_polynomial_moves_with_the_variable_is_refused() {
+fn a_root_sum_whose_polynomial_moves_with_the_variable_uses_the_implicit_function_theorem() {
     // Σ_{z² = −x} z² = −2x, so d/dx is −2: the derivative used to treat the roots as fixed
-    // and answer 0 (found by the coverage round). Refused now, never a wrong answer.
-    for text in ["rootsum(z^2 + x, z, z^2)", "rootsum(z^3 - x, z, z^2)"] {
-        let e = diff(&p(text), "x").unwrap_err();
-        assert!(e.to_string().contains("its roots move"), "{text}: {e}");
-    }
-    // a polynomial free of y still differentiates in y
+    // and answer 0 (found by the coverage round), then to refuse ("its roots move"). Now it
+    // differentiates by the implicit function theorem (D6, derivatives.md): −2 at each root
+    // (fixed, independent of x), guarded by where z² + x has no repeated root (x ≠ 0).
+    assert_eq!(
+        diff(&p("rootsum(z^2 + x, z, z^2)"), "x").unwrap().to_string(),
+        "rootsum(x + z^2, z, -1) {x ≠ 0}"
+    );
+    // z³ − x's roots move too; its derivative in x is a new root sum over the same roots,
+    // guarded by where z³ − x has no repeated root (x ≠ 0 — a triple root only at x = 0)
+    assert_eq!(
+        diff(&p("rootsum(z^3 - x, z, z^2)"), "x").unwrap().to_string(),
+        "rootsum(-x + z^3, z, 2/(3*z)) {x ≠ 0}"
+    );
+    // a polynomial free of y still differentiates in y (p doesn't move, the fixed case)
     assert!(diff(&p("rootsum(z^2 + x, z, z*y)"), "y").is_ok());
 }
 

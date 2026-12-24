@@ -5,7 +5,7 @@
 mod common;
 
 use common::{assert_close, p};
-use mathcore::{compile, diff};
+use mathcore::{Expr, compile, diff};
 
 fn value(text: &str) -> f64 {
     compile(&p(text), &[]).unwrap_or_else(|e| panic!("{text}: {e}")).eval(&[])
@@ -43,6 +43,30 @@ fn derivatives_are_root_sums() {
     let f = compile(&p("rootsum(z^3 + z + 1, z, z*ln(x - z))"), &["x"]).unwrap();
     let g = compile(&d, &["x"]).unwrap();
     assert_close(f.eval_jvp(&[0.7], &[1.0]).1, g.eval(&[0.7]), 1e-14, 1e-14);
+}
+
+/// D6 (derivatives.md): when p's coefficients hold x, each root moves with it, by the
+/// implicit function theorem (the same one `implicitdiff` uses). This used to be refused
+/// ("its roots move"); now it differentiates, guarded by where p has no repeated root.
+#[test]
+fn a_moving_polynomial_s_roots_move_by_the_implicit_function_theorem() {
+    // p(z, x) = z² − z − x has roots r₁ + r₂ = 1, r₁r₂ = −x (Vieta), so Σ z² over them is
+    // (r₁ + r₂)² − 2r₁r₂ = 1 + 2x by hand: its derivative in x is the constant 2, however
+    // the two roots individually move.
+    let d = diff(&p("rootsum(z^2 - z - x, z, z^2)"), "x").unwrap();
+    assert_eq!(d.to_string(), "rootsum(-x + z^2 - z, z, 2*z/(2*z - 1)) {4*x + 1 ≠ 0}");
+    // the guard is p has a repeated root exactly where 1 + 4x = 0 (the usual quadratic
+    // discriminant, up to the constant factor `resultant` leaves in): away from there, cross
+    // -checked against the roots moving for real, not just formally. r₁,₂ = (1 ± √(1+4x))/2.
+    let Expr::Guarded(sum, _) = &d else { panic!("expected a guarded root sum, got {d}") };
+    let Expr::RootSum { body, .. } = sum.as_ref() else { panic!("expected a root sum, got {sum}") };
+    let per_root = compile(body, &["z", "x"]).unwrap();
+    for x0 in [0.1f64, 0.8, 3.5, 20.0] {
+        let d2 = (1.0 + 4.0 * x0).sqrt();
+        let (r1, r2) = ((1.0 + d2) / 2.0, (1.0 - d2) / 2.0);
+        let total = per_root.eval(&[r1, x0]) + per_root.eval(&[r2, x0]);
+        assert_close(total, 2.0, 1e-9, 0.0);
+    }
 }
 
 #[test]

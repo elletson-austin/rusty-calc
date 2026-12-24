@@ -219,18 +219,43 @@ fn diff_sum(kind: SumKind, f: &Expr, n: &Var, lo: &Expr, hi: &Expr, var: &str) -
 }
 
 /// d/dx Σ f(α, x) over the roots α of p = Σ ∂f/∂x(α, x): p has no x in it, so its roots
-/// don't move (I3c2). z ≠ x here: a bound z isn't free, so `derivative` answered 0. A typed
-/// root sum may have x in p (its roots then move with x): refused, not answered as if they
-/// didn't (`rootsum(z^2 + x, z, z^2)` is −2x, whose derivative is −2, not 0).
+/// don't move (I3c2). z ≠ x here: a bound z isn't free, so `derivative` answered 0. When p
+/// does hold x, its roots move with x, and `diff_moving_root_sum` gives the implicit
+/// function theorem's answer instead of refusing (D6).
 #[inline(never)]
 fn diff_root_sum(poly: &Expr, z: &Var, body: &Expr, var: &str) -> Result<Expr> {
     if depends_on(poly, var) {
-        return Err(MathError::new(format!(
-            "can't differentiate a root sum in {var} when its polynomial has {var} in it (its roots move)"
-        )));
+        return diff_moving_root_sum(poly, z, body, var);
     }
     let body = derivative(body, var)?;
     Ok(Expr::RootSum { poly: Box::new(poly.clone()), var: z.clone(), body: Box::new(body) })
+}
+
+/// d/dx Σ_{p(z)=0} f(z, x) when p's coefficients hold x, so each root is really z(x) (D6,
+/// derivatives.md: "the symbolic gaps"). By the implicit function theorem — the same one
+/// `implicitdiff` uses (`derivatives/implicit.rs`) — differentiating p(z(x), x) = 0 gives
+/// p_z·z′ + p_x = 0, so z′ = −p_x/p_z, and the chain rule turns d/dx f(z(x), x) into
+/// f_x + f_z·z′ = f_x − f_z·p_x/p_z at each root: again a sum over the same p, since the set
+/// of roots hasn't changed, only how each one moves.
+///
+/// The formula needs p_z ≠ 0 at the root (a simple root): where p has a repeated root the
+/// implicit function theorem doesn't apply, and guessing an answer there would be exactly
+/// the "opinion in the math" decision 4 forbids. p has *some* repeated root exactly where p
+/// and p_z share one, i.e. where `resultant(p, p_z, z)` is 0 (critical-points.md): that
+/// expression has no z left in it, so — unlike p_z ≠ 0 itself, a condition on the bound root
+/// — it can guard the sum as a whole instead of each term, the same way `implicitdiff`
+/// carries F_y ≠ 0 (C2c′), not assumed away. (A per-term `z ≠ 0`-style guard inside the body
+/// would make the root sum opaque to `Canon` — `holds_a_guard`, I3c2 — so nothing in it would
+/// simplify; this guard, free of z, keeps the sum simplifiable.)
+#[inline(never)]
+fn diff_moving_root_sum(poly: &Expr, z: &Var, body: &Expr, var: &str) -> Result<Expr> {
+    let (px, pz) = (derivative(poly, var)?, derivative(poly, z.as_str())?);
+    let (fx, fz) = (derivative(body, var)?, derivative(body, z.as_str())?);
+    let not_repeated = crate::cas::resultant::resultant(poly, &pz, z.as_str())?;
+    let rate = neg(div(px, pz));
+    let new_body = add(fx, mul(fz, rate));
+    let sum = Expr::RootSum { poly: Box::new(poly.clone()), var: z.clone(), body: Box::new(new_body) };
+    Ok(Expr::guarded(sum, vec![Condition::NonZero(not_repeated)]))
 }
 
 /// Whether `expr` changes with `var`. Out of line: `free_vars` builds a set.
