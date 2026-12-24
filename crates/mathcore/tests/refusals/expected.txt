@@ -35,7 +35,7 @@ OutsideScope: resultants need polynomials in the two unknowns
 OutsideScope: stationary points need two different unknowns, neither called n
 TooCostly: too many factors to solve exactly
 TooCostly: too many points to list
-OutsideScope: a root of both: a curve of solutions, or undecided
+Undecidable(Richardson): whether this is zero: no method can decide it
 Err(CantTell(CantTell { reason: TooCostly, detail: "too many equations to solve exactly" }))
 Err(CantTell(CantTell { reason: OutsideScope, detail: "stationary points need three different unknowns, none called n" }))
 OutsideScope: the second derivative test fails: D = 0

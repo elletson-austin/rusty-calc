@@ -3,7 +3,7 @@
 //! (proven only), what is can't tell, and that a search that found nothing never says none.
 
 use mathcore::{
-    Coverage, Definitions, Exactness, Methods, OpenProblem, Proof, Reason, Solved, Theorem, Verdict,
+    Coverage, Definitions, Exactness, Methods, OpenProblem, Proof, Reason, Rigour, Solved, Theorem, Verdict,
     antiderivative, antiderivative_verdict, definite, parse, solve_equation, solve_system, solve_with,
     solved_pieces,
 };
@@ -70,7 +70,7 @@ fn an_equation_with_no_real_roots_is_none_only_when_proven() {
 fn numeric_roots_are_approximate_and_only_some() {
     let answer = solve_with("solve(cos(x) = x, x, -5, 5)", &Definitions::default()).unwrap();
     let Verdict::Found(found) = &answer else { panic!("{answer:?}") };
-    assert_eq!(found.exactness, Exactness::Approximate);
+    assert_eq!(found.exactness, Exactness::Approximate(Rigour::Estimated));
     assert!(matches!(found.coverage, Coverage::Some(_)), "a search never proves it saw all");
     assert!(matches!(found.value, Solved::Numeric(_)));
 }
@@ -166,4 +166,34 @@ fn every_zero_test_reason_says_what_it_is_about() {
         let detail = mathcore::CantTell::cannot_decide_zero(&p(text)).detail;
         assert!(detail.contains("zero"), "{text}: {detail}");
     }
+}
+
+#[test]
+fn exactness_and_takes_the_less_exact_then_the_less_rigorous() {
+    // docs/design/verdict-structure.md §4.1: `Exactness::and` already took the less exact
+    // of two; `Rigour` adds a second rank inside `Approximate`, and `and` takes the less
+    // rigorous there too (an estimate anywhere taints an enclosure elsewhere). Exhaustive
+    // over every combination: `Rigour` has exactly two variants, so this is the whole truth
+    // table, not a sample of it.
+    use Exactness::{Approximate, Exact};
+    use Rigour::{Enclosed, Estimated};
+
+    assert_eq!(Exact.and(Exact), Exact);
+    assert_eq!(Exact.and(Approximate(Enclosed)), Approximate(Enclosed));
+    assert_eq!(Approximate(Enclosed).and(Exact), Approximate(Enclosed));
+    assert_eq!(Exact.and(Approximate(Estimated)), Approximate(Estimated));
+    assert_eq!(Approximate(Estimated).and(Exact), Approximate(Estimated));
+    assert_eq!(Approximate(Enclosed).and(Approximate(Enclosed)), Approximate(Enclosed));
+    assert_eq!(Approximate(Enclosed).and(Approximate(Estimated)), Approximate(Estimated));
+    assert_eq!(Approximate(Estimated).and(Approximate(Enclosed)), Approximate(Estimated));
+    assert_eq!(Approximate(Estimated).and(Approximate(Estimated)), Approximate(Estimated));
+}
+
+#[test]
+fn every_approximate_answer_today_is_estimated_not_enclosed() {
+    // §4.1: claiming `Enclosed` where no bound is proven is the dishonesty this front
+    // exists to remove. `Verdict::approximate` is the program's one shared constructor for
+    // "found, in floating point", so pinning its `Rigour` pins every caller that uses it.
+    let Verdict::Found(found) = Verdict::approximate(1) else { unreachable!() };
+    assert_eq!(found.exactness, Exactness::Approximate(Rigour::Estimated));
 }

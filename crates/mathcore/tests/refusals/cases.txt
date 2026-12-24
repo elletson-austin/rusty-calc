@@ -70,9 +70,15 @@ equilibria; n' = n, m' = m^2 - 1
 equilibria; x' = x*(x^2-1)*(x^2-4)*(x^2-9)*(x^2-16), y' = y
 equilibria; x' = (x^2-2)*(x^2-3)*(x^2-5)*(x^2-7)*(x^2-11), y' = (y^2-2)*(y^2-3)*(y^2-5)*(y^2-7)*(y^2-11)
 
-# --- cas/stationary.rs, the ambiguous zero-test/curve site (no_common_root) --------------
+# --- cas/stationary.rs, the zero-test/curve site (no_common_root) ------------------------
 # `holds_at` (nearby in the same file) was split in two by §4.4's "4.4 as built" note; this
-# sibling function still conflates "proven curve" with "zero test undecided" (the audit).
+# sibling function had the same conflation until step 3 (verdict-structure.md, "§4.1 as
+# built") split it the same way: a proven shared root stays `OutsideScope`, a curve; a zero
+# test nothing can settle (sin(1) below) now gets `cannot_decide_zero`'s finer reason
+# instead. (The proven branch isn't separately exercised here: any rational shared root
+# tried gets caught earlier by `solve_pairs`'s "same factor" shortcut, g == h, before
+# `no_common_root` runs at all; a case for it needs a shared root the factorer doesn't
+# surface as the same literal factor, not found this round.)
 equilibria; x' = sin(x), y' = sin(x) - sin(1)
 
 # --- cas/stationary.rs, three unknowns (solve_stationary3 directly; Stop isn't exported) --

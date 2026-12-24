@@ -44,16 +44,44 @@ pub struct Found<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exactness {
     Exact,
-    Approximate,
+    Approximate(Rigour),
+}
+
+/// Whether an approximate answer is backed by a proven enclosure or is only an estimate
+/// (`docs/design/verdict-structure.md`, §4.1): the distinction "bulletproof when certain"
+/// needs for a numeric answer, since not every approximate answer is equally approximate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rigour {
+    /// The value encloses the true answer (a certified box: `exact/interval.rs`'s interval
+    /// evaluation, V1's roots once built).
+    Enclosed,
+    /// A float estimate from sampling or iteration: no bound is claimed. Everything in
+    /// the program answers this way today; `Enclosed` is unreachable until V1 lands.
+    Estimated,
 }
 
 impl Exactness {
-    /// The less exact of two: exact only if both are.
+    /// The less exact of two: exact only if both are; where both are approximate, the
+    /// less rigorous of the two (an estimate anywhere taints an enclosure elsewhere).
     #[must_use]
     pub fn and(self, other: Exactness) -> Exactness {
         match (self, other) {
             (Exactness::Exact, Exactness::Exact) => Exactness::Exact,
-            (Exactness::Approximate, _) | (_, Exactness::Approximate) => Exactness::Approximate,
+            (Exactness::Approximate(a), Exactness::Approximate(b)) => Exactness::Approximate(a.and(b)),
+            (Exactness::Approximate(a), Exactness::Exact) | (Exactness::Exact, Exactness::Approximate(a)) => {
+                Exactness::Approximate(a)
+            }
+        }
+    }
+}
+
+impl Rigour {
+    /// The less rigorous of two: estimated if either is.
+    #[must_use]
+    pub fn and(self, other: Rigour) -> Rigour {
+        match (self, other) {
+            (Rigour::Enclosed, Rigour::Enclosed) => Rigour::Enclosed,
+            (Rigour::Estimated, _) | (_, Rigour::Estimated) => Rigour::Estimated,
         }
     }
 }
@@ -327,10 +355,15 @@ impl<T> Verdict<T> {
         Verdict::Found(Found { value, exactness: Exactness::Exact, coverage: Coverage::All })
     }
 
-    /// Found, approximate (in floating point), and the whole answer: one value, not a list.
+    /// Found, approximate (in floating point, by sampling or iteration: `Rigour::Estimated`,
+    /// never a proven enclosure), and the whole answer: one value, not a list.
     #[must_use]
     pub fn approximate(value: T) -> Verdict<T> {
-        Verdict::Found(Found { value, exactness: Exactness::Approximate, coverage: Coverage::All })
+        Verdict::Found(Found {
+            value,
+            exactness: Exactness::Approximate(Rigour::Estimated),
+            coverage: Coverage::All,
+        })
     }
 
     /// Found, exact or approximate as `exactness` says, and the whole answer.

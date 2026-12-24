@@ -69,8 +69,8 @@ impl Tally {
                 match (exactness, coverage) {
                     (Exactness::Exact, Coverage::All) => "exact, all",
                     (Exactness::Exact, Coverage::Some(_)) => "exact, some",
-                    (Exactness::Approximate, Coverage::All) => "approx, all",
-                    (Exactness::Approximate, Coverage::Some(_)) => "approx, some",
+                    (Exactness::Approximate(_), Coverage::All) => "approx, all",
+                    (Exactness::Approximate(_), Coverage::Some(_)) => "approx, some",
                 }
             }
             Ok(Verdict::None(_)) => "none",

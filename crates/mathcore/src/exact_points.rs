@@ -17,7 +17,7 @@ use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::still_open;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Condition, Expr, free_vars};
-use crate::lang::verdict::{CantTell, Exactness, Methods, Proof, Stopped, Verdict};
+use crate::lang::verdict::{CantTell, Exactness, Methods, Proof, Rigour, Stopped, Verdict};
 use crate::numeric::compile::compile;
 
 /// The indices of a family are tried at the whole numbers 0 up to this (not included).
@@ -135,7 +135,8 @@ pub(crate) fn sign_how(e: &Expr) -> Result<(Ordering, Exactness)> {
     } else {
         Ordering::Greater
     };
-    Ok((sign, Exactness::Approximate))
+    // Floating point only: no bound is proven on `v`, so this is never `Enclosed`.
+    Ok((sign, Exactness::Approximate(Rigour::Estimated)))
 }
 
 /// A number (an expression with no variables, but the indices, taken as 0) in floating

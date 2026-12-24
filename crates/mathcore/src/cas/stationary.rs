@@ -269,10 +269,15 @@ fn no_common_root(g: &Expr, h: &Expr, v: &str, index: &str) -> Stopped<()> {
             vec![at_root]
         };
         for value in tried {
-            if is_zero_exactly(&value)? != Some(false) {
-                return Err(
-                    CantTell::outside_scope("a root of both: a curve of solutions, or undecided").into()
-                );
+            // Two different failures, so two different reasons (as `holds_at` below):
+            // a proven shared root is a curve, honestly `OutsideScope`; a zero test
+            // nothing can settle is §4.4's finer reason, not the same thing as "unbuilt".
+            match is_zero_exactly(&value)? {
+                Some(false) => {}
+                Some(true) => {
+                    return Err(CantTell::outside_scope("a root of both: a curve of solutions").into());
+                }
+                None => return Err(CantTell::cannot_decide_zero(&value).into()),
             }
         }
     }

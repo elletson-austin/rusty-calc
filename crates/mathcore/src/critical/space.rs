@@ -31,7 +31,7 @@ use crate::exact_points::{
 };
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, free_vars};
-use crate::lang::verdict::{CantTell, Exactness, Methods, Stop, Stopped, Verdict};
+use crate::lang::verdict::{CantTell, Exactness, Methods, Rigour, Stop, Stopped, Verdict};
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_critical::MAX_POINTS;
 use crate::numeric::find_space::{SEEDS_PER_SIDE, find_every_in_space, values_and_jacobian};
@@ -352,7 +352,8 @@ fn classify_numbers(h: [[f64; 3]; 3], scale: f64) -> Verdict<Extremum> {
             Ordering::Greater
         }
     };
-    verdict_of(sign(trace), sign(minors), sign(det), Exactness::Approximate)
+    // A float Hessian test, never a proven enclosure.
+    verdict_of(sign(trace), sign(minors), sign(det), Exactness::Approximate(Rigour::Estimated))
 }
 
 /// The second derivative test at one exact point (numbers only), and f's value there.

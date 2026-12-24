@@ -13,7 +13,7 @@ use crate::cas::words::{Piece, verdict_pieces};
 use crate::definitions::set::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, Var, format_number, free_vars};
-use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Verdict};
+use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Rigour, Verdict};
 use crate::numeric::compile::compile;
 use crate::numeric::find_roots::find_roots;
 use crate::plot::parametric::split_tuple;
@@ -230,7 +230,7 @@ fn numeric_verdict(roots: NumericRoots) -> Verdict<Solved> {
     };
     Verdict::Found(Found {
         value: Solved::Numeric(roots),
-        exactness: Exactness::Approximate,
+        exactness: Exactness::Approximate(Rigour::Estimated),
         coverage: Coverage::Some(why),
     })
 }

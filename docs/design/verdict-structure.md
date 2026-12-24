@@ -1,11 +1,15 @@
 # The structure of an answer: what `Verdict` must carry
 
-Status: assessed 2026-12-23; §4.4 and §7 built 2026-12-23, the rest not decided · Front: V (restructures what O9a built in [verdict.md](verdict.md), front O) · Touches: mathcore (`lang/verdict.rs` and every module that answers), document (the rows that show answers and reasons)
+Status: assessed 2026-12-23; §4.4 and §7 built 2026-12-23, §4.1 built 2026-12-24, the rest
+not decided · Front: V (restructures what O9a built in [verdict.md](verdict.md), front O) ·
+Touches: mathcore (`lang/verdict.rs` and every module that answers), document (the rows
+that show answers and reasons)
 Dates: assessed 2026-12-23
 Checked by: §4.4 by `mathcore/tests/verdict.rs` (the five zero-test reason tests). §7's
-net is `mathcore/tests/refusals.rs` (42 cases, "7 as built"); §1's
-measurements are greps and the commands are given, so they can be re-run against any later
-state of the tree.
+net is `mathcore/tests/refusals.rs` (42 cases, "7 as built"; one line's wording sharpened in
+"4.1 as built" — `no_common_root` in `cas/stationary.rs`, §7's own flagged finding). §4.1 by
+two tests in `tests/verdict.rs`. §1's measurements are greps and the commands are given, so
+they can be re-run against any later state of the tree.
 
 [verdict.md](verdict.md) (O9a) built the answer type and asked every feature to use it.
 This file asks the next question: **is the type carrying enough to make the claim true?**
@@ -156,6 +160,49 @@ Today every approximate answer in the program is `Estimated` and nothing says so
 the gap between "approximate" and "bulletproof when it answers with certainty": an
 enclosed answer *is* certain, about an interval. An estimated one is not, and the user
 cannot currently tell them apart.
+
+### 4.1 as built (2026-12-24, round 28, step 3)
+
+Built as designed: `Exactness::Approximate` now carries a `Rigour` (`lang/verdict.rs`);
+`Exactness::and` takes the less exact of two, then (new) the less rigorous where both are
+approximate, via `Rigour::and` of its own (estimated if either is); both stay `Copy`.
+`Rigour` is exported from the crate root alongside `Exactness` (nothing outside mathcore
+mentions either, so this stays a one-crate change, as the design expected).
+
+The eight sites §4.1 named were the exhaustive set: `solve_call.rs`'s numeric root scan,
+`exact_points.rs`'s floating-point `sign_how` (the CAS's exact-sign path stays `Exact` and
+is untouched), `critical/space.rs`'s floating-point Hessian test, `lang/verdict.rs`'s own
+`and` and `Verdict::approximate`, and the two test files. Every one is `Rigour::Estimated`,
+truthfully — none of them touches `exact/interval.rs`, so `Enclosed` is written but
+unreachable, exactly as §10 question 6 expects until V1 exists to produce one. Checked:
+`exactness_and_takes_the_less_exact_then_the_less_rigorous` in `tests/verdict.rs` is
+exhaustive over `Rigour`'s two variants (not sampled — the whole truth table fits in nine
+cases), and `every_approximate_answer_today_is_estimated_not_enclosed` pins
+`Verdict::approximate`'s choice, since it is the shared constructor every other crate's
+numeric/sampling code calls into (`constrained/`, `critical/numeric.rs`,
+`critical/hessdet.rs`): none of those call sites needed to change, because they never
+construct or match on `Exactness` directly, only pass a value through typed as `Exactness`
+(`.and()`, `found_as`) — the eight literal-construction sites really were the whole
+surface.
+
+What was found: no fourth decision needed, because the fence already drew the only line
+that matters — "is this estimate backed by a proven bound" — and every current producer
+answers no. `Rigour::Enclosed` staying unreachable until V1 is not a gap in this step; it
+is the honest state of the program today, same as `Undecidable`/`Unknown` before "4.4 as
+built" made them reachable.
+
+Alongside: §7's flagged finding — `cas/stationary.rs`'s `no_common_root` conflating "a
+proven shared root" with "a zero test nothing can settle" under one `OutsideScope` message
+— is fixed, the same way "4.4 as built" fixed its sibling `holds_at`: `Some(true)` (proven)
+stays `OutsideScope`, "a root of both: a curve of solutions"; `None` (undecided) now goes
+through `CantTell::cannot_decide_zero`. `x' = sin(x), y' = sin(x) - sin(1)` now answers
+`Undecidable(Richardson)` instead of the old blended wording; `refusals/expected.txt`'s
+line for it was updated, and the commit says why (the ratchet moving is the progress §7
+measures). The proven branch (`Some(true)`) isn't separately exercised by a new case:
+every rational shared root tried in this round was caught earlier by `solve_pairs`'s "same
+factor" shortcut (`g == h`) before `no_common_root` runs at all, so a case that reaches
+`Some(true)` needs a shared root the factorer doesn't surface as a literal common factor —
+not found this round; noted in `refusals/cases.txt`'s comment for whoever looks next.
 
 ### 4.2 `detail: String`, 79 times
 
@@ -475,7 +522,7 @@ shape, so coverage isn't lost, only one case's legibility.
 |---|---|---|---|
 | 1 | §7 the refusals file | the net, and the metric; no type changes | small |
 | 2 | §4.4 reachable `Undecidable`/`Unknown` | **done 2026-12-23** ("4.4 as built") | small |
-| 3 | §4.1 `Rigour` | small, `Copy`-preserving, and what "bulletproof" means for a numeric answer | small |
+| 3 | §4.1 `Rigour` | **done 2026-12-24** ("4.1 as built") | small |
 | 4 | §4.2 `Cause` over 79 sites | the audit *is* the conversion; §1's net makes it safe | medium |
 | 5 | §5.1 `Option` → `Stop` on the real subset | reasons stop dying | medium |
 | 6 | §5.2 `also_tried` | reasons compose; needs 4 first | small |

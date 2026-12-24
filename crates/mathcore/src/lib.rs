@@ -82,7 +82,7 @@ pub use lang::syntax::{Syntax, SyntaxCondition};
 pub use lang::tokenizer::{Tok, Token, UNIT_VECTORS, function_names, tokenize, tokenize_with};
 pub use lang::verdict::{
     CantTell, Coverage, Exactness, Found, Methods, NO_REAL_SOLUTIONS, NO_SOLUTIONS, OpenProblem, Proof,
-    Reason, Theorem, Verdict,
+    Reason, Rigour, Theorem, Verdict,
 };
 pub use numeric::compile::{Compiled, DUAL_COST, MAX_COST, MAX_SUM_TERMS, compile};
 pub use numeric::contours::{
