@@ -319,3 +319,88 @@ where noted):
   pattern-replace is a no-op and the body still "depends on t". That is the documented scope of
   `root_sums_continuous` ("logs of polynomials in ln t or eᵗ, over a tower, isn't shown
   continuous"), not a bug and not `enclose`'s.
+
+## I: three integration gaps, as built (2026-12-24)
+
+1. **`integrate(e^x*x^2*e^(-x), x)` is now `x^3/3`.** The cause was in `Canon` (`cas/canon.rs`,
+   `cas/canon/`), not the integrator: `e^x` and `e^(-x)` are both `Atom::Pow(Canon(e), …)`
+   with *different* exponents, so they were two separate map keys that never met — the Risch
+   algorithm then saw `e^x` and `e^(-x)` as unrelated towers and gave up. `bᵘ·bᵛ = b^(u + v)`
+   is always valid when `b` is a known-positive real (`b^anything` is defined and positive for
+   every real exponent, unlike a variable base, where combining narrows the domain for
+   negative values — that's why C1c keeps those apart). `arith.rs`'s new `known_positive`
+   (`Canon::exact_sign() == Some(Greater)`, extracted from `exact_sign`'s own `√3 ≠ 0`
+   reasoning as `atom_is_positive`, one home for both) and `merge_positive_power_bases` fold
+   same-base `Pow` atoms' exponents together in `from_term`, so `e^x·e^(-x)` collapses to `e^0`
+   to `1` the usual way. Reused for `2^x·2^(-x) = 1`, `e^(e^x + x)/e^x = e^e^x` (a Risch
+   regression case, below), and any other positive base.
+   - **Two knock-on fixes, found by the same change.** `note()`'s `Bin(Pow, …)` arm and
+     `nonzero()` (`cas/canon/guards.rs`) both always assumed a non-whole power might be
+     undefined or zero — true for a variable base, never true for a known-positive one — so
+     once `e^x` and `e^(-x)` actually cancelled, the lost pieces surfaced as vacuous guards
+     (`x^3/3 {e^x defined}{e^(-x) defined}`, and a division by `e^x` that cancelled away left
+     `{e^x ≠ 0}`). Both now skip noting the piece at all when the base is known positive: `b^u`
+     is always defined and `b^u ≠ 0` always, so there's nothing to lose.
+   - **A separate fast path needed the same fix.** `expand()`'s own multiplication (`times`,
+     `cas/canon/expansion.rs`) builds a product's factors directly and only routes through
+     `from_term` (where the merge lives) when its own `reduces()` flags a reason to; it didn't
+     know about this one, so `expand((pi^(1/3) + 1)*pi^(1/2))` left `pi^(1/3)*pi^(1/2)`
+     unmerged while every other path (including re-parsing the very text it printed) merged
+     it — `expand` stopped being idempotent. Found by `expand_is_idempotent` at the default
+     case count before this was committed. Fixed with `has_mergeable_powers`, a cheap scan
+     alongside `reduces()`'s check.
+   - **Regression changes, and why:** `risch_says_why_a_tower_isnt_read`'s
+     `e^x*e^(x + 1)` case now finds `e^(2*x + 1)/2` directly (the table, before Risch ever
+     runs), so it no longer demonstrates "the constant e^1 isn't rational"; replaced with
+     `e^x/(e^x + e^(x + 1))` (the relation is hidden in a sum, which doesn't merge, so the
+     same refusal still fires). `risch_finds_with_exps_in_towers`'s `e^(e^x + x)` now prints
+     as `e^e^x` (equal, simpler) instead of `e^(x + e^x)/e^x`.
+2. **`cbrt` no longer loses `x < 0`.** `cbrt(x)` is defined for negative `x`; `x^(1/3)` isn't
+   (C1c's convention: a non-integer power needs a nonnegative base, since combining changes
+   where things are defined). The table's `call_table` and `one_base.rs`'s `one_base` both
+   wrote `∫ ∛u^k` as a *plain* fractional power of `u` (`power_rule`'s shape), silently losing
+   the `u < 0` half of `cbrt`'s own domain. Fixed by keeping it as a *whole* power of `∛u`
+   itself: `∫ ∛u^k du = 3·∛u^(k+3)/(k+3)` (`cbrt_power_rule`, `one_base.rs` — moved there, not
+   `integrate.rs`, to stay under `file_length.rs`'s 800-line cap), used by `call_table`
+   directly and by `one_base` whenever every fractional power of `u` came from a literal
+   `cbrt(u)` call (tracked per factor; a square root mixed in already restricts the integrand
+   itself to `u ≥ 0`, so there's nothing left to preserve by leaving that case as it was).
+   `cbrt(x)` is now `3*cbrt(x)^4/4`, not `3*x^(4/3)/4`; `x*cbrt(x)` is `3*cbrt(x)^7/7`.
+   `cas/integrate/one_base.rs`'s own "Not cbrt" note about `linear_root` (a polynomial times a
+   *non-trivial* root) is unchanged: that refusal is a separate, still-open question, not this
+   gap.
+   - **The awkward constant, same file, fixed alongside it:** `odd_power` (`one_base.rs`), for
+     `√(c·vⁿ)` with `v` at Canon's own lead-coefficient-1, chose `s = sign(c), q = |c|` without
+     checking whether `|c|` (always `aⁿ` for the written line's own coefficient `a`) has an
+     *exact* `n`th root — it does whenever Canon's printing happens to keep the whole thing as
+     a bare `Pow` node (`(3x − 2)³` stays clean), but not when a sign forces the coefficient
+     outside instead (`(2 − 3x)³` prints as `−(3x − 2)³`, hiding the same cube root from
+     `odd_power`'s own view of `c`). `sqrt((2 - 3x)^3)` was `-6*sqrt(3)*(-x + 2/3)^(5/2)/5`;
+     it's now `-2*(-3*x + 2)^(5/2)/15`, with the leading `-27`'s exact cube root (`-3`) folded
+     straight into the base instead of left as a stray `√3`. Uses the existing
+     `Rational::root_exact`/`Integer::root_exact` (I3a; one home, not a new helper): for
+     `n > 0`, `s^n = c`; for `n < 0`, `s^n = 1/c` (so `q·sⁿ = c` either way). This
+     needed care with the sign of `n` (a first attempt used `|c|`'s root regardless of `n`'s
+     sign and got `e^x`-style cases with `k = -3` wrong — `sqrt((-3x)^(-3))` differentiated
+     back to the wrong thing; caught by `polynomials_times_half_powers_are_found` before this
+     was committed). Falls back to today's `s = sign(c), q = |c|` when `|c|` (or `1/c`'s
+     magnitude) isn't an exact `n`th root (`sqrt(2*(3x - 2)^3)` still shows a genuine `√6`:
+     54 isn't a perfect cube, so there is no constant to avoid).
+3. **`√((2x + 1)ⁿ)·polynomial` (round 26's Todos.md note, "Y recommends…"): investigated, not
+   changed.** Every case tried — `x*sqrt((2x+1)^3)`, `(x+1)*sqrt((2x+1)^5)`, and with a
+   negative leading coefficient, `x*sqrt((1-2x)^3)` — already integrates correctly today via
+   `linear_root`'s existing substitution (checked by differentiating the answer back by hand
+   and by `polynomials_times_half_powers_are_found`, which already covers exactly this shape
+   — `(ax + b)^(k/2)` times a polynomial, odd `k`, either sign of `a` — at 20 000 cases).
+   This looks like round 26's own "Polynomials times roots of a linear u" section (above,
+   same date) already covering what the Todos.md line asked for; no failing case was found to
+   fix. Adjacent shapes that *do* still refuse, found along the way and not this gap's scope:
+   a non-integer root exponent under a square root (`sqrt((2x+1)^(5/3))`, not an "odd power"
+   at all) and an even integer power under a square root times a polynomial
+   (`x*sqrt((2x+1)^4)`, which is `x*(2x+1)^2` and should be a plain polynomial but isn't
+   simplified to one before the integrator sees it) — both refuse with "roots aren't decided"
+   rather than finding the easy answer. Neither is `√((2x+1)ⁿ)·polynomial` as Todos.md states
+   it; flagging them for whoever looks next.
+
+Trig substitution (√(a² − x²) by x = sin θ and its siblings) did not come up in fixing any of
+these three; not added, per the user's open question on whether it belongs in scope at all.

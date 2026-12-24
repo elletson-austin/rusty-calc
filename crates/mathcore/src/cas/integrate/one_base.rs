@@ -29,8 +29,13 @@ fn rooted(f: &Expr) -> Option<(Expr, Rational, Rational)> {
 }
 
 /// (u, n/2, q) with √q·u^(n/2) the root, when what's under it is c·vⁿ for an odd n: for
-/// n = ±1, u = c^(±1)·v and q = 1; else u = ±v and q = |c|. Where either has a value,
-/// u ≥ 0, they're equal.
+/// n = ±1, u = c^(±1)·v and q = 1; else u = s·v with s chosen, where c has an exact `n`th
+/// root (sⁿ = c for n > 0, or sⁿ = 1/c for n < 0, so q·sⁿ = c either way), so q = 1 — 27·v³
+/// is (3v)³, no leftover constant (I's gap 2: Canon's own lead-1 printing happens to find
+/// this for some signs and not others, e.g. (2 − 3x)³ keeps the −1 outside rather than
+/// folding it into (3x − 2)'s cube root, so the stale `s = ±1, q = |c|` here must look for
+/// it itself); else s = sign(c) and q = |c|, as before. Where either has a value, u ≥ 0,
+/// they're equal.
 fn odd_power(u: &Expr) -> Option<(Expr, Rational, Rational)> {
     // vⁿ as written: v stays as it is, (2x + 1)³ and not 8·(x + 1/2)³
     if let Expr::Bin(BinOp::Pow, v, n) = u
@@ -48,10 +53,15 @@ fn odd_power(u: &Expr) -> Option<(Expr, Rational, Rational)> {
     }
     let (s, q) = if n.unsigned_abs() == 1 {
         (if *n == 1 { c.clone() } else { c.recip()? }, Rational::ONE)
-    } else if c.signum() < 0 {
-        (Rational::integer(-1), -c)
     } else {
-        (Rational::ONE, c.clone())
+        let target = if *n > 0 { c.clone() } else { c.recip()? };
+        let (sign, magnitude) =
+            if target.signum() < 0 { (Rational::integer(-1), -target) } else { (Rational::ONE, target) };
+        match u32::try_from(n.unsigned_abs()).ok().and_then(|k| magnitude.root_exact(k)) {
+            Some(root) => (sign.checked_mul(&root)?, Rational::ONE),
+            None if c.signum() < 0 => (Rational::integer(-1), -c),
+            None => (Rational::ONE, c.clone()),
+        }
     };
     // multiplied out, so that it's read as ax + b
     let base = expand(&mul(rational(s), v.to_expr()?)).ok()?;
@@ -86,10 +96,17 @@ pub(super) fn one_base(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
     let (a, b) = linear(&u, x)?;
     let line = (a.clone(), b);
     let (mut r, mut constant, mut under) = (Rational::ZERO, Rational::ONE, Rational::ONE);
+    // Whether every fractional power of u came from a literal `cbrt(u)` (not a square root,
+    // nor `u^(1/3)` typed directly: only `cbrt` is defined for u < 0, I's gap 2). Then the
+    // sum r is safe to write as a whole power of ∛u, keeping that domain; a square root
+    // mixed in already restricts the integrand itself to u ≥ 0, so there's nothing to lose
+    // by leaving it as a plain fractional power.
+    let mut cbrt_only = true;
     for (f, k) in factors {
         let power = match root(f) {
             Some((base, power, front)) if base == u => {
                 under = under.checked_mul(&front.pow(i32::try_from(*k).ok()?)?)?;
+                cbrt_only &= matches!(f, Expr::Call(Func::Cbrt, _));
                 power
             }
             Some(_) => return None,
@@ -101,7 +118,15 @@ pub(super) fn one_base(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
         };
         r = r.checked_add(&power.checked_mul(&Rational::integer(i128::from(*k)))?)?;
     }
-    let found = power_rule(u, r, a)?;
+    let safe_cbrt_k = (cbrt_only && !r.is_integer())
+        .then(|| r.checked_mul(&Rational::integer(3)))
+        .flatten()
+        .and_then(|m| m.to_integer())
+        .and_then(|i| i.to_i64());
+    let found = match safe_cbrt_k {
+        Some(k3) => div(cbrt_power_rule(u, k3)?, rational(a)),
+        None => power_rule(u, r, a)?,
+    };
     let found = scaled(found, constant, under);
     Some((found, Step::Table("power")))
 }
@@ -162,4 +187,21 @@ pub(super) fn linear_root(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
     }
     let step = if p.degree()? == 0 { Step::Table("power") } else { Step::Substitution { u } };
     Some((scaled(terms.into_iter().reduce(add)?, constant, under), step))
+}
+
+/// ∫ ∛u^k du = u^(k/3 + 1)/(k/3 + 1), written as a whole power of ∛u itself (3·∛u^(k+3)/(k+3))
+/// so the antiderivative stays defined wherever ∛u is, u < 0 included — a plain fractional
+/// power loses that half of the domain (`power_rule`'s shape, right for `sqrt` but not here;
+/// I's gap 2, `docs/design/cas/c3-integration.md`). When k + 3 is already a multiple of 3 the
+/// new exponent is whole, so `power_rule` on `base` itself is exact and simpler (k = −3, 1/u³'s
+/// cube root to the −3, is ln|base| through its own r = −1 case: ∛u^(-3) = 1/u). Used by
+/// `call_table` (a bare `∛u^k` factor) and `one_base` (`u` itself times whole-cbrt roots of
+/// it, when every fractional power came from `cbrt` alone).
+pub(super) fn cbrt_power_rule(base: Expr, k: i64) -> Option<Expr> {
+    let up3 = k.checked_add(3)?;
+    if up3 % 3 == 0 {
+        return power_rule(base, Rational::new(i128::from(k), 3)?, Rational::ONE);
+    }
+    let whole = power_of(Expr::call(Func::Cbrt, base), up3);
+    Some(div(mul(rational(Rational::integer(3)), whole), rational(Rational::integer(i128::from(up3)))))
 }

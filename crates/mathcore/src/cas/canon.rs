@@ -206,27 +206,10 @@ impl Canon {
         if let Some(sign) = quadratic_irrational_sign(&self.constant, product, coefficient) {
             return Some(sign);
         }
-        let known_positive = |c: &Canon| c.exact_sign() == Some(Ordering::Greater);
-        let positive = |a: &Atom| match a {
-            Atom::Const(Constant::Pi | Constant::E) => true,
-            Atom::Const(Constant::I) => false, // no sign: not a real number
-            // √u > 0 and b^u > 0 for u, b > 0 known; e^u > 0 for any number u: so √3 ≠ 0
-            // (what partial fractions over x² − x + 1 leave as a guard)
-            Atom::Call(Func::Sqrt, u) => known_positive(u),
-            Atom::Call(Func::Exp, u) => u.exact_sign().is_some(),
-            Atom::Pow(base, exponent) => known_positive(base) && exponent.exact_sign().is_some(),
-            Atom::Num(_)
-            | Atom::Parity(_)
-            | Atom::Var(_)
-            | Atom::Call(..)
-            | Atom::Call2(..)
-            | Atom::Group(_)
-            | Atom::Diff(..)
-            | Atom::Integrate { .. }
-            | Atom::RootSum { .. }
-            | Atom::Analysis(..) => false,
-        };
-        (is_zero(&self.constant) && product.0.keys().all(positive)).then(|| sign(coefficient))?
+        // √u > 0 and b^u > 0 for u, b > 0 known; e^u > 0 for any number u: so √3 ≠ 0 (what
+        // partial fractions over x² − x + 1 leave as a guard). `atom_is_positive` (arith.rs):
+        // one home, shared with `merge_positive_power_bases`'s own use of the same fact.
+        (is_zero(&self.constant) && product.0.keys().all(atom_is_positive)).then(|| sign(coefficient))?
     }
 
     /// Whether this is known not to be a real number (C4b): a + b·i with a and b real, a's

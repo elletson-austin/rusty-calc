@@ -79,3 +79,4 @@ cc e060fae9c4c8545d4a044ba6fe9d6138c35f500f2ad707f13d314088ab5e6f6d # shrinks to
 cc a0fd0a1bdfeed8e1991ee2a3b48b69cc739a90ba72494da7b2794fe0d5cbdeeb
 cc ea2b20ff88d20b8a9c2a155ae6dcd698b27fc6345d2c79cd638abb2ded23b2bf # shrinks to u = 1, picks = [5, 5, 5], params = [0, -1, 1]
 cc bae982745d629302543b32aefc641fdb568b5e8a5f166a68db3b672414be15fd # shrinks to text = "sqrt((x + 1)^6)^(2)*cbrt((x)^1)^(1)*cbrt((x)^1)^(1)", x = -0.996672673301474, y = 0.0
+cc 7344c9f6a1426f3bc7735b543cea4d489c93471fa6a6b3a8d8d7c6bef437985e # shrinks to e = Bin(Mul, Bin(Add, Bin(Pow, Const(Pi), Num(Exact(Rational { num: Integer(Small(1)), den: Integer(Small(3)) }))), Num(Exact(Rational { num: Integer(Small(1)), den: Integer(Small(1)) }))), Bin(Pow, Neg(Neg(Const(Pi))), Num(Exact(Rational { num: Integer(Small(1)), den: Integer(Small(2)) }))))

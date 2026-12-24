@@ -293,8 +293,11 @@ fn residues_of_degree_three_over_a_tower_are_a_rootsum() {
 fn risch_says_why_a_tower_isnt_read() {
     let message = |text: &str| antiderivative(&p(text), "x").unwrap_err().message;
     for (text, why) in [
-        // e^(x + 1) beside e^x: e^1 isn't rational; ln(2x) beside ln x: ln 2 isn't
-        ("e^x*e^(x + 1)", "the constant e^1 isn't rational"),
+        // e^(x + 1) beside e^x: e^1 isn't rational; ln(2x) beside ln x: ln 2 isn't.
+        // (A bare product `e^x*e^(x + 1)` no longer reaches this: Canon now folds it to
+        // e^(2x + 1) before the Risch algorithm runs, I's gap 1; the sum in the
+        // denominator here still hides the relation from the tower.)
+        ("e^x/(e^x + e^(x + 1))", "the constant e^1 isn't rational"),
         ("ln(x)*ln(2*x)", "the constant ln(2) isn't rational"),
         ("beta(x, 2)", "beta isn't one of ln, exp and atan"),
     ] {
@@ -645,7 +648,9 @@ fn risch_finds_with_exps_in_towers() {
     for (text, expected) in [
         ("e^(e^x)*(e^x/x - 1/x^2)", "e^e^x/x"),
         ("x^x*(ln(x) + 1)", "e^(x*ln(x))"),
-        ("e^(e^x + x)", "e^(x + e^x)/e^x"),
+        // (Canon now folds e^(x + e^x)/e^x to e^e^x itself, I's gap 1: e^x's two powers
+        // meet and cancel before `show` ever sees the division.)
+        ("e^(e^x + x)", "e^e^x"),
         ("e^x*ln(x) + e^x/x", "ln(x)*e^x"),
         ("e^(x + ln(x))", "e^(x + ln(x))*(x - 1)/x"),
     ] {

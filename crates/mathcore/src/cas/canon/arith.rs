@@ -21,6 +21,87 @@ pub(super) fn is_zero(n: &Number) -> bool {
     n.is_int(0)
 }
 
+/// Whether `c` is known to be a positive real (`Canon::exact_sign` is `Some(Greater)`).
+/// What `merge_positive_power_bases` needs to know a base is safe to combine: one home,
+/// shared with `Canon::exact_sign`'s own `√3 ≠ 0`.
+pub(super) fn known_positive(c: &Canon) -> bool {
+    c.exact_sign() == Some(Ordering::Greater)
+}
+
+/// Whether the atom `a`, alone, is a known-positive real: π, e; `√u` and `bᵘ` for a known
+/// positive `u` or `b`; `eᵘ` for any number `u`. What `Canon::exact_sign` uses for `√3 ≠ 0`
+/// (a term of positive atoms has the sign of its coefficient), and what
+/// `merge_positive_power_bases` uses to know combining a base's powers is safe.
+pub(super) fn atom_is_positive(a: &Atom) -> bool {
+    match a {
+        Atom::Const(Constant::Pi | Constant::E) => true,
+        Atom::Const(Constant::I) => false, // no sign: not a real number
+        Atom::Call(Func::Sqrt, u) => known_positive(u),
+        Atom::Call(Func::Exp, u) => u.exact_sign().is_some(),
+        Atom::Pow(base, exponent) => known_positive(base) && exponent.exact_sign().is_some(),
+        Atom::Num(_)
+        | Atom::Parity(_)
+        | Atom::Var(_)
+        | Atom::Call(..)
+        | Atom::Call2(..)
+        | Atom::Group(_)
+        | Atom::Diff(..)
+        | Atom::Integrate { .. }
+        | Atom::RootSum { .. }
+        | Atom::Analysis(..) => false,
+    }
+}
+
+/// Atoms `bᵘ` and `bᵛ` (the same base `b`, known positive) merge into one, `b^(u + v)`:
+/// always safe, since `b > 0` means `b^anything` is defined (and positive) for every real
+/// exponent, unlike a variable base (C1c: `x^(1/3)·x^(2/3)` is NaN for `x < 0`, `x` isn't).
+/// Found missing by `e^x·x²·e^(-x)`, past the Risch algorithm's bounds with the x² hidden
+/// behind two uncombined exponentials of e (I's integration gaps). Each atom's own power
+/// `k` in the product folds into its exponent first (`(bᵘ)ᵏ = b^(u·k)`); the combined
+/// exponent goes back through `power`, so a sum of 0 (`e^x·e^(-x)`) collapses to 1 the
+/// usual way.
+pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut BTreeMap<Atom, i64>) -> Option<()> {
+    let mut by_base: BTreeMap<Canon, Vec<Atom>> = BTreeMap::new();
+    for atom in factors.keys() {
+        if let Atom::Pow(base, _) = atom
+            && known_positive(base)
+        {
+            by_base.entry((**base).clone()).or_default().push(atom.clone());
+        }
+    }
+    for (base, atoms) in by_base {
+        if atoms.len() < 2 {
+            continue;
+        }
+        let mut exponent = number(Number::int(0));
+        for a in &atoms {
+            let Atom::Pow(_, e) = a else { unreachable!("filtered to Pow atoms above") };
+            let k = factors.remove(a).expect("just found as a key");
+            exponent = add(exponent, &scale(e, &Number::int(k))?)?;
+        }
+        let merged = power(&base, &exponent)?;
+        let (mc, product) = as_factor(&merged);
+        *c = Number::fold(BinOp::Mul, c, &mc)?;
+        for (atom, k) in product.0 {
+            add_power(factors, atom, k)?;
+        }
+    }
+    Some(())
+}
+
+/// Whether `factors` has two or more `Pow` atoms sharing the same, known-positive base:
+/// what `merge_positive_power_bases` would fold into one. `expand`'s own fast multiply
+/// (`times`, expansion.rs) builds a product's factors directly and only calls `from_term`
+/// (where the fold happens) when its own `reduces` flags a reason to; it doesn't know this
+/// one, so without this check `π^(1/3)·π^(1/2)` stayed unmerged there while every other
+/// path merged it, and `expand` wasn't idempotent (found by `expand_is_idempotent`).
+pub(super) fn has_mergeable_powers(factors: &BTreeMap<Atom, i64>) -> bool {
+    let mut seen = BTreeSet::new();
+    factors
+        .keys()
+        .any(|a| matches!(a, Atom::Pow(base, _) if known_positive(base) && !seen.insert((**base).clone())))
+}
+
 pub(super) fn number(n: Number) -> Canon {
     Canon { terms: BTreeMap::new(), constant: n }
 }
@@ -219,6 +300,7 @@ pub(super) fn divide(s: &Canon, q: &Rational) -> Option<Canon> {
 /// to take out (`(2x + 1)·1` is 2x + 1, but 2·(x + 1) stays: see `stays_a_product`) and
 /// that can be undone exactly (see `distribute`).
 pub(super) fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
+    merge_positive_power_bases(&mut c, &mut factors)?;
     // (√m)^k = m^⌊k/2⌋ · √m^(k mod 2): √2·√2 is 2, 1/√2 is √2/2 (C4)
     let radicals: Vec<(Atom, Rational, i64)> = factors
         .iter()

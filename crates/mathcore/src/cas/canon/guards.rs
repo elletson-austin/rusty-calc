@@ -90,6 +90,10 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
             Some(_) => {}
             // (−1)ⁿ for n ∈ ℤ is ±1, defined (C4c)
             None if parity(&parts[0], &parts[1], integers).is_some() => {}
+            // bᵘ for b known positive is defined (and positive) for every real u, so no
+            // piece is needed: unlike a negative or symbolic base (x^(1/3) needs x ≥ 0),
+            // there's no domain question at all (e^x·e^(-x) is 1, no guard; I's gap 1).
+            None if known_positive(&parts[0]) => {}
             None => {
                 if let Some(p) = power(&parts[0], &parts[1]) {
                     pieces.insert(Piece::Defined(p));
@@ -193,6 +197,13 @@ pub(super) fn nonzero(s: &Canon, pieces: &mut BTreeSet<Piece>) {
                 nonzero(&u, pieces);
                 continue;
             }
+            // bᵘ ≠ 0 for any real u when b is known positive (the fact
+            // `merge_positive_power_bases` folds bᵘ·bᵛ on), and eᵘ ≠ 0 for any u: no guard
+            // is needed, unlike for a base whose sign isn't known (found by I's gap 1:
+            // dividing by eˣ left a vacuous `{e^x ≠ 0}` once combining made the eˣ it came
+            // from vanish).
+            Atom::Pow(base, _) if known_positive(&base) => continue,
+            Atom::Call(Func::Exp, _) => continue,
             a => atom(a),
         }));
     }

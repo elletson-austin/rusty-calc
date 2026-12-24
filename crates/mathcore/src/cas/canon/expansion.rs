@@ -217,7 +217,7 @@ pub(super) fn times(a: &Canon, b: &Canon, work: &mut usize) -> std::result::Resu
             for (atom, &k) in &pb.0 {
                 add_power(&mut factors, atom.clone(), k).ok_or(TooBig::Number)?;
             }
-            if factors.iter().any(|(atom, &k)| reduces(atom, k)) {
+            if factors.iter().any(|(atom, &k)| reduces(atom, k)) || has_mergeable_powers(&factors) {
                 // a number power that may now work out (2^1000·2^-999 is 2), or a power of
                 // i or √m that does (i² is −1, √2² is 2): the slow way
                 let term = from_term(c, factors).ok_or(TooBig::Number)?;

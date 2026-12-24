@@ -32,7 +32,7 @@ mod definite;
 mod one_base;
 
 pub use definite::definite;
-use one_base::{linear_root, one_base};
+use one_base::{cbrt_power_rule, linear_root, one_base};
 
 use crate::cas::apart::apart;
 use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
@@ -553,9 +553,12 @@ pub(super) fn call_table(func: Func, k: i64, u: &Expr) -> Option<(Expr, &'static
         (Func::Sec, 2) => (call(Func::Tan), "sec²"),
         (Func::Csc, 2) => (Expr::negate(call(Func::Cot)), "csc²"),
         (Func::Sech, 2) => (call(Func::Tanh), "sech²"),
-        // √u^k = u^(k/2) and ∛u^k = u^(k/3): the power rule
+        // √u^k = u^(k/2): the power rule (√ is only ever defined for u ≥ 0, same as the
+        // fractional power that writes it, so no domain is lost going back to one)
         (Func::Sqrt, k) => (power_rule(u(), Rational::new(i128::from(k), 2)?, Rational::ONE)?, "power"),
-        (Func::Cbrt, k) => (power_rule(u(), Rational::new(i128::from(k), 3)?, Rational::ONE)?, "power"),
+        // ∛u^k = u^(k/3), but kept as a whole power of ∛u (`cbrt_power_rule`): ∛ is defined
+        // for u < 0, u^(1/3) isn't (I's gap 2), so a plain fractional power would narrow it
+        (Func::Cbrt, k) => (cbrt_power_rule(u(), k)?, "power"),
         _ => return None,
     })
 }
