@@ -1833,10 +1833,10 @@ fn interval_guards_have_a_cost_limit() {
     // more than the exact signs: the deepest nests of sin, exp, ln and atan, and a long sum
     // of them, on a 1 MB stack, quickly (an expression with too many series is "can't tell")
     let shapes: [fn(usize) -> String; 5] = [
-        |n| format!("{}1{}", "sin(".repeat(n), ")"),
-        |n| format!("{}1{}", "ln(1 + ".repeat(n), ")"),
-        |n| format!("{}1{}", "atan(".repeat(n), ")"),
-        |n| format!("{}1{}", "exp(1/".repeat(n), ")"),
+        |n| format!("{}1{}", "sin(".repeat(n), ")".repeat(n)),
+        |n| format!("{}1{}", "ln(1 + ".repeat(n), ")".repeat(n)),
+        |n| format!("{}1{}", "atan(".repeat(n), ")".repeat(n)),
+        |n| format!("{}1{}", "exp(1/".repeat(n), ")".repeat(n)),
         |n| (1..=n).map(|k| format!("sin({k})")).collect::<Vec<_>>().join(" + "),
     ];
     for make in shapes {

@@ -33,10 +33,10 @@ const LEVELS: [u64; 4] = [32, 64, 128, 256];
 /// one inside it to finer precision, compounding. At 16, measured the worst found shape
 /// (ln(1 + ln(1 + … 1)) 16 deep, the deepest the guard ever is before the sign is decided,
 /// i.e. never, so every one of `LEVELS` runs) costs under 80 ms (debug); it only passes 1 s
-/// past about 50 (organization.md, "MAX_SERIES as built"). 6 (round 20) predated the interval
-/// speedup of round 21 (organization.md, "Guards enclosed by intervals"), which made every
-/// level about 5-6× cheaper; this is 16 measured against today's cost, not that one's
-/// (docs/design/cas/c3-integration.md, "MAX_SERIES as built", round 27).
+/// past about 50. 6 (round 20) predated the interval speedup of round 21 (organization.md,
+/// "Guards enclosed by intervals"), which made every level about 5-6× cheaper; this is 16
+/// measured against today's cost, not that one's (docs/design/cas/c3-integration.md,
+/// "MAX_SERIES as built", round 27).
 const MAX_SERIES: usize = 16;
 
 /// The variable that stands for an interval, if any: (name, its range).
