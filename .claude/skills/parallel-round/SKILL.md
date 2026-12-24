@@ -36,7 +36,17 @@ worktree no longer fails every screenshot test.
 - Name the **owner** of any helper two agents might both need, in both briefs (round 24: S3 and S4 each wrote the same 3D Newton search; round 25's E was told `find_space.rs` owns it, and reused it).
 - Each agent appends its properties and stress cases at the end of the same files, so expect a conflict at each in the scratch worktree: keep both, close the earlier block between them (round 25: L, Y and E all added `proptest!` blocks at the end of properties.rs).
 - Broad mechanical tasks (lints, attributes, renames) can run alongside others, but they merge **last**.
-- Run **2–3 agents at most.** Three cargo builds at once double every timing, and stress tests near their limit used to time out (`growing_coefficients_end_in_overflow_not_a_wrong_answer` took 17–19 s of its 20 s under load; every stress timeout is 60 s since 2026-12-03, the user's call).
+- **How many agents.** 2–3 was the cap on the Windows machine, where three cargo builds at
+  once doubled every timing and stress tests near their limit timed out
+  (`growing_coefficients_end_in_overflow_not_a_wrong_answer` took 17–19 s of its 20 s under
+  load; every stress timeout is 60 s since 2026-12-03, the user's call). On this machine (24
+  threads, 30 GB) **more is allowed where the tasks don't severely collide** (the user's
+  call, 2026-12-23; round 27 is five). Load is then a wall-clock cost, not a failure: agents
+  run only the fast tier and their own stress cases, and the coordinator runs the full tier
+  alone. **The disk is the binding constraint** — each worktree builds its own `target/`,
+  so check `df -h` before spawning and delete old `agent-*/target/` (§1). The collision
+  check, not the count, is what decides: list every task's files first and drop any that
+  shares one.
 - Prefer fewer, bigger tasks. Each agent pays its own startup cost (instructions, design docs), so two steps that touch the same files go to one agent, one after the other.
 - Model per agent: **`sonnet` for every agent** (the user's call, 2026-12-03), hard math steps included. The tests and the code's own checks find mistakes over time; what matters is that an agent says what it couldn't solve. Hard steps still get one agent each, alone; easy ones are bundled into one longer session.
   - You stay on Opus: you orchestrate, review, and take what agents escalate (section 4).
