@@ -234,8 +234,14 @@ impl Canon {
 
     /// Whether this is known not to be a real number (C4b): a + b·i with a and b real, a's
     /// sign known exactly and b known not to be 0 (`(1 - sqrt(3)*i)/2`, `i - 2`). So it
-    /// isn't 0, and no comparison holds of it. False when that isn't known.
+    /// isn't 0, and no comparison holds of it. False when that isn't known. Read off the
+    /// terms as they are, then multiplied out: (−1 + √3·i)/4 is kept as ¼ of one sum.
     pub(crate) fn is_non_real(&self) -> bool {
+        self.has_imaginary_part() || self.expanded().is_ok_and(|e| e.has_imaginary_part())
+    }
+
+    /// `is_non_real`, by the terms as they are.
+    fn has_imaginary_part(&self) -> bool {
         let i = Atom::Const(Constant::I);
         let (mut real, mut imaginary) = (number(self.constant.clone()), number(Number::int(0)));
         for (product, c) in &self.terms {

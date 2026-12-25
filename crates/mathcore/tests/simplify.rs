@@ -1,6 +1,6 @@
 //! Simplifying through the canonical form, with guards (Track C, C1d): the examples.
 
-use mathcore::{Condition, Rel, compile, diff, parse, simplify};
+use mathcore::{Condition, Definitions, Rel, compile, diff, parse, simplify, solve_with};
 
 /// The simplified text with its guards, as `show` prints it.
 fn s(text: &str) -> String {
@@ -424,6 +424,25 @@ fn both_spellings_of_a_root_of_a_power_agree() {
         assert_eq!(s(same), same);
     }
     assert_eq!(s("sqrt(sin(x)^3)"), "sqrt(sin(x)^3)");
+}
+
+/// A number that isn't real isn't 0, whatever its form: (−1 + √3·i)/4 is kept as ¼ of
+/// one sum, and `solve(x^-3 = 8, x)` left `≠ 0` on it as a guard.
+#[test]
+fn a_complex_root_is_not_guarded_against_zero() {
+    let solved = |t: &str| solve_with(t, &Definitions::default()).unwrap().to_string();
+    assert_eq!(
+        solved("solve(x^-3 = 8, x)"),
+        "x = 0.5; in ℂ also: x = (-1 - sqrt(3)*i)/4 or x = (-1 + sqrt(3)*i)/4"
+    );
+    assert_eq!(
+        solved("solve(x^-3 = -8, x)"),
+        "x = -0.5; in ℂ also: x = (1 - sqrt(3)*i)/4 or x = (1 + sqrt(3)*i)/4"
+    );
+    assert_eq!(
+        solved("solve(1/x^3 = 8, x)"),
+        "x = 0.5; in ℂ also: x = (-1 - sqrt(3)*i)/4 or x = (-1 + sqrt(3)*i)/4"
+    );
 }
 
 // ---- nested fractions ---------------------------------------------------------

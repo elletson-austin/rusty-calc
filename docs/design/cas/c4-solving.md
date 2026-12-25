@@ -165,7 +165,9 @@ stays as written) and quotients through the conjugate, so `(1 + i)^2` is `2*i` a
 (`2*x*(1 + i)`). Such a number prints real part first, `5 + 5*i`, not Canon's usual
 number-last order (`imaginary_part`). `Canon::is_non_real` knows a + b·i with b ≠ 0 (signs
 known exactly): `decided` says it isn't 0, and that a comparison of it fails, so `1/x`
-keeps no guard at ±i, and ln(x)'s x > 0 drops a non-real root. `expand` now goes through
+keeps no guard at ±i, and ln(x)'s x > 0 drops a non-real root. It reads the terms, and
+then the form multiplied out (2026-12-25): (−1 + √3·i)/4 is kept as ¼ of one sum, so
+`solve(x^-3 = 8, x)` printed `{(-1 + sqrt(3)*i)/4 ≠ 0}` after one root of the pair. `expand` now goes through
 `from_term` when a product holds a power of i or √m (`reduces`): `(1 + sqrt(2))^2`
 expands to `2*sqrt(2) + 3` (before, it left `sqrt(2)^2` for a second simplify).
 
