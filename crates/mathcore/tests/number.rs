@@ -186,7 +186,8 @@ fn exact_arithmetic_folds_exactly() {
     assert_eq!(simplified("0^8589934592"), Expr::int(0));
     // a non-whole power of an exact number isn't a fraction: it stays, and prints as one
     assert_eq!(simplified("2^0.5").to_string(), "2^(1/2)");
-    assert_eq!(simplified("2^(-1/4)").to_string(), "2^(-1/4)");
+    // (its whole part comes out, as √(1/2) is √2/2)
+    assert_eq!(simplified("2^(-1/4)").to_string(), "2^(3/4)/2");
     // unless the base is a perfect power of the denominator: the root is exact
     for (text, value) in [
         ("16^(1/4)", "2"),

@@ -347,7 +347,8 @@ where noted):
      know about this one, so `expand((pi^(1/3) + 1)*pi^(1/2))` left `pi^(1/3)*pi^(1/2)`
      unmerged while every other path (including re-parsing the very text it printed) merged
      it — `expand` stopped being idempotent. Found by `expand_is_idempotent` at the default
-     case count before this was committed. Fixed with `has_mergeable_powers`, a cheap scan
+     case count before this was committed. Fixed with `has_mergeable_powers` (now
+     `unmerged_base`), a cheap scan
      alongside `reduces()`'s check.
    - **Regression changes, and why:** `risch_says_why_a_tower_isnt_read`'s
      `e^x*e^(x + 1)` case now finds `e^(2*x + 1)/2` directly (the table, before Risch ever
@@ -417,3 +418,24 @@ this way and didn't change.
 **Still open:** `simplify` alone is quadratic in the depth (`ln`: 1.2 → 18 ms, `sin`: 2.1 →
 30 ms, depth 10 → 40), and `1/(t + 1) + nest - nest` for the log nest still takes 387 ms at
 depth 40. The parser isn't the cause (round 27's Todos line blamed it).
+
+## u isn't written there, as built (2026-12-25)
+
+u-substitution replaced u where it was written in f/u′. With one form for powers of a base
+(c1-canon.md, "Powers of one base") it often isn't: `sqrt(e^x)` over eˣ has `e^(-x)`. A
+random comparison with the version before showed ∫√(eˣ) and thousands like it lost, though
+every test passed. `integrate/substitution.rs` (`written_in`) now uses what u says when an x
+is left over:
+
+- a sum q·u + d (q a number, d without x) is q·t + d;
+- with u = c·g, g is t/c; and when g is `b^v`, any `b^(k·v + d)`, k whole, is (t/c)ᵏ·bᵈ;
+- a u linear in x only where the integrand gets no bigger: x scaled or shifted is still x,
+  and u = x − y, then v = u + y, went round until the budget ended (0.4 ms → 70 ms).
+
+Powers of a constant other than e are tried as u, last: `1/((2^x)^3 + 1)` has only `2^(3x)`
+in it now. Those of e are the Risch algorithm's.
+
+Compared on random integrands made of powers of e, π, 2, 3, 1/2 and 2π: about 1 in 80 found
+now that wasn't (∫x/2ˣ, ∫√(2/eˣ)), about 1 in 100 000 the other way. Those are roots of a
+quotient of two powers (`sqrt(2^(-x)/e^(x + 1))^3`) or have several odd constants, and say
+"can't tell". No answer was wrong.

@@ -1,7 +1,5 @@
 //! Arithmetic on canonical forms: sums, products, powers, Gaussian terms.
 
-use std::collections::BTreeMap;
-
 use super::*;
 
 /// The atom `c` is, when it's one atom alone (coefficient 1, power 1).
@@ -54,35 +52,38 @@ pub(super) fn atom_is_positive(a: &Atom) -> bool {
     }
 }
 
-/// Atoms `bᵘ` and `bᵛ` (the same base `b`, known positive) merge into one, `b^(u + v)`:
-/// always safe, since `b > 0` means `b^anything` is defined (and positive) for every real
-/// exponent, unlike a variable base (C1c: `x^(1/3)·x^(2/3)` is NaN for `x < 0`, `x` isn't).
-/// Found missing by `e^x·x²·e^(-x)`, past the Risch algorithm's bounds with the x² hidden
-/// behind two uncombined exponentials of e (I's integration gaps). Each atom's own power
-/// `k` in the product folds into its exponent first (`(bᵘ)ᵏ = b^(u·k)`); the combined
-/// exponent goes back through `power`, so a sum of 0 (`e^x·e^(-x)`) collapses to 1 the
-/// usual way.
+/// The powers of one base `b`, known positive, in one form however they were grouped: `bᵘ·bᵛ`
+/// is `b^(u + v)` and `(bᵘ)ᵏ` is `b^(u·k)`, always safe, since `b > 0` means `b^anything` is
+/// defined (and positive) for every real exponent, unlike a variable base (C1c:
+/// `x^(1/3)·x^(2/3)` is NaN for `x < 0`, `x` isn't). A base that's an atom (π, e) takes its
+/// own whole powers into the exponent too: `e·eˣ` is `e^(x + 1)`. Any other base gives the
+/// whole part of its exponent back: `2^(4/3)` is `2·2^(1/3)`, since a coefficient 2 doesn't
+/// say it came from a power. Without both, `π^(1/3)·π^(1/3)·π^(2/3)` was `π^(4/3)` or
+/// `π·π^(1/3)` by how it was grouped (c1-canon.md, "Powers of one base").
+///
+/// Ends: what a base gives back is made of what's inside it, so each turn leaves work only
+/// for bases inside the one it settled.
 pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap<Atom, i64>) -> Option<()> {
-    if !several_powers(factors) {
-        return Some(());
-    }
-    let mut by_base: BTreeMap<Canon, Vec<Atom>> = BTreeMap::new();
-    for atom in factors.keys() {
-        if let Atom::Pow(base, _) = atom
-            && known_positive(base)
-        {
-            by_base.entry((**base).clone()).or_default().push(atom.clone());
-        }
-    }
-    for (base, atoms) in by_base {
-        if atoms.len() < 2 {
-            continue;
-        }
+    while let Some(base) = unmerged_base(factors) {
+        let of_base = |a: &&Atom| matches!(a, Atom::Pow(b, _) if **b == base);
+        let powers: Vec<Atom> = factors.keys().filter(of_base).cloned().collect();
         let mut exponent = number(Number::int(0));
-        for a in &atoms {
-            let Atom::Pow(_, e) = a else { unreachable!("filtered to Pow atoms above") };
-            let k = factors.remove(a).expect("just found as a key");
-            exponent = add(exponent, scale((**e).clone(), &Number::int(k))?)?;
+        for power in powers {
+            let k = factors.remove(&power).expect("just found as a key");
+            let Atom::Pow(_, e) = power else { unreachable!("filtered to Pow atoms above") };
+            exponent = add(exponent, scale(*e, &Number::int(k))?)?;
+        }
+        if let Some(own) = own_atom(&base)
+            && let Some(k) = factors.remove(own)
+        {
+            exponent = add(exponent, number(Number::int(k)))?;
+        }
+        if whole_power(&exponent).is_none() {
+            let whole = whole_part(&base, &exponent);
+            let rest = add(exponent, number(Number::int(-whole.unwrap_or(0))))?;
+            add_power(factors, Atom::Pow(Box::new(base.clone()), Box::new(rest)), 1)?;
+            let Some(whole) = whole else { continue };
+            exponent = number(Number::int(whole));
         }
         let (mc, product) = into_factor(power(base, exponent)?);
         *c = Number::fold(BinOp::Mul, c, &mc)?;
@@ -93,26 +94,45 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
     Some(())
 }
 
-/// Whether `factors` has two or more `Pow` atoms sharing the same, known-positive base:
-/// what `merge_positive_power_bases` would fold into one. `expand`'s own fast multiply
-/// (`times`, expansion.rs) builds a product's factors directly and only calls `from_term`
-/// (where the fold happens) when its own `reduces` flags a reason to; it doesn't know this
-/// one, so without this check `π^(1/3)·π^(1/2)` stayed unmerged there while every other
-/// path merged it, and `expand` wasn't idempotent (found by `expand_is_idempotent`).
-pub(super) fn has_mergeable_powers(factors: &SortedMap<Atom, i64>) -> bool {
-    if !several_powers(factors) {
-        return false;
+/// A known-positive base whose powers in `factors` aren't in the one form
+/// `merge_positive_power_bases` gives them. `expand`'s own fast multiply (`plus_product`,
+/// expansion.rs) builds a product's factors directly and asks this to know when it needs
+/// `from_term`, where they're merged: without it `expand` wasn't idempotent (found by
+/// `expand_is_idempotent`).
+pub(super) fn unmerged_base(factors: &SortedMap<Atom, i64>) -> Option<Canon> {
+    let mut last = None;
+    for (atom, &k) in factors {
+        let Atom::Pow(base, exponent) = atom else { continue };
+        // in atom order one base's powers are side by side
+        let again = last.replace(base) == Some(base);
+        let to_settle = k != 1
+            || again
+            || own_atom(base).is_some_and(|own| factors.contains_key(own))
+            || whole_part(base, exponent).is_some();
+        if to_settle && known_positive(base) {
+            return Some((**base).clone());
+        }
     }
-    let mut seen = BTreeSet::new();
-    factors
-        .keys()
-        .any(|a| matches!(a, Atom::Pow(base, _) if known_positive(base) && !seen.insert((**base).clone())))
+    None
 }
 
-/// Whether two factors or more are `Pow` atoms: no others can share a base. Asked first,
-/// since looking at a base copies it.
-fn several_powers(factors: &SortedMap<Atom, i64>) -> bool {
-    factors.keys().filter(|a| matches!(a, Atom::Pow(..))).nth(1).is_some()
+/// The atom a base is, when its own whole powers go in the exponent. Not another power's:
+/// `π^(1/3)` is a power of π wherever it isn't a base.
+fn own_atom(base: &Canon) -> Option<&Atom> {
+    lone_atom(base).filter(|a| !matches!(a, Atom::Pow(..)))
+}
+
+/// The whole number to take out of an exponent of a base that isn't an atom, leaving its
+/// constant in [0, 1). `None` where there's nothing to take, where the constant isn't
+/// exact, and past an i64, where the power couldn't be worked out anyway.
+fn whole_part(base: &Canon, exponent: &Canon) -> Option<i64> {
+    let Number::Exact(q) = &exponent.constant else { return None };
+    if own_atom(base).is_some()
+        || exponent.terms.is_empty() && q.is_integer() && whole_power(exponent).is_none()
+    {
+        return None;
+    }
+    q.floor()?.to_i64().filter(|&whole| whole != 0)
 }
 
 // These take what they combine instead of borrowing it: a canonical form holds everything
@@ -173,7 +193,7 @@ pub(super) fn power(base: Canon, exponent: Canon) -> Option<Canon> {
         return Some(number(value));
     }
     let Some(k) = whole_power(&exponent) else {
-        return Some(atom(Atom::Pow(Box::new(base), Box::new(exponent))));
+        return from_term(Number::int(1), SortedMap::one(Atom::Pow(Box::new(base), Box::new(exponent)), 1));
     };
     if k == 0 {
         return Some(number(Number::int(1)));

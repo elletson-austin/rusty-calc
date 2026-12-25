@@ -83,6 +83,13 @@ impl Rational {
         self.is_integer().then(|| self.num.clone())
     }
 
+    /// ⌊q⌋: 7/2 is 3, −1/2 is −1.
+    #[must_use]
+    pub fn floor(&self) -> Option<Integer> {
+        let (whole, rest) = self.num.checked_div_rem(&self.den)?;
+        if rest.signum() < 0 { whole.checked_sub(&Integer::ONE) } else { Some(whole) }
+    }
+
     /// −1, 0 or 1.
     #[must_use]
     pub fn signum(&self) -> i32 {

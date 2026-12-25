@@ -30,9 +30,11 @@
 
 mod definite;
 mod one_base;
+mod substitution;
 
 pub use definite::definite;
 use one_base::{cbrt_power_rule, linear_root, one_base};
+use substitution::{candidates, replace, written_in};
 
 use crate::cas::apart::apart;
 use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
@@ -392,12 +394,10 @@ impl Integrator {
     /// Derivative-divides: for a subexpression u, if the integrand over u′ is a function of
     /// u alone, integrate that in u and put u back.
     fn substitution(&mut self, whole: &Expr, x: &str) -> Option<(Expr, Step)> {
-        let mut candidates = Vec::new();
-        collect_candidates(whole, x, &mut candidates);
         let mut taken = free_vars(whole);
         taken.insert(x.to_string());
         let t = fresh_name(&taken).ok()?;
-        for u in candidates.into_iter().take(MAX_SUBSTITUTIONS) {
+        for u in candidates(whole, x).into_iter().take(MAX_SUBSTITUTIONS) {
             let du = diff(&u, x).ok()?;
             if matches!(&du, Expr::Num(n) if n.is_int(0)) {
                 continue;
@@ -409,13 +409,10 @@ impl Integrator {
             let (top, bottom) = if is_root(&u) {
                 (replace(whole, &u, &name), replace(&du, &u, &name))
             } else {
-                (whole.clone(), du)
+                (whole.clone(), du.clone())
             };
             let over = simplify(&Expr::bin(BinOp::Div, top, bottom)).expr;
-            let in_t = replace(&over, &u, &name);
-            if depends_on(&in_t, x) {
-                continue;
-            }
+            let Some(in_t) = written_in(&over, &u, &du, &name, x) else { continue };
             let Some(found) = self.integrate_or_risch(&in_t, t.as_str()) else { continue };
             let back = substitute(&found, t.as_str(), &u).ok()?;
             return Some((back, Step::Substitution { u }));
@@ -704,56 +701,6 @@ fn is_trig(g: &Expr) -> bool {
 /// Whether g is a function by-parts takes as u: ln, atan, asin, acos, atanh.
 fn is_inverse(g: &Expr) -> bool {
     matches!(g, Expr::Call(Func::Ln | Func::Log | Func::Atan | Func::Asin | Func::Acos | Func::Atanh, _))
-}
-
-/// Subexpressions of `e` that depend on x and aren't x, as u-substitution's candidates:
-/// arguments of functions, bases and exponents of powers, and whole sums. Bounded by the
-/// tree (at most `MAX_DEPTH` deep).
-fn collect_candidates(e: &Expr, x: &str, found: &mut Vec<Expr>) {
-    let mut push = |u: &Expr| {
-        if depends_on(u, x) && *u != var(x) && linear(u, x).is_none() && !found.contains(u) {
-            found.push(u.clone());
-        }
-    };
-    match e {
-        // the call itself (u = ln x in ln(x)/x) and its argument (u = x² in cos(x²))
-        Expr::Call(_, u) => {
-            push(e);
-            push(u);
-        }
-        Expr::Bin(BinOp::Pow, base, exponent) => {
-            push(base);
-            push(exponent);
-        }
-        Expr::Bin(BinOp::Add | BinOp::Sub, ..) => push(e),
-        Expr::Num(_)
-        | Expr::Const(_)
-        | Expr::Var(_)
-        | Expr::Neg(_)
-        | Expr::Bin(BinOp::Mul | BinOp::Div, ..)
-        | Expr::Call2(..)
-        | Expr::Diff(..)
-        | Expr::Integrate { .. }
-        | Expr::RootSum { .. }
-        | Expr::Sum { .. }
-        | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => {}
-    }
-    for child in children(e) {
-        collect_candidates(child, x, found);
-    }
-}
-
-/// `e` with every subtree equal to `target` replaced by `with`.
-fn replace(e: &Expr, target: &Expr, with: &Expr) -> Expr {
-    if e == target {
-        return with.clone();
-    }
-    let children = children(e);
-    if children.is_empty() {
-        return e.clone();
-    }
-    e.with_children(children.into_iter().map(|c| replace(c, target, with)).collect())
 }
 
 /// √r: a fraction when r is a square (√(9/4) = 3/2), else `sqrt(r)`.

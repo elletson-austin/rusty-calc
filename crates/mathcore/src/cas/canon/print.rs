@@ -20,8 +20,49 @@ pub(super) const SHARE_LIMIT: i64 = 1_000_000_000_000;
 /// a term because ½ can't go into an approximate number exactly, but doubling makes it
 /// −1·(pi + approx(0)), which reading spreads out (`settle`), giving a different canonical
 /// form (found 2026-11-24 by `simplify_is_idempotent`).
+///
+/// A number left that's a power of a number raised to something goes into that exponent:
+/// 2·2ˣ, the one form of 2^(x + 1) (`merge_positive_power_bases`), prints as `2^(x + 1)`.
+/// Not where the exponent is a number: 2·2^(1/3) prints as it is, as 2√2 does (C4).
 #[inline(never)]
 pub(super) fn sharing(c: &Number, product: &Product) -> (Number, Vec<Option<Canon>>) {
+    let (left, mut shared) = shared_with_groups(c, product);
+    let Number::Exact(q) = &left else { return (left, shared) };
+    let sign = q.signum();
+    let size = if sign < 0 { -q } else { q.clone() };
+    for ((factor, &k), slot) in product.0.iter().zip(&mut shared) {
+        if k == 1
+            && let Atom::Pow(base, exponent) = factor
+            && !exponent.terms.is_empty()
+            && let Some(Number::Exact(b)) = base.as_number()
+            && let Some(m) = exponent_of(&size, &b)
+            && let Some(exponent) = add((**exponent).clone(), number(Number::int(m)))
+        {
+            *slot = Some(atom(Atom::Pow(base.clone(), Box::new(exponent))));
+            return (Number::int(sign.into()), shared);
+        }
+    }
+    (left, shared)
+}
+
+/// m ≠ 0, when q is bᵐ (q > 0). One multiplication per bit of q at most: past 1, the
+/// numerator of b's powers at least doubles.
+fn exponent_of(q: &Rational, b: &Rational) -> Option<i64> {
+    if b.signum() <= 0 || *b == Rational::ONE {
+        return None;
+    }
+    let above_one = |r: &Rational| if *r < Rational::ONE { r.recip() } else { Some(r.clone()) };
+    let (target, step) = (above_one(q)?, above_one(b)?);
+    let (mut power, mut m) = (step.clone(), 1);
+    while power.numer() < target.numer() {
+        power = power.checked_mul(&step)?;
+        m += 1;
+    }
+    let same_side = (*q < Rational::ONE) == (*b < Rational::ONE);
+    (power == target).then_some(if same_side { m } else { -m })
+}
+
+fn shared_with_groups(c: &Number, product: &Product) -> (Number, Vec<Option<Canon>>) {
     let mut shared = vec![None; product.0.len()];
     let Number::Exact(q) = c else { return (c.clone(), shared) };
     let limit = Integer::from(SHARE_LIMIT);

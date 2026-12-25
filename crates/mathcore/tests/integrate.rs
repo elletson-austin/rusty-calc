@@ -58,6 +58,20 @@ fn u_substitution() {
     assert_eq!(integral("sin(x)^2*cos(x)"), "sin(x)^3/3");
     assert_eq!(integral("ln(x)/x"), "ln(x)^2/2");
     assert_eq!(integral("e^x/(1 + e^x)"), "ln(abs(e^x + 1))");
+    // u = e^x, where 1/u is written e^(-x)
+    assert_eq!(integral("sqrt(e^x)"), "2*(e^x)^(1/2)");
+    assert_eq!(integral("x*sqrt(e^(x^2))"), "(e^x^2)^(1/2)");
+    assert_eq!(integral("(2^x)^(1/2)"), "2*(2^x)^(1/2)/ln(2)");
+    assert_eq!(integral("sqrt(2^(2*x))"), "(2^(2*x))^(1/2)/ln(2)"); // u' = 2^(2x + 1)·ln 2
+    assert_eq!(integral("sqrt(3*e^(-x))"), "-2*(3*e^(-x))^(1/2)");
+    // u isn't written as it is in what's left: 2·x + √2, x² + 1/3, and u over a constant
+    assert_eq!(integral("1/(x + 2^(-1/2))"), "ln(abs(x + 2^(1/2)/2))");
+    assert_eq!(integral("2^(4/3)*2^(x^2)*x"), "2^(x^2 + 1/3)/ln(2)");
+    assert_eq!(integral("sqrt(e^(2/3)*x)/x"), "2*(x*e^(2/3))^(1/2)");
+    // u = 2^x, once (2^x)^2 is 2^(2x)
+    integral("1/((2^x)^2 + 1)");
+    integral("1/((2^x)^3 + 1)");
+    integral("x*sin(pi*x)^2"); // u = pi*x, x = u/pi
     assert_eq!(integral("1/(x*ln(x))"), "ln(abs(ln(x)))");
     assert_eq!(integral("sin(a*x)"), "-cos(a*x)/a");
 }
@@ -326,7 +340,7 @@ fn hyperbolic_integrands_through_exps() {
     }
     assert_eq!(integral("sech(x)"), "2*atan(e^x)");
     assert_eq!(integral("csch(x)"), "ln(abs(e^x - 1)) - ln(abs(e^x + 1))");
-    assert_eq!(integral("coth(x)"), "-x + ln(abs((e^x)^2 - 1))"); // ln sinh x, up to a constant
+    assert_eq!(integral("coth(x)"), "-x + ln(abs(e^(2*x) - 1))"); // ln sinh x, up to a constant
     assert_eq!(integral("1/(1 - x^2)*atanh(x)"), "atanh(x)^2/2");
     // no elementary antiderivative: x tanh x is a dilogarithm
     assert_eq!(
@@ -634,9 +648,9 @@ fn risch_decides_log_parts_over_big_denominators() {
     let found = "e^(e^x)*(e^x/x - 1/x^2)";
     assert_eq!(
         integral(&format!("{ln_d} + {found}")),
-        "7*x + ln(abs(x)) + ln(abs(ln(x) - ((e^x)^12/x + 2/x)/(3*(e^x)^7))) + e^e^x/x"
+        "7*x + ln(abs(x)) + ln(abs(ln(x) - e^(-7*x)*(e^(12*x)/x + 2/x)/3)) + e^e^x/x"
     );
-    assert_eq!(integral(&format!("{atan_u} + {found}")), "atan(x*ln(x) + (e^x)^6) + e^e^x/x");
+    assert_eq!(integral(&format!("{atan_u} + {found}")), "atan(x*ln(x) + e^(6*x)) + e^e^x/x");
 }
 
 #[test]
@@ -862,16 +876,10 @@ fn trig_sum_steps_and_definite_integrals() {
 
 #[test]
 fn what_the_trig_sum_leaves() {
-    // no rule: a tangent times a polynomial, two angles under a reciprocal, an argument
-    // without an exact slope, and a polynomial or a power past the bounds
-    for text in [
-        "x*tan(x)^2*sec(x)",
-        "sec(x)^2*csc(2x)",
-        "x*sin(pi*x)^2",
-        "x^13*sin(x)^2",
-        "x*sin(x)^25",
-        "sec(x)^25*csc(x)",
-    ] {
+    // no rule: a tangent times a polynomial, two angles under a reciprocal, and a polynomial
+    // or a power past the bounds
+    for text in ["x*tan(x)^2*sec(x)", "sec(x)^2*csc(2x)", "x^13*sin(x)^2", "x*sin(x)^25", "sec(x)^25*csc(x)"]
+    {
         assert!(antiderivative(&p(text), "x").is_err(), "∫ {text} is outside the rules");
     }
 }

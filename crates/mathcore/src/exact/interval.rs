@@ -108,7 +108,7 @@ impl Interval {
     /// Whether no whole number is in it: the largest one that isn't over `hi` is under `lo`.
     #[must_use]
     pub fn holds_no_whole_number(&self) -> bool {
-        floor(&self.hi).is_some_and(|whole| Rational::from(whole) < self.lo)
+        self.hi.floor().is_some_and(|whole| Rational::from(whole) < self.lo)
     }
 
     /// The largest absolute value of a number in it.
@@ -136,12 +136,6 @@ fn two_pow(k: i64) -> Option<Rational> {
     let power = Integer::from(2i64).checked_pow(u32::try_from(k.unsigned_abs()).ok()?)?;
     let power = Rational::from(power);
     if k < 0 { power.recip() } else { Some(power) }
-}
-
-/// ⌊q⌋.
-fn floor(q: &Rational) -> Option<Integer> {
-    let (whole, rest) = q.numer().checked_div_rem(q.denom())?;
-    if rest.signum() < 0 { whole.checked_sub(&Integer::from(1i64)) } else { Some(whole) }
 }
 
 impl Precision {
@@ -527,7 +521,7 @@ impl Precision {
         let turns = if middle.checked_mul(&middle)? <= Rational::new(9, 4)? {
             0
         } else {
-            floor(&middle.checked_mul(&two)?.checked_div(&rough_pi)?.checked_add(&half)?)?.to_i64()?
+            middle.checked_mul(&two)?.checked_div(&rough_pi)?.checked_add(&half)?.floor()?.to_i64()?
         };
         if turns.abs() > MAX_QUARTER_TURNS {
             return None;

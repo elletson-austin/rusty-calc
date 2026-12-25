@@ -191,12 +191,11 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       called while the line is worked out (fixed: it divided by a scale of 1), and
       `simplify`, quadratic in the depth (fixed 2026-12-25: 2 to 57 times faster at 40 levels,
       c1-canon.md "Nests, as built"; guards' copies are what's left, and would take `Rc`).
-- [ ] Found 2026-12-25 (`canon_ignores_grouping` at 20 000 cases, about one run in four), in
-      `main` since round 28, not fixed (it changes answers): `Canon` depends on grouping for
-      powers of one positive base. `(pi^(1/3))^2*(1/pi^(1/2))*(-1*pi^(1/2))` is `-pi^(2/3)`,
-      but with the last two grouped it's `-(pi^(1/3))^2`: `merge_positive_power_bases` folds
-      an atom's own power only when a second power of the same base is there. The values are
-      equal; the two don't cancel or count as the same plot.
+- [x] Found 2026-12-25 (`canon_ignores_grouping` at 20 000 cases), in `main` since round 28:
+      `Canon` depended on grouping for powers of one positive base. Fixed the same day: one
+      form (c1-canon.md, "Powers of one base, as built"), and u-substitution reads it
+      (c3-integration.md, "u isn't written there"). `(e^x)^2` is `e^(2*x)`, `1/e^x` is
+      `e^(-x)`.
 - [ ] Found 2026-12-25, not fixed (it changes answers): `simplify(sqrt(x^3))` is `x*sqrt(x)`,
       but `(x^3)^(1/2)` stays, unless something else in the expression has work for the
       identities: `has_work`'s `scan` asks about the power under a root only for `sqrt` and

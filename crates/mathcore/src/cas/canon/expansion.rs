@@ -241,7 +241,7 @@ fn times_kept(a: Canon, b: Canon, work: &mut usize) -> std::result::Result<Canon
 
 /// sum + c·(the product of `factors`).
 fn plus_product(mut sum: Canon, c: Number, factors: SortedMap<Atom, i64>) -> Option<Canon> {
-    if factors.iter().any(|(atom, &k)| reduces(atom, k)) || has_mergeable_powers(&factors) {
+    if factors.iter().any(|(atom, &k)| reduces(atom, k)) || unmerged_base(&factors).is_some() {
         // a number power that may now work out (2^1000·2^-999 is 2), or a power of
         // i or √m that does (i² is −1, √2² is 2): the slow way
         return add(sum, from_term(c, factors)?);

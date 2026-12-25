@@ -328,3 +328,29 @@ out differently (a root beside an identity, or a sum past the 64); of 0.7 millio
 16, and of 0.9 million derivatives, 1 (past the 64: the integrals come out shorter).
 Expanding and `Canon::of` never differed. Where both sides have real values, they agree. Why:
 c5-trig-identities.md, "Only what's in the sum itself counts".
+
+## Powers of one base, as built (2026-12-25)
+
+Round 28's merge of `bᵘ·bᵛ` left `Canon` depending on how a product was grouped (found by
+`canon_ignores_grouping` at 20 000 cases): `π^(1/3)·π^(1/3)·π^(2/3)` was `π^(4/3)` or
+`π·π^(1/3)`, and the same for `eˣ`, `2ˣ` and `(2π)^(1/3)`. Folding an atom's own power
+alone, the first idea, trades one such case for another. One form (`arith.rs`,
+`merge_positive_power_bases`), for a base known positive:
+
+- **π, e, any base that's an atom:** every power of it in one exponent, its own whole powers
+  too, wherever one of them isn't whole. `e·eˣ` is `e^(x + 1)`, `(eˣ)²` is `e^(2x)`, `1/eˣ`
+  is `e^(-x)`.
+- **Any other base** (2, 2π, π^(1/3)): the constant in the exponent is kept in [0, 1), and
+  the whole part comes out: `2^(4/3)` is `2·2^(1/3)`. A coefficient 2 doesn't say it came
+  from a power, so the exponent can't keep it. This is how √8 = 2√2 was written already (C4).
+
+**Printing.** `2^(x + 1)` is 2·2ˣ inside and prints as `2^(x + 1)` (`print.rs`, `sharing`),
+since the number is a power of the base; `6*2^x` stays. `2^x/2` prints as `2^(x - 1)`.
+With a number in the exponent it prints as it is: `2^(-1/4)` is `2^(3/4)/2`.
+
+**What it changed elsewhere.** The integrator looks for u as it's written, and a canonical
+form no longer has eˣ in `e^(-x)`: c3-integration.md, "u isn't written there, as built".
+
+Checked by: `properties.rs` (`powers_of_a_positive_base_ignore_grouping`: any product of
+powers of two bases, grouped and turned, is one form, reads back as itself and keeps its
+value; `canon_ignores_grouping`), `number.rs`, `integrate.rs`.

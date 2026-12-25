@@ -1097,6 +1097,42 @@ proptest! {
     }
 
     #[test]
+    fn powers_of_a_positive_base_ignore_grouping(
+        two in (0usize..7, 0usize..7),
+        picks in prop::collection::vec((any::<bool>(), 0usize..4, -3i128..5, 1i128..4, -2i64..3), 2..6),
+        split in 1usize..5,
+        turn in 0usize..5,
+    ) {
+        // b^(x·j + n/d)^k for bases, some with
+        // parts in common: grouped and ordered two ways they're one form, which reads back
+        let bases = ["pi", "e", "2", "2/3", "(2*pi)", "(pi^(1/3))", "(3*2^(1/2))"];
+        let factors: Vec<String> = picks
+            .iter()
+            .map(|&(b, j, n, d, k)| {
+                let x = ["", "", "x + ", "-x + "][j];
+                format!("({}^({x}({n})/{d}))^({k})", bases[if b { two.0 } else { two.1 }])
+            })
+            .collect();
+        let split = split.min(factors.len() - 1);
+        let mut turned = factors.clone();
+        turned.rotate_left(turn % factors.len());
+        let whole = parse(&factors.join("*")).unwrap();
+        let form = canonical(&whole);
+        prop_assert!(form.is_some(), "{}", whole);
+        let grouped = format!("({})*({})", factors[..split].join("*"), factors[split..].join("*"));
+        for other in [grouped, turned.join("*")] {
+            prop_assert_eq!(&form, &canonical(&parse(&other).unwrap()), "{} vs {}", whole, other);
+        }
+        let printed = form.as_ref().and_then(Canon::to_expr).unwrap();
+        prop_assert_eq!(&form, &canonical(&printed), "{} reads back as {}", whole, printed);
+        for x in [-1.3, 0.4, 2.1] {
+            let at = |e: &Expr| compile(e, &["x", "y"]).unwrap().eval(&[x, 0.7]);
+            let (written, value) = (at(&whole), at(&printed));
+            prop_assert!((written - value).abs() <= 1e-9 * written.abs(), "{whole} is {written}, {printed} {value}");
+        }
+    }
+
+    #[test]
     fn canon_ignores_grouping(a in algebraic_expr(false), b in algebraic_expr(false), c in algebraic_expr(false)) {
         for op in [BinOp::Add, BinOp::Mul] {
             let left = Expr::bin(op, Expr::bin(op, a.clone(), b.clone()), c.clone());
