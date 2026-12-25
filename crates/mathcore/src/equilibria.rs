@@ -276,8 +276,10 @@ impl Equilibria {
         let rows = jacobian_there(jacobian, at)?;
         let kind = kind_exact(&rows)?;
         // every eigenvalue exactly, or else all of them as numbers
-        let exact =
-            eigen(&Matrix::new(rows)?, "J").ok().filter(|e| e.unsolved.is_empty() && !e.unlisted_non_real);
+        let exact = eigen(&Matrix::new(rows)?, "J")
+            .ok()
+            .and_then(Verdict::into_found)
+            .filter(|e| e.unsolved.is_empty() && !e.unlisted_non_real);
         let eigen = match exact {
             Some(eigen) => Eigenvalues::Exact(eigen),
             None => {

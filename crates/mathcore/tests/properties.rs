@@ -3287,6 +3287,7 @@ proptest! {
     fn eigenpairs_satisfy_a_v_equals_lambda_v(a in -9i64..10, b in -9i64..10, c in -9i64..10, d in -9i64..10) {
         let text = format!("eigen([[{a}, {b}], [{c}, {d}]])");
         let found = mathcore::eigen_call(&text, &Definitions::default()).unwrap().unwrap();
+        let found = found.into_found().unwrap();
         let (trace, det) = ((a + d) as f64, (a * d - b * c) as f64);
         let discriminant = trace * trace - 4.0 * det;
         let lines = found.lines().unwrap();

@@ -1,7 +1,7 @@
 //! Step 9f: `eigen(A)` (docs/design/vectors-matrices.md): eigenvalues by `solve`, eigenvectors
 //! by fraction-free elimination.
 
-use mathcore::{Definitions, eigen_call, parse_definition, parse_with};
+use mathcore::{Coverage, Definitions, Reason, Verdict, eigen_call, parse_definition, parse_with};
 
 fn eigen(text: &str) -> String {
     match eigen_call(text, &Definitions::default()) {
@@ -15,6 +15,17 @@ fn refused(text: &str) -> String {
     match eigen_call(text, &Definitions::default()) {
         Err(e) => e.message,
         other => panic!("{text} should be refused, gave {other:?}"),
+    }
+}
+
+/// The reason `text` can't be told, which isn't an error: the input is a matrix.
+fn cant_tell(text: &str) -> String {
+    match eigen_call(text, &Definitions::default()) {
+        Ok(Some(Verdict::CantTell(why))) => {
+            assert_eq!(why.reason, Reason::OutsideScope, "{text}");
+            why.detail
+        }
+        other => panic!("{text} should be can't tell, gave {other:?}"),
     }
 }
 
@@ -62,7 +73,40 @@ fn letters_work_in_small_matrices_and_big_ones_are_refused() {
     assert_eq!(text.matches("λ =").count(), 2, "{text}");
     assert!(text.contains("≥ 0"), "its roots hold where the discriminant is not negative: {text}");
     let big = format!("eigen([{}])", ["[a, 1, 1, 1]"; 4].join(", "));
-    assert!(refused(&big).contains("2×2 and 3×3"), "{}", refused(&big));
+    assert!(cant_tell(&big).contains("2×2 and 3×3"), "{}", cant_tell(&big));
+}
+
+#[test]
+fn what_cant_be_told_keeps_its_reason() {
+    assert_eq!(
+        cant_tell("eigen([[approx(0.5), 1], [0, 1]])"),
+        "solve needs exact numbers (numeric roots are for later)"
+    );
+}
+
+#[test]
+fn an_answer_that_lists_only_some_eigenvalues_says_so() {
+    let some = |text: &str| match eigen_call(text, &Definitions::default()) {
+        Ok(Some(Verdict::Found(found))) => match found.coverage {
+            Coverage::Some(why) => (why.detail, found.value.to_string()),
+            Coverage::All => panic!("{text}: all of them"),
+        },
+        other => panic!("{text}: {other:?}"),
+    };
+    // λ⁵ = 2: the real fifth root is found by undoing the power, the other four aren't listed
+    let (why, shown) =
+        some("eigen([[0, 0, 0, 0, 2], [1, 0, 0, 0, 0], [0, 1, 0, 0, 0], [0, 0, 1, 0, 0], [0, 0, 0, 1, 0]])");
+    assert_eq!(why, "more roots in ℂ, not listed");
+    assert!(shown.ends_with("; more roots in ℂ, not listed"), "{shown}");
+    // λ⁴ = −2: none is real, which isn't "no eigenvalues"
+    let (why, shown) = some("eigen([[0, 0, 0, -2], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]])");
+    assert_eq!(why, "more roots in ℂ, not listed");
+    assert_eq!(shown, "no real eigenvalues; more roots in ℂ, not listed");
+    // λ⁵ − λ − 1 has no formula
+    let (why, shown) =
+        some("eigen([[0, 0, 0, 0, 1], [1, 0, 0, 0, 1], [0, 1, 0, 0, 0], [0, 0, 1, 0, 0], [0, 0, 0, 1, 0]])");
+    assert!(why.starts_with("not solved exactly: "), "{why}");
+    assert_eq!(shown, why);
 }
 
 #[test]
@@ -78,6 +122,7 @@ fn what_isnt_a_square_matrix_or_an_eigen_call_says_so() {
 #[test]
 fn eigen_lines_are_numbers() {
     let found = eigen_call("eigen([[2, 1], [1, 2]])", &Definitions::default()).unwrap().unwrap();
+    let found = found.into_found().unwrap();
     let lines = found.lines().unwrap();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0].value, 1.0);
@@ -90,7 +135,7 @@ fn eigen_lines_are_numbers() {
 /// Every eigenvalue λ of `a` that `text` gives, with each of its directions v, must satisfy
 /// A·v = λ·v; the eigenvalues, sorted, must be `values`.
 fn check_pairs(text: &str, a: &[&[f64]], values: &[f64]) {
-    let found = eigen_call(text, &Definitions::default()).unwrap().unwrap();
+    let found = eigen_call(text, &Definitions::default()).unwrap().unwrap().into_found().unwrap();
     let lines = found.lines().unwrap();
     let mut got: Vec<f64> = lines.iter().map(|l| l.value).collect();
     got.sort_by(f64::total_cmp);

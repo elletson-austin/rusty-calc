@@ -212,3 +212,14 @@ fn morph_from_the_menu_writes_its_constant_after_its_line() {
         .collect();
     assert_eq!(texts, ["A = [[2, 1], [1, 3]]", "    plot", "    morph s", "s = 0.5", "y = x"]);
 }
+
+#[test]
+fn an_eigen_line_that_cant_tell_says_why_and_draws_nothing() {
+    let r = readings(&["A = [[approx(0.5), 1], [0, 1]]", "    eigen"]);
+    let draw = plot_of(&r[1]).matrix_of().expect("a matrix's drawing");
+    assert_eq!(draw.view, MatrixView::Eigen { lines: Vec::new() });
+    assert_eq!(
+        draw.note.as_deref(),
+        Some("can't tell: solve needs exact numbers (numeric roots are for later)")
+    );
+}

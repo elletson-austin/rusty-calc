@@ -18,8 +18,7 @@
 #                                          (Stop isn't exported: matched by its Debug text)
 #   hessdet; surface; xlo,xhi; ylo,yhi  -> CriticalSurface::new(surface).find((xlo,xhi),(ylo,hi)):
 #                                          the first point whose test verdict can't tell
-#   eigen; matrix                       -> eigen(matrix, "A"): a CantTell's reason discarded
-#                                          into a bare MathError (matrix/eigen.rs:111)
+#   eigen; matrix                       -> eigen(matrix, "A")
 
 # --- solve_call.rs: the numeric fallback after the exact methods (solve_with) -------------
 solve_with; solve(x^5 - x + 1 = 0, x, -0.1, 0.1)
@@ -88,5 +87,5 @@ stationary3; n^2+y^2+z^2-1,n-y,n-z; n,y,z
 # --- critical/hessdet.rs: the second derivative test at a monkey saddle -------------------
 hessdet; z = x^3 - 3*x*y^2; -1,1; -1,1
 
-# --- matrix/eigen.rs: a CantTell's reason discarded into a bare MathError (the audit) ------
+# --- matrix/eigen.rs: solve's can't-tell on the characteristic polynomial, its reason kept --
 eigen; [[approx(0.5), 1], [0, 1]]

@@ -75,8 +75,8 @@ pub enum Worked {
     /// What a `solve(…)` row found: the roots, families or system as values, for the app to
     /// typeset (display.md, "solve rows"). A row with this has no `written` sides.
     Solved(Box<Verdict<Solved>>),
-    /// An `integrate` with no answer: none (proven) or can't tell, in words. A row with
-    /// this has no `written` sides.
+    /// An `integrate` or `eigen` with no answer: none (proven) or can't tell, in words. A
+    /// row with this has no `written` sides.
     Unanswered(Refusal),
     /// What `eigen(A)` found: each eigenvalue with its vectors (Step 9f).
     Eigen(Eigen),
@@ -275,6 +275,10 @@ fn display_of(
             let texts = sides(text);
             let written: Vec<Written> = texts.iter().map(|t| written(t, names, &[])).collect();
             let result = texts.last().zip(written.last()).and_then(|(t, w)| formula_result(t, w, defs));
+            // an answer that is a reason stands alone, as a `solve(…)` row's does
+            if matches!(result, Some(Worked::Unanswered(_))) {
+                return shown(Vec::new(), result);
+            }
             shown(written, result)
         }
         // the reading searched the default range: another view's is searched again
@@ -424,7 +428,11 @@ fn formula_result(text: &str, written: &Written, defs: &Definitions) -> Option<W
     let Written::Formula(syntax) = written else { return None };
     // `eigen(A)`: the eigenvalues with their vectors (Step 9f)
     if let Ok(Some(found)) = eigen_call(text, defs) {
-        return Some(Worked::Eigen(found));
+        return Some(match found {
+            Verdict::Found(found) => Worked::Eigen(found.value),
+            Verdict::None(proof) => Worked::Unanswered(Refusal::None(proof.to_string())),
+            Verdict::CantTell(why) => Worked::Unanswered(Refusal::CantTell(why)),
+        });
     }
     // a matrix worked out from others (`A*B`, `inverse(A)`, `jacobian(F)`); one written out is its own display
     if !matches!(syntax, Syntax::Matrix(_))

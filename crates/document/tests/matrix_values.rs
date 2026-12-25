@@ -157,3 +157,21 @@ fn a_jacobian_is_shown_and_displayed_as_a_matrix() {
     let bad = show(&d, "jacobian(x*z, x, y)");
     assert!(bad.value.is_none());
 }
+
+/// Front V §5.1: an `eigen` that can't tell says why, as an answer, not as a ⚠ error.
+#[test]
+fn an_eigen_that_cant_tell_shows_its_reason_as_an_answer() {
+    const WHY: &str = "can't tell: solve needs exact numbers (numeric roots are for later)";
+    let (d, ids) = doc(&["A = [[approx(0.5), 1], [0, 1]]", "eigen(A)"]);
+    assert_eq!(show(&d, "eigen(A)").value.as_deref(), Some(WHY));
+    match d.display_of(ids[1]) {
+        Some(Display::Shown(shown)) => {
+            assert!(shown.written.is_empty(), "the reason stands alone: {shown:?}");
+            assert!(
+                matches!(&shown.result, Some(Worked::Unanswered(why)) if why.to_string() == WHY),
+                "{shown:?}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}

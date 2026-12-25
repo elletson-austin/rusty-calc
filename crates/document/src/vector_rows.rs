@@ -2,8 +2,8 @@
 //! which rows can be drawn with `arrows`. Pure, like every action.
 
 use mathcore::{
-    Definitions, Expr, Matrix, Shaped, Tag, eigen_call, field_operation, parse_matrix, parse_shaped,
-    vector_call, vector_operation_value,
+    Definitions, Expr, Matrix, Refusal, Shaped, Tag, Verdict, eigen_call, field_operation, parse_matrix,
+    parse_shaped, vector_call, vector_operation_value,
 };
 
 use crate::actions::{self, Outcome};
@@ -29,7 +29,11 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
     // eigenvalues and eigenvectors (Step 9f): `show eigen(A)` → `λ = 1: vector(1, -1); λ = 3: …`
     match eigen_call(text, doc.resolved()) {
         Ok(Some(found)) => {
-            let value = found.to_string();
+            let value = match found {
+                Verdict::Found(found) => found.value.to_string(),
+                Verdict::None(proof) => Refusal::None(proof.to_string()).to_string(),
+                Verdict::CantTell(why) => Refusal::CantTell(why).to_string(),
+            };
             return actions::done(doc.clone(), Some(value.clone()), format!("{} = {value}", text.trim()));
         }
         Ok(None) => {}

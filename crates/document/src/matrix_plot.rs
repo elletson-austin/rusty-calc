@@ -13,7 +13,7 @@
 //! complex (there is no line to draw) or whose eigenspace is the whole plane (every direction
 //! is an eigenvector). The data here is numbers; `render` turns them into meshes.
 
-use mathcore::{Definitions, EigenLine, MathError, Matrix, Result, eigen};
+use mathcore::{Coverage, Definitions, EigenLine, MathError, Matrix, Refusal, Result, Verdict, eigen};
 
 use crate::plot::{Color, Plot, PlotKind};
 
@@ -118,14 +118,24 @@ fn constant(name: &str, defs: &Definitions) -> Result<f64> {
     }
 }
 
+/// No eigenvector lines, and why as the line's note.
+fn nothing(why: Refusal) -> (MatrixView, Option<String>) {
+    (MatrixView::Eigen { lines: Vec::new() }, Some(why.to_string()))
+}
+
 /// The eigenvector lines of a 2×2 matrix, and a note where there is nothing to draw.
 fn eigen_view(matrix: &Matrix, name: &str) -> Result<(MatrixView, Option<String>)> {
-    let found = eigen(matrix, name)?;
-    if !found.unsolved.is_empty() {
-        return Err(MathError::new(format!("{name}: couldn't solve for its eigenvalues exactly")));
-    }
+    let (found, coverage) = match eigen(matrix, name)? {
+        Verdict::Found(found) => (found.value, found.coverage),
+        // no answer is said on the line, as a row says it: nothing to draw, and no error
+        Verdict::None(proof) => return Ok(nothing(Refusal::None(proof.to_string()))),
+        Verdict::CantTell(why) => return Ok(nothing(Refusal::CantTell(why))),
+    };
     let lines = found.lines()?;
     let mut notes = Vec::new();
+    if let Coverage::Some(why) = coverage {
+        notes.push(format!("{name}: {}", why.detail));
+    }
     if !found.non_real.is_empty() {
         let values: Vec<String> = found.non_real.iter().map(ToString::to_string).collect();
         notes.push(format!(

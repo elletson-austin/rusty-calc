@@ -13,6 +13,11 @@
 //! (the one home of elimination over expressions) gives its reduced echelon form, and each
 //! free column is one basis vector. Eigenvalues that aren't real are listed, with no vectors.
 //!
+//! The answer is a `Verdict` (verdict.md): found, with `solve`'s coverage (a factor left
+//! unsolved, or complex eigenvalues not listed), or can't tell and why (approximate numbers,
+//! a matrix with letters bigger than 3×3, eigenvectors the method doesn't reach). Never
+//! "none": an n×n matrix has n eigenvalues in ℂ. Bad input is a `MathError`.
+//!
 //! Bounded: a matrix with letters in it is for 2×2 and 3×3 (its determinant has up to n!
 //! terms); one of numbers goes as far as `MAX_MATRIX`, where `reduce` and `solve` hold the
 //! work down themselves and refuse with a message.
@@ -21,13 +26,13 @@ use std::fmt;
 
 use crate::cas::calculus::substitute;
 use crate::cas::canon::Canon;
-use crate::cas::solve::{Solutions, solve_equation};
+use crate::cas::solve::{Solutions, UNLISTED_NON_REAL, solve_equation};
 use crate::definitions::set::Definitions;
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, free_vars, size};
 use crate::lang::number::Number;
-use crate::lang::verdict::Verdict;
+use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Stop, Stopped, Verdict};
 use crate::matrix::value::Matrix;
 use crate::numeric::compile::compile;
 use crate::settled::settled;
@@ -80,35 +85,48 @@ pub struct EigenLine {
 }
 
 /// The eigenvalues and eigenvectors of the square matrix `matrix`, called `name` in messages.
-pub fn eigen(matrix: &Matrix, name: &str) -> Result<Eigen> {
+pub fn eigen(matrix: &Matrix, name: &str) -> Result<Verdict<Eigen>> {
+    Stop::into_verdict(worked(matrix, name), Verdict::Found)
+}
+
+/// `eigen`, before it is a verdict.
+fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
     if !matrix.is_square() {
         return Err(MathError::new(format!(
             "eigen({name}) needs a square matrix, and {name} is {}",
             matrix.shape()
-        )));
+        ))
+        .into());
     }
     let n = matrix.row_count();
     let symbols: Vec<String> = matrix.rows().iter().flatten().flat_map(free_vars).collect();
     if symbols.iter().any(|s| s == LAMBDA) {
         return Err(MathError::new(format!(
             "eigen({name}) uses {LAMBDA_LETTER} for its unknown: rename it in {name}"
-        )));
+        ))
+        .into());
     }
     if !symbols.is_empty() && n > MAX_SYMBOLIC {
-        return Err(MathError::new(format!(
+        return Err(CantTell::outside_scope(format!(
             "eigen of a matrix with letters in it is for 2×2 and 3×3; {name} is {}",
             matrix.shape()
-        )));
+        ))
+        .into());
     }
     let polynomial = match shifted(matrix, &Expr::var(LAMBDA))?.determinant(name)? {
         Expr::Guarded(value, _) => *value,
         value => value,
     };
-    // the characteristic polynomial's roots; none is no eigenvalues; can't tell is the error it was
-    let solved = match solve_equation(&polynomial, &Expr::int(0), LAMBDA)? {
-        Verdict::Found(found) => found.value,
-        Verdict::None(_) => Solutions::none(LAMBDA),
-        Verdict::CantTell(why) => return Err(MathError::new(why.detail)),
+    // The characteristic polynomial's roots, and whether they are all of them. It has degree
+    // n, so it has roots in ℂ: `solve`'s "none" (λ⁴ = −2, by undoing the power) says that
+    // none is real, and that the others weren't looked for.
+    let (solved, coverage) = match solve_equation(&polynomial, &Expr::int(0), LAMBDA)? {
+        Verdict::Found(found) => (found.value, found.coverage),
+        Verdict::None(_) => {
+            let unlisted = Solutions { unlisted_non_real: true, ..Solutions::none(LAMBDA) };
+            (unlisted, Coverage::Some(CantTell::outside_scope(UNLISTED_NON_REAL)))
+        }
+        Verdict::CantTell(why) => return Err(why.into()),
     };
     let mut conditions = matrix.conditions().to_vec();
     let mut pairs = Vec::with_capacity(solved.roots.len());
@@ -141,18 +159,19 @@ pub fn eigen(matrix: &Matrix, name: &str) -> Result<Eigen> {
         Expr::Guarded(value, _) => (**value).clone(),
         other => other.clone(),
     };
-    Ok(Eigen {
+    let value = Eigen {
         size: n,
         pairs,
         non_real: solved.non_real.iter().map(plain).collect(),
         unlisted_non_real: solved.unlisted_non_real,
         unsolved: solved.unsolved,
         conditions,
-    })
+    };
+    Ok(Found { value, exactness: Exactness::Exact, coverage })
 }
 
 /// `eigen(A)` as typed, read against `defs`: `Ok(None)` when `text` isn't one call of `eigen`.
-pub fn eigen_call(text: &str, defs: &Definitions) -> Result<Option<Eigen>> {
+pub fn eigen_call(text: &str, defs: &Definitions) -> Result<Option<Verdict<Eigen>>> {
     let Some(inside) = call_argument(text) else { return Ok(None) };
     match parse_matrix(inside, defs)? {
         Some(matrix) => eigen(&matrix, inside.trim()).map(Some),
@@ -193,10 +212,9 @@ fn shifted(matrix: &Matrix, value: &Expr) -> Result<Matrix> {
 
 /// A basis of the vectors `matrix` sends to 0: one per column the elimination has no pivot
 /// in, with a 1 there and the pivot columns' entries read off the reduced rows (`-c/D`).
-fn null_space(matrix: &Matrix) -> Result<Vec<Vec<Expr>>> {
+fn null_space(matrix: &Matrix) -> Stopped<Vec<Vec<Expr>>> {
     let n = matrix.column_count();
     let reduced = matrix.reduced(n)?;
-    let too_big = || MathError::new("the numbers got too big to work out the eigenvectors");
     let d = reduced.determinant.to_expr().ok_or_else(too_big)?;
     let mut basis = Vec::new();
     for free in (0..n).filter(|c| !reduced.pivots.contains(c)) {
@@ -211,9 +229,10 @@ fn null_space(matrix: &Matrix) -> Result<Vec<Vec<Expr>>> {
     if basis.is_empty() {
         // an eigenvalue has an eigenvector: the matrix is singular exactly at it. Elimination
         // saw a pivot in every column only because two roots that are equal weren't seen so
-        return Err(MathError::new(
+        return Err(CantTell::outside_scope(
             "eigen: couldn't find an eigenvector for an eigenvalue (a root that is not exact enough)",
-        ));
+        )
+        .into());
     }
     Ok(basis)
 }
@@ -242,7 +261,7 @@ fn adjugate_of(matrix: &Matrix, name: &str) -> Result<Vec<Vec<Expr>>> {
 /// An eigenvector of the eigenvalue `value` from the adjugate: its simplest nonzero column,
 /// with `value` put in, signed so that its first nonzero entry is positive where they are
 /// numbers.
-fn by_adjugate(adjugate: &[Vec<Expr>], value: &Expr) -> Result<Vec<Vec<Expr>>> {
+fn by_adjugate(adjugate: &[Vec<Expr>], value: &Expr) -> Stopped<Vec<Vec<Expr>>> {
     let mut best: Option<(usize, Vec<Expr>)> = None;
     for j in 0..adjugate.len() {
         let mut column = Vec::with_capacity(adjugate.len());
@@ -258,9 +277,10 @@ fn by_adjugate(adjugate: &[Vec<Expr>], value: &Expr) -> Result<Vec<Vec<Expr>>> {
         }
     }
     let Some((_, mut vector)) = best else {
-        return Err(MathError::new(
+        return Err(CantTell::outside_scope(
             "eigen: couldn't find the eigenvectors of a repeated eigenvalue that isn't a whole number or a fraction",
-        ));
+        )
+        .into());
     };
     let numbers: Option<Vec<f64>> =
         vector.iter().map(|e| compile(e, &[]).ok().map(|c| c.eval(&[]))).collect();
@@ -278,7 +298,7 @@ fn is_zero(e: &Expr) -> bool {
 
 /// `vector` scaled to whole numbers with no common factor, its first nonzero entry positive,
 /// when all its entries are rational; as it is otherwise.
-fn whole_numbers(vector: Vec<Expr>) -> Result<Vec<Expr>> {
+fn whole_numbers(vector: Vec<Expr>) -> Stopped<Vec<Expr>> {
     let numbers: Option<Vec<Rational>> =
         vector.iter().map(|e| Canon::of(e).and_then(|c| c.exact_number())).collect();
     let Some(numbers) = numbers else { return Ok(vector) };
@@ -292,7 +312,11 @@ fn whole_numbers(vector: Vec<Expr>) -> Result<Vec<Expr>> {
             Some(Expr::Num(Number::Exact(q)))
         })
         .collect();
-    scaled.ok_or_else(|| MathError::new("the numbers got too big to work out the eigenvectors"))
+    scaled.ok_or_else(too_big)
+}
+
+fn too_big() -> Stop {
+    CantTell::too_costly("the numbers got too big to work out the eigenvectors").into()
 }
 
 impl Eigen {
@@ -345,8 +369,14 @@ impl fmt::Display for Eigen {
                 (false, _) => format!("{text}; in ℂ also: {listed}"),
             };
         }
-        if self.unlisted_non_real && !self.pairs.is_empty() {
-            text.push_str(&format!("; {}", crate::cas::solve::UNLISTED_NON_REAL));
+        if self.unlisted_non_real {
+            if text.is_empty() && self.unsolved.is_empty() {
+                text.push_str("no real eigenvalues");
+            }
+            if !text.is_empty() {
+                text.push_str("; ");
+            }
+            text.push_str(UNLISTED_NON_REAL);
         }
         if !self.unsolved.is_empty() {
             if !text.is_empty() {

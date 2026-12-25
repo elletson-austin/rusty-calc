@@ -39,4 +39,4 @@ Undecidable(Richardson): whether this is zero: no method can decide it
 Err(CantTell(CantTell { reason: TooCostly, detail: "too many equations to solve exactly" }))
 Err(CantTell(CantTell { reason: OutsideScope, detail: "stationary points need three different unknowns, none called n" }))
 OutsideScope: the second derivative test fails: D = 0
-error: solve needs exact numbers (numeric roots are for later)
+OutsideScope: solve needs exact numbers (numeric roots are for later)

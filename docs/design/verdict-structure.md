@@ -349,6 +349,19 @@ The conversion target already exists: `Stop` (bad input, or can't tell) with
 `Stop::into_verdict`, which `verdict.rs` introduced for exactly this. So this is applying
 an existing mechanism at more boundaries, not inventing one.
 
+### 5.1 as built (2026-12-25, `eigen`)
+
+- **`eigen` and `eigen_call` give a `Verdict`.** They were `Result<Eigen>`, with `solve`'s
+  can't-tell rebuilt as a `MathError` from its words alone, so
+  `eigen([[approx(0.5), 1], [0, 1]])` looked like bad input. Bad input (not square, `λ` in
+  the matrix) is still a `MathError`; a matrix with letters past 3×3, an eigenvector the
+  method doesn't reach and numbers too big are can't tells.
+- **Coverage is `solve`'s own** (its `judge`), carried through. `solve`'s "none" on the
+  characteristic polynomial (λ⁴ = −2) is found, some: "no real eigenvalues; more roots in ℂ,
+  not listed". It said "no eigenvalues", which no n×n matrix has.
+- **Rows.** A row that can't tell shows `can't tell: why` alone (`Worked::Unanswered`, as an
+  `integrate` with no answer does); an `eigen` drawing line says it as its note.
+
 ### 5.2 Reasons do not compose
 
 `CantTell` holds one reason. When four methods decline, three are thrown away. But

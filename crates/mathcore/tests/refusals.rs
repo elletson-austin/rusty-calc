@@ -113,10 +113,7 @@ fn refusal_answer(fields: &[&str]) -> String {
             let m = parse_matrix(matrix, &Definitions::default())
                 .unwrap_or_else(|e| panic!("{matrix}: {e}"))
                 .unwrap_or_else(|| panic!("{matrix} isn't a matrix"));
-            match eigen(&m, "A") {
-                Ok(_) => "found".to_string(),
-                Err(e) => format!("error: {}", e.message),
-            }
+            result_line(eigen(&m, "A"))
         }
         other => panic!("unknown case: {other:?}"),
     }
