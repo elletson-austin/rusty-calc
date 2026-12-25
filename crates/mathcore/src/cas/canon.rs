@@ -384,7 +384,7 @@ impl Canon {
     pub(crate) fn product(c: Number, factors: &[(Canon, i64)]) -> Option<Canon> {
         let mut product = number(c);
         for (f, k) in factors {
-            product = multiply(&product, &power(f, &number(Number::int(*k)))?)?;
+            product = multiply(product, power(f.clone(), number(Number::int(*k)))?)?;
         }
         settle(product)
     }
@@ -399,7 +399,7 @@ impl Canon {
     pub(crate) fn sum(parts: &[Canon]) -> Option<Canon> {
         let mut sum = number(Number::int(0));
         for part in parts {
-            sum = add(sum, part)?;
+            sum = add(sum, part.clone())?;
         }
         settle(sum)
     }

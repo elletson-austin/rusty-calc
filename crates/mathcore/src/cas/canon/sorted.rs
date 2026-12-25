@@ -108,6 +108,22 @@ impl<K, V> SortedMap<K, V> {
         self.0.iter().map(|(_, v)| v)
     }
 
+    pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.0.iter_mut().map(|(_, v)| v)
+    }
+
+    /// The entry of a map with only one, or the map back.
+    pub(super) fn only(mut self) -> Result<(K, V), SortedMap<K, V>> {
+        match self.0.pop() {
+            Some(entry) if self.0.is_empty() => Ok(entry),
+            Some(entry) => {
+                self.0.push(entry);
+                Err(self)
+            }
+            None => Err(self),
+        }
+    }
+
     pub(super) fn into_keys(self) -> impl Iterator<Item = K> {
         self.0.into_iter().map(|(k, _)| k)
     }
@@ -197,6 +213,11 @@ mod tests {
                 (before, tree_before) = (list.clone(), tree.clone());
             }
         }
+        assert_eq!(list.clone().only().ok(), None, "a map of several");
+        assert_eq!(SortedMap::one(1, 2).only(), Ok((1, 2)));
+        assert_eq!(SortedMap::<u64, i64>::new().only(), Err(SortedMap::new()));
+        list.values_mut().for_each(|v| *v += 10);
+        tree.values_mut().for_each(|v| *v += 10);
         let again: SortedMap<u64, i64> = list.iter().map(|(k, v)| (*k, *v)).rev().collect();
         assert_eq!(again, list);
         assert!(list.clone().into_keys().eq(tree.clone().into_keys()) && list.into_iter().eq(tree));

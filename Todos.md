@@ -184,12 +184,24 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `Reason` is discarded and the result is indistinguishable from bad user input
       (`eigen([[approx(0.5), 1], [0, 1]])`). An instance of verdict-structure.md §5.1,
       "reasons die at the boundaries"; `eigen` has no `Verdict` in its signature to put it back.
-- [ ] Partly fixed in round 28. Found by round 27: parsing deeply nested text costs superlinearly — one
+- [x] Found by round 27: parsing deeply nested text costs superlinearly — one
       `ln(1 + ln(1 + … 1))` 46 deep takes ~1.5 s to parse (27 ms at 10), and a search that
       parses at every depth on the way up sums to ~20 s. Shown not to be `MAX_SERIES`'s
       doing (same with it back at 6). Not the parser, as this line first said: the integrator,
       called while the line is worked out (fixed: it divided by a scale of 1), and
-      `simplify`, still quadratic in the depth (`ln` nest: 1.2 ms at 10, 18 ms at 40).
+      `simplify`, quadratic in the depth (fixed 2026-12-25: 2 to 57 times faster at 40 levels,
+      c1-canon.md "Nests, as built"; guards' copies are what's left, and would take `Rc`).
+- [ ] Found 2026-12-25 (`canon_ignores_grouping` at 20 000 cases, about one run in four), in
+      `main` since round 28, not fixed (it changes answers): `Canon` depends on grouping for
+      powers of one positive base. `(pi^(1/3))^2*(1/pi^(1/2))*(-1*pi^(1/2))` is `-pi^(2/3)`,
+      but with the last two grouped it's `-(pi^(1/3))^2`: `merge_positive_power_bases` folds
+      an atom's own power only when a second power of the same base is there. The values are
+      equal; the two don't cancel or count as the same plot.
+- [ ] Found 2026-12-25, not fixed (it changes answers): `simplify(sqrt(x^3))` is `x*sqrt(x)`,
+      but `(x^3)^(1/2)` stays, unless something else in the expression has work for the
+      identities: `has_work`'s `scan` asks about the power under a root only for `sqrt` and
+      `cbrt` calls, not for `u^(1/2)`. Also a root beside an identity (c5-trig-identities.md,
+      "Only what's in the sum itself counts").
 - [ ] Found by round 27: two refusal strings in `equilibria.rs` ("not two or three
       equations", "too many equilibria to list") look unreachable — `new` already guarantees
       two or three, and the point cap is enforced upstream before the list can only shrink.

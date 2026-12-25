@@ -833,6 +833,11 @@ fn sec_csc_by_reduction() {
     assert_eq!(integral("sec(x)^3*csc(x)"), "sec(x)^2/2 + ln(abs(tan(x)))");
     assert_eq!(integral("sec(x)*csc(x)^3"), "-csc(x)^2/2 + ln(abs(tan(x)))");
     assert_eq!(integral("sec(x)^2*csc(x)^2"), "-2*cos(x)*csc(x) + sec(x)*csc(x)");
+    // simplify works on 64 sums at most: csc² + cot² multiplied out has more, nearly all idle
+    assert_eq!(
+        integral("((csc(x)^2 + cot(x)^2))^6"),
+        "x - 64*cot(x)^11/11 - 128*cot(x)^9/9 - 16*cot(x)^7 - 48*cot(x)^5/5 - 4*cot(x)^3"
+    );
     for text in ["sec(x)^4*csc(x)^3", "sec(3x + 1)*csc(3x + 1)^2", "1/(sin(x)^4*cos(x)^4)"] {
         integral(text);
     }

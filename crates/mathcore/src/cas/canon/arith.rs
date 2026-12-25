@@ -63,6 +63,9 @@ pub(super) fn atom_is_positive(a: &Atom) -> bool {
 /// exponent goes back through `power`, so a sum of 0 (`e^x·e^(-x)`) collapses to 1 the
 /// usual way.
 pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap<Atom, i64>) -> Option<()> {
+    if !several_powers(factors) {
+        return Some(());
+    }
     let mut by_base: BTreeMap<Canon, Vec<Atom>> = BTreeMap::new();
     for atom in factors.keys() {
         if let Atom::Pow(base, _) = atom
@@ -79,10 +82,9 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
         for a in &atoms {
             let Atom::Pow(_, e) = a else { unreachable!("filtered to Pow atoms above") };
             let k = factors.remove(a).expect("just found as a key");
-            exponent = add(exponent, &scale(e, &Number::int(k))?)?;
+            exponent = add(exponent, scale((**e).clone(), &Number::int(k))?)?;
         }
-        let merged = power(&base, &exponent)?;
-        let (mc, product) = as_factor(&merged);
+        let (mc, product) = into_factor(power(base, exponent)?);
         *c = Number::fold(BinOp::Mul, c, &mc)?;
         for (atom, k) in product.0 {
             add_power(factors, atom, k)?;
@@ -98,11 +100,24 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
 /// one, so without this check `π^(1/3)·π^(1/2)` stayed unmerged there while every other
 /// path merged it, and `expand` wasn't idempotent (found by `expand_is_idempotent`).
 pub(super) fn has_mergeable_powers(factors: &SortedMap<Atom, i64>) -> bool {
+    if !several_powers(factors) {
+        return false;
+    }
     let mut seen = BTreeSet::new();
     factors
         .keys()
         .any(|a| matches!(a, Atom::Pow(base, _) if known_positive(base) && !seen.insert((**base).clone())))
 }
+
+/// Whether two factors or more are `Pow` atoms: no others can share a base. Asked first,
+/// since looking at a base copies it.
+fn several_powers(factors: &SortedMap<Atom, i64>) -> bool {
+    factors.keys().filter(|a| matches!(a, Atom::Pow(..))).nth(1).is_some()
+}
+
+// These take what they combine instead of borrowing it: a canonical form holds everything
+// inside it, so one copy per operation made a nest of calls cost the square of its depth
+// (c1-canon.md, "Nests, as built").
 
 pub(super) fn number(n: Number) -> Canon {
     Canon { terms: SortedMap::new(), constant: n }
@@ -114,31 +129,31 @@ pub(super) fn atom(a: Atom) -> Canon {
 }
 
 /// a + b.
-pub(super) fn add(mut a: Canon, b: &Canon) -> Option<Canon> {
+pub(super) fn add(mut a: Canon, b: Canon) -> Option<Canon> {
     a.constant = Number::fold(BinOp::Add, &a.constant, &b.constant)?;
-    for (product, c) in &b.terms {
-        a.terms.add(product.clone(), c.clone(), |x, y| Number::fold(BinOp::Add, x, y), is_zero)?;
+    for (product, c) in b.terms {
+        a.terms.add(product, c, |x, y| Number::fold(BinOp::Add, x, y), is_zero)?;
     }
     Some(a)
 }
 
 /// k·s, distributed over the terms. An exact 0 times anything is exactly 0.
-pub(super) fn scale(s: &Canon, k: &Number) -> Option<Canon> {
+pub(super) fn scale(mut s: Canon, k: &Number) -> Option<Canon> {
     if is_zero(k) {
         return Some(number(Number::int(0)));
     }
-    let constant =
-        if is_zero(&s.constant) { s.constant.clone() } else { Number::fold(BinOp::Mul, k, &s.constant)? };
-    let mut terms = SortedMap::new();
-    for (product, c) in &s.terms {
-        terms.insert(product.clone(), Number::fold(BinOp::Mul, k, c)?);
+    if !is_zero(&s.constant) {
+        s.constant = Number::fold(BinOp::Mul, k, &s.constant)?;
     }
-    Some(Canon { terms, constant })
+    for c in s.terms.values_mut() {
+        *c = Number::fold(BinOp::Mul, k, c)?;
+    }
+    Some(s)
 }
 
 /// a·b: coefficients multiply, powers of the same atom add.
-pub(super) fn multiply(a: &Canon, b: &Canon) -> Option<Canon> {
-    let ((ca, pa), (cb, pb)) = (as_factor(a), as_factor(b));
+pub(super) fn multiply(a: Canon, b: Canon) -> Option<Canon> {
+    let ((ca, pa), (cb, pb)) = (into_factor(a), into_factor(b));
     if is_zero(&ca) || is_zero(&cb) {
         return Some(number(Number::int(0)));
     }
@@ -151,19 +166,19 @@ pub(super) fn multiply(a: &Canon, b: &Canon) -> Option<Canon> {
 
 /// a^b. Whole-number powers combine with the powers inside a product; any other power is
 /// an atom, unless both are numbers and it works out (approx(2)^approx(0.5)).
-pub(super) fn power(base: &Canon, exponent: &Canon) -> Option<Canon> {
+pub(super) fn power(base: Canon, exponent: Canon) -> Option<Canon> {
     if let (Some(a), Some(b)) = (base.as_number(), exponent.as_number())
         && let Some(value) = Number::fold(BinOp::Pow, &a, &b)
     {
         return Some(number(value));
     }
-    let Some(k) = whole_power(exponent) else {
-        return Some(atom(Atom::Pow(Box::new(base.clone()), Box::new(exponent.clone()))));
+    let Some(k) = whole_power(&exponent) else {
+        return Some(atom(Atom::Pow(Box::new(base), Box::new(exponent))));
     };
     if k == 0 {
         return Some(number(Number::int(1)));
     }
-    let (c, product) = as_factor(base);
+    let (c, product) = into_factor(base);
     let mut factors = SortedMap::new();
     for (atom, power) in product.0 {
         factors.insert(atom, power.checked_mul(k)?);
@@ -185,33 +200,39 @@ pub(super) fn add_power(factors: &mut SortedMap<Atom, i64>, atom: Atom, k: i64) 
 
 /// A sum seen as a factor: a coefficient times a product. A sum of two or more parts is a
 /// group atom with its leading coefficient taken out (2x + 2 is 2·(x + 1)).
-pub(super) fn as_factor(s: &Canon) -> (Number, Product) {
+pub(super) fn into_factor(mut s: Canon) -> (Number, Product) {
     if s.terms.is_empty() {
-        return (s.constant.clone(), Product(SortedMap::new()));
+        return (s.constant, Product(SortedMap::new()));
     }
-    if is_zero(&s.constant) && s.terms.len() == 1 {
-        let (product, c) = s.terms.iter().next().expect("one term");
-        return (c.clone(), product.clone());
+    if is_zero(&s.constant) {
+        match s.terms.only() {
+            Ok((product, c)) => return (c, product),
+            Err(terms) => s.terms = terms,
+        }
     }
     let lead = s.terms.values().next().expect("a group has a term").clone();
     let normalized = match &lead {
         Number::Exact(q) if *q == Rational::ONE => None,
-        Number::Exact(q) => divide(s, q).map(|group| (lead.clone(), group)),
+        Number::Exact(q) => divide(&s, q).map(|group| (lead.clone(), group)),
         // dividing by an approximate number isn't exact, but negating is: the first
         // coefficient that isn't 0 is made positive, so a group and its negative meet
         Number::Approx(_) => {
             let mut coefficients = s.terms.values().chain([&s.constant]).map(|n| n.to_f64());
             let negative = coefficients.find(|&x| x != 0.0).is_some_and(|x| x < 0.0);
-            negative.then(|| (Number::int(-1), scale(s, &Number::int(-1)).expect("negating never overflows")))
+            negative.then(|| {
+                let negated = scale(s.clone(), &Number::int(-1));
+                (Number::int(-1), negated.expect("negating never overflows"))
+            })
         }
     };
     // an exact lead of 1, a positive approximate one, or dividing overflowed: as it is
-    let (c, group) = normalized.unwrap_or_else(|| (Number::int(1), s.clone()));
+    let (c, group) = normalized.unwrap_or_else(|| (Number::int(1), s));
     // dividing can leave a part to multiply out (−2·(pi + approx(0)) − 2, over −2, has
     // 1·(pi + approx(0)) in it): then it's a different sum, seen as a factor afresh
-    if let Some(settled) = settle(group.clone())
+    if !to_settle(&group).is_empty()
+        && let Some(settled) = settle(group.clone())
         && settled != group
-        && let (k, product) = as_factor(&settled)
+        && let (k, product) = into_factor(settled)
         && let Some(coefficient) = Number::fold(BinOp::Mul, &c, &k)
     {
         return (coefficient, product);
@@ -225,9 +246,23 @@ pub(super) fn as_factor(s: &Canon) -> (Number, Product) {
 /// (3·G − 2·G is 1·G, G + 1) and dividing can make one later; left in, it would print as
 /// a plain sum and read back as a different canonical form.
 pub(super) fn settle(mut s: Canon) -> Option<Canon> {
+    let ready = to_settle(&s);
+    if ready.is_empty() {
+        return Some(s);
+    }
+    for (product, distributed) in ready {
+        s.terms.remove(&product);
+        s = add(s, distributed)?;
+    }
+    // what was multiplied out can meet a term and make another (bounded: each round
+    // takes a level of groups away)
+    settle(s)
+}
+
+/// The terms `settle` multiplies out, each with what it becomes.
+fn to_settle(s: &Canon) -> Vec<(Product, Canon)> {
     let alone = s.terms.len() == 1 && is_zero(&s.constant);
-    let ready: Vec<(Product, Canon)> = s
-        .terms
+    s.terms
         .iter()
         .filter_map(|(product, c)| {
             let g = lone_group(product)?;
@@ -236,17 +271,7 @@ pub(super) fn settle(mut s: Canon) -> Option<Canon> {
             }
             distribute(c, g).map(|d| (product.clone(), d))
         })
-        .collect();
-    if ready.is_empty() {
-        return Some(s);
-    }
-    for (product, distributed) in ready {
-        s.terms.remove(&product);
-        s = add(s, &distributed)?;
-    }
-    // what was multiplied out can meet a term and make another (bounded: each round
-    // takes a level of groups away)
-    settle(s)
+        .collect()
 }
 
 /// The group a product is, when it's one group to the power 1.
@@ -498,7 +523,7 @@ pub(super) fn whole_multiplier(group: &Canon) -> Option<Rational> {
 /// 3·approx(0.1)/3 isn't approx(0.1) in floats, and a product past `MAX_BITS` is no number.
 pub(super) fn distribute(c: &Number, sum: &Canon) -> Option<Canon> {
     let q = match c {
-        _ if c.is_int(1) || c.is_int(-1) => return scale(sum, c),
+        _ if c.is_int(1) || c.is_int(-1) => return scale(sum.clone(), c),
         Number::Exact(q) => q,
         Number::Approx(_) => return None,
     };

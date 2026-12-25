@@ -16,24 +16,24 @@ pub(super) fn combine(expr: &Expr, parts: Vec<Canon>, integers: &Integers) -> Op
         Expr::Num(n) => number(n.clone()),
         Expr::Const(c) => atom(Atom::Const(*c)),
         Expr::Var(name) => atom(Atom::Var(name.clone())),
-        Expr::Neg(_) => scale(&next(), &Number::int(-1))?,
+        Expr::Neg(_) => scale(*next(), &Number::int(-1))?,
         Expr::Bin(op, ..) => {
             let (a, b) = (*next(), *next());
             match op {
-                BinOp::Add => add(a, &b)?,
-                BinOp::Sub => add(a, &scale(&b, &Number::int(-1))?)?,
-                BinOp::Mul => multiply(&a, &b)?,
-                BinOp::Div => multiply(&a, &power(&b, &number(Number::int(-1)))?)?,
+                BinOp::Add => add(a, b)?,
+                BinOp::Sub => add(a, scale(b, &Number::int(-1))?)?,
+                BinOp::Mul => multiply(a, b)?,
+                BinOp::Div => multiply(a, power(b, number(Number::int(-1)))?)?,
                 BinOp::Pow => match parity(&a, &b, integers) {
                     Some(sign) => sign,
-                    None => power(&a, &b)?,
+                    None => power(a, b)?,
                 },
             }
         }
         Expr::Call(f, _) => {
             let arg = next();
             match shifted(*f, &arg, integers) {
-                Some(Shift { sign, value }) => multiply(&sign, &value)?,
+                Some(Shift { sign, value }) => multiply(sign, value)?,
                 None => call(*f, arg),
             }
         }
@@ -95,7 +95,7 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
             // there's no domain question at all (e^x·e^(-x) is 1, no guard; I's gap 1).
             None if known_positive(&parts[0]) => {}
             None => {
-                if let Some(p) = power(&parts[0], &parts[1]) {
+                if let Some(p) = power(parts[0].clone(), parts[1].clone()) {
                     pieces.insert(Piece::Defined(p));
                 }
             }
@@ -184,7 +184,7 @@ fn odd_power_base(s: &Canon) -> Option<Canon> {
 /// as itself, with its leading coefficient taken out, since that doesn't change where it's
 /// 0). A number is noted too; `simplify` drops the ones that aren't 0.
 pub(super) fn nonzero(s: &Canon, pieces: &mut BTreeSet<Piece>) {
-    let (c, product) = as_factor(s);
+    let (c, product) = into_factor(s.clone());
     if product.0.is_empty() {
         pieces.insert(Piece::NonZero(number(c)));
     }

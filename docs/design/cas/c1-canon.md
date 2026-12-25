@@ -298,3 +298,33 @@ product is one atom: those nodes were about 80% of the bytes `simplify` allocate
 ("add to the entry, take it out if that cancels") replaced the same match written three
 times. Adding in the middle moves what follows, which `MAX_TERMS` (5,000) bounds; the largest
 expansions were timed and got faster. Not changed: `MPoly`'s map, and the `BTreeSet`s of guards.
+
+## Nests, as built (2026-12-25)
+
+`simplify` cost the square of the nesting depth. Three causes: the identities pass worked
+every level out again (c5-trig-identities.md, "Only what's in the sum itself counts");
+`add`, `scale`, `multiply`, `power` and `as_factor` borrowed what they combined and copied
+it, and a canonical form holds everything inside it; and expanding copied each call several
+times with nothing to expand. The arithmetic now takes its operands (`as_factor` is
+`into_factor`), a kept factor is multiplied in without a copy (`times_kept`), and the
+conditions a result implies (`add_implied`) are worked out only when the ones written don't
+already cover what was there.
+
+Release build, µs, before → after:
+
+| nest | depth 10 | 20 | 40 |
+|---|---|---|---|
+| `sin(sin(…))` | 287 → 23 | 1041 → 54 | 3975 → 128 |
+| `x*cos(x*cos(…))` | 979 → 43 | 4529 → 104 | 17081 → 301 |
+| `sqrt(1 + sqrt(…))` | 144 → 39 | 479 → 100 | 1743 → 307 |
+| `ln(1 + ln(…))` | 59 → 36 | 177 → 93 | 646 → 291 |
+
+Still more than linear for `ln` and roots: each partial call's guard holds a copy of all
+that's inside it. Ending that takes shared subtrees (`Rc`), which the rules leave to the user.
+`1/(1 + 1/(…))` is rational work, bounded by `MAX_UNNEST_NODES`.
+
+Checked against the version before on random expressions: of 3.5 million simplified, 6 came
+out differently (a root beside an identity, or a sum past the 64); of 0.7 million integrals,
+16, and of 0.9 million derivatives, 1 (past the 64: the integrals come out shorter).
+Expanding and `Canon::of` never differed. Where both sides have real values, they agree. Why:
+c5-trig-identities.md, "Only what's in the sum itself counts".

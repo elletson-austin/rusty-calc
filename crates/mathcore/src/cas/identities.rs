@@ -25,6 +25,8 @@
 //! terms after expanding (itself under expanding's work limit) and `MAX_ARGUMENTS`
 //! arguments, powers up to `MAX_REDUCED_POWER`, `MAX_ROUNDS` times.
 
+mod work;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cas::canon::{Canon, Piece};
@@ -34,6 +36,9 @@ use crate::exact::Rational;
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, children, free_vars, size};
 use crate::lang::func::Constant;
 use crate::lang::number::Number;
+
+pub(crate) use work::has_work;
+use work::has_work_here;
 
 /// The most sums one expression has reduced (the whole, and those inside calls, products,
 /// quotients and powers).
@@ -85,13 +90,20 @@ pub(crate) fn applied(e: &Expr) -> Option<Expr> {
 /// its negative is an argument too, so the two meet. `None` when nothing changes, and where
 /// there's a (−1)ⁿ: Canon writes it by the `{n in Z}` guards, which aren't here.
 fn parity(e: &Expr) -> Option<Expr> {
-    if has_alternating_sign(e) {
+    // nothing to negate, and then no need of the arguments, each a canonical form
+    if !has_negated(e) || has_alternating_sign(e) {
         return None;
     }
     let mut arguments = BTreeSet::new();
     collect_arguments(e, &mut arguments);
     let found = reflected(e, &arguments);
     (found != *e).then(|| Canon::of(&found)?.to_expr()).flatten()
+}
+
+/// Whether a function with parity has an argument with a minus in it.
+fn has_negated(e: &Expr) -> bool {
+    matches!(e, Expr::Call(f, u) if has_parity(*f) && has_minus(u))
+        || children(e).into_iter().any(has_negated)
 }
 
 fn has_alternating_sign(e: &Expr) -> bool {
@@ -130,7 +142,7 @@ fn reflected(e: &Expr, arguments: &BTreeSet<Canon>) -> Expr {
 #[inline(never)]
 fn reflect(e: Expr, arguments: &BTreeSet<Canon>) -> Expr {
     let Expr::Call(f, u) = &e else { return e };
-    if !has_parity(*f) {
+    if !has_parity(*f) || !has_minus(u) {
         return e;
     }
     let written = u;
@@ -180,97 +192,6 @@ pub(crate) fn canon(c: &Canon) -> Canon {
         .and_then(|e| applied(&e))
         .and_then(|e| Canon::of(&e))
         .unwrap_or_else(|| c.clone())
-}
-
-/// Whether there's anything an identity could apply to. A function of a Pythagorean pair
-/// that can be squared once multiplied out (two calls, or one under a power), a root
-/// likewise or of a power, parity's minus, or two logs of numbers to combine. A necessary
-/// condition, found in one walk: a deep nest of ln x has none, and costs nothing more than
-/// before.
-pub(crate) fn has_work(e: &Expr) -> bool {
-    let mut seen = Seen::default();
-    let _ = seen.scan(e, false); // whether it has a variable: only logs' arguments ask
-    seen.negated
-        || seen.trig >= 2
-        || seen.others.iter().any(|&n| n >= 2)
-        || seen.powered
-        || seen.roots >= 2
-        || seen.root_powered
-        || seen.number_logs >= 2
-}
-
-/// The functions counted one by one: they meet only their own pair.
-const COUNTED_ALONE: [Func; 6] = [Func::Tan, Func::Sec, Func::Cot, Func::Csc, Func::Sinh, Func::Cosh];
-
-/// What `has_work` counts.
-#[derive(Default)]
-struct Seen {
-    /// Sines and cosines, counted together: a double angle makes one of the other.
-    trig: usize,
-    others: [usize; COUNTED_ALONE.len()],
-    /// A function with parity, of an argument with a minus in it.
-    negated: bool,
-    /// A function of a Pythagorean pair under a power, with no call in between.
-    powered: bool,
-    roots: usize,
-    /// A root under a power, or of a power that comes out of it.
-    root_powered: bool,
-    number_logs: usize,
-}
-
-impl Seen {
-    /// Counts what's in `e`; whether it has a variable.
-    fn scan(&mut self, e: &Expr, under_power: bool) -> bool {
-        match e {
-            Expr::Var(_) => true,
-            Expr::Bin(op, a, b) => {
-                if radicand(e).is_some() {
-                    self.roots += 1;
-                    self.root_powered |= under_power;
-                }
-                let base = self.scan(a, under_power || *op == BinOp::Pow);
-                let other = self.scan(b, under_power && *op != BinOp::Pow);
-                base || other
-            }
-            Expr::Neg(a) => self.scan(a, under_power),
-            Expr::Call(f, a) => {
-                let variable = self.scan(a, false);
-                self.call(*f, a, under_power);
-                if matches!(f, Func::Ln | Func::Log) && !variable {
-                    self.number_logs += 1;
-                }
-                variable
-            }
-            Expr::Num(_)
-            | Expr::Const(_)
-            | Expr::Call2(..)
-            | Expr::Diff(..)
-            | Expr::Integrate { .. }
-            | Expr::RootSum { .. }
-            | Expr::Sum { .. }
-            | Expr::Piecewise { .. }
-            | Expr::Guarded(..) => {
-                // every child counted: no `any`, which would stop at the first variable
-                children(e).into_iter().fold(false, |found, child| self.scan(child, false) | found)
-            }
-        }
-    }
-
-    fn call(&mut self, f: Func, a: &Expr, under_power: bool) {
-        self.negated |= has_parity(f) && has_minus(a);
-        if matches!(f, Func::Sin | Func::Cos) {
-            self.trig += 1;
-            self.powered |= under_power;
-        }
-        if let Some(i) = COUNTED_ALONE.iter().position(|&g| g == f) {
-            self.others[i] += 1;
-            self.powered |= under_power;
-        }
-        if matches!(f, Func::Sqrt | Func::Cbrt) {
-            self.roots += 1;
-            self.root_powered |= under_power || whole_power(a).is_some_and(|(_, m)| m >= 2);
-        }
-    }
 }
 
 /// w and m, when `e` is w^m with m an exact whole number above 1.
@@ -336,9 +257,13 @@ fn walk(e: &Expr, left: &mut usize) -> Expr {
         | Expr::Guarded(..) => return e.clone(),
     };
     let mut parts = Vec::new();
-    for child in children(e) {
+    for (i, child) in children(e).into_iter().enumerate() {
         let inner = walk(child, left);
-        parts.push(if sites { site(inner, left) } else { inner });
+        // a product in a product (not below a bar) is some of its factors, and they're looked
+        // at with the rest: a·b·c·… would be looked at once per factor
+        let rest_of_product = matches!(inner, Expr::Bin(BinOp::Mul | BinOp::Div, ..))
+            && (matches!(e, Expr::Bin(BinOp::Mul, ..)) || (matches!(e, Expr::Bin(BinOp::Div, ..)) && i == 0));
+        parts.push(if sites && !rest_of_product { site(inner, left) } else { inner });
     }
     e.with_children(parts)
 }
@@ -346,7 +271,7 @@ fn walk(e: &Expr, left: &mut usize) -> Expr {
 /// One sum (or product), reduced where that makes it smaller.
 #[inline(never)]
 fn site(e: Expr, left: &mut usize) -> Expr {
-    if *left == 0 || !has_work(&e) || size(&e) > MAX_SITE_NODES {
+    if *left == 0 || !has_work_here(&e) || size(&e) > MAX_SITE_NODES {
         return e;
     }
     *left -= 1;
@@ -474,14 +399,12 @@ fn without_root(atom: &Expr, k: i64, any: bool) -> Option<Vec<(Canon, i64)>> {
         (None, Expr::Call(Func::Cbrt, u)) => (&**u, 3, Func::Cbrt),
         (None, _) => return None,
     };
-    if has_i(u) || (func == Func::Sqrt && !may_be_squared(u)) {
-        return None;
-    }
     let under = whole_power(u).filter(|&(_, m)| m >= n && (n == 3 || m % 2 == 1));
     let (w, m) = under.unwrap_or((u, 1));
     let (out, left) = (m / n, m % n);
     let taken = if any || k % n == 0 { k / n } else { 0 };
-    if out == 0 && taken == 0 {
+    // the last two look through all of u: asked only once something would come out
+    if (out == 0 && taken == 0) || has_i(u) || (func == Func::Sqrt && !may_be_squared(u)) {
         return None;
     }
     // what comes out beside a root that stays writes w twice: only for a w with no root of

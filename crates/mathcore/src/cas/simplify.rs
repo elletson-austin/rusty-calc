@@ -286,9 +286,13 @@ pub(crate) fn domain(expr: &Expr) -> Option<Vec<Condition>> {
 fn lost(before: &BTreeSet<Piece>, result: &Expr, identities: bool) -> Option<Vec<Condition>> {
     let mut after = BTreeSet::new();
     Canon::of_noting(result, &mut after)?;
-    add_implied(&mut after);
     // nothing lost as written, nothing lost: a piece in both is written the same way in both.
-    // Every level of a deep derivative ends here, and normalizing is work per piece
+    // Every level of a deep derivative ends here. What the pieces imply, and their normal
+    // forms, are work per piece: only when that didn't settle it
+    if before.is_subset(&after) {
+        return Some(Vec::new());
+    }
+    add_implied(&mut after);
     if before.is_subset(&after) {
         return Some(Vec::new());
     }

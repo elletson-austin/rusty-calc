@@ -281,6 +281,19 @@ fn other_logs_stay_apart() {
 }
 
 #[test]
+fn identities_reach_every_level_of_a_nest() {
+    // a level with nothing of its own is passed over, not what's inside it
+    let nest = |inner: &str| format!("{}{inner}{}", "sin(1 + ".repeat(40), ")".repeat(40));
+    assert_eq!(s(&nest("sin(x)^2 + cos(x)^2")), s(&nest("1")));
+    assert_eq!(s("sin(x*(sin(y)^2 + cos(y)^2) + sin(x*(sec(y)^2 - tan(y)^2) + sin(x)))"), {
+        "sin(x + sin(x + sin(x))) {sec(y) defined}"
+    });
+    // more levels than the 64 sums that are worked on, then one with something to do
+    let idle = format!("{}x{}", "cos(".repeat(70), ")".repeat(70));
+    assert_eq!(s(&format!("{idle} + sin(y*(sin(x)^2 + cos(x)^2))")), s(&format!("{idle} + sin(y)")));
+}
+
+#[test]
 fn an_identity_beside_a_division_by_zero_ends() {
     // the 0 kept as a factor is its own only term: the degree once recursed into it forever
     assert_eq!(s("cos(x)^2/0"), "cos(x)^2/0");

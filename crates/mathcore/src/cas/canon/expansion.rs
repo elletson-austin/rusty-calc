@@ -137,7 +137,7 @@ impl Atom {
                     return Err(TooBig::Terms);
                 }
                 // expanding the inside can make it a number: 2^((x + 1)^2 − x^2 − 2x) is 2
-                power(&base, &exponent).ok_or(TooBig::Number)?
+                power(*base, *exponent).ok_or(TooBig::Number)?
             }
             Atom::Diff(_, var) => atom(Atom::Diff(next(), var.clone())),
             Atom::Integrate { var, .. } => {
@@ -171,8 +171,8 @@ pub(super) fn multiply_out(
         for (factor, k) in factors {
             match factor {
                 Factor::Kept(f) => {
-                    let f = power(&f, &number(Number::int(k))).ok_or(TooBig::Number)?;
-                    product = times(&product, &f, work)?;
+                    let f = power(f, number(Number::int(k))).ok_or(TooBig::Number)?;
+                    product = times_kept(product, f, work)?;
                 }
                 Factor::Sum(s) => {
                     // a sum has at least two terms, so a power past the limit is too many
@@ -185,7 +185,7 @@ pub(super) fn multiply_out(
                 }
             }
         }
-        sum = add(sum, &product).ok_or(TooBig::Number)?;
+        sum = add(sum, product).ok_or(TooBig::Number)?;
         if term_count(&sum) > MAX_TERMS {
             return Err(TooBig::Terms);
         }
@@ -217,17 +217,37 @@ pub(super) fn times(a: &Canon, b: &Canon, work: &mut usize) -> std::result::Resu
             for (atom, &k) in &pb.0 {
                 add_power(&mut factors, atom.clone(), k).ok_or(TooBig::Number)?;
             }
-            if factors.iter().any(|(atom, &k)| reduces(atom, k)) || has_mergeable_powers(&factors) {
-                // a number power that may now work out (2^1000·2^-999 is 2), or a power of
-                // i or √m that does (i² is −1, √2² is 2): the slow way
-                let term = from_term(c, factors).ok_or(TooBig::Number)?;
-                sum = add(sum, &term).ok_or(TooBig::Number)?;
-            } else {
-                add_term(&mut sum, Product(factors), c).ok_or(TooBig::Number)?;
-            }
+            sum = plus_product(sum, c, factors).ok_or(TooBig::Number)?;
         }
     }
     Ok(sum)
+}
+
+/// `times` for a factor kept whole. One term times one, which is what every call in a nest
+/// comes to, is put together without copying what's inside them.
+fn times_kept(a: Canon, b: Canon, work: &mut usize) -> std::result::Result<Canon, TooBig> {
+    if term_count(&a) != 1 || term_count(&b) != 1 || *work == 0 {
+        return times(&a, &b, work);
+    }
+    *work -= 1;
+    let ((ca, pa), (cb, pb)) = (into_factor(a), into_factor(b));
+    let c = Number::fold(BinOp::Mul, &ca, &cb).ok_or(TooBig::Number)?;
+    let mut factors = pa.0;
+    for (atom, k) in pb.0 {
+        add_power(&mut factors, atom, k).ok_or(TooBig::Number)?;
+    }
+    plus_product(number(Number::int(0)), c, factors).ok_or(TooBig::Number)
+}
+
+/// sum + c·(the product of `factors`).
+fn plus_product(mut sum: Canon, c: Number, factors: SortedMap<Atom, i64>) -> Option<Canon> {
+    if factors.iter().any(|(atom, &k)| reduces(atom, k)) || has_mergeable_powers(&factors) {
+        // a number power that may now work out (2^1000·2^-999 is 2), or a power of
+        // i or √m that does (i² is −1, √2² is 2): the slow way
+        return add(sum, from_term(c, factors)?);
+    }
+    add_term(&mut sum, Product(factors), c)?;
+    Some(sum)
 }
 
 /// Whether atom^k in a product is something `from_term` works out: a number's power, or a

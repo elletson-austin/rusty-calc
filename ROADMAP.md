@@ -13,9 +13,9 @@ same-base powers combine, so `e^x*x^2*e^(-x)` integrates; an estimate is told fr
 enclosure (`Rigour`), and `no_common_root`'s two failures have two reasons.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** most recent, small gcds and Canon's sorted lists (2026-12-25). Next: the cubic formula (Cardano,
-  trigonometric for three real roots; no quartic: the user's call, 2026-12-24); why
-  `simplify` is quadratic in nesting depth. Open: 16–38 digits?
+- **C, the CAS:** most recent, `simplify` on deep nests (2026-12-25). Next: the cubic formula
+  (Cardano, trigonometric for three real roots; no quartic: the user's call, 2026-12-24).
+  Open: 16–38 digits?
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
   non-answer giving a true reason. Most recent, `Rigour` (28, §4.1). Next: `Cause`; V1
   interval Newton.

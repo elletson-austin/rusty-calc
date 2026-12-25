@@ -92,6 +92,20 @@ sines or cosines, or one under a power, or two logs of numbers); when the input 
 neither the result nor the guards' pieces are touched. And a sum past 1000 nodes, or a
 guard's piece past 200, is left as it is.
 
+**Only what's in the sum itself counts** (2026-12-25). `has_work` asked the whole subtree, so
+every level of `sin(sin(…))` counted two sines and was worked out again (`Canon::of` several
+times per level): 70–95% of `simplify`'s time on trig and root nests. `site` now asks
+`has_work_here`: the sum's own terms, through products and whole powers, not into calls or
+other exponents, which `walk` has been to already. A product that's part of a bigger product
+isn't looked at by itself, and parity collects the arguments only when one has a minus. The
+64 sums are now spent only on sums with something to do, so a few big integrals come out
+shorter (∫(csc² + cot²)⁶). Timings: c1-canon.md, "Nests, as built".
+
+Found on the way, older than this: a root's two forms are compared by the size of the whole,
+so an identity reduced beside the root can pay for the longer one. `cbrt((x + pi +
+csc(x)*(cosh(3)^2 - sinh(3)^2))^4)` is `u*cbrt(u)`, while without the identity it stays
+`cbrt(u^4)`. Both are right.
+
 ## Squares of square roots
 
 Added 2026-12-22 (a gap found in rounds 21–22): `simplify` left `sqrt(x)^2`. It's x wherever
