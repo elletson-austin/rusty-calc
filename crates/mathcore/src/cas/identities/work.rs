@@ -1,7 +1,7 @@
 //! Whether the identities have anything to do, asked in one walk before any canonical form
 //! is made: of a whole expression (`has_work`) and of one sum in it (`has_work_here`).
 
-use super::{has_minus, has_parity, radicand, whole_power};
+use super::{cube_radicand, has_minus, has_parity, radicand, whole_power};
 use crate::lang::expr::{BinOp, Expr, Func, children};
 
 /// Whether there's anything an identity could apply to. A function of a Pythagorean pair
@@ -64,7 +64,7 @@ impl Seen {
         match e {
             Expr::Neg(a) => self.scan_here(a, under_power),
             Expr::Bin(BinOp::Pow, base, k) => {
-                if radicand(e).is_some() {
+                if radicand(e).or_else(|| cube_radicand(e)).is_some() {
                     self.root(base, under_power);
                 } else if matches!(&**k, Expr::Num(n) if n.exact_integer().is_some()) {
                     self.scan_here(base, true);
@@ -104,9 +104,9 @@ impl Seen {
         match e {
             Expr::Var(_) => true,
             Expr::Bin(op, a, b) => {
-                if radicand(e).is_some() {
-                    self.roots += 1;
-                    self.root_powered |= under_power;
+                // √u and ∛u written as powers count as the calls do
+                if let Some(u) = radicand(e).or_else(|| cube_radicand(e)) {
+                    self.root(u, under_power);
                 }
                 let base = self.scan(a, under_power || *op == BinOp::Pow);
                 let other = self.scan(b, under_power && *op != BinOp::Pow);
@@ -155,10 +155,17 @@ impl Seen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exact::Rational;
+    use crate::lang::number::Number;
 
     // trees built directly: parsing is the top's, and `cas/` may not use it (tests/layers.rs)
     fn x() -> Expr {
         Expr::var("x")
+    }
+
+    fn to_the_one_over(a: Expr, n: i128) -> Expr {
+        let exponent = Number::Exact(Rational::new(1, n).expect("n isn't 0"));
+        Expr::bin(BinOp::Pow, a, Expr::Num(exponent))
     }
 
     #[test]
@@ -183,6 +190,8 @@ mod tests {
             Expr::bin(BinOp::Sub, ln(2), ln(3)),
             squared(Expr::call(Func::Sqrt, x())),
             Expr::call(Func::Cbrt, squared(x())),
+            to_the_one_over(squared(x()), 2),
+            to_the_one_over(squared(x()), 3),
         ] {
             assert!(has_work_here(&work), "{work}");
         }

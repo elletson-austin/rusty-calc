@@ -70,7 +70,7 @@ pub(crate) fn applied(e: &Expr) -> Option<Expr> {
         reflected
     } else {
         let found = Canon::of(&found)?.to_expr()?;
-        if size(&found) <= size(&reflected) { found } else { reflected }
+        if spelled_size(&found) <= spelled_size(&reflected) { found } else { reflected }
     };
     let mut left = MAX_SITES;
     let found = walk(&reflected, &mut left);
@@ -78,7 +78,7 @@ pub(crate) fn applied(e: &Expr) -> Option<Expr> {
     let smaller = (found != reflected)
         .then(|| Canon::of(&found).and_then(|c| c.to_expr()))
         .flatten()
-        .filter(|found| size(found) < size(&reflected));
+        .filter(|found| spelled_size(found) < spelled_size(&reflected));
     let found = smaller.unwrap_or(reflected);
     (found != *e).then_some(found)
 }
@@ -318,6 +318,31 @@ pub(crate) fn radicand(e: &Expr) -> Option<&Expr> {
     }
 }
 
+/// u, when `e` is u^(1/3): a cube root for u ≥ 0 only, where `cbrt(u)` is one for every u.
+/// So it isn't an `is_root` (the integrator tells the two apart), but what comes out of
+/// `cbrt` comes out of it too, written with `cbrt`.
+fn cube_radicand(e: &Expr) -> Option<&Expr> {
+    let Expr::Bin(BinOp::Pow, u, k) = e else { return None };
+    matches!(&**k, Expr::Num(n) if n.fraction_text().as_deref() == Some("1/3")).then_some(u)
+}
+
+/// A square or cube root in either spelling: what `without_root` looks into.
+fn takes_out(e: &Expr) -> bool {
+    is_root(e) || cube_radicand(e).is_some()
+}
+
+/// `size(e)` with every root counted as the call: u^(1/2) is one node more than `sqrt(u)`,
+/// for its exponent, and the two spellings must be weighed the same.
+fn spelled_size(e: &Expr) -> usize {
+    size(e) - root_powers(e)
+}
+
+/// How many roots in `e` are written as powers.
+fn root_powers(e: &Expr) -> usize {
+    let here = matches!(e, Expr::Bin(..)) && (radicand(e).is_some() || cube_radicand(e).is_some());
+    usize::from(here) + children(e).into_iter().map(root_powers).sum::<usize>()
+}
+
 /// `e` with what comes out of its roots written outside them (`without_root`), inside
 /// first. Not inside sums, pieces, derivatives, integrals or guarded parts, as `walk`. A
 /// small frame: the work is in `unroot`.
@@ -342,17 +367,17 @@ fn rooted(e: &Expr) -> Expr {
 #[inline(never)]
 fn unroot(e: Expr) -> Expr {
     let (atom, k) = match whole_power(&e) {
-        Some((w, k)) if is_root(w) => (w, k),
-        Some(_) | None if is_root(&e) => (&e, 1),
+        Some((w, k)) if takes_out(w) => (w, k),
+        Some(_) | None if takes_out(&e) => (&e, 1),
         Some(_) | None => return e,
     };
     let found =
         without_root(atom, k, false).and_then(|factors| Canon::product(Number::int(1), &factors)?.to_expr());
-    found.filter(|found| size(found) <= size(&e)).unwrap_or(e)
+    found.filter(|found| spelled_size(found) <= spelled_size(&e)).unwrap_or(e)
 }
 
 fn has_root(e: &Expr) -> bool {
-    is_root(e) || children(e).into_iter().any(has_root)
+    takes_out(e) || children(e).into_iter().any(has_root)
 }
 
 /// √u or ∛u.
@@ -386,8 +411,8 @@ fn unrooted(e: &Expr) -> Option<Expr> {
     Canon::sum(&terms)?.to_expr()
 }
 
-/// The factors of atom^k, when `atom` is a square or cube root ⁿ√u that something comes
-/// out of. A power under it: ⁿ√(w^m) is w^(m div n)·ⁿ√(w^(m mod n)), for a square root
+/// The factors of atom^k, when `atom` is a square or cube root ⁿ√u (`u^(1/n)` too) that
+/// something comes out of. A power under it: ⁿ√(w^m) is w^(m div n)·ⁿ√(w^(m mod n)), for a square root
 /// only with m odd (both sides need w ≥ 0; √(w²) is |w|, left as it is), for a cube root
 /// always. The root's own power: (ⁿ√v)^k is v^(k div n)·(ⁿ√v)^(k mod n), where the root's
 /// condition on v stays as a guard; only when n divides k (the root goes) unless `any`,
@@ -397,7 +422,7 @@ fn without_root(atom: &Expr, k: i64, any: bool) -> Option<Vec<(Canon, i64)>> {
     let (u, n, func) = match (radicand(atom), atom) {
         (Some(u), _) => (u, 2, Func::Sqrt),
         (None, Expr::Call(Func::Cbrt, u)) => (&**u, 3, Func::Cbrt),
-        (None, _) => return None,
+        (None, _) => (cube_radicand(atom)?, 3, Func::Cbrt),
     };
     let under = whole_power(u).filter(|&(_, m)| m >= n && (n == 3 || m % 2 == 1));
     let (w, m) = under.unwrap_or((u, 1));

@@ -94,11 +94,7 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
             // piece is needed: unlike a negative or symbolic base (x^(1/3) needs x ≥ 0),
             // there's no domain question at all (e^x·e^(-x) is 1, no guard; I's gap 1).
             None if known_positive(&parts[0]) => {}
-            None => {
-                if let Some(p) = power(parts[0].clone(), parts[1].clone()) {
-                    pieces.insert(Piece::Defined(p));
-                }
-            }
+            None => note_power(&parts[0], &parts[1], pieces),
         },
         Expr::Call(f, _) if f.is_total() => {}
         // tan(x + π·n) is tan(x): defined where that is (C4c)
@@ -110,8 +106,8 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
             None => {
                 // √(w³) needs what √w needs, so that's what is noted: the two sides of
                 // √(w³) = w√w then ask the same
-                let arg = match odd_power_base(&parts[0]) {
-                    Some(base) if *f == Func::Sqrt => Box::new(base),
+                let arg = match power_under_root(&parts[0]) {
+                    Some((base, m)) if *f == Func::Sqrt && m % 2 == 1 => Box::new(base),
                     Some(_) | None => child(0),
                 };
                 pieces.insert(alone(Atom::Call(*f, arg)));
@@ -166,18 +162,42 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
     }
 }
 
-/// w, when `s` prints as w^m for an odd m above 1, with no i in w: what `identities` takes
-/// out of a square root. The one-atom check keeps the printing for where it can matter.
+/// The piece a power that isn't whole needs: base^exponent defined. `(w^m)^(1/2)` and
+/// `(w^m)^(1/3)`, which `identities` take w out of as they do of `sqrt(w^m)` and
+/// `cbrt(w^m)`, need what w^(1/2) and w^(1/3) need for an odd m; a cube root of an even
+/// power needs nothing, w^m being never negative.
 #[inline(never)]
-fn odd_power_base(s: &Canon) -> Option<Canon> {
+fn note_power(base: &Canon, exponent: &Canon, pieces: &mut BTreeSet<Piece>) {
+    let order = exponent.exact_number().and_then(|q| match q.to_string().as_str() {
+        "1/2" => Some(2),
+        "1/3" => Some(3),
+        _other => None,
+    });
+    let base = match order.and_then(|n| Some((n, power_under_root(base)?))) {
+        Some((_, (w, m))) if m % 2 == 1 => w,
+        Some((3, _)) => return,
+        Some(_) | None => base.clone(),
+    };
+    if let Some(p) = power(base, exponent.clone()) {
+        pieces.insert(Piece::Defined(p));
+    }
+}
+
+/// w and m, when `s` prints as w^m for an m of 3 or more, with no i in w: what `identities`
+/// takes out of a root. The one-atom check keeps the printing for where it can matter.
+#[inline(never)]
+fn power_under_root(s: &Canon) -> Option<(Canon, i64)> {
     let [(product, _)] = s.terms.iter().collect::<Vec<_>>()[..] else { return None };
     let [(_, &m)] = product.0.iter().collect::<Vec<_>>()[..] else { return None };
-    if !is_zero(&s.constant) || m < 3 || m % 2 == 0 {
+    if !is_zero(&s.constant) || m < 3 {
         return None;
     }
     let printed = s.to_expr()?;
     let (w, _) = identities::whole_power(&printed)?;
-    (!identities::has_i(w)).then(|| Canon::of(w)).flatten()
+    if identities::has_i(w) {
+        return None;
+    }
+    Some((Canon::of(w)?, m))
 }
 
 /// Notes that `s` must not be 0: each of its factors (a sum that is one factor is noted

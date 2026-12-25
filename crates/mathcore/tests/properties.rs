@@ -5225,3 +5225,35 @@ proptest! {
         }
     }
 }
+
+// ---- roots written as powers --------------------------------------------------------
+
+proptest! {
+    /// ((w^m)^(1/n))^k, n = 2 or 3, beside a term or under a call: simplifying keeps the
+    /// value, gives one exactly where the input has one, and does nothing the second time.
+    #[test]
+    fn a_root_written_as_a_power_keeps_its_value_and_domain(
+        w in prop::sample::select(vec!["x", "x + 1", "-x", "sin(x)", "ln(x)", "sqrt(x)", "x^2 - 1"]),
+        m in 1i64..10, n in 2i64..4, k in 1i64..5,
+        around in prop::sample::select(vec!["#", "1 + #", "sin(#)", "x*#", "sqrt(#)", "# - x"]),
+        // small: at w = 8, sin(w^14) has no digits left
+        x in prop::sample::select(vec![-2.0f64, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5]),
+    ) {
+        let text = around.replace('#', &format!("((({w})^{m})^(1/{n}))^{k}"));
+        let before = parse(&text).unwrap();
+        let once = simplify(&before);
+        let twice = simplify(&once.expr);
+        prop_assert_eq!(&twice.expr, &once.expr, "{}", text);
+        prop_assert!(twice.guards.is_empty(), "{} → {} → {}", text, once, twice);
+        let value = |e: &Expr| compile(e, &["x"]).unwrap().eval(&[x]);
+        let (a, b) = (value(&before), value(&once.to_expr()));
+        // at a zero of w, rounding decides which side of a domain's end a float is on
+        if value(&parse(w).unwrap()).abs() < 1e-9 {
+            return Ok(());
+        }
+        prop_assert_eq!(a.is_finite(), b.is_finite(), "{} → {} at {}: {} vs {}", text, once, x, a, b);
+        if a.is_finite() {
+            prop_assert!((a - b).abs() <= 1e-7 * (1.0 + a.abs()), "{} → {} at {}: {} vs {}", text, once, x, a, b);
+        }
+    }
+}

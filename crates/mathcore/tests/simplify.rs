@@ -398,6 +398,34 @@ fn what_comes_out_of_a_root() {
     }
 }
 
+/// A root written as a power has what comes out of it taken out as the call does, anywhere
+/// in the expression; a cube root left over is written `cbrt`.
+#[test]
+fn both_spellings_of_a_root_of_a_power_agree() {
+    for (power, call) in [
+        ("(x^3)^(1/2)", "sqrt(x^3)"),
+        ("1 + (x^3)^(1/2)", "1 + sqrt(x^3)"),
+        ("sin((x^3)^(1/2))", "sin(sqrt(x^3))"),
+        ("sqrt((x^3)^(1/2))", "sqrt(sqrt(x^3))"),
+        ("(x^4)^(1/3)", "cbrt(x^4)"),
+        ("(x^6)^(1/3)", "cbrt(x^6)"),
+        ("2*(x^4)^(1/3) - x", "2*cbrt(x^4) - x"),
+    ] {
+        assert_eq!(s(power), s(call), "{power}");
+    }
+    assert_eq!(s("(x^3)^(1/2)"), "x*sqrt(x)");
+    assert_eq!(s("(x^4)^(1/3)"), "x*cbrt(x)");
+    // u^(1/3) has no value below 0, where cbrt(u) has one: what the result no longer says
+    // is a guard
+    assert_eq!(s("(x^3)^(1/3)"), "x {x ≥ 0}");
+    assert_eq!(s("(x^(1/3))^3"), "x {x ≥ 0}");
+    // |x| isn't x, and what would be bigger stays as written in either spelling
+    for same in ["(x^2)^(1/2)", "(x^6)^(1/2)", "(x^5)^(1/2)", "(sin(x)^3)^(1/2)", "(x^(1/3))^4"] {
+        assert_eq!(s(same), same);
+    }
+    assert_eq!(s("sqrt(sin(x)^3)"), "sqrt(sin(x)^3)");
+}
+
 // ---- nested fractions ---------------------------------------------------------
 
 #[test]

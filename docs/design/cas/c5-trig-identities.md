@@ -169,3 +169,21 @@ rule for powers of sinh and cosh; ∫cosh³x always was.
 
 Checked by: `simplify.rs`, `properties.rs` (`pythagorean_pairs_keep_the_value`,
 `roots_of_powers_keep_the_value`), `stress.rs` (`pythagorean_pairs_and_roots_are_bounded`).
+
+**A root written as a power is a root** (2026-12-25). `simplify(sqrt(x^3))` was `x*sqrt(x)`
+while `(x^3)^(1/2)` stayed: `has_work` looked under a root's power only for the calls.
+`u^(1/2)` and `u^(1/3)` now count as roots, and what comes out of them is written with the
+call (`(x^4)^(1/3)` is `x*cbrt(x)`). `cbrt` is defined for every u and `u^(1/3)` only for
+u ≥ 0, so a result that lost that says so (`(x^3)^(1/3)` is `x {x ≥ 0}`), and `u^(1/3)` is
+not an `is_root`, which the integrator asks. Three things follow:
+
+- The two spellings are weighed alike (`spelled_size`: a power's exponent is one node the
+  call doesn't have), or `(sin(x)^3)^(1/2)` would be rewritten where `sqrt(sin(x)^3)` isn't.
+- The piece a root of w^m needs is w's own (`guards.rs`, `note_power`), as for `sqrt`; a cube
+  root of an even power needs none. Otherwise the identities rewrote the piece into
+  `{x*sqrt(x) defined}`.
+- Not covered: exponents 3/2 and -1/2 (`(x^3)^(3/2)` stays).
+
+Release, 40 deep, µs, before → after: `sqrt(1 + …)` 346 → 355, `(1 + …)^(1/2)` 450 → 471,
+`cbrt(1 + …)` 123 → 127, `(1 + …)^(1/3)` 422 → 477, `sqrt((…)^3)` 2872 → 2990,
+`((…)^3)^(1/2)` 244000 → 4600.
