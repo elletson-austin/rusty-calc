@@ -67,7 +67,7 @@ pub(super) fn trig_at_quarter_turn(f: Func, arg: &Canon) -> Option<Number> {
         Some(_) => return None,
         None => {
             let [(product, Number::Exact(r))] = arg.terms.iter().collect::<Vec<_>>()[..] else { return None };
-            let pi = Product(BTreeMap::from([(Atom::Const(Constant::Pi), 1)]));
+            let pi = Product(SortedMap::one(Atom::Const(Constant::Pi), 1));
             if !is_zero(&arg.constant) || *product != pi {
                 return None;
             }
@@ -236,7 +236,7 @@ pub(super) fn radical(arg: &Canon) -> Option<Canon> {
         return Some(number(Number::Exact(coefficient)));
     }
     let root = Atom::Call(Func::Sqrt, Box::new(number(Number::Exact(Rational::from(m)))));
-    from_term(Number::Exact(coefficient), BTreeMap::from([(root, 1)]))
+    from_term(Number::Exact(coefficient), SortedMap::one(root, 1))
 }
 
 /// The sign of a + b·√m (a ≠ 0 and b exact, m from `radical`), exactly: what a root from

@@ -288,3 +288,13 @@ refutation — a factor of odd multiplicity may still keep a sign (x² + 1 never
 such a p is simply kept, as before. One variable, and `Poly` bounds the degree, so the work
 is bounded. `sqrt(x^3)` keeps `{x ≥ 0}`, `sqrt(-x^2)` keeps its guard, and `sqrt(x^2 - 1)`
 keeps `{x^2 - 1 ≥ 0}` (`tests/simplify.rs`).
+
+## Sorted lists, as built (2026-12-25)
+
+`Canon`'s terms and `Product`'s atoms are `SortedMap`s (`cas/canon/sorted.rs`): a list in key
+order in place of a `BTreeMap`, the same entries in the same order, so nothing prints
+differently. A `BTreeMap` node has room for eleven entries of 56 to 64 bytes, and nearly every
+product is one atom: those nodes were about 80% of the bytes `simplify` allocated. Its `add`
+("add to the entry, take it out if that cancels") replaced the same match written three
+times. Adding in the middle moves what follows, which `MAX_TERMS` (5,000) bounds; the largest
+expansions were timed and got faster. Not changed: `MPoly`'s map, and the `BTreeSet`s of guards.

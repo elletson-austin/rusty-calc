@@ -36,8 +36,7 @@
 //! ones the result lost become its guards.
 
 use std::cmp::Ordering;
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::exact::{Integer, Rational};
 use crate::lang::analysis::{Shape, holds_a_guard};
@@ -49,7 +48,7 @@ use crate::lang::number::Number;
 /// coefficient never appears (an approximate one can: only an exact 0 vanishes).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Canon {
-    terms: BTreeMap<Product, Number>,
+    terms: SortedMap<Product, Number>,
     constant: Number,
 }
 
@@ -60,7 +59,7 @@ pub struct Canon {
 /// the same one first (1/x before 1/x² before 1/(x + 1)); a shared denominator by the
 /// numerator, as before.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Product(BTreeMap<Atom, i64>);
+struct Product(SortedMap<Atom, i64>);
 
 /// The pieces products are made of. Their order is the order factors print in: numbers,
 /// constants, variables alphabetically, then the rest.
@@ -103,10 +102,11 @@ mod guards;
 mod order;
 mod print;
 mod rules;
+mod sorted;
 
 pub use self::expansion::expand;
 pub(crate) use self::guards::add_implied;
-use self::{arith::*, expansion::*, guards::*, print::*, rules::*};
+use self::{arith::*, expansion::*, guards::*, print::*, rules::*, sorted::SortedMap};
 
 /// A part of an expression that must be defined for the whole to be (C1d's guards): a
 /// denominator, which must not be 0 (one per factor: x·y ≠ 0 is x ≠ 0 and y ≠ 0), or a
@@ -329,10 +329,10 @@ impl Canon {
     /// `coefficients_in`). `None` when `x` isn't one atom alone.
     pub(crate) fn from_coefficients(x: &Canon, coefficients: &[Rational]) -> Option<Canon> {
         let x = polynomial_atom(x)?;
-        let mut terms = BTreeMap::new();
+        let mut terms = SortedMap::new();
         for (k, c) in coefficients.iter().enumerate().skip(1) {
             if !c.is_zero() {
-                let product = Product(BTreeMap::from([(x.clone(), i64::try_from(k).ok()?)]));
+                let product = Product(SortedMap::one(x.clone(), i64::try_from(k).ok()?));
                 terms.insert(product, Number::Exact(c.clone()));
             }
         }

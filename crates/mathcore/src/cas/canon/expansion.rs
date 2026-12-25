@@ -241,7 +241,7 @@ pub(super) fn reduces(atom: &Atom, k: i64) -> bool {
 /// The terms of a sum with their coefficients, the number as the empty product (when it
 /// isn't 0).
 pub(super) fn pieces(s: &Canon) -> Vec<(&Product, Number)> {
-    static ONE: Product = Product(BTreeMap::new());
+    static ONE: Product = Product(SortedMap::new());
     let mut pieces: Vec<(&Product, Number)> = s.terms.iter().map(|(p, c)| (p, c.clone())).collect();
     if !is_zero(&s.constant) {
         pieces.push((&ONE, s.constant.clone()));
@@ -256,18 +256,5 @@ pub(super) fn add_term(sum: &mut Canon, product: Product, c: Number) -> Option<(
         sum.constant = Number::fold(BinOp::Add, &sum.constant, &c)?;
         return Some(());
     }
-    match sum.terms.entry(product) {
-        Entry::Vacant(slot) => {
-            slot.insert(c);
-        }
-        Entry::Occupied(mut slot) => {
-            let total = Number::fold(BinOp::Add, slot.get(), &c)?;
-            if is_zero(&total) {
-                slot.remove();
-            } else {
-                slot.insert(total);
-            }
-        }
-    }
-    Some(())
+    sum.terms.add(product, c, |x, y| Number::fold(BinOp::Add, x, y), is_zero)
 }

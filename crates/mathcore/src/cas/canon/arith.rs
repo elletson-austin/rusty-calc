@@ -1,5 +1,7 @@
 //! Arithmetic on canonical forms: sums, products, powers, Gaussian terms.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 /// The atom `c` is, when it's one atom alone (coefficient 1, power 1).
@@ -60,7 +62,7 @@ pub(super) fn atom_is_positive(a: &Atom) -> bool {
 /// `k` in the product folds into its exponent first (`(bᵘ)ᵏ = b^(u·k)`); the combined
 /// exponent goes back through `power`, so a sum of 0 (`e^x·e^(-x)`) collapses to 1 the
 /// usual way.
-pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut BTreeMap<Atom, i64>) -> Option<()> {
+pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap<Atom, i64>) -> Option<()> {
     let mut by_base: BTreeMap<Canon, Vec<Atom>> = BTreeMap::new();
     for atom in factors.keys() {
         if let Atom::Pow(base, _) = atom
@@ -95,7 +97,7 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut BTreeMap<
 /// (where the fold happens) when its own `reduces` flags a reason to; it doesn't know this
 /// one, so without this check `π^(1/3)·π^(1/2)` stayed unmerged there while every other
 /// path merged it, and `expand` wasn't idempotent (found by `expand_is_idempotent`).
-pub(super) fn has_mergeable_powers(factors: &BTreeMap<Atom, i64>) -> bool {
+pub(super) fn has_mergeable_powers(factors: &SortedMap<Atom, i64>) -> bool {
     let mut seen = BTreeSet::new();
     factors
         .keys()
@@ -103,31 +105,19 @@ pub(super) fn has_mergeable_powers(factors: &BTreeMap<Atom, i64>) -> bool {
 }
 
 pub(super) fn number(n: Number) -> Canon {
-    Canon { terms: BTreeMap::new(), constant: n }
+    Canon { terms: SortedMap::new(), constant: n }
 }
 
 pub(super) fn atom(a: Atom) -> Canon {
-    let product = Product(BTreeMap::from([(a, 1)]));
-    Canon { terms: BTreeMap::from([(product, Number::int(1))]), constant: Number::int(0) }
+    let product = Product(SortedMap::one(a, 1));
+    Canon { terms: SortedMap::one(product, Number::int(1)), constant: Number::int(0) }
 }
 
 /// a + b.
 pub(super) fn add(mut a: Canon, b: &Canon) -> Option<Canon> {
     a.constant = Number::fold(BinOp::Add, &a.constant, &b.constant)?;
     for (product, c) in &b.terms {
-        match a.terms.entry(product.clone()) {
-            Entry::Vacant(slot) => {
-                slot.insert(c.clone());
-            }
-            Entry::Occupied(mut slot) => {
-                let sum = Number::fold(BinOp::Add, slot.get(), c)?;
-                if is_zero(&sum) {
-                    slot.remove();
-                } else {
-                    slot.insert(sum);
-                }
-            }
-        }
+        a.terms.add(product.clone(), c.clone(), |x, y| Number::fold(BinOp::Add, x, y), is_zero)?;
     }
     Some(a)
 }
@@ -139,7 +129,7 @@ pub(super) fn scale(s: &Canon, k: &Number) -> Option<Canon> {
     }
     let constant =
         if is_zero(&s.constant) { s.constant.clone() } else { Number::fold(BinOp::Mul, k, &s.constant)? };
-    let mut terms = BTreeMap::new();
+    let mut terms = SortedMap::new();
     for (product, c) in &s.terms {
         terms.insert(product.clone(), Number::fold(BinOp::Mul, k, c)?);
     }
@@ -174,7 +164,7 @@ pub(super) fn power(base: &Canon, exponent: &Canon) -> Option<Canon> {
         return Some(number(Number::int(1)));
     }
     let (c, product) = as_factor(base);
-    let mut factors = BTreeMap::new();
+    let mut factors = SortedMap::new();
     for (atom, power) in product.0 {
         factors.insert(atom, power.checked_mul(k)?);
     }
@@ -189,28 +179,15 @@ pub(super) fn power(base: &Canon, exponent: &Canon) -> Option<Canon> {
 }
 
 /// Multiplies in atom^k: adds to its power, removing it if that makes 0.
-pub(super) fn add_power(factors: &mut BTreeMap<Atom, i64>, atom: Atom, k: i64) -> Option<()> {
-    match factors.entry(atom) {
-        Entry::Vacant(slot) => {
-            slot.insert(k);
-        }
-        Entry::Occupied(mut slot) => {
-            let sum = slot.get().checked_add(k)?;
-            if sum == 0 {
-                slot.remove();
-            } else {
-                slot.insert(sum);
-            }
-        }
-    }
-    Some(())
+pub(super) fn add_power(factors: &mut SortedMap<Atom, i64>, atom: Atom, k: i64) -> Option<()> {
+    factors.add(atom, k, |a, b| a.checked_add(*b), |sum| *sum == 0)
 }
 
 /// A sum seen as a factor: a coefficient times a product. A sum of two or more parts is a
 /// group atom with its leading coefficient taken out (2x + 2 is 2·(x + 1)).
 pub(super) fn as_factor(s: &Canon) -> (Number, Product) {
     if s.terms.is_empty() {
-        return (s.constant.clone(), Product(BTreeMap::new()));
+        return (s.constant.clone(), Product(SortedMap::new()));
     }
     if is_zero(&s.constant) && s.terms.len() == 1 {
         let (product, c) = s.terms.iter().next().expect("one term");
@@ -239,7 +216,7 @@ pub(super) fn as_factor(s: &Canon) -> (Number, Product) {
     {
         return (coefficient, product);
     }
-    (c, Product(BTreeMap::from([(Atom::Group(Box::new(group)), 1)])))
+    (c, Product(SortedMap::one(Atom::Group(Box::new(group)), 1)))
 }
 
 /// `s` with every term that is a lone group multiplied out, when its coefficient multiplies
@@ -288,7 +265,7 @@ pub(super) fn divide(s: &Canon, q: &Rational) -> Option<Canon> {
         Number::Approx(_) => Number::fold(BinOp::Div, n, &Number::Exact(q.clone())),
     };
     let constant = if is_zero(&s.constant) { s.constant.clone() } else { divide(&s.constant)? };
-    let mut terms = BTreeMap::new();
+    let mut terms = SortedMap::new();
     for (product, c) in &s.terms {
         terms.insert(product.clone(), divide(c)?);
     }
@@ -299,7 +276,7 @@ pub(super) fn divide(s: &Canon, q: &Rational) -> Option<Canon> {
 /// coefficient (2^1000·2^-999 is 2), and a lone group is distributed when it has no number
 /// to take out (`(2x + 1)·1` is 2x + 1, but 2·(x + 1) stays: see `stays_a_product`) and
 /// that can be undone exactly (see `distribute`).
-pub(super) fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Option<Canon> {
+pub(super) fn from_term(mut c: Number, mut factors: SortedMap<Atom, i64>) -> Option<Canon> {
     merge_positive_power_bases(&mut c, &mut factors)?;
     // (√m)^k = m^⌊k/2⌋ · √m^(k mod 2): √2·√2 is 2, 1/√2 is √2/2 (C4)
     let radicals: Vec<(Atom, Rational, i64)> = factors
@@ -381,7 +358,7 @@ pub(super) fn from_term(mut c: Number, mut factors: BTreeMap<Atom, i64>) -> Opti
     {
         return Some(distributed);
     }
-    Some(Canon { terms: BTreeMap::from([(Product(factors), c)]), constant: Number::int(0) })
+    Some(Canon { terms: SortedMap::one(Product(factors), c), constant: Number::int(0) })
 }
 
 /// An exact complex number a + b·i as a pair of rationals (C4b; values.md decision 4: the
@@ -395,7 +372,7 @@ pub(super) type Gaussian = (Rational, Rational);
 /// real or imaginary number, or b times one group i + a/b (lead 1, like any group). `None`,
 /// with nothing changed, when c is approximate, no group is such a number, or a number
 /// overflows (past `MAX_BITS`, which also bounds the powers).
-pub(super) fn gaussian_term(c: &mut Number, factors: &mut BTreeMap<Atom, i64>) -> Option<Canon> {
+pub(super) fn gaussian_term(c: &mut Number, factors: &mut SortedMap<Atom, i64>) -> Option<Canon> {
     let Number::Exact(q) = &*c else { return None };
     let groups: Vec<(Atom, Gaussian, i64)> = factors
         .iter()
@@ -441,15 +418,15 @@ pub(super) fn gaussian_term(c: &mut Number, factors: &mut BTreeMap<Atom, i64>) -
 pub(super) fn gaussian(group: &Canon) -> Option<Gaussian> {
     let Number::Exact(a) = &group.constant else { return None };
     let [(product, Number::Exact(b))] = group.terms.iter().collect::<Vec<_>>()[..] else { return None };
-    let i = Product(BTreeMap::from([(Atom::Const(Constant::I), 1)]));
+    let i = Product(SortedMap::one(Atom::Const(Constant::I), 1));
     (*product == i).then(|| (a.clone(), b.clone()))
 }
 
 /// a + b·i as a canonical form.
 pub(super) fn gaussian_canon(a: Rational, b: Rational) -> Canon {
-    let mut terms = BTreeMap::new();
+    let mut terms = SortedMap::new();
     if !b.is_zero() {
-        terms.insert(Product(BTreeMap::from([(Atom::Const(Constant::I), 1)])), Number::Exact(b));
+        terms.insert(Product(SortedMap::one(Atom::Const(Constant::I), 1)), Number::Exact(b));
     }
     Canon { terms, constant: Number::Exact(a) }
 }
@@ -530,7 +507,7 @@ pub(super) fn distribute(c: &Number, sum: &Canon) -> Option<Canon> {
         Number::Approx(_) => None,
     };
     let constant = if is_zero(&sum.constant) { sum.constant.clone() } else { times(&sum.constant)? };
-    let mut terms = BTreeMap::new();
+    let mut terms = SortedMap::new();
     for (product, coefficient) in &sum.terms {
         terms.insert(product.clone(), times(coefficient)?);
     }
