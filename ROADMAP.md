@@ -5,26 +5,26 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-23)
+## Start here (as of 2026-12-25)
 
-**Next:** the open questions in Todos. Most recent (round 27, merged 2026-12-23): factors of
-degree 3 and up in x with parameters (C4l, the sample split mod a prime); root sums whose
-polynomial moves (D6); `MAX_SERIES` explained and raised 6 → 16, so more guards decide;
-curves and surfaces of critical points in x, y, z; the refusals file, a ratchet of 42 reasons.
+**Next:** the open questions in Todos. Most recent (round 28, merged 2026-12-25): closed
+forms for sums (Σkᵖ, geometric); derivatives of matrix-valued functions and Jacobi's formula;
+same-base powers combine, so `e^x*x^2*e^(-x)` integrates; an estimate is told from a proven
+enclosure (`Rigour`), and `no_common_root`'s two failures have two reasons.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** most recent, C4l's factors of degree 3 and up in x, and the `MAX_SERIES`
-  cliff explained (27). Next: a cubic/quartic formula, the user's call — C4l finds such
-  factors now, but nothing solves them. Open: 16–38 digits?
+- **C, the CAS:** most recent, closed forms for sums (28). Next: the cubic formula (Cardano,
+  trigonometric for three real roots; no quartic: the user's call, 2026-12-24); why
+  `simplify` is quadratic in nesting depth. Open: 16–38 digits?
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
-  non-answer giving a true reason. Most recent, the refusals file (27, §7: 42 reasons held
-  as data; it found one false). Next: `Rigour` (§4.1), then `Cause`; V1 interval Newton.
-- **D, derivatives:** most recent, D6, root sums whose polynomial moves (27). Next:
-  derivatives of shaped values.
+  non-answer giving a true reason. Most recent, `Rigour` (28, §4.1). Next: `Cause`; V1
+  interval Newton.
+- **D, derivatives:** most recent, derivatives of shaped values (28). Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** O7/O8/O9 done; O8j tests through typeset (26). Next: O9b's weak areas.
-- **I, integration:** most recent, polynomial × trig powers by parts (24). Next: none planned.
+- **I, integration:** most recent, same-base powers and cbrt for x < 0 (28). Next: trig
+  substitution, its three classic forms, each with its domain condition (the user's call).
 - **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
 - **S, course steps** (before next semester): most recent, curves and surfaces of critical
   points in x, y, z (27). Next: none planned.
@@ -106,12 +106,10 @@ details are.
   - **D5**: implicit differentiation, `implicitdiff(F, x, y)` = −F_x/F_y guarded by
     F_y ≠ 0 (the implicit function theorem's own condition), written out while parsing like
     `hessdet`; `derivatives/implicit.rs`, `tests/implicit.rs`.
-- Next: **D6**, a root sum whose polynomial moves — `diff_root_sum` refuses it today ("its
-  roots move"), where D5's own theorem gives it: p(t, x) = 0 defines t(x), so
-  dt/dx = -p_x/p_t and d/dx of the sum is the sum of f_x + f_t·(-p_x/p_t). Not second-order
-  duals (the user's call, 2026-12-23): off this front's path for now. Also open:
-  `Dual<Interval>` for V1 and the layering it raises (`confidence.md` §5); derivatives of
-  shaped values (d/dθ of R(θ), Jacobi's formula), for the linear algebra course.
+- Done 2026-12-23, round 27: **D6**, a root sum whose polynomial moves. Done 2026-12-25,
+  round 28: **D7**, derivatives of shaped values (d/dθ of R(θ), entrywise; Jacobi's formula).
+- Not second-order duals (the user's call, 2026-12-23): off this front's path for now. Open:
+  `Dual<Interval>` for V1 and the layering it raises (`confidence.md` §5).
 - Touches: mathcore (numeric/, cas/calculus.rs, lang/condition.rs, derivatives/), render
   (arrows, readout), typeset (`∉ ℤ`), app (the editor's colouring).
 
@@ -170,6 +168,8 @@ details are.
   residues of degree 3+ over a tower a rootsum over K(c) (round 18, "I3h as built").
   Done 2026-12-20, round 20: I3i, those rootsums evaluate (`numeric/root_sum.rs`: atoms,
   one generator; several only where the branch is shown continuous; "I3i as built").
+- Done 2026-12-25, round 28: same-base powers merge in Canon; cbrt's antiderivatives keep
+  x < 0; no division by a scale of 1 (`c3-integration.md`). Next: trig substitution.
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
@@ -424,9 +424,8 @@ as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B
   was told "decidable, but not built here (yet)", every word of which was false
   ("4.4 as built"). Gap left: Γ, erf, Bessel, floor, inverse trig have no procedure and no
   theorem, so they keep `OutsideScope`.
-- Next: the refusals file (refusals as specified test data: the net, and the metric — a
-  line moving to the answers file is "more solved", a sharper reason is "better reasons"),
-  then `Rigour`; V1 (`cas/certify.rs`) after.
+- Done 2026-12-23, round 27: the refusals file (§7), the net and the metric. Done
+  2026-12-25, round 28: `Rigour` (§4.1). Next: `Cause`; V1 (`cas/certify.rs`) after.
 - Open (the user's call): checks at runtime or in the suite only; a failed check panics or
   degrades to `CantTell`; whether `simplify` is refuting-only forever (Richardson).
 - Touches: mathcore (every module that answers), document (the rows that show reasons).

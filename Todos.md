@@ -116,7 +116,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] A sum past 100,000 terms says why it has no value (round 18: constant bounds already
       did; a plot with a sum whose bounds move is refused, and now says that's why)
 - [ ] Numeric roots as dots on the plot; the app's camera x range into `solve`
-- [ ] Closed forms for sums (Σk, geometric); antiderivatives of piecewise functions
+- [x] Closed forms for sums (Σkᵖ, geometric; round 28, `cas/sums.rs`)
+- [ ] Antiderivatives of piecewise functions; more closed forms (telescoping, Gosper)
 - [x] Bug (found 2026-12-05 by round 13's coverage tests; fixed in round 15, C4i): `solve(a*x + y = 1,
       2*a*x + 2*y = 3, x, y)` says "solutions only where a = 0", but it has none for any a
       (row 2 − 2·row 1 is 0 = 1). C4g's fraction-free elimination multiplies by the pivot a,
@@ -156,14 +157,13 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] Left by round 26's D: curves of critical points of x, y, z read "none found" (done,
       round 27: a curve, and a surface, both answered — a 2D surface and a wholly flat 3D
       spot share the "fill a region" wording, since the search samples directions and can't
-      always tell them apart; a third wording would need a shared edit to
-      `constrained/curves.rs`, so it is the user's call);
+      always tell them apart: one wording stays, the user's call, 2026-12-24);
       `(x-y)^3` (all-zero Hessian, a line along neither axis) likely not detected; a
       definition whose integral has no answer is still "uses g, which has an error" to
       its users (change the wording?); plot rows of an unanswered integral are errors
 - [ ] Equilibria's point labels in the 2D view overlap when points are close
       (screenshot `editor_long_solve_wraps`: "linear center: can't tell" over "saddle")
-- [ ] Integrals of cbrt are written as fractional powers and lose x < 0 (the table and
+- [x] (round 28) Integrals of cbrt are written as fractional powers and lose x < 0 (the table and
       `one_base`; older than round 26, found by F reading, not fixed); answers like
       `sqrt(3)*(2/3 - x)^(1/2)` carry an awkward constant
 - [ ] Round 26 choices to confirm (the user): odd sinh/cosh powers are integrated as a
@@ -172,7 +172,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       expressions of at most 60 nodes (`MAX_UNNEST_NODES`: a towers stress case went
       3.9 → 87 s); `1/(1+1/x)` keeps `{x ≠ 0}` only (the result's own denominator states
       `x + 1 ≠ 0`)
-- [ ] Found by round 27's refusals file, not fixed: `cas/stationary.rs`'s `no_common_root`
+- [x] (round 28: two reasons) Found by round 27's refusals file: `cas/stationary.rs`'s `no_common_root`
       has the defect its sibling `holds_at` was already fixed for in "4.4 as built" — one
       message, "a root of both: a curve of solutions, or undecided", covers both a *proven*
       shared root (`OutsideScope`, right) and a zero test nothing settled (which should get
@@ -184,15 +184,16 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `Reason` is discarded and the result is indistinguishable from bad user input
       (`eigen([[approx(0.5), 1], [0, 1]])`). An instance of verdict-structure.md §5.1,
       "reasons die at the boundaries"; `eigen` has no `Verdict` in its signature to put it back.
-- [ ] Found by round 27, not fixed: parsing deeply nested text costs superlinearly — one
+- [ ] Partly fixed in round 28. Found by round 27: parsing deeply nested text costs superlinearly — one
       `ln(1 + ln(1 + … 1))` 46 deep takes ~1.5 s to parse (27 ms at 10), and a search that
       parses at every depth on the way up sums to ~20 s. Shown not to be `MAX_SERIES`'s
-      doing (same with it back at 6), so it is `lang/parser.rs`, pre-existing and unmeasured
-      before `interval_guards_have_a_cost_limit` was repaired to nest for real.
+      doing (same with it back at 6). Not the parser, as this line first said: the integrator,
+      called while the line is worked out (fixed: it divided by a scale of 1), and
+      `simplify`, still quadratic in the depth (`ln` nest: 1.2 ms at 10, 18 ms at 40).
 - [ ] Found by round 27: two refusal strings in `equilibria.rs` ("not two or three
       equations", "too many equilibria to list") look unreachable — `new` already guarantees
       two or three, and the point cap is enforced upstream before the list can only shrink.
-      Inert, not false. Delete them, or make them `unreachable!()` with a comment? The user's call.
+      Inert, not false. Make them `unreachable!()` with a comment (the user's call, 2026-12-24).
 - [x] (round 26: unsettled Newton runs were kept; `a_triple_critical_point_is_one_point`) Possible bug (round 25, T's 20k run, not looked into): `critical_points_are_in_the_range_with_a_small_gradient`
       failed once: z = x³ + 2y³ + x²y + 2xy² + 2x² + y² + x − y, range −5.85..1.19, a saddle at
       (−1.00309, 0.00309) with gradient 2.8e-5 > the bound ~9.5e-6; maybe a double critical
