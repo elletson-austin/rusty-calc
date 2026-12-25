@@ -48,7 +48,7 @@ use crate::exact_points::{
 };
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
-use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
+use crate::lang::verdict::{Methods, Stop, Stopped, Verdict};
 use crate::matrix::eigen::{Eigen, eigen, eigenvalues3};
 use crate::matrix::value::Matrix;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
@@ -245,8 +245,9 @@ impl Equilibria {
                 let points = found.points.into_iter().map(Vec::from).collect();
                 (points, index_names3([a, b, c]).to_vec(), found.methods)
             }
-            // `new` made two or three of each
-            (_, _) => return Err(CantTell::outside_scope("not two or three equations").into()),
+            // `new` takes only two or three state variables, and an `OdeSystem` has one rate
+            // per state variable
+            (_, _) => unreachable!("a system of equilibria has two or three variables, one rate each"),
         };
         let conditions = conditions_of(&rates.iter().collect::<Vec<_>>())?;
         let jacobian = self.jacobian()?;
@@ -261,8 +262,10 @@ impl Equilibria {
             points.push((point, at, found));
         }
         let points = ordered(points)?;
+        // `solve_stationary` and `solve_stationary3` are can't tell past the cap, and nothing
+        // above adds a point
         if points.len() > MAX_STATIONARY_POINTS {
-            return Err(CantTell::too_costly("too many equilibria to list").into());
+            unreachable!("the stationary solvers give at most MAX_STATIONARY_POINTS points");
         }
         Ok(ExactEquilibria { points, methods })
     }

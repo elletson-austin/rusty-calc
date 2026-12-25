@@ -361,6 +361,10 @@ an existing mechanism at more boundaries, not inventing one.
   not listed". It said "no eigenvalues", which no n×n matrix has.
 - **Rows.** A row that can't tell shows `can't tell: why` alone (`Worked::Unanswered`, as an
   `integrate` with no answer does); an `eigen` drawing line says it as its note.
+- **Two refusals in `equilibria.rs` are now `unreachable!()`** (the user's call): "not two or
+  three equations" (`Equilibria::new` and the one rate per state variable rule it out) and
+  "too many equilibria to list" (both stationary solvers are can't tell past
+  `MAX_STATIONARY_POINTS` before that).
 
 ### 5.2 Reasons do not compose
 
