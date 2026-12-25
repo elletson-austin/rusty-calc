@@ -161,8 +161,10 @@ show; (1 - cos(x)^2)/sin(x)
 show; ln(2) + ln(3)
 show; integrate(1/(x^2 - 1), x, 2, 3)
 
-# Closed forms for sums (cas/sums.rs): a symbolic bound (n, free) gets a closed form; a
-# whole-number bound (10) stays an atom, counted instead (numeric/compile.rs, unchanged).
+# Closed forms for sums (cas/sums.rs): a symbolic bound (n, free) gets a closed form, cut
+# to 0 below n < lo (round 28: the formula's own telescoping identity isn't the counted 0
+# there); a whole-number bound (10) stays an atom, counted instead (numeric/compile.rs,
+# unchanged).
 show; sum(k, k, 1, n)
 show; sum(k^2, k, 1, n)
 show; sum(2^k, k, 0, n)

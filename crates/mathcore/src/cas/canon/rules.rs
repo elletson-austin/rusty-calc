@@ -27,9 +27,12 @@ pub(super) fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
         | Func::Sqrt
         | Func::Cbrt
         | Func::Sign
-        | Func::Floor
-        | Func::Ceil
         | Func::Erf => is(0).then_some(zero),
+        // a whole number is its own floor and ceiling (a closed form's bounds, sums.rs)
+        Func::Floor | Func::Ceil => match arg.as_number() {
+            Some(Number::Exact(q)) if q.is_integer() => Some(Number::Exact(q.clone())),
+            Some(Number::Exact(_) | Number::Approx(_)) | None => None,
+        },
         // |q| for an exact number (what ∫₁² 1/x leaves: ln|2| − ln|1|)
         Func::Abs => match arg.as_number() {
             Some(Number::Exact(q)) if q.signum() < 0 => Some(Number::Exact(-q)),

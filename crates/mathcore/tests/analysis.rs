@@ -110,12 +110,15 @@ fn a_sum_prints_and_reads_back() {
 
 /// `sums.rs` (Step 7a, "later" in the design, built now): a sum whose bounds are symbolic
 /// (here `x`, which `n`'s count can't be taken without) gets its closed form where one is
-/// found (Gauss's Σn = x(x+1)/2 here, so the duplicate combines and expands): no longer an
-/// atom. Before this it printed as `2*sum(n, n, 1, x)`.
+/// found (Gauss's Σn = x(x+1)/2, in floor(x) as bounds are floored, cut to 0 below x < 1 since x can be negative too, round
+/// 28): no longer a `Sum` atom. Before this it printed as `2*sum(n, n, 1, x)`; the
+/// `Piecewise` the cut needs is itself an atom to Canon (as `Sum` was), so the duplicate
+/// still doubles as a whole, not distributed into its branches — still correct, just not
+/// expanded.
 #[test]
 fn a_sum_with_a_symbolic_bound_becomes_its_closed_form() {
     let e = parse("sum(n, n, 1, x) + sum(n, n, 1, x)").unwrap();
-    assert_eq!(mathcore::simplify(&e).expr.to_string(), "x^2 + x");
+    assert_eq!(mathcore::simplify(&e).expr.to_string(), "2*{x < 1: 0, floor(x)^2/2 + floor(x)/2}");
 }
 
 /// A sum whose body has no closed form found for it (here `sin`, outside this file's

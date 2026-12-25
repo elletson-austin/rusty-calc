@@ -183,10 +183,8 @@ var, lo, hi) -> Verdict<Expr>`, a linear combination of a body free of the index
 (`b - a + 1` times it), Σ varᵖ for a whole p up to `MAX_POWER` = 10 (Faulhaber's formula,
 from the Bernoulli numbers' defining recurrence Σⱼ C(m+1, j) Bⱼ = 0, built with `Integer`
 and `Rational` only), and Σ rᵛᵃʳ for r free of the index (geometric; r = 1 is a separate
-case when r is a literal number, else the formula's own `/(r - 1)` carries the r ≠ 1
-restriction the way `x/x`'s does — no explicit guard needed once that division stays
-visible, though `closed_form` adds one anyway for a symbolic r, redundant but harmless:
-Canon drops it). `MAX_POWER` = 10: an analysis course's sums (k, k², k³, k⁴) are far below
+case when r is a literal number, else the formula's own `/(r - 1)` carries the
+restriction). `MAX_POWER` = 10: an analysis course's sums (k, k², k³, k⁴) are far below
 it, and a higher one is Gosper's algorithm's job, not a bigger table. `MAX_TERMS` = 32
 bounds the body's additive terms. Telescoping, hypergeometric terms and Gosper's algorithm
 are out of scope; a term `split_term` doesn't recognize (a function of the index, two
@@ -203,19 +201,23 @@ refusal first so simplifying something with no sum in it costs nothing extra.
 `SumKind::Product` is left alone everywhere (out of scope). `rewrite`'s own output is the
 unsimplified formula (`n*(n+1)/2`-shaped); what a line shows is that put through the rest
 of `simplified`'s pipeline, which may expand or factor it further (whichever has fewer
-nodes, C2 decision 6) — `sum(k, k, 1, n)` shows as `n^2/2 + n/2`, not `n*(n+1)/2`.
+nodes, C2 decision 6) — `sum(k, k, 1, n)`'s formula shows as `floor(n)^2/2 + floor(n)/2`, not a product.
 
 **Found**: a pre-existing test, `a_sum_is_an_atom_for_the_canonical_form`
 (`tests/analysis.rs`), asserted the old behavior directly (`sum(n, n, 1, x) + sum(n, n, 1,
-x)` stayed `2*sum(n, n, 1, x)`); it's now two tests, one showing the new closed form
-(`x^2 + x`) and one showing a sum with no closed form found is still an atom, same as
+x)` stayed `2*sum(n, n, 1, x)`); it's now two tests, one showing the new closed form and one showing a sum with no closed form found is still an atom, same as
 before. This is the change the task set out to make, not a regression.
 
-**Known limitation**: the closed form is the telescoping identity F(hi) − F(lo − 1), which
-equals the counted sum only for lo ≤ hi (an empty range, hi = lo − 1, still gives 0, but
-hi further below lo − 1 gives the signed identity, not 7a's "a sum of none is 0"). Not
-guarded against: ordinary use (a plot's staircase, a defined function of n) always has
-lo ≤ hi.
+**The empty range and the floors** (found in the combined tree, before the merge). The
+formula is the telescoping identity F(hi) − F(lo − 1), which is the counted sum only for
+whole bounds with hi ≥ lo − 1. Below that it's the signed identity (`sum(k, k, 1, n)` gave 3
+at n = −3), so every closed form is a piecewise, 0 where hi < lo. Between whole numbers it
+was a smooth curve through the staircase (4.375 at n = 2.5, where decision 1's floored bounds
+count 3), so the formula is in `floor(n)`: `{n < 1: 0, floor(n)^2/2 + floor(n)/2}`. The
+condition keeps a plain n where the lower bound is a whole number (⌊n⌋ < 1 is n < 1). Canon
+folds `floor` and `ceil` of a whole number for this. A symbolic r carries no explicit
+`{r ≠ 1}`: at r = 1 the closed form has no value (its division by r − 1 shows it), where
+counting has one.
 
 **Not done**: telescoping, hypergeometric terms, Gosper's algorithm (the obvious next
 step, for sums a whole-number power and a geometric term can't cover: harmonic sums,

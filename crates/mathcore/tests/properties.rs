@@ -5058,12 +5058,14 @@ proptest! {
     /// concrete n it matches `sum(body, k, lo, n)` counted the old way (literal bounds,
     /// still an atom, evaluated term by term). Covers a body free of the index, Σk, Σk²,
     /// Σk³ (Faulhaber), Σ(coef)^k including coef = 1 (geometric, the r = 1 case), and a
-    /// linear combination of two of these.
+    /// linear combination of two of these. `offset` ranges below 0 too (n < lo, an empty
+    /// range, which 7a counts as 0): the closed form's own telescoping identity isn't the
+    /// counted definition there unless it's cut at lo (round 28's finding).
     #[test]
     fn a_sums_closed_form_matches_counting(
-        body_choice in 0..5i32, coef in 1i32..4, lo in 0i64..4, extra in 0u32..7,
+        body_choice in 0..5i32, coef in 1i32..4, lo in 0i64..4, offset in -6i64..7,
     ) {
-        let hi = lo + i64::from(extra);
+        let hi = lo + offset;
         let body = match body_choice {
             0 => "k".to_string(),
             1 => "k^2".to_string(),
@@ -5081,6 +5083,26 @@ proptest! {
         prop_assert!(
             (closed_value - counted_value).abs() < 1e-6 * (1.0 + counted_value.abs()),
             "sum({body}, k, {lo}, n) at n = {hi}: closed form gives {closed_value}, counting gives {counted_value}"
+        );
+    }
+
+    /// Bounds are floored at each point (analysis.md, decision 1), so the closed form is the
+    /// same staircase between whole numbers, with the free variable in either bound: the
+    /// parsed sum, still counted by the evaluator, against its simplified form.
+    #[test]
+    fn a_sums_closed_form_floors_its_bounds(
+        body in prop::sample::select(vec!["3", "k", "k^2", "2^k", "k + 2*k^2"]),
+        moving_start in any::<bool>(), fixed in 0i64..5, n in -6.0f64..9.0,
+    ) {
+        let bounds = if moving_start { format!("n, {fixed}") } else { format!("{fixed}, n") };
+        let sum = parse(&format!("sum({body}, k, {bounds})")).unwrap();
+        let closed = simplify(&sum).expr;
+        prop_assert!(!closed.to_string().contains("sum("), "no closed form, stayed {closed}");
+        let counted = compile(&sum, &["n"]).unwrap().eval(&[n]);
+        let value = compile(&closed, &["n"]).unwrap().eval(&[n]);
+        prop_assert!(
+            (value - counted).abs() < 1e-6 * (1.0 + counted.abs()),
+            "{sum} at n = {n}: {closed} gives {value}, counting gives {counted}"
         );
     }
 

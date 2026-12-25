@@ -9,16 +9,19 @@
 //! what the user sees:
 //!
 //! ```text
-//! sum(k, k, 1, n)        n^2/2 + n/2
-//! sum(k^2, k, 1, n)      n^3/3 + n^2/2 + n/6
-//! sum(2^k, k, 0, n)      2^(n + 1) - 1                  (geometric, r = 2)
-//! sum(r^k, k, 0, n)      (r^(n + 1) - 1)/(r - 1)        (geometric, r symbolic; the r = 1
-//!                                                         guard stays implicit in the
-//!                                                         division, as x/x's does)
-//! sum(3, k, 1, n)        3*n                             (a body free of the index)
-//! sum(k + k^2, k, 1, n)  -n/3 + (n + 1)^3/3 - 1/3        (a linear combination; the same
-//!                                                         value as Σk + Σk², in whatever
-//!                                                         form has fewer nodes)
+//! (N is floor(n) here, to keep the lines short)
+//! sum(k, k, 1, n)        {n < 1: 0, N^2/2 + N/2}
+//! sum(k^2, k, 1, n)      {n < 1: 0, N^3/3 + N^2/2 + N/6}
+//! sum(2^k, k, 0, n)      {n < 0: 0, 2^(N + 1) - 1}               (geometric, r = 2)
+//! sum(r^k, k, 0, n)      {n < 0: 0, (r^(N + 1) - 1)/(r - 1)}     (geometric, r symbolic;
+//!                                                                  r = 1 stays implicit in
+//!                                                                  the division, as x/x's
+//!                                                                  does before it cancels)
+//! sum(3, k, 1, n)        {n < 1: 0, 3*N}                         (a body free of the index)
+//! sum(k + k^2, k, 1, n)  {n < 1: 0, -N/3 + (N + 1)^3/3 - 1/3}    (a linear combination; the
+//!                                                                  same value as Σk + Σk²,
+//!                                                                  in whatever form has
+//!                                                                  fewer nodes)
 //! ```
 //!
 //! **What this finds a closed form for**, each a linear combination of:
@@ -26,7 +29,10 @@
 //! - Σ kᵖ for a whole number p up to `MAX_POWER` (Faulhaber's formula, by the Bernoulli
 //!   numbers' defining recurrence),
 //! - Σ rᵏ for r free of the index (geometric; r = 1 is a separate case when r is a literal
-//!   number, else the formula carries r ≠ 1 as a guard, C2c′'s mechanism).
+//!   number, else the formula's own division by (r - 1) carries that restriction, visibly,
+//!   the way `x/x`'s division does before it cancels — no explicit guard: round 28 found
+//!   that an explicit one, once wrapped in the empty-range cut below, blocks Canon from
+//!   simplifying the branch at all).
 //!
 //! **Out of scope**: telescoping, hypergeometric terms and Gosper's algorithm (a later
 //! step). A term this doesn't recognize (`sin(k)`, `1/k`, `k^k`, two factors that both use
@@ -38,14 +44,22 @@
 //! are symbolic (contain a free variable): a sum with whole-number bounds keeps today's
 //! counted answer (`numeric/compile.rs`), unchanged, so no regression answer churns.
 //!
-//! The closed form is the usual telescoping identity (Σ_{k=a}^{b} = F(b) - F(a - 1)), which
-//! is exactly the counted sum only for a ≤ b (an empty range, b = a - 1, still gives 0); for
-//! b far below a - 1 it's the signed identity, not the "a sum of none is 0" convention 7a
-//! promises. That mismatch is a known limitation, not specially guarded here: the ordinary
-//! use (a plot's staircase, a defined function of n) always has a ≤ b.
+//! **The empty-range cut.** Every formula here is the usual telescoping identity
+//! (Σ_{k=a}^{b} = F(b) - F(a - 1)), which equals the counted sum only for a ≤ b (7a: "a sum
+//! of none is 0" for an empty range, b < a); below that it's the signed identity, a
+//! different, wrong number (round 28, found in the combined tree: `sum(k, k, 1, n)` at
+//! n = -3 gave 3, not 0). `closed_form` cuts every result at the range's own emptiness
+//! (`empty_range_cut`): a `Piecewise`, `0` where `hi < lo`, the formula otherwise;
+//! `simplify::decided_pieces` folds it away once `lo` and `hi` are both concrete (a
+//! literal-bounded sum never reaches this file, so that's every evaluated or plotted
+//! point once n is substituted).
+//!
+//! **The bounds' floors.** A sum's bounds are taken down to whole numbers at each point
+//! (analysis.md, decision 1: a plot over x is a staircase), so the formula is in `floor(n)`,
+//! not n (`whole`): n(n + 1)/2 at n = 2.5 is 4.375, where the sum counts 1 + 2 = 3.
 
 use crate::exact::{Integer, Rational};
-use crate::lang::expr::{BinOp, Condition, Expr, SumKind, Var, children, free_vars};
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, SumKind, Var, children, free_vars};
 use crate::lang::number::Number;
 use crate::lang::verdict::{CantTell, Verdict};
 
@@ -201,15 +215,19 @@ fn geometric_formula(r: &Expr, lo: &Expr, hi: &Expr) -> Expr {
 }
 
 /// Σ_{k=lo}^{hi} r^k, times `coef`: `hi - lo + 1` terms when r is literally 1; the formula
-/// otherwise, with `r ≠ 1` as a guard (C2c′) when r isn't a literal number (so whether r is
-/// 1 isn't decided here, only assumed where it's written as something else).
+/// otherwise (symbolic r). No explicit guard is added for r ≠ 1 here: the formula's own
+/// `/(r - 1)` already carries that restriction visibly (as `x/x`'s division does before it
+/// cancels), and wrapping it in an explicit `Expr::Guarded` turned out to block Canon from
+/// simplifying it at all once `closed_form` also wraps the whole thing in the empty-range
+/// cut's `Piecewise` (round 28: found by `cargo test`, not reasoned out — a `Guarded` value
+/// nested in an undecided `Piecewise` branch doesn't get simplified, even where the same
+/// value alone, or reached through a decided cancellation like `x/x`, does). Filed as a
+/// Canon limitation outside this file's boundary, not fixed here.
 fn geometric_sum(coef: Expr, r: Expr, lo: &Expr, hi: &Expr) -> Expr {
     if let Expr::Num(n) = &r {
         return coefficient(coef, if n.is_int(1) { count(lo, hi) } else { geometric_formula(&r, lo, hi) });
     }
-    let formula = geometric_formula(&r, lo, hi);
-    let guarded = Expr::guarded(formula, vec![Condition::NonZero(sub(r.clone(), Expr::int(1)))]);
-    coefficient(coef, guarded)
+    coefficient(coef, geometric_formula(&r, lo, hi))
 }
 
 // ---- classifying one additive term of the body ---------------------------------
@@ -295,13 +313,39 @@ fn split_term(term: &Expr, var: &Var) -> Option<(Expr, TermShape)> {
     None
 }
 
+/// Whether `e` is written as an exact whole number.
+fn is_whole(e: &Expr) -> bool {
+    matches!(e, Expr::Num(n) if n.exact_integer().is_some())
+}
+
+/// A bound taken down to a whole number, as counting takes it (this file's header).
+fn whole(bound: &Expr) -> Expr {
+    if is_whole(bound) { bound.clone() } else { Expr::call(Func::Floor, bound.clone()) }
+}
+
+/// `formula`, the closed form assuming `hi ≥ lo - 1` (every one here telescopes from that
+/// identity), cut at an empty range: `0` where `hi < lo` (7a: "a sum of none is 0"), so a
+/// sum emptier than that (`hi` further below `lo - 1`, where the telescoping identity is
+/// the signed one, not 0) doesn't silently give the wrong answer (round 28's finding).
+/// `simplify::decided_pieces` folds this away once `lo` and `hi` are both concrete (a
+/// literal-bounded sum never reaches this file at all, 1 and 10 both already numbers).
+/// `lo` and `hi` are the bounds as written; `formula` is in their floors.
+fn empty_range_cut(lo: &Expr, hi: &Expr, formula: Expr) -> Expr {
+    // ⌊hi⌋ < lo is hi < lo for a whole lo: the plainer condition, where it's the same one
+    let hi = if is_whole(lo) { hi.clone() } else { whole(hi) };
+    let empty = Condition::Compare { sides: vec![hi, whole(lo)], ops: vec![Rel::Less] };
+    Expr::Piecewise { pieces: vec![(empty, Expr::int(0))], otherwise: Some(Box::new(formula)) }
+}
+
 /// The closed form of `sum(f, var, lo, hi)` (`Expr::Sum` with `kind: SumKind::Sum`), as a
-/// linear combination of a body free of the index, Σ var^p and Σ r^var (this file's header).
-/// `CantTell::outside_scope` or `::too_costly` for a body this doesn't recognize; never
-/// `None` (not finding one here doesn't prove there isn't one, decision 4).
+/// linear combination of a body free of the index, Σ var^p and Σ r^var (this file's header),
+/// cut to 0 on an empty range (`empty_range_cut`). `CantTell::outside_scope` or
+/// `::too_costly` for a body this doesn't recognize; never `None` (not finding one here
+/// doesn't prove there isn't one, decision 4).
 pub(crate) fn closed_form(f: &Expr, var: &Var, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
+    let (first, last) = (&whole(lo), &whole(hi));
     if !depends(f, var) {
-        return Verdict::exact(mul(f.clone(), count(lo, hi)));
+        return Verdict::exact(empty_range_cut(lo, hi, mul(f.clone(), count(first, last))));
     }
     let terms = additive_terms(f);
     if terms.len() > MAX_TERMS {
@@ -320,12 +364,12 @@ pub(crate) fn closed_form(f: &Expr, var: &Var, lo: &Expr, hi: &Expr) -> Verdict<
             )));
         };
         pieces.push(match shape {
-            TermShape::Constant => coefficient(coef, count(lo, hi)),
-            TermShape::Power(p) => coefficient(coef, power_sum(p, lo, hi)),
-            TermShape::Geometric(r) => geometric_sum(coef, r, lo, hi),
+            TermShape::Constant => coefficient(coef, count(first, last)),
+            TermShape::Power(p) => coefficient(coef, power_sum(p, first, last)),
+            TermShape::Geometric(r) => geometric_sum(coef, r, first, last),
         });
     }
-    Verdict::exact(sum_all(pieces))
+    Verdict::exact(empty_range_cut(lo, hi, sum_all(pieces)))
 }
 
 // ---- where it's applied: a sum whose bounds are symbolic -----------------------
@@ -373,7 +417,6 @@ mod tests {
     use super::*;
     use crate::cas::calculus::substitute;
     use crate::cas::simplify::simplify;
-    use crate::lang::expr::Func;
 
     // No text parsing: `work_out::parse` is the top, and `cas/` may use only `exact` and
     // `lang` (tests/layers.rs), so these build `Expr` trees directly, as other `cas/` test
@@ -471,12 +514,20 @@ mod tests {
     }
 
     #[test]
-    fn geometric_with_symbolic_ratio_is_guarded() {
+    fn geometric_with_symbolic_ratio_divides_by_r_minus_one() {
         let body = pow(Expr::var("r"), k());
         let Verdict::Found(found) = closed_form(&body, &var(), &Expr::int(0), &n()) else {
             panic!("expected a closed form")
         };
-        assert!(matches!(found.value, Expr::Guarded(..)), "expected a guard on r ≠ 1, got {}", found.value);
+        // wrapped in the empty-range cut (a `Piecewise`, round 28); the formula itself, in
+        // `otherwise`, is a bare division by (r - 1) — no explicit guard (round 28: one
+        // broke Canon's simplifying of a `Piecewise` branch entirely; the division already
+        // carries r ≠ 1 visibly, same as `x/x`'s does before it cancels).
+        let Expr::Piecewise { otherwise: Some(formula), .. } = &found.value else {
+            panic!("expected the empty-range cut, got {}", found.value)
+        };
+        assert!(!matches!(**formula, Expr::Guarded(..)), "expected no explicit guard, got {formula}");
+        assert!(formula.to_string().contains("/(r - 1)"), "expected a division by (r - 1), got {formula}");
     }
 
     #[test]
