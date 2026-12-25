@@ -4,7 +4,7 @@
 //! app, which tells the document what it shows (`Session::see`); until then, and without a
 //! window (tests, scripts), it's the view's own ranges.
 
-use mathcore::{Axis, Solved, Verdict};
+use mathcore::{Axis, Proof, Solved, Verdict};
 
 use crate::display::{Display, EquilibriaList, Worked};
 use crate::view::ViewState;
@@ -30,7 +30,11 @@ pub(crate) fn searched(answer: &Verdict<Solved>) -> bool {
     match answer {
         Verdict::Found(found) => matches!(found.value, Solved::Numeric(_)),
         Verdict::CantTell(_) => true,
-        Verdict::None(_) => false,
+        // a range proven empty is as much that range's answer as its roots would be
+        Verdict::None(proof) => match proof {
+            Proof::NoneInRange(_) => true,
+            Proof::Risch | Proof::Contradiction | Proof::NotReal | Proof::Exhausted(_) => false,
+        },
     }
 }
 

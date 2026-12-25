@@ -37,18 +37,23 @@ const LEVELS: [u64; 4] = [32, 64, 128, 256];
 /// "Guards enclosed by intervals"), which made every level about 5-6× cheaper; this is 16
 /// measured against today's cost, not that one's (docs/design/cas/c3-integration.md,
 /// "MAX_SERIES as built", round 27).
-const MAX_SERIES: usize = 16;
+pub(crate) const MAX_SERIES: usize = 16;
 
 /// The variable that stands for an interval, if any: (name, its range).
 type Env<'a> = Option<(&'a str, &'a Interval)>;
 
 /// Why an expression has no interval.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fail {
-    /// At no precision: a variable, a function with no enclosure, or a value proven outside a
-    /// function's domain (ln of an interval that's nowhere over 0; every enclosure holds the
-    /// true value, so a finer one isn't over 0 either). The finer levels aren't tried.
+pub(crate) enum Fail {
+    /// At no precision: a variable, or a function with no enclosure. The finer levels aren't
+    /// tried.
     Never,
+    /// Proven to have no value anywhere in the intervals: an argument wholly outside a
+    /// function's domain (ln of an interval that's nowhere over 0; every enclosure holds the
+    /// true value, so a finer one isn't over 0 either). The finer levels aren't tried. What
+    /// `cas/certify.rs` discards a box by, so it is only said when it is true of every point:
+    /// an argument that touches the domain (asin at 1, 0^(1/2)) isn't this.
+    Undefined,
     /// A finer precision might do it: a divisor or an argument too close to the edge to tell,
     /// a size or work limit.
     Maybe,
@@ -68,7 +73,7 @@ fn at_some_level<T>(e: &Expr, decided: impl Fn(Interval) -> Option<T>) -> Option
                     return Some(answer);
                 }
             }
-            Err(Fail::Never) => return None,
+            Err(Fail::Never | Fail::Undefined) => return None,
             Err(Fail::Maybe) => {}
         }
     }
@@ -109,6 +114,13 @@ pub(crate) fn holds_between(conditions: &[Condition], t: &str, lo: &Expr, hi: &E
                 range_of(lo, hi, p).is_some_and(|range| holds_on(c, p, Some((t, &range))))
             }) || holds_by_roots(c, t, lo, hi))
     })
+}
+
+/// The interval of `e` with the variable `t` standing for all of `range`: every value `e`
+/// takes there is in it. `Ok` also says `e` has a value at every point of `range` (a
+/// divisor, a logarithm's argument, … kept inside its domain).
+pub(crate) fn over(e: &Expr, p: Precision, t: &str, range: &Interval) -> Result<Interval, Fail> {
+    value(e, p, Some((t, range)))
 }
 
 /// The hull of the two bounds' intervals.
@@ -235,8 +247,9 @@ fn power(a: &Interval, b: &Interval, p: Precision) -> Result<Interval, Fail> {
         return maybe(p.pow(a, k));
     }
     let Some(log) = p.ln(a) else {
-        let never = a.hi().signum() <= 0 && b.holds_no_whole_number();
-        return Err(if never { Fail::Never } else { Fail::Maybe });
+        // (a base that reaches 0 may still have a value there: 0^(1/2))
+        let nowhere = a.hi().signum() < 0 && b.holds_no_whole_number();
+        return Err(if nowhere { Fail::Undefined } else { Fail::Maybe });
     };
     maybe(p.mul(b, &log).and_then(|product| p.exp(&product)))
 }
@@ -281,7 +294,7 @@ fn call(f: Func, a: &Interval, p: Precision) -> Result<Interval, Fail> {
         | Func::Erf
         | Func::Erfc => return Err(Fail::Never),
     };
-    found.ok_or_else(|| if outside_domain(f, a) { Fail::Never } else { Fail::Maybe })
+    found.ok_or_else(|| if outside_domain(f, a) { Fail::Undefined } else { Fail::Maybe })
 }
 
 /// Whether every number in `a` is outside f's domain (as far as `call` can fail by it).
@@ -291,7 +304,7 @@ fn outside_domain(f: Func, a: &Interval) -> bool {
     } else if f == Func::Sqrt {
         a.hi().signum() < 0
     } else {
-        matches!(f, Func::Asin | Func::Acos) && (*a.lo() >= Rational::ONE || *a.hi() <= -&Rational::ONE)
+        matches!(f, Func::Asin | Func::Acos) && (*a.lo() > Rational::ONE || *a.hi() < -&Rational::ONE)
     }
 }
 
@@ -345,7 +358,7 @@ fn call2(f: Func2, a: &Interval, b: &Interval) -> Result<Interval, Fail> {
 /// How many nodes of `e` take a series (`MAX_SERIES`): π, e, a call that isn't `sqrt`,
 /// `abs`, `min` or `max`, and a power that isn't by a whole number. Stops counting past the
 /// limit.
-fn series(e: &Expr) -> usize {
+pub(crate) fn series(e: &Expr) -> usize {
     let own = match e {
         Expr::Const(Constant::Pi | Constant::E) => 1,
         Expr::Call(Func::Sqrt | Func::Abs, _) => 0,

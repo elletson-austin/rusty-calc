@@ -126,7 +126,7 @@ fn numeric_searches_follow_the_view() {
     // the command bar searches it too
     session.run_command("solve(cos(x) = x/10, x)");
     let said = &session.log().last().unwrap().text;
-    assert!(said.contains("roots found in 0 ≤ x ≤ 2, approximate"), "{said}");
+    assert!(said.contains("all the roots in 0 ≤ x ≤ 2, approximate"), "{said}");
 
     // a `range` typed forgets what was seen: it's the new range that's searched
     session.run_command("view xy");

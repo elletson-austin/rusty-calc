@@ -51,6 +51,7 @@ mod work_out;
 pub use cas::apart::{MAX_APART_DEGREE, apart};
 pub use cas::calculus::{diff, expand_calculus, hessian_det, substitute, substitute_all};
 pub use cas::canon::{Canon, expand};
+pub use cas::certify::{narrowed, roots_in};
 pub use cas::factor::{PolyFactors, factor};
 pub use cas::integrate::{
     Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, antiderivative_verdict, definite,

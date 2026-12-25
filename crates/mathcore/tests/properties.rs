@@ -2807,8 +2807,13 @@ proptest! {
         let text = format!("solve({equation}, x, -{half_width}, {half_width})");
         let answer = mathcore::solve_with(&text, &Definitions::default()).unwrap();
         // (b = 2 would cancel the x/2: sin(a*x) = c is exact, and comes first)
-        let named = format!("-{half_width} ≤ x ≤ {half_width}, approximate");
+        let named = format!("-{half_width} ≤ x ≤ {half_width}");
         prop_assert!(answer.to_string().contains(&named), "{}", answer);
+        // V1: a range proven empty says so
+        if let mathcore::Verdict::None(_) = &answer {
+            return Ok(());
+        }
+        prop_assert!(answer.to_string().contains("approximate"), "{}", answer);
         // none found is can't tell (O9a, decision 4), never "none"
         if let mathcore::Verdict::CantTell(why) = &answer {
             prop_assert!(why.detail.starts_with("no roots found in"), "{}: {}", text, why.detail);

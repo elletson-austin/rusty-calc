@@ -204,7 +204,7 @@ pub fn system_of(
             exactness: *exactness,
             coverage: coverage.clone(),
         })),
-        Ok(mathcore::Verdict::None(proof)) => Some(mathcore::Verdict::None(*proof)),
+        Ok(mathcore::Verdict::None(proof)) => Some(mathcore::Verdict::None(proof.clone())),
         Ok(mathcore::Verdict::Found(_) | mathcore::Verdict::CantTell(_)) | Err(_) => None,
     }
 }
@@ -218,7 +218,7 @@ pub fn equation_of(
         Ok(mathcore::Verdict::Found(mathcore::Found { value: mathcore::Solved::Equation(s), .. })) => {
             Some(s.clone())
         }
-        Ok(mathcore::Verdict::None(proof)) => Some(solutions(Ok(mathcore::Verdict::None(*proof)), x)),
+        Ok(mathcore::Verdict::None(proof)) => Some(solutions(Ok(mathcore::Verdict::None(proof.clone())), x)),
         Ok(mathcore::Verdict::Found(_) | mathcore::Verdict::CantTell(_)) | Err(_) => None,
     }
 }

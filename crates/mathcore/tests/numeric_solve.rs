@@ -11,11 +11,11 @@ fn shown(text: &str, view: Option<(f64, f64)>) -> Result<String, String> {
 fn a_range_in_the_call() {
     assert_eq!(
         shown("solve(cos(x) = x, x, -5, 5)", None).unwrap(),
-        "roots found in -5 ≤ x ≤ 5, approximate: x ≈ 0.7390851332"
+        "all the roots in -5 ≤ x ≤ 5, approximate: x ≈ 0.7390851332"
     );
     assert_eq!(
         shown("solve(sin(x) = x/3, x, -10, 10)", None).unwrap(),
-        "roots found in -10 ≤ x ≤ 10, approximate: x ≈ -2.27886266 or x ≈ 0 or x ≈ 2.27886266"
+        "all the roots in -10 ≤ x ≤ 10, approximate: x ≈ -2.27886266 or x ≈ 0 or x ≈ 2.27886266"
     );
 }
 
@@ -23,13 +23,13 @@ fn a_range_in_the_call() {
 fn the_view_is_the_default_range() {
     assert_eq!(
         shown("solve(cos(x) = x, x)", Some((-10.0, 10.0))).unwrap(),
-        "roots found in -10 ≤ x ≤ 10, approximate: x ≈ 0.7390851332"
+        "all the roots in -10 ≤ x ≤ 10, approximate: x ≈ 0.7390851332"
     );
     // a range in the call wins
     assert!(
         shown("solve(cos(x) = x, x, 1, 2)", Some((-10.0, 10.0)))
             .unwrap()
-            .starts_with("no roots found in 1 ≤ x ≤ 2")
+            .starts_with("no roots in 1 ≤ x ≤ 2")
     );
 }
 
@@ -49,7 +49,7 @@ fn exact_answers_come_first() {
 fn a_polynomial_with_no_exact_factor_is_searched() {
     // x^5 - x - 1: its factor of degree 5 has no formula; the one real root
     let text = shown("solve(x^5 - x - 1 = 0, x, -5, 5)", None).unwrap();
-    assert_eq!(text, "roots found in -5 ≤ x ≤ 5, approximate: x ≈ 1.167303978");
+    assert_eq!(text, "all the roots in -5 ≤ x ≤ 5, approximate: x ≈ 1.167303978");
     // with no range, the exact answer says what it couldn't do
     assert!(shown("solve(x^5 - x - 1 = 0, x)", None).unwrap().contains("not solved exactly"));
 }
@@ -64,10 +64,7 @@ fn approximate_numbers_are_searched_too() {
 
 #[test]
 fn touching_roots_and_none() {
-    assert_eq!(
-        shown("solve(e^x = x, x, -10, 10)", None).unwrap(),
-        "no roots found in -10 ≤ x ≤ 10, approximate"
-    );
+    assert_eq!(shown("solve(e^x = x, x, -10, 10)", None).unwrap(), "no roots in -10 ≤ x ≤ 10");
     // e^x = 1 + x touches at 0 (a double root): the search finds it
     let text = shown("solve(e^x = 1 + x, x, -2, 2)", None).unwrap();
     assert!(

@@ -67,20 +67,39 @@ fn an_equation_with_no_real_roots_is_none_only_when_proven() {
 }
 
 #[test]
-fn numeric_roots_are_approximate_and_only_some() {
+fn numeric_roots_are_enclosed_and_all_when_every_box_is_decided() {
     let answer = solve_with("solve(cos(x) = x, x, -5, 5)", &Definitions::default()).unwrap();
     let Verdict::Found(found) = &answer else { panic!("{answer:?}") };
-    assert_eq!(found.exactness, Exactness::Approximate(Rigour::Estimated));
-    assert!(matches!(found.coverage, Coverage::Some(_)), "a search never proves it saw all");
+    assert_eq!(found.exactness, Exactness::Approximate(Rigour::Enclosed));
+    assert_eq!(found.coverage, Coverage::All);
     assert!(matches!(found.value, Solved::Numeric(_)));
 }
 
 #[test]
+fn numeric_roots_not_proven_are_estimated_and_only_some() {
+    // e^x = 1 + x touches at 0: no box round a double root is ever decided
+    let answer = solve_with("solve(e^x = 1 + x, x, -2, 2)", &Definitions::default()).unwrap();
+    let Verdict::Found(found) = &answer else { panic!("{answer:?}") };
+    assert_eq!(found.exactness, Exactness::Approximate(Rigour::Estimated));
+    let Coverage::Some(why) = &found.coverage else { panic!("not proven: {answer:?}") };
+    assert!(why.detail.starts_with("not proven to be all the roots"), "{}", why.detail);
+    assert!(matches!(found.value, Solved::Numeric(_)));
+}
+
+#[test]
+fn a_range_proven_empty_is_none() {
+    let answer = solve_with("solve(x^5 - x - 1 = 0, x, 2, 3)", &Definitions::default()).unwrap();
+    assert!(matches!(&answer, Verdict::None(Proof::NoneInRange(_))), "{answer:?}");
+    assert_eq!(answer.to_string(), "no roots in 2 ≤ x ≤ 3");
+}
+
+#[test]
 fn a_search_that_found_nothing_is_not_none() {
-    let answer = solve_with("solve(e^x = x - 3, x, -5, 5)", &Definitions::default()).unwrap();
+    // a number with no interval: nothing can be proven of this one
+    let answer = solve_with("solve(e^x = approx(0.5)*x - 3, x, -5, 5)", &Definitions::default()).unwrap();
     let Verdict::CantTell(why) = &answer else { panic!("none found is can't tell: {answer:?}") };
     assert_eq!(why.reason, Reason::OutsideScope);
-    assert_eq!(answer.to_string(), "no roots found in -5 ≤ x ≤ 5, approximate");
+    assert!(answer.to_string().starts_with("no roots found in -5 ≤ x ≤ 5, approximate"), "{answer}");
 }
 
 #[test]

@@ -53,10 +53,10 @@ pub enum Exactness {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rigour {
     /// The value encloses the true answer (a certified box: `exact/interval.rs`'s interval
-    /// evaluation, V1's roots once built).
+    /// evaluation; V1's roots, `cas/certify.rs`).
     Enclosed,
-    /// A float estimate from sampling or iteration: no bound is claimed. Everything in
-    /// the program answers this way today; `Enclosed` is unreachable until V1 lands.
+    /// A float estimate from sampling or iteration: no bound is claimed. Every other numeric
+    /// answer in the program.
     Estimated,
 }
 
@@ -96,7 +96,7 @@ pub enum Coverage {
 }
 
 /// How "none" is proven.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Proof {
     /// The Risch algorithm decided there is no elementary antiderivative (I3).
     Risch,
@@ -109,6 +109,9 @@ pub enum Proof {
     /// An exact method that gives every solution gave none in the domain: one equation
     /// factored or undone, or ∇f = 0 solved by `cas/stationary.rs` (which methods it took).
     Exhausted(Methods),
+    /// Every part of a range was proven to hold no root (`cas/certify.rs`, V1). The range as
+    /// it is shown: `2 ≤ x ≤ 3`.
+    NoneInRange(String),
 }
 
 /// Which of `cas/stationary.rs`'s two methods answered: neither when no pair of
@@ -406,10 +409,12 @@ impl<T> Verdict<T> {
 impl Proof {
     /// The exact methods it took (`Exhausted`'s); none for the other proofs.
     #[must_use]
-    pub fn methods(self) -> Methods {
+    pub fn methods(&self) -> Methods {
         match self {
-            Proof::Exhausted(methods) => methods,
-            Proof::Risch | Proof::Contradiction | Proof::NotReal => Methods::default(),
+            Proof::Exhausted(methods) => *methods,
+            Proof::Risch | Proof::Contradiction | Proof::NotReal | Proof::NoneInRange(_) => {
+                Methods::default()
+            }
         }
     }
 }
@@ -421,6 +426,7 @@ impl fmt::Display for Proof {
             Proof::Risch => "no elementary antiderivative",
             Proof::Contradiction | Proof::Exhausted(_) => NO_SOLUTIONS,
             Proof::NotReal => NO_REAL_SOLUTIONS,
+            Proof::NoneInRange(range) => return write!(f, "no roots in {range}"),
         })
     }
 }

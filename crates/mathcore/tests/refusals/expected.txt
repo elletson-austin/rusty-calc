@@ -1,8 +1,12 @@
-OutsideScope: no roots found in -0.1 ≤ x ≤ 0.1, approximate
+none: no roots in -0.1 ≤ x ≤ 0.1
 OutsideScope: can't tell: the roots form an interval in -5 ≤ x ≤ 5
 found, some: OutsideScope: some roots form an interval: they aren't listed
 found, some: TooCostly: more than 50 roots: the first ones are listed
-found, some: OutsideScope: a numeric search finds the roots it sees: one where the sign doesn't change, or between samples, can be missed
+found, all
+found, some: OutsideScope: not proven to be all the roots: a root where the function is flat (of even or higher order), or a near miss, can't be proven single
+found, some: OutsideScope: not proven to be all the roots: the function may have no value at a point of the range (a pole, or the edge of its domain)
+found, some: OutsideScope: not proven to be all the roots: a function or number in the equation has no interval bounds here
+found, some: TooCostly: not proven to be all the roots: too many boxes would be needed to prove it
 found, some: OutsideScope: not solved exactly: x^5 - x + 1 = 0
 OutsideScope: solve needs exact numbers (numeric roots are for later)
 OutsideScope: solve needs exact numbers (numeric roots are for later)

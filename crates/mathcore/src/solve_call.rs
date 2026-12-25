@@ -7,15 +7,17 @@
 use std::fmt;
 
 use crate::cas::calculus::expand_calculus;
+use crate::cas::certify::{narrowed, roots_in};
 use crate::cas::solve::{Solutions, solve_equation};
 use crate::cas::system::{SystemSolutions, solve_system};
 use crate::cas::words::{Piece, verdict_pieces};
 use crate::definitions::set::Definitions;
+use crate::exact::{Interval, Rational};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, Var, format_number, free_vars};
-use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Rigour, Verdict};
+use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Proof, Rigour, Verdict};
 use crate::numeric::compile::compile;
-use crate::numeric::find_roots::find_roots;
+use crate::numeric::find_roots::{MAX_ROOTS, find_roots};
 use crate::plot::parametric::split_tuple;
 use crate::work_out::{parse, parse_with};
 
@@ -32,8 +34,9 @@ pub enum Solved {
     Numeric(NumericRoots),
 }
 
-/// The real roots of an equation found numerically in `lo ≤ x ≤ hi`: approximate, and only
-/// those the search saw (see `numeric/find_roots.rs`).
+/// The real roots of an equation found numerically in `lo ≤ x ≤ hi`: approximate; all of
+/// them when `cas/certify.rs` proved it, else only those the search saw
+/// (`numeric/find_roots.rs`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NumericRoots {
     pub unknown: String,
@@ -45,12 +48,21 @@ pub struct NumericRoots {
     pub truncated: bool,
     /// Whether the equation also holds all along one or more intervals, not listed.
     pub interval: bool,
+    /// Whether these are proven to be all the roots in the range (V1).
+    pub all: bool,
+}
+
+impl NumericRoots {
+    /// The range as it is shown: `-5 ≤ x ≤ 5`.
+    fn range(&self) -> String {
+        format!("{} ≤ {} ≤ {}", six_digits(self.lo), self.unknown, six_digits(self.hi))
+    }
 }
 
 impl fmt::Display for NumericRoots {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let x = &self.unknown;
-        let range = format!("{} ≤ {x} ≤ {}", six_digits(self.lo), six_digits(self.hi));
+        let range = self.range();
         if self.roots.is_empty() {
             return if self.interval {
                 write!(f, "can't tell: the roots form an interval in {range}")
@@ -59,7 +71,8 @@ impl fmt::Display for NumericRoots {
             };
         }
         let listed: Vec<String> = self.roots.iter().map(|r| format!("{x} ≈ {}", shortened(*r))).collect();
-        write!(f, "roots found in {range}, approximate: {}", listed.join(" or "))?;
+        let which = if self.all { "all the roots in" } else { "roots found in" };
+        write!(f, "{which} {range}, approximate: {}", listed.join(" or "))?;
         if self.truncated {
             write!(f, " (the first {} of more)", self.roots.len())?;
         }
@@ -73,7 +86,11 @@ impl fmt::Display for NumericRoots {
 /// An end of the searched range to six significant digits, as the point lists print theirs
 /// (a view's ends have all of an f64's digits).
 fn six_digits(value: f64) -> String {
-    format_number(format!("{value:.5e}").parse().unwrap_or(value))
+    format_number(rounded_to_six(value))
+}
+
+fn rounded_to_six(value: f64) -> f64 {
+    format!("{value:.5e}").parse().unwrap_or(value)
 }
 
 /// `value` to ten significant digits, as short as it goes (`0.7390851332`, `-3`, `1e-20`).
@@ -195,14 +212,28 @@ fn equation_answer(
         let f = compile(&difference, &[unknown])?;
         let scan = find_roots(&f, range.0, range.1)
             .ok_or_else(|| MathError::new("solve's range has to be finite"))?;
-        Ok(numeric_verdict(NumericRoots {
+        let found = NumericRoots {
             unknown: unknown.to_string(),
             lo: range.0,
             hi: range.1,
             roots: scan.roots,
             truncated: scan.truncated,
             interval: scan.interval,
-        }))
+            all: false,
+        };
+        // a search that couldn't list them all has nothing to prove complete
+        if found.truncated || found.interval {
+            return Ok(numeric_verdict(found, None));
+        }
+        Ok(match proven_roots(&difference, &found) {
+            Ok(roots) if roots.is_empty() => Verdict::None(Proof::NoneInRange(found.range())),
+            Ok(roots) => Verdict::Found(Found {
+                value: Solved::Numeric(NumericRoots { roots, all: true, ..found }),
+                exactness: Exactness::Approximate(Rigour::Enclosed),
+                coverage: Coverage::All,
+            }),
+            Err(why) => numeric_verdict(found, Some(why)),
+        })
     };
     // where the exact methods can't tell, or leave a factor unsolved, a range is searched
     match (solve_equation(&lhs, &rhs, unknown)?, range) {
@@ -212,14 +243,68 @@ fn equation_answer(
     }
 }
 
-/// A numeric search's roots as a verdict (decision 4): found, approximate, and only those
-/// the search saw (it never proves it saw all); none found is can't tell, not "none".
-#[must_use]
-fn numeric_verdict(roots: NumericRoots) -> Verdict<Solved> {
-    if roots.roots.is_empty() {
-        return Verdict::CantTell(CantTell::outside_scope(roots.to_string()));
+/// All the roots of `difference` in the range `found` searched, proven (`cas/certify.rs`):
+/// the search's value for each, or one worked out from its box where the search missed it.
+/// `Err` when it isn't proven, or a root the search lists isn't one of the proven ones.
+fn proven_roots(difference: &Expr, found: &NumericRoots) -> std::result::Result<Vec<f64>, CantTell> {
+    let outside = || CantTell::outside_scope("the range's ends aren't numbers that can be proven with");
+    let interval = |lo: f64, hi: f64| {
+        Rational::from_f64(lo).zip(Rational::from_f64(hi)).and_then(|(lo, hi)| Interval::new(lo, hi))
+    };
+    let inner = interval(found.lo, found.hi).ok_or_else(outside)?;
+    let outer = interval(rounded_to_six(found.lo), rounded_to_six(found.hi)).ok_or_else(outside)?;
+    let boxes = roots_in(difference, &found.unknown, &inner, &outer)?;
+    if boxes.len() > MAX_ROOTS {
+        return Err(CantTell::too_costly(format!("there are more than {MAX_ROOTS} roots")));
     }
-    let why = if roots.interval {
+    let unproven = || CantTell::outside_scope("a root the search lists isn't one that was proven");
+    // both run up, so one pass pairs them
+    let mut searched = found.roots.iter().copied().peekable();
+    let mut roots = Vec::with_capacity(boxes.len());
+    for root in &boxes {
+        // the search's value may be a rounding away from its box
+        let slack = |end: f64| 1e-12 * end.abs().max(1.0);
+        let (lo, hi) = (root.lo().to_f64(), root.hi().to_f64());
+        let (lo, hi) = (lo - slack(lo), hi + slack(hi));
+        if searched.peek().is_some_and(|&r| r < lo) {
+            return Err(unproven());
+        }
+        let mut inside = Vec::new();
+        while let Some(r) = searched.next_if(|&r| r <= hi) {
+            inside.push(r);
+        }
+        roots.push(if let [one] = inside[..] {
+            one
+        } else if inside.is_empty() {
+            let narrow = narrowed(difference, &found.unknown, root);
+            (0.5 * (narrow.lo().to_f64() + narrow.hi().to_f64())).clamp(found.lo, found.hi)
+        } else {
+            return Err(unproven());
+        });
+    }
+    if searched.next().is_some() {
+        return Err(unproven());
+    }
+    Ok(roots)
+}
+
+/// A numeric search's roots that weren't proven complete, as a verdict (decision 4): found,
+/// approximate, and only those the search saw; none found is can't tell, not "none".
+/// `unproven` is why `cas/certify.rs` couldn't say.
+#[must_use]
+fn numeric_verdict(roots: NumericRoots, unproven: Option<CantTell>) -> Verdict<Solved> {
+    if roots.roots.is_empty() {
+        let mut why = CantTell::outside_scope(roots.to_string());
+        if let Some(unproven) = unproven {
+            why.reason = unproven.reason;
+            why.detail = format!("{}: {}", why.detail, unproven.detail);
+        }
+        return Verdict::CantTell(why);
+    }
+    let why = if let Some(mut why) = unproven {
+        why.detail = format!("not proven to be all the roots: {}", why.detail);
+        why
+    } else if roots.interval {
         CantTell::outside_scope("some roots form an interval: they aren't listed")
     } else if roots.truncated {
         CantTell::too_costly(format!("more than {} roots: the first ones are listed", roots.roots.len()))
