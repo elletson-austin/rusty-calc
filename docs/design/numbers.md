@@ -134,6 +134,21 @@ property `big_exact_numbers_print_and_read_back_exactly`. Nothing changed in pri
 Open (a display choice, not a bug): print integers with more than 15 significant digits
 in full, keeping `1e20`, `2e20*x` for round ones.
 
+## Small numbers take a short way (built 2026-12-25)
+
+Asked whether schoolbook multiplication should go. Counted over the regression inputs,
+factoring, expanding and Risch integrals: nearly every product has a factor of at most 3
+limbs, and what costs is `gcd`, called about twice per fraction made, which copied both
+numbers to the heap even when each was one `i64`. Now:
+
+- `Integer::gcd` copies nothing for numbers below 2^128, and Euclid's loop goes on in `u64`
+  once both numbers fit;
+- two whole numbers add and multiply as fractions without a gcd.
+
+**Karatsuba: not built, on purpose.** A prototype was even with `nat::mul` at 32 limbs, 1.2×
+faster at 64 (4096 bits) and 2.7× at the 512-limb cap. Worth it only if numbers of thousands
+of bits become ordinary.
+
 ## The rule (in CLAUDE.md since O4's decisions)
 
 **One home per helper.** Before writing a helper (a gcd, a bound, a conversion), search for

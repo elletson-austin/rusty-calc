@@ -104,6 +104,9 @@ impl Rational {
 
     #[must_use]
     pub fn checked_add(&self, other: &Rational) -> Option<Rational> {
+        if self.is_integer() && other.is_integer() {
+            return Some(Rational { num: self.num.checked_add(&other.num)?, den: Integer::ONE });
+        }
         // a/b + c/d over the least common denominator, so the parts stay as small as they can
         let g = self.den.gcd(&other.den);
         let (b1, _) = self.den.checked_div_rem(&g)?;
@@ -123,6 +126,9 @@ impl Rational {
         // lowest terms
         if self.is_zero() || other.is_zero() {
             return Some(Rational::ZERO);
+        }
+        if self.is_integer() && other.is_integer() {
+            return Some(Rational { num: self.num.checked_mul(&other.num)?, den: Integer::ONE });
         }
         let g1 = self.num.gcd(&other.den);
         let g2 = other.num.gcd(&self.den);

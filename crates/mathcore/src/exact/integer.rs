@@ -45,6 +45,18 @@ struct Big {
 /// ends within 2·128 rounds. gcd(0, 0) is 0.
 fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
     while b != 0 {
+        // nearly every number is this small, and a u64 division is several times faster
+        if let (Ok(a), Ok(b)) = (u64::try_from(a), u64::try_from(b)) {
+            return u128::from(gcd_u64(a, b));
+        }
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+/// `gcd_u128` once both numbers fit a limb.
+fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
         (a, b) = (b, a % b);
     }
     a
@@ -268,7 +280,12 @@ impl Integer {
     #[must_use]
     pub fn gcd(&self, other: &Integer) -> Integer {
         let (mut buf_a, mut buf_b) = ([0], [0]);
-        let (mut a, mut b) = (self.view(&mut buf_a).1.to_vec(), other.view(&mut buf_b).1.to_vec());
+        let (a, b) = (self.view(&mut buf_a).1, other.view(&mut buf_b).1);
+        // the common case, with nothing allocated: every fraction made asks for two gcds
+        if let (Some(x), Some(y)) = (nat::to_u128(a), nat::to_u128(b)) {
+            return Integer::from_parts(false, nat::from_u128(gcd_u128(x, y)));
+        }
+        let (mut a, mut b) = (a.to_vec(), b.to_vec());
         // with a power of two, the answer is a shift: the ends of an interval are all such
         // fractions, and Euclid's hundreds of divisions on them made a ln at 256 bits take
         // 90 ms (organization.md, "Property test times")

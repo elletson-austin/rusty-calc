@@ -569,7 +569,14 @@ fn integer_pair() -> impl Strategy<Value = (Integer, Integer)> {
     prop_oneof![
         (integer(), integer()),
         (part(), part(), part()).prop_map(|(g, m, n)| (Integer::from(g * m), Integer::from(g * n))),
+        // one limb each, the ends included, where gcd and whole fractions take a short way
+        (limb(), limb()).prop_map(|(a, b)| (Integer::from(a), Integer::from(b))),
     ]
+}
+
+/// Any i64, its ends and 0 as often as the rest.
+fn limb() -> impl Strategy<Value = i64> {
+    prop_oneof![any::<i64>(), prop::sample::select(vec![i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX])]
 }
 
 /// Big pairs that share a big factor half the time (as `integer_pair`, past i128).
@@ -620,6 +627,15 @@ proptest! {
             }
             None => prop_assert_eq!(d, 0),
         }
+    }
+
+    /// Whole numbers add, subtract and multiply as fractions as they do as Integers.
+    #[test]
+    fn whole_fractions_agree_with_integers((a, b) in integer_pair()) {
+        let (p, q) = (Rational::from(a.clone()), Rational::from(b.clone()));
+        prop_assert_eq!(p.checked_add(&q), a.checked_add(&b).map(Rational::from));
+        prop_assert_eq!(p.checked_sub(&q), a.checked_sub(&b).map(Rational::from));
+        prop_assert_eq!(p.checked_mul(&q), a.checked_mul(&b).map(Rational::from));
     }
 
     /// Integer's gcd is the greatest common divisor of the magnitudes (checked against an
