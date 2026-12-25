@@ -2497,3 +2497,23 @@ fn a_sum_past_max_terms_or_max_power_refuses_quickly() {
         assert!(simplified.contains("sum("), "{shown}: expected no closed form, got {simplified}");
     }
 }
+
+#[test]
+fn closed_forms_of_nested_sums_are_bounded() {
+    // a closed form writes its bounds several times (cas/sums.rs), so sums nested in each
+    // other's bounds, or in a geometric base, would multiply at every level
+    let nested = |n: usize, open: &str, close: &str| format!("{}x{}", open.repeat(n), close.repeat(n));
+    let long = vec!["k^10"; 32].join(" + ");
+    let deep = |open: &'static str, close: &'static str| deepest_accepted(|n| nested(n, open, close));
+    for text in [
+        deep("sum(3, k, 1, ", ")"),
+        deep("sum(k^2, k, 1, ", ")"),
+        deep("sum(k^10, k, ", ", 5)"),
+        deep("sum((", ")^k, k, 0, x)"),
+        format!("sum({long}, k, x, x^2 + 1)"),
+    ] {
+        let shown = text.chars().take(40).collect::<String>();
+        let simplified = on_small_stack(60, move || simplify(&parse(&text).unwrap()).to_string());
+        assert!(!simplified.is_empty(), "{shown}");
+    }
+}

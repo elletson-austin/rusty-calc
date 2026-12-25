@@ -219,6 +219,12 @@ folds `floor` and `ceil` of a whole number for this. A symbolic r carries no exp
 `{r ≠ 1}`: at r = 1 the closed form has no value (its division by r − 1 shows it), where
 counting has one.
 
+**Nested sums are bounded.** A formula writes its bounds several times, so sums nested in
+each other's bounds (`sum(1, k, 1, sum(1, k, 1, …))`) multiplied at every level and used
+25 GB in the stress tests. A sum of more than `MAX_NODES` = 200 nodes (body and bounds) keeps
+its `Sum`, and a rewritten tree deeper than `MAX_DEPTH` is dropped
+(`closed_forms_of_nested_sums_are_bounded`).
+
 **Not done**: telescoping, hypergeometric terms, Gosper's algorithm (the obvious next
 step, for sums a whole-number power and a geometric term can't cover: harmonic sums,
 1/(k(k+1)), binomial coefficients); `work_out.rs` doesn't gain a named operation for this

@@ -59,7 +59,9 @@
 //! not n (`whole`): n(n + 1)/2 at n = 2.5 is 4.375, where the sum counts 1 + 2 = 3.
 
 use crate::exact::{Integer, Rational};
-use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, SumKind, Var, children, free_vars};
+use crate::lang::expr::{
+    BinOp, Condition, Expr, Func, MAX_DEPTH, Rel, SumKind, Var, children, depth, free_vars, size,
+};
 use crate::lang::number::Number;
 use crate::lang::verdict::{CantTell, Verdict};
 
@@ -72,6 +74,11 @@ const MAX_POWER: u32 = 10;
 /// The most additive terms (after splitting on `+`, `-` and unary minus) a sum's body may
 /// have before this gives up: bounded, as every loop over user input must be.
 const MAX_TERMS: usize = 32;
+
+/// The most nodes a sum may have (body and bounds together) for its closed form to be built.
+/// The formula writes each bound, and a geometric base, several times, so sums nested in
+/// each other's bounds would multiply at every level: past this, a sum stays a sum.
+const MAX_NODES: usize = 200;
 
 // ---- building blocks, to keep the formulas readable --------------------------
 
@@ -343,6 +350,12 @@ fn empty_range_cut(lo: &Expr, hi: &Expr, formula: Expr) -> Expr {
 /// `::too_costly` for a body this doesn't recognize; never `None` (not finding one here
 /// doesn't prove there isn't one, decision 4).
 pub(crate) fn closed_form(f: &Expr, var: &Var, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
+    let nodes = size(f) + size(lo) + size(hi);
+    if nodes > MAX_NODES {
+        return Verdict::CantTell(CantTell::too_costly(format!(
+            "a sum of {nodes} nodes is more than the {MAX_NODES} this finds a closed form for"
+        )));
+    }
     let (first, last) = (&whole(lo), &whole(hi));
     if !depends(f, var) {
         return Verdict::exact(empty_range_cut(lo, hi, mul(f.clone(), count(first, last))));
@@ -391,10 +404,17 @@ pub(crate) fn rewrite(expr: &Expr) -> Expr {
     if !has_sum(expr) {
         return expr.clone();
     }
+    let rewritten = rewrite_sums(expr);
+    // a formula is deeper than its sum: never past what every later step can walk
+    if depth(&rewritten) > MAX_DEPTH { expr.clone() } else { rewritten }
+}
+
+/// `rewrite`, on a tree that may hold sums.
+fn rewrite_sums(expr: &Expr) -> Expr {
     if let Expr::Sum { kind: SumKind::Sum, f, var, lo, hi } = expr {
-        let f = rewrite(f);
-        let lo = rewrite(lo);
-        let hi = rewrite(hi);
+        let f = rewrite_sums(f);
+        let lo = rewrite_sums(lo);
+        let hi = rewrite_sums(hi);
         if (!free_vars(&lo).is_empty() || !free_vars(&hi).is_empty())
             && let Verdict::Found(found) = closed_form(&f, var, &lo, &hi)
         {
@@ -408,7 +428,7 @@ pub(crate) fn rewrite(expr: &Expr) -> Expr {
             hi: Box::new(hi),
         };
     }
-    let parts: Vec<Expr> = children(expr).into_iter().map(rewrite).collect();
+    let parts: Vec<Expr> = children(expr).into_iter().map(rewrite_sums).collect();
     expr.with_children(parts)
 }
 
