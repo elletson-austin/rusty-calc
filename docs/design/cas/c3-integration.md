@@ -404,3 +404,16 @@ where noted):
 
 Trig substitution (√(a² − x²) by x = sin θ and its siblings) did not come up in fixing any of
 these three; not added, per the user's open question on whether it belongs in scope at all.
+
+## A scale of 1 isn't divided by, as built (2026-12-25)
+
+The table and the power rule divided every answer by the slope of its linear argument, also
+when that was 1. The leftover `/1` made simplifying `ln|t + 1|/1` beside a deep nest of
+logarithms unfold the nest as fractions (`integrate.rs`, `divide`). Measured in a debug
+build, `antiderivative` of `1/(t + 1) + ln(1 + ln(1 + …))`: 54 → 3.4 ms at depth 10,
+959 → 38 ms at depth 40. Nests of sin, atan and exp, and long sums of sines, were never slow
+this way and didn't change.
+
+**Still open:** `simplify` alone is quadratic in the depth (`ln`: 1.2 → 18 ms, `sin`: 2.1 →
+30 ms, depth 10 → 40), and `1/(t + 1) + nest - nest` for the log nest still takes 387 ms at
+depth 40. The parser isn't the cause (round 27's Todos line blamed it).

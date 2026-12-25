@@ -519,7 +519,7 @@ fn table(base: &Expr, k: i64, x: &str) -> Option<(Expr, Step)> {
         // b^(ax + c), e^(ax + c)
         Expr::Bin(BinOp::Pow, b, exponent) if k == 1 && !depends_on(b, x) => {
             let (a, _) = linear(exponent, x)?;
-            let over_a = |e: Expr| div(e, rational(a));
+            let over_a = |e: Expr| divide(e, &a);
             if matches!(&**b, Expr::Const(Constant::E)) {
                 return Some((over_a(base.clone()), Step::Table("exp")));
             }
@@ -529,7 +529,7 @@ fn table(base: &Expr, k: i64, x: &str) -> Option<(Expr, Step)> {
         Expr::Call(func, u) => {
             let (a, _) = linear(u, x)?;
             let found = call_table(*func, k, u)?;
-            Some((div(found.0, rational(a)), Step::Table(found.1)))
+            Some((divide(found.0, &a), Step::Table(found.1)))
         }
         _ => None,
     }
@@ -566,11 +566,11 @@ pub(super) fn call_table(func: Func, k: i64, u: &Expr) -> Option<(Expr, &'static
 /// ∫ (ax + b)^r dx = (ax + b)^(r+1)/((r + 1)·a), and ln|ax + b|/a for r = −1.
 fn power_rule(base: Expr, r: Rational, a: Rational) -> Option<Expr> {
     if r == Rational::integer(-1) {
-        return Some(div(Expr::call(Func::Ln, Expr::call(Func::Abs, base)), rational(a)));
+        return Some(divide(Expr::call(Func::Ln, Expr::call(Func::Abs, base)), &a));
     }
     let up = r.checked_add(&Rational::ONE)?;
     let over = up.checked_mul(&a)?;
-    Some(div(Expr::bin(BinOp::Pow, base, rational(up)), rational(over)))
+    Some(divide(Expr::bin(BinOp::Pow, base, rational(up)), &over))
 }
 
 /// ∫ (Bx + C)/Q for Q = ax² + bx + c, completing the square: with D = b² − 4ac,
@@ -787,4 +787,14 @@ pub(super) fn mul(a: Expr, b: Expr) -> Expr {
 
 pub(super) fn div(a: Expr, b: Expr) -> Expr {
     Expr::bin(BinOp::Div, a, b)
+}
+
+/// e/a, skipping the division when `a` is exactly 1: a scaling factor of 1 (a linear
+/// argument's own slope, or a reduction step's own denominator) is common, and dividing by
+/// it anyway leaves a meaningless `/1` that costs more than tidiness — paired with an
+/// unrelated, sizable sibling term in a sum (the other term of `∫ f + g`), that extra
+/// division made `simplify` pathologically slow (found profiling a reported quadratic
+/// integration cost; `tests/stress.rs`'s `interval_guards_have_a_cost_limit`).
+pub(super) fn divide(e: Expr, a: &Rational) -> Expr {
+    if *a == Rational::ONE { e } else { div(e, rational(a.clone())) }
 }
