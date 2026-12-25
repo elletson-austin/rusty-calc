@@ -145,6 +145,17 @@ numbers to the heap even when each was one `i64`. Now:
   once both numbers fit;
 - two whole numbers add and multiply as fractions without a gcd.
 
+Measured in release together with Canon's sorted lists (`cas/c1-canon.md`, "Sorted lists, as
+built"), the answers identical:
+
+| | time | bytes allocated |
+|---|---|---|
+| the regression inputs, simplified | 5.1 → 3.8 ms | 49.6 → 12.0 MB |
+| factor `x^24 - 1` | 0.28 → 0.07 ms | 0.7 → 0.1 MB |
+| expand `(x + y + z + 1)^12` | 2.7 → 1.0 ms | 6.4 → 2.5 MB |
+| ∫ 1/(x⁸ + x + 1) | 3.4 → 1.6 ms | 9.1 → 2.8 MB |
+| simplify a nest of 40 logarithms | 0.93 → 0.81 ms | 11.1 → 1.8 MB (peak 3.7 → 0.5) |
+
 **Karatsuba: not built, on purpose.** A prototype was even with `nat::mul` at 32 limbs, 1.2×
 faster at 64 (4096 bits) and 2.7× at the 512-limb cap. Worth it only if numbers of thousands
 of bits become ordinary.

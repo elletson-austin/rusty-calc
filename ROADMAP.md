@@ -13,7 +13,7 @@ same-base powers combine, so `e^x*x^2*e^(-x)` integrates; an estimate is told fr
 enclosure (`Rigour`), and `no_common_root`'s two failures have two reasons.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** most recent, closed forms for sums (28). Next: the cubic formula (Cardano,
+- **C, the CAS:** most recent, small gcds and Canon's sorted lists (2026-12-25). Next: the cubic formula (Cardano,
   trigonometric for three real roots; no quartic: the user's call, 2026-12-24); why
   `simplify` is quadratic in nesting depth. Open: 16–38 digits?
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
@@ -80,6 +80,9 @@ details are.
   modulo primes (`modular.rs`), so the gcd no longer overflows near degree 8 and `apart`
   splits 20 distinct roots (15 overflowed). Not Bareiss, which can't reach that on i128; see
   "O4b and O4c as built" in `c2-polynomials.md`. The parser's stack margin moved to O2.
+- Done 2026-12-25: closed forms for sums (round 28; `analysis.md`); small numbers skip the
+  heap in `gcd` (`numbers.md`, "Small numbers take a short way"; Karatsuba measured and not
+  built) and Canon's maps are sorted lists (`c1-canon.md`), a quarter of the memory.
 - Touches: mathcore only.
 
 **D: Derivatives** (U1 and U2 from `docs/ideas.md`) → `docs/design/derivatives.md`
