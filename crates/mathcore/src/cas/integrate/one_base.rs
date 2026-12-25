@@ -10,7 +10,7 @@ const MAX_ROOT_DEGREE: usize = 24;
 
 /// A root or a fractional power f = √q·uʳ, as (u, r, q): √u is (u, 1/2, 1), and √(c·vⁿ)
 /// for an odd n (however it's written: `-1/(3x - 2)`) is read by `odd_power`.
-fn rooted(f: &Expr) -> Option<(Expr, Rational, Rational)> {
+pub(super) fn rooted(f: &Expr) -> Option<(Expr, Rational, Rational)> {
     // multiplied out, so that -3*(x + 1) is read as ax + b
     let plain = |u: &Expr, r: Rational| Some((expand(u).ok()?, r, Rational::ONE));
     if let Some(u) = radicand(f) {
@@ -170,12 +170,9 @@ pub(super) fn linear_root(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
     if r.is_integer() {
         return None;
     }
-    // x = (u − b)/a, by Horner's rule
+    // x = (u − b)/a
     let inverse = Poly::new(vec![(-&b).checked_div(&a)?, a.recip()?])?;
-    let mut in_u = Poly::zero();
-    for c in p.coeffs().iter().rev() {
-        in_u = in_u.checked_mul(&inverse)?.checked_add(&Poly::constant(c.clone()))?;
-    }
+    let in_u = composed(&p, &inverse)?;
     let mut terms = Vec::new();
     for (k, c) in in_u.coeffs().iter().enumerate().rev() {
         if c.is_zero() {
@@ -187,6 +184,15 @@ pub(super) fn linear_root(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
     }
     let step = if p.degree()? == 0 { Step::Table("power") } else { Step::Substitution { u } };
     Some((scaled(terms.into_iter().reduce(add)?, constant, under), step))
+}
+
+/// p(inner), by Horner's rule.
+pub(super) fn composed(p: &Poly, inner: &Poly) -> Option<Poly> {
+    let mut found = Poly::zero();
+    for c in p.coeffs().iter().rev() {
+        found = found.checked_mul(inner)?.checked_add(&Poly::constant(c.clone()))?;
+    }
+    Some(found)
 }
 
 /// ∫ ∛u^k du = u^(k/3 + 1)/(k/3 + 1), written as a whole power of ∛u itself (3·∛u^(k+3)/(k+3))

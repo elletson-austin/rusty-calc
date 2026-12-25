@@ -1080,3 +1080,155 @@ fn polynomials_times_roots_of_a_linear_argument() {
         assert!(antiderivative(&p(f), "x").is_err(), "{f}");
     }
 }
+
+// ---- trig substitution (cas/integrate/trig_substitution.rs) -------------------
+
+/// ∫ f dx, printed, with its derivative checked over the whole of f's domain: points on
+/// both sides of 0, and of a gap in the middle (where sec θ changes sign). Letters are 1.3.
+fn everywhere(text: &str) -> String {
+    let f = p(text);
+    let found = antiderivative(&f, "x").unwrap_or_else(|e| panic!("∫ {text}: {e}"));
+    let derivative = diff(&found.result, "x").unwrap();
+    let names: Vec<String> = free_vars(&f).union(&free_vars(&derivative)).cloned().collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (f_at, d_at) = (compile(&f, &names).unwrap(), compile(&derivative, &names).unwrap());
+    let value = compile(&found.result, &names).unwrap();
+    let (mut below, mut above) = (0, 0);
+    for i in -80..80 {
+        let x = f64::from(i) * 0.0837 + 0.0113;
+        let point: Vec<f64> = names.iter().map(|n| if *n == "x" { x } else { 1.3 }).collect();
+        let expected = f_at.eval(&point);
+        if expected.is_finite() {
+            assert!(value.eval(&point).is_finite(), "∫ {text}: no value at {x}");
+            assert_close(d_at.eval(&point), expected, 1e-9, 1e-9);
+            *(if x < 0.5 { &mut below } else { &mut above }) += 1;
+        }
+    }
+    assert!(below + above > 5, "∫ {text}: hardly compared");
+    found.result.to_string()
+}
+
+#[test]
+fn trig_substitution_sine() {
+    assert_eq!(everywhere("sqrt(1-x^2)"), "(x*sqrt(-x^2 + 1) + asin(x))/2");
+    assert_eq!(everywhere("x^2*sqrt(1-x^2)"), "(asin(x) + sqrt(-x^2 + 1)*(2*x^3 - x))/8");
+    assert_eq!(everywhere("x^2/sqrt(1-x^2)"), "-(x*sqrt(-x^2 + 1) - asin(x))/2");
+    assert_eq!(everywhere("x^3*sqrt(1-x^2)"), "sqrt(-x^2 + 1)*(3*x^4 - x^2 - 2)/15");
+    assert_eq!(everywhere("sqrt(4-x^2)"), "(x*sqrt(-x^2 + 4) + 4*asin(x/2))/2");
+    assert_eq!(everywhere("1/(1-x^2)^(3/2)"), "x/sqrt(-x^2 + 1)");
+    assert_eq!(everywhere("sqrt(2*x-x^2)"), "(asin(x - 1) + sqrt(-x^2 + 2*x)*(x - 1))/2");
+    assert_eq!(everywhere("sqrt(1-x^2)/x^2"), "-asin(x) - sqrt(-x^2 + 1)/x");
+    everywhere("sqrt(3-2*x^2)");
+    everywhere("1/(x*sqrt(1-x^2))");
+    everywhere("1/((x-2)^2*sqrt(1-x^2))");
+    everywhere("1/sqrt(2-x-x^2)");
+}
+
+#[test]
+fn trig_substitution_tangent() {
+    assert_eq!(everywhere("1/(1+x^2)^(3/2)"), "x/sqrt(x^2 + 1)");
+    assert_eq!(everywhere("sqrt(1+x^2)"), "(x*sqrt(x^2 + 1) + asinh(x))/2");
+    assert_eq!(everywhere("1/(x^2*sqrt(x^2+4))"), "-sqrt(x^2 + 4)/(4*x)");
+    assert_eq!(everywhere("1/sqrt(x^2+2*x+5)"), "asinh((x + 1)/2)");
+    assert_eq!(everywhere("x^5/sqrt(x^2+1)"), "sqrt(x^2 + 1)*(3*x^4 - 4*x^2 + 8)/15");
+    everywhere("sqrt(x^2+2*x+5)");
+    everywhere("1/(x^2+1)^(5/2)");
+    everywhere("1/((x-1)*sqrt(x^2+1))");
+    everywhere("sqrt(x^2+x+1)/x");
+}
+
+#[test]
+fn trig_substitution_secant_on_both_sides() {
+    assert_eq!(everywhere("sqrt(x^2-1)"), "(x*sqrt(x^2 - 1) - ln(abs(x + sqrt(x^2 - 1))))/2");
+    assert_eq!(everywhere("1/sqrt(x^2-1)"), "ln(abs(x + sqrt(x^2 - 1)))");
+    // the classic trap: asec x is right only for x > 1
+    assert_eq!(everywhere("1/(x*sqrt(x^2-1))"), "atan(sqrt(x^2 - 1))");
+    assert_eq!(everywhere("sqrt(x^2-1)/x"), "-atan(sqrt(x^2 - 1)) + sqrt(x^2 - 1)");
+    everywhere("1/((x-2)*sqrt(x^2-1))");
+    everywhere("1/(x-1/2)/sqrt(x^2-1)");
+    everywhere("x^2/(x^2-2)^(3/2)");
+    everywhere("sqrt(4*x^2-9)");
+    everywhere("sqrt(x^2-1)/(x-1)");
+    everywhere("1/(x^2-1)^(3/2)");
+}
+
+#[test]
+fn trig_substitution_with_a_letter() {
+    assert_eq!(everywhere("1/sqrt(a^2-x^2)"), "asin(x/abs(a)) {a ≠ 0}");
+    for text in [
+        "sqrt(a^2-x^2)",
+        "1/(a^2+x^2)^(3/2)",
+        "x^2*sqrt(a^2+x^2)",
+        "sqrt(x^2-a^2)",
+        "sqrt(x^2-a^2)/x",
+        "1/(x^2*sqrt(a^2-x^2))",
+    ] {
+        // (Canon may write the condition as abs(a) ≠ 0)
+        assert!(everywhere(text).contains("≠ 0}"), "{text}");
+    }
+}
+
+#[test]
+fn inverse_functions_by_parts() {
+    assert_eq!(everywhere("asinh(x)"), "x*asinh(x) - sqrt(x^2 + 1)");
+    assert_eq!(everywhere("acosh(x)"), "x*acosh(x) - sqrt(x^2 - 1)");
+    everywhere("x*asin(x)");
+    everywhere("x*asinh(x)");
+}
+
+#[test]
+fn trig_substitution_leaves_earlier_answers() {
+    assert_eq!(everywhere("1/sqrt(1-x^2)"), "asin(x)");
+    assert_eq!(everywhere("1/sqrt(1+x^2)"), "asinh(x)");
+    assert_eq!(everywhere("x*sqrt(1-x^2)"), "-sqrt(-x^2 + 1)^3/3");
+}
+
+#[test]
+fn trig_substitution_is_the_step() {
+    for (text, step) in [
+        ("sqrt(4-x^2)", "trig substitution x = 2*sin(theta)"),
+        ("1/(1+x^2)^(3/2)", "trig substitution x = tan(theta)"),
+        ("sqrt(x^2-1)", "trig substitution x = sec(theta)"),
+        ("sqrt(x^2+2*x+5)", "trig substitution x = 2*tan(theta) - 1"),
+        ("sqrt(a^2-x^2)", "trig substitution x = sin(theta)*abs(a)"),
+    ] {
+        assert_eq!(antiderivative(&p(text), "x").unwrap().steps[0].to_string(), step);
+    }
+}
+
+#[test]
+fn trig_substitution_refuses_what_it_cannot() {
+    // a quadratic below that's neither linear nor the root's, a quartic under the root, a
+    // letter beside another factor, and past the degree
+    for text in [
+        "1/((x^2+1)*sqrt(x^2+4))",
+        "sqrt(1-x^4)",
+        "sqrt(a^2-x^2)/(x-1)",
+        "sqrt(x^2-a)",
+        "x^40*sqrt(1-x^2)",
+        "sqrt(1-x^2)^25",
+    ] {
+        assert!(antiderivative(&p(text), "x").is_err(), "{text}");
+    }
+}
+
+#[test]
+fn definite_integrals_of_roots_of_quadratics() {
+    for (f, lo, hi, value) in [
+        ("sqrt(1-t^2)", "0", "1", "pi/4"),
+        ("sqrt(1-t^2)", "-1", "1", "pi/2"),
+        ("sqrt(1-t^2)", "-1", "0", "pi/4"),
+        ("sqrt(4-t^2)", "-2", "2", "2*pi"),
+        ("sqrt(2*t-t^2)", "0", "2", "pi/2"),
+        ("sqrt(3-2*t-t^2)", "-3", "1", "2*pi"),
+        ("asin(t)", "0", "1", "pi/2 - 1"),
+        ("1/(1+t^2)^(3/2)", "0", "1", "sqrt(2)/2"),
+    ] {
+        let line = format!("integrate({f}, t, {lo}, {hi})");
+        assert_eq!(p(&line).to_string(), value, "{line}");
+    }
+    // past where the root has a value, and improper: still numeric
+    for f in ["integrate(sqrt(1-t^2), t, 0, 2)", "integrate(1/sqrt(1-t^2), t, 0, 1)"] {
+        assert!(matches!(p(f), Expr::Integrate { .. }), "{f}");
+    }
+}

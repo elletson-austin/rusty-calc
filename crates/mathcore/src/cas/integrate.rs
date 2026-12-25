@@ -15,6 +15,7 @@
 //! ∫ P·eˣ, ∫ P·ln x, …     by parts
 //! ∫ P·sin²x, ∫ sin²2x·cos 3x  a sum of single sines and cosines (I2, `trig_sum`)
 //! ∫ P·sec²x, ∫ P·tan²x    by parts, G = ∫ of the trig powers
+//! ∫ R·√(quadratic)^h      trig substitution, h odd (`trig_substitution`)
 //! ∫ p/q, any              the Risch algorithm's rational case (I3c, `risch::rational`)
 //! ```
 //!
@@ -31,10 +32,14 @@
 mod definite;
 mod one_base;
 mod substitution;
+mod trig_substitution;
 
 pub use definite::definite;
 use one_base::{cbrt_power_rule, linear_root, one_base};
 use substitution::{candidates, replace, written_in};
+use trig_substitution::trig_substitution;
+
+use std::collections::BTreeMap;
 
 use crate::cas::apart::apart;
 use crate::cas::calculus::{diff, expand_calculus, fresh_name, substitute};
@@ -49,7 +54,7 @@ use crate::cas::simplify::simplify;
 use crate::cas::trig_integrals::{MAX_TRIG_PARTS_DEGREE, product_to_sum, trig_power, trig_sum};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Constant, Expr, Func, Var, children, free_vars, size};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Var, children, free_vars, size};
 use crate::lang::number::Number;
 use crate::lang::verdict::{CantTell, Verdict};
 
@@ -97,6 +102,9 @@ pub enum Step {
     /// Powers and products of sines and cosines written as a sum of single ones, then each
     /// term, by parts when a polynomial multiplies them.
     TrigSum { by_parts: bool },
+    /// A rational function of x and an odd power of a quadratic's root: the substitution
+    /// x = `to`, in θ (x = 2·sin θ).
+    TrigSubstitution { x: Var, to: Expr },
     /// A rational function by the Risch algorithm's rational case (I3c): Hermite reduction,
     /// then Lazard–Rioboo–Trager, written with real ln and atan.
     Risch,
@@ -120,6 +128,7 @@ impl std::fmt::Display for Step {
                 f.write_str("powers and products of sines and cosines as a sum, then each term")?;
                 f.write_str(if *by_parts { " by parts" } else { "" })
             }
+            Step::TrigSubstitution { x, to } => write!(f, "trig substitution {} = {to}", x.as_str()),
             Step::Risch => f.write_str("the Risch algorithm (Hermite reduction, then the log part)"),
         }
     }
@@ -326,6 +335,9 @@ impl Integrator {
         if let Some(found) = self.attempt(|_| sum_of_waves(factors, x, false)) {
             return Some(found);
         }
+        if let Some(found) = self.attempt(|_| trig_substitution(factors, x)) {
+            return Some(found);
+        }
         if !self.risch {
             return None;
         }
@@ -422,7 +434,7 @@ impl Integrator {
 
     /// By parts. Tabular for a polynomial P times eˣ, aˣ, sin, cos, sinh or cosh of a linear
     /// argument: ∫ P·g = Σ (−1)ᵏ P⁽ᵏ⁾·Gₖ₊₁, Gⱼ the j-th antiderivative of g. For a
-    /// polynomial P (perhaps 1) times ln, atan, asin, acos or atanh of anything: u is that,
+    /// polynomial P (perhaps 1) times a logarithm or an inverse function of anything: u is that,
     /// dv = P dx, so ∫ = u·Q − ∫ Q·u′ with Q = ∫ P.
     fn parts(&mut self, factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
         let (special, rest): (Vec<&Factor>, Vec<&Factor>) =
@@ -698,9 +710,22 @@ fn is_trig(g: &Expr) -> bool {
     matches!(g, Expr::Call(Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot, _))
 }
 
-/// Whether g is a function by-parts takes as u: ln, atan, asin, acos, atanh.
+/// Whether g is a function by-parts takes as u: ln, atan, asin, acos, atanh, asinh, acosh.
 fn is_inverse(g: &Expr) -> bool {
-    matches!(g, Expr::Call(Func::Ln | Func::Log | Func::Atan | Func::Asin | Func::Acos | Func::Atanh, _))
+    matches!(
+        g,
+        Expr::Call(
+            Func::Ln
+                | Func::Log
+                | Func::Atan
+                | Func::Asin
+                | Func::Acos
+                | Func::Atanh
+                | Func::Asinh
+                | Func::Acosh,
+            _
+        )
+    )
 }
 
 /// √r: a fraction when r is a square (√(9/4) = 3/2), else `sqrt(r)`.

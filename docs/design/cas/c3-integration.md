@@ -439,3 +439,39 @@ Compared on random integrands made of powers of e, π, 2, 3, 1/2 and 2π: about 
 now that wasn't (∫x/2ˣ, ∫√(2/eˣ)), about 1 in 100 000 the other way. Those are roots of a
 quotient of two powers (`sqrt(2^(-x)/e^(x + 1))^3`) or have several odd constants, and say
 "can't tell". No answer was wrong.
+
+## Trig substitution, as built (2026-12-25)
+
+`cas/integrate/trig_substitution.rs`: ∫ R(x)·√Q^h for h odd (positive or negative), Q a
+quadratic with number coefficients that isn't a perfect square, R rational. All three forms:
+x = m + s·sin θ, tan θ, sec θ after completing the square. `Step::TrigSubstitution` says
+which ("trig substitution x = 2*sin(theta)").
+
+**The answer isn't computed through θ.** It comes from the reduction the θ-integrals amount
+to, in x (the module's doc comment has the formulas): T·y by undetermined coefficients, then
+∫1/y (asin, asinh, ln|x + y|), ∫1/((x − r)y) (ln, atan or asin) and ∫(αx + β)/(Qⁿy)
+(algebraic). So no trig of an inverse trig is left to rewrite, and sec θ's sign can't be
+lost: every formula holds on all of the integrand's domain. ∫1/(x√(x² − 1)) is
+atan(√(x² − 1)).
+
+- **Where it sits:** last but the Risch algorithm, so the table, u-substitution and
+  `one_base` answer what they did before (`x*sqrt(1-x^2)` is unchanged).
+- **R's denominator** may have rational roots and powers of Q. 1/((x² + 1)√(x² + 4)) is
+  refused (the textbook's x = tan θ there leaves a trig integral outside `trig_integrals`).
+- **A letter:** Q = ±x² + a² with R a power of x, by x = |a|·t: asin(x/abs(a)) {a ≠ 0}.
+  Other letters (x² − a, (ax)² + 1, a second factor beside a letter) aren't taken.
+- **Bounds:** R's numerator and denominator, with Q^((h+1)/2) in them, have degree ≤ 24
+  (`MAX_TRIG_SUBSTITUTION_DEGREE`), and |h| ≤ 24.
+- **By parts:** asinh and acosh are taken as u now (asin and acos already were), so
+  `asinh(x)`, `x*asin(x)`, `acosh(x)` are found.
+- **Definite integrals:** two things stopped them, both fixed in `definite.rs`. F(b) − F(a)
+  left asin(1) (now written out from the same table as atan), and 2t − t² ≥ 0 isn't
+  decided over [0, 2] by intervals that take each t on its own: a quadratic is now written
+  a(t − m)² + k first. ∫ 1/√(1 − t²) from 0 to 1 is improper and stays numeric.
+- **Still numeric:** ∫₃⁴ √(t² − 4t + 3), where F's ln|t − 2 + y| isn't shown away from 0
+  by intervals.
+- **Cost:** a dozen and a half hopeless inputs, debug: 16.3 ms in all before, about the
+  same after for those still refused.
+- **Tests:** `tests/integrate.rs` (each answer checked across the whole domain, both sides
+  of sec's gap); property `roots_of_quadratics_differentiate_back` (all three forms, with a
+  pole); stress `trig_substitution_at_the_bounds`.

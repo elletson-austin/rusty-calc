@@ -1,12 +1,13 @@
 //! The exact definite integral (C3, decision 5; docs/design/cas/c3-integration.md): F(b) −
 //! F(a) where f and F are sure to be continuous from a to b.
 
-use super::{antiderivative_verdict, depends_on, replace, var};
+use super::{add, antiderivative_verdict, depends_on, mul, poly_in, power_of, rational, replace, var};
 use crate::cas::calculus::substitute;
 use crate::cas::canon::{Canon, Piece};
 use crate::cas::enclose;
 use crate::cas::isolate::isolate;
 use crate::cas::simplify::{condition_of, simplify};
+use crate::exact::Rational;
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Var, children, free_vars};
 use crate::lang::verdict::{CantTell, Verdict};
 
@@ -19,7 +20,7 @@ use crate::lang::verdict::{CantTell, Verdict};
 /// one that can't jump (`root_sums_continuous`). And the answer must be defined everywhere
 /// (∫₀¹ sin(x·t) dt = (1 − cos x)/x is right only for x ≠ 0, where the integral is 0 at
 /// x = 0). Can't tell otherwise, and why (O9a, O9f A): the caller keeps the user's integral,
-/// computed numerically. An atan at a textbook angle is written out (atan(1) = π/4). Never
+/// computed numerically. An atan or asin at a textbook angle is written out (atan(1) = π/4). Never
 /// "none": a definite integral of a continuous function has a value, found or not.
 #[must_use]
 pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
@@ -63,7 +64,7 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
         (Err(e), _) | (_, Err(e)) => return Verdict::CantTell(CantTell::outside_scope(e.message)),
     };
     let exact = simplify(&Expr::bin(BinOp::Sub, at_hi, at_lo)).to_expr();
-    let written = atan_values(&exact);
+    let written = inverse_values(&exact);
     let exact = if written == exact { exact } else { simplify(&written).to_expr() };
     if defined_everywhere(&exact) {
         Verdict::exact(exact)
@@ -103,33 +104,35 @@ fn without_root_sums(e: &Expr) -> Expr {
     e.with_children(parts.into_iter().map(without_root_sums).collect())
 }
 
-/// `e` with each atan of a constant at a textbook angle written as that multiple of π.
-fn atan_values(e: &Expr) -> Expr {
+/// `e` with each atan or asin of a constant at a textbook angle written as that multiple
+/// of π.
+fn inverse_values(e: &Expr) -> Expr {
     let parts = children(e);
     if parts.is_empty() {
         return e.clone();
     }
-    let e = e.with_children(parts.into_iter().map(atan_values).collect());
-    if let Expr::Call(Func::Atan, v) = &e
+    let e = e.with_children(parts.into_iter().map(inverse_values).collect());
+    if let Expr::Call(inverse @ (Func::Atan | Func::Asin), v) = &e
         && free_vars(v).is_empty()
-        && let Some(value) = atan_value(v)
+        && let Some(found) = angle(if *inverse == Func::Atan { Func::Tan } else { Func::Sin }, v)
     {
-        return value;
+        return found;
     }
     e
 }
 
-/// atan(v) as r·π, where `isolate`'s table of textbook angles knows v: the u with
-/// tan u = v that undoing gives is atan(v) + nπ, taken at n = 0. `None` when it stays atan.
-fn atan_value(v: &Expr) -> Option<Expr> {
+/// atan(v) or asin(v) as r·π, where `isolate`'s table of textbook angles knows v: the u with
+/// f(u) = v that undoing gives first is the inverse function's value + a whole number of
+/// periods, taken at none. `None` when it stays an inverse function.
+fn angle(f: Func, v: &Expr) -> Option<Expr> {
     let unknown = "u";
-    let found = isolate(&Expr::call(Func::Tan, var(unknown)), v, unknown).ok()??;
+    let found = isolate(&Expr::call(f, var(unknown)), v, unknown).ok()??;
     let case = found.cases.first()?;
     let root = substitute(&case.root, found.integer.as_deref()?, &Expr::int(0)).ok()?;
     let root = simplify(&root).to_expr();
     let mut stack = vec![&root];
     while let Some(part) = stack.pop() {
-        if matches!(part, Expr::Call(Func::Atan, _)) {
+        if matches!(part, Expr::Call(Func::Atan | Func::Asin, _)) {
             return None;
         }
         stack.extend(children(part));
@@ -166,5 +169,24 @@ fn varying_pieces(e: &Expr) -> Option<Vec<Piece>> {
 fn defined_between(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
     let Some(pieces) = varying_pieces(f) else { return false };
     let conditions: Option<Vec<Condition>> = pieces.iter().map(condition_of).collect();
-    conditions.is_some_and(|conditions| enclose::holds_between(&conditions, t, lo, hi))
+    conditions.is_some_and(|conditions| {
+        let conditions: Vec<Condition> = conditions.into_iter().map(|c| completed_square(c, t)).collect();
+        enclose::holds_between(&conditions, t, lo, hi)
+    })
+}
+
+/// A comparison's quadratic sides written a·(t − m)² + k. The intervals take each t on its
+/// own, so 2t − t² ≥ 0 isn't decided over [0, 2] (they give [−4, 4]); with t written once
+/// it is, its ends included (what √(2t − t²) needs).
+fn completed_square(condition: Condition, t: &str) -> Condition {
+    let Condition::Compare { sides, ops } = condition else { return condition };
+    let square = |side: &Expr| -> Option<Expr> {
+        let p = poly_in(side, t)?;
+        let [_, b, a] = p.coeffs() else { return None };
+        let m = (-b).checked_div(&a.checked_mul(&Rational::integer(2))?)?;
+        let from_m = add(var(t), rational(-&m));
+        Some(add(mul(rational(a.clone()), power_of(from_m, 2)), rational(p.eval(&m)?)))
+    };
+    let sides = sides.into_iter().map(|side| square(&side).unwrap_or(side)).collect();
+    Condition::Compare { sides, ops }
 }

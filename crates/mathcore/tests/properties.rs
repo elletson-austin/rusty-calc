@@ -5175,3 +5175,52 @@ proptest! {
         prop_assert!(closed.to_string().contains("sum("), "sin(k) from {lo} to n: expected no closed form, got {closed}");
     }
 }
+
+// ---- trig substitution (cas/integrate/trig_substitution.rs) -------------------
+
+proptest! {
+    /// ∫ P(x)·√(a(x − m)² + k)^h, h odd, perhaps over a power of x − r, is found for all
+    /// three signs of a and k (sin, tan, sec), and differentiates back to the integrand on
+    /// every piece of its domain: both ends of √(u² − s²), and both sides of r.
+    #[test]
+    fn roots_of_quadratics_differentiate_back(
+        c in prop::collection::vec(-3i64..4, 1..5),
+        form in 0usize..3,
+        a in 1i64..4, k in 1i64..5, m in -2i64..3,
+        h in prop::sample::select(vec![-5i64, -3, -1, 1, 3, 5]),
+        pole in 0i64..3, r in -3i64..4,
+        at in prop::collection::vec(0.02f64..0.98, 4),
+    ) {
+        let (a_sign, k_sign) = [(-1, 1), (1, 1), (1, -1)][form];
+        let (a_of, k_of) = (a_sign * a, k_sign * k);
+        let terms: Vec<String> = c.iter().enumerate().map(|(n, c)| format!("({c})*x^{n}")).collect();
+        let q = format!("(({a_of})*(x - ({m}))^2 + ({k_of}))");
+        let text = format!("({})*sqrt({q})^({h})/(x - ({r}))^{pole}", terms.join(" + "));
+        let f = parse(&text).unwrap();
+        let found = mathcore::antiderivative(&f, "x").map_err(|e| TestCaseError::fail(e.message))?;
+        let back = diff(&found.result, "x").unwrap();
+        let (f_at, back_at) = (compile(&f, &["x"]).unwrap(), compile(&back, &["x"]).unwrap());
+        let value = compile(&found.result, &["x"]).unwrap();
+        let s = (f64::from(k as i32) / f64::from(a as i32)).sqrt();
+        for u in &at {
+            for side in [-1.0, 1.0] {
+                // inside (−s, s), anywhere, or outside it
+                let from_m = match form {
+                    0 => side * u * s,
+                    1 => side * u * 4.0,
+                    _ => side * (s + 0.01 + u * 3.0),
+                };
+                let x = f64::from(m as i32) + from_m;
+                if pole > 0 && (x - f64::from(r as i32)).abs() < 0.05 {
+                    continue;
+                }
+                let expected = f_at.eval(&[x]);
+                let got = back_at.eval(&[x]);
+                prop_assert!(expected.is_finite() && value.eval(&[x]).is_finite(),
+                    "∫ {} = {} has no value at {}", f, found.result, x);
+                prop_assert!((got - expected).abs() <= 1e-6 * (1.0 + expected.abs()),
+                    "∫ {} = {}: {} vs {} at {}", f, found.result, got, expected, x);
+            }
+        }
+    }
+}

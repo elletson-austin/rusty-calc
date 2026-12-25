@@ -2517,3 +2517,45 @@ fn closed_forms_of_nested_sums_are_bounded() {
         assert!(!simplified.is_empty(), "{shown}");
     }
 }
+
+#[test]
+fn trig_substitution_at_the_bounds() {
+    // the longest answers on a 1 MB stack (and their derivatives), with a letter too; past
+    // the degree it's not found, quickly
+    for text in [
+        "x^24/sqrt(1 - x^2)",
+        "x^22*sqrt(x^2 - 1)",
+        "1/sqrt(x^2 + 1)^23",
+        "1/sqrt(x^2 - 1)^23",
+        "1/(x^24*sqrt(x^2 + 1))",
+        "1/((x - 3)^12*(x + 5)^12*sqrt(x^2 + x + 1))",
+        "x^20*sqrt(a^2 + x^2)",
+        "1/(x^20*sqrt(x^2 - a^2))",
+        "x^12*sqrt(1 - 10^300*x^2)",
+    ] {
+        let line = format!("integrate({text}, x)");
+        let answered = on_small_stack(60, move || {
+            let found = parse(&line).ok()?;
+            diff(&found, "x").ok().map(|d| size(&d))
+        });
+        assert!(answered.is_some(), "{text}");
+    }
+    for text in [
+        "x^25/sqrt(1 - x^2)",
+        "sqrt(1 - x^2)^25",
+        "1/(x^25*sqrt(x^2 + 1))",
+        "x^1000000*sqrt(1 - x^2)",
+        "sqrt(1 - x^2)^1000001",
+        "(x + 1)^1000000/sqrt(x^2 + 1)",
+        "((x^2 + 1)^900 + 1)^900*sqrt(x^2 + 3)",
+    ] {
+        let line = format!("integrate({text}, x)");
+        let refused = on_small_stack(60, move || parse(&line).is_err());
+        assert!(refused, "{text}");
+    }
+    // big numbers: found or not, but stopping
+    for text in ["1/((x - 10^10)^8*sqrt(x^2 - 10^20 - 1))", "1/((x - 10^100)^8*sqrt(x^2 - 10^200 - 1))"] {
+        let line = format!("integrate({text}, x)");
+        let _ = on_small_stack(60, move || parse(&line).is_ok());
+    }
+}
