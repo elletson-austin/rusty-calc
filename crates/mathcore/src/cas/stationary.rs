@@ -47,7 +47,7 @@ use crate::cas::resultant::resultant_canon;
 use crate::cas::simplify::simplify;
 use crate::cas::solve::{equation_solutions, unguarded};
 use crate::lang::error::MathError;
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, free_vars};
+use crate::lang::expr::{Condition, Expr, free_vars};
 use crate::lang::verdict::{CantTell, Methods, Reason, Stop, Stopped};
 
 /// The most factors each of p and q may have (so at most the square of it pairs).
@@ -146,8 +146,8 @@ fn too_big() -> Stop {
 }
 
 /// The irreducible factors of `e`'s numerator that can be 0 (none that are a number, and not
-/// e^u): their product's zeros are `e`'s. An error when `e` is 0 everywhere (a curve), more than
-/// `MAX_FACTORS`, or isn't exact.
+/// a power that is 0 nowhere, e^u): their product's zeros are `e`'s. An error when `e` is 0
+/// everywhere (a curve), more than `MAX_FACTORS`, or isn't exact.
 fn factors(e: &Expr) -> Stopped<Vec<Expr>> {
     factors_unless_zero(e)?.ok_or_else(|| {
         CantTell::outside_scope("an equation that holds everywhere: a curve of solutions").into()
@@ -167,7 +167,7 @@ fn factors_unless_zero(e: &Expr) -> Stopped<Option<Vec<Expr>>> {
     let mut found = Vec::new();
     for factor in factors_of(&top).ok_or_else(too_big)? {
         let expr = factor.to_expr().ok_or_else(too_big)?;
-        if !free_vars(&expr).is_empty() && !never_zero(&expr) {
+        if !free_vars(&expr).is_empty() && !factor.is_never_zero() {
             found.push(expr);
         }
     }
@@ -175,12 +175,6 @@ fn factors_unless_zero(e: &Expr) -> Stopped<Option<Vec<Expr>>> {
         return Err(CantTell::too_costly("too many factors to solve exactly").into());
     }
     Ok(Some(found))
-}
-
-/// e^u, which is 0 nowhere.
-fn never_zero(e: &Expr) -> bool {
-    matches!(e, Expr::Call(Func::Exp, _))
-        || matches!(e, Expr::Bin(BinOp::Pow, base, _) if **base == Expr::Const(Constant::E))
 }
 
 fn mentions_var(e: &Expr, v: &str) -> bool {

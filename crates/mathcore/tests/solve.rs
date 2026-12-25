@@ -199,6 +199,22 @@ fn exponentials_in_any_base() {
 }
 
 #[test]
+fn a_factor_that_is_never_zero_drops_out() {
+    assert_eq!(solved("x/e^x = 0, x"), "x = 0");
+    assert_eq!(solved("x*e^(-x) = 0, x"), "x = 0");
+    assert_eq!(solved("(1 - x)*e^(-x) = 0, x"), "x = 1");
+    assert_eq!(solved("x*e^x + e^x = 0, x"), "x = -1");
+    assert_eq!(solved("2^x*(x^2 - 2) = 0, x"), "x = -sqrt(2) or x = sqrt(2)");
+    assert_eq!(solved("5*x^2/3^(x/2) = 0, x"), "x = 0");
+    assert_eq!(solved("x*pi^x/(2*pi)^(x^2) = 0, x"), "x = 0");
+    assert_eq!(solved("(x^2 + 1)/2^x = 0, x"), "no real solutions; in ℂ: x = -i or x = i");
+    assert_eq!(solved("e^(-x)/(2*e^x + 1) = 0, x"), "no solutions");
+    // where it's defined still counts, and a base that may be 0 stays
+    assert_eq!(solved("x*e^(1/x) = 0, x"), "no solutions");
+    assert_eq!(refused("x*a^x = 0, x"), "solve can't solve x*a^x = 0 exactly yet");
+}
+
+#[test]
 fn no_real_value() {
     // sqrt and |u| are never negative, in ℂ too
     assert_eq!(undone("sqrt(x) = -1, x"), "no solutions");

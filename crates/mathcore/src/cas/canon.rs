@@ -212,6 +212,26 @@ impl Canon {
         (is_zero(&self.constant) && product.0.keys().all(atom_is_positive)).then(|| sign(coefficient))?
     }
 
+    /// Whether this is a power that is 0 nowhere it's defined, real or not: bᵘ for a known
+    /// positive b, eᵘ. An equation can lose such a factor (`x*e^(-x) = 0` is x = 0).
+    pub(crate) fn is_never_zero(&self) -> bool {
+        lone_atom(self).is_some_and(|a| match a {
+            Atom::Pow(base, _) => known_positive(base),
+            Atom::Call(Func::Exp, _) => true,
+            Atom::Num(_)
+            | Atom::Parity(_)
+            | Atom::Const(_)
+            | Atom::Var(_)
+            | Atom::Call(..)
+            | Atom::Call2(..)
+            | Atom::Group(_)
+            | Atom::Diff(..)
+            | Atom::Integrate { .. }
+            | Atom::RootSum { .. }
+            | Atom::Analysis(..) => false,
+        })
+    }
+
     /// Whether this is known not to be a real number (C4b): a + b·i with a and b real, a's
     /// sign known exactly and b known not to be 0 (`(1 - sqrt(3)*i)/2`, `i - 2`). So it
     /// isn't 0, and no comparison holds of it. False when that isn't known.

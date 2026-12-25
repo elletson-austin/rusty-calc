@@ -28,7 +28,7 @@ use std::cmp::Ordering;
 
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
-use crate::cas::factor::over_one_denominator;
+use crate::cas::factor::{over_one_denominator, without_never_zero};
 use crate::cas::isolate::coefficients::{coefficients_of, is_zero, without_number};
 use crate::cas::isolate::isolate;
 use crate::cas::poly::Poly;
@@ -122,6 +122,8 @@ pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Stopped<Solutions>
     let conditions = domain(&difference).ok_or_else(too_big)?;
     let canon = Canon::of(&difference).ok_or_else(too_big)?;
     let (top, _) = over_one_denominator(&canon).ok_or_else(too_big)?;
+    // x/e^x is x·e^(-x), 0 where x is
+    let top = without_never_zero(top).ok_or_else(too_big)?;
     if top.term_views().iter().any(|(n, _)| !n.is_exact()) {
         return Err(CantTell::outside_scope("solve needs exact numbers (numeric roots are for later)").into());
     }

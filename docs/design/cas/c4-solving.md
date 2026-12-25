@@ -1040,3 +1040,18 @@ sometimes assembled from fewer, found pieces internally).
 `distinct_and_equal_degree_split_a_product_of_known_pieces`; property
 `a_product_of_cubics_in_one_parameter_is_found` (properties.rs, 20,000 cases); stress
 `factors_of_degree_three_and_up_with_parameters_are_bounded`.
+
+## Factors that are never 0, as built (2026-12-25)
+
+`solve(x/e^x = 0)` was refused for a day: one form for powers of a base (c1-canon.md) writes
+`1/e^x` as `e^(-x)`, a factor on top where it had been a denominator, and x in two places is
+no polynomial. The comparison with the version before had looked at integrals, not at `solve`.
+`solve_plain` now drops the factors all terms share that are 0 nowhere (`factor.rs`,
+`without_never_zero`; `Canon::is_never_zero`: a power of a known positive base), so
+`(1 - x)*e^(-x) = 0` and `x*e^x + e^x = 0`, never solved before, are too. The exact critical
+points had this for powers of e alone; both use the one helper now.
+
+On random equations with powers of e, π, 2, 3 and 1/2, against the version before that form:
+about 1 in 3 500 is still lost, 1 in 35 newly solved. What's left is a fraction in eˣ
+(`e^(-x)/(e^(-x) + 5) = 2`) and a coefficient that joins the power (`(e - x)*e^(-x)`):
+a polynomial in eˣ, C4n.

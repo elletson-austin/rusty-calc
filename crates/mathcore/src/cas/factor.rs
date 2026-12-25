@@ -205,6 +205,15 @@ pub(crate) fn cleared(views: &[TermView], denominators: &[(Canon, i64)]) -> Opti
     Canon::sum(&parts)
 }
 
+/// `n` without the factors all its terms share that are 0 nowhere (`Canon::is_never_zero`):
+/// 0 exactly where `n` is, and `x²·e^(-x)` is a polynomial in x. `None` when that's too big.
+pub(crate) fn without_never_zero(n: Canon) -> Option<Canon> {
+    let views = n.term_views();
+    let shared: Vec<(Canon, i64)> =
+        lowest_powers(&views).into_iter().filter(|(f, _)| f.is_never_zero()).map(|(f, k)| (f, -k)).collect();
+    if shared.iter().all(|&(_, k)| k == 0) { Some(n) } else { cleared(&views, &shared) }
+}
+
 /// Each factor that appears in any term, with its lowest power over all terms (0 where a
 /// term doesn't have it).
 pub(crate) fn lowest_powers(views: &[TermView]) -> BTreeMap<Canon, i64> {
