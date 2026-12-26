@@ -379,6 +379,29 @@ fn divides_by_zero(e: &Expr) -> bool {
     here || crate::lang::expr::children(e).into_iter().any(divides_by_zero)
 }
 
+/// Whether some divisor in `e` is 0 wherever it has a value: 1 − 1^1, or x − e^(ln x), which
+/// `simplify` leaves and the tower reads as 0. By floats, so 0 to the rounding its biggest
+/// term allows: a check of "it divides by zero" that doesn't use the tower.
+fn divisor_is_zero(e: &Expr) -> bool {
+    let divisor = if let Expr::Bin(BinOp::Div, _, b) = e {
+        Some(&**b)
+    } else if let Expr::Bin(BinOp::Pow, b, p) = e
+        && matches!(&**p, Expr::Num(n) if n.is_negative())
+    {
+        Some(&**b)
+    } else {
+        None
+    };
+    let zero = |b: &Expr| {
+        let value = compile(b, &["x"]).unwrap();
+        [-2.9, -1.3, -0.4, 0.7, 1.9, 5.3].into_iter().all(|x| {
+            let v = value.eval(&[x]);
+            !v.is_finite() || v.abs() <= 1e-12 * magnitude(b, x)
+        })
+    };
+    divisor.is_some_and(zero) || crate::lang::expr::children(e).into_iter().any(divisor_is_zero)
+}
+
 /// D of `text` given to the Risch algorithm: never "none", and what's found differentiates
 /// back (the property below, for one symbol and for two).
 fn never_none_for_a_derivative(text: &str) -> Result<(), TestCaseError> {
@@ -410,6 +433,9 @@ fn never_none_for_a_derivative(text: &str) -> Result<(), TestCaseError> {
                     same_values(&f, &back, &format!("∫ {f} = {found}"));
                 }
             }
+        }
+        Err(Undecided::DivisionByZero) => {
+            prop_assert!(divisor_is_zero(&f), "∫ {} (D of {}): no divisor in it is 0 everywhere", f, text);
         }
         Err(why) => prop_assert!(
             matches!(why, Undecided::TooBig | Undecided::Relation),
@@ -460,17 +486,32 @@ proptest! {
             Ok((levels, t)) => {
                 same_values(&f, &to_expr(&levels, &t), &text); // some are defined only past ±3
             }
-            // said only of a function with no value anywhere: x/(1 − 1^1)
             Err(Undecided::DivisionByZero) => {
-                let f = compile(&f, &["x"]).unwrap();
-                let value = [-2.9, -1.3, -0.4, 0.7, 1.9, 5.3].into_iter().find(|&x| f.eval(&[x]).is_finite());
-                prop_assert!(value.is_none(), "{}: divides by zero, but has a value at {:?}", text, value);
+                prop_assert!(divisor_is_zero(&f), "{}: no divisor in it is 0 everywhere", text);
             }
             Err(why) => prop_assert!(
-                matches!(why, Undecided::Constant(_) | Undecided::Root | Undecided::Relation | Undecided::TooBig),
+                matches!(
+                    why,
+                    Undecided::Constant(_)
+                        | Undecided::LnOf(_)
+                        | Undecided::AtanOf(_)
+                        | Undecided::Root
+                        | Undecided::Relation
+                        | Undecided::TooBig
+                ),
                 "{}: {}", text, why
             ),
         }
+    }
+}
+
+#[test]
+fn a_divisor_that_is_zero_everywhere_is_told_from_one_that_is_not() {
+    for zero in ["x/(1 - 1^1)", "e^ln(x)/(x - e^ln(x))", "1 + (x - x)^(-2)"] {
+        assert!(divisor_is_zero(&parse(zero).unwrap()), "{zero}");
+    }
+    for other in ["1/x", "x/(x - 1)", "1/(e^x - x)", "1/(x - x + 1e-9)", "x^(-2)", "x - x"] {
+        assert!(!divisor_is_zero(&parse(other).unwrap()), "{other}");
     }
 }
 

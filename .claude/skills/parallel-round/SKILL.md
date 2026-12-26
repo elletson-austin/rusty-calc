@@ -141,6 +141,7 @@ cargo clippy --all-targets --all-features -- -D warnings 2>&1 | tail -1 && cargo
 cargo fmt --check
 cargo test --workspace --all-features 2>&1 | grep -E "^error|FAILED|panicked|test result: F"
 PROPTEST_CASES=20000 cargo test --release --test properties 2>&1 | grep -E "^error|test result|FAILED|Test failed"   # 6–11 min
+PROPTEST_CASES=20000 cargo test --release -p mathcore --lib 2>&1 | grep -E "^error|test result|FAILED|Test failed"   # 1 min: risch_checks' properties, which the line above doesn't run (round 30: three gaps found only here)
 # the derivative paths' benchmark (decision 6, derivatives.md "D2 as built"): compare with the
 # recorded numbers; a row of the path table changes when its winner does (record it there)
 git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD

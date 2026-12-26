@@ -13,3 +13,5 @@ cc 2cd7e1c84d68b70df984f79c96d23497c35a53ad76bde6f2521a03bbe04b4755 # shrinks to
 cc 85f1f7aa559595d96c353c79e4793048c299a579950901b5cfef764027166266 # shrinks to text = "((x) + (1)) + ((atan(x))*e^(atan(x)))"
 cc 4e415b271b8dce634beabd2b4fa44cf2af7d517f677e01d575a0b5e37e66782c # shrinks to text = "(((1) + (x)) + ((x) / ((e^(x^3 - x)) - (e^(x^3 - x))))) * (1/(e^(x^3 - x) + 2))"
 cc 7d3ed7e718994b8d684c2279c42c6eb4bdbb2f2b1f94d118939695520013403c # shrinks to text = "(x) / ((1) - ((1)^1))"
+cc f34c549ece7a25c81e4756fd3571f173a9c03d9ffda68ed3fb8834f1329b13a2 # shrinks to text = "ln((x) * ((x) - (x)))"
+cc 7eedc753794c08804492fde6860ed21403a6f675b27dc4ac78ed67764a250932 # shrinks to text = "(((x) / ((e^(ln(x))) - (x)))^1) * (e^(ln(x)))"
