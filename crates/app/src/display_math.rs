@@ -300,9 +300,8 @@ fn equilibria_rows(listed: &EquilibriaList, shown: &Shown) -> Vec<Math> {
                     parts.push(text(&document::equilibria_rows::kind_words(outcome.kind)));
                     parts.push(text(", "));
                     match &outcome.eigen {
-                        Eigenvalues::Exact(eigen) => {
+                        Eigenvalues::Exact(values) => {
                             parts.extend([lambda(), Math::atom(AtomKind::Relation, "=")]);
-                            let values = document::equilibria_rows::eigenvalues(eigen);
                             for (k, value) in values.iter().enumerate() {
                                 if k > 0 {
                                     parts.push(text(", "));

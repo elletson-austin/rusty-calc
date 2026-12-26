@@ -181,6 +181,32 @@ fn square_roots_and_square_parts() {
     assert_eq!(n_big.square_part(), Some((two_to(50), n(6))));
 }
 
+/// Square parts beside every square tried in turn, and where the prime squared is past the
+/// divisors tried.
+#[test]
+fn square_parts_are_the_largest() {
+    for v in 1i64..=5000 {
+        let k = (1..=71i64).rev().find(|k| v % (k * k) == 0).unwrap();
+        assert_eq!(n(v).square_part(), Some((n(k), n(v / (k * k)))), "{v}");
+    }
+    let product = |factors: &[i64]| factors.iter().fold(Integer::ONE, |p, &f| p.checked_mul(&n(f)).unwrap());
+    // 997 and 1009 are primes on both sides of a cube root, 1000003 and 1000033 are past the limit
+    for (factors, k, m) in [
+        (&[997, 997, 1009][..], &[997][..], &[1009][..]),
+        (&[1009, 1009, 997], &[1009], &[997]),
+        (&[999_983, 999_983, 1_000_003], &[999_983], &[1_000_003]),
+        (&[1_000_003, 1_000_003, 6], &[1_000_003], &[6]),
+        (&[1_000_003, 1_000_033, 4], &[2], &[1_000_003, 1_000_033]),
+        (&[1_000_003, 1_000_003, 1_000_033, 1_000_033, 7, 7, 7], &[1_000_003, 1_000_033, 7], &[7]),
+        (&[999_983, 999_983, 999_979, 999_979, 999_961, 999_961, 10], &[999_983, 999_979, 999_961], &[10]),
+    ] {
+        assert_eq!(product(factors).square_part(), Some((product(k), product(m))), "{factors:?}");
+    }
+    // past 128 bits, what's left falling back below them
+    let n_big = two_to(140).checked_mul(&product(&[49, 1_000_003, 1_000_003, 5])).unwrap();
+    assert_eq!(n_big.square_part(), Some((two_to(70).checked_mul(&product(&[7, 1_000_003])).unwrap(), n(5))));
+}
+
 #[test]
 fn sign_magnitude_and_parity() {
     assert_eq!(n(-5).abs(), n(5));

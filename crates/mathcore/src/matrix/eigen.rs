@@ -113,21 +113,7 @@ fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
         ))
         .into());
     }
-    let polynomial = match shifted(matrix, &Expr::var(LAMBDA))?.determinant(name)? {
-        Expr::Guarded(value, _) => *value,
-        value => value,
-    };
-    // The characteristic polynomial's roots, and whether they are all of them. It has degree
-    // n, so it has roots in ℂ: `solve`'s "none" (λ⁴ = −2, by undoing the power) says that
-    // none is real, and that the others weren't looked for.
-    let (solved, coverage) = match solve_without_cubic_formula(&polynomial, &Expr::int(0), LAMBDA)? {
-        Verdict::Found(found) => (found.value, found.coverage),
-        Verdict::None(_) => {
-            let unlisted = Solutions { unlisted_non_real: true, ..Solutions::none(LAMBDA) };
-            (unlisted, Coverage::Some(CantTell::outside_scope(UNLISTED_NON_REAL)))
-        }
-        Verdict::CantTell(why) => return Err(why.into()),
-    };
+    let (solved, coverage) = characteristic_roots(matrix, name)?;
     let mut conditions = matrix.conditions().to_vec();
     let mut pairs = Vec::with_capacity(solved.roots.len());
     let mut adjugate: Option<Vec<Vec<Expr>>> = None;
@@ -155,19 +141,46 @@ fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
         };
         pairs.push(Eigenpair { value, vectors });
     }
-    let plain = |e: &Expr| match e {
-        Expr::Guarded(value, _) => (**value).clone(),
-        other => other.clone(),
-    };
     let value = Eigen {
         size: n,
         pairs,
-        non_real: solved.non_real.iter().map(plain).collect(),
+        non_real: solved.non_real.iter().map(unguarded).collect(),
         unlisted_non_real: solved.unlisted_non_real,
         unsolved: solved.unsolved,
         conditions,
     };
     Ok(Found { value, exactness: Exactness::Exact, coverage })
+}
+
+fn unguarded(e: &Expr) -> Expr {
+    match e {
+        Expr::Guarded(value, _) => (**value).clone(),
+        other => other.clone(),
+    }
+}
+
+/// The characteristic polynomial's roots, and whether they are all of them. It has degree n,
+/// so it has roots in ℂ: `solve`'s "none" (λ⁴ = −2, by undoing the power) says that none is
+/// real, and that the others weren't looked for.
+fn characteristic_roots(matrix: &Matrix, name: &str) -> Stopped<(Solutions, Coverage)> {
+    let polynomial = unguarded(&shifted(matrix, &Expr::var(LAMBDA))?.determinant(name)?);
+    match solve_without_cubic_formula(&polynomial, &Expr::int(0), LAMBDA)? {
+        Verdict::Found(found) => Ok((found.value, found.coverage)),
+        Verdict::None(_) => {
+            let unlisted = Solutions { unlisted_non_real: true, ..Solutions::none(LAMBDA) };
+            Ok((unlisted, Coverage::Some(CantTell::outside_scope(UNLISTED_NON_REAL))))
+        }
+        Verdict::CantTell(why) => Err(why.into()),
+    }
+}
+
+/// Every eigenvalue of a square `matrix` of numbers, exact: the real ones, then the others.
+/// `None` when some has no exact form here. Without the eigenvectors, which are most of
+/// `eigen`'s work when the entries are long radicals (an equilibrium lists only these).
+pub(crate) fn eigenvalues(matrix: &Matrix, name: &str) -> Option<Vec<Expr>> {
+    let (solved, _) = characteristic_roots(matrix, name).ok()?;
+    let every = solved.unsolved.is_empty() && !solved.unlisted_non_real;
+    every.then(|| solved.roots.iter().chain(&solved.non_real).map(unguarded).collect())
 }
 
 /// `eigen(A)` as typed, read against `defs`: `Ok(None)` when `text` isn't one call of `eigen`.

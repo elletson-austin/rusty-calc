@@ -411,9 +411,14 @@ impl Integer {
 
     /// n = k²·m for n > 0, the square part k taken out as far as trial division finds:
     /// (k, m). √8 = 2√2 is (2, 2). The squares of primes up to `SQUARE_PART_LIMIT` all come
-    /// out (fewer past 128 bits: `trial_limit`), and so does what's left if it's a square;
-    /// a larger prime squared times something else stays in m, which is still k²·m = n,
-    /// just not the simplest. `None` for n ≤ 0.
+    /// out (fewer past 128 bits: `trial_limit`), and so does what's left beside the smaller
+    /// primes if it's a square; two larger primes, one of them squared, stay in m, which is
+    /// still k²·m = n, just not the simplest. `None` for n ≤ 0.
+    ///
+    /// Each prime found is taken out of n whole, so the search ends at the cube root of what's
+    /// left, not its square root: with no prime factor up to ∛r, r has at most two, and holds
+    /// a square only by being one (a cubic's roots ask for √n of 12 digits hundreds of times:
+    /// `numbers.md`, "Square parts by cube roots").
     #[must_use]
     pub fn square_part(&self) -> Option<(Integer, Integer)> {
         if self.signum() <= 0 {
@@ -421,29 +426,46 @@ impl Integer {
         }
         let limit = self.trial_limit(SQUARE_PART_LIMIT);
         let mut buf = [0];
-        let (k, m) = match nat::to_u128(self.view(&mut buf).1) {
-            // the common case, in plain numbers: no limbs, nothing allocated per divisor
-            Some(n) => {
-                let (k, m) = square_part_u128(n, limit);
-                (Integer::from_parts(false, nat::from_u128(k)), nat::from_u128(m))
-            }
-            None => {
-                let (mut k, mut m) = (Integer::ONE, self.view(&mut buf).1.to_vec());
-                // m is past 2^128 > limit², so every divisor up to the limit is tried
-                for d in 2..=limit {
-                    while nat::rem_small(&m, d * d) == 0 {
-                        m = nat::div_rem_small(&m, d * d).0;
-                        k = k.mul_unbounded(&Integer::from(d as i64)); // k² divides n: smaller
-                    }
+        let mut left = Unfactored::of(self.view(&mut buf).1.to_vec());
+        // n = k²·once·left, no prime tried so far in `left`
+        let (mut k, mut once) = (Integer::ONE, Integer::ONE);
+        let mut take_out = |d: u64, left: &mut Unfactored| {
+            let mut twice = false;
+            while left.rem(d) == 0 {
+                *left = left.divided(d);
+                let d = Integer::from(i128::from(d));
+                // all of these divide n: smaller
+                if twice {
+                    k = k.mul_unbounded(&d);
                 }
-                (k, m)
+                twice = !twice;
+            }
+            if twice {
+                once = once.mul_unbounded(&Integer::from(i128::from(d)));
             }
         };
-        let m = Integer::from_parts(false, m);
-        if let Some(root) = m.sqrt_exact() {
-            return Some((k.mul_unbounded(&root), Integer::ONE));
+        for d in [2, 3, 5] {
+            take_out(d, &mut left);
         }
-        Some((k, m))
+        // the numbers prime to 30, a few at a time: every prime, and products of primes, which
+        // divide nothing once their primes are out. Up to 2^20, three fit in one remainder
+        const TURN: [&[u64]; 3] = [&[7, 11, 13], &[17, 19, 23], &[29, 31]];
+        for base in (0..limit).step_by(30) {
+            if left.is_below_cube(base + 7) {
+                break;
+            }
+            for few in TURN {
+                let r = left.rem(few.iter().map(|o| base + o).product());
+                for d in few.iter().map(|o| base + o).filter(|&d| d <= limit && r.is_multiple_of(d)) {
+                    take_out(d, &mut left);
+                }
+            }
+        }
+        let left = left.into_integer();
+        Some(match left.sqrt_exact() {
+            Some(root) => (k.mul_unbounded(&root), once),
+            None => (k, once.mul_unbounded(&left)),
+        })
     }
 
     /// The number written in decimal digits (`"123"`, no sign); `None` for anything else,
@@ -460,19 +482,52 @@ impl Integer {
 /// How far `Integer::square_part` tries divisors (for a number of up to 128 bits).
 pub const SQUARE_PART_LIMIT: u64 = 1_000_000;
 
-/// `square_part` for n > 0 below 2^128: (k, m) with n = k²·m, the squares of d ≤ `limit`
-/// taken out of m.
-fn square_part_u128(n: u128, limit: u64) -> (u128, u128) {
-    let (mut k, mut m) = (1u128, n);
-    let mut d = 2u128;
-    while d <= u128::from(limit) && d * d <= m {
-        while m % (d * d) == 0 {
-            m /= d * d;
-            k *= d; // k² divides n, so k fits
-        }
-        d += 1;
+/// What `square_part` hasn't factored yet: a plain number once it fits in 128 bits (the common
+/// case: no limbs, nothing allocated per divisor).
+enum Unfactored {
+    Plain(u128),
+    Limbs(Vec<u64>),
+}
+
+impl Unfactored {
+    fn of(limbs: Vec<u64>) -> Unfactored {
+        nat::to_u128(&limbs).map_or(Unfactored::Limbs(limbs), Unfactored::Plain)
     }
-    (k, m)
+
+    fn rem(&self, d: u64) -> u64 {
+        match self {
+            Unfactored::Plain(n) => match u64::try_from(*n) {
+                Ok(n) => n % d,
+                Err(_) => (n % u128::from(d)) as u64,
+            },
+            Unfactored::Limbs(n) => nat::rem_small(n, d),
+        }
+    }
+
+    fn divided(&self, d: u64) -> Unfactored {
+        match self {
+            Unfactored::Plain(n) => Unfactored::Plain(n / u128::from(d)),
+            Unfactored::Limbs(n) => Unfactored::of(nat::div_rem_small(n, d).0),
+        }
+    }
+
+    /// Whether it is below d³ (limbs are past 2^128, over any d tried cubed).
+    fn is_below_cube(&self, d: u64) -> bool {
+        match self {
+            Unfactored::Plain(n) => *n < u128::from(d).pow(3),
+            Unfactored::Limbs(_) => false,
+        }
+    }
+
+    fn into_integer(self) -> Integer {
+        Integer::from_parts(
+            false,
+            match self {
+                Unfactored::Plain(n) => nat::from_u128(n),
+                Unfactored::Limbs(n) => n,
+            },
+        )
+    }
 }
 
 /// ⌊√n⌋ by Newton's method from above: x ↦ (x + n/x)/2 falls to the root, at least

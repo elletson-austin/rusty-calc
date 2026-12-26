@@ -2,8 +2,8 @@
 //! `solve_stationary` can, else the numeric search; each classified by J's eigenvalues.
 
 use mathcore::{
-    Definitions, Eigen, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, ExactEquilibriumOutcome,
-    Stability, UnstableDimension, parse_definition, parse_ode_with, system_of,
+    Definitions, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, ExactEquilibriumOutcome, Expr,
+    Stability, UnstableDimension, compile, parse_definition, parse_ode_with, system_of,
 };
 
 const WINDOW: (f64, f64) = (-10.0, 10.0);
@@ -20,10 +20,14 @@ fn exact(text: &str) -> ExactEquilibria {
     }
 }
 
-/// An outcome's eigenvalues, which are exact here.
-fn exact_eigen(outcome: &ExactEquilibriumOutcome) -> &Eigen {
+/// How many of an outcome's eigenvalues, which are exact here, are real, and how many aren't.
+fn exact_eigen(outcome: &ExactEquilibriumOutcome) -> (usize, usize) {
+    let real = |e: &Expr| compile(e, &[]).is_ok_and(|c| c.eval(&[]).is_finite());
     match &outcome.eigen {
-        Eigenvalues::Exact(eigen) => eigen,
+        Eigenvalues::Exact(values) => {
+            let found = values.iter().filter(|e| real(e)).count();
+            (found, values.len() - found)
+        }
         Eigenvalues::Approximate(values) => panic!("not exact: {values:?}"),
     }
 }
@@ -50,12 +54,8 @@ fn damped_duffing_has_a_saddle_and_two_stable_spirals() {
     let found = exact("x' = y, y' = x - x^3 - 0.2y");
     assert_eq!(found.method(), "isolation");
     // the saddle's eigenvalues are real, of opposite signs; the spirals' complex
-    let saddle = exact_eigen(&found.points[1].outcomes[0]);
-    assert_eq!(saddle.pairs.len(), 2);
-    assert!(saddle.non_real.is_empty());
-    let spiral = exact_eigen(&found.points[0].outcomes[0]);
-    assert!(spiral.pairs.is_empty());
-    assert_eq!(spiral.non_real.len(), 2);
+    assert_eq!(exact_eigen(&found.points[1].outcomes[0]), (2, 0));
+    assert_eq!(exact_eigen(&found.points[0].outcomes[0]), (0, 2));
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn a_linear_center_cannot_be_told() {
     assert_eq!(outcome.kind, EquilibriumKind::LinearCenter);
     assert_eq!(outcome.kind.label(), "linear center: can't tell");
     assert!(outcome.kind.reason().is_some_and(|r| r.contains("doesn't decide")));
-    assert_eq!(exact_eigen(outcome).non_real.len(), 2);
+    assert_eq!(exact_eigen(outcome), (0, 2));
     // x' = y, y' = -x^3 - its linearization is degenerate: an eigenvalue 0
     let degenerate = exact("x' = y, y' = -x^3").points[0].outcomes[0].kind;
     assert_eq!(degenerate, EquilibriumKind::Degenerate);
@@ -351,7 +351,7 @@ fn lorenz_is_solved_exactly_over_all_of_space() {
         ]
     );
     // the origin's eigenvalues are quadratic surds; C±'s are a cubic's, so numbers
-    assert_eq!(exact_eigen(&found.points[1].outcomes[0]).pairs.len(), 3);
+    assert_eq!(exact_eigen(&found.points[1].outcomes[0]), (3, 0));
     let Eigenvalues::Approximate(values) = &found.points[2].outcomes[0].eigen else { panic!() };
     assert!((values[0].0 + 13.854_578).abs() < 1e-5 && (values[1].1.abs() - 10.194_505).abs() < 1e-5);
     // the window keeps them with their kinds

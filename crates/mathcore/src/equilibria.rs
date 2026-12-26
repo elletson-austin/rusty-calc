@@ -49,7 +49,7 @@ use crate::exact_points::{
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
 use crate::lang::verdict::{Methods, Stop, Stopped, Verdict};
-use crate::matrix::eigen::{Eigen, eigen, eigenvalues3};
+use crate::matrix::eigen::{eigenvalues, eigenvalues3};
 use crate::matrix::value::Matrix;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
@@ -75,12 +75,12 @@ const STEPS_PER_SIDE: f64 = 300.0;
 /// jump (a stiff step or a blow-up), and ends the branch.
 const MAX_JUMP: f64 = 10.0;
 
-/// J's eigenvalues at an exact point: exact where `eigen` gives them all, else (a cubic with
-/// no rational root) as numbers, marked so where they're shown.
+/// J's eigenvalues at an exact point: exact where they all have an exact form, else (a cubic
+/// with no rational root) as numbers, marked so where they're shown.
 #[derive(Debug, Clone)]
 pub enum Eigenvalues {
-    /// J's eigenvalues (and eigenvectors) there, exact.
-    Exact(Eigen),
+    /// The real ones as `eigen` lists them, then the others.
+    Exact(Vec<Expr>),
     /// (real part, imaginary part) each, as `Equilibria::eigenvalues_at` gives them.
     Approximate(Vec<(f64, f64)>),
 }
@@ -279,12 +279,8 @@ impl Equilibria {
         let rows = jacobian_there(jacobian, at)?;
         let kind = kind_exact(&rows)?;
         // every eigenvalue exactly, or else all of them as numbers
-        let exact = eigen(&Matrix::new(rows)?, "J")
-            .ok()
-            .and_then(Verdict::into_found)
-            .filter(|e| e.unsolved.is_empty() && !e.unlisted_non_real);
-        let eigen = match exact {
-            Some(eigen) => Eigenvalues::Exact(eigen),
+        let eigen = match eigenvalues(&Matrix::new(rows)?, "J") {
+            Some(values) => Eigenvalues::Exact(values),
             None => {
                 let point = self
                     .names
