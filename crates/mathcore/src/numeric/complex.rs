@@ -58,6 +58,21 @@ impl Complex<f64> {
     }
 }
 
+/// A part this much smaller than the whole value is rounding, not a part: `e^(i·π)` comes out
+/// as −1 + 1.2·10⁻¹⁶i.
+const ROUNDING: f64 = 1e-14;
+
+impl Complex {
+    /// The value with a part that's only rounding dropped (to 0): for showing it, and for
+    /// keeping an approximately real constant real.
+    #[must_use]
+    pub fn without_rounding(self) -> Complex {
+        let size = self.abs();
+        let part = |x: f64| if x.abs() <= ROUNDING * size { 0.0 } else { x };
+        Complex { re: part(self.re), im: part(self.im) }
+    }
+}
+
 impl<S: Scalar> Add for Complex<S> {
     type Output = Complex<S>;
     fn add(self, other: Complex<S>) -> Complex<S> {

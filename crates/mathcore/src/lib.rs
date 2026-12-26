@@ -139,7 +139,7 @@ pub use critical::space::{
 pub use definitions::parse::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
-pub use definitions::set::Definitions;
+pub use definitions::set::{Definitions, exact_complex};
 pub use derivatives::jacobian::{MAX_JACOBIAN_NODES, at as jacobian_at, partials as jacobian_partials};
 pub use derivatives::linearization::linearize;
 pub use derivatives::paths::{

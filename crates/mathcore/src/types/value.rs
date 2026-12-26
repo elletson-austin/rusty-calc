@@ -20,7 +20,8 @@
 use std::fmt;
 
 use crate::cas::simplify::simplify;
-use crate::lang::expr::{Constant, Expr, mentions};
+use crate::lang::expr::{Constant, Expr, children, mentions};
+use crate::numeric::compile::is_complex_modulus;
 
 /// ℤ ⊂ ℝ ⊂ ℂ: what a value's entries are (values.md, decision 19).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -217,9 +218,15 @@ impl fmt::Display for Type {
 }
 
 /// ℂ if `i` is left in any of `exprs` once simplified (values.md, decision 8: everything is
-/// over ℝ unless something says otherwise; (i·x)² = −x² is real), else ℝ. Only a formula
-/// that mentions `i` is simplified.
+/// over ℝ unless something says otherwise; (i·x)² = −x² is real, and so is |3 + 4i|), else ℝ.
+/// Only a formula that mentions `i` is simplified.
 pub(crate) fn set_of<'a>(exprs: impl IntoIterator<Item = &'a Expr>) -> NumberSet {
-    let complex = |e: &Expr| mentions(e, Constant::I) && mentions(&simplify(e).expr, Constant::I);
+    let complex = |e: &Expr| mentions(e, Constant::I) && leaves_i(&simplify(e).expr);
     if exprs.into_iter().any(complex) { NumberSet::Complexes } else { NumberSet::Reals }
+}
+
+/// Whether `i` is in `expr` anywhere but under an absolute value with no variables.
+fn leaves_i(expr: &Expr) -> bool {
+    !is_complex_modulus(expr)
+        && (*expr == Expr::Const(Constant::I) || children(expr).into_iter().any(leaves_i))
 }

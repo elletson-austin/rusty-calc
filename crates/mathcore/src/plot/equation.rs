@@ -132,7 +132,7 @@ pub fn graph_of(name: &str, defs: &Definitions) -> Result<Equation> {
     let Some((params, body)) = defs.function(name) else {
         return Err(MathError::new(if defs.vectors().contains_key(name) {
             format!("{name} is a vector field: draw it with an indented arrows line under it")
-        } else if defs.value(name).is_some() {
+        } else if defs.constant(name).is_some() {
             format!("{name} is a constant, not a function")
         } else {
             format!("There's no function named {name}")

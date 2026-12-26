@@ -116,3 +116,158 @@ fn diff_treats_i_as_a_constant() {
     assert_eq!(d("e^(i*x)"), s("i*e^(i*x)"));
     assert_eq!(d("(x + i)^2"), s("2*(x + i)"));
 }
+
+// ---- the evaluator over the complex numbers (8a, 8b) ------------------------------------
+
+use mathcore::{Complex, compile_complex};
+
+fn z(re: f64, im: f64) -> Complex {
+    Complex { re, im }
+}
+
+/// `text`, with no variables, over the complex numbers.
+fn at(text: &str) -> Complex {
+    compile_complex(&p(text), &[]).unwrap_or_else(|e| panic!("{text}: {e}")).eval(&[])
+}
+
+fn close(text: &str, re: f64, im: f64) {
+    let v = at(text);
+    assert!((v.re - re).abs() < 1e-12 && (v.im - im).abs() < 1e-12, "{text} = {v:?}, not {re} + {im}i");
+}
+
+#[test]
+fn functions_take_their_principal_branches() {
+    use std::f64::consts::{FRAC_PI_2, LN_2, PI};
+    close("(1 + i)^2", 0.0, 2.0);
+    close("i^2", -1.0, 0.0);
+    close("e^(i*pi)", -1.0, 0.0);
+    close("abs(3 + 4i)", 5.0, 0.0);
+    close("sqrt(-4)", 0.0, 2.0);
+    close("sqrt(2i)", 1.0, 1.0);
+    close("sqrt(-2i)", 1.0, -1.0);
+    // on the cut a real argument is taken from above, however its zero is signed
+    close("sqrt(-(4))", 0.0, 2.0);
+    close("ln(-1)", 0.0, PI);
+    close("ln(-(1))", 0.0, PI);
+    close("ln(i)", 0.0, FRAC_PI_2);
+    close("i^i", (-FRAC_PI_2).exp(), 0.0);
+    close("(-8)^(1/3)", 1.0, 3f64.sqrt());
+    // the real cube root on the real line, the principal one off it
+    close("cbrt(-8)", -2.0, 0.0);
+    close("cbrt(8i)", 3f64.sqrt(), 1.0);
+    close("asin(2)", FRAC_PI_2, -(2.0 + 3f64.sqrt()).ln());
+    close("asin(-2)", -FRAC_PI_2, (2.0 + 3f64.sqrt()).ln());
+    close("acos(2)", 0.0, (2.0 + 3f64.sqrt()).ln());
+    close("atanh(2)", 0.5 * 3f64.ln(), -FRAC_PI_2);
+    close("acosh(-2)", (2.0 + 3f64.sqrt()).ln(), PI);
+    close("ln(2i)", LN_2, FRAC_PI_2);
+    close("tan(100i)", 0.0, 1.0);
+    close("integrate(i*t, t, 0, 1)", 0.0, 0.5);
+    close("sum((i)^n, n, 0, 5)", 1.0, 1.0);
+}
+
+#[test]
+fn what_is_only_for_real_numbers_is_undefined_elsewhere() {
+    let undefined = |text: &str| assert!(at(text).re.is_nan() && at(text).im.is_nan(), "{text} = {:?}", at(text));
+    for f in ["floor", "ceil", "sign", "gamma", "lgamma", "digamma", "factorial", "erf", "erfc"] {
+        undefined(&format!("{f}(1 + i)"));
+    }
+    undefined("min(i, 1)");
+    undefined("max(1, i)");
+    undefined("besselJ(1, i)");
+    // no order on the complex numbers: a comparison fails
+    undefined("1 {i > 0}");
+    undefined("1 {i <= 2}");
+    // not equal to 0 is still a question that has an answer
+    close("1/i {i != 0}", 0.0, -1.0);
+    undefined("integrate(sin(sin(t)), t, 0, i)");
+    undefined("sum(n, n, 1, 3i)");
+    // of real numbers, their real values
+    close("floor(2.5) + i*sign(-3)", 2.0, -1.0);
+    close("min(2, 3)*i", 0.0, 2.0);
+}
+
+#[test]
+fn a_variable_takes_complex_values() {
+    let f = compile_complex(&p("x^2 + 1"), &["x"]).unwrap();
+    assert_eq!(f.eval(&[z(0.0, 1.0)]), z(0.0, 0.0));
+    assert_eq!(f.eval(&[z(1.0, 1.0)]), z(1.0, 2.0));
+    assert_eq!(f.inputs(), ["x"]);
+}
+
+#[test]
+fn the_real_compiler_takes_a_modulus_of_a_complex_number() {
+    let f = compile(&p("abs(3 + 4i)*x"), &["x"]).unwrap();
+    assert_eq!(f.eval(&[2.0]), 10.0);
+    // of something with a variable it's still refused
+    assert!(compile(&p("abs(x + i)"), &["x"]).is_err());
+}
+
+// ---- complex constants (8c, 8f) ---------------------------------------------------------
+
+fn defs(lines: &[&str]) -> Definitions {
+    let parsed: Vec<_> = lines.iter().map(|l| parse_definition(l).unwrap()).collect();
+    Definitions::new(&parsed).unwrap_or_else(|e| panic!("{lines:?}: {e}"))
+}
+
+/// `text` read against `defs` and simplified.
+fn read(text: &str, defs: &Definitions) -> String {
+    simplify(&mathcore::parse_with(text, defs).unwrap()).to_string()
+}
+
+fn type_of(name: &str, defs: &Definitions) -> String {
+    defs.type_of(name).unwrap().to_string()
+}
+
+#[test]
+fn a_constant_may_be_complex() {
+    let d = defs(&["c = -0.8 + 0.156i", "d = c^2", "r = |c|", "k = i*i", "u = e^(i*pi)", "v = i^i"]);
+    assert_eq!(type_of("c", &d), "ℂ");
+    assert_eq!(type_of("d", &d), "ℂ");
+    // used by another constant, exactly
+    assert_eq!(read("d", &d), "0.615664 - 156*i/625");
+    assert!(d.value("c").is_none());
+    assert_eq!(d.complex_value("c").unwrap().map(|n| n.to_string()), ["-0.8", "0.156"]);
+    // these are real numbers
+    for name in ["r", "k", "u", "v"] {
+        assert_eq!(type_of(name, &d), "ℝ", "{name}");
+    }
+    assert_eq!(read("k", &d), "-1");
+    assert_eq!(d.value("u").unwrap().to_f64(), -1.0);
+    assert!((d.value("r").unwrap().to_f64() - 0.815_068_095_3).abs() < 1e-9);
+    // approximate, where the arithmetic isn't exact
+    let s = defs(&["c = sqrt(2)*i", "s = sqrt(-1 + 0i)"]);
+    assert_eq!(s.complex_value("c").unwrap()[1].to_f64(), 2f64.sqrt());
+    assert_eq!(s.complex_value("s").unwrap()[1].to_f64(), 1.0);
+}
+
+#[test]
+fn a_function_may_use_a_complex_constant() {
+    let d = defs(&["c = -0.8 + 0.156i", "f(x) = x^2 + c"]);
+    assert_eq!(type_of("f", &d), "ℝ → ℂ");
+    let f = compile_complex(&mathcore::parse_with("f(x)", &d).unwrap(), &["x"]).unwrap();
+    assert_eq!(f.eval(&[z(0.0, 1.0)]), z(-1.8, 0.156));
+    // where a real number is needed, only that line says so
+    let e = mathcore::parse_equation_with("y = c*x", &d).expect_err("complex in a graph");
+    assert!(e.message.contains("needs a real number"), "{e}");
+    let modulus = mathcore::parse_equation_with("y = |c|*x", &d).unwrap();
+    assert!((modulus.eval(&[1.0]) - 0.815_068_095_3).abs() < 1e-9);
+    assert_eq!(mathcore::formula_type("y = |c|*x", &d).unwrap().to_string(), "ℝ → ℝ");
+}
+
+#[test]
+fn a_complex_number_written_out_is_the_one_with_two_sliders() {
+    let parts = |line: &str| parse_definition(line).unwrap().complex_number().map(|p| p.map(|n| n.to_string()));
+    let both = |a: &str, b: &str| Some([a.to_string(), b.to_string()]);
+    assert_eq!(parts("c = -0.8 + 0.156i"), both("-0.8", "0.156"));
+    assert_eq!(parts("c = -0.8 - 0.156i"), both("-0.8", "-0.156"));
+    assert_eq!(parts("c = 0 + 1i"), both("0", "1"));
+    assert_eq!(parts("c = 1 + 0i"), both("1", "0"));
+    assert_eq!(parts("c = 2i"), both("0", "2"));
+    assert_eq!(parts("c = -i"), both("0", "-1"));
+    assert_eq!(parts("c = i"), both("0", "1"));
+    assert_eq!(parts("c = 1e-20 + 2e3i"), both("1e-20", "2000"));
+    for other in ["c = 2", "c = e^(i*pi)", "c = 2*pi*i", "c = 1/3 + i", "c = (1 + i)^2", "c(x) = x*i"] {
+        assert_eq!(parts(other), None, "{other}");
+    }
+}

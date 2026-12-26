@@ -29,18 +29,19 @@ use std::fmt;
 
 use crate::plot::axis::Axis;
 
-use crate::definitions::set::{Constants, Definitions, Resolved, constant_value};
+use crate::definitions::set::{Constants, Definitions, Resolved, constant as constant_of};
 use crate::lang::components::{
     component_name, operation_operand, rewrite_values, split_tuple, vector_operation, visible_name,
 };
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{Constant, Expr, free_vars};
+use crate::lang::expr::{BinOp, Constant, Expr, free_vars};
 use crate::lang::greek::{greek_name, spell_greek};
+use crate::lang::number::Number;
 
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
 use crate::work_out::call_out::of_matrices_parameters;
 use crate::work_out::shape_out::{Value, constant, constant_matrix, parse_value, parse_value_and_inputs};
-use crate::work_out::{parse_body, parse_keeping, vector_operation_parts};
+use crate::work_out::{parse, parse_body, parse_keeping, vector_operation_parts};
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
 /// so this keeps tokenizing fast.
@@ -86,6 +87,35 @@ impl Definition {
     pub fn number(&self) -> Option<f64> {
         let value: f64 = self.body.trim().parse().ok()?;
         (self.params.is_empty() && value.is_finite()).then_some(value)
+    }
+
+    /// The parts of a constant whose body is a complex number written out (`c = -0.8 +
+    /// 0.156i`, `c = 2i`, `c = 1 + 0i`): one that has a Re and an Im slider. `None` for a
+    /// plain real number, a function, or a body like `e^(i*pi)`.
+    #[must_use]
+    pub fn complex_number(&self) -> Option<[Number; 2]> {
+        let written = |c: char| c.is_ascii_digit() || " .+-*ie".contains(c);
+        if !self.params.is_empty() || !self.body.chars().all(written) {
+            return None;
+        }
+        let imaginary = |e: &Expr| match e {
+            Expr::Const(Constant::I) => Some(Number::int(1)),
+            Expr::Neg(a) if **a == Expr::Const(Constant::I) => Some(Number::int(-1)),
+            Expr::Bin(BinOp::Mul, a, b) if **b == Expr::Const(Constant::I) => match &**a {
+                Expr::Num(n) => Some(n.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let body = parse(&self.body).ok()?;
+        let parts = match &body {
+            Expr::Bin(op @ (BinOp::Add | BinOp::Sub), a, b) => {
+                let (Expr::Num(re), im) = (&**a, imaginary(b)?) else { return None };
+                [re.clone(), if *op == BinOp::Sub { -im } else { im }]
+            }
+            e => [Number::int(0), imaginary(e)?],
+        };
+        parts.iter().all(|n| n.to_f64().is_finite()).then_some(parts)
     }
 
     /// The component texts of a vector field's body: a function whose body is one tuple,
@@ -461,8 +491,8 @@ impl Definitions {
         }
         if def.params.is_empty() {
             // exact when its arithmetic is (`a = 1/3`, `a = 0.1 + 0.2`); otherwise the
-            // approximate value (`a = sqrt(2)`, `a = 2*pi`)
-            return Ok(Resolved::Constant(constant_value(&body, &def.body)?));
+            // approximate value (`a = sqrt(2)`, `a = 2*pi`); complex if `i` is left in it
+            return constant_of(&body, &def.body);
         }
         let naming_constants = parse_body(&def.body, self, &def.params, Constants::Names)?;
         Ok(Resolved::Function { params: def.params.clone(), body, naming_constants })

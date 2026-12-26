@@ -12,11 +12,12 @@ use crate::cas::calculus::substitute_all;
 use crate::cas::simplify::simplify;
 use crate::lang::components::{component_name, rewrite_values, visible_name};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{Expr, MAX_DEPTH, MAX_SIZE, depth, size};
+use crate::lang::expr::{BinOp, Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, mentions, size};
 use crate::lang::number::Number;
 use crate::lang::tokenizer::{Tok, tokenize_with};
 use crate::matrix::value::Matrix;
-use crate::numeric::compile::compile;
+use crate::numeric::compile::{compile, compile_complex};
+use crate::numeric::complex::Complex;
 use crate::types::value::{NumberSet, Shape, Space, Type, set_of};
 use crate::vectors::shaped::Shaped;
 
@@ -45,6 +46,78 @@ pub(crate) fn constant_value(body: &Expr, text: &str) -> Result<Number> {
     Ok(value)
 }
 
+/// A constant from its worked-out body: real (`constant_value`), or complex when `i` is left in
+/// it. A complex one is exact when its arithmetic is (`c = -0.8 + 0.156i`, `(1 + i)^2`), else
+/// approximate; one whose imaginary part comes out 0 is real (`|3 + 4i|`, `e^(i*pi)`).
+pub(crate) fn constant(body: &Expr, text: &str) -> Result<Resolved> {
+    if !mentions(body, Constant::I) {
+        return Ok(Resolved::Constant(constant_value(body, text)?));
+    }
+    let exact = exact_complex(&simplify(body).expr).filter(|parts| parts.iter().all(Number::is_exact));
+    let [re, im] = match exact {
+        Some(parts) => parts,
+        // the body as written, which takes each function's principal branch
+        None => {
+            let z = compile_complex(body, &[])?.eval(&[]).without_rounding();
+            [Number::Approx(z.re), Number::Approx(z.im)]
+        }
+    };
+    let z = Complex::new(re.to_f64(), im.to_f64());
+    if !(z.re.is_finite() && z.im.is_finite()) {
+        return Err(MathError::new(format!("{text} isn't a number (it works out to {} + {}i)", z.re, z.im)));
+    }
+    Ok(if im.to_f64() == 0.0 { Resolved::Constant(re) } else { Resolved::ComplexConstant { re, im } })
+}
+
+/// `[a, b]` when `expr` is a + b·i by arithmetic alone: numbers and `i`, added, multiplied
+/// and divided (by a number), as Canon writes a complex number. `None` for anything with a
+/// function, a variable or another constant in it.
+#[must_use]
+pub fn exact_complex(expr: &Expr) -> Option<[Number; 2]> {
+    let zero = || Number::int(0);
+    let fold = |op, a: &Number, b: &Number| Number::fold(op, a, b);
+    match expr {
+        Expr::Num(n) => Some([n.clone(), zero()]),
+        Expr::Const(Constant::I) => Some([zero(), Number::int(1)]),
+        Expr::Neg(a) => {
+            let [re, im] = exact_complex(a)?;
+            Some([-re, -im])
+        }
+        Expr::Bin(op, a, b) => {
+            let ([a, b], [c, d]) = (exact_complex(a)?, exact_complex(b)?);
+            match op {
+                BinOp::Add | BinOp::Sub => Some([fold(*op, &a, &c)?, fold(*op, &b, &d)?]),
+                BinOp::Mul => {
+                    let re = fold(BinOp::Sub, &fold(BinOp::Mul, &a, &c)?, &fold(BinOp::Mul, &b, &d)?)?;
+                    let im = fold(BinOp::Add, &fold(BinOp::Mul, &a, &d)?, &fold(BinOp::Mul, &b, &c)?)?;
+                    Some([re, im])
+                }
+                // by a real number only: Canon writes no other quotient
+                BinOp::Div if d.to_f64() == 0.0 => {
+                    Some([fold(BinOp::Div, &a, &c)?, fold(BinOp::Div, &b, &c)?])
+                }
+                BinOp::Div | BinOp::Pow => None,
+            }
+        }
+        Expr::Const(Constant::Pi | Constant::E)
+        | Expr::Var(_)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => None,
+    }
+}
+
+/// re + i·im, as Canon writes it.
+fn complex_expr(re: &Number, im: &Number) -> Expr {
+    let imaginary = Expr::bin(BinOp::Mul, Expr::Num(im.clone()), Expr::Const(Constant::I));
+    simplify(&Expr::bin(BinOp::Add, Expr::Num(re.clone()), imaginary)).expr
+}
+
 /// What a defined constant becomes when it's worked out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Constants {
@@ -61,6 +134,11 @@ pub(crate) enum Constants {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Resolved {
     Constant(Number),
+    /// A constant with an imaginary part that isn't 0: `c = -0.8 + 0.156i`.
+    ComplexConstant {
+        re: Number,
+        im: Number,
+    },
     Function {
         params: Vec<String>,
         body: Expr,
@@ -130,6 +208,7 @@ impl Resolved {
     pub(crate) fn ty(&self) -> Type {
         match self {
             Resolved::Constant(_) => Type::value(Space::REAL),
+            Resolved::ComplexConstant { .. } => Type::value(Space::REAL.over(NumberSet::Complexes)),
             Resolved::Function { params, body, .. } => {
                 Type::map(Space::reals(params.len()), Space::REAL.over(set_of([body])))
             }
@@ -201,6 +280,7 @@ impl Definitions {
         match self.resolved.get(name)? {
             Resolved::Function { params, .. } => Some((params, body)),
             Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
             | Resolved::Matrix { .. }
@@ -219,8 +299,8 @@ impl Definitions {
                 for (index, part) in shaped.parts().iter().enumerate() {
                     let component = component_name(name, index);
                     self.constants.insert(component.clone());
-                    if let Ok(number) = constant_value(part, &part.to_string()) {
-                        self.resolved.insert(component, Resolved::Constant(number));
+                    if let Ok(value) = constant(part, &part.to_string()) {
+                        self.resolved.insert(component, value);
                     }
                 }
             }
@@ -228,7 +308,7 @@ impl Definitions {
                 self.constants.insert(name.to_string());
                 self.matrices.insert(name.to_string(), (matrix.row_count(), matrix.column_count()));
             }
-            Resolved::Constant(_) => {
+            Resolved::Constant(_) | Resolved::ComplexConstant { .. } => {
                 self.constants.insert(name.to_string());
             }
             Resolved::Function { .. } | Resolved::MatrixFunction { .. } | Resolved::OfMatrices { .. } => {
@@ -269,6 +349,7 @@ impl Definitions {
                     .collect(),
             )),
             Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
             | Resolved::Function { .. }
             | Resolved::Shaped(_)
             | Resolved::Matrix { .. }
@@ -284,6 +365,7 @@ impl Definitions {
                 Some((params, if constants == Constants::Values { body } else { naming_constants }))
             }
             Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
             | Resolved::Matrix { .. }
@@ -316,6 +398,7 @@ impl Definitions {
         match self.resolved.get(name)? {
             Resolved::Matrix { matrix, .. } => Some(matrix),
             Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
             | Resolved::Function { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
@@ -331,6 +414,7 @@ impl Definitions {
             Some(Resolved::Matrix { inputs, .. }) => inputs,
             Some(
                 Resolved::Constant(_)
+                | Resolved::ComplexConstant { .. }
                 | Resolved::Function { .. }
                 | Resolved::Vector { .. }
                 | Resolved::Shaped(_)
@@ -347,6 +431,7 @@ impl Definitions {
         match self.resolved.get(name)? {
             Resolved::MatrixFunction { params, matrix } => Some((params, matrix)),
             Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
             | Resolved::Function { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
@@ -361,6 +446,7 @@ impl Definitions {
         match self.resolved.get(name)? {
             Resolved::OfMatrices { gives, .. } => Some(*gives),
             Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
             | Resolved::Function { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
@@ -374,6 +460,7 @@ impl Definitions {
         match self.resolved.get(name)? {
             Resolved::OfMatrices { params, body, .. } => Some((params, body)),
             Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
             | Resolved::Function { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
@@ -395,6 +482,7 @@ impl Definitions {
         match self.resolved.get(name)? {
             Resolved::Shaped(shaped) => Some(shaped),
             Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
             | Resolved::Function { .. }
             | Resolved::Vector { .. }
             | Resolved::Matrix { .. }
@@ -449,12 +537,37 @@ impl Definitions {
         &self.order
     }
 
-    /// A constant's value.
+    /// A constant as it's written into a formula: its number, or a + b·i.
+    #[must_use]
+    pub fn constant(&self, name: &str) -> Option<Expr> {
+        if let Some([re, im]) = self.complex_value(name) {
+            return Some(complex_expr(&re, &im));
+        }
+        self.value(name).map(Expr::Num)
+    }
+
+    /// A complex constant's real and imaginary parts (`None` for a real one).
+    #[must_use]
+    pub fn complex_value(&self, name: &str) -> Option<[Number; 2]> {
+        match self.resolved.get(name)? {
+            Resolved::ComplexConstant { re, im } => Some([re.clone(), im.clone()]),
+            Resolved::Constant(_)
+            | Resolved::Function { .. }
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. }
+            | Resolved::OfMatrices { .. } => None,
+        }
+    }
+
+    /// A real constant's value.
     #[must_use]
     pub fn value(&self, name: &str) -> Option<Number> {
         match self.resolved.get(name)? {
             Resolved::Constant(value) => Some(value.clone()),
-            Resolved::Function { .. }
+            Resolved::ComplexConstant { .. }
+            | Resolved::Function { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
             | Resolved::Matrix { .. }
@@ -469,6 +582,7 @@ impl Definitions {
         match self.resolved.get(name)? {
             Resolved::Function { params, body, .. } => Some((params, body)),
             Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
             | Resolved::Vector { .. }
             | Resolved::Shaped(_)
             | Resolved::Matrix { .. }

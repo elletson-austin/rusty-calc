@@ -304,11 +304,15 @@ impl WorkOut<'_> {
                 pos,
             ));
         }
-        Ok(match (self.defs.value(name), self.constants) {
-            (Some(value), Constants::Values) => Expr::Num(value),
-            (Some(_), Constants::Names) | (None, _) => {
-                Expr::Var(Var::new(name).map_err(|e| MathError::at(e.message, pos))?)
-            }
+        // a complex constant is written in as its value even in the GPU's text, which has no
+        // complex inputs
+        let value = match self.constants {
+            Constants::Values => self.defs.constant(name),
+            Constants::Names => self.defs.complex_value(name).and_then(|_| self.defs.constant(name)),
+        };
+        Ok(match value {
+            Some(value) => value,
+            None => Expr::Var(Var::new(name).map_err(|e| MathError::at(e.message, pos))?),
         })
     }
 
