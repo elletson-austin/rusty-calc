@@ -233,6 +233,11 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `x*asin(x)^2`; a definite one can print `tan(pi/4)` (∫₀^(π/2) 1/(2 + cos x))
 - [ ] Possible bug (found by round 30's I, older): `integrate(x/0, x)` answers `0.5*x^2/0`, and
       `1/(1 + sqrt(x/0))` an answer divided by 0 too; it should be a `MathError`
+- [x] Refusals are typed (`Cause`, round 30; verdict-structure.md, "4.2 as built")
+- [ ] Left by `Cause` (round 30), words that may say too much: "a curve of solutions" for a factor
+      of both equations (x² + y² is one point; `x' = 0*x, y' = 1` has none); "numeric roots are
+      for later" (a range in the call is searched now); limits inside a `MathError` filed as out of
+      scope; Risch's "past the bounds" where logs cancel (`1/(x^5 - x - 1 + ln(x^2) - 2*ln(x))`)
 - [ ] Found by round 30: `wildcard_arms.rs` counts `_ =>` only, and 13 arms in 10 files are
       `_other =>`, which hides a new variant just as well: count those too?
 - [x] (2026-12-25; equilibria.md, "the exact answer is kept with its plot") Found by round 29:

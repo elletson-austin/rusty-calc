@@ -161,6 +161,16 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
   `slow-tests`, so without it cargo skips stress.rs and says `Finished`. Every filter
   above includes `^error` for this reason: `error\[` misses "unclosed delimiter", and a
   full tier that didn't compile looked clean (round 22).
+- An append-only conflict that git interleaved line by line: don't untangle it. Take our whole
+  file and add the lines theirs appended to the base (a ten-line script: `git show
+  <base>:f`, `git show <theirs>:f`), then compare the number of tests with the sum (round 30).
+- A probe that reports a wrong answer: check the probe first. In round 30 every false alarm was
+  the probe's own (an ignored condition, a matrix that wasn't symmetric, a double root).
+- Changes to Canon, `simplify` or the words of refusals: compare old and new on random inputs
+  (two copies of `mathcore/src`, one renamed), and hold every difference against the agent's
+  own list. The tests alone have missed lost integrals.
+- `_other =>` and any other catch-all name is a wildcard too: `wildcard_arms.rs` counts only
+  `_ =>`, so grep for `^\s*_\w+ =>`.
 - A slowdown can show only in the full tier's stress tests (round 22: C5 in `simplify`
   took a hessdet stress case from 47 to 75 s of its 60): find it by restoring that
   branch's source files alone over the combined tree, and send it back to its agent.

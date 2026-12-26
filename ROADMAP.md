@@ -7,16 +7,17 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-25)
 
-**Next:** `Cause` (V), then the open questions in Todos. Most recent (2026-12-25, round 30):
-roots proven where a domain ends, `solve` through one angle and products, integrals of
-rational functions of sin and cos, `eigen` of cubics, decimals in the exact point lists.
+**Next:** not chosen. Largest unbuilt: complex numbers (S, Step 8), then improper integrals
+(I). Most recent (2026-12-25, round 30): roots proven where a domain ends, `solve` through
+one angle and products, integrals of rational functions of sin and cos, `eigen` of cubics,
+decimals in the exact point lists, a type for every refusal's cause, whole numbers in full.
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** most recent, what C4n left, and `eigen` of cubics (30; no quartic: the
   user's call, 2026-12-24). Next: what they leave (Todos).
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
-  non-answer giving a true reason. Most recent, V1 at a domain's edge (30, §5). Next: `Cause`;
-  then roots on an edge, and V1 in n variables.
+  non-answer giving a true reason. Most recent, V1 at a domain's edge and `Cause` (30). Next:
+  roots on an edge, and V1 in n variables.
 - **D, derivatives:** most recent, derivatives of shaped values (28). Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
@@ -25,7 +26,7 @@ What each front offers next, alphabetically (details under "Fronts"):
   classics (30). Next: improper integrals (a design first).
 - **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
 - **S, course steps** (before next semester): most recent, curves and surfaces of critical
-  points in x, y, z (27). Next: none planned.
+  points in x, y, z (27). Not built: complex numbers (`complex.md`).
 - **U, polish:** most recent, long answers wrap (26). Next: none planned.
 
 How the project got here, including earlier versions of this section:
@@ -444,8 +445,10 @@ as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B
   (`cas/certify.rs`: a numeric search proven complete says "all the roots in …" or "no roots
   in …", §5 "V1 as built"); `eigen` answers with a `Verdict` (`verdict-structure.md` §5.1).
   Done 2026-12-25, round 30: V1 where a domain ends inside the range (`sqrt(x) = cos(x)`
-  over −10..10; `cas/enclose/inside.rs`), and cbrt, floor, ceil and sign enclosed.
-  Next: `Cause`; then a root on the edge itself and limits like x·ln x at 0, and n variables
+  over −10..10; `cas/enclose/inside.rs`), and cbrt, floor, ceil and sign enclosed; and
+  `Cause` (`lang/cause.rs`): a refusal's cause is a type, its reason and words follow from it
+  (`verdict-structure.md`, "4.2 as built"). Open there: §4.3 `Checked`, §5.2, §6.
+  Next: a root on the edge itself and limits like x·ln x at 0, and n variables
   (Krawczyk) for critical points and equilibria.
 - Open (the user's call): checks at runtime or in the suite only; a failed check panics or
   degrades to `CantTell`; whether `simplify` is refuting-only forever (Richardson).

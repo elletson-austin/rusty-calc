@@ -143,7 +143,9 @@ mathcore              Pure math, the heart of the program.            [done]
   and marked so. (2) **"None"**, only when proven (Risch's "no elementary antiderivative",
   an equation reduced to a contradiction). (3) **"Can't tell"**, saying why (outside the
   method's scope, a work limit, an undecided guard; decision 4's four reasons:
-  undecidable, unknown, too costly, outside the scope). A search that found nothing is
+  undecidable, unknown, too costly, outside the scope). Each is a `Cause` variant
+  (`lang/cause.rs`: its words and reason are written there only). A specific error ("numbers
+  too big") stays an error (the user, 2026-12-25). A search that found nothing is
   "none found", not "none"; a search that found some says "found", not that they're all.
 - **Bad user input is a `MathError`, never a panic.** Panics (`expect`, `assert!`,
   `unreachable!`) are only for bugs in our own code, with a message saying which invariant broke.
