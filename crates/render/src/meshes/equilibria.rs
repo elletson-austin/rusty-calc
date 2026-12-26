@@ -8,7 +8,7 @@ use super::{Label, LineVertex, Mesh, Place, Range, Region, Shape, line_vertex, p
 use document::{Color, Plane, Plot, Sought, format_g, nothing_in};
 use mathcore::{
     Equilibria, EquilibriumKind, FoundEquilibrium, MAX_CRITICAL_POINTS, MAX_SEPARATRIX_SADDLES, Point,
-    Stability, UnstableDimension, Verdict,
+    Stability, UnstableDimension, Verdict, family_reaches_any_box,
 };
 
 /// The dot colors by type (the mockup's, decision 5): a saddle (and a saddle-focus) orange,
@@ -57,15 +57,20 @@ pub(super) fn equilibria_in(
     ranges: &[Range],
 ) -> Option<(Vec<FoundEquilibrium>, bool, Sought)> {
     let verdict = plot.exact_equilibria()?;
-    let families = matches!(&verdict, Verdict::Found(found) if found.value.infinite());
-    let sought = if families { Sought::Members } else { Sought::Exact };
+    let far = matches!(&verdict, Verdict::Found(found)
+        if found.value.points.iter().any(|p| !family_reaches_any_box(&p.at, &p.indices)));
+    let sought = if far { Sought::Members } else { Sought::Exact };
     let exact = match verdict {
         Verdict::Found(found) => equilibria.exact_in_window(&found.value, ranges).ok(),
         Verdict::None(_) => Some((Vec::new(), false)),
         Verdict::CantTell(_) => None,
     };
     match exact {
-        Some((points, cut)) => Some((points, cut, sought)),
+        Some((points, cut)) => {
+            // members left untried might be in the box
+            let sought = if cut && points.is_empty() { Sought::Members } else { sought };
+            Some((points, cut, sought))
+        }
         None => {
             let found = equilibria.find(ranges).ok()?;
             Some((found.points, found.truncated, Sought::Search))

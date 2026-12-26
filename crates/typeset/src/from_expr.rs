@@ -16,6 +16,14 @@ pub fn from_expr(expr: &Expr, vectors: &BTreeSet<String>) -> Math {
     ctx.finish(piece)
 }
 
+/// One condition as `from_expr` writes it beside a value: `a ≠ 0`.
+#[must_use]
+pub fn from_condition(holds: &Condition, vectors: &BTreeSet<String>) -> Math {
+    let mut ctx = Ctx::new(vectors);
+    let math = condition(&mut ctx, holds, 0);
+    ctx.finish(Piece::new(math, 0))
+}
+
 fn convert(ctx: &mut Ctx, expr: &Expr, depth: usize) -> Piece {
     if !ctx.visit(depth) {
         return Ctx::too_big();

@@ -87,7 +87,7 @@ fn the_equilibria_line_goes_under_a_system_and_lists_them() {
     assert!(doc.reading_of(ids[2]).unwrap().warning.is_none());
     // the display column lists them (decision 5)
     let Some(Display::Shown(shown)) = doc.display_of(ids[2]) else { panic!("{:?}", doc.display_of(ids[2])) };
-    let Some(Worked::Equilibria(EquilibriaList::Exact { names, found })) = &shown.result else {
+    let Some(Worked::Equilibria(EquilibriaList::Exact { names, found, .. })) = &shown.result else {
         panic!("{shown:?}")
     };
     assert_eq!(names, &["x".to_string(), "y".to_string()]);
@@ -238,19 +238,21 @@ fn a_system_in_space_with_no_exact_method_is_searched_in_the_box() {
     assert!(lines.contains("(x, y, z) ≈ (0.739085, 0, 0):"), "{lines}");
 }
 
-/// A family's members are tried only near 0: far out, an empty box isn't a box with no
-/// points (sin's zeros go on).
+/// A family's members are chosen from the box, so one far out shows its points (sin's
+/// zeros go on), and an empty one is empty.
 #[test]
-fn a_box_past_a_familys_members_tried_is_not_said_to_be_empty() {
+fn a_box_far_out_shows_a_familys_members() {
     let (doc, ids) = doc_of(&[(0, "critical(sin(x) + y^2 + z^2)")]);
     let space = doc.plot(ids[0]).expect("a search in space").space_of().expect("in space");
+    // π/2 + πn from 1000 to 1010: n = 318, 319, 320
     let dots = space.dots([(1000.0, 1010.0), (-1.0, 1.0), (-1.0, 1.0)]);
-    assert!(dots.dots.is_empty());
+    assert_eq!(dots.dots.len(), 3, "{:?}", dots.note);
+    assert!(dots.dots.iter().all(|(at, _)| (at[0].cos()).abs() < 1e-9), "{:?}", dots.dots);
+    assert_eq!(dots.note, None);
+    let dots = space.dots([(1000.0, 1000.5), (-1.0, 1.0), (-1.0, 1.0)]);
     assert_eq!(
         dots.note.as_deref(),
-        Some(
-            "no critical points found in 1000 ≤ x ≤ 1010, -1 ≤ y ≤ 1, -1 ≤ z ≤ 1: not every member of a family was tried"
-        )
+        Some("no critical points in 1000 ≤ x ≤ 1000.5, -1 ≤ y ≤ 1, -1 ≤ z ≤ 1, exact")
     );
 }
 

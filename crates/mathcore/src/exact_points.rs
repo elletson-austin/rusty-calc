@@ -11,7 +11,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use crate::cas::calculus::substitute_all;
+use crate::cas::calculus::{diff, substitute_all};
 use crate::cas::canon::Canon;
 use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::still_open;
@@ -172,14 +172,16 @@ pub(crate) fn ordered<T, P: AsRef<[Expr]>>(points: Vec<(T, P, Vec<String>)>) -> 
     Ok(keyed.into_iter().map(|(_, _, v)| v).collect())
 }
 
-/// A family's indices are enumerated over -`INDEX_WINDOW` up to `INDEX_WINDOW` to find the
-/// points in a window.
+/// A family's index that no coordinate places (`family_reach`) is enumerated over
+/// -`INDEX_WINDOW` up to `INDEX_WINDOW` to find the points in a window.
 pub const INDEX_WINDOW: i64 = 100;
 /// The most points one window shows.
 pub const MAX_WINDOW_POINTS: usize = 100;
-/// The most assignments of indices tried for one family: with three indices each runs over
-/// less than `INDEX_WINDOW` (−17 … 17), and the list counts as cut.
-const MAX_TUPLES: usize = 201 * 201;
+/// The most assignments of indices tried for one family: past it each index runs over fewer
+/// whole numbers, those in the middle of its own, and the list counts as cut.
+const MAX_TUPLES: u64 = 201 * 201;
+/// The largest index told apart from the next one in floating point.
+const FAR: f64 = 1e15;
 
 /// One point of an exact answer inside a window: the values of its indices, and where it is.
 pub(crate) struct Shown {
@@ -205,10 +207,96 @@ pub(crate) struct ShownInBox {
     pub at: Vec<f64>,
 }
 
+/// A coordinate that moves with one index alone and evenly, `a + b*n`.
+struct Line {
+    coordinate: usize,
+    a: f64,
+    b: f64,
+}
+
+/// The coordinates of `at` that are `a + b*n` in the index `index`, b ≠ 0: what says which
+/// whole numbers can put the point inside a box.
+fn lines_in(at: &[Expr], indices: &[String], index: &str) -> Vec<Line> {
+    let line = |(coordinate, c): (usize, &Expr)| {
+        let free = free_vars(c);
+        if !free.contains(index) || indices.iter().any(|other| other != index && free.contains(other)) {
+            return None;
+        }
+        let slope = diff(c, index).ok()?;
+        if !free_vars(&slope).is_empty() {
+            return None;
+        }
+        let (a, b) = (numeric(c, indices).ok()?, numeric(&slope, &[]).ok()?);
+        (b != 0.0).then_some(Line { coordinate, a, b })
+    };
+    at.iter().enumerate().filter_map(line).collect()
+}
+
+/// Whether the points of a family in a box are all found from it: every index has a
+/// coordinate that places it. Else only the members near 0 are tried (`INDEX_WINDOW`).
+#[must_use]
+pub fn family_reaches_any_box(at: &[Expr], indices: &[String]) -> bool {
+    indices.iter().all(|index| !lines_in(at, indices, index).is_empty())
+}
+
+/// The whole numbers to try for one index, from `first`, `count` of them; `cut` when some
+/// that might be inside are left out.
+struct Tried {
+    first: i64,
+    count: u64,
+    cut: bool,
+}
+
+/// Those that can put each of `lines` inside its range, or the window where there are none.
+fn tried(lines: &[Line], ranges: &[(f64, f64)]) -> Tried {
+    if lines.is_empty() {
+        return Tried { first: -INDEX_WINDOW, count: 2 * INDEX_WINDOW.unsigned_abs() + 1, cut: false };
+    }
+    let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+    for line in lines {
+        let (from, to) = ranges[line.coordinate];
+        let (p, q) = ((from - line.a) / line.b, (to - line.a) / line.b);
+        lo = lo.max(p.min(q));
+        hi = hi.min(p.max(q));
+    }
+    // outwards, so that rounding loses none: what isn't inside is dropped where it's placed
+    let (first, last) = (lo.floor(), hi.ceil());
+    let cut = first < -FAR || last > FAR;
+    let (first, last) = (first.clamp(-FAR, FAR) as i64, last.clamp(-FAR, FAR) as i64);
+    let count = u64::try_from(last - first + 1).unwrap_or(0);
+    Tried { first, count, cut }
+}
+
+/// Cuts the ranges down until there are at most `MAX_TUPLES` assignments, the shortest
+/// served first; `true` when any was cut.
+fn within_limit(all: &mut [Tried]) -> bool {
+    let mut order: Vec<usize> = (0..all.len()).collect();
+    order.sort_by_key(|&i| all[i].count);
+    let mut left = MAX_TUPLES;
+    let mut cut = false;
+    for (served, &i) in order.iter().enumerate() {
+        let shares = u32::try_from(all.len() - served).unwrap_or(u32::MAX);
+        // the largest odd number whose `shares`th power fits in what's left
+        let mut share = (left as f64).powf(1.0 / f64::from(shares)).floor() as u64 + 1;
+        while share > 1 && (share % 2 == 0 || share.checked_pow(shares).is_none_or(|n| n > left)) {
+            share -= 1;
+        }
+        let t = &mut all[i];
+        if t.count > share {
+            t.first += i64::try_from((t.count - share) / 2).unwrap_or(0);
+            t.count = share;
+            cut = true;
+        }
+        left /= t.count.max(1);
+    }
+    cut
+}
+
 /// The points of one exact answer inside a box, `ranges` one for each coordinate: a single
-/// point is kept when it's inside, a family is enumerated over its indices. `true` when more
-/// than `MAX_WINDOW_POINTS` were found (the rest are dropped) or not every index was tried
-/// (`MAX_TUPLES`). Only what to draw, not part of any answer.
+/// point is kept when it's inside, a family is enumerated over the indices that can put it
+/// there (`tried`). `true` when more than `MAX_WINDOW_POINTS` were found (the rest are
+/// dropped) or not every such index was tried (`MAX_TUPLES`). Only what to draw, not part of
+/// any answer.
 pub(crate) fn in_box(
     at: &[Expr],
     indices: &[String],
@@ -217,22 +305,18 @@ pub(crate) fn in_box(
     let inside = |p: &[f64]| p.iter().zip(ranges).all(|(v, r)| *v >= r.0 && *v <= r.1);
     let names: Vec<&str> = indices.iter().map(String::as_str).collect();
     let coordinates = at.iter().map(|c| compile(c, &names)).collect::<Result<Vec<_>>>()?;
-    let mut half = INDEX_WINDOW;
-    let tuples_of = |half: i64| {
-        indices.iter().fold(1usize, |n, _| n.saturating_mul(usize::try_from(2 * half + 1).unwrap_or(1)))
-    };
-    while half > 1 && tuples_of(half) > MAX_TUPLES {
-        half -= 1;
-    }
-    let narrowed = half < INDEX_WINDOW;
+    let mut all: Vec<Tried> =
+        indices.iter().map(|index| tried(&lines_in(at, indices, index), ranges)).collect();
+    let mut cut = all.iter().any(|t| t.cut);
+    cut |= within_limit(&mut all);
     let mut tuples: Vec<Vec<i64>> = vec![Vec::new()];
-    for _ in indices {
+    for t in &all {
         tuples = tuples
             .into_iter()
-            .flat_map(|t| {
-                (-half..=half).map(move |k| {
-                    let mut with = t.clone();
-                    with.push(k);
+            .flat_map(|tuple| {
+                (0..t.count).map(move |k| {
+                    let mut with = tuple.clone();
+                    with.push(t.first + i64::try_from(k).unwrap_or(0));
                     with
                 })
             })
@@ -251,7 +335,7 @@ pub(crate) fn in_box(
         let assignment = indices.iter().cloned().zip(tuple.iter().map(|&k| Expr::int(k))).collect();
         found.push(ShownInBox { assignment, at: p });
     }
-    Ok((found, narrowed))
+    Ok((found, cut))
 }
 
 /// An exact method's points as an answer (O9a): found, every one (the method gives them

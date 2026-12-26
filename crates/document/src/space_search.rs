@@ -5,7 +5,7 @@
 
 use mathcore::{
     Axis, ConstrainedKind, ConstrainedVolume, CriticalVolume, Definitions, MathError, Verdict,
-    constrained_word, curve_of_extrema, split_tuple, verdict_word,
+    constrained_word, curve_of_extrema, family_reaches_any_box, split_tuple, verdict_word,
 };
 
 use crate::plot::{Color, Plot};
@@ -127,10 +127,12 @@ pub(crate) fn box_words(ranges: [(f64, f64); 3]) -> String {
 /// How the points of a box were looked for, which says what an empty box may claim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sought {
-    /// From an exact answer with no families: every point there is was looked at.
+    /// From an exact answer: every point there is in the box was looked at, a family's
+    /// members too (mathcore's `family_reaches_any_box`).
     Exact,
-    /// From an exact answer with a family of points, of which only the members near 0 are
-    /// tried (mathcore's `INDEX_WINDOW`): a box far out has members that weren't.
+    /// From an exact answer with a family whose members in the box can't be told from the
+    /// box, so only those near 0 are tried (mathcore's `INDEX_WINDOW`); or with too many
+    /// members to try them all.
     Members,
     /// By the numeric search.
     Search,
@@ -149,20 +151,23 @@ pub fn nothing_in(what: &str, ranges: &str, sought: Sought) -> String {
 /// What the note says about the dots, if anything: none to show, or not all of them.
 fn note_for(dots: usize, cut: bool, sought: Sought, what: &str, ranges: [(f64, f64); 3]) -> Option<String> {
     if dots == 0 {
+        // members left untried might be in the box
+        let sought = if cut && sought == Sought::Exact { Sought::Members } else { sought };
         return Some(nothing_in(what, &box_words(ranges), sought));
     }
-    cut.then(|| format!("not every one of the {what} in the box may be shown"))
+    (cut || sought == Sought::Members).then(|| format!("not every one of the {what} in the box may be shown"))
 }
 
 fn critical_dots(search: &CriticalVolume, ranges: [(f64, f64); 3]) -> Result<Dots, String> {
     let verdict = search.exact();
-    let families = matches!(&verdict, Ok(Verdict::Found(found)) if found.value.infinite());
+    let far = matches!(&verdict, Ok(Verdict::Found(found))
+        if found.value.points.iter().any(|p| !family_reaches_any_box(&p.at, &p.indices)));
     let exact = match verdict {
         Ok(Verdict::Found(found)) => search.exact_in_box(&found.value, ranges).ok(),
         Ok(Verdict::None(_)) => Some((Vec::new(), false)),
         Ok(Verdict::CantTell(_)) | Err(_) => None,
     };
-    let sought = sought_of(exact.is_some(), families);
+    let sought = sought_of(exact.is_some(), far);
     let (points, cut, shape_note) = match exact {
         Some((points, cut)) => (points, cut, None),
         None => {
@@ -182,8 +187,9 @@ fn critical_dots(search: &CriticalVolume, ranges: [(f64, f64); 3]) -> Result<Dot
     Ok((dots, note))
 }
 
-fn sought_of(exact: bool, families: bool) -> Sought {
-    match (exact, families) {
+/// `far`: whether some family's members can't all be told from the box.
+fn sought_of(exact: bool, far: bool) -> Sought {
+    match (exact, far) {
         (true, false) => Sought::Exact,
         (true, true) => Sought::Members,
         (false, _) => Sought::Search,
@@ -195,7 +201,8 @@ const SINGULAR: &str = "singular";
 
 fn extrema_dots(search: &ConstrainedVolume, ranges: [(f64, f64); 3]) -> Result<Dots, String> {
     let verdict = search.exact();
-    let families = matches!(&verdict, Ok(Verdict::Found(found)) if found.value.infinite());
+    let far = matches!(&verdict, Ok(Verdict::Found(found))
+        if found.value.points.iter().any(|p| !family_reaches_any_box(&p.at, &p.indices)));
     let exact = match verdict {
         Ok(Verdict::Found(found)) => search.exact_in_box(&found.value, ranges).ok(),
         Ok(Verdict::None(_)) => Some(mathcore::SpaceExtrema {
@@ -206,7 +213,7 @@ fn extrema_dots(search: &ConstrainedVolume, ranges: [(f64, f64); 3]) -> Result<D
         }),
         Ok(Verdict::CantTell(_)) | Err(_) => None,
     };
-    let sought = sought_of(exact.is_some(), families);
+    let sought = sought_of(exact.is_some(), far);
     let found = match exact {
         Some(found) => found,
         None => {

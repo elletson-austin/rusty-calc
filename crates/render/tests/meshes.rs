@@ -1246,14 +1246,16 @@ fn a_parametric_surface_is_a_mesh_over_its_uv_square() {
     assert_eq!(plot_mesh(&sphere, plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))), None);
 }
 
-/// sin's zeros go on past the members of the family that are tried, so a window out there
-/// with no dot doesn't say there are none.
+/// A family's members are chosen from the window: one far out shows its dots (sin's zeros go
+/// on).
 #[test]
-fn an_equilibria_window_past_the_family_members_tried_claims_no_none() {
+fn an_equilibria_window_far_out_shows_a_familys_members() {
     let system = mathcore::parse_ode_with("x' = sin(x), y' = y", &Default::default()).unwrap();
     let plot = document::Plot::equilibria(&system, [1.0, 0.0, 0.0]).unwrap();
     let region =
         render::Region::Plane { plane: document::Plane::Xy, h_range: (1000.0, 1010.0), v_range: (-1.0, 1.0) };
-    let note = render::plot_mesh(&plot, region).and_then(|m| m.note).expect("a note");
-    assert!(note.starts_with("no equilibria found in ") && note.ends_with("family was tried"), "{note}");
+    let mesh = render::plot_mesh(&plot, region).expect("a mesh");
+    // πn from 1000 to 1010: n = 319, 320, 321
+    assert_eq!(mesh.labels.iter().filter(|l| l.place == render::Place::Dot).count(), 3, "{:?}", mesh.labels);
+    assert_eq!(mesh.note, None);
 }

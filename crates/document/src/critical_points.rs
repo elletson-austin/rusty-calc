@@ -13,8 +13,8 @@
 //! There is nothing to draw it under, so there is no `critical points` line for it.
 
 use mathcore::{
-    CriticalPoints, CriticalSurface, CriticalVolume, Equation, ExactCritical, ExactCriticalSpace,
-    MAX_CRITICAL_POINTS, Verdict, parse_equation_with, split_tuple, verdict_word,
+    CriticalPoints, CriticalSurface, CriticalVolume, Equation, ExactCritical, ExactCriticalSpace, Expr,
+    Extremum, MAX_CRITICAL_POINTS, Verdict, parse_equation_with, split_tuple, verdict_word,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -22,7 +22,7 @@ use crate::document::Document;
 use crate::format::format_g;
 use crate::function_shortcut::function_row;
 use crate::plot::MAX_PLOT_COST;
-use crate::points_list::{Cell, PointList, words, xyz};
+use crate::points_list::{Cell, PointList, exact_row, exact_value, line, words, xyz};
 use crate::space_search::{box_words, value_name};
 
 const USAGE: &str = "Usage: critical(f), where f is a surface z = f(x, y) or the name of f(x, y)";
@@ -180,23 +180,18 @@ fn space_rows(found: &ExactCriticalSpace, name: &str) -> Vec<Vec<Cell>> {
         .points
         .iter()
         .map(|p| {
-            let at = p.at.iter().cloned().map(Cell::Formula).collect();
-            let mut row = vec![xyz(), Cell::Relation('='), Cell::Tuple(at)];
-            if !p.indices.is_empty() {
-                row.push(Cell::Family(p.indices.clone()));
-            }
-            for (i, o) in p.outcomes.iter().enumerate() {
-                row.extend([
-                    words(if i == 0 { ", " } else { ", or " }),
-                    Cell::Name(name.to_string()),
-                    Cell::Relation('='),
-                    Cell::Formula(o.value.clone()),
-                    words(format!(": {}", verdict_word(&o.verdict))),
-                ]);
-            }
-            row
+            let outcomes =
+                p.outcomes.iter().map(|o| outcome_cells(name, &o.value, &o.verdict, &p.indices)).collect();
+            exact_row(&["x", "y", "z"], &p.at, &p.indices, outcomes)
         })
         .collect()
+}
+
+/// The value at a point and what the point is: `z = -1: min`.
+fn outcome_cells(name: &str, value: &Expr, verdict: &Verdict<Extremum>, indices: &[String]) -> Vec<Cell> {
+    let mut cells = exact_value(name, value, indices);
+    cells.push(words(format!(": {}", verdict_word(verdict))));
+    cells
 }
 
 /// The line before an exact answer, saying how it was found: `critical points, exact
@@ -210,34 +205,17 @@ fn exact_header(found: &ExactCritical) -> String {
     }
 }
 
-/// One line per exact point: `(x, y) = (1, 1), z = -1: min`. A family says its whole numbers
-/// in braces and lists each (height, verdict) its indices give:
-/// `(x, y) = (pi/2 + pi*m, pi/2 + pi*k) {m, k in Z}, z = 1: max, or z = -1: min`.
+/// One line per exact point: `(x, y) = (1, 1), z = -1: min`, a long one with its decimals
+/// (`≈ (…)`). A family says its whole numbers in braces and lists each (height, verdict) its
+/// indices give: `(x, y) = (pi/2 + pi*m, pi/2 + pi*k) {m, k in Z}, z = 1: max, or z = -1: min`.
 fn exact_lines(surface: &Equation, found: &ExactCritical, names: [&str; 2]) -> Vec<String> {
-    found
-        .points
-        .iter()
-        .map(|p| {
-            let family = if p.indices.is_empty() {
-                String::new()
-            } else {
-                format!(" {{{} in Z}}", p.indices.join(", "))
-            };
-            let outcomes: Vec<String> = p
-                .outcomes
-                .iter()
-                .map(|o| format!("{} = {}: {}", surface.output, o.value, verdict_word(&o.verdict)))
-                .collect();
-            format!(
-                "({}, {}) = ({}, {}){family}, {}",
-                names[0],
-                names[1],
-                p.at[0],
-                p.at[1],
-                outcomes.join(", or ")
-            )
-        })
-        .collect()
+    let name = surface.output.to_string();
+    let rows = found.points.iter().map(|p| {
+        let outcomes =
+            p.outcomes.iter().map(|o| outcome_cells(&name, &o.value, &o.verdict, &p.indices)).collect();
+        exact_row(&names, &p.at, &p.indices, outcomes)
+    });
+    rows.map(|row| line(&row)).collect()
 }
 
 /// One line per point: `(x, y) ≈ (0, 0), f ≈ 1: max`, then a line saying so if more were

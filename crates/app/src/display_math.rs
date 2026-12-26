@@ -10,6 +10,8 @@ use document::{Cell, PointList};
 use mathcore::{Eigen, Eigenvalues};
 use typeset::{AtomKind, Math, from_expr, from_syntax};
 
+use crate::solved_math::decimal_math;
+
 /// The whole line, capped (`Math::TooBig` past the caps; layout then says so).
 pub fn math_of(shown: &Shown) -> Math {
     let mut parts: Vec<Math> = Vec::new();
@@ -268,6 +270,7 @@ fn cell_math(cell: &Cell, shown: &Shown) -> Math {
         Cell::Name(name) => Math::atom(AtomKind::Ident, name),
         Cell::Relation(sign) => Math::atom(AtomKind::Relation, &sign.to_string()),
         Cell::Formula(expr) => from_expr(expr, &shown.vectors),
+        Cell::Decimal(decimal) => decimal_math(decimal),
         Cell::Tuple(parts) => Math::tuple(parts.iter().map(|c| cell_math(c, shown)).collect()),
         Cell::Family(indices) => Math::atom(AtomKind::Upright, &format!(" {{{} ∈ ℤ}}", indices.join(", "))),
     }
@@ -281,17 +284,22 @@ fn equilibria_rows(listed: &EquilibriaList, shown: &Shown) -> Vec<Math> {
         |names: &[String]| Math::tuple(names.iter().map(|n| Math::atom(AtomKind::Ident, n)).collect());
     let lambda = || Math::atom(AtomKind::Ident, "λ");
     match listed {
-        EquilibriaList::Exact { names: state, found } => {
+        EquilibriaList::Exact { names: state, found, about } => {
             if found.points.is_empty() {
                 return vec![text("no equilibria (exact)")];
             }
             let mut rows = Vec::with_capacity(found.points.len());
-            for point in &found.points {
+            let approximately = || Math::atom(AtomKind::Relation, "≈");
+            for (point, about) in found.points.iter().zip(about) {
                 let mut parts = vec![
                     names(state),
                     Math::atom(AtomKind::Relation, "="),
                     Math::tuple(point.at.iter().map(|e| from_expr(e, &shown.vectors)).collect()),
                 ];
+                if let Some(decimals) = &about.at {
+                    let decimals = decimals.iter().map(|d| decimal_math(d)).collect();
+                    parts.extend([approximately(), Math::tuple(decimals)]);
+                }
                 if !point.indices.is_empty() {
                     parts.push(text(&format!(" {{{} ∈ ℤ}}", point.indices.join(", "))));
                 }
@@ -307,6 +315,15 @@ fn equilibria_rows(listed: &EquilibriaList, shown: &Shown) -> Vec<Math> {
                                     parts.push(text(", "));
                                 }
                                 parts.push(from_expr(value, &shown.vectors));
+                            }
+                            if let Some(Some(decimals)) = about.eigen.get(j) {
+                                parts.push(approximately());
+                                for (k, decimal) in decimals.iter().enumerate() {
+                                    if k > 0 {
+                                        parts.push(text(", "));
+                                    }
+                                    parts.push(decimal_math(decimal));
+                                }
                             }
                         }
                         Eigenvalues::Approximate(values) => parts.extend([

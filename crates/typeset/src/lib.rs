@@ -20,7 +20,7 @@ mod from_syntax;
 mod layout;
 mod math;
 
-pub use from_expr::from_expr;
+pub use from_expr::{from_condition, from_expr};
 pub use from_syntax::from_syntax;
 pub use layout::{Face, Glyph, GlyphSize, Item, Layout, Metrics, Rule, Stroke, layout};
 pub use math::{AccentKind, Atom, AtomKind, BigOpKind, Fence, MAX_ATOMS, MAX_MATH_DEPTH, Math};

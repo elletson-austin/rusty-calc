@@ -8,7 +8,7 @@
 //! no real solutions; in ℂ: x = -i or x = i
 //! x = 3/(a + 1) {a + 1 ≠ 0}; for a = -1: no solutions
 //! x = 1 - y; y free
-//! x = 2*cos(8*pi/9) ≈ -1.87939 or …
+//! x = 2*cos(8*pi/9) ≈ -1.87939 {a ≠ 0} or …
 //! ```
 
 use std::fmt;
@@ -29,6 +29,8 @@ pub enum Piece {
     Equals(String, Expr),
     /// ` ≈ -1.87939` after a long root.
     About(String),
+    /// ` {a ≠ 0}`: a long root's conditions, after its decimal.
+    Conditions(Vec<Condition>),
     /// A value on its own: `every x {x ≠ 0}`'s `x {x ≠ 0}`.
     Value(Expr),
     /// `factor = 0`, a factor not solved exactly.
@@ -46,6 +48,10 @@ impl fmt::Display for Piece {
             Piece::Words(words) => f.write_str(words),
             Piece::Equals(name, value) => write!(f, "{name} = {value}"),
             Piece::About(decimal) => write!(f, " ≈ {decimal}"),
+            Piece::Conditions(conditions) => {
+                f.write_str(" ")?;
+                conditions.iter().try_for_each(|c| c.fmt(f))
+            }
             Piece::Value(value) => value.fmt(f),
             Piece::Zero(factor) => write!(f, "{factor} = 0"),
             Piece::Whole(n) => write!(f, " {}", Condition::Integer(n.clone())),
@@ -76,16 +82,26 @@ pub fn verdict_pieces<T>(verdict: &Verdict<T>, found: fn(&T) -> Vec<Piece>) -> V
     }
 }
 
-/// The `name = value` of each, with the word `or` between, and a long one's decimal after it.
+/// The `name = value` of each, with the word `or` between, and a long one's decimal after it,
+/// before its conditions.
 fn alternatives(name: &str, values: &[Expr], decimals: &[(Expr, String)]) -> Vec<Piece> {
     let mut pieces = Vec::new();
     for (i, value) in values.iter().enumerate() {
         if i > 0 {
             pieces.extend([Piece::Space, words("or"), Piece::Space]);
         }
-        pieces.push(Piece::Equals(name.to_string(), value.clone()));
         let own = decimals.iter().find(|(root, _)| root == value);
-        pieces.extend(own.map(|(_, decimal)| Piece::About(decimal.clone())));
+        match (own, value) {
+            (Some((_, decimal)), Expr::Guarded(plain, conditions)) => pieces.extend([
+                Piece::Equals(name.to_string(), (**plain).clone()),
+                Piece::About(decimal.clone()),
+                Piece::Conditions(conditions.clone()),
+            ]),
+            (own, _) => {
+                pieces.push(Piece::Equals(name.to_string(), value.clone()));
+                pieces.extend(own.map(|(_, decimal)| Piece::About(decimal.clone())));
+            }
+        }
     }
     pieces
 }

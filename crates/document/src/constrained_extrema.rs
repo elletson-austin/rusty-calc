@@ -23,7 +23,7 @@ use crate::document::Document;
 use crate::format::format_g;
 use crate::function_shortcut::function_row;
 use crate::plot::MAX_PLOT_COST;
-use crate::points_list::{Cell, PointList, words, xyz};
+use crate::points_list::{Cell, PointList, exact_row, exact_value, line, words, xyz};
 use crate::space_search::{SPACE_CURVE, box_words, kind_words, value_name};
 
 const USAGE: &str = "Usage: extrema(f, g = c), where f is a surface z = f(x, y) or the name of f(x, y), and g = c a constraint like x^2 + y^2 = 1";
@@ -188,38 +188,21 @@ fn space_rows(found: &ExactConstrainedSpace, name: &str) -> Vec<Vec<Cell>> {
         .points
         .iter()
         .map(|p| {
-            let at = p.at.iter().cloned().map(Cell::Formula).collect();
-            let mut row = vec![xyz(), Cell::Relation('='), Cell::Tuple(at)];
-            if !p.indices.is_empty() {
-                row.push(Cell::Family(p.indices.clone()));
-            }
-            for (i, o) in p.outcomes.iter().enumerate() {
-                row.extend([
-                    words(if i == 0 { ", " } else { ", or " }),
-                    Cell::Name(name.to_string()),
-                    Cell::Relation('='),
-                    Cell::Formula(o.value.clone()),
-                ]);
-                if let ConstrainedKind::Regular { lambda, .. } = &o.kind {
-                    row.extend([words(", λ"), Cell::Relation('='), Cell::Formula(lambda.clone())]);
-                }
-                row.push(words(kind_words(&o.kind)));
-            }
-            row
+            let outcomes = p.outcomes.iter().map(|o| outcome_cells(name, o, &p.indices)).collect();
+            exact_row(&["x", "y", "z"], &p.at, &p.indices, outcomes)
         })
         .collect()
 }
 
 /// f's value at an exact point and what the point is: `z = 2, λ = 0.5: max`.
-fn outcome_words(name: &str, o: &ExactConstrainedOutcome) -> String {
-    match &o.kind {
-        ConstrainedKind::Regular { lambda, verdict } => {
-            format!("{name} = {}, λ = {lambda}: {}", o.value, constrained_word(verdict))
-        }
-        ConstrainedKind::Singular => {
-            format!("{name} = {}: singular point of the constraint (its gradient is 0)", o.value)
-        }
+fn outcome_cells(name: &str, o: &ExactConstrainedOutcome, indices: &[String]) -> Vec<Cell> {
+    let mut cells = exact_value(name, &o.value, indices);
+    if let ConstrainedKind::Regular { lambda, .. } = &o.kind {
+        cells.push(words(", "));
+        cells.extend(exact_value("λ", lambda, indices));
     }
+    cells.push(words(kind_words(&o.kind)));
+    cells
 }
 
 /// The line before an exact answer, saying how it was found: `extrema on x^2 + y^2 = 1,
@@ -233,31 +216,16 @@ fn exact_header(found: &ExactConstrained, constraint: &str) -> String {
     }
 }
 
-/// One line per exact point: `(x, y) = (1, 1), z = 2, λ = 0.5: max`; a singular point of the
-/// constraint says so; a family says its whole numbers in braces and lists each outcome its
-/// indices give.
+/// One line per exact point: `(x, y) = (1, 1), z = 2, λ = 0.5: max`, a long one with its
+/// decimals (`≈ (…)`); a singular point of the constraint says so; a family says its whole
+/// numbers in braces and lists each outcome its indices give.
 fn exact_lines(surface: &Equation, found: &ExactConstrained, names: [&str; 2]) -> Vec<String> {
-    found
-        .points
-        .iter()
-        .map(|p| {
-            let family = if p.indices.is_empty() {
-                String::new()
-            } else {
-                format!(" {{{} in Z}}", p.indices.join(", "))
-            };
-            let outcomes: Vec<String> =
-                p.outcomes.iter().map(|o| outcome_words(&surface.output.to_string(), o)).collect();
-            format!(
-                "({}, {}) = ({}, {}){family}, {}",
-                names[0],
-                names[1],
-                p.at[0],
-                p.at[1],
-                outcomes.join(", or ")
-            )
-        })
-        .collect()
+    let name = surface.output.to_string();
+    let rows = found.points.iter().map(|p| {
+        let outcomes = p.outcomes.iter().map(|o| outcome_cells(&name, o, &p.indices)).collect();
+        exact_row(&names, &p.at, &p.indices, outcomes)
+    });
+    rows.map(|row| line(&row)).collect()
 }
 
 /// One line per point: `(x, y) ≈ (1, 1), z ≈ 2, λ ≈ 0.5: max`; then the singular points of

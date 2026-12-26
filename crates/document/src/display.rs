@@ -91,8 +91,9 @@ pub enum Worked {
 /// A system's equilibria, as an `equilibria` line lists them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EquilibriaList {
-    /// Exact, over the whole plane. `names` are the state variables.
-    Exact { names: Vec<String>, found: ExactEquilibria },
+    /// Exact, over the whole plane. `names` are the state variables; `about` the decimals of
+    /// each point, worked out with the list.
+    Exact { names: Vec<String>, found: ExactEquilibria, about: Vec<PointDecimals> },
     /// Found by the search in `range` (the first state variable's, then the second's):
     /// approximate, and only what was found. `eigenvalues` (real part, imaginary part) for
     /// each point.
@@ -102,6 +103,15 @@ pub enum EquilibriaList {
         found: FoundEquilibria,
         eigenvalues: Vec<Vec<(f64, f64)>>,
     },
+}
+
+/// The decimals beside an exact equilibrium's long values (mathcore's `long_decimals`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PointDecimals {
+    /// The coordinates'.
+    pub at: Option<Vec<String>>,
+    /// Each outcome's eigenvalues'.
+    pub eigen: Vec<Option<Vec<String>>>,
 }
 
 /// The words that are worked out while the line is read: a line using one shows its result.

@@ -12,10 +12,11 @@ use mathcore::{
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
-use crate::display::EquilibriaList;
+use crate::display::{EquilibriaList, PointDecimals};
 use crate::document::Document;
 use crate::format::format_g;
 use crate::plot::MAX_PLOT_COST;
+use crate::points_list::point_decimals;
 
 const USAGE: &str =
     "Usage: equilibria(F), where F is a system of two or three variables (x' = y, y' = -x) or a named field";
@@ -46,19 +47,36 @@ pub(crate) fn list(
     // exact first: found, or none (proven), which lists no points under its exact header;
     // when the exact method can't tell, the search
     match exact {
-        Verdict::Found(found) => return Ok(EquilibriaList::Exact { names, found: found.value }),
+        Verdict::Found(found) => return Ok(exact_list(names, found.value)),
         Verdict::None(proof) => {
             let methods = proof.methods();
-            return Ok(EquilibriaList::Exact {
-                names,
-                found: ExactEquilibria { points: Vec::new(), methods },
-            });
+            return Ok(exact_list(names, ExactEquilibria { points: Vec::new(), methods }));
         }
         Verdict::CantTell(_) => {}
     }
     let found = equilibria.find(ranges)?;
     let eigenvalues = found.points.iter().map(|p| equilibria.eigenvalues_at(&p.at)).collect();
     Ok(EquilibriaList::Found { names, range: ranges.to_vec(), found, eigenvalues })
+}
+
+/// An exact answer's list, its long values' decimals with it.
+fn exact_list(names: Vec<String>, found: ExactEquilibria) -> EquilibriaList {
+    let about = found
+        .points
+        .iter()
+        .map(|p| {
+            let eigen = p
+                .outcomes
+                .iter()
+                .map(|o| match &o.eigen {
+                    Eigenvalues::Exact(values) => point_decimals(values, &p.indices),
+                    Eigenvalues::Approximate(_) => None,
+                })
+                .collect();
+            PointDecimals { at: point_decimals(&p.at, &p.indices), eigen }
+        })
+        .collect();
+    EquilibriaList::Exact { names, found, about }
 }
 
 /// The ranges `equilibria(…)` searches: what the views show of x and y for a system in the
@@ -146,15 +164,17 @@ pub fn eigenvalue_words(values: &Eigenvalues) -> String {
     }
 }
 
-/// One line per equilibrium: `(x, y) = (0, 0): saddle; λ = -1, 1`; a family with its whole
-/// numbers in braces and each outcome its indices give; a found one with `≈`.
+/// One line per equilibrium: `(x, y) = (0, 0): saddle; λ = -1, 1`, long values with their
+/// decimals (`≈ …`); a family with its whole numbers in braces and each outcome its indices
+/// give; a found one with `≈`.
 #[must_use]
 pub fn lines(listed: &EquilibriaList) -> Vec<String> {
     match listed {
-        EquilibriaList::Exact { names, found } => found
+        EquilibriaList::Exact { names, found, about } => found
             .points
             .iter()
-            .map(|p| {
+            .zip(about)
+            .map(|(p, about)| {
                 let family = if p.indices.is_empty() {
                     String::new()
                 } else {
@@ -163,9 +183,15 @@ pub fn lines(listed: &EquilibriaList) -> Vec<String> {
                 let outcomes: Vec<String> = p
                     .outcomes
                     .iter()
-                    .map(|o| format!("{}; {}", kind_words(o.kind), eigenvalue_words(&o.eigen)))
+                    .zip(&about.eigen)
+                    .map(|(o, decimals)| {
+                        let decimals =
+                            decimals.as_ref().map(|d| format!(" ≈ {}", d.join(", "))).unwrap_or_default();
+                        format!("{}; {}{decimals}", kind_words(o.kind), eigenvalue_words(&o.eigen))
+                    })
                     .collect();
-                format!("{} = {}{family}: {}", tuple(names), tuple(&p.at), outcomes.join(", or "))
+                let at = about.at.as_ref().map(|d| format!(" ≈ {}", tuple(d))).unwrap_or_default();
+                format!("{} = {}{at}{family}: {}", tuple(names), tuple(&p.at), outcomes.join(", or "))
             })
             .collect(),
         EquilibriaList::Found { names, found, eigenvalues, .. } => found_lines(names, found, eigenvalues),

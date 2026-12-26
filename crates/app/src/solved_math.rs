@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 
 use mathcore::{Expr, Piece, Solved, Verdict, solved_pieces};
-use typeset::{AtomKind, Math, from_expr};
+use typeset::{AtomKind, Math, from_condition, from_expr};
 
 /// The answer, as one row of math. One piece of words (numeric roots, "none", why it can't
 /// tell) is set as those words alone.
@@ -38,9 +38,13 @@ fn piece_math(piece: &Piece, vectors: &BTreeSet<String>, parts: &mut Vec<Math>) 
             from_expr(value, vectors),
         ])),
         Piece::About(decimal) => {
-            // the minus sign of the math around it, not a hyphen
-            let decimal = words(&decimal.replace('-', "−"));
-            parts.push(Math::row(vec![Math::atom(AtomKind::Relation, "≈"), decimal]));
+            parts.push(Math::row(vec![Math::atom(AtomKind::Relation, "≈"), decimal_math(decimal)]));
+        }
+        // as beside a value: `, a ≠ 0`
+        Piece::Conditions(conditions) => {
+            for condition in conditions {
+                parts.extend([comma(), from_condition(condition, vectors)]);
+            }
         }
         Piece::Value(value) => parts.push(from_expr(value, vectors)),
         Piece::Zero(factor) => parts.extend([
@@ -56,6 +60,11 @@ fn piece_math(piece: &Piece, vectors: &BTreeSet<String>, parts: &mut Vec<Math>) 
         Piece::Comma => parts.push(comma()),
         Piece::Space => parts.push(Math::Space),
     }
+}
+
+/// A decimal beside an exact value, with the minus sign of the math around it, not a hyphen.
+pub(crate) fn decimal_math(decimal: &str) -> Math {
+    words(&decimal.replace('-', "−"))
 }
 
 fn words(text: &str) -> Math {

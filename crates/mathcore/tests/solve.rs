@@ -559,7 +559,8 @@ fn three_real_roots_of_a_cubic_are_cosines() {
     );
     assert_eq!(
         solve("x^3*a - 3*x*a + a = 0, x").unwrap().to_string(),
-        "x = 2*cos(8*pi/9) {a ≠ 0} or x = 2*cos(4*pi/9) {a ≠ 0} or x = 2*cos(2*pi/9) {a ≠ 0}; for a = 0: every x"
+        "x = 2*cos(8*pi/9) ≈ -1.87939 {a ≠ 0} or x = 2*cos(4*pi/9) ≈ 0.347296 {a ≠ 0} or \
+         x = 2*cos(2*pi/9) ≈ 1.53209 {a ≠ 0}; for a = 0: every x"
     );
 }
 
@@ -618,8 +619,11 @@ fn long_roots_have_decimals_beside_them() {
     assert_eq!(decimals("(x^2 + 1)*(x^3 + x + 1) = 0, x").len(), 3);
     // tiny beside the terms it is made of: the digits are still right
     assert_eq!(decimals("x^3 + x - 1/1000000000 = 0, x")[0], "1e-9");
-    // none for a parameter's roots, nor for one with a condition
-    assert_eq!(decimals("(x^3 - 3*x + 1)*a = 0, x"), [""; 0]);
+    // a condition doesn't take them away, nor make a short root long; a parameter in the
+    // root does
+    assert_eq!(decimals("(x^3 - 3*x + 1)*a = 0, x"), ["-1.87939", "0.347296", "1.53209"]);
+    assert_eq!(decimals("(x^2 - 2)*a = 0, x"), [""; 0]);
+    assert_eq!(decimals("x^3 = a, x"), [""; 0]);
 }
 
 /// A cubic's root put back into the equation isn't seen to make it 0, so it is no special

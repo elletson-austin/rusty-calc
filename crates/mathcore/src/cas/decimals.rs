@@ -2,6 +2,8 @@
 //! beside long roots"): `x = 2*cos(8*pi/9) ≈ -1.87939`. The exact form stays the answer;
 //! the number says how big it is. Its six digits are right: they come from an interval
 //! around the root (`enclose.rs`), narrowed until both ends round to the same number.
+//! The exact point lists (critical points, extrema, equilibria) use the same rule and digits
+//! (`long_decimals`).
 
 use crate::cas::enclose::{MAX_SERIES, over, series};
 use crate::cas::solve::Solutions;
@@ -16,6 +18,22 @@ const LONG: usize = 8;
 
 /// The same for a root that isn't real, which is two real numbers.
 const LONG_NON_REAL: usize = 2 * LONG;
+
+/// Whether `e` is long enough to want decimals beside it.
+fn is_long(e: &Expr) -> bool {
+    size(e) >= if holds_i(e) { LONG_NON_REAL } else { LONG }
+}
+
+/// The decimals of `values`, which are read together (a point's coordinates, a list of
+/// eigenvalues), when one of them is long: each to six right digits, a fraction too. `None`
+/// when none is long, or one can't be enclosed.
+#[must_use]
+pub fn long_decimals(values: &[Expr]) -> Option<Vec<String>> {
+    if !values.iter().any(is_long) {
+        return None;
+    }
+    values.iter().map(|v| digits(v, true)).collect()
+}
 
 /// The precisions (bits) tried in turn; roots whose digits the last can't settle get none.
 const LEVELS: [u64; 4] = [32, 64, 128, 256];
@@ -39,16 +57,28 @@ pub(crate) fn with_decimals(solutions: Solutions) -> Solutions {
 /// Each of `roots` that isn't a fraction with its decimals, when one of them is `long`: beside
 /// one number the others are easier to place with theirs. None otherwise.
 fn beside(roots: &[Expr], long: usize) -> Vec<(Expr, String)> {
-    if !roots.iter().any(|root| size(root) >= long) {
+    // a condition beside a root is no part of its length
+    if !roots.iter().any(|root| size(value_of(root)) >= long) {
         return Vec::new();
     }
     roots.iter().filter_map(|root| Some((root.clone(), decimal(root)?))).collect()
 }
 
-/// `e` to six significant digits, `-1.87939` or `0.341164 - 1.16154i`. `None` for one that is
-/// exactly a fraction (or a + b*i of them), and for one that can't be enclosed: with a
-/// parameter or a condition in it, or too costly.
-fn decimal(e: &Expr) -> Option<String> {
+/// `e` without the conditions it holds under.
+fn value_of(e: &Expr) -> &Expr {
+    if let Expr::Guarded(value, _) = e { value } else { e }
+}
+
+/// `e` to six significant digits, `-1.87939` or `0.341164 - 1.16154i`: of its value, where it
+/// holds under conditions. `None` for one that is exactly a fraction (or a + b*i of them), and
+/// for one that can't be enclosed: with a parameter in it, or too costly.
+#[must_use]
+pub fn decimal(e: &Expr) -> Option<String> {
+    digits(value_of(e), false)
+}
+
+/// `decimal`, of a fraction too where `fractions`.
+fn digits(e: &Expr, fractions: bool) -> Option<String> {
     let real = !holds_i(e);
     if series(e) > MAX_SERIES || !(real || affine_in_i(e)) {
         return None;
@@ -59,10 +89,10 @@ fn decimal(e: &Expr) -> Option<String> {
         let at = |i: Rational| over(e, p, Constant::I.name(), &Interval::point(i)).ok();
         let a = at(Rational::ZERO)?;
         if real {
-            return if is_point(&a) { None } else { rounded(&a).map(format_number) };
+            return if is_point(&a) && !fractions { None } else { rounded(&a).map(format_number) };
         }
         let b = p.sub(&at(Rational::ONE)?, &a)?;
-        if is_point(&a) && is_point(&b) {
+        if is_point(&a) && is_point(&b) && !fractions {
             return None;
         }
         let (a, b) = (rounded(&a)?, rounded(&b)?);

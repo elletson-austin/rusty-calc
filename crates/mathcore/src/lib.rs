@@ -52,6 +52,7 @@ pub use cas::apart::{MAX_APART_DEGREE, apart};
 pub use cas::calculus::{diff, expand_calculus, hessian_det, substitute, substitute_all};
 pub use cas::canon::{Canon, expand};
 pub use cas::certify::{narrowed, roots_in};
+pub use cas::decimals::{decimal, long_decimals};
 pub use cas::factor::{PolyFactors, factor};
 pub use cas::integrate::{
     Integrated, MAX_INTEGRATE_DEPTH, Step, antiderivative, antiderivative_verdict, definite,
@@ -146,7 +147,7 @@ pub use equilibria::{
     ExactEquilibriumOutcome, FoundEquilibria, FoundEquilibrium, MAX_SEPARATRIX_SADDLES, MAX_SEPARATRIX_STEPS,
     Separatrix, Stability, UnstableDimension,
 };
-pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS};
+pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS, family_reaches_any_box};
 pub use matrix::eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
 pub use matrix::value::Matrix;
 pub use plot::axis::{Axis, Point};
