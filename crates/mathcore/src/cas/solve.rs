@@ -32,9 +32,11 @@ use std::cmp::Ordering;
 
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
+use crate::cas::composed::composed_roots;
 use crate::cas::cubic::cubic_roots;
 use crate::cas::decimals::with_decimals;
 use crate::cas::factor::{over_one_denominator, without_never_zero};
+use crate::cas::factored::by_factors;
 use crate::cas::isolate::coefficients::{coefficients_of, is_zero, without_number};
 use crate::cas::isolate::{Isolated, isolate};
 use crate::cas::one_function::by_one_function;
@@ -99,26 +101,27 @@ pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Verdict<Solutio
 /// `solve_equation`, before it is a verdict: what a method that goes on with the roots
 /// (`stationary.rs`) reads, where none is an empty list.
 pub(crate) fn equation_solutions(lhs: &Expr, rhs: &Expr, x: &str) -> Stopped<Solutions> {
-    with_cases(lhs, rhs, x, Cubics::Formula)
+    with_cases(lhs, rhs, x, Higher::Solved)
 }
 
-/// Whether an irreducible cubic is solved by the cubic formula (C4m) or listed unsolved.
+/// Whether an irreducible factor of degree 3 and up is solved where there is a way (the
+/// cubic formula, C4m; a polynomial in x^k, `composed.rs`) or listed unsolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Cubics {
-    Formula,
+enum Higher {
+    Solved,
     Unsolved,
 }
 
-/// `solve_equation` with an irreducible cubic among other factors left unsolved, as before
+/// `solve_equation` with a factor of degree 3 and up among others left unsolved, as before
 /// C4m: for `eigen`. Its eigenvectors come from the roots put back into A − λI, where
 /// nothing sees that a cosine or a cube root from the formula makes an entry 0 (a 4×4
 /// block matrix got zero vectors), and `equilibria` shows such eigenvalues as numbers.
 pub(crate) fn solve_without_cubic_formula(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Verdict<Solutions>> {
-    Stop::into_verdict(with_cases(lhs, rhs, x, Cubics::Unsolved), judge)
+    Stop::into_verdict(with_cases(lhs, rhs, x, Higher::Unsolved), judge)
 }
 
-fn with_cases(lhs: &Expr, rhs: &Expr, x: &str, cubics: Cubics) -> Stopped<Solutions> {
-    let mut found = solve_with_cubics(lhs, rhs, x, cubics)?;
+fn with_cases(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher) -> Stopped<Solutions> {
+    let mut found = solve_with(lhs, rhs, x, higher)?;
     found.cases = equation_cases(lhs, rhs, x, &found)?;
     Ok(found)
 }
@@ -146,10 +149,21 @@ pub(crate) fn judge(s: Solutions) -> Verdict<Solutions> {
 
 /// `solve_equation` without the special cases of its parameters (C4i): the generic answer.
 pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Stopped<Solutions> {
-    solve_with_cubics(lhs, rhs, x, Cubics::Formula)
+    solve_with(lhs, rhs, x, Higher::Solved)
 }
 
-fn solve_with_cubics(lhs: &Expr, rhs: &Expr, x: &str, cubics: Cubics) -> Stopped<Solutions> {
+/// `solve_plain` of factor = 0 for `factored.rs`, which doesn't take it apart again.
+pub(crate) fn solve_unsplit(factor: &Expr, x: &str) -> Stopped<Solutions> {
+    solve_as(factor, &Expr::int(0), x, Higher::Solved, false)
+}
+
+fn solve_with(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher) -> Stopped<Solutions> {
+    solve_as(lhs, rhs, x, higher, true)
+}
+
+/// The equation solved by the first method that takes it; `split` allows taking a product
+/// apart.
+fn solve_as(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher, split: bool) -> Stopped<Solutions> {
     Var::new(x)?;
     let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());
     let too_big = || MathError::new("solve: the numbers got too big");
@@ -174,6 +188,10 @@ fn solve_with_cubics(lhs: &Expr, rhs: &Expr, x: &str, cubics: Cubics) -> Stopped
         if let Some(found) = by_coefficients(&top, &unknown, x, &conditions)? {
             return Ok(found);
         }
+        // a product of parts in different functions of x
+        if split && let Some(found) = by_factors(&top, x, &conditions)? {
+            return Ok(found);
+        }
         let shown = simplify(&difference).expr;
         return Err(CantTell::outside_scope(format!("solve can't solve {shown} = 0 exactly yet")).into());
     };
@@ -195,7 +213,7 @@ fn solve_with_cubics(lhs: &Expr, rhs: &Expr, x: &str, cubics: Cubics) -> Stopped
     {
         return Ok(undone);
     }
-    add_roots(&p, &unknown, x, &conditions, &[], cubics, &mut solutions)?;
+    add_roots(&p, &unknown, x, &conditions, &[], higher, &mut solutions)?;
     Ok(solutions)
 }
 
@@ -211,7 +229,7 @@ pub(crate) fn rational_roots(
     extra: &[Condition],
     solutions: &mut Solutions,
 ) -> Result<()> {
-    add_roots(p, unknown, x, conditions, extra, Cubics::Formula, solutions)
+    add_roots(p, unknown, x, conditions, extra, Higher::Solved, solutions)
 }
 
 fn add_roots(
@@ -220,7 +238,7 @@ fn add_roots(
     x: &str,
     conditions: &[Condition],
     extra: &[Condition],
-    cubics: Cubics,
+    higher: Higher,
     solutions: &mut Solutions,
 ) -> Result<()> {
     let too_big = || MathError::new("solve: the numbers got too big");
@@ -234,9 +252,19 @@ fn add_roots(
                     roots.push(root.listed().ok_or_else(too_big)?);
                 }
             }
-            Some(3) if cubics == Cubics::Formula => {
+            degree => {
+                let found = match higher {
+                    Higher::Unsolved => None,
+                    Higher::Solved if degree == Some(3) => Some((cubic_roots(f).ok_or_else(too_big)?, false)),
+                    Higher::Solved => composed_roots(f).map(|c| (c.roots, c.unlisted_non_real)),
+                };
+                let Some((found, unlisted)) = found else {
+                    let shown = f.to_canon(unknown).and_then(|c| c.to_expr()).ok_or_else(too_big)?;
+                    solutions.unsolved.push(shown);
+                    continue;
+                };
                 // a condition p(x) ≠ 0 is decided by dividing: it is 0 at a root of the
-                // irreducible f only when f divides it (and then at all three)
+                // irreducible f only when f divides it (and then at all of them)
                 let mut open = Vec::new();
                 let mut fails = false;
                 for condition in conditions {
@@ -249,14 +277,13 @@ fn add_roots(
                 if fails {
                     continue;
                 }
-                for mut root in cubic_roots(f).ok_or_else(too_big)? {
+                // nothing listed is then "none real", as for x^4 = -1
+                solutions.not_real |= unlisted;
+                solutions.unlisted_non_real |= unlisted;
+                for mut root in found {
                     root.conditions = Some(open.clone());
                     roots.push(root);
                 }
-            }
-            _ => {
-                let shown = f.to_canon(unknown).and_then(|c| c.to_expr()).ok_or_else(too_big)?;
-                solutions.unsolved.push(shown);
             }
         }
     }
@@ -711,7 +738,12 @@ impl Root {
         Some(if d == Rational::ONE { top } else { Expr::bin(BinOp::Div, top, number(d)) })
     }
 
-    fn listed(&self) -> Option<Listed> {
+    /// The root with the other sign.
+    pub(crate) fn negated(&self) -> Root {
+        Root { r: -&self.r, s: -&self.s, m: self.m.clone(), imaginary: self.imaginary }
+    }
+
+    pub(crate) fn listed(&self) -> Option<Listed> {
         let (key, value) = (self.approximately(), self.to_expr()?);
         Some(Listed { key, imaginary: self.imaginary, value, conditions: None })
     }
@@ -725,7 +757,7 @@ impl Root {
 }
 
 /// The root of c₀ + c₁x.
-fn linear_root(f: &Poly) -> Option<Root> {
+pub(crate) fn linear_root(f: &Poly) -> Option<Root> {
     let c = f.coeffs();
     Some(Root::rational((-&c[0]).checked_div(&c[1])?))
 }
@@ -734,7 +766,7 @@ fn linear_root(f: &Poly) -> Option<Root> {
 /// x = (−c₁ ± √D)/(2c₂), D = c₁² − 4c₂c₀; when D < 0, √D = √(−D)·i and the two roots are
 /// non-real, the one below the real axis first (C4b). `None` on overflow. f is
 /// square-free, so D ≠ 0 and its two roots differ.
-fn quadratic_roots(f: &Poly) -> Option<Vec<Root>> {
+pub(crate) fn quadratic_roots(f: &Poly) -> Option<Vec<Root>> {
     let c = f.coeffs();
     let two_a = c[2].checked_add(&c[2])?;
     let four_ac = Rational::integer(4).checked_mul(&c[2])?.checked_mul(&c[0])?;

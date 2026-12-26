@@ -505,7 +505,7 @@ fn guards_on_the_way() {
 
 #[test]
 fn what_undoing_refuses() {
-    for args in ["floor(x) = 2, x", "sin(x) + cos(x) = 1, x", "sin(sin(x)) = 0, x", "e^x = x, x"] {
+    for args in ["floor(x) = 2, x", "sin(x) + cos(x^2) = 1, x", "sin(sin(x)) = 0, x", "e^x = x, x"] {
         assert!(refused(args).contains("exactly yet"), "{args}: {}", refused(args));
     }
 }
@@ -721,8 +721,132 @@ fn a_polynomial_in_a_square_root() {
 #[test]
 fn not_a_polynomial_in_one_function() {
     for equation in
-        ["e^x = x", "4^x - 6*2^x + 8 = 0", "cos(2x) = sin(x)", "sin(x) + cos(x) = 1", "x*sin(x) = 1"]
+        ["e^x = x", "4^x + 9^x = 2", "cos(x^2) = sin(x)", "sin(x) + cos(2x^2) = 1", "x*sin(x) = 1"]
     {
         assert!(refused(&format!("{equation}, x")).starts_with("solve can't solve"), "{equation}");
     }
+}
+
+// ---- What C4n left (c4-solving.md, "What C4n left") ----
+
+/// `solve(args)`, printed; every root, and every family at n = −2..=2, makes the equation
+/// hold numerically (Canon can't cancel e^ln(5)).
+fn held(args: &str) -> String {
+    let found = solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}"));
+    let equation = args.rsplit_once(',').expect("an unknown").0;
+    let (lhs, rhs) = equation.split_once('=').expect("an equation");
+    let difference = p(&format!("({lhs}) - ({rhs})"));
+    roots_hold(&found, &difference).unwrap_or_else(|e| panic!("solve({args}): {e}"));
+    found.to_string()
+}
+
+fn each(cases: &[(&str, &str)]) {
+    for (equation, answer) in cases {
+        assert_eq!(held(&format!("{equation}, x")), *answer, "{equation}");
+    }
+}
+
+#[test]
+fn bases_that_are_powers_of_one_number() {
+    each(&[
+        ("4^x - 6*2^x + 8 = 0", "x = 1 or x = 2"),
+        ("9^x - 4*3^(x+1) + 27 = 0", "x = 1 or x = 2"),
+        ("8^x = 2^x + 6", "x = 1"),
+        ("(1/2)^x + 4^x = 2", "x = ln((sqrt(5) - 1)/2)/ln(2) ≈ -0.694242 or x = 0"),
+        ("(4/9)^x - (2/3)^x = 2", "x = ln(1/2)/ln(3/2)"),
+    ]);
+    // 2 and 3 are powers of no one number
+    assert!(refused("2^x + 3^x = 5, x").contains("exactly yet"));
+}
+
+#[test]
+fn polynomials_in_tan_and_ln() {
+    each(&[
+        ("tan(x)^2 = tan(x)", "x = pi*n or x = pi/4 + pi*n {n in Z}"),
+        ("ln(x)^2 = ln(x) + 2", "x = 1/e or x = e^2"),
+        ("ln(x - 1)^2 = 4", "x = e^(-2) + 1 or x = e^2 + 1"),
+        // falling in x: smallest first all the same
+        ("ln(1 - x)^2 = ln(1 - x) + 2", "x = -e^2 + 1 or x = -1/e + 1"),
+        ("ln(x)^2 + ln(x) + 1 = 0", "no real solutions"),
+        ("1/tan(x) = tan(x)", "x = -pi/4 + pi*n or x = pi/4 + pi*n {n in Z}"),
+    ]);
+}
+
+#[test]
+fn multiples_of_one_angle() {
+    each(&[
+        ("cos(2x) = sin(x)", "x = -pi/2 + 2*pi*n or x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n {n in Z}"),
+        ("sin(2x) = cos(x)", "x = pi/2 + pi*n or x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n {n in Z}"),
+        ("sin(x) = sin(2x)", "x = pi*n or x = -pi/3 + 2*pi*n or x = pi/3 + 2*pi*n {n in Z}"),
+        ("cos(3x) = cos(x)", "x = pi + 2*pi*n or x = pi/2 + pi*n or x = 2*pi*n {n in Z}"),
+        ("cos(x/2) = sin(x)", "x = pi + 2*pi*n or x = pi/3 + 4*pi*n or x = 5*pi/3 + 4*pi*n {n in Z}"),
+        ("sin(2x) = sin(x)^2", "x = pi*n or x = atan(2) + pi*n {n in Z}"),
+        ("sin(x)*cos(x) = 0", "x = pi/2 + pi*n or x = pi*n {n in Z}"),
+        ("sin(2x) = 2*sin(x)*cos(x)", "every x"),
+    ]);
+}
+
+#[test]
+fn a_sin_and_a_cos() {
+    each(&[
+        ("sin(x) + cos(x) = 1", "x = 2*pi*n or x = pi/2 + 2*pi*n {n in Z}"),
+        ("3*sin(x) + 4*cos(x) = 5", "x = pi/2 - atan(4/3) + 2*pi*n {n in Z}"),
+        ("3*sin(x) + 4*cos(x) = 3", "x = pi/2 + 2*pi*n or x = pi/2 - 2*atan(4/3) + 2*pi*n {n in Z}"),
+        ("sqrt(3)*sin(x) - cos(x) = 1", "x = pi + 2*pi*n or x = pi/3 + 2*pi*n {n in Z}"),
+        ("sin(x) - sqrt(3)*cos(x) = -1", "x = -pi/2 + 2*pi*n or x = pi/6 + 2*pi*n {n in Z}"),
+        ("sin(x) + cos(x) = sqrt(2)", "x = pi/4 + 2*pi*n {n in Z}"),
+        ("sin(x) + cos(x) = -sqrt(2)", "x = -3*pi/4 + 2*pi*n {n in Z}"),
+        ("sin(x) - cos(x) = 2", "no real solutions"),
+        ("sin(x) + cos(x) = pi", "no real solutions"),
+        ("sin(x + 1) + cos(x + 1) = 1", "x = -1 + 2*pi*n or x = pi/2 - 1 + 2*pi*n {n in Z}"),
+    ]);
+}
+
+#[test]
+fn a_product_is_0_where_a_factor_is() {
+    each(&[
+        ("x*ln(x) = 0", "x = 1"),
+        ("x*ln(x) = x", "x = e"),
+        ("(ln(x) - 1)*(x - e) = 0", "x = e"),
+        ("(e^x - e^2)*(x - 2)*(x + 1) = 0", "x = -1 or x = 2"),
+        ("x*sin(x) = 0", "x = pi*n {n in Z}"),
+        ("x*sin(x)^2 = x", "x = 0 or x = -pi/2 + 2*pi*n or x = pi/2 + 2*pi*n {n in Z}"),
+        ("x*(sin(x) + cos(x) - 1) = 0", "x = 2*pi*n or x = pi/2 + 2*pi*n {n in Z}"),
+        ("x*e^x*ln(x - 2) = 0", "x = 3"),
+    ]);
+    // a factor with no method is said, and the answer doesn't claim to be all
+    assert_eq!(solved("(x - 1)*(ln(x) - cos(x)) = 0, x"), "x = 1; not solved exactly: cos(x) - ln(x) = 0");
+    // a factor that is 0 nowhere for most a, but not all: nothing is claimed
+    assert!(refused("x*a^x = 0, x").contains("exactly yet"));
+}
+
+#[test]
+fn polynomials_in_a_power_of_x() {
+    each(&[
+        (
+            "x^4 - 5x^2 + 3 = 0",
+            "x = -sqrt((5 + sqrt(13))/2) ≈ -2.07431 or x = -sqrt((5 - sqrt(13))/2) ≈ -0.835 or \
+             x = sqrt((5 - sqrt(13))/2) ≈ 0.835 or x = sqrt((5 + sqrt(13))/2) ≈ 2.07431",
+        ),
+        (
+            "x^6 - 3x^3 + 1 = 0",
+            "x = ((3 - sqrt(5))/2)^(1/3) ≈ 0.725563 or x = ((3 + sqrt(5))/2)^(1/3) ≈ 1.37824; \
+             more roots in ℂ, not listed",
+        ),
+        (
+            "x^6 + 3x^3 + 1 = 0",
+            "x = -((3 + sqrt(5))/2)^(1/3) ≈ -1.37824 or x = -((3 - sqrt(5))/2)^(1/3) ≈ -0.725563; \
+             more roots in ℂ, not listed",
+        ),
+        ("x^4 + x^2 + 5 = 0", "no real solutions"),
+        ("(x - 1)*(x^5 - 2) = 0", "x = 1 or x = 2^(1/5); more roots in ℂ, not listed"),
+        ("x^6 = -1", "no real solutions; in ℂ: x = -i or x = i; more roots in ℂ, not listed"),
+    ]);
+    assert_eq!(
+        solved_text("x^4 + x^2 - 1 = 0, x"),
+        "x = -sqrt((-1 + sqrt(5))/2) ≈ -0.786151 or x = sqrt((-1 + sqrt(5))/2) ≈ 0.786151; \
+         in ℂ also: x = -sqrt((1 + sqrt(5))/2)*i or x = sqrt((1 + sqrt(5))/2)*i"
+    );
+    // no quartic formula
+    assert_eq!(solved_text("x^4 - x - 1 = 0, x"), "not solved exactly: x^4 - x - 1 = 0");
 }

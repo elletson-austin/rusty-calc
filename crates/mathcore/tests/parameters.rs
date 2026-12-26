@@ -143,7 +143,9 @@ fn only_the_unknown_is_solved_for() {
 fn what_has_no_formula_is_refused() {
     // x must occur
     assert!(refused("a = b, x").contains("x doesn't occur"), "{}", refused("a = b, x"));
-    assert!(refused("a*x^2 + x*sin(x) = 0, x").contains("exactly yet"));
+    assert!(refused("a*x^2 + sin(x) = 0, x").contains("exactly yet"));
+    // a factor x comes out: 0, and the rest said unsolved
+    assert!(solved("a*x^2 + x*sin(x) = 0, x").starts_with("x = 0; not solved exactly: a*x + sin(x) = 0"));
 }
 
 #[test]

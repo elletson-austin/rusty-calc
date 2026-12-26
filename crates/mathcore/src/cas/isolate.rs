@@ -25,8 +25,8 @@ mod power;
 
 use std::cmp::Ordering;
 
-pub(crate) use angles::{acos_of, multiple_of_pi};
-use angles::{asin_of, atan_of, cos_of, cosine_at, sin_of, sine_at, tan_of, tangent_at};
+pub(crate) use angles::{acos_of, atan_of, multiple_of_pi};
+use angles::{asin_of, cos_of, cosine_at, sin_of, sine_at, tan_of, tangent_at};
 use power::power;
 
 use crate::cas::canon::Canon;

@@ -111,6 +111,6 @@ pub(crate) fn acos_of(t: Expr) -> Expr {
     }
 }
 
-pub(super) fn atan_of(t: Expr) -> Expr {
+pub(crate) fn atan_of(t: Expr) -> Expr {
     angle_of(&tangents(), &t).map_or_else(|| Expr::call(Func::Atan, t), pi_times)
 }

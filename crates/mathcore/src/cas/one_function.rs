@@ -11,16 +11,23 @@
 //! ```
 //!
 //! t is b^w for one base b known positive (every exponent a whole multiple of w plus a
-//! constant), sin or cos of one argument (with sin² + cos² = 1, and a·sin + b·cos = 0
-//! through tan), or the square root of something linear in x, where x itself is then a
-//! polynomial in t. Anything else with x in it beside t isn't this.
+//! constant; bases that are powers of one number are that number, `bases.rs`), sin or cos
+//! of one argument (with sin² + cos² = 1, and a·sin + b·cos = 0 through tan), tan or ln of
+//! one argument, or the square root of something linear in x, where x itself is then a
+//! polynomial in t. Anything else with x in it beside t isn't this. Sines and cosines of
+//! several multiples of one angle, and a·sin + b·cos = c, are in `angles.rs`.
+
+mod angles;
+mod bases;
+mod harmonic;
 
 use crate::cas::calculus::substitute;
 use crate::cas::canon::{Canon, expand};
 use crate::cas::isolate::coefficients::coefficients_of;
 use crate::cas::isolate::isolate;
+use crate::cas::join::in_order;
 use crate::cas::poly::MAX_POLY_DEGREE;
-use crate::cas::simplify::{decided, simplify};
+use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve::{Solutions, solve_plain, take_cases, unguarded};
 use crate::exact::{Integer, Rational};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, free_vars};
@@ -31,8 +38,13 @@ use crate::lang::verdict::{CantTell, Stop, Stopped};
 /// `None` when it isn't that shape. `conditions` are the domain's, checked at each root.
 pub(crate) fn by_one_function(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<Solutions>> {
     let Some(terms) = read(top, x) else { return Ok(None) };
-    let Some(in_t) = as_polynomial(&terms, x) else { return Ok(None) };
-    solved_in_t(&in_t, x, conditions)
+    let terms = bases::over_one_base(terms);
+    if let Some(in_t) = as_polynomial(&terms, x)
+        && let Some(found) = solved_in_t(&in_t, x, conditions)?
+    {
+        return Ok(Some(found));
+    }
+    angles::by_angles(&terms, x, conditions)
 }
 
 /// A function of x that may be t.
@@ -47,6 +59,8 @@ enum Atom {
     Unknown,
     Sin(Expr),
     Cos(Expr),
+    Tan(Expr),
+    Ln(Expr),
     Sqrt(Expr),
 }
 
@@ -73,6 +87,8 @@ fn read(top: &Canon, x: &str) -> Option<Vec<Term>> {
                 Expr::Var(name) if name == x => (Atom::Unknown, k),
                 Expr::Call(Func::Sin, v) => (Atom::Sin(*v), k),
                 Expr::Call(Func::Cos, v) => (Atom::Cos(*v), k),
+                Expr::Call(Func::Tan, v) => (Atom::Tan(*v), k),
+                Expr::Call(Func::Ln | Func::Log, v) => (Atom::Ln(*v), k),
                 Expr::Call(Func::Sqrt, v) => (Atom::Sqrt(*v), k),
                 Expr::Call(Func::Exp, w) => (power_of(Expr::Const(Constant::E), *w, x)?, k),
                 Expr::Bin(BinOp::Pow, b, w) => (power_of(*b, *w, x)?, k),
@@ -141,6 +157,8 @@ fn as_polynomial(terms: &[Term], x: &str) -> Option<InT> {
         in_power(terms, x)
     } else if atoms().any(|a| matches!(a, Atom::Sqrt(_))) {
         in_root(terms, x)
+    } else if atoms().any(|a| matches!(a, Atom::Tan(_) | Atom::Ln(_))) {
+        in_call(terms, x)
     } else {
         in_wave(terms, x)
     }
@@ -176,19 +194,41 @@ fn in_power(terms: &[Term], x: &str) -> Option<InT> {
     }
     let base = base?.clone();
     // every part with x a rational multiple of the first
+    let parts: Vec<Canon> = exponents.iter().map(|(u, _)| u.clone()).collect();
+    let (w, degrees) = multiples(&parts)?;
+    let low = degrees.iter().copied().min()?;
+    let mut in_t = Vec::new();
+    for ((term, d), (_, constant)) in terms.iter().zip(degrees).zip(&exponents) {
+        let d = d.checked_sub(low)?;
+        if d > i64::try_from(MAX_POLY_DEGREE).ok()? {
+            return None;
+        }
+        let mut coefficient = term.coefficient.clone();
+        if *constant != Expr::int(0) {
+            coefficient = times(coefficient, Expr::bin(BinOp::Pow, base.clone(), constant.clone()));
+        }
+        in_t.push((d, coefficient));
+    }
+    Some(InT::new(Expr::bin(BinOp::Pow, base, w), x, in_t))
+}
+
+/// The largest w that every one of `parts` is a whole multiple of (w's first coefficient
+/// positive), and those multiples; `None` when they aren't rational multiples of each
+/// other, or all are 0.
+fn multiples(parts: &[Canon]) -> Option<(Expr, Vec<i64>)> {
     let zero = Canon::of(&Expr::int(0))?;
-    let first = exponents.iter().map(|(u, _)| u).find(|u| **u != zero)?.clone();
+    let first = parts.iter().find(|u| **u != zero)?;
     let lead = |u: &Canon| match u.term_views().first() {
         Some((Number::Exact(q), _)) => Some(q.clone()),
         Some((Number::Approx(_), _)) | None => None,
     };
     let mut ratios = Vec::new();
-    for (u, _) in &exponents {
+    for u in parts {
         if *u == zero {
             ratios.push(Rational::ZERO);
             continue;
         }
-        let ratio = lead(u)?.checked_div(&lead(&first)?)?;
+        let ratio = lead(u)?.checked_div(&lead(first)?)?;
         let scaled: Vec<Canon> = first
             .term_views()
             .into_iter()
@@ -210,35 +250,48 @@ fn in_power(terms: &[Term], x: &str) -> Option<InT> {
     }
     let mut step = Rational::from(over).checked_div(&Rational::from(under))?;
     // w with a positive first coefficient: e^x, not e^(-x)
-    if lead(&first)?.signum() < 0 {
+    if lead(first)?.signum() < 0 {
         step = -&step;
     }
     let mut degrees = Vec::new();
     for r in &ratios {
         degrees.push(r.checked_div(&step)?.to_integer()?.to_i64()?);
     }
-    let low = degrees.iter().copied().min()?;
     let w = simplify(&times(Expr::Num(Number::Exact(step)), first.to_expr()?)).expr;
+    Some((w, degrees))
+}
+
+/// t = tan(v) or ln(v), the only atom in any term.
+fn in_call(terms: &[Term], x: &str) -> Option<InT> {
+    let mut t: Option<&Atom> = None;
     let mut in_t = Vec::new();
-    for ((term, d), (_, constant)) in terms.iter().zip(degrees).zip(&exponents) {
-        let d = d.checked_sub(low)?;
-        if d > i64::try_from(MAX_POLY_DEGREE).ok()? {
+    for term in terms {
+        let mut degree = 0i64;
+        for (atom, k) in &term.atoms {
+            if t.is_some_and(|t| t != atom) {
+                return None;
+            }
+            t = Some(atom);
+            degree = degree.checked_add(*k)?;
+        }
+        if degree > i64::try_from(MAX_POLY_DEGREE).ok()? {
             return None;
         }
-        let mut coefficient = term.coefficient.clone();
-        if *constant != Expr::int(0) {
-            coefficient = times(coefficient, Expr::bin(BinOp::Pow, base.clone(), constant.clone()));
-        }
-        in_t.push((d, coefficient));
+        in_t.push((degree, term.coefficient.clone()));
     }
-    Some(InT::new(Expr::bin(BinOp::Pow, base, w), x, in_t))
+    let t = match t? {
+        Atom::Tan(v) => Expr::call(Func::Tan, v.clone()),
+        Atom::Ln(v) => Expr::call(Func::Ln, v.clone()),
+        Atom::Power { .. } | Atom::Unknown | Atom::Sin(_) | Atom::Cos(_) | Atom::Sqrt(_) => return None,
+    };
+    Some(InT::new(t, x, in_t))
 }
 
 /// t = sqrt(a·x + b): the other places x stands are x = (t² − b)/a.
 fn in_root(terms: &[Term], x: &str) -> Option<InT> {
     let under = terms.iter().flat_map(|t| &t.atoms).find_map(|(a, _)| match a {
         Atom::Sqrt(u) => Some(u),
-        Atom::Power { .. } | Atom::Unknown | Atom::Sin(_) | Atom::Cos(_) => None,
+        Atom::Power { .. } | Atom::Unknown | Atom::Sin(_) | Atom::Cos(_) | Atom::Tan(_) | Atom::Ln(_) => None,
     })?;
     let unknown = Canon::of(&Expr::var(x))?;
     let line = coefficients_of(&Canon::of(under)?, &unknown, x).ok()??;
@@ -254,7 +307,12 @@ fn in_root(terms: &[Term], x: &str) -> Option<InT> {
             match atom {
                 Atom::Sqrt(u) if u == under => in_t += k,
                 Atom::Unknown => xs += k,
-                Atom::Sqrt(_) | Atom::Power { .. } | Atom::Sin(_) | Atom::Cos(_) => return None,
+                Atom::Sqrt(_)
+                | Atom::Power { .. }
+                | Atom::Sin(_)
+                | Atom::Cos(_)
+                | Atom::Tan(_)
+                | Atom::Ln(_) => return None,
             }
         }
         polynomial.push((in_t, xs, term.coefficient.clone()));
@@ -292,7 +350,9 @@ fn in_wave(terms: &[Term], x: &str) -> Option<InT> {
             let (v, power) = match atom {
                 Atom::Sin(v) => (v, &mut s),
                 Atom::Cos(v) => (v, &mut c),
-                Atom::Unknown | Atom::Power { .. } | Atom::Sqrt(_) => return None,
+                Atom::Unknown | Atom::Power { .. } | Atom::Sqrt(_) | Atom::Tan(_) | Atom::Ln(_) => {
+                    return None;
+                }
             };
             if argument.is_some_and(|a| a != v) {
                 return None;
@@ -357,13 +417,24 @@ fn solved_in_t(in_t: &InT, x: &str, conditions: &[Condition]) -> Stopped<Option<
     for factor in &t_found.unsolved {
         solutions.unsolved.push(substitute(factor, &in_t.name, &in_t.t)?);
     }
+    // tan(v) and ln(v) are defined wherever x was found by undoing them
+    let by_construction = match &in_t.t {
+        Expr::Call(Func::Tan | Func::Ln, _) => domain(&in_t.t).unwrap_or_default(),
+        _other => Vec::new(),
+    };
+    let conditions: Vec<Condition> =
+        conditions.iter().filter(|c| !by_construction.contains(c)).cloned().collect();
     for root in t_found.roots {
         let (value, own) = unguarded(root);
         let Some(mut found) = isolate(&in_t.t, &value, x)? else { return Ok(None) };
         solutions.unlisted_non_real |= found.unlisted_non_real;
-        let mut checked = conditions.to_vec();
+        let mut checked = conditions.clone();
         checked.append(&mut found.guards);
         take_cases(found, x, &checked, &own, &mut solutions)?;
+    }
+    // ln(1 - x) falls, and ln(x^2) goes both ways: by value, not by t
+    if matches!(in_t.t, Expr::Call(Func::Tan | Func::Ln, _)) {
+        solutions.roots = in_order(std::mem::take(&mut solutions.roots));
     }
     if solutions.families.len() > crate::cas::isolate::MAX_CASES
         || solutions.roots.len() > crate::cas::isolate::MAX_CASES

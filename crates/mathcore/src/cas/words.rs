@@ -192,8 +192,10 @@ impl Solutions {
         } else {
             pieces.append(&mut real);
         }
-        // (with no real root found, "no real solutions" already says roots in ℂ weren't looked for)
-        if self.unlisted_non_real && !(self.roots.is_empty() && self.families.is_empty()) {
+        // (with nothing listed, "no real solutions" already says roots in ℂ weren't looked for)
+        if self.unlisted_non_real
+            && !(self.roots.is_empty() && self.families.is_empty() && self.non_real.is_empty())
+        {
             pieces.push(Piece::Words(format!("; {UNLISTED_NON_REAL}")));
         }
         if !self.unsolved.is_empty() {
