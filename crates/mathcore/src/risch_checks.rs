@@ -460,6 +460,12 @@ proptest! {
             Ok((levels, t)) => {
                 same_values(&f, &to_expr(&levels, &t), &text); // some are defined only past ±3
             }
+            // said only of a function with no value anywhere: x/(1 − 1^1)
+            Err(Undecided::DivisionByZero) => {
+                let f = compile(&f, &["x"]).unwrap();
+                let value = [-2.9, -1.3, -0.4, 0.7, 1.9, 5.3].into_iter().find(|&x| f.eval(&[x]).is_finite());
+                prop_assert!(value.is_none(), "{}: divides by zero, but has a value at {:?}", text, value);
+            }
             Err(why) => prop_assert!(
                 matches!(why, Undecided::Constant(_) | Undecided::Root | Undecided::Relation | Undecided::TooBig),
                 "{}: {}", text, why
