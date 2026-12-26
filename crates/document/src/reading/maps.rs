@@ -1,7 +1,10 @@
 //! A map row and the line under it (docs/design/maps.md): `x -> cos(x)`, then
 //! `from 1 steps 30`. The row draws nothing itself, like a system of ODEs.
 
-use mathcore::{Definitions, MathError, Space, Type, formula_type, is_map, parse_map_with, parse_run_with};
+use mathcore::{
+    Definitions, Ending, MathError, NumberSet, Space, Type, formula_type, is_map, parse_map_with,
+    parse_run_with,
+};
 
 use super::Style;
 use crate::plot::{Color, Plot};
@@ -33,17 +36,28 @@ pub(super) fn not_a_system(from: &str) -> Result<(), MathError> {
     Ok(())
 }
 
-/// What a line that draws a run has to say beside it: that it takes no step at all.
+/// What a line that draws a run has to say beside it: that it takes no step at all, or why
+/// its picture isn't drawn (the line still reads, and the cursor still works).
 pub(super) fn warning(plot: &Plot) -> Option<String> {
     let run = plot.orbit_of()?;
-    (!run.map().holds(run.start()))
-        .then(|| "the map's condition doesn't hold at the start, so it takes no step".to_string())
+    let Some(picture) = run.picture() else {
+        return (run.ending() == Ending::Left(0))
+            .then(|| "the map's condition doesn't hold at the start, so it takes no step".to_string());
+    };
+    if let Err(why) = picture.shader() {
+        return Some(format!("no picture: {why}"));
+    }
+    (!picture.grid().resolvable()).then(|| {
+        "no picture: the points are closer together than the GPU's numbers can tell apart".to_string()
+    })
 }
 
-/// A bare row's type: ℝ → ℝ for a map, else the formula's.
+/// A bare row's type: ℝ → ℝ or ℂ → ℂ for a map, else the formula's.
 pub(super) fn row_type(formula: &str, defs: &Definitions) -> Option<Type> {
     if is_map(formula) {
-        return Some(Type::map(Space::REAL, Space::REAL));
+        let complex = parse_map_with(formula, defs).ok()?.is_complex();
+        let space = if complex { Space::REAL.over(NumberSet::Complexes) } else { Space::REAL };
+        return Some(Type::map(space, space));
     }
     formula_type(formula, defs).ok()
 }

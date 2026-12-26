@@ -1,5 +1,6 @@
 //! Presets (Step 5e5, docs/design/odes.md, decision 9): a few ordinary lines and settings
-//! written at once, not a kind of line of their own. The one so far is Lorenz:
+//! written at once, not a kind of line of their own. There is the Mandelbrot set
+//! (docs/design/maps.md), and Lorenz:
 //!
 //! ```text
 //! sigma = 10                                             sliders: the demo's controls
@@ -11,7 +12,14 @@
 //! ```
 //!
 //! Once written, the lines are the user's like any others: nothing remembers they came from
-//! a preset. `remove lorenz` finds them by the system's text.
+//! a preset. `remove lorenz` and `remove mandelbrot` find them by the row's text.
+//!
+//! ```text
+//! c = grid(-2 - 1.5i, 1 + 1.5i, 600)
+//! z -> z^2 + c {|z| <= 2}
+//!     from 0 steps 200 colormap
+//! then: view 2d xy, with the whole rectangle in it, one unit as long on both axes
+//! ```
 
 use crate::document::{Slider, SliderRange};
 use crate::reading::Line;
@@ -20,15 +28,17 @@ use crate::reading::Line;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
     Lorenz,
+    Mandelbrot,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 1] = [Preset::Lorenz];
+    pub const ALL: [Preset; 2] = [Preset::Lorenz, Preset::Mandelbrot];
 
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Preset::Lorenz => "lorenz",
+            Preset::Mandelbrot => "mandelbrot",
         }
     }
 
@@ -37,6 +47,34 @@ impl Preset {
     pub fn label(self) -> &'static str {
         match self {
             Preset::Lorenz => "Lorenz attractor",
+            Preset::Mandelbrot => "Mandelbrot set",
+        }
+    }
+
+    /// What adding it says when it's there already.
+    #[must_use]
+    pub fn there_already(self) -> &'static str {
+        match self {
+            Preset::Lorenz => "already running",
+            Preset::Mandelbrot => "already in the scene",
+        }
+    }
+
+    /// The constants it defines.
+    #[must_use]
+    pub fn names(self) -> &'static [&'static str] {
+        match self {
+            Preset::Lorenz => &LORENZ_NAMES,
+            Preset::Mandelbrot => &MANDELBROT_NAMES,
+        }
+    }
+
+    /// The row its picture hangs on, by which it is found again.
+    #[must_use]
+    pub fn row(self) -> &'static str {
+        match self {
+            Preset::Lorenz => LORENZ_SYSTEM,
+            Preset::Mandelbrot => MANDELBROT_MAP,
         }
     }
 
@@ -48,6 +86,25 @@ impl Preset {
 
 /// The Lorenz system as the preset writes it: its row's text.
 pub const LORENZ_SYSTEM: &str = "x' = sigma*(y - x), y' = x*(rho - z) - y, z' = x*y - b*z";
+
+/// The Mandelbrot preset's map row, by its text.
+pub const MANDELBROT_MAP: &str = "z -> z^2 + c {|z| <= 2}";
+
+/// The points it defines.
+pub const MANDELBROT_NAMES: [&str; 1] = ["c"];
+
+/// What the view shows of it: the whole rectangle of its points, with a small margin.
+pub const MANDELBROT_VIEW: [(f64, f64); 2] = [(-2.2, 1.2), (-1.7, 1.7)];
+
+/// The Mandelbrot preset's lines, in `color`: the points, the map, and its run.
+#[must_use]
+pub fn mandelbrot_lines(color: crate::plot::Color) -> Vec<Line> {
+    vec![
+        Line::new(0, "c = grid(-2 - 1.5i, 1 + 1.5i, 600)", color),
+        Line::new(0, MANDELBROT_MAP, color),
+        Line::new(1, "from 0 steps 200 colormap", color),
+    ]
+}
 
 /// The constants the Lorenz preset defines.
 pub const LORENZ_NAMES: [&str; 3] = ["sigma", "rho", "b"];

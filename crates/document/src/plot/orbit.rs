@@ -6,11 +6,11 @@ use mathcore::{MathError, Result, Run};
 use super::{Color, MAX_PLOT_COST, Plot, PlotKind, Source};
 
 impl Plot {
-    /// The dots of a map's run, if it isn't too slow to draw: its most steps times one
-    /// step's cost.
+    /// A map's run: its dots, if they aren't too slow to draw (the most steps times one
+    /// step's cost), or its picture, which the GPU draws.
     pub fn orbit(run: Run, color: Color) -> Result<Plot> {
         let cost = run.steps() as f64 * run.map().cost();
-        if cost > MAX_PLOT_COST {
+        if run.picture().is_none() && cost > MAX_PLOT_COST {
             return Err(MathError::new(format!(
                 "this run is too slow to draw: about {:.0} million evaluations (the limit is {:.0} million). Try fewer steps.",
                 cost / 1e6,

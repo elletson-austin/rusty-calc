@@ -202,6 +202,12 @@ pub fn type_caption(doc: &crate::Document, id: crate::ObjectId) -> Option<String
     }
     let reading = doc.reading_of(id)?;
     let ty = reading.ty.as_ref()?;
+    // points say how many there are, which their type doesn't
+    if let Item::Definition(definition) = &reading.item
+        && let Some(grid) = doc.resolved().grid(definition.name())
+    {
+        return Some(grid.caption());
+    }
     Some(match &reading.item {
         Item::Definition(definition) if ty.input().is_empty() => {
             format!("{} ∈ {ty}", shown_name(definition.name()))
@@ -367,7 +373,8 @@ fn definition_sides(definition: &Definition, names: &Names) -> Vec<Written> {
             pos: 0,
         }
     };
-    let body = written(definition.body(), names, params);
+    let body =
+        grid_written(definition.body(), names).unwrap_or_else(|| written(definition.body(), names, params));
     vec![Written::Formula(head), body]
 }
 
@@ -614,6 +621,13 @@ fn written(text: &str, names: &Names, params: &[String]) -> Written {
         Some(syntax) => Written::Formula(syntax),
         None => Written::Text(text.trim().to_string()),
     }
+}
+
+/// `grid(a, b, n)`, set as the call it looks like.
+fn grid_written(body: &str, names: &Names) -> Option<Written> {
+    let args = mathcore::grid_arguments(body)?;
+    let args = args.iter().map(|a| read_syntax_of(a, names, &[])).collect::<Option<Vec<_>>>()?;
+    Some(Written::Formula(Syntax::Call { name: "grid".to_string(), args, pos: 0 }))
 }
 
 /// A map's row, `name -> rule`: the name is the row's, whatever else it means outside.

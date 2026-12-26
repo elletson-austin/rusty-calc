@@ -13,9 +13,11 @@
 //! it paints `LegendRow::formula`, and can hand the same text to the `typeset` crate.
 
 use document::{Color, Plane, Plot, PlotKind};
-use mathcore::Axis;
+use mathcore::{Axis, Ending};
 
 use crate::meshes::curve_axis_in_plane;
+use crate::meshes::orbit::complex_text;
+use crate::pictures::{PictureBar, picture_bar};
 use crate::readout::{PlanePoint, fixed, reading_at, round_to};
 
 /// A row's value when the plot has none at the cursor (an equation, or undefined there).
@@ -38,6 +40,17 @@ pub struct LegendRow {
     pub value: Option<String>,
     /// A point on the plot to mark with a dot (a curve at the cursor's x).
     pub marker: Option<PlanePoint>,
+    /// Under the row, for a map's picture: what its colors mean.
+    pub picture: Option<LegendPicture>,
+}
+
+/// A picture's part of the legend.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegendPicture {
+    pub bar: PictureBar,
+    /// The point of the cell under the cursor and how its run ends: `c = -0.75 + 0.1i:
+    /// leaves after 12 steps`. `None` with the cursor off the points.
+    pub at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,9 +89,13 @@ pub fn legend<'a>(
         }
         let reading = at.and_then(|(_, h, v)| reading_at(plot, plane, h, v));
         needs_v |= reading.is_some() && depends_on_v(plot, plane, v_axis);
+        let picture = picture_of(plot, plane, at.map(|(_, h, v)| [h, v]));
+        needs_v |= picture.as_ref().is_some_and(|p| p.at.is_some());
         let value = at
+            .filter(|_| picture.is_none())
             .map(|_| reading.as_ref().and_then(|r| r.value.clone()).unwrap_or_else(|| NO_VALUE.to_string()));
         rows.push(LegendRow {
+            picture,
             color: plot.color(),
             formula: plot.label(),
             value,
@@ -91,6 +108,7 @@ pub fn legend<'a>(
             formula: format!("… and {hidden} more"),
             value: None,
             marker: None,
+            picture: None,
         });
     }
 
@@ -102,6 +120,27 @@ pub fn legend<'a>(
         header
     });
     Legend { header, rows }
+}
+
+/// The bar of a map's picture, which only the xy view draws, and what the cursor's point
+/// does, worked out here on the CPU. Never "in the set": no number of steps proves that.
+fn picture_of(plot: &Plot, plane: Plane, cursor: Option<[f64; 2]>) -> Option<LegendPicture> {
+    let picture = plot.orbit_of()?.picture()?;
+    if !matches!(plane, Plane::Xy) || picture.shader().is_err() || !picture.grid().resolvable() {
+        return None;
+    }
+    let steps = picture.steps() as u32;
+    let at = cursor.and_then(|cursor| {
+        let grid = picture.grid();
+        let (i, j) = grid.cell(cursor)?;
+        let point = grid.point(i, j);
+        let ends = match picture.ending_at(point) {
+            Ending::Left(k) => format!("leaves after {k} step{}", if k == 1 { "" } else { "s" }),
+            Ending::GoesOn(n) => format!("still inside after {n} step{}", if n == 1 { "" } else { "s" }),
+        };
+        Some(format!("{} = {}: {ends}", picture.name(), complex_text(point)))
+    });
+    Some(LegendPicture { bar: picture_bar(steps), at })
 }
 
 /// Whether the plot's reading at the cursor depends on the cursor's vertical coordinate.

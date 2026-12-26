@@ -57,7 +57,7 @@ pub use plot::{
     SURFACE_SAMPLES, color_from_hex, color_to_hex, rgb,
 };
 pub use points_list::{Cell, PointList};
-pub use presets::{LORENZ_SYSTEM, LorenzSettings, Preset};
+pub use presets::{LORENZ_SYSTEM, LorenzSettings, MANDELBROT_MAP, Preset};
 pub use script::{load_script, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};
 pub use space_search::{Sought, SpaceDots, SpacePlot, SpaceSearch, nothing_in};

@@ -70,6 +70,7 @@ pub const HELP: &str = "Commands:
         solve(cos(x) = x, x, -5, 5) the range you name
   lorenz                   the Lorenz attractor (or: preset lorenz, add lorenz): writes
     ... its constants with sliders, its system and particles, and fits the 3D box
+  mandelbrot               the Mandelbrot set, as the lines that draw it, in the xy view
   view 3d | xy | xz | yz   switch views
   range <axis> <min> <max> set an axis range: what a 2D view shows, or the 3D box
                            (plots are cut off at its walls; range auto to undo)
@@ -352,6 +353,7 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         "add" => preset::parse_add(rest),
         "set" if rest.to_lowercase().starts_with("lorenz") => preset::old_setting(),
         "lorenz" if rest.is_empty() => Ok(Command::Add(Preset::Lorenz)),
+        "mandelbrot" if rest.is_empty() => Ok(Command::Add(Preset::Mandelbrot)),
         "preset" => preset::parse(rest),
         "view" => view::parse(rest),
         "range" => view::parse_range(rest),

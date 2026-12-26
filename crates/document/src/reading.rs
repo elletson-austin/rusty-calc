@@ -316,6 +316,9 @@ pub const INDENTED_USAGE: &str = "an indented line draws its formula: plot [colo
 /// What a `lorenz` line in the editor says: the preset is a command (Step 5e5).
 pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";
 
+/// And a `mandelbrot` line.
+pub const MANDELBROT_HINT: &str = "mandelbrot is a preset: type mandelbrot in the command bar, and it writes its lines here (the points, the map, its run)";
+
 /// Reads every line (see the module comment). Always one `LineReading` per line.
 #[must_use]
 pub fn read(lines: &[Line]) -> Reading {
@@ -609,7 +612,13 @@ fn shape_of_text(text: &str, indent: u8) -> Shape {
         "plot" | "contour" | "tangent" | "gradient" | "hessdet" => row_shape(text),
         // a preset writes several lines: run it from the command bar (5e5, decision 9)
         "lorenz" | "preset" => Shape::Error(PRESET_HINT.to_string()),
+        "mandelbrot" => Shape::Error(MANDELBROT_HINT.to_string()),
         "add" if rest.eq_ignore_ascii_case("lorenz") => Shape::Error(PRESET_HINT.to_string()),
+        "add" if rest.eq_ignore_ascii_case("mandelbrot") => Shape::Error(MANDELBROT_HINT.to_string()),
+        // a grid is named: `c = grid(…)`
+        w if w.starts_with("grid(") && !is_definition(text) && !is_map(text) => {
+            Shape::Error("name the points: c = grid(a, b, n)".to_string())
+        }
         w if BAR_COMMANDS.contains(&w) => {
             Shape::Error(format!("'{w}' is a command: type it in the command bar"))
         }

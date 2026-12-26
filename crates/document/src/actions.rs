@@ -13,9 +13,10 @@ use crate::commands::Command;
 use crate::document::{Document, ObjectId, Rejected, Slider};
 use crate::format::{format_g, tidy};
 use crate::plot::{Color, Plot, PlotKind, rgb};
-use crate::presets::{LORENZ_NAMES, LORENZ_SYSTEM, LorenzSettings, Preset};
+use crate::presets::{LorenzSettings, MANDELBROT_VIEW, Preset, mandelbrot_lines};
 use crate::reading::{Item, Line, Shape, Style, region_of, shape_of, text_of};
 use crate::view::ViewMode;
+use crate::view::{Plane, ViewState};
 
 /// The Python version's palette, rounded to 8 bits per channel so files store it exactly.
 pub const PALETTE: [Color; 6] = [
@@ -755,7 +756,7 @@ fn subplot_line(
     }
     // a solution's line writes its range, in the system's time (R3e, decision 7)
     let range = if way == Subplot::From { crate::subplots::range_words(doc, line) } else { String::new() };
-    way.candidates().iter().find_map(|text| {
+    way.candidates_for(&line.text, doc.resolved()).iter().find_map(|text| {
         let (new_doc, id) =
             doc.insert_line(index, Line::new(indent, format!("{text}{range}"), next_color(doc)));
         let reading = new_doc.reading_of(id)?;

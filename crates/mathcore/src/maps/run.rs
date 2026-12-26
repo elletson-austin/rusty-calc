@@ -1,10 +1,25 @@
-//! A map's run, the line under its row: `from <start> steps <n>` (docs/design/maps.md).
+//! A map's run, the line under its row (docs/design/maps.md):
+//!
+//! ```text
+//! from <start> steps <n>              dots: (k, x_k) for real numbers, x_k in the plane for complex
+//! from <start> steps <n> colormap     a grid in the row or as the start: the picture
+//! ```
 
-use crate::definitions::set::Definitions;
+use std::collections::BTreeMap;
+
+use crate::definitions::grid::PointGrid;
+use crate::definitions::set::{Constants, Definitions, Resolved, constant};
 use crate::lang::error::{MathError, Result};
-use crate::maps::map::Map;
-use crate::numeric::iterate::iterate;
+use crate::lang::expr::free_vars;
+use crate::maps::map::{
+    Code, ComplexRule, Map, RealRule, WHICH_POINTS, check_order, compile_rule, has_i, names_in, read_parts,
+    split_map,
+};
+use crate::numeric::complex::Complex;
+use crate::numeric::iterate::{Ending, iterate};
+use crate::numeric::wgsl::complex::wgsl_map;
 use crate::plot::parametric::number_in;
+use crate::work_out::parse_with;
 
 /// The most steps one run takes.
 pub const MAX_MAP_STEPS: usize = 10_000;
@@ -17,8 +32,77 @@ pub struct Run {
     /// The line's text after `from`.
     text: String,
     map: Map,
-    start: f64,
     steps: usize,
+    kind: Kind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Kind {
+    Real { start: f64, rule: RealRule },
+    Complex { start: Complex, rule: ComplexRule },
+    Picture(Box<MapPicture>),
+}
+
+/// The GPU's text for a picture, and the constants it reads, as (re, im).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapShader {
+    pub wgsl: String,
+    pub constants: Vec<[f64; 2]>,
+}
+
+/// A run at every point of a grid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapPicture {
+    /// The grid's name, which its points are written with.
+    name: String,
+    grid: PointGrid,
+    /// `None`: each point's run starts at the point.
+    start: Option<Complex>,
+    steps: usize,
+    /// Its inputs are the variable and the grid's point.
+    rule: ComplexRule,
+    shader: Result<MapShader>,
+}
+
+impl MapPicture {
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    #[must_use]
+    pub fn grid(&self) -> &PointGrid {
+        &self.grid
+    }
+
+    /// Where every run starts, or `None` for each point's at the point itself.
+    #[must_use]
+    pub fn start(&self) -> Option<Complex> {
+        self.start
+    }
+
+    #[must_use]
+    pub fn steps(&self) -> usize {
+        self.steps
+    }
+
+    /// What the GPU runs, or why it can't (a function it doesn't have).
+    pub fn shader(&self) -> std::result::Result<&MapShader, &MathError> {
+        self.shader.as_ref()
+    }
+
+    /// How the run for the point (re, im) ends, worked out here on the CPU.
+    #[must_use]
+    pub fn ending_at(&self, point: [f64; 2]) -> Ending {
+        let point = Complex { re: point[0], im: point[1] };
+        iterate(
+            self.start.unwrap_or(point),
+            self.steps,
+            |z| self.rule.holds(&[z, point]),
+            |z| self.rule.next(&[z, point]),
+            |_| {},
+        )
+    }
 }
 
 impl Run {
@@ -33,49 +117,105 @@ impl Run {
         &self.map
     }
 
-    #[must_use]
-    pub fn start(&self) -> f64 {
-        self.start
-    }
-
     /// The most steps it takes.
     #[must_use]
     pub fn steps(&self) -> usize {
         self.steps
     }
 
-    /// The values x₀, x₁, …: the start, then one for each step taken.
+    /// x₀; `None` for a picture, whose runs may each start elsewhere (`MapPicture::start`).
+    #[must_use]
+    pub fn start(&self) -> Option<Complex> {
+        match &self.kind {
+            Kind::Real { start, .. } => Some(Complex { re: *start, im: 0.0 }),
+            Kind::Complex { start, .. } => Some(*start),
+            Kind::Picture(_) => None,
+        }
+    }
+
+    /// The picture, for a run over a grid.
+    #[must_use]
+    pub fn picture(&self) -> Option<&MapPicture> {
+        match &self.kind {
+            Kind::Picture(picture) => Some(picture),
+            Kind::Real { .. } | Kind::Complex { .. } => None,
+        }
+    }
+
+    /// Whether its dots are complex numbers (and so drawn in the plane).
+    #[must_use]
+    pub fn is_complex(&self) -> bool {
+        match &self.kind {
+            Kind::Real { .. } => false,
+            Kind::Complex { .. } | Kind::Picture(_) => true,
+        }
+    }
+
+    /// The values x₀, x₁, … of a real run: the start, then one for each step taken.
     #[must_use]
     pub fn orbit(&self) -> Vec<f64> {
         let mut values = Vec::new();
-        let _ = self.walk(|x| values.push(x)); // the count is one less than the values
+        if let Kind::Real { .. } = self.kind {
+            let _ = self.walk(|z| values.push(z.re)); // the ending is asked apart
+        }
         values
     }
 
-    /// The steps taken while the braces held.
+    /// Where its dots are: (k, x_k) for a real run, (Re z_k, Im z_k) for a complex one. A
+    /// picture has none.
     #[must_use]
-    pub fn count(&self) -> usize {
+    pub fn dots(&self) -> Vec<[f64; 2]> {
+        let mut dots: Vec<[f64; 2]> = Vec::new();
+        let complex = self.is_complex();
+        let _ = self.walk(|z| {
+            dots.push(if complex { [z.re, z.im] } else { [dots.len() as f64, z.re] });
+        });
+        dots
+    }
+
+    /// How a run of dots ended. A picture's points each end their own way: `ending_at`.
+    #[must_use]
+    pub fn ending(&self) -> Ending {
         self.walk(|_| {})
     }
 
-    fn walk(&self, each: impl FnMut(f64)) -> usize {
-        iterate(self.start, self.steps, |x| self.map.holds(x), |x| self.map.next(x), each)
+    /// The steps taken while the braces held: `ending`'s count.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.ending().count()
+    }
+
+    fn walk(&self, mut each: impl FnMut(Complex)) -> Ending {
+        match &self.kind {
+            Kind::Real { start, rule } => iterate(
+                *start,
+                self.steps,
+                |x| rule.holds(x),
+                |x| rule.next(x),
+                |x| each(Complex { re: x, im: 0.0 }),
+            ),
+            Kind::Complex { start, rule } => {
+                iterate(*start, self.steps, |z| rule.holds(&[z]), |z| rule.next(&[z]), each)
+            }
+            Kind::Picture(_) => Ending::GoesOn(0),
+        }
     }
 }
 
 /// Reads a line's text after `from`, for `map`, inlining `defs`.
 pub fn parse_run_with(map: &Map, text: &str, defs: &Definitions) -> Result<Run> {
     let text = text.trim();
-    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut words: Vec<&str> = text.split_whitespace().collect();
     let has = |name: &str| words.iter().any(|w| w.eq_ignore_ascii_case(name));
     if has("step") {
         return Err(MathError::new("a map's step has no size: steps n"));
     }
-    if has("colormap") {
-        return Err(MathError::new("one start has no picture to color"));
-    }
     if has("for") || has("method") || has("phase") {
         return Err(MathError::new("a map has no time: from x0 steps n"));
+    }
+    let colormap = words.last().is_some_and(|w| w.eq_ignore_ascii_case("colormap"));
+    if colormap {
+        words.pop();
     }
     let at =
         words.iter().position(|w| w.eq_ignore_ascii_case("steps")).ok_or_else(|| MathError::new(USAGE))?;
@@ -83,12 +223,132 @@ pub fn parse_run_with(map: &Map, text: &str, defs: &Definitions) -> Result<Run> 
     if start.is_empty() || steps.is_empty() {
         return Err(MathError::new(USAGE));
     }
-    let start = number_in(&start, defs, "a map's start")?;
+    let start_points = defs.grid(&start).map(|_| start.as_str());
+    let points = match (map.points(), start_points) {
+        (Some(a), Some(b)) if a != b => return Err(MathError::new(WHICH_POINTS)),
+        (a, b) => a.or(b),
+    };
+    let number = match start_points {
+        Some(_) => None,
+        None => Some(start_in(&start, defs)?),
+    };
     let steps = number_in(&steps, defs, "the number of steps")?;
     if steps.fract() != 0.0 || !(1.0..=MAX_MAP_STEPS as f64).contains(&steps) {
         return Err(MathError::new(format!(
             "steps is a whole number from 1 to {MAX_MAP_STEPS}, not {steps}"
         )));
     }
-    Ok(Run { text: text.to_string(), map: map.clone(), start, steps: steps as usize })
+    let steps = steps as usize;
+    let kind = match points {
+        Some(name) => {
+            let grid = defs.grid(name).expect("a row's points are a grid").clone();
+            picture(map, name, grid, number.map(|(z, _)| z), steps, colormap, defs)?
+        }
+        None => {
+            if colormap {
+                return Err(MathError::new("one start has no picture to color"));
+            }
+            let (z, complex) = number.expect("a start that's no grid is a number");
+            match map.code() {
+                Code::Real(rule) if !complex => Kind::Real { start: z.re, rule: rule.clone() },
+                Code::Real(_) => {
+                    check_order(map.conditions(), &[map.var()])?;
+                    let conditions = map.has_condition().then(|| map.conditions());
+                    let rule = compile_rule(map.body(), conditions, &[map.var()])?;
+                    Kind::Complex { start: z, rule }
+                }
+                Code::Complex(rule) => Kind::Complex { start: z, rule: rule.clone() },
+            }
+        }
+    };
+    Ok(Run { text: text.to_string(), map: map.clone(), steps, kind })
+}
+
+/// A start that is a number, real or complex, and which of the two it is.
+fn start_in(text: &str, defs: &Definitions) -> Result<(Complex, bool)> {
+    let expr = parse_with(text, defs).map_err(|e| MathError::new(format!("In a map's start: {e}")))?;
+    if !has_i(&expr) || !free_vars(&expr).is_empty() {
+        let x = number_in(text, defs, "a map's start")?;
+        return Ok((Complex { re: x, im: 0.0 }, false));
+    }
+    match constant(&expr, text)? {
+        Resolved::Constant(x) => Ok((Complex { re: x.to_f64(), im: 0.0 }, false)),
+        Resolved::ComplexConstant { re, im } => Ok((Complex { re: re.to_f64(), im: im.to_f64() }, true)),
+        Resolved::Function { .. }
+        | Resolved::Vector { .. }
+        | Resolved::Shaped(_)
+        | Resolved::Matrix { .. }
+        | Resolved::MatrixFunction { .. }
+        | Resolved::OfMatrices { .. }
+        | Resolved::Grid(_) => unreachable!("a constant is a number"),
+    }
+}
+
+fn picture(
+    map: &Map,
+    name: &str,
+    grid: PointGrid,
+    start: Option<Complex>,
+    steps: usize,
+    colormap: bool,
+    defs: &Definitions,
+) -> Result<Kind> {
+    if !colormap {
+        return Err(MathError::new(format!(
+            "{name} is {}: add colormap to draw them, from {} steps {steps} colormap",
+            grid.caption(),
+            match start {
+                Some(z) if z.im == 0.0 => format!("{}", z.re),
+                Some(_) => "z0".to_string(),
+                None => name.to_string(),
+            }
+        )));
+    }
+    if !grid.is_complex() {
+        return Err(MathError::new("a picture needs points in ℂ: grid(a, b, n) with complex corners"));
+    }
+    if !map.has_condition() {
+        return Err(MathError::new(format!(
+            "colormap colors each point by how long it goes on: give the map a condition, {{|{}| <= 2}}",
+            map.var()
+        )));
+    }
+    let var = map.var();
+    if var == name {
+        return Err(MathError::new(format!(
+            "{name} is the map's own variable and the points' name: name one otherwise"
+        )));
+    }
+    let inputs = [var, name];
+    check_order(map.conditions(), &inputs)?;
+    let rule = compile_rule(map.body(), Some(map.conditions()), &inputs)?;
+    let shader = shader(map, name, defs);
+    Ok(Kind::Picture(Box::new(MapPicture { name: name.to_string(), grid, start, steps, rule, shader })))
+}
+
+/// The GPU's text. Constants stay names in it, so a slider's new value is a write to a
+/// buffer, not a new shader (gpu-compute.md, G4).
+fn shader(map: &Map, point: &str, defs: &Definitions) -> Result<MapShader> {
+    let var = map.var();
+    let params = [var.to_string(), point.to_string()];
+    let (_, rule, braces) = split_map(map.text())?;
+    // as the values read where the names don't (an `expand` of symbols can grow too large)
+    let (body, conditions) = read_parts(rule, braces, defs, &params, Constants::Names)
+        .unwrap_or_else(|_| (map.body().clone(), Some(map.conditions().to_vec())));
+    let conditions = conditions.unwrap_or_default();
+    let mut values = BTreeMap::new();
+    for name in names_in(&body, &conditions) {
+        if params.contains(&name) {
+            continue;
+        }
+        let value = match (defs.complex_value(&name), defs.value(&name)) {
+            (Some([re, im]), _) => [re.to_f64(), im.to_f64()],
+            (None, Some(re)) => [re.to_f64(), 0.0],
+            (None, None) => return Err(MathError::new(format!("unknown variable {name}"))),
+        };
+        values.insert(name, value);
+    }
+    let names: Vec<&str> = values.keys().map(String::as_str).collect();
+    let wgsl = wgsl_map(&body, &conditions, var, point, &names)?;
+    Ok(MapShader { wgsl, constants: values.into_values().collect() })
 }

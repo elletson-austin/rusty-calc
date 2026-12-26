@@ -6,6 +6,7 @@ use crate::document::{Document, ObjectId, Slider, SliderRange};
 use crate::format::tidy;
 use crate::plot::Color;
 use crate::reading::{Item, Line};
+use mathcore::Definitions;
 
 /// A way to draw a formula row, as its "+" menu offers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +91,15 @@ impl Subplot {
             Subplot::Eigenvectors => "eigenvectors",
             Subplot::Separatrices => "separatrices",
         }
+    }
+
+    /// `candidates` for the row `formula`: a complex map starts at 0, and over a grid draws
+    /// its picture (maps.md).
+    pub(crate) fn candidates_for(self, formula: &str, defs: &Definitions) -> &'static [&'static str] {
+        let complex_map = self == Subplot::From
+            && mathcore::is_map(formula)
+            && mathcore::parse_map_with(formula, defs).is_ok_and(|map| map.is_complex());
+        if complex_map { &["from 0 steps 200 colormap", "from 0 steps 30"] } else { self.candidates() }
     }
 
     /// The lines that would draw a row this way, tried in order: a tangent starts at the

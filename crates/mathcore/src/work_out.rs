@@ -35,6 +35,7 @@ use crate::vectors::operations::FieldOp;
 
 pub(crate) mod call_out;
 mod field_out;
+pub(crate) mod grid_out;
 mod jacobian_out;
 pub(crate) mod shape_out;
 
@@ -326,11 +327,12 @@ impl WorkOut<'_> {
                 pos,
             ));
         }
-        // a complex constant is written in as its value even in the GPU's text, which has no
-        // complex inputs
+        if let Some(grid) = self.defs.grid(name) {
+            return Err(MathError::at(format!("{name} is {} points, not a number", grid.count()), pos));
+        }
         let value = match self.constants {
             Constants::Values => self.defs.constant(name),
-            Constants::Names => self.defs.complex_value(name).and_then(|_| self.defs.constant(name)),
+            Constants::Names => None,
         };
         Ok(match value {
             Some(value) => value,

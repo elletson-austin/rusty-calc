@@ -137,6 +137,7 @@ pub use critical::numeric::{CriticalCurves, CriticalPoint, CriticalPoints, Criti
 pub use critical::space::{
     CriticalVolume, ExactCriticalSpace, ExactSpacePoint, SpaceCurves, SpaceOutcome, SpacePoint, SpacePoints,
 };
+pub use definitions::grid::{MAX_GRID_POINTS, PointGrid, grid_arguments};
 pub use definitions::parse::{
     Definition, MAX_DEFINITIONS, Problem, VARIABLE_NAMES, is_definition, parse_definition,
 };
@@ -156,9 +157,10 @@ pub use equilibria::{
 };
 pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS, family_reaches_any_box};
 pub use maps::map::{Map, is_map, parse_map_with};
-pub use maps::run::{MAX_MAP_STEPS, Run, parse_run_with};
+pub use maps::run::{MAX_MAP_STEPS, MapPicture, MapShader, Run, parse_run_with};
 pub use matrix::eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
 pub use matrix::value::Matrix;
+pub use numeric::iterate::Ending;
 pub use plot::axis::{Axis, Point};
 pub use plot::equation::{Equation, graph_of, parse_equation, parse_equation_with};
 pub use plot::meaning::{Meaning, meaning};

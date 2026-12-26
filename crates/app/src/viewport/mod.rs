@@ -189,7 +189,10 @@ impl Viewport {
     /// What the meshes drawn last frame say about how they were drawn, by plot (a contour's
     /// widened interval), for the editor to show under each plot's line. Empty without a GPU.
     pub fn notes(&self) -> BTreeMap<ObjectId, String> {
-        self.cache.notes()
+        let xy = matches!(self.shown, Some(Region::Plane { plane: Plane::Xy, .. }));
+        let mut notes = self.cache.notes();
+        notes.extend(self.pictures.notes(xy));
+        notes
     }
 
     /// The range of each axis the view shows (as of its last frame), for the "+" menu's
@@ -407,6 +410,7 @@ impl Viewport {
                 // or a dot, or a flow, which the GPU draws without one)
                 let drawn = doc.visible_plots().filter(|(id, plot)| {
                     matches!(plot.kind(), document::PlotKind::Particles)
+                        || plot.orbit_of().is_some_and(|run| run.picture().is_some())
                         || cache
                             .entry(render::Key::Plot(*id))
                             .is_some_and(|e| e.mesh.is_some() || !e.labels.is_empty())

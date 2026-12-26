@@ -15,8 +15,9 @@
 //! An equation of order k gives k state variables, the name and its derivatives below the
 //! k-th (`y'` is a variable to the tokenizer). At most 3 in all: they're drawn on the axes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use crate::cas::calculus::substitute_all;
 use crate::definitions::set::Definitions;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Expr, free_vars};
@@ -239,7 +240,17 @@ fn naming_constants(
 
 /// `rates`, written with constants as names, and the constants they use with their values:
 /// what's free beyond `inputs` (unknown names were refused already).
-fn named_rates(rates: Vec<Expr>, defs: &Definitions, inputs: &[&str]) -> Result<NamedRates> {
+fn named_rates(mut rates: Vec<Expr>, defs: &Definitions, inputs: &[&str]) -> Result<NamedRates> {
+    // a rate's constants are `f32`s on the GPU, so a complex one (in `abs(a)`) is written in
+    let free: BTreeSet<String> = rates.iter().flat_map(free_vars).collect();
+    let complex: BTreeMap<String, Expr> = free
+        .into_iter()
+        .filter(|name| defs.complex_value(name).is_some())
+        .filter_map(|name| defs.constant(&name).map(|value| (name, value)))
+        .collect();
+    if !complex.is_empty() {
+        rates = rates.iter().map(|r| substitute_all(r, &complex)).collect::<Result<_>>()?;
+    }
     let names: BTreeSet<String> =
         rates.iter().flat_map(free_vars).filter(|v| !inputs.contains(&v.as_str())).collect();
     let mut constants = Vec::with_capacity(names.len());

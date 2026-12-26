@@ -15,7 +15,7 @@ pub enum Removal {
     Named(String),
     /// `remove curve|surface|contour|parametric <text>`
     Plot { kind: &'static str, equation: String },
-    /// `remove lorenz`
+    /// `remove lorenz`, `remove mandelbrot`
     Preset(Preset),
 }
 
@@ -33,7 +33,7 @@ pub(super) fn parse(rest: &str) -> Result<Command, ParseError> {
     } else if !rest.is_empty() {
         Ok(Command::Remove(Removal::Named(rest.to_string())))
     } else {
-        message_err("Usage: remove [curve|surface|contour] <equation>   or   remove lorenz")
+        message_err("Usage: remove [curve|surface|contour] <equation>   or   remove lorenz | mandelbrot")
     }
 }
 

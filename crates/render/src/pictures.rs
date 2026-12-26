@@ -8,7 +8,8 @@
 //!                         builds a new shader only when `map` does
 //! ```
 
-use document::{Color, Document, ObjectId};
+use document::{Color, Document, ObjectId, Plot};
+use mathcore::PointGrid;
 
 use crate::meshes::height_color;
 
@@ -43,20 +44,21 @@ pub enum Start {
 }
 
 impl Picture {
-    /// The distance between neighbouring points, across and up. A grid one point wide has the
-    /// other direction's, so its cells are square.
+    /// The picture's points, as mathcore's grid: where the math of them lives.
+    fn grid(&self) -> PointGrid {
+        PointGrid::new(self.lo, self.hi, self.across, self.up)
+    }
+
+    /// The distance between neighbouring points, across and up.
     #[must_use]
     pub fn spacing(&self) -> [f64; 2] {
-        let along = |i: usize, n: u32| (n > 1).then(|| (self.hi[i] - self.lo[i]) / f64::from(n - 1));
-        let (x, y) = (along(0, self.across), along(1, self.up));
-        [x.or(y).unwrap_or(1.0), y.or(x).unwrap_or(1.0)]
+        self.grid().spacing()
     }
 
     /// The point (i, j): i across from the left, j up from the bottom.
     #[must_use]
     pub fn point(&self, i: u32, j: u32) -> [f64; 2] {
-        let [dx, dy] = self.spacing();
-        [self.lo[0] + f64::from(i) * dx, self.lo[1] + f64::from(j) * dy]
+        self.grid().point(i, j)
     }
 
     /// The corners of the rectangle the cells cover: each point is its cell's centre, so half
@@ -71,20 +73,32 @@ impl Picture {
     /// Whether the GPU's numbers (f32) can tell neighbouring points apart.
     #[must_use]
     pub fn resolvable(&self) -> bool {
-        let spacing = self.spacing();
-        [self.across, self.up].into_iter().enumerate().all(|(i, n)| {
-            let far = self.lo[i].abs().max(self.hi[i].abs()) as f32;
-            let ulp = f64::from(far.next_up()) - f64::from(far);
-            n <= 1 || spacing[i] >= ulp
-        })
+        self.grid().resolvable()
     }
 }
 
-/// The pictures the document asks for. None yet: map rows over a grid fill this in.
+/// The pictures the document asks for: each visible run over a grid that the GPU can draw
+/// (one it can't says so on its line).
 #[must_use]
 pub fn pictures(doc: &Document) -> Vec<Picture> {
-    let _ = doc; // no line makes one yet
-    Vec::new()
+    doc.visible_plots().filter_map(|(id, plot)| picture(id, plot)).collect()
+}
+
+fn picture(id: ObjectId, plot: &Plot) -> Option<Picture> {
+    let run = plot.orbit_of()?.picture()?;
+    let shader = run.shader().ok()?;
+    let grid = run.grid();
+    Some(Picture {
+        id,
+        map: shader.wgsl.clone(),
+        constants: shader.constants.clone(),
+        lo: grid.lo(),
+        hi: grid.hi(),
+        across: grid.across(),
+        up: grid.up(),
+        start: run.start().map_or(Start::Point, |z| Start::Fixed([z.re, z.im])),
+        steps: run.steps() as u32,
+    })
 }
 
 /// Where `count` steps of at most `steps` sit on the color ramp, 0 to 1: by ln(1 + count),

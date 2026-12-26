@@ -29,6 +29,7 @@ use std::fmt;
 
 use crate::plot::axis::Axis;
 
+use crate::definitions::grid;
 use crate::definitions::set::{Constants, Definitions, Resolved, constant as constant_of};
 use crate::lang::components::{
     component_name, operation_operand, rewrite_values, split_tuple, vector_operation, visible_name,
@@ -37,6 +38,7 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Constant, Expr, free_vars};
 use crate::lang::greek::{greek_name, spell_greek};
 use crate::lang::number::Number;
+use crate::work_out::grid_out::grid_value;
 
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
 use crate::work_out::call_out::of_matrices_parameters;
@@ -159,7 +161,9 @@ impl Definition {
         // read as a coordinate of `a` (a use of `a`, and an error if `a` is a number)
         let points: BTreeMap<String, usize> =
             defined.iter().filter(|d| !d.is_function()).map(|d| (d.name.clone(), 3)).collect();
-        let Ok(body) = rewrite_values(&self.body, &vectors, &points, &functions) else {
+        // a grid's corners and count, without the word `grid`, which isn't math
+        let body = grid::arguments(&self.body).unwrap_or(&self.body);
+        let Ok(body) = rewrite_values(body, &vectors, &points, &functions) else {
             return BTreeSet::new();
         };
         let Ok(tokens) = tokenize_with(&body, &variables, &functions) else { return BTreeSet::new() };
@@ -448,6 +452,9 @@ impl Definitions {
     /// `def` worked out against the definitions resolved so far.
     fn resolve(&self, def: &Definition) -> Result<Resolved> {
         let params: BTreeSet<String> = def.params.iter().cloned().collect();
+        if let Some(grid) = grid_value(&def.body, def.is_function(), self)? {
+            return Ok(Resolved::Grid(grid));
+        }
         if let Some(texts) = def.vector_parts() {
             return self.resolve_vector(def, &texts, &params);
         }

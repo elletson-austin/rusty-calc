@@ -1,7 +1,7 @@
 //! Iterated maps (docs/design/maps.md, Z1): `->`, the map row, `from x0 steps n`.
 
 use mathcore::{
-    Definition, Definitions, Map, Run, Tok, is_map, parse_definition, parse_map_with, parse_run_with,
+    Definition, Definitions, Ending, Map, Run, Tok, is_map, parse_definition, parse_map_with, parse_run_with,
     tokenize,
 };
 use proptest::prelude::*;
@@ -47,9 +47,13 @@ fn known_orbits() {
     let logistic = run("x -> 3.2x*(1 - x) {0 <= x <= 1}", "0.2 steps 200").orbit();
     let n = logistic.len() - 1;
     assert!((logistic[n] - logistic[n - 2]).abs() < 1e-9 && (logistic[n] - logistic[n - 1]).abs() > 0.2);
-    // a division by 0 ends the run: 1/(x - 1) from 2 is 1, and f(1) isn't a number
+    // a division by 0 ends the run: 1/(x - 1) from 2 is 1, and x₂ = f(1) isn't a number,
+    // so it's the first that doesn't hold
     let pole = run("x -> 1/(x - 1)", "2 steps 10");
-    assert_eq!((pole.count(), pole.orbit()), (1, vec![2.0, 1.0]));
+    assert_eq!((pole.ending(), pole.orbit()), (Ending::Left(2), vec![2.0, 1.0]));
+    // the last value is tested too
+    assert_eq!(run("x -> 2x {x < 8}", "1 steps 3").ending(), Ending::Left(3));
+    assert_eq!(run("x -> 2x {x < 9}", "1 steps 3").ending(), Ending::GoesOn(3));
     // so does overflow
     assert!(run("x -> x^2", "10 steps 100").count() < 10);
     // the start is tested too
@@ -69,7 +73,7 @@ fn the_name_is_the_rows_and_the_rest_are_definitions() {
     assert_eq!(parse_map_with("t -> f(t)", &outside).expect("a map").next(2.0), Some(6.0));
     // a start and a step count from definitions
     let r = parse_run_with(&m, "r/6 steps 2r", &outside).expect("a run");
-    assert_eq!((r.start(), r.steps()), (0.5, 6));
+    assert_eq!((r.start().map(|z| z.re), r.steps()), (Some(0.5), 6));
     // a Greek name typed as a character
     assert_eq!(map("θ -> 2θ").var(), "theta");
 }
@@ -101,8 +105,8 @@ fn what_is_refused_says_why() {
 }
 
 proptest! {
-    /// A count of k means the condition held at x₀ … x_(k−1), and not at x_k unless the
-    /// steps ran out or the next value doesn't exist.
+    /// A count of k means the condition held at x₀ … x_(k−1) and not at x_k (which may not
+    /// exist), unless the run goes on past all its steps.
     #[test]
     fn the_count_is_how_long_the_condition_held(
         r in -5.0..5.0f64,
@@ -113,14 +117,22 @@ proptest! {
         let m = map(&format!("x -> x^2 + ({r}) {{x < {limit}}}"));
         let run = parse_run_with(&m, &format!("{x0} steps {steps}"), &Definitions::default()).expect("a run");
         let (orbit, k) = (run.orbit(), run.count());
-        prop_assert_eq!(orbit.len(), k + 1);
         prop_assert!(k <= steps);
         for pair in orbit.windows(2) {
             prop_assert!(pair[0] < limit);
             prop_assert!((pair[1] - (pair[0] * pair[0] + r)).abs() <= 1e-12 * (1.0 + pair[1].abs()));
         }
-        if k < steps {
-            prop_assert!(orbit[k] >= limit || m.next(orbit[k]).is_none());
+        match run.ending() {
+            Ending::GoesOn(n) => {
+                prop_assert_eq!((n, orbit.len()), (steps, steps + 1));
+                prop_assert!(orbit[n] < limit);
+            }
+            // x_k is there and fails, or there's no x_k
+            Ending::Left(k) if orbit.len() == k + 1 => prop_assert!(orbit[k] >= limit),
+            Ending::Left(k) => {
+                prop_assert_eq!(orbit.len(), k);
+                prop_assert!(m.next(orbit[k - 1]).is_none());
+            }
         }
     }
 }

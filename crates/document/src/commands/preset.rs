@@ -18,7 +18,7 @@ pub(super) fn parse_add(rest: &str) -> Result<Command, ParseError> {
 pub(super) fn parse(rest: &str) -> Result<Command, ParseError> {
     match Preset::from_name(rest) {
         Some(preset) => Ok(Command::Add(preset)),
-        None => message_err("Usage: preset lorenz"),
+        None => message_err("Usage: preset lorenz | mandelbrot"),
     }
 }
 

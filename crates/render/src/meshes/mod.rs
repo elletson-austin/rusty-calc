@@ -31,7 +31,7 @@ mod extrema;
 mod fields;
 mod grid;
 mod matrices;
-mod orbit;
+pub(crate) mod orbit;
 mod regions;
 mod space;
 mod surfaces;

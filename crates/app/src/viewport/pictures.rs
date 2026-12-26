@@ -163,6 +163,22 @@ impl Pictures {
         self.running.values().any(|r| r.gpu.is_some() && r.done < rounds(&r.picture))
     }
 
+    /// What to say on a picture's line besides what the document says there: that all
+    /// the pictures together are too many points, or, outside the xy view, where it is.
+    pub fn notes(&self, xy: bool) -> BTreeMap<ObjectId, String> {
+        self.running
+            .iter()
+            .filter_map(|(id, r)| {
+                let note = match &r.problem {
+                    // a grid too fine for the GPU is the line's own warning already
+                    Some(problem) => r.picture.resolvable().then(|| problem.clone()),
+                    None => (!xy).then(|| "the picture is drawn in the xy view: view xy".to_string()),
+                };
+                Some((*id, note?))
+            })
+            .collect()
+    }
+
     /// Why pictures aren't drawn.
     pub fn problems(&self) -> Vec<String> {
         self.running.values().filter_map(|r| r.problem.clone()).collect()

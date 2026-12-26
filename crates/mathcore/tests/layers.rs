@@ -88,6 +88,7 @@ const TOP_RANKS: [(&str, u32); 43] = [
     ("plot::axis", 0),
     ("vectors::shaped", 1),
     ("matrix::value", 1),
+    ("definitions::grid", 1),
     ("definitions::set", 2),
     ("matrix::eigen", 4),
     ("matrix::numbers", 2),

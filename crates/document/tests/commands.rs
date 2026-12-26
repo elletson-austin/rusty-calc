@@ -123,11 +123,11 @@ fn preset_commands() {
         assert!(session.doc().entries().is_empty(), "{typed}");
     }
     let mut session = run(&["add sandwich"]);
-    assert_eq!(last_error(&session), "Usage: add lorenz   (to plot, use: plot <equation>)");
+    assert_eq!(last_error(&session), "Usage: add lorenz | mandelbrot   (to plot, use: plot <equation>)");
     session.run_command("set lorenz rho 20");
     assert!(last_error(&session).contains("constants sigma, rho and b"), "{}", last_error(&session));
     session.run_command("preset waves");
-    assert_eq!(last_error(&session), "Usage: preset lorenz");
+    assert_eq!(last_error(&session), "Usage: preset lorenz | mandelbrot");
 }
 
 #[test]

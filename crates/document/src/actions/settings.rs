@@ -4,63 +4,84 @@ use super::*;
 
 // ---- presets (Step 5e5) -----------------------------------------------------------------
 
-/// Write a preset's lines and settings (decision 9): for Lorenz, its constants with
-/// sliders, its system and its particles, then the 3D view with the box fitted to it, in
-/// one undo step. Already there (its system's row): says so. Refused if one of its
-/// constants' names is defined already.
+/// Write a preset's lines and settings (decision 9), in one undo step: for Lorenz, its
+/// constants with sliders, its system and its particles, then the 3D view with the box fitted
+/// to it; for the Mandelbrot set, its points, map and run, then the xy view around it.
+/// Already there (its row): says so. Refused if one of its names is defined already.
 #[must_use]
 pub fn add_preset(doc: &Document, preset: Preset) -> Outcome {
     match preset {
         Preset::Lorenz => add_lorenz(doc, LorenzSettings::default()),
+        Preset::Mandelbrot => write_preset(doc, preset, mandelbrot_lines(next_color(doc)), |view| {
+            let [(x0, x1), (y0, y1)] = MANDELBROT_VIEW;
+            view.with_mode(ViewMode::Plane(Plane::Xy))
+                .with_range(Axis::X, x0, x1)
+                .with_range(Axis::Y, y0, y1)
+                .with_equal_scales(true)
+        }),
     }
 }
 
 pub(super) fn add_lorenz(doc: &Document, settings: LorenzSettings) -> Outcome {
-    let label = Preset::Lorenz.label();
-    if lorenz_row(doc).is_some() {
-        return note(doc, format!("The {label} is already running."));
+    write_preset(doc, Preset::Lorenz, settings.lines(next_color(doc)), |view| {
+        let mut view = view.with_mode(ViewMode::ThreeD);
+        for (axis, (lo, hi)) in Axis::ALL.into_iter().zip(settings.reach()) {
+            view = view.with_range(axis, lo, hi);
+        }
+        view
+    })
+}
+
+/// `lines` appended and the view `look` makes, unless `preset` is there or its names taken.
+fn write_preset(
+    doc: &Document,
+    preset: Preset,
+    lines: Vec<Line>,
+    look: impl FnOnce(ViewState) -> ViewState,
+) -> Outcome {
+    let label = preset.label();
+    if preset_row(doc, preset).is_some() {
+        return note(doc, format!("The {label} is {}.", preset.there_already()));
     }
+    let names = preset.names();
     let taken: Vec<String> = doc
         .definitions()
         .iter()
         .map(|entry| entry.definition.name().to_string())
-        .filter(|name| LORENZ_NAMES.contains(&name.as_str()))
+        .filter(|name| names.contains(&name.as_str()))
         .collect();
     if !taken.is_empty() {
         return fail(
             doc,
             format!(
                 "The {label} defines {}; {} already defined. Rename or remove {} first.",
-                LORENZ_NAMES.join(", "),
+                names.join(", "),
                 taken.join(" and "),
                 if taken.len() == 1 { "it" } else { "them" }
             ),
         );
     }
-    let (with_lines, _) = doc.push_lines(settings.lines(next_color(doc)));
-    let mut view = with_lines.view().with_mode(ViewMode::ThreeD);
-    for (axis, (lo, hi)) in Axis::ALL.into_iter().zip(settings.reach()) {
-        view = view.with_range(axis, lo, hi);
-    }
+    let (with_lines, _) = doc.push_lines(lines);
+    let view = look(with_lines.view().clone());
     done(with_lines.with_view(view), (), format!("Added the {label}."))
 }
 
-/// The Lorenz preset's system row, by its text.
-pub(super) fn lorenz_row(doc: &Document) -> Option<ObjectId> {
-    doc.entries().iter().find(|e| e.line.indent == 0 && e.line.text.trim() == LORENZ_SYSTEM).map(|e| e.id)
+/// A preset's row, by its text.
+pub(super) fn preset_row(doc: &Document, preset: Preset) -> Option<ObjectId> {
+    doc.entries().iter().find(|e| e.line.indent == 0 && e.line.text.trim() == preset.row()).map(|e| e.id)
 }
 
-/// Remove a preset's lines: for Lorenz, its system row with the lines under it, and its
-/// constants. The view stays as it is.
+/// Remove a preset's lines: its row with the lines under it, and the constants it defines.
+/// The view stays as it is.
 #[must_use]
 pub fn remove_preset(doc: &Document, preset: Preset) -> Outcome {
     let label = preset.label();
-    let Some(row) = lorenz_row(doc) else {
+    let Some(row) = preset_row(doc, preset) else {
         return note(doc, format!("No {label} in the scene."));
     };
     let mut new_doc = doc.remove_line(row).expect("the row was just found");
     for entry in new_doc.definitions() {
-        if LORENZ_NAMES.contains(&entry.definition.name()) {
+        if preset.names().contains(&entry.definition.name()) {
             new_doc = new_doc.remove_line(entry.id).expect("a definition's line exists");
         }
     }

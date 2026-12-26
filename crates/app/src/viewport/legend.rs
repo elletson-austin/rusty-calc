@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use document::Document;
 use eframe::egui::{self, Color32, FontId, Galley, Pos2, Rect, Stroke};
-use render::Legend;
+use render::{Legend, LegendPicture};
 use typeset::Layout;
 
 use super::overlay::{PlaneToScreen, color32};
@@ -34,6 +34,10 @@ const SWATCH_RISE: f32 = 0.28;
 const HEADER_COLOR: Color32 = Color32::from_gray(200);
 const VALUE_COLOR: Color32 = Color32::from_gray(230);
 const PANEL: Color32 = Color32::from_black_alpha(170);
+/// A picture's bar: how wide at least, how high, and the size of the words around it.
+const BAR_WIDTH: f32 = 220.0;
+const BAR_HEIGHT: f32 = 10.0;
+const BAR_FONT: f32 = 11.0;
 
 fn font() -> FontId {
     FontId::monospace(FONT_SIZE)
@@ -54,6 +58,81 @@ struct Prepared {
     value: Option<Arc<Galley>>,
     ascent: f32,
     descent: f32,
+    picture: Option<PreparedPicture>,
+}
+
+/// A picture's part, laid out: the counts along its bar, what black means, and the cursor's
+/// point.
+struct PreparedPicture {
+    marks: Vec<(f32, Arc<Galley>)>,
+    inside: Arc<Galley>,
+    at: Option<Arc<Galley>>,
+}
+
+impl PreparedPicture {
+    fn new(painter: &egui::Painter, picture: &LegendPicture) -> PreparedPicture {
+        let text = |text: String, color| painter.layout_no_wrap(text, FontId::monospace(BAR_FONT), color);
+        PreparedPicture {
+            marks: picture
+                .bar
+                .marks
+                .iter()
+                .map(|&(at, count)| (at as f32, text(count.to_string(), HEADER_COLOR)))
+                .collect(),
+            inside: text(picture.bar.inside_label.clone(), HEADER_COLOR),
+            at: picture.at.clone().map(|at| text(at, VALUE_COLOR)),
+        }
+    }
+
+    fn width(&self) -> f32 {
+        let inside = SWATCH + GAP + self.inside.size().x;
+        BAR_WIDTH.max(inside).max(self.at.as_ref().map_or(0.0, |g| g.size().x))
+    }
+
+    fn height(&self) -> f32 {
+        let marks = self.marks.first().map_or(0.0, |(_, g)| g.size().y);
+        let at = self.at.as_ref().map_or(0.0, |g| g.size().y + ROW_GAP);
+        BAR_HEIGHT + marks + ROW_GAP + self.inside.size().y + at + HEADER_GAP
+    }
+
+    /// Drawn with its top left corner at `at`, `width` wide.
+    fn paint(self, painter: &egui::Painter, at: Pos2, width: f32, picture: &LegendPicture) {
+        let colors = &picture.bar.colors;
+        let part = width / colors.len().max(1) as f32;
+        for (i, color) in colors.iter().enumerate() {
+            let left = Pos2::new(at.x + i as f32 * part, at.y);
+            let strip = Rect::from_min_size(left, egui::vec2(part + 0.5, BAR_HEIGHT));
+            painter.rect_filled(strip, 0.0, color32(*color));
+        }
+        let mut y = at.y + BAR_HEIGHT;
+        let mut taken = f32::NEG_INFINITY;
+        let mut mark_height = 0.0;
+        for (along, galley) in self.marks {
+            let size = galley.size();
+            let x = (at.x + along * width - size.x / 2.0).clamp(at.x, at.x + width - size.x);
+            mark_height = size.y;
+            // a number that would run into the one before is left out
+            if x > taken + 3.0 {
+                taken = x + size.x;
+                painter.galley(Pos2::new(x, y), galley, HEADER_COLOR);
+            }
+        }
+        y += mark_height + ROW_GAP;
+        let height = self.inside.size().y;
+        let square = Rect::from_min_size(Pos2::new(at.x, y + 1.0), egui::vec2(SWATCH, height - 2.0));
+        painter.rect(
+            square,
+            0.0,
+            color32(picture.bar.inside),
+            Stroke::new(1.0, HEADER_COLOR),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(Pos2::new(at.x + SWATCH + GAP, y), self.inside, HEADER_COLOR);
+        y += height + ROW_GAP;
+        if let Some(galley) = self.at {
+            painter.galley(Pos2::new(at.x, y), galley, VALUE_COLOR);
+        }
+    }
 }
 
 /// A dot on each curve at the cursor, then the panel. `doc`: the definitions the formulas
@@ -87,7 +166,8 @@ pub fn legend(painter: &egui::Painter, map: PlaneToScreen, legend: &Legend, doc:
                 ascent = ascent.max(base);
                 descent = descent.max(value.size().y - base);
             }
-            Prepared { formula, value, ascent, descent }
+            let picture = row.picture.as_ref().map(|p| PreparedPicture::new(painter, p));
+            Prepared { formula, value, ascent, descent, picture }
         })
         .collect();
     if header.is_none() && rows.is_empty() {
@@ -99,9 +179,14 @@ pub fn legend(painter: &egui::Painter, map: PlaneToScreen, legend: &Legend, doc:
     let header_width = header.as_ref().map_or(0.0, |h| h.size().x);
     let row_width =
         SWATCH + GAP + formula_width + if value_width > 0.0 { COLUMN_GAP + value_width } else { 0.0 };
-    let width = row_width.max(header_width) + 2.0 * PAD;
+    let picture_width =
+        rows.iter().filter_map(|r| r.picture.as_ref()).map(PreparedPicture::width).fold(0.0, f32::max);
+    let width = row_width.max(header_width).max(picture_width) + 2.0 * PAD;
     let header_height = header.as_ref().map_or(0.0, |h| h.size().y + HEADER_GAP);
-    let rows_height: f32 = rows.iter().map(|r| r.ascent + r.descent + ROW_GAP).sum();
+    let rows_height: f32 = rows
+        .iter()
+        .map(|r| r.ascent + r.descent + ROW_GAP + r.picture.as_ref().map_or(0.0, PreparedPicture::height))
+        .sum();
     let height = header_height + rows_height + 2.0 * PAD;
 
     let rect = map.rect;
@@ -133,5 +218,10 @@ pub fn legend(painter: &egui::Painter, map: PlaneToScreen, legend: &Legend, doc:
             painter.galley(Pos2::new(x, top), value, VALUE_COLOR);
         }
         y += prepared.ascent + prepared.descent + ROW_GAP;
+        if let (Some(laid), Some(picture)) = (prepared.picture, &row.picture) {
+            let height = laid.height();
+            laid.paint(painter, Pos2::new(left, y), width - 2.0 * PAD, picture);
+            y += height;
+        }
     }
 }
