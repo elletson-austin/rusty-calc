@@ -6157,3 +6157,108 @@ proptest! {
         }
     }
 }
+
+// ---- the evaluator over the complex numbers (docs/design/complex.md) --------------------
+
+/// `text` in z and w, compiled over the complex numbers.
+fn over_c(text: &str) -> mathcore::CompiledComplex {
+    mathcore::compile_complex(&parse(text).unwrap(), &["z", "w"]).unwrap()
+}
+
+/// A complex number with parts that keep exp and the powers in range.
+fn complex_point() -> impl Strategy<Value = mathcore::Complex> {
+    (-3.0f64..3.0, -3.0f64..3.0).prop_map(|(re, im)| mathcore::Complex { re, im })
+}
+
+fn modulus(z: mathcore::Complex) -> f64 {
+    z.re.hypot(z.im)
+}
+
+proptest! {
+    /// The identities of the principal branches, at any point.
+    #[test]
+    fn complex_identities(z in complex_point(), w in complex_point()) {
+        prop_assume!(modulus(z) > 0.05 && modulus(w) > 0.05);
+        let same = |a: &str, b: &str| -> Result<(), TestCaseError> {
+            let (x, y) = (over_c(a).eval(&[z, w]), over_c(b).eval(&[z, w]));
+            let off = modulus(mathcore::Complex { re: x.re - y.re, im: x.im - y.im });
+            prop_assert!(off <= 1e-8 * (1.0 + modulus(x)), "{} = {:?}, {} = {:?} at {:?}, {:?}", a, x, b, y, z, w);
+            Ok(())
+        };
+        same("e^ln(z)", "z")?;
+        same("sqrt(z)^2", "z")?;
+        same("cbrt(z)^3", "z")?;
+        same("abs(z*w)", "abs(z)*abs(w)")?;
+        same("e^(i*z)", "cos(z) + i*sin(z)")?;
+        same("sin(z)^2 + cos(z)^2", "1")?;
+        same("cosh(z)^2 - sinh(z)^2", "1")?;
+        same("tan(z)*cos(z)", "sin(z)")?;
+        same("tanh(z)*cosh(z)", "sinh(z)")?;
+        same("z^3", "z*z*z")?;
+        same("z^(-2)", "1/(z*z)")?;
+        same("sin(asin(z))", "z")?;
+        same("cos(acos(z))", "z")?;
+        same("tan(atan(z))", "z")?;
+        same("sinh(asinh(z))", "z")?;
+        same("cosh(acosh(z))", "z")?;
+        same("tanh(atanh(z))", "z")?;
+        same("sec(asec(z))", "z")?;
+        same("coth(acoth(z))", "z")?;
+    }
+
+    /// Away from the branch cuts the functions are differentiable: the difference quotient
+    /// along i is i times the one along 1 (Cauchy–Riemann), and both are `diff`'s formula
+    /// (but acosh's, 1/√(z² − 1), which is the derivative only where Re z > 0).
+    #[test]
+    fn complex_functions_satisfy_cauchy_riemann(
+        z in (0.1f64..2.0, 0.1f64..2.0, any::<bool>(), any::<bool>()),
+        f in prop::sample::select(vec![
+            "sin(z)", "cos(z)", "tan(z)", "sinh(z)", "cosh(z)", "tanh(z)", "e^z", "ln(z)", "sqrt(z)",
+            "asin(z)", "acos(z)", "atan(z)", "asinh(z)", "acosh(z)", "atanh(z)", "z^z", "1/(z^2 + 4i)",
+        ]),
+    ) {
+        // the cuts are on the axes: keep off them
+        let z = mathcore::Complex {
+            re: if z.2 { z.0 } else { -z.0 },
+            im: if z.3 { z.1 } else { -z.1 },
+        };
+        let value = over_c(f);
+        let at = |dre: f64, dim: f64| value.eval(&[mathcore::Complex { re: z.re + dre, im: z.im + dim }, z]);
+        let h = 1e-6;
+        let (e, w, n, s) = (at(h, 0.0), at(-h, 0.0), at(0.0, h), at(0.0, -h));
+        let along_re = mathcore::Complex { re: (e.re - w.re) / (2.0 * h), im: (e.im - w.im) / (2.0 * h) };
+        let along_im = mathcore::Complex { re: (n.im - s.im) / (2.0 * h), im: -(n.re - s.re) / (2.0 * h) };
+        let d = mathcore::compile_complex(&diff(&parse(f).unwrap(), "z").unwrap(), &["z"]).unwrap().eval(&[z]);
+        let scale = 1.0 + modulus(d);
+        let d = if f == "acosh(z)" && z.re < 0.0 { along_re } else { d };
+        for quotient in [along_re, along_im] {
+            let off = modulus(mathcore::Complex { re: quotient.re - d.re, im: quotient.im - d.im });
+            prop_assert!(off <= 1e-4 * scale, "{} at {:?}: {:?}, not {:?}", f, z, quotient, d);
+        }
+    }
+
+    /// At real inputs the complex evaluator gives the real one's answer, to the bit,
+    /// wherever that one has a finite answer.
+    #[test]
+    fn complex_evaluator_agrees_on_the_real_line(
+        e in expr(),
+        x in -5.0f64..5.0,
+        y in -5.0f64..5.0,
+    ) {
+        let names: Vec<String> = free_vars(&e).into_iter().collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let Ok(real) = compile(&e, &names) else { return Ok(()) };
+        // an i under |…| is worked out by the complex evaluator itself
+        if mathcore::mentions(&e, Constant::I) || real.cost() > 1e5 {
+            return Ok(());
+        }
+        let args: Vec<f64> = (0..names.len()).map(|k| if k % 2 == 0 { x } else { y }).collect();
+        let expected = real.eval(&args);
+        if !expected.is_finite() {
+            return Ok(());
+        }
+        let complex: Vec<_> = args.iter().map(|&re| mathcore::Complex { re, im: 0.0 }).collect();
+        let found = mathcore::compile_complex(&e, &names).unwrap().eval(&complex);
+        prop_assert!(found.im == 0.0 && found.re == expected, "{}: {:?}, not {}", e, found, expected);
+    }
+}

@@ -2927,3 +2927,45 @@ fn the_deepest_map_is_written_as_wgsl_on_a_small_stack() {
         assert!(answer.is_ok_and(|len| len > 0), "{open}");
     }
 }
+
+#[test]
+fn the_deepest_expressions_over_the_complex_numbers_fit_the_stack() {
+    for (name, make) in shapes() {
+        let text = deepest_accepted(make);
+        let finished = on_small_stack(60, move || {
+            // with x = i·x, over ℂ
+            if let Ok(e) = parse(&text.replace('x', "(x*i)"))
+                && let Ok(f) = mathcore::compile_complex(&e, &["x"])
+            {
+                let _ = f.eval(&[mathcore::Complex { re: 0.7, im: 0.2 }]);
+            }
+            // the real compiler's two ways with i: refused, or worked out under |…|
+            let _ = parse(&text.replace('x', "(x*i)")).map(|e| compile(&e, &["x"]));
+            let _ = parse(&format!("abs({})", text.replace('x', "i"))).map(|e| compile(&e, &[]));
+            true
+        });
+        assert!(finished, "{name}");
+    }
+}
+
+#[test]
+fn a_long_chain_of_complex_constants_is_bounded() {
+    // each constant squares the one before: the exact numbers double in size at every step
+    for first in ["-0.8 + 0.156i", "1 + i", "1/3 + 2i/7"] {
+        let lines: Vec<String> = std::iter::once(format!("c = {first}"))
+            .chain((1..60).map(|k| {
+                let name = |k: usize| {
+                    format!("k{}{}", char::from(b'a' + (k / 26) as u8), char::from(b'a' + (k % 26) as u8))
+                };
+                let before = if k == 1 { "c".to_string() } else { name(k - 1) };
+                format!("{} = {before}^2 + c", name(k))
+            }))
+            .collect();
+        let finished = on_small_stack(120, move || {
+            let parsed: Vec<_> = lines.iter().map(|l| mathcore::parse_definition(l).unwrap()).collect();
+            let _ = mathcore::Definitions::resolve_each(&parsed);
+            true
+        });
+        assert!(finished, "{first}");
+    }
+}

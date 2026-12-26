@@ -112,10 +112,17 @@ pub fn exact_complex(expr: &Expr) -> Option<[Number; 2]> {
     }
 }
 
-/// re + i·im, as Canon writes it.
+/// re + i·im written out: `-0.8 + 0.156*i`, `2 - i`, `3*i`. Built directly, since it's
+/// written at every use of the constant.
 fn complex_expr(re: &Number, im: &Number) -> Expr {
-    let imaginary = Expr::bin(BinOp::Mul, Expr::Num(im.clone()), Expr::Const(Constant::I));
-    simplify(&Expr::bin(BinOp::Add, Expr::Num(re.clone()), imaginary)).expr
+    let (negative, size) = (im.is_negative(), if im.is_negative() { -im.clone() } else { im.clone() });
+    let i = Expr::Const(Constant::I);
+    let imaginary = if size.is_int(1) { i } else { Expr::bin(BinOp::Mul, Expr::Num(size), i) };
+    if re.to_f64() == 0.0 {
+        return if negative { Expr::negate(imaginary) } else { imaginary };
+    }
+    let op = if negative { BinOp::Sub } else { BinOp::Add };
+    Expr::bin(op, Expr::Num(re.clone()), imaginary)
 }
 
 /// What a defined constant becomes when it's worked out.

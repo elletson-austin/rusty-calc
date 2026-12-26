@@ -168,7 +168,8 @@ fn functions_take_their_principal_branches() {
 
 #[test]
 fn what_is_only_for_real_numbers_is_undefined_elsewhere() {
-    let undefined = |text: &str| assert!(at(text).re.is_nan() && at(text).im.is_nan(), "{text} = {:?}", at(text));
+    let undefined =
+        |text: &str| assert!(at(text).re.is_nan() && at(text).im.is_nan(), "{text} = {:?}", at(text));
     for f in ["floor", "ceil", "sign", "gamma", "lgamma", "digamma", "factorial", "erf", "erfc"] {
         undefined(&format!("{f}(1 + i)"));
     }
@@ -257,7 +258,8 @@ fn a_function_may_use_a_complex_constant() {
 
 #[test]
 fn a_complex_number_written_out_is_the_one_with_two_sliders() {
-    let parts = |line: &str| parse_definition(line).unwrap().complex_number().map(|p| p.map(|n| n.to_string()));
+    let parts =
+        |line: &str| parse_definition(line).unwrap().complex_number().map(|p| p.map(|n| n.to_string()));
     let both = |a: &str, b: &str| Some([a.to_string(), b.to_string()]);
     assert_eq!(parts("c = -0.8 + 0.156i"), both("-0.8", "0.156"));
     assert_eq!(parts("c = -0.8 - 0.156i"), both("-0.8", "-0.156"));
