@@ -92,3 +92,9 @@ fn a_map_too_long_for_a_shader_is_refused() {
     let error = wgsl_map(&map, &condition, "z", "c", &[]).unwrap_err().to_string();
     assert!(error.contains(&MAX_WGSL_NODES.to_string()) && error.contains("this map"), "{error}");
 }
+
+#[test]
+fn i_is_written_as_the_unit_up() {
+    let text = functions("i*z + 0.5", &[]);
+    assert!(text.contains("let v0 = rc_cmul(vec2<f32>(0.0f, 1.0f), z);"), "{text}");
+}

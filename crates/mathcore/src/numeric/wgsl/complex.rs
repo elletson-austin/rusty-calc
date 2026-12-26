@@ -23,7 +23,7 @@
 
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel};
-use crate::numeric::compile::{Check, Node, compile};
+use crate::numeric::compile::{Check, Node, compile_complex};
 use crate::numeric::wgsl::writer::{HELPERS, Writer, literal};
 use std::fmt::Write;
 
@@ -50,14 +50,14 @@ pub fn wgsl_map(
     let mut w = Writer::new(slots.into_iter(), constants.len());
     w.subject = "this map is";
 
-    let compiled = compile(map, &inputs)?;
+    let compiled = compile_complex(map, &inputs)?;
     let next = w.complex(compiled.root())?;
     let map_body = std::mem::take(&mut w.body);
 
     let mut tests = Vec::new();
     if !goes_on.is_empty() {
         // the conditions, compiled as the guard of a value nobody reads
-        let guarded = compile(&Expr::guarded(Expr::int(0), goes_on.to_vec()), &inputs)?;
+        let guarded = compile_complex(&Expr::guarded(Expr::int(0), goes_on.to_vec()), &inputs)?;
         let Node::Guarded(_, checks) = guarded.root() else {
             unreachable!("a guarded value compiles to a guarded node");
         };
@@ -84,9 +84,8 @@ pub fn wgsl_map(
 impl Writer {
     /// The node as a complex operand: a literal, an input, or the `let` holding it.
     fn complex(&mut self, node: &Node) -> Result<String> {
-        // the constant i, once the evaluator has it, is one arm here:
-        // `Ok("vec2<f32>(0.0f, 1.0f)".to_string())`
         match node {
+            Node::I => Ok("vec2<f32>(0.0f, 1.0f)".to_string()),
             Node::Const(value) => Ok(format!("vec2<f32>({}, 0.0f)", literal(*value))),
             Node::Slot(i) => match self.slots.get(*i) {
                 Some(name) => Ok(name.clone()),
