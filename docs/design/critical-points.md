@@ -46,6 +46,9 @@ Exact critical points: see "Exact critical points" below (built 2026-12-05); con
 
 ## Exact critical points (2026-12-05)
 
+(Since 2026-12-25 a plot keeps its exact answer, so a pan doesn't work it out again:
+equilibria.md, "the exact answer is kept with its plot".)
+
 Decided by the user (method) 2026-12-05; built the same day. `critical(f)` solves ∇f = 0 exactly when it can and falls through to the numeric search above when not.
 
 ### Design

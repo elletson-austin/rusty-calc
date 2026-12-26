@@ -160,6 +160,20 @@ built"), the answers identical:
 faster at 64 (4096 bits) and 2.7× at the 512-limb cap. Worth it only if numbers of thousands
 of bits become ordinary.
 
+## Square parts by cube roots (built 2026-12-25)
+
+`Integer::square_part` (n = k²·m, what `sqrt` of a whole number simplifies by) tried every
+divisor up to √n or its limit: 0.3 ms for 40 bits, and a messy cubic critical point asked
+often enough to take 192 ms. Now each prime found is taken out whole, and the search stops
+when what is left is below the **cube** of the next divisor: it is then 1, a prime, two
+different primes, or a prime squared, and a perfect-square test tells the last from the rest.
+The divisors skip multiples of 2, 3 and 5, one remainder per group of them.
+
+The answers are the same on 3,978 random numbers of 20 to 256 bits, 4 to 340 times faster (40
+bits: 287 → 0.8 µs). Past the divisors tried it finds more: the square of a prime beyond the
+limit was seen only when nothing was beside it, now also with small factors beside it
+(√(1000003²·6)). Test: `square_parts_are_the_largest`.
+
 ## The rule (in CLAUDE.md since O4's decisions)
 
 **One home per helper.** Before writing a helper (a gcd, a bound, a conversion), search for

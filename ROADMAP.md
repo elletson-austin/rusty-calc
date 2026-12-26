@@ -7,10 +7,9 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-25)
 
-**Next:** `Cause` (V), then the open questions in Todos. Most recent (round 29, 2026-12-25):
-`solve` takes any cubic with rational coefficients, and polynomials in e^x, sin, cos or a square
-root; trig substitution; `solve` says "all the roots in …" or "no roots in …" when every part
-of the range is proven; `eigen` keeps its reasons.
+**Next:** `Cause` (V), then the open questions in Todos. Most recent (2026-12-25, after
+round 29): a plot keeps its exact answer, so a pan no longer stops on critical points and
+equilibria (`equilibria.md`), and `solve` writes a long root's decimal beside it.
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** most recent, C4m the cubic formula and C4n polynomials in one function (29;

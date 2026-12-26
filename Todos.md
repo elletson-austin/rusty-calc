@@ -209,16 +209,18 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] Left by round 29, `eigen`: a 3×3 whose cubic doesn't factor is still "not solved exactly"
       (A recommends the cubic formula there, for the command only: put back into A − λI, its
       roots gave a 4×4 zero eigenvectors, since nothing sees that an entry is 0)
-- [ ] Left by round 29, long exact roots: should a cubic's root show an ≈ beside it? (the user)
+- [x] (2026-12-25, the user's call: yes; c4-solving.md, "Decimals beside long roots") Left by
+      round 29, long exact roots: should a cubic's root show an ≈ beside it?
+- [ ] Left by the decimals: the long coordinates of exact critical points, extrema and
+      equilibria (`(2*cos(8*pi/9), 0)`) have none; a root with a condition has none either
 - [ ] Left by round 29, V1: a domain's edge inside the range (`sqrt(x) = cos(x)` over −10..10);
       two proven roots closer than ten digits print the same
 - [ ] Left by round 29, integrals: `1/((x^2+1)*sqrt(x^2+4))` (another irreducible quadratic
       below), letters under a root beyond ±x² + a², improper ones (∫₀¹ 1/√(1 − t²))
-- [ ] Found by round 29: critical points and equilibria are worked out again on every frame of a
-      2D pan (`render/src/meshes/critical.rs`, `equilibria.rs` call `exact()`, which doesn't
-      depend on the view). 1–2 ms for a tidy cubic, 20 ms typical and 0.2–0.4 s at worst with
-      ugly coefficients (release; `simplify` on powers of long radicals). Keep the exact answer
-      with the plot.
+- [x] (2026-12-25; equilibria.md, "the exact answer is kept with its plot") Found by round 29:
+      critical points and equilibria were worked out again each time a 2D pan or zoom left the
+      sampled window (not every frame, as this line first said), once per line drawing them, and
+      on every key: up to 610 ms each time, now about 1 ms.
 - [ ] Found by round 29: `x^(1/2)` and `sqrt(x)` are different atoms (`x^(1/2) - sqrt(x)` stays);
       `exact_points.rs`'s `in_box` tries a family's members near 0 only, and a list cut that way
       doesn't say so; `x' = 1 - y/e^x, y' = y - e^x` lost its "a curve of solutions" reason

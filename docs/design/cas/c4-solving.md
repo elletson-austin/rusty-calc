@@ -1119,3 +1119,24 @@ formula come with it) and undoes each `t = tᵢ` with `isolate`.
 **Tests:** `tests/solve.rs` (four tests of forms, the lost equations among them), the
 properties `solve_finds_planted_roots_in_e_to_the_x` and `..._in_sin_x`, `stress.rs`'s
 `an_equation_in_one_function_is_bounded`.
+
+## Decimals beside long roots, as built (2026-12-25)
+
+Asked by the user: `solve(x^3 - 3x + 1 = 0, x)` is `x = 2*cos(8*pi/9) ≈ -1.87939 or …`, and a
+complex root `… ≈ 0.341164 - 1.16154i`. The exact form stays the answer. `cas/decimals.rs`;
+the pieces are in `cas/words.rs` (`Piece::About`), so the command bar and the row agree.
+
+- **Long** is 8 nodes or more: every root the cubic formula writes, `(ln(7)/ln(3) + 1)/2`, a
+  quadratic's whose coefficients are roots themselves; not `(1 + sqrt(5))/2`, `2^(1/3)` or
+  `ln((3 - sqrt(5))/2)`. For a root that isn't real, 16: it is two numbers.
+- **When one is long, the others have theirs too** (real ones and the rest apart), so they
+  can be placed beside each other; never a fraction or ±i, which are exact as they stand.
+- **Six digits**, as the point lists and approximate eigenvalues have, all of them right: from
+  an interval around the root (`enclose.rs`), narrowed until both ends round the same.
+- **None** for a root with a parameter, or with a condition beside it (`{a ≠ 0}`: the ≈ would
+  come after the braces).
+- Worked out once, in `solve_equation` (`Solutions::decimals`): a row is set again every frame.
+- Not done: the long coordinates of exact critical points and equilibria (Todos).
+
+**Tests:** `long_roots_have_decimals_beside_them`, and the property
+`decimals_beside_a_cubics_roots_are_its_roots` (each decimal put back into its cubic).

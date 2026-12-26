@@ -172,3 +172,29 @@ and the stable curves of C±.
 A planar system's equilibria search the range the 2D view shows, a system in space the 3D
 box (`document/window.rs`; constrained-extrema.md, the same date). `solve(…)`'s numeric roots
 do the same over the x range. The header says the range.
+
+## As built: the exact answer is kept with its plot (2026-12-25)
+
+Exact critical points, extrema and equilibria don't depend on the view, but they were worked
+out again for each mesh (a 2D view's sampling window, 1.5 views wide, is left every few dozen
+frames of a pan, and by zooming), by the row, and by each line under it, at each of these; and
+on every edit of any line. A messy system with `equilibria`, `eigenvectors` and `separatrices`
+stopped for 610 ms at each rebuild and 203 ms at each key.
+
+- **`Plot` holds its exact answer** (`document/src/plot/exact.rs`; `exact_critical`,
+  `exact_extrema`, `exact_equilibria`). `Document::with_entries` fills it in after reading the
+  lines (`reading/answered.rs`): from a line above or the document before where the search is
+  the same (`Source` equal: the same equation, constraint or system), else worked out. No
+  cache with a state: a plot made without a document works the same answer out when asked.
+- **Only the eigenvalues** are worked out for a point (`matrix/eigen.rs`, `eigenvalues`), not
+  the eigenvectors, which nobody read and which took ~50 of a point's 52 ms with long
+  radicals. `Eigenvalues::Exact` is a list of values. A point whose eigenvectors couldn't be
+  found shows exact eigenvalues now, not numbers.
+- With the faster square parts (numbers.md), the same system rebuilds in 1.1 ms and a key
+  takes 0.8 ms (debug: 3.1 s → 4 ms and 1.05 s → 3.5 ms).
+- In space (`critical(f)` in x, y, z) the search still runs each time the 3D box changes; the
+  camera doesn't change it.
+
+**Checked:** `a_kept_exact_answer_is_the_one_worked_out_afresh` (after edits that change the
+search and that don't); old against new on 45,000 random surfaces and systems and 2,553
+points' eigenvalues, all the same.
