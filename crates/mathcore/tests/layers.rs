@@ -130,7 +130,7 @@ const TOP_EXEMPT: [(&str, &str); 0] = [];
 const FEATURES: [&str; 9] =
     ["constrained", "critical", "definitions", "derivatives", "maps", "matrix", "plot", "types", "vectors"];
 
-const NUMERIC_RANKS: [(&str, u32); 23] = [
+const NUMERIC_RANKS: [(&str, u32); 24] = [
     ("grid", 1),
     ("iterate", 1),
     ("ticks", 1),
@@ -153,6 +153,7 @@ const NUMERIC_RANKS: [(&str, u32); 23] = [
     ("wgsl::writer", 1),
     ("wgsl::complex", 7),
     ("wgsl", 8),
+    ("complex_scalar", 6),
     ("ode", 7),
 ];
 

@@ -5,20 +5,53 @@
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use crate::lang::expr::{Func, Func2};
+use crate::lang::expr::{BinOp, Func, Func2};
 use crate::numeric::special;
 
 /// What the evaluator computes with: `f64` for values, `Dual` for a value and a derivative
-/// (D1). One evaluator, compiled once per type, so the f64 copy is the evaluator as it
-/// always was; Step 8's `Complex` is the next (complex.md approved this generic).
+/// (D1), `Complex` for complex values (docs/design/complex.md). One evaluator, compiled once
+/// per type, so the f64 copy is the evaluator as it always was. What differs by type beyond
+/// arithmetic is a method here, with the real answer as its default.
 pub(crate) trait Scalar:
     Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self> + Neg<Output = Self>
 {
     fn constant(x: f64) -> Self;
     /// No value at all: NaN, and with dual numbers no derivative either.
     fn undefined() -> Self;
-    /// The plain number: what conditions are checked on.
+    /// i. Over the reals there is none (the real compiler refuses it before evaluating).
+    fn imaginary() -> Self {
+        Self::undefined()
+    }
+    /// The plain number: what conditions and a sum's bounds are read from. NaN for a value
+    /// that isn't real, so ordering it fails.
     fn value(self) -> f64;
+    /// Whether it's a finite number other than 0 (a guard's `≠ 0`).
+    fn is_nonzero(self) -> bool {
+        let v = self.value();
+        v.is_finite() && v != 0.0
+    }
+    /// Whether it's a finite number (a guard's `defined`).
+    fn is_defined(self) -> bool {
+        self.value().is_finite()
+    }
+    /// An integral's bound: the integral is along the real line, so a bound must be real.
+    fn real_bound(self) -> Self {
+        self
+    }
+    /// `a op b`.
+    #[inline]
+    fn binary(op: BinOp, a: Self, b: Self) -> Self {
+        match op {
+            BinOp::Add => a + b,
+            BinOp::Sub => a - b,
+            BinOp::Mul => a * b,
+            BinOp::Div => a / b,
+            BinOp::Pow => a.pow(b),
+        }
+    }
+    /// Whether a `rootsum` is read only at real inputs, as a plain number: its logarithms
+    /// are chosen to be continuous on the real line (`root_sum.rs`).
+    const ROOT_SUMS_OF_REALS_ONLY: bool = false;
     fn pow(self, exponent: Self) -> Self;
     fn apply(func: Func, u: Self) -> Self;
     /// Never called with a NaN value (the evaluator answers NaN first).

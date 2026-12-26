@@ -77,6 +77,8 @@ impl Writer {
     fn node(&mut self, node: &Node) -> Result<String> {
         match node {
             Node::Const(value) => Ok(literal(*value)),
+            // the real compiler never makes one
+            Node::I => Err(not_on_gpu("i")),
             Node::Slot(i) => match self.slots.get(*i) {
                 Some(name) => Ok((*name).to_string()),
                 None => unreachable!("rates have at most {} inputs, not slot {i}", self.slots.len()),
@@ -150,6 +152,7 @@ impl Writer {
         let whole = match b {
             Node::Const(k) if k.fract() == 0.0 && k.abs() <= 4.0 => Some(*k as i32),
             Node::Const(_)
+            | Node::I
             | Node::Slot(_)
             | Node::Neg(_)
             | Node::Bin(..)

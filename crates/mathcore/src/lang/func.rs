@@ -229,7 +229,8 @@ impl Func2 {
 /// The named constants. No `Number` holds them exactly: they stay symbols (as in
 /// Mathematica and SymPy). π and e are irrational, and `compile` turns them into f64s; i,
 /// the imaginary unit (C4b, values.md decision 4), is no real number at all: Canon knows
-/// i² = −1, and the real compiler refuses it (`real_value`) until Step 8.
+/// i² = −1, the complex evaluator computes with it, and the real compiler refuses it
+/// (`real_value`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Constant {
     Pi,
@@ -256,7 +257,7 @@ impl Constant {
             Constant::Pi => Ok(std::f64::consts::PI),
             Constant::E => Ok(std::f64::consts::E),
             Constant::I => Err(MathError::new(
-                "i is the imaginary unit, and complex values can't be plotted or evaluated yet",
+                "i is the imaginary unit: this needs a real number, and the value here is complex",
             )),
         }
     }

@@ -9,6 +9,7 @@
 
 pub(crate) mod compile;
 pub(crate) mod complex;
+mod complex_scalar;
 pub(crate) mod contours;
 pub(crate) mod dual;
 pub(crate) mod find_constrained;

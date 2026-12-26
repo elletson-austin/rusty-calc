@@ -1,7 +1,8 @@
-//! Complex numbers over the evaluator's `Scalar` (I3c2): what a `rootsum` is evaluated
-//! with, since the roots it sums over are complex. Over `f64` for values and over `Dual`
-//! for derivatives at points, like the evaluator itself; only the arithmetic a root sum's
-//! body needs. (Step 8's complex numbers, docs/design/complex.md, are the general case.)
+//! Complex numbers. `Complex<S>` is re + i·im over the evaluator's `Scalar`: the value type
+//! of the complex evaluator (`Complex`, two f64s; docs/design/complex.md) and what a
+//! `rootsum` is evaluated with, since the roots it sums over are complex (I3c2: over `f64`
+//! for values and over `Dual` for derivatives at points). `complex_scalar.rs` has what the
+//! complex evaluator does with them: the functions on their principal branches.
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
@@ -9,11 +10,13 @@ use crate::numeric::scalar::Scalar;
 
 /// re + i·im.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Complex<S> {
-    pub(crate) re: S,
-    pub(crate) im: S,
+pub struct Complex<S = f64> {
+    pub re: S,
+    pub im: S,
 }
 
+// its methods are the crate's: the bound is never asked of a user of `Complex`
+#[allow(private_bounds)]
 impl<S: Scalar> Complex<S> {
     pub(crate) fn new(re: S, im: S) -> Complex<S> {
         Complex { re, im }

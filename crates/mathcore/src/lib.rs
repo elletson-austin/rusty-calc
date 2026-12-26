@@ -88,7 +88,10 @@ pub use lang::verdict::{
     CantTell, Coverage, Exactness, Found, Methods, NO_REAL_SOLUTIONS, NO_SOLUTIONS, OpenProblem, Proof,
     Reason, Rigour, Stop, Theorem, Verdict,
 };
-pub use numeric::compile::{Compiled, DUAL_COST, MAX_COST, MAX_SUM_TERMS, compile};
+pub use numeric::compile::{
+    Compiled, CompiledComplex, DUAL_COST, MAX_COST, MAX_SUM_TERMS, compile, compile_complex,
+};
+pub use numeric::complex::Complex;
 pub use numeric::contours::{
     ANY_VALUE, AUTO_LEVEL_COUNT, MAX_LEVELS, Segment2, contour_levels, contour_levels_within,
     effective_multiplier, including_level, marching_squares,

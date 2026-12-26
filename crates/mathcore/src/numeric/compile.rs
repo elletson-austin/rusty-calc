@@ -15,9 +15,12 @@
 
 use crate::cas::calculus::expand_calculus;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Expr, Func, Func2, Rel, SumKind, Var, free_vars};
+use crate::lang::expr::{
+    BinOp, Condition, Constant, Expr, Func, Func2, Rel, SumKind, Var, children, free_vars, mentions,
+};
 use crate::lang::number::Number;
 
+use crate::numeric::complex::Complex;
 use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
 use crate::numeric::root_sum::{Range, RootSumNode, eval_root_sum, lower_root_sum, root_sum_cost};
 use crate::numeric::scalar::Scalar;
@@ -61,6 +64,8 @@ pub struct Compiled {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Node {
     Const(f64),
+    /// i, the imaginary unit: only in a tree from `compile_complex`.
+    I,
     Slot(usize),
     Neg(Box<Node>),
     Bin(BinOp, Box<Node>, Box<Node>),
@@ -106,18 +111,94 @@ pub(crate) enum Check {
     NotInteger(Node),
 }
 
-/// Compile `expr` into a function of `inputs`, in that order.
+/// Compile `expr` into a function of `inputs`, in that order. Its values are real: `i` is
+/// refused, except under an absolute value with no variables (`|3 + 4i|` is a real number).
 pub fn compile(expr: &Expr, inputs: &[&str]) -> Result<Compiled> {
-    let expr = expand_calculus(expr)?;
+    let mut expr = expand_calculus(expr)?;
+    if mentions(&expr, Constant::I) {
+        check_inputs(&expr, inputs)?;
+        expr = real_moduli(&expr)?;
+        if mentions(&expr, Constant::I) {
+            Constant::I.real_value()?;
+        }
+    }
+    build(&expr, inputs)
+}
+
+/// A compiled expression over the complex numbers (docs/design/complex.md): the same tree as
+/// `Compiled`, evaluated with `Complex`. Where a function has branches it takes the
+/// principal one; a function that only makes sense for reals gives NaN elsewhere.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompiledComplex(Compiled);
+
+/// Compile `expr` into a complex function of `inputs`, in that order.
+pub fn compile_complex(expr: &Expr, inputs: &[&str]) -> Result<CompiledComplex> {
+    build(&expand_calculus(expr)?, inputs).map(CompiledComplex)
+}
+
+impl CompiledComplex {
+    #[must_use]
+    pub fn inputs(&self) -> &[String] {
+        &self.0.inputs
+    }
+
+    /// The tree, with variables as slots (inputs first, in order).
+    pub(crate) fn root(&self) -> &Node {
+        &self.0.root
+    }
+
+    /// How many nodes one `eval` visits (a complex node takes a few times a real one's time).
+    #[must_use]
+    pub fn cost(&self) -> f64 {
+        node_cost(self.root())
+    }
+
+    /// The value at one point. `args` holds one value per input, in input order. An undefined
+    /// value has both parts NaN.
+    ///
+    /// Panics if `args` has the wrong length: that's a bug in the caller, not bad input.
+    #[must_use]
+    pub fn eval(&self, args: &[Complex]) -> Complex {
+        let value = self.0.run(args);
+        if value.re.is_nan() || value.im.is_nan() { Complex::new(f64::NAN, f64::NAN) } else { value }
+    }
+}
+
+/// `expr` with each `abs` of something with `i` and no variables worked out to its number.
+/// Out of the recursive frames of `lower`; only a formula that mentions `i` comes here.
+#[inline(never)]
+fn real_moduli(expr: &Expr) -> Result<Expr> {
+    if is_complex_modulus(expr) {
+        let value = compile_complex(expr, &[])?.eval(&[]);
+        return Ok(Expr::Num(Number::Approx(value.re)));
+    }
+    let mut parts = Vec::new();
+    for child in children(expr) {
+        parts.push(real_moduli(child)?);
+    }
+    Ok(expr.with_children(parts))
+}
+
+/// Whether `expr` is `|z|` for a z with `i` in it and no variables: a real number.
+pub(crate) fn is_complex_modulus(expr: &Expr) -> bool {
+    matches!(expr, Expr::Call(Func::Abs, a) if mentions(a, Constant::I) && free_vars(a).is_empty())
+}
+
+fn check_inputs(expr: &Expr, inputs: &[&str]) -> Result<()> {
     let unknown: Vec<String> =
         free_vars(&expr).into_iter().filter(|name| !inputs.contains(&name.as_str())).collect();
     if !unknown.is_empty() {
         return Err(MathError::new(format!("Unknown variable(s): {}", unknown.join(", "))));
     }
+    Ok(())
+}
 
+/// The tree of an expression with no `diff` left, and its cost checked.
+fn build(expr: &Expr, inputs: &[&str]) -> Result<Compiled> {
+    check_inputs(expr, inputs)?;
     let mut scope: Vec<String> = inputs.iter().map(|s| s.to_string()).collect();
     let mut slot_count = scope.len();
-    let root = lower(&expr, &mut scope, &mut slot_count)?;
+    let root = lower(expr, &mut scope, &mut slot_count)?;
     let compiled = Compiled { inputs: scope, root, slot_count };
     if compiled.cost() > MAX_COST {
         return Err(MathError::new(format!(
@@ -136,7 +217,8 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
     let mut go = |e: &Expr, scope: &mut Vec<String>| lower(e, scope, slot_count).map(Box::new);
     Ok(match expr {
         Expr::Num(value) => Node::Const(value.to_f64()),
-        // i is refused (C4b): the real evaluator has no value for it, until Step 8
+        // only `compile_complex` gets here with i (`compile` refused it)
+        Expr::Const(Constant::I) => Node::I,
         Expr::Const(c) => Node::Const(c.real_value()?),
         Expr::Var(name) => {
             let slot = scope.iter().rposition(|v| v.as_str() == name.as_str());
@@ -210,7 +292,12 @@ fn finish_sum(
     slot_count: &usize,
 ) -> Result<Node> {
     let mut terms = None;
-    if free_vars(lo).is_empty() && free_vars(hi).is_empty() {
+    // bounds with i in them are only known when evaluated (they must come out real)
+    if free_vars(lo).is_empty()
+        && free_vars(hi).is_empty()
+        && !mentions(lo, Constant::I)
+        && !mentions(hi, Constant::I)
+    {
         let mut slots = vec![0.0; *slot_count];
         let (a, b) = (eval_node(&lo_node, &mut slots), eval_node(&hi_node, &mut slots));
         let count = term_count(a, b);
@@ -358,6 +445,11 @@ impl Compiled {
     /// Panics if `args` has the wrong length: that's a bug in the caller, not bad input.
     #[must_use]
     pub fn eval(&self, args: &[f64]) -> f64 {
+        self.run(args)
+    }
+
+    /// `eval` over any scalar: one value per input, in input order.
+    fn run<S: Scalar>(&self, args: &[S]) -> S {
         assert_eq!(
             args.len(),
             self.inputs.len(),
@@ -365,7 +457,7 @@ impl Compiled {
             self.inputs.len(),
             self.inputs
         );
-        let mut slots = vec![0.0; self.slot_count];
+        let mut slots = vec![S::constant(0.0); self.slot_count];
         slots[..args.len()].copy_from_slice(args);
         eval_node(&self.root, &mut slots)
     }
@@ -375,17 +467,12 @@ impl Compiled {
 pub(super) fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
     match node {
         Node::Const(value) => S::constant(*value),
+        Node::I => S::imaginary(),
         Node::Slot(i) => slots[*i],
         Node::Neg(a) => -eval_node(a, slots),
         Node::Bin(op, a, b) => {
             let (a, b) = (eval_node(a, slots), eval_node(b, slots));
-            match op {
-                BinOp::Add => a + b,
-                BinOp::Sub => a - b,
-                BinOp::Mul => a * b,
-                BinOp::Div => a / b,
-                BinOp::Pow => a.pow(b),
-            }
+            S::binary(*op, a, b)
         }
         Node::Call(func, a) => S::apply(*func, eval_node(a, slots)),
         Node::Call2(func, a, b) => {
@@ -416,7 +503,7 @@ pub(super) fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
 #[inline(never)]
 fn integrate<S: Scalar>(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [S]) -> S {
     // map [-1, 1] onto [lo, hi]: t = mid + half·x
-    let (lo, hi) = (eval_node(lo, slots), eval_node(hi, slots));
+    let (lo, hi) = (eval_node(lo, slots).real_bound(), eval_node(hi, slots).real_bound());
     let two = S::constant(2.0);
     let (half, mid) = ((hi - lo) / two, (hi + lo) / two);
     let rule = &*GAUSS_LEGENDRE_64;
@@ -465,11 +552,8 @@ fn eval_piecewise<S: Scalar>(pieces: &[(Check, Node)], otherwise: Option<&Node>,
 /// comparison of the chain (NaN fails them all). Checked on the plain numbers.
 fn passes<S: Scalar>(check: &Check, slots: &mut [S]) -> bool {
     match check {
-        Check::NonZero(e) => {
-            let v = eval_node(e, slots).value();
-            v.is_finite() && v != 0.0
-        }
-        Check::Defined(e) => eval_node(e, slots).value().is_finite(),
+        Check::NonZero(e) => eval_node(e, slots).is_nonzero(),
+        Check::Defined(e) => eval_node(e, slots).is_defined(),
         Check::Integer(e) => {
             let v = eval_node(e, slots).value();
             v.is_finite() && v == v.trunc()
@@ -487,7 +571,7 @@ fn passes<S: Scalar>(check: &Check, slots: &mut [S]) -> bool {
 
 fn node_cost(node: &Node) -> f64 {
     match node {
-        Node::Const(_) | Node::Slot(_) => 1.0,
+        Node::Const(_) | Node::I | Node::Slot(_) => 1.0,
         Node::Neg(a) | Node::Call(_, a) => 1.0 + node_cost(a),
         // polygamma of a high order at negative x builds a polynomial (up to ~2 500 steps)
         Node::Call2(Func2::Polygamma, a, b) => POLYGAMMA_COST + node_cost(a) + node_cost(b),
@@ -604,5 +688,9 @@ fn eval_compiled_root_sum<S: Scalar>(compiled: &CompiledRootSum, slots: &mut [S]
             eval_node(&a.node, &mut scratch)
         })
         .collect();
+    if S::ROOT_SUMS_OF_REALS_ONLY {
+        let reals = |values: &[S]| values.iter().map(|v| v.value()).collect::<Vec<f64>>();
+        return S::constant(eval_root_sum(&compiled.sum, &reals(slots), &reals(&values)));
+    }
     eval_root_sum(&compiled.sum, slots, &values)
 }
