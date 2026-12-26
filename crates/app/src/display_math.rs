@@ -179,13 +179,13 @@ fn worked(result: &Worked, shown: &Shown) -> Math {
 /// and conditions as text after.
 fn eigen_math(found: &Eigen, shown: &Shown) -> Math {
     let text = |s: &str| Math::atom(AtomKind::Upright, s);
-    // `λ = …`, with its decimal after a long one (with the minus sign of the math)
+    // `λ = …`, with its decimal after a long one
     let lambda = |value: &Expr| {
         let relation = |sign: &str| Math::atom(AtomKind::Relation, sign);
         let mut parts =
             vec![Math::atom(AtomKind::Ident, "λ"), relation("="), from_expr(value, &shown.vectors)];
         if let Some(decimal) = found.decimal_of(value) {
-            parts.push(Math::row(vec![relation("≈"), text(&decimal.replace('-', "−"))]));
+            parts.push(Math::row(vec![relation("≈"), decimal_math(decimal)]));
         }
         parts
     };
