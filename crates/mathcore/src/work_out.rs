@@ -73,6 +73,9 @@ pub fn integral_refusal(text: &str, params: &[String], defs: &Definitions, messa
     let params: BTreeSet<String> = params.iter().cloned().collect();
     let calls = text.match_indices("integrate").take(MAX_INTEGRALS);
     calls.filter_map(|(at, word)| split_tuple(&text[at + word.len()..])).find_map(|(args, _)| {
+        if args.len() == 4 {
+            return divergence(&args, defs, &params, message);
+        }
         let f = parse_in(args.first()?, defs, &params).ok()?;
         let x = match args.get(1) {
             Some(x) if args.len() == 2 => x.trim().to_string(),
@@ -89,6 +92,25 @@ pub fn integral_refusal(text: &str, params: &[String], defs: &Definitions, messa
         };
         message.contains(&words).then_some(refusal)
     })
+}
+
+/// The refusal of `integrate(f, t, a, b)` when the error is that it diverges.
+fn divergence(
+    args: &[&str],
+    defs: &Definitions,
+    params: &BTreeSet<String>,
+    message: &str,
+) -> Option<Refusal> {
+    let [f, t, lo, hi] = args else { return None };
+    let t = t.trim();
+    let mut inside = params.clone();
+    inside.insert(t.to_string());
+    let f = parse_in(f, defs, &inside).ok()?;
+    let lo = parse_in(lo, defs, params).ok()?;
+    let hi = parse_in(hi, defs, params).ok()?;
+    let Verdict::None(proof) = crate::cas::integrate::definite(&f, t, &lo, &hi) else { return None };
+    let words = proof.to_string();
+    message.contains(&words).then_some(Refusal::None(words))
 }
 
 /// Parses `text` with only the built-in names.
@@ -486,14 +508,18 @@ fn integrate_call(args: Vec<Expr>, pos: usize) -> Result<Expr> {
             let [Expr::Var(t), lo, hi] = lo_hi else { return Err(MathError::at(usage, pos)) };
             // the exact value where one is found (O9f A); else the integral the user wrote, kept
             // as written and computed numerically when compiled
-            Ok(crate::cas::integrate::definite(f, t.as_str(), lo, hi).into_found().unwrap_or_else(|| {
-                Expr::Integrate {
+            // a divergent integral has no number to compute
+            crate::cas::integrate::not_divided_by_zero(f).map_err(|e| MathError::at(e.message, pos))?;
+            match crate::cas::integrate::definite(f, t.as_str(), lo, hi) {
+                Verdict::Found(found) => Ok(found.value),
+                Verdict::None(proof) => Err(MathError::at(proof.to_string(), pos)),
+                Verdict::CantTell(_) => Ok(Expr::Integrate {
                     f: Box::new(f.clone()),
                     var: t.clone(),
                     lo: Box::new(lo.clone()),
                     hi: Box::new(hi.clone()),
-                }
-            }))
+                }),
+            }
         }
         [f, Expr::Var(x)] => antiderivative(f, x.as_str()),
         [f] => {

@@ -4,7 +4,7 @@
 mod common;
 
 use common::{assert_close, p};
-use mathcore::{Expr, Step, antiderivative, compile, diff, free_vars};
+use mathcore::{Expr, Proof, Step, Verdict, antiderivative, compile, diff, free_vars};
 
 /// ∫ f dx, printed. Also checks that its derivative is f at a few points (the oracle).
 fn integral(text: &str) -> String {
@@ -729,12 +729,10 @@ fn definite_integrals_are_exact_where_f_is_defined_everywhere() {
     assert_eq!(p("integrate(1/t, t, -2, -1)").to_string(), "-ln(2)");
     assert_eq!(p("integrate(1/t, t, 2, 1)").to_string(), "-ln(2)");
     assert_eq!(p("integrate(tan(t), t, 0, 1)").to_string(), "-ln(abs(cos(1)))");
-    // the hole inside [a, b], at an end or at a number the bounds only enclose: numeric
+    // the hole inside [a, b], or at a number the bounds only enclose: numeric
     assert!(matches!(p("integrate(1/t, t, -1, 1)"), Expr::Integrate { .. }));
-    assert!(matches!(p("integrate(1/t, t, 0, 1)"), Expr::Integrate { .. }));
     assert!(matches!(p("integrate(1/(t - pi), t, 3, 4)"), Expr::Integrate { .. }));
     assert!(matches!(p("integrate(tan(t), t, 0, 2)"), Expr::Integrate { .. }));
-    assert!(matches!(p("integrate(1/sqrt(t), t, 0, 1)"), Expr::Integrate { .. }));
     // a bound with a variable: the hole can't be ruled out
     assert!(matches!(p("integrate(1/t, t, 1, x)"), Expr::Integrate { .. }));
     assert_eq!(p("integrate(1/(t - pi), t, 4, 5)").to_string(), "ln(abs(pi - 5)) - ln(abs(pi - 4))");
@@ -1053,6 +1051,100 @@ fn definite_integrals_over_a_pole_stay_numeric() {
 }
 
 #[test]
+fn integrals_improper_at_an_end() {
+    let cases = [
+        ("1/sqrt(1 - t^2)", "0", "1", "pi/2"),
+        ("1/sqrt(1 - t^2)", "-1", "1", "pi"),
+        ("1/sqrt(1 - t^2)", "1", "0", "-pi/2"),
+        ("1/sqrt(4 - t^2)", "0", "2", "pi/2"),
+        ("1/sqrt(t)", "0", "1", "2"),
+        ("t^(-1/3)", "0", "1", "1.5"),
+        ("ln(t)", "0", "1", "-1"),
+        ("t*ln(t)", "0", "1", "-0.25"),
+        ("ln(t)^2", "0", "1", "2"),
+        ("t^2*ln(t)", "0", "1", "-1/9"),
+        // logarithms that cancel at the end
+        ("ln(1 - t)", "0", "1", "-1"),
+        ("t*ln(1 - t)", "0", "1", "-0.75"),
+        ("ln(1 - t^2)", "0", "1", "2*ln(2) - 2"),
+        ("ln(t*(1 - t))", "0", "1", "-2"),
+        ("ln(sin(t))*cos(t)", "0", "pi", "0"),
+        ("1/sqrt(t*(1 - t))", "0", "1", "pi"),
+        ("1/sqrt(pi - t)", "0", "pi", "2*sqrt(pi)"),
+        ("cos(t)/sqrt(sin(t))", "0", "pi/2", "2"),
+        ("1/(t*ln(t)^2)", "0", "1/2", "1/ln(2)"),
+        ("1/(t*sqrt(t^2 - 1))", "1", "2", "pi/3"),
+        // a letter in a factor that doesn't decide anything
+        ("x/sqrt(t)", "0", "1", "2*x"),
+    ];
+    for (f, lo, hi, value) in cases {
+        let line = format!("integrate({f}, t, {lo}, {hi})");
+        assert_eq!(p(&line).to_string(), value, "{line}");
+    }
+}
+
+#[test]
+fn integrals_that_diverge() {
+    let cases = [
+        ("1/t", "0", "1"),
+        ("1/t", "1", "0"),
+        ("1/t^2", "0", "1"),
+        ("1/t^2", "-1", "0"),
+        ("1/(1 - t)", "0", "1"),
+        ("tan(t)", "0", "pi/2"),
+        ("sec(t)", "0", "pi/2"),
+        ("cot(t)", "0", "1"),
+        ("1/sin(t)", "0", "pi"),
+        ("1/(t*ln(t))", "1", "2"),
+        ("1/(t*ln(t))", "0", "1/2"),
+        ("t/(1 - t^2)", "0", "1"),
+        ("1/(1 - t^2)", "-1", "1"),
+        ("1/(e^t - 1)", "0", "1"),
+        ("cos(t)/sin(t)^2", "0", "1"),
+        ("atan(1/t)/t^2", "0", "1"),
+    ];
+    for (f, lo, hi) in cases {
+        let found = mathcore::definite(&p(f), "t", &p(lo), &p(hi));
+        assert_eq!(found, Verdict::None(Proof::Diverges), "{f} from {lo} to {hi}");
+        let line = format!("integrate({f}, t, {lo}, {hi})");
+        assert_eq!(mathcore::parse(&line).unwrap_err().message, "the integral diverges", "{line}");
+    }
+}
+
+#[test]
+fn what_is_not_known_at_an_end_is_not_called_divergent() {
+    let cases = [
+        // inside the interval, not at an end
+        ("1/t", "-1", "1"),
+        ("tan(t)", "0", "2"),
+        // a bound with a letter, or a coefficient that may be 0
+        ("1/t", "0", "x"),
+        ("x/t", "0", "1"),
+        // no antiderivative found
+        ("ln(t)/sqrt(t)", "0", "1"),
+        ("1/sqrt(sin(t))", "0", "pi"),
+    ];
+    for (f, lo, hi) in cases {
+        let found = mathcore::definite(&p(f), "t", &p(lo), &p(hi));
+        assert!(matches!(found, Verdict::CantTell(_)), "{f} from {lo} to {hi}: {found:?}");
+    }
+}
+
+#[test]
+fn an_integrand_that_divides_by_zero_is_bad_input() {
+    for line in [
+        "integrate(x/0, x)",
+        "integrate(e^x/0, x)",
+        "integrate(x/(ln(3) + ln(1/3)), x)",
+        "integrate(x*(x - x)^(-2), x)",
+        "integrate(1/0, t, 0, 1)",
+        "integrate(0/(x - x), x, 0, 1)",
+    ] {
+        assert_eq!(mathcore::parse(line).unwrap_err().message, "the integrand divides by zero", "{line}");
+    }
+}
+
+#[test]
 fn powers_of_sinh_and_cosh() {
     // one power odd: a polynomial in sinh or cosh
     assert_eq!(integral("(1 + sinh(x)^2)*cosh(x)"), "sinh(x)^3/3 + sinh(x)");
@@ -1225,14 +1317,15 @@ fn definite_integrals_of_roots_of_quadratics() {
         ("sqrt(3-2*t-t^2)", "-3", "1", "2*pi"),
         ("asin(t)", "0", "1", "pi/2 - 1"),
         ("1/(1+t^2)^(3/2)", "0", "1", "sqrt(2)/2"),
+        // improper at an end
+        ("1/sqrt(1-t^2)", "0", "1", "pi/2"),
     ] {
         let line = format!("integrate({f}, t, {lo}, {hi})");
         assert_eq!(p(&line).to_string(), value, "{line}");
     }
-    // past where the root has a value, and improper: still numeric
-    for f in ["integrate(sqrt(1-t^2), t, 0, 2)", "integrate(1/sqrt(1-t^2), t, 0, 1)"] {
-        assert!(matches!(p(f), Expr::Integrate { .. }), "{f}");
-    }
+    // past where the root has a value: still numeric
+    let past = "integrate(sqrt(1-t^2), t, 0, 2)";
+    assert!(matches!(p(past), Expr::Integrate { .. }), "{past}");
 }
 
 // ---- rational functions of sin and cos (cas/integrate/trig_rational.rs) ----
@@ -1305,7 +1398,6 @@ fn a_definite_integral_across_a_jump_of_the_antiderivative_is_numeric() {
     let tau = 2.0 * std::f64::consts::PI;
     let cases = [
         ("1/(2 + cos(x))", "0", "2*pi", tau / 3.0_f64.sqrt()),
-        ("1/(2 + cos(x))", "-pi", "pi", tau / 3.0_f64.sqrt()),
         ("1/(1 + sin(x)^2)", "0", "pi", std::f64::consts::PI / 2.0_f64.sqrt()),
         ("sin(x)/(2 + sin(x))", "0", "2*pi", tau - 2.0 * tau / 3.0_f64.sqrt()),
     ];
@@ -1315,6 +1407,8 @@ fn a_definite_integral_across_a_jump_of_the_antiderivative_is_numeric() {
         assert!(matches!(whole, Expr::Integrate { .. }), "{whole}");
         assert_close(compile(&whole, &[]).unwrap().eval(&[]), expected, 1e-9, 1e-9);
     }
+    // from one jump to the next it is improper at both ends, and F's limits give it
+    assert_eq!(definite_of("1/(2 + cos(x))", "-pi", "pi"), "2*pi*sqrt(3)/3");
     // between the jumps it is exact
     let near = definite_of("1/(2 + cos(x))", "0", "1");
     // by the midpoint rule

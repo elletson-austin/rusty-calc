@@ -3007,3 +3007,33 @@ fn proving_the_zeros_of_a_plane_is_bounded_and_fits_half_the_stack() {
         });
     }
 }
+
+// ---- integrals improper at an end (cas/integrate/ends.rs) ----
+
+#[test]
+fn improper_integrals_of_hostile_shapes_are_bounded() {
+    // what is read at an end is bounded: the conditions followed to it, the size of F, the
+    // derivatives and the halvings (ends.rs)
+    let nest = |name: &str, n: usize| format!("{}t{}", format!("{name}(").repeat(n), ")".repeat(n));
+    let sum = |n: usize, each: &dyn Fn(usize) -> String| (1..=n).map(each).collect::<Vec<_>>().join(" + ");
+    let shapes = [
+        format!("{}", nest("ln", 30)),
+        format!("1/{}", nest("sqrt", 40)),
+        sum(12, &|k| format!("1/sqrt(sin({k}*t))")),
+        sum(12, &|k| format!("ln(sin(t/{k}))*cos(t/{k})/{k}")),
+        sum(40, &|k| format!("ln(t)^{k}")),
+        format!("ln(t)*({})", sum(60, &|k| format!("t^{k}"))),
+        "1/sqrt(t^40 - t^41)".to_string(),
+        "cos(t)*ln(1 - cos(t))".to_string(),
+        "1/(t*ln(t)*ln(abs(ln(t)))*ln(abs(ln(abs(ln(t))))))".to_string(),
+    ];
+    for f in shapes {
+        let line = format!("integrate({f}, t, 0, 1)");
+        let shown = line.clone();
+        let answered = on_small_stack(120, move || match parse(&line) {
+            Ok(e) => e.to_string(),
+            Err(e) => e.to_string(),
+        });
+        assert!(!answered.is_empty(), "{shown}");
+    }
+}

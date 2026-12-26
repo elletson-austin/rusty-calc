@@ -1,6 +1,8 @@
 //! The exact definite integral (C3, decision 5; docs/design/cas/c3-integration.md): F(b) −
 //! F(a) where f and F are sure to be continuous from a to b.
 
+use super::ends::{self, Limit};
+use super::zero_divisor::not_divided_by_zero;
 use super::{add, antiderivative_verdict, depends_on, mul, poly_in, power_of, rational, replace, var};
 use crate::cas::calculus::substitute;
 use crate::cas::canon::{Canon, Piece};
@@ -11,19 +13,21 @@ use crate::exact::Rational;
 use crate::lang::cause::{Cause, Part};
 use crate::lang::error::MathError;
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Var, children, free_vars};
-use crate::lang::verdict::Verdict;
+use crate::lang::verdict::{Proof, Verdict};
 
-/// ∫ from lo to hi of f dt exactly, F(hi) − F(lo), where that's sure to be right (decision
-/// 5): f and F are continuous from lo to hi. f either has no piece that must be defined
+/// ∫ from lo to hi of f dt exactly, F(hi⁻) − F(lo⁺), where that's sure to be right (decision
+/// 5): f and F are continuous between lo and hi. f either has no piece that must be defined
 /// (so it's continuous on any [lo, hi]), or its pieces (1/(t − 2): t − 2 ≠ 0) all hold
 /// over [lo, hi], bounds that are numbers (`enclose::holds_between`: by intervals, or by
 /// Sturm's theorem for a rational function; ∫₁² 1/t = ln 2, where ∫₋₁¹ 1/t stays numeric).
-/// The same for F's pieces (an atan(p/q) jumps where q = 0), and a root sum in F must be
-/// one that can't jump (`root_sums_continuous`). And the answer must be defined everywhere
-/// (∫₀¹ sin(x·t) dt = (1 − cos x)/x is right only for x ≠ 0, where the integral is 0 at
-/// x = 0). Can't tell otherwise, and why (O9a, O9f A): the caller keeps the user's integral,
-/// computed numerically. An atan or asin at a textbook angle is written out (atan(1) = π/4). Never
-/// "none": a definite integral of a continuous function has a value, found or not.
+/// A piece may fail at an end itself (`ends::inside`): the integral is then improper there,
+/// and F's limit is read by `ends::limit` (∫₀¹ 1/√t = 2). The same for F's pieces (an
+/// atan(p/q) jumps where q = 0), and a root sum in F must be one that can't jump
+/// (`root_sums_continuous`). And the answer must be defined everywhere (∫₀¹ sin(x·t) dt =
+/// (1 − cos x)/x is right only for x ≠ 0, where the integral is 0 at x = 0). None, proven,
+/// when F is infinite at an end: the integral diverges, whatever the other end does.
+/// Can't tell otherwise, and why (O9a, O9f A): the caller keeps the user's integral,
+/// computed numerically. An atan or asin at a textbook angle is written out (atan(1) = π/4).
 #[must_use]
 pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     let not_continuous = |part: Part| {
@@ -31,10 +35,11 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
         Verdict::CantTell(Cause::NotContinuous { part, bounds }.into())
     };
     let failed = |e: MathError| Verdict::CantTell(Cause::Error(Box::new(e)).into());
-    if let Err(e) = Var::new(t) {
+    if let Err(e) = Var::new(t).map(|_| ()).and_then(|()| not_divided_by_zero(f)) {
         return failed(e);
     }
-    if !defined_everywhere(f) && !defined_between(f, t, lo, hi) {
+    let proper = defined_everywhere(f) || defined_between(f, t, lo, hi);
+    if !proper && !defined_inside(f, t, lo, hi) {
         return not_continuous(Part::Integrand);
     }
     let antiderivative = match antiderivative_verdict(f, t) {
@@ -52,16 +57,32 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
         other => other,
     };
     let rest = without_root_sums(unguarded);
-    if !defined_everywhere(&rest) && !defined_between(&rest, t, lo, hi) {
+    let closed = defined_everywhere(&rest) || defined_between(&rest, t, lo, hi);
+    if !closed && !defined_inside(&rest, t, lo, hi) {
         return not_continuous(Part::Antiderivative);
     }
     if !root_sums_continuous(&antiderivative, t, lo, hi) {
         return not_continuous(Part::RootSum);
     }
-    let at = |bound: &Expr| substitute(&antiderivative, t, bound);
-    let (at_hi, at_lo) = match (at(hi), at(lo)) {
+    // F at an end: put in where F is continuous there, else its limit from inside
+    let at = |bound: &Expr, other: &Expr| -> Result<Limit, MathError> {
+        if closed || defined_between(&rest, t, bound, bound) {
+            substitute(&antiderivative, t, bound).map(Limit::Value)
+        } else {
+            Ok(ends::limit(unguarded, t, bound, other))
+        }
+    };
+    let (at_hi, at_lo) = match (at(hi, lo), at(lo, hi)) {
         (Ok(at_hi), Ok(at_lo)) => (at_hi, at_lo),
         (Err(e), _) | (_, Err(e)) => return failed(e),
+    };
+    let (at_hi, at_lo) = match (at_hi, at_lo) {
+        (Limit::Value(at_hi), Limit::Value(at_lo)) => (at_hi, at_lo),
+        // one infinite end is enough: that half of the integral diverges
+        (Limit::Infinite, _) | (_, Limit::Infinite) if !proper => return Verdict::None(Proof::Diverges),
+        (Limit::Infinite | Limit::Unknown | Limit::Value(_), _) => {
+            return not_continuous(Part::Antiderivative);
+        }
     };
     let exact = simplify(&Expr::bin(BinOp::Sub, at_hi, at_lo)).to_expr();
     let written = inverse_values(&exact);
@@ -104,7 +125,7 @@ fn without_root_sums(e: &Expr) -> Expr {
 
 /// `e` with each atan or asin of a constant at a textbook angle written as that multiple
 /// of π.
-fn inverse_values(e: &Expr) -> Expr {
+pub(super) fn inverse_values(e: &Expr) -> Expr {
     let parts = children(e);
     if parts.is_empty() {
         return e.clone();
@@ -165,18 +186,26 @@ fn varying_pieces(e: &Expr) -> Option<Vec<Piece>> {
 /// Whether every piece of `f` that has a variable holds at every `t` from `lo` to `hi`
 /// (decision 5's "deciding [a, b] avoids the trouble", by the intervals of `enclose`).
 fn defined_between(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
-    let Some(pieces) = varying_pieces(f) else { return false };
-    let conditions: Option<Vec<Condition>> = pieces.iter().map(condition_of).collect();
-    conditions.is_some_and(|conditions| {
+    conditions_of(f).is_some_and(|conditions| {
         let conditions: Vec<Condition> = conditions.into_iter().map(|c| completed_square(c, t)).collect();
         enclose::holds_between(&conditions, t, lo, hi)
     })
 }
 
+/// The same strictly between `lo` and `hi`.
+fn defined_inside(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
+    conditions_of(f).is_some_and(|conditions| ends::inside(&conditions, t, lo, hi))
+}
+
+/// The pieces of `f` that have a variable, as conditions.
+fn conditions_of(f: &Expr) -> Option<Vec<Condition>> {
+    varying_pieces(f)?.iter().map(condition_of).collect()
+}
+
 /// A comparison's quadratic sides written a·(t − m)² + k. The intervals take each t on its
 /// own, so 2t − t² ≥ 0 isn't decided over [0, 2] (they give [−4, 4]); with t written once
 /// it is, its ends included (what √(2t − t²) needs).
-fn completed_square(condition: Condition, t: &str) -> Condition {
+pub(super) fn completed_square(condition: Condition, t: &str) -> Condition {
     let Condition::Compare { sides, ops } = condition else { return condition };
     let square = |side: &Expr| -> Option<Expr> {
         let p = poly_in(side, t)?;

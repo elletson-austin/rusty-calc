@@ -33,7 +33,9 @@ pub(crate) fn searched(answer: &Verdict<Solved>) -> bool {
         // a range proven empty is as much that range's answer as its roots would be
         Verdict::None(proof) => match proof {
             Proof::NoneInRange(_) => true,
-            Proof::Risch | Proof::Contradiction | Proof::NotReal | Proof::Exhausted(_) => false,
+            Proof::Risch | Proof::Contradiction | Proof::NotReal | Proof::Exhausted(_) | Proof::Diverges => {
+                false
+            }
         },
     }
 }

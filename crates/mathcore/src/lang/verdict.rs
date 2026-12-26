@@ -113,6 +113,8 @@ pub enum Proof {
     /// Every part of a range was proven to hold no root (`cas/certify.rs`, V1). The range as
     /// it is shown: `2 ≤ x ≤ 3`.
     NoneInRange(String),
+    /// A definite integral improper at an end, its antiderivative infinite there.
+    Diverges,
 }
 
 /// Which of `cas/stationary.rs`'s two methods answered: neither when no pair of
@@ -407,9 +409,11 @@ impl Proof {
     pub fn methods(&self) -> Methods {
         match self {
             Proof::Exhausted(methods) => *methods,
-            Proof::Risch | Proof::Contradiction | Proof::NotReal | Proof::NoneInRange(_) => {
-                Methods::default()
-            }
+            Proof::Risch
+            | Proof::Contradiction
+            | Proof::NotReal
+            | Proof::NoneInRange(_)
+            | Proof::Diverges => Methods::default(),
         }
     }
 }
@@ -421,6 +425,7 @@ impl fmt::Display for Proof {
             Proof::Risch => "no elementary antiderivative",
             Proof::Contradiction | Proof::Exhausted(_) => NO_SOLUTIONS,
             Proof::NotReal => NO_REAL_SOLUTIONS,
+            Proof::Diverges => "the integral diverges",
             Proof::NoneInRange(range) => return write!(f, "no roots in {range}"),
         })
     }

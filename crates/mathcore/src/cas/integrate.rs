@@ -34,12 +34,14 @@
 
 mod closed_forms;
 mod definite;
+mod ends;
 mod one_base;
 mod radicals;
 mod steps;
 mod substitution;
 mod trig_rational;
 mod trig_substitution;
+mod zero_divisor;
 
 use closed_forms::{exp_wave, inverse_power, wave_of_log};
 pub use definite::definite;
@@ -49,6 +51,7 @@ pub use steps::Step;
 use substitution::{candidates, replace, written_in};
 use trig_rational::trig_rational;
 use trig_substitution::trig_substitution;
+pub(crate) use zero_divisor::not_divided_by_zero;
 
 use std::collections::BTreeMap;
 
@@ -112,6 +115,7 @@ pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
 /// Risch algorithm doesn't decide it). An error for bad input.
 pub fn antiderivative_verdict(f: &Expr, x: &str) -> Result<Verdict<Integrated>> {
     Var::new(x)?;
+    not_divided_by_zero(f)?;
     let integrand = simplify(&expand_calculus(f)?);
     let mut work = Integrator {
         budget: BUDGET,

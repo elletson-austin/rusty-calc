@@ -174,12 +174,9 @@ fn a_refusal_is_known_by_its_cause() {
         matches!(&integral, Cause::NoAntiderivative { why, .. } if matches!(**why, Cause::Risch(Undecided::Trig(_)))),
         "{integral:?}"
     );
-    // a divisor that is 0 everywhere is no bound reached
-    let nowhere = why(antiderivative_verdict(&p("e^(x^2)/0"), "x").unwrap());
-    assert!(
-        matches!(&nowhere, Cause::NoAntiderivative { why, .. } if **why == Cause::Risch(Undecided::DivisionByZero)),
-        "{nowhere:?}"
-    );
+    // a divisor that is 0 everywhere is bad input, not an integral with no answer
+    let nowhere = antiderivative_verdict(&p("e^(x^2)/0"), "x").unwrap_err();
+    assert_eq!(nowhere.message, "the integrand divides by zero");
     let area = why(definite(&p("1/t"), "t", &p("-1"), &p("1")));
     assert!(matches!(area, Cause::NotContinuous { part: Part::Integrand, .. }), "{area:?}");
     let system = parse_ode_with("x' = sin(x), y' = sin(x) - sin(1)", &defs).unwrap();

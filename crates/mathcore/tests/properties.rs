@@ -122,12 +122,23 @@ fn unguarded_expr() -> impl Strategy<Value = Expr> + Clone {
             // what reading `integrate(f, t, a, b)` gives: exact where it can be (C3), else
             // the integral, worked out numerically when compiled
             (inner.clone(), var_name(), inner.clone(), inner).prop_map(|(f, var, lo, hi)| {
-                mathcore::definite(&f, var.as_str(), &lo, &hi).into_found().unwrap_or(Expr::Integrate {
+                let integral = |f: Expr, var, lo, hi| Expr::Integrate {
                     f: Box::new(f),
                     var,
                     lo: Box::new(lo),
                     hi: Box::new(hi),
-                })
+                };
+                match mathcore::definite(&f, var.as_str(), &lo, &hi) {
+                    mathcore::Verdict::Found(found) => found.value,
+                    // reading refuses these, a divergent one and a division by 0: no tree
+                    mathcore::Verdict::None(_) => f,
+                    mathcore::Verdict::CantTell(why)
+                        if why.to_string() == "the integrand divides by zero" =>
+                    {
+                        f
+                    }
+                    mathcore::Verdict::CantTell(_) => integral(f, var, lo, hi),
+                }
             }),
         ]
     })
@@ -6306,6 +6317,65 @@ proptest_divided! { 16;
                 (0..2).all(|i| held[i].lo().to_f64() - 1e-9 <= p[i] && p[i] <= held[i].hi().to_f64() + 1e-9)
             });
             prop_assert_eq!(holds.count(), 1, "{}, {}: {:?} in {:?}", f, g, p, boxes);
+        }
+    }
+}
+
+// ---- integrals improper at an end (cas/integrate/ends.rs) ----
+
+/// A planted term (c/1)·t^(n/d)·ln(t)^k·(g₀ + g₁t + g₂t²).
+type Planted = (i32, i32, i32, u32, [i32; 3]);
+
+fn planted_term() -> impl Strategy<Value = Planted> {
+    let c = prop_oneof![-3i32..0, 1i32..4];
+    (c, -4i32..5, prop_oneof![Just(1i32), Just(1), Just(2), Just(3)], 0u32..3, [-2i32..3, -2i32..3, -2i32..3])
+}
+
+proptest_divided! { 16;
+    /// F is planted, f = F′, and ∫₀¹ f is F(1) − lim F at 0: a value, or divergence. Where
+    /// the exact way answers it must say which, with the planted value.
+    #[test]
+    fn improper_integrals_match_a_planted_antiderivative(terms in prop::collection::vec(planted_term(), 1..3)) {
+        let text = terms
+            .iter()
+            .map(|(c, n, d, k, g)| format!("{c}*t^({n}/{d})*ln(t)^{k}*({} + {}*t + {}*t^2)", g[0], g[1], g[2]))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let planted = parse(&text).unwrap();
+        // the monomials of F, alike ones added: (exponent in sixths, power of ln) → coefficient
+        let mut monomials = std::collections::BTreeMap::<(i32, u32), i32>::new();
+        for (c, n, d, k, g) in &terms {
+            for (j, gj) in g.iter().enumerate() {
+                *monomials.entry((n * (6 / d) + 6 * i32::try_from(j).unwrap(), *k)).or_insert(0) += c * gj;
+            }
+        }
+        monomials.retain(|_, c| *c != 0);
+        let diverges = monomials.keys().any(|&(e, k)| e < 0 || (e == 0 && k > 0));
+        let limit = f64::from(monomials.get(&(0, 0)).copied().unwrap_or(0));
+        let at_one: i32 = monomials.iter().filter(|((_, k), _)| *k == 0).map(|(_, c)| *c).sum();
+        let f = simplify(&diff(&planted, "t").unwrap()).expr;
+        let bound = |n: i32| Expr::int(i64::from(n));
+        match mathcore::definite(&f, "t", &bound(0), &bound(1)) {
+            mathcore::Verdict::Found(found) => {
+                prop_assert!(!diverges, "∫ {}: {} though F = {} diverges", f, found.value, text);
+                let value = compile(&found.value, &[]).unwrap().eval(&[]);
+                let expected = f64::from(at_one) - limit;
+                prop_assert!((value - expected).abs() <= 1e-9 * (1.0 + expected.abs()), "∫ {}: {} vs {}", f, value, expected);
+                // and against the integrand, away from the end
+                let part = Expr::Integrate {
+                    f: Box::new(f.clone()),
+                    var: Var::literal("t"),
+                    lo: Box::new(parse("1/4").unwrap()),
+                    hi: Box::new(bound(1)),
+                };
+                let numeric = compile(&part, &[]).unwrap().eval(&[]);
+                let near = compile(&planted, &["t"]).unwrap().eval(&[0.25]) - limit;
+                prop_assert!((value - numeric - near).abs() <= 1e-7 * (1.0 + value.abs() + numeric.abs()), "∫ {}", f);
+            }
+            mathcore::Verdict::None(proof) => {
+                prop_assert!(diverges, "∫ {}: {} though F = {} converges", f, proof, text);
+            }
+            mathcore::Verdict::CantTell(_) => {}
         }
     }
 }
