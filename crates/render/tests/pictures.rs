@@ -1,9 +1,9 @@
 //! A picture's grid and colors (`render::pictures`, docs/design/maps.md).
 
-use document::actions::add_preset;
-use document::{Document, ObjectId, Preset};
-use render::height_color;
+use document::actions::{self, add_preset};
+use document::{Document, ObjectId, Plane, Preset};
 use render::pictures::{Picture, Start, count_color, count_position, picture_bar, pictures, ramp};
+use render::{height_color, legend};
 
 fn id() -> ObjectId {
     let doc = add_preset(&Document::default(), Preset::Lorenz).doc;
@@ -77,4 +77,47 @@ fn the_bar_marks_round_counts_up_to_the_steps() {
 #[test]
 fn no_line_makes_a_picture_yet() {
     assert!(pictures(&Document::default()).is_empty());
+}
+
+/// The document these lines make, four leading spaces meaning indented.
+fn typed(lines: &[&str]) -> Document {
+    lines.iter().fold(Document::default(), |doc, text| {
+        let trimmed = text.trim_start_matches(' ');
+        actions::insert_line(&doc, usize::MAX, u8::from(trimmed.len() < text.len()), trimmed).doc
+    })
+}
+
+#[test]
+fn a_run_over_a_grid_is_a_picture() {
+    let row = "z -> z^2 + c {|z| <= 2}";
+    let doc = typed(&["c = grid(-2 - 1.5i, 1 + 1.5i, 7)", row, "    from 0 steps 20 colormap"]);
+    let [picture] = &pictures(&doc)[..] else { panic!("one picture") };
+    assert_eq!((picture.across, picture.up, picture.steps), (7, 7, 20));
+    assert_eq!((picture.lo, picture.hi), ([-2.0, -1.5], [1.0, 1.5]));
+    assert_eq!((picture.start, picture.constants.len()), (Start::Fixed([0.0; 2]), 0));
+    // a Julia set: each point is a start, and the constant is read
+    let julia = typed(&[
+        "c = -1 + 0i",
+        "p = grid(-1 - i, 1 + i, 5)",
+        "z -> z^2 + c - 0i*z {|z| <= 2}",
+        "    from p steps 9 colormap",
+    ]);
+    assert_eq!(pictures(&julia)[0].start, Start::Point);
+    // one the GPU can't run isn't asked for
+    let lacking =
+        typed(&["c = grid(-1 - i, 1 + i, 5)", "z -> erf(z) + c {|z| <= 2}", "    from 0 steps 9 colormap"]);
+    assert!(pictures(&lacking).is_empty());
+
+    // the legend: the bar, and the cursor's cell with how long its point goes on
+    let at = |cursor: (f64, f64)| {
+        let plots = doc.visible_plots().map(|(_, plot)| plot);
+        let row = legend(plots, Plane::Xy, Some((cursor, 0.01))).rows.remove(0);
+        assert_eq!(row.value, None);
+        row.picture.expect("a picture's part").at
+    };
+    assert_eq!(at((0.05, 0.02)).as_deref(), Some("c = 0 + 0i: still inside after 20 steps"));
+    assert_eq!(at((1.1, -0.1)).as_deref(), Some("c = 1 + 0i: leaves after 3 steps"));
+    assert_eq!(at((5.0, 0.0)), None);
+    let plots = doc.visible_plots().map(|(_, plot)| plot);
+    assert!(legend(plots, Plane::Xz, None).rows[0].picture.is_none());
 }

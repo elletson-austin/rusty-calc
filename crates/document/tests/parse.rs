@@ -59,6 +59,8 @@ fn lines_read_as_commands() {
     assert_eq!(parsed("remove Lorenz"), Command::Remove(Removal::Preset(Preset::Lorenz)));
     assert_eq!(parsed("preset lorenz"), Command::Add(Preset::Lorenz));
     assert_eq!(parsed("add Lorenz"), Command::Add(Preset::Lorenz));
+    assert_eq!(parsed("Mandelbrot"), Command::Add(Preset::Mandelbrot));
+    assert_eq!(parsed("remove mandelbrot"), Command::Remove(Removal::Preset(Preset::Mandelbrot)));
     assert_eq!(parsed("view 2d"), Command::View(ViewMode::Plane(document::Plane::Xy)));
     assert_eq!(parsed("range y -1 1"), Command::Range { axis: Axis::Y, lo: -1.0, hi: 1.0 });
     assert_eq!(parsed("range AUTO"), Command::AutoRange);
@@ -146,6 +148,7 @@ fn command() -> impl Strategy<Value = Command> {
         (prop::sample::select(vec!["curve", "surface", "contour"]), equation())
             .prop_map(|(kind, equation)| Removal::Plot { kind, equation }),
         Just(Removal::Preset(Preset::Lorenz)),
+        Just(Removal::Preset(Preset::Mandelbrot)),
     ];
     let views = prop::sample::select(vec![
         ViewMode::ThreeD,
@@ -167,6 +170,7 @@ fn command() -> impl Strategy<Value = Command> {
         any::<bool>().prop_map(Command::EqualScales),
         any::<bool>().prop_map(Command::Types),
         Just(Command::Add(Preset::Lorenz)),
+        Just(Command::Add(Preset::Mandelbrot)),
         (equation(), prop::sample::select(vec!["{0 <= x <= 2}", "{x^2 + y^2 <= 1}{y > 0}", "{z >= a}"]))
             .prop_map(|(equation, region)| Command::Restricted {
                 command: Box::new(Command::Plot { equation, colormap: false, color: None }),

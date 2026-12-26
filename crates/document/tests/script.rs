@@ -502,7 +502,11 @@ fn command() -> impl Strategy<Value = String> {
 }
 
 /// Pieces of editor lines, good and bad, that refer to each other.
-const PIECES: [&str; 62] = [
+const PIECES: [&str; 66] = [
+    "p = grid(-2 - 1.5i, 1 + 1.5i, 9)",
+    "z -> z^2 + p {|z| <= 2}",
+    "z -> z^2 + c {|z| <= 2}",
+    "from 0 steps 9 colormap",
     "c = -0.8 + 0.156i",
     "c = 0 + 1i",
     "d = c^2",

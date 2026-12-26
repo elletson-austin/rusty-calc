@@ -233,3 +233,29 @@ fn hostile_maps_answer_on_a_small_stack() {
     assert!(errors(10) && errors(11) && errors(12));
     assert!(matches!(&readings.lines()[13].item, Item::Plot(_)));
 }
+
+/// Grids and maps over them: huge and malformed grids, many pictures, deep complex rules and
+/// orbits, and names of points where numbers go.
+#[test]
+fn hostile_grids_and_pictures_answer_on_a_small_stack() {
+    let deep = format!("z -> {}z + c{} {{|z| <= 2}}", "exp(".repeat(300), ")".repeat(300));
+    let mut lines = vec![
+        Line::new(0, "c = grid(-2 - 1.5i, 1 + 1.5i, 1000)", RED),
+        Line::new(0, "d = grid(0, i, 10^300)", RED),
+        Line::new(0, "e = grid(-10^308, 10^308*i, 2)", RED),
+        Line::new(0, format!("g = grid({}1{}, 2i, 5)", "(".repeat(2000), ")".repeat(2000)), RED),
+        Line::new(0, format!("h = grid({})", "1, ".repeat(3000)), RED),
+        Line::new(0, format!("k = {}0, 1, 3{}", "grid(".repeat(500), ")".repeat(500)), RED),
+        Line::new(0, "y = c^c + c", RED),
+        Line::new(0, deep, RED),
+        Line::new(1, "from 0 steps 10000 colormap", RED),
+        Line::new(0, "z -> z^2 + c {|z| <= 2}", RED),
+    ];
+    lines.extend((0..200).map(|_| Line::new(1, "from 0 steps 10000 colormap", RED)));
+    lines.push(Line::new(0, format!("z -> i*z {}", "{|z| <= 2}".repeat(400)), RED));
+    lines.extend((0..100).map(|_| Line::new(1, "from i steps 10000", RED)));
+    let readings = on_small_stack(60, move || read(&lines));
+    let errors = |i: usize| matches!(&readings.lines()[i].item, Item::Error(_));
+    assert!((1..=6).all(errors));
+    assert!(matches!(&readings.lines()[10].item, Item::Plot(_)));
+}

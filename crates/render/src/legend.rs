@@ -12,7 +12,7 @@
 //! The formula is the plot's label as text. Typesetting it (decision 3) is the app's seam:
 //! it paints `LegendRow::formula`, and can hand the same text to the `typeset` crate.
 
-use document::{Color, Plane, Plot, PlotKind};
+use document::{Color, MAX_PLOT_COST, Plane, Plot, PlotKind};
 use mathcore::{Axis, Ending};
 
 use crate::meshes::curve_axis_in_plane;
@@ -125,7 +125,8 @@ pub fn legend<'a>(
 /// The bar of a map's picture, which only the xy view draws, and what the cursor's point
 /// does, worked out here on the CPU. Never "in the set": no number of steps proves that.
 fn picture_of(plot: &Plot, plane: Plane, cursor: Option<[f64; 2]>) -> Option<LegendPicture> {
-    let picture = plot.orbit_of()?.picture()?;
+    let run = plot.orbit_of()?;
+    let picture = run.picture()?;
     if !matches!(plane, Plane::Xy) || picture.shader().is_err() || !picture.grid().resolvable() {
         return None;
     }
@@ -134,11 +135,16 @@ fn picture_of(plot: &Plot, plane: Plane, cursor: Option<[f64; 2]>) -> Option<Leg
         let grid = picture.grid();
         let (i, j) = grid.cell(cursor)?;
         let point = grid.point(i, j);
+        let written = format!("{} = {}", picture.name(), complex_text(point));
+        // followed again on every frame the cursor moves: within a drawing's cost only
+        if picture.steps() as f64 * run.map().cost() > MAX_PLOT_COST {
+            return Some(format!("{written}: too many steps of this map to follow here"));
+        }
         let ends = match picture.ending_at(point) {
             Ending::Left(k) => format!("leaves after {k} step{}", if k == 1 { "" } else { "s" }),
             Ending::GoesOn(n) => format!("still inside after {n} step{}", if n == 1 { "" } else { "s" }),
         };
-        Some(format!("{} = {}: {ends}", picture.name(), complex_text(point)))
+        Some(format!("{written}: {ends}"))
     });
     Some(LegendPicture { bar: picture_bar(steps), at })
 }

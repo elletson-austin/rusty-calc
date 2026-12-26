@@ -56,7 +56,8 @@ fn write_preset(
             format!(
                 "The {label} defines {}; {} already defined. Rename or remove {} first.",
                 names.join(", "),
-                taken.join(" and "),
+                // "defines c; it is already defined", not the one name twice
+                if names.len() == 1 { "it is".to_string() } else { taken.join(" and ") },
                 if taken.len() == 1 { "it" } else { "them" }
             ),
         );

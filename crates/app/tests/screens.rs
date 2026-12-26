@@ -1970,3 +1970,46 @@ fn a_complex_constant_has_two_sliders() {
         assert_all_plots_visible(&harness, &shot);
     }
 }
+
+/// A harness that waits for a picture's run to end, which takes a few frames.
+fn picture_harness(scale: f32) -> Harness<'static, CalcApp> {
+    Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .with_pixels_per_point(scale)
+        .with_max_steps(200)
+        .wgpu_setup(common::shared_gpu())
+        .build_eframe(|cc| CalcApp::new(cc))
+}
+
+/// The Mandelbrot preset: its picture, its legend with the bar, and the cursor's point.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_mandelbrot_preset_is_a_picture_with_its_bar() {
+    for scale in SCALES {
+        let mut harness = picture_harness(scale);
+        type_command(&mut harness, "mandelbrot");
+        harness.run(); // until the run is over
+        let rect = harness.state().viewport.rect().expect("drawn");
+        harness.event(egui::Event::PointerMoved(rect.center() + egui::vec2(40.0, 30.0)));
+        let picture = shot(&mut harness, "2d_mandelbrot", scale);
+        // the set is black, and the first bands aren't
+        assert!(picture.count([0.0; 3]) > picture.visible(5000.0), "the set");
+        assert!(picture.count(render::pictures::count_color(1, 200)) > picture.visible(1000.0), "a band");
+    }
+}
+
+/// A Julia set, with its constant's two sliders.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_julia_set_has_its_picture_and_two_sliders() {
+    for scale in SCALES {
+        let mut harness = picture_harness(scale);
+        let file = "c = -0.8 + 0.156i\np = grid(-1.6 - 1i, 1.6 + 1i, 600)\nz -> z^2 + c {|z| <= 2}\n    \
+                    from p steps 200 colormap\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -2 2", "range y -1.5 1.5"]);
+        let picture = shot(&mut harness, "2d_julia", scale);
+        assert!(picture.count([0.0; 3]) > picture.visible(100.0), "what stays");
+        assert!(picture.count(render::pictures::count_color(1, 200)) > picture.visible(1000.0), "a band");
+    }
+}

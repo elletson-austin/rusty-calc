@@ -34,6 +34,8 @@ const SWATCH_RISE: f32 = 0.28;
 const HEADER_COLOR: Color32 = Color32::from_gray(200);
 const VALUE_COLOR: Color32 = Color32::from_gray(230);
 const PANEL: Color32 = Color32::from_black_alpha(170);
+/// Over a picture, whose colors and numbers would read through it.
+const PICTURE_PANEL: Color32 = Color32::from_black_alpha(230);
 /// A picture's bar: how wide at least, how high, and the size of the words around it.
 const BAR_WIDTH: f32 = 220.0;
 const BAR_HEIGHT: f32 = 10.0;
@@ -194,7 +196,8 @@ pub fn legend(painter: &egui::Painter, map: PlaneToScreen, legend: &Legend, doc:
         Pos2::new(rect.right() - width - MARGIN, rect.top() + MARGIN),
         egui::vec2(width, height),
     );
-    painter.rect_filled(panel, 4.0, PANEL);
+    let over_picture = legend.rows.iter().any(|row| row.picture.is_some());
+    painter.rect_filled(panel, 4.0, if over_picture { PICTURE_PANEL } else { PANEL });
 
     let mut y = panel.top() + PAD;
     if let Some(header) = header {
