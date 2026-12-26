@@ -16,9 +16,11 @@ use crate::constrained::curves::{add_value, curve_of_critical_points, is_known};
 use crate::critical::curves::{Along, Flats};
 use crate::critical::exact::{DrawnPoint, ExactCritical, exact_critical, exact_in_window};
 use crate::critical::hessdet::{Extremum, test_fails};
+use crate::critical::proven::{Proven, prove};
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
-use crate::lang::verdict::{CantTell, Verdict};
+use crate::lang::verdict::{CantTell, Coverage, Verdict};
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_critical::{MAX_POINTS, SEEDS_PER_SIDE, derivatives, find_every_stationary};
 use crate::plot::axis::Axis;
@@ -40,6 +42,8 @@ pub struct CriticalSurface {
     f: Compiled,
     fx: Compiled,
     fy: Compiled,
+    /// The partials as expressions, for the proof.
+    gradient: [Expr; 2],
 }
 
 /// One critical point: where, the surface's height there, and what the test says.
@@ -60,6 +64,8 @@ pub struct CriticalPoints {
     pub truncated: bool,
     /// The curves of critical points met: their points aren't in `points`.
     pub curves: CriticalCurves,
+    /// Whether `points` are proven to be all there are in the ranges (V2).
+    pub coverage: Coverage,
 }
 
 /// The curves of critical points a search met: what f is along them.
@@ -119,9 +125,10 @@ impl CriticalSurface {
         };
         let names = [a.name(), b.name()];
         let f = compile(&surface.expr, &names)?;
-        let fx = compile(&diff(&surface.expr, names[0])?, &names)?;
-        let fy = compile(&diff(&surface.expr, names[1])?, &names)?;
-        Ok(CriticalSurface { inputs: [a, b], expr: surface.expr.clone(), f, fx, fy })
+        let gradient = [diff(&surface.expr, names[0])?, diff(&surface.expr, names[1])?];
+        let fx = compile(&gradient[0], &names)?;
+        let fy = compile(&gradient[1], &names)?;
+        Ok(CriticalSurface { inputs: [a, b], expr: surface.expr.clone(), f, fx, fy, gradient })
     }
 
     /// Every critical point, exactly and over the whole plane (not a range), found by
@@ -150,8 +157,8 @@ impl CriticalSurface {
         seeds * 4.0 * DUAL_COST * (self.fx.cost() + self.fy.cost()) / 2.0
     }
 
-    /// The critical points with the first input in `x` and the second in `y`. An error if
-    /// a range isn't a finite interval.
+    /// The critical points with the first input in `x` and the second in `y`: the search's,
+    /// and those the proof found beside them. An error if a range isn't a finite interval.
     pub fn find(&self, x: (f64, f64), y: (f64, f64)) -> Result<CriticalPoints> {
         let scan = find_every_stationary(&self.fx, &self.fy, x, y).ok_or_else(|| {
             MathError::new("critical points need finite ranges, each with its lower end below its upper")
@@ -164,9 +171,15 @@ impl CriticalSurface {
             side: (x.1 - x.0).max(y.1 - y.0),
         };
         let mut curves = CriticalCurves::default();
-        let kept: Vec<[f64; 2]> =
-            scan.points.iter().copied().filter(|&at| !curves.takes(&flats, at)).collect();
+        let mut kept: Vec<[f64; 2]> = scan
+            .points
+            .iter()
+            .copied()
+            // the partials may have a value where the surface has none (ln)
+            .filter(|at| self.f.eval(at).is_finite() && !curves.takes(&flats, *at))
+            .collect();
         curves.look_from_seeds(&flats, x, y);
+        let coverage = self.coverage(&mut kept, &mut curves, x, y);
         let points = kept
             .iter()
             .take(MAX_POINTS)
@@ -176,7 +189,39 @@ impl CriticalSurface {
                 verdict: self.classify(at, scan.hessian_scale),
             })
             .collect();
-        Ok(CriticalPoints { points, truncated: kept.len() > MAX_POINTS, curves })
+        Ok(CriticalPoints { points, truncated: kept.len() > MAX_POINTS, curves, coverage })
+    }
+
+    /// Whether the search's points `kept` are all, proven; those it missed are added.
+    fn coverage(
+        &self,
+        kept: &mut Vec<[f64; 2]>,
+        curves: &mut CriticalCurves,
+        x: (f64, f64),
+        y: (f64, f64),
+    ) -> Coverage {
+        if kept.len() > MAX_POINTS {
+            return Coverage::Some(Cause::TooManyCriticalPoints.into());
+        }
+        let [a, b] = &self.gradient;
+        let names = self.inputs.map(|axis| axis.name());
+        let Proven { missed, coverage } = prove([a, b], names, Some(&self.expr), x, y, kept);
+        // a surface flat to rounding far out (e^(−x²−y²)) looks like a curve to the search:
+        // where every zero is proven, there is none, and the points it took are among those
+        // the proof found
+        match curves.reason("f", kept.is_empty()) {
+            Some(why) if coverage != Coverage::All => return Coverage::Some(why),
+            Some(_) => *curves = CriticalCurves::default(),
+            None => {}
+        }
+        if !missed.is_empty() {
+            kept.extend(missed);
+            kept.sort_by(|p, q| p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1])));
+        }
+        match coverage {
+            Coverage::All if kept.len() > MAX_POINTS => Coverage::Some(Cause::TooManyCriticalPoints.into()),
+            said @ (Coverage::All | Coverage::Some(_)) => said,
+        }
     }
 
     /// The second derivative test at `at`: D < 0 a saddle; D > 0 a minimum (f_aa > 0) or a

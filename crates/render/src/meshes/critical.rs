@@ -6,8 +6,8 @@
 use super::{Label, Mesh, Place, Region, Shape, point_shown, search_ranges};
 use document::{Plot, format_g};
 use mathcore::{
-    CriticalCurves, CriticalPoint, CriticalPoints, CriticalSurface, MAX_CRITICAL_POINTS, Point, Verdict,
-    verdict_word,
+    Coverage, CriticalCurves, CriticalPoint, CriticalPoints, CriticalSurface, MAX_CRITICAL_POINTS, Point,
+    Verdict, verdict_word,
 };
 
 /// Dots on the surface (3D, at (x, y, f(x, y))) or on the contours (2D, flat in the plane),
@@ -34,6 +34,7 @@ pub(super) fn critical_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
                 .collect(),
             truncated: *cut,
             curves: CriticalCurves::default(),
+            coverage: Coverage::All,
         },
         None => search.find(x, y).ok()?,
     };
@@ -57,13 +58,22 @@ pub(super) fn critical_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let note = if let Some(why) = curve {
         Some(format!("can't tell: {why}"))
     } else if found.points.is_empty() {
-        Some(format!(
-            "no critical points found in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}{approximate}",
+        let range = format!(
+            "{} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}",
             format_g(x.0, 6),
             format_g(x.1, 6),
             format_g(y.0, 6),
             format_g(y.1, 6)
-        ))
+        );
+        // the exact points are listed as they always were; a search's words say whether it
+        // proved there are none, and if not, why
+        Some(match (&exact, &found.coverage) {
+            (Some(_), _) => format!("no critical points found in {range}"),
+            (None, Coverage::All) => format!("no critical points in {range}"),
+            (None, Coverage::Some(why)) => {
+                format!("no critical points found in {range}{approximate}: {why}")
+            }
+        })
     } else {
         found.truncated.then(|| {
             format!(

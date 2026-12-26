@@ -7,8 +7,8 @@
 //! search never says it has them all). Nothing in the document changes.
 
 use mathcore::{
-    Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict, split_tuple,
-    system_of,
+    Coverage, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict,
+    split_tuple, system_of,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -118,11 +118,22 @@ pub fn header(listed: &EquilibriaList) -> String {
                 .zip(range)
                 .map(|(name, r)| format!("{} ≤ {name} ≤ {}", format_g(r.0, DIGITS), format_g(r.1, DIGITS)))
                 .collect();
-            let range = format!("{}, approximate", ranges.join(", "));
-            if found.points.is_empty() {
-                format!("no equilibria found in {range}")
-            } else {
-                format!("equilibria found in {range}:")
+            let ranges = ranges.join(", ");
+            let range = format!("{ranges}, approximate");
+            let none = found.points.is_empty();
+            // "all" and "no" only where the proof says so; in the plane, why not goes with
+            // what was found (in space there is no proof to speak of)
+            match &found.coverage {
+                Coverage::All if none => format!("no equilibria in {ranges}"),
+                Coverage::All => format!("all the equilibria in {range}:"),
+                Coverage::Some(why) if names.len() == 2 && none => {
+                    format!("no equilibria found in {range}: {why}")
+                }
+                Coverage::Some(why) if names.len() == 2 => {
+                    format!("equilibria found in {range} (not proven to be all: {why}):")
+                }
+                Coverage::Some(_) if none => format!("no equilibria found in {range}"),
+                Coverage::Some(_) => format!("equilibria found in {range}:"),
             }
         }
     }

@@ -23,7 +23,7 @@ fn number(cause: &Cause) -> usize {
         SystemOnlyWhere NoRootsFound RootsFormInterval IntervalNotListed MoreRootsThanListed
         SearchCanMiss NothingProven NotAllProven RangeEndsNotProvable TooManyRootsToProve
         UnprovenRootListed TooManyBoxes FunctionTooBigToProve NoIntervalBounds ProofNumbersTooBig
-        RootNearEnd NotDifferentiable DomainEdge NoDerivativeThere PoleNearRoot FlatRoot
+        RootNearEnd NotDifferentiable DomainEdge NoDerivativeThere PoleNearRoot FlatRoot UnprovenPointListed
         NoAntiderivative Risch NotContinuous NoElementaryForm HoldsOnlyWhereDefined SumTooLarge
         SumTooManyTerms SumNoClosedForm EigenLettersTooLarge NoEigenvector EigenvalueFactorUnknown
         RepeatedEigenvalueNotRational EigenNumbersTooBig StationaryNamesTwo StationaryNamesThree
@@ -78,6 +78,7 @@ fn examples() -> Vec<Cause> {
         Cause::NoDerivativeThere,
         Cause::PoleNearRoot,
         Cause::FlatRoot,
+        Cause::UnprovenPointListed,
         Cause::NoAntiderivative { integrand: x(), why: inner() },
         Cause::Risch(Undecided::Trig(Func::Sin)),
         Cause::Risch(Undecided::Root),

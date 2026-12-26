@@ -206,3 +206,96 @@ pub(super) fn with_sign(e: &Expr) -> Expr {
     let parts: Vec<Expr> = children(e).into_iter().map(with_sign).collect();
     if parts.is_empty() { e.clone() } else { e.with_children(parts) }
 }
+
+/// `e` without the exponential factors that every one of its terms has: they are never 0, so
+/// it has the same zeros where `e` has a value. A sum too big to take apart stays as it is.
+pub(super) fn without_exp_factor(e: &Expr) -> Expr {
+    let mut terms = Vec::new();
+    if !terms_of(e, false, &mut terms) {
+        return e.clone();
+    }
+    let mut shared: Option<Vec<&Expr>> = None;
+    for (_, term) in &terms {
+        let mut exps = Vec::new();
+        exponentials(term, &mut exps);
+        shared = Some(match shared {
+            Some(before) => before.into_iter().filter(|x| exps.contains(x)).collect(),
+            None => exps,
+        });
+    }
+    let shared = shared.unwrap_or_default();
+    if shared.is_empty() {
+        return e.clone();
+    }
+    let mut sum: Option<Expr> = None;
+    for (negative, term) in terms {
+        let mut left: Vec<&Expr> = shared.clone();
+        let mut rest = without_factors(term, &mut left);
+        if negative {
+            rest = Expr::Neg(Box::new(rest));
+        }
+        sum = Some(match sum {
+            Some(before) => Expr::bin(BinOp::Add, before, rest),
+            None => rest,
+        });
+    }
+    sum.unwrap_or_else(|| e.clone())
+}
+
+/// The most terms a sum is taken apart into.
+const MAX_TERMS: usize = 64;
+
+/// `e`'s terms, each with whether it is taken off; `false` past `MAX_TERMS`.
+fn terms_of<'a>(e: &'a Expr, negative: bool, terms: &mut Vec<(bool, &'a Expr)>) -> bool {
+    match e {
+        Expr::Bin(BinOp::Add, a, b) => terms_of(a, negative, terms) && terms_of(b, negative, terms),
+        Expr::Bin(BinOp::Sub, a, b) => terms_of(a, negative, terms) && terms_of(b, !negative, terms),
+        Expr::Neg(a) => terms_of(a, !negative, terms),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => {
+            terms.push((negative, e));
+            terms.len() <= MAX_TERMS
+        }
+    }
+}
+
+/// The calls of `exp` a product has as factors (above the line).
+fn exponentials<'a>(e: &'a Expr, found: &mut Vec<&'a Expr>) {
+    if let Expr::Bin(BinOp::Mul, a, b) = e {
+        exponentials(a, found);
+        exponentials(b, found);
+    } else if let Expr::Bin(BinOp::Div, a, _) = e {
+        exponentials(a, found);
+    } else if let Expr::Neg(a) = e {
+        exponentials(a, found);
+    } else if matches!(e, Expr::Call(Func::Exp, _)) {
+        found.push(e);
+    }
+}
+
+/// The product `e` with each of `left` taken out once (1 in its place).
+fn without_factors(e: &Expr, left: &mut Vec<&Expr>) -> Expr {
+    if let Expr::Bin(BinOp::Mul, a, b) = e {
+        let a = without_factors(a, left);
+        times(a, without_factors(b, left))
+    } else if let Expr::Bin(BinOp::Div, a, b) = e {
+        Expr::bin(BinOp::Div, without_factors(a, left), (**b).clone())
+    } else if let Expr::Neg(a) = e {
+        Expr::Neg(Box::new(without_factors(a, left)))
+    } else if let Some(at) = left.iter().position(|x| *x == e) {
+        left.remove(at);
+        Expr::int(1)
+    } else {
+        e.clone()
+    }
+}

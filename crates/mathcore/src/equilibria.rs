@@ -41,18 +41,20 @@ mod trace;
 use crate::cas::stationary::{
     MAX_STATIONARY_POINTS, index_names, index_names3, solve_stationary, solve_stationary3,
 };
+use crate::critical::proven::{Proven, prove};
 use crate::derivatives::jacobian::partials;
 use crate::exact_points::{
     MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_box, indices_of, numeric, ordered,
     outcomes_at, place,
 };
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::Expr;
-use crate::lang::verdict::{Methods, Stop, Stopped, Verdict};
+use crate::lang::verdict::{Coverage, Methods, Stop, Stopped, Verdict};
 use crate::matrix::eigen::{eigenvalues, eigenvalues3};
 use crate::matrix::value::Matrix;
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
-use crate::numeric::find_critical::{SEEDS_PER_SIDE, derivatives, find_stationary};
+use crate::numeric::find_critical::{MAX_POINTS, SEEDS_PER_SIDE, derivatives, find_stationary};
 use crate::numeric::find_space::{self, find_in_space, values_and_jacobian};
 use crate::numeric::ode::Method;
 use crate::ode::OdeSystem;
@@ -157,6 +159,8 @@ pub struct FoundEquilibria {
     pub points: Vec<FoundEquilibrium>,
     /// More were found than are kept.
     pub truncated: bool,
+    /// Whether these are proven to be all there are in the ranges (V2: in the plane).
+    pub coverage: Coverage,
 }
 
 /// The rates, compiled, in as many variables as there are: what tells the plane from space.
@@ -352,23 +356,31 @@ impl Equilibria {
         steps * self.system.cost()
     }
 
-    /// The equilibria found in `ranges` (one per state variable) by the numeric search:
-    /// approximate, and only what was found. An error if a range isn't a finite interval.
+    /// The equilibria found in `ranges` (one per state variable) by the numeric search,
+    /// approximate; in the plane, with those a proof found beside them, and whether that
+    /// proof says these are all (`coverage`). An error if a range isn't a finite interval.
     pub fn find(&self, ranges: &[(f64, f64)]) -> Result<FoundEquilibria> {
         let bad = || MathError::new("equilibria need finite ranges, each with its lower end below its upper");
         match &self.compiled {
             Rates::Plane([p, q]) => {
                 let &[x, y] = ranges else { return Err(bad()) };
                 let scan = find_stationary(p, q, x, y).ok_or_else(bad)?;
-                let points = scan
-                    .points
+                let mut found = scan.points;
+                let coverage = if scan.truncated {
+                    Coverage::Some(Cause::TooManyPoints.into())
+                } else {
+                    self.coverage(&mut found, x, y)
+                };
+                let points: Vec<FoundEquilibrium> = found
                     .iter()
                     .map(|at| FoundEquilibrium {
                         at: at.to_vec(),
                         kind: self.classify_numeric(at, scan.hessian_scale),
                     })
                     .collect();
-                Ok(FoundEquilibria { points, truncated: scan.truncated })
+                let truncated = scan.truncated || points.len() > MAX_POINTS;
+                let points = points.into_iter().take(MAX_POINTS).collect();
+                Ok(FoundEquilibria { points, truncated, coverage })
             }
             Rates::Space(rates) => {
                 let &[x, y, z] = ranges else { return Err(bad()) };
@@ -387,8 +399,25 @@ impl Equilibria {
                         }
                     })
                     .collect();
-                Ok(FoundEquilibria { points, truncated: scan.truncated })
+                let coverage = Coverage::Some(Cause::SearchCanMiss.into());
+                Ok(FoundEquilibria { points, truncated: scan.truncated, coverage })
             }
+        }
+    }
+
+    /// Whether the plane search's points are all, proven; those it missed are added.
+    fn coverage(&self, found: &mut Vec<[f64; 2]>, x: (f64, f64), y: (f64, f64)) -> Coverage {
+        let ([p, q], [a, b]) = (self.system.rates(), self.names.as_slice()) else {
+            unreachable!("a system in the plane has two rates and two variables")
+        };
+        let Proven { missed, coverage } = prove([p, q], [a, b], None, x, y, found);
+        if !missed.is_empty() {
+            found.extend(missed);
+            found.sort_by(|p, q| p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1])));
+        }
+        match coverage {
+            Coverage::All if found.len() > MAX_POINTS => Coverage::Some(Cause::TooManyPoints.into()),
+            said @ (Coverage::All | Coverage::Some(_)) => said,
         }
     }
 

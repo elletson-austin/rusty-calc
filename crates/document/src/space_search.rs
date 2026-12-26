@@ -136,6 +136,8 @@ pub enum Sought {
     Members,
     /// By the numeric search.
     Search,
+    /// By the numeric search, with a proof that what it lists is all there is.
+    Proven,
 }
 
 /// The note for a box with nothing to show: "none" only where that is proven.
@@ -145,6 +147,7 @@ pub fn nothing_in(what: &str, ranges: &str, sought: Sought) -> String {
         Sought::Exact => format!("no {what} in {ranges}, exact"),
         Sought::Members => format!("no {what} found in {ranges}: not every member of a family was tried"),
         Sought::Search => format!("no {what} found in {ranges}, approximate"),
+        Sought::Proven => format!("no {what} in {ranges}"),
     }
 }
 

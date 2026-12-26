@@ -4,4 +4,5 @@ pub(crate) mod curves;
 pub(crate) mod exact;
 pub(crate) mod hessdet;
 pub(crate) mod numeric;
+pub(crate) mod proven;
 pub(crate) mod space;

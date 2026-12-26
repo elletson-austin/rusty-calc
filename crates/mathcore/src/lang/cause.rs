@@ -87,6 +87,8 @@ pub enum Cause {
     NoDerivativeThere,
     PoleNearRoot,
     FlatRoot,
+    /// A search in the plane lists a point that the proof of its zeros doesn't have.
+    UnprovenPointListed,
 
     // --- Integrals (`cas/integrate.rs`, `cas/risch/`) ---
     /// No method found an antiderivative, and why the Risch algorithm doesn't decide it.
@@ -284,6 +286,7 @@ impl Cause {
             | Cause::NoDerivativeThere
             | Cause::PoleNearRoot
             | Cause::FlatRoot
+            | Cause::UnprovenPointListed
             | Cause::NotContinuous { .. }
             | Cause::NoElementaryForm(_)
             | Cause::HoldsOnlyWhereDefined(_)
@@ -360,6 +363,7 @@ impl Cause {
             | Cause::RootNearEnd
             | Cause::DomainEdge
             | Cause::NoDerivativeThere
+            | Cause::UnprovenPointListed
             | Cause::NotContinuous { .. }
             | Cause::NoElementaryForm(_)
             | Cause::HoldsOnlyWhereDefined(_)

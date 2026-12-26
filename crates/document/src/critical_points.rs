@@ -13,8 +13,8 @@
 //! There is nothing to draw it under, so there is no `critical points` line for it.
 
 use mathcore::{
-    CriticalPoints, CriticalSurface, CriticalVolume, Equation, ExactCritical, ExactCriticalSpace, Expr,
-    Extremum, MAX_CRITICAL_POINTS, Verdict, parse_equation_with, split_tuple, verdict_word,
+    Coverage, CriticalPoints, CriticalSurface, CriticalVolume, Equation, ExactCritical, ExactCriticalSpace,
+    Expr, Extremum, MAX_CRITICAL_POINTS, Verdict, parse_equation_with, split_tuple, verdict_word,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
@@ -80,23 +80,30 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Ok(found) => found,
         Err(e) => return fail(doc, e.to_string()),
     };
-    let range = format!(
-        "{} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}, approximate",
+    let ranges_words = format!(
+        "{} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}",
         format_g(x.0, DIGITS),
         format_g(x.1, DIGITS),
         format_g(y.0, DIGITS),
         format_g(y.1, DIGITS)
     );
+    let range = format!("{ranges_words}, approximate");
     let mut lines = point_lines(&surface, &found, [a.name(), b.name()]);
     let none = found.points.is_empty();
-    let header = match found.curves.reason(&surface.output.to_string(), none) {
-        Some(why) if none => format!("can't tell: {why}, in {range}"),
-        None if none => format!("no critical points found in {range}"),
-        Some(why) => {
+    // "all" and "no" only where the proof says so; else what was found, and why no more
+    let header = match (found.curves.reason(&surface.output.to_string(), none), &found.coverage) {
+        (Some(why), _) if none => format!("can't tell: {why}, in {range}"),
+        (Some(why), _) => {
             lines.push(format!("can't tell: {why}"));
             format!("critical points found in {range}:")
         }
-        None => format!("critical points found in {range}:"),
+        (None, Coverage::All) if none => format!("no critical points in {ranges_words}"),
+        (None, Coverage::All) => format!("all the critical points in {range}:"),
+        (None, Coverage::Some(why)) if none => format!("no critical points found in {range}: {why}"),
+        (None, Coverage::Some(why)) => {
+            lines.push(format!("not proven to be all the critical points: {why}"));
+            format!("critical points found in {range}:")
+        }
     };
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));

@@ -7,8 +7,8 @@
 use super::{Label, LineVertex, Mesh, Place, Range, Region, Shape, line_vertex, point_shown};
 use document::{Color, Plane, Plot, Sought, format_g, nothing_in};
 use mathcore::{
-    Equilibria, EquilibriumKind, FoundEquilibrium, MAX_CRITICAL_POINTS, MAX_SEPARATRIX_SADDLES, Point,
-    Stability, UnstableDimension, Verdict, family_reaches_any_box,
+    Coverage, Equilibria, EquilibriumKind, FoundEquilibrium, MAX_CRITICAL_POINTS, MAX_SEPARATRIX_SADDLES,
+    Point, Stability, UnstableDimension, Verdict, family_reaches_any_box,
 };
 
 /// The dot colors by type (the mockup's, decision 5): a saddle (and a saddle-focus) orange,
@@ -73,7 +73,11 @@ pub(super) fn equilibria_in(
         }
         None => {
             let found = equilibria.find(ranges).ok()?;
-            Some((found.points, found.truncated, Sought::Search))
+            let sought = match found.coverage {
+                Coverage::All => Sought::Proven,
+                Coverage::Some(_) => Sought::Search,
+            };
+            Some((found.points, found.truncated, sought))
         }
     }
 }

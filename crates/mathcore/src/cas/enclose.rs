@@ -11,6 +11,7 @@
 //! definite integral (C3, decision 5).
 
 mod inside;
+mod tape;
 
 use std::cmp::Ordering;
 
@@ -23,6 +24,7 @@ use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, Rel, chil
 use crate::lang::number::Number;
 
 pub(crate) use inside::{Inside, zeros_inside};
+pub(crate) use tape::{Slot, Tape, Value};
 
 /// The precisions (significant bits of an interval's ends) tried in turn: a guard that 0 is
 /// still inside at the last is "can't tell". Four, so the work is bounded; the first is cheap and

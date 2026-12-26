@@ -6,6 +6,7 @@
 //! magnitude (`nat.rs`, since I3a, docs/design/cas/i3-risch.md), up to `MAX_BITS`.
 //! Everything else uses their methods.
 
+mod dyadic;
 mod field;
 mod integer;
 mod interval;
@@ -13,6 +14,7 @@ mod modp;
 mod nat;
 mod rational;
 
+pub use dyadic::{Dyadic, Span};
 pub use field::Field;
 pub use integer::{Integer, MAX_BITS};
 pub use interval::{Interval, Precision};

@@ -84,6 +84,7 @@ impl fmt::Display for Cause {
                 "a root where the function is flat (of even or higher order), or a near miss, can't be \
                  proven single"
             }
+            Cause::UnprovenPointListed => "a point the search lists isn't one that was proven",
             Cause::NoAntiderivative { integrand, why } => {
                 return write!(
                     f,
@@ -157,8 +158,8 @@ impl fmt::Display for Cause {
             Cause::EigenNumbersTooBig => "the numbers got too big to work out the eigenvectors",
             Cause::StationaryNamesTwo => "stationary points need two different unknowns, neither called n",
             Cause::StationaryNamesThree => "stationary points need three different unknowns, none called n",
-            Cause::FactorOfBoth => "a factor of both equations: a curve of solutions",
-            Cause::HoldsEverywhere => "an equation that holds everywhere: a curve of solutions",
+            Cause::FactorOfBoth => "the two equations share a factor, so the solutions may form a curve",
+            Cause::HoldsEverywhere => "an equation holds everywhere, so the solutions may form a curve",
             Cause::ExactPointsNeedExactNumbers => "exact critical points need exact numbers",
             Cause::TooManyFactors => "too many factors to solve exactly",
             Cause::StationaryNumbersTooBig => "the numbers got too big",
@@ -167,7 +168,7 @@ impl fmt::Display for Cause {
             Cause::FactorWithoutExactRoots => "a factor with no exact roots",
             Cause::RootUnderConditions => "a root that holds under conditions",
             Cause::FamilyUnderConditions => "a family that holds under conditions",
-            Cause::RootOfBoth => "a root of both: a curve of solutions",
+            Cause::RootOfBoth => "the two equations share a root, so the solutions may form a curve",
             Cause::CurveOrUndecided => "a curve of solutions, or undecided",
             Cause::ResultantsNeedPolynomials => "resultants need polynomials in the two unknowns",
             Cause::SharedFactor => "the resultant is 0: the equations have a factor in common",

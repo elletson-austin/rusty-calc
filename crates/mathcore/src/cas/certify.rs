@@ -23,6 +23,7 @@
 //! of their size; the first box that can't be decided ends the search.
 
 mod form;
+pub(crate) mod plane;
 
 use std::cmp::Ordering;
 
