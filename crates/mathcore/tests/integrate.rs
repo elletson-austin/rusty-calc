@@ -1112,6 +1112,13 @@ fn integrals_that_diverge() {
 }
 
 #[test]
+fn an_interval_loose_over_the_whole_range_is_read_in_halves() {
+    // sin over [1, 3] in one reading may be 0; on its halves it isn't
+    assert_eq!(p("integrate(1/sin(t)^2, t, 1, 2)").to_string(), "cot(1) - cot(2)");
+    assert_eq!(p("integrate(tan(t), t, -1, 1)").to_string(), "0");
+}
+
+#[test]
 fn what_is_not_known_at_an_end_is_not_called_divergent() {
     let cases = [
         // inside the interval, not at an end

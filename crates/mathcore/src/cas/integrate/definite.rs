@@ -38,10 +38,7 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     if let Err(e) = Var::new(t).map(|_| ()).and_then(|()| not_divided_by_zero(f)) {
         return failed(e);
     }
-    let proper = defined_everywhere(f) || defined_between(f, t, lo, hi);
-    if !proper && !defined_inside(f, t, lo, hi) {
-        return not_continuous(Part::Integrand);
-    }
+    let Some(proper) = continuity(f, t, lo, hi) else { return not_continuous(Part::Integrand) };
     let antiderivative = match antiderivative_verdict(f, t) {
         Ok(Verdict::Found(found)) => found.value.result,
         Ok(Verdict::None(proof)) => {
@@ -57,10 +54,7 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
         other => other,
     };
     let rest = without_root_sums(unguarded);
-    let closed = defined_everywhere(&rest) || defined_between(&rest, t, lo, hi);
-    if !closed && !defined_inside(&rest, t, lo, hi) {
-        return not_continuous(Part::Antiderivative);
-    }
+    let Some(closed) = continuity(&rest, t, lo, hi) else { return not_continuous(Part::Antiderivative) };
     if !root_sums_continuous(&antiderivative, t, lo, hi) {
         return not_continuous(Part::RootSum);
     }
@@ -192,9 +186,21 @@ fn defined_between(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
     })
 }
 
-/// The same strictly between `lo` and `hi`.
-fn defined_inside(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
-    conditions_of(f).is_some_and(|conditions| ends::inside(&conditions, t, lo, hi))
+/// Whether `e` has a value all over the closed interval from `lo` to `hi` (`Some(true)`),
+/// or only between its ends (`Some(false)`); `None` when neither is shown. A point that
+/// breaks a piece is looked for first: most refusals end there.
+fn continuity(e: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Option<bool> {
+    if defined_everywhere(e) {
+        return Some(true);
+    }
+    let conditions = conditions_of(e)?;
+    if ends::broken(&conditions, t, lo, hi) {
+        return None;
+    }
+    if defined_between(e, t, lo, hi) {
+        return Some(true);
+    }
+    ends::inside(&conditions, t, lo, hi).then_some(false)
 }
 
 /// The pieces of `f` that have a variable, as conditions.

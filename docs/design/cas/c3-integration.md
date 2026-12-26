@@ -549,9 +549,10 @@ computed numerically and printed 9.4877…
   is enough: an integral improper at both ends converges only if each half does. So the
   design's "f keeps one sign" clause isn't needed, and the other end may be unknown.
 - **Inside** (`cas/integrate/ends.rs`, `inside`): each condition of f and F that fails on
-  the closed interval is shown on the open one: up to a cut near the end, and closed between
-  the cuts (halved up to 4 times: an interval of sin over a wide range is loose). Near an
-  end, a condition holds when the intervals say so (`zeros_inside` for ln t ≠ 0 at 0), or by
+  the closed interval is shown on the open one. An end is left out only where the condition
+  fails at that very point, or is 0 there: then up to a cut near it, and closed between the cuts. What
+  doesn't hold in one reading is read in halves (up to 4 times, at one precision: an
+  interval of sin over a wide range is loose). Near an end, a condition holds when the intervals say so (`zeros_inside` for ln t ≠ 0 at 0), or by
   the mean value theorem: d(s) = 0 exactly and d′ of one sign from the cut to s gives d's
   sign (d″ where d′(s) = 0, up to the 4th). `tan(u) defined` is cos u ≠ 0, a quotient ≠ 0 is
   its numerator ≠ 0, √u ≠ 0 is u ≠ 0.
@@ -573,6 +574,13 @@ computed numerically and printed 9.4877…
 - **Measured** on 600 planted F (terms tᵖ·lnᵏt·g(t), f = F′ on [0, 1]): 162 values, 280
   divergences, 158 can't tell, none wrong. The unanswered ones sampled were all "no
   antiderivative found" (a root times a logarithm), not the ends.
+- **Cost.** A few points are read first (`broken`, k/8 of the way): the wrong sign, both
+  signs, or no value shows at once that the condition holds nowhere like all over, and most
+  refusals end there, before any interval over the range. Without that, random integrals
+  that stay numeric took 12 times as long as before this step; with it, about 2 times over
+  3000 random ones (release), no one more than about 50 ms slower. Reading halves also
+  answers proper integrals that were numeric before (`integrate(1/sin(t)^2, t, 1, 2)`,
+  `integrate(tan(t), t, -1, 1)`): about 2 in 100 of the exact answers.
 - **Left.** A singularity strictly inside stays numeric, so `integrate(1/t, t, -1, 1)` still
   prints a number (6.7e-16) for an integral that doesn't exist; so do a bound with a letter
   (∫₀ˣ 1/t) and a divergent integral with no antiderivative found. ln(t)/√t has no

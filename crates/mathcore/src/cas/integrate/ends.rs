@@ -12,7 +12,7 @@ mod logs;
 
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
-use crate::cas::enclose::{self, Inside};
+use crate::cas::enclose::{self, Fail, Inside};
 use crate::cas::factor::over_one_denominator;
 use crate::cas::simplify::simplify;
 use crate::exact::{Interval, Precision, Rational};
@@ -29,6 +29,10 @@ const MAX_LEAD_DEPTH: usize = 40;
 /// expression (in nodes) read at one: what bounds the work here.
 const MAX_NEEDS: usize = 8;
 const MAX_SIZE: usize = 200;
+
+/// The points tried between the ends to break a need (k/8), and the precision there.
+const SAMPLES: i128 = 8;
+const SAMPLE_BITS: u64 = 32;
 
 /// How often the middle of a range may be halved.
 const HALVINGS: u32 = 4;
@@ -83,11 +87,16 @@ impl<'a> End<'a> {
         Some(End { t, at, here, there, side })
     }
 
+    /// The point k/n of the way from this end to the other.
+    fn between(&self, k: i128, n: i128) -> Option<Rational> {
+        let step = self.there.lo().checked_sub(self.here.lo())?;
+        let part = step.checked_mul(&Rational::new(k, n)?)?;
+        self.here.lo().checked_add(&part)
+    }
+
     /// The point 2⁻ʲ of the way from this end to the other.
     fn cut(&self, j: u32) -> Option<Rational> {
-        let step = self.there.lo().checked_sub(self.here.lo())?;
-        let part = step.checked_div(&Rational::integer(1_i128.checked_shl(j)?))?;
-        self.here.lo().checked_add(&part)
+        self.between(1, 1_i128.checked_shl(j)?)
     }
 
     /// From the end to the cut: the end's own interval and the cut.
@@ -117,9 +126,27 @@ impl<'a> End<'a> {
 /// Whether every condition holds at every t strictly between `lo` and `hi` (an end may be
 /// left out only as far as the condition needs it to).
 pub(super) fn inside(conditions: &[Condition], t: &str, lo: &Expr, hi: &Expr) -> bool {
-    let open: Vec<Need> =
-        conditions.iter().flat_map(needs).filter(|need| !need.closed_holds(t, lo, hi)).collect();
-    open.len() <= MAX_NEEDS && open.iter().all(|need| need.holds_inside(t, lo, hi))
+    let mut all: Vec<Need> = conditions.iter().flat_map(needs).collect();
+    // the cheapest first, so that one that fails ends it early
+    all.sort_by_key(|need| (enclose::series(&need.d), size(&need.d)));
+    let mut left = MAX_NEEDS;
+    all.iter().all(|need| {
+        if need.closed_holds(t, lo, hi) {
+            return true;
+        }
+        left = match left.checked_sub(1) {
+            Some(left) => left,
+            None => return false,
+        };
+        need.holds_inside(t, lo, hi)
+    })
+}
+
+/// Whether some condition is shown not to hold by its value at a few points: then it
+/// holds neither on the closed interval nor the open one, and nothing dearer is tried.
+pub(super) fn broken(conditions: &[Condition], t: &str, lo: &Expr, hi: &Expr) -> bool {
+    End::new(t, lo, hi)
+        .is_some_and(|end| conditions.iter().flat_map(needs).any(|need| need.broken_between(&end)))
 }
 
 /// One thing a condition asks of one expression: ≠ 0, > 0 or ≥ 0.
@@ -232,43 +259,131 @@ impl Need {
         enclose::holds_between(&[condition], t, lo, hi)
     }
 
+    /// Whether some point shows the need doesn't hold: the wrong sign (or for ≠ 0 both
+    /// signs, so a zero or a pole lies between), or between the ends a 0 or no value. A few
+    /// points at a low precision. An end only says its sign: it may be left out.
+    fn broken_between(&self, end: &End) -> bool {
+        if self.op == Want::Closed || jumps(&self.d) || enclose::series(&self.d) > enclose::MAX_SERIES {
+            return false;
+        }
+        let (mut above, mut below) = (false, false);
+        for k in 0..=SAMPLES {
+            let ends = k == 0 || k == SAMPLES;
+            let at = if k == 0 {
+                end.here.clone()
+            } else if k == SAMPLES {
+                end.there.clone()
+            } else if let Some(q) = end.between(k, SAMPLES) {
+                Interval::point(q)
+            } else {
+                return false;
+            };
+            match enclose::over(&self.d, Precision::new(SAMPLE_BITS), end.t, &at) {
+                Ok(v) => {
+                    above |= v.lo().signum() > 0;
+                    below |= v.hi().signum() < 0;
+                    let zero = !ends && v.lo().signum() == 0 && v.hi().signum() == 0;
+                    let wrong = match self.op {
+                        Want::NonZero => zero || (above && below),
+                        Want::Positive => zero || below,
+                        Want::NotNegative => below,
+                        Want::Closed => false,
+                    };
+                    if wrong {
+                        return true;
+                    }
+                }
+                Err(Fail::Undefined) if !ends => return true,
+                Err(Fail::Undefined | Fail::Never | Fail::Maybe) => {}
+            }
+        }
+        false
+    }
+
+    /// Whether the need, which doesn't hold on the closed interval as one, holds between
+    /// the ends. An end is left out only where the need fails at that very point, or is 0
+    /// there: an interval next to a 0 may be too loose to say ≥ 0 (sin t from 0).
     fn holds_inside(&self, t: &str, lo: &Expr, hi: &Expr) -> bool {
         if self.op == Want::Closed || size(&self.d) > MAX_SIZE {
             return false;
         }
         let (Some(low), Some(high)) = (End::new(t, lo, hi), End::new(t, hi, lo)) else { return false };
         // the point from which the need holds up to the end, or the end itself when closed
-        let from = |end: &End, open: bool| -> Option<Expr> {
-            if !open {
+        let from = |end: &End| -> Option<Expr> {
+            let holds = self.closed_holds(t, end.at, end.at);
+            if holds && !end.value(&self.d).is_some_and(|v| is_zero(&v)) {
                 return Some(end.at.clone());
             }
-            let j = CUTS.into_iter().find(|&j| self.holds_near(end, j))?;
-            Some(Expr::Num(Number::Exact(end.cut(j)?)))
+            let cut = CUTS.into_iter().find(|&j| self.holds_near(end, j)).and_then(|j| end.cut(j));
+            match cut {
+                Some(cut) => Some(Expr::Num(Number::Exact(cut))),
+                None => holds.then(|| end.at.clone()),
+            }
         };
-        [(true, false), (false, true), (true, true)].into_iter().any(|(open_lo, open_hi)| {
-            let (Some(a), Some(b)) = (from(&low, open_lo), from(&high, open_hi)) else { return false };
-            self.holds_by_halves(t, &a, &b, HALVINGS)
-        })
+        let Some(a) = from(&low) else { return false };
+        let Some(b) = from(&high) else { return false };
+        self.holds_by_halves(t, &a, &b)
     }
 
     /// `closed_holds`, else on each half: an interval of sin over a wide range is loose.
-    fn holds_by_halves(&self, t: &str, lo: &Expr, hi: &Expr, halvings: u32) -> bool {
+    fn holds_by_halves(&self, t: &str, lo: &Expr, hi: &Expr) -> bool {
         if self.closed_holds(t, lo, hi) {
             return true;
         }
-        let Some(end) = End::new(t, lo, hi) else { return false };
-        let Some(middle) = end.cut(1).map(|q| Expr::Num(Number::Exact(q))) else { return false };
-        halvings > 0
-            && self.holds_by_halves(t, lo, &middle, halvings - 1)
-            && self.holds_by_halves(t, &middle, hi, halvings - 1)
+        let p = Precision::new(BITS);
+        let around = Interval::point(Rational::ZERO);
+        let number = |e: &Expr| enclose::over(e, p, t, &around).ok();
+        let (Some(lo), Some(hi)) = (number(lo), number(hi)) else { return false };
+        // the difference to be read, written so that t is in it once where it can be
+        let condition = completed_square(self.condition.clone(), t);
+        let d = match &condition {
+            // one comparison, as `needs` splits a chain
+            Condition::Compare { sides, ops } => {
+                let ([a, b], [op]) = (&sides[..], &ops[..]) else { return false };
+                match op {
+                    Rel::Greater | Rel::GreaterEq => Expr::bin(BinOp::Sub, a.clone(), b.clone()),
+                    Rel::Less | Rel::LessEq => Expr::bin(BinOp::Sub, b.clone(), a.clone()),
+                }
+            }
+            Condition::NonZero(e) => e.clone(),
+            Condition::Defined(_) | Condition::Integer(_) | Condition::NotInteger(_) => return false,
+        };
+        self.halves(&d, t, &lo.hull(&hi), HALVINGS)
     }
 
-    /// Whether the need holds from the cut to the end, the end left out.
-    fn holds_near(&self, end: &End, j: u32) -> bool {
-        let (Some(range), Some(cut)) = (end.range(j), end.cut(j)) else { return false };
-        if self.closed_holds(end.t, end.at, &Expr::Num(Number::Exact(cut))) {
-            return true;
+    /// Whether `d` has the sign the need wants on every part of `range`, halved where one
+    /// reading doesn't say. At one precision: a loose interval is a wide one, not a coarse
+    /// one, and most ranges that are asked here don't hold.
+    fn halves(&self, d: &Expr, t: &str, range: &Interval, halvings: u32) -> bool {
+        let found = enclose::over(d, Precision::new(BITS), t, range);
+        let holds = match &found {
+            Ok(v) => match self.op {
+                Want::NonZero => v.sign().is_some(),
+                Want::Positive => v.lo().signum() > 0,
+                Want::NotNegative => v.lo().signum() >= 0,
+                Want::Closed => false,
+            },
+            Err(Fail::Never) => return false,
+            Err(Fail::Undefined | Fail::Maybe) => false,
+        };
+        if holds || halvings == 0 {
+            return holds;
         }
+        let Some(middle) =
+            range.lo().checked_add(range.hi()).and_then(|sum| sum.checked_div(&Rational::integer(2)))
+        else {
+            return false;
+        };
+        let part = |lo: &Rational, hi: &Rational| {
+            Interval::new(lo.clone(), hi.clone()).is_some_and(|half| self.halves(d, t, &half, halvings - 1))
+        };
+        part(range.lo(), &middle) && part(&middle, range.hi())
+    }
+
+    /// Whether the need holds from the cut to the end, the end left out. (With the end in,
+    /// it fails: it does at the end itself.)
+    fn holds_near(&self, end: &End, j: u32) -> bool {
+        let Some(range) = end.range(j) else { return false };
         // ln t ≠ 0 as t nears 0: bounds with infinite ends
         if self.op == Want::NonZero
             && enclose::series(&self.d) <= enclose::MAX_SERIES
