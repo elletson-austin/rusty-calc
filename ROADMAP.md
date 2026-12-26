@@ -7,27 +7,26 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-25)
 
-**Next:** round 31, running: complex values and sliders, iterated maps up to the Mandelbrot
-picture, integrals improper at an end, critical points proven complete. Most recent (2026-12-25, round 30): roots proven where a domain ends, `solve` through
-one angle and products, integrals of rational functions of sin and cos, `eigen` of cubics,
-decimals in the exact point lists, a type for every refusal's cause, whole numbers in full.
+**Next:** a round to choose from the fronts below; first in line, integrals with a singularity
+inside the interval (`integrate(1/t, t, -1, 1)` prints about 0 and diverges). Most recent
+(2026-12-25, round 31): iterated maps and the Mandelbrot picture, complex constants with
+sliders, critical points and equilibria in the plane proven complete, integrals improper at an end.
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** most recent, what C4n left, and `eigen` of cubics (30; no quartic: the
   user's call, 2026-12-24). Next: what they leave (Todos).
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
-  non-answer giving a true reason. Most recent, V1 at a domain's edge and `Cause` (30). Next:
-  roots on an edge, and V1 in n variables.
+  non-answer giving a true reason. Most recent, V2: the plane's critical points and
+  equilibria (31). Next: a domain's edge in the plane, three variables, roots on an edge.
 - **D, derivatives:** most recent, derivatives of shaped values (28). Next: none planned.
-- **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
-  GPU) are measured first.
+- **G, GPU compute:** most recent, a map's picture (31). Next: candidates (surfaces,
+  contours, M6d's ∫∫ on the GPU), measured first.
 - **O, organization:** O7/O8/O9 done; O8j tests through typeset (26). Next: O9b's weak areas.
-- **I, integration:** most recent, rational functions of sin and cos, and a second course's
-  classics (30). Next: improper integrals (a design first).
+- **I, integration:** most recent, integrals improper at an end (31). Next: a singularity
+  inside the interval, then infinite bounds (needs a word for ∞).
 - **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
-- **S, course steps** (before next semester): most recent, curves and surfaces of critical
-  points in x, y, z (27). Not built: complex numbers (`complex.md`), then
-  iterated maps (`maps.md`).
+- **S, course steps** (before next semester): most recent, complex constants and iterated
+  maps (31). Next: complex plots (`complex.md`, 8d), the bifurcation diagram (`maps.md`).
 - **U, polish:** most recent, long answers wrap (26). Next: none planned.
 
 How the project got here, including earlier versions of this section:
@@ -145,8 +144,11 @@ details are.
 - Done 2026-11-28: G4, constants as inputs: the particles' WGSL reads every defined
   constant from a buffer (`rc_constants`), so a slider drag changes numbers, not the
   shader (a tick was 8 ms for Lorenz, seconds for long rates).
+- Done 2026-12-25, round 31: G5, a map's picture: a run at each point of a grid, in rounds
+  of bounded work, colored by its count ("G5 as built").
 - Next, candidates to measure first: surfaces and contours sampled on the GPU, M6d's
-  restricted ∫∫.
+  restricted ∫∫. Not measured: a very long rate with 1,000,000 particles on a weak GPU
+  (flows have no bound on their work, as pictures do).
 - Touches: mathcore (numeric/wgsl.rs), app (viewport/gpu.rs), the app's tests (naga).
 
 **I: Integration** (from Track C's C3, made its own front 2026-11-25) → `docs/design/cas/c3-integration.md`
@@ -187,6 +189,9 @@ details are.
 - Done 2026-12-25, round 30: rational functions of sin and cos of one angle (Bioche's
   rules), asin², sin(ln x), P·e^(ax)·sin bx, roots of a quotient of lines, a second
   quadratic below a root (`c3-integration.md`, "A second course's integrals").
+- Done 2026-12-25, round 31: definite integrals improper at an end are exact, or proven to
+  diverge, by the limit of the antiderivative (`cas/integrate/ends.rs`; "Improper at an
+  end"); an integrand that divides by zero everywhere is an error.
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
@@ -324,9 +329,10 @@ details are.
   and fits the box; the special `lorenz` line and its panel are gone; old files convert).
   5e4 (2026-11-26), performance measured on both GPUs (G3); the limits stay.
 - Step 7 analysis tools, Step 9 vectors and matrices: below.
-  Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
-- Designed 2026-12-25, not built: iterated maps (Mandelbrot, Julia, orbits) as rows,
-  `docs/design/maps.md`; all but Z1 and real grids need Step 8's 8a–8c first.
+- Done 2026-12-25, round 31: Step 8's 8a, 8b, 8c and 8f (`docs/design/complex.md`: the
+  complex evaluator, complex constants, a slider each for Re and Im); iterated maps as rows
+  (`docs/design/maps.md`, Z1–Z5: orbits, `grid(a, b, n)`, Mandelbrot and Julia pictures, the
+  `mandelbrot` preset). Next: 8d, complex plots by domain coloring; the bifurcation diagram.
 - Touches: every crate.
 
 **U: UI polish**
@@ -451,8 +457,10 @@ as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B
   over −10..10; `cas/enclose/inside.rs`), and cbrt, floor, ceil and sign enclosed; and
   `Cause` (`lang/cause.rs`): a refusal's cause is a type, its reason and words follow from it
   (`verdict-structure.md`, "4.2 as built"). Open there: §4.3 `Checked`, §5.2, §6.
-  Next: a root on the edge itself and limits like x·ln x at 0, and n variables
-  (Krawczyk) for critical points and equilibria.
+  Done 2026-12-25, round 31: V2, critical points and equilibria in the plane proven to be
+  all of them (`cas/certify/plane.rs`, `critical/proven.rs`; "V2 as built").
+  Next: a root on the edge itself and limits like x·ln x at 0; in the plane, cutting a box
+  to its domain; three variables.
 - Open (the user's call): checks at runtime or in the suite only; a failed check panics or
   degrades to `CantTell`; whether `simplify` is refuting-only forever (Richardson).
 - Touches: mathcore (every module that answers), document (the rows that show reasons).

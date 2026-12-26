@@ -67,8 +67,8 @@ render                meshes + labels (inside the 3D box), legend       [done]
                       (values at the cursor), cameras (one per view mode,
                       framed on the box), navigate (input → camera), frame
                       (document + camera → draw items), picking (cursor →
-                      ray, dot, where a drag goes), flow (document → the
-                      GPU's particle flows); meshes/fields.rs is the one
+                      ray, dot, where a drag goes), flow and pictures (document
+                      → the GPU's flows and maps); meshes/fields.rs is the one
                       arrow code (gradients, ODEs, vector fields). Pure;
                       no wgpu dependency (glam, bytemuck only).
 document              Document (one immutable value: the editor's       [done]
@@ -101,7 +101,7 @@ mathcore              Pure math, the heart of the program.            [done]
                                by intervals), certify (all roots in a range: V1)
                       cas/risch/  the Risch algorithm (I3, i3-risch.md)
                       numeric/ compile, sample, contours, dual numbers,
-                               roots, quadrature, special, ode, wgsl
+                               roots, quadrature, special, ode, iterate, wgsl
                       the top  work_out.rs gives Syntax its meaning (an
                                Expr: definitions inlined; expand, factor,
                                apart, approx, tangent, hessdet, taylor);
@@ -111,7 +111,7 @@ mathcore              Pure math, the heart of the program.            [done]
                                derivatives/ (D2: both paths, the table
                                that picks), vectors/ and matrix/ (shaped
                                values above Expr), critical/ and
-                               constrained/ (numeric + exact); ode,
+                               constrained/ (numeric + exact); maps/; ode,
                                equilibria, exact_points, solve_call;
                                `F(…).x` by lang/components.rs
                       No dependencies.

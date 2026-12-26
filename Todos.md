@@ -206,6 +206,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Round 30 (2026-12-25): V1 at a domain's edge; what C4n left; integrals of rational
       functions of sin and cos and a second course's classics; `eigen` of cubics; decimals
       in the exact point lists
+- [x] Round 31 (2026-12-25): iterated maps and the Mandelbrot picture; complex constants and
+      their sliders; critical points and equilibria in the plane proven complete; integrals
+      improper at an end
 - [x] (round 30) Left by round 29, `solve`: `4^x - 6*2^x + 8 = 0` (4^x as (2^x)²),
       `cos(2x) = sin(x)`, `sin(x) + cos(x) = 1`, a polynomial in tan or ln
 - [ ] A range given to an equation solved exactly is ignored (`solve(x^3 - 3*x + 1 = 0, x, 0, 1)`
@@ -227,11 +230,20 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [ ] V1, still "can't tell": a root on the edge itself (`sqrt(x) = x*cos(x)` at 0), isolated
       values (`x^x = 1/4` at −2), `x*ln(x)`-like limits, a jump that changes the sign; two
       proven roots closer than ten digits print the same
-- [ ] Left by round 29, integrals: letters under a root beyond ±x² + a², improper ones
-      (∫₀¹ 1/√(1 − t²))
+- [ ] Left by round 29, integrals: letters under a root beyond ±x² + a²
+- [x] (round 31) Integrals improper at an end (∫₀¹ 1/√(1 − t²)): exact, or proven to diverge
+- [ ] Wrong today: a singularity strictly inside the interval isn't seen, so
+      `integrate(1/t, t, -1, 1)` prints about 0 and it diverges
+- [ ] Integrals to infinity (needs a word for ∞)
+- [ ] Left by round 31, complex numbers: `re`, `im`, `arg`, `conj` as functions? And
+      `solve(x^2 = c)` with a complex c says only "no real solutions"
+- [ ] Left by round 31, V2: when the proof can't finish, a pan that leaves the window has a
+      frame of about 150 ms in a debug build (23 ms in release)
+- [ ] Not measured: a very long rate with 1,000,000 particles could stall a weak GPU (flows
+      have no bound on their work, as a map's picture has)
 - [ ] Left by round 30, integrals: `e^x*sin(x)*cos(x)`, `e^x*sin(x)^2`, `2^x*sin(x)`,
       `x*asin(x)^2`; a definite one can print `tan(pi/4)` (∫₀^(π/2) 1/(2 + cos x))
-- [ ] Possible bug (found by round 30's I, older): `integrate(x/0, x)` answers `0.5*x^2/0`, and
+- [x] (round 31) Possible bug (found by round 30's I, older): `integrate(x/0, x)` answers `0.5*x^2/0`, and
       `1/(1 + sqrt(x/0))` an answer divided by 0 too; it should be a `MathError`
 - [x] Refusals are typed (`Cause`, round 30; verdict-structure.md, "4.2 as built")
 - [ ] Left by `Cause` (round 30), words that may say too much: "a curve of solutions" for a factor
@@ -285,11 +297,13 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `(1 + ln(e^(x^2) + 1))·(x + ln(e^(x^2) + 1)^2)/(ln(e^(x^2) + 1) + e^(x^2))`: values
       ~10¹¹ near x = −2.94, 1.5·10⁻⁸ apart against a 10⁻⁹ allowance (likely the tolerance,
       not the math; the seed wasn't kept)
-- [ ] Iterated maps as rows, `z -> z^2 + c {|z| <= 2}` over `c = grid(…)`: orbits, Mandelbrot,
-      Julia (docs/design/maps.md, Z1–Z5; three questions open there)
-- [ ] Complex numbers, opt-in: `i`, complex `show`, a complex-plane view with domain
-      coloring, modulus surfaces in 3D. Real plots unchanged. Complex constants with an
-      explicitly chosen complex slider (two sliders: real part and imaginary part).
+- [x] (round 31) Iterated maps as rows, `z -> z^2 + c {|z| <= 2}` over `c = grid(…)`: orbits,
+      Mandelbrot, Julia, the `mandelbrot` preset (docs/design/maps.md, Z1–Z5)
+- [ ] Left by the maps: a button that writes the view's ranges into a grid's corners (zoom);
+      the bifurcation diagram; Newton's fractals; zooming past f32
+- [x] (round 31) Complex numbers, opt-in: `i`, complex `show`, complex constants with two
+      sliders (real part and imaginary part). Real plots unchanged.
+- [ ] A complex-plane view with domain coloring, modulus surfaces in 3D (complex.md, 8d).
       Maybe generic, depending on Step 8's design (complex.md): `Complex<f64>` as another
       evaluator `Scalar`, and exact ℚ(i) as a `Field` for `Poly<K>` (C4b's ℂ roots, trig
       through e^(ix))
