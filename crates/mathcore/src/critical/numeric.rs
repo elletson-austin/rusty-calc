@@ -86,6 +86,10 @@ impl CriticalCurves {
 
     /// Whether `at` is on a curve, noted if so.
     fn takes(&mut self, flats: &Flats<'_>, at: [f64; 2]) -> bool {
+        // where f has no finite value it has no critical points to lie along
+        if !flats.f.eval(&at).is_finite() {
+            return false;
+        }
         let Some(along) = flats.along(at) else { return false };
         add_value(&mut self.values, flats.f.eval(&at));
         self.region |= along == Along::Region;

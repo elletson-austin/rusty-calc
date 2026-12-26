@@ -1,6 +1,9 @@
 //! V1: the roots in a range, proven (docs/design/confidence.md §5, "V1 as built").
 
-use mathcore::{Definitions, Interval, Rational, narrowed, parse, roots_in, solve_with};
+use mathcore::{
+    Coverage, CriticalSurface, Definitions, Equilibria, Interval, Rational, compile, diff, narrowed, parse,
+    parse_equation_with, roots_in, solve_with, system_of,
+};
 
 fn range(lo: &str, hi: &str) -> Interval {
     let end = |text: &str| {
@@ -177,4 +180,124 @@ fn cube_roots_and_steps() {
     // a jump from one side of 0 to the other is not a root, and not claimed either way
     assert!(count("floor(x) - x + 1/2", "-2", "2").is_err());
     assert!(count("sign(x)", "-2", "2").is_err());
+}
+
+// V2: the zeros of two equations in two unknowns (docs/design/confidence.md, "V2 as built").
+
+/// The critical points of z = `surface` over `x` × `y`: how many, and whether that is all.
+fn critical_over(surface: &str, x: (f64, f64), y: (f64, f64)) -> (usize, Result<(), String>) {
+    let surface = parse_equation_with(&format!("z = {surface}"), &Definitions::default()).unwrap();
+    let found = CriticalSurface::new(&surface).unwrap().find(x, y).unwrap();
+    (found.points.len(), said(&found.coverage))
+}
+
+fn equilibria_of(system: &str) -> (usize, Result<(), String>) {
+    let system = system_of(system, &Definitions::default()).unwrap();
+    let found = Equilibria::new(&system).unwrap().find(&[(-10.0, 10.0), (-10.0, 10.0)]).unwrap();
+    (found.points.len(), said(&found.coverage))
+}
+
+fn said(coverage: &Coverage) -> Result<(), String> {
+    match coverage {
+        Coverage::All => Ok(()),
+        Coverage::Some(why) => Err(why.cause.to_string()),
+    }
+}
+
+const VIEW: (f64, f64) = (-10.0, 10.0);
+
+#[test]
+fn critical_points_in_the_view_are_all_of_them() {
+    for (surface, count) in [
+        // cos x·cos y = −1/3 and sin x·sin y = 0
+        ("sin(x)*cos(y) + x/3", 84),
+        ("e^x*sin(y) + x^2 + y^2", 5),
+        ("x*y*e^(-x^2 - y^2)", 5),
+        ("x^3 - 3*x*y + y^3", 2),
+        ("x^2 + y^2", 1),
+        ("cos(x) + cos(y) + x*y/20", 49),
+        ("atan(x*y) + x^2/10 - y^2/7", 1),
+        // a domain that ends inside the view, or is the view's inside
+        ("x*ln(x) + y^2", 1),
+        ("sqrt(x) + y^2 - x", 1),
+        ("x^(3/2) - x + y^2", 1),
+        ("sqrt(4 - x^2 - y^2)", 1),
+    ] {
+        assert_eq!(critical_over(surface, VIEW, VIEW), (count, Ok(())), "{surface}");
+    }
+    assert_eq!(critical_over("x^2 + y^2", (1.0, 2.0), VIEW), (0, Ok(())));
+}
+
+#[test]
+fn equilibria_in_the_view_are_all_of_them() {
+    for (system, count) in [
+        ("x' = y, y' = -sin(x) - 0.2*y", 7),
+        ("x' = y, y' = x - x^3 - y/2 + 1/10", 3),
+        ("x' = y - cos(x), y' = x - cos(y)", 1),
+        ("x' = e^x - y, y' = x^2 + y^2 - 4", 2),
+        ("x' = x - x*y, y' = x*y - y", 2),
+        ("x' = 0*x, y' = 1", 0),
+    ] {
+        assert_eq!(equilibria_of(system), (count, Ok(())), "{system}");
+    }
+}
+
+#[test]
+fn what_can_t_be_proven_is_never_all() {
+    let said = |surface: &str, x, y| critical_over(surface, x, y).1.unwrap_err();
+    // a curve of critical points
+    assert!(said("(x - y)^2", VIEW, VIEW).starts_with("the critical points form a curve"));
+    // a degenerate point
+    assert!(said("x^4 + y^4", VIEW, VIEW).starts_with("a root where the function is flat"));
+    // on the view's edge
+    assert!(said("x^2 + y^2", (0.0, 1.0), VIEW).starts_with("a root is too near an end"));
+    assert!(said("x*y", (-1.0, 0.0), (0.0, 1.0)).starts_with("a root is too near an end"));
+    // a domain's edge that isn't shown free of zeros
+    assert!(said("ln(x^2 + y^2) - x", VIEW, VIEW).contains("may have no value"));
+    // more boxes than the cap
+    assert!(said("sin(x*y) + x/5", VIEW, VIEW).starts_with("too many boxes"));
+    // a function with no bounds here
+    assert!(said("erf(x) - x/2 + y^2", VIEW, VIEW).contains("no interval bounds"));
+}
+
+/// A fine grid of Newton runs, the proof's check from outside: it finds nothing the proof
+/// doesn't list, and everything listed is a zero.
+#[test]
+fn the_proof_agrees_with_a_fine_grid() {
+    for surface in
+        ["sin(x)*cos(y) + x/3", "e^x*sin(y) + x^2 + y^2", "cos(x) + cos(y) + x*y/20", "x^3 - 3*x*y + y^3"]
+    {
+        let z = parse(surface).unwrap();
+        let partial = [diff(&z, "x").unwrap(), diff(&z, "y").unwrap()];
+        let f = partial.each_ref().map(|e| compile(e, &["x", "y"]).unwrap());
+        let second = partial
+            .each_ref()
+            .map(|e| ["x", "y"].map(|v| compile(&diff(e, v).unwrap(), &["x", "y"]).unwrap()));
+        let equation = parse_equation_with(&format!("z = {surface}"), &Definitions::default()).unwrap();
+        let found = CriticalSurface::new(&equation).unwrap().find((-5.0, 5.0), (-5.0, 5.0)).unwrap();
+        assert_eq!(found.coverage, Coverage::All, "{surface}");
+        for point in &found.points {
+            let residual = f[0].eval(&point.at).abs().max(f[1].eval(&point.at).abs());
+            assert!(residual < 1e-6, "{surface}: {:?} leaves {residual}", point.at);
+        }
+        for i in 0..60 {
+            for j in 0..60 {
+                let mut p = [-5.0 + (f64::from(i) + 0.5) / 6.0, -5.0 + (f64::from(j) + 0.5) / 6.0];
+                for _ in 0..30 {
+                    let g = [f[0].eval(&p), f[1].eval(&p)];
+                    let [[a, b], [c, d]] = second.each_ref().map(|row| row.each_ref().map(|e| e.eval(&p)));
+                    let det = a * d - b * c;
+                    p = [p[0] - (g[0] * d - g[1] * b) / det, p[1] - (g[1] * a - g[0] * c) / det];
+                }
+                let settled = f[0].eval(&p).abs().max(f[1].eval(&p).abs()) < 1e-9;
+                if settled && p.iter().all(|v| v.abs() < 4.999) {
+                    let listed = found
+                        .points
+                        .iter()
+                        .any(|q| (q.at[0] - p[0]).abs().max((q.at[1] - p[1]).abs()) < 1e-6);
+                    assert!(listed, "{surface}: {p:?} is a zero that isn't listed");
+                }
+            }
+        }
+    }
 }

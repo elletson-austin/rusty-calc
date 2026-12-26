@@ -347,7 +347,7 @@ impl Span {
         };
         if k == 0 {
             Some(Span::whole(1))
-        } else if k % 2 == 0 {
+        } else if k.is_multiple_of(2) {
             let a = self.abs();
             Some(Span { lo: raise(a.lo)?.lo, hi: raise(a.hi)?.hi })
         } else {

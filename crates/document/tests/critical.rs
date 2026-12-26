@@ -243,3 +243,21 @@ fn a_family_far_from_the_origin_shows_its_points() {
     let (drawn, cut) = search.exact_in_window(&found, (0.0, 1e9), (-10.0, 10.0)).unwrap();
     assert_eq!((drawn.len(), cut), (mathcore::MAX_WINDOW_POINTS, true));
 }
+
+#[test]
+fn a_search_says_all_or_none_only_when_it_is_proven() {
+    let s = run_in(&Session::default(), &["view xy"]);
+    let lines = printed(&s, "critical(sin(x)*cos(y) + x/3)");
+    assert_eq!(lines[0], "all the critical points in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate:");
+    assert_eq!(lines.len(), 85);
+    let s = run_in(&s, &["range x 3 5", "range y 3 5"]);
+    assert_eq!(printed(&s, &format!("critical({HARD})")), ["no critical points in 3 ≤ x ≤ 5, 3 ≤ y ≤ 5"]);
+    // not proven: what was found, then why no more is said
+    let s = run_in(&Session::default(), &["view xy"]);
+    let lines = printed(&s, "critical(sin(x*y) + x/5)");
+    assert_eq!(lines[0], "critical points found in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate:");
+    assert_eq!(
+        lines.last().unwrap(),
+        "not proven to be all the critical points: too many boxes would be needed to prove it"
+    );
+}

@@ -6,7 +6,7 @@ use mathcore::{
     Argument, BinOp, Canon, Condition, Constant, Definition, Definitions, Expr, Func, Func2, Integer,
     Interval, ModP, Number, Poly, PolyFactors, Precision, Problem, Rational, Rel, Space, Type, TypeRule, Var,
     compile, diff, free_vars, graph_of, parse, parse_definition, parse_naming_constants, parse_with,
-    result_type, simplify, simplify_keeping_form, solve_equation, solve_linear,
+    result_type, simplify, simplify_keeping_form, solve_equation, solve_linear, zeros_in,
 };
 use proptest::prelude::*;
 
@@ -6260,5 +6260,52 @@ proptest! {
         let complex: Vec<_> = args.iter().map(|&re| mathcore::Complex { re, im: 0.0 }).collect();
         let found = mathcore::compile_complex(&e, &names).unwrap().eval(&complex);
         prop_assert!(found.im == 0.0 && found.re == expected, "{}: {:?}, not {}", e, found, expected);
+    }
+}
+
+// V2: planted zeros of two equations are all found, each in its own box.
+proptest_divided! { 16;
+    #[test]
+    fn planted_zeros_in_the_plane_are_all_proven(
+        a in prop::collection::btree_set(-12i64..=12, 1..4),
+        b in prop::collection::btree_set(-12i64..=12, 1..4),
+        shift in -20i64..=20,
+        tilt in -2i64..=2,
+    ) {
+        // f = Π (x − a/3), times sin(x − s) sometimes; g = Π (y − x·tilt/8 − b/3)
+        let third = |n: i64| format!("({n}/3)");
+        let mut f: Vec<String> = a.iter().map(|&n| format!("(x - {})", third(n))).collect();
+        let wave = f64::from(i32::try_from(shift).unwrap()) / 7.0;
+        let mut xs: Vec<f64> = a.iter().map(|&n| n as f64 / 3.0).collect();
+        if shift != 0 {
+            f.push(format!("sin(x - {shift}/7)"));
+            let waves: Vec<f64> = (-3..=3).map(|k| wave + f64::from(k) * std::f64::consts::PI)
+                .filter(|v| v.abs() < 6.0)
+                .collect();
+            // apart from the other factor's zeros, and from the edge
+            prop_assume!(waves.iter().all(|w| (6.0 - w.abs()) > 0.01 && xs.iter().all(|x| (x - w).abs() > 0.02)));
+            xs.extend(waves);
+        }
+        let g: Vec<String> =
+            b.iter().map(|&n| format!("(y - x*({tilt}/8) - {})", third(n))).collect();
+        let (f, g) = (parse(&f.join("*")).unwrap(), parse(&g.join("*")).unwrap());
+        let mut planted = Vec::new();
+        for &x in &xs {
+            for &n in &b {
+                planted.push([x, n as f64 / 3.0 + x * tilt as f64 / 8.0]);
+            }
+        }
+        // the box is wide enough in y for every one
+        let side = |n: i64| Interval::new(Rational::integer(-i128::from(n)), Rational::integer(n.into())).unwrap();
+        let range = [side(6), side(7)];
+        let boxes = zeros_in([&f, &g], ["x", "y"], None, &range, &range, &[]);
+        let boxes = boxes.map_err(|why| TestCaseError::fail(format!("{f}, {g}: {why}")))?;
+        prop_assert_eq!(boxes.len(), planted.len(), "{}, {}: {:?}", f, g, boxes);
+        for p in &planted {
+            let holds = boxes.iter().filter(|held| {
+                (0..2).all(|i| held[i].lo().to_f64() - 1e-9 <= p[i] && p[i] <= held[i].hi().to_f64() + 1e-9)
+            });
+            prop_assert_eq!(holds.count(), 1, "{}, {}: {:?} in {:?}", f, g, p, boxes);
+        }
     }
 }

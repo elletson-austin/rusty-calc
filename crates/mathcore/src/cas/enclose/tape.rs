@@ -517,7 +517,7 @@ fn raised(a: Value, k: u64) -> Value {
         }
         Some(if k == 0 {
             Range { lo: End::of(1), hi: End::of(1) }
-        } else if k % 2 == 0 {
+        } else if k.is_multiple_of(2) {
             let m = r.abs();
             let lo = match m.lo {
                 End::At(d) => Span::point(d).powi(k).map_or(ZERO, |s| End::At(s.lo)),
@@ -541,8 +541,18 @@ fn power(a: Value, b: Value) -> Value {
         let log = call(Func::Ln, a);
         return call(Func::Exp, Value::both(b, log, Range::mul)).only(whole, smooth);
     }
-    if x.hi < ZERO && y.finite().is_some_and(no_whole_number) {
-        return Value::NOTHING;
+    if y.finite().is_some_and(no_whole_number) {
+        // no value below 0; up to the base's top, from 0, for an exponent above 0
+        if x.hi < ZERO {
+            return Value::NOTHING;
+        }
+        if y.lo > ZERO && x.hi > ZERO {
+            let top = Value { range: Some(Range { lo: x.hi, hi: x.hi }), ..a };
+            let top = call(Func::Exp, Value::both(b, call(Func::Ln, top), Range::mul));
+            if let Some(top) = top.range {
+                return Value { range: Some(Range { lo: ZERO, hi: top.hi }), whole: false, smooth: false };
+            }
+        }
     }
     Value { range: Some(Range::ALL), whole: false, smooth: false }
 }
@@ -645,7 +655,7 @@ fn cube_root(d: Dyadic) -> Option<Span> {
 fn arcsine(d: Dyadic) -> Option<Span> {
     let x = Span::point(d);
     let inside = Span::whole(1).sub(x.powi(2)?)?;
-    if inside.lo.signum() <= 0 {
+    if d == Dyadic::whole(1) || d == Dyadic::whole(-1) {
         let quarter = Span::PI.div(Span::whole(2))?;
         return Some(if d.signum() < 0 { quarter.neg() } else { quarter });
     }

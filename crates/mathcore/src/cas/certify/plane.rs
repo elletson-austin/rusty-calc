@@ -91,8 +91,10 @@ enum Look {
 
 struct Search {
     tape: Tape,
-    /// Where the values of the domain's function (if any), f and g are.
-    domain: Option<Slot>,
+    /// Functions that must have a value where a zero is: the domain's (if any), and f and g
+    /// as written where an exponential factor was divided out of them.
+    domain: Vec<Slot>,
+    /// Where f and g are.
     functions: [Slot; 2],
     /// ∂f_i/∂x_j.
     jacobian: [[Slot; 2]; 2],
@@ -102,8 +104,9 @@ struct Search {
     spent: usize,
     /// A zero's box this narrow each way isn't shrunk further.
     fine: [Dyadic; 2],
-    /// Regions that hold one zero each, which is in `zeros` once.
-    covers: Vec<Box2>,
+    /// Regions that hold exactly one zero, each with which of `zeros` it is.
+    covers: Vec<(Box2, usize)>,
+    /// A box for each zero found, once.
     zeros: Vec<Box2>,
 }
 
@@ -157,7 +160,7 @@ fn span_of(q: &Rational) -> Result<Span, Cause> {
     Span::around(q).ok_or(Cause::ProofNumbersTooBig)
 }
 
-/// A zero's box as fractions where it is inside `inner`, `None` where it is clear of what is
+/// A zero's box as fractions where it is strictly inside `inner`, `None` where it is clear of what is
 /// shown; an error where it is too near an end to say which.
 fn placed(
     zero: Box2,
@@ -170,7 +173,7 @@ fn placed(
     for axis in 0..2 {
         let exact = |d: Dyadic| d.to_rational().ok_or(Cause::ProofNumbersTooBig);
         let (lo, hi) = (exact(zero[axis].lo)?, exact(zero[axis].hi)?);
-        if lo >= *inner[axis].lo() && hi <= *inner[axis].hi() {
+        if lo > *inner[axis].lo() && hi < *inner[axis].hi() {
             held.push(Interval::new(lo, hi).expect("a box runs up"));
             continue;
         }
@@ -259,9 +262,18 @@ impl Search {
         if f.iter().copied().chain(domain).any(|e| size(e) > MAX_NODES) {
             return Err(too_big());
         }
-        let f = f.map(|e| without_exp_factor(&with_exp(e)));
+        let written = f.map(with_exp);
+        let f = [0, 1].map(|i| without_exp_factor(&written[i]));
         let mut tape = Tape::new(names);
-        let domain = domain.map(|e| tape.read(&with_exp(e))).transpose()?;
+        let mut domain: Vec<Slot> =
+            domain.map(|e| tape.read(&with_exp(e))).transpose()?.into_iter().collect();
+        // what is divided out may have no value somewhere: e^(ln x) is 0 nowhere, but
+        // isn't there for x < 0
+        for (written, f) in written.iter().zip(&f) {
+            if written != f {
+                domain.push(tape.read(written)?);
+            }
+        }
         let functions = [tape.read(&f[0])?, tape.read(&f[1])?];
         let first = tape.len();
         let mut jacobian = [[0; 2]; 2];
@@ -303,7 +315,7 @@ impl Search {
         self.run(x, 0, self.first);
         let mut whole = true;
         let mut smooth = true;
-        if let Some(at) = self.domain {
+        for &at in &self.domain {
             let v = self.values[at];
             if v.range.is_none() {
                 return Look::NoZero;
@@ -333,7 +345,7 @@ impl Search {
                 let v = self.values[at];
                 match v.range.and_then(|r| r.finite()) {
                     Some(span) if v.whole => *entry = span,
-                    Some(_) | None => return Look::Unknown(Stuck::Flat, None),
+                    Some(_) | None => return Look::Unknown(Stuck::Kink, None),
                 }
             }
         }
@@ -404,20 +416,20 @@ impl Search {
     /// Records that `cover` holds exactly one zero, in `zero`.
     fn keep(&mut self, cover: Box2, zero: Box2) -> Result<(), CantTell> {
         let zero = self.contract(zero);
-        for (i, other) in self.zeros.iter().enumerate() {
-            // one cover holding both boxes holds one zero
-            if within(zero, self.covers[i]) || within(*other, cover) {
-                // the same zero: the new region still holds no other
-                self.covers.push(cover);
-                self.zeros.push(*other);
-                return Ok(());
+        // a zero already known if one region that holds only one has both boxes
+        let known =
+            self.covers.iter().find(|&&(other, at)| within(zero, other) || within(self.zeros[at], cover));
+        let at = match known {
+            Some(&(_, at)) => at,
+            None => {
+                if self.zeros.iter().any(|other| meet(zero, *other).is_some()) {
+                    return Err(Cause::FlatRoot.into());
+                }
+                self.zeros.push(zero);
+                self.zeros.len() - 1
             }
-            if meet(zero, *other).is_some() {
-                return Err(Cause::FlatRoot.into());
-            }
-        }
-        self.covers.push(cover);
-        self.zeros.push(zero);
+        };
+        self.covers.push((cover, at));
         Ok(())
     }
 
@@ -429,7 +441,7 @@ impl Search {
             return Ok(());
         }
         let point = center.map(Span::point);
-        if self.covers.iter().any(|c| within(point, *c)) {
+        if self.covers.iter().any(|(c, _)| within(point, *c)) {
             return Ok(());
         }
         for shift in [32i64, 128, 1024, 1 << 14] {
@@ -457,7 +469,7 @@ impl Search {
             if looked > MAX_BOXES || self.spent_out() {
                 return Err(Cause::TooManyBoxes.into());
             }
-            let overlap = (clear..self.covers.len()).find_map(|i| Some((i, without(x, self.covers[i])?)));
+            let overlap = (clear..self.covers.len()).find_map(|i| Some((i, without(x, self.covers[i].0)?)));
             if let Some((i, parts)) = overlap {
                 boxes.extend(parts.into_iter().map(|p| (p, i + 1)));
                 continue;
@@ -493,14 +505,17 @@ impl Search {
     /// A region wider than `x`, around where its zero may be, that holds exactly one: for a
     /// zero on or near a side of `x`, which no amount of cutting brings inside a box.
     fn lay_around(&mut self, x: Box2, near: Box2) -> Option<(Box2, Box2)> {
-        // only where the operator has all but settled where the zero is
+        // where the operator has all but settled where the zero is, or the box is so small
+        // that it has nowhere else to be
         let settled =
             (0..2).all(|i| width(near[i]).mul(Dyadic::whole(4), true).is_some_and(|w| w <= width(x[i])));
-        if !settled {
+        let least = |i: usize| self.fine[i].mul(Dyadic::whole(1 << 10), true).unwrap_or(self.fine[i]);
+        if !settled && !(0..2).all(|i| width(x[i]) <= least(i)) {
             return None;
         }
         let center = [middle(near[0]), middle(near[1])];
-        let cover = around(center, [width(x[0]), width(x[1])])?;
+        let radius = [0, 1].map(|i| if settled { width(x[i]) } else { least(i) });
+        let cover = around(center, radius)?;
         match self.look(cover) {
             Look::OneZero(k) => Some((cover, k)),
             Look::NoZero | Look::Unknown(..) => None,

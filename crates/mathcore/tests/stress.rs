@@ -12,8 +12,9 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use mathcore::{
-    Canon, Integer, MAX_BITS, MAX_DEPTH, MAX_LEVELS, MAX_POLY_DEGREE, MAX_TRIG_POWER, ModP, Poly, Rational,
-    compile, contour_levels, depth, diff, free_vars, parse, parse_equation, simplify, size, substitute,
+    Canon, Integer, Interval, MAX_BITS, MAX_DEPTH, MAX_LEVELS, MAX_POLY_DEGREE, MAX_TRIG_POWER, ModP, Poly,
+    Rational, compile, contour_levels, depth, diff, free_vars, parse, parse_equation, simplify, size,
+    substitute, zeros_in,
 };
 
 /// Run `work` on a 1 MB stack; fail if it takes more than `seconds`.
@@ -2967,5 +2968,42 @@ fn a_long_chain_of_complex_constants_is_bounded() {
             true
         });
         assert!(finished, "{first}");
+    }
+}
+
+/// The proof of a plane's zeros (V2): many of them, curves of them, and the deepest
+/// expressions, each bounded and on half the stack.
+#[test]
+fn proving_the_zeros_of_a_plane_is_bounded_and_fits_half_the_stack() {
+    let square = |n: i128| Interval::new(Rational::integer(-n), Rational::integer(n)).unwrap();
+    let prove = move |f: mathcore::Expr, g: mathcore::Expr, n: i128| {
+        zeros_in([&f, &g], ["x", "y"], None, &[square(n), square(n)], &[square(n), square(n)], &[])
+            .map(|boxes| boxes.len())
+    };
+    // 17 × 17 zeros with no point to start from, more than the cap allows or all of them;
+    // thousands; a curve; a degenerate point; every value
+    for (f, g, n) in [
+        ("sin(x)", "sin(y)", 27),
+        ("sin(20*x)", "sin(20*y)", 10),
+        ("sin(x*y)", "cos(x*y)*x", 100),
+        ("(x - y)^2", "(x - y)^3", 10),
+        ("x^4", "y^4", 10),
+        ("0*x", "0*y", 10),
+        ("e^(e^(e^x)) - y", "ln(x)/sqrt(y)", 1000),
+    ] {
+        let (f, g) = (parse(f).unwrap(), parse(g).unwrap());
+        let found = on_stack(1 << 19, 120, move || prove(f, g, n));
+        if let Ok(count) = found {
+            assert!(count <= 17 * 17, "{count}");
+        }
+    }
+    for (name, make) in shapes() {
+        let text = deepest_accepted(make);
+        on_stack(1 << 19, 120, move || {
+            let f = parse(&text).unwrap();
+            let g = mathcore::Expr::var("y");
+            let _ = prove(f, g, 10);
+            assert!(!name.is_empty());
+        });
     }
 }

@@ -52,6 +52,7 @@ mod work_out;
 pub use cas::apart::{MAX_APART_DEGREE, apart};
 pub use cas::calculus::{diff, expand_calculus, hessian_det, substitute, substitute_all};
 pub use cas::canon::{Canon, expand};
+pub use cas::certify::plane::zeros_in;
 pub use cas::certify::{narrowed, roots_in};
 pub use cas::decimals::{decimal, long_decimals};
 pub use cas::factor::{PolyFactors, factor};

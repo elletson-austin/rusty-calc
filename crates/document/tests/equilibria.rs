@@ -334,3 +334,17 @@ fn long_points_and_eigenvalues_have_decimals_beside_them() {
     };
     assert_eq!(about[0].at, Some(vec!["-1.87939".to_string(), "0".to_string()]));
 }
+
+#[test]
+fn an_equilibria_search_says_all_or_none_only_when_it_is_proven() {
+    let lines = printed(&Session::default(), "equilibria(x' = y, y' = -sin(x) - y/5 + x/10)");
+    assert_eq!(lines.len(), 8, "{lines:?}");
+    assert_eq!(lines[0], "all the equilibria in -10 ≤ x ≤ 10, -10 ≤ y ≤ 10, approximate:");
+    let s = run(&["view xy", "range x 2 3"]);
+    assert_eq!(
+        printed(&s, "equilibria(x' = y - cos(x), y' = x - cos(y))"),
+        ["no equilibria in 2 ≤ x ≤ 3, -10 ≤ y ≤ 10"]
+    );
+    let lines = printed(&Session::default(), "equilibria(x' = y*cos(x*y) + 1/5, y' = x*cos(x*y))");
+    assert!(lines[0].contains("(not proven to be all: "), "{lines:?}");
+}
