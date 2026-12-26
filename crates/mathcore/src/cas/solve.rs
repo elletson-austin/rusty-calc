@@ -33,6 +33,7 @@ use std::cmp::Ordering;
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
 use crate::cas::cubic::cubic_roots;
+use crate::cas::decimals::with_decimals;
 use crate::cas::factor::{over_one_denominator, without_never_zero};
 use crate::cas::isolate::coefficients::{coefficients_of, is_zero, without_number};
 use crate::cas::isolate::{Isolated, isolate};
@@ -79,6 +80,10 @@ pub struct Solutions {
     /// the equation with that value put in and solved again, one level only (the answer of
     /// a case has none of its own). Printed after the answer: `for a = 0: no solutions`.
     pub cases: Vec<Case<Verdict<Solutions>>>,
+    /// Each root (real or not) printed with a decimal beside it, and that decimal
+    /// (`decimals.rs`): worked out once, since a row is set again every frame. `solve_equation`
+    /// fills it in; empty when no root is long.
+    pub decimals: Vec<(Expr, String)>,
 }
 
 /// What an answer says after the real roots of a power u^k = t it undid (`unlisted_non_real`).
@@ -88,7 +93,7 @@ pub const UNLISTED_NON_REAL: &str = "more roots in ℂ, not listed";
 /// proven; or can't tell, when no exact method solves it or it has approximate numbers (a
 /// numeric search may still answer, 7c). An error for bad input. See the module.
 pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Verdict<Solutions>> {
-    Stop::into_verdict(equation_solutions(lhs, rhs, x), judge)
+    Stop::into_verdict(equation_solutions(lhs, rhs, x).map(with_decimals), judge)
 }
 
 /// `solve_equation`, before it is a verdict: what a method that goes on with the roots
@@ -303,6 +308,7 @@ impl Solutions {
             not_real: false,
             unlisted_non_real: false,
             cases: Vec::new(),
+            decimals: Vec::new(),
         }
     }
 }

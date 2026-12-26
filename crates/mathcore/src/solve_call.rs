@@ -14,7 +14,7 @@ use crate::cas::words::{Piece, verdict_pieces};
 use crate::definitions::set::Definitions;
 use crate::exact::{Interval, Rational};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Expr, Var, format_number, free_vars};
+use crate::lang::expr::{BinOp, Expr, Var, format_number, free_vars, rounded_to_six};
 use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Proof, Rigour, Verdict};
 use crate::numeric::compile::compile;
 use crate::numeric::find_roots::{MAX_ROOTS, find_roots};
@@ -87,10 +87,6 @@ impl fmt::Display for NumericRoots {
 /// (a view's ends have all of an f64's digits).
 fn six_digits(value: f64) -> String {
     format_number(rounded_to_six(value))
-}
-
-fn rounded_to_six(value: f64) -> f64 {
-    format!("{value:.5e}").parse().unwrap_or(value)
 }
 
 /// `value` to ten significant digits, as short as it goes (`0.7390851332`, `-3`, `1e-20`).

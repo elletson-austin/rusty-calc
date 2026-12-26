@@ -37,6 +37,9 @@ fn piece_math(piece: &Piece, vectors: &BTreeSet<String>, parts: &mut Vec<Math>) 
             Math::atom(AtomKind::Relation, "="),
             from_expr(value, vectors),
         ])),
+        Piece::About(decimal) => {
+            parts.push(Math::row(vec![Math::atom(AtomKind::Relation, "≈"), words(decimal)]));
+        }
         Piece::Value(value) => parts.push(from_expr(value, vectors)),
         Piece::Zero(factor) => parts.extend([
             from_expr(factor, vectors),

@@ -12,6 +12,7 @@ pub(crate) mod calculus;
 pub(crate) mod canon;
 pub(crate) mod certify;
 pub(crate) mod cubic;
+pub(crate) mod decimals;
 pub(crate) mod enclose;
 pub(crate) mod factor;
 pub(crate) mod fraction_free;

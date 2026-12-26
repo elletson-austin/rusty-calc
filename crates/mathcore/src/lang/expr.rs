@@ -409,6 +409,11 @@ pub fn format_number(value: f64) -> String {
     }
 }
 
+/// `value` to six significant digits, as the point lists print theirs.
+pub(crate) fn rounded_to_six(value: f64) -> f64 {
+    format!("{value:.5e}").parse().unwrap_or(value)
+}
+
 pub(crate) fn to_text(expr: &Expr, parent_prec: u8) -> String {
     let wrap = |text: String, needs_parens: bool| if needs_parens { format!("({text})") } else { text };
     match expr {

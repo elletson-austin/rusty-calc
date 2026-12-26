@@ -8,6 +8,7 @@
 //! no real solutions; in ℂ: x = -i or x = i
 //! x = 3/(a + 1) {a + 1 ≠ 0}; for a = -1: no solutions
 //! x = 1 - y; y free
+//! x = 2*cos(8*pi/9) ≈ -1.87939 or …
 //! ```
 
 use std::fmt;
@@ -26,6 +27,8 @@ pub enum Piece {
     Words(String),
     /// `name = value`.
     Equals(String, Expr),
+    /// ` ≈ -1.87939` after a long root.
+    About(String),
     /// A value on its own: `every x {x ≠ 0}`'s `x {x ≠ 0}`.
     Value(Expr),
     /// `factor = 0`, a factor not solved exactly.
@@ -42,6 +45,7 @@ impl fmt::Display for Piece {
         match self {
             Piece::Words(words) => f.write_str(words),
             Piece::Equals(name, value) => write!(f, "{name} = {value}"),
+            Piece::About(decimal) => write!(f, " ≈ {decimal}"),
             Piece::Value(value) => value.fmt(f),
             Piece::Zero(factor) => write!(f, "{factor} = 0"),
             Piece::Whole(n) => write!(f, " {}", Condition::Integer(n.clone())),
@@ -72,14 +76,16 @@ pub fn verdict_pieces<T>(verdict: &Verdict<T>, found: fn(&T) -> Vec<Piece>) -> V
     }
 }
 
-/// The `name = value` of each, with the word `or` between.
-fn alternatives(name: &str, values: &[Expr]) -> Vec<Piece> {
+/// The `name = value` of each, with the word `or` between, and a long one's decimal after it.
+fn alternatives(name: &str, values: &[Expr], decimals: &[(Expr, String)]) -> Vec<Piece> {
     let mut pieces = Vec::new();
     for (i, value) in values.iter().enumerate() {
         if i > 0 {
             pieces.extend([Piece::Space, words("or"), Piece::Space]);
         }
         pieces.push(Piece::Equals(name.to_string(), value.clone()));
+        let own = decimals.iter().find(|(root, _)| root == value);
+        pieces.extend(own.map(|(_, decimal)| Piece::About(decimal.clone())));
     }
     pieces
 }
@@ -125,7 +131,7 @@ impl Solutions {
             return vec![words("every "), Piece::Value(Expr::guarded(Expr::var(x), conditions.clone()))];
         }
         // the real solutions: the roots, then the families, which share their whole number
-        let mut real = alternatives(x, &self.roots);
+        let mut real = alternatives(x, &self.roots, &self.decimals);
         if let Some(Expr::Guarded(_, own)) = self.families.first()
             && let Some(Condition::Integer(n)) = own.last()
         {
@@ -144,11 +150,11 @@ impl Solutions {
             if !real.is_empty() {
                 real.extend([Piece::Space, words("or"), Piece::Space]);
             }
-            real.extend(alternatives(x, &families));
+            real.extend(alternatives(x, &families, &[]));
             real.push(Piece::Whole(n.clone()));
         } else {
             // a family always ends in its whole number; one that doesn't is set as it stands
-            let others = alternatives(x, &self.families);
+            let others = alternatives(x, &self.families, &[]);
             if !real.is_empty() && !others.is_empty() {
                 real.extend([Piece::Space, words("or"), Piece::Space]);
             }
@@ -164,7 +170,7 @@ impl Solutions {
             };
             pieces.append(&mut real);
             pieces.push(words(lead));
-            pieces.extend(alternatives(x, &self.non_real));
+            pieces.extend(alternatives(x, &self.non_real, &self.decimals));
         } else if real.is_empty() && self.unsolved.is_empty() {
             pieces.push(words(if self.not_real { NO_REAL_SOLUTIONS } else { NO_SOLUTIONS }));
         } else {

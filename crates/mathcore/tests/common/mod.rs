@@ -185,6 +185,7 @@ pub fn solutions(
             not_real: proof == mathcore::Proof::NotReal,
             unlisted_non_real: false,
             cases: Vec::new(),
+            decimals: Vec::new(),
         },
         other => panic!("solving for {x}: {other:?}"),
     }

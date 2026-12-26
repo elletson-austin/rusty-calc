@@ -201,6 +201,11 @@ fn holds_on(condition: &Condition, p: Precision, env: Env) -> bool {
     }
 }
 
+/// What `name` stands for in `env`.
+fn named(env: Env, name: &str) -> Result<Interval, Fail> {
+    env.filter(|(n, _)| *n == name).map(|(_, range)| range.clone()).ok_or(Fail::Never)
+}
+
 /// An interval around the real value of `e`, or why there is none (a variable not in `env`, a
 /// function we have no enclosure for, a division that may be by 0, …: `Fail`).
 fn value(e: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
@@ -209,10 +214,10 @@ fn value(e: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
         Expr::Num(Number::Approx(_)) => Err(Fail::Never),
         Expr::Const(Constant::Pi) => maybe(p.pi()),
         Expr::Const(Constant::E) => maybe(p.exp(&Interval::point(Rational::ONE))),
-        Expr::Const(Constant::I) => Err(Fail::Never),
-        Expr::Var(v) => {
-            env.filter(|(name, _)| *name == v.as_str()).map(|(_, range)| range.clone()).ok_or(Fail::Never)
-        }
+        // i stands for a real number only where `decimals.rs` splits a + b*i; no variable has
+        // its name
+        Expr::Const(Constant::I) => named(env, Constant::I.name()),
+        Expr::Var(v) => named(env, v.as_str()),
         Expr::Neg(a) => Ok(value(a, p, env)?.neg()),
         Expr::Bin(op, a, b) => binary(*op, a, b, p, env),
         Expr::Call(f, a) => call(*f, &value(a, p, env)?, p),

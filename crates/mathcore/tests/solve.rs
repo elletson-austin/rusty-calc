@@ -531,24 +531,32 @@ fn cubic(args: &str) -> String {
 
 #[test]
 fn three_real_roots_of_a_cubic_are_cosines() {
-    assert_eq!(cubic("x^3 - 3*x + 1 = 0, x"), "x = 2*cos(8*pi/9) or x = 2*cos(4*pi/9) or x = 2*cos(2*pi/9)");
+    assert_eq!(
+        cubic("x^3 - 3*x + 1 = 0, x"),
+        "x = 2*cos(8*pi/9) ≈ -1.87939 or x = 2*cos(4*pi/9) ≈ 0.347296 or x = 2*cos(2*pi/9) ≈ 1.53209"
+    );
     assert_eq!(
         cubic("x^3 + 3*x^2 - 1 = 0, x"),
-        "x = -1 + 2*cos(8*pi/9) or x = -1 + 2*cos(4*pi/9) or x = -1 + 2*cos(2*pi/9)"
+        "x = -1 + 2*cos(8*pi/9) ≈ -2.87939 or x = -1 + 2*cos(4*pi/9) ≈ -0.652704 or \
+         x = -1 + 2*cos(2*pi/9) ≈ 0.532089"
     );
     assert_eq!(
         cubic("x^3 - 7*x^2 + 14*x - 7 = 0, x"),
-        "x = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 4*pi/3) or \
-         x = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 2*pi/3) or \
-         x = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3)"
+        "x = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 4*pi/3) ≈ 0.75302 or \
+         x = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 2*pi/3) ≈ 2.44504 or \
+         x = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3) ≈ 3.80194"
     );
     // among the other factors' roots, smallest first; guards on a cubic's root are decided
     assert_eq!(
         cubic("(x^3 - 3*x + 1)*(x - 1)*(x^2 - 2) = 0, x"),
-        "x = 2*cos(8*pi/9) or x = -sqrt(2) or x = 2*cos(4*pi/9) or x = 1 or x = sqrt(2) or x = 2*cos(2*pi/9)"
+        "x = 2*cos(8*pi/9) ≈ -1.87939 or x = -sqrt(2) ≈ -1.41421 or x = 2*cos(4*pi/9) ≈ 0.347296 or \
+         x = 1 or x = sqrt(2) ≈ 1.41421 or x = 2*cos(2*pi/9) ≈ 1.53209"
     );
     assert_eq!(cubic("(x^3 - 3*x + 1)/(x - 2) = 0, x"), cubic("x^3 - 3*x + 1 = 0, x"));
-    assert_eq!(cubic("(x^3 - 3*x + 1) {x > 0} = 0, x"), "x = 2*cos(4*pi/9) or x = 2*cos(2*pi/9)");
+    assert_eq!(
+        cubic("(x^3 - 3*x + 1) {x > 0} = 0, x"),
+        "x = 2*cos(4*pi/9) ≈ 0.347296 or x = 2*cos(2*pi/9) ≈ 1.53209"
+    );
     assert_eq!(
         solve("x^3*a - 3*x*a + a = 0, x").unwrap().to_string(),
         "x = 2*cos(8*pi/9) {a ≠ 0} or x = 2*cos(4*pi/9) {a ≠ 0} or x = 2*cos(2*pi/9) {a ≠ 0}; for a = 0: every x"
@@ -584,6 +592,34 @@ fn one_real_root_of_a_cubic_is_cardanos() {
         cubic("(x^3 - 2)*(x - 1) = 0, x"),
         "x = 1 or x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + sqrt(3)*i)/2"
     );
+}
+
+/// Which roots have a decimal beside them (decimals.rs), and that a root that isn't real has
+/// both its parts.
+#[test]
+fn long_roots_have_decimals_beside_them() {
+    let decimals = |args: &str| -> Vec<String> {
+        solve(args).unwrap().decimals.into_iter().map(|(_, decimal)| decimal).collect()
+    };
+    // short ones have none: a quadratic's, a root, a logarithm
+    for args in [
+        "x^2 - x - 1 = 0, x",
+        "123*x^2 - 4567*x + 891 = 0, x",
+        "x^2 + x + 5 = 0, x",
+        "x^3 = 2, x",
+        "2^x = 5, x",
+        "2*x = 1, x",
+    ] {
+        assert_eq!(decimals(args), [""; 0], "{args}");
+    }
+    assert_eq!(decimals("x^3 + x + 1 = 0, x"), ["-0.682328", "0.341164 - 1.16154i", "0.341164 + 1.16154i"]);
+    // beside a long one the others have theirs too, but not a fraction or ±i
+    assert_eq!(decimals("(x^2 + 1)*(x^3 - 3*x + 1)*(x^2 - 2)*(2*x - 1) = 0, x").len(), 5);
+    assert_eq!(decimals("(x^2 + 1)*(x^3 + x + 1) = 0, x").len(), 3);
+    // tiny beside the terms it is made of: the digits are still right
+    assert_eq!(decimals("x^3 + x - 1/1000000000 = 0, x")[0], "1e-9");
+    // none for a parameter's roots, nor for one with a condition
+    assert_eq!(decimals("(x^3 - 3*x + 1)*a = 0, x"), [""; 0]);
 }
 
 /// A cubic's root put back into the equation isn't seen to make it 0, so it is no special

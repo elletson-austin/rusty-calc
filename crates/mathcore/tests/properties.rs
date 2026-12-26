@@ -5489,3 +5489,53 @@ fn certified_part() -> impl Strategy<Value = String> {
         _ => format!("x*atan({k}*x)"),
     })
 }
+
+// ---- Decimals beside long roots (decimals.rs) ----
+
+/// `-1.87939` or `0.341164 - 1.16154i` read back as (real part, coefficient of i).
+fn read_decimal(text: &str) -> (f64, f64) {
+    let Some(rest) = text.strip_suffix('i') else { return (text.parse().unwrap(), 0.0) };
+    let Some((a, sign, b)) = rest
+        .split_once(" + ")
+        .map(|(a, b)| (a, 1.0, b))
+        .or_else(|| rest.split_once(" - ").map(|(a, b)| (a, -1.0, b)))
+    else {
+        return (0.0, rest.parse().unwrap());
+    };
+    (a.parse().unwrap(), sign * b.parse::<f64>().unwrap())
+}
+
+proptest! {
+    /// Every root of a cubic that isn't a fraction and is written long has a decimal, and the
+    /// polynomial changes by no more there than six digits of the root allow.
+    #[test]
+    fn decimals_beside_a_cubics_roots_are_its_roots(
+        c in (-30i64..31, -30i64..31, -30i64..31, prop::sample::select(vec![-7i64, -2, -1, 1, 3, 12])),
+    ) {
+        let (c0, c1, c2, c3) = c;
+        let f = parse(&format!("({c3})*x^3 + ({c2})*x^2 + ({c1})*x + ({c0})")).unwrap();
+        let found = common::solutions(solve_equation(&f, &Expr::int(0), "x"), "x");
+        let long = |root: &Expr, nodes: usize| mathcore::size(root) >= nodes;
+        for (roots, nodes) in [(&found.roots, 8), (&found.non_real, 16)] {
+            for root in roots.iter().filter(|root| long(root, nodes)) {
+                prop_assert!(found.decimals.iter().any(|(r, _)| r == root), "{f}: {root} has none");
+            }
+        }
+        let mul = |a: (f64, f64), b: (f64, f64)| (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0);
+        let at = |c: [i64; 4], z: (f64, f64)| c.iter().fold((0.0, 0.0), |sum, &c| {
+            let up = mul(sum, z);
+            (up.0 + c as f64, up.1)
+        });
+        for (root, decimal) in &found.decimals {
+            let z = read_decimal(decimal);
+            let value = at([c3, c2, c1, c0], z);
+            let slope = at([0, 3 * c3, 2 * c2, c1], z);
+            let size = z.0.hypot(z.1);
+            // half a unit in the sixth digit of each part, times |f′|, and the curve's bend
+            let off = 1e-5 * size;
+            let bend = off * off * (3.0 * (c3 as f64).abs() * size + (c2 as f64).abs() + 1.0) * 2.0;
+            let allowed = off * slope.0.hypot(slope.1) + bend + 1e-9;
+            prop_assert!(value.0.hypot(value.1) <= allowed, "{f}: {root} ≈ {decimal}: f there is {value:?}");
+        }
+    }
+}
