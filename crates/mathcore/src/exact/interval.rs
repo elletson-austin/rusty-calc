@@ -105,7 +105,6 @@ impl Interval {
         Interval { lo: self.lo.clone().max(other.lo.clone()), hi: self.hi.clone().max(other.hi.clone()) }
     }
 
-    /// Whether no whole number is in it: the largest one that isn't over `hi` is under `lo`.
     /// ⌊a⌋: the whole numbers below the two ends (it jumps between them).
     #[must_use]
     pub fn floor(&self) -> Option<Interval> {
@@ -119,6 +118,7 @@ impl Interval {
         Interval { lo: of(&self.lo), hi: of(&self.hi) }
     }
 
+    /// Whether no whole number is in it: the largest one that isn't over `hi` is under `lo`.
     #[must_use]
     pub fn holds_no_whole_number(&self) -> bool {
         self.hi.floor().is_some_and(|whole| Rational::from(whole) < self.lo)
