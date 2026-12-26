@@ -374,3 +374,50 @@ there, it may have no value there, a zero of the denominator, no interval rule, 
   work limit (`MAX_WORK`) stops hostile ones by about 150 ms. Debug is 5–8 times that.
 - A quotient writes parts twice, so nested sums of quotients doubled at every level (the
   stress test ran out of memory before `fraction` was bounded).
+
+## V1 at a domain's edge, as built (2026-12-25)
+
+A function whose domain ends inside the range is now proven where it can be:
+`solve(ln(x) = cos(x), x, -10, 10)`, `sqrt(x) = cos(x)`, `ln(x) = x - 2`, `x^x = 2`,
+`sqrt(4 - x^2) = e^x/2`, `x*ln(x) = 1` and `acos(x) = x` all say "all the roots in …".
+
+**What it does.** A box over the edge has no interval (`Fail::Maybe`), and halving never
+ended. `certify` now also asks `enclose::zeros_inside` (`cas/enclose/inside.rs`), which
+reads f on the part of the box inside the domain. Its three answers are: f has no value
+there, f isn't 0 where it has one, or it may be. The first two discard the box. It never
+says f is defined, so `over`, `holds_between`, `sign` and `is_defined` mean what they did.
+A root is still only proven in a box where f has a value and a derivative all over.
+
+**Its own bounds type.** ln near 0 has an infinite end. `Interval` stays finite, since its
+rounding and arithmetic (and `decimals.rs`, the guards) assume it; the bounds that may be
+infinite are private to `inside.rs`.
+
+**What it reads.**
+
+- A logarithm, square root, asin or acos is taken of the part of its argument inside its
+  domain. 1/a is taken of the part of a that isn't 0.
+- Where `ln x` or `√x` (of the variable itself) is anywhere in f, the box is first cut to
+  x ≥ 0: x·ln x over [−a, b] is then bounded above.
+- aᵇ is e^(b·ln a) for a > 0, then 0 or 1 at a = 0, then the whole powers for a < 0
+  (x^x has values at −1, −2, …). When a is the variable, b is read only where a has that
+  sign, so x^x stays bounded near 0.
+
+**Also enclosed now:** cbrt, floor, ceil and sign (`enclose::call`). A box holding a jump
+of floor, ceil or sign, or a zero of cbrt's argument, is never taken to hold a proven root.
+
+**What it leaves** (all "can't tell", "roots found in …"):
+
+- A root on the edge (`sqrt(x) = x*cos(x)` at 0, `asin(x) = pi/2`), or at a point where
+  only isolated values exist (`x^x = 1/4` at −2).
+- −∞ + ∞ beside an edge (`ln(x) + 1/x = 3`), and 0·∞ where the other side reaches 0
+  (`x*ln(x) = -1/5`: x·ln x has no lower bound to intervals beside 0). A bound that knows
+  x·ln x → 0, or the mean value form on one-sided boxes, would be needed.
+- A jump from one side of 0 to the other (`floor(x) = x - 1/2`): no root there, but the
+  bounds hold 0 at every width.
+- An edge of `ln(x - c)` or `√(x − c)` is read on the part inside, but the box itself is
+  only cut to the domain for the bare variable.
+- gamma, erf and the inverse functions besides asin, acos, atan.
+
+**Found.** The examples take 2–15 ms each (release, exact attempt and scan included).
+Intervals are only as good as their soundness, which `inside.rs`'s test checks function by
+function against `f64` at points by each edge.
