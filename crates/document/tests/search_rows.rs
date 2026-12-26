@@ -251,3 +251,15 @@ fn a_curve_of_critical_points_is_said_not_listed() {
         assert!(said(call).ends_with("(x, y) = (0, 0), z = 0: test fails"), "{}", said(call));
     }
 }
+
+/// A range proven empty is that range's answer: the row searches again when the view moves.
+#[test]
+fn a_range_proven_empty_follows_the_view() {
+    let (doc, ids) = build(&["solve(x^5 - x - 1 = 0, x)", "solve(x^5 - x - 50000 = 0, x)"]);
+    let seen = doc.seeing([(2.0, 3.0); 3]);
+    let said = |i: usize| format!("{:?}", seen.display_of(ids[i]));
+    assert!(said(0).contains("NoneInRange(\"2 ≤ x ≤ 3\")"), "{}", said(0));
+    let moved = seen.seeing([(1.0, 2.0); 3]);
+    let after = format!("{:?}", moved.display_of(ids[0]));
+    assert!(after.contains("all: true"), "{after}");
+}
