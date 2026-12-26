@@ -7,10 +7,11 @@
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
 use crate::cas::simplify::{decided, simplify};
-use crate::cas::solve::{Solutions, unguarded};
+use crate::cas::solve::{Solutions, still_open, unguarded};
 use crate::exact::{Integer, Rational};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, free_vars};
 use crate::lang::number::Number;
+use crate::lang::verdict::Stopped;
 
 /// `from` added to `into`, both of one equation's unknown: the union of what they list.
 /// `None` when it can't be told whether two entries are the same.
@@ -225,4 +226,48 @@ fn in_a_family(root: &Expr, families: &[Expr]) -> Option<bool> {
         }
     }
     Some(false)
+}
+
+/// Joined answers where the whole equation is defined, with what's still open there beside
+/// each root; `None` for an answer that can't be checked this way.
+pub(crate) fn within(mut found: Solutions, x: &str, conditions: &[Condition]) -> Stopped<Option<Solutions>> {
+    if found.everything.is_some() {
+        found.everything = Some(conditions.to_vec());
+        return Ok(Some(found));
+    }
+    let checked = |roots: Vec<Expr>, family: bool| -> Stopped<Option<Vec<Expr>>> {
+        let mut kept = Vec::new();
+        for root in roots {
+            let (value, mut own) = unguarded(root);
+            // a family's `{n in Z}` stays last
+            let (integer, n) = match (family, own.pop()) {
+                (true, Some(Condition::Integer(Expr::Var(n)))) => {
+                    (Some(Condition::Integer(Expr::Var(n.clone()))), Some(n.to_string()))
+                }
+                (true, _) => return Ok(None),
+                (false, last) => {
+                    own.extend(last);
+                    (None, None)
+                }
+            };
+            let Some(open) = still_open(conditions, x, &value, n.as_deref())? else { continue };
+            for condition in open {
+                if !own.contains(&condition) {
+                    own.push(condition);
+                }
+            }
+            own.extend(integer);
+            kept.push(Expr::guarded(value, own));
+        }
+        Ok(Some(kept))
+    };
+    let Some(roots) = checked(std::mem::take(&mut found.roots), false)? else { return Ok(None) };
+    let Some(families) = checked(std::mem::take(&mut found.families), true)? else { return Ok(None) };
+    // a root that isn't real, dropped or kept, is a root in ℂ all the same
+    found.not_real |= !found.non_real.is_empty();
+    let Some(non_real) = checked(std::mem::take(&mut found.non_real), false)? else { return Ok(None) };
+    found.roots = roots;
+    found.families = families;
+    found.non_real = non_real;
+    Ok(Some(found))
 }

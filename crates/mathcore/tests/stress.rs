@@ -2879,3 +2879,34 @@ fn rationalized_roots_at_the_bounds() {
         let _ = on_small_stack(60, move || parse(&line).is_ok());
     }
 }
+
+#[test]
+fn what_c4n_left_is_bounded() {
+    // multiples of an angle, powers and products past what's read, and at the limits
+    let many: Vec<String> = (1..40).map(|k| format!("(ln(x) - {k})")).collect();
+    let waves: Vec<String> = (1..13).map(|k| format!("sin({k}*x)")).collect();
+    let cases = [
+        "solve(sin(12*x)^5 + cos(x) = 0, x)".to_string(),
+        "solve(sin(12*x) = sin(x), x)".to_string(),
+        "solve(sin(1000000*x) = sin(x), x)".to_string(),
+        "solve(sin(x)^100000 = sin(2*x), x)".to_string(),
+        "solve(4^(1000*x) - 2^x - 1 = 0, x)".to_string(),
+        "solve((2^200)^x - 2^x - 1 = 0, x)".to_string(),
+        "solve((2^300)^x + 2^x = 1, x)".to_string(),
+        "solve(ln(x)^100000 = ln(x), x)".to_string(),
+        "solve(tan(x)^999 = tan(x) + 1, x)".to_string(),
+        "solve(x^1000 - 3x^500 + 1 = 0, x)".to_string(),
+        "solve(x^999 - 3x^666 + x^333 + 1 = 0, x)".to_string(),
+        format!("solve({} = 0, x)", many.join("*")),
+        format!("solve({} = 0, x)", waves.join("*")),
+        format!("solve({} = 0, x)", waves.join(" + ")),
+        format!("solve(x*sin({}x{})*ln(x) = 0, x)", "sqrt(".repeat(40), ")".repeat(40)),
+    ];
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}

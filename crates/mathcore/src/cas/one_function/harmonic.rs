@@ -22,12 +22,7 @@ use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, free_vars};
 use crate::lang::verdict::Stopped;
 
 /// f = Σ e·sⁱ·cʲ = 0 solved when it is a·s + b·c = d.
-pub(super) fn harmonic(
-    f: &Coefficients,
-    v: &Expr,
-    x: &str,
-    conditions: &[Condition],
-) -> Stopped<Option<Solutions>> {
+pub(super) fn harmonic(f: &Coefficients, v: &Expr, x: &str) -> Stopped<Option<Solutions>> {
     if f.keys().any(|at| !matches!(at, (1, 0) | (0, 1) | (0, 0)))
         || f.values().any(|e| !free_vars(e).is_empty())
     {
@@ -41,7 +36,7 @@ pub(super) fn harmonic(
     // a·s + b·c = 0: tan(v) = −b/a
     let Some(c) = f.get(&(0, 0)) else {
         let terms = vec![(1, a.clone()), (0, b.clone())];
-        return solved_in_t(&InT::new(Expr::call(Func::Tan, v.clone()), x, terms), x, conditions);
+        return solved_in_t(&InT::new(Expr::call(Func::Tan, v.clone()), x, terms), x, &[]);
     };
     // with a > 0: a·s + b·c = d
     let turned = |e: &Expr| {
@@ -61,7 +56,7 @@ pub(super) fn harmonic(
     if gap == Ordering::Greater
         && let Some((first, second)) = at_an_axis(&a, &b, &d, &phi)
     {
-        return families(v, [first, second], x, conditions);
+        return families(v, [first, second], x);
     }
     let ratio = if gap == Ordering::Equal {
         // d/R = ±1 exactly, however R is written
@@ -74,9 +69,8 @@ pub(super) fn harmonic(
     let mut solutions = Solutions::none(x);
     solutions.not_real = found.not_real;
     solutions.unlisted_non_real = found.unlisted_non_real;
-    let mut checked = conditions.to_vec();
-    checked.append(&mut found.guards);
-    take_cases(found, x, &checked, &[], &mut solutions)?;
+    let guards = std::mem::take(&mut found.guards);
+    take_cases(found, x, &guards, &[], &mut solutions)?;
     Ok(Some(solutions))
 }
 
@@ -112,7 +106,7 @@ fn at_an_axis(a: &Expr, b: &Expr, d: &Expr, phi: &Expr) -> Option<(Expr, Expr)> 
 }
 
 /// x from v = value + 2πn, for each of `values`.
-fn families(v: &Expr, values: [Expr; 2], x: &str, conditions: &[Condition]) -> Stopped<Option<Solutions>> {
+fn families(v: &Expr, values: [Expr; 2], x: &str) -> Stopped<Option<Solutions>> {
     let n = if x == "n" { "k" } else { "n" };
     let turn =
         Expr::bin(BinOp::Mul, Expr::bin(BinOp::Mul, Expr::int(2), Expr::Const(Constant::Pi)), Expr::var(n));
@@ -128,9 +122,8 @@ fn families(v: &Expr, values: [Expr; 2], x: &str, conditions: &[Condition]) -> S
         found.integer = Some(n.to_string());
         solutions.not_real |= found.not_real;
         solutions.unlisted_non_real |= found.unlisted_non_real;
-        let mut checked = conditions.to_vec();
-        checked.append(&mut found.guards);
-        take_cases(found, x, &checked, &[], &mut solutions)?;
+        let guards = std::mem::take(&mut found.guards);
+        take_cases(found, x, &guards, &[], &mut solutions)?;
     }
     Ok(Some(solutions))
 }

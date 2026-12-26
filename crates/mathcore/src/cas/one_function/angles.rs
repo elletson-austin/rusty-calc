@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use crate::cas::canon::{Canon, expand};
-use crate::cas::join::join;
+use crate::cas::join::{join, within};
 use crate::cas::one_function::harmonic::harmonic;
 use crate::cas::one_function::{Atom, InT, Term, multiples, solved_in_t, times};
 use crate::cas::solve::Solutions;
@@ -40,7 +40,9 @@ type Wave = BTreeMap<(u8, u32), Rational>;
 /// `None` when it isn't that, or what's left has no method.
 pub(super) fn by_angles(terms: &[Term], x: &str, conditions: &[Condition]) -> Stopped<Option<Solutions>> {
     let Some((v, f)) = in_sine_and_cosine(terms) else { return Ok(None) };
-    by_factors(f, &v, x, conditions)
+    // solved as if defined everywhere, and the domain checked once on the joined answer
+    let Some(found) = by_factors(f, &v, x)? else { return Ok(None) };
+    within(found, x, conditions)
 }
 
 /// v, and the equation's coefficient at each sⁱ·cʲ, those that are 0 left out.
@@ -159,21 +161,16 @@ fn multiply(a: &Wave, b: &Wave) -> Option<Wave> {
 }
 
 /// P(c) + s·Q(c) = 0 solved, taking factors s and c off while there is no single method.
-fn by_factors(
-    mut f: Coefficients,
-    v: &Expr,
-    x: &str,
-    conditions: &[Condition],
-) -> Stopped<Option<Solutions>> {
+fn by_factors(mut f: Coefficients, v: &Expr, x: &str) -> Stopped<Option<Solutions>> {
     let mut solutions = Solutions::none(x);
     if f.is_empty() {
-        solutions.everything = Some(conditions.to_vec());
+        solutions.everything = Some(Vec::new());
         return Ok(Some(solutions));
     }
     // each factor taken off lowers the degree: at most that many rounds
     for _ in 0..=MAX_WAVE_DEGREE {
         if let Some(t) = as_one_function(&f, v, x) {
-            let Some(found) = solved_in_t(&t, x, conditions)? else { return Ok(None) };
+            let Some(found) = solved_in_t(&t, x, &[])? else { return Ok(None) };
             return Ok(join(&mut solutions, found).map(|()| solutions));
         }
         let (factor, rest) = if f.keys().all(|&(_, j)| j > 0) {
@@ -181,11 +178,11 @@ fn by_factors(
         } else if let Some(rest) = without_sine(&f) {
             (Func::Sin, rest)
         } else {
-            let Some(found) = harmonic(&f, v, x, conditions)? else { return Ok(None) };
+            let Some(found) = harmonic(&f, v, x)? else { return Ok(None) };
             return Ok(join(&mut solutions, found).map(|()| solutions));
         };
         let zero = InT::new(Expr::call(factor, v.clone()), x, vec![(1, Expr::int(1))]);
-        let Some(found) = solved_in_t(&zero, x, conditions)? else { return Ok(None) };
+        let Some(found) = solved_in_t(&zero, x, &[])? else { return Ok(None) };
         if join(&mut solutions, found).is_none() {
             return Ok(None);
         }

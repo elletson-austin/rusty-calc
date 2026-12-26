@@ -5947,3 +5947,167 @@ proptest_divided! { 4;
         prop_assert!((got - expected).abs() <= 1e-5 * (1.0 + expected.abs()), "{} → {}: {} vs {}", text, found, got, expected);
     }
 }
+
+// ---- What C4n left (c4-solving.md, "What C4n left") ----
+
+/// Solve `text` = 0: every listed root and family member (n = −30..=30) makes it hold, and
+/// when nothing is left unsolved, every root in [−7, 7] that a scan finds (a change of sign
+/// between two points where it's small) is listed. `planted` are roots it must list.
+fn solve_lists_the_roots(text: &str, planted: &[f64]) -> Result<(), TestCaseError> {
+    let f = parse(text).unwrap();
+    let answer = solve_equation(&f, &Expr::int(0), "x");
+    // "can't tell" claims nothing
+    if matches!(answer, Ok(mathcore::Verdict::CantTell(_))) {
+        return Ok(());
+    }
+    let found = common::solutions(answer, "x");
+    let held = common::roots_hold(&found, &f);
+    prop_assert!(held.is_ok(), "{text}: {found}: {held:?}");
+    if found.everything.is_some() {
+        return Ok(());
+    }
+    let values: Vec<f64> = common::root_values(&found, 30, false).into_iter().map(|(_, v)| v).collect();
+    let listed = |x: f64, within: f64| values.iter().any(|v| (v - x).abs() < within * (1.0 + x.abs()));
+    for &x in planted {
+        prop_assert!(listed(x, 1e-6), "{text}: {found} misses the planted {x}");
+    }
+    if !found.unsolved.is_empty() {
+        return Ok(());
+    }
+    let g = compile(&f, &["x"]).unwrap();
+    let step = 14.0 / 4001.0;
+    for i in 0..4001 {
+        let (mut lo, mut hi) = (-7.0 + f64::from(i) * step, -7.0 + f64::from(i + 1) * step);
+        let (a, b) = (g.eval(&[lo]), g.eval(&[hi]));
+        if a.is_nan() || b.is_nan() || a.signum() == b.signum() {
+            continue;
+        }
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if g.eval(&[mid]).signum() == a.signum() {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        // not a pole
+        if g.eval(&[lo]).abs() < 1e-6 {
+            // the scan finds a triple root only to about its cube root of the rounding
+            prop_assert!(listed(lo, 1e-4), "{text}: {found} misses {lo}");
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    /// Bases that are powers of one number: planted as a polynomial in 2^x, written with
+    /// 2^x, 4^x and 8^x.
+    #[test]
+    fn solve_finds_planted_roots_in_powers_of_two(
+        roots in prop::collection::btree_set(-2i64..5, 1..4),
+        other in -3i64..4,
+    ) {
+        let roots: Vec<i64> = roots.into_iter().collect();
+        // t = 2^x at 2^r, and one more t that may be negative
+        let mut ts: Vec<i64> = roots.iter().map(|r| 1i64 << (r + 2)).collect();
+        ts.push(other);
+        let c = with_roots(&ts);
+        // t stands for 4·2^x = 2^(x+2)
+        let name = ["1", "2^(x+2)", "4^(x+2)", "8^(x+2)", "4^(x+2)*4^(x+2)"];
+        let text = written(&c, |i| name[i].to_string());
+        let planted: Vec<f64> = roots.iter().map(|r| *r as f64).collect();
+        solve_lists_the_roots(&text, &planted)?;
+    }
+
+    /// A polynomial in tan(x) or ln(x) with planted values.
+    #[test]
+    fn solve_finds_planted_roots_in_tan_and_ln(
+        ts in prop::collection::btree_set(-3i64..4, 1..4),
+        tan in any::<bool>(),
+    ) {
+        let ts: Vec<i64> = ts.into_iter().collect();
+        let name = if tan { "tan(x)" } else { "ln(x)" };
+        let text = written(&with_roots(&ts), |i| format!("{name}^{i}"));
+        let planted: Vec<f64> = ts.iter().map(|&t| if tan { (t as f64).atan() } else { (t as f64).exp() }).collect();
+        solve_lists_the_roots(&text, &planted)?;
+    }
+
+    /// Sines and cosines of several multiples of x: what holds is listed.
+    #[test]
+    fn solve_lists_every_root_of_multiple_angles(
+        k in 2i64..5,
+        (a, b) in (-2i64..3, -2i64..3),
+        (first, second) in (any::<bool>(), any::<bool>()),
+        c in -1i64..2,
+    ) {
+        let name = |sine: bool| if sine { "sin" } else { "cos" };
+        let text = format!("({a})*{}({k}*x) + ({b})*{}(x) + ({c})", name(first), name(second));
+        solve_lists_the_roots(&text, &[])?;
+        // all in cos(x) is one polynomial: never "can't tell"
+        if !first && !second {
+            let answer = solve_equation(&parse(&text).unwrap(), &Expr::int(0), "x");
+            prop_assert!(!matches!(answer, Ok(mathcore::Verdict::CantTell(_))), "{text}");
+        }
+    }
+
+    /// Two factors in different multiples of x.
+    #[test]
+    fn solve_lists_every_root_of_two_waves(
+        (j, k) in (1i64..4, 1i64..4),
+        (first, second) in (any::<bool>(), any::<bool>()),
+        (p, q) in (-1i64..2, -1i64..2),
+    ) {
+        let name = |sine: bool| if sine { "sin" } else { "cos" };
+        let text = format!("({}({j}*x) - ({p}))*({}({k}*x) - ({q})/2)", name(first), name(second));
+        solve_lists_the_roots(&text, &[])?;
+    }
+
+    /// a·sin(x) + b·cos(x) = c.
+    #[test]
+    fn solve_lists_every_root_of_a_sin_and_a_cos(
+        a in prop::sample::select(vec![-5i64, -4, -3, -2, -1, 1, 2, 3, 4, 5]),
+        b in prop::sample::select(vec![-5i64, -4, -3, -2, -1, 1, 2, 3, 4, 5]),
+        c in -7i64..8,
+    ) {
+        let text = format!("({a})*sin(x) + ({b})*cos(x) - ({c})");
+        solve_lists_the_roots(&text, &[])?;
+        let f = parse(&text).unwrap();
+        let found = common::solutions(solve_equation(&f, &Expr::int(0), "x"), "x");
+        prop_assert_eq!(found.families.is_empty(), c * c > a * a + b * b, "{}: {}", text, found);
+        // c = 0 is tan(x) = −b/a, one family of period π
+        let families = if c == 0 { 1 } else if c * c < a * a + b * b { 2 } else { usize::from(c * c == a * a + b * b) };
+        prop_assert_eq!(found.families.len(), families, "{}: {}", text, found);
+    }
+
+    /// Factors in x, ln, e^x, sin with planted roots.
+    #[test]
+    fn solve_finds_planted_roots_in_products(
+        parts in prop::sample::subsequence(
+            vec![("x", Some(0.0)), ("x - 2", Some(2.0)), ("ln(x) - 1", Some(std::f64::consts::E)),
+                 ("e^x - 3", Some(1.098_612_288_668_109_8)), ("sin(x)", None), ("ln(x)", Some(1.0)),
+                 ("x + 3", Some(-3.0)), ("cos(x) - 1", None), ("e^x + 1", None)],
+            2..4,
+        ),
+    ) {
+        let text: Vec<String> = parts.iter().map(|(p, _)| format!("({p})")).collect();
+        let text = text.join("*");
+        // a root of one factor where the whole is defined
+        let ln = text.contains("ln(x)");
+        let planted: Vec<f64> = parts.iter().filter_map(|(_, r)| *r).filter(|&r| !ln || r > 0.0).collect();
+        solve_lists_the_roots(&text, &planted)?;
+    }
+
+    /// g(x^k) for a g of degree 2 or 3.
+    #[test]
+    fn solve_finds_the_roots_of_a_polynomial_in_a_power(
+        (low, middle, high) in (1i64..7, prop::collection::vec(-6i64..7, 1..3), 1i64..7),
+        (below, above) in (any::<bool>(), any::<bool>()),
+        k in 2usize..5,
+    ) {
+        let c: Vec<i64> = [vec![if below { -low } else { low }], middle, vec![if above { -high } else { high }]]
+            .concat();
+        let text = written(&c, |i| format!("x^{}", i * k));
+        // (g(x^k) may split into factors that are no polynomial in a power: listed unsolved)
+        solve_lists_the_roots(&text, &[])?;
+    }
+}

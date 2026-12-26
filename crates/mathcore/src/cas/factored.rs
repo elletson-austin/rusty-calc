@@ -6,11 +6,11 @@
 
 use crate::cas::canon::Canon;
 use crate::cas::fraction_free::{canon_of, polynomials};
-use crate::cas::join::join;
+use crate::cas::join::{join, within};
 use crate::cas::mfactor::{MAX_VARS, low_degree_factors};
 use crate::cas::mpoly::MPoly;
 use crate::cas::simplify::decided;
-use crate::cas::solve::{Solutions, decided_simplified, solve_unsplit, still_open, unguarded};
+use crate::cas::solve::{Solutions, decided_simplified, solve_unsplit};
 use crate::exact::Rational;
 use crate::lang::expr::{Condition, Expr, free_vars};
 use crate::lang::verdict::{Stop, Stopped};
@@ -59,7 +59,6 @@ pub(crate) fn by_factors(top: &Canon, x: &str, conditions: &[Condition]) -> Stop
         if nothing && free_vars(&factor).iter().any(|v| v != x) {
             return Ok(None);
         }
-        let Some(found) = in_domain(found, x, conditions)? else { return Ok(None) };
         if join(&mut solutions, found).is_none() {
             return Ok(None);
         }
@@ -67,7 +66,8 @@ pub(crate) fn by_factors(top: &Canon, x: &str, conditions: &[Condition]) -> Stop
     if !solved {
         return Ok(None);
     }
-    Ok(Some(solutions))
+    // the domain is checked once, on what's joined: the same condition at every root
+    within(solutions, x, conditions)
 }
 
 /// The different factors of `top` read as a polynomial in its atoms (x, ln(x), e^x, …),
@@ -139,48 +139,4 @@ fn split(p: &MPoly) -> Option<Vec<MPoly>> {
 /// The degrees in all the atoms added up.
 fn degree(p: &MPoly) -> u32 {
     (0..p.vars()).map(|j| p.degree_in(j)).sum()
-}
-
-/// A factor's answer where the whole equation is defined, with what's still open there
-/// beside each root; `None` for an answer that can't be checked this way.
-fn in_domain(mut found: Solutions, x: &str, conditions: &[Condition]) -> Stopped<Option<Solutions>> {
-    if found.everything.is_some() {
-        found.everything = Some(conditions.to_vec());
-        return Ok(Some(found));
-    }
-    let checked = |roots: Vec<Expr>, family: bool| -> Stopped<Option<Vec<Expr>>> {
-        let mut kept = Vec::new();
-        for root in roots {
-            let (value, mut own) = unguarded(root);
-            // a family's `{n in Z}` stays last
-            let (integer, n) = match (family, own.pop()) {
-                (true, Some(Condition::Integer(Expr::Var(n)))) => {
-                    (Some(Condition::Integer(Expr::Var(n.clone()))), Some(n.to_string()))
-                }
-                (true, _) => return Ok(None),
-                (false, last) => {
-                    own.extend(last);
-                    (None, None)
-                }
-            };
-            let Some(open) = still_open(conditions, x, &value, n.as_deref())? else { continue };
-            for condition in open {
-                if !own.contains(&condition) {
-                    own.push(condition);
-                }
-            }
-            own.extend(integer);
-            kept.push(Expr::guarded(value, own));
-        }
-        Ok(Some(kept))
-    };
-    let Some(roots) = checked(std::mem::take(&mut found.roots), false)? else { return Ok(None) };
-    let Some(families) = checked(std::mem::take(&mut found.families), true)? else { return Ok(None) };
-    // a root that isn't real, dropped or kept, is a root in ℂ all the same
-    found.not_real |= !found.non_real.is_empty();
-    let Some(non_real) = checked(std::mem::take(&mut found.non_real), false)? else { return Ok(None) };
-    found.roots = roots;
-    found.families = families;
-    found.non_real = non_real;
-    Ok(Some(found))
 }
