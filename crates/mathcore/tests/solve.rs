@@ -637,15 +637,17 @@ fn cubic_in_a(args: &str) -> String {
     solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}")).to_string()
 }
 
-/// `eigen` takes no cubic-formula roots: put back into A − λI nothing sees them make an
-/// entry 0, and this block matrix's eigenvectors came out as zero vectors.
+/// `eigen` takes the cubic formula's roots: it finds the vectors modulo the cubic, so none
+/// comes out as a zero vector, which putting a root into A − λI gave for this block matrix.
 #[test]
-fn eigen_leaves_a_cubic_unsolved() {
+fn eigen_takes_a_cubics_roots_with_their_vectors() {
     let block = "eigen([[2,1,0,0],[1,2,1,0],[0,1,3,0],[0,0,0,5]])";
     let answer = mathcore::eigen_call(block, &Definitions::default()).unwrap().unwrap();
     let found = answer.into_found().unwrap();
-    assert_eq!(found.pairs.len(), 1, "{found}");
-    assert!(found.to_string().ends_with("not solved exactly: lambda^3 - 7*lambda^2 + 14*lambda - 7 = 0"));
+    assert_eq!(found.pairs.len(), 4, "{found}");
+    for line in found.lines().unwrap() {
+        assert!(line.directions.iter().all(|v| v.iter().any(|x| x.abs() > 0.1)), "{found}");
+    }
 }
 
 /// C4n: a polynomial in one function of x is solved for that function first. Each root,

@@ -118,13 +118,13 @@ impl<'a> Factors<'a> {
                 open.push(at);
             }
         }
-        match open[..] {
-            [at] => Ok(at),
-            _ => Err(CantTell::outside_scope(
+        let [at] = open[..] else {
+            return Err(CantTell::outside_scope(
                 "eigen: couldn't tell which factor of the characteristic polynomial an eigenvalue is a root of",
             )
-            .into()),
-        }
+            .into());
+        };
+        Ok(at)
     }
 
     /// The null space of A − λI modulo `f`, each basis vector in the ways it can be written.

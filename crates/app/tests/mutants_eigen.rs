@@ -55,6 +55,8 @@ fn pairs_vectors_and_complex_values_are_separated() {
 
 #[test]
 fn an_unsolved_factor_stands_alone_without_a_separator() {
-    let shown = eigen("[[0, 0, 1], [1, 0, 1], [0, 1, 0]]");
+    // λ⁵ − λ − 1
+    let shown =
+        eigen("[[0, 0, 0, 0, 1], [1, 0, 0, 0, 1], [0, 1, 0, 0, 0], [0, 0, 1, 0, 0], [0, 0, 0, 1, 0]]");
     assert!(shown.starts_with("eigenA=not solved exactly: ") && shown.ends_with("−λ−1 = 0"), "{shown}");
 }
