@@ -475,3 +475,63 @@ atan(√(x² − 1)).
 - **Tests:** `tests/integrate.rs` (each answer checked across the whole domain, both sides
   of sec's gap); property `roots_of_quadratics_differentiate_back` (all three forms, with a
   pole); stress `trig_substitution_at_the_bounds`.
+
+## A second course's integrals, as built (2026-12-25)
+
+All of these were "can't tell". Three files in `cas/integrate/`, each tried late enough that
+no integral answered before is answered differently (checked: the answers for every
+integrand the tests reach, 3 400 of them, are the same as before; one of them is newly
+found). `Step` moved to `integrate/steps.rs`.
+
+**Rational functions of sin and cos of one linear angle** (`trig_rational`). tan, cot, sec and
+csc are written in s and c, and Bioche's rules pick t = cos u, sin u, tan u or tan(u/2),
+tested modulo s² + c² = 1 (`MPoly` in s and c).
+
+```text
+∫ 1/(2 + cos x)        2·atan(tan(x/2)·√3/3)·√3/3
+∫ 1/(1 + sin²x)        atan(tan x·√2)·√2/2
+∫ 1/(3 sin x + 4 cos x)  −ln|2(tan(x/2) − 2)/(2 tan(x/2) + 1)|/5
+∫ sin x/(1 + sin x)    x + 2/(tan(x/2) + 1)
+```
+
+- **Domain:** an answer through tan u or tan(u/2) is right on each interval between the
+  jumps (1/(2 + cos x) is fine at π, its antiderivative jumps). The tan call stays written,
+  so `definite` sees a piece it can't show defined there and leaves the integral numeric:
+  ∫₀^2π 1/(2 + cos x) = 2π/√3, not F(2π) − F(0) = 0. No continuous form is attempted.
+- atan(tan u), from the log part, is written u: they differ by a constant on each interval.
+- Degree at most 12 in s and c (24 in t). A function of t of degree over 6 goes straight to
+  the rational case: the other methods' search (u-substitution) took seconds in release on
+  degree 22.
+- Not taken: two angles (sin 2x beside sin x), letters, x outside the angle.
+
+**Closed forms** (`closed_forms`), before u-substitution (which took u = bx in e^(ax)·sin bx and
+left a division by a, undefined at a = 0 where the integrand isn't):
+
+- ∫ asin(w)ᵏ, acos, asinh, acosh for a linear w and 2 ≤ k ≤ 12, by θ = asin w and k times
+  by parts.
+- ∫ wʳ·sin(b ln w + d) and cos: `x*(sin(ln x) - cos(ln x))/2`. The plan expected the
+  substitution u = ln x to make these e^u·sin u; derivative-divides can't (u′ = 1/x leaves
+  an x), so it's a formula.
+- ∫ P(x)·e^(ax+c)·sin(bx + d) and cos, deg P ≤ 12, a and b letters too (a² + b² is a
+  denominator).
+
+**Roots made rational** (`radicals`):
+
+- Roots of one Q = (av + b)/(cv + d), v = x or e^(rx): t = Q^(1/n), n ≤ 12 their common index.
+  `1/(√x + ∛x)`, `√(1 + eˣ)`, `√((x + 1)/(x − 1))`.
+- ∫√((k − mx)/(k + mx)) is written `asin(x) + sqrt(1 - x^2)` (for k = m = 1), not through atan.
+- An odd power of √(ax² + k), the rest in x² alone: t = x/√(ax² + k).
+  `1/((x² + 1)√(x² + 4))` → `atan(x·√3/√(x² + 4))·√3/3`.
+
+**Left:** eˣ·sin x·cos x and e^x with sin² (no product-to-sum before the formula); 2ˣ·sin x;
+powers of atan; x·asin²x; (x² + x + 1) beside √(x² + 4); improper integrals (their own
+design).
+
+**Found, not changed:** an integrand with a division by 0 is answered by u-substitution with
+a division by 0 (`integrate(x/0, x)` is `0.5*x^2/0`).
+
+Checked by: `tests/integrate.rs` (exact answers, derivatives on both sides of 0, the definite
+integrals across a jump), properties `rational_trig_integrals_differentiate_back`,
+`exponential_waves_differentiate_back`, `rationalized_roots_differentiate_back`, stress
+`rational_trig_integrals_at_the_bounds`, `closed_forms_at_the_bounds`,
+`rationalized_roots_at_the_bounds`.
