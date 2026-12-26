@@ -6111,3 +6111,49 @@ proptest! {
         solve_lists_the_roots(&text, &[])?;
     }
 }
+
+proptest! {
+    /// Logs of numbers beside other factors (x·ln 2 + x·ln 3 = x·ln 6), and logs below 1
+    /// turned over (ln(1/3) = −ln 3): the same value, no log of a number below 1 left, at
+    /// most one log for each set of other factors, and simplifying again changes nothing.
+    #[test]
+    fn logs_beside_other_factors_keep_the_value(
+        terms in prop::collection::vec((-6i32..=6, 1i32..=4, 1i32..=30, 1i32..=30, 0usize..6), 1..7),
+        x in 0.3f64..2.5,
+        y in 0.3f64..2.5,
+    ) {
+        const OTHERS: [&str; 6] = ["1", "x", "x*y", "pi", "sin(x)", "(x + 1)/y"];
+        let others = [1.0, x, x * y, std::f64::consts::PI, x.sin(), (x + 1.0) / y];
+        let text = terms
+            .iter()
+            .map(|(a, b, p, q, i)| format!("({a}/{b})*({})*ln({p}/{q})", OTHERS[*i]))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let sizes: Vec<f64> = terms
+            .iter()
+            .map(|&(a, b, p, q, i)| f64::from(a) / f64::from(b) * others[i] * (f64::from(p) / f64::from(q)).ln())
+            .collect();
+        let (expected, scale) = (sizes.iter().sum::<f64>(), sizes.iter().map(|t| t.abs()).sum::<f64>());
+        let once = simplify(&parse(&text).unwrap()).expr;
+        let found = compile(&once, &["x", "y"]).unwrap().eval(&[x, y]);
+        prop_assert!((found - expected).abs() <= 1e-9 * (1.0 + scale), "{} → {}: {} vs {}", text, once, found, expected);
+        prop_assert!(!once.to_string().contains("ln(1/"), "{} → {}", text, once);
+        prop_assert_eq!(&simplify(&once).expr, &once, "{}", text);
+    }
+
+    /// A whole number prints as its digits or, when it's round, in scientific notation, never
+    /// longer than its digits; and it reads back as itself.
+    #[test]
+    fn whole_numbers_print_in_full_or_round(n in any::<i128>(), zeros in 0u32..40) {
+        let lead = if n % 1_000_000 == 0 { 7 } else { n % 1_000_000 };
+        for digits in [n.to_string(), format!("{lead}{}", "0".repeat(zeros as usize))] {
+            let printed = simplify(&parse(&digits).unwrap()).expr.to_string();
+            let trailing = digits.len() - digits.trim_end_matches('0').len();
+            let whole = digits.trim_start_matches('-').len();
+            let short = whole > 16 && 2 * trailing > whole;
+            prop_assert_eq!(printed == digits, !short, "{} printed as {}", digits, printed);
+            prop_assert!(printed.len() <= digits.len());
+            prop_assert_eq!(simplify(&parse(&printed).unwrap()).expr.to_string(), printed);
+        }
+    }
+}

@@ -131,8 +131,16 @@ C1's decision "like f64's printing", so
 it can look like a float though every digit is there and it reads back as the same exact
 number. Tests added: `number.rs` `big_exact_numbers_print_with_every_digit`, and the
 property `big_exact_numbers_print_and_read_back_exactly`. Nothing changed in printing.
-Open (a display choice, not a bug): print integers with more than 15 significant digits
-in full, keeping `1e20`, `2e20*x` for round ones.
+
+**In full since 2026-12-25** (the user's call): a whole number prints as its digits unless
+it's round, meaning more than half of them are zeros at its end (`is_round`,
+`lang/number.rs`). So `2^100` is `1267650600228229401496703205376`, `19!` is
+`121645100408832000`, and `1e20`, `2e20*x`, `6.02214076e23` stay short. Counting significant
+digits, the first idea, would have left 19! and 20! as they were: they have 15. Up to 16
+digits nothing is shortened, as before; past 38 significant digits everything already
+printed in full; decimals that aren't whole and `approx(…)` are unchanged. Checked by
+`number.rs` (`whole_numbers_print_in_full_unless_they_are_round`) and the property
+`whole_numbers_print_in_full_or_round`.
 
 ## Small numbers take a short way (built 2026-12-25)
 

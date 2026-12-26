@@ -497,7 +497,7 @@ fn undo_one(undo: &Undo, t: Expr, n: Option<&str>, needs: &mut Needs) -> Vec<(Ex
             }
             one(match exact_log(c, &t) {
                 Some(k) => Expr::int(k),
-                None => div(ln_of(t), Expr::call(Func::Ln, c.clone())),
+                None => log_to_base(t, c),
             })
         }
         Undo::Log => one(exp_of(t)),
@@ -642,8 +642,28 @@ fn inverse(f: Inverse, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condition>)
 
 // ---- small pieces -----------------------------------------------------------------
 
-/// ln(t), with ln(e^u) = u.
+/// ln(t)/ln(c) for a base c that isn't e, with one sign in front: log₁⸝₂(3) is −ln 3/ln 2.
+fn log_to_base(t: Expr, c: &Expr) -> Expr {
+    let ((t_turned, over), (c_turned, under)) = (turned_over(t), turned_over(c.clone()));
+    let quotient = div(ln_of(over), Expr::call(Func::Ln, under));
+    if t_turned == c_turned { quotient } else { Expr::negate(quotient) }
+}
+
+/// 1/t and true for an exact t between 0 and 1, whose log is written −ln(1/t) as Canon does
+/// (`canon/rules.rs`); else t and false.
+fn turned_over(t: Expr) -> (bool, Expr) {
+    match exact(&t).filter(|r| r.signum() > 0 && *r < Rational::ONE).and_then(|r| r.recip()) {
+        Some(r) => (true, Expr::Num(Number::Exact(r))),
+        None => (false, t),
+    }
+}
+
+/// ln(t), with ln(e^u) = u, and −ln(1/t) for a number below 1.
 fn ln_of(t: Expr) -> Expr {
+    let (turned, t) = turned_over(t);
+    if turned {
+        return Expr::negate(Expr::call(Func::Ln, t));
+    }
     let e = Expr::Const(Constant::E);
     if t == e {
         return Expr::int(1);
@@ -672,10 +692,15 @@ fn ln_of(t: Expr) -> Expr {
     Expr::call(Func::Ln, t)
 }
 
-/// e^t, with e^ln(u) = u (u > 0 where ln(u) is defined).
+/// e^t, with e^ln(u) = u and e^(−ln(u)) = 1/u (u > 0 where ln(u) is defined).
 fn exp_of(t: Expr) -> Expr {
     if let Expr::Call(Func::Ln | Func::Log, u) = &t {
         return (**u).clone();
+    }
+    if let Expr::Neg(inner) = &t
+        && let Expr::Call(Func::Ln | Func::Log, u) = &**inner
+    {
+        return div(Expr::int(1), (**u).clone());
     }
     Expr::bin(BinOp::Pow, Expr::Const(Constant::E), t)
 }

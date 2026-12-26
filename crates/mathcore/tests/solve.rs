@@ -195,6 +195,18 @@ fn exponentials_in_any_base() {
     assert_eq!(undone("2^x = 1/8, x"), "x = -3");
     assert_eq!(undone("10^x = 1000, x"), "x = 3");
     assert_eq!(undone("2^x = 5, x"), "x = ln(5)/ln(2)");
+    // a log of a number below 1 is minus the log of its reciprocal, one sign for a quotient
+    assert_eq!(undone("e^x = 1/3, x"), "x = -ln(3)");
+    assert_eq!(undone("e^(-x) = 0.2, x"), "x = ln(5)");
+    assert_eq!(undone("e^(2x) = 1/4, x"), "x = -ln(4)/2");
+    assert_eq!(undone("2^x = 1/3, x"), "x = -ln(3)/ln(2)");
+    assert_eq!(undone("(1/2)^x = 3, x"), "x = -ln(3)/ln(2)");
+    assert_eq!(undone("(1/2)^x = 1/3, x"), "x = ln(3)/ln(2)");
+    assert_eq!(solve("(1/2)^x = a, x").unwrap().to_string(), "x = -ln(a)/ln(2) {a > 0}");
+    // and back
+    assert_eq!(undone("ln(x) = ln(1/3), x"), "x = 1/3");
+    assert_eq!(undone("ln(x) = -ln(3), x"), "x = 1/3");
+    assert_eq!(undone("ln(x) + ln(2) = 0, x"), "x = 0.5");
     assert_eq!(undone("2^(x + 1) = 1, x"), "x = -1");
 }
 
@@ -674,7 +686,7 @@ fn a_polynomial_in_a_power() {
     assert_eq!(in_one_function("(e^(2x) - 1)/(e^x - 1) = 0, x"), "no real solutions");
     // lost while 1/e^x stood as e^(-x) (2026-12-25)
     assert_eq!(in_one_function("e^(-x)/(e^(-x) + 5) = 2, x"), "no real solutions");
-    assert_eq!(in_one_function("2/(5 + 1/e^x)/e^x = 1, x"), "x = ln(1/5)");
+    assert_eq!(in_one_function("2/(5 + 1/e^x)/e^x = 1, x"), "x = -ln(5)");
     // the shared power is behind different constants
     assert_eq!(in_one_function("(e - x)/e^x = 0, x"), "x = e");
     assert_eq!(in_one_function("(x + 2^(1/3))/2^(x+1) = 0, x"), "x = -2^(1/3)");
@@ -753,7 +765,7 @@ fn bases_that_are_powers_of_one_number() {
         ("9^x - 4*3^(x+1) + 27 = 0", "x = 1 or x = 2"),
         ("8^x = 2^x + 6", "x = 1"),
         ("(1/2)^x + 4^x = 2", "x = ln((sqrt(5) - 1)/2)/ln(2) ≈ -0.694242 or x = 0"),
-        ("(4/9)^x - (2/3)^x = 2", "x = ln(1/2)/ln(3/2)"),
+        ("(4/9)^x - (2/3)^x = 2", "x = -ln(2)/ln(3/2)"),
     ]);
     // 2 and 3 are powers of no one number
     assert!(refused("2^x + 3^x = 5, x").contains("exactly yet"));

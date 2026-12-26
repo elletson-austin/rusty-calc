@@ -2070,6 +2070,10 @@ fn combining_logs_is_bounded() {
         let many: Vec<String> = (2..99).map(|k| format!("ln({k})/{k}")).collect();
         for text in [
             many.join(" + "),
+            // the same with other factors: one set for all, and one each
+            (2..99).map(|k| format!("x*y*ln({k})/{k}")).collect::<Vec<_>>().join(" + "),
+            (2..99).map(|k| format!("x^{k}*ln({k})*ln(1/{k})")).collect::<Vec<_>>().join(" + "),
+            (2..99).map(|k| format!("x^{}*ln(1/{k})", k % 9)).collect::<Vec<_>>().join(" + "),
             "ln(10^300 + 1)*64 + ln(3)".to_owned(),
             "ln(2)/(10^300 + 1) + ln(3)".to_owned(),
             "10^300*ln(2) - 10^300*ln(3)".to_owned(),

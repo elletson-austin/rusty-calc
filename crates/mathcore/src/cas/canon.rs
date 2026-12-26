@@ -174,6 +174,12 @@ impl Canon {
         }
     }
 
+    /// r, when this is ln(r) alone for an exact r > 0 (`log` is the natural log too).
+    pub(crate) fn log_argument(&self) -> Option<Rational> {
+        let Atom::Call(Func::Ln | Func::Log, r) = lone_atom(self)? else { return None };
+        r.exact_number().filter(|r| r.signum() > 0)
+    }
+
     /// Back to an expression, printed in order: terms by the variables alphabetically and
     /// higher powers first, the number last (`x^2 + 2*x + 1`); a negative coefficient as
     /// subtraction; negative powers under one division (`-x/(2*y)`). `None` when that

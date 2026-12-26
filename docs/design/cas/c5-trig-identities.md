@@ -74,13 +74,29 @@ the fractions, P the product of the rᵢ^(aᵢ/g), and P ≥ 1 (the sign goes to
 `ln(2)/2 + ln(3)/3` is `ln(72)/6`, `ln(2) - ln(3)` is `-ln(3/2)`, `ln(8) - 3*ln(2)` is 0.
 `log` is the natural log here, so it combines too and prints as `ln`.
 
-Left apart: a single log (`3*ln(2)`, `ln(1/3)`), logs of anything with a variable (ln x +
+**Two more rules** (the user's call, 2026-12-25; built in round 30):
+
+- *A log of a number below 1 turns over*: `ln(1/3)` is `-ln(3)`, `ln(2/3)` is `-ln(3/2)`. In
+  Canon (`canon/rules.rs`, `turned_over`), so the CAS has one spelling: `ln(1/3) + ln(3)` is 0
+  to everything that asks, and `1/ln(1/3)` is `-1/ln(3)`. `solve` builds its logs by hand
+  (`cas/isolate.rs`), so it has the rule too: `e^x = 1/3` is `x = -ln(3)`, `(1/2)^x = 3` is
+  `x = -ln(3)/ln(2)` (one sign, in front), and back, `ln(x) = -ln(3)` is `x = 1/3`, where it
+  said `e^(-ln(3))`.
+- *Logs with the same other factors combine*: `x*ln(2) + x*ln(3)` is `x*ln(6)`, `ln(2)/x +
+  ln(3)/x` is `ln(6)/x`, `pi*ln(2) + pi*ln(3)` is `pi*ln(6)`. Each set of other factors by
+  itself, with the bounds below; one set past them no longer stops another.
+
+Compared with the code before, on random inputs: 670,000 integrals, definite integrals and
+`simplify`s, and 185,000 equations, critical points and equilibria. None lost an answer and
+none changed in value; `simplify` and integrals take about 4% longer.
+
+Left apart: a single log above 1 (`3*ln(2)`), logs of anything with a variable (ln x +
 ln y isn't ln(xy) where both are negative) or of a number that isn't an exact positive one,
-a coefficient that isn't an exact number (`x*ln(2) + x*ln(3)`, `pi*ln(2)`), and past the
-bounds: 32 terms, exponents to 64, P about 64 bits (so the number printed stays readable).
+different other factors (`x*ln(2) + y*ln(3)`), a term with two logs of numbers (`ln(2)*ln(3) +
+ln(2)*ln(5)`: either could be the other's factor), and past the bounds: 32 terms, exponents to 64, P about 64 bits (so the number printed stays readable).
 
 Checked by: `simplify.rs` (the logs section), `properties.rs`
-(`combined_logs_keep_the_value`), `stress.rs` (`combining_logs_is_bounded`), regression
+(`combined_logs_keep_the_value`, `logs_beside_other_factors_keep_the_value`), `stress.rs` (`combining_logs_is_bounded`), regression
 lines; one answer in `integrate.rs` changed to `ln(3/2)/2`.
 
 **Cost on deep nests** (found by the full tier's

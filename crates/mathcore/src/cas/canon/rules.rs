@@ -93,11 +93,24 @@ pub(super) fn trig_at_quarter_turn(f: Func, arg: &Canon) -> Option<Number> {
     Some(Number::int(value))
 }
 
-/// f(arg) as one node: its exact value where it has one (`exact_value`, `radical`), or an
-/// atom.
+/// 1/r, when `arg` is an exact r with 0 < r < 1: ln r is written −ln(1/r), so a log of a
+/// number has one spelling and ln(1/3) + ln(3) is 0. Both are defined: no condition is lost.
+fn turned_over(arg: &Canon) -> Option<Rational> {
+    let r = arg.exact_number()?;
+    (r.signum() > 0 && r < Rational::ONE).then(|| r.recip()).flatten()
+}
+
+/// f(arg) as one node: its exact value where it has one (`exact_value`, `radical`), minus
+/// the log of the reciprocal for ln of a number below 1, or an atom.
 pub(super) fn call(f: Func, arg: Box<Canon>) -> Canon {
     match exact_value(f, &arg) {
         Some(value) => number(value),
+        None if matches!(f, Func::Ln | Func::Log)
+            && let Some(r) = turned_over(&arg) =>
+        {
+            let log = atom(Atom::Call(f, Box::new(number(Number::Exact(r)))));
+            multiply(number(Number::int(-1)), log).expect("negating never overflows")
+        }
         None if f == Func::Sqrt => match radical(&arg) {
             Some(root) => root,
             None => atom(Atom::Call(f, arg)),

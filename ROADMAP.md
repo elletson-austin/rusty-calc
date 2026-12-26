@@ -13,7 +13,7 @@ rational functions of sin and cos, `eigen` of cubics, decimals in the exact poin
 What each front offers next, alphabetically (details under "Fronts"):
 
 - **C, the CAS:** most recent, what C4n left, and `eigen` of cubics (30; no quartic: the
-  user's call, 2026-12-24). Next: what they leave (Todos). Open: 16–38 digits?
+  user's call, 2026-12-24). Next: what they leave (Todos).
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
   non-answer giving a true reason. Most recent, V1 at a domain's edge (30, §5). Next: `Cause`;
   then roots on an edge, and V1 in n variables.

@@ -122,9 +122,9 @@ fn printing_numbers() {
 #[test]
 fn big_exact_numbers_print_with_every_digit() {
     // Todos.md "exact integers past ~15 digits print as floats": since I3a (Integer, Rational)
-    // nothing exact goes through f64 on its way to text. An integer of 17 to 38 digits prints
-    // in scientific notation, which keeps every digit (it reads back exactly); one of more
-    // digits prints in full, and a fraction as numerator/denominator.
+    // nothing exact goes through f64 on its way to text. A whole number prints in full (the
+    // user's call, 2026-12-25), a round one in scientific notation, and a fraction as
+    // numerator/denominator.
     let printed = |text: &str| parse(text).unwrap().to_string();
     let digits = |n: &str| match parse(n).unwrap() {
         Expr::Num(Number::Exact(q)) => q,
@@ -142,13 +142,13 @@ fn big_exact_numbers_print_with_every_digit() {
         assert_eq!(digits(&shown), q, "{text} printed as {shown}");
         assert_eq!(parse(&format!("x + {shown}")).unwrap().to_string(), format!("x + {shown}"));
     }
-    assert_eq!(printed("123456789012345678901234567890"), "1.2345678901234567890123456789e29");
+    assert_eq!(printed("123456789012345678901234567890"), "123456789012345678901234567890");
     assert_eq!(
         printed("123456789012345678901234567891/123456789012345678901234567890"),
         "123456789012345678901234567891/123456789012345678901234567890"
     );
     // arithmetic on them keeps every digit
-    assert_eq!(simplified_number("12345678901234567890 + 1").to_string(), "1.2345678901234567891e19");
+    assert_eq!(simplified_number("12345678901234567890 + 1").to_string(), "12345678901234567891");
     let product = simplified_number("123456789012345678901234567890 * 98765432109876543210");
     assert_eq!(
         digits(&product.to_string()),
@@ -160,8 +160,31 @@ fn big_exact_numbers_print_with_every_digit() {
     assert_eq!(
         simplified_number("123456789012345678901234567890 * 98765432109876543210 / 98765432109876543210")
             .to_string(),
-        "1.2345678901234567890123456789e29"
+        "123456789012345678901234567890"
     );
+}
+
+#[test]
+fn whole_numbers_print_in_full_unless_they_are_round() {
+    let printed = |text: &str| simplified_number(text).to_string();
+    // 19! and 20! end in zeros, but aren't round: under half their digits
+    assert_eq!(printed("121645100408832000"), "121645100408832000");
+    assert_eq!(printed("2432902008176640000"), "2432902008176640000");
+    assert_eq!(printed("2^64"), "18446744073709551616");
+    assert_eq!(printed("-(2^64)"), "-18446744073709551616");
+    assert_eq!(printed("10^16 + 1"), "10000000000000001");
+    // round: more than half the digits are zeros at the end
+    assert_eq!(printed("10^16"), "1e16");
+    assert_eq!(printed("-3*10^38"), "-3e38");
+    assert_eq!(printed("1.5e20"), "1.5e20");
+    assert_eq!(printed("6.02214076e23"), "6.02214076e23");
+    // up to 16 digits nothing is shortened
+    assert_eq!(printed("10^15"), "1000000000000000");
+    // exactly half (9 of 18), and one more zero
+    assert_eq!(printed("123456789*10^9"), "123456789000000000");
+    assert_eq!(printed("123456789*10^10"), "1.23456789e18");
+    // a decimal that isn't whole is as before
+    assert_eq!(printed("1/2^40"), "9.094947017729282379150390625e-13");
 }
 
 #[test]
@@ -172,7 +195,7 @@ fn exact_arithmetic_folds_exactly() {
     assert_eq!(simplified("(2/3)^2"), exact(4, 9));
     assert_eq!(simplified("0^0"), Expr::int(1));
     // exact powers work out up to MAX_BITS (I3a); past it, one stays as written, still exact
-    assert_eq!(simplified("2^100").to_string(), "1.267650600228229401496703205376e30");
+    assert_eq!(simplified("2^100").to_string(), "1267650600228229401496703205376");
     let two_to_1000 = simplified("2^1000").to_string();
     assert!(
         two_to_1000.starts_with("10715086071862673209484250490600018105614") && two_to_1000.len() == 302,

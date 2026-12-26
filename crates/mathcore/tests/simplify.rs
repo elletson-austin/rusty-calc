@@ -262,6 +262,45 @@ fn logs_of_positive_numbers_combine() {
     assert_eq!(s("x*(ln(2) + ln(3))"), "x*ln(6)");
 }
 
+/// ln(1/3) is −ln(3) (the user's call, 2026-12-25): a log of a number below 1 is minus the
+/// log of its reciprocal, alone, in a product, under a power and in an exponent.
+#[test]
+fn a_log_of_a_number_below_one_turns_over() {
+    assert_eq!(s("ln(1/3)"), "-ln(3)");
+    assert_eq!(s("ln(0.5)"), "-ln(2)");
+    assert_eq!(s("ln(2/3)"), "-ln(3/2)");
+    assert_eq!(s("log(1/3)"), "-log(3)");
+    assert_eq!(s("x*ln(1/3)"), "-x*ln(3)");
+    assert_eq!(s("ln(1/2)*ln(1/3)"), "ln(2)*ln(3)");
+    assert_eq!(s("ln(1/2)^2"), "ln(2)^2");
+    assert_eq!(s("ln(1/3) + ln(3)"), "0");
+    assert_eq!(s("1/ln(1/3)"), "-1/ln(3)");
+    assert_eq!(s("x - ln(1/3)"), "x + ln(3)");
+    for same in ["ln(3)", "ln(3/2)", "ln(-1/3)", "ln(0)", "ln(approx(0.5))", "ln(x/3)"] {
+        assert_eq!(s(same), parse(same).unwrap().to_string(), "{same}");
+    }
+}
+
+/// x·ln 2 + x·ln 3 is x·ln 6 (the user's call, 2026-12-25): logs of numbers combine where
+/// they have the same other factors.
+#[test]
+fn logs_with_the_same_other_factors_combine() {
+    assert_eq!(s("x*ln(2) + x*ln(3)"), "x*ln(6)");
+    assert_eq!(s("x*ln(2) - x*ln(3)"), "-x*ln(3/2)");
+    assert_eq!(s("x*ln(2)/2 + x*ln(3)/3"), "x*ln(72)/6");
+    assert_eq!(s("pi*ln(2) + pi*ln(3)"), "pi*ln(6)");
+    assert_eq!(s("x*ln(8) - 3*x*ln(2)"), "0");
+    assert_eq!(s("sin(x)*ln(2) + sin(x)*ln(3)"), "sin(x)*ln(6)");
+    assert_eq!(s("ln(2)/x + ln(3)/x"), "ln(6)/x");
+    // each set of other factors by itself
+    assert_eq!(s("x*ln(2) + y*ln(5) + x*ln(3) + y*ln(7)"), "x*ln(6) + y*ln(35)");
+    assert_eq!(s("ln(2) + ln(3) + x*ln(5)"), "x*ln(5) + ln(6)");
+    // a log that stays keeps its spelling
+    assert_eq!(s("x*log(2) + ln(3) + ln(5)"), "x*log(2) + ln(15)");
+    // one past its bounds doesn't stop another
+    assert_eq!(s("1000*x*ln(2) + x*ln(3) + ln(2) + ln(3)"), "1000*x*ln(2) + x*ln(3) + ln(6)");
+}
+
 #[test]
 fn other_logs_stay_apart() {
     for same in [
@@ -270,6 +309,10 @@ fn other_logs_stay_apart() {
         "3*ln(2)",
         "ln(-2) + ln(-3)",
         "ln(2)*ln(3) + ln(5)",
+        // which of the two would stay? neither combines
+        "ln(2)*ln(3) + ln(2)*ln(5)",
+        "x*ln(2) + y*ln(3)",
+        "x*ln(2) + x^2*ln(3)",
         "ln(2) + pi*ln(3)",
         // past the bounds: the power of 2 would be 1000
         "1000*ln(2) + ln(3)",

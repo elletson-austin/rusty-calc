@@ -9,7 +9,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] Step 2: Save and open as command scripts (`.calc` files)
 - [x] Step 3: Frame plan and cameras as data (fixes 2D→3D zoom carry-over)
 - [x] Step 4: Definitions, sliders, parametric curves
-- [ ] **Revision R: operations vs plotting.** Operations (gradient, tangent plane, …) apply to
+- [x] **Revision R: operations vs plotting.** Operations (gradient, tangent plane, …) apply to
       a function and give a typed result (a function, vector field, point or number); plotting
       shows a result by its type (a function as a graph or contours, a vector field as
       arrows). Functions are defined once. In stages:
@@ -19,9 +19,9 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
     - [x] R3d5, R3f parametric surfaces, R3h type captions + `types on|off` (round 19)
     - [x] R3g shaped inputs: `R(θ) : ℝ → ℝ^(2×2)` (evaluated, not drawn), `f(A) = det(A)`
           typed ℝ^(n×n) → ℝ by the call, named `S(u, v)` surfaces (round 20)
-- [ ] Step 5: ODE systems in mathcore; Lorenz becomes a preset (with the ODE course)
-- [ ] O7–O8, the code review of 2026-12-02 (docs/design/organization.md, "O7 and O8";
-      the list in ROADMAP.md, front O): ratchet tests (CLAUDE.md's length, file length,
+- [x] Step 5: ODE systems in mathcore; Lorenz is a preset (2026-11-25/26, odes.md)
+- [x] O7–O8, the code review of 2026-12-02 (docs/design/organization.md, "O7 and O8"; the
+      list, with O7d and O7e still open questions, in ROADMAP.md, front O): ratchet tests (CLAUDE.md's length, file length,
       `_ =>` count, ranks at the top of mathcore), retiring the Python parity tests. Done
       2026-12-03: `#[must_use]` (O8e), nested work limits as a stress test (O8g), line
       budgets on CLAUDE.md and "Start here" (O8a); 2026-12-04: no import cycles (O7b),
@@ -80,7 +80,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] ODE systems in prime notation (`x' = y, y' = -x`), RK4 with Euler/RK2 on request;
       solution curves (`from (1, 0)`), slope fields and arrows (`slopes`, `arrows [normed]`)
       (Step 5a–5c, docs/design/odes.md); second-order phase planes (`… phase`, 5d)
-- [ ] Particles and the Lorenz demo drawn (5e)
+- [x] Particles and the Lorenz demo drawn (5e, 2026-11-25/26)
 - [ ] Linear algebra: vectors, matrices as transformations of the grid (ROADMAP Step 9)
   - [x] 9c points and vectors as values: `P = (2, 1)`, `vector(2, 1)`, `ihat`, arithmetic
         keeping the tag, `dot`/`arrow [from Q]` lines (round 9, vectors-matrices.md)
@@ -343,8 +343,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       multivariate factoring)
 - [x] Exact integers past ~15 digits print as floats: fixed by I3a, checked in round 6
       (numbers.md)
-- [ ] Decide: print exact integers of 16–38 digits in full (`2^100` prints
-      `1.267650600228229401496703205376e30` today, C1's convention)
+- [x] Exact whole numbers print in full (`2^100` is `1267650600228229401496703205376`, `20!`
+      too), round ones as `1e20` (the user's call, 2026-12-25; numbers.md)
 - [x] Trig identities (sin² + cos² = 1) by polynomial reduction (C5)
 - [x] Guards decided by intervals with rational ends (sin(1) ≠ 0, π − 3 > 0): round 20,
       `exact/interval.rs` and `cas/enclose.rs` (a type of its own in the CAS, not the
@@ -464,13 +464,13 @@ restricted lines; a constant row captioned ℝ; "+" search guards from the showi
 - [x] Round 21: a family's equilibrium kinds print "stable spiral …; or saddle …" without
       which index gives which (critical points do the same). Leave as is (2026-12-22)
 - [ ] Round 22, C5's open questions: double angles and sin(−x) = −sin x (done, round
-      24); 1 + tan² = sec² and cosh² − sinh² = 1 (done, round 25);
-      reduce a whole quotient (cos²x/(1 − sin x) = 1 + sin x); a lone `ln(1/3)` as
-      `-ln(3)`; `x*ln(2) + x*ln(3)` → `x*ln(6)`
+      24); 1 + tan² = sec² and cosh² − sinh² = 1 (done, round 25); `ln(1/3)` as `-ln(3)`
+      and `x*ln(2) + x*ln(3)` as `x*ln(6)` (yes, the user, 2026-12-25; done, round 30). Open:
+      reduce a whole quotient (cos²x/(1 − sin x) = 1 + sin x)
 - [ ] Round 23 (O9a): should a "can't tell" show as an answer row with its reason, instead
       of today's ⚠ error? (Yes, the user's call 2026-12-23; built for `solve` rows in round 25.) Should solve's refusals still errors
-      ("numbers too big", parameter refusals, "too many special cases") become can't tell,
-      with a wider numeric fallback? Not migrated: equilibria's `LinearCenter`/`Degenerate`
+      ("numbers too big", parameter refusals, "too many special cases") become can't tell?
+      No, they stay errors: more specific, and good information (the user, 2026-12-25). Not migrated: equilibria's `LinearCenter`/`Degenerate`
       kinds. `tests/completeness.rs` adds ~3 s to the fast tier: fine, or behind slow-tests?
 - [ ] Round 23 (O9f C): should a root sum whose body holds a `sum` be evaluable? Today
       `compile` refuses it with a clear error.

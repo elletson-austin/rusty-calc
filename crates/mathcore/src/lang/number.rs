@@ -217,8 +217,9 @@ impl std::ops::Neg for Number {
 }
 
 impl fmt::Display for Number {
-    /// Text `parse` reads back as the same number. Exact: a decimal when it is one (`0.5`,
-    /// `1e20`, `1.5e-20`), otherwise a fraction (`1/3`). Approximate: `approx(0.1)`.
+    /// Text `parse` reads back as the same number. Exact: a whole number in full unless it's
+    /// round (`2432902008176640000`, `1e20`), a decimal when it is one (`0.5`, `1.5e-20`),
+    /// otherwise a fraction (`1/3`). Approximate: `approx(0.1)`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Number::Exact(q) => match decimal(q) {
@@ -256,14 +257,19 @@ fn shortest_form(decimal: &str) -> String {
 /// The decimal an exact number prints as, when it has one that reads back as exactly that
 /// number: a terminating decimal with at most `DECIMAL_DIGITS` significant digits (1/2^40
 /// is 9.094947017729282379150390625e-13, but 1/2^126's 89 digits print as a fraction). A
-/// whole number with more prints as all its digits (2^1000), from `Rational`'s Display.
+/// whole number with more, or one that isn't round (`is_round`), prints as all its digits
+/// (2^1000, 20!), from `Rational`'s Display.
 fn decimal(q: &Rational) -> Option<String> {
     // m·10^e with m below 10^38 has a numerator below 2^127 in lowest terms: a quick
     // refusal before writing out a long decimal
     if !q.is_integer() && q.numer().bits() > 127 {
         return None;
     }
-    let text = shortest_form(&q.to_decimal()?);
+    let written = q.to_decimal()?;
+    let text = shortest_form(&written);
+    if q.is_integer() && text.contains('e') && !is_round(&written) {
+        return None;
+    }
     let mantissa = text.split('e').next().expect("split gives at least one piece");
     let significant = mantissa.bytes().filter(u8::is_ascii_digit).skip_while(|&b| b == b'0').count();
     if significant > DECIMAL_DIGITS {
@@ -272,6 +278,15 @@ fn decimal(q: &Rational) -> Option<String> {
     let read = Rational::from_decimal(text.strip_prefix('-').unwrap_or(&text))?;
     let read = if text.starts_with('-') { -read } else { read };
     (read == *q).then_some(text)
+}
+
+/// Whether more than half of a whole number's digits are zeros at its end: 10^20 and
+/// 6.02214076·10^23 are, 20! = 2432902008176640000 isn't. Only a round one is easier to read
+/// in scientific notation (the user's call, 2026-12-25: whole numbers print in full).
+fn is_round(whole: &str) -> bool {
+    let digits = whole.trim_start_matches('-');
+    let zeros = digits.len() - digits.trim_end_matches('0').len();
+    2 * zeros > digits.len()
 }
 
 /// The most significant digits an exact number prints with as a decimal: what an i128

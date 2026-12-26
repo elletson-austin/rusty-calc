@@ -484,8 +484,8 @@ Found while building:
   returns *some* small fraction with the right residue (−8578/27591 for
   −987654321/1000000007), which is why every candidate is checked (a unit test in
   `modular.rs` says so).
-- **19! prints as `1.21645100408832e17`**: exact, but in e-notation (C1's printing of big
-  integers), so `apart`'s 20-root parts read that way.
+- **19! printed as `1.21645100408832e17`**: exact, but in e-notation (C1's printing of big
+  integers), so `apart`'s 20-root parts read that way. In full since 2026-12-25 (numbers.md).
 
 Results: gcds of degree-14 cofactors with a planted factor come out exact (degree 8 had
 overflowed 4 times in 10); `apart(1/((x − 1)⋯(x − 20)))` splits (15 had overflowed);
