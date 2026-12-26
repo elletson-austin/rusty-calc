@@ -24,9 +24,10 @@ use crate::cas::canon::Canon;
 use crate::cas::enclose::sign;
 use crate::cas::poly::Poly;
 use crate::exact::Rational;
+use crate::lang::cause::Cause;
 use crate::lang::error::Result;
 use crate::lang::expr::Expr;
-use crate::lang::verdict::{CantTell, Stopped};
+use crate::lang::verdict::Stopped;
 use crate::matrix::eigen::{LAMBDA, adjugate_of, simplest, too_big};
 use crate::matrix::value::Matrix;
 
@@ -119,10 +120,7 @@ impl<'a> Factors<'a> {
             }
         }
         let [at] = open[..] else {
-            return Err(CantTell::outside_scope(
-                "eigen: couldn't tell which factor of the characteristic polynomial an eigenvalue is a root of",
-            )
-            .into());
+            return Err(Cause::EigenvalueFactorUnknown.into());
         };
         Ok(at)
     }

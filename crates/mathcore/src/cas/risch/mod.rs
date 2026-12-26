@@ -23,6 +23,7 @@ pub(crate) mod tower;
 
 use crate::cas::risch::convert::{Undecided, to_tower};
 use crate::cas::risch::primitive::integrate_tower;
+use crate::lang::cause::Cause;
 use crate::lang::expr::Expr;
 use crate::lang::verdict::{Proof, Verdict};
 
@@ -33,7 +34,7 @@ pub fn decide(f: &Expr, x: &str) -> Verdict<Expr> {
     match decided(f, x) {
         Ok(Some(found)) => Verdict::exact(found),
         Ok(None) => Verdict::None(Proof::Risch),
-        Err(why) => Verdict::CantTell(why.cant_tell()),
+        Err(why) => Verdict::CantTell(Cause::Risch(why).into()),
     }
 }
 

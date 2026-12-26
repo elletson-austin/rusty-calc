@@ -34,7 +34,7 @@ fn a_definite_integral_is_never_none() {
     // no elementary F: can't tell (a numeric value is another question), never "none"
     let answer = definite(&p("e^(x^2)"), "x", &p("0"), &p("1"));
     let Verdict::CantTell(why) = &answer else { panic!("{answer:?}") };
-    assert!(why.detail.contains("no elementary antiderivative"), "{}", why.detail);
+    assert!(why.to_string().contains("no elementary antiderivative"), "{why}");
     assert!(definite(&p("x^2"), "x", &p("0"), &p("3")).into_found().is_some());
 }
 
@@ -49,11 +49,11 @@ fn a_contradiction_is_none() {
 fn a_system_outside_the_method_is_cant_tell_and_answers_with_why() {
     let answer = solve_system(&[side("x*y = 1"), side("x + y = 3")], &["x".into(), "y".into()]).unwrap();
     let Verdict::CantTell(why) = &answer else { panic!("{answer:?}") };
-    assert_eq!(why.reason, Reason::OutsideScope);
+    assert_eq!(why.reason(), Reason::OutsideScope);
     // the solve row answers with the reason, not an error (stage 4)
     let said = solve_with("solve(x*y = 1, x + y = 3, x, y)", &Definitions::default()).unwrap();
     let Verdict::CantTell(said) = &said else { panic!("{said:?}") };
-    assert!(said.detail.contains("can't") && said.detail.ends_with(&why.detail), "{}", said.detail);
+    assert!(said.to_string().contains("can't") && said.to_string().ends_with(&why.to_string()), "{said}");
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn numeric_roots_not_proven_are_estimated_and_only_some() {
     let Verdict::Found(found) = &answer else { panic!("{answer:?}") };
     assert_eq!(found.exactness, Exactness::Approximate(Rigour::Estimated));
     let Coverage::Some(why) = &found.coverage else { panic!("not proven: {answer:?}") };
-    assert!(why.detail.starts_with("not proven to be all the roots"), "{}", why.detail);
+    assert!(why.to_string().starts_with("not proven to be all the roots"), "{why}");
     assert!(matches!(found.value, Solved::Numeric(_)));
 }
 
@@ -98,7 +98,7 @@ fn a_search_that_found_nothing_is_not_none() {
     // a number with no interval: nothing can be proven of this one
     let answer = solve_with("solve(e^x = approx(0.5)*x - 3, x, -5, 5)", &Definitions::default()).unwrap();
     let Verdict::CantTell(why) = &answer else { panic!("none found is can't tell: {answer:?}") };
-    assert_eq!(why.reason, Reason::OutsideScope);
+    assert_eq!(why.reason(), Reason::OutsideScope);
     assert!(answer.to_string().starts_with("no roots found in -5 ≤ x ≤ 5, approximate"), "{answer}");
 }
 
@@ -139,7 +139,7 @@ fn methods_name_what_was_used() {
 
 /// The reason `cannot_decide_zero` gives for the constant written in `text`.
 fn why(text: &str) -> Reason {
-    mathcore::CantTell::cannot_decide_zero(&p(text)).reason
+    mathcore::CantTell::cannot_decide_zero(&p(text)).reason()
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn richardson_wins_over_the_weaker_reasons() {
 fn every_zero_test_reason_says_what_it_is_about() {
     // The words name the test, so a row never shows a bare reason.
     for text in ["sin(1) - 1/2", "pi - e", "2^(1/2) - 1"] {
-        let detail = mathcore::CantTell::cannot_decide_zero(&p(text)).detail;
+        let detail = mathcore::CantTell::cannot_decide_zero(&p(text)).to_string();
         assert!(detail.contains("zero"), "{text}: {detail}");
     }
 }

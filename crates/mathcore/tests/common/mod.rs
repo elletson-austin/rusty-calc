@@ -231,7 +231,7 @@ pub fn refusing(
     answer: mathcore::Result<mathcore::Verdict<mathcore::Solved>>,
 ) -> mathcore::Result<mathcore::Verdict<mathcore::Solved>> {
     match answer {
-        Ok(mathcore::Verdict::CantTell(why)) => Err(mathcore::MathError::new(why.detail)),
+        Ok(mathcore::Verdict::CantTell(why)) => Err(mathcore::MathError::new(why.to_string())),
         other => other,
     }
 }

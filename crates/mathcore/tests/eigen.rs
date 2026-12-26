@@ -22,8 +22,8 @@ fn refused(text: &str) -> String {
 fn cant_tell(text: &str) -> String {
     match eigen_call(text, &Definitions::default()) {
         Ok(Some(Verdict::CantTell(why))) => {
-            assert_eq!(why.reason, Reason::OutsideScope, "{text}");
-            why.detail
+            assert_eq!(why.reason(), Reason::OutsideScope, "{text}");
+            why.to_string()
         }
         other => panic!("{text} should be can't tell, gave {other:?}"),
     }
@@ -88,7 +88,7 @@ fn what_cant_be_told_keeps_its_reason() {
 fn an_answer_that_lists_only_some_eigenvalues_says_so() {
     let some = |text: &str| match eigen_call(text, &Definitions::default()) {
         Ok(Some(Verdict::Found(found))) => match found.coverage {
-            Coverage::Some(why) => (why.detail, found.value.to_string()),
+            Coverage::Some(why) => (why.to_string(), found.value.to_string()),
             Coverage::All => panic!("{text}: all of them"),
         },
         other => panic!("{text}: {other:?}"),

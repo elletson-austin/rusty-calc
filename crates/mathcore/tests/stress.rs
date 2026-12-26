@@ -1690,7 +1690,7 @@ fn eigen_of_big_matrices_is_refused_or_bounded() {
     let symbolic = format!("eigen({})", grid(&|r, c| format!("x{r}{c}")));
     let refused = mathcore::eigen_call(&symbolic, &mathcore::Definitions::default());
     let why = match refused {
-        Ok(Some(mathcore::Verdict::CantTell(why))) => why.detail,
+        Ok(Some(mathcore::Verdict::CantTell(why))) => why.to_string(),
         other => panic!("{other:?}"),
     };
     assert!(why.contains("2×2 and 3×3"), "{why}");

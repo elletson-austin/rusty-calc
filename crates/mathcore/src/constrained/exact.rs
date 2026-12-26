@@ -30,9 +30,10 @@ use crate::exact_points::{
     MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_window, indices_of, numeric, ordered,
     outcomes_at, place, sign, sign_how,
 };
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr};
-use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
+use crate::lang::verdict::{Methods, Stop, Stopped, Verdict};
 use crate::work_out::parse_with;
 
 /// What the second-order condition says a point of the curve is.
@@ -48,7 +49,7 @@ pub enum CurveExtremum {
 /// rounding, or Q = 0, and no higher-order test is built.
 #[must_use]
 pub fn curve_test_fails() -> Verdict<CurveExtremum> {
-    Verdict::CantTell(CantTell::outside_scope("the second-order test along the curve fails: Q = 0"))
+    Verdict::CantTell(Cause::CurveTestFails.into())
 }
 
 /// A point of the curve, regular or singular.
@@ -175,7 +176,7 @@ fn constrained_points(f: &Expr, g: &Expr, names: [&str; 2]) -> Stopped<ExactCons
     }
     let points = ordered(points)?;
     if points.len() > MAX_STATIONARY_POINTS {
-        return Err(CantTell::too_costly("too many points to list").into());
+        return Err(Cause::TooManyPoints.into());
     }
     Ok(ExactConstrained { points, methods: stationary.methods })
 }

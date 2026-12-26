@@ -90,10 +90,10 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
     let mut lines = point_lines(&surface, &found, [a.name(), b.name()]);
     let none = found.points.is_empty();
     let header = match found.curves.reason(&surface.output.to_string(), none) {
-        Some(why) if none => format!("can't tell: {}, in {range}", why.detail),
+        Some(why) if none => format!("can't tell: {why}, in {range}"),
         None if none => format!("no critical points found in {range}"),
         Some(why) => {
-            lines.push(format!("can't tell: {}", why.detail));
+            lines.push(format!("can't tell: {why}"));
             format!("critical points found in {range}:")
         }
         None => format!("critical points found in {range}:"),
@@ -158,10 +158,10 @@ pub(crate) fn space_list(
         })
         .collect();
     let header = match found.shapes.reason(name, none) {
-        Some(why) if none => format!("can't tell: {}, in {range}", why.detail),
+        Some(why) if none => format!("can't tell: {why}, in {range}"),
         None if none => format!("no critical points found in {range}"),
         Some(why) => {
-            rows.push(vec![words(format!("can't tell: {}", why.detail))]);
+            rows.push(vec![words(format!("can't tell: {why}"))]);
             format!("critical points found in {range}:")
         }
         None => format!("critical points found in {range}:"),

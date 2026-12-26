@@ -29,6 +29,7 @@ use crate::exact_points::{
     MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_box, indices_of, numeric, ordered,
     outcomes_at, place, sign_how,
 };
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, free_vars};
 use crate::lang::verdict::{CantTell, Exactness, Methods, Rigour, Stop, Stopped, Verdict};
@@ -265,7 +266,7 @@ impl CriticalVolume {
         }
         let points = ordered(points)?;
         if points.len() > MAX_STATIONARY_POINTS {
-            return Err(CantTell::too_costly("too many critical points to list").into());
+            return Err(Cause::TooManyCriticalPoints.into());
         }
         Ok(ExactCriticalSpace { points, methods: stationary.methods })
     }

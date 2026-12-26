@@ -4,7 +4,7 @@
 //! dots in the 3D box. Pure; the box is an argument.
 
 use mathcore::{
-    Axis, ConstrainedKind, ConstrainedVolume, CriticalVolume, Definitions, MathError, Verdict,
+    Axis, ConstrainedKind, ConstrainedVolume, CriticalVolume, CurveShape, Definitions, MathError, Verdict,
     constrained_word, curve_of_extrema, family_reaches_any_box, split_tuple, verdict_word,
 };
 
@@ -181,7 +181,7 @@ fn critical_dots(search: &CriticalVolume, ranges: [(f64, f64); 3]) -> Result<Dot
     };
     let dots: Vec<_> = points.iter().map(|p| (p.at, verdict_word(&p.verdict))).collect();
     let note = match shape_note {
-        Some(why) => Some(format!("can't tell: {}", why.detail)),
+        Some(why) => Some(format!("can't tell: {why}")),
         None => note_for(dots.len(), cut, sought, "critical points", ranges),
     };
     Ok((dots, note))
@@ -228,14 +228,11 @@ fn extrema_dots(search: &ConstrainedVolume, ranges: [(f64, f64); 3]) -> Result<D
     let note = if found.curves.is_empty() {
         note_for(dots.len(), found.truncated, sought, "extrema", ranges)
     } else {
-        let why = curve_of_extrema("f", &found.curves, SPACE_CURVE, dots.is_empty());
-        Some(format!("can't tell: {}", why.detail))
+        let why = curve_of_extrema("f", &found.curves, CurveShape::CurveOrSurface, dots.is_empty());
+        Some(format!("can't tell: {why}"))
     };
     Ok((dots, note))
 }
-
-/// What extrema that aren't apart from each other make in space.
-pub(crate) const SPACE_CURVE: &str = "a curve or a surface";
 
 /// What a point of an exact answer is, as words: `: max`, or the singular point's sentence.
 pub(crate) fn kind_words(kind: &ConstrainedKind) -> String {

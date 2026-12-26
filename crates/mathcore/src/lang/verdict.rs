@@ -8,7 +8,7 @@
 //! solve(x^2 = -1, x) over ℝ    Found { in ℂ: ±i, … }        (the value lists non-real roots)
 //! solve(sin(x) = 2, x)         None(NotReal)
 //! integrate(e^(x^2), x)        None(Risch)
-//! integrate(sin(x)/x^(1/2), x) CantTell { OutsideScope, "roots aren't decided" }
+//! integrate(sin(x)/x^(1/2), x) CantTell(… Risch(Root): "… roots aren't decided" )
 //! solve(cos(x) = x, x, -5, 5)  Found { [0.739…], Approximate, Some(a search sees only …) }
 //! ```
 //!
@@ -18,6 +18,7 @@
 
 use std::fmt;
 
+use crate::lang::cause::{Cause, ZeroTest};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Constant, Expr, Func, Func2, children};
 
@@ -145,13 +146,11 @@ impl Methods {
     }
 }
 
-/// Why the method can't tell: one of decision 4's four reasons, and the words that say
-/// what stopped it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Why the method can't tell: what stopped it (`Cause`), which says which of decision 4's
+/// four reasons that is, and in what words.
+#[derive(Debug, Clone, PartialEq)]
 pub struct CantTell {
-    pub reason: Reason,
-    /// What stopped it, as the user reads it: "roots aren't decided".
-    pub detail: String,
+    pub cause: Cause,
 }
 
 /// Decision 4's four reasons for "can't tell".
@@ -188,14 +187,10 @@ pub enum OpenProblem {
 }
 
 impl CantTell {
+    /// Which of decision 4's four reasons it is.
     #[must_use]
-    pub fn outside_scope(detail: impl Into<String>) -> CantTell {
-        CantTell { reason: Reason::OutsideScope, detail: detail.into() }
-    }
-
-    #[must_use]
-    pub fn too_costly(detail: impl Into<String>) -> CantTell {
-        CantTell { reason: Reason::TooCostly, detail: detail.into() }
+    pub fn reason(&self) -> Reason {
+        self.cause.reason()
     }
 
     /// Why a zero test of `e` (a number: no variables) can't be decided, from what the
@@ -214,20 +209,20 @@ impl CantTell {
     #[must_use]
     pub fn cannot_decide_zero(e: &Expr) -> CantTell {
         let uses = Uses::of(e);
-        let (reason, why) = if uses.richardson {
+        let why = if uses.richardson {
             // A superset of an undecidable class is undecidable, so this outranks the rest.
-            (Reason::Undecidable(Theorem::Richardson), "no method can decide it")
+            ZeroTest::Richardson
         } else if uses.unknown_class {
             // Γ, erf, Bessel, floor, inverse trig: no decision procedure is known, and no
             // theorem names it either. "Not built" is the least wrong of the four.
-            (Reason::OutsideScope, "deciding it isn't built here")
+            ZeroTest::NoProcedure
         } else if uses.exp_log || (uses.pi && uses.e) {
-            (Reason::Unknown(OpenProblem::Schanuel), "deciding it waits on Schanuel's conjecture")
+            ZeroTest::Schanuel
         } else {
             // Rationals, roots, and π or e alone: a decidable test that isn't built yet.
-            (Reason::OutsideScope, "deciding it exactly isn't built here")
+            ZeroTest::NotBuilt
         };
-        CantTell { reason, detail: format!("whether this is zero: {why}") }
+        Cause::ZeroTest(why).into()
     }
 }
 
@@ -437,14 +432,27 @@ pub const NO_SOLUTIONS: &str = "no solutions";
 /// What it says when only non-real ones could exist and they weren't looked for (C4d).
 pub const NO_REAL_SOLUTIONS: &str = "no real solutions";
 
-/// The value, the proof's words, or the detail of why it can't tell.
+/// The value, the proof's words, or why it can't tell.
 impl<T: fmt::Display> fmt::Display for Verdict<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Verdict::Found(found) => found.value.fmt(f),
             Verdict::None(proof) => proof.fmt(f),
-            Verdict::CantTell(why) => f.write_str(&why.detail),
+            Verdict::CantTell(why) => why.fmt(f),
         }
+    }
+}
+
+impl From<Cause> for CantTell {
+    fn from(cause: Cause) -> CantTell {
+        CantTell { cause }
+    }
+}
+
+/// The words of its cause.
+impl fmt::Display for CantTell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
     }
 }
 
@@ -464,6 +472,12 @@ impl From<MathError> for Stop {
 impl From<CantTell> for Stop {
     fn from(why: CantTell) -> Stop {
         Stop::CantTell(why)
+    }
+}
+
+impl From<Cause> for Stop {
+    fn from(cause: Cause) -> Stop {
+        Stop::CantTell(cause.into())
     }
 }
 

@@ -36,7 +36,7 @@
 //!
 //! **Out of scope**: telescoping, hypergeometric terms and Gosper's algorithm (a later
 //! step). A term this doesn't recognize (`sin(k)`, `1/k`, `k^k`, two factors that both use
-//! the index like `k*k` instead of `k^2`) is `CantTell::outside_scope`, not `None`: not
+//! the index like `k*k` instead of `k^2`) is can't tell, not `None`: not
 //! finding a closed form here doesn't prove there isn't one (decision 4; a search that
 //! found nothing is "none found", not "none").
 //!
@@ -59,11 +59,12 @@
 //! not n (`whole`): n(n + 1)/2 at n = 2.5 is 4.375, where the sum counts 1 + 2 = 3.
 
 use crate::exact::{Integer, Rational};
+use crate::lang::cause::Cause;
 use crate::lang::expr::{
     BinOp, Condition, Expr, Func, MAX_DEPTH, Rel, SumKind, Var, children, depth, free_vars, size,
 };
 use crate::lang::number::Number;
-use crate::lang::verdict::{CantTell, Verdict};
+use crate::lang::verdict::Verdict;
 
 /// The highest whole-number power this finds a closed form for (Σ k^p, p up to this):
 /// Faulhaber's formula grows a Bernoulli number and a binomial coefficient per power, and an
@@ -346,15 +347,13 @@ fn empty_range_cut(lo: &Expr, hi: &Expr, formula: Expr) -> Expr {
 
 /// The closed form of `sum(f, var, lo, hi)` (`Expr::Sum` with `kind: SumKind::Sum`), as a
 /// linear combination of a body free of the index, Σ var^p and Σ r^var (this file's header),
-/// cut to 0 on an empty range (`empty_range_cut`). `CantTell::outside_scope` or
-/// `::too_costly` for a body this doesn't recognize; never `None` (not finding one here
+/// cut to 0 on an empty range (`empty_range_cut`). Can't tell
+/// for a body this doesn't recognize; never `None` (not finding one here
 /// doesn't prove there isn't one, decision 4).
 pub(crate) fn closed_form(f: &Expr, var: &Var, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     let nodes = size(f) + size(lo) + size(hi);
     if nodes > MAX_NODES {
-        return Verdict::CantTell(CantTell::too_costly(format!(
-            "a sum of {nodes} nodes is more than the {MAX_NODES} this finds a closed form for"
-        )));
+        return Verdict::CantTell(Cause::SumTooLarge { nodes, most: MAX_NODES }.into());
     }
     let (first, last) = (&whole(lo), &whole(hi));
     if !depends(f, var) {
@@ -362,19 +361,13 @@ pub(crate) fn closed_form(f: &Expr, var: &Var, lo: &Expr, hi: &Expr) -> Verdict<
     }
     let terms = additive_terms(f);
     if terms.len() > MAX_TERMS {
-        return Verdict::CantTell(CantTell::too_costly(format!(
-            "a sum of {} additive terms is more than the {MAX_TERMS} this finds a closed form for",
-            terms.len()
-        )));
+        return Verdict::CantTell(Cause::SumTooManyTerms { terms: terms.len(), most: MAX_TERMS }.into());
     }
     let mut pieces = Vec::with_capacity(terms.len());
     for term in &terms {
         let Some((coef, shape)) = split_term(term, var) else {
-            return Verdict::CantTell(CantTell::outside_scope(format!(
-                "no closed form found for the term {term} of the sum (telescoping, hypergeometric \
-                 terms and Gosper's algorithm aren't built; a whole-number power of the index up to \
-                 {MAX_POWER}, or a base free of it to the power of the index, are)"
-            )));
+            let term = Box::new(term.clone());
+            return Verdict::CantTell(Cause::SumNoClosedForm { term, max_power: MAX_POWER }.into());
         };
         pieces.push(match shape {
             TermShape::Constant => coefficient(coef, count(first, last)),

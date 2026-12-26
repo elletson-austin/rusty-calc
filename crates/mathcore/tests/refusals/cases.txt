@@ -15,7 +15,7 @@
 #   integrate; expr                     -> antiderivative_verdict(expr, "x")
 #   equilibria; ode                     -> Equilibria::new(parse_ode_with(ode)).exact()
 #   stationary3; e1,e2,...; x,y,z       -> solve_stationary3([e1, e2, ...], [x, y, z])
-#                                          (Stop isn't exported: matched by its Debug text)
+#                                          (a Stop, not a verdict: printed on its own line's shape)
 #   hessdet; surface; xlo,xhi; ylo,yhi  -> CriticalSurface::new(surface).find((xlo,xhi),(ylo,hi)):
 #                                          the first point whose test verdict can't tell
 #   eigen; matrix                       -> eigen(matrix, "A")
@@ -84,7 +84,7 @@ equilibria; x' = (x^2-2)*(x^2-3)*(x^2-5)*(x^2-7)*(x^2-11), y' = (y^2-2)*(y^2-3)*
 # surface as the same literal factor, not found this round.)
 equilibria; x' = sin(x), y' = sin(x) - sin(1)
 
-# --- cas/stationary.rs, three unknowns (solve_stationary3 directly; Stop isn't exported) --
+# --- cas/stationary.rs, three unknowns (solve_stationary3 directly; a Stop, not a verdict) --
 stationary3; x+y+z-1,x-y+z-2,x+y-z-3,x-y-z-4,x+2*y+3*z-5; x,y,z
 stationary3; n^2+y^2+z^2-1,n-y,n-z; n,y,z
 

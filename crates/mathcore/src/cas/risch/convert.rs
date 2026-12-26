@@ -20,7 +20,6 @@
 //! square): at most `MAX_RESTARTS` times.
 
 use std::collections::BTreeMap;
-use std::fmt;
 
 use crate::cas::integrate::{add, div, mul, power_of, rational};
 use crate::cas::poly::{MAX_POLY_DEGREE, Poly};
@@ -28,9 +27,10 @@ use crate::cas::risch::levels::{Levels, MAX_TOWER, Monomial};
 use crate::cas::risch::structure::{Relation, relation};
 use crate::cas::risch::tower::Tower;
 use crate::exact::{Field, Rational};
+pub use crate::lang::cause::Undecided;
+use crate::lang::cause::Unread;
 use crate::lang::expr::{BinOp, Constant, Expr, Func, free_vars};
 use crate::lang::number::Number;
-use crate::lang::verdict::{CantTell, Reason};
 
 /// How many times reading may start over with an exp's argument divided.
 const MAX_RESTARTS: usize = 2 * MAX_TOWER;
@@ -38,93 +38,6 @@ const MAX_RESTARTS: usize = 2 * MAX_TOWER;
 /// The most an exp's argument may be divided by (e^(x/64)), and the highest power of
 /// the denominators in one log relation (ln x = ln(x⁶⁴)/64).
 const MAX_DIVISOR: i64 = 64;
-
-/// Why an integrand is outside what the Risch algorithm decides (decision 3: then the
-/// message says "may have none", and why).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Undecided {
-    /// sin, cos, tan and their reciprocals (decision 1: the tan case is out of scope).
-    Trig(Func),
-    /// A root or a fractional power (decision 2: algebraic integrands are out of scope).
-    Root,
-    /// asin and the like, whose derivatives have roots.
-    InverseWithRoot(Func),
-    /// A constant that isn't rational: π, e^2, ln(2) (decision 3).
-    Constant(String),
-    /// Another letter, a constant to the integral (decision 3: only rational constants).
-    Letter(String),
-    /// An approximate number (decision 7: a zero test on an f64 decides nothing).
-    Approximate,
-    /// A function none of the above, `abs`, `gamma`, `integrate`, …
-    Function(String),
-    /// The structure theorems found a relation this can't use, or couldn't decide one.
-    Relation,
-    /// A Risch differential equation whose degree bound needs a cancellation this doesn't decide
-    /// (a leading coefficient that may be a logarithmic derivative, I3f2).
-    Cancellation,
-    /// Past a bound: the tower's height, a power, or the numbers.
-    TooBig,
-}
-
-impl Undecided {
-    /// Which of decision 4's reasons this is: past a bound, or a relation the structure
-    /// theorem couldn't settle in its own tries (`cas/risch/structure.rs`'s
-    /// `Relation::Undecided`: "the points were singular every time, or the numbers got past
-    /// a bound" — a work limit, not a missing feature), is too costly; everything else is
-    /// decidable but not built here (the tan case, algebraic integrands, constants that
-    /// aren't rational, a cancellation not handled: i3-risch.md's decisions).
-    #[must_use]
-    pub fn reason(&self) -> Reason {
-        match self {
-            Undecided::TooBig | Undecided::Relation => Reason::TooCostly,
-            Undecided::Trig(_)
-            | Undecided::Root
-            | Undecided::InverseWithRoot(_)
-            | Undecided::Constant(_)
-            | Undecided::Letter(_)
-            | Undecided::Approximate
-            | Undecided::Function(_)
-            | Undecided::Cancellation => Reason::OutsideScope,
-        }
-    }
-
-    /// As a can't-tell: the reason, and this clause as its detail.
-    #[must_use]
-    pub fn cant_tell(&self) -> CantTell {
-        CantTell { reason: self.reason(), detail: self.to_string() }
-    }
-}
-
-/// The reason, as a clause after "undecided because" in the integrator's message.
-impl fmt::Display for Undecided {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Undecided::Trig(func) => {
-                write!(f, "{} is a trig function, and those aren't decided yet", func.name())
-            }
-            Undecided::Root => write!(f, "roots aren't decided"),
-            Undecided::InverseWithRoot(func) => {
-                write!(f, "{}'s derivative has a root, and roots aren't decided", func.name())
-            }
-            Undecided::Constant(c) => {
-                write!(f, "the constant {c} isn't rational, and only rational constants are decided")
-            }
-            Undecided::Letter(a) => {
-                write!(f, "the letter {a} is a constant, and only rational constants are decided")
-            }
-            Undecided::Approximate => write!(f, "approximate numbers aren't decided, only exact ones"),
-            Undecided::Function(name) => write!(f, "{name} isn't one of ln, exp and atan"),
-            Undecided::Relation => write!(f, "a relation between its ln, exp and atan parts wasn't decided"),
-            Undecided::Cancellation => {
-                write!(
-                    f,
-                    "a Risch differential equation on the way has a case that isn't decided (a cancellation)"
-                )
-            }
-            Undecided::TooBig => write!(f, "it's past the Risch algorithm's bounds"),
-        }
-    }
-}
 
 /// Why reading stopped.
 enum Stop {
@@ -234,13 +147,13 @@ impl Reader<'_> {
                 })?)
             }
             Expr::Call(func, u) => self.call(*func, u),
-            Expr::Call2(func, ..) => Err(Undecided::Function(func.name().to_string()).into()),
-            Expr::Diff(..) => Err(Undecided::Function("diff".to_string()).into()),
-            Expr::Integrate { .. } => Err(Undecided::Function("integrate".to_string()).into()),
-            Expr::RootSum { .. } => Err(Undecided::Function("rootsum".to_string()).into()),
-            Expr::Sum { kind, .. } => Err(Undecided::Function(kind.name().to_string()).into()),
-            Expr::Piecewise { .. } => Err(Undecided::Function("a piecewise function".to_string()).into()),
-            Expr::Guarded(..) => Err(Undecided::Function("a condition in braces".to_string()).into()),
+            Expr::Call2(func, ..) => Err(Undecided::Function(Unread::Func2(*func)).into()),
+            Expr::Diff(..) => Err(Undecided::Function(Unread::Diff).into()),
+            Expr::Integrate { .. } => Err(Undecided::Function(Unread::Integrate).into()),
+            Expr::RootSum { .. } => Err(Undecided::Function(Unread::RootSum).into()),
+            Expr::Sum { kind, .. } => Err(Undecided::Function(Unread::Sum(*kind)).into()),
+            Expr::Piecewise { .. } => Err(Undecided::Function(Unread::Piecewise).into()),
+            Expr::Guarded(..) => Err(Undecided::Function(Unread::Condition).into()),
         }
     }
 
@@ -260,7 +173,7 @@ impl Reader<'_> {
             // a constant base: e^(b·ln a), and ln a is a constant (decision 3)
             return match constant(a)? {
                 base if base == Rational::ONE => Ok(Tower::Number(base)),
-                _ => Err(Undecided::Constant(format!("ln({a})")).into()),
+                _ => Err(Undecided::LnOf(Box::new(a.clone())).into()),
             };
         }
         let (a, b) = (self.read(a)?, self.read(b)?);
@@ -346,7 +259,7 @@ impl Reader<'_> {
             | Func::Digamma
             | Func::Factorial
             | Func::Erf
-            | Func::Erfc => Err(Undecided::Function(func.name().to_string()).into()),
+            | Func::Erfc => Err(Undecided::Function(Unread::Func(func)).into()),
         }
     }
 
@@ -458,7 +371,7 @@ impl Reader<'_> {
             return if is_unit(c) {
                 Ok(u.zero())
             } else {
-                Err(Undecided::Constant(format!("ln({})", rational(c.clone()))).into())
+                Err(Undecided::LnOf(Box::new(rational(c.clone()))).into())
             };
         }
         let f = bounded(self.levels.derivative(&u).and_then(|du| du.checked_div(&u)))?;
@@ -498,7 +411,7 @@ impl Reader<'_> {
                 let k = if k < Rational::ONE { bounded(Rational::ONE.checked_div(&k))? } else { k };
                 let ln = Expr::call(Func::Ln, rational(k));
                 let ln = if q == 1 { ln } else { div(ln, Expr::int(q)) };
-                Err(Undecided::Constant(ln.to_string()).into()) // ln(2x) beside ln x
+                Err(Undecided::Constant(Box::new(ln)).into()) // ln(2x) beside ln x
             }
             Tower::Fraction(_) => Err(Undecided::Relation.into()),
         }
@@ -512,7 +425,7 @@ impl Reader<'_> {
             return if c.is_zero() {
                 Ok(u)
             } else {
-                Err(Undecided::Constant(format!("atan({})", rational(c.clone()))).into())
+                Err(Undecided::AtanOf(Box::new(rational(c.clone()))).into())
             };
         }
         let du = bounded(self.levels.derivative(&u))?;
@@ -538,11 +451,11 @@ impl Reader<'_> {
 
 /// The rational value of an expression with no x in it; or why it isn't one.
 fn constant(e: &Expr) -> Result<Rational, Undecided> {
-    let unknown = || Undecided::Constant(e.to_string());
+    let unknown = || Undecided::Constant(Box::new(e.clone()));
     match e {
         Expr::Num(Number::Exact(q)) => Ok(q.clone()),
         Expr::Num(Number::Approx(_)) => Err(Undecided::Approximate),
-        Expr::Var(a) => Err(Undecided::Letter(a.as_str().to_string())),
+        Expr::Var(a) => Err(Undecided::Letter(a.clone())),
         Expr::Neg(a) => Ok(constant(a)?.negate()),
         Expr::Bin(op, a, b) => {
             let (a, b) = (constant(a)?, constant(b)?);
@@ -568,7 +481,7 @@ fn constant(e: &Expr) -> Result<Rational, Undecided> {
 
 /// e^c for a rational c ≠ 0: a constant that isn't rational.
 fn e_to(c: &Rational) -> Undecided {
-    Undecided::Constant(Expr::bin(BinOp::Pow, Expr::Const(Constant::E), rational(c.clone())).to_string())
+    Undecided::Constant(Box::new(Expr::bin(BinOp::Pow, Expr::Const(Constant::E), rational(c.clone()))))
 }
 
 /// r as a whole number of at most `MAX_POLY_DEGREE` in size: a power a tower can take.

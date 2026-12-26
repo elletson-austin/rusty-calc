@@ -6,8 +6,8 @@
 use super::{Label, Mesh, Place, Region, Shape, lines, point_shown, search_ranges};
 use document::{Plot, format_g};
 use mathcore::{
-    ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, MAX_CONSTRAINED_POINTS, Point, SingularPoint,
-    Verdict, constrained_word, curve_of_extrema,
+    ConstrainedExtrema, ConstrainedPoint, ConstrainedSurface, CurveShape, MAX_CONSTRAINED_POINTS, Point,
+    SingularPoint, Verdict, constrained_word, curve_of_extrema,
 };
 
 /// The constraint curve, on the surface in 3D (at (x, y, f(x, y))) and flat in the plane in
@@ -98,8 +98,8 @@ fn note(
     let none = found.points.is_empty() && found.singular.is_empty();
     if !found.curves.is_empty() {
         let name = search.surface.output.to_string();
-        let why = curve_of_extrema(&name, &found.curves, "a curve", none);
-        Some(format!("can't tell: {}", why.detail))
+        let why = curve_of_extrema(&name, &found.curves, CurveShape::Curve, none);
+        Some(format!("can't tell: {why}"))
     } else if none {
         Some(format!(
             "no extrema found on {} in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}{approximate}",

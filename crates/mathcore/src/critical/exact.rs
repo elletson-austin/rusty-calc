@@ -33,9 +33,10 @@ pub use crate::exact_points::INDEX_TRIES;
 use crate::exact_points::{
     conditions_of, defined_at, every_point, in_window, indices_of, ordered, outcomes_at, place, sign_how,
 };
+use crate::lang::cause::Cause;
 use crate::lang::error::Result;
 use crate::lang::expr::{BinOp, Expr};
-use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
+use crate::lang::verdict::{Methods, Stop, Stopped, Verdict};
 
 /// What the test says at one point of a family (or the only point), and f's value there.
 #[derive(Debug, Clone, PartialEq)]
@@ -108,7 +109,7 @@ fn critical_points(f: &Expr, names: [&str; 2]) -> Stopped<ExactCritical> {
     }
     let points = ordered(points)?;
     if points.len() > MAX_STATIONARY_POINTS {
-        return Err(CantTell::too_costly("too many critical points to list").into());
+        return Err(Cause::TooManyCriticalPoints.into());
     }
     Ok(ExactCritical { points, methods: stationary.methods })
 }

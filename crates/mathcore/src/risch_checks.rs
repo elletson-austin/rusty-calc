@@ -2,6 +2,8 @@
 //! here at the top because they read text (`parse`, the top's) and evaluate (`numeric/`),
 //! which `cas/` may use neither of. The tower is crate-private, so not in `tests/`.
 
+use crate::lang::cause::Unread;
+use crate::lang::expr::Var;
 use proptest::prelude::*;
 
 use crate::cas::risch::convert::{Undecided, to_expr, to_tower};
@@ -149,12 +151,15 @@ fn what_isnt_decided_says_why() {
     assert_eq!(undecided("x^(1/2)"), Undecided::Root);
     assert_eq!(undecided("e^(ln(x)/2)"), Undecided::Root);
     assert_eq!(undecided("asin(x)"), Undecided::InverseWithRoot(Func::Asin));
-    assert_eq!(undecided("abs(x)"), Undecided::Function("abs".to_string()));
-    assert_eq!(undecided("a*x"), Undecided::Letter("a".to_string()));
+    assert_eq!(undecided("abs(x)"), Undecided::Function(Unread::Func(Func::Abs)));
+    assert_eq!(undecided("a*x"), Undecided::Letter(Var::literal("a")));
     assert!(matches!(undecided("pi*x"), Undecided::Constant(_)));
-    assert!(matches!(undecided("2^x"), Undecided::Constant(c) if c == "ln(2)"));
+    assert_eq!(undecided("2^x"), Undecided::LnOf(Box::new(Expr::int(2))));
     // ln(2x) is read first, so ln x = ln(2x) − ln 2
-    assert_eq!(undecided("ln(2*x) + ln(x)"), Undecided::Constant("ln(2)".to_string()));
+    assert_eq!(
+        undecided("ln(2*x) + ln(x)"),
+        Undecided::Constant(Box::new(Expr::call(Func::Ln, Expr::int(2))))
+    );
     assert!(matches!(undecided("ln(x) + ln(x^2/4)"), Undecided::Constant(_)));
     assert!(matches!(undecided("e^x + e^(x+1)"), Undecided::Constant(_)));
     assert!(matches!(undecided("e^(2)*x"), Undecided::Constant(_)));

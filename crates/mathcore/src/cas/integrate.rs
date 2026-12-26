@@ -64,10 +64,11 @@ use crate::cas::risch::rational::integrate_rational;
 use crate::cas::simplify::simplify;
 use crate::cas::trig_integrals::{MAX_TRIG_PARTS_DEGREE, product_to_sum, trig_power, trig_sum};
 use crate::exact::Rational;
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Var, children, free_vars, size};
 use crate::lang::number::Number;
-use crate::lang::verdict::{CantTell, Verdict};
+use crate::lang::verdict::Verdict;
 
 /// How deep u-substitution and parts may call the integrator again.
 pub const MAX_INTEGRATE_DEPTH: usize = 6;
@@ -101,7 +102,7 @@ pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
     match antiderivative_verdict(f, x)? {
         Verdict::Found(found) => Ok(found.value),
         Verdict::None(proof) => Err(MathError::new(format!("{f} has {proof}"))),
-        Verdict::CantTell(why) => Err(MathError::new(why.detail)),
+        Verdict::CantTell(why) => Err(MathError::new(why.to_string())),
     }
 }
 
@@ -131,13 +132,9 @@ pub fn antiderivative_verdict(f: &Expr, x: &str) -> Result<Verdict<Integrated>> 
             }
             Verdict::None(proof) => return Ok(Verdict::None(proof)),
             Verdict::CantTell(why) => {
-                return Ok(Verdict::CantTell(CantTell {
-                    reason: why.reason,
-                    detail: format!(
-                        "no antiderivative found for {f} (it may have none in elementary functions; undecided because {})",
-                        why.detail
-                    ),
-                }));
+                let integrand = Box::new(f.clone());
+                let cause = Cause::NoAntiderivative { integrand, why: Box::new(why.cause) };
+                return Ok(Verdict::CantTell(cause.into()));
             }
         },
     };

@@ -2816,7 +2816,7 @@ proptest! {
         prop_assert!(answer.to_string().contains("approximate"), "{}", answer);
         // none found is can't tell (O9a, decision 4), never "none"
         if let mathcore::Verdict::CantTell(why) = &answer {
-            prop_assert!(why.detail.starts_with("no roots found in"), "{}: {}", text, why.detail);
+            prop_assert!(why.to_string().starts_with("no roots found in"), "{}: {}", text, why);
             return Ok(());
         }
         let Some(mathcore::Solved::Numeric(found)) = answer.found().cloned() else {
@@ -5025,7 +5025,7 @@ proptest! {
         let search = mathcore::CriticalSurface::new(&surface).unwrap();
         let found = search.find((-10.0, 10.0), (-10.0, 10.0)).unwrap();
         prop_assert!(found.points.is_empty(), "{text}: {:?}", found.points);
-        let why = found.curves.reason("z", true).map(|why| why.detail);
+        let why = found.curves.reason("z", true).map(|why| why.to_string());
         prop_assert_eq!(why, Some(format!("the critical points form a curve: z ≈ {k} all along it")), "{}", text);
         let alone = format!("z = ({a}x + {b}y)^4 + (x - {c})^4 + {k}");
         let surface = mathcore::parse_equation(&alone).unwrap();
@@ -5048,7 +5048,7 @@ proptest! {
         let search = mathcore::CriticalVolume::new(&e, ["x", "y", "z"]).unwrap();
         let found = search.find([(-10.0, 10.0); 3]).unwrap();
         prop_assert!(found.points.is_empty(), "{text}: {:?}", found.points);
-        let why = found.shapes.reason("f", true).map(|why| why.detail);
+        let why = found.shapes.reason("f", true).map(|why| why.to_string());
         prop_assert_eq!(why, Some(format!("the critical points fill a region: f ≈ {k} all over it")), "{}", text);
     }
 
@@ -5064,7 +5064,7 @@ proptest! {
         let search = mathcore::CriticalVolume::new(&e, ["x", "y", "z"]).unwrap();
         let found = search.find([(-10.0, 10.0); 3]).unwrap();
         prop_assert!(found.points.is_empty(), "{text}: {:?}", found.points);
-        let why = found.shapes.reason("f", true).map(|why| why.detail);
+        let why = found.shapes.reason("f", true).map(|why| why.to_string());
         prop_assert_eq!(why, Some(format!("the critical points form a curve: f ≈ {k} all along it")), "{}", text);
         let alone = format!("(x - ({a}))^4 + (y - ({b}))^4 + z^4 + {k}");
         let e2 = parse(&alone).unwrap();
@@ -5292,7 +5292,7 @@ proptest_divided! { 8;
         let text = factors.join("*");
         let range = whole_range(lo, hi);
         let found = mathcore::roots_in(&parse(&text).unwrap(), "x", &range, &range);
-        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {}", why.detail)))?;
+        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {why}")))?;
         let mut inside: Vec<mathcore::Rational> = planted
             .iter()
             .filter_map(|&(n, d, _)| mathcore::Rational::new(n.into(), d.into()))
@@ -5569,7 +5569,7 @@ proptest_divided! { 8;
             prop_assert!(found.is_err(), "{}: {:?}", text, found);
             return Ok(());
         }
-        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {}", why.detail)))?;
+        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {why}")))?;
         prop_assert_eq!(boxes.len(), roots.len(), "{} to {}: {:?}", text, half_width, boxes);
         for (n, holds) in roots.iter().zip(&boxes) {
             let root = mathcore::Rational::new(i128::from(*n), 2).unwrap();
@@ -5584,7 +5584,7 @@ proptest_divided! { 8;
         let text = format!("(ln(x) - ({a})/2)*(ln(x) - ({b})/2)");
         let range = whole_range(-reach, reach);
         let found = mathcore::roots_in(&parse(&text).unwrap(), "x", &range, &range);
-        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {}", why.detail)))?;
+        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {why}")))?;
         let mut roots: Vec<f64> =
             [a, b].iter().map(|&k| (k as f64 / 2.0).exp()).filter(|&r| r <= reach as f64).collect();
         roots.sort_by(f64::total_cmp);
@@ -5613,7 +5613,7 @@ proptest_divided! { 8;
         if discriminant == 0 || edge {
             return Ok(());
         }
-        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {}", why.detail)))?;
+        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {why}")))?;
         let mut roots = Vec::new();
         if discriminant > 0 {
             for sign in [-1.0, 1.0] {

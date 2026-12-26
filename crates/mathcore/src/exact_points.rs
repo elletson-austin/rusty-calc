@@ -15,9 +15,10 @@ use crate::cas::calculus::{diff, substitute_all};
 use crate::cas::canon::Canon;
 use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::still_open;
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{Condition, Expr, free_vars};
-use crate::lang::verdict::{CantTell, Exactness, Methods, Proof, Rigour, Stopped, Verdict};
+use crate::lang::verdict::{Exactness, Methods, Proof, Rigour, Stopped, Verdict};
 use crate::numeric::compile::compile;
 
 /// The indices of a family are tried at the whole numbers 0 up to this (not included).
@@ -57,11 +58,7 @@ pub(crate) fn defined_at<'a>(
             None => return Ok(false),
         }
     }
-    if open.is_empty() {
-        Ok(true)
-    } else {
-        Err(CantTell::outside_scope("can't tell whether a point is where the function is defined").into())
-    }
+    if open.is_empty() { Ok(true) } else { Err(Cause::DefinednessUndecided.into()) }
 }
 
 /// The whole numbers a family's names (`indices`) are put at: every assignment of

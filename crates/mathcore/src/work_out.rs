@@ -56,7 +56,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::None(sentence) => f.write_str(sentence),
-            Refusal::CantTell(why) => write!(f, "can't tell: {}", why.detail),
+            Refusal::CantTell(why) => write!(f, "can't tell: {why}"),
         }
     }
 }
@@ -85,7 +85,7 @@ pub fn integral_refusal(text: &str, params: &[String], defs: &Definitions, messa
                 let sentence = format!("{f} has {proof}");
                 (sentence.clone(), Refusal::None(sentence))
             }
-            Verdict::CantTell(why) => (why.detail.clone(), Refusal::CantTell(why)),
+            Verdict::CantTell(why) => (why.to_string(), Refusal::CantTell(why)),
         };
         message.contains(&words).then_some(refusal)
     })

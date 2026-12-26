@@ -14,8 +14,9 @@
 use crate::cas::calculus::{diff, hessian_det};
 use crate::cas::simplify::simplify;
 use crate::definitions::set::Definitions;
+use crate::lang::cause::Cause;
 use crate::lang::error::Result;
-use crate::lang::verdict::{CantTell, Verdict};
+use crate::lang::verdict::Verdict;
 use crate::numeric::compile::{Compiled, compile};
 use crate::plot::equation::{Equation, equation_over, parse_equation_with};
 use crate::types::rules::{TypeRule, result_type};
@@ -52,7 +53,7 @@ pub enum Extremum {
 /// nothing there, and no higher-order test is built.
 #[must_use]
 pub fn test_fails() -> Verdict<Extremum> {
-    Verdict::CantTell(CantTell::outside_scope("the second derivative test fails: D = 0"))
+    Verdict::CantTell(Cause::SecondDerivativeTestFails.into())
 }
 
 /// How the plot's readout says the test's answer: `min if critical`, `test fails`.

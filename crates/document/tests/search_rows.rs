@@ -4,6 +4,7 @@
 use document::display::{Display, Worked};
 use document::reading::{Item, Line};
 use document::{Document, ObjectId, PlotKind, PointList, load_script, to_script};
+use mathcore::Verdict;
 
 fn build(lines: &[&str]) -> (Document, Vec<ObjectId>) {
     let lines = lines.iter().map(|t| {
@@ -172,8 +173,10 @@ fn extrema_along_a_curve_are_said_not_listed() {
 #[test]
 fn a_solve_row_that_cant_tell_answers_with_why() {
     let (doc, ids) = build(&["solve(x*y = 1, x + y = 3, x, y)"]);
-    let said = format!("{:?}", doc.display_of(ids[0]));
-    assert!(said.contains("CantTell") && said.contains("can't"), "{said}");
+    let Some(Display::Shown(shown)) = doc.display_of(ids[0]) else { panic!("no display") };
+    let Some(Worked::Solved(answer)) = &shown.result else { panic!("{:?}", shown.result) };
+    let Verdict::CantTell(why) = &**answer else { panic!("{answer:?}") };
+    assert!(why.to_string().contains("can't"), "{why}");
 }
 
 /// An `integrate` with no answer is an answer on its row: none with its proof's words, or

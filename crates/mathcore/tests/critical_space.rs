@@ -88,7 +88,7 @@ fn a_line_of_critical_points_in_space_is_a_curve_not_listed() {
     // everywhere, so the regular search finds nothing and only the curve settling does.
     let found = volume("x^2 + y^2").find([(-10.0, 10.0); 3]).unwrap();
     assert!(found.points.is_empty(), "{found:?}");
-    let why = found.shapes.reason("f", true).map(|w| w.detail);
+    let why = found.shapes.reason("f", true).map(|w| w.to_string());
     assert_eq!(why, Some("the critical points form a curve: f ≈ 0 all along it".to_string()));
 }
 
@@ -97,7 +97,7 @@ fn a_plane_of_critical_points_in_space_fills_a_region() {
     // (x - y)²: critical on the whole plane x = y (z free too), a 2D surface in 3-space.
     let found = volume("(x - y)^2").find([(-10.0, 10.0); 3]).unwrap();
     assert!(found.points.is_empty(), "{found:?}");
-    let why = found.shapes.reason("f", true).map(|w| w.detail);
+    let why = found.shapes.reason("f", true).map(|w| w.to_string());
     assert_eq!(why, Some("the critical points fill a region: f ≈ 0 all over it".to_string()));
 }
 
@@ -107,7 +107,7 @@ fn a_curve_beside_isolated_points_is_said_apart_from_them() {
     // degenerate point stays listed and isn't claimed to be on the curve.
     let found = volume("(y - x^2)^2 + z^2").find([(-3.0, 3.0); 3]).unwrap();
     assert!(found.points.is_empty(), "{found:?}");
-    let why = found.shapes.reason("f", true).map(|w| w.detail);
+    let why = found.shapes.reason("f", true).map(|w| w.to_string());
     assert_eq!(why, Some("the critical points form a curve: f ≈ 0 all along it".to_string()));
 }
 

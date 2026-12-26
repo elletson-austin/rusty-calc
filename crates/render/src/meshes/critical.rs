@@ -55,7 +55,7 @@ pub(super) fn critical_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     }
     let curve = found.curves.reason(&surface.output.to_string(), found.points.is_empty());
     let note = if let Some(why) = curve {
-        Some(format!("can't tell: {}", why.detail))
+        Some(format!("can't tell: {why}"))
     } else if found.points.is_empty() {
         Some(format!(
             "no critical points found in {} ≤ {a} ≤ {}, {} ≤ {b} ≤ {}{approximate}",

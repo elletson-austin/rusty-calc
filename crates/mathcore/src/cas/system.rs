@@ -27,10 +27,11 @@ use crate::cas::simplify::{domain, simplify};
 use crate::cas::solve::{quotient, shorter, still_open};
 use crate::cas::solve_cases::{Case, Depth, MAX_CASES, system_values, with_cases};
 use crate::exact::Rational;
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Var, free_vars, mentions};
 use crate::lang::number::Number;
-use crate::lang::verdict::{CantTell, Proof, Stop, Stopped, Verdict};
+use crate::lang::verdict::{Proof, Stop, Stopped, Verdict};
 
 /// The most equations, and the most unknowns, a system may have: a system is typed by
 /// hand, and its elimination takes about this many cubed steps.
@@ -91,6 +92,11 @@ pub fn solve_system(equations: &[(Expr, Expr)], unknowns: &[String]) -> Result<V
     )
 }
 
+/// The unknowns as names, for a refusal that lists them.
+fn variables(unknowns: &[String]) -> Box<[Var]> {
+    unknowns.iter().map(|x| Var::literal(x)).collect()
+}
+
 /// No solutions: the equations contradict each other, or the domain fails at the solution.
 fn no_solutions() -> Verdict<SystemSolutions> {
     Verdict::None(Proof::Contradiction)
@@ -134,28 +140,19 @@ pub(crate) fn solve_checked(
         let (mut row, constant) = match row_of(&canon, &atoms) {
             Row::Linear(row, constant) => (row, constant),
             Row::Approximate => {
-                return Err(CantTell::outside_scope(
-                    "solve needs exact numbers (numeric roots are for later)",
-                )
-                .into());
+                return Err(Cause::NumbersNotExact.into());
             }
             Row::Other => {
-                let shown = simplify(&difference).expr;
-                return Err(CantTell::outside_scope(format!(
-                    "solve can't solve this system exactly yet: {shown} = 0 isn't linear in {} \
-                     with rational coefficients",
-                    unknowns.join(", ")
-                ))
-                .into());
+                let equation = Box::new(simplify(&difference).expr);
+                let unknowns = variables(unknowns);
+                return Err(Cause::SystemNotLinear { equation, unknowns, rationals: true }.into());
             }
         };
         row.push(-constant); // row·u + constant = 0
         augmented.push(row);
     }
     if elimination_work(&augmented) > MAX_SYSTEM_WORK {
-        return Err(
-            CantTell::too_costly("solve: the numbers are too big to solve this system exactly").into()
-        );
+        return Err(Cause::SystemNumbersTooBig.into());
     }
     let Some((values, free)) = solved(&augmented, n).ok_or_else(too_big)? else {
         return Ok(no_solutions());
@@ -220,9 +217,7 @@ fn solve_symbolic(
     for (lhs, right) in equations {
         let difference = Expr::bin(BinOp::Sub, lhs.clone(), right.clone());
         if mentions(&difference, Constant::I) {
-            return Err(
-                CantTell::outside_scope("solve: parameters with i in a system aren't solved yet").into()
-            );
+            return Err(Cause::ParametersWithI.into());
         }
         add_domain(&difference, &mut conditions)?;
         let canon = Canon::of(&difference).ok_or_else(too_big)?.expanded_on_top().map_err(|_| too_big())?;
@@ -271,13 +266,7 @@ fn solve_symbolic(
     };
     // solutions only where some factor of c is 0 (and the pivots' D isn't): each such value
     // is a case, solved with it put in; every other value has none
-    let unstated = || -> Stop {
-        CantTell::outside_scope(format!(
-            "solve: this system has solutions only where {c} = 0, an equation in its \
-             parameters that solve can't state yet"
-        ))
-        .into()
-    };
+    let unstated = || Stop::from(Cause::SystemOnlyWhere(Box::new(c.clone())));
     let Some(depth) = depth else { return Err(unstated()) };
     let (_, complete) = system_values(&zeros, &leftover_zeros, unknowns);
     if !complete {
@@ -356,12 +345,8 @@ fn symbolic_row(
 ) -> Stopped<Vec<Canon>> {
     let too_big = || MathError::new("solve: the numbers got too big");
     let not_linear = || -> Stop {
-        let shown = simplify(difference).expr;
-        CantTell::outside_scope(format!(
-            "solve can't solve this system exactly yet: {shown} = 0 isn't linear in {}",
-            unknowns.join(", ")
-        ))
-        .into()
+        let equation = Box::new(simplify(difference).expr);
+        Cause::SystemNotLinear { equation, unknowns: variables(unknowns), rationals: false }.into()
     };
     let n = unknowns.len();
     let mut columns: Vec<Vec<Canon>> = vec![Vec::new(); n + 1];
@@ -385,9 +370,7 @@ fn symbolic_row(
     }
     for (c, factors) in views {
         let Number::Exact(q) = c else {
-            return Err(
-                CantTell::outside_scope("solve needs exact numbers (numeric roots are for later)").into()
-            );
+            return Err(Cause::NumbersNotExact.into());
         };
         let mut column = n;
         let mut rest: Vec<(Canon, i64)> = clear.clone();

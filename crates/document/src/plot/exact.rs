@@ -5,9 +5,7 @@
 //! dots, eigenvector lines, separatrices, over each window a 2D view moves to) read it here.
 //! It is a kept result, not a state: a plot without one works the same answer out.
 
-use mathcore::{
-    CantTell, CriticalSurface, ExactConstrained, ExactCritical, ExactEquilibria, Result, Verdict,
-};
+use mathcore::{Cause, CriticalSurface, ExactConstrained, ExactCritical, ExactEquilibria, Result, Verdict};
 
 use super::{Plot, PlotKind, Source};
 
@@ -22,7 +20,7 @@ pub(super) enum ExactAnswer {
 
 /// An error is can't tell here: the plot falls back to the numeric search either way.
 pub(crate) fn told<T>(answer: Result<Verdict<T>>) -> Verdict<T> {
-    answer.unwrap_or_else(|e| Verdict::CantTell(CantTell::outside_scope(e.message)))
+    answer.unwrap_or_else(|e| Verdict::CantTell(Cause::Error(Box::new(e)).into()))
 }
 
 impl Plot {

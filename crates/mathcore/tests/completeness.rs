@@ -76,7 +76,7 @@ impl Tally {
             Ok(Verdict::None(_)) => "none",
             Ok(Verdict::CantTell(why)) => {
                 well_formed(question, why);
-                match why.reason {
+                match why.reason() {
                     Reason::Undecidable(_) => "undecidable",
                     Reason::Unknown(_) => "unknown",
                     Reason::TooCostly => "too costly",
@@ -94,7 +94,7 @@ impl Tally {
 
 /// A can't-tell says why.
 fn well_formed(question: &str, why: &CantTell) {
-    assert!(!why.detail.trim().is_empty(), "{question}: can't tell, with no words");
+    assert!(!why.to_string().trim().is_empty(), "{question}: can't tell, with no words");
 }
 
 /// The table: one row per area, a column per kind of answer.

@@ -45,10 +45,11 @@ use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve_cases::{Case, equation_cases};
 use crate::cas::solve_parameters::high_degree;
 use crate::exact::{Integer, Rational};
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, Var, free_vars, size};
 use crate::lang::number::Number;
-use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Methods, Proof, Stop, Stopped, Verdict};
+use crate::lang::verdict::{Coverage, Exactness, Found, Methods, Proof, Stop, Stopped, Verdict};
 
 /// What `solve` found: the exact real roots, or that every value solves, plus what it
 /// couldn't solve and how many roots aren't real.
@@ -89,7 +90,7 @@ pub struct Solutions {
 }
 
 /// What an answer says after the real roots of a power u^k = t it undid (`unlisted_non_real`).
-pub const UNLISTED_NON_REAL: &str = "more roots in ℂ, not listed";
+pub use crate::lang::cause::UNLISTED_NON_REAL;
 
 /// The roots of lhs = rhs in `x`, which must be the only variable (O9a): found, exact; none,
 /// proven; or can't tell, when no exact method solves it or it has approximate numbers (a
@@ -138,10 +139,9 @@ pub(crate) fn judge(s: Solutions) -> Verdict<Solutions> {
         return Verdict::None(if s.not_real { Proof::NotReal } else { Proof::Exhausted(Methods::default()) });
     }
     let coverage = if !s.unsolved.is_empty() {
-        let factors: Vec<String> = s.unsolved.iter().map(|u| format!("{u} = 0")).collect();
-        Coverage::Some(CantTell::outside_scope(format!("not solved exactly: {}", factors.join(", "))))
+        Coverage::Some(Cause::NotSolvedExactly(s.unsolved.as_slice().into()).into())
     } else if s.unlisted_non_real {
-        Coverage::Some(CantTell::outside_scope(UNLISTED_NON_REAL))
+        Coverage::Some(Cause::UnlistedNonReal.into())
     } else {
         Coverage::All
     };
@@ -174,7 +174,7 @@ fn solve_as(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher, split: bool) -> Sto
     // x/e^x is x·e^(-x), 0 where x is
     let top = without_never_zero(top).ok_or_else(too_big)?;
     if top.term_views().iter().any(|(n, _)| !n.is_exact()) {
-        return Err(CantTell::outside_scope("solve needs exact numbers (numeric roots are for later)").into());
+        return Err(Cause::NumbersNotExact.into());
     }
     let unknown = Canon::of(&Expr::var(x)).expect("a variable has a canonical form");
     let Some(p) = Poly::of(&top, &unknown) else {
@@ -194,7 +194,7 @@ fn solve_as(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher, split: bool) -> Sto
             return Ok(found);
         }
         let shown = simplify(&difference).expr;
-        return Err(CantTell::outside_scope(format!("solve can't solve {shown} = 0 exactly yet")).into());
+        return Err(Cause::NoExactMethod(Box::new(shown)).into());
     };
     let mut solutions = Solutions::none(x);
     if p.is_zero() {

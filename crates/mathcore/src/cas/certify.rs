@@ -32,6 +32,7 @@ use crate::cas::certify::form::{fraction, square_free_part, with_exp, with_sign}
 use crate::cas::enclose::{self, Fail, Inside};
 use crate::cas::poly::Poly;
 use crate::exact::{Interval, Precision, Rational};
+use crate::lang::cause::Cause;
 use crate::lang::expr::{Expr, Func, children, size};
 use crate::lang::number::Number;
 use crate::lang::verdict::CantTell;
@@ -88,18 +89,12 @@ enum Stuck {
 }
 
 impl Stuck {
-    fn words(self) -> &'static str {
+    fn cause(self) -> Cause {
         match self {
-            Stuck::Edge => {
-                "the function may have no value, or no bounds, where a root could be (the edge of its domain, or a pole)"
-            }
-            Stuck::Undefined => {
-                "the function may have no derivative at a point of the range (a corner, a jump, or a steep edge)"
-            }
-            Stuck::Pole => "a zero of the denominator can't be told apart from a root",
-            Stuck::Flat => {
-                "a root where the function is flat (of even or higher order), or a near miss, can't be proven single"
-            }
+            Stuck::Edge => Cause::DomainEdge,
+            Stuck::Undefined => Cause::NoDerivativeThere,
+            Stuck::Pole => Cause::PoleNearRoot,
+            Stuck::Flat => Cause::FlatRoot,
         }
     }
 }
@@ -134,22 +129,6 @@ struct Search {
     spent: usize,
 }
 
-fn too_costly() -> CantTell {
-    CantTell::too_costly("too many boxes would be needed to prove it")
-}
-
-fn too_big() -> CantTell {
-    CantTell::too_costly("the function is too big to prove it with")
-}
-
-fn no_rule() -> CantTell {
-    CantTell::outside_scope("a function or number in the equation has no interval bounds here")
-}
-
-fn numbers_too_big() -> CantTell {
-    CantTell::too_costly("the numbers got too big to prove it")
-}
-
 /// The real roots of `f(var) = 0` in `inner`, each enclosed in a box of its own, smallest
 /// first: all of them, proven. `outer` (holding `inner`) is where no other root may be: the
 /// range as it is shown, when that is rounded. The boxes may reach a little past `inner`,
@@ -160,15 +139,15 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
     let hi = search.outer_end(outer.hi().max(inner.hi()), 1)?;
     let start = search.cell(lo, hi)?;
     // the parts of the range where a root would be outside `inner`, but too near to drop
-    let guard_lo = widened(inner.lo(), -1).ok_or_else(numbers_too_big)?.min(outer.lo().clone());
-    let guard_hi = widened(inner.hi(), 1).ok_or_else(numbers_too_big)?.max(outer.hi().clone());
+    let guard_lo = widened(inner.lo(), -1).ok_or(Cause::ProofNumbersTooBig)?.min(outer.lo().clone());
+    let guard_hi = widened(inner.hi(), 1).ok_or(Cause::ProofNumbersTooBig)?.max(outer.hi().clone());
     let mut cells = vec![start];
     let mut roots = Vec::new();
     let mut boxes = 0;
     while let Some(cell) = cells.pop() {
         boxes += 1;
         if boxes > MAX_BOXES || search.spent > MAX_WORK {
-            return Err(too_costly());
+            return Err(Cause::TooManyBoxes.into());
         }
         match search.certify(&cell)? {
             Certified::NoRoot => {}
@@ -177,7 +156,7 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
                 let before_hi = search.side(&cell, inner.hi())?;
                 if after_lo != Some(Ordering::Less) && before_hi != Some(Ordering::Greater) {
                     if after_lo.is_none() || before_hi.is_none() {
-                        return Err(near_end());
+                        return Err(Cause::RootNearEnd.into());
                     }
                     roots.push(Interval::new(cell.lo, cell.hi).expect("a box runs up"));
                 } else {
@@ -185,13 +164,13 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
                     let below = search.side(&cell, &guard_lo)?;
                     let above = search.side(&cell, &guard_hi)?;
                     if below != Some(Ordering::Less) && above != Some(Ordering::Greater) {
-                        return Err(near_end());
+                        return Err(Cause::RootNearEnd.into());
                     }
                 }
             }
             Certified::Unknown(stuck) => {
                 let Some((left, right)) = search.split(&cell)? else {
-                    return Err(CantTell::outside_scope(stuck.words()));
+                    return Err(stuck.cause().into());
                 };
                 cells.push(right);
                 cells.push(left);
@@ -213,10 +192,6 @@ pub fn narrowed(f: &Expr, var: &str, root: &Interval) -> Interval {
         cell = if left.at_lo != left.at_hi { left } else { right };
     }
     Interval::new(cell.lo, cell.hi).unwrap_or_else(|| root.clone())
-}
-
-fn near_end() -> CantTell {
-    CantTell::outside_scope("a root is too near an end of the range to prove which side it is on")
 }
 
 /// `end` moved out (`sign` −1 down, 1 up) by 2^-`SLACK_BITS` of its size.
@@ -261,7 +236,7 @@ fn horner(p: &Poly, x: &Interval, precision: Precision) -> Result<Interval, Fail
 impl Search {
     fn new(f: &Expr, var: &str) -> Result<Search, CantTell> {
         if size(f) > MAX_NODES {
-            return Err(too_big());
+            return Err(Cause::FunctionTooBigToProve.into());
         }
         let (f, cost) = match square_free_part(f, var) {
             Some((p, slope)) => {
@@ -272,14 +247,13 @@ impl Search {
                 let f = with_exp(f);
                 let (num, den) = *fraction(&f).unwrap_or_else(|| Box::new((f.clone(), Expr::int(1))));
                 let den = (!matches!(&den, Expr::Num(n) if n.is_int(1))).then_some(den);
-                let slope = diff(&num, var)
-                    .map_err(|_| CantTell::outside_scope("the function can't be differentiated"))?;
+                let slope = diff(&num, var).map_err(|_| Cause::NotDifferentiable)?;
                 let slope = with_sign(&slope);
                 let mut cost = 0;
                 for e in [Some(&num), den.as_ref(), Some(&slope)].into_iter().flatten() {
                     let series = enclose::series(e);
                     if size(e) > MAX_NODES || series > enclose::MAX_SERIES {
-                        return Err(too_big());
+                        return Err(Cause::FunctionTooBigToProve.into());
                     }
                     cost += size(e) + SERIES_WORK * series;
                 }
@@ -323,7 +297,9 @@ impl Search {
         self.spent = self.spent.saturating_add(self.cost / 2 + 1);
         match &self.f {
             Function::Poly { .. } => Ok(Inside::MayVanish),
-            Function::Parts { num, .. } => enclose::zeros_inside(num, p, &self.var, x).map_err(|_| no_rule()),
+            Function::Parts { num, .. } => {
+                enclose::zeros_inside(num, p, &self.var, x).map_err(|_| Cause::NoIntervalBounds.into())
+            }
         }
     }
 
@@ -332,7 +308,8 @@ impl Search {
         match &self.f {
             Function::Parts { den: Some(den), .. } => {
                 self.spent = self.spent.saturating_add(self.cost / 3 + 1);
-                let found = enclose::zeros_inside(den, p, &self.var, x).map_err(|_| no_rule())?;
+                let found =
+                    enclose::zeros_inside(den, p, &self.var, x).map_err(|_| Cause::NoIntervalBounds)?;
                 Ok(found == Inside::Nowhere)
             }
             Function::Parts { den: None, .. } | Function::Poly { .. } => Ok(false),
@@ -343,7 +320,7 @@ impl Search {
     fn sign_at(&mut self, q: &Rational, p: Precision) -> Result<Option<Ordering>, CantTell> {
         match self.num(&Interval::point(q.clone()), p) {
             Ok(v) => Ok(v.sign()),
-            Err(Fail::Never) => Err(no_rule()),
+            Err(Fail::Never) => Err(Cause::NoIntervalBounds.into()),
             Err(Fail::Undefined | Fail::Maybe) => Ok(None),
         }
     }
@@ -351,7 +328,7 @@ impl Search {
     /// Where the search starts or ends: `end` moved out a little, so that a root at it is
     /// inside a box; `end` itself when f has no sign there (past the edge of its domain).
     fn outer_end(&mut self, end: &Rational, sign: i128) -> Result<Rational, CantTell> {
-        let out = widened(end, sign).ok_or_else(numbers_too_big)?;
+        let out = widened(end, sign).ok_or(Cause::ProofNumbersTooBig)?;
         let shown = self.sign_at(&out, Precision::new(128))?;
         Ok(if shown.is_some() { out } else { end.clone() })
     }
@@ -381,7 +358,7 @@ impl Search {
         match &value {
             Ok(v) if v.sign().is_some() => return Ok(Certified::NoRoot),
             Err(Fail::Undefined) => return Ok(Certified::NoRoot),
-            Err(Fail::Never) => return Err(no_rule()),
+            Err(Fail::Never) => return Err(Cause::NoIntervalBounds.into()),
             Ok(_) => {}
             // it may run over the edge of the domain: is there a root on the part inside?
             Err(Fail::Maybe) => match self.num_inside(&x, p)? {
@@ -392,7 +369,7 @@ impl Search {
         let den = match self.den(&x, p) {
             Ok(v) => v.sign().is_some(),
             Err(Fail::Undefined) => return Ok(Certified::NoRoot),
-            Err(Fail::Never) => return Err(no_rule()),
+            Err(Fail::Never) => return Err(Cause::NoIntervalBounds.into()),
             Err(Fail::Maybe) => {
                 if self.den_nowhere(&x, p)? {
                     return Ok(Certified::NoRoot);
@@ -409,7 +386,7 @@ impl Search {
         }
         let slope = match self.slope(&x, p) {
             Ok(v) => v,
-            Err(Fail::Never) => return Err(no_rule()),
+            Err(Fail::Never) => return Err(Cause::NoIntervalBounds.into()),
             Err(Fail::Undefined | Fail::Maybe) => return Ok(Certified::Unknown(Stuck::Undefined)),
         };
         if slope.sign().is_some() {
@@ -457,7 +434,7 @@ impl Search {
         let mut chosen = None;
         for cut in CUTS {
             if self.spent > MAX_WORK {
-                return Err(too_costly());
+                return Err(Cause::TooManyBoxes.into());
             }
             let Some(at) = cut_point(&cell.lo, &cell.hi, cut) else { return Ok(None) };
             let value = self.num(&Interval::point(at.clone()), p);
@@ -473,7 +450,7 @@ impl Search {
                     chosen = Some((at, None));
                     break;
                 }
-                Err(Fail::Never) => return Err(no_rule()),
+                Err(Fail::Never) => return Err(Cause::NoIntervalBounds.into()),
                 Err(Fail::Maybe) => chosen = chosen.or(Some((at, None))),
             }
         }
@@ -571,7 +548,7 @@ mod tests {
                 coefficients.extend(lead);
                 let p = Poly::new(coefficients).expect("a small degree");
                 let f = p.to_canon(&x).and_then(|c| c.to_expr()).expect("a polynomial prints");
-                let boxes = roots_in(&f, "x", &range, &range).unwrap_or_else(|w| panic!("{f}: {}", w.detail));
+                let boxes = roots_in(&f, "x", &range, &range).unwrap_or_else(|w| panic!("{f}: {}", w));
                 assert_eq!(Some(boxes.len()), real_root_count(&p), "{f}: {boxes:?}");
                 for held in &boxes {
                     assert_eq!(has_root_between(&p, held.lo(), held.hi()), Some(true), "{f}: {held:?}");

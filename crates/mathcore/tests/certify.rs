@@ -14,7 +14,7 @@ fn range(lo: &str, hi: &str) -> Interval {
 /// How many roots are proven in the range, or why it isn't proven.
 fn count(f: &str, lo: &str, hi: &str) -> Result<usize, String> {
     let r = range(lo, hi);
-    roots_in(&parse(f).unwrap(), "x", &r, &r).map(|boxes| boxes.len()).map_err(|why| why.detail)
+    roots_in(&parse(f).unwrap(), "x", &r, &r).map(|boxes| boxes.len()).map_err(|why| why.to_string())
 }
 
 fn shown(text: &str) -> String {

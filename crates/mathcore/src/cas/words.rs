@@ -78,7 +78,7 @@ pub fn verdict_pieces<T>(verdict: &Verdict<T>, found: fn(&T) -> Vec<Piece>) -> V
     match verdict {
         Verdict::Found(f) => found(&f.value),
         Verdict::None(proof) => vec![Piece::Words(proof.to_string())],
-        Verdict::CantTell(why) => vec![Piece::Words(why.detail.clone())],
+        Verdict::CantTell(why) => vec![Piece::Words(why.to_string())],
     }
 }
 

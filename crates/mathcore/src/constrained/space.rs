@@ -34,9 +34,10 @@ use crate::exact_points::{
     MAX_WINDOW_POINTS, conditions_of, defined_at, every_point, in_box, indices_of, numeric, ordered,
     outcomes_at, place, sign, sign_how,
 };
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, free_vars};
-use crate::lang::verdict::{CantTell, Methods, Stop, Stopped, Verdict};
+use crate::lang::verdict::{Methods, Stop, Stopped, Verdict};
 use crate::numeric::compile::{Compiled, DUAL_COST, compile};
 use crate::numeric::find_constrained_space::{
     Multiplied, SurfaceProblem, find_on_surface, onto_stationary, stationary_seeds,
@@ -226,7 +227,7 @@ impl ConstrainedVolume {
         }
         let points = ordered(points)?;
         if points.len() > MAX_STATIONARY_POINTS {
-            return Err(CantTell::too_costly("too many points to list").into());
+            return Err(Cause::TooManyPoints.into());
         }
         Ok(ExactConstrainedSpace { points, methods: stationary.methods })
     }

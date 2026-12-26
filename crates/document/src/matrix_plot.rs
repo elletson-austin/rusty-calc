@@ -134,7 +134,7 @@ fn eigen_view(matrix: &Matrix, name: &str) -> Result<(MatrixView, Option<String>
     let lines = found.lines()?;
     let mut notes = Vec::new();
     if let Coverage::Some(why) = coverage {
-        notes.push(format!("{name}: {}", why.detail));
+        notes.push(format!("{name}: {why}"));
     }
     if !found.non_real.is_empty() {
         let values: Vec<String> = found.non_real.iter().map(ToString::to_string).collect();

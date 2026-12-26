@@ -46,6 +46,7 @@ use crate::cas::real_roots::real_root_count;
 use crate::cas::resultant::resultant_canon;
 use crate::cas::simplify::{decided, simplify};
 use crate::cas::solve::{equation_solutions, unguarded};
+use crate::lang::cause::Cause;
 use crate::lang::error::MathError;
 use crate::lang::expr::{BinOp, Condition, Expr, free_vars};
 use crate::lang::verdict::{CantTell, Methods, Reason, Stop, Stopped};
@@ -95,10 +96,7 @@ struct Unknowns<'a> {
 /// method didn't answer).
 pub fn solve_stationary(p: &Expr, q: &Expr, names: [&str; 2]) -> Stopped<Stationary> {
     if names[0] == names[1] || names.contains(&"n") {
-        return Err(CantTell::outside_scope(
-            "stationary points need two different unknowns, neither called n",
-        )
-        .into());
+        return Err(Cause::StationaryNamesTwo.into());
     }
     for e in [p, q] {
         if free_vars(e).iter().any(|v| !names.contains(&v.as_str())) {
@@ -107,7 +105,7 @@ pub fn solve_stationary(p: &Expr, q: &Expr, names: [&str; 2]) -> Stopped<Station
     }
     let unknowns = Unknowns { names, indices: index_names(names) };
     solve_pairs(p, q, &unknowns).map_err(|stop| match stop {
-        Stop::Error(e) => CantTell::outside_scope(e.message).into(),
+        Stop::Error(e) => Cause::Error(Box::new(e)).into(),
         Stop::CantTell(why) => Stop::CantTell(why),
     })
 }
@@ -119,9 +117,7 @@ fn solve_pairs(p: &Expr, q: &Expr, unknowns: &Unknowns<'_>) -> Stopped<Stationar
     for g in &fp {
         for h in &fq {
             if g == h {
-                return Err(
-                    CantTell::outside_scope("a factor of both equations: a curve of solutions").into()
-                );
+                return Err(Cause::FactorOfBoth.into());
             }
             let (points, method) = solve_pair(g, h, unknowns)?;
             match method {
@@ -132,7 +128,7 @@ fn solve_pairs(p: &Expr, q: &Expr, unknowns: &Unknowns<'_>) -> Stopped<Stationar
                 add_point(&mut out.points, point)?;
             }
             if out.points.len() > MAX_STATIONARY_POINTS {
-                return Err(CantTell::too_costly("too many points to list").into());
+                return Err(Cause::TooManyPoints.into());
             }
         }
     }
@@ -167,7 +163,7 @@ fn add_point<const N: usize>(points: &mut Vec<[Expr; N]>, point: [Expr; N]) -> S
             if apart.iter().all(|a| *a == Some(false)) {
                 return Ok(());
             }
-            return Err(CantTell::outside_scope("two points that may be one").into());
+            return Err(Cause::TwoPointsMayBeOne.into());
         }
     }
     points.push(point);
@@ -175,16 +171,14 @@ fn add_point<const N: usize>(points: &mut Vec<[Expr; N]>, point: [Expr; N]) -> S
 }
 
 fn too_big() -> Stop {
-    CantTell::too_costly("the numbers got too big").into()
+    Cause::StationaryNumbersTooBig.into()
 }
 
 /// The irreducible factors of `e`'s numerator that can be 0 (none that are a number, and not
 /// a power that is 0 nowhere, e^u): their product's zeros are `e`'s. An error when `e` is 0
 /// everywhere (a curve), more than `MAX_FACTORS`, or isn't exact.
 fn factors(e: &Expr) -> Stopped<Vec<Expr>> {
-    factors_unless_zero(e)?.ok_or_else(|| {
-        CantTell::outside_scope("an equation that holds everywhere: a curve of solutions").into()
-    })
+    factors_unless_zero(e)?.ok_or_else(|| Cause::HoldsEverywhere.into())
 }
 
 /// `factors`, `None` when `e` is 0 everywhere.
@@ -192,7 +186,7 @@ fn factors_unless_zero(e: &Expr) -> Stopped<Option<Vec<Expr>>> {
     let canon = Canon::of(e).ok_or_else(too_big)?;
     let (top, _) = over_one_denominator(&canon).ok_or_else(too_big)?;
     if top.term_views().iter().any(|(n, _)| !n.is_exact()) {
-        return Err(CantTell::outside_scope("exact critical points need exact numbers").into());
+        return Err(Cause::ExactPointsNeedExactNumbers.into());
     }
     if is_zero(&top) {
         return Ok(None);
@@ -205,7 +199,7 @@ fn factors_unless_zero(e: &Expr) -> Stopped<Option<Vec<Expr>>> {
         }
     }
     if found.len() > MAX_FACTORS {
-        return Err(CantTell::too_costly("too many factors to solve exactly").into());
+        return Err(Cause::TooManyFactors.into());
     }
     Ok(Some(found))
 }
@@ -246,20 +240,20 @@ fn solve_pair(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<(Vec<[Expr; 2]>, 
 fn solve_one(e: &Expr, v: &str, index: &str) -> Stopped<Vec<Expr>> {
     let solved = equation_solutions(e, &Expr::int(0), v)?;
     if solved.everything.is_some() {
-        return Err(CantTell::outside_scope("every value is a root").into());
+        return Err(Cause::EveryValueIsRoot.into());
     }
     // a factor with no formula is harmless when it has no real root (Sturm: x⁴ + 1)
     let atom = Canon::of(&Expr::var(v)).ok_or_else(too_big)?;
     for factor in &solved.unsolved {
         let poly = Canon::of(factor).and_then(|c| Poly::of(&c, &atom));
         if poly.and_then(|p| real_root_count(&p)) != Some(0) {
-            return Err(CantTell::outside_scope("a factor with no exact roots").into());
+            return Err(Cause::FactorWithoutExactRoots.into());
         }
     }
     let mut roots = Vec::new();
     for root in solved.roots {
         if matches!(root, Expr::Guarded(..)) {
-            return Err(CantTell::outside_scope("a root that holds under conditions").into());
+            return Err(Cause::RootUnderConditions.into());
         }
         roots.push(root);
     }
@@ -267,7 +261,7 @@ fn solve_one(e: &Expr, v: &str, index: &str) -> Stopped<Vec<Expr>> {
     for family in solved.families {
         let (value, conditions) = unguarded(family);
         if conditions != whole {
-            return Err(CantTell::outside_scope("a family that holds under conditions").into());
+            return Err(Cause::FamilyUnderConditions.into());
         }
         roots.push(substitute(&value, "n", &Expr::var(index))?);
     }
@@ -302,7 +296,7 @@ fn no_common_root(g: &Expr, h: &Expr, v: &str, index: &str) -> Stopped<()> {
             match is_zero_exactly(&value)? {
                 Some(false) => {}
                 Some(true) => {
-                    return Err(CantTell::outside_scope("a root of both: a curve of solutions").into());
+                    return Err(Cause::RootOfBoth.into());
                 }
                 None => return Err(CantTell::cannot_decide_zero(&value).into()),
             }
@@ -339,7 +333,7 @@ fn isolate_in(a: &Expr, b: &Expr, side: usize, u: &Unknowns<'_>) -> Stopped<Vec<
             match is_zero_exactly(&in_w)? {
                 Some(false) => continue,
                 Some(true) | None => {
-                    return Err(CantTell::outside_scope("a curve of solutions, or undecided").into());
+                    return Err(Cause::CurveOrUndecided.into());
                 }
             }
         }
@@ -360,7 +354,7 @@ fn polynomial(e: &Expr, names: [&str; 2]) -> Stopped<Canon> {
             let own = atom.to_expr().ok_or_else(too_big)?;
             let named = names.iter().any(|n| own == Expr::var(n));
             if !named || k <= 0 {
-                return Err(CantTell::outside_scope("resultants need polynomials in the two unknowns").into());
+                return Err(Cause::ResultantsNeedPolynomials.into());
             }
         }
     }
@@ -378,7 +372,7 @@ fn by_resultants(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<Vec<[Expr; 2]>
         resultant_canon(&gc, &hc, &atom(x)?, x)?, // the polynomial in y
     );
     if is_zero(&rx) || is_zero(&ry) {
-        return Err(CantTell::outside_scope("the resultant is 0: a curve of solutions").into());
+        return Err(Cause::SharedFactor.into());
     }
     let roots = |r: &Canon, v: &str, index: &str| -> Stopped<Vec<Expr>> {
         let e = r.to_expr().ok_or_else(too_big)?;
@@ -389,7 +383,7 @@ fn by_resultants(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<Vec<[Expr; 2]>
     };
     let (xs, ys) = (roots(&rx, x, &u.indices[0])?, roots(&ry, y, &u.indices[1])?);
     if xs.len() * ys.len() > MAX_CANDIDATES {
-        return Err(CantTell::too_costly("too many candidate points").into());
+        return Err(Cause::TooManyCandidates.into());
     }
     let mut points = Vec::new();
     for px in &xs {
@@ -450,13 +444,10 @@ pub fn index_names3(names: [&str; 3]) -> [String; 3] {
 pub fn solve_stationary3(equations: &[Expr], names: [&str; 3]) -> Stopped<Stationary3> {
     let [x, y, z] = names;
     if x == y || y == z || x == z || names.contains(&"n") {
-        return Err(CantTell::outside_scope(
-            "stationary points need three different unknowns, none called n",
-        )
-        .into());
+        return Err(Cause::StationaryNamesThree.into());
     }
     if equations.len() > MAX_EQUATIONS {
-        return Err(CantTell::too_costly("too many equations to solve exactly").into());
+        return Err(Cause::TooManyEquations.into());
     }
     for e in equations {
         if free_vars(e).iter().any(|v| !names.contains(&v.as_str())) {
@@ -464,7 +455,7 @@ pub fn solve_stationary3(equations: &[Expr], names: [&str; 3]) -> Stopped<Statio
         }
     }
     solve_triples(equations, names).map_err(|stop| match stop {
-        Stop::Error(e) => CantTell::outside_scope(e.message).into(),
+        Stop::Error(e) => Cause::Error(Box::new(e)).into(),
         Stop::CantTell(why) => Stop::CantTell(why),
     })
 }
@@ -479,7 +470,7 @@ fn solve_triples(equations: &[Expr], names: [&str; 3]) -> Stopped<Stationary3> {
             add_point(&mut points, point)?;
         }
         if points.len() > MAX_STATIONARY_POINTS {
-            return Err(CantTell::too_costly("too many points to list").into());
+            return Err(Cause::TooManyPoints.into());
         }
     }
     Ok(Stationary3 { points, methods })
@@ -514,7 +505,7 @@ fn cases(equations: &[Expr]) -> Stopped<Vec<Vec<Expr>>> {
                     next.push(with);
                 }
                 if next.len() > MAX_CASES {
-                    return Err(CantTell::too_costly("too many cases to solve exactly").into());
+                    return Err(Cause::TooManyCases.into());
                 }
             }
         }
@@ -535,7 +526,7 @@ fn holds_nowhere(case: &[Expr], names: &[&str], index: &str) -> bool {
 
 /// Keeps a too-costly reason over the others: what to say when no way of solving worked.
 fn worse(kept: Option<Stop>, new: Stop) -> Option<Stop> {
-    let too_costly = |s: &Stop| matches!(s, Stop::CantTell(why) if why.reason == Reason::TooCostly);
+    let too_costly = |s: &Stop| matches!(s, Stop::CantTell(why) if why.reason() == Reason::TooCostly);
     match kept {
         Some(old) if too_costly(&old) || !too_costly(&new) => Some(old),
         Some(_) | None => Some(new),
@@ -553,7 +544,7 @@ fn solve_case3(
         return Ok(Vec::new());
     }
     if case.len() < 3 {
-        return Err(CantTell::outside_scope("fewer equations than unknowns: a curve of solutions").into());
+        return Err(Cause::FewerEquations.into());
     }
     // the equations in fewest unknowns first
     let unknowns_in = |e: &Expr| names.iter().filter(|v| mentions_var(e, v)).count();
@@ -576,7 +567,7 @@ fn solve_case3(
             }
         }
     }
-    Err(why.unwrap_or_else(|| CantTell::outside_scope("no equation solves for an unknown").into()))
+    Err(why.unwrap_or_else(|| Cause::NoEquationSolves.into()))
 }
 
 /// `case[at]` solved for the unknown `side`, its roots put in the others, which are then in
@@ -609,7 +600,7 @@ fn isolate_of_three(
             }
             if mentions_var(e, v) {
                 if family {
-                    return Err(CantTell::outside_scope("a family of roots inside another equation").into());
+                    return Err(Cause::FamilyInsideEquation.into());
                 }
                 rest.push(simplify(&substitute(e, v, &root)?).expr);
             } else {
@@ -631,7 +622,7 @@ fn isolate_of_three(
             point[others[1]] = second;
             points.push(point);
             if points.len() > MAX_STATIONARY_POINTS {
-                return Err(CantTell::too_costly("too many points to list").into());
+                return Err(Cause::TooManyPoints.into());
             }
         }
     }
@@ -647,7 +638,7 @@ fn solve_reduced(equations: &[Expr], u: &Unknowns<'_>, methods: &mut Methods) ->
             continue;
         }
         if case.len() < 2 {
-            return Err(CantTell::outside_scope("fewer equations than unknowns: a curve of solutions").into());
+            return Err(Cause::FewerEquations.into());
         }
         let mut solved = None;
         let mut why = None;
@@ -663,7 +654,7 @@ fn solve_reduced(equations: &[Expr], u: &Unknowns<'_>, methods: &mut Methods) ->
             }
         }
         let Some((found, method, i, j)) = solved else {
-            return Err(why.unwrap_or_else(|| CantTell::outside_scope("no pair could be solved").into()));
+            return Err(why.unwrap_or_else(|| Cause::NoPairSolved.into()));
         };
         match method {
             Method::Isolation => methods.isolation = true,
@@ -678,7 +669,7 @@ fn solve_reduced(equations: &[Expr], u: &Unknowns<'_>, methods: &mut Methods) ->
             add_point(&mut points, point)?;
         }
         if points.len() > MAX_STATIONARY_POINTS {
-            return Err(CantTell::too_costly("too many points to list").into());
+            return Err(Cause::TooManyPoints.into());
         }
     }
     Ok(points)
@@ -712,9 +703,7 @@ fn holds_at(e: &Expr, point: &[Expr; 2], u: &Unknowns<'_>) -> Stopped<bool> {
             return Err(CantTell::cannot_decide_zero(&t).into());
         };
         if answer.is_some_and(|a| a != here) {
-            return Err(
-                CantTell::outside_scope("a family that holds at some of its whole numbers only").into()
-            );
+            return Err(Cause::FamilyHoldsSometimes.into());
         }
         answer = Some(here);
     }
@@ -726,10 +715,10 @@ fn holds_at(e: &Expr, point: &[Expr; 2], u: &Unknowns<'_>) -> Stopped<bool> {
 fn plain_roots(e: &Expr, v: &str) -> Stopped<Vec<Expr>> {
     let solved = equation_solutions(e, &Expr::int(0), v)?;
     if solved.everything.is_some() || !solved.unsolved.is_empty() || !solved.families.is_empty() {
-        return Err(CantTell::outside_scope("no plain roots").into());
+        return Err(Cause::NoPlainRoots.into());
     }
     if solved.roots.iter().any(|r| matches!(r, Expr::Guarded(..))) {
-        return Err(CantTell::outside_scope("a root that holds under conditions").into());
+        return Err(Cause::RootUnderConditions.into());
     }
     Ok(solved.roots)
 }

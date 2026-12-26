@@ -8,8 +8,10 @@ use crate::cas::enclose;
 use crate::cas::isolate::isolate;
 use crate::cas::simplify::{condition_of, simplify};
 use crate::exact::Rational;
+use crate::lang::cause::{Cause, Part};
+use crate::lang::error::MathError;
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Var, children, free_vars};
-use crate::lang::verdict::{CantTell, Verdict};
+use crate::lang::verdict::Verdict;
 
 /// ∫ from lo to hi of f dt exactly, F(hi) − F(lo), where that's sure to be right (decision
 /// 5): f and F are continuous from lo to hi. f either has no piece that must be defined
@@ -24,26 +26,24 @@ use crate::lang::verdict::{CantTell, Verdict};
 /// "none": a definite integral of a continuous function has a value, found or not.
 #[must_use]
 pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
-    let not_continuous = |what: &str| {
-        Verdict::CantTell(CantTell::outside_scope(format!(
-            "{what} isn't shown continuous from {lo} to {hi}, so F(b) − F(a) may not be the integral"
-        )))
+    let not_continuous = |part: Part| {
+        let bounds = Box::new([lo.clone(), hi.clone()]);
+        Verdict::CantTell(Cause::NotContinuous { part, bounds }.into())
     };
+    let failed = |e: MathError| Verdict::CantTell(Cause::Error(Box::new(e)).into());
     if let Err(e) = Var::new(t) {
-        return Verdict::CantTell(CantTell::outside_scope(e.message));
+        return failed(e);
     }
     if !defined_everywhere(f) && !defined_between(f, t, lo, hi) {
-        return not_continuous("the integrand");
+        return not_continuous(Part::Integrand);
     }
     let antiderivative = match antiderivative_verdict(f, t) {
         Ok(Verdict::Found(found)) => found.value.result,
         Ok(Verdict::None(proof)) => {
-            return Verdict::CantTell(CantTell::outside_scope(format!(
-                "{proof}, so no F(b) − F(a): the value is a number with no elementary form found"
-            )));
+            return Verdict::CantTell(Cause::NoElementaryForm(Box::new(proof)).into());
         }
         Ok(Verdict::CantTell(why)) => return Verdict::CantTell(why),
-        Err(e) => return Verdict::CantTell(CantTell::outside_scope(e.message)),
+        Err(e) => return failed(e),
     };
     // F's root sums are judged on their own (their ln(t − z) has no value to a real z above t)
     // the guard on F is f's own, checked above
@@ -53,15 +53,15 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     };
     let rest = without_root_sums(unguarded);
     if !defined_everywhere(&rest) && !defined_between(&rest, t, lo, hi) {
-        return not_continuous("the antiderivative");
+        return not_continuous(Part::Antiderivative);
     }
     if !root_sums_continuous(&antiderivative, t, lo, hi) {
-        return not_continuous("a root sum in the antiderivative");
+        return not_continuous(Part::RootSum);
     }
     let at = |bound: &Expr| substitute(&antiderivative, t, bound);
     let (at_hi, at_lo) = match (at(hi), at(lo)) {
         (Ok(at_hi), Ok(at_lo)) => (at_hi, at_lo),
-        (Err(e), _) | (_, Err(e)) => return Verdict::CantTell(CantTell::outside_scope(e.message)),
+        (Err(e), _) | (_, Err(e)) => return failed(e),
     };
     let exact = simplify(&Expr::bin(BinOp::Sub, at_hi, at_lo)).to_expr();
     let written = inverse_values(&exact);
@@ -69,9 +69,7 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     if defined_everywhere(&exact) {
         Verdict::exact(exact)
     } else {
-        Verdict::CantTell(CantTell::outside_scope(format!(
-            "F(b) − F(a) = {exact} holds only where it is defined, and the integral may differ elsewhere"
-        )))
+        Verdict::CantTell(Cause::HoldsOnlyWhereDefined(Box::new(exact)).into())
     }
 }
 

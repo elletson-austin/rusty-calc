@@ -71,6 +71,7 @@ pub use cas::system::{MAX_SYSTEM, MAX_SYSTEM_WORK, SystemSolutions, solve_system
 pub use cas::trig_integrals::MAX_TRIG_POWER;
 pub use cas::words::Piece;
 pub use exact::{Field, Integer, Interval, MAX_BITS, ModP, Precision, Rational};
+pub use lang::cause::{Cause, CurveShape, Part, SearchedRange, Undecided, Unread, ZeroTest};
 pub use lang::components::{MARK as FIELD_MARK, component_name, rewrite_fields, rewrite_values};
 pub use lang::error::{MathError, Result};
 pub use lang::expr::{
@@ -84,7 +85,7 @@ pub use lang::syntax::{Syntax, SyntaxCondition};
 pub use lang::tokenizer::{Tok, Token, UNIT_VECTORS, function_names, tokenize, tokenize_with};
 pub use lang::verdict::{
     CantTell, Coverage, Exactness, Found, Methods, NO_REAL_SOLUTIONS, NO_SOLUTIONS, OpenProblem, Proof,
-    Reason, Rigour, Theorem, Verdict,
+    Reason, Rigour, Stop, Theorem, Verdict,
 };
 pub use numeric::compile::{Compiled, DUAL_COST, MAX_COST, MAX_SUM_TERMS, compile};
 pub use numeric::contours::{

@@ -6,6 +6,7 @@
 
 pub(crate) mod analysis;
 pub(crate) mod binding;
+pub(crate) mod cause;
 pub(crate) mod components;
 pub(crate) mod condition;
 pub(crate) mod error;

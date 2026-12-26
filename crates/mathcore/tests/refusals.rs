@@ -24,10 +24,10 @@ fn verdict_line<T>(v: &mathcore::Verdict<T>) -> String {
     match v {
         mathcore::Verdict::Found(found) => match &found.coverage {
             mathcore::Coverage::All => "found, all".to_string(),
-            mathcore::Coverage::Some(why) => format!("found, some: {:?}: {}", why.reason, why.detail),
+            mathcore::Coverage::Some(why) => format!("found, some: {:?}: {why}", why.reason()),
         },
         mathcore::Verdict::None(proof) => format!("none: {proof}"),
-        mathcore::Verdict::CantTell(why) => format!("{:?}: {}", why.reason, why.detail),
+        mathcore::Verdict::CantTell(why) => format!("{:?}: {why}", why.reason()),
     }
 }
 
@@ -88,10 +88,16 @@ fn refusal_answer(fields: &[&str]) -> String {
             let eqs: Vec<mathcore::Expr> = equations.split(',').map(p).collect();
             let names: Vec<&str> = names.split(',').collect();
             let names: [&str; 3] = names.try_into().expect("three names");
-            // `Stop` isn't exported from the crate root (verdict-structure.md's fence: a
-            // `pub use` just to tidy this file isn't worth widening the API), so this is
-            // matched by its Debug text, not `verdict_line`'s reason/detail shape.
-            format!("{:?}", solve_stationary3(&eqs, names))
+            // a `Stop`, not a verdict: its can't tell is printed as these lines were
+            // recorded, when the words were a field
+            match solve_stationary3(&eqs, names) {
+                Err(mathcore::Stop::CantTell(why)) => format!(
+                    "Err(CantTell(CantTell {{ reason: {:?}, detail: {:?} }}))",
+                    why.reason(),
+                    why.to_string()
+                ),
+                other => format!("{other:?}"),
+            }
         }
         ["hessdet", surface, x_range, y_range] => {
             let eq = parse_equation(surface).unwrap_or_else(|e| panic!("{surface}: {e}"));
@@ -143,4 +149,41 @@ fn refusals_stay_worded_the_same() {
         cases.len(),
         mismatches.join("\n")
     );
+}
+
+/// The cause of an answer that can't tell.
+fn why<T: std::fmt::Debug>(answer: mathcore::Verdict<T>) -> mathcore::Cause {
+    match answer {
+        mathcore::Verdict::CantTell(why) => why.cause,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A refusal is matched by what it is, not by its words: one input for each area.
+#[test]
+fn a_refusal_is_known_by_its_cause() {
+    use mathcore::{Cause, Coverage, Part, Undecided, Verdict, ZeroTest};
+    let defs = Definitions::default();
+    let solved = why(solve_equation(&p("x*2^x + sin(x)"), &p("0"), "x").unwrap());
+    assert!(matches!(solved, Cause::NoExactMethod(_)), "{solved:?}");
+    let system =
+        why(solve_system(&[side("x*y + y = 1"), side("x - y = 0")], &["x".into(), "y".into()]).unwrap());
+    assert!(matches!(system, Cause::SystemNotLinear { rationals: true, .. }), "{system:?}");
+    let integral = why(antiderivative_verdict(&p("sin(x)/x"), "x").unwrap());
+    assert!(
+        matches!(&integral, Cause::NoAntiderivative { why, .. } if matches!(**why, Cause::Risch(Undecided::Trig(_)))),
+        "{integral:?}"
+    );
+    let area = why(definite(&p("1/t"), "t", &p("-1"), &p("1")));
+    assert!(matches!(area, Cause::NotContinuous { part: Part::Integrand, .. }), "{area:?}");
+    let system = parse_ode_with("x' = sin(x), y' = sin(x) - sin(1)", &defs).unwrap();
+    let points = why(Equilibria::new(&system).unwrap().exact().unwrap());
+    assert!(matches!(points, Cause::ZeroTest(ZeroTest::Richardson)), "{points:?}");
+    let Ok(Verdict::Found(found)) = solve_with("solve(x^5 - x + 1 = 0, x)", &defs) else {
+        panic!("a found answer")
+    };
+    assert!(matches!(found.coverage, Coverage::Some(why) if matches!(why.cause, Cause::NotSolvedExactly(_))));
+    let matrix = parse_matrix("[[approx(0.5), 1], [0, 1]]", &defs).unwrap().unwrap();
+    let eigenvalues = why(eigen(&matrix, "A").unwrap());
+    assert!(matches!(eigenvalues, Cause::NumbersNotExact), "{eigenvalues:?}");
 }

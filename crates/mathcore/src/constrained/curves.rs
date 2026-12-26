@@ -8,6 +8,8 @@
 //! holds). A degenerate extremum on its own, x⁴ say, rises over such a step far above the
 //! rounding the test allows.
 
+use crate::lang::cause::{Cause, CurveShape};
+use crate::lang::expr::Var;
 use crate::lang::verdict::CantTell;
 
 /// The steps, as fractions of the range's longest side.
@@ -37,32 +39,16 @@ pub(crate) fn add_value(values: &mut Vec<f64>, value: f64) {
 }
 
 /// Why the extrema can't be listed: `values` (not empty) are what `name`, f's value, is
-/// along the curves, `shape` "a curve" (or in space "a curve or a surface"), `all` whether
-/// every point found is on one.
+/// along the curves of `shape`, `all` whether every point found is on one. `name` is one of
+/// ours (`f`, or a surface's output), not the user's text.
 #[must_use]
-pub fn curve_of_extrema(name: &str, values: &[f64], shape: &str, all: bool) -> CantTell {
-    let which = if all { "the extrema form" } else { "some extrema form" };
-    CantTell::outside_scope(format!("{which} {shape}: {name} ≈ {} all along it", listed(values)))
+pub fn curve_of_extrema(name: &str, values: &[f64], shape: CurveShape, all: bool) -> CantTell {
+    Cause::CurveOfExtrema { name: Box::new(Var::literal(name)), values: values.into(), shape, all }.into()
 }
 
 /// The same for critical points, which may also fill a `region`.
 #[must_use]
 pub(crate) fn curve_of_critical_points(name: &str, values: &[f64], region: bool, all: bool) -> CantTell {
-    let some = if all { "the" } else { "some" };
-    let (shape, how) = if region { ("fill a region", "over it") } else { ("form a curve", "along it") };
-    let values = listed(values);
-    CantTell::outside_scope(format!("{some} critical points {shape}: {name} ≈ {values} all {how}"))
-}
-
-/// The values of f along the curves, to six digits, with "or" between.
-fn listed(values: &[f64]) -> String {
-    let values: Vec<String> = values
-        .iter()
-        .map(|v| {
-            let rounded: f64 = format!("{v:.5e}").parse().unwrap_or(*v);
-            // 0 to rounding reads as 0
-            if v.abs() < 1e-12 { "0".to_string() } else { (rounded + 0.0).to_string() }
-        })
-        .collect();
-    values.join(" or ")
+    Cause::CurveOfCriticalPoints { name: Box::new(Var::literal(name)), values: values.into(), region, all }
+        .into()
 }

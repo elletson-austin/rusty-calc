@@ -42,10 +42,11 @@ use crate::cas::solve::{
 };
 use crate::definitions::set::Definitions;
 use crate::exact::Rational;
+use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, free_vars, size};
 use crate::lang::number::Number;
-use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Stop, Stopped, Verdict};
+use crate::lang::verdict::{Coverage, Exactness, Found, Stop, Stopped, Verdict};
 use crate::matrix::eigen::vectors::Factors;
 use crate::matrix::value::Matrix;
 use crate::numeric::compile::compile;
@@ -124,11 +125,7 @@ fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
         .into());
     }
     if !symbols.is_empty() && n > MAX_SYMBOLIC {
-        return Err(CantTell::outside_scope(format!(
-            "eigen of a matrix with letters in it is for 2×2 and 3×3; {name} is {}",
-            matrix.shape()
-        ))
-        .into());
+        return Err(Cause::EigenLettersTooLarge { name: name.into(), size: n }.into());
     }
     let entries = rational_entries(matrix);
     let cubics = if entries.is_some() { Cubics::Formula } else { Cubics::Unsolved };
@@ -212,7 +209,7 @@ fn characteristic_roots(matrix: &Matrix, name: &str, cubics: Cubics) -> Stopped<
         Verdict::Found(found) => Ok((polynomial, found.value, found.coverage)),
         Verdict::None(_) => {
             let unlisted = Solutions { unlisted_non_real: true, ..Solutions::none(LAMBDA) };
-            Ok((polynomial, unlisted, Coverage::Some(CantTell::outside_scope(UNLISTED_NON_REAL))))
+            Ok((polynomial, unlisted, Coverage::Some(Cause::UnlistedNonReal.into())))
         }
         Verdict::CantTell(why) => Err(why.into()),
     }
@@ -287,10 +284,7 @@ fn null_space(matrix: &Matrix) -> Stopped<Vec<Vec<Expr>>> {
     if basis.is_empty() {
         // an eigenvalue has an eigenvector: the matrix is singular exactly at it. Elimination
         // saw a pivot in every column only because two roots that are equal weren't seen so
-        return Err(CantTell::outside_scope(
-            "eigen: couldn't find an eigenvector for an eigenvalue (a root that is not exact enough)",
-        )
-        .into());
+        return Err(Cause::NoEigenvector.into());
     }
     Ok(basis)
 }
@@ -321,10 +315,7 @@ fn by_adjugate(adjugate: &[Vec<Expr>], value: &Expr) -> Stopped<Vec<Vec<Expr>>> 
     let columns: Vec<Vec<Expr>> =
         (0..adjugate.len()).map(|j| adjugate.iter().map(|row| row[j].clone()).collect()).collect();
     let Some(vector) = simplest(&columns, value)? else {
-        return Err(CantTell::outside_scope(
-            "eigen: couldn't find the eigenvectors of a repeated eigenvalue that isn't a whole number or a fraction",
-        )
-        .into());
+        return Err(Cause::RepeatedEigenvalueNotRational.into());
     };
     Ok(vec![vector])
 }
@@ -381,7 +372,7 @@ fn whole_numbers(vector: Vec<Expr>) -> Stopped<Vec<Expr>> {
 }
 
 fn too_big() -> Stop {
-    CantTell::too_costly("the numbers got too big to work out the eigenvectors").into()
+    Cause::EigenNumbersTooBig.into()
 }
 
 impl Eigen {
