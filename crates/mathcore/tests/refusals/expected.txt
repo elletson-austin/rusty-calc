@@ -31,8 +31,8 @@ OutsideScope: no antiderivative found for gamma(x) (it may have none in elementa
 OutsideScope: no antiderivative found for e^(approx(0.5)*x)/(x + 1) (it may have none in elementary functions; undecided because approximate numbers aren't decided, only exact ones)
 TooCostly: no antiderivative found for ln(ln(ln(ln(ln(ln(ln(ln(ln(x + 2) + 2) + 2) + 2) + 2) + 2) + 2) + 2) + 2) (it may have none in elementary functions; undecided because it's past the Risch algorithm's bounds)
 TooCostly: no antiderivative found for x/(atan(1/x) + atan(x)) (it may have none in elementary functions; undecided because a relation between its ln, exp and atan parts wasn't decided)
-OutsideScope: a factor of both equations: a curve of solutions
-OutsideScope: an equation that holds everywhere: a curve of solutions
+OutsideScope: the two equations share a factor, so the solutions may form a curve
+OutsideScope: an equation holds everywhere, so the solutions may form a curve
 OutsideScope: exact critical points need exact numbers
 OutsideScope: a factor with no exact roots
 OutsideScope: resultants need polynomials in the two unknowns

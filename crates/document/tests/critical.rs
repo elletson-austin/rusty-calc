@@ -92,7 +92,7 @@ fn critical_takes_an_expression_or_an_equation_and_uses_the_views_range() {
     // the view is 3D here: the ranges above are the 2D ones (view xy), so use the box's
     let s = run_in(&s, &["view xy", "range x 0 5", "range y -1 1"]);
     let lines = printed(&s, &format!("critical({HARD})"));
-    assert_eq!(lines[0], "critical points found in 0 ≤ x ≤ 5, -1 ≤ y ≤ 1, approximate:");
+    assert_eq!(lines[0], "all the critical points in 0 ≤ x ≤ 5, -1 ≤ y ≤ 1, approximate:");
     assert!(lines[1].starts_with("(x, y) ≈ (1.0"), "{lines:?}");
     assert!(lines[1].ends_with(": min"), "{lines:?}");
     assert_eq!(lines.len(), 2);

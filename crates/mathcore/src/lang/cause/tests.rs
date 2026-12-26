@@ -4,7 +4,7 @@ use super::*;
 use crate::lang::expr::Func;
 
 /// How many variants `Cause` has: `number`'s arms.
-const VARIANTS: usize = 77;
+const VARIANTS: usize = 78;
 
 /// Each variant's own number. A new one doesn't compile until it has an arm here.
 fn number(cause: &Cause) -> usize {

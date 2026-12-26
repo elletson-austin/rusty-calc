@@ -55,11 +55,14 @@ fn equilibria_prints_a_line_per_point_with_its_type_and_eigenvalues() {
 }
 
 #[test]
-fn a_named_field_works_and_the_search_says_found() {
+fn a_named_field_works_and_the_search_says_all_when_proven() {
     let s = run(&["F(u, v) = (v, -u - v + cos(u)/2 - u/3)"]);
     let lines = printed(&s, "equilibria(F)");
     // no exact method for cos(u)/2 = 4u/3: the view's range, approximate
-    assert!(lines[0].starts_with("equilibria found in -10 ≤ u ≤ 10, -10 ≤ v ≤ 10, approximate"), "{lines:?}");
+    assert!(
+        lines[0].starts_with("all the equilibria in -10 ≤ u ≤ 10, -10 ≤ v ≤ 10, approximate"),
+        "{lines:?}"
+    );
     assert!(lines[1].starts_with("(u, v) ≈ ("), "{lines:?}");
     assert!(lines[1].contains("λ ≈"), "{lines:?}");
     // no equilibria at all is proven by the exact method

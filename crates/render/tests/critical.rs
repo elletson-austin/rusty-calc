@@ -79,7 +79,8 @@ fn a_surface_with_no_exact_method_is_searched_and_marked_approximate() {
     let plot = critical("z = x^2 + y^2 - 2x + sin(x*y)/10 + 100");
     let low = Region::Plane { plane: Plane::Xy, h_range: (50.0, 60.0), v_range: (50.0, 60.0) };
     let note = plot_mesh(&plot, low).unwrap().note.unwrap();
-    assert!(note.ends_with("approximate"), "{note}");
+    // proven: there is none here
+    assert_eq!(note, "no critical points in 50 ≤ x ≤ 60, 50 ≤ y ≤ 60");
 }
 
 #[test]
