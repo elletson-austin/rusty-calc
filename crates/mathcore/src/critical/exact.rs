@@ -138,8 +138,11 @@ pub fn exact_in_window(
         let (shown, more) = in_window(&point.at, &point.indices, x, y)?;
         cut |= more;
         for s in shown {
-            let here = place(names, &point.at, &s.assignment)?;
-            let outcome = classify(f, &hessian, &here)?;
+            // a single point was classified when it was found
+            let outcome = match &point.outcomes[..] {
+                [one] if point.indices.is_empty() => one.clone(),
+                [] | [_, ..] => classify(f, &hessian, &place(names, &point.at, &s.assignment)?)?,
+            };
             let value = crate::exact_points::numeric(&outcome.value, &[])?;
             drawn.push(DrawnPoint { at: s.at, value, verdict: outcome.verdict });
         }
