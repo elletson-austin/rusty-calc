@@ -1140,3 +1140,53 @@ the pieces are in `cas/words.rs` (`Piece::About`), so the command bar and the ro
 
 **Tests:** `long_roots_have_decimals_beside_them`, and the property
 `decimals_beside_a_cubics_roots_are_its_roots` (each decimal put back into its cubic).
+
+## What C4n left, as built (2026-12-25)
+
+`4^x - 6*2^x + 8 = 0` is `x = 1 or x = 2`; `sin(x) + cos(x) = 1` is `2*pi*n` and
+`pi/2 + 2*pi*n`; `x*ln(x) = 0` is `x = 1`; `x^4 - 5x^2 + 3 = 0` has four roots. In
+`cas/one_function/`, `cas/factored.rs`, `cas/composed.rs` and `cas/join.rs`. The order where
+the equation is no polynomial in x: undoing, one function t, multiples of one angle
+(inside the same call), parameters' coefficients (C4f), a product.
+
+- **Bases** (`one_function/bases.rs`): each fraction base is written g^k with g > 1 and |k|
+  largest; when all have one g, they are one atom. Only when there are two bases or more.
+- **t = tan(v) or ln(v).** The domain of t holds by construction (x was found by undoing
+  it), so it isn't repeated in braces. These roots are sorted by value (ln(1 - x) falls).
+- **Multiples of one angle** (`one_function/angles.rs`): sin(kv), cos(kv) for |k| ≤ 12 and
+  terms of degree ≤ 64, by Chebyshev's polynomials, reduced by s² = 1 − c² to
+  P(c) + s·Q(c). Then: a polynomial in c (no s); in s (c to even powers); else a factor c
+  or s taken off, each solved; else a·s + b·c = d.
+- **a·sin(v) + b·cos(v) = c** (`one_function/harmonic.rs`), a, b, c numbers: none when
+  c² > a² + b² (proven); v₀ and π − v₀ − 2φ when c is the value at v₀ = 0, ±π/2 or π; else
+  sin(v + φ) = c/√(a² + b²) by undoing, φ = atan(b/a). c² = a² + b² is one family.
+- **Products** (`factored.rs`): the numerator read as a polynomial in its atoms (x, ln(x),
+  e, e^x, …) and split by the powers all terms share, then by `mfactor` with each atom in
+  turn as the variable (`factor.rs` alone doesn't split `(x − 1)(ln x − cos x)`). Each
+  part is solved (not split again). A part with no method is listed unsolved; if none is
+  solved, the equation is refused. A part with a parameter and no root listed refuses the
+  whole (`x*a^x`: a^x = 0 is "none" for a > 0 only).
+- **Joining** (`join.rs`): the factors' roots and families, each once. Two roots are one
+  when their difference simplifies to 0, two when an interval proves it isn't. A family
+  swallows the roots and families inside it. What can't be told, or families that overlap
+  in part (πn/2 and πn/3), refuses. The domain is checked **after** joining.
+- **g(x^k), deg g ≤ 3** (`composed.rs`), for irreducible factors of degree 4 and up: all
+  real roots; the non-real ones of x² = t < 0; any other non-real root is only said
+  ("more roots in ℂ, not listed"). `eigen` (`solve_without_cubic_formula`) keeps such
+  factors unsolved, as it does cubics (`Higher::Unsolved`).
+- **The note about ℂ** (`words.rs`) now also follows "no real solutions; in ℂ: …" when
+  more non-real roots exist than listed (`x^6 = -1` had x⁴ − x² + 1 unsolved before).
+
+**Differs from the plan:** expansion is in `angles.rs` (no multiple-angle helper in
+`identities.rs` or `trig_integrals.rs` fits); tan(v/2) isn't used.
+
+**Left:** bases like 2 and 3; multiples past 12, or two angles (x and x + 1) unless a
+product; equations like sin(2x) + cos(2x) + sin(x) = 0 that neither factor in s, c nor
+reduce; `sin(x)^2 - 3 sin(x) cos(x) + 2 cos(x)^2 = 0` (homogeneous, through tan) unless it
+factors; a product with a parameter as a factor (`a*x*ln(x)`); non-real x^k roots for
+k ≥ 3 and non-real t; a root written two ways (`sqrt(e^(-2))` for 1/e, from undoing
+ln(x^2)).
+
+**Tests:** `tests/solve.rs` (the last six tests), the properties from
+`solve_finds_planted_roots_in_powers_of_two` on (each listed root and family holds, and a
+scan of [−7, 7] finds none missing), `stress.rs`'s `what_c4n_left_is_bounded`.

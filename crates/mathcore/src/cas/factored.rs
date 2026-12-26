@@ -12,7 +12,7 @@ use crate::cas::mpoly::MPoly;
 use crate::cas::simplify::decided;
 use crate::cas::solve::{Solutions, decided_simplified, solve_unsplit};
 use crate::exact::Rational;
-use crate::lang::expr::{Condition, Expr, free_vars};
+use crate::lang::expr::{Condition, free_vars};
 use crate::lang::verdict::{Stop, Stopped};
 
 /// The most factors taken apart.
