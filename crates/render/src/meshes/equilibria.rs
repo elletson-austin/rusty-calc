@@ -49,19 +49,20 @@ pub(super) fn state_ranges(equilibria: &Equilibria, region: Region) -> Option<Ve
     }
 }
 
-/// The equilibria in `ranges`: exact where F = 0 is solved (families enumerated), else the
+/// The equilibria of `plot`'s system in `ranges`: exact where F = 0 is solved (families enumerated), else the
 /// search's; `true` when the list was cut, and how they were looked for.
 pub(super) fn equilibria_in(
+    plot: &Plot,
     equilibria: &Equilibria,
     ranges: &[Range],
 ) -> Option<(Vec<FoundEquilibrium>, bool, Sought)> {
-    let verdict = equilibria.exact();
-    let families = matches!(&verdict, Ok(Verdict::Found(found)) if found.value.infinite());
+    let verdict = plot.exact_equilibria()?;
+    let families = matches!(&verdict, Verdict::Found(found) if found.value.infinite());
     let sought = if families { Sought::Members } else { Sought::Exact };
     let exact = match verdict {
-        Ok(Verdict::Found(found)) => equilibria.exact_in_window(&found.value, ranges).ok(),
-        Ok(Verdict::None(_)) => Some((Vec::new(), false)),
-        Ok(Verdict::CantTell(_)) | Err(_) => None,
+        Verdict::Found(found) => equilibria.exact_in_window(&found.value, ranges).ok(),
+        Verdict::None(_) => Some((Vec::new(), false)),
+        Verdict::CantTell(_) => None,
     };
     match exact {
         Some((points, cut)) => Some((points, cut, sought)),
@@ -82,7 +83,7 @@ pub(super) fn state_point(at: &[f64]) -> Point {
 pub(super) fn equilibria_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let equilibria = plot.equilibria_of().expect("a Plot with PlotKind::Equilibria has its system");
     let ranges = state_ranges(equilibria, region)?;
-    let (points, cut, sought) = equilibria_in(equilibria, &ranges)?;
+    let (points, cut, sought) = equilibria_in(plot, equilibria, &ranges)?;
     let mut labels = Vec::new();
     for point in &points {
         let at = state_point(&point.at);
@@ -149,7 +150,7 @@ fn segment(vertices: &mut Vec<LineVertex>, a: Point, b: Point, stable: bool, col
 pub(super) fn eigenvectors_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let equilibria = plot.equilibria_of().expect("a Plot with PlotKind::Eigenvectors has its system");
     let ranges = state_ranges(equilibria, region)?;
-    let (points, _, _) = equilibria_in(equilibria, &ranges)?;
+    let (points, _, _) = equilibria_in(plot, equilibria, &ranges)?;
     let reach = ranges.iter().fold(f64::INFINITY, |side, r| side.min(r.1 - r.0)) / 6.0;
     let mut vertices = Vec::new();
     for point in &points {
@@ -183,7 +184,7 @@ const STEPS_PER_DASH: usize = 6;
 pub(super) fn separatrices_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let equilibria = plot.equilibria_of().expect("a Plot with PlotKind::Separatrices has its system");
     let ranges = state_ranges(equilibria, region)?;
-    let (points, _, _) = equilibria_in(equilibria, &ranges)?;
+    let (points, _, _) = equilibria_in(plot, equilibria, &ranges)?;
     let at: Vec<Vec<f64>> = points.iter().map(|p| p.at.clone()).collect();
     let saddles =
         points.iter().filter(|p| p.kind.has_separatrices() && point_shown(state_point(&p.at), region));

@@ -1,10 +1,11 @@
 //! Equilibria in the document (docs/design/equilibria.md): the `equilibria(F)` command, the
 //! `equilibria` line under a system, and what it lists in the display column.
 
-use document::actions::{Subplot, add_subplot, insert_line, subplot_choices};
+use document::actions::{Subplot, add_subplot, insert_line, set_line_text, subplot_choices};
 use document::display::{Display, EquilibriaList, Worked};
 use document::reading::Item;
 use document::{Document, Level, ObjectId, PlotKind, Session};
+use mathcore::{ExactEquilibria, Verdict};
 
 fn run(lines: &[&str]) -> Session {
     let mut session = Session::default();
@@ -251,4 +252,54 @@ fn a_box_past_a_familys_members_tried_is_not_said_to_be_empty() {
             "no critical points found in 1000 ≤ x ≤ 1010, -1 ≤ y ≤ 1, -1 ≤ z ≤ 1: not every member of a family was tried"
         )
     );
+}
+
+/// The exact answer kept with a plot (plot/exact.rs) is the one worked out afresh, after
+/// edits that change the search and edits that don't, for a line and those under it.
+#[test]
+fn a_kept_exact_answer_is_the_one_worked_out_afresh() {
+    let (mut doc, ids) = doc_of(&[
+        (0, "x' = y, y' = x^3 - 3*x + 1"),
+        (1, "equilibria"),
+        (2, "eigenvectors"),
+        (2, "separatrices"),
+        (0, "z = x^4 - 6*x^2 + 4*x + y^2"),
+        (1, "critical points"),
+        (1, "extrema on x^2 + y^2 = 1"),
+        (0, "y = 1"),
+    ]);
+    let kept = |doc: &Document, i: usize| {
+        let plot = doc.plot(ids[i]).unwrap_or_else(|| panic!("line {i} draws nothing"));
+        (plot.exact_equilibria(), plot.exact_critical(), plot.exact_extrema())
+    };
+    let same_as_afresh = |doc: &Document| {
+        let lines: Vec<(u8, &str)> =
+            doc.entries().iter().map(|e| (e.line.indent, e.line.text.as_str())).collect();
+        let (again, again_ids) = doc_of(&lines);
+        for i in [1, 2, 3, 5, 6] {
+            let afresh = again.plot(again_ids[i]).unwrap();
+            let afresh = (afresh.exact_equilibria(), afresh.exact_critical(), afresh.exact_extrema());
+            assert_eq!(kept(doc, i), afresh, "{}", lines[i].1);
+            assert_eq!(doc.display_of(ids[i]), again.display_of(again_ids[i]), "{}", lines[i].1);
+        }
+    };
+    same_as_afresh(&doc);
+    let first = kept(&doc, 1);
+    let points = |answer: &Option<Verdict<ExactEquilibria>>| match answer {
+        Some(Verdict::Found(found)) => found.value.points.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(points(&first.0), 3);
+    // another row typed in; the system changed, and changed back; the surface changed
+    for (i, text, count) in [
+        (7, "y = 2", 3),
+        (0, "x' = y, y' = x^3 + 3*x + 1", 1),
+        (0, "x' = y, y' = x^3 - 3*x + 1", 3),
+        (4, "z = x^2 - y^2", 3),
+    ] {
+        doc = set_line_text(&doc, ids[i], text).doc;
+        same_as_afresh(&doc);
+        assert_eq!(points(&kept(&doc, 1).0), count, "{text}");
+    }
+    assert_eq!(kept(&doc, 1), first);
 }

@@ -322,7 +322,7 @@ impl Document {
     /// This document's view and id counter, with `entries` and their reading.
     fn with_entries(&self, entries: Vec<Entry>) -> Document {
         let lines: Vec<Line> = entries.iter().map(|e| e.line.clone()).collect();
-        let reading = read(&lines);
+        let reading = read(&lines).answered(&self.reading);
         Document {
             displays: displays(&lines, &reading, &self.window()),
             seen: self.seen,

@@ -19,10 +19,10 @@ pub(super) fn extrema_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let (x, y) = search_ranges(plot, search.inputs, region)?;
     // the exact points inside the window when the equations can be solved exactly (families
     // enumerated over it), none when it proves there are none, else the numeric search
-    let exact = match search.exact() {
-        Ok(Verdict::Found(found)) => search.exact_in_window(&found.value, x, y).ok(),
-        Ok(Verdict::None(_)) => Some((Vec::new(), false)),
-        Ok(Verdict::CantTell(_)) | Err(_) => None,
+    let exact = match plot.exact_extrema()? {
+        Verdict::Found(found) => search.exact_in_window(&found.value, x, y).ok(),
+        Verdict::None(_) => Some((Vec::new(), false)),
+        Verdict::CantTell(_) => None,
     };
     let found = match &exact {
         Some((points, cut)) => ConstrainedExtrema {

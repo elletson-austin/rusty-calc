@@ -14,9 +14,11 @@ pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
 use crate::format::format_g;
 use crate::matrix_plot::MatrixDraw;
 mod changes;
+mod exact;
 mod kind;
 mod systems;
 
+pub(crate) use exact::told;
 pub use kind::PlotKind;
 
 use crate::particle_options::Particles;
@@ -82,6 +84,9 @@ pub struct Plot {
     kind: PlotKind,
     /// Where it's drawn (`{0 <= x <= 1}{y > 0}`); empty: everywhere.
     restriction: Restriction,
+    /// The exact answer of a plot that searches, once a document has worked it out
+    /// (plot/exact.rs). Boxed: few plots have one.
+    exact: Option<Box<exact::ExactAnswer>>,
 }
 
 impl Plot {
@@ -110,6 +115,11 @@ impl Plot {
         "gradient",
         "tangent",
     ];
+
+    /// `source` drawn as `kind`, everywhere.
+    fn of(source: Source, color: Color, kind: PlotKind) -> Plot {
+        Plot { source, color, kind, restriction: Restriction::default(), exact: None }
+    }
 
     /// A plot of `kind`, if the equation fits it.
     pub fn new(equation: Equation, color: Color, kind: PlotKind) -> Result<Plot> {
@@ -149,7 +159,7 @@ impl Plot {
         if kind == PlotKind::Critical {
             crate::critical_points::check_search(&equation)?;
         }
-        Ok(Plot { source: Source::Equation(equation), color, kind, restriction: Restriction::default() })
+        Ok(Plot::of(Source::Equation(equation), color, kind))
     }
 
     /// A parametric curve, if it isn't too slow to draw.
@@ -158,12 +168,7 @@ impl Plot {
         if list.fixed_point().is_none() {
             return Err(MathError::new(format!("'{}' depends on t: it's a curve, not a point", list.text)));
         }
-        Ok(Plot {
-            source: Source::Parametric(list),
-            color,
-            kind: PlotKind::Point,
-            restriction: Restriction::default(),
-        })
+        Ok(Plot::of(Source::Parametric(list), color, PlotKind::Point))
     }
 
     /// Where a point is, for `PlotKind::Point` (z = 0 for a point typed as (x, y)).
@@ -233,19 +238,19 @@ impl Plot {
 
     /// A matrix's plot, built by `Plot::matrix`.
     pub(crate) fn of_matrix(draw: MatrixDraw, kind: PlotKind, color: Color) -> Plot {
-        Plot { source: Source::Matrix(Box::new(draw)), color, kind, restriction: Restriction::default() }
+        Plot::of(Source::Matrix(Box::new(draw)), color, kind)
     }
 
     /// A named point or vector's plot: `draw` as a dot or an arrow (`kind`), built by
     /// `Plot::shaped`.
     pub(crate) fn of_shaped(draw: ShapedDraw, kind: PlotKind, color: Color) -> Plot {
-        Plot { source: Source::Shaped(Box::new(draw)), color, kind, restriction: Restriction::default() }
+        Plot::of(Source::Shaped(Box::new(draw)), color, kind)
     }
 
     pub fn parametric(curve: Parametric, color: Color) -> Result<Plot> {
         let kind = PlotKind::Parametric;
         check_cost(&curve.text, kind, curve.cost_per_point(), &curve.components)?;
-        Ok(Plot { source: Source::Parametric(curve), color, kind, restriction: Restriction::default() })
+        Ok(Plot::of(Source::Parametric(curve), color, kind))
     }
 
     /// A tangent to a graph, drawn as any function is (R3d3, decision 4): a tangent plane as
@@ -256,12 +261,7 @@ impl Plot {
             _ => PlotKind::Curve,
         };
         check_cost(&tangent.text, kind, tangent.plane.cost_per_point(), &[])?;
-        Ok(Plot {
-            source: Source::Tangent(Box::new(tangent)),
-            color,
-            kind,
-            restriction: Restriction::default(),
-        })
+        Ok(Plot::of(Source::Tangent(Box::new(tangent)), color, kind))
     }
 
     /// A surface's Hessian determinant D, drawn as any function's contours are (R3d,
@@ -270,12 +270,7 @@ impl Plot {
         let kind = PlotKind::Contour { interval, bold };
         check_levels(interval, bold)?;
         check_cost(&hessdet.text, kind, hessdet.d.cost_per_point(), &[])?;
-        Ok(Plot {
-            source: Source::Hessdet(Box::new(hessdet)),
-            color,
-            kind,
-            restriction: Restriction::default(),
-        })
+        Ok(Plot::of(Source::Hessdet(Box::new(hessdet)), color, kind))
     }
 
     /// The points of a `critical(…)` or `extrema(…)` row in x, y and z, in the 3D box.
@@ -284,7 +279,7 @@ impl Plot {
             SpaceSearch::Critical(_) => PlotKind::Critical,
             SpaceSearch::Extrema(_) => PlotKind::Extrema,
         };
-        Plot { source: Source::Space(Box::new(space)), color, kind, restriction: Restriction::default() }
+        Plot::of(Source::Space(Box::new(space)), color, kind)
     }
 
     /// The search of a `critical(…)` or `extrema(…)` row in x, y and z.
@@ -313,12 +308,7 @@ impl Plot {
     pub fn extrema(surface: &Equation, constraint: &str, defs: &Definitions, color: Color) -> Result<Plot> {
         let search = ConstrainedSurface::new(surface, constraint, defs)?;
         crate::constrained_extrema::check_cost(&search)?;
-        Ok(Plot {
-            source: Source::Extrema(Box::new(search)),
-            color,
-            kind: PlotKind::Extrema,
-            restriction: Restriction::default(),
-        })
+        Ok(Plot::of(Source::Extrema(Box::new(search)), color, PlotKind::Extrema))
     }
 
     /// The surface, its constraint and their search, for `PlotKind::Extrema`.
@@ -373,12 +363,7 @@ impl Plot {
     pub fn parametric_surface(surface: ParametricSurface, colormap: bool, color: Color) -> Result<Plot> {
         let kind = PlotKind::Surface { colormap };
         check_cost(&surface.text, kind, surface.cost_per_point(), &surface.components)?;
-        Ok(Plot {
-            source: Source::ParametricSurface(Box::new(surface)),
-            color,
-            kind,
-            restriction: Restriction::default(),
-        })
+        Ok(Plot::of(Source::ParametricSurface(Box::new(surface)), color, kind))
     }
 
     /// The surface, for a parametric surface (R3f).

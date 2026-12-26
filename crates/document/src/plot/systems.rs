@@ -6,7 +6,7 @@ use mathcore::{
     Equation, Equilibria, MathError, PlaneField, Result, Solution, VectorField, gradient_field, particle_flow,
 };
 
-use super::{Color, MAX_PLOT_COST, Plot, PlotKind, Restriction, Source, check_cost};
+use super::{Color, MAX_PLOT_COST, Plot, PlotKind, Source, check_cost};
 use crate::particle_options::{ParticleOptions, Particles};
 use crate::vector_arrows::{DENSITY_RANGE, VectorArrows};
 
@@ -24,12 +24,7 @@ impl Plot {
                 MAX_PLOT_COST / 1e6
             )));
         }
-        Ok(Plot {
-            source: Source::Solution(Box::new(solution)),
-            color,
-            kind,
-            restriction: Restriction::default(),
-        })
+        Ok(Plot::of(Source::Solution(Box::new(solution)), color, kind))
     }
 
     /// The solution, for `PlotKind::Solution`.
@@ -64,7 +59,7 @@ impl Plot {
             )));
         }
         check_cost(&field.system().text, kind, field.cost(), &[])?;
-        Ok(Plot { source: Source::Field(Box::new(field)), color, kind, restriction: Restriction::default() })
+        Ok(Plot::of(Source::Field(Box::new(field)), color, kind))
     }
 
     /// A `particles` line's flow (Step 5e3): `system`'s particles moving as `options` say.
@@ -72,12 +67,7 @@ impl Plot {
     /// doesn't have, …). Nothing here is stepped: the viewport runs it on the GPU.
     pub fn particles(system: &mathcore::OdeSystem, options: ParticleOptions, color: Color) -> Result<Plot> {
         let flow = particle_flow(system, options.phase)?;
-        Ok(Plot {
-            source: Source::Particles(Box::new(Particles { flow, options })),
-            color,
-            kind: PlotKind::Particles,
-            restriction: Restriction::default(),
-        })
+        Ok(Plot::of(Source::Particles(Box::new(Particles { flow, options })), color, PlotKind::Particles))
     }
 
     /// A system's equilibria (docs/design/equilibria.md): a system of two or three variables that
@@ -86,12 +76,7 @@ impl Plot {
     pub fn equilibria(system: &mathcore::OdeSystem, color: Color) -> Result<Plot> {
         let equilibria = Equilibria::new(system)?;
         crate::equilibria_rows::check_search(&equilibria)?;
-        Ok(Plot {
-            source: Source::Equilibria(Box::new(equilibria)),
-            color,
-            kind: PlotKind::Equilibria,
-            restriction: Restriction::default(),
-        })
+        Ok(Plot::of(Source::Equilibria(Box::new(equilibria)), color, PlotKind::Equilibria))
     }
 
     /// The system, for `PlotKind::Equilibria`.
@@ -172,7 +157,7 @@ impl Plot {
             )));
         }
         let (source, kind) = (Source::Vector(Box::new(arrows)), PlotKind::Arrows { normed });
-        Ok(Plot { source, color, kind, restriction: Restriction::default() })
+        Ok(Plot::of(source, color, kind))
     }
 
     /// The graph whose ∇f a `gradient` line draws.

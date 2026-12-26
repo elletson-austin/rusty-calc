@@ -35,22 +35,26 @@ pub(crate) fn check_search(equilibria: &Equilibria) -> mathcore::Result<()> {
     Ok(())
 }
 
-/// What `equilibria` lists: the exact answer, or the search over `ranges` (one per state
-/// variable).
-pub(crate) fn list(equilibria: &Equilibria, ranges: &[(f64, f64)]) -> mathcore::Result<EquilibriaList> {
+/// What `equilibria` lists: `exact`, its exact answer, or where that can't tell the search
+/// over `ranges` (one per state variable).
+pub(crate) fn list(
+    equilibria: &Equilibria,
+    exact: Verdict<ExactEquilibria>,
+    ranges: &[(f64, f64)],
+) -> mathcore::Result<EquilibriaList> {
     let names = equilibria.names.clone();
     // exact first: found, or none (proven), which lists no points under its exact header;
     // when the exact method can't tell, the search
-    match equilibria.exact() {
-        Ok(Verdict::Found(found)) => return Ok(EquilibriaList::Exact { names, found: found.value }),
-        Ok(Verdict::None(proof)) => {
+    match exact {
+        Verdict::Found(found) => return Ok(EquilibriaList::Exact { names, found: found.value }),
+        Verdict::None(proof) => {
             let methods = proof.methods();
             return Ok(EquilibriaList::Exact {
                 names,
                 found: ExactEquilibria { points: Vec::new(), methods },
             });
         }
-        Ok(Verdict::CantTell(_)) | Err(_) => {}
+        Verdict::CantTell(_) => {}
     }
     let found = equilibria.find(ranges)?;
     let eigenvalues = found.points.iter().map(|p| equilibria.eigenvalues_at(&p.at)).collect();
@@ -72,7 +76,8 @@ pub fn equilibria(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Ok(read) => read,
         Err(why) => return fail(doc, why),
     };
-    let listed = match list(&equilibria, &view_ranges(doc, &equilibria)) {
+    let exact = crate::plot::told(equilibria.exact());
+    let listed = match list(&equilibria, exact, &view_ranges(doc, &equilibria)) {
         Ok(listed) => listed,
         Err(e) => return fail(doc, e.to_string()),
     };

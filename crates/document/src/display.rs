@@ -302,7 +302,8 @@ fn display_of(
         {
             let ranges =
                 if equilibria.dimension() == 2 { window.view[..2].to_vec() } else { window.bounds.to_vec() };
-            match crate::equilibria_rows::list(equilibria, &ranges) {
+            let exact = plot.exact_equilibria().expect("an `equilibria` line's plot searches for them");
+            match crate::equilibria_rows::list(equilibria, exact, &ranges) {
                 Ok(listed) => shown(Vec::new(), Some(Worked::Equilibria(listed))),
                 Err(message) => Display::Error(message.to_string()),
             }
