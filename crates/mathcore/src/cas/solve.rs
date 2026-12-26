@@ -113,9 +113,10 @@ enum Higher {
 }
 
 /// `solve_equation` with a factor of degree 3 and up among others left unsolved, as before
-/// C4m: for `eigen`. Its eigenvectors come from the roots put back into A − λI, where
-/// nothing sees that a cosine or a cube root from the formula makes an entry 0 (a 4×4
-/// block matrix got zero vectors), and `equilibria` shows such eigenvalues as numbers.
+/// C4m: for `eigen` of a matrix with letters or roots in it, whose eigenvectors come from
+/// the roots put back into A − λI, where nothing sees that a cosine or a cube root from the
+/// formula makes an entry 0 (a matrix of fractions goes by `eigen/vectors.rs`), and for
+/// `equilibria`, which shows such eigenvalues as numbers.
 pub(crate) fn solve_without_cubic_formula(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Verdict<Solutions>> {
     Stop::into_verdict(with_cases(lhs, rhs, x, Higher::Unsolved), judge)
 }

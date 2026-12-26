@@ -1082,11 +1082,11 @@ where acos gives a textbook angle, brought into [0, π]. A pure cube keeps undoi
 - **Critical points and equilibria** (`stationary.rs`) are now exact where they were
   numeric. Two factors crossing at a cubic's root find it in two forms, so two points that
   intervals can't prove apart or equal are "can't tell" (`add_point`).
-- **`eigen` does not take the formula** (`solve_without_cubic_formula`): its eigenvectors
-  put each root back into A − λI, and a 4×4 block matrix got zero vectors. A 3×3 matrix
-  would be safe (the adjugate's entries have degree 2, less than the cubic's), and would
-  give eigenvalues where it says "not solved exactly" now; but `equilibria` in space
-  would then show Lorenz's C± eigenvalues as radicals instead of numbers. Open.
+- **`eigen` takes the formula for a matrix of fractions** (since round 30:
+  vectors-matrices.md, "Eigenvectors modulo a factor"). Put back into A − λI, the roots
+  gave a 4×4 block matrix zero vectors, so a matrix with letters or roots in it still
+  leaves a cubic unsolved (`solve_without_cubic_formula`), and `equilibria` in space shows
+  such eigenvalues as numbers (Lorenz's C±).
 - `solve(cubic, x, lo, hi)` now answers exactly, all roots, as a quadratic always did.
 
 **Tests:** `tests/solve.rs` (forms, small roots, `eigen`), `tests/stationary.rs`, the
@@ -1133,10 +1133,11 @@ the pieces are in `cas/words.rs` (`Piece::About`), so the command bar and the ro
   can be placed beside each other; never a fraction or ±i, which are exact as they stand.
 - **Six digits**, as the point lists and approximate eigenvalues have, all of them right: from
   an interval around the root (`enclose.rs`), narrowed until both ends round the same.
-- **None** for a root with a parameter, or with a condition beside it (`{a ≠ 0}`: the ≈ would
-  come after the braces).
+- **None** for a root with a parameter. A condition beside a root comes after its decimal
+  (`≈ -1.87939 {a ≠ 0}`).
 - Worked out once, in `solve_equation` (`Solutions::decimals`): a row is set again every frame.
-- Not done: the long coordinates of exact critical points and equilibria (Todos).
+- The long coordinates of exact critical points and equilibria have theirs too
+  (critical-points.md).
 
 **Tests:** `long_roots_have_decimals_beside_them`, and the property
 `decimals_beside_a_cubics_roots_are_its_roots` (each decimal put back into its cubic).
@@ -1172,8 +1173,8 @@ the equation is no polynomial in x: undoing, one function t, multiples of one an
   in part (πn/2 and πn/3), refuses. The domain is checked **after** joining.
 - **g(x^k), deg g ≤ 3** (`composed.rs`), for irreducible factors of degree 4 and up: all
   real roots; the non-real ones of x² = t < 0; any other non-real root is only said
-  ("more roots in ℂ, not listed"). `eigen` (`solve_without_cubic_formula`) keeps such
-  factors unsolved, as it does cubics (`Higher::Unsolved`).
+  ("more roots in ℂ, not listed"). `solve_without_cubic_formula` keeps such factors
+  unsolved, as it does cubics (`Higher::Unsolved`); `eigen` of fractions takes them.
 - **The note about ℂ** (`words.rs`) now also follows "no real solutions; in ℂ: …" when
   more non-real roots exist than listed (`x^6 = -1` had x⁴ − x² + 1 unsolved before).
 

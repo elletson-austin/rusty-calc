@@ -12,6 +12,7 @@
 //! any other (k ≥ 3, or t not real) is only said to exist. Not the quartic formula: any
 //! other polynomial of degree 4 stays unsolved.
 
+use crate::cas::canon::Canon;
 use crate::cas::cubic::cubic_roots;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::decided;
@@ -74,7 +75,7 @@ pub(crate) fn composed_roots(f: &Poly) -> Option<Composed> {
             found.roots.push(listed((-key, 0.0), false, Expr::negate(root)));
         } else if k == 2 {
             // ±sqrt(−t)·i; for a rational t as C4b writes it, sqrt(2)*i/2
-            if let Some(q) = rational(&t.value) {
+            if let Some(q) = Canon::of(&t.value).and_then(|c| c.exact_number()) {
                 let zero = Rational::ZERO;
                 let p = Rational::from(q.denom().clone());
                 let minus_q = Rational::from((-&q).numer().clone());
@@ -111,13 +112,6 @@ fn root_of(t: Expr, k: u32) -> Option<Expr> {
     }
     let power = Rational::new(1, i128::from(k))?;
     Some(Expr::bin(BinOp::Pow, t, Expr::Num(Number::Exact(power))))
-}
-
-fn rational(e: &Expr) -> Option<Rational> {
-    match e {
-        Expr::Num(Number::Exact(q)) => Some(q.clone()),
-        _other => None,
-    }
 }
 
 /// Whether the number t (not 0: f is irreducible) is positive, when that's decided.

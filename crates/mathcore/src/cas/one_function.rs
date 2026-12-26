@@ -418,10 +418,8 @@ fn solved_in_t(in_t: &InT, x: &str, conditions: &[Condition]) -> Stopped<Option<
         solutions.unsolved.push(substitute(factor, &in_t.name, &in_t.t)?);
     }
     // tan(v) and ln(v) are defined wherever x was found by undoing them
-    let by_construction = match &in_t.t {
-        Expr::Call(Func::Tan | Func::Ln, _) => domain(&in_t.t).unwrap_or_default(),
-        _other => Vec::new(),
-    };
+    let tan_or_ln = matches!(in_t.t, Expr::Call(Func::Tan | Func::Ln, _));
+    let by_construction = if tan_or_ln { domain(&in_t.t).unwrap_or_default() } else { Vec::new() };
     let conditions: Vec<Condition> =
         conditions.iter().filter(|c| !by_construction.contains(c)).cloned().collect();
     for root in t_found.roots {
@@ -433,7 +431,7 @@ fn solved_in_t(in_t: &InT, x: &str, conditions: &[Condition]) -> Stopped<Option<
         take_cases(found, x, &checked, &own, &mut solutions)?;
     }
     // ln(1 - x) falls, and ln(x^2) goes both ways: by value, not by t
-    if matches!(in_t.t, Expr::Call(Func::Tan | Func::Ln, _)) {
+    if tan_or_ln {
         solutions.roots = in_order(std::mem::take(&mut solutions.roots));
     }
     if solutions.families.len() > crate::cas::isolate::MAX_CASES
