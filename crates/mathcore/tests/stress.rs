@@ -2564,6 +2564,7 @@ fn trig_substitution_at_the_bounds() {
     }
 }
 
+#[test]
 fn the_cubic_formula_is_bounded() {
     // C4m: huge coefficients, roots 10^30 apart, three nearly equal, many cubics at once
     let big = "170141183460469231731687303715884105727";
