@@ -1,6 +1,7 @@
 //! Actions on definitions and sliders.
 
 use super::*;
+use crate::document::SliderRange;
 
 // ---- definitions --------------------------------------------------------------------
 
@@ -155,32 +156,74 @@ pub fn remove_definition(doc: &Document, id: ObjectId) -> Outcome {
 /// steps). Only a constant that's a plain number has a slider.
 #[must_use]
 pub fn set_slider(doc: &Document, name: &str, lo: f64, hi: f64, step: Option<f64>) -> Outcome {
-    let Some((id, definition)) = doc.definition_named(name) else {
-        return fail(doc, format!("Nothing is named {name}. Define it first: {name} = 1"));
+    let (id, definition) = match slider_owner(doc, name) {
+        Ok(found) => found,
+        Err(message) => return fail(doc, message),
     };
     if definition.number().is_none() {
         return fail(
             doc,
-            format!("Only a constant set to a number has a slider, and {definition} isn't one."),
+            format!("{name} is complex: slider {name} <re min> <re max> <im min> <im max> sets its two."),
         );
     }
-    let range = match Slider::new(lo, hi, step) {
-        Ok(range) => range,
+    match Slider::new(lo, hi, step) {
+        Ok(range) => {
+            let message = format!("Slider {name}: {}", described(range));
+            set_range(doc, id, SliderRange::Real(range), message)
+        }
+        Err(message) => fail(doc, message),
+    }
+}
+
+/// Set the ranges of the complex constant `name`'s two sliders: `slider c -2 2 -1 1`
+/// (`step: None`: 100 steps each).
+#[must_use]
+pub fn set_complex_slider(
+    doc: &Document,
+    name: &str,
+    re: [f64; 2],
+    im: [f64; 2],
+    step: Option<[f64; 2]>,
+) -> Outcome {
+    let (id, definition) = match slider_owner(doc, name) {
+        Ok(found) => found,
         Err(message) => return fail(doc, message),
     };
+    if definition.complex_number().is_none() {
+        return fail(doc, format!("{name} is real: slider {name} <min> <max> sets its one."));
+    }
+    let part = |[lo, hi]: [f64; 2], i: usize| Slider::new(lo, hi, step.map(|s| s[i]));
+    match (part(re, 0), part(im, 1)) {
+        (Ok(re), Ok(im)) => {
+            let message = format!("Slider {name}: Re {}; Im {}", described(re), described(im));
+            set_range(doc, id, SliderRange::Complex { re, im }, message)
+        }
+        (Err(message), _) | (_, Err(message)) => fail(doc, message),
+    }
+}
+
+/// The definition `name`, if it has a slider or two.
+fn slider_owner<'d>(doc: &'d Document, name: &str) -> Result<(ObjectId, &'d Definition), String> {
+    let Some((id, definition)) = doc.definition_named(name) else {
+        return Err(format!("Nothing is named {name}. Define it first: {name} = 1"));
+    };
+    if definition.number().is_none() && definition.complex_number().is_none() {
+        return Err(format!("Only a constant set to a number has a slider, and {definition} isn't one."));
+    }
+    Ok((id, definition))
+}
+
+fn described(range: Slider) -> String {
+    let [lo, hi, step] = [range.lo(), range.hi(), range.step()].map(|x| format_g(x, 6));
+    format!("{lo} to {hi}, step {step}")
+}
+
+fn set_range(doc: &Document, id: ObjectId, range: SliderRange, message: String) -> Outcome {
     if doc.definitions().iter().any(|e| e.id == id && e.slider_range == Some(range)) {
         return nothing(doc, ());
     }
     match doc.with_slider_range(id, range) {
-        Some(new_doc) => {
-            let message = format!(
-                "Slider {name}: {} to {}, step {}",
-                format_g(range.lo(), 6),
-                format_g(range.hi(), 6),
-                format_g(range.step(), 6)
-            );
-            done(new_doc, (), message)
-        }
+        Some(new_doc) => done(new_doc, (), message),
         None => fail(doc, "That definition no longer exists."),
     }
 }
@@ -195,13 +238,56 @@ pub fn slide(doc: &Document, id: ObjectId, value: f64) -> Outcome {
     if definition.number().is_none() {
         return fail(doc, format!("{} has no slider.", definition.name()));
     }
-    if !value.is_finite() || value.abs() > MAX_COORDINATE {
-        return fail(
-            doc,
-            format!("{} must be a number within ±{}.", definition.name(), format_g(MAX_COORDINATE, 3)),
-        );
+    if let Err(message) = slider_value(definition, value) {
+        return fail(doc, message);
     }
     let text = format!("{} = {}", definition.name(), tidy(value));
+    rewrite(doc, id, definition, text)
+}
+
+/// One of a complex constant's two parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SliderPart {
+    Re,
+    Im,
+}
+
+/// Move one of the two sliders of the complex constant `id` to `value`: that part becomes the
+/// number (tidied), the other stays, and the line is written `c = a + bi`.
+#[must_use]
+pub fn slide_part(doc: &Document, id: ObjectId, part: SliderPart, value: f64) -> Outcome {
+    let Some(definition) = doc.definition(id) else {
+        return fail(doc, "That definition no longer exists.");
+    };
+    let Some(parts) = definition.complex_number() else {
+        return fail(doc, format!("{} isn't written as a + bi.", definition.name()));
+    };
+    if let Err(message) = slider_value(definition, value) {
+        return fail(doc, message);
+    }
+    let [mut re, mut im] = parts.map(|n| n.to_string());
+    match part {
+        SliderPart::Re => re = tidy(value),
+        SliderPart::Im => im = tidy(value),
+    }
+    let (sign, im) = match im.strip_prefix('-') {
+        Some(size) => ('-', size),
+        None => ('+', im.as_str()),
+    };
+    let text = format!("{} = {re} {sign} {im}i", definition.name());
+    rewrite(doc, id, definition, text)
+}
+
+/// Whether a slider may set `definition` to `value`.
+fn slider_value(definition: &Definition, value: f64) -> Result<(), String> {
+    if value.is_finite() && value.abs() <= MAX_COORDINATE {
+        return Ok(());
+    }
+    Err(format!("{} must be a number within ±{}.", definition.name(), format_g(MAX_COORDINATE, 3)))
+}
+
+/// Definition `id` (now `definition`) rewritten as `text`, a slider's move.
+fn rewrite(doc: &Document, id: ObjectId, definition: &Definition, text: String) -> Outcome {
     let new = match parse_definition(&text) {
         Ok(new) => new,
         Err(e) => return fail(doc, e.to_string()),

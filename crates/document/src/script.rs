@@ -29,7 +29,7 @@
 
 use crate::actions::{Level, Message, Outcome, PALETTE, indent_of};
 use crate::commands::{self, Command};
-use crate::document::Document;
+use crate::document::{Document, SliderRange};
 use crate::plot::{Color, color_from_hex, color_to_hex};
 use crate::presets::LorenzSettings;
 use crate::reading::{Item, Line, Shape, shape_of};
@@ -66,10 +66,22 @@ pub fn to_script(doc: &Document) -> String {
     }
     out.push(SETTINGS_MARKER.to_string());
     for entry in doc.definitions() {
-        if let Some(range) = entry.slider_range {
-            let name = entry.definition.name().to_string();
-            let slider = Command::Slider { name, lo: range.lo(), hi: range.hi(), step: Some(range.step()) };
-            out.push(slider.to_string());
+        let name = || entry.definition.name().to_string();
+        match entry.slider_range {
+            Some(SliderRange::Real(range)) => {
+                let (lo, hi, step) = (range.lo(), range.hi(), Some(range.step()));
+                out.push(Command::Slider { name: name(), lo, hi, step }.to_string());
+            }
+            Some(SliderRange::Complex { re, im }) => {
+                let slider = Command::ComplexSlider {
+                    name: name(),
+                    re: [re.lo(), re.hi()],
+                    im: [im.lo(), im.hi()],
+                    step: Some([re.step(), im.step()]),
+                };
+                out.push(slider.to_string());
+            }
+            None => {}
         }
     }
     out.extend(view_commands(doc.view()).iter().map(Command::to_string));
@@ -186,6 +198,7 @@ pub fn load_script(doc: &Document, text: &str) -> Outcome<bool> {
                 | Command::EqualScales(_)
                 | Command::Scale { .. }
                 | Command::Slider { .. }
+                | Command::ComplexSlider { .. }
                 | Command::Types(_)),
             ) => {
                 let outcome = commands::run_command(&current, command);

@@ -490,11 +490,23 @@ fn command() -> impl Strategy<Value = String> {
             "slider k {lo} {hi}{}",
             step.map(|s| format!(" step {s}")).unwrap_or_default()
         )),
+        // a complex constant and its two sliders
+        (number(), number()).prop_map(|(a, b)| format!("c = {a} + {b}i")),
+        ([number(), number()], [number(), number()], prop::option::of(number())).prop_map(
+            |([a, b], [c, d], step)| format!(
+                "slider c {a} {b} {c} {d}{}",
+                step.map(|s| format!(" step {s}")).unwrap_or_default()
+            )
+        ),
     ]
 }
 
 /// Pieces of editor lines, good and bad, that refer to each other.
-const PIECES: [&str; 58] = [
+const PIECES: [&str; 62] = [
+    "c = -0.8 + 0.156i",
+    "c = 0 + 1i",
+    "d = c^2",
+    "y = c*x",
     "",
     "# note",
     "a = 2",

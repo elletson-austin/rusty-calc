@@ -190,6 +190,8 @@ fn command() -> impl Strategy<Value = Command> {
         definition().prop_map(Command::Define),
         (name(), number(), number(), prop::option::of(number()))
             .prop_map(|(name, lo, hi, step)| Command::Slider { name, lo, hi, step }),
+        (name(), [number(), number()], [number(), number()], prop::option::of([number(), number()]))
+            .prop_map(|(name, re, im, step)| Command::ComplexSlider { name, re, im, step }),
         removal.prop_map(Command::Remove),
         prop::sample::select(vec!["diff(x^2*y, x)", "integrate(t, t, 0, 1)", "a^2"])
             .prop_map(|text| Command::Show(text.to_string())),

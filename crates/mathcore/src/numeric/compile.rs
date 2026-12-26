@@ -186,7 +186,7 @@ pub(crate) fn is_complex_modulus(expr: &Expr) -> bool {
 
 fn check_inputs(expr: &Expr, inputs: &[&str]) -> Result<()> {
     let unknown: Vec<String> =
-        free_vars(&expr).into_iter().filter(|name| !inputs.contains(&name.as_str())).collect();
+        free_vars(expr).into_iter().filter(|name| !inputs.contains(&name.as_str())).collect();
     if !unknown.is_empty() {
         return Err(MathError::new(format!("Unknown variable(s): {}", unknown.join(", "))));
     }

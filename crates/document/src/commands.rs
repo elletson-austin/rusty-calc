@@ -44,6 +44,7 @@ pub const HELP: &str = "Commands:
     ... for u from 0 to 1, v from 0 to pi   or over others
   a = 2, f(x) = x^2 + a    define a constant or a function; use them in plots: y = f(x) - a
   slider a 0 5 [step 0.1]  set the range of a constant's slider (Definitions tab)
+  slider c -2 2 -1 1       a complex constant's Re and Im ranges (c = -0.8 + 0.156i)
   plot <eq> color #ff8800  ... in a color of your choice (contour too)
   plot <surface> colormap  ... coloured by height: blue at the box's bottom, yellow at its top
   plot <eq> {0 <= x <= 2}  ... only over a region; several {...} mean and: {x^2 + y^2 <= 1}{y >= 0}
@@ -189,6 +190,14 @@ pub enum Command {
         hi: f64,
         step: Option<f64>,
     },
+    /// A complex constant's two sliders: `slider <name> <re min> <re max> <im min> <im max>
+    /// [step <re size> [<im size>]]`.
+    ComplexSlider {
+        name: String,
+        re: [f64; 2],
+        im: [f64; 2],
+        step: Option<[f64; 2]>,
+    },
     Remove(Removal),
     /// `hide [kind] <plot>` (`hidden: true`) or `unhide [kind] <plot>`.
     Hide {
@@ -277,6 +286,9 @@ pub fn run_command(doc: &Document, command: Command) -> Outcome {
         }
         Command::Define(definition) => actions::define_parsed(doc, definition).discard_value(),
         Command::Slider { name, lo, hi, step } => actions::set_slider(doc, &name, lo, hi, step),
+        Command::ComplexSlider { name, re, im, step } => {
+            actions::set_complex_slider(doc, &name, re, im, step)
+        }
         Command::Remove(removal) => remove::run(doc, removal),
         Command::Hide { hidden, kind, text } => actions::set_hidden_by_text(doc, &text, kind, hidden),
         Command::Clear => actions::clear(doc),
@@ -381,6 +393,9 @@ impl fmt::Display for Command {
             }
             Command::Define(definition) => write!(f, "{definition}"),
             Command::Slider { name, lo, hi, step } => slider::write(f, name, *lo, *hi, *step),
+            Command::ComplexSlider { name, re, im, step } => {
+                slider::write_complex(f, name, [*re, *im], *step)
+            }
             Command::Remove(removal) => remove::write(f, removal),
             Command::Hide { hidden, kind, text } => remove::write_hide(f, *hidden, *kind, text),
             Command::Clear => f.write_str("clear"),

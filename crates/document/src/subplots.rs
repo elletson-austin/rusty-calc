@@ -2,7 +2,7 @@
 //! actions.rs, which is over its length cap; `actions::subplot_choices` and `add_subplot`
 //! decide which fit a row.
 
-use crate::document::{Document, ObjectId, Slider};
+use crate::document::{Document, ObjectId, Slider, SliderRange};
 use crate::format::tidy;
 use crate::plot::Color;
 use crate::reading::{Item, Line};
@@ -156,7 +156,7 @@ pub(crate) fn morph_line(doc: &Document, index: usize, color: Color) -> Option<(
     })?;
     let (with_line, id) = doc.insert_line(index, Line::new(1, format!("morph {name}"), color));
     let mut constant = Line::new(0, format!("{name} = 0.5"), color);
-    constant.slider = Slider::new(0.0, 1.0, Some(0.01)).ok();
+    constant.slider = Slider::new(0.0, 1.0, Some(0.01)).ok().map(SliderRange::Real);
     let (both, _) = with_line.insert_line(index + 1, constant);
     let reading = both.reading_of(id)?;
     (matches!(reading.item, Item::Plot(_)) && reading.warning.is_none()).then_some((both, id))

@@ -98,22 +98,27 @@ impl Definition {
         if !self.params.is_empty() || !self.body.chars().all(written) {
             return None;
         }
-        let imaginary = |e: &Expr| match e {
-            Expr::Const(Constant::I) => Some(Number::int(1)),
-            Expr::Neg(a) if **a == Expr::Const(Constant::I) => Some(Number::int(-1)),
-            Expr::Bin(BinOp::Mul, a, b) if **b == Expr::Const(Constant::I) => match &**a {
-                Expr::Num(n) => Some(n.clone()),
-                _ => None,
-            },
-            _ => None,
+        let i = Expr::Const(Constant::I);
+        let imaginary = |e: &Expr| {
+            if let Expr::Bin(BinOp::Mul, a, b) = e
+                && let Expr::Num(n) = &**a
+                && **b == i
+            {
+                return Some(n.clone());
+            }
+            if let Expr::Neg(a) = e
+                && **a == i
+            {
+                return Some(Number::int(-1));
+            }
+            (*e == i).then(|| Number::int(1))
         };
         let body = parse(&self.body).ok()?;
-        let parts = match &body {
-            Expr::Bin(op @ (BinOp::Add | BinOp::Sub), a, b) => {
-                let (Expr::Num(re), im) = (&**a, imaginary(b)?) else { return None };
-                [re.clone(), if *op == BinOp::Sub { -im } else { im }]
-            }
-            e => [Number::int(0), imaginary(e)?],
+        let parts = if let Expr::Bin(op @ (BinOp::Add | BinOp::Sub), a, b) = &body {
+            let (Expr::Num(re), im) = (&**a, imaginary(b)?) else { return None };
+            [re.clone(), if *op == BinOp::Sub { -im } else { im }]
+        } else {
+            [Number::int(0), imaginary(&body)?]
         };
         parts.iter().all(|n| n.to_f64().is_finite()).then_some(parts)
     }

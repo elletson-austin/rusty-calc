@@ -38,8 +38,9 @@ pub struct DefinitionEntry {
     pub id: ObjectId,
     pub definition: Definition,
     /// The slider's range, if set with the `slider` command. Only a constant that's a plain
-    /// number has a slider (see `slider`); without a range set, it gets `Slider::around`.
-    pub slider_range: Option<Slider>,
+    /// number has a slider (see `slider`), or two if it's written `a + bi` (`complex_slider`);
+    /// without a range set, each gets `Slider::around`.
+    pub slider_range: Option<SliderRange>,
 }
 
 impl DefinitionEntry {
@@ -47,7 +48,41 @@ impl DefinitionEntry {
     #[must_use]
     pub fn slider(&self) -> Option<Slider> {
         let value = self.definition.number()?;
-        Some(self.slider_range.unwrap_or_else(|| Slider::around(value)))
+        Some(match self.slider_range {
+            Some(SliderRange::Real(slider)) => slider,
+            Some(SliderRange::Complex { .. }) | None => Slider::around(value),
+        })
+    }
+
+    /// The Re and Im sliders of a constant written as a complex number (`c = -0.8 +
+    /// 0.156i`), each with its part's value: `None` for any other definition.
+    #[must_use]
+    pub fn complex_slider(&self) -> Option<[(Slider, f64); 2]> {
+        let [re, im] = self.definition.complex_number()?.map(|part| part.to_f64());
+        let [re_range, im_range] = match self.slider_range {
+            Some(SliderRange::Complex { re, im }) => [re, im],
+            Some(SliderRange::Real(_)) | None => [Slider::around(re), Slider::around(im)],
+        };
+        Some([(re_range, re), (im_range, im)])
+    }
+}
+
+/// The range set for a definition's slider, or for its two.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SliderRange {
+    /// A real constant's.
+    Real(Slider),
+    /// A complex constant's, one for each part.
+    Complex { re: Slider, im: Slider },
+}
+
+impl SliderRange {
+    /// Whether `definition` has the sliders this is the range of.
+    fn fits(&self, definition: &Definition) -> bool {
+        match self {
+            SliderRange::Real(_) => definition.number().is_some(),
+            SliderRange::Complex { .. } => definition.complex_number().is_some(),
+        }
     }
 }
 
@@ -432,7 +467,7 @@ impl Document {
     /// file records.
     #[must_use]
     pub fn same_content(&self, other: &Document) -> bool {
-        let by_name = |doc: &Document| -> BTreeMap<String, (Definition, Option<Slider>)> {
+        let by_name = |doc: &Document| -> BTreeMap<String, (Definition, Option<SliderRange>)> {
             let entries = doc.definitions().into_iter();
             entries.map(|e| (e.definition.name().to_string(), (e.definition, e.slider_range))).collect()
         };
@@ -501,7 +536,8 @@ impl Document {
     /// A new document with definition line `id` changed to `definition` (its id, position
     /// and style kept; a slider's range stays while it's still a plain number). `Ok(None)` if
     /// there's no such definition. Refused if the definitions wouldn't work out, or if a
-    /// line that works would stop working.
+    /// line that works would stop working; but a constant may become complex under a line
+    /// that needs a real number, which then says so (values.md, decision 17).
     pub fn replace_definition(
         &self,
         id: ObjectId,
@@ -514,17 +550,22 @@ impl Document {
             .map(|d| if d.name() == old.name() { definition.clone() } else { d })
             .collect();
         Definitions::new(&list).map_err(Rejected::Definitions)?;
-        let slider = definition.number().and(line.slider);
+        let slider = line.slider.filter(|range| range.fits(&definition));
         let new_line = Line { text: definition.to_string(), slider, ..line.clone() };
         let doc = self.with_line(id, new_line).expect("the line exists");
+        if doc.resolved().complex_value(definition.name()).is_some() {
+            return Ok(Some(doc));
+        }
         self.unless_broken(doc).map(Some)
     }
 
     /// A new document with the slider range of definition `id` set. `None` if there's no such
-    /// definition, or it has no slider (it isn't a plain number).
+    /// definition, or it hasn't the slider (or two) that `range` is for.
     #[must_use]
-    pub fn with_slider_range(&self, id: ObjectId, range: Slider) -> Option<Document> {
-        self.definition(id)?.number()?;
+    pub fn with_slider_range(&self, id: ObjectId, range: SliderRange) -> Option<Document> {
+        if !range.fits(self.definition(id)?) {
+            return None;
+        }
         let line = Line { slider: Some(range), ..self.line(id)?.clone() };
         self.with_line(id, line)
     }

@@ -57,11 +57,7 @@ fn reciprocal(z: Complex) -> Complex {
 
 fn exp(z: Complex) -> Complex {
     let m = z.re.exp();
-    if z.im == 0.0 {
-        real(m)
-    } else {
-        Complex { re: m * z.im.cos(), im: m * z.im.sin() }
-    }
+    if z.im == 0.0 { real(m) } else { Complex { re: m * z.im.cos(), im: m * z.im.sin() } }
 }
 
 /// The principal logarithm: ln|z| + i·arg z, arg in (−π, π].

@@ -47,7 +47,7 @@ mod window;
 pub use actions::{Level, Message, Outcome};
 pub use commands::FileCommand;
 
-pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, Slider};
+pub use document::{DefinitionEntry, Document, Entry, ObjectId, Rejected, Slider, SliderRange};
 pub use format::{format_g, shortest, tidy};
 pub use guards::TANGENT_GUARD;
 pub use matrix_plot::{MatrixDraw, MatrixView};

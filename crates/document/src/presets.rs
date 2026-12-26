@@ -13,7 +13,7 @@
 //! Once written, the lines are the user's like any others: nothing remembers they came from
 //! a preset. `remove lorenz` finds them by the system's text.
 
-use crate::document::Slider;
+use crate::document::{Slider, SliderRange};
 use crate::reading::Line;
 
 /// The presets there are, as commands name them (`lorenz`, `preset lorenz`).
@@ -134,7 +134,10 @@ impl LorenzSettings {
         let constant = |name: &str, value: String, (lo, hi): (f64, f64), current: f64| {
             let slider =
                 Slider::new(lo.min(current), hi.max(current), None).expect("a range around its value");
-            Line { slider: Some(slider), ..Line::new(0, format!("{name} = {value}"), color) }
+            Line {
+                slider: Some(SliderRange::Real(slider)),
+                ..Line::new(0, format!("{name} = {value}"), color)
+            }
         };
         // the step is always written: it isn't a `particles` line's default (0.01)
         // plain decimals (`step 0.005`, not `5e-3`): lines a person reads

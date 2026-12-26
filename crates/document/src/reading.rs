@@ -42,7 +42,7 @@ use unanswered::unanswered;
 
 use crate::actions::checked_definition;
 use crate::commands::{self, Command};
-use crate::document::Slider;
+use crate::document::SliderRange;
 use crate::line_words::{arrow_words, contour_levels, field_words};
 use crate::particle_options::ParticleOptions;
 use crate::plot::{Color, Plot, PlotKind};
@@ -63,7 +63,7 @@ pub struct Line {
     /// A hidden plot isn't drawn, read out or dragged; it's still read like any line.
     pub hidden: bool,
     /// A numeric constant's slider range, if one was set (`slider a 0 5`).
-    pub slider: Option<Slider>,
+    pub slider: Option<SliderRange>,
 }
 
 impl Line {

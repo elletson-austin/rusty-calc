@@ -18,7 +18,7 @@ pub(crate) fn function_row(doc: &Document, text: &str) -> Result<String, String>
     // a field, a point or a matrix is drawn by its name, in its type's default (R3c)
     let drawn_by_name =
         defs.vectors().contains_key(name) || defs.shaped(name).is_some() || defs.matrix(name).is_some();
-    if !defs.order().iter().any(|defined| defined == name) || defs.value(name).is_some() || drawn_by_name {
+    if !defs.order().iter().any(|defined| defined == name) || defs.constant(name).is_some() || drawn_by_name {
         return Ok(text.to_string());
     }
     let graph = graph_of(name, defs).map_err(|e| e.to_string())?;
