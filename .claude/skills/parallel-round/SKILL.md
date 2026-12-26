@@ -151,7 +151,10 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
   files were CRLF on the old Windows machine, where a multi-line regex missed them; they
   are LF now, so a script can take a whole conflict at once. When
   both sides end at the same closing `}`, git puts it after the conflict: put one back
-  between the two blocks. How many braces go back depends on the nesting (round 22: a
+  between the two blocks. The same can happen at the top: git leaves a shared `#[test]`
+  above the conflict, and the second block's first test silently stops running (round 29,
+  twice). After resolving, check that every `#[test]` name of each branch is still marked
+  as a test. How many braces go back depends on the nesting (round 22: a
   script that put one back each time dropped a `for` loop's `}`), so compile after every
   resolution: `cargo test --no-run --all-features -p <crate> 2>&1 | grep -E "^error"`
   (empty means it compiled). `--all-features` matters: every `tests/stress.rs` needs
@@ -171,6 +174,12 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
 - Check `git status` before a `git checkout` in the scratch worktree: a failed proptest
   writes its seed to `properties.proptest-regressions` and the checkout is refused, so a
   "main" run silently ran the merge result (round 26).
+- **Compare old and new answers on random input** before the expensive checks: a scratch crate
+  that depends on both versions of mathcore (main's and the combined one, copied out of the
+  repo) and prints what was lost, what changed, and what got slower, for `simplify`,
+  `antiderivative`, **`solve`**, critical points and equilibria. A canonical-form change once
+  lost `solve(x/e^x = 0)` with every test passing (round 28); round 29's comparison found
+  the slow cubic equilibria. New answers are checked numerically, roots against a dense scan.
 - If the expensive checks fail, find the branch at fault by running that one test at each branch's commit in the scratch worktree, then fix it or leave that branch out.
 - After a lint or attribute branch, run `cargo clippy --fix --allow-dirty --all-targets --all-features -p mathcore -p document -p render` for the functions the other branches added, and commit that separately.
 - A branch that only reaches main after a later round's checks is fine. Don't run a second full pass for one late branch: include it in the next round.

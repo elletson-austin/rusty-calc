@@ -7,24 +7,23 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-25)
 
-**Next:** the open questions in Todos. Most recent (round 28, merged 2026-12-25): closed
-forms for sums (Σkᵖ, geometric); derivatives of matrix-valued functions and Jacobi's formula;
-same-base powers combine, so `e^x*x^2*e^(-x)` integrates; an estimate is told from a proven
-enclosure (`Rigour`), and `no_common_root`'s two failures have two reasons.
+**Next:** `Cause` (V), then the open questions in Todos. Most recent (round 29, 2026-12-25):
+`solve` takes any cubic with rational coefficients, and polynomials in e^x, sin, cos or a square
+root; trig substitution; `solve` says "all the roots in …" or "no roots in …" when every part
+of the range is proven; `eigen` keeps its reasons.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** most recent, `simplify` on deep nests, and one form for powers of a base
-  (2026-12-25). Next: the cubic formula (Cardano, trigonometric for three real roots; no
-  quartic: the user's call, 2026-12-24). Open: 16–38 digits?
+- **C, the CAS:** most recent, C4m the cubic formula and C4n polynomials in one function (29;
+  no quartic: the user's call, 2026-12-24). Next: what C4n leaves (Todos). Open: 16–38 digits?
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
-  non-answer giving a true reason. Most recent, `Rigour` (28, §4.1). Next: `Cause`; V1
-  interval Newton.
+  non-answer giving a true reason. Most recent, V1 for one variable (29, §5). Next: `Cause`;
+  then V1 at a domain's edge, and in n variables.
 - **D, derivatives:** most recent, derivatives of shaped values (28). Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** O7/O8/O9 done; O8j tests through typeset (26). Next: O9b's weak areas.
-- **I, integration:** most recent, same-base powers and cbrt for x < 0 (28). Next: trig
-  substitution, its three classic forms, each with its domain condition (the user's call).
+- **I, integration:** most recent, trig substitution, its three classic forms (29). Next: what
+  it leaves (Todos).
 - **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
 - **S, course steps** (before next semester): most recent, curves and surfaces of critical
   points in x, y, z (27). Next: none planned.
@@ -63,8 +62,11 @@ details are.
   exact division; "C4l as built"); its factors of degree 3 and up done 2026-12-23, round 27
   (the sample split into its irreducibles mod a prime — distinct-degree then equal-degree
   factoring in `cas/modular.rs` — and Lagrange interpolation through the sample points;
-  `MAX_FACTOR_DEGREE` 6, a scope cap. Such a factor joins `rest` unsolved: there is still
-  no formula past degree 2, so a lone irreducible cubic reads "not solved exactly").
+  `MAX_FACTOR_DEGREE` 6, a scope cap. Such a factor joins `rest` unsolved: the cubic
+  formula is only for rational coefficients). Done 2026-12-25, round 29: C4m, the cubic formula
+  (`cas/cubic.rs`: Cardano for one real root and its ℂ pair, cosines for three), and C4n, a
+  polynomial in e^x, sin, cos or a square root (`cas/one_function.rs`), both at the end of
+  `c4-solving.md`; `eigen` keeps its cubics unsolved.
   Next:
   a second level of cases (C4i done 2026-12-05, round 15: `cas/solve_cases.rs`, one level,
   at most 8 cases; equality guards are its cases; "C4i as built"). Done 2026-12-11, round
@@ -172,7 +174,10 @@ details are.
   Done 2026-12-20, round 20: I3i, those rootsums evaluate (`numeric/root_sum.rs`: atoms,
   one generator; several only where the branch is shown continuous; "I3i as built").
 - Done 2026-12-25, round 28: same-base powers merge in Canon; cbrt's antiderivatives keep
-  x < 0; no division by a scale of 1 (`c3-integration.md`). Next: trig substitution.
+  x < 0; no division by a scale of 1 (`c3-integration.md`).
+- Done 2026-12-25, round 29: trig substitution (`cas/integrate/trig_substitution.rs`):
+  rational R(x) times an odd power of √quadratic, all three forms; asinh and acosh by parts;
+  definite ones exact at textbook angles (`c3-integration.md`).
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
@@ -411,8 +416,8 @@ as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B
 - Three legs: **soundness**, re-checking an answer against its input with simpler code than
   produced it (`diff` checks Risch's antiderivative, factors multiply back, substitution
   checks roots, critical points, Lagrange points and equilibria — the catalogue is §3, and
-  `cas/modular.rs` already practises it for unlucky primes); **completeness**, V1 interval
-  Newton/Krawczyk turning numeric roots from "found some" into `Coverage::All` (§5, mostly
+  `cas/modular.rs` already practises it for unlucky primes); **completeness**, V1 (one
+  variable done, round 29) turning numeric roots from "found some" into `Coverage::All` (§5, mostly
   built already: `enclose.rs` evaluates over intervals, `calculus.rs` gives f′, Sturm gives
   an independent count); **honesty**, auditing O9a's reasons for coverage and truthfulness
   (§4, half built; O9b's report is the metric).
@@ -428,7 +433,11 @@ as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B
   ("4.4 as built"). Gap left: Γ, erf, Bessel, floor, inverse trig have no procedure and no
   theorem, so they keep `OutsideScope`.
 - Done 2026-12-23, round 27: the refusals file (§7), the net and the metric. Done
-  2026-12-25, round 28: `Rigour` (§4.1). Next: `Cause`; V1 (`cas/certify.rs`) after.
+  2026-12-25, round 28: `Rigour` (§4.1). Done 2026-12-25, round 29: V1 for one variable
+  (`cas/certify.rs`: a numeric search proven complete says "all the roots in …" or "no roots
+  in …", §5 "V1 as built"); `eigen` answers with a `Verdict` (`verdict-structure.md` §5.1).
+  Next: `Cause`; then a domain's edge inside the range (`sqrt(x) = cos(x)` over −10..10 stays
+  "can't tell"), and n variables (Krawczyk) for critical points and equilibria.
 - Open (the user's call): checks at runtime or in the suite only; a failed check panics or
   degrades to `CantTell`; whether `simplify` is refuting-only forever (Richardson).
 - Touches: mathcore (every module that answers), document (the rows that show reasons).

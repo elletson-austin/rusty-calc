@@ -27,7 +27,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       budgets on CLAUDE.md and "Start here" (O8a); 2026-12-04: no import cycles (O7b),
       the parity tests became regression tests (O8i)
 
-- [ ] The three kinds of answer (CLAUDE.md rule, `cas/decisions.md` decision 4, 2026-12-06):
+- [x] (round 29: audited, every numeric list says "found", or "all" where it's proven) The three kinds of answer (CLAUDE.md rule, `cas/decisions.md` decision 4, 2026-12-06):
       bring the found-but-not-proven-complete messages in line. Seen so far: numeric
       `solve` prints "roots in a ≤ x ≤ b, approximate: …" (`mathcore/src/solve.rs`), and
       numeric critical points print "critical points in …:" (`document/src/critical_points.rs`);
@@ -115,7 +115,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       ln(1 + x)) by exact power-series division (round 6)
 - [x] A sum past 100,000 terms says why it has no value (round 18: constant bounds already
       did; a plot with a sum whose bounds move is refused, and now says that's why)
-- [ ] Numeric roots as dots on the plot; the app's camera x range into `solve`
+- [ ] Numeric roots as dots on the plot (the camera's x range into `solve`: done, round 25)
 - [x] Closed forms for sums (Σkᵖ, geometric; round 28, `cas/sums.rs`)
 - [ ] Antiderivatives of piecewise functions; more closed forms (telescoping, Gosper)
 - [x] Bug (found 2026-12-05 by round 13's coverage tests; fixed in round 15, C4i): `solve(a*x + y = 1,
@@ -179,7 +179,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `CantTell::cannot_decide_zero`'s finer reason). `holds_at`'s own comment says "Two
       different failures, so two different reasons". Reached by `x' = sin(x),
       y' = sin(x) - sin(1)`; the wording is held in `tests/refusals/`.
-- [ ] Found by round 27, not fixed: `matrix/eigen.rs:111` turns a `CantTell` into a bare
+- [x] (round 29: `eigen` returns a `Verdict`) Found by round 27: `matrix/eigen.rs:111` turns a `CantTell` into a bare
       `MathError` (`Verdict::CantTell(why) => Err(MathError::new(why.detail))`), so the
       `Reason` is discarded and the result is indistinguishable from bad user input
       (`eigen([[approx(0.5), 1], [0, 1]])`). An instance of verdict-structure.md §5.1,
@@ -196,12 +196,33 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       form (c1-canon.md, "Powers of one base, as built"), and u-substitution reads it
       (c3-integration.md, "u isn't written there"). `(e^x)^2` is `e^(2*x)`, `1/e^x` is
       `e^(-x)`.
-- [ ] Found 2026-12-25, not fixed (it changes answers): `simplify(sqrt(x^3))` is `x*sqrt(x)`,
+- [x] (round 29; `(x^3)^(3/2)` still stays) Found 2026-12-25: `simplify(sqrt(x^3))` is `x*sqrt(x)`,
       but `(x^3)^(1/2)` stays, unless something else in the expression has work for the
       identities: `has_work`'s `scan` asks about the power under a root only for `sqrt` and
       `cbrt` calls, not for `u^(1/2)`. Also a root beside an identity (c5-trig-identities.md,
       "Only what's in the sum itself counts").
-- [ ] Found by round 27: two refusal strings in `equilibria.rs` ("not two or three
+- [x] Round 29 (2026-12-25): the cubic formula (C4m), polynomials in one function (C4n), trig
+      substitution, numeric roots proven complete in a range (V1)
+- [ ] Left by round 29, `solve`: `4^x - 6*2^x + 8 = 0` (4^x as (2^x)²), `cos(2x) = sin(x)`,
+      `sin(x) + cos(x) = 1`, a polynomial in tan or ln; a range given to an equation solved
+      exactly is ignored (`solve(x^3 - 3*x + 1 = 0, x, 0, 1)` lists all three, as quadratics do)
+- [ ] Left by round 29, `eigen`: a 3×3 whose cubic doesn't factor is still "not solved exactly"
+      (A recommends the cubic formula there, for the command only: put back into A − λI, its
+      roots gave a 4×4 zero eigenvectors, since nothing sees that an entry is 0)
+- [ ] Left by round 29, long exact roots: should a cubic's root show an ≈ beside it? (the user)
+- [ ] Left by round 29, V1: a domain's edge inside the range (`sqrt(x) = cos(x)` over −10..10);
+      two proven roots closer than ten digits print the same
+- [ ] Left by round 29, integrals: `1/((x^2+1)*sqrt(x^2+4))` (another irreducible quadratic
+      below), letters under a root beyond ±x² + a², improper ones (∫₀¹ 1/√(1 − t²))
+- [ ] Found by round 29: critical points and equilibria are worked out again on every frame of a
+      2D pan (`render/src/meshes/critical.rs`, `equilibria.rs` call `exact()`, which doesn't
+      depend on the view). 1–2 ms for a tidy cubic, 20 ms typical and 0.2–0.4 s at worst with
+      ugly coefficients (release; `simplify` on powers of long radicals). Keep the exact answer
+      with the plot.
+- [ ] Found by round 29: `x^(1/2)` and `sqrt(x)` are different atoms (`x^(1/2) - sqrt(x)` stays);
+      `exact_points.rs`'s `in_box` tries a family's members near 0 only, and a list cut that way
+      doesn't say so; `x' = 1 - y/e^x, y' = y - e^x` lost its "a curve of solutions" reason
+- [x] (round 29) Found by round 27: two refusal strings in `equilibria.rs` ("not two or three
       equations", "too many equilibria to list") look unreachable — `new` already guarantees
       two or three, and the point cap is enforced upstream before the list can only shrink.
       Inert, not false. Make them `unreachable!()` with a comment (the user's call, 2026-12-24).
@@ -219,7 +240,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       Y recommends extending `trig_integrals.rs`. Also `√((2x+1)ⁿ)·polynomial`
 - [ ] `cargo mutants` over render after round 25's O8j tests, for real kill counts (M's estimate
       70–80% of ~510); left: typeset, `regions.rs`, `readout.rs`, `curves.rs`, `extrema.rs`, app widgets
-- [ ] Found by round 13's coverage tests, not wrong answers (2026-12-05): not integrated:
+- [ ] Found by round 13's coverage tests, not wrong answers (2026-12-05; all but the last
+      solved by round 29, checked): not integrated:
       `e^x*x^2*e^(-x)` ("past the Risch algorithm's bounds", it's x³/3), (`1/(2x+1)^(1/2)`:
       done, round 26), `sqrt(1-x^2)`, `x*sec(x)^2`. `acot(x) = 5` keeps a false
       guard `{0 < 5 < pi}` undecided; `x^-3 = 8` keeps undecided `≠ 0` guards on its ℂ roots;

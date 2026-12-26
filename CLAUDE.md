@@ -92,13 +92,13 @@ mathcore              Pure math, the heart of the program.            [done]
                                number (numbers.md; I3a, I3b)
                       lang/    Expr, Func, Number, tokenizer, parser
                                (text → Syntax, what was written)
-                      cas/     exact symbolic work: Canon (c1-canon.md),
-                               Poly, factor, apart, simplify (rational
-                               sums: rational.rs), diff, integrate (C3),
-                               solve (C4; cases), mpoly, mfactor (C4l),
-                               modular, fraction_free, resultant and
-                               stationary (∇f = 0), real_roots, enclose
-                               (guards decided by intervals)
+                      cas/     exact symbolic work: Canon (c1-canon.md), Poly,
+                               factor, apart, simplify (rational sums:
+                               rational.rs), diff, integrate (C3), solve (C4;
+                               cases), cubic (C4m), one_function (C4n), mpoly,
+                               mfactor (C4l), modular, fraction_free, resultant,
+                               stationary (∇f = 0), real_roots, enclose (guards,
+                               by intervals), certify (all roots in a range: V1)
                       cas/risch/  the Risch algorithm (I3, i3-risch.md)
                       numeric/ compile, sample, contours, dual numbers,
                                roots, quadrature, special, ode, wgsl
