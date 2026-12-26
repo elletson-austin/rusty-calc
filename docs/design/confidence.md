@@ -2,7 +2,7 @@
 
 Status: front opened 2026-12-23 (the user) · Front: V · Touches: mathcore (every module that answers), document (the rows that show answers and reasons)
 Dates: opened 2026-12-23; V1 accepted in principle 2026-12-23
-Checked by: nothing yet. V1 would be checked by a new `mathcore/tests/certify.rs`; the
+Checked by: V1 and V2 by `mathcore/tests/certify.rs` (and a property each way); the
 checks of §3 by `mathcore/tests/properties.rs` and each feature's own file; §4's coverage
 by `mathcore/tests/completeness.rs` (O9b's report, which becomes this front's metric).
 
@@ -421,3 +421,59 @@ of floor, ceil or sign, or a zero of cbrt's argument, is never taken to hold a p
 **Found.** The examples take 2–15 ms each (release, exact attempt and scan included).
 Intervals are only as good as their soundness, which `inside.rs`'s test checks function by
 function against `f64` at points by each edge.
+
+## V2 as built (2026-12-25), two equations in two unknowns
+
+The numeric searches for critical points of a surface and for equilibria in the plane now
+prove what they list. `cas/certify/plane.rs`: `zeros_in(f, names, domain, inner, outer,
+seeds)` gives one box per zero, all of them, or a `CantTell`. `critical/proven.rs` holds a
+search's points against it. Exact answers are unchanged; three dimensions aren't proven.
+
+**What is said.** "all the critical points in R, approximate:" and "no critical points in
+R", the same for equilibria. Otherwise today's words with the reason: a last line "not
+proven to be all the critical points: …", or after an equilibria header "(not proven to be
+all: …)". The plot rows' notes say "no critical points in R" or "no equilibria in R" when
+proven.
+
+**The operator** is Krawczyk's, as §5 has it, with the mean value form of f and of g as a
+cheaper exclusion. A box that holds one zero is cut out of every later box, so no zero is
+counted twice. A zero on a cut or on a box's side is caught by a wider region laid around
+it. The search's points are tried first, each with the widest region around it that holds
+one zero, which leaves little to cut.
+
+**What differs from the plan.**
+
+- **The intervals** are not `Interval`'s. A sine took 57 µs on fractions, so a proof of a
+  search's points would have taken seconds at each pan. `exact/dyadic.rs` has short ones
+  (a 48-bit mantissa, rounded outward, whole-number work only; still no floats), some
+  hundreds of times cheaper. Its test compares each function with `Interval` at 128 bits.
+  `enclose/tape.rs` runs f, g and J over them, each shared part once.
+- **A shared exponential factor is divided out** (x·e^(−x² − y²)'s partials): it is never
+  0, and over a box far from 0 its range hid the sign of the rest. The function as written
+  still has to have a value where a zero is claimed.
+- **Where the search saw a curve** and every zero is proven, there was none: e^(−x² − y²)
+  is flat to rounding far out. The proof's points are listed.
+- **A zero the search missed** is added, its box's middle, and the answer is still "all".
+  A point the search lists that isn't a proven zero is "can't tell"
+  (`UnprovenPointListed`). Seen: x·y·e^(−x² − y²) over ±10, where the search lists 1 of 5
+  (the app answers that one exactly).
+- **A zero on the view's edge** is never claimed, though an exact one could be: only
+  strictly inside.
+- A point where the surface has no finite value is dropped from the search's list (ln x's
+  partial 1/x has values where ln x doesn't).
+
+**Cost** (release; debug is about 6 times that). The search alone, then with the proof:
+sin x·cos y + x/3 (84 points) 0.8 ms → 7 ms; e^x·sin y + x² + y² 0.8 → 3 ms;
+x³ − 3xy + y³ 0.6 → 0.8 ms; a pendulum 0.2 → 0.3 ms. A surface it can't finish
+(sin(xy) + x/5) 1.6 → 23 ms. The cap is 300,000 operations and 5,000 boxes.
+
+**What it leaves** (all "can't tell").
+
+- Degenerate zeros and curves of them; a zero on the view's edge.
+- A domain's edge where f and g both may be 0 to the bounds: ln(x² + y²) − x (the origin),
+  and ln x − x²/2 + y², whose partial 1/x is read on both sides of 0. Cutting a box to the
+  domain, as `inside.rs` does in one variable, would decide the second.
+- Many zeros with strong oscillation: cos(xy/4) + x²/30 + y²/40 (25 points) is past the
+  cap; about twice the work proves it, with 4 points the search missed.
+- Corners and jumps at a zero (|x| in a rate), and the functions with no range here
+  (gamma, erf, the inverse functions besides asin, acos, atan).
