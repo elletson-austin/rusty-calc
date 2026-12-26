@@ -2583,3 +2583,32 @@ fn the_cubic_formula_is_bounded() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
 }
+
+#[test]
+fn an_equation_in_one_function_is_bounded() {
+    // C4n: huge degrees in t, a deep w and argument, many roots each undone
+    let many: Vec<String> = (1..30).map(|k| format!("(e^x - {k})")).collect();
+    let cases = [
+        "solve(e^(100000*x) - e^x - 1 = 0, x)".to_string(),
+        "solve(e^(999*x) - e^x - 1 = 0, x)".to_string(),
+        "solve(sin(x)^64 + cos(x)^64 = 1, x)".to_string(),
+        "solve(cos(x)^60 + sin(x) = 0, x)".to_string(),
+        "solve(sqrt(x + 1) + x^32 = 0, x)".to_string(),
+        "solve(sqrt(x + 1)^63 + x = 0, x)".to_string(),
+        format!("solve({} = 0, x)", many.join("*")),
+        format!(
+            "solve(sin({}x{})^2 - sin({}x{}) = 0, x)",
+            "sqrt(".repeat(40),
+            ")".repeat(40),
+            "sqrt(".repeat(40),
+            ")".repeat(40)
+        ),
+    ];
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}

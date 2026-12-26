@@ -27,11 +27,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::cas::canon::{Canon, TermView};
+use crate::cas::canon::{Canon, TermView, expand};
 use crate::cas::poly::{MAX_POLY_DEGREE, Poly};
 use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Expr, MAX_DEPTH, depth};
+use crate::lang::expr::{BinOp, Constant, Expr, Func, MAX_DEPTH, depth, free_vars};
 use crate::lang::number::Number;
 
 /// `expr` factored over the rationals (see the module's notes). A `MathError` when a
@@ -206,12 +206,60 @@ pub(crate) fn cleared(views: &[TermView], denominators: &[(Canon, i64)]) -> Opti
 }
 
 /// `n` without the factors all its terms share that are 0 nowhere (`Canon::is_never_zero`):
-/// 0 exactly where `n` is, and `x²·e^(-x)` is a polynomial in x. `None` when that's too big.
+/// 0 exactly where `n` is, and `x²·e^(-x)` is a polynomial in x. Then without a power bᵘ
+/// that every term has behind different constants, `(e - x)·e^(-x)` written as
+/// `e^(1-x) - x·e^(-x)`. `None` when that's too big.
 pub(crate) fn without_never_zero(n: Canon) -> Option<Canon> {
     let views = n.term_views();
     let shared: Vec<(Canon, i64)> =
         lowest_powers(&views).into_iter().filter(|(f, _)| f.is_never_zero()).map(|(f, k)| (f, -k)).collect();
-    if shared.iter().all(|&(_, k)| k == 0) { Some(n) } else { cleared(&views, &shared) }
+    let n = if shared.iter().all(|&(_, k)| k == 0) { n } else { cleared(&views, &shared)? };
+    without_shared_power(n)
+}
+
+/// `n` divided by bᵘ when the exponent of the known positive base b in every term is u plus a
+/// number's worth of constant (no variables), u the same in all.
+fn without_shared_power(n: Canon) -> Option<Canon> {
+    let views = n.term_views();
+    if views.len() < 2 {
+        return Some(n);
+    }
+    // each term's (base, the part of its exponent with variables)
+    let mut common: Option<(Expr, Canon)> = None;
+    for (_, factors) in &views {
+        let powers: Vec<(Expr, Canon)> = factors
+            .iter()
+            .filter(|(f, k)| *k == 1 && f.is_never_zero())
+            .filter_map(|(f, _)| split(f))
+            .collect();
+        let Some(found) = powers.into_iter().find(|p| common.as_ref().is_none_or(|c| c == p)) else {
+            return Some(n);
+        };
+        common = Some(found);
+    }
+    let Some((base, varying)) = common else { return Some(n) };
+    let inverse = Expr::bin(BinOp::Pow, base, Expr::negate(varying.to_expr()?));
+    cleared(&views, &[(Canon::of(&inverse)?, 1)])
+}
+
+/// A power bᵘ⁺ᶜ (or eᵘ⁺ᶜ) as b and u, its exponent's terms that have variables.
+fn split(power: &Canon) -> Option<(Expr, Canon)> {
+    let (base, exponent) = match power.to_expr()? {
+        Expr::Bin(BinOp::Pow, base, exponent) => (*base, *exponent),
+        Expr::Call(Func::Exp, exponent) => (Expr::Const(Constant::E), *exponent),
+        _other => return None,
+    };
+    if !free_vars(&base).is_empty() {
+        return None;
+    }
+    let mut varying = Vec::new();
+    for (c, factors) in Canon::of(&expand(&exponent).ok()?)?.term_views() {
+        let part = Canon::product(c, &factors)?;
+        if !free_vars(&part.to_expr()?).is_empty() {
+            varying.push(part);
+        }
+    }
+    if varying.is_empty() { None } else { Some((base, Canon::sum(&varying)?)) }
 }
 
 /// Each factor that appears in any term, with its lowest power over all terms (0 where a

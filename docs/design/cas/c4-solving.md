@@ -1092,3 +1092,30 @@ where acos gives a textbook angle, brought into [0, π]. A pure cube keeps undoi
 **Tests:** `tests/solve.rs` (forms, small roots, `eigen`), `tests/stationary.rs`, the
 property `solve_finds_a_cubics_roots` (count by the discriminant, each real root within
 1e-11 of an exact sign change), `stress.rs`'s `the_cubic_formula_is_bounded`.
+
+## C4n: a polynomial in one function of x, as built (2026-12-25)
+
+`e^(2x) - 3e^x + 2 = 0` is `x = 0 or x = ln(2)`; `cos(x)^2 = sin(x) + 1` is two families;
+`sqrt(x+1) = x` is `sqrt(5)/2 + 0.5`. `cas/one_function.rs`, tried where the equation is
+no polynomial in x and x occurs more than once. It reads the numerator's terms, names t,
+solves the polynomial in t as any equation (`solve_plain`, so parameters and the cubic
+formula come with it) and undoes each `t = tᵢ` with `isolate`.
+
+- **t** is `b^w` (one base b known positive; each exponent a whole multiple of w plus a
+  constant, which joins the coefficient: `e^(1-x)` is e/t; w's first coefficient is
+  positive), `sin(v)` or `cos(v)` (the other through sin² + cos² = 1), `tan(v)` for
+  `a·sin(v) + b·cos(v) = 0`, or `sqrt(a·x + b)`, where x is `(t² − b)/a`.
+- **Not this:** x outside t; two bases (`4^x - 6·2^x + 8`: 4 isn't read as 2²); two
+  arguments (`cos(2x) = sin(x)`); `sin(x) + cos(x) = 1`; `tan(x)^2 = tan(x)` (only sin,
+  cos, the powers and roots were asked for).
+- **Honesty:** nothing listed is "no real solutions", never "no solutions" (complex
+  values of t weren't followed back to x). A t polynomial with no method leaves its
+  factor written in x as unsolved.
+- **The shared power behind constants** (`factor.rs`, `without_never_zero`): when every
+  term has bᵘ⁺ᶜ with the same u, all are divided by bᵘ, so `(e - x)·e^(-x)`, which Canon
+  holds as `e^(1-x) - x·e^(-x)`, is `e - x`.
+- Undoing writes `ln(1/e^u)` as −u now (`e^(2x+1) = e^x` is −1).
+
+**Tests:** `tests/solve.rs` (four tests of forms, the lost equations among them), the
+properties `solve_finds_planted_roots_in_e_to_the_x` and `..._in_sin_x`, `stress.rs`'s
+`an_equation_in_one_function_is_bounded`.

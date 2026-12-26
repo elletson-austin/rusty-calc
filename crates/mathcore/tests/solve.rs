@@ -505,7 +505,7 @@ fn guards_on_the_way() {
 
 #[test]
 fn what_undoing_refuses() {
-    for args in ["floor(x) = 2, x", "e^(2x) - 3e^x + 2 = 0, x", "sin(sin(x)) = 0, x", "e^x = x, x"] {
+    for args in ["floor(x) = 2, x", "sin(x) + cos(x) = 1, x", "sin(sin(x)) = 0, x", "e^x = x, x"] {
         assert!(refused(args).contains("exactly yet"), "{args}: {}", refused(args));
     }
 }
@@ -606,4 +606,81 @@ fn eigen_leaves_a_cubic_unsolved() {
     let found = answer.into_found().unwrap();
     assert_eq!(found.pairs.len(), 1, "{found}");
     assert!(found.to_string().ends_with("not solved exactly: lambda^3 - 7*lambda^2 + 14*lambda - 7 = 0"));
+}
+
+/// C4n: a polynomial in one function of x is solved for that function first. Each root,
+/// and each family at n = -2..=2, makes the equation hold numerically.
+fn in_one_function(args: &str) -> String {
+    let found = solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}"));
+    let equation = args.rsplit_once(',').expect("an unknown").0;
+    let (lhs, rhs) = equation.split_once('=').unwrap_or((equation, "0"));
+    if found.everything.is_none() {
+        roots_hold(&found, &p(&format!("({lhs}) - ({rhs})")))
+            .unwrap_or_else(|e| panic!("solve({args}): {e}"));
+    }
+    found.to_string()
+}
+
+#[test]
+fn a_polynomial_in_a_power() {
+    assert_eq!(in_one_function("e^(2*x) - 3*e^x + 2 = 0, x"), "x = 0 or x = ln(2)");
+    assert_eq!(in_one_function("e^x - e^(-x) = 2, x"), "x = ln(sqrt(2) + 1)");
+    assert_eq!(in_one_function("2^(2x) - 6*2^x + 8 = 0, x"), "x = 1 or x = 2");
+    assert_eq!(in_one_function("e^(2x+1) = e^x, x"), "x = -1");
+    assert_eq!(in_one_function("e^(1-x) + e^x = 3, x"), "no real solutions");
+    assert_eq!(in_one_function("e^x + e^(-x) = 1, x"), "no real solutions");
+    assert_eq!(in_one_function("(e^(2x) - 1)/(e^x - 1) = 0, x"), "no real solutions");
+    // lost while 1/e^x stood as e^(-x) (2026-12-25)
+    assert_eq!(in_one_function("e^(-x)/(e^(-x) + 5) = 2, x"), "no real solutions");
+    assert_eq!(in_one_function("2/(5 + 1/e^x)/e^x = 1, x"), "x = ln(1/5)");
+    // the shared power is behind different constants
+    assert_eq!(in_one_function("(e - x)/e^x = 0, x"), "x = e");
+    assert_eq!(in_one_function("(x + 2^(1/3))/2^(x+1) = 0, x"), "x = -2^(1/3)");
+    assert_eq!(
+        solve("(a - 2^(4/3)*2^(x+1))/2^(x+1) = 0, x").unwrap().to_string(),
+        "x = ln(a*2^(2/3)/8)/ln(2) {a*2^(2/3)/8 > 0}"
+    );
+    assert_eq!(solve("e^(2x) = a*e^x, x").unwrap().to_string(), "x = ln(a) {a > 0}");
+    // a t with no formula is left, written in x
+    assert_eq!(in_one_function("e^(5x) - e^x - 1 = 0, x"), "not solved exactly: (e^x)^5 - e^x - 1 = 0");
+}
+
+#[test]
+fn a_polynomial_in_a_sine_or_cosine() {
+    assert_eq!(
+        in_one_function("2*sin(x)^2 - 3*sin(x) + 1 = 0, x"),
+        "x = pi/6 + 2*pi*n or x = 5*pi/6 + 2*pi*n or x = pi/2 + 2*pi*n {n in Z}"
+    );
+    assert_eq!(in_one_function("cos(x)^2 = sin(x) + 1, x"), "x = -pi/2 + 2*pi*n or x = pi*n {n in Z}");
+    assert_eq!(in_one_function("sin(x) = cos(x), x"), "x = pi/4 + pi*n {n in Z}");
+    assert_eq!(in_one_function("sin(x) + 2*cos(x) = 0, x"), "x = atan(-2) + pi*n {n in Z}");
+    assert_eq!(in_one_function("sin(x)^2 + cos(x)^2 = 1, x"), "every x");
+    assert_eq!(in_one_function("e^x*sin(x) = 0, x"), "x = pi*n {n in Z}");
+    assert_eq!(
+        in_one_function("sin(x)^3 - 3*sin(x) + 1 = 0, x"),
+        "x = asin(2*cos(4*pi/9)) + 2*pi*n or x = pi - asin(2*cos(4*pi/9)) + 2*pi*n {n in Z}"
+    );
+    assert_eq!(
+        in_one_function("sin(x)^5 - sin(x) - 1 = 0, x"),
+        "not solved exactly: sin(x)^5 - sin(x) - 1 = 0"
+    );
+}
+
+#[test]
+fn a_polynomial_in_a_square_root() {
+    assert_eq!(in_one_function("sqrt(x+1) = x, x"), "x = sqrt(5)/2 + 0.5");
+    assert_eq!(in_one_function("sqrt(x) + x = 6, x"), "x = 4");
+    assert_eq!(in_one_function("sqrt(2x+3) + x = 0, x"), "x = -1");
+    assert_eq!(in_one_function("sqrt(x+1)/x = 2, x"), "x = sqrt(17)/8 + 0.125");
+    assert_eq!(in_one_function("x + sqrt(x) + 1 = 0, x"), "no real solutions");
+    in_one_function("sqrt(x+1)*x = 2, x");
+}
+
+#[test]
+fn not_a_polynomial_in_one_function() {
+    for equation in
+        ["e^x = x", "4^x - 6*2^x + 8 = 0", "cos(2x) = sin(x)", "sin(x) + cos(x) = 1", "x*sin(x) = 1"]
+    {
+        assert!(refused(&format!("{equation}, x")).starts_with("solve can't solve"), "{equation}");
+    }
 }

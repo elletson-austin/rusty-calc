@@ -656,6 +656,19 @@ fn ln_of(t: Expr) -> Expr {
     if let Expr::Call(Func::Exp, u) = &t {
         return (**u).clone();
     }
+    // ln(1/e^u) = −u
+    if let Expr::Bin(BinOp::Div, one, under) = &t
+        && **one == Expr::int(1)
+    {
+        if **under == e {
+            return Expr::int(-1);
+        }
+        if let Expr::Bin(BinOp::Pow, base, u) = &**under
+            && **base == e
+        {
+            return Expr::negate((**u).clone());
+        }
+    }
     Expr::call(Func::Ln, t)
 }
 

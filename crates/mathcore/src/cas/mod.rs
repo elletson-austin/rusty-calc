@@ -22,6 +22,7 @@ pub(crate) mod logs;
 pub(crate) mod mfactor;
 pub(crate) mod modular;
 pub(crate) mod mpoly;
+pub(crate) mod one_function;
 pub(crate) mod poly;
 pub(crate) mod quadratic_power;
 pub(crate) mod rational;

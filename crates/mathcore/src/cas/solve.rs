@@ -22,6 +22,9 @@
 //! undoing when x occurs once (`isolate.rs`): `e^(2x + 1) = 5` gives `(ln(5) - 1)/2`,
 //! `sin(x) = 1/2` two families in a whole number n.
 //!
+//! C4n: a polynomial in e^x, sin(x), cos(x) or sqrt(x + 1) is solved for that first
+//! (`one_function.rs`).
+//!
 //! Never numeric (the CAS's rule): approximate numbers are refused, for Step 7c's numeric
 //! roots to take later inside the same `solve` (decision 1).
 
@@ -32,7 +35,8 @@ use crate::cas::canon::Canon;
 use crate::cas::cubic::cubic_roots;
 use crate::cas::factor::{over_one_denominator, without_never_zero};
 use crate::cas::isolate::coefficients::{coefficients_of, is_zero, without_number};
-use crate::cas::isolate::isolate;
+use crate::cas::isolate::{Isolated, isolate};
+use crate::cas::one_function::by_one_function;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve_cases::{Case, equation_cases};
@@ -156,6 +160,10 @@ fn solve_with_cubics(lhs: &Expr, rhs: &Expr, x: &str, cubics: Cubics) -> Stopped
     let Some(p) = Poly::of(&top, &unknown) else {
         if let Some(undone) = by_undoing(lhs, rhs, x, &difference, &conditions)? {
             return Ok(undone);
+        }
+        // a polynomial in one function of x (C4n)
+        if let Some(found) = by_one_function(&top, x, &conditions)? {
+            return Ok(found);
         }
         // x more than once, with parameters in the coefficients (C4f)
         if let Some(found) = by_coefficients(&top, &unknown, x, &conditions)? {
@@ -335,11 +343,32 @@ fn by_undoing(
     }
     solutions.not_real = found.not_real;
     solutions.unlisted_non_real = found.unlisted_non_real;
+    let guards = found.guards.clone();
+    let dropped = take_cases(found, x, &guards, &constant, &mut solutions)?;
+    // every root fell to a guard that is 0 ≠ 0: the equation is not what undoing read; leave it
+    // to the other ways, which say what is left (`0 = e`)
+    if dropped && solutions.roots.is_empty() && solutions.families.is_empty() && solutions.non_real.is_empty()
+    {
+        return Ok(None);
+    }
+    Ok(Some(solutions))
+}
+
+/// What undoing found, added to `solutions`: each root (or family) where the conditions
+/// `checked` hold at it, carrying `constant` (conditions without x) beside its own. Says
+/// whether some root fell to a condition of its own that turned out false.
+pub(crate) fn take_cases(
+    found: Isolated,
+    x: &str,
+    checked: &[Condition],
+    constant: &[Condition],
+    solutions: &mut Solutions,
+) -> Result<bool> {
     let integer = found.integer.as_deref();
     let mut dropped = false;
     for case in found.cases {
         let (value, flipped) = finished(&case.root, integer)?;
-        let Some(kept) = still_open(&found.guards, x, &value, integer)? else { continue };
+        let Some(kept) = still_open(checked, x, &value, integer)? else { continue };
         // the case's conditions speak of the n before a flip: n there is −n now
         let own = |e: &Expr| -> Result<Expr> {
             let e = match integer {
@@ -381,7 +410,7 @@ fn by_undoing(
     for case in found.non_real {
         let (value, _) = finished(&case.root, None)?;
         let mut all: Vec<Condition> = case.conditions.iter().cloned().map(tidy).collect();
-        for c in &constant {
+        for c in constant {
             if !all.contains(c) {
                 all.push(c.clone());
             }
@@ -391,13 +420,7 @@ fn by_undoing(
             solutions.non_real.push(root);
         }
     }
-    // every root fell to a guard that is 0 ≠ 0: the equation is not what undoing read; leave it
-    // to the other ways, which say what is left (`0 = e`)
-    if dropped && solutions.roots.is_empty() && solutions.families.is_empty() && solutions.non_real.is_empty()
-    {
-        return Ok(None);
-    }
-    Ok(Some(solutions))
+    Ok(dropped)
 }
 
 /// The roots of c₀ + c₁x + c₂x² = 0 (the top of the equation over one denominator) when

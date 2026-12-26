@@ -5307,3 +5307,72 @@ proptest! {
         }
     }
 }
+
+/// (t − r₁)(t − r₂)… multiplied out, as coefficients from the constant up.
+fn with_roots(roots: &[i64]) -> Vec<i64> {
+    let mut c = vec![1i64];
+    for &r in roots {
+        c.insert(0, 0);
+        for i in 0..c.len() - 1 {
+            c[i] -= r * c[i + 1];
+        }
+    }
+    c
+}
+
+/// Σ cᵢ·power(i), written out.
+fn written(c: &[i64], power: impl Fn(usize) -> String) -> String {
+    let terms: Vec<String> = c.iter().enumerate().map(|(i, c)| format!("({c})*{}", power(i))).collect();
+    terms.join(" + ")
+}
+
+proptest! {
+    /// C4n: an equation planted as a polynomial in e^x has x = ln(t) for each positive
+    /// planted t and no other, each making it hold.
+    #[test]
+    fn solve_finds_planted_roots_in_e_to_the_x(
+        roots in prop::collection::btree_set(-4i64..7, 1..4),
+        negative in any::<bool>(),
+    ) {
+        let roots: Vec<i64> = roots.into_iter().collect();
+        // in e^(-x) too: t = e^x still, 1/t standing for t
+        let sign = if negative { "-" } else { "" };
+        let f = written(&with_roots(&roots), |i| format!("e^({sign}{i}*x)"));
+        let f = parse(&f).unwrap();
+        let found = common::solutions(solve_equation(&f, &Expr::int(0), "x"), "x");
+        let mut expected: Vec<f64> = roots.iter().filter(|r| **r > 0)
+            .map(|r| (*r as f64).ln() * if negative { -1.0 } else { 1.0 }).collect();
+        expected.sort_by(f64::total_cmp);
+        let mut got: Vec<f64> = found.roots.iter().map(|r| compile(r, &[]).unwrap().eval(&[])).collect();
+        got.sort_by(f64::total_cmp);
+        prop_assert!(found.unsolved.is_empty() && found.families.is_empty(), "{f}: {found}");
+        prop_assert_eq!(got.len(), expected.len(), "{}: {}", f, found);
+        for (g, e) in got.iter().zip(&expected) {
+            prop_assert!((g - e).abs() < 1e-9, "{f}: {found}");
+        }
+    }
+
+    /// C4n: planted as a polynomial in sin(x): every family member makes it hold, and each
+    /// planted value in [−1, 1] (here halves) has its angle among them.
+    #[test]
+    fn solve_finds_planted_roots_in_sin_x(halves in prop::collection::btree_set(-4i64..5, 1..4)) {
+        let halves: Vec<i64> = halves.into_iter().collect();
+        // (2s − h₁)(2s − h₂)…, in s = sin(x)
+        let c = with_roots(&halves);
+        let f = written(&c, |i| format!("2^{i}*sin(x)^{i}"));
+        let f = parse(&f).unwrap();
+        let found = common::solutions(solve_equation(&f, &Expr::int(0), "x"), "x");
+        prop_assert!(found.unsolved.is_empty(), "{f}: {found}");
+        let reachable: Vec<f64> = halves.iter().filter(|h| h.abs() <= 2).map(|h| *h as f64 / 2.0).collect();
+        prop_assert_eq!(found.families.is_empty(), reachable.is_empty(), "{}: {}", f, found);
+        let values: Vec<f64> = common::root_values(&found, 1, false).into_iter().map(|(_, v)| v).collect();
+        for v in &values {
+            let s = v.sin();
+            // a double root of sin(x) = ±1 is flat: asin loses half the digits
+            prop_assert!(reachable.iter().any(|r| (s - r).abs() < 1e-7), "{f}: {found}: sin({v}) = {s}");
+        }
+        for r in &reachable {
+            prop_assert!(values.iter().any(|v| (v.sin() - r).abs() < 1e-7), "{f}: {found} misses {r}");
+        }
+    }
+}
