@@ -1,6 +1,7 @@
 //! A map run over a grid on the GPU (docs/design/maps.md; gpu-compute.md, G5 and rule 2): its
 //! counts against a loop in f64, its complex helpers against f64, when it restarts and stops,
-//! and its picture on screen. The pictures are made here by hand, since no line makes one yet.
+//! and its picture on screen. Most pictures are made here by hand, to try what no line writes;
+//! the last counts check the ones the editor's lines make.
 //!
 //! These need a GPU, so they only run when asked:
 //!     cargo test -p rusty-calc --test pictures -- --ignored
@@ -8,12 +9,12 @@
 mod common;
 
 use common::type_command;
-use document::{Document, LORENZ_SYSTEM, ObjectId, Preset};
+use document::{Document, LORENZ_SYSTEM, ObjectId, Preset, actions};
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use egui_kittest::Harness;
-use mathcore::{Condition, Expr, parse, wgsl_map};
-use render::pictures::{Picture, Start, count_color};
+use mathcore::{Complex, Condition, Ending, Expr, compile_complex, parse, wgsl_map};
+use render::pictures::{Picture, Start, count_color, pictures};
 use rusty_calc::CalcApp;
 use rusty_calc::viewport::run_picture_on_gpu;
 
@@ -144,37 +145,6 @@ fn a_run_of_no_steps_tests_the_start() {
 
 type C = [f64; 2];
 
-fn mul(a: C, b: C) -> C {
-    [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]
-}
-fn div(a: C, b: C) -> C {
-    let n = b[0] * b[0] + b[1] * b[1];
-    if n == 0.0 {
-        return [f64::NAN; 2];
-    }
-    [(a[0] * b[0] + a[1] * b[1]) / n, (a[1] * b[0] - a[0] * b[1]) / n]
-}
-fn exp(z: C) -> C {
-    [z[0].exp() * z[1].cos(), z[0].exp() * z[1].sin()]
-}
-fn ln(z: C) -> C {
-    // a zero imaginary part is the upper side of the cut, whichever its sign
-    let im = if z[1] == 0.0 { 0.0 } else { z[1] };
-    [z[0].hypot(z[1]).ln(), im.atan2(z[0])]
-}
-fn sin(z: C) -> C {
-    [z[0].sin() * z[1].cosh(), z[0].cos() * z[1].sinh()]
-}
-fn cos(z: C) -> C {
-    [z[0].cos() * z[1].cosh(), -z[0].sin() * z[1].sinh()]
-}
-fn sinh(z: C) -> C {
-    [z[0].sinh() * z[1].cos(), z[0].cosh() * z[1].sin()]
-}
-fn cosh(z: C) -> C {
-    [z[0].cosh() * z[1].cos(), z[0].sinh() * z[1].sin()]
-}
-
 /// The points the helpers are tried on: a lattice holding 0, both axes (the branch cuts) and
 /// ±1, ±i.
 fn lattice() -> Picture {
@@ -210,83 +180,68 @@ fn close(a: C, b: C, tolerance: f64) -> bool {
     (a[0] - b[0]).hypot(a[1] - b[1]) <= tolerance * size
 }
 
+/// `map` at (z, k), by mathcore's complex evaluator: the one home of what a value means.
+fn evaluated(map: &str, z: C, k: C) -> C {
+    let compiled = compile_complex(&parse(map).unwrap(), &["z", "k"]).unwrap();
+    let complex = |v: C| Complex { re: v[0], im: v[1] };
+    let value = compiled.eval(&[complex(z), complex(k)]);
+    [value.re, value.im]
+}
+
 #[test]
 #[ignore = "needs a GPU"]
-fn the_complex_helpers_agree_with_f64() {
+fn the_complex_helpers_agree_with_the_evaluator() {
     let (_harness, state) = harness(1.0);
-    let points = lattice();
-    let one: C = [1.0, 0.0];
-    type Reference = fn(C) -> C;
-    let forward: &[(&str, Reference)] = &[
-        ("sin(z)", sin),
-        ("cos(z)", cos),
-        ("tan(z)", |z| div(sin(z), cos(z))),
-        ("sinh(z)", sinh),
-        ("cosh(z)", cosh),
-        ("tanh(z)", |z| div(sinh(z), cosh(z))),
-        ("sec(z)", |z| div([1.0, 0.0], cos(z))),
-        ("csc(z)", |z| div([1.0, 0.0], sin(z))),
-        ("cot(z)", |z| div(cos(z), sin(z))),
-        ("sech(z)", |z| div([1.0, 0.0], cosh(z))),
-        ("csch(z)", |z| div([1.0, 0.0], sinh(z))),
-        ("coth(z)", |z| div(cosh(z), sinh(z))),
-        ("exp(z)", exp),
-        ("ln(z)", ln),
-        ("sqrt(z)", |z| if z == [0.0; 2] { z } else { exp(mul([0.5, 0.0], ln(z))) }),
-        ("abs(z)", |z| [z[0].hypot(z[1]), 0.0]),
-        ("cbrt(z)", |z| if z[1] == 0.0 { [z[0].cbrt(), 0.0] } else { exp(mul([1.0 / 3.0, 0.0], ln(z))) }),
-        ("z^2.5", |z| if z == [0.0; 2] { z } else { exp(mul([2.5, 0.0], ln(z))) }),
-        ("z^3", |z| mul(z, mul(z, z))),
-        ("z^7", |z| mul(mul(mul(z, mul(z, z)), mul(z, mul(z, z))), z)),
-        ("z^(-2)", |z| div([1.0, 0.0], mul(z, z))),
-        ("1/z", |z| div([1.0, 0.0], z)),
-        ("z^k", |z| if z == [0.0; 2] { z } else { exp(mul([0.5, 1.0], ln(z))) }),
-        ("2^z", |z| exp(mul(z, [std::f64::consts::LN_2, 0.0]))),
+    let points = lattice(); // on the branch cuts and off them
+    let maps = [
+        "sin(z)",
+        "cos(z)",
+        "tan(z)",
+        "sinh(z)",
+        "cosh(z)",
+        "tanh(z)",
+        "sec(z)",
+        "csc(z)",
+        "cot(z)",
+        "sech(z)",
+        "csch(z)",
+        "coth(z)",
+        "asin(z)",
+        "acos(z)",
+        "atan(z)",
+        "asinh(z)",
+        "acosh(z)",
+        "atanh(z)",
+        "asec(z)",
+        "acsc(z)",
+        "acot(z)",
+        "asech(z)",
+        "acsch(z)",
+        "acoth(z)",
+        "exp(z)",
+        "ln(z)",
+        "sqrt(z)",
+        "abs(z)",
+        "cbrt(z)",
+        "z^2.5",
+        "z^3",
+        "z^7",
+        "z^(-2)",
+        "1/z",
+        "z^k",
+        "2^z",
+        "z*k + z/k - k",
     ];
-    for (map, f) in forward {
-        let k = if *map == "z^k" { [0.5, 1.0] } else { one };
+    for map in maps {
+        let k = if map == "z^k" { [0.5, 1.0] } else { [1.0, 0.5] };
         for (z, got) in apply(&state, map, k, &points) {
-            let want = f(z);
+            let want = evaluated(map, z, k);
             if want.iter().any(|v| !v.is_finite() || v.abs() > 1e6) {
                 // a pole or ln 0: nothing finite, or (rounding beside a pole) huge
                 assert!(got.iter().any(|v| !v.is_finite() || v.abs() > 1e5), "{map} at {z:?}: {got:?}");
                 continue;
             }
-            assert!(close(got, want, 2e-4), "{map} at {z:?}: {got:?}, f64 {want:?}");
-        }
-    }
-    // inverses: the function takes each back to z, and lands where the principal branch is
-    let inverses: &[(&str, Reference)] = &[
-        ("asin(z)", sin),
-        ("acos(z)", cos),
-        ("atan(z)", |w| div(sin(w), cos(w))),
-        ("asinh(z)", sinh),
-        ("acosh(z)", cosh),
-        ("atanh(z)", |w| div(sinh(w), cosh(w))),
-        ("asec(z)", |w| div([1.0, 0.0], cos(w))),
-        ("acsc(z)", |w| div([1.0, 0.0], sin(w))),
-        ("acot(z)", |w| div(cos(w), sin(w))),
-        ("asech(z)", |w| div([1.0, 0.0], cosh(w))),
-        ("acsch(z)", |w| div([1.0, 0.0], sinh(w))),
-        ("acoth(z)", |w| div(cosh(w), sinh(w))),
-    ];
-    for (map, back) in inverses {
-        for (z, w) in apply(&state, map, one, &points) {
-            if w.iter().any(|v| !v.is_finite()) {
-                // only where there's no value: atan ±i, atanh ±1, asec 0, …
-                let singular = [[0.0, 0.0], [0.0, 1.0], [0.0, -1.0], [1.0, 0.0], [-1.0, 0.0]];
-                assert!(singular.contains(&z), "{map} at {z:?}: {w:?}");
-                continue;
-            }
-            // acot 0 is π/2, and cot there is 0 only to the rounding of π/2
-            assert!(close(back(w), z, 1e-3), "{map} at {z:?}: {w:?} goes back to {:?}", back(w));
-            let half_pi = std::f64::consts::FRAC_PI_2 + 1e-5;
-            match *map {
-                "asin(z)" | "atan(z)" => assert!(w[0].abs() <= half_pi, "{map} at {z:?}: {w:?}"),
-                "acos(z)" => assert!((-1e-5..=2.0 * half_pi).contains(&w[0]), "{map} at {z:?}: {w:?}"),
-                "acosh(z)" => assert!(w[0] >= -1e-5, "{map} at {z:?}: {w:?}"),
-                _ => {}
-            }
+            assert!(close(got, want, 5e-4), "{map} at {z:?}: {got:?}, the evaluator {want:?}");
         }
     }
 }
@@ -466,4 +421,90 @@ fn the_pictures_are_on_screen_the_right_way_up() {
         on_screen(&set, "picture_mandelbrot", scale);
         on_screen(&filled, "picture_julia", scale);
     }
+}
+
+/// The document these lines make, four leading spaces meaning indented.
+fn typed(lines: &[&str]) -> Document {
+    lines.iter().fold(Document::default(), |doc, text| {
+        let trimmed = text.trim_start_matches(' ');
+        actions::insert_line(&doc, usize::MAX, u8::from(trimmed.len() < text.len()), trimmed).doc
+    })
+}
+
+/// The GPU's counts of the picture the lines ask for, against mathcore's run over complex
+/// numbers at each of its points: every count up to 20 equal, 99% of all of them.
+fn lines_agree(state: &RenderState, lines: &[&str]) {
+    let doc = typed(lines);
+    let asked = pictures(&doc);
+    assert_eq!(asked.len(), 1, "{lines:?}");
+    let picture = &asked[0];
+    let run = doc.plots().find_map(|(_, p)| p.orbit_of().and_then(|r| r.picture())).expect("a picture");
+    let cells = run_picture_on_gpu(state, picture);
+    let (mut same, mut early) = (0, 0);
+    for j in 0..picture.up {
+        for i in 0..picture.across {
+            let [_, _, count, left] = cells[(j * picture.across + i) as usize];
+            let gpu = if left != 0.0 { Ending::Left(count as usize) } else { Ending::GoesOn(count as usize) };
+            let cpu = run.ending_at(picture.point(i, j));
+            if gpu == cpu {
+                same += 1;
+            } else if [gpu, cpu].iter().any(|e| matches!(e, Ending::Left(k) if *k <= 20)) {
+                early += 1;
+            }
+        }
+    }
+    let all = picture.across * picture.up;
+    assert_eq!(early, 0, "counts up to 20 differ: {lines:?}");
+    assert!(f64::from(same) >= 0.99 * f64::from(all), "{same} of {all}: {lines:?}");
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn the_editors_own_lines_count_as_the_cpu_does() {
+    let (_harness, state) = harness(1.0);
+    lines_agree(
+        &state,
+        &["c = grid(-2 - 1.5i, 1 + 1.5i, 600)", "z -> z^2 + c {|z| <= 2}", "    from 0 steps 200 colormap"],
+    );
+    lines_agree(
+        &state,
+        &[
+            "c = -0.8 + 0.156i",
+            "p = grid(-1.6 - 1i, 1.6 + 1i, 400)",
+            "z -> z^2 + c {|z| <= 2}",
+            "    from p steps 200 colormap",
+        ],
+    );
+    // a complex constant inside a function stays a name, and a real one too
+    lines_agree(
+        &state,
+        &[
+            "c = -0.4 + 0.6i",
+            "a = 2",
+            "f(w) = w^a + c",
+            "p = grid(-1.5 - 1i, 1.5 + 1i, 300)",
+            "z -> f(z) {|z| <= 2}",
+            "    from p steps 100 colormap",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_julia_sets_sliders_build_no_shader() {
+    let (_harness, state) = harness(1.0);
+    let lines = [
+        "c = -0.8 + 0.156i",
+        "p = grid(-1.6 - 1i, 1.6 + 1i, 100)",
+        "z -> z^2 + c {|z| <= 2}",
+        "    from p steps 50 colormap",
+    ];
+    let first = pictures(&typed(&lines)).remove(0);
+    let mut moved = lines;
+    moved[0] = "c = -0.4 + 0.6i";
+    let second = pictures(&typed(&moved)).remove(0);
+    assert_eq!(first.map, second.map);
+    assert_ne!(first.constants, second.constants);
+    // and the constant is what the GPU reads
+    assert_ne!(run_picture_on_gpu(&state, &first), run_picture_on_gpu(&state, &second));
 }

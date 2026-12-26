@@ -224,7 +224,7 @@ impl Viewport {
     }
 
     /// Show these pictures as well as the document's: for the GPU tests
-    /// (tests/pictures.rs), since no line makes one yet.
+    /// (tests/pictures.rs), which try what no line writes.
     pub fn hand_pictures(&mut self, pictures: Vec<Picture>) {
         self.handed = pictures;
     }
