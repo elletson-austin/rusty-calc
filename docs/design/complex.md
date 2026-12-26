@@ -1,8 +1,8 @@
 # Complex numbers (opt-in)
 
-Status: decided 2026-11-21, revised 2026-11-24 by O3 (see the end), not built · Front: S · Touches: mathcore, render, app
+Status: decided 2026-11-21, revised 2026-11-24 by O3; 8a, 8b, 8c and 8f built 2026-12-25 ("As built", at the end); plots not built · Front: S · Touches: mathcore, render, app
 Dates: decided 2026-11-21; second look 2026-11-24 (`values.md`, decisions 4, 8, 16–18)
-Checked by: `mathcore/tests/complex.rs` (C4b: `i`, Canon's i² = −1, exact a + b·i, the real compiler refusing it) and `mathcore/tests/integers.rs`; the rest of this design (complex plots, `Complex` values) is not built, so nothing checks it.
+Checked by: `mathcore/tests/complex.rs` (i, Canon's a + b·i, the complex evaluator, complex constants), the complex properties and stress cases, `document/tests/complex.rs` (the two sliders, `show`), and a screenshot of the sliders. Complex plots are not built, so nothing checks them.
 
 Step 8. Written before Track C made numbers exact (Number = Exact | Approx) and before O3; read "O3 revisions" at the end first. Moved from ROADMAP.md word for word.
 
@@ -60,15 +60,15 @@ at all to the real plots: same speed, same results.
 
 ### Sub-steps
 
-- [ ] **8a. `Complex`** with its functions, tested against identities (properties:
+- [x] **8a. `Complex`** with its functions, tested against identities (properties:
       exp(ln z) = z, |zw| = |z||w|, Euler's formula, Cauchy–Riemann by finite differences).
-- [ ] **8b. Generic evaluation** (`Scalar`, `eval_complex`), with a timing check that real
+- [x] **8b. Generic evaluation** (`Scalar`, `eval_complex`), with a timing check that real
       plots are no slower, and every existing test unchanged.
-- [ ] **8c. `i` in the parser**, refused by the real compiler; `show` prints complex values.
+- [x] **8c. `i` in the parser**, refused by the real compiler; `show` prints complex values.
 - [ ] **8d. The complex-plane view and complex plots**: domain coloring, readout
       (z, f(z), |f|, arg), save/load and the round-trip property.
 - [ ] **8e. The modulus surface in 3D.**
-- [ ] **8f. Complex definitions and complex sliders.** A complex constant inlines as its
+- [x] **8f. Complex definitions and complex sliders.** A complex constant inlines as its
       value (a complex literal, still one node). `slider c complex <re lo> <re hi> <im lo>
       <im hi>` gives c two sliders, Re and Im (each a `Slider`, -10 to 10 by default and
       widened to the value, like 4d); `slider c lo hi` makes it real again (refused while
@@ -94,3 +94,55 @@ view mode of its own; a complex function is colored over a `grid` of points the 
   is allowed, and that plot shows ⚠ (the editor never refuses a line).
 - **Styles for maps that cross fields** (decision 18): ℝ → ℂ as a curve in the complex
   plane, ℂ → ℝ as a surface over it (this file's modulus surface).
+
+## As built: 8a, 8b, 8c, 8f (2026-12-25)
+
+**The evaluator.** `mathcore::Complex` (`numeric/complex.rs`, the one root sums already used,
+now public with `f64` parts) is a third `Scalar`; its side of the trait is
+`numeric/complex_scalar.rs`. `compile_complex(expr, inputs)` gives a `CompiledComplex`
+with `eval(&[Complex]) -> Complex`; it builds the same `Node` tree as `compile`, with one
+new node, `Node::I`.
+
+- A real input gives the real evaluator's answer to the bit, where that has a finite one:
+  each operation on real operands is tried in real arithmetic first. So `cbrt(-8)` is -2,
+  while `(-8)^(1/3)`, which has no real answer, is the principal 1 + √3·i.
+- On a branch cut a real argument is taken from above: arg(-1) = π, `atanh(2)` has
+  Im = -π/2.
+- Only of real numbers (NaN elsewhere): floor, ceil, sign, gamma, lgamma, digamma,
+  factorial, erf, erfc, the two-argument functions, a sum's bounds, an integral's bounds
+  (the numeric integral runs along the real line) and `rootsum`.
+- A comparison of values that aren't real fails. `!= 0` and "defined" are still answered.
+  A message for `{z <= 2}` belongs to the caller that reads such a line, from the types of
+  its sides; the evaluator only gives NaN.
+
+**The real compiler** refuses `i` as before ("needs a real number"), except under `|…|`
+with no variables, which is worked out to its number. So `|c|` is real, in formulas and in
+types.
+
+**Constants.** `c = -0.8 + 0.156i` is a definition of type ℂ, exact while its arithmetic is
+(`(1 + i)^2`), else two approximate numbers worked out from the body as written (not from
+Canon's rewriting of it, so each function takes its principal branch). One whose imaginary
+part comes out 0 is a real constant; in an approximate value a part below 10⁻¹⁴ of the
+modulus counts as rounding, so `e^(i*pi)` is -1. A complex constant is written into the
+functions and formulas that use it, in the GPU's text too (it has no complex inputs yet).
+
+**Sliders.** Differs from the plan: there is no `slider c complex` (O3, decision 17). A
+constant whose body is a written `a + bi`, `bi` or `i` has a Re and an Im slider; `a + 0i`
+keeps both, so a drag through 0 doesn't lose one. The line is rewritten `c = a + bi`, the
+part not dragged keeping its digits. Ranges are saved as
+`slider c <re lo> <re hi> <im lo> <im hi> step <re> <im>`. Making a constant complex, by a
+slider or by typing, is never refused: the lines that need a real number say so.
+
+**`show`** prints an exact a + b·i as it is, and any other closed complex value as decimals
+(`show e^(i)` is `0.5403023059 + 0.8414709848*i`).
+
+**Found, and left.**
+
+- `diff`'s rules are the real ones. Over ℂ, acosh's `1/sqrt(x^2 - 1)` is the derivative only
+  where Re z > 0, and those with `abs` in them (abs, asec, acsc) aren't derivatives at all.
+  A complex plot of a `diff` needs that looked at first.
+- A long chain of exact complex constants (`k_n = k_(n-1)^2 + c`) reads in under a second in
+  a release build (20 to 60 links: 0.3 to 0.9 s), far slower than the same real chain
+  (milliseconds): Canon multiplies out numbers of up to `MAX_BITS`. Bounded, not fast.
+- A row that is only a complex value (`c^2`) says it needs a real number; `show` answers it.
+- No `re`, `im`, `arg` or `conj` functions (not asked for).

@@ -126,5 +126,7 @@ fn show_answers_in_complex_numbers() {
     assert_eq!(show("-sqrt(-1 + 0i)"), "-i");
     assert_eq!(show("abs(c)"), "0.8150680953");
     assert_eq!(show("floor(i)"), "nan");
+    // a division by zero isn't rounded away
+    assert_eq!(show("1/(c - c)"), "inf");
     assert_eq!(show("sqrt(2)"), "1.414213562");
 }

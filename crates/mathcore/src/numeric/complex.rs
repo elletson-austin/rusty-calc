@@ -68,7 +68,8 @@ impl Complex {
     #[must_use]
     pub fn without_rounding(self) -> Complex {
         let size = self.abs();
-        let part = |x: f64| if x.abs() <= ROUNDING * size { 0.0 } else { x };
+        // beside an infinite part nothing is small
+        let part = |x: f64| if size.is_finite() && x.abs() <= ROUNDING * size { 0.0 } else { x };
         Complex { re: part(self.re), im: part(self.im) }
     }
 }
