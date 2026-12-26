@@ -203,27 +203,45 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       "Only what's in the sum itself counts").
 - [x] Round 29 (2026-12-25): the cubic formula (C4m), polynomials in one function (C4n), trig
       substitution, numeric roots proven complete in a range (V1)
-- [ ] Left by round 29, `solve`: `4^x - 6*2^x + 8 = 0` (4^x as (2^x)²), `cos(2x) = sin(x)`,
-      `sin(x) + cos(x) = 1`, a polynomial in tan or ln; a range given to an equation solved
-      exactly is ignored (`solve(x^3 - 3*x + 1 = 0, x, 0, 1)` lists all three, as quadratics do)
-- [ ] Left by round 29, `eigen`: a 3×3 whose cubic doesn't factor is still "not solved exactly"
-      (A recommends the cubic formula there, for the command only: put back into A − λI, its
-      roots gave a 4×4 zero eigenvectors, since nothing sees that an entry is 0)
+- [x] Round 30 (2026-12-25): V1 at a domain's edge; what C4n left; integrals of rational
+      functions of sin and cos and a second course's classics; `eigen` of cubics; decimals
+      in the exact point lists
+- [x] (round 30) Left by round 29, `solve`: `4^x - 6*2^x + 8 = 0` (4^x as (2^x)²),
+      `cos(2x) = sin(x)`, `sin(x) + cos(x) = 1`, a polynomial in tan or ln
+- [ ] A range given to an equation solved exactly is ignored (`solve(x^3 - 3*x + 1 = 0, x, 0, 1)`
+      lists all three, as quadratics do)
+- [ ] Left by round 30, `solve`: bases like 2 and 3 (`2^x + 3^x = 5`); `ln(x) + ln(x + 1) = 0`;
+      `abs(x) = x^2`; quadratics in sin and cos through tan; a product with a parameter as a
+      factor (`a*x*ln(x)`); `ln(x^2) = 2` gives `sqrt(e^2)`, not e
+- [ ] Two questions of round 30's S: `tan(x)*(x^2 + 1) = 0` lists `x = ±i {tan(±i) defined}`:
+      drop such roots and say there are more in ℂ? `a^x = 0` is "no real solutions" with no
+      `{a ≠ 0}`: should it have the guard?
+- [x] (round 30) Left by round 29, `eigen`: a 3×3 whose cubic doesn't factor is "not solved exactly"
+- [ ] Left by round 30, `eigen`: the vectors of a cubic's root are long (powers of its cosine
+      could be reduced); a cubic with letters stays unsolved
 - [x] (2026-12-25, the user's call: yes; c4-solving.md, "Decimals beside long roots") Left by
       round 29, long exact roots: should a cubic's root show an ≈ beside it?
-- [ ] Left by the decimals: the long coordinates of exact critical points, extrema and
+- [x] (round 30) Left by the decimals: the long coordinates of exact critical points, extrema and
       equilibria (`(2*cos(8*pi/9), 0)`) have none; a root with a condition has none either
-- [ ] Left by round 29, V1: a domain's edge inside the range (`sqrt(x) = cos(x)` over −10..10);
-      two proven roots closer than ten digits print the same
-- [ ] Left by round 29, integrals: `1/((x^2+1)*sqrt(x^2+4))` (another irreducible quadratic
-      below), letters under a root beyond ±x² + a², improper ones (∫₀¹ 1/√(1 − t²))
+- [x] (round 30) Left by round 29, V1: a domain's edge inside the range (`sqrt(x) = cos(x)` over −10..10)
+- [ ] V1, still "can't tell": a root on the edge itself (`sqrt(x) = x*cos(x)` at 0), isolated
+      values (`x^x = 1/4` at −2), `x*ln(x)`-like limits, a jump that changes the sign; two
+      proven roots closer than ten digits print the same
+- [ ] Left by round 29, integrals: letters under a root beyond ±x² + a², improper ones
+      (∫₀¹ 1/√(1 − t²))
+- [ ] Left by round 30, integrals: `e^x*sin(x)*cos(x)`, `e^x*sin(x)^2`, `2^x*sin(x)`,
+      `x*asin(x)^2`; a definite one can print `tan(pi/4)` (∫₀^(π/2) 1/(2 + cos x))
+- [ ] Possible bug (found by round 30's I, older): `integrate(x/0, x)` answers `0.5*x^2/0`, and
+      `1/(1 + sqrt(x/0))` an answer divided by 0 too; it should be a `MathError`
+- [ ] Found by round 30: `wildcard_arms.rs` counts `_ =>` only, and 13 arms in 10 files are
+      `_other =>`, which hides a new variant just as well: count those too?
 - [x] (2026-12-25; equilibria.md, "the exact answer is kept with its plot") Found by round 29:
       critical points and equilibria were worked out again each time a 2D pan or zoom left the
       sampled window (not every frame, as this line first said), once per line drawing them, and
       on every key: up to 610 ms each time, now about 1 ms.
 - [ ] Found by round 29: `x^(1/2)` and `sqrt(x)` are different atoms (`x^(1/2) - sqrt(x)` stays);
-      `exact_points.rs`'s `in_box` tries a family's members near 0 only, and a list cut that way
-      doesn't say so; `x' = 1 - y/e^x, y' = y - e^x` lost its "a curve of solutions" reason
+      `x' = 1 - y/e^x, y' = y - e^x` lost its "a curve of solutions" reason (round 30 did
+      `in_box`: a family's members are found from the box)
 - [x] (round 29) Found by round 27: two refusal strings in `equilibria.rs` ("not two or three
       equations", "too many equilibria to list") look unreachable — `new` already guarantees
       two or three, and the point cap is enforced upstream before the list can only shrink.

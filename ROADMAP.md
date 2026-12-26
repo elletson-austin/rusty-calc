@@ -7,22 +7,22 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-25)
 
-**Next:** `Cause` (V), then the open questions in Todos. Most recent (2026-12-25, after
-round 29): a plot keeps its exact answer, so a pan no longer stops on critical points and
-equilibria (`equilibria.md`), and `solve` writes a long root's decimal beside it.
+**Next:** `Cause` (V), then the open questions in Todos. Most recent (2026-12-25, round 30):
+roots proven where a domain ends, `solve` through one angle and products, integrals of
+rational functions of sin and cos, `eigen` of cubics, decimals in the exact point lists.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** most recent, C4m the cubic formula and C4n polynomials in one function (29;
-  no quartic: the user's call, 2026-12-24). Next: what C4n leaves (Todos). Open: 16–38 digits?
+- **C, the CAS:** most recent, what C4n left, and `eigen` of cubics (30; no quartic: the
+  user's call, 2026-12-24). Next: what they leave (Todos). Open: 16–38 digits?
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
-  non-answer giving a true reason. Most recent, V1 for one variable (29, §5). Next: `Cause`;
-  then V1 at a domain's edge, and in n variables.
+  non-answer giving a true reason. Most recent, V1 at a domain's edge (30, §5). Next: `Cause`;
+  then roots on an edge, and V1 in n variables.
 - **D, derivatives:** most recent, derivatives of shaped values (28). Next: none planned.
 - **G, GPU compute:** no step planned; candidates (surfaces, contours, M6d's ∫∫ on the
   GPU) are measured first.
 - **O, organization:** O7/O8/O9 done; O8j tests through typeset (26). Next: O9b's weak areas.
-- **I, integration:** most recent, trig substitution, its three classic forms (29). Next: what
-  it leaves (Todos).
+- **I, integration:** most recent, rational functions of sin and cos, and a second course's
+  classics (30). Next: improper integrals (a design first).
 - **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
 - **S, course steps** (before next semester): most recent, curves and surfaces of critical
   points in x, y, z (27). Next: none planned.
@@ -65,7 +65,12 @@ details are.
   formula is only for rational coefficients). Done 2026-12-25, round 29: C4m, the cubic formula
   (`cas/cubic.rs`: Cardano for one real root and its ℂ pair, cosines for three), and C4n, a
   polynomial in e^x, sin, cos or a square root (`cas/one_function.rs`), both at the end of
-  `c4-solving.md`; `eigen` keeps its cubics unsolved.
+  `c4-solving.md`. Done 2026-12-25, round 30: what C4n left (bases of one number, tan and ln,
+  multiples of one angle, a·sin + b·cos = c, products, polynomials in x^k;
+  `cas/one_function/`, `factored.rs`, `composed.rs`, `join.rs`); `eigen` of a matrix of
+  fractions takes cubics, its vectors found modulo the factor (`matrix/eigen/vectors.rs`,
+  `vectors-matrices.md`); decimals beside long exact points, and a family's dots found
+  from the box (`critical-points.md`).
   Next:
   a second level of cases (C4i done 2026-12-05, round 15: `cas/solve_cases.rs`, one level,
   at most 8 cases; equality guards are its cases; "C4i as built"). Done 2026-12-11, round
@@ -177,6 +182,9 @@ details are.
 - Done 2026-12-25, round 29: trig substitution (`cas/integrate/trig_substitution.rs`):
   rational R(x) times an odd power of √quadratic, all three forms; asinh and acosh by parts;
   definite ones exact at textbook angles (`c3-integration.md`).
+- Done 2026-12-25, round 30: rational functions of sin and cos of one angle (Bioche's
+  rules), asin², sin(ln x), P·e^(ax)·sin bx, roots of a quotient of lines, a second
+  quadratic below a root (`c3-integration.md`, "A second course's integrals").
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
@@ -435,8 +443,10 @@ as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B
   2026-12-25, round 28: `Rigour` (§4.1). Done 2026-12-25, round 29: V1 for one variable
   (`cas/certify.rs`: a numeric search proven complete says "all the roots in …" or "no roots
   in …", §5 "V1 as built"); `eigen` answers with a `Verdict` (`verdict-structure.md` §5.1).
-  Next: `Cause`; then a domain's edge inside the range (`sqrt(x) = cos(x)` over −10..10 stays
-  "can't tell"), and n variables (Krawczyk) for critical points and equilibria.
+  Done 2026-12-25, round 30: V1 where a domain ends inside the range (`sqrt(x) = cos(x)`
+  over −10..10; `cas/enclose/inside.rs`), and cbrt, floor, ceil and sign enclosed.
+  Next: `Cause`; then a root on the edge itself and limits like x·ln x at 0, and n variables
+  (Krawczyk) for critical points and equilibria.
 - Open (the user's call): checks at runtime or in the suite only; a failed check panics or
   degrades to `CantTell`; whether `simplify` is refuting-only forever (Richardson).
 - Touches: mathcore (every module that answers), document (the rows that show reasons).
