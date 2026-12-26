@@ -5889,3 +5889,26 @@ proptest_divided! { 4;
         prop_assert!((got - expected).abs() <= 1e-6 * (1.0 + expected.abs()), "{} → {}: {} vs {}", text, found, got, expected);
     }
 }
+
+// ---- polynomials times exponentials and waves (cas/integrate/closed_forms.rs) ----
+
+proptest_divided! { 4;
+    /// p(x)·e^(ax + c)·sin or cos(bx + d) is found, and differentiates back to itself.
+    #[test]
+    fn exponential_waves_differentiate_back(
+        p in prop::collection::vec(-3i32..=3, 1..5),
+        a in prop::sample::select(vec![-3i32, -2, -1, 1, 2, 3]),
+        b in prop::sample::select(vec![-3i32, -2, -1, 1, 2, 3]),
+        shift in -2i32..=2, wave in prop::sample::select(vec!["sin", "cos"]), x in -2.0f64..2.0,
+    ) {
+        let terms: Vec<String> = p.iter().enumerate().map(|(n, c)| format!("({c})*x^{n}")).collect();
+        let text = format!("({})*e^(({a})*x/2 + {shift})*{wave}(({b})*x + {shift}/3)", terms.join(" + "));
+        let f = parse(&text).unwrap();
+        let found = mathcore::antiderivative(&f, "x");
+        prop_assert!(found.is_ok(), "{text}: {found:?}");
+        let found = found.unwrap().result;
+        let expected = compile(&f, &["x"]).unwrap().eval(&[x]);
+        let got = compile(&diff(&found, "x").unwrap(), &["x"]).unwrap().eval(&[x]);
+        prop_assert!((got - expected).abs() <= 1e-7 * (1.0 + expected.abs()), "{} → {}: {} vs {}", text, found, got, expected);
+    }
+}

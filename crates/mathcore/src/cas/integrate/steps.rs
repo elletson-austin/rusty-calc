@@ -32,6 +32,8 @@ pub enum Step {
     /// Powers and products of sines and cosines written as a sum of single ones, then each
     /// term, by parts when a polynomial multiplies them.
     TrigSum { by_parts: bool },
+    /// P·e^(ax)·sin bx (or cos): the answer is e^(ax)·(Q sin bx + R cos bx), deg Q, R ≤ deg P.
+    Undetermined,
     /// A rational function of the sine and cosine of one angle: the substitution t = `t`.
     TrigRational { t: Expr },
     /// A rational function of x and an odd power of a quadratic's root: the substitution
@@ -60,6 +62,7 @@ impl std::fmt::Display for Step {
                 f.write_str("powers and products of sines and cosines as a sum, then each term")?;
                 f.write_str(if *by_parts { " by parts" } else { "" })
             }
+            Step::Undetermined => f.write_str("undetermined coefficients: e^(ax)·(Q sin bx + R cos bx)"),
             Step::TrigRational { t } => write!(f, "a rational function of sin and cos: t = {t}"),
             Step::TrigSubstitution { x, to } => write!(f, "trig substitution {} = {to}", x.as_str()),
             Step::Risch => f.write_str("the Risch algorithm (Hermite reduction, then the log part)"),

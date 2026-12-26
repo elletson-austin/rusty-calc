@@ -151,6 +151,7 @@ fn every_step_reads_as_a_line() {
         (Step::Reduction("1/Qⁿ"), "reduction formula for 1/Qⁿ"),
         (Step::ProductToSum, "product of two angles as a sum"),
         (Step::TrigRational { t: p("tan(x)") }, "a rational function of sin and cos: t = tan(x)"),
+        (Step::Undetermined, "undetermined coefficients: e^(ax)·(Q sin bx + R cos bx)"),
         (Step::Risch, "the Risch algorithm (Hermite reduction, then the log part)"),
     ] {
         assert_eq!(step.to_string(), line);
@@ -1243,10 +1244,12 @@ fn integral_on_both_sides(text: &str) -> String {
     let f = p(text);
     let found = antiderivative(&f, "x").unwrap_or_else(|e| panic!("∫ {text}: {e}"));
     let derivative = diff(&found.result, "x").unwrap();
-    let (f_at, d_at) = (compile(&f, &["x"]).unwrap(), compile(&derivative, &["x"]).unwrap());
+    let names = ["x", "a", "b"];
+    let (f_at, d_at) = (compile(&f, &names).unwrap(), compile(&derivative, &names).unwrap());
     let mut compared = 0;
     for x in [-7.9, -4.2, -2.6, -1.3, -0.4, -0.05, 0.05, 0.4, 0.9, 1.3, 2.6, 4.2, 7.9] {
-        let (expected, got) = (f_at.eval(&[x]), d_at.eval(&[x]));
+        let point = [x, 1.3, -0.7];
+        let (expected, got) = (f_at.eval(&point), d_at.eval(&point));
         if expected.is_finite() && expected.abs() < 1e4 {
             assert_close(got, expected, 1e-8, 1e-8);
             compared += 1;
@@ -1317,4 +1320,63 @@ fn a_definite_integral_across_a_jump_of_the_antiderivative_is_numeric() {
     // by the midpoint rule
     let midpoints = (0..10_000).map(|i| 1.0 / (2.0 + ((f64::from(i) + 0.5) / 1e4).cos()));
     assert_close(compile(&p(&near), &[]).unwrap().eval(&[]), midpoints.sum::<f64>() / 1e4, 1e-8, 1e-8);
+}
+
+// ---- closed forms (cas/integrate/closed_forms.rs) ----
+
+#[test]
+fn inverse_functions_to_a_power() {
+    let found = integral_on_both_sides;
+    assert_eq!(found("asin(x)^2"), "x*asin(x)^2 - 2*x + 2*asin(x)*sqrt(-x^2 + 1)");
+    assert_eq!(found("acos(x)^2"), "x*acos(x)^2 - 2*x - 2*acos(x)*sqrt(-x^2 + 1)");
+    for f in ["asinh(2x + 1)^2", "asin(x/3)^3", "asin(1 - x/5)^4", "asinh(x/2)^5", "acos(x/9)^12"] {
+        let _ = found(f);
+    }
+    // acosh only from 1 up
+    let _ = found("acosh(x)^3");
+    for f in ["atan(x)^2", "asin(x^2)^2", "asin(x)^13"] {
+        assert!(antiderivative(&p(f), "x").is_err(), "{f}");
+    }
+}
+
+#[test]
+fn waves_of_a_logarithm() {
+    let found = integral_on_both_sides;
+    assert_eq!(found("sin(ln(x))"), "x*(sin(ln(x)) - cos(ln(x)))/2");
+    assert_eq!(found("cos(ln(x))"), "x*(sin(ln(x)) + cos(ln(x)))/2");
+    for f in [
+        "x^2*sin(3*ln(x) + 1)",
+        "sin(ln(2x + 1))",
+        "cos(ln(x))/x^2",
+        "x^(1/2)*sin(ln(x))",
+        "(2x + 1)*cos(2*ln(4x + 2))",
+    ] {
+        let _ = found(f);
+    }
+}
+
+#[test]
+fn polynomials_times_exponentials_and_waves() {
+    let found = integral_on_both_sides;
+    assert_eq!(found("e^x*sin(x)"), "e^x*(sin(x) - cos(x))/2");
+    assert_eq!(found("x*sin(x)*e^x"), "e^x*(x*sin(x) - cos(x)*(x - 1))/2");
+    assert_eq!(found("e^(2x + 3)*cos(x)"), "e^(2*x + 3)*(sin(x) + 2*cos(x))/5");
+    for f in
+        ["x^2*e^(2x)*cos(3x)", "x*e^(-x)*sin(2x + 1)", "x^3*e^x*sin(x)", "(x^2 - 1)*e^(x/2)*cos(x/3 - 1)"]
+    {
+        let _ = found(f);
+    }
+    // letters: a² + b² ≠ 0 stays, as a denominator
+    assert_eq!(found("e^(a*x)*sin(b*x)"), "e^(a*x)*(a*sin(b*x)/(a^2 + b^2) - b*cos(b*x)/(a^2 + b^2))");
+    for f in ["x*e^(a*x)*cos(b*x)", "sin(x)*e^(a*x)", "x^2*e^(x)*cos(b*x + a)"] {
+        let _ = found(f);
+    }
+    // F is defined everywhere, so a definite integral is exact
+    let exact = definite_of("e^x*sin(x)", "0", "pi");
+    assert_close(
+        compile(&p(&exact), &[]).unwrap().eval(&[]),
+        (std::f64::consts::PI.exp() + 1.0) / 2.0,
+        1e-12,
+        1e-12,
+    );
 }

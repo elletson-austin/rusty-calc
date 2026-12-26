@@ -15,6 +15,7 @@
 //! ∫ P·eˣ, ∫ P·ln x, …     by parts
 //! ∫ P·sin²x, ∫ sin²2x·cos 3x  a sum of single sines and cosines (I2, `trig_sum`)
 //! ∫ P·sec²x, ∫ P·tan²x    by parts, G = ∫ of the trig powers
+//! ∫ asin²x, sin(ln x), P·e^(ax)·sin bx   closed forms (`closed_forms`)
 //! ∫ R(sin, cos)           one angle: t = cos, sin, tan or tan(u/2) (`trig_rational`)
 //! ∫ R·√(quadratic)^h      trig substitution, h odd (`trig_substitution`)
 //! ∫ p/q, any              the Risch algorithm's rational case (I3c, `risch::rational`)
@@ -30,6 +31,7 @@
 //! parts call the integrator again, at most `MAX_INTEGRATE_DEPTH` deep, and every attempt
 //! spends from a budget.
 
+mod closed_forms;
 mod definite;
 mod one_base;
 mod steps;
@@ -37,6 +39,7 @@ mod substitution;
 mod trig_rational;
 mod trig_substitution;
 
+use closed_forms::{exp_wave, inverse_power, wave_of_log};
 pub use definite::definite;
 use one_base::{cbrt_power_rule, linear_root, one_base};
 pub use steps::Step;
@@ -261,6 +264,12 @@ impl Integrator {
         }
         if let Some(found) = self.attempt(|work| work.partial_fractions(&whole, x)) {
             return Some(found);
+        }
+        // before u-substitution, which would take u = bx in e^(ax)·sin bx and divide by a
+        for method in [inverse_power, wave_of_log, exp_wave] {
+            if let Some(found) = self.attempt(|_| method(factors, x)) {
+                return Some(found);
+            }
         }
         if let Some(found) = self.attempt(|work| work.substitution(&whole, x)) {
             return Some(found);

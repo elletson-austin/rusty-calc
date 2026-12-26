@@ -2799,3 +2799,37 @@ fn rational_trig_integrals_at_the_bounds() {
         let _ = on_small_stack(60, move || parse(&line).is_ok());
     }
 }
+
+// ---- closed forms (cas/integrate/closed_forms.rs) ----
+
+#[test]
+fn closed_forms_at_the_bounds() {
+    for text in [
+        "x^12*e^x*sin(x)",
+        "x^12*e^(10^100*x)*cos(10^200*x)",
+        "x^12*e^(a*x)*sin(b*x)",
+        "asin(x)^12",
+        "acosh(3x + 1)^12",
+        "x^1000000*sin(ln(x))",
+    ] {
+        let line = format!("integrate({text}, x)");
+        let _ = on_small_stack(60, move || {
+            let found = parse(&line).ok()?;
+            diff(&found, "x").ok().map(|d| size(&d))
+        });
+    }
+    for text in ["x^13*e^x*sin(x)", "x^1000000*e^x*sin(x)", "asin(x)^13", "asin(x)^1000000"] {
+        let line = format!("integrate({text}, x)");
+        let refused = on_small_stack(60, move || parse(&line).is_err());
+        assert!(refused, "{text}");
+    }
+    // the deepest argument
+    for f in ["e^x*sin(", "sin(ln("] {
+        let deep = deepest_accepted(|n| {
+            let inner = vec!["x"; n].join("*");
+            format!("{f}{inner}{}", ")".repeat(f.matches('(').count()))
+        });
+        let line = format!("integrate({deep}, x)");
+        let _ = on_small_stack(60, move || parse(&line).is_ok());
+    }
+}
