@@ -15,6 +15,7 @@
 //! ∫ P·eˣ, ∫ P·ln x, …     by parts
 //! ∫ P·sin²x, ∫ sin²2x·cos 3x  a sum of single sines and cosines (I2, `trig_sum`)
 //! ∫ P·sec²x, ∫ P·tan²x    by parts, G = ∫ of the trig powers
+//! ∫ R(sin, cos)           one angle: t = cos, sin, tan or tan(u/2) (`trig_rational`)
 //! ∫ R·√(quadratic)^h      trig substitution, h odd (`trig_substitution`)
 //! ∫ p/q, any              the Risch algorithm's rational case (I3c, `risch::rational`)
 //! ```
@@ -31,12 +32,16 @@
 
 mod definite;
 mod one_base;
+mod steps;
 mod substitution;
+mod trig_rational;
 mod trig_substitution;
 
 pub use definite::definite;
 use one_base::{cbrt_power_rule, linear_root, one_base};
+pub use steps::Step;
 use substitution::{candidates, replace, written_in};
+use trig_rational::trig_rational;
 use trig_substitution::trig_substitution;
 
 use std::collections::BTreeMap;
@@ -73,66 +78,8 @@ const MAX_SUBSTITUTIONS: usize = 24;
 /// minutes in debug at nine; across the tests, integrals that are found spend at most 3 600.
 const MAX_SUBSTITUTION_WORK: usize = 10_000;
 
-/// What the integrator did, in order (decision 4: recorded now, shown later).
-#[derive(Debug, Clone, PartialEq)]
-pub enum Step {
-    /// ∫ (f + g) = ∫ f + ∫ g, and constants out: ∫ c·f = c·∫ f.
-    Linearity,
-    /// A table entry, by the function it integrates (`"power"`, `"sin"`, …), its argument
-    /// linear (ax + b).
-    Table(&'static str),
-    /// ∫ 1/Q or ∫ x/Q for a quadratic Q, by completing the square.
-    Quadratic,
-    /// A polynomial, term by term.
-    Polynomial,
-    /// Partial fractions (`apart`), then each fraction.
-    PartialFractions,
-    /// Multiplied out, then term by term: y·(cos x + 1) = y·cos x + y.
-    Expanded,
-    /// u-substitution: the integrand is g(u)·u′.
-    Substitution { u: Expr },
-    /// By parts: ∫ u dv = u·v − ∫ v du.
-    Parts { u: Expr, dv: Expr },
-    /// Trig powers by the reduction formulas of a family: `"sinᵐcosⁿ"`, `"tanᵐsecⁿ"` or
-    /// `"cotᵐcscⁿ"` (I2).
-    Reduction(&'static str),
-    /// Two angles' product as a sum (sin A cos B = ½[sin(A − B) + sin(A + B)], …), then
-    /// each term (I2).
-    ProductToSum,
-    /// Powers and products of sines and cosines written as a sum of single ones, then each
-    /// term, by parts when a polynomial multiplies them.
-    TrigSum { by_parts: bool },
-    /// A rational function of x and an odd power of a quadratic's root: the substitution
-    /// x = `to`, in θ (x = 2·sin θ).
-    TrigSubstitution { x: Var, to: Expr },
-    /// A rational function by the Risch algorithm's rational case (I3c): Hermite reduction,
-    /// then Lazard–Rioboo–Trager, written with real ln and atan.
-    Risch,
-}
-
-/// One line for the `steps` command (decision 4: shown later).
-impl std::fmt::Display for Step {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Step::Linearity => f.write_str("split the sum, constants out front (linearity)"),
-            Step::Table(name) => write!(f, "table: the integral of {name}"),
-            Step::Quadratic => f.write_str("a quadratic denominator: complete the square"),
-            Step::Polynomial => f.write_str("a polynomial: term by term"),
-            Step::PartialFractions => f.write_str("partial fractions, then each fraction"),
-            Step::Expanded => f.write_str("multiply out, then term by term"),
-            Step::Substitution { u } => write!(f, "u-substitution with u = {u}"),
-            Step::Parts { u, dv } => write!(f, "by parts with u = {u}, dv = {dv} dx"),
-            Step::Reduction(family) => write!(f, "reduction formula for {family}"),
-            Step::ProductToSum => f.write_str("product of two angles as a sum"),
-            Step::TrigSum { by_parts } => {
-                f.write_str("powers and products of sines and cosines as a sum, then each term")?;
-                f.write_str(if *by_parts { " by parts" } else { "" })
-            }
-            Step::TrigSubstitution { x, to } => write!(f, "trig substitution {} = {to}", x.as_str()),
-            Step::Risch => f.write_str("the Risch algorithm (Hermite reduction, then the log part)"),
-        }
-    }
-}
+/// The largest degree in t of a `trig_rational` integrand that every method is tried on.
+const SMALL_IN_T: usize = 6;
 
 /// An antiderivative and how it was found.
 #[derive(Debug, Clone, PartialEq)]
@@ -335,6 +282,9 @@ impl Integrator {
         if let Some(found) = self.attempt(|_| sum_of_waves(factors, x, false)) {
             return Some(found);
         }
+        if let Some(found) = self.attempt(|work| work.trig_rational(&whole, x)) {
+            return Some(found);
+        }
         if let Some(found) = self.attempt(|_| trig_substitution(factors, x)) {
             return Some(found);
         }
@@ -348,6 +298,33 @@ impl Integrator {
     fn product_to_sum(&mut self, factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
         let sum = product_to_sum(factors, x)?;
         Some((self.integrate(&sum, x)?, Step::ProductToSum))
+    }
+
+    /// A rational function of one angle's sine and cosine, by `trig_rational`: a rational
+    /// function of t, integrated in t.
+    fn trig_rational(&mut self, whole: &Expr, x: &str) -> Option<(Expr, Step)> {
+        let mut taken = free_vars(whole);
+        taken.insert(x.to_string());
+        let name = fresh_name(&taken).ok()?;
+        let found = trig_rational(whole, x, name.as_str())?;
+        // the methods' answers read better, but their search (u-substitution above all)
+        // costs seconds on a large function of t, which the rational case alone takes
+        let integral = if found.degree <= SMALL_IN_T {
+            self.integrate_or_risch(&found.integrand, name.as_str())?
+        } else {
+            integrate_rational(&found.integrand, name.as_str())?
+        };
+        let integral = match &found.angle {
+            // simplified first: the table writes atan((2t + 0)/2)
+            Some(v) => {
+                let at_t = Expr::call(Func::Atan, Expr::Var(name.clone()));
+                replace(&simplify(&integral).to_expr(), &at_t, v)
+            }
+            None => integral,
+        };
+        let back = substitute(&integral, name.as_str(), &found.t).ok()?;
+        let result = if found.scale == Rational::ONE { back } else { mul(rational(found.scale), back) };
+        Some((result, Step::TrigRational { t: found.t }))
     }
 
     /// `method`, keeping the steps it recorded only if it succeeds, and one level deeper.

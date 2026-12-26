@@ -2754,3 +2754,48 @@ fn eigen_of_the_biggest_matrices_is_bounded() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
 }
+
+// ---- rational functions of sin and cos (cas/integrate/trig_rational.rs) ----
+
+#[test]
+fn rational_trig_integrals_at_the_bounds() {
+    // the longest answers on a 1 MB stack (and their derivatives)
+    for text in [
+        "1/(2 + cos(x))^12",
+        "1/(1 + sin(x) + cos(x))^12",
+        "sin(x)^11/(2 + cos(x))",
+        "1/(tan(x)^12 + 3)^1",
+        "1/(cos(x)^4 + sin(x)^4)^2",
+    ] {
+        let line = format!("integrate({text}, x)");
+        let _ = on_small_stack(60, move || {
+            let found = parse(&line).ok()?;
+            diff(&found, "x").ok().map(|d| size(&d))
+        });
+    }
+    // past the degree, and with coefficients that make the rational case's work large:
+    // found or not, but stopping
+    for text in [
+        "1/(2 + cos(x))^13",
+        "1/(2 + cos(x))^1000000",
+        "1/(sin(x)^12 + cos(x)^11 + 3)",
+        "1/(123456789012345678*sin(x) + 98765432109*cos(x) + 77)^12",
+        "(sin(x) + 2*cos(x) + 3)^12/(5*sin(x) + cos(x) + 7)^12",
+    ] {
+        let line = format!("integrate({text}, x)");
+        let _ = on_small_stack(60, move || parse(&line).is_ok());
+    }
+    // the deepest nest of quotients, and a long sum of them
+    let nest = deepest_accepted(|n| {
+        let mut text = "cos(x)".to_string();
+        for _ in 0..n {
+            text = format!("1/(2 + {text})");
+        }
+        text
+    });
+    let sum = deepest_accepted(|n| vec!["1/(2 + cos(x))"; n].join(" + "));
+    for text in [nest, sum] {
+        let line = format!("integrate({text}, x)");
+        let _ = on_small_stack(60, move || parse(&line).is_ok());
+    }
+}

@@ -5856,3 +5856,36 @@ proptest_divided! { 8;
         eigenpairs_hold(&a)?;
     }
 }
+
+// ---- rational functions of sin and cos (cas/integrate/trig_rational.rs) ----
+
+proptest_divided! { 4;
+    /// A quotient of small polynomials in sin, cos and tan of one linear angle is found, and
+    /// its antiderivative differentiates back to it, on both sides of 0.
+    #[test]
+    fn rational_trig_integrals_differentiate_back(
+        n in prop::array::uniform3(-3i32..=3), d in prop::array::uniform3(-3i32..=3),
+        forms in (0usize..6, 0usize..6), a in 1i32..=3, b in -2i32..=2, x in -4.0f64..4.0,
+    ) {
+        let angle = format!("({a}*x + {b})");
+        let powers = ["sin(U)", "cos(U)", "tan(U)", "sin(U)^2", "cos(U)^2", "sin(U)*cos(U)"];
+        let one = powers[forms.0].replace('U', &angle);
+        let two = powers[forms.1].replace('U', &angle);
+        let text = format!(
+            "(({}) + ({})*{one} + ({})*{two})/(({}) + ({})*{one} + ({})*{two})",
+            n[0], n[1], n[2], d[0], d[1], d[2]
+        );
+        // a denominator of 0 isn't read
+        let Ok(f) = parse(&text) else { return Ok(()) };
+        let expected = compile(&f, &["x"]).unwrap().eval(&[x]);
+        prop_assume!(expected.is_finite() && expected.abs() < 1e2);
+        let found = mathcore::antiderivative(&f, "x");
+        prop_assert!(found.is_ok(), "{text}: {found:?}");
+        let found = found.unwrap().result;
+        let got = compile(&diff(&found, "x").unwrap(), &["x"]).unwrap().eval(&[x]);
+        // near a jump of tan(u/2) the two large terms of the derivative cancel
+        let half = ((f64::from(a) * x + f64::from(b)) / 2.0).cos().abs();
+        prop_assume!(half > 0.05 && (f64::from(a) * x + f64::from(b)).cos().abs() > 0.05);
+        prop_assert!((got - expected).abs() <= 1e-6 * (1.0 + expected.abs()), "{} → {}: {} vs {}", text, found, got, expected);
+    }
+}

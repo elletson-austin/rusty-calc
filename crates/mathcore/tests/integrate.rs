@@ -150,6 +150,7 @@ fn every_step_reads_as_a_line() {
         (Step::Parts { u, dv }, "by parts with u = x^2, dv = e^x dx"),
         (Step::Reduction("1/Qⁿ"), "reduction formula for 1/Qⁿ"),
         (Step::ProductToSum, "product of two angles as a sum"),
+        (Step::TrigRational { t: p("tan(x)") }, "a rational function of sin and cos: t = tan(x)"),
         (Step::Risch, "the Risch algorithm (Hermite reduction, then the log part)"),
     ] {
         assert_eq!(step.to_string(), line);
@@ -1231,4 +1232,89 @@ fn definite_integrals_of_roots_of_quadratics() {
     for f in ["integrate(sqrt(1-t^2), t, 0, 2)", "integrate(1/sqrt(1-t^2), t, 0, 1)"] {
         assert!(matches!(p(f), Expr::Integrate { .. }), "{f}");
     }
+}
+
+// ---- rational functions of sin and cos (cas/integrate/trig_rational.rs) ----
+
+/// ∫ f dx, printed, checked as `integral` does but at points on both sides of 0, past the
+/// first turn: an antiderivative through tan(x/2) is right on each interval between its
+/// jumps.
+fn integral_on_both_sides(text: &str) -> String {
+    let f = p(text);
+    let found = antiderivative(&f, "x").unwrap_or_else(|e| panic!("∫ {text}: {e}"));
+    let derivative = diff(&found.result, "x").unwrap();
+    let (f_at, d_at) = (compile(&f, &["x"]).unwrap(), compile(&derivative, &["x"]).unwrap());
+    let mut compared = 0;
+    for x in [-7.9, -4.2, -2.6, -1.3, -0.4, -0.05, 0.05, 0.4, 0.9, 1.3, 2.6, 4.2, 7.9] {
+        let (expected, got) = (f_at.eval(&[x]), d_at.eval(&[x]));
+        if expected.is_finite() && expected.abs() < 1e4 {
+            assert_close(got, expected, 1e-8, 1e-8);
+            compared += 1;
+        }
+    }
+    assert!(compared >= 4, "∫ {text}: compared {compared} times");
+    found.result.to_string()
+}
+
+#[test]
+fn rational_functions_of_sin_and_cos() {
+    let found = integral_on_both_sides;
+    assert_eq!(found("1/(2 + cos(x))"), "2*atan(tan(x/2)*sqrt(3)/3)*sqrt(3)/3");
+    assert_eq!(found("1/(1 + sin(x)^2)"), "atan(tan(x)*sqrt(2))*sqrt(2)/2");
+    assert_eq!(found("1/(1 + tan(x))"), "(2*x + 2*ln(abs(tan(x) + 1)) - ln(abs(sec(x)^2)))/4");
+    assert_eq!(found("1/(3*sin(x) + 4*cos(x))"), "-ln(abs(2*(tan(x/2) - 2)/(2*tan(x/2) + 1)))/5");
+    assert_eq!(found("sin(x)/(1 + sin(x))"), "x + 2/(tan(x/2) + 1)");
+    assert_eq!(found("1/(1 + cos(x))"), "tan(x/2)");
+    for f in [
+        "1/(2 + sin(x))",
+        "1/(5 + 3*cos(2x + 1))",
+        "1/(1 + 2*sin(x) + 3*cos(x))",
+        "1/(cos(x)^4 + sin(x)^4)",
+        "sec(x)/(1 + tan(x))",
+        "cos(x)^2/(1 + cos(x))",
+        "csc(x)/(2 + cot(x))",
+        "sin(x)^3/(1 + cos(x)^2)",
+        "cos(x)^3/(2 + sin(x))",
+        "1/(1 - sin(3 - x/2))",
+        "1/(2 + cos(x))^2",
+    ] {
+        let _ = found(f); // only the check matters
+    }
+    // Bioche's t = cos and t = sin, where u-substitution didn't see it: in logs and atans
+    // of sin and cos alone, continuous wherever f is
+    for f in ["sin(x)^3/(1 + cos(x)^2)", "cos(x)^3/(2 + sin(x))"] {
+        assert!(!integral_on_both_sides(f).contains("tan(x"), "{f}");
+    }
+}
+
+#[test]
+fn what_is_not_a_rational_function_of_one_angle_is_left() {
+    // two angles, x outside the angle, a letter, and past the degree bound
+    for f in ["1/(2 + cos(x) + sin(2x))", "x/(2 + cos(x))", "1/(a + cos(x))", "1/(2 + cos(x)^13)"] {
+        assert!(antiderivative(&p(f), "x").is_err(), "{f}");
+    }
+}
+
+#[test]
+fn a_definite_integral_across_a_jump_of_the_antiderivative_is_numeric() {
+    // 1/(2 + cos x) is fine at π, where its antiderivative through tan(x/2) jumps: F(2π)
+    // − F(0) would be 0, and the integral is 2π/√3
+    let tau = 2.0 * std::f64::consts::PI;
+    let cases = [
+        ("1/(2 + cos(x))", "0", "2*pi", tau / 3.0_f64.sqrt()),
+        ("1/(2 + cos(x))", "-pi", "pi", tau / 3.0_f64.sqrt()),
+        ("1/(1 + sin(x)^2)", "0", "pi", std::f64::consts::PI / 2.0_f64.sqrt()),
+        ("sin(x)/(2 + sin(x))", "0", "2*pi", tau - 2.0 * tau / 3.0_f64.sqrt()),
+    ];
+    for (f, lo, hi, expected) in cases {
+        assert_eq!(mathcore::definite(&p(f), "x", &p(lo), &p(hi)).into_found(), None, "{f}");
+        let whole = p(&format!("integrate({f}, x, {lo}, {hi})"));
+        assert!(matches!(whole, Expr::Integrate { .. }), "{whole}");
+        assert_close(compile(&whole, &[]).unwrap().eval(&[]), expected, 1e-9, 1e-9);
+    }
+    // between the jumps it is exact
+    let near = definite_of("1/(2 + cos(x))", "0", "1");
+    // by the midpoint rule
+    let midpoints = (0..10_000).map(|i| 1.0 / (2.0 + ((f64::from(i) + 0.5) / 1e4).cos()));
+    assert_close(compile(&p(&near), &[]).unwrap().eval(&[]), midpoints.sum::<f64>() / 1e4, 1e-8, 1e-8);
 }
