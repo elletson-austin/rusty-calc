@@ -209,7 +209,8 @@ fn an_integral_with_no_answer_is_said_on_its_row() {
 /// at an end is its value; a divisor that is 0 is an error.
 #[test]
 fn an_improper_integral_is_said_on_its_row() {
-    let (doc, ids) = build(&["integrate(1/t, t, 0, 1)", "integrate(1/sqrt(t), t, 0, 1)", "integrate(x/0, x)"]);
+    let (doc, ids) =
+        build(&["integrate(1/t, t, 0, 1)", "integrate(1/sqrt(t), t, 0, 1)", "integrate(x/0, x)"]);
     match doc.display_of(ids[0]) {
         Some(Display::Shown(shown)) => {
             let Some(Worked::Unanswered(refusal)) = &shown.result else { panic!("{:?}", shown.result) };
@@ -219,7 +220,9 @@ fn an_improper_integral_is_said_on_its_row() {
     }
     assert!(matches!(doc.display_of(ids[1]), Some(Display::Shown(_))), "{:?}", doc.display_of(ids[1]));
     match doc.display_of(ids[2]) {
-        Some(Display::Error(message)) => assert!(message.contains("the integrand divides by zero"), "{message}"),
+        Some(Display::Error(message)) => {
+            assert!(message.contains("the integrand divides by zero"), "{message}")
+        }
         other => panic!("{other:?}"),
     }
 }

@@ -16,6 +16,9 @@ pub(crate) fn not_divided_by_zero(f: &Expr) -> Result<()> {
     let Ok(written) = expand_calculus(f) else { return Ok(()) };
     let mut divisors = Vec::new();
     collect(&written, &mut divisors);
+    if divisors.is_empty() {
+        return Ok(()); // nothing divides, so simplifying can't find a 0 to divide by
+    }
     let zero = |e: &Expr| matches!(e, Expr::Num(n) if n.is_int(0));
     // as written (0/(x − x) simplifies to 0), then what simplifying the whole brings out
     let found = divisors.into_iter().any(|d| zero(&simplify(d).expr)) || {

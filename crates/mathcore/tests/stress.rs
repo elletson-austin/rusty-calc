@@ -3017,7 +3017,7 @@ fn improper_integrals_of_hostile_shapes_are_bounded() {
     let nest = |name: &str, n: usize| format!("{}t{}", format!("{name}(").repeat(n), ")".repeat(n));
     let sum = |n: usize, each: &dyn Fn(usize) -> String| (1..=n).map(each).collect::<Vec<_>>().join(" + ");
     let shapes = [
-        format!("{}", nest("ln", 30)),
+        nest("ln", 30),
         format!("1/{}", nest("sqrt", 40)),
         sum(12, &|k| format!("1/sqrt(sin({k}*t))")),
         sum(12, &|k| format!("ln(sin(t/{k}))*cos(t/{k})/{k}")),
