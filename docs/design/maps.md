@@ -1,6 +1,6 @@
 # Iterated maps: Mandelbrot, Julia, orbits
 
-Status: designed 2026-12-25, not built; the syntax is the user's, "Open" isn't decided · Front: S (the picture's compute: G) · Touches: mathcore, document, render, app
+Status: designed 2026-12-25, not built; the syntax is the user's; being built in round 31 · Front: S (the picture's compute: G) · Touches: mathcore, document, render, app
 Dates: designed 2026-12-25
 Checked by: none (a design only).
 
@@ -160,12 +160,13 @@ points are inside its rectangle, evenly apart, the corners among them; a real `g
 `linspace`); known orbits (c = 0 stays at 0, c = −1 has period 2, c = 1 leaves at 3); hostile rows
 in `stress.rs`; lines round-trip through a file; `->` changes the reading of no regression case.
 
-## Open (the user's)
+## Decided since, and open
 
-1. **Does `complex z^2 + 1` keep its keyword** (values.md, decision 16)? A grid gives the same
-   picture with no keyword: `c = grid(…)`, `w = c^2 + 1`, and `plot colormap` under it colors each
-   point by w's angle and size. *Recommended:* drop the keyword; the points are the user's there too.
-2. **Which view:** the xy view, Re along x and Im along y, or the view mode of its own that
-   complex.md's 8d plans? *Recommended:* the xy view, so curves can be drawn over the picture.
-3. **A button that writes the view's ranges into the grid's corners**, for zooming: an edit of the
-   user's line, undone like any other, so nothing is hidden. *Recommended:* yes, with Z4.
+1. **`complex z^2 + 1` loses its keyword** (2026-12-25; it was values.md's decision 16). A grid
+   gives the same picture without one: `c = grid(…)`, `w = c^2 + 1`, and `plot colormap` under it
+   colors each point by w's angle and size. The points are the user's there too.
+2. **The picture is drawn in the xy view**, Re along x and Im along y, so curves can be drawn over
+   it; not in a view mode of its own (complex.md's 8d). Taken as recommended for round 31: the
+   user hasn't said.
+3. **Open: a button that writes the view's ranges into the grid's corners**, for zooming: an edit
+   of the user's line, undone like any other, so nothing is hidden. *Recommended.*

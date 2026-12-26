@@ -168,7 +168,7 @@ made: **`i` is `Expr::Const(I)`** (decision 4), not a new `Expr` variant, and `N
 unchanged; **"the real compiler refuses `i`"** becomes a ⚠ from the type (decisions 12 and
 14: `y = i*x` is ℝ → ℂ, a graph needs ℝ → ℝ). Decided 2026-11-24, in a menu:
 
-16. **A complex plot keeps its keyword:** `complex <expression in z>`, as Step 8 planned;
+16. (Dropped 2026-12-25: a `grid` of points and `colormap` draw it, maps.md.) **A complex plot keeps its keyword:** `complex <expression in z>`, as Step 8 planned;
     inside it z is the complex variable, elsewhere the 3D axis. This is the "complex plot"
     of decision 8 that says a field is ℂ. (Weighed and not chosen: letting the style
     decide the input field, so one f(z) could be drawn as a real graph or by domain

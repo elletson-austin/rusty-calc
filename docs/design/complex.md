@@ -78,7 +78,8 @@ at all to the real plots: same speed, same results.
 
 ### O3 revisions (2026-11-24; `values.md` decisions 4, 8, 16–18)
 
-Where this file and O3 disagree, O3 wins:
+Where this file and O3 disagree, O3 wins (and since 2026-12-25 `maps.md`: no `complex` keyword and no
+view mode of its own; a complex function is colored over a `grid` of points the user makes):
 
 - **`i` is `Expr::Const(I)`**, like `pi`, not a new `Expr` variant; Canon has i² = −1.
   `Number` is unchanged: exact complex numbers are a + b·i with rational a, b; the

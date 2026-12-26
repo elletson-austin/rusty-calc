@@ -7,8 +7,8 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-25)
 
-**Next:** not chosen. Largest unbuilt: complex numbers (S, Step 8), then improper integrals
-(I). Most recent (2026-12-25, round 30): roots proven where a domain ends, `solve` through
+**Next:** round 31, running: complex values and sliders, iterated maps up to the Mandelbrot
+picture, integrals improper at an end, critical points proven complete. Most recent (2026-12-25, round 30): roots proven where a domain ends, `solve` through
 one angle and products, integrals of rational functions of sin and cos, `eigen` of cubics,
 decimals in the exact point lists, a type for every refusal's cause, whole numbers in full.
 What each front offers next, alphabetically (details under "Fronts"):
