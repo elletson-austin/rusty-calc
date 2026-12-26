@@ -234,6 +234,13 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] (round 31) Integrals improper at an end (∫₀¹ 1/√(1 − t²)): exact, or proven to diverge
 - [ ] Wrong today: a singularity strictly inside the interval isn't seen, so
       `integrate(1/t, t, -1, 1)` prints about 0 and it diverges
+- [ ] Wrong today (found 2026-12-26, older than round 31): a numeric integral is one fixed
+      64-point rule and prints ten digits whether or not that was enough. ∫₀^1000 e^(−t²) prints
+      0.8630713199 (it is 0.8862269255), ∫₀^50 sin(t²) 3.182271338 (0.6190601), ∫₋₁² |t|
+      2.500392582 (2.5)
+- [ ] Wrong today (found 2026-12-26, older than round 31): `integrate(floor(t), t)` answers
+      `0.5*floor(t)^2/0`, and from 0 to 2 it prints inf (it is 1); ceil and sign too. The
+      substitution u = floor(t) divides by u′ = 0
 - [ ] Integrals to infinity (needs a word for ∞)
 - [ ] Left by round 31, complex numbers: `re`, `im`, `arg`, `conj` as functions? And
       `solve(x^2 = c)` with a complex c says only "no real solutions"

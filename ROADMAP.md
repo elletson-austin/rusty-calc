@@ -5,10 +5,12 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-25)
+## Start here (as of 2026-12-26)
 
-**Next:** a round to choose from the fronts below; first in line, integrals with a singularity
-inside the interval (`integrate(1/t, t, -1, 1)` prints about 0 and diverges). Most recent
+**Next:** round 32, drafted, waiting for the user's word: integrals with a singularity or a
+jump inside, and infinite bounds (N); numeric integrals that know their error (Q); `solve`'s
+range, complex constants and leftovers (S); the bifurcation diagram (B); complex plots by
+domain coloring, and a button that fits a grid to the view (P). Most recent
 (2026-12-25, round 31): iterated maps and the Mandelbrot picture, complex constants with
 sliders, critical points and equilibria in the plane proven complete, integrals improper at an end.
 What each front offers next, alphabetically (details under "Fronts"):
