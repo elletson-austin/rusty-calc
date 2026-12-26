@@ -329,3 +329,48 @@ not have to be reopened, and so the front cannot drift into them.
    certified, and saying so plainly is itself a V-reason result.
 5. **Does V own `exact/interval.rs`** going forward, or does it stay with C where it was
    built for guards?
+
+## V1 as built (2026-12-25), one variable
+
+`cas/certify.rs`: `roots_in(f, var, inner, outer)` gives one box per root, all of them, or
+a `CantTell`; `narrowed` halves a box for a root the float search missed. `solve_call.rs`
+runs it after the scan, unless the scan was truncated or saw an interval of roots. A range
+decided everywhere is `Approximate(Enclosed)`, `Coverage::All`, "all the roots in …"; an
+empty one is `Verdict::None(Proof::NoneInRange)`, "no roots in …" (`Proof` is no longer
+`Copy`; `document/src/window.rs` lets such a row follow the view). Otherwise the answer is
+the scan's, `Estimated`, "not proven to be all the roots: …" with why: the function is flat
+there, it may have no value there, a zero of the denominator, no interval rule, too costly.
+
+**What differs from §5.**
+
+- **The operator.** In one variable Krawczyk's two conclusions are implied by two cheaper
+  tests that decide larger boxes: f′(X) excludes 0 and the signs at the ends (one root or
+  none), and the mean value form f(x̂) + f′(X)·(X − x̂) excludes 0 (none). K(X) ⊆ int X
+  needs the first; K(X) ∩ X = ∅ needs the second to exclude 0. So there is no K(X) in the
+  code. The n-dimensional form (critical points, equilibria) will need the operator itself.
+- **Cuts** are at 63/128 (else 65, 48, 80, 71), where f's sign is known, so no root is on
+  one and no root is counted twice.
+- **f is read as a quotient** (tan is sin/cos): roots are the numerator's where the
+  denominator isn't 0, so a pole is no longer a box that can't be decided. A polynomial as
+  written is replaced by its square-free part.
+- **Smoothness is checked on f**, not read off f′: every |u| and √u needs u ≠ 0 on the box.
+- **The range's ends.** The search starts 2^-40 past them, so a root at an end is inside a
+  box, and each boxed root is then placed inside or outside by f's sign at the end. A root
+  outside but within that sliver, or inside the range as shown (six digits), is "can't
+  tell": `solve(…, x, 0, pi)` with a root at π isn't claimed complete.
+- `cas/enclose.rs` got `Fail::Undefined` (proven to have no value), apart from `Never`
+  (no rule). `Never` had also covered asin at ±1 and 0^(1/2), where there is a value.
+
+**Found.**
+
+- Not decided, though the roots are simple: a domain's edge inside the range
+  (`ln(x) = cos(x)` over −10..10, `sqrt(x) = cos(x)` over −10..10), or a root exactly on an
+  edge (`sqrt(x) = x`). Deciding these needs intervals that enclose over the part of a box
+  inside the domain, with infinite ends for ln. A default view straddles 0, so this is the
+  next thing worth building.
+- Not enclosed at all: cbrt, floor, ceil, sign, gamma, erf and the inverse functions
+  besides asin, acos, atan.
+- Timings (release): ordinary equations 1–15 ms with the exact attempt and the scan; the
+  work limit (`MAX_WORK`) stops hostile ones by about 150 ms. Debug is 5–8 times that.
+- A quotient writes parts twice, so nested sums of quotients doubled at every level (the
+  stress test ran out of memory before `fraction` was bounded).
