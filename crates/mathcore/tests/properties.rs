@@ -5263,6 +5263,98 @@ proptest! {
     }
 }
 
+// ---- V1: the roots in a range, proven (cas/certify.rs) ----
+
+fn whole_range(lo: i64, hi: i64) -> mathcore::Interval {
+    let whole = |k: i64| mathcore::Rational::integer(k.into());
+    mathcore::Interval::new(whole(lo), whole(hi)).expect("a range runs up")
+}
+
+/// Boxes run up and no two hold the same stretch.
+fn disjoint(boxes: &[mathcore::Interval]) -> bool {
+    boxes.windows(2).all(|pair| pair[0].hi() <= pair[1].lo())
+}
+
+proptest_divided! { 8;
+    /// A polynomial with planted roots, of any multiplicity and beside a factor with none,
+    /// is always decided: as many boxes as it has different roots in the range, each
+    /// holding its own.
+    #[test]
+    fn proven_polynomial_roots_are_the_planted_ones(
+        planted in prop::collection::vec((-12i64..=12, 1i64..=4, 1u32..=3), 1..5),
+        rootless in prop::option::of(1i64..=5),
+        lo in -6i64..=0,
+        hi in 1i64..=6,
+    ) {
+        let mut factors: Vec<String> =
+            planted.iter().map(|(n, d, m)| format!("({d}*x - ({n}))^{m}")).collect();
+        factors.extend(rootless.map(|c| format!("(x^2 + {c})")));
+        let text = factors.join("*");
+        let range = whole_range(lo, hi);
+        let found = mathcore::roots_in(&parse(&text).unwrap(), "x", &range, &range);
+        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {}", why.detail)))?;
+        let mut inside: Vec<mathcore::Rational> = planted
+            .iter()
+            .filter_map(|&(n, d, _)| mathcore::Rational::new(n.into(), d.into()))
+            .filter(|q| range.contains(q))
+            .collect();
+        inside.sort();
+        inside.dedup();
+        prop_assert_eq!(boxes.len(), inside.len(), "{} in {}..{}: {:?}", text, lo, hi, boxes);
+        prop_assert!(disjoint(&boxes), "{}: {:?}", text, boxes);
+        for (root, holds) in inside.iter().zip(&boxes) {
+            prop_assert!(holds.contains(root), "{}: {} isn't in {:?}", text, root, holds);
+        }
+    }
+
+    /// When a smooth function's roots are claimed to be all of them, no root that sampling
+    /// sees is outside the boxes, each box has a sign change, and they are disjoint.
+    #[test]
+    fn a_proven_search_misses_no_sampled_sign_change(
+        first in certified_part(),
+        second in certified_part(),
+        a in -3i64..=3,
+        c in -3i64..=3,
+        half_width in 1i64..=6,
+    ) {
+        let text = format!("{first} + ({a})*{second} + ({c})/2");
+        let range = whole_range(-half_width, half_width);
+        let e = parse(&text).unwrap();
+        let Ok(boxes) = mathcore::roots_in(&e, "x", &range, &range) else { return Ok(()) };
+        prop_assert!(disjoint(&boxes), "{}: {:?}", text, boxes);
+        let f = compile(&e, &["x"]).unwrap();
+        // (a polynomial is replaced by its square-free part: an even root has no sign change)
+        let polynomial = !["sin", "cos", "e^", "ln", "sqrt", "1/", "tan", "abs"].iter().any(|n| text.contains(n));
+        for held in boxes.iter().filter(|_| !polynomial) {
+            let (l, h) = (f.eval(&[held.lo().to_f64()]), f.eval(&[held.hi().to_f64()]));
+            // (rounding decides nothing this near 0)
+            if l.abs() > 1e-9 && h.abs() > 1e-9 {
+                prop_assert!(l * h < 0.0, "{}: no sign change over {:?}: {} {}", text, held, l, h);
+            }
+        }
+        let xs = mathcore::linspace(-half_width as f64, half_width as f64, 2000);
+        for pair in xs.windows(2) {
+            let (mut a, mut b) = (pair[0], pair[1]);
+            let (fa, fb) = (f.eval(&[a]), f.eval(&[b]));
+            if !(fa.abs() > 1e-9 && fb.abs() > 1e-9 && fa * fb < 0.0) {
+                continue;
+            }
+            for _ in 0..60 {
+                let m = 0.5 * (a + b);
+                if (f.eval(&[m]) < 0.0) == (fa < 0.0) { a = m } else { b = m }
+            }
+            // a pole changes sign too, and is no root
+            if f.eval(&[a]).abs() > 1e-6 {
+                continue;
+            }
+            prop_assert!(
+                boxes.iter().any(|held| held.lo().to_f64() <= b && a <= held.hi().to_f64()),
+                "{}: the root at {} is in no box of {:?}", text, a, boxes
+            );
+        }
+    }
+}
+
 /// A cubic c₃x³ + c₂x² + c₁x + c₀, its constant at times far smaller than the rest (a root
 /// near 0, which a formula can lose to cancellation). The reducible ones are skipped.
 fn planted_cubic() -> impl Strategy<Value = Vec<Rational>> {
@@ -5380,4 +5472,20 @@ proptest! {
             prop_assert!(values.iter().any(|v| (v.sin() - r).abs() < 1e-7), "{f}: {found} misses {r}");
         }
     }
+}
+
+/// One smooth term, or one with poles or a domain.
+fn certified_part() -> impl Strategy<Value = String> {
+    (0usize..10, 1i64..=4, -3i64..=3).prop_map(|(kind, k, b)| match kind {
+        0 => format!("sin({k}*x + ({b}))"),
+        1 => format!("cos({k}*x)"),
+        2 => format!("e^(x/{k})"),
+        3 => format!("ln(x^2 + {k})"),
+        4 => format!("sqrt(x^2 + {k})"),
+        5 => format!("(x - ({b})/2)^{k}"),
+        6 => format!("1/(x - ({b}) - 1/3)"),
+        7 => format!("tan(x/{k})"),
+        8 => format!("abs(x - ({b})/3)"),
+        _ => format!("x*atan({k}*x)"),
+    })
 }

@@ -2564,6 +2564,24 @@ fn trig_substitution_at_the_bounds() {
     }
 }
 
+// ---- V1: proving the roots in a range (cas/certify.rs) ----
+
+#[test]
+fn proving_roots_is_bounded_on_the_deepest_shapes() {
+    // one stack and one budget each: parse, the exact methods, the scan and the proof
+    let texts: Vec<String> = shapes()
+        .into_iter()
+        .map(|(_, make)| format!("solve({} = cos(x), x, -10, 10)", deepest_accepted(make)))
+        .collect();
+    for text in texts {
+        let shown = text.chars().take(50).collect::<String>();
+        on_small_stack(60, move || {
+            let _ = mathcore::solve_with(&text, &mathcore::Definitions::default());
+            shown.len()
+        });
+    }
+}
+
 #[test]
 fn the_cubic_formula_is_bounded() {
     // C4m: huge coefficients, roots 10^30 apart, three nearly equal, many cubics at once
@@ -2611,5 +2629,30 @@ fn an_equation_in_one_function_is_bounded() {
             mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
         });
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}
+
+#[test]
+fn proving_roots_gives_up_on_hostile_ranges() {
+    let cases = [
+        // a root on the first cut, a double one, two 2^-80 apart
+        "solve(sin(x - 63) = x/1000 - 63/1000, x, 0, 128)".to_string(),
+        "solve((e^x - x - 1)*(e^x - x - 1) = 0, x, -5, 5)".to_string(),
+        "solve((cos(x) - x)*(cos(x) - x - 1/2^80) = 0, x, -5, 5)".to_string(),
+        // nothing but overestimation, and nothing but roots
+        "solve(sin(x)^2 + cos(x)^2 = 1 + 0*x, x, -100, 100)".to_string(),
+        format!("solve({} = cos(x), x, -10, 10)", vec!["x"; 40].join(" - ")),
+        // past every precision, and past every argument
+        "solve(exp(exp(exp(x))) = sin(x) + 10^100, x, -10, 10)".to_string(),
+        "solve(cos(x) = x, x, -10^300, 10^300)".to_string(),
+        "solve((e^x - x - 1)*(cos(x) - 1)*ln(x^2) = 0, x, -5, 5)".to_string(),
+        "solve(x^64 - 3*x^33 + x - 1/7 = 0, x, -10^300, 10^300)".to_string(),
+    ];
+    for text in cases {
+        let shown = text.chars().take(50).collect::<String>();
+        let answer = on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|a| a.to_string())
+        });
+        assert!(answer.is_ok_and(|a| !a.is_empty()), "{shown}");
     }
 }

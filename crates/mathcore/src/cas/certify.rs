@@ -259,7 +259,8 @@ impl Search {
                 (Function::Poly { p, slope }, cost)
             }
             None => {
-                let (num, den) = fraction(&with_exp(f));
+                let f = with_exp(f);
+                let (num, den) = *fraction(&f).unwrap_or_else(|| Box::new((f.clone(), Expr::int(1))));
                 let den = (!matches!(&den, Expr::Num(n) if n.is_int(1))).then_some(den);
                 let slope = diff(&num, var)
                     .map_err(|_| CantTell::outside_scope("the function can't be differentiated"))?;
@@ -324,8 +325,10 @@ impl Search {
         Ok(if shown.is_some() { out } else { end.clone() })
     }
 
+    /// A box with f's sign at its ends worked out finely: the range's own ends may be a
+    /// hair from a root.
     fn cell(&mut self, lo: Rational, hi: Rational) -> Result<Cell, CantTell> {
-        let p = precision(&lo, &hi);
+        let p = Precision::new(128);
         let at_lo = self.sign_at(&lo, p)?;
         let at_hi = self.sign_at(&hi, p)?;
         Ok(Cell { lo, hi, at_lo, at_hi })
@@ -488,12 +491,10 @@ fn cut_point(lo: &Rational, hi: &Rational, cut: i128) -> Option<Rational> {
 /// The square-free part of `f` and its derivative, when `f` as written is a polynomial in
 /// `var` (no division but by a number, so nothing it could be undefined at).
 fn square_free_part(f: &Expr, var: &str) -> Option<(Poly, Poly)> {
-    if !is_polynomial(f, var) {
-        return None;
-    }
+    degree_bound(f, var)?;
     let multiplied_out = Canon::of(f)?.expanded_on_top().ok()?;
     let p = Poly::of(&multiplied_out, &Canon::of(&Expr::var(var))?)?;
-    if p.degree()? > MAX_DEGREE || p.work() > MAX_POLY_WORK {
+    if p.work() > MAX_POLY_WORK {
         return None;
     }
     let shared = p.gcd(&p.derivative()?)?;
@@ -502,19 +503,23 @@ fn square_free_part(f: &Expr, var: &str) -> Option<(Poly, Poly)> {
     Some((p, slope))
 }
 
-fn is_polynomial(e: &Expr, var: &str) -> bool {
-    match e {
-        Expr::Num(Number::Exact(_)) => true,
-        Expr::Var(v) => v.as_str() == var,
-        Expr::Neg(a) => is_polynomial(a, var),
-        Expr::Bin(BinOp::Add | BinOp::Sub | BinOp::Mul, a, b) => {
-            is_polynomial(a, var) && is_polynomial(b, var)
-        }
+/// The most `e`'s degree in `var` can be, when `e` as written is a polynomial in it (no
+/// division but by a number, so nothing it could be undefined at) of at most `MAX_DEGREE`:
+/// checked before anything is multiplied out.
+fn degree_bound(e: &Expr, var: &str) -> Option<usize> {
+    let bound = match e {
+        Expr::Num(Number::Exact(_)) => 0,
+        Expr::Var(v) => (v.as_str() == var).then_some(1)?,
+        Expr::Neg(a) => degree_bound(a, var)?,
+        Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => degree_bound(a, var)?.max(degree_bound(b, var)?),
+        Expr::Bin(BinOp::Mul, a, b) => degree_bound(a, var)? + degree_bound(b, var)?,
         Expr::Bin(BinOp::Div, a, b) => {
-            is_polynomial(a, var) && matches!(&**b, Expr::Num(Number::Exact(q)) if !q.is_zero())
+            let by_number = matches!(&**b, Expr::Num(Number::Exact(q)) if !q.is_zero());
+            by_number.then(|| degree_bound(a, var))??
         }
         Expr::Bin(BinOp::Pow, a, b) => {
-            is_polynomial(a, var) && whole_exponent(b).is_some_and(|k| (0..=MAX_DEGREE as i64).contains(&k))
+            let k = usize::try_from(whole_exponent(b)?).ok().filter(|&k| k <= MAX_DEGREE)?;
+            degree_bound(a, var)? * k
         }
         Expr::Num(Number::Approx(_))
         | Expr::Const(_)
@@ -525,8 +530,9 @@ fn is_polynomial(e: &Expr, var: &str) -> bool {
         | Expr::RootSum { .. }
         | Expr::Sum { .. }
         | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => false,
-    }
+        | Expr::Guarded(..) => return None,
+    };
+    (bound <= MAX_DEGREE).then_some(bound)
 }
 
 /// A whole number written as an exponent: `3`, `-2`.
@@ -540,66 +546,24 @@ fn whole_exponent(e: &Expr) -> Option<i64> {
     }
 }
 
+/// A quotient, (num, den). Boxed: the recursion below holds one per level.
+type Quotient = Box<(Expr, Expr)>;
+
 /// `e` as one quotient, (num, den): e = num/den wherever e has a value, and den isn't 0
 /// there. Nothing is cancelled or dropped, so every part of `e` is still in one of the two.
-/// Quotients inside a function stay as they are.
-fn fraction(e: &Expr) -> (Expr, Expr) {
-    let one = || Expr::int(1);
-    let times = |a: Expr, b: Expr| {
-        if matches!(&a, Expr::Num(n) if n.is_int(1)) {
-            b
-        } else if matches!(&b, Expr::Num(n) if n.is_int(1)) {
-            a
-        } else {
-            Expr::bin(BinOp::Mul, a, b)
-        }
-    };
+/// Quotients inside a function stay as they are. `None` past `MAX_NODES`: a common
+/// denominator writes parts twice, which nested sums of quotients would double at each level.
+///
+/// It only dispatches, and builds in other functions: a level's frame in a debug build holds
+/// every temporary of its function (`derivatives.md`, "derivative's stack").
+fn fraction(e: &Expr) -> Option<Quotient> {
     match e {
-        Expr::Neg(a) => {
-            let (n, d) = fraction(a);
-            (Expr::Neg(Box::new(n)), d)
-        }
-        Expr::Bin(op @ (BinOp::Add | BinOp::Sub), a, b) => {
-            let ((an, ad), (bn, bd)) = (fraction(a), fraction(b));
-            let num = Expr::bin(*op, times(an, bd.clone()), times(bn, ad.clone()));
-            (num, times(ad, bd))
-        }
-        Expr::Bin(BinOp::Mul, a, b) => {
-            let ((an, ad), (bn, bd)) = (fraction(a), fraction(b));
-            (times(an, bn), times(ad, bd))
-        }
-        Expr::Bin(BinOp::Div, a, b) => {
-            let ((an, ad), (bn, bd)) = (fraction(a), fraction(b));
-            // a/(c/d) has no value where d = 0, though a·d/c would: d stays in the denominator
-            (times(an, bd.clone()), times(times(ad, bn), bd))
-        }
+        Expr::Neg(a) => fraction(a).map(negated),
         Expr::Bin(BinOp::Pow, a, b) => match whole_exponent(b) {
-            Some(k) if k != 0 => {
-                let (n, d) = fraction(a);
-                let raised = |x: Expr, k: u64| {
-                    if k == 1 || matches!(&x, Expr::Num(n) if n.is_int(1)) {
-                        x
-                    } else {
-                        Expr::bin(BinOp::Pow, x, Expr::Num(Number::Exact(Rational::integer(k.into()))))
-                    }
-                };
-                let magnitude = k.unsigned_abs();
-                if k > 0 {
-                    (raised(n, magnitude), raised(d, magnitude))
-                } else {
-                    // (n/d)^-k = d^k/n^k, with no value where d = 0 either
-                    let den = times(raised(n, magnitude), d.clone());
-                    (raised(d, magnitude), den)
-                }
-            }
-            Some(_) | None => (e.clone(), one()),
+            Some(k) if k != 0 => raised(fraction(a)?, k),
+            Some(_) | None => Some(over_one(e)),
         },
-        Expr::Call(f @ (Func::Tan | Func::Cot), u) => {
-            let (sin, cos) = (Expr::Call(Func::Sin, u.clone()), Expr::Call(Func::Cos, u.clone()));
-            if *f == Func::Tan { (sin, cos) } else { (cos, sin) }
-        }
-        Expr::Call(Func::Sec, u) => (one(), Expr::Call(Func::Cos, u.clone())),
-        Expr::Call(Func::Csc, u) => (one(), Expr::Call(Func::Sin, u.clone())),
+        Expr::Bin(op, a, b) => combined(*op, fraction(a)?, fraction(b)?),
         Expr::Num(_)
         | Expr::Const(_)
         | Expr::Var(_)
@@ -610,7 +574,89 @@ fn fraction(e: &Expr) -> (Expr, Expr) {
         | Expr::RootSum { .. }
         | Expr::Sum { .. }
         | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => (e.clone(), one()),
+        | Expr::Guarded(..) => Some(over_one(e)),
+    }
+}
+
+/// A part that isn't a quotient of others: over 1, or `tan` and its like written as theirs.
+#[inline(never)]
+fn over_one(e: &Expr) -> Quotient {
+    let one = || Expr::int(1);
+    if let Expr::Call(f, u) = e {
+        let of = |f: Func| Expr::Call(f, u.clone());
+        if *f == Func::Tan {
+            return Box::new((of(Func::Sin), of(Func::Cos)));
+        } else if *f == Func::Cot {
+            return Box::new((of(Func::Cos), of(Func::Sin)));
+        } else if *f == Func::Sec {
+            return Box::new((one(), of(Func::Cos)));
+        } else if *f == Func::Csc {
+            return Box::new((one(), of(Func::Sin)));
+        }
+    }
+    Box::new((e.clone(), one()))
+}
+
+#[allow(clippy::boxed_local, reason = "boxed so the recursion's frames stay small")]
+#[inline(never)]
+fn negated(q: Quotient) -> Quotient {
+    let (n, d) = *q;
+    Box::new((Expr::Neg(Box::new(n)), d))
+}
+
+/// a·b, with a factor 1 left out.
+fn times(a: Expr, b: Expr) -> Expr {
+    if matches!(&a, Expr::Num(n) if n.is_int(1)) {
+        b
+    } else if matches!(&b, Expr::Num(n) if n.is_int(1)) {
+        a
+    } else {
+        Expr::bin(BinOp::Mul, a, b)
+    }
+}
+
+#[inline(never)]
+fn bounded(num: Expr, den: Expr) -> Option<Quotient> {
+    (size(&num) + size(&den) <= MAX_NODES).then(|| Box::new((num, den)))
+}
+
+/// a + b, a − b, a·b or a/b of two quotients.
+#[allow(clippy::boxed_local, reason = "boxed so the recursion's frames stay small")]
+#[inline(never)]
+fn combined(op: BinOp, a: Quotient, b: Quotient) -> Option<Quotient> {
+    let ((an, ad), (bn, bd)) = (*a, *b);
+    match op {
+        BinOp::Add | BinOp::Sub => {
+            let num = Expr::bin(op, times(an, bd.clone()), times(bn, ad.clone()));
+            bounded(num, times(ad, bd))
+        }
+        BinOp::Mul => bounded(times(an, bn), times(ad, bd)),
+        // a/(c/d) has no value where d = 0, though a·d/c would: d stays in the denominator
+        BinOp::Div => bounded(times(an, bd.clone()), times(times(ad, bn), bd)),
+        BinOp::Pow => unreachable!("a power is raised, not combined"),
+    }
+}
+
+/// (n/d)ᵏ for a whole k ≠ 0.
+#[allow(clippy::boxed_local, reason = "boxed so the recursion's frames stay small")]
+#[inline(never)]
+fn raised(q: Quotient, k: i64) -> Option<Quotient> {
+    let (n, d) = *q;
+    let magnitude = k.unsigned_abs();
+    let power = |x: Expr| {
+        if magnitude == 1 || matches!(&x, Expr::Num(n) if n.is_int(1)) {
+            x
+        } else {
+            let k = Expr::Num(Number::Exact(Rational::integer(magnitude.into())));
+            Expr::bin(BinOp::Pow, x, k)
+        }
+    };
+    if k > 0 {
+        bounded(power(n), power(d))
+    } else {
+        // (n/d)^-k = d^k/n^k, with no value where d = 0 either
+        let den = times(power(n), d.clone());
+        bounded(power(d), den)
     }
 }
 
@@ -648,4 +694,35 @@ fn smooth(e: &Expr, var: &str, x: &Interval, p: Precision) -> bool {
         return false;
     }
     children(e).into_iter().all(|child| smooth(child, var, x, p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cas::real_roots::{has_root_between, real_root_count};
+
+    /// Two exact methods agreeing: on every cubic and quartic with small whole coefficients,
+    /// the boxes are as many as Sturm's theorem counts, and each has a root by it.
+    #[test]
+    fn the_boxes_agree_with_sturm() {
+        let whole = |k: i128| Rational::integer(k);
+        let x = Canon::of(&Expr::var("x")).expect("a variable");
+        // past Cauchy's bound on the roots: 1 + the largest coefficient over a lead of 1
+        let range = Interval::new(whole(-5), whole(5)).expect("a range");
+        for n in 0..5i128.pow(4) {
+            let digit = |i: u32| whole(n / 5i128.pow(i) % 5 - 2);
+            for lead in [vec![whole(1)], vec![digit(3), whole(1)]] {
+                let mut coefficients = vec![digit(0), digit(1), digit(2)];
+                coefficients.extend(lead);
+                let p = Poly::new(coefficients).expect("a small degree");
+                let f = p.to_canon(&x).and_then(|c| c.to_expr()).expect("a polynomial prints");
+                let boxes = roots_in(&f, "x", &range, &range).unwrap_or_else(|w| panic!("{f}: {}", w.detail));
+                assert_eq!(Some(boxes.len()), real_root_count(&p), "{f}: {boxes:?}");
+                for held in &boxes {
+                    assert_eq!(has_root_between(&p, held.lo(), held.hi()), Some(true), "{f}: {held:?}");
+                }
+                assert!(boxes.windows(2).all(|pair| pair[0].hi() <= pair[1].lo()), "{f}: {boxes:?}");
+            }
+        }
+    }
 }
