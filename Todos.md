@@ -285,6 +285,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `(1 + ln(e^(x^2) + 1))·(x + ln(e^(x^2) + 1)^2)/(ln(e^(x^2) + 1) + e^(x^2))`: values
       ~10¹¹ near x = −2.94, 1.5·10⁻⁸ apart against a 10⁻⁹ allowance (likely the tolerance,
       not the math; the seed wasn't kept)
+- [ ] Iterated maps as rows, `z -> z^2 + c {|z| <= 2}` over `c = grid(…)`: orbits, Mandelbrot,
+      Julia (docs/design/maps.md, Z1–Z5; three questions open there)
 - [ ] Complex numbers, opt-in: `i`, complex `show`, a complex-plane view with domain
       coloring, modulus surfaces in 3D. Real plots unchanged. Complex constants with an
       explicitly chosen complex slider (two sliders: real part and imaginary part).

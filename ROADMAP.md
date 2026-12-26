@@ -26,7 +26,8 @@ What each front offers next, alphabetically (details under "Fronts"):
   classics (30). Next: improper integrals (a design first).
 - **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
 - **S, course steps** (before next semester): most recent, curves and surfaces of critical
-  points in x, y, z (27). Not built: complex numbers (`complex.md`).
+  points in x, y, z (27). Not built: complex numbers (`complex.md`), then
+  iterated maps (`maps.md`).
 - **U, polish:** most recent, long answers wrap (26). Next: none planned.
 
 How the project got here, including earlier versions of this section:
@@ -324,6 +325,8 @@ details are.
   5e4 (2026-11-26), performance measured on both GPUs (G3); the limits stay.
 - Step 7 analysis tools, Step 9 vectors and matrices: below.
   Step 8 complex numbers: `docs/design/complex.md` (revised by O3, `values.md`).
+- Designed 2026-12-25, not built: iterated maps (Mandelbrot, Julia, orbits) as rows,
+  `docs/design/maps.md`; all but Z1 and real grids need Step 8's 8a–8c first.
 - Touches: every crate.
 
 **U: UI polish**
