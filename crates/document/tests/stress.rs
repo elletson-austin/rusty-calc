@@ -212,7 +212,11 @@ fn hostile_maps_answer_on_a_small_stack() {
         Line::new(0, format!("x -> {}x", "-".repeat(3000)), RED),
         Line::new(0, format!("x {} x", "->".repeat(1000)), RED),
         Line::new(0, "x -> x {x > 0}".to_string() + &"{x > 0}".repeat(500), RED),
-        Line::new(0, "x -> integrate(integrate(integrate(sin(sin(t+u+v+x)), t, 0, 1), u, 0, 1), v, 0, 1)", RED),
+        Line::new(
+            0,
+            "x -> integrate(integrate(integrate(sin(sin(t+u+v+x)), t, 0, 1), u, 0, 1), v, 0, 1)",
+            RED,
+        ),
         Line::new(1, "from 1 steps 10000", RED),
         Line::new(0, "x -> x + sum(1/n, n, 1, 100000)", RED),
         Line::new(1, "from 1 steps 10000", RED),
