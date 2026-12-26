@@ -65,8 +65,10 @@ at all to the real plots: same speed, same results.
 - [x] **8b. Generic evaluation** (`Scalar`, `eval_complex`), with a timing check that real
       plots are no slower, and every existing test unchanged.
 - [x] **8c. `i` in the parser**, refused by the real compiler; `show` prints complex values.
-- [ ] **8d. The complex-plane view and complex plots**: domain coloring, readout
-      (z, f(z), |f|, arg), save/load and the round-trip property.
+- [ ] **8d. Complex plots**: domain coloring of a function over a grid
+      (`w = c^2 + 1`, `plot colormap`), in the xy view (no view mode of its own and no
+      `complex` keyword: `maps.md`, "Decided since, and open"), readout (z, f(z), |f|, arg),
+      save/load and the round-trip property.
 - [ ] **8e. The modulus surface in 3D.**
 - [x] **8f. Complex definitions and complex sliders.** A complex constant inlines as its
       value (a complex literal, still one node). `slider c complex <re lo> <re hi> <im lo>

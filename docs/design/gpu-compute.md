@@ -1,8 +1,8 @@
 # GPU compute
 
-Status: front opened 2026-11-25; G1–G3 built (with Steps 5e1, 5e2, 5e4); G4 built 2026-11-28; G5 (the pictures of maps, `maps.md`) built 2026-12-25, not yet fed by a line · Front: G · Touches: mathcore (numeric/wgsl.rs and wgsl/: text only), render (pictures.rs), app (viewport/gpu.rs and gpu/, the only GPU code; flows; pictures), tests (naga in the app's)
+Status: front opened 2026-11-25; G1–G3 built (with Steps 5e1, 5e2, 5e4); G4 built 2026-11-28; G5 (the pictures of maps, `maps.md`) built 2026-12-25 and fed by the editor's lines · Front: G · Touches: mathcore (numeric/wgsl.rs and wgsl/: text only), render (pictures.rs), app (viewport/gpu.rs and gpu/, the only GPU code; flows; pictures), tests (naga in the app's)
 Dates: front opened 2026-11-25 (the user's call)
-Checked by: `app/tests/flows.rs` (the GPU against `step_all`, run with `--ignored`), `wgsl.rs` (naga accepts every text), `perf.rs` (measured, not checked); `app/tests/pictures.rs` (G5: counts and complex helpers against f64, and the picture on screen, with `--ignored`); `mathcore/tests/flow.rs`, `ode.rs`, `map_wgsl.rs`; `render/tests/pictures.rs`; `render/tests/flow.rs`; `app/tests/ui.rs` and `screens.rs` (the viewport running flows).
+Checked by: `app/tests/flows.rs` (the GPU against `step_all`, run with `--ignored`), `wgsl.rs` (naga accepts every text), `perf.rs` (measured, not checked); `app/tests/pictures.rs` (G5: counts against f64 and mathcore's run, complex helpers against mathcore's evaluator, and the picture on screen, with `--ignored`); `mathcore/tests/flow.rs`, `ode.rs`, `map_wgsl.rs`; `render/tests/pictures.rs`; `render/tests/flow.rs`; `app/tests/ui.rs` and `screens.rs` (the viewport running flows).
 
 The GPU as a calculator, not only a screen: work the GPU computes and hands back to be
 drawn (particles stepped per frame, first), as opposed to the drawing the viewport has
@@ -184,6 +184,6 @@ shaders.wgsl: one rectangle in the xy plane, its fragments reading their cell's 
   Hence 32: under a frame on the integrated GPU, and 200 steps in 7 frames. A 612-`let` map
   takes 22 ms for 4 rounds of 360,000 points on the integrated GPU, which is where the work
   bound comes from. Flows have no such bound (G3).
-- **Left:** the rows that make pictures, the cursor's text and showing the bar (`maps.md`).
+- **Left** (all built since: `maps.md`, "Z2 to Z5 as built"): the rows that make pictures, the cursor's text and showing the bar (`maps.md`).
   `i` as a constant needs its arm in `wgsl/complex.rs`, and `wgsl_map` compiles with the
   real `compile`, which refuses it until then.

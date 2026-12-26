@@ -1,8 +1,8 @@
 # Iterated maps: Mandelbrot, Julia, orbits
 
-Status: Z1 (real maps and orbits) built 2026-12-25; the rest designed; the syntax is the user's · Front: S (the picture's compute: G) · Touches: mathcore, document, render, app
+Status: Z1–Z5 built 2026-12-25 ("As built", at the end); the syntax is the user's · Front: S (the picture's compute: G) · Touches: mathcore, document, render, app
 Dates: designed 2026-12-25
-Checked by: mathcore `tests/maps.rs`, document `tests/maps.rs` and `tests/stress.rs`, the screenshot `2d_map_orbits`.
+Checked by: mathcore `tests/maps.rs`, `tests/grid.rs`; document `tests/maps.rs`, `tests/mandelbrot.rs` and `tests/stress.rs`; render `tests/pictures.rs`; app `tests/pictures.rs` (GPU); the screenshots `2d_map_orbits`, `2d_mandelbrot`, `2d_julia`.
 
 A rule applied again and again, `z -> z^2 + c`, and what becomes of the points it starts from.
 The user asked for the Mandelbrot set in the 2D view, with complex numbers, on the GPU.
@@ -143,12 +143,12 @@ as a value, and the constants of 8f (`c = -0.8 + 0.156i` with its two sliders). 
 
 - [x] **Z1. Real maps and orbits** (2026-12-25): `->` in the tokenizer, the map row, `from x0 steps n` as dots;
       braces; display and type. `numeric/iterate.rs` is the CPU's home of a run.
-- [ ] **Z2. `grid(a, b, n)`** as a value: real, then complex; captions, errors, saved as text.
-- [ ] **Z3. Complex maps and orbits** (after 8a–8c).
-- [ ] **Z4. The picture:** the complex WGSL writer (naga checks every helper), the run as a flow,
+- [x] **Z2. `grid(a, b, n)`** as a value: real, then complex; captions, errors, saved as text.
+- [x] **Z3. Complex maps and orbits** (after 8a–8c).
+- [x] **Z4. The picture:** the complex WGSL writer (naga checks every helper), the run as a flow,
       the cells, the legend, the cursor; the GPU against `iterate.rs`; time per frame measured
       before the steps per frame are fixed.
-- [ ] **Z5. Julia sets:** the grid as the start; dragging c's two sliders.
+- [x] **Z5. Julia sets:** the grid as the start; dragging c's two sliders.
 
 Later, if wanted: the bifurcation diagram of `x -> r*x*(1 - x)` over `r = grid(2.5, 4, 800)`
 (the first steps left out, so it needs a way to say from which step); maps of the plane,
@@ -201,3 +201,44 @@ corners clear of those before it, by an estimate of its width, or leaves it out.
 equilibria, critical points, extrema and named points. The app's overlay calls it.
 
 **Left.** `grid`, complex numbers, `colormap`, maps of the plane (Z2 to Z5).
+
+## Z2 to Z5 as built (2026-12-25)
+
+**What works.** `c = grid(a, b, n)`; maps over complex numbers with their orbits as dots at
+(Re z, Im z); a map over a grid with `colormap`, as the Mandelbrot set or a Julia set; its bar
+and the cursor's cell in the legend; the preset `mandelbrot` (also `preset mandelbrot`,
+`add mandelbrot`, `remove mandelbrot`), which writes the three lines and shows x from −2.2 to
+1.2 and y from −1.7 to 1.7 with equal scales.
+
+**Where it is.** mathcore `definitions/grid.rs` (`PointGrid`), `work_out/grid_out.rs` (reading
+one), `maps/map.rs` (the rule, real or complex), `maps/run.rs` (`Run`, `MapPicture`: the CPU's
+reference and the GPU's text), `numeric/iterate.rs` (`Ending`). render `pictures.rs`,
+`legend.rs`. document `presets.rs`, `actions/settings.rs`.
+
+**One meaning of a count.** A count of k means the braces held at z₀ … z_(k−1) and not at z_k,
+where a z_k that doesn't exist or isn't finite doesn't hold, and the last value is tested too.
+`Ending` says whether a run left or goes on; before, the CPU counted one less where there was
+no next value, and didn't test the last one. The note under a real map's line reads as before.
+
+**Constants in the GPU's text.** `Constants::Names` now leaves a complex constant as its name
+too, so a Julia set's sliders build no shader. A system's rates, whose constants are `f32`s,
+write a complex one back in (`ode.rs`).
+
+**Branch cuts.** W's helpers agree with the complex evaluator at every point of a lattice that
+holds the cuts (asin(2) = π/2 − 1.317i on both), so no helper changed; the GPU test now takes
+the evaluator as its reference.
+
+**Choices.**
+- A run is complex when the rule has `i` (a complex constant is written in), names a grid in ℂ,
+  or starts at a number with an imaginary part. A start such as `0i` is 0, a real number.
+- A complex map's "+" offers `from 0 steps 200 colormap` where it names a grid, else
+  `from 0 steps 30`.
+- A grid's caption is its type line, `600 × 600 points in ℂ`.
+- `{…}` between what can be complex (the variable, the point, `i`, outside `|…|`) is refused:
+  "ℂ has no order: use |z|".
+- A picture the GPU can't run (a function it lacks, points too close) is a warning on its line;
+  too many points over all pictures, and "the picture is drawn in the xy view", are notes there.
+- The cursor follows a point only if steps × the rule's nodes is within `MAX_PLOT_COST`.
+
+**Left.** The bifurcation diagram (a real grid), maps of the plane, Newton's fractals, zooming
+past f32, and a button that writes the view's ranges into a grid's corners.
