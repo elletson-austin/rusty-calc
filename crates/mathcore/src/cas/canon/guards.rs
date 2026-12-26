@@ -168,11 +168,9 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
 /// power needs nothing, w^m being never negative.
 #[inline(never)]
 fn note_power(base: &Canon, exponent: &Canon, pieces: &mut BTreeSet<Piece>) {
-    let order = exponent.exact_number().and_then(|q| match q.to_string().as_str() {
-        "1/2" => Some(2),
-        "1/3" => Some(3),
-        _other => None,
-    });
+    let order = exponent
+        .exact_number()
+        .and_then(|q| [2, 3].into_iter().find(|&n| Rational::new(1, n) == Some(q.clone())));
     let base = match order.and_then(|n| Some((n, power_under_root(base)?))) {
         Some((_, (w, m))) if m % 2 == 1 => w,
         Some((3, _)) => return,
