@@ -23,10 +23,9 @@ use crate::cas::poly::MAX_POLY_DEGREE;
 use crate::cas::simplify::{decided, simplify};
 use crate::cas::solve::{Solutions, solve_plain, take_cases, unguarded};
 use crate::exact::{Integer, Rational};
-use crate::lang::error::MathError;
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, free_vars};
 use crate::lang::number::Number;
-use crate::lang::verdict::{Stop, Stopped};
+use crate::lang::verdict::{CantTell, Stop, Stopped};
 
 /// The equation `top` = 0 (over one denominator, x in it through one function) solved;
 /// `None` when it isn't that shape. `conditions` are the domain's, checked at each root.
@@ -369,7 +368,7 @@ fn solved_in_t(in_t: &InT, x: &str, conditions: &[Condition]) -> Stopped<Option<
     if solutions.families.len() > crate::cas::isolate::MAX_CASES
         || solutions.roots.len() > crate::cas::isolate::MAX_CASES
     {
-        return Err(Stop::Error(MathError::new("solve: too many cases")));
+        return Err(CantTell::too_costly("solve: too many cases").into());
     }
     Ok(Some(solutions))
 }
