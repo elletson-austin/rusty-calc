@@ -1,5 +1,6 @@
 // The viewport's pipelines: lines (curves, contours, axes), the 2D grid, surfaces (ported
-// from the Python version's GLSL: basic_3d, grid, surface), and particles (Step 5e2).
+// from the Python version's GLSL: basic_3d, grid, surface), particles (Step 5e2), and the
+// cells of a map's picture (gpu-compute.md, G5).
 
 struct Frame {
     view_proj: mat4x4<f32>,
@@ -240,4 +241,59 @@ fn fs_trail(in: TrailOut) -> @location(0) vec4<f32> {
         discard;
     }
     return vec4<f32>(mix(look.color.xyz, BACKGROUND_RGB, 0.25 + 0.75 * in.age), 1.0);
+}
+
+// ---- pictures of maps (G5) ---------------------------------------------------------------
+// One rectangle in the xy plane, a cell to each point of the grid; a fragment reads its
+// cell's state from the buffer the compute pass steps (picture.wgsl).
+
+struct Picture {
+    lo: vec2<f32>,
+    d: vec2<f32>,
+    start: vec2<f32>,
+    across: u32,
+    up: u32,
+    steps: u32,
+    iterations: u32,
+    first: u32,
+    fixed_start: u32,
+};
+
+@group(1) @binding(3) var<uniform> picture: Picture;
+@group(1) @binding(4) var<storage, read> cell_states: array<vec4<f32>>;
+// the colormap (render::pictures::ramp), evenly sampled
+@group(1) @binding(5) var<uniform> ramp: array<vec4<f32>, 65>;
+
+struct CellsOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) cell: vec2<f32>,  // in cells from the rectangle's corner
+};
+
+@vertex
+fn vs_cells(@builtin(vertex_index) vertex: u32) -> CellsOut {
+    let corner = vec2<f32>(
+        select(0.0, 1.0, vertex == 1u || vertex == 2u || vertex == 4u),
+        select(0.0, 1.0, vertex == 2u || vertex == 4u || vertex == 5u),
+    );
+    let cell = corner * vec2<f32>(f32(picture.across), f32(picture.up));
+    // each point is its cell's centre
+    let world = picture.lo + (cell - vec2<f32>(0.5)) * picture.d;
+    return CellsOut(frame.view_proj * vec4<f32>(world, 0.0, 1.0), cell);
+}
+
+@fragment
+fn fs_cells(in: CellsOut) -> @location(0) vec4<f32> {
+    let i = min(u32(max(in.cell.x, 0.0)), picture.across - 1u);
+    let j = min(u32(max(in.cell.y, 0.0)), picture.up - 1u);
+    let state = cell_states[j * picture.across + i];
+    if (state.w == 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0); // the run still goes on
+    }
+    var t = 0.0;
+    if (picture.steps > 0u) {
+        t = clamp(log(1.0 + state.z) / log(1.0 + f32(picture.steps)), 0.0, 1.0);
+    }
+    let at = t * 64.0;
+    let k = min(u32(at), 63u);
+    return mix(ramp[k], ramp[k + 1u], at - f32(k));
 }

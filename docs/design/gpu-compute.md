@@ -1,8 +1,8 @@
 # GPU compute
 
-Status: front opened 2026-11-25; G1–G3 built (with Steps 5e1, 5e2, 5e4); G4 built 2026-11-28 · Front: G · Touches: mathcore (numeric/wgsl.rs: text only), app (viewport/gpu.rs, the only GPU code; flows), tests (naga in the app's)
+Status: front opened 2026-11-25; G1–G3 built (with Steps 5e1, 5e2, 5e4); G4 built 2026-11-28; G5 (the pictures of maps, `maps.md`) built 2026-12-25, not yet fed by a line · Front: G · Touches: mathcore (numeric/wgsl.rs and wgsl/: text only), render (pictures.rs), app (viewport/gpu.rs and gpu/, the only GPU code; flows; pictures), tests (naga in the app's)
 Dates: front opened 2026-11-25 (the user's call)
-Checked by: `app/tests/flows.rs` (the GPU against `step_all`, run with `--ignored`), `wgsl.rs` (naga accepts every text), `perf.rs` (measured, not checked); `mathcore/tests/flow.rs`, `ode.rs`; `render/tests/flow.rs`; `app/tests/ui.rs` and `screens.rs` (the viewport running flows).
+Checked by: `app/tests/flows.rs` (the GPU against `step_all`, run with `--ignored`), `wgsl.rs` (naga accepts every text), `perf.rs` (measured, not checked); `app/tests/pictures.rs` (G5: counts and complex helpers against f64, and the picture on screen, with `--ignored`); `mathcore/tests/flow.rs`, `ode.rs`, `map_wgsl.rs`; `render/tests/pictures.rs`; `render/tests/flow.rs`; `app/tests/ui.rs` and `screens.rs` (the viewport running flows).
 
 The GPU as a calculator, not only a screen: work the GPU computes and hands back to be
 drawn (particles stepped per frame, first), as opposed to the drawing the viewport has
@@ -130,3 +130,60 @@ drag:  the same text (no new pipeline) → Flows::sync → Gpu::set_constants (a
   pipeline: 8.4 ms for Lorenz, 6.4 s for the longest rates.
 - Not changed: a plot's `Plot` still holds values (curves, arrows and slopes are sampled on
   the CPU, where values are what they need).
+
+## G5 as built (2026-12-25): a map's picture
+
+The GPU's half of `maps.md`: everything from "a map's compiled tree" to colored cells on
+screen. No line makes a picture yet (`render::pictures::pictures` is empty); the GPU tests
+hand theirs to the viewport (`Viewport::hand_pictures`).
+
+```text
+Expr + conditions ──wgsl_map──▶ rc_map(z, p), rc_goes_on(z, p)   (mathcore: numeric/wgsl/)
+Picture { map, constants, lo, hi, across, up, start, steps }     (render::pictures)
+   │ viewport/pictures.rs: restart, rebuild, stop            (the CPU side)
+   ▼ viewport/gpu/pictures.rs
+picture.wgsl: a state (re, im, count, left) per point, stepped in place
+shaders.wgsl: one rectangle in the xy plane, its fragments reading their cell's state
+```
+
+- **A run.** A state's count is the number of steps taken while the condition held; a value
+  that isn't finite ends it too. After `steps` steps the last value is still tested, so a
+  run is `steps + 1` rounds. Then the view asks for no more frames. A point not yet out is
+  black, during a run too, so a slider's drag shows the picture as far as one frame gets.
+- **Restarts.** Anything of the picture changing starts its run over; only new text builds
+  a shader (a slider's drag writes the constants buffer), only a new grid size new buffers.
+  The first round of a run makes each point's start in the shader: nothing is uploaded.
+- **Complex values** are `vec2<f32>`, the helpers in `wgsl/helpers.wgsl`, after the real
+  writer's (whose text is unchanged). Principal branches, the argument in (−π, π]: a zero
+  imaginary part is the upper side of a cut whatever its sign (the GPU doesn't keep signed
+  zeros). Division is Smith's, by 0 undefined. A real argument in a function's real domain
+  goes to the real function; `cbrt` of a real number is the real root (so `cbrt(-8)` is −2,
+  while `(-8)^(1/3)` is 1 + 1.73i). `floor`, `ceil`, `sign`, `min`, `max` and comparisons
+  need an imaginary part of exactly 0. gamma, erf and their like, besselJ, polygamma, beta,
+  integrals, sums and root sums are refused by name.
+- **Colors.** `height_color` at ln(1 + count)/ln(1 + steps), passed to the shader as 65
+  samples (`render::pictures::ramp`), so the ramp's numbers have one home. The legend's bar
+  is `picture_bar(steps)`: round counts as marks, and "still inside after n steps".
+- **Bounds.** `MAX_WGSL_NODES` for the two functions together; all pictures at once have at
+  most 4,000,000 points; points closer than f32 tells apart are not drawn, and said so.
+  A frame takes at most 32 rounds, and at most 2·10⁹ of (`let`s × points × rounds), so a
+  long map takes fewer rounds rather than a dispatch long enough to reset the GPU.
+- **Against f64** (rule 2), 600 × 600, 200 steps: every count up to 20 equal; 359,423 of
+  360,000 agree for z² + c over the whole set (99.84%), 99.17% for the Julia set of
+  c = −0.8 + 0.156i (600 × 376).
+- **Measured** (`perf.rs`, `a_picture_on_the_gpu`, debug build, a busy machine; grids
+  inside the set, so every point runs every round; |z| ≤ 10, ms):
+
+| Map | Points | 32 rounds, RX 9070 | 200 steps | 32 rounds, Radeon 610M | 200 steps |
+|---|---|---|---|---|---|
+| z² + c | 360,000 | 0.16 | 0.6 | 1.9 | 11.5 |
+| z² + c | 1,000,000 | 0.26 | 1.2 | 5.1 | 32 |
+| exp(z)/(z² + 4) + c | 360,000 | 0.37 | 1.8 | 3.4 | 20 |
+| exp(z)/(z² + 4) + c | 1,000,000 | 0.38 | 1.8 | 8.7 | 54 |
+
+  Hence 32: under a frame on the integrated GPU, and 200 steps in 7 frames. A 612-`let` map
+  takes 22 ms for 4 rounds of 360,000 points on the integrated GPU, which is where the work
+  bound comes from. Flows have no such bound (G3).
+- **Left:** the rows that make pictures, the cursor's text and showing the bar (`maps.md`).
+  `i` as a constant needs its arm in `wgsl/complex.rs`, and `wgsl_map` compiles with the
+  real `compile`, which refuses it until then.

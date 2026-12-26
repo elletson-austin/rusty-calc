@@ -18,6 +18,7 @@
 //! cache    GPU meshes, rebuilt only when their draw item's signature changes
 //! flows    flows of particles (5e2): which run, when they restart, play and pause
 //! gpu      the only GPU code: pipelines, the offscreen texture, drawing, stepping flows
+//! pictures maps run over a grid (G5): which run, when they restart and stop
 //! overlay  the meshes' labels and axis names                       (egui painter)
 //! focus    the hovered curve's marks (zeros, extrema, crossings)
 //! legend   the 2D legend panel: header at the cursor, a row per plot
@@ -29,17 +30,20 @@ mod focus;
 mod gpu;
 mod legend;
 mod overlay;
+mod pictures;
 
 pub use flows::Flows;
 pub use gpu::{Look, StepParams, method_index, shift_of};
+pub use pictures::{ITERATIONS_PER_FRAME, MAX_PICTURE_POINTS, PictureBench, run_picture_on_gpu};
 
 use std::collections::BTreeMap;
 
-use document::{Gesture, ObjectId, Session, actions};
+use document::{Gesture, ObjectId, Plane, Session, actions};
 use eframe::egui::{self, Key, Rect, Sense};
 use eframe::egui_wgpu;
 use render::legend::legend as read_legend;
 use render::picking::{self, Move};
+use render::pictures::{Picture, pictures};
 use render::{
     Bounds, Camera, Cameras, Input, Region, SampleWindow, frame, frame_with_window, navigate, plane_point,
 };
@@ -47,6 +51,7 @@ use render::{
 use cache::MeshCache;
 use gpu::{FrameUniforms, Gpu, GpuFlow};
 use overlay::PlaneToScreen;
+use pictures::Pictures;
 
 /// Scroll distance (in points) that counts as one notch.
 const SCROLL_PER_NOTCH: f64 = 50.0;
@@ -75,6 +80,10 @@ pub struct Viewport {
     rect: Option<Rect>,
     /// The flows of particles, stepped on the GPU in 3D (5e2).
     flows: Flows,
+    /// The pictures of maps, run on the GPU in the xy view (G5).
+    pictures: Pictures,
+    /// Pictures shown besides the document's: the tests' (`hand_pictures`).
+    handed: Vec<Picture>,
     /// The hovered curve's marks, kept while nothing they depend on changes.
     focus: focus::FocusMarks,
     contour_hover: focus::ContourHover,
@@ -94,6 +103,8 @@ impl Viewport {
             held: None,
             rect: None,
             flows: Flows::default(),
+            pictures: Pictures::default(),
+            handed: Vec::new(),
             focus: focus::FocusMarks::default(),
             contour_hover: focus::ContourHover::default(),
             shown: None,
@@ -207,6 +218,17 @@ impl Viewport {
     /// Play, pause and restart for each flow (the Interactive panel's buttons).
     pub fn flows_mut(&mut self) -> &mut Flows {
         &mut self.flows
+    }
+
+    /// Show these pictures as well as the document's: for the GPU tests
+    /// (tests/pictures.rs), since no line makes one yet.
+    pub fn hand_pictures(&mut self, pictures: Vec<Picture>) {
+        self.handed = pictures;
+    }
+
+    /// How many shaders the pictures have been built: for the GPU tests.
+    pub fn picture_pipelines_built(&self) -> u64 {
+        self.pictures.pipelines_built()
     }
 
     pub fn has_gpu(&self) -> bool {
@@ -347,9 +369,19 @@ impl Viewport {
         if self.flows.moving() {
             ui.ctx().request_repaint(); // time moves by itself
         }
+        // pictures of maps: in the xy view only
+        let xy = matches!(plan.region, Region::Plane { plane: Plane::Xy, .. });
+        let mut wanted = pictures(doc);
+        wanted.extend(self.handed.iter().cloned());
+        self.pictures.sync(gpu, &wanted);
+        if xy && self.pictures.running() {
+            ui.ctx().request_repaint(); // the picture sharpens over a few frames
+        }
+        let picture_frames = if xy { self.pictures.frame() } else { Vec::new() };
         let flow_frames = self.flows.frame(ppp);
-        let texture = gpu.render(size, &uniforms, &meshes, &flow_frames);
+        let texture = gpu.render(size, &uniforms, &meshes, &flow_frames, &picture_frames);
         drop(flow_frames);
+        drop(picture_frames);
         let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         ui.painter().image(texture, rect, uv, egui::Color32::WHITE);
 
@@ -389,8 +421,11 @@ impl Viewport {
             }
             Region::ThreeD(_) => {}
         }
-        // why a flow can't run (its starting cloud refused), in any view
-        let problems = self.flows.problems();
+        // why a flow can't run (its starting cloud refused), in any view, or a picture
+        let mut problems = self.flows.problems();
+        if xy {
+            problems.extend(self.pictures.problems());
+        }
         if !problems.is_empty() {
             painter.text(
                 rect.left_bottom() + egui::vec2(10.0, -10.0),
@@ -480,7 +515,7 @@ impl FlowBench {
             scale: [1.0; 4],
         };
         let frames = [gpu::FlowFrame { flow: &self.flow, step, look }];
-        let _ = self.gpu.render(size, &uniforms, &[], &frames);
+        let _ = self.gpu.render(size, &uniforms, &[], &frames, &[]);
         self.gpu.wait_idle();
     }
 

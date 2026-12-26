@@ -22,9 +22,12 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use egui_kittest::Harness;
-use mathcore::{Cloud, Definitions, Method, parse_definition, parse_ode_with, seed_points};
+use mathcore::{
+    Cloud, Definitions, Expr, Method, parse, parse_definition, parse_ode_with, seed_points, wgsl_map,
+};
+use render::pictures::{Picture, Start};
 use rusty_calc::CalcApp;
-use rusty_calc::viewport::{FlowBench, Look, StepParams, method_index, shift_of};
+use rusty_calc::viewport::{FlowBench, Look, PictureBench, StepParams, method_index, shift_of};
 
 /// One GPU test at a time, so measurements don't overlap (`--test-threads=1` does the same;
 /// this keeps a forgotten flag from spoiling the numbers). The device itself is shared
@@ -525,6 +528,50 @@ fn derivative_paths() {
                         }
                     }),
                 );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU; prints measurements"]
+fn a_picture_on_the_gpu() {
+    let _turn = gpu_turn();
+    let (_harness, state) = harness();
+    let id = document::actions::add_preset(&document::Document::default(), document::Preset::Lorenz)
+        .doc
+        .entries()[0]
+        .id;
+    let picture = |map: &str, lo: [f64; 2], hi: [f64; 2], across: u32| {
+        let Expr::Guarded(_, condition) = parse("z {abs(z) <= 10}").unwrap() else { panic!("a condition") };
+        let map = wgsl_map(&parse(map).unwrap(), &condition, "z", "c", &[]).unwrap();
+        let start = Start::Fixed([0.0; 2]);
+        Picture { id, map, constants: vec![], lo, hi, across, up: across, start, steps: 200 }
+    };
+    println!("\na picture's frame (all points running; then a whole run of 200 steps):");
+    println!("{:>24} {:>9} {:>7} {:>10} {:>12}", "map", "points", "rounds", "ms/frame", "ms/200 steps");
+    // inside the set nothing leaves: every round is every point's
+    for (map, lo, hi) in
+        [("z^2 + c", [-0.2, -0.2], [0.2, 0.2]), ("exp(z)/(z^2 + 4) + c", [-0.2, -0.2], [0.2, 0.2])]
+    {
+        for across in [600, 1000] {
+            let bench = PictureBench::new(&state, &picture(map, lo, hi, across));
+            for rounds in [8, 16, 32, 64] {
+                let frame = average(3, 20, || {
+                    bench.step(0, rounds);
+                    bench.wait();
+                });
+                let whole = average(1, 5, || {
+                    let mut done = 0;
+                    while done < 201 {
+                        let k = rounds.min(201 - done);
+                        bench.step(done, k);
+                        done += k;
+                    }
+                    bench.wait();
+                });
+                let points = across * across;
+                println!("{map:>24} {points:>9} {rounds:>7} {:>10.2} {:>12.1}", ms(frame), ms(whole));
             }
         }
     }

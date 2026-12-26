@@ -11,12 +11,17 @@
 //!                          a flow's particles and compute pipeline (5e2); render steps
 //!                          and draws them each frame; set_constants writes new values
 //!                          for a slider's drag, with no new pipeline (G4)
+//! Gpu::picture(...)        a map's picture (G5): pictures.rs
 //! ```
+
+mod pictures;
 
 use bytemuck::{Pod, Zeroable};
 use eframe::egui_wgpu::{self, wgpu};
 use eframe::{egui, egui_wgpu::wgpu::util::DeviceExt};
 use render::{GridVertex, LineVertex, Mesh, Shape, SurfaceVertex};
+
+pub use pictures::{GpuPicture, PictureFrame, PictureParams};
 
 const SAMPLES: u32 = 4;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm; // what egui shows
@@ -174,6 +179,7 @@ pub struct Gpu {
     particle_layout: wgpu::BindGroupLayout,
     flow_layout: wgpu::BindGroupLayout,
     flow_pipeline_layout: wgpu::PipelineLayout,
+    pictures: pictures::PictureParts,
     frame_buffer: wgpu::Buffer,
     frame_bind_group: wgpu::BindGroup,
     target: Option<Target>,
@@ -365,7 +371,10 @@ impl Gpu {
             immediate_size: 0,
         });
 
+        let pictures = pictures::PictureParts::new(&device, &shader, &frame_layout);
+
         Gpu {
+            pictures,
             queue: render_state.queue.clone(),
             egui_renderer: render_state.renderer.clone(),
             line,
@@ -590,14 +599,15 @@ impl Gpu {
         positions.into_iter().take(count).collect()
     }
 
-    /// Draw `meshes` (in order), then each flow's particles (stepped first where asked),
-    /// into the texture, sized `size` physical pixels, and return the texture's egui id.
+    /// Draw `pictures`, `meshes` (in order) over them, then each flow's particles (those
+    /// flows and pictures that ask are stepped first), into the texture, sized `size` physical pixels, and return the texture's egui id.
     pub fn render(
         &mut self,
         size: [u32; 2],
         frame: &FrameUniforms,
         meshes: &[&GpuMesh],
         flows: &[FlowFrame],
+        pictures: &[PictureFrame],
     ) -> egui::TextureId {
         // Clamped to what the device allows: a bigger window then shows a slightly scaled image
         // instead of failing.
@@ -609,6 +619,9 @@ impl Gpu {
         self.queue.write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(frame));
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        for picture in pictures {
+            self.encode_picture(&mut encoder, picture);
+        }
         for flow in flows {
             let look = Look { trail: flow.flow.trail, ..flow.look };
             self.queue.write_buffer(&flow.flow.look, 0, bytemuck::bytes_of(&look));
@@ -641,6 +654,7 @@ impl Gpu {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.frame_bind_group, &[]);
+            self.draw_pictures(&mut pass, pictures); // under the grid's lines and the curves
             for mesh in meshes {
                 pass.set_vertex_buffer(0, mesh.buffer.slice(..));
                 match mesh.kind {
