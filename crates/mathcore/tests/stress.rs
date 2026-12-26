@@ -2697,3 +2697,60 @@ fn a_familys_members_in_a_huge_box_are_bounded_on_half_the_stack() {
         });
     }
 }
+
+/// `eigen` of the block diagonal matrix of `blocks`, made dense by a change of basis (row i
+/// plus row j, column j less column i), which keeps the eigenvalues.
+fn eigen_of_blocks(blocks: &[Vec<Vec<i128>>]) -> String {
+    let n: usize = blocks.iter().map(Vec::len).sum();
+    let mut m = vec![vec![0i128; n]; n];
+    let mut at = 0;
+    for block in blocks {
+        for (i, row) in block.iter().enumerate() {
+            m[at + i][at..at + row.len()].copy_from_slice(row);
+        }
+        at += block.len();
+    }
+    for step in 1..2 * n {
+        let (i, j) = (step % n, (step * 3 + 1) % n);
+        if i == j {
+            continue;
+        }
+        let from = m[j].clone();
+        for (entry, add) in m[i].iter_mut().zip(from) {
+            *entry += add;
+        }
+        for row in &mut m {
+            row[j] -= row[i];
+        }
+    }
+    let rows: Vec<String> = m.iter().map(|row| format!("{row:?}")).collect();
+    format!("eigen([{}])", rows.join(", "))
+}
+
+#[test]
+fn eigen_of_the_biggest_matrices_is_bounded() {
+    // MAX_MATRIX, large entries: repeated cubic and quadratic factors (long eigenspaces,
+    // long roots), an irreducible octic, and a factor elimination has to split
+    let big = 1_000_000_000_000i128;
+    let cubic = vec![vec![big + 1, 1, 0], vec![1, 3 * big + 7, 1], vec![0, 1, 7 * big + 3]];
+    let quadratic = vec![vec![big + 9, 5], vec![3, -big]];
+    let companion = |c: i128| vec![vec![0, 0, c], vec![1, 0, 0], vec![0, 1, 0]];
+    let cases = [
+        eigen_of_blocks(&[cubic.clone(), cubic.clone(), quadratic.clone()]),
+        eigen_of_blocks(&[quadratic.clone(), quadratic.clone(), quadratic.clone(), quadratic.clone()]),
+        eigen_of_blocks(&[
+            cubic.clone(),
+            quadratic.clone(),
+            vec![vec![big, 1, 4], vec![2, -big, 1], vec![1, 1, 5]],
+        ]),
+        eigen_of_blocks(&[companion(big), companion(-big), vec![vec![big, 0], vec![0, big]]]),
+    ];
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(120, move || {
+            mathcore::eigen_call(&text, &mathcore::Definitions::default())
+                .map(|v| v.expect("an eigen call").to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}

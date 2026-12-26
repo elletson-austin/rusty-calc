@@ -7,7 +7,7 @@
 
 use document::display::{EquilibriaList, Shown, Worked, Written};
 use document::{Cell, PointList};
-use mathcore::{Eigen, Eigenvalues};
+use mathcore::{Eigen, Eigenvalues, Expr};
 use typeset::{AtomKind, Math, from_expr, from_syntax};
 
 use crate::solved_math::decimal_math;
@@ -179,7 +179,16 @@ fn worked(result: &Worked, shown: &Shown) -> Math {
 /// and conditions as text after.
 fn eigen_math(found: &Eigen, shown: &Shown) -> Math {
     let text = |s: &str| Math::atom(AtomKind::Upright, s);
-    let lambda = || Math::atom(AtomKind::Ident, "λ");
+    // `λ = …`, with its decimal after a long one (with the minus sign of the math)
+    let lambda = |value: &Expr| {
+        let relation = |sign: &str| Math::atom(AtomKind::Relation, sign);
+        let mut parts =
+            vec![Math::atom(AtomKind::Ident, "λ"), relation("="), from_expr(value, &shown.vectors)];
+        if let Some(decimal) = found.decimal_of(value) {
+            parts.push(Math::row(vec![relation("≈"), text(&decimal.replace('-', "−"))]));
+        }
+        parts
+    };
     let mut parts: Vec<Math> = Vec::new();
     let separate = |parts: &mut Vec<Math>| {
         if !parts.is_empty() {
@@ -188,7 +197,7 @@ fn eigen_math(found: &Eigen, shown: &Shown) -> Math {
     };
     for pair in &found.pairs {
         separate(&mut parts);
-        parts.extend([lambda(), Math::atom(AtomKind::Relation, "="), from_expr(&pair.value, &shown.vectors)]);
+        parts.extend(lambda(&pair.value));
         parts.push(text(": "));
         for (i, vector) in pair.vectors.iter().enumerate() {
             if i > 0 {
@@ -208,7 +217,7 @@ fn eigen_math(found: &Eigen, shown: &Shown) -> Math {
             if i > 0 {
                 parts.push(text(", "));
             }
-            parts.extend([lambda(), Math::atom(AtomKind::Relation, "="), from_expr(value, &shown.vectors)]);
+            parts.extend(lambda(value));
         }
     }
     if found.unlisted_non_real && !found.pairs.is_empty() {

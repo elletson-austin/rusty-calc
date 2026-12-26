@@ -5729,3 +5729,130 @@ proptest! {
         }
     }
 }
+
+// ---- eigen: vectors found modulo a factor of the characteristic polynomial --------------
+
+/// A block diagonal matrix of 1×1, 2×2 and 3×3 blocks of small integers (a block may come
+/// twice, for repeated factors), `size` × `size`, after changes of basis that keep its
+/// eigenvalues.
+fn planted_eigen_matrix(size: usize) -> impl Strategy<Value = Vec<Vec<i64>>> {
+    let block = (1usize..=3).prop_flat_map(|k| prop::collection::vec(prop::collection::vec(-3i64..4, k), k));
+    let changes = prop::collection::vec((0..size, 0..size, -1i64..2), 0..4);
+    (prop::collection::vec(block, size), any::<bool>(), changes).prop_map(move |(blocks, twice, changes)| {
+        let mut m = vec![vec![0; size]; size];
+        let mut at = 0;
+        let mut blocks = blocks.into_iter();
+        let mut next = blocks.next();
+        let mut again = twice;
+        while let Some(block) = next {
+            let k = block.len().min(size - at);
+            for i in 0..k {
+                m[at + i][at..at + k].copy_from_slice(&block[i][..k]);
+            }
+            at += k;
+            if at == size {
+                break;
+            }
+            next = if again { Some(block) } else { blocks.next() };
+            again = false;
+        }
+        for (i, j, c) in changes {
+            if i == j {
+                continue;
+            }
+            let from = m[j].clone();
+            for (entry, add) in m[i].iter_mut().zip(from) {
+                *entry += c * add;
+            }
+            for row in &mut m {
+                row[j] -= c * row[i];
+            }
+        }
+        m
+    })
+}
+
+/// The rank of a matrix of floats, by elimination; a pivot below `tolerance` is 0.
+fn numeric_rank(mut m: Vec<Vec<f64>>, tolerance: f64) -> usize {
+    let columns = m.first().map_or(0, Vec::len);
+    let mut rank = 0;
+    for col in 0..columns {
+        let Some(pivot) = (rank..m.len()).max_by(|&i, &j| m[i][col].abs().total_cmp(&m[j][col].abs())) else {
+            break;
+        };
+        if m[pivot][col].abs() <= tolerance {
+            continue;
+        }
+        m.swap(rank, pivot);
+        let row = m[rank].clone();
+        for other in m.iter_mut().skip(rank + 1) {
+            let factor = other[col] / row[col];
+            for (entry, p) in other.iter_mut().zip(&row) {
+                *entry -= factor * p;
+            }
+        }
+        rank += 1;
+    }
+    rank
+}
+
+/// Every listed (λ, v) of `a` has A·v ≈ λ·v and v ≠ 0; the vectors of λ are independent and
+/// as many as A − λI says; n different real eigenvalues add up to the trace.
+fn eigenpairs_hold(a: &[Vec<i64>]) -> Result<(), TestCaseError> {
+    let n = a.len();
+    let rows: Vec<String> = a.iter().map(|row| format!("{row:?}")).collect();
+    let text = format!("eigen([{}])", rows.join(", "));
+    let found = mathcore::eigen_call(&text, &Definitions::default()).unwrap().unwrap();
+    let found = found.into_found().expect("a matrix of whole numbers");
+    let lines = found.lines().unwrap();
+    for line in &lines {
+        let size = 1.0 + line.value.abs();
+        // A − λI, whose rank says how many independent eigenvectors there are
+        let shifted: Vec<Vec<f64>> = (0..n)
+            .map(|i| (0..n).map(|j| a[i][j] as f64 - if i == j { line.value } else { 0.0 }).collect())
+            .collect();
+        let nullity = n - numeric_rank(shifted.clone(), 1e-7 * size);
+        prop_assert_eq!(line.directions.len(), nullity, "{}: {}", &text, &found);
+        for v in &line.directions {
+            let length = v.iter().fold(0.0f64, |s, x| s.max(x.abs()));
+            prop_assert!(length > 1e-6, "{text}: a zero vector: {found}");
+            for row in &shifted {
+                let off: f64 = row.iter().zip(v).map(|(m, x)| m * x).sum();
+                prop_assert!(off.abs() <= 1e-6 * size * length, "{text}: A·v − λ·v = {off}: {found}");
+            }
+        }
+        let scaled: Vec<Vec<f64>> = line
+            .directions
+            .iter()
+            .map(|v| {
+                let length = v.iter().fold(0.0f64, |s, x| s.max(x.abs()));
+                v.iter().map(|x| x / length).collect()
+            })
+            .collect();
+        prop_assert_eq!(numeric_rank(scaled, 1e-7), line.directions.len(), "{}: {}", &text, &found);
+    }
+    if lines.len() == n {
+        let sum: f64 = lines.iter().map(|l| l.value).sum();
+        let trace: i64 = (0..n).map(|i| a[i][i]).sum();
+        prop_assert!((sum - trace as f64).abs() < 1e-7, "{text}: {found}");
+    }
+    Ok(())
+}
+
+proptest_divided! { 8;
+    #[test]
+    fn eigenpairs_of_any_three_by_three(a in prop::collection::vec(prop::collection::vec(-4i64..5, 3), 3)) {
+        eigenpairs_hold(&a)?;
+    }
+
+    #[test]
+    fn eigenpairs_of_symmetric_three_by_threes(c in prop::collection::vec(-4i64..5, 6)) {
+        let a = vec![vec![c[0], c[1], c[2]], vec![c[1], c[3], c[4]], vec![c[2], c[4], c[5]]];
+        eigenpairs_hold(&a)?;
+    }
+
+    #[test]
+    fn eigenpairs_of_blocks(a in prop_oneof![planted_eigen_matrix(3), planted_eigen_matrix(4), planted_eigen_matrix(6)]) {
+        eigenpairs_hold(&a)?;
+    }
+}

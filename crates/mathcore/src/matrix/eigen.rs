@@ -9,9 +9,17 @@
 //! The characteristic polynomial det(A − λI) is worked out as `Matrix::determinant` works any
 //! determinant (λ is one more symbol) and solved by `cas::solve`, so its roots,
 //! their guards and the non-real ones come out, and print, as `solve`'s do. For each real
-//! eigenvalue the eigenvectors are the null space of A − λI: `cas/fraction_free.rs`'s `reduce`
-//! (the one home of elimination over expressions) gives its reduced echelon form, and each
-//! free column is one basis vector. Eigenvalues that aren't real are listed, with no vectors.
+//! eigenvalue the eigenvectors are the null space of A − λI, found in one of three ways:
+//!
+//! - a fraction: `cas/fraction_free.rs`'s `reduce` (the one home of elimination over
+//!   expressions) gives the reduced echelon form, and each free column is one basis vector;
+//! - any other root, of a matrix of rationals: elimination modulo the root's factor of the
+//!   characteristic polynomial (`eigen/vectors.rs`), then the root is put in. So a root may
+//!   be anything `solve` writes, the cubic formula's included;
+//! - a matrix with letters or other numbers (√2, π): a column of the adjugate. Here an
+//!   irreducible cubic isn't solved, since nothing could see which entries are 0 at it.
+//!
+//! Eigenvalues that aren't real are listed, with no vectors.
 //!
 //! The answer is a `Verdict` (verdict.md): found, with `solve`'s coverage (a factor left
 //! unsolved, or complex eigenvalues not listed), or can't tell and why (approximate numbers,
@@ -22,17 +30,23 @@
 //! terms); one of numbers goes as far as `MAX_MATRIX`, where `reduce` and `solve` hold the
 //! work down themselves and refuse with a message.
 
+mod vectors;
+
 use std::fmt;
 
 use crate::cas::calculus::substitute;
 use crate::cas::canon::Canon;
-use crate::cas::solve::{Solutions, UNLISTED_NON_REAL, solve_without_cubic_formula};
+use crate::cas::decimals::with_decimals;
+use crate::cas::solve::{
+    Solutions, UNLISTED_NON_REAL, equation_solutions, judge, solve_without_cubic_formula,
+};
 use crate::definitions::set::Definitions;
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, free_vars, size};
 use crate::lang::number::Number;
 use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Stop, Stopped, Verdict};
+use crate::matrix::eigen::vectors::Factors;
 use crate::matrix::value::Matrix;
 use crate::numeric::compile::compile;
 use crate::settled::settled;
@@ -53,8 +67,8 @@ const MAX_SYMBOLIC: usize = 3;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Eigenpair {
     pub value: Expr,
-    /// Each a list of `Eigen::size` entries; whole numbers with no common factor where the
-    /// matrix is rational, the first nonzero entry positive.
+    /// Each a list of `Eigen::size` entries, the first nonzero one positive; whole numbers
+    /// with no common factor where the matrix is rational and so is the eigenvalue.
     pub vectors: Vec<Vec<Expr>>,
 }
 
@@ -74,6 +88,9 @@ pub struct Eigen {
     pub unsolved: Vec<Expr>,
     /// What the matrix's entries (or the eigenvalues) hold under.
     pub conditions: Vec<Condition>,
+    /// The decimals of the long eigenvalues (`cas/decimals.rs`), worked out once: a row is
+    /// drawn every frame. Read them with `decimal_of`.
+    decimals: Vec<(Expr, String)>,
 }
 
 /// An eigenvalue and directions as numbers, for drawing.
@@ -113,9 +130,13 @@ fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
         ))
         .into());
     }
-    let (solved, coverage) = characteristic_roots(matrix, name)?;
+    let entries = rational_entries(matrix);
+    let cubics = if entries.is_some() { Cubics::Formula } else { Cubics::Unsolved };
+    let (polynomial, solved, coverage) = characteristic_roots(matrix, name, cubics)?;
+    let solved = with_decimals(solved);
     let mut conditions = matrix.conditions().to_vec();
     let mut pairs = Vec::with_capacity(solved.roots.len());
+    let mut factors: Option<Factors> = None;
     let mut adjugate: Option<Vec<Vec<Expr>>> = None;
     for root in &solved.roots {
         let (value, own) = match root {
@@ -127,12 +148,16 @@ fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
                 conditions.push(condition.clone());
             }
         }
-        // a rational eigenvalue by elimination, which sees exactly when a pivot is 0; any
-        // other (√5, or a letter) by the adjugate of A − λI, a polynomial in λ that is the
-        // same for every eigenvalue
-        let rational = Canon::of(&value).and_then(|c| c.exact_number()).is_some();
-        let vectors = if rational {
+        // see the module: by elimination, modulo the root's factor, or by the adjugate of
+        // A − λI, a polynomial in λ that is the same for every eigenvalue
+        let vectors = if Canon::of(&value).and_then(|c| c.exact_number()).is_some() {
             null_space(&shifted(matrix, &value)?)?
+        } else if let Some(entries) = &entries {
+            let factors = match &mut factors {
+                Some(factors) => factors,
+                None => factors.insert(Factors::new(matrix, entries, &polynomial, name)?),
+            };
+            factors.vectors(&value)?
         } else {
             if adjugate.is_none() {
                 adjugate = Some(adjugate_of(matrix, name)?);
@@ -148,8 +173,22 @@ fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
         unlisted_non_real: solved.unlisted_non_real,
         unsolved: solved.unsolved,
         conditions,
+        decimals: solved.decimals,
     };
     Ok(Found { value, exactness: Exactness::Exact, coverage })
+}
+
+/// The entries of a matrix of rational numbers; `None` for any other.
+fn rational_entries(matrix: &Matrix) -> Option<Vec<Vec<Rational>>> {
+    let number = |e: &Expr| Canon::of(e).and_then(|c| c.exact_number());
+    matrix.rows().iter().map(|row| row.iter().map(number).collect()).collect()
+}
+
+/// Whether an irreducible cubic is solved by the cubic formula or listed unsolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cubics {
+    Formula,
+    Unsolved,
 }
 
 fn unguarded(e: &Expr) -> Expr {
@@ -159,16 +198,21 @@ fn unguarded(e: &Expr) -> Expr {
     }
 }
 
-/// The characteristic polynomial's roots, and whether they are all of them. It has degree n,
-/// so it has roots in ℂ: `solve`'s "none" (λ⁴ = −2, by undoing the power) says that none is
-/// real, and that the others weren't looked for.
-fn characteristic_roots(matrix: &Matrix, name: &str) -> Stopped<(Solutions, Coverage)> {
+/// The characteristic polynomial, its roots, and whether they are all of them. It has degree
+/// n, so it has roots in ℂ: `solve`'s "none" (λ⁴ = −2, by undoing the power) says that none
+/// is real, and that the others weren't looked for.
+fn characteristic_roots(matrix: &Matrix, name: &str, cubics: Cubics) -> Stopped<(Expr, Solutions, Coverage)> {
     let polynomial = unguarded(&shifted(matrix, &Expr::var(LAMBDA))?.determinant(name)?);
-    match solve_without_cubic_formula(&polynomial, &Expr::int(0), LAMBDA)? {
-        Verdict::Found(found) => Ok((found.value, found.coverage)),
+    let zero = Expr::int(0);
+    let verdict = match cubics {
+        Cubics::Formula => judge(equation_solutions(&polynomial, &zero, LAMBDA)?),
+        Cubics::Unsolved => solve_without_cubic_formula(&polynomial, &zero, LAMBDA)?,
+    };
+    match verdict {
+        Verdict::Found(found) => Ok((polynomial, found.value, found.coverage)),
         Verdict::None(_) => {
             let unlisted = Solutions { unlisted_non_real: true, ..Solutions::none(LAMBDA) };
-            Ok((unlisted, Coverage::Some(CantTell::outside_scope(UNLISTED_NON_REAL))))
+            Ok((polynomial, unlisted, Coverage::Some(CantTell::outside_scope(UNLISTED_NON_REAL))))
         }
         Verdict::CantTell(why) => Err(why.into()),
     }
@@ -176,9 +220,10 @@ fn characteristic_roots(matrix: &Matrix, name: &str) -> Stopped<(Solutions, Cove
 
 /// Every eigenvalue of a square `matrix` of numbers, exact: the real ones, then the others.
 /// `None` when some has no exact form here. Without the eigenvectors, which are most of
-/// `eigen`'s work when the entries are long radicals (an equilibrium lists only these).
+/// `eigen`'s work when the entries are long radicals (an equilibrium lists only these), and
+/// without the cubic formula: an equilibrium shows such eigenvalues as numbers.
 pub(crate) fn eigenvalues(matrix: &Matrix, name: &str) -> Option<Vec<Expr>> {
-    let (solved, _) = characteristic_roots(matrix, name).ok()?;
+    let (_, solved, _) = characteristic_roots(matrix, name, Cubics::Unsolved).ok()?;
     let every = solved.unsolved.is_empty() && !solved.unlisted_non_real;
     every.then(|| solved.roots.iter().chain(&solved.non_real).map(unguarded).collect())
 }
@@ -271,30 +316,37 @@ fn adjugate_of(matrix: &Matrix, name: &str) -> Result<Vec<Vec<Expr>>> {
         .collect())
 }
 
-/// An eigenvector of the eigenvalue `value` from the adjugate: its simplest nonzero column,
-/// with `value` put in, signed so that its first nonzero entry is positive where they are
-/// numbers.
+/// An eigenvector of the eigenvalue `value` from the adjugate: its simplest nonzero column.
 fn by_adjugate(adjugate: &[Vec<Expr>], value: &Expr) -> Stopped<Vec<Vec<Expr>>> {
-    let mut best: Option<(usize, Vec<Expr>)> = None;
-    for j in 0..adjugate.len() {
-        let mut column = Vec::with_capacity(adjugate.len());
-        for row in adjugate {
-            column.push(settled(substitute(&row[j], LAMBDA, value)?)?);
-        }
-        if column.iter().all(is_zero) {
-            continue;
-        }
-        let cost: usize = column.iter().map(size).sum();
-        if best.as_ref().is_none_or(|(least, _)| cost < *least) {
-            best = Some((cost, column));
-        }
-    }
-    let Some((_, mut vector)) = best else {
+    let columns: Vec<Vec<Expr>> =
+        (0..adjugate.len()).map(|j| adjugate.iter().map(|row| row[j].clone()).collect()).collect();
+    let Some(vector) = simplest(&columns, value)? else {
         return Err(CantTell::outside_scope(
             "eigen: couldn't find the eigenvectors of a repeated eigenvalue that isn't a whole number or a fraction",
         )
         .into());
     };
+    Ok(vec![vector])
+}
+
+/// The shortest of `columns`, vectors in λ, with `value` put in for it (those that become all
+/// 0 left out), signed so that its first nonzero entry is positive where they are numbers.
+fn simplest(columns: &[Vec<Expr>], value: &Expr) -> Stopped<Option<Vec<Expr>>> {
+    let mut best: Option<(usize, Vec<Expr>)> = None;
+    for column in columns {
+        let mut put = Vec::with_capacity(column.len());
+        for entry in column {
+            put.push(settled(substitute(entry, LAMBDA, value)?)?);
+        }
+        if put.iter().all(is_zero) {
+            continue;
+        }
+        let cost: usize = put.iter().map(size).sum();
+        if best.as_ref().is_none_or(|(least, _)| cost < *least) {
+            best = Some((cost, put));
+        }
+    }
+    let Some((_, mut vector)) = best else { return Ok(None) };
     let numbers: Option<Vec<f64>> =
         vector.iter().map(|e| compile(e, &[]).ok().map(|c| c.eval(&[]))).collect();
     if let Some(first) = numbers.and_then(|n| n.into_iter().find(|v| v.abs() > 1e-12))
@@ -302,7 +354,7 @@ fn by_adjugate(adjugate: &[Vec<Expr>], value: &Expr) -> Stopped<Vec<Vec<Expr>>> 
     {
         vector = vector.into_iter().map(|e| settled(Expr::negate(e))).collect::<Result<_>>()?;
     }
-    Ok(vec![vector])
+    Ok(Some(vector))
 }
 
 fn is_zero(e: &Expr) -> bool {
@@ -333,6 +385,12 @@ fn too_big() -> Stop {
 }
 
 impl Eigen {
+    /// The decimals beside the eigenvalue `value`, when it is long: `-1.87939`.
+    #[must_use]
+    pub fn decimal_of(&self, value: &Expr) -> Option<&str> {
+        self.decimals.iter().find(|(e, _)| e == value).map(|(_, text)| text.as_str())
+    }
+
     /// The real eigenvalues and their directions as numbers (`compile`d, so a sliders' value
     /// and `sqrt(5)` are numbers), for drawing.
     pub fn lines(&self) -> Result<Vec<EigenLine>> {
@@ -363,18 +421,21 @@ impl fmt::Display for Eigen {
             let entries: Vec<String> = v.iter().map(ToString::to_string).collect();
             format!("vector({})", entries.join(", "))
         };
+        let lambda = |value: &Expr| match self.decimal_of(value) {
+            Some(decimal) => format!("{LAMBDA_LETTER} = {value} ≈ {decimal}"),
+            None => format!("{LAMBDA_LETTER} = {value}"),
+        };
         let real: Vec<String> = self
             .pairs
             .iter()
             .map(|pair| {
                 let vectors: Vec<String> = pair.vectors.iter().map(|v| vector(v)).collect();
-                format!("{LAMBDA_LETTER} = {}: {}", pair.value, vectors.join(", "))
+                format!("{}: {}", lambda(&pair.value), vectors.join(", "))
             })
             .collect();
         let mut text = real.join("; ");
         if !self.non_real.is_empty() {
-            let listed: Vec<String> =
-                self.non_real.iter().map(|r| format!("{LAMBDA_LETTER} = {r}")).collect();
+            let listed: Vec<String> = self.non_real.iter().map(&lambda).collect();
             let listed = listed.join(" or ");
             text = match (self.pairs.is_empty(), self.unsolved.is_empty()) {
                 (true, true) => format!("no real eigenvalues; in ℂ: {listed}"),

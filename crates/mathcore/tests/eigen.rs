@@ -191,7 +191,7 @@ fn irrational_eigenvalues_of_a_three_by_three_satisfy_av_equals_lambda_v() {
 }
 
 #[test]
-fn a_real_cube_root_eigenvalue_has_its_eigenvector_from_the_adjugate() {
+fn a_real_cube_root_eigenvalue_has_its_eigenvector() {
     // the companion matrix of λ³ = 2: v = (λ², λ, 1) since A·v = (2, λ², λ) = λ·v when λ³ = 2
     check_pairs(
         "eigen([[0, 0, 2], [1, 0, 0], [0, 1, 0]])",
@@ -253,4 +253,134 @@ fn eigenvalues_that_depend_on_the_letters_are_found() {
     // C4l: λ³ - 3aλ² + (3a² - 1)λ - a³ + a = (λ - a)(λ - a - 1)(λ - a + 1)
     let text = eigen("eigen([[a, 1, 0], [1, a, 0], [0, 0, a]])");
     assert!(text.contains("λ = a:") && text.contains("λ = a - 1:") && text.contains("λ = a + 1:"), "{text}");
+}
+
+// ---- eigenvectors modulo a factor of the characteristic polynomial ----------------------
+
+/// The companion blocks of `blocks`' cubics or quadratics, side by side: each block has
+/// `c₀, c₁, …` in its last column and ones below its diagonal (λⁿ = c₀ + c₁λ + ⋯).
+fn companions(blocks: &[&[i64]]) -> String {
+    let n: usize = blocks.iter().map(|b| b.len()).sum();
+    let mut m = vec![vec![0; n]; n];
+    let mut at = 0;
+    for block in blocks {
+        let size = block.len();
+        for (i, c) in block.iter().enumerate() {
+            m[at + i][at + size - 1] = *c;
+            if i > 0 {
+                m[at + i][at + i - 1] = 1;
+            }
+        }
+        at += size;
+    }
+    let rows: Vec<String> = m.iter().map(|row| format!("{row:?}")).collect();
+    format!("eigen([{}])", rows.join(", "))
+}
+
+#[test]
+fn a_cubic_that_does_not_factor_has_its_eigenvalues_and_vectors() {
+    let text = eigen("eigen([[2, 1, 0], [1, 2, 1], [0, 1, 3]])");
+    assert_eq!(
+        text,
+        "λ = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 4*pi/3) ≈ 0.75302: \
+         vector(28*cos(-4*pi/3 + acos(-sqrt(7)/14)/3)^2/9 - 2*cos(-4*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/9 \
+         - 11/9, 2*cos(-4*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/3 - 2/3, 1); \
+         λ = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 2*pi/3) ≈ 2.44504: \
+         vector(-28*cos(-2*pi/3 + acos(-sqrt(7)/14)/3)^2/9 + 2*cos(-2*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/9 \
+         + 11/9, -2*cos(-2*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/3 + 2/3, -1); \
+         λ = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3) ≈ 3.80194: \
+         vector(28*cos(acos(-sqrt(7)/14)/3)^2/9 - 2*cos(acos(-sqrt(7)/14)/3)*sqrt(7)/9 - 11/9, \
+         2*cos(acos(-sqrt(7)/14)/3)*sqrt(7)/3 - 2/3, 1)"
+    );
+}
+
+#[test]
+fn a_cubic_with_one_real_root_gives_one_vector_and_the_complex_pair() {
+    assert_eq!(
+        eigen("eigen([[1, 2, 0], [0, 1, 3], [1, 0, 1]])"),
+        "λ = 1 + 6^(1/3): vector(6^(2/3), 3, 6^(1/3)); in ℂ also: λ = 1 + 6^(1/3)*(-1 - sqrt(3)*i)/2 or \
+         λ = 1 + 6^(1/3)*(-1 + sqrt(3)*i)/2"
+    );
+}
+
+#[test]
+fn two_equal_quadratic_blocks_have_two_vectors_each() {
+    // this gave "couldn't find the eigenvectors of a repeated eigenvalue"
+    assert_eq!(
+        eigen("eigen([[1, 1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 1], [0, 0, 1, 0]])"),
+        "λ = (1 - sqrt(5))/2: vector((sqrt(5) - 1)/2, -1, 0, 0), vector(0, 0, (sqrt(5) - 1)/2, -1); \
+         λ = (1 + sqrt(5))/2: vector((sqrt(5) + 1)/2, 1, 0, 0), vector(0, 0, (sqrt(5) + 1)/2, 1)"
+    );
+    // coupled, so each has one direction only
+    assert_eq!(
+        eigen("eigen([[1, 1, 1, 0], [1, 0, 0, 1], [0, 0, 1, 1], [0, 0, 1, 0]])"),
+        "λ = (1 - sqrt(5))/2: vector((sqrt(5) - 1)/2, -1, 0, 0); \
+         λ = (1 + sqrt(5))/2: vector((sqrt(5) + 1)/2, 1, 0, 0)"
+    );
+}
+
+/// Every listed pair of the matrix of `text` satisfies A·v = λ·v, v ≠ 0; `vectors` of them
+/// for each of `eigenvalues` real eigenvalues.
+fn check_listed(text: &str, eigenvalues: usize, vectors: usize) {
+    let found = eigen_call(text, &Definitions::default()).unwrap().unwrap().into_found().unwrap();
+    let inside = &text["eigen([[".len()..text.len() - "]])".len()];
+    let a: Vec<Vec<f64>> =
+        inside.split("], [").map(|row| row.split(", ").map(|e| e.parse().unwrap()).collect()).collect();
+    let lines = found.lines().unwrap();
+    assert_eq!(lines.len(), eigenvalues, "{found}");
+    for line in &lines {
+        assert_eq!(line.directions.len(), vectors, "{found}");
+        for v in &line.directions {
+            assert!(v.iter().any(|x| x.abs() > 1e-9), "a zero vector: {found}");
+            for (row, x) in a.iter().zip(v) {
+                let av: f64 = row.iter().zip(v).map(|(m, y)| m * y).sum();
+                assert!((av - line.value * x).abs() < 1e-9 * (1.0 + av.abs()), "{found}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cubic_block_beside_a_number_and_a_squared_cubic() {
+    check_listed("eigen([[2, 1, 0, 0], [1, 2, 1, 0], [0, 1, 3, 0], [0, 0, 0, 5]])", 4, 1);
+    // (λ³ − 7λ² + 14λ − 7)²: two vectors for each root
+    check_listed(
+        "eigen([[2, 1, 0, 0, 0, 0], [1, 2, 1, 0, 0, 0], [0, 1, 3, 0, 0, 0], \
+         [0, 0, 0, 2, 1, 0], [0, 0, 0, 1, 2, 1], [0, 0, 0, 0, 1, 3]])",
+        3,
+        2,
+    );
+}
+
+#[test]
+fn a_factor_that_splits_during_elimination_still_gives_each_root_its_vector() {
+    // (λ³ − 2)(λ³ + 2) = λ⁶ − 4: `factor` doesn't split off cubics, elimination does
+    let text = companions(&[&[2, 0, 0], &[-2, 0, 0]]);
+    assert_eq!(
+        eigen(&text),
+        "λ = -4^(1/6): vector(0, 0, 0, 4^(1/3), -4^(1/6), 1); \
+         λ = 4^(1/6): vector(4^(1/3), 4^(1/6), 1, 0, 0, 0); more roots in ℂ, not listed"
+    );
+    // one block that doesn't split
+    check_listed(&companions(&[&[4, 0, 0, 0, 0, 0]]), 2, 1);
+}
+
+#[test]
+fn a_long_eigenvalue_has_its_decimal() {
+    let text = eigen("eigen([[1, 2, 3], [4, 5, 6], [7, 8, 9]])");
+    assert!(text.starts_with("λ = (15 - 3*sqrt(33))/2 ≈ -1.11684: "), "{text}");
+    assert!(text.contains("λ = 0: vector(1, -2, 1)"), "{text}");
+}
+
+#[test]
+fn quadratic_eigenvectors_have_no_common_factor() {
+    assert_eq!(
+        eigen("eigen([[1, 2], [3, 4]])"),
+        "λ = (5 - sqrt(33))/2: vector(sqrt(33)/2 + 1.5, -3); λ = (5 + sqrt(33))/2: vector(sqrt(33)/2 - 1.5, 3)"
+    );
+    assert_eq!(
+        eigen("eigen([[-4, 4, -2], [2, 0, -3], [0, 0, 2]])"),
+        "λ = -2 - 2*sqrt(3): vector(2*sqrt(3) + 2, -2, 0); λ = -2 + 2*sqrt(3): vector(2*sqrt(3) - 2, 2, 0); \
+         λ = 2: vector(8, 11, -2)"
+    );
 }

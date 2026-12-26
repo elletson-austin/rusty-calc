@@ -260,6 +260,38 @@ here too, as a drawing; its operation `eigen(A)` is 9f).
   vectors are typeset as parenthesised columns).
 - **Found.** A long complex line is cut by the display column's width (no wrapping yet).
 
+## Eigenvectors modulo a factor, as built (2026-12-25)
+
+`eigen([2,1,0; 1,2,1; 0,1,3])` listed its characteristic cubic as "not solved exactly", and a
+4×4 of two equal blocks gave no vectors: both put an eigenvalue back into A − λI, where
+nothing sees that an expression of cosines or roots makes an entry 0. Now, for a matrix of
+rationals (`matrix/eigen/vectors.rs`):
+
+- The characteristic polynomial is factored over ℚ. Modulo a factor p, whether a number is 0
+  is decided exactly, so A − λI is eliminated there and the null space read off, its
+  dimension right by construction. Each root of p is then put in; nothing is tested for 0.
+- So the cubic formula is used (`eigenvalues`, for `equilibria`, still leaves cubics out: its
+  rows show long ones as numbers). λ = 1 + 6^(1/3) has `vector(6^(2/3), 3, 6^(1/3))`.
+- **A fraction** is eliminated as before. **Letters or other numbers** (√2, π) keep the
+  adjugate, and no cubic formula.
+- **Which form of a vector:** whole coefficients, and the shortest once the root is in, of the
+  echelon basis vector, that vector scaled to make one entry 1, and (up to 3×3) the adjugate's
+  columns. Quadratic answers are the same as before or shorter: `(sqrt(33)/2 + 1.5, -3)`
+  stays, `(4*sqrt(3) + 2, sqrt(3) - 5, 0)` is `(sqrt(3) + 1, -1, 0)`. Above 3×3 the form is
+  chosen before the root goes in (trying each took 20 s for an 8×8 of large entries).
+- **A factor may still be a product** (`Poly::factor` doesn't split off cubics: λ⁶ − 4). A
+  pivot without an inverse splits it (their gcd), and a root belongs to the part that
+  intervals can't prove nonzero at it; if two parts stay open, `eigen` can't tell.
+- **Decimals** beside long eigenvalues, as `solve` has (`Eigen::decimal_of`).
+- **Not the existing fields:** `risch/extension.rs` needs p irreducible, and `linear.rs`'s
+  elimination can't split p; both are why the elimination is written here.
+
+**Found:** a cubic's vector entries are long (`28*cos(…)^2/9 - …`): λ² isn't reduced by the
+formula's identities. With entries near 10⁷, `Eigen::lines` adds up terms near 10¹⁴, so a
+direction for drawing can be off by a fraction of a percent.
+
+**Leaves:** a quartic or higher factor with no exact roots stays "not solved exactly".
+
 ## Division by zero (U bundle, 2026-12-05)
 
 - `A/0`, `v/0`, `P/0` are a `MathError` "division by zero", not entries of inf or NaN (the user:
