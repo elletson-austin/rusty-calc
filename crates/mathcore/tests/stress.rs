@@ -2914,3 +2914,16 @@ fn what_c4n_left_is_bounded() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
     }
 }
+
+#[test]
+fn the_deepest_map_is_written_as_wgsl_on_a_small_stack() {
+    // the complex writer (maps.md) recurses as the real one does, its own frames
+    for open in ["sin(", "1/(z+", "z^(", "min(z,"] {
+        let answer = on_small_stack(60, move || {
+            let make = |n: usize| format!("{}z{}", open.repeat(n), ")".repeat(n));
+            let n = (1..=4 * MAX_DEPTH).take_while(|n| parse(&make(*n)).is_ok()).last().expect("small ones");
+            mathcore::wgsl_map(&parse(&make(n)).unwrap(), &[], "z", "c", &[]).map(|t| t.len())
+        });
+        assert!(answer.is_ok_and(|len| len > 0), "{open}");
+    }
+}

@@ -105,6 +105,7 @@ pub use numeric::special::{
 };
 pub use numeric::ticks::nice_spacing;
 pub use numeric::wgsl::MAX_WGSL_NODES;
+pub use numeric::wgsl::complex::wgsl_map;
 pub use ode::{
     Cloud, DEFAULT_RANGE, DEFAULT_STEP, MAX_PARTICLES, MAX_STATE, OdeSystem, ParticleFlow, PlaneField,
     Solution, is_ode, parse_ode_with, parse_solution_with, particle_flow, plane_field, seed_points,

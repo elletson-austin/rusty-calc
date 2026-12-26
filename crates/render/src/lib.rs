@@ -10,6 +10,7 @@
 //! navigation  camera + mouse and keys → the new camera
 //! frame       document + camera → what to draw this frame
 //! flow        document → the flows of particles the viewport steps on the GPU (5e)
+//! pictures    document → the maps run over a grid on the GPU, and their legend's bar
 //! ```
 //!
 //! The GPU side (in the app) uploads these vertices and matrices and draws them.
@@ -23,6 +24,7 @@ pub mod legend;
 pub mod meshes;
 pub mod navigation;
 pub mod picking;
+pub mod pictures;
 pub mod readout;
 
 pub use camera::{Camera, Camera2D, Camera3D, Cameras, Projection, widened};

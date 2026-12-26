@@ -31,51 +31,11 @@ use crate::lang::expr::{BinOp, Func, Func2, Rel};
 use crate::numeric::compile::{Check, Compiled, Node};
 use std::fmt::Write;
 
-/// The most `let`s one text has: past this, the rates are too long for a shader.
-pub const MAX_WGSL_NODES: usize = 10_000;
+pub(crate) mod complex;
+pub(crate) mod writer;
 
-/// The helpers every text starts with. `rc_` for The Calcutorium, so they don't collide
-/// with the app's template.
-const HELPERS: &str = "\
-fn rc_nan() -> f32 { var bits = 0x7fc00000u; return bitcast<f32>(bits); }
-fn rc_inf() -> f32 { var bits = 0x7f800000u; return bitcast<f32>(bits); }
-fn rc_isnan(x: f32) -> bool { return (bitcast<u32>(x) & 0x7fffffffu) > 0x7f800000u; }
-fn rc_finite(x: f32) -> bool { return (bitcast<u32>(x) & 0x7f800000u) != 0x7f800000u; }
-fn rc_ordered(a: f32, b: f32) -> bool { return !rc_isnan(a) && !rc_isnan(b); }
-fn rc_log(x: f32) -> f32 {
-    if (x < 0.0f) { return rc_nan(); }
-    if (x == 0.0f) { return -rc_inf(); }
-    return log(x);
-}
-fn rc_sqrt(x: f32) -> f32 { if (x < 0.0f) { return rc_nan(); } return sqrt(x); }
-fn rc_asin(x: f32) -> f32 { if (abs(x) > 1.0f) { return rc_nan(); } return asin(x); }
-fn rc_acos(x: f32) -> f32 { if (abs(x) > 1.0f) { return rc_nan(); } return acos(x); }
-fn rc_acosh(x: f32) -> f32 { if (x < 1.0f) { return rc_nan(); } return acosh(x); }
-fn rc_atanh(x: f32) -> f32 {
-    if (abs(x) > 1.0f) { return rc_nan(); }
-    if (abs(x) == 1.0f) { return sign(x) * rc_inf(); }
-    return atanh(x);
-}
-fn rc_cbrt(x: f32) -> f32 {
-    if (x == 0.0f || !rc_finite(x)) { return x; }
-    return sign(x) * exp2(log2(abs(x)) / 3.0f);
-}
-fn rc_min(a: f32, b: f32) -> f32 { if (!rc_ordered(a, b)) { return rc_nan(); } return min(a, b); }
-fn rc_max(a: f32, b: f32) -> f32 { if (!rc_ordered(a, b)) { return rc_nan(); } return max(a, b); }
-fn rc_pow(a: f32, b: f32) -> f32 {
-    if (b == 0.0f) { return 1.0f; }
-    if (!rc_ordered(a, b)) { return rc_nan(); }
-    let m = abs(a);
-    var r: f32;
-    if (m == 0.0f) { r = select(rc_inf(), 0.0f, b > 0.0f); } else { r = exp2(b * log2(m)); }
-    if (a < 0.0f) {
-        if (b != floor(b)) { return rc_nan(); }
-        if (b * 0.5f != floor(b * 0.5f)) { r = -r; }
-    }
-    return r;
-}
-
-";
+pub use crate::numeric::wgsl::writer::MAX_WGSL_NODES;
+use crate::numeric::wgsl::writer::{HELPERS, Writer, literal};
 
 /// `fn rates(t: f32, s: vec3<f32>) -> vec3<f32>`, after the helpers. The rates' inputs are
 /// (t, the state, then `constants` constants), the constants read as `rc_constants[i]`.
@@ -102,21 +62,6 @@ pub(crate) fn wgsl_slope_rates(rates: &[Compiled], constants: usize) -> Result<S
     Ok(w.module(vec!["1.0f".to_string(), slope]))
 }
 
-/// The function's body so far, how many `let`s it has, and what each input slot is.
-struct Writer {
-    body: String,
-    lets: usize,
-    slots: Vec<String>,
-}
-
-impl Writer {
-    /// A writer whose slots are `inputs`, then `constants` reads of `rc_constants`.
-    fn new(inputs: impl Iterator<Item = String>, constants: usize) -> Writer {
-        let constants = (0..constants).map(|i| format!("rc_constants[{i}]"));
-        Writer { body: String::new(), lets: 0, slots: inputs.chain(constants).collect() }
-    }
-}
-
 impl Writer {
     /// The whole text: the helpers, then `rates` returning `outputs`, padded with zeros.
     fn module(self, mut outputs: Vec<String>) -> String {
@@ -126,19 +71,6 @@ impl Writer {
         text.push_str(&self.body);
         let _ = writeln!(text, "    return vec3<f32>({});\n}}", outputs.join(", "));
         text
-    }
-
-    /// A new `let` holding `value`; its name.
-    fn bind(&mut self, value: &str) -> Result<String> {
-        if self.lets >= MAX_WGSL_NODES {
-            return Err(MathError::new(format!(
-                "these rates are too long to run on the GPU (more than {MAX_WGSL_NODES} steps)"
-            )));
-        }
-        let name = format!("v{}", self.lets);
-        self.lets += 1;
-        let _ = writeln!(self.body, "    let {name} = {value};");
-        Ok(name)
     }
 
     /// The node as an operand: a literal, an input, or the `let` holding it.
@@ -332,18 +264,4 @@ fn not_on_gpu(name: &str) -> MathError {
     MathError::new(format!(
         "particles can't use {name}: the GPU doesn't have it (curves, arrows and slopes can)"
     ))
-}
-
-/// An f32 literal (`0.25f`, `(-2.0f)`), or a helper's value where f32 has no literal for it.
-fn literal(value: f64) -> String {
-    let single = value as f32;
-    if single.is_nan() {
-        "rc_nan()".to_string()
-    } else if single.is_infinite() {
-        if single > 0.0 { "rc_inf()".to_string() } else { "(-rc_inf())".to_string() }
-    } else if single.is_sign_negative() {
-        format!("({single:?}f)")
-    } else {
-        format!("{single:?}f")
-    }
 }
