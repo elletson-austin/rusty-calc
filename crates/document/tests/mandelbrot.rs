@@ -23,7 +23,7 @@ fn the_preset_writes_its_lines_and_looks_at_them() {
     assert_eq!(
         lines(session.doc()),
         [
-            (0, "c = grid(-2 - 1.5i, 1 + 1.5i, 600)".to_string()),
+            (0, "c = grid(-2-1.5i, 1+1.5i, 600)".to_string()),
             (0, MANDELBROT_MAP.to_string()),
             (1, "from 0 steps 200 colormap".to_string()),
         ]

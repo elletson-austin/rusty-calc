@@ -15,7 +15,7 @@
 //! a preset. `remove lorenz` and `remove mandelbrot` find them by the row's text.
 //!
 //! ```text
-//! c = grid(-2 - 1.5i, 1 + 1.5i, 600)
+//! c = grid(-2-1.5i, 1+1.5i, 600)
 //! z -> z^2 + c {|z| <= 2}
 //!     from 0 steps 200 colormap
 //! then: view 2d xy, with the whole rectangle in it, one unit as long on both axes
@@ -100,7 +100,8 @@ pub const MANDELBROT_VIEW: [(f64, f64); 2] = [(-2.2, 1.2), (-1.7, 1.7)];
 #[must_use]
 pub fn mandelbrot_lines(color: crate::plot::Color) -> Vec<Line> {
     vec![
-        Line::new(0, "c = grid(-2 - 1.5i, 1 + 1.5i, 600)", color),
+        // written close, so that it fits the editor's column
+        Line::new(0, "c = grid(-2-1.5i, 1+1.5i, 600)", color),
         Line::new(0, MANDELBROT_MAP, color),
         Line::new(1, "from 0 steps 200 colormap", color),
     ]
