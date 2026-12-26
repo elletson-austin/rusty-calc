@@ -38,10 +38,10 @@ use crate::lang::expr::{Expr, size};
 use crate::lang::verdict::CantTell;
 
 /// The most boxes looked at.
-const MAX_BOXES: usize = 4000;
+const MAX_BOXES: usize = 5000;
 
 /// The most work, in operations run (a series counts for `tape`'s `SERIES_WORK`).
-const MAX_WORK: usize = 200_000;
+const MAX_WORK: usize = 300_000;
 
 /// The most nodes of each function.
 const MAX_NODES: usize = 600;
