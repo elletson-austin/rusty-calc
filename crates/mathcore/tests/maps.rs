@@ -1,0 +1,126 @@
+//! Iterated maps (docs/design/maps.md, Z1): `->`, the map row, `from x0 steps n`.
+
+use mathcore::{
+    Definition, Definitions, Map, Run, Tok, is_map, parse_definition, parse_map_with, parse_run_with,
+    tokenize,
+};
+use proptest::prelude::*;
+
+fn defs(lines: &[&str]) -> Definitions {
+    let defs: Vec<Definition> = lines.iter().map(|l| parse_definition(l).expect("a definition")).collect();
+    Definitions::new(&defs).expect("they resolve")
+}
+
+fn map(text: &str) -> Map {
+    parse_map_with(text, &Definitions::default()).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+fn run(row: &str, from: &str) -> Run {
+    parse_run_with(&map(row), from, &Definitions::default()).unwrap_or_else(|e| panic!("{row}, {from}: {e}"))
+}
+
+#[test]
+fn the_arrow_is_one_token_and_not_across_a_space() {
+    let toks =
+        |text: &str| -> Vec<Tok> { tokenize(text).expect("tokens").into_iter().map(|t| t.tok).collect() };
+    assert!(toks("x->x").contains(&Tok::MapsTo));
+    let apart = toks("x - > x");
+    assert!(apart.contains(&Tok::Minus) && !apart.contains(&Tok::MapsTo));
+    assert!(is_map("x -> cos(x)") && !is_map("x - > 1"));
+}
+
+#[test]
+fn known_orbits() {
+    // cos settles at the fixed point of cos x = x
+    let cos = run("x -> cos(x)", "1 steps 60");
+    let orbit = cos.orbit();
+    assert_eq!((cos.count(), orbit.len()), (60, 61));
+    assert_eq!(orbit[..3], [1.0, 1f64.cos(), 1f64.cos().cos()]);
+    assert!((orbit[60] - 0.739_085).abs() < 1e-6);
+    // 1, 2, …, 64 hold; 128 doesn't
+    let double = run("x -> 2x {x < 100}", "1 steps 30");
+    assert_eq!((double.count(), double.orbit().last()), (7, Some(&128.0)));
+    // `<` is strict: it stops at the value itself
+    assert_eq!(run("x -> 2x {x < 128}", "1 steps 30").count(), 7);
+    assert_eq!(run("x -> 2x {x <= 128}", "1 steps 30").count(), 8);
+    // the logistic map at 3.2 ends in a period of 2
+    let logistic = run("x -> 3.2x*(1 - x) {0 <= x <= 1}", "0.2 steps 200").orbit();
+    let n = logistic.len() - 1;
+    assert!((logistic[n] - logistic[n - 2]).abs() < 1e-9 && (logistic[n] - logistic[n - 1]).abs() > 0.2);
+    // a division by 0 ends the run: 1/(x - 1) from 2 is 1, and f(1) isn't a number
+    let pole = run("x -> 1/(x - 1)", "2 steps 10");
+    assert_eq!((pole.count(), pole.orbit()), (1, vec![2.0, 1.0]));
+    // so does overflow
+    assert!(run("x -> x^2", "10 steps 100").count() < 10);
+    // the start is tested too
+    let outside = run("x -> x {x > 5}", "1 steps 3");
+    assert_eq!((outside.count(), outside.orbit()), (0, vec![1.0]));
+}
+
+#[test]
+fn the_name_is_the_rows_and_the_rest_are_definitions() {
+    let outside = defs(&["a = 7", "r = 3", "h(q) = q + 1", "f(q) = r*q"]);
+    // a is 7 outside; here it's the variable
+    let m = parse_map_with("a -> r*a {a < r}", &outside).expect("a map");
+    assert_eq!((m.var(), m.next(2.0), m.holds(2.0), m.holds(3.0)), ("a", Some(6.0), true, false));
+    // a function's name too
+    let m = parse_map_with("h -> h + 1", &outside).expect("a map");
+    assert_eq!(m.next(2.0), Some(3.0));
+    assert_eq!(parse_map_with("t -> f(t)", &outside).expect("a map").next(2.0), Some(6.0));
+    // a start and a step count from definitions
+    let r = parse_run_with(&m, "r/6 steps 2r", &outside).expect("a run");
+    assert_eq!((r.start(), r.steps()), (0.5, 6));
+    // a Greek name typed as a character
+    assert_eq!(map("θ -> 2θ").var(), "theta");
+}
+
+#[test]
+fn what_is_refused_says_why() {
+    let none = Definitions::default();
+    let row = |text: &str| parse_map_with(text, &none).expect_err(text).to_string();
+    assert_eq!(row("-> x"), "a map is written x -> f(x), with conditions in braces after it if it can stop");
+    assert_eq!(row("x ->"), "a map is written x -> f(x), with conditions in braces after it if it can stop");
+    assert_eq!(row("x, y -> y, x"), "a map has one variable: x -> f(x)");
+    assert_eq!(row("e -> 2e"), "'e' is a built-in name");
+    assert_eq!(row("x -> x + y"), "Unknown variable(s): y");
+    let line = |text: &str| parse_run_with(&map("x -> x"), text, &none).expect_err(text).to_string();
+    assert_eq!(line("1 step 0.1"), "a map's step has no size: steps n");
+    assert_eq!(line("1 steps 30 colormap"), "one start has no picture to color");
+    assert_eq!(line("1 for t from 0 to 1"), "a map has no time: from x0 steps n");
+    assert_eq!(line("1 steps 0"), "steps is a whole number from 1 to 10000, not 0");
+    assert_eq!(line("1 steps 10001"), "steps is a whole number from 1 to 10000, not 10001");
+    assert_eq!(line("1 steps 2.5"), "steps is a whole number from 1 to 10000, not 2.5");
+    assert_eq!(
+        line("steps 3"),
+        "a map's run is written from x0 steps n: where it starts, and how many times at most"
+    );
+    assert_eq!(
+        line("1"),
+        "a map's run is written from x0 steps n: where it starts, and how many times at most"
+    );
+}
+
+proptest! {
+    /// A count of k means the condition held at x₀ … x_(k−1), and not at x_k unless the
+    /// steps ran out or the next value doesn't exist.
+    #[test]
+    fn the_count_is_how_long_the_condition_held(
+        r in -5.0..5.0f64,
+        x0 in -3.0..3.0f64,
+        limit in 0.1..20.0f64,
+        steps in 1usize..80,
+    ) {
+        let m = map(&format!("x -> x^2 + ({r}) {{x < {limit}}}"));
+        let run = parse_run_with(&m, &format!("{x0} steps {steps}"), &Definitions::default()).expect("a run");
+        let (orbit, k) = (run.orbit(), run.count());
+        prop_assert_eq!(orbit.len(), k + 1);
+        prop_assert!(k <= steps);
+        for pair in orbit.windows(2) {
+            prop_assert!(pair[0] < limit);
+            prop_assert!((pair[1] - (pair[0] * pair[0] + r)).abs() <= 1e-12 * (1.0 + pair[1].abs()));
+        }
+        if k < steps {
+            prop_assert!(!(orbit[k] < limit) || m.next(orbit[k]).is_none());
+        }
+    }
+}

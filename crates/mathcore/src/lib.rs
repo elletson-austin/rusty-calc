@@ -36,6 +36,7 @@ mod definitions;
 mod derivatives;
 mod equilibria;
 mod exact_points;
+mod maps;
 mod matrix;
 mod ode;
 mod plot;
@@ -149,6 +150,8 @@ pub use equilibria::{
     Separatrix, Stability, UnstableDimension,
 };
 pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS, family_reaches_any_box};
+pub use maps::map::{Map, is_map, parse_map_with};
+pub use maps::run::{MAX_MAP_STEPS, Run, parse_run_with};
 pub use matrix::eigen::{Eigen, EigenLine, Eigenpair, eigen, eigen_call};
 pub use matrix::value::Matrix;
 pub use plot::axis::{Axis, Point};

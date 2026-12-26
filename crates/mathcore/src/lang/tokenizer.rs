@@ -92,6 +92,8 @@ pub enum Tok {
     Semicolon,
     /// `:`, between a piece's condition and its value: `{x < 0: -x, x}` (7d).
     Colon,
+    /// `->`, between a map's variable and its rule: `x -> cos(x)` (maps.md).
+    MapsTo,
     /// A comparison in a condition: `<`, `<=` or `≤`, `>`, `>=` or `≥`.
     Rel(Rel),
     /// `!=` or `≠`.
@@ -129,6 +131,7 @@ impl fmt::Display for Tok {
             Tok::RBracket => f.write_str("]"),
             Tok::Semicolon => f.write_str(";"),
             Tok::Colon => f.write_str(":"),
+            Tok::MapsTo => f.write_str("->"),
             Tok::Rel(rel) => f.write_str(rel.symbol()),
             Tok::NotEq => f.write_str("≠"),
             Tok::Defined => f.write_str("defined"),
@@ -175,12 +178,13 @@ fn single_char(ch: char) -> Option<Tok> {
     })
 }
 
-/// The comparisons written with two characters: `<=`, `>=`, `!=`.
+/// The symbols written with two characters: `<=`, `>=`, `!=`, `->`.
 fn two_chars(ch: char, next: Option<char>) -> Option<Tok> {
     Some(match (ch, next?) {
         ('<', '=') => Tok::Rel(Rel::LessEq),
         ('>', '=') => Tok::Rel(Rel::GreaterEq),
         ('!', '=') => Tok::NotEq,
+        ('-', '>') => Tok::MapsTo,
         _ => return None,
     })
 }

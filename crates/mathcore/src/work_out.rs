@@ -150,11 +150,14 @@ pub(crate) fn read_text(text: &str, defs: &Definitions, params: &BTreeSet<String
     let mut variables = defs.constant_names().clone();
     variables.extend(params.iter().cloned());
     let text = rewrite_values(text, defs.vectors(), defs.points(), defs.function_names())?;
+    // a map's variable may be a function's name outside (maps.md)
+    let mut functions = defs.function_names().clone();
+    functions.retain(|name| !params.contains(name));
     if text.contains(MARK) {
         // an operand is a name (`Fᵛ`), not a call
         variables.extend(defs.function_names().iter().map(|name| format!("{name}{MARK}")));
     }
-    read(&text, &variables, defs.function_names())
+    read(&text, &variables, &functions)
 }
 
 /// The reader counts as it builds, so this is a final check on a tree of bounded size.
@@ -270,6 +273,10 @@ impl WorkOut<'_> {
     /// A name: a defined constant's value, or a variable.
     #[inline(never)]
     fn name(&self, name: &str, pos: usize) -> Result<Expr> {
+        // a parameter, or a map's variable (maps.md), is itself whatever else the name means
+        if self.params.iter().any(|p| p == name) {
+            return Ok(Expr::Var(Var::new(name).map_err(|e| MathError::at(e.message, pos))?));
+        }
         if UNIT_VECTORS.contains(&name) {
             return Err(MathError::at(
                 format!("{name} is a unit vector, not a number: use dot, cross or norm, or scale it"),

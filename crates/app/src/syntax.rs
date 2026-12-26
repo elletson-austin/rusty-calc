@@ -203,6 +203,7 @@ fn kind_of(tok: &Tok, names: &Names) -> Kind {
         | Tok::RBracket
         | Tok::Semicolon
         | Tok::Colon
+        | Tok::MapsTo
         | Tok::Rel(_)
         | Tok::NotEq
         | Tok::Eof => Kind::Plain,
