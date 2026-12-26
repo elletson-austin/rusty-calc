@@ -1,8 +1,8 @@
 # Iterated maps: Mandelbrot, Julia, orbits
 
-Status: designed 2026-12-25, not built; the syntax is the user's; being built in round 31 · Front: S (the picture's compute: G) · Touches: mathcore, document, render, app
+Status: Z1 (real maps and orbits) built 2026-12-25; the rest designed; the syntax is the user's · Front: S (the picture's compute: G) · Touches: mathcore, document, render, app
 Dates: designed 2026-12-25
-Checked by: none (a design only).
+Checked by: mathcore `tests/maps.rs`, document `tests/maps.rs` and `tests/stress.rs`, the screenshot `2d_map_orbits`.
 
 A rule applied again and again, `z -> z^2 + c`, and what becomes of the points it starts from.
 The user asked for the Mandelbrot set in the 2D view, with complex numbers, on the GPU.
@@ -141,7 +141,7 @@ and be the machine's.
 What has to come first is Step 8 (complex.md): 8a `Complex`, 8b the evaluator over it, 8c `i` read
 as a value, and the constants of 8f (`c = -0.8 + 0.156i` with its two sliders). Z1, and Z2's real grids, need none of it.
 
-- [ ] **Z1. Real maps and orbits:** `->` in the tokenizer, the map row, `from x0 steps n` as dots;
+- [x] **Z1. Real maps and orbits** (2026-12-25): `->` in the tokenizer, the map row, `from x0 steps n` as dots;
       braces; display and type. `numeric/iterate.rs` is the CPU's home of a run.
 - [ ] **Z2. `grid(a, b, n)`** as a value: real, then complex; captions, errors, saved as text.
 - [ ] **Z3. Complex maps and orbits** (after 8a–8c).
@@ -170,3 +170,34 @@ in `stress.rs`; lines round-trip through a file; `->` changes the reading of no 
    user hasn't said.
 3. **Open: a button that writes the view's ranges into the grid's corners**, for zooming: an edit
    of the user's line, undone like any other, so nothing is hidden. *Recommended.*
+
+## Z1 as built (2026-12-25)
+
+**What works.** `->` is one token (`Tok::MapsTo`; `x - > 1` is still an error). A map row reads as
+ℝ → ℝ, shows as x ↦ cos x and draws nothing. `from <start> steps <n>` under it draws a dot at
+(k, x_k). Start and n may use constants, so sliders move them. The editor's line says where a run
+ended early (`stops after 14 steps, at 163.84: the condition no longer holds`), and warns when
+the braces don't hold at the start. The command bar sends a map to the editor.
+
+**Where it is.** mathcore `maps/map.rs` (`Map`, `parse_map_with`), `maps/run.rs` (`Run`,
+`parse_run_with`), `numeric/iterate.rs` (the loop, generic over the value: a second input is what
+the caller's closures hold). document `reading/maps.rs`, `plot/orbit.rs`; render `meshes/orbit.rs`.
+
+**What differs from the plan.**
+- The braces are a formula's conditions, not a drawing's restriction, so `<` is strict: `{x < 128}`
+  stops at 128, `{x <= 128}` goes one further.
+- The map's variable is read as a definition's parameter is (`parse_body`), and `work_out` now
+  takes a parameter for itself before anything else the name means.
+- The dots' kind is named `solution` (the recurrence's), so `orbit` isn't a new reserved word;
+  it's `PlotKind::Orbit` in the code.
+- The line is the ODE rows' `Style::Solution`: what it reads as depends on the row above it.
+- "+" offers `from a steps 30` with the first a of 0.5, 1, 0, −0.5, 2, −2, 10 where the braces
+  hold. Braces that hold at none of these get no offer.
+- The dots are in the xy view, and at z = 0 in the 3D box (a new scene starts in 3D).
+- No readout at the cursor, as for equilibria and critical points; the legend row shows "—".
+
+**Names beside dots** (not part of maps): `render/meshes/declutter.rs` gives each the first of four
+corners clear of those before it, by an estimate of its width, or leaves it out. It covers
+equilibria, critical points, extrema and named points. The app's overlay calls it.
+
+**Left.** `grid`, complex numbers, `colormap`, maps of the plane (Z2 to Z5).
