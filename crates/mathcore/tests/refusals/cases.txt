@@ -2,7 +2,7 @@
 # case). Front V, step 1 (docs/design/verdict-structure.md, §7): every line here is an input
 # that reaches a reachable `CantTell` (or, where noted, a `Verdict::None` or a `MathError`
 # that a `CantTell` was converted into) through the public API. A refactor that silently
-# changes a reason or a detail string shows as a diff here; a line moving to `regression/`
+# changes a reason or its words shows as a diff here; a line moving to `regression/`
 # because the case is now solved is "more solved", exactly as verdict-structure.md §7 asks.
 #
 # Fields separated by ";":

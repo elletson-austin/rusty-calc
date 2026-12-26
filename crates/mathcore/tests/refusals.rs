@@ -1,9 +1,9 @@
 //! Front V, step 1 (docs/design/verdict-structure.md, §7): refusals as specified test data,
-//! the net before §4's audit touches 79 `detail` sites. `refusals/cases.txt` lists an input
+//! the net under §4's audit of them (`Cause`, `lang/cause.rs`). `refusals/cases.txt` lists an input
 //! that reaches each reachable `CantTell` (or, where noted, a `Verdict::None` or a
 //! `MathError` a `CantTell` was converted into); `refusals/expected.txt` holds one answer per
 //! case, in the regression files' style (`tests/regression.rs`): a refactor that silently
-//! changes a reason or a detail string is a diff here, and a line moving to `regression/`
+//! changes a reason or its words is a diff here, and a line moving to `regression/`
 //! because the case is now solved is itself the metric §7 describes ("more solved" is a
 //! diff; "a sharper reason" is too).
 //!
@@ -173,6 +173,12 @@ fn a_refusal_is_known_by_its_cause() {
     assert!(
         matches!(&integral, Cause::NoAntiderivative { why, .. } if matches!(**why, Cause::Risch(Undecided::Trig(_)))),
         "{integral:?}"
+    );
+    // a divisor that is 0 everywhere is no bound reached
+    let nowhere = why(antiderivative_verdict(&p("e^(x^2)/0"), "x").unwrap());
+    assert!(
+        matches!(&nowhere, Cause::NoAntiderivative { why, .. } if **why == Cause::Risch(Undecided::DivisionByZero)),
+        "{nowhere:?}"
     );
     let area = why(definite(&p("1/t"), "t", &p("-1"), &p("1")));
     assert!(matches!(area, Cause::NotContinuous { part: Part::Integrand, .. }), "{area:?}");

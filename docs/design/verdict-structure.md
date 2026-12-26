@@ -1,14 +1,14 @@
 # The structure of an answer: what `Verdict` must carry
 
-Status: assessed 2026-12-23; §4.4 and §7 built 2026-12-23, §4.1 built 2026-12-24, the rest
-not decided · Front: V (restructures what O9a built in [verdict.md](verdict.md), front O) ·
+Status: assessed 2026-12-23; §4.4 and §7 built 2026-12-23, §4.1 built 2026-12-24, §4.2
+built 2026-12-25, the rest not decided · Front: V (restructures what O9a built in [verdict.md](verdict.md), front O) ·
 Touches: mathcore (`lang/verdict.rs` and every module that answers), document (the rows
 that show answers and reasons)
-Dates: assessed 2026-12-23
+Dates: assessed 2026-12-23, §4.2 built 2026-12-25
 Checked by: §4.4 by `mathcore/tests/verdict.rs` (the five zero-test reason tests). §7's
 net is `mathcore/tests/refusals.rs` (42 cases, "7 as built"; one line's wording sharpened in
 "4.1 as built" — `no_common_root` in `cas/stationary.rs`, §7's own flagged finding). §4.1 by
-two tests in `tests/verdict.rs`. §1's measurements are greps and the commands are given, so
+two tests in `tests/verdict.rs`. §4.2 by `lang/cause/tests.rs` and `tests/refusals.rs`. §1's measurements are greps and the commands are given, so
 they can be re-run against any later state of the tree.
 
 [verdict.md](verdict.md) (O9a) built the answer type and asked every feature to use it.
@@ -243,6 +243,54 @@ be *tested by identity* rather than by string comparison, which §7 needs.
 The 79 sites are mechanical to convert and the conversion is where the real audit happens
 — writing the variant forces the question "is this reason actually true here?", which is
 §4.4's bug found 79 times over rather than once.
+
+### 4.2 as built (2026-12-25, round 30)
+
+`CantTell { cause: Cause }`. `Cause` is in `lang/cause.rs`, grouped by area (§10, question
+1: one enum), 77 variants; its words are in `lang/cause/words.rs`, the only place a refusal
+is written, and the Risch algorithm's own list, `Undecided`, moved beside it
+(`cause/undecided.rs`). About 110 sites make one.
+
+- **The reason follows from the cause.** `CantTell` has no `reason` field: `reason()` asks
+  `Cause::reason()`, an exhaustive `match`, so no site can pair the two wrongly. Every
+  variant has one reason. Those that vary carry what decides it (`ZeroTest`, `Undecided`),
+  and composed ones (`NoAntiderivative`, `NotAllProven`, `NothingProven`, `CantTellThat`)
+  take the reason of what stopped them. The constructors `outside_scope` and `too_costly`
+  are gone: a `Cause` converts into a `CantTell` or a `Stop`.
+- **Words are read** with `Display`; identity with `matches!` on `why.cause`.
+- **No free text.** Variants hold `Expr`s, `Var`s, `Func`s and numbers. Two exceptions:
+  `Error` keeps a `MathError` (definite integrals, the stationary solvers, a plot's exact
+  answer), and `EigenLettersTooLarge` keeps the matrix as the user typed it.
+- **`solve`'s "can't tell:" prefix** was a test on the words (`contains("can't")`); it is
+  `Cause::says_cant`, which the variant test holds to the words.
+- **Size:** a `Cause` is at most 32 bytes (a test), what the string and reason were.
+- **Listed:** `lang/cause/tests.rs` numbers every variant by an exhaustive `match` and has
+  an example of each, so a new one can't be forgotten.
+- `Stop` is exported from the crate root, so a test can match `solve_stationary3`'s.
+
+What the audit found and changed (the other words are byte for byte as they were):
+
+| Input | Was | Now |
+|---|---|---|
+| `x' = x^2+y^2+z^2, y' = x^2+y^2+z^2, z' = z` (one equilibrium) | fewer equations than unknowns: a curve of solutions | fewer equations than unknowns, which isn't solved here |
+| `x' = x^2+y^2, y' = (x^2+y^2)*(x+2)` (one equilibrium) | the resultant is 0: a curve of solutions | the resultant is 0: the equations have a factor in common |
+| `integrate(e^(x^2)/0)` | TooCostly: … past the Risch algorithm's bounds | OutsideScope: … it divides by zero |
+
+Left, and not certain or not this step's:
+
+- "a factor of both equations: a curve of solutions" and "an equation that holds
+  everywhere: a curve of solutions" claim more than is proven (x² + y² is one point;
+  `x' = 0*x, y' = 1` has none). Both lines are in `refusals/expected.txt` for inputs where
+  they are true.
+- "solve needs exact numbers (numeric roots are for later)": a range written in the call is
+  searched numerically now.
+- A `MathError` turned into a can't-tell is filed `OutsideScope`, though some are limits
+  ("the numbers got too big", from `cas/solve.rs`).
+- The Risch algorithm's `TooBig` also covers an integrand that reads as a rational function
+  after logs cancel (`1/(x^5 - x - 1 + ln(x^2) - 2*ln(x))`), where no bound was reached.
+- "two points that may be one" and "can't tell whether a point is where the function is
+  defined" may rest on a zero test nothing can settle (§4.4).
+- Not this type's: `integrate(x/0)` is found, `0.5*x^2/0`.
 
 ### 4.3 `Found` cannot say it was checked
 
@@ -570,7 +618,7 @@ The fence, so this stays a restructuring and not a rewrite:
 
 1. **`Cause` as one enum or one per area?** One enum is simpler to match and to print, and
    risks growing to ~40 variants. Leaning one, grouped by area with comments, because
-   `document` has to print all of them anyway.
+   `document` has to print all of them anyway. **Answered:** one enum ("4.2 as built").
 2. **Does `also_tried` (§5.2) show by default**, or behind the row's expansion? Leaning
    most-informative first, rest on request — four lines per refusal would make the display
    column unreadable.

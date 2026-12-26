@@ -23,6 +23,8 @@ pub enum Undecided {
     AtanOf(Box<Expr>),
     /// Another letter, a constant to the integral (decision 3: only rational constants).
     Letter(Var),
+    /// A quotient whose divisor is 0 everywhere: there is no function to integrate.
+    DivisionByZero,
     /// An approximate number (decision 7: a zero test on an f64 decides nothing).
     Approximate,
     /// A function none of the above.
@@ -81,6 +83,7 @@ impl Undecided {
             | Undecided::AtanOf(_)
             | Undecided::Letter(_)
             | Undecided::Approximate
+            | Undecided::DivisionByZero
             | Undecided::Function(_)
             | Undecided::Cancellation => Reason::OutsideScope,
         }
@@ -105,6 +108,7 @@ impl fmt::Display for Undecided {
             Undecided::Letter(a) => {
                 write!(f, "the letter {a} is a constant, and only rational constants are decided")
             }
+            Undecided::DivisionByZero => f.write_str("it divides by zero"),
             Undecided::Approximate => f.write_str("approximate numbers aren't decided, only exact ones"),
             Undecided::Function(name) => write!(f, "{} isn't one of ln, exp and atan", name.name()),
             Undecided::Relation => {

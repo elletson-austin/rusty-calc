@@ -87,6 +87,7 @@ fn examples() -> Vec<Cause> {
         Cause::Risch(Undecided::AtanOf(x())),
         Cause::Risch(Undecided::Letter(Var::literal("a"))),
         Cause::Risch(Undecided::Approximate),
+        Cause::Risch(Undecided::DivisionByZero),
         Cause::Risch(Undecided::Function(Unread::Piecewise)),
         Cause::Risch(Undecided::Relation),
         Cause::Risch(Undecided::Cancellation),

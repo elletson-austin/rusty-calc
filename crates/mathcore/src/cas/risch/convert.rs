@@ -138,6 +138,9 @@ impl Reader<'_> {
             Expr::Bin(BinOp::Pow, a, b) => self.power(a, b),
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.read(a)?, self.read(b)?);
+                if *op == BinOp::Div && b.is_zero() {
+                    return Err(Undecided::DivisionByZero.into());
+                }
                 Ok(bounded(match op {
                     BinOp::Add => a.checked_add(&b),
                     BinOp::Sub => a.checked_sub(&b),
@@ -463,6 +466,7 @@ fn constant(e: &Expr) -> Result<Rational, Undecided> {
                 BinOp::Add => Field::checked_add(&a, &b).ok_or(Undecided::TooBig),
                 BinOp::Sub => Field::checked_sub(&a, &b).ok_or(Undecided::TooBig),
                 BinOp::Mul => Field::checked_mul(&a, &b).ok_or(Undecided::TooBig),
+                BinOp::Div if b.is_zero() => Err(Undecided::DivisionByZero),
                 BinOp::Div => Field::checked_div(&a, &b).ok_or(Undecided::TooBig),
                 BinOp::Pow => a.power(whole(&b).ok_or_else(unknown)?).ok_or(Undecided::TooBig),
             }
