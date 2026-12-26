@@ -5912,3 +5912,38 @@ proptest_divided! { 4;
         prop_assert!((got - expected).abs() <= 1e-7 * (1.0 + expected.abs()), "{} → {}: {} vs {}", text, found, got, expected);
     }
 }
+
+// ---- roots made rational (cas/integrate/radicals.rs) ----
+
+proptest_divided! { 4;
+    /// A rational function of the root of a quotient of lines, and of x², over the root of a
+    /// quadratic: what is found differentiates back to itself.
+    #[test]
+    fn rationalized_roots_differentiate_back(
+        a in -3i32..=3, b in -3i32..=3, c in -2i32..=2, d in -3i32..=3,
+        p in -3i32..=3, q in 1i32..=3, form in 0usize..5, x in -3.0f64..3.0,
+    ) {
+        if c == 0 && d == 0 {
+            return Ok(()); // a division by 0
+        }
+        let root = format!("sqrt((({a})*x + ({b}))/(({c})*x + ({d})))");
+        let text = match form {
+            0 => root,
+            1 => format!("1/({q} + {root})"),
+            2 => format!("(x + ({p}))/({q} + {root})"),
+            3 => format!("1/((x^2 + {q})*sqrt(({a})*x^2 + ({b})))"),
+            _ => format!("(x^2 + ({p}))/((x^2 + {q})*sqrt(({a})*x^2 + ({b})))"),
+        };
+        let Ok(f) = parse(&text) else { return Ok(()) };
+        let Ok(found) = mathcore::antiderivative(&f, "x") else { return Ok(()) };
+        let found = found.result;
+        let expected = compile(&f, &["x"]).unwrap().eval(&[x]);
+        let got = compile(&diff(&found, "x").unwrap(), &["x"]).unwrap().eval(&[x]);
+        // near the ends of the domain the answer's terms are huge and cancel
+        let near = compile(&f, &["x"]).unwrap().eval(&[x + 0.02]) + compile(&f, &["x"]).unwrap().eval(&[x - 0.02]);
+        if !(expected.is_finite() && near.is_finite() && expected.abs() < 30.0) {
+            return Ok(()); // outside the domain, or beside its end
+        }
+        prop_assert!((got - expected).abs() <= 1e-5 * (1.0 + expected.abs()), "{} → {}: {} vs {}", text, found, got, expected);
+    }
+}

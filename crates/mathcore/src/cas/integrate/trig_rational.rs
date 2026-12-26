@@ -88,7 +88,19 @@ pub(super) fn trig_rational(e: &Expr, x: &str, name: &str) -> Option<InT> {
     let scale = scale.checked_mul(&sign)?.checked_div(&a)?;
     let angle = match &t {
         Expr::Call(Func::Tan, v) => Some((**v).clone()),
-        _ => None,
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => None,
     };
     Some(InT { integrand, degree, scale, t, angle })
 }
@@ -143,7 +155,39 @@ fn trig_call(f: Func, u: &Expr, x: &str, angle: &mut Option<Expr>) -> Option<Rat
         Func::Cot => (c, s),
         Func::Sec => (one, c),
         Func::Csc => (one, s),
-        _ => return None,
+        Func::Asin
+        | Func::Acos
+        | Func::Atan
+        | Func::Sinh
+        | Func::Cosh
+        | Func::Tanh
+        | Func::Asinh
+        | Func::Acosh
+        | Func::Atanh
+        | Func::Asec
+        | Func::Acsc
+        | Func::Acot
+        | Func::Sech
+        | Func::Csch
+        | Func::Coth
+        | Func::Asech
+        | Func::Acsch
+        | Func::Acoth
+        | Func::Exp
+        | Func::Log
+        | Func::Ln
+        | Func::Sqrt
+        | Func::Cbrt
+        | Func::Abs
+        | Func::Floor
+        | Func::Ceil
+        | Func::Sign
+        | Func::Gamma
+        | Func::Lgamma
+        | Func::Digamma
+        | Func::Factorial
+        | Func::Erf
+        | Func::Erfc => return None,
     };
     Some(Ratio { top, bottom })
 }

@@ -2833,3 +2833,49 @@ fn closed_forms_at_the_bounds() {
         let _ = on_small_stack(60, move || parse(&line).is_ok());
     }
 }
+
+// ---- roots made rational (cas/integrate/radicals.rs) ----
+
+#[test]
+fn rationalized_roots_at_the_bounds() {
+    // found or not, on a 1 MB stack: large indices, powers and coefficients
+    for text in [
+        "1/(x^(1/3) + x^(1/4))",
+        "1/(x^(1/12) + 1)",
+        "x^24/(1 + sqrt(x))",
+        "1/(1 + sqrt((10^100*x + 1)/(x - 10^200)))",
+        "1/((x^2 + 1)^12*sqrt(x^2 + 4))",
+        "x^22/sqrt(x^2 + 4)^23",
+        "sqrt(1 + e^(24x))/(e^x + 1)",
+    ] {
+        let line = format!("integrate({text}, x)");
+        let _ = on_small_stack(60, move || {
+            let found = parse(&line).ok()?;
+            diff(&found, "x").ok().map(|d| size(&d))
+        });
+    }
+    for text in [
+        "1/(x^(1/13) + 1)",
+        "1/(x^(1/5) + x^(1/7))",
+        "(1 + sqrt(x))^1000000",
+        "1/(x^1000000 + sqrt(x))",
+        "1/((x^2 + 1)^1000000*sqrt(x^2 + 4))",
+    ] {
+        let line = format!("integrate({text}, x)");
+        let refused = on_small_stack(60, move || parse(&line).is_err());
+        assert!(refused, "{text}");
+    }
+    // the deepest nest of roots, and a long sum of them
+    let nest = deepest_accepted(|n| {
+        let mut text = "x".to_string();
+        for _ in 0..n {
+            text = format!("sqrt(1 + {text})");
+        }
+        text
+    });
+    let sum = deepest_accepted(|n| format!("1/({})", vec!["sqrt(x)"; n].join(" + 1/")));
+    for text in [nest, sum] {
+        let line = format!("integrate({text}, x)");
+        let _ = on_small_stack(60, move || parse(&line).is_ok());
+    }
+}

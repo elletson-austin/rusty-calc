@@ -29,7 +29,19 @@ pub(super) fn exp_wave(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
             Expr::Call(func @ (Func::Sin | Func::Cos), v) if *k == 1 => {
                 wave.replace((*func, v.as_ref())).is_none().then_some(())?;
             }
-            _ => rest.push(power_of(f.clone(), *k)),
+            Expr::Num(_)
+            | Expr::Const(_)
+            | Expr::Var(_)
+            | Expr::Neg(_)
+            | Expr::Bin(..)
+            | Expr::Call(..)
+            | Expr::Call2(..)
+            | Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Sum { .. }
+            | Expr::Piecewise { .. }
+            | Expr::Guarded(..) => rest.push(power_of(f.clone(), *k)),
         }
     }
     let (u, (func, v)) = (exponential?, wave?);
@@ -109,7 +121,19 @@ pub(super) fn wave_of_log(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
             Expr::Call(func @ (Func::Sin | Func::Cos), v) if *k == 1 => {
                 wave.replace((*func, v.as_ref())).is_none().then_some(())?;
             }
-            _ => rest.push((f, *k)),
+            Expr::Num(_)
+            | Expr::Const(_)
+            | Expr::Var(_)
+            | Expr::Neg(_)
+            | Expr::Bin(..)
+            | Expr::Call(..)
+            | Expr::Call2(..)
+            | Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Sum { .. }
+            | Expr::Piecewise { .. }
+            | Expr::Guarded(..) => rest.push((f, *k)),
         }
     }
     let (func, v) = wave?;
@@ -132,9 +156,33 @@ pub(super) fn wave_of_log(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
         let (base, power) = match f {
             Expr::Bin(BinOp::Pow, base, q) => match &**q {
                 Expr::Num(Number::Exact(q)) => (&**base, q.clone()),
-                _ => return None,
+                Expr::Num(_)
+                | Expr::Const(_)
+                | Expr::Var(_)
+                | Expr::Neg(_)
+                | Expr::Bin(..)
+                | Expr::Call(..)
+                | Expr::Call2(..)
+                | Expr::Diff(..)
+                | Expr::Integrate { .. }
+                | Expr::RootSum { .. }
+                | Expr::Sum { .. }
+                | Expr::Piecewise { .. }
+                | Expr::Guarded(..) => return None,
             },
-            _ => (f, Rational::ONE),
+            Expr::Num(_)
+            | Expr::Const(_)
+            | Expr::Var(_)
+            | Expr::Neg(_)
+            | Expr::Bin(..)
+            | Expr::Call(..)
+            | Expr::Call2(..)
+            | Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Sum { .. }
+            | Expr::Piecewise { .. }
+            | Expr::Guarded(..) => (f, Rational::ONE),
         };
         let (a2, c2) = linear(base, x)?;
         let multiple = a2.checked_div(&a)?;
@@ -194,7 +242,41 @@ pub(super) fn inverse_power(factors: &[Factor], x: &str) -> Option<(Expr, Step)>
         Func::Acos => (root(Expr::bin(BinOp::Sub, Expr::int(1), square)), [1, -1, -1, 1]),
         Func::Asinh => (root(add(square, Expr::int(1))), [1, -1, 1, -1]),
         Func::Acosh => (root(Expr::bin(BinOp::Sub, square, Expr::int(1))), [1, -1, 1, -1]),
-        _ => return None,
+        Func::Sin
+        | Func::Cos
+        | Func::Tan
+        | Func::Atan
+        | Func::Sinh
+        | Func::Cosh
+        | Func::Tanh
+        | Func::Atanh
+        | Func::Sec
+        | Func::Csc
+        | Func::Cot
+        | Func::Asec
+        | Func::Acsc
+        | Func::Acot
+        | Func::Sech
+        | Func::Csch
+        | Func::Coth
+        | Func::Asech
+        | Func::Acsch
+        | Func::Acoth
+        | Func::Exp
+        | Func::Log
+        | Func::Ln
+        | Func::Sqrt
+        | Func::Cbrt
+        | Func::Abs
+        | Func::Floor
+        | Func::Ceil
+        | Func::Sign
+        | Func::Gamma
+        | Func::Lgamma
+        | Func::Digamma
+        | Func::Factorial
+        | Func::Erf
+        | Func::Erfc => return None,
     };
     let mut falling = Rational::ONE;
     let mut terms = Vec::new();

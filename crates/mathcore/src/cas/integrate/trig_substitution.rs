@@ -30,20 +30,20 @@ pub(super) fn trig_substitution(factors: &[Factor], x: &str) -> Option<(Expr, St
 }
 
 /// The integrand as √scale·R·√radicand^half.
-struct Read {
+pub(super) struct Read {
     /// The radicand as written (multiplied out).
-    radicand: Expr,
+    pub(super) radicand: Expr,
     /// Its coefficients, when they're numbers.
-    quadratic: Option<Poly>,
+    pub(super) quadratic: Option<Poly>,
     /// The odd power of the root.
-    half: i64,
-    scale: Rational,
+    pub(super) half: i64,
+    pub(super) scale: Rational,
     /// The factors that aren't roots.
-    rest: Vec<Factor>,
+    pub(super) rest: Vec<Factor>,
 }
 
 /// The factors as one root's odd power times the rest.
-fn read(factors: &[Factor], x: &str) -> Option<Read> {
+pub(super) fn read(factors: &[Factor], x: &str) -> Option<Read> {
     let limit = i64::try_from(MAX_TRIG_SUBSTITUTION_DEGREE).ok()?;
     let mut first: Option<(Expr, Option<Poly>)> = None;
     let (mut half, mut scale, mut rest) = (0_i64, Rational::ONE, Vec::new());

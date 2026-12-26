@@ -1203,7 +1203,7 @@ fn trig_substitution_refuses_what_it_cannot() {
     // a quadratic below that's neither linear nor the root's, a quartic under the root, a
     // letter beside another factor, and past the degree
     for text in [
-        "1/((x^2+1)*sqrt(x^2+4))",
+        "1/((x^2+x+1)*sqrt(x^2+4))",
         "sqrt(1-x^4)",
         "sqrt(a^2-x^2)/(x-1)",
         "sqrt(x^2-a)",
@@ -1379,4 +1379,58 @@ fn polynomials_times_exponentials_and_waves() {
         1e-12,
         1e-12,
     );
+}
+
+// ---- roots made rational (cas/integrate/radicals.rs) ----
+
+#[test]
+fn roots_of_a_quotient_of_lines() {
+    let found = integral_on_both_sides;
+    assert_eq!(found("sqrt((1 - x)/(1 + x))"), "asin(x) + sqrt(-x^2 + 1)");
+    assert_eq!(found("sqrt((2 + 3x)/(2 - 3x))"), "2*asin(3*x/2)/3 - sqrt(-x^2 + 4/9)");
+    assert_eq!(
+        found("1/(x^(1/2) + x^(1/3))"),
+        "-6*ln(abs(x^(1/6) + 1)) + 2*(x^(1/6))^3 - 3*(x^(1/6))^2 + 6*x^(1/6)"
+    );
+    assert_eq!(found("1/(1 + sqrt(x))"), "-2*(ln(abs(sqrt(x) + 1)) - sqrt(x))");
+    assert_eq!(found("1/(x + cbrt(x))"), "3*ln(abs(cbrt(x)^2 + 1))/2");
+    assert_eq!(
+        found("sqrt(1 + e^x)"),
+        "ln(abs(sqrt(e^x + 1) - 1)) - ln(abs(sqrt(e^x + 1) + 1)) + 2*sqrt(e^x + 1)"
+    );
+    for f in [
+        "sqrt((x + 1)/(x - 1))",
+        "sqrt((2x + 1)/(x + 3))",
+        "cbrt((x + 1)/(x - 1))",
+        "1/(sqrt(x) - x^(1/4))",
+        "sqrt(x)/(1 + cbrt(x))",
+        "1/sqrt(1 + e^x)",
+        "sqrt(e^(2x) - 1)",
+        "1/(1 + sqrt(1 + e^x))",
+        "x/(1 + sqrt(x + 1))",
+        "sqrt(x)/(x^2 + 1)",
+        "1/(2 + sqrt(3 - 2x))",
+    ] {
+        let _ = found(f); // only the check matters
+    }
+    // (not against quadrature, which is slow to converge where the slope is infinite)
+    let f = p("sqrt((1 - x)/(1 + x))");
+    let exact = mathcore::definite(&f, "x", &p("0"), &p("1")).into_found().unwrap();
+    assert_close(compile(&exact, &[]).unwrap().eval(&[]), std::f64::consts::FRAC_PI_2 - 1.0, 1e-12, 1e-12);
+}
+
+#[test]
+fn an_even_function_over_the_root_of_a_quadratic() {
+    let found = integral_on_both_sides;
+    assert_eq!(found("1/((x^2 + 1)*sqrt(x^2 + 4))"), "atan(x*sqrt(3)/sqrt(x^2 + 4))*sqrt(3)/3");
+    assert_eq!(found("1/((x^2 + 4)*sqrt(1 - x^2))"), "atan(x*sqrt(5)/(2*sqrt(-x^2 + 1)))*sqrt(5)/10");
+    for f in [
+        "1/((x^2 + 1)*sqrt(x^2 - 4))",
+        "x^2/((x^2 + 1)*sqrt(2 - x^2))",
+        "1/((x^2 + 1)^2*sqrt(x^2 + 4))",
+        "sqrt(x^2 + 4)/(x^2 + 1)",
+        "1/((2x^2 + 3)*sqrt(5 - 3x^2))",
+    ] {
+        let _ = found(f);
+    }
 }

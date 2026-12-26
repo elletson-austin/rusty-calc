@@ -18,6 +18,7 @@
 //! ∫ asin²x, sin(ln x), P·e^(ax)·sin bx   closed forms (`closed_forms`)
 //! ∫ R(sin, cos)           one angle: t = cos, sin, tan or tan(u/2) (`trig_rational`)
 //! ∫ R·√(quadratic)^h      trig substitution, h odd (`trig_substitution`)
+//! ∫ R(x, roots)           t = the root, or x/√(ax² + k) (`radicals`)
 //! ∫ p/q, any              the Risch algorithm's rational case (I3c, `risch::rational`)
 //! ```
 //!
@@ -34,6 +35,7 @@
 mod closed_forms;
 mod definite;
 mod one_base;
+mod radicals;
 mod steps;
 mod substitution;
 mod trig_rational;
@@ -42,6 +44,7 @@ mod trig_substitution;
 use closed_forms::{exp_wave, inverse_power, wave_of_log};
 pub use definite::definite;
 use one_base::{cbrt_power_rule, linear_root, one_base};
+use radicals::{Rationalized, over_an_even_quadratic, root_of_opposite_lines, roots_of_a_quotient};
 pub use steps::Step;
 use substitution::{candidates, replace, written_in};
 use trig_rational::trig_rational;
@@ -81,7 +84,7 @@ const MAX_SUBSTITUTIONS: usize = 24;
 /// minutes in debug at nine; across the tests, integrals that are found spend at most 3 600.
 const MAX_SUBSTITUTION_WORK: usize = 10_000;
 
-/// The largest degree in t of a `trig_rational` integrand that every method is tried on.
+/// The largest degree of a substitution's function of t that every method is tried on.
 const SMALL_IN_T: usize = 6;
 
 /// An antiderivative and how it was found.
@@ -297,6 +300,12 @@ impl Integrator {
         if let Some(found) = self.attempt(|_| trig_substitution(factors, x)) {
             return Some(found);
         }
+        if let Some(found) = self.attempt(|_| root_of_opposite_lines(factors, x)) {
+            return Some(found);
+        }
+        if let Some(found) = self.attempt(|work| work.radicals(factors, &whole, x)) {
+            return Some(found);
+        }
         if !self.risch {
             return None;
         }
@@ -312,17 +321,9 @@ impl Integrator {
     /// A rational function of one angle's sine and cosine, by `trig_rational`: a rational
     /// function of t, integrated in t.
     fn trig_rational(&mut self, whole: &Expr, x: &str) -> Option<(Expr, Step)> {
-        let mut taken = free_vars(whole);
-        taken.insert(x.to_string());
-        let name = fresh_name(&taken).ok()?;
+        let name = unused_name(whole, x)?;
         let found = trig_rational(whole, x, name.as_str())?;
-        // the methods' answers read better, but their search (u-substitution above all)
-        // costs seconds on a large function of t, which the rational case alone takes
-        let integral = if found.degree <= SMALL_IN_T {
-            self.integrate_or_risch(&found.integrand, name.as_str())?
-        } else {
-            integrate_rational(&found.integrand, name.as_str())?
-        };
+        let integral = self.in_t(&found.integrand, found.degree, name.as_str())?;
         let integral = match &found.angle {
             // simplified first: the table writes atan((2t + 0)/2)
             Some(v) => {
@@ -334,6 +335,28 @@ impl Integrator {
         let back = substitute(&integral, name.as_str(), &found.t).ok()?;
         let result = if found.scale == Rational::ONE { back } else { mul(rational(found.scale), back) };
         Some((result, Step::TrigRational { t: found.t }))
+    }
+
+    /// Roots made rational by `radicals`, integrated in t.
+    fn radicals(&mut self, factors: &[Factor], whole: &Expr, x: &str) -> Option<(Expr, Step)> {
+        let name = unused_name(whole, x)?;
+        let Rationalized { integrand, degree, t } = roots_of_a_quotient(whole, x, name.as_str())
+            .or_else(|| over_an_even_quadratic(factors, x, name.as_str()))?;
+        let integral = self.in_t(&integrand, degree, name.as_str())?;
+        let back = substitute(&integral, name.as_str(), &t).ok()?;
+        Some((back, Step::Substitution { u: t }))
+    }
+
+    /// ∫ of a substitution's rational function of t, `degree` the higher of its degrees.
+    /// Every method's answers read better than the rational case's, but their search
+    /// (u-substitution above all) costs seconds on a large function, which the rational
+    /// case alone takes.
+    fn in_t(&mut self, integrand: &Expr, degree: usize, t: &str) -> Option<Expr> {
+        if degree <= SMALL_IN_T {
+            self.integrate_or_risch(integrand, t)
+        } else {
+            integrate_rational(integrand, t)
+        }
     }
 
     /// `method`, keeping the steps it recorded only if it succeeds, and one level deeper.
@@ -486,6 +509,13 @@ impl Integrator {
         }
         terms.into_iter().reduce(add)
     }
+}
+
+/// A name that neither `e` nor x uses.
+fn unused_name(e: &Expr, x: &str) -> Option<Var> {
+    let mut taken = free_vars(e);
+    taken.insert(x.to_string());
+    fresh_name(&taken).ok()
 }
 
 /// `trig_integrals::trig_sum` as a method, when `parts_only` only where a polynomial
