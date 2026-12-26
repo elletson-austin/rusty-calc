@@ -91,6 +91,9 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
    - what was built, with example inputs and outputs
    - the choices it made
    - each gate's result, with test counts
+   - for a change to `integrate`, `solve` or `simplify`: the time old against new, on random
+     inputs, the unanswered ones too (round 31: the improper integrals passed every test and
+     made the unanswered ones 12 times slower; only the coordinator's comparison showed it)
    - suggested lines for ROADMAP, Todos and CLAUDE.md
    - open questions
 
