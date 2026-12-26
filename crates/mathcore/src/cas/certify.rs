@@ -16,8 +16,7 @@
 //! root is where the numerator is 0 *and* the denominator isn't), a polynomial is replaced by
 //! its square-free part (same roots, all simple, so it is always decided). Boxes that stay
 //! undecided (a root of even order, a pole, a root at the edge of a domain, an interval of
-//! roots) make
-//! the whole search "can't tell": `roots_in` never claims part of a range.
+//! roots) make the whole search "can't tell": `roots_in` never claims part of a range.
 //!
 //! Bounded: at most `MAX_BOXES` boxes and `MAX_WORK` units of evaluation, trees of at most
 //! `MAX_NODES` nodes and `enclose::MAX_SERIES` series, boxes no narrower than 2^-`MIN_BITS`
