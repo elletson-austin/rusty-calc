@@ -305,3 +305,29 @@ fn a_kept_exact_answer_is_the_one_worked_out_afresh() {
     }
     assert_eq!(kept(&doc, 1), first);
 }
+
+#[test]
+fn long_points_and_eigenvalues_have_decimals_beside_them() {
+    let session = run(&[]);
+    let lines = printed(&session, "equilibria(x' = y, y' = x^3 - 3*x + 1)");
+    assert_eq!(
+        lines[1],
+        "(x, y) = (2*cos(8*pi/9), 0) ≈ (-1.87939, 0): saddle; λ = -sqrt(12*cos(8*pi/9)^2 - 3), sqrt(12*cos(8*pi/9)^2 - 3) ≈ -2.75613, 2.75613"
+    );
+    // short points have none, their long eigenvalues do
+    let lines = printed(&session, "equilibria(x' = y, y' = x^2 - 2 - y)");
+    assert_eq!(
+        lines[1..],
+        [
+            "(x, y) = (-sqrt(2), 0): stable spiral; λ ≈ -0.5 ± 1.60575i",
+            "(x, y) = (sqrt(2), 0): saddle; λ = -(sqrt(8*sqrt(2) + 1) + 1)/2, (sqrt(8*sqrt(2) + 1) - 1)/2 ≈ -2.25454, 1.25454",
+        ]
+    );
+    // the line under a system keeps its decimals with its list
+    let (doc, ids) = doc_of(&[(0, "x' = y, y' = x^3 - 3*x + 1"), (1, "equilibria")]);
+    let Some(Display::Shown(shown)) = doc.display_of(ids[1]) else { panic!("a list") };
+    let Some(Worked::Equilibria(EquilibriaList::Exact { about, .. })) = &shown.result else {
+        panic!("exact")
+    };
+    assert_eq!(about[0].at, Some(vec!["-1.87939".to_string(), "0".to_string()]));
+}

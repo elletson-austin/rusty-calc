@@ -5705,3 +5705,27 @@ fn domain_part() -> impl Strategy<Value = String> {
         _ => format!("ln({k} - x)"),
     })
 }
+
+proptest! {
+    /// The decimals beside an exact critical point are its coordinates, worked out in floating
+    /// point, to six digits; a short point has none.
+    #[test]
+    fn decimals_beside_a_points_coordinates_are_its_coordinates(
+        c in (-19i64..20, 10i64..13),
+        d in (-9i64..10, 1i64..8),
+    ) {
+        let text = format!("z = x^4/4 - 3*x^2/2 + ({}/{})*x + y^2/2 - ({}/{})*y", c.0, c.1, d.0, d.1);
+        let search = mathcore::CriticalSurface::new(&mathcore::parse_equation(&text).unwrap()).unwrap();
+        let found = search.exact().unwrap().into_found().unwrap();
+        for point in &found.points {
+            let long = point.at.iter().any(|e| mathcore::size(e) >= 8);
+            let decimals = mathcore::long_decimals(&point.at);
+            prop_assert_eq!(decimals.is_some(), long, "{}: {:?}", text, point.at);
+            for (exact, decimal) in point.at.iter().zip(decimals.unwrap_or_default()) {
+                let value = compile(exact, &[]).unwrap().eval(&[]);
+                let printed: f64 = decimal.parse().unwrap();
+                prop_assert!((printed - value).abs() <= 6e-6 * value.abs() + 1e-12, "{exact} = {value}, not {decimal}");
+            }
+        }
+    }
+}

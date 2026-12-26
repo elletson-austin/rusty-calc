@@ -193,3 +193,13 @@ fn extrema_answers_three_variables() {
         Some(true)
     );
 }
+
+#[test]
+fn a_long_point_its_value_and_lambda_have_decimals_beside_them() {
+    let session = Session::default();
+    let lines = printed(&session, "extrema(y*(x^4/4 - 3*x^2/2 + x) + y^2, y = 1)");
+    assert_eq!(
+        lines[1],
+        "(x, y) = (2*cos(8*pi/9), 1) ≈ (-1.87939, 1), z = 4*cos(8*pi/9)^4 - 6*cos(8*pi/9)^2 + 2*cos(8*pi/9) + 1 ≈ -3.05861, λ = 2*(2*sin(8*pi/9)^4 - sin(8*pi/9)^2 + cos(8*pi/9)) ≈ -2.05861: min"
+    );
+}

@@ -2676,3 +2676,24 @@ fn proving_roots_over_many_domain_edges_is_bounded() {
         });
     }
 }
+
+#[test]
+fn a_familys_members_in_a_huge_box_are_bounded_on_half_the_stack() {
+    // one index for each of three coordinates, one shared by two, boxes past what floating
+    // point tells apart
+    let cases = ["sin(x)*sin(y)", "sin(x + y)", "sin(x/1000000)*cos(1000000*y)"];
+    for text in cases {
+        on_stack(1 << 19, 30, move || {
+            let surface = parse_equation(&format!("z = {text}")).unwrap();
+            let search = mathcore::CriticalSurface::new(&surface).unwrap();
+            let Some(found) = search.exact().ok().and_then(mathcore::Verdict::into_found) else { return };
+            for far in [1e3, 1e12, 1e300] {
+                for range in [(far, far + 10.0), (-far, far)] {
+                    if let Ok((drawn, _)) = search.exact_in_window(&found, range, range) {
+                        assert!(drawn.len() <= mathcore::MAX_WINDOW_POINTS);
+                    }
+                }
+            }
+        });
+    }
+}

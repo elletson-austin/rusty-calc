@@ -206,3 +206,40 @@ fn critical_answers_a_function_of_three_variables() {
     assert!(lines[0].ends_with("-10 ≤ z ≤ 10, approximate:"), "{lines:?}");
     assert!(lines[1].starts_with("(x, y, z) ≈ ("), "{lines:?}");
 }
+
+#[test]
+fn a_long_point_and_its_value_have_decimals_beside_them() {
+    let session = run(&[]);
+    let lines = printed(&session, "critical(x^4/4 - 3*x^2/2 + x + y^2)");
+    assert_eq!(
+        lines[1],
+        "(x, y) = (2*cos(8*pi/9), 0) ≈ (-1.87939, 0), z = 4*cos(8*pi/9)^4 - 6*cos(8*pi/9)^2 + 2*cos(8*pi/9) ≈ -4.05861: min"
+    );
+    // a fraction beside a long coordinate is a decimal too; a short coordinate or value none
+    let lines = printed(&session, "critical(x^3/3 - 2^(1/3)*x + y^2/2 - y/3)");
+    assert_eq!(
+        lines[1],
+        "(x, y) = (-sqrt(2^(1/3)), 1/3), z = -sqrt(2^(1/3))^3/3 + sqrt(2^(1/3))*2^(1/3) - 1/18 ≈ 0.887253: saddle"
+    );
+    let lines = printed(&session, "critical(x^4/4 - 3*x^2/2 + x + y^2/2 - y/3 + z^2)");
+    assert!(
+        lines[1].starts_with("(x, y, z) = (2*cos(8*pi/9), 1/3, 0) ≈ (-1.87939, 0.333333, 0), f = "),
+        "{}",
+        lines[1]
+    );
+}
+
+/// A family's members to draw are chosen from the view or the box, however far out.
+#[test]
+fn a_family_far_from_the_origin_shows_its_points() {
+    let surface = mathcore::parse_equation("z = sin(x)*sin(y)").unwrap();
+    let search = mathcore::CriticalSurface::new(&surface).unwrap();
+    let found = search.exact().unwrap().into_found().unwrap();
+    let (drawn, cut) = search.exact_in_window(&found, (1000.0, 1010.0), (-10.0, 10.0)).unwrap();
+    // x = πm (319…321) with y = πk (−3…3), and x = π/2 + πm (318…320) with y = π/2 + πk (−3…2)
+    assert_eq!((drawn.len(), cut), (3 * 7 + 3 * 6, false));
+    assert!(drawn.iter().all(|p| (1000.0..=1010.0).contains(&p.at[0])), "{drawn:?}");
+    // so far out that there are more than are shown
+    let (drawn, cut) = search.exact_in_window(&found, (0.0, 1e9), (-10.0, 10.0)).unwrap();
+    assert_eq!((drawn.len(), cut), (mathcore::MAX_WINDOW_POINTS, true));
+}

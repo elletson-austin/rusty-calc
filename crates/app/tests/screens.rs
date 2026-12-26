@@ -1863,7 +1863,9 @@ fn critical_and_extrema_rows_in_space() {
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let scene = ["view 3d", "range x -3 3", "range y -3 3", "range z -3 3"];
-        let file = "f(x, y, z) = x^3 - 3x + y^2 + z^2\ncritical(f) color #ff8800\n";
+        // the second row's points are long, so their decimals are beside them
+        let file = "f(x, y, z) = x^3 - 3x + y^2 + z^2\ncritical(f) color #ff8800\n\
+                    critical(x^4/4 - 3x^2/2 + x + y^2 + z^2)\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         run(&mut harness, &scene);
         let critical = shot(&mut harness, "3d_critical_row", scale);
@@ -1922,7 +1924,8 @@ fn a_long_solve_answer_wraps() {
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "solve(cos(t) = t/10, t)\nsolve(x^4 - 10x^2 + 1 = 0, x)\n\
-                    solve(u*v = 1, u + v = 3, u, v)\nu' = v, v' = cos(u) - u/10\n    equilibria\n";
+                    solve(u*v = 1, u + v = 3, u, v)\nu' = v, v' = cos(u) - u/10\n    equilibria\n\
+                    solve((x^3 - 3x + 1)*a = 0, x)\np' = q, q' = p^3 - 3p + 1\n    equilibria\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         run(&mut harness, &["view xy"]);
         shot(&mut harness, "editor_long_solve_wraps", scale);
