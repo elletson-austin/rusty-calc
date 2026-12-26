@@ -96,7 +96,7 @@ fn a_root_must_be_where_the_function_is() {
 
 #[test]
 fn what_cannot_be_enclosed_is_said() {
-    for f in ["floor(x) - 2", "gamma(x) - 2", "cbrt(x) - 1", "min(x, 1)"] {
+    for f in ["floor(x) - 2", "gamma(x) - 2", "erf(x) - 1/2", "polygamma(1, x) - 1"] {
         assert!(count(f, "-5", "5").is_err(), "{f}");
     }
 }
@@ -110,8 +110,6 @@ fn what_is_shown_says_all_only_when_proven() {
     );
     assert_eq!(shown("solve(ln(-1 - x^2) = x, x, -5, 5)"), "no roots in -5 ≤ x ≤ 5");
     assert!(shown("solve(tan(x) = x, x, -6, 6)").starts_with("roots found in"));
-    // the edge of ln's domain inside the range
-    assert!(shown("solve(ln(x) = cos(x), x, -10, 10)").starts_with("roots found in"));
     assert!(shown("solve(ln(x) = cos(x), x, 0.1, 10)").starts_with("all the roots in"));
     // the range's end is the nearest float to pi, not pi
     assert!(!shown("solve(sin(x) = x - pi, x, 0, pi)").starts_with("all"));
@@ -122,4 +120,61 @@ fn a_root_the_search_missed_is_added() {
     // two roots 2^-40 apart: one float root, two proven boxes
     let text = shown("solve((cos(x) - x)*(cos(x) - x - 1/2^40) = 0, x, -5, 5)");
     assert!(text.starts_with("all the roots in") && text.matches("x ≈").count() == 2, "{text}");
+}
+
+/// "all the roots", and how many.
+fn all_of(text: &str) -> usize {
+    let said = shown(text);
+    assert!(said.starts_with("all the roots in"), "{text}: {said}");
+    said.matches("x ≈").count()
+}
+
+#[test]
+fn a_domain_may_end_inside_the_range() {
+    assert_eq!(
+        shown("solve(sqrt(x) = cos(x), x, -10, 10)"),
+        "all the roots in -10 ≤ x ≤ 10, approximate: x ≈ 0.6417143709"
+    );
+    assert_eq!(
+        shown("solve(ln(x) = cos(x), x, -10, 10)"),
+        "all the roots in -10 ≤ x ≤ 10, approximate: x ≈ 1.302964001"
+    );
+    assert_eq!(all_of("solve(ln(x) = x - 2, x, -5, 5)"), 2);
+    assert_eq!(all_of("solve(x^x = 2, x, -5, 5)"), 1);
+    // the derivative is infinite at both edges
+    assert_eq!(all_of("solve(sqrt(4 - x^2) = e^x/2, x, -10, 10)"), 2);
+    assert_eq!(all_of("solve(x^(3/2) = cos(x), x, -10, 10)"), 1);
+    assert_eq!(all_of("solve(x*ln(x) = 1, x, -5, 5)"), 1);
+    assert_eq!(all_of("solve(asin(x) = 1 - x, x, -5, 5)"), 1);
+    assert_eq!(all_of("solve(acos(x) = x, x, -5, 5)"), 1);
+    assert_eq!(all_of("solve(sqrt(x - 1)*ln(5 - x) = cos(x), x, -10, 10)"), 2);
+    // the range starts at the edge
+    assert_eq!(all_of("solve(sqrt(x) = cos(x), x, 0, 10)"), 1);
+    // a root of the factor outside the domain isn't one
+    assert_eq!(count("(x + 3)*(x - 2)*(sqrt(x) + 1)", "-5", "5"), Ok(1));
+    assert_eq!(count("(x + 3)*(x - 2)/sqrt(x)", "-5", "5"), Ok(1));
+    assert_eq!(count("sqrt(x - 1) + 1", "-5", "5"), Ok(0));
+}
+
+#[test]
+fn a_root_at_the_edge_of_a_domain_is_never_claimed_complete() {
+    for f in ["sqrt(x) - x*cos(x)", "sqrt(x)*(x - 2)", "(x - 2)*sqrt(x - 2)", "asin(x) - pi/2", "acos(x)"] {
+        let why = count(f, "-5", "5").unwrap_err();
+        assert!(why.contains("edge"), "{f}: {why}");
+    }
+    // x^x has a value at some points of the negative half only
+    assert!(shown("solve(x^x = 1/4, x, -5, 5)").starts_with("roots found in"));
+    // ln x + 1/x is -∞ + ∞ to intervals beside 0
+    assert!(shown("solve(ln(x) + 1/x = 3, x, -10, 10)").starts_with("roots found in"));
+}
+
+#[test]
+fn cube_roots_and_steps() {
+    assert_eq!(all_of("solve(cbrt(x) = cos(x), x, -10, 10)"), 1);
+    assert_eq!(all_of("solve(floor(x) = 10*x + 1/3, x, -5, 5)"), 1);
+    assert_eq!(all_of("solve(ceil(x) = 10*x - 1/3, x, -5, 5)"), 1);
+    assert_eq!(all_of("solve(sign(x) = 3*x - 5 + cos(x)/9, x, -5, 5)"), 1);
+    // a jump from one side of 0 to the other is not a root, and not claimed either way
+    assert!(count("floor(x) - x + 1/2", "-2", "2").is_err());
+    assert!(count("sign(x)", "-2", "2").is_err());
 }

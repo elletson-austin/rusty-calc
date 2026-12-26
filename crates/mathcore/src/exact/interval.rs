@@ -106,6 +106,19 @@ impl Interval {
     }
 
     /// Whether no whole number is in it: the largest one that isn't over `hi` is under `lo`.
+    /// ⌊a⌋: the whole numbers below the two ends (it jumps between them).
+    #[must_use]
+    pub fn floor(&self) -> Option<Interval> {
+        Interval::new(self.lo.floor()?.into(), self.hi.floor()?.into())
+    }
+
+    /// sign(a): −1, 0 or 1 at each end.
+    #[must_use]
+    pub fn signs(&self) -> Interval {
+        let of = |q: &Rational| Rational::integer(q.signum().into());
+        Interval { lo: of(&self.lo), hi: of(&self.hi) }
+    }
+
     #[must_use]
     pub fn holds_no_whole_number(&self) -> bool {
         self.hi.floor().is_some_and(|whole| Rational::from(whole) < self.lo)
@@ -308,6 +321,25 @@ impl Precision {
         let (lower, _) = self.sqrt_bounds(&a.lo)?;
         let (_, upper) = self.sqrt_bounds(&a.hi)?;
         self.made(&lower, &upper)
+    }
+
+    /// ∛q = ±e^(ln|q| / 3), and ∛0 = 0.
+    fn cbrt_point(self, q: &Rational) -> Option<Interval> {
+        if q.is_zero() {
+            return Some(Interval::point(Rational::ZERO));
+        }
+        if q.signum() < 0 {
+            return Some(self.cbrt_point(&-q)?.neg());
+        }
+        let w = self.finer(GUARD_BITS);
+        let third = Interval::point(Rational::integer(3).recip()?);
+        self.rounded(&w.exp(&w.mul(&w.ln_point(q)?, &third)?)?)
+    }
+
+    /// The real cube root, increasing everywhere.
+    #[must_use]
+    pub fn cbrt(self, a: &Interval) -> Option<Interval> {
+        Precision::from_ends(a, |q| self.cbrt_point(q))
     }
 
     /// The tail bound of a series whose terms from the nth on are at most uᵏ/k! (exp, sin,

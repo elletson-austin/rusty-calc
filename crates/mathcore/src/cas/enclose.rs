@@ -10,6 +10,8 @@
 //! function must have defined holds all over [a, b] (`holds_between`), for the exact
 //! definite integral (C3, decision 5).
 
+mod inside;
+
 use std::cmp::Ordering;
 
 use crate::cas::canon::Canon;
@@ -19,6 +21,8 @@ use crate::cas::real_roots::has_root_between;
 use crate::exact::{Interval, Precision, Rational};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, Rel, children};
 use crate::lang::number::Number;
+
+pub(crate) use inside::{Inside, zeros_inside};
 
 /// The precisions (significant bits of an interval's ends) tried in turn: a guard that 0 is
 /// still inside at the last is "can't tell". Four, so the work is bounded; the first is cheap and
@@ -276,6 +280,10 @@ fn call(f: Func, a: &Interval, p: Precision) -> Result<Interval, Fail> {
         Func::Cosh => cosh(a, p),
         Func::Tanh => tanh(a, p),
         Func::Asin | Func::Acos => inverse_sine(f, a, p),
+        Func::Cbrt => p.cbrt(a),
+        Func::Floor => a.floor(),
+        Func::Ceil => a.neg().floor().map(|v| v.neg()),
+        Func::Sign => Some(a.signs()),
         Func::Acot
         | Func::Asinh
         | Func::Acosh
@@ -288,10 +296,6 @@ fn call(f: Func, a: &Interval, p: Precision) -> Result<Interval, Fail> {
         | Func::Asech
         | Func::Acsch
         | Func::Acoth
-        | Func::Cbrt
-        | Func::Floor
-        | Func::Ceil
-        | Func::Sign
         | Func::Gamma
         | Func::Lgamma
         | Func::Digamma
@@ -361,12 +365,12 @@ fn call2(f: Func2, a: &Interval, b: &Interval) -> Result<Interval, Fail> {
 }
 
 /// How many nodes of `e` take a series (`MAX_SERIES`): π, e, a call that isn't `sqrt`,
-/// `abs`, `min` or `max`, and a power that isn't by a whole number. Stops counting past the
+/// `abs`, `floor`, `ceil`, `sign`, `min` or `max`, and a power that isn't by a whole number. Stops counting past the
 /// limit.
 pub(crate) fn series(e: &Expr) -> usize {
     let own = match e {
         Expr::Const(Constant::Pi | Constant::E) => 1,
-        Expr::Call(Func::Sqrt | Func::Abs, _) => 0,
+        Expr::Call(Func::Sqrt | Func::Abs | Func::Floor | Func::Ceil | Func::Sign, _) => 0,
         Expr::Call(..) => 1,
         Expr::Bin(BinOp::Pow, _, exponent) => {
             usize::from(!matches!(&**exponent, Expr::Num(Number::Exact(q)) if q.is_integer()))

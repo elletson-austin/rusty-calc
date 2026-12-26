@@ -5539,3 +5539,169 @@ proptest! {
         }
     }
 }
+
+// ---- V1 at a domain's edge: a function that has no value over part of the range ----
+
+proptest_divided! { 8;
+    /// A polynomial with planted roots beside a square root's domain x ≥ e, as a factor or
+    /// a divisor: decided unless a root of it is on the edge, with a box for each root
+    /// inside the domain and the range, and none for one outside.
+    #[test]
+    fn planted_roots_beside_a_square_roots_domain(
+        first in -12i64..=12,
+        second in -12i64..=12,
+        edge in -8i64..=8,
+        divided in any::<bool>(),
+        half_width in 1i64..=7,
+    ) {
+        prop_assume!(first != second);
+        // the roots are first/2 and second/2, the edge is edge/2
+        let factors = format!("(2*x - ({first}))*(2*x - ({second}))");
+        let root = format!("sqrt(x - ({edge})/2)");
+        let text = if divided { format!("{factors}/{root}") } else { format!("{factors}*({root} + 1)") };
+        let range = whole_range(-half_width, half_width);
+        let found = mathcore::roots_in(&parse(&text).unwrap(), "x", &range, &range);
+        let inside = |n: i64| n.abs() <= 2 * half_width;
+        let mut roots: Vec<i64> = [first, second].into_iter().filter(|&n| n > edge && inside(n)).collect();
+        roots.sort();
+        // a zero of the factors on the edge: a root of the product, a pole of the quotient
+        if [first, second].contains(&edge) && inside(edge) {
+            prop_assert!(found.is_err(), "{}: {:?}", text, found);
+            return Ok(());
+        }
+        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {}", why.detail)))?;
+        prop_assert_eq!(boxes.len(), roots.len(), "{} to {}: {:?}", text, half_width, boxes);
+        for (n, holds) in roots.iter().zip(&boxes) {
+            let root = mathcore::Rational::new(i128::from(*n), 2).unwrap();
+            prop_assert!(holds.contains(&root), "{}: {} isn't in {:?}", text, root, holds);
+        }
+    }
+
+    /// A polynomial in ln x with planted roots ln x = a, b: the roots are e^a and e^b.
+    #[test]
+    fn planted_roots_in_ln_x(a in -5i64..=4, b in -5i64..=4, reach in 3i64..=12) {
+        prop_assume!(a != b);
+        let text = format!("(ln(x) - ({a})/2)*(ln(x) - ({b})/2)");
+        let range = whole_range(-reach, reach);
+        let found = mathcore::roots_in(&parse(&text).unwrap(), "x", &range, &range);
+        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {}", why.detail)))?;
+        let mut roots: Vec<f64> =
+            [a, b].iter().map(|&k| (k as f64 / 2.0).exp()).filter(|&r| r <= reach as f64).collect();
+        roots.sort_by(f64::total_cmp);
+        prop_assert_eq!(boxes.len(), roots.len(), "{} to {}: {:?}", text, reach, boxes);
+        for (root, held) in roots.iter().zip(&boxes) {
+            let slack = 1e-12 * root;
+            prop_assert!(
+                held.lo().to_f64() - slack <= *root && *root <= held.hi().to_f64() + slack,
+                "{}: {} isn't in {:?}", text, root, held
+            );
+        }
+    }
+
+    /// A half circle against a line, whose slope is infinite at the circle's edges: the
+    /// roots are the quadratic's where the line is above 0.
+    #[test]
+    fn a_half_circle_against_a_line(a in 1i64..=12, m in -6i64..=6, c in -8i64..=8) {
+        let text = format!("sqrt({a} - x^2) - ({m})*x/2 - ({c})/3");
+        let range = whole_range(-6, 6);
+        let found = mathcore::roots_in(&parse(&text).unwrap(), "x", &range, &range);
+        // (1 + s²)x² + 2st·x + t² − a = 0 with s = m/2, t = c/3, in whole numbers × 36
+        let (lead, half, last) = (36 + 9 * m * m, 6 * m * c, 4 * c * c - 36 * a);
+        let discriminant = half * half - lead * last;
+        // a tangent, or a root at an edge of the circle (where the line is 0)
+        let edge = 9 * m * m * a == 4 * c * c;
+        if discriminant == 0 || edge {
+            return Ok(());
+        }
+        let boxes = found.map_err(|why| TestCaseError::fail(format!("{text}: {}", why.detail)))?;
+        let mut roots = Vec::new();
+        if discriminant > 0 {
+            for sign in [-1.0, 1.0] {
+                let x = (-half as f64 + sign * (discriminant as f64).sqrt()) / lead as f64;
+                if m as f64 * x / 2.0 + c as f64 / 3.0 > 0.0 {
+                    roots.push(x);
+                }
+            }
+        }
+        prop_assert_eq!(boxes.len(), roots.len(), "{}: {:?} {:?}", text, roots, boxes);
+        for (root, held) in roots.iter().zip(&boxes) {
+            prop_assert!(
+                held.lo().to_f64() - 1e-9 <= *root && *root <= held.hi().to_f64() + 1e-9,
+                "{}: {} isn't in {:?}", text, root, held
+            );
+        }
+    }
+
+    /// Functions with domains, edges and jumps: when the roots are claimed to be all of
+    /// them, none that a fine float scan sees is outside the boxes, and each box holds one.
+    #[test]
+    fn a_proven_search_over_a_domain_misses_nothing(
+        first in domain_part(),
+        second in domain_part(),
+        times in any::<bool>(),
+        a in -3i64..=3,
+        c in -4i64..=4,
+        half_width in 1i64..=5,
+    ) {
+        let joined = if times { "*" } else { "+" };
+        let text = format!("{first} {joined} ({a})*{second} + ({c})/3");
+        let range = whole_range(-half_width, half_width);
+        let e = parse(&text).unwrap();
+        let Ok(boxes) = mathcore::roots_in(&e, "x", &range, &range) else { return Ok(()) };
+        prop_assert!(disjoint(&boxes), "{}: {:?}", text, boxes);
+        let f = compile(&e, &["x"]).unwrap();
+        let held = |x: f64| boxes.iter().any(|b| b.lo().to_f64() - 1e-9 <= x && x <= b.hi().to_f64() + 1e-9);
+        let width = half_width as f64;
+        // evenly, and crowding the whole and half numbers, where the edges are
+        let mut xs = mathcore::linspace(-width, width, 4000);
+        for k in -2 * half_width..=2 * half_width {
+            let at = k as f64 / 2.0;
+            xs.push(at);
+            xs.extend((1..40).flat_map(|i| [at - 0.5f64.powi(i), at + 0.5f64.powi(i)]));
+        }
+        xs.retain(|x| x.abs() <= width);
+        xs.sort_by(f64::total_cmp);
+        for pair in xs.windows(2) {
+            let (mut low, mut high) = (pair[0], pair[1]);
+            let (at_low, at_high) = (f.eval(&[low]), f.eval(&[high]));
+            if !(at_low.abs() > 1e-9 && at_high.abs() > 1e-9 && at_low * at_high < 0.0) {
+                continue;
+            }
+            for _ in 0..60 {
+                let m = 0.5 * (low + high);
+                if (f.eval(&[m]) < 0.0) == (at_low < 0.0) { low = m } else { high = m }
+            }
+            // a jump or a pole changes sign with no root
+            if f.eval(&[low]).abs() < 1e-7 {
+                prop_assert!(held(low), "{}: a root near {} isn't in {:?}", text, low, boxes);
+            }
+        }
+        for held in &boxes {
+            // a root's box has f near 0 somewhere in it, and a value
+            let (l, h) = (held.lo().to_f64(), held.hi().to_f64());
+            let (at_l, at_h) = (f.eval(&[l]), f.eval(&[h]));
+            if at_l.abs() > 1e-9 && at_h.abs() > 1e-9 {
+                prop_assert!(at_l * at_h < 0.0, "{}: no sign change over {:?}: {} {}", text, held, at_l, at_h);
+            }
+        }
+    }
+}
+
+fn domain_part() -> impl Strategy<Value = String> {
+    (0usize..14, 1i64..=4, -3i64..=3).prop_map(|(kind, k, b)| match kind {
+        0 => format!("ln(x - ({b})/2)"),
+        1 => format!("sqrt(x - ({b}))"),
+        2 => format!("sqrt({k} - x^2)"),
+        3 => format!("asin(x/{k})"),
+        4 => format!("acos(x/{k})"),
+        5 => "x^x".to_string(),
+        6 => format!("x^({k}/3)"),
+        7 => format!("cbrt(x - ({b}))"),
+        8 => format!("floor(x/{k})"),
+        9 => format!("sign(x - ({b})/2)*x"),
+        10 => "x*ln(x)".to_string(),
+        11 => format!("cos({k}*x)"),
+        12 => format!("(x - ({b})/2)"),
+        _ => format!("ln({k} - x)"),
+    })
+}

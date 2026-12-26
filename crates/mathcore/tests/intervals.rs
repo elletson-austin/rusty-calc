@@ -224,3 +224,20 @@ fn a_guard_with_too_many_series_nodes_is_still_kept() {
     let kept = simplified(&format!("({guard})/({guard})"));
     assert!(kept.contains('≠'), "{kept}");
 }
+
+#[test]
+fn cube_roots_and_steps_are_enclosed() {
+    let p = at(128);
+    let root = p.cbrt(&point("2")).unwrap();
+    assert!(root.contains(&q("1.25992104989487316476721060727822835057025146470150")));
+    assert!(width(&root) < small(110));
+    let both = p.cbrt(&Interval::new(q("-8"), q("27")).unwrap()).unwrap();
+    assert!(both.contains(&q("-2")) && both.contains(&q("3")) && width(&both) < q("5.000001"));
+    assert_eq!(p.cbrt(&point("0")), Some(point("0")));
+    let across = Interval::new(q("-1.5"), q("2.5")).unwrap();
+    assert_eq!(across.floor(), Interval::new(q("-2"), q("2")));
+    assert_eq!(across.signs(), Interval::new(q("-1"), q("1")).unwrap());
+    // and they decide a guard: no {floor(pi) - 2 ≠ 0} is left
+    let solved = solve_with("solve((floor(pi) - 2)*x = 1, x)", &Definitions::default()).unwrap();
+    assert!(!solved.to_string().contains('≠'), "{solved}");
+}

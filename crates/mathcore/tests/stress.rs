@@ -2656,3 +2656,23 @@ fn proving_roots_gives_up_on_hostile_ranges() {
         assert!(answer.is_ok_and(|a| !a.is_empty()), "{shown}");
     }
 }
+
+#[test]
+fn proving_roots_over_many_domain_edges_is_bounded() {
+    // each as big as the proof takes (16 series, 400 nodes, 100 levels), so it is tried
+    let logs: Vec<String> = (1..=15).map(|k| format!("ln(x - {k}/7)")).collect();
+    let roots: Vec<String> = (1..=40).map(|k| format!("sqrt({k}/7 - x)")).collect();
+    let nested = (0..90).fold("x".to_string(), |u, _| format!("sqrt({u} - 1/90)"));
+    // a power whose base is the variable reads its exponent twice over a box round 0
+    let tower = (0..15).fold("x".to_string(), |u, _| format!("x^({u})"));
+    let others = (0..15).fold("x".to_string(), |u, _| format!("(x - 1)^({u})"));
+    let deep = (0..90).fold("sqrt(x)".to_string(), |u, _| format!("({u} - 1/90)"));
+    for f in [logs.join(" + "), roots.join(" + "), nested, tower, others, deep] {
+        let text = format!("solve({f} = cos(x), x, -10, 10)");
+        let shown = text.chars().take(50).collect::<String>();
+        on_small_stack(60, move || {
+            let _ = mathcore::solve_with(&text, &mathcore::Definitions::default());
+            shown.len()
+        });
+    }
+}

@@ -3,7 +3,8 @@
 //!
 //! - no root: f(X) excludes 0, or so does the mean value form f(x̂) + f′(X)·(X − x̂), or f is
 //!   proven to have no value anywhere in X, or f′(X) excludes 0 (f is monotone on X) and f has
-//!   one sign at both ends;
+//!   one sign at both ends. On a box that runs over the edge of f's domain, f(X) is read on
+//!   the part inside (`enclose::zeros_inside`): that can only prove there is no root;
 //! - exactly one root: f′(X) excludes 0 and the signs at the ends differ.
 //!
 //! These are Krawczyk's two conclusions in one variable, on larger boxes: K(X) ⊆ int X needs a
@@ -14,21 +15,25 @@
 //! What is proven is about f as written: a quotient is read as numerator over denominator (a
 //! root is where the numerator is 0 *and* the denominator isn't), a polynomial is replaced by
 //! its square-free part (same roots, all simple, so it is always decided). Boxes that stay
-//! undecided (a root of even order, a pole, the edge of a domain, an interval of roots) make
+//! undecided (a root of even order, a pole, a root at the edge of a domain, an interval of
+//! roots) make
 //! the whole search "can't tell": `roots_in` never claims part of a range.
 //!
 //! Bounded: at most `MAX_BOXES` boxes and `MAX_WORK` units of evaluation, trees of at most
 //! `MAX_NODES` nodes and `enclose::MAX_SERIES` series, boxes no narrower than 2^-`MIN_BITS`
 //! of their size; the first box that can't be decided ends the search.
 
+mod form;
+
 use std::cmp::Ordering;
 
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
-use crate::cas::enclose::{self, Fail};
+use crate::cas::certify::form::{fraction, square_free_part, with_exp, with_sign};
+use crate::cas::enclose::{self, Fail, Inside};
 use crate::cas::poly::Poly;
 use crate::exact::{Interval, Precision, Rational};
-use crate::lang::expr::{BinOp, Constant, Expr, Func, children, size};
+use crate::lang::expr::{Expr, Func, children, size};
 use crate::lang::number::Number;
 use crate::lang::verdict::CantTell;
 
@@ -72,7 +77,10 @@ enum Certified {
 /// Why a box isn't decided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stuck {
-    /// f or f′ has no interval on it (a pole inside, the edge of a domain).
+    /// f has no value at some of it and may be 0 at the rest (a root at the edge of the
+    /// domain, or beside a pole).
+    Edge,
+    /// f′ has no interval on it: a corner, a jump, an infinite slope.
     Undefined,
     /// The denominator may be 0 where the numerator is.
     Pole,
@@ -83,8 +91,11 @@ enum Stuck {
 impl Stuck {
     fn words(self) -> &'static str {
         match self {
+            Stuck::Edge => {
+                "the function may have no value, or no bounds, where a root could be (the edge of its domain, or a pole)"
+            }
             Stuck::Undefined => {
-                "the function may have no value at a point of the range (a pole, or the edge of its domain)"
+                "the function may have no derivative at a point of the range (a corner, a jump, or a steep edge)"
             }
             Stuck::Pole => "a zero of the denominator can't be told apart from a root",
             Stuck::Flat => {
@@ -308,6 +319,27 @@ impl Search {
         }
     }
 
+    /// Where num may be 0 on the part of `x` where it has a value.
+    fn num_inside(&mut self, x: &Interval, p: Precision) -> Result<Inside, CantTell> {
+        self.spent = self.spent.saturating_add(self.cost / 2 + 1);
+        match &self.f {
+            Function::Poly { .. } => Ok(Inside::MayVanish),
+            Function::Parts { num, .. } => enclose::zeros_inside(num, p, &self.var, x).map_err(|_| no_rule()),
+        }
+    }
+
+    /// Whether den is proven to have no value anywhere on `x`.
+    fn den_nowhere(&mut self, x: &Interval, p: Precision) -> Result<bool, CantTell> {
+        match &self.f {
+            Function::Parts { den: Some(den), .. } => {
+                self.spent = self.spent.saturating_add(self.cost / 3 + 1);
+                let found = enclose::zeros_inside(den, p, &self.var, x).map_err(|_| no_rule())?;
+                Ok(found == Inside::Nowhere)
+            }
+            Function::Parts { den: None, .. } | Function::Poly { .. } => Ok(false),
+        }
+    }
+
     /// num's sign at the point `q`, when the intervals show one.
     fn sign_at(&mut self, q: &Rational, p: Precision) -> Result<Option<Ordering>, CantTell> {
         match self.num(&Interval::point(q.clone()), p) {
@@ -334,13 +366,12 @@ impl Search {
         Ok(Cell { lo, hi, at_lo, at_hi })
     }
 
-    /// Whether num is smooth all over `x`: no |u| at u = 0, no √u at u = 0. (Everywhere else
-    /// a function that has an interval is differentiable: asin and powers need their
-    /// argument strictly inside.)
-    fn smooth(&mut self, x: &Interval, p: Precision) -> bool {
+    /// Why num may not be smooth all over `x` (`kink`; everywhere else a function that has
+    /// an interval is differentiable: asin and powers need their argument strictly inside).
+    fn kink(&mut self, x: &Interval, p: Precision) -> Option<Stuck> {
         match &self.f {
-            Function::Poly { .. } => true,
-            Function::Parts { num, .. } => smooth(num, &self.var, x, p),
+            Function::Poly { .. } => None,
+            Function::Parts { num, .. } => kink(num, &self.var, x, p),
         }
     }
 
@@ -352,16 +383,30 @@ impl Search {
             Ok(v) if v.sign().is_some() => return Ok(Certified::NoRoot),
             Err(Fail::Undefined) => return Ok(Certified::NoRoot),
             Err(Fail::Never) => return Err(no_rule()),
-            Ok(_) | Err(Fail::Maybe) => {}
+            Ok(_) => {}
+            // it may run over the edge of the domain: is there a root on the part inside?
+            Err(Fail::Maybe) => match self.num_inside(&x, p)? {
+                Inside::Nowhere | Inside::NonZero => return Ok(Certified::NoRoot),
+                Inside::MayVanish => {}
+            },
         }
         let den = match self.den(&x, p) {
             Ok(v) => v.sign().is_some(),
             Err(Fail::Undefined) => return Ok(Certified::NoRoot),
             Err(Fail::Never) => return Err(no_rule()),
-            Err(Fail::Maybe) => false,
+            Err(Fail::Maybe) => {
+                if self.den_nowhere(&x, p)? {
+                    return Ok(Certified::NoRoot);
+                }
+                false
+            }
         };
-        if value.is_err() || !self.smooth(&x, p) {
-            return Ok(Certified::Unknown(Stuck::Undefined));
+        // from here on f must have a value, and a derivative, all over the box
+        if value.is_err() {
+            return Ok(Certified::Unknown(Stuck::Edge));
+        }
+        if let Some(stuck) = self.kink(&x, p) {
+            return Ok(Certified::Unknown(stuck));
         }
         let slope = match self.slope(&x, p) {
             Ok(v) => v,
@@ -488,212 +533,23 @@ fn cut_point(lo: &Rational, hi: &Rational, cut: i128) -> Option<Rational> {
     (*lo < at && at < *hi).then_some(at)
 }
 
-/// The square-free part of `f` and its derivative, when `f` as written is a polynomial in
-/// `var` (no division but by a number, so nothing it could be undefined at).
-fn square_free_part(f: &Expr, var: &str) -> Option<(Poly, Poly)> {
-    degree_bound(f, var)?;
-    let multiplied_out = Canon::of(f)?.expanded_on_top().ok()?;
-    let p = Poly::of(&multiplied_out, &Canon::of(&Expr::var(var))?)?;
-    if p.work() > MAX_POLY_WORK {
-        return None;
-    }
-    let shared = p.gcd(&p.derivative()?)?;
-    let p = p.exact_quotient(&shared)?.primitive()?.1;
-    let slope = p.derivative()?;
-    Some((p, slope))
-}
-
-/// The most `e`'s degree in `var` can be, when `e` as written is a polynomial in it (no
-/// division but by a number, so nothing it could be undefined at) of at most `MAX_DEGREE`:
-/// checked before anything is multiplied out.
-fn degree_bound(e: &Expr, var: &str) -> Option<usize> {
-    let bound = match e {
-        Expr::Num(Number::Exact(_)) => 0,
-        Expr::Var(v) => (v.as_str() == var).then_some(1)?,
-        Expr::Neg(a) => degree_bound(a, var)?,
-        Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => degree_bound(a, var)?.max(degree_bound(b, var)?),
-        Expr::Bin(BinOp::Mul, a, b) => degree_bound(a, var)? + degree_bound(b, var)?,
-        Expr::Bin(BinOp::Div, a, b) => {
-            let by_number = matches!(&**b, Expr::Num(Number::Exact(q)) if !q.is_zero());
-            by_number.then(|| degree_bound(a, var))??
-        }
-        Expr::Bin(BinOp::Pow, a, b) => {
-            let k = usize::try_from(whole_exponent(b)?).ok().filter(|&k| k <= MAX_DEGREE)?;
-            degree_bound(a, var)? * k
-        }
-        Expr::Num(Number::Approx(_))
-        | Expr::Const(_)
-        | Expr::Call(..)
-        | Expr::Call2(..)
-        | Expr::Diff(..)
-        | Expr::Integrate { .. }
-        | Expr::RootSum { .. }
-        | Expr::Sum { .. }
-        | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => return None,
-    };
-    (bound <= MAX_DEGREE).then_some(bound)
-}
-
-/// A whole number written as an exponent: `3`, `-2`.
-fn whole_exponent(e: &Expr) -> Option<i64> {
-    if let Expr::Neg(a) = e {
-        whole_exponent(a)?.checked_neg()
-    } else if let Expr::Num(Number::Exact(q)) = e {
-        q.to_integer()?.to_i64()
-    } else {
-        None
-    }
-}
-
-/// A quotient, (num, den). Boxed: the recursion below holds one per level.
-type Quotient = Box<(Expr, Expr)>;
-
-/// `e` as one quotient, (num, den): e = num/den wherever e has a value, and den isn't 0
-/// there. Nothing is cancelled or dropped, so every part of `e` is still in one of the two.
-/// Quotients inside a function stay as they are. `None` past `MAX_NODES`: a common
-/// denominator writes parts twice, which nested sums of quotients would double at each level.
-///
-/// It only dispatches, and builds in other functions: a level's frame in a debug build holds
-/// every temporary of its function (`derivatives.md`, "derivative's stack").
-fn fraction(e: &Expr) -> Option<Quotient> {
-    match e {
-        Expr::Neg(a) => fraction(a).map(negated),
-        Expr::Bin(BinOp::Pow, a, b) => match whole_exponent(b) {
-            Some(k) if k != 0 => raised(fraction(a)?, k),
-            Some(_) | None => Some(over_one(e)),
-        },
-        Expr::Bin(op, a, b) => combined(*op, fraction(a)?, fraction(b)?),
-        Expr::Num(_)
-        | Expr::Const(_)
-        | Expr::Var(_)
-        | Expr::Call(..)
-        | Expr::Call2(..)
-        | Expr::Diff(..)
-        | Expr::Integrate { .. }
-        | Expr::RootSum { .. }
-        | Expr::Sum { .. }
-        | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => Some(over_one(e)),
-    }
-}
-
-/// A part that isn't a quotient of others: over 1, or `tan` and its like written as theirs.
-#[inline(never)]
-fn over_one(e: &Expr) -> Quotient {
-    let one = || Expr::int(1);
+/// Why `e` may not be differentiable all over `x`: |u|, ∛u or sign u needs u ≠ 0, √u
+/// needs it too (there it is the edge of the domain), ⌊u⌋ and ⌈u⌉ need u to pass no whole
+/// number.
+fn kink(e: &Expr, var: &str, x: &Interval, p: Precision) -> Option<Stuck> {
     if let Expr::Call(f, u) = e {
-        let of = |f: Func| Expr::Call(f, u.clone());
-        if *f == Func::Tan {
-            return Box::new((of(Func::Sin), of(Func::Cos)));
-        } else if *f == Func::Cot {
-            return Box::new((of(Func::Cos), of(Func::Sin)));
-        } else if *f == Func::Sec {
-            return Box::new((one(), of(Func::Cos)));
-        } else if *f == Func::Csc {
-            return Box::new((one(), of(Func::Sin)));
+        let range = || enclose::over(u, p, var, x).ok();
+        let nonzero = || range().and_then(|v| v.sign()).is_some();
+        if *f == Func::Sqrt && !nonzero() {
+            return Some(Stuck::Edge);
+        }
+        let jumps =
+            matches!(f, Func::Floor | Func::Ceil) && !range().is_some_and(|v| v.holds_no_whole_number());
+        if jumps || (matches!(f, Func::Abs | Func::Cbrt | Func::Sign) && !nonzero()) {
+            return Some(Stuck::Undefined);
         }
     }
-    Box::new((e.clone(), one()))
-}
-
-#[allow(clippy::boxed_local, reason = "boxed so the recursion's frames stay small")]
-#[inline(never)]
-fn negated(q: Quotient) -> Quotient {
-    let (n, d) = *q;
-    Box::new((Expr::Neg(Box::new(n)), d))
-}
-
-/// a·b, with a factor 1 left out.
-fn times(a: Expr, b: Expr) -> Expr {
-    if matches!(&a, Expr::Num(n) if n.is_int(1)) {
-        b
-    } else if matches!(&b, Expr::Num(n) if n.is_int(1)) {
-        a
-    } else {
-        Expr::bin(BinOp::Mul, a, b)
-    }
-}
-
-#[inline(never)]
-fn bounded(num: Expr, den: Expr) -> Option<Quotient> {
-    (size(&num) + size(&den) <= MAX_NODES).then(|| Box::new((num, den)))
-}
-
-/// a + b, a − b, a·b or a/b of two quotients.
-#[allow(clippy::boxed_local, reason = "boxed so the recursion's frames stay small")]
-#[inline(never)]
-fn combined(op: BinOp, a: Quotient, b: Quotient) -> Option<Quotient> {
-    let ((an, ad), (bn, bd)) = (*a, *b);
-    match op {
-        BinOp::Add | BinOp::Sub => {
-            let num = Expr::bin(op, times(an, bd.clone()), times(bn, ad.clone()));
-            bounded(num, times(ad, bd))
-        }
-        BinOp::Mul => bounded(times(an, bn), times(ad, bd)),
-        // a/(c/d) has no value where d = 0, though a·d/c would: d stays in the denominator
-        BinOp::Div => bounded(times(an, bd.clone()), times(times(ad, bn), bd)),
-        BinOp::Pow => unreachable!("a power is raised, not combined"),
-    }
-}
-
-/// (n/d)ᵏ for a whole k ≠ 0.
-#[allow(clippy::boxed_local, reason = "boxed so the recursion's frames stay small")]
-#[inline(never)]
-fn raised(q: Quotient, k: i64) -> Option<Quotient> {
-    let (n, d) = *q;
-    let magnitude = k.unsigned_abs();
-    let power = |x: Expr| {
-        if magnitude == 1 || matches!(&x, Expr::Num(n) if n.is_int(1)) {
-            x
-        } else {
-            let k = Expr::Num(Number::Exact(Rational::integer(magnitude.into())));
-            Expr::bin(BinOp::Pow, x, k)
-        }
-    };
-    if k > 0 {
-        bounded(power(n), power(d))
-    } else {
-        // (n/d)^-k = d^k/n^k, with no value where d = 0 either
-        let den = times(power(n), d.clone());
-        bounded(power(d), den)
-    }
-}
-
-/// `e^u` written `exp(u)`: the same function, enclosed with one series instead of three.
-fn with_exp(e: &Expr) -> Expr {
-    if let Expr::Bin(BinOp::Pow, base, exponent) = e
-        && matches!(**base, Expr::Const(Constant::E))
-    {
-        return Expr::Call(Func::Exp, Box::new(with_exp(exponent)));
-    }
-    let parts: Vec<Expr> = children(e).into_iter().map(with_exp).collect();
-    if parts.is_empty() { e.clone() } else { e.with_children(parts) }
-}
-
-/// A derivative made enclosable: sign(u) written u/|u| (it has a value only where u isn't 0,
-/// which is where it is one), and the guards taken off (where the function has no derivative
-/// is what `smooth` and the intervals themselves check).
-fn with_sign(e: &Expr) -> Expr {
-    if let Expr::Guarded(value, _) = e {
-        return with_sign(value);
-    }
-    if let Expr::Call(Func::Sign, u) = e {
-        let u = with_sign(u);
-        return Expr::bin(BinOp::Div, u.clone(), Expr::Call(Func::Abs, Box::new(u)));
-    }
-    let parts: Vec<Expr> = children(e).into_iter().map(with_sign).collect();
-    if parts.is_empty() { e.clone() } else { e.with_children(parts) }
-}
-
-/// Whether every |u| and √u in `e` has u ≠ 0 all over `x`.
-fn smooth(e: &Expr, var: &str, x: &Interval, p: Precision) -> bool {
-    if let Expr::Call(Func::Abs | Func::Sqrt, u) = e
-        && enclose::over(u, p, var, x).ok().and_then(|v| v.sign()).is_none()
-    {
-        return false;
-    }
-    children(e).into_iter().all(|child| smooth(child, var, x, p))
+    children(e).into_iter().find_map(|child| kink(child, var, x, p))
 }
 
 #[cfg(test)]
