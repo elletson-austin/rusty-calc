@@ -2,7 +2,7 @@
 
 use mathcore::{
     Coverage, CriticalSurface, Definitions, Equilibria, Interval, Rational, compile, diff, narrowed, parse,
-    parse_equation_with, roots_in, solve_with, system_of,
+    parse_equation_with, roots_in, solve_with, system_of, zeros_in,
 };
 
 fn range(lo: &str, hi: &str) -> Interval {
@@ -300,4 +300,15 @@ fn the_proof_agrees_with_a_fine_grid() {
             }
         }
     }
+}
+
+/// A box the operator shrinks to no width at all (a zero it finds exactly) is still left
+/// behind: once, this ran to the cap.
+#[test]
+fn a_zero_found_exactly_inside_a_box_is_left_behind() {
+    let side = |n: i128| Interval::new(Rational::integer(-n), Rational::integer(n)).unwrap();
+    let range = [side(6), side(7)];
+    let (f, g) = (parse("x*sin(x - 4/7)").unwrap(), parse("y - 1").unwrap());
+    let boxes = zeros_in([&f, &g], ["x", "y"], None, &range, &range, &[]).unwrap();
+    assert_eq!(boxes.len(), 5);
 }

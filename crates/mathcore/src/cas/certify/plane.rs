@@ -229,6 +229,9 @@ fn meet(a: Box2, b: Box2) -> Option<Box2> {
 
 /// The parts of `x` outside `cover`, when their interiors meet: at most four boxes.
 fn without(x: Box2, cover: Box2) -> Option<Vec<Box2>> {
+    if within(x, cover) {
+        return Some(Vec::new());
+    }
     if !(0..2).all(|i| x[i].lo < cover[i].hi && cover[i].lo < x[i].hi) {
         return None;
     }
@@ -486,6 +489,7 @@ impl Search {
                         self.keep(cover, k)?;
                         boxes.push((x, clear));
                     } else if let Some(near) = narrowed
+                        && (0..2).any(|i| width(x[i]) > self.least(i))
                         && (0..2).all(|i| {
                             width(near[i]) <= width(x[i]).mul(shrunk(), false).unwrap_or(Dyadic::ZERO)
                         })
@@ -502,6 +506,11 @@ impl Search {
         Ok(())
     }
 
+    /// The narrowest region laid around a zero.
+    fn least(&self, i: usize) -> Dyadic {
+        self.fine[i].mul(Dyadic::whole(1 << 10), true).unwrap_or(self.fine[i])
+    }
+
     /// A region wider than `x`, around where its zero may be, that holds exactly one: for a
     /// zero on or near a side of `x`, which no amount of cutting brings inside a box.
     fn lay_around(&mut self, x: Box2, near: Box2) -> Option<(Box2, Box2)> {
@@ -509,12 +518,13 @@ impl Search {
         // that it has nowhere else to be
         let settled =
             (0..2).all(|i| width(near[i]).mul(Dyadic::whole(4), true).is_some_and(|w| w <= width(x[i])));
-        let least = |i: usize| self.fine[i].mul(Dyadic::whole(1 << 10), true).unwrap_or(self.fine[i]);
+        let least = |i: usize| self.least(i);
         if !settled && !(0..2).all(|i| width(x[i]) <= least(i)) {
             return None;
         }
         let center = [middle(near[0]), middle(near[1])];
-        let radius = [0, 1].map(|i| if settled { width(x[i]) } else { least(i) });
+        // never thinner than `least`: a box the operator shrank may have no width at all
+        let radius = [0, 1].map(|i| width(x[i]).max(least(i)));
         let cover = around(center, radius)?;
         match self.look(cover) {
             Look::OneZero(k) => Some((cover, k)),
