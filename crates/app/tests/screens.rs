@@ -1956,3 +1956,17 @@ fn a_maps_orbit_is_dots() {
         shot(&mut harness, "2d_equilibria_close_names", scale);
     }
 }
+
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_complex_constant_has_two_sliders() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["a = 2", "c = -0.8 + 0.156i", "y = a*x", "y = |c|*x^2"]);
+        harness.get_by_label("Slider a");
+        harness.get_by_label("Slider Re c");
+        harness.get_by_label("Slider Im c");
+        let shot = shot(&mut harness, "complex_sliders", scale);
+        assert_all_plots_visible(&harness, &shot);
+    }
+}

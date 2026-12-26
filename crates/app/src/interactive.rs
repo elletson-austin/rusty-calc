@@ -49,16 +49,21 @@ impl Interactive {
         let mut todo = Vec::new();
         let doc = session.doc();
 
+        // one width for every name, so the sliders line up; wider when one says "Re c"
+        let complex = doc.definitions().iter().any(|e| e.complex_slider().is_some());
+        let names = if complex { 40.0 } else { 28.0 };
         for entry in doc.definitions() {
             let name = entry.definition.name();
             if let (Some(slider), Some(current)) = (entry.slider(), entry.definition.number()) {
                 let control = Control::Slider(entry.id);
-                self.row(ui, [name, &format!("Slider {name}")], (slider, current), control, &mut todo);
+                let words = [name, &format!("Slider {name}")];
+                self.row(ui, names, words, (slider, current), control, &mut todo);
             } else if let Some([re, im]) = entry.complex_slider() {
                 for (part, word, slider) in [(SliderPart::Re, "Re", re), (SliderPart::Im, "Im", im)] {
                     let label = format!("{word} {name}");
                     let control = Control::Part(entry.id, part);
-                    self.row(ui, [&label, &format!("Slider {label}")], slider, control, &mut todo);
+                    let words = [label.as_str(), &format!("Slider {label}")];
+                    self.row(ui, names, words, slider, control, &mut todo);
                 }
             }
         }
@@ -108,17 +113,13 @@ impl Interactive {
     fn row(
         &self,
         ui: &mut egui::Ui,
+        width: f32,
         [label, accessible]: [&str; 2],
         (slider, current): (Slider, f64),
         control: Control,
         todo: &mut Vec<Todo>,
     ) {
         ui.horizontal(|ui| {
-            // wide enough for a name, or for "Re c"
-            let width = match control {
-                Control::Slider(_) => 28.0,
-                Control::Part(..) => 40.0,
-            };
             ui.add_sized([width, 18.0], egui::Label::new(egui::RichText::new(label).monospace()));
             let mut value = current;
             ui.spacing_mut().slider_width = (ui.available_width() - 70.0).max(60.0); // room for the number
