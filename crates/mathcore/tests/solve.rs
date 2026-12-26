@@ -60,8 +60,8 @@ fn factoring_first() {
     assert_eq!(solved("x^3 - 2x = 0, x"), "x = -sqrt(2) or x = 0 or x = sqrt(2)");
     assert_eq!(solved("(x - 1)^2 = 0, x"), "x = 1");
     assert_eq!(solved("(x^2 - 2)*(x - 3) = 0, x"), "x = -sqrt(2) or x = sqrt(2) or x = 3");
-    // a factor of degree 3 without a rational root has no formula here (yet)
-    assert_eq!(solved("(x - 1)*(x^3 - x - 1) = 0, x"), "x = 1; not solved exactly: x^3 - x - 1 = 0");
+    // a factor of degree 4 and up without a rational root has no formula here
+    assert_eq!(solved("(x - 1)*(x^4 - x - 1) = 0, x"), "x = 1; not solved exactly: x^4 - x - 1 = 0");
     assert_eq!(solved("x^5 - x - 1 = 0, x"), "not solved exactly: x^5 - x - 1 = 0");
 }
 
@@ -514,4 +514,96 @@ fn what_undoing_refuses() {
 /// or can't be evaluated).
 fn solved_text(args: &str) -> String {
     solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}")).to_string()
+}
+
+/// `solve(args)`, printed, for roots the cubic formula writes (C4m): each real root, and the
+/// printed text read back, makes the equation hold numerically.
+fn cubic(args: &str) -> String {
+    let found = solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}"));
+    let equation = args.rsplit_once(',').expect("an unknown").0;
+    let (lhs, rhs) = equation.split_once('=').unwrap_or((equation, "0"));
+    roots_hold(&found, &p(&format!("({lhs}) - ({rhs})"))).unwrap_or_else(|e| panic!("solve({args}): {e}"));
+    for root in found.roots.iter().chain(&found.non_real) {
+        assert_eq!(p(&root.to_string()).to_string(), root.to_string(), "solve({args})");
+    }
+    found.to_string()
+}
+
+#[test]
+fn three_real_roots_of_a_cubic_are_cosines() {
+    assert_eq!(cubic("x^3 - 3*x + 1 = 0, x"), "x = 2*cos(8*pi/9) or x = 2*cos(4*pi/9) or x = 2*cos(2*pi/9)");
+    assert_eq!(
+        cubic("x^3 + 3*x^2 - 1 = 0, x"),
+        "x = -1 + 2*cos(8*pi/9) or x = -1 + 2*cos(4*pi/9) or x = -1 + 2*cos(2*pi/9)"
+    );
+    assert_eq!(
+        cubic("x^3 - 7*x^2 + 14*x - 7 = 0, x"),
+        "x = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 4*pi/3) or \
+         x = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 2*pi/3) or \
+         x = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3)"
+    );
+    // among the other factors' roots, smallest first; guards on a cubic's root are decided
+    assert_eq!(
+        cubic("(x^3 - 3*x + 1)*(x - 1)*(x^2 - 2) = 0, x"),
+        "x = 2*cos(8*pi/9) or x = -sqrt(2) or x = 2*cos(4*pi/9) or x = 1 or x = sqrt(2) or x = 2*cos(2*pi/9)"
+    );
+    assert_eq!(cubic("(x^3 - 3*x + 1)/(x - 2) = 0, x"), cubic("x^3 - 3*x + 1 = 0, x"));
+    assert_eq!(cubic("(x^3 - 3*x + 1) {x > 0} = 0, x"), "x = 2*cos(4*pi/9) or x = 2*cos(2*pi/9)");
+    assert_eq!(
+        solve("x^3*a - 3*x*a + a = 0, x").unwrap().to_string(),
+        "x = 2*cos(8*pi/9) {a ≠ 0} or x = 2*cos(4*pi/9) {a ≠ 0} or x = 2*cos(2*pi/9) {a ≠ 0}; for a = 0: every x"
+    );
+}
+
+#[test]
+fn one_real_root_of_a_cubic_is_cardanos() {
+    let u = "((9 + sqrt(93))/18)^(1/3)";
+    let found = solve("x^3 + x + 1 = 0, x").unwrap();
+    assert_eq!(found.roots.len(), 1);
+    assert_eq!(found.roots[0].to_string(), format!("-{u} + 1/(3*{u})"));
+    assert_eq!(found.non_real.len(), 2);
+    cubic("x^3 + x + 1 = 0, x");
+    let u = "((3 + sqrt(13))/2)^(1/3)";
+    assert_eq!(
+        solve("x^3 - 3*x^2 + 6*x - 7 = 0, x").unwrap().roots[0].to_string(),
+        format!("1 + {u} - 1/{u}")
+    );
+    // a root much smaller than the terms it is made of still comes out to full accuracy
+    for (args, expected) in
+        [("x^3 + x - 1/1000000000 = 0, x", 1e-9), ("x^3 + x^2 + x - 1/1000000000000 = 0, x", 1e-12)]
+    {
+        let found = solve(args).unwrap();
+        let value = mathcore::compile(&found.roots[0], &[]).unwrap().eval(&[]);
+        assert!(((value - expected) / expected).abs() < 1e-8, "{args}: {value}");
+    }
+    let found = solve("x^3 - x + 1/1000000000 = 0, x").unwrap();
+    let small = mathcore::compile(&found.roots[1], &[]).unwrap().eval(&[]);
+    assert!(((small - 1e-9) / 1e-9).abs() < 1e-12, "{small}");
+    // a pure cube stays as undoing writes it
+    assert_eq!(
+        cubic("(x^3 - 2)*(x - 1) = 0, x"),
+        "x = 1 or x = 2^(1/3); in ℂ also: x = 2^(1/3)*(-1 - sqrt(3)*i)/2 or x = 2^(1/3)*(-1 + sqrt(3)*i)/2"
+    );
+}
+
+/// A cubic's root put back into the equation isn't seen to make it 0, so it is no special
+/// case of a parameter: the guard stays alone.
+#[test]
+fn a_cubic_in_a_parameter_is_no_special_case() {
+    assert_eq!(cubic_in_a("(a^3 - 3*a + 1)*x = 1, x"), "x = 1/(a^3 - 3*a + 1) {a^3 - 3*a + 1 ≠ 0}");
+}
+
+fn cubic_in_a(args: &str) -> String {
+    solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}")).to_string()
+}
+
+/// `eigen` takes no cubic-formula roots: put back into A − λI nothing sees them make an
+/// entry 0, and this block matrix's eigenvectors came out as zero vectors.
+#[test]
+fn eigen_leaves_a_cubic_unsolved() {
+    let block = "eigen([[2,1,0,0],[1,2,1,0],[0,1,3,0],[0,0,0,5]])";
+    let answer = mathcore::eigen_call(block, &Definitions::default()).unwrap().unwrap();
+    let found = answer.into_found().unwrap();
+    assert_eq!(found.pairs.len(), 1, "{found}");
+    assert!(found.to_string().ends_with("not solved exactly: lambda^3 - 7*lambda^2 + 14*lambda - 7 = 0"));
 }

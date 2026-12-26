@@ -13,7 +13,8 @@
 //! over the rationals (`Poly::factor`): each linear factor gives a rational root, each
 //! quadratic one two roots by the formula, with the square part of √|D| taken out
 //! (√8 = 2√2), times i when D < 0 (the unknown ranges over ℝ: those are noted apart).
-//! A factor of higher degree is reported unsolved. Each root must lie in the domain of
+//! an irreducible cubic three by the cubic formula (C4m, `cubic.rs`). A factor of degree 4
+//! and up is reported unsolved (no quartic formula). Each root must lie in the domain of
 //! the equation as written (every denominator ≠ 0, every guard): a condition that fails
 //! there drops the root; one that can't be decided stays on it in braces.
 //!
@@ -28,6 +29,7 @@ use std::cmp::Ordering;
 
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
+use crate::cas::cubic::cubic_roots;
 use crate::cas::factor::{over_one_denominator, without_never_zero};
 use crate::cas::isolate::coefficients::{coefficients_of, is_zero, without_number};
 use crate::cas::isolate::isolate;
@@ -88,7 +90,26 @@ pub fn solve_equation(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Verdict<Solutio
 /// `solve_equation`, before it is a verdict: what a method that goes on with the roots
 /// (`stationary.rs`) reads, where none is an empty list.
 pub(crate) fn equation_solutions(lhs: &Expr, rhs: &Expr, x: &str) -> Stopped<Solutions> {
-    let mut found = solve_plain(lhs, rhs, x)?;
+    with_cases(lhs, rhs, x, Cubics::Formula)
+}
+
+/// Whether an irreducible cubic is solved by the cubic formula (C4m) or listed unsolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cubics {
+    Formula,
+    Unsolved,
+}
+
+/// `solve_equation` with an irreducible cubic among other factors left unsolved, as before
+/// C4m: for `eigen`. Its eigenvectors come from the roots put back into A − λI, where
+/// nothing sees that a cosine or a cube root from the formula makes an entry 0 (a 4×4
+/// block matrix got zero vectors), and `equilibria` shows such eigenvalues as numbers.
+pub(crate) fn solve_without_cubic_formula(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Verdict<Solutions>> {
+    Stop::into_verdict(with_cases(lhs, rhs, x, Cubics::Unsolved), judge)
+}
+
+fn with_cases(lhs: &Expr, rhs: &Expr, x: &str, cubics: Cubics) -> Stopped<Solutions> {
+    let mut found = solve_with_cubics(lhs, rhs, x, cubics)?;
     found.cases = equation_cases(lhs, rhs, x, &found)?;
     Ok(found)
 }
@@ -116,6 +137,10 @@ pub(crate) fn judge(s: Solutions) -> Verdict<Solutions> {
 
 /// `solve_equation` without the special cases of its parameters (C4i): the generic answer.
 pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Stopped<Solutions> {
+    solve_with_cubics(lhs, rhs, x, Cubics::Formula)
+}
+
+fn solve_with_cubics(lhs: &Expr, rhs: &Expr, x: &str, cubics: Cubics) -> Stopped<Solutions> {
     Var::new(x)?;
     let difference = Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone());
     let too_big = || MathError::new("solve: the numbers got too big");
@@ -148,16 +173,16 @@ pub(crate) fn solve_plain(lhs: &Expr, rhs: &Expr, x: &str) -> Stopped<Solutions>
         solutions.everything = Some(conditions);
         return Ok(solutions);
     }
-    rational_roots(&p, &unknown, x, &conditions, &[], &mut solutions)?;
-    // nothing found, only a factor with no formula, x^3 = 2: undoing gives its real root,
-    // 2^(1/3) (C4d)
-    if !solutions.unsolved.is_empty()
-        && solutions.roots.is_empty()
-        && solutions.non_real.is_empty()
+    // only factors of degree 3 and up, x^3 = 2 or (2x + 1)^5 = 3: undoing, where x occurs
+    // once, says it more simply (2^(1/3), C4d) than any formula
+    let factors = p.factor().ok_or_else(too_big)?;
+    if !factors.factors.is_empty()
+        && factors.factors.iter().all(|(f, _)| f.degree() >= Some(3))
         && let Some(undone) = by_undoing(lhs, rhs, x, &difference, &conditions)?
     {
         return Ok(undone);
     }
+    add_roots(&p, &unknown, x, &conditions, &[], cubics, &mut solutions)?;
     Ok(solutions)
 }
 
@@ -173,36 +198,88 @@ pub(crate) fn rational_roots(
     extra: &[Condition],
     solutions: &mut Solutions,
 ) -> Result<()> {
+    add_roots(p, unknown, x, conditions, extra, Cubics::Formula, solutions)
+}
+
+fn add_roots(
+    p: &Poly,
+    unknown: &Canon,
+    x: &str,
+    conditions: &[Condition],
+    extra: &[Condition],
+    cubics: Cubics,
+    solutions: &mut Solutions,
+) -> Result<()> {
     let too_big = || MathError::new("solve: the numbers got too big");
     let factors = p.factor().ok_or_else(too_big)?;
-    let mut roots: Vec<Root> = Vec::new();
+    let mut roots: Vec<Listed> = Vec::new();
     for (f, _) in &factors.factors {
         match f.degree() {
-            Some(1) => roots.push(linear_root(f).ok_or_else(too_big)?),
-            Some(2) => roots.extend(quadratic_roots(f).ok_or_else(too_big)?),
+            Some(1) => roots.push(linear_root(f).and_then(|r| r.listed()).ok_or_else(too_big)?),
+            Some(2) => {
+                for root in quadratic_roots(f).ok_or_else(too_big)? {
+                    roots.push(root.listed().ok_or_else(too_big)?);
+                }
+            }
+            Some(3) if cubics == Cubics::Formula => {
+                // a condition p(x) ≠ 0 is decided by dividing: it is 0 at a root of the
+                // irreducible f only when f divides it (and then at all three)
+                let mut open = Vec::new();
+                let mut fails = false;
+                for condition in conditions {
+                    match nonzero_at_roots(condition, unknown, f) {
+                        Some(true) => {}
+                        Some(false) => fails = true,
+                        None => open.push(condition.clone()),
+                    }
+                }
+                if fails {
+                    continue;
+                }
+                for mut root in cubic_roots(f).ok_or_else(too_big)? {
+                    root.conditions = Some(open.clone());
+                    roots.push(root);
+                }
+            }
             _ => {
                 let shown = f.to_canon(unknown).and_then(|c| c.to_expr()).ok_or_else(too_big)?;
                 solutions.unsolved.push(shown);
             }
         }
     }
-    roots.sort_by(|a, b| {
-        let ((ra, ia), (rb, ib)) = (a.approximately(), b.approximately());
-        ra.total_cmp(&rb).then(ia.total_cmp(&ib))
-    });
+    roots.sort_by(|a, b| a.key.0.total_cmp(&b.key.0).then(a.key.1.total_cmp(&b.key.1)));
     for root in roots {
-        let value = root.to_expr().ok_or_else(too_big)?;
-        if let Some(mut kept) = still_open(conditions, x, &value, None)? {
+        let conditions = root.conditions.as_deref().unwrap_or(conditions);
+        if let Some(mut kept) = still_open(conditions, x, &root.value, None)? {
             for condition in extra {
                 if !kept.contains(condition) {
                     kept.push(condition.clone());
                 }
             }
             let found = if root.imaginary { &mut solutions.non_real } else { &mut solutions.roots };
-            found.push(Expr::guarded(value, kept));
+            found.push(Expr::guarded(root.value, kept));
         }
     }
     Ok(())
+}
+
+/// A root as it will be listed: what is printed, and where it goes among the others.
+pub(crate) struct Listed {
+    /// The real and imaginary parts, in f64, only to put roots in order.
+    pub(crate) key: (f64, f64),
+    pub(crate) imaginary: bool,
+    pub(crate) value: Expr,
+    /// The domain's conditions still to check here, when not all of them (a cubic's).
+    pub(crate) conditions: Option<Vec<Condition>>,
+}
+
+/// Whether `condition`, when it is p(x) ≠ 0 for a polynomial p with rational coefficients,
+/// holds at the roots of the irreducible `f`; `None` for any other condition.
+fn nonzero_at_roots(condition: &Condition, unknown: &Canon, f: &Poly) -> Option<bool> {
+    let Condition::NonZero(e) = condition else { return None };
+    let p = Poly::of(&Canon::of(e)?, unknown)?;
+    let (_, remainder) = p.div_rem(f)?;
+    Some(!remainder.is_zero())
 }
 
 impl Solutions {
@@ -551,11 +628,11 @@ pub(crate) fn still_open(
 
 /// A root r + s·√m, or r + s·√m·i when `imaginary` (C4b): rational r and s, whole m ≥ 1
 /// with no square factor (m = 1 and s = 0 for a rational root).
-struct Root {
-    r: Rational,
-    s: Rational,
-    m: Rational,
-    imaginary: bool,
+pub(crate) struct Root {
+    pub(crate) r: Rational,
+    pub(crate) s: Rational,
+    pub(crate) m: Rational,
+    pub(crate) imaginary: bool,
 }
 
 impl Root {
@@ -567,7 +644,7 @@ impl Root {
     /// `1 + 2*sqrt(3)` (one fraction bar over whole numbers); and the same with i after the
     /// radical (C4b): `-i`, `2*i`, `sqrt(2)*i/2`, `(-1 + sqrt(3)*i)/2`. Canon would print
     /// `-sqrt(5)/2 + 1.5`, so this is built as it reads, not simplified. `None` on overflow.
-    fn to_expr(&self) -> Option<Expr> {
+    pub(crate) fn to_expr(&self) -> Option<Expr> {
         let number = |q: Rational| Expr::Num(Number::Exact(q));
         // √m, √m·i or i, left to right
         let mut unit: Vec<Expr> = Vec::new();
@@ -603,6 +680,11 @@ impl Root {
             Expr::bin(if negative { BinOp::Sub } else { BinOp::Add }, number(p), radical)
         };
         Some(if d == Rational::ONE { top } else { Expr::bin(BinOp::Div, top, number(d)) })
+    }
+
+    fn listed(&self) -> Option<Listed> {
+        let (key, value) = (self.approximately(), self.to_expr()?);
+        Some(Listed { key, imaginary: self.imaginary, value, conditions: None })
     }
 
     /// The real and imaginary parts, only to put roots in order for printing: f64 is close

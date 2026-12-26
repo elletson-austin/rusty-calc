@@ -5257,3 +5257,53 @@ proptest! {
         }
     }
 }
+
+/// A cubic c₃x³ + c₂x² + c₁x + c₀, its constant at times far smaller than the rest (a root
+/// near 0, which a formula can lose to cancellation). The reducible ones are skipped.
+fn planted_cubic() -> impl Strategy<Value = Vec<Rational>> {
+    let constant = prop_oneof![
+        3 => (-30i128..31).prop_map(Rational::integer),
+        1 => (-9i128..10, 1u32..13).prop_map(|(n, k)| Rational::new(n, 10i128.pow(k)).unwrap()),
+    ];
+    let whole = || (-30i128..31).prop_map(Rational::integer);
+    (constant, whole(), whole(), (1i128..5).prop_map(Rational::integer))
+        .prop_map(|(c0, c1, c2, c3)| vec![c0, c1, c2, c3])
+}
+
+proptest! {
+    /// The cubic formula (C4m): an irreducible cubic has as many real roots as its
+    /// discriminant says (one or three, the rest listed as non-real), in increasing order,
+    /// each within 1e-11 of a sign change of the polynomial (checked exactly), and each
+    /// printed text reads back as itself.
+    #[test]
+    fn solve_finds_a_cubics_roots(c in planted_cubic()) {
+        let p = Poly::new(c.clone()).unwrap();
+        let irreducible = p.factor().is_some_and(|f| f.factors.len() == 1 && f.factors[0].0.degree() == Some(3));
+        if !irreducible {
+            return Ok(());
+        }
+        let x = Canon::of(&Expr::var("x")).unwrap();
+        let f = p.to_canon(&x).and_then(|c| c.to_expr()).unwrap();
+        let found = common::solutions(solve_equation(&f, &Expr::int(0), "x"), "x");
+        prop_assert!(found.unsolved.is_empty(), "{f}: {found}");
+        // the discriminant 18abcd − 4b³d + b²c² − 4ac³ − 27a²d²
+        let [d, c_, b, a] = [0, 1, 2, 3].map(|i| c[i].to_f64());
+        let discriminant = 18.0 * a * b * c_ * d - 4.0 * b.powi(3) * d + b * b * c_ * c_
+            - 4.0 * a * c_.powi(3) - 27.0 * a * a * d * d;
+        let real = if discriminant > 0.0 { 3 } else { 1 };
+        prop_assert_eq!((found.roots.len(), found.non_real.len()), (real, 3 - real), "{}: {}", f, found);
+        let mut last = f64::NEG_INFINITY;
+        for root in &found.roots {
+            let value = compile(root, &[]).unwrap().eval(&[]);
+            prop_assert!(value > last, "{f}: {found} isn't in order");
+            last = value;
+            let near = |v: f64| p.eval(&Rational::from_f64(v).unwrap()).unwrap().signum();
+            let step = value.abs() * 1e-11;
+            prop_assert!(near(value - step) * near(value + step) <= 0, "{}: {} = {}", f, root, value);
+        }
+        for root in found.roots.iter().chain(&found.non_real) {
+            let shown = root.to_string();
+            prop_assert_eq!(parse(&shown).unwrap().to_string(), shown);
+        }
+    }
+}

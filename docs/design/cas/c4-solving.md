@@ -1057,3 +1057,38 @@ On random equations with powers of e, π, 2, 3 and 1/2, against the version befo
 about 1 in 3 500 is still lost, 1 in 35 newly solved. What's left is a fraction in eˣ
 (`e^(-x)/(e^(-x) + 5) = 2`) and a coefficient that joins the power (`(e - x)*e^(-x)`):
 a polynomial in eˣ, C4n.
+
+## C4m: the cubic formula, as built (2026-12-25)
+
+`solve(x^3 - 3x + 1 = 0, x)` is `x = 2*cos(8*pi/9) or x = 2*cos(4*pi/9) or x =
+2*cos(2*pi/9)`; `solve(x^3 + x + 1 = 0, x)` is Cardano's root and, in ℂ, its pair. The
+user's choice: Cardano for one real root, cosines for three, no quartic formula; rational
+coefficients only. `cas/cubic.rs`; `rational_roots` calls it for an irreducible cubic.
+
+**The forms** are picked to evaluate accurately, since the printed tree is what is worked
+out in f64. One real root is `u − p/(3u)` with u the cube root of `|q|/2 + √D` (two
+positive numbers), its sign out front: `x^(1/3)` of a negative number is NaN. Where that
+difference cancels (p > 0, √D ≫ |q|/2) it is `−q/(u² + p/3 + (p/3u)²)`; the pair's
+`u − |p|/(3u)` likewise is `2√D/(u² − p/3 + (p/3u)²)`. A root that loses digits in adding
+up (much smaller than shift + t, or from a cosine near a double root) is `1/y`, y the root
+of the reversed cubic, when that magnifies less (`magnification`). Cosine angles are exact
+where acos gives a textbook angle, brought into [0, π]. A pure cube keeps undoing's forms
+(`2^(1/3)`), and where x occurs once, undoing is still tried before any formula.
+
+**What the roots flow into.**
+- A condition `g(x) ≠ 0` on a cubic's root is decided by dividing g by the cubic.
+- **Not a special case of a parameter:** `(a^3 - 3a + 1)x = 1` stays under its guard; put
+  back in, nothing sees that the root makes the coefficient 0.
+- **Critical points and equilibria** (`stationary.rs`) are now exact where they were
+  numeric. Two factors crossing at a cubic's root find it in two forms, so two points that
+  intervals can't prove apart or equal are "can't tell" (`add_point`).
+- **`eigen` does not take the formula** (`solve_without_cubic_formula`): its eigenvectors
+  put each root back into A − λI, and a 4×4 block matrix got zero vectors. A 3×3 matrix
+  would be safe (the adjugate's entries have degree 2, less than the cubic's), and would
+  give eigenvalues where it says "not solved exactly" now; but `equilibria` in space
+  would then show Lorenz's C± eigenvalues as radicals instead of numbers. Open.
+- `solve(cubic, x, lo, hi)` now answers exactly, all roots, as a quadratic always did.
+
+**Tests:** `tests/solve.rs` (forms, small roots, `eigen`), `tests/stationary.rs`, the
+property `solve_finds_a_cubics_roots` (count by the discriminant, each real root within
+1e-11 of an exact sign change), `stress.rs`'s `the_cubic_formula_is_bounded`.

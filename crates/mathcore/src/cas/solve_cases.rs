@@ -18,6 +18,9 @@
 //! whose solving fails. A system's cases nest the same way (C4k, `Depth`).
 
 use crate::cas::calculus::substitute;
+use crate::cas::canon::Canon;
+use crate::cas::isolate::occurrences;
+use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve::{Solutions, judge, solve_plain};
 use crate::cas::system::{SystemSolutions, solve_checked};
@@ -117,6 +120,10 @@ fn values_within(
             // a number is never 0 here
             continue;
         };
+        if by_the_cubic_formula(zero, &p) {
+            complete = false;
+            continue;
+        }
         let roots = match solve_plain(zero, &Expr::int(0), &p) {
             Ok(s) if s.unsolved.is_empty() && s.families.is_empty() && s.everything.is_none() => s.roots,
             Ok(_) | Err(_) => {
@@ -153,11 +160,26 @@ fn factors_of_product(zero: &Expr) -> Vec<Expr> {
     factors
 }
 
+/// Whether solving `zero = 0` for `p` would give roots by the cubic formula (C4m). Such a
+/// root is no case: put back in, nothing can see that it makes `zero` 0 (that takes the
+/// identities of cosines and cube roots), so the case would divide by it. A cube undone
+/// (`a^3 = 2`, p occurring once) is one: Canon reduces its power.
+fn by_the_cubic_formula(zero: &Expr, p: &str) -> bool {
+    let poly = Canon::of(zero).zip(Canon::of(&Expr::var(p))).and_then(|(zero, p)| Poly::of(&zero, &p));
+    let Some(factors) = poly.and_then(|poly| poly.factor()) else { return false };
+    let cubic = factors.factors.iter().any(|(f, _)| f.degree() == Some(3));
+    let once = factors.factors.len() == 1 && occurrences(zero, p) == 1;
+    cubic && !once
+}
+
 /// The first parameter (in name order) `zero = 0` has exactly one exact root for, and that
 /// root: `a*d - b*c` gives `a`, `b*c/d {d ≠ 0}`. A root whose guard isn't only `≠ 0`, or
 /// that still has the parameter in it, doesn't count.
 fn solved_for_one(zero: &Expr, vars: &std::collections::BTreeSet<String>) -> Option<(String, Expr)> {
     for p in vars {
+        if by_the_cubic_formula(zero, p) {
+            continue;
+        }
         let Ok(s) = solve_plain(zero, &Expr::int(0), p) else { continue };
         if !s.unsolved.is_empty() || !s.families.is_empty() || s.everything.is_some() || s.roots.len() != 1 {
             continue;

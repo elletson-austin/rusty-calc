@@ -25,9 +25,8 @@ mod power;
 
 use std::cmp::Ordering;
 
-use angles::{
-    acos_of, asin_of, atan_of, cos_of, cosine_at, multiple_of_pi, sin_of, sine_at, tan_of, tangent_at,
-};
+pub(crate) use angles::{acos_of, multiple_of_pi};
+use angles::{asin_of, atan_of, cos_of, cosine_at, sin_of, sine_at, tan_of, tangent_at};
 use power::power;
 
 use crate::cas::canon::Canon;
@@ -119,7 +118,7 @@ pub(crate) fn isolate(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Option<Isolated
 
 /// How many times `x` appears in `expr`'s value: a guard's conditions don't count (they're
 /// checked at the root, not undone). A loop, not a recursion.
-fn occurrences(expr: &Expr, x: &str) -> usize {
+pub(crate) fn occurrences(expr: &Expr, x: &str) -> usize {
     let mut count = 0;
     let mut stack = vec![expr];
     while let Some(e) = stack.pop() {
@@ -730,7 +729,7 @@ fn pi() -> Expr {
 }
 
 /// r·π, simplified: `pi/6`, `-pi/2`, 0.
-fn pi_times(r: Rational) -> Expr {
+pub(crate) fn pi_times(r: Rational) -> Expr {
     simplify(&mul(number(r), pi())).expr
 }
 

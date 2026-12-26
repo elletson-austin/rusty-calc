@@ -44,10 +44,10 @@ use crate::cas::isolate::coefficients::is_zero;
 use crate::cas::poly::Poly;
 use crate::cas::real_roots::real_root_count;
 use crate::cas::resultant::resultant_canon;
-use crate::cas::simplify::simplify;
+use crate::cas::simplify::{decided, simplify};
 use crate::cas::solve::{equation_solutions, unguarded};
 use crate::lang::error::MathError;
-use crate::lang::expr::{Condition, Expr, free_vars};
+use crate::lang::expr::{BinOp, Condition, Expr, free_vars};
 use crate::lang::verdict::{CantTell, Methods, Reason, Stop, Stopped};
 
 /// The most factors each of p and q may have (so at most the square of it pairs).
@@ -129,9 +129,7 @@ fn solve_pairs(p: &Expr, q: &Expr, unknowns: &Unknowns<'_>) -> Stopped<Stationar
                 Method::Resultants => out.methods.resultants = true,
             }
             for point in points {
-                if !out.points.contains(&point) {
-                    out.points.push(point);
-                }
+                add_point(&mut out.points, point)?;
             }
             if out.points.len() > MAX_STATIONARY_POINTS {
                 return Err(CantTell::too_costly("too many points to list").into());
@@ -139,6 +137,41 @@ fn solve_pairs(p: &Expr, q: &Expr, unknowns: &Unknowns<'_>) -> Stopped<Stationar
         }
     }
     Ok(out)
+}
+
+/// `point` added to `points` unless it is there already. Two different factors can cross
+/// at one point and find it in two forms, which a list must not show twice: nothing says a
+/// cosine from the cubic formula (C4m) and a polynomial in it are one number. So a point
+/// that can't be told from one already listed (no coordinate proven different, not all
+/// proven equal) is can't tell. Families aren't compared: their forms are all there is.
+fn add_point<const N: usize>(points: &mut Vec<[Expr; N]>, point: [Expr; N]) -> Stopped<()> {
+    if points.contains(&point) {
+        return Ok(());
+    }
+    let number = |p: &[Expr; N]| p.iter().all(|e| free_vars(e).is_empty());
+    if number(&point) {
+        for other in points.iter().filter(|p| number(p)) {
+            let apart: Vec<Option<bool>> = point
+                .iter()
+                .zip(other)
+                .map(|(a, b)| {
+                    if a == b {
+                        return Some(false);
+                    }
+                    decided(&Condition::NonZero(Expr::bin(BinOp::Sub, a.clone(), b.clone())))
+                })
+                .collect();
+            if apart.contains(&Some(true)) {
+                continue;
+            }
+            if apart.iter().all(|a| *a == Some(false)) {
+                return Ok(());
+            }
+            return Err(CantTell::outside_scope("two points that may be one").into());
+        }
+    }
+    points.push(point);
+    Ok(())
 }
 
 fn too_big() -> Stop {
@@ -443,9 +476,7 @@ fn solve_triples(equations: &[Expr], names: [&str; 3]) -> Stopped<Stationary3> {
     let mut points: Vec<[Expr; 3]> = Vec::new();
     for case in cases(equations)? {
         for point in solve_case3(&case, names, &indices, &mut methods)? {
-            if !points.contains(&point) {
-                points.push(point);
-            }
+            add_point(&mut points, point)?;
         }
         if points.len() > MAX_STATIONARY_POINTS {
             return Err(CantTell::too_costly("too many points to list").into());
@@ -644,9 +675,7 @@ fn solve_reduced(equations: &[Expr], u: &Unknowns<'_>, methods: &mut Methods) ->
                     continue 'points;
                 }
             }
-            if !points.contains(&point) {
-                points.push(point);
-            }
+            add_point(&mut points, point)?;
         }
         if points.len() > MAX_STATIONARY_POINTS {
             return Err(CantTell::too_costly("too many points to list").into());

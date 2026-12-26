@@ -124,8 +124,8 @@ fn what_has_no_exact_method_is_an_error() {
     assert!(matches!(exact("x^2*y^2"), Verdict::CantTell(_)));
     // x twice in a sine
     assert!(matches!(exact("x^2 + y^2 - 2*x + sin(x*y)/10"), Verdict::CantTell(_)));
-    // an irreducible cubic in the one-variable step
-    assert!(matches!(exact("x^3 + y^3 - 3*x*y + x^2"), Verdict::CantTell(_)));
+    // an irreducible quartic in the one-variable step
+    assert!(matches!(exact("x^5 - 5*x^2 - 5*x + y^2"), Verdict::CantTell(_)));
     // a parameter
     let f = parse("a*x^2 + y^2").unwrap();
     assert!(solve_stationary(&diff(&f, "x").unwrap(), &diff(&f, "y").unwrap(), ["x", "y"]).is_err());
@@ -186,4 +186,25 @@ fn a_curve_of_solutions_cannot_be_told() {
         let equations: Vec<Expr> = equations.iter().map(|e| parse(e).unwrap()).collect();
         assert!(solve_stationary3(&equations, ["x", "y", "z"]).is_err(), "{equations:?}");
     }
+}
+
+/// An irreducible cubic's roots, by the cubic formula (C4m), are points like any other.
+#[test]
+fn a_cubics_roots_are_critical_points() {
+    assert_eq!(
+        points("x^4 - 6*x^2 + 4*x + y^2")
+            .iter()
+            .map(|p| p.split(") ").next().unwrap().to_string())
+            .collect::<Vec<_>>(),
+        ["(2*cos(8*pi/9), 0", "(2*cos(4*pi/9), 0", "(2*cos(2*pi/9), 0"]
+    );
+}
+
+/// Two factors crossing at a cubic's root find that point as (r, r) and as (r, r³ − 2r + 1),
+/// which nothing can see are one: can't tell, not the point twice.
+#[test]
+fn a_point_in_two_forms_is_not_listed_twice() {
+    let p = parse("(y - x)*(y - x^3 + 2*x - 1)").unwrap();
+    let q = parse("x^3 - 3*x + 1").unwrap();
+    assert!(solve_stationary(&p, &q, ["x", "y"]).is_err());
 }

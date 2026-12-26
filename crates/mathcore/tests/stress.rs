@@ -2563,3 +2563,23 @@ fn trig_substitution_at_the_bounds() {
         let _ = on_small_stack(60, move || parse(&line).is_ok());
     }
 }
+
+fn the_cubic_formula_is_bounded() {
+    // C4m: huge coefficients, roots 10^30 apart, three nearly equal, many cubics at once
+    let big = "170141183460469231731687303715884105727";
+    let cases = [
+        format!("solve(x^3 + {big}*x + 1, x)"),
+        format!("solve(x^3 - {big}*x^2 + x + 1, x)"),
+        format!("solve({big}*x^3 - 3*x + 1, x)"),
+        "solve(x^3 - 3*x^2 + 3*x - 1000000000000000000000000000001/1000000000000000000000000000000, x)"
+            .to_string(),
+        "solve((x^3 - 3*x + 1)*(x^3 + x + 1)*(x^3 - 7*x + 7)*(x^3 - x - 1) / (x^3 - 2*x - 2), x)".to_string(),
+    ];
+    for text in cases {
+        let shown = text.chars().take(60).collect::<String>();
+        let answer = on_small_stack(60, move || {
+            mathcore::solve_with(&text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{shown}");
+    }
+}

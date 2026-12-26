@@ -7,7 +7,7 @@
 //! ```
 //!
 //! The characteristic polynomial det(A − λI) is worked out as `Matrix::determinant` works any
-//! determinant (λ is one more symbol) and solved by `cas::solve::solve_equation`, so its roots,
+//! determinant (λ is one more symbol) and solved by `cas::solve`, so its roots,
 //! their guards and the non-real ones come out, and print, as `solve`'s do. For each real
 //! eigenvalue the eigenvectors are the null space of A − λI: `cas/fraction_free.rs`'s `reduce`
 //! (the one home of elimination over expressions) gives its reduced echelon form, and each
@@ -26,7 +26,7 @@ use std::fmt;
 
 use crate::cas::calculus::substitute;
 use crate::cas::canon::Canon;
-use crate::cas::solve::{Solutions, UNLISTED_NON_REAL, solve_equation};
+use crate::cas::solve::{Solutions, UNLISTED_NON_REAL, solve_without_cubic_formula};
 use crate::definitions::set::Definitions;
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
@@ -120,7 +120,7 @@ fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
     // The characteristic polynomial's roots, and whether they are all of them. It has degree
     // n, so it has roots in ℂ: `solve`'s "none" (λ⁴ = −2, by undoing the power) says that
     // none is real, and that the others weren't looked for.
-    let (solved, coverage) = match solve_equation(&polynomial, &Expr::int(0), LAMBDA)? {
+    let (solved, coverage) = match solve_without_cubic_formula(&polynomial, &Expr::int(0), LAMBDA)? {
         Verdict::Found(found) => (found.value, found.coverage),
         Verdict::None(_) => {
             let unlisted = Solutions { unlisted_non_real: true, ..Solutions::none(LAMBDA) };

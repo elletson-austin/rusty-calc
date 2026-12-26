@@ -69,7 +69,7 @@ pub(super) fn tangent_at(r: &Rational) -> Option<Expr> {
 }
 
 /// r when t = r·π, r exact.
-pub(super) fn multiple_of_pi(t: &Expr) -> Option<Rational> {
+pub(crate) fn multiple_of_pi(t: &Expr) -> Option<Rational> {
     exact(&div(t.clone(), pi()))
 }
 
@@ -103,7 +103,7 @@ pub(super) fn asin_of(t: Expr) -> Expr {
 }
 
 /// acos(v) = π/2 − asin(v).
-pub(super) fn acos_of(t: Expr) -> Expr {
+pub(crate) fn acos_of(t: Expr) -> Expr {
     let half = Rational::new(1, 2).expect("2 isn't 0");
     match angle_of(&sines(), &t).and_then(|r| half.checked_sub(&r)) {
         Some(r) => pi_times(r),
