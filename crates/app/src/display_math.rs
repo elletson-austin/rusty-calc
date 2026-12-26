@@ -458,7 +458,7 @@ mod tests {
         assert!(flat(&math(&["solve(cos(x) = x, x)"], 0)).contains("approximate"));
         // a long root and its decimal
         let cubic = flat(&math(&["solve(x^3 - 3x + 1 = 0, x)"], 0));
-        assert!(cubic.contains("≈-1.87939orx=") && cubic.ends_with("≈1.53209"), "{cubic}");
+        assert!(cubic.contains("≈−1.87939orx=") && cubic.ends_with("≈1.53209"), "{cubic}");
     }
 
     #[test]

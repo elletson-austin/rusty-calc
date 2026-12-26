@@ -38,7 +38,9 @@ fn piece_math(piece: &Piece, vectors: &BTreeSet<String>, parts: &mut Vec<Math>) 
             from_expr(value, vectors),
         ])),
         Piece::About(decimal) => {
-            parts.push(Math::row(vec![Math::atom(AtomKind::Relation, "≈"), words(decimal)]));
+            // the minus sign of the math around it, not a hyphen
+            let decimal = words(&decimal.replace('-', "−"));
+            parts.push(Math::row(vec![Math::atom(AtomKind::Relation, "≈"), decimal]));
         }
         Piece::Value(value) => parts.push(from_expr(value, vectors)),
         Piece::Zero(factor) => parts.extend([
