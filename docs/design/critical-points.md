@@ -186,3 +186,29 @@ point left alone. Not done: telling a surface from a genuinely three-dimensional
 the wording (open, above); a curve or surface whose Hessian is wholly 0 and runs along none
 of the coordinate axes or their pairwise diagonals (the plane's own open question,
 `(x − y)^3`, carried over unexamined in 3D).
+
+## As built: decimals beside long points, and families drawn from the box (2026-12-25)
+
+`critical(f)` and `extrema(f, g = c)`, in the plane and in space, print where a long exact
+point is: `(x, y) = (2*cos(8*pi/9), 0) ≈ (-1.87939, 0), z = … ≈ -4.05861: min`. The command
+and the row in space are the same cells (`document/src/points_list.rs`, `exact_row`), now for
+the plane's lines too.
+
+- **The rule** is `solve`'s (c4-solving.md), in `cas/decimals.rs` (`long_decimals`): values
+  read together (a point's coordinates) get decimals when one is long (8 nodes; 16 for one
+  that isn't real), each to six right digits, a fraction too (`0.333333`). The point has them
+  once, after it; the value and λ each have their own when long. None for a family, or when a
+  value can't be enclosed.
+- **Chosen:** a short value beside a long point has none (`z = 2`, `λ = 0`).
+- Worked out with the list, when the document is read: about 0.5 ms (release) for three
+  points with cosine coordinates.
+- **Families are drawn from the box** (`exact_points.rs`, `in_box`), in 2D windows and the 3D
+  box, for equilibria too. A coordinate `a + b*n` with one index says which n can land in its
+  range; those are tried, at most 201² assignments, the middle ones past that (the list then
+  counts as cut). An index no coordinate places so keeps −100 … 100
+  (`family_reaches_any_box`; the note says not every member was tried). So a box far from the
+  origin shows its dots, and an empty one is "none, exact". No solver is known to make such a
+  family; the window stays for one that would.
+
+**Checked:** `z = sin(x)*sin(y)` over 1000 ≤ x ≤ 1010 has all 39 points; the property
+`decimals_beside_a_points_coordinates_are_its_coordinates`.

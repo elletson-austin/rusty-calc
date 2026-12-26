@@ -1924,10 +1924,14 @@ fn a_long_solve_answer_wraps() {
     for scale in SCALES {
         let mut harness = gpu_harness(scale);
         let file = "solve(cos(t) = t/10, t)\nsolve(x^4 - 10x^2 + 1 = 0, x)\n\
-                    solve(u*v = 1, u + v = 3, u, v)\nu' = v, v' = cos(u) - u/10\n    equilibria\n\
-                    solve((x^3 - 3x + 1)*a = 0, x)\np' = q, q' = p^3 - 3p + 1\n    equilibria\n";
+                    solve(u*v = 1, u + v = 3, u, v)\nu' = v, v' = cos(u) - u/10\n    equilibria\n";
         harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
         run(&mut harness, &["view xy"]);
         shot(&mut harness, "editor_long_solve_wraps", scale);
+        // a long root with a condition, and long exact points: their decimals beside them
+        let file = "solve((x^3 - 3x + 1)*a = 0, x)\np' = q, q' = p^3 - 3p + 1\n    equilibria\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy"]);
+        shot(&mut harness, "editor_long_points", scale);
     }
 }

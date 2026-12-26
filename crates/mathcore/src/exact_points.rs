@@ -278,7 +278,7 @@ fn within_limit(all: &mut [Tried]) -> bool {
         let shares = u32::try_from(all.len() - served).unwrap_or(u32::MAX);
         // the largest odd number whose `shares`th power fits in what's left
         let mut share = (left as f64).powf(1.0 / f64::from(shares)).floor() as u64 + 1;
-        while share > 1 && (share % 2 == 0 || share.checked_pow(shares).is_none_or(|n| n > left)) {
+        while share > 1 && (share.is_multiple_of(2) || share.checked_pow(shares).is_none_or(|n| n > left)) {
             share -= 1;
         }
         let t = &mut all[i];

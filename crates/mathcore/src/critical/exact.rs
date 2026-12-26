@@ -121,7 +121,7 @@ pub struct DrawnPoint {
 }
 
 /// The points of `found` (the answer of `exact_critical(f, names)`) inside `x` × `y`: single
-/// points that are inside; families enumerated over their indices (`INDEX_WINDOW`), each
+/// points that are inside; families enumerated over the indices that can put them there, each
 /// classified exactly at its own indices. `true` when the list was cut at
 /// `MAX_WINDOW_POINTS`.
 pub fn exact_in_window(

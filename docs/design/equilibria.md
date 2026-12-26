@@ -198,3 +198,15 @@ stopped for 610 ms at each rebuild and 203 ms at each key.
 **Checked:** `a_kept_exact_answer_is_the_one_worked_out_afresh` (after edits that change the
 search and that don't); old against new on 45,000 random surfaces and systems and 2,553
 points' eigenvalues, all the same.
+
+## As built: decimals beside long equilibria (2026-12-25)
+
+`(x, y) = (2*cos(8*pi/9), 0) ≈ (-1.87939, 0): saddle; λ = -sqrt(…), sqrt(…) ≈ -2.75613,
+2.75613`: the point's decimals and each outcome's eigenvalues', by critical-points.md's rule.
+`EquilibriaList::Exact` holds them (`about`, one for each point), worked out when the list is
+made, so a row set again reads them. A family has none. Its members on screen are chosen from
+the view or the box (critical-points.md, the same date).
+
+The list is made again on every edit, as before; the exact answer is still the one kept with
+the plot. The decimals aren't kept there: they cost about half a millisecond (release) for
+three points.

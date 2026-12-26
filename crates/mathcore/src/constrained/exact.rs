@@ -190,7 +190,7 @@ pub struct DrawnConstrained {
 }
 
 /// The points of `found` (the answer of `exact_constrained(f, g, names)`) inside `x` × `y`:
-/// families enumerated over their indices (`INDEX_WINDOW`), each classified at its own
+/// families enumerated over the indices that can put them inside, each classified at its own
 /// indices. `true` when the list was cut at `MAX_WINDOW_POINTS`.
 pub fn constrained_in_window(
     f: &Expr,
