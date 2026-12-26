@@ -20,20 +20,23 @@
 //! ```
 
 use mathcore::{
-    Definition, Definitions, MathError, Problem, Refusal, Type, formula_type, is_definition, is_ode,
-    is_parametric, meaning, parse_equation_with, parse_hessdet_with, parse_restrictions, parse_solution_with,
+    Definition, Definitions, MathError, Problem, Refusal, Type, is_definition, is_map, is_ode, is_parametric,
+    meaning, parse_equation_with, parse_hessdet_with, parse_restrictions, parse_solution_with,
     parse_tangent_with, plane_field, split_restrictions, split_tangent_text, system_of,
 };
 
 mod answered;
 mod blocks;
+mod maps;
 mod nested;
 mod style;
+mod text_of;
 mod unanswered;
 pub(crate) use blocks::{block_of, nested_under, row_of, rows};
 pub use nested::{MAX_INDENT, NESTED_USAGE};
 use nested::{nested_problem, nested_shape, parents};
 pub(crate) use style::Style;
+pub(crate) use text_of::text_of;
 
 use unanswered::unanswered;
 
@@ -155,6 +158,9 @@ pub(crate) fn draw(
     defs: &Definitions,
     color: Color,
 ) -> Result<Plot, MathError> {
+    if is_map(formula) {
+        return maps::draw(formula, style, defs, color);
+    }
     // the style against the value's type, a plain `plot` as its default (R3c)
     let ty = crate::styles::type_of(formula, defs);
     let style = &match &ty {
@@ -227,6 +233,7 @@ pub(crate) fn draw(
         Style::Critical => Plot::new(parse_equation_with(formula, defs)?, color, PlotKind::Critical),
         Style::Extrema { on } => Plot::extrema(&parse_equation_with(formula, defs)?, on, defs, color),
         Style::Solution { from } => {
+            maps::not_a_system(from)?;
             let system = system_of(formula, defs)?;
             Plot::solution(parse_solution_with(&system, from, defs)?, color)
         }
@@ -427,7 +434,7 @@ pub fn read(lines: &[Line]) -> Reading {
         }
         let ty = match &item {
             Item::Definition(definition) => resolved.type_of(definition.name()),
-            Item::Function(formula) => formula_type(formula, &resolved).ok(),
+            Item::Function(formula) => maps::row_type(formula, &resolved),
             Item::Blank
             | Item::Comment
             | Item::Solve { .. }
@@ -519,60 +526,11 @@ fn read_indented(
         return error(message);
     }
     match draw(formula, style, defs, color) {
-        Ok(plot) => (Item::Plot(Box::new(plot)), warning),
+        Ok(plot) => {
+            let warning = warning.or_else(|| maps::warning(&plot));
+            (Item::Plot(Box::new(plot)), warning)
+        }
         Err(e) => error(explain(e, formula)),
-    }
-}
-
-/// The text of a drawing line or formula row, written back from its shape: what actions
-/// use to change one part of a line (a contour's interval, a tangent's point, the formula)
-/// and keep the rest as the reader reads it. `None` for any other kind of line.
-pub(crate) fn text_of(shape: &Shape) -> Option<String> {
-    let row = |formula: &str, style: &Style| match style {
-        Style::Plot { colormap } => {
-            Command::Plot { equation: formula.to_string(), colormap: *colormap, color: None }.to_string()
-        }
-        Style::Contour { interval, bold } => {
-            let command = Command::Contour {
-                equation: formula.to_string(),
-                interval: *interval,
-                bold: *bold,
-                color: None,
-            };
-            command.to_string()
-        }
-        Style::Tangent { at } => format!("tangent {formula} at {at}"),
-        Style::Gradient { normed } => format!("gradient {formula}{}", if *normed { " normed" } else { "" }),
-        Style::Hessdet { interval, bold } => {
-            let (equation, interval, bold) = (formula.to_string(), *interval, *bold);
-            Command::Hessdet { equation, interval, bold, color: None }.to_string()
-        }
-        // never a row of its own: these lines are only ever indented under their system
-        Style::Critical
-        | Style::Extrema { .. }
-        | Style::Solution { .. }
-        | Style::Arrows { .. }
-        | Style::Slopes { .. }
-        | Style::Particles(_)
-        | Style::Dot
-        | Style::Arrow { .. }
-        | Style::Morph { .. }
-        | Style::Eigen
-        | Style::Equilibria
-        | Style::Eigenvectors
-        | Style::Separatrices => style.short_form(),
-    };
-    match shape {
-        Shape::Function(formula) => Some(formula.clone()),
-        Shape::Row { formula, style } => Some(row(formula, style)),
-        Shape::Indented { style, own: None } => Some(style.short_form()),
-        Shape::Indented { style, own: Some(formula) } => Some(row(formula, style)),
-        Shape::Blank
-        | Shape::Comment
-        | Shape::Definition(_)
-        | Shape::Solve(_)
-        | Shape::Space(_)
-        | Shape::Error(_) => None,
     }
 }
 
@@ -656,7 +614,8 @@ fn shape_of_text(text: &str, indent: u8) -> Shape {
             Shape::Error(format!("'{w}' is a command: type it in the command bar"))
         }
         // `x' = y, …` has an `=` and a name on its left, but it's a system (Step 5)
-        _ if is_ode(text) => Shape::Function(text.to_string()),
+        // and `x -> …` may hold one in `<=`
+        _ if is_ode(text) || is_map(text) => Shape::Function(text.to_string()),
         _ if is_definition(text) => match checked_definition(text) {
             Ok(definition) => Shape::Definition(definition),
             Err(message) => Shape::Error(message),

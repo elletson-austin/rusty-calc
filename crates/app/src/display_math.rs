@@ -7,7 +7,7 @@
 
 use document::display::{EquilibriaList, Shown, Worked, Written};
 use document::{Cell, PointList};
-use mathcore::{Eigen, Eigenvalues, Expr};
+use mathcore::{Eigen, Eigenvalues, Expr, Syntax};
 use typeset::{AtomKind, Math, from_expr, from_syntax};
 
 use crate::solved_math::decimal_math;
@@ -145,6 +145,12 @@ fn written(side: &Written, shown: &Shown) -> Math {
             Math::column(parts.iter().map(|p| from_syntax(p, &shown.vectors)).collect())
         }
         Written::Text(text) => Math::atom(AtomKind::Upright, text),
+        // x ↦ cos x (maps.md): the name is the row's, so no arrow over it
+        Written::Map { var, rule } => Math::row(vec![
+            from_syntax(&Syntax::Name { name: var.clone(), pos: 0 }, &Default::default()),
+            Math::atom(AtomKind::Relation, "↦"),
+            written(rule, shown),
+        ]),
     }
 }
 

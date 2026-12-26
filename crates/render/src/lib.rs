@@ -33,9 +33,10 @@ pub use frame::{
 pub use integral::integral_note;
 pub use legend::{Legend, LegendRow, MAX_LEGEND_ROWS, NO_VALUE, legend};
 pub use meshes::{
-    BOLD, BOX_EDGES, Bounds, DEFAULT_BOUNDS, FOCUS_WIDTH_FACTOR, GRID_TEXT, GridLevel, GridVertex, Label,
-    LineVertex, MAX_LEVEL_SEGMENTS, Mesh, NearWalls, Place, Range, Region, Shape, SurfaceVertex, axes_mesh,
-    focus_mesh, grid_mesh, height_color, level_lines, near_walls, outline_mesh, plot_mesh, point_shown,
+    BOLD, BOX_EDGES, Bounds, Corner, DEFAULT_BOUNDS, FOCUS_WIDTH_FACTOR, GRID_TEXT, GridLevel, GridVertex,
+    Label, LineVertex, MAX_LEVEL_SEGMENTS, Mesh, NearWalls, Place, Range, Region, Shape, SurfaceVertex,
+    axes_mesh, focus_mesh, grid_mesh, height_color, label_corners, level_lines, near_walls, outline_mesh,
+    plot_mesh, point_shown,
 };
 pub use navigation::{Input, Navigated, navigate};
 pub use readout::{PlanePoint, ReadoutLine, plane_point, readout};

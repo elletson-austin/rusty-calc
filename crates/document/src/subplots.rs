@@ -108,7 +108,18 @@ impl Subplot {
             }
             // y(0) = 1 for one equation, (0, 1) for a system; y(0) = 1, y'(0) = 0 for
             // second order; a 3-variable system starts at (0, 1, 0) too
-            Subplot::From => &["from (0, 1)", "from (0, 1, 0)"],
+            // under a map, a run from the first start where its braces hold (maps.md)
+            Subplot::From => &[
+                "from (0, 1)",
+                "from (0, 1, 0)",
+                "from 0.5 steps 30",
+                "from 1 steps 30",
+                "from 0 steps 30",
+                "from -0.5 steps 30",
+                "from 2 steps 30",
+                "from -2 steps 30",
+                "from 10 steps 30",
+            ],
             // a second-order equation's field is in its phase plane (5d)
             Subplot::Arrows => &["arrows", "arrows phase"],
             Subplot::Slopes => &["slopes", "slopes phase"],

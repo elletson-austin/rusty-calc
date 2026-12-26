@@ -19,8 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use mathcore::{
     Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK, FoundEquilibria, Matrix, Number,
     Refusal, Simplified, Solved, Syntax, Tag, Verdict, compile, component_name, eigen_call, expand_calculus,
-    free_vars, parse_with, range_as_guards, read_syntax, rewrite_values, simplify, simplify_keeping_form,
-    split_tuple,
+    free_vars, is_map, parse_with, range_as_guards, read_syntax, rewrite_values, simplify,
+    simplify_keeping_form, spell_greek, split_tuple,
 };
 
 use crate::points_list::PointList;
@@ -60,6 +60,11 @@ pub enum Written {
     Column(Vec<Syntax>),
     /// Something the reader doesn't read as math (`x'` in a system): its text as typed.
     Text(String),
+    /// A map, `x -> cos(x)`, shown x ↦ cos x (maps.md): its variable and its rule.
+    Map {
+        var: String,
+        rule: Box<Written>,
+    },
 }
 
 /// A result, worked out.
@@ -178,7 +183,11 @@ pub(crate) fn displays_again(
 pub(crate) fn shown_text(reading: &Reading, text: &str) -> Shown {
     let names = Names::of(reading);
     let vectors = vector_names(reading.resolved());
-    let written = sides(text).iter().map(|t| written(t, &names, &[])).collect();
+    let written = if is_map(text) {
+        vec![map_written(text, &names)]
+    } else {
+        sides(text).iter().map(|t| written(t, &names, &[])).collect()
+    };
     Shown { written, result: None, vectors }
 }
 
@@ -227,6 +236,7 @@ fn vector_names(defs: &Definitions) -> BTreeSet<String> {
 }
 
 /// The names the reader needs to tokenize by.
+#[derive(Clone)]
 struct Names {
     variables: BTreeSet<String>,
     functions: BTreeSet<String>,
@@ -281,6 +291,7 @@ fn display_of(
             let (written, result) = vectors_as_columns(definition, written, result, defs);
             shown(written, result)
         }
+        Item::Function(text) if is_map(text) => shown(vec![map_written(text, names)], None),
         Item::Function(text) => {
             let texts = sides(text);
             let written: Vec<Written> = texts.iter().map(|t| written(t, names, &[])).collect();
@@ -396,7 +407,11 @@ fn vectors_as_columns(
             written[1] = Written::Column(args.clone());
             (written, None)
         }
-        Written::Formula(_) | Written::Tuple(_) | Written::Column(_) | Written::Text(_) => {
+        Written::Formula(_)
+        | Written::Tuple(_)
+        | Written::Column(_)
+        | Written::Text(_)
+        | Written::Map { .. } => {
             let parts = shaped.parts().to_vec();
             let worked = match shaped.tag() {
                 Tag::Point => Worked::Tuple(parts),
@@ -599,6 +614,16 @@ fn written(text: &str, names: &Names, params: &[String]) -> Written {
         Some(syntax) => Written::Formula(syntax),
         None => Written::Text(text.trim().to_string()),
     }
+}
+
+/// A map's row, `name -> rule`: the name is the row's, whatever else it means outside.
+fn map_written(text: &str, names: &Names) -> Written {
+    let (name, rule) = text.split_once("->").unwrap_or((text, ""));
+    let var = spell_greek(name.trim());
+    let mut names = names.clone();
+    names.functions.remove(&var);
+    let rule = Box::new(written(rule.trim(), &names, std::slice::from_ref(&var)));
+    Written::Map { var, rule }
 }
 
 /// `text` read as the display needs it, after mathcore's own rewrite of field operations

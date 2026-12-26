@@ -120,7 +120,7 @@ proptest! {
             prop_assert!((pair[1] - (pair[0] * pair[0] + r)).abs() <= 1e-12 * (1.0 + pair[1].abs()));
         }
         if k < steps {
-            prop_assert!(!(orbit[k] < limit) || m.next(orbit[k]).is_none());
+            prop_assert!(orbit[k] >= limit || m.next(orbit[k]).is_none());
         }
     }
 }

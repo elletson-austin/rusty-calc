@@ -16,7 +16,8 @@
 //!
 //! This file holds the vertex and mesh types, `plot_mesh` (which picks a builder by the
 //! plot's kind) and the helpers every builder uses; one file per concern holds the builders
-//! (O7c): `axes` (the box), `grid` (the 2D grid), `curves`, `surfaces`, `fields` (vector fields,
+//! (O7c): `axes` (the box), `grid` (the 2D grid), `curves`, `orbit` (a map's dots),
+//! `declutter` (where names beside dots go), `surfaces`, `fields` (vector fields,
 //! points, tangents), `contours` (and hessdet) and `regions` (restrictions, clipping). What
 //! was public in the single file is re-exported here, so paths didn't change.
 
@@ -24,11 +25,13 @@ mod axes;
 mod contours;
 mod critical;
 mod curves;
+mod declutter;
 mod equilibria;
 mod extrema;
 mod fields;
 mod grid;
 mod matrices;
+mod orbit;
 mod regions;
 mod space;
 mod surfaces;
@@ -45,6 +48,7 @@ use equilibria::{eigenvectors_mesh, equilibria_mesh, separatrices_mesh};
 use extrema::extrema_mesh;
 use fields::{arrow_mesh, field_mesh, point_mesh, tangent_dot};
 use matrices::{eigen_mesh, matrix_mesh};
+use orbit::orbit_mesh;
 use regions::restricted;
 use space::space_mesh;
 use surfaces::surface_mesh;
@@ -52,6 +56,7 @@ use surfaces::surface_mesh;
 pub use axes::{BOX_EDGES, NearWalls, axes_mesh, near_walls};
 pub use contours::{MAX_LEVEL_SEGMENTS, level_lines};
 pub use curves::curve_axis_in_plane;
+pub use declutter::{Corner, label_corners};
 pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, point_shown};
 pub use grid::{GridLevel, grid_mesh, grid_number, label_values};
 pub use regions::outline_mesh;
@@ -208,6 +213,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Critical => critical_mesh(plot, region),
         PlotKind::Extrema => extrema_mesh(plot, region),
         PlotKind::Solution => solution_mesh(plot, region),
+        PlotKind::Orbit => orbit_mesh(plot, region),
         PlotKind::Arrows { .. } | PlotKind::Slopes => field_mesh(plot, region),
         // no mesh: the viewport steps and draws them on the GPU (flow.rs)
         PlotKind::Particles => None,

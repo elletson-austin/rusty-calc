@@ -1,0 +1,44 @@
+//! A map's run as a plot (docs/design/maps.md): moved out of plot.rs, which is near its
+//! length cap. A child module of `plot`, so it sees the private `Source`.
+
+use mathcore::{MathError, Result, Run};
+
+use super::{Color, MAX_PLOT_COST, Plot, PlotKind, Source};
+
+impl Plot {
+    /// The dots of a map's run, if it isn't too slow to draw: its most steps times one
+    /// step's cost.
+    pub fn orbit(run: Run, color: Color) -> Result<Plot> {
+        let cost = run.steps() as f64 * run.map().cost();
+        if cost > MAX_PLOT_COST {
+            return Err(MathError::new(format!(
+                "this run is too slow to draw: about {:.0} million evaluations (the limit is {:.0} million). Try fewer steps.",
+                cost / 1e6,
+                MAX_PLOT_COST / 1e6
+            )));
+        }
+        Ok(Plot::of(Source::Orbit(Box::new(run)), color, PlotKind::Orbit))
+    }
+
+    /// The run, for `PlotKind::Orbit`.
+    #[must_use]
+    pub fn orbit_of(&self) -> Option<&Run> {
+        match &self.source {
+            Source::Orbit(run) => Some(run),
+            Source::Equation(_)
+            | Source::Parametric(_)
+            | Source::ParametricSurface(_)
+            | Source::Tangent(_)
+            | Source::Hessdet(_)
+            | Source::Extrema(_)
+            | Source::Solution(_)
+            | Source::Field(_)
+            | Source::Vector(_)
+            | Source::Shaped(_)
+            | Source::Matrix(_)
+            | Source::Particles(_)
+            | Source::Equilibria(_)
+            | Source::Space(_) => None,
+        }
+    }
+}

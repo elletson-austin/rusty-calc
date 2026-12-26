@@ -24,7 +24,7 @@ mod remove;
 mod slider;
 mod view;
 
-use mathcore::{Axis, Definition, is_definition, is_ode, split_restrictions};
+use mathcore::{Axis, Definition, is_definition, is_map, is_ode, split_restrictions};
 
 pub use remove::Removal;
 
@@ -97,6 +97,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
     ... max, min, saddle or test fails; approximate where not exact: critical(x^3 - 3x + y^2),
     ... critical(x^2 + y^2 + z^2 - 2x*y*z)
     ... in x, y, z also as a line of its own: the list beside it, the points as dots in the box
+  x -> cos(x)              a map, in the editor; under it: from 1 steps 30 (dots at (k, x_k))
+    ... x -> r*x*(1 - x) {0 <= x <= 1}: braces say how long it goes on
   equilibria(F)            a system's equilibria (F = 0) and their types by J's eigenvalues: saddle,
     ... node, spiral (stable or not; in x, y, z focus-node, saddle-focus); exact in the plane where
     ... it can be: equilibria(x' = y, y' = x - x^3 - 0.2y); in x, y, z found numerically;
@@ -346,6 +348,9 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         // reached from a file, or from a session without an app around it
         name @ ("undo" | "redo" | "new" | "open" | "save") => {
             message_err(format!("'{name}' only works in the command bar."))
+        }
+        _ if is_map(line) => {
+            message_err("a map goes in the editor, with a line under it that runs it: from 1 steps 30")
         }
         _ if is_ode(line) => message_err(
             "a differential equation goes in the editor, with lines under it that draw it: from (1, 0), arrows, slopes, particles",

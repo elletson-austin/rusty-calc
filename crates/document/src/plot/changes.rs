@@ -2,9 +2,9 @@
 //! checked as a new plot is. Moved out of plot.rs to keep it under the length cap (R3f).
 
 use mathcore::{
-    Definitions, Hessdet, MathError, ParametricSurface, PlaneField, Result, Solution, Tangent,
-    parse_equation_with, parse_hessdet_with, parse_solution_with, parse_tangent_with, plane_field, system_of,
-    vector_field,
+    Definitions, Hessdet, MathError, ParametricSurface, PlaneField, Result, Run, Solution, Tangent,
+    parse_equation_with, parse_hessdet_with, parse_map_with, parse_run_with, parse_solution_with,
+    parse_tangent_with, plane_field, system_of, vector_field,
 };
 
 use super::{Plot, PlotKind, Source};
@@ -38,6 +38,7 @@ impl Plot {
                 | PlotKind::Critical
                 | PlotKind::Extrema
                 | PlotKind::Solution
+                | PlotKind::Orbit
                 | PlotKind::Arrows { .. }
                 | PlotKind::Slopes
                 | PlotKind::Particles
@@ -76,6 +77,7 @@ impl Plot {
                 | PlotKind::Critical
                 | PlotKind::Extrema
                 | PlotKind::Solution
+                | PlotKind::Orbit
                 | PlotKind::Arrows { .. }
                 | PlotKind::Slopes
                 | PlotKind::Particles
@@ -112,6 +114,14 @@ impl Plot {
                     kind.name()
                 )));
             }
+            Source::Orbit(run) if kind == PlotKind::Orbit => Plot::orbit(Run::clone(run), self.color)?,
+            Source::Orbit(run) => {
+                return Err(MathError::new(format!(
+                    "'{}' is a map; it can't be drawn as a {}",
+                    run.map().text(),
+                    kind.name()
+                )));
+            }
             // `Plot::field` refuses kinds other than arrows and slopes
             Source::Field(field) => Plot::field(PlaneField::clone(field), self.color, kind)?,
             Source::Vector(arrows) => match kind {
@@ -126,6 +136,7 @@ impl Plot {
                 | PlotKind::Critical
                 | PlotKind::Extrema
                 | PlotKind::Solution
+                | PlotKind::Orbit
                 | PlotKind::Slopes
                 | PlotKind::Particles
                 | PlotKind::Arrow
@@ -231,6 +242,11 @@ impl Plot {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
                 let system = system_of(text, defs)?;
                 Plot::solution(parse_solution_with(&system, from, defs)?, self.color)?
+            }
+            // a new map, run from the same line
+            PlotKind::Orbit => {
+                let from = self.orbit_of().expect("a Plot with PlotKind::Orbit has a run").text();
+                Plot::orbit(parse_run_with(&parse_map_with(text, defs)?, from, defs)?, self.color)?
             }
             // another graph's ∇f
             PlotKind::Arrows { normed } if self.gradient_of().is_some() => {

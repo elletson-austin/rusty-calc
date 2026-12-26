@@ -1,15 +1,21 @@
 //! What a bare row (a formula on a line of its own) is, checked without keeping anything:
-//! a system of ODEs, a field operation, a value (a point, vector or matrix), an answer, or
+//! a system of ODEs, a map, a field operation, a value (a point, vector or matrix), an answer, or
 //! a formula the lines under it can draw. Read apart from `reading.rs`, which holds what
 //! each kind of line means.
 
-use mathcore::{Definitions, MathError, is_ode, is_parametric, parse_ode_with, vector_operation_value};
+use mathcore::{
+    Definitions, MathError, is_map, is_ode, is_parametric, parse_map_with, parse_ode_with,
+    vector_operation_value,
+};
 
 use crate::plot::{Color, Plot};
 use crate::vector_rows::names_a_value;
 
 /// Whether the bare row `formula` works: `Err` is its message, for the ⚠ in the gutter.
 pub(crate) fn check(formula: &str, resolved: &Definitions, color: Color) -> Result<(), MathError> {
+    if is_map(formula) {
+        return parse_map_with(formula, resolved).map(|_| ());
+    }
     if is_ode(formula) {
         return parse_ode_with(formula, resolved).map(|_| ());
     }

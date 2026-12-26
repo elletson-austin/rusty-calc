@@ -339,6 +339,7 @@ fn bounds_a_search(kind: PlotKind) -> bool {
         | PlotKind::Parametric
         | PlotKind::Point
         | PlotKind::Solution
+        | PlotKind::Orbit
         | PlotKind::Arrows { .. }
         | PlotKind::Slopes
         | PlotKind::Particles

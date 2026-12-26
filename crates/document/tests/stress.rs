@@ -200,3 +200,32 @@ fn hostile_unanswered_integrals_and_flat_searches_answer_on_a_small_stack() {
     let readings = on_small_stack(60, move || read(&lines));
     assert!(matches!(readings.lines()[0].item, Item::Unanswered(_)));
 }
+
+/// Map rows (maps.md): the longest runs, hundreds of them, deep and costly rules, and arrows
+/// everywhere.
+#[test]
+fn hostile_maps_answer_on_a_small_stack() {
+    let nested = format!("x -> {}x{}", "sin(".repeat(400), ")".repeat(400));
+    let mut lines = vec![
+        Line::new(0, nested, RED),
+        Line::new(1, "from 1 steps 10000", RED),
+        Line::new(0, format!("x -> {}x", "-".repeat(3000)), RED),
+        Line::new(0, format!("x {} x", "->".repeat(1000)), RED),
+        Line::new(0, "x -> x {x > 0}".to_string() + &"{x > 0}".repeat(500), RED),
+        Line::new(0, "x -> integrate(integrate(integrate(sin(sin(t+u+v+x)), t, 0, 1), u, 0, 1), v, 0, 1)", RED),
+        Line::new(1, "from 1 steps 10000", RED),
+        Line::new(0, "x -> x + sum(1/n, n, 1, 100000)", RED),
+        Line::new(1, "from 1 steps 10000", RED),
+        Line::new(0, "x -> x + 1", RED),
+        Line::new(1, "from 1 steps 1e400", RED),
+        Line::new(1, "from steps steps steps", RED),
+        Line::new(1, format!("from {} steps 2", "(".repeat(2000)), RED),
+    ];
+    lines.extend((0..200).map(|_| Line::new(1, "from 0.5 steps 10000", RED)));
+    let readings = on_small_stack(60, move || read(&lines));
+    let errors = |i: usize| matches!(&readings.lines()[i].item, Item::Error(_));
+    assert!(errors(6), "a rule this slow can't run 10000 times");
+    assert!(errors(8));
+    assert!(errors(10) && errors(11) && errors(12));
+    assert!(matches!(&readings.lines()[13].item, Item::Plot(_)));
+}

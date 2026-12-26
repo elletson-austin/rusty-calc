@@ -36,6 +36,9 @@ pub enum PlotKind {
     /// (Step 5b, docs/design/odes.md). In the xy view for one equation or two variables;
     /// in 3D always.
     Solution,
+    /// `from 1 steps 30` under a map `x -> cos(x)` (docs/design/maps.md): a dot at (k, x_k)
+    /// for each value of the run. In the xy view, and at z = 0 in 3D.
+    Orbit,
     /// `arrows` under `x' = y, y' = -x`: the system's field F(x, y) as arrows on a grid
     /// (Step 5c), scaled to |F| (the longest one grid space long), or all the same length
     /// when `normed`. In the xy view, and at z = 0 in 3D, where its solutions lie. Also a
@@ -105,6 +108,8 @@ impl PlotKind {
             PlotKind::Critical => "critical",
             PlotKind::Extrema => "extrema",
             PlotKind::Solution => "solution",
+            // a map's run is its recurrence's solution, and says so: no new reserved word
+            PlotKind::Orbit => "solution",
             PlotKind::Arrows { .. } => "arrows",
             PlotKind::Slopes => "slopes",
             PlotKind::Particles => "particles",
@@ -136,6 +141,8 @@ impl PlotKind {
             PlotKind::Particles
             | PlotKind::Critical
             | PlotKind::Extrema
+            // `Plot::orbit` checks each run's own steps
+            | PlotKind::Orbit
             | PlotKind::Equilibria
             | PlotKind::Eigenvectors
             | PlotKind::Separatrices => 0,
@@ -152,6 +159,7 @@ impl PlotKind {
             | PlotKind::Point
             | PlotKind::Extrema
             | PlotKind::Solution
+            | PlotKind::Orbit
             | PlotKind::Arrows { .. }
             | PlotKind::Slopes
             | PlotKind::Particles

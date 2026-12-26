@@ -1935,3 +1935,24 @@ fn a_long_solve_answer_wraps() {
         shot(&mut harness, "editor_long_points", scale);
     }
 }
+
+/// Iterated maps (docs/design/maps.md, Z1): the orbit of cos settling, and the logistic map
+/// at r = 3.2 ending in a period of 2, as dots at (k, x_k), with the rows shown x ↦ f(x).
+/// Then equilibria close together, whose names keep off each other.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_maps_orbit_is_dots() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "x -> cos(x)\n    from 0 steps 30\nr = 3.2\nx -> r*x*(1 - x) {0 <= x <= 1}\n    \
+                    from 0.2 steps 30\nx -> 2x {x < 100}\n    from 0.01 steps 30\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -1 31", "range y -0.2 1.6"]);
+        let orbits = shot(&mut harness, "2d_map_orbits", scale);
+        assert_all_plots_visible(&harness, &orbits);
+        let file = "x' = y, y' = x - x^3 - 0.2y\n    arrows normed\n    equilibria\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -12 12", "range y -8 8"]);
+        shot(&mut harness, "2d_equilibria_close_names", scale);
+    }
+}

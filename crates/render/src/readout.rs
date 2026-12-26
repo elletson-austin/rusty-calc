@@ -62,6 +62,7 @@ pub fn readout<'a>(
             PlotKind::Critical
             | PlotKind::Extrema
             | PlotKind::Solution
+            | PlotKind::Orbit
             | PlotKind::Particles
             | PlotKind::Grid
             | PlotKind::Morph
@@ -201,6 +202,7 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         | PlotKind::Critical
         | PlotKind::Extrema
         | PlotKind::Solution
+        | PlotKind::Orbit
         | PlotKind::Arrows { .. }
         | PlotKind::Slopes
         | PlotKind::Particles

@@ -4,7 +4,7 @@
 
 use document::{Color, Plane};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
-use render::{Frame, Label, Place, Range};
+use render::{Frame, Label, Place, Range, label_corners};
 
 const TEXT: Color32 = Color32::from_rgb(200, 200, 200);
 /// The view's background (gpu.rs's clear colour, 0.1 grey), behind numbers on lines.
@@ -41,7 +41,11 @@ pub fn labels<'a>(
     frame: &Frame,
     labels: impl Iterator<Item = &'a Label>,
 ) {
-    for label in labels {
+    // names beside dots are kept off each other (render's rule)
+    let labels: Vec<&Label> = labels.collect();
+    let size = (f64::from(rect.width()), f64::from(rect.height()));
+    let corners = label_corners(&labels, |anchor| frame.world_to_screen(anchor), size);
+    for (label, corner) in labels.into_iter().zip(corners) {
         let Some((x, y)) = frame.world_to_screen(label.anchor) else { continue };
         let at = rect.min + egui::vec2(x as f32, y as f32);
         let color = color32(label.color);
@@ -68,8 +72,10 @@ pub fn labels<'a>(
                 with_halo(painter, Pos2::new(left, at.y - size.y / 2.0), galley, color);
             }
             Place::AboveLeft if rect.expand(0.5).contains(at) => {
-                let pos = at + egui::vec2(0.0, -14.0);
-                painter.text(pos, Align2::RIGHT_CENTER, &label.text, FontId::proportional(13.0), color);
+                let Some(corner) = corner else { continue };
+                let pos = at + egui::vec2(0.0, corner.down() as f32);
+                let align = if corner.is_left() { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
+                painter.text(pos, align, &label.text, FontId::proportional(13.0), color);
             }
             Place::Dot if rect.contains(at) => {
                 painter.circle(at, 5.0, color, egui::Stroke::new(1.5, Color32::from_gray(20)));
