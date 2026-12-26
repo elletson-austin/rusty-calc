@@ -60,6 +60,6 @@ pub use points_list::{Cell, PointList};
 pub use presets::{LORENZ_SYSTEM, LorenzSettings, Preset};
 pub use script::{load_script, to_script};
 pub use session::{Gesture, MAX_HISTORY, MAX_LOG, Session};
-pub use space_search::{SpaceDots, SpacePlot, SpaceSearch};
+pub use space_search::{Sought, SpaceDots, SpacePlot, SpaceSearch, nothing_in};
 pub use vector_arrows::{DENSITY_RANGE, FIELD_DENSITY_3D, VectorArrows};
 pub use view::{DEFAULT_RANGE, Plane, ViewMode, ViewState};

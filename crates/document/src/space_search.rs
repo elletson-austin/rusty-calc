@@ -124,23 +124,45 @@ pub(crate) fn box_words(ranges: [(f64, f64); 3]) -> String {
     ranges.join(", ")
 }
 
-/// What the note says when there's no dot to show: none proven, or none found.
-fn note_for(dots: usize, cut: bool, proven: bool, what: &str, ranges: [(f64, f64); 3]) -> Option<String> {
+/// How the points of a box were looked for, which says what an empty box may claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sought {
+    /// From an exact answer with no families: every point there is was looked at.
+    Exact,
+    /// From an exact answer with a family of points, of which only the members near 0 are
+    /// tried (mathcore's `INDEX_WINDOW`): a box far out has members that weren't.
+    Members,
+    /// By the numeric search.
+    Search,
+}
+
+/// The note for a box with nothing to show: "none" only where that is proven.
+#[must_use]
+pub fn nothing_in(what: &str, ranges: &str, sought: Sought) -> String {
+    match sought {
+        Sought::Exact => format!("no {what} in {ranges}, exact"),
+        Sought::Members => format!("no {what} found in {ranges}: not every member of a family was tried"),
+        Sought::Search => format!("no {what} found in {ranges}, approximate"),
+    }
+}
+
+/// What the note says about the dots, if anything: none to show, or not all of them.
+fn note_for(dots: usize, cut: bool, sought: Sought, what: &str, ranges: [(f64, f64); 3]) -> Option<String> {
     if dots == 0 {
-        let found = if proven { "" } else { " found" };
-        let how = if proven { ", exact" } else { ", approximate" };
-        return Some(format!("no {what}{found} in {}{how}", box_words(ranges)));
+        return Some(nothing_in(what, &box_words(ranges), sought));
     }
     cut.then(|| format!("not every one of the {what} in the box may be shown"))
 }
 
 fn critical_dots(search: &CriticalVolume, ranges: [(f64, f64); 3]) -> Result<Dots, String> {
-    let exact = match search.exact() {
+    let verdict = search.exact();
+    let families = matches!(&verdict, Ok(Verdict::Found(found)) if found.value.infinite());
+    let exact = match verdict {
         Ok(Verdict::Found(found)) => search.exact_in_box(&found.value, ranges).ok(),
         Ok(Verdict::None(_)) => Some((Vec::new(), false)),
         Ok(Verdict::CantTell(_)) | Err(_) => None,
     };
-    let proven = exact.is_some();
+    let sought = sought_of(exact.is_some(), families);
     let (points, cut, shape_note) = match exact {
         Some((points, cut)) => (points, cut, None),
         None => {
@@ -155,16 +177,26 @@ fn critical_dots(search: &CriticalVolume, ranges: [(f64, f64); 3]) -> Result<Dot
     let dots: Vec<_> = points.iter().map(|p| (p.at, verdict_word(&p.verdict))).collect();
     let note = match shape_note {
         Some(why) => Some(format!("can't tell: {}", why.detail)),
-        None => note_for(dots.len(), cut, proven, "critical points", ranges),
+        None => note_for(dots.len(), cut, sought, "critical points", ranges),
     };
     Ok((dots, note))
+}
+
+fn sought_of(exact: bool, families: bool) -> Sought {
+    match (exact, families) {
+        (true, false) => Sought::Exact,
+        (true, true) => Sought::Members,
+        (false, _) => Sought::Search,
+    }
 }
 
 /// The word a singular point of the constraint is labelled with.
 const SINGULAR: &str = "singular";
 
 fn extrema_dots(search: &ConstrainedVolume, ranges: [(f64, f64); 3]) -> Result<Dots, String> {
-    let exact = match search.exact() {
+    let verdict = search.exact();
+    let families = matches!(&verdict, Ok(Verdict::Found(found)) if found.value.infinite());
+    let exact = match verdict {
         Ok(Verdict::Found(found)) => search.exact_in_box(&found.value, ranges).ok(),
         Ok(Verdict::None(_)) => Some(mathcore::SpaceExtrema {
             points: Vec::new(),
@@ -174,7 +206,7 @@ fn extrema_dots(search: &ConstrainedVolume, ranges: [(f64, f64); 3]) -> Result<D
         }),
         Ok(Verdict::CantTell(_)) | Err(_) => None,
     };
-    let proven = exact.is_some();
+    let sought = sought_of(exact.is_some(), families);
     let found = match exact {
         Some(found) => found,
         None => {
@@ -187,7 +219,7 @@ fn extrema_dots(search: &ConstrainedVolume, ranges: [(f64, f64); 3]) -> Result<D
     let mut dots: Vec<_> = found.points.iter().map(|p| (p.at, constrained_word(&p.verdict))).collect();
     dots.extend(found.singular.iter().map(|&(at, _)| (at, SINGULAR)));
     let note = if found.curves.is_empty() {
-        note_for(dots.len(), found.truncated, proven, "extrema", ranges)
+        note_for(dots.len(), found.truncated, sought, "extrema", ranges)
     } else {
         let why = curve_of_extrema("f", &found.curves, SPACE_CURVE, dots.is_empty());
         Some(format!("can't tell: {}", why.detail))

@@ -5,7 +5,7 @@
 //! in the 3D box only.
 
 use super::{Label, LineVertex, Mesh, Place, Range, Region, Shape, line_vertex, point_shown};
-use document::{Color, Plane, Plot, format_g};
+use document::{Color, Plane, Plot, Sought, format_g, nothing_in};
 use mathcore::{
     Equilibria, EquilibriumKind, FoundEquilibrium, MAX_CRITICAL_POINTS, MAX_SEPARATRIX_SADDLES, Point,
     Stability, UnstableDimension, Verdict,
@@ -50,21 +50,24 @@ pub(super) fn state_ranges(equilibria: &Equilibria, region: Region) -> Option<Ve
 }
 
 /// The equilibria in `ranges`: exact where F = 0 is solved (families enumerated), else the
-/// search's; `true` when the list was cut, and `true` when it's approximate.
+/// search's; `true` when the list was cut, and how they were looked for.
 pub(super) fn equilibria_in(
     equilibria: &Equilibria,
     ranges: &[Range],
-) -> Option<(Vec<FoundEquilibrium>, bool, bool)> {
-    let exact = match equilibria.exact() {
+) -> Option<(Vec<FoundEquilibrium>, bool, Sought)> {
+    let verdict = equilibria.exact();
+    let families = matches!(&verdict, Ok(Verdict::Found(found)) if found.value.infinite());
+    let sought = if families { Sought::Members } else { Sought::Exact };
+    let exact = match verdict {
         Ok(Verdict::Found(found)) => equilibria.exact_in_window(&found.value, ranges).ok(),
         Ok(Verdict::None(_)) => Some((Vec::new(), false)),
         Ok(Verdict::CantTell(_)) | Err(_) => None,
     };
     match exact {
-        Some((points, cut)) => Some((points, cut, false)),
+        Some((points, cut)) => Some((points, cut, sought)),
         None => {
             let found = equilibria.find(ranges).ok()?;
-            Some((found.points, found.truncated, true))
+            Some((found.points, found.truncated, Sought::Search))
         }
     }
 }
@@ -79,7 +82,7 @@ pub(super) fn state_point(at: &[f64]) -> Point {
 pub(super) fn equilibria_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
     let equilibria = plot.equilibria_of().expect("a Plot with PlotKind::Equilibria has its system");
     let ranges = state_ranges(equilibria, region)?;
-    let (points, cut, approximate) = equilibria_in(equilibria, &ranges)?;
+    let (points, cut, sought) = equilibria_in(equilibria, &ranges)?;
     let mut labels = Vec::new();
     for point in &points {
         let at = state_point(&point.at);
@@ -96,15 +99,13 @@ pub(super) fn equilibria_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         labels.push(Label { text, anchor: at, color: plot.color(), place: Place::AboveLeft });
     }
     let note = if points.is_empty() {
-        // an exact answer's "none here" is proven; a search's is only "none found"
-        let (found, approximate) = if approximate { (" found", ", approximate") } else { ("", ", exact") };
         let ranges: Vec<String> = equilibria
             .names
             .iter()
             .zip(&ranges)
             .map(|(name, r)| format!("{} ≤ {name} ≤ {}", format_g(r.0, 6), format_g(r.1, 6)))
             .collect();
-        Some(format!("no equilibria{found} in {}{approximate}", ranges.join(", ")))
+        Some(nothing_in("equilibria", &ranges.join(", "), sought))
     } else if points.len() >= MAX_CRITICAL_POINTS && cut {
         Some(format!("more than {MAX_CRITICAL_POINTS} equilibria: the first {MAX_CRITICAL_POINTS} are shown"))
     } else {
