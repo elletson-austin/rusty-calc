@@ -382,8 +382,8 @@ impl Tape {
     /// keeping those before it).
     pub(crate) fn run(&self, over: [Span; 2], from: usize, len: usize, values: &mut Vec<Value>) {
         values.truncate(from);
-        for at in from..len {
-            let value = step(&self.ops[at], over, values);
+        for op in self.ops.iter().take(len).skip(from) {
+            let value = step(op, over, values);
             values.push(value);
         }
     }

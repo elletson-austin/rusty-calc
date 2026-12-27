@@ -13,6 +13,8 @@ use mathcore::{
 };
 use proptest::prelude::*;
 
+// written out: std's own constant is newer than some toolchains this builds on
+#[allow(clippy::approx_constant)]
 const EULER_GAMMA: f64 = 0.577_215_664_901_532_9;
 const ZETA_3: f64 = 1.202_056_903_159_594_3;
 const TOL: f64 = 1e-13;
