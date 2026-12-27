@@ -61,6 +61,54 @@ fn collect_candidates(e: &Expr, x: &str, found: &mut Vec<Expr>) {
     }
 }
 
+/// The most arguments of |g| and sign g a u′ may have: each doubles the cases read.
+const MAX_SIGNS: usize = 3;
+
+/// Whether u′ may be 0 all over some interval, so that nothing can be divided by it: it is
+/// 0 (under a guard or not: floor's is `0 {t not in Z}`), has a step function or cases in
+/// it (t·floor(t)'s is floor(t)), or is 0 where each g of its |g| and sign g has one sign
+/// (|t| + t's is sign t + 1).
+pub(super) fn vanishes_somewhere(du: &Expr) -> bool {
+    let du = match du {
+        Expr::Guarded(value, _) => value,
+        other => other,
+    };
+    let mut signs = Vec::new();
+    if !sign_arguments(du, &mut signs) || signs.len() > MAX_SIGNS {
+        return true;
+    }
+    (0..1_u32 << signs.len()).any(|case| {
+        let mut at = du.clone();
+        for (k, g) in signs.iter().enumerate() {
+            let s = if case >> k & 1 == 0 { 1 } else { -1 };
+            at = replace(&at, &Expr::call(Func::Sign, g.clone()), &Expr::int(s));
+            at = replace(&at, &Expr::call(Func::Abs, g.clone()), &mul(Expr::int(s), g.clone()));
+        }
+        matches!(&simplify(&at).expr, Expr::Num(n) if n.is_int(0))
+    })
+}
+
+/// The g of each |g| and sign g in `e`; false when `e` has floor, ceil or cases.
+fn sign_arguments(e: &Expr, found: &mut Vec<Expr>) -> bool {
+    match e {
+        Expr::Call(Func::Floor | Func::Ceil, _) | Expr::Piecewise { .. } => return false,
+        Expr::Call(Func::Sign | Func::Abs, g) if !found.contains(g) => found.push((**g).clone()),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Guarded(..) => {}
+    }
+    children(e).into_iter().all(|c| sign_arguments(c, found))
+}
+
 /// `e` with every subtree equal to `target` replaced by `with`.
 pub(super) fn replace(e: &Expr, target: &Expr, with: &Expr) -> Expr {
     if e == target {

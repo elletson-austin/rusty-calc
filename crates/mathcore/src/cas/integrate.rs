@@ -48,7 +48,7 @@ pub use definite::definite;
 use one_base::{cbrt_power_rule, linear_root, one_base};
 use radicals::{Rationalized, over_an_even_quadratic, root_of_opposite_lines, roots_of_a_quotient};
 pub use steps::Step;
-use substitution::{candidates, replace, written_in};
+use substitution::{candidates, replace, vanishes_somewhere, written_in};
 use trig_rational::trig_rational;
 use trig_substitution::trig_substitution;
 pub(crate) use zero_divisor::not_divided_by_zero;
@@ -421,7 +421,8 @@ impl Integrator {
         let t = fresh_name(&taken).ok()?;
         for u in candidates(whole, x).into_iter().take(MAX_SUBSTITUTIONS) {
             let du = diff(&u, x).ok()?;
-            if matches!(&du, Expr::Num(n) if n.is_int(0)) {
+            // never divide by a u′ that's 0, everywhere or on an interval
+            if vanishes_somewhere(&du) {
                 continue;
             }
             self.substitution_work = self.substitution_work.checked_sub(size(whole) + size(&du))?;

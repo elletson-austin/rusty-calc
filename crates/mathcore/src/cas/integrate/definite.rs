@@ -38,6 +38,9 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     if let Err(e) = Var::new(t).map(|_| ()).and_then(|()| not_divided_by_zero(f)) {
         return failed(e);
     }
+    if jumps_in(f, t) {
+        return not_continuous(Part::Integrand);
+    }
     let Some(proper) = continuity(f, t, lo, hi) else { return not_continuous(Part::Integrand) };
     let antiderivative = match antiderivative_verdict(f, t) {
         Ok(Verdict::Found(found)) => found.value.result,
@@ -53,6 +56,11 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
         Expr::Guarded(value, _) => value,
         other => other,
     };
+    // by parts F keeps f's steps (t·ln(floor t) for ln(floor t)), and jumps where f doesn't
+    // show it
+    if jumps_in(unguarded, t) {
+        return not_continuous(Part::Antiderivative);
+    }
     let rest = without_root_sums(unguarded);
     let Some(closed) = continuity(&rest, t, lo, hi) else { return not_continuous(Part::Antiderivative) };
     if !root_sums_continuous(&antiderivative, t, lo, hi) {
@@ -86,6 +94,12 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     } else {
         Verdict::CantTell(Cause::HoldsOnlyWhereDefined(Box::new(exact)).into())
     }
+}
+
+/// Whether `e` has a step function of t: it may jump where it has no condition that says so.
+fn jumps_in(e: &Expr, t: &str) -> bool {
+    matches!(e, Expr::Call(Func::Floor | Func::Ceil | Func::Sign, u) if depends_on(u, t))
+        || children(e).into_iter().any(|c| jumps_in(c, t))
 }
 
 /// Whether every root sum in F is continuous in `t` from `lo` to `hi`: one over the
