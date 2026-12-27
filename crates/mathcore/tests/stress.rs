@@ -3037,3 +3037,20 @@ fn improper_integrals_of_hostile_shapes_are_bounded() {
         assert!(!answered.is_empty(), "{shown}");
     }
 }
+
+#[test]
+fn a_long_polynomial_in_one_function_fits_half_the_stack() {
+    // hundreds of terms in sin(x) once: each a level of a chain, which overflowed 1 MB
+    for text in [
+        "solve(sin(12*x)^5 + cos(x) = 0, x)",
+        "solve(sin(x)^63 + cos(x)^64 = 0, x)",
+        "solve(sin(12*x)^5 + a*cos(x) = b, x)",
+        "solve((e^x + e^(2x) + 1)^50 = 2, x)",
+        "solve((sqrt(x + 1) + x)^30 = 2, x)",
+    ] {
+        let answer = on_stack(1 << 19, 60, move || {
+            mathcore::solve_with(text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{text}");
+    }
+}

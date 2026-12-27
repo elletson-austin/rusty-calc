@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use crate::cas::canon::{Canon, expand};
 use crate::cas::join::{join, within};
 use crate::cas::one_function::harmonic::harmonic;
-use crate::cas::one_function::{Atom, InT, Term, multiples, solved_in_t, times};
+use crate::cas::one_function::{Atom, InT, Term, balanced_sum, multiples, solved_in_t, times};
 use crate::cas::solve::Solutions;
 use crate::exact::Rational;
 use crate::lang::expr::{BinOp, Condition, Expr, Func};
@@ -95,8 +95,7 @@ fn in_sine_and_cosine(terms: &[Term]) -> Option<(Expr, Coefficients)> {
     }
     let mut f = BTreeMap::new();
     for (at, parts) in sum {
-        let total = parts.into_iter().reduce(|a, b| Expr::bin(BinOp::Add, a, b))?;
-        let canon = Canon::of(&expand(&total).ok()?)?;
+        let canon = Canon::of(&expand(&balanced_sum(parts)).ok()?)?;
         if canon.exact_number().is_none_or(|q| !q.is_zero()) {
             f.insert(at, canon.to_expr()?);
         }

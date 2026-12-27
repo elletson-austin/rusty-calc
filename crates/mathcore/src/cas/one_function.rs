@@ -147,7 +147,7 @@ impl InT {
             1 => times(c.clone(), var.clone()),
             d => times(c.clone(), Expr::bin(BinOp::Pow, var.clone(), Expr::int(*d))),
         });
-        terms.reduce(|a, b| Expr::bin(BinOp::Add, a, b)).unwrap_or_else(|| Expr::int(0))
+        balanced_sum(terms.collect())
     }
 }
 
@@ -322,16 +322,16 @@ fn in_root(terms: &[Term], x: &str) -> Option<InT> {
     let t = "t''''";
     let square = Expr::bin(BinOp::Pow, Expr::var(t), Expr::int(2));
     let x_in_t = Expr::bin(BinOp::Div, Expr::bin(BinOp::Sub, square, b), a);
-    let mut sum = Expr::int(0);
+    let mut sum = Vec::new();
     for (j, k, coefficient) in polynomial {
         if k > 32 || j > 64 {
             return None;
         }
         let mut product = times(coefficient, Expr::bin(BinOp::Pow, Expr::var(t), Expr::int(j)));
         product = times(product, Expr::bin(BinOp::Pow, x_in_t.clone(), Expr::int(k)));
-        sum = Expr::bin(BinOp::Add, sum, product);
+        sum.push(product);
     }
-    let canon = Canon::of(&sum)?.expanded_on_top().ok()?;
+    let canon = Canon::of(&balanced_sum(sum))?.expanded_on_top().ok()?;
     let by_degree = coefficients_of(&canon, &Canon::of(&Expr::var(t))?, t).ok()??;
     let mut in_t = Vec::new();
     for (d, c) in by_degree.iter().enumerate() {
@@ -441,6 +441,25 @@ fn solved_in_t(in_t: &InT, x: &str, conditions: &[Condition]) -> Stopped<Option<
         return Err(Cause::TooManySolveCases.into());
     }
     Ok(Some(solutions))
+}
+
+/// The parts added in order, as a tree as shallow as it can be. A chain is as deep as it is
+/// long, and every walk of it recurses that deep: sin(12x)⁵ + cos(x) in sin(x) is hundreds
+/// of terms, which overflowed the 1 MB stack as a chain.
+fn balanced_sum(mut parts: Vec<Expr>) -> Expr {
+    // each round halves the count
+    while parts.len() > 1 {
+        let mut pairs = Vec::with_capacity(parts.len().div_ceil(2));
+        let mut left = parts.into_iter();
+        while let Some(a) = left.next() {
+            pairs.push(match left.next() {
+                Some(b) => Expr::bin(BinOp::Add, a, b),
+                None => a,
+            });
+        }
+        parts = pairs;
+    }
+    parts.pop().unwrap_or_else(|| Expr::int(0))
 }
 
 fn times(a: Expr, b: Expr) -> Expr {
