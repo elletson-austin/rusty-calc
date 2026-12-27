@@ -9,16 +9,21 @@ The user talks only to you, the coordinator. You split the work, brief one workt
 
 ## 0. The machine
 
-Linux (Arch), repo at `/home/DoubleAA/Coding/GitHub/rusty-calc`. This skill was written on
-a Windows machine and the platform facts were corrected on 2026-12-23; anything still
-reading as Windows-only is marked so. The GPU is an RX 9070 XT on RADV — its "not a
+Two machines; check which one this is first.
+- **Linux (Arch)**, repo at `/home/DoubleAA/Coding/GitHub/rusty-calc`.
+- **Windows 11** (since 2026-12-27), repo at `C:\Coding\rusty-calc`: the same 24 threads,
+  31 GB and GPU, so the Linux counts hold, not the older Windows machine's cap of 2–3 agents.
+  Files are checked out as CRLF (`core.autocrlf`): a script that edits them must keep that.
+  Python is `python`; `python3` is the Store's stub. `du` over `target/` takes minutes.
+
+Notes marked "Windows only" below are from the older Windows machine. On Linux the GPU is an RX 9070 XT on RADV — its "not a
 conformant Vulkan implementation" line on every GPU test run is Mesa's and is harmless.
 `crates/app/tests/output/` is gitignored and `screens.rs` makes it now, so a fresh
 worktree no longer fails every screenshot test.
 
 ## 1. Before starting agents
 
-- The session's folder must be the repo root, `/home/DoubleAA/Coding/GitHub/rusty-calc`, or `isolation: "worktree"` fails (the parent folder isn't a git repo). A command that ends outside the repo resets the folder, so `cd` back right before each spawn.
+- The session's folder must be the repo root (section 0), or `isolation: "worktree"` fails (the parent folder isn't a git repo). A command that ends outside the repo resets the folder, so `cd` back right before each spawn.
 - Commit all outstanding work. Worktrees won't see uncommitted changes.
 - Worktrees start at **`origin/main`**, not local main (round 6: all three began at the
   last push, a round behind). Push main first, with the user's OK, or tell each agent in
@@ -134,7 +139,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 The expensive checks run **once per round**, on everything combined, and only here. The agents ran just the fast ones.
 
 ```
-R=/home/DoubleAA/Coding/GitHub/rusty-calc
+R=$(git rev-parse --show-toplevel)   # from the main checkout, not a worktree
 git -C $R worktree add --detach .claude/worktrees/check-round main
 mkdir -p .claude/worktrees/check-round/crates/app/tests/output   # gitignored; screenshots fail without it
 # in that worktree, for each reviewed branch in the announced order:

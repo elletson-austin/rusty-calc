@@ -5,12 +5,12 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-26)
+## Start here (as of 2026-12-27)
 
-**Next:** round 32, drafted, waiting for the user's word: integrals with a singularity or a
-jump inside, and infinite bounds (N); numeric integrals that know their error (Q); `solve`'s
-range, complex constants and leftovers (S); the bifurcation diagram (B); complex plots by
-domain coloring, and a button that fits a grid to the view (P). Most recent
+**Now:** round 32, started 2026-12-27 (its plan and the user's decisions: "Round 32" below):
+integrals with a singularity or a jump inside, and infinite bounds (N); numeric integrals
+that know their error (Q); `solve`'s range, complex constants and leftovers (S); the
+bifurcation diagram, then complex plots and a grid's button (BP). Most recent
 (2026-12-25, round 31): iterated maps and the Mandelbrot picture, complex constants with
 sliders, critical points and equilibria in the plane proven complete, integrals improper at an end.
 What each front offers next, alphabetically (details under "Fronts"):
@@ -33,6 +33,27 @@ What each front offers next, alphabetically (details under "Fronts"):
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
+
+## Round 32 (the plan, 2026-12-27)
+
+Four agents, merged in this order. B and P are one agent's, one after the other: both change
+`plot.rs`, `kind.rs`, `reading.rs` and `legend.rs`. If B runs long, P waits for round 33.
+
+| Agent | Task | Owns |
+|---|---|---|
+| S | a range given to an exactly solved equation; `x^2 = c` with a complex c; `ln(x) + ln(x + 1) = 0`, `abs(x) = x^2`, `2^x + 3^x = 5` | `solve_call.rs`, `cas/solve*`, `cas/isolate.rs`, `cas/one_function/`, `cas/words.rs` |
+| N | singularities and jumps strictly inside, `integrate(floor(t), t)`, then infinite bounds | `cas/integrate*`, `work_out.rs`, `lang/` (the one front changing `Expr`) |
+| Q | a numeric integral's error, and what `show` prints | `numeric/quadrature.rs`, `numeric/compile.rs`, document's `actions/math.rs` |
+| BP | the bifurcation diagram; then domain coloring over a grid, and the button that writes the view's ranges into a grid's corners | `maps/`, `definitions/grid.rs`, document's plots and reading, render, app |
+
+Decided by the user, 2026-12-27:
+- **`inf` is the word for infinity, and the only one** (not `infinity`, not `∞`). It's read only as
+  a bound of an integral for now; anywhere else it's an error that says so.
+- **`show` prints only the digits a numeric integral can support**, marked `≈`; one that doesn't
+  settle is "can't tell". Plots keep the fixed 64-point rule, so sliders stay fast.
+- **A run's first steps are left out by `skip`:** `from 0.5 steps 1000 skip 500`.
+- `tan(x)*(x^2 + 1) = 0` keeps x = ±i, without the guard that always holds. `a^x = 0` is "no
+  real solutions" only with `{a ≠ 0}` (0^x is 0 for x > 0).
 
 ## Fronts
 
