@@ -7,6 +7,12 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+# Dependencies (wgpu, naga, egui, …) are optimized even in a debug build: they're compiled
+# once, and the app draws faster. `"*"` leaves out the workspace's own crates, which stay
+# unoptimized on purpose: the 1 MB stack tests and the measured costs are about debug builds.
+[profile.dev.package."*"]
+opt-level = 3
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
