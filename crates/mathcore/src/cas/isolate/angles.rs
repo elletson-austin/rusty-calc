@@ -46,12 +46,12 @@ fn value_at(table: &[(Rational, Expr)], r: &Rational) -> Option<Expr> {
     Some(if r.signum() < 0 { simplify(&Expr::negate(value.clone())).expr } else { value.clone() })
 }
 
-pub(super) fn sine_at(r: &Rational) -> Option<Expr> {
+pub(crate) fn sine_at(r: &Rational) -> Option<Expr> {
     value_at(&sines(), r)
 }
 
 /// cos(r·π) = sin((1/2 − |r|)·π), for |r| ≤ 1.
-pub(super) fn cosine_at(r: &Rational) -> Option<Expr> {
+pub(crate) fn cosine_at(r: &Rational) -> Option<Expr> {
     let size = if r.signum() < 0 { -r } else { r.clone() };
     if size > Rational::ONE {
         return None;

@@ -6,7 +6,8 @@ mod common;
 
 use common::{p, roots_hold};
 use mathcore::{
-    Definitions, Expr, MathError, Solutions, expand, parse_definition, simplify, solve_with, substitute,
+    Definitions, Expr, MathError, Solutions, compile_complex, expand, parse_definition, simplify, solve_with,
+    substitute,
 };
 
 fn solve(args: &str) -> mathcore::Result<Solutions> {
@@ -109,8 +110,9 @@ fn conditions_are_decided_at_complex_roots() {
 #[test]
 fn i_is_not_an_unknown() {
     assert!(refused("i^2 = 1, i").contains("variable name"), "{}", refused("i^2 = 1, i"));
-    // a quadratic with complex numbers: its roots are listed in ℂ; a cube's aren't
-    assert_eq!(solved("x^3 = i, x"), "no real solutions");
+    // a quadratic or a power with complex numbers has its roots listed in ℂ; a ninth
+    // power's aren't
+    assert_eq!(solved("x^9 = i, x"), "no real solutions");
 }
 
 #[test]
@@ -1002,4 +1004,98 @@ fn guards_that_always_hold_go_and_a_zero_base_is_a_case() {
         assert_eq!(said(args), answer, "solve({args})");
     }
     assert!(said("b*a^x = 0, x").starts_with("no real solutions {a ≠ 0}{b ≠ 0}; for "));
+}
+
+/// What `solve(args)` says, whatever it is.
+fn said(args: &str) -> String {
+    solve_with(&format!("solve({args})"), &Definitions::default()).expect(args).to_string()
+}
+
+#[test]
+fn a_range_lists_the_members_of_a_family_that_isnt_linear() {
+    for (args, answer) in [
+        (
+            "sin(x^2) = 0, x, 0, 4",
+            "x = 0 or x = sqrt(pi) or x = sqrt(2*pi) or x = sqrt(3*pi) or x = sqrt(4*pi) or x = sqrt(5*pi)",
+        ),
+        ("sin(x^2) = 0, x, -2, 2", "x = -sqrt(pi) or x = 0 or x = sqrt(pi)"),
+        ("cos(sqrt(x)) = 0, x, 0, 100", "x = pi^2/4 or x = 9*pi^2/4 or x = 25*pi^2/4"),
+        ("sin(1/x) = 0, x, 0.1, 1", "x = 1/(3*pi) or x = 1/(2*pi) or x = 1/pi"),
+        ("sin(ln(x)) = 0, x, 1, 1000", "x = 1 or x = e^pi or x = e^(2*pi)"),
+        ("sin(x^2 + 1) = 0, x, 0, 3", "x = sqrt(pi - 1) or x = sqrt(2*pi - 1) or x = sqrt(3*pi - 1)"),
+        ("tan(cbrt(x)) = 1, x, -100, 100", "x = -27*pi^3/64 or x = pi^3/64 or x = 125*pi^3/64"),
+        ("sin(sqrt(x) + 1) = 0, x, 0, 100", "x = (pi - 1)^2 or x = (2*pi - 1)^2 or x = (3*pi - 1)^2"),
+        ("cos(3/(x^2 + 1)) = 0, x, -5, 5", "x = -sqrt(6/pi - 1) or x = sqrt(6/pi - 1)"),
+    ] {
+        assert_eq!(said(args), answer, "solve({args})");
+    }
+    // infinitely many, and more than are listed: they stay families under the range
+    for args in ["sin(1/x) = 0, x, -1, 1", "sin(x^2) = 0, x, 0, 1000"] {
+        assert!(said(args).contains("{n in Z}"), "{args}: {}", said(args));
+    }
+    // two families that share 0: both are listed or neither is, so 0 isn't said twice
+    assert!(!said("sin(x^2) = 0, x, -2, 1000").starts_with("x = -sqrt(pi) or"));
+}
+
+#[test]
+fn a_power_of_x_that_is_a_complex_number_has_all_its_roots() {
+    assert_eq!(
+        said("x^3 = i, x"),
+        "no real solutions; in ℂ: x = i/2 - sqrt(3)/2 or x = -i or x = sqrt(3)/2 + i/2"
+    );
+    assert!(said("x^3 = 2 + 2i, x").starts_with("no real solutions; in ℂ: x = -1 + i or x = "));
+    for (equation, k) in [
+        ("x^3 = i", 3),
+        ("x^3 = -i", 3),
+        ("x^3 = 2 + 2i", 3),
+        ("x^3 = -1 - i", 3),
+        ("x^3 = 1 + 2i", 3),
+        ("x^3 = -3 - 4i", 3),
+        ("x^3 = sqrt(3) + i", 3),
+        ("x^3 = pi*i", 3),
+        ("x^-3 = i", 3),
+        ("-x^3 = i", 3),
+        ("2x^3 - 2i = 0", 3),
+        ("(x - 1)^3 = i", 3),
+        ("x^4 = i", 4),
+        ("x^5 = -3 + 4i", 5),
+        ("x^6 = 1 - i", 6),
+        ("x^8 = i", 8),
+    ] {
+        let found = solve(&format!("{equation}, x")).unwrap();
+        assert!(found.roots.is_empty() && found.non_real.len() == k, "{equation}: {found}");
+        // each put back in, and no two the same
+        let (lhs, rhs) = equation.split_once('=').unwrap();
+        let difference = p(&format!("({lhs}) - ({rhs})"));
+        let value = |e: &Expr| compile_complex(e, &[]).unwrap().eval(&[]);
+        let values: Vec<_> = found.non_real.iter().map(value).collect();
+        for (i, root) in found.non_real.iter().enumerate() {
+            let left = value(&substitute(&difference, "x", root).unwrap());
+            assert!(left.re.hypot(left.im) < 1e-9, "{equation}: {root} leaves {} + {}i", left.re, left.im);
+            for other in &values[..i] {
+                assert!(
+                    (values[i].re - other.re).hypot(values[i].im - other.im) > 1e-3,
+                    "{equation}: {found}"
+                );
+            }
+        }
+        assert!(values.windows(2).all(|pair| pair[0].re <= pair[1].re + 1e-12), "{equation}: {found}");
+    }
+}
+
+#[test]
+fn a_negative_base_is_never_zero() {
+    for args in ["(-2)^x = 0, x", "(-2)^x = 0, x, -5, 5", "3*(-1/2)^(x^2) = 0, x", "(1 - pi)^x = 0, x"] {
+        assert_eq!(said(args), "no solutions", "solve({args})");
+    }
+}
+
+#[test]
+fn a_parameter_as_a_factor_is_a_condition_and_a_case() {
+    assert_eq!(said("a*x*ln(x) = 0, x"), "x = 1 {a ≠ 0}; for a = 0: every x {x > 0}");
+    let two = said("a*b*x*ln(x) = 0, x");
+    assert!(two.starts_with("x = 1 {a ≠ 0}{b ≠ 0}; for a = 0:"), "{two}");
+    // with nothing listed, what must not be 0 is still said
+    let none = said("a*sqrt(x)*(ln(x)^2 + 1) = 0, x");
+    assert!(none.contains("{a ≠ 0}") && none.contains("for a = 0"), "{none}");
 }

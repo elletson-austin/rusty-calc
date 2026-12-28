@@ -463,7 +463,11 @@ pub(crate) fn take_cases(
     // the non-real roots of undone cubes (`isolate` keeps them only when no guard is on the
     // way and there's no family, so they're plain, each under its own open conditions)
     for case in found.non_real {
-        let (value, _) = finished(&case.root, None)?;
+        // a number stays as written (`cos(a) + sin(a)*i`) unless simplifying makes it smaller
+        let (mut value, _) = finished(&case.root, None)?;
+        if free_vars(&case.root).is_empty() && size(&value) >= size(&case.root) {
+            value = case.root.clone();
+        }
         let mut all: Vec<Condition> = case.conditions.iter().cloned().map(tidy).collect();
         for c in constant {
             if !all.contains(c) {

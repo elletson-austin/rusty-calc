@@ -3,6 +3,9 @@
 //! part is solved by itself. A root must lie where the whole equation is defined: x = 0
 //! solves x = 0 and not x·ln(x) = 0. A factor with no method is listed unsolved, so the
 //! answer never claims to be complete without it.
+//!
+//! A factor without x that may be 0 (`a*x*ln(x)`) is a condition on every root, `{a ≠ 0}`,
+//! and where it is 0 is a special case of its own (`solve_cases.rs`).
 
 use crate::cas::canon::Canon;
 use crate::cas::fraction_free::{canon_of, polynomials};
@@ -10,9 +13,10 @@ use crate::cas::join::{join, within};
 use crate::cas::mfactor::{MAX_VARS, low_degree_factors};
 use crate::cas::mpoly::MPoly;
 use crate::cas::simplify::decided;
-use crate::cas::solve::{Solutions, decided_simplified, solve_unsplit};
+use crate::cas::solve::{Solutions, decided_simplified, nonzero, solve_unsplit, unguarded};
 use crate::exact::Rational;
-use crate::lang::expr::{Condition, free_vars};
+use crate::lang::error::Result;
+use crate::lang::expr::{Condition, Expr, free_vars};
 use crate::lang::verdict::{Stop, Stopped};
 
 /// The most factors taken apart.
@@ -24,13 +28,18 @@ const MAX_FACTORS: usize = 16;
 pub(crate) fn by_factors(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<Solutions>> {
     let Some(factors) = parts(top) else { return Ok(None) };
     let mut with_x = Vec::new();
+    // the factors without x that may be 0
+    let mut may_vanish = Vec::new();
     for factor in factors {
         let Some(e) = factor.to_expr() else { return Ok(None) };
         if free_vars(&e).contains(x) {
             with_x.push(e);
-        } else if decided(&Condition::NonZero(e)) != Some(true) {
-            // a factor without x that may be 0 would make every x a root
-            return Ok(None);
+        } else if decided(&Condition::NonZero(e.clone())) != Some(true) {
+            // a number that may be 0 says nothing of which x are roots
+            if free_vars(&e).is_empty() {
+                return Ok(None);
+            }
+            may_vanish.push(factor);
         }
     }
     if with_x.is_empty() {
@@ -72,7 +81,37 @@ pub(crate) fn by_factors(top: &Canon, x: &str, conditions: &[Condition]) -> Stop
         return Ok(None);
     }
     // the domain is checked once, on what's joined: the same condition at every root
-    within(solutions, x, conditions)
+    let Some(solutions) = within(solutions, x, conditions)? else { return Ok(None) };
+    Ok(under_nonzero(solutions, &may_vanish)?)
+}
+
+/// `solutions`, the roots of the factors with x, where each of `factors` (without x) isn't
+/// 0; `None` beside "every x", which no list of conditions says.
+fn under_nonzero(mut solutions: Solutions, factors: &[Canon]) -> Result<Option<Solutions>> {
+    if factors.is_empty() {
+        return Ok(Some(solutions));
+    }
+    if solutions.everything.is_some() {
+        return Ok(None);
+    }
+    for factor in factors {
+        let condition = nonzero(factor)?;
+        let under = |root: Expr| {
+            let (value, mut own) = unguarded(root);
+            // a family's `{n in Z}` stays last
+            let at = own.iter().position(|c| matches!(c, Condition::Integer(_))).unwrap_or(own.len());
+            if !own.contains(&condition) {
+                own.insert(at, condition.clone());
+            }
+            Expr::guarded(value, own)
+        };
+        solutions.roots = std::mem::take(&mut solutions.roots).into_iter().map(under).collect();
+        solutions.families = std::mem::take(&mut solutions.families).into_iter().map(under).collect();
+        solutions.non_real = std::mem::take(&mut solutions.non_real).into_iter().map(under).collect();
+        let Condition::NonZero(e) = condition else { unreachable!("`nonzero` says ≠ 0") };
+        solutions.nonzero.push(e);
+    }
+    Ok(Some(solutions))
 }
 
 /// The different factors of `top` read as a polynomial in its atoms (x, ln(x), e^x, …),

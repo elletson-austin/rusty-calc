@@ -72,7 +72,7 @@ fn add_root(roots: &mut Vec<Expr>, root: Expr) -> Option<()> {
 
 /// Whether two values are one number. With a parameter, two values written differently are
 /// taken as two, as the formula roots are (C4f).
-fn same(a: &Expr, b: &Expr) -> Option<bool> {
+pub(crate) fn same(a: &Expr, b: &Expr) -> Option<bool> {
     if a == b {
         return Some(true);
     }

@@ -4,8 +4,12 @@
 use std::cmp::Ordering;
 
 use super::{Needs, add, compare, div, fold, mul, number, plus_or_minus, sign, sub};
+use crate::cas::solve_complex::roots_of_a_number;
 use crate::exact::Rational;
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel};
+
+/// The largest power of a number that isn't real whose roots are all listed.
+const MAX_LISTED: u32 = 8;
 
 /// u^k = t undone: k < 0 is (1/u)^|k| (t ≠ 0); an even k gives ±t^(1/k), an odd one the
 /// real root, t^(1/k) or −(−t)^(1/k) by t's sign (both, each under its sign, when that
@@ -18,6 +22,14 @@ pub(super) fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condit
         t
     };
     let k = k.unsigned_abs();
+    // x³ = i: no root is real, and all k are listed
+    if let Some(k) = u32::try_from(k).ok().filter(|k| (3..=MAX_LISTED).contains(k))
+        && let Some(roots) = roots_of_a_number(&t, k)
+    {
+        needs.not_real = true;
+        needs.complex.extend(roots.into_iter().map(|r| (r, Vec::new())));
+        return Vec::new();
+    }
     // k roots in ℂ, and below only the real ones (the pair for k = 3 is added below): unless t
     // is 0 (all of them are)
     needs.unlisted_non_real |= k >= 4 && sign(&t) != Some(Ordering::Equal);

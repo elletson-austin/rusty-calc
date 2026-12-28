@@ -68,8 +68,14 @@ pub(crate) fn zero_of_a_power(top: &Canon, x: &str, conditions: &[Condition]) ->
         return Ok(None);
     }
     let mut solutions = Solutions::none(x);
+    let nonzero = |e: &Expr| decided(&Condition::NonZero(e.clone())) == Some(true);
     match decided(&Condition::NonZero((*base).clone())) {
-        Some(true) => return Ok(None),
+        // |b^w| = |b|^w > 0 wherever it has a value, so never 0. A base above 0 is left to
+        // undoing, which can't take one below 0 (`(-2)^x = 0`)
+        Some(true) => {
+            let below = decided(&compare(&base, Rel::Less)) == Some(true);
+            return Ok((below && others.iter().all(nonzero)).then_some(solutions));
+        }
         Some(false) if others.is_empty() => {
             // 0^w has a value, 0, where w > 0: that says all the domain does of it
             let mut where_zero = vec![compare(&exponent, Rel::Greater)];

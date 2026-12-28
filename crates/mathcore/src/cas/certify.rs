@@ -22,6 +22,7 @@
 //! `MAX_NODES` nodes and `enclose::MAX_SERIES` series, boxes no narrower than 2^-`MIN_BITS`
 //! of their size; the first box that can't be decided ends the search.
 
+mod edge;
 mod form;
 pub(crate) mod plane;
 
@@ -128,6 +129,8 @@ struct Search {
     /// What one evaluation of num and of its derivative cost.
     cost: usize,
     spent: usize,
+    /// The edges of the domain not looked at yet (`edge.rs`).
+    edges: Vec<Rational>,
 }
 
 /// The real roots of `f(var) = 0` in `inner`, each enclosed in a box of its own, smallest
@@ -170,6 +173,26 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
                 }
             }
             Certified::Unknown(stuck) => {
+                if let Some((at, beside)) = search.carve(&cell) {
+                    if beside.root {
+                        let root = Interval::point(at.clone());
+                        if inner.contains(&at) {
+                            roots.push(root);
+                        } else if guard_lo <= at && at <= guard_hi {
+                            return Err(Cause::RootNearEnd.into());
+                        }
+                    }
+                    // what's left of the box on each side of the neighbourhood
+                    let above = at.checked_add(&beside.delta).ok_or(Cause::ProofNumbersTooBig)?;
+                    let below = at.checked_sub(&beside.delta).ok_or(Cause::ProofNumbersTooBig)?;
+                    if above < cell.hi {
+                        cells.push(search.cell(above, cell.hi.clone())?);
+                    }
+                    if cell.lo < below {
+                        cells.push(search.cell(cell.lo.clone(), below)?);
+                    }
+                    continue;
+                }
                 let Some((left, right)) = search.split(&cell)? else {
                     return Err(stuck.cause().into());
                 };
@@ -178,6 +201,8 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
             }
         }
     }
+    // a root on an edge is found when its box is, not in its turn
+    roots.sort_by(|a: &Interval, b: &Interval| a.lo().cmp(b.lo()));
     Ok(roots)
 }
 
@@ -261,7 +286,23 @@ impl Search {
                 (Function::Parts { num, den, slope }, cost)
             }
         };
-        Ok(Search { f, var: var.to_string(), cost, spent: 0 })
+        let edges = match &f {
+            Function::Poly { .. } => Vec::new(),
+            Function::Parts { num, .. } => edge::edges(num, var),
+        };
+        Ok(Search { f, var: var.to_string(), cost, spent: 0, edges })
+    }
+
+    /// The neighbourhood of an edge in `cell`, when one is decided.
+    fn carve(&mut self, cell: &Cell) -> Option<(Rational, edge::Beside)> {
+        let i = self.edges.iter().position(|at| cell.lo <= *at && *at <= cell.hi)?;
+        // each is tried once, in the first box that needs it
+        let at = self.edges.remove(i);
+        let Function::Parts { num, den, slope } = &self.f else { return None };
+        self.spent = self.spent.saturating_add(3 * self.cost);
+        let room = (at.checked_sub(&cell.lo)?, cell.hi.checked_sub(&at)?);
+        let found = edge::beside(num, den.as_ref(), slope, &self.var, &at, (&room.0, &room.1))?;
+        Some((at, found))
     }
 
     /// num over `x`.

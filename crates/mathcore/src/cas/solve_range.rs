@@ -2,17 +2,20 @@
 //! (docs/design/cas/c4-solving.md, "A range on an exact answer"): the roots in it, an end
 //! counting. Membership is decided exactly or by intervals (`decided`); what can't be
 //! decided (a parameter, too close to an end) stays on the root as `{lo ≤ … ≤ hi}`, which
-//! says so. A family offset + period·n with numbers for both gives its members there, at
-//! most `MAX_CASES` of them; any other family, or a longer list, stays a family under that
+//! says so. A family in a whole number n, with no parameter, gives its members there, at
+//! most `MAX_CASES` of them: n's bounds come from n = (x − offset)/period when it stands
+//! linearly, else from carrying the range back through the operations around it
+//! (`solve_preimage.rs`). Any other family, or a longer list, stays a family under that
 //! condition. Roots in ℂ aren't in a real range.
 
 use crate::cas::calculus::substitute;
 use crate::cas::decimals::with_decimals;
 use crate::cas::enclose::{MAX_SERIES, over, series};
 use crate::cas::isolate::MAX_CASES;
-use crate::cas::join::{Family, in_order};
+use crate::cas::join::{Family, in_order, same};
 use crate::cas::simplify::simplify;
 use crate::cas::solve::{Solutions, decided_simplified, judge, unguarded};
+use crate::cas::solve_preimage::numbers_reaching;
 use crate::exact::{Integer, Interval, Precision, Rational};
 use crate::lang::cause::SearchedRange;
 use crate::lang::error::Result;
@@ -61,21 +64,55 @@ fn restricted(mut s: Solutions, range: &Range<'_>) -> Result<Solutions> {
         roots.extend(kept(value, own, range));
     }
     let mut families = Vec::new();
-    for family in std::mem::take(&mut s.families) {
-        match members(&family, range)? {
-            Some(found) if roots.len() + found.len() <= MAX_CASES => {
-                for root in found {
-                    if !roots.contains(&root) {
-                        roots.push(root);
-                    }
-                }
-            }
-            Some(_) | None => families.push(under_range(family, range)),
+    // families that aren't linear share members (±sqrt(pi*n) at 0), so they are listed all
+    // together or not at all: a root is never listed beside a family that has it
+    let (linear, curved): (Vec<Expr>, Vec<Expr>) =
+        std::mem::take(&mut s.families).into_iter().partition(is_linear);
+    for family in linear {
+        match members(&family, range)?.and_then(|found| merged(&roots, found)) {
+            Some(all) => roots = all,
+            None => families.push(under_range(family, range)),
         }
+    }
+    let mut all = Some(roots.clone());
+    for family in &curved {
+        let Some(so_far) = &all else { break };
+        all = members(family, range)?.and_then(|found| merged(so_far, found));
+    }
+    match all {
+        Some(all) => roots = all,
+        None => families.extend(curved.into_iter().map(|f| under_range(f, range))),
     }
     s.roots = in_order(roots);
     s.families = families;
     Ok(s)
+}
+
+/// `roots` and those of `more` that aren't among them; `None` when that is over `MAX_CASES`,
+/// or two can't be told to be one number or two (`sqrt(pi*n)` from two branches), so a list
+/// would risk having one root twice.
+fn merged(roots: &[Expr], more: Vec<Expr>) -> Option<Vec<Expr>> {
+    let around = |e: &Expr| enclosed(&unguarded(e.clone()).0);
+    let mut all: Vec<(Expr, Option<Interval>)> = roots.iter().map(|r| (r.clone(), around(r))).collect();
+    for root in more {
+        if all.iter().any(|(r, _)| *r == root) {
+            continue;
+        }
+        let here = around(&root);
+        let mut known = false;
+        for (other, there) in &all {
+            let apart =
+                here.as_ref().zip(there.as_ref()).is_some_and(|(a, b)| a.hi() < b.lo() || b.hi() < a.lo());
+            if !apart && same(&unguarded(root.clone()).0, &unguarded(other.clone()).0)? {
+                known = true;
+                break;
+            }
+        }
+        if !known {
+            all.push((root, here));
+        }
+    }
+    (all.len() <= MAX_CASES).then(|| all.into_iter().map(|(r, _)| r).collect())
 }
 
 /// lo ≤ value ≤ hi, as it is written.
@@ -107,35 +144,33 @@ fn under_range(family: Expr, range: &Range<'_>) -> Expr {
     Expr::guarded(value, own)
 }
 
-/// The numbers of `family` in the range; `None` when they can't be listed: its period or
-/// offset has a parameter, n doesn't stand linearly, or there are more than `MAX_CASES`.
+/// The family as offset + period·n with numbers for both, when it is one.
+fn linear_parts(family: &Expr) -> Option<Family> {
+    Family::of(family)
+        .filter(|parts| free_vars(&parts.period).is_empty() && free_vars(&parts.offset).is_empty())
+}
+
+fn is_linear(family: &Expr) -> bool {
+    linear_parts(family).is_some()
+}
+
+/// The numbers of `family` in the range; `None` when they can't be listed: it has a
+/// parameter, n can't be bounded, or there are more than `MAX_CASES`.
 fn members(family: &Expr, range: &Range<'_>) -> Result<Option<Vec<Expr>>> {
     let (value, own) = unguarded(family.clone());
     let Some(Condition::Integer(Expr::Var(n))) = own.last() else { return Ok(None) };
     let n = n.to_string();
-    let Some(parts) = Family::of(family) else { return Ok(None) };
-    if !free_vars(&parts.period).is_empty() || !free_vars(&parts.offset).is_empty() {
+    if free_vars(&value).iter().any(|v| *v != n) {
         return Ok(None);
     }
-    // n = (x − offset)/period at both ends of the range, whichever way it runs
-    let at = |end: &Expr| {
-        use crate::lang::expr::BinOp;
-        let from_offset = Expr::bin(BinOp::Sub, end.clone(), parts.offset.clone());
-        enclosed(&Expr::bin(BinOp::Div, from_offset, parts.period.clone()))
+    let numbers = match linear_parts(family) {
+        Some(parts) => linear_numbers(&parts, range),
+        // two to spare, as at the ends of a linear one
+        None => numbers_reaching(&value, &n, range.lo, range.hi, MAX_CASES + 2),
     };
-    let Some(ends) = at(range.lo).zip(at(range.hi)).map(|(a, b)| a.hull(&b)) else { return Ok(None) };
-    // every whole number outside these two is proven outside the range
-    let whole = |q: Option<Integer>| q.and_then(|q| q.to_i64());
-    let (Some(first), Some(last)) = (whole(ends.lo().floor()), whole((-ends.hi()).floor())) else {
-        return Ok(None);
-    };
-    let Some(last) = last.checked_neg() else { return Ok(None) };
-    // the two ends may each be one past
-    if last.checked_sub(first).is_none_or(|span| span > MAX_CASES as i64 + 2) {
-        return Ok(None);
-    }
+    let Some(numbers) = numbers else { return Ok(None) };
     let mut found = Vec::new();
-    for k in first..=last {
+    for k in numbers {
         let put = |e: &Expr| -> Result<Expr> {
             let number = Expr::Num(Number::Exact(Rational::integer(i128::from(k))));
             Ok(unguarded(simplify(&substitute(e, &n, &number)?).expr).0)
@@ -158,8 +193,27 @@ fn members(family: &Expr, range: &Range<'_>) -> Result<Option<Vec<Expr>>> {
     Ok((found.len() <= MAX_CASES).then_some(found))
 }
 
+/// Every n for which offset + period·n may be in the range, for numbers for both; `None`
+/// when that isn't shown, or they are more than `MAX_CASES` + 3.
+fn linear_numbers(parts: &Family, range: &Range<'_>) -> Option<Vec<i64>> {
+    // n = (x − offset)/period at both ends of the range, whichever way it runs
+    let at = |end: &Expr| {
+        use crate::lang::expr::BinOp;
+        let from_offset = Expr::bin(BinOp::Sub, end.clone(), parts.offset.clone());
+        enclosed(&Expr::bin(BinOp::Div, from_offset, parts.period.clone()))
+    };
+    let ends = at(range.lo)?.hull(&at(range.hi)?);
+    // every whole number outside these two is proven outside the range
+    let whole = |q: Option<Integer>| q.and_then(|q| q.to_i64());
+    let first = whole(ends.lo().floor())?;
+    let last = whole((-ends.hi()).floor())?.checked_neg()?;
+    // the two ends may each be one past
+    let near = last.checked_sub(first).is_some_and(|span| span <= MAX_CASES as i64 + 2);
+    near.then(|| (first..=last).collect())
+}
+
 /// An interval around the number `e`.
-fn enclosed(e: &Expr) -> Option<Interval> {
+pub(crate) fn enclosed(e: &Expr) -> Option<Interval> {
     if series(e) > MAX_SERIES {
         return None;
     }

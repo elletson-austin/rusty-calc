@@ -3347,3 +3347,33 @@ fn integrals_of_round_33_stay_bounded() {
         });
     }
 }
+
+/// A range on a curved family, the roots of a high power of a long complex number, and many
+/// edges at once: all bounded.
+#[test]
+fn solve_stops_at_curved_families_complex_powers_and_edges() {
+    let edges = (0..40).map(|k| format!("sqrt(x - {k})")).collect::<Vec<_>>().join(" + ");
+    let logs = (1..30).map(|k| format!("x^{k}*ln(x)^{k}")).collect::<Vec<_>>().join(" + ");
+    let deep = format!("{}x{}", "sqrt(1 + ".repeat(30), ")".repeat(30));
+    let big = "123456789012345678901234567890";
+    for text in [
+        "sin(x^2) = 0, x, -1000000, 1000000".to_string(),
+        "sin(1/x) = 0, x, -1, 1".to_string(),
+        "sin(e^(e^x)) = 0, x, 0, 100".to_string(),
+        "sin(ln(ln(ln(x)))) = 0, x, 1, 1000000".to_string(),
+        "sin(x^64) = 0, x, 0, 100".to_string(),
+        format!("sin({deep}) = 0, x, 0, 100"),
+        format!("x^8 = {big} + {big}*i, x"),
+        "x^7 = pi^100 + e^100*i, x".to_string(),
+        "((((x^3)^3)^3)^3)^3 = i, x".to_string(),
+        format!("{edges} = 1, x, -100, 100"),
+        format!("{logs} = 1/2, x, -5, 5"),
+        format!("sqrt({deep} - 1) = x, x, -5, 5"),
+        "x*ln(x)^4 = -1/1000000, x, -5, 5".to_string(),
+    ] {
+        on_small_stack(60, move || {
+            let answer = mathcore::solve_with(&format!("solve({text})"), &mathcore::Definitions::default());
+            assert!(answer.map_or(true, |v| !v.to_string().is_empty()));
+        });
+    }
+}

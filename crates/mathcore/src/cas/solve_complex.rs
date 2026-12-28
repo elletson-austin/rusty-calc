@@ -8,11 +8,12 @@ use std::cmp::Ordering;
 
 use crate::cas::canon::Canon;
 use crate::cas::isolate::coefficients::coefficients_of;
+use crate::cas::isolate::{atan_of, cosine_at, multiple_of_pi, sine_at};
 use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, simplify};
 use crate::cas::solve::{Solutions, still_open, unguarded};
 use crate::cas::solve_roots::quadratic_roots;
-use crate::exact::Rational;
+use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars, size};
 use crate::lang::number::Number;
@@ -73,6 +74,146 @@ pub(crate) fn complex_quadratic(
         list.push(Expr::guarded(shown, open));
     }
     Ok(Some(solutions))
+}
+
+/// The k roots of x^k = t for a number t that isn't real, by de Moivre in real functions,
+/// so no branch of a complex root is needed: |t|^(1/k)·(cos α + sin α·i) with
+/// α = (θ + 2πm)/k and θ in (−π, π) the angle of t. Smallest real part first. `None` when t
+/// has a variable, is real, or its parts or their signs aren't decided.
+pub(crate) fn roots_of_a_number(t: &Expr, k: u32) -> Option<Vec<Expr>> {
+    if !free_vars(t).is_empty() {
+        return None;
+    }
+    let Parts { re: a, im: b } = parts(&Canon::of(t)?)?;
+    let upper = match sign(&b)? {
+        Ordering::Equal => return None,
+        s => s == Ordering::Greater,
+    };
+    // θ = angle + turns·π: atan(b/a), moved into b's half plane when a < 0
+    let turn = if upper { 1 } else { -1 };
+    let real_part = sign(&a)?;
+    // t = b·i: |t| is b or −b, with no square under a root to undo (sqrt(pi^2))
+    let modulus = if real_part == Ordering::Equal {
+        let size = if upper { b.clone() } else { negated(b.clone()) };
+        match Canon::of(&size).and_then(|c| c.exact_number()) {
+            Some(q) => modulus_root(&Expr::Num(Number::Exact(q.checked_mul(&q)?)), k)?,
+            None => Expr::bin(BinOp::Pow, size, Expr::Num(Number::Exact(Rational::new(1, i128::from(k))?))),
+        }
+    } else {
+        modulus_root(&value(plus(square(&a), square(&b))), k)?
+    };
+    let (angle, turns) = match real_part {
+        Ordering::Equal => (None, Rational::new(turn, 2)?),
+        side => {
+            let angle = atan_of(value(Expr::bin(BinOp::Div, b, a)));
+            let shift = Rational::integer(if side == Ordering::Less { turn } else { 0 });
+            match multiple_of_pi(&angle) {
+                Some(r) => (None, r.checked_add(&shift)?),
+                None => (Some(angle), shift),
+            }
+        }
+    };
+    // the m of smallest |α| first, so the largest real part: 0, then −1, 1, −2, … with θ above
+    // 0, and its mirror below
+    let mut roots = Vec::new();
+    for j in 0..i128::from(k) {
+        let size = (j + 1) / 2;
+        let m = if j % 2 == 1 { -turn * size } else { turn * size };
+        let above = m > 0 || (m == 0 && upper);
+        let pis = turns.checked_add(&Rational::integer(2 * m))?;
+        let (cos, sin) = match &angle {
+            None => cos_sin(&pis.checked_div(&Rational::integer(i128::from(k)))?)?,
+            Some(angle) => {
+                let whole = pis.to_integer()?.to_i64()?;
+                let pi = |n: i64| {
+                    let pi = Expr::Const(Constant::Pi);
+                    if n == 1 { pi } else { times(Expr::int(n), pi) }
+                };
+                let top = match whole.cmp(&0) {
+                    Ordering::Equal => angle.clone(),
+                    Ordering::Greater => plus(angle.clone(), pi(whole)),
+                    Ordering::Less => minus(angle.clone(), pi(-whole)),
+                };
+                let alpha = Expr::bin(BinOp::Div, top, Expr::int(i64::from(k)));
+                (Expr::call(Func::Cos, alpha.clone()), Expr::call(Func::Sin, alpha))
+            }
+        };
+        let scaled = |v: Expr| if modulus == Expr::int(1) { v } else { value(times(modulus.clone(), v)) };
+        let imaginary = if above { Ordering::Greater } else { Ordering::Less };
+        roots.push(over_whole(Parts { re: scaled(cos), im: scaled(sin) }, imaginary));
+    }
+    roots.reverse();
+    Some(roots)
+}
+
+/// `written`, with a fraction as a textbook writes it: `-1/2`, `sqrt(3)/2 - i/2`, not
+/// `0.5*i`.
+fn over_whole(z: Parts, imaginary: Ordering) -> Expr {
+    let number = |n: Integer| Expr::Num(Number::Exact(Rational::from(n)));
+    let fraction = |e: &Expr| match e {
+        Expr::Num(Number::Exact(q)) if q.denom().to_i64() != Some(1) => Some(q.clone()),
+        _ => None,
+    };
+    let re = match fraction(&z.re) {
+        Some(q) => Expr::bin(BinOp::Div, number(q.numer().clone()), number(q.denom().clone())),
+        None => z.re.clone(),
+    };
+    let size = if imaginary == Ordering::Less { negated(z.im.clone()) } else { z.im.clone() };
+    let Some(q) = fraction(&size) else { return written(Parts { re, im: z.im }, imaginary) };
+    let i = Expr::Const(Constant::I);
+    let top = if q.numer().to_i64() == Some(1) { i } else { times(number(q.numer().clone()), i) };
+    let term = Expr::bin(BinOp::Div, top, number(q.denom().clone()));
+    let zero = re == Expr::int(0);
+    match imaginary {
+        Ordering::Less if zero => Expr::negate(term),
+        Ordering::Less => minus(re, term),
+        Ordering::Equal | Ordering::Greater if zero => term,
+        Ordering::Equal | Ordering::Greater => plus(re, term),
+    }
+}
+
+/// cos(q·π) and sin(q·π) for q in (−1, 1): textbook values, or the calls.
+fn cos_sin(q: &Rational) -> Option<(Expr, Expr)> {
+    let negative = q.signum() < 0;
+    let q = if negative { -q } else { q.clone() };
+    let call = |f: Func| Expr::call(f, pi_times(&q));
+    let cos = cosine_at(&q).unwrap_or_else(|| call(Func::Cos));
+    // sin(qπ) = sin((1 − q)·π), and the table stops at π/2
+    let folded = q.clone().min(Rational::ONE.checked_sub(&q)?);
+    let sin = sine_at(&folded).unwrap_or_else(|| call(Func::Sin));
+    Some((cos, if negative { negated(sin) } else { sin }))
+}
+
+/// r·π as it reads: `pi/12`, `5*pi/12`.
+fn pi_times(r: &Rational) -> Expr {
+    let number = |n: &Integer| Expr::Num(Number::Exact(Rational::from(n.clone())));
+    let pi = Expr::Const(Constant::Pi);
+    let top = if r.numer().to_i64() == Some(1) { pi } else { times(number(r.numer()), pi) };
+    if r.denom().to_i64() == Some(1) { top } else { Expr::bin(BinOp::Div, top, number(r.denom())) }
+}
+
+/// |t|^(1/k) from |t|² = `square_of_it`: a fraction that is a whole power is taken down
+/// (8^(1/6) is sqrt(2)).
+fn modulus_root(square_of_it: &Expr, k: u32) -> Option<Expr> {
+    let power = |base: Expr, d: u32| match d {
+        1 => Some(base),
+        2 => Some(value(Expr::call(Func::Sqrt, base))),
+        _ => {
+            let exponent = Expr::Num(Number::Exact(Rational::new(1, i128::from(d))?));
+            Some(Expr::bin(BinOp::Pow, base, exponent))
+        }
+    };
+    let Some(q) = Canon::of(square_of_it).and_then(|c| c.exact_number()) else {
+        return power(value(Expr::call(Func::Sqrt, square_of_it.clone())), k);
+    };
+    let whole = 2 * k;
+    for d in (2..=whole).rev().filter(|d| whole.is_multiple_of(*d)) {
+        if let Some(base) = q.root_exact(d) {
+            let number = Expr::Num(Number::Exact(base));
+            return power(number, whole / d);
+        }
+    }
+    power(Expr::Num(Number::Exact(q)), whole)
 }
 
 /// The real and imaginary parts of a coefficient; `None` when they aren't both known to be

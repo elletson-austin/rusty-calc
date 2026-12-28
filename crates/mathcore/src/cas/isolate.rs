@@ -25,8 +25,8 @@ mod power;
 
 use std::cmp::Ordering;
 
-pub(crate) use angles::{acos_of, atan_of, multiple_of_pi};
-use angles::{asin_of, cos_of, cosine_at, sin_of, sine_at, tan_of, tangent_at};
+pub(crate) use angles::{acos_of, atan_of, cosine_at, multiple_of_pi, sine_at};
+use angles::{asin_of, cos_of, sin_of, tan_of, tangent_at};
 use power::power;
 
 use crate::cas::canon::Canon;
@@ -390,6 +390,7 @@ fn apply(found: &mut Isolated, undo: &Undo, x: &str) -> Result<bool> {
     };
     if decreasing {
         cases.reverse();
+        found.non_real.reverse();
     }
     found.cases = cases;
     Ok(true)

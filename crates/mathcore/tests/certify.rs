@@ -50,8 +50,8 @@ fn boxes_hold_their_roots_and_narrow_onto_them() {
 fn a_root_at_an_end_or_on_a_cut() {
     assert_eq!(count("x*(x - 1)", "0", "1"), Ok(2));
     assert_eq!(count("sin(x)", "0", "3"), Ok(1));
-    // a root where the domain ends can't be boxed: sqrt has no derivative at 0
-    assert!(count("sqrt(x) - x", "0", "5").is_err());
+    // a root where the domain ends: sqrt has no derivative at 0, and Rolle does it
+    assert_eq!(count("sqrt(x) - x", "0", "5"), Ok(2));
     assert_eq!(count("sqrt(x) - 1", "0", "5"), Ok(1));
     // 63/128 of [0, 128], where the first cut is made
     assert_eq!(count("sin(x - 63)", "0", "128"), Ok(41));
@@ -161,7 +161,8 @@ fn a_domain_may_end_inside_the_range() {
 
 #[test]
 fn a_root_at_the_edge_of_a_domain_is_never_claimed_complete() {
-    for f in ["sqrt(x) - x*cos(x)", "sqrt(x)*(x - 2)", "(x - 2)*sqrt(x - 2)", "asin(x) - pi/2", "acos(x)"] {
+    // flat at the edge: neither a sign nor a slope says anything beside it
+    for f in ["x^(3/2) - x*sin(x)", "(x - 2)*sqrt(x - 2)", "sqrt(x) - sqrt(x)*cos(x)"] {
         let why = count(f, "-5", "5").unwrap_err();
         assert!(why.contains("edge"), "{f}: {why}");
     }
@@ -311,4 +312,33 @@ fn a_zero_found_exactly_inside_a_box_is_left_behind() {
     let (f, g) = (parse("x*sin(x - 4/7)").unwrap(), parse("y - 1").unwrap());
     let boxes = zeros_in([&f, &g], ["x", "y"], None, &range, &range, &[]).unwrap();
     assert_eq!(boxes.len(), 5);
+}
+
+/// f is 0 exactly at the edge and its slope has one sign beside it, so by Rolle that's the
+/// only root there; or, at 0, the terms with ln x are bounded and f isn't 0 beside it.
+#[test]
+fn a_root_on_the_edge_of_a_domain_or_beside_a_limit_is_proven() {
+    for (f, roots) in [
+        ("sqrt(x) - x*cos(x)", 1),
+        ("sqrt(x)*(x - 2)", 2),
+        ("sqrt(x) - sin(x)", 1),
+        ("asin(x) - pi/2", 1),
+        ("asin(x) - pi*x/2", 3),
+        ("acos(x)", 1),
+        ("acos(x) - (x - 1)*e^x", 1),
+        ("sqrt(1 - x^2) - x + 1", 1),
+        ("sqrt(4 - x^2) - (x - 2)*cos(x)", 2),
+        ("sqrt(x - 1) - (x - 1)*cos(x)", 1),
+        ("sqrt(x) + sqrt(5 - x) - sqrt(5) - x*cos(x)", 2),
+        ("x*ln(x) + 1/5", 2),
+        ("x^2*ln(x) + 1/10", 2),
+        ("sqrt(x)*ln(x) + 1/2", 2),
+        ("x*ln(x)^2 - 1/10", 3),
+        ("3*x*ln(x) + x^2 + 1/4 - cos(x)/10", 2),
+    ] {
+        assert_eq!(count(f, "-5", "5"), Ok(roots), "{f}");
+    }
+    // the edge is the range's end
+    assert_eq!(all_of("solve(sqrt(x) = x*cos(x), x, -5, 0)"), 1);
+    assert_eq!(all_of("solve(x*ln(x) = -1/5, x, 0, 5)"), 2);
 }

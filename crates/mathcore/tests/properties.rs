@@ -5568,8 +5568,8 @@ proptest! {
 
 proptest_divided! { 8;
     /// A polynomial with planted roots beside a square root's domain x ≥ e, as a factor or
-    /// a divisor: decided unless a root of it is on the edge, with a box for each root
-    /// inside the domain and the range, and none for one outside.
+    /// a divisor: decided unless it divides and a root of it is on the edge, with a box for
+    /// each root inside the domain and the range, and none for one outside.
     #[test]
     fn planted_roots_beside_a_square_roots_domain(
         first in -12i64..=12,
@@ -5586,10 +5586,12 @@ proptest_divided! { 8;
         let range = whole_range(-half_width, half_width);
         let found = mathcore::roots_in(&parse(&text).unwrap(), "x", &range, &range);
         let inside = |n: i64| n.abs() <= 2 * half_width;
-        let mut roots: Vec<i64> = [first, second].into_iter().filter(|&n| n > edge && inside(n)).collect();
+        let on_the_domain = |n: i64| n > edge || (n == edge && !divided);
+        let mut roots: Vec<i64> =
+            [first, second].into_iter().filter(|&n| on_the_domain(n) && inside(n)).collect();
         roots.sort();
         // a zero of the factors on the edge: a root of the product, a pole of the quotient
-        if [first, second].contains(&edge) && inside(edge) {
+        if divided && [first, second].contains(&edge) && inside(edge) {
             prop_assert!(found.is_err(), "{}: {:?}", text, found);
             return Ok(());
         }
@@ -6790,5 +6792,140 @@ proptest_divided! { 16;
         // where w = a·x + b is inside f's domain
         let range = if f == "acosh" { [1.2, 1.9, 3.0] } else { [-0.8, 0.1, 0.7] };
         differentiates_back(&text, range.map(|w| (w - f64::from(b)) / f64::from(a)))?;
+    }
+}
+
+// ---- solve: curved families in a range, powers that are complex numbers, edges ----
+
+/// `solve(f = 0, x, lo, hi)`'s verdict.
+fn solve_between(f: &str, lo: i64, hi: i64) -> mathcore::Verdict<mathcore::Solved> {
+    mathcore::solve_with(&format!("solve({f} = 0, x, {lo}, {hi})"), &Definitions::default()).unwrap()
+}
+
+/// Every sign change of `f` on [lo, hi] that is a root (not a pole or a jump) is one of
+/// `roots`, and each of `roots` is a root inside.
+fn roots_match_a_scan(f: &str, lo: i64, hi: i64, roots: &[f64]) -> Result<(), TestCaseError> {
+    let compiled = compile(&parse(f).unwrap(), &["x"]).unwrap();
+    let at = |x: f64| compiled.eval(&[x]);
+    let (lo, hi) = (lo as f64, hi as f64);
+    for &root in roots {
+        prop_assert!(at(root).abs() <= 1e-6 * root.abs().max(1.0), "{}: {} gives {}", f, root, at(root));
+        prop_assert!(root >= lo - 1e-9 && root <= hi + 1e-9, "{}: {} is outside", f, root);
+    }
+    let mut last: Option<(f64, f64)> = None;
+    for i in 0..=4000 {
+        let x = lo + (hi - lo) * f64::from(i) / 4000.0;
+        let value = at(x);
+        if let Some((before, was)) = last
+            && value.is_finite()
+            && was * value < 0.0
+        {
+            let (mut a, mut b, mut at_a) = (before, x, was);
+            for _ in 0..80 {
+                let middle = 0.5 * (a + b);
+                let v = at(middle);
+                if at_a * v <= 0.0 {
+                    b = middle;
+                } else {
+                    (a, at_a) = (middle, v);
+                }
+            }
+            if at(a).abs() < 1e-6 {
+                let listed = roots.iter().any(|r| (r - a).abs() <= 1e-6 * a.abs().max(1.0));
+                prop_assert!(listed, "{}: the root at {} isn't listed in {:?}", f, a, roots);
+            }
+        }
+        last = value.is_finite().then_some((x, value));
+    }
+    Ok(())
+}
+
+proptest_divided! { 16;
+    /// A family that isn't linear in n, listed in a range, is what a scan finds there.
+    #[test]
+    fn a_curved_family_in_a_range_lists_what_a_scan_finds(
+        wave in prop::sample::select(vec!["sin", "cos", "tan"]),
+        value in prop::sample::select(vec!["0", "1/2", "-1/2", "1", "1/3"]),
+        inner in prop::sample::select(vec![
+            "x^2", "x^3", "sqrt(x)", "cbrt(x)", "ln(x)", "e^x", "2^x", "1/x", "(x - 1)^2",
+            "x^2 + 1", "sqrt(2*x + 3)", "1/(x^2 + 1)", "ln(1 - x)", "e^(-x)", "3 - x^2",
+        ]),
+        lo in -5i64..5,
+        width in 1i64..6,
+    ) {
+        let f = format!("{wave}({inner}) - ({value})");
+        let hi = lo + width;
+        let answer = solve_between(&f, lo, hi);
+        match &answer {
+            mathcore::Verdict::Found(found) => {
+                let mathcore::Solved::Equation(s) = &found.value else { return Ok(()) };
+                if !s.families.is_empty() {
+                    return Ok(());
+                }
+                let number = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
+                let roots: Vec<f64> = s.roots.iter().map(number).collect();
+                for pair in roots.windows(2) {
+                    prop_assert!(pair[0] < pair[1], "{}: {}", f, answer);
+                }
+                roots_match_a_scan(&f, lo, hi, &roots)?;
+            }
+            mathcore::Verdict::None(_) => roots_match_a_scan(&f, lo, hi, &[])?,
+            mathcore::Verdict::CantTell(_) => {}
+        }
+    }
+
+    /// x^k = a + bi with b ≠ 0 has k roots, none twice, each putting back.
+    #[test]
+    fn the_roots_of_a_complex_number_put_back(
+        k in 3usize..9,
+        a in -9i64..10,
+        b in prop_oneof![-9i64..0, 1i64..10],
+        shift in -2i64..3,
+    ) {
+        let text = format!("solve((x - ({shift}))^{k} = {a} + ({b})*i, x)");
+        let answer = mathcore::solve_with(&text, &Definitions::default()).unwrap();
+        let mathcore::Verdict::Found(found) = &answer else { panic!("{text}: {answer}") };
+        let mathcore::Solved::Equation(s) = &found.value else { panic!("{text}: {answer}") };
+        prop_assert_eq!(s.non_real.len(), k, "{}: {}", text, answer);
+        let values: Vec<_> = s
+            .non_real
+            .iter()
+            .map(|root| mathcore::compile_complex(root, &[]).unwrap().eval(&[]))
+            .collect();
+        for (i, z) in values.iter().enumerate() {
+            let (re, im) = (z.re - shift as f64, z.im);
+            let (mut u, mut v) = (1.0f64, 0.0f64);
+            for _ in 0..k {
+                (u, v) = (u * re - v * im, u * im + v * re);
+            }
+            prop_assert!((u - a as f64).hypot(v - b as f64) < 1e-8, "{}: {}", text, s.non_real[i]);
+            for other in &values[..i] {
+                prop_assert!((z.re - other.re).hypot(z.im - other.im) > 1e-3, "{}: {}", text, answer);
+            }
+        }
+    }
+
+    /// Where a domain's edge or a limit at 0 is in the range, "all the roots" misses none.
+    #[test]
+    fn all_the_roots_beside_an_edge_are_all_of_them(
+        left in prop::sample::select(vec![
+            "sqrt(x)", "x*ln(x)", "x^2*ln(x)", "sqrt(x)*ln(x)", "x*ln(x)^2", "asin(x)", "acos(x)",
+            "sqrt(4 - x^2)", "sqrt(x - 1)", "sqrt(1 - x)", "sqrt(x) - x", "x*ln(x) + x",
+        ]),
+        times in prop::sample::select(vec!["x", "(x - 1)", "(x - 2)", "1", "x^2", "cos(x)", "e^x"]),
+        by in -6i64..7,
+        over in 1i64..9,
+    ) {
+        let f = format!("{left} - ({by}/{over})*{times}");
+        let answer = solve_between(&f, -5, 5);
+        if let mathcore::Verdict::Found(found) = &answer
+            && let mathcore::Solved::Numeric(n) = &found.value
+            && n.all
+        {
+            roots_match_a_scan(&f, -5, 5, &n.roots)?;
+        }
+        if let mathcore::Verdict::None(_) = &answer {
+            roots_match_a_scan(&f, -5, 5, &[])?;
+        }
     }
 }
