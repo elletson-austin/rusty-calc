@@ -3309,9 +3309,14 @@ fn many_definitions_from_an_uncertain_constant_stay_bounded() {
 /// with its other powers: the deepest nests of both fit the stack.
 #[test]
 fn nests_of_half_powers_and_their_bases_are_bounded() {
-    for (open, close) in
-        [("(", ")^(1/2)"), ("(pi*", ")^(-1/2)"), ("(pi^(1/3) + ", ")^0.5"), ("sin(pi/4 + ", ")")]
-    {
+    for (open, close) in [
+        ("(", ")^(1/2)"),
+        ("(pi*", ")^(-1/2)"),
+        ("1/sqrt(pi*", ")"),
+        ("1/sqrt(pi*", ")^3"),
+        ("(pi^(1/3) + ", ")^0.5"),
+        ("sin(pi/4 + ", ")"),
+    ] {
         let text = deepest_accepted(move |n| format!("{}pi{}", open.repeat(n), close.repeat(n)));
         on_small_stack(120, move || {
             let simplified = mathcore::simplify(&parse(&text).unwrap());

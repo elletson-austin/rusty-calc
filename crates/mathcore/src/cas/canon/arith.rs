@@ -87,7 +87,9 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
             let over = q.pow(i32::try_from(k.checked_neg()?).ok()?)?;
             *c = Number::fold(BinOp::Mul, c, &Number::Exact(over))?;
         }
-        if whole_power(&exponent).is_none() {
+        // 1/√u that isn't written √u/u stays one reciprocal root, however it came about
+        let kept = half_power(&exponent) == Some(-1) && base.as_number().is_none() && !rationalizes(&base);
+        if whole_power(&exponent).is_none() && !kept {
             let whole = whole_part(&base, &exponent);
             let rest = add(exponent, number(Number::int(-whole.unwrap_or(0))))?;
             // through `power`: √b for a half, and a number where one works out
@@ -133,10 +135,13 @@ pub(super) fn unmerged_base(factors: &SortedMap<Atom, i64>) -> Option<Canon> {
             }
             // π·√π is π^(3/2) and √π·√π is π; √m for a number m is `from_term`'s. 1/√(2π)
             // is √(2π)/(2π), as 1/√2 is √2/2: a whole part taken out of a product's exponent
-            // can't be put back, so it always comes out (1/√π stays: π is an atom)
+            // can't be put back, so it always comes out (1/√π stays: π is an atom). An odd
+            // power of the root of anything built up further stays (`rationalizes`)
             Atom::Call(Func::Sqrt, u) if u.as_number().is_none() => {
-                let to_settle =
-                    k.unsigned_abs() != 1 || own_atom(u).map_or(k < 0, |own| factors.contains_key(own));
+                let to_settle = match own_atom(u) {
+                    Some(own) => k.unsigned_abs() != 1 || factors.contains_key(own),
+                    None => k != 1 && (k % 2 == 0 || rationalizes(u)),
+                };
                 (u, to_settle)
             }
             Atom::Num(_)
@@ -187,6 +192,31 @@ pub(super) fn square_root_of(base: &Canon) -> Option<(Rational, Atom)> {
 fn taken_root(base: &Canon, exponent: &Canon, factors: &SortedMap<Atom, i64>) -> Option<(Rational, Atom)> {
     square_root_of(base)
         .filter(|(q, root)| factors.contains_key(root) && (*q == Rational::ONE || exponent.terms.is_empty()))
+}
+
+/// Whether 1/√u is written √u/u, as 1/√2 is √2/2: for a u that is one term of numbers,
+/// constants and roots or powers of those (2π, √π, π^(1/3), 3√2). Not for anything built up
+/// further: it writes u twice, which a nest of them would double at every level.
+fn rationalizes(u: &Canon) -> bool {
+    let simple = |c: &Canon| c.as_number().is_some() || matches!(lone_atom(c), Some(Atom::Const(_)));
+    let shallow = |a: &Atom| match a {
+        Atom::Const(_) => true,
+        Atom::Call(Func::Sqrt, u) => simple(u),
+        Atom::Pow(base, exponent) => simple(base) && simple(exponent),
+        Atom::Num(_)
+        | Atom::Parity(_)
+        | Atom::Var(_)
+        | Atom::Call(..)
+        | Atom::Call2(..)
+        | Atom::Group(_)
+        | Atom::Diff(..)
+        | Atom::Integrate { .. }
+        | Atom::RootSum { .. }
+        | Atom::Analysis(..) => false,
+    };
+    let mut terms = u.terms.keys();
+    is_zero(&u.constant)
+        && matches!((terms.next(), terms.next()), (Some(product), None) if product.0.keys().all(shallow))
 }
 
 /// The atom a base is, when its own whole powers go in the exponent. Not another power's:

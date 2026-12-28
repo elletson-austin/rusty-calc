@@ -378,7 +378,10 @@ worked out (`rules.rs`, `trig_at_textbook_angle`): `sin(pi/4)` is `sqrt(2)/2`. S
 the merge now goes through `power`.
 
 **1/sqrt(2*pi) is sqrt(2*pi)/(2*pi)**, as 1/√2 is √2/2: `(2*pi)^(-1/2)` already printed that
-way, and a whole part taken out of a product's exponent can't be put back.
+way, and a whole part taken out of a product's exponent can't be put back. Only for a u of
+numbers, constants and roots or powers of those (`rationalizes`): it writes u twice, and a
+nest of `1/sqrt(pi*…)` doubled at every level (a `(pi*…)^(-1/2)` nest did before this too:
+9 s at 24 deep, now linear).
 
 **Left.** Two numeric bases sharing a radical (3 and 12 share √3) with number exponents: the
 smaller takes it, so `3^(1/3)*sqrt(3)*12^(1/3)` can come out two ways by how it's grouped.

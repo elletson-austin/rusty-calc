@@ -616,6 +616,7 @@ fn a_square_root_of_a_positive_base_is_one_of_its_powers() {
     assert_eq!(s("sqrt(2)*8^x"), "sqrt(2)*8^x");
     assert_eq!(s("1/sqrt(2*pi) - (2*pi)^(-1/2)"), "0");
     assert_eq!(s("1/sqrt(2*pi)"), "sqrt(2*pi)/(2*pi)"); // as 1/sqrt(2) is sqrt(2)/2
+    assert_eq!(s("1/sqrt(pi*sqrt(pi + 1))"), "1/sqrt(pi*sqrt(pi + 1))"); // not written twice
     assert_eq!(s("sqrt(-1)*(1/sqrt(-1))"), "1"); // no {-1 > 0}: that root isn't real
 }
 
