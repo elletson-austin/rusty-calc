@@ -705,3 +705,35 @@ fn one_to_any_real_power_is_one() {
         assert_eq!(s(written), result, "{written}");
     }
 }
+
+// ---- trig of inverse trig (round 35, C1) ----
+
+#[test]
+fn trig_of_inverse_trig_is_written_out() {
+    assert_eq!(s("sin(asin(x))"), "x {-1 ≤ x ≤ 1}");
+    assert_eq!(s("sin(acos(x))"), "sqrt(-x^2 + 1)");
+    assert_eq!(s("sin(atan(x))"), "x/sqrt(x^2 + 1)");
+    assert_eq!(s("cos(asin(x))"), "sqrt(-x^2 + 1)");
+    assert_eq!(s("cos(acos(x))"), "x {-1 ≤ x ≤ 1}");
+    assert_eq!(s("cos(atan(x))"), "1/sqrt(x^2 + 1)");
+    assert_eq!(s("tan(asin(x))"), "x/sqrt(-x^2 + 1)");
+    assert_eq!(s("tan(acos(x))"), "sqrt(-x^2 + 1)/x");
+    assert_eq!(s("tan(atan(x))"), "x");
+    // what disappeared must still be defined, said once
+    assert_eq!(s("sin(acos(x)) - sin(acos(x))"), "0 {-1 ≤ x ≤ 1}");
+    assert_eq!(s("cos(asin(sqrt(x)))"), "sqrt(-x + 1) {x ≥ 0}");
+    assert_eq!(s("tan(acos(x)) - tan(acos(x))"), "0 {x ≠ 0}{-1 ≤ x ≤ 1}");
+    assert_eq!(s("tan(atan(ln(x)))"), "ln(x)");
+    assert_eq!(s("tan(atan(ln(x))) - ln(x)"), "0 {x > 0}");
+    // with i, and what's out, stays as written
+    assert_eq!(s("sin(atan(i*x))"), "sin(atan(i*x))");
+    assert_eq!(s("sin(2*atan(x))"), "sin(2*atan(x))");
+    assert_eq!(s("asin(sin(x))"), "asin(sin(x))");
+}
+
+/// Two of the forms write u twice, so past 40 nodes the call stays.
+#[test]
+fn trig_of_a_big_inverse_stays() {
+    let big = (1..=12).map(|k| format!("x^{k}")).collect::<Vec<_>>().join(" + ");
+    assert!(s(&format!("sin(atan({big}))")).starts_with("sin(atan("));
+}

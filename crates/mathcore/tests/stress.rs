@@ -3489,3 +3489,27 @@ fn solve_stops_at_corners_and_edges_decided_early() {
         });
     }
 }
+
+/// sin(atan(…)) writes its argument twice: only up to 40 nodes, so a nest doesn't double at
+/// every level (round 35, C1). The answer reads back as itself; its conditions are checked
+/// to as well at 8 deep (in the deepest nests `simplify` reduces a condition's roots further
+/// each time it's read: c1-canon.md, "Trig of inverse trig").
+#[test]
+fn trig_of_inverse_trig_nests_are_bounded() {
+    for (outer, inner) in
+        [("sin", "atan"), ("cos", "atan"), ("tan", "asin"), ("tan", "acos"), ("sin", "acos")]
+    {
+        for deep in [8, 40] {
+            let text = (0..deep).fold("x".to_string(), |u, _| format!("{outer}({inner}({u}))"));
+            on_small_stack(60, move || {
+                if let Ok(e) = parse(&text) {
+                    let once = simplify(&e);
+                    assert!(size(&once.expr) < 1_000, "{}", size(&once.expr));
+                    let twice = simplify(&once.to_expr());
+                    assert_eq!(twice.expr, once.expr);
+                    assert!(deep > 8 || twice == once, "{once} / {twice}");
+                }
+            });
+        }
+    }
+}

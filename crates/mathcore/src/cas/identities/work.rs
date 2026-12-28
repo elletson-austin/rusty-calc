@@ -12,7 +12,7 @@ use crate::lang::expr::{BinOp, Expr, Func, children};
 pub(crate) fn has_work(e: &Expr) -> bool {
     let mut seen = Seen::default();
     let _ = seen.scan(e, false); // whether it has a variable: only logs' arguments ask
-    seen.negated || seen.meets()
+    seen.negated || seen.inverted || seen.meets()
 }
 
 /// `has_work` for one sum by itself, as `site` looks at it: only what's in its terms counts,
@@ -45,6 +45,11 @@ struct Seen {
     /// A root under a power, or of a power that comes out of it.
     root_powered: bool,
     number_logs: usize,
+    /// sin, cos or tan of something with an inverse of one in it: written out it has a root,
+    /// whose square the guards must be compared by.
+    inverted: bool,
+    /// asin, acos and atan calls.
+    inverses: usize,
 }
 
 impl Seen {
@@ -114,8 +119,11 @@ impl Seen {
             }
             Expr::Neg(a) => self.scan(a, under_power),
             Expr::Call(f, a) => {
+                let before = self.inverses;
                 let variable = self.scan(a, false);
                 self.call(*f, a, under_power);
+                self.inverted |= matches!(f, Func::Sin | Func::Cos | Func::Tan) && self.inverses > before;
+                self.inverses += usize::from(matches!(f, Func::Asin | Func::Acos | Func::Atan));
                 if matches!(f, Func::Ln | Func::Log) && !variable {
                     self.number_logs += 1;
                 }

@@ -1,6 +1,7 @@
 //! Exact values of calls, whole-number (C4c) rules, radicals and roots of positive powers.
 
 use super::*;
+use crate::lang::expr::size;
 
 // ---- building ---------------------------------------------------------------
 
@@ -359,12 +360,90 @@ fn turned_over(arg: &Canon) -> Option<Rational> {
     (r.signum() > 0 && r < Rational::ONE).then(|| r.recip()).flatten()
 }
 
+// ---- trig of inverse trig ---------------------------------------------------
+
+/// The most nodes u may have, as it prints, for a trig function of an inverse one at u to be
+/// written out: two of the forms write u twice, so a nest would double at each level.
+const MAX_INVERSE_ARGUMENT: usize = 40;
+
+/// sin, cos or tan of asin, acos or atan of u, written out (c1-canon.md, "Trig of inverse
+/// trig").
+pub(super) struct OfInverse {
+    pub(super) value: Canon,
+    /// √(1 − u²) after asin and acos, where the value is written with it.
+    pub(super) root: Option<Canon>,
+    /// What tan's denominator needs not to be 0, beside what the inverse function needs.
+    pub(super) below: Option<Canon>,
+}
+
+/// f(arg) written out, when f is sin, cos or tan and arg is one inverse of them alone, at a u
+/// without i of at most `MAX_INVERSE_ARGUMENT` nodes.
+#[inline(never)]
+pub(super) fn of_inverse(f: Func, arg: &Canon) -> Option<OfInverse> {
+    if !matches!(f, Func::Sin | Func::Cos | Func::Tan) {
+        return None;
+    }
+    let Atom::Call(g @ (Func::Asin | Func::Acos | Func::Atan), u) = lone_atom(arg)? else { return None };
+    if !is_real(u) || !at_most_nodes(u, MAX_INVERSE_ARGUMENT) {
+        return None;
+    }
+    let u = (**u).clone();
+    let square = power(u.clone(), number(Number::int(2)))?;
+    // √(1 − u²) after asin and acos, √(u² + 1) after atan
+    let root = |sign: i64| {
+        let under = add(number(Number::int(1)), scale(square.clone(), &Number::int(sign))?)?;
+        Some(call(Func::Sqrt, Box::new(settle(under)?)))
+    };
+    let over = |top: Canon, bottom: Canon| multiply(top, power(bottom, number(Number::int(-1)))?);
+    let one = number(Number::int(1));
+    // `kept`: the root of 1 − u² the value has
+    let (value, below, kept) = match (*g, f) {
+        (Func::Asin, Func::Sin) | (Func::Acos, Func::Cos) | (Func::Atan, Func::Tan) => (u, None, None),
+        (Func::Asin, Func::Cos) | (Func::Acos, Func::Sin) => {
+            let under = root(-1)?;
+            (under.clone(), None, Some(under))
+        }
+        (Func::Asin, Func::Tan) => {
+            let under = root(-1)?;
+            (over(u, under.clone())?, Some(under.clone()), Some(under))
+        }
+        (Func::Acos, Func::Tan) => {
+            let under = root(-1)?;
+            (over(under.clone(), u.clone())?, Some(u), Some(under))
+        }
+        (Func::Atan, Func::Sin) => (over(u, root(1)?)?, None, None),
+        (Func::Atan, Func::Cos) => (over(one, root(1)?)?, None, None),
+        _ => return None,
+    };
+    Some(OfInverse { value: settle(value)?, root: kept, below })
+}
+
+/// Whether `c` prints with at most `most` nodes. Each atom is at least one, so a big form is
+/// refused without printing it.
+fn at_most_nodes(c: &Canon, most: usize) -> bool {
+    let (mut left, mut seen) = (vec![c], 0);
+    while let Some(c) = left.pop() {
+        for a in c.terms.keys().flat_map(|p| p.0.keys()) {
+            seen += 1;
+            if seen > most {
+                return false;
+            }
+            left.extend(a.inside());
+        }
+    }
+    c.to_expr().is_some_and(|e| size(&e) <= most)
+}
+
 /// f(arg) as one node: its exact value where it has one (`exact_value`,
-/// `trig_at_textbook_angle`, `inverse_at_textbook_value`, `radical`, `power_of_a_positive_power`), minus
-/// the log of the reciprocal for ln of a number below 1, or an atom.
+/// `trig_at_textbook_angle`, `inverse_at_textbook_value`, `radical`, `power_of_a_positive_power`),
+/// trig of inverse trig written out (`of_inverse`), minus the log of the reciprocal for ln of
+/// a number below 1, or an atom.
 pub(super) fn call(f: Func, arg: Box<Canon>) -> Canon {
     if let Some(value) = trig_at_textbook_angle(f, &arg).or_else(|| inverse_at_textbook_value(f, &arg)) {
         return value;
+    }
+    if let Some(found) = of_inverse(f, &arg) {
+        return found.value;
     }
     if let Some(order) = root_order(f)
         && let Some(value) = power_of_a_positive_power(&arg, &number(Number::Exact(order)))

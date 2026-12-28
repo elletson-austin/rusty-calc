@@ -7136,3 +7136,34 @@ proptest_divided! { 8;
         prop_assert!(answer.contains("every x"), "{}: {}", text, answer);
     }
 }
+
+// ---- trig of inverse trig (round 35, C1) ----
+
+proptest! {
+    /// sin, cos, tan of asin, acos, atan written out keep the value wherever the input has
+    /// one, say where it hasn't, and stay as they are when simplified again.
+    #[test]
+    fn trig_of_inverse_trig_keeps_the_value(
+        outer in prop::sample::select(vec!["sin", "cos", "tan"]),
+        inner in prop::sample::select(vec!["asin", "acos", "atan"]),
+        u in prop::sample::select(vec![
+            "x", "-x", "x/2", "2*x", "x^2", "x + 1", "sqrt(x)", "1/x", "ln(x)", "x^2 - 1",
+            "sin(x)", "sin(atan(x))", "cos(asin(x))", "1/3", "-3/7", "2", "e^x", "x*(x - 1)",
+        ]),
+        at in -3.0f64..3.0,
+    ) {
+        let e = parse(&format!("{outer}({inner}({u}))")).unwrap();
+        let once = simplify(&e);
+        prop_assert_eq!(simplify(&once.to_expr()), once.clone(), "{}", e);
+        let value = |e: &Expr| compile(e, &["x"]).unwrap().eval(&[at]);
+        let (before, after) = (value(&e), value(&once.to_expr()));
+        // at a domain's very edge the two round to different sides
+        let edge = [-1.0f64, 0.0, 1.0].iter().any(|p| (at - p).abs() < 1e-6);
+        if !edge && before.is_finite() {
+            prop_assert!((before - after).abs() <= 1e-6 * (1.0 + before.abs()), "{}: {} {} {}", e, at, before, after);
+        }
+        if !edge && before.is_nan() {
+            prop_assert!(after.is_nan(), "{} = {} at {}: {}", e, once, at, after);
+        }
+    }
+}

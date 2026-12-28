@@ -98,6 +98,8 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
             None if power_of_a_positive_power(&parts[0], &parts[1]).is_some() => {}
             None => note_power(&parts[0], &parts[1], pieces),
         },
+        // sin(atan(u)) is written out: what its root and tan's denominator need
+        Expr::Call(f, _) if note_of_inverse(*f, &parts[0], pieces) => {}
         Expr::Call(f, _) if f.is_total() => {}
         // √(e²) is e: nothing to ask (`power_of_a_positive_power`)
         Expr::Call(f, _) if root_comes_down(*f, &parts[0]) => {}
@@ -164,6 +166,21 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
             }
         }
     }
+}
+
+/// Whether f(arg) is trig of inverse trig that `call` writes out, noting what the root it's
+/// written with and tan's denominator need. The root's condition is noted although the input
+/// didn't write it: a condition on the result can, and reading that back must find the same.
+#[inline(never)]
+fn note_of_inverse(f: Func, arg: &Canon, pieces: &mut BTreeSet<Piece>) -> bool {
+    let Some(found) = of_inverse(f, arg) else { return false };
+    if let Some(root) = found.root {
+        pieces.insert(Piece::Defined(root));
+    }
+    if let Some(below) = found.below {
+        nonzero(&below, pieces);
+    }
+    true
 }
 
 /// Whether f is a root that `power_of_a_positive_power` takes off `arg`.
