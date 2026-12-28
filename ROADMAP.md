@@ -5,29 +5,29 @@ only what's current; it is rewritten freely. Designs, decisions and "as built" n
 `docs/design/` (one file per topic, indexed in `docs/design/README.md`); how the project got
 here is `docs/history.md`. Todos.md is the feature checklist.
 
-## Start here (as of 2026-12-27)
+## Start here (as of 2026-12-28)
 
-**Now:** round 35, eight agents; what each builds is `docs/design/round-35.md`. Most recent (2026-12-27, round 34): roots of positive powers come
-down (`sqrt(e^2)` is e), asin, acos and atan at textbook values; Laplace, Gauss, gamma and
-sin²(t)/t² integrals to `inf`; negative bases and corners in `solve`; numeric searches and
-formulas that know their error; the modulus surface's hue key and value at the cursor.
+Most recent (2026-12-28, round 35; `docs/design/round-35.md`): trig of inverse trig as roots,
+one root per index, angles at π/12, more sums; integrals of |x|, min, max and cases; intervals
+in `solve`; slow tails only when proven to converge; inverses to 8×8; a legend and values in
+3D, `dots` under a solve row.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** most recent, roots of positive powers, inverse trig's values, negative bases
-  in `solve` (34; no quartic: the user's call, 2026-12-24). Next: what they leave (Todos).
+- **C, the CAS:** most recent, trig of inverse trig, one root per index, sums, intervals in
+  `solve`, `FieldMatrix<K>` (35; no quartic: the user's call, 2026-12-24). Next: what they leave (Todos).
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
-  non-answer giving a true reason. Most recent, corners, edges decided at once (34).
-  Next: a domain's edge in the plane, three variables.
+  non-answer giving a true reason. Most recent, a domain's edge in the plane (35).
+  Next: three variables.
 - **D, derivatives:** most recent, derivatives of shaped values (28). Next: none planned.
 - **G, GPU compute:** most recent, a map's picture (31). Next: candidates (surfaces,
   contours, M6d's ∫∫ on the GPU), measured first.
-- **O, organization:** O7/O8/O9 done; O8j tests through typeset (26). Next: O9b's weak areas.
-- **I, integration:** most recent, more classics to `inf`, a constant with no real value is an
-  error, searches with errors (34). Next: what they leave (Todos), if wanted.
+- **O, organization:** O7/O8/O9 done; O8j tests of render's gaps (35). Next: O9b's weak areas.
+- **I, integration:** most recent, integrals by cases, slow tails proven by Dirichlet's
+  test (35). Next: what they leave (Todos), if wanted.
 - **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
-- **S, course steps** (before next semester): most recent, the modulus surface's key and
-  cursor (34). Next: a value at the cursor on `z = f(x, y)` in 3D, if wanted.
-- **U, polish:** most recent, a hovered curve's marks keep off each other (34). Next: none planned.
+- **S, course steps** (before next semester): most recent, the 3D legend and every
+  surface's value at the cursor (35). Next: none planned.
+- **U, polish:** most recent, `dots` under a solve row (35). Next: none planned.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -78,7 +78,11 @@ details are.
   families not linear in n are cut to a range, x^k = c with a complex c up to k = 8,
   `a*x*ln(x) = 0` (`c4-solving.md`). Done 2026-12-27, round 34: (b^u)^v = b^(uv) for b known
   positive, one base for perfect powers, inverse trig at textbook values (`c1-canon.md`);
-  `(-2)^x = 4`, `a*2^x = 0` keeps its case a = 0 (`c4-solving.md`).
+  `(-2)^x = 4`, `a*2^x = 0` keeps its case a = 0 (`c4-solving.md`). Done 2026-12-28, round 35: trig of
+  inverse trig, one root per index, trig at π/12 (`c1-canon.md`); a quotient of sines and
+  cosines cancels (`c5-trig-identities.md`); P(k)·rᵏ and telescoping sums (`analysis.md`);
+  whole intervals of solutions, `(-1)^x = 1` (`c4-solving.md`); `FieldMatrix<K>`
+  (`vectors-matrices.md`).
   Next:
   a second level of cases (C4i done 2026-12-05, round 15: `cas/solve_cases.rs`, one level,
   at most 8 cases; equality guards are its cases; "C4i as built"). Done 2026-12-11, round
@@ -212,6 +216,9 @@ details are.
   Gauss, gamma, linear Fresnel and sin²(t)/t² to `inf`; a constant part with no real value is an
   error (`c3-integration.md`); `solve`, critical points, extrema, equilibria and formulas with
   letters print only the digits their errors support (`analysis.md`).
+- Done 2026-12-28, round 35: |u|, sign, min, max and cases integrated stretch by stretch
+  (`c3-integration.md`, "By cases"); a slow tail gets a value only when Dirichlet's test
+  proves that it converges (`analysis.md`, "Slow tails").
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
@@ -360,6 +367,8 @@ details are.
   (`plot colormap` in a 3D view; `complex.md`); a full diagram's slider tick 53 → 10 ms and
   the f32 bound of a map's count (`maps.md`).
 - Done 2026-12-27, round 34: that surface's hue key and its value at the cursor.
+- Done 2026-12-28, round 35: a legend row for every surface in 3D, and each one's value at the
+  cursor's point (`complex.md`).
 - Touches: every crate.
 
 **U: UI polish**
@@ -381,6 +390,8 @@ details are.
 - Done 2026-12-27, round 33: names of points and equilibria keep off the axes' numbers and
   the dots (`equilibria.md`, "Where the names go").
 - Done 2026-12-27, round 34: a hovered curve's marks are placed with the names.
+- Done 2026-12-28, round 35: `dots` under a solve row; a listed point's numbers known to fewer
+  digits than their units print `1.2e+02` (`display.md`).
 - Open: the `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
   M6d; front G may take it).
@@ -491,7 +502,8 @@ as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B
   all of them (`cas/certify/plane.rs`, `critical/proven.rs`; "V2 as built").
   Done 2026-12-27, round 33: roots on a domain's edge, and x·ln x at 0 (`certify/edge.rs`;
   "A root on the edge"). Done 2026-12-27, round 34: roots at corners of |u| and ∛u
-  (`certify/corner.rs`), an edge no halving ends at carved at once. Next: in the plane, cutting a box to its domain; three variables.
+  (`certify/corner.rs`), an edge no halving ends at carved at once. Done 2026-12-28, round 35: in
+  the plane, a box cut to its domain's signs ("Known signs clip"). Next: three variables.
 - Open (the user's call): checks at runtime or in the suite only; a failed check panics or
   degrades to `CantTell`; whether `simplify` is refuting-only forever (Richardson).
 - Touches: mathcore (every module that answers), document (the rows that show reasons).

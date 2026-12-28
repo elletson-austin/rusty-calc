@@ -1300,6 +1300,15 @@ stays "no solutions", as every base below 0 (`zero_of_a_power`).
 value: the answer is the one the call without a range gives, cut to the range where it is
 exact. `solve(x^x = a, x, 0, 5)` said "Unknown variable(s): a".
 
+**An inverse held** (`solve_held.rs`). Undoing needs x once, so `sin(atan(x + x)) = 1/2` is
+undone simplified, but simplifying now writes that sine as a root with x in it twice. The
+last thing tried before refusing: the equation's one inverse trig call is a letter while the
+rest is simplified, then put back. Found by comparing with round 34 (22 random equations had
+lost their answers). One shape still does: `sin(atan(x))*abs(x)/(x + x) = 1`, whose signs are
+split first, was "no real solutions" and is refused.
+
+**A root of a root** (`isolate/power.rs`, `root_of_a_root`): `(x^3)^3 = 24` is `24^(1/9)`.
+
 **Left.** `(abs(x) - x)*(x + 2)/(x + 5) = 0` and other spans beside a cancelled denominator;
 spans with letters; `max` and `min`. Pre-existing and seen on the way:
 `(-1)^x*(x - 1/2) = 0` lists `x = 0.5 {(-1)^(1/2) defined}`, a guard that is never true.

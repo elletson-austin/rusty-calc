@@ -430,10 +430,15 @@ so a printed result reads back the same. `solve` is as before for a lone trig of
 back, compared multiplied out, so both `(sqrt(6) - sqrt(2))/4` and `sqrt(6)/4 - sqrt(2)/4`
 give pi/12. A sum of exactly two numbers or roots of numbers of opposite signs prints the
 positive one first (`print.rs`, `is_surd_pair`). `solve` gives the new angles with no change
-to `isolate/`.
+to `isolate/`. Found once the round was combined, by comparing random answers with round 34:
+the table's last branch gave csc's value for every other function too (`ln(pi/12)` was
+`sqrt(2) + sqrt(6)`); `every_function_keeps_its_value_at_twelfths_of_pi` goes over them all.
 
 **One root per index** (`canon/roots.rs`): trial division up to `SQUARE_PART_LIMIT`; a prime
-that also has a power with letters in the exponent goes into that (2^(x + 1/2)).
+that also has a power with letters in the exponent goes into that (2^(x + 1/2)). A root of
+such a product is a product of roots too (`root_of_numeric_roots`): (24^(1/3))^(1/3) is
+24^(1/9), where writing 24^(1/3) as 2·3^(1/3) first would have made a second form, and
+`sqrt(2*sqrt(6))` is `24^(1/4)`.
 
 **Found, left.**
 - A power of a composite number with letters (6^x) still takes only its own root, so

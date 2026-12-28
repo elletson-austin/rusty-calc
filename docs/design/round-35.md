@@ -1,12 +1,31 @@
 # Round 35: what each agent builds
 
-Status: decided, being built · Front: C, I, V, S, U, O · Touches: mathcore, render, document, app
-Dates: decided 2026-12-28
+Status: built · Front: C, I, V, S, U, O · Touches: mathcore, render, document, app
+Dates: decided and built 2026-12-28
 
 The full specification of round 35's eight tasks. **It is closed**: what isn't written here
 isn't decided, and no agent decides it. "The user" marks the user's own choices
 (2026-12-28); the rest was settled by the coordinator from the existing decisions, before
 any agent started. "As built" notes go in the topic files named in each section, not here.
+
+## What building it changed
+
+Answers given while it was built, each also in its topic file's "as built" note:
+
+- **C1:** `solve(sin(atan(x)) = 1/2, x)` keeps its family: `solve` can't do u/√(u² + 1) = t.
+- **C3:** a prime that also has a power with letters goes into it (`sqrt(6)*2^x` is
+  `sqrt(3)*2^(x + 0.5)`): one form for every grouping needs that.
+- **I1:** poles are breakpoints too (`abs(1/x)`). Typed cases stay as written where one
+  formula serves each. `steps` starts with the split (the user: "yes, start steps with that split line").
+- **I2:** 1.35 s became 0.29 s, not 0.1; together with C1 the integral has an answer, -19.079438.
+- **S1:** a range's end may be any exact number without letters (`0 ≤ x ≤ pi`).
+- **S4:** no words were added: it says "can't solve … exactly yet", as without the range.
+- **M1:** `inverse` answers for 7×7 and 8×8 of fractions (the user); a few determinants of
+  very large fractions that were "too big" have an answer; the f64 inverse is 0.17 µs slower.
+- **Q:** the sign of h′ is also read from its leading term. `sin(t)/(t + cos(t)/9 + 1)` keeps its
+  value; the ones that lost theirs are listed in `analysis.md`.
+- **P2:** a root with a letter in a condition gets no dot, so `(x - 1)*(a^2 + 1) = 0` draws
+  none; a curved family is listed by solving again over the sampled window.
 
 ## Rules for every agent
 

@@ -92,11 +92,11 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
   - [x] `A/0`, `v/0`, `P/0` are a "division by zero" error (round 12)
   - [x] (round 25, L: `cas/rational.rs`) Symbolic `A*inverse(A)` is the identity
         (`x/(x - 1) - 1/(x - 1)` is `1 {x - 1 ≠ 0}`)
-  - [ ] A single multivariable fraction cancels: `(x^2 - y^2)/(x - y)` (L recommends,
-        later; changes printed answers); nested fractions `1/(1 + 1/x)`
+  - [x] A single multivariable fraction cancels: `(x^2 - y^2)/(x - y)` (found done, round 35)
+  - [ ] Nested fractions `1/(1 + 1/x)`
   - [x] (round 25, L) `plot P + v` for a named shaped value (it already worked); the
         arrow's legend label `arrow v from P`
-  - [ ] A generic `Matrix<K>` (determinant, inverse, row reduction, rank written once):
+  - [x] (round 35: `cas/field_matrix.rs`) A generic `Matrix<K>` (determinant, inverse, row reduction, rank written once):
         `Matrix<Rational>` for exact answers (`rref`), `Matrix<f64>` for numeric ones,
         `Matrix<ModP>` for the modular methods; D2's Jacobian builds on it
 - [x] Sequences and series: partial sums, convergence (ROADMAP Step 7a)
@@ -115,9 +115,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       ln(1 + x)) by exact power-series division (round 6)
 - [x] A sum past 100,000 terms says why it has no value (round 18: constant bounds already
       did; a plot with a sum whose bounds move is refused, and now says that's why)
-- [ ] Numeric roots as dots on the plot (the camera's x range into `solve`: done, round 25)
+- [x] (round 35: `dots` under a solve row) Numeric roots as dots on the plot (the camera's x range into `solve`: done, round 25)
 - [x] Closed forms for sums (Σkᵖ, geometric; round 28, `cas/sums.rs`)
-- [ ] Antiderivatives of piecewise functions; more closed forms (telescoping, Gosper)
+- [x] (round 35) Antiderivatives of piecewise functions; sums P(k)·rᵏ and telescoping fractions
+- [ ] More closed forms for sums: repeated roots (1/k²), Gosper
 - [x] Bug (found 2026-12-05 by round 13's coverage tests; fixed in round 15, C4i): `solve(a*x + y = 1,
       2*a*x + 2*y = 3, x, y)` says "solutions only where a = 0", but it has none for any a
       (row 2 − 2·row 1 is 0 = 1). C4g's fraction-free elimination multiplies by the pivot a,
@@ -223,19 +224,29 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] (round 33) Left by round 32, `solve`: a range with a family not linear in n (`sin(x^2) = 0` over 0..5);
       `x^3 = c` with a complex c; `(-2)^x = 0`
 - [x] (round 34) Left by round 32, `solve`: `(-2)^x = 1`; `a*(-2)^x = 0`; `x^3 = a*i` in letters
-- [ ] Left by round 32, `solve`: an answer that joins an interval and single roots
+- [x] (round 35) Left by round 32, `solve`: an answer that joins an interval and single roots
       (`(abs(x) + abs(x - 1) - 1)*(x - 3) = 0`): `everything` must become a list of intervals beside
       the roots, and the sign split take more than one |u| (c4-solving.md, round 34)
-- [ ] Left by round 34, `solve`: `(-1)^x = 1` (every other whole number); `cos(atan(x)) = 0` lists a
+- [x] (round 35) Left by round 34, `solve`: `(-1)^x = 1` (every other whole number); `cos(atan(x)) = 0` lists a
       family under conditions no n meets; a factor with a letter and a range says "unknown variable"
-      (`solve(x^x = a, x, 0, 5)`); a degenerate critical point or equilibrium the errors can't
-      separate is "can't tell"; `Precision::ln` works out ln 2 on every call; `isolate.rs` (781 lines)
-      and `display.rs` (791) need a split before they grow
+      (`solve(x^x = a, x, 0, 5)`); `isolate.rs` split
+- [ ] Left by round 34: a degenerate critical point or equilibrium the errors can't separate is
+      "can't tell"; `Precision::ln` works out ln 2 on every call; `display.rs` (781), `reading.rs`
+      (791), `actions.rs` (792), `integrate.rs` (786) and `bounded.rs` (795) need a split before they grow
+- [ ] Left by round 35, `solve`: a·u/√(u² + c) = t (`x/sqrt(x^2 + 1) = 1/2`, `sqrt(1 - x^2)/x = 1`), which
+      is also why `sin(atan(x))*abs(x)/(2*x) = 1` lost its "no real solutions"; `sin(atan(x)) = 1/2` lists a family under
+      conditions that leave one n: list its members; `abs(x)/x = 1` is `every x {x ≠ 0}{x ≥ 0}`, not
+      `x > 0`; `(-1)^x*(x - 1/2) = 0` lists x = 0.5 under a condition that never holds; `max` and `min`
+- [ ] Left by round 35, `solve`: a cube root's two roots in ℂ can print longer than before:
+      `(1 - x)^3 = -24` has `x = 1 - (i*3^(5/6) + 3^(1/3))`
+- [ ] Left by round 35, `dots`: a family with more than 64 roots over the sampled window, or
+      infinitely many, draws none of them (`sin(x^2) = 0` at the default view)
 - [x] (round 34) Left by round 33, `solve`: a search that goes on past a domain's edge takes 2 to 3 times as long
       (`x*ln(x) = cbrt(2x - 2)` over 0..5: 219 to 600 ms, and still "found"); `AFTER_EDGE_WORK` bounds it
 - [x] (round 30) Left by round 29, `eigen`: a 3×3 whose cubic doesn't factor is "not solved exactly"
-- [ ] Left by round 30, `eigen`: the vectors of a cubic's root are long (powers of its cosine
-      could be reduced); a cubic with letters stays unsolved
+- [x] (round 35: double angle) Left by round 30, `eigen`: the vectors of a cubic's root are long (powers of its
+      cosine could be reduced)
+- [ ] Left by round 30, `eigen`: a cubic with letters stays unsolved
 - [x] (2026-12-25, the user's call: yes; c4-solving.md, "Decimals beside long roots") Left by
       round 29, long exact roots: should a cubic's root show an ≈ beside it?
 - [x] (round 30) Left by the decimals: the long coordinates of exact critical points, extrema and
@@ -258,16 +269,17 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] (round 32) Integrals to infinity: `inf`, only as a bound (the user's word, 2026-12-27)
 - [x] (round 33) Left by round 32, exact integrals: the split's cost and the nests around |t|;
       `1/(cos(3t)*floor(t))` over 0 says it has no value on a whole part
+- [x] (round 35) Left by round 32, exact integrals: `max`, `min` and cases; one bound with a letter
 - [ ] Left by round 32, exact integrals, still numeric: a pole `isolate` can't place, floor of what isn't
-      inverted, `max`, `min` and cases, bounds with letters, root sums at infinity
+      inverted, letters in both bounds, root sums at infinity
 - [x] (round 34) Left by round 33, exact integrals: `abs(cos(atan(x)))` and `abs(x)*2x*tan(atan(x))` from 1 to 3
       take about 2 s in release (as in round 32; not looked into); a split piece ending at a root
       simplify can't see (`tan(atan(5)) - 5`) up to 0.25 s; a constant with no real value
       (`ln(cos(4)) + x`) is integrated as if it had one; `e^t*sin(t)*cos(t)` to inf is
       unanswered; classics not built: `sin(t)^2/t^2`, `cos(a*t)/(t^2 + b^2)`,
       `e^(-t^2)*cos(b*t)`, `t^(s-1)*e^(-t)`, Fresnel with a linear term
-- [ ] Left by round 34, exact integrals: `floor((sin(x) - atan(pi))*abs(exp(pi)))` over 0..1 takes 1.3 s
-      (20 pieces, each proven); `atanh(3)`, `tan(pi/2)` and `ln(sin(1)^2 + cos(1)^2 - 1)` as constant
+- [x] (round 35; the first takes 0.29 s now) Left by round 34, exact integrals:
+      `floor((sin(x) - atan(pi))*abs(exp(pi)))` over 0..1 takes 1.3 s (20 pieces, each proven); `atanh(3)`, `tan(pi/2)` and `ln(sin(1)^2 + cos(1)^2 - 1)` as constant
       parts aren't seen to have no value
 - [x] (round 33) Left by round 32, numeric integrals: slow oscillating tails (∫₀^∞ sin(t)/(t + √t));
       constants, points' coordinates and matrix entries keep their integral's error
@@ -275,9 +287,15 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       used the fixed 64-point rule; a formula with a letter left (`show a*x`) printed all of a's digits
 - [ ] Left by round 34, numeric integrals: the cursor's values and plotted points' labels use the fixed
       rule; an exact root in an uncertain constant prints all its digits (`solve(x = a, x)`);
-      `a*x ≈ approx(4.236531157)*x` marks the same thing twice; a root, a listed point or a
-      coefficient known to fewer digits than its units prints 120, not 1.2e+02 as `show` does
-- [ ] Left by round 33, numeric integrals: a slow tail's lobes are seen to alternate and shrink on finitely many and assumed
+      `a*x ≈ approx(4.236531157)*x` marks the same thing twice; a root or a coefficient known to
+      fewer digits than its units prints 120, not 1.2e+02 (listed points: done, round 35);
+      `critical(x^2 + y^2 + 44000*a)` with a rough `a` goes the exact way and prints all its digits
+- [ ] Left by round 35, exact integrals by cases: `abs(ln(x))` (a domain's edge on the line),
+      `abs(e^x - 3)` (`simplify` keeps `e^ln(3)`'s difference), `abs(x^3 - x - 1)`,
+      `min(sin(x), cos(x))` between numbers, `abs(a*x - 1)`
+- [ ] Left by round 35, slow tails that converge but aren't proven to: powers and products of waves
+      (`sin(t)^3/t`: write them as single waves), `besselJ(0, t)`, `sin(t)*tanh(t)/t`, `sin(t)/max(t, 1)`
+- [x] (round 35: only when proven) Left by round 33, numeric integrals: a slow tail's lobes are seen to alternate and shrink on finitely many and assumed
       to go on (`sin(t)*(1e-9 + 1/t)` diverges and would get a value)
 - [x] (round 33: gives `approx(0)`) Possible bug (round 32's 20k run; also on f4cba37, so older):
       `canon_reads_back_as_itself` fails on `1/(2726402525682093/10000000000)^approx(1e300)`
@@ -305,9 +323,15 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       critical points and equilibria were worked out again each time a 2D pan or zoom left the
       sampled window (not every frame, as this line first said), once per line drawing them, and
       on every key: up to 610 ms each time, now about 1 ms.
-- [ ] Left by round 34, Canon: `tan(atan(u))` stays (it is u)
-- [ ] Left by round 33, Canon: two bases sharing a radical (3 and 12) can give two forms; exact trig
-      at π/12; `cbrt(x)` and `x^(1/3)` stay apart (they differ below 0)
+- [x] (round 35) Left by round 34, Canon: `tan(atan(u))` stays (it is u)
+- [x] (round 35) Left by round 33, Canon: two bases sharing a radical (3 and 12) can give two forms;
+      exact trig at π/12
+- [ ] Left by round 35, Canon: `6^x*sqrt(6)/sqrt(2)` and `6^x*sqrt(3)` are two forms of one number;
+      `simplify` cancels inside a sum it keeps and loses the hole (`sum((k - 1)/((k - 1)*k*(k + 1)), k,
+      1, n)` has no value at k = 1); `sin(2*atan(x))`, `asin(sin(x))`; `cos(x)^3/(1 - sin(x))`
+- [ ] Left by round 35, V2: a positive multiple of a condition's side (`ln(2*x - 4) - x^2/2 + y^2`);
+      equilibria take no signs from their rates' domains
+- [ ] Left by round 33, Canon: `cbrt(x)` and `x^(1/3)` stay apart (they differ below 0)
 - [x] (round 33) Found by round 29: `x^(1/2)` and `sqrt(x)` are different atoms (`x^(1/2) - sqrt(x)` stays);
       `x' = 1 - y/e^x, y' = y - e^x` lost its "a curve of solutions" reason (round 30 did
       `in_box`: a family's members are found from the box)
@@ -360,7 +384,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] (round 32) Domain coloring of a value over a grid (complex.md, 8d)
 - [x] (round 33) Modulus surfaces in 3D (complex.md, 8e)
 - [x] (round 34) Left by 8e: a key for the hues, the value at the cursor in 3D
-- [ ] A value at the cursor on a surface `z = f(x, y)` in 3D (left by round 34; the user's call)
+- [x] (round 35) A value at the cursor on a surface `z = f(x, y)` in 3D (left by round 34; the user's call)
 - [ ] Complex evaluation, maybe generic, depending on Step 8's design (complex.md): `Complex<f64>` as another
       evaluator `Scalar`, and exact ℚ(i) as a `Field` for `Poly<K>` (C4b's ℂ roots, trig
       through e^(ix))
