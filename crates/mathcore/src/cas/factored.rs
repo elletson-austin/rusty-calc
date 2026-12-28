@@ -52,6 +52,11 @@ pub(crate) fn by_factors(top: &Canon, x: &str, conditions: &[Condition]) -> Stop
             }
             Err(error @ Stop::Error(_)) => return Err(error),
         };
+        // a factor that is 0 only along a part of the line (abs(x) - x): the other factors'
+        // roots outside it can't be listed beside "every x where …"
+        if found.everything.as_ref().is_some_and(|conditions| !conditions.is_empty()) {
+            return Ok(None);
+        }
         solved = true;
         // nothing listed with a parameter in it may be nothing only for most of its values
         // (a^x = 0 for a = 0), and then the whole list isn't known to be all

@@ -958,6 +958,8 @@ fn logs_gathered_and_absolute_values_split_by_sign() {
         assert!(refused(args).contains("exactly yet"), "{args}");
     }
     assert_eq!(said("a*abs(x) = a, x"), "x = -1 {a ≠ 0} or x = 1 {a ≠ 0}; for a = 0: every x");
+    // nor beside a factor: x = -3 lies outside where abs(x) - x is 0
+    assert!(refused("(x + 3)*(abs(x) - x) = 0, x").contains("exactly yet"));
     // every x between 0 and 2, which no list says: nothing is claimed
     assert!(refused("abs(x) + abs(x - 2) = 2, x").contains("exactly yet"));
 }

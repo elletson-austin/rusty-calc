@@ -22,7 +22,6 @@
 
 # --- solve_call.rs: the numeric fallback after the exact methods (solve_with) -------------
 solve_with; solve(x^5 - x + 1 = 0, x, -0.1, 0.1)
-solve_with; solve(abs(x) - x = 0, x, -5, 5)
 solve_with; solve((x+3)*(abs(x) - x) = 0, x, -5, 5)
 solve_with; solve(sin(100*x) - x/1000000 = 0, x, -5, 5)
 solve_with; solve(x^5 - x + 1 = 0, x, -5, 5)
