@@ -5,6 +5,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use super::{Limit, Need, Want, is_zero, jumps, numerator, sign, tidy};
 use crate::cas::calculus::substitute;
@@ -48,7 +49,14 @@ fn cuts(near: Option<&Interval>, toward: i64) -> Vec<Rational> {
 
 /// Whether the need holds at every t with toward·t ≥ cut: written in u = toward/t, it
 /// keeps off 0 for u from 0 (left out) to 1/cut, and has the wanted sign at the cut.
-fn holds_beyond(need: &Need, t: &str, toward: i64, cut: &Rational) -> bool {
+fn holds_beyond(
+    need: &Need,
+    t: &str,
+    toward: i64,
+    cut: &Rational,
+    forms: &mut BTreeMap<(usize, i64), [Expr; 3]>,
+    index: usize,
+) -> bool {
     if need.op == Want::Closed || size(&need.d) > MAX_SIZE || jumps(&need.d) {
         return false;
     }
@@ -66,12 +74,18 @@ fn holds_beyond(need: &Need, t: &str, toward: i64, cut: &Rational) -> bool {
     if !free_vars(&need.d).contains(t) {
         return true;
     }
-    let inverse = Expr::bin(BinOp::Div, Expr::int(toward), Expr::var(t));
-    let Ok(in_u) = substitute(&need.d, t, &inverse) else { return false };
-    // over one denominator, what's on top keeps the interval from reading ∞ − ∞
-    let written = tidy(in_u.clone());
+    let written = match forms.entry((index, toward)) {
+        Entry::Occupied(found) => found.into_mut(),
+        Entry::Vacant(empty) => {
+            let inverse = Expr::bin(BinOp::Div, Expr::int(toward), Expr::var(t));
+            let Ok(in_u) = substitute(&need.d, t, &inverse) else { return false };
+            // over one denominator, what's on top keeps the interval from reading ∞ − ∞
+            let written = tidy(in_u.clone());
+            empty.insert([numerator(&written), written, in_u])
+        }
+    };
     let Some(range) = cut.recip().and_then(|edge| Interval::new(Rational::ZERO, edge)) else { return false };
-    [numerator(&written), written, in_u].iter().any(|d| {
+    written.iter().any(|d| {
         enclose::series(d) <= enclose::MAX_SERIES
             && enclose::zeros_inside(d, p, t, &range) == Ok(Inside::NonZero)
     })
@@ -597,9 +611,15 @@ pub(super) fn inside(conditions: &[Condition], t: &str, lo: &Expr, hi: &Expr) ->
     let towards: Vec<i64> = [below, above].into_iter().flatten().collect();
     // the first infinite end sets the cuts; with both, they're the same distance out
     let Some(&first) = towards.first() else { return false };
-    cuts(near.as_ref(), first).into_iter().any(|cut| {
-        let beyond =
-            towards.iter().all(|&toward| needs.iter().all(|need| holds_beyond(need, t, toward, &cut)));
+    // each need's forms in u, written once for every cut
+    let mut forms: BTreeMap<(usize, i64), [Expr; 3]> = BTreeMap::new();
+    let beyond = |cut: &Rational| {
+        towards.iter().all(|&toward| {
+            needs.iter().enumerate().all(|(i, need)| holds_beyond(need, t, toward, cut, &mut forms, i))
+        })
+    };
+    // the first cut with everything beyond it: up to a farther one holds no more often
+    cuts(near.as_ref(), first).into_iter().find(beyond).is_some_and(|cut| {
         let at = |bound: &Expr, toward: Option<i64>| match toward {
             Some(toward) => {
                 let out = if toward > 0 { cut.clone() } else { -&cut };
@@ -607,6 +627,6 @@ pub(super) fn inside(conditions: &[Condition], t: &str, lo: &Expr, hi: &Expr) ->
             }
             None => bound.clone(),
         };
-        beyond && super::inside(conditions, t, &at(lo, below), &at(hi, above))
+        super::inside(conditions, t, &at(lo, below), &at(hi, above))
     })
 }
