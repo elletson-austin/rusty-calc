@@ -33,8 +33,8 @@ const MAX_PERIODS: i64 = 40;
 
 /// The largest and deepest integrand read piece by piece: each piece costs what the whole
 /// did, and the search for F grows fast with nesting (sin(sin(…|t|…)) is a node a level).
-const MAX_SPLIT: usize = 100;
-const MAX_SPLIT_DEPTH: usize = 16;
+pub(super) const MAX_SPLIT: usize = 100;
+pub(super) const MAX_SPLIT_DEPTH: usize = 16;
 
 /// The most floors, ceils, signs and |·| of t an integrand may have: each is solved for and
 /// then proven on every piece (90 nested floors took 3 s).
@@ -205,7 +205,7 @@ fn sum(parts: &[(Expr, Antiderivative, Expr, Expr)], t: &str) -> Option<Verdict<
 // --- the points ------------------------------------------------------------------------
 
 /// Which of two bounds is greater; `None` when that isn't decided.
-fn order(a: &Expr, b: &Expr) -> Option<Ordering> {
+pub(super) fn order(a: &Expr, b: &Expr) -> Option<Ordering> {
     let (to_a, to_b) = (infinite_bound(a), infinite_bound(b));
     if to_a.is_some() || to_b.is_some() {
         return Some(to_a.unwrap_or(0).cmp(&to_b.unwrap_or(0)));
@@ -250,7 +250,12 @@ impl Point {
 
 /// lo, the candidates strictly between lo and hi from lo to hi (each once), hi. `None` when
 /// one can't be placed, or there are too many.
-fn inside_in_order(candidates: Vec<Expr>, lo: &Expr, hi: &Expr, way: Ordering) -> Option<Vec<Expr>> {
+pub(super) fn inside_in_order(
+    candidates: Vec<Expr>,
+    lo: &Expr,
+    hi: &Expr,
+    way: Ordering,
+) -> Option<Vec<Expr>> {
     let (lo, hi) = (Point::new(lo.clone()), Point::new(hi.clone()));
     let mut points: Vec<Point> = Vec::new();
     'next: for p in candidates {
@@ -288,7 +293,7 @@ fn inside_in_order(candidates: Vec<Expr>, lo: &Expr, hi: &Expr, way: Ordering) -
 /// Candidates for the zeros of `d`: of each factor, of a polynomial's factors of degree 1
 /// and 2, and where t is written once, what undoing gives. Bounded by the tree and by
 /// `MAX_POINTS`: `None` when a periodic family alone has more than that in the range.
-fn zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Option<()> {
+pub(super) fn zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Option<()> {
     if !depends_on(d, t) || found.len() > 4 * MAX_POINTS {
         return Some(());
     }
@@ -491,14 +496,14 @@ fn members(root: &Expr, n: &str, ks: (i64, i64), range: &Range, near: &mut Near)
 /// The bounds' intervals, the lower first; `None` for an infinite one. A finite bound with
 /// no interval leaves nothing known of the range.
 #[derive(Default)]
-struct Range {
+pub(super) struct Range {
     lo: Option<Interval>,
     hi: Option<Interval>,
     unknown: bool,
 }
 
 impl Range {
-    fn between(a: &Expr, b: &Expr) -> Range {
+    pub(super) fn between(a: &Expr, b: &Expr) -> Range {
         let at = |e: &Expr| infinite_bound(e).is_none().then(|| hull(e, e));
         let (a_at, b_at) = (at(a), at(b));
         if matches!(a_at, Some(None)) || matches!(b_at, Some(None)) {
@@ -597,12 +602,12 @@ fn step_points(e: &Expr, t: &str, lo: &Expr, hi: &Expr, found: &mut Vec<Expr>) -
 
 /// A point strictly between two bounds, and how far apart they are shown to be (1 with an
 /// infinite one).
-struct Span {
-    middle: Rational,
+pub(super) struct Span {
+    pub(super) middle: Rational,
     width: Rational,
 }
 
-fn span(a: &Expr, b: &Expr) -> Option<Span> {
+pub(super) fn span(a: &Expr, b: &Expr) -> Option<Span> {
     let one = Rational::ONE;
     let at = |e: &Expr, bits: u64| {
         enclose::over(e, Precision::new(bits), "", &Interval::point(Rational::ZERO)).ok()

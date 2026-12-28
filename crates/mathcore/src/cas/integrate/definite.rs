@@ -1,14 +1,13 @@
 //! The exact definite integral (C3, decision 5; docs/design/cas/c3-integration.md): F(b) −
 //! F(a) where f and F are sure to be continuous from a to b.
 
+use super::cases;
 use super::classics::{classic, euler};
 use super::ends::{self, Limit};
 use super::gaussian::gaussian;
 use super::pieces;
 use super::zero_divisor::not_divided_by_zero;
-use super::{
-    Integrated, add, antiderivative_verdict, depends_on, mul, poly_in, power_of, rational, replace, var,
-};
+use super::{Integrated, add, depends_on, mul, plain_verdict, poly_in, power_of, rational, replace, var};
 use crate::cas::calculus::substitute;
 use crate::cas::canon::{Canon, Piece};
 use crate::cas::enclose;
@@ -57,10 +56,11 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
         return Verdict::exact(value);
     }
     // across a singularity or a jump: piece by piece (`pieces`); else why the whole isn't
-    match pieces::split(f, own, t, lo, hi) {
-        Some(found) => found,
-        None => whole,
+    let split = pieces::split(f, own, t, lo, hi).unwrap_or(whole);
+    if !matches!(split, Verdict::CantTell(_)) {
+        return split;
     }
+    cases::between(f, t, lo, hi).unwrap_or(split)
 }
 
 /// F for f: `antiderivative_verdict`'s, and where there's none and a bound is infinite, erf
@@ -71,7 +71,7 @@ pub(super) fn antiderivative_for(
     lo: &Expr,
     hi: &Expr,
 ) -> Result<Verdict<Integrated>, MathError> {
-    let found = antiderivative_verdict(f, t)?;
+    let found = plain_verdict(f, t)?;
     if matches!(found, Verdict::Found(_)) || (infinite_bound(lo).is_none() && infinite_bound(hi).is_none()) {
         return Ok(found);
     }
@@ -237,7 +237,7 @@ fn jumps_in(e: &Expr, t: &str) -> bool {
 /// never crosses ln's cut; for a real one outside [lo, hi] it keeps one sign, so the
 /// imaginary part of the ln is one constant, which F(hi) − F(lo) cancels. Any other root
 /// sum (logs of polynomials in ln t or eᵗ, over a tower) isn't shown continuous.
-fn root_sums_continuous(e: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
+pub(super) fn root_sums_continuous(e: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
     let Expr::RootSum { poly, var: z, body } = e else {
         return children(e).into_iter().all(|c| root_sums_continuous(c, t, lo, hi));
     };
@@ -322,7 +322,7 @@ fn varying_pieces(e: &Expr) -> Option<Vec<Piece>> {
 
 /// Whether every piece of `f` that has a variable holds at every `t` from `lo` to `hi`
 /// (decision 5's "deciding [a, b] avoids the trouble", by the intervals of `enclose`).
-fn defined_between(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
+pub(super) fn defined_between(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
     conditions_of(f).is_some_and(|conditions| {
         let zero = |need: ends::Need| need.zero_at(t, lo) || need.zero_at(t, hi);
         if conditions.iter().flat_map(ends::needs).any(zero) {

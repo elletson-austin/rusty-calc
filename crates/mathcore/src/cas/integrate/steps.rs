@@ -39,6 +39,10 @@ pub enum Step {
     /// A rational function of x and an odd power of a quadratic's root: the substitution
     /// x = `to`, in θ (x = 2·sin θ).
     TrigSubstitution { x: Var, to: Expr },
+    /// The integral is taken by cases (round 35, I1): `var` = each of `at`, left to right,
+    /// is where `changing` (|u|, sign, min, max or cases, as written) change. Each
+    /// stretch's own steps follow.
+    Split { var: Var, at: Vec<Expr>, changing: Vec<Expr> },
     /// A rational function by the Risch algorithm's rational case (I3c): Hermite reduction,
     /// then Lazard–Rioboo–Trager, written with real ln and atan.
     Risch,
@@ -66,6 +70,37 @@ impl std::fmt::Display for Step {
             Step::TrigRational { t } => write!(f, "a rational function of sin and cos: t = {t}"),
             Step::TrigSubstitution { x, to } => write!(f, "trig substitution {} = {to}", x.as_str()),
             Step::Risch => f.write_str("the Risch algorithm (Hermite reduction, then the log part)"),
+            Step::Split { var, at, changing } => split_line(f, var, at, changing),
         }
+    }
+}
+
+/// `split at x = 0 and x = 1, where abs(x) and abs(x - 1) change; each piece on its own`.
+/// Cases typed in braces are `the cases`, and take `change`.
+fn split_line(
+    f: &mut std::fmt::Formatter<'_>,
+    var: &Var,
+    at: &[Expr],
+    changing: &[Expr],
+) -> std::fmt::Result {
+    let points: Vec<String> = at.iter().map(|p| format!("{} = {p}", var.as_str())).collect();
+    let mut names = Vec::new();
+    for thing in changing {
+        let cases = matches!(thing, Expr::Piecewise { .. });
+        let name = if cases { "the cases".to_string() } else { thing.to_string() };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let one = names.len() == 1 && names.first().is_some_and(|name| name != "the cases");
+    let verb = if one { "changes" } else { "change" };
+    write!(f, "split at {}, where {} {verb}; each piece on its own", listed(&points), listed(&names))
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn listed(words: &[String]) -> String {
+    match words {
+        [head @ .., last] if !head.is_empty() => format!("{} and {last}", head.join(", ")),
+        _ => words.concat(),
     }
 }
