@@ -1295,3 +1295,11 @@ span where its signs hold, when every u is a line with fractions.
 **Base −1** (`isolate/exponential.rs`). (−1)^u = 1 is u = 2n and = −1 is u = 2n + 1, so this
 step names a whole number as a periodic one does, and a second one is refused. (−1)^x = 0
 stays "no solutions", as every base below 0 (`zero_of_a_power`).
+
+**A letter in a range search** (`solve_call.rs`). No numeric search with a letter that has no
+value: the answer is the one the call without a range gives, cut to the range where it is
+exact. `solve(x^x = a, x, 0, 5)` said "Unknown variable(s): a".
+
+**Left.** `(abs(x) - x)*(x + 2)/(x + 5) = 0` and other spans beside a cancelled denominator;
+spans with letters; `max` and `min`. Pre-existing and seen on the way:
+`(-1)^x*(x - 1/2) = 0` lists `x = 0.5 {(-1)^(1/2) defined}`, a guard that is never true.

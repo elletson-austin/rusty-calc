@@ -1222,3 +1222,12 @@ fn minus_one_to_a_power_is_every_other_whole_number() {
         assert!(refused(args).contains("exactly yet"), "{args}");
     }
 }
+
+#[test]
+fn a_letter_in_a_range_search_is_said_as_without_the_range() {
+    let words = "solve can't solve -a + x^x = 0 exactly yet";
+    assert_eq!(answered("x^x = a, x"), words);
+    assert_eq!(answered("x^x = a, x, 0, 5"), words);
+    let unsolved = "not solved exactly: -a + -1*x + x^5 = 0 (numeric roots need values for the parameters)";
+    assert_eq!(answered("x^5 - x - a = 0, x, 0, 5"), unsolved);
+}

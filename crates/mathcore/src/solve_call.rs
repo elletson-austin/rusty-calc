@@ -256,11 +256,13 @@ fn equation_answer(
             Err(why) => numeric_verdict(found, Some(why)),
         })
     };
-    // where the exact methods can't tell, or leave a factor unsolved, a range is searched
-    match (solve_equation(&lhs, &rhs, unknown)?, range) {
+    // where the exact methods can't tell, or leave a factor unsolved, a range is searched,
+    // unless a letter has no value: then what they say stands
+    let letters = [&lhs, &rhs].iter().any(|side| free_vars(side).iter().any(|v| v != unknown));
+    match (solve_equation(&lhs, &rhs, unknown)?, range.filter(|_| !letters)) {
         (Verdict::Found(found), Some(range)) if !found.value.unsolved.is_empty() => numeric(range),
         (Verdict::CantTell(_), Some(range)) => numeric(range),
-        (verdict, range) => {
+        (verdict, _) => {
             let verdict = match (written, range) {
                 (Some((lo, hi)), Some(range)) => {
                     let shown = SearchedRange {
