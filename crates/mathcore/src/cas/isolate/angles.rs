@@ -1,35 +1,30 @@
 //! The textbook angles, both ways (C4d): asin(1/2) = π/6 and sin(π/6) = 1/2, for undoing
-//! sin, cos and tan exactly. Canon has neither yet; its `exact_value` could take this table.
+//! sin, cos and tan exactly. The values are Canon's (`canon/rules.rs`,
+//! `trig_at_textbook_angle`), read back here; the inverse direction is only here.
 
-use super::{div, exact, number, pi, pi_times};
+use super::{div, exact, pi, pi_times};
 use crate::cas::canon::Canon;
 use crate::cas::simplify::simplify;
 use crate::exact::Rational;
 use crate::lang::expr::{Expr, Func};
 
+/// f(r·π) at these r, as Canon writes each.
+fn table<const N: usize>(f: Func, angles: [(i128, i128); N]) -> [(Rational, Expr); N] {
+    angles.map(|(a, b)| {
+        let r = Rational::new(a, b).expect("a denominator isn't 0");
+        let value = Canon::of(&Expr::call(f, pi_times(r.clone()))).and_then(|v| v.to_expr());
+        (r, value.expect("a textbook angle has a value"))
+    })
+}
+
 /// sin(r·π) at the textbook angles r in [0, 1/2]; the rest by sin(−a) = −sin(a).
 fn sines() -> [(Rational, Expr); 5] {
-    let q = |a: i128, b: i128| Rational::new(a, b).expect("a denominator isn't 0");
-    let root_over = |m: i64, d: i64| div(Expr::call(Func::Sqrt, Expr::int(m)), Expr::int(d));
-    [
-        (Rational::ZERO, Expr::int(0)),
-        (q(1, 6), number(q(1, 2))),
-        (q(1, 4), root_over(2, 2)),
-        (q(1, 3), root_over(3, 2)),
-        (q(1, 2), Expr::int(1)),
-    ]
+    table(Func::Sin, [(0, 1), (1, 6), (1, 4), (1, 3), (1, 2)])
 }
 
 /// tan(r·π) at the textbook angles r in [0, 1/2); the rest by tan(−a) = −tan(a).
 fn tangents() -> [(Rational, Expr); 4] {
-    let q = |a: i128, b: i128| Rational::new(a, b).expect("a denominator isn't 0");
-    let sqrt3 = Expr::call(Func::Sqrt, Expr::int(3));
-    [
-        (Rational::ZERO, Expr::int(0)),
-        (q(1, 6), div(sqrt3.clone(), Expr::int(3))),
-        (q(1, 4), Expr::int(1)),
-        (q(1, 3), sqrt3),
-    ]
+    table(Func::Tan, [(0, 1), (1, 6), (1, 4), (1, 3)])
 }
 
 /// r in a table where the value is v or −v (then −r), by r ≥ 0.

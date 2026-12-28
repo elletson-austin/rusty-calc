@@ -6710,3 +6710,32 @@ proptest_divided! { 16;
         }
     }
 }
+
+proptest! {
+    /// u^(1/2) and sqrt(u) are one form, and so are u^(-1/2) and 1/sqrt(u), whatever u is.
+    #[test]
+    fn half_powers_are_square_roots(u in algebraic_expr(true)) {
+        let root = Expr::call(Func::Sqrt, u.clone());
+        let half = |sign| Expr::bin(BinOp::Pow, u.clone(), Expr::Num(Number::Exact(Rational::new(sign, 2).unwrap())));
+        prop_assert_eq!(canonical(&half(1)), canonical(&root), "{}", u);
+        let over = Expr::bin(BinOp::Div, Expr::int(1), root);
+        prop_assert_eq!(canonical(&half(-1)), canonical(&over), "{}", u);
+    }
+
+    /// A trig function at a multiple of π/6 or π/4 is worked out to the value f64 gives.
+    #[test]
+    fn textbook_angles_have_their_values(k in -100i64..100, quarter in any::<bool>(), f in 0usize..6) {
+        let of = [Func::Sin, Func::Cos, Func::Tan, Func::Sec, Func::Csc, Func::Cot][f];
+        let angle = format!("{k}*pi/{}", if quarter { 4 } else { 6 });
+        let call = Expr::call(of, parse(&angle).unwrap());
+        let value = canonical(&call).and_then(|c| c.to_expr()).unwrap();
+        let at = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
+        let (written, worked_out) = (at(&call), at(&value));
+        if written.abs() < 1e10 {
+            prop_assert!(!matches!(value, Expr::Call(g, _) if g == of), "{} stayed", call);
+            prop_assert!((written - worked_out).abs() <= 1e-9 * (1.0 + written.abs()), "{}: {} vs {}", call, written, value);
+        } else {
+            prop_assert!(matches!(value, Expr::Call(g, _) if g == of), "{} has no value, not {}", call, value);
+        }
+    }
+}

@@ -208,7 +208,7 @@ fn exact_arithmetic_folds_exactly() {
     assert_eq!(simplified("(-1)^8589934593"), Expr::int(-1));
     assert_eq!(simplified("0^8589934592"), Expr::int(0));
     // a non-whole power of an exact number isn't a fraction: it stays, and prints as one
-    assert_eq!(simplified("2^0.5").to_string(), "2^(1/2)");
+    assert_eq!(simplified("2^0.5").to_string(), "sqrt(2)");
     // (its whole part comes out, as √(1/2) is √2/2)
     assert_eq!(simplified("2^(-1/4)").to_string(), "2^(3/4)/2");
     // unless the base is a perfect power of the denominator: the root is exact
@@ -228,12 +228,42 @@ fn exact_arithmetic_folds_exactly() {
     ] {
         assert_eq!(simplified(text), simplified(value), "{text}");
     }
-    // a negative base, a root that isn't whole and 0 to a negative power stay written
-    for text in ["(-8)^(1/3)", "12^(1/2)", "2^(1/4)", "9^(1/3)", "0^(-1/2)", "(1/2)^(1/2)"] {
+    // a half power is a square root
+    for (text, root) in [("12^(1/2)", "2*sqrt(3)"), ("(1/2)^(1/2)", "sqrt(2)/2"), ("0^(-1/2)", "1/0")] {
+        assert_eq!(simplified(text).to_string(), root, "{text}");
+    }
+    // a negative base and a root that isn't whole stay written
+    for text in ["(-8)^(1/3)", "2^(1/4)", "9^(1/3)"] {
         assert!(matches!(simplified(text), Expr::Bin(BinOp::Pow, ..)), "{text}: {}", simplified(text));
     }
     assert_eq!(simplified("1/0").to_string(), "1/0");
     assert_eq!(simplified("0^-1").to_string(), "1/0"); // the canonical form prints it as a division
+}
+
+#[test]
+fn trig_functions_at_multiples_of_a_quarter_and_a_sixth_of_pi_are_exact() {
+    for (text, value) in [
+        ("sin(pi/6)", "0.5"),
+        ("cos(pi/3)", "0.5"),
+        ("tan(pi/4)", "1"),
+        ("cot(-pi/4)", "-1"),
+        ("sin(pi/4)", "sqrt(2)/2"),
+        ("sin(-pi/3)", "-sqrt(3)/2"),
+        ("cos(5pi/6)", "-sqrt(3)/2"),
+        ("tan(pi/6)", "sqrt(3)/3"),
+        ("tan(2pi/3)", "-sqrt(3)"),
+        ("sec(pi/4)", "sqrt(2)"),
+        ("sec(pi/6)", "2*sqrt(3)/3"),
+        ("csc(pi/3)", "2*sqrt(3)/3"),
+        ("csc(7pi/6)", "-2"),
+        ("sin(1000000000000000000000001*pi/6)", "0.5"),
+        ("tan(pi/3) - sqrt(3)", "0"),
+    ] {
+        assert_eq!(simplified(text), simplified(value), "{text}");
+    }
+    assert_eq!(simplified("cos(pi/4)").to_string(), "sqrt(2)/2");
+    // an approximate angle isn't an exact one
+    assert!(simplified("sin(approx(1)*pi/6)").to_string().starts_with("sin("));
 }
 
 #[test]
@@ -285,8 +315,8 @@ fn trig_functions_at_multiples_of_half_pi_are_exact() {
     ] {
         assert_eq!(printed(text), value, "{text}");
     }
-    // undefined there, or not a quarter turn: left as written
-    for text in ["tan(pi/2)", "sec(pi/2)", "csc(pi)", "cot(0)", "sin(pi/3)", "sin(2)", "sin(pi + 1)"] {
+    // undefined there, or not a textbook angle: left as written
+    for text in ["tan(pi/2)", "sec(pi/2)", "csc(pi)", "cot(0)", "sin(pi/12)", "sin(2)", "sin(pi + 1)"] {
         assert!(printed(text).contains('('), "{text}: {}", printed(text));
     }
 }

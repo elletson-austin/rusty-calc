@@ -354,3 +354,28 @@ form no longer has eˣ in `e^(-x)`: c3-integration.md, "u isn't written there, a
 Checked by: `properties.rs` (`powers_of_a_positive_base_ignore_grouping`: any product of
 powers of two bases, grouped and turned, is one form, reads back as itself and keeps its
 value; `canon_ignores_grouping`), `number.rs`, `integrate.rs`.
+
+## One square root, textbook angles, as built (2026-12-27)
+
+**A half power is `sqrt`.** `u^(1/2)`, `u^0.5` and `sqrt(u)` are one atom, `sqrt(u)`, and
+`u^(-1/2)` is `1/sqrt(u)` (`arith.rs`, `half_power`): `x^(1/2) - sqrt(x)` is `0 {x ≥ 0}`.
+A number goes the way of its square root: `12^(1/2)` is `2*sqrt(3)`. Not other powers:
+`u^(3/2)` stays (`sqrt(u)^3` reads worse), and `u^(1/3)` has no value below 0, where
+`cbrt(u)` has one. For a base known positive, √b is b^(1/2) when it meets other powers of b
+(`merge_positive_power_bases`, `square_root_of`): `pi*sqrt(pi)` is `pi^(3/2)`, `sqrt(2)*2^x`
+is `2^(x + 0.5)`, and √3 beside a power of 12 is a half of it.
+
+**√u ≠ 0 is u > 0** in a guard (`simplify.rs`, `normalized`): `sqrt(x)/sqrt(x)` is
+`1 {x > 0}`, where it said `{sqrt(x) ≠ 0}`.
+
+**Textbook angles.** sin, cos, tan and their reciprocals at every multiple of π/6 and π/4 are
+worked out (`rules.rs`, `trig_at_textbook_angle`): `sin(pi/4)` is `sqrt(2)/2`. So
+∫₀^(π/2) 1/(2 + cos x) is `pi*sqrt(3)/9`, where it printed `tan(pi/4)` inside an atan.
+`cas/isolate/angles.rs` reads its table from there. Not π/12 and finer.
+
+**A merged power is worked out.** `1/q^approx(1e300)` merged to the atom
+`q^approx(-1e300)`, which reads back as `approx(0)` (found by `canon_reads_back_as_itself`):
+the merge now goes through `power`.
+
+**Left.** Two numeric bases sharing a radical (12 and 27 share √3): the first in order takes
+it. Checked by: `simplify.rs`, `number.rs`, `canon.rs`, `properties.rs`.

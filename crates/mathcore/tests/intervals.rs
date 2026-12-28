@@ -131,7 +131,7 @@ fn a_guard_the_interval_cant_decide_is_kept() {
 fn a_failing_guard_is_decided_false() {
     // sqrt(pi − 4) isn't real: its guard {pi − 4 ≥ 0} fails, and the answer says so
     let text = simplified("sqrt(pi - 4)/sqrt(pi - 4)");
-    assert!(text.contains("≥") || text.contains('≠'), "{text}");
+    assert!(text.contains('≥') || text.contains('≠') || text.contains('>'), "{text}");
 }
 
 fn solved(text: &str) -> String {
@@ -169,10 +169,12 @@ fn an_interval_with_no_whole_number_in_it() {
 /// tell": the guard is kept, as before the finer precisions were skipped for these.
 #[test]
 fn a_guard_outside_a_domain_is_kept() {
-    for a in ["asin(pi^(1/3))", "(-1)^tan(-2)", "ln(sin(4))", "sqrt(sin(4))"] {
+    for a in ["asin(pi^(1/3))", "(-1)^tan(-2)", "ln(sin(4))"] {
         let kept = simplified(&format!("{a}/{a}"));
         assert_eq!(kept, format!("1 {{{a} ≠ 0}}"));
     }
+    // a root that mustn't be 0 is what's under it being above 0
+    assert_eq!(simplified("sqrt(sin(4))/sqrt(sin(4))"), "1 {sin(4) > 0}");
 }
 
 /// `MAX_SERIES` (cas/enclose.rs) is a node-count admission cutoff, not a precision knob: a

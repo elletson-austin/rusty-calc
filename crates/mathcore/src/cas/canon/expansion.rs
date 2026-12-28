@@ -125,7 +125,8 @@ impl Atom {
         Ok(Factor::Kept(match self {
             Atom::Num(_) | Atom::Const(_) | Atom::Parity(_) | Atom::Var(_) => atom(self.clone()),
             Atom::Group(_) => return Ok(Factor::Sum(*next())),
-            Atom::Call(f, _) => atom(Atom::Call(*f, next())),
+            // through `call`: an argument can expand to one with an exact value (sin((x + 1)π − xπ))
+            Atom::Call(f, _) => call(*f, next()),
             Atom::Call2(f, ..) => atom(Atom::Call2(*f, next(), next())),
             Atom::Pow(..) => {
                 let (base, exponent) = (next(), next());

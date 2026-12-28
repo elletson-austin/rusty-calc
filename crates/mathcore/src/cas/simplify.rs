@@ -362,6 +362,11 @@ fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2], reducible: 
     let mut all = BTreeSet::new();
     for piece in pieces {
         match piece {
+            // √u ≠ 0 is u > 0: one condition, and it says √u is defined too
+            Piece::NonZero(c) if let Some(u) = c.sqrt_argument() => {
+                let zero = Canon::of(&Expr::int(0)).expect("a number has a form");
+                all.insert(Piece::Holds(vec![expanded(u), zero], vec![Rel::Greater]));
+            }
             Piece::NonZero(c) => match crate::cas::factor::factors_of(&reduced(c)) {
                 Some(factors) => all.extend(factors.into_iter().map(Piece::NonZero)),
                 None => {

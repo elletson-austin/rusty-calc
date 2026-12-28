@@ -176,6 +176,13 @@ fn note_power(base: &Canon, exponent: &Canon, pieces: &mut BTreeSet<Piece>) {
         Some((3, _)) => return,
         Some(_) | None => base.clone(),
     };
+    // u^(-1/2) is 1/sqrt(u): noted as that is, so the two ask the same
+    if half_power(exponent) == Some(-1) {
+        let root = call(Func::Sqrt, Box::new(base));
+        nonzero(&root, pieces);
+        pieces.insert(Piece::Defined(root));
+        return;
+    }
     if let Some(p) = power(base, exponent.clone()) {
         pieces.insert(Piece::Defined(p));
     }

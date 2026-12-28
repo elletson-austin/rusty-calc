@@ -48,7 +48,8 @@ fn vanished_partial_functions_become_guards() {
     assert_eq!(s("x^(-1/2) - x^(-1/2)"), "0 {x > 0}");
     assert_eq!(s("tan(x) - tan(x)"), "0 {tan(x) defined}");
     // a nonzero denominator already says it's defined
-    assert_eq!(s("sqrt(x)/sqrt(x)"), "1 {sqrt(x) ≠ 0}");
+    assert_eq!(s("sqrt(x)/sqrt(x)"), "1 {x > 0}"); // √x ≠ 0 is x > 0
+    assert_eq!(s("1/sqrt(x) - x^(-1/2)"), "0 {x > 0}");
     // total functions need no guard
     assert_eq!(s("sin(x) - sin(x)"), "0");
     assert_eq!(s("0*exp(x)"), "0");
@@ -463,8 +464,14 @@ fn both_spellings_of_a_root_of_a_power_agree() {
     assert_eq!(s("(x^3)^(1/3)"), "x {x ≥ 0}");
     assert_eq!(s("(x^(1/3))^3"), "x {x ≥ 0}");
     // |x| isn't x, and what would be bigger stays as written in either spelling
-    for same in ["(x^2)^(1/2)", "(x^6)^(1/2)", "(x^5)^(1/2)", "(sin(x)^3)^(1/2)", "(x^(1/3))^4"] {
-        assert_eq!(s(same), same);
+    for (power, kept) in [
+        ("(x^2)^(1/2)", "sqrt(x^2)"),
+        ("(x^6)^(1/2)", "sqrt(x^6)"),
+        ("(x^5)^(1/2)", "sqrt(x^5)"),
+        ("(sin(x)^3)^(1/2)", "sqrt(sin(x)^3)"),
+        ("(x^(1/3))^4", "(x^(1/3))^4"),
+    ] {
+        assert_eq!(s(power), kept);
     }
     assert_eq!(s("sqrt(sin(x)^3)"), "sqrt(sin(x)^3)");
 }
@@ -578,4 +585,47 @@ fn min_and_max_of_exact_numbers_are_one_of_them() {
     // a variable, or a number that isn't exact, is still an atom
     assert_eq!(s("max(x, 1)"), "max(x, 1)");
     assert_eq!(s("max(pi, 1)"), "max(pi, 1)");
+}
+
+/// u^(1/2) and sqrt(u) are one atom, so they meet; u^(1/3) has no value below 0, where
+/// cbrt(u) has one, so those two don't.
+#[test]
+fn a_half_power_is_a_square_root() {
+    assert_eq!(s("x^(1/2) - sqrt(x)"), "0 {x ≥ 0}");
+    assert_eq!(s("x^0.5*sqrt(x)"), "x {x ≥ 0}");
+    assert_eq!(s("x^(-1/2) - 1/sqrt(x)"), "0 {x > 0}");
+    assert_eq!(s("x^(-1/2)"), "1/sqrt(x)");
+    assert_eq!(s("2^(1/2) - sqrt(2)"), "0");
+    assert_eq!(s("12^(1/2) - 2*sqrt(3)"), "0");
+    assert_eq!(s("x^(1/3) - cbrt(x)"), "-cbrt(x) + x^(1/3)");
+    // |x|, not x
+    assert_eq!(s("(x^2)^(1/2) - sqrt(x^2)"), "0");
+    assert_eq!(s("sqrt(x^2) - x"), "-x + sqrt(x^2)");
+}
+
+/// The powers of a positive base meet whether one of them is written `sqrt`.
+#[test]
+fn a_square_root_of_a_positive_base_is_one_of_its_powers() {
+    assert_eq!(s("sqrt(pi)*sqrt(pi)"), "pi");
+    assert_eq!(s("pi/sqrt(pi)"), "sqrt(pi)");
+    assert_eq!(s("pi*sqrt(pi) - pi^(3/2)"), "0");
+    assert_eq!(s("sqrt(2)*2^(1/3) - 2^(5/6)"), "0");
+    assert_eq!(s("sqrt(2)*2^x - 2^(x + 1/2)"), "0");
+    // √12 is 2√3, so √3 beside a power of 12 is a half of it
+    assert_eq!(s("12^(1/4)*12^(1/4)*12^(1/4) - 12^(3/4)"), "0");
+    assert_eq!(s("1/sqrt(2*pi) - (2*pi)^(-1/2)"), "0");
+}
+
+/// Exact trig values reach the integrals: ∫₀^(π/2) 1/(2 + cos x) printed with tan(π/4).
+#[test]
+fn a_definite_integral_through_a_textbook_angle_is_written_out() {
+    let text = "integrate(1/(2 + cos(x)), x, 0, pi/2)";
+    assert_eq!(parse(text).unwrap().to_string(), "pi*sqrt(3)/9");
+}
+
+/// 1/q^approx(1e300) merges to q^approx(-1e300), which is approx(0), as reading it says
+/// (found by `canon_reads_back_as_itself`).
+#[test]
+fn a_merged_power_that_works_out_is_worked_out() {
+    assert_eq!(s("1/(2726402525682093/10000000000)^approx(1e300)"), "approx(0)");
 }

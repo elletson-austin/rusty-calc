@@ -174,6 +174,12 @@ impl Canon {
         }
     }
 
+    /// u, when this is √u alone.
+    pub(crate) fn sqrt_argument(&self) -> Option<&Canon> {
+        let Atom::Call(Func::Sqrt, u) = lone_atom(self)? else { return None };
+        Some(u)
+    }
+
     /// r, when this is ln(r) alone for an exact r > 0 (`log` is the natural log too).
     pub(crate) fn log_argument(&self) -> Option<Rational> {
         let Atom::Call(Func::Ln | Func::Log, r) = lone_atom(self)? else { return None };

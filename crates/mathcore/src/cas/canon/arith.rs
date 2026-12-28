@@ -53,7 +53,7 @@ pub(super) fn atom_is_positive(a: &Atom) -> bool {
 }
 
 /// The powers of one base `b`, known positive, in one form however they were grouped: `bᵘ·bᵛ`
-/// is `b^(u + v)` and `(bᵘ)ᵏ` is `b^(u·k)`, always safe, since `b > 0` means `b^anything` is
+/// is `b^(u + v)` (√b is b^(1/2): `square_root_of`) and `(bᵘ)ᵏ` is `b^(u·k)`, always safe, since `b > 0` means `b^anything` is
 /// defined (and positive) for every real exponent, unlike a variable base (C1c:
 /// `x^(1/3)·x^(2/3)` is NaN for `x < 0`, `x` isn't). A base that's an atom (π, e) takes its
 /// own whole powers into the exponent too: `e·eˣ` is `e^(x + 1)`. Any other base gives the
@@ -78,18 +78,35 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
         {
             exponent = add(exponent, number(Number::int(k)))?;
         }
+        // √b = q·(its atom), so the atom's k-th power is b^(k/2) over q^k
+        if let Some((q, root)) = square_root_of(&base)
+            && let Some(k) = factors.remove(&root)
+        {
+            let halves = Number::Exact(Rational::new(i128::from(k), 2)?);
+            exponent = add(exponent, number(halves))?;
+            let over = q.pow(i32::try_from(k.checked_neg()?).ok()?)?;
+            *c = Number::fold(BinOp::Mul, c, &Number::Exact(over))?;
+        }
         if whole_power(&exponent).is_none() {
             let whole = whole_part(&base, &exponent);
             let rest = add(exponent, number(Number::int(-whole.unwrap_or(0))))?;
-            add_power(factors, Atom::Pow(Box::new(base.clone()), Box::new(rest)), 1)?;
+            // through `power`: √b for a half, and a number where one works out
+            // (b^approx(-1e300), from 1/b^approx(1e300), is approx(0))
+            multiply_in(c, factors, power(base.clone(), rest)?)?;
             let Some(whole) = whole else { continue };
             exponent = number(Number::int(whole));
         }
-        let (mc, product) = into_factor(power(base, exponent)?);
-        *c = Number::fold(BinOp::Mul, c, &mc)?;
-        for (atom, k) in product.0 {
-            add_power(factors, atom, k)?;
-        }
+        multiply_in(c, factors, power(base, exponent)?)?;
+    }
+    Some(())
+}
+
+/// Multiplies `by` into the term c·factors.
+fn multiply_in(c: &mut Number, factors: &mut SortedMap<Atom, i64>, by: Canon) -> Option<()> {
+    let (mc, product) = into_factor(by);
+    *c = Number::fold(BinOp::Mul, c, &mc)?;
+    for (atom, k) in product.0 {
+        add_power(factors, atom, k)?;
     }
     Some(())
 }
@@ -101,19 +118,64 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
 /// `expand_is_idempotent`).
 pub(super) fn unmerged_base(factors: &SortedMap<Atom, i64>) -> Option<Canon> {
     let mut last = None;
+    let rooted = factors.keys().any(|a| matches!(a, Atom::Call(Func::Sqrt, _)));
     for (atom, &k) in factors {
-        let Atom::Pow(base, exponent) = atom else { continue };
-        // in atom order one base's powers are side by side
-        let again = last.replace(base) == Some(base);
-        let to_settle = k != 1
-            || again
-            || own_atom(base).is_some_and(|own| factors.contains_key(own))
-            || whole_part(base, exponent).is_some();
+        let (base, to_settle) = match atom {
+            Atom::Pow(base, exponent) => {
+                // in atom order one base's powers are side by side
+                let again = last.replace(base) == Some(base);
+                let to_settle = k != 1
+                    || again
+                    || own_atom(base).is_some_and(|own| factors.contains_key(own))
+                    || whole_part(base, exponent).is_some()
+                    || rooted && square_root_of(base).is_some_and(|(_, r)| factors.contains_key(&r));
+                (base, to_settle)
+            }
+            // π·√π is π^(3/2) and √π·√π is π; √m for a number m is `from_term`'s
+            Atom::Call(Func::Sqrt, u) if u.as_number().is_none() => {
+                let to_settle =
+                    k.unsigned_abs() != 1 || own_atom(u).is_some_and(|own| factors.contains_key(own));
+                (u, to_settle)
+            }
+            Atom::Num(_)
+            | Atom::Const(_)
+            | Atom::Parity(_)
+            | Atom::Var(_)
+            | Atom::Call(..)
+            | Atom::Call2(..)
+            | Atom::Group(_)
+            | Atom::Diff(..)
+            | Atom::Integrate { .. }
+            | Atom::RootSum { .. }
+            | Atom::Analysis(..) => continue,
+        };
         if to_settle && known_positive(base) {
             return Some((**base).clone());
         }
     }
     None
+}
+
+/// ±1 when the exponent is exactly ±1/2: a square root or its reciprocal, which is written
+/// as `sqrt` however it came (`u^(1/2)`, `u^0.5`, `π^(1/4)·π^(1/4)`), so the two meet.
+/// Every other power stays a power: `u^(1/3)` has no value below 0, where `cbrt(u)` has one,
+/// and `u^(3/2)` reads better than `sqrt(u)^3`.
+pub(super) fn half_power(exponent: &Canon) -> Option<i64> {
+    let q = exponent.exact_number()?;
+    (*q.denom() == Integer::from(2i64) && q.numer().abs() == Integer::ONE).then(|| i64::from(q.signum()))
+}
+
+/// The atom that is √base and the number q with that atom = √base/q: `sqrt(u)` and 1 for a
+/// base that isn't a number, `sqrt(3)` and 2 for 12 (`radical`: √12 = 2√3). `None` where the
+/// root is a number (√4) or the base has none (a negative one).
+pub(super) fn square_root_of(base: &Canon) -> Option<(Rational, Atom)> {
+    if base.as_number().is_none() {
+        return Some((Rational::ONE, Atom::Call(Func::Sqrt, Box::new(base.clone()))));
+    }
+    let root = radical(base)?;
+    let (product, Number::Exact(q)) = root.terms.iter().next()? else { return None };
+    let (atom, _) = product.0.iter().next()?;
+    Some((q.clone(), atom.clone()))
 }
 
 /// The atom a base is, when its own whole powers go in the exponent. Not another power's:
@@ -193,6 +255,9 @@ pub(super) fn power(base: Canon, exponent: Canon) -> Option<Canon> {
         return Some(number(value));
     }
     let Some(k) = whole_power(&exponent) else {
+        if let Some(sign) = half_power(&exponent) {
+            return power(call(Func::Sqrt, Box::new(base)), number(Number::int(sign)));
+        }
         return from_term(Number::int(1), SortedMap::one(Atom::Pow(Box::new(base), Box::new(exponent)), 1));
     };
     if k == 0 {

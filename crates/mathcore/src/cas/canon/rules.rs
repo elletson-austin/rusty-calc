@@ -7,9 +7,8 @@ use super::*;
 /// f(arg) as an exact number, where it's one by an identity: f(0) for the functions that
 /// are 0 or 1 there (what F(b) − F(a) leaves when a bound is 0: sin(0), cos(0), e⁰), and
 /// |q| for an exact number q, ln(1) = 0, ln(e) = 1 (log is the natural log here too: d/dx eˣ once printed ln(e)·eˣ),
-/// and the six trig functions at multiples of π/2 (`trig_at_quarter_turn`: sin(π) = 0,
-/// what F(π) − F(0) leaves). Every one is defined there, so no condition is lost
-/// (tan(π/2) stays as it is). `None` for everything else.
+/// (The six trig functions are `trig_at_textbook_angle`'s.) Every one is defined there, so no
+/// condition is lost. `None` for everything else.
 pub(super) fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
     let is = |n: i64| arg.as_number().is_some_and(|value| value.is_exact() && value.is_int(n));
     let zero = Number::int(0);
@@ -17,7 +16,8 @@ pub(super) fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
     match f {
         Func::Ln | Func::Log if is(1) => Some(zero),
         Func::Ln | Func::Log => (*arg == atom(Atom::Const(Constant::E))).then_some(one),
-        Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot => trig_at_quarter_turn(f, arg),
+        // tan(0) and the rest: `trig_at_textbook_angle`, which has radicals too
+        Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot => None,
         Func::Asin
         | Func::Atan
         | Func::Sinh
@@ -57,40 +57,63 @@ pub(super) fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
     }
 }
 
-/// A trig function of an exact multiple of π/2 (0 included), as an exact number: from
-/// (sin, cos) at the quarter turn, (0, 1), (1, 0), (0, −1) or (−1, 0), the others as their
-/// ratios. `None` where it's undefined (tan(π/2), csc(π), cot(0)), or for any other
-/// argument.
-pub(super) fn trig_at_quarter_turn(f: Func, arg: &Canon) -> Option<Number> {
-    let multiple_of_pi = match arg.as_number() {
-        Some(Number::Exact(r)) if r.is_zero() => Rational::ZERO,
-        Some(_) => return None,
-        None => {
-            let [(product, Number::Exact(r))] = arg.terms.iter().collect::<Vec<_>>()[..] else { return None };
-            let pi = Product(SortedMap::one(Atom::Const(Constant::Pi), 1));
-            if !is_zero(&arg.constant) || *product != pi {
-                return None;
-            }
-            r.clone()
-        }
+/// r when `arg` is exactly r·π (0 included).
+fn pi_multiple(arg: &Canon) -> Option<Rational> {
+    if let Some(number) = arg.as_number() {
+        return match number {
+            Number::Exact(r) if r.is_zero() => Some(Rational::ZERO),
+            Number::Exact(_) | Number::Approx(_) => None,
+        };
+    }
+    let [(product, Number::Exact(r))] = arg.terms.iter().collect::<Vec<_>>()[..] else { return None };
+    let pi = Product(SortedMap::one(Atom::Const(Constant::Pi), 1));
+    (is_zero(&arg.constant) && *product == pi).then(|| r.clone())
+}
+
+/// sin(k·π/12) as q·√m, for a multiple of π/6 or π/4 (k a multiple of 2 or of 3, 0 to 23).
+fn sine_twelfths(k: u64) -> Option<(Rational, i64)> {
+    let sign: i64 = if k < 12 { 1 } else { -1 };
+    let k = k % 12;
+    let (halves, m) = match k.min(12 - k) {
+        0 => (0, 1),
+        2 => (1, 1),
+        3 => (1, 2),
+        4 => (1, 3),
+        6 => (2, 1),
+        _ => return None,
     };
-    // which quarter turn, 0 to 3: 2·(the multiple), a whole number, modulo 4
-    let quarters = multiple_of_pi.checked_mul(&Rational::integer(2))?.to_integer()?;
-    let turn = quarters.magnitude_rem(4);
-    let turn = if quarters.signum() < 0 { (4 - turn) % 4 } else { turn };
-    let (sin, cos): (i64, i64) = [(0, 1), (1, 0), (0, -1), (-1, 0)][usize::try_from(turn).ok()?];
-    // n/d for d ∈ {−1, 0, 1}: n·d, or undefined
-    let ratio = |n: i64, d: i64| (d != 0).then_some(n * d);
-    let value = match f {
-        Func::Sin => Some(sin),
-        Func::Cos => Some(cos),
-        Func::Tan => ratio(sin, cos),
-        Func::Sec => ratio(1, cos),
-        Func::Csc => ratio(1, sin),
-        Func::Cot => ratio(cos, sin),
-        _ => None,
-    }?;
-    Some(Number::int(value))
+    Some((Rational::new(i128::from(sign * halves), 2)?, m))
+}
+
+/// A trig function at an exact multiple of π/6 or π/4, exactly: sin(π/4) = √2/2,
+/// tan(π/3) = √3, sec(π) = −1. From sin and cos as q·√m, the others as their ratios. `None`
+/// where it's undefined (tan(π/2), csc(π), cot(0)), or for any other argument. The one home
+/// of these values (`cas/isolate/angles.rs` reads it back).
+fn trig_at_textbook_angle(f: Func, arg: &Canon) -> Option<Canon> {
+    let twelfths = pi_multiple(arg)?.checked_mul(&Rational::integer(12))?.to_integer()?;
+    let k = twelfths.magnitude_rem(24);
+    let k = if twelfths.signum() < 0 { (24 - k) % 24 } else { k };
+    let (sin, cos) = (sine_twelfths(k)?, sine_twelfths((k + 6) % 24)?);
+    let one = (Rational::ONE, 1);
+    let (top, bottom) = match f {
+        Func::Sin => (sin, one),
+        Func::Cos => (cos, one),
+        Func::Tan => (sin, cos),
+        Func::Cot => (cos, sin),
+        Func::Sec => (one, cos),
+        Func::Csc => (one, sin),
+        _ => return None,
+    };
+    if bottom.0.is_zero() {
+        return None;
+    }
+    // (a√m)/(b√n) = a/(b·n) · √(m·n)
+    let q = top.0.checked_div(&bottom.0.checked_mul(&Rational::integer(i128::from(bottom.1)))?)?;
+    if q.is_zero() {
+        return Some(number(Number::int(0)));
+    }
+    let under = number(Number::int(top.1 * bottom.1));
+    scale(radical(&under)?, &Number::Exact(q))
 }
 
 /// 1/r, when `arg` is an exact r with 0 < r < 1: ln r is written −ln(1/r), so a log of a
@@ -100,9 +123,13 @@ fn turned_over(arg: &Canon) -> Option<Rational> {
     (r.signum() > 0 && r < Rational::ONE).then(|| r.recip()).flatten()
 }
 
-/// f(arg) as one node: its exact value where it has one (`exact_value`, `radical`), minus
+/// f(arg) as one node: its exact value where it has one (`exact_value`,
+/// `trig_at_textbook_angle`, `radical`), minus
 /// the log of the reciprocal for ln of a number below 1, or an atom.
 pub(super) fn call(f: Func, arg: Box<Canon>) -> Canon {
+    if let Some(value) = trig_at_textbook_angle(f, &arg) {
+        return value;
+    }
     match exact_value(f, &arg) {
         Some(value) => number(value),
         None if matches!(f, Func::Ln | Func::Log)
