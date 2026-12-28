@@ -219,7 +219,7 @@ fn a_long_point_and_its_value_have_decimals_beside_them() {
     let lines = printed(&session, "critical(x^3/3 - 2^(1/3)*x + y^2/2 - y/3)");
     assert_eq!(
         lines[1],
-        "(x, y) = (-sqrt(2^(1/3)), 1/3), z = -sqrt(2^(1/3))^3/3 + sqrt(2^(1/3))*2^(1/3) - 1/18 ≈ 0.887253: saddle"
+        "(x, y) = (-sqrt(2^(1/3)), 1/3), z = 2*sqrt(2^(1/3))*2^(1/3)/3 - 1/18 ≈ 0.887253: saddle"
     );
     let lines = printed(&session, "critical(x^4/4 - 3*x^2/2 + x + y^2/2 - y/3 + z^2)");
     assert!(

@@ -1114,14 +1114,14 @@ proptest! {
 
     #[test]
     fn powers_of_a_positive_base_ignore_grouping(
-        two in (0usize..7, 0usize..7),
+        two in (0usize..8, 0usize..8),
         picks in prop::collection::vec((any::<bool>(), 0usize..4, -3i128..5, 1i128..4, -2i64..3), 2..6),
         split in 1usize..5,
         turn in 0usize..5,
     ) {
         // b^(x·j + n/d)^k for bases, some with
         // parts in common: grouped and ordered two ways they're one form, which reads back
-        let bases = ["pi", "e", "2", "2/3", "(2*pi)", "(pi^(1/3))", "(3*2^(1/2))"];
+        let bases = ["pi", "e", "2", "2/3", "(2*pi)", "(pi^(1/3))", "(3*2^(1/2))", "12"];
         let factors: Vec<String> = picks
             .iter()
             .map(|&(b, j, n, d, k)| {
