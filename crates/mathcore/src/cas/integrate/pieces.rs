@@ -6,8 +6,10 @@
 
 use std::cmp::Ordering;
 
-use super::definite::{conditions_of, defined_everywhere, inverse_values, on_interval, without_root_sums};
-use super::{Integrated, antiderivative_verdict, depends_on, mul, poly_in, rational, sqrt_of};
+use super::definite::{
+    antiderivative_for, conditions_of, defined_everywhere, inverse_values, on_interval, without_root_sums,
+};
+use super::{Integrated, depends_on, mul, poly_in, rational, sqrt_of};
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::enclose::{self, Fail};
 use crate::cas::isolate::isolate;
@@ -15,7 +17,9 @@ use crate::cas::simplify::simplify;
 use crate::exact::{Integer, Interval, Precision, Rational};
 use crate::lang::cause::{Cause, Part};
 use crate::lang::error::MathError;
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars, mentions, size};
+use crate::lang::expr::{
+    BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars, infinite_bound, mentions, size,
+};
 use crate::lang::number::Number;
 use crate::lang::verdict::{Proof, Verdict};
 
@@ -75,7 +79,7 @@ pub(super) fn split(
         let found = match known.iter().position(|(g, _)| *g == on_piece) {
             Some(i) => known[i].1.clone(),
             None => {
-                let found = antiderivative_verdict(&on_piece, t);
+                let found = antiderivative_for(&on_piece, t, lo, hi);
                 known.push((on_piece.clone(), found.clone()));
                 found
             }
@@ -148,6 +152,10 @@ fn sum(parts: &[(Expr, Antiderivative, Expr, Expr)], t: &str, lo: &Expr, hi: &Ex
 
 /// Which of two bounds is greater; `None` when that isn't decided.
 fn order(a: &Expr, b: &Expr) -> Option<Ordering> {
+    let (to_a, to_b) = (infinite_bound(a), infinite_bound(b));
+    if to_a.is_some() || to_b.is_some() {
+        return Some(to_a.unwrap_or(0).cmp(&to_b.unwrap_or(0)));
+    }
     if !free_vars(a).is_empty()
         || !free_vars(b).is_empty()
         || mentions(a, Constant::I)
@@ -339,6 +347,17 @@ fn step_points(e: &Expr, t: &str, lo: &Expr, hi: &Expr, found: &mut Vec<Expr>) -
 
 /// A point strictly between a and b.
 fn middle(a: &Expr, b: &Expr) -> Option<Rational> {
+    let out = |toward: i64, from: &Expr| {
+        let from = hull(from, from)?;
+        let edge = if toward > 0 { from.hi() } else { from.lo() };
+        edge.checked_add(&Rational::integer(i128::from(toward)))
+    };
+    match (infinite_bound(a), infinite_bound(b)) {
+        (Some(_), Some(_)) => return Some(Rational::ZERO),
+        (Some(toward), None) => return out(toward, b),
+        (None, Some(toward)) => return out(toward, a),
+        (None, None) => {}
+    }
     let (a, b) = (hull(a, a)?, hull(b, b)?);
     let (low, high) = if a.hi() < b.lo() {
         (a.hi(), b.lo())

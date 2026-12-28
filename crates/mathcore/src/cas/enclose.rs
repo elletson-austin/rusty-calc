@@ -228,7 +228,8 @@ fn value(e: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
         Expr::Bin(op, a, b) => binary(*op, a, b, p, env),
         Expr::Call(f, a) => call(*f, &value(a, p, env)?, p),
         Expr::Call2(f, a, b) => call2(*f, &value(a, p, env)?, &value(b, p, env)?),
-        Expr::Diff(..)
+        Expr::Const(Constant::Inf)
+        | Expr::Diff(..)
         | Expr::Integrate { .. }
         | Expr::RootSum { .. }
         | Expr::Sum { .. }
@@ -378,7 +379,7 @@ pub(crate) fn series(e: &Expr) -> usize {
             usize::from(!matches!(&**exponent, Expr::Num(Number::Exact(q)) if q.is_integer()))
         }
         Expr::Num(_)
-        | Expr::Const(Constant::I)
+        | Expr::Const(Constant::I | Constant::Inf)
         | Expr::Var(_)
         | Expr::Neg(_)
         | Expr::Bin(..)

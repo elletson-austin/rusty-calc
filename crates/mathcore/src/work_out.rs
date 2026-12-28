@@ -23,8 +23,8 @@ use crate::lang::analysis::sum_call;
 use crate::lang::components::{MARK, rewrite_values, split_tuple};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
-    BinOp, Condition, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, SumKind, Var, depth, free_vars, lift_guards,
-    size,
+    BinOp, Condition, Constant, Expr, Func, Func2, INF_ONLY_A_BOUND, MAX_DEPTH, MAX_SIZE, SumKind, Var,
+    depth, free_vars, lift_guards, size,
 };
 use crate::lang::number::Number;
 use crate::lang::parser::{TOO_DEEP, read};
@@ -231,6 +231,7 @@ impl WorkOut<'_> {
     pub(crate) fn expr(&mut self, syntax: &Syntax) -> Result<Expr> {
         match syntax {
             Syntax::Num(n) => Ok(Expr::Num(n.clone())),
+            Syntax::Const(Constant::Inf) => Err(MathError::new(INF_ONLY_A_BOUND)),
             Syntax::Const(c) => Ok(Expr::Const(*c)),
             Syntax::Name { name, pos } => self.name(name, *pos),
             Syntax::Neg(operand) => self.expr(operand).map(negated),
@@ -242,6 +243,9 @@ impl WorkOut<'_> {
             Syntax::Call { name, .. } if name == "eigen" => Err(not_a_number(
                 "eigen(A) is a list of eigenvalues and eigenvectors: use `show eigen(A)`, or write it on a row of its own",
             )),
+            Syntax::Call { name, args, pos } if name == "integrate" && args.len() == 4 => {
+                self.bounded_integral(args, *pos)
+            }
             Syntax::Call { name, args, pos } => match FieldOp::from_name(name) {
                 Some(op) => self.field_scalar(op, args, *pos),
                 None => self.all(args).and_then(|args| build_call(name, args, *pos)),
@@ -255,6 +259,23 @@ impl WorkOut<'_> {
             Syntax::Piecewise { pieces, otherwise } => self.piecewise(pieces, otherwise.as_deref()),
             Syntax::Tuple(_) => Err(not_a_number("(a, b) is a point")),
         }
+    }
+
+    /// `integrate(f, t, a, b)`, the one place `inf` and `-inf` are read: as a bound.
+    #[inline(never)]
+    fn bounded_integral(&mut self, args: &[Syntax], pos: usize) -> Result<Expr> {
+        let mut read = Vec::with_capacity(args.len());
+        for (i, arg) in args.iter().enumerate() {
+            let word = |a: &Syntax| matches!(a, Syntax::Const(Constant::Inf));
+            read.push(if i >= 2 && word(arg) {
+                Expr::Const(Constant::Inf)
+            } else if i >= 2 && matches!(arg, Syntax::Neg(a) if word(a)) {
+                Expr::negate(Expr::Const(Constant::Inf))
+            } else {
+                self.expr(arg)?
+            });
+        }
+        integrate_call(read, pos)
     }
 
     /// `det(A)`, `rank(A)` or `A[1, 2]` in a formula: a number.

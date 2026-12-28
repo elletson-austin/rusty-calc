@@ -226,6 +226,9 @@ impl Func2 {
     }
 }
 
+/// What `inf` anywhere but a bound is told.
+pub const INF_ONLY_A_BOUND: &str = "inf is only a bound of integrate(f, t, a, b): it isn't a number";
+
 /// The named constants. No `Number` holds them exactly: they stay symbols (as in
 /// Mathematica and SymPy). π and e are irrational, and `compile` turns them into f64s; i,
 /// the imaginary unit (C4b, values.md decision 4), is no real number at all: Canon knows
@@ -236,10 +239,13 @@ pub enum Constant {
     Pi,
     E,
     I,
+    /// ∞, written `inf` (the user's word, 2026-12-27): no number, only a bound of
+    /// `integrate(f, t, a, b)` (`work_out` refuses it anywhere else).
+    Inf,
 }
 
 impl Constant {
-    pub const ALL: [Constant; 3] = [Constant::Pi, Constant::E, Constant::I];
+    pub const ALL: [Constant; 4] = [Constant::Pi, Constant::E, Constant::I, Constant::Inf];
 
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -247,15 +253,17 @@ impl Constant {
             Constant::Pi => "pi",
             Constant::E => "e",
             Constant::I => "i",
+            Constant::Inf => "inf",
         }
     }
 
-    /// The nearest f64, for a real constant; i has none, so it's refused with a message
+    /// The nearest f64, for a real constant; inf is none and i has none, so it's refused with a message
     /// saying why (what `compile` says of `y = i*x`).
     pub fn real_value(self) -> Result<f64, MathError> {
         match self {
             Constant::Pi => Ok(std::f64::consts::PI),
             Constant::E => Ok(std::f64::consts::E),
+            Constant::Inf => Err(MathError::new(INF_ONLY_A_BOUND)),
             Constant::I => Err(MathError::new(
                 "i is the imaginary unit: this needs a real number, and the value here is complex",
             )),

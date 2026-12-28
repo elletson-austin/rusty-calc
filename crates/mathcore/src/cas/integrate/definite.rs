@@ -2,6 +2,7 @@
 //! F(a) where f and F are sure to be continuous from a to b.
 
 use super::ends::{self, Limit};
+use super::gaussian::gaussian;
 use super::pieces;
 use super::zero_divisor::not_divided_by_zero;
 use super::{
@@ -15,7 +16,7 @@ use crate::cas::simplify::{condition_of, simplify};
 use crate::exact::Rational;
 use crate::lang::cause::{Cause, Part};
 use crate::lang::error::MathError;
-use crate::lang::expr::{BinOp, Condition, Expr, Func, Var, children, free_vars};
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Var, children, free_vars, infinite_bound};
 use crate::lang::verdict::{Proof, Verdict};
 
 /// ∫ from lo to hi of f dt exactly, F(hi⁻) − F(lo⁺), where that's sure to be right (decision
@@ -39,8 +40,8 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     }
     // F, once it's asked for: the pieces want it too
     let mut own = None;
-    let whole =
-        on_interval(f, &mut || own.get_or_insert_with(|| antiderivative_verdict(f, t)).clone(), t, lo, hi);
+    let mut found = || own.get_or_insert_with(|| antiderivative_for(f, t, lo, hi)).clone();
+    let whole = on_interval(f, &mut found, t, lo, hi);
     if !matches!(whole, Verdict::CantTell(_)) {
         return whole;
     }
@@ -49,6 +50,21 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
         Some(found @ (Verdict::Found(_) | Verdict::None(_))) => found,
         Some(Verdict::CantTell(_)) | None => whole,
     }
+}
+
+/// F for f: `antiderivative_verdict`'s, and where there's none and a bound is infinite, erf
+/// for a Gaussian (∫ e^(−t²) over ℝ is √π, though no elementary F exists).
+pub(super) fn antiderivative_for(
+    f: &Expr,
+    t: &str,
+    lo: &Expr,
+    hi: &Expr,
+) -> Result<Verdict<Integrated>, MathError> {
+    let found = antiderivative_verdict(f, t)?;
+    if matches!(found, Verdict::Found(_)) || (infinite_bound(lo).is_none() && infinite_bound(hi).is_none()) {
+        return Ok(found);
+    }
+    Ok(gaussian(f, t).map_or(found, |result| Verdict::exact(Integrated { result, steps: Vec::new() })))
 }
 
 /// `definite` with no point between the bounds where f or F fails, given F.
@@ -64,10 +80,14 @@ pub(super) fn on_interval(
         Verdict::CantTell(Cause::NotContinuous { part, bounds }.into())
     };
     let failed = |e: MathError| Verdict::CantTell(Cause::Error(Box::new(e)).into());
-    if jumps_in(f, t) {
+    let infinite = infinite_bound(lo).is_some() || infinite_bound(hi).is_some();
+    // ∫ from inf to inf is nothing
+    if jumps_in(f, t) || infinite && lo == hi {
         return not_continuous(Part::Integrand);
     }
-    let Some(proper) = continuity(f, t, lo, hi) else { return not_continuous(Part::Integrand) };
+    let Some(closed_f) = continuity(f, t, lo, hi) else { return not_continuous(Part::Integrand) };
+    // over an unbounded range the integral is improper, however f behaves
+    let proper = closed_f && !infinite;
     let antiderivative = match antiderivative() {
         Ok(Verdict::Found(found)) => found.value.result,
         Ok(Verdict::None(proof)) => {
@@ -92,10 +112,19 @@ pub(super) fn on_interval(
     if !root_sums_continuous(&antiderivative, t, lo, hi) {
         return not_continuous(Part::RootSum);
     }
+    // f's conditions on t are proven above, and at an end where F is continuous they may
+    // fail (t/t from 0): F's guard keeps only those without t
+    let kept = match &antiderivative {
+        Expr::Guarded(value, conditions) => {
+            let without_t = |c: &&Condition| c.exprs().into_iter().all(|e| !depends_on(e, t));
+            Expr::guarded((**value).clone(), conditions.iter().filter(without_t).cloned().collect())
+        }
+        other => other.clone(),
+    };
     // F at an end: put in where F is continuous there, else its limit from inside
     let at = |bound: &Expr, other: &Expr| -> Result<Limit, MathError> {
-        if closed || defined_between(&rest, t, bound, bound) {
-            substitute(unguarded, t, bound).map(Limit::Value)
+        if infinite_bound(bound).is_none() && (closed || defined_between(&rest, t, bound, bound)) {
+            substitute(&kept, t, bound).map(Limit::Value)
         } else {
             Ok(ends::limit(unguarded, t, bound, other))
         }

@@ -49,7 +49,7 @@ pub(super) fn limit(f: &Expr, end: &End) -> Option<Expr> {
 }
 
 /// `e` as a sum of terms.
-fn split(e: &Expr, minus: bool, out: &mut Vec<Expr>) -> Option<()> {
+pub(super) fn split(e: &Expr, minus: bool, out: &mut Vec<Expr>) -> Option<()> {
     match e {
         Expr::Bin(BinOp::Add, a, b) => {
             split(a, minus, out)?;

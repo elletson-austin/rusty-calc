@@ -149,7 +149,7 @@ fn reach(e: &Expr, at: &At) -> Result<Reach, Fail> {
         Expr::Call(f, a) => of_call(*f, reach(a, at)?, at.p),
         Expr::Call2(f, a, b) => of_call2(*f, a, b, at),
         Expr::Num(Number::Approx(_))
-        | Expr::Const(Constant::I)
+        | Expr::Const(Constant::I | Constant::Inf)
         | Expr::Var(_)
         | Expr::Diff(..)
         | Expr::Integrate { .. }

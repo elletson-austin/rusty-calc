@@ -35,7 +35,7 @@ pub(super) fn known_positive(c: &Canon) -> bool {
 pub(super) fn atom_is_positive(a: &Atom) -> bool {
     match a {
         Atom::Const(Constant::Pi | Constant::E) => true,
-        Atom::Const(Constant::I) => false, // no sign: not a real number
+        Atom::Const(Constant::I | Constant::Inf) => false, // no sign: not a real number
         Atom::Call(Func::Sqrt, u) => known_positive(u),
         Atom::Call(Func::Exp, u) => u.exact_sign().is_some(),
         Atom::Pow(base, exponent) => known_positive(base) && exponent.exact_sign().is_some(),

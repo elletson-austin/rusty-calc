@@ -129,7 +129,7 @@ fn affine_in_i(e: &Expr) -> bool {
         Expr::Bin(BinOp::Div, a, b) => affine_in_i(a) && !holds_i(b),
         Expr::Bin(BinOp::Pow, ..)
         | Expr::Num(_)
-        | Expr::Const(Constant::Pi | Constant::E)
+        | Expr::Const(Constant::Pi | Constant::E | Constant::Inf)
         | Expr::Var(_)
         | Expr::Call(..)
         | Expr::Call2(..)

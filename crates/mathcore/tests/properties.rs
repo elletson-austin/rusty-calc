@@ -101,7 +101,8 @@ fn condition(side: impl Strategy<Value = Expr> + Clone) -> impl Strategy<Value =
 fn unguarded_expr() -> impl Strategy<Value = Expr> + Clone {
     let leaf = prop_oneof![
         number().prop_map(Expr::Num),
-        prop::sample::select(Constant::ALL.to_vec()).prop_map(Expr::Const),
+        // inf is only a bound of an integral: it's in no expression that reads back
+        prop::sample::select(vec![Constant::Pi, Constant::E, Constant::I]).prop_map(Expr::Const),
         var_name().prop_map(Expr::Var)
     ];
     leaf.prop_recursive(5, 48, 4, |inner| {
@@ -3914,7 +3915,7 @@ proptest! {
             .map(|(k, &c)| Expr::bin(BinOp::Mul, Expr::int(c), Expr::bin(BinOp::Pow, x(), Expr::int(k as i64))))
             .reduce(|a, b| Expr::bin(BinOp::Add, a, b))
             .expect("one term");
-        let f = Expr::bin(BinOp::Div, numerator, denominator.clone());
+        let f = Expr::bin(BinOp::Div, numerator.clone(), denominator.clone());
         let bound = |n: i64| Expr::Num(Number::Exact(Rational::new(n.into(), 4).unwrap()));
         let found = mathcore::definite(&f, "x", &bound(lo), &bound(lo + width)).into_found();
         // the smallest |denominator| on a fine grid, and whether it changes sign
@@ -3924,7 +3925,19 @@ proptest! {
         let smallest = values.iter().fold(f64::INFINITY, |m, v| m.min(v.abs()));
         let changes = values.windows(2).any(|p| p[0] * p[1] < 0.0);
         if changes || values.contains(&0.0) {
-            prop_assert!(found.is_none(), "∫ {} over a pole: {:?}", f, found.map(|e| e.to_string()));
+            // exact only where the numerator cancels every pole: then f stays small all
+            // round each root of the denominator, found here by bisection
+            let n = compile(&numerator, &["x"]).unwrap();
+            let at = |i: usize| a + w * i as f64 / 4000.0;
+            let holes = (0..4000).filter(|&i| values[i] == 0.0 || values[i] * values[i + 1] < 0.0).all(|i| {
+                let (mut lo, mut hi) = (at(i), at(i + 1));
+                for _ in 0..60 {
+                    let middle = 0.5 * (lo + hi);
+                    if values[i] != 0.0 && d.eval(&[middle]) * values[i] > 0.0 { lo = middle } else { hi = middle }
+                }
+                n.eval(&[lo]).abs() < 1e-6
+            });
+            prop_assert!(found.is_none() || holes, "∫ {} over a pole: {:?}", f, found.map(|e| e.to_string()));
             return Ok(());
         }
         // away from 0 it has no real root (a double root could hide between grid points)
@@ -6624,6 +6637,75 @@ proptest_divided! { 16;
                 prop_assert!((value - numeric).abs() <= 1e-6 * (1.0 + numeric.abs()), "∫ {} from {} to {}: {} = {} vs {}", f, a, b, found.value, value, numeric);
             }
             mathcore::Verdict::None(proof) => prop_assert!(diverges, "∫ {} from {} to {}: {}", f, a, b, proof),
+            mathcore::Verdict::CantTell(_) => {}
+        }
+    }
+}
+
+// Definite integrals to inf (cas/integrate/ends/infinity.rs): an exact answer agrees with a
+// quadrature of the range mapped onto a finite one, and "diverges" is said exactly of the
+// sums with a term that has no integral there (every term's sign is positive).
+
+/// ∫ f from a to ∞: t = a + w/(1 − w), by the tanh-sinh rule in w.
+fn to_infinity(f: &mathcore::Compiled, a: f64) -> f64 {
+    let step = 1.0 / 64.0;
+    let mut sum = 0.0;
+    for k in -320..=320 {
+        let s = f64::from(k) * step;
+        let v = std::f64::consts::FRAC_PI_2 * s.sinh();
+        let weight = std::f64::consts::FRAC_PI_2 * s.cosh() / v.cosh().powi(2);
+        let short = 1.0 / (1.0 + (2.0 * v.abs()).exp());
+        let (w, left) = if v < 0.0 { (short, 1.0 - short) } else { (1.0 - short, short) };
+        let term = weight * 0.5 / (left * left) * f.eval(&[a + w / left]);
+        if term.is_finite() {
+            sum += term;
+        }
+    }
+    sum * step
+}
+
+/// A term, and whether it has no integral out to ∞ (from 0 or past it).
+fn term_to_infinity(kind: u8, k: i32, c: i32) -> (String, bool) {
+    let text = match kind {
+        0 => format!("{k}*t^{c}*e^(-t)"),
+        1 => format!("{k}/(t + {c})^2"),
+        2 => format!("{k}*e^(-{c}*t)*sin(t)^2"),
+        3 => format!("{k}/(t^2 + {c})"),
+        4 => format!("{k}/((t + {c})*(t + {c} + 1))"),
+        5 => format!("{k}*e^(-abs(t - {c}))"),
+        6 => format!("{k}*e^(-(t - {c})^2)"),
+        7 => format!("{k}/(t + {c})"),
+        _ => format!("{k}*t^{c}"),
+    };
+    (text, kind >= 7)
+}
+
+proptest_divided! { 16;
+    #[test]
+    fn an_integral_to_infinity_is_right_or_undecided(
+        first in (0u8..9, 1i32..=3, 1i32..=3),
+        second in (0u8..9, 1i32..=3, 1i32..=3),
+        a in 0i32..=3,
+    ) {
+        let (one, bad_one) = term_to_infinity(first.0, first.1, first.2);
+        let (two, bad_two) = term_to_infinity(second.0, second.1, second.2);
+        let f = parse(&format!("{one} + {two}")).unwrap();
+        let diverges = bad_one || bad_two;
+        let inf = Expr::Const(Constant::Inf);
+        match mathcore::definite(&f, "t", &Expr::int(i64::from(a)), &inf) {
+            mathcore::Verdict::Found(found) => {
+                prop_assert!(!diverges, "∫ {} from {} = {}", f, a, found.value);
+                let value = compile(&found.value, &[]).unwrap().eval(&[]);
+                // split at the kinks of e^(−|t − c|)
+                let compiled = compile(&f, &["t"]).unwrap();
+                let mut ends: Vec<i32> = [first, second].iter().filter(|term| term.0 == 5 && term.2 > a).map(|term| term.2).collect();
+                ends.insert(0, a);
+                ends.sort_unstable();
+                let near: f64 = ends.windows(2).map(|w| tanh_sinh(&compiled, f64::from(w[0]), f64::from(w[1]))).sum();
+                let numeric = near + to_infinity(&compiled, f64::from(ends[ends.len() - 1]));
+                prop_assert!((value - numeric).abs() <= 1e-6 * (1.0 + numeric.abs()), "∫ {} from {}: {} = {} vs {}", f, a, found.value, value, numeric);
+            }
+            mathcore::Verdict::None(proof) => prop_assert!(diverges, "∫ {} from {}: {}", f, a, proof),
             mathcore::Verdict::CantTell(_) => {}
         }
     }

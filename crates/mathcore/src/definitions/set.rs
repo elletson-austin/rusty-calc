@@ -100,7 +100,7 @@ pub fn exact_complex(expr: &Expr) -> Option<[Number; 2]> {
                 BinOp::Div | BinOp::Pow => None,
             }
         }
-        Expr::Const(Constant::Pi | Constant::E)
+        Expr::Const(Constant::Pi | Constant::E | Constant::Inf)
         | Expr::Var(_)
         | Expr::Call(..)
         | Expr::Call2(..)

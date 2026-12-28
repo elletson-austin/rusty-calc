@@ -263,7 +263,7 @@ impl Uses {
             Expr::Const(Constant::Pi) => self.pi = true,
             Expr::Const(Constant::E) => self.e = true,
             // i is no real number: a zero test of it is not this question at all.
-            Expr::Const(Constant::I) => self.unknown_class = true,
+            Expr::Const(Constant::I | Constant::Inf) => self.unknown_class = true,
             Expr::Call(f, _) => self.note(*f),
             // min and max are decided by their arguments; the rest are their own class.
             Expr::Call2(f, _, _) => match f {

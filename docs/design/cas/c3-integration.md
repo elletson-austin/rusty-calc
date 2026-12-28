@@ -617,3 +617,29 @@ computed numerically and printed 9.4877…
 - **Left:** a pole at a root `isolate` and the factors don't give (1/(t⁵ + t − 1)), floor of
   what isn't inverted (floor(sin t)), cases, `max` and `min`, bounds with letters.
 
+## Infinite bounds, as built (2026-12-27)
+
+`integrate(f, t, a, b)` takes `inf` and `-inf` as bounds: ∫₁^∞ 1/t² = 1, ∫₀^∞ e^(−t²) =
+√π/2, ∫₋∞^∞ 1/(1 + t²) = π; ∫₀^∞ cos t and ∫₁^∞ 1/t diverge. The word is `inf` and only
+that (the user, 2026-12-27): `infinity` and `∞` aren't read.
+
+- **The representation** is `Constant::Inf`, read only as a bound (`work_out`'s
+  `bounded_integral`; anywhere else "inf is only a bound of integrate(f, t, a, b)").
+  `lang::expr::infinite_bound` is the one test for it. It's never a number: `real_value`
+  refuses, the intervals don't enclose it, Canon gives it no sign, d/dx of an integral puts
+  no f(inf) in. `numeric/compile.rs` alone lowers it to ±f64::INFINITY, for the quadrature.
+  Saved lines read back by their text; the display shows ∞.
+- **Conditions out to ∞** (`ends/infinity.rs`, `inside`): a cut C (1, 8, 64, 1024 past the
+  other end), the finite part as before, and beyond it each need written in u = 1/|t| and
+  shown off 0 over [0, 1/C] by `zeros_inside`, with its sign at C.
+- **F far out** (`ends/infinity.rs`, `limit`), x = |t|: c·e^(q(x))·xᵖ·lnᵏx·(ln ln x)ˡ, q a
+  polynomial, or bounded by such a term and swinging (sin, cos of a polynomial). A swing that
+  doesn't shrink is no limit, so the integral diverges. Logarithms cancel as at an end, the
+  exponentials' qs too (∫₀^∞ 1/(eᵗ + 1) = ln 2). No limit for a sum of two swings.
+- **erf** (`integrate/gaussian.rs`): c·e^(−at² + bt + d) has no elementary F, and a definite
+  integral to ±∞ uses c·√π/(2√a)·erf(…) for it. Finite bounds and the indefinite integral are
+  as they were.
+- **Left:** a root sum's limit (∫₀^∞ 1/(1 + t⁴) stays the integral), infinitely many poles or
+  jumps (floor, 1/sin t out to ∞), ∫ sin t/t, sin t + cos t, a bound with a letter beside inf
+  where f has a condition.
+

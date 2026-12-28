@@ -342,10 +342,11 @@ pub(crate) fn written(text: &str) -> Piece {
     }
 }
 
-/// `pi` is π; `e` and `i` stand upright.
+/// `pi` is π and `inf` ∞; `e` and `i` stand upright.
 pub(crate) fn constant(name: &str) -> Piece {
     match name {
         "pi" => Piece::atom(AtomKind::Symbol, "π"),
+        "inf" => Piece::atom(AtomKind::Symbol, "∞"),
         other => Piece::atom(AtomKind::Upright, other),
     }
 }

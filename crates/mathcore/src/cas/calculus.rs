@@ -7,7 +7,7 @@ use crate::lang::binding::{Binder, binder, rebound};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Func2, MAX_DEPTH, MAX_SIZE, Rel, SumKind, Var, children, depth,
-    free_vars, size,
+    free_vars, infinite_bound, size,
 };
 use crate::lang::number::Number;
 
@@ -515,10 +515,15 @@ fn diff_integral(f: &Expr, t: &Var, a: &Expr, b: &Expr, var: &str) -> Result<Exp
             "Can't differentiate an integral whose integrand depends on {var}"
         )));
     }
-    Ok(sub(
-        mul(substitute(f, t.as_str(), b)?, derivative(b, var)?),
-        mul(substitute(f, t.as_str(), a)?, derivative(a, var)?),
-    ))
+    Ok(sub(at_bound(f, t, b, var)?, at_bound(f, t, a, var)?))
+}
+
+/// f(bound)·bound′; nothing for an infinite bound, where f is never put.
+fn at_bound(f: &Expr, t: &Var, bound: &Expr, var: &str) -> Result<Expr> {
+    if infinite_bound(bound).is_some() {
+        return Ok(Expr::int(0));
+    }
+    Ok(mul(substitute(f, t.as_str(), bound)?, derivative(bound, var)?))
 }
 
 /// Replace every `diff(f, x)` in the tree with the actual derivative.

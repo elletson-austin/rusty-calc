@@ -4,7 +4,7 @@
 mod common;
 
 use common::{assert_close, p};
-use mathcore::{Compiled, Proof, Verdict, antiderivative, compile, definite, parse};
+use mathcore::{Compiled, Constant, Expr, Proof, Verdict, antiderivative, compile, definite, parse};
 
 #[test]
 fn nothing_is_substituted_where_its_derivative_is_zero() {
@@ -132,4 +132,165 @@ fn a_guard_of_the_integrand_is_not_put_into_an_end() {
     // t/t is 1 where t ≠ 0: F's guard can't be read at 0, F can
     assert_eq!(exact("t/t", &[0.0, 1.0], ("0", "1")), "1");
     assert_eq!(exact("t/abs(t)", &[-1.0, 0.0, 5.0], ("-1", "5")), "4");
+}
+
+// ---- infinite bounds ---------------------------------------------------------------
+
+/// ∫ f from a to ∞ by `tanh_sinh`'s points, the range mapped onto (0, 1) by t = a +
+/// w/(1 − w). Where f has decayed to 0 the term is 0 whatever the map's slope.
+fn to_infinity(f: &dyn Fn(f64) -> f64, a: f64) -> f64 {
+    let step = 1.0 / 128.0;
+    let mut sum = 0.0;
+    for k in -640..=640 {
+        let s = f64::from(k) * step;
+        let v = std::f64::consts::FRAC_PI_2 * s.sinh();
+        let weight = std::f64::consts::FRAC_PI_2 * s.cosh() / v.cosh().powi(2);
+        // w, and 1 − w kept to full precision
+        let short = 1.0 / (1.0 + (2.0 * v.abs()).exp());
+        let (w, left) = if v < 0.0 { (short, 1.0 - short) } else { (1.0 - short, short) };
+        let term = weight * 0.5 / (left * left) * f(a + w / left);
+        if term.is_finite() {
+            sum += term;
+        }
+    }
+    sum * step
+}
+
+/// The exact value of an integral to ±inf, checked against `to_infinity`.
+fn to_inf(f: &str, lo: &str, hi: &str) -> String {
+    let found = definite(&p(f), "t", &bound(lo), &bound(hi));
+    let value = found.clone().into_found().unwrap_or_else(|| panic!("∫ {f}: {found:?}"));
+    let compiled = compile(&p(f), &["t"]).unwrap();
+    let at = |b: &str| compile(&p(b), &[]).unwrap().eval(&[]);
+    let forward = |t: f64| compiled.eval(&[t]);
+    let mirrored = |t: f64| compiled.eval(&[-t]);
+    let numeric = match (lo, hi) {
+        // split at 0, where e^(−|t|) has its kink
+        ("-inf", "inf") => to_infinity(&forward, 0.0) + to_infinity(&mirrored, 0.0),
+        (a, "inf") => to_infinity(&forward, at(a)),
+        ("-inf", b) => to_infinity(&mirrored, -at(b)),
+        _ => panic!("no infinite bound"),
+    };
+    assert_close(compile(&value, &[]).unwrap().eval(&[]), numeric, 1e-7, 1e-7);
+    value.to_string()
+}
+
+/// A bound as `integrate` reads it: `inf` is read nowhere else.
+fn bound(text: &str) -> Expr {
+    match text {
+        "inf" => Expr::Const(Constant::Inf),
+        "-inf" => Expr::negate(Expr::Const(Constant::Inf)),
+        number => p(number),
+    }
+}
+
+#[test]
+fn integrals_to_infinity() {
+    for (f, lo, hi, value) in [
+        ("1/t^2", "1", "inf", "1"),
+        ("e^(-t)", "0", "inf", "1"),
+        ("1/(1 + t^2)", "-inf", "inf", "pi"),
+        ("e^(-t^2)", "0", "inf", "sqrt(pi)/2"),
+        ("e^(-t^2)", "-inf", "inf", "sqrt(pi)"),
+        ("t*e^(-t)", "0", "inf", "1"),
+        ("t^2*e^(-t)", "0", "inf", "2"),
+        ("e^(-t)*sin(t)", "0", "inf", "0.5"),
+        ("2^(-t)", "0", "inf", "1/ln(2)"),
+        ("e^t", "-inf", "0", "1"),
+        ("e^(-abs(t))", "-inf", "inf", "2"),
+        ("1/(t*(t + 1))", "1", "inf", "ln(2)"),
+        ("1/(e^t + 1)", "0", "inf", "ln(2)"),
+        ("1/(1 + t^3)", "0", "inf", "2*pi*sqrt(3)/9"),
+        ("ln(t)/t^2", "1", "inf", "1"),
+        ("sech(t)^2", "-inf", "inf", "2"),
+        ("1/t^2", "-inf", "-1", "1"),
+    ] {
+        assert_eq!(to_inf(f, lo, hi), value, "∫ {f} from {lo} to {hi}");
+    }
+    for (f, lo, hi) in [
+        ("1/(t^2 + 3t + 1)", "0", "inf"),
+        ("e^(-(t - 1)^2/2)", "-inf", "inf"),
+        ("3e^(-2t^2 + t)", "-inf", "inf"),
+        ("e^(-t^2 + 2t)", "1", "inf"),
+        ("atan(t)/t^2", "1", "inf"),
+        ("cos(t)*e^(-t)", "-1", "inf"),
+        ("1/(1 + t^2)^2", "-inf", "inf"),
+    ] {
+        let _ = to_inf(f, lo, hi);
+    }
+    // the ends the other way round, and an end improper on both counts
+    assert_eq!(definite(&p("1/t^2"), "t", &bound("inf"), &p("1")).into_found(), Some(p("-1")));
+    let root = parse("integrate(1/(sqrt(t)*(1 + t)), t, 0, inf)").unwrap();
+    assert_eq!(root.to_string(), "pi");
+}
+
+#[test]
+fn divergent_to_infinity() {
+    for (f, lo, hi) in [
+        ("1/t", "1", "inf"),
+        ("cos(t)", "0", "inf"),
+        ("sin(t)", "-inf", "0"),
+        ("sin(t)^2", "0", "inf"),
+        ("t*sin(t)", "0", "inf"),
+        ("e^t", "0", "inf"),
+        ("t/(1 + t^2)", "-inf", "inf"),
+        ("1/sqrt(t)", "0", "inf"),
+        ("1/t^2", "-inf", "inf"),
+        ("1/(t^2 - 1)", "0", "inf"),
+        ("1/(t*ln(t))", "2", "inf"),
+        ("1/sqrt(1 + t^2)", "0", "inf"),
+    ] {
+        let found = definite(&p(f), "t", &bound(lo), &bound(hi));
+        assert!(matches!(found, Verdict::None(Proof::Diverges)), "∫ {f} from {lo} to {hi}: {found:?}");
+    }
+}
+
+#[test]
+fn what_is_not_known_to_infinity_stays_the_integral() {
+    for text in [
+        "integrate(sin(t)/t, t, 1, inf)",
+        "integrate(ln(t)*e^(-t), t, 0, inf)",
+        "integrate(floor(t), t, 0, inf)",
+        "integrate(sin(t) + cos(t), t, 0, inf)",
+        "integrate(e^(-a*t), t, 0, inf)",
+        "integrate(e^(-t^3), t, -inf, inf)",
+        "integrate(1/t^2, t, inf, inf)",
+    ] {
+        let found = parse(text).unwrap();
+        assert!(matches!(found, Expr::Integrate { .. }), "{text} = {found}");
+        // printed, it reads back
+        assert_eq!(parse(&found.to_string()).unwrap(), found, "{text}");
+    }
+}
+
+#[test]
+fn inf_is_only_a_bound() {
+    for text in [
+        "inf",
+        "-inf",
+        "inf + 1",
+        "x*inf",
+        "sin(inf)",
+        "integrate(inf, t, 0, 1)",
+        "integrate(inf*t, t)",
+        "integrate(t, inf, 0, 1)",
+        "integrate(t, t, 0, inf + 1)",
+        "integrate(t, t, 0, 2inf)",
+        "infinity",
+    ] {
+        let message = parse(text).expect_err(text).message;
+        assert!(message.starts_with("inf is only a bound"), "{text}: {message}");
+    }
+    assert!(parse("∞").is_err());
+    // the boundary term of d/dx ∫ₓ^∞ never puts inf into f
+    let found = parse("diff(integrate(e^(-t^3), t, x, inf), x)").unwrap();
+    let derivative = compile(&found, &["x"]);
+    assert!(derivative.is_ok(), "{found}: {derivative:?}");
+}
+
+#[test]
+fn a_guard_without_the_variable_stays() {
+    // t/t's guard is about t, checked over the range; one about a letter is not
+    let found = parse("integrate(t*x/x, t, 0, 1)").unwrap();
+    assert!(found.to_string() != "0.5", "{found}");
 }

@@ -35,6 +35,7 @@
 mod closed_forms;
 mod definite;
 mod ends;
+mod gaussian;
 mod one_base;
 mod pieces;
 mod radicals;

@@ -21,7 +21,7 @@ pub use crate::lang::analysis::SumKind;
 use crate::lang::analysis::{Shape, piecewise_lifted, piecewise_text, sum_lifted};
 use crate::lang::binding::{Binder, binder};
 pub use crate::lang::condition::{Condition, Rel};
-pub use crate::lang::func::{Constant, Func, Func2};
+pub use crate::lang::func::{Constant, Func, Func2, INF_ONLY_A_BOUND};
 use crate::lang::number::Number;
 pub use crate::lang::var::Var;
 
@@ -346,6 +346,19 @@ pub fn children(expr: &Expr) -> Vec<&Expr> {
             all.extend(conditions.iter().flat_map(Condition::exprs));
             all
         }
+    }
+}
+
+/// The direction of an infinite bound: 1 for `inf`, −1 for `-inf` (written so, or as the
+/// canonical form's −1·inf); `None` for anything else.
+#[must_use]
+pub fn infinite_bound(bound: &Expr) -> Option<i64> {
+    let inf = |e: &Expr| *e == Expr::Const(Constant::Inf);
+    let minus_one = |e: &Expr| matches!(e, Expr::Num(n) if n.is_int(-1));
+    match bound {
+        Expr::Neg(a) if inf(a) => Some(-1),
+        Expr::Bin(BinOp::Mul, a, b) if minus_one(a) && inf(b) => Some(-1),
+        other => inf(other).then_some(1),
     }
 }
 

@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 
 use super::definite::{completed_square, inverse_values};
 
+mod infinity;
 mod logs;
 
 use crate::cas::calculus::{diff, substitute};
@@ -16,7 +17,9 @@ use crate::cas::enclose::{self, Fail, Inside};
 use crate::cas::factor::over_one_denominator;
 use crate::cas::simplify::simplify;
 use crate::exact::{Interval, Precision, Rational};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars, size};
+use crate::lang::expr::{
+    BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars, infinite_bound, size,
+};
 use crate::lang::number::Number;
 
 /// How many derivatives are taken to find the order of a zero.
@@ -48,7 +51,7 @@ const BITS: u64 = 64;
 /// What F does as t nears an end from inside.
 pub(super) enum Limit {
     Value(Expr),
-    /// +∞ or −∞.
+    /// +∞ or −∞; at an infinite bound, or no limit at all.
     Infinite,
     Unknown,
 }
@@ -66,8 +69,8 @@ struct End<'a> {
 }
 
 impl<'a> End<'a> {
-    /// The end `at` of the interval to `other`; `None` unless both are numbers that are
-    /// shown to differ.
+    /// The end `at` of the interval to `other`; `None` unless `at` is a number and `other`
+    /// one shown to differ from it, or infinite.
     fn new(t: &'a str, at: &'a Expr, other: &Expr) -> Option<End<'a>> {
         let p = Precision::new(BITS);
         let nowhere = Interval::point(Rational::ZERO);
@@ -76,7 +79,15 @@ impl<'a> End<'a> {
                 .then(|| enclose::over(e, p, t, &nowhere).ok())
                 .flatten()
         };
-        let (here, there) = (number(at)?, number(other)?);
+        let here = number(at)?;
+        // towards an infinite bound, the cuts are of the way to a point 1 off
+        let there = match infinite_bound(other) {
+            Some(toward) => {
+                let edge = if toward > 0 { here.hi() } else { here.lo() };
+                Interval::point(edge.checked_add(&Rational::integer(i128::from(toward)))?)
+            }
+            None => number(other)?,
+        };
         let side = if here.hi() < there.lo() {
             1
         } else if there.hi() < here.lo() {
@@ -126,6 +137,9 @@ impl<'a> End<'a> {
 /// Whether every condition holds at every t strictly between `lo` and `hi` (an end may be
 /// left out only as far as the condition needs it to).
 pub(super) fn inside(conditions: &[Condition], t: &str, lo: &Expr, hi: &Expr) -> bool {
+    if infinite_bound(lo).is_some() || infinite_bound(hi).is_some() {
+        return infinity::inside(conditions, t, lo, hi);
+    }
     let mut all: Vec<Need> = conditions.iter().flat_map(needs).collect();
     // the cheapest first, so that one that fails ends it early
     all.sort_by_key(|need| (enclose::series(&need.d), size(&need.d)));
@@ -422,8 +436,11 @@ fn derivative(e: &Expr, t: &str) -> Option<Expr> {
 
 // --- what F does at an end -------------------------------------------------------------
 
-/// What `f` does as t nears `at` from the side of `other`.
+/// What `f` does as t nears `at` from the side of `other`, or goes off to it.
 pub(super) fn limit(f: &Expr, t: &str, at: &Expr, other: &Expr) -> Limit {
+    if let Some(toward) = infinite_bound(at) {
+        return infinity::limit(f, t, toward);
+    }
     let Some(end) = End::new(t, at, other) else { return Limit::Unknown };
     if size(f) > MAX_SIZE {
         return Limit::Unknown;

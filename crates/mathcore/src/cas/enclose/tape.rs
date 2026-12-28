@@ -312,7 +312,7 @@ impl Tape {
             Expr::Call2(f, a, b) => self.read_call2(*f, a, b),
             Expr::Guarded(value, conditions) => self.read_guard(value, conditions),
             Expr::Num(Number::Approx(_))
-            | Expr::Const(Constant::I)
+            | Expr::Const(Constant::I | Constant::Inf)
             | Expr::Diff(..)
             | Expr::Integrate { .. }
             | Expr::RootSum { .. }

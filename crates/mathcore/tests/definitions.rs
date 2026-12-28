@@ -171,14 +171,14 @@ fn arguments_go_in_all_at_once() {
 
 #[test]
 fn an_integral_variable_isnt_captured() {
-    // f(t) would otherwise become ∫ t·√|t| dt (no antiderivative is found for √|t|, so these stay
+    // f(t) would otherwise become ∫ t·sin(t²) dt (sin(t²) has no antiderivative, so these stay
     // integrals when read)
-    let d = defs(&["f(x) = integrate(x*sqrt(abs(t)), t, 0, 1)"]);
+    let d = defs(&["f(x) = integrate(x*sin(t^2), t, 0, 1)"]);
     let expr = parse_with("f(t)", &d).unwrap();
     let Expr::Integrate { var, .. } = &expr else { panic!("an integral: {expr}") };
     assert_ne!(var, "t");
     let value = compile(&expr, &["t"]).unwrap().eval(&[2.0]);
-    assert_close(value, 2.0 * 2.0 / 3.0, 1e-5, 0.0); // ∫₀¹ 2√u du = 4/3 (numerically: √ is steep at 0)
+    assert_close(value, 2.0 * 0.310_268_301_723_381_1, 1e-9, 0.0); // 2·∫₀¹ sin u² du
     // the bound variable itself isn't substituted
     let values = BTreeMap::from([("t".to_string(), Expr::int(5))]);
     let kept = substitute_all(&p("integrate(sqrt(abs(t)), t, 0, t)"), &values).unwrap();

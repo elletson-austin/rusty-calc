@@ -16,7 +16,8 @@
 use crate::cas::calculus::expand_calculus;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{
-    BinOp, Condition, Constant, Expr, Func, Func2, Rel, SumKind, Var, children, free_vars, mentions,
+    BinOp, Condition, Constant, Expr, Func, Func2, Rel, SumKind, Var, children, free_vars, infinite_bound,
+    mentions,
 };
 use crate::lang::number::Number;
 
@@ -233,7 +234,13 @@ fn lower(expr: &Expr, scope: &mut Vec<String>, slot_count: &mut usize) -> Result
         Expr::Call2(func, a, b) => Node::Call2(*func, go(a, scope)?, go(b, scope)?),
         Expr::Diff(_, _) => unreachable!("expand_calculus() replaced every diff()"),
         Expr::Integrate { f, var, lo, hi } => {
-            let (lo, hi) = (go(lo, scope)?, go(hi, scope)?);
+            // the one place inf is a number: the bound the quadrature is handed
+            let mut bound = |b: &Expr, scope: &mut Vec<String>| match infinite_bound(b) {
+                Some(1) => Ok(Box::new(Node::Const(f64::INFINITY))),
+                Some(_) => Ok(Box::new(Node::Const(f64::NEG_INFINITY))),
+                None => go(b, scope),
+            };
+            let (lo, hi) = (bound(lo, scope)?, bound(hi, scope)?);
             let slot = scope.len();
             scope.push(var.as_str().to_string());
             let f = go(f, scope);

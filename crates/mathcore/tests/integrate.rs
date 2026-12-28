@@ -729,15 +729,15 @@ fn definite_integrals_are_exact_where_f_is_defined_everywhere() {
     assert_eq!(p("integrate(1/t, t, -2, -1)").to_string(), "-ln(2)");
     assert_eq!(p("integrate(1/t, t, 2, 1)").to_string(), "-ln(2)");
     assert_eq!(p("integrate(tan(t), t, 0, 1)").to_string(), "-ln(abs(cos(1)))");
-    // the hole inside [a, b], or at a number the bounds only enclose: numeric
-    assert!(matches!(p("integrate(1/t, t, -1, 1)"), Expr::Integrate { .. }));
-    assert!(matches!(p("integrate(1/(t - pi), t, 3, 4)"), Expr::Integrate { .. }));
-    assert!(matches!(p("integrate(tan(t), t, 0, 2)"), Expr::Integrate { .. }));
+    // the hole inside [a, b]: split there, and each of these diverges
+    for line in ["integrate(1/t, t, -1, 1)", "integrate(1/(t - pi), t, 3, 4)", "integrate(tan(t), t, 0, 2)"] {
+        assert_eq!(mathcore::parse(line).unwrap_err().message, "the integral diverges", "{line}");
+    }
     // a bound with a variable: the hole can't be ruled out
     assert!(matches!(p("integrate(1/t, t, 1, x)"), Expr::Integrate { .. }));
     assert_eq!(p("integrate(1/(t - pi), t, 4, 5)").to_string(), "ln(abs(pi - 5)) - ln(abs(pi - 4))");
     // ∫₋₁¹ 1/x² diverges: F(1) − F(−1) = −2 would be wrong
-    assert!(matches!(p("integrate(1/x^2, x, -1, 1)"), Expr::Integrate { .. }));
+    assert_eq!(mathcore::parse("integrate(1/x^2, x, -1, 1)").unwrap_err().message, "the integral diverges");
     // f is, but the answer isn't: (1 − cos x)/x has a hole at 0 the integral doesn't
     assert!(matches!(p("integrate(sin(x*t), t, 0, 1)"), Expr::Integrate { .. }));
     // no antiderivative: numeric, as always
@@ -1043,11 +1043,12 @@ fn definite_integrals_over_a_pole_stay_numeric() {
         ("1/(x - 1)^2", "0", "1"),
         ("1/(x^3 + x + 1)", "-1", "0"),
         ("1/(x^2 - x - 1)", "-1", "1"),
-        ("(x - 1)/(x^2 - 1)", "0", "2"), // the hole at 1 that cancels
         ("1/(x^2 - x + 1 - 1)", "-1", "2"),
     ] {
         assert_eq!(mathcore::definite(&p(f), "x", &p(lo), &p(hi)).into_found(), None, "{f} on [{lo}, {hi}]");
     }
+    // the hole at 1 that cancels: integrable, split there
+    assert_eq!(p("integrate((x - 1)/(x^2 - 1), x, 0, 2)").to_string(), "ln(3)");
 }
 
 #[test]
@@ -1121,9 +1122,6 @@ fn an_interval_loose_over_the_whole_range_is_read_in_halves() {
 #[test]
 fn what_is_not_known_at_an_end_is_not_called_divergent() {
     let cases = [
-        // inside the interval, not at an end
-        ("1/t", "-1", "1"),
-        ("tan(t)", "0", "2"),
         // a bound with a letter, or a coefficient that may be 0
         ("1/t", "0", "x"),
         ("x/t", "0", "1"),
@@ -1399,7 +1397,7 @@ fn what_is_not_a_rational_function_of_one_angle_is_left() {
 }
 
 #[test]
-fn a_definite_integral_across_a_jump_of_the_antiderivative_is_numeric() {
+fn a_definite_integral_across_a_jump_of_the_antiderivative_is_split_there() {
     // 1/(2 + cos x) is fine at π, where its antiderivative through tan(x/2) jumps: F(2π)
     // − F(0) would be 0, and the integral is 2π/√3
     let tau = 2.0 * std::f64::consts::PI;
@@ -1409,9 +1407,8 @@ fn a_definite_integral_across_a_jump_of_the_antiderivative_is_numeric() {
         ("sin(x)/(2 + sin(x))", "0", "2*pi", tau - 2.0 * tau / 3.0_f64.sqrt()),
     ];
     for (f, lo, hi, expected) in cases {
-        assert_eq!(mathcore::definite(&p(f), "x", &p(lo), &p(hi)).into_found(), None, "{f}");
         let whole = p(&format!("integrate({f}, x, {lo}, {hi})"));
-        assert!(matches!(whole, Expr::Integrate { .. }), "{whole}");
+        assert!(!matches!(whole, Expr::Integrate { .. }), "{whole}");
         assert_close(compile(&whole, &[]).unwrap().eval(&[]), expected, 1e-9, 1e-9);
     }
     // from one jump to the next it is improper at both ends, and F's limits give it

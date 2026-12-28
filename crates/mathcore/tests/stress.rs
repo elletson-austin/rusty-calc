@@ -3110,3 +3110,37 @@ fn integrals_split_at_many_points_are_bounded() {
         assert!(!answered.is_empty(), "{shown}");
     }
 }
+
+#[test]
+fn integrals_to_infinity_of_hostile_shapes_are_bounded() {
+    let sum = |n: usize, each: &dyn Fn(usize) -> String| (1..=n).map(each).collect::<Vec<_>>().join(" + ");
+    let nest = |name: &str, n: usize| format!("{}t{}", format!("{name}(").repeat(n), ")".repeat(n));
+    let shapes = [
+        nest("ln", 40),
+        nest("exp", 40),
+        nest("sqrt", 40),
+        nest("atan", 40),
+        nest("abs", 40),
+        "e^(-t^1000)".to_string(),
+        "e^(-(t + 1)^16)".to_string(),
+        "t^1000*e^(-t)".to_string(),
+        "1/(t^60 + 1)".to_string(),
+        "1/sin(t)".to_string(),
+        sum(40, &|k| format!("e^(-{k}t)")),
+        sum(30, &|k| format!("1/(t + {k})")),
+        sum(20, &|k| format!("ln(t + {k})/(t^2 + {k})")),
+        sum(12, &|k| format!("abs(t - {k})*e^(-t)")),
+        sum(8, &|k| format!("1/(t^2 + {k}t + 1)")),
+    ];
+    for f in shapes {
+        for bounds in ["1, inf", "-inf, inf"] {
+            let line = format!("integrate({f}, t, {bounds})");
+            let shown = line.clone();
+            let answered = on_small_stack(120, move || match parse(&line) {
+                Ok(e) => e.to_string(),
+                Err(e) => e.to_string(),
+            });
+            assert!(!answered.is_empty(), "{shown}");
+        }
+    }
+}
