@@ -152,10 +152,16 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
     // the parts of the range where a root would be outside `inner`, but too near to drop
     let guard_lo = widened(inner.lo(), -1).ok_or(Cause::ProofNumbersTooBig)?.min(outer.lo().clone());
     let guard_hi = widened(inner.hi(), 1).ok_or(Cause::ProofNumbersTooBig)?.max(outer.hi().clone());
+    let range = (start.lo.clone(), start.hi.clone());
+    let mut carved: Vec<(Rational, Rational)> = Vec::new();
     let mut cells = vec![start];
     let mut roots = Vec::new();
     let mut boxes = 0;
     while let Some(cell) = cells.pop() {
+        // nothing but the edge itself is a root in a neighbourhood already decided
+        if carved.iter().any(|(below, above)| *below <= cell.lo && cell.hi <= *above) {
+            continue;
+        }
         boxes += 1;
         if boxes > MAX_BOXES || search.spent > search.limit {
             return Err(Cause::TooManyBoxes.into());
@@ -180,32 +186,35 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
                 }
             }
             Certified::Unknown(stuck) => {
-                if let Some((at, beside)) = search.carve(&cell) {
-                    search.limit = search.limit.min(search.spent.saturating_add(AFTER_EDGE_WORK));
-                    if beside.root {
-                        let root = Interval::point(at.clone());
-                        if inner.contains(&at) {
-                            roots.push(root);
-                        } else if guard_lo <= at && at <= guard_hi {
-                            return Err(Cause::RootNearEnd.into());
-                        }
-                    }
-                    // what's left of the box on each side of the neighbourhood
-                    let above = at.checked_add(&beside.delta).ok_or(Cause::ProofNumbersTooBig)?;
-                    let below = at.checked_sub(&beside.delta).ok_or(Cause::ProofNumbersTooBig)?;
-                    if above < cell.hi {
-                        cells.push(search.cell(above, cell.hi.clone())?);
-                    }
-                    if cell.lo < below {
-                        cells.push(search.cell(cell.lo.clone(), below)?);
-                    }
+                if let Some((left, right)) = search.split(&cell)? {
+                    cells.push(right);
+                    cells.push(left);
                     continue;
                 }
-                let Some((left, right)) = search.split(&cell)? else {
+                // only here, where the search would give up: what it decides by itself
+                // is decided as if there were no edges
+                let Some((at, beside)) = search.carve(&cell, &range) else {
                     return Err(stuck.cause().into());
                 };
-                cells.push(right);
-                cells.push(left);
+                search.limit = search.limit.min(search.spent.saturating_add(AFTER_EDGE_WORK));
+                if beside.root {
+                    let root = Interval::point(at.clone());
+                    if inner.contains(&at) {
+                        roots.push(root);
+                    } else if guard_lo <= at && at <= guard_hi {
+                        return Err(Cause::RootNearEnd.into());
+                    }
+                }
+                let above = at.checked_add(&beside.delta).ok_or(Cause::ProofNumbersTooBig)?;
+                let below = at.checked_sub(&beside.delta).ok_or(Cause::ProofNumbersTooBig)?;
+                // what's left of the box on each side of the neighbourhood
+                if above < cell.hi {
+                    cells.push(search.cell(above.clone(), cell.hi.clone())?);
+                }
+                if cell.lo < below {
+                    cells.push(search.cell(cell.lo.clone(), below.clone())?);
+                }
+                carved.push((below, above));
             }
         }
     }
@@ -302,13 +311,13 @@ impl Search {
     }
 
     /// The neighbourhood of an edge in `cell`, when one is decided.
-    fn carve(&mut self, cell: &Cell) -> Option<(Rational, edge::Beside)> {
+    fn carve(&mut self, cell: &Cell, range: &(Rational, Rational)) -> Option<(Rational, edge::Beside)> {
         let i = self.edges.iter().position(|at| cell.lo <= *at && *at <= cell.hi)?;
-        // each is tried once, in the first box that needs it
+        // each is tried once
         let at = self.edges.remove(i);
         let Function::Parts { num, den, slope } = &self.f else { return None };
         self.spent = self.spent.saturating_add(3 * self.cost);
-        let room = (at.checked_sub(&cell.lo)?, cell.hi.checked_sub(&at)?);
+        let room = (at.checked_sub(&range.0)?, range.1.checked_sub(&at)?);
         let found = edge::beside(num, den.as_ref(), slope, &self.var, &at, (&room.0, &room.1))?;
         Some((at, found))
     }

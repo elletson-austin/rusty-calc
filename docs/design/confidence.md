@@ -425,8 +425,9 @@ function against `f64` at points by each edge.
 ## A root on the edge, as built (2026-12-27)
 
 `sqrt(x) = x*cos(x)`, `asin(x) = pi*x/2`, `x*ln(x) = -1/5` and `x^2*ln(x) = -1/10` now say
-"all the roots". `cas/certify/edge.rs`, asked only about a box the search can't decide
-that holds an edge, so nothing decided before is read differently.
+"all the roots". `cas/certify/edge.rs`, asked only where the search would give up (a box with an edge in it
+that can't be decided or cut), so every range decided before is decided the same way. The
+neighbourhood it decides is skipped from then on, and the search then has 8000 more work.
 
 **An edge** x₀ is a rational root of a polynomial that must not be negative: u under √u,
 ln u or u^q, 1 ∓ u under asin and acos. f must have a value on one side only (its g falls
