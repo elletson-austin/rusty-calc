@@ -312,6 +312,14 @@ direction for drawing can be off by a fraction of a percent.
   slower a call (3×3: 0.26 → 0.33 µs; 6×6: 0.60 → 0.77 µs), the checked arithmetic; accepted,
   since a whole measured search takes the same time (13.3 ms, 3.3 ms and 7.3 ms for three,
   before and after).
+- **Huge entries** (accepted, 2026-12-28; no new limit). Where the answer is "too big" either
+  way, both eliminations are tried and reaching it is 2 to 4 times slower: release, 8×8 `det`
+  with 300-digit fractions 123 → 470 ms, `inverse` about 1 s. Debug, 8×8 with all 64
+  denominators different: `det` stays under a second to 140-digit entries, `inverse` to 55;
+  whole numbers stay under it past 3000 digits. Whatever `fraction_free` answered is answered
+  the same (by the fallback, and tested). The other way round there is more: Gauss–Jordan's
+  numbers are smaller than Bareiss's products, so `det` of an 8×8 of 100- or 150-digit
+  fractions answers where it said "too big".
 - **Double angle (M2):** for a root of a cubic, an entry with cos²φ is also written with
   (1 + cos 2φ)/2, entry by entry, and taken only where shorter. [[2,1,0],[1,2,1],[0,1,3]] gets
   shorter vectors for two of its roots. An entry whose cos² is inside an unexpanded square,
