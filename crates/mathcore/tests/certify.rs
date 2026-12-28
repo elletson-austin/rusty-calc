@@ -179,7 +179,7 @@ fn cube_roots_and_steps() {
     assert_eq!(all_of("solve(ceil(x) = 10*x - 1/3, x, -5, 5)"), 1);
     // a root where cbrt or abs has a corner: f goes one way through it
     assert_eq!(all_of("solve(x*ln(x) = cbrt(2*x - 2), x, 0, 5)"), 2);
-    assert_eq!(all_of("solve(3*x + abs(x - 1) = 3, x, -5, 5)"), 1);
+    assert_eq!(all_of("solve(abs(x - 1) + 3*x = 3*cos(x - 1), x, -5, 5)"), 3);
     assert_eq!(all_of("solve(sign(x) = 3*x - 5 + cos(x)/9, x, -5, 5)"), 1);
     // a jump from one side of 0 to the other is not a root, and not claimed either way
     assert!(count("floor(x) - x + 1/2", "-2", "2").is_err());

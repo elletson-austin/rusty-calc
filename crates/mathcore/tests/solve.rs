@@ -383,12 +383,20 @@ fn negative_powers_are_undone_through_the_reciprocal() {
 #[test]
 fn bases_that_cant_be_undone() {
     // a^x = b needs a > 0 and a ≠ 1
-    for args in ["(-2)^x = 3, x", "0^x = 3, x", "x^x = 4, x"] {
+    for args in ["(-1)^x = 1, x", "0^x = 3, x", "x^x = 4, x"] {
         assert!(refused(args).contains("exactly yet"), "{args}: {}", refused(args));
     }
     // 1^x is 1
     assert_eq!(solved_text("1^x = 3, x"), "no solutions");
     assert_eq!(undone("(1/2)^x = 8, x"), "x = -3");
+    // a base below 0 has a real power at whole exponents only: (-2)^x is that power or none
+    assert_eq!(undone("(-2)^x = -8, x"), "x = 3");
+    assert_eq!(undone("(-2)^(x^2) = 16, x"), "x = -2 or x = 2");
+    for args in ["(-2)^x = 3, x", "(-2)^x = 8, x"] {
+        assert_eq!(undone(args), "no real solutions");
+    }
+    // a parameter divided by keeps its zero case
+    assert_eq!(solve("a*2^x = 0, x").unwrap().to_string(), "no real solutions {a ≠ 0}; for a = 0: every x");
     assert_eq!(undone("3^x = 1/9, x"), "x = -2");
 }
 
