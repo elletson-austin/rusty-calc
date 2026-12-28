@@ -297,3 +297,21 @@ in ℝ takes x, the axis a diagram runs along. The ends are rounded to a hundred
 order of magnitude (`-1.23 - 0.25i`). A corner written with a name (`grid(-a, a, 400)`) becomes
 numbers. A count that would make too many points at the new shape is refused, with the grid's
 own error. No button in the xz and yz views.
+
+## What f32 can promise of a count, as built (2026-12-27, round 33)
+
+`a_julia_sets_counts_are_f64s` failed on an RX 9070 XT: two pixels of 225,600, mirror images
+((303, 35) and (296, 340) of the z² − 0.8 + 0.156i grid), leaving at step 19 where f64 says 18.
+f64's |z₁₈| is 2 + 0.000075; the f32 orbit is by then 0.003 away from f64's, the error grown
+by every step's |2z|. The driver fuses multiply-adds (the grid point is `fma(i, d, lo)`, the
+square's real part `fma(x, x, −y²)` and its imaginary part `fma(2x, y, c)`: emulated so, both
+pixels' last values match the GPU's to the bit), which WGSL allows and which only changes which
+way such a pixel falls. Not an error in the shader.
+
+So the test (`app/tests/pictures.rs`, `f32_orbit`) follows each f64 orbit with a bound on how
+far f32 may be: the grid point's rounding, then each step e′ = (2|z| + e)·e + |Δc| +
+4·2⁻²⁴·((|z| + e)² + |c|). For every pixel with a count up to 20, the GPU's last value must be
+within it, and the counts must be equal unless at the first test they answer differently
+f64's |z| is within it (and the 32·2⁻²⁴ of the GPU's own |z|) of 2. The bound leaves 13 of the
+Julia grid's pixels and 71 of the Mandelbrot's open to differ, and still asks 99% of all of
+them to be equal.

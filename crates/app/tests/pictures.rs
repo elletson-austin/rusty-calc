@@ -108,25 +108,76 @@ fn reference(picture: &Picture, i: u32, j: u32) -> (u32, bool) {
     }
 }
 
-/// The GPU's counts against f64: every count up to 20 equal, 99% of all of them.
+/// Where f64 has the point (i, j) of `picture` after k steps of z² + c, and how far from there
+/// f32 may be. With u = 2⁻²⁴, the rounding of one f32 `+` or `*` (WGSL rounds them correctly,
+/// and may fuse a `*` into a `+`, which rounds less):
+///
+/// - a grid point is lo + i·d in f32: per part at most u·(|lo| + 2i|d| + |p|) off;
+/// - a step carries the error so far by (2|z| + e)·e, takes the constant's own error, and
+///   rounds: at most 3u(x² + y²) + u|c| in the real part and 2u|z|² + u|c| in the imaginary,
+///   so under 4u(|z|² + |c|) together.
+///
+/// Only the f32 side's error is bounded: f64's is 2⁻²⁹ of it.
+fn f32_orbit(picture: &Picture, i: u32, j: u32, k: u32) -> ([f64; 2], f64) {
+    const U: f64 = 1.0 / (1u32 << 24) as f64;
+    let p = picture.point(i, j);
+    let d = picture.spacing();
+    let part = |a: usize, n: u32| U * (picture.lo[a].abs() + 2.0 * f64::from(n) * d[a] + p[a].abs());
+    let off_p = part(0, i).hypot(part(1, j));
+    let (mut z, c, mut e, off_c) = match picture.start {
+        Start::Fixed(z) => (z, p, 0.0, off_p),
+        Start::Point => {
+            let c = picture.constants[0];
+            let off = c.map(|v| v - f64::from(v as f32));
+            (p, c, off_p, off[0].hypot(off[1]))
+        }
+    };
+    for _ in 0..k {
+        let (r, cr) = (z[0].hypot(z[1]), c[0].hypot(c[1]));
+        e = (2.0 * r + e) * e + off_c + 4.0 * U * ((r + e).powi(2) + cr + off_c);
+        z = [z[0] * z[0] - z[1] * z[1] + c[0], 2.0 * z[0] * z[1] + c[1]];
+    }
+    (z, e)
+}
+
+/// Whether f32 may answer `|z_k| <= 2` either way: f64's |z_k| is within the orbit's error of
+/// 2, or within that of the GPU's own |z| (a division, two squares, a sum, a root and a
+/// product: under 32u near 2).
+fn f32_cant_say(picture: &Picture, i: u32, j: u32, k: u32) -> bool {
+    let (z, e) = f32_orbit(picture, i, j, k);
+    (z[0].hypot(z[1]) - 2.0).abs() <= e + 32.0 / f64::from(1u32 << 24)
+}
+
+/// The GPU's counts against f64. Up to 20 steps: the value the GPU stopped at is within f32's
+/// error of f64's, and the counts are equal, except where the test that tells them apart is
+/// one f32 can't settle (`f32_cant_say`). Of all the counts, 99% are equal.
 fn counts_agree(state: &RenderState, picture: &Picture) {
     let cells = run_picture_on_gpu(state, picture);
     let mut same = 0;
-    let mut early = 0;
+    let mut wrong = Vec::new();
     for j in 0..picture.up {
         for i in 0..picture.across {
-            let [_, _, gpu_count, left] = cells[(j * picture.across + i) as usize];
+            let [re, im, gpu_count, left] = cells[(j * picture.across + i) as usize];
             let gpu = (gpu_count as u32, left != 0.0);
             let cpu = reference(picture, i, j);
+            if gpu.0 <= 20 {
+                let (z, e) = f32_orbit(picture, i, j, gpu.0);
+                let off = (f64::from(re) - z[0]).hypot(f64::from(im) - z[1]);
+                assert!(off <= e, "({i}, {j}) step {}: {off:e} from f64, f32 allows {e:e}", gpu.0);
+            }
             if gpu == cpu {
                 same += 1;
-            } else if (cpu.1 && cpu.0 <= 20) || (gpu.1 && gpu.0 <= 20) {
-                early += 1;
+                continue;
+            }
+            // the first test the two answer differently
+            let k = gpu.0.min(cpu.0);
+            if k <= 20 && !f32_cant_say(picture, i, j, k) {
+                wrong.push((i, j, gpu, cpu));
             }
         }
     }
     let all = picture.across * picture.up;
-    assert_eq!(early, 0, "counts up to 20 differ");
+    assert!(wrong.is_empty(), "counts up to 20 differ: {wrong:?}");
     assert!(f64::from(same) >= 0.99 * f64::from(all), "{same} of {all}");
 }
 
