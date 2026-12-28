@@ -3251,6 +3251,7 @@ fn a_diagram_of_the_deepest_rule_runs_together() {
     });
 }
 
+#[test]
 fn slow_tails_stop_at_their_limits() {
     for f in [
         "sin(t)/(1 + t)^0.001",

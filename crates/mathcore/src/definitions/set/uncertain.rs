@@ -164,10 +164,7 @@ impl Definitions {
         if has_integral(held) {
             return None;
         }
-        match simplify(held).expr {
-            Expr::Num(n) if n.is_exact() => Some(n),
-            _not_exact => None,
-        }
+        if let Expr::Num(n) = simplify(held).expr { Some(n).filter(Number::is_exact) } else { None }
     }
 
     /// `bounded::estimate` of an expression that may use uncertain constants by name (as

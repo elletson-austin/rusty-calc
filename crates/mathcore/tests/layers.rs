@@ -134,7 +134,7 @@ const TOP_EXEMPT: [(&str, &str); 0] = [];
 const FEATURES: [&str; 9] =
     ["constrained", "critical", "definitions", "derivatives", "maps", "matrix", "plot", "types", "vectors"];
 
-const NUMERIC_RANKS: [(&str, u32); 28] = [
+const NUMERIC_RANKS: [(&str, u32); 29] = [
     ("grid", 1),
     ("iterate", 1),
     ("ticks", 1),
