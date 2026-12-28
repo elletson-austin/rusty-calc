@@ -16,12 +16,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::held::{held_expr, held_formula, rounded_matrix, rounded_shaped};
+use crate::held::{held_expr, held_formula, number, rounded_matrix, rounded_shaped};
 use mathcore::{
-    BinOp, Cause, Constant, Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK,
-    FoundEquilibria, IntegralStop, Matrix, Number, Refusal, Simplified, Solved, Syntax, Tag, Verdict,
-    compile, component_name, eigen_call, expand_calculus, free_vars, is_map, mentions, parse_with,
-    range_as_guards, read_syntax, rewrite_values, simplify, simplify_keeping_form, spell_greek, split_tuple,
+    Cause, Constant, Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK, FoundEquilibria,
+    IntegralStop, Matrix, Number, Refusal, Simplified, Solved, Syntax, Tag, Verdict, compile, component_name,
+    eigen_call, expand_calculus, free_vars, is_map, mentions, parse_with, range_as_guards, read_syntax,
+    rewrite_values, simplify, simplify_keeping_form, spell_greek, split_tuple,
 };
 
 use crate::actions::{Supported, supported};
@@ -554,16 +554,6 @@ fn integral_result(
         Verdict::CantTell(why) => why,
     };
     Some(Some(Worked::Unanswered(Refusal::CantTell(why))))
-}
-
-/// Two parts, each written as a number, as the expression `a + b*i`.
-pub(crate) fn number(re: &str, im: &str) -> Option<Expr> {
-    let real = |text: &str| text.parse().ok().map(|x| Expr::Num(Number::Approx(x)));
-    if im == "0" {
-        return real(re);
-    }
-    let imaginary = Expr::bin(BinOp::Mul, real(im)?, Expr::Const(Constant::I));
-    if re == "0" { Some(imaginary) } else { Some(Expr::bin(BinOp::Add, real(re)?, imaginary)) }
 }
 
 /// A row with no operation whose value is a constant (`sin(theta)` with `theta = 2`, `a + 1`,

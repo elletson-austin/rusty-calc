@@ -4,13 +4,36 @@
 //! into the value. Plots and exact work don't come here.
 
 use mathcore::{
-    CantTell, Cause, Definitions, Expr, IntegralStop, Matrix, Refusal, Told, ToldPoints, Verdict,
-    expand_calculus, free_vars, mentions, parse_with, simplify, substitute_all,
+    BinOp, CantTell, Cause, Constant, Definitions, Expr, IntegralStop, Matrix, Number, Refusal, Told,
+    ToldPoints, Verdict, expand_calculus, free_vars, mentions, parse_with, simplify, substitute_all,
 };
 
 use crate::actions::{Supported, supported};
-use crate::display::{Worked, number};
+use crate::display::Worked;
 use crate::format::format_g;
+
+/// Two parts, each written as a number, as the expression `a + b*i`.
+pub(crate) fn number(re: &str, im: &str) -> Option<Expr> {
+    if im == "0" {
+        return real(re);
+    }
+    let imaginary = Expr::bin(BinOp::Mul, real(im)?, Expr::Const(Constant::I));
+    if re == "0" { Some(imaginary) } else { Some(Expr::bin(BinOp::Add, real(re)?, imaginary)) }
+}
+
+/// A number as written: `1.2e+02`, whose digits stop short of the units, as 1.2*10^2, since
+/// the number alone would print as `120`, one digit more than is known.
+fn real(text: &str) -> Option<Expr> {
+    let approx = |text: &str| text.parse().ok().map(|x| Expr::Num(Number::Approx(x)));
+    let whole = text.parse().ok().map(|x| format_g(x, 6))?;
+    match text.split_once("e+") {
+        Some((mantissa, power)) if !whole.contains('e') => {
+            let ten = Expr::bin(BinOp::Pow, Expr::int(10), Expr::int(power.parse().ok()?));
+            Some(Expr::bin(BinOp::Mul, approx(mantissa)?, ten))
+        }
+        Some(_) | None => approx(text),
+    }
+}
 
 /// Whether `value`, worked out from the plain definitions, is exact: whatever constants it
 /// came from, there is nothing to mark.

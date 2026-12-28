@@ -7,7 +7,7 @@
 use document::display::{Display, Worked};
 use document::reading::Line;
 use document::{Document, format_g, vector_rows::show};
-use mathcore::{Expr, Number, Refusal};
+use mathcore::{BinOp, Expr, Number, Refusal};
 use proptest::prelude::*;
 
 fn said(text: &str) -> String {
@@ -188,8 +188,8 @@ proptest! {
         match column(&[&line]) {
             Display::Error(why) => prop_assert!(why.starts_with("can't tell: "), "{line}: {why}"),
             Display::Shown(shown) => match shown.result {
-                Some(Worked::Approximate(Expr::Num(n))) => {
-                    let said = format!("≈ {}", format_g(n.to_f64(), 6));
+                Some(Worked::Approximate(n)) => {
+                    let said = format!("≈ {}", written_out(&n));
                     prop_assert!(
                         every_digit_is_right(&said, exact, 1e-13 * size),
                         "{line}: {said}, exactly {exact}"
@@ -199,6 +199,19 @@ proptest! {
             },
             Display::Nothing => prop_assert!(false, "{line} shows nothing"),
         }
+    }
+}
+
+/// A shown number as text: `1.2*10^2`, two digits known, as `1.2e+02`.
+fn written_out(shown: &Expr) -> String {
+    match shown {
+        Expr::Num(n) => format_g(n.to_f64(), 6),
+        Expr::Bin(BinOp::Mul, mantissa, ten) => {
+            let Expr::Bin(BinOp::Pow, _, power) = &**ten else { panic!("not a power: {shown}") };
+            let power: i32 = power.to_string().parse().expect("a whole power");
+            format!("{}e+{power:02}", written_out(mantissa))
+        }
+        other => panic!("not a number: {other}"),
     }
 }
 
@@ -519,4 +532,18 @@ fn a_complex_constant_isnt_simplified_by_its_name() {
     assert_eq!(shows(&doc, "sqrt(e^c) + x - x"), root);
     let twice = shows(&doc, "sqrt(e^c) - e^(c/2)");
     assert!(twice.starts_with("≈ 0.9"), "{twice}");
+}
+
+/// Digits that stop short of the units say so: 13.45 known to one digit isn't 10, nor is
+/// 124.5 to two digits 120.
+#[test]
+fn a_zero_that_isnt_known_isnt_printed() {
+    let line = "a = integrate(1/sqrt(max(t - 3.913, 3.913 - t)), t, -3.6, 19.799999999999997)";
+    let Display::Shown(shown) = column(&[line]) else { panic!("{line}") };
+    let Some(Worked::Approximate(n)) = shown.result else { panic!("{line}") };
+    assert_eq!(n.to_string(), "approx(1)*10^1");
+    let doc = written(&["a = integrate(1/sqrt(max(t + 1.987, -1.987 - t)), t, -4.1, 20.799999999999997)"]);
+    assert_eq!(shows(&doc, "10*a"), "≈ 1.2e+02");
+    // known to the units and beyond: as ever
+    assert_eq!(value("100*integrate(max(t, -t), t, -1, 2)"), "≈ 250");
 }

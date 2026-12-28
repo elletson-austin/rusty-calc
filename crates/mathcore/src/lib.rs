@@ -102,7 +102,7 @@ pub use numeric::find_constrained::MAX_POINTS as MAX_CONSTRAINED_POINTS;
 pub use numeric::find_critical::MAX_POINTS as MAX_CRITICAL_POINTS;
 pub use numeric::find_roots::{MAX_ROOTS, RootScan, SAMPLES, find_roots};
 pub use numeric::grid::{Grid, linspace};
-pub use numeric::measured::{Told, ToldPoints, supported_value};
+pub use numeric::measured::{Told, ToldPoints, supported_digits};
 pub use numeric::ode::{MAX_STEPS, Method, Rates};
 pub use numeric::quadrature::{Rule, gauss_legendre};
 pub use numeric::random::Random;

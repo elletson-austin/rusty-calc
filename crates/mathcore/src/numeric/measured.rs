@@ -28,17 +28,24 @@ const POLISH_STEPS: usize = 4;
 /// is known.
 #[must_use]
 pub fn supported_value(x: f64, error: f64, most: usize) -> Option<f64> {
+    supported_digits(x, error, most).map(|(value, _)| value)
+}
+
+/// `supported_value`, and how many digits of it are known: 120 to two digits isn't 120 to
+/// three, and only the count can say so when it's written.
+#[must_use]
+pub fn supported_digits(x: f64, error: f64, most: usize) -> Option<(f64, usize)> {
     if !(x.is_finite() && error.is_finite()) {
         return None;
     }
     let rounded = |v: f64, digits: usize| format!("{:.*e}", digits - 1, v);
     let shared = (1..=most.max(1)).rev().find_map(|digits| {
         let low = rounded(x - error, digits);
-        (low == rounded(x + error, digits)).then(|| low.parse::<f64>().ok())?
+        (low == rounded(x + error, digits)).then(|| Some((low.parse::<f64>().ok()?, digits)))?
     });
-    let value = shared.or_else(|| (x.abs() <= error && error <= 1e-9).then_some(0.0))?;
+    let (value, digits) = shared.or_else(|| (x.abs() <= error && error <= 1e-9).then_some((0.0, 1)))?;
     // −0 reads as 0
-    Some(if value == 0.0 { 0.0 } else { value })
+    Some((if value == 0.0 { 0.0 } else { value }, digits))
 }
 
 /// A point a search saw, on values with errors: each number to the digits they support,

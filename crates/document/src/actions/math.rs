@@ -2,7 +2,7 @@
 
 use mathcore::{
     Cause, Complex, Definitions, Estimate, IntegralStop, Number, Verdict, compile_complex, estimate,
-    exact_complex, supported_value,
+    exact_complex, supported_digits,
 };
 
 use crate::held::{held_expr, held_formula};
@@ -123,9 +123,10 @@ pub(crate) fn supported(estimate: Estimate, most: usize) -> Option<Supported> {
 }
 
 /// `x`, known to within `error`, to the most digits (at most `most`) that both ends of the
-/// range round to; `0` when it is that within 1e-9; `None` when not even one is known.
+/// range round to; `0` when it is that within 1e-9; `None` when not even one is known. Where
+/// they stop short of the units it says so: `1.2e+02`, not `120`.
 fn digits_within(x: f64, error: f64, most: usize) -> Option<String> {
-    supported_value(x, error, most).map(|value| format_g(value, most))
+    supported_digits(x, error, most).map(|(value, digits)| format_g(value, digits))
 }
 
 /// An approximate complex value as `show` prints one: `-1`, `2.5*i`, `1 - 0.5*i`.
