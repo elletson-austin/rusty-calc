@@ -3377,3 +3377,30 @@ fn solve_stops_at_curved_families_complex_powers_and_edges() {
         });
     }
 }
+
+/// A search whose every candidate costs a full integral to look at again, and a formula
+/// over more constants than are moved one by one: both end.
+#[test]
+fn searches_on_values_with_errors_end() {
+    on_small_stack(120, || {
+        let text = "solve(integrate(sin(t^2), t, 0, x) = 1/2, x, -1000, 1000)";
+        let answer = mathcore::solve_with(text, &mathcore::Definitions::default());
+        assert!(answer.map_or(true, |v| !v.to_string().is_empty()));
+    });
+    on_small_stack(120, || {
+        let names = ["a", "b", "c", "d", "f", "g", "h", "j", "k", "l"];
+        let defined: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(k, n)| {
+                let text = format!("{n} = integrate(e^(-t^2), t, 0, {})", k + 1);
+                mathcore::parse_definition(&text).unwrap()
+            })
+            .collect();
+        let defs = mathcore::Definitions::new(&defined).unwrap();
+        let held = defs.holding().unwrap();
+        let formula = names.iter().map(|n| format!("{n}*x^{n}")).collect::<Vec<_>>().join(" + ");
+        let expr = mathcore::parse_with(&formula, held).unwrap();
+        assert!(defs.rounded_formula(&expr, false, 10).unwrap().is_some());
+    });
+}

@@ -354,36 +354,46 @@ impl ConstrainedVolume {
     fn classify_numbers(&self, at: [f64; 3], lambda: f64) -> Verdict<CurveExtremum> {
         let (_, hf) = values_and_jacobian(&self.grad_f, at);
         let (dg, hg) = values_and_jacobian(&self.grad_g, at);
-        let dg = [dg[0], dg[1], dg[2]];
-        // the largest g_k: the safest to divide by
-        let mut k = 0;
-        for c in 1..3 {
-            if dg[c].abs() > dg[k].abs() {
-                k = c;
-            }
-        }
-        let [i, j] = others(k);
-        let l = |a: usize, b: usize| hf[a][b] - lambda * hg[a][b];
-        let m = |a: usize, b: usize| {
-            dg[k] * dg[k] * l(a, b) - dg[k] * dg[b] * l(a, k) - dg[a] * dg[k] * l(k, b)
-                + dg[a] * dg[b] * l(k, k)
-        };
+        let l = std::array::from_fn(|a| std::array::from_fn(|b| hf[a][b] - lambda * hg[a][b]));
         let largest = |h: &[[f64; 3]; 3]| h.iter().flatten().fold(0.0f64, |m, e| m.max(e.abs()));
-        let unit = (largest(&hf) + lambda.abs() * largest(&hg)) * dg[k] * dg[k];
-        if !(unit.is_finite() && unit > 0.0) {
-            return curve_test_fails();
+        kind_of(&l, [dg[0], dg[1], dg[2]], largest(&hf) + lambda.abs() * largest(&hg))
+    }
+}
+
+/// The second-order test from L = f − λg's Hessian and ∇g, the size of L's terms being L's
+/// own largest.
+pub(crate) fn surface_kind(l: &[[f64; 3]; 3], dg: [f64; 3]) -> Verdict<CurveExtremum> {
+    kind_of(l, dg, l.iter().flatten().fold(0.0f64, |m, e| m.max(e.abs())))
+}
+
+/// det M's and M's signs, `size` what L's entries are small next to.
+fn kind_of(l: &[[f64; 3]; 3], dg: [f64; 3], size: f64) -> Verdict<CurveExtremum> {
+    // the largest g_k: the safest to divide by
+    let mut k = 0;
+    for c in 1..3 {
+        if dg[c].abs() > dg[k].abs() {
+            k = c;
         }
-        let (mii, mij, mjj) = (m(i, i) / unit, m(i, j) / unit, m(j, j) / unit);
-        let det = mii * mjj - mij * mij;
-        if !det.is_finite() || det.abs() <= FLAT {
-            curve_test_fails()
-        } else if det < 0.0 {
-            Verdict::approximate(CurveExtremum::Neither)
-        } else if mii > 0.0 {
-            Verdict::approximate(CurveExtremum::Min)
-        } else {
-            Verdict::approximate(CurveExtremum::Max)
-        }
+    }
+    let [i, j] = others(k);
+    let l = |a: usize, b: usize| l[a][b];
+    let m = |a: usize, b: usize| {
+        dg[k] * dg[k] * l(a, b) - dg[k] * dg[b] * l(a, k) - dg[a] * dg[k] * l(k, b) + dg[a] * dg[b] * l(k, k)
+    };
+    let unit = size * dg[k] * dg[k];
+    if !(unit.is_finite() && unit > 0.0) {
+        return curve_test_fails();
+    }
+    let (mii, mij, mjj) = (m(i, i) / unit, m(i, j) / unit, m(j, j) / unit);
+    let det = mii * mjj - mij * mij;
+    if !det.is_finite() || det.abs() <= FLAT {
+        curve_test_fails()
+    } else if det < 0.0 {
+        Verdict::approximate(CurveExtremum::Neither)
+    } else if mii > 0.0 {
+        Verdict::approximate(CurveExtremum::Min)
+    } else {
+        Verdict::approximate(CurveExtremum::Max)
     }
 }
 

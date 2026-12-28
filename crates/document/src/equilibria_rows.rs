@@ -7,16 +7,17 @@
 //! search never says it has them all). Nothing in the document changes.
 
 use mathcore::{
-    Coverage, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria, Verdict,
-    split_tuple, system_of,
+    Cause, Coverage, Definitions, Eigenvalues, Equilibria, EquilibriumKind, ExactEquilibria, FoundEquilibria,
+    Verdict, split_tuple, system_of,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
 use crate::display::{EquilibriaList, PointDecimals};
 use crate::document::Document;
 use crate::format::format_g;
+use crate::held::{told_number, told_word, untold, whole};
 use crate::plot::MAX_PLOT_COST;
-use crate::points_list::point_decimals;
+use crate::points_list::{PointList, point_decimals, words};
 
 const USAGE: &str =
     "Usage: equilibria(F), where F is a system of two or three variables (x' = y, y' = -x) or a named field";
@@ -59,6 +60,78 @@ pub(crate) fn list(
     Ok(EquilibriaList::Found { names, range: ranges.to_vec(), found, eigenvalues })
 }
 
+/// A searched list again, by what the values' errors support, where the system has a
+/// numeric integral or an uncertain constant in it; `None` for any other list.
+pub(crate) fn told(
+    equilibria: &Equilibria,
+    listed: &EquilibriaList,
+    defs: &Definitions,
+) -> mathcore::Result<Option<PointList>> {
+    let EquilibriaList::Found { names, range, found, .. } = listed else { return Ok(None) };
+    let Some(told) = equilibria.told(equilibria.text(), defs, found, range)? else { return Ok(None) };
+    let mut lines: Vec<String> = told
+        .points
+        .iter()
+        .zip(&found.points)
+        .map(|(point, plain)| match point {
+            Ok(point) => {
+                let at: Vec<String> = point.at.iter().map(|&v| told_number(v)).collect();
+                // a kind that says it can't tell says so whatever the errors are
+                let kind = if plain.kind.reason().is_some() {
+                    kind_words(plain.kind)
+                } else {
+                    told_word(point, &kind_words(plain.kind))
+                };
+                format!(
+                    "{} ≈ {}: {kind}; λ ≈ {}",
+                    tuple(names),
+                    tuple(&at),
+                    told_eigenvalues(&point.eigenvalues)
+                )
+            }
+            Err(why) => untold(why),
+        })
+        .collect();
+    lines.dedup();
+    if found.truncated {
+        lines.push(more_than());
+    }
+    let mut unproven = found.clone();
+    if !whole(&told) && unproven.coverage == Coverage::All {
+        unproven.coverage = Coverage::Some(Cause::ErrorHidesPoint.into());
+    }
+    let header = header(&EquilibriaList::Found {
+        names: names.clone(),
+        range: range.clone(),
+        found: unproven,
+        eigenvalues: Vec::new(),
+    });
+    let rows = lines.into_iter().map(|line| vec![words(line)]).collect();
+    Ok(Some(PointList { header, rows, searched: true }))
+}
+
+/// Eigenvalues worked out with errors, as `approximate_eigenvalues` says them.
+fn told_eigenvalues(values: &[(Option<f64>, Option<f64>)]) -> String {
+    let words: Vec<String> = values
+        .iter()
+        // a pair is listed once, at its member with the positive imaginary part
+        .filter(|(_, i)| i.is_none_or(|i| i >= 0.0))
+        .map(|&(a, i)| match i {
+            Some(0.0) => told_number(a),
+            Some(_) | None => format!("{} ± {}i", told_number(a), told_number(i)),
+        })
+        .collect();
+    words.join(", ")
+}
+
+fn more_than() -> String {
+    format!(
+        "more than {} found: these are the first {}",
+        mathcore::MAX_CRITICAL_POINTS,
+        mathcore::MAX_CRITICAL_POINTS
+    )
+}
+
 /// An exact answer's list, its long values' decimals with it.
 fn exact_list(names: Vec<String>, found: ExactEquilibria) -> EquilibriaList {
     let about = found
@@ -99,7 +172,11 @@ pub fn equilibria(doc: &Document, text: &str) -> Outcome<Option<String>> {
         Ok(listed) => listed,
         Err(e) => return fail(doc, e.to_string()),
     };
-    let (header, lines) = (header(&listed), lines(&listed));
+    let (header, lines) = match told(&equilibria, &listed, doc.resolved()) {
+        Ok(Some(points)) => (points.header.clone(), points.lines()),
+        Ok(None) => (header(&listed), lines(&listed)),
+        Err(e) => return fail(doc, e.to_string()),
+    };
     let info = |text: String| Message { level: Level::Info, text };
     let mut messages = vec![info(header)];
     messages.extend(lines.iter().cloned().map(info));
@@ -233,11 +310,7 @@ fn found_lines(names: &[String], found: &FoundEquilibria, eigenvalues: &[Vec<(f6
         })
         .collect();
     if found.truncated {
-        lines.push(format!(
-            "more than {} found: these are the first {}",
-            mathcore::MAX_CRITICAL_POINTS,
-            mathcore::MAX_CRITICAL_POINTS
-        ));
+        lines.push(more_than());
     }
     lines
 }

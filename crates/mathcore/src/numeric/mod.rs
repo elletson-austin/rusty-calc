@@ -25,6 +25,7 @@ pub(crate) mod find_space;
 pub(crate) mod grid;
 pub(crate) mod iterate;
 pub(crate) mod lanes;
+pub(crate) mod measured;
 pub(crate) mod ode;
 pub(crate) mod quadrature;
 pub(crate) mod random;

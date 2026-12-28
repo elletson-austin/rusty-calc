@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::held::{held_expr, rounded_matrix, rounded_shaped};
+use crate::held::{held_expr, held_formula, rounded_matrix, rounded_shaped};
 use mathcore::{
     BinOp, Cause, Constant, Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK,
     FoundEquilibria, IntegralStop, Matrix, Number, Refusal, Simplified, Solved, Syntax, Tag, Verdict,
@@ -333,7 +333,7 @@ fn display_of(
             shown(Vec::new(), Some(Worked::Solved(again.map_or_else(|| answer.clone(), Box::new))))
         }
         // a `critical(…)` or `extrema(…)` row lists its points (space_search.rs)
-        Item::Plot(plot) if let Some(space) = plot.space_of() => match space.list(window.bounds) {
+        Item::Plot(plot) if let Some(space) = plot.space_of() => match space.list(window.bounds, defs) {
             Ok(list) => shown(Vec::new(), Some(Worked::Points(list))),
             Err(message) => Display::Error(message),
         },
@@ -346,8 +346,15 @@ fn display_of(
             let ranges =
                 if equilibria.dimension() == 2 { window.view[..2].to_vec() } else { window.bounds.to_vec() };
             let exact = plot.exact_equilibria().expect("an `equilibria` line's plot searches for them");
-            match crate::equilibria_rows::list(equilibria, exact, &ranges) {
-                Ok(listed) => shown(Vec::new(), Some(Worked::Equilibria(listed))),
+            let listed = crate::equilibria_rows::list(equilibria, exact, &ranges).and_then(|listed| {
+                // a search on values with errors is listed by what they support
+                Ok(match crate::equilibria_rows::told(equilibria, &listed, defs)? {
+                    Some(points) => Worked::Points(points),
+                    None => Worked::Equilibria(listed),
+                })
+            });
+            match listed {
+                Ok(worked) => shown(Vec::new(), Some(worked)),
                 Err(message) => Display::Error(message.to_string()),
             }
         }
@@ -474,7 +481,9 @@ fn result_of(definition: &Definition, written: &Written, body: &str, defs: &Defi
             return None;
         }
         let call = format!("{}({})", definition.name(), definition.params().join(", "));
-        return worked_out(&call, defs).ok().map(|(_, simplified)| Worked::Formula(simplified.to_expr()));
+        let (expr, simplified) = worked_out(&call, defs).ok()?;
+        return integral_result(&call, &expr, &simplified, defs)
+            .unwrap_or_else(|| Some(Worked::Formula(simplified.to_expr())));
     }
     formula_result(body, written, defs)
 }
@@ -516,7 +525,13 @@ fn integral_result(
     defs: &Definitions,
 ) -> Option<Option<Worked>> {
     if !free_vars(&simplified.expr).is_empty() {
-        return None;
+        let form = asks_for_a_form(text);
+        return match held_formula(text, defs, &simplified.expr, form, 6) {
+            Ok(None) => None,
+            Ok(Some(Ok(formula))) => Some(Some(Worked::Approximate(formula))),
+            Ok(Some(Err(why))) => Some(Some(Worked::Unanswered(Refusal::CantTell(why)))),
+            Err(_) => Some(None),
+        };
     }
     let held = match held_expr(text, defs, &simplified.expr) {
         Ok(held) => held,
@@ -592,7 +607,7 @@ pub(crate) fn worked_out(text: &str, defs: &Definitions) -> mathcore::Result<(Ex
 
 /// Whether `text` is one call to `factor`, `expand` or `apart`, as a whole: `factor(x^2 - 1)`, but not
 /// `factor(x) + 1` or `factor(x)*expand(y)`.
-fn asks_for_a_form(text: &str) -> bool {
+pub(crate) fn asks_for_a_form(text: &str) -> bool {
     let text = text.trim();
     let Some(inside) = ["factor(", "expand(", "apart("].iter().find_map(|name| text.strip_prefix(name))
     else {

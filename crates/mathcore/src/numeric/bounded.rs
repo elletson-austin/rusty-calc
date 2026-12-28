@@ -15,7 +15,7 @@ use crate::lang::verdict::Verdict;
 use crate::numeric::adaptive::{self, Failure, Fineness, Sample, breakpoints, ordered};
 use crate::numeric::alternating;
 use crate::numeric::compile::{
-    Evaluate, Node, compile, compile_complex, eval_node, infinity_as_written, integral_within,
+    Compiled, Evaluate, Node, compile, compile_complex, eval_node, infinity_as_written, integral_within,
     work_per_sample,
 };
 use crate::numeric::complex::Complex;
@@ -45,6 +45,21 @@ const SPECIAL: f64 = 2e-13;
 pub(crate) struct Known {
     pub(crate) value: Complex,
     pub(crate) error: f64,
+}
+
+impl Known {
+    pub(crate) fn real(value: f64, error: f64) -> Known {
+        Known { value: Complex::new(value, 0.0), error }
+    }
+}
+
+/// `f`, compiled with slot 0 left to the evaluator and then one input per entry of `inputs`
+/// (at least one), at those values with their errors, within a constant's work
+/// (numeric/measured.rs).
+pub(crate) fn at_inputs(f: &Compiled, inputs: &[Known]) -> Verdict<Estimate> {
+    let inputs: Vec<(String, Known)> = inputs.iter().map(|&known| (String::new(), known)).collect();
+    run::<f64>(f.root(), f.slot_count, &inputs, CONSTANT_BUDGET)
+        .expect("with an input that has a value there is an estimate")
 }
 
 /// A numeric value with the estimate of its error.

@@ -13,14 +13,16 @@
 //! There is nothing to draw it under, so there is no `critical points` line for it.
 
 use mathcore::{
-    Coverage, CriticalPoints, CriticalSurface, CriticalVolume, Equation, ExactCritical, ExactCriticalSpace,
-    Expr, Extremum, MAX_CRITICAL_POINTS, Verdict, parse_equation_with, split_tuple, verdict_word,
+    Cause, Coverage, CriticalPoints, CriticalSurface, CriticalVolume, Definitions, Equation, ExactCritical,
+    ExactCriticalSpace, Expr, Extremum, MAX_CRITICAL_POINTS, ToldPoints, Verdict, parse_equation_with,
+    split_tuple, verdict_word,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
 use crate::document::Document;
 use crate::format::format_g;
 use crate::function_shortcut::function_row;
+use crate::held::{told_number, told_word, untold, unvalued, whole};
 use crate::plot::MAX_PLOT_COST;
 use crate::points_list::{Cell, PointList, exact_row, exact_value, line, words, xyz};
 use crate::space_search::{box_words, value_name};
@@ -50,7 +52,7 @@ pub(crate) fn check_search(surface: &Equation) -> mathcore::Result<()> {
 #[must_use]
 pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
     match read_volume(doc, text) {
-        Ok(Some((search, name))) => return in_space(doc, &search, &name),
+        Ok(Some((search, name))) => return in_space(doc, &search, &name, text),
         Ok(None) => {}
         Err(why) => return fail(doc, why),
     }
@@ -88,10 +90,22 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
         format_g(y.1, DIGITS)
     );
     let range = format!("{ranges_words}, approximate");
-    let mut lines = point_lines(&surface, &found, [a.name(), b.name()]);
+    let told = match search.told(&surface.text, doc.resolved(), &found, x, y) {
+        Ok(told) => told,
+        Err(e) => return fail(doc, e.to_string()),
+    };
+    let mut lines = point_lines(&surface, &found, [a.name(), b.name()], told.as_ref());
     let none = found.points.is_empty();
+    let mut coverage = found.coverage.clone();
+    let mut curve = found.curves.reason(&surface.output.to_string(), none);
+    if let Some(told) = &told {
+        if !whole(told) && coverage == Coverage::All {
+            coverage = Coverage::Some(Cause::ErrorHidesPoint.into());
+        }
+        curve = curve.map(unvalued);
+    }
     // "all" and "no" only where the proof says so; else what was found, and why no more
-    let header = match (found.curves.reason(&surface.output.to_string(), none), &found.coverage) {
+    let header = match (curve, &coverage) {
         (Some(why), _) if none => format!("can't tell: {why}, in {range}"),
         (Some(why), _) => {
             lines.push(format!("can't tell: {why}"));
@@ -112,9 +126,10 @@ pub fn critical(doc: &Document, text: &str) -> Outcome<Option<String>> {
 
 /// `critical(f)` of a function of three variables: one line per point, as for a surface but
 /// over a box; `name` names the value.
-fn in_space(doc: &Document, search: &CriticalVolume, name: &str) -> Outcome<Option<String>> {
+fn in_space(doc: &Document, search: &CriticalVolume, name: &str, text: &str) -> Outcome<Option<String>> {
     let ranges = doc.window().bounds;
-    match space_list(search, name, ranges) {
+    let f = f_of(text, "critical");
+    match space_list(search, name, ranges, &f, doc.resolved()) {
         Ok(list) => answered(doc, &list),
         Err(why) => fail(doc, why),
     }
@@ -126,6 +141,8 @@ pub(crate) fn space_list(
     search: &CriticalVolume,
     name: &str,
     ranges: [(f64, f64); 3],
+    f: &str,
+    defs: &Definitions,
 ) -> Result<PointList, String> {
     let list = |header: String, rows: Vec<Vec<Cell>>| Ok(PointList { header, rows, searched: false });
     match search.exact() {
@@ -148,23 +165,45 @@ pub(crate) fn space_list(
     let range = format!("{}, approximate", box_words(ranges));
     let none = found.points.is_empty();
     let number = |v: f64| words(format_g(v, DIGITS));
-    let mut rows: Vec<Vec<Cell>> = found
-        .points
-        .iter()
-        .map(|p| {
-            vec![
-                xyz(),
-                Cell::Relation('≈'),
-                Cell::Tuple(p.at.map(number).to_vec()),
-                words(", "),
-                Cell::Name(name.to_string()),
-                Cell::Relation('≈'),
-                number(p.value),
-                words(format!(": {}", verdict_word(&p.verdict))),
-            ]
-        })
-        .collect();
-    let header = match found.shapes.reason(name, none) {
+    let row = |at: Vec<Cell>, value: Cell, word: String| {
+        vec![
+            xyz(),
+            Cell::Relation('≈'),
+            Cell::Tuple(at),
+            words(", "),
+            Cell::Name(name.to_string()),
+            Cell::Relation('≈'),
+            value,
+            words(format!(": {word}")),
+        ]
+    };
+    let told = search.told(f, defs, &found).map_err(|e| e.to_string())?;
+    let mut rows: Vec<Vec<Cell>> = match &told {
+        Some(told) => told
+            .points
+            .iter()
+            .zip(&found.points)
+            .map(|(point, p)| match point {
+                Ok(point) => row(
+                    point.at.iter().map(|&v| words(told_number(v))).collect(),
+                    words(told_number(point.value)),
+                    told_word(point, verdict_word(&p.verdict)),
+                ),
+                Err(why) => vec![words(untold(why))],
+            })
+            .collect(),
+        None => found
+            .points
+            .iter()
+            .map(|p| row(p.at.map(number).to_vec(), number(p.value), verdict_word(&p.verdict).to_string()))
+            .collect(),
+    };
+    rows.dedup();
+    let mut curve = found.shapes.reason(name, none);
+    if told.is_some() {
+        curve = curve.map(unvalued);
+    }
+    let header = match curve {
         Some(why) if none => format!("can't tell: {why}, in {range}"),
         None if none => format!("no critical points found in {range}"),
         Some(why) => {
@@ -201,6 +240,12 @@ fn outcome_cells(name: &str, value: &Expr, verdict: &Verdict<Extremum>, indices:
     cells
 }
 
+/// f of the call `text`, `critical(f)` or `extrema(f, g = c)`.
+pub(crate) fn f_of(text: &str, call: &str) -> String {
+    let args = text.trim().strip_prefix(call).and_then(split_tuple);
+    args.and_then(|(args, _)| args.first().map(|f| f.trim().to_string())).unwrap_or_default()
+}
+
 /// The line before an exact answer, saying how it was found: `critical points, exact
 /// (isolation):`, `critical points, exact (resultants), infinitely many:`.
 fn exact_header(found: &ExactCritical) -> String {
@@ -227,24 +272,41 @@ fn exact_lines(surface: &Equation, found: &ExactCritical, names: [&str; 2]) -> V
 
 /// One line per point: `(x, y) ≈ (0, 0), f ≈ 1: max`, then a line saying so if more were
 /// found than are kept. `names` are the surface's inputs; its output names the height.
-fn point_lines(surface: &Equation, found: &CriticalPoints, names: [&str; 2]) -> Vec<String> {
+fn point_lines(
+    surface: &Equation,
+    found: &CriticalPoints,
+    names: [&str; 2],
+    told: Option<&ToldPoints>,
+) -> Vec<String> {
     let number = |v: f64| format_g(v, DIGITS);
-    let mut lines: Vec<String> = found
-        .points
-        .iter()
-        .map(|p| {
-            format!(
-                "({}, {}) ≈ ({}, {}), {} ≈ {}: {}",
-                names[0],
-                names[1],
-                number(p.at[0]),
-                number(p.at[1]),
-                surface.output,
-                number(p.value),
-                verdict_word(&p.verdict)
-            )
-        })
-        .collect();
+    let line = |at: [String; 2], value: String, word: String| {
+        let [a, b] = at;
+        format!("({}, {}) ≈ ({a}, {b}), {} ≈ {value}: {word}", names[0], names[1], surface.output)
+    };
+    let mut lines: Vec<String> = match told {
+        Some(told) => told
+            .points
+            .iter()
+            .zip(&found.points)
+            .map(|(point, p)| match point {
+                Ok(point) => line(
+                    [told_number(point.at[0]), told_number(point.at[1])],
+                    told_number(point.value),
+                    told_word(point, verdict_word(&p.verdict)),
+                ),
+                Err(why) => untold(why),
+            })
+            .collect(),
+        None => found
+            .points
+            .iter()
+            .map(|p| {
+                let at = [number(p.at[0]), number(p.at[1])];
+                line(at, number(p.value), verdict_word(&p.verdict).to_string())
+            })
+            .collect(),
+    };
+    lines.dedup();
     if found.truncated {
         lines.push(format!(
             "more than {MAX_CRITICAL_POINTS} found: these are the first {MAX_CRITICAL_POINTS}"

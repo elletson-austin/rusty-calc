@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::cas::calculus::expand_calculus;
 use crate::cas::simplify::simplify;
 use crate::definitions::parse::Resolution;
 use crate::definitions::set::{Definitions, Resolved};
@@ -21,6 +22,7 @@ use crate::lang::verdict::Verdict;
 use crate::numeric::bounded::{self, Estimate, Known};
 use crate::numeric::compile::{compile, compile_complex};
 use crate::numeric::complex::Complex;
+use crate::work_out::parse_with;
 
 /// A number worked out: its parts, and the estimate of its error where it isn't the plain
 /// arithmetic of exact or rounded numbers.
@@ -185,6 +187,17 @@ impl Definitions {
             inputs.push((name.to_string(), *known));
         }
         bounded::estimate_within(expr, complex, &inputs, budget)
+    }
+
+    /// `text` (a function's name, an expression, or `z = …`) read with the uncertain
+    /// constants left as names, for working out what is printed.
+    pub(crate) fn held_reading(&self, text: &str) -> Result<Expr> {
+        let held = self.holding().unwrap_or(self);
+        let text = text.split_once('=').map_or(text, |(_, right)| right).trim();
+        match held.function(text) {
+            Some((_, body)) => Ok(body.clone()),
+            None => expand_calculus(&parse_with(text, held)?),
+        }
     }
 
     /// Whether a body may use `name` as a variable: a parameter, or (in the held reading) a

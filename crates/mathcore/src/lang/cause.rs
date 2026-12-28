@@ -37,6 +37,14 @@ pub enum Cause {
     // --- A numeric integral's error (`numeric/bounded.rs`) ---
     NumericIntegral(IntegralStop),
 
+    // --- A search's answer on values with errors (`numeric/measured.rs`) ---
+    /// The search saw a root in the range, and the function's error there hides it.
+    ErrorHidesRoot(Box<SearchedRange>),
+    /// The same for a point of a system, or a value or number at one.
+    ErrorHidesPoint,
+    /// The error could change what kind of point it is.
+    ErrorHidesKind,
+
     // --- One equation (`cas/solve.rs`) ---
     /// No method takes this equation (`… = 0`).
     NoExactMethod(Box<Expr>),
@@ -303,6 +311,9 @@ impl Cause {
             | Cause::NoExactMethod(_)
             | Cause::NotSolvedExactly(_)
             | Cause::UnlistedNonReal
+            | Cause::ErrorHidesRoot(_)
+            | Cause::ErrorHidesPoint
+            | Cause::ErrorHidesKind
             | Cause::SystemNotLinear { .. }
             | Cause::ParametersWithI
             | Cause::SystemOnlyWhere(_)
@@ -381,6 +392,9 @@ impl Cause {
             | Cause::NumbersNotExact
             | Cause::NotSolvedExactly(_)
             | Cause::UnlistedNonReal
+            | Cause::ErrorHidesRoot(_)
+            | Cause::ErrorHidesPoint
+            | Cause::ErrorHidesKind
             | Cause::TooManySolveCases
             | Cause::SystemNumbersTooBig
             | Cause::ParametersWithI

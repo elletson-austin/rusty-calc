@@ -4,12 +4,13 @@
 //! into the value. Plots and exact work don't come here.
 
 use mathcore::{
-    Cause, Definitions, Expr, IntegralStop, Matrix, Refusal, Verdict, expand_calculus, free_vars, mentions,
-    parse_with, simplify,
+    CantTell, Cause, Definitions, Expr, IntegralStop, Matrix, Refusal, Told, ToldPoints, Verdict,
+    expand_calculus, free_vars, mentions, parse_with, simplify,
 };
 
 use crate::actions::{Supported, supported};
 use crate::display::{Worked, number};
+use crate::format::format_g;
 
 /// Whether `value`, worked out from the plain definitions, is exact: whatever constants it
 /// came from, there is nothing to mark.
@@ -51,6 +52,61 @@ pub(crate) fn held_expr(text: &str, defs: &Definitions, plain: &Expr) -> mathcor
     Ok(is_held_value(&expr, defs).then_some(expr))
 }
 
+/// `text` as it is printed when it has variables left and its numbers depend on an
+/// uncertain constant: each to the digits that constant's error supports, at most `most`
+/// (mathcore's `rounded_formula`). `plain` is what it simplifies to with the values put in.
+/// `None` when it is the one to print.
+pub(crate) fn held_formula(
+    text: &str,
+    defs: &Definitions,
+    plain: &Expr,
+    keep_form: bool,
+    most: usize,
+) -> mathcore::Result<Option<Result<Expr, CantTell>>> {
+    let Some(held) = defs.holding() else { return Ok(None) };
+    if free_vars(plain).is_empty() {
+        return Ok(None);
+    }
+    let expr = expand_calculus(&parse_with(text, held)?)?;
+    defs.rounded_formula(&expr, keep_form, most)
+}
+
+/// A number of a point worked out with errors, as a list says it: to six digits, or that it
+/// can't tell.
+pub(crate) fn told_number(value: Option<f64>) -> String {
+    value.map_or_else(|| "can't tell".to_string(), |v| format_g(v, 6))
+}
+
+/// What a point is: `word`, the plain search's, where the errors can't change it.
+pub(crate) fn told_word(told: &Told, word: &str) -> String {
+    if told.kind_holds { word.to_string() } else { format!("can't tell: {}", Cause::ErrorHidesKind) }
+}
+
+/// The line for a point the search saw that nothing can be said of.
+pub(crate) fn untold(why: &Cause) -> String {
+    format!("can't tell: {why}, at a point the search saw")
+}
+
+/// Whether every point is told in full and a proof that they are all holds up.
+pub(crate) fn whole(told: &ToldPoints) -> bool {
+    told.all
+        && told
+            .points
+            .iter()
+            .chain(&told.singular)
+            .all(|point| point.as_ref().is_ok_and(|p| p.at.iter().all(Option::is_some) && p.kind_holds))
+}
+
+/// `why` a curve of points can't be listed, without the values along it: the fixed rule's
+/// and the constants' own digits aren't to be trusted.
+pub(crate) fn unvalued(mut why: CantTell) -> CantTell {
+    if let Cause::CurveOfCriticalPoints { values, .. } | Cause::CurveOfExtrema { values, .. } = &mut why.cause
+    {
+        *values = Box::default();
+    }
+    why
+}
+
 /// Of one coordinate or entry, `plain` as printed otherwise and `held` as the held reading
 /// has it: the held one when its errors are to be carried.
 pub(crate) fn held_part<'a>(plain: &Expr, held: Option<&'a Expr>, defs: &Definitions) -> Option<&'a Expr> {
@@ -66,6 +122,21 @@ fn rounded_parts<'a>(
     let mut any = false;
     let mut rounded = Vec::new();
     for (plain, held) in parts {
+        // an entry with variables: its coefficients are rounded where they stand
+        if let Some(held) = held.filter(|_| !is_exact(plain) && !free_vars(plain).is_empty())
+            && defs.uses_uncertain(held)
+        {
+            match defs.rounded_formula(held, false, 6) {
+                Ok(Some(Ok(value))) => {
+                    any = true;
+                    rounded.push(value);
+                    continue;
+                }
+                Ok(Some(Err(why))) => return Some(Err(Refusal::CantTell(why))),
+                Ok(None) => {}
+                Err(_) => return Some(Err(cant_tell(IntegralStop::NoDigits))),
+            }
+        }
         let Some(held) = held_part(plain, held, defs) else {
             rounded.push(plain.clone());
             continue;

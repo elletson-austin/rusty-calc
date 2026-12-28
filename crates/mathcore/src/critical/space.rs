@@ -332,7 +332,7 @@ fn verdict_of(t: Ordering, s: Ordering, d: Ordering, how: Exactness) -> Verdict<
 }
 
 /// The test on a Hessian in floating point; `scale` is its typical size over the box.
-fn classify_numbers(h: [[f64; 3]; 3], scale: f64) -> Verdict<Extremum> {
+pub(crate) fn classify_numbers(h: [[f64; 3]; 3], scale: f64) -> Verdict<Extremum> {
     let own = h.iter().flatten().fold(0.0f64, |m, e| m.max(e.abs()));
     let unit = scale.max(own);
     if !unit.is_finite() || unit == 0.0 || h.iter().flatten().any(|e| !e.is_finite()) {

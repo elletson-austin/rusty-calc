@@ -20,6 +20,14 @@ impl fmt::Display for Cause {
             }
             Cause::NumericIntegral(stop) => return integral_stop(*stop, f),
             Cause::NumbersNotExact => "solve needs exact numbers (numeric roots are for later)",
+            Cause::ErrorHidesRoot(range) => {
+                return write!(
+                    f,
+                    "the search saw a root in {range} that the function's numeric error is too large to show"
+                );
+            }
+            Cause::ErrorHidesPoint => "the numeric error is too large to say where or what value",
+            Cause::ErrorHidesKind => "the numeric error could change which kind of point it is",
             Cause::Error(error) => &error.message,
             Cause::NoExactMethod(shown) => return write!(f, "solve can't solve {shown} = 0 exactly yet"),
             Cause::NotSolvedExactly(factors) => {
@@ -202,12 +210,19 @@ impl fmt::Display for Cause {
                     CurveShape::Curve => "a curve",
                     CurveShape::CurveOrSurface => "a curve or a surface",
                 };
+                // no values: the errors leave no digit of them
+                if values.is_empty() {
+                    return write!(f, "{which} {shape}");
+                }
                 return write!(f, "{which} {shape}: {name} ≈ {} all along it", Listed(values));
             }
             Cause::CurveOfCriticalPoints { name, values, region, all } => {
                 let some = if *all { "the" } else { "some" };
                 let (shape, how) =
                     if *region { ("fill a region", "over it") } else { ("form a curve", "along it") };
+                if values.is_empty() {
+                    return write!(f, "{some} critical points {shape}");
+                }
                 let values = Listed(values);
                 return write!(f, "{some} critical points {shape}: {name} ≈ {values} all {how}");
             }

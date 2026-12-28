@@ -4,7 +4,7 @@ use super::*;
 use crate::lang::expr::Func;
 
 /// How many variants `Cause` has: `number`'s arms.
-const VARIANTS: usize = 80;
+const VARIANTS: usize = 83;
 
 /// Each variant's own number. A new one doesn't compile until it has an arm here.
 fn number(cause: &Cause) -> usize {
@@ -33,7 +33,7 @@ fn number(cause: &Cause) -> usize {
         ResultantsNeedPolynomials SharedFactor TooManyCandidates TooManyEquations TooManyCases
         FewerEquations NoEquationSolves NoPairSolved FamilyInsideEquation FamilyHoldsSometimes
         NoPlainRoots TooManyPoints TooManyCriticalPoints DefinednessUndecided CurveTestFails
-        SecondDerivativeTestFails CurveOfExtrema CurveOfCriticalPoints NumericIntegral
+        SecondDerivativeTestFails CurveOfExtrema CurveOfCriticalPoints NumericIntegral ErrorHidesRoot ErrorHidesPoint ErrorHidesKind
     )
 }
 
@@ -48,6 +48,9 @@ fn examples() -> Vec<Cause> {
         Cause::ZeroTest(ZeroTest::Schanuel),
         Cause::ZeroTest(ZeroTest::NotBuilt),
         Cause::NumbersNotExact,
+        Cause::ErrorHidesRoot(range()),
+        Cause::ErrorHidesPoint,
+        Cause::ErrorHidesKind,
         Cause::NumericIntegral(IntegralStop::Undefined(0.5)),
         Cause::NumericIntegral(IntegralStop::NotSettling(0.0)),
         Cause::NumericIntegral(IntegralStop::TooCostly),

@@ -37,7 +37,7 @@ use crate::plot::equation::Equation;
 /// Q is "zero" below this fraction of the size of its terms.
 const FLAT: f64 = 1e-8;
 /// How far along the curve the neighbours are, as a fraction of the larger side.
-const NEIGHBOUR: f64 = 1e-3;
+pub(crate) const NEIGHBOUR: f64 = 1e-3;
 /// The steps along a curve of extrema are moved back onto the constraint this much closer
 /// than the search asks, so that the projection's own error says nothing about f.
 const FINE: f64 = 1e-4;
@@ -150,7 +150,7 @@ impl ConstrainedSurface {
         [self.inputs[0].name(), self.inputs[1].name()]
     }
 
-    fn problem(&self) -> Problem<'_> {
+    pub(crate) fn problem(&self) -> Problem<'_> {
         Problem { fx: &self.fx, fy: &self.fy, g: &self.g, gx: &self.gx, gy: &self.gy }
     }
 

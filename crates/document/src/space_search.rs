@@ -86,11 +86,16 @@ pub(crate) fn item(
 
 impl SpacePlot {
     /// The answer: exact over all of space, else searched in the box `ranges`.
-    pub(crate) fn list(&self, ranges: [(f64, f64); 3]) -> Result<PointList, String> {
+    pub(crate) fn list(&self, ranges: [(f64, f64); 3], defs: &Definitions) -> Result<PointList, String> {
+        use crate::critical_points::f_of;
         match &self.search {
-            SpaceSearch::Critical(search) => crate::critical_points::space_list(search, &self.name, ranges),
+            SpaceSearch::Critical(search) => {
+                let f = f_of(&self.text, "critical");
+                crate::critical_points::space_list(search, &self.name, ranges, &f, defs)
+            }
             SpaceSearch::Extrema(search) => {
-                crate::constrained_extrema::space_list(search, &self.name, ranges)
+                let f = f_of(&self.text, "extrema");
+                crate::constrained_extrema::space_list(search, &self.name, ranges, &f, defs)
             }
         }
     }

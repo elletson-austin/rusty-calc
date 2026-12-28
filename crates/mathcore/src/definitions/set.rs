@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod formula;
 mod uncertain;
 
 use uncertain::complex_expr;

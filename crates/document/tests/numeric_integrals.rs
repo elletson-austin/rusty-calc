@@ -297,8 +297,8 @@ fn a_constants_error_goes_where_its_value_is_printed() {
     let cancelled = column(&[ROOTS, "h = 1000000*a - 2768765"]);
     assert!(matches!(&cancelled, Display::Error(why) if why.starts_with("can't tell: ")), "{cancelled:?}");
     assert!(shows(&doc, "floor(100000*a) - 276876").starts_with("can't tell: "));
-    // a formula in a variable is exact work, as before
-    assert!(shows(&doc, "a*x").starts_with("approx(2.768"), "{}", shows(&doc, "a*x"));
+    // a formula in a variable keeps the digits of its coefficient too
+    assert_eq!(shows(&doc, "a*x"), "≈ approx(2.7688)*x");
 }
 
 #[test]
@@ -413,5 +413,98 @@ fn functions_of_every_kind_carry_a_constants_error() {
         ("d([[1, 0], [0, 2]])", "≈ 5.5375"),
     ] {
         assert_eq!(shows(&doc, text), shown, "{text}");
+    }
+}
+
+/// What the command `text` says in a document of `lines`.
+fn printed(lines: &[&str], text: &str) -> String {
+    let command = document::commands::parse(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+    let out = document::commands::run_command(&written(lines), command);
+    out.messages.iter().map(|m| m.text.as_str()).collect::<Vec<_>>().join("\n")
+}
+
+/// e^(sin t) over [0, 2], to 1e-9 or so, and 1/√|t − 0.3|, to 1e-4.
+const SHARP: &str = "a = integrate(e^(sin(t)), t, 0, 2)";
+const ROUGH: &str = "c = integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)";
+
+#[test]
+fn a_formula_over_a_constant_keeps_the_digits_it_supports() {
+    for (text, shown) in [
+        ("show a*x", "a*x ≈ approx(4.236531157)*x"),
+        ("show diff(a*x^2, x)", "diff(a*x^2, x) ≈ approx(8.473062314)*x"),
+        ("show c*x + y", "c*x + y ≈ approx(2.7688)*x + y"),
+        ("show c*x - c*x", "c*x - c*x = 0"),
+        (
+            "show (c - 2.768765)*x",
+            "(c - 2.768765)*x: can't tell: the numeric error is as large as the value, so no digit of it is known",
+        ),
+    ] {
+        assert_eq!(printed(&[SHARP, ROUGH], text), shown);
+    }
+    let column = column(&[ROUGH, "y = diff(c*x^2, x)"]);
+    match column {
+        Display::Shown(shown) => {
+            assert!(matches!(shown.result, Some(Worked::Approximate(_))), "{shown:?}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_numeric_root_keeps_the_digits_its_equation_supports() {
+    let root = |lines: &[&str], text: &str| {
+        let said = printed(lines, text);
+        said.split_once("approximate: ").map_or_else(|| said.clone(), |(_, roots)| roots.to_string())
+    };
+    // erf⁻¹(1/√π)
+    assert_eq!(root(&[], "solve(integrate(e^(-t^2), t, 0, x) = 1/2, x, 0, 1000)"), "x ≈ 0.5510394276");
+    let rough = root(&[ROUGH], "solve(cos(x) = c*x, x)");
+    assert_eq!(rough, "x ≈ 0.34044", "c is 2.7688 to within about 1e-4");
+    // a double root has no sign to see
+    let touching = printed(&[], "solve((integrate(e^(-t^2), t, 0, x) - 1/2)^2 = 0, x, 0, 3)");
+    assert!(touching.contains("the search saw a root in 0 ≤ x ≤ 3"), "{touching}");
+    // the fixed rule's roots far out aren't there
+    let far = printed(&[], "solve(integrate(sin(t^2), t, 0, x) = 1/2, x, 0, 20)");
+    assert!(!far.contains("x ≈ 13.") && far.contains("x ≈ 1.20391531"), "{far}");
+    assert!(far.contains("can't tell"), "{far}");
+}
+
+#[test]
+fn a_point_keeps_the_digits_its_function_supports() {
+    let said = printed(&[], "critical(integrate(e^(-t^2)*cos(t^3), t, 0, x) + y^2)");
+    // the fixed rule's z was -0.694035
+    assert!(said.contains("(x, y) ≈ (-9.41322, 0), z ≈ -0.694054: test fails"), "{said}");
+    let said = printed(&[SHARP], "critical(a*x^2 + y^2 - x)");
+    assert!(said.contains("(x, y) ≈ (0.118021, 0), z ≈ -0.0590105: min"), "{said}");
+    let said = printed(&[ROUGH], "critical(c*x^2 + y^2 - x)");
+    assert!(said.contains("(x, y) ≈ (0.1806, 0), z ≈ -0.0903: min"), "{said}");
+    // c − 2.768762 is 0 to within c's error: which way y² goes isn't known
+    let said = printed(&[ROUGH], "critical(x^2 + 1000*(c - 2.768762)*y^2 + x^4)");
+    assert!(said.contains("the numeric error could change which kind of point it is"), "{said}");
+}
+
+#[test]
+fn equilibria_and_extrema_of_an_uncertain_system() {
+    let said = printed(&[ROUGH], "equilibria(x' = y, y' = c - x^2 - y)");
+    assert!(said.contains("(x, y) ≈ (-1.664, 0): saddle"), "{said}");
+    let said = printed(&[ROUGH], "extrema(x + c*y, x^2 + y^2 = 1)");
+    assert!(said.contains("z ≈ 2.9438, λ ≈ 1.4719: max"), "{said}");
+    let said = printed(&[SHARP], "critical(x^2 + y^2 + z^2 - a*x)");
+    assert!(said.contains("(x, y, z) ≈ (2.11827, 0, 0), f ≈ -4.48705: min"), "{said}");
+}
+
+proptest! {
+    /// ∫₀ˣ |t| = c at x = √(2c): every digit a root prints is right.
+    #[test]
+    fn a_root_of_an_integral_claims_no_wrong_digit(c in 1u32..4000) {
+        let c = f64::from(c) / 1000.0;
+        let said = printed(&[], &format!("solve(integrate(max(t, -t), t, 0, x) = {c}, x, 0, 3)"));
+        let root = said.split_once("x ≈ ").map(|(_, root)| root.split_whitespace().next().unwrap_or(""));
+        if let Some(root) = root {
+            let said = format!("≈ {}", root.trim_end_matches(';'));
+            prop_assert!(every_digit_is_right(&said, (2.0 * c).sqrt(), 1e-12), "{c}: {said}");
+        } else {
+            prop_assert!(said.contains("can't tell") || said.contains("x = "), "{c}: {said}");
+        }
     }
 }

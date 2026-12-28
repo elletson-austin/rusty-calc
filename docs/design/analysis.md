@@ -367,6 +367,40 @@ A constant's error is kept and carried to what is printed. `Number` and `Expr` d
   read twice; a constant made from others adds no integration. A slider, release, 60 values: 0.4 to
   2.5 ms where the integrals settle, at most 27 ms where one is refused or is a slow tail
   (40 ms for two slow tails in a chain); 46 ms was the worst before.
-- **Still claimed** (all digits printed): a formula with a variable left in it, which is exact
-  work (`show a*x`, `diff(a*x^2, x)`); numeric solve, critical points, equilibria and cursor
-  values. `solve`, `eigen` and `rank` treat the value as any approximate number.
+- **Still claimed** (all digits printed): the cursor's values, and what the exact methods
+  answer with a constant's value in it (`solve(x = a, x)`; `solve`, `eigen` and `rank` treat
+  it as any approximate number). Formulas and numeric searches are below.
+
+### Numeric searches that know their error, as built (round 34)
+
+A function with a numeric integral or an uncertain constant in it is searched as any other,
+with the fixed rule and the constants' values; each point the search saw is then worked out
+again by the adaptive rule with the errors (`numeric/measured.rs`). A function with neither
+is never brought there, so its answers and its speed are what they were. Plots, sliders and
+flows keep the fixed rule.
+
+- **A formula with letters left** (`definitions/set/formula.rs`): each constant is moved up
+  and down by its error and the formula simplified again; a number that moves keeps the
+  digits that supports (`show a*x`: `≈ approx(4.236531157)*x`). Where that changes the
+  formula's shape (a sign not known, a coefficient 1 to within the error) each constant is
+  rounded where it stands instead.
+- **A root** (`solve_call.rs`) is listed when f's sign is shown to change within an error of
+  it, f's value and error both the adaptive rule's: the digits both ends of that range share.
+  The reach starts at 2·(|f| + error)/|slope| (the fixed rule's slope, which only aims) and
+  is widened; the signs decide, so no bound on f′ is needed. A double root has no sign change
+  and is "can't tell". "All" and "none" need the proof to hold with each constant moved too;
+  with an integral in the equation there is no proof, as before.
+- **A point of a system** (critical points, constrained extrema, equilibria): Newton steps on
+  the measured values, then each coordinate is off by at most |J⁻¹|·(|F| + error), twice
+  over. "Can't tell" where J can't be told from singular or F doesn't come down to its error.
+  A variable that only its own equation holds, already 0 there (z in y² + z⁴), keeps the
+  search's value. A kind (min, saddle, stable) is said only if turning every entry of the
+  Hessian or Jacobian up and down by its error leaves it; eigenvalues keep the digits that
+  hold over the same turns. Where Q = 0 on a constraint, the neighbours' f must differ by
+  more than their errors.
+- **The search is still the fixed rule's.** Where that is wrong it can miss a point, which is
+  why such a list is "found", never "all"; a point it invents fails the sign or residual test
+  and is said as "can't tell". `solve(integrate(sin(t^2), t, 0, x) = 1/2, x, 0, 20)` listed
+  27 roots, 22 of them not there; now 5 and "can't tell".
+- **Curves of critical points or extrema** are said without f's values along them.
+

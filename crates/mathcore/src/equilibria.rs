@@ -36,6 +36,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 mod kind;
+mod measured;
 mod trace;
 
 use crate::cas::stationary::{
@@ -435,75 +436,81 @@ impl Equilibria {
     /// first, smallest first, then a complex pair.
     #[must_use]
     pub fn eigenvalues_at(&self, at: &[f64]) -> Vec<(f64, f64)> {
-        match &self.compiled {
-            Rates::Plane(rates) => {
-                let j = jacobian2(rates, at);
-                let (trace, det) = (j[0][0] + j[1][1], j[0][0] * j[1][1] - j[0][1] * j[1][0]);
-                let discriminant = trace * trace - 4.0 * det;
-                if discriminant >= 0.0 {
-                    let root = discriminant.sqrt();
-                    vec![((trace - root) / 2.0, 0.0), ((trace + root) / 2.0, 0.0)]
-                } else {
-                    let root = (-discriminant).sqrt();
-                    vec![(trace / 2.0, -root / 2.0), (trace / 2.0, root / 2.0)]
-                }
-            }
-            Rates::Space(rates) => eigenvalues3(&jacobian3(rates, at)).to_vec(),
-        }
+        eigenvalues_of(&self.jacobian_at(at))
     }
+}
 
+/// The eigenvalues of J (2×2 or 3×3), as `Equilibria::eigenvalues_at` lists them.
+fn eigenvalues_of(j: &[Vec<f64>]) -> Vec<(f64, f64)> {
+    if j.len() != 2 {
+        return eigenvalues3(&std::array::from_fn(|r| std::array::from_fn(|c| j[r][c]))).to_vec();
+    }
+    let (trace, det) = (j[0][0] + j[1][1], j[0][0] * j[1][1] - j[0][1] * j[1][0]);
+    let discriminant = trace * trace - 4.0 * det;
+    if discriminant >= 0.0 {
+        let root = discriminant.sqrt();
+        vec![((trace - root) / 2.0, 0.0), ((trace + root) / 2.0, 0.0)]
+    } else {
+        let root = (-discriminant).sqrt();
+        vec![(trace / 2.0, -root / 2.0), (trace / 2.0, root / 2.0)]
+    }
+}
+
+impl Equilibria {
     /// The kind by J in floating point, next to J's typical size over the search, `scale`:
     /// within rounding of 0 is 0. In the plane by det and tr; in space by the eigenvalues'
     /// real parts.
     fn classify_numeric(&self, at: &[f64], scale: f64) -> EquilibriumKind {
-        let j = self.jacobian_at(at);
-        let own = j.iter().flatten().fold(0.0f64, |m, e| m.max(e.abs()));
-        let size = scale.max(own);
-        if !j.iter().flatten().all(|e| e.is_finite()) {
-            return EquilibriumKind::Degenerate;
-        }
-        match &self.compiled {
-            Rates::Plane(_) => {
-                let (trace, det) = (j[0][0] + j[1][1], j[0][0] * j[1][1] - j[0][1] * j[1][0]);
-                if !(trace.is_finite() && det.is_finite()) {
-                    return EquilibriumKind::Degenerate;
-                }
-                let near = |v: f64, unit: f64| -> Ordering {
-                    if v.abs() <= unit {
-                        Ordering::Equal
-                    } else if v < 0.0 {
-                        Ordering::Less
-                    } else {
-                        Ordering::Greater
-                    }
-                };
-                let discriminant = trace * trace - 4.0 * det;
-                EquilibriumKind::of(
-                    near(det, FLAT * size * size),
-                    near(trace, 1e-8 * size),
-                    near(discriminant, FLAT * size * size),
-                )
-            }
-            Rates::Space(rates) => {
-                let values = eigenvalues3(&jacobian3(rates, at));
-                if values.iter().any(|&(re, im)| re.hypot(im) <= FLAT * size) {
-                    return EquilibriumKind::Degenerate;
-                }
-                if values.iter().any(|&(re, _)| re.abs() <= 1e-8 * size) {
-                    return EquilibriumKind::ImaginaryPair;
-                }
-                let positive = values.iter().filter(|&&(re, _)| re > 0.0).count();
-                // a double eigenvalue off by rounding can come out as a pair with a tiny
-                // imaginary part: that's two real ones
-                let pair = values.iter().any(|&(_, im)| im.abs() > 1e-6 * size);
-                EquilibriumKind::in_space(positive, pair)
-            }
-        }
+        kind_of_numbers(&self.jacobian_at(at), scale)
     }
 
     /// J in the state variables, exact (each entry `diff`'s, with its guards).
     fn jacobian(&self) -> Result<Vec<Vec<Expr>>> {
         partials(self.system.rates(), &self.names)
+    }
+}
+
+/// The kind of a point with this J (2×2 or 3×3), next to J's typical size `scale`.
+fn kind_of_numbers(j: &[Vec<f64>], scale: f64) -> EquilibriumKind {
+    let own = j.iter().flatten().fold(0.0f64, |m, e| m.max(e.abs()));
+    let size = scale.max(own);
+    if !j.iter().flatten().all(|e| e.is_finite()) {
+        return EquilibriumKind::Degenerate;
+    }
+    if j.len() == 2 {
+        let (trace, det) = (j[0][0] + j[1][1], j[0][0] * j[1][1] - j[0][1] * j[1][0]);
+        if !(trace.is_finite() && det.is_finite()) {
+            return EquilibriumKind::Degenerate;
+        }
+        let near = |v: f64, unit: f64| -> Ordering {
+            if v.abs() <= unit {
+                Ordering::Equal
+            } else if v < 0.0 {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            }
+        };
+        let discriminant = trace * trace - 4.0 * det;
+        EquilibriumKind::of(
+            near(det, FLAT * size * size),
+            near(trace, 1e-8 * size),
+            near(discriminant, FLAT * size * size),
+        )
+    } else {
+        let m = std::array::from_fn(|r| std::array::from_fn(|c| j[r][c]));
+        let values = eigenvalues3(&m);
+        if values.iter().any(|&(re, im)| re.hypot(im) <= FLAT * size) {
+            return EquilibriumKind::Degenerate;
+        }
+        if values.iter().any(|&(re, _)| re.abs() <= 1e-8 * size) {
+            return EquilibriumKind::ImaginaryPair;
+        }
+        let positive = values.iter().filter(|&&(re, _)| re > 0.0).count();
+        // a double eigenvalue off by rounding can come out as a pair with a tiny
+        // imaginary part: that's two real ones
+        let pair = values.iter().any(|&(_, im)| im.abs() > 1e-6 * size);
+        EquilibriumKind::in_space(positive, pair)
     }
 }
 

@@ -2,10 +2,10 @@
 
 use mathcore::{
     Cause, Complex, Definitions, Estimate, IntegralStop, Number, Verdict, compile_complex, estimate,
-    exact_complex,
+    exact_complex, supported_value,
 };
 
-use crate::held::held_expr;
+use crate::held::{held_expr, held_formula};
 
 use super::*;
 
@@ -25,6 +25,14 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
         let complex = mentions(&expr, Constant::I) || mentions(&simplified.expr, Constant::I);
         if let Some(held) = held_expr(text, doc.resolved(), &simplified.expr)? {
             return held_text(doc.resolved(), &held, complex);
+        }
+        // a formula over such a constant: its coefficients to their own digits
+        let form = crate::display::asks_for_a_form(text);
+        if let Some(found) = held_formula(text, doc.resolved(), &simplified.expr, form, 10)? {
+            return Ok(match found {
+                Ok(formula) => format!("≈ {formula}"),
+                Err(why) => format!("{CANT_TELL}: {}", why.cause),
+            });
         }
         let closed = free_vars(&simplified.expr).is_empty() && !matches!(simplified.expr, Expr::Num(_));
         // an exact complex number is shown as it is, a + b·i
@@ -117,15 +125,7 @@ pub(crate) fn supported(estimate: Estimate, most: usize) -> Option<Supported> {
 /// `x`, known to within `error`, to the most digits (at most `most`) that both ends of the
 /// range round to; `0` when it is that within 1e-9; `None` when not even one is known.
 fn digits_within(x: f64, error: f64, most: usize) -> Option<String> {
-    let shared = (1..=most).rev().find_map(|digits| {
-        let low = format_g(x - error, digits);
-        (low == format_g(x + error, digits)).then_some(low)
-    });
-    match shared {
-        Some(text) if text == "-0" => Some("0".to_string()),
-        Some(text) => Some(text),
-        None => (x.abs() <= error && error <= 1e-9).then(|| "0".to_string()),
-    }
+    supported_value(x, error, most).map(|value| format_g(value, most))
 }
 
 /// An approximate complex value as `show` prints one: `-1`, `2.5*i`, `1 - 0.5*i`.

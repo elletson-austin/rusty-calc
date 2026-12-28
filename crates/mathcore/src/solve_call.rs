@@ -18,8 +18,9 @@ use crate::lang::cause::{Cause, SearchedRange};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Expr, Var, format_number, free_vars, rounded_to_six};
 use crate::lang::verdict::{CantTell, Coverage, Exactness, Found, Proof, Rigour, Verdict};
-use crate::numeric::compile::compile;
+use crate::numeric::compile::{Compiled, compile};
 use crate::numeric::find_roots::{MAX_ROOTS, find_roots};
+use crate::numeric::measured::{Measured, supported_value};
 use crate::plot::parametric::split_tuple;
 use crate::work_out::{parse, parse_with};
 
@@ -52,6 +53,9 @@ pub struct NumericRoots {
     pub interval: bool,
     /// Whether these are proven to be all the roots in the range (V1).
     pub all: bool,
+    /// Why a root the search saw isn't listed, where the function has a numeric integral or
+    /// an uncertain constant in it (`numeric/measured.rs`).
+    pub unsupported: Option<Box<Cause>>,
 }
 
 impl NumericRoots {
@@ -63,6 +67,9 @@ impl NumericRoots {
 
     /// What a search that lists no root found: nothing, or only intervals.
     fn none_listed(&self) -> Cause {
+        if let Some(why) = &self.unsupported {
+            return (**why).clone();
+        }
         let range = Box::new(self.range());
         if self.interval { Cause::RootsFormInterval(range) } else { Cause::NoRootsFound(range) }
     }
@@ -83,6 +90,9 @@ impl fmt::Display for NumericRoots {
         }
         if self.interval {
             write!(f, "; can't tell: some roots form an interval")?;
+        }
+        if let Some(why) = &self.unsupported {
+            write!(f, "; can't tell: {why}")?;
         }
         Ok(())
     }
@@ -220,7 +230,17 @@ fn equation_answer(
             truncated: scan.truncated,
             interval: scan.interval,
             all: false,
+            unsupported: None,
         };
+        // the same equation with the uncertain constants as names: searched as above, and
+        // only the digits its errors support are given
+        let held = defs.holding().unwrap_or(defs);
+        let held_side = |s: &str| parse_with(s, held).and_then(|e| expand_calculus(&e));
+        let (lhs_text, rhs_text) = sides(equation)?;
+        let held = Expr::bin(BinOp::Sub, held_side(lhs_text)?, held_side(rhs_text)?);
+        if let Some(measured) = Measured::of(&[&held], &[unknown], &defs.uncertain)? {
+            return measured_answer(&measured, &held, &difference, &f, found);
+        }
         // a search that couldn't list them all has nothing to prove complete
         if found.truncated || found.interval {
             return Ok(numeric_verdict(found, None));
@@ -314,7 +334,9 @@ fn numeric_verdict(roots: NumericRoots, unproven: Option<CantTell>) -> Verdict<S
         };
         return Verdict::CantTell(cause.into());
     }
-    let why = if let Some(why) = unproven {
+    let why = if let Some(why) = &roots.unsupported {
+        (**why).clone()
+    } else if let Some(why) = unproven {
         Cause::NotAllProven(Box::new(why.cause))
     } else if roots.interval {
         Cause::IntervalNotListed
@@ -328,6 +350,127 @@ fn numeric_verdict(roots: NumericRoots, unproven: Option<CantTell>) -> Verdict<S
         exactness: Exactness::Approximate(Rigour::Estimated),
         coverage: Coverage::Some(why.into()),
     })
+}
+
+/// `numeric`'s answer for a function with errors (`numeric/measured.rs`): `held` is the
+/// difference with the uncertain constants as names, `plain` with their values, `f` it
+/// compiled and `found` what the search saw. A root is listed where f's sign is shown to
+/// change around it, to the digits that pins down; "all" and "none" only where the proof
+/// also holds with each constant moved by its error.
+fn measured_answer(
+    measured: &Measured,
+    held: &Expr,
+    plain: &Expr,
+    f: &Compiled,
+    mut found: NumericRoots,
+) -> Result<Verdict<Solved>> {
+    let at_names = measured.compile(held)?;
+    let mut proof = if found.truncated || found.interval {
+        None
+    } else {
+        Some(proven_roots(plain, &found).and_then(|roots| {
+            same_count(measured, held, &found, roots.len())?;
+            Ok(roots)
+        }))
+    };
+    let candidates = match &proof {
+        Some(Ok(roots)) => roots.clone(),
+        Some(Err(_)) | None => std::mem::take(&mut found.roots),
+    };
+    let mut roots: Vec<f64> = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        match supported_root(measured, &at_names, f, candidate, &found) {
+            Ok(Some(root)) => {
+                if !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
+            Ok(None) => {}
+            Err(why) => found.unsupported = Some(Box::new(why)),
+        }
+    }
+    roots.sort_by(f64::total_cmp);
+    found.roots = roots;
+    let unproven = match proof.take() {
+        Some(Ok(_)) if found.unsupported.is_none() => {
+            return Ok(if found.roots.is_empty() {
+                Verdict::None(Proof::NoneInRange(found.range().to_string()))
+            } else {
+                Verdict::Found(Found {
+                    value: Solved::Numeric(NumericRoots { all: true, ..found }),
+                    exactness: Exactness::Approximate(Rigour::Enclosed),
+                    coverage: Coverage::All,
+                })
+            });
+        }
+        Some(Ok(_)) | None => None,
+        Some(Err(why)) => Some(why),
+    };
+    Ok(numeric_verdict(found, unproven))
+}
+
+/// That `held` has `count` proven roots in the range with each constant moved by its error
+/// too.
+fn same_count(
+    measured: &Measured,
+    held: &Expr,
+    found: &NumericRoots,
+    count: usize,
+) -> std::result::Result<(), CantTell> {
+    let moved = measured.perturbed(held).map_err(|e| Cause::Error(Box::new(e)))?;
+    for difference in &moved {
+        let search = NumericRoots { roots: Vec::new(), ..found.clone() };
+        if proven_roots(difference, &search)?.len() != count {
+            return Err(Cause::ErrorHidesKind.into());
+        }
+    }
+    Ok(())
+}
+
+/// The digits of the root near `start` that f's sign changing around it shows: `Ok(None)`
+/// when it lies outside the range.
+fn supported_root(
+    measured: &Measured,
+    at_names: &Compiled,
+    f: &Compiled,
+    start: f64,
+    found: &NumericRoots,
+) -> std::result::Result<Option<f64>, Cause> {
+    let hidden = || Cause::ErrorHidesRoot(Box::new(found.range()));
+    let value = |x: f64| measured.value(at_names, &[x]);
+    let (mut x, (mut v, mut e)) = (start, value(start)?);
+    // the slope is the fixed rule's: it only aims the steps, the signs decide
+    let slope = f.eval_jvp(&[start], &[1.0]).1;
+    for _ in 0..4 {
+        if v == 0.0 && e == 0.0 {
+            return Ok(supported_value(x, 0.0, 10));
+        }
+        let next = x - v / slope;
+        if !next.is_finite() || next == x {
+            break;
+        }
+        let (nv, ne) = value(next)?;
+        if nv.abs() >= v.abs() {
+            break;
+        }
+        (x, v, e) = (next, nv, ne);
+    }
+    let reach = if slope.is_finite() && slope != 0.0 { 2.0 * (v.abs() + e) / slope.abs() } else { 0.0 };
+    let mut off = reach.max(4.0 * f64::EPSILON * x.abs()).max(1e-300);
+    if x == 0.0 {
+        off = off.max(1e-15);
+    }
+    for _ in 0..6 {
+        let ((va, ea), (vb, eb)) = (value(x - off)?, value(x + off)?);
+        if va.abs() > ea && vb.abs() > eb && (va < 0.0) != (vb < 0.0) {
+            if x + off < found.lo || x - off > found.hi {
+                return Ok(None);
+            }
+            return supported_value(x, off, 10).map(Some).ok_or_else(hidden);
+        }
+        off *= 8.0;
+    }
+    Err(hidden())
 }
 
 /// The exact methods' can't-tell, where no numeric search follows, is an answer like any

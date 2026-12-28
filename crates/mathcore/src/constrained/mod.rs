@@ -2,5 +2,6 @@
 
 pub(crate) mod curves;
 pub(crate) mod exact;
+pub(crate) mod measured;
 pub(crate) mod numeric;
 pub(crate) mod space;

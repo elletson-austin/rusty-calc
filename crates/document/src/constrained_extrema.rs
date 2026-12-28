@@ -12,16 +12,17 @@
 //! `(x, y, z) = (…), f = 1, λ = 0.5: max`. No `extrema on` line draws these.
 
 use mathcore::{
-    ConstrainedExtrema, ConstrainedKind, ConstrainedSurface, ConstrainedVolume, CurveShape, Equation,
-    ExactConstrained, ExactConstrainedOutcome, ExactConstrainedSpace, MAX_CONSTRAINED_POINTS, Verdict,
-    constrained_word, curve_of_extrema, parse_equation_with, split_tuple,
+    ConstrainedExtrema, ConstrainedKind, ConstrainedSurface, ConstrainedVolume, CurveShape, Definitions,
+    Equation, ExactConstrained, ExactConstrainedOutcome, ExactConstrainedSpace, MAX_CONSTRAINED_POINTS, Told,
+    ToldPoints, Verdict, constrained_word, curve_of_extrema, parse_equation_with, split_tuple,
 };
 
 use crate::actions::{Level, Message, Outcome, fail};
-use crate::critical_points::answered;
+use crate::critical_points::{answered, f_of};
 use crate::document::Document;
 use crate::format::format_g;
 use crate::function_shortcut::function_row;
+use crate::held::{told_number, told_word, untold, unvalued};
 use crate::plot::MAX_PLOT_COST;
 use crate::points_list::{Cell, PointList, exact_row, exact_value, line, words, xyz};
 use crate::space_search::{box_words, kind_words, value_name};
@@ -50,7 +51,7 @@ pub(crate) fn check_cost(search: &ConstrainedSurface) -> mathcore::Result<()> {
 #[must_use]
 pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
     match read_volume(doc, text) {
-        Ok(Some((search, name))) => return in_space(doc, &search, &name),
+        Ok(Some((search, name))) => return in_space(doc, &search, &name, text),
         Ok(None) => {}
         Err(why) => return fail(doc, why),
     }
@@ -88,10 +89,17 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
         format_g(y.0, DIGITS),
         format_g(y.1, DIGITS)
     );
-    let mut lines = point_lines(&surface, &found, [a.name(), b.name()]);
+    let told = match search.told(&surface.text, doc.resolved(), &found, x, y) {
+        Ok(told) => told,
+        Err(e) => return fail(doc, e.to_string()),
+    };
+    let mut lines = point_lines(&surface, &found, [a.name(), b.name()], told.as_ref());
     let none = found.points.is_empty() && found.singular.is_empty();
-    let curve = (!found.curves.is_empty())
+    let mut curve = (!found.curves.is_empty())
         .then(|| curve_of_extrema(&surface.output.to_string(), &found.curves, CurveShape::Curve, none));
+    if told.is_some() {
+        curve = curve.map(unvalued);
+    }
     let header = match &curve {
         Some(why) if none => format!("can't tell: {why}, on {} in {range}", search.constraint),
         None if none => format!("no extrema found on {} in {range}", search.constraint),
@@ -107,9 +115,10 @@ pub fn extrema(doc: &Document, text: &str) -> Outcome<Option<String>> {
 
 /// `extrema(f, g = c)` in three variables: one line per point, as for a surface but over a
 /// box; `name` names f's value.
-fn in_space(doc: &Document, search: &ConstrainedVolume, name: &str) -> Outcome<Option<String>> {
+fn in_space(doc: &Document, search: &ConstrainedVolume, name: &str, text: &str) -> Outcome<Option<String>> {
     let ranges = doc.window().bounds;
-    match space_list(search, name, ranges) {
+    let f = f_of(text, "extrema");
+    match space_list(search, name, ranges, &f, doc.resolved()) {
         Ok(list) => answered(doc, &list),
         Err(why) => fail(doc, why),
     }
@@ -121,6 +130,8 @@ pub(crate) fn space_list(
     search: &ConstrainedVolume,
     name: &str,
     ranges: [(f64, f64); 3],
+    f: &str,
+    defs: &Definitions,
 ) -> Result<PointList, String> {
     let list = |header: String, rows: Vec<Vec<Cell>>| Ok(PointList { header, rows, searched: false });
     let on = &search.constraint;
@@ -143,8 +154,12 @@ pub(crate) fn space_list(
     let found = search.find(ranges).map_err(|e| e.to_string())?;
     let range = format!("{}, approximate", box_words(ranges));
     let none = found.points.is_empty() && found.singular.is_empty();
-    let curve = (!found.curves.is_empty())
+    let told = search.told(f, defs, &found).map_err(|e| e.to_string())?;
+    let mut curve = (!found.curves.is_empty())
         .then(|| curve_of_extrema(name, &found.curves, CurveShape::CurveOrSurface, none));
+    if told.is_some() {
+        curve = curve.map(unvalued);
+    }
     let header = if let Some(why) = curve.as_ref().filter(|_| none) {
         format!("can't tell: {why}, on {on} in {range}")
     } else if none {
@@ -153,25 +168,49 @@ pub(crate) fn space_list(
         format!("extrema on {on} found in {range}:")
     };
     let number = |v: f64| words(format_g(v, DIGITS));
-    let at = |p: [f64; 3]| [xyz(), Cell::Relation('≈'), Cell::Tuple(p.map(number).to_vec())];
-    let value = |v: f64| [words(", "), Cell::Name(name.to_string()), Cell::Relation('≈'), number(v)];
-    let mut rows: Vec<Vec<Cell>> = found
-        .points
-        .iter()
-        .map(|p| {
-            let mut row = at(p.at).to_vec();
-            row.extend(value(p.value));
-            row.extend([words(", λ"), Cell::Relation('≈'), number(p.lambda)]);
-            row.push(words(format!(": {}", constrained_word(&p.verdict))));
-            row
-        })
-        .collect();
-    rows.extend(found.singular.iter().map(|&(p, v)| {
-        let mut row = at(p).to_vec();
+    let at = |p: Vec<Cell>| vec![xyz(), Cell::Relation('≈'), Cell::Tuple(p)];
+    let value = |v: Cell| [words(", "), Cell::Name(name.to_string()), Cell::Relation('≈'), v];
+    let regular = |p: Vec<Cell>, v: Cell, lambda: Cell, word: String| {
+        let mut row = at(p);
         row.extend(value(v));
-        row.push(words(": singular point of the constraint (its gradient is 0)"));
+        row.extend([words(", λ"), Cell::Relation('≈'), lambda]);
+        row.push(words(format!(": {word}")));
         row
-    }));
+    };
+    let singular = |p: Vec<Cell>, v: Cell| {
+        let mut row = at(p);
+        row.extend(value(v));
+        row.push(words(format!(": {SINGULAR}")));
+        row
+    };
+    let told_at = |p: &Told| p.at.iter().map(|&v| words(told_number(v))).collect::<Vec<_>>();
+    let mut rows: Vec<Vec<Cell>> = match &told {
+        Some(told) => {
+            let points = told.points.iter().zip(&found.points).map(|(point, p)| match point {
+                Ok(point) => regular(
+                    told_at(point),
+                    words(told_number(point.value)),
+                    words(told_number(point.lambda)),
+                    told_word(point, constrained_word(&p.verdict)),
+                ),
+                Err(why) => vec![words(untold(why))],
+            });
+            let flat = told.singular.iter().map(|point| match point {
+                Ok(point) => singular(told_at(point), words(told_number(point.value))),
+                Err(why) => vec![words(untold(why))],
+            });
+            points.chain(flat).collect()
+        }
+        None => {
+            let points = found.points.iter().map(|p| {
+                let word = constrained_word(&p.verdict).to_string();
+                regular(p.at.map(number).to_vec(), number(p.value), number(p.lambda), word)
+            });
+            let flat = found.singular.iter().map(|&(p, v)| singular(p.map(number).to_vec(), number(v)));
+            points.chain(flat).collect()
+        }
+    };
+    rows.dedup();
     if let Some(why) = curve.filter(|_| !none) {
         rows.push(vec![words(format!("can't tell: {why}"))]);
     }
@@ -182,6 +221,9 @@ pub(crate) fn space_list(
     }
     Ok(PointList { header, rows, searched: true })
 }
+
+/// What a singular point of the constraint is said to be.
+const SINGULAR: &str = "singular point of the constraint (its gradient is 0)";
 
 /// One row per exact point in space, as `exact_lines`.
 fn space_rows(found: &ExactConstrainedSpace, name: &str) -> Vec<Vec<Cell>> {
@@ -231,31 +273,47 @@ fn exact_lines(surface: &Equation, found: &ExactConstrained, names: [&str; 2]) -
 
 /// One line per point: `(x, y) ≈ (1, 1), z ≈ 2, λ ≈ 0.5: max`; then the singular points of
 /// the constraint, then a line saying so if more were found than are kept.
-fn point_lines(surface: &Equation, found: &ConstrainedExtrema, names: [&str; 2]) -> Vec<String> {
+fn point_lines(
+    surface: &Equation,
+    found: &ConstrainedExtrema,
+    names: [&str; 2],
+    told: Option<&ToldPoints>,
+) -> Vec<String> {
     let number = |v: f64| format_g(v, DIGITS);
-    let at = |p: [f64; 2]| format!("({}, {}) ≈ ({}, {})", names[0], names[1], number(p[0]), number(p[1]));
-    let mut lines: Vec<String> = found
-        .points
-        .iter()
-        .map(|p| {
-            format!(
-                "{}, {} ≈ {}, λ ≈ {}: {}",
-                at(p.at),
-                surface.output,
-                number(p.value),
-                number(p.lambda),
-                constrained_word(&p.verdict)
-            )
-        })
-        .collect();
-    lines.extend(found.singular.iter().map(|p| {
-        format!(
-            "{}, {} ≈ {}: singular point of the constraint (its gradient is 0)",
-            at(p.at),
-            surface.output,
-            number(p.value)
-        )
-    }));
+    let at = |a: String, b: String| format!("({}, {}) ≈ ({a}, {b})", names[0], names[1]);
+    let plain_at = |p: [f64; 2]| at(number(p[0]), number(p[1]));
+    let told_at = |p: &Told| at(told_number(p.at[0]), told_number(p.at[1]));
+    let regular = |at: String, value: String, lambda: String, word: String| {
+        format!("{at}, {} ≈ {value}, λ ≈ {lambda}: {word}", surface.output)
+    };
+    let singular = |at: String, value: String| format!("{at}, {} ≈ {value}: {SINGULAR}", surface.output);
+    let mut lines: Vec<String> = match told {
+        Some(told) => {
+            let points = told.points.iter().zip(&found.points).map(|(point, p)| match point {
+                Ok(point) => regular(
+                    told_at(point),
+                    told_number(point.value),
+                    told_number(point.lambda),
+                    told_word(point, constrained_word(&p.verdict)),
+                ),
+                Err(why) => untold(why),
+            });
+            let flat = told.singular.iter().map(|point| match point {
+                Ok(point) => singular(told_at(point), told_number(point.value)),
+                Err(why) => untold(why),
+            });
+            points.chain(flat).collect()
+        }
+        None => {
+            let points = found.points.iter().map(|p| {
+                let word = constrained_word(&p.verdict).to_string();
+                regular(plain_at(p.at), number(p.value), number(p.lambda), word)
+            });
+            let flat = found.singular.iter().map(|p| singular(plain_at(p.at), number(p.value)));
+            points.chain(flat).collect()
+        }
+    };
+    lines.dedup();
     if found.truncated {
         lines.push(format!(
             "more than {MAX_CONSTRAINED_POINTS} found: these are the first {MAX_CONSTRAINED_POINTS}"
