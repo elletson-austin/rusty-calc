@@ -374,7 +374,6 @@ fn by_undoing(
     difference: &Expr,
     conditions: &[Condition],
 ) -> Result<Option<Solutions>> {
-    let mut solutions = Solutions::none(x);
     let found = match isolate(lhs, rhs, x)? {
         Some(found) => found,
         None => {
@@ -385,6 +384,21 @@ fn by_undoing(
             found
         }
     };
+    if let Some(solutions) = undone(found, x, conditions)? {
+        return Ok(Some(solutions));
+    }
+    // every root fell to a condition of its own, decided once simplified (asin(−1)² < π/2
+    // is π²/4 < π/2): the simplified sides say it on the way, in the words it has there
+    let (left, right) = (simplify(lhs), simplify(rhs));
+    let Some(mut found) = isolate(&left.expr, &right.expr, x)? else { return Ok(None) };
+    found.guards.extend(left.guards.into_iter().chain(right.guards));
+    undone(found, x, conditions)
+}
+
+/// The answer from what undoing found; `None` when every root fell to a condition of its own
+/// that simplifying decided.
+fn undone(found: Isolated, x: &str, conditions: &[Condition]) -> Result<Option<Solutions>> {
+    let mut solutions = Solutions::none(x);
     let mut constant = Vec::new();
     for condition in conditions {
         if condition.exprs().iter().any(|e| free_vars(e).contains(x)) {

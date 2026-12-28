@@ -1109,3 +1109,19 @@ fn a_parameter_as_a_factor_is_a_condition_and_a_case() {
     let none = said("a*sqrt(x)*(ln(x)^2 + 1) = 0, x");
     assert!(none.contains("{a ≠ 0}") && none.contains("for a = 0"), "{none}");
 }
+
+/// A constant is written as it's worked out or not: the same answer.
+#[test]
+fn a_constant_that_simplifies_is_the_number_it_is() {
+    for (written, plain) in [
+        ("asin(-1)^2 = atan(9*x), x", "pi^2/4 = atan(9*x), x"),
+        ("asin(1)^2 = asin(x), x", "pi^2/4 = asin(x), x"),
+        ("e^x = asin(-1), x", "e^x = -pi/2, x"),
+        ("sqrt(x) = asin(-1), x", "sqrt(x) = -pi/2, x"),
+        ("sin(x) = acos(-1), x", "sin(x) = pi, x"),
+        ("atan(x) = asin(1)/2, x", "atan(x) = pi/4, x"),
+    ] {
+        assert_eq!(solve(written).unwrap().to_string(), solve(plain).unwrap().to_string(), "{written}");
+    }
+    assert_eq!(solve("asin(-1)^2 = atan(9*x), x").unwrap().to_string(), "no solutions");
+}
