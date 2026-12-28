@@ -109,9 +109,7 @@ fn conditions_are_decided_at_complex_roots() {
 #[test]
 fn i_is_not_an_unknown() {
     assert!(refused("i^2 = 1, i").contains("variable name"), "{}", refused("i^2 = 1, i"));
-    // not a polynomial with rational coefficients; undone (C4d), x = ±√i needs i ≥ 0,
-    // which fails: i has no order
-    assert_eq!(solved("x^2 = i, x"), "no real solutions");
+    // a quadratic with complex numbers: its roots are listed in ℂ; a cube's aren't
     assert_eq!(solved("x^3 = i, x"), "no real solutions");
 }
 
@@ -889,5 +887,44 @@ fn a_range_written_in_the_call_cuts_an_exact_answer() {
         ("x = x, x, 0, 1", "every x {0 ≤ x ≤ 1}"),
     ] {
         assert_eq!(said(args), answer, "solve({args})");
+    }
+}
+
+#[test]
+fn a_quadratic_with_complex_numbers_lists_its_roots_in_complex_numbers() {
+    let defs = Definitions::new(&[parse_definition("c = -0.8 + 0.156i").unwrap()]).unwrap();
+    assert_eq!(
+        solve_with("solve(x^2 = c, x)", &defs).unwrap().to_string(),
+        "no real solutions; in ℂ: x = -sqrt((sqrt(41521) - 200)/500) - sqrt((sqrt(41521) + 200)/500)*i \
+         ≈ -0.0867989 - 0.898629i or x = sqrt((sqrt(41521) - 200)/500) + sqrt((sqrt(41521) + 200)/500)*i \
+         ≈ 0.0867989 + 0.898629i"
+    );
+    let said =
+        |args: &str| solve_with(&format!("solve({args})"), &Definitions::default()).expect(args).to_string();
+    for (args, roots) in [
+        ("x^2 = i, x", "-sqrt(2)/2 - sqrt(2)/2*i or x = sqrt(2)/2 + sqrt(2)/2*i"),
+        ("x^2 = -4i, x", "-sqrt(2) + sqrt(2)*i or x = sqrt(2) - sqrt(2)*i"),
+        ("x^2 = -3 - 4i, x", "-1 + 2*i or x = 1 - 2*i"),
+        ("x^2 = (1 + i)^2, x", "-1 - i or x = 1 + i"),
+        ("x^2 - 2i*x - 1 = 0, x", "i"),
+    ] {
+        assert_eq!(said(args), format!("no real solutions; in ℂ: x = {roots}"), "solve({args})");
+    }
+    // a real root among them is listed as one
+    assert_eq!(said("x^2 = i*x, x"), "x = 0; in ℂ also: x = i");
+    assert_eq!(said("i*x^2 = i, x"), "x = -1 or x = 1");
+    // none of them lies in a real range
+    assert_eq!(said("x^2 = i, x, -5, 5"), "no roots in -5 ≤ x ≤ 5");
+    // the roots put back make the equation hold: x² and the linear term, as numbers
+    for args in ["x^2 = i", "x^2 + x = i", "x^2 - 2x + i = 0", "2x^2 + 2i*x = 3", "(x + 1)^2 = i"] {
+        let found = solve(&format!("{args}, x")).unwrap();
+        let (lhs, rhs) = args.split_once('=').unwrap();
+        let difference = p(&format!("({lhs}) - ({rhs})"));
+        assert_eq!(found.roots.len() + found.non_real.len(), 2, "{args}");
+        for root in &found.non_real {
+            let at_root = substitute(&difference, "x", root).unwrap();
+            let value = mathcore::compile_complex(&at_root, &[]).unwrap().eval(&[]);
+            assert!(value.re.hypot(value.im) < 1e-12, "{args}: {root} gives {value:?}");
+        }
     }
 }

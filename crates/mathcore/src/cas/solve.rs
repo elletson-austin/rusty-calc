@@ -43,6 +43,7 @@ use crate::cas::one_function::by_one_function;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve_cases::{Case, equation_cases};
+use crate::cas::solve_complex::complex_quadratic;
 use crate::cas::solve_parameters::high_degree;
 use crate::exact::{Integer, Rational};
 use crate::lang::cause::{Cause, SearchedRange};
@@ -181,6 +182,10 @@ fn solve_as(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher, split: bool) -> Sto
     }
     let unknown = Canon::of(&Expr::var(x)).expect("a variable has a canonical form");
     let Some(p) = Poly::of(&top, &unknown) else {
+        // a quadratic with complex numbers for coefficients has its roots in ℂ listed
+        if let Some(found) = complex_quadratic(&top, &unknown, x, &conditions)? {
+            return Ok(found);
+        }
         if let Some(undone) = by_undoing(lhs, rhs, x, &difference, &conditions)? {
             return Ok(undone);
         }
