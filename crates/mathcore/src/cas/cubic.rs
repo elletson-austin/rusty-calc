@@ -19,7 +19,8 @@
 
 use crate::cas::isolate::{acos_of, multiple_of_pi, pi_times};
 use crate::cas::poly::Poly;
-use crate::cas::solve::{Listed, Root};
+use crate::cas::solve::Listed;
+use crate::cas::solve_roots::Root;
 use crate::exact::{Integer, Rational};
 use crate::lang::expr::{BinOp, Constant, Expr, Func};
 use crate::lang::number::Number;

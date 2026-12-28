@@ -41,6 +41,7 @@ pub(crate) mod solve_complex;
 pub(crate) mod solve_methods;
 pub(crate) mod solve_parameters;
 pub(crate) mod solve_range;
+pub(crate) mod solve_roots;
 pub(crate) mod stationary;
 pub(crate) mod sums;
 pub(crate) mod system;

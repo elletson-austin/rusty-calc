@@ -6379,3 +6379,113 @@ proptest_divided! { 16;
         }
     }
 }
+
+// ---- solve: a written range, and the newer ways (c4-solving.md) ----
+
+/// `solve(text)`, printed.
+fn solve_text(text: &str) -> String {
+    mathcore::solve_with(text, &Definitions::default()).unwrap().to_string()
+}
+
+proptest_divided! { 16;
+    /// The roots listed in a written range are the planted ones in it, the ends counting.
+    #[test]
+    fn a_written_range_keeps_exactly_the_roots_in_it(
+        roots in prop::collection::btree_set(-9i64..10, 1..4),
+        lo in -10i64..10,
+        width in 1i64..12,
+    ) {
+        let product: Vec<String> = roots.iter().map(|r| format!("(x - ({r}))")).collect();
+        let hi = lo + width;
+        let said = solve_text(&format!("solve({} = 0, x, {lo}, {hi})", product.join("*")));
+        let inside: Vec<String> =
+            roots.iter().filter(|r| (lo..=hi).contains(r)).map(|r| format!("x = {r}")).collect();
+        let expected = if inside.is_empty() {
+            format!("no roots in {lo} ≤ x ≤ {hi}")
+        } else {
+            inside.join(" or ")
+        };
+        prop_assert_eq!(said, expected);
+    }
+
+    /// A family's members in a range: as many as a count by numbers finds, each once.
+    #[test]
+    fn a_family_in_a_range_gives_each_member_once(k in 1i64..6, lo in -5i64..5, width in 1i64..8) {
+        let hi = lo + width;
+        let said = solve_text(&format!("solve(sin({k}*x) = 0, x, {lo}, {hi})"));
+        // πn/k in [lo, hi]; π is irrational, so only n = 0 sits on an end
+        let count = (-200i64..=200)
+            .filter(|&n| {
+                let x = std::f64::consts::PI * n as f64 / k as f64;
+                (lo as f64..=hi as f64).contains(&x)
+            })
+            .count();
+        let listed = if said.starts_with("no roots") { 0 } else { said.split(" or ").count() };
+        prop_assert_eq!(listed, count, "{}", said);
+    }
+
+    /// A sum that rises has the planted root and no other.
+    #[test]
+    fn a_rising_sum_gives_its_planted_root(a in 2i64..6, b in 2i64..6, n in 0u32..4) {
+        let d = a.pow(n) + b.pow(n);
+        // one base written two ways is a polynomial in a power, which has its own method
+        prop_assert_eq!(solve_text(&format!("solve({a}^x + {b}^x = {d}, x)")), format!("x = {n}"));
+    }
+
+    /// ln(x) + ln(x + k) = ln(p·(p + k)) has x = p: the other root of the product is negative.
+    #[test]
+    fn gathered_logs_give_the_planted_root(p in 1i64..20, k in 1i64..20) {
+        let said = solve_text(&format!("solve(ln(x) + ln(x + {k}) = ln({}), x)", p * (p + k)));
+        prop_assert_eq!(said, format!("x = {p}"));
+    }
+
+    /// |x − a| = m·x + c against the two lines, each on its own side of a.
+    #[test]
+    fn absolute_values_split_by_sign(a in -9i64..10, m in 2i64..6, c in -30i64..31) {
+        let said = solve_text(&format!("solve(abs(x - ({a})) = {m}*x + ({c}), x)"));
+        // x ≥ a: x − a = mx + c; x < a: a − x = mx + c
+        let right = Rational::new(i128::from(-a - c), i128::from(m - 1)).unwrap();
+        let left = Rational::new(i128::from(a - c), i128::from(m + 1)).unwrap();
+        let end = Rational::integer(i128::from(a));
+        let mut roots = Vec::new();
+        if left < end {
+            roots.push(left);
+        }
+        if right >= end {
+            roots.push(right);
+        }
+        roots.sort();
+        let found = mathcore::solve_with(
+            &format!("solve(abs(x - ({a})) = {m}*x + ({c}), x)"),
+            &Definitions::default(),
+        );
+        let values: Vec<Rational> = match common::equation_of(&found, "x") {
+            Some(s) => s.roots.iter().map(|r| Canon::of(r).unwrap().to_expr().unwrap()).map(|r| {
+                match simplify(&r).expr {
+                    Expr::Num(Number::Exact(q)) => q,
+                    other => panic!("{other} from {said}"),
+                }
+            }).collect(),
+            None => Vec::new(),
+        };
+        prop_assert_eq!(values, roots, "{}", said);
+    }
+
+    /// The roots a complex quadratic lists make it hold.
+    #[test]
+    fn complex_quadratic_roots_hold(
+        (a, b, c, d) in (-9i64..10, -9i64..10, -9i64..10, -9i64..10),
+    ) {
+        prop_assume!(b != 0 || d != 0);
+        let equation = format!("x^2 + ({a} + ({b})*i)*x + ({c} + ({d})*i)");
+        let found = mathcore::solve_with(&format!("solve({equation} = 0, x)"), &Definitions::default());
+        let solutions = common::equation_of(&found, "x").expect("a quadratic has roots");
+        let listed: Vec<&Expr> = solutions.roots.iter().chain(&solutions.non_real).collect();
+        prop_assert!(!listed.is_empty() && listed.len() <= 2);
+        for root in listed {
+            let at_root = mathcore::substitute(&parse(&equation).unwrap(), "x", root).unwrap();
+            let value = mathcore::compile_complex(&at_root, &[]).unwrap().eval(&[]);
+            prop_assert!(value.re.hypot(value.im) < 1e-9, "{}: {} gives {:?}", equation, root, value);
+        }
+    }
+}

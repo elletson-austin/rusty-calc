@@ -1191,3 +1191,18 @@ ln(x^2)).
 **Tests:** `tests/solve.rs` (the last six tests), the properties from
 `solve_finds_planted_roots_in_powers_of_two` on (each listed root and family holds, and a
 scan of [−7, 7] finds none missing), `stress.rs`'s `what_c4n_left_is_bounded`.
+
+## Round 32's solve, as built (2026-12-27)
+
+**A polynomial in one function was a chain.** `sin(12x)^5 + cos(x) = 0` (C4n's stress test) overflowed 1 MB on Windows: `InT::polynomial` added hundreds of terms left to right, one level each. `balanced_sum` (`one_function.rs`) adds them as a shallow tree: 1040 KB needed before, 197 KB after. Anything built from a list of terms should be added this way.
+
+**A range on an exact answer** (`cas/solve_range.rs`). Only a range written in the call cuts; the view cuts nothing. Ends are exact expressions, an end counts, and membership is `decided`; what can't be decided stays as `{lo ≤ r ≤ hi}`. A family offset + period·n with numbers for both gives its members (n from intervals, so every other n is proven outside), at most `MAX_CASES` = 64; a longer list, a parameter, or n not linear (`±sqrt(πn)`) stays a family under the range. Roots in ℂ are dropped. Nothing left is `no roots in 0 ≤ x ≤ 1`.
+
+**A complex quadratic** (`cas/solve_complex.rs`): constant coefficients, one not real, x = h ± sqrt(w) with sqrt(p + qi) in real roots. Before, `x^2 = i` said "no real solutions" and `x^2 + x = i` "no solutions", which was false. Cubes and higher with a complex number are as before.
+
+**Logs, absolute values and monotone sums** (`cas/solve_methods.rs`), each listing every root or claiming nothing:
+- Σ qₖ·ln(uₖ) + numbers = 0, two or more logs of x, fractions qₖ: Π uₖ^(M·qₖ) = e^(−M·d), with every uₖ > 0 checked at each root; ln of a number is one more factor. No log inside a log.
+- |u| with x in it, at most 3 different ones, not nested: each sign solved, each root kept where its signs hold. A choice where every x solves beside another root can't be listed (`abs(x) + abs(x − 2) = 2`): no claim.
+- a sum whose terms with x all rise or all fall (x^odd, ln and sqrt of a line, b^(line)) has one root at most; 0, ±1…±10, a few fractions, e and 1/e are tried exactly. Found: the answer. Not: the refusal or numeric search, as before.
+
+**Guards.** tan, cot, sec and csc have real poles only, so at a number that isn't real their `defined` guard holds and is dropped. `a^x = 0` is `no real solutions {a ≠ 0}; for a = 0: every x {x > 0}`: `Solutions::nonzero` holds what must not be 0, and its zeros are cases like a root's guard. `b*a^x = 0` also needs b ≠ 0, which it did not say before.

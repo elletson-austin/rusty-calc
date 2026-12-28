@@ -10,7 +10,8 @@ use crate::cas::canon::Canon;
 use crate::cas::isolate::coefficients::coefficients_of;
 use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, simplify};
-use crate::cas::solve::{Solutions, quadratic_roots, still_open, unguarded};
+use crate::cas::solve::{Solutions, still_open, unguarded};
+use crate::cas::solve_roots::quadratic_roots;
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars, size};
@@ -90,10 +91,12 @@ fn parts(c: &Canon) -> Option<Parts> {
             }
         }
         let term = Canon::product(number, &rest)?;
-        match i {
-            0 => re.push(term),
-            1 => im.push(term),
-            _ => return None,
+        if i == 0 {
+            re.push(term);
+        } else if i == 1 {
+            im.push(term);
+        } else {
+            return None;
         }
     }
     let part = |terms: Vec<Canon>| {

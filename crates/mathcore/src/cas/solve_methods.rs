@@ -156,7 +156,7 @@ fn by_logs(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<Sol
                 }
                 logs.push((u.clone(), q));
             }
-            _ => return Ok(None),
+            [_, ..] => return Ok(None),
         }
     }
     if logs.len() < 2 || !free_vars(&constant).is_empty() {
@@ -209,12 +209,12 @@ fn by_logs(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<Sol
 
 /// q·ln(r) for a fraction q and a fraction r > 0, as (r, q).
 fn number_log(term: &Expr) -> Option<(Expr, Rational)> {
-    let (q, log) = match term {
-        Expr::Bin(BinOp::Mul, q, log) => match &**q {
-            Expr::Num(Number::Exact(q)) => (q.clone(), &**log),
-            _other => return None,
-        },
-        log => (Rational::ONE, log),
+    let (q, log) = if let Expr::Bin(BinOp::Mul, q, log) = term
+        && let Expr::Num(Number::Exact(q)) = &**q
+    {
+        (q.clone(), &**log)
+    } else {
+        (Rational::ONE, term)
     };
     let Expr::Call(Func::Ln | Func::Log, r) = log else { return None };
     let Expr::Num(Number::Exact(value)) = &**r else { return None };
