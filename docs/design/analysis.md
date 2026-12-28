@@ -328,9 +328,10 @@ Only on the failure path: an integral the rule settles costs what it did.
 - **Still seen, not proven:** that the lobes alternate and that their differences keep the
   signs (−1)ʲ, checked on the last 20. The error is an estimate.
 - **The expression** is found by compiling each integral inside no other and matching the
-  node (`bounded.rs`; `Measured` keeps the expressions for the searches). An integrand that
-  names anything but its variable isn't proven: a constant known only to within an error,
-  or a letter (the search's own x, the index of a sum around the integral).
+  node (`bounded.rs`; `Measured` keeps the expressions for the searches). The index of a sum
+  around the integral is put in at its value. An integrand that names anything else isn't
+  proven: a constant known only to within an error. (The searches refuse to differentiate an
+  integral whose integrand has their variable, before and after.)
 - **"Can't tell" now, had a value before**, all convergent: two waves in one term
   (sin t·cos t/t, sin t·sin 2t/(t + 1)), a power of a wave (sin³t/t), a g that isn't a
   monotone function (sin t/(t + sin(2t)/2 + 1)), steps and two-argument functions
