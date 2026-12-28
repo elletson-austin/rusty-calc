@@ -96,25 +96,54 @@ pub(crate) fn zero_of_a_power(top: &Canon, x: &str, conditions: &[Condition]) ->
     Ok(Some(solutions))
 }
 
-/// `left` = `right` solved for a part of another method: `None` when it isn't all of the
-/// roots as plain values (or a whole set), so nothing can be claimed from it.
-fn part(left: &Expr, right: &Expr, x: &str) -> Stopped<Option<Solutions>> {
+/// `left` = `right` solved for a part of another method, its roots that hold `checks` added
+/// to `into`; false when that isn't all of them as plain values (or a whole set), so nothing
+/// can be claimed. With a parameter in it, a part with no root left, or one dropped, may
+/// have some at special values (ln(x) = ln(a*x) at a = 1), which nothing would list.
+fn part(
+    left: &Expr,
+    right: &Expr,
+    x: &str,
+    checks: &[Condition],
+    into: &mut Solutions,
+    everywhere: &mut usize,
+) -> Stopped<bool> {
+    let difference = simplify(&Expr::bin(BinOp::Sub, left.clone(), right.clone())).expr;
+    let vars = free_vars(&difference);
+    let parameters = vars.iter().any(|v| v != x);
+    // x gone and a parameter left: an equation in the parameter, which no list of x says
+    if parameters && !vars.contains(x) {
+        return Ok(false);
+    }
     let found = match solve_plain(left, right, x) {
         Ok(found) => found,
-        Err(Stop::CantTell(_)) => return Ok(None),
+        Err(Stop::CantTell(_)) => return Ok(false),
         Err(error @ Stop::Error(_)) => return Err(error),
     };
-    Ok((found.unsolved.is_empty() && found.families.is_empty()).then_some(found))
+    if !(found.unsolved.is_empty() && found.families.is_empty() && found.nonzero.is_empty()) {
+        return Ok(false);
+    }
+    if found.everything.is_some() {
+        *everywhere += 1;
+        into.everything = Some(checks.to_vec());
+        return Ok(true);
+    }
+    let listed = found.roots.len();
+    let dropped = keep(found, x, checks, into)?;
+    Ok(!(parameters && (listed == 0 || dropped)))
 }
 
-/// The roots of `found` that are real and lie where `checks` hold, added to `into`.
-fn keep(found: Solutions, x: &str, checks: &[Condition], into: &mut Solutions) -> Result<()> {
+/// The roots of `found` that are real and lie where `checks` hold, added to `into`; whether
+/// some root didn't.
+fn keep(found: Solutions, x: &str, checks: &[Condition], into: &mut Solutions) -> Result<bool> {
+    let mut dropped = false;
     // a root that isn't real has no log and no sign: not one of these
     into.not_real |= found.not_real || !found.non_real.is_empty() || found.unlisted_non_real;
     for root in found.roots {
         let (value, mut own) = unguarded(root);
         let Some(open) = still_open(checks, x, &value, None)? else {
             into.not_real = true;
+            dropped = true;
             continue;
         };
         for condition in open {
@@ -127,7 +156,7 @@ fn keep(found: Solutions, x: &str, checks: &[Condition], into: &mut Solutions) -
             into.roots.push(root);
         }
     }
-    Ok(())
+    Ok(dropped)
 }
 
 fn compare(a: &Expr, rel: Rel) -> Condition {
@@ -190,7 +219,6 @@ fn by_logs(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<Sol
     let product = |factors: Vec<Expr>| {
         factors.into_iter().reduce(|a, b| Expr::bin(BinOp::Mul, a, b)).unwrap_or_else(|| Expr::int(1))
     };
-    let Some(found) = part(&product(left), &product(right), x)? else { return Ok(None) };
     let mut checks = conditions.to_vec();
     for u in &arguments {
         let positive = compare(u, Rel::Greater);
@@ -199,12 +227,8 @@ fn by_logs(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<Sol
         }
     }
     let mut solutions = Solutions::none(x);
-    if found.everything.is_some() {
-        solutions.everything = Some(checks);
-        return Ok(Some(solutions));
-    }
-    keep(found, x, &checks, &mut solutions)?;
-    Ok(Some(solutions))
+    let all = part(&product(left), &product(right), x, &checks, &mut solutions, &mut 0)?;
+    Ok(all.then_some(solutions))
 }
 
 /// q·ln(r) for a fraction q and a fraction r > 0, as (r, q).
@@ -283,17 +307,13 @@ fn by_signs(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<So
             terms.push(term);
         }
         let Some(equation) = Canon::sum(&terms).and_then(|sum| sum.to_expr()) else { return Ok(None) };
-        let Some(found) = part(&equation, &Expr::int(0), x)? else { return Ok(None) };
         let mut checks = conditions.to_vec();
         for (i, u) in arguments.iter().enumerate() {
             checks.push(compare(u, if negative(i) { Rel::Less } else { Rel::GreaterEq }));
         }
-        if found.everything.is_some() {
-            everywhere += 1;
-            // one choice of signs only: every x where it holds
-            solutions.everything = Some(checks);
-        } else {
-            keep(found, x, &checks, &mut solutions)?;
+        // a choice where every x solves leaves its signs as the condition on them
+        if !part(&equation, &Expr::int(0), x, &checks, &mut solutions, &mut everywhere)? {
+            return Ok(None);
         }
     }
     // every x in every choice is every x; in one of several it can't be listed beside roots

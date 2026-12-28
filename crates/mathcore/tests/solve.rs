@@ -953,6 +953,11 @@ fn logs_gathered_and_absolute_values_split_by_sign() {
     ] {
         assert_eq!(said(args), answer, "solve({args})");
     }
+    // a special value of a parameter would be lost, or x is: nothing is claimed
+    for args in ["ln(x) - ln(a*x) = 0, x", "abs(x) - x = a, x"] {
+        assert!(refused(args).contains("exactly yet"), "{args}");
+    }
+    assert_eq!(said("a*abs(x) = a, x"), "x = -1 {a ≠ 0} or x = 1 {a ≠ 0}; for a = 0: every x");
     // every x between 0 and 2, which no list says: nothing is claimed
     assert!(refused("abs(x) + abs(x - 2) = 2, x").contains("exactly yet"));
 }
