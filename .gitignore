@@ -5,3 +5,4 @@
 .vscode/
 /crates/app/tests/output/
 /.claude/worktrees/
+/.claude/check-*/

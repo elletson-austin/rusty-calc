@@ -32,6 +32,21 @@ worktree no longer fails every screenshot test.
 - Free the disk: every worktree has its own `target/` (5–19 GB each), and in round 5 the
   drive filled to 0 bytes, breaking all three agents' links. Delete `target/` in the
   `agent-*` worktrees of earlier rounds (merged; only a build cache) before spawning.
+- **Agents get a share of the machine; you get all of it** (the user's call, 2026-12-28).
+  `.claude/worktrees/.cargo/config.toml` caps each agent at 2 compile jobs and 2 test threads,
+  and puts its GPU tests on the integrated GPU (screens: 75 pass, 21 s against 19 s):
+  cargo reads the config of every parent folder, so it reaches the `agent-*` worktrees and
+  not the main checkout or your scratch worktree (`.claude/check-round`, outside that folder
+  for this reason). It's gitignored, so if it's missing (the other machine), write it before
+  spawning:
+  ```toml
+  [build]
+  jobs = 2
+
+  [env]
+  RUST_TEST_THREADS = "2"
+  WGPU_POWER_PREF = "low"
+  ```
 - Run the full gates on main once (section 6). Then failures that already exist are known before an agent reports them.
 
 ## 2. Splitting the work
@@ -85,6 +100,10 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
    - screenshot tests only if the UI or render changed
    - tests for any new math
 6. **Machine notes.**
+   - "Cargo is capped at 2 compile jobs and 2 test threads in your worktree. Never raise it
+     (no `-j`, no `--test-threads` above 2, no `CARGO_BUILD_JOBS` or `RUST_TEST_THREADS`),
+     and run one cargo command at a time. GPU tests run on the integrated GPU: leave
+     `WGPU_POWER_PREF` alone, and leave timings on the discrete GPU to the coordinator."
    - `python3` is here and is the tidy way to do a multi-file edit; it was not on the
      Windows machine this skill was written on, where several notes below come from.
    - Bash heredocs mangle Rust, so use Write/Edit.
@@ -141,8 +160,8 @@ The expensive checks run **once per round**, on everything combined, and only he
 
 ```
 R=$(git rev-parse --show-toplevel)   # from the main checkout, not a worktree
-git -C $R worktree add --detach .claude/worktrees/check-round main
-mkdir -p .claude/worktrees/check-round/crates/app/tests/output   # gitignored; screenshots fail without it
+git -C $R worktree add --detach .claude/check-round main   # not under worktrees/: the agents' cargo caps apply there
+mkdir -p .claude/check-round/crates/app/tests/output   # gitignored; screenshots fail without it
 # in that worktree, for each reviewed branch in the announced order:
 git cherry-pick <branch>      # or git merge --ff-only for the first, if based on main
 cargo clippy --all-targets --all-features -- -D warnings 2>&1 | tail -1 && cargo test 2>&1 | grep -E "^error|FAILED|panicked"
