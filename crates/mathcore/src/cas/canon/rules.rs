@@ -102,7 +102,39 @@ fn trig_at_textbook_angle(f: Func, arg: &Canon) -> Option<Canon> {
         Func::Cot => (cos, sin),
         Func::Sec => (one, cos),
         Func::Csc => (one, sin),
-        _ => return None,
+        Func::Asin
+        | Func::Acos
+        | Func::Atan
+        | Func::Sinh
+        | Func::Cosh
+        | Func::Tanh
+        | Func::Asinh
+        | Func::Acosh
+        | Func::Atanh
+        | Func::Asec
+        | Func::Acsc
+        | Func::Acot
+        | Func::Sech
+        | Func::Csch
+        | Func::Coth
+        | Func::Asech
+        | Func::Acsch
+        | Func::Acoth
+        | Func::Exp
+        | Func::Log
+        | Func::Ln
+        | Func::Sqrt
+        | Func::Cbrt
+        | Func::Abs
+        | Func::Floor
+        | Func::Ceil
+        | Func::Sign
+        | Func::Gamma
+        | Func::Lgamma
+        | Func::Digamma
+        | Func::Factorial
+        | Func::Erf
+        | Func::Erfc => return None,
     };
     if bottom.0.is_zero() {
         return None;
