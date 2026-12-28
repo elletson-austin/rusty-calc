@@ -110,7 +110,7 @@ fn what_a_row_over_points_refuses() {
     assert_eq!(error("z -> z^2", "0 steps 5 colormap"), "one start has no picture to color");
     assert_eq!(
         error("x -> r*x*(1 - x) {|x| <= 2}", "0.5 steps 5 colormap"),
-        "a picture needs points in ℂ: grid(a, b, n) with complex corners"
+        "colormap colors a picture, over points in ℂ; over r's real points a run draws dots (r, x): leave colormap out"
     );
     assert_eq!(error("z -> z^2 + c {z <= 2}", "0 steps 5 colormap"), "ℂ has no order: use |z|");
     assert_eq!(error("z -> z^2 + i {z <= 2}", "0 steps 5"), "ℂ has no order: use |z|");
