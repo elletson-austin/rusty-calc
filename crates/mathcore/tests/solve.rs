@@ -383,9 +383,11 @@ fn negative_powers_are_undone_through_the_reciprocal() {
 #[test]
 fn bases_that_cant_be_undone() {
     // a^x = b needs a > 0 and a ≠ 1
-    for args in ["(-2)^x = 3, x", "1^x = 3, x", "0^x = 3, x", "x^x = 4, x"] {
+    for args in ["(-2)^x = 3, x", "0^x = 3, x", "x^x = 4, x"] {
         assert!(refused(args).contains("exactly yet"), "{args}: {}", refused(args));
     }
+    // 1^x is 1
+    assert_eq!(solved_text("1^x = 3, x"), "no solutions");
     assert_eq!(undone("(1/2)^x = 8, x"), "x = -3");
     assert_eq!(undone("3^x = 1/9, x"), "x = -2");
 }

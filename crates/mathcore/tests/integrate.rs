@@ -1576,3 +1576,10 @@ fn a_polynomial_times_a_power_of_an_inverse_function() {
         }
     }
 }
+
+/// It was `1^x/0`: an exponential with ln 1 under it.
+#[test]
+fn an_integral_of_one_to_a_power() {
+    assert_eq!(integral("1^x"), "x");
+    assert_eq!(integral("x*1^(2*x)"), "x^2/2");
+}

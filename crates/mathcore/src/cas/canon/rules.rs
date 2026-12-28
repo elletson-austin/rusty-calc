@@ -221,8 +221,7 @@ pub(super) fn power_of_a_positive_power(base: &Canon, v: &Canon) -> Option<Canon
                     return power((**u).clone(), multiplied_out(scale(times(k)?, &half)?)?);
                 }
                 // k is 1: a base known positive has its whole powers in the exponent
-                // not 1^u, which the integrator would read as an exponential: ln 1 = 0
-                Atom::Pow(b, u) if k == 1 && known_positive(b) && is_real(u) && !is_one(b) => {
+                Atom::Pow(b, u) if k == 1 && known_positive(b) && is_real(u) => {
                     return power((**b).clone(), multiplied_out(multiply((**u).clone(), v.clone())?)?);
                 }
                 Atom::Const(_)
@@ -262,8 +261,9 @@ pub(super) fn power_of_a_positive_power(base: &Canon, v: &Canon) -> Option<Canon
     Some(result)
 }
 
-fn is_one(c: &Canon) -> bool {
-    c.as_number().is_some_and(|n| n.is_int(1))
+/// Exactly 1: a number that only rounds to it isn't.
+pub(super) fn is_one(c: &Canon) -> bool {
+    matches!(c.as_number(), Some(Number::Exact(q)) if q == Rational::ONE)
 }
 
 /// b and u, when `a` is bᵘ for a number b > 0 and a real u (√b is b^(1/2)).
@@ -303,7 +303,7 @@ fn multiplied_out(e: Canon) -> Option<Canon> {
 }
 
 /// Whether there's no i or inf anywhere inside: a letter is a real number.
-fn is_real(c: &Canon) -> bool {
+pub(super) fn is_real(c: &Canon) -> bool {
     // a list in place of recursion: a tree can be `MAX_DEPTH` deep
     let mut left = vec![c];
     while let Some(c) = left.pop() {

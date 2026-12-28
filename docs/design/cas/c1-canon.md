@@ -398,8 +398,9 @@ A number that isn't squarefree takes a root only for a number exponent. Checked 
 it. The exponent is multiplied out ((x + 1)/3 is x/3 + 1/3), as adding to it would. A base
 of unknown sign keeps its form and guards (`sqrt(x^2)`), as does an exponent with i in it.
 A root also comes off a product that all comes out (`sqrt(4*e^2)` is 2e; `sqrt(2*e^2)`
-stays). Not 1ˣ: `sqrt(1^x)` stays, since the integrator takes 1^(x/2) for an exponential and
-divides by ln 1.
+stays). 1ᵘ is 1 for real u (exactly 1, not `approx(1)`): the integrator took 1ˣ for an
+exponential and divided by ln 1. A letter is a real number here, so a complex constant held
+by its name is never simplified (`Definitions::uses_complex_uncertain`).
 
 **A number that's a power of a smaller one** (`power_of_a_perfect_power`, numbers to 128
 bits): 8^(1/6) is `sqrt(2)`, 4^(1/3) is 2^(2/3), for a number exponent. 4^x stays. With

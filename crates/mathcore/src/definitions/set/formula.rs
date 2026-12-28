@@ -88,7 +88,9 @@ impl Definitions {
                 return Ok(Some(rounded(&centre, &numbers, &off, &mut index, most)));
             }
         }
-        self.rounded_in_place(&finish(held), most).map(Some)
+        // a complex constant's letter would be simplified as a real number
+        let tidied = if self.uses_complex_uncertain(held) { held.clone() } else { finish(held) };
+        self.rounded_in_place(&tidied, most).map(Some)
     }
 
     /// `expr` with each largest part that is in uncertain constants alone replaced by its

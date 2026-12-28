@@ -663,8 +663,6 @@ fn a_root_of_a_positive_power_comes_down() {
         ("sqrt((pi + 1)^2)", "sqrt((pi + 1)^2)"),
         ("sqrt(2*e^2)", "sqrt(2*e^2)"),
         ("(e^(i*x))^y", "(e^(i*x))^y"),
-        // 1^x isn't made an exponential of another exponent (the integrator divides by ln 1)
-        ("sqrt(1^x)", "sqrt(1^x)"),
     ] {
         assert_eq!(s(written), result, "{written}");
     }
@@ -688,6 +686,21 @@ fn inverse_trig_at_textbook_values() {
         ("atan(2)", "atan(2)"),
         ("asin(2)", "asin(2)"),
         ("asin(approx(0.5))", "asin(approx(0.5))"),
+    ] {
+        assert_eq!(s(written), result, "{written}");
+    }
+}
+
+#[test]
+fn one_to_any_real_power_is_one() {
+    for (written, result) in [
+        ("1^x", "1"),
+        ("sqrt(1^x)", "1"),
+        ("(3/3)^(x/2) + y", "y + 1"),
+        ("1^(1/x)", "1 {x ≠ 0}"),
+        // a power of i is several numbers, and approx(1) only rounds to 1
+        ("1^(i*x)", "1^(i*x)"),
+        ("approx(1)^x", "approx(1)^x"),
     ] {
         assert_eq!(s(written), result, "{written}");
     }

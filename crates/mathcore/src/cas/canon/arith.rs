@@ -321,6 +321,11 @@ pub(super) fn power(base: Canon, exponent: Canon) -> Option<Canon> {
         if let Some(sign) = half_power(&exponent) {
             return power(call(Func::Sqrt, Box::new(base)), number(Number::int(sign)));
         }
+        // 1ᵘ is 1 for every real u (what u itself needs stays a guard); left as a power, the
+        // integrator read an exponential with ln 1 = 0 under it
+        if is_one(&base) && is_real(&exponent) {
+            return Some(base);
+        }
         if let Some(value) = power_of_a_positive_power(&base, &exponent)
             .or_else(|| power_of_a_perfect_power(&base, &exponent.exact_number()?))
         {

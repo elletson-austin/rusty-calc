@@ -508,3 +508,15 @@ proptest! {
         }
     }
 }
+
+/// √(e^c) is e^(c/2) for a real c, and its negative for this one (c ≈ 4.15·i): a complex
+/// constant's name isn't simplified as the real number a letter is.
+#[test]
+fn a_complex_constant_isnt_simplified_by_its_name() {
+    let doc = written(&[ROOTS, "c = 1.5*a*i"]);
+    let root = shows(&doc, "sqrt(e^c)");
+    assert!(root.starts_with("≈ 0.48") && root.contains("- 0.87"), "{root}");
+    assert_eq!(shows(&doc, "sqrt(e^c) + x - x"), root);
+    let twice = shows(&doc, "sqrt(e^c) - e^(c/2)");
+    assert!(twice.starts_with("≈ 0.9"), "{twice}");
+}

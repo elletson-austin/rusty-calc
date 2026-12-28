@@ -5,7 +5,7 @@
 
 use mathcore::{
     CantTell, Cause, Definitions, Expr, IntegralStop, Matrix, Refusal, Told, ToldPoints, Verdict,
-    expand_calculus, free_vars, mentions, parse_with, simplify,
+    expand_calculus, free_vars, mentions, parse_with, simplify, substitute_all,
 };
 
 use crate::actions::{Supported, supported};
@@ -47,6 +47,15 @@ pub(crate) fn held_expr(text: &str, defs: &Definitions, plain: &Expr) -> mathcor
     // a variable that drops out (`a + x - x`) leaves a value too
     if !defs.uses_uncertain(&expr) || !free_vars(plain).is_empty() {
         return Ok(None);
+    }
+    if defs.uses_complex_uncertain(&expr) {
+        // it can't be simplified by its name; the value is the same at every x, so at 1
+        let ones = free_vars(&expr)
+            .iter()
+            .filter(|name| !defs.uses_uncertain(&Expr::var(name.as_str())))
+            .map(|name| (name.to_string(), Expr::int(1)))
+            .collect();
+        return substitute_all(&expr, &ones).map(Some);
     }
     let expr = simplify(&expr).expr;
     Ok(is_held_value(&expr, defs).then_some(expr))

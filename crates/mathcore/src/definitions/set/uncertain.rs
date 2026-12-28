@@ -158,12 +158,19 @@ impl Definitions {
         free_vars(expr).iter().any(|name| self.uncertain.contains_key(name.as_str()))
     }
 
+    /// Whether `expr` uses an uncertain constant that isn't real. Held by its name, it can't
+    /// be simplified: to the CAS a letter is a real number (`sqrt(e^c)` is e^(c/2) only then).
+    #[must_use]
+    pub fn uses_complex_uncertain(&self, expr: &Expr) -> bool {
+        free_vars(expr).iter().any(|n| self.uncertain.get(n.as_str()).is_some_and(|k| k.value.im != 0.0))
+    }
+
     /// The number a held value is whatever its constants are within their errors, when
     /// arithmetic alone says so (`a - a`, `0*a`). Not looked for around an integral, where
     /// simplifying is the CAS's integration.
     #[must_use]
     pub fn exactly(&self, held: &Expr) -> Option<Number> {
-        if has_integral(held) {
+        if has_integral(held) || self.uses_complex_uncertain(held) {
             return None;
         }
         if let Expr::Num(n) = simplify(held).expr { Some(n).filter(Number::is_exact) } else { None }
