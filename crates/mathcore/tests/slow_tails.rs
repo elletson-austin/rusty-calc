@@ -145,8 +145,14 @@ fn newly_proven_values() {
 
 const LN_LN: f64 = 1.251_009_852_5;
 
+/// Each case works out integrals to their failure: fewer than usual, unless asked for.
+fn cases() -> u32 {
+    let asked = ProptestConfig::default().cases;
+    if asked == 256 { 32 } else { asked }
+}
+
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(32))]
+    #![proptest_config(ProptestConfig::with_cases(cases()))]
 
     /// ∫₀^∞ sin(kt)/(t + a)ᵖ converges for p > 0 and not with a level c ≠ 0 added.
     #[test]
