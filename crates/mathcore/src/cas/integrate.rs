@@ -45,7 +45,7 @@ mod trig_rational;
 mod trig_substitution;
 mod zero_divisor;
 
-use closed_forms::{exp_wave, inverse_power, wave_of_log};
+use closed_forms::{exp_times_waves, exp_wave, inverse_power, wave_of_log};
 pub use definite::definite;
 use one_base::{cbrt_power_rule, linear_root, one_base};
 use radicals::{Rationalized, over_an_even_quadratic, root_of_opposite_lines, roots_of_a_quotient};
@@ -297,6 +297,9 @@ impl Integrator {
         if let Some(found) = self.attempt(|_| sum_of_waves(factors, x, false)) {
             return Some(found);
         }
+        if let Some(found) = self.attempt(|work| work.exp_times_waves(factors, x)) {
+            return Some(found);
+        }
         if let Some(found) = self.attempt(|work| work.trig_rational(&whole, x)) {
             return Some(found);
         }
@@ -313,6 +316,13 @@ impl Integrator {
             return None;
         }
         self.attempt(|_| integrate_rational(&whole, x).map(|result| (result, Step::Risch)))
+    }
+
+    /// e^u times sines and cosines, as e^u times single waves (`closed_forms`).
+    fn exp_times_waves(&mut self, factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
+        let sum = exp_times_waves(factors, x)?;
+        let sum = crate::cas::canon::expand(&simplify(&sum).expr).ok()?;
+        Some((self.integrate(&sum, x)?, Step::ProductToSum))
     }
 
     /// Two angles' product as a sum (`trig_integrals::product_to_sum`), term by term.

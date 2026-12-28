@@ -7,25 +7,53 @@
 //! ∫ asin(w)ᵏ (acos, asinh, acosh), by θ = asin w and k times by parts
 //! ```
 
+use std::collections::BTreeMap;
+
 use super::*;
-use crate::cas::trig_integrals::MAX_TRIG_PARTS_DEGREE;
+use crate::cas::canon::expand;
+use crate::cas::enclose;
+use crate::cas::trig_integrals::{MAX_TRIG_PARTS_DEGREE, as_waves};
 
 /// The largest power of an inverse function (the answer has that many terms).
 pub(super) const MAX_INVERSE_POWER: i64 = 12;
 
-/// ∫ P·e^u·sin v (or cos v) for a polynomial P and u, v linear in x, their slopes constants,
+/// The u of a factor e^u or b^u, b a positive number, and b (`None` for e).
+fn exponential<'a>(f: &'a Expr, x: &str) -> Option<(&'a Expr, Option<&'a Expr>)> {
+    match f {
+        Expr::Bin(BinOp::Pow, b, u) if **b == Expr::Const(Constant::E) => Some((u, None)),
+        Expr::Call(Func::Exp, u) => Some((u, None)),
+        Expr::Bin(BinOp::Pow, b, u) if free_vars(b).is_empty() && depends_on(u, x) => {
+            (enclose::sign(b) == Some(std::cmp::Ordering::Greater)).then_some((u, Some(b)))
+        }
+        _ => None,
+    }
+}
+
+/// e^u or b^u times powers of sines and cosines: those written as single waves (product to
+/// sum, power reduction), each term then `exp_wave`'s or parts'.
+pub(super) fn exp_times_waves(factors: &[Factor], x: &str) -> Option<Expr> {
+    let is_exponential = |(f, k): &&Factor| *k == 1 && exponential(f, x).is_some();
+    let [(e, _)] = factors.iter().filter(is_exponential).collect::<Vec<_>>()[..] else { return None };
+    let others: Vec<Factor> = factors.iter().filter(|f| !is_exponential(f)).cloned().collect();
+    let (waves, rest) = as_waves(&others, x)?;
+    poly_in(&rest, x)?;
+    let front = mul(rest, e.clone());
+    waves.into_iter().map(|wave| mul(front.clone(), wave)).reduce(add)
+}
+
+/// ∫ P·e^u·sin v (or cos v), b^u too, for a polynomial P and u, v linear in x, their slopes constants,
 /// perhaps letters: then a² + b² ≠ 0 is a guard. The complex form of undetermined
 /// coefficients: deg Q, deg R ≤ deg P.
 pub(super) fn exp_wave(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
-    let (mut exponential, mut wave, mut rest) = (None, None, Vec::new());
+    let (mut power, mut wave, mut rest) = (None, None, Vec::new());
     for (f, k) in factors {
+        if *k == 1
+            && let Some((u, base)) = exponential(f, x)
+        {
+            power.replace((f, u, base)).is_none().then_some(())?;
+            continue;
+        }
         match f {
-            Expr::Bin(BinOp::Pow, e, u) if **e == Expr::Const(Constant::E) && *k == 1 => {
-                exponential.replace(u.as_ref()).is_none().then_some(())?;
-            }
-            Expr::Call(Func::Exp, u) if *k == 1 => {
-                exponential.replace(u.as_ref()).is_none().then_some(())?;
-            }
             Expr::Call(func @ (Func::Sin | Func::Cos), v) if *k == 1 => {
                 wave.replace((*func, v.as_ref())).is_none().then_some(())?;
             }
@@ -44,8 +72,11 @@ pub(super) fn exp_wave(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
             | Expr::Guarded(..) => rest.push(power_of(f.clone(), *k)),
         }
     }
-    let (u, (func, v)) = (exponential?, wave?);
-    let (a, b) = (slope(u, x)?, slope(v, x)?);
+    let ((written, u, base), (func, v)) = (power?, wave?);
+    let (mut a, b) = (slope(u, x)?, slope(v, x)?);
+    if let Some(base) = base {
+        a = simplify(&mul(Expr::call(Func::Ln, base.clone()), a)).expr;
+    }
     let p = rest.into_iter().reduce(mul).unwrap_or(Expr::int(1));
     let mut derivative = poly_in(&p, x)?;
     if derivative.degree()? > MAX_TRIG_PARTS_DEGREE {
@@ -84,7 +115,11 @@ pub(super) fn exp_wave(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
     } else {
         add(mul(q, sin), mul(r, cos))
     };
-    let result = mul(Expr::bin(BinOp::Pow, Expr::Const(Constant::E), u.clone()), inside);
+    let front = match base {
+        Some(_) => written.clone(),
+        None => Expr::bin(BinOp::Pow, Expr::Const(Constant::E), u.clone()),
+    };
+    let result = mul(front, inside);
     let result = if scale == Rational::ONE { result } else { mul(rational(scale), result) };
     let guards = if letters { vec![Condition::NonZero(norm)] } else { Vec::new() };
     Some((Expr::guarded(result, guards), Step::Undetermined))
@@ -229,7 +264,7 @@ fn find_ln(e: &Expr, x: &str) -> Option<Expr> {
 /// inverse function, ∫ θᵏ·g′(θ) dθ for w = g(θ) is Σ k!/(k−j)!·θ^(k−j)·gⱼ(θ), gⱼ the j-th
 /// antiderivative of g′ with its sign: w and the root in turn.
 pub(super) fn inverse_power(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
-    let [(theta @ Expr::Call(f, w), k)] = factors else { return None };
+    let [(theta @ Expr::Call(f, w), k)] = factors else { return times_inverse_power(factors, x) };
     let k = *k;
     if !(2..=MAX_INVERSE_POWER).contains(&k) {
         return None;
@@ -294,5 +329,154 @@ pub(super) fn inverse_power(factors: &[Factor], x: &str) -> Option<(Expr, Step)>
         falling = falling.checked_mul(&Rational::integer(i128::from(k - j)))?;
     }
     let result = divide(terms.into_iter().reduce(add)?, &a);
+    Some((result, Step::Substitution { u: theta.clone() }))
+}
+
+/// The inverse functions θ = asin w, acos w, asinh w, acosh w: w = g(θ), with g″ = σg and
+/// g′² = ε + σg², and g′ = `turn`·√(ε + σw²).
+struct Inverse {
+    sigma: i64,
+    epsilon: i64,
+    turn: i64,
+}
+
+impl Inverse {
+    fn of(f: Func) -> Option<Inverse> {
+        let (sigma, epsilon, turn) = match f {
+            Func::Asin => (-1, 1, 1),
+            Func::Acos => (-1, 1, -1),
+            Func::Asinh => (1, 1, 1),
+            Func::Acosh => (1, -1, 1),
+            _ => return None,
+        };
+        Some(Inverse { sigma, epsilon, turn })
+    }
+
+    /// √(ε + σw²), written as its own derivative has it.
+    fn root(&self, w: &Expr) -> Expr {
+        let square = power_of(w.clone(), 2);
+        let under = if self.sigma < 0 {
+            Expr::bin(BinOp::Sub, Expr::int(1), square)
+        } else if self.epsilon < 0 {
+            Expr::bin(BinOp::Sub, square, Expr::int(1))
+        } else {
+            add(square, Expr::int(1))
+        };
+        Expr::call(Func::Sqrt, under)
+    }
+}
+
+/// A sum of θ^j·wⁿ, times the root or not: (j, root) → the coefficients of wⁿ.
+#[derive(Clone, Default)]
+struct InTheta(BTreeMap<(i64, bool), Vec<Rational>>);
+
+impl InTheta {
+    fn add(&mut self, j: i64, root: bool, n: usize, c: Rational) -> Option<()> {
+        let row = self.0.entry((j, root)).or_default();
+        if row.len() <= n {
+            row.resize(n + 1, Rational::ZERO);
+        }
+        row[n] = row[n].checked_add(&c)?;
+        Some(())
+    }
+
+    fn add_scaled(&mut self, other: &InTheta, by: &Rational) -> Option<()> {
+        for ((j, root), row) in &other.0 {
+            for (n, c) in row.iter().enumerate() {
+                self.add(*j, *root, n, c.checked_mul(by)?)?;
+            }
+        }
+        Some(())
+    }
+}
+
+/// J(n, j) = ∫ θʲ gⁿ dθ, by
+/// J(n, j) = σ/n·θʲgⁿ⁻¹g′ − σj/n²·θʲ⁻¹gⁿ + σj(j − 1)/n²·J(n, j − 2) − σε(n − 1)/n·J(n − 2, j),
+/// J(0, j) = θʲ⁺¹/(j + 1). Each is worked out once: n and j are at most `MAX_INVERSE_POWER`
+/// and one more.
+fn theta_integral(
+    of: &Inverse,
+    n: usize,
+    j: i64,
+    known: &mut BTreeMap<(usize, i64), InTheta>,
+) -> Option<InTheta> {
+    if let Some(found) = known.get(&(n, j)) {
+        return Some(found.clone());
+    }
+    let mut sum = InTheta::default();
+    if n == 0 {
+        sum.add(j + 1, false, 0, Rational::new(1, i128::from(j + 1))?)?;
+    } else {
+        let down = i128::try_from(n).ok()?;
+        let by = |top: i64, bottom: i128| Rational::new(i128::from(top), bottom);
+        sum.add(j, true, n - 1, by(of.sigma * of.turn, down)?)?;
+        if j >= 1 {
+            sum.add(j - 1, false, n, by(-of.sigma * j, down * down)?)?;
+        }
+        if j >= 2 {
+            let lower = theta_integral(of, n, j - 2, known)?;
+            sum.add_scaled(&lower, &by(of.sigma * j * (j - 1), down * down)?)?;
+        }
+        if n >= 2 {
+            let lower = theta_integral(of, n - 2, j, known)?;
+            sum.add_scaled(&lower, &by(-of.sigma * of.epsilon * i64::try_from(n - 1).ok()?, down)?)?;
+        }
+    }
+    known.insert((n, j), sum.clone());
+    Some(sum)
+}
+
+/// ∫ P(x)·θᵏ dx for a polynomial P, θ the asin, acos, asinh or acosh of a linear w and
+/// k ≥ 2. Term by term in w: ∫ wᵐθᵏ dw = wᵐ⁺¹θᵏ/(m + 1) − k/(m + 1)·J(m + 1, k − 1).
+fn times_inverse_power(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
+    let inverse = |(f, k): &&Factor| {
+        (2..=MAX_INVERSE_POWER).contains(k) && matches!(f, Expr::Call(g, _) if Inverse::of(*g).is_some())
+    };
+    let [(theta @ Expr::Call(f, w), k)] = factors.iter().filter(inverse).collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    let of = Inverse::of(*f)?;
+    let k = *k;
+    let (a, c) = linear(w, x)?;
+    let p = factors.iter().filter(|f| !inverse(f)).map(|(base, k)| power_of(base.clone(), *k)).reduce(mul)?;
+    let p = poly_in(&expand(&p).ok()?, x)?;
+    if p.degree()? > usize::try_from(MAX_INVERSE_POWER).ok()? {
+        return None;
+    }
+    // P(x) with x = (w − c)/a, in powers of w
+    let x_of_w = Poly::new(vec![(-&c).checked_div(&a)?, a.recip()?])?;
+    let mut in_w = Poly::new(Vec::new())?;
+    for coefficient in p.coeffs().iter().rev() {
+        in_w = in_w.checked_mul(&x_of_w)?.checked_add(&Poly::new(vec![coefficient.clone()])?)?;
+    }
+    let mut known = BTreeMap::new();
+    let mut total = InTheta::default();
+    for (m, coefficient) in in_w.coeffs().iter().enumerate() {
+        if coefficient.is_zero() {
+            continue;
+        }
+        let up = i128::try_from(m).ok()? + 1;
+        // dx = dw/a
+        let scale = coefficient.checked_div(&a)?.checked_div(&Rational::integer(up))?;
+        total.add(k, false, m + 1, scale.clone())?;
+        let rest = theta_integral(&of, m + 1, k - 1, &mut known)?;
+        total.add_scaled(&rest, &(-&scale.checked_mul(&Rational::integer(i128::from(k)))?))?;
+    }
+    let mut terms = Vec::new();
+    for ((j, root), row) in total.0.into_iter().rev() {
+        let poly = Poly::new(row)?;
+        if poly.is_zero() {
+            continue;
+        }
+        let mut term = replace(&poly_expr(&poly, x)?, &var(x), w);
+        if j > 0 {
+            term = mul(term, power_of(theta.clone(), j));
+        }
+        if root {
+            term = mul(term, of.root(w));
+        }
+        terms.push(term);
+    }
+    let result = terms.into_iter().reduce(add)?;
     Some((result, Step::Substitution { u: theta.clone() }))
 }

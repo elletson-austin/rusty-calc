@@ -177,6 +177,17 @@ impl Waves {
         Waves { odd: false, terms: BTreeMap::from([(zero, Rational::ONE)]) }
     }
 
+    /// The product of the powers in `trig`; `None` past `limit` arguments.
+    fn product(trig: Vec<Wave>, limit: usize) -> Option<Waves> {
+        let mut waves = Waves::one();
+        for (sine, argument, k) in trig {
+            for _ in 0..k {
+                waves = waves.times(sine, &argument, limit)?;
+            }
+        }
+        Some(waves)
+    }
+
     /// This times sin(ax + b) (`sine`) or cos(ax + b), by
     ///   cos A cos B = ½[cos(A + B) + cos(A − B)]    sin A cos B = ½[sin(A + B) + sin(A − B)]
     ///   cos A sin B = ½[sin(A + B) − sin(A − B)]    sin A sin B = ½[cos(A − B) − cos(A + B)]
@@ -223,14 +234,12 @@ impl Waves {
     }
 }
 
-/// ∫ P(x)·Π sin(aᵢx + bᵢ)^kᵢ·cos(cⱼx + dⱼ)^lⱼ dx for a polynomial P of degree at most
-/// `MAX_TRIG_PARTS_DEGREE` (perhaps 1) with exact coefficients, and whole positive powers
-/// of sin and cos of linear arguments with exact ones: the powers written as a sum of
-/// waves (power reduction and product-to-sum), then each times P by parts. With whether P
-/// needed parts. `None` when the integrand isn't that, a power is past `MAX_TRIG_POWER`
-/// (all of them together past twice that), or the answer would pass `MAX_TRIG_SUM_TERMS`;
-/// also for a single sine or cosine, the table's and `parts`'s.
-pub(super) fn trig_sum(factors: &[Factor], x: &str) -> Option<(Expr, bool)> {
+/// A sine (`true`) or cosine of ax + b, (a, b), and its power.
+type Wave = (bool, (Rational, Rational), i64);
+
+/// The sines and cosines of linear arguments among `factors`, their powers whole, positive
+/// and bounded, and the product of the rest.
+fn waves_of(factors: &[Factor], x: &str) -> Option<(Vec<Wave>, Expr)> {
     let mut trig = Vec::new();
     let mut rest = Expr::int(1);
     let mut powers = 0;
@@ -248,6 +257,38 @@ pub(super) fn trig_sum(factors: &[Factor], x: &str) -> Option<(Expr, bool)> {
         }
         trig.push((*func == Func::Sin, linear(u, x)?, *k));
     }
+    Some((trig, rest))
+}
+
+/// The powers of sines and cosines in `factors` as a sum of single waves, each c·sin(ax + b),
+/// c·cos(ax + b) or c, and the product of the other factors. `None` when there's nothing to
+/// rewrite (one sine or cosine, or none) or the sum is too long.
+pub(super) fn as_waves(factors: &[Factor], x: &str) -> Option<(Vec<Expr>, Expr)> {
+    let (trig, rest) = waves_of(factors, x)?;
+    if trig.is_empty() || matches!(trig[..], [(_, _, 1)]) {
+        return None;
+    }
+    let waves = Waves::product(trig, MAX_TRIG_SUM_TERMS)?;
+    let func = if waves.odd { Func::Sin } else { Func::Cos };
+    let terms = waves.terms.into_iter().map(|((a, b), c)| {
+        if a.is_zero() && b.is_zero() {
+            return rational(c);
+        }
+        let argument = add(mul(rational(a), Expr::var(x)), rational(b));
+        mul(rational(c), Expr::call(func, argument))
+    });
+    Some((terms.collect(), rest))
+}
+
+/// ∫ P(x)·Π sin(aᵢx + bᵢ)^kᵢ·cos(cⱼx + dⱼ)^lⱼ dx for a polynomial P of degree at most
+/// `MAX_TRIG_PARTS_DEGREE` (perhaps 1) with exact coefficients, and whole positive powers
+/// of sin and cos of linear arguments with exact ones: the powers written as a sum of
+/// waves (power reduction and product-to-sum), then each times P by parts. With whether P
+/// needed parts. `None` when the integrand isn't that, a power is past `MAX_TRIG_POWER`
+/// (all of them together past twice that), or the answer would pass `MAX_TRIG_SUM_TERMS`;
+/// also for a single sine or cosine, the table's and `parts`'s.
+pub(super) fn trig_sum(factors: &[Factor], x: &str) -> Option<(Expr, bool)> {
+    let (trig, rest) = waves_of(factors, x)?;
     // nothing to rewrite in one sine or cosine: the table's, or `parts`'s
     if trig.is_empty() || matches!(trig[..], [(_, _, 1)]) {
         return None;
@@ -258,13 +299,7 @@ pub(super) fn trig_sum(factors: &[Factor], x: &str) -> Option<(Expr, bool)> {
     if degree > MAX_TRIG_PARTS_DEGREE {
         return None;
     }
-    let limit = MAX_TRIG_SUM_TERMS / (degree + 1);
-    let mut waves = Waves::one();
-    for (sine, argument, k) in trig {
-        for _ in 0..k {
-            waves = waves.times(sine, &argument, limit)?;
-        }
-    }
+    let waves = Waves::product(trig, MAX_TRIG_SUM_TERMS / (degree + 1))?;
     let mut terms = Vec::new();
     for ((a, b), c) in &waves.terms {
         integrate_wave(&p, waves.odd, (a, b), c, x, &mut terms)?;

@@ -1539,3 +1539,40 @@ fn a_wave_of_a_logarithm_beside_a_square_root() {
     let found = integral("sqrt(x)*sin(ln(x))");
     assert_eq!(found, integral("x^(1/2)*sin(ln(x))"));
 }
+
+#[test]
+fn an_exponential_times_powers_of_sines_and_cosines() {
+    assert_eq!(integral("e^x*sin(x)*cos(x)"), "e^x*(sin(2*x) - 2*cos(2*x))/10");
+    assert_eq!(integral("2^x*sin(x)"), "2^x*(sin(x)*ln(2)/(ln(2)^2 + 1) - cos(x)/(ln(2)^2 + 1))");
+    for f in [
+        "e^x*sin(x)^2",
+        "x*e^x*sin(x)^2",
+        "e^(2x)*cos(x)^3",
+        "e^x*sin(x)*cos(2x)",
+        "3^(2x)*cos(x)",
+        "pi^x*x*sin(3x)",
+        "(1/2)^x*sin(x)^2",
+    ] {
+        let _ = integral(f);
+    }
+    // the sign of a letter base isn't decided, and a negative base isn't a real power
+    for f in ["a^x*sin(x)", "(-2)^x*sin(x)"] {
+        assert!(antiderivative(&p(f), "x").is_err(), "{f}");
+    }
+}
+
+#[test]
+fn a_polynomial_times_a_power_of_an_inverse_function() {
+    assert_eq!(integral("x*asin(x)^2"), "-(x^2 - 2*x*asin(x)*sqrt(-x^2 + 1) - asin(x)^2*(2*x^2 - 1))/4");
+    for f in ["x^2*asin(x)^2", "x*acos(x)^2", "x^3*asinh(x)^2", "(x^2 + 1)*asin(x/2)^4"] {
+        let _ = integral(f);
+    }
+    // acosh from 1, asin of a shifted argument: inside their domains
+    for (f, points) in [("x*acosh(x)^2", [1.5, 2.5, 4.0]), ("x*asin(2x + 1)^3", [-0.7, -0.4, -0.1])] {
+        let found = antiderivative(&p(f), "x").unwrap().result;
+        let (d, g) = (compile(&diff(&found, "x").unwrap(), &["x"]).unwrap(), compile(&p(f), &["x"]).unwrap());
+        for x in points {
+            assert_close(d.eval(&[x]), g.eval(&[x]), 1e-11, 1e-11);
+        }
+    }
+}
