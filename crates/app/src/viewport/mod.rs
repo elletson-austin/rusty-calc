@@ -191,7 +191,8 @@ impl Viewport {
     pub fn notes(&self) -> BTreeMap<ObjectId, String> {
         let xy = matches!(self.shown, Some(Region::Plane { plane: Plane::Xy, .. }));
         let mut notes = self.cache.notes();
-        notes.extend(self.pictures.notes(xy));
+        let box_shown = matches!(self.shown, Some(Region::ThreeD(_)));
+        notes.extend(self.pictures.notes(xy, box_shown));
         notes
     }
 

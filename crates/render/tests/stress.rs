@@ -424,3 +424,24 @@ fn names_among_thousands_of_dots_are_placed_quickly() {
         assert!(corners.iter().any(Option::is_none), "a crowd this thick drops some");
     });
 }
+
+#[test]
+fn a_modulus_surface_of_a_wild_value_is_bounded() {
+    on_small_stack(60, || {
+        // crossing the ceiling and the floor everywhere, no values at some points, and a
+        // formula as deep as the parser takes
+        let deep = format!("{}c{}", "exp(".repeat(150), ")".repeat(150));
+        for value in ["exp(100/c)", "c^1000000", "1/c - 1/c", "exp(exp(exp(c)))", &deep] {
+            let file = format!("c = grid(-2 - 2i, 2 + 2i, 1000)\nw = {value}\n    plot colormap\n");
+            let doc = document::load_script(&Document::default(), &file).doc;
+            for (_, plot) in doc.plots() {
+                let region = Region::ThreeD([(-10.0, 10.0), (-10.0, 10.0), (0.5, 1.5)]);
+                if let Some(mesh) = plot_mesh(plot, region) {
+                    assert_finite(&mesh, value);
+                    // two triangles a cell, each cut into at most three by the two planes
+                    assert!(mesh.vertex_count() <= 99 * 99 * 2 * 9, "{value}: {}", mesh.vertex_count());
+                }
+            }
+        }
+    });
+}

@@ -19,7 +19,7 @@ pub(super) fn draw(coloring: Coloring, name: &str, style: &Style, color: Color) 
     Plot::coloring(coloring, color)
 }
 
-/// Why the picture isn't drawn (the line still reads, and the cursor still works).
+/// Why the flat picture isn't drawn (the line still reads, and the cursor still works).
 pub(super) fn warning(plot: &Plot) -> Option<String> {
     let coloring = plot.coloring_of()?;
     if let Err(why) = coloring.shader() {

@@ -167,9 +167,11 @@ impl Pictures {
 
     /// What to say on a picture's line besides what the document says there: that all
     /// the pictures together are too many points, or, outside the xy view, where it is.
-    pub fn notes(&self, xy: bool) -> BTreeMap<ObjectId, String> {
+    /// A value's coloring says neither in 3D, where it's a surface (`render`'s modulus mesh).
+    pub fn notes(&self, xy: bool, box_shown: bool) -> BTreeMap<ObjectId, String> {
         self.running
             .iter()
+            .filter(|(_, r)| !(box_shown && r.picture.paint == Paint::Values))
             .filter_map(|(id, r)| {
                 let note = match &r.problem {
                     // a grid too fine for the GPU is the line's own warning already

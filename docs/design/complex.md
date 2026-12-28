@@ -1,6 +1,6 @@
 # Complex numbers (opt-in)
 
-Status: decided 2026-11-21, revised 2026-11-24 by O3; 8a, 8b, 8c and 8f built 2026-12-25 ("As built", at the end); plots not built · Front: S · Touches: mathcore, render, app
+Status: decided 2026-11-21, revised 2026-11-24 by O3; 8a, 8b, 8c and 8f built 2026-12-25, 8d and 8e 2026-12-27 ("As built", at the end) · Front: S · Touches: mathcore, render, app
 Dates: decided 2026-11-21; second look 2026-11-24 (`values.md`, decisions 4, 8, 16–18)
 Checked by: `mathcore/tests/complex.rs` (i, Canon's a + b·i, the complex evaluator, complex constants), the complex properties and stress cases, `document/tests/complex.rs` (the two sliders, `show`), and a screenshot of the sliders. Complex plots are not built, so nothing checks them.
 
@@ -69,7 +69,8 @@ at all to the real plots: same speed, same results.
       (`w = c^2 + 1`, `plot colormap`), in the xy view (no view mode of its own and no
       `complex` keyword: `maps.md`, "Decided since, and open"), readout (z, f(z), |f|, arg),
       save/load and the round-trip property.
-- [ ] **8e. The modulus surface in 3D.**
+- [x] **8e. The modulus surface in 3D** (as built below): the same `plot colormap` line, in
+      the 3D view.
 - [x] **8f. Complex definitions and complex sliders.** A complex constant inlines as its
       value (a complex literal, still one node). `slider c complex <re lo> <re hi> <im lo>
       <im hi>` gives c two sliders, Re and Im (each a `Slider`, -10 to 10 by default and
@@ -173,3 +174,34 @@ document `plot/coloring.rs`, `reading/coloring.rs` (`PlotKind::Domain`). render 
 - A formula the GPU lacks (`erf`) keeps its line, with a warning, and draws nothing.
 - `plot colormap` is the only style; others say so.
 - The GPU is f32: far past 1e38 a point is white or grey where the CPU still has a number.
+
+## As built: 8e, the modulus surface (2026-12-27, round 33)
+
+**What works.** 8d's line, seen in 3D: under `c = grid(-2 - 2i, 2 + 2i, 400)` and
+`w = c^2 + 1`, `plot colormap` draws the surface |w| over the plane (Re c on x, Im c on y) in
+`view 3d`, and the flat picture in the xy view as before. Each point has the hue of w's angle,
+at full strength: the flat picture's darkening by size is left to the height. No new word; the
+one change in what the app says is that a value's line no longer notes "the picture is drawn in
+the xy view" in 3D.
+
+**The words are open** (a choice made while building, easy to change): the-model.md makes a
+new way to draw a new subplot style. Here the 3D view picks the surface, as it does for where
+dots and curves go. A style of its own (`plot surface`, say) would be a new `Style` offered by
+"+", `plot colormap` meaning what it does now in the xy view; files written today stay valid.
+
+**Where it is.** render `meshes/modulus.rs`, built from `Coloring::at` (mathcore's complex
+evaluator, not the GPU). Nothing new in mathcore or document.
+
+**Choices.**
+- Sampled at the grid's own points where there are at most 100 a side, else 100 evenly over
+  the grid's rectangle (what the box shows of it).
+- Cut at the box's floor and ceiling: a crossing is found by halving the edge 16 times and
+  working w out there, so a pole leaves along a rim at the box's height. A pole between
+  samples whose neighbours are all inside the box isn't seen, as for any sampled surface.
+- A corner with no value leaves a hole. w = 0 has no angle and takes angle 0's hue.
+- At most `MAX_PLOT_COST` in all: past it, the crossings are interpolated, and a value too
+  slow for the samples alone draws nothing and says so.
+- It's drawn from the CPU's values, so it also draws where the flat picture can't (a grid too
+  fine for f32, a function the GPU lacks); the line's warning is about the flat one.
+
+**Left.** The hue's key in 3D (no legend is drawn there for any plot), and the cursor's value.

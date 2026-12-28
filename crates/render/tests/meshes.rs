@@ -1368,3 +1368,68 @@ fn an_axis_number_stays_in_the_view() {
     assert_eq!(number_position(Place::AxisV, (10.0, 40.0), text, view), Some((14.0, 33.0)));
     assert_eq!(number_position(Place::Dot, (10.0, 40.0), text, view), None);
 }
+
+/// The modulus surface of `value`, a formula of c, over the square of side 2·`half` with
+/// `points` points a side.
+fn modulus(half: u32, points: u32, value: &str, region: Region) -> Option<Mesh> {
+    let grid =
+        format!("c = grid(-{half} - {half}i, {half} + {half}i, {points})\nw = {value}\n    plot colormap\n");
+    let doc = document::load_script(&document::Document::default(), &grid).doc;
+    let (_, plot) = doc.visible_plots().next().expect("a coloring");
+    plot_mesh(plot, region)
+}
+
+fn triangles(mesh: Option<Mesh>) -> Vec<render::SurfaceVertex> {
+    match mesh {
+        Some(Mesh { shape: Shape::Triangles(vertices), .. }) => vertices,
+        other => panic!("expected triangles, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_value_over_a_grid_in_3d_is_its_modulus_colored_by_its_angle() {
+    let vertices = triangles(modulus(2, 41, "c", Region::ThreeD(DEFAULT_BOUNDS)));
+    assert_eq!(vertices.len(), 40 * 40 * 6);
+    for v in &vertices {
+        let [x, y, z] = v.position.map(f64::from);
+        // the samples are the grid's own points, a tenth apart
+        assert!((x * 10.0 - (x * 10.0).round()).abs() < 1e-5, "{x}");
+        assert!((z - x.hypot(y)).abs() < 1e-5, "{:?}", v.position);
+        if x.hypot(y) > 0.05 {
+            let unit = [x / x.hypot(y), y / x.hypot(y)];
+            let hue = render::pictures::domain_color(unit);
+            assert!(v.color.iter().zip(hue).all(|(a, b)| (a - b).abs() < 1e-5), "{:?}", v);
+        }
+    }
+    // no flat mesh: the xy view's picture is the GPU's
+    assert!(modulus(2, 41, "c", plane(Plane::Xy, (-3.0, 3.0), (-3.0, 3.0))).is_none());
+    // a grid of many points is sampled at 100 a side
+    assert_eq!(triangles(modulus(2, 400, "c", Region::ThreeD(DEFAULT_BOUNDS))).len(), 99 * 99 * 6);
+}
+
+#[test]
+fn a_pole_leaves_the_box_along_a_rim() {
+    // |1/c| = 4 on the circle of radius 1/4; the grid's points miss the pole itself or hit it
+    let bounds = [(-10.0, 10.0), (-10.0, 10.0), (0.25, 4.0)];
+    for points in [40, 41] {
+        let vertices = triangles(modulus(2, points, "1/c", Region::ThreeD(bounds)));
+        let mut at_top = 0;
+        for v in &vertices {
+            let [x, y, z] = v.position.map(f64::from);
+            assert!((0.25 - 1e-6..=4.0 + 1e-6).contains(&z), "{z} is outside the box");
+            let r = x.hypot(y);
+            // every vertex is on the surface, the cut ones too
+            assert!((z * r - 1.0).abs() < 1e-3, "|w| = {z} at |c| = {r}");
+            at_top += usize::from(z > 3.999);
+        }
+        // the rim is all the way round: many crossings, each at the ceiling
+        assert!(at_top > 24, "{at_top} vertices on the ceiling, {points} points");
+    }
+}
+
+#[test]
+fn a_grid_outside_the_box_has_no_surface_and_says_so() {
+    let bounds = [(5.0, 10.0), (-10.0, 10.0), (0.0, 10.0)];
+    let mesh = modulus(2, 41, "c", Region::ThreeD(bounds)).expect("a note");
+    assert!(mesh.note.expect("why").starts_with("no surface"));
+}

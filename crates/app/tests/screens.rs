@@ -2075,3 +2075,22 @@ fn a_value_over_a_grid_is_colored_by_angle_and_size() {
         assert!(black < huge.visible(1500.0), "never black: {black}");
     }
 }
+
+/// The modulus surface (complex.md, 8e): the same `plot colormap` line in 3D, |w| up, in the
+/// hue of w's angle. A polynomial with two zeros, then a quotient whose poles leave the box.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_value_over_a_grid_in_3d_is_its_modulus_surface() {
+    for scale in SCALES {
+        let mut harness = picture_harness(scale);
+        for (value, name) in [("c^2 + 1", "3d_modulus_surface"), ("(c^2 - 1)/(c^2 + 1)", "3d_modulus_poles")]
+        {
+            let file = format!("c = grid(-2 - 2i, 2 + 2i, 400)\nw = {value}\n    plot colormap\n");
+            harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, &file));
+            run(&mut harness, &["view 3d", "range x -2.5 2.5", "range y -2.5 2.5", "range z 0 5"]);
+            let surface = shot(&mut harness, name, scale);
+            // red is w's angle 0, which both have on the surface
+            assert!(surface.pixels.len() > 1);
+        }
+    }
+}

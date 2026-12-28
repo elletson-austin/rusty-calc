@@ -105,7 +105,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   r = grid(2.5, 4, 800)    then x -> r*x*(1 - x) and, under it, from 0.5 steps 1000 skip 500:
                            the bifurcation diagram, dots (r, x_k) for every r
   c = grid(-2 - 2i, 2 + 2i, 400)   then w = c^2 + 1 and, under it, plot colormap: each point
-                           coloured by w's angle (hue) and size (black at 0, white far out)
+                           coloured by w's angle (hue) and size (black at 0, white far out);
+                           in view 3d, the surface |w| over the plane, coloured by w's angle
   equilibria(F)            a system's equilibria (F = 0) and their types by J's eigenvalues: saddle,
     ... node, spiral (stable or not; in x, y, z focus-node, saddle-focus); exact in the plane where
     ... it can be: equilibria(x' = y, y' = x - x^3 - 0.2y); in x, y, z found numerically;

@@ -17,7 +17,7 @@
 //! This file holds the vertex and mesh types, `plot_mesh` (which picks a builder by the
 //! plot's kind) and the helpers every builder uses; one file per concern holds the builders
 //! (O7c): `axes` (the box), `grid` (the 2D grid), `curves`, `orbit` (a map's dots),
-//! `declutter` (where names beside dots go), `surfaces`, `fields` (vector fields,
+//! `declutter` (where names beside dots go), `modulus` (|w| over a grid in ℂ), `surfaces`, `fields` (vector fields,
 //! points, tangents), `contours` (and hessdet) and `regions` (restrictions, clipping). What
 //! was public in the single file is re-exported here, so paths didn't change.
 
@@ -31,6 +31,7 @@ mod extrema;
 mod fields;
 mod grid;
 mod matrices;
+mod modulus;
 pub(crate) mod orbit;
 mod regions;
 mod space;
@@ -48,6 +49,7 @@ use equilibria::{eigenvectors_mesh, equilibria_mesh, separatrices_mesh};
 use extrema::extrema_mesh;
 use fields::{arrow_mesh, field_mesh, point_mesh, tangent_dot};
 use matrices::{eigen_mesh, matrix_mesh};
+use modulus::modulus_mesh;
 use orbit::orbit_mesh;
 use regions::restricted;
 use space::space_mesh;
@@ -220,8 +222,10 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Solution => solution_mesh(plot, region),
         PlotKind::Orbit => orbit_mesh(plot, region),
         PlotKind::Arrows { .. } | PlotKind::Slopes => field_mesh(plot, region),
+        // a value over a grid: a surface in 3D, else the GPU's flat picture (pictures.rs)
+        PlotKind::Domain => modulus_mesh(plot, region),
         // no mesh: the viewport steps and draws them on the GPU (flow.rs)
-        PlotKind::Domain | PlotKind::Particles => None,
+        PlotKind::Particles => None,
         PlotKind::Grid | PlotKind::Morph => matrix_mesh(plot, region),
         PlotKind::Eigen => eigen_mesh(plot, region),
         PlotKind::Equilibria => equilibria_mesh(plot, region),

@@ -97,7 +97,7 @@ pub(super) fn triangles(grid: &Grid<Point>, n: usize, paint: Paint) -> Option<Ve
 }
 
 /// The unit normal of a triangle (zero for a degenerate one).
-fn face_normal([a, b, c]: [Point; 3]) -> Point {
+pub(super) fn face_normal([a, b, c]: [Point; 3]) -> Point {
     let sub = |p: Point, q: Point| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
     let (u, v) = (sub(b, a), sub(c, a));
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
