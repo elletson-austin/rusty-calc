@@ -226,12 +226,12 @@ fn repeated_derivatives_stop_before_they_explode() {
 
 #[test]
 fn nested_integrals_have_a_cost_limit() {
-    // √|v|: no antiderivative is found, so these stay numeric when read (C3; x + a, and √v, whose
-    // guard holds on [0, 1], are exact)
+    // √max(v, −v): no antiderivative is found, so these stay numeric when read (C3; x + a, √v, whose
+    // guard holds on [0, 1], and √|v|, split by sign, are exact)
     let nest = |levels: usize| {
         let mut text = "x".to_string();
         for v in ["a", "b", "c", "d", "f"].iter().take(levels) {
-            text = format!("integrate({text} + sqrt(abs({v})), {v}, 0, 1)");
+            text = format!("integrate({text} + sqrt(max({v}, -{v})), {v}, 0, 1)");
         }
         text
     };
