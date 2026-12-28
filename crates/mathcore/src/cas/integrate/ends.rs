@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 
 use super::definite::{completed_square, inverse_values};
 
+pub(super) mod fades;
 mod finite;
 mod infinity;
 mod logs;

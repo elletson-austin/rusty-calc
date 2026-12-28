@@ -2,6 +2,7 @@
 //! and whether a condition holds all the way out. With x = |t|, F is read term by term as
 //! c·e^(q(x))·xᵖ·lnᵏx·(ln ln x)ˡ, q a polynomial, or as bounded by such a term and
 //! swinging (sin and cos of a polynomial); what isn't of those shapes is "not known".
+//! The same reading gives the sign a derivative keeps far out, for `fades.rs`.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -11,8 +12,9 @@ use super::{Limit, Need, Want, is_zero, jumps, numerator, sign, tidy};
 use crate::cas::calculus::substitute;
 use crate::cas::canon::{Canon, expand};
 use crate::cas::enclose::{self, Inside};
+use crate::cas::integrate::definite::conditions_of;
 use crate::exact::{Interval, Precision, Rational};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, free_vars, infinite_bound, size};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, free_vars, infinite_bound, size};
 use crate::lang::number::Number;
 
 /// The cuts tried beyond which a condition is read all at once.
@@ -88,6 +90,40 @@ fn holds_beyond(
     written.iter().any(|d| {
         enclose::series(d) <= enclose::MAX_SERIES
             && enclose::zeros_inside(d, p, t, &range) == Ok(Inside::NonZero)
+    })
+}
+
+/// Whether d > 0 at every t past some point: shown by `inside`'s reading beyond a cut, or by
+/// d's leading term, d = s·(c + o(1)) with s above 0 and c > 0. What only bounds d, or
+/// swings, gives no sign, and nor does a c that cancelled to 0.
+pub(super) fn eventually_positive(d: &Expr, t: &str) -> bool {
+    leading_sign(d, t) == Some(Ordering::Greater) || positive_beyond_a_cut(d, t)
+}
+
+/// The sign of c, where d's reading far out is a true equivalence.
+fn leading_sign(d: &Expr, t: &str) -> Option<Ordering> {
+    if size(d) > MAX_SIZE {
+        return None;
+    }
+    match lead(d, t, 1, 0)? {
+        Far::Like(_, c) => sign(&c).filter(|found| *found != Ordering::Equal),
+        Far::Within(..) => None,
+    }
+}
+
+/// d's own denominators are asked for too: `holds_beyond` reads only what is on top, and
+/// 1/(t − 100) changes sign where that doesn't show.
+fn positive_beyond_a_cut(d: &Expr, t: &str) -> bool {
+    let Some(mut conditions) = conditions_of(d) else { return false };
+    conditions.push(Condition::Compare { sides: vec![d.clone(), Expr::int(0)], ops: vec![Rel::Greater] });
+    let needs: Vec<Need> = conditions.iter().flat_map(super::needs).collect();
+    if needs.len() > super::MAX_NEEDS {
+        return false;
+    }
+    let mut forms = BTreeMap::new();
+    FAR.iter().any(|&cut| {
+        let cut = Rational::integer(i128::from(cut));
+        needs.iter().enumerate().all(|(i, need)| holds_beyond(need, t, 1, &cut, &mut forms, i))
     })
 }
 

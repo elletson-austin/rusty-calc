@@ -48,6 +48,7 @@ mod zero_divisor;
 
 use closed_forms::{exp_times_waves, exp_wave, inverse_power, wave_of_log};
 pub use definite::definite;
+pub(crate) use ends::fades::fades;
 use one_base::{cbrt_power_rule, linear_root, one_base};
 use radicals::{Rationalized, over_an_even_quadratic, root_of_opposite_lines, roots_of_a_quotient};
 pub use steps::Step;

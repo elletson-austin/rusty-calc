@@ -103,6 +103,8 @@ pub(crate) struct Equations {
 pub(crate) struct Measured {
     vars: Vec<String>,
     constants: Vec<(String, Known)>,
+    /// The expressions themselves: a slow tail's proof reads them (`bounded.rs`).
+    written: Vec<Expr>,
 }
 
 /// A point a system of equations is 0 at, and how far off each coordinate may be.
@@ -132,6 +134,7 @@ impl Measured {
         let measured = Measured {
             vars: vars.iter().map(|v| v.to_string()).collect(),
             constants: constants.into_iter().collect(),
+            written: exprs.iter().map(|&expr| expr.clone()).collect(),
         };
         if !measured.constants.is_empty() {
             return Ok(Some(measured));
@@ -181,7 +184,7 @@ impl Measured {
             .map(|(&x, &error)| Known::real(x, error))
             .chain(self.constants.iter().map(|(_, known)| *known))
             .collect();
-        match bounded::at_inputs(f, &inputs) {
+        match bounded::at_inputs(f, &self.written, &inputs) {
             Verdict::Found(found) if found.value.value.re.is_finite() => {
                 Ok((found.value.value.re, found.value.error))
             }
