@@ -332,10 +332,13 @@ fn domain_color(w: vec2<f32>) -> vec3<f32> {
     if (big == 0.0) {
         return vec3<f32>(0.0);
     }
-    // scaled so the squares don't overflow
-    let root = sqrt(big) * sqrt(length(w / big));
+    // Scaled by 2^-100 where the squares would overflow. (Not divided by `big`: near f32's
+    // top 1/big is subnormal, which a GPU flushes to 0, and a huge value would draw black.)
+    let huge = big > 1.0e18;
+    let v = w * select(1.0, 7.888609e-31, huge);
+    let root = sqrt(length(v)) * select(1.0, 1.1258999e15, huge);
     let light = root / (1.0 + root);
-    let turn = fract(atan2(w.y, w.x) / 6.2831853) * 6.0;
+    let turn = fract(atan2(v.y, v.x) / 6.2831853) * 6.0;
     let k = (vec3<f32>(turn) + vec3<f32>(0.0, 4.0, 2.0)) % vec3<f32>(6.0);
     let pure = clamp(abs(k - vec3<f32>(3.0)) - vec3<f32>(1.0), vec3<f32>(0.0), vec3<f32>(1.0));
     return vec3<f32>(light) + (1.0 - abs(2.0 * light - 1.0)) * (pure - vec3<f32>(0.5));

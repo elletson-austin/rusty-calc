@@ -2064,5 +2064,12 @@ fn a_value_over_a_grid_is_colored_by_angle_and_size() {
         let edge = shot(&mut harness, "2d_domain_overflow", scale);
         assert!(edge.count([1.0; 3]) > edge.visible(300.0), "overflow is white");
         assert!(edge.count(render::pictures::UNDEFINED_COLOR) > 0, "no value at 0");
+        // a value near f32's largest is white, not the black of a zero
+        let file = "c = grid(-2 - 2i, 2 + 2i, 41)\nw = 2*10^38 + c\n    plot colormap\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -3 3", "range y -2.2 2.2"]);
+        let huge = shot(&mut harness, "2d_domain_huge", scale);
+        assert!(huge.count([1.0; 3]) > huge.visible(3000.0), "huge is white");
+        assert!(huge.count([0.0; 3]) < huge.visible(3000.0), "only the labels' outlines are black");
     }
 }
