@@ -737,3 +737,27 @@ fn trig_of_a_big_inverse_stays() {
     let big = (1..=12).map(|k| format!("x^{k}")).collect::<Vec<_>>().join(" + ");
     assert!(s(&format!("sin(atan({big}))")).starts_with("sin(atan("));
 }
+
+// ---- angles at pi/12 (round 35, C2) ----
+
+#[test]
+fn trig_at_multiples_of_pi_over_12() {
+    assert_eq!(s("sin(pi/12)"), "(sqrt(6) - sqrt(2))/4");
+    assert_eq!(s("cos(pi/12)"), "(sqrt(2) + sqrt(6))/4");
+    assert_eq!(s("sin(5*pi/12)"), "(sqrt(2) + sqrt(6))/4");
+    assert_eq!(s("tan(pi/12)"), "2 - sqrt(3)");
+    assert_eq!(s("tan(5*pi/12)"), "sqrt(3) + 2");
+    assert_eq!(s("sec(pi/12)"), "sqrt(6) - sqrt(2)");
+    assert_eq!(s("csc(pi/12)"), "sqrt(2) + sqrt(6)");
+    assert_eq!(s("atan(2 - sqrt(3))"), "pi/12");
+    assert_eq!(s("asin((sqrt(6) - sqrt(2))/4)"), "pi/12");
+    assert_eq!(s("asin(sqrt(6)/4 - sqrt(2)/4)"), "pi/12");
+    assert_eq!(s("acos((sqrt(2) - sqrt(6))/4)"), "7*pi/12");
+    assert_eq!(s("atan(-2 - sqrt(3))"), "-5*pi/12");
+    // a pair of surds is written with the positive one first; no other sum changes
+    assert_eq!(s("1 - sqrt(2)"), "1 - sqrt(2)");
+    assert_eq!(s("sqrt(2) - sqrt(3)"), "sqrt(2) - sqrt(3)");
+    assert_eq!(s("sqrt(3) - sqrt(5) - 1"), "sqrt(3) - sqrt(5) - 1");
+    assert_eq!(s("x - sqrt(2)"), "x - sqrt(2)");
+    assert_eq!(s("pi - 4"), "pi - 4");
+}

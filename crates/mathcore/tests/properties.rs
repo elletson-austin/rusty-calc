@@ -7167,3 +7167,37 @@ proptest! {
         }
     }
 }
+
+// ---- angles at pi/12 (round 35, C2) ----
+
+proptest! {
+    /// Every trig function at k·π/12 keeps its value, reads back as itself, and its
+    /// inverse gives an angle with that value.
+    #[test]
+    fn trig_at_twelfths_keeps_the_value(
+        f in prop::sample::select(vec!["sin", "cos", "tan", "cot", "sec", "csc"]),
+        k in -40i64..41,
+    ) {
+        let e = parse(&format!("{f}({k}*pi/12)")).unwrap();
+        let once = simplify(&e);
+        prop_assert_eq!(simplify(&once.to_expr()), once.clone(), "{}", e);
+        prop_assert_eq!(&parse(&once.to_string()).map(|p| simplify(&p)), &Ok(once.clone()));
+        let value = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
+        let before = value(&e);
+        if before.abs() < 1e9 {
+            prop_assert!((before - value(&once.to_expr())).abs() < 1e-9 * (1.0 + before.abs()), "{}: {}", e, once);
+            if matches!(f, "sin" | "cos" | "tan") {
+                let angle = simplify(&Expr::call(
+                    match f { "sin" => Func::Asin, "cos" => Func::Acos, _ => Func::Atan },
+                    once.to_expr(),
+                ));
+                let back = simplify(&Expr::call(
+                    match f { "sin" => Func::Sin, "cos" => Func::Cos, _ => Func::Tan },
+                    angle.to_expr(),
+                ));
+                prop_assert_eq!(back.expr, once.expr, "{}: {}", e, angle);
+                prop_assert!(!angle.to_string().contains('a'), "{}: {}", e, angle);
+            }
+        }
+    }
+}

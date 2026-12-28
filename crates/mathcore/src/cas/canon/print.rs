@@ -26,7 +26,8 @@ pub(super) const SHARE_LIMIT: i64 = 1_000_000_000_000;
 /// Not where the exponent is a number: 2·2^(1/3) prints as it is, as 2√2 does (C4).
 #[inline(never)]
 pub(super) fn sharing(c: &Number, product: &Product) -> (Number, Vec<Option<Canon>>) {
-    let (left, mut shared) = shared_with_groups(c, product);
+    let (mut left, mut shared) = shared_with_groups(c, product);
+    turn_surd_pair(&mut left, product, &mut shared);
     let Number::Exact(q) = &left else { return (left, shared) };
     let sign = q.signum();
     let size = if sign < 0 { -q } else { q.clone() };
@@ -43,6 +44,53 @@ pub(super) fn sharing(c: &Number, product: &Product) -> (Number, Vec<Option<Cano
         }
     }
     (left, shared)
+}
+
+/// −(√2 − √6)/4 is printed (√6 − √2)/4: a negative number goes into a sum that is a pair of
+/// surds (`is_surd_pair`) to an odd power, so no minus is pulled out of it.
+fn turn_surd_pair(c: &mut Number, product: &Product, shared: &mut [Option<Canon>]) {
+    if !c.is_negative() {
+        return;
+    }
+    for ((factor, &k), slot) in product.0.iter().zip(shared) {
+        let Atom::Group(group) = factor else { continue };
+        let sum = slot.as_ref().unwrap_or(group);
+        if k % 2 != 0
+            && is_surd_pair(sum)
+            && let Some(turned) = scale(sum.clone(), &Number::int(-1))
+        {
+            *slot = Some(turned);
+            *c = -c.clone();
+            return;
+        }
+    }
+}
+
+/// Whether `s` is a sum of exactly two terms, numbers and roots of numbers only, one positive
+/// and one negative: printed with the positive one first (2 − √3).
+pub(super) fn is_surd_pair(s: &Canon) -> bool {
+    let root = |a: &Atom| match a {
+        Atom::Call(Func::Sqrt | Func::Cbrt, u) => u.as_number().is_some(),
+        Atom::Pow(base, exponent) => base.as_number().is_some() && exponent.as_number().is_some(),
+        Atom::Num(_)
+        | Atom::Const(_)
+        | Atom::Parity(_)
+        | Atom::Var(_)
+        | Atom::Call(..)
+        | Atom::Call2(..)
+        | Atom::Group(_)
+        | Atom::Diff(..)
+        | Atom::Integrate { .. }
+        | Atom::RootSum { .. }
+        | Atom::Analysis(..) => false,
+    };
+    let constant = (!is_zero(&s.constant)).then_some(&s.constant);
+    let mut numbers = s.terms.values().chain(constant);
+    let (Some(a), Some(b), None) = (numbers.next(), numbers.next(), numbers.next()) else { return false };
+    a.is_exact()
+        && b.is_exact()
+        && a.is_negative() != b.is_negative()
+        && s.terms.keys().all(|p| p.0.keys().all(root))
 }
 
 /// m ≠ 0, when q is bᵐ (q > 0). One multiplication per bit of q at most: past 1, the

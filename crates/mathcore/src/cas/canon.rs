@@ -299,6 +299,9 @@ impl Canon {
     /// The sum, from each term's coefficient as printed and its atoms printed.
     #[inline(never)]
     fn sum_of(&self, terms: Vec<(Number, Vec<Built>)>) -> Option<Built> {
+        if is_surd_pair(self) && terms[0].0.is_negative() {
+            return self.positive_first(terms);
+        }
         let mut sum: Option<Built> = None;
         for (product, (c, printed)) in self.terms.keys().zip(terms) {
             sum = Some(match sum {
@@ -314,6 +317,23 @@ impl Canon {
                 join(sign_op(c), acc, leaf(Expr::Num(if c.is_negative() { -c.clone() } else { c.clone() })))
             }
         }
+    }
+
+    /// A pair of surds whose first term is negative: the positive one, then it taken away
+    /// (√6 − √2, 2 − √3).
+    fn positive_first(&self, mut terms: Vec<(Number, Vec<Built>)>) -> Option<Built> {
+        let mut products = self.terms.keys();
+        let (first, second) = (products.next()?, products.next());
+        let (c, printed) = terms.remove(0);
+        let (op, size) = (sign_op(&c), if c.is_negative() { -c } else { c });
+        let positive = match second {
+            Some(product) => {
+                let (c, printed) = terms.pop()?;
+                term(c, product, printed, true)?
+            }
+            None => leaf(Expr::Num(self.constant.clone())),
+        };
+        join(op, positive, term(size, first, printed, false)?)
     }
 
     /// The term b·i of a complex number a + b·i (a ≠ 0), when this is one: one term, i
