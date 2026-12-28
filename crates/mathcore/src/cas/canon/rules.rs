@@ -1,4 +1,4 @@
-//! Exact values of calls, whole-number (C4c) rules and radicals.
+//! Exact values of calls, whole-number (C4c) rules, radicals and roots of positive powers.
 
 use super::*;
 
@@ -16,18 +16,19 @@ pub(super) fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
     match f {
         Func::Ln | Func::Log if is(1) => Some(zero),
         Func::Ln | Func::Log => (*arg == atom(Atom::Const(Constant::E))).then_some(one),
-        // tan(0) and the rest: `trig_at_textbook_angle`, which has radicals too
+        // tan(0) and the rest: `trig_at_textbook_angle`, which has radicals too, and the
+        // way back, `inverse_at_textbook_value`
         Func::Sin | Func::Cos | Func::Tan | Func::Sec | Func::Csc | Func::Cot => None,
-        Func::Asin
-        | Func::Atan
-        | Func::Sinh
-        | Func::Tanh
-        | Func::Asinh
-        | Func::Atanh
-        | Func::Sqrt
-        | Func::Cbrt
-        | Func::Sign
-        | Func::Erf => is(0).then_some(zero),
+        Func::Asin | Func::Acos | Func::Atan => None,
+        // the cube root of a perfect cube, either sign: cbrt(-8) = -2
+        Func::Cbrt => match arg.as_number()? {
+            Number::Exact(q) if q.signum() < 0 => (-&q).root_exact(3).map(|r| Number::Exact(-&r)),
+            Number::Exact(q) => q.root_exact(3).map(Number::Exact),
+            Number::Approx(_) => None,
+        },
+        Func::Sinh | Func::Tanh | Func::Asinh | Func::Atanh | Func::Sqrt | Func::Sign | Func::Erf => {
+            is(0).then_some(zero)
+        }
         // a whole number is its own floor and ceiling (a closed form's bounds, sums.rs)
         Func::Floor | Func::Ceil => match arg.as_number() {
             Some(Number::Exact(q)) if q.is_integer() => Some(Number::Exact(q.clone())),
@@ -40,9 +41,8 @@ pub(super) fn exact_value(f: Func, arg: &Canon) -> Option<Number> {
             Some(Number::Approx(_)) | None => None,
         },
         Func::Cosh | Func::Exp | Func::Sech | Func::Erfc | Func::Factorial => is(0).then_some(one),
-        // no identity used here (some have values elsewhere: acos(1) = 0, Γ(1) = 1)
-        Func::Acos
-        | Func::Acosh
+        // no identity used here (some have values elsewhere: acosh(1) = 0, Γ(1) = 1)
+        Func::Acosh
         | Func::Asec
         | Func::Acsc
         | Func::Acot
@@ -148,6 +148,146 @@ fn trig_at_textbook_angle(f: Func, arg: &Canon) -> Option<Canon> {
     scale(radical(&under)?, &Number::Exact(q))
 }
 
+/// asin, acos or atan of a value a textbook angle has, as that multiple of π: asin(1) = π/2,
+/// acos(√3/2) = π/6, atan(-√3) = -π/3. The values are `trig_at_textbook_angle`'s, read the
+/// other way: the angle in the function's range whose sine, cosine or tangent is `v`.
+fn inverse_at_textbook_value(f: Func, v: &Canon) -> Option<Canon> {
+    // the angle in twelfths of π, over the function's range
+    let (forward, range) = if f == Func::Asin {
+        (Func::Sin, -6..=6)
+    } else if f == Func::Acos {
+        (Func::Cos, 0..=12)
+    } else if f == Func::Atan {
+        (Func::Tan, -5..=5)
+    } else {
+        return None;
+    };
+    // only what a sine can be: an exact number, or a number times one square root
+    let number_like = match v.as_number() {
+        Some(n) => n.is_exact(),
+        None => {
+            is_zero(&v.constant)
+                && v.terms.len() == 1
+                && v.terms.keys().all(|p| p.0.len() == 1 && p.0.keys().all(|a| radical_base(a).is_some()))
+        }
+    };
+    if !number_like {
+        return None;
+    }
+    range.filter_map(|k| Some((k, Rational::new(k, 12)?))).find_map(|(_, r)| {
+        let angle = scale(atom(Atom::Const(Constant::Pi)), &Number::Exact(r))?;
+        (trig_at_textbook_angle(forward, &angle).as_ref() == Some(v)).then_some(angle)
+    })
+}
+
+// ---- roots of positive powers -----------------------------------------------
+
+/// base^r, r exact and not whole, where the root comes down: a root of a power of a number
+/// known positive. `sqrt(e^2)` is e, `(e^2)^(1/3)` is e^(2/3), `sqrt(pi^3)` is pi^(3/2),
+/// `sqrt(e^x)` is e^(x/2), `sqrt(4*e^2)` is 2·e. Each is (bᵘ)ʳ = b^(u·r), which holds for
+/// b > 0 and a real u. `None` where it doesn't come down: a letter's sign isn't known, so
+/// `sqrt(x^2)` stays as it is, with its guards.
+pub(super) fn root_of_power(base: &Canon, r: &Rational) -> Option<Canon> {
+    if r.is_integer() || !is_zero(&base.constant) || base.terms.len() != 1 {
+        return None;
+    }
+    let (product, Number::Exact(c)) = base.terms.iter().next()? else { return None };
+    if c.signum() <= 0 {
+        return None;
+    }
+    let times = |k: i64| Rational::integer(i128::from(k)).checked_mul(r);
+    let to = |b: Canon, e: Rational| power(b, number(Number::Exact(e)));
+    // one power alone: its exponent is multiplied by r, whole or not
+    if *c == Rational::ONE
+        && product.0.len() == 1
+        && let Some((a, &k)) = product.0.iter().next()
+    {
+        return match a {
+            Atom::Const(Constant::Pi | Constant::E) if k != 1 => to(atom(a.clone()), times(k)?),
+            Atom::Call(Func::Exp, u) if k != 1 && is_real(u) => to(atom(a.clone()), times(k)?),
+            Atom::Group(g) if k != 1 && known_positive(g) => to((**g).clone(), times(k)?),
+            // √u is u^(1/2)
+            Atom::Call(Func::Sqrt, u) if known_positive(u) => {
+                to((**u).clone(), times(k)?.checked_div(&Rational::integer(2))?)
+            }
+            // k is 1: a base known positive has its whole powers in the exponent
+            Atom::Pow(b, u) if k == 1 && known_positive(b) && is_real(u) => {
+                power((**b).clone(), settle(scale((**u).clone(), &Number::Exact(r.clone()))?)?)
+            }
+            Atom::Const(_)
+            | Atom::Num(_)
+            | Atom::Parity(_)
+            | Atom::Var(_)
+            | Atom::Call(..)
+            | Atom::Call2(..)
+            | Atom::Pow(..)
+            | Atom::Group(_)
+            | Atom::Diff(..)
+            | Atom::Integrate { .. }
+            | Atom::RootSum { .. }
+            | Atom::Analysis(..) => None,
+        };
+    }
+    // a product or a number times it: only where all of it comes out from under the root
+    let order = u32::try_from(r.denom().to_i64()?).ok()?;
+    let c = c.root_exact(order)?.pow(i32::try_from(r.numer().to_i64()?).ok()?)?;
+    let mut result = number(Number::Exact(c));
+    for (a, &k) in &product.0 {
+        let e = times(k)?;
+        if !e.is_integer() || !atom_is_positive(a) {
+            return None;
+        }
+        result = multiply(result, to(atom(a.clone()), e)?)?;
+    }
+    Some(result)
+}
+
+/// Whether there's no i or inf anywhere inside: a letter is a real number.
+fn is_real(c: &Canon) -> bool {
+    // a list in place of recursion: a tree can be `MAX_DEPTH` deep
+    let mut left = vec![c];
+    while let Some(c) = left.pop() {
+        for a in c.terms.keys().flat_map(|p| p.0.keys()) {
+            if matches!(a, Atom::Const(Constant::I | Constant::Inf)) {
+                return false;
+            }
+            left.extend(a.inside());
+        }
+    }
+    true
+}
+
+/// The largest numerator or denominator, in bits, looked at for being a power.
+const PERFECT_POWER_BITS: u64 = 128;
+
+/// base^r for a number base that's a power of a smaller one, as that one's power: 8^(1/6)
+/// is √2, 4^(1/3) is 2^(2/3). So one number has one base. r isn't whole, and the power
+/// didn't work out to a number. `None` when the base is no power, or too long to look.
+pub(super) fn power_of_a_perfect_power(base: &Canon, r: &Rational) -> Option<Canon> {
+    let Number::Exact(q) = base.as_number()? else { return None };
+    if r.is_integer() || q.signum() <= 0 || q == Rational::ONE {
+        return None;
+    }
+    // below 1, the reciprocal to the power −r
+    let (mut m, mut r) = if q < Rational::ONE { (q.recip()?, -r) } else { (q, r.clone()) };
+    if m.numer().bits() > PERFECT_POWER_BITS || m.denom().bits() > PERFECT_POWER_BITS {
+        return None;
+    }
+    let mut j: i128 = 1;
+    // prime orders are enough, each as often as it goes; none past the bits
+    for p in (2..=127u32).filter(|p| (2..*p).all(|d| p % d != 0)) {
+        while let Some(root) = m.root_exact(p) {
+            m = root;
+            j = j.checked_mul(i128::from(p))?;
+        }
+    }
+    if j == 1 {
+        return None;
+    }
+    r = r.checked_mul(&Rational::integer(j))?;
+    power(number(Number::Exact(m)), number(Number::Exact(r)))
+}
+
 /// 1/r, when `arg` is an exact r with 0 < r < 1: ln r is written −ln(1/r), so a log of a
 /// number has one spelling and ln(1/3) + ln(3) is 0. Both are defined: no condition is lost.
 fn turned_over(arg: &Canon) -> Option<Rational> {
@@ -156,10 +296,15 @@ fn turned_over(arg: &Canon) -> Option<Rational> {
 }
 
 /// f(arg) as one node: its exact value where it has one (`exact_value`,
-/// `trig_at_textbook_angle`, `radical`), minus
+/// `trig_at_textbook_angle`, `inverse_at_textbook_value`, `radical`, `root_of_power`), minus
 /// the log of the reciprocal for ln of a number below 1, or an atom.
 pub(super) fn call(f: Func, arg: Box<Canon>) -> Canon {
-    if let Some(value) = trig_at_textbook_angle(f, &arg) {
+    if let Some(value) = trig_at_textbook_angle(f, &arg).or_else(|| inverse_at_textbook_value(f, &arg)) {
+        return value;
+    }
+    if let Some(order) = root_order(f)
+        && let Some(value) = root_of_power(&arg, &order)
+    {
         return value;
     }
     match exact_value(f, &arg) {
@@ -176,6 +321,18 @@ pub(super) fn call(f: Func, arg: Box<Canon>) -> Canon {
         },
         None => atom(Atom::Call(f, arg)),
     }
+}
+
+/// 1/2 for sqrt and 1/3 for cbrt.
+pub(super) fn root_order(f: Func) -> Option<Rational> {
+    let order = if f == Func::Sqrt {
+        2
+    } else if f == Func::Cbrt {
+        3
+    } else {
+        return None;
+    };
+    Rational::new(1, order)
 }
 
 // ---- whole numbers (C4c) ----------------------------------------------------

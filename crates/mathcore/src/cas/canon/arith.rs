@@ -300,6 +300,11 @@ pub(super) fn power(base: Canon, exponent: Canon) -> Option<Canon> {
         if let Some(sign) = half_power(&exponent) {
             return power(call(Func::Sqrt, Box::new(base)), number(Number::int(sign)));
         }
+        if let Some(r) = exponent.exact_number()
+            && let Some(value) = root_of_power(&base, &r).or_else(|| power_of_a_perfect_power(&base, &r))
+        {
+            return Some(value);
+        }
         return from_term(Number::int(1), SortedMap::one(Atom::Pow(Box::new(base), Box::new(exponent)), 1));
     };
     if k == 0 {

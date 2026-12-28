@@ -94,9 +94,13 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
             // piece is needed: unlike a negative or symbolic base (x^(1/3) needs x ≥ 0),
             // there's no domain question at all (e^x·e^(-x) is 1, no guard; I's gap 1).
             None if known_positive(&parts[0]) => {}
+            // (eˣ)^(1/3) comes down to e^(x/3), with no domain question either
+            None if parts[1].exact_number().is_some_and(|r| root_of_power(&parts[0], &r).is_some()) => {}
             None => note_power(&parts[0], &parts[1], pieces),
         },
         Expr::Call(f, _) if f.is_total() => {}
+        // √(e²) is e: nothing to ask (`root_of_power`)
+        Expr::Call(f, _) if root_order(*f).is_some_and(|r| root_of_power(&parts[0], &r).is_some()) => {}
         // tan(x + π·n) is tan(x): defined where that is (C4c)
         Expr::Call(f, _) => match shifted(*f, &parts[0], integers) {
             Some(Shift { value, .. }) if value.as_number().is_some() => {}
