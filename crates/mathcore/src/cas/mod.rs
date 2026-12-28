@@ -17,6 +17,7 @@ pub(crate) mod decimals;
 pub(crate) mod enclose;
 pub(crate) mod factor;
 pub(crate) mod factored;
+pub(crate) mod field_matrix;
 pub(crate) mod fraction_free;
 pub(crate) mod identities;
 pub(crate) mod integrate;

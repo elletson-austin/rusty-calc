@@ -22,6 +22,7 @@
 //! `MAX_UNKNOWNS` unknowns, so each elimination takes at most that many cubed steps, and
 //! at most `modular::MAX_PRIMES` of them modulo primes.
 
+use crate::cas::field_matrix::{FieldMatrix, first};
 use crate::cas::modular::{self, Crt};
 use crate::exact::{Field, Integer, MAX_BITS, ModP, Rational};
 
@@ -102,19 +103,10 @@ pub fn nullspace(rows: &[Vec<Rational>], n: usize) -> Option<Vec<Vec<Rational>>>
     if rows.iter().any(|row| row.len() != n) {
         return None;
     }
-    let (m, pivots) = reduce(rows, n)?;
-    let free = (0..n).filter(|c| !pivots.contains(c));
-    let basis = free
-        .map(|free| {
-            let mut u = vec![Rational::ZERO; n];
-            u[free] = Rational::ONE;
-            for (row, &col) in pivots.iter().enumerate() {
-                u[col] = -&m[row][free];
-            }
-            u
-        })
-        .collect();
-    Some(basis)
+    if n > MAX_UNKNOWNS || rows.len() > 2 * MAX_UNKNOWNS {
+        return None;
+    }
+    FieldMatrix::new(rows.to_vec(), n, Rational::ONE).null_space(first).ok()
 }
 
 /// `rows` in reduced echelon form over the fractions (Gauss–Jordan), eliminating in their
@@ -141,29 +133,9 @@ pub fn reduce(rows: &[Vec<Rational>], n: usize) -> Option<(Vec<Vec<Rational>>, V
     {
         return None;
     }
-    let mut m = rows.to_vec();
-    let mut pivots = Vec::new(); // the pivot column of each reduced row, in order
-    for col in 0..n {
-        let r = pivots.len();
-        let Some(pivot) = (r..m.len()).find(|&i| !m[i][col].is_zero()) else { continue };
-        m.swap(r, pivot);
-        let lead = m[r][col].clone();
-        for entry in m[r].iter_mut() {
-            *entry = entry.checked_div(&lead)?;
-        }
-        let pivot_row = m[r].clone();
-        for (i, row) in m.iter_mut().enumerate() {
-            let factor = row[col].clone();
-            if i == r || factor.is_zero() {
-                continue;
-            }
-            for (entry, p) in row.iter_mut().zip(&pivot_row) {
-                *entry = entry.checked_sub(&factor.checked_mul(p)?)?;
-            }
-        }
-        pivots.push(col);
-    }
-    Some((m, pivots))
+    let matrix = FieldMatrix::new(rows.to_vec(), width, Rational::ONE);
+    let echelon = matrix.reduced(n, first).ok()?;
+    Some((echelon.rows, echelon.columns))
 }
 
 /// What eliminating in `rows` (one per equation, a right-hand side included or not) may
@@ -243,3 +215,171 @@ fn gauss_jordan<K: Field>(rows: &[Vec<K>], rhs: &[K]) -> Option<Vec<K>> {
     }
     Some(m.into_iter().map(|mut row| row.swap_remove(n)).collect())
 }
+
+#[cfg(test)]
+mod tests {
+    //! The eliminations as they were written here before `FieldMatrix` (M1), kept as the
+    //! reference the public behaviour is held against.
+    use super::*;
+    use proptest::prelude::*;
+
+    type Rows<K> = Vec<Vec<K>>;
+
+    fn old_reduce(rows: &[Vec<Rational>], n: usize) -> Option<(Rows<Rational>, Vec<usize>)> {
+        let mut m = rows.to_vec();
+        let mut pivots = Vec::new();
+        for col in 0..n {
+            let r = pivots.len();
+            let Some(pivot) = (r..m.len()).find(|&i| !m[i][col].is_zero()) else { continue };
+            m.swap(r, pivot);
+            let lead = m[r][col].clone();
+            for entry in m[r].iter_mut() {
+                *entry = entry.checked_div(&lead)?;
+            }
+            let pivot_row = m[r].clone();
+            for (i, row) in m.iter_mut().enumerate() {
+                let factor = row[col].clone();
+                if i == r || factor.is_zero() {
+                    continue;
+                }
+                for (entry, p) in row.iter_mut().zip(&pivot_row) {
+                    *entry = entry.checked_sub(&factor.checked_mul(p)?)?;
+                }
+            }
+            pivots.push(col);
+        }
+        Some((m, pivots))
+    }
+
+    fn old_solve<K: Field>(rows: &[Vec<K>], rhs: &[K]) -> Option<Vec<K>> {
+        let n = rows.len();
+        let mut m: Rows<K> =
+            rows.iter().zip(rhs).map(|(row, b)| [row.as_slice(), std::slice::from_ref(b)].concat()).collect();
+        for col in 0..n {
+            let pivot = (col..n).find(|&r| !m[r][col].is_zero())?;
+            m.swap(col, pivot);
+            let lead = m[col][col].clone();
+            for entry in m[col].iter_mut() {
+                *entry = entry.checked_div(&lead)?;
+            }
+            let pivot_row = m[col].clone();
+            for (r, row) in m.iter_mut().enumerate() {
+                let factor = row[col].clone();
+                if r == col || factor.is_zero() {
+                    continue;
+                }
+                for (entry, p) in row[col..].iter_mut().zip(&pivot_row[col..]) {
+                    *entry = entry.checked_sub(&factor.checked_mul(p)?)?;
+                }
+            }
+        }
+        Some(m.into_iter().map(|mut row| row.swap_remove(n)).collect())
+    }
+
+    fn old_nullspace(rows: &[Vec<Rational>], n: usize) -> Option<Rows<Rational>> {
+        let (m, pivots) = old_reduce(rows, n)?;
+        let basis = (0..n).filter(|c| !pivots.contains(c)).map(|free| {
+            let mut u = vec![Rational::ZERO; n];
+            u[free] = Rational::ONE;
+            for (row, &col) in pivots.iter().enumerate() {
+                u[col] = -&m[row][free];
+            }
+            u
+        });
+        Some(basis.collect())
+    }
+
+    /// Mostly small, often 0 (so that matrices are singular often), sometimes a fraction
+    /// or a number past 2^100.
+    fn entry() -> impl Strategy<Value = Rational> {
+        prop_oneof![
+            4 => Just(Rational::ZERO),
+            6 => (-9i128..=9).prop_map(Rational::integer),
+            2 => (-9i128..=9, 1i128..=9).prop_map(|(a, b)| Rational::new(a, b).expect("b is positive")),
+            1 => (-3i128..=3).prop_map(|k| Rational::integer(k << 100)),
+        ]
+    }
+
+    /// Up to 7 rows and 8 columns, the last row sometimes a copy of the first.
+    fn matrix() -> impl Strategy<Value = Rows<Rational>> {
+        (1usize..=7, 1usize..=8).prop_flat_map(|(rows, width)| {
+            (prop::collection::vec(prop::collection::vec(entry(), width), rows), any::<bool>()).prop_map(
+                |(mut m, repeat)| {
+                    if repeat && m.len() > 1 {
+                        let first = m[0].clone();
+                        *m.last_mut().expect("two rows or more") = first;
+                    }
+                    m
+                },
+            )
+        })
+    }
+
+    fn square() -> impl Strategy<Value = (Rows<Rational>, Vec<Rational>)> {
+        (0usize..=7).prop_flat_map(|n| {
+            (
+                prop::collection::vec(prop::collection::vec(entry(), n), n),
+                prop::collection::vec(entry(), n),
+            )
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(512))]
+
+        #[test]
+        fn reduce_and_nullspace_are_as_before(m in matrix(), keep in 0usize..=8) {
+            let width = m[0].len();
+            let keep = keep.min(width);
+            prop_assert_eq!(reduce(&m, keep), old_reduce(&m, keep));
+            prop_assert_eq!(nullspace(&m, width), old_nullspace(&m, width));
+        }
+
+        #[test]
+        fn square_systems_are_solved_as_before((rows, rhs) in square()) {
+            prop_assert_eq!(solve_linear(&rows, &rhs), old_solve(&rows, &rhs));
+        }
+
+        #[test]
+        fn modulo_a_prime_as_before(
+            (rows, rhs) in square(),
+            p in prop::sample::select(vec![3u64, 5, 101, 2_147_483_647]),
+        ) {
+            // 2520 makes every fraction `entry` draws whole
+            let times = Rational::integer(2520);
+            let whole: Vec<Vec<Integer>> = rows
+                .iter()
+                .zip(&rhs)
+                .map(|(row, b)| {
+                    let scaled = row.iter().chain([b]).map(|q| q.checked_mul(&times)?.to_integer());
+                    scaled.collect::<Option<_>>().expect("whole")
+                })
+                .collect();
+            let (m, b): (Rows<ModP>, Vec<ModP>) = whole
+                .iter()
+                .map(|row| {
+                    let mut residues: Vec<ModP> = row.iter().map(|c| ModP::of(c, p)).collect();
+                    let b = residues.pop().expect("augmented");
+                    (residues, b)
+                })
+                .unzip();
+            let old = old_solve(&m, &b).map(|u| u.into_iter().map(ModP::value).collect::<Vec<_>>());
+            prop_assert_eq!(solve_mod(&whole, p), old);
+        }
+    }
+
+    #[test]
+    fn a_number_too_big_is_none_as_before() {
+        let huge = Rational::integer(2).pow(20_000).expect("within MAX_BITS");
+        let full = vec![vec![Rational::ONE, -huge.clone()], vec![huge.clone(), Rational::ONE]];
+        let upper = vec![vec![Rational::ONE, -huge.clone()], vec![Rational::ZERO, Rational::ONE]];
+        for m in [&full, &upper] {
+            assert_eq!(reduce(m, 2), old_reduce(m, 2));
+            assert_eq!(nullspace(m, 2), old_nullspace(m, 2));
+        }
+        let rhs = [Rational::ZERO, huge];
+        assert_eq!(solve_linear(&upper, &rhs), old_solve(&upper, &rhs));
+        assert_eq!(solve_linear(&upper, &rhs), None);
+    }
+}
+
