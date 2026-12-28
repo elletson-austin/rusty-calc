@@ -49,7 +49,7 @@ use crate::cas::solve_parameters::high_degree;
 use crate::cas::solve_roots::{linear_root, quadratic_roots};
 use crate::lang::cause::{Cause, SearchedRange};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, Var, free_vars, size};
+use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, Var, children, free_vars, size};
 use crate::lang::verdict::{Coverage, Exactness, Found, Methods, Proof, Stop, Stopped, Verdict};
 
 /// What `solve` found: the exact real roots, or that every value solves, plus what it
@@ -663,12 +663,15 @@ fn tidy(condition: Condition) -> Condition {
     condition
 }
 
-/// A root found by undoing, as it's shown: simplified when that's no bigger; a family
+/// A root found by undoing, as it's shown: simplified when that's no bigger, or takes a
+/// function away for two nodes at most (`sqrt(e^(-4))` is `1/e^2`); a family
 /// linear in n as offset + period·n with the period > 0 (n ranges over ℤ, so −2πn is 2πn):
 /// `pi/6 + 2*pi*n`, where Canon would write `2*pi*n + pi/6`. True when n became −n.
 fn finished(root: &Expr, integer: Option<&str>) -> Result<(Expr, bool)> {
     let simplified = simplify(root).expr;
-    let shown = if size(&simplified) <= size(root) { simplified } else { root.clone() };
+    let (new, old) = (size(&simplified), size(root));
+    let simpler = new <= old || (new <= old + 2 && calls(&simplified) < calls(root));
+    let shown = if simpler { simplified } else { root.clone() };
     let Some(n) = integer else { return Ok((shown, false)) };
     let Ok(period) = diff(root, n) else { return Ok((shown, false)) };
     if !free_vars(&period).is_empty() {
@@ -682,6 +685,12 @@ fn finished(root: &Expr, integer: Option<&str>) -> Result<(Expr, bool)> {
     let offset = simplify(&substitute(root, n, &Expr::int(0))?).expr;
     let step = simplify(&Expr::bin(BinOp::Mul, period, Expr::var(n))).expr;
     Ok((if offset == Expr::int(0) { step } else { Expr::bin(BinOp::Add, offset, step) }, flipped))
+}
+
+/// How many functions are called in `e`.
+fn calls(e: &Expr) -> usize {
+    usize::from(matches!(e, Expr::Call(..) | Expr::Call2(..)))
+        + children(e).into_iter().map(calls).sum::<usize>()
 }
 
 /// Whether `condition` is that tan, cot, sec or csc has a value at a number known not to be

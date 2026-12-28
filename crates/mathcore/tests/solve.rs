@@ -1123,5 +1123,7 @@ fn a_constant_that_simplifies_is_the_number_it_is() {
     ] {
         assert_eq!(solve(written).unwrap().to_string(), solve(plain).unwrap().to_string(), "{written}");
     }
+    // both of a pair are simplified
+    assert_eq!(undone("ln(x^2) = -4, x"), "x = -1/e^2 or x = 1/e^2");
     assert_eq!(solve("asin(-1)^2 = atan(9*x), x").unwrap().to_string(), "no solutions");
 }
