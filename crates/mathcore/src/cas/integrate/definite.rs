@@ -1,6 +1,7 @@
 //! The exact definite integral (C3, decision 5; docs/design/cas/c3-integration.md): F(b) −
 //! F(a) where f and F are sure to be continuous from a to b.
 
+use super::classics::classic;
 use super::ends::{self, Limit};
 use super::gaussian::gaussian;
 use super::pieces;
@@ -28,7 +29,8 @@ use crate::lang::verdict::{Proof, Verdict};
 /// and F's limit is read by `ends::limit` (∫₀¹ 1/√t = 2). The same for F's pieces (an
 /// atan(p/q) jumps where q = 0), and a root sum in F must be one that can't jump
 /// (`root_sums_continuous`). And the answer must be defined everywhere (∫₀¹ sin(x·t) dt =
-/// (1 − cos x)/x is right only for x ≠ 0, where the integral is 0 at x = 0). None, proven,
+/// (1 − cos x)/x is right only for x ≠ 0, where the integral is 0 at x = 0). The classic
+/// integrals to ±inf with no elementary F are told first (`classics`). None, proven,
 /// when F is infinite at an end: the integral diverges, whatever the other end does.
 /// Can't tell otherwise, and why (O9a, O9f A): the caller keeps the user's integral,
 /// computed numerically. An atan or asin at a textbook angle is written out (atan(1) = π/4).
@@ -37,6 +39,10 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     let failed = |e: MathError| Verdict::CantTell(Cause::Error(Box::new(e)).into());
     if let Err(e) = Var::new(t).map(|_| ()).and_then(|()| not_divided_by_zero(f)) {
         return failed(e);
+    }
+    // no F to look for: a textbook value to ±inf
+    if let Some(value) = classic(f, t, lo, hi) {
+        return Verdict::exact(value);
     }
     // F, once it's asked for: the pieces want it too
     let mut own = None;

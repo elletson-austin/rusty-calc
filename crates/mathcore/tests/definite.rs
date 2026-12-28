@@ -323,3 +323,40 @@ fn no_value_on_a_whole_part_is_no_integral() {
     // a pole beside a value everywhere else still diverges
     assert!(diverges("1/floor(t)^2 + 1/(t - 2)", "1", "3"));
 }
+
+#[test]
+fn dirichlet_and_fresnel_integrals() {
+    let said = |text: &str| parse(text).unwrap().to_string();
+    for (text, value) in [
+        ("integrate(sin(t)/t, t, 0, inf)", "pi/2"),
+        ("integrate(sin(3t)/t, t, -inf, inf)", "pi"),
+        ("integrate(sin(-t/2)/t, t, 0, inf)", "-pi/2"),
+        ("integrate(sin(pi*t)/t, t, inf, 0)", "-pi/2"),
+        ("integrate(b*sin(t)/t, t, 0, inf)", "pi*b/2"),
+        ("integrate(sin(t^2), t, 0, inf)", "sqrt(pi/8)"),
+        ("integrate(sin(-2t^2), t, -inf, 0)", "-sqrt(pi/16)"),
+        ("integrate(cos(-pi*t^2/2), t, 0, inf)", "0.5"),
+        ("integrate(sin(t)/t + cos(t^2), t, 0, inf)", "pi/2 + sqrt(pi/8)"),
+    ] {
+        assert_eq!(said(text), value, "{text}");
+    }
+    // the sign of a letter, a start away from 0, a shift, and what's asked of a letter or t
+    for text in [
+        "integrate(sin(a*t)/t, t, 0, inf)",
+        "integrate(sin(t)/t, t, 1, inf)",
+        "integrate(cos(t)/t, t, 0, inf)",
+        "integrate(sin(t^2 + 1), t, 0, inf)",
+        "integrate(sin(t)/t^2, t, 0, inf)",
+        "integrate((b*sin(t))/(b*t), t, 0, inf)",
+        "integrate(sin(t)/t + ln(t) - ln(t), t, -inf, inf)",
+    ] {
+        assert!(matches!(parse(text).unwrap(), Expr::Integrate { .. }), "{text} = {}", said(text));
+    }
+    // against a quadrature of the start and the tail's first terms by parts
+    let near = |f: &str, x: f64| tanh_sinh(&compile(&p(f), &["t"]).unwrap(), 0.0, x);
+    let x: f64 = 40.0;
+    let dirichlet = near("sin(2t)/t", x) + (2.0 * x).cos() / (2.0 * x) + (2.0 * x).sin() / (4.0 * x * x);
+    assert_close(dirichlet, std::f64::consts::FRAC_PI_2, 1e-4, 1e-4);
+    let fresnel = near("sin(t^2)", 12.0) + (144.0_f64).cos() / 24.0 + (144.0_f64).sin() / (4.0 * 1728.0);
+    assert_close(fresnel, (std::f64::consts::PI / 8.0).sqrt(), 1e-4, 1e-4);
+}

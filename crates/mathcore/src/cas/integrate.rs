@@ -32,6 +32,7 @@
 //! parts call the integrator again, at most `MAX_INTEGRATE_DEPTH` deep, and every attempt
 //! spends from a budget.
 
+mod classics;
 mod closed_forms;
 mod definite;
 mod ends;
