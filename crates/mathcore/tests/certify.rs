@@ -186,6 +186,14 @@ fn cube_roots_and_steps() {
     assert!(count("sign(x)", "-2", "2").is_err());
 }
 
+/// A root at a whole number that no box decides ends the search at once, and says so.
+#[test]
+fn a_flat_root_at_a_whole_number_is_not_claimed() {
+    // ln x + 1/x has its least value, 1, at 1
+    assert!(count("ln(x) + 1/x - 1", "-5", "5").is_err());
+    assert!(count("abs(x - 1) + 3*x*abs(x - 1) + x - 1", "-5", "5").is_err());
+}
+
 // V2: the zeros of two equations in two unknowns (docs/design/confidence.md, "V2 as built").
 
 /// The critical points of z = `surface` over `x` × `y`: how many, and whether that is all.

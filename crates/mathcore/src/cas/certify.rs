@@ -148,6 +148,8 @@ struct Search {
     /// The edges of the domain not looked at yet (`edge.rs`), each with whether it has
     /// been asked about (`hopeless_at`).
     edges: Vec<(Rational, bool)>,
+    /// The whole numbers asked about (`stuck_at_a_whole_number`).
+    asked: Vec<Rational>,
 }
 
 /// The real roots of `f(var) = 0` in `inner`, each enclosed in a box of its own, smallest
@@ -196,6 +198,10 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
                 }
             }
             Certified::Unknown(stuck) => {
+                // a root no box decides: the search would end there, fifty cuts later
+                if let Some(never) = search.stuck_at_a_whole_number(&cell)? {
+                    return Err(never.cause().into());
+                }
                 // an edge no halving would end at is decided now, not fifty cuts later
                 let early = search.hopeless_at(&cell, &range)?;
                 if early.is_none()
@@ -328,7 +334,37 @@ impl Search {
             Function::Parts { num, .. } => edge::edges(num, var),
         };
         let edges = edges.into_iter().map(|at| (at, false)).collect();
-        Ok(Search { f, var: var.to_string(), cost, spent: 0, limit: MAX_WORK, edges })
+        Ok(Search { f, var: var.to_string(), cost, spent: 0, limit: MAX_WORK, edges, asked: Vec::new() })
+    }
+
+    /// Why no box holding the root at a whole number in the narrow box `cell` is ever
+    /// decided, when it isn't: the narrowest box about it isn't (a flat root, `ln x + 1/x =
+    /// 1` at 1, or a corner f turns at). Not an edge, whose neighbourhood may still be.
+    /// Each whole number is asked about once.
+    fn stuck_at_a_whole_number(&mut self, cell: &Cell) -> Result<Option<Stuck>, CantTell> {
+        if !is_within(cell, PROBE_BITS) {
+            return Ok(None);
+        }
+        let Some(below) = cell.hi.floor() else { return Ok(None) };
+        let q = Rational::from(below);
+        if q < cell.lo || self.asked.contains(&q) || self.edges.iter().any(|(at, _)| *at == q) {
+            return Ok(None);
+        }
+        self.asked.push(q.clone());
+        let Function::Parts { num, .. } = &self.f else { return Ok(None) };
+        if !is_zero_at(num, &self.var, &q) {
+            return Ok(None);
+        }
+        let tiny = probe_width(&q)?;
+        let (lo, hi) = q.checked_sub(&tiny).zip(q.checked_add(&tiny)).ok_or(Cause::ProofNumbersTooBig)?;
+        let spent = self.spent;
+        let probe = self.cell(lo, hi)?;
+        let found = self.certify(&probe)?;
+        self.spent = spent;
+        Ok(match found {
+            Certified::Unknown(stuck) => Some(stuck),
+            Certified::OneRoot | Certified::NoRoot => None,
+        })
     }
 
     /// The first edge in `cell`, by its place in `edges`.
@@ -340,8 +376,7 @@ impl Search {
     /// than any the halving reaches, can't be decided either, so none holding that one can.
     /// Each edge is asked about once.
     fn hopeless_at(&mut self, cell: &Cell, range: &(Rational, Rational)) -> Result<Option<usize>, CantTell> {
-        let wide = Rational::integer(2).pow(-PROBE_BITS).ok_or(Cause::ProofNumbersTooBig)?;
-        if cell.hi.checked_sub(&cell.lo).is_none_or(|width| width > wide) {
+        if !is_within(cell, PROBE_BITS) {
             return Ok(None);
         }
         let Some(i) = self.edge_in(cell) else { return Ok(None) };
@@ -350,10 +385,7 @@ impl Search {
             return Ok(None);
         }
         self.edges[i].1 = true;
-        let tiny = Rational::integer(2)
-            .pow(-PROBE_DEPTH)
-            .and_then(|t| t.checked_mul(&magnitude_or_one(&at)))
-            .ok_or(Cause::ProofNumbersTooBig)?;
+        let tiny = probe_width(&at)?;
         let (below, above) = (at.checked_sub(&tiny), at.checked_add(&tiny));
         let (below, above) = below.zip(above).ok_or(Cause::ProofNumbersTooBig)?;
         let spent = self.spent;
@@ -472,11 +504,10 @@ impl Search {
     /// falls all the way (`corner.rs`). Counted only when it decides: a box it can't is
     /// cut as before, within the same limit.
     fn one_way_through(&mut self, cell: &Cell, x: &Interval, p: Precision) -> bool {
-        if cell.at_lo.is_none() || cell.at_hi.is_none() {
-            return false;
-        }
+        let Some((at_lo, at_hi)) = cell.at_lo.zip(cell.at_hi) else { return false };
         let Function::Parts { num, slope, .. } = &self.f else { return false };
-        let found = corner::one_way(num, slope, &self.var, x, p);
+        let rising = (at_lo != at_hi).then_some(at_lo == Ordering::Less);
+        let found = corner::one_way((num, slope), &self.var, x, rising, p);
         if found {
             self.spent = self.spent.saturating_add(self.cost / 2 + 1);
         }
@@ -624,17 +655,33 @@ impl Search {
     fn is_root(&mut self, q: &Rational) -> bool {
         match &self.f {
             Function::Poly { p, .. } => p.eval(q).is_some_and(|v| v.is_zero()),
-            Function::Parts { num, .. } => {
-                // defined there, and the exact forms give 0
-                enclose::over(num, Precision::new(64), &self.var, &Interval::point(q.clone())).is_ok()
-                    && substitute(num, &self.var, &Expr::Num(Number::Exact(q.clone())))
-                        .ok()
-                        .and_then(|at| Canon::of(&at))
-                        .and_then(|c| c.exact_number())
-                        .is_some_and(|v| v.is_zero())
-            }
+            Function::Parts { num, .. } => is_zero_at(num, &self.var, q),
         }
     }
+}
+
+/// The width of a question's box beside `at`.
+fn probe_width(at: &Rational) -> Result<Rational, CantTell> {
+    let width = Rational::integer(2).pow(-PROBE_DEPTH).and_then(|t| t.checked_mul(&magnitude_or_one(at)));
+    Ok(width.ok_or(Cause::ProofNumbersTooBig)?)
+}
+
+/// Whether `e` has a value at `q` and the exact forms give 0.
+fn is_zero_at(e: &Expr, var: &str, q: &Rational) -> bool {
+    let there = enclose::over(e, Precision::new(64), var, &Interval::point(q.clone()));
+    // the exact forms are asked only where the interval can't say it isn't 0
+    there.is_ok_and(|v| v.sign().is_none_or(Ordering::is_eq))
+        && substitute(e, var, &Expr::Num(Number::Exact(q.clone())))
+            .ok()
+            .and_then(|at| Canon::of(&at))
+            .and_then(|c| c.exact_number())
+            .is_some_and(|v| v.is_zero())
+}
+
+/// Whether `cell` is no wider than 2^-`bits`.
+fn is_within(cell: &Cell, bits: i32) -> bool {
+    let width = cell.hi.checked_sub(&cell.lo);
+    width.zip(Rational::integer(2).pow(-bits)).is_some_and(|(width, wide)| width <= wide)
 }
 
 /// What a box where num goes one way holds, by its signs at the ends; `den` says the

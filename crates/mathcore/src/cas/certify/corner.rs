@@ -13,14 +13,25 @@ use crate::exact::{Interval, Precision, Rational};
 use crate::lang::expr::{BinOp, Expr, Func, Func2, children};
 
 /// Whether `f`, which has a value all over `x` (and the derivative `slope` where it has
-/// one), goes one way on it.
-pub(super) fn one_way(f: &Expr, slope: &Expr, var: &str, x: &Interval, p: Precision) -> bool {
+/// one), goes one way on it: `rising` or falling where its signs at the ends say which.
+pub(super) fn one_way(
+    (f, slope): (&Expr, &Expr),
+    var: &str,
+    x: &Interval,
+    rising: Option<bool>,
+    p: Precision,
+) -> bool {
     if !smooth_but_at_points(f, var, x, p) {
         return false;
     }
     let slope = signs_written(slope);
     // max(s, 0) is never 0 only where s > 0 throughout; min(s, 0) likewise for s < 0
-    [Func2::Max, Func2::Min].into_iter().any(|half| {
+    let halves: &[Func2] = match rising {
+        Some(true) => &[Func2::Max],
+        Some(false) => &[Func2::Min],
+        None => &[Func2::Max, Func2::Min],
+    };
+    halves.iter().any(|&half| {
         let part = Expr::Call2(half, Box::new(slope.clone()), Box::new(Expr::int(0)));
         enclose::zeros_inside(&part, p, var, x) == Ok(Inside::NonZero)
     })

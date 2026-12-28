@@ -1253,10 +1253,12 @@ solutions": undoing divided by a, found nothing and dropped the condition. Now w
 by goes to `Solutions::nonzero` when no case is left, and the special case follows:
 `no real solutions {a ≠ 0}; for a = 0: every x`.
 
-**x^k = t with i and a letter in t, k ≥ 3** (`x^3 = a*i`) is left unsolved. The listed
-conditions (`{a*i < 0}`) hold for no real a, so the roots under them read as all of them and
-weren't. Right roots need the argument of t, which no condition says (a real is not a
-condition here). k = 2 (`±sqrt(i*a) {i*a ≥ 0}`, real roots only) is as before.
+**x^3 = t with i and a letter in t** (`x^3 = a*i`) listed a non-real pair under `{a*i < 0}`,
+conditions no real a meets, so for a real a the roots weren't there and nothing said so. The
+pair is left out now and the answer ends "; more roots in ℂ, not listed". The real roots,
+`(i*a)^(1/3) {i*a ≥ 0}` and its negative's, are right for every a (they look odd because a
+must be imaginary for them). Placing the other two needs the argument of t, or "a real",
+which no condition says.
 
 **A curved family's members** cut to a range: an interval around u^(1/k) is now found by
 halving on exact k-th powers (`solve_range.rs`, `by_bisection`), not ln and exp

@@ -23,13 +23,6 @@ pub(super) fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condit
         t
     };
     let k = k.unsigned_abs();
-    // x³ = a·i: which root is real, and where the others lie, hangs on the argument of a
-    // number with a letter in it, which no condition of ours says (`{a·i < 0}` holds for
-    // no real a, and the roots listed under it would read as all of them)
-    if k >= 3 && with_i_and_a_letter(&t) {
-        needs.unknown = true;
-        return Vec::new();
-    }
     // x³ = i: no root is real, and all k are listed
     if let Some(k) = u32::try_from(k).ok().filter(|k| (3..=MAX_LISTED).contains(k))
         && let Some(roots) = roots_of_a_number(&t, k)
@@ -54,6 +47,7 @@ pub(super) fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condit
         let r = root(t.clone());
         return plus_or_minus(t, r, needs, true);
     }
+    let unplaced = k == 3 && with_i_and_a_letter(&t);
     let negative_root = |t: Expr| Expr::negate(root(fold(Expr::negate(t))));
     let order = sign(&t);
     let real = match order {
@@ -65,7 +59,12 @@ pub(super) fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condit
             (root(t.clone()), vec![compare(t, Rel::GreaterEq, Expr::int(0))]),
         ],
     };
-    if k == 3 && order != Some(Ordering::Equal) {
+    // x³ = a·i: the real roots above are right (t ≥ 0 and t < 0 say when t is real), but
+    // where the others lie hangs on the argument of a number with a letter in it, which
+    // no condition of ours says: r·(−1 ± √3·i)/2 under `{a·i < 0}` is under nothing for
+    // a real a, and would read as all of them
+    needs.unlisted_non_real |= unplaced;
+    if k == 3 && !unplaced && order != Some(Ordering::Equal) {
         // r·(−1 ± √3·i)/2 for the real root r, each under the conditions of its r; with
         // r < 0 the one with + comes first (it has the smaller imaginary part)
         let sqrt_3_i = mul(Expr::call(Func::Sqrt, Expr::int(3)), Expr::Const(Constant::I));

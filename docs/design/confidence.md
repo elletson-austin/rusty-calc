@@ -450,6 +450,10 @@ can they, and the neighbourhood is carved at once. The question isn't charged, a
 allowed afterwards includes what the cuts would have cost, so what was proven before still
 is. A range that halving does decide goes as it did.
 
+The same is asked at a whole number q where f is exactly 0 and a narrow box is still stuck:
+when the box 2^-56 about q can't be decided (a flat root, `ln x + 1/x = 1` at 1; a |u| corner
+with slopes of two signs) no box holding q can, and the search ends there.
+
 **Round 34: a denominator that is 0 at the edge only** (the x under `ln(x) + 1/x`, which the
 quotient puts there) no longer stops the bounds: f has no value at x₀ then, and num = x·ln x +
 1 − 3x is bounded term by term. `ln(x) + 1/x = 3` is "all".
