@@ -226,12 +226,12 @@ fn repeated_derivatives_stop_before_they_explode() {
 
 #[test]
 fn nested_integrals_have_a_cost_limit() {
-    // √max(v, −v): no antiderivative is found, so these stay numeric when read (C3; x + a, √v, whose
+    // √√(v²): no antiderivative is found, so these stay numeric when read (C3; x + a, √v, whose
     // guard holds on [0, 1], and √|v|, split by sign, are exact)
     let nest = |levels: usize| {
         let mut text = "x".to_string();
         for v in ["a", "b", "c", "d", "f"].iter().take(levels) {
-            text = format!("integrate({text} + sqrt(max({v}, -{v})), {v}, 0, 1)");
+            text = format!("integrate({text} + sqrt(sqrt({v}^2)), {v}, 0, 1)");
         }
         text
     };
@@ -3163,12 +3163,12 @@ fn estimated(text: &str) -> String {
 #[test]
 fn a_numeric_integral_with_its_error_stops_at_its_limits() {
     for text in [
-        "integrate(1/max(t, -t), t, -1, 1)",
-        "integrate(sin(1000000000*max(t, -t)), t, 0, 1)",
-        "integrate(floor(1000000*max(t, -t)), t, 0, 1)",
-        "sum(integrate(max(t, -t)^n, t, 0, 1), n, 1, 100000)",
-        "integrate(integrate(integrate(e^(-s*t*u)*max(s - t - u, t + u - s), s, 0, 1), t, 0, 1), u, 0, 1)",
-        "integrate(integrate(integrate(1/max(s + t + u, -s - t - u), s, -1, 1), t, -1, 1), u, -1, 1)",
+        "integrate(1/sqrt(t^2 + t - t), t, -1, 1)",
+        "integrate(sin(1000000000*sqrt(t^2)), t, 0, 1)",
+        "integrate(floor(1000000*sqrt(t^2)), t, 0, 1)",
+        "sum(integrate(sqrt(t^2)^n, t, 0, 1), n, 1, 100000)",
+        "integrate(integrate(integrate(e^(-s*t*u)*sqrt((s - t - u)^2), s, 0, 1), t, 0, 1), u, 0, 1)",
+        "integrate(integrate(integrate(1/sqrt((s + t + u)^2 + t - t), s, -1, 1), t, -1, 1), u, -1, 1)",
         "integrate(sum(sin(n*t)/n, n, 1, 100000), t, 0, 1)",
         "integrate(besselJ(1000, 999*t)*polygamma(50, -t), t, -1000, 1000)",
     ] {
@@ -3183,7 +3183,7 @@ fn deep_expressions_estimate_their_error_on_a_small_stack() {
     let bounds = deepest_accepted(|n| {
         let mut text = "1".to_string();
         for _ in 0..n {
-            text = format!("integrate(max(t, -t) + 1, t, 0, {text}/2)");
+            text = format!("integrate(sqrt(t^2) + 1, t, 0, {text}/2)");
         }
         text
     });
@@ -3197,7 +3197,7 @@ fn deep_expressions_estimate_their_error_on_a_small_stack() {
             format!("integrate(integrate(integrate({f}, s, 0, 1), t, 0, 1), u, 0, 1)")
         })
     };
-    for text in [bounds, deep("max(s*t*u, -s*t*u)"), deep("max(s*t*u, -s*t*u)*i")] {
+    for text in [bounds, deep("sqrt((s*t*u)^2)"), deep("sqrt((s*t*u)^2)*i")] {
         let said = on_small_stack(300, move || estimated(&text));
         assert!(!said.is_empty());
     }
@@ -3208,10 +3208,10 @@ fn deep_expressions_estimate_their_error_on_a_small_stack() {
 #[test]
 fn a_constant_defined_by_an_integral_stops_at_its_limits() {
     for body in [
-        "integrate(1/max(t, -t), t, -1, 1)",
-        "integrate(sin(1000000000*max(t, -t)), t, 0, 1)",
-        "sum(integrate(max(t, -t)^n, t, 0, 1), n, 1, 100000)",
-        "integrate(integrate(integrate(1/max(s + t + u, -s - t - u), s, -1, 1), t, -1, 1), u, -1, 1)",
+        "integrate(1/sqrt(t^2 + t - t), t, -1, 1)",
+        "integrate(sin(1000000000*sqrt(t^2)), t, 0, 1)",
+        "sum(integrate(sqrt(t^2)^n, t, 0, 1), n, 1, 100000)",
+        "integrate(integrate(integrate(1/sqrt((s + t + u)^2 + t - t), s, -1, 1), t, -1, 1), u, -1, 1)",
         "integrate(sum(sin(n*t)/n, n, 1, 100000), t, 0, 1) + i",
     ] {
         on_small_stack(120, move || {
@@ -3276,8 +3276,8 @@ fn slow_tails_stop_at_their_limits() {
 #[test]
 fn many_definitions_from_an_uncertain_constant_stay_bounded() {
     let mut lines = vec![
-        "az = integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)".to_string(),
-        "Pz = (az, integrate(max(t, -t), t, -1, 2))".to_string(),
+        "az = integrate(1/sqrt(sqrt((t - 0.3)^2)), t, 0, 1)".to_string(),
+        "Pz = (az, integrate(sqrt(t^2), t, -1, 2))".to_string(),
         "Az = [[az, 1], [0, az]]".to_string(),
     ];
     let letter = |i: usize| char::from(b'a' + u8::try_from(i).expect("under 26"));
