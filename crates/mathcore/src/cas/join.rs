@@ -8,6 +8,7 @@ use crate::cas::calculus::{diff, substitute};
 use crate::cas::canon::Canon;
 use crate::cas::simplify::{decided, simplify};
 use crate::cas::solve::{Solutions, still_open, unguarded};
+use crate::cas::solve_spans::{meet, span_of};
 use crate::exact::{Integer, Rational};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, free_vars};
 use crate::lang::number::Number;
@@ -37,6 +38,7 @@ pub(crate) fn join(into: &mut Solutions, from: Solutions) -> Option<()> {
     for root in from.roots {
         add_root(&mut into.roots, root)?;
     }
+    into.intervals.extend(from.intervals);
     let mut kept = Vec::new();
     for root in std::mem::take(&mut into.roots) {
         if !in_a_family(&root, &into.families)? {
@@ -47,8 +49,9 @@ pub(crate) fn join(into: &mut Solutions, from: Solutions) -> Option<()> {
     if into.everything.is_some() {
         into.roots.clear();
         into.families.clear();
+        into.intervals.clear();
     }
-    Some(())
+    into.settle()
 }
 
 /// `root` added unless it's there.
@@ -232,7 +235,8 @@ fn in_a_family(root: &Expr, families: &[Expr]) -> Option<bool> {
 /// each root; `None` for an answer that can't be checked this way.
 pub(crate) fn within(mut found: Solutions, x: &str, conditions: &[Condition]) -> Stopped<Option<Solutions>> {
     if found.everything.is_some() {
-        found.everything = Some(conditions.to_vec());
+        found.everything = None;
+        found.every(conditions.to_vec());
         return Ok(Some(found));
     }
     let checked = |roots: Vec<Expr>, family: bool| -> Stopped<Option<Vec<Expr>>> {
@@ -269,5 +273,19 @@ pub(crate) fn within(mut found: Solutions, x: &str, conditions: &[Condition]) ->
     found.roots = roots;
     found.families = families;
     found.non_real = non_real;
+    // spans are cut to where the equation is defined, which only comparisons say
+    if !found.intervals.is_empty() {
+        let Some(defined) = span_of(conditions, x) else { return Ok(None) };
+        let mut cut = Vec::new();
+        for span in std::mem::take(&mut found.intervals) {
+            let Some(defined) = &defined else { continue };
+            let Some(both) = meet(&span, defined) else { return Ok(None) };
+            cut.extend(both);
+        }
+        found.intervals = cut;
+        if found.settle().is_none() {
+            return Ok(None);
+        }
+    }
     Ok(Some(found))
 }

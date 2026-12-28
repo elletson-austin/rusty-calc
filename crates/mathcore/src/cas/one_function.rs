@@ -408,8 +408,9 @@ fn solved_in_t(in_t: &InT, x: &str, conditions: &[Condition]) -> Stopped<Option<
         Err(error @ Stop::Error(_)) => return Err(error),
     };
     let mut solutions = Solutions::none(x);
-    if t_found.everything.is_some() {
-        solutions.everything = Some(conditions.to_vec());
+    // (a polynomial in t has no domain to make a span of)
+    if t_found.everything.is_some() || !t_found.intervals.is_empty() {
+        solutions.every(conditions.to_vec());
         return Ok(Some(solutions));
     }
     // t may have values no real x gives, and complex ones weren't looked for: nothing

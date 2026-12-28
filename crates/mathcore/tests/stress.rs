@@ -3580,3 +3580,28 @@ fn proving_the_zeros_of_a_plane_with_many_known_signs_is_bounded() {
         });
     }
 }
+
+/// Spans beside many roots and huge ends, and base -1 under deep steps: all bounded.
+#[test]
+fn solve_stops_at_spans_beside_many_roots_and_base_minus_one() {
+    let span = "(abs(x) + abs(x - 1) - 1)";
+    let roots = (2..16).map(|k| format!("(x - {k})")).collect::<Vec<_>>().join("*");
+    let surds = (2..15).map(|k| format!("(x^2 - {k})")).collect::<Vec<_>>().join("*");
+    let huge = "1".to_string() + &"0".repeat(200);
+    let deep = |n: usize| format!("{}x{}", "(-1)^(".repeat(n), ")".repeat(n));
+    for text in [
+        format!("{span}*{roots} = 0, x"),
+        format!("{span}*{surds} = 0, x"),
+        format!("{span}*{roots} = 0, x, -{huge}, {huge}"),
+        format!("abs(x - {huge}) + abs(x + {huge}) = 2*{huge}, x"),
+        "abs(100000*x) + abs(100000*x - 1) + abs(100000*x - 2) = x^1000, x".to_string(),
+        format!("{} = 1, x", deep(30)),
+        format!("(-1)^(x^60000) = 1, x, -{huge}, {huge}"),
+        format!("(-1)^x = 1, x, -{huge}, {huge}"),
+    ] {
+        on_small_stack(60, move || {
+            let answer = mathcore::solve_with(&format!("solve({text})"), &mathcore::Definitions::default());
+            assert!(answer.map_or(true, |v| !v.to_string().is_empty()));
+        });
+    }
+}

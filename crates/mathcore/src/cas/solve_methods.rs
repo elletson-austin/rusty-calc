@@ -19,6 +19,7 @@ use crate::cas::join::in_order;
 use crate::cas::one_function::{Atom, Term, read};
 use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve::{Solutions, solve_plain, still_open, unguarded};
+use crate::cas::solve_spans::span_of;
 use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars};
@@ -82,7 +83,7 @@ pub(crate) fn zero_of_a_power(top: &Canon, x: &str, conditions: &[Condition]) ->
             let power = Expr::Bin(BinOp::Pow, base, exponent);
             let of_the_power = domain(&power).unwrap_or_default();
             where_zero.extend(conditions.iter().filter(|c| !of_the_power.contains(c)).cloned());
-            solutions.everything = Some(where_zero);
+            solutions.every(where_zero);
         }
         Some(false) => return Ok(None),
         None => {
@@ -103,8 +104,8 @@ pub(crate) fn zero_of_a_power(top: &Canon, x: &str, conditions: &[Condition]) ->
 }
 
 /// `left` = `right` solved for a part of another method, its roots that hold `checks` added
-/// to `into`; false when that isn't all of them as plain values (or a whole set), so nothing
-/// can be claimed. With a parameter in it, a part with no root left, or one dropped, may
+/// to `into`, or `checks` to `everywhere` when every x solves it; false when that isn't all
+/// of them as plain values (or a whole set), so nothing can be claimed. With a parameter in it, a part with no root left, or one dropped, may
 /// have some at special values (ln(x) = ln(a*x) at a = 1), which nothing would list.
 fn part(
     left: &Expr,
@@ -112,7 +113,7 @@ fn part(
     x: &str,
     checks: &[Condition],
     into: &mut Solutions,
-    everywhere: &mut usize,
+    everywhere: &mut Vec<Vec<Condition>>,
 ) -> Stopped<bool> {
     let difference = simplify(&Expr::bin(BinOp::Sub, left.clone(), right.clone())).expr;
     let vars = free_vars(&difference);
@@ -129,10 +130,18 @@ fn part(
     if !(found.unsolved.is_empty() && found.families.is_empty() && found.nonzero.is_empty()) {
         return Ok(false);
     }
-    if found.everything.is_some() {
-        *everywhere += 1;
-        into.everything = Some(checks.to_vec());
+    // every x where the part is defined, as "every x" or as the span that says
+    let all_of_its_domain = !found.intervals.is_empty()
+        && found.roots.is_empty()
+        && domain(&difference)
+            .and_then(|d| span_of(&d, x))
+            .is_some_and(|span| found.intervals.iter().eq(span.iter()));
+    if found.everything.is_some() || all_of_its_domain {
+        everywhere.push(checks.to_vec());
         return Ok(true);
+    }
+    if !found.intervals.is_empty() {
+        return Ok(false);
     }
     let listed = found.roots.len();
     let dropped = keep(found, x, checks, into)?;
@@ -233,7 +242,11 @@ fn by_logs(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<Sol
         }
     }
     let mut solutions = Solutions::none(x);
-    let all = part(&product(left), &product(right), x, &checks, &mut solutions, &mut 0)?;
+    let mut everywhere = Vec::new();
+    let all = part(&product(left), &product(right), x, &checks, &mut solutions, &mut everywhere)?;
+    if let Some(checks) = everywhere.pop() {
+        solutions.every(checks);
+    }
     Ok(all.then_some(solutions))
 }
 
@@ -285,8 +298,8 @@ fn by_signs(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<So
         return Ok(None);
     }
     let mut solutions = Solutions::none(x);
-    // the choices of signs where every x solves, and whether some choice has none
-    let mut everywhere = 0usize;
+    // the checks of each choice of signs where every x solves
+    let mut everywhere = Vec::new();
     let choices = 1usize << arguments.len();
     for choice in 0..choices {
         let negative = |i: usize| choice & (1 << i) != 0;
@@ -322,15 +335,36 @@ fn by_signs(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<So
             return Ok(None);
         }
     }
-    // every x in every choice is every x; in one of several it can't be listed beside roots
-    if everywhere == choices {
-        solutions.everything = Some(conditions.to_vec());
-        solutions.roots.clear();
-    } else if everywhere > 1 || (everywhere == 1 && !solutions.roots.is_empty()) {
-        return Ok(None);
-    }
     solutions.roots = in_order(std::mem::take(&mut solutions.roots));
+    if everywhere.len() == choices {
+        solutions.roots.clear();
+        solutions.every(conditions.to_vec());
+    } else if !everywhere.is_empty() {
+        // each such choice is the span where its signs hold, when those are lines
+        let lines = arguments.iter().all(|u| is_line(u, x));
+        let spans: Option<Vec<_>> =
+            everywhere.iter().map(|checks| if lines { span_of(checks, x) } else { None }).collect();
+        match spans {
+            Some(spans) => {
+                solutions.intervals = spans.into_iter().flatten().collect();
+                return Ok(solutions.settle().map(|()| solutions));
+            }
+            // else one such choice alone is "every x" under its signs
+            None if everywhere.len() == 1 && solutions.roots.is_empty() => {
+                solutions.everything = everywhere.pop();
+            }
+            None => return Ok(None),
+        }
+    }
     Ok(Some(solutions))
+}
+
+/// Whether u is a·x + b with fractions a ≠ 0 and b.
+fn is_line(u: &Expr, x: &str) -> bool {
+    let line = Canon::of(&Expr::var(x))
+        .zip(Canon::of(u))
+        .and_then(|(unknown, u)| coefficients_of(&u, &unknown, x).ok().flatten());
+    line.is_some_and(|c| c.len() == 2 && c.iter().all(|c| c.exact_number().is_some()))
 }
 
 /// A sum whose terms with x all rise, or all fall, crosses 0 once at most; a root found

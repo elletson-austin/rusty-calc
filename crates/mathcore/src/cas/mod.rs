@@ -43,6 +43,7 @@ pub(crate) mod solve_parameters;
 pub(crate) mod solve_preimage;
 pub(crate) mod solve_range;
 pub(crate) mod solve_roots;
+pub(crate) mod solve_spans;
 pub(crate) mod stationary;
 pub(crate) mod sums;
 pub(crate) mod system;

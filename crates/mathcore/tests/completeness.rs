@@ -156,6 +156,7 @@ fn nothing_solved(s: &mathcore::Solutions) -> bool {
     s.roots.is_empty()
         && s.families.is_empty()
         && s.non_real.is_empty()
+        && s.intervals.is_empty()
         && s.everything.is_none()
         && s.unsolved.is_empty()
         && s.cases.is_empty()

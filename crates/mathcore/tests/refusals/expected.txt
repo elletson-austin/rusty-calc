@@ -1,5 +1,4 @@
 none: no roots in -0.1 ≤ x ≤ 0.1
-found, some: OutsideScope: some roots form an interval: they aren't listed
 found, some: TooCostly: more than 50 roots: the first ones are listed
 found, all
 found, some: OutsideScope: not proven to be all the roots: a root where the function is flat (of even or higher order), or a near miss, can't be proven single

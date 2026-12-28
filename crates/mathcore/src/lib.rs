@@ -65,6 +65,7 @@ pub use cas::resultant::{MAX_SYLVESTER, resultant};
 pub use cas::simplify::{Simplified, simplify, simplify_keeping_form};
 pub use cas::solve::{Solutions, UNLISTED_NON_REAL, solve_equation};
 pub use cas::solve_cases::Case;
+pub use cas::solve_spans::{End, Span};
 pub use cas::stationary::{
     FAMILY_SAMPLES, MAX_CANDIDATES, MAX_CASES, MAX_EQUATIONS, MAX_FACTORS, MAX_STATIONARY_POINTS, Stationary,
     Stationary3, index_names, index_names3, solve_stationary, solve_stationary3,

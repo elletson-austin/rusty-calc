@@ -1272,3 +1272,34 @@ halving on exact k-th powers (`solve_range.rs`, `by_bisection`), not ln and exp
 of the roots, not beside them: it would be a list of intervals, printed with the roots
 (`words.rs`), with `join.rs` dropping the roots inside one, and `judge`, `solve_range.rs`,
 `solve_cases.rs` and `stationary.rs` each reading both.
+
+## Round 35's solve, as built (2026-12-28)
+
+`isolate.rs` is split: `undoing.rs` (which operations, read off the tree), `steps.rs` (one
+undo applied to every case), `inverses.rs`, `pieces.rs`.
+
+**Intervals beside roots** (`cas/solve_spans.rs`). `Solutions::intervals` holds `Span`s;
+`Solutions::every` writes a set of conditions as a span when each is a comparison linear in
+x with fractions, and `Solutions::settle` makes a union of spans and roots canonical (spans
+that touch are one, none holds a root, one point is a root, the whole line is `every x`).
+`everything` stays for every other set. A span beside a family, beside a root with a
+condition, or under a condition that isn't a comparison (a cancelled denominator) is
+refused. A written range cuts spans, and `every x` under no condition; a range end may be
+any exact number (`0 ≤ x ≤ pi`). When an end's order against a span's isn't decided, one
+span alone keeps the old form, `every x {x ≥ 0}{-1 ≤ x ≤ …}`; roots beside spans are then
+"can't tell" (`RangeEndsNotProvable`).
+
+**Several |u|** (`solve_methods.rs`, `by_signs`): a sign choice where every x solves is the
+span where its signs hold, when every u is a line with fractions.
+
+**Base −1** (`isolate/exponential.rs`). (−1)^u = 1 is u = 2n and = −1 is u = 2n + 1, so this
+step names a whole number as a periodic one does, and a second one is refused. (−1)^x = 0
+stays "no solutions", as every base below 0 (`zero_of_a_power`).
+
+**A letter in a range search** (`solve_call.rs`). No numeric search with a letter that has no
+value: the answer is the one the call without a range gives, cut to the range where it is
+exact. `solve(x^x = a, x, 0, 5)` said "Unknown variable(s): a".
+
+**Left.** `(abs(x) - x)*(x + 2)/(x + 5) = 0` and other spans beside a cancelled denominator;
+spans with letters; `max` and `min`. Pre-existing and seen on the way:
+`(-1)^x*(x - 1/2) = 0` lists `x = 0.5 {(-1)^(1/2) defined}`, a guard that is never true.

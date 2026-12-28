@@ -11,10 +11,12 @@
 //! x = 2*cos(8*pi/9) ≈ -1.87939 {a ≠ 0} or …
 //! ```
 
+use std::cmp::Ordering;
 use std::fmt;
 
 use crate::cas::solve::{Solutions, UNLISTED_NON_REAL};
 use crate::cas::solve_cases::{Case, Nested};
+use crate::cas::solve_spans::order;
 use crate::cas::system::SystemSolutions;
 use crate::lang::condition::Condition;
 use crate::lang::expr::{Expr, free_vars};
@@ -31,6 +33,8 @@ pub enum Piece {
     About(String),
     /// ` {a ≠ 0}`: a long root's conditions, after its decimal.
     Conditions(Vec<Condition>),
+    /// A span of solutions, as the comparison x is under: `0 ≤ x ≤ 1`.
+    Span(Condition),
     /// A value on its own: `every x {x ≠ 0}`'s `x {x ≠ 0}`.
     Value(Expr),
     /// `factor = 0`, a factor not solved exactly.
@@ -52,6 +56,7 @@ impl fmt::Display for Piece {
                 f.write_str(" ")?;
                 conditions.iter().try_for_each(|c| c.fmt(f))
             }
+            Piece::Span(condition) => f.write_str(&condition.inside()),
             Piece::Value(value) => value.fmt(f),
             Piece::Zero(factor) => write!(f, "{factor} = 0"),
             Piece::Whole(n) => write!(f, " {}", Condition::Integer(n.clone())),
@@ -147,7 +152,7 @@ impl Solutions {
             return vec![words("every "), Piece::Value(Expr::guarded(Expr::var(x), conditions.clone()))];
         }
         // the real solutions: the roots, then the families, which share their whole number
-        let mut real = alternatives(x, &self.roots, &self.decimals);
+        let mut real = self.roots_and_spans();
         if let Some(Expr::Guarded(_, own)) = self.families.first()
             && let Some(Condition::Integer(n)) = own.last()
         {
@@ -201,7 +206,10 @@ impl Solutions {
         }
         // (with nothing listed, "no real solutions" already says roots in ℂ weren't looked for)
         if self.unlisted_non_real
-            && !(self.roots.is_empty() && self.families.is_empty() && self.non_real.is_empty())
+            && !(self.roots.is_empty()
+                && self.intervals.is_empty()
+                && self.families.is_empty()
+                && self.non_real.is_empty())
         {
             pieces.push(Piece::Words(format!("; {UNLISTED_NON_REAL}")));
         }
@@ -222,6 +230,25 @@ impl Solutions {
             }
         }
         pieces
+    }
+}
+
+impl Solutions {
+    /// The real roots and spans, left to right, joined with `or`.
+    fn roots_and_spans(&self) -> Vec<Piece> {
+        let x = &self.unknown;
+        let mut roots = self.roots.iter().peekable();
+        let mut parts = Vec::new();
+        for span in &self.intervals {
+            while let Some(root) =
+                roots.next_if(|r| span.lo.as_ref().is_some_and(|lo| order(r, &lo.at) == Some(Ordering::Less)))
+            {
+                parts.push(alternatives(x, std::slice::from_ref(root), &self.decimals));
+            }
+            parts.push(vec![Piece::Span(span.condition(x))]);
+        }
+        parts.extend(roots.map(|r| alternatives(x, std::slice::from_ref(r), &self.decimals)));
+        parts.join(&[Piece::Space, words("or"), Piece::Space][..])
     }
 }
 

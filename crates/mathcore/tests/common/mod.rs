@@ -26,6 +26,14 @@ pub fn root_values(found: &mathcore::Solutions, reach: i32, bare: bool) -> Vec<(
     values
 }
 
+/// `found`'s spans as their ends, −∞ and ∞ where there is none.
+pub fn span_values(found: &mathcore::Solutions) -> Vec<(f64, f64)> {
+    let at = |end: &Option<mathcore::End>, without: f64| {
+        end.as_ref().map_or(without, |e| mathcore::compile(&e.at, &[]).expect("an end").eval(&[]))
+    };
+    found.intervals.iter().map(|s| (at(&s.lo, f64::NEG_INFINITY), at(&s.hi, f64::INFINITY))).collect()
+}
+
 /// Whether each root `found` gives (families at n = -2..=2) is a number where
 /// `difference` (lhs - rhs) is 0, to within rounding. A family's conditions may fail at
 /// some n (ln(2πn + π/6) {2πn + π/6 > 0}), but not at all five. `Err` names the first
@@ -39,6 +47,19 @@ pub fn roots_hold(found: &mathcore::Solutions, difference: &Expr) -> Result<(), 
         }
         Ok(())
     };
+    // each span's ends (where included) and a number inside solve it
+    for (lo, hi) in span_values(found) {
+        let (a, b) = (lo.max(hi.min(0.0) - 10.0), hi.min(lo.max(0.0) + 10.0));
+        for x in [a + (b - a) / 3.0, a + (b - a) * 2.0 / 3.0] {
+            holds("inside a span", x)?;
+        }
+    }
+    for span in &found.intervals {
+        for end in [&span.lo, &span.hi].into_iter().flatten().filter(|e| e.included) {
+            let value = mathcore::compile(&end.at, &[]).map_err(|e| e.to_string())?.eval(&[]);
+            holds("a span's end", value)?;
+        }
+    }
     let n = if found.unknown == "n" { "k" } else { "n" };
     for root in &found.roots {
         let value = mathcore::compile(root, &[]).map_err(|e| e.to_string())?.eval(&[]);
@@ -179,6 +200,7 @@ pub fn solutions(
             unknown: x.to_string(),
             roots: Vec::new(),
             everything: None,
+            intervals: Vec::new(),
             unsolved: Vec::new(),
             non_real: Vec::new(),
             families: Vec::new(),

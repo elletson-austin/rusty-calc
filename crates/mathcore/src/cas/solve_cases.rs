@@ -125,7 +125,7 @@ fn values_within(
             continue;
         }
         let roots = match solve_plain(zero, &Expr::int(0), &p) {
-            Ok(s) if s.unsolved.is_empty() && s.families.is_empty() && s.everything.is_none() => s.roots,
+            Ok(s) if s.unsolved.is_empty() && s.families.is_empty() && !has_a_set(&s) => s.roots,
             Ok(_) | Err(_) => {
                 complete = false;
                 continue;
@@ -181,7 +181,7 @@ fn solved_for_one(zero: &Expr, vars: &std::collections::BTreeSet<String>) -> Opt
             continue;
         }
         let Ok(s) = solve_plain(zero, &Expr::int(0), p) else { continue };
-        if !s.unsolved.is_empty() || !s.families.is_empty() || s.everything.is_some() || s.roots.len() != 1 {
+        if !s.unsolved.is_empty() || !s.families.is_empty() || has_a_set(&s) || s.roots.len() != 1 {
             continue;
         }
         let root = s.roots.into_iter().next()?;
@@ -195,6 +195,11 @@ fn solved_for_one(zero: &Expr, vars: &std::collections::BTreeSet<String>) -> Opt
         return Some((p.clone(), root));
     }
     None
+}
+
+/// Whether whole stretches of x solve: "every x" or a span.
+fn has_a_set(s: &Solutions) -> bool {
+    s.everything.is_some() || !s.intervals.is_empty()
 }
 
 /// What a case's value puts in: the value, without the guard it is shown with.
@@ -243,7 +248,7 @@ pub(crate) fn equation_cases(
     let mut budget = MAX_CASES;
     let residual = simplify(&Expr::bin(BinOp::Sub, lhs.clone(), rhs.clone())).expr;
     let left = free_vars(&residual);
-    if !left.is_empty() && !left.contains(x) && found.roots.is_empty() && found.everything.is_none() {
+    if !left.is_empty() && !left.contains(x) && found.roots.is_empty() && !has_a_set(found) {
         let (values, complete) =
             values_within(std::slice::from_ref(&residual), &[x.to_string()], budget, true);
         if !complete || values.is_empty() {

@@ -47,6 +47,7 @@ use crate::cas::solve_complex::complex_quadratic;
 use crate::cas::solve_methods::{by_other_methods, zero_of_a_power};
 use crate::cas::solve_parameters::high_degree;
 use crate::cas::solve_roots::{linear_root, quadratic_roots};
+use crate::cas::solve_spans::Span;
 use crate::lang::cause::{Cause, SearchedRange};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Expr, Func, Rel, Var, children, free_vars, size};
@@ -61,8 +62,11 @@ pub struct Solutions {
     /// the equation's domain that couldn't be decided there.
     pub roots: Vec<Expr>,
     /// `Some(conditions)` when every value of the unknown where they hold solves (0 = 0,
-    /// x/x = 1 with x ≠ 0); then `roots` is empty.
+    /// x/x = 1 with x ≠ 0); then `roots` is empty. A set that is a list of intervals is in
+    /// `intervals` instead.
     pub everything: Option<Vec<Condition>>,
+    /// Whole intervals of solutions, left to right, none touching another or holding a root.
+    pub intervals: Vec<Span>,
     /// Factors (each `= 0`) with no exact method yet: degree 3 and up without a rational root.
     pub unsolved: Vec<Expr>,
     /// The roots that aren't real (C4b, decision 6: the unknown ranges over ℝ, and these
@@ -140,8 +144,11 @@ fn with_cases(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher) -> Stopped<Soluti
 /// all of them unless a factor was left unsolved or a power's non-real roots weren't listed.
 #[must_use]
 pub(crate) fn judge(s: Solutions) -> Verdict<Solutions> {
-    let listed =
-        !s.roots.is_empty() || !s.non_real.is_empty() || !s.families.is_empty() || s.everything.is_some();
+    let listed = !s.roots.is_empty()
+        || !s.non_real.is_empty()
+        || !s.families.is_empty()
+        || !s.intervals.is_empty()
+        || s.everything.is_some();
     if !listed && s.unsolved.is_empty() && s.cases.is_empty() && s.nonzero.is_empty() {
         return Verdict::None(if s.not_real { Proof::NotReal } else { Proof::Exhausted(Methods::default()) });
     }
@@ -221,7 +228,7 @@ fn solve_as(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher, split: bool) -> Sto
         if conditions.iter().any(|c| decided_simplified(c) == Some(false)) {
             return Ok(solutions);
         }
-        solutions.everything = Some(conditions);
+        solutions.every(conditions);
         return Ok(solutions);
     }
     // only factors of degree 3 and up, x^3 = 2 or (2x + 1)^5 = 3: undoing, where x occurs
@@ -349,6 +356,7 @@ impl Solutions {
             unknown: x.to_string(),
             roots: Vec::new(),
             everything: None,
+            intervals: Vec::new(),
             unsolved: Vec::new(),
             non_real: Vec::new(),
             families: Vec::new(),
