@@ -167,3 +167,20 @@ proptest! {
         prop_assert_eq!(at(&f, 0.0, INF), None, "{}", f);
     }
 }
+
+/// The index of a sum around an integral is a number where the proof is made.
+#[test]
+fn a_sum_of_slow_tails_is_proven_term_by_term() {
+    let value = |text: &str| match estimate(&parse(text).unwrap(), false).unwrap().unwrap() {
+        Verdict::Found(found) => Some(found.value.value.re),
+        Verdict::CantTell(_) => None,
+        Verdict::None(proof) => panic!("{text}: {proof}"),
+    };
+    let terms = |ks: [i32; 3]| {
+        ks.map(|k| at(&format!("sin({k}*t)/(t + 1)"), 1.0, INF).unwrap().0).iter().sum::<f64>()
+    };
+    let sum = value("sum(integrate(sin(n*t)/(t + 1), t, 1, inf), n, 1, 3)").unwrap();
+    assert!((sum - terms([1, 2, 3])).abs() < 1e-9, "{sum}");
+    // one term of level 1: that one diverges
+    assert_eq!(value("sum(integrate(sin(t)*(n - 2 + 1/t), t, 1, inf), n, 2, 3)"), None);
+}

@@ -3489,3 +3489,29 @@ fn solve_stops_at_corners_and_edges_decided_early() {
         });
     }
 }
+
+#[test]
+fn the_proof_of_a_slow_tail_stops_at_its_limits() {
+    // long sums of waves, deep factors and quotients, and two tails to prove at once
+    let terms: Vec<String> = (1..=40).map(|k| format!("sin({k}*t)/(t + {k})")).collect();
+    let waves = "sin(t)*".repeat(60);
+    let factors = "(t + 1)/(t + 2)*".repeat(12);
+    let roots = format!("{}t{}", "sqrt(1 + ".repeat(30), ")".repeat(30));
+    for f in [
+        terms[..30].join(" + "),
+        terms.join(" + "),
+        format!("{waves}1/t"),
+        format!("{factors}sin(t)/t"),
+        format!("sin(t)/({roots})"),
+        format!("sin({roots})/(t + 1)"),
+        "sin(e^(e^t))/(t + 1)".to_string(),
+        "sin(t)*erf(erf(erf(erf(t))))/(t + 1)^(1/1000000)".to_string(),
+    ] {
+        for bounds in ["1, inf", "-inf, inf"] {
+            let text = format!("integrate({f}, t, {bounds})");
+            let shown = text.clone();
+            let said = on_small_stack(120, move || estimated(&text));
+            assert!(!said.is_empty(), "{shown}");
+        }
+    }
+}

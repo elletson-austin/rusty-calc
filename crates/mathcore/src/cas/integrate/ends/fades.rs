@@ -79,10 +79,8 @@ fn waves(f: &Expr, t: &str) -> Vec<(Expr, Expr)> {
         }
         Expr::Neg(a) => waves(a, t),
         Expr::Bin(op @ (BinOp::Mul | BinOp::Div), a, b) => {
-            let mut found: Vec<(Expr, Expr)> = waves(a, t)
-                .into_iter()
-                .map(|(g, phi)| (Expr::bin(*op, g, (**b).clone()), phi))
-                .collect();
+            let mut found: Vec<(Expr, Expr)> =
+                waves(a, t).into_iter().map(|(g, phi)| (Expr::bin(*op, g, (**b).clone()), phi)).collect();
             // a wave that is divided by isn't a factor
             if *op == BinOp::Mul {
                 found.extend(waves(b, t).into_iter().map(|(g, phi)| (Expr::bin(*op, (**a).clone(), g), phi)));

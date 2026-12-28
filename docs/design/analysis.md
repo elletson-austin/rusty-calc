@@ -314,17 +314,37 @@ integral inside no other, and only after the rule has failed. 20 lobes are looke
 to 256. A constant's rule can use up its work before it fails, so a tail then gets half a
 constant's work of its own, once in a value.
 
-**Seen, not proven.** That the lobes alternate, fall and have differences of signs (−1)ʲ is
-checked on the last 20 and assumed for the rest. That they fall to 0 (not to a constant, where
-the integral diverges) can't be seen from finitely many: it is assumed from the lobes getting
-no wider and |f| falling by a tenth or more at each of five points out to a million times as
-far as the last lobe. An integrand that levels off farther out than that gets a value it has
-not got.
+**Proven first (2026-12-28, round 35).** The sum is given only when the integral is proven to
+converge (`cas/integrate/ends/fades.rs`; the user: can't tell unless proven), by Dirichlet's
+test: f = g·sin φ or g·cos φ, and beyond some point φ′ keeps one sign, φ has no finite limit
+and h = g/φ′ is monotone and tends to 0; a sum of such terms converges when each does (a
+term not of the shape is tried multiplied out). f must also have a value everywhere from
+where the sum starts (`inside`), or a pole far out would be summed over. The limits are
+`infinity.rs`'s. The sign of h′ is read by `inside`'s reading beyond a cut, factor by factor
+(a whole that goes to 0, −1/t², can't be shown off 0 there; its factors can) and with its
+own denominators asked for, or by h′'s leading term s·(c + o(1)), c decided and not 0.
+Only on the failure path: an integral the rule settles costs what it did.
 
-**Refused** ("can't tell", as before): lobes that don't fall (`max(sin(t), -sin(t))/(1 + t)`
-has one sign), a level that isn't 0 (`sin(t)*(1 + 1/t)`), widening lobes (`sin(pi*ln(t))/t`),
-|f| that doesn't fall (`sin(t^2)`, whose lobes fall only because they narrow), a fall too
-slow to see (`sin(t)/ln(ln(t + 9))`).
+- **Still seen, not proven:** that the lobes alternate and that their differences keep the
+  signs (−1)ʲ, checked on the last 20. The error is an estimate.
+- **The expression** is found by compiling each integral inside no other and matching the
+  node (`bounded.rs`; `Measured` keeps the expressions for the searches). An integrand that
+  names anything but its variable isn't proven: a constant known only to within an error,
+  or a letter (the search's own x, the index of a sum around the integral).
+- **"Can't tell" now, had a value before**, all convergent: two waves in one term
+  (sin t·cos t/t, sin t·sin 2t/(t + 1)), a power of a wave (sin³t/t), a g that isn't a
+  monotone function (sin t/(t + sin(2t)/2 + 1)), steps and two-argument functions
+  (`floor`, `max(t, 1)`), a wave that isn't sin or cos (J₀, J₁(t)/t), and what
+  `infinity.rs` can't read (tanh, Γ's relatives, a power sin 1).
+- **A value now, none before:** sin t/ln ln(t + 9), sin t² from 1, cos t³ (the lobes of the
+  last two narrow, which the old look at |f| far out refused).
+- **Seen and left:** sin t² from 0 to inf comes out of the adaptive rule as −1e15 ± 6e16
+  (so no digits), before and after.
+
+**Refused** ("can't tell"): lobes that don't fall (`max(sin(t), -sin(t))/(1 + t)` has one
+sign), a level that isn't 0 (`sin(t)*(1 + 1/t)`), widening lobes (`sin(pi*ln(t))/t`), and a
+g that swings although it tends to 0 (`sin(t)/(sqrt(t) + sin(t))`, which diverges).
+Tests: `mathcore/tests/slow_tails.rs`.
 
 ### A constant defined by an integral
 

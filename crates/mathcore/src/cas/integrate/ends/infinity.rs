@@ -14,7 +14,7 @@ use crate::cas::canon::{Canon, expand};
 use crate::cas::enclose::{self, Inside};
 use crate::cas::integrate::definite::conditions_of;
 use crate::exact::{Interval, Precision, Rational};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, free_vars, Rel, infinite_bound, size};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, free_vars, infinite_bound, size};
 use crate::lang::number::Number;
 
 /// The cuts tried beyond which a condition is read all at once.
