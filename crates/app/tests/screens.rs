@@ -2070,6 +2070,8 @@ fn a_value_over_a_grid_is_colored_by_angle_and_size() {
         run(&mut harness, &["view xy", "range x -3 3", "range y -2.2 2.2"]);
         let huge = shot(&mut harness, "2d_domain_huge", scale);
         assert!(huge.count([1.0; 3]) > huge.visible(3000.0), "huge is white");
-        assert!(huge.count([0.0; 3]) < huge.visible(3000.0), "only the labels' outlines are black");
+        // (inside the picture, clear of the legend's box: only the tick labels' outlines)
+        let black = huge.count_in([0.0; 3], (0.2, 0.3, 0.8, 0.7));
+        assert!(black < huge.visible(1500.0), "never black: {black}");
     }
 }
