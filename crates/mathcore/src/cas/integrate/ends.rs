@@ -180,6 +180,13 @@ enum Want {
     Closed,
 }
 
+impl Need {
+    /// Whether the two ask the same.
+    pub(super) fn same(&self, other: &Need) -> bool {
+        self.op == other.op && self.condition == other.condition
+    }
+}
+
 /// A condition as needs, one per comparison of a chain.
 pub(super) fn needs(condition: &Condition) -> Vec<Need> {
     let closed = |c: &Condition| Need { d: Expr::int(0), op: Want::Closed, condition: c.clone() };
@@ -269,8 +276,20 @@ fn in_sines(e: &Expr) -> Expr {
 
 impl Need {
     fn closed_holds(&self, t: &str, lo: &Expr, hi: &Expr) -> bool {
+        // no interval can prove it where it is exactly 0, and trying costs every precision
+        if self.zero_at(t, lo) || self.zero_at(t, hi) {
+            return false;
+        }
         let condition = completed_square(self.condition.clone(), t);
         enclose::holds_between(&[condition], t, lo, hi)
+    }
+
+    /// Whether the need is ≠ 0 or > 0 and its expression is exactly 0 at this bound.
+    pub(super) fn zero_at(&self, t: &str, bound: &Expr) -> bool {
+        matches!(self.op, Want::NonZero | Want::Positive)
+            && infinite_bound(bound).is_none()
+            && size(&self.d) <= MAX_SIZE
+            && substitute(&self.d, t, bound).is_ok_and(|put| is_zero(&simplify(&put).to_expr()))
     }
 
     /// Whether some point shows the need doesn't hold: the wrong sign (or for ≠ 0 both

@@ -617,11 +617,24 @@ computed numerically and printed 9.4877…
 - **Left:** a pole at a root `isolate` and the factors don't give (1/(t⁵ + t − 1)), floor of
   what isn't inverted (floor(sin t)), cases, `max` and `min`, bounds with letters.
 
-The proof of a piece's continuity costs far more than its end limits (some 100 ms beside a
-pole), so the limits are read first: only a piece with an infinite end is proven on the way
-to divergence, the first that holds ends it, and an end that can't be read leaves the
-integral as it was with nothing proven. On 3000 random integrands, the ones now found to
-diverge take about 40 ms (0.5 s at worst), where before they were left in under 6 ms.
+**Cost** (an integral is worked out on every keystroke). A piece's continuity proof costs far
+more than its end limits, and a failing one most of all, so what's cheap goes first:
+
+- with no floor or |·| and no F for f, nothing is listed (tan(x⁴): 0.5 s before); a first
+  piece with no F ends it too;
+- a condition or a floor or |·| with another letter, or an integral of t inside, ends it
+  before anything (|s·t·u| under 21 roots inside three integrals: 6 s before, in debug);
+- only an integrand of at most 100 nodes and 16 deep is split;
+- a periodic family's members are sifted by interval in blocks of n, before any is tidied;
+- a piece with no value anywhere stops the split;
+- each piece's ends are read, and one with an infinite end is proven at once; the first that
+  holds ends it, and an end that can't be read leaves the integral with nothing more proven;
+- F's conditions that are f's own (cos t ≠ 0 for ln|cos t|) aren't solved or proven again;
+- a ≠ 0 or > 0 whose expression is exactly 0 at a bound isn't tried there: no interval
+  precision can prove it (this also speeds integrals improper at an end).
+
+On 3000 random integrands (release), a divergence takes under 0.1 s, and an unanswered one
+is within 20 ms of before the split but for 10, one of them 67 ms.
 
 ## Infinite bounds, as built (2026-12-27)
 

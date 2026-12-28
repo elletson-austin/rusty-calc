@@ -294,3 +294,13 @@ fn a_guard_without_the_variable_stays() {
     let found = parse("integrate(e^(a*t), t, 0, 1)").unwrap();
     assert!(matches!(found, Expr::Integrate { .. }), "{found}");
 }
+
+#[test]
+fn a_pole_of_a_periodic_family_far_from_zero_is_found() {
+    // 32π = 100.53…: the members are sifted in blocks of n
+    for line in ["integrate(1/sin(t), t, 100, 101)", "integrate(1/sin(t), t, -101, -100)"] {
+        assert_eq!(parse(line).unwrap_err().message, "the integral diverges", "{line}");
+    }
+    let found = parse("integrate(1/sin(t), t, 101, 102)").unwrap();
+    assert!(!matches!(found, Expr::Integrate { .. }), "{found}");
+}

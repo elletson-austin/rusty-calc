@@ -3224,3 +3224,13 @@ fn a_constant_defined_by_an_integral_stops_at_its_limits() {
         });
     }
 }
+
+#[test]
+fn a_nest_the_split_cannot_answer_is_left_before_any_search() {
+    // |s·t·u| deep under roots, inside three integrals: each search for F is seconds, and no
+    // piece of it could be proven
+    let core = format!("{}abs(s*t*u){}", "sqrt(".repeat(21), " + 1)".repeat(21));
+    let line = format!("integrate(integrate(integrate({core}, s, 0, 1), t, 0, 1), u, 0, 1)");
+    let found = on_small_stack(5, move || matches!(parse(&line), Ok(mathcore::Expr::Integrate { .. })));
+    assert!(found);
+}

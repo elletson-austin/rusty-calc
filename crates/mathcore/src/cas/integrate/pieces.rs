@@ -10,6 +10,7 @@ use super::definite::{
     Prospect, antiderivative_for, conditions_of, defined_everywhere, inverse_values, on_interval, prospect,
     without_root_sums,
 };
+use super::ends::{Need, needs};
 use super::{Integrated, depends_on, mul, poly_in, rational, sqrt_of};
 use crate::cas::calculus::{diff, substitute};
 use crate::cas::enclose::{self, Fail};
@@ -18,7 +19,7 @@ use crate::cas::simplify::simplify;
 use crate::exact::{Integer, Interval, Precision, Rational};
 use crate::lang::error::MathError;
 use crate::lang::expr::{
-    BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars, infinite_bound, mentions, size,
+    BinOp, Condition, Constant, Expr, Func, Rel, children, depth, free_vars, infinite_bound, mentions, size,
 };
 use crate::lang::number::Number;
 use crate::lang::verdict::Verdict;
@@ -29,9 +30,10 @@ const MAX_POINTS: usize = 32;
 /// The members of a periodic family of roots read: n from −this to this.
 const MAX_PERIODS: i64 = 40;
 
-/// The largest integrand (in nodes) read piece by piece: each piece costs what the whole
-/// did.
+/// The largest and deepest integrand read piece by piece: each piece costs what the whole
+/// did, and the search for F grows fast with nesting (sin(sin(…|t|…)) is a node a level).
 const MAX_SPLIT: usize = 100;
+const MAX_SPLIT_DEPTH: usize = 16;
 
 /// The most floors, ceils, signs and |·| of t an integrand may have: each is solved for and
 /// then proven on every piece (90 nested floors took 3 s).
@@ -58,16 +60,29 @@ pub(super) fn split(
     lo: &Expr,
     hi: &Expr,
 ) -> Option<Verdict<Expr>> {
-    if size(f) > MAX_SPLIT || steps(f, t) > MAX_STEPS {
+    if size(f) > MAX_SPLIT || depth(f) > MAX_SPLIT_DEPTH || steps(f, t) > MAX_STEPS || unprovable(f, t) {
         return None;
     }
     let way = order(lo, hi)?;
     if way == Ordering::Equal {
         return None;
     }
+    // every answer comes from F's ends: with no steps each piece has f itself, so with no F
+    // for it there's nothing to list
+    let own = if steps(f, t) == 0 {
+        let found = own.unwrap_or_else(|| antiderivative_for(f, t, lo, hi));
+        if !matches!(found, Ok(Verdict::Found(_))) {
+            return None;
+        }
+        Some(found)
+    } else {
+        own
+    };
+    let range = hull(lo, hi);
+    let split_at: Vec<Need> = conditions_of(f)?.iter().flat_map(needs).collect();
     let mut candidates = Vec::new();
-    for condition in conditions_of(f)? {
-        zeros_of(&condition, t, &mut candidates);
+    for need in &split_at {
+        zeros(&need.d, t, range.as_ref(), &mut candidates);
     }
     step_points(f, t, lo, hi, &mut candidates)?;
     let outer = inside_in_order(candidates, lo, hi, way)?;
@@ -85,14 +100,19 @@ pub(super) fn split(
                 found
             }
         };
+        // a piece with no F stays undecided, and each further search costs as much again
+        let Ok(Verdict::Found(found_f)) = &found else { return None };
         let mut inner = Vec::new();
-        if let Ok(Verdict::Found(found_f)) = &found {
-            let unguarded = match &found_f.value.result {
-                Expr::Guarded(value, _) => value,
-                other => other,
-            };
-            for condition in conditions_of(&without_root_sums(unguarded))? {
-                zeros_of(&condition, t, &mut inner);
+        let unguarded = match &found_f.value.result {
+            Expr::Guarded(value, _) => value,
+            other => other,
+        };
+        // what F asks and f does too is split at already (cos x ≠ 0 for ln|cos x|)
+        let conditions = conditions_of(&without_root_sums(unguarded))?;
+        let range = hull(a, b);
+        for need in conditions.iter().flat_map(needs) {
+            if !split_at.iter().any(|known| known.same(&need)) {
+                zeros(&need.d, t, range.as_ref(), &mut inner);
             }
         }
         for sub in inside_in_order(inner, a, b, way)?.windows(2) {
@@ -112,30 +132,54 @@ pub(super) fn split(
     sum(&parts, t)
 }
 
+/// Whether no piece of f could be answered, told before any of the dear work (the search for
+/// F on a deeply nested integrand is seconds): a condition with another letter is proven on
+/// no interval (√(|s·t| + 1) over t), a floor or |·| with one can't be written out, and an
+/// integral of t inside has no F.
+fn unprovable(f: &Expr, t: &str) -> bool {
+    let another_letter = |e: &Expr| free_vars(e).iter().any(|v| v != t);
+    let conditions = conditions_of(f);
+    conditions.is_none_or(|cs| cs.iter().any(|c| c.exprs().into_iter().any(another_letter)))
+        || has_unreadable(f, t)
+}
+
+fn has_unreadable(e: &Expr, t: &str) -> bool {
+    let step_with_letters = matches!(e, Expr::Call(Func::Floor | Func::Ceil | Func::Sign | Func::Abs, g)
+        if depends_on(g, t) && free_vars(g).iter().any(|v| v != t));
+    step_with_letters
+        || matches!(e, Expr::Integrate { .. }) && depends_on(e, t)
+        || children(e).into_iter().any(|c| has_unreadable(c, t))
+}
+
 /// The pieces' answer, `None` when they give none. A proof of continuity is the dear part
-/// (some 100 ms beside a pole), so each piece's ends are read first: only those that can
-/// diverge are proven, up to the first that does; and nothing more when some end can't be
-/// read, or some piece isn't shown continuous.
+/// (some 100 ms beside a pole), and reading a limit is next, so what's cheap goes first:
+/// each piece's ends are read, and one that can diverge is proven at once, the first that
+/// holds ending it. Nothing more is proven when some end can't be read.
 fn sum(parts: &[(Expr, Antiderivative, Expr, Expr)], t: &str) -> Option<Verdict<Expr>> {
     // a piece the integrand has no value on makes it no integral at all
-    let undefined = !parts.iter().all(|(f, _, a, b)| has_value_between(f, t, a, b));
+    if !parts.iter().all(|(f, _, a, b)| has_value_between(f, t, a, b)) {
+        return None;
+    }
     let prove = |(f, antiderivative, a, b): &(Expr, Antiderivative, Expr, Expr)| {
         on_interval(f, &mut || antiderivative.clone(), t, a, b)
     };
-    let prospects: Vec<Prospect> = parts.iter().map(|(_, found, a, b)| prospect(found, t, a, b)).collect();
-    let mut may_diverge: Vec<usize> =
-        (0..parts.len()).filter(|&i| prospects[i] == Prospect::MayDiverge).collect();
     // an end piece first: it has one point to be proven beside, not two
-    may_diverge.sort_by_key(|&i| i != 0 && i + 1 != parts.len());
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    order.sort_by_key(|&i| i != 0 && i + 1 != parts.len());
     let mut unproven = false;
-    for part in may_diverge.into_iter().map(|i| &parts[i]) {
-        match prove(part) {
-            // one infinite piece is enough (there is no principal value)
-            Verdict::None(proof) => return (!undefined).then_some(Verdict::None(proof)),
-            Verdict::Found(_) | Verdict::CantTell(_) => unproven = true,
+    for part in order.into_iter().map(|i| &parts[i]) {
+        let (_, found, a, b) = part;
+        match prospect(found, t, a, b) {
+            Prospect::MayDiverge => match prove(part) {
+                // one infinite piece is enough (there is no principal value)
+                Verdict::None(proof) => return Some(Verdict::None(proof)),
+                Verdict::Found(_) | Verdict::CantTell(_) => unproven = true,
+            },
+            Prospect::Hopeless => unproven = true,
+            Prospect::Finite => {}
         }
     }
-    if unproven || prospects.contains(&Prospect::Hopeless) {
+    if unproven {
         return None;
     }
     let mut total = Vec::new();
@@ -205,30 +249,23 @@ fn inside_in_order(candidates: Vec<Expr>, lo: &Expr, hi: &Expr, way: Ordering) -
     Some(points)
 }
 
-/// The points where what `condition` needs to be nonzero or positive may be 0.
-fn zeros_of(condition: &Condition, t: &str, found: &mut Vec<Expr>) {
-    for need in super::ends::needs(condition) {
-        zeros(&need.d, t, found);
-    }
-}
-
 /// Candidates for the zeros of `d`: of each factor, of a polynomial's factors of degree 1
 /// and 2, and where t is written once, what undoing gives. Bounded by the tree and by
 /// `MAX_POINTS`.
-fn zeros(d: &Expr, t: &str, found: &mut Vec<Expr>) {
+fn zeros(d: &Expr, t: &str, range: Option<&Interval>, found: &mut Vec<Expr>) {
     if !depends_on(d, t) || found.len() > 4 * MAX_POINTS {
         return;
     }
     match d {
-        Expr::Neg(u) | Expr::Call(Func::Abs | Func::Sqrt | Func::Cbrt, u) => zeros(u, t, found),
+        Expr::Neg(u) | Expr::Call(Func::Abs | Func::Sqrt | Func::Cbrt, u) => zeros(u, t, range, found),
         Expr::Bin(BinOp::Mul | BinOp::Div, a, b) => {
-            zeros(a, t, found);
-            zeros(b, t, found);
+            zeros(a, t, range, found);
+            zeros(b, t, range, found);
         }
-        Expr::Bin(BinOp::Pow, u, r) if !depends_on(r, t) => zeros(u, t, found),
+        Expr::Bin(BinOp::Pow, u, r) if !depends_on(r, t) => zeros(u, t, range, found),
         other => {
             if !polynomial_zeros(other, t, found) && size(other) <= MAX_SOLVED {
-                solved_zeros(other, t, found);
+                solved_zeros(other, t, range, found);
             }
         }
     }
@@ -264,19 +301,13 @@ fn quadratic_roots(a: &Rational, b: &Rational, c: &Rational) -> Option<[Expr; 2]
 
 /// d = 0 by undoing (`isolate`), a periodic family's members near 0; else d linear in t
 /// with a constant slope (t − π is written once, 2t − πt isn't).
-fn solved_zeros(d: &Expr, t: &str, found: &mut Vec<Expr>) {
+fn solved_zeros(d: &Expr, t: &str, range: Option<&Interval>, found: &mut Vec<Expr>) {
     let tidy = |e: Expr| simplify(&e).to_expr();
     if let Ok(Some(solved)) = isolate(d, &Expr::int(0), t) {
         for case in &solved.cases {
             match &solved.integer {
                 None => found.push(tidy(case.root.clone())),
-                Some(n) => {
-                    for k in -MAX_PERIODS..=MAX_PERIODS {
-                        if let Ok(root) = substitute(&case.root, n, &Expr::int(k)) {
-                            found.push(tidy(root));
-                        }
-                    }
-                }
+                Some(n) => members(&case.root, n, (-MAX_PERIODS, MAX_PERIODS), range, found),
             }
         }
         return;
@@ -287,6 +318,33 @@ fn solved_zeros(d: &Expr, t: &str, found: &mut Vec<Expr>) {
     }
     let Ok(at_zero) = substitute(d, t, &Expr::int(0)) else { return };
     found.push(tidy(Expr::negate(Expr::bin(BinOp::Div, at_zero, slope))));
+}
+
+/// The members of a periodic family with n in `ks`, those that may lie in `range`: most are
+/// far off, told by one interval for a whole block of n, before the dearer work of tidying
+/// and placing them. Halves the block, so 7 deep at most.
+fn members(root: &Expr, n: &str, ks: (i64, i64), range: Option<&Interval>, found: &mut Vec<Expr>) {
+    let (first, last) = ks;
+    let whole = |k: i64| Rational::integer(i128::from(k));
+    if let Some(range) = range {
+        let block = Interval::new(whole(first), whole(last));
+        let at = block.map(|block| enclose::over(root, Precision::new(BITS), n, &block));
+        match at {
+            Some(Ok(at)) if at.hi() < range.lo() || at.lo() > range.hi() => return,
+            // no real number for any n of the block
+            Some(Err(Fail::Undefined)) => return,
+            Some(Ok(_) | Err(Fail::Never | Fail::Maybe)) | None => {}
+        }
+    }
+    if first == last {
+        if let Ok(member) = substitute(root, n, &Expr::int(first)) {
+            found.push(simplify(&member).to_expr());
+        }
+        return;
+    }
+    let middle = first + (last - first) / 2;
+    members(root, n, (first, middle), range, found);
+    members(root, n, (middle + 1, last), range, found);
 }
 
 /// An interval of each bound, the lower first.
@@ -309,7 +367,7 @@ fn step_points(e: &Expr, t: &str, lo: &Expr, hi: &Expr, found: &mut Vec<Expr>) -
         step_points(child, t, lo, hi, found)?;
     }
     match e {
-        Expr::Call(Func::Sign | Func::Abs, g) => zeros(g, t, found),
+        Expr::Call(Func::Sign | Func::Abs, g) => zeros(g, t, hull(lo, hi).as_ref(), found),
         Expr::Call(Func::Floor | Func::Ceil, g) => {
             if !depends_on(g, t) {
                 return Some(());
@@ -324,7 +382,7 @@ fn step_points(e: &Expr, t: &str, lo: &Expr, hi: &Expr, found: &mut Vec<Expr>) -
                     return None;
                 }
                 let whole = rational(Rational::of(k.clone(), Integer::from(1_i64))?);
-                zeros(&Expr::bin(BinOp::Sub, (**g).clone(), whole), t, found);
+                zeros(&Expr::bin(BinOp::Sub, (**g).clone(), whole), t, hull(lo, hi).as_ref(), found);
                 k = k.checked_add(&Integer::from(1_i64))?;
             }
         }

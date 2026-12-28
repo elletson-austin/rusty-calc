@@ -108,7 +108,14 @@ pub(super) fn on_interval(
         return not_continuous(Part::Antiderivative);
     }
     let rest = without_root_sums(unguarded);
-    let Some(closed) = continuity(&rest, t, lo, hi) else { return not_continuous(Part::Antiderivative) };
+    // F mostly asks for what f already has (cos x ≠ 0 for tan x and ln|cos x|): proven once
+    let closed = if asks_no_more(&rest, f) {
+        // each end is checked on its own below, where the whole closed interval isn't known
+        closed_f
+    } else {
+        let Some(closed) = continuity(&rest, t, lo, hi) else { return not_continuous(Part::Antiderivative) };
+        closed
+    };
     if !root_sums_continuous(&antiderivative, t, lo, hi) {
         return not_continuous(Part::RootSum);
     }
@@ -306,9 +313,20 @@ fn varying_pieces(e: &Expr) -> Option<Vec<Piece>> {
 /// (decision 5's "deciding [a, b] avoids the trouble", by the intervals of `enclose`).
 fn defined_between(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
     conditions_of(f).is_some_and(|conditions| {
+        let zero = |need: ends::Need| need.zero_at(t, lo) || need.zero_at(t, hi);
+        if conditions.iter().flat_map(ends::needs).any(zero) {
+            return false;
+        }
         let conditions: Vec<Condition> = conditions.into_iter().map(|c| completed_square(c, t)).collect();
         enclose::holds_between(&conditions, t, lo, hi)
     })
+}
+
+/// Whether every condition of `e` is one of `f`'s.
+fn asks_no_more(e: &Expr, f: &Expr) -> bool {
+    let (Some(asked), Some(proven)) = (conditions_of(e), conditions_of(f)) else { return false };
+    let proven: Vec<ends::Need> = proven.iter().flat_map(ends::needs).collect();
+    asked.iter().flat_map(ends::needs).all(|need| proven.iter().any(|known| known.same(&need)))
 }
 
 /// Whether `e` has a value all over the closed interval from `lo` to `hi` (`Some(true)`),
