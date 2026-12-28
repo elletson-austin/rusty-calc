@@ -6740,3 +6740,55 @@ proptest! {
         }
     }
 }
+
+// Round 33's antiderivatives: b^x times powers of sines, and a polynomial times a power of
+// an inverse function, each differentiated back.
+
+/// F′ against f at a few points where both are numbers of an ordinary size.
+fn differentiates_back(text: &str, points: [f64; 3]) -> Result<(), TestCaseError> {
+    let f = parse(text).unwrap();
+    let found = mathcore::antiderivative(&f, "x");
+    prop_assert!(found.is_ok(), "∫ {}: not found", text);
+    let back = diff(&found.unwrap().result, "x").unwrap();
+    let (expected, got) = (compile(&f, &["x"]).unwrap(), compile(&back, &["x"]).unwrap());
+    for x in points {
+        let (want, have) = (expected.eval(&[x]), got.eval(&[x]));
+        if want.is_finite() && want.abs() < 1e6 {
+            let noise = 1e-13 * magnitude(&back, x, 0.0);
+            prop_assert!(
+                (have - want).abs() <= 1e-7 * (1.0 + want.abs()) + noise,
+                "∫ {}: {} vs {}",
+                text,
+                have,
+                want
+            );
+        }
+    }
+    Ok(())
+}
+
+proptest_divided! { 16;
+    #[test]
+    fn exponentials_times_powers_of_sines_are_found(
+        base in prop::sample::select(vec!["e", "2", "(1/3)", "pi"]),
+        (m, n) in (0u32..4, 0u32..4),
+        (a, b, c) in (1i32..4, -3i32..4, 0u32..3),
+    ) {
+        prop_assume!(m + n >= 1 && b != 0);
+        let text = format!("x^{c}*{base}^({b}*x)*sin({a}*x)^{m}*cos({a}*x)^{n}");
+        differentiates_back(&text, [-0.7, 0.4, 1.3])?;
+    }
+
+    #[test]
+    fn polynomials_times_inverse_powers_are_found(
+        f in prop::sample::select(vec!["asin", "acos", "asinh", "acosh"]),
+        (k, n) in (2u32..6, 0u32..5),
+        (a, b) in (1i32..4, -2i32..3),
+        c in -3i32..4,
+    ) {
+        let text = format!("(x^{n} + {c})*{f}({a}*x + {b})^{k}");
+        // where w = a·x + b is inside f's domain
+        let range = if f == "acosh" { [1.2, 1.9, 3.0] } else { [-0.8, 0.1, 0.7] };
+        differentiates_back(&text, range.map(|w| (w - f64::from(b)) / f64::from(a)))?;
+    }
+}

@@ -3324,3 +3324,26 @@ fn nests_of_half_powers_and_their_bases_are_bounded() {
         });
     }
 }
+
+/// The largest of round 33's new integrals, and what its new rules are given that they
+/// must leave: on a small stack, and in time.
+#[test]
+fn integrals_of_round_33_stay_bounded() {
+    let product = format!("{}*sin(t)/t", "(1 + t^2)".repeat(30).replace(")(", ")*("));
+    let cases = [
+        "integrate(x^12*asin(x)^12, x)".to_string(),
+        "integrate((2x + 1)^12*acosh(3x - 5)^12, x)".to_string(),
+        "integrate(x^12*e^x*sin(x)^12*cos(x)^12, x)".to_string(),
+        "integrate(x^13*asin(x)^2, x)".to_string(),
+        "integrate(2^x*sin(x)^13, x)".to_string(),
+        format!("integrate({product}, t, 0, inf)"),
+        "integrate(1/(cos(3t)*floor(t)), t, -1000000, 1000000)".to_string(),
+        "integrate(1/cos(t), t, 1, inf)".to_string(),
+        "integrate(tan(sqrt(2t))/(t + 1), t, -inf, inf)".to_string(),
+    ];
+    for text in cases {
+        on_small_stack(120, move || {
+            let _ = parse(&text);
+        });
+    }
+}

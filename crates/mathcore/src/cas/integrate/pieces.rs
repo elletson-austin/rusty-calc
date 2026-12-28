@@ -87,16 +87,19 @@ pub(super) fn split(
     }
     step_points(f, t, lo, hi, &mut candidates)?;
     let outer = inside_in_order(candidates, lo, hi, way)?;
-    if outer.windows(2).any(|pair| matches!(pair, [a, b] if no_value_on_a_part(f, t, a, b))) {
+    // each piece's middle, read once
+    let spans: Vec<Option<Span>> =
+        outer.windows(2).map(|pair| pair.first().zip(pair.last()).and_then(|(a, b)| span(a, b))).collect();
+    if spans.iter().any(|span| span.as_ref().is_some_and(|span| no_value_on_a_part(f, t, span))) {
         let bounds = Box::new([lo.clone(), hi.clone()]);
         return Some(Verdict::CantTell(Cause::UndefinedOnAPart { bounds }.into()));
     }
     // F for each integrand the pieces have, each asked for once
     let mut known: Vec<(Expr, Antiderivative)> = own.into_iter().map(|a| (f.clone(), a)).collect();
     let mut parts = Vec::new();
-    for pair in outer.windows(2) {
+    for (pair, span) in outer.windows(2).zip(&spans) {
         let [a, b] = pair else { return None };
-        let on_piece = resolved(f, t, a, b)?;
+        let on_piece = resolved(f, t, a, b, span.as_ref().map(|span| &span.middle))?;
         let found = match known.iter().position(|(g, _)| *g == on_piece) {
             Some(i) => known[i].1.clone(),
             None => {
@@ -452,7 +455,8 @@ impl Range {
 /// An interval of each bound, the lower first.
 fn hull(lo: &Expr, hi: &Expr) -> Option<Interval> {
     let number = |e: &Expr| enclose::over(e, Precision::new(BITS), "", &Interval::point(Rational::ZERO)).ok();
-    Some(number(lo)?.hull(&number(hi)?))
+    let low = number(lo)?;
+    Some(if lo == hi { low } else { low.hull(&number(hi)?) })
 }
 
 /// How many floors, ceils, signs and |·| of t `e` has.
@@ -507,56 +511,60 @@ fn step_points(e: &Expr, t: &str, lo: &Expr, hi: &Expr, found: &mut Vec<Expr>) -
 
 // --- one piece -------------------------------------------------------------------------
 
-/// A point strictly between a and b.
-fn middle(a: &Expr, b: &Expr) -> Option<Rational> {
+/// A point strictly between two bounds, and how far apart they are shown to be (1 with an
+/// infinite one).
+struct Span {
+    middle: Rational,
+    width: Rational,
+}
+
+fn span(a: &Expr, b: &Expr) -> Option<Span> {
+    let one = Rational::ONE;
+    let at = |e: &Expr, bits: u64| {
+        enclose::over(e, Precision::new(bits), "", &Interval::point(Rational::ZERO)).ok()
+    };
     let out = |toward: i64, from: &Expr| {
-        let from = hull(from, from)?;
+        let from = at(from, 32)?;
         let edge = if toward > 0 { from.hi() } else { from.lo() };
         edge.checked_add(&Rational::integer(i128::from(toward)))
     };
-    match (infinite_bound(a), infinite_bound(b)) {
-        (Some(_), Some(_)) => return Some(Rational::ZERO),
-        (Some(toward), None) => return out(toward, b),
-        (None, Some(toward)) => return out(toward, a),
-        (None, None) => {}
-    }
-    let (a, b) = (hull(a, a)?, hull(b, b)?);
-    let (low, high) = if a.hi() < b.lo() {
-        (a.hi(), b.lo())
-    } else if b.hi() < a.lo() {
-        (b.hi(), a.lo())
-    } else {
-        return None;
+    let middle = match (infinite_bound(a), infinite_bound(b)) {
+        (Some(_), Some(_)) => Some(Rational::ZERO),
+        (Some(toward), None) => out(toward, b),
+        (None, Some(toward)) => out(toward, a),
+        (None, None) => {
+            // 32 bits tell most pairs apart
+            return [32, BITS].into_iter().find_map(|bits| {
+                let (a, b) = (at(a, bits)?, at(b, bits)?);
+                let (low, high) = if a.hi() < b.lo() {
+                    (a.hi(), b.lo())
+                } else if b.hi() < a.lo() {
+                    (b.hi(), a.lo())
+                } else {
+                    return None;
+                };
+                let middle = low.checked_add(high)?.checked_div(&Rational::integer(2))?;
+                Some(Span { middle, width: high.checked_sub(low)? })
+            });
+        }
     };
-    low.checked_add(high)?.checked_div(&Rational::integer(2))
+    Some(Span { middle: middle?, width: one })
 }
 
 /// Whether `f` is proven to have no value anywhere on the middle half of the piece: then
 /// there is no integral over it, whatever the other pieces do (floor(t) = 0 on [0, 1), and
 /// it divides).
-fn no_value_on_a_part(f: &Expr, t: &str, a: &Expr, b: &Expr) -> bool {
-    let quarter = || {
-        let m = middle(a, b)?;
-        let one = Rational::ONE;
-        let width = match (infinite_bound(a), infinite_bound(b)) {
-            (None, None) => {
-                let (a, b) = (hull(a, a)?, hull(b, b)?);
-                let (low, high) = if a.hi() < b.lo() { (a.hi(), b.lo()) } else { (b.hi(), a.lo()) };
-                high.checked_sub(low)?
-            }
-            (Some(_) | None, Some(_) | None) => one,
-        };
-        let quarter = width.checked_div(&Rational::integer(4))?;
-        Interval::new(m.checked_sub(&quarter)?, m.checked_add(&quarter)?)
-    };
-    quarter()
-        .is_some_and(|part| matches!(enclose::over(f, Precision::new(BITS), t, &part), Err(Fail::Undefined)))
+fn no_value_on_a_part(f: &Expr, t: &str, span: &Span) -> bool {
+    let part = span.width.checked_div(&Rational::integer(4)).and_then(|quarter| {
+        Interval::new(span.middle.checked_sub(&quarter)?, span.middle.checked_add(&quarter)?)
+    });
+    part.is_some_and(|part| matches!(enclose::over(f, Precision::new(BITS), t, &part), Err(Fail::Undefined)))
 }
 
 /// Whether `f` has a value in the middle of the piece.
 fn has_value_between(f: &Expr, t: &str, a: &Expr, b: &Expr) -> bool {
-    middle(a, b).is_some_and(|m| {
-        let found = enclose::over(f, Precision::new(BITS), t, &Interval::point(m));
+    span(a, b).is_some_and(|span| {
+        let found = enclose::over(f, Precision::new(BITS), t, &Interval::point(span.middle));
         !matches!(found, Err(Fail::Undefined))
     })
 }
@@ -564,12 +572,12 @@ fn has_value_between(f: &Expr, t: &str, a: &Expr, b: &Expr) -> bool {
 /// `e` with each floor, ceil, sign and |·| of t written as what it is all over (a, b): the
 /// value read in the middle, then proven. `None` when a step isn't one value there; a |g|
 /// whose sign isn't shown stays as it is.
-fn resolved(e: &Expr, t: &str, a: &Expr, b: &Expr) -> Option<Expr> {
+fn resolved(e: &Expr, t: &str, a: &Expr, b: &Expr, middle: Option<&Rational>) -> Option<Expr> {
     let parts = children(e);
     if parts.is_empty() || !depends_on(e, t) {
         return Some(e.clone());
     }
-    let parts: Option<Vec<Expr>> = parts.into_iter().map(|c| resolved(c, t, a, b)).collect();
+    let parts: Option<Vec<Expr>> = parts.into_iter().map(|c| resolved(c, t, a, b, middle)).collect();
     let e = e.with_children(parts?);
     let Expr::Call(f @ (Func::Floor | Func::Ceil | Func::Sign | Func::Abs), g) = &e else {
         return Some(e);
@@ -582,7 +590,7 @@ fn resolved(e: &Expr, t: &str, a: &Expr, b: &Expr) -> Option<Expr> {
         ops: vec![Rel::Greater],
     };
     let at_middle =
-        middle(a, b).and_then(|m| enclose::over(g, Precision::new(BITS), t, &Interval::point(m)).ok());
+        middle.and_then(|m| enclose::over(g, Precision::new(BITS), t, &Interval::point(m.clone())).ok());
     let holds = |conditions: &[Condition]| super::ends::inside(conditions, t, a, b);
     if matches!(f, Func::Floor | Func::Ceil) {
         let v = at_middle?;
