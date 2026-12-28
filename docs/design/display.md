@@ -304,6 +304,16 @@ value, saved as its word.
 - **Checked by** `mathcore/tests/members.rs`, `document/tests/dots.rs`, `render/tests/dots.rs`
   and the screenshot `dots_at_a_solve_rows_roots`.
 
+## A listed point's digits short of the units (round 35, P3)
+
+A listed point's coordinate, value, multiplier or eigenvalue (critical points, extrema,
+equilibria) known to two digits prints `1.2e+02`, not `120`, as `show` does. `Told`'s numbers
+are `(value, digits)` from `supported_digits`, and `held::told_number` writes that many.
+Solve's numeric roots and a formula's coefficients are as before. Seen and not changed: an
+exact method's point whose value holds an uncertain constant prints every digit of it
+(`critical(x^2 + y^2 + 44000*a)` says `z = approx(121825.66516111401)`, with `a` known to
+five digits).
+
 ## Greek names read as one name (2026-12-05, found by the user)
 
 Decision 3 said Greek names "stay ordinary names", but an ordinary name was only one name

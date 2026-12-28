@@ -48,16 +48,19 @@ pub fn supported_digits(x: f64, error: f64, most: usize) -> Option<(f64, usize)>
     Some((if value == 0.0 { 0.0 } else { value }, digits))
 }
 
-/// A point a search saw, on values with errors: each number to the digits they support,
-/// `None` where they support none.
+/// A number to the digits its error supports, and how many those are.
+pub(crate) type Digits = Option<(f64, usize)>;
+
+/// A point a search saw, on values with errors: each number to the digits they support and
+/// how many those are (`supported_digits`), `None` where they support none.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Told {
-    pub at: Vec<Option<f64>>,
-    pub value: Option<f64>,
+    pub at: Vec<Option<(f64, usize)>>,
+    pub value: Option<(f64, usize)>,
     /// The multiplier of a constrained point.
-    pub lambda: Option<f64>,
+    pub lambda: Option<(f64, usize)>,
     /// (real, imaginary) parts of an equilibrium's eigenvalues.
-    pub eigenvalues: Vec<(Option<f64>, Option<f64>)>,
+    pub eigenvalues: Vec<(Digits, Digits)>,
     /// Whether what the plain search called the point holds whatever the errors are.
     pub kind_holds: bool,
 }
@@ -67,7 +70,7 @@ impl Told {
     pub(crate) fn at(root: &Polished, coordinates: usize, digits: usize) -> Told {
         let at = root.at.iter().zip(&root.off).take(coordinates);
         Told {
-            at: at.map(|(&x, &off)| supported_value(x, off, digits)).collect(),
+            at: at.map(|(&x, &off)| supported_digits(x, off, digits)).collect(),
             value: None,
             lambda: None,
             eigenvalues: Vec::new(),

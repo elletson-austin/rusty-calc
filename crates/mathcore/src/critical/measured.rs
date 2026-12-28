@@ -12,7 +12,9 @@ use crate::lang::cause::Cause;
 use crate::lang::error::Result;
 use crate::lang::expr::Expr;
 use crate::lang::verdict::Coverage;
-use crate::numeric::measured::{Equations, LIST_DIGITS, Measured, Told, ToldPoints, agreed, supported_value};
+use crate::numeric::measured::{
+    Equations, LIST_DIGITS, Measured, Told, ToldPoints, agreed, supported_digits,
+};
 
 /// The second derivative test on (f_aa, f_ab, f_bb), with nothing called flat.
 fn test(h: &[f64]) -> Option<Extremum> {
@@ -39,7 +41,7 @@ pub(crate) fn told_point(
     let root = measured.solve(gradient, start)?;
     let mut told = Told::at(&root, start.len(), LIST_DIGITS);
     let value = measured.at(f, &root.at, &root.off);
-    told.value = value.ok().and_then(|(v, e)| supported_value(v, e, LIST_DIGITS));
+    told.value = value.ok().and_then(|(v, e)| supported_digits(v, e, LIST_DIGITS));
     let mut entries = Vec::new();
     for (i, row) in gradient.jacobian.iter().enumerate() {
         for entry in &row[i..] {

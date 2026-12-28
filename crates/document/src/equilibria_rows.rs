@@ -110,14 +110,17 @@ pub(crate) fn told(
     Ok(Some(PointList { header, rows, searched: true }))
 }
 
+/// A number to the digits its error supports, and how many those are.
+type Digits = Option<(f64, usize)>;
+
 /// Eigenvalues worked out with errors, as `approximate_eigenvalues` says them.
-fn told_eigenvalues(values: &[(Option<f64>, Option<f64>)]) -> String {
+fn told_eigenvalues(values: &[(Digits, Digits)]) -> String {
     let words: Vec<String> = values
         .iter()
         // a pair is listed once, at its member with the positive imaginary part
-        .filter(|(_, i)| i.is_none_or(|i| i >= 0.0))
+        .filter(|(_, i)| i.is_none_or(|(i, _)| i >= 0.0))
         .map(|&(a, i)| match i {
-            Some(0.0) => told_number(a),
+            Some((0.0, _)) => told_number(a),
             Some(_) | None => format!("{} ± {}i", told_number(a), told_number(i)),
         })
         .collect();
