@@ -731,7 +731,7 @@ fn a_polynomial_in_a_square_root() {
 #[test]
 fn not_a_polynomial_in_one_function() {
     for equation in
-        ["e^x = x", "4^x + 9^x = 2", "cos(x^2) = sin(x)", "sin(x) + cos(2x^2) = 1", "x*sin(x) = 1"]
+        ["e^x = x", "4^x + 9^x = 3", "cos(x^2) = sin(x)", "sin(x) + cos(2x^2) = 1", "x*sin(x) = 1"]
     {
         assert!(refused(&format!("{equation}, x")).starts_with("solve can't solve"), "{equation}");
     }
@@ -766,7 +766,8 @@ fn bases_that_are_powers_of_one_number() {
         ("(4/9)^x - (2/3)^x = 2", "x = -ln(2)/ln(3/2)"),
     ]);
     // 2 and 3 are powers of no one number
-    assert!(refused("2^x + 3^x = 5, x").contains("exactly yet"));
+    // no formula, and 1 isn't the root: a search has to find it
+    assert!(refused("2^x + 3^x = 6, x").contains("exactly yet"));
 }
 
 #[test]
@@ -927,4 +928,50 @@ fn a_quadratic_with_complex_numbers_lists_its_roots_in_complex_numbers() {
             assert!(value.re.hypot(value.im) < 1e-12, "{args}: {root} gives {value:?}");
         }
     }
+}
+
+#[test]
+fn logs_gathered_and_absolute_values_split_by_sign() {
+    let said =
+        |args: &str| solve_with(&format!("solve({args})"), &Definitions::default()).expect(args).to_string();
+    for (args, answer) in [
+        ("ln(x) + ln(x + 1) = 0, x", "x = (-1 + sqrt(5))/2"),
+        ("ln(x) + ln(x + 1) = 1, x", "x = (sqrt(4*e + 1) - 1)/2 ≈ 1.22287"),
+        ("ln(x) + ln(x - 1) = ln(2), x", "x = 2"),
+        ("ln(x) - ln(x + 1) = ln(1/2), x", "x = 1"),
+        ("2*ln(x) - ln(x + 2) = 0, x", "x = 2"),
+        ("ln(x - 1) - ln(x) = 0, x", "no solutions"),
+        ("abs(x) = x^2, x", "x = -1 or x = 0 or x = 1"),
+        ("x*abs(x) = 4, x", "x = 2"),
+        ("abs(x - 1) = 2x, x", "x = 1/3"),
+        ("abs(x) = abs(x - 2), x", "x = 1"),
+        ("abs(x^2 - 1) = x + 1, x", "x = -1 or x = 0 or x = 2"),
+        ("x^2 + abs(x) + 1 = 0, x", "no real solutions"),
+        ("abs(x) = x, x", "every x {x ≥ 0}"),
+        ("abs(x)^2 = x^2, x", "every x"),
+        ("abs(x) - x^2 = 0, x, 0.5, 2", "x = 1"),
+    ] {
+        assert_eq!(said(args), answer, "solve({args})");
+    }
+    // every x between 0 and 2, which no list says: nothing is claimed
+    assert!(refused("abs(x) + abs(x - 2) = 2, x").contains("exactly yet"));
+}
+
+#[test]
+fn a_sum_that_only_rises_has_one_root() {
+    for (args, answer) in [
+        ("2^x + 3^x = 5, x", "x = 1"),
+        ("2^x + 3^x = 13, x", "x = 2"),
+        ("2^x + x = 3, x", "x = 1"),
+        ("e^x + x = 1, x", "x = 0"),
+        ("ln(x) + x = 1, x", "x = 1"),
+        ("x^3 + 2^x = 3, x", "x = 1"),
+        ("(1/2)^x - x = 3, x", "x = -1"),
+        ("e^x + sqrt(x) = 1, x", "x = 0"),
+    ] {
+        assert_eq!(solved_text(args), answer, "solve({args})");
+    }
+    // one rises and one falls, or the root isn't a simple number: not claimed
+    assert!(refused("2^x - 3^x = 0, x").contains("exactly yet"));
+    assert!(refused("sqrt(x) + sqrt(x + 1) = 2, x").contains("exactly yet"));
 }

@@ -50,7 +50,7 @@ pub(crate) fn by_one_function(top: &Canon, x: &str, conditions: &[Condition]) ->
 
 /// A function of x that may be t.
 #[derive(Debug, Clone, PartialEq)]
-enum Atom {
+pub(crate) enum Atom {
     /// base^exponent, x in the exponent.
     Power {
         base: Expr,
@@ -67,13 +67,13 @@ enum Atom {
 
 /// One term: a factor free of x, times the atoms with x in them to their powers.
 #[derive(Debug)]
-struct Term {
-    coefficient: Expr,
-    atoms: Vec<(Atom, i64)>,
+pub(crate) struct Term {
+    pub coefficient: Expr,
+    pub atoms: Vec<(Atom, i64)>,
 }
 
 /// The terms of `top`; `None` when x is in some factor that is no `Atom`.
-fn read(top: &Canon, x: &str) -> Option<Vec<Term>> {
+pub(crate) fn read(top: &Canon, x: &str) -> Option<Vec<Term>> {
     let mut terms = Vec::new();
     for (number, factors) in top.term_views() {
         let mut term = Term { coefficient: Expr::Num(number), atoms: Vec::new() };

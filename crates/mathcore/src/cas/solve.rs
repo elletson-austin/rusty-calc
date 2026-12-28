@@ -44,6 +44,7 @@ use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve_cases::{Case, equation_cases};
 use crate::cas::solve_complex::complex_quadratic;
+use crate::cas::solve_methods::by_other_methods;
 use crate::cas::solve_parameters::high_degree;
 use crate::exact::{Integer, Rational};
 use crate::lang::cause::{Cause, SearchedRange};
@@ -195,6 +196,10 @@ fn solve_as(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher, split: bool) -> Sto
         }
         // x more than once, with parameters in the coefficients (C4f)
         if let Some(found) = by_coefficients(&top, &unknown, x, &conditions)? {
+            return Ok(found);
+        }
+        // logs gathered into one, |u| split by sign, or a monotone sum's one root
+        if let Some(found) = by_other_methods(&top, x, &conditions)? {
             return Ok(found);
         }
         // a product of parts in different functions of x
