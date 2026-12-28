@@ -239,6 +239,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `x > 0`; `(-1)^x*(x - 1/2) = 0` lists x = 0.5 under a condition that never holds; `max` and `min`
 - [ ] Left by round 35, `solve`: a cube root's two roots in ℂ can print longer than before:
       `(1 - x)^3 = -24` has `x = 1 - (i*3^(5/6) + 3^(1/3))`
+- [ ] Left by round 35, critical points: the minima of `x^3 + x^4 - x^2 + y^2` (x = (-3 ± sqrt(41))/8) are
+      minima by an estimate; one of them was decided exactly in round 34
 - [ ] Left by round 35, `dots`: a family with more than 64 roots over the sampled window, or
       infinitely many, draws none of them (`sin(x^2) = 0` at the default view)
 - [x] (round 34) Left by round 33, `solve`: a search that goes on past a domain's edge takes 2 to 3 times as long
