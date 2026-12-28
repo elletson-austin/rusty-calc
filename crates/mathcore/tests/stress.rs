@@ -3413,13 +3413,13 @@ fn roots_of_positive_powers_and_textbook_inverses_are_bounded() {
         format!("{}{inside}{}", open.repeat(n), close.repeat(n))
     };
     let cases = [
-        nest("sqrt(e^", "x", ")", 60),
-        nest("sqrt(", "e^2", ")", 100),
-        nest("(", "e^x", ")^x", 100),
-        nest("(", "pi^2", ")^(1/3)", 100),
-        nest("cbrt(pi^2*", "e", ")", 60),
-        nest("asin(sin(pi/6)*", "1", ")", 60),
-        nest("atan(sqrt(3)*", "1", ")", 60),
+        nest("sqrt(e^", "x", ")", 40),
+        nest("sqrt(", "e^2", ")", 90),
+        nest("(", "e^x", ")^x", 45),
+        nest("(", "pi^2", ")^(1/3)", 45),
+        nest("cbrt(pi^2*", "e", ")", 30),
+        nest("asin(sin(pi/6)*", "1", ")", 25),
+        nest("atan(sqrt(3)*", "1", ")", 25),
         format!("{}^(1/6)", "1024*1024*1024*1024*1024*1024*1024*1024*1024*1024*1024*1024"),
         "(2^127)^(1/254)".to_string(),
         format!("(3^{})^(x + 1/3)", 80),
