@@ -7,27 +7,27 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-27)
 
-**Now:** between rounds. Most recent (2026-12-27, round 33): one form for `x^(1/2)` and
-`sqrt(x)`, exact trig at textbook angles; the split's speed, Dirichlet and Fresnel to `inf`;
-curved families in a range, `x^3 = i`, roots on a domain's edge; constants that keep their
-integral's error; the modulus surface, names off the axes.
+**Now:** between rounds. Most recent (2026-12-27, round 34): roots of positive powers come
+down (`sqrt(e^2)` is e), asin, acos and atan at textbook values; Laplace, Gauss, gamma and
+sin²(t)/t² integrals to `inf`; negative bases and corners in `solve`; numeric searches and
+formulas that know their error; the modulus surface's hue key and value at the cursor.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** most recent, square roots in one form, `solve`'s curved families and complex
-  powers (33; no quartic: the user's call, 2026-12-24). Next: what they leave (Todos).
+- **C, the CAS:** most recent, roots of positive powers, inverse trig's values, negative bases
+  in `solve` (34; no quartic: the user's call, 2026-12-24). Next: what they leave (Todos).
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
-  non-answer giving a true reason. Most recent, roots on a domain's edge (33).
+  non-answer giving a true reason. Most recent, corners, edges decided at once (34).
   Next: a domain's edge in the plane, three variables.
 - **D, derivatives:** most recent, derivatives of shaped values (28). Next: none planned.
 - **G, GPU compute:** most recent, a map's picture (31). Next: candidates (surfaces,
   contours, M6d's ∫∫ on the GPU), measured first.
 - **O, organization:** O7/O8/O9 done; O8j tests through typeset (26). Next: O9b's weak areas.
-- **I, integration:** most recent, a faster split, sin(t)/t and Fresnel to `inf`, slow tails,
-  constants' errors (33). Next: more classics to `inf` (Todos), if wanted.
+- **I, integration:** most recent, more classics to `inf`, a constant with no real value is an
+  error, searches with errors (34). Next: what they leave (Todos), if wanted.
 - **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
-- **S, course steps** (before next semester): most recent, the modulus surface (33). Next: none
-  planned.
-- **U, polish:** most recent, names keep off the axes' numbers and dots (33). Next: none planned.
+- **S, course steps** (before next semester): most recent, the modulus surface's key and
+  cursor (34). Next: a value at the cursor on `z = f(x, y)` in 3D, if wanted.
+- **U, polish:** most recent, a hovered curve's marks keep off each other (34). Next: none planned.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
@@ -76,7 +76,9 @@ details are.
   sum's one root ("Round 32's solve, as built"). Done 2026-12-27, round 33: `x^(1/2)` and
   `sqrt(x)` are one atom, trig at multiples of π/6 and π/4 is exact (`c1-canon.md`);
   families not linear in n are cut to a range, x^k = c with a complex c up to k = 8,
-  `a*x*ln(x) = 0` (`c4-solving.md`).
+  `a*x*ln(x) = 0` (`c4-solving.md`). Done 2026-12-27, round 34: (b^u)^v = b^(uv) for b known
+  positive, one base for perfect powers, inverse trig at textbook values (`c1-canon.md`);
+  `(-2)^x = 4`, `a*2^x = 0` keeps its case a = 0 (`c4-solving.md`).
   Next:
   a second level of cases (C4i done 2026-12-05, round 15: `cas/solve_cases.rs`, one level,
   at most 8 cases; equality guards are its cases; "C4i as built"). Done 2026-12-11, round
@@ -206,6 +208,10 @@ details are.
   times powers of sines, P·asin^k, Dirichlet and Fresnel to `inf` (`c3-integration.md`);
   slow alternating tails summed, and constants, points and matrix entries keep their
   integral's error (`analysis.md`).
+- Done 2026-12-27, round 34: split points only where a zero can be (1.5 s to 5 ms); Laplace,
+  Gauss, gamma, linear Fresnel and sin²(t)/t² to `inf`; a constant part with no real value is an
+  error (`c3-integration.md`); `solve`, critical points, extrema, equilibria and formulas with
+  letters print only the digits their errors support (`analysis.md`).
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
@@ -353,6 +359,7 @@ details are.
 - Done 2026-12-27, round 33: 8e, the surface |w| over the plane, coloured by w's angle
   (`plot colormap` in a 3D view; `complex.md`); a full diagram's slider tick 53 → 10 ms and
   the f32 bound of a map's count (`maps.md`).
+- Done 2026-12-27, round 34: that surface's hue key and its value at the cursor.
 - Touches: every crate.
 
 **U: UI polish**
@@ -373,6 +380,7 @@ details are.
   sum with moving bounds says so. Next: `view-2d.md`'s "Still open".
 - Done 2026-12-27, round 33: names of points and equilibria keep off the axes' numbers and
   the dots (`equilibria.md`, "Where the names go").
+- Done 2026-12-27, round 34: a hovered curve's marks are placed with the names.
 - Open: the `plot f` shortcut (front R); a restricted
   surface's ∫∫ takes ~75 ms in a debug build, so slider drags stutter (`multivariable.md`,
   M6d; front G may take it).
@@ -482,7 +490,8 @@ as values (`matrix.rs`; `[[1, 2], [3, 4]]` or `[1, 2; 3, 4]`, at most 8×8; `A*B
   Done 2026-12-25, round 31: V2, critical points and equilibria in the plane proven to be
   all of them (`cas/certify/plane.rs`, `critical/proven.rs`; "V2 as built").
   Done 2026-12-27, round 33: roots on a domain's edge, and x·ln x at 0 (`certify/edge.rs`;
-  "A root on the edge"). Next: in the plane, cutting a box to its domain; three variables.
+  "A root on the edge"). Done 2026-12-27, round 34: roots at corners of |u| and ∛u
+  (`certify/corner.rs`), an edge no halving ends at carved at once. Next: in the plane, cutting a box to its domain; three variables.
 - Open (the user's call): checks at runtime or in the suite only; a failed check panics or
   degrades to `CantTell`; whether `simplify` is refuting-only forever (Richardson).
 - Touches: mathcore (every module that answers), document (the rows that show reasons).

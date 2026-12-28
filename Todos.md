@@ -216,15 +216,22 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] (round 32) Left by round 30, `solve`: bases like 2 and 3 (`2^x + 3^x = 5`);
       `ln(x) + ln(x + 1) = 0`; `abs(x) = x^2`
 - [x] (round 33) Left by round 30, `solve`: a product with a parameter as a factor (`a*x*ln(x)`)
-- [ ] Left by round 30, `solve`: `ln(x^2) = 2` gives `sqrt(e^2)`, not e
+- [x] (round 34) Left by round 30, `solve`: `ln(x^2) = 2` gives `sqrt(e^2)`, not e
       (`simplify` keeps `sqrt(e^2)`, `sqrt(pi^2)`, `(e^2)^(1/3)`)
 - [x] (round 32, the user's calls, 2026-12-27) Two questions of round 30's S: `tan(x)*(x^2 + 1) = 0`
       keeps ±i, without the guard that always holds; `a^x = 0` is "no real solutions" with `{a ≠ 0}`
 - [x] (round 33) Left by round 32, `solve`: a range with a family not linear in n (`sin(x^2) = 0` over 0..5);
       `x^3 = c` with a complex c; `(-2)^x = 0`
-- [ ] Left by round 32, `solve`: an answer that joins an interval and single roots;
-      `(-2)^x = 1`; `a*(-2)^x = 0`; `x^3 = a*i` in letters
-- [ ] Left by round 33, `solve`: a search that goes on past a domain's edge takes 2 to 3 times as long
+- [x] (round 34) Left by round 32, `solve`: `(-2)^x = 1`; `a*(-2)^x = 0`; `x^3 = a*i` in letters
+- [ ] Left by round 32, `solve`: an answer that joins an interval and single roots
+      (`(abs(x) + abs(x - 1) - 1)*(x - 3) = 0`): `everything` must become a list of intervals beside
+      the roots, and the sign split take more than one |u| (c4-solving.md, round 34)
+- [ ] Left by round 34, `solve`: `(-1)^x = 1` (every other whole number); `cos(atan(x)) = 0` lists a
+      family under conditions no n meets; a factor with a letter and a range says "unknown variable"
+      (`solve(x^x = a, x, 0, 5)`); a degenerate critical point or equilibrium the errors can't
+      separate is "can't tell"; `Precision::ln` works out ln 2 on every call; `isolate.rs` (781 lines)
+      and `display.rs` (791) need a split before they grow
+- [x] (round 34) Left by round 33, `solve`: a search that goes on past a domain's edge takes 2 to 3 times as long
       (`x*ln(x) = cbrt(2x - 2)` over 0..5: 219 to 600 ms, and still "found"); `AFTER_EDGE_WORK` bounds it
 - [x] (round 30) Left by round 29, `eigen`: a 3×3 whose cubic doesn't factor is "not solved exactly"
 - [ ] Left by round 30, `eigen`: the vectors of a cubic's root are long (powers of its cosine
@@ -235,8 +242,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       equilibria (`(2*cos(8*pi/9), 0)`) have none; a root with a condition has none either
 - [x] (round 30) Left by round 29, V1: a domain's edge inside the range (`sqrt(x) = cos(x)` over −10..10)
 - [x] (round 33, `certify/edge.rs`) V1: a root on the edge itself (`sqrt(x) = x*cos(x)` at 0), `x*ln(x)`
-- [ ] V1, still "can't tell": isolated values (`x^x = 1/4` at −2), flat edges (`x^(3/2) = x*sin(x)`),
-      `ln(x) + 1/x = 3`, irrational edges, a jump that changes the sign; two
+- [ ] V1, still "can't tell": isolated values (`x^x = 1/4` at −2), flat edges (`x^(3/2) = x*sin(x)`:
+      needs sin x ≤ x), a |u| corner with slopes of two signs, irrational edges, a jump that changes the sign; two
       proven roots closer than ten digits print the same
 - [ ] Left by round 29, integrals: letters under a root beyond ±x² + a²
 - [x] (round 31) Integrals improper at an end (∫₀¹ 1/√(1 − t²)): exact, or proven to diverge
@@ -253,18 +260,23 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       `1/(cos(3t)*floor(t))` over 0 says it has no value on a whole part
 - [ ] Left by round 32, exact integrals, still numeric: a pole `isolate` can't place, floor of what isn't
       inverted, `max`, `min` and cases, bounds with letters, root sums at infinity
-- [ ] Left by round 33, exact integrals: `abs(cos(atan(x)))` and `abs(x)*2x*tan(atan(x))` from 1 to 3
+- [x] (round 34) Left by round 33, exact integrals: `abs(cos(atan(x)))` and `abs(x)*2x*tan(atan(x))` from 1 to 3
       take about 2 s in release (as in round 32; not looked into); a split piece ending at a root
       simplify can't see (`tan(atan(5)) - 5`) up to 0.25 s; a constant with no real value
       (`ln(cos(4)) + x`) is integrated as if it had one; `e^t*sin(t)*cos(t)` to inf is
       unanswered; classics not built: `sin(t)^2/t^2`, `cos(a*t)/(t^2 + b^2)`,
       `e^(-t^2)*cos(b*t)`, `t^(s-1)*e^(-t)`, Fresnel with a linear term
+- [ ] Left by round 34, exact integrals: `floor((sin(x) - atan(pi))*abs(exp(pi)))` over 0..1 takes 1.3 s
+      (20 pieces, each proven); `atanh(3)`, `tan(pi/2)` and `ln(sin(1)^2 + cos(1)^2 - 1)` as constant
+      parts aren't seen to have no value
 - [x] (round 33) Left by round 32, numeric integrals: slow oscillating tails (∫₀^∞ sin(t)/(t + √t));
       constants, points' coordinates and matrix entries keep their integral's error
-- [ ] Left by round 32, numeric integrals: numeric `solve`, critical points, equilibria and the
-      cursor's values still use the fixed 64-point rule
-- [ ] Left by round 33, numeric integrals: a formula with a letter left (`show a*x`) prints all of a's
-      digits; a slow tail's lobes are seen to alternate and shrink on finitely many and assumed
+- [x] (round 34) Left by round 32, numeric integrals: numeric `solve`, critical points and equilibria
+      used the fixed 64-point rule; a formula with a letter left (`show a*x`) printed all of a's digits
+- [ ] Left by round 34, numeric integrals: the cursor's values and plotted points' labels use the fixed
+      rule; an exact root in an uncertain constant prints all its digits (`solve(x = a, x)`);
+      `a*x ≈ approx(4.236531157)*x` marks the same thing twice
+- [ ] Left by round 33, numeric integrals: a slow tail's lobes are seen to alternate and shrink on finitely many and assumed
       to go on (`sin(t)*(1e-9 + 1/t)` diverges and would get a value)
 - [x] (round 33: gives `approx(0)`) Possible bug (round 32's 20k run; also on f4cba37, so older):
       `canon_reads_back_as_itself` fails on `1/(2726402525682093/10000000000)^approx(1e300)`
@@ -292,6 +304,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       critical points and equilibria were worked out again each time a 2D pan or zoom left the
       sampled window (not every frame, as this line first said), once per line drawing them, and
       on every key: up to 610 ms each time, now about 1 ms.
+- [ ] Left by round 34, Canon: `tan(atan(u))` stays (it is u)
 - [ ] Left by round 33, Canon: two bases sharing a radical (3 and 12) can give two forms; exact trig
       at π/12; `cbrt(x)` and `x^(1/3)` stay apart (they differ below 0)
 - [x] (round 33) Found by round 29: `x^(1/2)` and `sqrt(x)` are different atoms (`x^(1/2) - sqrt(x)` stays);
@@ -345,7 +358,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       sliders (real part and imaginary part). Real plots unchanged.
 - [x] (round 32) Domain coloring of a value over a grid (complex.md, 8d)
 - [x] (round 33) Modulus surfaces in 3D (complex.md, 8e)
-- [ ] Left by 8e: a key for the hues, the value at the cursor in 3D
+- [x] (round 34) Left by 8e: a key for the hues, the value at the cursor in 3D
+- [ ] A value at the cursor on a surface `z = f(x, y)` in 3D (left by round 34; the user's call)
 - [ ] Complex evaluation, maybe generic, depending on Step 8's design (complex.md): `Complex<f64>` as another
       evaluator `Scalar`, and exact ℚ(i) as a `Field` for `Poly<K>` (C4b's ℂ roots, trig
       through e^(ix))

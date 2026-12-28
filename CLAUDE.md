@@ -102,7 +102,7 @@ mathcore              Pure math, the heart of the program.            [done]
                                by intervals), certify (all roots in a range: V1)
                       cas/risch/  the Risch algorithm (I3, i3-risch.md)
                       numeric/ compile, sample, contours, dual numbers,
-                               roots, quadrature, special, ode, iterate, wgsl
+                               measured (values with errors), roots, quadrature, special, ode, iterate, wgsl
                       the top  work_out.rs gives Syntax its meaning (an
                                Expr: definitions inlined; expand, factor,
                                apart, approx, tangent, hessdet, taylor);

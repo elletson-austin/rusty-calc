@@ -17,7 +17,7 @@ Files are named by topic; step ids (C2c, E3, M6d) are inside them.
 | [special-functions.md](special-functions.md) | Step 6: gamma family, `x!`, trig family, erf and beta, Bessel J | F | built |
 | [odes.md](odes.md) | Step 5: ODE systems in prime notation, RK4 (Euler on request), solution curves, slopes, arrows, second order; particles on the GPU and the Lorenz demo | S | built |
 | [gpu-compute.md](gpu-compute.md) | Front G: what the GPU computes (not only draws); its rules (mathcore writes WGSL text, a CPU reference and a test for each, naga checks); G1 rates as WGSL, G2 the compute pipeline, G3 a budget, G4 constants as inputs | G | G1–G5 built (G5, a map's picture, 2026-12-25); next: candidates, measured first |
-| [complex.md](complex.md) | Step 8: complex numbers, opt-in | S | 8a, 8b, 8c, 8f built 2026-12-25, 8d and 8e 2026-12-27 |
+| [complex.md](complex.md) | Step 8: complex numbers, opt-in | S | 8a, 8b, 8c, 8f built 2026-12-25, 8d and 8e 2026-12-27 (hue key and cursor, round 34) |
 | [maps.md](maps.md) | Iterated maps: `z -> z^2 + c {\|z\| <= 2}` with `from 0 steps 200 colormap` under it, over points the user makes (`c = grid(corner, corner, n)`); Mandelbrot, Julia, orbits; a run is a GPU flow that stops | S, G | Z1–Z5 built 2026-12-25, the bifurcation diagram 2026-12-27 |
 | [numbers.md](numbers.md) | O4: exact integers and fractions; one `Integer` type, better gcd and elimination; bigints (built in I3a) | O, C | built (O4a–O4c, I3a) |
 | [derivatives.md](derivatives.md) | D1 dual numbers (derivatives at points, one direction per pass); D2 the Jacobian beside every derivative, chosen by measurement (decision 6) | D | D1 and D2 built |
