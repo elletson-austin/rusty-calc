@@ -20,6 +20,7 @@ use crate::lang::expr::{Condition, Constant, Expr, Func, children, free_vars};
 use crate::lang::greek::spell_greek;
 use crate::numeric::compile::{Compiled, CompiledComplex, compile, compile_complex, is_complex_modulus};
 use crate::numeric::complex::Complex;
+use crate::numeric::lanes::Program;
 use crate::plot::restrict::split_restrictions;
 use crate::work_out::parse_body;
 
@@ -64,12 +65,28 @@ pub(crate) struct RealRule {
 impl RealRule {
     /// Whether the braces hold at these inputs.
     pub(crate) fn holds(&self, inputs: &[f64]) -> bool {
-        self.condition.as_ref().is_none_or(|c| !c.eval(inputs).is_nan())
+        self.holds_in(inputs, &mut Vec::new())
+    }
+
+    /// `holds`, in the caller's working space (`Compiled::eval_in`).
+    pub(crate) fn holds_in(&self, inputs: &[f64], slots: &mut Vec<f64>) -> bool {
+        self.condition.as_ref().is_none_or(|c| !c.eval_in(inputs, slots).is_nan())
     }
 
     /// The next value; `None` where it isn't a finite number.
     pub(crate) fn next(&self, inputs: &[f64]) -> Option<f64> {
-        Some(self.rule.eval(inputs)).filter(|y| y.is_finite())
+        self.next_in(inputs, &mut Vec::new())
+    }
+
+    /// `next`, in the caller's working space.
+    pub(crate) fn next_in(&self, inputs: &[f64], slots: &mut Vec<f64>) -> Option<f64> {
+        Some(self.rule.eval_in(inputs, slots)).filter(|y| y.is_finite())
+    }
+
+    /// The rule as a list of operations, for many points at once: only without braces, and
+    /// only where the rule takes the same road at every point (`lanes.rs`).
+    pub(crate) fn program(&self) -> Option<Program> {
+        self.condition.is_none().then(|| Program::new(&self.rule)).flatten()
     }
 
     pub(crate) fn cost(&self) -> f64 {

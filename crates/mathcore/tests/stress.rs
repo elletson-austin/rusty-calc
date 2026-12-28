@@ -3234,3 +3234,19 @@ fn a_nest_the_split_cannot_answer_is_left_before_any_search() {
     let found = on_small_stack(5, move || matches!(parse(&line), Ok(mathcore::Expr::Integrate { .. })));
     assert!(found);
 }
+
+#[test]
+fn a_diagram_of_the_deepest_rule_runs_together() {
+    // the deepest rule is written out as operations (numeric/lanes.rs) and walked over a grid
+    let make = |n: usize| format!("{}x{}*r", "sin(".repeat(n), ")".repeat(n));
+    let deepest = deepest_accepted(make);
+    on_small_stack(60, move || {
+        let grid = mathcore::parse_definition("r = grid(1, 2, 40)").unwrap();
+        let defs = mathcore::Definitions::new(&[grid]).unwrap();
+        let map = mathcore::parse_map_with(&format!("x -> {deepest}"), &defs).unwrap();
+        let run = mathcore::parse_run_with(&map, "1 steps 50", &defs).unwrap();
+        let mut dots = 0;
+        let early = run.diagram().unwrap().walk(|_, _| dots += 1);
+        assert_eq!((dots, early), (40 * 51, 0));
+    });
+}

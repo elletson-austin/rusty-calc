@@ -169,7 +169,7 @@ impl CompiledComplex {
     /// Panics if `args` has the wrong length: that's a bug in the caller, not bad input.
     #[must_use]
     pub fn eval(&self, args: &[Complex]) -> Complex {
-        let value = self.0.run(args);
+        let value = self.0.run(args, &mut Vec::new());
         if value.re.is_nan() || value.im.is_nan() { Complex::new(f64::NAN, f64::NAN) } else { value }
     }
 }
@@ -409,11 +409,11 @@ impl Compiled {
     /// Panics if `args` has the wrong length: that's a bug in the caller, not bad input.
     #[must_use]
     pub fn eval(&self, args: &[f64]) -> f64 {
-        self.run(args)
+        self.run(args, &mut Vec::new())
     }
 
-    /// `eval` over any scalar: one value per input, in input order.
-    fn run<S: Evaluate>(&self, args: &[S]) -> S {
+    /// `eval` over any scalar, in the caller's working space: one value per input, in order.
+    pub(super) fn run<S: Evaluate>(&self, args: &[S], slots: &mut Vec<S>) -> S {
         assert_eq!(
             args.len(),
             self.inputs.len(),
@@ -421,9 +421,10 @@ impl Compiled {
             self.inputs.len(),
             self.inputs
         );
-        let mut slots = vec![S::constant(0.0); self.slot_count];
-        slots[..args.len()].copy_from_slice(args);
-        eval_node(&self.root, &mut slots)
+        // what a call leaves past the inputs is never read: a binder writes its slot first
+        slots.resize(self.slot_count, S::constant(0.0));
+        slots.iter_mut().zip(args).for_each(|(slot, arg)| *slot = *arg);
+        eval_node(&self.root, slots)
     }
 }
 

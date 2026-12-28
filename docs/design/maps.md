@@ -315,3 +315,25 @@ within it, and the counts must be equal unless at the first test they answer dif
 f64's |z| is within it (and the 32·2⁻²⁴ of the GPU's own |z|) of 2. The bound leaves 13 of the
 Julia grid's pixels and 71 of the Mandelbrot's open to differ, and still asks 99% of all of
 them to be equal.
+
+## A diagram's tick, as built (2026-12-27, round 33)
+
+A rule with no braces that takes one road at every point (arithmetic and functions: no
+piecewise, sum, integral or condition) is written out as a list of operations once
+(`numeric/lanes.rs`, `Program`), and the grid's runs step sixteen together: each operation is
+picked once for sixteen values. Every value is the one `eval` gives, to the bit, and the dots
+come out in the order of the runs one at a time (`mathcore/tests/maps.rs` holds both, the
+braced rule being the reference). Any other rule runs a point at a time as before, but no
+longer allocates the evaluator's working space at every step (`Compiled::eval_in`).
+
+Release, ms a tick (the table above had 15, 61 and 110):
+
+| Points | Steps | Skip | Dots | Tick |
+|---|---|---|---|---|
+| 800 | 300 | 150 | 120,800 | 4 |
+| 800 | 1000 | 500 | 400,800 | 10 |
+| 1600 | 1000 | 500 | 801,600 | 18 |
+
+At 400,800 dots the map's runs went from about 45 ms to 2.5; what's left is building the
+vertices (about 5) and uploading the 11 MB of them (about 4). With braces the runs take about
+16 ms. A debug build's tick went from 91 to 61.

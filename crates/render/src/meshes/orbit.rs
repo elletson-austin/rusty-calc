@@ -31,7 +31,7 @@ pub(super) fn orbit_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
 /// All of a diagram's dots, whatever the view shows (the GPU cuts them off), so panning
 /// doesn't run the map again (`frame` gives it one region for good).
 fn diagram_mesh(diagram: &Diagram, color: [f32; 3]) -> Mesh {
-    let mut vertices = Vec::new();
+    let mut vertices = Vec::with_capacity(diagram.most_dots());
     let early = diagram.walk(|p, x| {
         if fits_f32(&[p, x, 0.0]) {
             vertices.push(LineVertex { position: [p as f32, x as f32, 0.0], color, width: DIAGRAM_DOT });

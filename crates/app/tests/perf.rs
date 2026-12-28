@@ -603,7 +603,7 @@ fn a_diagrams_dots() {
         "\n{:>8} {:>7} {:>6} {:>8} {:>11} {:>11}",
         "points", "steps", "skip", "dots", "ms/tick", "ms/panned"
     );
-    for (n, steps, skip) in [(800, 300, 150), (800, 1000, 500), (800, 2000, 750), (1600, 1000, 500)] {
+    for (n, steps, skip) in [(800, 300, 150), (800, 1000, 500), (800, 2000, 1000), (1600, 1000, 500)] {
         let file = format!(
             "a = 3.9\nr = grid(2.5, a, {n})\nx -> r*x*(1 - x)\n    from 0.5 steps {steps} skip {skip}\n"
         );

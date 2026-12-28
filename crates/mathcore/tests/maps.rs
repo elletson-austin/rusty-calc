@@ -289,3 +289,75 @@ fn what_is_no_value_over_a_grid() {
     assert!(mathcore::coloring_of("a", &defs(&["a = 2", "c = grid(0, i, 5)"])).is_none());
     assert!(mathcore::coloring_of("c", &defs(&["c = grid(0, i, 5)"])).is_none());
 }
+
+/// The dots of `x -> rule` over `grid`, its values as bits so that -0 and 0 differ.
+fn diagram_bits(rule: &str, braces: &str, grid: &str, from: &str) -> (Vec<(u64, u64)>, usize) {
+    let d = defs(&[grid]);
+    let m = parse_map_with(&format!("x -> {rule} {braces}"), &d).unwrap_or_else(|e| panic!("{rule}: {e}"));
+    let run = parse_run_with(&m, from, &d).unwrap_or_else(|e| panic!("{rule}, {from}: {e}"));
+    let (dots, early) = dots_of(&run);
+    (dots.iter().map(|d| (d.0.to_bits(), d.1.to_bits())).collect(), early)
+}
+
+/// Braces that always hold, which makes a diagram run its points one at a time: without them
+/// its runs step sixteen together (`numeric/lanes.rs`), to the same dots.
+const ALWAYS: &str = "{x > -10^300}";
+
+#[test]
+fn runs_stepping_together_give_the_dots_of_runs_one_at_a_time() {
+    for (rule, grid, from) in [
+        ("r*x*(1 - x)", "r = grid(2.5, 4, 37)", "0.5 steps 200 skip 100"),
+        // runs that leave for infinity at different steps, some before `skip`
+        ("x^2 + r", "r = grid(-2.5, 1, 50)", "0 steps 40 skip 8"),
+        ("x^2 + r", "r = grid(-2.5, 1, 16)", "0 steps 40"),
+        // no next value at some points: a logarithm of a negative, a division by 0
+        ("ln(x) + r", "r = grid(-1, 3, 33)", "2 steps 30"),
+        ("r/(x - 1)", "r = grid(-2, 2, 17)", "r steps 20 skip 3"),
+        ("min(r*sin(x), max(x, -1))^0.5 - r", "r = grid(0, 3, 20)", "1 steps 25"),
+        ("sqrt(abs(x)) - r", "r = grid(0, 1, 2)", "1 steps 5 skip 4"),
+    ] {
+        let together = diagram_bits(rule, "", grid, from);
+        assert!(!together.0.is_empty(), "{rule}");
+        assert_eq!(together, diagram_bits(rule, ALWAYS, grid, from), "{rule} over {grid}, {from}");
+    }
+}
+
+/// A rule in x and r: arithmetic, powers, one-argument functions (those with no value
+/// somewhere among them) and the two-argument ones.
+fn rule() -> impl Strategy<Value = String> {
+    let leaf =
+        prop_oneof![Just("x".to_string()), Just("r".to_string()), (-3i32..4).prop_map(|k| k.to_string())];
+    leaf.prop_recursive(4, 24, 2, |inner| {
+        let op = prop::sample::select(vec!["+", "-", "*", "/", "^"]);
+        let f = prop::sample::select(vec!["sin", "exp", "ln", "sqrt", "abs", "floor", "sign", "gamma", "-"]);
+        let g = prop::sample::select(vec!["min", "max", "beta"]);
+        prop_oneof![
+            (op, inner.clone(), inner.clone()).prop_map(|(op, a, b)| format!("({a}) {op} ({b})")),
+            (f, inner.clone()).prop_map(|(f, a)| format!("{f}({a})")),
+            (g, inner.clone(), inner).prop_map(|(g, a, b)| format!("{g}({a}, {b})")),
+        ]
+    })
+}
+
+proptest! {
+    /// The runs of a diagram stepping together (`numeric/lanes.rs`) give the dots of the runs
+    /// one at a time, to the bit, and as many end early.
+    #[test]
+    fn runs_together_are_runs_one_at_a_time(
+        rule in rule(), points in 2u32..40, steps in 1usize..30, skip in 0usize..30,
+    ) {
+        let d = defs(&[&format!("r = grid(-2, 3, {points})")]);
+        let from = format!("0.5 steps {steps} skip {}", skip % steps);
+        // a rule that reads as no map (a number too big, a division by 0) has no runs
+        let diagram = |braces: &str| {
+            let m = parse_map_with(&format!("x -> {rule} {braces}"), &d).ok()?;
+            let run = parse_run_with(&m, &from, &d).ok()?;
+            run.diagram()?;
+            let (dots, early) = dots_of(&run);
+            Some((dots.iter().map(|d| (d.0.to_bits(), d.1.to_bits())).collect::<Vec<_>>(), early))
+        };
+        if let (Some(together), Some(alone)) = (diagram(""), diagram(ALWAYS)) {
+            prop_assert_eq!(together, alone, "{}", rule);
+        }
+    }
+}
