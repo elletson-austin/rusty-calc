@@ -210,3 +210,13 @@ the view or the box (critical-points.md, the same date).
 The list is made again on every edit, as before; the exact answer is still the one kept with
 the plot. The decimals aren't kept there: they cost about half a millisecond (release) for
 three points.
+
+## Where the names go, as built (2026-12-27, round 33)
+
+Names beside close points already kept off each other (`render/meshes/declutter.rs`, since 2026-12-25);
+what was left was names over the grid's numbers and over other points' dots. A name now takes
+the first of its dot's four corners clear of the names, the dots and the axis numbers; else one
+of four corners a line further out; else a corner over a number (which has a halo), else over a
+dot; and is left out only when all four near corners have a name. Where an axis number goes is
+now render's (`number_position`), which the view draws by, so the two agree. At most 500 dots
+are kept off (an orbit has thousands).

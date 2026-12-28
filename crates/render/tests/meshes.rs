@@ -1282,3 +1282,89 @@ fn a_diagram_is_one_vertex_a_dot() {
     let side = Region::Plane { plane: Plane::Xz, h_range: (-1.0, 1.0), v_range: (-1.0, 1.0) };
     assert_eq!(plot_mesh(plot, side), None);
 }
+
+/// A label of `place` at (x, y) on screen (the anchors here are screen points).
+fn on_screen(text: &str, x: f64, y: f64, place: render::Place) -> render::Label {
+    render::Label { text: text.to_string(), anchor: [x, y, 0.0], color: [1.0; 3], place }
+}
+
+/// The boxes the names end up in, as the view writes them (7 points a character, 15 high).
+fn name_boxes(labels: &[render::Label]) -> Vec<Option<(render::Corner, [f64; 4])>> {
+    let all: Vec<&render::Label> = labels.iter().collect();
+    let corners = render::label_corners(&all, |a| Some((a[0], a[1])), (600.0, 600.0));
+    labels
+        .iter()
+        .zip(corners)
+        .filter(|(label, _)| label.place == render::Place::AboveLeft)
+        .map(|(label, corner)| {
+            corner.map(|corner| {
+                let width = 7.0 * label.text.len() as f64;
+                let left = label.anchor[0] - if corner.is_left() { width } else { 0.0 };
+                let top = label.anchor[1] + corner.down() - 7.5;
+                (corner, [left, top, left + width, top + 15.0])
+            })
+        })
+        .collect()
+}
+
+fn boxes_meet(a: &[f64; 4], b: &[f64; 4]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+#[test]
+fn names_of_close_points_keep_off_each_other_the_dots_and_the_numbers() {
+    use render::{Corner, Place};
+    let name = "linear center: can't tell";
+    // two points 12 points apart on the axis at y = 300, one 6 above the first, and numbers
+    let mut labels = Vec::new();
+    for (x, y, text) in [(300.0, 300.0, name), (312.0, 300.0, "saddle"), (300.0, 282.0, "saddle")] {
+        labels.push(on_screen("", x, y, Place::Dot));
+        labels.push(on_screen(text, x, y, Place::AboveLeft));
+    }
+    for k in 0..12 {
+        labels.push(on_screen("-10", 50.0 * f64::from(k), 300.0, Place::AxisH));
+    }
+    let boxes: Vec<(Corner, [f64; 4])> =
+        name_boxes(&labels).into_iter().map(|b| b.expect("all three are written")).collect();
+    for (i, (_, a)) in boxes.iter().enumerate() {
+        assert!(boxes[..i].iter().all(|(_, b)| !boxes_meet(a, b)), "names {boxes:?}");
+        for dot in labels.iter().filter(|l| l.place == Place::Dot) {
+            let [x, y] = [dot.anchor[0], dot.anchor[1]];
+            assert!(!boxes_meet(a, &[x - 5.0, y - 5.0, x + 5.0, y + 5.0]), "{boxes:?} on a dot");
+        }
+        // the numbers are under the axis, 3 to 18 points below it
+        for k in 0..12 {
+            let x = 50.0 * f64::from(k);
+            assert!(!boxes_meet(a, &[x - 9.75, 303.0, x + 9.75, 318.0]), "{boxes:?} on a number");
+        }
+    }
+}
+
+#[test]
+fn a_name_goes_over_a_number_before_it_is_left_out() {
+    use render::{Corner, Place};
+    // nothing near is clear but the corners below, which have numbers, and the far ones are
+    // taken: the name is still written
+    let mut labels = vec![on_screen("abc", 100.0, 100.0, Place::AboveLeft)];
+    assert_eq!(name_boxes(&labels)[0].map(|b| b.0), Some(Corner::AboveLeft));
+    for y in [86.0, 105.0, 116.0, 70.0, 130.0] {
+        for x in [88.0, 112.0] {
+            labels.insert(0, on_screen("-100000", x, y, Place::AxisH));
+        }
+    }
+    assert!(name_boxes(&labels)[0].is_some());
+}
+
+#[test]
+fn an_axis_number_stays_in_the_view() {
+    use render::{Place, number_position};
+    let view = (200.0, 100.0);
+    let text = (20.0, 14.0);
+    assert_eq!(number_position(Place::AxisH, (50.0, 40.0), text, view), Some((40.0, 43.0)));
+    // the axis below the view, then off its bottom edge
+    assert_eq!(number_position(Place::AxisH, (50.0, 500.0), text, view), Some((40.0, 84.0)));
+    assert_eq!(number_position(Place::AxisH, (-5.0, 40.0), text, view), None);
+    assert_eq!(number_position(Place::AxisV, (100.0, 40.0), text, view), Some((76.0, 33.0)));
+    assert_eq!(number_position(Place::AxisV, (10.0, 40.0), text, view), Some((14.0, 33.0)));
+    assert_eq!(number_position(Place::Dot, (10.0, 40.0), text, view), None);
+}

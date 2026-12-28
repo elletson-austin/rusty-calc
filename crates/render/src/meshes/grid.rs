@@ -145,7 +145,7 @@ pub fn grid_mesh(plane: Plane, h_range: Range, v_range: Range, size: (f64, f64))
 
 /// A digit of a grid number is about this many points wide (12-point text), and a number
 /// needs this much more room than its digits (the gap between neighbours).
-const CHAR_POINTS: f64 = 6.5;
+pub(super) const CHAR_POINTS: f64 = 6.5;
 const NUMBER_PAD: f64 = 8.0;
 /// Numbers along the vertical axis are 14 points high; they need this much room.
 const V_LABEL_POINTS: f64 = 20.0;

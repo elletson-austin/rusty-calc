@@ -56,7 +56,7 @@ use surfaces::surface_mesh;
 pub use axes::{BOX_EDGES, NearWalls, axes_mesh, near_walls};
 pub use contours::{MAX_LEVEL_SEGMENTS, level_lines};
 pub use curves::curve_axis_in_plane;
-pub use declutter::{Corner, label_corners};
+pub use declutter::{Corner, label_corners, number_position};
 pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, point_shown};
 pub use grid::{GridLevel, grid_mesh, grid_number, label_values};
 pub use orbit::DIAGRAM_DOT;

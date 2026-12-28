@@ -407,3 +407,20 @@ fn hostile_diagrams_are_bounded_and_finite() {
         assert_eq!(drawn, 6);
     });
 }
+
+#[test]
+fn names_among_thousands_of_dots_are_placed_quickly() {
+    on_small_stack(30, || {
+        let labels: Vec<render::Label> = (0..20_000)
+            .map(|i| {
+                let at = [f64::from(i % 200) * 3.0, f64::from(i / 200) * 5.0, 0.0];
+                let place = if i % 10 == 0 { render::Place::AboveLeft } else { render::Place::Dot };
+                render::Label { text: "stable spiral".to_string(), anchor: at, color: [1.0; 3], place }
+            })
+            .collect();
+        let all: Vec<&render::Label> = labels.iter().collect();
+        let corners = render::label_corners(&all, |a| Some((a[0], a[1])), (600.0, 500.0));
+        assert_eq!(corners.len(), labels.len());
+        assert!(corners.iter().any(Option::is_none), "a crowd this thick drops some");
+    });
+}

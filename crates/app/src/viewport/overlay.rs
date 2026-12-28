@@ -4,7 +4,7 @@
 
 use document::{Color, Plane};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
-use render::{Frame, Label, Place, Range, label_corners};
+use render::{Frame, Label, Place, Range, label_corners, number_position};
 
 const TEXT: Color32 = Color32::from_rgb(200, 200, 200);
 /// The view's background (gpu.rs's clear colour, 0.1 grey), behind numbers on lines.
@@ -50,26 +50,13 @@ pub fn labels<'a>(
         let at = rect.min + egui::vec2(x as f32, y as f32);
         let color = color32(label.color);
         match label.place {
-            Place::AxisH if rect.x_range().contains(at.x) => {
+            Place::AxisH | Place::AxisV => {
+                // where the number goes is render's rule (the names beside dots keep off it)
                 let galley = painter.layout_no_wrap(label.text.clone(), FontId::proportional(12.0), color);
-                // below the axis, or above it when that runs off the bottom; on the edge when
-                // the axis is off the view
-                let size = galley.size();
-                let below = at.y + 3.0;
-                let top = if below + size.y > rect.bottom() - 2.0 { at.y - 3.0 - size.y } else { below };
-                let top = top.clamp(rect.top() + 2.0, (rect.bottom() - 2.0 - size.y).max(rect.top() + 2.0));
-                with_halo(painter, Pos2::new(at.x - size.x / 2.0, top), galley, color);
-            }
-            Place::AxisV if rect.y_range().contains(at.y) => {
-                let galley = painter.layout_no_wrap(label.text.clone(), FontId::proportional(12.0), color);
-                let size = galley.size();
-                // left of the axis, or right of it when that runs off the left edge; on the
-                // edge when the axis is off the view
-                let left = at.x - 4.0 - size.x;
-                let left = if left < rect.left() + 2.0 { at.x + 4.0 } else { left };
-                let left =
-                    left.clamp(rect.left() + 2.0, (rect.right() - 2.0 - size.x).max(rect.left() + 2.0));
-                with_halo(painter, Pos2::new(left, at.y - size.y / 2.0), galley, color);
+                let text = (f64::from(galley.size().x), f64::from(galley.size().y));
+                if let Some((left, top)) = number_position(label.place, (x, y), text, size) {
+                    with_halo(painter, rect.min + egui::vec2(left as f32, top as f32), galley, color);
+                }
             }
             Place::AboveLeft if rect.expand(0.5).contains(at) => {
                 let Some(corner) = corner else { continue };
@@ -94,13 +81,7 @@ pub fn labels<'a>(
             Place::Name if rect.contains(at) => {
                 painter.text(at, Align2::CENTER_CENTER, &label.text, FontId::proportional(15.0), color);
             }
-            Place::AxisH
-            | Place::AxisV
-            | Place::AboveLeft
-            | Place::Dot
-            | Place::OnLine
-            | Place::Center
-            | Place::Name => {} // out of view
+            Place::AboveLeft | Place::Dot | Place::OnLine | Place::Center | Place::Name => {} // out of view
         }
     }
 }
