@@ -300,7 +300,10 @@ fn zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Option<()> 
         }
         Expr::Bin(BinOp::Pow, u, r) if !depends_on(r, t) => zeros(u, t, range, found),
         other => {
-            if !polynomial_zeros(other, t, found) && size(other) <= MAX_SOLVED {
+            if !polynomial_zeros(other, t, found)
+                && size(other) <= MAX_SOLVED
+                && !range.keeps_off_zero(other, t)
+            {
                 solved_zeros(other, t, range, found)?;
             }
             Some(())
@@ -344,6 +347,14 @@ fn solved_zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Opti
         for case in &solved.cases {
             match &solved.integer {
                 None => found.push(tidy(case.root.clone())),
+                // every n gives the same: one point, or none at a pole
+                Some(n) if same_for_every(&case.root, n) => {
+                    if let Ok(member) = substitute(&case.root, n, &Expr::int(0))
+                        && !at_a_pole(&member)
+                    {
+                        found.push(tidy(member));
+                    }
+                }
                 Some(n) => {
                     let mut near = Near::default();
                     members(&case.root, n, (-MAX_PERIODS, MAX_PERIODS), range, &mut near);
@@ -368,6 +379,71 @@ fn solved_zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Opti
     let Ok(at_zero) = substitute(d, t, &Expr::int(0)) else { return Some(()) };
     found.push(tidy(Expr::negate(Expr::bin(BinOp::Div, at_zero, slope))));
     Some(())
+}
+
+/// Whether `root` is the same for every whole number `n`: n is only in arguments of sin,
+/// cos, tan, … that it moves by whole periods. Undoing gives such a family for cos(atan t) =
+/// 1/3 (t = tan(±acos(1/3) + 2πn), two points), and tan(π/2 + πn), no number, for = 0.
+fn same_for_every(root: &Expr, n: &str) -> bool {
+    if !depends_on(root, n) {
+        return true;
+    }
+    // a period in halves of a turn: π for tan and cot, 2π for the rest
+    let halves = match root {
+        Expr::Call(Func::Tan | Func::Cot, _) => Some(1),
+        Expr::Call(Func::Sin | Func::Cos | Func::Sec | Func::Csc, _) => Some(2),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => None,
+    };
+    let moves_by_periods = |halves: i64, u: &Expr| {
+        let Ok(step) = diff(u, n) else { return false };
+        let in_pi = simplify(&Expr::bin(BinOp::Div, step, Expr::Const(Constant::Pi))).to_expr();
+        let in_periods = simplify(&Expr::bin(BinOp::Div, in_pi, Expr::int(halves))).to_expr();
+        matches!(&in_periods, Expr::Num(Number::Exact(q)) if q.is_integer())
+    };
+    if let Some(halves) = halves
+        && let Expr::Call(_, u) = root
+        && moves_by_periods(halves, u)
+    {
+        return true;
+    }
+    let parts = children(root);
+    !parts.is_empty() && parts.into_iter().all(|c| same_for_every(c, n))
+}
+
+/// Whether `e` takes tan, sec, cot or csc exactly at a pole: then it is no number, which no
+/// interval can say at any precision.
+fn at_a_pole(e: &Expr) -> bool {
+    let zero = |f: Func, u: &Expr| matches!(&simplify(&Expr::call(f, u.clone())).to_expr(), Expr::Num(n) if n.is_int(0));
+    let pole = match e {
+        Expr::Call(Func::Tan | Func::Sec, u) => zero(Func::Cos, u),
+        Expr::Call(Func::Cot | Func::Csc, u) => zero(Func::Sin, u),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => false,
+    };
+    pole || children(e).into_iter().any(at_a_pole)
 }
 
 /// The members of a periodic family that may lie in the range.
@@ -436,6 +512,14 @@ impl Range {
         };
         let (lo, hi) = if swapped { (b_at, a_at) } else { (a_at, b_at) };
         Range { lo, hi, unknown: false }
+    }
+
+    /// Whether `d` is shown not to be 0 anywhere between two finite bounds, by one interval:
+    /// then it has no zero to solve for.
+    fn keeps_off_zero(&self, d: &Expr, t: &str) -> bool {
+        let Some((lo, hi)) = self.lo.as_ref().zip(self.hi.as_ref()) else { return false };
+        enclose::series(d) <= enclose::MAX_SERIES
+            && enclose::over(d, Precision::new(BITS), t, &lo.hull(hi)).is_ok_and(|v| v.sign().is_some())
     }
 
     /// Whether nothing in `at` is between the bounds.

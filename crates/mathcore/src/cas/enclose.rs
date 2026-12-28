@@ -235,7 +235,10 @@ fn value(e: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
         Expr::Var(v) => named(env, v.as_str()),
         Expr::Neg(a) => Ok(value(a, p, env)?.neg()),
         Expr::Bin(op, a, b) => binary(*op, a, b, p, env),
-        Expr::Call(f, a) => call(*f, &value(a, p, env)?, p),
+        Expr::Call(f, a) => match tangent_of_atan(e) {
+            Some(u) => value(u, p, env),
+            None => call(*f, &value(a, p, env)?, p),
+        },
         Expr::Call2(f, a, b) => call2(*f, &value(a, p, env)?, &value(b, p, env)?),
         Expr::Const(Constant::Inf)
         | Expr::Diff(..)
@@ -248,7 +251,25 @@ fn value(e: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
 }
 
 fn binary(op: BinOp, a: &Expr, b: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
+    if let Some(u) = sine_over_cosine_of_atan(op, a, b) {
+        return value(u, p, env);
+    }
     arithmetic(op, &value(a, p, env)?, &value(b, p, env)?, p)
+}
+
+/// u for tan(atan u), which is u at every real u: read as u, it costs no series and a
+/// difference with u is exactly 0, where four precisions of atan and tan would say nothing.
+fn tangent_of_atan(e: &Expr) -> Option<&Expr> {
+    let Expr::Call(Func::Tan, a) = e else { return None };
+    let Expr::Call(Func::Atan, u) = &**a else { return None };
+    Some(u)
+}
+
+/// u for sin(atan u)/cos(atan u), the same tangent as `simplify` writes it (cos(atan u) > 0).
+fn sine_over_cosine_of_atan<'a>(op: BinOp, a: &'a Expr, b: &Expr) -> Option<&'a Expr> {
+    let (BinOp::Div, Expr::Call(Func::Sin, s), Expr::Call(Func::Cos, c)) = (op, a, b) else { return None };
+    let Expr::Call(Func::Atan, u) = &**s else { return None };
+    (s == c).then_some(u)
 }
 
 fn arithmetic(op: BinOp, a: &Interval, b: &Interval, p: Precision) -> Result<Interval, Fail> {
