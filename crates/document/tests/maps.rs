@@ -119,3 +119,39 @@ fn the_command_bar_sends_a_map_to_the_editor() {
     let out = document::commands::run(&Document::default(), "x -> cos(x)");
     assert!(out.messages.iter().any(|m| m.text.contains("goes in the editor")), "{:?}", out.messages);
 }
+
+const DIAGRAM: [&str; 3] = ["r = grid(2.5, 4, 800)", "x -> r*x*(1 - x)", "    from 0.5 steps 1000 skip 500"];
+
+#[test]
+fn a_map_over_a_real_grid_reads_as_a_diagram() {
+    let said = said(&DIAGRAM);
+    assert_eq!(said[1..], ["row : ℝ → ℝ", "solution x -> r*x*(1 - x) from 0.5 steps 1000 skip 500"]);
+    // and saves to a file and reads back
+    let doc = typed(&DIAGRAM);
+    let script = to_script(&doc);
+    let loaded = load_script(&Document::default(), &script).doc;
+    assert_eq!(to_script(&loaded), script);
+    assert_eq!(loaded.plots().count(), 1);
+}
+
+#[test]
+fn a_diagram_too_slow_or_too_big_says_so() {
+    let line = |grid: &str, rule: &str, from: &str| said(&[grid, rule, from]).remove(2);
+    assert_eq!(
+        line("r = grid(2.5, 4, 3000)", "x -> r*x*(1 - x) {0 <= x <= 1}", "    from 0.5 steps 1000 skip 900"),
+        "error: this run is too slow to draw: about 36 million evaluations (the limit is 20 million). Try fewer points or steps."
+    );
+    assert_eq!(
+        line("r = grid(2.5, 4, 800)", "x -> r*x", "    from 0.5 steps 10000"),
+        "error: 800 points × 10000 steps is 8000000 steps (the most is 4000000): fewer points or steps"
+    );
+}
+
+#[test]
+fn the_plus_offers_a_diagram_under_a_map_over_a_real_grid() {
+    let doc = typed(&DIAGRAM[..2]);
+    let row = doc.entries()[1].id;
+    let added = actions::add_subplot(&doc, row, actions::Subplot::From, [(-10.0, 10.0); 3]);
+    let id = added.value.expect("a line");
+    assert_eq!(added.doc.line(id).expect("it").text, "from 0.5 steps 1000 skip 500");
+}

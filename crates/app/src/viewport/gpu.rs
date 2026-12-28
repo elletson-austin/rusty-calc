@@ -155,6 +155,7 @@ enum GpuMeshKind {
     Lines,
     Grid,
     Triangles,
+    Dots,
 }
 
 /// The offscreen texture, at one size.
@@ -172,6 +173,7 @@ pub struct Gpu {
     line: wgpu::RenderPipeline,
     grid: wgpu::RenderPipeline,
     surface: wgpu::RenderPipeline,
+    dots: wgpu::RenderPipeline,
     /// Flows (5e2): drawing particles, and the layouts their buffers are bound with.
     particle: wgpu::RenderPipeline,
     /// Trails behind particles (5e3).
@@ -292,6 +294,15 @@ impl Gpu {
             false,
         );
         let surface = pipeline("surfaces", "vs_surface", "fs_surface", surface_layout, None, true);
+        // a map's diagram: one instance a dot, see-through so that density shows
+        let dot_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32];
+        let dot_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<LineVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &dot_attributes,
+        };
+        let dots =
+            pipeline("dots", "vs_dot", "fs_dot", dot_layout, Some(wgpu::BlendState::ALPHA_BLENDING), false);
 
         // ---- flows (5e2): particles drawn from a storage buffer, stepped by compute ----
         let entry =
@@ -380,6 +391,7 @@ impl Gpu {
             line,
             grid,
             surface,
+            dots,
             particle,
             trail,
             particle_layout,
@@ -399,6 +411,7 @@ impl Gpu {
             Shape::Lines(vertices) => self.upload_vertices(vertices, GpuMeshKind::Lines),
             Shape::Triangles(vertices) => self.upload_vertices(vertices, GpuMeshKind::Triangles),
             Shape::Grid(vertices) => self.upload_vertices(vertices, GpuMeshKind::Grid),
+            Shape::Dots(vertices) => self.upload_vertices(vertices, GpuMeshKind::Dots),
         }
     }
 
@@ -662,6 +675,10 @@ impl Gpu {
                         let pipeline = if mesh.kind == GpuMeshKind::Grid { &self.grid } else { &self.line };
                         pass.set_pipeline(pipeline);
                         pass.draw(0..6, 0..mesh.vertex_count / 2); // six corners per segment
+                    }
+                    GpuMeshKind::Dots => {
+                        pass.set_pipeline(&self.dots);
+                        pass.draw(0..6, 0..mesh.vertex_count); // six corners per dot
                     }
                     GpuMeshKind::Triangles => {
                         pass.set_pipeline(&self.surface);

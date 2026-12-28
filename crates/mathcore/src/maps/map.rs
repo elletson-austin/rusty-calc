@@ -53,7 +53,8 @@ impl ComplexRule {
     }
 }
 
-/// The rule over real numbers.
+/// The rule over real numbers. The inputs are the variable, then the grid's point if there is
+/// one.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RealRule {
     pub(crate) rule: Compiled,
@@ -61,15 +62,17 @@ pub(crate) struct RealRule {
 }
 
 impl RealRule {
-    pub(crate) fn holds(&self, x: f64) -> bool {
-        self.condition.as_ref().is_none_or(|c| !c.eval(&[x]).is_nan())
+    /// Whether the braces hold at these inputs.
+    pub(crate) fn holds(&self, inputs: &[f64]) -> bool {
+        self.condition.as_ref().is_none_or(|c| !c.eval(inputs).is_nan())
     }
 
-    pub(crate) fn next(&self, x: f64) -> Option<f64> {
-        Some(self.rule.eval(&[x])).filter(|y| y.is_finite())
+    /// The next value; `None` where it isn't a finite number.
+    pub(crate) fn next(&self, inputs: &[f64]) -> Option<f64> {
+        Some(self.rule.eval(inputs)).filter(|y| y.is_finite())
     }
 
-    fn cost(&self) -> f64 {
+    pub(crate) fn cost(&self) -> f64 {
         self.rule.cost() + self.condition.as_ref().map_or(0.0, Compiled::cost)
     }
 }
@@ -141,22 +144,22 @@ impl Map {
         &self.code
     }
 
-    /// Whether the braces hold at `x`, for a real map (false for a complex one).
+    /// Whether the braces hold at `x`, for a real map without a grid (false for any other).
     #[must_use]
     pub fn holds(&self, x: f64) -> bool {
         match &self.code {
-            Code::Real(rule) => rule.holds(x),
-            Code::Complex(_) => false,
+            Code::Real(rule) if self.points.is_none() => rule.holds(&[x]),
+            Code::Real(_) | Code::Complex(_) => false,
         }
     }
 
-    /// f(x) for a real map; `None` where it isn't a finite number (a division by 0, a number
-    /// too big), and for a complex map.
+    /// f(x) for a real map without a grid; `None` where it isn't a finite number (a division
+    /// by 0, a number too big), and for any other map.
     #[must_use]
     pub fn next(&self, x: f64) -> Option<f64> {
         match &self.code {
-            Code::Real(rule) => rule.next(x),
-            Code::Complex(_) => None,
+            Code::Real(rule) if self.points.is_none() => rule.next(&[x]),
+            Code::Real(_) | Code::Complex(_) => None,
         }
     }
 
@@ -268,6 +271,18 @@ pub(crate) fn compile_rule(
     Ok(ComplexRule { rule: compile_complex(body, inputs)?, condition })
 }
 
+/// The rule compiled over real numbers, with these inputs.
+pub(crate) fn compile_real(
+    body: &Expr,
+    conditions: Option<&[Condition]>,
+    inputs: &[&str],
+) -> Result<RealRule> {
+    let condition = conditions
+        .map(|conditions| compile(&Expr::guarded(Expr::int(0), conditions.to_vec()), inputs))
+        .transpose()?;
+    Ok(RealRule { rule: compile(body, inputs)?, condition })
+}
+
 fn read(text: &str, defs: &Definitions) -> Result<Map> {
     let text = text.trim();
     let (var, rule, braces) = split_map(text)?;
@@ -296,15 +311,11 @@ fn read(text: &str, defs: &Definitions) -> Result<Map> {
         || points.as_ref().and_then(|p| defs.grid(p)).is_some_and(|g| g.is_complex());
     let mut inputs = vec![var.as_str()];
     inputs.extend(points.as_deref());
-    let code = if complex || points.is_some() {
+    let code = if complex {
         check_order(conditions.as_deref().unwrap_or_default(), &inputs)?;
         Code::Complex(compile_rule(&body, conditions.as_deref(), &inputs)?)
     } else {
-        let condition = conditions
-            .as_ref()
-            .map(|c| compile(&Expr::guarded(Expr::int(0), c.clone()), &inputs))
-            .transpose()?;
-        Code::Real(RealRule { rule: compile(&body, &inputs)?, condition })
+        Code::Real(compile_real(&body, conditions.as_deref(), &inputs)?)
     };
     Ok(Map { text: text.to_string(), var, body, conditions, points, code })
 }

@@ -303,12 +303,12 @@ const BAR_COMMANDS: [&str; 17] = [
 
 /// The words an indented drawing line reads that aren't commands' words (`RESERVED_NAMES`):
 /// the editor colors them as keywords on an indented line (`critical points`, `extrema on`,
-/// `particles speed seed 3`). Not reserved: `dot(F, G)` is a function and `on`, `seed` may be
+/// `particles speed seed 3`, `from 0.5 steps 1000 skip 500`). Not reserved: `dot(F, G)` is a function and `on`, `seed` may be
 /// names elsewhere. A test checks every word of `INDENTED_USAGE` and `PARTICLES_USAGE` is
 /// here or reserved. `rk` is the letters of `rk2` and `rk4` (the colorer reads a run of
 /// letters apart from the digits after it).
-pub const LINE_WORDS: [&str; 11] =
-    ["points", "on", "phase", "density", "dot", "speed", "trails", "method", "seed", "euler", "rk"];
+pub const LINE_WORDS: [&str; 12] =
+    ["points", "on", "phase", "density", "dot", "speed", "trails", "method", "seed", "euler", "rk", "skip"];
 
 /// What an indented line can say: every form, so its words are the line language's (`LINE_WORDS`).
 pub const INDENTED_USAGE: &str = "an indented line draws its formula: plot [colormap], contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [density n] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen, equilibria";

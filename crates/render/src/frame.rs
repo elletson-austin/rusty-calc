@@ -222,7 +222,13 @@ pub fn frame_with_window(
         Region::Plane { plane, h_range, v_range } => Some(sample_window(previous, plane, h_range, v_range)),
     };
     let plots = doc.visible_plots().flat_map(|(id, plot)| {
+        // a bifurcation diagram's dots don't depend on the view: one region for good, so
+        // panning and zooming don't run its map again
+        let diagram = plot.orbit_of().is_some_and(|run| run.diagram().is_some());
         let region = match (plot.kind(), window) {
+            _ if diagram && !matches!(region, Region::Plane { plane: Plane::Xz | Plane::Yz, .. }) => {
+                Region::Plane { plane: Plane::Xy, h_range: (0.0, 0.0), v_range: (0.0, 0.0) }
+            }
             (
                 PlotKind::Contour { .. }
                 | PlotKind::Critical

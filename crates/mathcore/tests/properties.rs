@@ -6489,3 +6489,50 @@ proptest_divided! { 16;
         }
     }
 }
+
+// ---- a map over a real grid (maps/diagram.rs) ----
+
+proptest! {
+    /// The diagram's dots are each point's own run from step `skip` on, and it counts the
+    /// runs that end early.
+    #[test]
+    fn a_diagram_is_every_points_orbit(
+        lo in -1.0..3.0f64,
+        width in 0.1..2.0f64,
+        n in 2usize..12,
+        x0 in -1.0..1.5f64,
+        steps in 1usize..40,
+        skip in 0usize..40,
+    ) {
+        let skip = skip % steps;
+        let defs = |lines: &[String]| {
+            let read: Vec<_> = lines.iter().map(|l| mathcore::parse_definition(l).unwrap()).collect();
+            mathcore::Definitions::new(&read).unwrap()
+        };
+        let grid = defs(&[format!("r = grid({lo}, {}, {n})", lo + width)]);
+        let row = "x -> r*x*(1 - x) {-1 <= x <= 1}";
+        let map = mathcore::parse_map_with(row, &grid).unwrap();
+        let run = mathcore::parse_run_with(&map, &format!("{x0} steps {steps} skip {skip}"), &grid).unwrap();
+        let mut dots = Vec::new();
+        let early = run.diagram().unwrap().walk(|r, x| dots.push((r, x)));
+        let (mut wanted, mut ended) = (Vec::new(), 0);
+        let points = grid.grid("r").unwrap();
+        for i in 0..points.across() {
+            let r = points.point(i, 0)[0];
+            let one = defs(&[format!("r = {r}")]);
+            let map = mathcore::parse_map_with(row, &one).unwrap();
+            let single = mathcore::parse_run_with(&map, &format!("{x0} steps {steps}"), &one).unwrap();
+            let orbit = single.orbit();
+            ended += usize::from(orbit.len() <= steps);
+            wanted.extend(orbit.iter().skip(skip).map(|&x| (r, x)));
+        }
+        prop_assert_eq!(dots.len(), wanted.len());
+        prop_assert_eq!(early, ended);
+        for (a, b) in dots.iter().zip(&wanted) {
+            // the one run has r written in exactly, the other reads it: a rounding apart at
+            // most on the way, which chaos hasn't the steps to grow far
+            prop_assert_eq!(a.0, b.0);
+            prop_assert!((a.1 - b.1).abs() <= 1e-3, "{:?} {:?}", a, b);
+        }
+    }
+}

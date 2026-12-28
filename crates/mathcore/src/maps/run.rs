@@ -2,8 +2,11 @@
 //!
 //! ```text
 //! from <start> steps <n>              dots: (k, x_k) for real numbers, x_k in the plane for complex
-//! from <start> steps <n> colormap     a grid in the row or as the start: the picture
+//! from <start> steps <n> skip <m>     the same from step m on: the first m steps are left out
+//! from <start> steps <n> colormap     a grid in ℂ in the row or as the start: the picture
 //! ```
+//!
+//! A grid in ℝ in the row or as the start has a run at each of its points: `diagram.rs`.
 
 use std::collections::BTreeMap;
 
@@ -11,9 +14,10 @@ use crate::definitions::grid::PointGrid;
 use crate::definitions::set::{Constants, Definitions, Resolved, constant};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::free_vars;
+use crate::maps::diagram::Diagram;
 use crate::maps::map::{
-    Code, ComplexRule, Map, RealRule, WHICH_POINTS, check_order, compile_rule, has_i, names_in, read_parts,
-    split_map,
+    Code, ComplexRule, Map, RealRule, WHICH_POINTS, check_order, compile_real, compile_rule, has_i, names_in,
+    read_parts, split_map,
 };
 use crate::numeric::complex::Complex;
 use crate::numeric::iterate::{Ending, iterate};
@@ -33,6 +37,8 @@ pub struct Run {
     text: String,
     map: Map,
     steps: usize,
+    /// The first step that has a dot.
+    skip: usize,
     kind: Kind,
 }
 
@@ -41,6 +47,7 @@ enum Kind {
     Real { start: f64, rule: RealRule },
     Complex { start: Complex, rule: ComplexRule },
     Picture(Box<MapPicture>),
+    Diagram(Box<Diagram>),
 }
 
 /// The GPU's text for a picture, and the constants it reads, as (re, im).
@@ -123,22 +130,37 @@ impl Run {
         self.steps
     }
 
-    /// x₀; `None` for a picture, whose runs may each start elsewhere (`MapPicture::start`).
+    /// The first step that has a dot (`skip n`; 0 without).
+    #[must_use]
+    pub fn skip(&self) -> usize {
+        self.skip
+    }
+
+    /// x₀; `None` for a picture or a diagram, whose runs may each start elsewhere.
     #[must_use]
     pub fn start(&self) -> Option<Complex> {
         match &self.kind {
             Kind::Real { start, .. } => Some(Complex { re: *start, im: 0.0 }),
             Kind::Complex { start, .. } => Some(*start),
-            Kind::Picture(_) => None,
+            Kind::Picture(_) | Kind::Diagram(_) => None,
         }
     }
 
-    /// The picture, for a run over a grid.
+    /// The picture, for a run over a grid in ℂ.
     #[must_use]
     pub fn picture(&self) -> Option<&MapPicture> {
         match &self.kind {
             Kind::Picture(picture) => Some(picture),
-            Kind::Real { .. } | Kind::Complex { .. } => None,
+            Kind::Real { .. } | Kind::Complex { .. } | Kind::Diagram(_) => None,
+        }
+    }
+
+    /// The runs over a grid in ℝ.
+    #[must_use]
+    pub fn diagram(&self) -> Option<&Diagram> {
+        match &self.kind {
+            Kind::Diagram(diagram) => Some(diagram),
+            Kind::Real { .. } | Kind::Complex { .. } | Kind::Picture(_) => None,
         }
     }
 
@@ -146,7 +168,7 @@ impl Run {
     #[must_use]
     pub fn is_complex(&self) -> bool {
         match &self.kind {
-            Kind::Real { .. } => false,
+            Kind::Real { .. } | Kind::Diagram(_) => false,
             Kind::Complex { .. } | Kind::Picture(_) => true,
         }
     }
@@ -161,16 +183,32 @@ impl Run {
         values
     }
 
-    /// Where its dots are: (k, x_k) for a real run, (Re z_k, Im z_k) for a complex one. A
-    /// picture has none.
+    /// Where its dots are, from step `skip` on: (k, x_k) for a real run, (Re z_k, Im z_k) for
+    /// a complex one. A picture has none, and a diagram's are its `walk`.
     #[must_use]
     pub fn dots(&self) -> Vec<[f64; 2]> {
         let mut dots: Vec<[f64; 2]> = Vec::new();
         let complex = self.is_complex();
+        let mut k = 0;
         let _ = self.walk(|z| {
-            dots.push(if complex { [z.re, z.im] } else { [dots.len() as f64, z.re] });
+            if k >= self.skip {
+                dots.push(if complex { [z.re, z.im] } else { [k as f64, z.re] });
+            }
+            k += 1;
         });
         dots
+    }
+
+    /// The index of a run's last value and the value, skipped or not.
+    #[must_use]
+    pub fn last(&self) -> Option<(usize, Complex)> {
+        let mut last = None;
+        let mut k = 0;
+        let _ = self.walk(|z| {
+            last = Some((k, z));
+            k += 1;
+        });
+        last
     }
 
     /// How a run of dots ended. A picture's points each end their own way: `ending_at`.
@@ -190,14 +228,14 @@ impl Run {
             Kind::Real { start, rule } => iterate(
                 *start,
                 self.steps,
-                |x| rule.holds(x),
-                |x| rule.next(x),
+                |x| rule.holds(&[x]),
+                |x| rule.next(&[x]),
                 |x| each(Complex { re: x, im: 0.0 }),
             ),
             Kind::Complex { start, rule } => {
                 iterate(*start, self.steps, |z| rule.holds(&[z]), |z| rule.next(&[z]), each)
             }
-            Kind::Picture(_) => Ending::GoesOn(0),
+            Kind::Picture(_) | Kind::Diagram(_) => Ending::GoesOn(0),
         }
     }
 }
@@ -219,8 +257,11 @@ pub fn parse_run_with(map: &Map, text: &str, defs: &Definitions) -> Result<Run> 
     }
     let at =
         words.iter().position(|w| w.eq_ignore_ascii_case("steps")).ok_or_else(|| MathError::new(USAGE))?;
-    let (start, steps) = (words[..at].join(" "), words[at + 1..].join(" "));
-    if start.is_empty() || steps.is_empty() {
+    let after = &words[at + 1..];
+    let skip_at = after.iter().position(|w| w.eq_ignore_ascii_case("skip"));
+    let skip = skip_at.map(|i| after[i + 1..].join(" "));
+    let (start, steps) = (words[..at].join(" "), after[..skip_at.unwrap_or(after.len())].join(" "));
+    if start.is_empty() || steps.is_empty() || skip.as_ref().is_some_and(String::is_empty) {
         return Err(MathError::new(USAGE));
     }
     let start_points = defs.grid(&start).map(|_| start.as_str());
@@ -239,10 +280,22 @@ pub fn parse_run_with(map: &Map, text: &str, defs: &Definitions) -> Result<Run> 
         )));
     }
     let steps = steps as usize;
+    let skip = match &skip {
+        Some(text) => skip_in(text, steps, defs)?,
+        None => 0,
+    };
     let kind = match points {
         Some(name) => {
             let grid = defs.grid(name).expect("a row's points are a grid").clone();
-            picture(map, name, grid, number.map(|(z, _)| z), steps, colormap, defs)?
+            if grid.is_complex() {
+                let kind = picture(map, name, grid, number.map(|(z, _)| z), steps, colormap, defs)?;
+                if skip_at.is_some() {
+                    return Err(MathError::new("a picture counts every step: no skip"));
+                }
+                kind
+            } else {
+                diagram(map, name, grid, number, (steps, skip), colormap)?
+            }
         }
         None => {
             if colormap {
@@ -261,7 +314,52 @@ pub fn parse_run_with(map: &Map, text: &str, defs: &Definitions) -> Result<Run> 
             }
         }
     };
-    Ok(Run { text: text.to_string(), map: map.clone(), steps, kind })
+    Ok(Run { text: text.to_string(), map: map.clone(), steps, skip, kind })
+}
+
+/// `skip n`: a whole number below the run's steps.
+fn skip_in(text: &str, steps: usize, defs: &Definitions) -> Result<usize> {
+    let skip = number_in(text, defs, "the steps to skip")?;
+    if skip.fract() != 0.0 || skip < 0.0 {
+        return Err(MathError::new(format!("skip is a whole number, 0 or more, not {skip}")));
+    }
+    if skip >= steps as f64 {
+        return Err(MathError::new(format!(
+            "skip {skip} leaves out the first {skip} steps, and the run takes {steps} at most: skip less than steps"
+        )));
+    }
+    Ok(skip as usize)
+}
+
+/// A run at each point of a grid in ℝ: the dots (point, x_k).
+fn diagram(
+    map: &Map,
+    name: &str,
+    grid: PointGrid,
+    start: Option<(Complex, bool)>,
+    (steps, skip): (usize, usize),
+    colormap: bool,
+) -> Result<Kind> {
+    let var = map.var();
+    if colormap {
+        return Err(MathError::new(format!(
+            "colormap colors a picture, over points in ℂ; over {name}'s real points a run draws dots ({name}, {var}): leave colormap out"
+        )));
+    }
+    if var == name {
+        return Err(MathError::new(format!(
+            "{name} is the map's own variable and the points' name: name one otherwise"
+        )));
+    }
+    if map.is_complex() || start.is_some_and(|(_, complex)| complex) {
+        return Err(MathError::new(format!(
+            "over {name}'s real points a run draws real values: no i in the map or its start"
+        )));
+    }
+    let conditions = map.has_condition().then(|| map.conditions());
+    let rule = compile_real(map.body(), conditions, &[var, name])?;
+    let start = start.map(|(z, _)| z.re);
+    Ok(Kind::Diagram(Box::new(Diagram::new(grid, start, steps, skip, rule)?)))
 }
 
 /// A start that is a number, real or complex, and which of the two it is.
@@ -303,9 +401,6 @@ fn picture(
                 None => name.to_string(),
             }
         )));
-    }
-    if !grid.is_complex() {
-        return Err(MathError::new("a picture needs points in ℂ: grid(a, b, n) with complex corners"));
     }
     if !map.has_condition() {
         return Err(MathError::new(format!(

@@ -32,6 +32,7 @@ fn assert_finite(mesh: &Mesh, what: &str) {
         Shape::Lines(v) => v.iter().all(|v| v.position.iter().all(|c| c.is_finite())),
         Shape::Triangles(v) => v.iter().all(|v| v.position.iter().chain(&v.normal).all(|c| c.is_finite())),
         Shape::Grid(v) => v.iter().all(|v| v.position.iter().all(|c| c.is_finite())),
+        Shape::Dots(v) => v.iter().all(|v| v.position.iter().all(|c| c.is_finite())),
     } && mesh.labels.iter().all(|l| l.anchor.iter().all(|c| c.is_finite()));
     assert!(finite, "{what}: a vertex the GPU can't draw");
 }
@@ -373,5 +374,36 @@ fn crossings_of_hostile_curves_are_bounded() {
             let marks = focus_marks(target, others, Plane::Xy, (-10.0, 10.0), (-6.0, 6.0));
             assert!(marks.len() <= (3 + MAX_CROSSING_CURVES) * MAX_MARKS_PER_KIND * 2, "{}", marks.len());
         }
+    });
+}
+
+/// Bifurcation diagrams (maps.md) at their most: the most dots, values past `f32`, a deep
+/// rule, and runs that all end at once. Every dot the GPU gets is finite, and at most
+/// `MAX_DIAGRAM_DOTS`.
+#[test]
+fn hostile_diagrams_are_bounded_and_finite() {
+    on_small_stack(300, || {
+        let deep = format!("x -> {}x*r{}", "sin(".repeat(90), ")".repeat(90));
+        let mut drawn = 0;
+        for (rows, from) in [
+            (vec!["r = grid(2.5, 4, 1000)", "x -> r*x*(1 - x)"], "from 0.5 steps 999"),
+            (vec!["r = grid(1, 10^30, 100)", "x -> r*x"], "from 1 steps 100"),
+            (vec!["r = grid(0, 1, 50)", deep.as_str()], "from 0.5 steps 100"),
+            (vec!["r = grid(0, 1, 1000000)", "x -> r/x"], "from 0 steps 1"),
+        ] {
+            let text = format!("{}\n    {from}\n", rows.join("\n"));
+            let doc = document::load_script(&Document::default(), &text).doc;
+            for (_, plot) in doc.plots() {
+                for region in [Region::ThreeD(DEFAULT_BOUNDS), regions()[1]] {
+                    if let Some(mesh) = plot_mesh(plot, region) {
+                        drawn += 1;
+                        assert_finite(&mesh, from);
+                        assert!(mesh.vertex_count() as u64 <= mathcore::MAX_DIAGRAM_DOTS);
+                    }
+                }
+            }
+        }
+        // all but the last, which has too many dots, in both regions
+        assert_eq!(drawn, 6);
     });
 }

@@ -94,12 +94,20 @@ impl Subplot {
     }
 
     /// `candidates` for the row `formula`: a complex map starts at 0, and over a grid draws
-    /// its picture (maps.md).
+    /// its picture; a real map over a grid draws its diagram (maps.md).
     pub(crate) fn candidates_for(self, formula: &str, defs: &Definitions) -> &'static [&'static str] {
-        let complex_map = self == Subplot::From
-            && mathcore::is_map(formula)
-            && mathcore::parse_map_with(formula, defs).is_ok_and(|map| map.is_complex());
-        if complex_map { &["from 0 steps 200 colormap", "from 0 steps 30"] } else { self.candidates() }
+        let map = (self == Subplot::From && mathcore::is_map(formula))
+            .then(|| mathcore::parse_map_with(formula, defs).ok())
+            .flatten();
+        let Some(map) = map else { return self.candidates() };
+        if map.is_complex() {
+            &["from 0 steps 200 colormap", "from 0 steps 30"]
+        } else if map.points().is_some() {
+            // the second is for a grid or a rule too big for the first
+            &["from 0.5 steps 1000 skip 500", "from 0.5 steps 200 skip 150"]
+        } else {
+            self.candidates()
+        }
     }
 
     /// The lines that would draw a row this way, tried in order: a tangent starts at the

@@ -2013,3 +2013,21 @@ fn a_julia_set_has_its_picture_and_two_sliders() {
         assert!(picture.count(render::pictures::count_color(1, 200)) > picture.visible(1000.0), "a band");
     }
 }
+
+/// The bifurcation diagram of the logistic map (maps.md): a run at each point of a real grid,
+/// its first 500 steps left out, drawn as small see-through dots at (r, x).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_real_grids_runs_are_the_bifurcation_diagram() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "r = grid(2.5, 4, 800)\nx -> r*x*(1 - x)\n    from 0.5 steps 1000 skip 500\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x 2.4 4.1", "range y -0.05 1.05"]);
+        let diagram = shot(&mut harness, "2d_bifurcation", scale);
+        assert_all_plots_visible(&harness, &diagram);
+        // zoomed into the window of period 3
+        run(&mut harness, &["range x 3.74 3.9", "range y 0 1"]);
+        shot(&mut harness, "2d_bifurcation_zoomed", scale);
+    }
+}

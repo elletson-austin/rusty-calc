@@ -56,12 +56,15 @@ pub(super) fn restricted(mesh: Mesh, m: &impl Fn(Point) -> f64, arrows: bool) ->
             Shape::Triangles(kept)
         }
         grid @ Shape::Grid(_) => grid,
+        // only a map's diagram, whose restriction is on the map's row
+        dots @ Shape::Dots(_) => dots,
     };
     let labels = mesh.labels.into_iter().filter(|l| m(l.anchor) <= 0.0).collect::<Vec<_>>();
     let empty = match &shape {
         Shape::Lines(v) => v.is_empty(),
         Shape::Triangles(v) => v.is_empty(),
         Shape::Grid(v) => v.is_empty(),
+        Shape::Dots(v) => v.is_empty(),
     };
     // a note alone is kept: "no critical points found in …" says what the search covered
     (!empty || !labels.is_empty() || mesh.note.is_some()).then_some(Mesh { shape, labels, note: mesh.note })

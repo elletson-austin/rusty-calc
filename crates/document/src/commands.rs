@@ -99,7 +99,10 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
     ... max, min, saddle or test fails; approximate where not exact: critical(x^3 - 3x + y^2),
     ... critical(x^2 + y^2 + z^2 - 2x*y*z)
     ... in x, y, z also as a line of its own: the list beside it, the points as dots in the box
-  x -> cos(x)              a map, in the editor; under it: from 1 steps 30 (dots at (k, x_k))
+  x -> cos(x)              a map, in the editor; under it: from 1 steps 30 (dots at (k, x_k));
+                           ... skip 10 leaves the first 10 steps out
+  r = grid(2.5, 4, 800)    then x -> r*x*(1 - x) and, under it, from 0.5 steps 1000 skip 500:
+                           the bifurcation diagram, dots (r, x_k) for every r
     ... x -> r*x*(1 - x) {0 <= x <= 1}: braces say how long it goes on
   equilibria(F)            a system's equilibria (F = 0) and their types by J's eigenvalues: saddle,
     ... node, spiral (stable or not; in x, y, z focus-node, saddle-focus); exact in the plane where

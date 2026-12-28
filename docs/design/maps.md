@@ -79,7 +79,7 @@ x -> cos(x)                            an orbit, all real: dots at (0, 1), (1, c
 | numbers, real | dots (k, x_k), k = 0 to n | refused: there is one point to color |
 | numbers, complex | dots x_k in the plane, Re across, Im up | refused, the same |
 | one is a grid in ℂ | refused, saying to add `colormap` | the picture: each point's cell colored by its count |
-| one is a grid in ℝ | later: the bifurcation diagram | refused |
+| one is a grid in ℝ | dots (r, x_k): the bifurcation diagram ("The diagram as built") | refused |
 
 `colormap` needs braces: without them there's no count to color.
 
@@ -240,5 +240,48 @@ the evaluator as its reference.
   too many points over all pictures, and "the picture is drawn in the xy view", are notes there.
 - The cursor follows a point only if steps × the rule's nodes is within `MAX_PLOT_COST`.
 
-**Left.** The bifurcation diagram (a real grid), maps of the plane, Newton's fractals, zooming
+**Left.** Maps of the plane, Newton's fractals, zooming
 past f32, and a button that writes the view's ranges into a grid's corners.
+
+## The diagram as built (2026-12-27)
+
+```text
+r = grid(2.5, 4, 800)
+x -> r*x*(1 - x)
+    from 0.5 steps 1000 skip 500      400,800 dots (r, x_k), k = 500 … 1000
+```
+
+**What works.** A run whose row or start names a grid in ℝ has a run at each of its points,
+drawn as dots (point, x_k) in the xy view (at z = 0 in the 3D box). `skip n` leaves a run's
+first n steps out, a diagram's or an orbit's (the user's decision); n is a whole number below
+`steps`, and may use constants. A run ends early as an orbit does, and the line says how many
+did. "+" under such a map offers `from 0.5 steps 1000 skip 500`.
+
+**Where it is.** mathcore `maps/diagram.rs` (`Diagram`: the caps and `walk`), `maps/run.rs`.
+render `meshes/orbit.rs` (`Shape::Dots`), `frame.rs`. app `shaders.wgsl` (`vs_dot`).
+
+**Drawing.** A vertex a dot, drawn as a small see-through quad (0.75 line widths, opacity
+0.35), so the chaotic parts show where values are dense and a periodic branch, its dots on
+top of each other, is solid. The mesh holds every dot whatever the view shows (`frame` gives
+it one region), so panning and zooming don't run the map again. Measured (`perf.rs`,
+`a_diagrams_dots`, RX 9070 XT, ms a frame), a tick of a slider running the map again, a
+panned frame drawing the dots again:
+
+| Points | Steps | Skip | Dots | Tick, debug | Panned, debug | Tick, release | Panned, release |
+|---|---|---|---|---|---|---|---|
+| 800 | 300 | 150 | 120,800 | 29 | 1.9 | 15 | 1.6 |
+| 800 | 1000 | 500 | 400,800 | 91 | 4.9 | 61 | 5.4 |
+| 1600 | 1000 | 500 | 801,600 | 179 | 9.5 | 110 | 6.8 |
+
+So the CPU computes it and the GPU only draws it: drawing and dragging the view stay smooth to a
+million dots, and a slider on the example steps about 11 times a second (16 in release). The
+tick is the map run again, about 70 ns a step. What would make it smoother is in the map's
+evaluator (`Compiled::eval` allocates its slots at every call), or a compute shader.
+
+**Caps** (each counted as if no run ended early): points × steps at most 4,000,000
+(`MAX_DIAGRAM_WORK`), 1,000,000 dots (`MAX_DIAGRAM_DOTS`), and points × steps × the rule's
+nodes within `MAX_PLOT_COST`. Each is per plot, as every drawing's cost is.
+
+**Choices.** A grid in ℝ as the start alone (`from p steps 30`) is a diagram too. No `i`
+in the map or the start over real points, and no `colormap` there. `skip` is refused for a
+picture. The legend's row has no value at the cursor.

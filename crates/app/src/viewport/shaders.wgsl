@@ -243,6 +243,41 @@ fn fs_trail(in: TrailOut) -> @location(0) vec4<f32> {
     return vec4<f32>(mix(look.color.xyz, BACKGROUND_RGB, 0.25 + 0.75 * in.age), 1.0);
 }
 
+// ---- dots of a map's diagram -------------------------------------------------------------
+// One instance a dot, a quad round its point, `size` line widths across whatever the zoom.
+
+struct DotOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) color: vec3<f32>,
+    @location(1) world: vec3<f32>,
+    @location(2) corner: vec2<f32>,  // -1 to 1 across the dot
+};
+
+// Low enough that the chaotic parts show where the values are dense.
+const DOT_ALPHA: f32 = 0.35;
+
+@vertex
+fn vs_dot(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) point: vec3<f32>, @location(1) color: vec3<f32>, @location(2) size: f32,
+) -> DotOut {
+    let corner = vec2<f32>(
+        select(-1.0, 1.0, vertex == 1u || vertex == 2u || vertex == 4u),
+        select(-1.0, 1.0, vertex == 2u || vertex == 4u || vertex == 5u),
+    );
+    let clip = frame.view_proj * vec4<f32>(point, 1.0);
+    let offset = corner * frame.line_width * size * 0.5 / (frame.viewport * 0.5);
+    return DotOut(vec4<f32>(clip.xy + offset * clip.w, clip.zw), color, point, corner);
+}
+
+@fragment
+fn fs_dot(in: DotOut) -> @location(0) vec4<f32> {
+    if (outside_box(in.world) || dot(in.corner, in.corner) > 1.6) {
+        discard;
+    }
+    return vec4<f32>(in.color, DOT_ALPHA);
+}
+
 // ---- pictures of maps (G5) ---------------------------------------------------------------
 // One rectangle in the xy plane, a cell to each point of the grid; a fragment reads its
 // cell's state from the buffer the compute pass steps (picture.wgsl).

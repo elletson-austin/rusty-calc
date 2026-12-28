@@ -259,3 +259,29 @@ fn hostile_grids_and_pictures_answer_on_a_small_stack() {
     assert!((1..=6).all(errors));
     assert!(matches!(&readings.lines()[10].item, Item::Plot(_)));
 }
+
+/// Maps over real grids (maps.md): runs and dots past the caps, hundreds of diagrams, deep
+/// rules, and malformed skips.
+#[test]
+fn hostile_diagrams_answer_on_a_small_stack() {
+    let deep = format!("x -> {}x*r{}", "sin(".repeat(300), ")".repeat(300));
+    let mut lines = vec![
+        Line::new(0, "r = grid(2.5, 4, 1000000)", RED),
+        Line::new(0, "s = grid(2.5, 4, 800)", RED),
+        Line::new(0, "x -> r*x*(1 - x)", RED),
+        Line::new(1, "from 0.5 steps 10000", RED),
+        Line::new(1, "from 0.5 steps 4 skip 3", RED),
+        Line::new(1, "from r steps 1 skip 10^300", RED),
+        Line::new(1, format!("from 0.5 steps 30 skip {}", "skip ".repeat(2000)), RED),
+        Line::new(1, format!("from 0.5 steps 30 skip {}1", "-".repeat(3000)), RED),
+        Line::new(0, deep, RED),
+        Line::new(1, "from 0.5 steps 10000", RED),
+        Line::new(0, "x -> s*x*(1 - x) {0 <= x <= 1}", RED),
+    ];
+    lines.extend((0..300).map(|_| Line::new(1, "from 0.5 steps 1000 skip 500", RED)));
+    let readings = on_small_stack(60, move || read(&lines));
+    let errors = |i: usize| matches!(&readings.lines()[i].item, Item::Error(_));
+    assert!((3..=7).all(errors));
+    assert!(errors(9), "too slow to draw");
+    assert!(matches!(&readings.lines()[11].item, Item::Plot(_)));
+}

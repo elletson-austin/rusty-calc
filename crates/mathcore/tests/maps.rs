@@ -136,3 +136,107 @@ proptest! {
         }
     }
 }
+
+// ---- skip, and a run at every point of a real grid ----
+
+#[test]
+fn skip_leaves_out_a_runs_first_steps() {
+    let whole = run("x -> 2x", "1 steps 5").dots();
+    let skipped = run("x -> 2x", "1 steps 5 skip 3");
+    assert_eq!(skipped.dots(), whole[3..]);
+    assert_eq!((skipped.skip(), skipped.steps(), skipped.count()), (3, 5, 5));
+    // without skip, and skip 0, nothing changes
+    assert_eq!(run("x -> 2x", "1 steps 5 skip 0").dots(), whole);
+    // a complex run's too
+    let turn = run("z -> i*z", "1 steps 4 skip 3");
+    assert_eq!(turn.dots(), [[0.0, -1.0], [1.0, 0.0]]);
+    // a run that ends before `skip` has no dots, and its last value is still known
+    let short = run("x -> 2x {x < 4}", "1 steps 9 skip 5");
+    assert_eq!((short.dots().len(), short.last().map(|(k, z)| (k, z.re))), (0, Some((2, 4.0))));
+}
+
+#[test]
+fn skip_must_be_below_the_steps() {
+    let line = |text: &str| {
+        parse_run_with(&map("x -> x"), text, &Definitions::default()).expect_err(text).to_string()
+    };
+    assert_eq!(
+        line("1 steps 5 skip 5"),
+        "skip 5 leaves out the first 5 steps, and the run takes 5 at most: skip less than steps"
+    );
+    assert_eq!(line("1 steps 5 skip -1"), "skip is a whole number, 0 or more, not -1");
+    assert_eq!(line("1 steps 5 skip 1.5"), "skip is a whole number, 0 or more, not 1.5");
+    let usage = "a map's run is written from x0 steps n: where it starts, and how many times at most";
+    assert_eq!(line("1 steps 5 skip"), usage);
+    let z = defs(&["p = grid(-1 - 1i, 1 + 1i, 3)"]);
+    let m = parse_map_with("z -> z^2 + p {|z| <= 2}", &z).expect("a map");
+    let why = parse_run_with(&m, "0 steps 9 skip 2 colormap", &z).expect_err("a picture").to_string();
+    assert_eq!(why, "a picture counts every step: no skip");
+}
+
+/// The diagram's dots, and how many runs ended early.
+fn dots_of(run: &Run) -> (Vec<(f64, f64)>, usize) {
+    let mut dots = Vec::new();
+    let early = run.diagram().expect("a diagram").walk(|r, x| dots.push((r, x)));
+    (dots, early)
+}
+
+#[test]
+fn a_real_grid_runs_every_point() {
+    let d = defs(&["r = grid(1.5, 3.2, 3)"]);
+    let m = parse_map_with("x -> r*x*(1 - x) {0 <= x <= 1}", &d).expect("a map");
+    assert!(!m.is_complex() && m.points() == Some("r"));
+    // the grid's name is no number here
+    assert_eq!((m.next(0.5), m.holds(0.5)), (None, false));
+    let run = parse_run_with(&m, "0.5 steps 400 skip 398", &d).expect("a run");
+    assert_eq!((run.is_complex(), run.dots().len(), run.picture().is_some()), (false, 0, false));
+    let (dots, early) = dots_of(&run);
+    assert_eq!((dots.len(), early), (9, 0));
+    let at: Vec<f64> = dots.iter().map(|d| d.0).collect();
+    assert_eq!(at, [1.5, 1.5, 1.5, 2.35, 2.35, 2.35, 3.2, 3.2, 3.2]);
+    // fixed points 1 − 1/r, and at 3.2 a period of 2
+    assert!((dots[0].1 - 1.0 / 3.0).abs() < 1e-12 && (dots[3].1 - (1.0 - 1.0 / 2.35)).abs() < 1e-12);
+    assert!((dots[6].1 - dots[8].1).abs() < 1e-12 && (dots[6].1 - dots[7].1).abs() > 0.2);
+}
+
+#[test]
+fn a_grid_as_the_start_is_a_diagram_too() {
+    let d = defs(&["p = grid(1, 3, 3)"]);
+    let m = parse_map_with("x -> 2x {x < 5}", &d).expect("a map");
+    let run = parse_run_with(&m, "p steps 2", &d).expect("a run");
+    let (dots, early) = dots_of(&run);
+    assert_eq!(
+        dots,
+        [(1.0, 1.0), (1.0, 2.0), (1.0, 4.0), (2.0, 2.0), (2.0, 4.0), (2.0, 8.0), (3.0, 3.0), (3.0, 6.0)]
+    );
+    // 3 → 6 leaves at its first step; 2 → 8 was the last step anyway
+    assert_eq!(early, 1);
+}
+
+#[test]
+fn a_diagram_refuses_what_it_cant_draw() {
+    let d = defs(&["r = grid(2.5, 4, 800)", "p = grid(0, 1, 5000)", "q = grid(0, 1, 100000)"]);
+    let why = |row: &str, from: &str| {
+        let m = parse_map_with(row, &d).expect(row);
+        parse_run_with(&m, from, &d).expect_err(from).to_string()
+    };
+    assert_eq!(
+        why("x -> r*x", "1 steps 10 colormap"),
+        "colormap colors a picture, over points in ℂ; over r's real points a run draws dots (r, x): leave colormap out"
+    );
+    let real = "over r's real points a run draws real values: no i in the map or its start";
+    assert_eq!(why("x -> r*x + i", "1 steps 10"), real);
+    assert_eq!(why("x -> r*x", "i steps 10"), real);
+    assert_eq!(
+        why("r -> 2r", "r steps 10"),
+        "r is the map's own variable and the points' name: name one otherwise"
+    );
+    assert_eq!(
+        why("x -> p*x", "1 steps 1000"),
+        "5000 points × 1000 steps is 5000000 steps (the most is 4000000): fewer points or steps"
+    );
+    assert_eq!(
+        why("x -> q*x", "1 steps 30"),
+        "that's 3100000 dots (the most is 1000000): skip more steps, or fewer points"
+    );
+}

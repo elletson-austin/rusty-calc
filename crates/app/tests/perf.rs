@@ -576,3 +576,46 @@ fn a_picture_on_the_gpu() {
         }
     }
 }
+
+/// A bifurcation diagram (maps.md): what a tick of a slider costs (the map run again over the
+/// grid and its dots uploaded), and what a panned frame costs (the dots drawn again).
+#[test]
+#[ignore = "a measurement: run with --ignored --nocapture"]
+fn a_diagrams_dots() {
+    let _turn = gpu_turn();
+    let (mut harness, state) = harness();
+    let finish = |harness: &mut Harness<'static, CalcApp>| {
+        harness.step();
+        state.device.poll(eframe::egui_wgpu::wgpu::PollType::wait_indefinitely()).expect("the GPU finishes");
+    };
+    println!(
+        "\n{:>8} {:>7} {:>6} {:>8} {:>11} {:>11}",
+        "points", "steps", "skip", "dots", "ms/tick", "ms/panned"
+    );
+    for (n, steps, skip) in [(800, 300, 150), (800, 1000, 500), (800, 2000, 750), (1600, 1000, 500)] {
+        let file = format!(
+            "a = 3.9\nr = grid(2.5, a, {n})\nx -> r*x*(1 - x)\n    from 0.5 steps {steps} skip {skip}\n"
+        );
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, &file));
+        for line in ["view xy", "range x 2.4 4.1", "range y 0 1"] {
+            harness.state_mut().session.run_command(line);
+        }
+        finish(&mut harness);
+        finish(&mut harness);
+        let mut tick = 0;
+        let ticked = average(2, 10, || {
+            tick += 1;
+            let line = format!("a = {}", 3.9 + 0.001 * f64::from(tick));
+            harness.state_mut().session.run_command(&line);
+            finish(&mut harness);
+        });
+        let panned = average(2, 20, || {
+            tick += 1;
+            let line = format!("range x {} 4.1", 2.4 - 0.001 * f64::from(tick));
+            harness.state_mut().session.run_command(&line);
+            finish(&mut harness);
+        });
+        let dots = n * (steps + 1 - skip);
+        println!("{n:>8} {steps:>7} {skip:>6} {dots:>8} {:>11.1} {:>11.1}", ms(ticked), ms(panned));
+    }
+}

@@ -59,6 +59,7 @@ pub use curves::curve_axis_in_plane;
 pub use declutter::{Corner, label_corners};
 pub use fields::{GRADIENT_LONGEST, GRADIENT_NORMED, SLOPE_LENGTH, point_shown};
 pub use grid::{GridLevel, grid_mesh, grid_number, label_values};
+pub use orbit::DIAGRAM_DOT;
 pub use regions::outline_mesh;
 pub(crate) use regions::region_test;
 use regions::search_ranges;
@@ -125,6 +126,9 @@ pub enum Shape {
     Triangles(Vec<SurfaceVertex>),
     /// The 2D grid's line segments, major and minor.
     Grid(Vec<GridVertex>),
+    /// Small round dots, one a vertex, `width` line widths across: a bifurcation diagram,
+    /// far too many for labels.
+    Dots(Vec<LineVertex>),
 }
 
 /// Text placed relative to a point in the world.
@@ -173,6 +177,7 @@ impl Mesh {
             Shape::Lines(v) => v.len(),
             Shape::Triangles(v) => v.len(),
             Shape::Grid(v) => v.len(),
+            Shape::Dots(v) => v.len(),
         }
     }
 }
