@@ -117,6 +117,11 @@ fn size<V: Plain>(v: V) -> f64 {
     v.complex().abs()
 }
 
+fn infinite<V: Plain>(v: V) -> bool {
+    let z = v.complex();
+    z.re.is_infinite() || z.im.is_infinite()
+}
+
 fn finite<V: Plain>(v: V) -> bool {
     let z = v.complex();
     z.re.is_finite() && z.im.is_finite()
@@ -153,7 +158,18 @@ impl<V: Plain> Bounded<V> {
         Bounded::new(value, if error.is_nan() { f64::INFINITY } else { error })
     }
 
-    /// How far `f` moves when `self` moves by its error.
+    /// A sum's or a product's. Neither makes a pole, so one too large to hold, from parts
+    /// whose errors are bounded, is an overflow: certainly huge, nothing uncertain about it.
+    fn joined(value: V, a: Bounded<V>, b: Bounded<V>, carried: f64) -> Bounded<V> {
+        if infinite(value) && a.error.is_finite() && b.error.is_finite() {
+            Bounded::new(value, 0.0)
+        } else {
+            Bounded::rounded(value, carried)
+        }
+    }
+
+    /// How far `f` moves when `self` moves by its error. 0 for an overflow: `at` infinite,
+    /// and still infinite wherever it moves to (a pole is finite beside itself).
     fn spread(self, at: V, f: impl Fn(V) -> V) -> f64 {
         if self.error == 0.0 {
             return 0.0;
@@ -167,30 +183,37 @@ impl<V: Plain> Bounded<V> {
         } else {
             &[(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]
         };
-        let (mut most, mut any) = (0.0_f64, false);
+        let (mut most, mut any, mut overflow) = (0.0_f64, false, infinite(at));
         for (re, im) in ways {
             let moved = f(V::of(Complex::new(z.re + re * step, z.im + im * step)));
+            overflow &= infinite(moved);
             // a move off the domain says nothing
             if finite(moved) {
                 any = true;
                 most = most.max((moved.complex() - at.complex()).abs());
             }
         }
-        if any { most } else { f64::INFINITY }
+        if overflow {
+            0.0
+        } else if any {
+            most
+        } else {
+            f64::INFINITY
+        }
     }
 }
 
 impl<V: Plain> Add for Bounded<V> {
     type Output = Bounded<V>;
     fn add(self, other: Bounded<V>) -> Bounded<V> {
-        Bounded::rounded(self.value + other.value, self.error + other.error)
+        Bounded::joined(self.value + other.value, self, other, self.error + other.error)
     }
 }
 
 impl<V: Plain> Sub for Bounded<V> {
     type Output = Bounded<V>;
     fn sub(self, other: Bounded<V>) -> Bounded<V> {
-        Bounded::rounded(self.value - other.value, self.error + other.error)
+        Bounded::joined(self.value - other.value, self, other, self.error + other.error)
     }
 }
 
@@ -200,7 +223,7 @@ impl<V: Plain> Mul for Bounded<V> {
         let carried = times(size(self.value), other.error)
             + times(size(other.value), self.error)
             + times(self.error, other.error);
-        Bounded::rounded(self.value * other.value, carried)
+        Bounded::joined(self.value * other.value, self, other, carried)
     }
 }
 
@@ -209,7 +232,10 @@ impl<V: Plain> Div for Bounded<V> {
     fn div(self, other: Bounded<V>) -> Bounded<V> {
         let value = self.value / other.value;
         let below = size(other.value);
-        let carried = if other.error == 0.0 {
+        let carried = if other.error == 0.0 && infinite(other.value) {
+            // an overflow is past the largest number held, so the quotient is below this
+            (size(self.value) + self.error) / f64::MAX
+        } else if other.error == 0.0 {
             if self.error == 0.0 { 0.0 } else { self.error / below }
         } else if below > other.error {
             (self.error + times(size(value), other.error)) / (below - other.error)

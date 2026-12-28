@@ -3155,7 +3155,7 @@ fn estimated(text: &str) -> String {
         Ok(Some(mathcore::Verdict::Found(found))) => format!("{}", found.value.value.re),
         Ok(Some(mathcore::Verdict::CantTell(why))) => why.cause.to_string(),
         Ok(Some(mathcore::Verdict::None(proof))) => proof.to_string(),
-        Ok(None) => "no integral".to_string(),
+        Ok(None) => panic!("{text} never reaches the rule: {e}"),
         Err(e) => e.to_string(),
     }
 }
@@ -3163,12 +3163,12 @@ fn estimated(text: &str) -> String {
 #[test]
 fn a_numeric_integral_with_its_error_stops_at_its_limits() {
     for text in [
-        "integrate(1/t, t, -1, 1)",
-        "integrate(sin(1000000000*abs(t)), t, 0, 1)",
-        "integrate(floor(1000000*t), t, 0, 1)",
-        "sum(integrate(abs(t)^n, t, 0, 1), n, 1, 100000)",
-        "integrate(integrate(integrate(e^(-s*t*u)*abs(s - t - u), s, 0, 1), t, 0, 1), u, 0, 1)",
-        "integrate(integrate(integrate(1/(s + t + u), s, -1, 1), t, -1, 1), u, -1, 1)",
+        "integrate(1/max(t, -t), t, -1, 1)",
+        "integrate(sin(1000000000*max(t, -t)), t, 0, 1)",
+        "integrate(floor(1000000*max(t, -t)), t, 0, 1)",
+        "sum(integrate(max(t, -t)^n, t, 0, 1), n, 1, 100000)",
+        "integrate(integrate(integrate(e^(-s*t*u)*max(s - t - u, t + u - s), s, 0, 1), t, 0, 1), u, 0, 1)",
+        "integrate(integrate(integrate(1/max(s + t + u, -s - t - u), s, -1, 1), t, -1, 1), u, -1, 1)",
         "integrate(sum(sin(n*t)/n, n, 1, 100000), t, 0, 1)",
         "integrate(besselJ(1000, 999*t)*polygamma(50, -t), t, -1000, 1000)",
     ] {
@@ -3183,7 +3183,7 @@ fn deep_expressions_estimate_their_error_on_a_small_stack() {
     let bounds = deepest_accepted(|n| {
         let mut text = "1".to_string();
         for _ in 0..n {
-            text = format!("integrate(abs(t) + 1, t, 0, {text}/2)");
+            text = format!("integrate(max(t, -t) + 1, t, 0, {text}/2)");
         }
         text
     });
@@ -3197,7 +3197,7 @@ fn deep_expressions_estimate_their_error_on_a_small_stack() {
             format!("integrate(integrate(integrate({f}, s, 0, 1), t, 0, 1), u, 0, 1)")
         })
     };
-    for text in [bounds, deep("abs(s*t*u)"), deep("abs(s*t*u)*i")] {
+    for text in [bounds, deep("max(s*t*u, -s*t*u)"), deep("max(s*t*u, -s*t*u)*i")] {
         let said = on_small_stack(300, move || estimated(&text));
         assert!(!said.is_empty());
     }
@@ -3208,13 +3208,14 @@ fn deep_expressions_estimate_their_error_on_a_small_stack() {
 #[test]
 fn a_constant_defined_by_an_integral_stops_at_its_limits() {
     for body in [
-        "integrate(1/t, t, -1, 1)",
-        "integrate(sin(1000000000*abs(t)), t, 0, 1)",
-        "sum(integrate(abs(t)^n, t, 0, 1), n, 1, 100000)",
-        "integrate(integrate(integrate(1/(s + t + u), s, -1, 1), t, -1, 1), u, -1, 1)",
+        "integrate(1/max(t, -t), t, -1, 1)",
+        "integrate(sin(1000000000*max(t, -t)), t, 0, 1)",
+        "sum(integrate(max(t, -t)^n, t, 0, 1), n, 1, 100000)",
+        "integrate(integrate(integrate(1/max(s + t + u, -s - t - u), s, -1, 1), t, -1, 1), u, -1, 1)",
         "integrate(sum(sin(n*t)/n, n, 1, 100000), t, 0, 1) + i",
     ] {
         on_small_stack(120, move || {
+            assert!(!estimated(body).is_empty(), "{body}");
             let definition = mathcore::parse_definition(&format!("a = {body}")).unwrap();
             let (defs, problems) = mathcore::Definitions::resolve_each(&[definition]);
             assert!(

@@ -282,6 +282,10 @@ smooth lies under it.
   cancellation count, inside an integrand too, and so does an integral in a product, an
   argument, a bound or another integral. A condition or a floor nearer its limit than the
   error makes the value "can't tell".
+- **Overflow.** A number too large to hold, from parts known to within an error, is certainly
+  huge and not a pole (a sum or product has none; a function is finite beside its pole), and
+  what is divided by it is 0 to within 1/MAX. So `t^3/(e^t - 1)` integrates to `inf`
+  (π⁴/15). A value that isn't finite where the rule samples is still "no finite value".
 - **What is printed** (document's `actions/math.rs`): the most digits, at most ten, that both
   ends of value ± error round to; `≈ 0` where not one is shared, the value is within its
   error of 0 and the error is at most 1e-9. A value with no numeric integral prints as before
