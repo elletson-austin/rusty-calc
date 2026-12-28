@@ -441,5 +441,6 @@ that also has a power with letters in the exponent goes into that (2^(x + 1/2)).
   value (letters in exponents were out).
 - In a nest of 28 or more `sin(acos(…))`, the answer is stable but its conditions are reduced
   further when read back.
-- Older than this round: a condition whose root is squared (`asin(sqrt(x)^2)`, lost) loses
-  the root's own condition when the identities reduce it.
+- A condition whose root is squared can lose that root's own condition when the identities
+  reduce it: `acos(sqrt(1 - sqrt(1 - x^2)^2))` minus itself is `0 {-1 ≤ sqrt(x^2) ≤ 1}`,
+  without 1 − x² ≥ 0 (not compared with the code before this round).
