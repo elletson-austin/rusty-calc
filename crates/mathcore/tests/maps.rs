@@ -301,7 +301,8 @@ fn diagram_bits(rule: &str, braces: &str, grid: &str, from: &str) -> (Vec<(u64, 
 
 /// Braces that always hold, which makes a diagram run its points one at a time: without them
 /// its runs step sixteen together (`numeric/lanes.rs`), to the same dots.
-const ALWAYS: &str = "{x > -10^300}";
+/// The bound is the end of f64: a run reached -3.4e305 and went on.
+const ALWAYS: &str = "{x > -1.79769*10^308}";
 
 #[test]
 fn runs_stepping_together_give_the_dots_of_runs_one_at_a_time() {
