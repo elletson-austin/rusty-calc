@@ -472,3 +472,64 @@ fn jacobis_formula_agrees_with_the_expanded_determinant() {
     agrees("[[t, t^2, 1], [1, t, t^2], [t^2, 1, t]]");
     agrees("[[sin(t), cos(t), t], [t, sin(t), cos(t)], [cos(t), t, sin(t)]]");
 }
+
+// M1: `inverse` of 7×7 and 8×8 matrices of exact fractions answers (the user, 2026-12-28);
+// with a letter it is `fraction_free`'s, which takes 13 columns at most.
+
+/// `A = …` for an n×n matrix of `entry(row, column)`.
+fn square(n: usize, entry: impl Fn(usize, usize) -> String) -> String {
+    let row = |i| format!("[{}]", (0..n).map(|j| entry(i, j)).collect::<Vec<_>>().join(", "));
+    format!("A = [{}]", (0..n).map(row).collect::<Vec<_>>().join(", "))
+}
+
+fn identity(n: usize) -> String {
+    let text = square(n, |i, j| u8::from(i == j).to_string());
+    text["A = ".len()..].to_string()
+}
+
+#[test]
+fn a_seven_by_seven_and_an_eight_by_eight_are_inverted() {
+    for n in [7, 8] {
+        // a fraction in every entry, the diagonal far the largest
+        let d = defs(&[&square(n, |i, j| {
+            if i == j { format!("{}/7", 500 + i) } else { format!("{}/{}", (i * 5 + j * 3) % 9, j + 2) }
+        })]);
+        assert_eq!(m("A*inverse(A)", &d), identity(n), "{n}");
+        assert_eq!(m("inverse(A)*A", &d), identity(n), "{n}");
+        assert_eq!(m("A*A^-1", &d), identity(n), "{n}");
+    }
+}
+
+#[test]
+fn a_singular_eight_by_eight_has_no_inverse() {
+    // the last row is the first: 0, 1, 2, … 7
+    let d = defs(&[&square(8, |i, j| (if i % 7 == 0 { j } else { usize::from(i == j) }).to_string())]);
+    assert_eq!(error("inverse(A)", &d), "A has no inverse: its determinant is 0");
+    assert_eq!(n("det(A)", &d), "0");
+}
+
+#[test]
+fn a_seven_by_seven_with_a_letter_is_refused_as_before() {
+    // a matrix with letters is written out: a definition can't have one
+    let text = square(7, |i, j| if i + j == 0 { "a".to_string() } else { u8::from(i == j).to_string() });
+    let found = error(&format!("inverse({})", &text["A = ".len()..]), &Definitions::default());
+    assert_eq!(found, "inverse: elimination takes a matrix of at most 12 rows and 13 columns");
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn large_inverses_of_random_fractions(
+        n in 7usize..=8,
+        parts in proptest::collection::vec((-9i64..=9, 1i64..=9), 64),
+    ) {
+        // the diagonal outweighs its row, so there is an inverse
+        let d = defs(&[&square(n, |i, j| {
+            let (a, b) = parts[i * 8 + j];
+            if i == j { format!("{}", 100 + a) } else { format!("{a}/{b}") }
+        })]);
+        proptest::prop_assert_eq!(m("A*inverse(A)", &d), identity(n));
+    }
+}
+

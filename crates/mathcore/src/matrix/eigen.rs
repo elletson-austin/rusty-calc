@@ -127,7 +127,7 @@ fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
     if !symbols.is_empty() && n > MAX_SYMBOLIC {
         return Err(Cause::EigenLettersTooLarge { name: name.into(), size: n }.into());
     }
-    let entries = rational_entries(matrix);
+    let entries = matrix.fractions();
     let cubics = if entries.is_some() { Cubics::Formula } else { Cubics::Unsolved };
     let (polynomial, solved, coverage) = characteristic_roots(matrix, name, cubics)?;
     let solved = with_decimals(solved);
@@ -173,12 +173,6 @@ fn worked(matrix: &Matrix, name: &str) -> Stopped<Found<Eigen>> {
         decimals: solved.decimals,
     };
     Ok(Found { value, exactness: Exactness::Exact, coverage })
-}
-
-/// The entries of a matrix of rational numbers; `None` for any other.
-fn rational_entries(matrix: &Matrix) -> Option<Vec<Vec<Rational>>> {
-    let number = |e: &Expr| Canon::of(e).and_then(|c| c.exact_number());
-    matrix.rows().iter().map(|row| row.iter().map(number).collect()).collect()
 }
 
 /// Whether an irreducible cubic is solved by the cubic formula or listed unsolved.
