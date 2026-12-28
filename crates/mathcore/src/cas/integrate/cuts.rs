@@ -291,7 +291,14 @@ impl Splitter<'_> {
             for d in &ds {
                 candidates(d, x, &range, &mut all)?;
             }
-            inside_in_order(all, lo, hi, Ordering::Less)?
+            let points = inside_in_order(all, lo, hi, Ordering::Less)?;
+            // no stretch can be proven beside a root that isn't 0 once simplified (ln 3 of
+            // eˣ − 3), and trying costs every precision
+            let inner = points.get(1..points.len().saturating_sub(1)).unwrap_or_default();
+            if !inner.iter().all(|at| ds.iter().any(|d| zero_or_pole(d, x, at))) {
+                return None;
+            }
+            points
         };
         let written = self.written.clone();
         for pair in points.windows(2) {
@@ -401,6 +408,11 @@ fn times(a: Ordering, b: Ordering) -> Ordering {
         Ordering::Equal => Ordering::Equal,
         Ordering::Greater => b,
     }
+}
+
+/// Whether d is 0 at `at` once simplified, or has no value there.
+fn zero_or_pole(d: &Expr, x: &str, at: &Expr) -> bool {
+    !defined_between(d, x, at, at) || substitute(d, x, at).is_ok_and(|put| is_zero(&simplify(&put).to_expr()))
 }
 
 /// The sign of `d` all over (lo, hi): read in the middle, then proven (`ends::inside`).

@@ -3489,3 +3489,26 @@ fn solve_stops_at_corners_and_edges_decided_early() {
         });
     }
 }
+
+/// Round 35, I1: integrals by cases stop at their limits, nested, many and unanswerable.
+#[test]
+fn integrals_by_cases_stop_at_their_limits() {
+    let nested = |f: &dyn Fn(String) -> String, levels: usize| (0..levels).fold("x".to_string(), |u, _| f(u));
+    let texts = [
+        nested(&|u| format!("abs({u} - 1)"), 90),
+        nested(&|u| format!("max({u}, -x)"), 60),
+        nested(&|u| format!("{{x < 1: {u}, x}}"), 40),
+        (0..30).map(|k| format!("abs(x - {k})")).collect::<Vec<_>>().join(" + "),
+        (0..7).map(|k| format!("abs(x^2 - {k})")).collect::<Vec<_>>().join("*"),
+        "abs(sin(x))*sign(tan(x))*min(x, cos(x))".to_string(),
+        "abs(x - 1)*sin(sin(sin(sin(x))))".to_string(),
+        "abs(x^31 - x - 1) + abs(e^x - 2) + abs(ln(x))".to_string(),
+    ];
+    for text in texts {
+        for bounds in ["x", "x, -5, 5", "x, 0, a"] {
+            let line = format!("integrate({text}, {bounds})");
+            // an answer or a reason, in time
+            on_small_stack(60, move || drop(parse(&line)));
+        }
+    }
+}

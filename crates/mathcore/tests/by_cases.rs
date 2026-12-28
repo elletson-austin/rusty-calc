@@ -126,3 +126,13 @@ fn definite_with_one_letter_bound() {
     // two letters stay the integral
     assert_eq!(shown("integrate(abs(x), x, a, b)"), "integrate(abs(x), x, a, b)");
 }
+
+#[test]
+fn breakpoints_that_are_roots_once_simplified() {
+    assert_eq!(integral("abs(e^x - 1)"), "{x < 0: x - e^x, -x + e^x - 2}");
+    assert_eq!(integral("abs(2*x - pi)"), "{x < pi/2: pi*x - x^2, pi^2/2 - pi*x + x^2}");
+    assert_eq!(shown("integrate(abs(x^2 - 2), x, -3, 3)"), "16*sqrt(2)/3 + 6");
+    assert_eq!(shown("integrate(abs(sin(x) - 1/2), x, -3, 3)"), "-2*pi/3 + 2*sqrt(3) + 3");
+    // e^ln(3) isn't 3 to `simplify`, so nothing can be proven beside ln 3
+    assert!(refused("abs(e^x - 3)"));
+}
