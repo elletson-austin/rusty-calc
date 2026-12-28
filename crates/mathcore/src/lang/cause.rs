@@ -34,6 +34,9 @@ pub enum Cause {
     /// An error on the way, where the method's caller has its own answer without it.
     Error(Box<MathError>),
 
+    // --- A numeric integral's error (`numeric/bounded.rs`) ---
+    NumericIntegral(IntegralStop),
+
     // --- One equation (`cas/solve.rs`) ---
     /// No method takes this equation (`… = 0`).
     NoExactMethod(Box<Expr>),
@@ -200,6 +203,24 @@ pub enum ZeroTest {
     NotBuilt,
 }
 
+/// Why a numeric integral has no digit to offer. A point is one of the variable of
+/// integration.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum IntegralStop {
+    /// The integrand has no finite value there.
+    Undefined(f64),
+    /// The error estimate stays large there however finely the range is cut.
+    NotSettling(f64),
+    /// The limit on pieces or on evaluations was reached.
+    TooCostly,
+    /// The integrand was 0 at every point sampled.
+    AllZero,
+    /// A condition or a bound reads a value nearer its limit than its error.
+    Undecided,
+    /// The error is as large as the value.
+    NoDigits,
+}
+
 /// The range a numeric search searched, as it is shown.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchedRange {
@@ -241,6 +262,14 @@ impl Cause {
             Cause::ZeroTest(ZeroTest::Richardson) => Reason::Undecidable(Theorem::Richardson),
             Cause::ZeroTest(ZeroTest::Schanuel) => Reason::Unknown(OpenProblem::Schanuel),
             Cause::ZeroTest(ZeroTest::NoProcedure | ZeroTest::NotBuilt) => Reason::OutsideScope,
+            Cause::NumericIntegral(stop) => match stop {
+                IntegralStop::TooCostly => Reason::TooCostly,
+                IntegralStop::Undefined(_)
+                | IntegralStop::NotSettling(_)
+                | IntegralStop::AllZero
+                | IntegralStop::Undecided
+                | IntegralStop::NoDigits => Reason::OutsideScope,
+            },
             Cause::Risch(why) => why.reason(),
             Cause::CantTellThat(why)
             | Cause::NothingProven { why, .. }
@@ -340,7 +369,8 @@ impl Cause {
             Cause::NothingProven { found, why } => found.says_cant() || why.says_cant(),
             Cause::NotAllProven(why) | Cause::NoAntiderivative { why, .. } => why.says_cant(),
             // an error's words are its own: no error is `solve`'s whole refusal
-            Cause::Error(_)
+            Cause::NumericIntegral(_)
+            | Cause::Error(_)
             | Cause::ZeroTest(_)
             | Cause::Risch(_)
             | Cause::NumbersNotExact

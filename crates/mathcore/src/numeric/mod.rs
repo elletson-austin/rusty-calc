@@ -1,5 +1,6 @@
 //! Numbers from exact math: `compile` turns an `Expr` into something evaluated at a point
-//! (working out `diff(…)` first, with the CAS), Gauss–Legendre `quadrature` for integrals,
+//! (working out `diff(…)` first, with the CAS), Gauss–Legendre `quadrature` for integrals (and
+//! `adaptive`, the rule that estimates its error, with `bounded`'s values that carry one),
 //! `special` functions (gamma, erf, Bessel J, …), grids, tick spacing, and contour levels
 //! with marching squares; ODE stepping, a system's rates as WGSL for the GPU, and a seeded
 //! random generator, and `iterate`, a map's run.
@@ -7,6 +8,8 @@
 //! One of mathcore's concerns (docs/design/organization.md, O6): it uses `lang` and `cas`,
 //! never the top (equations, sampling): those use it.
 
+pub(crate) mod adaptive;
+pub(crate) mod bounded;
 pub(crate) mod compile;
 pub(crate) mod complex;
 mod complex_scalar;

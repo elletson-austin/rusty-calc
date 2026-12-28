@@ -1,6 +1,8 @@
 //! The math commands: show and solve.
 
-use mathcore::{Complex, Number, compile_complex, exact_complex};
+use mathcore::{
+    Cause, Complex, Estimate, IntegralStop, Number, Verdict, compile_complex, estimate, exact_complex,
+};
 
 use super::*;
 
@@ -9,7 +11,10 @@ use super::*;
 /// Work out the calculus in an expression. The value is the result text.
 ///
 /// `show diff(x^2*y, x)` → `2*x*y`
-/// `show integrate(t^2, t, 0, 3)` → `9`  (no variables left, so it's evaluated)
+/// `show integrate(t^2, t, 0, 3)` → `≈ 9`  (no variables left, so it's evaluated)
+///
+/// A value worked out with a numeric integral is marked `≈` and has only the digits its
+/// estimated error supports, or is "can't tell" with why (analysis.md).
 #[must_use]
 pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
     let result = crate::display::worked_out(text, doc.resolved()).and_then(|(expr, simplified)| {
@@ -23,7 +28,10 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
         }
         // a value: from the expression as worked out, which is undefined wherever a guard
         // would fail
-        if mentions(&expr, Constant::I) || mentions(&simplified.expr, Constant::I) {
+        let complex = mentions(&expr, Constant::I) || mentions(&simplified.expr, Constant::I);
+        if let Some(found) = estimate(&expr, complex)? {
+            Ok(estimated_text(found))
+        } else if complex {
             Ok(complex_text(compile_complex(&expr, &[])?.eval(&[])))
         } else {
             Ok(format_g(compile(&expr, &[])?.eval(&[]), 10))
@@ -32,9 +40,65 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
     match result {
         Err(e) => fail(doc, e.to_string()),
         Ok(result) => {
-            let message = format!("{} = {result}", text.trim());
+            let relation = if result.starts_with('≈') {
+                " "
+            } else if result.starts_with(CANT_TELL) {
+                ": "
+            } else {
+                " = "
+            };
+            let message = format!("{}{relation}{result}", text.trim());
             done(doc.clone(), Some(result), message)
         }
+    }
+}
+
+const CANT_TELL: &str = "can't tell";
+
+/// A value with a numeric integral in it, as `show` prints it: `≈ 0.8862269255`, or
+/// `can't tell: …`.
+fn estimated_text(found: Verdict<Estimate>) -> String {
+    let why = match found {
+        Verdict::Found(found) => match supported(found.value) {
+            Some(digits) => return digits,
+            None => Cause::NumericIntegral(IntegralStop::NoDigits).to_string(),
+        },
+        Verdict::None(proof) => return proof.to_string(),
+        Verdict::CantTell(why) => why.cause.to_string(),
+    };
+    format!("{CANT_TELL}: {why}")
+}
+
+/// The digits of an estimate that its error supports; `None` when there are none. A value
+/// that isn't a number is what it always was (`nan`, `inf`).
+fn supported(estimate: Estimate) -> Option<String> {
+    let Estimate { value, error } = estimate;
+    if !(value.re.is_finite() && value.im.is_finite()) {
+        return (error == 0.0).then(|| complex_text(value));
+    }
+    // a part that is exactly 0 beside one that isn't, and the imaginary part of a real value,
+    // were never anything else
+    let re = if value.re == 0.0 && value.im != 0.0 {
+        Some("0".to_string())
+    } else {
+        digits_within(value.re, error)
+    };
+    let im = if value.im == 0.0 { Some("0".to_string()) } else { digits_within(value.im, error) };
+    let (re, im) = (re?, im?);
+    Some(format!("≈ {}", complex_parts(&re, &im)))
+}
+
+/// `x`, known to within `error`, to the most digits (at most ten) that both ends of the
+/// range round to; `0` when it is that within 1e-9; `None` when not even one is known.
+fn digits_within(x: f64, error: f64) -> Option<String> {
+    let shared = (1..=10).rev().find_map(|digits| {
+        let low = format_g(x - error, digits);
+        (low == format_g(x + error, digits)).then_some(low)
+    });
+    match shared {
+        Some(text) if text == "-0" => Some("0".to_string()),
+        Some(text) => Some(text),
+        None => (x.abs() <= error && error <= 1e-9).then(|| "0".to_string()),
     }
 }
 
@@ -44,15 +108,23 @@ fn complex_text(z: Complex) -> String {
         return format_g(z.re, 10);
     }
     let z = z.without_rounding();
-    let re = format_g(z.re, 10);
-    if z.im == 0.0 {
-        return re;
+    complex_parts(&format_g(z.re, 10), &format_g(z.im, 10))
+}
+
+/// Two parts, each already written as a number, as one complex number.
+fn complex_parts(re: &str, im: &str) -> String {
+    if im == "0" || im == "-0" {
+        return re.to_string();
     }
-    let size = match format_g(z.im.abs(), 10).as_str() {
+    let (negative, size) = match im.strip_prefix('-') {
+        Some(size) => (true, size),
+        None => (false, im),
+    };
+    let size = match size {
         "1" => "i".to_string(),
         size => format!("{size}*i"),
     };
-    match (z.re == 0.0, z.im < 0.0) {
+    match (re == "0" || re == "-0", negative) {
         (true, false) => size,
         (true, true) => format!("-{size}"),
         (false, false) => format!("{re} + {size}"),

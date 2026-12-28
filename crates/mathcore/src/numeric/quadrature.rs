@@ -17,6 +17,35 @@ pub struct Rule {
     pub weights: Vec<f64>,
 }
 
+/// A range with an infinite end, as a finite one: the change of variable for the 64-node rule.
+/// The rule's node `x` in (-1, 1) stands for `offset` past the finite end (or past 0, when
+/// both ends are infinite), and its weight is times `jacobian`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unbounded {
+    /// [a, ∞): t = a + (1 - s)/s, s = (x + 1)/2.
+    Above,
+    /// (-∞, b]: t = b - (1 - s)/s.
+    Below,
+    /// (-∞, ∞): t = x/(1 - x²).
+    Line,
+}
+
+impl Unbounded {
+    /// `(offset, jacobian)` at the node `x`: t = base + offset, dt = jacobian·dx.
+    #[must_use]
+    pub(crate) fn at(self, x: f64) -> (f64, f64) {
+        let s = 0.5 * (x + 1.0);
+        match self {
+            Unbounded::Above => ((1.0 - s) / s, 0.5 / (s * s)),
+            Unbounded::Below => (-(1.0 - s) / s, 0.5 / (s * s)),
+            Unbounded::Line => {
+                let rest = (1.0 - x) * (1.0 + x);
+                (x / rest, (1.0 + x * x) / (rest * rest))
+            }
+        }
+    }
+}
+
 /// The n-node rule on [-1, 1], with each root of Pₙ found by Newton's method.
 #[must_use]
 pub fn gauss_legendre(n: usize) -> Rule {

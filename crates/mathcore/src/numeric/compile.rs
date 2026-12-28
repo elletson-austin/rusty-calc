@@ -22,7 +22,8 @@ use crate::lang::expr::{
 use crate::lang::number::Number;
 
 use crate::numeric::complex::Complex;
-use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT};
+use crate::numeric::dual::Dual;
+use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT, Unbounded};
 use crate::numeric::root_sum::{Range, RootSumNode, eval_root_sum, lower_root_sum, root_sum_cost};
 use crate::numeric::scalar::Scalar;
 
@@ -152,6 +153,10 @@ impl CompiledComplex {
     #[must_use]
     pub fn cost(&self) -> f64 {
         node_cost(self.root())
+    }
+
+    pub(super) fn slot_count(&self) -> usize {
+        self.0.slot_count
     }
 
     /// The value at one point. `args` holds one value per input, in input order. An undefined
@@ -456,7 +461,7 @@ impl Compiled {
     }
 
     /// `eval` over any scalar: one value per input, in input order.
-    fn run<S: Scalar>(&self, args: &[S]) -> S {
+    fn run<S: Evaluate>(&self, args: &[S]) -> S {
         assert_eq!(
             args.len(),
             self.inputs.len(),
@@ -470,8 +475,28 @@ impl Compiled {
     }
 }
 
+/// What the evaluator does by its value type, beyond arithmetic (`Scalar`). The defaults are
+/// the plain evaluator's; `bounded.rs`'s values, which carry their error, override them.
+pub(super) trait Evaluate: Scalar {
+    /// ∫ from lo to hi of f, the variable in `slot`.
+    fn integrate(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [Self]) -> Self {
+        integrate(f, slot, lo, hi, slots)
+    }
+    /// A condition or a bound is about to read on which side of `limit` this is.
+    fn compared(self, _limit: f64, _slots: &mut [Self]) {}
+    /// A root sum's value, worked out in plain numbers.
+    fn root_sum(value: f64) -> Self {
+        Self::constant(value)
+    }
+}
+
+impl Evaluate for f64 {}
+impl Evaluate for Complex {}
+impl Evaluate for Dual {}
+impl Evaluate for Range {}
+
 /// `slots` is scratch space: integrals write their variable into their own slot.
-pub(super) fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
+pub(super) fn eval_node<S: Evaluate>(node: &Node, slots: &mut [S]) -> S {
     match node {
         Node::Const(value) => S::constant(*value),
         Node::I => S::imaginary(),
@@ -489,7 +514,7 @@ pub(super) fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
             }
             S::apply2(*func, a, b)
         }
-        Node::Integrate { f, slot, lo, hi } => integrate(f, *slot, lo, hi, slots),
+        Node::Integrate { f, slot, lo, hi } => S::integrate(f, *slot, lo, hi, slots),
         Node::RootSum(sum) => eval_compiled_root_sum(sum, slots),
         Node::Sum { kind, f, slot, lo, hi, .. } => eval_sum(*kind, f, *slot, lo, hi, slots),
         Node::Piecewise { pieces, otherwise } => eval_piecewise(pieces, otherwise.as_deref(), slots),
@@ -508,9 +533,17 @@ pub(super) fn eval_node<S: Scalar>(node: &Node, slots: &mut [S]) -> S {
 /// differentiating under the integral sign come out by themselves. Out of `eval_node`'s
 /// frame, which every level of nesting takes.
 #[inline(never)]
-fn integrate<S: Scalar>(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [S]) -> S {
+fn integrate<S: Evaluate>(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [S]) -> S {
+    let ends = (eval_node(lo, slots).real_bound(), eval_node(hi, slots).real_bound());
+    let (from, to) = (ends.0.value(), ends.1.value());
+    if from.is_infinite() || to.is_infinite() {
+        return match infinity_as_written(lo, from) && infinity_as_written(hi, to) {
+            true => integrate_unbounded(f, slot, [ends.0, ends.1], slots),
+            false => S::undefined(),
+        };
+    }
     // map [-1, 1] onto [lo, hi]: t = mid + half·x
-    let (lo, hi) = (eval_node(lo, slots).real_bound(), eval_node(hi, slots).real_bound());
+    let (lo, hi) = ends;
     let two = S::constant(2.0);
     let (half, mid) = ((hi - lo) / two, (hi + lo) / two);
     let rule = &*GAUSS_LEGENDRE_64;
@@ -522,12 +555,65 @@ fn integrate<S: Scalar>(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut
     sum * half
 }
 
+/// The same with an infinite end, by a change of variable (`quadrature.rs`). `ends` holds an
+/// infinity; ∫ from ∞ to ∞ has no value.
+#[inline(never)]
+fn integrate_unbounded<S: Evaluate>(f: &Node, slot: usize, ends: [S; 2], slots: &mut [S]) -> S {
+    let [from, to] = [ends[0].value(), ends[1].value()];
+    if from.is_nan() || to.is_nan() || from == to {
+        return S::undefined();
+    }
+    let turned = from > to;
+    let [lo, hi] = if turned { [ends[1], ends[0]] } else { ends };
+    let (map, base) = match (lo.value().is_finite(), hi.value().is_finite()) {
+        (true, _) => (Unbounded::Above, lo),
+        (false, true) => (Unbounded::Below, hi),
+        (false, false) => (Unbounded::Line, S::constant(0.0)),
+    };
+    let rule = &*GAUSS_LEGENDRE_64;
+    let mut sum = S::constant(0.0);
+    for (x, w) in rule.nodes.iter().zip(&rule.weights) {
+        let (offset, jacobian) = map.at(*x);
+        slots[slot] = base + S::constant(offset);
+        let y = eval_node(f, slots);
+        // where f has died out, a huge jacobian is times nothing
+        if y.value() != 0.0 {
+            sum = sum + S::constant(*w * jacobian) * y;
+        }
+    }
+    if turned { -sum } else { sum }
+}
+
+/// Whether an infinite value of this bound means the range has no end: an infinity written as
+/// one, moved or turned by + − ×. `1/0` and `ln(0)` come out infinite too, and are poles,
+/// where the integral stays undefined. A finite value passes too.
+pub(super) fn infinity_as_written(bound: &Node, value: f64) -> bool {
+    value.is_finite() || written(bound)
+}
+
+fn written(bound: &Node) -> bool {
+    match bound {
+        Node::Const(_) | Node::Slot(_) => true,
+        Node::Neg(a) => written(a),
+        Node::Bin(BinOp::Add | BinOp::Sub | BinOp::Mul, a, b) => written(a) && written(b),
+        Node::Bin(BinOp::Div | BinOp::Pow, _, _)
+        | Node::I
+        | Node::Call(..)
+        | Node::Call2(..)
+        | Node::Integrate { .. }
+        | Node::RootSum(_)
+        | Node::Sum { .. }
+        | Node::Piecewise { .. }
+        | Node::Guarded(..) => false,
+    }
+}
+
 /// The terms of f for n from ⌊lo⌋ to ⌊hi⌋, added (or multiplied). Undefined for more than
 /// `MAX_SUM_TERMS` terms, or a NaN bound. With dual numbers the terms carry their derivatives
 /// (the bounds' own are dropped: they're steps). Out of `eval_node`'s frame.
 #[inline(never)]
-fn eval_sum<S: Scalar>(kind: SumKind, f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [S]) -> S {
-    let (lo, hi) = (eval_node(lo, slots).value(), eval_node(hi, slots).value());
+fn eval_sum<S: Evaluate>(kind: SumKind, f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [S]) -> S {
+    let (lo, hi) = (whole_bound(lo, slots), whole_bound(hi, slots));
     let Some(count) = term_count(lo, hi).filter(|n| *n <= MAX_SUM_TERMS as f64) else {
         return S::undefined();
     };
@@ -544,9 +630,16 @@ fn eval_sum<S: Scalar>(kind: SumKind, f: &Node, slot: usize, lo: &Node, hi: &Nod
     total
 }
 
+/// A sum's bound or a whole-number check's value, whose floor is what counts.
+fn whole_bound<S: Evaluate>(bound: &Node, slots: &mut [S]) -> f64 {
+    let v = eval_node(bound, slots);
+    v.compared(v.value().round(), slots);
+    v.value()
+}
+
 /// The first piece whose check passes, its value; else the otherwise; else undefined.
 #[inline(never)]
-fn eval_piecewise<S: Scalar>(pieces: &[(Check, Node)], otherwise: Option<&Node>, slots: &mut [S]) -> S {
+fn eval_piecewise<S: Evaluate>(pieces: &[(Check, Node)], otherwise: Option<&Node>, slots: &mut [S]) -> S {
     for (check, value) in pieces {
         if passes(check, slots) {
             return eval_node(value, slots);
@@ -557,26 +650,46 @@ fn eval_piecewise<S: Scalar>(pieces: &[(Check, Node)], otherwise: Option<&Node>,
 
 /// Whether a condition holds at the point: a number not 0, a number at all, or every
 /// comparison of the chain (NaN fails them all). Checked on the plain numbers.
-fn passes<S: Scalar>(check: &Check, slots: &mut [S]) -> bool {
+fn passes<S: Evaluate>(check: &Check, slots: &mut [S]) -> bool {
     match check {
-        Check::NonZero(e) => eval_node(e, slots).is_nonzero(),
+        Check::NonZero(e) => {
+            let v = eval_node(e, slots);
+            v.compared(0.0, slots);
+            v.is_nonzero()
+        }
         Check::Defined(e) => eval_node(e, slots).is_defined(),
         Check::Integer(e) => {
-            let v = eval_node(e, slots).value();
+            let v = whole_bound(e, slots);
             v.is_finite() && v == v.trunc()
         }
         Check::NotInteger(e) => {
-            let v = eval_node(e, slots).value();
+            let v = whole_bound(e, slots);
             v.is_finite() && v != v.trunc()
         }
         Check::Compare(sides, ops) => {
-            let values: Vec<f64> = sides.iter().map(|e| eval_node(e, slots).value()).collect();
-            values.windows(2).zip(ops).all(|(pair, op)| op.holds(pair[0], pair[1]))
+            let values: Vec<S> = sides.iter().map(|e| eval_node(e, slots)).collect();
+            for pair in values.windows(2) {
+                (pair[0] - pair[1]).compared(0.0, slots);
+            }
+            values.windows(2).zip(ops).all(|(pair, op)| op.holds(pair[0].value(), pair[1].value()))
         }
     }
 }
 
 fn node_cost(node: &Node) -> f64 {
+    cost_with(node, NODE_COUNT as f64)
+}
+
+/// What one sample of an integrand costs the adaptive rule: its nodes, an integral inside
+/// counting none of its samples (it counts its own).
+pub(super) fn work_per_sample(f: &Node) -> f64 {
+    cost_with(f, 0.0)
+}
+
+/// The nodes one evaluation visits, an integral's integrand `samples` times.
+fn cost_with(node: &Node, samples: f64) -> f64 {
+    let node_cost = |n: &Node| cost_with(n, samples);
+    let check_cost = |c: &Check| check_cost(c, samples);
     match node {
         Node::Const(_) | Node::I | Node::Slot(_) => 1.0,
         Node::Neg(a) | Node::Call(_, a) => 1.0 + node_cost(a),
@@ -586,9 +699,7 @@ fn node_cost(node: &Node) -> f64 {
         Node::Bin(_, a, b) | Node::Call2(Func2::Min | Func2::Max | Func2::Beta, a, b) => {
             1.0 + node_cost(a) + node_cost(b)
         }
-        Node::Integrate { f, lo, hi, .. } => {
-            1.0 + node_cost(lo) + node_cost(hi) + NODE_COUNT as f64 * node_cost(f)
-        }
+        Node::Integrate { f, lo, hi, .. } => 1.0 + node_cost(lo) + node_cost(hi) + samples * node_cost(f),
         Node::RootSum(sum) => {
             root_sum_cost(&sum.sum) + sum.atoms.iter().map(|a| node_cost(&a.node)).sum::<f64>()
         }
@@ -607,10 +718,38 @@ fn node_cost(node: &Node) -> f64 {
     }
 }
 
-fn check_cost(check: &Check) -> f64 {
+/// Whether there is an integral anywhere in the tree.
+pub(super) fn integral_within(node: &Node) -> bool {
+    match node {
+        Node::Integrate { .. } => true,
+        Node::Const(_) | Node::I | Node::Slot(_) => false,
+        Node::Neg(a) | Node::Call(_, a) => integral_within(a),
+        Node::Bin(_, a, b) | Node::Call2(_, a, b) => integral_within(a) || integral_within(b),
+        Node::RootSum(sum) => sum.atoms.iter().any(|a| integral_within(&a.node)),
+        Node::Sum { f, lo, hi, .. } => integral_within(f) || integral_within(lo) || integral_within(hi),
+        Node::Piecewise { pieces, otherwise } => {
+            pieces.iter().any(|(check, value)| check_integral(check) || integral_within(value))
+                || otherwise.as_deref().is_some_and(integral_within)
+        }
+        Node::Guarded(value, checks) => integral_within(value) || checks.iter().any(check_integral),
+    }
+}
+
+fn check_integral(check: &Check) -> bool {
     match check {
-        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) | Check::NotInteger(e) => node_cost(e),
-        Check::Compare(sides, _) => sides.iter().map(node_cost).sum(),
+        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) | Check::NotInteger(e) => {
+            integral_within(e)
+        }
+        Check::Compare(sides, _) => sides.iter().any(integral_within),
+    }
+}
+
+fn check_cost(check: &Check, samples: f64) -> f64 {
+    match check {
+        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) | Check::NotInteger(e) => {
+            cost_with(e, samples)
+        }
+        Check::Compare(sides, _) => sides.iter().map(|side| cost_with(side, samples)).sum(),
     }
 }
 
@@ -685,7 +824,7 @@ struct AtomNode {
     slot_count: usize,
 }
 
-fn eval_compiled_root_sum<S: Scalar>(compiled: &CompiledRootSum, slots: &mut [S]) -> S {
+fn eval_compiled_root_sum<S: Evaluate>(compiled: &CompiledRootSum, slots: &mut [S]) -> S {
     let values: Vec<S> = compiled
         .atoms
         .iter()
@@ -697,7 +836,7 @@ fn eval_compiled_root_sum<S: Scalar>(compiled: &CompiledRootSum, slots: &mut [S]
         .collect();
     if S::ROOT_SUMS_OF_REALS_ONLY {
         let reals = |values: &[S]| values.iter().map(|v| v.value()).collect::<Vec<f64>>();
-        return S::constant(eval_root_sum(&compiled.sum, &reals(slots), &reals(&values)));
+        return S::root_sum(eval_root_sum(&compiled.sum, &reals(slots), &reals(&values)));
     }
     eval_root_sum(&compiled.sum, slots, &values)
 }

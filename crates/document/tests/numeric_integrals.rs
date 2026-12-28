@@ -1,0 +1,147 @@
+//! `show` of a value with a numeric integral in it: only the digits its error supports,
+//! marked `≈`, or "can't tell" with why (mathcore's analysis.md).
+
+use document::{Document, format_g, vector_rows::show};
+use proptest::prelude::*;
+
+fn said(text: &str) -> String {
+    let out = show(&Document::default(), text);
+    out.messages[0].text.clone()
+}
+
+fn value(text: &str) -> String {
+    show(&Document::default(), text).value.unwrap_or_else(|| panic!("show {text}"))
+}
+
+#[test]
+fn wrong_digits_of_the_fixed_rule_are_gone() {
+    for (integral, shown) in [
+        ("integrate(e^(-t^2), t, 0, 1000)", "≈ 0.8862269255"),
+        ("integrate(sin(t^2), t, 0, 50)", "≈ 0.6190601187"),
+        ("integrate(abs(t), t, -1, 2)", "≈ 2.5"),
+    ] {
+        assert_eq!(said(integral), format!("{integral} {shown}"));
+    }
+}
+
+#[test]
+fn only_the_supported_digits_are_printed() {
+    assert_eq!(value("integrate(abs(sin(t)), t, 0, 1000)"), "≈ 636.4");
+    assert_eq!(value("integrate(1/sqrt(abs(t - 0.3)), t, 0, 1)"), "≈ 2.7688");
+    assert_eq!(value("2*integrate(e^(-t^2), t, 0, 1) + 1"), "≈ 2.493648266");
+    assert_eq!(value("integrate(sin(t)*e^(t^4), t, -1, 1)"), "≈ 0");
+    assert_eq!(value("integrate(e^(i*t^2), t, 0, 1)"), "≈ 0.9045242379 + 0.3102683017*i");
+    assert_eq!(value("integrate(sqrt(-abs(t) + 0*i), t, 0, 1)"), "≈ 0.6666666667*i");
+}
+
+#[test]
+fn an_unsettled_integral_is_never_a_number() {
+    let text = "integrate(abs(1/t), t, -1, 1)";
+    let why = "can't tell: the numeric integral doesn't settle: its error stays large near 0";
+    assert_eq!(value(text), why);
+    assert_eq!(said(text), format!("{text}: {why}"));
+    for text in [
+        "integrate(1/t, t, -1, 1)",
+        "integrate(1/abs(t - 0.3), t, 0, 1)",
+        "10^18*integrate(sin(t)*e^(t^4), t, -1, 1)",
+        "floor(integrate(abs(t), t, -1, 1))",
+        "1/(integrate(e^(-t^2), t, 0, 1) - integrate(e^(-t^2), t, 0, 1))",
+    ] {
+        let shown = value(text);
+        assert!(shown.starts_with("can't tell: "), "{text}: {shown}");
+    }
+}
+
+#[test]
+fn a_shaped_value_marks_each_numeric_part() {
+    assert_eq!(value("(integrate(abs(t), t, -1, 2), 3)"), "(≈ 2.5, 3)");
+}
+
+#[test]
+fn values_with_no_numeric_integral_print_as_before() {
+    assert_eq!(value("integrate(t^2, t, 0, 3)"), "9");
+    assert_eq!(said("sin(1) + 2"), "sin(1) + 2 = 2.841470985");
+}
+
+/// Whether every digit of `shown` (`≈ 1.25`) is a digit of `exact`, itself known to within
+/// `slack` of rounding.
+fn every_digit_is_right(shown: &str, exact: f64, slack: f64) -> bool {
+    let text = shown.strip_prefix("≈ ").expect("marked approximate");
+    if text == "0" {
+        return exact.abs() <= 1e-9;
+    }
+    let mantissa = text.split('e').next().expect("a number");
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let digits = digits.trim_start_matches('0').len().max(1);
+    // trailing zeros are trimmed, and a whole number's aren't digits dropped: the exact
+    // value rounded to as many digits, or to more that trim to the same text
+    [exact - slack, exact, exact + slack].iter().any(|x| (digits..=10).any(|d| format_g(*x, d) == text))
+}
+
+/// An integral the CAS has no closed form for, its exact value, and the size of the terms
+/// that value is the difference of.
+fn known() -> impl Strategy<Value = (String, f64, f64)> {
+    let tenth = |lo: i32, hi: i32| (lo..hi).prop_map(|n| f64::from(n) / 10.0);
+    let bounds = (tenth(-60, 60), tenth(1, 600)).prop_map(|(a, w)| (a, a + w));
+    let c = tenth(-50, 50).prop_map(|c| c + 0.013);
+    prop_oneof![
+        // a kink
+        (bounds.clone(), c.clone()).prop_map(|((a, b), c)| {
+            let half = |x: f64| 0.5 * (x - c) * (x - c).abs();
+            (
+                format!("integrate(abs(t - {c}), t, {a}, {b})"),
+                half(b) - half(a),
+                half(b).abs() + half(a).abs(),
+            )
+        }),
+        // a jump
+        (bounds.clone(), c.clone()).prop_map(|((a, b), c)| {
+            let at = |x: f64| (x - c).abs();
+            (format!("integrate(sign(t - {c}), t, {a}, {b})*abs(1)"), at(b) - at(a), at(b) + at(a))
+        }),
+        // an integrable singularity
+        (bounds.clone(), c.clone()).prop_map(|((a, b), c)| {
+            let at = |x: f64| 2.0 * (x - c).abs().sqrt() * (x - c).signum();
+            (
+                format!("integrate(1/sqrt(abs(t - {c})), t, {a}, {b})"),
+                at(b) - at(a),
+                at(b).abs() + at(a).abs(),
+            )
+        }),
+        // a narrow peak in a wide range
+        (1..400i32, -900..900i32).prop_map(|(k, m)| {
+            let (k, m) = (f64::from(k) / 100.0, f64::from(m));
+            let exact = (std::f64::consts::PI / k).sqrt();
+            (format!("integrate(e^(-{k}*(t - {m})^2), t, -1000, 1000)"), exact, exact)
+        }),
+        // a narrow Lorentzian
+        (bounds.clone(), c, 1..2000i32).prop_map(|((a, b), c, w)| {
+            let w = f64::from(w) / 1000.0;
+            let at = |x: f64| ((x - c) / w).atan() / w;
+            let f = format!("integrate(abs(1/((t - {c})^2 + {})), t, {a}, {b})", w * w);
+            (f, at(b) - at(a), at(b).abs() + at(a).abs())
+        }),
+        // oscillation and kinks
+        (1..400i32, 1..600i32).prop_map(|(k, l)| {
+            let (k, l) = (f64::from(k) / 10.0, f64::from(l) / 10.0);
+            let turns = (k * l / std::f64::consts::PI).floor();
+            let rest = k * l - turns * std::f64::consts::PI;
+            let exact = (2.0 * turns + 1.0 - rest.cos()) / k;
+            (format!("integrate(abs(sin({k}*t)), t, 0, {l})"), exact, exact + 1.0 / k)
+        }),
+    ]
+}
+
+proptest! {
+    #[test]
+    fn every_printed_digit_of_a_known_integral_is_right((text, exact, size) in known(), times in 1..4i32) {
+        // the closed form's own rounding, and that of the constants in the text
+        let slack = 1e-13 * size * f64::from(times);
+        let text = format!("{times}*{text}");
+        let shown = value(&text);
+        if !shown.starts_with("can't tell: ") {
+            let exact = exact * f64::from(times);
+            prop_assert!(every_digit_is_right(&shown, exact, slack), "{text}: {shown}, exactly {exact}");
+        }
+    }
+}

@@ -4,7 +4,7 @@ use super::*;
 use crate::lang::expr::Func;
 
 /// How many variants `Cause` has: `number`'s arms.
-const VARIANTS: usize = 78;
+const VARIANTS: usize = 79;
 
 /// Each variant's own number. A new one doesn't compile until it has an arm here.
 fn number(cause: &Cause) -> usize {
@@ -33,7 +33,7 @@ fn number(cause: &Cause) -> usize {
         ResultantsNeedPolynomials SharedFactor TooManyCandidates TooManyEquations TooManyCases
         FewerEquations NoEquationSolves NoPairSolved FamilyInsideEquation FamilyHoldsSometimes
         NoPlainRoots TooManyPoints TooManyCriticalPoints DefinednessUndecided CurveTestFails
-        SecondDerivativeTestFails CurveOfExtrema CurveOfCriticalPoints
+        SecondDerivativeTestFails CurveOfExtrema CurveOfCriticalPoints NumericIntegral
     )
 }
 
@@ -48,6 +48,12 @@ fn examples() -> Vec<Cause> {
         Cause::ZeroTest(ZeroTest::Schanuel),
         Cause::ZeroTest(ZeroTest::NotBuilt),
         Cause::NumbersNotExact,
+        Cause::NumericIntegral(IntegralStop::Undefined(0.5)),
+        Cause::NumericIntegral(IntegralStop::NotSettling(0.0)),
+        Cause::NumericIntegral(IntegralStop::TooCostly),
+        Cause::NumericIntegral(IntegralStop::AllZero),
+        Cause::NumericIntegral(IntegralStop::Undecided),
+        Cause::NumericIntegral(IntegralStop::NoDigits),
         Cause::Error(Box::new(MathError::new("too deep"))),
         Cause::NoExactMethod(x()),
         Cause::NotSolvedExactly(vec![*x(), *x()].into()),

@@ -250,3 +250,50 @@ wanted); `SumKind::Product`'s own closed forms (Γ-function style) are untouched
   in it for restrictions (`y = {x < 0: -x, x} {x > -2}`), and `split_tuple` (ODE and parametric
   tuples) doesn't split at commas inside braces. A line that is a piecewise function alone
   works; the document's own reading of lines with `{` (reading.rs) was not checked.
+
+## Numeric integrals that know their error, as built (2026-12-27)
+
+The user's decisions: `show` prints only the digits the numeric integral supports, marked
+`≈`; an integral that doesn't settle is "can't tell", never a number; plots keep the fixed
+64-node rule, so sliders stay fast. Before this, `show` printed ten digits of the fixed rule
+whether or not they were right: ∫₀¹⁰⁰⁰ e^(−t²) came out 0.8630713199 (it is 0.8862269255),
+∫₀⁵⁰ sin(t²) 3.182271338 (0.6190601187), ∫₋₁² |t| 2.500392582 (2.5).
+
+**The estimate is not a proof.** It is `Verdict::approximate` (`Rigour::Estimated`). No rule
+that samples can see a feature narrower than the gaps between its samples when something
+smooth lies under it.
+
+- **The rule** (`numeric/adaptive.rs`): Gauss–Kronrod 7/15 on pieces halved where the error
+  is. Chosen over adaptive Simpson (low order), Lobatto (samples the ends, where integrable
+  singularities are) and tanh-sinh (poor at interior jumps and kinks).
+  A piece's error is the largest of: 50·|K15 − G7|; 100 × its whole variation where the
+  highest polynomial degrees over the samples don't die out (|K15 − G7| alone is small by
+  accident for some kinks); the gap at an end × how far f there is from the polynomial
+  (a jump between an end and the first node is otherwise invisible); and rounding.
+- **Bounds.** At most 4000 pieces to an integral and 30 million node evaluations to a value.
+  First pieces: equal parts, 0, and every scale near 0, more of them for an integral that is
+  neither inside another nor around one.
+- **Settled** means an error of at most 1e-4 of the value, or 1e-10 of ∫|f| (a value that
+  cancels to 0). Else "can't tell": no value near a point, doesn't settle near a point, too
+  much work, or 0 at every point sampled.
+- **The whole expression** (`numeric/bounded.rs`): a third value type for `compile.rs`'s
+  evaluator, a value with a bound on its error (first-order for arithmetic; a function is
+  evaluated at both ends of its argument's error), over ℝ or ℂ. So rounding and
+  cancellation count, inside an integrand too, and so does an integral in a product, an
+  argument, a bound or another integral. A condition or a floor nearer its limit than the
+  error makes the value "can't tell".
+- **What is printed** (document's `actions/math.rs`): the most digits, at most ten, that both
+  ends of value ± error round to; `≈ 0` where not one is shared, the value is within its
+  error of 0 and the error is at most 1e-9. A value with no numeric integral prints as before
+  (a definite integral that `show` gets from an antiderivative is one of those).
+- **Infinite bounds**, in both rules, by a change of variable. Adaptive: t = a + (1 − x)/x,
+  infinity at x = 0 where floating point is finest. Fixed rule: the same over half lines, and
+  t = x/(1 − x²) over ℝ (64 nodes, about 1e-8 for a Gaussian). Only an infinity written as
+  one counts (a constant or an input, under + − ×): 1/0 and ln(0) stay poles.
+
+Found on the way, not fixed here (the CAS): `show integrate(floor(t), t, 0, 10.5)` prints
+`inf`, and `integrate(sign(t - 0.50001), t, -1, 2)` prints `nan`: the antiderivative has a /0.
+
+Not covered: the display column's six digits of a row's constant value (display.rs),
+`approx(…)` of an integral (work_out.rs) and a number defined by one (definitions/set.rs)
+still use the fixed rule and claim its digits.

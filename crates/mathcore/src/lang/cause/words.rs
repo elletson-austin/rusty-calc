@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-use super::{Cause, CurveShape, Part, UNLISTED_NON_REAL, ZeroTest};
+use super::{Cause, CurveShape, IntegralStop, Part, UNLISTED_NON_REAL, ZeroTest};
+use crate::lang::expr::format_number;
 
 /// The words of the refusal, as the user reads them.
 impl fmt::Display for Cause {
@@ -17,6 +18,7 @@ impl fmt::Display for Cause {
                 };
                 return write!(f, "whether this is zero: {why}");
             }
+            Cause::NumericIntegral(stop) => return integral_stop(*stop, f),
             Cause::NumbersNotExact => "solve needs exact numbers (numeric roots are for later)",
             Cause::Error(error) => &error.message,
             Cause::NoExactMethod(shown) => return write!(f, "solve can't solve {shown} = 0 exactly yet"),
@@ -220,4 +222,34 @@ impl fmt::Display for Listed<'_> {
         }
         Ok(())
     }
+}
+
+/// Why a numeric integral has no digit to offer.
+fn integral_stop(stop: IntegralStop, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let words = match stop {
+        IntegralStop::Undefined(at) => {
+            return write!(f, "the integrand has no finite value near {}", format_number(rounded(at)));
+        }
+        IntegralStop::NotSettling(at) => {
+            return write!(
+                f,
+                "the numeric integral doesn't settle: its error stays large near {}",
+                format_number(rounded(at))
+            );
+        }
+        IntegralStop::TooCostly => "the numeric integral takes too much work to settle",
+        IntegralStop::AllZero => {
+            "the integrand is 0 at every point sampled, which doesn't show that it is 0 everywhere"
+        }
+        IntegralStop::Undecided => {
+            "a condition or a bound is nearer its limit than the numeric integral's error"
+        }
+        IntegralStop::NoDigits => "the numeric error is as large as the value, so no digit of it is known",
+    };
+    f.write_str(words)
+}
+
+/// A place, to three digits: it says where to look, not what the value is.
+fn rounded(x: f64) -> f64 {
+    if x.abs() < 1e-12 { 0.0 } else { format!("{x:.2e}").parse().unwrap_or(x) }
 }

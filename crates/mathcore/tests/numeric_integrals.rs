@@ -1,0 +1,141 @@
+//! Numeric integrals that know their error (analysis.md): `estimate`, and infinite bounds in
+//! both rules.
+
+use mathcore::{Estimate, Expr, IntegralStop, Number, Verdict, compile, estimate, parse};
+
+const INF: f64 = f64::INFINITY;
+
+fn found(text: &str) -> Estimate {
+    match estimate(&parse(text).unwrap(), false).unwrap().expect("has an integral") {
+        Verdict::Found(found) => found.value,
+        other => panic!("{text}: {other:?}"),
+    }
+}
+
+/// Within its error of `exact`, which leaves `digits` digits.
+fn right(estimate: Estimate, exact: f64, digits: i32) {
+    let off = (estimate.value.re - exact).abs();
+    let ulps = 4.0 * f64::EPSILON * exact.abs();
+    assert!(off <= estimate.error + ulps, "{estimate:?} is {off} from {exact}");
+    assert!(estimate.error <= 10f64.powi(-digits) * exact.abs().max(1.0), "{estimate:?} for {exact}");
+}
+
+fn stop(text: &str) -> IntegralStop {
+    match estimate(&parse(text).unwrap(), false).unwrap().expect("has an integral") {
+        Verdict::CantTell(why) => match why.cause {
+            mathcore::Cause::NumericIntegral(stop) => stop,
+            other => panic!("{text}: {other}"),
+        },
+        other => panic!("{text}: {other:?}"),
+    }
+}
+
+fn number(x: f64) -> Box<Expr> {
+    Box::new(Expr::Num(Number::Approx(x)))
+}
+
+/// ∫ of `f` (in t) from `lo` to `hi`, which may be infinite.
+fn over(f: &str, lo: f64, hi: f64) -> Expr {
+    let Expr::Integrate { f, var, .. } = parse(&format!("integrate({f}, t, 0, 1)")).unwrap() else {
+        panic!("an integral");
+    };
+    Expr::Integrate { f, var, lo: number(lo), hi: number(hi) }
+}
+
+#[test]
+fn no_integral_means_no_estimate() {
+    assert!(estimate(&parse("sin(1) + 2").unwrap(), false).unwrap().is_none());
+    assert!(estimate(&parse("sum(n, n, 1, 3)").unwrap(), false).unwrap().is_none());
+}
+
+#[test]
+fn the_error_is_carried_through_the_expression() {
+    let i = 0.746_824_132_812_427; // ∫₀¹ e^(−t²)
+    let base = "integrate(e^(-t^2), t, 0, 1)";
+    right(found(base), i, 11);
+    right(found(&format!("2*{base} + 1")), 2.0 * i + 1.0, 11);
+    right(found(&format!("{base}*{base}")), i * i, 11);
+    right(found(&format!("sin({base})")), i.sin(), 11);
+    right(found(&format!("1/{base}^2")), 1.0 / (i * i), 11);
+    right(found("integrate(t, t, 0, integrate(abs(t), t, -1, 1))"), 0.5, 11);
+    right(found("integrate(integrate(abs(s - t), s, 0, 1), t, 0, 1)"), 1.0 / 3.0, 9);
+    right(found("integrate(integrate(integrate(abs(s*t*u), s, 0, 1), t, 0, 1), u, 0, 1)"), 0.125, 9);
+}
+
+#[test]
+fn cancelling_digits_are_lost_and_said_to_be() {
+    let base = "integrate(e^(-t^2), t, 0, 1)";
+    let big = found(&format!("10^15*{base} - 10^15*{base} + 1"));
+    assert!(big.error > 0.1, "{big:?}");
+    // cancellation inside the integrand
+    let inside = found("integrate(10^12 + sin(t) - 10^12, t, 0, 1)");
+    assert!(inside.error > 1e-5, "{inside:?}");
+    right(inside, 1.0 - 1f64.cos(), 2);
+}
+
+#[test]
+fn a_condition_nearer_than_the_error_is_undecided() {
+    // ∫₋₁¹ |t| is 1, to within its error: which side of 1 isn't known
+    let base = "integrate(abs(t), t, -1, 1)";
+    assert_eq!(stop(&format!("piecewise({base} < 1: 2, 3)")), IntegralStop::Undecided);
+    right(found(&format!("piecewise({base} < 2: 2, 3)")), 2.0, 12);
+}
+
+#[test]
+fn an_integral_that_does_not_settle_stops_the_whole_value() {
+    assert!(matches!(stop("integrate(1/t, t, -1, 1)"), IntegralStop::NotSettling(at) if at.abs() < 1e-6));
+    assert!(matches!(stop("2 + 0*integrate(abs(1/t), t, -1, 1)"), IntegralStop::NotSettling(_)));
+    assert!(matches!(stop("integrate(integrate(1/s, s, -t, t), t, 1, 2)"), IntegralStop::NotSettling(_)));
+    assert!(matches!(stop("integrate(sqrt(t), t, -1, 1)"), IntegralStop::Undefined(_)));
+    assert_eq!(stop("integrate(0*floor(t), t, 0, 1)"), IntegralStop::AllZero);
+    assert_eq!(stop("integrate(sin(1000000000*abs(t)), t, 0, 1)"), IntegralStop::TooCostly);
+}
+
+#[test]
+fn infinite_bounds_in_the_adaptive_rule() {
+    let pi = std::f64::consts::PI;
+    let at = |e: &Expr| match estimate(e, false).unwrap().unwrap() {
+        Verdict::Found(found) => found.value,
+        other => panic!("{e}: {other:?}"),
+    };
+    right(at(&over("e^(-t^2)", -INF, INF)), pi.sqrt(), 11);
+    right(at(&over("e^(-t^2)", 0.0, INF)), 0.5 * pi.sqrt(), 11);
+    right(at(&over("e^(-t^2)", -INF, 0.0)), 0.5 * pi.sqrt(), 11);
+    right(at(&over("e^(-t^2)", INF, 0.0)), -0.5 * pi.sqrt(), 11);
+    right(at(&over("e^(-(t - 700)^2)", -INF, INF)), pi.sqrt(), 11);
+    right(at(&over("1/(1 + t^2)", -INF, INF)), pi, 11);
+    right(at(&over("t^(-1.5)", 1.0, INF)), 2.0, 7);
+    right(at(&over("e^(-t)/sqrt(t)", 0.0, INF)), pi.sqrt(), 8);
+    for diverges in [over("1/t", 1.0, INF), over("1", 0.0, INF), over("sin(t)", 0.0, INF)] {
+        let answer = estimate(&diverges, false).unwrap().unwrap();
+        assert!(matches!(answer, Verdict::CantTell(_)), "{diverges}: {answer:?}");
+    }
+}
+
+#[test]
+fn infinite_bounds_in_the_fixed_rule() {
+    let pi = std::f64::consts::PI;
+    let f = compile(&parse("integrate(e^(-t^2/4), t, a, b)").unwrap(), &["a", "b"]).unwrap();
+    for (a, b, exact) in [
+        (0.0, INF, pi.sqrt()),
+        (-INF, 0.0, pi.sqrt()),
+        (-INF, INF, 2.0 * pi.sqrt()),
+        (INF, -INF, -2.0 * pi.sqrt()),
+    ] {
+        let value = f.eval(&[a, b]);
+        assert!((value - exact).abs() < 1e-7, "[{a}, {b}]: {value} for {exact}");
+    }
+    assert!(f.eval(&[INF, INF]).is_nan());
+    assert!(f.eval(&[f64::NAN, INF]).is_nan());
+    // a moving finite end keeps Leibniz's rule: d/da ∫ₐ^∞ = −f(a)
+    let (_, slope) = f.eval_jvp(&[1.0, INF], &[1.0, 0.0]);
+    assert!((slope + (-0.25f64).exp()).abs() < 1e-6, "{slope}");
+}
+
+#[test]
+fn a_pole_as_a_bound_is_not_infinity() {
+    for bound in ["1/0", "-ln(0)", "1/x"] {
+        let f = compile(&parse(&format!("integrate(e^(-t), t, 0, {bound})")).unwrap(), &["x"]).unwrap();
+        assert!(f.eval(&[0.0]).is_nan(), "{bound}: {}", f.eval(&[0.0]));
+    }
+}
