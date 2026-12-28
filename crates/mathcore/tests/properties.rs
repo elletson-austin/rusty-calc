@@ -7142,3 +7142,69 @@ proptest_divided! { 8;
         prop_assert!(answer.contains("every x"), "{}: {}", text, answer);
     }
 }
+
+// Intervals beside roots (c4-solving.md, "Round 35's solve"): sums of absolute values of
+// lines, alone or times a line, against a dense scan of the equation.
+
+proptest! {
+    #[test]
+    fn absolute_values_list_every_solution_once(
+        bends in prop::collection::vec((prop::sample::select(vec![-2i64, -1, 1, 2]), -6i64..7), 1..4),
+        slope in -4i64..5,
+        constant in -8i64..9,
+        factor in prop::option::of(-6i64..7),
+    ) {
+        // every bend and the factor's root are halves, so each lies on the scan's grid
+        let mut sum = format!("{slope}*x + ({constant})/2");
+        for (c, r) in &bends {
+            sum = format!("{sum} + ({c})*abs(x - ({r})/2)");
+        }
+        let text = match factor {
+            Some(s) => format!("({sum})*(x - ({s})/2)"),
+            None => sum,
+        };
+        let f = parse(&text).unwrap();
+        let answer = solve_equation(&f, &Expr::int(0), "x");
+        prop_assert!(!matches!(answer, Ok(mathcore::Verdict::CantTell(_))), "{}: {:?}", text, answer);
+        let found = common::solutions(answer, "x");
+        let value = |x: f64| {
+            let linear = slope as f64 * x + constant as f64 / 2.0;
+            let sum: f64 = bends.iter().map(|&(c, r)| c as f64 * (x - r as f64 / 2.0).abs()).sum();
+            let factor = factor.map_or(1.0, |s| x - s as f64 / 2.0);
+            (linear + sum) * factor
+        };
+        let zero = |x: f64| value(x).abs() < 1e-9;
+        let number = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
+        let roots: Vec<f64> = found.roots.iter().map(number).collect();
+        let spans = common::span_values(&found);
+        // how many times the answer says x
+        let said = |x: f64| {
+            if found.everything.is_some() {
+                return 1;
+            }
+            let in_span = found.intervals.iter().zip(&spans).filter(|(span, (lo, hi))| {
+                let at = |end: &Option<mathcore::End>, v: f64| {
+                    (x - v).abs() < 1e-9 && end.as_ref().is_some_and(|e| e.included)
+                };
+                (lo + 1e-9 < x && x < hi - 1e-9) || at(&span.lo, *lo) || at(&span.hi, *hi)
+            });
+            in_span.count() + roots.iter().filter(|r| (**r - x).abs() < 1e-9).count()
+        };
+        // twelfths hold every end and every root with a slope up to 4, and more between
+        let points = (-1200..=1200).map(|k| f64::from(k) / 60.0).chain(roots.iter().copied());
+        for x in points {
+            prop_assert_eq!(said(x), usize::from(zero(x)), "{}: {} at {}", text, found, x);
+        }
+        // a root off the grid shows as a change of sign
+        for k in -1200..1200 {
+            let (a, b) = (f64::from(k) / 60.0, f64::from(k + 1) / 60.0);
+            if value(a) * value(b) < 0.0 && !zero(a) && !zero(b) {
+                prop_assert!(roots.iter().any(|r| a < *r && *r < b), "{}: {} misses one by {}", text, found, a);
+            }
+        }
+        // left to right, none touching another or holding a root
+        for pair in spans.windows(2) {
+            prop_assert!(pair[0].1 <= pair[1].0, "{}: {}", text, found);
+        }
+    }
+}

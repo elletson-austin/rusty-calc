@@ -970,8 +970,6 @@ fn logs_gathered_and_absolute_values_split_by_sign() {
         assert!(refused(args).contains("exactly yet"), "{args}");
     }
     assert_eq!(said("a*abs(x) = a, x"), "x = -1 {a ≠ 0} or x = 1 {a ≠ 0}; for a = 0: every x");
-    // every x between 0 and 2, which no list says: nothing is claimed
-    assert!(refused("abs(x) + abs(x - 2) = 2, x").contains("exactly yet"));
 }
 
 #[test]
@@ -1167,4 +1165,39 @@ fn a_range_end_that_cant_be_ordered_keeps_the_braces_or_claims_nothing() {
         answered(&format!("(abs(x) - x)*(x + 2) = 0, x, -3, {HIDDEN_ZERO}")),
         "can't tell: the range's ends aren't numbers that can be proven with"
     );
+}
+
+#[test]
+fn several_absolute_values_list_intervals_beside_roots() {
+    for (args, answer) in [
+        ("abs(x) + abs(x - 1) = 1, x", "0 ≤ x ≤ 1"),
+        ("abs(x) + abs(x - 2) = 2, x", "0 ≤ x ≤ 2"),
+        ("(abs(x) + abs(x - 1) - 1)*(x - 3) = 0, x", "0 ≤ x ≤ 1 or x = 3"),
+        ("(abs(x) - x)*(x + 2) = 0, x", "x = -2 or x ≥ 0"),
+        // the root closes its end
+        ("abs(x - 1) = 1 - x, x", "x ≤ 1"),
+        ("(x + 3)*(abs(x) - x) = 0, x", "x = -3 or x ≥ 0"),
+        ("(abs(x) - x)*(x - 2) = 0, x", "x ≥ 0"),
+        ("abs(x - 1) + abs(x + 1) = 2*abs(x), x", "x ≤ -1 or x ≥ 1"),
+        ("(x - abs(x))*(x + abs(x)) = 0, x", "every x"),
+        ("abs(x)*(abs(x - 1) - x + 1) = 0, x", "x = 0 or x ≥ 1"),
+        ("(abs(x) - x)*(x^2 - 2) = 0, x", "x = -sqrt(2) or x ≥ 0"),
+        ("(abs(x) - x)*ln(x + 2) = 0, x", "x = -1 or x ≥ 0"),
+        ("(abs(x) - x)*(x^2 + 1) = 0, x", "x ≥ 0"),
+        ("(abs(x) + abs(x - 1) - 1)*(x - 3) = 0, x, 1/2, 4", "0.5 ≤ x ≤ 1 or x = 3"),
+    ] {
+        assert_eq!(answered(args), answer, "solve({args})");
+    }
+    // with a letter, a family or a hole, no list says it
+    for args in
+        ["(abs(x) - x)*(x - a) = 0, x", "(abs(x) - x)*sin(x) = 0, x", "(abs(x) - x)*(x + 2)/(x - 5) = 0, x"]
+    {
+        assert!(answered(args).contains("exactly yet"), "solve({args})");
+    }
+    // one choice alone under a hole stays "every x" under its conditions
+    assert_eq!(answered("(abs(x) - x)/(x - 5) = 0, x"), "every x {x - 5 ≠ 0}{x ≥ 0}");
+    let found = solve("(abs(x) + abs(x - 1) - 1)*(x - 3) = 0, x").unwrap();
+    let end = |n: i64| Some(mathcore::End { at: Expr::int(n), included: true });
+    assert_eq!(found.intervals, [mathcore::Span { lo: end(0), hi: end(1) }]);
+    assert_eq!(found.roots, [Expr::int(3)]);
 }

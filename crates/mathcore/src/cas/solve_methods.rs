@@ -339,12 +339,32 @@ fn by_signs(top: &Canon, x: &str, conditions: &[Condition]) -> Stopped<Option<So
     if everywhere.len() == choices {
         solutions.roots.clear();
         solutions.every(conditions.to_vec());
-    } else if everywhere.len() == 1 && solutions.roots.is_empty() {
-        solutions.every(everywhere.remove(0));
     } else if !everywhere.is_empty() {
-        return Ok(None);
+        // each such choice is the span where its signs hold, when those are lines
+        let lines = arguments.iter().all(|u| is_line(u, x));
+        let spans: Option<Vec<_>> =
+            everywhere.iter().map(|checks| if lines { span_of(checks, x) } else { None }).collect();
+        match spans {
+            Some(spans) => {
+                solutions.intervals = spans.into_iter().flatten().collect();
+                return Ok(solutions.settle().map(|()| solutions));
+            }
+            // else one such choice alone is "every x" under its signs
+            None if everywhere.len() == 1 && solutions.roots.is_empty() => {
+                solutions.everything = everywhere.pop();
+            }
+            None => return Ok(None),
+        }
     }
     Ok(Some(solutions))
+}
+
+/// Whether u is a·x + b with fractions a ≠ 0 and b.
+fn is_line(u: &Expr, x: &str) -> bool {
+    let line = Canon::of(&Expr::var(x))
+        .zip(Canon::of(u))
+        .and_then(|(unknown, u)| coefficients_of(&u, &unknown, x).ok().flatten());
+    line.is_some_and(|c| c.len() == 2 && c.iter().all(|c| c.exact_number().is_some()))
 }
 
 /// A sum whose terms with x all rise, or all fall, crosses 0 once at most; a root found
