@@ -96,6 +96,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
    - what was built, with example inputs and outputs
    - the choices it made
    - each gate's result, with test counts
+   - send the report with `SendMessage` to "main" (round 32)
    - for a change to `integrate`, `solve` or `simplify`: the time old against new, on random
      inputs, the unanswered ones too (round 31: the improper integrals passed every test and
      made the unanswered ones 12 times slower; only the coordinator's comparison showed it)
@@ -173,6 +174,9 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
 - An append-only conflict that git interleaved line by line: don't untangle it. Take our whole
   file and add the lines theirs appended to the base (a ten-line script: `git show
   <base>:f`, `git show <theirs>:f`), then compare the number of tests with the sum (round 30).
+- A branch that solves more turns another's tests into tests of nothing: round 32's exact
+  integrals answered 12 of the numeric rule's cases before the rule was reached. A test of a
+  fallback asserts that it got there. Run the fast tier on the combination before anything else.
 - A probe that reports a wrong answer: check the probe first. In round 30 every false alarm was
   the probe's own (an ignored condition, a matrix that wasn't symmetric, a double root).
 - Changes to Canon, `simplify` or the words of refusals: compare old and new on random inputs

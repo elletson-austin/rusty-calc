@@ -7,16 +7,14 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-27)
 
-**Now:** round 32, started 2026-12-27 (its plan and the user's decisions: "Round 32" below):
-integrals with a singularity or a jump inside, and infinite bounds (N); numeric integrals
-that know their error (Q); `solve`'s range, complex constants and leftovers (S); the
-bifurcation diagram, then complex plots and a grid's button (BP). Most recent
-(2026-12-25, round 31): iterated maps and the Mandelbrot picture, complex constants with
-sliders, critical points and equilibria in the plane proven complete, integrals improper at an end.
+**Now:** between rounds. Most recent (2026-12-27, round 32): definite integrals split at the
+singularities and jumps inside, and `inf` as a bound; numeric integrals that print only the
+digits they know; `solve`'s range cuts exact answers, quadratics with complex numbers; the
+bifurcation diagram, domain coloring over a grid.
 What each front offers next, alphabetically (details under "Fronts"):
 
-- **C, the CAS:** most recent, what C4n left, and `eigen` of cubics (30; no quartic: the
-  user's call, 2026-12-24). Next: what they leave (Todos).
+- **C, the CAS:** most recent, `solve`'s range, complex constants, logs, |x| and sums of
+  exponentials (32; no quartic: the user's call, 2026-12-24). Next: what they leave (Todos).
 - **V, confidence** (opened 2026-12-23) → `confidence.md`: every answer checked, every
   non-answer giving a true reason. Most recent, V2: the plane's critical points and
   equilibria (31). Next: a domain's edge in the plane, three variables, roots on an edge.
@@ -24,36 +22,15 @@ What each front offers next, alphabetically (details under "Fronts"):
 - **G, GPU compute:** most recent, a map's picture (31). Next: candidates (surfaces,
   contours, M6d's ∫∫ on the GPU), measured first.
 - **O, organization:** O7/O8/O9 done; O8j tests through typeset (26). Next: O9b's weak areas.
-- **I, integration:** most recent, integrals improper at an end (31). Next: a singularity
-  inside the interval, then infinite bounds (needs a word for ∞).
+- **I, integration:** most recent, singularities inside, `inf`, the numeric rule's error (32).
+  Next: a faster continuity proof beside a pole; ∫₀^∞ sin(t)/t and other slow tails.
 - **R, the model:** most recent, matrix functions, shape from the call site (21). Next: none.
-- **S, course steps** (before next semester): most recent, complex constants and iterated
-  maps (31). Next: complex plots (`complex.md`, 8d), the bifurcation diagram (`maps.md`).
+- **S, course steps** (before next semester): most recent, the bifurcation diagram and domain
+  coloring (32). Next: `complex.md`'s modulus surfaces, if wanted.
 - **U, polish:** most recent, long answers wrap (26). Next: none planned.
 
 How the project got here, including earlier versions of this section:
 `docs/history.md`.
-
-## Round 32 (the plan, 2026-12-27)
-
-Four agents, merged in this order. B and P are one agent's, one after the other: both change
-`plot.rs`, `kind.rs`, `reading.rs` and `legend.rs`. If B runs long, P waits for round 33.
-
-| Agent | Task | Owns |
-|---|---|---|
-| S | a range given to an exactly solved equation; `x^2 = c` with a complex c; `ln(x) + ln(x + 1) = 0`, `abs(x) = x^2`, `2^x + 3^x = 5` | `solve_call.rs`, `cas/solve*`, `cas/isolate.rs`, `cas/one_function/`, `cas/words.rs` |
-| N | singularities and jumps strictly inside, `integrate(floor(t), t)`, then infinite bounds | `cas/integrate*`, `work_out.rs`, `lang/` (the one front changing `Expr`) |
-| Q | a numeric integral's error, and what `show` prints | `numeric/quadrature.rs`, `numeric/compile.rs`, document's `actions/math.rs` |
-| BP | the bifurcation diagram; then domain coloring over a grid, and the button that writes the view's ranges into a grid's corners | `maps/`, `definitions/grid.rs`, document's plots and reading, render, app |
-
-Decided by the user, 2026-12-27:
-- **`inf` is the word for infinity, and the only one** (not `infinity`, not `∞`). It's read only as
-  a bound of an integral for now; anywhere else it's an error that says so.
-- **`show` prints only the digits a numeric integral can support**, marked `≈`; one that doesn't
-  settle is "can't tell". Plots keep the fixed 64-point rule, so sliders stay fast.
-- **A run's first steps are left out by `skip`:** `from 0.5 steps 1000 skip 500`.
-- `tan(x)*(x^2 + 1) = 0` keeps x = ±i, without the guard that always holds. `a^x = 0` is "no
-  real solutions" only with `{a ≠ 0}` (0^x is 0 for x > 0).
 
 ## Fronts
 
@@ -94,7 +71,9 @@ details are.
   `cas/one_function/`, `factored.rs`, `composed.rs`, `join.rs`); `eigen` of a matrix of
   fractions takes cubics, its vectors found modulo the factor (`matrix/eigen/vectors.rs`,
   `vectors-matrices.md`); decimals beside long exact points, and a family's dots found
-  from the box (`critical-points.md`).
+  from the box (`critical-points.md`). Done 2026-12-27, round 32: a range cuts exact answers,
+  quadratics with complex numbers, logs gathered into one, |u| split by sign, a monotone
+  sum's one root ("Round 32's solve, as built").
   Next:
   a second level of cases (C4i done 2026-12-05, round 15: `cas/solve_cases.rs`, one level,
   at most 8 cases; equality guards are its cases; "C4i as built"). Done 2026-12-11, round
@@ -215,6 +194,11 @@ details are.
 - Done 2026-12-25, round 31: definite integrals improper at an end are exact, or proven to
   diverge, by the limit of the antiderivative (`cas/integrate/ends.rs`; "Improper at an
   end"); an integrand that divides by zero everywhere is an error.
+- Done 2026-12-27, round 32: a definite integral is split at the singularities and jumps
+  inside it (∫₋₁¹ 1/t diverges, ∫₋₁² |t| = 5/2), nothing is substituted where u′ = 0, and
+  `inf` / `-inf` are bounds, exact or proven to diverge (`c3-integration.md`, "Infinite
+  bounds, as built"). A numeric integral knows its error: `show` prints the digits it
+  supports, or "can't tell" (`analysis.md`, "Numeric integrals that know their error").
 - Touches: mathcore (cas/integrate.rs, cas/trig_integrals.rs, work_out.rs, cas/canon.rs; I3: exact/, cas/poly.rs,
   a new cas/risch/, lang/expr.rs).
 
@@ -355,7 +339,10 @@ details are.
 - Done 2026-12-25, round 31: Step 8's 8a, 8b, 8c and 8f (`docs/design/complex.md`: the
   complex evaluator, complex constants, a slider each for Re and Im); iterated maps as rows
   (`docs/design/maps.md`, Z1–Z5: orbits, `grid(a, b, n)`, Mandelbrot and Julia pictures, the
-  `mandelbrot` preset). Next: 8d, complex plots by domain coloring; the bifurcation diagram.
+  `mandelbrot` preset).
+- Done 2026-12-27, round 32: the bifurcation diagram (`from 0.5 steps 1000 skip 500` over a
+  real grid) and a grid's fit-to-view button (`maps.md`); 8d, domain coloring of a value over
+  a grid (`complex.md`).
 - Touches: every crate.
 
 **U: UI polish**

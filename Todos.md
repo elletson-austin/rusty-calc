@@ -211,14 +211,17 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       improper at an end
 - [x] (round 30) Left by round 29, `solve`: `4^x - 6*2^x + 8 = 0` (4^x as (2^x)²),
       `cos(2x) = sin(x)`, `sin(x) + cos(x) = 1`, a polynomial in tan or ln
-- [ ] A range given to an equation solved exactly is ignored (`solve(x^3 - 3*x + 1 = 0, x, 0, 1)`
-      lists all three, as quadratics do)
-- [ ] Left by round 30, `solve`: bases like 2 and 3 (`2^x + 3^x = 5`); `ln(x) + ln(x + 1) = 0`;
-      `abs(x) = x^2`; quadratics in sin and cos through tan; a product with a parameter as a
+- [x] (round 32) A range given to an equation solved exactly was ignored (`solve(x^3 - 3*x + 1 = 0, x, 0, 1)`
+      listed all three, as quadratics did)
+- [x] (round 32) Left by round 30, `solve`: bases like 2 and 3 (`2^x + 3^x = 5`);
+      `ln(x) + ln(x + 1) = 0`; `abs(x) = x^2`
+- [ ] Left by round 30, `solve`: quadratics in sin and cos through tan; a product with a parameter as a
       factor (`a*x*ln(x)`); `ln(x^2) = 2` gives `sqrt(e^2)`, not e
-- [ ] Two questions of round 30's S: `tan(x)*(x^2 + 1) = 0` lists `x = ±i {tan(±i) defined}`:
-      drop such roots and say there are more in ℂ? `a^x = 0` is "no real solutions" with no
-      `{a ≠ 0}`: should it have the guard?
+- [x] (round 32, the user's calls, 2026-12-27) Two questions of round 30's S: `tan(x)*(x^2 + 1) = 0`
+      keeps ±i, without the guard that always holds; `a^x = 0` is "no real solutions" with `{a ≠ 0}`
+- [ ] Left by round 32, `solve`: a range with a family not linear in n (`sin(x^2) = 0` over 0..5)
+      isn't cut to its members; `x^3 = c` with a complex c; `(-2)^x = 0`; an answer that joins
+      an interval and single roots
 - [x] (round 30) Left by round 29, `eigen`: a 3×3 whose cubic doesn't factor is "not solved exactly"
 - [ ] Left by round 30, `eigen`: the vectors of a cubic's root are long (powers of its cosine
       could be reduced); a cubic with letters stays unsolved
@@ -232,18 +235,28 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       proven roots closer than ten digits print the same
 - [ ] Left by round 29, integrals: letters under a root beyond ±x² + a²
 - [x] (round 31) Integrals improper at an end (∫₀¹ 1/√(1 − t²)): exact, or proven to diverge
-- [ ] Wrong today: a singularity strictly inside the interval isn't seen, so
-      `integrate(1/t, t, -1, 1)` prints about 0 and it diverges
-- [ ] Wrong today (found 2026-12-26, older than round 31): a numeric integral is one fixed
-      64-point rule and prints ten digits whether or not that was enough. ∫₀^1000 e^(−t²) prints
+- [x] (round 32) A singularity strictly inside the interval wasn't seen:
+      `integrate(1/t, t, -1, 1)` printed about 0 and it diverges
+- [x] (round 32, `numeric/adaptive.rs`) A numeric integral is one fixed
+      64-point rule and printed ten digits whether or not that was enough: ∫₀^1000 e^(−t²) printed
       0.8630713199 (it is 0.8862269255), ∫₀^50 sin(t²) 3.182271338 (0.6190601), ∫₋₁² |t|
       2.500392582 (2.5)
-- [ ] Wrong today (found 2026-12-26, older than round 31): `integrate(floor(t), t)` answers
-      `0.5*floor(t)^2/0`, and from 0 to 2 it prints inf (it is 1); ceil and sign too. The
-      substitution u = floor(t) divides by u′ = 0
-- [ ] Integrals to infinity (needs a word for ∞)
-- [ ] Left by round 31, complex numbers: `re`, `im`, `arg`, `conj` as functions? And
-      `solve(x^2 = c)` with a complex c says only "no real solutions"
+- [x] (round 32) `integrate(floor(t), t)` answered `0.5*floor(t)^2/0`, and from 0 to 2 inf (it is
+      1); ceil and sign too: the substitution u = floor(t) divided by u′ = 0
+- [x] (round 32) Integrals to infinity: `inf`, only as a bound (the user's word, 2026-12-27)
+- [ ] Left by round 32, exact integrals: a continuity proof beside a pole takes about 100 ms
+      (`ends::inside`); still numeric: a pole `isolate` can't place, floor of what isn't
+      inverted, `max`, `min` and cases, bounds with letters, root sums at infinity
+- [ ] Left by round 32, numeric integrals: a slow tail is "can't tell" though it converges
+      (∫₀^∞ sin(t)/t, sin(t²)); a constant keeps no error, so `a` may print digits its integral
+      doesn't support; numeric `solve`, critical points, equilibria, the cursor's values, points'
+      coordinates and matrix entries still use the fixed 64-point rule
+- [ ] Possible bug (round 32's 20k run; also on f4cba37, so older; not looked into):
+      `canon_reads_back_as_itself` fails on `1/(2726402525682093/10000000000)^approx(1e300)`
+- [ ] Fails on this machine's GPU (RX 9070 XT, Windows; also on f4cba37): `pictures.rs`,
+      `a_julia_sets_counts_are_f64s`, 2 pixels whose counts up to 20 differ from f64's
+- [ ] Left by round 31, complex numbers: `re`, `im`, `arg`, `conj` as functions? (`solve(x^2 = c)`
+      with a complex c: done, round 32)
 - [ ] Left by round 31, V2: when the proof can't finish, a pan that leaves the window has a
       frame of about 150 ms in a debug build (23 ms in release)
 - [ ] Not measured: a very long rate with 1,000,000 particles could stall a weak GPU (flows
@@ -306,12 +319,14 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       not the math; the seed wasn't kept)
 - [x] (round 31) Iterated maps as rows, `z -> z^2 + c {|z| <= 2}` over `c = grid(…)`: orbits,
       Mandelbrot, Julia, the `mandelbrot` preset (docs/design/maps.md, Z1–Z5)
-- [ ] Left by the maps: a button that writes the view's ranges into a grid's corners (zoom);
-      the bifurcation diagram; Newton's fractals; zooming past f32
+- [x] (round 32) A button that writes the view's ranges into a grid's corners (zoom); the
+      bifurcation diagram, `from 0.5 steps 1000 skip 500`
+- [ ] Left by the maps: Newton's fractals; zooming past f32; a slider under a full diagram
+      (400,800 dots) costs 61 ms a tick in release
 - [x] (round 31) Complex numbers, opt-in: `i`, complex `show`, complex constants with two
       sliders (real part and imaginary part). Real plots unchanged.
-- [ ] A complex-plane view with domain coloring, modulus surfaces in 3D (complex.md, 8d).
-      Maybe generic, depending on Step 8's design (complex.md): `Complex<f64>` as another
+- [x] (round 32) Domain coloring of a value over a grid (complex.md, 8d)
+- [ ] Modulus surfaces in 3D (complex.md). Maybe generic, depending on Step 8's design (complex.md): `Complex<f64>` as another
       evaluator `Scalar`, and exact ℚ(i) as a `Field` for `Poly<K>` (C4b's ℂ roots, trig
       through e^(ix))
 

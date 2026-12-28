@@ -205,6 +205,7 @@ mathcore              Pure math, the heart of the program.            [done]
   derivative from `derivative_of` by themselves: the rule has one home (derivatives.md, D1).
   The compiler also points at `exact_value` in `cas/canon.rs` (its value at 0, if exact);
   if it has a textbook antiderivative, add it to `call_table` in `cas/integrate.rs` (C3).
+  It points at `apply` in `numeric/bounded.rs` too: its rounding error (round 32).
 - New two-argument math function: a `Func2` variant (in `Func2::ALL` and `name()`); the
   compiler points at `derivative`, `cas/canon.rs` (an atom unless it's defined everywhere),
   the evaluator's `apply2`, `node_cost` (both `numeric/compile.rs`) and `by_diff` and
@@ -222,6 +223,8 @@ mathcore              Pure math, the heart of the program.            [done]
 - A variable name is a `Var` (`lang/var.rs`, O8f: letters, then primes). Text from the user
   goes through `Var::new` (a `MathError`); `Expr::var` is for names written in the code (it
   panics on a bad one), so a public function taking a name as `&str` checks it first.
+- `inf` is only a bound of `integrate` (`Constant::Inf`): test for it with `infinite_bound`,
+  and never let it into arithmetic.
 - Regression cases: a line in `mathcore/tests/regression/cases.txt` and its answer in
   `expected.txt` (document: `commands.txt` and `expected_log.txt`).
 - New command: a `Command` variant in `crates/document/src/commands.rs` (the table; its
