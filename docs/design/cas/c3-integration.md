@@ -727,3 +727,33 @@ that (the user, 2026-12-27): `infinity` and `∞` aren't read.
 - **Two swings** (`ends/infinity.rs`, `one_wave`): F = S·(C + A sin u + B cos u + o(1)) with
   one u → ∞, S not shrinking and A or B not 0 has no limit. So ∫₀^∞ eᵗ sin t cos t and
   ∫₀^∞ (sin t + cos t) are proven to diverge. e^(−t) sin t cos t was already 1/5.
+
+## By cases, as built (2026-12-28, round 35, agent I)
+
+`integrate` of |u|, sign, min, max and cases (`integrate/cuts.rs` cuts the line,
+`integrate/cases.rs` puts F together), tried only where the other methods find nothing.
+
+- **The cuts** are the candidates `pieces.rs` finds for what decides, and for what it divides
+  by or needs a value from. Completeness isn't the finder's job: each decider's sign is
+  *proven* on every stretch (`ends::inside`; factor by factor for products and quotients;
+  from a root and a one-signed derivative), so a missed cut leaves no answer. A cut that
+  isn't 0 once simplified and isn't a pole ends it before any proof. At most 8 breakpoints,
+  and the split's size limits (`MAX_SPLIT`, `MAX_SPLIT_DEPTH`).
+- **Constants** from one-sided limits (`ends::limit`), none after a gap or an infinite limit.
+- **Printed form** (the coordinator's answers): the integrand's own cases where one formula
+  and constant serve each, else `x < b` left to right with the last as otherwise; poles are
+  breakpoints; one letter bound puts the constant inside each case.
+- **`steps`** starts with `split at x = 0, where abs(x) changes; each piece on its own` (the
+  user), then each piece's steps.
+- **Numbers print as the printer writes them:** `x - 0.5`, `-x^2/2 + x`.
+- **Tests that need a numeric integral** can't write |t| as `max(t, -t)` any more; they use
+  `sqrt(t^2)`.
+- **I2:** the 1.3 s was in sifting periodic families: each block of n enclosed the asin
+  again. Now a + b·n encloses a and b once, at 32 bits: 1.35 s to 0.29 s in release. Left:
+  the failing proof on the first piece (110 ms), `isolate` (60 ms), the pieces' middles
+  (50 ms) and each level's range check (40 ms).
+- **I3:** `zero_divisor.rs` also refuses atanh, acosh, tan, sec, cot, csc outside their
+  domains, and ln and sqrt of an argument that simplifies outside.
+- **Left:** two letter bounds; a breakpoint `simplify` can't verify (ln 3 for eˣ − 3, as
+  e^ln 3 stays); a domain edge inside the line (|ln x|); roots undoing doesn't give
+  (x³ − x − 1; sin x − cos x, so min(sin x, cos x) even between number bounds).

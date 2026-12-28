@@ -32,8 +32,10 @@
 //! parts call the integrator again, at most `MAX_INTEGRATE_DEPTH` deep, and every attempt
 //! spends from a budget.
 
+mod cases;
 mod classics;
 mod closed_forms;
+mod cuts;
 mod definite;
 mod ends;
 mod gaussian;
@@ -116,8 +118,18 @@ pub fn antiderivative(f: &Expr, x: &str) -> Result<Integrated> {
 /// An antiderivative of `f` in `x` (O9a: a verdict), simplified, keeping the conditions `f`
 /// had (C2c′: ∫ x/x is `x {x ≠ 0}`). Other variables are constants. Found, exact; none,
 /// proven by the Risch algorithm; or can't tell, why (SIN's methods found none and the
-/// Risch algorithm doesn't decide it). An error for bad input.
+/// Risch algorithm doesn't decide it). An error for bad input. Where all that finds nothing,
+/// |u|, sign, min, max and cases are taken stretch by stretch (`cases`).
 pub fn antiderivative_verdict(f: &Expr, x: &str) -> Result<Verdict<Integrated>> {
+    let found = plain_verdict(f, x)?;
+    if !matches!(found, Verdict::CantTell(_)) {
+        return Ok(found);
+    }
+    Ok(cases::antiderivative(f, x).unwrap_or(found))
+}
+
+/// `antiderivative_verdict` by the methods that take the integrand whole.
+fn plain_verdict(f: &Expr, x: &str) -> Result<Verdict<Integrated>> {
     Var::new(x)?;
     not_divided_by_zero(f)?;
     let integrand = simplify(&expand_calculus(f)?);

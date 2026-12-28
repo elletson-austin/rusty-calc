@@ -33,8 +33,8 @@ const MAX_PERIODS: i64 = 40;
 
 /// The largest and deepest integrand read piece by piece: each piece costs what the whole
 /// did, and the search for F grows fast with nesting (sin(sin(…|t|…)) is a node a level).
-const MAX_SPLIT: usize = 100;
-const MAX_SPLIT_DEPTH: usize = 16;
+pub(super) const MAX_SPLIT: usize = 100;
+pub(super) const MAX_SPLIT_DEPTH: usize = 16;
 
 /// The most floors, ceils, signs and |·| of t an integrand may have: each is solved for and
 /// then proven on every piece (90 nested floors took 3 s).
@@ -205,7 +205,7 @@ fn sum(parts: &[(Expr, Antiderivative, Expr, Expr)], t: &str) -> Option<Verdict<
 // --- the points ------------------------------------------------------------------------
 
 /// Which of two bounds is greater; `None` when that isn't decided.
-fn order(a: &Expr, b: &Expr) -> Option<Ordering> {
+pub(super) fn order(a: &Expr, b: &Expr) -> Option<Ordering> {
     let (to_a, to_b) = (infinite_bound(a), infinite_bound(b));
     if to_a.is_some() || to_b.is_some() {
         return Some(to_a.unwrap_or(0).cmp(&to_b.unwrap_or(0)));
@@ -250,7 +250,12 @@ impl Point {
 
 /// lo, the candidates strictly between lo and hi from lo to hi (each once), hi. `None` when
 /// one can't be placed, or there are too many.
-fn inside_in_order(candidates: Vec<Expr>, lo: &Expr, hi: &Expr, way: Ordering) -> Option<Vec<Expr>> {
+pub(super) fn inside_in_order(
+    candidates: Vec<Expr>,
+    lo: &Expr,
+    hi: &Expr,
+    way: Ordering,
+) -> Option<Vec<Expr>> {
     let (lo, hi) = (Point::new(lo.clone()), Point::new(hi.clone()));
     let mut points: Vec<Point> = Vec::new();
     'next: for p in candidates {
@@ -288,7 +293,7 @@ fn inside_in_order(candidates: Vec<Expr>, lo: &Expr, hi: &Expr, way: Ordering) -
 /// Candidates for the zeros of `d`: of each factor, of a polynomial's factors of degree 1
 /// and 2, and where t is written once, what undoing gives. Bounded by the tree and by
 /// `MAX_POINTS`: `None` when a periodic family alone has more than that in the range.
-fn zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Option<()> {
+pub(super) fn zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Option<()> {
     if !depends_on(d, t) || found.len() > 4 * MAX_POINTS {
         return Some(());
     }
@@ -357,7 +362,8 @@ fn solved_zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Opti
                 }
                 Some(n) => {
                     let mut near = Near::default();
-                    members(&case.root, n, (-MAX_PERIODS, MAX_PERIODS), range, &mut near);
+                    let family = Family::new(&case.root, n);
+                    members(&family, (-MAX_PERIODS, MAX_PERIODS), range, &mut near);
                     // each n is its own point, so the split would be given up on anyway
                     if near.within > MAX_POINTS {
                         return None;
@@ -424,7 +430,7 @@ fn same_for_every(root: &Expr, n: &str) -> bool {
 
 /// Whether `e` takes tan, sec, cot or csc exactly at a pole: then it is no number, which no
 /// interval can say at any precision.
-fn at_a_pole(e: &Expr) -> bool {
+pub(super) fn at_a_pole(e: &Expr) -> bool {
     let zero = |f: Func, u: &Expr| matches!(&simplify(&Expr::call(f, u.clone())).to_expr(), Expr::Num(n) if n.is_int(0));
     let pole = match e {
         Expr::Call(Func::Tan | Func::Sec, u) => zero(Func::Cos, u),
@@ -454,10 +460,49 @@ struct Near {
     within: usize,
 }
 
+/// The precision a family's members are sifted at: a member kept that another precision
+/// would drop is placed exactly afterwards.
+const SIFT_BITS: u64 = 32;
+
+/// A family of roots in the whole number n, ready to be enclosed for a block of n. Most are
+/// a + b·n, whose a and b are then enclosed once: an asin in a costs a millisecond, and a
+/// block of every n that's looked at paid it again.
+struct Family<'a> {
+    root: &'a Expr,
+    n: &'a str,
+    linear: Option<(Interval, Interval)>,
+}
+
+impl<'a> Family<'a> {
+    fn new(root: &'a Expr, n: &'a str) -> Family<'a> {
+        let at =
+            |e: &Expr| enclose::over(e, Precision::new(SIFT_BITS), "", &Interval::point(Rational::ZERO)).ok();
+        let linear = || {
+            let step = simplify(&diff(root, n).ok()?).to_expr();
+            if depends_on(&step, n) {
+                return None;
+            }
+            let first = substitute(root, n, &Expr::int(0)).ok()?;
+            Some((at(&first)?, at(&step)?))
+        };
+        Family { root, n, linear: linear() }
+    }
+
+    fn over(&self, block: &Interval) -> Result<Interval, Fail> {
+        let p = Precision::new(SIFT_BITS);
+        match &self.linear {
+            Some((first, step)) => {
+                p.mul(step, block).and_then(|moved| p.add(first, &moved)).ok_or(Fail::Maybe)
+            }
+            None => enclose::over(self.root, p, self.n, block),
+        }
+    }
+}
+
 /// The n in `ks` whose members may lie in `range`: most are far off, told by one interval
 /// for a whole block of n, before the dearer work of tidying and placing them. Halves the
 /// block, so 7 deep at most.
-fn members(root: &Expr, n: &str, ks: (i64, i64), range: &Range, near: &mut Near) {
+fn members(family: &Family<'_>, ks: (i64, i64), range: &Range, near: &mut Near) {
     let (first, last) = ks;
     if near.within > MAX_POINTS {
         return;
@@ -465,7 +510,7 @@ fn members(root: &Expr, n: &str, ks: (i64, i64), range: &Range, near: &mut Near)
     let count = usize::try_from(last - first + 1).unwrap_or(usize::MAX);
     let whole = |k: i64| Rational::integer(i128::from(k));
     let block = Interval::new(whole(first), whole(last));
-    let at = block.map(|block| enclose::over(root, Precision::new(BITS), n, &block));
+    let at = block.map(|block| family.over(&block));
     let within = match at {
         Some(Ok(at)) if range.misses(&at) => return,
         // no real number for any n of the block
@@ -484,21 +529,21 @@ fn members(root: &Expr, n: &str, ks: (i64, i64), range: &Range, near: &mut Near)
         return;
     }
     let middle = first + (last - first) / 2;
-    members(root, n, (first, middle), range, near);
-    members(root, n, (middle + 1, last), range, near);
+    members(family, (first, middle), range, near);
+    members(family, (middle + 1, last), range, near);
 }
 
 /// The bounds' intervals, the lower first; `None` for an infinite one. A finite bound with
 /// no interval leaves nothing known of the range.
 #[derive(Default)]
-struct Range {
+pub(super) struct Range {
     lo: Option<Interval>,
     hi: Option<Interval>,
     unknown: bool,
 }
 
 impl Range {
-    fn between(a: &Expr, b: &Expr) -> Range {
+    pub(super) fn between(a: &Expr, b: &Expr) -> Range {
         let at = |e: &Expr| infinite_bound(e).is_none().then(|| hull(e, e));
         let (a_at, b_at) = (at(a), at(b));
         if matches!(a_at, Some(None)) || matches!(b_at, Some(None)) {
@@ -597,12 +642,12 @@ fn step_points(e: &Expr, t: &str, lo: &Expr, hi: &Expr, found: &mut Vec<Expr>) -
 
 /// A point strictly between two bounds, and how far apart they are shown to be (1 with an
 /// infinite one).
-struct Span {
-    middle: Rational,
+pub(super) struct Span {
+    pub(super) middle: Rational,
     width: Rational,
 }
 
-fn span(a: &Expr, b: &Expr) -> Option<Span> {
+pub(super) fn span(a: &Expr, b: &Expr) -> Option<Span> {
     let one = Rational::ONE;
     let at = |e: &Expr, bits: u64| {
         enclose::over(e, Precision::new(bits), "", &Interval::point(Rational::ZERO)).ok()

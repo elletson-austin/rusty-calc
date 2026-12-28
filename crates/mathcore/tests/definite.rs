@@ -119,7 +119,8 @@ fn what_is_not_shown_stays_undecided() {
         // more jumps than are listed, and points that depend on a letter
         ("floor(t)", "0", "1000"),
         ("1/(t - a)", "0", "1"),
-        ("abs(t)", "0", "a"),
+        // two letters: F(b) − F(a) by cases is a difference of two
+        ("abs(t)", "b", "a"),
         // a pole at a root of a quintic isn't found, and nothing is claimed
         ("1/(t^5 + t - 1)", "0", "1"),
     ] {
@@ -370,6 +371,8 @@ fn a_constant_with_no_real_value_is_said() {
         ("t + ln(cos(4))^2", "ln(cos(4))"),
         ("t + 1/ln(-2)", "ln(-2)"),
         ("0*ln(-1) + t", "ln(-1)"),
+        // simplify makes the argument exactly 0 (round 35, I3)
+        ("t + ln(sin(1)^2 + cos(1)^2 - 1)", "ln(sin(1)^2 + cos(1)^2 - 1)"),
     ] {
         let said = format!("the integrand has no real value: {part} has none");
         for line in [format!("integrate({f}, t, 1, 3)"), format!("integrate({f}, t)")] {
@@ -377,11 +380,7 @@ fn a_constant_with_no_real_value_is_said() {
         }
     }
     // an undecided sign is as it was, and cbrt has a value below 0
-    for line in [
-        "integrate(t + ln(sin(1)^2 + cos(1)^2 - 1), t, 1, 3)",
-        "integrate(t*cbrt(-8), t, 1, 3)",
-        "integrate(t*ln(3 - e^(ln(3))), t, 1, 3)",
-    ] {
+    for line in ["integrate(t*cbrt(-8), t, 1, 3)", "integrate(t*ln(3 - e^(ln(3))), t, 1, 3)"] {
         assert!(parse(line).is_ok(), "{line}: {:?}", parse(line));
     }
 }
@@ -448,4 +447,37 @@ fn a_wave_that_grows_has_no_limit() {
     }
     // two frequencies aren't read
     assert!(matches!(definite(&p("sin(t) + cos(2t)"), "t", &p("0"), &bound("inf")), Verdict::CantTell(_)));
+}
+
+/// Round 35, I2: twenty levels of a floor, each a periodic family of asin roots, took 1.3 s
+/// to leave unanswered (each block of n enclosed the asin again).
+#[test]
+fn a_floor_of_many_periodic_levels_stays_unanswered() {
+    assert!(undecided("floor((sin(t) - atan(pi))*abs(exp(pi)))", "0", "1"));
+}
+
+/// Round 35, I3: a constant with no real value is bad input, not an integral with no answer.
+#[test]
+fn a_constant_outside_a_functions_domain_is_an_error() {
+    for (f, named) in [
+        ("atanh(3)", "atanh(3)"),
+        ("atanh(1) + x", "atanh(1)"),
+        ("atanh(-2)*x", "atanh(-2)"),
+        ("acosh(0)*x", "acosh(0)"),
+        ("tan(pi/2) + x", "tan(pi/2)"),
+        ("x*sec(3*pi/2)", "sec(3*pi/2)"),
+        ("cot(pi) + x", "cot(pi)"),
+        ("csc(0) + x", "csc(0)"),
+        ("ln(sin(1)^2 + cos(1)^2 - 1)", "ln(sin(1)^2 + cos(1)^2 - 1)"),
+        ("x + ln(atanh(2) + 1)", "atanh(2)"),
+    ] {
+        for line in [format!("integrate({f}, x)"), format!("integrate({f}, x, 0, 1)")] {
+            let message = parse(&line).unwrap_err().message;
+            assert_eq!(message, format!("the integrand has no real value: {named} has none"), "{line}");
+        }
+    }
+    // a value at the edge, or one that isn't decided, stays
+    for f in ["atanh(1/2)", "acosh(1)", "sqrt(sin(1)^2 + cos(1)^2 - 1)", "tan(1) + x", "ln(sin(1))"] {
+        assert!(parse(&format!("integrate({f}, x)")).is_ok(), "{f}");
+    }
 }

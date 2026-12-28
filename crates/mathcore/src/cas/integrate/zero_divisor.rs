@@ -2,6 +2,9 @@
 //! same everywhere has no real value (ln(cos 4) + x). Bad input, not an integral with no
 //! answer.
 
+use std::cmp::Ordering;
+
+use super::pieces::at_a_pole;
 use crate::cas::calculus::expand_calculus;
 use crate::cas::canon::Canon;
 use crate::cas::enclose;
@@ -45,13 +48,84 @@ pub(crate) fn not_divided_by_zero(f: &Expr) -> Result<()> {
 fn real_everywhere(e: &Expr) -> Result<()> {
     let mut parts = Vec::new();
     constants(e, &mut parts);
-    let Some(mut at_fault) = parts.into_iter().find(|part| enclose::has_no_value(part)) else {
-        return Ok(());
-    };
-    while let Some(inner) = children(at_fault).into_iter().find(|part| enclose::has_no_value(part)) {
-        at_fault = inner;
-    }
+    let Some(at_fault) = parts.into_iter().find_map(fault) else { return Ok(()) };
     Err(MathError::new(format!("the integrand has no real value: {at_fault} has none")))
+}
+
+/// The smallest part of a constant `e` proven to have no real value. What holds other
+/// expressions under conditions or binds a variable isn't looked into.
+fn fault(e: &Expr) -> Option<&Expr> {
+    let inner = match e {
+        Expr::Neg(_) | Expr::Bin(..) | Expr::Call(..) | Expr::Call2(..) => {
+            children(e).into_iter().find_map(fault)
+        }
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => None,
+    };
+    inner.or_else(|| (enclose::has_no_value(e) || outside_its_domain(e)).then_some(e))
+}
+
+/// Whether a function's argument, once simplified, is shown to be outside its domain: what
+/// the intervals don't tell, where the argument is exactly at its edge (ln(sin(1)^2 +
+/// cos(1)^2 - 1)) or they don't enclose the function (atanh, acosh), and tan, sec, cot or csc
+/// at a pole. An undecided one isn't.
+fn outside_its_domain(e: &Expr) -> bool {
+    let Expr::Call(f, u) = e else { return false };
+    if enclose::series(u) > enclose::MAX_SERIES {
+        return false;
+    }
+    // the sign of u − edge
+    let against = |edge: i64| {
+        let d = simplify(&Expr::bin(BinOp::Sub, (**u).clone(), Expr::int(edge))).expr;
+        if matches!(&d, Expr::Num(n) if n.is_int(0)) {
+            return Some(Ordering::Equal);
+        }
+        Canon::of(&d).and_then(|c| c.exact_sign()).or_else(|| enclose::sign(&d))
+    };
+    match f {
+        Func::Ln | Func::Log => against(0).is_some_and(Ordering::is_le),
+        Func::Sqrt => against(0) == Some(Ordering::Less),
+        Func::Atanh => against(1).is_some_and(Ordering::is_ge) || against(-1).is_some_and(Ordering::is_le),
+        Func::Acosh => against(1) == Some(Ordering::Less),
+        Func::Tan | Func::Sec | Func::Cot | Func::Csc => at_a_pole(e),
+        Func::Sin
+        | Func::Cos
+        | Func::Asin
+        | Func::Acos
+        | Func::Atan
+        | Func::Exp
+        | Func::Abs
+        | Func::Sinh
+        | Func::Cosh
+        | Func::Tanh
+        | Func::Cbrt
+        | Func::Floor
+        | Func::Ceil
+        | Func::Sign
+        | Func::Acot
+        | Func::Asinh
+        | Func::Asec
+        | Func::Acsc
+        | Func::Sech
+        | Func::Csch
+        | Func::Coth
+        | Func::Asech
+        | Func::Acsch
+        | Func::Acoth
+        | Func::Gamma
+        | Func::Lgamma
+        | Func::Digamma
+        | Func::Factorial
+        | Func::Erf
+        | Func::Erfc => false,
+    }
 }
 
 /// The largest parts of `e` with no variable that have a call or a power in them (nothing
@@ -84,7 +158,20 @@ fn constants<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
 /// Whether something in `e` only has a value for some arguments.
 fn may_have_none(e: &Expr) -> bool {
     let partial = match e {
-        Expr::Call(f, _) => matches!(f, Func::Ln | Func::Log | Func::Sqrt | Func::Asin | Func::Acos),
+        Expr::Call(f, _) => matches!(
+            f,
+            Func::Ln
+                | Func::Log
+                | Func::Sqrt
+                | Func::Asin
+                | Func::Acos
+                | Func::Atanh
+                | Func::Acosh
+                | Func::Tan
+                | Func::Sec
+                | Func::Cot
+                | Func::Csc
+        ),
         Expr::Bin(op, ..) => *op == BinOp::Pow,
         Expr::Num(_)
         | Expr::Const(_)

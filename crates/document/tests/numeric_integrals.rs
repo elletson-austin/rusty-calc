@@ -1,8 +1,8 @@
 //! `show` of a value with a numeric integral in it: only the digits its error supports,
 //! marked `≈`, or "can't tell" with why (mathcore's analysis.md).
 //!
-//! |t| is written `max(t, -t)` here: the exact step (cas/integrate) splits at `abs`, and the
-//! rule under test would never be reached.
+//! |t| is written `sqrt(t^2)` here: the exact step (cas/integrate) splits at `abs` and takes
+//! `max` by cases, and the rule under test would never be reached.
 
 use document::display::{Display, Worked};
 use document::reading::Line;
@@ -24,7 +24,7 @@ fn wrong_digits_of_the_fixed_rule_are_gone() {
     for (integral, shown) in [
         ("integrate(e^(-t^2), t, 0, 1000)", "≈ 0.8862269255"),
         ("integrate(sin(t^2), t, 0, 50)", "≈ 0.6190601187"),
-        ("integrate(max(t, -t), t, -1, 2)", "≈ 2.5"),
+        ("integrate(sqrt(t^2), t, -1, 2)", "≈ 2.5"),
     ] {
         assert_eq!(said(integral), format!("{integral} {shown}"));
     }
@@ -32,25 +32,25 @@ fn wrong_digits_of_the_fixed_rule_are_gone() {
 
 #[test]
 fn only_the_supported_digits_are_printed() {
-    assert_eq!(value("integrate(max(sin(t), -sin(t)), t, 0, 1000)"), "≈ 636.4");
-    assert_eq!(value("integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)"), "≈ 2.7688");
+    assert_eq!(value("integrate(sqrt(sin(t)^2), t, 0, 1000)"), "≈ 636.4");
+    assert_eq!(value("integrate(1/sqrt(sqrt((t - 0.3)^2)), t, 0, 1)"), "≈ 2.7688");
     assert_eq!(value("2*integrate(e^(-t^2), t, 0, 1) + 1"), "≈ 2.493648266");
     assert_eq!(value("integrate(sin(t)*e^(t^4), t, -1, 1)"), "≈ 0");
     assert_eq!(value("integrate(e^(i*t^2), t, 0, 1)"), "≈ 0.9045242379 + 0.3102683017*i");
-    assert_eq!(value("integrate(sqrt(-max(t, -t) + 0*i), t, 0, 1)"), "≈ 0.6666666667*i");
+    assert_eq!(value("integrate(sqrt(-sqrt(t^2) + 0*i), t, 0, 1)"), "≈ 0.6666666667*i");
 }
 
 #[test]
 fn an_unsettled_integral_is_never_a_number() {
-    let text = "integrate(1/max(t, -t), t, -1, 1)";
+    let text = "integrate(1/sqrt(t^2 + t - t), t, -1, 1)";
     let why = "can't tell: the numeric integral doesn't settle: its error stays large near 0";
     assert_eq!(value(text), why);
     assert_eq!(said(text), format!("{text}: {why}"));
     for text in [
-        "integrate(1/max(t, -t), t, -1, 2)",
-        "integrate(1/max(t - 0.3, 0.3 - t), t, 0, 1)",
+        "integrate(1/sqrt(t^2 + t - t), t, -1, 2)",
+        "integrate(1/sqrt((t - 0.3)^2), t, 0, 1)",
         "10^18*integrate(sin(t)*e^(t^4), t, -1, 1)",
-        "floor(integrate(max(t, -t), t, -1, 1))",
+        "floor(integrate(sqrt(t^2), t, -1, 1))",
         "1/(integrate(e^(-t^2), t, 0, 1) - integrate(e^(-t^2), t, 0, 1))",
     ] {
         let shown = value(text);
@@ -60,7 +60,7 @@ fn an_unsettled_integral_is_never_a_number() {
 
 #[test]
 fn a_shaped_value_marks_each_numeric_part() {
-    assert_eq!(value("(integrate(max(t, -t), t, -1, 2), 3)"), "(≈ 2.5, 3)");
+    assert_eq!(value("(integrate(sqrt(t^2), t, -1, 2), 3)"), "(≈ 2.5, 3)");
 }
 
 #[test]
@@ -89,8 +89,7 @@ fn infinite_bounds_are_written_inf() {
     ] {
         assert_eq!(value(integral), format!("≈ {}", format_g(exact, 10)), "{integral}");
     }
-    for integral in ["integrate(max(sin(t), -sin(t)), t, 0, inf)", "integrate(sin(t)*e^(sin(t)), t, -inf, 0)"]
-    {
+    for integral in ["integrate(sqrt(sin(t)^2), t, 0, inf)", "integrate(sin(t)*e^(sin(t)), t, -inf, 0)"] {
         let shown = value(integral);
         assert!(shown.starts_with("can't tell: "), "{integral}: {shown}");
     }
@@ -122,7 +121,7 @@ fn known() -> impl Strategy<Value = (String, f64, f64)> {
         (bounds.clone(), c.clone()).prop_map(|((a, b), c)| {
             let half = |x: f64| 0.5 * (x - c) * (x - c).abs();
             (
-                format!("integrate(max(t - {c}, {c} - t), t, {a}, {b})"),
+                format!("integrate(sqrt((t - {c})^2), t, {a}, {b})"),
                 half(b) - half(a),
                 half(b).abs() + half(a).abs(),
             )
@@ -130,13 +129,17 @@ fn known() -> impl Strategy<Value = (String, f64, f64)> {
         // a jump (`sign` has an antiderivative, so it wouldn't be worked out numerically)
         (bounds.clone(), c.clone()).prop_map(|((a, b), c)| {
             let at = |x: f64| (x - c).abs();
-            (format!("integrate({{max(t, {c}) > {c}: 1, -1}}, t, {a}, {b})"), at(b) - at(a), at(b) + at(a))
+            (
+                format!("integrate({{t - {c} + floor(t - t + 0.5) > 0: 1, -1}}, t, {a}, {b})"),
+                at(b) - at(a),
+                at(b) + at(a),
+            )
         }),
         // an integrable singularity
         (bounds.clone(), c.clone()).prop_map(|((a, b), c)| {
             let at = |x: f64| 2.0 * (x - c).abs().sqrt() * (x - c).signum();
             (
-                format!("integrate(1/sqrt(max(t - {c}, {c} - t)), t, {a}, {b})"),
+                format!("integrate(1/sqrt(sqrt((t - {c})^2)), t, {a}, {b})"),
                 at(b) - at(a),
                 at(b).abs() + at(a).abs(),
             )
@@ -151,7 +154,7 @@ fn known() -> impl Strategy<Value = (String, f64, f64)> {
         (bounds.clone(), c, 1..2000i32).prop_map(|((a, b), c, w)| {
             let w = f64::from(w) / 1000.0;
             let at = |x: f64| ((x - c) / w).atan() / w;
-            let f = format!("integrate(1/max((t - {c})^2 + {}, 0), t, {a}, {b})", w * w);
+            let f = format!("integrate(1/sqrt(((t - {c})^2 + {})^2), t, {a}, {b})", w * w);
             (f, at(b) - at(a), at(b).abs() + at(a).abs())
         }),
         // oscillation and kinks
@@ -160,7 +163,7 @@ fn known() -> impl Strategy<Value = (String, f64, f64)> {
             let turns = (k * l / std::f64::consts::PI).floor();
             let rest = k * l - turns * std::f64::consts::PI;
             let exact = (2.0 * turns + 1.0 - rest.cos()) / k;
-            (format!("integrate(max(sin({k}*t), -sin({k}*t)), t, 0, {l})"), exact, exact + 1.0 / k)
+            (format!("integrate(sqrt(sin({k}*t)^2), t, 0, {l})"), exact, exact + 1.0 / k)
         }),
     ]
 }
@@ -253,16 +256,16 @@ fn a_defined_integral_shows_and_is_used_as_its_value() {
 
 #[test]
 fn the_column_shows_only_the_digits_an_integral_supports() {
-    approximately(&["a = integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)"], 2.7688);
-    approximately(&["integrate(max(sin(t), -sin(t)), t, 0, 1000)"], 636.4);
+    approximately(&["a = integrate(1/sqrt(sqrt((t - 0.3)^2)), t, 0, 1)"], 2.7688);
+    approximately(&["integrate(sqrt(sin(t)^2), t, 0, 1000)"], 636.4);
     approximately(&["f(x) = x*integrate(e^(-t^2), t, 0, 1000)", "f(1)"], 0.886227);
 }
 
 #[test]
 fn a_row_whose_integral_cant_tell_says_why() {
     let why = "can't tell: the numeric integral doesn't settle: its error stays large near 0";
-    assert_eq!(column(&["a = integrate(1/max(t, -t), t, -1, 2)"]), Display::Error(why.to_string()));
-    match column(&["integrate(1/max(t, -t), t, -1, 2)"]) {
+    assert_eq!(column(&["a = integrate(1/sqrt(t^2 + t - t), t, -1, 2)"]), Display::Error(why.to_string()));
+    match column(&["integrate(1/sqrt(t^2 + t - t), t, -1, 2)"]) {
         Display::Shown(shown) => {
             assert!(matches!(shown.result, Some(Worked::Unanswered(Refusal::CantTell(_)))), "{shown:?}");
         }
@@ -284,7 +287,7 @@ fn shows(doc: &Document, text: &str) -> String {
 }
 
 /// About five digits of it are known: 2.768765…
-const ROOTS: &str = "a = integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)";
+const ROOTS: &str = "a = integrate(1/sqrt(sqrt((t - 0.3)^2)), t, 0, 1)";
 
 #[test]
 fn a_constants_error_goes_where_its_value_is_printed() {
@@ -318,7 +321,7 @@ fn a_constants_error_goes_where_its_value_is_printed() {
 fn a_points_coordinates_and_a_matrixs_entries_have_their_errors() {
     let doc = written(&[
         ROOTS,
-        "P = (integrate(max(t, -t), t, -1, 2), 3)",
+        "P = (integrate(sqrt(t^2), t, -1, 2), 3)",
         "Q = 2*P",
         "v = vector(a, 1)",
         "A = [[a, 0], [0, integrate(e^(-t^2), t, 0, 1000)]]",
@@ -349,7 +352,7 @@ fn a_shaped_rows_column_is_marked_and_rounded() {
         other => panic!("{lines:?}: {other:?}"),
     };
     let parts = |x: f64, y: Expr| vec![Expr::Num(Number::Approx(x)), y];
-    let point = "P = (integrate(max(t, -t), t, -1, 2), 3)";
+    let point = "P = (integrate(sqrt(t^2), t, -1, 2), 3)";
     assert_eq!(rounded(&[point]), Worked::Tuple(parts(2.5, Expr::int(3))));
     assert_eq!(rounded(&[ROOTS, "v = vector(a, 1)"]), Worked::Column(parts(2.7688, Expr::int(1))));
     for lines in [&[ROOTS, "A = [[a, 1], [0, 1]]"][..], &[ROOTS, "A = [[a, 1], [0, 1]]", "A*A"]] {
@@ -357,8 +360,8 @@ fn a_shaped_rows_column_is_marked_and_rounded() {
     }
     // a coordinate or entry that doesn't settle is said, not dropped
     for (line, start) in [
-        ("R = (integrate(1/max(t, -t), t, -1, 1), 1)", "the x coordinate: can't tell: "),
-        ("M = [[1, integrate(1/max(t, -t), t, -1, 1)], [0, 1]]", "entry [1, 2]: can't tell: "),
+        ("R = (integrate(1/sqrt(t^2 + t - t), t, -1, 1), 1)", "the x coordinate: can't tell: "),
+        ("M = [[1, integrate(1/sqrt(t^2 + t - t), t, -1, 1)], [0, 1]]", "entry [1, 2]: can't tell: "),
     ] {
         let shown = column(&[line]);
         assert!(matches!(&shown, Display::Error(why) if why.starts_with(start)), "{shown:?}");
@@ -367,7 +370,7 @@ fn a_shaped_rows_column_is_marked_and_rounded() {
 
 #[test]
 fn a_file_stores_the_text_not_the_errors() {
-    let doc = written(&[ROOTS, "P = (a, integrate(max(t, -t), t, -1, 2))"]);
+    let doc = written(&[ROOTS, "P = (a, integrate(sqrt(t^2), t, -1, 2))"]);
     let text = document::script::to_script(&doc);
     assert!(!text.contains("approx") && !text.contains('≈'), "{text}");
     let again = document::script::load_script(&Document::default(), &text).doc;
@@ -438,7 +441,7 @@ fn printed(lines: &[&str], text: &str) -> String {
 
 /// e^(sin t) over [0, 2], to 1e-9 or so, and 1/√|t − 0.3|, to 1e-4.
 const SHARP: &str = "a = integrate(e^(sin(t)), t, 0, 2)";
-const ROUGH: &str = "c = integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)";
+const ROUGH: &str = "c = integrate(1/sqrt(sqrt((t - 0.3)^2)), t, 0, 1)";
 
 #[test]
 fn a_formula_over_a_constant_keeps_the_digits_it_supports() {
@@ -511,7 +514,7 @@ proptest! {
     #[test]
     fn a_root_of_an_integral_claims_no_wrong_digit(c in 1u32..4000) {
         let c = f64::from(c) / 1000.0;
-        let said = printed(&[], &format!("solve(integrate(max(t, -t), t, 0, x) = {c}, x, 0, 3)"));
+        let said = printed(&[], &format!("solve(integrate(sqrt(t^2), t, 0, x) = {c}, x, 0, 3)"));
         let root = said.split_once("x ≈ ").map(|(_, root)| root.split_whitespace().next().unwrap_or(""));
         if let Some(root) = root {
             let said = format!("≈ {}", root.trim_end_matches(';'));
@@ -538,14 +541,14 @@ fn a_complex_constant_isnt_simplified_by_its_name() {
 /// 124.5 to two digits 120.
 #[test]
 fn a_zero_that_isnt_known_isnt_printed() {
-    let line = "a = integrate(1/sqrt(max(t - 3.913, 3.913 - t)), t, -3.6, 19.799999999999997)";
+    let line = "a = integrate(1/sqrt(sqrt((t - 3.913)^2)), t, -3.6, 19.799999999999997)";
     let Display::Shown(shown) = column(&[line]) else { panic!("{line}") };
     let Some(Worked::Approximate(n)) = shown.result else { panic!("{line}") };
     assert_eq!(n.to_string(), "approx(1)*10^1");
-    let doc = written(&["a = integrate(1/sqrt(max(t + 1.987, -1.987 - t)), t, -4.1, 20.799999999999997)"]);
+    let doc = written(&["a = integrate(1/sqrt(sqrt((t + 1.987)^2)), t, -4.1, 20.799999999999997)"]);
     assert_eq!(shows(&doc, "10*a"), "≈ 1.2e+02");
     // known to the units and beyond: as ever
-    assert_eq!(value("100*integrate(max(t, -t), t, -1, 2)"), "≈ 250");
+    assert_eq!(value("100*integrate(sqrt(t^2), t, -1, 2)"), "≈ 250");
 }
 
 /// The searches work out a function with a slow tail in it, so its proof reaches them

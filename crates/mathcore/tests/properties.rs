@@ -7522,3 +7522,55 @@ proptest_divided! { 4;
         }
     }
 }
+
+// --- integrals by cases (round 35, I1) ---------------------------------------------------
+
+/// An integrand with |u|, sign, min, max or cases, and every point where it may change:
+/// polynomials with whole roots.
+fn by_cases_integrand() -> impl Strategy<Value = (String, Vec<f64>)> {
+    let root = -4i64..5;
+    (0..7usize, root.clone(), root.clone(), root, -3i64..4).prop_map(|(shape, a, b, c, k)| {
+        let (text, points) = match shape {
+            0 => (format!("abs(x - ({a}))*(x + ({k}))"), vec![a]),
+            1 => (format!("sign((x - ({a}))*(x - ({b})))*x + abs(x - ({c}))"), vec![a, b, c]),
+            2 => (format!("min(x, {a}) + max(x^2, ({b})*x)"), vec![a, b, 0]),
+            3 => (format!("{{x < {a}: {k}*x, x < {b}: x^2, x - 1}}"), vec![a, b]),
+            4 => (format!("{{x > {a}: x, x <= {b}: {k}}}"), vec![a, b]),
+            5 => (format!("abs(abs(x - ({a})) - 2)"), vec![a, a - 2, a + 2]),
+            _ => (format!("{{x^2 < {}: abs(x), {k}}}", a * a), vec![-a, a, 0]),
+        };
+        (text, points.into_iter().map(|p| p as f64).collect())
+    })
+}
+
+proptest! {
+    /// F is continuous at every breakpoint, and its derivative is the integrand elsewhere.
+    #[test]
+    fn an_antiderivative_by_cases_is_continuous_and_right(
+        (text, points) in by_cases_integrand(),
+        at in prop::collection::vec(-6.0f64..6.0, 8),
+    ) {
+        let f = common::p(&text);
+        let found = mathcore::antiderivative(&f, "x");
+        prop_assert!(found.is_ok(), "{}: {:?}", text, found);
+        let big_f = compile(&found.unwrap().result, &["x"]).unwrap();
+        let f = compile(&f, &["x"]).unwrap();
+        for &b in &points {
+            let (left, right) = (big_f.eval(&[b - 1e-7]), big_f.eval(&[b + 1e-7]));
+            if left.is_finite() && right.is_finite() && f.eval(&[b - 1e-7]).is_finite() && f.eval(&[b + 1e-7]).is_finite() {
+                prop_assert!((left - right).abs() < 1e-4, "{} jumps at {}: {} {}", text, b, left, right);
+            }
+        }
+        for &x in &at {
+            let expected = f.eval(&[x]);
+            if !expected.is_finite() || points.iter().any(|b| (x - b).abs() < 1e-2) {
+                continue;
+            }
+            let slope = (big_f.eval(&[x + 1e-5]) - big_f.eval(&[x - 1e-5])) / 2e-5;
+            prop_assert!(
+                (slope - expected).abs() < 1e-4 * (1.0 + expected.abs()),
+                "{} at {}: F' = {}, f = {}", text, x, slope, expected
+            );
+        }
+    }
+}
