@@ -47,7 +47,7 @@ pub(super) fn sharing(c: &Number, product: &Product) -> (Number, Vec<Option<Cano
 
 /// m ≠ 0, when q is bᵐ (q > 0). One multiplication per bit of q at most: past 1, the
 /// numerator of b's powers at least doubles.
-fn exponent_of(q: &Rational, b: &Rational) -> Option<i64> {
+pub(super) fn exponent_of(q: &Rational, b: &Rational) -> Option<i64> {
     if b.signum() <= 0 || *b == Rational::ONE {
         return None;
     }

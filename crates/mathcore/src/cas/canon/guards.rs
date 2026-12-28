@@ -95,12 +95,12 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
             // there's no domain question at all (e^x·e^(-x) is 1, no guard; I's gap 1).
             None if known_positive(&parts[0]) => {}
             // (eˣ)^(1/3) comes down to e^(x/3), with no domain question either
-            None if parts[1].exact_number().is_some_and(|r| root_of_power(&parts[0], &r).is_some()) => {}
+            None if power_of_a_positive_power(&parts[0], &parts[1]).is_some() => {}
             None => note_power(&parts[0], &parts[1], pieces),
         },
         Expr::Call(f, _) if f.is_total() => {}
-        // √(e²) is e: nothing to ask (`root_of_power`)
-        Expr::Call(f, _) if root_order(*f).is_some_and(|r| root_of_power(&parts[0], &r).is_some()) => {}
+        // √(e²) is e: nothing to ask (`power_of_a_positive_power`)
+        Expr::Call(f, _) if root_comes_down(*f, &parts[0]) => {}
         // tan(x + π·n) is tan(x): defined where that is (C4c)
         Expr::Call(f, _) => match shifted(*f, &parts[0], integers) {
             Some(Shift { value, .. }) if value.as_number().is_some() => {}
@@ -164,6 +164,12 @@ pub(super) fn note(expr: &Expr, parts: &[Canon], pieces: &mut BTreeSet<Piece>, i
             }
         }
     }
+}
+
+/// Whether f is a root that `power_of_a_positive_power` takes off `arg`.
+#[inline(never)]
+fn root_comes_down(f: Func, arg: &Canon) -> bool {
+    root_order(f).is_some_and(|r| power_of_a_positive_power(arg, &number(Number::Exact(r))).is_some())
 }
 
 /// The piece a power that isn't whole needs: base^exponent defined. `(w^m)^(1/2)` and

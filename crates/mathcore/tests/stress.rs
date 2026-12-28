@@ -3404,3 +3404,35 @@ fn searches_on_values_with_errors_end() {
         assert!(defs.rounded_formula(&expr, false, 10).unwrap().is_some());
     });
 }
+
+/// Roots of positive powers and inverse trig at textbook values (round 34): nests of each,
+/// and numbers that are high powers, too long to look at or just short enough.
+#[test]
+fn roots_of_positive_powers_and_textbook_inverses_are_bounded() {
+    let nest = |open: &str, inside: &str, close: &str, n: usize| {
+        format!("{}{inside}{}", open.repeat(n), close.repeat(n))
+    };
+    let cases = [
+        nest("sqrt(e^", "x", ")", 60),
+        nest("sqrt(", "e^2", ")", 100),
+        nest("(", "e^x", ")^x", 100),
+        nest("(", "pi^2", ")^(1/3)", 100),
+        nest("cbrt(pi^2*", "e", ")", 60),
+        nest("asin(sin(pi/6)*", "1", ")", 60),
+        nest("atan(sqrt(3)*", "1", ")", 60),
+        format!("{}^(1/6)", "1024*1024*1024*1024*1024*1024*1024*1024*1024*1024*1024*1024"),
+        "(2^127)^(1/254)".to_string(),
+        format!("(3^{})^(x + 1/3)", 80),
+        "(2^100000)^(1/3)".to_string(),
+        // a number too big to work out, beside a letter in a perfect power's exponent
+        "9^((sqrt(x) - 3)/((1/4)^9)^4)".to_string(),
+        "4^(x + 2^100)*4^(1/3 - 2^100)".to_string(),
+    ];
+    for text in cases {
+        on_small_stack(20, move || {
+            let e = parse(&text).unwrap_or_else(|err| panic!("{text}: {err}"));
+            let s = simplify(&e);
+            let _ = simplify(&s.to_expr());
+        });
+    }
+}

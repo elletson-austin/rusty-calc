@@ -358,8 +358,8 @@ fn a_factor_that_splits_during_elimination_still_gives_each_root_its_vector() {
     let text = companions(&[&[2, 0, 0], &[-2, 0, 0]]);
     assert_eq!(
         eigen(&text),
-        "λ = -4^(1/6): vector(0, 0, 0, 4^(1/3), -4^(1/6), 1); \
-         λ = 4^(1/6): vector(4^(1/3), 4^(1/6), 1, 0, 0, 0); more roots in ℂ, not listed"
+        "λ = -2^(1/3): vector(0, 0, 0, 2^(2/3), -2^(1/3), 1); \
+         λ = 2^(1/3): vector(2^(2/3), 2^(1/3), 1, 0, 0, 0); more roots in ℂ, not listed"
     );
     // one block that doesn't split
     check_listed(&companions(&[&[4, 0, 0, 0, 0, 0]]), 2, 1);

@@ -120,8 +120,8 @@ fn guards_with_no_variables_are_decided_by_intervals() {
 
 #[test]
 fn a_guard_the_interval_cant_decide_is_kept() {
-    // atan 1 − π/4 is 0, and an interval can't prove it: 0 stays inside at every size
-    let kept = simplified("(atan(1) - pi/4)/(atan(1) - pi/4)");
+    // atan 2 + atan 3 − 3π/4 is 0, and an interval can't prove it: 0 stays inside at every size
+    let kept = simplified("(atan(2) + atan(3) - 3*pi/4)/(atan(2) + atan(3) - 3*pi/4)");
     assert!(kept.contains('≠'), "{kept}");
     // ln(3 − π) isn't defined (3 − π < 0): not decided either way, kept
     assert!(simplified("ln(3 - pi)/ln(3 - pi)").contains('≠'));
@@ -149,7 +149,7 @@ fn a_constant_decided_nonzero_leaves_no_solutions() {
     assert_eq!(solved("solve(x - x = 0, x)"), "every x");
     // not decided (it may be 0): the error, can't tell
     assert!(solved("solve(x - x = a, x)").contains("holds for every x when -a is 0"));
-    assert!(solved("solve(x - x = atan(1) - pi/4, x)").starts_with("error:"));
+    assert!(solved("solve(x - x = atan(2) + atan(3) - 3*pi/4, x)").starts_with("error:"));
 }
 
 /// What lets a guard stop at the first precision: a power of a number that's nowhere over 0
@@ -185,7 +185,7 @@ fn a_guard_with_more_than_six_series_nodes_is_now_decided() {
     let sum = |calls: &[&str]| calls.join(" + ");
     let seven = sum(&["sin(1)", "cos(1)", "tan(1)", "cot(1)", "sec(1)", "csc(1)", "exp(1)"]);
     let ten = sum(&[
-        "sin(1)", "cos(1)", "tan(1)", "cot(1)", "sec(1)", "csc(1)", "exp(1)", "ln(2)", "atan(1)", "sinh(1)",
+        "sin(1)", "cos(1)", "tan(1)", "cot(1)", "sec(1)", "csc(1)", "exp(1)", "ln(2)", "atan(2)", "sinh(1)",
     ]);
     for guard in [seven, ten] {
         assert_eq!(simplified(&format!("({guard})/({guard})")), "1", "{guard}");
@@ -208,7 +208,7 @@ fn a_guard_with_too_many_series_nodes_is_still_kept() {
         "tan(1)",
         "asin(0.3)",
         "acos(0.6)",
-        "atan(1)",
+        "atan(2)",
         "sinh(1)",
         "cosh(1)",
         "tanh(1)",

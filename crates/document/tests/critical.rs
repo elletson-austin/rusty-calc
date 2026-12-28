@@ -217,10 +217,7 @@ fn a_long_point_and_its_value_have_decimals_beside_them() {
     );
     // a fraction beside a long coordinate is a decimal too; a short coordinate or value none
     let lines = printed(&session, "critical(x^3/3 - 2^(1/3)*x + y^2/2 - y/3)");
-    assert_eq!(
-        lines[1],
-        "(x, y) = (-sqrt(2^(1/3)), 1/3), z = 2*sqrt(2^(1/3))*2^(1/3)/3 - 1/18 ≈ 0.887253: saddle"
-    );
+    assert_eq!(lines[1], "(x, y) = (-2^(1/6), 1/3), z = 2*sqrt(2)/3 - 1/18 ≈ 0.887253: saddle");
     let lines = printed(&session, "critical(x^4/4 - 3*x^2/2 + x + y^2/2 - y/3 + z^2)");
     assert!(
         lines[1].starts_with("(x, y, z) = (2*cos(8*pi/9), 1/3, 0) ≈ (-1.87939, 0.333333, 0), f = "),

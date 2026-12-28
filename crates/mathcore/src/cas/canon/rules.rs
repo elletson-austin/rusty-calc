@@ -182,64 +182,110 @@ fn inverse_at_textbook_value(f: Func, v: &Canon) -> Option<Canon> {
 
 // ---- roots of positive powers -----------------------------------------------
 
-/// base^r, r exact and not whole, where the root comes down: a root of a power of a number
-/// known positive. `sqrt(e^2)` is e, `(e^2)^(1/3)` is e^(2/3), `sqrt(pi^3)` is pi^(3/2),
-/// `sqrt(e^x)` is e^(x/2), `sqrt(4*e^2)` is 2·e. Each is (bᵘ)ʳ = b^(u·r), which holds for
-/// b > 0 and a real u. `None` where it doesn't come down: a letter's sign isn't known, so
+/// base^v, v not a whole number, as a power of what base is a power of, where base is a
+/// power of a number known positive: (bᵘ)ᵛ = b^(u·v), which holds for b > 0 and real u and v.
+/// `sqrt(e^2)` is e, `(e^2)^x` is e^(2x), `sqrt(e^x)` is e^(x/2), `sqrt(2)^x` is 2^(x/2),
+/// `sqrt(pi^3)` is pi^(3/2). Every v, not the roots alone: powers of one base merge, so
+/// (e²)ˣ·(e²)^(1/2 − x) makes a root however the rest is grouped, and e² must not stay a base
+/// of its own beside it. A root also comes off a product that all comes out from under it
+/// (`sqrt(4*e^2)` is 2·e). `None` where it doesn't come down: a letter's sign isn't known, so
 /// `sqrt(x^2)` stays as it is, with its guards.
-pub(super) fn root_of_power(base: &Canon, r: &Rational) -> Option<Canon> {
-    if r.is_integer() || !is_zero(&base.constant) || base.terms.len() != 1 {
+pub(super) fn power_of_a_positive_power(base: &Canon, v: &Canon) -> Option<Canon> {
+    let root = v.exact_number();
+    if root.as_ref().is_some_and(Rational::is_integer)
+        || !is_zero(&base.constant)
+        || base.terms.len() != 1
+        || !is_real(v)
+    {
         return None;
     }
     let (product, Number::Exact(c)) = base.terms.iter().next()? else { return None };
     if c.signum() <= 0 {
         return None;
     }
-    let times = |k: i64| Rational::integer(i128::from(k)).checked_mul(r);
-    let to = |b: Canon, e: Rational| power(b, number(Number::Exact(e)));
-    // one power alone: its exponent is multiplied by r, whole or not
-    if *c == Rational::ONE
-        && product.0.len() == 1
+    let times = |k: i64| settle(scale(v.clone(), &Number::int(k))?);
+    // one power alone: its exponent is multiplied by v
+    if product.0.len() == 1
         && let Some((a, &k)) = product.0.iter().next()
     {
-        return match a {
-            Atom::Const(Constant::Pi | Constant::E) if k != 1 => to(atom(a.clone()), times(k)?),
-            Atom::Call(Func::Exp, u) if k != 1 && is_real(u) => to(atom(a.clone()), times(k)?),
-            Atom::Group(g) if k != 1 && known_positive(g) => to((**g).clone(), times(k)?),
-            // √u is u^(1/2)
-            Atom::Call(Func::Sqrt, u) if known_positive(u) => {
-                to((**u).clone(), times(k)?.checked_div(&Rational::integer(2))?)
+        if *c == Rational::ONE {
+            match a {
+                Atom::Const(Constant::Pi | Constant::E) if k != 1 => {
+                    return power(atom(a.clone()), times(k)?);
+                }
+                Atom::Call(Func::Exp, u) if k != 1 && is_real(u) => return power(atom(a.clone()), times(k)?),
+                Atom::Group(g) if k != 1 && known_positive(g) => return power((**g).clone(), times(k)?),
+                // √u is u^(1/2)
+                Atom::Call(Func::Sqrt, u) if known_positive(u) => {
+                    let half = Number::Exact(Rational::new(1, 2)?);
+                    return power((**u).clone(), settle(scale(times(k)?, &half)?)?);
+                }
+                // k is 1: a base known positive has its whole powers in the exponent
+                // not 1^u, which the integrator would read as an exponential: ln 1 = 0
+                Atom::Pow(b, u) if k == 1 && known_positive(b) && is_real(u) && !is_one(b) => {
+                    return power((**b).clone(), multiply((**u).clone(), v.clone())?);
+                }
+                Atom::Const(_)
+                | Atom::Num(_)
+                | Atom::Parity(_)
+                | Atom::Var(_)
+                | Atom::Call(..)
+                | Atom::Call2(..)
+                | Atom::Pow(..)
+                | Atom::Group(_)
+                | Atom::Diff(..)
+                | Atom::Integrate { .. }
+                | Atom::RootSum { .. }
+                | Atom::Analysis(..) => {}
             }
-            // k is 1: a base known positive has its whole powers in the exponent
-            Atom::Pow(b, u) if k == 1 && known_positive(b) && is_real(u) => {
-                power((**b).clone(), settle(scale((**u).clone(), &Number::Exact(r.clone()))?)?)
-            }
-            Atom::Const(_)
-            | Atom::Num(_)
-            | Atom::Parity(_)
-            | Atom::Var(_)
-            | Atom::Call(..)
-            | Atom::Call2(..)
-            | Atom::Pow(..)
-            | Atom::Group(_)
-            | Atom::Diff(..)
-            | Atom::Integrate { .. }
-            | Atom::RootSum { .. }
-            | Atom::Analysis(..) => None,
-        };
+        } else if k == 1
+            && let Some((b, u)) = number_power(a)
+            && let Some(m) = exponent_of(c, &b)
+        {
+            // a number base's whole powers are in the number beside it: √(2·∛2) is √(2^(4/3))
+            let whole = add(u, number(Number::int(m)))?;
+            return power(number(Number::Exact(b)), multiply(whole, v.clone())?);
+        }
     }
-    // a product or a number times it: only where all of it comes out from under the root
+    // a product or a number times it: only a root, and only where all of it comes out
+    let r = root?;
     let order = u32::try_from(r.denom().to_i64()?).ok()?;
     let c = c.root_exact(order)?.pow(i32::try_from(r.numer().to_i64()?).ok()?)?;
     let mut result = number(Number::Exact(c));
     for (a, &k) in &product.0 {
-        let e = times(k)?;
+        let e = Rational::integer(i128::from(k)).checked_mul(&r)?;
         if !e.is_integer() || !atom_is_positive(a) {
             return None;
         }
-        result = multiply(result, to(atom(a.clone()), e)?)?;
+        result = multiply(result, power(atom(a.clone()), number(Number::Exact(e)))?)?;
     }
     Some(result)
+}
+
+fn is_one(c: &Canon) -> bool {
+    c.as_number().is_some_and(|n| n.is_int(1))
+}
+
+/// b and u, when `a` is bᵘ for a number b > 0 and a real u (√b is b^(1/2)).
+fn number_power(a: &Atom) -> Option<(Rational, Canon)> {
+    let (b, u) = match a {
+        Atom::Pow(b, u) if is_real(u) => (b, (**u).clone()),
+        Atom::Call(Func::Sqrt, b) => (b, number(Number::Exact(Rational::new(1, 2)?))),
+        Atom::Num(_)
+        | Atom::Const(_)
+        | Atom::Parity(_)
+        | Atom::Var(_)
+        | Atom::Call(..)
+        | Atom::Call2(..)
+        | Atom::Pow(..)
+        | Atom::Group(_)
+        | Atom::Diff(..)
+        | Atom::Integrate { .. }
+        | Atom::RootSum { .. }
+        | Atom::Analysis(..) => return None,
+    };
+    let b = b.exact_number().filter(|b| b.signum() > 0)?;
+    Some((b, u))
 }
 
 /// Whether there's no i or inf anywhere inside: a letter is a real number.
@@ -262,14 +308,22 @@ const PERFECT_POWER_BITS: u64 = 128;
 
 /// base^r for a number base that's a power of a smaller one, as that one's power: 8^(1/6)
 /// is √2, 4^(1/3) is 2^(2/3). So one number has one base. r isn't whole, and the power
-/// didn't work out to a number. `None` when the base is no power, or too long to look.
+/// didn't work out to a number. `None` when the base is no power.
 pub(super) fn power_of_a_perfect_power(base: &Canon, r: &Rational) -> Option<Canon> {
+    let (m, j) = smallest_base(base)?;
+    let r = r.checked_mul(&Rational::integer(j)).filter(|_| !r.is_integer())?;
+    power(number(Number::Exact(m)), number(Number::Exact(r)))
+}
+
+/// m and j, when the number `base` is mʲ for a whole j other than 1, m the smallest: 8 is
+/// (2, 3), 1/4 is (2, −2). `None` for anything else, and past `PERFECT_POWER_BITS`.
+pub(super) fn smallest_base(base: &Canon) -> Option<(Rational, i128)> {
     let Number::Exact(q) = base.as_number()? else { return None };
-    if r.is_integer() || q.signum() <= 0 || q == Rational::ONE {
+    if q.signum() <= 0 || q == Rational::ONE {
         return None;
     }
-    // below 1, the reciprocal to the power −r
-    let (mut m, mut r) = if q < Rational::ONE { (q.recip()?, -r) } else { (q, r.clone()) };
+    // below 1, a negative power of the reciprocal
+    let (mut m, sign) = if q < Rational::ONE { (q.recip()?, -1) } else { (q, 1) };
     if m.numer().bits() > PERFECT_POWER_BITS || m.denom().bits() > PERFECT_POWER_BITS {
         return None;
     }
@@ -281,11 +335,7 @@ pub(super) fn power_of_a_perfect_power(base: &Canon, r: &Rational) -> Option<Can
             j = j.checked_mul(i128::from(p))?;
         }
     }
-    if j == 1 {
-        return None;
-    }
-    r = r.checked_mul(&Rational::integer(j))?;
-    power(number(Number::Exact(m)), number(Number::Exact(r)))
+    (j > 1).then_some((m, sign * j))
 }
 
 /// 1/r, when `arg` is an exact r with 0 < r < 1: ln r is written −ln(1/r), so a log of a
@@ -296,14 +346,14 @@ fn turned_over(arg: &Canon) -> Option<Rational> {
 }
 
 /// f(arg) as one node: its exact value where it has one (`exact_value`,
-/// `trig_at_textbook_angle`, `inverse_at_textbook_value`, `radical`, `root_of_power`), minus
+/// `trig_at_textbook_angle`, `inverse_at_textbook_value`, `radical`, `power_of_a_positive_power`), minus
 /// the log of the reciprocal for ln of a number below 1, or an atom.
 pub(super) fn call(f: Func, arg: Box<Canon>) -> Canon {
     if let Some(value) = trig_at_textbook_angle(f, &arg).or_else(|| inverse_at_textbook_value(f, &arg)) {
         return value;
     }
     if let Some(order) = root_order(f)
-        && let Some(value) = root_of_power(&arg, &order)
+        && let Some(value) = power_of_a_positive_power(&arg, &number(Number::Exact(order)))
     {
         return value;
     }

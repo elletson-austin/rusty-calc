@@ -87,6 +87,13 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
             let over = q.pow(i32::try_from(k.checked_neg()?).ok()?)?;
             *c = Number::fold(BinOp::Mul, c, &Number::Exact(over))?;
         }
+        // 4^(x + 1/3) is 2^(2/3)·4^x: the number beside it is a power of 2 (`smallest_base`),
+        // which 4^x can't take back
+        if constant_comes_out(&base, &exponent) {
+            let constant = exponent.constant.clone();
+            exponent = add(exponent, number(-constant.clone()))?;
+            multiply_in(c, factors, power(base.clone(), number(constant))?)?;
+        }
         // 1/√u that isn't written √u/u stays one reciprocal root, however it came about
         let kept = half_power(&exponent) == Some(-1) && base.as_number().is_none() && !rationalizes(&base);
         if whole_power(&exponent).is_none() && !kept {
@@ -101,6 +108,17 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
         multiply_in(c, factors, power(base, exponent)?)?;
     }
     Some(())
+}
+
+/// Whether the number in the exponent of a number base comes out as a power of its own: for
+/// a base that's a power of a smaller number, when there's more to the exponent. 4^(1/3) is
+/// 2^(2/3), so 4^(x + 1/3) is 2^(2/3)·4^x however it was grouped.
+fn constant_comes_out(base: &Canon, exponent: &Canon) -> bool {
+    !exponent.terms.is_empty()
+        // a whole one stays a power of the same base where it's too big to work out, and
+        // would be merged back for ever: `whole_part` is the one that takes those
+        && matches!(&exponent.constant, Number::Exact(q) if !q.is_integer())
+        && smallest_base(base).is_some()
 }
 
 /// Multiplies `by` into the term c·factors.
@@ -130,6 +148,7 @@ pub(super) fn unmerged_base(factors: &SortedMap<Atom, i64>) -> Option<Canon> {
                     || again
                     || own_atom(base).is_some_and(|own| factors.contains_key(own))
                     || whole_part(base, exponent).is_some()
+                    || constant_comes_out(base, exponent)
                     || rooted && taken_root(base, exponent, factors).is_some();
                 (base, to_settle)
             }
@@ -300,8 +319,8 @@ pub(super) fn power(base: Canon, exponent: Canon) -> Option<Canon> {
         if let Some(sign) = half_power(&exponent) {
             return power(call(Func::Sqrt, Box::new(base)), number(Number::int(sign)));
         }
-        if let Some(r) = exponent.exact_number()
-            && let Some(value) = root_of_power(&base, &r).or_else(|| power_of_a_perfect_power(&base, &r))
+        if let Some(value) = power_of_a_positive_power(&base, &exponent)
+            .or_else(|| power_of_a_perfect_power(&base, &exponent.exact_number()?))
         {
             return Some(value);
         }

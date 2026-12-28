@@ -74,8 +74,11 @@ fn guards_with_no_variables_are_decided_exactly_or_kept() {
     // true, and decided by the intervals of `enclose.rs` (π − 3 > 0, sin 1 ≠ 0), so no guard
     assert_eq!(s("(pi - 3)/(pi - 3)"), "1");
     assert_eq!(s("sin(1)/sin(1)"), "1");
-    // an interval can't prove a value is 0 (atan 1 − π/4 is), so that one is kept
-    assert_eq!(s("(atan(1) - pi/4)/(atan(1) - pi/4)"), "1 {pi - 4*atan(1) ≠ 0}");
+    // an interval can't prove a value is 0 (atan 2 + atan 3 − 3π/4 is), so that one is kept
+    assert_eq!(
+        s("(atan(2) + atan(3) - 3*pi/4)/(atan(2) + atan(3) - 3*pi/4)"),
+        "1 {3*pi - 4*atan(2) - 4*atan(3) ≠ 0}"
+    );
     // ones that fail are kept: there's no value anywhere (sin(π) is exactly 0, and f64
     // once said 1.2e-16 and dropped the guard)
     assert_eq!(s("sin(pi)/sin(pi)"), "0 {0 ≠ 0}");
@@ -633,4 +636,59 @@ fn a_definite_integral_through_a_textbook_angle_is_written_out() {
 #[test]
 fn a_merged_power_that_works_out_is_worked_out() {
     assert_eq!(s("1/(2726402525682093/10000000000)^approx(1e300)"), "approx(0)");
+}
+
+/// A root of a power of a number known positive comes down (round 34); a letter's sign isn't
+/// known, so its roots keep their form and guards.
+#[test]
+fn a_root_of_a_positive_power_comes_down() {
+    for (written, result) in [
+        ("sqrt(e^2)", "e"),
+        ("sqrt(e^4)", "e^2"),
+        ("sqrt(pi^2)", "pi"),
+        ("(e^2)^(1/3)", "e^(2/3)"),
+        ("sqrt(pi^3)", "pi^(3/2)"),
+        ("sqrt(1/e^2)", "1/e"),
+        ("sqrt(e^x)", "e^(x/2)"),
+        ("(e^2)^x", "e^(2*x)"),
+        ("sqrt(4*e^2)", "2*e"),
+        ("sqrt((1 - sqrt(2))^2)", "sqrt(2) - 1"),
+        ("sqrt(sqrt(2))", "2^(1/4)"),
+        ("cbrt(-8)", "-2"),
+        ("8^(1/6)", "sqrt(2)"),
+        ("4^(1/3)", "2^(2/3)"),
+        ("4^x*4^(1/3 - x)*4^x", "2^(2/3)*4^x"),
+        // not a power of a number known positive
+        ("sqrt(x^2)", "sqrt(x^2)"),
+        ("sqrt((pi + 1)^2)", "sqrt((pi + 1)^2)"),
+        ("sqrt(2*e^2)", "sqrt(2*e^2)"),
+        ("(e^(i*x))^y", "(e^(i*x))^y"),
+        // 1^x isn't made an exponential of another exponent (the integrator divides by ln 1)
+        ("sqrt(1^x)", "sqrt(1^x)"),
+    ] {
+        assert_eq!(s(written), result, "{written}");
+    }
+}
+
+#[test]
+fn inverse_trig_at_textbook_values() {
+    for (written, result) in [
+        ("asin(1)", "pi/2"),
+        ("asin(-1)", "-pi/2"),
+        ("acos(1)", "0"),
+        ("acos(-1)", "pi"),
+        ("acos(0)", "pi/2"),
+        ("asin(1/2)", "pi/6"),
+        ("acos(sqrt(3)/2)", "pi/6"),
+        ("acos(-sqrt(2)/2)", "3*pi/4"),
+        ("atan(sqrt(3))", "pi/3"),
+        ("atan(1/sqrt(3))", "pi/6"),
+        ("atan(-1)", "-pi/4"),
+        // not a textbook value
+        ("atan(2)", "atan(2)"),
+        ("asin(2)", "asin(2)"),
+        ("asin(approx(0.5))", "asin(approx(0.5))"),
+    ] {
+        assert_eq!(s(written), result, "{written}");
+    }
 }

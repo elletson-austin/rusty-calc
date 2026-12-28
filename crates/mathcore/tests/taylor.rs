@@ -134,10 +134,10 @@ fn rational_functions_reach_the_cap_exactly() {
 
 #[test]
 fn rational_functions_at_another_point() {
-    // a ≠ 0, a negative point, and the exact value atan(1) kept as it is
+    // a ≠ 0, a negative point, and the exact value atan(1), π/4
     assert_eq!(shown("taylor(1/(1+x^2), x, 1, 3)"), "0.5 - (x - 1)/2 + (x - 1)^2/4");
     assert_eq!(shown("taylor(1/(1+x^2), x, -1, 2)"), "0.5 + (x + 1)/2 + (x + 1)^2/4");
-    assert_eq!(shown("taylor(atan(x), x, 1, 2)"), "atan(1) + (x - 1)/2 - (x - 1)^2/4");
+    assert_eq!(shown("taylor(atan(x), x, 1, 2)"), "pi/4 + (x - 1)/2 - (x - 1)^2/4");
     assert!(parse("taylor(atan(x), x, 1, 20)").is_ok());
     assert!(parse("taylor(1/(1+x^2), x, 3/2, 20)").is_ok());
     // a pole at the point is still an error

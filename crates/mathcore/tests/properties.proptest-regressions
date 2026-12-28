@@ -85,3 +85,4 @@ cc 12f8e4bd33ae60fe3168ddb5d8324923e1d272a8066a3a4c0f314d564d389211 # shrinks to
 cc f0cf1a23cdbbe8714c26c8e1ad7e63f31a81aaa3b83765b2539cfb5ba3ca457e # shrinks to c = [Rational { num: Integer(Small(1)), den: Integer(Small(200)) }, Rational { num: Integer(Small(-1)), den: Integer(Small(1)) }, Rational { num: Integer(Small(29)), den: Integer(Small(1)) }, Rational { num: Integer(Small(2)), den: Integer(Small(1)) }]
 cc 4a97a984b101d2465e8c6e46cc01684d9131627018549322308a815ff6d78948 # shrinks to planted = [(-5, 1, 1), (-6, 1, 1), (-8, 1, 1)], rootless = None, lo = -5, hi = 2
 cc 6273a3039c8ca4239b68db68aad077ae40d43283aa57848611d6a0007ac1a3c4 # shrinks to first = "(x - (1)/2)", second = "(x - (-3)/2)", times = true, a = -1, c = -3, half_width = 1
+cc 7a23c0ea062119963f04069af2f737099678dae39e6206e4263236de678a5684 # shrinks to two = (0, 5), picks = [(false, 2, -1, 1, 1), (false, 0, -1, 1, 1)], split = 1, turn = 0

@@ -59,10 +59,10 @@ fn u_substitution() {
     assert_eq!(integral("ln(x)/x"), "ln(x)^2/2");
     assert_eq!(integral("e^x/(1 + e^x)"), "ln(abs(e^x + 1))");
     // u = e^x, where 1/u is written e^(-x)
-    assert_eq!(integral("sqrt(e^x)"), "2*sqrt(e^x)");
-    assert_eq!(integral("x*sqrt(e^(x^2))"), "sqrt(e^x^2)");
-    assert_eq!(integral("(2^x)^(1/2)"), "2*sqrt(2^x)/ln(2)");
-    assert_eq!(integral("sqrt(2^(2*x))"), "sqrt(2^(2*x))/ln(2)"); // u' = 2^(2x + 1)·ln 2
+    assert_eq!(integral("sqrt(e^x)"), "2*e^(x/2)");
+    assert_eq!(integral("x*sqrt(e^(x^2))"), "e^(x^2/2)");
+    assert_eq!(integral("(2^x)^(1/2)"), "2^(x/2 + 1)/ln(2)");
+    assert_eq!(integral("sqrt(2^(2*x))"), "2^x/ln(2)"); // sqrt(2^(2x)) is 2^x
     assert_eq!(integral("sqrt(3*e^(-x))"), "-2*sqrt(3*e^(-x))");
     // u isn't written as it is in what's left: 2·x + √2, x² + 1/3, and u over a constant
     assert_eq!(integral("1/(x + 2^(-1/2))"), "ln(abs(x + sqrt(2)/2))");
@@ -1005,8 +1005,8 @@ fn definite_of(text: &str, lo: &str, hi: &str) -> String {
 
 #[test]
 fn definite_integrals_of_rational_functions() {
-    assert_eq!(definite_of("1/(1 + x^2)^2", "0", "1"), "pi/8 + 0.25");
-    assert_eq!(p("integrate(1/(1 + x^2)^2, x, 0, 1)").to_string(), "pi/8 + 0.25");
+    assert_eq!(definite_of("1/(1 + x^2)^2", "0", "1"), "(pi + 2)/8");
+    assert_eq!(p("integrate(1/(1 + x^2)^2, x, 0, 1)").to_string(), "(pi + 2)/8");
     assert_eq!(definite_of("1/(1 + x^2)", "0", "1"), "pi/4");
     assert_eq!(definite_of("1/(x^2 + 1)", "-sqrt(3)", "sqrt(3)"), "2*pi/3");
     assert_eq!(definite_of("(x^4 + 1)/(x^2 + 1)", "-1", "1"), "pi - 4/3");

@@ -1114,14 +1114,18 @@ proptest! {
 
     #[test]
     fn powers_of_a_positive_base_ignore_grouping(
-        two in (0usize..8, 0usize..8),
+        two in (0usize..15, 0usize..15),
         picks in prop::collection::vec((any::<bool>(), 0usize..4, -3i128..5, 1i128..4, -2i64..3), 2..6),
         split in 1usize..5,
         turn in 0usize..5,
     ) {
         // b^(x·j + n/d)^k for bases, some with
         // parts in common: grouped and ordered two ways they're one form, which reads back
-        let bases = ["pi", "e", "2", "2/3", "(2*pi)", "(pi^(1/3))", "(3*2^(1/2))", "(pi^(1/2))"];
+        // and, round 34, bases that are powers themselves (of π, e, or of a smaller number)
+        let bases = [
+            "pi", "e", "2", "2/3", "(2*pi)", "(pi^(1/3))", "(3*2^(1/2))", "(pi^(1/2))",
+            "(e^2)", "(1/pi)", "4", "8", "(1/4)", "sqrt(2)", "(e^x)",
+        ];
         let factors: Vec<String> = picks
             .iter()
             .map(|&(b, j, n, d, k)| {
@@ -6929,5 +6933,48 @@ proptest_divided! { 16;
         if let mathcore::Verdict::None(_) = &answer {
             roots_match_a_scan(&f, -5, 5, &[])?;
         }
+    }
+}
+
+proptest! {
+    /// A root, or any power that isn't whole, of a power of a number known positive comes down
+    /// onto that number (round 34): the value is the same, nothing is asked of it, and no
+    /// root of a power is left to take.
+    #[test]
+    fn roots_of_positive_powers_come_down(
+        base in prop::sample::select(vec!["e", "pi", "2", "3", "(sqrt(2) - 1)"]),
+        k in prop::sample::select(vec![-3i64, -2, 2, 3, 4, 6]),
+        root in prop::sample::select(vec!["sqrt(B)", "cbrt(B)", "(B)^(1/4)", "(B)^(2/3)", "(B)^x", "(B)^(x - 1/2)"]),
+        x in -2.0f64..2.0,
+    ) {
+        let text = root.replace('B', &format!("{base}^({k})"));
+        let written = parse(&text).unwrap();
+        let simplified = simplify(&written);
+        prop_assert!(simplified.guards.is_empty(), "{text} asks for {simplified}");
+        let at = |e: &Expr| compile(e, &["x"]).unwrap().eval(&[x]);
+        let (before, after) = (at(&written), at(&simplified.expr));
+        prop_assert!((before - after).abs() <= 1e-9 * before.abs(), "{text} → {simplified}: {before} vs {after}");
+        prop_assert_eq!(&simplify(&simplified.expr).expr, &simplified.expr, "{}", text);
+        // the power isn't under the root any more (a number to a whole power folds as read)
+        if base == "e" || base == "pi" {
+            let printed = simplified.to_string();
+            prop_assert!(!printed.contains(&format!("{base}^{k})")), "{text} → {printed}");
+        }
+    }
+
+    /// asin, acos and atan give back the textbook angle of each textbook value, and only the
+    /// angle in their range (round 34).
+    #[test]
+    fn inverse_trig_undoes_the_textbook_angles(twelfths in -12i64..13, pick in 0usize..3) {
+        let (f, inverse, lo, hi) = [("sin", "asin", -6, 6), ("cos", "acos", 0, 12), ("tan", "atan", -5, 5)][pick];
+        let angle = parse(&format!("{twelfths}*pi/12")).unwrap();
+        let value = simplify(&parse(&format!("{f}({twelfths}*pi/12)")).unwrap());
+        // π/12 and finer aren't in the table, and tan(π/2) has no value
+        if (twelfths % 2 != 0 && twelfths % 3 != 0) || !(lo..=hi).contains(&twelfths) {
+            return Ok(());
+        }
+        let back = simplify(&parse(&format!("{inverse}({})", value.expr)).unwrap());
+        prop_assert_eq!(&back.expr, &simplify(&angle).expr, "{}({})", inverse, value);
+        prop_assert!(back.guards.is_empty(), "{}", back);
     }
 }
