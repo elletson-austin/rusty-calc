@@ -50,7 +50,18 @@ fn every_term(f: &Expr, t: &str, left: &mut usize) -> bool {
     match f {
         Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => every_term(a, t, left) && every_term(b, t, left),
         Expr::Neg(a) => every_term(a, t, left),
-        _ => {
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => {
             let Some(rest) = left.checked_sub(1) else { return false };
             *left = rest;
             if one_term(f, t) {
@@ -87,7 +98,19 @@ fn waves(f: &Expr, t: &str) -> Vec<(Expr, Expr)> {
             }
             found
         }
-        _ => Vec::new(),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => Vec::new(),
     }
 }
 
@@ -129,12 +152,37 @@ fn sign_far_out(e: &Expr, t: &str) -> Option<bool> {
                 Some(up || n.to_integer().is_some_and(|n| n.is_even()))
             }
             // e^u, and any power of what is above 0
-            _ => (matches!(**a, Expr::Const(Constant::E)) || sign_far_out(a, t)?).then_some(true),
+            Expr::Num(_)
+            | Expr::Const(_)
+            | Expr::Var(_)
+            | Expr::Neg(_)
+            | Expr::Bin(..)
+            | Expr::Call(..)
+            | Expr::Call2(..)
+            | Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Sum { .. }
+            | Expr::Piecewise { .. }
+            | Expr::Guarded(..) => {
+                (matches!(**a, Expr::Const(Constant::E)) || sign_far_out(a, t)?).then_some(true)
+            }
         },
         Expr::Call(Func::Exp, _) => Some(true),
         Expr::Call(Func::Sqrt, a) => sign_far_out(a, t)?.then_some(true),
         Expr::Call(Func::Cbrt, a) => sign_far_out(a, t),
-        _ => {
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => {
             if eventually_positive(e, t) {
                 Some(true)
             } else {

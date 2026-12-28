@@ -764,7 +764,17 @@ fn outermost_integrals<'e>(expr: &'e Expr, indices: &mut Vec<&'e str>, found: &m
             outermost_integrals(f, indices, found);
             indices.pop();
         }
-        _ => {
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::RootSum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => {
             for child in children(expr) {
                 outermost_integrals(child, indices, found);
             }
