@@ -5,11 +5,11 @@
 //! paints them.
 
 use document::{Document, ObjectId, Plane, Plot, PlotKind};
-use eframe::egui::{self, Color32, FontId, Pos2, Stroke};
+use eframe::egui::{self, Color32, Stroke};
 use render::focus::{LevelLines, Mark, MarkKind, contour_under_cursor, focus_marks};
 use render::{Range, Region, SampleWindow, level_lines};
 
-use super::overlay::{PlaneToScreen, color32, with_halo};
+use super::overlay::{PlaneToScreen, color32};
 
 /// What the marks were computed from: the same key, the same marks.
 #[derive(PartialEq)]
@@ -52,10 +52,8 @@ impl FocusMarks {
     }
 }
 
-const LABEL_COLOR: Color32 = Color32::from_gray(235);
-
-/// A dot at each mark with its label up and to the right: a white dot for a zero, the curve's
-/// color for an extremum, a ring for a crossing.
+/// A dot at each mark: a white dot for a zero, the curve's color for an extremum, a ring
+/// for a crossing. Their labels are drawn with the view's others (`overlay::labels`).
 pub fn paint(painter: &egui::Painter, map: PlaneToScreen, marks: &[Mark], color: document::Color) {
     let rect = map.rect;
     for mark in marks {
@@ -75,17 +73,6 @@ pub fn paint(painter: &egui::Painter, map: PlaneToScreen, marks: &[Mark], color:
                 painter.circle(at, 5.0, Color32::from_gray(20), Stroke::new(2.0, Color32::WHITE));
             }
         }
-        let galley = painter.layout_no_wrap(mark.label.clone(), FontId::proportional(11.0), LABEL_COLOR);
-        let size = galley.size();
-        // up and to the right, or the other way when that would leave the view
-        let mut top_left = at + egui::vec2(7.0, -7.0 - size.y);
-        if top_left.x + size.x > rect.right() - 2.0 {
-            top_left.x = at.x - 7.0 - size.x;
-        }
-        if top_left.y < rect.top() + 2.0 {
-            top_left.y = at.y + 7.0;
-        }
-        with_halo(painter, Pos2::new(top_left.x, top_left.y), galley, LABEL_COLOR);
     }
 }
 

@@ -33,8 +33,9 @@ pub fn color32([r, g, b]: Color) -> Color32 {
     Color32::from_rgb(byte(r), byte(g), byte(b))
 }
 
-/// The labels that came with this frame's meshes, each placed by its `Place`. A label
-/// whose anchor is out of view (or behind the camera) isn't drawn.
+/// The labels that came with this frame's meshes (and the hovered curve's marks'), each
+/// placed by its `Place`. A label whose anchor is out of view (or behind the camera) isn't
+/// drawn.
 pub fn labels<'a>(
     painter: &egui::Painter,
     rect: Rect,
@@ -44,7 +45,11 @@ pub fn labels<'a>(
     // names beside dots are kept off each other (render's rule)
     let labels: Vec<&Label> = labels.collect();
     let size = (f64::from(rect.width()), f64::from(rect.height()));
-    let corners = label_corners(&labels, |anchor| frame.world_to_screen(anchor), size);
+    let width = |label: &Label| {
+        let galley = painter.layout_no_wrap(label.text.clone(), placed_font(label.place), TEXT);
+        f64::from(galley.size().x)
+    };
+    let corners = label_corners(&labels, |anchor| frame.world_to_screen(anchor), width, size);
     for (label, corner) in labels.into_iter().zip(corners) {
         let Some((x, y)) = frame.world_to_screen(label.anchor) else { continue };
         let at = rect.min + egui::vec2(x as f32, y as f32);
@@ -62,7 +67,15 @@ pub fn labels<'a>(
                 let Some(corner) = corner else { continue };
                 let pos = at + egui::vec2(0.0, corner.down() as f32);
                 let align = if corner.is_left() { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-                painter.text(pos, align, &label.text, FontId::proportional(13.0), color);
+                painter.text(pos, align, &label.text, placed_font(label.place), color);
+            }
+            Place::Mark if rect.expand(0.5).contains(at) => {
+                let Some(corner) = corner else { continue };
+                let galley = painter.layout_no_wrap(label.text.clone(), placed_font(label.place), color);
+                let size = galley.size();
+                let left = if corner.is_left() { -size.x } else { 0.0 };
+                let top_left = at + egui::vec2(left, corner.down() as f32 - size.y / 2.0);
+                with_halo(painter, top_left, galley, color);
             }
             Place::Dot if rect.contains(at) => {
                 painter.circle(at, 5.0, color, egui::Stroke::new(1.5, Color32::from_gray(20)));
@@ -81,8 +94,22 @@ pub fn labels<'a>(
             Place::Name if rect.contains(at) => {
                 painter.text(at, Align2::CENTER_CENTER, &label.text, FontId::proportional(15.0), color);
             }
-            Place::AboveLeft | Place::Dot | Place::OnLine | Place::Center | Place::Name => {} // out of view
+            Place::AboveLeft | Place::Mark | Place::Dot | Place::OnLine | Place::Center | Place::Name => {} // out of view
         }
+    }
+}
+
+/// The font of a label `label_corners` places (the others have their own).
+fn placed_font(place: Place) -> FontId {
+    match place {
+        Place::Mark => FontId::proportional(11.0),
+        Place::AboveLeft
+        | Place::AxisH
+        | Place::AxisV
+        | Place::Dot
+        | Place::OnLine
+        | Place::Center
+        | Place::Name => FontId::proportional(13.0),
     }
 }
 

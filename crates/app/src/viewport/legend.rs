@@ -1,4 +1,4 @@
-//! The 2D view's legend panel, top right: the cursor's x, then a row per plot (a short line
+//! The legend panel, top right: in 3D only a modulus surface's key and value. In 2D: the cursor's x, then a row per plot (a short line
 //! in its color, its formula, its value at the cursor right-aligned), and a dot on each curve
 //! at the cursor. What it says comes from `render::legend` (pure); this only lays it out and
 //! paints it. The formulas are typeset (view-2d.md, decision 3) by the app's one painter, in
@@ -68,6 +68,8 @@ struct Prepared {
 struct PreparedPicture {
     marks: Vec<(f32, Arc<Galley>)>,
     inside: Arc<Galley>,
+    /// Where `inside` starts: after its swatch, when it has one.
+    inside_x: f32,
     at: Option<Arc<Galley>>,
 }
 
@@ -82,12 +84,13 @@ impl PreparedPicture {
                 .map(|(at, words)| (*at as f32, text(words.clone(), HEADER_COLOR)))
                 .collect(),
             inside: text(picture.bar.inside_label.clone(), HEADER_COLOR),
+            inside_x: picture.bar.inside.map_or(0.0, |_| SWATCH + GAP),
             at: picture.at.clone().map(|at| text(at, VALUE_COLOR)),
         }
     }
 
     fn width(&self) -> f32 {
-        let inside = SWATCH + GAP + self.inside.size().x;
+        let inside = self.inside_x + self.inside.size().x;
         BAR_WIDTH.max(inside).max(self.at.as_ref().map_or(0.0, |g| g.size().x))
     }
 
@@ -121,15 +124,12 @@ impl PreparedPicture {
         }
         y += mark_height + ROW_GAP;
         let height = self.inside.size().y;
-        let square = Rect::from_min_size(Pos2::new(at.x, y + 1.0), egui::vec2(SWATCH, height - 2.0));
-        painter.rect(
-            square,
-            0.0,
-            color32(picture.bar.inside),
-            Stroke::new(1.0, HEADER_COLOR),
-            egui::StrokeKind::Inside,
-        );
-        painter.galley(Pos2::new(at.x + SWATCH + GAP, y), self.inside, HEADER_COLOR);
+        if let Some(color) = picture.bar.inside {
+            let square = Rect::from_min_size(Pos2::new(at.x, y + 1.0), egui::vec2(SWATCH, height - 2.0));
+            let edge = Stroke::new(1.0, HEADER_COLOR);
+            painter.rect(square, 0.0, color32(color), edge, egui::StrokeKind::Inside);
+        }
+        painter.galley(Pos2::new(at.x + self.inside_x, y), self.inside, HEADER_COLOR);
         y += height + ROW_GAP;
         if let Some(galley) = self.at {
             painter.galley(Pos2::new(at.x, y), galley, VALUE_COLOR);
@@ -137,16 +137,23 @@ impl PreparedPicture {
     }
 }
 
-/// A dot on each curve at the cursor, then the panel. `doc`: the definitions the formulas
-/// are read against.
-pub fn legend(painter: &egui::Painter, map: PlaneToScreen, legend: &Legend, doc: &Document) {
+/// A dot where a value is read, in its plot's color.
+pub fn dot(painter: &egui::Painter, at: Pos2, color: document::Color) {
+    painter.circle(at, 4.0, color32(color), Stroke::new(1.5, Color32::from_gray(20)));
+}
+
+/// A dot on each curve at the cursor (a 2D view's).
+pub fn markers(painter: &egui::Painter, map: PlaneToScreen, legend: &Legend) {
     for row in &legend.rows {
         if let Some((h, v)) = row.marker {
-            let at = map.point(h, v);
-            painter.circle(at, 4.0, color32(row.color), Stroke::new(1.5, Color32::from_gray(20)));
+            dot(painter, map.point(h, v), row.color);
         }
     }
+}
 
+/// The panel, in the top right of `rect`. `doc`: the definitions the formulas are read
+/// against.
+pub fn legend(painter: &egui::Painter, rect: Rect, legend: &Legend, doc: &Document) {
     let typeface = Typeface::mono();
     // a plain line of text, for the rows' least height and the baseline they share
     let line = painter.layout_no_wrap("x".to_string(), font(), VALUE_COLOR);
@@ -191,7 +198,6 @@ pub fn legend(painter: &egui::Painter, map: PlaneToScreen, legend: &Legend, doc:
         .sum();
     let height = header_height + rows_height + 2.0 * PAD;
 
-    let rect = map.rect;
     let panel = Rect::from_min_size(
         Pos2::new(rect.right() - width - MARGIN, rect.top() + MARGIN),
         egui::vec2(width, height),

@@ -192,9 +192,9 @@ pub struct PictureBar {
     pub colors: Vec<Color>,
     /// What's written along it: where (0 to 1) and the words.
     pub marks: Vec<(f64, String)>,
-    /// The color beside the bar, and what it says: never "in the set", which no number of
-    /// steps proves.
-    pub inside: Color,
+    /// The color beside the bar, if any, and what's said under the bar: never "in the set",
+    /// which no number of steps proves.
+    pub inside: Option<Color>,
     pub inside_label: String,
 }
 
@@ -215,7 +215,7 @@ pub fn picture_bar(steps: u32) -> PictureBar {
     PictureBar {
         colors: ramp().to_vec(),
         marks,
-        inside: INSIDE_COLOR,
+        inside: Some(INSIDE_COLOR),
         inside_label: format!("still inside after {steps} step{plural}"),
     }
 }
@@ -234,7 +234,14 @@ pub fn domain_bar() -> PictureBar {
     PictureBar {
         colors,
         marks: marks.map(|(at, words)| (at, words.to_string())).to_vec(),
-        inside: UNDEFINED_COLOR,
+        inside: Some(UNDEFINED_COLOR),
         inside_label: "no value (black: |w| = 0, white: |w| large)".to_string(),
     }
+}
+
+/// The bar of a modulus surface of the value `name`: the same hues, at full strength (its
+/// size is the height, so there is no black or white, and no value is a hole).
+#[must_use]
+pub fn modulus_bar(name: &str) -> PictureBar {
+    PictureBar { inside: None, inside_label: format!("height: |{name}|"), ..domain_bar() }
 }

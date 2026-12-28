@@ -1,4 +1,5 @@
-//! The legend of a 2D view, as data: a header at the cursor, then one row per plot (its
+//! The legend of a view, as data: in 3D only the key of a modulus surface's hues
+//! (`surface_legend`). In 2D: a header at the cursor, then one row per plot (its
 //! color, its formula, its value at the cursor). Pure: same arguments, same legend. The app
 //! paints it as a panel in the top-right corner (docs/design/view-2d.md, decision 2); the
 //! hover readout and the curves' names are this one panel.
@@ -12,12 +13,13 @@
 //! The formula is the plot's label as text. Typesetting it (decision 3) is the app's seam:
 //! it paints `LegendRow::formula`, and can hand the same text to the `typeset` crate.
 
-use document::{Color, MAX_PLOT_COST, Plane, Plot, PlotKind, format_g};
+use document::{Color, MAX_PLOT_COST, ObjectId, Plane, Plot, PlotKind, format_g};
 use mathcore::{Axis, Coloring, Ending};
 
 use crate::meshes::curve_axis_in_plane;
 use crate::meshes::orbit::complex_text;
-use crate::pictures::{PictureBar, domain_bar, picture_bar};
+use crate::picking::SurfacePoint;
+use crate::pictures::{PictureBar, domain_bar, modulus_bar, picture_bar};
 use crate::readout::{PlanePoint, fixed, reading_at, round_to};
 
 /// A row's value when the plot has none at the cursor (an equation, or undefined there).
@@ -103,13 +105,7 @@ pub fn legend<'a>(
         });
     }
     if hidden > 0 {
-        rows.push(LegendRow {
-            color: MORE_COLOR,
-            formula: format!("… and {hidden} more"),
-            value: None,
-            marker: None,
-            picture: None,
-        });
+        rows.push(more(hidden));
     }
 
     let header = at.map(|(decimals, h, v)| {
@@ -120,6 +116,43 @@ pub fn legend<'a>(
         header
     });
     Legend { header, rows }
+}
+
+fn more(hidden: usize) -> LegendRow {
+    LegendRow {
+        color: MORE_COLOR,
+        formula: format!("… and {hidden} more"),
+        value: None,
+        marker: None,
+        picture: None,
+    }
+}
+
+/// The 3D view's legend: a row for each modulus surface among `plots` (those drawn), with
+/// its hues' key, and under the one `picked` its value at that point. No header, and no rows
+/// for other plots: 3D views have no other legend.
+#[must_use]
+pub fn surface_legend<'a>(
+    plots: impl IntoIterator<Item = (ObjectId, &'a Plot)>,
+    picked: Option<SurfacePoint>,
+) -> Legend {
+    let mut surfaces = plots.into_iter().filter_map(|(id, plot)| Some((id, plot, plot.coloring_of()?)));
+    let rows = surfaces.by_ref().take(MAX_LEGEND_ROWS).map(|(id, plot, coloring)| {
+        let at = picked.filter(|p| p.id == id).map(|p| value_at(coloring, p.at));
+        LegendRow {
+            color: plot.color(),
+            formula: plot.label(),
+            value: None,
+            marker: None,
+            picture: Some(LegendPicture { bar: modulus_bar(coloring.name()), at }),
+        }
+    });
+    let mut rows: Vec<LegendRow> = rows.collect();
+    let hidden = surfaces.count();
+    if hidden > 0 {
+        rows.push(more(hidden));
+    }
+    Legend { header: None, rows }
 }
 
 /// The bar of a map's picture, which only the xy view draws, and what the cursor's point
@@ -161,21 +194,25 @@ fn values_of(coloring: &Coloring, plane: Plane, cursor: Option<[f64; 2]>) -> Opt
     let at = cursor.and_then(|cursor| {
         let grid = coloring.grid();
         let (i, j) = grid.cell(cursor)?;
-        let point = grid.point(i, j);
-        let written = format!("{} = {}", coloring.points(), complex_text(point));
-        let [re, im] = coloring.at(point);
-        let name = coloring.name();
-        if !(re.is_finite() && im.is_finite()) {
-            return Some(format!("{written}: {name} has no value"));
-        }
-        Some(format!(
-            "{written}: {name} = {}, |{name}| = {}, arg = {}",
-            complex_text([re, im]),
-            format_g(re.hypot(im), 6),
-            format_g(im.atan2(re), 6)
-        ))
+        Some(value_at(coloring, grid.point(i, j)))
     });
     Some(LegendPicture { bar: domain_bar(), at })
+}
+
+/// A coloring's value at a point of the plane, as the legend says it.
+fn value_at(coloring: &Coloring, point: [f64; 2]) -> String {
+    let written = format!("{} = {}", coloring.points(), complex_text(point));
+    let [re, im] = coloring.at(point);
+    let name = coloring.name();
+    if !(re.is_finite() && im.is_finite()) {
+        return format!("{written}: {name} has no value");
+    }
+    format!(
+        "{written}: {name} = {}, |{name}| = {}, arg = {}",
+        complex_text([re, im]),
+        format_g(re.hypot(im), 6),
+        format_g(im.atan2(re), 6)
+    )
 }
 
 /// Whether the plot's reading at the cursor depends on the cursor's vertical coordinate.

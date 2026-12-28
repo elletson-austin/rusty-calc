@@ -2089,8 +2089,34 @@ fn a_value_over_a_grid_in_3d_is_its_modulus_surface() {
             harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, &file));
             run(&mut harness, &["view 3d", "range x -2.5 2.5", "range y -2.5 2.5", "range z 0 5"]);
             let surface = shot(&mut harness, name, scale);
-            // red is w's angle 0, which both have on the surface
-            assert!(surface.pixels.len() > 1);
+            // the hue's key, top right: cyan is its two ends, and the surfaces' shaded side
+            // keeps most of its colour
+            let cyan = render::pictures::domain_color([-1.0, 0.0]);
+            assert!(surface.count_in(cyan, (0.5, 0.0, 1.0, 0.15)) > surface.visible(50.0), "the key");
+            // under the cursor: the point, w and |w|
+            let rect = harness.state().viewport.rect().expect("drawn");
+            harness.event(egui::Event::PointerMoved(rect.center() + egui::vec2(20.0, 30.0)));
+            let hovered = shot(&mut harness, &format!("{name}_hover"), scale);
+            let row = |s: &Shot| s.pixels[..s.width * (s.height / 5)].to_vec();
+            assert_ne!(row(&hovered), row(&surface), "the panel has its line at the cursor");
+            harness.event(egui::Event::PointerGone);
         }
+    }
+}
+
+/// The marks of a hovered curve whose zeros and extrema are close together: their labels keep
+/// off each other.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn close_marks_on_a_hovered_curve_keep_off_each_other() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        run(&mut harness, &["y = x^3 - x", "view xy", "range x -16 16", "range y -10 10"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        // on the curve at x = 2, y = 6
+        let at = rect.center() + egui::vec2(2.0 / 16.0, -6.0 / 10.0) * rect.size() / 2.0;
+        harness.event(egui::Event::PointerMoved(at));
+        let marked = shot(&mut harness, "2d_focus_close_marks", scale);
+        assert_all_plots_visible(&harness, &marked);
     }
 }

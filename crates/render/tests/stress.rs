@@ -419,7 +419,7 @@ fn names_among_thousands_of_dots_are_placed_quickly() {
             })
             .collect();
         let all: Vec<&render::Label> = labels.iter().collect();
-        let corners = render::label_corners(&all, |a| Some((a[0], a[1])), (600.0, 500.0));
+        let corners = render::label_corners(&all, |a| Some((a[0], a[1])), |_| 91.0, (600.0, 500.0));
         assert_eq!(corners.len(), labels.len());
         assert!(corners.iter().any(Option::is_none), "a crowd this thick drops some");
     });
@@ -440,6 +440,26 @@ fn a_modulus_surface_of_a_wild_value_is_bounded() {
                     assert_finite(&mesh, value);
                     // two triangles a cell, each cut into at most three by the two planes
                     assert!(mesh.vertex_count() <= 99 * 99 * 2 * 9, "{value}: {}", mesh.vertex_count());
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn reading_under_the_cursor_of_a_wild_modulus_surface_is_bounded() {
+    on_small_stack(60, || {
+        let deep = format!("{}c{}", "exp(".repeat(150), ")".repeat(150));
+        // a value too slow to read at the cursor, a grid of 4 points that draws it anyway
+        let long = vec!["sin(c)"; 120].join(" + ");
+        for (value, points) in [("exp(100/c)", 1000), ("1/c - 1/c", 1000), (&*deep, 1000), (&*long, 2)] {
+            let file = format!("c = grid(-2 - 2i, 2 + 2i, {points})\nw = {value}\n    plot colormap\n");
+            let doc = document::load_script(&Document::default(), &file).doc;
+            let plan = render::frame(&doc, render::Camera::ThreeD(Camera3D::default()), 800.0, 600.0);
+            for x in 0..20 {
+                let screen = (200.0 + 20.0 * f64::from(x), 300.0);
+                if let Some(point) = render::picking::value_under(doc.visible_plots(), &plan, screen) {
+                    assert!(point.on[0].is_finite() && point.on[1].is_finite(), "{value}");
                 }
             }
         }

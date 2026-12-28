@@ -272,3 +272,10 @@ parametric curve has rings too (`render/src/focus/crossings.rs`). The marks look
 - Tests: `render/tests/focus.rs`, `stress.rs` `crossings_of_hostile_curves_are_bounded`;
   screenshot `crossings_across_directions_and_of_parametric_curves_are_marked`
   (`crossings_*.png`).
+
+## Marks' labels and 3D's one legend (round 34, as built)
+
+The hovered curve's marks were written up and to the right of their dots whatever was there, so
+zeros and extrema close together printed over each other. They're now placed with the view's
+other labels (`equilibria.md`, "Where the names go"; screenshot `2d_focus_close_marks_*.png`).
+The panel is also 3D's key for a modulus surface (`complex.md`, 8e), and only that.

@@ -146,9 +146,13 @@ fn fs_surface(in: SurfaceOut) -> @location(0) vec4<f32> {
     }
     let light_dir = normalize(frame.light.xyz - drawn);
 
-    let ambient = 0.3;
-    let diffuse = max(dot(normal, light_dir), 0.0);
-    let specular = 0.4 * pow(max(dot(view_dir, reflect(-light_dir, normal)), 0.0), 32.0);
+    // a normal of length 2 (render's SOFT_NORMAL) asks for soft light: its colour is data
+    // (a modulus surface's hue), so the shaded side stays readable
+    let soft = length(in.normal) > 1.5;
+    let ambient = select(0.3, 0.65, soft);
+    let diffuse = select(1.0, 0.35, soft) * max(dot(normal, light_dir), 0.0);
+    let shine = pow(max(dot(view_dir, reflect(-light_dir, normal)), 0.0), 32.0);
+    let specular = select(0.4, 0.2, soft) * shine;
     return vec4<f32>((ambient + diffuse + specular) * in.color, 1.0);
 }
 

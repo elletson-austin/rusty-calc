@@ -2,7 +2,7 @@
 
 use document::{Color, Plane, Plot, PlotKind};
 use mathcore::parse_equation;
-use render::{MAX_LEGEND_ROWS, NO_VALUE, legend};
+use render::{MAX_LEGEND_ROWS, NO_VALUE, legend, surface_legend};
 
 const RED: Color = [1.0, 0.0, 0.0];
 const BLUE: Color = [0.0, 0.0, 1.0];
@@ -129,4 +129,24 @@ fn a_system_and_a_phase_plane_have_no_one_value() {
         assert_eq!(panel.rows.len(), 1, "{lines:?}");
         assert_eq!(panel.rows[0].value.as_deref(), Some(NO_VALUE), "{lines:?}");
     }
+}
+
+#[test]
+fn a_modulus_surfaces_key_in_3d_and_its_value_at_the_cursor() {
+    let file = "c = grid(-2 - 2i, 2 + 2i, 400)\nw = c^2 + 1\n    plot colormap\ny = x\n";
+    let doc = document::load_script(&document::Document::default(), file).doc;
+    let (id, _) = doc.visible_plots().next().unwrap();
+    let key = surface_legend(doc.visible_plots(), None);
+    assert_eq!(key.header, None);
+    // only the coloring has a row
+    assert_eq!(key.rows.len(), 1);
+    let picture = key.rows[0].picture.as_ref().unwrap();
+    assert_eq!((picture.bar.inside, picture.bar.inside_label.as_str()), (None, "height: |w|"));
+    assert_eq!((picture.at.as_deref(), key.rows[0].value.as_deref()), (None, None));
+    let at = render::picking::SurfacePoint { id, at: [1.0, 1.0], on: [1.0, 1.0, 5f64.sqrt()] };
+    let read = surface_legend(doc.visible_plots(), Some(at));
+    assert_eq!(
+        read.rows[0].picture.as_ref().unwrap().at.as_deref(),
+        Some("c = 1 + 1i: w = 1 + 2i, |w| = 2.23607, arg = 1.10715")
+    );
 }

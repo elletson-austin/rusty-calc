@@ -50,6 +50,7 @@ use extrema::extrema_mesh;
 use fields::{arrow_mesh, field_mesh, point_mesh, tangent_dot};
 use matrices::{eigen_mesh, matrix_mesh};
 use modulus::modulus_mesh;
+pub(crate) use modulus::sampled_rect;
 use orbit::orbit_mesh;
 use regions::restricted;
 use space::space_mesh;
@@ -89,6 +90,11 @@ pub struct LineVertex {
 
 /// The width of a bold line (a hessdet's D = 0), in line widths.
 pub const BOLD: f32 = 2.5;
+
+/// The length of a normal that asks for soft light: brighter in the shade and no brighter in
+/// the sun than its colour, for a surface whose colour is data (a modulus surface's hue).
+/// A normal of length 1 is lit as usual, one of length 0 not at all (shaders.wgsl).
+pub const SOFT_NORMAL: f32 = 2.0;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -163,6 +169,9 @@ pub enum Place {
     Center,
     /// Centred on the anchor, larger (the 3D axes' names).
     Name,
+    /// Beside the anchor, to the right where there's room, with a halo (a mark on the
+    /// hovered curve: its zero, extremum or crossing).
+    Mark,
 }
 
 /// The color of grid numbers.

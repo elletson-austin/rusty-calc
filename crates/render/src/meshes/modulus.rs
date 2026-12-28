@@ -11,7 +11,9 @@
 use document::{MAX_PLOT_COST, Plot};
 use mathcore::Coloring;
 
-use super::{Mesh, Range, Region, SURFACE_SAMPLES, Shape, SurfaceVertex, fits_f32, to_f32};
+use super::{
+    Bounds, Mesh, Range, Region, SOFT_NORMAL, SURFACE_SAMPLES, Shape, SurfaceVertex, fits_f32, to_f32,
+};
 use crate::pictures::domain_color;
 
 /// Halvings of an edge that crosses the floor or the ceiling.
@@ -82,6 +84,31 @@ fn along((lo, hi): Range, (min, max): Range, points: u32) -> Option<Vec<f64>> {
     Some((0..n).map(|i| from + (to - from) * i as f64 / (n - 1) as f64).collect())
 }
 
+/// The x and y ranges the surface is drawn over in `bounds`, or `None` when none is drawn:
+/// no two of the grid's points a side in the box, or a value too slow for the samples.
+pub(crate) fn sampled_rect(coloring: &Coloring, bounds: Bounds) -> Option<[Range; 2]> {
+    let (xs, ys) = sides(coloring, bounds)?;
+    ((xs.len() * ys.len()) as u64 <= most(coloring)).then(|| [ends(&xs), ends(&ys)])
+}
+
+/// The first and last of `along`'s points (it gives two at least).
+fn ends(points: &[f64]) -> Range {
+    (points[0], points[points.len() - 1])
+}
+
+/// The points sampled along x and along y.
+fn sides(coloring: &Coloring, bounds: Bounds) -> Option<(Vec<f64>, Vec<f64>)> {
+    let grid = coloring.grid();
+    let (lo, hi) = (grid.lo(), grid.hi());
+    let xs = along((lo[0], hi[0]), bounds[0], grid.across())?;
+    Some((xs, along((lo[1], hi[1]), bounds[1], grid.up())?))
+}
+
+/// The most evaluations of the value drawing the surface may take.
+fn most(coloring: &Coloring) -> u64 {
+    (MAX_PLOT_COST / coloring.cost().max(1.0)) as u64
+}
+
 fn nothing(note: &str) -> Mesh {
     let note = Some(note.to_string());
     Mesh { shape: Shape::Triangles(Vec::new()), labels: Vec::new(), note }
@@ -92,17 +119,12 @@ pub(super) fn modulus_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         return None; // the flat picture is the GPU's (pictures.rs)
     };
     let coloring = plot.coloring_of().expect("a Plot with PlotKind::Domain has its values");
-    let grid = coloring.grid();
-    let (lo, hi) = (grid.lo(), grid.hi());
-    let (xs, ys) =
-        (along((lo[0], hi[0]), bounds[0], grid.across()), along((lo[1], hi[1]), bounds[1], grid.up()));
-    let (Some(xs), Some(ys)) = (xs, ys) else {
+    let Some((xs, ys)) = sides(coloring, bounds) else {
         return Some(nothing("no surface: none of the grid's points, two by two, are in the box"));
     };
     // the samples and, at most, as much again to find the rims
-    let most = (MAX_PLOT_COST / coloring.cost().max(1.0)) as u64;
     let samples = (xs.len() * ys.len()) as u64;
-    let Some(left) = most.checked_sub(samples) else {
+    let Some(left) = most(coloring).checked_sub(samples) else {
         return Some(nothing("no surface: the value takes too long to work out at so many points"));
     };
     let mut values = Values { coloring, left };
@@ -139,7 +161,7 @@ fn fan(polygon: &[Sample], vertices: &mut Vec<SurfaceVertex>) {
         if !at.iter().all(fits_f32) {
             continue;
         }
-        let normal = to_f32(super::surfaces::face_normal(at));
+        let normal = to_f32(super::surfaces::face_normal(at)).map(|n| n * SOFT_NORMAL);
         for (corner, at) in corners.into_iter().zip(at) {
             let [re, im] = corner.value;
             let color = if corner.height > 0.0 {

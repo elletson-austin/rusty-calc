@@ -14,7 +14,7 @@ mod crossings;
 use document::{ObjectId, Plane, Plot, PlotKind, format_g};
 use mathcore::{Axis, Compiled, Equation, Parametric, compile, diff, find_roots};
 
-use crate::meshes::{Range, curve_axis_in_plane, region_test};
+use crate::meshes::{Label, Place, Range, curve_axis_in_plane, region_test};
 use crate::readout::PlanePoint;
 
 use crossings::{Crossable, crossings};
@@ -45,6 +45,21 @@ pub struct Mark {
     pub point: PlanePoint,
     /// Short: `(1.57, 0)`, `max (1.57, 3)`.
     pub label: String,
+}
+
+/// The color of a mark's label.
+const MARK_TEXT: [f32; 3] = [235.0 / 255.0; 3];
+
+impl Mark {
+    /// The mark's label, placed with the view's other labels (`label_corners`).
+    #[must_use]
+    pub fn text_in(&self, plane: Plane) -> Label {
+        let (h, v, _) = plane.axes();
+        let mut anchor = [0.0; 3];
+        anchor[h.index()] = self.point.0;
+        anchor[v.index()] = self.point.1;
+        Label { text: self.label.clone(), anchor, color: MARK_TEXT, place: Place::Mark }
+    }
 }
 
 /// Whether `plot` is a curve of one input drawn in `plane` (not restricted), and its input axis.

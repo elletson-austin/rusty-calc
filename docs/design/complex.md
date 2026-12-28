@@ -204,4 +204,18 @@ evaluator, not the GPU). Nothing new in mathcore or document.
 - It's drawn from the CPU's values, so it also draws where the flat picture can't (a grid too
   fine for f32, a function the GPU lacks); the line's warning is about the flat one.
 
-**Left.** The hue's key in 3D (no legend is drawn there for any plot), and the cursor's value.
+**The key and the value at the cursor (round 34).** In 3D a modulus surface has the legend's
+panel, top right: its formula, the hues' bar and "height: |w|" (`render/legend.rs`,
+`surface_legend`). No other plot has a legend in 3D. With the cursor on the surface a dot marks
+the point and the panel reads it as the flat picture does, `c = 0.5 + 1.5i: w = …, |w| = …,
+arg = …`; (Re, Im) is rounded to what a pixel shows, and w is worked out there. The point is
+found by the ray on the value itself (`render/picking.rs`, `value_under`, in at most 1000
+steps, fewer for a slow value, none for one too slow), not on the drawn triangles. Other
+surfaces in front of it don't hide it from the cursor.
+
+**Its light (round 34).** The side a viewer sees first is turned from the light above and drew at
+3 tenths of its hue. A modulus vertex's normal has length 2 (`SOFT_NORMAL`), which the shader
+reads as soft light: 0.65 ambient and 0.35 diffuse (other surfaces: 0.3 and 1).
+
+**Left.** A value at the cursor on a `z = f(x, y)` surface: `surface_hit` takes any height, but
+which plots are read, and where it's shown in 3D, is a design question.

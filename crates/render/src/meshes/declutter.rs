@@ -6,7 +6,11 @@
 //! names placed, the dots and the axis numbers, at the dot's own corners first and then a
 //! line further out; else over a number (it has a halo), else over a dot, and is left out
 //! only when all four of the near corners have a name (the display column still lists it).
-//! A text's size is estimated from its length.
+//! Two names keep `GAP` points apart along the line, so they don't read as one.
+//! The hovered curve's marks (`Place::Mark`) are placed after all the names, so hovering
+//! never moves a name; a mark stays inside the view where it can.
+//! A name's width is the caller's (the view measures the text); an axis number's is
+//! estimated from its length.
 
 use super::grid::CHAR_POINTS;
 use super::{Label, Place};
@@ -27,10 +31,15 @@ pub enum Corner {
 }
 
 impl Corner {
-    /// The dot's own corners, in the order they're tried.
+    /// The dot's own corners, in the order they're tried for a name.
     const NEAR: [Corner; 4] = [Corner::AboveLeft, Corner::AboveRight, Corner::BelowLeft, Corner::BelowRight];
     /// A line further out, tried when none of those is clear of everything.
     const FAR: [Corner; 4] = [Corner::HigherLeft, Corner::HigherRight, Corner::LowerLeft, Corner::LowerRight];
+    /// The same for a mark, which is written to the right where it can be.
+    const MARK_NEAR: [Corner; 4] =
+        [Corner::AboveRight, Corner::AboveLeft, Corner::BelowRight, Corner::BelowLeft];
+    const MARK_FAR: [Corner; 4] =
+        [Corner::HigherRight, Corner::HigherLeft, Corner::LowerRight, Corner::LowerLeft];
 
     /// Whether the text ends at the anchor (else it starts there).
     #[must_use]
@@ -54,9 +63,10 @@ impl Corner {
 const RISE: f64 = 14.0;
 /// The same for a far corner: a line's height further.
 const FAR_RISE: f64 = RISE + HEIGHT + 1.0;
-/// A character's width and a line's height at the names' size, in points (rounded up).
-const CHARACTER: f64 = 7.0;
+/// A line's height at the names' size, in points (rounded up).
 const HEIGHT: f64 = 15.0;
+/// The least room between two names side by side, in points.
+const GAP: f64 = 4.0;
 /// A dot's radius as it's drawn, its rim included, in points.
 const DOT: f64 = 5.75;
 /// The most dots the names keep off (an orbit may have thousands).
@@ -86,13 +96,12 @@ pub fn number_position(
             let left = if left < 2.0 { at.0 + 4.0 } else { left };
             (kept(left, text.0, view.0), at.1 - text.1 / 2.0)
         }),
-        Place::AboveLeft | Place::Dot | Place::OnLine | Place::Center | Place::Name => None,
+        Place::AboveLeft | Place::Mark | Place::Dot | Place::OnLine | Place::Center | Place::Name => None,
     }
 }
 
-/// The box of a name at `corner` of `at`: left, top, right, bottom.
-fn boxed(at: (f64, f64), characters: usize, corner: Corner) -> [f64; 4] {
-    let width = CHARACTER * characters as f64;
+/// The box of a text `width` wide at `corner` of `at`: left, top, right, bottom.
+fn boxed(at: (f64, f64), width: f64, corner: Corner) -> [f64; 4] {
     let left = if corner.is_left() { at.0 - width } else { at.0 };
     let top = at.1 + corner.down() - HEIGHT / 2.0;
     [left, top, left + width, top + HEIGHT]
@@ -102,47 +111,112 @@ fn overlap(a: &[f64; 4], b: &[f64; 4]) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
 
+/// What a text is kept off.
+#[derive(Default)]
+struct Taken {
+    texts: Vec<[f64; 4]>,
+    dots: Vec<[f64; 4]>,
+    numbers: Vec<[f64; 4]>,
+}
+
+/// How much of `Taken` a corner must be clear of. The texts always count.
+#[derive(Clone, Copy)]
+enum Clear {
+    All,
+    Dots,
+    Texts,
+}
+
+impl Taken {
+    fn clear(&self, area: &[f64; 4], of: Clear) -> bool {
+        let wide = [area[0] - GAP, area[1], area[2] + GAP, area[3]];
+        let free = |list: &[[f64; 4]]| list.iter().all(|other| !overlap(area, other));
+        self.texts.iter().all(|other| !overlap(&wide, other))
+            && match of {
+                Clear::All => free(&self.dots) && free(&self.numbers),
+                Clear::Dots => free(&self.dots),
+                Clear::Texts => true,
+            }
+    }
+
+    /// The first of `tries` with a corner that `fits` and is clear enough, and takes it.
+    fn place(
+        &mut self,
+        at: (f64, f64),
+        width: f64,
+        tries: &[([Corner; 4], Clear)],
+        fits: impl Fn(&[f64; 4]) -> bool,
+    ) -> Option<Corner> {
+        let found = tries.iter().find_map(|&(corners, of)| {
+            corners
+                .into_iter()
+                .map(|corner| (corner, boxed(at, width, corner)))
+                .find(|(_, area)| fits(area) && self.clear(area, of))
+        });
+        let (corner, area) = found?;
+        self.texts.push(area);
+        Some(corner)
+    }
+}
+
 /// Each label's corner, in order: `None` for one to leave out. Only `Place::AboveLeft`
-/// labels in view are placed; any other gets `AboveLeft`, which nothing reads. `screen` is
-/// where an anchor lands, and `size` the view's.
+/// and `Place::Mark` labels in view are placed; any other gets `AboveLeft`, which nothing
+/// reads. `screen` is where an anchor lands, `width` how wide a placed label's text is in
+/// points, and `size` the view's.
 #[must_use]
 pub fn label_corners(
     labels: &[&Label],
     screen: impl Fn(Point) -> Option<(f64, f64)>,
+    width: impl Fn(&Label) -> f64,
     size: (f64, f64),
 ) -> Vec<Option<Corner>> {
     let in_view =
         |p: &(f64, f64)| (-0.5..=size.0 + 0.5).contains(&p.0) && (-0.5..=size.1 + 0.5).contains(&p.1);
-    let mut dots: Vec<[f64; 4]> = Vec::new();
-    let mut numbers: Vec<[f64; 4]> = Vec::new();
+    let dot = |at: (f64, f64)| [at.0 - DOT, at.1 - DOT, at.0 + DOT, at.1 + DOT];
+    let mut taken = Taken::default();
+    let mut mark_dots = Vec::new();
     for label in labels {
         let Some(at) = screen(label.anchor) else { continue };
-        if label.place == Place::Dot && in_view(&at) && dots.len() < MAX_DOTS_AVOIDED {
-            dots.push([at.0 - DOT, at.1 - DOT, at.0 + DOT, at.1 + DOT]);
+        if label.place == Place::Dot && in_view(&at) && taken.dots.len() < MAX_DOTS_AVOIDED {
+            taken.dots.push(dot(at));
+        }
+        if label.place == Place::Mark && in_view(&at) && mark_dots.len() < MAX_DOTS_AVOIDED {
+            mark_dots.push(dot(at));
         }
         let text = (CHAR_POINTS * label.text.chars().count() as f64, HEIGHT);
         if let Some((left, top)) = number_position(label.place, at, text, size) {
-            numbers.push([left, top, left + text.0, top + text.1]);
+            taken.numbers.push([left, top, left + text.0, top + text.1]);
         }
     }
-    let mut placed: Vec<[f64; 4]> = Vec::new();
-    labels
-        .iter()
-        .map(|label| {
-            let at = (label.place == Place::AboveLeft).then(|| screen(label.anchor)).flatten();
-            let Some(at) = at.filter(in_view) else { return Some(Corner::AboveLeft) };
-            let characters = label.text.chars().count();
-            let clear = |corners: [Corner; 4], others: [&[[f64; 4]]; 3]| {
-                corners.into_iter().map(|corner| (corner, boxed(at, characters, corner))).find(|(_, area)| {
-                    others.iter().all(|list| list.iter().all(|other| !overlap(area, other)))
-                })
-            };
-            let (corner, area) = clear(Corner::NEAR, [&placed, &dots, &numbers])
-                .or_else(|| clear(Corner::FAR, [&placed, &dots, &numbers]))
-                .or_else(|| clear(Corner::NEAR, [&placed, &dots, &[]]))
-                .or_else(|| clear(Corner::NEAR, [&placed, &[], &[]]))?;
-            placed.push(area);
-            Some(corner)
+    let mut corners = vec![Some(Corner::AboveLeft); labels.len()];
+    let placed = |place: Place| {
+        labels.iter().enumerate().filter(move |(_, label)| label.place == place).filter_map(|(i, label)| {
+            let at = screen(label.anchor).filter(in_view)?;
+            Some((i, at, width(label)))
         })
-        .collect()
+    };
+    let names = [
+        (Corner::NEAR, Clear::All),
+        (Corner::FAR, Clear::All),
+        (Corner::NEAR, Clear::Dots),
+        (Corner::NEAR, Clear::Texts),
+    ];
+    for (i, at, width) in placed(Place::AboveLeft) {
+        corners[i] = taken.place(at, width, &names, |_| true);
+    }
+    // the marks' own dots count only now, so they move no name
+    taken.dots.append(&mut mark_dots);
+    let marks = [
+        (Corner::MARK_NEAR, Clear::All),
+        (Corner::MARK_FAR, Clear::All),
+        (Corner::MARK_NEAR, Clear::Dots),
+        (Corner::MARK_NEAR, Clear::Texts),
+    ];
+    let inside = |a: &[f64; 4]| a[0] >= 0.0 && a[1] >= 0.0 && a[2] <= size.0 && a[3] <= size.1;
+    for (i, at, width) in placed(Place::Mark) {
+        corners[i] = taken
+            .place(at, width, &marks, inside)
+            .or_else(|| taken.place(at, width, &[(Corner::MARK_NEAR, Clear::Texts)], |_| true));
+    }
+    corners
 }

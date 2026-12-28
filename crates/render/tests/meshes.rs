@@ -1291,7 +1291,8 @@ fn on_screen(text: &str, x: f64, y: f64, place: render::Place) -> render::Label 
 /// The boxes the names end up in, as the view writes them (7 points a character, 15 high).
 fn name_boxes(labels: &[render::Label]) -> Vec<Option<(render::Corner, [f64; 4])>> {
     let all: Vec<&render::Label> = labels.iter().collect();
-    let corners = render::label_corners(&all, |a| Some((a[0], a[1])), (600.0, 600.0));
+    let width = |l: &render::Label| 7.0 * l.text.len() as f64;
+    let corners = render::label_corners(&all, |a| Some((a[0], a[1])), width, (600.0, 600.0));
     labels
         .iter()
         .zip(corners)
@@ -1432,4 +1433,83 @@ fn a_grid_outside_the_box_has_no_surface_and_says_so() {
     let bounds = [(5.0, 10.0), (-10.0, 10.0), (0.0, 10.0)];
     let mesh = modulus(2, 41, "c", Region::ThreeD(bounds)).expect("a note");
     assert!(mesh.note.expect("why").starts_with("no surface"));
+}
+
+/// Names side by side keep a few points apart, so two don't read as one.
+#[test]
+fn names_side_by_side_keep_a_gap() {
+    use render::Place;
+    // the second name's corner above and to the right would start 2 points after the first ends
+    let labels =
+        [on_screen("abc", 100.0, 100.0, Place::AboveLeft), on_screen("abc", 123.0, 100.0, Place::AboveLeft)];
+    let boxes: Vec<[f64; 4]> = name_boxes(&labels).into_iter().map(|b| b.expect("written").1).collect();
+    let apart = boxes_meet(&[boxes[0][0] - 4.0, boxes[0][1], boxes[0][2] + 4.0, boxes[0][3]], &boxes[1]);
+    assert!(!apart, "{boxes:?}");
+}
+
+/// The hovered curve's marks are placed after the names, so hovering moves none, and marks
+/// close together keep off each other.
+#[test]
+fn marks_keep_off_the_names_and_each_other_and_move_no_name() {
+    use render::Place;
+    let mut names = vec![on_screen("saddle", 300.0, 300.0, Place::AboveLeft)];
+    names.push(on_screen("", 300.0, 300.0, Place::Dot));
+    let alone = name_boxes(&names)[0];
+    let mut labels: Vec<render::Label> =
+        [296.0, 302.0, 308.0].map(|x| on_screen("(0.57735, -0.3849)", x, 300.0, Place::Mark)).to_vec();
+    labels.extend(names);
+    let all: Vec<&render::Label> = labels.iter().collect();
+    let width = |l: &render::Label| 7.0 * l.text.len() as f64;
+    let corners = render::label_corners(&all, |a| Some((a[0], a[1])), width, (600.0, 600.0));
+    assert_eq!(corners[3], alone.map(|b| b.0));
+    let boxes: Vec<[f64; 4]> = labels
+        .iter()
+        .zip(corners)
+        .filter(|(l, _)| l.place != Place::Dot)
+        .map(|(l, corner)| {
+            let corner = corner.expect("room for all four");
+            let w = width(l);
+            let left = l.anchor[0] - if corner.is_left() { w } else { 0.0 };
+            let top = l.anchor[1] + corner.down() - 7.5;
+            [left, top, left + w, top + 15.0]
+        })
+        .collect();
+    for (i, a) in boxes.iter().enumerate() {
+        assert!(boxes[..i].iter().all(|b| !boxes_meet(a, b)), "{boxes:?}");
+    }
+    // at the view's right edge a mark is written to the left, inside it
+    let edge = [on_screen("(1.5708, 0)", 590.0, 300.0, Place::Mark)];
+    let all: Vec<&render::Label> = edge.iter().collect();
+    let corners = render::label_corners(&all, |a| Some((a[0], a[1])), width, (600.0, 600.0));
+    assert!(corners[0].is_some_and(render::Corner::is_left));
+}
+
+/// Panning moves every anchor alike: the same corners at every frame, so no name flickers.
+#[test]
+fn a_pan_keeps_every_names_corner() {
+    use render::Place;
+    let crowd: Vec<render::Label> = (0..30)
+        .flat_map(|i| {
+            let (x, y) = (200.0 + 11.3 * f64::from(i % 7), 250.0 + 9.1 * f64::from(i % 5));
+            [on_screen("", x, y, Place::Dot), on_screen("linear center: can't tell", x, y, Place::AboveLeft)]
+        })
+        .collect();
+    let corners = |dx: f64, dy: f64| {
+        let all: Vec<&render::Label> = crowd.iter().collect();
+        let width = |l: &render::Label| 5.15 * l.text.len() as f64;
+        render::label_corners(&all, |a| Some((a[0] + dx, a[1] + dy)), width, (900.0, 700.0))
+    };
+    let still = corners(0.0, 0.0);
+    for step in 1..60 {
+        let step = f64::from(step);
+        assert_eq!(corners(step * 0.7, step * -1.3), still, "after {step} frames");
+    }
+}
+
+#[test]
+fn a_modulus_surface_asks_for_soft_light() {
+    for v in triangles(modulus(2, 11, "c^2 + 1", Region::ThreeD(DEFAULT_BOUNDS))) {
+        let length = v.normal.iter().map(|n| n * n).sum::<f32>().sqrt();
+        assert!((length - render::SOFT_NORMAL).abs() < 1e-5, "{length}");
+    }
 }

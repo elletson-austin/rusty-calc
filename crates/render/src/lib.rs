@@ -33,12 +33,12 @@ pub use frame::{
     sample_window, shown_ranges,
 };
 pub use integral::integral_note;
-pub use legend::{Legend, LegendPicture, LegendRow, MAX_LEGEND_ROWS, NO_VALUE, legend};
+pub use legend::{Legend, LegendPicture, LegendRow, MAX_LEGEND_ROWS, NO_VALUE, legend, surface_legend};
 pub use meshes::{
     BOLD, BOX_EDGES, Bounds, Corner, DEFAULT_BOUNDS, DIAGRAM_DOT, FOCUS_WIDTH_FACTOR, GRID_TEXT, GridLevel,
-    GridVertex, Label, LineVertex, MAX_LEVEL_SEGMENTS, Mesh, NearWalls, Place, Range, Region, Shape,
-    SurfaceVertex, axes_mesh, focus_mesh, grid_mesh, height_color, label_corners, level_lines, near_walls,
-    number_position, outline_mesh, plot_mesh, point_shown,
+    GridVertex, Label, LineVertex, MAX_LEVEL_SEGMENTS, Mesh, NearWalls, Place, Range, Region, SOFT_NORMAL,
+    Shape, SurfaceVertex, axes_mesh, focus_mesh, grid_mesh, height_color, label_corners, level_lines,
+    near_walls, number_position, outline_mesh, plot_mesh, point_shown,
 };
 pub use navigation::{Input, Navigated, navigate};
 pub use readout::{PlanePoint, ReadoutLine, plane_point, readout};

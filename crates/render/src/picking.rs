@@ -5,17 +5,19 @@
 //! dot_at(doc, frame, cursor)          the tangent plane whose dot is under it, if any
 //! dragged_point(tangent, ray, box)    where its point goes: on its surface under the
 //!                                     cursor, or else level with where it is
+//! surface_hit(ray, box, height)       where the ray first meets z = height(x, y)
+//! value_under(plots, frame, cursor)   the modulus surface's point under the cursor
 //! round_for_view(value, span)         rounded to what one pixel shows
 //! ```
 
-use document::{Document, ObjectId};
+use document::{Document, MAX_PLOT_COST, ObjectId, Plot};
 use glam::{DVec3, DVec4};
 use mathcore::Tangent;
 
 use crate::meshes::curve_axis_in_plane;
 
 use crate::frame::Frame;
-use crate::meshes::{Bounds, Region, point_shown};
+use crate::meshes::{Bounds, Range, Region, point_shown, sampled_rect};
 use crate::readout::plane_point;
 
 /// How near (in points) the pointer must be to a dot to grab it.
@@ -23,6 +25,12 @@ pub const DOT_GRAB_RADIUS: f64 = 8.0;
 
 /// Steps along the ray when looking for the surface (then bisection finds it exactly).
 const SURFACE_STEPS: usize = 400;
+/// Steps along the ray under the cursor over a modulus surface, whose poles are thin: at
+/// most this many, and fewer for a slow value.
+const PICK_STEPS: u64 = 1000;
+/// With fewer steps than this the value is too slow to read at the cursor, which is looked
+/// for again on every frame: a tenth of what drawing may take.
+const LEAST_PICK_STEPS: u64 = 100;
 /// Halvings when narrowing in on the surface: far below any pixel.
 const BISECTIONS: usize = 60;
 
@@ -99,21 +107,10 @@ pub fn dragged_point(tangent: &Tangent, ray: Ray, bounds: Bounds) -> Option<[f64
     };
     let clamp = |p: DVec3| [p[ai].clamp(bounds[ai].0, bounds[ai].1), p[bi].clamp(bounds[bi].0, bounds[bi].1)];
 
-    if let Some((t0, t1)) = clip_to_box(ray, bounds) {
-        let step = (t1 - t0) / SURFACE_STEPS as f64;
-        let mut previous = (t0, above(t0));
-        for i in 1..=SURFACE_STEPS {
-            let t = t0 + step * i as f64;
-            let here = above(t);
-            if previous.1.is_finite() && here.is_finite() && (previous.1 <= 0.0) != (here <= 0.0) {
-                let (mut lo, mut hi) = (previous.0, t);
-                for _ in 0..BISECTIONS {
-                    let mid = (lo + hi) / 2.0;
-                    if (above(mid) <= 0.0) == (previous.1 <= 0.0) { lo = mid } else { hi = mid }
-                }
-                return Some(clamp(at((lo + hi) / 2.0)));
-            }
-            previous = (t, here);
+    if let Some(span) = clip_to_box(ray, bounds) {
+        let finite = |t: f64| Some(above(t)).filter(|h| h.is_finite()).unwrap_or(f64::NAN);
+        if let Some(t) = first_crossing(finite, span, SURFACE_STEPS) {
+            return Some(clamp(at(t)));
         }
     }
     // the level plane through the point: out = height
@@ -122,6 +119,93 @@ pub fn dragged_point(tangent: &Tangent, ray: Ray, bounds: Bounds) -> Option<[f64
     }
     let t = (tangent.height - origin[out]) / direction[out];
     (t > 0.0 && t.is_finite()).then(|| clamp(at(t)))
+}
+
+/// Where `above` first changes side of 0 between t0 and t1, looked for in `steps` steps and
+/// then halved down; NaN is no side.
+fn first_crossing(above: impl Fn(f64) -> f64, (t0, t1): (f64, f64), steps: usize) -> Option<f64> {
+    let step = (t1 - t0) / steps as f64;
+    let mut previous = (t0, above(t0));
+    for i in 1..=steps {
+        let t = t0 + step * i as f64;
+        let here = above(t);
+        if !previous.1.is_nan() && !here.is_nan() && (previous.1 <= 0.0) != (here <= 0.0) {
+            let (mut lo, mut hi) = (previous.0, t);
+            for _ in 0..BISECTIONS {
+                let mid = (lo + hi) / 2.0;
+                if (above(mid) <= 0.0) == (previous.1 <= 0.0) { lo = mid } else { hi = mid }
+            }
+            return Some((lo + hi) / 2.0);
+        }
+        previous = (t, here);
+    }
+    None
+}
+
+/// Where `ray` first meets the surface z = `height`(x, y) over the rectangle `over`, inside
+/// the box: how far along the ray, and (x, y). No surface where `height` is NaN; an infinite
+/// height is above every point.
+#[must_use]
+pub fn surface_hit(
+    ray: Ray,
+    bounds: Bounds,
+    over: [Range; 2],
+    height: impl Fn(f64, f64) -> f64,
+    steps: usize,
+) -> Option<(f64, [f64; 2])> {
+    let span = clip_to_box(ray, [over[0], over[1], bounds[2]])?;
+    let (origin, direction) = ray;
+    let above = |t: f64| {
+        let p = origin + direction * t;
+        p.z - height(p.x, p.y)
+    };
+    let t = first_crossing(above, span, steps)?;
+    let p = origin + direction * t;
+    Some((t, [p.x, p.y]))
+}
+
+/// The point of a modulus surface under the cursor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfacePoint {
+    pub id: ObjectId,
+    /// (Re, Im) of the point, rounded to what a pixel shows: its value is worked out here.
+    pub at: [f64; 2],
+    /// Where it is on the surface, unrounded.
+    pub on: [f64; 3],
+}
+
+/// The point under `screen` of the nearest modulus surface among `plots`, in 3D.
+#[must_use]
+pub fn value_under<'a>(
+    plots: impl IntoIterator<Item = (ObjectId, &'a Plot)>,
+    frame: &Frame,
+    screen: (f64, f64),
+) -> Option<SurfacePoint> {
+    let Region::ThreeD(bounds) = frame.region else {
+        return None;
+    };
+    let ray = ray_at(frame, screen)?;
+    plots
+        .into_iter()
+        .filter_map(|(id, plot)| {
+            let coloring = plot.coloring_of()?;
+            let steps = ((MAX_PLOT_COST / 10.0 / coloring.cost().max(1.0)) as u64).min(PICK_STEPS);
+            if steps < LEAST_PICK_STEPS {
+                return None;
+            }
+            let height = |x, y| {
+                let [re, im] = coloring.at([x, y]);
+                re.hypot(im)
+            };
+            let over = sampled_rect(coloring, bounds)?;
+            let (t, [x, y]) = surface_hit(ray, bounds, over, height, steps as usize)?;
+            let round = |v, (lo, hi): Range| round_for_view(v, hi - lo);
+            let point =
+                SurfacePoint { id, at: [round(x, bounds[0]), round(y, bounds[1])], on: [x, y, height(x, y)] };
+            Some((t, point))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, point)| point)
 }
 
 /// The part of the ray inside the box, as (t at entry, t at exit), if it passes through.

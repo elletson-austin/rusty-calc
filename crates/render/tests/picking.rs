@@ -3,7 +3,9 @@
 
 use document::{Document, commands};
 use glam::DVec3;
-use render::picking::{DOT_GRAB_RADIUS, dot_at, dragged_point, ray_at, round_for_view};
+use render::picking::{
+    DOT_GRAB_RADIUS, dot_at, dragged_point, ray_at, round_for_view, surface_hit, value_under,
+};
 use render::{Camera, Camera3D, Cameras, Frame, Projection, frame};
 
 const SIZE: (f64, f64) = (800.0, 600.0);
@@ -176,4 +178,49 @@ fn dragging_a_tangent_lines_dot_follows_its_curve() {
         panic!("a line move")
     };
     assert!((u - 3.0).abs() < 0.1, "{u}");
+}
+
+#[test]
+fn the_point_of_a_modulus_surface_under_the_cursor() {
+    let file = "c = grid(-2 - 2i, 2 + 2i, 400)\nw = c^2 + 1\n    plot colormap\n";
+    let doc = document::load_script(&Document::default(), file).doc;
+    let doc = ["range x -3 3", "range y -3 3", "range z 0 10"]
+        .iter()
+        .fold(doc, |doc, line| commands::run(&doc, line).doc);
+    let (id, _) = doc.visible_plots().next().unwrap();
+    for projection in [Projection::Perspective, Projection::Orthographic] {
+        let plan = plan(&doc, projection);
+        // |c² + 1| at c = 0.5 + 1.5i is |-1 + 1.5i|: a point the default camera sees
+        let on = [0.5, 1.5, 1.0f64.hypot(1.5)];
+        let screen = plan.world_to_screen(on).unwrap();
+        let found = value_under(doc.visible_plots(), &plan, screen).expect("a surface there");
+        assert_eq!(found.id, id);
+        let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+        assert!((0..3).all(|i| near(found.on[i], on[i])), "{projection:?} {:?}", found.on);
+        assert!(near(found.at[0], 0.5) && near(found.at[1], 1.5), "{:?}", found.at);
+        // the ray past the box's side meets nothing
+        assert_eq!(value_under(doc.visible_plots(), &plan, (1.0, 1.0)), None);
+        // and there's no reading in 2D
+        let flat = frame(&doc, Cameras::default().for_view(&doc_view_xy(), SIZE.0, SIZE.1), SIZE.0, SIZE.1);
+        assert_eq!(value_under(doc.visible_plots(), &flat, screen), None);
+    }
+}
+
+#[test]
+fn the_ray_meets_the_nearest_side_of_a_surface_first() {
+    let bounds = [(-10.0, 10.0); 3];
+    let over = [(-2.0, 2.0), (-2.0, 2.0)];
+    let bowl = |x: f64, y: f64| x * x + y * y;
+    // straight down onto (1, 1): t is measured from z = 8
+    let down = (DVec3::new(1.0, 1.0, 8.0), DVec3::new(0.0, 0.0, -1.0));
+    let (t, [x, y]) = surface_hit(down, bounds, over, bowl, 100).unwrap();
+    assert!((t - 6.0).abs() < 1e-9 && x == 1.0 && y == 1.0, "{t}");
+    // level through both walls of the bowl at height 1: the near one
+    let across = (DVec3::new(-5.0, 0.0, 1.0), DVec3::new(1.0, 0.0, 0.0));
+    let (_, [x, _]) = surface_hit(across, bounds, over, bowl, 100).unwrap();
+    assert!((x + 1.0).abs() < 1e-9, "{x}");
+    // outside the rectangle it's drawn over, and where it has no value: nothing
+    let beside = (DVec3::new(3.0, 3.0, 8.0), DVec3::new(0.0, 0.0, -1.0));
+    assert_eq!(surface_hit(beside, bounds, over, bowl, 100), None);
+    assert_eq!(surface_hit(down, bounds, over, |_, _| f64::NAN, 100), None);
 }

@@ -220,3 +220,11 @@ of four corners a line further out; else a corner over a number (which has a hal
 dot; and is left out only when all four near corners have a name. Where an axis number goes is
 now render's (`number_position`), which the view draws by, so the two agree. At most 500 dots
 are kept off (an orbit has thousands).
+
+Round 34: a name's width is the view's measure of its text (it was 7 points a character: too
+wide for most names, too narrow for one of m's), and names side by side keep 4 points apart. The
+hovered curve's marks (`Place::Mark`) are placed by the same rule after the names, so hovering
+moves none; a mark stays inside the view where it can, and is left out when its four near
+corners have a text. A pan moves every anchor alike, so corners don't change while it lasts
+(but where a point crosses the view's edge, or passes a number held on it).
+

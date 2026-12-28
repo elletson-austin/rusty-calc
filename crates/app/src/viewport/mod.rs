@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use document::{Gesture, ObjectId, Plane, Session, actions};
 use eframe::egui::{self, Key, Rect, Sense};
 use eframe::egui_wgpu;
-use render::legend::legend as read_legend;
+use render::legend::{legend as read_legend, surface_legend};
 use render::picking::{self, Move};
 use render::pictures::{Picture, pictures};
 use render::{
@@ -391,7 +391,19 @@ impl Viewport {
 
         // ---- text on top ----
         let painter = ui.painter_at(rect);
-        overlay::labels(&painter, rect, &plan, entries.iter().flat_map(|e| &e.labels));
+        // the hovered curve's marks, whose labels are placed with the meshes'
+        let marks: &[render::focus::Mark] = match (plan.region, focused) {
+            (Region::Plane { plane, h_range, v_range }, Some((id, _))) => {
+                self.focus.marks(doc, id, plane, h_range, v_range)
+            }
+            (Region::Plane { .. } | Region::ThreeD(_), _) => &[],
+        };
+        let mark_labels: Vec<render::Label> = match plan.region {
+            Region::Plane { plane, .. } => marks.iter().map(|m| m.text_in(plane)).collect(),
+            Region::ThreeD(_) => Vec::new(),
+        };
+        let labels = entries.iter().flat_map(|e| &e.labels).chain(&mark_labels);
+        overlay::labels(&painter, rect, &plan, labels);
         match plan.region {
             Region::Plane { plane, h_range, v_range } => {
                 overlay::axis_names(&painter, rect, plane);
@@ -418,14 +430,33 @@ impl Viewport {
                             .is_some_and(|e| e.mesh.is_some() || !e.labels.is_empty())
                 });
                 let panel = read_legend(drawn.map(|(_, p)| p), plane, cursor);
-                legend::legend(&painter, PlaneToScreen { rect, h_range, v_range }, &panel, doc);
+                legend::markers(&painter, PlaneToScreen { rect, h_range, v_range }, &panel);
+                legend::legend(&painter, rect, &panel, doc);
                 if let Some((id, _)) = focused {
-                    let marks = self.focus.marks(doc, id, plane, h_range, v_range);
                     let color = doc.plot(id).map_or([1.0; 3], document::Plot::color);
                     focus::paint(&painter, PlaneToScreen { rect, h_range, v_range }, marks, color);
                 }
             }
-            Region::ThreeD(_) => {}
+            // only a modulus surface has a legend in 3D: its hues' key, and its value
+            Region::ThreeD(_) => {
+                let surfaces = || {
+                    doc.visible_plots().filter(|(id, plot)| {
+                        plot.coloring_of().is_some()
+                            && cache.entry(render::Key::Plot(*id)).is_some_and(|e| e.mesh.is_some())
+                    })
+                };
+                let picked = response.hover_pos().and_then(|pos| {
+                    let pixel = pos - rect.min;
+                    picking::value_under(surfaces(), &plan, (f64::from(pixel.x), f64::from(pixel.y)))
+                });
+                if let Some(point) = picked
+                    && let Some((x, y)) = plan.world_to_screen(point.on)
+                    && let Some(plot) = doc.plot(point.id)
+                {
+                    legend::dot(&painter, rect.min + egui::vec2(x as f32, y as f32), plot.color());
+                }
+                legend::legend(&painter, rect, &surface_legend(surfaces(), picked), doc);
+            }
         }
         // why a flow can't run (its starting cloud refused), in any view, or a picture
         let mut problems = self.flows.problems();
