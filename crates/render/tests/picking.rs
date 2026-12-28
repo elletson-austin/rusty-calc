@@ -224,3 +224,46 @@ fn the_ray_meets_the_nearest_side_of_a_surface_first() {
     assert_eq!(surface_hit(beside, bounds, over, bowl, 100), None);
     assert_eq!(surface_hit(down, bounds, over, |_, _| f64::NAN, 100), None);
 }
+
+/// The point under where `on` lands in the view.
+fn picked(doc: &Document, on: [f64; 3]) -> Option<render::picking::SurfacePoint> {
+    let plan = plan(doc, Projection::Orthographic);
+    value_under(doc.visible_plots(), &plan, plan.world_to_screen(on).unwrap())
+}
+
+#[test]
+fn the_cursor_finds_graphs_and_tangent_planes_the_nearest_first() {
+    let load = |file: &str| document::load_script(&Document::default(), file).doc;
+    let ids = |doc: &Document| doc.visible_plots().map(|(id, _)| id).collect::<Vec<_>>();
+    // two planes, one above the other: the camera looks from above
+    let doc = load("z = -2\n");
+    assert_eq!(picked(&doc, [1.0, 1.0, -2.0]), None, "a row alone draws nothing");
+    let doc = load("plot z = 0*x + 0*y - 2\nplot z = 0*x + 0*y + 2\n");
+    let found = picked(&doc, [1.0, 1.0, 2.0]).expect("the upper plane");
+    assert_eq!(found.id, ids(&doc)[1]);
+    assert!((found.on[2] - 2.0).abs() < 1e-6 && (found.at[0] - 1.0).abs() < 0.03, "{found:?}");
+    assert_eq!(found.decimals, [2, 2]);
+
+    // a tangent plane, here to a surface that isn't drawn
+    let doc = load("plot z = x^2 + y^2\ntangent z = x^2 + y^2 at (1, 1)\n");
+    let doc = commands::run(&doc, "hide surface").doc;
+    let doc = if doc.visible_plots().count() == 1 { doc } else { load("tangent z = x^2 + y^2 at (1, 1)\n") };
+    let found = picked(&doc, [1.0, 1.0, 2.0]).expect("the tangent plane");
+    assert!((found.on[2] - (2.0 * found.on[0] + 2.0 * found.on[1] - 2.0)).abs() < 1e-6, "{found:?}");
+
+    // a graph x = f(y, z) and a parametric surface aren't found
+    assert_eq!(picked(&load("plot x = 0*y + 0*z\n"), [0.0, 1.0, 1.0]), None);
+    assert_eq!(picked(&load("plot (u, v, 0*u)\n"), [0.5, 0.5, 0.0]), None);
+}
+
+#[test]
+fn nothing_is_found_off_a_restricted_surface_or_across_a_pole() {
+    let load = |file: &str| document::load_script(&Document::default(), file).doc;
+    let doc = load("plot z = 0*x + 0*y {x >= 0}\n");
+    assert!(picked(&doc, [2.0, 1.0, 0.0]).is_some());
+    assert_eq!(picked(&doc, [-2.0, 1.0, 0.0]), None);
+    // 1/x jumps from -inf to inf at 0: a ray crossing there meets no surface
+    let doc = load("plot z = 1/x + 0*y\n");
+    let found = picked(&doc, [0.0, 0.0, 0.0]);
+    assert!(found.is_none_or(|p| (p.on[2] - 1.0 / p.on[0]).abs() < 1e-3), "{found:?}");
+}

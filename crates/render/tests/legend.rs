@@ -138,15 +138,46 @@ fn a_modulus_surfaces_key_in_3d_and_its_value_at_the_cursor() {
     let (id, _) = doc.visible_plots().next().unwrap();
     let key = surface_legend(doc.visible_plots(), None);
     assert_eq!(key.header, None);
-    // only the coloring has a row
+    // only surfaces have rows: y = x is a curve
     assert_eq!(key.rows.len(), 1);
     let picture = key.rows[0].picture.as_ref().unwrap();
     assert_eq!((picture.bar.inside, picture.bar.inside_label.as_str()), (None, "height: |w|"));
     assert_eq!((picture.at.as_deref(), key.rows[0].value.as_deref()), (None, None));
-    let at = render::picking::SurfacePoint { id, at: [1.0, 1.0], on: [1.0, 1.0, 5f64.sqrt()] };
+    let at =
+        render::picking::SurfacePoint { id, at: [1.0, 1.0], decimals: [2, 2], on: [1.0, 1.0, 5f64.sqrt()] };
     let read = surface_legend(doc.visible_plots(), Some(at));
     assert_eq!(
         read.rows[0].picture.as_ref().unwrap().at.as_deref(),
         Some("c = 1 + 1i: w = 1 + 2i, |w| = 2.23607, arg = 1.10715")
     );
+}
+
+#[test]
+fn every_surface_has_a_row_in_3d_and_its_z_at_the_cursor() {
+    let file = "z = x^2 + y\n    plot\nz = sqrt(x - 5) + 0*y\n    plot\nx = y^2 + z\n    plot\n\
+                (u, v, u*v)\n    plot\nz = x*y\n    plot {x >= 2}\ny = x\n    plot\n\
+                z = x + y\n    contour\n";
+    let doc = document::load_script(&document::Document::default(), file).doc;
+    let key = surface_legend(doc.visible_plots(), None);
+    assert_eq!(key.header, None);
+    // contours and curves have no rows
+    assert_eq!(key.rows.len(), 5, "{:?}", key.rows);
+    assert!(key.rows.iter().all(|r| r.value.is_none() && r.picture.is_none() && r.marker.is_none()));
+
+    let (id, _) = doc.visible_plots().next().unwrap();
+    let at = render::picking::SurfacePoint { id, at: [1.2, 0.5], decimals: [2, 2], on: [1.2, 0.5, 1.94] };
+    let read = surface_legend(doc.visible_plots(), Some(at));
+    assert_eq!(read.header.as_deref(), Some("x = 1.20,  y = 0.50"));
+    let values: Vec<Option<&str>> = read.rows.iter().map(|r| r.value.as_deref()).collect();
+    // undefined there, x = f(y, z) and parametric, outside the restriction
+    assert_eq!(values, [Some("1.94"), Some(NO_VALUE), None, None, Some(NO_VALUE)]);
+}
+
+#[test]
+fn a_3d_legend_has_at_most_its_rows() {
+    let file: String = (0..MAX_LEGEND_ROWS + 3).map(|i| format!("z = x + y + {i}\n    plot\n")).collect();
+    let doc = document::load_script(&document::Document::default(), &file).doc;
+    let rows = surface_legend(doc.visible_plots(), None).rows;
+    assert_eq!(rows.len(), MAX_LEGEND_ROWS + 1);
+    assert_eq!(rows[MAX_LEGEND_ROWS].formula, "… and 3 more");
 }

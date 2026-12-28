@@ -2122,3 +2122,31 @@ fn close_marks_on_a_hovered_curve_keep_off_each_other() {
         assert_all_plots_visible(&harness, &marked);
     }
 }
+
+/// 3D: a row per surface, and at the cursor its (x, y), each z = f(x, y)'s z and a dot on
+/// the surface hovered (round 35).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_3d_legend_reads_the_surface_under_the_cursor() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "z = (x^2 + y^2)/8\n    plot\n    tangent at (2, 2)\nz = sqrt(x + y) - 8\n    plot\n\
+                    x = y^2/8 - 9 + 0*z\n    plot\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        harness.run();
+        let rect = harness.state().viewport.rect().expect("drawn");
+        harness.hover_at(egui::pos2(rect.left() + 10.0, rect.bottom() + 20.0)); // off the view
+        shot(&mut harness, "legend_3d", scale);
+        let plan = render::frame(
+            harness.state().session.doc(),
+            harness.state().viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let on = [-3.0, -4.0, 25.0 / 8.0];
+        let (x, y) = plan.world_to_screen(on).expect("in view");
+        harness.hover_at(egui::pos2(rect.left() + x as f32, rect.top() + y as f32));
+        let shot = shot(&mut harness, "legend_3d_hover", scale);
+        assert!(shot.count_in(BLUE, (0.0, 0.0, 1.0, 1.0)) > shot.visible(30.0));
+    }
+}

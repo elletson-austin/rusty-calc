@@ -1,5 +1,6 @@
-//! The legend of a view, as data: in 3D only the key of a modulus surface's hues
-//! (`surface_legend`). In 2D: a header at the cursor, then one row per plot (its
+//! The legend of a view, as data. In 3D (`surface_legend`): a row per surface, with a
+//! modulus surface's key of hues, and at the cursor's point on a surface a header and each
+//! z = f(x, y)'s value. In 2D: a header at the cursor, then one row per plot (its
 //! color, its formula, its value at the cursor). Pure: same arguments, same legend. The app
 //! paints it as a panel in the top-right corner (docs/design/view-2d.md, decision 2); the
 //! hover readout and the curves' names are this one panel.
@@ -18,9 +19,10 @@ use mathcore::{Axis, Coloring, Ending};
 
 use crate::meshes::curve_axis_in_plane;
 use crate::meshes::orbit::complex_text;
+use crate::meshes::region_test;
 use crate::picking::SurfacePoint;
 use crate::pictures::{PictureBar, domain_bar, modulus_bar, picture_bar};
-use crate::readout::{PlanePoint, fixed, reading_at, round_to};
+use crate::readout::{PlanePoint, fixed, reading_at, round_to, significant};
 
 /// A row's value when the plot has none at the cursor (an equation, or undefined there).
 pub const NO_VALUE: &str = "—";
@@ -128,31 +130,49 @@ fn more(hidden: usize) -> LegendRow {
     }
 }
 
-/// The 3D view's legend: a row for each modulus surface among `plots` (those drawn), with
-/// its hues' key, and under the one `picked` its value at that point. No header, and no rows
-/// for other plots: 3D views have no other legend.
+/// The 3D view's legend: a row for each surface among `plots` (those drawn), a modulus
+/// surface's with its hues' key. With the cursor on a surface (`picked`): a header with its
+/// (x, y), each z = f(x, y)'s row its z there, and the hovered modulus surface its value.
 #[must_use]
 pub fn surface_legend<'a>(
     plots: impl IntoIterator<Item = (ObjectId, &'a Plot)>,
     picked: Option<SurfacePoint>,
 ) -> Legend {
-    let mut surfaces = plots.into_iter().filter_map(|(id, plot)| Some((id, plot, plot.coloring_of()?)));
-    let rows = surfaces.by_ref().take(MAX_LEGEND_ROWS).map(|(id, plot, coloring)| {
-        let at = picked.filter(|p| p.id == id).map(|p| value_at(coloring, p.at));
-        LegendRow {
-            color: plot.color(),
-            formula: plot.label(),
-            value: None,
-            marker: None,
-            picture: Some(LegendPicture { bar: modulus_bar(coloring.name()), at }),
-        }
+    let mut surfaces = plots
+        .into_iter()
+        .filter(|(_, plot)| matches!(plot.kind(), PlotKind::Surface { .. }) || plot.coloring_of().is_some());
+    let rows = surfaces.by_ref().take(MAX_LEGEND_ROWS).map(|(id, plot)| {
+        let picture = plot.coloring_of().map(|coloring| {
+            let at = picked.filter(|p| p.id == id).map(|p| value_at(coloring, p.at));
+            LegendPicture { bar: modulus_bar(coloring.name()), at }
+        });
+        let value = picked.and_then(|p| height_at(plot, p.at));
+        LegendRow { color: plot.color(), formula: plot.label(), value, marker: None, picture }
     });
     let mut rows: Vec<LegendRow> = rows.collect();
     let hidden = surfaces.count();
     if hidden > 0 {
         rows.push(more(hidden));
     }
-    Legend { header: None, rows }
+    let header = picked.map(|p| {
+        let [x, y] = [0, 1].map(|i| fixed(p.at[i], p.decimals[i]));
+        format!("x = {x},  y = {y}")
+    });
+    Legend { header, rows }
+}
+
+/// The z of a graph z = f(x, y) over `at`, as the 2D legend writes a surface's value; its
+/// sign for no value where the graph is undefined or outside its restriction. `None` for
+/// every other plot: it has no one z there.
+fn height_at(plot: &Plot, at: [f64; 2]) -> Option<String> {
+    if !matches!(plot.kind(), PlotKind::Surface { .. }) {
+        return None;
+    }
+    let eq = plot.function().filter(|eq| eq.output == Axis::Z)?;
+    let args: Vec<f64> = eq.inputs.iter().map(|a| at[a.index()]).collect();
+    let z = eq.eval(&args);
+    let outside = region_test(plot).is_some_and(|m| m([at[0], at[1], z]) > 0.0);
+    Some(if z.is_finite() && !outside { significant(z) } else { NO_VALUE.to_string() })
 }
 
 /// The bar of a map's picture, which only the xy view draws, and what the cursor's point
