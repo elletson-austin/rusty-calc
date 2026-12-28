@@ -52,6 +52,7 @@ worktree no longer fails every screenshot test.
 ## 2. Splitting the work
 
 - Pick tasks from ROADMAP.md's "Start here", or take the user's choice.
+- **Write the closed design first** (the user, 2026-12-28): before any agent starts, a file `docs/design/round-N.md` says for each task what is in, what is out, exact inputs and outputs, limits, words and types. Probe each case on the code and read what it touches; bring the user every choice they would see; commit it; the briefs point at it. Round 35's probing found one planned task already done and one drawing idea that broke a rule.
 - For each task, grep the enums and functions it will change. Tasks that touch the same functions go **one after another**, never at once.
 - Name the **owner** of any helper two agents might both need, in both briefs (round 24: S3 and S4 each wrote the same 3D Newton search; round 25's E was told `find_space.rs` owns it, and reused it).
 - Each agent appends its properties and stress cases at the end of the same files, so expect a conflict at each in the scratch worktree: keep both, close the earlier block between them (round 25: L, Y and E all added `proptest!` blocks at the end of properties.rs).
@@ -81,7 +82,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 
 1. **Context.** "You are one of N agents working in parallel, each in its own git worktree, on a branch from main at <sha>. The others are doing <X> (files …). A coordinator merges the branches; you report to it, not to the user."
 2. **Task.** The step id and goal, and the **sections** to read, named exactly ("c4-solving.md: the C4b entry and decision 6"), not whole files ("already decided; don't redesign it"). Subagents already get CLAUDE.md automatically, so don't tell them to read it (that loads it twice). Name the CLAUDE.md rules that matter most for this task instead.
-3. **When to decide, when to stop, when to escalate.** Where the docs leave a small detail open, choose and list the choice in the report. A real design question: stop, commit what's sound, and report the options with a recommendation. **A problem it can't solve** (a derivation it isn't sure of, a test failing for a reason it can't find, an algorithm that won't fit the bounds): don't guess and don't weaken a test to pass. Commit what's sound, then report it at once under "Escalated": what was tried, what failed (the input, the output, the test), and what it suspects. Say in the brief that escalating is expected, not a failure. Performance work: measure first; a fix at the cause is fine; a new cutoff that turns a decided answer into "undecided" is not, without the user.
+3. **When to decide, when to stop, when to escalate.** **An agent makes no decision about the project** (the user, 2026-12-28). Anything visible or shared the design doesn't settle (a printed form, words, scope, a limit, a public type) is a question to the coordinator: commit what's sound, ask with the options, and go on with an independent part. It chooses only private names, layout inside its own files and extra tests. **A problem it can't solve** (a derivation it isn't sure of, a test failing for a reason it can't find, an algorithm that won't fit the bounds): don't guess and don't weaken a test to pass. Commit what's sound, then report it at once under "Escalated": what was tried, what failed (the input, the output, the test), and what it suspects. Say in the brief that escalating is expected, not a failure. Performance work: measure first; a fix at the cause is fine; a new cutoff that turns a decided answer into "undecided" is not, without the user.
 4. **Boundaries.**
    - The files it owns, and the files the other agents own.
    - The exact minimal edits allowed in shared files. **Say that "append only" is about merge conflicts, not a fence against repairs**: round 27's D found that four of five shapes in an existing stress test closed one paren instead of `n`, so they had only ever parsed at n=1 and the test had never nested — and left it unfixed because the brief said append only. A repair inside an existing function body doesn't collide with appends at the end of the file.
@@ -115,7 +116,7 @@ Spawn with `isolation: "worktree"`, `run_in_background: true`, the chosen `model
 8. **Report.**
    - branch and commit hashes
    - what was built, with example inputs and outputs
-   - the choices it made
+   - any place the design was unclear, and what was asked and answered
    - each gate's result, with test counts
    - send the report with `SendMessage` to "main" (round 32)
    - for a change to `integrate`, `solve` or `simplify`: the time old against new, on random

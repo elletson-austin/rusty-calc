@@ -7,7 +7,7 @@ here is `docs/history.md`. Todos.md is the feature checklist.
 
 ## Start here (as of 2026-12-27)
 
-**Now:** between rounds. Most recent (2026-12-27, round 34): roots of positive powers come
+**Now:** round 35, eight agents; what each builds is `docs/design/round-35.md`. Most recent (2026-12-27, round 34): roots of positive powers come
 down (`sqrt(e^2)` is e), asin, acos and atan at textbook values; Laplace, Gauss, gamma and
 sin²(t)/t² integrals to `inf`; negative bases and corners in `solve`; numeric searches and
 formulas that know their error; the modulus surface's hue key and value at the cursor.
