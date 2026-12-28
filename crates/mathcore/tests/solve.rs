@@ -1145,6 +1145,31 @@ fn trig_of_inverse_trig_in_an_equation() {
     }
 }
 
+/// Simplifying joins `x + x` and drops `x - x`, but writes sin(atan(u)) as a root, which
+/// undoing can't read: the inverse is held while the rest is simplified.
+#[test]
+fn an_inverse_is_held_while_the_rest_is_simplified() {
+    for (written, plain) in [
+        ("sin(atan(x + x)) = 1/2, x", "sin(atan(2*x)) = 1/2, x"),
+        ("sin(atan(x*x)) = 1/2, x", "sin(atan(x^2)) = 1/2, x"),
+        ("sin(atan(x) + (x - x)) = 1/2, x", "sin(atan(x)) = 1/2, x"),
+        ("(1 - (x - x))/sin(atan(x)) = 2, x", "1/sin(atan(x)) = 2, x"),
+        ("(x - x) + cos(2) + sin(atan(x)) = 0, x", "cos(2) + sin(atan(x)) = 0, x"),
+    ] {
+        assert_eq!(solve(written).unwrap().to_string(), solve(plain).unwrap().to_string(), "{written}");
+    }
+    // the conditions of what cancels are kept: 0 is the root of x/x*sin(atan(x)) = 0 left out
+    assert_eq!(solve("sin(atan(x)*x/x) = 0, x").unwrap().to_string(), "no solutions");
+    // two inverses that differ aren't one letter
+    assert!(solve("sin(atan(x)) + cos(atan(2*x)) = 1/3, x").is_err());
+}
+
+#[test]
+fn a_root_of_a_root_is_one_root() {
+    assert_eq!(solve("(x^3)^3 = 24, x").unwrap().to_string(), solve("x^9 = 24, x").unwrap().to_string());
+    assert_eq!(undone("(x^2)^2 = 24, x"), "x = -24^(1/4) or x = 24^(1/4)");
+}
+
 // Intervals beside roots (c4-solving.md, "Round 35's solve").
 
 fn answered(args: &str) -> String {

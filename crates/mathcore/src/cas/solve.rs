@@ -44,6 +44,7 @@ use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve_cases::{Case, equation_cases};
 use crate::cas::solve_complex::complex_quadratic;
+use crate::cas::solve_held::by_held_inverse;
 use crate::cas::solve_methods::{by_other_methods, zero_of_a_power};
 use crate::cas::solve_parameters::high_degree;
 use crate::cas::solve_roots::{linear_root, quadratic_roots};
@@ -217,6 +218,10 @@ fn solve_as(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher, split: bool) -> Sto
         }
         // a product of parts in different functions of x
         if split && let Some(found) = by_factors(&top, x, &conditions)? {
+            return Ok(found);
+        }
+        // sin(atan(u)), which simplifying writes as a root, undone as written
+        if let Some(found) = by_held_inverse(&difference, x, &conditions)? {
             return Ok(found);
         }
         let shown = simplify(&difference).expr;
@@ -405,7 +410,7 @@ fn by_undoing(
 
 /// The answer from what undoing found; `None` when every root fell to a condition of its own
 /// that simplifying decided.
-fn undone(found: Isolated, x: &str, conditions: &[Condition]) -> Result<Option<Solutions>> {
+pub(crate) fn undone(found: Isolated, x: &str, conditions: &[Condition]) -> Result<Option<Solutions>> {
     let mut solutions = Solutions::none(x);
     let mut constant = Vec::new();
     for condition in conditions {

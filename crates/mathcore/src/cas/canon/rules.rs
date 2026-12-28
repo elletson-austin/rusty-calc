@@ -301,6 +301,9 @@ pub(super) fn power_of_a_positive_power(base: &Canon, v: &Canon) -> Option<Canon
     }
     // a product or a number times it: only a root, and only where all of it comes out
     let r = root?;
+    if let Some(found) = root_of_numeric_roots(c, product, &r) {
+        return Some(found);
+    }
     let order = u32::try_from(r.denom().to_i64()?).ok()?;
     let c = c.root_exact(order)?.pow(i32::try_from(r.numer().to_i64()?).ok()?)?;
     let mut result = number(Number::Exact(c));

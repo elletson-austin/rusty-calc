@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 
-use super::{Needs, add, compare, div, fold, mul, number, plus_or_minus, sign, sub};
+use super::{Needs, add, compare, div, exact, fold, mul, number, plus_or_minus, sign, sub};
 use crate::cas::simplify::simplify;
 use crate::cas::solve_complex::roots_of_a_number;
 use crate::exact::Rational;
@@ -39,6 +39,8 @@ pub(super) fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condit
             t
         } else if k == 2 {
             Expr::call(Func::Sqrt, t)
+        } else if let Some(one_root) = root_of_a_root(&t, k) {
+            one_root
         } else {
             Expr::bin(BinOp::Pow, t, number(Rational::new(1, i128::from(k)).expect("k ≥ 1")))
         }
@@ -82,6 +84,14 @@ pub(super) fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condit
         }
     }
     real
+}
+
+/// (q^(1/m))^(1/k) as q^(1/(m·k)), for a number q > 0: `(x^3)^3 = 24` has 24^(1/9), not a root
+/// of a root (simplified it is longer, 2^(1/3)·3^(1/9), so it isn't put in for this one).
+fn root_of_a_root(t: &Expr, k: u64) -> Option<Expr> {
+    let Expr::Bin(BinOp::Pow, q, r) = t else { return None };
+    let r = exact(r)?.checked_mul(&Rational::new(1, i128::from(k))?)?;
+    (exact(q)?.signum() > 0).then(|| Expr::bin(BinOp::Pow, (**q).clone(), number(r)))
 }
 
 /// Whether `t`, simplified (i² is −1), still has both i and a parameter.

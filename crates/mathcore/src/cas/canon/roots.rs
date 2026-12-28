@@ -27,6 +27,19 @@ fn numeric_root(a: &Atom) -> Option<(Rational, Rational)> {
     (b.signum() > 0).then_some((b, e))
 }
 
+/// (c·∏ roots of numbers)^r, c > 0, as the roots' own powers, which one root per index then
+/// writes in the one form: `(24^(1/3))^(1/3)`, whose inside is 2·3^(1/3), is `24^(1/9)`.
+/// `None` when a factor isn't a root of a number.
+pub(super) fn root_of_numeric_roots(c: &Rational, product: &Product, r: &Rational) -> Option<Canon> {
+    let mut result = power(number(Number::Exact(c.clone())), number(Number::Exact(r.clone())))?;
+    for (a, &k) in &product.0 {
+        let (b, e) = numeric_root(a)?;
+        let e = e.checked_mul(&Rational::integer(i128::from(k)))?.checked_mul(r)?;
+        result = multiply(result, power(number(Number::Exact(b)), number(Number::Exact(e)))?)?;
+    }
+    Some(result)
+}
+
 /// b, when `a` is bᵘ for an exact number b and a u that isn't a number.
 fn letter_power_base(a: &Atom) -> Option<Rational> {
     let Atom::Pow(b, u) = a else { return None };

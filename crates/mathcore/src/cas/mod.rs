@@ -39,6 +39,7 @@ pub(crate) mod simplify;
 pub(crate) mod solve;
 pub(crate) mod solve_cases;
 pub(crate) mod solve_complex;
+pub(crate) mod solve_held;
 pub(crate) mod solve_methods;
 pub(crate) mod solve_parameters;
 pub(crate) mod solve_preimage;
