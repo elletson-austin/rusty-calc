@@ -182,8 +182,13 @@ git -C $R merge --ff-only <sha>     # a HASH: "HEAD" there means main's own HEAD
 - Changes to Canon, `simplify` or the words of refusals: compare old and new on random inputs
   (two copies of `mathcore/src`, one renamed), and hold every difference against the agent's
   own list. The tests alone have missed lost integrals.
-- `_other =>` and any other catch-all name is a wildcard too: `wildcard_arms.rs` counts only
-  `_ =>`, so grep for `^\s*_\w+ =>`.
+- `_other =>` and any other catch-all name is a wildcard too; `wildcard_arms.rs` counts both
+  (since round 33), so a branch cut before a stricter ratchet can fail it only when combined.
+- Two branches that append tests to one file conflict every time. Keeping both sides by hand
+  loses a shared `#[test]` or a closing brace: take the appended part off one side, merge the
+  rest with `git merge-file`, and append it again; then check that every `#[test]` name of
+  each branch is still there. Two branches raising the same count or array length (ratchets,
+  `NUMERIC_RANKS`) merge silently to one raise: clippy or the ratchet's test shows it.
 - A slowdown can show only in the full tier's stress tests (round 22: C5 in `simplify`
   took a hessdet stress case from 47 to 75 s of its 60): find it by restoring that
   branch's source files alone over the combined tree, and send it back to its agent.

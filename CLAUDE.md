@@ -41,7 +41,8 @@ a new file in `docs/design/` with the same header as the others, plus a line in 
 - GPU compute tests (front G: the GPU's stepping against mathcore's `step_all`):
   `cargo test -p rusty-calc --test flows -- --ignored`. Run them after any change to
   `viewport/flow.wgsl`, `numeric/ode.rs`'s methods or `numeric/wgsl.rs`. A running flow
-  repaints every frame, so a GPU UI test pauses it before `Harness::run` (screens.rs,
+  repaints every frame (drivers fuse multiply-adds, so compare f32 results within a stated
+  bound, as `pictures.rs`'s `f32_orbit` does), so a GPU UI test pauses it before `Harness::run` (screens.rs,
   `toggle_particles`, `play`). flows runs all at once on `shared_gpu` (~10 s; software
   rasterizer as for screens); timings come from
   `cargo test -p rusty-calc --test perf -- --ignored --nocapture --test-threads=1`, which
@@ -151,7 +152,7 @@ mathcore              Pure math, the heart of the program.            [done]
   `unreachable!`) are only for bugs in our own code, with a message saying which invariant broke.
 - **Make bad states unrepresentable.** Prefer an enum variant over a string or a runtime
   check (`Expr::Integrate { var: String, .. }`, not a call with an arbitrary 2nd argument).
-  Match exhaustively on our own enums: no `_ =>` arm that would hide a newly added variant.
+  Match exhaustively on our own enums: no `_ =>` or `_name =>` arm that would hide a newly added variant.
 - **One home per helper.** Before writing a helper (a gcd, a bound, a conversion), search
   for an existing one; if it's private where it lives, make it shared there instead of
   copying it. Integer arithmetic lives in `Integer`, fraction arithmetic in `Rational`,
